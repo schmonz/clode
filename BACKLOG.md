@@ -81,7 +81,7 @@ Measured: test/term-colors.test.cjs and the two "theme picker" tests in test/qua
 quaude under TERM=xterm-color draws native's picker with zero 38;5/48;5/38;2/48;2 codes, and under
 TERM=xterm-256color byte-identical to native; the quaude built before the fix fails the first (2026-11-28)
 
-## Two ratchets CI taught on 2026-11-27
+## Three ratchets CI taught on 2026-11-27 and 2026-11-28
 
 1. **A test that deletes PATH is not testing "nothing installed".** With PATH unset, libuv (so node's
    spawn) and `libexec/path-lookup.cjs` both search `/usr/bin:/bin`; an ubuntu runner has ugrep there,
@@ -95,9 +95,16 @@ TERM=xterm-256color byte-identical to native; the quaude built before the fix fa
    list and OS version, so an outage costs nothing once the cache is warm; and say "upstream mirror
    unreachable" in the job, distinctly from a build failure. Check the other qemu legs for the same
    single-mirror dependency while there.
+3. **One dropped artifact upload reads as seven unrelated reds.** On 55753da4 the musl leg's
+   `upload-artifact` of its tjs died with "Failed to CreateArtifact: Unable to make request:
+   ECONNRESET"; downstream, fast-smoke said "Artifact not found", three oracle jobs and linux-x64-pty
+   said cells-ran-in-ci-job VIOLATION, and gates-ran-in-ci found 195 gaps, none naming the upload.
+   Retry the upload once in the producer, and have a consumer whose input artifact is missing say
+   "producer <job> did not upload <name>" before any cell or gate verdict.
 
 Measured: the rg-inventory-gate failure on CI ubuntu-latest for 1d4c3c98, and midnightbsd.org timing out
-(homepage and FTP tree) for the whole of 2026-11-27 while the leg failed in `mport install` (2026-11-27).
+(homepage and FTP tree) for the whole of 2026-11-27 while the leg failed in `mport install` (2026-11-27);
+the ECONNRESET in run 46153156046's musl leg at 14:10:21Z and the seven failed jobs after it (2026-11-28).
 
 ## Tiger, first run from the released asset: three walls before quaude exists (2026-11-26)
 
