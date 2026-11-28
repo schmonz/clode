@@ -14,7 +14,7 @@
 //
 // Three layers: the rewrite against the verbatim 2.1.332 selections (darwin rewritten, linux
 // and win32 untouched); the verdict against a verbatim modern capture (test/fixtures/security,
-// macOS 27.2.1) and a Tiger fake; and a REAL staged 2.1.332 graph under the quaude engine
+// macOS 27.2.1, and Mac OS X 10.4.11 replayed by a Tiger fake); and a REAL staged 2.1.332 graph under the quaude engine
 // (tjs + node-shim) driving upstream's own store with a fake `security` first on PATH: the
 // Tiger fake must land the login in ~/.claude/.credentials.json (0600) and read it back in a
 // second process, the modern fake must keep the keychain and write no plaintext file. Every
@@ -154,41 +154,70 @@ test('the probe ships in the prelude both build paths carry', () => {
 
 // ---- the fakes -------------------------------------------------------------------------------
 
-// What Tiger's security answers. Measured on the 10.4.11 VM: `find-generic-password ... -w` exits
-// 2, `delete-generic-password` is an unknown command, and add-generic-password's usage is
-// `[-a accountName] [-s serviceName] [-p passwordData] [keychain]` (verbatim). The find usage line
-// is not a capture: it is written without the -w that Tiger's lacks.
-const TIGER_FIND_USAGE = 'Usage: find-generic-password [-a accountName] [-s serviceName] [-g] [keychain...]';
-const TIGER_ADD_USAGE = 'Usage: add-generic-password [-a accountName] [-s serviceName] [-p passwordData] [keychain]';
-const TIGER_I_H_OUTPUT = `security: illegal option -- h\n${TIGER_FIND_USAGE}\n`
-  + `security: illegal option -- h\n${TIGER_ADD_USAGE}\n`
-  + 'delete-generic-password: unknown command\n';
+// What Tiger's security answers, verbatim (test/fixtures/security/macos-10.4.11-*.stderr):
+// captured on the Mac OS X 10.4.11 Intel VM, 2026-11-28, each from `/usr/bin/security` with stdout
+// and stderr apart (every stdout was empty). i-h is exactly what the probe sends through `-i`;
+// find-w, add-U and delete are upstream's own spellings; find is a plain not-found. Exit codes:
+// i-h 1, find-w 2, add-U 2, delete 1, find 44. These replaced usage lines written by hand, whose
+// find synopsis carried a `[-g]` the real one lists only below it.
+const tigerFix = (n) => path.join(FIX, `macos-10.4.11-${n}.stderr`);
+const TIGER_I_H_OUTPUT = fs.readFileSync(tigerFix('i-h'), 'utf8');
+const PROBE_INPUT = 'find-generic-password -h\nadd-generic-password -h\ndelete-generic-password -h\n';
 
-const NOT_FOUND = 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.';
-
+// Replays those captures. A refused option prints getopt's line for THAT letter, then the rest of
+// the captured usage; `-i` appends "<cmd>: returned <rc>" per line, as the capture shows Tiger does.
 function tigerSecurity(log) {
   return `#!/bin/sh
+illegal() { echo "security: illegal option -- \${2#-}" 1>&2; tail -n +2 "$1" 1>&2; }
 one() {
   echo "CALL: $*" >> "${log}"
   cmd=$1; shift
   case "$cmd" in
     find-generic-password)
-      for a in "$@"; do case "$a" in -w|-h) echo "security: illegal option -- \${a#-}" 1>&2; echo "${TIGER_FIND_USAGE}" 1>&2; return 2 ;; esac; done
-      echo "${NOT_FOUND}" 1>&2; return 44 ;;
+      for a in "$@"; do case "$a" in -w|-h|-U|-X) illegal "${tigerFix('find-w')}" "$a"; return 2 ;; esac; done
+      cat "${tigerFix('find')}" 1>&2; return 44 ;;
     add-generic-password)
-      for a in "$@"; do case "$a" in -U|-X|-w|-h) echo "security: illegal option -- \${a#-}" 1>&2; echo "${TIGER_ADD_USAGE}" 1>&2; return 2 ;; esac; done
+      for a in "$@"; do case "$a" in -U|-X|-w|-h) illegal "${tigerFix('add-U')}" "$a"; return 2 ;; esac; done
       return 0 ;;
-    *) echo "$cmd: unknown command" 1>&2; return 2 ;;
+    *) echo "security: unknown command \\"$cmd\\"" 1>&2; return 1 ;;
   esac
 }
 if [ "$1" = -i ]; then
   rc=0
-  while IFS= read -r line; do eval "one $line" || rc=$?; done
+  while IFS= read -r line; do
+    set -- $line; r=0; eval "one $line" || r=$?
+    [ $r -ne 0 ] && { echo "$1: returned $r" 1>&2; rc=1; }
+  done
   exit $rc
 fi
 one "$@"
 `;
 }
+
+test('the Tiger fake answers the probe byte for byte as the real Tiger did', (t) => {
+  const { spawnSync } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-fake-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, 'security');
+  fs.writeFileSync(bin, tigerSecurity(path.join(dir, 'log')), { mode: 0o755 });
+  const r = spawnSync(bin, ['-i'], { input: PROBE_INPUT, encoding: 'utf8' });
+  assert.strictEqual(r.stdout, '');
+  assert.strictEqual(r.stderr, TIGER_I_H_OUTPUT);
+  assert.strictEqual(r.status, 1);
+  for (const [args, fix, rc] of [
+    [['find-generic-password', '-a', 'x', '-w', '-s', 'y'], 'find-w', 2],
+    [['find-generic-password', '-a', 'x', '-s', 'y'], 'find', 44],
+    [['add-generic-password', '-U', '-a', 'x', '-s', 'y', '-X', '00'], 'add-U', 2],
+    [['delete-generic-password', '-a', 'x', '-s', 'y'], 'delete', 1],
+  ]) {
+    const d = spawnSync(bin, args, { encoding: 'utf8' });
+    assert.strictEqual(d.stderr, fs.readFileSync(tigerFix(fix), 'utf8'), args.join(' '));
+    assert.strictEqual(d.status, rc, args.join(' '));
+  }
+});
+
+// A modern macOS not-found (Tiger's is SecKeychainFindGenericPassword: see its capture).
+const NOT_FOUND = 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.';
 
 function modernSecurity(log) {
   fs.writeFileSync(log + '.usage', MODERN_STDERR);

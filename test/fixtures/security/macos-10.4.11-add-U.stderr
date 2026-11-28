@@ -1,0 +1,7 @@
+security: illegal option -- U
+Usage: add-generic-password [-a accountName] [-s serviceName] [-p passwordData] [keychain]
+    -a Use "accountName".
+    -s Use "serverName".
+    -p Use passwordData.
+If no keychains is specified the password is added to the default keychain.
+        Add a generic password item.

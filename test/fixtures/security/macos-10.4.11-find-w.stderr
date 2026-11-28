@@ -1,0 +1,7 @@
+security: illegal option -- w
+Usage: find-generic-password [-a accountName] [-s serviceName] [keychain...]
+    -a Match on "accountName" when searching.
+    -g Display the password for the item found.
+    -s Match on "serviceName" when searching.
+If no keychains are specified the default search list is used.
+        Find a generic password item.

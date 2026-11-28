@@ -1,0 +1,18 @@
+security: illegal option -- h
+Usage: find-generic-password [-a accountName] [-s serviceName] [keychain...]
+    -a Match on "accountName" when searching.
+    -g Display the password for the item found.
+    -s Match on "serviceName" when searching.
+If no keychains are specified the default search list is used.
+        Find a generic password item.
+find-generic-password: returned 2
+security: illegal option -- h
+Usage: add-generic-password [-a accountName] [-s serviceName] [-p passwordData] [keychain]
+    -a Use "accountName".
+    -s Use "serverName".
+    -p Use passwordData.
+If no keychains is specified the password is added to the default keychain.
+        Add a generic password item.
+add-generic-password: returned 2
+security: unknown command "delete-generic-password"
+delete-generic-password: returned 1
