@@ -81,7 +81,7 @@ Measured: test/term-colors.test.cjs and the two "theme picker" tests in test/qua
 quaude under TERM=xterm-color draws native's picker with zero 38;5/48;5/38;2/48;2 codes, and under
 TERM=xterm-256color byte-identical to native; the quaude built before the fix fails the first (2026-11-28)
 
-## Three ratchets CI taught on 2026-11-27 and 2026-11-28
+## Four ratchets CI taught on 2026-11-27 and 2026-11-28
 
 1. **A test that deletes PATH is not testing "nothing installed".** With PATH unset, libuv (so node's
    spawn) and `libexec/path-lookup.cjs` both search `/usr/bin:/bin`; an ubuntu runner has ugrep there,
@@ -101,10 +101,16 @@ TERM=xterm-256color byte-identical to native; the quaude built before the fix fa
    said cells-ran-in-ci-job VIOLATION, and gates-ran-in-ci found 195 gaps, none naming the upload.
    Retry the upload once in the producer, and have a consumer whose input artifact is missing say
    "producer <job> did not upload <name>" before any cell or gate verdict.
+4. **A test that runs the build provider as native fails wherever the provider is minimised.** The theme-picker
+   tests (55753da4) spawned `providerBin()` as native; linux-x64-pty's is stage-provider's carve and never execs
+   ("provider-min: Permission denied"). Fixed in bcbc6014 for those two. The class: a guard that refuses a test
+   spawning `providerBin()`/`CLODE_PROVIDER_BIN` as a program unless it goes through one shared "native that runs
+   here at quaude's version" helper (today interactive-render-diff and quaude-build each have their own).
 
 Measured: the rg-inventory-gate failure on CI ubuntu-latest for 1d4c3c98, and midnightbsd.org timing out
 (homepage and FTP tree) for the whole of 2026-11-27 while the leg failed in `mport install` (2026-11-27);
-the ECONNRESET in run 46153156046's musl leg at 14:10:21Z and the seven failed jobs after it (2026-11-28).
+the ECONNRESET in run 46153156046's musl leg at 14:10:21Z and the seven failed jobs after it, and that run's
+re-run failing linux-x64-pty on provider-min (2026-11-28).
 
 ## Tiger, first run from the released asset: three walls before quaude exists (2026-11-26)
 
