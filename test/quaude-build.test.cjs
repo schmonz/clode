@@ -457,6 +457,28 @@ function captureRaw(cmd, env, term) {
     p.onExit(() => finish(out.includes('Syntax')));
   });
 }
+// THE NATIVE TO COMPARE AGAINST must run here and be quaude's own version. The provider quaude was built from is the
+// first choice, but a building job's provider is stage-provider's minimised carve, which never execs: linux-x64-pty
+// hit "provider-min: Permission denied" on 55753da4. That job puts the real native on PATH (the one
+// interactive-render-diff compares against), so that is the second choice, held to the same version. No native
+// that runs is a failure naming both, never a skip: gates-ran-in-ci counts on this test running wherever it is placed.
+function versionOf(cmd) {
+  const r = spawnSync(cmd, ['--version'], { encoding: 'utf8', timeout: 60000, env: { ...process.env, DISABLE_AUTOUPDATER: '1' } });
+  return r.status === 0 ? String(r.stdout).split('\n')[0].trim() : null;
+}
+let NATIVE_FOR_PICKER;
+function nativeForPicker() {
+  if (NATIVE_FOR_PICKER !== undefined) return NATIVE_FOR_PICKER;
+  const want = versionOf(QUAUDE);
+  const onPath = spawnSync('/bin/sh', ['-c', 'command -v claude'], { encoding: 'utf8' }).stdout.trim();
+  const tried = [];
+  for (const c of [providerBin(), onPath].filter(Boolean)) {
+    const v = versionOf(c);
+    tried.push(`${c}: ${v || 'did not run'}`);
+    if (v && v === want) return (NATIVE_FOR_PICKER = c);
+  }
+  assert.fail(`no native that runs here at quaude's version (${want}) to compare the picker against:\n${tried.join('\n')}`);
+}
 async function themePicker(t, cmd, term, extra) {
   const { sandbox } = require('./e2e.cjs');
   const sbx = sandbox(t);
@@ -469,7 +491,7 @@ async function themePicker(t, cmd, term, extra) {
 test('theme picker under TERM=xterm-color: quaude draws no 256-colour or 24-bit code, native\'s colours mapped to the 16', async (t) => {
   if (SKIP) { t.skip(SKIP); return; }
   const { sgr16Rewriter } = require('../libexec/unicode-text.cjs');
-  const native = await themePicker(t, providerBin(), 'xterm-color');
+  const native = await themePicker(t, nativeForPicker(), 'xterm-color');
   assert.ok(wideColorCodes(native).length >= 30, `native writes its 256-colour codes here (${wideColorCodes(native).length})`);
   const quaude = await themePicker(t, QUAUDE, 'xterm-color');
   assert.deepStrictEqual(wideColorCodes(quaude), [], 'a 256-colour code reached a 16-colour terminal');
@@ -479,7 +501,7 @@ test('theme picker under TERM=xterm-color: quaude draws no 256-colour or 24-bit 
 
 test('theme picker under TERM=xterm-256color: quaude draws byte-identical to native', async (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  const native = await themePicker(t, providerBin(), 'xterm-256color');
+  const native = await themePicker(t, nativeForPicker(), 'xterm-256color');
   const quaude = await themePicker(t, QUAUDE, 'xterm-256color');
   assert.ok(wideColorCodes(quaude).length >= 30, 'the 256-colour codes reach a 256-colour terminal');
   assert.strictEqual(quaude, native);

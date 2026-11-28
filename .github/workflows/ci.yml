@@ -1869,6 +1869,10 @@ jobs:
           # test/node-shim-tty-execve.test.cjs: process.execve's replaced image and the /tui relaunch under a real
           # terminal, the macOS half of what linux-x64-pty runs (node-pty, made spawnable by the preflight above).
           FILES="$FILES test/node-shim-tty-execve.test.cjs"
+          # test/keychain-capability.test.cjs: the security(1) capability probe and its guard
+          # (keychain-probe-covers-security-calls) stage the provider, which needs this job's engine;
+          # the suite rows skipped it ("provider found but staging it failed") on 55753da4.
+          FILES="$FILES test/keychain-capability.test.cjs"
           mkdir -p "$RUNNER_TEMP/cells"
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/node-shim-oracle-darwin.jsonl" \

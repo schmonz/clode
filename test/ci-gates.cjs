@@ -109,6 +109,9 @@ const PLACED = {
   'merger-renameable-generator-star': { jobs: ['node-shim-oracle'], why: NO_CARVE },
   'merger-renameable-static-block': { jobs: ['node-shim-oracle'], why: NO_CARVE },
   // node-shim-oracle-darwin: the only macOS job.
+  // security(1)'s capability probe, judged against the real staged graph (d0b6cf05); skipped in both suite rows on
+  // 55753da4 with NO_STAGE's reason.
+  'keychain-probe-covers-security-calls': { jobs: ['node-shim-oracle-darwin'], why: NO_STAGE },
   'credential-store-attempted': { jobs: ['node-shim-oracle-darwin'],
     why: 'security(1) is darwin-only: "this guard has no other platform\'s credential-store call modeled yet"' },
   // Every CI cell job checks its cells with this guard (test/build-gates/tool-coverage-gates.test.cjs).
@@ -188,6 +191,7 @@ const FILES = {
   // and a native that runs, which these two jobs have.
   'test/fidelity/debug-log-interactive.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
   'test/credential-store-attempted.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
+  'test/keychain-capability.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
   // axios through node-shim's http client vs host node (the 2026-11-22 /login failure); needs an engine and the
   // test harness's axios, which node-shim-oracle-darwin installs before its oracle step.
   'test/zlib-axios-oracle.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
