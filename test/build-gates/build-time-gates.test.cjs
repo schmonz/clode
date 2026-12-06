@@ -7,9 +7,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { buildTimestamp } = require('../libexec/build-time.cjs');
+const { buildTimestamp } = require('../../libexec/build-time.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..', '..');
 const NOW = () => new Date('2030-01-02T03:04:05.678Z');
 
 test('no SOURCE_DATE_EPOCH: the build time is now', () => {
@@ -46,7 +46,7 @@ function builtAtViolations(files) {
   return out;
 }
 
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 guardTests(defineGuard({
   name: 'builtat-from-build-time',

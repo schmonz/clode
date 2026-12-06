@@ -714,6 +714,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // the uncontrolled count did not move (measured: 56 gate-shaped, 27 uncontrolled). See
   // NOT_GATE_SHAPED_BY_EQUALITY in the FLOOR test above.
   assert.deepStrictEqual([...controlledProductionModules().keys()].sort(), [
+    'libexec/build-time.cjs',  // ADDED 2026-12-06: refuses a malformed SOURCE_DATE_EPOCH (new gate, born controlled by build-time-gates)
     'libexec/bun-shim.cjs',
     'libexec/clode-build.cjs',
     'libexec/inspect-claude-bundle.cjs',
