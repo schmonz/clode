@@ -124,10 +124,17 @@ function reapedToolchain() {
   return dir;
 }
 
+// ensureToolchain asks scripts/lib/esbuild-loads.cjs (a child node) whether esbuild loads; each test
+// states that answer through a toolRequire-shaped stub, so the decision under test is unchanged.
 function runEnsureToolchain({ toolchain, toolRequire, runNpm }) {
-  const fn = new Function('fs', 'path', 'REPO', 'TOOLCHAIN', 'toolRequire', 'runNpm', 'console',
+  const esbuildLoads = (dir) => {
+    assert.strictEqual(dir, toolchain, 'the probe must ask about the toolchain dir');
+    try { toolRequire('esbuild').transformSync(''); return { ok: true }; }
+    catch (e) { return { ok: false, why: e.message }; }
+  };
+  const fn = new Function('fs', 'path', 'REPO', 'TOOLCHAIN', 'esbuildLoads', 'runNpm', 'console',
     `${extractFunction(buildMainSrc, 'ensureToolchain')}\nreturn ensureToolchain;`)(
-    fs, path, REPO, toolchain, toolRequire, runNpm, { error() {} });
+    fs, path, REPO, toolchain, esbuildLoads, runNpm, { error() {} });
   return fn();
 }
 
@@ -180,6 +187,7 @@ test('ensureToolchain refuses when the install leaves esbuild still unloadable',
     }), (e) => {
       assert.match(e.message, /esbuild/, 'the refusal must name esbuild');
       assert.ok(e.message.includes(dir), `the refusal must name the toolchain dir, got: ${e.message}`);
+      assert.match(e.message, /Cannot find module 'esbuild'/, 'the refusal must carry the probe\'s own reason');
       return true;
     }, 'an install that did not produce a loadable esbuild must refuse here, not fail later in the loader');
   } finally {

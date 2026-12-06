@@ -14,6 +14,7 @@ import url from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { toolchainDir } = require('./platform-tag.cjs');
+const { esbuildLoads } = require('./lib/esbuild-loads.cjs');
 const { npmCliPath, envWithRealNodeOnPath } = require('./lib/npm-cli.cjs');
 
 const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
@@ -79,12 +80,12 @@ const toolRequire = createRequire(path.join(TOOLCHAIN, 'package.json'));
 // The probe is a real round trip rather than a bare require, because the native
 // child is resolved LAZILY on first use: loading the wrapper proves only half of
 // what buildSync needs. Measured ~30ms, once per build.
+//
+// The probe runs in a CHILD node (scripts/lib/esbuild-loads.cjs): this process must not try esbuild
+// before it is known good, because a node that once failed to resolve a package keeps failing after
+// the files come back, so the repair below would be invisible to the very build it was for.
 function ensureToolchain() {
-  const loadable = () => {
-    try { toolRequire('esbuild').transformSync(''); return true; }
-    catch { return false; }
-  };
-  if (loadable()) return;
+  if (esbuildLoads(TOOLCHAIN).ok) return;
   // npm --prefix needs the manifest in the prefix dir; the committed source of truth
   // is deps/clode/package.json (clode's OWN build-time toolchain — esbuild/postject —
   // kept OUT of deps/clode/node_modules because they're native per-platform binaries;
@@ -101,9 +102,10 @@ function ensureToolchain() {
   // An install that exited 0 and still left nothing loadable is a real failure, and
   // it must be named HERE — by the code that knows which directory it was trying to
   // fill and why — rather than by the loader forty lines on.
-  if (!loadable()) {
+  const after = esbuildLoads(TOOLCHAIN);
+  if (!after.ok) {
     throw new Error(`toolchain: esbuild does not load from ${TOOLCHAIN} even after \`npm ${cmd[0]}\` `
-      + 'reported success there.\n'
+      + `reported success there: ${after.why}\n`
       + '  This dir is a CACHE in scratch space (scripts/build-scratch.cjs), so the likely causes are\n'
       + '  a partially-emptied tree (macOS reaps $TMPDIR files by atime) or an install that could not\n'
       + '  fetch esbuild\'s platform binary.\n'
