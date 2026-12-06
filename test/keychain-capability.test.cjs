@@ -39,6 +39,8 @@ const MODERN_STDOUT = fs.readFileSync(path.join(FIX, 'macos-27-i-h.stdout'), 'ut
 // The selections verbatim from the 2.1.332 carves (darwin-arm64, linux-x64, win32-x64).
 const DARWIN_332 = 'var J;function OAe(){return"keychain"}function Io(){if(J)return J;return ce(L,B,{proveWrites:!0})}function CKs(){if(J)return[];return[]}';
 const LINUX_332 = 'var k;function gCe(){return"file"}function Or(){if(k)return k;return C}function nVs(){if(k)return[];return[]}';
+// darwin-arm64 2.1.337 (2026-12-06): the test override is gone; the selection is otherwise the same.
+const DARWIN_337 = 'function YFe(){return"keychain"}function or(){return se(L,B,{proveWrites:!0})}function tDi(){return[]}';
 const WIN32_332 = 'var K;function mRe(){return yWr()?"credential-manager":"file"}function Or(){if(K)return K;if(yWr())return ee(L,T);return T}function LVs(){if(K)return[];return!yWr()?[L]:[]}';
 
 function preludeIn(fakeRequire) {
@@ -64,6 +66,21 @@ test('the darwin 2.1.332 store selection is rewritten: a capable security keeps 
   // The untouched selection behaves the same: the capable side IS upstream's darwin path.
   assert.deepStrictEqual(runSelection(DARWIN_332, true), runSelection(out, true));
   assert.ok(out.endsWith('function CKs(){if(J)return[];return[]}'), 'nothing past the selection moves');
+});
+
+test('the darwin 2.1.337 selection, which has no override, is rewritten the same way', () => {
+  const [out, applied] = ex.patchKeychainCapability(DARWIN_337);
+  assert.strictEqual(applied, true);
+  assert.ok(!/var |if\([\w$]+\)return [\w$]+;/.test(out.replace(/if\(!\(typeof[^;]*;/, '')), `no override is invented: ${out}`);
+  const run = (src, usable) => new Function('globalThis', 'se', 'L', 'B', `${src};return {name:YFe(),store:or()};`)(
+    { __clodeKeychainUsable: () => usable }, (a, b, o) => ({ composed: [a, b], o }), 'KEYCHAIN', 'PLAINTEXT');
+  assert.deepStrictEqual(run(out, true), run(DARWIN_337, true), 'a capable security takes upstream\'s own path');
+  assert.deepStrictEqual(run(out, false), { name: 'file', store: 'PLAINTEXT' });
+  assert.ok(out.endsWith('function tDi(){return[]}'), 'nothing past the selection moves');
+});
+
+test('an override declared but not the one tested is not this shape', () => {
+  assert.strictEqual(ex.patchKeychainCapability(DARWIN_332.replace('if(J)return J;', 'if(Q)return Q;'))[1], false);
 });
 
 test('an incapable security takes upstream\'s plaintext store under linux\'s name for it', () => {

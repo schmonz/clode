@@ -1211,7 +1211,10 @@ function patchBuiltinPluginBundled(body) {
 // not process.platform, which must never lie: the platform IS darwin, only its tool is old.
 // Only darwin carves name the store "keychain"; a module that does and that the anchor did not
 // match is a dead hook (KEYCHAIN_STORE_SHAPE).
-const KEYCHAIN_STORE_SELECTION = /var ([\w$]+);function ([\w$]+)\(\)\{return"keychain"\}function ([\w$]+)\(\)\{if\(\1\)return \1;return ([\w$]+)\(([\w$]+),([\w$]+),\{proveWrites:!0\}\)\}/;
+// 2.1.337 dropped the test override from darwin's selection, verbatim:
+//   function YFe(){return"keychain"}function or(){return se(L,B,{proveWrites:!0})}
+// so the override is optional; when present it must be the variable the selection tests first.
+const KEYCHAIN_STORE_SELECTION = /(?:var ([\w$]+);)?function ([\w$]+)\(\)\{return"keychain"\}function ([\w$]+)\(\)\{(?:if\(([\w$]+)\)return \4;)?return ([\w$]+)\(([\w$]+),([\w$]+),\{proveWrites:!0\}\)\}/;
 const KEYCHAIN_STORE_SHAPE = /function [\w$]+\(\)\{return"keychain"\}/;
 const KEYCHAIN_USABLE = '(typeof globalThis.__clodeKeychainUsable!=="function"||globalThis.__clodeKeychainUsable())';
 
@@ -1222,9 +1225,11 @@ function keychainStoreShape(body) {
 function patchKeychainCapability(body) {
   const m = KEYCHAIN_STORE_SELECTION.exec(body);
   if (!m) return [body, false];
-  const [, override, name, select, compose, keychain, plaintext] = m;
-  const out = `var ${override};function ${name}(){return ${KEYCHAIN_USABLE}?"keychain":"file"}`
-    + `function ${select}(){if(${override})return ${override};if(!${KEYCHAIN_USABLE})return ${plaintext};`
+  const [, declared, name, select, tested, compose, keychain, plaintext] = m;
+  if (declared !== tested) return [body, false];   // a declared override not tested (or the reverse): not this shape
+  const override = declared;
+  const out = `${override ? `var ${override};` : ''}function ${name}(){return ${KEYCHAIN_USABLE}?"keychain":"file"}`
+    + `function ${select}(){${override ? `if(${override})return ${override};` : ''}if(!${KEYCHAIN_USABLE})return ${plaintext};`
     + `return ${compose}(${keychain},${plaintext},{proveWrites:!0})}`;
   // A function, not a replacement string: a minified name like `$1` must be carried literally.
   return [body.replace(m[0], () => out), true];
