@@ -211,7 +211,10 @@ one "$@"
 `;
 }
 
-test('the Tiger fake answers the probe byte for byte as the real Tiger did', (t) => {
+// The fake is a #!/bin/sh script, so it runs only where /bin/sh does (not on the Windows suite row, where
+// CI run 47706448638 spawned it and got no output at all). security(1) itself exists only on macOS.
+const NO_SH = fs.existsSync('/bin/sh') ? false : 'the Tiger fake is a /bin/sh script and this host has no /bin/sh';
+test('the Tiger fake answers the probe byte for byte as the real Tiger did', { skip: NO_SH }, (t) => {
   const { spawnSync } = require('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tiger-fake-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
