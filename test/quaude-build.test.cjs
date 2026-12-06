@@ -4,7 +4,7 @@
 // through the acceptance battery:
 //   - the build itself smokes PONG + attest internally (exit 0 required);
 //   - attest golden: STABLE manifest fields only (schema, versions, shas the
-//     test recomputes independently) — never builtAt;
+//     test recomputes independently) — builtAt only as the SOURCE_DATE_EPOCH it was given;
 //   - reserved-namespace mechanics against the real bootstrap (unknown
 //     --clode-foo errors from quaude, exit 64, bundle never runs;
 //     --clode-attest short-circuits even with bundle args present);
@@ -43,6 +43,8 @@ function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && f
 function sha256File(p) { return crypto.createHash('sha256').update(fs.readFileSync(p)).digest('hex'); }
 
 let SKIP = null, DIR = null, QUAUDE = null, BUILD = null, SENTINEL = null, SENTINEL_BEFORE = null;
+// 2026-11-28T00:00:00Z: any fixed moment; the build must record exactly this, not now.
+const BUILD_EPOCH = 1795824000;
 // A sentinel HOME for the build (ruling G33): `clode build`'s smoke boots the bundle, and must do it in a home of its
 // own. The build is handed this one; it must be byte-untouched afterwards.
 const snapshotTree = (dir) => {
@@ -78,6 +80,8 @@ before(() => {
       CLODE_STATE_ROOT: stateRoot(DIR),
       CLODE_TJS: tjsPath(),
       DYLD_INSERT_LIBRARIES: '',
+      // A fixed moment, so the manifest's one clock is checkable (build-time.cjs).
+      SOURCE_DATE_EPOCH: String(BUILD_EPOCH),
     },
   });
 });
@@ -120,7 +124,7 @@ test('attest golden: stable manifest fields + full member verification', async (
   assert.ok(firstMemberLine > 0, 'no member verification lines');
   const manifest = JSON.parse(lines.slice(0, firstMemberLine).join('\n'));
 
-  // GOLDEN (stable fields only — builtAt deliberately unchecked beyond shape):
+  // GOLDEN (stable fields only; builtAt is the fixed SOURCE_DATE_EPOCH the build was given):
   assert.deepStrictEqual(Object.keys(manifest).sort(), [
     'bom', 'builtAt', 'bundleVersion', 'clode', 'clodeVersion', 'engine', 'entry',
     'hooks', 'idna', 'members', 'providerPlatform', 'role', 'template',
@@ -152,7 +156,9 @@ test('attest golden: stable manifest fields + full member verification', async (
   assert.strictEqual(manifest.template.sha256, sha256File(tjsPath()));
   assert.strictEqual(manifest.hooks['extract-claude-js.cjs'],
     sha256File(path.join(REPO, 'libexec/extract-claude-js.cjs')));
-  assert.ok(!Number.isNaN(Date.parse(manifest.builtAt)), 'builtAt not ISO-parseable');
+  // builtAt is SOURCE_DATE_EPOCH, not the wall clock: the one byte range that made every
+  // rebuild differ from the last (docs/superpowers/findings/2026-11-27-build-process-review.md §3).
+  assert.strictEqual(manifest.builtAt, new Date(BUILD_EPOCH * 1000).toISOString());
   // target-env.cjs is a BARE member name (archive root, no libexec/ prefix —
   // see quaude-blobulate.js's comment on why): pre-existing test bug fixed
   // in-passing here (this exact assertion block is what Task a's BOM checks

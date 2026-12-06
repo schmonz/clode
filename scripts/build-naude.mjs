@@ -296,6 +296,9 @@ export function parseExtrasArg(argv) {
 // uses for a container it cannot name).
 export function naudeManifest({
   clodeVersion, bundleVersion, providerPlatform, engineNode, template, hooks, bom, members,
+  // Lazy: evaluated only when no caller passed one (a checkout run with no extras). A
+  // blobulated builder's payload carries no build-time.cjs and always passes extras.builtAt.
+  builtAt = require('../libexec/build-time.cjs').buildTimestamp(),
 }) {
   return {
     clode: '1',                // archive/manifest schema version (shared with quaude)
@@ -311,7 +314,7 @@ export function naudeManifest({
     template: template || null,
     hooks: hooks || {},
     bom: bom || [],
-    builtAt: new Date().toISOString(),
+    builtAt,
     members: members || {},
   };
 }
@@ -436,6 +439,7 @@ export function writeSeaConfig({
     hooks,
     bom: extras.bom,
     members,
+    builtAt: extras.builtAt,
   }), null, 2) + '\n');
   fs.writeFileSync(manifestPath, manifestBytes);
   fs.writeFileSync(manifestSigPath, crypto.createHash('sha256').update(manifestBytes).digest('hex') + '\n');

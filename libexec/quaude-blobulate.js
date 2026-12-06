@@ -584,7 +584,8 @@ const manifest = {
   // package.json + node_modules. Distinct from DEPS (bare names, above,
   // consumed only to collect members) — never itself re-emitted.
   bom: extras.bom,
-  builtAt: new Date().toISOString(),
+  // node-side, from build-time.cjs: SOURCE_DATE_EPOCH when set, so a rebuild matches bit for bit.
+  builtAt: extras.builtAt,
   members: memberShas,
 };
 const manifestData = enc.encode(JSON.stringify(manifest, null, 2) + '\n');

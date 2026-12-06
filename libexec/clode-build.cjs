@@ -1691,6 +1691,9 @@ async function clodeBuildIn(args, opts) {
         providerPlatform: staged.providerPlatform || 'unknown',
         bom: naudeBom,
         engineVersion: require('./clode-node.cjs').PINNED_VERSION,
+        // Decided here for the same reason as quaude's: build-time.cjs is not in a blobulated
+        // builder's naude payload, so build-naude.mjs takes the answer rather than asking.
+        builtAt: require('./build-time.cjs').buildTimestamp(),
       };
       // In a directory of its own (mkdtemp: not a predictable name in a shared /tmp), removed in the finally below.
       // It was clode-naude-extras-<pid>.json in os.tmpdir(), never removed: one left behind per naude build.
@@ -2204,7 +2207,7 @@ async function clodeBuildIn(args, opts) {
     // the same as extDeps (deterministic, diffable across builds).
     const depsBom = extDeps.map((name) => `${name}@${closureVersions.get(name)}`);
 
-    // -- node-side manifest fields (the worker adds engine/idna/members/builtAt).
+    // -- node-side manifest fields (the worker adds engine/idna/members).
     const extras = {
       clode: '1', // archive/manifest schema version (shared by both roles)
       role: self ? 'builder' : 'quaude',
@@ -2234,6 +2237,9 @@ async function clodeBuildIn(args, opts) {
       // shipped manifest, so a built quaude states its own closure without
       // needing extras.json (which does not ship).
       bom: depsBom,
+      // Decided here, not in the worker: SOURCE_DATE_EPOCH lives in node's env, and a
+      // reproducible build is one where this is the only clock anyone reads (build-time.cjs).
+      builtAt: require('./build-time.cjs').buildTimestamp(),
     };
 
     // -- sign-then-append (memo §6.1): copy template -> re-sign the copy while
