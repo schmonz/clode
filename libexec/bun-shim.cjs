@@ -498,6 +498,12 @@ function shQuote(s){ return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
 // its status is the function's status. test/shadow-keeps-the-shell.test.cjs holds
 // every shadow shape to it, in bash and in zsh.
 //
+// NO APPLET, NO SHADOW (BACKLOG "External commands", case 1; Tiger 2026-11-27, NetBSD 2026-12-06): with no
+// ${applet} on this host the shadow runs the system command of the same name, `command ${name} "$@"`, with the
+// model's own arguments and none of upstream's applet flags. That is what upstream's shell does where it
+// defines no shadow, and a system grep answering beats every grep failing "needs 'ugrep'". Its status is the
+// system command's own (127 only if there is none either).
+//
 // Build the replacement shadow. Without a skew finding: run the host applet and
 // return its status. WITH a finding (the generation-time probe saw this applet
 // reject these flags): capture the exit code, and on a skew-shaped failure print a
@@ -516,7 +522,7 @@ function buildShadow(name, known, parsed, finding){
     parsed.guard +
     (parsed.unparsed ? `  # clode: could not read upstream's flags for ${name} (${parsed.unparsed.replace(/\n/g, ' ')}); running ${applet} with none\n` : '') +
     `  local _bin="\${${env}:-$(command -v ${applet} 2>/dev/null)}"\n` +
-    `  [ -n "$_bin" ] || { echo "clode: ${name} needs '${applet}' (set ${env} or install it)" >&2; return 127; }\n`;
+    `  [ -n "$_bin" ] || { command ${name} "$@"; return; }\n`;
   if (!finding) return head + `  "$_bin"${flags} "$@"\n}`;
   if (finding.degraded){
     // FIND_WITHOUT_ONIGURUMA: run without the dropped flag; refuse only the arguments

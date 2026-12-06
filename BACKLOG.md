@@ -19,8 +19,10 @@ Two failure kinds, both in the table: MISSING, and PRESENT BUT TOO OLD (Tiger's 
 modern TLS; Tiger's `security` lacks -w/-U/-X and delete-generic-password).
 Cases seen on Tiger 2026-11-27:
 1. `grep`: upstream's shell setup shadows grep with a function that calls the embedded search (quaude: the host's
-   ugrep). With no ugrep every model `grep` fails "clode: grep needs 'ugrep'" where Tiger's own grep would answer.
-   Likely verdict: fall back (do not shadow grep when ugrep is absent).
+   ugrep). With no ugrep every model `grep` failed "clode: grep needs 'ugrep'" where Tiger's own grep would answer
+   (seen again on NetBSD 2026-12-06). FIXED: fall back. With no ugrep (no bfs, for `find`) the shadow runs the system
+   command of the same name with the model's own arguments and none of upstream's applet flags
+   (libexec/bun-shim.cjs buildShadow; test/e2e-argv0_shadow.test.cjs). quaude's `rg` still refuses without ugrep.
 2. `security`: too old, so the keychain can never work. FIXED: fall back. The prelude asks the tool for the usage of
    every verb upstream runs (one `security -i`, `-h` only) and, when a verb or option upstream passes is missing,
    upstream's darwin store selection takes its plaintext store, ~/.claude/.credentials.json 0600, as on Linux

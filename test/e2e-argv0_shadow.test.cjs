@@ -78,7 +78,7 @@ test('rewritten grep shadow runs the real ugrep with upstream flags', { skip: BA
   assert.match(output, /needle/);
 });
 
-test('rewritten grep shadow fails loud when ugrep is absent', { skip: BASH_SKIP }, (t) => {
+test('rewritten grep shadow falls back to the system grep, without the applet flags, when ugrep is absent', { skip: BASH_SKIP }, (t) => {
   const sbx = sandbox(t);
   const snap = rewriteSnap(sbx);
 
@@ -95,6 +95,9 @@ test('rewritten grep shadow fails loud when ugrep is absent', { skip: BASH_SKIP 
   const binDir = path.join(sbx.dir, 'bin');
   fs.mkdirSync(binDir, { recursive: true });
   fs.symlinkSync(BASH, path.join(binDir, 'sh'));
+  // The system grep the fallback must reach: a stub recording its argv.
+  fs.writeFileSync(path.join(binDir, 'grep'), '#!/bin/sh\necho "system-grep-called: $*"\n');
+  fs.chmodSync(path.join(binDir, 'grep'), 0o755);
   // Self-checking premise: if ugrep IS resolvable here, this test is measuring
   // something else and must say so rather than pass or fail by luck.
   const probe = spawnSync(BASH, ['-c', 'command -v ugrep'],
@@ -108,6 +111,7 @@ test('rewritten grep shadow fails loud when ugrep is absent', { skip: BASH_SKIP 
     cwd: REPO,
   });
   const output = (r.stdout || '') + (r.stderr || '');
-  assert.strictEqual(r.status, 127);
-  assert.match(output, /clode: grep needs 'ugrep'/);
+  assert.strictEqual(r.status, 0, output);
+  assert.strictEqual(output.trim(), 'system-grep-called: needle',
+    'the system grep runs with the model\'s own arguments and none of upstream\'s ugrep flags');
 });

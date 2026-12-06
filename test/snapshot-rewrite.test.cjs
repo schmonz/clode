@@ -42,7 +42,9 @@ test('rewriteSnapshot: grep shadow runs real ugrep with the upstream flags', () 
   const out = rewriteSnapshot(fx('snapshot-execpath.sh'));
   // the rebuilt grep function resolves a real ugrep with override + fail-loud
   assert.match(out, /local _bin="\$\{CLODE_UGREP:-\$\(command -v ugrep 2>\/dev\/null\)\}"/);
-  assert.match(out, /clode: grep needs 'ugrep'/);
+  // no ugrep: the system grep with the model's own arguments (BACKLOG External commands, case 1)
+  assert.match(out, /\[ -n "\$_bin" \] \|\| \{ command grep "\$@"; return; \}/);
+  assert.doesNotMatch(out, /needs 'ugrep'/);
   // the upstream flag list is preserved verbatim, and the applet runs as a CHILD:
   // never `exec`, which would end the shell running the whole Bash-tool command
   // (SHADOW_KEEPS_THE_SHELL; test/shadow-keeps-the-shell.test.cjs runs it)
@@ -59,7 +61,7 @@ test('rewriteSnapshot: find shadow runs real bfs with upstream flags', () => {
   const out = rewriteSnapshot(fx('snapshot-execpath.sh'));
   assert.match(out, /local _bin="\$\{CLODE_BFS:-\$\(command -v bfs 2>\/dev\/null\)\}"/);
   assert.match(out, /\n {2}"\$_bin" -S dfs -regextype findutils-default "\$@"\n/);
-  assert.match(out, /clode: find needs 'bfs'/);
+  assert.match(out, /\[ -n "\$_bin" \] \|\| \{ command find "\$@"; return; \}/);
   assert.doesNotMatch(out, /ARGV0=bfs/);
 });
 
