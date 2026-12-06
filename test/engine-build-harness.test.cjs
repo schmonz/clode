@@ -121,6 +121,23 @@ test('copyCheckout reproduces a tree, contents and all', (t) => {
   assert.strictEqual(fs.readFileSync(path.join(dest, 'deps/mimalloc/options.c'), 'utf8'), 'banner');
 });
 
+test('copyCheckout drops git locks the copy caught mid-operation, and only the copy\'s', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'harness-locks-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const src = path.join(root, 'src');
+  const locks = ['.git/index.lock', '.git/modules/deps/x/index.lock', 'deps/x/.git/HEAD.lock'];
+  for (const f of [...locks, 'yarn.lock', '.git/config', 'src/a.c']) {
+    fs.mkdirSync(path.dirname(path.join(src, f)), { recursive: true });
+    fs.writeFileSync(path.join(src, f), f);
+  }
+  const dest = copyCheckout(src, path.join(root, 'dest'));
+  for (const f of locks) {
+    assert.ok(!fs.existsSync(path.join(dest, f)), `the copy kept a git lock nothing holds: ${f}`);
+    assert.ok(fs.existsSync(path.join(src, f)), `the SOURCE's lock was touched: ${f}`);
+  }
+  for (const f of ['yarn.lock', '.git/config', 'src/a.c']) assert.ok(fs.existsSync(path.join(dest, f)), `copy lost ${f}`);
+});
+
 test('copyCheckout names no platform: the fast-copy flags are TRIED, not selected', () => {
   const src = fs.readFileSync(path.join(__dirname, 'engine-build-harness.cjs'), 'utf8');
   const body = src.slice(src.indexOf('function copyCheckout'), src.indexOf('function findBuildDir'));

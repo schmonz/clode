@@ -42,14 +42,39 @@ const ENGINE_BUILD_TIMEOUT_MS = 6 * 60 * 1000;
 // through to a plain `cp -R` anyway. Trying each candidate in turn and moving on after a
 // non-zero exit is the same behaviour with the branch removed — capability detection,
 // per house doctrine, and free here because the probe IS the operation.
+//
+// A COPIED GIT LOCK IS NEVER LIVE. Another suite file may be running git in the shared tree at
+// the moment it is copied, and its index.lock comes along; nothing in the copy holds it, and
+// the next git there refuses with "Unable to create ... index.lock: File exists" (full suite
+// p35, 2026-12-06: tjs-reproducible-engine's source phase, inside deps/libwebsockets' nested
+// submodules; it passed alone). So every *.lock under a .git directory of the COPY is removed,
+// and none of the source's is touched.
 function copyCheckout(src, dest) {
   const attempts = [['-Rc'], ['-R', '--reflink=auto'], ['-R']];
+  let copied = false;
   for (const flags of attempts) {
-    if (spawnSync('cp', [...flags, src, dest]).status === 0) return dest;
+    if (spawnSync('cp', [...flags, src, dest]).status === 0) { copied = true; break; }
     fs.rmSync(dest, { recursive: true, force: true });
   }
-  fs.cpSync(src, dest, { recursive: true, verbatimSymlinks: true });
+  if (!copied) fs.cpSync(src, dest, { recursive: true, verbatimSymlinks: true });
+  dropCopiedGitLocks(dest);
   return dest;
+}
+
+// Every `*.lock` file under any `.git` directory in `tree`, removed; returns the removed paths.
+function dropCopiedGitLocks(tree) {
+  const removed = [];
+  const walk = (dir, inGit) => {
+    let ents;
+    try { ents = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of ents) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p, inGit || e.name === '.git');
+      else if (inGit && e.isFile() && e.name.endsWith('.lock')) { fs.rmSync(p, { force: true }); removed.push(p); }
+    }
+  };
+  walk(tree, false);
+  return removed;
 }
 
 // scripts/build-tjs.cjs nests the REAL cmake build dir one level below whatever build-dir
@@ -301,7 +326,7 @@ function nodeFreePreflight(t, farmDir) {
 
 module.exports = {
   REPO, ENGINE_BUILD_TIMEOUT_MS,
-  copyCheckout, findBuildDir, listObjects, countObjectsWrittenSince, sha256Of, sha256OfSync,
+  copyCheckout, dropCopiedGitLocks, findBuildDir, listObjects, countObjectsWrittenSince, sha256Of, sha256OfSync,
   compareArtifacts, runEngineBuild, snapshotPhase,
   NODE_FAMILY, POSIX_FLOOR, nodeFreePath, nodeFreePreflight,
 };
