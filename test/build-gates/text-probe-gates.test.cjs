@@ -381,6 +381,59 @@ function directWrapCaller(mod) {
 // { xname, wrapperName, callSites: [ [arg0Text, arg1Text, arg2Text], ... ] }. xname/wrapperName
 // null means the shape this scan expects was not found at all (the caller reads that as
 // nothing to judge, never as zero violations).
+// The literal a binding NAME holds: the NEAREST `let|const|var NAME={...}` (or `,NAME={...}` inside such a
+// declaration list) before `upto` in its module, or null.
+function bindingLiteral(mod, upto, id) {
+  const defs = [...mod.slice(0, upto).matchAll(new RegExp(`(?:let|const|var)\\s+${id.replace(/\$/g, '\\$')}=(\\{[^{}]*\\})`, 'g'))];
+  return defs.length > 0 ? defs[defs.length - 1][1] : null;
+}
+
+// 2.1.337: `{...oh,onFitAsked:()=>U=!0}` -- a top-level spread of a binding is replaced by that binding's own
+// keys, in place, so a later key still overrides it as it does at runtime. A spread this scan cannot resolve is
+// left as written, which the parser refuses (a finding), never a pass.
+function spliceSpreads(literal, mod, upto) {
+  const t = literal.trim();
+  if (!t.startsWith('{') || !t.endsWith('}') || !t.includes('...')) return { text: literal, spread: [] };
+  const spread = [];
+  const parts = splitTopArgs(t.slice(1, -1)).map((part) => {
+    const m = /^\s*\.\.\.([A-Za-z_$][\w$]*)\s*$/.exec(part);
+    if (!m) return part;
+    const lit = bindingLiteral(mod, upto, m[1]);
+    if (lit === null) return part;
+    spread.push(m[1]);
+    return lit.trim().slice(1, -1);
+  }).filter((part) => part.trim() !== '');
+  return { text: `{${parts.join(',')}}`, spread };
+}
+
+// Every 3-argument call to `name(` in `text` (after `from`), as [index, parts].
+function threeArgCalls(text, name) {
+  const out = [];
+  const re = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, '\\$')}\\(`, 'g');
+  let m;
+  while ((m = re.exec(text)) !== null) {
+    if (text.slice(Math.max(0, m.index - 9), m.index) === 'function ') continue;   // a definition
+    const args = findCallArgs(text, m.index + name.length);
+    if (args === null) continue;
+    const parts = splitTopArgs(args);
+    if (parts.length === 3) out.push([m.index, parts]);
+  }
+  return out;
+}
+
+// The body of the `{` at `openIdx` up to its matching `}` (strings skipped), or null.
+function blockBody(text, openIdx) {
+  let depth = 0; let i = openIdx;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '"' || c === "'" || c === '`') { i++; while (i < text.length && text[i] !== c) { if (text[i] === '\\') i++; i++; } i++; continue; }
+    if (c === '{') depth++;
+    else if (c === '}') { depth--; if (depth === 0) return text.slice(openIdx + 1, i); }
+    i++;
+  }
+  return null;
+}
+
 function findWrapCallSites(bundle) {
   const mods = splitModules(bundle);
   let xname = null; let defModule = null;
@@ -388,37 +441,60 @@ function findWrapCallSites(bundle) {
     const dm = directWrapCaller(mod);
     if (dm) { xname = dm[1]; defModule = mod; break; }
   }
-  if (xname === null) return { xname: null, wrapperName: null, callSites: [] };
+  if (xname === null) return { xname: null, wrapperName: null, callSites: [], escapes: [] };
   const wrapperRe = new RegExp(`function (\\w+)\\((\\w+),(\\w+),(\\w+)\\)\\{[^}]*?\\b${xname}\\(\\2,\\3,\\4\\)`);
   const wm = wrapperRe.exec(defModule);
-  if (!wm) return { xname, wrapperName: null, callSites: [] };
+  if (!wm) return { xname, wrapperName: null, callSites: [], escapes: [] };
   const wrapperName = wm[1];
-  const impNameRe = new RegExp(`import\\{[^}]*\\b${wrapperName}\\b[^}]*\\}from"[^"]*"`);
-  const callRe = new RegExp(`(?<![\\w$])${wrapperName}\\(`, 'g');
+  const W = wrapperName.replace(/\$/g, '\\$');
+  const impNameRe = new RegExp(`import\\{[^}]*\\b${W}\\b[^}]*\\}from"[^"]*"`);
   const callSites = [];
+  const escapes = [];
+  // A call site's options: a bare binding is read from its literal (2.1.330: `let K={trim:!0,hard:!0};...Au(A,N,K)`),
+  // and a spread inside a literal from its binding's (2.1.337). One that is not found stays as written, which the
+  // parser refuses (a finding), never a pass.
+  const site = (mod, at, parts, via) => {
+    const id = parts[2].trim();
+    if (/^[A-Za-z_$][\w$]*$/.test(id)) {
+      const lit = bindingLiteral(mod, at, id);
+      if (lit !== null) { parts[2] = lit; parts.binding = id; }
+    }
+    const sp = spliceSpreads(parts[2], mod, at);
+    if (sp.spread.length > 0) { parts.written = parts[2].trim(); parts[2] = sp.text; }
+    if (via) parts.via = via;
+    callSites.push(parts);
+  };
   for (const mod of mods) {
     const isDef = mod === defModule;
     if (!isDef && !impNameRe.test(mod.slice(0, 4000))) continue;   // neither defines nor imports it: not ours
-    callRe.lastIndex = 0;
-    let cm;
-    while ((cm = callRe.exec(mod)) !== null) {
-      if (mod.slice(Math.max(0, cm.index - 9), cm.index) === 'function ') continue;   // the definition itself
-      const args = findCallArgs(mod, cm.index + wrapperName.length);
-      if (args === null) continue;
-      const parts = splitTopArgs(args);
-      if (parts.length !== 3) continue;   // a same-named local of a different arity: not this wrapper
-      // 2.1.330: `let K={trim:!0,hard:!0};...Au(A,N,K)` -- options passed by a binding are read from the binding's
-      // own literal, the NEAREST `let|const|var NAME={...}` before the call in its module. One that is not found
-      // stays the bare name, which the parser refuses (a finding), never a pass.
-      const id = parts[2].trim();
-      if (/^[A-Za-z_$][\w$]*$/.test(id)) {
-        const defs = [...mod.slice(0, cm.index).matchAll(new RegExp(`(?:let|const|var)\\s+${id.replace(/\$/g, '\\$')}=(\\{[^{}]*\\})`, 'g'))];
-        if (defs.length > 0) { parts[2] = defs[defs.length - 1][1]; parts.binding = id; }
+    for (const [at, parts] of threeArgCalls(mod, wrapperName)) site(mod, at, parts, null);
+    // Every OTHER mention of the wrapper is a route to it this scan must follow or name. An import or export list
+    // is not a route. 2.1.337: `function Jt(n,u,d=Gu){...d(f,u,{hard:!0,trim:!1,onFitAsked:...})...}` passes the
+    // wrapper as a parameter's default, and those calls are read inside that function's body. Anything else (the
+    // wrapper stored, passed, returned) is an escape: calls through it are unexamined, so it is a finding.
+    const refRe = new RegExp(`(?<![\\w$.])${W}(?![\\w$])`, 'g');
+    let r;
+    while ((r = refRe.exec(mod)) !== null) {
+      const after = mod[r.index + wrapperName.length];
+      const before = mod.slice(Math.max(0, r.index - 2000), r.index);
+      if (after === '(') continue;                                            // a call or the definition
+      if (/(?:import|export)\{[\w$,\s]*$/.test(before)) continue;           // an import/export list
+      const alias = /function ([\w$]*)\(([^()]*?[(,]?)([A-Za-z_$][\w$]*)=$/.exec(before);
+      if (alias) {
+        const fnName = alias[1] || '(anonymous)';
+        const close = mod.indexOf(')', r.index);
+        const open = close < 0 ? -1 : mod.indexOf('{', close);
+        const body = open === close + 1 ? blockBody(mod, open) : null;
+        if (body !== null) {
+          const via = `${fnName}()'s parameter ${alias[3]}=${wrapperName}`;
+          for (const [at, parts] of threeArgCalls(body, alias[3])) site(mod, open + 1 + at, parts, via);
+          continue;
+        }
       }
-      callSites.push(parts);
+      escapes.push(mod.slice(Math.max(0, r.index - 40), r.index + wrapperName.length + 20).replace(/\n/g, ' '));
     }
   }
-  return { xname, wrapperName, callSites };
+  return { xname, wrapperName, callSites, escapes };
 }
 
 // A literal boolean the way this carve spells it: `!0`/`!1` (minified) or `true`/`false`.
@@ -444,6 +520,15 @@ function parseDynamicBool(expr) {
   return fallback === null ? null : { dynamic: true, fallback };
 }
 
+// Keys a call site passes that Bun.wrapAnsi never reads (it reads hard, wordWrap, trim, ambiguousIsNarrow:
+// libexec/unicode-text.cjs WRAP-ARGUMENTS), each with where upstream itself reads it. Accepted only with a
+// function value, so a same-named key carrying something else is still refused.
+const NOT_READ_BY_WRAP = {
+  // 2.1.337: upstream's own post-wrap helper calls `s.onFitAsked?.()` after Bun.wrapAnsi returns, when a hard
+  // wrap left a row wider than the width; the answer it changes is upstream's, from Bun.wrapAnsi's output.
+  onFitAsked: 'called by upstream after Bun.wrapAnsi returns',
+};
+
 // A `{...}` literal's own hard/trim/wordWrap keys, each a boolean or a dynamic-boolean
 // (above). null: not this shape at all (an unknown key, a non-literal, anything this scan
 // does not recognise) -- reported as its own finding by the caller, never silently skipped.
@@ -457,8 +542,12 @@ function parseOptionsLiteral(text) {
     const ci = part.indexOf(':');
     if (ci < 0) return null;
     const key = part.slice(0, ci).trim().replace(/^["']|["']$/g, '');
-    if (!['hard', 'trim', 'wordWrap'].includes(key)) return null;
     const valText = part.slice(ci + 1).trim();
+    if (key in NOT_READ_BY_WRAP) {
+      if (!/^(?:\([\w$,\s]*\)|[A-Za-z_$][\w$]*)\s*=>|^function\b/.test(valText)) return null;   // only a callback
+      continue;
+    }
+    if (!['hard', 'trim', 'wordWrap'].includes(key)) return null;
     const b = parseBool(valText);
     if (b !== null) { out[key] = b; continue; }
     const dyn = parseDynamicBool(valText);
@@ -496,12 +585,14 @@ function scanWrapOptions({ bundle, wrapOptions, what }) {
     return { findings: [`found the direct caller '${found.xname}' but no wrapper forwarding its three arguments to it`],
       examined: 0, note: `${what}: 0 call sites` };
   }
-  const findings = [];
+  const findings = found.escapes.map((e) => `${found.wrapperName} is used as a value (…${e}…), so the calls made `
+    + 'through it are not examined — teach findWrapCallSites this route');
   let examined = 0;
   const sites = new Map();   // each call site's options literal, as the carve spells it -> how many
   for (const parts of found.callSites) {
     examined++;
-    const optText = parts.binding ? `${parts.binding}=${parts[2].trim()}` : parts[2].trim();
+    const optText = (parts.via ? `[via ${parts.via}] ` : '')
+      + (parts.binding ? `${parts.binding}=${parts[2].trim()}` : parts.written ? `${parts.written} = ${parts[2].trim()}` : parts[2].trim());
     sites.set(optText, (sites.get(optText) || 0) + 1);
     const parsed = parseOptionsLiteral(parts[2].trim());
     if (parsed === null) {
@@ -547,6 +638,31 @@ guardTests(defineGuard({
   scan: (i) => scanWrapOptions({ ...i, wrapOptions: WRAP_OPTIONS }),
   control: () => ({ bundle: WRAP_BAD, what: 'synthetic control' }),
 }));
+
+// 2.1.337's two new shapes and the route both carves already had (measured 2026-12-06: 2.1.332 has 24 sites, one of
+// them through `function In(n,u,d=Uc)`, which the scan never examined; 2.1.337 has 25, two passing onFitAsked).
+test('scanWrapOptions: a spread binding and a callback key Bun.wrapAnsi never reads are judged by what reaches it', () => {
+  const run = (caller) => scanWrapOptions({ bundle: `${SYNTH_HELPER}let oh={trim:!1,hard:!0};${caller}`, wrapOptions: WRAP_OPTIONS, what: 'x' });
+  const ok = run('function c(a){let U=!1;return zu(a,10,{...oh,onFitAsked:()=>U=!0})}');
+  assert.deepStrictEqual(ok.findings, []);
+  assert.strictEqual(ok.examined, 1);
+  // A later key overrides the spread, as at runtime: {trim:false,hard:true} is in the set, {trim:false,hard:true,wordWrap:false} is not.
+  assert.match(run('function c(a){return zu(a,10,{...oh,wordWrap:!1})}').findings.join('\n'), /"wordWrap":false/);
+  assert.match(run('function c(a){return zu(a,10,{...nope,hard:!0})}').findings.join('\n'), /could not parse/, 'an unresolvable spread is refused');
+  assert.match(run('function c(a){return zu(a,10,{hard:!0,onFitAsked:!0})}').findings.join('\n'), /could not parse/, 'onFitAsked that is not a callback is refused');
+});
+
+test('scanWrapOptions follows a parameter whose default is the wrapper, and names any other use of it as a value', () => {
+  const run = (caller) => scanWrapOptions({ bundle: `${SYNTH_HELPER}${caller}`, wrapOptions: WRAP_OPTIONS, what: 'x' });
+  const ok = run('function Jt(n,u,d=zu){let p=!1;return d(n,u,{hard:!0,trim:!1,onFitAsked:()=>p=!0})}');
+  assert.deepStrictEqual(ok.findings, []);
+  assert.strictEqual(ok.examined, 1);
+  assert.match(ok.note, /via Jt\(\)'s parameter d=zu/);
+  const bad = run('function Jt(n,u,d=zu){return d(n,u,{wordWrap:false})}');
+  assert.match(bad.findings.join('\n'), /"wordWrap":false/, 'a site reached through the alias is judged, not just counted');
+  const esc = run('var q=zu;function c(a){return q(a,1,{wordWrap:false})}');
+  assert.match(esc.findings.join('\n'), /zu is used as a value/, 'a route the scan cannot follow is a finding');
+});
 
 test('scanWrapOptions finds nothing when every call site\'s options are in WRAP_OPTIONS, and names the one that is not', () => {
   const ok = scanWrapOptions({ bundle: WRAP_OK, wrapOptions: WRAP_OPTIONS, what: 'x' });
