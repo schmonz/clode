@@ -5,7 +5,9 @@
 const fs = require('fs');
 const B = process.env.BFD_NATIVE ? Bun : require('../../libexec/bun-shim.cjs');
 const D = process.env.BFD || process.argv[2];
-const rel = (v) => JSON.parse(JSON.stringify(v).split(D).join('D'));
+// D as it appears inside JSON text: a win32 dir's backslashes are escaped there, so the raw D never matches.
+const DJ = JSON.stringify(D).slice(1, -1);
+const rel = (v) => JSON.parse(JSON.stringify(v).split(DJ).join('D'));
 const out = [];
 const log = (k, v) => out.push([k, rel(v)]);
 const err = (e) => ({ code: e.code, errno: e.errno, syscall: e.syscall, msg: e.message });

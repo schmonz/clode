@@ -482,8 +482,13 @@ test('coverage report runs and is machine-readable',
 
 // Un-deferred 2026-12-06: it had been skipped since 2026-09-02 for "31 unreviewed Bun APIs", long after --strict
 // went clean (CI's API-surface gate runs it on every push), so the host-module invariant below went unjudged.
+// Staging the carve merges its cyclic requires with the engine's report, so it needs a tjs engine (CLODE_TJS); CI's
+// suite job has none, and node-shim-oracle's API-surface gate judges --strict on the provider there.
+const strictSkip = () => (!STRICT_BIN ? skipReason()
+  : !require('./node-shim-helper.cjs').tjsPath() ? 'no tjs engine to stage the carve with (CLODE_TJS); node-shim-oracle\'s API-surface gate judges --strict in CI'
+    : false);
 test('strict gate clean on the pinned provider',
-  { skip: (STRICT_BIN ? false : skipReason()) }, () => {
+  { skip: strictSkip() }, () => {
     const carve = strictCarve();
     const rJson = spawnSync(NODE, [SCRIPT, carve, '--shim', SHIM, '--node', NODE, '--json'],
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
