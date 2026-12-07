@@ -804,15 +804,12 @@ const ACCEPTED_MISSING_EXTERNALS = new Set([
 // new review, never a pass. `conditional` marks a member that is a stub only when its package is absent from the
 // ext-dep closure.
 const ACCEPTED_STUBBED_BUN = new Map(Object.entries({
-  serve: { sites: 2, why: 'NOT niche, and a gap: `$.tool.register`\'s loopback MCP server (plugins that register tools, '
-    + 'e.g. the easel plugin) and the model gateway\'s listener. Both throw at start under quaude; BACKLOG names it' },
-  listen: { sites: 4, why: 'a gap: the sandbox agent-proxy (held port and its listener) and a loopback WebSocket '
-    + 'helper. The proxy\'s own catch logs "[agent-proxy] no port held"; BACKLOG names it' },
   Terminal: { sites: 2, why: 'the bg pty host. Upstream checks for it ("Bun.Terminal unavailable (running under Node?)", '
     + 'tengu_bg_pty_unavailable) and settles the task as crashed with that reason' },
   Transpiler: { sites: 2, why: 'runtime TS for the REPL tool and a hooks loader; a parse failure is upstream\'s own '
     + 'error path (ReplParseError). Shipping a transpiler in a node-free target is the vm.SourceTextModule question' },
-  connect: { sites: 1, why: 'the agent-proxy\'s direct-dial relay, behind Bun.listen above: unreachable while that is' },
+  connect: { sites: 1, why: 'the agent-proxy\'s direct-dial relay. Bun.listen serves now, but the proxy starts only with the '
+    + 'sandbox, which quaude refuses by name (net.createServer: "quaude does not support the sandbox yet")' },
   TOML: { sites: 1, why: 'one config reader (Bun.TOML.parse of a file it then writes back); throws a clear error' },
   YAML: { sites: 2, conditional: true, why: 'a stub only without the `yaml` package in deps/claude' },
   semver: { sites: 6, conditional: true, why: 'a stub only without the `semver` package in deps/claude' },

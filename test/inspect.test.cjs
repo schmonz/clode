@@ -402,7 +402,7 @@ test('gate_problems clean for known applets and present lever', () => {
 
 test('gate_problems returns unreviewed items', () => {
   const covBad = {
-    stubbed: ['serve', 'newfeature'],
+    stubbed: ['Terminal', 'newfeature'],
     missing: [],
     // A Bun member KNOWN_BUN has never heard of is the shape of upstream adopting a
     // new Bun API (2.1.278 did exactly this with Bun.sliceAnsi). It used to be
@@ -528,11 +528,11 @@ test('strict without shim is an error, not a silent pass',
     assert.ok((r.stderr + r.stdout).toLowerCase().includes('shim'));
   });
 
-test('an accepted stub whose call-site count moved fails --strict; the reviewed count passes (Bun.file, 2.1.337)', () => {
-  const cov = { stubbed: ['serve'], missing: [], unrecognized: [], bun_modules_unhandled: [], modules_missing: [] };
-  const reviewed = ins.ACCEPTED_STUBBED_BUN.get('serve').sites;
-  assert.deepStrictEqual(ins.gateProblems(cov, { serve: reviewed }), []);
-  assert.ok(ins.gateProblems(cov, { serve: reviewed + 1 }).some((x) => x.startsWith('Bun.serve (stubbed; the carve reads it')));
+test('an accepted stub whose call-site count moved fails --strict; the reviewed count passes (Bun.Terminal, 2.1.337)', () => {
+  const cov = { stubbed: ['Terminal'], missing: [], unrecognized: [], bun_modules_unhandled: [], modules_missing: [] };
+  const reviewed = ins.ACCEPTED_STUBBED_BUN.get('Terminal').sites;
+  assert.deepStrictEqual(ins.gateProblems(cov, { Terminal: reviewed }), []);
+  assert.ok(ins.gateProblems(cov, { Terminal: reviewed + 1 }).some((x) => x.startsWith('Bun.Terminal (stubbed; the carve reads it')));
 });
 
 test('every ACCEPTED_STUBBED_BUN member is a stub in the bun-shim (or a conditional one), with its reason', () => {

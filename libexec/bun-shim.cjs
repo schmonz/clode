@@ -292,6 +292,241 @@ for (const m of ['exec', 'execSync']) {
 // --coverage) can tell "provided but unimplemented" from a real implementation.
 const TODO = (name) => { const f = () => { throw new Error(`Bun.${name} not yet implemented in the Node host shim`); }; f.__bunShimStub = true; return f; };
 
+// --- servers: Bun.listen and Bun.serve ---------------------------------------
+// Bun.listen and Bun.serve over node:net and node:http, so ONE implementation serves naude (node's own) and quaude
+// (node-shim's, over the engine's TCPServerSocket). Every 2.1.337 caller reads the server's `.port` the moment the
+// call returns ($.tool.register's loopback MCP server, the model gateway, the agent-proxy and its held port, a loopback
+// WebSocket check), so the server is bound with _listen2, the synchronous bind node's listen() runs after its lookup
+// (bindNow below). Measured against native Bun through the 2.1.337 provider binary (test/bun-serve-listen.test.cjs).
+//
+// REFUSED BY NAME, never faked (ERR_CLODE_UNSUPPORTED): `tls` (the gateway's operator TLS), `unix`, `websocket`, and a
+// hostname that is not an IP literal (only the gateway's config could pass one; its port could not be answered at
+// once). A response body is collected and sent with a Content-Length, as Bun sends a sized one (writeResponse).
+
+function refuse(what) {
+  const e = new Error(`quaude does not support ${what} yet`);
+  e.code = 'ERR_CLODE_UNSUPPORTED';
+  return e;
+}
+
+function isIPLiteral(h) { return require('node:net').isIP(h) !== 0; }
+
+function hostOf(opts) {
+  const h = opts.hostname ?? '0.0.0.0';
+  if (h === 'localhost') return '127.0.0.1';
+  if (!isIPLiteral(h)) { const e = refuse('a server on a host name'); e.message += ` (${h}): use an IP address`; throw e; }
+  return h;
+}
+
+// Bun's listen failure: code/errno/syscall of the OS error, message "Failed to listen at <host>".
+function listenError(e, host) {
+  if (!e || typeof e.code !== 'string') return e;
+  const out = new Error(`Failed to listen at ${host}`);
+  out.code = e.code;
+  out.errno = Math.abs(e.errno ?? 0) || e.errno;
+  out.syscall = 'listen';
+  return out;
+}
+
+// Binds now, answering the port, or throws Bun's error. node's listen() binds after a lookup even for an IP literal
+// (address() is null when it returns), so this calls the synchronous bind listen() runs after its lookup: _listen2,
+// node's own (http.Server inherits it) and node-shim's (net.cjs, http.cjs). A failed _listen2 queues its 'error' with
+// process.nextTick, on node and on the shim alike; that queued error is taken here and thrown now, as Bun throws.
+function bindNow(server, port, host) {
+  const net = require('node:net');
+  let failure = null;
+  const nextTick = process.nextTick;
+  process.nextTick = function (fn, ...args) {
+    const e = args.find((a) => a instanceof Error && a.syscall === 'listen');
+    if (e && !failure) { failure = e; return; }
+    return nextTick.call(process, fn, ...args);
+  };
+  try { server._listen2(host, port, net.isIP(host), 511); } finally { process.nextTick = nextTick; }
+  const a = server.address();
+  if (!failure && a && typeof a === 'object') return a.port;
+  throw listenError(failure, host);
+}
+
+/* ---- Bun.listen ---------------------------------------------------------------------------------------------- */
+
+const OPEN = 1, CLOSED = -1;
+
+function bunListen(opts) {
+  if (!opts || typeof opts !== 'object') throw new TypeError('Bun.listen expects an options object');
+  if (opts.unix !== undefined) throw refuse('Bun.listen on a unix socket');
+  if (opts.tls) throw refuse('Bun.listen with tls');
+  let handlers = opts.socket || {};
+  const host = hostOf(opts);
+  const net = require('node:net');
+  const live = new Set();
+  const server = new net.Server({ allowHalfOpen: false, pauseOnConnect: false }, (conn) => {
+    const s = new BunSocket(conn, listener, () => handlers);
+    live.add(s);
+    conn.on('close', () => live.delete(s));
+  });
+  const port = bindNow(server, opts.port ?? 0, host);
+  const listener = {
+    hostname: host,
+    port,
+    data: opts.data,
+    unix: undefined,
+    stop(closeActive) {
+      try { server.close(); } catch { /* already closed */ }
+      if (closeActive) for (const s of live) s.terminate();
+    },
+    ref() { server.ref(); return listener; },
+    unref() { server.unref(); return listener; },
+    reload(next) { if (next && next.socket) handlers = next.socket; return listener; },
+  };
+  return listener;
+}
+
+class BunSocket {
+  constructor(conn, listener, handlersOf) {
+    this._conn = conn;
+    this._h = handlersOf;
+    this.listener = listener;
+    this.data = listener.data;
+    this.readyState = OPEN;
+    this.remoteAddress = conn.remoteAddress;
+    this.remotePort = conn.remotePort;
+    this.localPort = conn.localPort;
+    this.bytesWritten = 0;
+    let closedErr;
+    conn.on('data', (d) => { const h = this._h(); if (h.data) h.data(this, Buffer.isBuffer(d) ? d : Buffer.from(d)); });
+    conn.on('end', () => { const h = this._h(); if (h.end) h.end(this); });
+    conn.on('drain', () => { const h = this._h(); if (h.drain) h.drain(this); });
+    conn.on('error', (e) => { closedErr = e; const h = this._h(); if (h.error) h.error(this, e); });
+    conn.on('close', () => {
+      this.readyState = CLOSED;
+      const h = this._h();
+      if (h.close) h.close(this, closedErr);
+    });
+    queueMicrotask(() => { const h = this._h(); if (h.open) h.open(this); });
+  }
+  // Bun answers the bytes taken; node takes them all (buffering past the high-water mark), so this answers the whole
+  // length and 'drain' follows a full buffer, as node's does.
+  write(data, offset, length) {
+    if (this.readyState !== OPEN) return 0;
+    let b = typeof data === 'string' ? Buffer.from(data) : Buffer.from(data.buffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data);
+    if (offset !== undefined) b = b.subarray(offset, length === undefined ? undefined : offset + length);
+    this._conn.write(b);
+    this.bytesWritten += b.length;
+    return b.length;
+  }
+  end(data) { if (data !== undefined) this.write(data); this._conn.end(); }
+  terminate() { this._conn.destroy(); }
+  close() { this.terminate(); }
+  shutdown() { this._conn.end(); }
+  flush() {}
+  pause() { this._conn.pause(); }
+  resume() { this._conn.resume(); }
+  ref() { this._conn.ref(); }
+  unref() { this._conn.unref(); }
+  setNoDelay(v = true) { this._conn.setNoDelay(v); return true; }
+  setKeepAlive(on, delay) { this._conn.setKeepAlive(on, delay); return true; }
+  timeout(sec) { this._conn.setTimeout(sec * 1000); }
+  reload(next) { if (next && next.socket) this._h = () => next.socket; }
+}
+
+/* ---- Bun.serve ------------------------------------------------------------------------------------------------ */
+
+function bunServe(opts) {
+  if (!opts || typeof opts !== 'object') throw new TypeError('Bun.serve expects an options object');
+  if (opts.unix !== undefined) throw refuse('Bun.serve on a unix socket');
+  if (opts.tls) throw refuse('Bun.serve with tls');
+  if (opts.websocket) throw refuse('Bun.serve with websocket');
+  if (typeof opts.fetch !== 'function') throw new TypeError('Bun.serve expects a fetch handler');
+  const host = hostOf(opts);
+  const http = require('node:http');
+  let fetchFn = opts.fetch, errorFn = opts.error;
+  let pending = 0;
+  const peers = new WeakMap();
+  const conns = new Set();
+  const nodeServer = new http.Server((req, res) => {
+    pending++;
+    let request;
+    try { request = toRequest(req, serverObj); } catch (e) { pending--; res.statusCode = 400; res.end(); return; }
+    peers.set(request, { address: req.socket.remoteAddress, family: req.socket.remoteFamily || (String(req.socket.remoteAddress).includes(':') ? 'IPv6' : 'IPv4'), port: req.socket.remotePort });
+    Promise.resolve()
+      .then(() => fetchFn.call(serverObj, request, serverObj))
+      .catch((e) => {
+        if (typeof errorFn === 'function') return errorFn.call(serverObj, e);
+        return new Response('Internal Server Error', { status: 500, headers: { 'content-type': 'text/plain' } });
+      })
+      .then((r) => writeResponse(r, res))
+      .catch(() => { try { res.destroy(); } catch { /* gone */ } })
+      .finally(() => { pending--; });
+  });
+  nodeServer.on('connection', (c) => { conns.add(c); c.on('close', () => conns.delete(c)); });
+  if (opts.idleTimeout === 0) nodeServer.keepAliveTimeout = 0;
+  const port = bindNow(nodeServer, opts.port ?? 3000, host);
+  const urlHost = host === '0.0.0.0' ? 'localhost' : (host.includes(':') ? `[${host}]` : host);
+  const serverObj = {
+    hostname: host,
+    port,
+    protocol: 'http',
+    development: opts.development ?? false,
+    id: '',
+    get url() { return new URL(`http://${urlHost}:${port}/`); },
+    get pendingRequests() { return pending; },
+    pendingWebSockets: 0,
+    address: { address: host, family: host.includes(':') ? 'IPv6' : 'IPv4', port },
+    requestIP(req) { return peers.get(req) ?? null; },
+    fetch(req) { return Promise.resolve(fetchFn.call(serverObj, req instanceof Request ? req : new Request(req), serverObj)); },
+    // stop(true) closes every connection now; stop() lets in-flight requests finish. Both answer a Promise.
+    stop(closeActive) {
+      return new Promise((resolve) => {
+        nodeServer.close(() => resolve());
+        if (closeActive) for (const c of conns) c.destroy();
+        else if (typeof nodeServer.closeIdleConnections === 'function') nodeServer.closeIdleConnections();
+      });
+    },
+    ref() { nodeServer.ref(); },
+    unref() { nodeServer.unref(); },
+    reload(next) { if (next && typeof next.fetch === 'function') fetchFn = next.fetch; if (next && next.error) errorFn = next.error; return serverObj; },
+    timeout(req, sec) { /* per-request idle timeout: node's socket timeout */ },
+    closeIdleConnections() { if (typeof nodeServer.closeIdleConnections === 'function') nodeServer.closeIdleConnections(); },
+    upgrade() { return false; },
+    publish() { return 0; },
+    subscriberCount() { return 0; },
+  };
+  return serverObj;
+}
+
+function toRequest(req, server) {
+  const host = req.headers.host || `${server.hostname}:${server.port}`;
+  const url = `http://${host}${req.url}`;
+  const headers = new Headers();
+  for (let i = 0; i < req.rawHeaders.length; i += 2) headers.append(req.rawHeaders[i], req.rawHeaders[i + 1]);
+  const method = req.method;
+  const init = { method, headers };
+  if (method !== 'GET' && method !== 'HEAD') {
+    init.body = new ReadableStream({
+      start(c) {
+        req.on('data', (d) => c.enqueue(new Uint8Array(d.buffer ? d : Buffer.from(d))));
+        req.on('end', () => c.close());
+        req.on('error', (e) => c.error(e));
+      },
+    });
+    init.duplex = 'half';
+  }
+  return new Request(url, init);
+}
+
+async function writeResponse(r, res) {
+  if (!(r instanceof Response)) r = new Response(r == null ? null : String(r));
+  res.statusCode = r.status;
+  if (r.statusText) res.statusMessage = r.statusText;
+  const setCookies = typeof r.headers.getSetCookie === 'function' ? r.headers.getSetCookie() : [];
+  for (const [k, v] of r.headers) if (k.toLowerCase() !== 'set-cookie') res.setHeader(k, v);
+  if (setCookies.length) res.setHeader('set-cookie', setCookies);
+  if (!r.body) { res.end(); return; }
+  // The whole body, then one end(): a Content-Length, as Bun answers a sized body (a streamed one is collected; no
+  // 2.1.337 caller streams a response from Bun.serve: the MCP transport runs with enableJsonResponse).
+  res.end(Buffer.from(await r.arrayBuffer()));
+}
+
 // --- text: the ONE clustering/width implementation --------------------------
 // Bun.stringWidth, Bun.sliceAnsi, Bun.wrapAnsi and Bun.ant.CellSegmenter (below) all come
 // from unicode-text.cjs, which travels beside this file in every packaging
@@ -1867,8 +2102,8 @@ const Bun = {
   Transpiler: Object.assign(
     function(){ throw new Error('Bun.Transpiler not yet implemented (runtime TS) — consider esbuild/sucrase'); },
     { __bunShimStub: true }),
-  listen: TODO('listen'),            // net.createServer wrapper
-  serve: TODO('serve'),
+  listen: bunListen,
+  serve: bunServe,
   file,
   write: TODO('write'),
   // connect: Bun's TCP client (the "direct_dial" MCP-over-TCP transport). Niche,

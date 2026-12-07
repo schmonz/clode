@@ -1,0 +1,146 @@
+# DIRECT-SOCKETS-SYNC-BIND: a TCPServerSocket on an IP literal binds in its constructor, so its port is known when the
+# constructor returns (TCPServerSocket#boundAddress); and server and stream sockets take unref()/ref().
+#
+# WHY. Bun.serve and Bun.listen answer synchronously: every 2.1.337 caller reads the server's `.port` the moment the
+# call returns ($.tool.register's loopback MCP server, the agent-proxy, a loopback WebSocket check), and two of them
+# unref() it so it does not hold the process. The engine bound synchronously in libuv already, but only after
+# `await resolveAddress()`, which for an IP literal answers without a lookup; and no socket class exposed the handle's
+# ref/unref. A host name still binds after its lookup, as before; a bind failure on a literal (EADDRINUSE) now throws
+# from the constructor, as Bun.listen's does (the agent-proxy catches it to fall back to port 0).
+#
+# Guarded by test/bun-serve-listen.test.cjs and the engine-api-floor entry that names TCPServerSocket.boundAddress;
+# bun-shim refuses Bun.serve/Bun.listen by name on an engine without it.
+diff --git a/src/js/core/direct-sockets/tcp.js b/src/js/core/direct-sockets/tcp.js
+--- a/src/js/core/direct-sockets/tcp.js
++++ b/src/js/core/direct-sockets/tcp.js
+@@ -1,4 +1,4 @@
+-import { resolveAddress } from '../lookup.js';
++import { isIP, resolveAddress } from '../lookup.js';
+ 
+ import {
+     core,
+@@ -76,36 +76,70 @@
+ 
+         super(new core.TCP());
+ 
+-        this[kSetOpened](this.#bind(localAddress, options));
++        // An IP literal needs no lookup, so it is bound HERE, synchronously: a bind failure (EADDRINUSE) throws from
++        // the constructor, and boundAddress answers at once. A host name still binds after its lookup.
++        if (isIP(localAddress)) {
++            const bound = this.#bindNow({ ip: localAddress, port: options.localPort ?? 0 }, options);
++
++            this.#bound = bound;
++            this[kSetOpened](Promise.resolve(bound));
++        } else {
++            this[kSetOpened](this.#bind(localAddress, options));
++        }
+     }
+ 
+-    async #bind(localAddress, options) {
++    #bound;
++
++    // { localAddress, localPort } once bound (at once for an IP literal), else undefined.
++    get boundAddress() {
++        return this.#bound ? { localAddress: this.#bound.localAddress, localPort: this.#bound.localPort } : undefined;
++    }
++
++    #bindNow(addr, options) {
+         const handle = this[kGetHandle]();
+ 
+         try {
+-            const addr = await resolveAddress(localAddress, options.localPort ?? 0);
++            return this.#listenOn(handle, addr, options);
++        } catch (error) {
++            silentClose(handle);
++            this[kRejectClosed](error);
++            throw error;
++        }
++    }
+ 
+-            let flags = 0;
++    #listenOn(handle, addr, options) {
++        let flags = 0;
+ 
+-            if (options.ipv6Only) {
+-                flags |= core.TCP_IPV6ONLY;
+-            }
++        if (options.ipv6Only) {
++            flags |= core.TCP_IPV6ONLY;
++        }
+ 
+-            handle.bind(addr, flags);
+-            handle.listen(options.backlog);
++        handle.bind(addr, flags);
++        handle.listen(options.backlog);
+ 
+-            const createSocket = clientHandle =>
+-                this._createAcceptedSocket(TCPSocket, clientHandle, formatTCPAddress);
++        const createSocket = clientHandle =>
++            this._createAcceptedSocket(TCPSocket, clientHandle, formatTCPAddress);
+ 
+-            const readable = this._createAcceptStream(createSocket);
++        const readable = this._createAcceptStream(createSocket);
+ 
+-            const localAddr = handle.getsockname();
++        const localAddr = handle.getsockname();
+ 
+-            return {
+-                readable,
+-                localAddress: localAddr.ip,
+-                localPort: localAddr.port,
+-            };
++        return {
++            readable,
++            localAddress: localAddr.ip,
++            localPort: localAddr.port,
++        };
++    }
++
++    async #bind(localAddress, options) {
++        const handle = this[kGetHandle]();
++
++        try {
++            const addr = await resolveAddress(localAddress, options.localPort ?? 0);
++
++            this.#bound = this.#listenOn(handle, addr, options);
++
++            return this.#bound;
+         } catch (error) {
+             silentClose(handle);
+             this[kRejectClosed](error);
+diff --git a/src/js/core/direct-sockets/utils.js b/src/js/core/direct-sockets/utils.js
+--- a/src/js/core/direct-sockets/utils.js
++++ b/src/js/core/direct-sockets/utils.js
+@@ -75,6 +75,15 @@
+         return this.#handle;
+     }
+ 
++    // unref()/ref(): as the server's, for an accepted or connected socket.
++    unref() {
++        this.#handle.unref();
++    }
++
++    ref() {
++        this.#handle.ref();
++    }
++
+     [kRejectClosed](error) {
+         this.#closedReject(error);
+     }
+@@ -311,6 +320,16 @@
+         return this.#handle;
+     }
+ 
++    // A listening socket keeps the loop alive, as node's server does until unref(): unref() lets the process exit
++    // with it still open (Bun's server.unref(), node's server.unref()), ref() undoes it.
++    unref() {
++        this.#handle.unref();
++    }
++
++    ref() {
++        this.#handle.ref();
++    }
++
+     [kRejectClosed](error) {
+         this.#closedReject(error);
+     }

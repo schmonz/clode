@@ -401,7 +401,13 @@ class ServerResponse extends EventEmitter {
 async function serveConnection(server, sock) {
   const enc = new TextEncoder();
   try {
-    const { readable, writable } = await sock.opened;
+    const { readable, writable, remoteAddress, remotePort, localAddress, localPort } = await sock.opened;
+    // req.socket, as node's: the peer's address (Bun.serve's requestIP reads it), destroy() drops the connection.
+    const netSocket = new (require('./net.cjs').Socket)();
+    Object.assign(netSocket, {
+      remoteAddress, remotePort, remoteFamily: String(remoteAddress).includes(':') ? 'IPv6' : 'IPv4', localAddress, localPort,
+      destroy() { this.destroyed = true; try { sock.close(); } catch { /* already closed */ } return this; },
+    });
     const reader = readable.getReader();
     let head = new Uint8Array(0);
     // Reads until the head block is complete; `head` then holds head + any body
@@ -418,7 +424,7 @@ async function serveConnection(server, sock) {
     const { headers, rawHeaders } = parseHeaderLines(headerLines);
 
     const req = new IncomingMessage({
-      method, url, headers, rawHeaders,
+      method, url, headers, rawHeaders, socket: netSocket,
       httpVersion: (proto || 'HTTP/1.1').replace(/^HTTP\//, ''),
     });
     const res = new ServerResponse(async (h, respBody) => {
@@ -455,6 +461,7 @@ async function serveConnection(server, sock) {
   }
 }
 
+function emitListenErrorNT(server, err) { server.emit('error', err); }
 class Server extends EventEmitter {
   constructor(handler) {
     super();
@@ -489,6 +496,42 @@ class Server extends EventEmitter {
     })().catch((e) => this.emit('error', e));
     return this;
   }
+  // node's own synchronous bind (net.Server#_listen2, which node's http.Server inherits): bound when it returns, so
+  // address() answers at once (bun-shim's Bun.serve reads its port so); a bind failure is an 'error' event on the next
+  // tick, as node's. Over the engine's TCPServerSocket (txiki-direct-sockets-sync-bind.patch).
+  _listen2(address, port) {
+    require('./net.cjs')._engineServerFloor();
+    let tcp;
+    try {
+      tcp = new TCPServerSocket(address, { localPort: port });
+    } catch (e) {
+      const code = typeof e.code === 'string' ? e.code : 'EUNKNOWN';
+      const text = String(e.message || '').replace(/^[A-Z0-9_]+: /, '').trim() || 'unknown error';
+      const errno = require('node:os').constants.errno[code];
+      const err = new Error(`listen ${code}: ${text} ${address}:${port}`);
+      Object.assign(err, { code, errno: typeof errno === 'number' ? -errno : undefined, syscall: 'listen', address, port });
+      process.nextTick(emitListenErrorNT, this, err);   // node's shape: the error rides as an argument
+      return;
+    }
+    this._listener = tcp;
+    if (this._unrefed) tcp.unref();
+    const b = tcp.boundAddress;
+    this._addr = { address: b.localAddress, family: b.localAddress.includes(':') ? 'IPv6' : 'IPv4', port: b.localPort };
+    this.listening = true;
+    process.nextTick(() => this.emit('listening'));
+    tcp.opened.then(async ({ readable }) => {
+      const accept = readable.getReader();
+      for (;;) {
+        let r;
+        try { r = await accept.read(); } catch { break; }
+        if (r.done) break;
+        if (!this.listening) { try { r.value.close(); } catch { /* */ } continue; }
+        serveConnection(this, r.value);
+      }
+    }, (e) => this.emit('error', e));
+  }
+  ref() { this._unrefed = false; if (this._listener && this._listener.ref) this._listener.ref(); return this; }
+  unref() { this._unrefed = true; if (this._listener && this._listener.unref) this._listener.unref(); return this; }
   address() { return this._addr; }
   close(cb) {
     this.listening = false;

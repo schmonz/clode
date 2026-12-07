@@ -1,0 +1,38 @@
+# HTTPCLIENT-HOST-PORT: fetch's Host header names a non-default port ("Host: 127.0.0.1:4000"); it sent the bare host.
+#
+# WHY. node, Bun and curl send the port; a server builds its request URL from Host (Bun.serve's req.url lost its port)
+# and an MCP server's DNS-rebinding check compares it. lws sends cci.host verbatim and strips ":port" itself before SNI
+# and certificate checks, so TLS still sees the bare name; an IPv6 literal over TLS keeps the bare address. The
+# root-URL half of the same request line ("GET //") is fixupHttpclientAsyncDns's, which writes that path.
+#
+# Found 2026-12-07 driving Bun.serve under quaude with the engine's own fetch as the client
+# (test/bun-serve-listen.test.cjs); guarded by test/engine-fetch-request-line.test.cjs, which reads the request a raw
+# TCP server receives.
+diff --git a/src/httpclient.c b/src/httpclient.c
+--- a/src/httpclient.c
++++ b/src/httpclient.c
+@@ -738,6 +738,24 @@
+     JSContext *ctx = h->ctx;
+ 
+     h->proxy_absolute = false;
++
++    /* The Host header names the port when it is not the scheme's default, as node, Bun and curl send it
++     * ("Host: 127.0.0.1:4000"): lws sends cci.host verbatim, and it held the bare host, so a server on any other port
++     * saw a Host naming the wrong origin (Bun.serve's request URL, an MCP server's DNS-rebinding check). lws strips
++     * ":port" before SNI and certificate checks, so TLS still sees the name. An IPv6 literal over TLS keeps the bare
++     * address: lws's strip stops at the first ':' and would leave SNI "[". The http-proxy branch below writes its own. */
++    {
++        bool v6h = strchr(uri->host, ':') != NULL;
++        int default_port = use_ssl ? 443 : 80;
++        if (!(v6h && use_ssl)) {
++            if (uri->port == default_port) {
++                snprintf(host_hdr, host_len, "%s%s%s", v6h ? "[" : "", uri->host, v6h ? "]" : "");
++            } else {
++                snprintf(host_hdr, host_len, "%s%s%s:%d", v6h ? "[" : "", uri->host, v6h ? "]" : "", uri->port);
++            }
++            cci->host = host_hdr;
++        }
++    }
+ 
+     if (h->proxy_kind == 0) {
+         cci->vhost = tjs__lws_select_vhost(ctx, uri->scheme, uri->host, uri->port);

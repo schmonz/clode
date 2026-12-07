@@ -74,9 +74,14 @@ LEFT:
 - `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it. With the
   in-engine zstd decoder (latent-capabilities sequence), not before.
 - Glob's pruning globs (ufs) through a real Glob turn under quaude: not yet driven.
-- Bun.serve and Bun.listen are stubs on live paths: `$.tool.register`'s loopback MCP server (plugins that
-  register tools) and the model gateway's listener; the sandbox agent-proxy and a loopback WebSocket helper.
-  ACCEPTED_STUBBED_BUN names what each costs; implementing them over node:http/net is its own piece of work.
+- Bun.serve and Bun.listen SERVE (2026-12-07), over node:net/http on both runtimes: the engine binds an IP literal
+  synchronously (txiki-direct-sockets-sync-bind.patch), node-shim's net.Server and http.Server bind through node's
+  own `_listen2`, and test/bun-serve-listen.test.cjs holds naude and quaude to native Bun's rows. tls, websocket,
+  unix and a host name are refused by name. Driving it found three engine fetch bugs, each fixed with a raw-server
+  test (test/engine-fetch-request-line.test.cjs): `GET //` for a root URL, a Host without its port, and a response
+  header lost when its name is a prefix of one lws knows (lws-custom-header-prefix.patch). LEFT: a JS tool-plugin's
+  `$.tool.register` end to end still stops at vm.SourceTextModule (below), and the sandbox, which starts the
+  agent-proxy, is refused; the model gateway with operator TLS is refused by name.
 - `[Bootstrap] fetch failed` and `Failed to fetch org fast mode status` (401 from the mock) are a race on either
   runtime: native, naude and quaude all log them once the turn outlives the fetch (measured 2026-12-06, the same
   Workflow turn on all three), and under the full suite's load a short naude reference exited first (p41: the

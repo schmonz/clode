@@ -192,6 +192,19 @@ const ENGINE_API_FLOOR = [
       + 'path that ever reaches it',
   },
   {
+    // Without it a TCP server's port is known only after a lookup's await, even for an IP literal: Bun.serve and
+    // Bun.listen answer `.port` the moment they return (every 2.1.337 caller reads it at once), and unref() a server.
+    name: 'TCPServerSocket.boundAddress',
+    expr: "typeof TCPServerSocket === 'function' && Object.getOwnPropertyDescriptor(TCPServerSocket.prototype, 'boundAddress') && TCPServerSocket.prototype.unref",
+    kind: 'function',
+    from: 'txiki-direct-sockets-sync-bind.patch',
+    why: 'node-shim net.Server/http.Server _listen2 and bun-shim Bun.serve/Bun.listen: bound synchronously on an IP literal, port known at once; unref()/ref() on server and stream sockets',
+    buildHost: false,
+    notForBuildHost: 'the build serves nothing: clode-build.cjs startPongMock listens through http.Server.listen, which keeps '
+      + 'its asynchronous bind on an engine without it. On such an engine Bun.serve/Bun.listen and net.Server REFUSE '
+      + '(ERR_CLODE_ENGINE_FLOOR) and append it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build path that ever reaches it',
+  },
+  {
     // Without it node-shim has no atomic exclusive create on Windows: the symlink claim + rename it uses on POSIX
     // cannot replace a link or an open file there (CI 44977529851), so every new file would fail.
     name: '__tjs_fs_sync.openFlags',

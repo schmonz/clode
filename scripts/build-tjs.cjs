@@ -516,6 +516,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-sync-open-excl.patch',               // __tjs_fs_sync.open takes 'x' (O_EXCL) and reports its letters in openFlags: node-shim's exclusive create on Windows (CREATE_NEW), where the symlink claim + rename cannot work. mod_fs_sync.c: after sync-links
   'txiki-sync-readdir.patch',                 // __tjs_fs_sync.readdir through libuv's uv_fs_scandir on every platform (node's names, order and errors); on Windows the FindFirstFileA emulation threw a STALE errno for a missing directory, so 2.1.330's dev-mods check called every Edit sensitive. mod_fs_sync.c: after sync-open-excl
   'txiki-sync-owner-statfs.patch',           // __tjs_fs_sync.chown/lchown/fchown/link/statfs through libuv's sync calls on every platform (node-shim's chownSync, lchownSync, fchownSync, linkSync, statfsSync; 2.1.337 calls statfsSync on Linux). Uses sync-utime's fss_uv_done. mod_fs_sync.c: after sync-readdir
+  'txiki-direct-sockets-sync-bind.patch',     // TCPServerSocket on an IP literal binds synchronously (boundAddress), and server/stream sockets take unref()/ref(): Bun.serve/Bun.listen answer their port at once. src/js/core/direct-sockets only; order-independent
   'txiki-engine-module-meta.patch',          // PROBE: engine.moduleMeta(mod) — requires/exports/top-level locals, read-only               // ws.close() sends an RFC6455 CLOSE frame (opcode 0x8) instead of just dropping the TCP connection: lws only emits one via close_via_role_protocol, which the old PENDING_TIMEOUT_USER_OK path skipped (ws.c; after ws-root-path, same file)
   'txiki-win32-utf8.patch',                   // Windows: the process code page is UTF-8 (activeCodePage manifest on tjs-cli + setlocale(LC_CTYPE, ".UTF8") in TJS_Initialize), so the CRT's narrow paths and argv agree with libuv's UTF-8 (a non-ANSI name readdir listed could not be opened). CMakeLists/vm.c regions no fixup anchors on; LAST, generated against the fully patched tree
   'txiki-default-ca.patch',                   // globalThis.__tjs_set_default_ca(pem): REPLACE the CA set fetch/XHR/WebSocket (new lws client vhosts) and tjs.connect('tls') without a ca (a new mod_tls chain) trust by default, any number of times: node's tls.setDefaultCACertificates, which native Claude Code calls with a list that BLOCKS four of the engine's compiled-in roots. private.h/mod_tls.c/lws-utils.c/vm.c; generated against the fully patched tree (after win32-utf8), so LAST
@@ -526,6 +527,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-getenv-global.patch',                // globalThis.__tjs_getenv(name): the value, or undefined when unset, WITHOUT the throw tjs.env's get makes and catches per unset name (~18 us a read vs node's 0.35 us; 2.1.330 reads unset knobs everywhere, and under load the loop was held past axios's timers). node-shim's process.env reads through it. vm.c, beside tls-write-all's global: after it, so LAST
   'txiki-connect-next-address.patch',         // a WebSocket to a name resolves it with uv_getaddrinfo (lws's own DNS asked for A records only) and tries each address, in the resolver's order, while connect() fails, as native Bun does; TJSLwsAddrs + tjs__lws_connect_failed (private.h/lws-utils.c), which fixupHttpclientAsyncDns's fetch dialer uses too, and globalThis.__tjs_connect_next_address. private.h/lws-utils.c/vm.c/ws.c; generated against the fully patched tree (after getenv-global, beside whose global it sits), so LAST
   'txiki-spawn-sync-fork-errno.patch',        // pre-10.5 Darwin's fork/exec __tjs_spawn_sync reports a failed chdir/dup2/execve as the SPAWN's errno (node: spawnSync .error ENOENT, status null), down a close-on-exec pipe, not as a child that exited 127 (Tiger 2026-11-26: clode build read an absent codesign as a codesign that failed). mod_spawn_sync.c; generated against the fully patched tree, so LAST
+  'txiki-httpclient-host-port.patch',         // fetch's Host names a non-default port ("Host: 127.0.0.1:4000"), as node/Bun/curl send it; lws strips it again for SNI. httpclient.c's route helper (txiki-fetch-proxy.patch's), so after it
 ];
 
 function orderedPatches(prefix) {
@@ -2323,7 +2325,11 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
     cr->h = h;
     cr->uri = uri;
     cr->use_ssl = !strcmp(uri->scheme, "https");
-    snprintf(cr->full_path, sizeof(cr->full_path), "/%s", uri->path);
+    /* Exactly one leading slash (as txiki-ws-root-path.patch does for ws.c): lws_parse_uri strips the slash of an
+     * ordinary path ("a/b") but answers "/" for a root URL, so prepending one unconditionally sent "GET //" for every
+     * fetch('http://host:port/'), where node, Bun and curl send "GET /". Measured 2026-12-07
+     * (test/engine-fetch-request-line.test.cjs). */
+    snprintf(cr->full_path, sizeof(cr->full_path), "%s%s", uri->path[0] == '/' ? "" : "/", uri->path);
     cr->req.data = cr;
 
     struct addrinfo hints;

@@ -1,0 +1,45 @@
+# LWS-CUSTOM-HEADER-PREFIX: a response header whose name is a strict prefix of a header lws knows ("a" of "accept",
+# "x-a" of "x-auth-token") is kept, and so is the header after it; both were lost.
+#
+# WHY. lws's h1 parser registers an unknown header when a ':' arrives AFTER its lextable already failed. A name that
+# matches a known one up to its end fails the lextable ON the ':', so that check never fired; the ':' was consumed, and
+# the parser read the value and the next header's name as the unknown name until the next ':'. fetch then answered
+# without both headers (measured: `x-a: b`, then `content-type: ...`, gave neither). The goto registers the header at
+# the ':' the lextable failed on, through the same code. lws upstream candidate.
+#
+# Found 2026-12-07 driving Bun.serve under quaude (a test response set `x-a`); guarded by
+# test/engine-fetch-request-line.test.cjs's response-header rows.
+diff --git a/lib/roles/http/parsers.c b/lib/roles/http/parsers.c
+--- a/lib/roles/http/parsers.c
++++ b/lib/roles/http/parsers.c
+@@ -1229,6 +1229,7 @@
+ 
+ #if defined(LWS_WITH_CUSTOM_HEADERS)
+ 			if (!wsi->mux_substream && pos < 0 && c == ':') {
++unknown_hdr_colon:
+ #if defined(_DEBUG)
+ 				char dotstar[64];
+ 				int uhlen;
+@@ -1456,8 +1457,21 @@
+ unknown_hdr:
+ 			//ah->parser_state = WSI_TOKEN_SKIPPING;
+ 			//break;
+-			if (!wsi->mux_substream)
++			if (!wsi->mux_substream) {
++				/*
++				 * CLODE: a name that is a strict prefix of a known
++				 * one ("a" of "accept:", "x-a" of "x-auth-token:")
++				 * fails the lextable ON its ':', so the check above,
++				 * which runs before the lextable walk, never saw a
++				 * failed lextable and a ':' together. The ':' was
++				 * consumed, so the header's value and the next
++				 * header's name were read as this name until the
++				 * next ':' -- both headers lost. Register it now.
++				 */
++				if (c == ':')
++					goto unknown_hdr_colon;
+ 				break;
++			}
+ #endif
+ 
+ start_fragment:
