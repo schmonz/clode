@@ -179,18 +179,52 @@ function getStdin() {
     _stdin = new tty.ReadStream(0);
     return _stdin;
   }
+  _stdin = makePipedStdin();
+  return _stdin;
+}
+
+// A NON-TERMINAL fd 0 (a pipe, a file, /dev/null) READS fd 0. It used to be a Readable that never did: no byte, no
+// 'end', so `echo 'say hi' | quaude -p` waited out the bundle's 3 s timer and dropped the prompt, and its own
+// setEncoding/resume/pause were no-ops that bypassed the base stream (BACKLOG "Piped-stdin prompts never arrive
+// under quaude"; test/node-shim-stdin-piped.test.cjs holds every way the bundle reads it to host node's answer).
+// The read starts only when someone asks for data (a 'data' listener, async iteration, resume()), as node's does,
+// so a process that never reads stdin is never held by it, and fd 0 is not touched (tjs.stdin makes it O_NONBLOCK)
+// until then. At EOF it pushes null ('end', readableEnded); a pipe or socket then closes, as node's net.Socket does,
+// and a file does not (node's fs.ReadStream for stdin has autoClose off).
+function makePipedStdin() {
   const { Readable } = require('node:stream');
-  const s = new Readable({ read() {} });
+  let started = false;
+  const s = new Readable({
+    read() {
+      if (started) return;
+      started = true;
+      const src = tjs.stdin;
+      const reader = src.getReader();
+      (async () => {
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (value && value.length) s.push(Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+          }
+          s.push(null);
+          if (src.type !== 'file') s.destroy();
+        } catch (e) {
+          s.destroy(e);
+        } finally {
+          try { reader.releaseLock(); } catch { /* */ }
+        }
+      })();
+    },
+  });
   s.isTTY = undefined;   // piped/non-tty stdin, matching host node (undefined)
   s.fd = 0;
   s.isRaw = false;
   s.setRawMode = function (m) { this.isRaw = !!m; return this; };
-  s.setEncoding = function (e) { this._enc = e; return this; };
-  s.resume = function () { return this; };
-  s.pause = function () { return this; };
+  const resume = s.resume;
+  s.resume = function () { this._read(); return resume.call(this); };
   s.ref = function () { return this; };
   s.unref = function () { return this; };
-  _stdin = s;
   return s;
 }
 

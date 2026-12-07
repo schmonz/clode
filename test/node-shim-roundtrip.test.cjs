@@ -72,6 +72,48 @@ test('mock round-trip under tjs: -p prints PONG, exit 0', async (t) => {
   } finally { await mock.close(); fs.rmSync(home, { recursive: true, force: true }); }
 });
 
+// A PIPED stdin (test/node-shim-stdin-piped.test.cjs is the shim's half). `echo PROMPT | quaude -p` sat out the
+// bundle's 3 s timer, exited 1 with "no stdin data received in 3s" and sent nothing; `quaude -p PROMPT` with a piped
+// stdin printed "Warning: no stdin data received in 3s" before every turn. Every row above runs with stdin /dev/null,
+// which is why none saw it. Each row: the prompt reaches the messages POST, and no stdin warning is printed.
+const NO_STDIN = /no stdin data received/;
+for (const row of [
+  { name: 'a prompt piped to -p', args: ['-p'], input: 'say PIPED-PROMPT-4417\n', marker: 'PIPED-PROMPT-4417' },
+  { name: 'a prompt argument with an empty piped stdin', args: ['-p', 'say ARG-PROMPT-5523'], input: '', marker: 'ARG-PROMPT-5523' },
+]) {
+  test(`mock round-trip under tjs, piped stdin: ${row.name} reaches the API, without the 3 s stdin warning`, async (t) => {
+    if (skipUnlessTjs(t)) return;
+    const staged = stage(t);
+    if (!staged) return;
+    const mock = await startMockAnthropic();
+    const home = freshHome();
+    const refusals = refusalRecorder(home, `mock -p turn, ${row.name}`);
+    try {
+      const r = await runScanned(path.join(staged.dir, `roundtrip-piped-debug-${process.hrtime.bigint()}.log`), (dbg) => runQuaudeModelAsync(staged.cli, [...row.args, ...dbg], {
+        cwd: staged.dir,
+        input: row.input,
+        env: {
+          ...process.env,
+          ...refusals.env,
+          HOME: home,
+          CLAUDE_CONFIG_DIR: path.join(home, '.claude'),
+          CLODE_DEPS: path.join(home, 'deps'),
+          CLODE_CACHE: path.join(home, 'cache'),
+          ANTHROPIC_BASE_URL: mock.url,
+          ANTHROPIC_API_KEY: 'sk-ant-mock',              // dummy; NOT a secret
+        },
+        timeout: 90000,
+      }), { label: `quaude-model (${row.name})` });
+      refusals.assertNone();
+      assert.doesNotMatch(r.stderr, NO_STDIN, `stderr:\n${r.stderr}`);
+      assert.strictEqual(r.status, 0, `stderr:\n${r.stderr}`);
+      assert.match(r.stdout, /PONG/, `stdout:\n${r.stdout}`);
+      const posts = mock.requests.filter((q) => q.method === 'POST' && /\/messages$/.test(q.url.split('?')[0]));
+      assert.ok(posts.some((q) => q.body.includes(row.marker)), `no messages POST carried the prompt ${row.marker}`);
+    } finally { await mock.close(); fs.rmSync(home, { recursive: true, force: true }); }
+  });
+}
+
 // The LIVE finale. SKIPs unless explicitly opted in AND a key is present. The
 // key is read from the environment at run time and NEVER read into a variable
 // that is logged, asserted on, or written anywhere.

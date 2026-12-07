@@ -141,7 +141,7 @@ class ReadStream extends Readable {
       try {
         for (;;) {
           const { value, done } = await reader.read();
-          if (done) { this._ended = true; if (this._flowing) queueMicrotask(() => this.emit('end')); else queueMicrotask(() => this.emit('readable')); break; }
+          if (done) { this._ended = true; this.readableEnded = true; this.readable = false; if (this._flowing) queueMicrotask(() => this.emit('end')); else queueMicrotask(() => this.emit('readable')); break; }
           if (value && value.length) this._ingest(Buffer.from(value));
         }
       } catch (e) {

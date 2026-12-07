@@ -63,12 +63,15 @@ function dispatchSync({ cmd, argv }, opts) {
 // in-process: spawnSync blocks this event loop until the child exits, so the
 // mock can never accept the child's connection and both sides wait forever.
 // (Repros with a bare http server + a spawnSync'd client — it is an event-loop
-// property, not a bundle bug.) stdin is 'ignore' so `-p` does not block on it.
+// property, not a bundle bug.) stdin is 'ignore' so `-p` does not block on it, unless opts.input is given: then it
+// is a pipe that carries opts.input and closes, as `echo ... | quaude -p` gives it (test/node-shim-stdin-piped.test.cjs).
 function dispatchAsync({ cmd, argv }, opts) {
   const t0 = Date.now();
+  const piped = opts.input !== undefined;
   // spawn-collect: resolves on 'close', and a timeout kill is written into stderr (CI 45646543044 hung with none).
-  return spawnCollect(cmd, argv, { cwd: opts.cwd, env: modelEnv(opts) },
-    { timeoutMs: opts.timeout || 0, ...(opts.spawn ? { spawn: opts.spawn } : {}) })
+  return spawnCollect(cmd, argv, { cwd: opts.cwd, env: modelEnv(opts), ...(piped ? { stdio: ['pipe', 'pipe', 'pipe'] } : {}) },
+    { timeoutMs: opts.timeout || 0, ...(opts.spawn ? { spawn: opts.spawn } : {}),
+      ...(piped ? { onSpawn: (child) => { child.stdin.on('error', () => {}); child.stdin.end(opts.input); } } : {}) })
     .then((r) => ({ status: r.status, signal: r.signal ?? null, stdout: r.stdout, stderr: r.stderr, timedOut: r.timedOut, ms: Date.now() - t0 }));
 }
 

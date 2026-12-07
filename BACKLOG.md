@@ -1117,7 +1117,6 @@ on macOS, NetBSD and Linux, and CI's linux-x64-pty judges both rg gates against 
 - under "`net.createServer` is ABSENT": sandboxed Bash never runs under quaude (measured in Task 11), and the
   round-3 residuals (a schema-invalid user `--settings` file; policy-set bwrapPath/socatPath, registry-only under
   WSL; the Windows gate read from its cache only);
-- "Piped-stdin prompts never arrive under quaude" (found in sandbox round 3);
 - under "Ten agentic rows": every quaude still creates ~/.tjs.
 - **Some rg unit rows run on dev boxes only.** In CI's ubuntu suite (ugrep installed, no tjs, a MINIMISED provider)
   the literal rows DO run under node: rg-walk's P9 rows (RG-ERROR-TEXT read through libuv's words, node's named
@@ -6322,7 +6321,22 @@ Measured: under the node-shim on the tjs engine, `v8.getHeapStatistics`, `proces
 Unmeasured. The adjacent findings (bun:* interception require-only, probeShim's environment) were not re-driven;
 `import("bun:ffi")` under quaude would measure the first.
 
-## Piped-stdin prompts never arrive under quaude (found 2026-11-18, sandbox round 3)
+## FIXED 2026-12-07 — Piped-stdin prompts never arrive under quaude (found 2026-11-18, sandbox round 3)
+
+FIXED: the node-shim's non-terminal process.stdin was a Readable that never read fd 0 (no byte, no 'end'), and its
+own setEncoding/resume/pause were no-ops that bypassed the base stream. It now reads tjs.stdin once someone asks for
+data (a 'data' listener, async iteration, resume()), ends at EOF, and closes after 'end' for a pipe (not for a file),
+as node does; a process that never reads stdin is not held by it. The terminal stream also reports readableEnded at
+EOF. As a class: every model harness gave the bundle stdin /dev/null (async) or an empty pipe (sync), so a stdin
+that delivered nothing was never seen. test/node-shim-stdin-piped.test.cjs holds each way the bundle reads stdin
+(getInputPrompt's setEncoding + 'data' + 3 s race; stream-json's async iteration; raw Buffers over 300 KiB) from a
+pipe, an empty pipe, /dev/null and a file to host node's answer, and the never-read rows to node's exit;
+test/node-shim-roundtrip.test.cjs drives `-p` with a piped prompt and with an argument plus an empty piped stdin
+against the mock (test/oracle-models.cjs dispatchAsync takes `input`). Both rows red on the old shim.
+Measured: those files, darwin-arm64, the 2.1.337 carve (2026-12-07). Left: DIFF-ISATTY-DEVNULL (a /dev/null fd 0
+still takes the terminal stream, which now reads it to the same 'end').
+
+WAS:
 
 `echo 'say hi' | quaude -p` (and the same with options before `-p`) exits with Claude Code's own `no stdin data
 received in 3s` where native reads the piped prompt and runs the turn (measured on macOS arm64 with the 2.1.283
