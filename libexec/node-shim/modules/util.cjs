@@ -303,7 +303,12 @@ function deprecate(fn, msg, code) {
 // (colors/depth/etc.) are accepted and ignored — output matches util.format for
 // the %s/%d/%j specifiers the bundle uses; a path depending on colored/deep
 // inspect output is a future wall.
-function formatWithOptions(_inspectOptions, ...args) {
+// inspectOptions is checked as node checks it (an object, an array included; null, a function or a primitive is
+// ERR_INVALID_ARG_TYPE), the last of the DIFF-ARG-VALIDATION pairs (2026-12-06).
+function formatWithOptions(inspectOptions, ...args) {
+  if (inspectOptions === null || typeof inspectOptions !== 'object') {
+    throw require('../internal/node-errors.cjs').invalidArgType('The "inspectOptions" argument must be of type object', inspectOptions);
+  }
   return format(...args);
 }
 

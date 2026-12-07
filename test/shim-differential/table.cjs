@@ -272,7 +272,8 @@ const UNCOVERED = {
   'buffer.SlowBuffer': 'deprecated alias (node 24); feross buffer provides it; behaviour is Buffer.allocUnsafeSlow',
   'child_process.exec': 'callback with a child; a scenario driver is not written yet',
   'child_process.execFile': 'callback with a child; a scenario driver is not written yet',
-  'child_process.execFileSync': 'spawns; a scenario driver is not written yet (node-shim-child-process.test.cjs judges it by hand)',
+  // darwin's carve calls it and linux's does not (2.1.337: CI's linux node-shim-oracle found it listed and not called)
+  'child_process.execFileSync': { why: 'spawns; a scenario driver is not written yet (node-shim-child-process.test.cjs judges it by hand)', only: ['darwin'] },
   'child_process.execSync': 'spawns through a shell; a scenario driver is not written yet',
   'child_process.spawn': 'returns a live ChildProcess; a scenario driver is not written yet (node-shim-child-process.test.cjs judges it by hand)',
   'child_process.spawnSync': 'spawns; a scenario driver is not written yet (node-shim-child-process.test.cjs judges it by hand)',
@@ -365,10 +366,12 @@ const ABS_PATHS = {
   '/sys/hypervisor/uuid': 'same',
   '/Users': 'same',
   '/var/db/xcode_select_link': 'same',
-  // 2.1.337, 2026-12-06: the Claude desktop app's managed (MDM) preferences, and the fd directory's own stat
-  // (measured the same across two processes holding different fds)
+  // 2.1.337, 2026-12-06: the Claude desktop app's managed (MDM) preferences.
   '/Library/Managed Preferences/com.anthropic.claudefordesktop.plist': 'same',
-  '/dev/fd': 'same',
+  // The READER's own descriptors, as /proc/self/fd is (PROC_SELF 'own'): on linux it is /proc/self/fd, and its
+  // stat size counts the reader's open fds (node 19, quaude 11 on CI's linux node-shim-oracle, 2026-12-06). It was
+  // 'same' from one darwin measurement, where devfs happens to answer alike; the class is the reader's state.
+  '/dev/fd': 'own',
   // The kernel's cumulative CPU and interrupt counters: they move between any two reads.
   '/proc/stat': 'volatile',
 };

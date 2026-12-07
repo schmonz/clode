@@ -268,6 +268,9 @@ async function engineAsync(syscall0, args0, fn, byCode = {}) {
 // node's path-argument check (validatePath): a string, a Buffer or TypedArray, or a URL; anything else is
 // ERR_INVALID_ARG_TYPE, before any syscall (measured, node 24.21.0: fs.promises.lstat() and mkdtemp()
 // reject so; the engine took `undefined` as the path 'undefined' and said ENOENT).
+// node's statfs answers a StatFs (internal/fs/utils; not exported): its constructor is the shape a caller can see.
+// The shim answered a plain Object until CI's linux node-shim-oracle judged fs/promises.statfs("/proc") (2.1.337).
+class StatFs {}
 function validatePathArg(v, name = 'path') {
   if (typeof v === 'string' || ArrayBuffer.isView(v) || (v !== null && typeof v === 'object' && typeof v.href === 'string')) return v;
   throw require('../internal/node-errors.cjs').invalidArgType(`The "${name}" argument must be of type string or an instance of Buffer or URL`, v);
@@ -1537,11 +1540,11 @@ const promises = {
     const r = await engineAsync('statfs', [p], () => tjs.statFs(p));
     const big = !!(opts && opts.bigint);
     const n = (v) => (big ? BigInt(Math.trunc(v)) : v);
-    return {
+    return Object.assign(new StatFs(), {
       type: n(r.type), bsize: n(r.bsize), frsize: n(r.bsize),
       blocks: n(r.blocks), bfree: n(r.bfree), bavail: n(r.bavail),
       files: n(r.files), ffree: n(r.ffree),
-    };
+    });
   },
   stat: async (p, opts) => statSync(p, opts),
   lstat: async (p, opts) => makeStats(FSS.lstat(validatePathArg(p)), opts), // ignores throwIfNoEntry, as node's does
@@ -1953,5 +1956,66 @@ fsMod.watch = function watch(filename, options, listener) {
   if (typeof listener === 'function') w.on('change', listener);
   return w;
 };
+
+// PATH ARGUMENTS ARE CHECKED AS NODE CHECKS THEM, at every entry, from ONE table (2026-12-06). Each function checked
+// its own arguments or did not: CI's linux node-shim-oracle drove `fs/promises.readdir()` (2.1.337's linux carve
+// calls it with no path), and node's ERR_INVALID_ARG_TYPE came back as ENOENT scandir. Probing every path-taking
+// function with an undefined path then found the class: 41 entries of node's 49 answered otherwise, and readdirSync,
+// renameSync, unlinkSync, rmdirSync and symlinkSync went on to act on a file named "undefined" in the cwd. Node's
+// argument names, measured on node 24.22.3: every sync, promises and callback form throws (the promises form
+// rejects) `The "<name>" argument must be of type string or an instance of Buffer or URL` before any syscall, a
+// callback form only once its callback is there (node takes the callback first). Exceptions, measured: realpathSync
+// and the callback realpath answer an undefined path with ENOENT, not a TypeError; readFile, writeFile, appendFile
+// and truncate take an fd too, and their promises forms a FileHandle. test/node-shim-fs-path-args.test.cjs drives
+// every row against host node, so a function added here, or a node that changes its answer, is seen.
+const PATH_ARGS = {
+  access: ['path'], appendFile: ['path'], chmod: ['path'], chown: ['path'], copyFile: ['src', 'dest'],
+  cp: ['src', 'dest'], lchown: ['path'], link: ['existingPath', 'newPath'], lstat: ['path'], lutimes: ['path'],
+  mkdir: ['path'], open: ['path'], opendir: ['path'], readdir: ['path'], readFile: ['path'], readlink: ['path'],
+  realpath: ['path'], rename: ['oldPath', 'newPath'], rm: ['path'], rmdir: ['path'], stat: ['path'],
+  statfs: ['path'], symlink: ['target', 'path'], truncate: ['path'], unlink: ['path'], utimes: ['path'],
+  writeFile: ['path'],
+};
+// node's own quirk, kept: fs.promises.readlink names its path "oldPath" (readlinkSync and fs.readlink say "path").
+const PROMISES_PATH_ARGS = { readlink: ['oldPath'] };
+const PATH_OR_FD = new Set(['appendFile', 'readFile', 'truncate', 'writeFile']);
+const PATH_CHECK_PROMISES_ONLY = new Set(['realpath']);
+function checkPathArgs(name, args, names = PATH_ARGS[name]) {
+  names.forEach((argName, i) => {
+    const v = args[i];
+    if (i === 0 && PATH_OR_FD.has(name) && (typeof v === 'number' || (v !== null && typeof v === 'object' && typeof v.fd === 'number'))) return;
+    validatePathArg(v, argName);
+  });
+}
+// The data argument of writeFile and appendFile, likewise: a string or a Buffer/TypedArray/DataView, else node's
+// ERR_INVALID_ARG_TYPE before anything is written (the promises forms also take an iterable or async iterable).
+// The shim wrote `writeFileSync(p, 42)` as 42 zero bytes and threw "cannot read property 'buffer'" for undefined.
+const DATA_ARG = new Set(['writeFile', 'appendFile']);
+function checkDataArg(name, a, kind) {
+  if (!DATA_ARG.has(name)) return;
+  const d = a[1];
+  if (typeof d === 'string' || ArrayBuffer.isView(d)) return;
+  if (kind === 'promises' && d !== null && typeof d === 'object' && (Symbol.iterator in d || Symbol.asyncIterator in d)) return;
+  throw require('../internal/node-errors.cjs').invalidArgType(
+    'The "data" argument must be of type string or an instance of Buffer, TypedArray, or DataView', d);
+}
+function withPathCheck(obj, key, name, kind) {
+  const f = obj[key];
+  if (typeof f !== 'function') return;
+  const g = kind === 'promises'
+    ? async function (...a) { checkPathArgs(name, a, PROMISES_PATH_ARGS[name]); checkDataArg(name, a, kind); return f.apply(this, a); }
+    : kind === 'cb'
+      ? function (...a) { if (a.length > 1 && typeof a[a.length - 1] === 'function') { checkPathArgs(name, a); checkDataArg(name, a, kind); } return f.apply(this, a); }
+      : function (...a) { checkPathArgs(name, a); checkDataArg(name, a, kind); return f.apply(this, a); };
+  for (const k of Object.keys(f)) g[k] = f[k];   // realpath.native, and the like
+  Object.defineProperty(g, 'name', { value: f.name || key, configurable: true });
+  obj[key] = g;
+}
+for (const name of Object.keys(PATH_ARGS)) {
+  withPathCheck(promises, name, name, 'promises');
+  if (PATH_CHECK_PROMISES_ONLY.has(name)) continue;
+  withPathCheck(fsMod, `${name}Sync`, name, 'sync');
+  withPathCheck(fsMod, name, name, 'cb');
+}
 
 module.exports = fsMod;
