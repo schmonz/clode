@@ -199,11 +199,13 @@ const FILES = {
   // test harness's axios, which node-shim-oracle-darwin installs before its oracle step.
   'test/zlib-axios-oracle.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
   // The node-shim oracles' two accepted skips, by name (each job's "skipped 2").
+  // The macOS-branch row runs in node-shim-oracle-darwin, on the darwin provider it installs (2026-12-07); the others
+  // stage a linux or windows carve.
   'test/node-shim-agentic.test.cjs': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin', 'windows-amd64-tests',
-    'windows-arm64-tests'], skips: {
+    'windows-arm64-tests'], jobSkips: Object.fromEntries(['node-shim-oracle', 'windows-amd64-tests', 'windows-arm64-tests'].map((j) => [j, {
     'a darwin-carved quaude takes the macOS branch (managed-settings under /Library)':
-      'needs a darwin-carved provider (CLODE_DARWIN_PROVIDER_BIN), which no CI job stages',
-  } },
+      'needs a darwin-carved provider (CLODE_DARWIN_PROVIDER_BIN): this job stages its own platform\'s carve',
+  }])) },
   'test/node-shim-roundtrip.test.cjs': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin', 'windows-amd64-tests',
     'windows-arm64-tests'], skips: {
     'LIVE finale: -p against api.anthropic.com (opt-in)': 'opt-in (CLODE_LIVE_ROUNDTRIP): real tokens, never in CI',

@@ -47,13 +47,6 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
-    name: 'no-darwin-provider-for-agentic',
-    kind: 'gap',
-    match: /^no darwin-carved provider|^no CLODE_DARWIN_PROVIDER_BIN/,
-    why: 'node-shim-agentic\'s darwin rows need a darwin carve; node-shim-oracle-darwin does not hand it one',
-    until: GAP_REVIEW,
-  },
-  {
     name: 'host-tool-missing-in-suite',
     kind: 'gap',
     match: /^zsh is not installed on this host|^no ugrep on this host|^mandoc not available/,

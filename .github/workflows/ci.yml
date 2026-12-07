@@ -1833,6 +1833,10 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x "$CLODE_TJS"
+          # node-shim-agentic's macOS-branch row needs a DARWIN-carved provider; the one this job installed (npm -g, on
+          # macOS, recorded by scripts/record-provider.mjs) is one. No job set it until 2026-12-07, so the row ran nowhere.
+          export CLODE_DARWIN_PROVIDER_BIN="$CLODE_PROVIDER_RECORDED_PATH"
+          [ -f "$CLODE_DARWIN_PROVIDER_BIN" ] || { echo "ERROR: no recorded provider at '$CLODE_DARWIN_PROVIDER_BIN'" >&2; exit 1; }
           "$CLODE_TJS" eval 'console.log("darwin-arm64 tjs alive:", tjs.version)'
           # test/node-shim-tty-execve.test.cjs (added to FILES below) runs under node-pty, whose prebuilt spawn-helper
           # npm leaves without its +x bit here: every pty.spawn() failed "posix_spawnp failed" (CI 45224603603). The
@@ -1895,9 +1899,8 @@ jobs:
           # (`node --test --test-concurrency=1` over all of test/node-shim-*.test.cjs
           # minus node-shim-tty, plus credential-store-attempted.test.cjs): 308 tests,
           # 306 pass, 2 skipped, 0 failed. The two skips are `node-shim-agentic.test.cjs`'s
-          # darwin-branch row (this job never sets CLODE_DARWIN_PROVIDER_BIN, a DIFFERENT
-          # variable from CLODE_PROVIDER_BIN, on purpose — that row wants this repo's own
-          # fetched provider, not the staged one) and `node-shim-roundtrip.test.cjs`'s
+          # darwin-branch row (since 2026-12-07 this job sets CLODE_DARWIN_PROVIDER_BIN to the
+          # provider it installed, so that row runs here) and `node-shim-roundtrip.test.cjs`'s
           # CLODE_LIVE_ROUNDTRIP opt-in finale. credential-store-attempted itself ran
           # fully (6/6 passed, 0 skipped) against the pinned provider and must not add a
           # third skip here — a skip there means the P0 guard went right back to running
