@@ -31,13 +31,40 @@ gate that now catches its class:
    what it does not expect). futime is a new engine primitive (txiki-sync-utime.patch, engine-api-floor).
 5. **The fs.watch tripwire read a refactor as a lost reach**: five callers now go through one wrapper module
    (r1e). The scan follows one wrapper hop; baseline 7, the same six users plus the wrapper.
+
+What the push's CI said, and the classes behind it (CI 47721051216, 2026-12-06; every item re-measured on linux in
+CI's own image, node:24.22.3-alpine, on ultimate-hat's docker, with CI's tjs-linux-x64-musl engine):
+6. **Gates that skip locally passed a pin bump.** guard-subcommands-gate and guard-option-table-gate read the
+   pinned carve from ~/.cache/clode only, so they skipped in every local suite; 2.1.337 added seven subcommands and
+   three value options, and CI's node-shim-oracle (which seeds that cache) was the first to run them. Both tables
+   are updated, and the gate now falls back to the run's own staged pinned provider (version read from the carve's
+   banner), so it runs wherever the suite does.
+7. **A stub accepted by name hides every new call site.** Bun.file was a throwing stub on a blanket
+   ACCEPTED_STUBBED_BUN Set, and 2.1.337 reads it at four sites: Linux IDE detection (once statfs('/proc') answered,
+   "IDE process detection failed: Bun.file not yet implemented" on every Linux turn, caught by linux-x64-pty's
+   debug-log gate), the Windows sandbox, a frame reader, and the bg pty host's stderr. Bun.file is implemented
+   (test/bun-file.test.cjs: native's rows under node and tjs). The Set is now a table of each stub's call-site
+   count and cost, and --strict fails when a count moves; four stale names left it.
+8. **Argument checks were per function, so most were missing.** One linux cell (`fs/promises.readdir()` answered
+   ENOENT) led to a probe of every path-taking fs function: 41 forms of node's 49 answered otherwise, five sync
+   forms acted on a file named "undefined" in the cwd, and writeFileSync(p, 42) wrote 42 zero bytes. One table in
+   modules/fs.cjs now checks path and data arguments as node does (test/node-shim-fs-path-args.test.cjs, node vs
+   tjs over the whole table), and util.formatWithOptions checks its options. DIFF-ARG-VALIDATION is gone.
+9. **statfs answered a plain Object** (DIFF-STATFS-CLASS, gone): now a StatFs. **/dev/fd** was classified 'same'
+   from one darwin measurement; it is the reader's own fds ('own'), as linux showed. **execFileSync** is called
+   by darwin's carve only (UNCOVERED, only: darwin). known-divergences.json is frozen on both platforms at 2.1.337.
 LEFT:
 - `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it. With the
   in-engine zstd decoder (latent-capabilities sequence), not before.
 - Bun.version is hand-written (1.4.0, revision zeros); native's is 1.4.6 (1ed812db0), and the binary says so
   (`Bun v1.4.6 (1ed812db0)`). Derive it from the provider at build time.
 - Glob's pruning globs (ufs) through a real Glob turn under quaude: not yet driven.
-- The linux freeze of known-divergences.json at 2.1.337 (alpine, as item 1 of the 2.1.330 entry did).
+- Bun.serve and Bun.listen are stubs on live paths: `$.tool.register`'s loopback MCP server (plugins that
+  register tools) and the model gateway's listener; the sandbox agent-proxy and a loopback WebSocket helper.
+  ACCEPTED_STUBBED_BUN names what each costs; implementing them over node:http/net is its own piece of work.
+- fs functions node has and the shim lacks: chownSync, fs.chown, lchown (all forms), linkSync, statfsSync
+  (test/node-shim-fs-path-args.test.cjs lists them, so one gained or lost is seen). The surface gate decides
+  which the carve reaches.
 - `[Bootstrap] fetch failed` and `Failed to fetch org fast mode status` (401 from the mock) are a race on either
   runtime: native, naude and quaude all log them once the turn outlives the fetch (measured 2026-12-06, the same
   Workflow turn on all three), and under the full suite's load a short naude reference exited first (p41: the
@@ -120,6 +147,9 @@ quaude under TERM=xterm-color draws native's picker with zero 38;5/48;5/38;2/48;
 TERM=xterm-256color byte-identical to native; the quaude built before the fix fails the first (2026-11-28)
 
 ## Tiger: the trust dialog's selection reads inverted; underlines and dashes (2026-12-06, OPEN)
+
+Measured: the trust dialog's raw pty bytes, quaude from main against native 2.1.337, under Tiger's TERM and
+TERM_PROGRAM on darwin-arm64 (2026-12-06); not yet on Tiger's own Terminal.app, which the check below asks for.
 
 The user, on Tiger after the 16-colour fix: "I thought I was selecting yes trust the folder, but I was selecting
 no"; "lot of things are underlined or dashed lines". Measured HERE (2026-12-06), a quaude built from main and
@@ -1018,10 +1048,6 @@ shapes cut to the driver's argument count.
   `prefixXXXXXX`.
 - DIFF-COPYFILE: `fs.promises.copyFile` is a read and a write, so its errors are the read's (EISDIR `read`), never
   node's `copyfile 'a' -> 'b'`, and a directory symlink source says EISDIR where node says ENOTSUP.
-- DIFF-STATFS-CLASS: `fs.promises.statfs` answers a plain object; node a StatFs.
-- DIFF-ARG-VALIDATION: a missing argument (`fs.promises.unlink()`, `fs.promises.readFile()`, `writeFileSync(p)`
-  with no data, `util.formatWithOptions(undefined, ...)`) fails late with the engine's words or not at all; node
-  throws ERR_INVALID_ARG_TYPE. (path's calls left this cause 2026-11-25: modules/path.cjs now checks as node does.) Only calls with an argument truly missing are listed.
 - DIFF-MISSING-MEMBERS: `fs.promises` lacks chown, constants, glob, lchmod, lchown, mkdtempDisposable;
   `fs/promises.constants` is absent; `path.win32`/`path.posix` lack format, matchesGlob, toNamespacedPath,
   _makeLong; `util.types` has 2 of node's predicates.
@@ -10725,7 +10751,11 @@ fully-renamed file. Worth a named error the next time that code is touched.
 
 Measured: libexec/quaude-blobulate.js:358 `JSON.parse(dec.decode(mergedRaw))`, no try/catch around it (2026-11-18).
 
-## 31 unreviewed Bun APIs the shim does not provide (2026-09-02)
+## 31 unreviewed Bun APIs the shim does not provide (2026-09-02, CLOSED 2026-12-06)
+
+CLOSED: --strict is clean on the 2.1.337 carves of darwin-arm64, linux-x64-musl and win32-x64, and
+test/inspect.test.cjs's "strict gate clean" test, skipped as DEFERRED on this entry since 2026-09-02, runs again,
+on the pinned provider's carve (it had judged the newest build/<ver>/cli.cjs, a dev-box leftover). Kept as history.
 
 `libexec/inspect-claude-bundle.cjs --strict` exits 1 against any current provider
 bundle with 31 unreviewed upstream needs. Reproduce:
