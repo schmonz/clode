@@ -91,6 +91,8 @@ test('unreadable directory is recorded, not silently omitted', (t) => {
   fs.mkdirSync(path.join(unreadableDir, 'nested'), { recursive: true });
   fs.writeFileSync(path.join(unreadableDir, 'nested', 'deep.txt'), 'x');
   fs.chmodSync(unreadableDir, 0o000);
+  // give the permission back however the test ends (test/file-tmpdir-preload.cjs fails a file that leaves it taken)
+  t.after(() => fs.chmodSync(unreadableDir, 0o755));
   const before = G.walk(root);
   // The unreadable directory itself should be recorded
   const entry = before.get('denied-dir');
@@ -99,8 +101,6 @@ test('unreadable directory is recorded, not silently omitted', (t) => {
   // Nested files should not be in the map (can't descend)
   assert.ok(!before.has(path.join('denied-dir', 'nested', 'deep.txt')),
     'nested file should not be visible through unreadable directory');
-  // Restore perms so cleanup works
-  fs.chmodSync(unreadableDir, 0o755);
 });
 
 test('lstatSync records symlink properties, not target properties', () => {
@@ -184,9 +184,8 @@ test('unreadable walk root is recorded, not indistinguishable from missing/empty
   }
   const root = tmp();
   fs.chmodSync(root, 0o000);
+  t.after(() => fs.chmodSync(root, 0o755));
   const m = G.walk(root);
-  // Restore perms so cleanup works
-  fs.chmodSync(root, 0o755);
   assert.ok(m.has('.'), 'unreadable root should be recorded under sentinel key "."');
   const entry = m.get('.');
   assert.ok(entry.startsWith('UNREADABLE|'), `expected UNREADABLE marker, got ${entry}`);

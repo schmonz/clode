@@ -280,3 +280,48 @@ test('under test/run.mjs this file\'s os.tmpdir() is its own dir under the per-r
   assert.ok(path.basename(mine).startsWith('run-tmp-'), mine);
   assert.deepStrictEqual([process.env.TMP, process.env.TEMP], [mine, mine]);
 });
+
+// THE PER-FILE CHECK (test/file-tmpdir-preload.cjs): a test file that leaves a directory it took its own permissions
+// from fails, because outside test/run.mjs nothing removes it (test/node-shim-differential.test.cjs left 24 per run
+// under CI's and scripts/*-oracle.sh's plain `node --test`, 2026-12-07; the full suite's opened-up root hid them).
+const SHUT_SKIP = process.platform === 'win32' || process.getuid() === 0 ? 'mode 0 does not stop this user (Windows, or root)' : false;
+function plantedFile(t, body) {
+  const d = scratch(t);
+  const root = path.join(d, 'root');
+  fs.mkdirSync(root);
+  const file = path.join(d, 'planted.test.cjs');
+  fs.writeFileSync(file, `'use strict';\nconst test = require('node:test');\nconst fs = require('node:fs');\nconst os = require('node:os');\nconst path = require('node:path');\n${body}\n`);
+  // a fresh `node --test` of its own: without NODE_TEST_CONTEXT (this file's), which would make it skip running files
+  const env = { ...process.env, [RT.ROOT_ENV]: root };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, ['--require', path.join(__dirname, 'file-tmpdir-preload.cjs'), '--test', file], {
+    encoding: 'utf8', env, timeout: 60000,
+  });
+  return { r, root };
+}
+const LEAVE_SHUT = "test('x', () => { const d = path.join(os.tmpdir(), 'case', 'dir'); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'f'), ''); fs.chmodSync(d, 0); %s });";
+
+test('CONTROL: a test file that leaves a chmod 0 directory in its temp dir fails, naming it', { skip: SHUT_SKIP }, (t) => {
+  const { r, root } = plantedFile(t, LEAVE_SHUT.replace('%s', ''));
+  assert.notStrictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout + r.stderr, /run-tmp: planted\.test\.cjs left 1 directory it took its own permissions from \(case[/\\]dir\)/);
+  RT.openUp(root);
+});
+
+test('the same file passes once its test removes the tree with removeTree (or gives the permission back)', { skip: SHUT_SKIP }, (t) => {
+  const remove = `require(${JSON.stringify(path.join(__dirname, 'run-tmp.cjs'))}).removeTree(path.join(os.tmpdir(), 'case'));`;
+  const { r } = plantedFile(t, LEAVE_SHUT.replace('%s', remove));
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout + r.stderr, /run-tmp:/);
+});
+
+test('shutDirs names only the directories this user cannot enter and empty, never descending into one', { skip: SHUT_SKIP }, (t) => {
+  const d = scratch(t);
+  fs.mkdirSync(path.join(d, 'open', 'shut', 'inner'), { recursive: true });
+  fs.mkdirSync(path.join(d, 'readonly'));
+  fs.writeFileSync(path.join(d, 'open', 'file'), '');
+  fs.chmodSync(path.join(d, 'open', 'file'), 0);
+  fs.chmodSync(path.join(d, 'open', 'shut'), 0);
+  fs.chmodSync(path.join(d, 'readonly'), 0o500);
+  assert.deepStrictEqual(RT.shutDirs(d).map((p) => path.relative(d, p)).sort(), [path.join('open', 'shut'), 'readonly']);
+});

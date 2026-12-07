@@ -71,8 +71,6 @@ CI's own image, node:24.22.3-alpine, on ultimate-hat's docker, with CI's tjs-lin
 Measured: scripts/darwin-oracle.sh, engine of CI run 47742324164: 498 pass, 0 fail, 3 skipped, no DARK (2026-12-07)
 
 LEFT:
-- test/node-shim-differential.test.cjs leaves mode-000 scratch directories (scratch-ours/case-*/dir) its own cleanup
-  cannot remove: under a plain TMPDIR they outlive the run (seen 2026-12-07 through scripts/darwin-oracle.sh).
 - `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it. With the
   in-engine zstd decoder (latent-capabilities sequence), not before.
 - Bun.version is hand-written (1.4.0, revision zeros); native's is 1.4.6 (1ed812db0), and the binary says so

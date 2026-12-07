@@ -139,11 +139,49 @@ function openUp(dir) {
   for (const n of names) openUp(path.join(dir, n));
 }
 
+// Remove a tree, opened up first. Throws (naming each entry that refused) when it cannot. For a test that makes a tree
+// with permissions taken away (a chmod 0 case): its own cleanup must be able to remove it, under any runner.
+function removeTree(dir, what = 'the test directory') {
+  const { removeNamingRefusals } = require('./suite-home.cjs');
+  openUp(dir);
+  removeNamingRefusals(dir, { what });
+}
+
 // Remove the run root, opened up first. Throws (naming each entry that refused) when it cannot.
 function removeRunRoot(root) {
-  const { removeNamingRefusals } = require('./suite-home.cjs');
-  openUp(root);
-  removeNamingRefusals(root, { what: 'the per-run temp root (test/run-tmp.cjs, at exit)' });
+  removeTree(root, 'the per-run temp root (test/run-tmp.cjs, at exit)');
+}
+
+// The directories under `dir` (not it) that a plain recursive removal cannot enter and empty: not u+rwx for this user.
+// A test file that leaves one behind removes nothing of it under a plain `node --test` (CI, scripts/*-oracle.sh, by
+// hand); only test/run.mjs's opened-up root removal ever cleared them, which is why no full suite saw one.
+function shutDirs(dir) {
+  const out = [];
+  const visit = (p) => {
+    let names;
+    try { names = fs.readdirSync(p, { withFileTypes: true }); } catch { return; }
+    for (const e of names) {
+      if (!e.isDirectory()) continue;
+      const q = path.join(p, e.name);
+      try { fs.accessSync(q, fs.constants.R_OK | fs.constants.W_OK | fs.constants.X_OK); } catch { out.push(q); continue; }
+      visit(q);
+    }
+  };
+  visit(dir);
+  return out;
+}
+
+// The per-file check (test/file-tmpdir-preload.cjs, at the file's exit): -> a message naming what the file left that
+// it could not have removed itself, or null.
+function shutDirsMessage(fileDir, file) {
+  if (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) return null;
+  const shut = shutDirs(fileDir);
+  if (!shut.length) return null;
+  const named = shut.slice(0, 20).map((p) => path.relative(fileDir, p)).join(', ');
+  return `run-tmp: ${path.basename(String(file))} left ${shut.length} director${shut.length === 1 ? 'y' : 'ies'} `
+    + `it took its own permissions from (${named}${shut.length > 20 ? ', ...' : ''}). Outside test/run.mjs nothing `
+    + 'removes them; remove the tree with test/run-tmp.cjs removeTree() (it opens up first), or give the permission '
+    + 'back before the test ends.\n';
 }
 
 function snapshotList(dir) {
@@ -236,7 +274,7 @@ function stableLine(sizes, original) {
 
 module.exports = {
   ROOT_ENV, ORIGINAL_ENV, ROOT_PREFIX, REQUEST_ENV, STABLE, DURABLE_ENV,
-  redirect, rootCandidates, rootParent, isInside, nativeReal, TMP_PARENT_ENV, makeRunRoot, makeFileDir, openUp, removeRunRoot,
+  redirect, rootCandidates, rootParent, isInside, nativeReal, TMP_PARENT_ENV, makeRunRoot, makeFileDir, openUp, removeTree, removeRunRoot, shutDirs, shutDirsMessage,
   writableDir, snapshot, snapshotList, repoPrefixes, leaks, leakVerdict, stableSizes, stableLine,
 };
 

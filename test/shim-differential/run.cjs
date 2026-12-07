@@ -13,6 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { build } = require('./fixtures.cjs');
+const { removeTree } = require('../run-tmp.cjs');
 
 const EXEC = path.join(__dirname, 'exec.cjs');
 
@@ -90,7 +91,9 @@ function runDifferential({ cases, subject, node = [process.execPath], timeout = 
     return { node1, ours, node2, fifo: fs.existsSync(path.join(shared, 'fifo')) };
   } finally {
     if (pipeFd !== null) try { fs.closeSync(pipeFd); } catch { /* closed */ }
-    try { fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* a temp dir left behind is not a result */ }
+    // The cases chmod dirs to 0 (fs.chmodSync(dir, 0)), so open the tree up before removing it, and let a refusal
+    // fail the test: swallowing it left those dirs behind under every runner but test/run.mjs.
+    removeTree(base, 'the differential\'s scratch (test/shim-differential/run.cjs)');
   }
 }
 
