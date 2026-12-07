@@ -53,6 +53,9 @@ CI's own image, node:24.22.3-alpine, on ultimate-hat's docker, with CI's tjs-lin
 9. **statfs answered a plain Object** (DIFF-STATFS-CLASS, gone): now a StatFs. **/dev/fd** was classified 'same'
    from one darwin measurement; it is the reader's own fds ('own'), as linux showed. **execFileSync** is called
    by darwin's carve only (UNCOVERED, only: darwin). known-divergences.json is frozen on both platforms at 2.1.337.
+10. **Linux was left to CI.** scripts/linux-oracle.sh runs CI's node-shim-oracle file set (read from ci.yml's own
+   FILES lines) in CI's image with a CI run's musl engine on ultimate-hat's docker, `--dump` for the linux freeze.
+   Measured: 523 pass, 0 fail, engine of CI run 47742324164 (2026-12-06). Run it before pushing shim or pin work.
 LEFT:
 - `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it. With the
   in-engine zstd decoder (latent-capabilities sequence), not before.
