@@ -119,6 +119,27 @@ Measured: test/term-colors.test.cjs and the two "theme picker" tests in test/qua
 quaude under TERM=xterm-color draws native's picker with zero 38;5/48;5/38;2/48;2 codes, and under
 TERM=xterm-256color byte-identical to native; the quaude built before the fix fails the first (2026-11-28)
 
+## Tiger: the trust dialog's selection reads inverted; underlines and dashes (2026-12-06, OPEN)
+
+The user, on Tiger after the 16-colour fix: "I thought I was selecting yes trust the folder, but I was selecting
+no"; "lot of things are underlined or dashed lines". Measured HERE (2026-12-06), a quaude built from main and
+native 2.1.337 under Tiger's environment (TERM=xterm-color, TERM_PROGRAM=Apple_Terminal, a pty, raw bytes):
+1. **The dialog is native's.** Both list "No, exit" FIRST with the cursor on it, and both draw the selected row in
+   one colour and the other in the default: native `38;5;153` (light blue), quaude `97` (bright white, upstream's
+   own level-1 conversion of 153). Hypothesis: Tiger's default profile is black on WHITE, so the selected row is
+   white on white, unreadable, and the visible "Yes, I trust this folder" reads as the selected one. The colours
+   are the dark theme's: "Auto (match terminal)" asks the background with OSC 11 (`ESC]11;?`), which Tiger's
+   Terminal very likely never answers.
+2. **The dashed lines are upstream's.** The theme picker's diff preview is framed in `╌` (U+254C) rules on both.
+3. **No underline code is drawn** on either screen (no `4m`, no `4:Nm`, no `58`). Candidates: `2m` (faint), drawn
+   twice; the OSC 8 link "Security guide"; the DCS `tmux;` passthrough and OSC 11/7501 queries, if Tiger prints
+   what it does not parse.
+NEXT TIGER SESSION, in its Terminal.app: the profile's background colour; then
+`printf '\033[97mWHITE\033[0m \033[2mFAINT\033[0m \033]8;;http://x\007LINK\033]8;;\007 \033]11;?\007END\n'`
+and say what each word looks like. If 1 holds, choose between: the Light theme by hand (upstream's answer), or
+Auto defaulting to light when OSC 11 goes unanswered on a pre-256-colour Terminal.app (a divergence, needing its
+written reason).
+
 ## Four ratchets CI taught on 2026-11-27 and 2026-11-28
 
 1. **A test that deletes PATH is not testing "nothing installed".** With PATH unset, libuv (so node's
