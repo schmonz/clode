@@ -35,7 +35,9 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest    # linux-x64
+            engine: linux-x64-musl   # the bare static engine the CI-tier leg uploads (tjs-<leg>)
           - os: windows-latest   # windows-amd64
+            engine: windows-amd64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     # SCRATCH GOES ON THE ROOMY VOLUME. On Windows runners `os.tmpdir()` resolves to
@@ -66,6 +68,27 @@ jobs:
           want=$(sed -n 's/^nodejs //p' .tool-versions)
           have=$(node -v); have=${have#v}
           [ "$have" = "$want" ] || { echo "node skew: .tool-versions=$want but runtime=$have" >&2; exit 1; }
+      # THE ENGINE THE LEGS BUILT IN THIS RUN (2026-12-07). Without one every quaude row of the suite skipped "no tjs
+      # binary": measured over CI run 47773762552, ~200 tests ran in NO job at all (test/skip-classes.cjs, the
+      # skipped-everywhere verdict of gates-ran-in-ci). The callers order this job after the legs (ci.yml `needs: tjs`,
+      # release.yml `needs: leg`). A leg that failed leaves no artifact: the download says so and the suite still runs,
+      # its quaude rows skip, and skipped-everywhere turns that into a finding instead of a quiet green.
+      - name: Download this run's engine (tjs-${{ matrix.engine }})
+        id: engine
+        continue-on-error: true
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: tjs-${{ matrix.engine }}
+          path: ${{ runner.temp }}/tjs
+      - name: Point the suite at the engine (CLODE_TJS)
+        if: steps.engine.outcome == 'success'
+        run: |
+          set -euo pipefail
+          bin=$(find "$RUNNER_TEMP/tjs" -type f \( -name tjs -o -name tjs.exe \) | head -1)
+          [ -n "$bin" ] || { echo "ERROR: tjs-${{ matrix.engine }} holds no tjs binary:" >&2; ls -laR "$RUNNER_TEMP/tjs" >&2; exit 1; }
+          chmod +x "$bin"
+          "$bin" --version
+          echo "CLODE_TJS=$bin" >> "$GITHUB_ENV"
       # Five rows in test/rg-to-ugrep.test.cjs drive the REAL ugrep/bfs and have
       # logged "# SKIP needs bfs (not installed)" on every CI run this repo has
       # ever done, because no runner ships them. They pin MEASURED behaviour —
@@ -86,8 +109,10 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get -o Acquire::Retries=3 update -qq
-          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ugrep bfs
-          for a in ugrep bfs; do
+          # zsh and mandoc: the shadow rows source their snapshot under zsh too (23 tests skipped "zsh is not installed
+          # on this host" in every job), and e2e-man renders the man page with mandoc (test/skip-classes.cjs).
+          sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ugrep bfs zsh mandoc
+          for a in ugrep bfs zsh mandoc; do
             command -v "$a" >/dev/null 2>&1 \
               || { echo "ERROR: $a is not on PATH after install" >&2; exit 1; }
           done

@@ -623,6 +623,10 @@ jobs:
 
 
   test:
+    # After the engine legs: suite.yml downloads the engine they built (tjs-<leg>) for its quaude rows. Runs whatever
+    # they concluded; a missing engine is the suite's skips, judged by gates-ran-in-ci's skipped-everywhere.
+    needs: [changes, tjs]
+    if: ${{ !cancelled() }}
     uses: ./.github/workflows/suite.yml
     permissions:
       contents: read
