@@ -7,6 +7,7 @@
 // 2.1.330 darwin-arm64 provider's embedded rg (ripgrep 14.1.1 at the revision libexec/rg-types.cjs records in version.head) over the files built here; the last
 // test re-measures them against native wherever the oracle resolves, so a row that stops being native's fails there.
 // What they pin (libexec/rg-native.cjs states each rule):
+//   RG-MULTI-PATTERN  several -e/--regexp are one alternation in argv order (2.1.337's autoDream passes two under -F).
 //   RG-FIXED-STRINGS  -F: the pattern is a literal, every metacharacter escaped; -i still folds; --no-fixed-strings undoes it.
 //   RG-TEXT       no binary detection at all: a NUL is a byte, in a walked file, a named one and stdin; --no-text undoes it.
 //   RG-MAX-COUNT  the first N selected lines per file; -m 0 selects none (rc 1, -l lists nothing); the Nth line's
@@ -35,6 +36,18 @@ const FILES = [['early.dat', EARLY], ['late.dat', LATE], ['u.txt', U], ['big.txt
 
 // [rule, argv, stdin (a file's name, or null), rc, stdout, stderr when rc 2]
 const NATIVE = [
+  // RG-MULTI-PATTERN: native 2.1.337's (rev 1ed812db0c), measured 2026-12-06 over the same files.
+  ["RG-MULTI-PATTERN",["--fixed-strings","--regexp","a.b(c)","--regexp","$^[x]","meta.txt"],null,0,"a.b(c) x\n$^[x]{1}*+?|\\ z\n"],
+  ["RG-MULTI-PATTERN",["-n","-e","one","-e","four","u.txt"],null,0,"1:needle one\n7:needle four\n"],
+  ["RG-MULTI-PATTERN",["-o","-e","need","-e","needle","u.txt"],null,0,"need\nneed\nneed\nneed\n"],
+  ["RG-MULTI-PATTERN",["-o","-e","needle","-e","need","u.txt"],null,0,"needle\nneedle\nneedle\nneedle\n"],
+  ["RG-MULTI-PATTERN",["-o","-e","e","-e","ee","-e","dl","u.txt"],null,0,"e\ne\ndl\ne\ne\ne\ne\ndl\ne\ne\ne\ndl\ne\ne\ne\ne\ne\ndl\ne\n"],
+  ["RG-MULTI-PATTERN",["-c","-e","one","-e","y","u.txt"],null,0,"2\n"],
+  ["RG-MULTI-PATTERN",["-l","-F","-e","A.B","-e","nope","meta.txt","u.txt"],null,0,"meta.txt\n"],
+  ["RG-MULTI-PATTERN",["-i","-F","-e","a.b(c)","-e","NEEDLE ONE","meta.txt"],null,0,"a.b(c) x\nA.B(C) w\n"],
+  ["RG-MULTI-PATTERN",["-i","-F","-e","a.b(c)","-e","NEEDLE ONE","u.txt"],null,0,"needle one\n"],
+  ["RG-MULTI-PATTERN",["--no-config","--no-ignore","--hidden","--text","--no-filename","--no-line-number","--fixed-strings","--glob","*.txt","--regexp","needle two","--regexp","x","q"],null,0,"x\nneedle two\n"],
+  ["RG-MULTI-PATTERN",["-e","one","-e","","u.txt"],null,0,"needle one\nx\nneedle two\nneedle three\ny\nz\nneedle four\n"],
   ["RG-TEXT",["--text","needle","q/early"],null,0,"q/early/early.dat:text needle before\nq/early/early.dat:needle after nul\n"],
   ["RG-TEXT",["-a","-n","needle","early.dat"],null,0,"1:text needle before\n3:needle after nul\n"],
   ["RG-TEXT",["-a","-n","needle","q/late"],null,0,"q/late/late.dat:1:first needle line\nq/late/late.dat:10002:near needle\nq/late/late.dat:10004:after needle\n"],

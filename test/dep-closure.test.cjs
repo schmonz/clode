@@ -535,15 +535,14 @@ test('isBuiltinSpecifier / specifierPackageName: unit sanity', () => {
   assert.strictEqual(specifierPackageName('bun:ffi'), 'bun:ffi');
 });
 
-test('shimProvidedModules: reflects libexec/bun-shim.cjs\'s own __bunBuiltins/__hostModules (bun:ffi, bun:sqlite, undici)', () => {
+test('shimProvidedModules: reflects libexec/bun-shim.cjs\'s own __bunBuiltins/__hostModules (bun:ffi, bun:sqlite, bun:jsc, undici)', () => {
   const provided = shimProvidedModules(LIBEXEC);
   assert.ok(provided.has('bun:ffi'), [...provided].join(', '));
   assert.ok(provided.has('bun:sqlite'), [...provided].join(', '));
   assert.ok(provided.has('undici'), [...provided].join(', '));
-  // bun:jsc is genuinely NOT shim-provided (it lives in KNOWN_UNREACHABLE
-  // instead, justified by the try/catch around its one call site) — a
-  // regression here would silently widen what "provided" means.
-  assert.ok(!provided.has('bun:jsc'));
+  // bun:jsc is provided since 2026-12-06 (2.1.337's Workflow runner calls its noInline unguarded); until then it was
+  // KNOWN_UNREACHABLE, justified by the try/catch around its one call site.
+  assert.ok(provided.has('bun:jsc'), [...provided].join(', '));
 });
 
 // THE PARSE GATE. shimProvidedModules() READS bun-shim.cjs's `const PROVIDES`

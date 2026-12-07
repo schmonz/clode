@@ -44,7 +44,7 @@
 // new stub cannot appear without being declared, and this cannot drift from what
 // the shim really intercepts.
 const PROVIDES = {
-  "bunBuiltins": ["bun:ffi", "bun:sqlite"],
+  "bunBuiltins": ["bun:ffi", "bun:sqlite", "bun:jsc"],
   "hostModules": ["undici"]
 };
 
@@ -452,7 +452,16 @@ function _shadowCallFlags(body){
     const m = _SHADOW_CALL.exec(line);
     if (!m) continue;
     let tail = m[1].trim();
-    if (/^\s*\(\s*exec -a /.test(line) && tail.endsWith(')')) tail = tail.slice(0, -1).trim();
+    // What encloses the call (2.1.337, verbatim): bash's subshell, now with ugrep's crash-reporting prefix inside it,
+    //   (if local +r -x BUN_ENABLE_CRASH_REPORTING 2>/dev/null; then BUN_ENABLE_CRASH_REPORTING=0; fi; exec -a ugrep "$_cc_bin" ... ${1+"$@"})
+    // and, behind a feature flag, zsh's eval-context guard around the ARGV0 call,
+    //   ( ARGV0=ugrep "$_cc_bin" ... ${1+"$@"} || \builtin return "$(( $? > 127 ? 2 : $? ))" )
+    // Each `(` opened before the call closes one `)` at the end of the line, and the guard's return clause (how
+    // upstream's function hands back the applet's status in zsh; ours returns it itself) is not part of the call.
+    tail = tail.replace(/\s*\|\|\s*\\builtin return "\$\(\( \$\? > 127 \? 2 : \$\? \)\)"(?=[\s)]*$)/, '');
+    const pre = line.slice(0, m.index);
+    let open = (pre.match(/\(/g) || []).length - (pre.match(/\)/g) || []).length;
+    while (open > 0 && /\)\s*$/.test(tail)) { tail = tail.replace(/\s*\)\s*$/, ''); open--; }
     const spelling = SHADOW_ARG_SPELLINGS.find((a) => tail === a || tail.endsWith(' ' + a));
     if (spelling === undefined) return { unparsed: `unknown argument spelling in: ${tail}` };
     const flags = tail.slice(0, tail.length - spelling.length).trim();
@@ -767,6 +776,67 @@ function hash(input, seed){
   return h;
 }
 hash.wyhash = hash; hash.crc32 = (b)=>{ const z=require('zlib'); return z.crc32 ? z.crc32(b) : 0; };
+// Bun.hash.xxHash32 / xxHash64: the reference XXH32 and XXH64 (Yann Collet's spec), byte for byte native's answers
+// (test/bun-hash-xxhash.test.cjs, rows read through the native preload oracle). 2.1.337 sums xxHash32 over the file
+// index's paths to tell whether a rebuild is needed (and the TUI's row-diff hashes Int32Array rows, the MCP serve frame
+// check xxHash64), and the shim had neither: "[FileIndex] getPathsForSuggestions failed: not a function", so @-mention
+// file suggestions never built. A string hashes as its UTF-8; a typed array or DataView as its own bytes; an
+// ArrayBuffer whole. xxHash32 answers a number, xxHash64 a BigInt, each seeded (default 0).
+function _hashBytes(input) {
+  if (typeof input === 'string') return Buffer.from(input, 'utf8');
+  if (ArrayBuffer.isView(input)) return Buffer.from(input.buffer, input.byteOffset, input.byteLength);
+  if (input instanceof ArrayBuffer) return Buffer.from(input);
+  return Buffer.from(String(input), 'utf8');
+}
+function xxHash32(input, seed = 0) {
+  const b = _hashBytes(input), n = b.length;
+  const P1 = 0x9E3779B1, P2 = 0x85EBCA77, P3 = 0xC2B2AE3D, P4 = 0x27D4EB2F, P5 = 0x165667B1;
+  const rotl = (x, r) => ((x << r) | (x >>> (32 - r))) >>> 0;
+  const mul = Math.imul;
+  const round = (acc, lane) => mul(rotl((acc + mul(lane, P2)) >>> 0, 13), P1) >>> 0;
+  const s0 = Number(BigInt.asUintN(32, BigInt(seed)));
+  let i = 0, h;
+  if (n >= 16) {
+    let v1 = (s0 + P1 + P2) >>> 0, v2 = (s0 + P2) >>> 0, v3 = s0 >>> 0, v4 = (s0 - P1) >>> 0;
+    for (; i <= n - 16; i += 16) {
+      v1 = round(v1, b.readUInt32LE(i)); v2 = round(v2, b.readUInt32LE(i + 4));
+      v3 = round(v3, b.readUInt32LE(i + 8)); v4 = round(v4, b.readUInt32LE(i + 12));
+    }
+    h = (rotl(v1, 1) + rotl(v2, 7) + rotl(v3, 12) + rotl(v4, 18)) >>> 0;
+  } else h = (s0 + P5) >>> 0;
+  h = (h + n) >>> 0;
+  for (; i <= n - 4; i += 4) h = mul(rotl((h + mul(b.readUInt32LE(i), P3)) >>> 0, 17), P4) >>> 0;
+  for (; i < n; i++) h = mul(rotl((h + mul(b[i], P5)) >>> 0, 11), P1) >>> 0;
+  h = mul(h ^ (h >>> 15), P2) >>> 0;
+  h = mul(h ^ (h >>> 13), P3) >>> 0;
+  return (h ^ (h >>> 16)) >>> 0;
+}
+function xxHash64(input, seed = 0) {
+  const b = _hashBytes(input), n = b.length, M = (1n << 64n) - 1n;
+  const P1 = 0x9E3779B185EBCA87n, P2 = 0xC2B2AE3D27D4EB4Fn, P3 = 0x165667B19E3779F9n, P4 = 0x85EBCA77C2B2AE63n, P5 = 0x27D4EB2F165667C5n;
+  const rotl = (x, r) => ((x << BigInt(r)) | (x >> BigInt(64 - r))) & M;
+  const round = (acc, lane) => (rotl((acc + lane * P2) & M, 31) * P1) & M;
+  const merge = (acc, v) => (((acc ^ round(0n, v)) * P1) & M) + P4 & M;
+  const s0 = BigInt.asUintN(64, BigInt(seed));
+  let i = 0, h;
+  if (n >= 32) {
+    let v1 = (s0 + P1 + P2) & M, v2 = (s0 + P2) & M, v3 = s0, v4 = (s0 - P1) & M;
+    for (; i <= n - 32; i += 32) {
+      v1 = round(v1, b.readBigUInt64LE(i)); v2 = round(v2, b.readBigUInt64LE(i + 8));
+      v3 = round(v3, b.readBigUInt64LE(i + 16)); v4 = round(v4, b.readBigUInt64LE(i + 24));
+    }
+    h = (rotl(v1, 1) + rotl(v2, 7) + rotl(v3, 12) + rotl(v4, 18)) & M;
+    h = merge(h, v1); h = merge(h, v2); h = merge(h, v3); h = merge(h, v4);
+  } else h = (s0 + P5) & M;
+  h = (h + BigInt(n)) & M;
+  for (; i <= n - 8; i += 8) h = ((rotl(h ^ round(0n, b.readBigUInt64LE(i)), 27) * P1) & M) + P4 & M;
+  if (i <= n - 4) { h = ((rotl(h ^ ((BigInt(b.readUInt32LE(i)) * P1) & M), 23) * P2) & M) + P3 & M; i += 4; }
+  for (; i < n; i++) h = (rotl(h ^ ((BigInt(b[i]) * P5) & M), 11) * P1) & M;
+  h = ((h ^ (h >> 33n)) * P2) & M;
+  h = ((h ^ (h >> 29n)) * P3) & M;
+  return h ^ (h >> 32n);
+}
+hash.xxHash32 = xxHash32; hash.xxHash64 = xxHash64;
 
 // The applet we translate to is missing. Do NOT fall through to whatever `rg` the
 // host happens to have.
@@ -1533,6 +1603,15 @@ const _vmContextGlobals = new WeakSet();
 }
 const _isVmContextGlobal = (v) => v !== null && typeof v === 'object' && _vmContextGlobals.has(v);
 
+// Bun.peek(p) and Bun.peek.status(p) (2.1.337: the MCP server enable path and its result reader, unguarded): a value
+// that is no promise is its own answer, and "fulfilled". A promise's state cannot be read synchronously from JS on either
+// host, so every promise reads as "pending" and peek hands the promise back, which is Bun's own answer for a pending one.
+// Both callers then take their await path (`Bun.peek.status(V)==="fulfilled"?Bun.peek(V):await V`; `.then(h)`), so the
+// value is native's and only arrives a tick later: the one named divergence.
+const _isThenable = (v) => v !== null && (typeof v === 'object' || typeof v === 'function') && typeof v.then === 'function';
+function _peek(v) { return v; }
+_peek.status = (v) => (_isThenable(v) ? 'pending' : 'fulfilled');
+
 const Bun = {
   version: process.versions.bun || '1.4.0',
   revision: '0000000000000000000000000000000000000000',
@@ -1758,7 +1837,40 @@ const Bun = {
   // a layer-1 gap because the property now exists.
   ant: { CellSegmenter: _CellSegmenter, isVmContextGlobal: _isVmContextGlobal },
   spawnSync: spawn.sync,
+  peek: _peek,
 };
+
+// process.versions.bun: what native Bun reports as its own version, Bun.version (1.4.6 at 2.1.337, both read through the
+// native preload oracle). 2.1.337 reads it at RUN time as "is this Bun?" (`function Xh(){return process.versions?.bun!==
+// void 0}`, built out to `return!0` through 2.1.332), and Workflow's isEnabled answers "unsupported_runtime" without it:
+// "Workflow is disabled for this session" under quaude, where native runs the script (p38/p40, 2026-12-06). Set on
+// both hosts, since node's process.versions takes a new key. test/build-gates/process-versions-gates.test.cjs holds
+// every process.versions member the carve reads to an answer.
+// Bun.stdin.text() and Bun.stdin.stream(): native's Bun.stdin is file-like (2.1.337 reads stdin whole with .text() in
+// its validate-child mode, and as a ReadableStream of bytes with .stream() in the Claude Design sign-in reader); the
+// shim's Bun.stdin is process.stdin, which has neither. Both are added to it non-enumerably (node's Readable has no
+// member of either name), each reading process.stdin to its end. Found by test/build-gates/bun-submembers-gates.test.cjs.
+for (const [name, fn] of [
+  ['text', () => new Promise((resolve, reject) => {
+    const parts = [];
+    process.stdin.on('data', (d) => parts.push(Buffer.from(d)));
+    process.stdin.on('end', () => resolve(Buffer.concat(parts).toString('utf8')));
+    process.stdin.on('error', reject);
+  })],
+  ['stream', () => new ReadableStream({
+    start(c) {
+      process.stdin.on('data', (d) => { const b = Buffer.from(d); c.enqueue(new Uint8Array(b.buffer, b.byteOffset, b.byteLength)); });
+      process.stdin.on('end', () => c.close());
+      process.stdin.on('error', (e) => c.error(e));
+    },
+  })],
+]) {
+  try { if (process.stdin && !(name in process.stdin)) Object.defineProperty(process.stdin, name, { value: fn, configurable: true, writable: true }); } catch (e) { /* a stdin that takes no property: the guard names it */ }
+}
+
+if (process.versions && process.versions.bun === undefined) {
+  try { process.versions.bun = Bun.version; } catch (e) { /* a frozen versions: the guard then names it */ }
+}
 
 // --- bun: builtin module resolution ---------------------------------------
 // The cli does `require("bun:ffi")` at runtime; Node can't resolve `bun:*`.
@@ -1777,6 +1889,31 @@ const BUN_BUILTINS = {
     suffix: process.platform === 'win32' ? 'dll' : process.platform === 'darwin' ? 'dylib' : 'so',
   },
 };
+
+// bun:jsc: JavaScriptCore's own hooks, which 2.1.337 calls on every path that sees `process.versions.bun` (Xh()),
+// one of them unguarded: the Workflow runner's `function C3(e){if(Xh())Vt("bun:jsc").noInline(e);return e}`. Each
+// member below is the shape native's has (read through the native preload oracle, 2.1.337, 2026-12-06):
+//   noInline(f)   an inlining hint for JSC's JIT; no answer (undefined), and nothing an interpreter can act on
+//   fullGC/edenGC a collection, answered with a number (the heap size after it); here process.memoryUsage's heapUsed
+//   heapStats()   native's ten keys; the counts this engine cannot see are empty or zero, the sizes memoryUsage's
+// drainMicrotasks, bytecodeOrderStats and estimateShallowMemoryUsageOf stay ABSENT: every caller reads them inside a
+// try or through `?.()`, and the one that matters, Code Mode's engine self-test (drainMicrotasks), gates only the REPL
+// tool, which quaude does not enable; a stub that did not really drain would make that self-test lie.
+BUN_BUILTINS['bun:jsc'] = (() => {
+  const heap = () => { try { return process.memoryUsage().heapUsed; } catch (_) { return 0; } };
+  return {
+    noInline() { return undefined; },
+    fullGC() { return heap(); },
+    edenGC() { return heap(); },
+    heapStats() {
+      let m = {};
+      try { m = process.memoryUsage(); } catch (_) { /* none */ }
+      return { objectTypeCounts: {}, protectedObjectTypeCounts: {}, heapSize: m.heapUsed || 0, heapCapacity: m.heapTotal || 0,
+        extraMemorySize: m.external || 0, objectCount: 0, protectedObjectCount: 0, globalObjectCount: 0,
+        protectedGlobalObjectCount: 0, mimalloc: undefined };
+    },
+  };
+})();
 
 // bun:sqlite (Claude Code history/todos) -> node:sqlite. The Bun->Node layer of
 // a two-part design (user, 2026-07-15): map Bun's SQLite API onto node:sqlite,

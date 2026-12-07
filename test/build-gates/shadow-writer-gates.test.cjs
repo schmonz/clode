@@ -237,7 +237,9 @@ const SHADOW_NAMES = Object.keys(CLODE_SHADOWS);
 // exec -a (SHADOW_KEEPS_THE_SHELL's own two idioms) -- the writer, found by ARITY +
 // DEFAULTS + SHELL SYNTAX, never by name. Every match in the whole carve is returned; the
 // caller decides what "not exactly one" means.
-const WRITER_SIG = /function\s+(\w+)\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*=\s*\[\]\s*,\s*(\w+)\s*=\s*\[\]\s*\)\s*\{/g;
+// 2.1.337 added a fifth, `g=[]` (lines spliced in before each invocation: QO("find",e) for find), so any further
+// `=[]` parameters are allowed; the first four keep their meaning.
+const WRITER_SIG = /function\s+(\w+)\(\s*(\w+)\s*,\s*(\w+)\s*,\s*(\w+)\s*=\s*\[\]\s*,\s*(\w+)\s*=\s*\[\]\s*(?:,\s*\w+\s*=\s*\[\]\s*)*\)\s*\{/g;
 // 2.1.330 MOVED THE INVOCATION LINES INTO A HELPER the writer calls once per binary it tries
 // (`function BUt(e,o,r,g){if(g)return[\`  ARGV0=\${o} \${e} \${r}\`];return[...,\`    (exec -a \${o}
 // \${e} \${r})\`,...]}`, called as `...BUt('"$_cc_bin"',o,h,k)` and, behind a feature flag, as
@@ -257,7 +259,7 @@ function findInvocationHelper(bundle, body) {
     if (endIdx === -1) continue;
     const hbody = bundle.slice(openIdx + 1, endIdx - 1);
     if (hbody.includes('ARGV0=') && hbody.includes('exec -a ')) {
-      found.push({ name, params: [defs[0][1], defs[0][2], defs[0][3], defs[0][4]], body: hbody });
+      found.push({ name, params: [defs[0][1], defs[0][2], defs[0][3], defs[0][4]], body: hbody, index: defs[0].index, bundle });
     }
   }
   return found.length === 1 ? found[0] : null;
@@ -318,21 +320,83 @@ function findInvocationTemplates(body) {
 // binary and the tail is READ from the ARGV0 template's own order, never assumed, and the helper's
 // WHOLE BODY is then run (fourth parameter false, as everywhere but that Windows branch) so each
 // line is exactly what it returns. Null if the shape is not there.
+// 2.1.337: the helper reads names it does not define -- a feature flag (`sM()`: zsh's eval-context guard), a
+// wrapper (`iM(e)`: `( LINE || \builtin return ... )`) and string constants (`oM`, the zsh test; `k4`, ugrep's
+// crash-reporting prefix). Each is read from its NEAREST definition before the helper, never retyped: a string
+// literal as written, a function with parameters as written (its own free names resolved the same way), and a
+// function with NO parameters as a feature flag, which the helper is then run under BOTH values of. Null, with
+// the name, for anything else.
+const JS_GLOBALS = new Set(['Array', 'String', 'Object', 'JSON', 'Math', 'Number', 'Boolean', 'process', 'undefined']);
+function resolveFreeNames(bundle, before, src, params, argSets) {
+  const prelude = []; const flags = []; const seen = new Set(params);
+  const queue = [src];
+  while (queue.length > 0) {
+    const text = queue.shift();
+    let run;
+    for (let guard = 0; guard < 20; guard++) {
+      try {
+        for (const on of [false, true]) {   // a name only one value of the flags reaches is still read
+          run = new Function(...params, `${flags.map((f) => `function ${f}(){return ${on}}`).join('')}${prelude.join('\n')}\n${text}`);
+          for (const args of argSets) run(...args);   // and one the applet's name reaches (k4: ugrep only)
+        }
+        break;
+      } catch (e) {
+        const m = /^([\w$]+) is not defined$/.exec(e && e.message);
+        if (!m || seen.has(m[1]) || JS_GLOBALS.has(m[1])) return { why: e && e.message };
+        const id = m[1]; seen.add(id);
+        const esc = id.replace(/\$/g, '\\$');
+        const head = bundle.slice(0, before);
+        const fn = [...head.matchAll(new RegExp(`function ${esc}\\(([^)]*)\\)\\{`, 'g'))].pop();
+        const str = [...head.matchAll(new RegExp(`(?<![\\w$.])${esc}=("(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\`(?:[^\`\\\\]|\\\\.)*\`)`, 'g'))].pop();
+        if (fn && (!str || fn.index > str.index)) {
+          if (fn[1].trim() === '') { flags.push(id); continue; }
+          const end = matchBrace(bundle, fn.index + fn[0].length - 1);
+          if (end === -1) return { why: `${id}'s body does not close` };
+          const def = bundle.slice(fn.index, end);
+          prelude.push(def); queue.push(def);
+        } else if (str) {
+          prelude.push(`var ${id}=${str[1]};`);
+        } else {
+          return { why: `${id} is read by the helper and defined nowhere before it as a string or a function` };
+        }
+      }
+    }
+  }
+  return { prelude: prelude.join('\n'), flags };
+}
+
 function helperInvocations(helper) {
   const order = /ARGV0=\$\{(\w+)\} \$\{(\w+)\} \$\{(\w+)\}/.exec(helper.body);
   if (!order) return null;
   const [, a, b, t] = order;
   if (![a, b, t].every((p) => helper.params.includes(p))) return null;
+  const free = helper.bundle ? resolveFreeNames(helper.bundle, helper.index, helper.body, helper.params,
+    ['X', ...SHADOW_NAMES.map((n) => CLODE_SHADOWS[n].applet)].map((applet) =>
+      helper.params.map((p) => (p === a ? applet : p === b || p === t ? 'X' : false))))
+    : { prelude: '', flags: [] };
+  if (free.why) return { why: free.why };
   let run;
-  try { run = new Function(...helper.params, helper.body); } catch (e) { return null; }
-  const lines = (applet, bin, tail) => {
-    const out = run(...helper.params.map((p) => (p === a ? applet : p === b ? bin : p === t ? tail : false)));
-    return Array.isArray(out) ? out : [];
+  try {
+    run = new Function(...free.flags.map((f) => `${f}$v`), ...helper.params,
+      `${free.flags.map((f) => `function ${f}(){return ${f}$v}`).join('')}${free.prelude}\n${helper.body}`);
+  } catch (e) { return null; }
+  // Every combination of the flags, all-off first (what the scan compares the others against).
+  const combos = [];
+  for (let n = 0; n < (1 << free.flags.length); n++) combos.push(free.flags.map((_, k) => Boolean(n & (1 << k))));
+  const variant = (on) => {
+    const lines = (applet, bin, tail) => {
+      const out = run(...on, ...helper.params.map((p) => (p === a ? applet : p === b ? bin : p === t ? tail : false)));
+      return Array.isArray(out) ? out : [];
+    };
+    const pick = (re) => (applet, bin, tail) => lines(applet, bin, tail).find((l) => re.test(l));
+    const probe = lines('APPLET', 'BIN', 'TAIL');
+    if (!probe.some((l) => /ARGV0=/.test(l)) || !probe.some((l) => /exec -a /.test(l))) return null;
+    return { zsh: pick(/ARGV0=/), exec: pick(/exec -a /),
+      flags: Object.fromEntries(free.flags.map((f, k) => [f, on[k]])) };
   };
-  const pick = (re) => (applet, bin, tail) => lines(applet, bin, tail).find((l) => re.test(l));
-  const probe = lines('APPLET', 'BIN', 'TAIL');
-  if (!probe.some((l) => /ARGV0=/.test(l)) || !probe.some((l) => /exec -a /.test(l))) return null;
-  return { zsh: pick(/ARGV0=/), exec: pick(/exec -a /) };
+  const variants = combos.map(variant);
+  if (variants.some((v) => v === null)) return null;
+  return { ...variants[0], variants };
 }
 
 // The binaries a 2.1.330+ writer hands its helper, read from its own calls: a string literal (the
@@ -380,7 +444,7 @@ function findCallSites(bundle, writerName, shadowName) {
     const closeIdx = matchParen(bundle, openIdx);
     if (closeIdx === -1) continue;
     const parts = splitTopArgs(bundle.slice(openIdx + 1, closeIdx - 1));
-    if (parts.length < 2 || parts.length > 4) continue;
+    if (parts.length < 2 || parts.length > 5) continue;   // 2.1.337: a fifth, lines spliced before the invocation
     if (parseStringLiteral(parts[0]) !== shadowName) continue;
     hits.push({ index: c.index, parts });
   }
@@ -422,7 +486,7 @@ function scanShadowWriter({ bundle, what }) {
   }
   // fillInvocation(kind, applet, tail, bin): one invocation line, evaluated from the carve's own
   // template source. bins: every binary the writer runs its applet as ("$_cc_bin" first).
-  let fillInvocation, bins, words = [];
+  let fillInvocation, bins, words = [], flagVariants = [];
   if (!w.helper) {
     const templates = findInvocationTemplates(w.body);
     const zsh = templates.find((t) => t.kind === 'zsh');
@@ -439,12 +503,18 @@ function scanShadowWriter({ bundle, what }) {
   } else {
     const inv = helperInvocations(w.helper);
     const hb = helperBins(w);
+    if (inv && inv.why) {
+      findings.push(`the writer in ${what} spreads ${w.helper.name}(), which reads a name this scan cannot resolve `
+        + `(${inv.why}) — re-derive resolveFreeNames from the current carve`);
+      return { findings, examined: 0, note: `${what}: writer and helper found, helper not runnable` };
+    }
     if (!inv || !hb.literal.includes('"$_cc_bin"')) {
       findings.push(`the writer in ${what} spreads ${w.helper.name}(), but ${inv ? 'never hands it "$_cc_bin"' : 'its ARGV0=/exec -a '
         + 'templates are not `${applet} ${bin} ${tail}`'} — re-derive this scan's shape from the current carve`);
       return { findings, examined: 0, note: `${what}: writer and helper found, invocation shape not read` };
     }
     fillInvocation = (kind, appletVal, tailVal, bin = '"$_cc_bin"') => inv[kind](appletVal, bin, tailVal);
+    flagVariants = inv.variants.slice(1);
     bins = hb.literal;
     words = hb.bound.length > 0 ? QUOTED_BIN_STAND_INS : [];
   }
@@ -488,6 +558,17 @@ function scanShadowWriter({ bundle, what }) {
       if (!fp || fp.unparsed || !pp || fp.flags !== pp.flags || fp.applet !== pp.applet) {
         findings.push(`the ${name} shadow's flagged variant in ${what} (the applet run on a quoted binary word) does `
           + `not read as its "$_cc_bin" body does: ${JSON.stringify(fp)} against ${JSON.stringify(pp)}`);
+      }
+    }
+    // Each feature-flag combination the helper reads (2.1.337: zsh's eval-context wrapper) must read as the
+    // same applet and flags as the all-off body: the flag is upstream's to flip, on any session.
+    for (const v of flagVariants) {
+      const vb = buildShadowBody(name, v.zsh(appletVal, '"$_cc_bin"', tail), v.exec(appletVal, '"$_cc_bin"', tail));
+      const vp = parseShadow(vb.slice(vb.indexOf('{') + 1, vb.lastIndexOf('}')));
+      const pp = parseShadow(body.slice(body.indexOf('{') + 1, body.lastIndexOf('}')));
+      if (!vp || vp.unparsed || !pp || vp.flags !== pp.flags || vp.applet !== pp.applet) {
+        findings.push(`the ${name} shadow in ${what} with ${JSON.stringify(v.flags)} does not read as it does with `
+          + `every flag off: ${JSON.stringify(vp)} against ${JSON.stringify(pp)}`);
       }
     }
     const parsed = parseShadow(body.slice(body.indexOf('{') + 1, body.lastIndexOf('}')));

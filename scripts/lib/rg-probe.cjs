@@ -174,8 +174,14 @@ function grepArgv(p, target) {
 // "--sort=modified"]`), and runs WITHOUT it, sorting by mtime in JS instead, only when `NNn(e)`
 // holds: windows, the embedded rg, a directory, and enough threads. No leg this matrix runs on
 // takes that branch.
-const globArgv = (pattern, target, noFollow = false) => ['--files', '--null', '--glob', pattern, '--no-ignore', '--hidden',
-  ...noFollow ? ['--no-follow'] : [], '--sort=modified', target];
+// 2.1.337 (re-pinned 2026-12-06): the pattern's --glob is spread from `[o,...ze].flatMap((Ut)=>["--glob",Ut])`, `ze`
+// being pruning globs (`!/*/`, `/seg/`) for a pattern's leading literal folders, under tengu_binary_mango (default
+// on) when the resolution's args carry --no-config; `...z===void 0?[]:["--max-depth",String(z)]` follows --hidden, z
+// set only for a pattern under the session folder (its segment count, unless it holds ** or a class); and the array
+// ends with the resolution's own flags (`k_i`: --no-follow-any when it is "embedded" and the target is `.`). The matrix
+// models the literals; `maxDepth` stands for z, unset as the matrix's patterns leave it.
+const globArgv = (pattern, target, noFollow = false, maxDepth = undefined) => ['--files', '--null', '--glob', pattern, '--no-ignore', '--hidden',
+  ...maxDepth === undefined ? [] : ['--max-depth', String(maxDepth)], ...noFollow ? ['--no-follow'] : [], '--sort=modified', target];
 
 // The flag literals of a builder's source text, in order: every quoted string that is a flag
 // (starts with -) or a number. The ONE reading both sides of the comparison below go through.
@@ -188,12 +194,15 @@ function flagLiterals(src) {
 //   Grep (`_In` in 2.1.283): from the `["--hidden"` that starts the argv (`["--hidden"]` to
 //        2.1.283, `["--hidden","--no-follow"]` at 2.1.330) to its first `"--iglob"` push,
 //        anchored on the one `"-U","--multiline-dotall"` push;
-//   Glob (`eIn`; `sJr` at 2.1.332): from the array that starts `"--files","--null","--glob"` to its
+//   Glob (`eIn`; `sJr` at 2.1.332): from the array that starts `"--files","--null","--glob"` (or, from 2.1.337,
+//        `"--files","--null",...[`, the --glob spread from a flatMap) to its
 //        first `"--iglob"` push (exclusive: globArgv models no deny rules), then the flags a later
 //        `[...<that array>,"--sort=modified"]` copy appends (2.1.332).
 // Returns { grep, glob }, each { literals } or { missing: why }.
 const GREP_ANCHOR = '"-U","--multiline-dotall"';
 const GLOB_ANCHOR = '"--files","--null","--glob"';
+// 2.1.337 spreads the --glob from a flatMap: `"--files","--null",...[<pattern>,...<extra>].flatMap((x)=>["--glob",x])`
+const GLOB_ANCHOR_SPREAD = '"--files","--null",...[';
 function builderFlagLiterals(text) {
   const t = String(text);
   const once = (needle) => { const i = t.indexOf(needle); return i !== -1 && t.indexOf(needle, i + 1) === -1 ? i : -1; };
@@ -204,7 +213,8 @@ function builderFlagLiterals(text) {
   out.grep = g === -1 ? { missing: `${GREP_ANCHOR} is not in the carve exactly once` }
     : gStart === -1 || gEnd === -1 ? { missing: 'the Grep builder has no ["--hidden"] before its -U push or no --iglob after it' }
       : { literals: flagLiterals(t.slice(gStart, gEnd + '"--iglob"'.length)) };
-  const f = once(GLOB_ANCHOR);
+  const f0 = once(GLOB_ANCHOR), f1 = once(GLOB_ANCHOR_SPREAD);
+  const f = f0 !== -1 && t.indexOf(GLOB_ANCHOR_SPREAD) === -1 ? f0 : f1 !== -1 && t.indexOf(GLOB_ANCHOR) === -1 ? f1 : -1;
   const fEnd = f === -1 ? -1 : t.indexOf('"--iglob"', f);
   // 2.1.332 appends the sort to a COPY of the argv after the deny rules: `ie=["--files",...];...Ce=[...ie,
   // "--sort=modified"]`. That copy's literal tail belongs to the argv, so it is read too: the array's own binding,
@@ -212,7 +222,7 @@ function builderFlagLiterals(text) {
   const bind = f === -1 ? null : /([A-Za-z_$][\w$]*)=\[$/.exec(t.slice(Math.max(0, f - 40), f));
   const tailRe = bind ? new RegExp(`\\[\\.\\.\\.${bind[1].replace(/\$/g, '\\$')},((?:"-[^"]*",?)+)\\]`) : null;
   const tail = tailRe && fEnd !== -1 ? tailRe.exec(t.slice(fEnd, fEnd + 4000)) : null;
-  out.glob = f === -1 ? { missing: `${GLOB_ANCHOR} is not in the carve exactly once` }
+  out.glob = f === -1 ? { missing: `${GLOB_ANCHOR} (or ${GLOB_ANCHOR_SPREAD}) is not in the carve exactly once` }
     : fEnd === -1 ? { missing: 'the Glob builder has no --iglob after its argv' }
       : { literals: [...flagLiterals(t.slice(f, fEnd)), ...(tail ? flagLiterals(tail[1]) : [])] };
   return out;
@@ -448,17 +458,22 @@ function runnerCallArgv(t, i, name) {
   return argvOfRegion(region);
 }
 // Every argv a runner is called with: [{ where, argv }].
+// Scoped as rgRunnerCalls is: a runner's calls in its own chunk, and in a chunk that imports it, by its LOCAL name. A
+// minified name is its module's own: 2.1.337 binds `ft` to the rg runner in one module and to a `git update-index`
+// helper in another (`let ft=(Ce,Oe=V)=>Ge(["-c",...,"update-index",...Ce,...])`, called `ft(["--ignore-skip-
+// worktree-entries"])`), and the unscoped scan read that git call as an rg argv.
 function runnerCallShapes(t, runners) {
-  const shapes = [];
-  for (const name of runners.keys()) {
-    for (let i = t.indexOf(`${name}(`); i !== -1; i = t.indexOf(`${name}(`, i + 1)) {
-      if (isIdent(t[i - 1]) || t[i - 1] === '.' || t.slice(Math.max(0, i - 9), i) === 'function ') continue;
-      const flags = runnerCallArgv(t, i, name);
-      if (!flags) continue;
-      // a search with no -e reads its pattern from a positional the carve computes: stand one in
-      const searches = !flags.includes('--files') && !flags.includes('--version') && !flags.includes('-e') && !flags.includes('--regexp');
-      const argv = [...flags, ...(searches ? ['x'] : []), '.'];
-      shapes.push({ where: `@${i} ${name}(${flags.slice(0, 3).join(' ')} ...)`, argv });
+  const shapes = [], chunks = carveChunks(t);
+  for (const [name, defAt] of runners) {
+    for (const { chunk, local } of scopesOf(t, chunks, chunkAt(chunks, defAt), name)) {
+      for (const i of callsIn(t, chunk, local)) {
+        const flags = runnerCallArgv(t, i, local);
+        if (!flags) continue;
+        // a search with no -e reads its pattern from a positional the carve computes: stand one in
+        const searches = !flags.includes('--files') && !flags.includes('--version') && !flags.includes('-e') && !flags.includes('--regexp');
+        const argv = [...flags, ...(searches ? ['x'] : []), '.'];
+        shapes.push({ where: `@${i} ${local}(${flags.slice(0, 3).join(' ')} ...)`, argv });
+      }
     }
   }
   return shapes;
@@ -559,6 +574,11 @@ const RG_RESOLUTION_NON_RUNNERS = [
   // 2.1.330: three Windows-only branches (behind tengu_* flags) ask whether the resolution is the EMBEDDED rg
   { name: 'the Windows embedded-mode tests (2.1.330)', why: 'reads the accessor\'s mode on Windows to pick an in-process path; it runs nothing',
     re: `${ID}\\(\\)==="windows"&&(?:(?:!${ID}\\(\\)|${ID}\\("tengu_\\w+",!0\\)!==!1)&&){0,2}${ID}\\(\\)\\.mode==="embedded"` },
+  // 2.1.337: the Grep and Glob builders end their arrays with `...<cloud>?await A_i(e):k_i(e)`, flags chosen by mode
+  { name: 'the no-follow-any flags (k_i, 2.1.337)', why: 'reads the accessor\'s mode to append --no-follow-any to a search of `.`; it runs nothing (quaude\'s rg answers the flag: test/rg-no-follow-any.test.cjs)',
+    re: `function ${ID}\\(${ID}\\)\\{if\\(${ID}\\(\\)\\.mode!=="embedded"\\|\\|${ID}\\.target!=="\\."\\)return\\[\\];` },
+  { name: 'the cloud-session folder flags (A_i, 2.1.337)', why: 'reads the accessor\'s mode to append --no-follow-any --no-ignore-exclude for a cloud session\'s folder, or throws; it runs nothing',
+    re: `if\\(${ID}\\(\\)\\.mode==="embedded"&&${ID}\\(${ID}\\.target\\)\\)\\{let ${ID}=await ${ID}\\(${ID}\\)\\?\\?${ID};if\\(` },
   { name: 'the ENOENT advice (YE)', why: 'reads the accessor\'s mode to word a spawn\'s ENOENT; it runs nothing',
     re: `if\\(${ID}\\.code==="ENOENT"&&${ID}\\(\\)\\.mode==="system"\\)` },
   { name: 'the status (uTo)', why: 'reports {mode,path,working} for /doctor; it runs nothing',
@@ -637,11 +657,13 @@ function rgResolutionReferences(text) {
 }
 // `NAME([X,...FIRST],` where FIRST is the enclosing runner's own first parameter and X is bound, nearest before the
 // call, to a string literal that is a flag: that flag, or null.
-function prependedFlag(t, i, local, f) {
+// The flag's binding is looked for from the start of the call's own module (`from`), never a fixed byte window: at
+// 2.1.337 `lt="--no-messages"` sits 21.5 KB before the retry, past the 20 KB this once looked back.
+function prependedFlag(t, i, local, f, from = Math.max(0, i - 20000)) {
   const esc = (n) => n.replace(/\$/g, '\\$');
   const m = new RegExp(`^${esc(local)}\\(\\[(${ID}),\\.\\.\\.${esc(f.first)}\\],`).exec(t.slice(i, i + 200));
   if (!m) return null;
-  const defs = [...t.slice(Math.max(0, i - 20000), i).matchAll(new RegExp(`(?<![\\w$.])${esc(m[1])}="(-[\\w-]+)"`, 'g'))];
+  const defs = [...t.slice(from, i).matchAll(new RegExp(`(?<![\\w$.])${esc(m[1])}="(-[\\w-]+)"`, 'g'))];
   return defs.length ? defs[defs.length - 1][1] : null;
 }
 // 2.1.332's Glob tool: `Se=(Et)=>xie(Et,e.target,...)`, a local arrow handing its parameter to the runner, then
@@ -678,7 +700,7 @@ function rgRunnerCalls(text) {
           if (f && f.first && runners.has(f.name) && t.startsWith(`${local}(${f.first},`, i)) kind = `forward (${f.name} hands its argv on)`;
           // 2.1.330's usage-error retry: the runner calls itself with its own argv and one flag literal first
           // (`rre([De,...e],n,r,o)`, De="--no-messages"); read as that runner's argv with the flag prepended
-          const pre = f && f.first && runners.has(f.name) ? prependedFlag(t, i, local, f) : null;
+          const pre = f && f.first && runners.has(f.name) ? prependedFlag(t, i, local, f, chunk.path ? chunk.start : undefined) : null;
           if (!kind && pre) kind = `forward with ${pre} first (${f.name} retries its argv)`;
         }
         if (!kind) {

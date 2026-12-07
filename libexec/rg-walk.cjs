@@ -337,7 +337,17 @@ function makeWalker(spec, ctx) {
   const at = (p) => path.resolve(cwd, p);
   const exists = (p) => { try { fs.statSync(at(p)); return true; } catch { return false; } };
   const no = !!spec.noIgnore, vcs = !no && !spec.noIgnoreVcs;
-  const opts = { hidden: !spec.hidden, ignore: !no, parents: !no, gitGlobal: vcs, gitIgnore: vcs, gitExclude: vcs, requireGit: true, custom: !no };
+  const opts = { hidden: !spec.hidden, ignore: !no, parents: !no, gitGlobal: vcs, gitIgnore: vcs,
+    gitExclude: vcs && !spec.noIgnoreExclude, requireGit: true, custom: !no };
+  // RG-NO-FOLLOW-ANY (rg-native.cjs): an ignore file whose relative path has a symlink in it is passed over, silently.
+  const throughLink = (p) => {
+    if (!spec.noFollowAny || path.isAbsolute(p)) return false;
+    const parts = p.split('/').filter((c) => c !== '' && c !== '.');
+    for (let i = 1; i <= parts.length; i++) {
+      try { if (fs.lstatSync(at(parts.slice(0, i).join('/'))).isSymbolicLink()) return true; } catch { return false; }
+    }
+    return false;
+  };
   // RG-WALK-MAX-DEPTH and RG-WALK-FOLLOW (hiargs.rs walk_builder: max_depth, follow_links)
   const maxDepth = typeof spec.maxDepth === 'number' ? spec.maxDepth : Infinity;
   const follow = !!spec.follow;
@@ -409,7 +419,7 @@ function makeWalker(spec, ctx) {
     const fileGi = (dirForFile, name) => {
       const gi = new Gitignore(bytesOf(dir));
       const file = joinPath(dirForFile, name);
-      if (exists(file)) { const r = addFile(fs, gi, at(file), file); if (!r.io) errs.push(...r.errs); }
+      if (exists(file) && !throughLink(file)) { const r = addFile(fs, gi, at(file), file); if (!r.io) errs.push(...r.errs); }
       return gi;
     };
     const node = {

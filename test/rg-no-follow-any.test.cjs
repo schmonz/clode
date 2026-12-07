@@ -1,0 +1,88 @@
+'use strict';
+// RG-NO-FOLLOW-ANY and RG-NO-IGNORE-EXCLUDE (the 2.1.337 pin): quaude's rg answers both as native's rg does.
+// 2.1.337's Glob builder appends `--no-follow-any` whenever the rg resolution is "embedded" and the target is `.`
+// (k_i), which quaude's resolution is, so without it every Glob of the working directory was refused; for a cloud
+// session's folder it appends `--no-ignore-exclude` too (A_i). `--no-follow-any` is upstream's own rg flag, not
+// ripgrep's. Every row below is native's answer, VERBATIM, measured 2026-12-06 against the pinned 2.1.337
+// darwin-arm64 provider's embedded rg over the tree built here; the last test re-measures them against native
+// wherever the oracle resolves, so a row that stops being native's fails there. What they pin
+// (libexec/rg-native.cjs and rg-walk.cjs state each rule):
+//   RG-NO-FOLLOW-ANY      the walk is --no-follow's (a link it finds is neither followed nor searched), but an ignore
+//                         file reached through a symlink is passed over without a message: its rules do not apply;
+//                         any path but the one `.` is a usage error, and so are --follow and a sort by path.
+//   RG-NO-IGNORE-EXCLUDE  .git/info/exclude is not read; --ignore-exclude undoes it.
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const cp = require('node:child_process');
+const rgn = require('../libexec/rg-native.cjs');
+const { rgOracle, rgOracleSkip } = require('./provider-resolve.cjs');
+
+// [rule, argv, rc, stdout, stderr when rc 2]
+const NATIVE = [
+  ['RG-NO-FOLLOW-ANY', ['--files', '--no-follow-any'], 0, 'b.txt\nreal.ignore\nreal/a.txt\nrepo/kept.txt\n'],
+  ['RG-NO-FOLLOW-ANY', ['--files', '--no-follow-any', '.'], 0, './b.txt\n./real.ignore\n./real/a.txt\n./repo/kept.txt\n'],
+  ['RG-NO-FOLLOW-ANY', ['--files', '--no-follow-any', '--sort=modified', '.'], 0, './b.txt\n./real.ignore\n./real/a.txt\n./repo/kept.txt\n'],
+  ['RG-NO-FOLLOW-ANY', ['--files', '--no-follow-any', '--follow', '--no-follow', '.'], 0, './b.txt\n./real.ignore\n./real/a.txt\n./repo/kept.txt\n'],
+  ['RG-NO-FOLLOW-ANY', ['hit', '--no-follow-any', '.'], 0, './real/a.txt:hit\n'],
+  ['RG-NO-FOLLOW-ANY', ['--files', '--no-follow-any', 'real'], 2, '', 'rg: --no-follow-any searches the current directory alone: give . as the one path to search\n'],
+  ['RG-NO-FOLLOW-ANY', ['hit', '--no-follow-any', 'linkfile'], 2, '', 'rg: --no-follow-any searches the current directory alone: give . as the one path to search\n'],
+  ['RG-NO-FOLLOW-ANY', ['--files', '--no-follow-any', '-L', '.'], 2, '', 'rg: --no-follow-any cannot be used with --follow, --pre, --search-zip, --hyperlink-format or a sort by path\n'],
+  ['RG-NO-FOLLOW-ANY', ['--files', '--no-follow-any', '--sort', 'path', '.'], 2, '', 'rg: --no-follow-any cannot be used with --follow, --pre, --search-zip, --hyperlink-format or a sort by path\n'],
+  // without the flag, the symlinked .ignore's rule hides real/a.txt
+  ['RG-NO-FOLLOW-ANY', ['--files', '.'], 0, './b.txt\n./real.ignore\n./repo/kept.txt\n'],
+  ['RG-NO-IGNORE-EXCLUDE', ['--files', '--no-ignore-exclude', 'repo'], 0, 'repo/excluded.txt\nrepo/kept.txt\n'],
+  ['RG-NO-IGNORE-EXCLUDE', ['--files', '--no-ignore-exclude', '--ignore-exclude', 'repo'], 0, 'repo/kept.txt\n'],
+  ['RG-NO-IGNORE-EXCLUDE', ['--files', 'repo'], 0, 'repo/kept.txt\n'],
+];
+
+// real/a.txt; links to it (a dir, a file, one out of the tree); a `.ignore` that is a LINK to a file naming
+// real/a.txt; a git repo whose .git/info/exclude names excluded.txt.
+function withTree(fn) {
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-nfa-')));
+  const root = path.join(base, 't');
+  try {
+    for (const d of ['t/real', 'outside', 't/repo/.git/info']) fs.mkdirSync(path.join(base, d), { recursive: true });
+    fs.writeFileSync(path.join(root, 'real/a.txt'), 'hit\n');
+    fs.writeFileSync(path.join(base, 'outside/o.txt'), 'hit\n');
+    fs.writeFileSync(path.join(root, 'b.txt'), 'x\n');
+    fs.writeFileSync(path.join(root, 'real.ignore'), 'real/a.txt\n');
+    fs.writeFileSync(path.join(root, 'repo/kept.txt'), 'k\n');
+    fs.writeFileSync(path.join(root, 'repo/excluded.txt'), 'e\n');
+    fs.writeFileSync(path.join(root, 'repo/.git/HEAD'), 'ref: refs/heads/main\n');
+    fs.writeFileSync(path.join(root, 'repo/.git/info/exclude'), 'excluded.txt\n');
+    fs.symlinkSync('real', path.join(root, 'linkdir'));
+    fs.symlinkSync('real/a.txt', path.join(root, 'linkfile'));
+    fs.symlinkSync('../outside', path.join(root, 'outlink'));
+    fs.symlinkSync('real.ignore', path.join(root, '.ignore'));
+    return fn(root);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+}
+const l1 = (b) => Buffer.from(b || '').toString('latin1');
+// rg's order across a walk is its threads': lines compare as a set (--sort=modified's order is RG-SORT-MODIFIED's).
+const sorted = (s) => s.split('\n').sort().join('\n');
+function check(row, got, how) {
+  const [rule, argv, rc, out, err] = row;
+  const what = `${rule} (${how}): rg ${argv.join(' ')} => ${JSON.stringify(got).slice(0, 600)}`;
+  assert.strictEqual(got.status, rc, what);
+  assert.strictEqual(sorted(got.stdout), sorted(out), what);
+  if (err !== undefined) assert.strictEqual(got.stderr, err, what);
+  assert.strictEqual(rgn.parseRgRefusal(got.stderr), null, `${what}: native answers this, so ours must not refuse it`);
+}
+
+test('RG-NO-FOLLOW-ANY and RG-NO-IGNORE-EXCLUDE: quaude\'s rg prints what native prints', () => withTree((root) => {
+  for (const row of NATIVE) {
+    const r = rgn.runRg(row[1], { cwd: root, matchFiles: rgn.matchFilesAlone, implicit: 'cwd' });
+    check(row, { status: r.status, stdout: l1(r.stdout), stderr: l1(r.stderr) }, 'quaude');
+  }
+}));
+
+const NATIVE_BIN = rgOracle(process.env);
+test('RG-NO-FOLLOW-ANY and RG-NO-IGNORE-EXCLUDE: every row is still native\'s answer (native)', { skip: !NATIVE_BIN ? rgOracleSkip(process.env) : false }, () => withTree((root) => {
+  for (const row of NATIVE) {
+    const r = cp.spawnSync(NATIVE_BIN, ['--no-config', ...row[1]], { cwd: root, argv0: 'rg', input: '', env: { HOME: root }, maxBuffer: 1 << 24 });
+    check(row, { status: r.status, stdout: l1(r.stdout), stderr: l1(r.stderr) }, 'native');
+  }
+}));

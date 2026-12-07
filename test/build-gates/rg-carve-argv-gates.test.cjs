@@ -263,6 +263,12 @@ test('runner calls are scoped to the runner\'s chunk and the chunks importing it
   const tw = t.replace(mark('a'), w[0]).replace(mark('b'), w[1]).replace(mark('c'), w[2]).replace('from"/$bunfs/root/chunk-a.js"', 'from"B:/~BUN/root/chunk-a.js"');
   assert.ok(tw.includes('import.meta.url = "file:///B:/~BUN/root/chunk-b.js"') && tw.includes('from"B:/~BUN/root/chunk-a.js"'));
   assert.deepStrictEqual(P.rgRunnerCalls(tw).map((c) => [c.local, c.kind]), calls.map((c) => [c.local, c.kind]));
+  // The SHAPES are scoped the same way (2.1.337: `ft` was the rg runner in one module and a git helper in another,
+  // and its git call `ft(["--ignore-skip-worktree-entries"])` was read as an rg argv the shapes gate then refused).
+  const git = `${t}${mark('d')}let bD=(e)=>Ge(["update-index",...e]),q=await bD(["--ignore-skip-worktree-entries"])`;
+  const shapes = P.carveRgArgvShapes(git).map((x) => x.argv.join(' '));
+  assert.ok(shapes.includes('--files --hidden .'), shapes.join('\n'));
+  assert.ok(!shapes.some((a) => a.includes('skip-worktree')), shapes.join('\n'));
 });
 
 // 2.1.330's spellings, from its darwin-arm64 binary (heads verbatim; bodies cut to what the scan reads): each runner

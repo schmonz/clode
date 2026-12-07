@@ -886,6 +886,13 @@ const LONG_BOOL = {
   // RG-WALK-FOLLOW, RG-NO-IGNORE's --no-ignore-vcs (rg-walk.cjs)
   '--follow': (s) => { s.follow = true; }, '--no-follow': (s) => { s.follow = false; },
   '--no-ignore-vcs': (s) => { s.noIgnoreVcs = true; }, '--ignore-vcs': (s) => { s.noIgnoreVcs = false; },
+  // RG-NO-FOLLOW-ANY (2.1.337's Glob passes it whenever the rg resolution is "embedded", which quaude's is; upstream's
+  // own rg flag, not ripgrep's): nothing is opened through a symlink. The walk already neither follows nor searches a
+  // link it finds (RG-WALK-SYMLINK), so what changes is an ignore file reached through one, passed over without a
+  // message (rg-walk.cjs), and two usage errors (noFollowAnyUsage). Measured against 2.1.337's rg, 2026-12-06.
+  '--no-follow-any': (s) => { s.noFollowAny = true; },
+  // RG-NO-IGNORE-EXCLUDE (2.1.337's Glob, for a cloud session's folder): .git/info/exclude is not read
+  '--no-ignore-exclude': (s) => { s.noIgnoreExclude = true; }, '--ignore-exclude': (s) => { s.noIgnoreExclude = false; },
   // RG-NO-MESSAGES (fix round 2, review N2: 2.1.283's environment scan passes these): rg's error and ignore-file
   // messages are not written, the exit status still says an error happened; --no-heading is what rg does printing
   // to a pipe anyway (as quaude's rg always prints)
@@ -925,6 +932,21 @@ const untranslatableReason = (flag) => `quaude answers rg with its own emulation
   + 'the answer native\'s rg gives, so it refuses rather than answer differently; nothing was searched';
 const cannotYet = (flag) => ({ refuse: untranslatableReason(flag), flag });
 
+// RG-NO-FOLLOW-ANY's usage errors, as 2.1.337's rg words them: with --follow (or a sort by path), and with any path
+// but the one `.` (none at all is the current directory too). Its other conflicts (--pre, --search-zip,
+// --hyperlink-format) are flags quaude's rg refuses by name already.
+function noFollowAnyUsage(s, pos) {
+  if (!s.noFollowAny) return null;
+  if (s.follow || (s.sort && s.sort.kind === 'path')) {
+    return { usage: 'rg: --no-follow-any cannot be used with --follow, --pre, --search-zip, --hyperlink-format or a sort by path\n' };
+  }
+  const paths = s.mode === 'list' || s.patterns.length ? pos : pos.slice(1);
+  if (paths.length > 1 || (paths.length === 1 && paths[0] !== '.')) {
+    return { usage: 'rg: --no-follow-any searches the current directory alone: give . as the one path to search\n' };
+  }
+  return null;
+}
+
 // A number as rg reads one (a Rust u64), or rg's own usage error for it.
 function rgNumber(flag, v) {
   const why = v === '' ? 'cannot parse integer from empty string'
@@ -956,8 +978,9 @@ function setValue(s, key, flag, v) {
   }
   if (key === 'sort' || key === 'sortr') {
     if (!SORT_CHOICES.has(v)) return { usage: `rg: error parsing flag ${flag}: choice '${v}' is unrecognized\n` };
-    if (v !== 'none' && v !== 'modified') return cannotYet(`${flag}=${v}`);
-    s.sort = v === 'none' ? null : { kind: v, reverse: key === 'sortr' };
+    // path/accessed/created are refused once the argv is read (the LAST sort decides, and --no-follow-any's
+    // usage error for a sort by path comes first)
+    s.sort = v === 'none' ? null : { kind: v, reverse: key === 'sortr', flag };
     return null;
   }
   const r = rgNumber(flag, v);
@@ -972,7 +995,7 @@ function setValue(s, key, flag, v) {
 function parseRgSearch(argv, { implicit = null } = {}) {
   const s = { mode: 'standard', patterns: [], ignoreCase: false, lineNumber: null, withFilename: null, nul: false, only: false, multiline: false, dotall: false,
     before: null, after: null, context: null, maxColumns: 0, hidden: false, noIgnore: false, globs: [], types: [], threads: null, paths: [],
-    sort: null, maxDepth: null, follow: false, noIgnoreVcs: false, maxFilesize: null, noMessages: false, text: false, maxCount: null, fixed: false };
+    sort: null, maxDepth: null, follow: false, noIgnoreVcs: false, noFollowAny: false, noIgnoreExclude: false, maxFilesize: null, noMessages: false, text: false, maxCount: null, fixed: false };
   let special = null;
   const pos = [];
   let end = false;
@@ -1000,6 +1023,9 @@ function parseRgSearch(argv, { implicit = null } = {}) {
     if (r) return r;
   }
   if (special) return { special };
+  const nfa = noFollowAnyUsage(s, pos);
+  if (nfa) return nfa;
+  if (s.sort && s.sort.kind !== 'modified') return cannotYet(`${s.sort.flag}=${s.sort.kind}`);
   // RG-FILES: --files lists the files a search would search; every positional is a path and a pattern is
   // never read. The LAST of --files, -l, -c and --json decides (ripgrep 14.1.1's Mode::update lets any mode
   // override, whatever its comment says: `--files -l x t` searches t for x, measured).
@@ -1015,8 +1041,12 @@ function parseRgSearch(argv, { implicit = null } = {}) {
     if (!pos.length) return { refuse: 'quaude answers rg with its own emulation over ugrep, on purpose, and this rg names no pattern; nothing was searched' };
     s.patterns.push(pos.shift());
   }
-  if (s.patterns.length > 1) return cannotYet('-e');
   if (s.fixed) s.patterns = s.patterns.map((P) => P.replace(/[\\.+*?()|[\]{}^$]/g, '\\$&'));
+  // RG-MULTI-PATTERN (2.1.337's autoDream passes `--fixed-strings --regexp A --regexp B`): several patterns are ONE
+  // alternation, each its own group, in argv order, so a line matches if any does and -o takes the leftmost match,
+  // the earlier pattern first where two start together (`-o -e need -e needle` prints `need`, measured). Each is
+  // escaped first under -F; an empty one matches every line, as one alone does.
+  if (s.patterns.length > 1) s.patterns = [s.patterns.map((P) => `(?:${P})`).join('|')];
   // RG-IMPLICIT-PATH: rg with no path searches its stdin or the working directory, by what its stdin is. Only a
   // command knows its stdin (rg-entry.cjs); every rg the bundle runs names a path, so with no `implicit` quaude's
   // rg does not guess. ./ is searched as `.` and printed without its `./` (s.implicit: rg's strip_dot_prefix).

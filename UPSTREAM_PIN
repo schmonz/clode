@@ -80,7 +80,7 @@
 #            Bun.ant review, the rg tables (new embedded rg revision), the node-shim
 #            differential, rg --text/--max-count, and more, each named in that entry.
 #
-#   2.1.332  THE PIN since 2026-11-25, upstream's `latest` and `next` that day (stable
+#   2.1.332  THE PIN from 2026-11-25 to 2026-12-06, upstream's `latest` and `next` that day (stable
 #            2.1.326). Bumped two versions after 2.1.330, on the day drift went red (the user:
 #            "Easier to stay current if we do it more often"). CARVES (darwin-arm64 from npm
 #            pack, real engine): 3684 modules, merged groups 2/49/4; its Bun is 1.4.6
@@ -96,6 +96,17 @@
 #            gate must read; path argument checks as node's; fs/promises.constants and
 #            Bun.shrink; and two new MCP task tools, exempted with their peer. Two node APIs it
 #            reaches for are still absent (BACKLOG, "2.1.332 reaches for two node APIs").
+#   2.1.337  THE PIN since 2026-12-06, upstream's `latest` and `next` that day (drift had been red
+#            since at least 2026-12-01). CARVES (darwin-arm64 from npm pack, real engine): 4254
+#            modules; every-carve accounts for all 8 platforms; its Bun is 1.4.6 (1ed812db0), a new
+#            embedded rg revision. Absorbing it took: the rg tables for that revision; quaude's rg
+#            answering Glob's new `--no-follow-any` and `--no-ignore-exclude` and `-e` given twice;
+#            the shadow writer's fifth parameter; `process.versions.bun` (2.1.337 asks it "is this
+#            Bun?" at run time, and without it Workflow was disabled), vm's DONT_CONTEXTIFY,
+#            bun:jsc, Bun.peek, Bun.hash.xxHash32/64 (the file index failed every build), Bun.stdin's
+#            text()/stream(); node's fs.futimesSync (a new engine primitive, futime), fs/promises
+#            chown, and node's errno/syscall/path on every async fs error; the fs.watch tripwire
+#            following upstream's new watch wrapper; and two new tools, exempted with their gates.
 #
 # WHAT ACTUALLY BREAKS, measured 2026-09-21 on this box with a real engine, because
 # "QuickJS rejects the merged file" was true and told nobody where to look. The merged
@@ -140,12 +151,12 @@
 # context for a reader; the OUTCOME is what is compared. Grammar:
 #     carve-probe <version> carves
 #     carve-probe <version> blocked <stage> <reason substring>
-# The record below was measured on 2.1.332 when the pin moved to it (above). With the pin
-# at 2.1.332, which was also `next` that day, the probe SKIPS by name ("not newer than the
+# The record below was measured on 2.1.337 when the pin moved to it (above). With the pin
+# at 2.1.337, which was also `next` that day, the probe SKIPS by name ("not newer than the
 # pin") until upstream publishes past it, then compares that carve with this.
-carve-probe 2.1.332 carves
+carve-probe 2.1.337 carves
 #
 # Bump or drop the pin by editing the version below — one line, one file. Before bumping, run
 # `node scripts/every-carve.mjs --version <new>`: it carves every platform upstream publishes, and a member only one
 # platform reaches (2.1.332's win32-only windowsPolicyValue) is otherwise seen only by that platform's CI, after the push.
-claude-code 2.1.332
+claude-code 2.1.337

@@ -769,7 +769,7 @@ process.stdout.write(JSON.stringify({ keys, stubs, modules }));
 }
 const PROBE_TIMEOUT_MS = 180000;
 
-const HANDLED_BUN_MODULES = new Set(['bun:ffi']);
+const HANDLED_BUN_MODULES = new Set(['bun:ffi', 'bun:jsc']);
 
 const ACCEPTED_MISSING_EXTERNALS = new Set([
   'ws',
@@ -869,6 +869,10 @@ const ACCEPTED_UNRECOGNIZED_BUN = new Set([
   // code. IMPLEMENTED in bun-shim (static hash and update/digest, over crypto's sha256); accepted here only because it
   // is not in KNOWN_BUN (adding it there would rewrite the golden --json shas, as for Image).
   'SHA256',
+  // diff: new in 2.1.337 (reviewed 2026-12-06, darwin-arm64 carve). One read, feature-detected, in a text-diff helper:
+  // `let i=typeof Bun>"u"?void 0:Bun.diff;if(!i)return;`, so absence takes upstream's own non-Bun path. Do NOT stub: a
+  // stub flips the detection.
+  'diff',
 ]);
 const ACCEPTED_BUN_MODULES = new Set(['bun:jsc']);
 

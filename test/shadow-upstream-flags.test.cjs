@@ -69,6 +69,39 @@ const oddShadow = (callTail) => [
   '}',
 ].join('\n');
 
+// 2.1.337's grep shadow, assembled line for line from its writer's own templates (Zy/Qy in the darwin-arm64 carve,
+// 2026-12-06): ugrep's crash-reporting prefix now sits inside bash's subshell, and behind a feature flag zsh's call is
+// wrapped as `( CALL || \builtin return "$(( $? > 127 ? 2 : $? ))" )`. Both must read as the same flags as ever.
+const GREP_FLAGS_337 = '-G --ignore-files --hidden -I --encoding=UTF-8 --exclude-dir=.git --exclude-dir=.svn '
+  + '--exclude-dir=.hg --exclude-dir=.bzr --exclude-dir=.jj --exclude-dir=.sl';
+const K4 = 'if local +r -x BUN_ENABLE_CRASH_REPORTING 2>/dev/null; then BUN_ENABLE_CRASH_REPORTING=0; fi; ';
+function grep337(flagOn) {
+  const call = `${K4}ARGV0=ugrep "$_cc_bin" ${GREP_FLAGS_337} \${1+"$@"}`;
+  return ['function grep {',
+    '  local _cc_bin="${CLAUDE_CODE_EXECPATH:-}"',
+    '  [[ -x $_cc_bin ]] || _cc_bin=/home/u/.local/bin/claude',
+    '  if [[ ! -x $_cc_bin ]]; then command grep ${1+"$@"}; return; fi',
+    `  if ${flagOn ? '[[ -n ${ZSH_VERSION:-} || -n ${ZSH_EVAL_CONTEXT:-} ]]' : '[[ -n ${ZSH_VERSION:-} ]]'}; then`,
+    `    ${flagOn ? `( ${call} || \\builtin return "$(( $? > 127 ? 2 : $? ))" )` : call}`,
+    '  elif [[ "$OSTYPE" == "msys" ]] || [[ "$OSTYPE" == "cygwin" ]] || [[ "$OSTYPE" == "win32" ]]; then',
+    `    ARGV0=ugrep "$_cc_bin" ${GREP_FLAGS_337} \${1+"$@"}`,
+    '  else',
+    `    (${K4}exec -a ugrep "$_cc_bin" ${GREP_FLAGS_337} \${1+"$@"})`,
+    '  fi',
+    '}'].join('\n');
+}
+
+test('2.1.337: the crash-reporting prefix and zsh\'s eval-context guard enclose the call; the flags read the same', () => {
+  for (const flagOn of [false, true]) {
+    assert.deepStrictEqual(collectShadows(grep337(flagOn)),
+      [{ name: 'grep', applet: 'ugrep', env: 'CLODE_UGREP', flags: GREP_FLAGS_337 }], `feature flag ${flagOn ? 'on' : 'off'}`);
+  }
+  // Control: an enclosure the line does not close is still refused, never read as flags.
+  const broken = grep337(false).replace(`\${1+"$@"})`, `\${1+"$@"}) )`);
+  const r = collectShadows(broken)[0];
+  assert.ok(r.unparsed || r.flags !== GREP_FLAGS_337, JSON.stringify(r));
+});
+
 test('an argument spelling it does not know is reported, never read as "no flags"', () => {
   const snap = oddShadow('-G --ignore-files $*');
   const [sh] = collectShadows(snap);

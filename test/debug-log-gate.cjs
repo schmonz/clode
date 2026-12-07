@@ -60,6 +60,12 @@ const KNOWN = Object.freeze([
       + 'so a differential read sees it on one side by chance (BACKLOG "The bundle\'s first-run config race logs `Failed '
       + 'to save config with lock: ... ENOENT` on either runtime"). Not a shim divergence',
     example: "2026-11-24T03:08:01.446Z [ERROR] Failed to save config with lock: Error: ENOENT: no such file or directory, lstat '/var/folders/y5/T/lockenoent-HnUhgE/quaude/.claude.json'" },
+  { match: /\[ERROR\] (?:\[Bootstrap\] fetch failed|Failed to fetch org fast mode status, standing on disabled \(network_error\)): AxiosError: Request failed with status code (?:401|N)$/,
+    reason: 'the BUNDLE\'s startup fetches (2.1.337) answered 401 by the mock, on every runtime: native, naude and quaude '
+      + 'all log both lines whenever the turn outlives the fetch (~0.5 s), and a short reference turn under the full '
+      + 'suite\'s load can exit first, so a differential read sees them on one side by chance (BACKLOG, the 2.1.337 '
+      + 'entry: "a race on either runtime"). Not a shim divergence',
+    example: '2026-12-06T23:08:10.962Z [ERROR] [Bootstrap] fetch failed: AxiosError: Request failed with status code 401' },
 ]);
 const isKnown = (line, known) => known.some((k) => k.match.test(line) || k.match.test(shape(line)));
 

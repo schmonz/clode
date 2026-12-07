@@ -5,17 +5,17 @@
     "Regenerate with UPDATE_GOLDEN=1, and add a note below for anything new.",
     "Measured against the EXTRACTED cli.cjs (~21MB), never the 255MB Bun binary."
   ],
-  "_measured_against_bundle": "2.1.332",
-  "_measured_on": "2026-11-25",
+  "_measured_against_bundle": "2.1.337",
+  "_measured_on": "2026-12-06",
   "layer1_bun_props_missing": [
     "Bun.Image",
     "Bun.Archive",
     "Bun.FetchSession",
     "Bun.$",
+    "Bun.diff",
     "Bun.WebView"
   ],
   "layer1_bun_modules_missing": [
-    "bun:jsc",
     "bun:wrap"
   ],
   "layer1_bun_modules_intercepted_but_unused": [
@@ -30,9 +30,10 @@
     "process.geteuid",
     "crypto.createPrivateKey",
     "crypto.pbkdf2Sync",
-    "crypto.pbkdf2",
-    "process.getegid",
     "zlib.createBrotliDecompress",
+    "crypto.pbkdf2",
+    "zlib.createZstdDecompress",
+    "process.getegid",
     "process._getActiveHandles",
     "process._getActiveRequests",
     "process.dlopen",
@@ -44,9 +45,8 @@
     "crypto.createCipheriv",
     "crypto.createDecipheriv",
     "crypto.generateKeyPairSync",
-    "crypto.KeyObject",
     "fs.fchmod",
-    "zlib.createZstdDecompress",
+    "crypto.KeyObject",
     "crypto.scrypt",
     "crypto.scryptSync",
     "dns.ADDRCONFIG",
@@ -58,7 +58,8 @@
     "process.getgroups",
     "process.threadCpuUsage",
     "v8.getHeapSpaceStatistics",
-    "v8.getHeapStatistics"
+    "v8.getHeapStatistics",
+    "zlib.zstdDecompress"
   ],
   "unenumerable_allowed": [
     "intl"
@@ -75,7 +76,7 @@
     "Bun.WebView": "BENIGN, and a good example of the shape we want: guarded by `\"WebView\" in Bun`, correctly false under the shim, so the branch is skipped and the function returns false. Feature detection that works. UNMEASURABLE, not merely unreached: CLODE_SHIM_PROBE (libexec/node-shim/internal/probe.cjs) wraps only node:* builtins loaded through loader.cjs's loadBuiltin() (its sole installProbe call site is loader.cjs:231) — libexec/bun-shim.cjs (the Bun.* global / bun: modules) has no probe instrumentation at all. This layer1 gap can never be armed by any corpus under the current probe design, so the BENIGN verdict above rests on code audit alone, not on measured reachability. See test/shim-surface/reachability.json's `probe_scope_limitation` and `unmeasurable` fields.",
     "Bun.Image": "REVIEWED 2026-09-26, at the pin bump to 2.1.283 (0 references in the 2.1.251 darwin-arm64 carve; in 2.1.283, 3 on the darwin-arm64 carve and 1 on the linux and win32 carves). Two, darwin only, are the clipboard entry points (`Bun.Image.hasClipboardImage()` / `Bun.Image.fromClipboard()`), each inside try/catch with a false/null fallback: no image paste, the honest answer here. The third, on every carve, is NEW and NOT guarded at its site: the image-processor factory (`jee()`) now hands back `(e)=>new Bun.Image(...)`, where 2.1.251 (`yz()`) loaded a native processor, then sharp, neither of which ever loaded under quaude. Its six call sites, read 2026-09-26 on the darwin-arm64 carve (minified names from it): the image-resize function (`AAe`) and one other (`L`) catch the throw and fall back (the original bytes when the header dimensions and the base64 size fit the API limits, else a user-facing \"Unable to resize image\" error); the clipboard read converts a BMP inside its own try/catch; three (`qPr`, the pasted-file BMP conversion `kio`, and `cu` in another module) are not guarded at their own sites, and whether their callers catch is NOT verified. So under quaude image processing is unavailable, as it was on 2.1.251 (not re-verified site by site): a standing divergence from native, which resizes and converts. Implementing it means an image codec in the engine; filed in BACKLOG.md, not attempted here.",
     "Bun.FetchSession": "BENIGN, reviewed 2026-09-26: new in 2.1.283 (0 references in the 2.1.278 binary). One read, feature-detected, in the mTLS module (`let e=typeof Bun>\"u\"?void 0:Bun.FetchSession;if(!e)return;`), and its one caller falls back to the plain fetch path when that returns nothing. Absent == a host without it. Also accepted by name in libexec/inspect-claude-bundle.cjs ACCEPTED_UNRECOGNIZED_BUN; do not stub it (a stub flips the detection).",
-    "bun:jsc": "BENIGN. One site: `try { let {heapStats} = await import(\"bun:jsc\") ... } catch {}` for heap diagnostics. The rejection is caught, so a missing module degrades to no heap stats, matching any non-Bun host. UNMEASURABLE, not merely unreached: same probe-scope limitation as Bun.WebView above — libexec/bun-shim.cjs is not instrumented by CLODE_SHIM_PROBE, so this layer1 gap can never be armed by any corpus regardless of whether the bundle reaches it. See test/shim-surface/reachability.json's `probe_scope_limitation` and `unmeasurable` fields.",
+    "bun:jsc": "FIXED 2026-12-06 (no longer a gap, kept as history): 2.1.337's Workflow runner calls bun:jsc's noInline unguarded, so bun-shim.cjs provides it (noInline, fullGC, edenGC, heapStats in native's shapes). Was: BENIGN. One site: `try { let {heapStats} = await import(\"bun:jsc\") ... } catch {}` for heap diagnostics. The rejection is caught, so a missing module degrades to no heap stats, matching any non-Bun host. UNMEASURABLE, not merely unreached: same probe-scope limitation as Bun.WebView above — libexec/bun-shim.cjs is not instrumented by CLODE_SHIM_PROBE, so this layer1 gap can never be armed by any corpus regardless of whether the bundle reaches it. See test/shim-surface/reachability.json's `probe_scope_limitation` and `unmeasurable` fields.",
     "bun:sqlite": "DRIFT, not a gap: bun-shim declares an interceptor for it in PROVIDES but bundle 2.1.218 never imports it. Harmless dead weight; listed so the declaration's drift stays visible instead of silently accumulating.",
     "http.request / https.request / net.createServer / https.createServer": "(net.createServer left this map 2026-11-18, grep-native sandbox round 3, USER ruling M1: it now EXISTS as an honest throwing stub, \"quaude does not support the sandbox yet: net.createServer\", so the bundle's sandbox refusal names the gap; it still serves nothing.) DECLARED WALLS — the same ones test/node-shim-wall-tripwires.test.cjs alarms on, rediscovered here independently without being told they exist. That rediscovery is the main evidence this map works. They throw branded node-shim errors rather than failing silently. MEASURED (phase 2 Task 4, reachability.json dated 2026-08-04 against bundle 2.1.218): unarmed across all three corpora that ran (apicheck, agentic, interactive) — see reachability.json's `unarmed` list. This is corpus coverage, not a clean negative: per reachability.json's `corpus_blind_spots`, agentic runs against a MOCKED Anthropic server so it structurally cannot exercise real TLS/HTTP client paths; apicheck's credentialed branch hung (RECIPE.md G6, see the crypto.* note below) before reaching whatever lies past it; interactive captures only a 10s no-keystroke initial paint (no typed turn, no tool use).",
     "crypto.*": "The largest cluster (X509Certificate, createPrivateKey/PublicKey, createSign/createVerify, sign, pbkdf2/pbkdf2Sync, KeyObject). MEASURED (phase 2 Task 4, reachability.json dated 2026-08-04 against bundle 2.1.218): unarmed across every corpus that ran (apicheck, agentic, interactive) — see reachability.json's `unarmed` list and `unarmed_meaning`. NAMED BLIND SPOT, not evidence of unreachability: the ONLY corpus that even attempts the credentialed branch — apicheck's -p items, seeded that run with a COPY of a real ~/.claude/.credentials.json, deleted immediately after — HUNG on the quaude side before completing a turn (naude: exit 0 both items; quaude: apicheck's own 60s timeout fired, status:143). This reproduces RECIPE.md G6 (previously believed darwin-ppc/Darwin-8-specific) on darwin-arm64 — see reachability.json's `apicheck` corpus entry (`note`, `perItem`). The crypto.* cluster is exactly where credentialed token-refresh / enterprise-auth (mTLS, Vertex/Bedrock) handling would live, so \"unarmed\" here means \"we could not get far enough down the credentialed path to find out\", NOT \"the path does not use them\". RECIPE.md G4 already flags that auth path as unverified. Phase-3's recommended next step (reachability.json's `phase3_recommendation`) is an isolated HOME seeded with a syntactically-valid FIXTURE credentials file — unrelated to any real account — to take the credentialed branch deliberately and safely, without hanging and without borrowing a real token.",

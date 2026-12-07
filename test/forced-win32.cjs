@@ -219,6 +219,9 @@ const PRODUCTION_SPAWN_EXCLUDED = {
   // spawn-injected; it reads `process.platform` only through those transforms' carve fixtures.
   // 2026-12-06: scripts/lib/esbuild-loads.cjs exists to ask a REAL child node (a fresh process is the property under
   // test: an in-process probe cannot see a repaired cache), so its tests spawn for real and are not spawn-injected.
+  // 2026-12-06: test/bun-hash-xxhash.test.cjs re-measures its rows inside native Bun (scripts/lib/native-oracle.cjs
+  // spawns the provider for real); its shim rows spawn nothing.
+  'test/bun-hash-xxhash.test.cjs': 'its native test runs the rows inside a real native Bun (native-oracle.cjs), never injected',
   'test/esbuild-loads.test.cjs': 'its whole subject is a real child-node probe (esbuild-loads.cjs), never injected',
   'test/extract-hooks.test.cjs': 'out only through extract-claude-js.cjs -> bun-graph.cjs (a host zstd spawn its tests never reach and never inject)',
   // 2026-11-27: its live differential asks native Bun.stripANSI through scripts/lib/native-oracle.cjs, which spawns the

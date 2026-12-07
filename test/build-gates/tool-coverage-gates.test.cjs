@@ -57,7 +57,9 @@
 //                     enabled, and enabled with failIfUnavailable.
 //     shell:<s>       the shells the Bash tool's discovery tries by name, the one
 //                     `(C?["bash","zsh"]:["zsh","bash"]).flatMap(` (2.1.283: bash, zsh), or through a
-//                     variable, `h=n?["bash","zsh"]:["zsh","bash"],...h.flatMap(` (2.1.330).
+//                     variable, `h=n?["bash","zsh"]:["zsh","bash"],...h.flatMap(` (2.1.330), or through a
+//                     destructured pair, `[i,s]=W(r.SHELL??"")==="bash"?["bash","zsh"]:["zsh","bash"],...
+//                     yield*[i,s].flatMap(` (2.1.337, a generator of candidates).
 //     the opt-ins     the tools a launch registers only when --tools/--allowedTools names them:
 //                     the list handed to the setter of launchOptions.replaceSearchToolsOptIn
 //                     (searchToolsOptIn: Glob, Grep) and of replaceTodoToolsOptIn.
@@ -741,7 +743,7 @@ function extractRegistry(text) {
 const PERMISSION_ANCHOR = /Cannot set permission mode: must be one of \$\{([\w$]+)\.join\(/g;
 const SANDBOX_ANCHOR = /\{enabled:[^{},]*,failIfUnavailable:[^{}]*?\.describe\("Exit with an error at startup if sandbox\.enabled is true/g;
 // `(C?[A]:[B]).flatMap(` (2.1.283), or `X=C?[A]:[B],...X.flatMap(` within the next 300 bytes (2.1.330).
-const SHELLS_ANCHOR = /\?\[("\w+"(?:,"\w+")+)\]:\[("\w+"(?:,"\w+")+)\]\)\.flatMap\(|(?<![\w$.])([\w$]+)=[\w$]+\?\[("\w+"(?:,"\w+")+)\]:\[("\w+"(?:,"\w+")+)\][,;][\s\S]{0,300}?(?:\.\.\.|(?<![\w$.]))\3\.flatMap\(/g;
+const SHELLS_ANCHOR = /\?\[("\w+"(?:,"\w+")+)\]:\[("\w+"(?:,"\w+")+)\]\)\.flatMap\(|(?<![\w$.])([\w$]+)=[\w$]+\?\[("\w+"(?:,"\w+")+)\]:\[("\w+"(?:,"\w+")+)\][,;][\s\S]{0,300}?(?:\.\.\.|(?<![\w$.]))\3\.flatMap\(|\[([\w$]+),([\w$]+)\]=[^;]{0,80}?\?\[("\w+"(?:,"\w+")+)\]:\[("\w+"(?:,"\w+")+)\][,;][\s\S]{0,300}?\[\6,\7\]\.flatMap\(/g;
 const OPT_IN_SETTER = (method) => new RegExp(`function ([\\w$]+)\\(([\\w$]+)\\)\\{[\\w$.()]*\\.launchOptions\\.${method}\\(\\2\\)\\}`, 'g');
 const OPT_INS = [['search', 'replaceSearchToolsOptIn'], ['todo', 'replaceTodoToolsOptIn']];
 
@@ -809,7 +811,7 @@ function extractModes(text) {
   let shells = [];
   const sh = once(codeMatches(R, SHELLS_ANCHOR, '.flatMap('), 'the Bash tool\'s shell discovery (`C?["bash","zsh"]:["zsh","bash"]).flatMap(`)');
   if (sh) {
-    const a = JSON.parse(`[${sh.x[1] ?? sh.x[4]}]`).sort(), b = JSON.parse(`[${sh.x[2] ?? sh.x[5]}]`).sort();
+    const a = JSON.parse(`[${sh.x[1] ?? sh.x[4] ?? sh.x[8]}]`).sort(), b = JSON.parse(`[${sh.x[2] ?? sh.x[5] ?? sh.x[9]}]`).sort();
     if (JSON.stringify(a) !== JSON.stringify(b)) findings.push(`the shell discovery's two orders name different shells (${a} / ${b})`);
     else shells = a;
   }
@@ -1848,6 +1850,7 @@ const LOCAL = 'deferred, no plan yet: it runs on this machine, so a canned-mock 
 const PIN_330 = '2026-11-21';
 // The tools 2.1.332 added, reviewed the same way (their phase follows McpTaskResumePolling's, their MCP peer).
 const PIN_332 = '2026-11-25';
+const PIN_337 = '2026-12-06';   // the pin moved to 2.1.337
 const GOAL = (what) => `deferred, no plan yet: ${what}; off in every non-interactive (-p) session and in a remote `
   + 'workspace, and behind the GrowthBook flag tengu_propose_goal (default off)';
 const INTERACTIVE = 'deferred, no plan yet: disabled in a non-interactive (-p) session without a permission-prompt tool, '
@@ -2004,6 +2007,13 @@ const EXEMPTIONS = [
     + 'tengu_fuzzy_teapot (default off)'), date: PIN_332, until: UNTIL_PHASE_C },
   { tool: 'McpTaskShowQuestion', reason: MCP("it shows the user a background MCP task's question; isEnabled is behind the "
     + 'GrowthBook flag tengu_quirky_goblet (default off) and off in a remote workspace'), date: PIN_332, until: UNTIL_PHASE_C },
+  // New in 2.1.337, each read from its isEnabled in the darwin-arm64 carve.
+  { tool: 'GitStatusCheck', reason: 'deferred, no plan yet: auto mode\'s server asks for the git state and Claude Code '
+    + 'runs it (its own prompt tells the model not to); enabled only when auto mode\'s server config sets '
+    + 'gitStatusToolCall, or by CLAUDE_CODE_AUTO_MODE_GIT_STATUS_TOOL_CALL, which no live check sets', date: PIN_337,
+    until: UNTIL_PHASE_B },
+  { tool: 'ReadCloudSession', reason: CLAUDE_AI("reading one of the user's own claude.ai cloud sessions (GrowthBook flag "
+    + 'tengu_mossy_brook, default off)'), date: PIN_337, until: UNTIL_PHASE_C },
   // Off by default behind a GrowthBook flag.
   { tool: 'GetTask', reason: FLAG_OFF('tengu_violin_rosin', 'a local tool (it checks on a background shell)'),
     date: RECORDED, until: UNTIL_PHASE_B },
@@ -2556,6 +2566,15 @@ test('2.1.330\'s shapes: getAllBaseTools opening with member assignments, and th
   // the variable must be the one flatMapped
   const elsewhere = extractModes(miniCarve({ modes: viaVar.replace('...h.flatMap(', '...g.flatMap(') }));
   assert.match(elsewhere.findings.join('\n'), /shell discovery .* found 0 time/);
+  // 2.1.337: a destructured pair, spread by a generator (verbatim but for the mini carve's names).
+  const viaPair = MINI_MODE_CHUNK.replace('D=(s?["bash","zsh"]:["zsh","bash"]).flatMap((W)=>[W])',
+    'D=[],[i,t]=Wsr(r.SHELL??"")==="bash"?["bash","zsh"]:["zsh","bash"],h=["/bin","/usr/bin"];D.push(...[i,t].flatMap((W)=>h.map((u)=>`${u}/${W}`)))');
+  assert.notStrictEqual(viaPair, MINI_MODE_CHUNK);
+  const p = extractModes(miniCarve({ modes: viaPair }));
+  assert.deepStrictEqual(p.findings, []);
+  assert.deepStrictEqual(p.shells, ['bash', 'zsh']);
+  const otherPair = extractModes(miniCarve({ modes: viaPair.replace('[i,t].flatMap(', '[t,i].flatMap(') }));
+  assert.match(otherPair.findings.join('\n'), /shell discovery .* found 0 time/, 'the pair flatMapped must be the one destructured');
 });
 
 test('extractModes never reads a missing or doubled anchor as "no such mode"', () => {

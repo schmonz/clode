@@ -36,7 +36,27 @@ function copyOut(sandbox, h) {
   }
 }
 
+// vm.constants, as node spells them (frozen, these two keys, these symbol descriptions; measured on node 24.22.3).
+const constants = Object.freeze({
+  USE_MAIN_CONTEXT_DEFAULT_LOADER: Symbol('vm_dynamic_import_main_context_default'),
+  DONT_CONTEXTIFY: Symbol('vm_context_no_contextify'),
+});
+// Contexts whose object IS the child's own global (DONT_CONTEXTIFY): nothing to copy in or out.
+const direct = new WeakSet();
+
 function createContext(sandbox) {
+  // createContext(vm.constants.DONT_CONTEXTIFY) returns the new context's OWN global object, so
+  // runInContext("this", g) === g, and a write to g is a write to that global. 2.1.337's Workflow script runner asks
+  // for exactly that and refuses otherwise ("This Bun is too old to run scripts": fwn checks `this` against the
+  // context). The child's global crosses to main as a stable object of its own realm (measured on the engine,
+  // 2026-12-06: same identity from run(c,'globalThis') and run(c,'this'), its own Array and Object.prototype).
+  if (sandbox === constants.DONT_CONTEXTIFY) {
+    const h = VM.create();
+    const g = VM.run(h, 'globalThis', '<vm>');
+    handles.set(g, h);
+    direct.add(g);
+    return g;
+  }
   const s = (sandbox == null || typeof sandbox !== 'object') ? {} : sandbox;
   let h = handles.get(s);
   if (!h) { h = VM.create(); handles.set(s, h); }
@@ -59,6 +79,7 @@ function handleFor(sandbox) {
 
 function runInContextImpl(code, sandbox, opts) {
   const { h, s } = handleFor(sandbox);
+  if (direct.has(s)) return VM.run(h, String(code), (opts && opts.filename) || '<vm>');
   copyIn(s, h); // re-push in case the engine mutated the sandbox after createContext
   const result = VM.run(h, String(code), (opts && opts.filename) || '<vm>');
   copyOut(s, h); // reflect context-global writes back onto the sandbox
@@ -87,6 +108,6 @@ function compileFunction(code, params) {
 }
 
 module.exports = {
-  Script, createContext, isContext,
+  Script, createContext, isContext, constants,
   runInThisContext, runInContext, runInNewContext, compileFunction,
 };

@@ -501,7 +501,13 @@ const WALLS = [
     // never fires as "silent", then switches itself to polling (the path the stub's
     // never-firing watcher sends it down); and the `claude --cloud` directory sync's
     // git-dir watcher (`n.watch??<fs.watch>`, startWorkerDirSync), which has no such probe.
-    baseline: 6,
+    //
+    // RE-MEASURED AT THE PIN BUMP TO 2.1.337 (2026-12-06): 7, darwin-arm64. The direct count FELL to 3 because upstream
+    // routed five callers through one new wrapper module (`import{watch as i}from"fs"`, exporting r1e); scanWalls now
+    // follows one wrapper hop (see wrapperExports). By content, the same six users as 2.1.283 (the vendored
+    // chokidar-style watcher with its `[fs.watch probe]`, the directory-sync subscriber class, the settings-file
+    // watcher, the task-list watcher, jobStateNameSync, and the direct startWorkerDirSync caller) plus the wrapper.
+    baseline: 7,
     why: '"fs.watch (the inotify/FSEvents-style API): STILL a stub, unlike '
       + 'watchFile above ... this engine\'s uv_fs_event backend is ENOSYS on some '
       + 'legs, so there is no portable native primitive to poll-emulate cheaply." '
@@ -752,16 +758,58 @@ function readGraphFile(graphPath) {
 // direction: a rise means a new reach appeared, a fall means one vanished (the baseline
 // itself needs a deliberate re-cut, not a silent shrink). The full list of matching
 // modules rides in the finding text so whoever sees it can diff against the baseline.
+// ONE LEVEL OF WRAPPER (2.1.337, 2026-12-06): the direct count FELL from 6 to 3 while the reach did not. A new module
+// (`import{watch as i}from"fs";...function r1e(e,c,r){...n=r?i(e,r,o):i(e,o)...}`, exporting r1e) is imported by five
+// others, which call r1e and no longer name fs.watch themselves; a per-module pattern cannot see through the import, so
+// the ratchet read a refactor as a lost reach. So: a module that imports the wall's method BY NAME and exports a
+// function calling it is a wrapper, and every module importing that function from it reaches the wall too.
+const ESC = (n) => n.replace(/[$]/g, '\\$&');
+function wrapperExports(body, api) {
+  const [mod, method] = api.split('.');
+  const imp = new RegExp(`import\\{([^}]*)\\}from"(?:node:)?${mod}"`).exec(body);
+  if (!imp) return [];
+  const m = new RegExp(`(?:^|,)\\s*${method}(?:\\s+as\\s+([\\w$]+))?\\s*(?:,|$)`).exec(imp[1]);
+  if (!m) return [];
+  const local = m[1] || method;
+  const callsIt = new RegExp(`(?<![\\w$.])${ESC(local)}\\(`);
+  const out = [];
+  for (const f of body.matchAll(/function ([\w$]+)\(/g)) {
+    const next = body.indexOf('function ', f.index + 9);
+    if (!callsIt.test(body.slice(f.index, next === -1 ? body.length : next))) continue;
+    for (const e of body.matchAll(/export\{([^}]*)\}/g)) {
+      const x = new RegExp(`(?:^|,)\\s*${ESC(f[1])}(?:\\s+as\\s+([\\w$]+))?\\s*(?:,|$)`).exec(e[1]);
+      if (x) out.push(x[1] || f[1]);
+    }
+  }
+  return out;
+}
 function scanWalls({ sources, walls, ownModulePrefix }) {
   const findings = [];
   let examined = 0;
   const hits = new Map(walls.map((w) => [w.api, []]));
+  const counted = (module) => !(ownModulePrefix && module.startsWith(ownModulePrefix));
   for (const [module, body] of Object.entries(sources)) {
     if (typeof body !== 'string') continue;
     examined++;                                    // looked at it, own-emitted or not
-    if (ownModulePrefix && module.startsWith(ownModulePrefix)) continue;
+    if (!counted(module)) continue;
     for (const wall of walls) {
       if (wall.pattern.test(body)) hits.get(wall.api).push(module);
+    }
+  }
+  for (const wall of walls) {
+    const direct = hits.get(wall.api);
+    for (const w of direct.slice()) {
+      const names = wrapperExports(sources[w], wall.api);
+      if (!names.length) continue;
+      const from = new RegExp(`import\\{([^}]*)\\}from"${ESC(w).replace(/[.]/g, '\\.')}"`, 'g');
+      for (const [module, body] of Object.entries(sources)) {
+        if (typeof body !== 'string' || !counted(module) || direct.includes(module)) continue;
+        for (const im of body.matchAll(from)) {
+          if (names.some((n) => new RegExp(`(?:^|,)\\s*${ESC(n)}(?:\\s+as\\s+[\\w$]+)?\\s*(?:,|$)`).test(im[1]))) {
+            direct.push(`${module} (through ${w})`); break;
+          }
+        }
+      }
     }
   }
   for (const wall of walls) {
@@ -919,6 +967,20 @@ test('regression: a count that FALLS below its baseline is reported', () => {
   const r = scanWalls({ sources, walls });
   assert.strictEqual(r.findings.length, 1);
   assert.match(r.findings[0], /FELL from baseline 2 to 1/);
+});
+
+test('regression: a module reaching the wall through a wrapper module counts (2.1.337\'s r1e, verbatim shape)', () => {
+  const walls = [{ ...WALLS.find((w) => w.api === 'fs.watch'), baseline: 3 }];
+  const sources = {
+    '/$bunfs/root/chunk-wrap.js': 'import{watch as i}from"fs";function r1e(e,c,r){let n=r?i(e,r,c):i(e,c);return n}function l(e){e.close()}export{r1e,l as x};',
+    '/$bunfs/root/chunk-user.js': 'import{r1e as W}from"/$bunfs/root/chunk-wrap.js";W(p,cb);',
+    '/$bunfs/root/chunk-other.js': 'import{x}from"/$bunfs/root/chunk-wrap.js";x(w);',
+    '/$bunfs/root/chunk-both.js': 'import{watch}from"fs";import{r1e}from"/$bunfs/root/chunk-wrap.js";watch(a);r1e(b);',
+  };
+  const r = scanWalls({ sources, walls, ownModulePrefix: null });
+  assert.deepStrictEqual(r.findings, [], 'wrapper + its importer + a direct caller (counted once): 3; the importer of a non-watching export does not count');
+  const fell = scanWalls({ sources: { ...sources, '/$bunfs/root/chunk-user.js': 'W(p,cb);' }, walls, ownModulePrefix: null });
+  assert.match(fell.findings[0] || '', /FELL from baseline 3 to 2/);
 });
 
 test('regression: a count matching its baseline produces no finding', () => {

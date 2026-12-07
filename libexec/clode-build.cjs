@@ -482,12 +482,7 @@ const KNOWN_UNREACHABLE = {
   // passes `validateFormats:!1` (false), so the format-validation feature
   // ajv-formats provides is switched off outright.
   'ajv-formats': 'same dead ajv codegen path as `ajv` above, and CC disables format validation (`validateFormats:false`) so this would never even be reached if codegen were live',
-  // Bun-only heap/GC introspection (a `Bun.heapStats`-shaped API) for a
-  // diagnostics feature. The one call site wraps it in its own try/catch and
-  // silently produces no heap stats on failure — bun:jsc is not stubbed by
-  // bun-shim.cjs (unlike bun:ffi/bun:sqlite) and is not resolvable under Node
-  // or tjs, but nothing downstream depends on it succeeding.
-  'bun:jsc': 'Bun-only heap introspection, call site wrapped in try/catch, degrades to "no heap stats" — never available or needed under Node/tjs',
+  // (bun:jsc left this list 2026-12-06: 2.1.337's Workflow runner calls it unguarded, so bun-shim.cjs provides it.)
   // esbuild/playwright/playwright-core/react/react-dom/typescript/ts-morph all
   // come from the SAME embedded region (~16.7-17.0MB into the 19.8MB bundle):
   // a "design system self-check" skill/reference script CC ships as example

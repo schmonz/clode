@@ -8,6 +8,42 @@ Concrete clode-under-Node divergences from native Claude Code, to triage and fix
 That page is GENERATED from `scripts/build-graph.cjs` — the one declaration of the build — so it
 cannot drift from it; it is also where the honest answer to "does this need node?" lives.
 
+## The pin bump to 2.1.337 (2026-12-06)
+
+Measured: full suites p38 (28 failures) and p40 (18) at the 2.1.337 pin, darwin-arm64, then each failure's file
+re-run to green (2026-12-06).
+
+upstream-drift went red daily from at least 2026-12-01; latest and next are 2.1.337. every-carve 2.1.337: all 8
+platforms accounted for. What absorbing it took is UPSTREAM_PIN's 2.1.337 entry. Found on the way, each with the
+gate that now catches its class:
+1. **Bun-ness is read at run time.** 2.1.337's `Xh(){return process.versions?.bun!==void 0}` gates Workflow (and
+   bun:jsc's noInline on its path); the node-shim had no `process.versions.bun`, so Workflow was "disabled for this
+   session" under quaude. bun-shim sets it to Bun.version; process-versions-accounted reads every
+   `process.versions.<x>` in the carve.
+2. **A provided Bun member with a missing sub.** Bun.hash had no xxHash32/64 (the file index failed every build:
+   "[FileIndex] getPathsForSuggestions failed: not a function", so @-mention suggestions never built) and Bun.stdin
+   no text()/stream(). bun-submembers-accounted reads every `Bun.<member>.<sub>`; Bun.unsafe.setJITPolicy is
+   accepted (called through `?.()`).
+3. **Async fs errors had no errno, syscall or path** (the old DIFF-ASYNC-ERRORS, 414 tolerated fields): node's
+   shape now, the cause deleted. The linux pairs were dropped with it, unmeasured: the fix is portable, and CI's
+   linux node-shim-oracle judges it.
+4. **fs.futimesSync and fs/promises.chown** were absent and are called (futimesSync inside a catch that rethrows
+   what it does not expect). futime is a new engine primitive (txiki-sync-utime.patch, engine-api-floor).
+5. **The fs.watch tripwire read a refactor as a lost reach**: five callers now go through one wrapper module
+   (r1e). The scan follows one wrapper hop; baseline 7, the same six users plus the wrapper.
+LEFT:
+- `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it. With the
+  in-engine zstd decoder (latent-capabilities sequence), not before.
+- Bun.version is hand-written (1.4.0, revision zeros); native's is 1.4.6 (1ed812db0), and the binary says so
+  (`Bun v1.4.6 (1ed812db0)`). Derive it from the provider at build time.
+- Glob's pruning globs (ufs) through a real Glob turn under quaude: not yet driven.
+- The linux freeze of known-divergences.json at 2.1.337 (alpine, as item 1 of the 2.1.330 entry did).
+- `[Bootstrap] fetch failed` and `Failed to fetch org fast mode status` (401 from the mock) are a race on either
+  runtime: native, naude and quaude all log them once the turn outlives the fetch (measured 2026-12-06, the same
+  Workflow turn on all three), and under the full suite's load a short naude reference exited first (p41: the
+  PONG and subagent differentials; green twice alone). KNOWN in test/debug-log-gate.cjs until the mocks answer
+  both endpoints as the real API does, which retires it.
+
 ## External commands: which fall back and which are fatal when missing (or too old)
 
 quaude and clode lean on host commands (ugrep, bfs, bash/zsh, git, `security`, zstd, and what the model itself
@@ -932,13 +968,10 @@ whatever they answered, among them every `fs.promises.unlink(<path>)`; a no-op u
 control row).
 
 NOT JUDGED, said on every run and listed here: 35 APIs the carve calls that the table does not drive yet, each
-with its reason in test/shim-differential/table.cjs UNCOVERED: `buffer.SlowBuffer`, `child_process.exec`, `child_process.execFile`, `child_process.execFileSync`, `child_process.execSync`, `child_process.spawn`, `child_process.spawnSync`, `events.once`, `events.setMaxListeners`, `fs.watch`, `fs.watchFile`, `fs.unwatchFile`, `net.connect`, `net.createConnection`, `os.setPriority`, `process.exit`, `stream.finished`, `stream.PassThrough`, `stream.pipeline`, `stream.Readable`, `stream.Transform`, `stream.Writable`, `tty.ReadStream`, `util.debuglog`, `util.deprecate`, `util.inherits`, `util.promisify`, `util.TextDecoder`, `zlib.createBrotliDecompress`, `zlib.createGunzip`, `zlib.createGzip`, `zlib.createInflate`, `zlib.createUnzip`, `zlib.createZstdDecompress`, `zlib.deflate`, `zlib.gzip`. Also printed on every run: the cases the
+with its reason in test/shim-differential/table.cjs UNCOVERED: `buffer.SlowBuffer`, `child_process.exec`, `child_process.execFile`, `child_process.execFileSync`, `child_process.execSync`, `child_process.spawn`, `child_process.spawnSync`, `events.once`, `events.setMaxListeners`, `fs.watch`, `fs.watchFile`, `fs.unwatchFile`, `net.connect`, `net.createConnection`, `os.setPriority`, `process.exit`, `stream.finished`, `stream.PassThrough`, `stream.pipeline`, `stream.Readable`, `stream.Transform`, `stream.Writable`, `tty.ReadStream`, `util.debuglog`, `util.deprecate`, `util.inherits`, `util.promisify`, `util.TextDecoder`, `zlib.createBrotliDecompress`, `zlib.createGunzip`, `zlib.createGzip`, `zlib.createInflate`, `zlib.createInflateRaw`, `zlib.createUnzip`, `zlib.createZstdDecompress`. Also printed on every run: the cases the
 per-API cap leaves out (path.join, path.resolve, path.basename, the open and writeFile families) and the carve
 shapes cut to the driver's argument count.
 
-- DIFF-ASYNC-ERRORS: errors from tjs's async calls (fs.promises.readFile, link, utimes, lutimes, statfs; the
-  callback readFile; a read stream's 'error') carry no errno, syscall or path, and their message lacks node's
-  `, read`/`, link 'a' -> 'b'` tail.
 - DIFF-SCANDIR: readdir and opendir errors say syscall `readdir`; node says `scandir` (`opendir` for opendir).
   FIXED 2026-11-21 (no darwin pair left); the linux pairs stay listed until linux is frozen at 2.1.330 (item 1 of
   the 2.1.330 entry). Not judged by the differential, which sorts: the engine's readdir is the directory's raw

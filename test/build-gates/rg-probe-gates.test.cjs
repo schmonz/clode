@@ -19,7 +19,7 @@
 // copied into a test.
 //
 // FLOOR: 3 (the Grep builder, the Glob builder and the usage-error regex, each found once).
-// CONTROL: the 2.1.332 builders verbatim, with ONE more flag pushed beside -U.
+// CONTROL: the 2.1.337 builders verbatim, with ONE more flag pushed beside -U.
 //
 // 2.1.330 (re-pinned 2026-11-21): the Grep builder starts `["--hidden","--no-follow"]`; the Glob
 // builder appends `...HEr(y)?["--no-follow"]:[]` behind a test that is `return!1` in both carves;
@@ -32,6 +32,12 @@
 // (it first tries an unsorted run on Windows); and both builders now append `--glob !<dir>/**` for each orphaned
 // Claude version directory under the search root (YHe/XHe), after their --iglob pushes. Those exclusions are
 // path-dependent, not flags of the builder; the matrix reads up to the first --iglob, as before.
+//
+// 2.1.337 (re-pinned 2026-12-06): the Glob array starts `"--files","--null",...[<pattern>,...<pruning globs>].flatMap(`
+// (the anchor reads both spellings) and gained `--max-depth` (for a pattern under the session folder); both builders
+// end their arrays with the resolution's own flags (`--no-follow-any` when it is "embedded" and the target `.`, read
+// by rg-resolution-accounted); the consumer's usage-error regex gained `unrecognized flag|invalid CLI arguments|
+// --no-follow-any `.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -87,16 +93,20 @@ const CARVE_2_1_330 = fs.readFileSync(path.join(REPO, 'test', 'fixtures', 'rg-bu
 // graph and joined with ';'): the Grep builder through its orphaned-version --glob loop, the Glob builder likewise, its
 // `[...ie,"--sort=modified"]` tail, the regex and the class it throws, and the guarded throw.
 const CARVE_2_1_332 = fs.readFileSync(path.join(REPO, 'test', 'fixtures', 'rg-builders-2.1.332.js'), 'latin1');
+// VERBATIM from the 2.1.337 darwin-arm64 carve (test/fixtures/rg-builders-2.1.337.js, sliced 2026-12-06 from the decoded
+// graph and joined with ';'): the Grep builder through its orphaned-version --glob loop, the Glob builder likewise, its
+// `Je=[...Ve,"--sort=modified"]` tail, the regex, the class it throws, and the guarded throw.
+const CARVE_2_1_337 = fs.readFileSync(path.join(REPO, 'test', 'fixtures', 'rg-builders-2.1.337.js'), 'latin1');
 
 // An older consumer shape behind the current builders: the 2.1.332 builders, then the fixture's consumer (from its
 // regex binding on), for the tests of that shape.
 const withCurrentBuilders = (t, regexBinding) => {
-  const builders = CARVE_2_1_332.slice(0, CARVE_2_1_332.indexOf('var et='));
+  const builders = CARVE_2_1_337.slice(0, CARVE_2_1_337.indexOf('var ct='));
   const at = t.indexOf(`var ${regexBinding}=`);
   assert.ok(at > 0, `the fixture binds ${regexBinding}`);
   return builders + t.slice(at);
 };
-const controlText = () => CARVE_2_1_332.replace('Ze.push("-U","--multiline-dotall")', 'Ze.push("-U","--multiline-dotall","--crlf")');
+const controlText = () => CARVE_2_1_337.replace('Ze.push("-U","--multiline-dotall")', 'Ze.push("-U","--multiline-dotall","--crlf")');
 
 guardTests(defineGuard({
   name: 'rg-matrix-from-carve',
@@ -106,8 +116,8 @@ guardTests(defineGuard({
   control: () => ({ text: controlText(), what: 'synthetic control' }),
 }));
 
-test('the verbatim 2.1.332 builders agree with the matrix (the fixture the control edits is clean)', () => {
-  const r = scanBuilders({ text: CARVE_2_1_332, what: 'the 2.1.332 fixture' });
+test('the verbatim 2.1.337 builders agree with the matrix (the fixture the control edits is clean)', () => {
+  const r = scanBuilders({ text: CARVE_2_1_337, what: 'the 2.1.337 fixture' });
   assert.deepStrictEqual(r.findings, []);
   assert.strictEqual(r.examined, 3);
 });
@@ -126,41 +136,46 @@ test('the 2.1.330 and 2.1.283 builders are now drift, one finding per builder, a
   assert.strictEqual(r283.findings.length, 2, r283.findings.join('\n'));
   assert.match(r283.findings[0], /^grep: the carve's builder writes \["--hidden","--glob",/);
   assert.match(r283.findings[1], /^glob: the carve's builder writes \[.*"--hidden"\], /);
-  for (const [t, re] of [[CARVE_2_1_330, 'ke'], [CARVE_2_1_283, 'TQ']]) {
+  // 2.1.332: the Glob builder had no --max-depth (and its --glob was a literal, the anchor's older spelling)
+  const r332 = scanBuilders({ text: CARVE_2_1_332, what: 'the 2.1.332 fixture' });
+  assert.strictEqual(r332.examined, 3);
+  assert.strictEqual(r332.findings.length, 1, r332.findings.join('\n'));
+  assert.match(r332.findings[0], /^glob: the carve's builder writes \["--files","--null","--glob","--no-ignore","--hidden","--no-follow","--sort=modified"\]/);
+  for (const [t, re] of [[CARVE_2_1_330, 'ke'], [CARVE_2_1_283, 'TQ'], [CARVE_2_1_332, 'et']]) {
     assert.deepStrictEqual(scanBuilders({ text: withCurrentBuilders(t, re), what: 'x' }).findings, []);
   }
 });
 
 test('the control differs from the fixture by exactly the one planted flag, and the finding names the Grep builder', () => {
-  assert.notStrictEqual(controlText(), CARVE_2_1_332);
+  assert.notStrictEqual(controlText(), CARVE_2_1_337);
   const r = scanBuilders({ text: controlText(), what: 'control' });
   assert.strictEqual(r.findings.length, 1);
   assert.match(r.findings[0], /^grep: the carve's builder writes .*"--multiline-dotall","--crlf"/);
 });
 
 test('a builder that is not in the carve is a finding and is not counted as examined', () => {
-  const r = scanBuilders({ text: CARVE_2_1_332.replace('"--files","--null","--glob"', '"--files","--glob"'), what: 'no Glob' });
+  const r = scanBuilders({ text: CARVE_2_1_337.replace('"--files","--null",...[', '"--files",...['), what: 'no Glob' });
   assert.strictEqual(r.examined, 2);
   assert.match(r.findings.join('\n'), /^glob: .* is not in the carve exactly once/m);
 });
 
 test('a builder found twice is not trusted: it is a finding, not a pick', () => {
-  const r = scanBuilders({ text: CARVE_2_1_332 + ';' + CARVE_2_1_332, what: 'twice' });
+  const r = scanBuilders({ text: CARVE_2_1_337 + ';' + CARVE_2_1_337, what: 'twice' });
   assert.strictEqual(r.examined, 0);
   assert.strictEqual(r.findings.length, 3);
 });
 
 test('the consumer\'s usage-error regex is found in the fixture by structure, and quaude\'s refusal passes it', () => {
-  const r = scanBuilders({ text: CARVE_2_1_332, what: 'the 2.1.332 fixture' });
+  const r = scanBuilders({ text: CARVE_2_1_337, what: 'the 2.1.337 fixture' });
   assert.strictEqual(r.examined, 3);
   assert.deepStrictEqual(r.findings, []);
-  const u = P.consumerUsageErrorRegex(CARVE_2_1_332);
-  assert.strictEqual(u.atStart, true, '2.1.330 and 2.1.332 require the match at offset 0');
+  const u = P.consumerUsageErrorRegex(CARVE_2_1_337);
+  assert.strictEqual(u.atStart, true, '2.1.330 through 2.1.337 require the match at offset 0');
   assert.strictEqual(P.consumerUsageErrorRegex(CARVE_2_1_283).atStart, false);
 });
 
 test('a usage-error regex that no longer passes quaude\'s refusal is a finding (the model would read "no results")', () => {
-  const r = scanBuilders({ text: CARVE_2_1_332.replace('|error parsing flag|', '|'), what: 'narrowed' });
+  const r = scanBuilders({ text: CARVE_2_1_337.replace('|error parsing flag|', '|'), what: 'narrowed' });
   assert.strictEqual(r.examined, 3);
   assert.strictEqual(r.findings.length, 2, r.findings.join('\n'));
   for (const f of r.findings) assert.match(f, /^usage-error regex: the carve's .* does not pass quaude's refusal/);
@@ -176,7 +191,7 @@ test('a refusal the regex matches only past offset 0 is a finding where the cons
     assert.notStrictEqual(out, t);
     return out;
   };
-  const r = scanBuilders({ text: shift(CARVE_2_1_332, 'et'), what: 'shifted' });
+  const r = scanBuilders({ text: shift(CARVE_2_1_337, 'ct'), what: 'shifted' });
   assert.strictEqual(r.examined, 3);
   assert.strictEqual(r.findings.length, 2, r.findings.join('\n'));
   for (const f of r.findings) assert.match(f, /^usage-error regex: the carve's .* does not pass quaude's refusal/);

@@ -50,6 +50,9 @@ const SAMPLES = {
   time: [{ v: 1000 }, { v: 1700000000.5 }],
   target: [{ v: 'file' }, { v: 'nowhere' }, { v: '../x' }],
   len: [{ v: 0 }, { v: 3 }],
+  // chown's ids: -1 leaves the id as it is (a no-op that succeeds); 0 is root's, EPERM for anyone else (and a success
+  // run as root, on both sides alike)
+  ugid: [{ v: -1 }, { v: 0 }],
   int: [{ v: 0 }],
   pathstr: ['', '.', '..', '/', 'a', 'a/b', '/a/b/', 'a//b/../c', './a/./b', '/a/b.c.d', '.hidden', 'a/b.',
     '~/x', 'C:\\a\\b', '/a/b/c.txt', 'file:///x', 'a/b/', '/..', 'x.tar.gz'].map((v) => ({ v })),
@@ -142,6 +145,7 @@ const DRIVERS = {
   'fs.opendirSync': D(['path', 'opts'], { post: 'dir' }),
   'fs.lutimesSync': D(['path', 'time', 'time'], { mutates: true }),
   'fs.utimesSync': D(['path', 'time', 'time'], { mutates: true }),
+  'fs.futimesSync': D(['fdany', 'time', 'time'], { mutates: true }),
   'fs.readdirSync': D(['path', 'opts'], { post: 'sorted' }),
   'fs.statfsSync': D(['path', 'opts'], { post: 'typeof', only: ['linux'] }),
   // a FIFO path is not in READ_PATHS (opening one for reading blocks without a writer, under node too);
@@ -170,6 +174,8 @@ const DRIVERS = {
   'fs.read': D(['fdr', 'buffer', 'offset', 'length', 'position']),
   'fs.realpath': D(['statpath', 'opts']),
   'fs.utimes': D(['path', 'time', 'time'], { mutates: true }),
+  'fs.mkdir': D(['newpath', 'opts'], { mutates: true, extra: [[{ rel: 'new/sub' }, { obj: { recursive: { v: true } } }]] }),
+  'fs.rmdir': D(['path', 'opts'], { mutates: true }),
   'fs.write': D(['fdw', 'data', 'position'], { mutates: true }),
   'fs.createReadStream': D(['path', 'opts'], { post: 'readstream', style: 'sync' }),
   'fs.createWriteStream': D(['newpath', 'opts'], { post: 'writestream', style: 'sync', mutates: true }),
@@ -197,6 +203,7 @@ const DRIVERS = {
   'fs/promises.symlink': D(['target', 'dest', 'any'], { mutates: true }),
   'fs/promises.unlink': D(['path'], { mutates: true }),
   'fs/promises.utimes': D(['path', 'time', 'time'], { mutates: true }),
+  'fs/promises.chown': D(['path', 'ugid', 'ugid'], { mutates: true }),
   'fs/promises.writeFile': D(['newpath', 'data', 'opts'], { mutates: true }),
   // ---- os (no arguments; volatile answers are judged by type or sign)
   'os.arch': D([]),
@@ -265,6 +272,7 @@ const UNCOVERED = {
   'buffer.SlowBuffer': 'deprecated alias (node 24); feross buffer provides it; behaviour is Buffer.allocUnsafeSlow',
   'child_process.exec': 'callback with a child; a scenario driver is not written yet',
   'child_process.execFile': 'callback with a child; a scenario driver is not written yet',
+  'child_process.execFileSync': 'spawns; a scenario driver is not written yet (node-shim-child-process.test.cjs judges it by hand)',
   'child_process.execSync': 'spawns through a shell; a scenario driver is not written yet',
   'child_process.spawn': 'returns a live ChildProcess; a scenario driver is not written yet (node-shim-child-process.test.cjs judges it by hand)',
   'child_process.spawnSync': 'spawns; a scenario driver is not written yet (node-shim-child-process.test.cjs judges it by hand)',
@@ -290,10 +298,9 @@ const UNCOVERED = {
   'zlib.createGunzip': 'a stream; a scenario driver is not written yet',
   'zlib.createGzip': 'a stream; a scenario driver is not written yet',
   'zlib.createInflate': 'a stream; a scenario driver is not written yet',
+  'zlib.createInflateRaw': 'a stream; a scenario driver is not written yet',
   'zlib.createUnzip': 'a stream; a scenario driver is not written yet',
   'zlib.createZstdDecompress': 'absent from the shim (test/shim-surface/golden.json layer 2)',
-  'zlib.deflate': 'callback; a scenario driver is not written yet',
-  'zlib.gzip': 'callback; a scenario driver is not written yet',
 };
 
 // Values (non-function exports) the carve reads, and how each is described when it is volatile or
@@ -358,6 +365,10 @@ const ABS_PATHS = {
   '/sys/hypervisor/uuid': 'same',
   '/Users': 'same',
   '/var/db/xcode_select_link': 'same',
+  // 2.1.337, 2026-12-06: the Claude desktop app's managed (MDM) preferences, and the fd directory's own stat
+  // (measured the same across two processes holding different fds)
+  '/Library/Managed Preferences/com.anthropic.claudefordesktop.plist': 'same',
+  '/dev/fd': 'same',
   // The kernel's cumulative CPU and interrupt counters: they move between any two reads.
   '/proc/stat': 'volatile',
 };
