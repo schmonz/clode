@@ -97,16 +97,12 @@ test('fs.statfs (callback form) matches node', (t) => {
   assert.deepStrictEqual(node, { err: null, hasBsize: true });
 });
 
-// Guard the DOCUMENTED gap, so it stays a deliberate decision rather than
-// quietly becoming a fake. If a probe ever shows statfsSync reached, implement
-// it in the engine (libuv's uv_fs_statfs supports sync) — do not stub it, since
-// a wrong free-space answer is worse than a missing one.
-test('fs.statfsSync stays absent on purpose (engine exposes statFs async-only)', (t) => {
+// fs.statfsSync was absent on purpose until the engine had a sync statfs (txiki-sync-owner-statfs.patch, 2026-12-07);
+// it answers as node's now, held by test/node-shim-fs-owner-statfs-sync.test.cjs.
+test('fs.statfsSync is a function, as node\'s', (t) => {
   if (skipUnlessTjs(t)) return;
   const f = prog(`console.log(JSON.stringify({ sync: typeof require('fs').statfsSync }));`);
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { sync: 'undefined' });
-  // node HAS it — this row records a known, intentional divergence.
-  assert.strictEqual(typeof require('node:fs').statfsSync, 'function');
+  assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { sync: typeof require('node:fs').statfsSync });
 });

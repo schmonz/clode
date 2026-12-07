@@ -322,13 +322,16 @@ function zstdViaCli(buf) {
 }
 
 // Best-effort free bytes on the volume holding `dir`, as "; N bytes free there", or '' — for a
-// refusal's evidence only, never a decision. fs.statfsSync is ABSENT under tjs (node-shim's fs has
-// only the async statfs: the sync-fs binding has no statfs entry), and a missing figure must not
+// refusal's evidence only, never a decision. fs.statfsSync REFUSES under an engine without
+// txiki-sync-owner-statfs.patch (and was absent from node-shim before it), and a missing figure must not
 // turn a decoder's diagnosis into a TypeError, so it is feature-tested and omitted rather than
 // thrown. Blocks are in f_frsize units where the runtime reports one, else f_bsize.
 function zstdFreeNote(fs, dir) {
   try {
     if (typeof fs.statfsSync !== 'function') return '';
+    // under tjs, only an engine with the sync statfs (txiki-sync-owner-statfs.patch): an older one refuses the call
+    // and logs the refusal (CLODE_ENGINE_FLOOR_LOG), which a figure for an error message is not worth
+    if (globalThis.__tjs_fs_sync && typeof globalThis.__tjs_fs_sync.statfs !== 'function') return '';
     var st = fs.statfsSync(dir);
     var free = Number(st.bavail) * Number(st.frsize || st.bsize);
     return isFinite(free) ? '; ' + free + ' bytes free there' : '';

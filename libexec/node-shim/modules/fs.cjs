@@ -1308,6 +1308,53 @@ function futimesSync(fd, atime, mtime) {
   syncUtimeFloor('futime');
   FSS.futime(fd, timeToMs(atime), timeToMs(mtime));
 }
+// SYNC-OWNER-STATFS (txiki-sync-owner-statfs.patch): chownSync, lchownSync, fchownSync, linkSync and statfsSync are
+// libuv's sync calls, node's errors (the binding's asNodeError: `EPERM: operation not permitted, chown '<p>'`; link's
+// `'a' -> 'b'`). The shim had none, and 2.1.337 calls statfsSync at three Linux sites (one outside any try); a call
+// answered "not a function". The path is checked first, as node checks it, so an engine without the patch still
+// answers a bad argument as node does; past that it REFUSES (ERR_CLODE_ENGINE_FLOOR) rather than fake the answer.
+// Guarded by test/node-shim-fs-owner-statfs-sync.test.cjs.
+function syncOwnerFloor(op, entry) {
+  if (typeof FSS[op] === 'function') return;
+  const e = new Error(`node-shim: this engine has no synchronous ${op} (it predates txiki-sync-owner-statfs.patch), so `
+    + `fs.${entry} cannot run; rebuild it: ./build.sh --only engine.compile`);
+  e.code = 'ERR_CLODE_ENGINE_FLOOR';
+  require('../internal/engine-floor-log.cjs').engineFloorLog(e.message);
+  throw e;
+}
+function chownSync(p, uid, gid) {
+  validatePathArg(p); _refuseProcFdOffLinux('chown', p); syncOwnerFloor('chown', 'chownSync');
+  FSS.chown(p, uid, gid);
+}
+function lchownSync(p, uid, gid) {
+  validatePathArg(p); _refuseProcFdOffLinux('lchown', p); syncOwnerFloor('lchown', 'lchownSync');
+  FSS.lchown(p, uid, gid);
+}
+function fchownSync(fd, uid, gid) {
+  syncOwnerFloor('fchown', 'fchownSync');
+  FSS.fchown(fd, uid, gid);
+}
+function linkSync(existing, p) {
+  validatePathArg(existing, 'existingPath'); validatePathArg(p, 'newPath');
+  _refuseProcFdOffLinux('link', existing); _refuseProcFdOffLinux('link', p);
+  syncOwnerFloor('link', 'linkSync');
+  FSS.link(existing, p);
+}
+function statfsSync(p, opts) {
+  validatePathArg(p); _refuseProcFdOffLinux('statfs', p); syncOwnerFloor('statfs', 'statfsSync');
+  return makeStatFs(FSS.statfs(p), opts);
+}
+// node's StatFs from the engine's fields (sync and async answer the same ones). frsize is the fragment size, which
+// equals bsize on every platform we ship, so it is mapped from bsize rather than invented.
+function makeStatFs(r, opts) {
+  const big = !!(opts && opts.bigint);
+  const n = (v) => (big ? BigInt(Math.trunc(v)) : v);
+  return Object.assign(new StatFs(), {
+    type: n(r.type), bsize: n(r.bsize), frsize: n(r.bsize),
+    blocks: n(r.blocks), bfree: n(r.bfree), bavail: n(r.bavail),
+    files: n(r.files), ffree: n(r.ffree),
+  });
+}
 
 // fs.fchmodSync(fd, mode): the sync-fs patch (spike/quickjs/patches/txiki-sync-fs.patch)
 // has no FSS.fchmod — same gap FileHandle.chmod hit above ("No fd-based fchmod
@@ -1356,6 +1403,11 @@ const fsMod = {
   utimesSync,
   lutimesSync,
   futimesSync,
+  chownSync,
+  lchownSync,
+  fchownSync,
+  linkSync,
+  statfsSync,
   readlinkSync: (p, opts) => encodeName(FSS.readlink(p), nameEncoding(opts)),
   readdirSync: (p, opts) => readdirCore(p, opts),
   opendirSync: (p, opts) => openDir(p, opts, false),
@@ -1481,9 +1533,12 @@ function makeFileHandle(fd, p) {
     async chmod(mode) { chmodBestEffort(p, mode); },
     // FileHandle.chown: 2.1.337's atomic write calls `handle.chown(uid, gid)` when the file it replaces is not owned
     // by the writer's uid or gid, so an Edit of such a file answered "not a function" (the chmod gap's class;
-    // test/node-shim-filehandle-surface.test.cjs holds every node FileHandle member to the shim's). No fd-based
-    // fchown in the engine: chown the captured path (same inode), with node's errors.
-    async chown(uid, gid) { await engineAsync('chown', [p], () => tjs.chown(p, uid, gid)); },
+    // test/node-shim-filehandle-surface.test.cjs holds every node FileHandle member to the shim's). The fd's own
+    // fchown where the engine has it (txiki-sync-owner-statfs.patch); an older engine chowns the captured path.
+    async chown(uid, gid) {
+      if (typeof FSS.fchown === 'function') { FSS.fchown(fd, uid, gid); return; }
+      await engineAsync('chown', [p], () => tjs.chown(p, uid, gid));
+    },
     async utimes(atime, mtime) { await engineAsync('utime', [p], () => tjs.utime(p, timeToMs(atime), timeToMs(mtime))); },
     // FileHandle.truncate: the bundle truncates a FileHandle in file-restore /
     // edit paths (`await fh.truncate(0)` then rewrite). No fd-based ftruncate in
@@ -1524,6 +1579,10 @@ const promises = {
     validatePathArg(p); _refuseProcFdOffLinux('chown', p);
     await engineAsync('chown', [p], () => tjs.chown(p, uid, gid));
   },
+  lchown: async (p, uid, gid) => {
+    validatePathArg(p); _refuseProcFdOffLinux('lchown', p);
+    await engineAsync('lchown', [p], () => tjs.lchown(p, uid, gid));
+  },
   utimes: async (p, atime, mtime) => { _refuseProcFdOffLinux('utime', p); await engineAsync('utime', [p], () => tjs.utime(p, timeToMs(atime), timeToMs(mtime))); },
   lutimes: async (p, atime, mtime) => { _refuseProcFdOffLinux('lutime', p); await engineAsync('lutime', [p], () => tjs.lutime(p, timeToMs(atime), timeToMs(mtime))); },
   // statfs: the bundle CALLS this (not feature-detects it) on its low-disk
@@ -1543,14 +1602,7 @@ const promises = {
   // so it is mapped from bsize rather than invented.
   statfs: async (p, opts) => {
     _refuseProcFdOffLinux('statfs', p);
-    const r = await engineAsync('statfs', [p], () => tjs.statFs(p));
-    const big = !!(opts && opts.bigint);
-    const n = (v) => (big ? BigInt(Math.trunc(v)) : v);
-    return Object.assign(new StatFs(), {
-      type: n(r.type), bsize: n(r.bsize), frsize: n(r.bsize),
-      blocks: n(r.blocks), bfree: n(r.bfree), bavail: n(r.bavail),
-      files: n(r.files), ffree: n(r.ffree),
-    });
+    return makeStatFs(await engineAsync('statfs', [p], () => tjs.statFs(p)), opts);
   },
   stat: async (p, opts) => statSync(p, opts),
   lstat: async (p, opts) => makeStats(FSS.lstat(validatePathArg(p)), opts), // ignores throwIfNoEntry, as node's does
@@ -1600,12 +1652,6 @@ const promises = {
 };
 // realpathSync.native (4 sites) — same resolution as realpathSync here.
 fsMod.realpathSync.native = (p) => FSS.realpath(p);
-// KNOWN LIMITATION (documented, not implemented): fs.statfsSync. The engine
-// exposes statFs only ASYNC (tjs.statFs) and the sync-fs binding has no statfs
-// entry, so a faithful sync form needs an engine patch (libuv's uv_fs_statfs
-// supports it). Deliberately left absent rather than faked: the reachable
-// caller is the async/promises path above, and a wrong sync answer would be
-// worse than a missing one. Revisit if a probe ever shows statfsSync reached.
 promises.cp = async (src, dest, opts, entry = 'fs.promises.cp') => cpAsync(src, dest, opts, entry);
 // node's fs/promises exports the same constants object as fs. Missing until 2.1.332's re-measure, the first to look at
 // subpath members (test/shim-surface/collect.cjs): four modules `import{access as X,constants as Y}from"fs/promises"`
@@ -1631,7 +1677,7 @@ const cbWrap = (pfn) => (...args) => {
 for (const name of ['readFile', 'writeFile', 'stat', 'lstat', 'fstat', 'access', 'readdir',
   'realpath', 'readlink', 'mkdir', 'unlink', 'rename', 'rmdir', 'copyFile', 'rm', 'opendir',
   'utimes', 'lutimes', 'appendFile', 'chmod', 'symlink', 'link', 'mkdtemp', 'fsync', 'fdatasync',
-  'statfs']) {
+  'statfs', 'chown', 'lchown']) {
   fsMod[name] = cbWrap(promises[name]);
 }
 // readFile/writeFile/mkdir/rm/cp: the callback form's options are refused (and its abort signal answered) under its

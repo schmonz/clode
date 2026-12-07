@@ -77,9 +77,6 @@ LEFT:
 - Bun.serve and Bun.listen are stubs on live paths: `$.tool.register`'s loopback MCP server (plugins that
   register tools) and the model gateway's listener; the sandbox agent-proxy and a loopback WebSocket helper.
   ACCEPTED_STUBBED_BUN names what each costs; implementing them over node:http/net is its own piece of work.
-- fs functions node has and the shim lacks: chownSync, fs.chown, lchown (all forms), linkSync, statfsSync
-  (test/node-shim-fs-path-args.test.cjs lists them, so one gained or lost is seen). The surface gate decides
-  which the carve reaches.
 - `[Bootstrap] fetch failed` and `Failed to fetch org fast mode status` (401 from the mock) are a race on either
   runtime: native, naude and quaude all log them once the turn outlives the fetch (measured 2026-12-06, the same
   Workflow turn on all three), and under the full suite's load a short naude reference exited first (p41: the
@@ -1078,8 +1075,6 @@ shapes cut to the driver's argument count.
 - DIFF-ISATTY-DEVNULL: `tty.isatty(0)` is true when fd 0 is /dev/null.
 - DIFF-UTIL-FORMAT: `util.format("%%")` answers "%" (node "%%" with no arguments). (`util.inspect("a")` answering a
   for 'a' is fixed: util.inspect is now its own entry, which also stopped throwing when given options.)
-- DIFF-STATFS-SYNC: the linux carve calls `fs.statfsSync`, and since 2.1.330 the darwin carve too; it is absent
-  from the shim (the gap map's entry): the sync-fs patch has no statfs.
 - DIFF-BUFFER-ENGINE-LIMITS: `buffer.constants.MAX_LENGTH` and `MAX_STRING_LENGTH` are QuickJS-ng's own limits
   (INT32_MAX, 2**30-1), on purpose: node's numbers (2**53-1, 2**29-24) and native's (2**32, 2**31-1) promise a buffer
   or string this engine refuses (libexec/node-shim/modules/buffer.cjs; test/node-shim-buffer-isascii.test.cjs).

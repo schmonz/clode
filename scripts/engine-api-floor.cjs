@@ -137,6 +137,61 @@ const ENGINE_API_FLOOR = [
       + 'a build path that ever reaches it',
   },
   {
+    name: '__tjs_fs_sync.chown',
+    expr: 'globalThis.__tjs_fs_sync.chown',
+    kind: 'function',
+    from: 'txiki-sync-owner-statfs.patch',
+    why: 'node-shim fs.chownSync: libuv\'s synchronous call, node\'s errors',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs calls it. On an engine without it node-shim REFUSES the call '
+      + '(ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build '
+      + 'path that ever reaches it',
+  },
+  {
+    name: '__tjs_fs_sync.lchown',
+    expr: 'globalThis.__tjs_fs_sync.lchown',
+    kind: 'function',
+    from: 'txiki-sync-owner-statfs.patch',
+    why: 'node-shim fs.lchownSync: libuv\'s synchronous call, node\'s errors',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs calls it. On an engine without it node-shim REFUSES the call '
+      + '(ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build '
+      + 'path that ever reaches it',
+  },
+  {
+    name: '__tjs_fs_sync.fchown',
+    expr: 'globalThis.__tjs_fs_sync.fchown',
+    kind: 'function',
+    from: 'txiki-sync-owner-statfs.patch',
+    why: 'node-shim fs.fchownSync (and FileHandle.chown\'s fd call): libuv\'s synchronous call, node\'s errors',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs calls it. On an engine without it node-shim REFUSES the call '
+      + '(ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build '
+      + 'path that ever reaches it',
+  },
+  {
+    name: '__tjs_fs_sync.link',
+    expr: 'globalThis.__tjs_fs_sync.link',
+    kind: 'function',
+    from: 'txiki-sync-owner-statfs.patch',
+    why: 'node-shim fs.linkSync: libuv\'s synchronous call, node\'s errors',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs calls it. On an engine without it node-shim REFUSES the call '
+      + '(ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build '
+      + 'path that ever reaches it',
+  },
+  {
+    name: '__tjs_fs_sync.statfs',
+    expr: 'globalThis.__tjs_fs_sync.statfs',
+    kind: 'function',
+    from: 'txiki-sync-owner-statfs.patch',
+    why: 'node-shim fs.statfsSync (2.1.337 calls it at three Linux sites): libuv\'s synchronous call, node\'s errors',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs calls it. On an engine without it node-shim REFUSES the call '
+      + '(ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build '
+      + 'path that ever reaches it',
+  },
+  {
     // Without it node-shim has no atomic exclusive create on Windows: the symlink claim + rename it uses on POSIX
     // cannot replace a link or an open file there (CI 44977529851), so every new file would fail.
     name: '__tjs_fs_sync.openFlags',

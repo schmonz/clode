@@ -16,7 +16,9 @@ const helper = require('./node-shim-helper.cjs');
 const PROBE = path.join(__dirname, 'fixtures', 'fs-path-args-probe.cjs');
 // Functions node has and the shim does not, each a gap of its own (the carve-driven surface gate decides whether
 // one matters): listed so that one gained, or one lost, is seen here.
-const SHIM_LACKS = new Set(['sync.chown', 'cb.chown', 'sync.lchown', 'promises.lchown', 'cb.lchown', 'sync.link', 'sync.statfs']);
+// Empty since 2026-12-07 (txiki-sync-owner-statfs.patch: chownSync, lchownSync, linkSync, statfsSync; chown and
+// lchown's callback and promise forms over the engine's async calls).
+const SHIM_LACKS = new Set([]);
 
 function run(argvFor) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fs-path-args-'));

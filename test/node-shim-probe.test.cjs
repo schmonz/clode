@@ -24,20 +24,31 @@ function writeProg(body) {
   return f;
 }
 
-// fs.fchownSync is genuinely absent from libexec/node-shim/modules/fs.cjs —
-// verified by running the loader (not assumed): probe OFF, `String(fs.fchownSync)`
-// prints "undefined" and `'fchownSync' in fs` is false.
+// fs.readvSync is genuinely absent from libexec/node-shim/modules/fs.cjs —
+// verified by running the loader (not assumed): probe OFF, `String(fs.readvSync)`
+// prints "undefined" and `'readvSync' in fs` is false.
 const MISSING_PROP_PROG = `
   const fs = require('fs');
-  console.log('VAL=' + String(fs.fchownSync));
+  console.log('VAL=' + String(fs.readvSync));
 `;
+
+// The example above must BE a gap: when the shim gains it (fchownSync did, 2026-12-07, and these rows failed as "the
+// access must be observable"), this row says so by name, so the next example is picked rather than the probe doubted.
+test('the example member is absent from the shim and present in node (else pick another gap)', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const f = writeProg(`console.log('IN=' + ('readvSync' in require('fs')));`);
+  const r = runLoader(f);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(typeof require('node:fs').readvSync, 'function', 'node lost fs.readvSync: pick another gap');
+  assert.match(r.stdout, /IN=false/, 'the shim has fs.readvSync now: pick another member it lacks for these rows');
+});
 
 test('probe ON: gap GET is logged to stderr and still returns undefined', (t) => {
   if (skipUnlessTjs(t)) return;
   const f = writeProg(MISSING_PROP_PROG);
   const r = runLoader(f, [], { env: { CLODE_SHIM_PROBE: '1' } });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stderr, /\[probe\] fs\.fchownSync/, 'the access must be observable');
+  assert.match(r.stderr, /\[probe\] fs\.readvSync/, 'the access must be observable');
   assert.match(r.stdout, /VAL=undefined/,
     'and MUST still be undefined — returning a stub flips feature-detection branches');
 });
@@ -46,11 +57,11 @@ test('probe ON: "in" on a gap still evaluates false (and logs the (in) marker)',
   if (skipUnlessTjs(t)) return;
   const f = writeProg(`
     const fs = require('fs');
-    console.log('IN=' + ('fchownSync' in fs));
+    console.log('IN=' + ('readvSync' in fs));
   `);
   const r = runLoader(f, [], { env: { CLODE_SHIM_PROBE: '1' } });
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.match(r.stderr, /\[probe\] fs\.fchownSync \(in\)/);
+  assert.match(r.stderr, /\[probe\] fs\.readvSync \(in\)/);
   assert.match(r.stdout, /IN=false/);
 });
 

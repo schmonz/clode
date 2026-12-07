@@ -130,12 +130,15 @@ test('every floor entry declares its build-host role, and every build-host exemp
   // __tjs_getenv (2026-11-24): the build DOES read process.env; without it node-shim reads through tjs.env, the route
   // every build host ran on before it: the same answers, slower, so not a refusal and not logged.
   // __tjs_fs_sync.futime (2026-12-06): nothing the build runs calls fs.futimesSync or futimes.
+  // __tjs_fs_sync.chown/lchown/fchown/link/statfs (2026-12-07): no caller in scripts/, libexec/ outside node-shim, or
+  // build.sh, but bun-graph's free-space note for a failed decode, which asks for statfsSync only on an engine that has it.
   // __tjs_connect_next_address (2026-11-24): the build opens no WebSocket and its fetches go to public hosts; without it
   // a fetch still goes on when lws cannot start a connection, and fails loudly when an address refuses one.
   // Uint8Array base64/hex (2026-11-27): quickjs-ng's own, no patch; its direct users (the bootstrap's and blobulate's
   // digest hex) never run on the bootstrap engine, and node-shim's codec answers the same through atob/btoa without it.
   assert.deepStrictEqual(ENGINE_API_FLOOR.filter((b) => !b.buildHost).map((b) => b.name),
-    ['__tjs_fs_sync.stat identity', '__tjs_fs_sync.strerror', '__tjs_fs_sync.utime', '__tjs_fs_sync.futime', '__tjs_fs_sync.openFlags', '__tjs_uname', '__tjs_set_default_ca', '__tjs_getrusage',
+    ['__tjs_fs_sync.stat identity', '__tjs_fs_sync.strerror', '__tjs_fs_sync.utime', '__tjs_fs_sync.futime',
+      '__tjs_fs_sync.chown', '__tjs_fs_sync.lchown', '__tjs_fs_sync.fchown', '__tjs_fs_sync.link', '__tjs_fs_sync.statfs', '__tjs_fs_sync.openFlags', '__tjs_uname', '__tjs_set_default_ca', '__tjs_getrusage',
       '__tjs_libc', '__tjs_zlib_sync', '__tjs_execve', '__tjs_spawn_sync.stdio', '__tjs_spawn_options', '__tjs_spawn_sync.options', '__tjs_proxy_routes', '__tjs_timer_setref',
       '__tjs_tls_write_all', '__tjs_getenv', '__tjs_connect_next_address', 'Uint8Array base64/hex']);
   // DecompressionStream (2026-11-27): libexec/unpack.cjs's stream codec, how the build host extracts the cosmocc zip

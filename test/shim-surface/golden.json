@@ -6,7 +6,7 @@
     "Measured against the EXTRACTED cli.cjs (~21MB), never the 255MB Bun binary."
   ],
   "_measured_against_bundle": "2.1.337",
-  "_measured_on": "2026-12-06",
+  "_measured_on": "2026-12-07",
   "layer1_bun_props_missing": [
     "Bun.Image",
     "Bun.Archive",
@@ -24,7 +24,6 @@
   ],
   "layer2_node_apis_missing": [
     "process.getgid",
-    "fs.statfsSync",
     "crypto.createSign",
     "crypto.createVerify",
     "process.geteuid",

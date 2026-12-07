@@ -1,0 +1,113 @@
+# SYNC-OWNER-STATFS: __tjs_fs_sync.chown(path, uid, gid), .lchown(path, uid, gid), .fchown(fd, uid, gid),
+# .link(existing, new) and .statfs(path), run by libuv with no callback (uv_fs_chown, uv_fs_lchown, uv_fs_fchown,
+# uv_fs_link, uv_fs_statfs), so synchronously on this thread.
+#
+# WHY. node-shim had no fs.chownSync, lchownSync, fchownSync, linkSync or statfsSync: node has them, and a call
+# answered "not a function". 2.1.337 calls statfsSync at three sites, all on Linux (the autofs map-root check, the
+# atomic write's /proc/self/fd check, a mount-type check before a read), one of them outside any try. The async forms
+# had the engine's async calls; a *Sync that is not synchronous is the utime patch's lesson, so these are libuv's sync
+# calls, not a wait on the async ones.
+#
+# ONE IMPLEMENTATION. libuv's calls, the ones the async tjs.chown/lchown/link/statFs make, on every leg (on Windows
+# libuv's chown calls succeed and change nothing, as node's do). statfs answers the fields tjs.statFs answers.
+# Errors go through sync-utime's fss_uv_done, so this follows it; mod_fs_sync.c: after sync-readdir, the last patch
+# that touches it, generated against the fully patched file.
+#
+# Guarded by test/node-shim-fs-owner-statfs-sync.test.cjs (each call against host node's answer) and by the
+# engine-api-floor entries that name each function; node-shim refuses the call on an engine without them.
+diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
+--- a/src/mod_fs_sync.c
++++ b/src/mod_fs_sync.c
+@@ -346,8 +346,80 @@
+     uv_fs_t req;
+     int r = uv_fs_futime(tjs_get_loop(ctx), &req, (uv_file) fd, atime / 1000, mtime / 1000, NULL);
+     return fss_uv_done(ctx, &req, r, "futime", NULL);
++}
++
++/* SYNC-OWNER-STATFS: chown/lchown/fchown, link and statfs, run by libuv with no callback, so
++ * synchronously, on this thread: the calls the engine's async tjs.chown/lchown/link/statFs make,
++ * with libuv's rules on every leg (on Windows its chown calls succeed and change nothing, as
++ * node's do). node-shim had no chownSync, lchownSync, fchownSync, linkSync or statfsSync, and
++ * 2.1.337 calls statfsSync on Linux (test/node-shim-fs-owner-statfs-sync.test.cjs). */
++#define FSS_PATH_CHOWN(NAME, CALL)                                                       \
++static JSValue js_fss_##NAME(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) { \
++    uint32_t uid, gid;                                                                   \
++    if (JS_ToUint32(ctx, &uid, argv[1]) || JS_ToUint32(ctx, &gid, argv[2]))              \
++        return JS_EXCEPTION;                                                             \
++    const char *path = JS_ToCString(ctx, argv[0]);                                       \
++    if (!path) return JS_EXCEPTION;                                                      \
++    uv_fs_t req;                                                                         \
++    int r = CALL(tjs_get_loop(ctx), &req, path, (uv_uid_t) uid, (uv_gid_t) gid, NULL);   \
++    JSValue ret = fss_uv_done(ctx, &req, r, #NAME, path);                                \
++    JS_FreeCString(ctx, path);                                                           \
++    return ret;                                                                          \
++}
++FSS_PATH_CHOWN(chown, uv_fs_chown)
++FSS_PATH_CHOWN(lchown, uv_fs_lchown)
++
++static JSValue js_fss_fchown(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int32_t fd;
++    uint32_t uid, gid;
++    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToUint32(ctx, &uid, argv[1]) || JS_ToUint32(ctx, &gid, argv[2]))
++        return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_fchown(tjs_get_loop(ctx), &req, (uv_file) fd, (uv_uid_t) uid, (uv_gid_t) gid, NULL);
++    return fss_uv_done(ctx, &req, r, "fchown", NULL);
+ }
+ 
++/* link(existing, new): the error names the existing path, as the other two-path calls here do;
++ * node-shim adds the destination to the message as node writes it. */
++static JSValue js_fss_link(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    const char *a = JS_ToCString(ctx, argv[0]);
++    if (!a) return JS_EXCEPTION;
++    const char *b = JS_ToCString(ctx, argv[1]);
++    if (!b) { JS_FreeCString(ctx, a); return JS_EXCEPTION; }
++    uv_fs_t req;
++    int r = uv_fs_link(tjs_get_loop(ctx), &req, a, b, NULL);
++    JSValue ret = fss_uv_done(ctx, &req, r, "link", a);
++    JS_FreeCString(ctx, a);
++    JS_FreeCString(ctx, b);
++    return ret;
++}
++
++/* statfs(path) -> { type, bsize, blocks, bfree, bavail, files, ffree }, the fields the async
++ * tjs.statFs answers, as Numbers. */
++static JSValue js_fss_statfs(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    const char *path = JS_ToCString(ctx, argv[0]);
++    if (!path) return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_statfs(tjs_get_loop(ctx), &req, path, NULL);
++    JSValue ret;
++    if (r < 0) {
++        ret = fss_uv_done(ctx, &req, r, "statfs", path);
++    } else {
++        uv_statfs_t *s = req.ptr;
++        ret = JS_NewObject(ctx);
++        JS_DefinePropertyValueStr(ctx, ret, "type", JS_NewFloat64(ctx, (double) s->f_type), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, ret, "bsize", JS_NewFloat64(ctx, (double) s->f_bsize), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, ret, "blocks", JS_NewFloat64(ctx, (double) s->f_blocks), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, ret, "bfree", JS_NewFloat64(ctx, (double) s->f_bfree), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, ret, "bavail", JS_NewFloat64(ctx, (double) s->f_bavail), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, ret, "files", JS_NewFloat64(ctx, (double) s->f_files), JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx, ret, "ffree", JS_NewFloat64(ctx, (double) s->f_ffree), JS_PROP_C_W_E);
++        uv_fs_req_cleanup(&req);
++    }
++    JS_FreeCString(ctx, path);
++    return ret;
++}
++
+ static JSValue js_fss_realpath(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
+     const char *path = JS_ToCString(ctx, argv[0]);
+     if (!path) return JS_EXCEPTION;
+@@ -560,6 +632,11 @@
+     JS_CFUNC_DEF("utime", 3, js_fss_utime),
+     JS_CFUNC_DEF("lutime", 3, js_fss_lutime),
+     JS_CFUNC_DEF("futime", 3, js_fss_futime),
++    JS_CFUNC_DEF("chown", 3, js_fss_chown),
++    JS_CFUNC_DEF("lchown", 3, js_fss_lchown),
++    JS_CFUNC_DEF("fchown", 3, js_fss_fchown),
++    JS_CFUNC_DEF("link", 2, js_fss_link),
++    JS_CFUNC_DEF("statfs", 1, js_fss_statfs),
+ };
+ 
+ void tjs__mod_fs_sync_init(JSContext *ctx, JSValue ns) {

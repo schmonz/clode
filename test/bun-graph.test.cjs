@@ -830,7 +830,7 @@ test('the deadlock guard skips for no room ONLY when statfs proves the shortfall
   assert.strictEqual(noRoomSkipReason(ENOSPC, need, need, 'D:\\x'), null,
     'a volume with the room it needed did not run out of disk: FAIL with zstd\'s text');
   assert.strictEqual(noRoomSkipReason(ENOSPC, need, null, 'D:\\x'), null,
-    'unmeasured free space proves nothing (tjs has no statfsSync): FAIL, do not skip');
+    'unmeasured free space proves nothing (an engine without statfsSync): FAIL, do not skip');
   assert.strictEqual(noRoomSkipReason({ ...ENOSPC, stderr: 'zstd: unsupported frame parameter' }, need, 0, 'D:\\x'), null,
     'a small disk does not excuse a failure that is not about room');
   assert.strictEqual(noRoomSkipReason({ status: 0, stdout: 'LEN 1', stderr: '' }, need, 0, 'D:\\x'), null,
