@@ -124,7 +124,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       - uses: docker/setup-qemu-action@v4.4.0   # fix-binary binfmt: host node spawns the s390x tjs
@@ -196,7 +196,7 @@ jobs:
       actions: read          # list this run's darwin-slices jobs when a slice is missing
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       - name: Download the four darwin engine slices
@@ -317,7 +317,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       - name: Download every leg's bare engine
@@ -407,7 +407,7 @@ jobs:
         with:
           submodules: false
           fetch-depth: 0   # the NetBSD/arm64 VM record's commit must be an ancestor of HEAD, checked, not skipped as shallow
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       - uses: actions/download-artifact@v8.0.2
