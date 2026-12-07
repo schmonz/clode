@@ -265,6 +265,30 @@ esac
 
 // ---- the real store, through a real staged graph under quaude --------------------------------
 
+// The selection and store-name functions in a chunk the extractor REWROTE (patchKeychainCapability), or null. The
+// override (`if(J)return J;`) is optional because the extractor's is: 2.1.337 dropped it. This read and that rewrite
+// are one contract, held by the test below over the rewrite of every darwin shape, so a new shape cannot leave the
+// harness unable to find what the extractor wrote (CI 47742324164: on 2.1.337 the two quaude rows skipped as
+// "not a darwin carve" on the very carve the rewrite had patched).
+const SELECTION = /function ([\w$]+)\(\)\{(?:if\(([\w$]+)\)return \2;)?if\(!\(typeof globalThis\.__clodeKeychainUsable/;
+const STORE_NAME = /function ([\w$]+)\(\)\{return \(typeof globalThis\.__clodeKeychainUsable[^?]*\?"keychain":"file"\}/;
+function storeSelectionIn(src) {
+  const s = SELECTION.exec(src);
+  const n = STORE_NAME.exec(src);
+  return s && n ? { select: s[1], name: n[1] } : null;
+}
+
+test('the harness finds the selection the extractor wrote, in every darwin shape', () => {
+  for (const [shape, src, want] of [['2.1.332', DARWIN_332, { select: 'Io', name: 'OAe' }],
+    ['2.1.337', DARWIN_337, { select: 'or', name: 'YFe' }]]) {
+    const [out, applied] = ex.patchKeychainCapability(src);
+    assert.strictEqual(applied, true, shape);
+    assert.deepStrictEqual(storeSelectionIn(out), want, `${shape}: ${out}`);
+  }
+  assert.strictEqual(storeSelectionIn(LINUX_332), null, 'a linux selection is not one');
+});
+
+
 // The staged graph plus one ENTRY module of our own that imports the store chunk and drives
 // upstream's store exactly as login does (mutate: read strictly, then write) or reads it back.
 // Nothing else in the graph changes: the runner, the prelude and the patched chunk are the ones
@@ -274,13 +298,10 @@ function harness(staged) {
   const a = text.indexOf('JSON.parse(') + 'JSON.parse('.length;
   const b = text.indexOf(');\n', a);
   const doc = JSON.parse(JSON.parse(text.slice(a, b)));
-  const SEL = /function ([\w$]+)\(\)\{if\(([\w$]+)\)return \2;if\(!\(typeof globalThis\.__clodeKeychainUsable/;
-  const NAME = /function ([\w$]+)\(\)\{return \(typeof globalThis\.__clodeKeychainUsable[^?]*\?"keychain":"file"\}/;
-  const chunk = Object.keys(doc.sources).find((n) => SEL.test(doc.sources[n]));
+  const chunk = Object.keys(doc.sources).find((n) => storeSelectionIn(doc.sources[n]));
   if (!chunk) return null;
   const src = doc.sources[chunk];
-  const select = SEL.exec(src)[1];
-  const name = NAME.exec(src)[1];
+  const { select, name } = storeSelectionIn(src);
   const exported = /export\{([^}]*)\}/.exec(src)[1].split(',');
   assert.ok(exported.includes(select) && exported.includes(name), `the store chunk must export ${select} and ${name}`);
   const entry = '/clode-test/keychain-entry.js';
@@ -306,7 +327,18 @@ function setup(t) {
   const skip = providerSkipReason(staged, 'no resolvable Claude Code provider (CLODE_PROVIDER_BIN / CLODE_CLAUDE_BIN / provider store)');
   if (skip) { t.skip(skip); return null; }
   const cli = harness(staged);
-  if (!cli) { t.skip('the staged provider keeps no macOS keychain store (not a darwin carve), so there is no selection to steer'); return null; }
+  if (!cli) {
+    // A skip must be true: only a carve that never got the capability prelude (not a darwin carve) has no selection.
+    // A darwin carve whose rewritten selection this harness cannot read is the harness's bug, and fails.
+    const text = fs.readFileSync(staged.cli, 'utf8');
+    const a = text.indexOf('JSON.parse(') + 'JSON.parse('.length;
+    const { sources } = JSON.parse(JSON.parse(text.slice(a, text.indexOf(');\n', a))));
+    assert.ok(!Object.values(sources).some((src) => src.includes('globalThis.__clodeKeychainUsable')), 'the staged '
+      + 'carve\'s store chunk calls the keychain hook, so it is a darwin carve, but the harness found no rewritten '
+      + 'selection in it: storeSelectionIn() no longer reads what patchKeychainCapability writes');
+    t.skip('the staged provider keeps no macOS keychain store (not a darwin carve), so there is no selection to steer');
+    return null;
+  }
   t.after(() => fs.rmSync(staged.dir, { recursive: true, force: true }));
   return { tjs, cli, staged };
 }
