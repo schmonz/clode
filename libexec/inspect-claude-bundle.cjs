@@ -794,17 +794,29 @@ const ACCEPTED_MISSING_EXTERNALS = new Set([
   // `ObjC.import(...)`, which REQ_ANY no longer reads as an import at all.)
 ]);
 
-const ACCEPTED_STUBBED_BUN = new Set(['serve', 'listen', 'file', 'write', 'Terminal', 'Transpiler',
-  'YAML', 'stringWidth', 'stripANSI', 'semver',
-  // connect (TCP direct-dial), TOML (config parse): niche/feature-gated; stubbed
-  // in bun-shim with clear errors rather than left raw-undefined (API-gate pass).
-  'connect', 'TOML',
-  // build (NEW 2.1.247): bundles a plugin's hooks module. Upstream wraps it in a
-  // try/catch that yields `HooksError: cannot bundle the hooks module of <plugin>`, so a
-  // throwing stub degrades into upstream's own error path. Implementing it means
-  // shipping a JS bundler in a target that has neither esbuild nor Node — the same
-  // JS-plugin capability as vm.SourceTextModule, tracked together in BACKLOG.
-  'build']);
+// STUBS THE BUNDLE REACHES, EACH WITH ITS CALL-SITE COUNT AND WHAT THE STUB COSTS (2026-12-06). This was a blanket
+// Set: `file` sat in it beside `serve` and `Terminal`, so 2.1.337's four Bun.file sites (Linux IDE detection among
+// them) passed --strict, and the first word of it was a debug-log gate on CI's linux-x64-pty leg ("IDE process
+// detection failed: Bun.file not yet implemented", run 47721051216). Half the Set had also gone stale: stringWidth,
+// stripANSI, write and build were no longer stubs, or no longer read. Now each entry names how many `Bun.<member>`
+// reads inspect() counts in the carve (bun_api_real; the same on the darwin-arm64, linux-x64-musl and win32-x64
+// carves of 2.1.337) and what a call costs, and --strict fails when the count moves: a new call site of a stub is a
+// new review, never a pass. `conditional` marks a member that is a stub only when its package is absent from the
+// ext-dep closure.
+const ACCEPTED_STUBBED_BUN = new Map(Object.entries({
+  serve: { sites: 2, why: 'NOT niche, and a gap: `$.tool.register`\'s loopback MCP server (plugins that register tools, '
+    + 'e.g. the easel plugin) and the model gateway\'s listener. Both throw at start under quaude; BACKLOG names it' },
+  listen: { sites: 4, why: 'a gap: the sandbox agent-proxy (held port and its listener) and a loopback WebSocket '
+    + 'helper. The proxy\'s own catch logs "[agent-proxy] no port held"; BACKLOG names it' },
+  Terminal: { sites: 2, why: 'the bg pty host. Upstream checks for it ("Bun.Terminal unavailable (running under Node?)", '
+    + 'tengu_bg_pty_unavailable) and settles the task as crashed with that reason' },
+  Transpiler: { sites: 2, why: 'runtime TS for the REPL tool and a hooks loader; a parse failure is upstream\'s own '
+    + 'error path (ReplParseError). Shipping a transpiler in a node-free target is the vm.SourceTextModule question' },
+  connect: { sites: 1, why: 'the agent-proxy\'s direct-dial relay, behind Bun.listen above: unreachable while that is' },
+  TOML: { sites: 1, why: 'one config reader (Bun.TOML.parse of a file it then writes back); throws a clear error' },
+  YAML: { sites: 2, conditional: true, why: 'a stub only without the `yaml` package in deps/claude' },
+  semver: { sites: 6, conditional: true, why: 'a stub only without the `semver` package in deps/claude' },
+}));
 // SQL: accepted-missing (no SQL feature on the core path). ant: Bun.ant.getPeerUid
 // guarded (try/catch, null fallback). WebView: feature-detected via `"WebView" in
 // Bun` — must stay ABSENT so the guard skips it (adding it would flip the detect
@@ -876,9 +888,20 @@ const ACCEPTED_UNRECOGNIZED_BUN = new Set([
 ]);
 const ACCEPTED_BUN_MODULES = new Set(['bun:jsc']);
 
-function gateProblems(cov) {
+// `sites` is the carve's read count per Bun member (inspect()'s bun_api_real); given, an accepted stub whose count
+// moved is a finding, since a new call site of a throwing stub is exactly how Bun.file reached Linux IDE detection.
+function gateProblems(cov, sites) {
   let p = [];
   p = p.concat(cov.stubbed.filter((k) => !ACCEPTED_STUBBED_BUN.has(k)).map((k) => `Bun.${k} (stubbed)`));
+  if (sites) {
+    for (const k of cov.stubbed) {
+      const a = ACCEPTED_STUBBED_BUN.get(k);
+      if (a && sites[k] !== undefined && sites[k] !== a.sites) {
+        p.push(`Bun.${k} (stubbed; the carve reads it ${sites[k]} time(s), ACCEPTED_STUBBED_BUN reviewed ${a.sites}: `
+          + 're-review the call sites, then implement it or update the count and its reason)');
+      }
+    }
+  }
   p = p.concat(cov.missing.filter((k) => !ACCEPTED_MISSING_BUN.has(k)).map((k) => `Bun.${k} (missing)`));
   // UNRECOGNIZED USED TO BE SILENT, AND THAT IS HOW 2.1.278 SHIPPED A DEAD TUI.
   // This bucket is "a Bun.<member> the bundle references that KNOWN_BUN has never
@@ -1162,7 +1185,7 @@ function main() {
   }
 
   if (strict && cov !== null) {
-    const problems = gateProblems(cov);
+    const problems = gateProblems(cov, r.bun_api_real);
     if (problems.length) {
       process.stderr.write('UNREVIEWED upstream needs (stub/implement in bun-shim, or add to '
         + 'the ACCEPTED_* lists after review):\n');

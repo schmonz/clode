@@ -418,7 +418,7 @@ test('gate_problems returns unreviewed items', () => {
   assert.strictEqual(problems.length, 3);
 
   const covClean = {
-    stubbed: [...ins.ACCEPTED_STUBBED_BUN],
+    stubbed: [...ins.ACCEPTED_STUBBED_BUN.keys()],
     missing: [...ins.ACCEPTED_MISSING_BUN],
     unrecognized: [...ins.ACCEPTED_UNRECOGNIZED_BUN],
     bun_modules_unhandled: [...ins.ACCEPTED_BUN_MODULES],
@@ -427,27 +427,11 @@ test('gate_problems returns unreviewed items', () => {
   assert.deepStrictEqual(ins.gateProblems(covClean), []);
 });
 
-// e2e: pick the highest pure-semver build/<ver>/cli.cjs; fall back to versioned install.
-function newestBuildBundle() {
-  const buildDir = path.join(ROOT, 'build');
-  let best = null;
-  let bestKey = [-1, -1, -1];
-  let entries = [];
-  try { entries = fs.readdirSync(buildDir); } catch (_) { return null; }
-  for (const ver of entries) {
-    const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(ver);
-    if (!m) continue;
-    const cli = path.join(buildDir, ver, 'cli.cjs');
-    if (!fs.existsSync(cli)) continue;
-    const key = [Number(m[1]), Number(m[2]), Number(m[3])];
-    if (key[0] > bestKey[0] || (key[0] === bestKey[0] && (key[1] > bestKey[1]
-      || (key[1] === bestKey[1] && key[2] > bestKey[2])))) {
-      best = cli; bestKey = key;
-    }
-  }
-  return best;
-}
-const STRICT_BIN = newestBuildBundle() || BIN;
+// The PINNED provider's carve (staged as the oracles stage it), never "the newest build/<ver>/cli.cjs": that was
+// whatever this box last built, so the gate judged a stale bundle on a dev box and nothing at all on a clean one
+// (dev-box state hides bugs). The carve, not the binary: the binary also holds Bun's own runtime JS.
+const STRICT_BIN = BIN;
+const strictCarve = () => require('./oracle-models.cjs').stageCli(STRICT_BIN).cli;
 
 // node:test renders `{ skip: <boolean> }` as a bare "# SKIP" with no reason — a skip
 // that cannot tell you what it wanted is indistinguishable from one that is hiding
@@ -495,14 +479,13 @@ test('coverage report runs and is machine-readable',
 // Skipping with the reason spelled out, per the user's call (2026-09-02), rather than
 // landing red -- and the umbrella now cannot close until this and every other skip is
 // understood and un-skipped where possible. See BACKLOG.md.
-const STRICT_DEFERRED = 'DEFERRED (BACKLOG.md, "31 unreviewed Bun APIs"): --strict exits 1 '
-  + 'with 31 unreviewed upstream needs against current bundles. Reproduce: '
-  + 'node libexec/inspect-claude-bundle.cjs "$(node -e \'console.log(require("./test/provider-resolve.cjs").providerBin())\')" '
-  + '--shim libexec/bun-shim.cjs --node "$(command -v node)" --strict';
 
-test('strict gate clean on known-good bundle',
-  { skip: STRICT_DEFERRED }, () => {
-    const rJson = spawnSync(NODE, [SCRIPT, STRICT_BIN, '--shim', SHIM, '--node', NODE, '--json'],
+// Un-deferred 2026-12-06: it had been skipped since 2026-09-02 for "31 unreviewed Bun APIs", long after --strict
+// went clean (CI's API-surface gate runs it on every push), so the host-module invariant below went unjudged.
+test('strict gate clean on the pinned provider',
+  { skip: (STRICT_BIN ? false : skipReason()) }, () => {
+    const carve = strictCarve();
+    const rJson = spawnSync(NODE, [SCRIPT, carve, '--shim', SHIM, '--node', NODE, '--json'],
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     assert.strictEqual(rJson.status, 0, rJson.stderr);
     const cov = JSON.parse(rJson.stdout).coverage || {};
@@ -526,7 +509,7 @@ test('strict gate clean on known-good bundle',
       assert.ok(stubbed.has(m), `${m} is required by this bundle but not classified host-stub`);
     }
 
-    const rStrict = spawnSync(NODE, [SCRIPT, STRICT_BIN, '--shim', SHIM, '--node', NODE, '--strict'],
+    const rStrict = spawnSync(NODE, [SCRIPT, carve, '--shim', SHIM, '--node', NODE, '--strict'],
       { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     assert.strictEqual(rStrict.status, 0,
       `--strict exited ${rStrict.status}; unreviewed items:\n${rStrict.stderr}`);
@@ -539,3 +522,18 @@ test('strict without shim is an error, not a silent pass',
     assert.notStrictEqual(r.status, 0, '--strict without --shim must not exit 0');
     assert.ok((r.stderr + r.stdout).toLowerCase().includes('shim'));
   });
+
+test('an accepted stub whose call-site count moved fails --strict; the reviewed count passes (Bun.file, 2.1.337)', () => {
+  const cov = { stubbed: ['serve'], missing: [], unrecognized: [], bun_modules_unhandled: [], modules_missing: [] };
+  const reviewed = ins.ACCEPTED_STUBBED_BUN.get('serve').sites;
+  assert.deepStrictEqual(ins.gateProblems(cov, { serve: reviewed }), []);
+  assert.ok(ins.gateProblems(cov, { serve: reviewed + 1 }).some((x) => x.startsWith('Bun.serve (stubbed; the carve reads it')));
+});
+
+test('every ACCEPTED_STUBBED_BUN member is a stub in the bun-shim (or a conditional one), with its reason', () => {
+  const B = require('../libexec/bun-shim.cjs');
+  for (const [k, a] of ins.ACCEPTED_STUBBED_BUN) {
+    assert.ok(typeof a.why === 'string' && a.why.length > 20 && Number.isInteger(a.sites) && a.sites > 0, k);
+    if (!a.conditional) assert.strictEqual(B[k] && B[k].__bunShimStub, true, `Bun.${k} is accepted as a stub but the shim implements it: drop it`);
+  }
+});

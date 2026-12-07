@@ -985,10 +985,87 @@ function _bunRefuse(entry, opts) {
   }
 }
 
+// --- file: Bun.file(pathOrFd), the read side and a spawn target ----------------------------------------------------
+// 2.1.337 reaches it at four sites: Linux IDE detection reads /proc/<pid>/cmdline with .slice(0, n).arrayBuffer() once
+// fs.statfs('/proc') says procfs (so a statfs that answers turned the old stub into "IDE process detection failed" on
+// every Linux turn, CI 47721051216); the Windows sandbox and a frame reader read an fd with .stream(); and the bg
+// pty host is spawned with stderr = Bun.file(<breadcrumb path>). Each answer below is native's, measured with the
+// preload oracle (test/bun-file.test.cjs keeps the rows): a slice reads [start, end) and stops at EOF, so /proc's
+// size-0 files read whole; a negative bound is 0 (native: slice(-6, -1) of a 12-byte file is ""); a missing path
+// rejects (or, for stream(), throws at getReader()) with node's ENOENT open error; an fd is read from and left open; size is
+// the stat size or 0. `type` (a MIME table) is not provided: no call site reads it.
+class BunFile {
+  constructor(src, start = 0, end = Infinity) { this._src = src; this._start = start; this._end = end; }
+  get name() { return typeof this._src === 'number' ? null : String(this._src); }
+  get size() {
+    if (this._end !== Infinity) return Math.max(0, this._end - this._start);
+    try { return Math.max(0, (typeof this._src === 'number' ? fs.fstatSync(this._src) : fs.statSync(this._src)).size - this._start); } catch (_) { return 0; }
+  }
+  slice(a, b) {
+    const clamp = (x) => (x === undefined ? undefined : Math.max(0, Math.trunc(Number(x)) || 0));
+    const s = this._start + (clamp(a) || 0);
+    const e = clamp(b) === undefined ? this._end : Math.min(this._end, this._start + clamp(b));
+    return new BunFile(this._src, s, Math.max(s, e));
+  }
+  _open() { return typeof this._src === 'number' ? { fd: this._src, own: false } : { fd: fs.openSync(String(this._src), 'r'), own: true }; }
+  _readAll() {
+    const { fd, own } = this._open();
+    try {
+      const parts = []; let pos = this._start; const chunk = Buffer.alloc(65536);
+      while (pos < this._end) {
+        const want = Math.min(chunk.length, this._end - pos);
+        const n = fs.readSync(fd, chunk, 0, want, typeof this._src === 'number' && this._start === 0 && this._end === Infinity ? null : pos);
+        if (n <= 0) break;
+        parts.push(Buffer.from(chunk.subarray(0, n))); pos += n;
+      }
+      return Buffer.concat(parts);
+    } finally { if (own) fs.closeSync(fd); }
+  }
+  async bytes() { const b = this._readAll(); return new Uint8Array(b.buffer, b.byteOffset, b.byteLength); }
+  async arrayBuffer() { const b = this._readAll(); return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength); }
+  async text() { return this._readAll().toString('utf8'); }
+  async json() { return JSON.parse(this._readAll().toString('utf8')); }
+  async exists() { if (typeof this._src === 'number') return true; try { fs.statSync(String(this._src)); return true; } catch (_) { return false; } }
+  // The file opens at getReader() (native: stream() of a missing path returns; its getReader() throws ENOENT).
+  stream() {
+    const self = this;
+    let fd, own, opened = false, closed = false;
+    const open = () => { if (!opened) { ({ fd, own } = self._open()); opened = true; } };
+    const byPos = !(typeof this._src === 'number' && this._start === 0 && this._end === Infinity);
+    let pos = this._start;
+    const end = this._end;
+    const close = () => { if (opened && !closed) { closed = true; if (own) try { fs.closeSync(fd); } catch (_) { /* already gone */ } } };
+    const rs = new ReadableStream({
+      pull(c) {
+        open();
+        return new Promise((resolve) => {
+          const want = Math.min(65536, end - pos);
+          if (want <= 0) { close(); c.close(); resolve(); return; }
+          fs.read(fd, Buffer.alloc(want), 0, want, byPos ? pos : null, (err, n, buf) => {
+            if (err) { close(); c.error(err); }
+            else if (n === 0) { close(); c.close(); }
+            else { pos += n; c.enqueue(new Uint8Array(buf.buffer, buf.byteOffset, n)); }
+            resolve();
+          });
+        });
+      },
+      cancel() { close(); },
+    }, { highWaterMark: 0 });
+    const getReader = rs.getReader;
+    rs.getReader = function (...a) { open(); return getReader.apply(this, a); };
+    return rs;
+  }
+}
+function file(src) {
+  if (src instanceof URL) src = require('url').fileURLToPath(src);
+  if (typeof src !== 'number' && typeof src !== 'string') throw new TypeError('Expected a path, file descriptor or URL');
+  return new BunFile(src);
+}
+
 // Bun's stdio values -> child_process's, for slot i (0 stdin, 1 stdout, 2 stderr). Bun: 'pipe' | 'inherit' | 'ignore' |
-// null (ignore) | a file descriptor number; stdin also takes the bytes to feed it (a TypedArray, ArrayBuffer, Blob,
-// Response, Request or ReadableStream). Undefined is the slot's default. Anything else is Bun's TypeError, or, for
-// what Bun takes and this shim cannot (Bun.file targets: Bun.file is not provided), a refusal by name.
+// null (ignore) | a file descriptor number | a Bun.file; stdin also takes the bytes to feed it (a TypedArray,
+// ArrayBuffer, Blob, Response, Request or ReadableStream). Undefined is the slot's default. Anything else is Bun's
+// TypeError.
 function _bunStdio(entry, v, i, dflt) {
   if (v === undefined) v = dflt;
   if (v === null) return { node: 'ignore' };
@@ -998,16 +1075,36 @@ function _bunStdio(entry, v, i, dflt) {
     if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer) return { node: 'pipe', feed: v };
     if (typeof v.arrayBuffer === 'function' || typeof v.getReader === 'function') return { node: 'pipe', feed: v };
   }
-  if (typeof v === 'object') throw _bunOptionError(entry, ['stdin', 'stdout', 'stderr'][i] || 'stdio', 'a Bun.file target: Bun.file is not provided here');
+  // A Bun.file target: native opens a path for writing WITHOUT truncating (O_WRONLY|O_CREAT, 0666 & ~umask: measured,
+  // 2.1.337 — the bytes past what the child writes stay), or for reading as stdin; an fd is handed over as is.
+  if (v instanceof BunFile) {
+    if (typeof v._src === 'number') return { node: v._src };
+    const flags = i === 0 ? fs.constants.O_RDONLY : (fs.constants.O_WRONLY | fs.constants.O_CREAT);
+    return { node: fs.openSync(String(v._src), flags, 0o666), opened: true };
+  }
   throw new TypeError("stdio must be an array of 'inherit', 'pipe', 'ignore', Bun.file(pathOrFd), number, or null");
 }
-function _bunStdioAll(entry, opts, defaults) {
-  if (Array.isArray(opts.stdio)) {
-    if (opts.stdio.length > 3) throw _bunOptionError(entry, 'stdio', 'only stdin, stdout and stderr are wired; extra descriptors are not');
-    return [0, 1, 2].map((i) => _bunStdio(entry, opts.stdio[i], i, defaults[i]));
+// A Bun.file target that cannot be opened fails the spawn as native's does: `ENOENT: no such file or directory,
+// posix_spawn '<exe>'`, code/errno/syscall set (measured, 2.1.337; upstream's bg pty host reads the code).
+function _bunStdioAll(entry, opts, defaults, exe) {
+  const slots = Array.isArray(opts.stdio) ? opts.stdio : [opts.stdin, opts.stdout, opts.stderr];
+  if (Array.isArray(opts.stdio) && opts.stdio.length > 3) throw _bunOptionError(entry, 'stdio', 'only stdin, stdout and stderr are wired; extra descriptors are not');
+  const out = [];
+  try {
+    for (const i of [0, 1, 2]) out.push(_bunStdio(entry, slots[i], i, defaults[i]));
+  } catch (e) {
+    _bunStdioClose(out);
+    if (e && typeof e.code === 'string' && e.syscall === 'open') {
+      const err = new Error(`${e.code}: ${String(e.message).replace(/^[A-Z]+: /, '').replace(/, open .*$/, '')}, posix_spawn '${exe}'`);
+      Object.assign(err, { code: e.code, errno: e.errno, syscall: 'posix_spawn', path: exe });
+      throw err;
+    }
+    throw e;
   }
-  return [_bunStdio(entry, opts.stdin, 0, defaults[0]), _bunStdio(entry, opts.stdout, 1, defaults[1]), _bunStdio(entry, opts.stderr, 2, defaults[2])];
+  return out;
 }
+// The parent's copy of an fd it opened for a Bun.file target, closed once the child has it (or the spawn failed).
+function _bunStdioClose(stdio) { for (const x of stdio) if (x && x.opened) try { fs.closeSync(x.node); } catch (_) { /* gone */ } }
 async function _bunFeedBytes(feed) {
   if (ArrayBuffer.isView(feed)) return Buffer.from(feed.buffer, feed.byteOffset, feed.byteLength);
   if (feed instanceof ArrayBuffer) return Buffer.from(new Uint8Array(feed));
@@ -1028,9 +1125,9 @@ function spawn(cmdOrOpts, maybeOpts){
   else { opts = cmdOrOpts||{}; cmd = opts.cmd; }
   _bunRefuse('Bun.spawn', opts);
   // Bun's defaults: stdin ignored, stdout piped, stderr inherited (measured, native 2.1.330)
-  const stdio = _bunStdioAll('Bun.spawn', opts, ['ignore', 'pipe', 'inherit']);
+  const stdio = _bunStdioAll('Bun.spawn', opts, ['ignore', 'pipe', 'inherit'], cmd && cmd[0]);
   // an already-aborted signal: Bun throws the AbortError and starts nothing
-  if (opts.signal && opts.signal.aborted) throw _bunAbortError();
+  if (opts.signal && opts.signal.aborted) { _bunStdioClose(stdio); throw _bunAbortError(); }
   const exe = cmd[0];
   // rg is never looked up: cp.spawn (wrapped above) answers it with quaude's rg, whether
   // or not the host has one.
@@ -1048,6 +1145,7 @@ function spawn(cmdOrOpts, maybeOpts){
   if (isRg) {
     // answered by quaude's rg, below; nothing to find
   } else if (exe && !which(exe, { PATH: env.PATH, PATHEXT: env.PATHEXT })) {
+    _bunStdioClose(stdio);
     throw new Error(_pathLookup.isPathed(exe, process.platform)
       ? `Executable not found: "${exe}"` : `Executable not found in $PATH: "${exe}"`);
   }
@@ -1055,7 +1153,8 @@ function spawn(cmdOrOpts, maybeOpts){
   for (const k of ['argv0', 'detached', 'uid', 'gid', 'timeout', 'killSignal', 'signal', 'windowsHide', 'windowsVerbatimArguments']) {
     if (opts[k] !== undefined && opts[k] !== null) spawnOpts[k] = opts[k];
   }
-  const child = cp.spawn(exe, cmd.slice(1), spawnOpts);
+  let child;
+  try { child = cp.spawn(exe, cmd.slice(1), spawnOpts); } finally { _bunStdioClose(stdio); }
   child.on('error', () => {});   // a failure reaches the caller through exited; an abort is its AbortError, already handled
   if (stdio[0].feed !== undefined && child.stdin) {
     _bunFeedBytes(stdio[0].feed).then((b) => child.stdin.end(b), () => child.stdin.end());
@@ -1091,13 +1190,13 @@ spawn.sync = function(cmdOrOpts, maybeOpts){
   if (Array.isArray(cmdOrOpts)) { cmd = cmdOrOpts; opts = maybeOpts || {}; }
   else { opts = cmdOrOpts || {}; cmd = opts.cmd; }
   _bunRefuse('Bun.spawnSync', opts);
-  const stdio = _bunStdioAll('Bun.spawnSync', opts, ['ignore', 'pipe', 'pipe']);
+  const stdio = _bunStdioAll('Bun.spawnSync', opts, ['ignore', 'pipe', 'pipe'], cmd && cmd[0]);
   let input;
   if (stdio[0].feed !== undefined) {
     const f = stdio[0].feed;
     if (ArrayBuffer.isView(f)) input = Buffer.from(f.buffer, f.byteOffset, f.byteLength);
     else if (f instanceof ArrayBuffer) input = Buffer.from(new Uint8Array(f));
-    else throw _bunOptionError('Bun.spawnSync', 'stdin', 'a Blob/Response/stream cannot be read synchronously here; pass its bytes');
+    else { _bunStdioClose(stdio); throw _bunOptionError('Bun.spawnSync', 'stdin', 'a Blob/Response/stream cannot be read synchronously here; pass its bytes'); }
   }
   if (stdio[0].node === 'pipe' && input === undefined) stdio[0].node = 'ignore';   // nothing to write: Bun gives EOF
   const o = { encoding: 'buffer', stdio: stdio.map((x) => x.node), maxBuffer: Infinity };
@@ -1105,7 +1204,8 @@ spawn.sync = function(cmdOrOpts, maybeOpts){
   for (const k of ['cwd', 'env', 'argv0', 'timeout', 'killSignal', 'windowsHide', 'windowsVerbatimArguments']) {
     if (opts[k] !== undefined && opts[k] !== null) o[k] = opts[k];
   }
-  const r = cp.spawnSync(cmd[0], cmd.slice(1), o);
+  let r;
+  try { r = cp.spawnSync(cmd[0], cmd.slice(1), o); } finally { _bunStdioClose(stdio); }
   const out = {
     exitCode: r.signal ? null : (r.status ?? (r.error ? 1 : 0)),
     stdout: stdio[1].node === 'pipe' ? (r.stdout || Buffer.alloc(0)) : undefined,
@@ -1765,7 +1865,7 @@ const Bun = {
     { __bunShimStub: true }),
   listen: TODO('listen'),            // net.createServer wrapper
   serve: TODO('serve'),
-  file: TODO('file'),
+  file,
   write: TODO('write'),
   // connect: Bun's TCP client (the "direct_dial" MCP-over-TCP transport). Niche,
   // feature-gated (not on the core path). Stub with a CLEAR error rather than
