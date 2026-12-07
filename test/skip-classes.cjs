@@ -83,14 +83,6 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
-    name: 'skip-without-reason',
-    kind: 'gap',
-    match: /^$/,
-    why: 'a skip that states no reason (test/ccache-ci.test.cjs on ubuntu, CI run 47773762552); its comment says the '
-      + 'ubuntu and macos rows run it for real',
-    until: GAP_REVIEW,
-  },
-  {
     name: 'deferred',
     kind: 'gap',
     match: /^DEFERRED\b/,

@@ -39,9 +39,11 @@ test('findTool returns the override when it is executable', () => {
 // node:path (posix), so `<posix tmpdir>\\rg.exe` names nothing there: only a real Windows filesystem can answer.
 // The win32 rules themselves are driven host-independently below and in test/path-lookup.test.cjs.
 const FORCED_WIN32_REAL_FS = 'needs a real Windows filesystem (the forced-win32 pass flips process.platform only)';
+const POSIX_BARE_EXE = process.platform === 'win32'
+  && 'POSIX-only: a bare extension-less executable; the PATHEXT twin below is this row on Windows';
 
 test('findTool ignores a non-executable override and walks PATH',
-  { skip: process.platform === 'win32' }, () => {
+  { skip: POSIX_BARE_EXE }, () => {
   const dir = tmpdir();
   const bad = path.join(dir, 'notexec'); // never created -> not executable
   const bindir = path.join(dir, 'bin');
@@ -62,7 +64,7 @@ test('findTool on win32 ignores a non-executable override and walks PATH (PATHEX
 });
 
 test('findTool walks PATH in order and finds the first match',
-  { skip: process.platform === 'win32' }, () => {
+  { skip: POSIX_BARE_EXE }, () => {
   const dir = tmpdir();
   const d1 = path.join(dir, 'a');
   const d2 = path.join(dir, 'b');

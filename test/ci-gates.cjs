@@ -667,6 +667,14 @@ function checkSkippedEverywhere({ records, classes = require('./skip-classes.cjs
     }
   }
   const findings = [];
+  // A skip that states no reason (`skip: true`, or a boolean precondition) is a finding in ANY job, not only where it
+  // skips everywhere: the job's log says "# SKIP" and nothing else, so nobody reading it can tell an absent tool from a
+  // forgotten decision (test/ccache-ci.test.cjs's seven and clode-hosttools' two on windows, until 2026-12-07). Pass the reason as a string.
+  for (const t of tests.values()) {
+    for (const [job, reason] of t.skips) {
+      if (reason === '') findings.push(`REASONLESS: ${t.file}: test "${t.name}" skipped in ${job} with no reason: pass skip a string`);
+    }
+  }
   const hits = new Map(classes.map((c) => [c.name, 0]));
   let everywhere = 0;
   for (const t of tests.values()) {

@@ -415,8 +415,8 @@ test('a leg CI gave no ccache SAYS so to the build, rather than hoping the image
 // max size and zeroes the counters.
 const NO_SH = process.platform === 'win32'
   && 'windows: scripts/ci-ccache.sh is POSIX sh and no Windows leg runs it — the MSVC legs '
-  + 'are the ones ccache-launcher.cjs declines outright. The ubuntu and macos rows of the '
-  + 'suite matrix run these for real on every push.';
+  + 'are the ones ccache-launcher.cjs declines outright. The ubuntu row of the suite matrix '
+  + 'runs these for real on every push.';
 // Options merge, so a case can add its own precondition (`!HAVE_CCACHE`) without losing
 // the platform one, and NO_SH's reason is written once rather than per case.
 const shTest = (name, a, b) => {
@@ -424,7 +424,11 @@ const shTest = (name, a, b) => {
   return test(name, { ...opts, skip: NO_SH || opts.skip }, fn);
 };
 
+// A string, not a boolean: `skip: true` reports an EMPTY reason, which gates-ran-in-ci's skipped-everywhere cannot
+// classify (until 2026-12-07 these seven skipped reasonless in every job: the ubuntu suite row had no ccache; it installs it
+// now, beside ugrep and bfs).
 const HAVE_CCACHE = spawnSync('sh', ['-c', 'command -v ccache'], { encoding: 'utf8' }).status === 0;
+const NO_CCACHE = !HAVE_CCACHE && 'ccache is not installed on this host';
 
 function run(args, env = {}) {
   return spawnSync('sh', [SCRIPT, ...args], {
@@ -448,7 +452,7 @@ shTest('an unknown subcommand fails loudly rather than doing nothing', () => {
   assert.match(r.stderr, /usage: scripts\/ci-ccache\.sh provide\|report/);
 });
 
-shTest('provide is idempotent and announces the directory it will warm', { skip: !HAVE_CCACHE }, () => {
+shTest('provide is idempotent and announces the directory it will warm', { skip: NO_CCACHE }, () => {
   const dir = tmp();
   for (const pass of [1, 2]) {
     const r = run(['provide', 'unit'], { CCACHE_DIR: dir });
@@ -458,7 +462,7 @@ shTest('provide is idempotent and announces the directory it will warm', { skip:
   assert.ok(fs.existsSync(dir), 'provide must create the directory actions/cache will save');
 });
 
-shTest('report prints ONE greppable line a human can scan 42 legs of', { skip: !HAVE_CCACHE }, () => {
+shTest('report prints ONE greppable line a human can scan 42 legs of', { skip: NO_CCACHE }, () => {
   const dir = tmp();
   assert.strictEqual(run(['provide', 'unit'], { CCACHE_DIR: dir }).status, 0);
   const r = run(['report', 'linux-x64-glibc'], { CCACHE_DIR: dir });
@@ -468,7 +472,7 @@ shTest('report prints ONE greppable line a human can scan 42 legs of', { skip: !
 });
 
 shTest('report distinguishes "nothing went through the launcher" from "it missed"',
-  { skip: !HAVE_CCACHE }, () => {
+  { skip: NO_CCACHE }, () => {
     const dir = tmp();
     assert.strictEqual(run(['provide', 'unit'], { CCACHE_DIR: dir }).status, 0);
     // Zeroed counters, no compiler ever launched: the state a leg is in when ccache was
@@ -518,7 +522,7 @@ function fakeCurl(dir, body) {
 }
 
 shTest('report degrades to "usage unknown" with no token, rather than guessing or failing',
-  { skip: !HAVE_CCACHE }, () => {
+  { skip: NO_CCACHE }, () => {
     const dir = tmp();
     assert.strictEqual(run(['provide', 'unit'], { CCACHE_DIR: dir }).status, 0);
     const r = run(['report', 'unit'],
@@ -528,7 +532,7 @@ shTest('report degrades to "usage unknown" with no token, rather than guessing o
   });
 
 shTest('report prints repo cache usage alongside the verdict, when it can ask',
-  { skip: !HAVE_CCACHE }, () => {
+  { skip: NO_CCACHE }, () => {
     const dir = tmp();
     const binDir = fakeCurl(tmp(), JSON.stringify({
       full_name: 'schmonz/clode', active_caches_size_in_bytes: 1000000, active_caches_count: 3,
@@ -544,7 +548,7 @@ shTest('report prints repo cache usage alongside the verdict, when it can ask',
   });
 
 shTest('VERDICT=ALL-MISS names eviction as the likely cause ONLY when usage backs it up',
-  { skip: !HAVE_CCACHE }, () => {
+  { skip: NO_CCACHE }, () => {
     const dir = tmp();
     // Same 77.7%-of-budget occupancy the real incident measured (7,770,191,495 of
     // 10,000,000,000) -- the exact evidence this line is allowed to reason from.
@@ -575,7 +579,7 @@ shTest('VERDICT=ALL-MISS names eviction as the likely cause ONLY when usage back
 // PROOF the eviction note is not printed unconditionally: a HIT at the same occupancy
 // must not carry it -- otherwise the note would be decoration, not evidence-gated.
 shTest('PROOF: the eviction note is gated on VERDICT=ALL-MISS, not printed for a HIT',
-  { skip: !HAVE_CCACHE }, () => {
+  { skip: NO_CCACHE }, () => {
     const dir = tmp();
     const binDir = fakeCurl(tmp(), JSON.stringify({
       full_name: 'schmonz/clode', active_caches_size_in_bytes: 7770191495, active_caches_count: 34,

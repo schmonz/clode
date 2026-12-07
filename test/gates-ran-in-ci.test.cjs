@@ -208,6 +208,15 @@ test('skipped-everywhere: a test one job ran is judged there; one no job ran nee
   assert.match(todo.findings.join('\n'), /test "t" .* matches no class in test\/skip-classes\.cjs: ""/);
 });
 
+test('skipped-everywhere: a skip with no reason is a finding in any job, even one another job runs', () => {
+  // test/ccache-ci.test.cjs's `skip: !HAVE_CCACHE` (until 2026-12-07): "# SKIP" and nothing else in the log.
+  const r = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { skip: '' })], b: [rec('t'), rec('x', { skip: 'no engine' }), rec('y', { skip: 'opt-in' })] }));
+  assert.deepStrictEqual(r.findings, ['REASONLESS: test/a.test.cjs: test "t" skipped in a with no reason: pass skip a string']);
+  // CONTROL: the same skip with a reason is no finding
+  const c = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { skip: 'no ccache' })], b: [rec('t'), rec('x', { skip: 'no engine' }), rec('y', { skip: 'opt-in' })] }));
+  assert.deepStrictEqual(c.findings, []);
+});
+
 test('skipped-everywhere: a class past its date is a finding, and so is a class that matches nothing (its gap closed)', () => {
   const recs = { a: [rec('t', { skip: 'no engine' })] };
   const late = G.checkSkippedEverywhere({ ...fxSkips(recs), today: '2027-01-01' });
