@@ -192,6 +192,10 @@ if (!process.env.CLODE_PROVIDER_BIN) {
   if (p) {
     process.env.CLODE_PROVIDER_BIN = p;
     console.error(`run: provider ${p}`);
+    // The native oracle is the same pinned binary. Left to scripts/lib/native-oracle.cjs's fallback it was whatever
+    // `claude` PATH found (here ~/.local/bin/claude, 2.1.332, on 2026-12-07), so every "native still answers as
+    // recorded" row checked a version CI never runs.
+    if (!process.env.CLODE_NATIVE_ORACLE) process.env.CLODE_NATIVE_ORACLE = p;
   } else {
     console.error(`run: no Claude provider resolved — ${skipReason()}`);
   }

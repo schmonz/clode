@@ -56,7 +56,23 @@ CI's own image, node:24.22.3-alpine, on ultimate-hat's docker, with CI's tjs-lin
 10. **Linux was left to CI.** scripts/linux-oracle.sh runs CI's node-shim-oracle file set (read from ci.yml's own
    FILES lines) in CI's image with a CI run's musl engine on ultimate-hat's docker, `--dump` for the linux freeze.
    Measured: 523 pass, 0 fail, engine of CI run 47742324164 (2026-12-06). Run it before pushing shim or pin work.
+11. **A skip was red only in CI.** CI 47742324164's gates-ran-in-ci was DARK on two keychain rows that skipped in
+   node-shim-oracle-darwin as "not a darwin carve", on the darwin carve 4ad367c7 had patched: the harness's own
+   reading of the selection still required 2.1.332's override. Here they had passed, because a bare `node --test`
+   resolves ~/.local/bin/claude (2.1.332) and the full suite counts a skip without judging it. Fixed as classes: the
+   harness reads the selection through one helper held to the extractor's rewrite of every darwin shape, and its skip
+   asserts its own reason; scripts/judge-gates.cjs runs the aggregator's checkRan for one job on local records,
+   which scripts/darwin-oracle.sh (new: that job's file set, pinned minimised provider, CI's engine) and
+   linux-oracle.sh both end with. Validated on CI's own records: the same two DARK rows. Running it found the
+   same class twice more: test/zlib-axios-oracle.test.cjs looked for axios only in test/node_modules, so every
+   full suite skipped it unjudged (it now resolves the harness run.mjs installs), and the script itself had skipped
+   the job's harness preflight.
+
+Measured: scripts/darwin-oracle.sh, engine of CI run 47742324164: 498 pass, 0 fail, 3 skipped, no DARK (2026-12-07)
+
 LEFT:
+- test/node-shim-differential.test.cjs leaves mode-000 scratch directories (scratch-ours/case-*/dir) its own cleanup
+  cannot remove: under a plain TMPDIR they outlive the run (seen 2026-12-07 through scripts/darwin-oracle.sh).
 - `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it. With the
   in-engine zstd decoder (latent-capabilities sequence), not before.
 - Bun.version is hand-written (1.4.0, revision zeros); native's is 1.4.6 (1ed812db0), and the binary says so

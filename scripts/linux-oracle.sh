@@ -3,6 +3,8 @@
 # cannot drift), in its own image (node:<.tool-versions>-alpine, musl), with CI's own engine (the tjs-linux-x64-musl
 # artifact of a CI run) and the pinned linux-x64-musl provider, on a docker host.
 #
+# Then scripts/judge-gates.cjs judges the records as gates-ran-in-ci will (a reported skip is red there).
+#
 # WHY (2026-12-06). At the 2.1.337 bump, linux was left to CI ("the fix is portable; CI's linux oracle judges it")
 # because measuring it needed a container. CI's node-shim-oracle went red, and what it found led to three classes
 # (BACKLOG, "The pin bump to 2.1.337", items 6-9). Run this before pushing anything that touches the shim or the pin.
@@ -66,7 +68,10 @@ mkdir -p /w && cd /w && tar xzf /src.tgz
 chmod +x /tjs
 npm ci --prefix deps/claude >/dev/null 2>&1
 mkdir -p /prov && cd /prov && npm pack @anthropic-ai/claude-code-linux-x64-musl@$PIN >/dev/null 2>&1 && tar xzf ./*.tgz && cd /w
-export CLODE_TJS=/tjs CLODE_PROVIDER_BIN=/prov/package/claude
+# As the job: the provider minimised (scripts/stage-provider.mjs's make-min-provider), and the pinned binary as the
+# native oracle (the job's `npm i -g` puts it on PATH; this names it instead).
+node scripts/make-min-provider.cjs /prov/package/claude /prov/provider-min >/dev/null
+export CLODE_TJS=/tjs CLODE_PROVIDER_BIN=/prov/provider-min CLODE_NATIVE_ORACLE=/prov/package/claude
 node -e '
 const path = require("path"); const { extractIfNeeded } = require("./libexec/clode-extract.cjs");
 const { clodeCacheDir } = require("./libexec/clode-paths.cjs");
@@ -74,7 +79,8 @@ extractIfNeeded({ bin: process.env.CLODE_PROVIDER_BIN, cacheDir: path.join(clode
 $FILELINES
 FILES="\$FILES $EXTRA"
 set +e
-CLODE_SHIM_DIFF_DUMP=/w/dump.json node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 --test-reporter=tap \$FILES > /w/oracle.log 2>&1
+CLODE_SHIM_DIFF_DUMP=/w/dump.json node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 --test-reporter=tap \\
+  --test-reporter-destination=stdout --test-reporter=./test/cell-reporter.mjs --test-reporter-destination=/w/records.jsonl \$FILES > /w/oracle.log 2>&1
 echo "rc=\$?" >> /w/oracle.log
 EOF
 
@@ -82,10 +88,13 @@ C="linux-oracle-$$"
 R="/tmp/$C"
 ssh "$HOST" "mkdir -p $R"
 scp -q "$WORK/src.tgz" "$WORK/inside.sh" "$WORK/eng/tjs" "$HOST:$R/"
-ssh "$HOST" "zsh -lc 'docker run -d --name $C node:$NODEV-alpine sleep 7200 >/dev/null \
+# IPv6 on, as a GitHub container has it: musl then sorts localhost ::1 first, which
+# test/node-shim-connect-multiple.test.cjs needs (docker's default here gave 127.0.0.1 first, measured 2026-12-07).
+ssh "$HOST" "zsh -lc 'docker run -d --name $C --sysctl net.ipv6.conf.all.disable_ipv6=0 node:$NODEV-alpine sleep 7200 >/dev/null \
   && docker cp $R/src.tgz $C:/src.tgz && docker cp $R/tjs $C:/tjs && docker cp $R/inside.sh $C:/inside.sh \
-  && docker exec $C sh /inside.sh; docker cp $C:/w/oracle.log $R/oracle.log; docker cp $C:/w/dump.json $R/dump.json 2>/dev/null; docker rm -f $C >/dev/null'"
+  && docker exec $C sh /inside.sh; docker cp $C:/w/oracle.log $R/oracle.log; docker cp $C:/w/records.jsonl $R/records.jsonl 2>/dev/null; docker cp $C:/w/dump.json $R/dump.json 2>/dev/null; docker rm -f $C >/dev/null'"
 scp -q "$HOST:$R/oracle.log" "$WORK/oracle.log"
+scp -q "$HOST:$R/records.jsonl" "$WORK/records.jsonl" || : > "$WORK/records.jsonl"
 [ -z "$DUMP" ] || scp -q "$HOST:$R/dump.json" "$DUMP"
 ssh "$HOST" "rm -rf $R"
 
@@ -93,4 +102,7 @@ LOG=${TMPDIR:-/tmp}/linux-oracle.log
 cp "$WORK/oracle.log" "$LOG"
 grep -E '^# (pass|fail|skip)|^not ok' "$LOG" || true
 echo "linux-oracle: full log $LOG"
-tail -1 "$LOG" | grep -qx 'rc=0'
+# gates-ran-in-ci's judgement of this job, here (scripts/judge-gates.cjs): a reported skip is red there, so here.
+# Judged on this side because the judge loads the guard registry with git, and the container holds a tarball.
+judged=0; node scripts/judge-gates.cjs node-shim-oracle "$WORK/records.jsonl" || judged=1
+tail -1 "$LOG" | grep -qx 'rc=0' && [ $judged = 0 ]
