@@ -1877,6 +1877,11 @@ jobs:
           # (keychain-probe-covers-security-calls) stage the provider, which needs this job's engine;
           # the suite rows skipped it ("provider found but staging it failed") on 55753da4.
           FILES="$FILES test/keychain-capability.test.cjs"
+          # The darwin-only rows no other job is darwin to run (test/skip-classes.cjs darwin-only-no-darwin-suite,
+          # 2026-12-07): the security(1) stub and the Keychain refusal, sw_vers's macos-<ver> token, and native's
+          # macOS rg (mmap everywhere, the recorded pipe capacity). Each skipped "macOS only" in every job before.
+          FILES="$FILES test/central-security-stub.test.cjs test/platform-tag.test.cjs test/fidelity/rg-differential.test.cjs"
+          FILES="$FILES test/rg-native.test.cjs test/tool-driver.test.cjs"
           mkdir -p "$RUNNER_TEMP/cells"
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/node-shim-oracle-darwin.jsonl" \

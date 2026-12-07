@@ -253,10 +253,22 @@ const FILES = {
   'test/build-gates/paint-probe-gates.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/build-gates/reset-patch-gates.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/bun-slice-ansi-arity.test.cjs': { jobs: ['linux-x64-pty'] },
-  'test/fidelity/rg-differential.test.cjs': { jobs: ['linux-x64-pty'], skips: {
+  // node-shim-oracle-darwin runs it too, for its macOS-only row (2026-12-07): every other job skipped that one.
+  'test/fidelity/rg-differential.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'], jobSkips: { 'linux-x64-pty': {
     'RG-MMAP-EVERYWHERE: macOS native in a tree with a quote and a non-ASCII letter prints its record as inTree spells it (native, macOS)':
-      'macOS only: it judges the macOS native\'s own record of the RG-MMAP-EVERYWHERE divergence',
-  } },
+      'macOS only: it judges the macOS native\'s own record of the RG-MMAP-EVERYWHERE divergence (node-shim-oracle-darwin runs it)',
+  } } },
+  // The darwin-only rows no other job is darwin to run (test/skip-classes.cjs's darwin-only-no-darwin-suite, closed
+  // 2026-12-07): the security(1) stub, sw_vers's macos-<ver> token, the Keychain-bypass refusal, native's macOS rg.
+  'test/central-security-stub.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
+  'test/platform-tag.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
+  'test/tool-driver.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
+  'test/rg-native.test.cjs': { jobs: ['node-shim-oracle-darwin'], jobSkips: { 'node-shim-oracle-darwin': {
+    'RG-SPAWN-CWD: rg spawned with cwd /proc/self/fd/N searches that directory, as the 2.1.283 bundle on Linux spawns it (both twins)':
+      'darwin has no /proc: the bundle passes such a cwd on Linux only (linux-x64-pty\'s rg rows are Linux\'s)',
+    'RG-PID-FD: a file named /proc/<our pid>/fd/N is searched as the file it is, both twins (Linux)':
+      'darwin has no /proc: the bundle names files that way on Linux only',
+  } } },
   // (their netbsd-arm64 cells: the local VM run, LOCAL_CELL_RUNS in test/build-gates/tool-coverage-gates.test.cjs)
   'test/fidelity/agentic-grep-glob.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
   'test/fidelity/tools-local.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },

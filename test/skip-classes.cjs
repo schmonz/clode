@@ -61,13 +61,6 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
-    name: 'darwin-only-no-darwin-suite',
-    kind: 'gap',
-    match: /^macOS only$|darwin-only|^security\(1\) is darwin-only|^the Keychain is darwin's/,
-    why: 'the row is darwin-only and no CI job running its file is darwin (the suite matrix is ubuntu and windows)',
-    until: GAP_REVIEW,
-  },
-  {
     name: 'windows-unmeasured',
     kind: 'gap',
     match: /unmeasured|POSIX-shaped|^POSIX sh$|is POSIX sh and|^POSIX-only|drives a POSIX `#!\/bin\/sh`|^the stdin kinds and the trees here are POSIX|^the Bash tool needs bash|N\/A on Windows ConPTY|a POSIX path$|^the fake targets are #!\/bin\/sh wrappers|POSIX-shell sourcing has no Windows analog/,
