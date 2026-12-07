@@ -69,7 +69,7 @@ chmod +x /tjs
 npm ci --prefix deps/claude >/dev/null 2>&1
 mkdir -p /prov && cd /prov && npm pack @anthropic-ai/claude-code-linux-x64-musl@$PIN >/dev/null 2>&1 && tar xzf ./*.tgz && cd /w
 # As the job: the provider minimised (scripts/stage-provider.mjs's make-min-provider), and the pinned binary as the
-# native oracle (the job's `npm i -g` puts it on PATH; this names it instead).
+# native oracle (the job's npm i -g puts it on PATH; this names it instead).
 node scripts/make-min-provider.cjs /prov/package/claude /prov/provider-min >/dev/null
 export CLODE_TJS=/tjs CLODE_PROVIDER_BIN=/prov/provider-min CLODE_NATIVE_ORACLE=/prov/package/claude
 node -e '
