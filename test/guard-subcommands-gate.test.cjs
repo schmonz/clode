@@ -70,10 +70,35 @@ function pinnedCarve() {
   const flat = path.join(dir, 'cli.cjs');
   if (fs.existsSync(graph)) return { carveFile: graph, split: true, version: pin };
   if (fs.existsSync(flat)) return { carveFile: flat, split: false, version: pin };
+  // NOT CACHED: THE RUN'S OWN PINNED PROVIDER, STAGED (2026-12-06). Reading only the developer's cache, this gate
+  // skipped in every local run that had not happened to `clode build` the pin, so the 2.1.337 bump passed a full
+  // local suite here with seven new subcommands and three new value options unlisted, and CI's node-shim-oracle (the
+  // one job that seeds the cache) was the first to say so. test/run.mjs resolves and stages the pinned provider for
+  // every run (CLODE_PROVIDER_BIN, the oracle stage); its carve is read here when its own `// Version:` banner says
+  // it is the pin, so the gate runs wherever the suite does, and never on a carve of another version.
+  const staged = stagedPinnedCarve(pin);
+  if (staged) return staged;
   return { skip: `UPSTREAM_PIN names ${pin}; cache under ~/.cache/clode/ holds `
     + `${have.length ? have.sort().join(', ') : '(nothing usable)'}. Build or fetch ${pin} `
     + '(e.g. `clode build`, or run this suite\'s node-shim-oracle CI seed step) — never '
     + 'substituted with a different cached version.' };
+}
+
+function stagedPinnedCarve(pin) {
+  const bin = process.env.CLODE_PROVIDER_BIN;
+  if (!bin || !fs.existsSync(bin)) return null;
+  let stage;
+  try { stage = require('./oracle-models.cjs').stageCli(bin); } catch (_) { return null; }
+  const graph = path.join(stage.cacheDir, 'graph.json');
+  if (!fs.existsSync(graph)) return null;
+  const { BUNDLE_VERSION } = require('../libexec/extract-claude-js.cjs');
+  const g = JSON.parse(fs.readFileSync(graph, 'utf8'));
+  let version = null;
+  for (const body of Object.values(g.sources || {})) {
+    const m = typeof body === 'string' && BUNDLE_VERSION.exec(body);
+    if (m) { version = m[1]; break; }
+  }
+  return version === pin ? { carveFile: graph, split: true, version: pin } : null;
 }
 
 // The four shapes a command keyword reaches commander in. All four are matched

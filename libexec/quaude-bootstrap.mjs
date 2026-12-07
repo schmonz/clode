@@ -191,16 +191,15 @@ export { guardVerdict };
 // (and never run the model's Bash tool, so don't need the guard). Kept honest
 // against the bundle by test/guard-subcommands-gate.test.cjs.
 const SUBCOMMANDS = new Set([
-  'add', 'add-from-claude-desktop', 'add-json', 'agents', 'auth', 'auto-mode',
-  'autoremove', 'clear', 'config', 'configure', 'critique', 'defaults', 'design-login', 'details',
-  'disable', 'doctor', 'edit-chrome-settings', 'edit-hook', 'edit-memory-settings',
-  'edit-permission-rules', 'edit-sandbox-settings', 'edit-skill-overrides', 'enable',
-  'eval', 'gateway', 'get', 'i', 'import',
-  'import-conversations', 'init', 'install', 'kill', 'list', 'login', 'logout',
-  'marketplace', 'mcp', 'new', 'plugin', 'plugins', 'project', 'prune', 'purge',
-  'rc', 'remote-control', 'remove', 'reset', 'reset-project-choices', 'restore-set-aside', 'rm',
-  'sandbox', 'serve', 'setup', 'setup-token', 'show', 'status', 'tag', 'test',
-  'ultrareview', 'uninstall', 'update', 'upgrade', 'validate', 'workspace-trust', 'worktree-hook', 'xaa',
+  'accept-program', 'add', 'add-from-claude-desktop', 'add-json', 'agents', 'auth', 'auto-mode', 'autoremove',
+  'clear', 'code-review', 'config', 'configure', 'critique', 'defaults', 'design-login', 'details', 'disable',
+  'doctor', 'edit-chrome-settings', 'edit-hook', 'edit-memory-settings', 'edit-permission-rules',
+  'edit-sandbox-settings', 'edit-skill-overrides', 'enable', 'eval', 'export', 'find', 'gateway', 'get', 'i',
+  'import', 'import-conversations', 'init', 'install', 'kill', 'label', 'list', 'login', 'logout', 'marketplace',
+  'mcp', 'new', 'plugin', 'plugins', 'project', 'prune', 'purge', 'rc', 'remote-control',
+  'remote-control-only-plugins', 'remove', 'reset', 'reset-project-choices', 'restore-set-aside', 'rm', 'run',
+  'sandbox', 'serve', 'setup', 'setup-token', 'show', 'status', 'tag', 'test', 'ultrareview', 'uninstall', 'update',
+  'upgrade', 'validate', 'workspace-trust', 'worktree-hook', 'xaa',
 ]);
 // THE BUNDLE'S OWN ARGV RULE (grep-native sandbox round 3, I1). Which tokens are option VALUES decides where the
 // first positional is, and so whether argv names a subcommand: `quaude --add-dir config` is the model command with
@@ -230,6 +229,8 @@ const VALUE_OPTIONS = new Set([
   '--attach-serve', '--project-config-root',
   // new at 2.1.330 (the eager scanner's value Set, or commander's root): each takes a value
   '--fast-mode', '--initialize-fields', '--lead-verify-key', '--metadata', '--runner-declares', '--session-began-as-copy',
+  // new at 2.1.337
+  '--instruction-dirs', '--launch-model-request', '--tree-ready-file',
 ]);
 const VARIADIC_OPTIONS = new Set([
   '--allowedTools', '--allowed-tools', '--disallowedTools', '--disallowed-tools', '--tools', '--add-dir',
