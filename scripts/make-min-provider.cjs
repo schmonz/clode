@@ -174,7 +174,7 @@ function writeMinSplitProvider(inPath, outPath) {
   // And its ARCH: containerHeader runs a PE's prefix through its COFF Machine field, which sits
   // past the first 64 bytes (providerArchOf answered null for every minimised win32 provider).
   const out = Buffer.concat([
-    containerHeader(src),
+    providerFactsHeader(inPath),
     ...chunks.map((c) => Buffer.from(c)),
     Buffer.from(table), Buffer.alloc(1), Buffer.from(offs), Buffer.from(TRAILER),
   ]);
@@ -184,7 +184,17 @@ function writeMinSplitProvider(inPath, outPath) {
            inflated, bytes: out.length, entry: g.entryName, from: src.length };
 }
 
-const { isSplitBundle, containerHeader } = require(path.join(__dirname, '..', 'libexec', 'extract-claude-js.cjs'));
+const { isSplitBundle, providerFacts, providerFactsHeader } = require(path.join(__dirname, '..', 'libexec', 'extract-claude-js.cjs'));
+// providerFacts (extract-claude-js.cjs) of the source and of the minimised provider must be the same object.
+function factsSurvive() {
+  const src = JSON.stringify(providerFacts(inPath));
+  const out = JSON.stringify(providerFacts(outPath));
+  if (src !== out) {
+    console.error(`make-min-provider: SELF-CHECK FAILED — the source provider's facts are ${src} but the minimised `
+      + `one's are ${out}; carry the missing one in providerFactsHeader (libexec/extract-claude-js.cjs)`);
+    process.exit(1);
+  }
+}
 if (isSplitBundle(inPath)) {
   let r;
   try { r = writeMinSplitProvider(inPath, outPath); }
@@ -211,17 +221,10 @@ if (isSplitBundle(inPath)) {
     console.error('make-min-provider: SELF-CHECK FAILED — the minimised provider is not recognised as split');
     process.exit(1);
   }
-  // The platform must survive minimisation, or the extract cache key cannot tell a linux carve
-  // from a darwin one — see the prefix note in writeMinSplitProvider.
-  const { providerPlatformOf } = require(path.join(__dirname, '..', 'libexec', 'extract-claude-js.cjs'));
-  const srcPlatform = providerPlatformOf(inPath);
-  const outPlatform = providerPlatformOf(outPath);
-  if (srcPlatform !== outPlatform) {
-    console.error(`make-min-provider: SELF-CHECK FAILED — the source provider reads as `
-      + `${srcPlatform} but the minimised one reads as ${outPlatform}; the extract cache key `
-      + 'could not tell two platforms apart');
-    process.exit(1);
-  }
+  // Every fact the build reads out of the binary must survive minimisation (the platform, or the extract cache key
+  // cannot tell a linux carve from a darwin one; the arch; the Bun) — see the prefix note in writeMinSplitProvider.
+  factsSurvive();
+  const srcPlatform = providerFacts(inPath).platform;
   // NO ZSTD FRAME MAY SURVIVE. The self-checks above all run HERE, on a Node that has a
   // decoder, so every one of them passes on a provider the target cannot read — which is
   // exactly how this shipped. Read the written bytes back and refuse a frame outright.
@@ -260,7 +263,7 @@ const synth = 'entrypoints/cli.js' + NUL + marker + cli.body + '})' + NUL;
 // extract cache key stops distinguishing a linux carve from a darwin one. Safe here because
 // carveBlocks finds the block by its MARKER and then scans BACK at most 4KB for a `...js\0`
 // name — and the trailing NUL below means that scan can never wander into the header bytes.
-const hdr = Buffer.concat([containerHeader(Buffer.from(data.slice(0, 4096 + 6), 'latin1')), Buffer.from([0])]);
+const hdr = Buffer.concat([providerFactsHeader(inPath), Buffer.from([0])]);
 fs.writeFileSync(outPath, Buffer.concat([hdr, Buffer.from(synth, 'latin1')]));
 console.error(`make-min-provider: wrote ${outPath}: ${synth.length + hdr.length} bytes`);
 
@@ -271,4 +274,5 @@ if (!rtCli || rtCli.body.length !== cli.body.length) {
   console.error(`make-min-provider: SELF-CHECK FAILED — re-carve got ${rtCli ? rtCli.body.length : 'none'} vs ${cli.body.length}`);
   process.exit(1);
 }
+factsSurvive();
 console.error('make-min-provider: self-check ok (synthetic provider re-carves to the same cli.js body)');

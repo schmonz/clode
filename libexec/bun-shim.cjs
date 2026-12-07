@@ -1712,9 +1712,13 @@ const _isThenable = (v) => v !== null && (typeof v === 'object' || typeof v === 
 function _peek(v) { return v; }
 _peek.status = (v) => (_isThenable(v) ? 'pending' : 'fulfilled');
 
+// Bun.version and Bun.revision: the PROVIDER's own Bun, which the extractor reads out of the binary and the prelude
+// hands over as globalThis.__clodeProviderBun before this file loads (extract-claude-js.cjs providerBunOf). The
+// fallback answers only where no carve's prelude ran (this file required on its own, as unit tests do).
+const _providerBun = globalThis.__clodeProviderBun || {};
 const Bun = {
-  version: process.versions.bun || '1.4.0',
-  revision: '0000000000000000000000000000000000000000',
+  version: _providerBun.version || process.versions.bun || '1.4.0',
+  revision: _providerBun.revision || '0000000000000000000000000000000000000000',
   main: require.main && require.main.filename,
   env: process.env,
   argv: process.argv,

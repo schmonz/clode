@@ -980,7 +980,7 @@ function patchUpdateNotice(body) {
 // contributes the clode applet-skew findings to the native installation-warnings
 // data (refreshing the skew probe eagerly via the snapshot bridge), exposes that
 // bridge, and redirects both autoupdaters. Replacing inside strings is harmless.
-function transform(body) {
+function transform(body, { prelude = PRELUDE } = {}) {
   body = body.replace(/\bimport\.meta\b/g, '__import_meta');
   let applied;
   [body, applied] = patchDoctorWarnings(body);
@@ -1071,7 +1071,7 @@ function transform(body) {
       + 'REMOTE_CONTROL_SHAPES matched exactly once (Claude version drift?). Remote Control '
       + 'may silently no-op under quaude; run inspect-claude-bundle --strict.\n');
   }
-  return PRELUDE + body + '\n';
+  return prelude + body + '\n';
 }
 
 // --- the same hooks, applied across a CODE-SPLIT graph ------------------------
@@ -1372,7 +1372,7 @@ function extractToFile(binpath, out) {
     if (!shape) throw e;
     throw new Error(e.message + '\n  ' + shape);
   }
-  const text = transform(entry.body);
+  const text = transform(entry.body, { prelude: preludeFor(providerBunOf(binpath)) });
   fs.writeFileSync(out, Buffer.from(text, 'latin1'));
   const problems = verify(text).concat(contentChecks(text));
   if (problems.length) {
@@ -1620,11 +1620,11 @@ function extractGraphToFile(binpath, out) {
 
   const doc = {
     format: 'clode-bun-graph-v1',
-    // The SAME prelude the CJS path prepends to cli.cjs. It installs globalThis.Bun and
+    // The SAME prelude the CJS path prepends to cli.cjs (preludeFor: the provider's Bun, then PRELUDE). It installs globalThis.Bun and
     // __clodeCheckUpdate — the latter is what the autoupdater hooks call, so without it a
     // built target's update path is broken in a way that only shows up when a user
     // updates. Carried as data rather than re-derived, so the two paths cannot drift.
-    prelude: PRELUDE,
+    prelude: preludeFor(providerBunOf(binpath)),
     entry: plan.entry,
     // TEXT ASSETS the bundle require()s by name — 164 of them in 2.1.246 (118 .md), zero
     // before it. Upstream moved prompt preambles and quickrefs out of JS into embedded
@@ -1981,6 +1981,50 @@ if (require.main === module) {
 // Returns null on anything unrecognized rather than falling back to the host. Defaulting to
 // the host is precisely how a linux carve passes for darwin: the caller has to be able to
 // tell "not a container I know" apart from "a container for this platform".
+// THE PROVIDER'S OWN BUN: its version and full revision, read out of the binary, for the shim's Bun.version and
+// Bun.revision (and process.versions.bun, which the shim sets from Bun.version). Native answers what it was built with
+// (2.1.337: 1.4.6, 1ed812db0cf7...); a hand-written value goes stale at the first bump that moves Bun. Every provider
+// says it in one banner, `Bun v<version> (<first 9 of the revision>)`, and holds the whole revision elsewhere; both
+// are found by a chunked scan (a provider is ~400 MB, so never read whole for this). -> { version, revision } or null.
+// (The banner pattern lives inside: this file's CLI entry runs above its later top-level consts.)
+function providerBunOf(binpath, { chunk = 8 << 20 } = {}) {
+  const BUN_BANNER = /Bun v(\d+\.\d+\.\d+) \(([0-9a-f]{9})\)/;
+  let fd;
+  try { fd = fs.openSync(binpath, 'r'); } catch { return null; }
+  try {
+    const scan = (find) => {
+      const buf = Buffer.alloc(chunk + 256);
+      let carry = '';
+      for (let pos = 0; ; pos += chunk) {
+        const n = fs.readSync(fd, buf, 0, chunk, pos);
+        if (n <= 0) return null;
+        const text = carry + buf.toString('latin1', 0, n);
+        const hit = find(text);
+        if (hit) return hit;
+        carry = text.slice(-256);
+      }
+    };
+    const banner = scan((t) => BUN_BANNER.exec(t));
+    if (!banner) return null;
+    const full = new RegExp(banner[2] + '[0-9a-f]{31}');
+    const rev = scan((t) => full.exec(t));
+    return { version: banner[1], revision: rev ? rev[0] : null };
+  } finally {
+    try { fs.closeSync(fd); } catch { /* already failing */ }
+  }
+}
+
+// The PRELUDE for one carve: the provider's Bun (above) first, so bun-shim reads it as it loads; then the shared text.
+// A provider with no banner keeps the bare PRELUDE, said on stderr: the shim then answers its fallback, which is wrong.
+function preludeFor(bun) {
+  if (!bun) {
+    process.stderr.write('clode: no `Bun v<version> (<revision>)` banner in the provider; Bun.version and '
+      + 'process.versions.bun answer bun-shim.cjs\'s fallback, not the provider\'s. Run inspect-claude-bundle --strict.\n');
+    return PRELUDE;
+  }
+  return `globalThis.__clodeProviderBun = ${JSON.stringify(bun)};\n` + PRELUDE;
+}
+
 function providerPlatformOf(binpath) {
   const buf = Buffer.alloc(16);
   let fd;
@@ -2088,9 +2132,36 @@ function containerHeader(buf) {
   return Buffer.from(buf.subarray(0, n));
 }
 
+// EVERY FACT THE BUILD READS OUT OF A PROVIDER BINARY ITSELF (not its module graph): the platform and arch (the
+// container header) and its Bun (the banner). A minimised provider (scripts/make-min-provider.cjs, which every CI leg
+// builds from) must answer each the same as its source: it lost the arch once (CI 44443821699) and the Bun until
+// 2026-12-07, each found by a consumer, late. make-min-provider's self-check compares this whole object, so a fact
+// added here and not carried there fails it by name.
+function providerFacts(binpath) {
+  return { platform: providerPlatformOf(binpath), arch: providerArchOf(binpath), bun: providerBunOf(binpath) };
+}
+
+// The prefix a minimised provider carries so providerFacts answers for it as for its source: the container header,
+// then the Bun banner and full revision as the source spells them, each NUL-ended (nothing that scans for a `...js\0`
+// name can end in one: the banner ends ")" and the revision is hex).
+function providerFactsHeader(srcPath) {
+  const head = Buffer.alloc(4096 + 6);
+  const fd = fs.openSync(srcPath, 'r');
+  let n;
+  try { n = fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+  const parts = [containerHeader(head.subarray(0, n))];
+  const bun = providerBunOf(srcPath);
+  if (bun && bun.revision) {
+    parts.push(Buffer.from(`\0Bun v${bun.version} (${bun.revision.slice(0, 9)})\0${bun.revision}\0`, 'latin1'));
+  }
+  return Buffer.concat(parts);
+}
+
 module.exports = {
   BUNFS,
   containerHeader,
+  providerFacts,
+  providerFactsHeader,
   BUNDLE_VERSION,
   moduleWithMeta,
   moduleNameOfMetaUrl,
@@ -2123,6 +2194,8 @@ module.exports = {
   LOADER_POLICY,
   providerPlatformOf,
   providerArchOf,
+  providerBunOf,
+  preludeFor,
   extractToFile,
   extractGraphToFile,
   extractGraphRunnerToFile,

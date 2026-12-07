@@ -139,3 +139,43 @@ test('containerHeader carries the platform and the arch of every container, a PE
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+// THE BUN A PROVIDER WAS BUILT WITH (providerBunOf) rides the same prefix (providerFactsHeader): native answers Bun.version
+// and Bun.revision from it, and the shim answers what the carve's prelude hands it. The minimiser carried the header but
+// not the banner, so every CI-built quaude answered a hand-written 1.4.0 (2026-12-07).
+test('providerFactsHeader carries the Bun banner and full revision; the bare container header does not', () => {
+  const bf = require('./fixtures/binfmt.cjs');
+  const rev = '1ed812db0cf79f27b4196b0cfc59aacf93d349d9';
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-provbun-'));
+  try {
+    const whole = Buffer.concat([bf.elf({ machine: 62 }), Buffer.alloc(9 << 20, 0x2e),
+      Buffer.from(`Bun v1.4.6 (1ed812db0)\0...${rev}\0`, 'latin1')]);
+    const full = path.join(dir, 'elf'), min = path.join(dir, 'elf-min'), bare = path.join(dir, 'elf-bare');
+    fs.writeFileSync(full, whole);
+    const want = { platform: 'linux', arch: 'x64', bun: { version: '1.4.6', revision: rev } };
+    assert.deepStrictEqual(ex.providerFacts(full), want, 'the fixture itself (its banner past the first 8 MB chunk)');
+    fs.writeFileSync(min, Buffer.concat([ex.providerFactsHeader(full), Buffer.from('// @bun @bytecode\n'.repeat(64))]));
+    assert.deepStrictEqual(ex.providerFacts(min), want, 'its carried prefix');
+    // the control: what the minimiser carried before, the container header alone
+    fs.writeFileSync(bare, Buffer.concat([ex.containerHeader(whole), Buffer.from('// @bun @bytecode\n'.repeat(64))]));
+    assert.strictEqual(ex.providerFacts(bare).bun, null);
+    // a banner split across two scan chunks is still found
+    const across = path.join(dir, 'across');
+    const pad = (8 << 20) - 10;
+    fs.writeFileSync(across, Buffer.concat([Buffer.alloc(pad, 0x2e), Buffer.from(`Bun v1.4.6 (1ed812db0)\0${rev}`, 'latin1')]));
+    assert.deepStrictEqual(ex.providerBunOf(across), want.bun);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('preludeFor puts the provider\'s Bun ahead of the PRELUDE, and bun-shim answers it as Bun.version, Bun.revision and process.versions.bun', () => {
+  const bun = { version: '9.8.7', revision: 'abcdef0123456789abcdef0123456789abcdef01' };
+  const prelude = ex.preludeFor(bun);
+  assert.ok(prelude.endsWith(ex.PRELUDE) && prelude.startsWith('globalThis.__clodeProviderBun = '), prelude.slice(0, 120));
+  const code = `${prelude.slice(0, prelude.length - ex.PRELUDE.length)}const B = require(process.argv[1]);`
+    + 'process.stdout.write(JSON.stringify([B.version, B.revision, process.versions.bun]))';
+  const r = require('node:child_process').spawnSync(process.execPath, ['-e', code, path.join(__dirname, '..', 'libexec', 'bun-shim.cjs')], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout), [bun.version, bun.revision, bun.version]);
+});

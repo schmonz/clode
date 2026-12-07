@@ -73,8 +73,6 @@ Measured: scripts/darwin-oracle.sh, engine of CI run 47742324164: 498 pass, 0 fa
 LEFT:
 - `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it. With the
   in-engine zstd decoder (latent-capabilities sequence), not before.
-- Bun.version is hand-written (1.4.0, revision zeros); native's is 1.4.6 (1ed812db0), and the binary says so
-  (`Bun v1.4.6 (1ed812db0)`). Derive it from the provider at build time.
 - Glob's pruning globs (ufs) through a real Glob turn under quaude: not yet driven.
 - Bun.serve and Bun.listen are stubs on live paths: `$.tool.register`'s loopback MCP server (plugins that
   register tools) and the model gateway's listener; the sandbox agent-proxy and a loopback WebSocket helper.

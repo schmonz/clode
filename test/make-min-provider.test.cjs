@@ -219,9 +219,10 @@ test('a minimised provider still reports the platform it was carved from', opts,
     assert.strictEqual(providerPlatformOf(out), before,
       `${bin}: minimising lost the platform (${before} -> ${providerPlatformOf(out)}); the `
       + 'extract cache key cannot tell two platforms apart');
-    // ... and the ARCH: a PE's Machine sits past the first 64 bytes (containerHeader carries it).
-    const { providerArchOf } = require('../libexec/extract-claude-js.cjs');
-    assert.strictEqual(providerArchOf(out), providerArchOf(bin), `${bin}: minimising lost the arch`);
+    // ... and EVERY fact the build reads out of the binary (providerFacts: the arch, whose PE Machine sits past the
+    // first 64 bytes; the Bun, whose banner sits deep in the runtime), not only the platform.
+    const { providerFacts } = require('../libexec/extract-claude-js.cjs');
+    assert.deepStrictEqual(providerFacts(out), providerFacts(bin), `${bin}: minimising lost a provider fact`);
     // ... and the result must still decode, i.e. the header prefix did not disturb the layout.
     // A split provider decodes as a graph; a CJS one has no Bun trailer and carves instead.
     if (isSplitBundle(out)) {

@@ -201,7 +201,6 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/node-shim-buffer-lite.test.cjs',
   'test/paint-probe.test.cjs',
   'test/platform-tag.test.cjs',
-  'test/provider-platform.test.cjs',
   'test/rg-stream.test.cjs',
   'test/sea-sign.test.cjs',
   'test/text-probe.test.cjs',
@@ -209,7 +208,7 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/ucd.test.cjs',
   'test/undici.test.cjs',
 ]);
-const AUDIT_PENDING_CEILING = 32;   // lower it as names go; never raise it
+const AUDIT_PENDING_CEILING = 31;   // lower it as names go; never raise it
 const PRODUCTION_SPAWN_EXCLUDED = {
   ...Object.fromEntries(AUDIT_PENDING_BASELINE.map((k) => [k, AUDIT_PENDING])),
   // A file excluded since 2026-11-19 goes here with ITS OWN reason: what its tests reach that is real, and why.
@@ -226,6 +225,8 @@ const PRODUCTION_SPAWN_EXCLUDED = {
   'test/extract-hooks.test.cjs': 'out only through extract-claude-js.cjs -> bun-graph.cjs (a host zstd spawn its tests never reach and never inject)',
   // 2026-11-27: its live differential asks native Bun.stripANSI through scripts/lib/native-oracle.cjs, which spawns the
   // native claude. That spawn IS the oracle, so it is real on purpose and cannot be injected; its other tests are pure.
+  // 2026-12-07: native Bun's Bun.version/Bun.revision, asked inside native through scripts/lib/native-oracle.cjs.
+  'test/node-shim-bun-version.test.cjs': 'its one test asks native Bun for its own version through native-oracle.cjs (a real spawn, on purpose)',
   'test/text-strip-ansi.test.cjs': 'out only through scripts/lib/native-oracle.cjs (the native claude its live differential spawns on purpose)',
 };
 // Sensitive, OUT, undeclared, and its test-side code spawns nothing: out only through a production module.
