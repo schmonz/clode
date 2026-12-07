@@ -73,14 +73,23 @@ function loadMs(n, k) {
 const N = 1000;
 const K = 8;
 const RATIO_MAX = 8;
+const MAX_ROUNDS = 8;
 // Below this the small graph is too quick to time; grow N.
 const SMALL_FLOOR_MS = 3;
 
 test('loading 4N ES modules costs about 4x loading N, not 16x (module lookup is not a walk)', (t) => {
   if (skipUnlessTjs(t)) return;
-  const best = (n) => Math.min(loadMs(n, K), loadMs(n, K), loadMs(n, K));
-  const small = best(N);
-  const big = best(4 * N);
+  // ROUNDS UNDER LOAD (p56, 2026-12-07: 9.55 under the full suite, 4.2-4.4 alone). The 4N run is four times as long,
+  // so on a loaded box it soaks up more preemption than the N run, and best-of-3 can still read high. Each round
+  // times both sizes back to back and keeps each size's best so far; a round under the bound ends it. Noise only ever
+  // ADDS time, so more rounds can only bring a linear engine's ratio down to its true 4-5x, never take a quadratic
+  // one (19-21x at its best) under 8.
+  let small = Infinity, big = Infinity;
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    small = Math.min(small, loadMs(N, K));
+    big = Math.min(big, loadMs(4 * N, K));
+    if (round >= 2 && big / small <= RATIO_MAX) break;
+  }
   const said = `N=${N} K=${K}: ${small.toFixed(1)} ms; 4N: ${big.toFixed(1)} ms; ratio ${(big / small).toFixed(2)}`;
   assert.ok(small >= SMALL_FLOOR_MS, `the N-module graph loaded in under ${SMALL_FLOOR_MS} ms, too fast to time: grow N (${said})`);
   assert.ok(big / small <= RATIO_MAX,
