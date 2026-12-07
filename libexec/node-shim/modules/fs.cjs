@@ -1479,6 +1479,12 @@ function makeFileHandle(fd, p) {
     // (Write of a NEW file skips it — no original mode to restore). No fd-based
     // fchmod primitive exists; chmod the captured path (same inode).
     async chmod(mode) { chmodBestEffort(p, mode); },
+    // FileHandle.chown: 2.1.337's atomic write calls `handle.chown(uid, gid)` when the file it replaces is not owned
+    // by the writer's uid or gid, so an Edit of such a file answered "not a function" (the chmod gap's class;
+    // test/node-shim-filehandle-surface.test.cjs holds every node FileHandle member to the shim's). No fd-based
+    // fchown in the engine: chown the captured path (same inode), with node's errors.
+    async chown(uid, gid) { await engineAsync('chown', [p], () => tjs.chown(p, uid, gid)); },
+    async utimes(atime, mtime) { await engineAsync('utime', [p], () => tjs.utime(p, timeToMs(atime), timeToMs(mtime))); },
     // FileHandle.truncate: the bundle truncates a FileHandle in file-restore /
     // edit paths (`await fh.truncate(0)` then rewrite). No fd-based ftruncate in
     // the sync-fs patch; tjs's async file handle HAS a real truncate, so open the
