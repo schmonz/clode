@@ -170,6 +170,66 @@ guardTests(defineGuard({
     manifest: { jobs: [...fxManifest().jobs, { id: 'silent', workflow: G.CI, job: 'oracle' }] } }),
 }));
 
+// Which tests NO job ran (test/skip-classes.cjs): each must be skipped for a registered reason, held to its date.
+const FX_CLASSES = [
+  { name: 'no-engine', kind: 'gap', match: /^no engine$/, why: 'fixture gap', until: '2026-12-31' },
+  { name: 'opt-in', kind: 'by-design', match: /^opt-in/, why: 'fixture opt-in', until: '2027-03-31' },
+];
+const fxSkips = (records) => ({ records: new Map(Object.entries(records)), classes: FX_CLASSES, today: '2026-12-07' });
+// ci.yml's jobs only: release.yml's run a handful of files each, so every other test would read as skipped everywhere.
+function readSkips() {
+  const r = readRan();
+  if ('skip' in r) return r;
+  if (r.manifest !== G.MANIFEST) return { skip: `the ${r.manifest.name} manifest's jobs run a few files each; which tests no job ran is ci.yml's question` };
+  return r;
+}
+guardTests(defineGuard({
+  name: 'skipped-everywhere',
+  floor: 1,
+  read: readSkips,
+  scan: G.checkSkippedEverywhere,
+  // The failure this exists for: a test every job skips by a decision nobody re-checks (inspect.test.cjs's strict gate,
+  // skipped by a constant from 2026-09-02 to 2026-12-06).
+  control: () => fxSkips({ a: [rec('t', { skip: 'DEFERRED: 31 unreviewed Bun APIs' })], b: [rec('t', { skip: 'no engine' })] }),
+}));
+
+test('skipped-everywhere: a test one job ran is judged there; one no job ran needs a class for every job\'s reason', () => {
+  const ranOnce = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { skip: 'whatever' })], b: [rec('t')] }));
+  assert.deepStrictEqual(ranOnce.findings.filter((f) => f.startsWith('DARK')), []);
+  const failed = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { skip: 'whatever' })], b: [{ ...rec('t'), type: 'test:fail' }] }));
+  assert.deepStrictEqual(failed.findings.filter((f) => f.startsWith('DARK')), []);
+  const classed = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { skip: 'no engine' })], b: [rec('t', { skip: 'opt-in: X=1' })] }));
+  assert.deepStrictEqual(classed.findings, []);
+  const one = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { skip: 'no engine' })], b: [rec('t', { skip: 'DEFERRED: later' }), rec('u', { skip: 'opt-in' })] }));
+  assert.deepStrictEqual(one.findings.length, 1);
+  assert.match(one.findings[0], /^DARK: test\/a\.test\.cjs: test "t" is skipped in every job that ran it \(a, b\), and b's reason matches no class/);
+  // a todo is a skip; an empty reason is a reason like any other (it must be classed too)
+  const todo = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { todo: '' })], b: [rec('x', { skip: 'no engine' }), rec('y', { skip: 'opt-in' })] }));
+  assert.match(todo.findings.join('\n'), /test "t" .* matches no class in test\/skip-classes\.cjs: ""/);
+});
+
+test('skipped-everywhere: a class past its date is a finding, and so is a class that matches nothing (its gap closed)', () => {
+  const recs = { a: [rec('t', { skip: 'no engine' })] };
+  const late = G.checkSkippedEverywhere({ ...fxSkips(recs), today: '2027-01-01' });
+  assert.ok(late.findings.some((f) => f.startsWith('skip class no-engine (gap, 1 skip(s)) was due for review on 2026-12-31')), late.findings.join('\n'));
+  assert.ok(late.findings.some((f) => f === 'skip class opt-in matches no test skipped everywhere: its gap is closed, delete it'), late.findings.join('\n'));
+  // the same day is not late
+  assert.ok(!G.checkSkippedEverywhere({ ...fxSkips(recs), today: '2026-12-31' }).findings.some((f) => /due for review/.test(f)));
+});
+
+test('skipped-everywhere: every class is well formed, gaps are due before by-design decisions, and names are unique', () => {
+  const { SKIP_CLASSES } = require('./skip-classes.cjs');
+  assert.ok(SKIP_CLASSES.length > 0);
+  assert.strictEqual(new Set(SKIP_CLASSES.map((c) => c.name)).size, SKIP_CLASSES.length);
+  for (const c of SKIP_CLASSES) {
+    assert.ok(['gap', 'by-design'].includes(c.kind), c.name);
+    assert.ok(c.match instanceof RegExp, c.name);
+    assert.match(c.until, /^\d{4}-\d{2}-\d{2}$/, c.name);
+    assert.ok(typeof c.why === 'string' && c.why.length > 30, c.name);
+    if (c.kind === 'gap') assert.ok(c.until <= '2027-01-31', `${c.name}: a gap is due within weeks, not months`);
+  }
+});
+
 test('gates-ran-in-ci: what each CI job ran, listed', (t) => {
   const inputs = readRan();
   if ('skip' in inputs) { t.skip(inputs.skip); return; }

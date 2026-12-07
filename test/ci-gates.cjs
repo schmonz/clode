@@ -162,6 +162,9 @@ const EXEMPT = {
   // The verdict of the gates-ran-in-ci job itself: its own record would be judged by nobody.
   'gates-ran-in-ci': 'it IS the aggregator job\'s verdict (gates-ran-in-ci in ci.yml); a record of it could only be '
     + 'judged by itself, and that job\'s own success is what reports it',
+  // Its sibling verdict in the same job: which tests no job ran (test/skip-classes.cjs).
+  'skipped-everywhere': 'the gates-ran-in-ci job\'s second verdict, over the same lists; a record of it could only be '
+    + 'judged by that job itself',
   'vendored-archive-rule-overrides': 'BACKLOG "vendored-archive-rule-overrides reads a vendor path the build no longer '
     + 'uses" (Measured 2026-11-19): it reads spike/quickjs/vendor/txiki.js, which no CI checkout has (the build '
     + 'clones into tjsVendorParentDir), so it skipped in both suite rows of run 44572930594 and is in no other job',
@@ -646,6 +649,48 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
     + `\n  UNOBSERVED: ${unobserved} finding(s): absent from a job that concluded cancelled, skipped or failure, so maybe never reached` };
 }
 
+// SKIPPED IN EVERY JOB THAT RAN IT (test/skip-classes.cjs says why this exists): a test no CI job ran has never been
+// judged by CI. Each such test's skip reason, in every job that reported it, must match a class; a class past its
+// `until` date, or matching nothing, is a finding too, so the registry only shrinks by being true.
+// records: Map(job id -> [record] | null). -> { findings, examined, note }
+function checkSkippedEverywhere({ records, classes = require('./skip-classes.cjs').SKIP_CLASSES, today = new Date().toISOString().slice(0, 10) }) {
+  const tests = new Map();
+  for (const [job, rs] of records) {
+    for (const r of rs || []) {
+      if (r.type !== 'test:pass' && r.type !== 'test:fail') continue;
+      const key = `${repoFile(r.file) || r.file}\u0000${r.name}`;
+      const t = tests.get(key) || { file: repoFile(r.file) || r.file, name: r.name, ran: false, skips: new Map() };
+      if (r.type === 'test:pass' && r.skip === undefined && r.todo === undefined) t.ran = true;
+      else if (r.type === 'test:fail') t.ran = true;   // a failure is judged (red) where it happened
+      else t.skips.set(job, r.skip !== undefined ? r.skip : r.todo);
+      tests.set(key, t);
+    }
+  }
+  const findings = [];
+  const hits = new Map(classes.map((c) => [c.name, 0]));
+  let everywhere = 0;
+  for (const t of tests.values()) {
+    if (t.ran) continue;
+    everywhere++;
+    for (const [job, reason] of t.skips) {
+      const c = classes.find((k) => k.match.test(String(reason)));
+      if (c) { hits.set(c.name, hits.get(c.name) + 1); continue; }
+      findings.push(`DARK: ${t.file}: test "${t.name}" is skipped in every job that ran it (${[...t.skips.keys()].join(', ')}), `
+        + `and ${job}'s reason matches no class in test/skip-classes.cjs: ${JSON.stringify(String(reason).slice(0, 200))}`);
+    }
+  }
+  for (const c of classes) {
+    if (hits.get(c.name) === 0) findings.push(`skip class ${c.name} matches no test skipped everywhere: its gap is closed, delete it`);
+    else if (c.until < today) {
+      findings.push(`skip class ${c.name} (${c.kind}, ${hits.get(c.name)} skip(s)) was due for review on ${c.until}: `
+        + `${c.kind === 'gap' ? 'fix the gap and delete the class, or re-argue it' : 're-read why and move the date'}. ${c.why}`);
+    }
+  }
+  const byClass = classes.map((c) => `${c.name}=${hits.get(c.name)}`).join(' ');
+  return { findings, examined: tests.size, note: `${tests.size} test(s) across ${records.size} job(s); ${everywhere} skipped in `
+    + `every job that ran them. By class: ${byClass}` };
+}
+
 // Read every job's gate list from `root` (one dir per artifact, gates-ran-<id>, *.jsonl at any
 // depth). A missing dir is `null`: the job uploaded nothing.
 function readRecords(root, jobs) {
@@ -750,5 +795,5 @@ module.exports = {
   needKey, gateUploads, legCallersIn,
   MANIFEST, RELEASE_MANIFEST, MANIFESTS, RELEASE, JOBS, PLACED, EXEMPT, FILES, AGGREGATOR, SUITE_ROWS, CI, SUITE, LEG,
   declaredGates, outcomeOf, repoFile, gateOf, names, jobBlocks,
-  checkPlacement, checkRan, readRecords, loadRegistry,
+  checkPlacement, checkRan, checkSkippedEverywhere, readRecords, loadRegistry,
 };

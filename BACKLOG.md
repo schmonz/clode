@@ -8,6 +8,34 @@ Concrete clode-under-Node divergences from native Claude Code, to triage and fix
 That page is GENERATED from `scripts/build-graph.cjs` — the one declaration of the build — so it
 cannot drift from it; it is also where the honest answer to "does this need node?" lives.
 
+## 252 tests no CI job runs: the suite rows have no engine (2026-12-07, OPEN, release-blocking)
+
+A test skipped in every CI job that runs it has never been judged by CI, and CI's green said nothing about it. The
+shape surfaced when inspect.test.cjs's strict gate turned out to have been skipped by a constant for three months
+(un-deferred 2026-12-06); measuring the whole class over one run's records found it is mostly not deferrals at all.
+
+The ratchet: test/ci-gates.cjs's checkSkippedEverywhere, run by the gates-ran-in-ci job as the guard
+`skipped-everywhere`. Every test that no ci.yml job ran must be skipped, in every job, for a reason matching a class in
+test/skip-classes.cjs; each class is `gap` (due 2026-12-31) or `by-design` (due 2027-03-31). A class past its date, or
+one that matches nothing, is red, so fixing a gap means deleting its class.
+
+Measured: CI run 47773762552 (the last green run), 4524 tests, 252 skipped in every job that ran them (2026-12-07)
+
+By class (skips, counted per job): no-engine-in-suite 293, windows-unmeasured 44, host-tool-missing-in-suite 35,
+no-vendor-checkout-in-suite 22, darwin-only-no-darwin-suite 22, provider-not-native-in-suite 19, skip-without-reason 7,
+no-darwin-provider-for-agentic 4, deferred 2, platform-branch-not-reached 1; by design: live-online 14,
+heavy-opt-in 14, local-oracle 10, aggregator-only 4.
+
+The fixes, biggest first:
+- The test/suite rows take the engine the tjs legs build in the same run (CLODE_TJS), and the source checkout and
+  templates the quaude rows read. That alone runs ~200 of the 252.
+- zsh on the ubuntu row, ugrep on the windows row, mandoc.
+- The full pinned provider of the runner's platform (not the minimised one) where rows run it as rg or native Bun.
+- node-shim-oracle-darwin hands node-shim-agentic its darwin carve.
+- Darwin-only rows: a job that is darwin runs their files (the suite matrix is ubuntu and windows only, though
+  test/ccache-ci.test.cjs's skip text says a macos row runs it).
+- test/ccache-ci.test.cjs skips with an empty reason on ubuntu.
+
 ## The pin bump to 2.1.337 (2026-12-06)
 
 Measured: full suites p38 (28 failures) and p40 (18) at the 2.1.337 pin, darwin-arm64, then each failure's file
