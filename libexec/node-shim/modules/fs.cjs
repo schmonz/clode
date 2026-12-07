@@ -243,6 +243,28 @@ function sysError(code, op, p) {
   e.syscall = op;
   return require('../internal/node-errors.cjs').asNodeError(e, op, [p]);
 }
+// The engine's ASYNC fs calls (tjs.readFile, open, link, utime, lutime, statFs) reject with an Error carrying only
+// `code` and the bare uv text ("ENOENT: no such file or directory"): no errno, syscall or path, and none of node's
+// `, open '/p'` tail (DIFF-ASYNC-ERRORS, 2026-11-19). Each is awaited through engineAsync, which gives the error the
+// errno its code names and the syscall node's implementation reports, then asNodeError's node shape (two paths for
+// link: `'a' -> 'b'`, path and dest). An error that already has an errno is passed on as it is. `byCode` names a
+// code that node meets at a different syscall: readFile's EISDIR is the READ's, after an open that succeeded, so
+// node reports syscall read and no path (WHOLE_FILE_READ).
+const WHOLE_FILE_READ = { EISDIR: ['read', []] };
+async function engineAsync(syscall0, args0, fn, byCode = {}) {
+  try { return await fn(); } catch (e) {
+    if (e && typeof e.code === 'string' && typeof e.errno !== 'number') {
+      const n = require('./../internal/engine-constants.cjs').errno[e.code];
+      const [syscall, args] = byCode[e.code] || [syscall0, args0];
+      if (typeof n === 'number') {
+        e.errno = n; e.syscall = syscall;
+        if (typeof args[0] === 'string') e.message = `${e.code}, ${syscall} '${args[0]}'`;   // the sync shape asNodeError reads the path from
+        throw require('../internal/node-errors.cjs').asNodeError(e, syscall, args);
+      }
+    }
+    throw e;
+  }
+}
 // node's path-argument check (validatePath): a string, a Buffer or TypedArray, or a URL; anything else is
 // ERR_INVALID_ARG_TYPE, before any syscall (measured, node 24.21.0: fs.promises.lstat() and mkdtemp()
 // reject so; the engine took `undefined` as the path 'undefined' and said ENOENT).
@@ -1029,7 +1051,7 @@ class ReadStream extends require('node:stream').Readable {
           this.push(null);
           return;
         }
-        if (flags === 'r') { _refuseProcFdOffLinux('open', p, 'r'); data = await tjs.readFile(p); }
+        if (flags === 'r') { _refuseProcFdOffLinux('open', p, 'r'); data = await engineAsync('open', [p], () => tjs.readFile(p), WHOLE_FILE_READ); }
         else { const fd = openPath(p, flags, o.mode); try { data = readAll(fd); } finally { FSS.close(fd); } }
         if (start || hasEnd) data = data.subarray(start, hasEnd ? o.end + 1 : data.length);
         const CH = typeof o.highWaterMark === 'number' && o.highWaterMark > 0 ? o.highWaterMark : 65536;
@@ -1261,18 +1283,28 @@ function openDir(p, opts, withPath) {
 // after one read the old times: the differential saw it under load (test/node-shim-fs-utime-sync.test.cjs
 // now sees it in one tick). An engine without the sync calls is REFUSED, by name, never quietly async:
 // scripts/engine-api-floor.cjs refuses it at build time, and this refuses the call at run time.
+function syncUtimeFloor(op) {
+  if (typeof FSS[op] === 'function') return;
+  const e = new Error(`node-shim: this engine has no synchronous ${op} (it predates txiki-sync-utime.patch), so `
+    + `fs.${op}sSync cannot set the times before it returns; rebuild it: ./build.sh --only engine.compile`);
+  e.code = 'ERR_CLODE_ENGINE_FLOOR';
+  require('../internal/engine-floor-log.cjs').engineFloorLog(e.message);
+  throw e;
+}
 function syncUtime(op, p, atime, mtime) {
-  if (typeof FSS[op] !== 'function') {
-    const e = new Error(`node-shim: this engine has no synchronous ${op} (it predates txiki-sync-utime.patch), so `
-      + `fs.${op}sSync cannot set the times before it returns; rebuild it: ./build.sh --only engine.compile`);
-    e.code = 'ERR_CLODE_ENGINE_FLOOR';
-    require('../internal/engine-floor-log.cjs').engineFloorLog(e.message);
-    throw e;
-  }
+  syncUtimeFloor(op);
   try { FSS[op](p, timeToMs(atime), timeToMs(mtime)); } catch (e) { throw retold(e, op, p); }
 }
 function utimesSync(p, atime, mtime) { syncUtime('utime', p, atime, mtime); }
 function lutimesSync(p, atime, mtime) { syncUtime('lutime', p, atime, mtime); }
+// fs.futimesSync(fd, ...): libuv's fd call (the same patch's futime), node's errors (`EBADF: bad file descriptor,
+// futime`, no path). 2.1.337 calls it on a FileHandle's fd to put a file's atime back, inside a catch that rethrows
+// what it does not expect; before it the shim had none, and "not a function" escaped that catch. fs.futimes and
+// fs.promises' futimes were silent no-ops that set nothing; all three now set the times.
+function futimesSync(fd, atime, mtime) {
+  syncUtimeFloor('futime');
+  FSS.futime(fd, timeToMs(atime), timeToMs(mtime));
+}
 
 // fs.fchmodSync(fd, mode): the sync-fs patch (spike/quickjs/patches/txiki-sync-fs.patch)
 // has no FSS.fchmod — same gap FileHandle.chmod hit above ("No fd-based fchmod
@@ -1320,6 +1352,7 @@ const fsMod = {
   cpSync,
   utimesSync,
   lutimesSync,
+  futimesSync,
   readlinkSync: (p, opts) => encodeName(FSS.readlink(p), nameEncoding(opts)),
   readdirSync: (p, opts) => readdirCore(p, opts),
   opendirSync: (p, opts) => openDir(p, opts, false),
@@ -1447,7 +1480,7 @@ function makeFileHandle(fd, p) {
     // edit paths (`await fh.truncate(0)` then rewrite). No fd-based ftruncate in
     // the sync-fs patch; tjs's async file handle HAS a real truncate, so open the
     // captured path and truncate that inode (same-inode, like chmod above).
-    async truncate(len = 0) { const th = await tjs.open(p, 'r+'); try { await th.truncate(len); } finally { await th.close(); } },
+    async truncate(len = 0) { const th = await engineAsync('open', [p], () => tjs.open(p, 'r+')); try { await th.truncate(len); } finally { await th.close(); } },
     async sync() {},
     async datasync() {},
     // `await using fh = await fs.promises.open(...)` (bundle ≥2.1.204 Bash-tool
@@ -1467,7 +1500,7 @@ const promises = {
     const flag = (opts && typeof opts === 'object' && opts.flag) || 'r';
     if (flag !== 'r' || typeof p === 'number') return readFileSync(p, { encoding: enc, flag }, entry);
     _refuseProcFdOffLinux('open', p, 'r');
-    const data = await tjs.readFile(p); // Uint8Array, verified against pinned tjs v26.6.0
+    const data = await engineAsync('open', [p], () => tjs.readFile(p), WHOLE_FILE_READ); // Uint8Array, verified against pinned tjs v26.6.0
     return decodeBytes(data, enc);
   },
   // opts was dropped here entirely, so the promises form ignored BOTH encoding and
@@ -1476,8 +1509,14 @@ const promises = {
     checkAborted(opts && typeof opts === 'object' ? opts.signal : undefined);
     writeFileSync(p, data, opts, entry);
   },
-  utimes: async (p, atime, mtime) => { _refuseProcFdOffLinux('utime', p); await tjs.utime(p, timeToMs(atime), timeToMs(mtime)); },
-  lutimes: async (p, atime, mtime) => { _refuseProcFdOffLinux('lutime', p); await tjs.lutime(p, timeToMs(atime), timeToMs(mtime)); },
+  // chown: the engine's async chown (libuv), node's errors (`EPERM: operation not permitted, chown '<p>'`). 2.1.337
+  // calls it setting up a git worktree (`chown(dir, (await stat(dir)).uid, gid)`); the shim had none.
+  chown: async (p, uid, gid) => {
+    validatePathArg(p); _refuseProcFdOffLinux('chown', p);
+    await engineAsync('chown', [p], () => tjs.chown(p, uid, gid));
+  },
+  utimes: async (p, atime, mtime) => { _refuseProcFdOffLinux('utime', p); await engineAsync('utime', [p], () => tjs.utime(p, timeToMs(atime), timeToMs(mtime))); },
+  lutimes: async (p, atime, mtime) => { _refuseProcFdOffLinux('lutime', p); await engineAsync('lutime', [p], () => tjs.lutime(p, timeToMs(atime), timeToMs(mtime))); },
   // statfs: the bundle CALLS this (not feature-detects it) on its low-disk
   // diagnostic path — `statfs(dir, {bigint:true})`, then
   // `bavail*bsize/(1024n*1024n)` to decide whether to tell the user to free
@@ -1495,7 +1534,7 @@ const promises = {
   // so it is mapped from bsize rather than invented.
   statfs: async (p, opts) => {
     _refuseProcFdOffLinux('statfs', p);
-    const r = await tjs.statFs(p);
+    const r = await engineAsync('statfs', [p], () => tjs.statFs(p));
     const big = !!(opts && opts.bigint);
     const n = (v) => (big ? BigInt(Math.trunc(v)) : v);
     return {
@@ -1507,7 +1546,7 @@ const promises = {
   stat: async (p, opts) => statSync(p, opts),
   lstat: async (p, opts) => makeStats(FSS.lstat(validatePathArg(p)), opts), // ignores throwIfNoEntry, as node's does
   fstat: async (fd, opts) => fsMod.fstatSync(fd, opts),
-  mkdir: async (p, opts, entry = 'fs.promises.mkdir') => mkdirSync(p, opts, entry),
+  mkdir: async (p, opts, entry = 'fs.promises.mkdir') => mkdirSync(validatePathArg(p), opts, entry),
   readdir: async (p, opts) => readdirCore(p, opts),
   opendir: async (p, opts) => openDir(p, opts, true),
   access: async (p, m) => FSS.access(p, m ?? constants.F_OK),
@@ -1517,7 +1556,7 @@ const promises = {
   rename: async (a, b) => renameReplace(a, b),
   // fs.promises.truncate(path, len): the bundle shrinks large Bash-output files
   // here. tjs's async file handle exposes a real truncate primitive.
-  truncate: async (p, len = 0) => { _refuseProcFdOffLinux('open', p, 'r+'); const th = await tjs.open(p, 'r+'); try { await th.truncate(len); } finally { await th.close(); } },
+  truncate: async (p, len = 0) => { _refuseProcFdOffLinux('open', p, 'r+'); const th = await engineAsync('open', [p], () => tjs.open(p, 'r+')); try { await th.truncate(len); } finally { await th.close(); } },
   rmdir: async (p) => FSS.rmdir(p),
   copyFile: async (a, b) => { writeFileSync(b, readFileSync(a)); chmodBestEffort(b, statSync(a).mode & 0o7777); },
   appendFile: async (p, data, opts) => { appendFileSync(p, data, opts); },
@@ -1525,7 +1564,7 @@ const promises = {
   symlink: async (target, p, type) => symlinkAs(target, p, type),
   // hardlink: no SYNC primitive in the sync-fs patch, but tjs exposes an async
   // uv link — use it for the async surface (linkSync remains a wall).
-  link: async (existing, p) => { _refuseProcFdOffLinux('link', existing); _refuseProcFdOffLinux('link', p); await tjs.link(existing, p); },
+  link: async (existing, p) => { _refuseProcFdOffLinux('link', existing); _refuseProcFdOffLinux('link', p); await engineAsync('link', [existing, p], () => tjs.link(existing, p)); },
   mkdtemp: async (prefix) => mkdtempSync(prefix),
   // fs.promises.open(path, flags, mode) -> FileHandle. The Bash tool opens its
   // per-command log file here and passes the FileHandle's real fd as child
@@ -1567,9 +1606,17 @@ fsMod.promises = promises;
 
 // Node's callback fs APIs take an optional options arg before the callback; the
 // cb is always last. Route each through its promises twin so behavior matches.
+// The callback is never an fs API's FIRST parameter: node reads a lone argument as the path (or fd) and finds no
+// callback, so `fs.stat(cb)` is node's ERR_INVALID_ARG_TYPE for "cb", Received undefined, thrown (measured, node
+// 24.22.3; the shim popped the lone function as the callback and named "path" instead). takeCb answers so for every
+// callback form here.
+function takeCb(args) {
+  const cb = args.length > 1 ? args.pop() : undefined;
+  if (typeof cb !== 'function') throw NE().invalidArgType('The "cb" argument must be of type function', cb);
+  return cb;
+}
 const cbWrap = (pfn) => (...args) => {
-  const cb = args.pop();
-  if (typeof cb !== 'function') throw new TypeError('callback must be a function');
+  const cb = takeCb(args);
   pfn(...args).then((v) => cb(null, v), (e) => cb(e));
 };
 for (const name of ['readFile', 'writeFile', 'stat', 'lstat', 'fstat', 'access', 'readdir',
@@ -1583,8 +1630,7 @@ for (const name of ['readFile', 'writeFile', 'stat', 'lstat', 'fstat', 'access',
 for (const [name, arity] of [['readFile', 2], ['writeFile', 3], ['mkdir', 2], ['rm', 2], ['cp', 3]]) {
   const pfn = promises[name];
   fsMod[name] = (...args) => {
-    const cb = args.pop();
-    if (typeof cb !== 'function') throw new TypeError('callback must be a function');
+    const cb = takeCb(args);
     while (args.length < arity) args.push(undefined);
     refuseOptions(`fs.${name}`, args[arity - 1]);
     pfn(...args, `fs.${name}`).then((v) => cb(null, v), (e) => cb(e));
@@ -1643,14 +1689,9 @@ fsMod.read = function read(fd, buffer, offset, length, position, cb) {
   try { const n = readSync(fd, buffer, offset, length, position); cb(null, n, buffer); }
   catch (e) { cb(e); }
 };
-// fs.futimes(fd, atime, mtime, cb): this tjs build exposes no fd-based utime
-// primitive reachable from a raw fd (uv_fs_futime lives only on a tjs File
-// object, not the FSS sync fds we use). DIVERGENCE (documented, best-effort):
-// resolve without setting times. The bundle's futimes calls are not on the
-// startup mtime-precision path (that uses utimes on a path); a path that
-// genuinely needs fd-based times is a future wall — wire a tjs File handle then.
-fsMod.futimes = (fd, atime, mtime, cb) => { if (typeof cb === 'function') cb(null); };
-promises.futimes = async () => {};
+// fs.futimes(fd, atime, mtime, cb) and fs.promises' futimes: futimesSync's (the engine's sync futime).
+promises.futimes = async (fd, atime, mtime) => futimesSync(fd, atime, mtime);
+fsMod.futimes = cbWrap(promises.futimes);
 // fs.open(path[, flags[, mode]], cb): the mode reaches openSync. Until 2026-11-21 it was dropped, so
 // `fs.open(p, O_WRONLY|O_APPEND|O_CREAT, 0o600, cb)` (2.1.330 calls it so) created the file 0644 where node
 // makes it 0600 (test/node-shim-differential.test.cjs).

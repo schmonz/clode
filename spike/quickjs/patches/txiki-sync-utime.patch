@@ -1,5 +1,10 @@
-# SYNC-UTIME: __tjs_fs_sync.utime(path, atimeMs, mtimeMs) and .lutime(path, atimeMs, mtimeMs), run by
-# libuv with no callback (uv_fs_utime, uv_fs_lutime), so synchronously on this thread.
+# SYNC-UTIME: __tjs_fs_sync.utime(path, atimeMs, mtimeMs), .lutime(path, atimeMs, mtimeMs) and .futime(fd, atimeMs,
+# mtimeMs), run by libuv with no callback (uv_fs_utime, uv_fs_lutime, uv_fs_futime), so synchronously on this thread.
+#
+# FUTIME (2026-12-06). 2.1.337 calls fs.futimesSync on a FileHandle's fd (it re-touches a file's atime after reading
+# its mtime), inside a catch that rethrows what it does not expect; the shim had no futimesSync, so the call threw
+# "not a function" out of it. An fd has no path to hand utime (a path captured at open answers differently once the
+# file is renamed or unlinked), so the engine gets libuv's fd call, as it has fstat.
 #
 # WHY. node-shim's fs.utimesSync and lutimesSync had only the engine's ASYNC utime calls: they
 # threw node's errors at once (from a sync stat first) but set the times later. A *Sync call that is not
@@ -18,7 +23,7 @@ diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 index 036945d..5a73bf6 100644
 --- a/src/mod_fs_sync.c
 +++ b/src/mod_fs_sync.c
-@@ -261,6 +261,37 @@ static JSValue js_fss_fstat(JSContext *ctx, JSValueConst t, int argc, JSValueCon
+@@ -261,6 +261,47 @@ static JSValue js_fss_fstat(JSContext *ctx, JSValueConst t, int argc, JSValueCon
      return fss_stat_result(ctx, &req, r, "fstat", NULL);
  }
  
@@ -53,15 +58,26 @@ index 036945d..5a73bf6 100644
 +FSS_PATH_UTIME(utime, uv_fs_utime)
 +FSS_PATH_UTIME(lutime, uv_fs_lutime)
 +
++static JSValue js_fss_futime(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int32_t fd;
++    double atime, mtime;
++    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToFloat64(ctx, &atime, argv[1]) || JS_ToFloat64(ctx, &mtime, argv[2]))
++        return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_futime(tjs_get_loop(ctx), &req, (uv_file) fd, atime / 1000, mtime / 1000, NULL);
++    return fss_uv_done(ctx, &req, r, "futime", NULL);
++}
++
  static JSValue js_fss_realpath(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
      const char *path = JS_ToCString(ctx, argv[0]);
      if (!path) return JS_EXCEPTION;
-@@ -403,6 +434,8 @@ static const JSCFunctionListEntry fss_funcs[] = {
+@@ -403,6 +444,9 @@ static const JSCFunctionListEntry fss_funcs[] = {
      JS_CFUNC_DEF("symlink", 2, js_fss_symlink),
      JS_CFUNC_DEF("chmod", 2, js_fss_chmod),
      JS_CFUNC_DEF("strerror", 1, js_fss_strerror),
 +    JS_CFUNC_DEF("utime", 3, js_fss_utime),
 +    JS_CFUNC_DEF("lutime", 3, js_fss_lutime),
++    JS_CFUNC_DEF("futime", 3, js_fss_futime),
  };
  
  void tjs__mod_fs_sync_init(JSContext *ctx, JSValue ns) {

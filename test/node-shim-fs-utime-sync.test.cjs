@@ -1,5 +1,5 @@
 'use strict';
-// fs.utimesSync / fs.lutimesSync set the times BEFORE they return, as node does. Until 2026-11-21 node-shim
+// fs.utimesSync / fs.lutimesSync (and futimesSync, by fd) set the times BEFORE they return, as node does. Until 2026-11-21 node-shim
 // started the engine's ASYNC tjs.utime and returned, so a stat right after one could read the OLD times. The
 // differential caught it only under the full suite's load (BACKLOG, the 2.1.330 entry, item 16). This catches it
 // in one tick: set the times, then stat at once, before anything async can run. Host node is the oracle; the
@@ -37,6 +37,12 @@ fsx.utimesSync(l, 5000, 6000);
 out.throughLink = t(fsx.statSync(f));
 out.missing = err(() => fsx.utimesSync(base + '/nope', 1, 1));
 out.lmissing = err(() => fsx.lutimesSync(base + '/nope', 1, 1));
+// futimesSync (2.1.337 calls it on a FileHandle's fd): the times are the fd's file's, set when it returns
+const fd = fsx.openSync(f, 'r');
+fsx.futimesSync(fd, 7000, 8000);
+out.byFd = t(fsx.statSync(f));
+fsx.closeSync(fd);
+out.badFd = err(() => fsx.futimesSync(9999, 1, 1));
 console.log(JSON.stringify(out));
 `;
 
@@ -79,7 +85,7 @@ const fsx = require(process.argv[2]);
 const f = process.argv[3] + '/file.txt';
 fsx.writeFileSync(f, 'x');
 const r = {};
-for (const op of ['utimesSync', 'lutimesSync']) { try { fsx[op](f, 1000, 1000); r[op] = 'returned'; } catch (e) { r[op] = e.code + ': ' + e.message; } }
+for (const op of ['utimesSync', 'lutimesSync', 'futimesSync']) { try { fsx[op](f, 1000, 1000); r[op] = 'returned'; } catch (e) { r[op] = e.code + ': ' + e.message; } }
 console.log(JSON.stringify(r));
 `);
     const log = path.join(dir, 'floor.log');
@@ -88,9 +94,11 @@ console.log(JSON.stringify(r));
     const got = JSON.parse(r.stdout.trim().split('\n').pop());
     assert.match(got.utimesSync, /^ERR_CLODE_ENGINE_FLOOR: node-shim: this engine has no synchronous utime \(it predates txiki-sync-utime\.patch\)/);
     assert.match(got.lutimesSync, /^ERR_CLODE_ENGINE_FLOOR: node-shim: this engine has no synchronous lutime /);
+    assert.match(got.futimesSync, /^ERR_CLODE_ENGINE_FLOOR: node-shim: this engine has no synchronous futime /);
     const logged = fs.readFileSync(log, 'utf8');
     assert.match(logged, /no synchronous utime/);
     assert.match(logged, /no synchronous lutime/);
+    assert.match(logged, /no synchronous futime/);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

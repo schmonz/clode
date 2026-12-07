@@ -124,6 +124,19 @@ const ENGINE_API_FLOOR = [
       + 'CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build path that ever reaches it',
   },
   {
+    // Without it fs.futimesSync has no fd call: an fd has no path to hand utime. 2.1.337 calls it on a FileHandle's
+    // fd, in a catch that rethrows what it does not expect.
+    name: '__tjs_fs_sync.futime',
+    expr: 'globalThis.__tjs_fs_sync.futime',
+    kind: 'function',
+    from: 'txiki-sync-utime.patch',
+    why: 'node-shim fs.futimesSync/futimes: an fd\'s file\'s times set before the call returns (libuv uv_fs_futime, no callback)',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs calls fs.futimesSync or futimes. On an engine without it node-shim REFUSES '
+      + 'the call (ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse '
+      + 'a build path that ever reaches it',
+  },
+  {
     // Without it node-shim has no atomic exclusive create on Windows: the symlink claim + rename it uses on POSIX
     // cannot replace a link or an open file there (CI 44977529851), so every new file would fail.
     name: '__tjs_fs_sync.openFlags',
