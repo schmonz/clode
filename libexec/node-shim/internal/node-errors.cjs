@@ -12,9 +12,11 @@
 // table of ours) and the text from libuv's (what `new tjs.Error(-errno)` carries: node's own source).
 // test/node-shim-fs-errno.test.cjs judges the shapes against host node.
 //
-// WINDOWS (unmeasured): the engine's errno there is the CRT's, while node reports libuv's own codes
-// (UV_EPIPE is -4047, not -32); the name is still right (the engine's table is the CRT's), the number is
-// the negated CRT errno, and the text is libuv's only where libuv names that number the same.
+// WINDOWS (measured 2026-12-08, ci 47978115857): the engine's errno there is the CRT's, while node reports
+// libuv's own codes (UV_ENOENT is -4058, not -2). The NAME is right everywhere (the engine's table is the
+// platform's), so the number and text are looked up by name in libuv's own table (internal/uv-errors.cjs);
+// on POSIX that is -errno and the same text, as before. A name libuv has no entry for keeps -errno.
+const { uvErrorByName } = require('./uv-errors.cjs');
 let names = null;
 function errnoName(n) {
   if (!names) {
@@ -40,7 +42,9 @@ function asNodeError(e, op, args) {
   if (!e || typeof e.errno !== 'number' || e.errno <= 0 || typeof e.syscall !== 'string') return e;
   const n = e.errno;
   const name = errnoName(n) || (e.code !== 'EUNKNOWN' ? e.code : `Unknown system error -${n}`);
-  const text = uvText(n, name) || 'unknown error';
+  let uv = null;
+  try { uv = uvErrorByName(name); } catch { /* an engine with no tjs.Error: the error being reshaped is the news, not this */ }
+  const text = (uv && uv.text) || uvText(n, name) || 'unknown error';
   const syscall = e.syscall || op;
   let where = '';
   const a = args || [];
@@ -52,7 +56,7 @@ function asNodeError(e, op, args) {
     if (m && m[1] !== '') { where = ` '${m[1]}'`; e.path = m[1]; }
   }
   e.code = name;
-  e.errno = -n;
+  e.errno = uv ? uv.errno : -n;
   e.message = `${name}: ${text}, ${syscall}${where}`;
   return e;
 }

@@ -373,6 +373,17 @@ function stripVTControlCharacters(str) {
 // "Unknown system error %d" fallback, which is byte-identical to node's. Nothing here
 // is transcribed, so nothing here can rot on a leg nobody is standing on.
 // Differential-locked by test/node-shim-system-error-name.test.cjs.
+// util.getSystemErrorMap() and util.getSystemErrorMessage(err): libuv's table, number -> [name, text], from the
+// engine's own libuv (internal/uv-errors.cjs, the same source as getSystemErrorName below), so on Windows they answer
+// libuv's -4058 for ENOENT as node does. Differential-locked by test/node-shim-uv-errors.test.cjs.
+function getSystemErrorMap() {
+  return require('../internal/uv-errors.cjs').uvErrorMap();
+}
+function getSystemErrorMessage(err) {
+  getSystemErrorName(err); // node's argument checks, the same ones
+  const e = getSystemErrorMap().get(err);
+  return e ? e[1] : `Unknown system error ${err}`;
+}
 function getSystemErrorName(err) {
   // node: validateNumber -> ERR_INVALID_ARG_TYPE (TypeError), then
   // `err >= 0 || !NumberIsSafeInteger(err)` -> ERR_OUT_OF_RANGE (RangeError).
@@ -487,7 +498,7 @@ const types = {
 
 module.exports = {
   format, formatWithOptions, promisify, callbackify, inherits, inspect, isDeepStrictEqual,
-  debuglog, debug: debuglog, deprecate, stripVTControlCharacters, getSystemErrorName,
+  debuglog, debug: debuglog, deprecate, stripVTControlCharacters, getSystemErrorName, getSystemErrorMap, getSystemErrorMessage,
   // util.types. The code-split bundle (2.1.243+) imports `isProxy` from `util/types`.
   // quickjs exposes no way to detect a Proxy from JS — node's own isProxy reads a V8
   // internal — so this reports false. That is the SAFE direction: every caller we can

@@ -1104,33 +1104,17 @@ function sysErrorText(n) {
   } catch { /* not this engine's */ }
   return null;
 }
-// libuv's text for an error CODE (ENOENT -> "no such file or directory"), looked up by name. The number cannot be
-// derived: libuv's is -errno on POSIX but its own on Windows (UV_ENOENT is -4058 where the CRT's ENOENT is 2), so
-// sysErrorText(2) said "Unknown system error -2" there (ci 47978115857, node-shim-fs-engine-floor). Built once, and
-// only on the path with no engine strerror.
-let libuvByCode = null;
+// libuv's text for an error CODE (ENOENT -> "no such file or directory"), looked up by name in node's
+// util.getSystemErrorMap() (node-shim answers it from the engine's libuv). The number cannot be derived: libuv's is
+// -errno on POSIX but its own on Windows (UV_ENOENT is -4058 where the CRT's ENOENT is 2), so sysErrorText(2) said
+// "Unknown system error -2" there (ci 47978115857, node-shim-fs-engine-floor).
 function libuvTextOf(code) {
   if (!code) return null;
   try {
     const util = require('util');
-    if (typeof util.getSystemErrorMap === 'function') {
-      for (const [, [name, msg]] of util.getSystemErrorMap()) if (name === code) return msg;
-      return null;
-    }
-  } catch { /* not this engine's */ }
-  try {
-    if (globalThis.tjs && typeof globalThis.tjs.Error === 'function') {
-      if (!libuvByCode) {
-        libuvByCode = new Map();
-        // every libuv code: -1..-200 on POSIX, -3000..-4200 on Windows
-        for (let n = 1; n <= 4200; n++) {
-          const m = /^([A-Z0-9_]+): (.+)$/.exec(new globalThis.tjs.Error(-n).message);
-          if (m && !libuvByCode.has(m[1])) libuvByCode.set(m[1], m[2]);
-        }
-      }
-      return libuvByCode.get(code) || null;
-    }
-  } catch { /* not this engine's */ }
+    if (typeof util.getSystemErrorMap !== 'function') return null;
+    for (const [, [name, msg]] of util.getSystemErrorMap()) if (name === code) return msg;
+  } catch { /* not this runtime's */ }
   return null;
 }
 const errnoTable = () => { const os = require('os'); return (os.constants && os.constants.errno) || {}; };
