@@ -44,6 +44,18 @@ upstream ships no source. The npm package is no fallback: 2.1.337 and 2.1.339 al
 ~210 KB wrapper whose bin is the per-platform native (optionalDependencies). Not yet checked: the win32 and musl
 natives.
 
+## Extracting the bundle under tjs takes ~200 s on this Mac, against node's seconds (2026-12-08, OPEN, perf)
+
+Measured: test/node-shim-bundle-extract.test.cjs's tjs leg across full suites p72-p88 on the arm64 dev Mac, 186-218 s
+when the box was quiet, 254-346 s while another build loaded it (2026-12-08).
+
+Every `clode build` runs this extraction (libexec/extract-claude-js.cjs) under the engine, so ~200 s is what a user
+waits through on a fast machine before blobulation starts; on Tiger PPC or a TCG guest it is far longer. The test's
+300 s bound now sits within one loaded box of failing (p85 and p87 did). Not the engine change of 7dc9a3e5: the time
+is flat across eng10-eng13. NEXT: profile it on the SLOWEST target first (the Tiger PPC VM), not here, and name where
+the time goes (zstd decode in JS, the module-table walk, string building) before choosing a lever; the zstd-in-engine
+work already queued may be most of it. Do not raise the bound to hide it.
+
 ## Bun.secrets on Windows: quaude keeps credentials in the plaintext file where native uses Credential Manager (2026-12-08, OPEN)
 
 Only a win32 carve reaches `Bun.secrets` (2.1.337: 5 get, 5 set, 12 delete). It is native's Windows credential store
