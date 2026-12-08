@@ -8,7 +8,7 @@ name: tjs-legs
 # ./.github/actions/build-leg recipe for every entry.
 #
 # Callers: ci.yml (tier: ci — every OS, one arch each, publish/attest stripped
-# by the manifest; called TWICE — only:fast and only:slow — so the four oracle
+# by the manifest; called THREE times — only:fast-notmacos, fast-macos and slow — so the four oracle
 # jobs and the Windows jobs, which consume only fast legs' artifacts, do not
 # block on the slow VM/cross-toolchain legs; see scripts/tjs-legs.mjs's
 # SLOW_CI_LEG) and release.yml (tier: release — the full matrix, called twice
@@ -25,7 +25,7 @@ on:
         type: string
         required: true
       only:
-        description: "leg subset filter: 'darwin' (the 4 slices) / 'notdarwin' (the rest) — release.yml splits darwin out so the universal doesn't wait on the whole matrix; 'fast' (native/alpine/cross-blobulate legs) / 'slow' (VM guests + the from-source cross-toolchain fleet) — ci.yml splits on this so oracle jobs needing only a fast artifact don't wait on the slow legs; or empty (whole tier)."
+        description: "leg subset filter: 'darwin' (the 4 slices) / 'notdarwin' (the rest) — release.yml splits darwin out so the universal doesn't wait on the whole matrix; 'fast' (native/alpine/cross-blobulate legs) / 'slow' (VM guests + the from-source cross-toolchain fleet) — ci.yml splits on this so oracle jobs needing only a fast artifact don't wait on the slow legs; 'fast-macos' / 'fast-notmacos' (fast, split by runner: ci.yml's tjs-macos and tjs, so a macOS capacity stall holds only the jobs needing a macOS leg); or empty (whole tier)."
         type: string
         required: false
         default: ""
@@ -33,8 +33,9 @@ on:
         description: >
           'true': every leg in this call skips build-leg's full-smoke (see
           build-leg's ci-fast-defer-smoke input) — the builder artifact still
-          uploads, unsmoked. ONLY ci.yml's `tjs` job (tier:ci, only:fast)
-          sets this, because ONLY it has a companion job
+          uploads, unsmoked. ONLY ci.yml's `tjs` and `tjs-macos` jobs (tier:ci,
+          only:fast-notmacos / fast-macos, the two halves of the fast tier)
+          set this, because ONLY they have a companion job
           (tjs-fast-smoke) that runs the deferred check afterward. Deliberately
           NOT derived from tier/only here: inferring it from those two would
           also fire on a manual workflow_dispatch probe typed with

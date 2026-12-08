@@ -47,7 +47,10 @@ before the call, so the socket was up. A same-turn re-drive failed the same way,
 - The bundle (2.1.337) prints the self line only when `de()` has a name as well as a socket
   (`if(!n||i===null)return null`, with `i = dXo(<session>.name)`). What makes the name null here is not measured.
 - First seen 2026-11-25 under a loaded full suite. The darwin oracle job runs at --test-concurrency=1.
-Next: bisect the batch to the file that, run beside it, makes the name null.
+- Did NOT reproduce from a clean worktree with the same 13 files (2026-12-08 ~00:45Z), so it is not those files.
+- Unisolated, and a candidate: native's socket directory is /tmp/cc-socks-<uid> (the debug log's "Listening" line),
+  shared by every Claude session this uid runs, real ones included; the test's throwaway HOME does not cover it.
+Next: when it recurs, list /tmp/cc-socks-<uid> in the failure message, and give the driven native its own TMPDIR.
 
 ## The pin bump to 2.1.337 (2026-12-06)
 

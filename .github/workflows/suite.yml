@@ -119,6 +119,19 @@ jobs:
           done
           ugrep --version | head -1
           bfs --version | head -1
+      # THE ENGINE'S VENDOR CHECKOUT (2026-12-07): eleven tests read the txiki.js tree a source phase leaves (the darwin
+      # poll fixup, the embedded CA bundle, no __DATE__ in the engine, src/js -> bytecode through real cmake, the bundle
+      # inputs, the vendored archive-rule overrides) and skipped "no vendor checkout" in every job, since no job running
+      # them had one (test/skip-classes.cjs). The same source phase the legs run, into the default tjsVendorParentDir.
+      # Linux only: on win32 provisionBundleInputs needs a POSIX sh, as the Windows legs' own step notes.
+      - name: Fetch and patch the engine sources (the vendor checkout the tjs-* rows read)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          start=$(date +%s)
+          node scripts/build-tjs.cjs --source-only
+          v=$(node -p "require('./scripts/platform-tag.cjs').tjsVendorParentDir()")
+          echo "source phase: $(( $(date +%s) - start ))s; $v holds $(du -sh "$v" | cut -f1)"
       - name: Install runtime deps (the six Bun-backing packages, locked) for the fidelity gate
         run: npm ci --prefix deps/claude
       # Provider-gated tests (test/provider-resolve.cjs) were this suite's largest dark

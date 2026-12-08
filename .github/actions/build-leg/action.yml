@@ -145,7 +145,7 @@ inputs:
       ci.yml's tjs-fast-plan/tjs-fast-smoke run the SAME check afterward, in
       their own job, against the uploaded artifact. Forwarded verbatim from
       tjs-legs.yml's own `defer-smoke` workflow_call input, which ONLY
-      ci.yml's `tjs` job (tier:ci, only:fast) sets — see that input's own
+      ci.yml's `tjs` and `tjs-macos` jobs (tier:ci, only:fast-notmacos / fast-macos) set — see that input's own
       comment for why it is an explicit opt-in rather than derived from
       tier/only. (Measured run 33959009299 vs. current-HEAD job
       101287474377: this step's ~7min ephemeral-quaude blobulate was why the four

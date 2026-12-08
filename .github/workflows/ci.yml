@@ -157,10 +157,26 @@ jobs:
       actions: read
     with:
       tier: ci
-      only: fast
+      # the fast legs on Linux and Windows runners; the macOS ones are tjs-macos's (below)
+      only: fast-notmacos
       # tjs-fast-plan/tjs-fast-smoke below own the deferred check — see
-      # tjs-legs.yml's defer-smoke input for why this is the ONE call site
-      # allowed to set it.
+      # tjs-legs.yml's defer-smoke input for why this and tjs-macos (the two
+      # halves of the fast tier) are the only call sites allowed to set it.
+      defer-smoke: "true"
+  # The fast legs on macOS runners (scripts/tjs-legs.mjs MACOS_RUNNER_LEG), split out of `tjs` 2026-12-07: GitHub's
+  # macOS arm64 pool queued the darwin-arm64 leg for over an hour (ci 47942891875) and cancelled it once (ci
+  # 47905472580), and every `needs: tjs` job waited on it though only node-shim-oracle-darwin and tjs-fast-smoke
+  # download its artifact. Same gate, permissions and deferred smoke as `tjs`.
+  tjs-macos:
+    needs: changes
+    if: needs.changes.outputs.code != 'false' && !cancelled()
+    uses: ./.github/workflows/tjs-legs.yml
+    permissions:
+      contents: read
+      actions: read
+    with:
+      tier: ci
+      only: fast-macos
       defer-smoke: "true"
   # The slow half of the split above: VM/qemu guests + the from-source NetBSD
   # cross-toolchain fleet (scripts/tjs-legs.mjs's SLOW_CI_LEG) — everything
@@ -225,7 +241,7 @@ jobs:
       - id: legs
         run: echo "legs=$(node scripts/tjs-legs.mjs ci fast)" >> "$GITHUB_OUTPUT"
   tjs-fast-smoke:
-    needs: [changes, tjs, tjs-fast-plan]
+    needs: [changes, tjs, tjs-macos, tjs-fast-plan]
     # Gated on `tjs` (not just tjs-fast-plan) so this never races the leg
     # job's own artifact upload; gated on `changes` for the same reason every
     # artifact-downloading job here is (task-7, docs-only push skips in
@@ -1771,7 +1787,7 @@ jobs:
   # oracle must EXCLUDE for musl/signal/dylib portability — on darwin they are
   # native behavior and pass. Consumes the darwin-arm64 leg's bare engine.
   node-shim-oracle-darwin:
-    needs: [changes, tjs]
+    needs: [changes, tjs, tjs-macos]
     # Run once `tjs` FINISHES, whatever its conclusion (same rationale as the
     # windows/node-shim-oracle jobs): this consumes ONE named artifact; a leg it
     # does not use has no bearing on whether it can run.
@@ -2060,7 +2076,7 @@ jobs:
   # suite since 2.1.243 and passed in node-shim-oracle only as one of an anonymous "skipped 2"). Runs once every job it
   # judges FINISHES, whatever its conclusion: a red job's list still says what ran, and a missing list is the finding.
   gates-ran-in-ci:
-    needs: [changes, tjs, tjs-slow, test, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui]
+    needs: [changes, tjs, tjs-macos, tjs-slow, test, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui]
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45

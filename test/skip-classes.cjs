@@ -32,13 +32,6 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
-    name: 'no-vendor-checkout-in-suite',
-    kind: 'gap',
-    match: /^no (vendor checkout|txiki\.js checkout|warm txiki\.js vendor checkout|template cache)|vendored txiki\.js tree is not present/,
-    why: 'the suite rows have no txiki.js source checkout or engine templates, which the engine legs fetch',
-    until: GAP_REVIEW,
-  },
-  {
     name: 'provider-not-native-in-suite',
     kind: 'gap',
     match: /does not run (as rg here|here as native)|^no native `claude` on PATH|^no provider binary resolved|^no CLODE_QUAUDE_EXE/,

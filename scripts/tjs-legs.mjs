@@ -35,6 +35,12 @@ const VM = (leg) => leg['guest-platform'] && !['native', 'alpine'].includes(leg[
 // leg-name list, so a leg that changes guest-platform/tier2 status
 // re-partitions itself with no YAML edit.
 export const SLOW_CI_LEG = (leg) => VM(leg) || Boolean(leg.tier2);
+// A fast leg on a macOS RUNNER: GitHub's macOS arm64 pool is the one that queues (ci 47905472580, 2026-12-07: the
+// darwin-arm64 leg was never acquired and cancelled after 30 min; ci 47942891875 queued it over an hour). ci.yml builds
+// these in their own `tjs-macos` job, so only the jobs that download a macOS leg's artifact wait on that pool.
+export const MACOS_RUNNER_LEG = (leg) => /^macos-/.test(String(leg.os));
+// ci.yml's job that builds a ci-tier leg (the `needs` a consumer of its artifact names).
+export const ciLegJob = (leg) => (SLOW_CI_LEG(leg) ? 'tjs-slow' : MACOS_RUNNER_LEG(leg) ? 'tjs-macos' : 'tjs');
 
 // GUEST-VM LEG TIMEOUTS ARE DERIVED, NOT CHOSEN. Each was a flat 20 minutes, which
 // ci 44718991403 (freebsd-amd64, 2026-11-20) crossed with no hang anywhere: its package
@@ -1087,6 +1093,9 @@ export function legsFor(tier) {
 //     hours. The four oracle jobs (and the Windows jobs) consume only fast
 //     legs' artifacts, so they depend on the fast job alone instead of the
 //     whole ci-tier matrix.
+//   fast-macos / fast-notmacos — `fast` split again by RUNNER (MACOS_RUNNER_LEG): ci.yml's
+//     `tjs-macos` and `tjs`, so a macOS capacity stall holds only the jobs that need a
+//     macOS leg's artifact (2026-12-07).
 export const DARWIN_SLICES = ['darwin-arm64', 'darwin-x64', 'darwin-x86', 'darwin-ppc'];
 
 // A published ARTIFACT's run-targets, not a build leg's name. These differ for
@@ -1290,6 +1299,10 @@ export function cli(tier, only, versionOverride, macosMinOverride) {
     legs = legs.filter((l) => !SLOW_CI_LEG(l));    // native/alpine/cross-blobulate legs — oracles' input
   } else if (only === 'slow') {
     legs = legs.filter((l) => SLOW_CI_LEG(l));     // VM guests + the from-source cross-toolchain fleet
+  } else if (only === 'fast-macos') {
+    legs = legs.filter((l) => !SLOW_CI_LEG(l) && MACOS_RUNNER_LEG(l));   // ci.yml's tjs-macos
+  } else if (only === 'fast-notmacos') {
+    legs = legs.filter((l) => !SLOW_CI_LEG(l) && !MACOS_RUNNER_LEG(l));  // ci.yml's tjs
   } else if (only) {
     legs = legs.filter((l) => l.leg === only);                     // single-leg probe (floor walk)
     if (!legs.length) throw new Error(`no such leg in tier '${tier}': ${only}`);

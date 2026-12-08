@@ -1078,10 +1078,13 @@ const archiveOverrideGuard = defineGuard({
   // add_subdirectory() stopped being how this tree composes and the guard is now blind.
   floor: 8,
   read() {
-    const root = path.join(repo, 'spike/quickjs/vendor/txiki.js');
+    // The checkout the build uses (scripts/platform-tag.cjs tjsVendorParentDir, which honours CLODE_TJS_VENDOR). Until
+    // 2026-12-07 this read spike/quickjs/vendor/txiki.js, which nothing has populated since the build moved its clone,
+    // so the guard skipped everywhere it ran.
+    const root = path.join(require('../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js');
     const top = path.join(root, 'CMakeLists.txt');
     if (!fs.existsSync(top)) {
-      return { skip: 'the vendored txiki.js tree is not present (it is fetched, not committed)' };
+      return { skip: `no vendor checkout at ${root}: run \`node scripts/build-tjs.cjs --source-only\` once` };
     }
     // FOLLOW add_subdirectory(), DO NOT WALK THE TREE. Two reasons, and the second one is
     // what makes this a better guard rather than merely a faster one:
@@ -1099,7 +1102,7 @@ const archiveOverrideGuard = defineGuard({
       if (seen.has(f) || !fs.existsSync(f)) return;
       seen.add(f);
       const text = fs.readFileSync(f, 'utf8');
-      files.push({ path: path.relative(repo, f).split(path.sep).join('/'), text });
+      files.push({ path: `txiki.js/${path.relative(root, f).split(path.sep).join('/')}`, text });
       for (const m of text.matchAll(/add_subdirectory\s*\(\s*([^\s)]+)/g)) {
         const sub = m[1].replace(/^"|"$/g, '');
         if (sub.includes('${')) continue; // a computed path: not resolvable without cmake
@@ -1115,7 +1118,7 @@ const archiveOverrideGuard = defineGuard({
     // mbedtls's own. Harmless as long as it stays AppleClang-guarded, because the AppleClang
     // legs are exactly the ones whose ar rejects D and which ride ZERO_AR_DATE instead -- so
     // the guard checks the GUARD, not just the file.
-    const MBEDTLS = 'spike/quickjs/vendor/txiki.js/deps/mbedtls/library/CMakeLists.txt';
+    const MBEDTLS = 'txiki.js/deps/mbedtls/library/CMakeLists.txt';
     const findings = [];
     for (const f of files) {
       const lines = f.text.split('\n');
@@ -1139,11 +1142,11 @@ const archiveOverrideGuard = defineGuard({
   control() {
     return {
       files: [
-        { path: 'spike/quickjs/vendor/txiki.js/deps/newdep/CMakeLists.txt',
+        { path: 'txiki.js/deps/newdep/CMakeLists.txt',
           text: 'add_library(newdep STATIC a.c)\nset(CMAKE_C_ARCHIVE_CREATE "<CMAKE_AR> qc <TARGET> <OBJECTS>")\n' },
         // The second half of the control: the known mbedtls override losing its AppleClang
         // guard must ALSO be reported, or the carve-out above is an unbounded exemption.
-        { path: 'spike/quickjs/vendor/txiki.js/deps/mbedtls/library/CMakeLists.txt',
+        { path: 'txiki.js/deps/mbedtls/library/CMakeLists.txt',
           text: 'if(WIN32)\n    set(CMAKE_C_ARCHIVE_CREATE   "<CMAKE_AR> Scr <TARGET> <OBJECTS>")\nendif()\n' },
       ],
     };

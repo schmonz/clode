@@ -67,10 +67,10 @@ const JOBS = [
 ];
 // The job that judges the others: it downloads every gates-ran-* artifact and runs gates-ran-in-ci.
 const AGGREGATOR = { workflow: CI, job: 'gates-ran-in-ci' };
-// ci.yml's `needs` key for a job: a suite row is `test` (which calls suite.yml); an engine leg is `tjs` or `tjs-slow`,
-// split by scripts/tjs-legs.mjs's own SLOW_CI_LEG exactly as those two jobs' `only: fast|slow` are; a job is itself.
+// ci.yml's `needs` key for a job: a suite row is `test` (which calls suite.yml); an engine leg is `tjs`, `tjs-macos` or
+// `tjs-slow`, split by scripts/tjs-legs.mjs's own ciLegJob exactly as those jobs' `only:` are; a job is itself.
 const CI_LEGS = new Map(TJS_LEGS.legsFor('ci').map((l) => [l.leg, l]));
-const ciNeed = (j) => (j.suite ? 'test' : j.leg ? (TJS_LEGS.SLOW_CI_LEG(CI_LEGS.get(j.leg)) ? 'tjs-slow' : 'tjs') : j.job);
+const ciNeed = (j) => (j.suite ? 'test' : j.leg ? TJS_LEGS.ciLegJob(CI_LEGS.get(j.leg)) : j.job);
 const SUITE_ROWS = JOBS.filter((j) => j.suite).map((j) => j.id);
 
 // ==========================================================================
@@ -153,6 +153,9 @@ const PLACED = {
   'rg-every-surface-node': { jobs: ['test-ubuntu-latest'], why: 'windows has no /bin/sh for its ugrep stub' },
   'rg-regex-prefilter-superset': { jobs: ['test-ubuntu-latest'],
     why: 'suite.yml installs ugrep on Linux only (no Windows package): "no ugrep on this host"' },
+  // It reads the engine's vendor checkout (tjsVendorParentDir) since 2026-12-07, which suite.yml fetches on Linux only.
+  'vendored-archive-rule-overrides': { jobs: ['test-ubuntu-latest'],
+    why: 'suite.yml fetches the vendor checkout on Linux only (--source-only provisions its bundle inputs with a POSIX sh)' },
 };
 
 // ==========================================================================
@@ -165,9 +168,6 @@ const EXEMPT = {
   // Its sibling verdict in the same job: which tests no job ran (test/skip-classes.cjs).
   'skipped-everywhere': 'the gates-ran-in-ci job\'s second verdict, over the same lists; a record of it could only be '
     + 'judged by that job itself',
-  'vendored-archive-rule-overrides': 'BACKLOG "vendored-archive-rule-overrides reads a vendor path the build no longer '
-    + 'uses" (Measured 2026-11-19): it reads spike/quickjs/vendor/txiki.js, which no CI checkout has (the build '
-    + 'clones into tjsVendorParentDir), so it skipped in both suite rows of run 44572930594 and is in no other job',
 };
 
 // ==========================================================================
