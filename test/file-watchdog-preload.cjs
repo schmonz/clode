@@ -11,3 +11,7 @@ if (w.shouldArm(process)) w.arm(process.argv[1], w.limitFor(process.argv[1]));
 const updater = require('./updater-off.cjs');
 updater.ambient(process.env);
 updater.installSpawnTripwire();
+
+// Every test process: a child handed a CONSTRUCTED env that names no temp dir still writes under the run's root
+// (test/temp-scope.cjs).
+require('./temp-scope.cjs').installTempScope();
