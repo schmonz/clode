@@ -30,7 +30,9 @@ test('quaude\'s --debug log of an interactive session (boot, a turn, /tui, /quit
     const r = await driveTool({ tool: use, base, interactive: true, prompt: 'read the note',
       setup: (work) => fs.writeFileSync(path.join(work, 'note.txt'), 'DEBUGLOG-NOTE-7\n'),
       after: [{ label: 'tui', send: '/tui fullscreen' }, { label: 'tui-enter', send: '\r' },
-        { label: 'quit', send: '/quit' }, { label: 'quit-enter', send: '\r', exits: true }] });
+        // until the menu offers /exit (quit): /tui fullscreen restarts and resumes the session, and an Enter typed before
+        // the prompt has taken /quit was lost (p82: still restarting; p86, 2026-12-08: the menu not yet settled)
+        { label: 'quit', send: '/quit', until: '/exit (quit)' }, { label: 'quit-enter', send: '\r', exits: true }] });
     if (r.quaude.absent) { t.skip(r.quaude.absent); return; }
     assert.strictEqual(r.quaude.status, 0, `the session did not run to /quit: ${r.quaude.stderr}\n${r.quaude.stdout.slice(-800)}`);
     assert.ok(answered(r.quaude.raw), `the turn's Read did not answer: ${JSON.stringify(toolResultText(r.quaude.raw, use.id))}`);
