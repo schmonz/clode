@@ -25,6 +25,13 @@ sha256-verified against the 2.1.339 manifest):
 
 Measured: both natives' module tables with libexec/bun-graph.cjs, the binary's markers, and npm's 2.1.337 and 2.1.339 package metadata (2026-12-08).
 
+WHY, from upstream's own CHANGELOG.md (2.1.339): "Changed the binaries for every platform to be compiled ahead of
+time; they ignore `BUN_INSPECT` and most `BUN_OPTIONS` flags, and on Linux and macOS need a stack limit of at least
+540 KB". So the JS is compiled away, not moved. It also ends the `BUN_OPTIONS=--preload` oracle (unit rows run inside
+native Bun: CellSegmenter/stringWidth, connect-family's recording) for any native from 2.1.339 on. No other source:
+the Agent SDK (0.3.339, tagged `next`) ships a 1.4 MB SDK library and a per-platform `claude` byte-identical to the
+2.1.339 native (same sha256, darwin-arm64); `latest` tags still name JS builds (CLI stable 2.1.332, SDK 0.3.337).
+
 extract-claude-js refuses it ("the reference scan found no /$bunfs/root/... specifier"), correctly. clode's model
 is carve the JS and run it on tjs, so 2.1.339 cannot be taken as things stand, and the pin cannot follow `latest`
 past 2.1.337 until this is decided. OPEN QUESTION for the user (strategic, not sequencing): what clode does when
