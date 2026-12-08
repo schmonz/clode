@@ -291,7 +291,8 @@ const UNCOVERED = {
   'stream.Readable': 'a class; a scenario driver is not written yet (node-shim-stream.test.cjs judges it by hand)',
   'stream.Transform': 'a class; a scenario driver is not written yet',
   'stream.Writable': 'a class; a scenario driver is not written yet (2.1.332 subclasses it once; node-shim-stream.test.cjs judges it by hand)',
-  'tty.ReadStream': 'needs a terminal; node-shim-tty.test.cjs judges it under a pty',
+  // the win32 carve never calls it (ci 47978115857: "listed UNCOVERED but the carve no longer calls it")
+  'tty.ReadStream': { why: 'needs a terminal; node-shim-tty.test.cjs judges it under a pty', only: ['darwin', 'linux'] },
   'util.deprecate': 'its warning is process-global; a scenario driver is not written yet',
   'util.inherits': 'a class wiring helper; a scenario driver is not written yet',
   'util.promisify': 'wraps a callback API; a scenario driver is not written yet',

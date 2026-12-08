@@ -457,8 +457,10 @@ test("spawn launch failure: fires 'error' THEN 'close' (no 'exit'), args match n
     setTimeout(() => { console.log(JSON.stringify(seq)); }, 250);`;
   const f = prog(body);
   const node = JSON.parse(require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
-  // Sanity-anchor the oracle: node must show error then close(-2,null), no exit.
-  assert.deepStrictEqual(node, [['error', 'ENOENT'], ['close', -2, null]]);
+  // Sanity-anchor the oracle: node must show error then close(<libuv's ENOENT>, null), no exit. libuv's number, not
+  // -2: it is -4058 on Windows (ci 47978115857).
+  const UV_ENOENT = [...require('node:util').getSystemErrorMap()].find(([, [name]]) => name === 'ENOENT')[0];
+  assert.deepStrictEqual(node, [['error', 'ENOENT'], ['close', UV_ENOENT, null]]);
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), node);
