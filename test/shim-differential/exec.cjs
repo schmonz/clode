@@ -154,6 +154,7 @@ function streamClosed(r) {
   });
 }
 
+const TIME_KEY = /^(?:a|m|c|birth)time(?:Ms|Ns)?$/;
 // After a call: things that need closing or draining are described by what they do.
 async function post(kind, r, ctx, args) {
   if (kind === 'typeof') return { typeof: typeof r, ctor: r && typeof r === 'object' ? Object.getPrototypeOf(r) && Object.getPrototypeOf(r).constructor && Object.getPrototypeOf(r).constructor.name : undefined };
@@ -207,6 +208,13 @@ async function post(kind, r, ctx, args) {
   }
   if (kind === 'close') { try { r.close(); } catch { /* best effort */ } return { closed: show(r && r.constructor && r.constructor.name) }; }
   if (kind === 'sorted' && Array.isArray(r)) return show([...r].sort((a, b) => cmp(String(a && a.name !== undefined ? a.name : a), String(b && b.name !== undefined ? b.name : b))), 3, ctx);
+  // A path whose identity is fixed but whose times move with any other process's use (table.cjs ABS_PATHS 'times':
+  // /dev/null): everything but the four times is judged.
+  if (kind === 'timeless') {
+    const s = show(r, 3, ctx);
+    if (s && typeof s === 'object') for (const k of Object.keys(s)) if (TIME_KEY.test(k)) delete s[k];
+    return s;
+  }
   return show(r, 3, ctx);
 }
 

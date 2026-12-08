@@ -335,20 +335,23 @@ const VALUE_POST = {
 // CI 45381323279: /proc/self/io (rchar, syscr: this process's I/O so far) was judged exactly and differed, as it must,
 // on the first linux run that planned it. An entry not listed is a plan finding, so the next one is decided, not met.
 const PROC_SELF = {
-  '': 'same', fd: 'own', fdinfo: 'own', io: 'own', stat: 'own', statm: 'own', status: 'own', smaps: 'own',
+  '': 'own', fd: 'own', fdinfo: 'own', io: 'own', stat: 'own', statm: 'own', status: 'own', smaps: 'own',
   smaps_rollup: 'own', sched: 'own', schedstat: 'own', task: 'own', auxv: 'own', exe: 'own', cmdline: 'own',
   environ: 'own', uid_map: 'same', limits: 'same', cgroup: 'same', mountinfo: 'same', mounts: 'same', ns: 'same', timerslack_ns: 'same',
 };
 
-// Every other absolute path a carve literal names: 'same' (a fixed fact of the machine, judged exactly) or 'volatile'
-// (changes between two reads moments apart, judged by type). Filled from what the carves plan; an unlisted path is a
+// Every other absolute path a carve literal names: 'same' (a fixed fact of the machine, judged exactly), 'times' (the
+// same but for its times, which any other process's use moves: judged exactly without them) or 'volatile' (changes
+// between two reads moments apart, judged by type). node's own two runs check every 'same' and 'times' claim on every
+// run (plan.cjs misclassified). Filled from what the carves plan; an unlisted path is a
 // plan finding.
 const ABS_PATHS = {
   // The darwin and linux carves of 2.1.330, 2026-11-24. Facts of the machine, read twice moments apart: the same.
   '/': 'same',
   '/.dockerenv': 'same',
   '/Applications': 'same',
-  '/dev/null': 'same',
+  // Every write anywhere on the machine moves its mtime and ctime (the misclassified ratchet's first local run).
+  '/dev/null': 'times',
   '/etc/auto_master': 'same',
   '/etc/localtime': 'same',
   '/etc/machine-id': 'same',
@@ -359,7 +362,6 @@ const ABS_PATHS = {
   '/Library/Developer/CommandLineTools': 'same',
   '/mnt/c/Users': 'same',
   '/net': 'same',
-  '/proc': 'same',
   '/proc/sys/fs/binfmt_misc/WSLInterop': 'same',
   '/proc/sys/kernel/overflowuid': 'same',
   '/proc/version': 'same',
@@ -375,6 +377,9 @@ const ABS_PATHS = {
   '/dev/fd': 'own',
   // The kernel's cumulative CPU and interrupt counters: they move between any two reads.
   '/proc/stat': 'volatile',
+  // One entry per live process, and its link count with them: CI 48153459462 listed it exactly and a pid came and
+  // went between the runs. ('' in PROC_SELF, /proc/self itself, is likewise the reader's pid: 'own'.)
+  '/proc': 'volatile',
 };
 
 module.exports = { READ_PATHS, STAT_PATHS, SAMPLES, KEY_SAMPLES, DRIVERS, UNCOVERED, VALUE_POST, PROC_SELF, ABS_PATHS };

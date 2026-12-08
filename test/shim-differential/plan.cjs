@@ -123,18 +123,21 @@ function makePlan({ inventory, values, table = T, platform = process.platform })
       // Every other absolute path is classified too (table.cjs ABS_PATHS): one whose answer changes between two reads
       // (an uptime, a load average) cannot be judged exactly any more than the reader's own state can.
       let own = false;
+      let timeless = false;
       for (const a of args) {
         if (!a || typeof a.abs !== 'string') continue;
         const m = /^\/proc\/self(?:\/([^/]*))?/.exec(a.abs);
         const cls = m ? table.PROC_SELF[m[1] || ''] : table.ABS_PATHS[a.abs];
         if (cls === 'own' || cls === 'volatile') own = true;
+        else if (cls === 'times') timeless = true;
         else if (cls !== 'same') {
           findings.push(m
             ? `${api}: the carve reads ${a.abs}, and /proc/self/${m[1]} is not classified (table.cjs PROC_SELF): is it the reader's own state, or the same for both sides?`
-            : `${api}: the carve reads ${a.abs}, which is not classified (table.cjs ABS_PATHS): is its answer the same for two readers moments apart ('same'), or does it change ('volatile')?`);
+            : `${api}: the carve reads ${a.abs}, which is not classified (table.cjs ABS_PATHS): is its answer the same for two readers moments apart ('same'), the same but for its times ('times'), or does it change ('volatile')?`);
         }
       }
-      return push({ id, api, style, args, post: own ? 'typeof' : driver.post, mutates: !!driver.mutates });
+      const post = own ? 'typeof' : (timeless && !driver.post ? 'timeless' : driver.post);
+      return push({ id, api, style, args, post, mutates: !!driver.mutates });
     };
     let left = 0;
     const ids = new Set();
@@ -162,4 +165,29 @@ function makePlan({ inventory, values, table = T, platform = process.platform })
   return { cases, findings, uncovered, capped, truncated };
 }
 
-module.exports = { makePlan, describe, expandShape, inferStyle, CAP };
+// PURE: a path table.cjs calls 'same' (one answer for two readers moments apart) that node's OWN two runs answered
+// differently is misclassified, and a finding: judging it exactly is a coin toss on the next run. CI 48153459462:
+// readdir("/proc") lists live pids and was 'same'; the run judged it exactly and lost the toss. An access time moved
+// by the reading itself is no evidence about the path's answer, so those leaves don't count.
+function misclassified(cases, unjudgeable, tbl = T) {
+  const out = [];
+  const byId = new Map(cases.map((k) => [k.id, k]));
+  for (const [id, leaves] of Object.entries(unjudgeable)) {
+    const k = byId.get(id);
+    if (!k) continue;
+    for (const a of k.args || []) {
+      if (!a || typeof a.abs !== 'string') continue;
+      const m = /^\/proc\/self(?:\/([^/]*))?/.exec(a.abs);
+      const where = m ? `PROC_SELF['${m[1] || ''}']` : `ABS_PATHS['${a.abs}']`;
+      const cls = m ? tbl.PROC_SELF[m[1] || ''] : tbl.ABS_PATHS[a.abs];
+      if (cls !== 'same' && cls !== 'times') continue;
+      // 'times' claims only the times move; any path's access time moves with the reading itself
+      const moved = leaves.filter((l) => !/atime/i.test(l) && !(cls === 'times' && /(?:^|\.)(?:m|c|birth)time/.test(l)));
+      if (!moved.length) continue;
+      out.push(`${id}: table.cjs ${where} is '${cls}', but node's own two runs disagreed on ${moved.slice(0, 4).join(', ')}${moved.length > 4 ? ' ...' : ''}: reclassify it ('times' when only its times move, 'volatile', or 'own' for the reader's state)`);
+    }
+  }
+  return out;
+}
+
+module.exports = { misclassified, makePlan, describe, expandShape, inferStyle, CAP };

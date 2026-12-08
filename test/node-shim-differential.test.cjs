@@ -105,6 +105,7 @@ function judge({ plan, runs, known: K = known, platform = process.platform }) {
   for (const [cause, ps] of Object.entries(byCause)) {
     findings.push(`${ps.length} field(s) listed under ${cause} no longer diverge: drop them from test/shim-differential/known-divergences.json (freeze.cjs), and the cause's BACKLOG.md line if none is left: ${ps.slice(0, 6).join('; ')}${ps.length > 6 ? ' ...' : ''}`);
   }
+  findings.push(...require('./shim-differential/plan.cjs').misclassified(plan.cases, c.unjudgeable));
   return { findings, examined: c.compared, unjudgeable: c.unjudgeable, divergent: Object.keys(c.divergences).length, tolerated };
 }
 
