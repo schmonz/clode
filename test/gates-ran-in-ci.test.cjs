@@ -208,6 +208,43 @@ test('skipped-everywhere: a test one job ran is judged there; one no job ran nee
   assert.match(todo.findings.join('\n'), /test "t" .* matches no class in test\/skip-classes\.cjs: ""/);
 });
 
+test('skipped-everywhere: a "no runnable native" skip in a job that had one is NATIVE-MISSED; without one it is not', () => {
+  const other = [rec('t'), rec('x', { skip: 'no engine' }), rec('y', { skip: 'opt-in' })];
+  const missed = G.checkSkippedEverywhere(fxSkips({
+    a: [rec('t', { skip: 'the provider /p/min does not run as rg here (a minimised carve)', nativeAt: '/n/claude' })], b: other }));
+  assert.deepStrictEqual(missed.findings, ['NATIVE-MISSED: test/a.test.cjs: test "t" skipped in a ("the provider /p/min does not run as '
+    + 'rg here (a minimised carve)") though a could run /n/claude: resolve it through test/provider-resolve.cjs runnableNative']);
+  // CONTROL: the job had no runnable native (the reporter stamped null), so the skip is true
+  const honest = G.checkSkippedEverywhere(fxSkips({
+    a: [rec('t', { skip: 'the provider /p/min does not run as rg here (a minimised carve)', nativeAt: null })], b: other }));
+  assert.deepStrictEqual(honest.findings, []);
+});
+
+test('cell-reporter stamps a "no runnable native" skip with the native the job has, and no other record', async () => {
+  const { default: reporter } = await import('./cell-reporter.mjs');
+  const pr = require('./provider-resolve.cjs');
+  const ev = (skip) => ({ type: 'test:pass', data: { file: '/x/test/a.test.cjs', line: 1, name: skip || 'ran', nesting: 0, skip } });
+  async function* src() { yield ev('the provider /p does not run as rg here'); yield ev('no engine'); yield ev(undefined); }
+  const out = [];
+  for await (const line of reporter(src())) out.push(JSON.parse(line));
+  assert.deepStrictEqual(out.map((r) => 'nativeAt' in r), [true, false, false]);
+  assert.strictEqual(out[0].nativeAt, pr.runnableNative() || null);
+  // the reasons the stamp keys on are the ones the native-running tests give, read from their sources: a reworded
+  // reason would slip past the stamp, so it fails here instead
+  const fs = require('node:fs');
+  const read = (f) => fs.readFileSync(require('node:path').join(__dirname, f), 'utf8');
+  for (const [file, re] of [
+    ['provider-resolve.cjs', /`the provider \$\{[^}]+\} does not run as rg here/],
+    ['bun-shim-vm-context-global.test.cjs', /`the provider does not run here as native: /],
+    ['doctor-cli-parity.test.cjs', /'no native `claude` on PATH to compare against'/],
+    ['provider-platform.test.cjs', /'no provider binary resolved \(set CLODE_CLAUDE_BIN\)'/],
+  ]) {
+    const m = re.exec(read(file));
+    assert.ok(m, `${file} no longer gives its native-absent reason in the shape the stamp keys on`);
+    assert.match(m[0].replace(/^[`']/, '').replace(/\$\{[^}]+\}/, '/p'), pr.NATIVE_ABSENT_SKIP, file);
+  }
+});
+
 test('skipped-everywhere: a skip with no reason is a finding in any job, even one another job runs', () => {
   // test/ccache-ci.test.cjs's `skip: !HAVE_CCACHE` (until 2026-12-07): "# SKIP" and nothing else in the log.
   const r = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { skip: '' })], b: [rec('t'), rec('x', { skip: 'no engine' }), rec('y', { skip: 'opt-in' })] }));

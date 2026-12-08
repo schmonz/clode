@@ -1,4 +1,5 @@
 'use strict';
+const { onlyOn } = require('./platform-only.cjs');
 // test/tool-driver.cjs, the ONE harness every every-tool Phase A driver runs its turn through, against FAKE quaude and
 // native binaries: a node script that speaks to the mock as the real target does (POST /v1/messages, read the
 // scripted tool_use from the SSE, "run" it, POST the follow-up carrying its tool_result, print the closing text).
@@ -259,7 +260,7 @@ test('keychainShadowFinding: on darwin, a turn with no find-generic-password thr
   assert.match(keychainShadowFinding('native', undefined, 'darwin'), /logged no/);
   assert.strictEqual(keychainShadowFinding('native', [], 'linux'), null);
 });
-test('driveTool refuses a darwin native turn whose Keychain read bypassed the stub (planted: an absolute path)', { skip: SKIP || (process.platform !== 'darwin' && 'the Keychain is darwin\'s') }, async () => {
+test('driveTool refuses a darwin native turn whose Keychain read bypassed the stub (planted: an absolute path)', { skip: SKIP || onlyOn('darwin', 'the Keychain is darwin\'s') }, async () => {
   assertFailsOnMissingOutput(sawProduct, FAKE);
   const f = fakes();
   try {

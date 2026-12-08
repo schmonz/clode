@@ -1,4 +1,5 @@
 'use strict';
+const { onlyOn } = require('./platform-only.cjs');
 // quaude's rg emulation (libexec/rg-native.cjs), rule by rule. Native is the truth: every
 // expected literal below is what 2.1.283's EMBEDDED rg (ripgrep 14.1.1 rev 7c1d0ed28a,
 // darwin-arm64) answered on the same fixture, read from its `--json` submatches as
@@ -1599,7 +1600,7 @@ test('RG-STDIN-ALL-THERE: a pipe-capacity divergence row reads stdin, and macOS 
 // change in macOS native (or in macOS pipes) fails here, naming the record to re-measure.
 const NATIVE_BIN = require('./provider-resolve.cjs').rgOracle(process.env);
 test('RG-STDIN-ALL-THERE: macOS native still prints its recorded pipe-capacity answer (native, macOS)',
-  { skip: process.platform !== 'darwin' ? 'macOS only' : !NATIVE_BIN ? require('./provider-resolve.cjs').rgOracleSkip(process.env) : false }, () => withP8((root) => {
+  { skip: onlyOn('darwin', 'macOS native\'s recorded pipe capacity') || (!NATIVE_BIN ? require('./provider-resolve.cjs').rgOracleSkip(process.env) : false) }, () => withP8((root) => {
     for (const [, argv, input, mrc, mout, lrc, lout] of P8_MACOS_PIPE_DIVERGENCE) {
       let recorded = 0;
       for (let i = 0; i < 10; i++) {

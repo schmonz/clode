@@ -193,7 +193,6 @@ const FILES = {
   // quaude's --debug log of an interactive session (boot, a turn, /tui, /quit) beside native's: a pty, a built quaude
   // and a native that runs, which these two jobs have.
   'test/fidelity/debug-log-interactive.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
-  'test/credential-store-attempted.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
   'test/keychain-capability.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
   // axios through node-shim's http client vs host node (the 2026-11-22 /login failure); needs an engine and the
   // test harness's axios, which node-shim-oracle-darwin installs before its oracle step.
@@ -260,11 +259,7 @@ const FILES = {
     'RG-MMAP-EVERYWHERE: macOS native in a tree with a quote and a non-ASCII letter prints its record as inTree spells it (native, macOS)':
       'macOS only: it judges the macOS native\'s own record of the RG-MMAP-EVERYWHERE divergence (node-shim-oracle-darwin runs it)',
   } } },
-  // The darwin-only rows no other job is darwin to run (test/skip-classes.cjs's darwin-only-no-darwin-suite, closed
-  // 2026-12-07): the security(1) stub, sw_vers's macos-<ver> token, the Keychain-bypass refusal, native's macOS rg.
-  'test/central-security-stub.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
-  'test/platform-tag.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
-  'test/tool-driver.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
+  // (every onlyOn('darwin') file is node-shim-oracle-darwin's, derived below FILES; this entry adds its accepted skips)
   'test/rg-native.test.cjs': { jobs: ['node-shim-oracle-darwin'], jobSkips: { 'node-shim-oracle-darwin': {
     'RG-SPAWN-CWD: rg spawned with cwd /proc/self/fd/N searches that directory, as the 2.1.283 bundle on Linux spawns it (both twins)':
       'darwin has no /proc: the bundle passes such a cwd on Linux only (linux-x64-pty\'s rg rows are Linux\'s)',
@@ -284,6 +279,12 @@ const FILES = {
   // Both branches run here: the D2 row hides bubblewrap and socat from its turns' PATH (2026-12-07).
   'test/fidelity/agentic-sandbox-fail-closed.test.cjs': { jobs: ['linux-x64-pty'] },
 };
+// Every file with a darwin-only row (test/platform-only.cjs onlyOn('darwin')) is node-shim-oracle-darwin's, judged test
+// by test there: ci.yml runs exactly this derived list, so the two cannot drift.
+for (const f of require('./platform-only.cjs').filesOnlyOn('darwin')) {
+  const e = FILES[f] || (FILES[f] = { jobs: [] });
+  if (!e.jobs.includes('node-shim-oracle-darwin')) e.jobs = [...e.jobs, 'node-shim-oracle-darwin'];
+}
 
 // EVERY FILE A DECLARED JOB RUNS IS JUDGED BY NAME (final review, M7). The node-shim oracles run a glob,
 // test/node-shim-*.test.cjs minus their EXCLUDE (node-shim-tty), and used to hold the files only by an anonymous
@@ -364,8 +365,14 @@ function jobBlocks(yaml) {
   return out;
 }
 // Does a job's text run `file`? Named outright, or by a glob token (test/node-shim-*.test.cjs).
+// A run line may name its files through a DERIVING command; these are the ones, with what each yields (computed once,
+// at load, like FILES's own derived entries).
+const DERIVED_LISTS = { darwin: require('./platform-only.cjs').filesOnlyOn('darwin') };
 function names(block, file) {
   if (block.includes(file)) return true;
+  for (const m of block.matchAll(/\$\(node test\/platform-only\.cjs (\w+)\)/g)) {
+    if ((DERIVED_LISTS[m[1]] || []).includes(file)) return true;
+  }
   // a glob the step filters with `grep -vE "$EXCLUDE"` (EXCLUDE='a|b') does not run what EXCLUDE matches
   const ex = /\bEXCLUDE='([^']+)'/.exec(block);
   if (ex && /grep -vE "\$EXCLUDE"/.test(block) && new RegExp(ex[1]).test(file)) return false;
@@ -685,6 +692,13 @@ function checkSkippedEverywhere({ records, classes = require('./skip-classes.cjs
   for (const t of tests.values()) {
     for (const [job, reason] of t.skips) {
       if (reason === '') findings.push(`REASONLESS: ${t.file}: test "${t.name}" skipped in ${job} with no reason: pass skip a string`);
+    }
+  }
+  // A skip that says "no runnable native" in a job that HAD one (test/cell-reporter.mjs's nativeAt): the test found its
+  // native its own way and missed the one the job installed. Route it through test/provider-resolve.cjs runnableNative.
+  for (const [job, rs] of records) {
+    for (const r of rs || []) {
+      if (r.nativeAt) findings.push(`NATIVE-MISSED: ${repoFile(r.file) || r.file}: test "${r.name}" skipped in ${job} (${JSON.stringify(String(r.skip).slice(0, 120))}) though ${job} could run ${r.nativeAt}: resolve it through test/provider-resolve.cjs runnableNative`);
     }
   }
   const hits = new Map(classes.map((c) => [c.name, 0]));

@@ -1,4 +1,5 @@
 'use strict';
+const { onlyOn } = require('../platform-only.cjs');
 // rg-differential: quaude's rg judged BYTE FOR BYTE against native Claude Code's EMBEDDED rg.
 //
 // WHAT IS JUDGED. Every argv upstream's Grep and Glob tools build (scripts/lib/rg-probe.cjs
@@ -612,7 +613,7 @@ test('RG-MMAP-EVERYWHERE: inTree JSON-escapes the tree and counts bytes_printed 
 });
 // ...and native agrees: macOS native over bin2 in such a tree prints exactly its record spelled there.
 test('RG-MMAP-EVERYWHERE: macOS native in a tree with a quote and a non-ASCII letter prints its record as inTree spells it (native, macOS)',
-  { skip: process.platform !== 'darwin' ? 'macOS only' : !rgOracle(process.env) ? rgOracleSkip(process.env) : false }, () => {
+  { skip: onlyOn('darwin', 'it judges the macOS native\'s own record') || (!rgOracle(process.env) ? rgOracleSkip(process.env) : false) }, () => {
     const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-intree-')));
     try {
       const tree = path.join(base, `caf${String.fromCodePoint(0xe9)} "q\\x`);

@@ -1886,7 +1886,7 @@ jobs:
           # place in CI those three preconditions already hold — macos-latest, a real
           # git, a staged provider — so it needs nothing further, the same placement fix
           # Task 8 made for shim-surface/guard-subcommands-gate.
-          FILES="$FILES test/credential-store-attempted.test.cjs"
+          # (test/credential-store-attempted.test.cjs: in the derived darwin-only list below)
           # test/zlib-axios-oracle.test.cjs: axios (test/node_modules, installed by the step
           # before this one) through node-shim's http client against a token-endpoint-shaped
           # server, judged against host node. It needs an engine and axios; this job has both.
@@ -1898,11 +1898,10 @@ jobs:
           # (keychain-probe-covers-security-calls) stage the provider, which needs this job's engine;
           # the suite rows skipped it ("provider found but staging it failed") on 55753da4.
           FILES="$FILES test/keychain-capability.test.cjs"
-          # The darwin-only rows no other job is darwin to run (test/skip-classes.cjs darwin-only-no-darwin-suite,
-          # 2026-12-07): the security(1) stub and the Keychain refusal, sw_vers's macos-<ver> token, and native's
-          # macOS rg (mmap everywhere, the recorded pipe capacity). Each skipped "macOS only" in every job before.
-          FILES="$FILES test/central-security-stub.test.cjs test/platform-tag.test.cjs test/fidelity/rg-differential.test.cjs"
-          FILES="$FILES test/rg-native.test.cjs test/tool-driver.test.cjs"
+          # EVERY file with a darwin-only row, DERIVED: the ones calling onlyOn('darwin', ...) (test/platform-only.cjs;
+          # test/platform-only.test.cjs refuses a darwin gate written any other way). This is the one darwin job; before
+          # 2026-12-07 eleven such rows ran in no job at all. credential-store-attempted is one of them.
+          FILES="$FILES $(node test/platform-only.cjs darwin)"
           mkdir -p "$RUNNER_TEMP/cells"
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/node-shim-oracle-darwin.jsonl" \

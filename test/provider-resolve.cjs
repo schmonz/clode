@@ -259,6 +259,10 @@ function rgOracleSkip(env = process.env) {
   const c = nativeCandidates(env);
   return c.length ? `the provider ${c.join(' nor ')} does not run as rg here (a minimised carve, or another platform's binary)` : skipReason(env);
 }
+// The skip reasons that say "no runnable native here". test/cell-reporter.mjs stamps such a skip with the native this
+// job DID have (runnableNative), and gates-ran-in-ci reports one that had it: the test resolved a native its own way
+// and missed the installed one (2026-12-07: four tests did, in every suite row). Keep the reasons in this shape.
+const NATIVE_ABSENT_SKIP = /does not run (as rg here|here as native)|^no native `claude` on PATH|^no provider binary resolved/;
 // The first candidate that RUNS as native here (`--version` answers), else null.
 const runnableMemo = new Map();
 function runnableNative(env = process.env) {
@@ -273,4 +277,4 @@ function runnableNative(env = process.env) {
   return null;
 }
 
-module.exports = { providers, providerBin, providerBinFor, platformSkipReason, skipReason, isBunContainer, pinnedVersion, cmpVersion, rgOracle, rgOracleSkip, nativeCandidates, runnableNative, REPO };
+module.exports = { providers, providerBin, providerBinFor, platformSkipReason, skipReason, isBunContainer, pinnedVersion, cmpVersion, rgOracle, rgOracleSkip, nativeCandidates, runnableNative, NATIVE_ABSENT_SKIP, REPO };

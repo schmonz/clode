@@ -1,4 +1,5 @@
 'use strict';
+const { onlyOn } = require('./platform-only.cjs');
 // THE AUTH GATE: assert the built artifact ATTEMPTS the platform credential store.
 //
 // WHY THIS EXISTS. A quaude built 2026-08-27 failed EVERY turn with a 401, because it
@@ -156,10 +157,9 @@ function parseLog(text) {
 // and `git` both shadowed, in a scratch git repo, against an UNROUTABLE base URL so the
 // probe never touches a real network or a real credential and fails fast on its own.
 function probeCredentialStoreAttempt() {
-  if (process.platform !== 'darwin') {
-    return { skip: 'security(1) is darwin-only; this guard has no other platform\'s '
-      + 'credential-store call modeled yet (see file header)' };
-  }
+  const off = onlyOn('darwin', 'security(1) is darwin\'s; this guard has no other platform\'s '
+    + 'credential-store call modeled yet (see file header)');
+  if (off) return { skip: off };
   const tjs = tjsPath();
   if (!tjs) {
     return { skip: 'no tjs binary (CLODE_TJS or build/tjs/tjs) -- the quaude engine this '

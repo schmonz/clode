@@ -1,4 +1,5 @@
 'use strict';
+const { onlyOn } = require('./platform-only.cjs');
 // Positive-control proof that the suite's central `security`-shadow stub (test/suite-home.cjs) is
 // actually reachable from a spawned child — not merely that PATH changed.
 //
@@ -49,7 +50,8 @@ test('central security stub: test/suite-home.cjs wired CLODE_TEST_SECURITY_STUB_
 // checks below only make sense there.
 function skipUnlessDarwinStub(t) {
   if (!STUB_DIR) { t.skip('CLODE_TEST_SECURITY_STUB_DIR not set — run through test/run.mjs'); return true; }
-  if (process.platform !== 'darwin') { t.skip('security(1) is darwin-only; the stub is a no-op elsewhere'); return true; }
+  const off = onlyOn('darwin', 'security(1) is darwin\'s; the stub is a no-op elsewhere');
+  if (off) { t.skip(off); return true; }
   return false;
 }
 
@@ -158,7 +160,8 @@ test('central security stub: the e2e sandbox() helper ALSO shadows security (not
   assert.ok(entries.includes(STUB_DIR),
     `sandbox() env.PATH does not include the stub dir — a sandboxed spawn of the real ` +
     `bundle would reach /usr/bin/security for real. sandbox PATH=${sbx.env.PATH}`);
-  if (process.platform !== 'darwin') { t.skip('security(1) is darwin-only; the stub is a no-op elsewhere'); return; }
+  const off = onlyOn('darwin', 'security(1) is darwin\'s; the stub is a no-op elsewhere');
+  if (off) { t.skip(off); return; }
   const r = spawnSync('/bin/sh', ['-c', 'command -v security'], { encoding: 'utf8', env: sbx.env });
   assert.strictEqual(r.stdout.trim(), path.join(STUB_DIR, 'security'),
     `a child spawned with sandbox().env resolves 'security' to: ${r.stdout.trim()}`);

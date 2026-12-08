@@ -34,7 +34,7 @@ const SKIP_CLASSES = [
   {
     name: 'provider-not-native-in-suite',
     kind: 'gap',
-    match: /does not run (as rg here|here as native)|^no native `claude` on PATH|^no provider binary resolved|^no CLODE_QUAUDE_EXE/,
+    match: /does not run (as rg here|here as native)|^no native `claude` on PATH|^no provider binary resolved|^no CLODE_QUAUDE_EXE/, // NATIVE_ABSENT_SKIP's reasons, plus a built windows quaude
     why: 'the suite rows stage a MINIMISED provider (or none), which cannot run as rg or as native Bun; these rows need '
       + 'the full pinned provider of the runner\'s own platform',
     until: GAP_REVIEW,

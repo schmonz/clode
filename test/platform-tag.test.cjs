@@ -1,3 +1,4 @@
+const { onlyOn } = require('./platform-only.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
@@ -82,7 +83,8 @@ test('tjsBin is <tjsDir>/tjs (host exe suffix)', () => {
 });
 
 test('hostOsVersionToken: darwin is the canonical dashed "macos-<ver>", padded to major.minor', (t) => {
-  if (process.platform !== 'darwin') { t.skip('darwin-only: hostOsVersionToken(\'darwin\') shells out to sw_vers'); return; }
+  const off = onlyOn('darwin', 'hostOsVersionToken(\'darwin\') shells out to sw_vers');
+  if (off) { t.skip(off); return; }
   assert.match(hostOsVersionToken('darwin'), /^macos-(10\.\d+|\d+\.\d+)$/);
   assert.doesNotMatch(hostOsVersionToken('darwin'), /^darwin/);
 });
