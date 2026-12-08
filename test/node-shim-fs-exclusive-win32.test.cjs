@@ -210,3 +210,23 @@ test('the control fails each scenario the Windows dispatch decides', () => {
   assert.strictEqual(decided.length, 4);
   for (const what of decided) assert.ok(failed(what), `${what}: ${JSON.stringify(r.findings)}`);
 });
+
+// chmod on Windows as libuv (so node) does it: only the owner-write bit reaches the engine (read-only or not), and a
+// path that is not there throws ENOENT. The shim once swallowed every Windows chmod error (225a801a), ENOENT included
+// (ci 48015686641, the differential's chmod <missing>/<notdir> rows).
+test('win32: chmodSync hands the engine only the write bit, and a missing path throws ENOENT as node does', () => {
+  const fss = crtFSS({ openFlags: 'rwa+xn' });
+  fss.chmod = (p, m) => {
+    fss.calls.push(['chmod', p, m]);
+    const e = fss.files.get(p);
+    if (!e) { const x = new Error(`ENOENT: no such file or directory, chmod '${p}'`); x.code = 'ENOENT'; x.errno = 2; throw x; }
+    e.mode = m;
+  };
+  const shim = loadShim(FS_SRC, { platform: 'win32', fss });
+  fss.files.set('/w/f.txt', { kind: 'file', mode: 0o666 });
+  shim.chmodSync('/w/f.txt', 0o755);
+  shim.chmodSync('/w/f.txt', 0o500);
+  assert.deepStrictEqual(cmd(fss, 'chmod').map((c) => c[2]), [0o666, 0o444], 'the engine sees 0o666 or 0o444 only');
+  const e = thrown(() => shim.chmodSync('/w/missing', 0o644));
+  assert.ok(e && e.code === 'ENOENT', `a missing path answered ${e ? e.code : 'no error'}, not ENOENT`);
+});

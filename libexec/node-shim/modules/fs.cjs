@@ -128,9 +128,12 @@ const _isWin = (() => {
 // wrapped in a try/catch that RETHROWS any error it doesn't recognize as
 // "fchmod unsupported", so a throwing chmod leaves the ORIGINAL file untouched
 // ("Edit did not apply on disk"). Match Node: best-effort, swallow on win32.
-function chmodBestEffort(p, mode) {
-  try { FSS.chmod(p, mode); }
-  catch (e) { if (!_isWin) throw e; }
+// On Windows, libuv (so node) honours only the owner-write bit (_S_IWRITE, 0o200: read-only or not) and still reports
+// a path that is not there (ENOENT, ENOTDIR). The engine raised for the bits Windows cannot represent, so this once
+// swallowed EVERY error on Windows (225a801a: the bundle's atomic write aborted), ENOENT included, where node throws
+// (ci 48015686641, chmod <missing>/<notdir>). Now the engine gets only what libuv honours, and every error is thrown.
+function chmodAsLibuv(p, mode) {
+  FSS.chmod(p, _isWin ? ((Number(mode) & 0o200) ? 0o666 : 0o444) : mode);
 }
 // THE UMASK, as the kernel applies it. node's open(2) and mkdir(2) take a mode and the kernel masks it
 // with the process umask. The engine's FSS.open takes no mode, so openPath() applies the caller's mode
@@ -361,7 +364,7 @@ function createExclusive(p, base, mode) {
     fd = FSS.open(inner, base === 'r' ? 'w' : base);
     if (typeof mode === 'number') {
       const want = mode & 0o7777 & ~umaskIn(dir);
-      if (want !== (Number(FSS.fstat(fd).mode) & 0o7777)) chmodBestEffort(inner, want);
+      if (want !== (Number(FSS.fstat(fd).mode) & 0o7777)) chmodAsLibuv(inner, want);
     }
     if (base === 'r') { FSS.close(fd); fd = -1; fd = FSS.open(inner, 'r'); }
     try {
@@ -418,7 +421,7 @@ function createExclusiveWin(p, base, mode, nb) {
   }
   let fd = FSS.open(p, (base === 'r' ? 'w' : base) + 'x' + nb);
   try {
-    if (typeof mode === 'number' && !(mode & 0o200)) chmodBestEffort(p, mode & 0o7777);
+    if (typeof mode === 'number' && !(mode & 0o200)) chmodAsLibuv(p, mode & 0o7777);
     if (base === 'r') { FSS.close(fd); fd = -1; fd = FSS.open(p, 'r' + nb); }
     return fd;
   } catch (e) {
@@ -514,7 +517,7 @@ function openPathCore(p, flags, mode, of, has, creat, excl, rw) {
     // the fallback create (no symlinks here): chmod after, with its window (BACKLOG)
     if (typeof mode === 'number') {
       const want = mode & 0o7777 & ~umaskIn(path.dirname(p));
-      try { if (want !== (Number(FSS.fstat(fd).mode) & 0o7777)) chmodBestEffort(p, want); } catch (e) { FSS.close(fd); throw e; }
+      try { if (want !== (Number(FSS.fstat(fd).mode) & 0o7777)) chmodAsLibuv(p, want); } catch (e) { FSS.close(fd); throw e; }
     }
     if (createBase === 'r') { FSS.close(fd); fd = FSS.open(p, 'r' + nb); }
   }
@@ -1224,7 +1227,7 @@ function cpEntry(src, dest, o) {
     return null;
   }
   writeFileSync(dest, readFileSync(src));
-  chmodBestEffort(dest, st.mode & 0o7777);
+  chmodAsLibuv(dest, st.mode & 0o7777);
   if (o.preserveTimestamps) utimesSync(dest, st.atime, st.mtime);
   return null;
 }
@@ -1361,7 +1364,7 @@ function makeStatFs(r, opts) {
 // primitive exists; chmod the captured path (same inode)"). Reuse that exact
 // strategy rather than inventing a second code path: track the path each fd
 // was opened with (fsMod.openSync below) and chmod THAT path through the
-// already-Windows-safe chmodBestEffort. An fd this map doesn't know about
+// already-Windows-safe chmodAsLibuv. An fd this map doesn't know about
 // (closed, or obtained some other way) fails LOUD — a silent wrong answer here
 // is the exact class of trap (bare unnamed quickjs TypeError / false
 // `instanceof`) this task exists to close, not reproduce.
@@ -1386,7 +1389,7 @@ function fchmodSync(fd, mode) {
     e.code = 'EBADF';
     throw e;
   }
-  chmodBestEffort(p, mode);
+  chmodAsLibuv(p, mode);
 }
 
 const fsMod = {
@@ -1432,9 +1435,9 @@ const fsMod = {
   // silently chmod the wrong file. That is precisely the class of bug this
   // fd->path map exists to avoid, so the cleanup is unconditional.
   closeSync: (fd) => { try { FSS.close(fd); } finally { fdPaths.delete(fd); forgetFd(fd); } },
-  copyFileSync: (a, b) => { writeFileSync(b, readFileSync(a)); chmodBestEffort(b, statSync(a).mode & 0o7777); },
+  copyFileSync: (a, b) => { writeFileSync(b, readFileSync(a)); chmodAsLibuv(b, statSync(a).mode & 0o7777); },
   symlinkSync: (target, p, type) => symlinkAs(target, p, type),
-  chmodSync: (p, m) => chmodBestEffort(p, m),
+  chmodSync: (p, m) => chmodAsLibuv(p, m),
   // fs.truncate/truncateSync: the bundle reaches truncate via fs.promises and
   // FileHandle (below); the sync form has no fd-less primitive in the sync-fs
   // patch, so emulate by read-then-rewrite (shrink slices, extend zero-pads) —
@@ -1530,7 +1533,7 @@ function makeFileHandle(fd, p) {
     // every overwrite/Edit of an existing file throw a bare "not a function"
     // (Write of a NEW file skips it — no original mode to restore). No fd-based
     // fchmod primitive exists; chmod the captured path (same inode).
-    async chmod(mode) { chmodBestEffort(p, mode); },
+    async chmod(mode) { chmodAsLibuv(p, mode); },
     // FileHandle.chown: 2.1.337's atomic write calls `handle.chown(uid, gid)` when the file it replaces is not owned
     // by the writer's uid or gid, so an Edit of such a file answered "not a function" (the chmod gap's class;
     // test/node-shim-filehandle-surface.test.cjs holds every node FileHandle member to the shim's). The fd's own
@@ -1619,9 +1622,9 @@ const promises = {
   // here. tjs's async file handle exposes a real truncate primitive.
   truncate: async (p, len = 0) => { _refuseProcFdOffLinux('open', p, 'r+'); const th = await engineAsync('open', [p], () => tjs.open(p, 'r+')); try { await th.truncate(len); } finally { await th.close(); } },
   rmdir: async (p) => FSS.rmdir(p),
-  copyFile: async (a, b) => { writeFileSync(b, readFileSync(a)); chmodBestEffort(b, statSync(a).mode & 0o7777); },
+  copyFile: async (a, b) => { writeFileSync(b, readFileSync(a)); chmodAsLibuv(b, statSync(a).mode & 0o7777); },
   appendFile: async (p, data, opts) => { appendFileSync(p, data, opts); },
-  chmod: async (p, m) => chmodBestEffort(p, m),
+  chmod: async (p, m) => chmodAsLibuv(p, m),
   symlink: async (target, p, type) => symlinkAs(target, p, type),
   // hardlink: no SYNC primitive in the sync-fs patch, but tjs exposes an async
   // uv link — use it for the async surface (linkSync remains a wall).
