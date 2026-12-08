@@ -25,6 +25,12 @@ function listTests(files) {
   delete env.NODE_TEST_CONTEXT; // a nested runner inside a test process would report to its parent, not to stdout
   const r = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=./test/cell-reporter.mjs', ...files],
     { cwd: REPO, encoding: 'utf8', env, timeout: 120000 });
+  // A listing the timeout cut short is no listing: read as one, the files it never reached "select no test" (full suite
+  // p87, 2026-12-08, a loaded box: "run webfetch selects no test", webfetch.test.cjs being the last file).
+  if (r.error || r.signal) {
+    throw new Error(`listing the lane files did not finish (${r.error ? r.error.code || r.error.message : `killed by ${r.signal}`}`
+      + ' after the 120 s bound): no verdict on what the runs select');
+  }
   return r.stdout.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((x) => x.nesting === 0 && x.line && !/\.test\.cjs$/.test(x.name));
 }
 
