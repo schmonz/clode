@@ -1,5 +1,6 @@
-# SYNC-LINKS: __tjs_fs_sync.readlink and .symlink through libuv (uv_fs_readlink, uv_fs_symlink with no callback, so
-# synchronously), the calls node's fs.readlinkSync and fs.symlinkSync make, on every platform.
+# SYNC-LINKS: __tjs_fs_sync.readlink, .symlink and .realpath through libuv (uv_fs_readlink, uv_fs_symlink,
+# uv_fs_realpath with no callback, so synchronously), the calls node's fs.readlinkSync, fs.symlinkSync and
+# fs.realpathSync.native make, on every platform.
 #
 # WHY. txiki-sync-fs.patch called readlink(2) and symlink(2) on POSIX and threw ENOSYS for both on Windows. Under
 # quaude on Windows every fs.readlinkSync threw ENOSYS. 2.1.330's link-walk (the permission check's "is any component
@@ -11,13 +12,51 @@
 # 'junction' types; node-shim's fs.cjs maps the type, and does node's Windows target preprocessing). POSIX ignores
 # the flags. One implementation everywhere: POSIX moves to libuv too, the same syscalls underneath.
 # These were the only two ENOSYS sync ops in txiki-sync-fs.patch.
-# mod_fs_sync.c only, after every other patch that touches it (TXIKI_PATCH_ORDER, last of them; uses sync-utime's
-# uv_to_errno).
+#
+# REALPATH (2026-12-08). txiki-sync-fs.patch's realpath was realpath(3) on POSIX and _fullpath on Windows: string
+# arithmetic, no existence check, no link or junction resolved. Under quaude on Windows fs.realpathSync, fs.realpath
+# and fs.promises.realpath of a missing path, a dangling link and a path under a file each answered a path where node
+# throws ENOENT, and a link answered itself where node answers its target (ci 48015686641: node-shim-differential and
+# node-shim-fs-path-args, windows-amd64). libuv's uv_fs_realpath is realpath(3) on POSIX (its unix fs.c needs nothing
+# newer than the realpath(3) this called: below POSIX 2008, Tiger's case, it passes a pathconf-sized buffer) and
+# CreateFileW + GetFinalPathNameByHandleW on Windows, which fails for a path that is not there, resolves links and
+# junctions, and strips the \\?\ (or \\?\UNC\) prefix itself, so a 'D:\...' path comes back, as node's .native gives
+# it. test/sync-realpath-one-implementation.test.cjs holds the final realpath to libuv with no per-platform branch.
+#
+# mod_fs_sync.c only. After every patch before it in TXIKI_PATCH_ORDER that touches the file (uses sync-stat-identity's
+# uv_to_errno); sync-open-excl, sync-readdir and sync-owner-statfs follow it and apply on top.
 #
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 --- a/src/mod_fs_sync.c
 +++ b/src/mod_fs_sync.c
-@@ -374,23 +374,26 @@
+@@ -305,34 +305,46 @@ static JSValue js_fss_futime(JSContext *ctx, JSValueConst t, int argc, JSValueCo
+ static JSValue js_fss_realpath(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
+     const char *path = JS_ToCString(ctx, argv[0]);
+     if (!path) return JS_EXCEPTION;
+-    char buf[PATH_MAX];
+-#if defined(_WIN32)
+-    char *r = _fullpath(buf, path, sizeof(buf));
+-#else
+-    char *r = realpath(path, buf);
+-#endif
+-    JSValue ret = r ? JS_NewString(ctx, buf) : throw_errno(ctx, "realpath", path);
++    /* realpath through libuv (uv_fs_realpath with no callback, so synchronously, on this thread), the call node's
++     * fs.realpathSync.native and fs.promises.realpath make, on every platform: realpath(3) on POSIX (libuv's own, which
++     * on a pre-2008 POSIX such as Tiger passes a pathconf-sized buffer as this did), and on Windows CreateFileW +
++     * GetFinalPathNameByHandleW, which resolves links and junctions, fails for a path that is not there, and comes back
++     * without the \\?\ prefix (libuv strips it). It was _fullpath on Windows: string arithmetic that answered a missing
++     * path, a dangling link and a path under a file as if they existed, and a link as itself (ci 48015686641). */
++    uv_fs_t req;
++    int r = uv_fs_realpath(tjs_get_loop(ctx), &req, path, NULL);
++    JSValue ret;
++    if (r < 0) {
++        errno = uv_to_errno(r);
++        ret = throw_errno(ctx, "realpath", path);
++    } else {
++        ret = JS_NewString(ctx, (const char *) req.ptr);
++    }
++    uv_fs_req_cleanup(&req);
+     JS_FreeCString(ctx, path);
      return ret;
  }
  
@@ -55,7 +94,7 @@ diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
  }
  
  static JSValue js_fss_readdir(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
-@@ -457,19 +460,29 @@
+@@ -399,19 +411,29 @@ static JSValue js_fss_##NAME(JSContext *ctx, JSValueConst t, int argc, JSValueCo
      return ret;                                                                          \
  }
  FSS_2PATH(rename, rename(a, b))
@@ -92,7 +131,7 @@ diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
  
  /* STRERROR: the platform's own text for an errno, as its C library's strerror(3) gives it. libuv's
   * uv_strerror (what tjs.Error and node's messages carry) is libuv's OWN table, so it says "too many
-@@ -499,7 +512,7 @@
+@@ -441,7 +463,7 @@ static const JSCFunctionListEntry fss_funcs[] = {
      JS_CFUNC_DEF("unlink", 1, js_fss_unlink),
      JS_CFUNC_DEF("rename", 2, js_fss_rename),
      JS_CFUNC_DEF("access", 2, js_fss_access),

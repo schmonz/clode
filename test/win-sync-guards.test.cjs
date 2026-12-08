@@ -10,8 +10,9 @@ function addedLines(patch) {
   return patch.split('\n').filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
 }
 
+// (realpath's _WIN32 _fullpath branch is gone: txiki-sync-links.patch makes it uv_fs_realpath everywhere, held by
+// test/sync-realpath-one-implementation.test.cjs, 2026-12-08)
 const FS_CHECKS = [
-  [/#if defined\(_WIN32\)[\s\S]*_fullpath/, 'realpath has a _WIN32 branch using _fullpath'],
   [/_lseeki64/, 'pread/pwrite have a _WIN32 branch using _lseeki64'],
   [/defined\(_WIN32\)[\s\S]*?FSS_PATH_STAT\(lstat, stat\)/, 'lstat degrades to stat on _WIN32'],
   [/ENOSYS/, 'readlink/symlink return ENOSYS on _WIN32'],
@@ -61,14 +62,14 @@ function scanWinSyncGuards({ fsPatch, spawnPatch, buildTjsSrc }) {
 
 const guard = defineGuard({
   name: 'win-sync-guards',
-  // FS_CHECKS (9) + SPAWN_CHECKS (7) + 2 build-tjs.cjs checks = 18, fixed by the literal
+  // FS_CHECKS (8) + SPAWN_CHECKS (7) + 2 build-tjs.cjs checks = 17, fixed by the literal
   // tables above. The floor is the EXACT count ON PURPOSE (fix round 2, coordinator
   // correction): floor is a MINIMUM, so legitimate growth only ever raises `examined`
   // above it — there is no headroom to leave below the real count. Losing even ONE entry
   // from either table is supposed to report BROKEN. A legitimate retirement drops
   // `examined`, this fires, and a human lowers the floor deliberately — that is the
   // intended path, not a bug.
-  floor: 18,
+  floor: 17,
   read: () => ({
     fsPatch: fs.readFileSync(path.join(REPO, 'spike/quickjs/patches/txiki-sync-fs.patch'), 'utf8'),
     spawnPatch: fs.readFileSync(path.join(REPO, 'spike/quickjs/patches/txiki-sync-spawn.patch'), 'utf8'),

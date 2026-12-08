@@ -22,6 +22,18 @@ out.push(st.isFile(), st.isDirectory(), st.size);
 fs.symlinkSync(path.join(dir, 'a/x.txt'), path.join(dir, 'a/lnk'));
 out.push(fs.lstatSync(path.join(dir, 'a/lnk')).isSymbolicLink());
 out.push(path.basename(fs.realpathSync(path.join(dir, 'a/lnk'))));
+// realpath resolves a link to its target and throws for what is not there, .native (the engine's realpath, libuv's
+// uv_fs_realpath on every platform) as much as the JS walk; on Windows it was _fullpath, which did neither
+// (ci 48015686641). The link's real path is told relative to the sandbox's own real path, which differs per run.
+const realDir = fs.realpathSync.native(dir);
+out.push(fs.realpathSync.native(path.join(dir, 'a/lnk')).slice(realDir.length));
+fs.symlinkSync(path.join(dir, 'nowhere'), path.join(dir, 'dangling'));
+for (const p of ['missing', 'dangling', 'a/x.txt/under']) {
+  for (const [name, f] of [['realpathSync', fs.realpathSync], ['realpathSync.native', fs.realpathSync.native]]) {
+    try { f(path.join(dir, p)); out.push(name + ' ' + p + ' ok'); } catch (e) { out.push(name + ' ' + p + ' ' + e.code + ' ' + e.syscall); }
+  }
+}
+fs.unlinkSync(path.join(dir, 'dangling'));
 out.push(fs.readdirSync(path.join(dir, 'a')).sort());
 const fd = fs.openSync(path.join(dir, 'a/x.txt'), 'r');
 const buf = new Uint8Array(5);

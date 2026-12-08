@@ -1,8 +1,8 @@
 # WIN32-UTF8: on Windows the engine's narrow paths (and argv) are UTF-8, as libuv's are: an activeCodePage=UTF-8
 # manifest embedded in tjs (Windows 10 1903+), and setlocale(LC_CTYPE, ".UTF8") at TJS_Initialize (1803+).
 #
-# WHY. node-shim's sync fs is half libuv (readdir, stat, lstat, readlink, symlink, utime: UTF-8 through the wide
-# calls) and half the narrow CRT (open, mkdir, rmdir, unlink, rename, chmod, access, realpath), which converts a
+# WHY. node-shim's sync fs is half libuv (readdir, stat, lstat, readlink, symlink, realpath, utime: UTF-8 through the
+# wide calls) and half the narrow CRT (open, mkdir, rmdir, unlink, rename, chmod, access), which converts a
 # narrow name with the ANSI code page (cp1252 on the runners): txiki set no UTF-8 locale and had no manifest. Since
 # txiki-sync-readdir.patch, readdir lists a non-ANSI name correctly, and the sync open could not open it again (and
 # created such names as mojibake). The process code page is the root: with it UTF-8, every narrow call agrees with

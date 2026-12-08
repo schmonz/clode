@@ -715,10 +715,15 @@ Audited when readlink and symlink moved to libuv (txiki-sync-links.patch). Those
 defined(_WIN32)` branches that threw ENOSYS. These Windows branches remain in mod_fs_sync.c. Each runs, but none
 is the call node makes. Each fix is the same move: the uv_fs_* call with no callback, on every platform.
 
-- **realpath**: `_fullpath(3)` only normalises the path. It does not follow a symlink or a junction, and it does
-  not fail ENOENT for a missing path. Node resolves both: fs.realpathSync walks lstat and readlink, and
-  fs.realpathSync.native is uv_fs_realpath. Where node-shim calls the engine's realpath on Windows, a junction
-  answers its own path. Fix: uv_fs_realpath.
+- **realpath**: FIXED 2026-12-08 (txiki-sync-links.patch: uv_fs_realpath on every platform, held by
+  test/sync-realpath-one-implementation.test.cjs). `_fullpath(3)` only normalised the path: it followed no symlink or
+  junction and did not fail ENOENT for a missing path; ci 48015686641 (windows-amd64, node-shim-differential and
+  node-shim-fs-path-args) measured both. OPEN, unmeasured: node-shim's fs.realpathSync and callback fs.realpath call
+  the engine's realpath, which is now what node's `.native` is (GetFinalPathNameByHandleW: the on-disk spelling, 8.3
+  short names such as `RUNNER~1` expanded, letter case as stored). Node's own fs.realpathSync and fs.realpath are its
+  JS walk (lstat each component, readlink a link), which keeps the caller's spelling of every component that is not
+  a link. On Windows the two can disagree for an 8.3 or differently-cased path; on POSIX they agree. If a Windows
+  run shows it, the fix is node's walk (lib/fs.js realpathSync) in node-shim over lstat and readlink, not a guess.
 - **read / write at a position**: `_lseeki64` to the position, then `_read`/`_write`, then seek back. Node's
   calls are uv_fs_read/uv_fs_write, which use pread semantics (an OVERLAPPED offset) and leave the file pointer
   alone. The emulation is not atomic: a second user of the fd between the seeks reads or writes at the wrong
