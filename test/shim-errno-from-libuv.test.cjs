@@ -12,7 +12,9 @@ const path = require('node:path');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
 const LIBEXEC = path.join(__dirname, '..', 'libexec');
-const NAMES = /\b(errno|exitCode|closeCode|code)\b[^\n]{0,100}?(?<![\w.$])-(\d+|n)\b/;
+// errno and the exit-code names anywhere on the line with a negative literal; a bare `code` only when it is ASSIGNED one
+// (`code` is also a character code beside -1 sentinels: path.cjs's `code === CHAR_DOT && dots !== -1`)
+const NAMES = /\b(errno|exitCode|closeCode)\b[^\n]{0,100}?(?<![\w.$])-(\d+|n)\b|\bcode\s*[:=]\s*-\s*(\d+|n)\b/;
 function scan({ files }) {
   const findings = [];
   let examined = 0;
@@ -48,6 +50,7 @@ guardTests(defineGuard({
   scan,
   control: () => ({ files: [{ file: 'libexec/node-shim/modules/x.cjs', text: [
     '  child.exitCode = -2;',
+    '  emit({ code: -4058 });',
     '  e.errno = -n; // a comment that is not the marker',
     '  // e.errno = -2 in a comment is not code',
   ].join('\n') }] }),
