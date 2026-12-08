@@ -89,7 +89,7 @@ const path = require('node:path');
 const { defineGuard, guardTests, checkGate, BROKEN } = require('../guard.cjs');
 const P = require('../../scripts/lib/rg-probe.cjs');
 const { parseRgRefusal } = require('../../libexec/rg-native.cjs');
-const { providerBin, rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
+const { rgOracle, rgOracleSkip, rgNative } = require('../provider-resolve.cjs');
 const { tjsPath, resolveBin } = require('../node-shim-helper.cjs');
 const { builtQuaude, builtNaude } = require('../built-binary.cjs');
 
@@ -242,13 +242,8 @@ test('compareRg: a record set that differs only by a MISSING record is not forgi
 
 function readCells() {
   if (!tjsPath()) return { skip: 'no tjs engine (set CLODE_TJS): ours runs under the engine quaude ships' };
-  const bin = providerBin(process.env);
-  if (!bin) {
-    return { skip: 'no native Claude Code provider (CLODE_PROVIDER_BIN, or UPSTREAM_PIN\'s pinned version in the '
-      + 'provider store): its embedded rg is the oracle' };
-  }
-  const version = P.nativeRgVersion(bin);
-  if (!version) return { skip: `the provider ${bin} did not answer as rg (argv0 rg, --version): not runnable on this host` };
+  const { bin, version, skip } = rgNative(process.env);
+  if (skip) return { skip: `${skip}: its embedded rg is the oracle` };
   const ugrep = process.env.CLODE_UGREP || resolveBin('ugrep');
   if (!ugrep) return { skip: 'no ugrep (CLODE_UGREP or PATH): quaude answers rg with the host ugrep, so there is no ours to judge' };
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-differential-')));
@@ -620,7 +615,7 @@ test('RG-MMAP-EVERYWHERE: macOS native in a tree with a quote and a non-ASCII le
       P.makeRgTree(tree, 'bin2');
       const id = EXCEPTED[0], cell = P.RG_MATRIX.find((c) => c.id === id);
       const argv = P.cellArgv(cell, tree);
-      const native = P.runNativeRg(providerBin(process.env), argv, tree, { env: { HOME: base } });
+      const native = P.runNativeRg(rgNative(process.env).bin, argv, tree, { env: { HOME: base } });
       const ex = P.mmapEverywhere(id, native, argv, tree, 'darwin');
       assert.strictEqual(ex.stale, null);
     } finally { fs.rmSync(base, { recursive: true, force: true }); }

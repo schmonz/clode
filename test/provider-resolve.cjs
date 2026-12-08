@@ -250,7 +250,7 @@ function nativeCandidates(env = process.env) {
 const rgOracleMemo = new Map();
 function rgOracle(env = process.env) {
   for (const bin of nativeCandidates(env)) {
-    if (!rgOracleMemo.has(bin)) rgOracleMemo.set(bin, !!require('../scripts/lib/rg-probe.cjs').nativeRgVersion(bin));
+    if (!rgOracleMemo.has(bin)) rgOracleMemo.set(bin, require('../scripts/lib/rg-probe.cjs').nativeRgVersion(bin) || null);
     if (rgOracleMemo.get(bin)) return bin;
   }
   return null;
@@ -258,6 +258,15 @@ function rgOracle(env = process.env) {
 function rgOracleSkip(env = process.env) {
   const c = nativeCandidates(env);
   return c.length ? `the provider ${c.join(' nor ')} does not run as rg here (a minimised carve, or another platform's binary)` : skipReason(env);
+}
+// THE way a test gets native's embedded rg: { bin, version } of the first candidate that answers as rg, else { skip }
+// in NATIVE_ABSENT_SKIP's shape. A test that resolved providerBin() and probed it itself judged the wrong binary twice
+// (2026-12-08, ci 47978115857: four guards skipped "did not answer as rg here", a reason no gate read, while the
+// recorded native sat installed; the darwin oracle gated on rgOracle and then ran providerBin's minimised carve, EACCES).
+// test/rg-native-resolution.test.cjs holds every rg test to it.
+function rgNative(env = process.env) {
+  const bin = rgOracle(env);
+  return bin ? { bin, version: rgOracleMemo.get(bin) } : { skip: rgOracleSkip(env) };
 }
 // The skip reasons that say "no runnable native here". test/cell-reporter.mjs stamps such a skip with the native this
 // job DID have (runnableNative), and gates-ran-in-ci reports one that had it: the test resolved a native its own way
@@ -277,4 +286,4 @@ function runnableNative(env = process.env) {
   return null;
 }
 
-module.exports = { providers, providerBin, providerBinFor, platformSkipReason, skipReason, isBunContainer, pinnedVersion, cmpVersion, rgOracle, rgOracleSkip, nativeCandidates, runnableNative, NATIVE_ABSENT_SKIP, REPO };
+module.exports = { providers, providerBin, providerBinFor, platformSkipReason, skipReason, isBunContainer, pinnedVersion, cmpVersion, rgOracle, rgOracleSkip, rgNative, nativeCandidates, runnableNative, NATIVE_ABSENT_SKIP, REPO };

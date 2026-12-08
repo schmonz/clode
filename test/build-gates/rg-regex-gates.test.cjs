@@ -29,8 +29,7 @@ const { defineGuard, guardTests } = require('../guard.cjs');
 const rgRegex = require('../../libexec/rg-regex.cjs');
 const genData = require('../../scripts/gen-rg-regex-data.cjs');
 const genOracle = require('../../scripts/gen-rg-regex-oracle.cjs');
-const { providerBin } = require('../provider-resolve.cjs');
-const { nativeRgVersion } = require('../../scripts/lib/rg-probe.cjs');
+const { rgNative } = require('../provider-resolve.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 
@@ -122,10 +121,8 @@ function readFresh(artifact, header, generator) {
   const current = fs.readFileSync(path.join(REPO, artifact), 'utf8');
   const { rg, problem } = header(current);
   if (problem) return { problem };
-  const bin = providerBin(process.env);
-  if (!bin) return { skip: `no native provider (CLODE_PROVIDER_BIN or the pinned version): ${artifact} was generated from ${rg}` };
-  const v = nativeRgVersion(bin);
-  if (!v) return { skip: `the provider ${bin} did not answer as rg here` };
+  const { bin, version: v, skip } = rgNative(process.env);
+  if (skip) return { skip: `${skip}: ${artifact} was generated from ${rg}` };
   const moved = versionProblem(artifact, rg, v);
   if (moved) return { problem: moved };
   const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', generator), '--native', bin, '--emit'],
@@ -166,10 +163,8 @@ const bundle = require('../rg-bundle-line.cjs');
 guardTests(defineGuard({
   name: 'rg-bundle-line-fresh',
   read: () => {
-    const bin = providerBin(process.env);
-    if (!bin) return { skip: `no native provider (CLODE_PROVIDER_BIN or the pinned version): the rows were measured from ${bundle.NATIVE_BUNDLE_RG}` };
-    const v = nativeRgVersion(bin);
-    if (!v) return { skip: `the provider ${bin} did not answer as rg here` };
+    const { bin, version: v, skip } = rgNative(process.env);
+    if (skip) return { skip: `${skip}: the rows were measured from ${bundle.NATIVE_BUNDLE_RG}` };
     const moved = versionProblem('test/rg-bundle-line.cjs NATIVE_BUNDLE_LINE', bundle.NATIVE_BUNDLE_RG, v);
     if (moved) return { problem: moved };
     return { pinned: bundle.NATIVE_BUNDLE_LINE, measured: bundle.measureNative(bin) };

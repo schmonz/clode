@@ -18,8 +18,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const gen = require('../../scripts/gen-rg-types.cjs');
-const { providerBin } = require('../provider-resolve.cjs');
-const { nativeRgVersion } = require('../../scripts/lib/rg-probe.cjs');
+const { providerBin, rgNative } = require('../provider-resolve.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const TARGET = path.join(REPO, 'libexec', 'rg-types.cjs');
@@ -47,10 +46,8 @@ guardTests(defineGuard({
     const current = fs.readFileSync(TARGET, 'utf8');
     const { rg, problem } = typesHeader(current);
     if (problem) return { problem };
-    const bin = providerBin(process.env);
-    if (!bin) return { skip: `no native provider (CLODE_PROVIDER_BIN or the pinned version): libexec/rg-types.cjs was generated from ${rg}` };
-    const v = nativeRgVersion(bin);
-    if (!v) return { skip: `the provider ${bin} did not answer as rg here` };
+    const { bin, version: v, skip } = rgNative(process.env);
+    if (skip) return { skip: `${skip}: libexec/rg-types.cjs was generated from ${rg}` };
     const moved = versionProblem(rg, v);
     if (moved) return { problem: moved };
     const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'gen-rg-types.cjs'), '--native', bin, '--emit'],
@@ -97,7 +94,8 @@ test('the generator reads a native\'s architecture from its header (Mach-O, ELF,
       assert.strictEqual(gen.binaryArch(path.join(dir, name)), want, name);
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-  const bin = providerBin(process.env);
-  if (bin) assert.strictEqual(gen.binaryArch(bin), process.arch === 'arm64' || process.arch === 'x64' ? process.arch : gen.binaryArch(bin));
+  // the provider handed to the tests is this host's arch (an arch check, not an rg run: rgNative is not needed)
+  const provider = providerBin(process.env);
+  if (provider) assert.strictEqual(gen.binaryArch(provider), process.arch === 'arm64' || process.arch === 'x64' ? process.arch : gen.binaryArch(provider));
   assert.strictEqual(gen.binaryArch(process.execPath), process.arch === 'arm64' || process.arch === 'x64' ? process.arch : 'unknown');
 });
