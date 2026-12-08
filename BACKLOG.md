@@ -8,6 +8,23 @@ Concrete clode-under-Node divergences from native Claude Code, to triage and fix
 That page is GENERATED from `scripts/build-graph.cjs` — the one declaration of the build — so it
 cannot drift from it; it is also where the honest answer to "does this need node?" lives.
 
+## Bun.secrets on Windows: quaude keeps credentials in the plaintext file where native uses Credential Manager (2026-12-08, OPEN)
+
+Only a win32 carve reaches `Bun.secrets` (2.1.337: 5 get, 5 set, 12 delete). It is native's Windows credential store
+(storage kinds `windows-credman` and `windows-credman-with-plaintext-fallback`), chunked into several entries under
+one service name. Upstream feature-detects `globalThis.Bun?.secrets` and, finding no get/set/delete, takes the
+plaintext credentials file, so quaude on Windows works but stores the OAuth token in `~/.claude/.credentials.json`
+where native keeps it in Credential Manager. That diverges from native, and a token written by native to Credential
+Manager is invisible to quaude, the same shape as quaude not reading the Keychain on macOS.
+
+TO DO: `Bun.secrets` { get, set, delete } ({ service, name, value }) over Windows Credential Manager
+(CredReadW / CredWriteW / CredDeleteW, generic credentials, as Bun does), as an engine binding; refused by name on
+other platforms, which never reach it. Recorded as a reviewed win32 carve delta in test/shim-surface/golden.json
+(`_carve_deltas`), so a new Windows-only gap still turns the shim-surface guard red.
+
+Measured: scripts/every-carve.mjs 2.1.337 win32-x64, its call sites read in the decoded graph (2026-12-08); not
+driven in a turn.
+
 ## 252 tests no CI job runs: the suite rows have no engine (2026-12-07, OPEN, release-blocking)
 
 A test skipped in every CI job that runs it has never been judged by CI, and CI's green said nothing about it. The

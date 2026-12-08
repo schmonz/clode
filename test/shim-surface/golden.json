@@ -114,6 +114,32 @@
     "process.title": "IMPLEMENTED 2026-11-22 (kept as history): newly seen by the global-process scan; node-shim now answers the executable's path, as Bun 1.4.4 does under 2.1.330, and stores assignments (no OS process rename).",
     "process.threadCpuUsage": "FEATURE-DETECTED (`process.threadCpuUsage?.()??process.cpuUsage()`): falls back to cpuUsage, which node-shim answers from the engine's rusage.",
     "fs/promises.glob": "NEW 2026-11-25 (2.1.332; first measurable once subpath modules were enumerated): the SDK agent toolset's glob tool binds `Kt=w.glob` (import*as w from \"fs/promises\") and iterates Kt(pattern,{cwd,withFileTypes:true,exclude}). Absent in the shim, so that tool fails \"not a function\" under quaude; the CLI's own Glob tool does not use it. A real gap, not tolerated as harmless: BACKLOG.md, '2.1.332 reaches for two node APIs the shim lacks'.",
-    "dns/promises.Resolver": "NEW 2026-11-25 (2.1.332): the Datadog sender's offline check, `new Resolver({timeout:1000,tries:1}).resolve4(host)` in try/catch, offline only on code ENOTFOUND. Absent, the constructor throws and the check reads ONLINE, so telemetry is attempted as on a connected box. Harmless until offline: BACKLOG.md, '2.1.332 reaches for two node APIs the shim lacks'."
+    "dns/promises.Resolver": "NEW 2026-11-25 (2.1.332): the Datadog sender's offline check, `new Resolver({timeout:1000,tries:1}).resolve4(host)` in try/catch, offline only on code ENOTFOUND. Absent, the constructor throws and the check reads ONLINE, so telemetry is attempted as on a connected box. Harmless until offline: BACKLOG.md, '2.1.332 reaches for two node APIs the shim lacks'.",
+    "_carve_deltas.win32.Bun.secrets": "REVIEWED 2026-12-08 against the win32-x64 2.1.337 carve (scripts/every-carve.mjs): only a win32 carve reaches it, as its credential store (Windows Credential Manager; storage kinds windows-credman / windows-credman-with-plaintext-fallback). Upstream feature-detects `globalThis.Bun?.secrets` and, without get/set/delete, takes the plaintext credentials file, so quaude on Windows degrades to the file, it does not fail. A real gap: BACKLOG.md 'Bun.secrets on Windows'.",
+    "_host_deltas.win32.process.getgid": "Node on Windows has no process.getgid (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857).",
+    "_host_deltas.win32.process.geteuid": "Node on Windows has no process.geteuid (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857).",
+    "_host_deltas.win32.process.getegid": "Node on Windows has no process.getegid (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857).",
+    "_host_deltas.win32.process.getgroups": "Node on Windows has no process.getgroups (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857)."
+  },
+  "_carve_deltas": {
+    "win32": {
+      "layer1_bun_props_missing": {
+        "add": [
+          "Bun.secrets"
+        ]
+      }
+    }
+  },
+  "_host_deltas": {
+    "win32": {
+      "layer2_node_apis_missing": {
+        "remove": [
+          "process.getgid",
+          "process.geteuid",
+          "process.getegid",
+          "process.getgroups"
+        ]
+      }
+    }
   }
 }

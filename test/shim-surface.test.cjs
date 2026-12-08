@@ -157,6 +157,23 @@ function bundleVersionOf(text) {
   return best;
 }
 
+// THE GOLDEN IS MEASURED ON ONE PLATFORM, and two of its facts are another platform's to differ on (ci 47978115857, the
+// Windows suite row's first run):
+//   - the CARVE: upstream reaches for some Bun members on one OS only (win32's credential store is Bun.secrets);
+//   - the HOST node: layer 2 is "what node has and we do not", and node on Windows has no process.getgid family.
+// golden._carve_deltas[<carve>] and golden._host_deltas[<process.platform>] hold each reviewed difference as
+// { <list>: { add, remove } }, every entry with a _notes reason. A win32 carve names its modules B:/~BUN/root/...
+const carvePlatformOf = (text) => (/B:\/~BUN\/root\//.test(text) ? 'win32' : 'posix');
+function goldenFor(golden, { carve, host }) {
+  const out = { ...golden };
+  for (const delta of [(golden._carve_deltas || {})[carve], (golden._host_deltas || {})[host]]) {
+    for (const [key, { add = [], remove = [] }] of Object.entries(delta || {})) {
+      out[key] = (out[key] || []).filter((x) => !remove.includes(x)).concat(add.filter((x) => !(out[key] || []).includes(x)));
+    }
+  }
+  return out;
+}
+
 function scanShimSurface({ actual, golden, unenumerable, moduleCount, bundleVersion = null }) {
   const findings = [];
   // A provider that is not the one golden.json was measured against is a measuring-device fault (a dev box whose
@@ -201,8 +218,10 @@ const shimSurfaceGuard = defineGuard({
     if (!fs.existsSync(GOLDEN_PATH)) throw new Error(`missing ${GOLDEN_PATH}; regenerate with UPDATE_GOLDEN=1`);
     const m = measure(inp.cli);
     const graph = path.join(path.dirname(inp.cli), 'graph.json');
-    const bundleVersion = bundleVersionOf(fs.readFileSync(fs.existsSync(graph) ? graph : inp.cli, 'utf8'));
-    return { actual: actualOf(m), golden: JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8')),
+    const text = fs.readFileSync(fs.existsSync(graph) ? graph : inp.cli, 'utf8');
+    const bundleVersion = bundleVersionOf(text);
+    const golden = goldenFor(JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8')), { carve: carvePlatformOf(text), host: process.platform });
+    return { actual: actualOf(m), golden,
       unenumerable: m.l2.unenumerable, moduleCount: m.moduleCount, bundleVersion };
   },
   scan: scanShimSurface,
@@ -387,4 +406,29 @@ test('shim surface: the ext-dep closure is derived from libexec and found where 
     fs.writeFileSync(path.join(repo, 'deps', 'claude', 'node_modules', 'buffer', 'package.json'), '{}');
     assert.deepStrictEqual(collect.missingExtDeps({ env: {}, repo, deps: ['buffer'] }), []);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+});
+
+test('goldenFor: a win32 carve and a win32 host each take their reviewed delta, and nothing else does', () => {
+  const golden = { layer1_bun_props_missing: ['Bun.a'], layer2_node_apis_missing: ['process.getgid', 'x.y'],
+    _carve_deltas: { win32: { layer1_bun_props_missing: { add: ['Bun.secrets'] } } },
+    _host_deltas: { win32: { layer2_node_apis_missing: { remove: ['process.getgid'] } } } };
+  const win = goldenFor(golden, { carve: 'win32', host: 'win32' });
+  assert.deepStrictEqual([win.layer1_bun_props_missing, win.layer2_node_apis_missing], [['Bun.a', 'Bun.secrets'], ['x.y']]);
+  const posix = goldenFor(golden, { carve: 'posix', host: 'darwin' });
+  assert.deepStrictEqual([posix.layer1_bun_props_missing, posix.layer2_node_apis_missing], [['Bun.a'], ['process.getgid', 'x.y']]);
+  assert.strictEqual(carvePlatformOf('{"B:/~BUN/root/cli":1}'), 'win32');
+  assert.strictEqual(carvePlatformOf('{"/$bunfs/root/cli":1}'), 'posix');
+});
+
+test('golden.json: every carve or host delta entry carries a _notes reason', () => {
+  const golden = JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8'));
+  const missing = [];
+  for (const section of ['_carve_deltas', '_host_deltas']) {
+    for (const [plat, lists] of Object.entries(golden[section] || {})) {
+      for (const [key, { add = [], remove = [] }] of Object.entries(lists)) {
+        for (const x of add.concat(remove)) if (!(golden._notes || {})[`${section}.${plat}.${x}`]) missing.push(`${section}.${plat}.${key}: ${x}`);
+      }
+    }
+  }
+  assert.deepStrictEqual(missing, []);
 });
