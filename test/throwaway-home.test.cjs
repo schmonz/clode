@@ -37,7 +37,18 @@ const ran = (m) => toolResultText(m, BASH.id).includes('TMP-PROBE-42');
 // replaced matched on macOS and found nothing on Linux, so the control failed there and left its dir behind for the
 // suite's /tmp check (ci 47978115857, linux-x64-musl suite row).
 const entries = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
-const turnEntries = (dir, before) => entries(dir).filter((e) => !before.includes(e));
+// An added entry counts only if it OUTLIVES an fs.watch probe: every Claude Code on the box (the session running this
+// suite among them) makes a transient `fswatch-probe-<random>` in the shared dir and removes it within ~1.5 s (the
+// carve's zn=1500), so one caught mid-life was blamed on the turn (2026-12-08, native, fixed case). A turn's own
+// leftover stays; a probe is gone after the wait, which is paid only when something was added.
+const PROBE_LIFETIME_MS = 4000;
+const turnEntries = async (dir, before) => {
+  const added = entries(dir).filter((e) => !before.includes(e));
+  if (!added.length) return added;
+  await new Promise((r) => setTimeout(r, PROBE_LIFETIME_MS));
+  const now = entries(dir);
+  return added.filter((e) => now.includes(e));
+};
 
 async function turn(bin, withTmp) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tmp-probe-')));
@@ -53,7 +64,7 @@ async function turn(bin, withTmp) {
     const own = path.join(home.CLAUDE_CODE_TMPDIR, `claude-${process.getuid()}`);
     const before = { shared: entries(SHARED()), own: entries(own) };
     const r = await spawnCollect(bin, ['-p', 'probe', '--allowedTools', 'Bash', ...debugFileArgs(debugFile)], { cwd: dir, env }, { timeoutMs: 180000 });
-    return { r, dir, home, mock, debugLog: readLog(debugFile), shared: turnEntries(SHARED(), before.shared), own: turnEntries(own, before.own),
+    return { r, dir, home, mock, debugLog: readLog(debugFile), shared: await turnEntries(SHARED(), before.shared), own: await turnEntries(own, before.own),
       sharedAll: entries(SHARED()), sharedWasThere: fs.existsSync(SHARED()) && before.shared.length > 0 };
   } finally { await mock.close(); }
 }
