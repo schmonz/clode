@@ -20,7 +20,7 @@
 # node-shim-fs-path-args, windows-amd64). libuv's uv_fs_realpath is realpath(3) on POSIX (its unix fs.c needs nothing
 # newer than the realpath(3) this called: below POSIX 2008, Tiger's case, it passes a pathconf-sized buffer) and
 # CreateFileW + GetFinalPathNameByHandleW on Windows, which fails for a path that is not there, resolves links and
-# junctions, and strips the \\?\ (or \\?\UNC\) prefix itself, so a 'D:\...' path comes back, as node's .native gives
+# junctions, and strips the \\?\ (or \\?\UNC\) prefix itself, so a drive-letter path comes back, as node's .native gives
 # it. test/sync-realpath-one-implementation.test.cjs holds the final realpath to libuv with no per-platform branch.
 #
 # mod_fs_sync.c only. After every patch before it in TXIKI_PATCH_ORDER that touches the file (uses sync-stat-identity's

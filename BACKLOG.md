@@ -32,6 +32,11 @@ native Bun: CellSegmenter/stringWidth, connect-family's recording) for any nativ
 the Agent SDK (0.3.339, tagged `next`) ships a 1.4 MB SDK library and a per-platform `claude` byte-identical to the
 2.1.339 native (same sha256, darwin-arm64); `latest` tags still name JS builds (CLI stable 2.1.332, SDK 0.3.337).
 
+DECIDED (user, 2026-12-08): HOLD the pin at 2.1.337 and make fidelity to it really good; drift past 2.1.337 is not a
+pin-bump trigger. Decompiling is no route: about 175 MB of `__bun` is AArch64 machine code (~314k function prologues),
+only the string pool is readable. Upstream: the user commented on the stale request to publish the JS bundle,
+https://github.com/anthropics/claude-code/issues/105074#issuecomment-7513884226 (2026-12-08).
+
 extract-claude-js refuses it ("the reference scan found no /$bunfs/root/... specifier"), correctly. clode's model
 is carve the JS and run it on tjs, so 2.1.339 cannot be taken as things stand, and the pin cannot follow `latest`
 past 2.1.337 until this is decided. OPEN QUESTION for the user (strategic, not sequencing): what clode does when
