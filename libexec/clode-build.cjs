@@ -1140,12 +1140,12 @@ function parseBuildArgs(args, product) {
 //     bootstrap has no bundleVersion by nature (no upstream bundle is staged) and
 //     its name is unaffected. The suffix goes BEFORE .exe, never after — composing
 //     the other way (`quaude.exe-2.1.251`) would produce a file Windows can't exec.
-//   - An explicit --out gains .exe by the SAME rule: a windows target, or no target on a windows host. It was keyed on
-//     the target alone, so `clode build --out quaude` on Windows wrote `quaude`, which its own smoke could not spawn
-//     (ENOENT; ci 47978115857, every quaude the Windows suite row built).
 function resolveBuildOut({ out, target, self, hostPlatform, bundleVersion }) {
+  if (out) {
+    if (target && /^windows-/.test(target) && !/\.exe$/i.test(out)) return out + '.exe';
+    return out;
+  }
   const isWin = target ? /^windows-/.test(target) : hostPlatform === 'win32';
-  if (out) return isWin && !/\.exe$/i.test(out) ? out + '.exe' : out;
   const base = self ? 'clode-native' : 'quaude';
   const versioned = (!self && bundleVersion) ? `${base}-${bundleVersion}` : base;
   return versioned + (isWin ? '.exe' : '');
