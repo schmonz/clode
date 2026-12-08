@@ -691,6 +691,9 @@ function spawnSync(file, args = [], opts = {}, entry = 'child_process.spawnSync'
     signal: signalName(r.signal),
     stdout: out, stderr: err, output: [null, out, err],
   };
+  // A timeout the engine reports with no signal (its Windows spawner terminates the child: TerminateProcess) answers
+  // the one it was asked to send, as libuv's does, so node's: killSignal's name, SIGTERM by default (ci 48015686641).
+  if (r.timedOut && result.signal === null) result.signal = killSignal;
   // DIVERGENCE: node sets result.error on timeout/maxBuffer; mirror the timeout
   // case. The C primitive conflates a maxBuffer overrun with a real timeout —
   // BOTH are reported via the same `timedOut:true` flag (both SIGKILL the

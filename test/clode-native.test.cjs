@@ -191,7 +191,9 @@ test('clode bootstrap blobulates a native builder and its internal smokes pass',
   assert.match(BUILD.stdout, /clode: blobulated .*native clode builder/);
   assert.match(BUILD.stdout, /--version \+ --help ok/);
   assert.ok(fs.statSync(NATIVE).size > 6 * 1024 * 1024, 'blobulated builder implausibly small');
-  assert.ok(fs.statSync(NATIVE).mode & 0o111, 'blobulated builder not executable');
+  // "would a spawn run it", the repo's one predicate: the execute bit on POSIX; on Windows, where node reports no
+  // execute bit (mode 666), a regular file (ci 48015686641)
+  assert.ok(require('../libexec/path-lookup.cjs').isExecutableFile(NATIVE), 'blobulated builder not executable');
 });
 
 // Host-node parse of the blobulated-file trailer — see test/quaude-archive.cjs.

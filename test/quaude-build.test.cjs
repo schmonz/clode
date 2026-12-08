@@ -112,7 +112,9 @@ test('clode build blobulates a quaude and its internal PONG + attest smokes pass
   assert.match(BUILD.stdout, /clode: blobulated /);
   assert.match(BUILD.stdout, /PONG round-trip ok, attest ok/);
   assert.ok(fs.statSync(QUAUDE).size > 30 * 1024 * 1024, 'blobulated binary implausibly small');
-  assert.ok(fs.statSync(QUAUDE).mode & 0o111, 'blobulated binary not executable');
+  // "would a spawn run it", the repo's one predicate: the execute bit on POSIX; on Windows, where node reports no
+  // execute bit (mode 666), a regular file (ci 48015686641)
+  assert.ok(require('../libexec/path-lookup.cjs').isExecutableFile(QUAUDE), 'blobulated binary not executable');
 });
 
 test('attest golden: stable manifest fields + full member verification', async (t) => {
