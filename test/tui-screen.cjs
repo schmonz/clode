@@ -16,14 +16,21 @@
 // resolution / an explicit NODE_PATH) when the tag dir isn't present.
 const fs = require('node:fs');
 const path = require('node:path');
+// When both fail, the error names BOTH attempts: the tag dir's failure was swallowed, and the bare require's "Cannot
+// find module 'node-pty'" was all a Windows suite row reported (ci 47978115857), though run.mjs had built the harness.
 function loadHarness() {
+  let tagged;
   try {
     const REPO = path.resolve(__dirname, '..');
     const { harnessDir } = require(path.join(REPO, 'scripts', 'platform-tag.cjs'));
     const nm = path.join(harnessDir(REPO), 'node_modules');
     return { pty: require(path.join(nm, 'node-pty')), Terminal: require(path.join(nm, '@xterm/headless')).Terminal };
-  } catch {
+  } catch (e) { tagged = e; }
+  try {
     return { pty: require('node-pty'), Terminal: require('@xterm/headless').Terminal };
+  } catch (e) {
+    e.message = `${e.message}\n  (the tagged harness failed first: ${tagged && tagged.message})`;
+    throw e;
   }
 }
 // Loaded inside main(), not at require time, so a test can require this file for

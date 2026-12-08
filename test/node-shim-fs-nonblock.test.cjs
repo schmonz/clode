@@ -39,7 +39,7 @@ fs.closeSync(rfd); fs.closeSync(wfd);
 console.log(JSON.stringify(out));
 `;
 
-test('openSync honors O_NONBLOCK: empty-FIFO readSync throws EAGAIN vs host node', (t) => {
+test('openSync honors O_NONBLOCK: empty-FIFO readSync throws EAGAIN vs host node', { skip: process.platform === 'win32' && 'POSIX-only: the row reads an empty mkfifo(1) FIFO, which Windows has no counterpart of' }, (t) => {
   if (skipUnlessTjs(t)) return;
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-nonblock-'));
   const f = path.join(base, 'prog.cjs');

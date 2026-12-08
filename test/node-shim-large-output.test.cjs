@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, binLiteral } = require('./node-shim-helper.cjs');
 
 const N = 200 * 1024; // > one pipe buffer (~64KB) with margin
 const RUN_TIMEOUT = 20000; // generous: a deadlock must show up as a bounded failure, not a CI hang
@@ -38,7 +38,7 @@ function prog(body) {
 // from inside the engine under test, not just this test file's own process.
 const SPAWN_BODY = `
   const cp = require('node:child_process');
-  const c = cp.spawn('/bin/sh', ['-c', 'head -c ${N} /dev/zero | tr "\\\\0" "A"']);
+  const c = cp.spawn(${binLiteral('sh')}, ['-c', 'head -c ${N} /dev/zero | tr "\\\\0" "A"']);
   let len = 0;
   c.stdout.on('data', (d) => { len += d.length; });
   c.on('close', (code) => { console.log(JSON.stringify({ code, len })); });

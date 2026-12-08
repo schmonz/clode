@@ -106,11 +106,12 @@ test('os module basics under tjs', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-os-'));
   const f = path.join(dir, 'os.cjs');
   fs.writeFileSync(f, `const os = require('node:os');
-console.log(JSON.stringify({ home: os.homedir().startsWith('/'), tmp: os.tmpdir().length > 0, plat: os.platform(), eol: os.EOL }));`);
+console.log(JSON.stringify({ home: require('node:path').isAbsolute(os.homedir()), tmp: os.tmpdir().length > 0, plat: os.platform(), eol: os.EOL }));`);
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout.trim());
-  assert.deepStrictEqual(out, { home: true, tmp: true, plat: process.platform, eol: '\n' });
+  // host node's EOL and an absolute home by the host's rule (startsWith('/') and '\n' were POSIX's: ci 47978115857)
+  assert.deepStrictEqual(out, { home: true, tmp: true, plat: process.platform, eol: os.EOL });
 });
 
 // os.userInfo() (Task 5 fix, adjacent to process.getuid): was fabricating

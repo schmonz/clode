@@ -12,7 +12,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, resolveBin, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, resolveBin, binLiteral, skipUnlessTjs } = require('./node-shim-helper.cjs');
+
+// The fixtures' programs, by PATH, never an absolute POSIX path (node-shim-helper.cjs binLiteral).
+const bin = binLiteral;
 
 function prog(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-cp-'));
@@ -25,7 +28,7 @@ test('spawnSync: status + stdout + stderr match node', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const r = cp.spawnSync('/bin/sh', ['-c', 'echo out; echo err 1>&2; exit 7'], { encoding: 'utf8' });
+    const r = cp.spawnSync(${bin('sh')}, ['-c', 'echo out; echo err 1>&2; exit 7'], { encoding: 'utf8' });
     console.log(JSON.stringify({ status: r.status, out: r.stdout, err: r.stderr }));`;
   const f = prog(body);
   const node = JSON.parse(require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
@@ -57,7 +60,7 @@ test("spawn: 'close' waits for the pipes to drain, so output written after the e
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/sh', ['-c', '(sleep 0.3; echo late 1>&2) & echo early; exit 3']);
+    const c = cp.spawn(${bin('sh')}, ['-c', '(sleep 0.3; echo late 1>&2) & echo early; exit 3']);
     let out = '', err = '', exited = false;
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
@@ -78,7 +81,7 @@ test('spawn: a SIGKILLed child reports code=null + the signal, like node (not ex
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/sh', ['-c', 'sleep 30']);
+    const c = cp.spawn(${bin('sh')}, ['-c', 'sleep 30']);
     setTimeout(() => c.kill('SIGKILL'), 300);
     c.on('exit', (code, signal) => {
       console.log(JSON.stringify({ code, signal, exitCode: c.exitCode, signalCode: c.signalCode }));
@@ -100,7 +103,7 @@ test('spawn: a normally-exiting child still reports its code + null signal', (t)
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/sh', ['-c', 'exit 3']);
+    const c = cp.spawn(${bin('sh')}, ['-c', 'exit 3']);
     c.on('exit', (code, signal) => {
       console.log(JSON.stringify({ code, signal, exitCode: c.exitCode, signalCode: c.signalCode }));
     });`;
@@ -126,7 +129,7 @@ test('spawn: a killed child\'s orphaned grandchild on the pipe does not hang the
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/sh', ['-c', 'sleep 30 & wait']);
+    const c = cp.spawn(${bin('sh')}, ['-c', 'sleep 30 & wait']);
     setTimeout(() => c.kill('SIGKILL'), 300);
     c.on('exit', (code, signal) => { console.log(JSON.stringify({ code, signal })); });
     // No process.exit and no stdout consumer: the runtime must still DRAIN + exit.`;
@@ -151,7 +154,7 @@ test('spawn: writing a command to a persistent shell via child.stdin delivers + 
   // asserts the command ran and the process closed — i.e. delivery + EOF work.
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/sh', []);
+    const c = cp.spawn(${bin('sh')}, []);
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
     c.on('close', (code) => console.log(JSON.stringify({ code, out: out.trim() })));
@@ -173,7 +176,7 @@ test('spawn: child.stdin is a Node Writable (on/write/end callable) — the hook
   // was undefined → "not a function" (the interactive SessionStart hook crash).
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/echo', ['ok']);
+    const c = cp.spawn(${bin('echo')}, ['ok']);
     const types = { on: typeof c.stdin.on, once: typeof c.stdin.once, write: typeof c.stdin.write, end: typeof c.stdin.end };
     let threw = null;
     try { c.stdin.on('error', () => {}); c.stdin.write('hi\\n', 'utf8'); c.stdin.end(); }
@@ -192,7 +195,7 @@ test('spawnSync: stdin input echoes like node (cat)', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const r = cp.spawnSync('/bin/cat', [], { input: 'PING123', encoding: 'utf8' });
+    const r = cp.spawnSync(${bin('cat')}, [], { input: 'PING123', encoding: 'utf8' });
     console.log(JSON.stringify({ status: r.status, out: r.stdout }));`;
   const f = prog(body);
   const node = JSON.parse(require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
@@ -227,7 +230,7 @@ test('spawnSync: cwd matches node (pwd)', (t) => {
   const body = `
     const cp = require('node:child_process');
     const os = require('node:os');
-    const r = cp.spawnSync('/bin/pwd', [], { cwd: os.tmpdir(), encoding: 'utf8' });
+    const r = cp.spawnSync(${bin('pwd')}, [], { cwd: os.tmpdir(), encoding: 'utf8' });
     // normalize the macOS /private symlink both sides for a stable compare
     console.log(JSON.stringify({ status: r.status, endsWithTmp: /tmp\\/?$/.test((r.stdout||'').trim()) }));`;
   const f = prog(body);
@@ -241,7 +244,7 @@ test('execFileSync: returns stdout string like node', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    console.log(cp.execFileSync('/bin/echo', ['xyz'], { encoding: 'utf8' }).trim());`;
+    console.log(cp.execFileSync(${bin('echo')}, ['xyz'], { encoding: 'utf8' }).trim());`;
   const f = prog(body);
   // Diff against the host-node oracle like the sibling rows, not a hardcoded literal.
   const node = require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim();
@@ -254,7 +257,7 @@ test('execFileSync: nonzero exit throws with status like node', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    try { cp.execFileSync('/bin/sh', ['-c', 'exit 5']); console.log('NO_THROW'); }
+    try { cp.execFileSync(${bin('sh')}, ['-c', 'exit 5']); console.log('NO_THROW'); }
     catch (e) { console.log(JSON.stringify({ status: e.status })); }`;
   const f = prog(body);
   const node = require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim();
@@ -276,11 +279,11 @@ test('execFileSync: a failing child\'s stderr reaches the parent stderr AND the 
   const body = `
     const cp = require('node:child_process');
     const rows = {};
-    try { cp.execFileSync('/bin/sh', ['-c', 'echo out; echo CAUSE_DEFAULT 1>&2; exit 3'], { encoding: 'utf8' }); rows.a = 'NO_THROW'; }
+    try { cp.execFileSync(${bin('sh')}, ['-c', 'echo out; echo CAUSE_DEFAULT 1>&2; exit 3'], { encoding: 'utf8' }); rows.a = 'NO_THROW'; }
     catch (e) { rows.a = { message: e.message, status: e.status, signal: e.signal, stdout: e.stdout, stderr: e.stderr }; }
-    try { cp.execFileSync('/bin/sh', ['-c', 'echo CAUSE_PIPED 1>&2; exit 4'], { stdio: 'pipe' }); rows.b = 'NO_THROW'; }
+    try { cp.execFileSync(${bin('sh')}, ['-c', 'echo CAUSE_PIPED 1>&2; exit 4'], { stdio: 'pipe' }); rows.b = 'NO_THROW'; }
     catch (e) { rows.b = { message: e.message, status: e.status }; }
-    rows.c = cp.execFileSync('/bin/sh', ['-c', 'echo ok; echo WARN_ON_SUCCESS 1>&2'], { encoding: 'utf8' });
+    rows.c = cp.execFileSync(${bin('sh')}, ['-c', 'echo ok; echo WARN_ON_SUCCESS 1>&2'], { encoding: 'utf8' });
     console.log(JSON.stringify(rows));`;
   const f = prog(body);
   const nodeRun = require('node:child_process').spawnSync(process.execPath, [f], { encoding: 'utf8' });
@@ -320,7 +323,7 @@ test('spawnSync: timeout kills and reports like node (signal is a NAME, not a nu
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const r = cp.spawnSync('/bin/sleep', ['5'], { timeout: 300 });
+    const r = cp.spawnSync(${bin('sleep')}, ['5'], { timeout: 300 });
     console.log(JSON.stringify({
       statusNull: r.status === null,
       signal: r.signal,                 // must be a STRING name, never a raw int
@@ -361,7 +364,7 @@ test('spawnSync: maxBuffer overrun surfaces as the timeout error (tjs DIVERGENCE
     // Emit 10 bytes with a 4-byte cap -> overrun. In node this would be a
     // RangeError (ERR_CHILD_PROCESS_STDIO_MAXBUFFER); under the shim it comes
     // back as the conflated timeout error with code ETIMEDOUT.
-    const r = cp.spawnSync('/bin/sh', ['-c', 'printf HELLOWORLD'], { maxBuffer: 4 });
+    const r = cp.spawnSync(${bin('sh')}, ['-c', 'printf HELLOWORLD'], { maxBuffer: 4 });
     console.log(JSON.stringify({
       hasError: !!r.error,
       code: r.error && r.error.code,
@@ -380,7 +383,7 @@ test('spawn: exit event + piped stdout resolve like node', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/echo', ['streamed']);
+    const c = cp.spawn(${bin('echo')}, ['streamed']);
     let out = '';
     c.stdout.on('data', (d) => { out += d.toString(); });
     // The exit event is what this row checks: its code, and that it fires before 'close'. The OUTPUT is read at 'close',
@@ -465,7 +468,7 @@ test('execFile (async, callback): stdout + exit code match node', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    cp.execFile('/bin/echo', ['xyz'], { encoding: 'utf8' }, (err, stdout, stderr) => {
+    cp.execFile(${bin('echo')}, ['xyz'], { encoding: 'utf8' }, (err, stdout, stderr) => {
       console.log(JSON.stringify({ err: err ? err.code || err.message : null, stdout: stdout.trim(), stderr }));
     });`;
   const f = prog(body);
@@ -516,7 +519,7 @@ test('spawn: child.stdout.destroy() is a function and emits close', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/echo', ['x']);
+    const c = cp.spawn(${bin('echo')}, ['x']);
     const typ = typeof c.stdout.destroy;
     c.stdout.on('close', () => console.log(JSON.stringify({ typ, closed: true })));
     c.on('exit', () => c.stdout.destroy());`;
@@ -540,7 +543,7 @@ test('spawn: child.stdout.pipe(writable) collects data like node (execa/get-stre
   const body = `
     const cp = require('node:child_process');
     const { Writable } = require('node:stream');
-    const c = cp.spawn('/bin/echo', ['piped-data']);
+    const c = cp.spawn(${bin('echo')}, ['piped-data']);
     let out = '';
     const w = new Writable({ write(chunk, enc, cb) { out += chunk.toString(); cb(); } });
     w.on('finish', () => console.log(JSON.stringify({ out: out.trim() })));
@@ -559,7 +562,7 @@ test('spawn: for await (const c of child.stdout) collects data like node (execa/
   const body = `
     const cp = require('node:child_process');
     (async () => {
-      const c = cp.spawn('/bin/echo', ['iterated-data']);
+      const c = cp.spawn(${bin('echo')}, ['iterated-data']);
       let out = '';
       for await (const chunk of c.stdout) out += chunk.toString();
       console.log(JSON.stringify({ out: out.trim() }));
@@ -582,7 +585,7 @@ test('spawn: child.stdout data is not dropped when the consumer attaches a tick 
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/echo', ['late-attach']);
+    const c = cp.spawn(${bin('echo')}, ['late-attach']);
     queueMicrotask(() => {
       let out = '';
       c.stdout.on('data', (d) => { out += d.toString(); });
@@ -633,7 +636,7 @@ test('spawn: numeric fd in stdio redirects child output to a file (Bash-tool pat
     (async () => {
       const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cp-fd-')), 'out.txt');
       const fh = await fs.promises.open(log, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND);
-      const c = cp.spawn('/bin/echo', ['redirected-to-fd'], { stdio: ['pipe', fh.fd, fh.fd] });
+      const c = cp.spawn(${bin('echo')}, ['redirected-to-fd'], { stdio: ['pipe', fh.fd, fh.fd] });
       // LISTENER FIRST, THEN the await. '/bin/echo' is about as fast as a process gets,
       // and under load the await below can outlast it -- the child exits, 'exit' is
       // emitted with nobody listening, node does not replay it for a late listener, and
@@ -721,7 +724,7 @@ const ENV_TYPES_SNIPPET = (spawnCall) => `
 test('spawnSync: env omits undefined-valued keys, stringifies null/0/false/empty (matches node)', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = ENV_TYPES_SNIPPET(`
-    const r = cp.spawnSync('/usr/bin/env', [], { env: childEnv, encoding: 'utf8' });
+    const r = cp.spawnSync(${bin('env')}, [], { env: childEnv, encoding: 'utf8' });
     console.log(JSON.stringify(summarize(parseEnvDump(r.stdout))));`);
   const f = prog(body);
   const node = JSON.parse(require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
@@ -733,7 +736,7 @@ test('spawnSync: env omits undefined-valued keys, stringifies null/0/false/empty
 test('spawn: env omits undefined-valued keys, stringifies null/0/false/empty (matches node)', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = ENV_TYPES_SNIPPET(`
-    const c = cp.spawn('/usr/bin/env', [], { env: childEnv });
+    const c = cp.spawn(${bin('env')}, [], { env: childEnv });
     let out = '';
     c.stdout.on('data', (d) => { out += d; });
     c.on('close', () => { console.log(JSON.stringify(summarize(parseEnvDump(out)))); });`);
@@ -885,7 +888,7 @@ test('spawn: an untouched pipe stdin does not leak its native handle after the c
     function countPipes(dump) { return (dump.match(/^pipe /gm) || []).length; }
     async function spawnOne(i) {
       return new Promise((resolve) => {
-        const c = cp.spawn('/bin/echo', ['hi', String(i)], { stdio: ['pipe', 'pipe', 'pipe'] });
+        const c = cp.spawn(${bin('echo')}, ['hi', String(i)], { stdio: ['pipe', 'pipe', 'pipe'] });
         c.stdout.on('data', () => {});
         c.stderr.on('data', () => {});
         c.on('close', () => resolve());
@@ -915,7 +918,7 @@ test('spawn: an explicitly-ended pipe stdin still fires finish/close normally (c
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const c = cp.spawn('/bin/cat', [], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const c = cp.spawn(${bin('cat')}, [], { stdio: ['pipe', 'pipe', 'pipe'] });
     const seq = [];
     c.stdin.on('finish', () => seq.push('finish'));
     c.stdin.on('close', () => seq.push('close'));
@@ -958,7 +961,7 @@ test('spawnSync: stdio inherit reaches the PARENT\'s stdout/stderr, like node', 
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    cp.spawnSync('/bin/sh', ['-c', 'echo CHILD-OUT; echo CHILD-ERR 1>&2'], { stdio: 'inherit' });`;
+    cp.spawnSync(${bin('sh')}, ['-c', 'echo CHILD-OUT; echo CHILD-ERR 1>&2'], { stdio: 'inherit' });`;
   const f = prog(body);
   const node = require('node:child_process').spawnSync(process.execPath, [f], { encoding: 'utf8' });
   const r = runLoader(f);
@@ -977,7 +980,7 @@ test('execFileSync: a FAILING inherited child says why before it throws, like no
   const body = `
     const cp = require('node:child_process');
     try {
-      cp.execFileSync('/bin/sh', ['-c', 'echo "fatal error: sys/syslog.h: No such file" 1>&2; exit 2'],
+      cp.execFileSync(${bin('sh')}, ['-c', 'echo "fatal error: sys/syslog.h: No such file" 1>&2; exit 2'],
         { stdio: 'inherit' });
     } catch (e) { console.log('THREW'); }`;
   const f = prog(body);
@@ -992,7 +995,7 @@ test("spawnSync: 'ignore' still ignores, and is not replayed by the inherit fix"
   if (skipUnlessTjs(t)) return;
   const body = `
     const cp = require('node:child_process');
-    const r = cp.spawnSync('/bin/sh', ['-c', 'echo LOUD; echo NOISY 1>&2'], { stdio: 'ignore' });
+    const r = cp.spawnSync(${bin('sh')}, ['-c', 'echo LOUD; echo NOISY 1>&2'], { stdio: 'ignore' });
     console.log(JSON.stringify({ status: r.status, out: r.stdout, err: r.stderr }));`;
   const f = prog(body);
   const node = require('node:child_process').spawnSync(process.execPath, [f], { encoding: 'utf8' });

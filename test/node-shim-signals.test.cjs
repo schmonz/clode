@@ -59,7 +59,7 @@ function spawnLoader(prog, args = []) {
   return { child, exited, waitFor, state, getOut: () => out, getErr: () => err };
 }
 
-test('process.kill(self, SIGSTOP) stops the process; SIGCONT resumes and fires the handler', async (t) => {
+test('process.kill(self, SIGSTOP) stops the process; SIGCONT resumes and fires the handler', { skip: process.platform === 'win32' && 'POSIX-only: Windows has no SIGSTOP/SIGCONT job control to stop a process with' }, async (t) => {
   if (skipUnlessTjs(t)) return;
   const prog = writeProg('stopcont.cjs', `
 process.on('SIGCONT', () => { process.stdout.write('resumed\\n'); process.exit(0); });
@@ -102,7 +102,7 @@ console.log(out.join(' '));
   assert.strictEqual(r.stdout.trim(), 'self:ok dead:ESRCH');
 });
 
-test('externally sent SIGUSR2 reaches a process.on handler', async (t) => {
+test('externally sent SIGUSR2 reaches a process.on handler', { skip: process.platform === 'win32' && 'POSIX-only: Windows has no SIGUSR2, and the row sends it with kill(1)' }, async (t) => {
   if (skipUnlessTjs(t)) return;
   const prog = writeProg('usr2.cjs', `
 process.on('SIGUSR2', () => { console.log('got SIGUSR2'); process.exit(0); });

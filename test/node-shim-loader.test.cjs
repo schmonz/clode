@@ -42,7 +42,7 @@ test('loader: CJS semantics under tjs', (t) => {
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout.trim());
   assert.deepStrictEqual(out, {
-    cached: true, count: 3, answer: 42, padded: '007', joined: 'a/b', argv2: 'hello',
+    cached: true, count: 3, answer: 42, padded: '007', joined: path.join('a', 'b'), argv2: 'hello', // host node's separator
   });
 });
 

@@ -127,17 +127,30 @@ function runLoader(entry, args = [], opts = {}) {
 // because cp.spawnSync returns {status:null,stdout:null} instead of throwing,
 // so BOTH sides of the differential produce the same empty result and the row
 // passes while testing nothing. Resolve at test time instead of guessing.
+// On Windows a program is `name.exe` (or .com), and node reports no execute bits there, so the name with an
+// executable extension is what makes it runnable: Git's usr\bin is on the runner's PATH and has sh.exe, printenv.exe,
+// false.exe, which this found none of (ci 47978115857: "no 'printenv' on PATH").
 function resolveBin(name) {
   const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  const win = process.platform === 'win32';
+  const names = win && !/\.(exe|com)$/i.test(name) ? [`${name}.exe`, `${name}.com`] : [name];
   for (const d of dirs) {
-    const p = path.join(d, name);
-    try {
-      const st = fs.statSync(p);
-      if (st.isFile() && (st.mode & 0o111)) return p;
-    } catch { /* not here; keep looking */ }
+    for (const n of names) {
+      const p = path.join(d, n);
+      try {
+        const st = fs.statSync(p);
+        if (st.isFile() && (win || (st.mode & 0o111))) return p;
+      } catch { /* not here; keep looking */ }
+    }
   }
   return null;
 }
+
+// A fixture program as a JSON string literal to splice into a fixture's source: resolved on PATH (resolveBin), so the
+// Windows suite row spawns Git's sh.exe/echo.exe where POSIX spawns /bin/sh (ci 47978115857: rows hard-coding
+// '/bin/sh' ENOENT'd on Windows, node's side first). A program PATH lacks keeps its POSIX path, so the row fails loudly
+// rather than comparing two ENOENTs.
+const binLiteral = (name) => JSON.stringify(resolveBin(name) || `/bin/${name}`);
 
 function skipUnlessTjs(t) {
   if (!tjsPath()) {
@@ -147,4 +160,4 @@ function skipUnlessTjs(t) {
   return false;
 }
 
-module.exports = { tjsPath, runLoader, resolveBin, skipUnlessTjs, isApeFile, wantsTrampoline, engineSpawn, REPO, LOADER };
+module.exports = { tjsPath, runLoader, resolveBin, binLiteral, skipUnlessTjs, isApeFile, wantsTrampoline, engineSpawn, REPO, LOADER };

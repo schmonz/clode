@@ -157,8 +157,9 @@ test('quaude doctor reports the HOST platform, not the platform it was carved fr
   const platform = labels(q.out).get('Platform');
   assert.ok(platform, `quaude doctor emitted no 'Platform:' line:\n${q.out}`);
 
-  const osToken = { darwin: 'darwin', linux: 'linux', win32: 'windows' }[process.platform]
-    || process.platform;
+  // the bundle prints process.platform as it is: on Windows `win32-x64`, never "windows" (this row first ran on Windows
+  // in ci 47978115857 and failed on a mapping no run had measured)
+  const osToken = process.platform;
   assert.ok(platform.startsWith(osToken),
     `quaude says Platform=${platform} but this host is ${process.platform}-${process.arch}. `
     + 'A quaude built from a foreign-carved provider lies about its OS — check that the '

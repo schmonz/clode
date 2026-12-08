@@ -97,7 +97,7 @@ test('process.getBuiltinModule returns the real builtin for a known id (bare and
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), {
-    bareHasJoin: true, prefixedHasJoin: true, sameAsRequire: true, joined: 'a/b',
+    bareHasJoin: true, prefixedHasJoin: true, sameAsRequire: true, joined: path.join('a', 'b'), // host node's separator
   });
 });
 

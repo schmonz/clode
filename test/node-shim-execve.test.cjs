@@ -22,7 +22,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs, engineSpawn, LOADER, REPO } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, engineSpawn, LOADER, REPO, binLiteral } = require('./node-shim-helper.cjs');
 
 const POSIX = process.platform !== 'win32';
 
@@ -33,7 +33,8 @@ const lastJson = (out) => JSON.parse(String(out).trim().split('\n').filter((l) =
 // The child reports the identity of its fds 0-2 (dev:ino); with 'inherit' they are the PARENT's own.
 const FD_IDENTITY = `const fs=require('fs');const id=(fd)=>{try{const s=fs.fstatSync(fd);return s.dev+':'+s.ino}catch(e){return e.code}};`;
 
-test("spawnSync stdio:'inherit' hands the child the parent's own fds, like node", (t) => {
+test("spawnSync stdio:'inherit' hands the child the parent's own fds, like node",
+  { skip: !POSIX && 'the identity is (dev, ino) of fds 0-2, which Windows handles do not carry: node\'s own reference cannot show it there (ci 47978115857)' }, (t) => {
   if (skipUnlessTjs(t)) return;
   const dir = tmpdir();
   try {
@@ -65,7 +66,7 @@ test("spawnSync stdio:'inherit' output is not held to maxBuffer, like node", (t)
     // 3 MiB to an inherited stdout with the default 1 MiB maxBuffer: node never captures it, so never kills.
     const f = prog(dir, 'p.cjs', `
       const cp = require('node:child_process');
-      const r = cp.spawnSync('/bin/sh', ['-c', 'head -c 3145728 /dev/zero'], { stdio: 'inherit' });
+      const r = cp.spawnSync(${binLiteral('sh')}, ['-c', 'head -c 3145728 /dev/zero'], { stdio: 'inherit' });
       process.stderr.write(JSON.stringify({ status: r.status, signal: r.signal, error: r.error ? r.error.code : null }) + '\\n');`);
     const sink = path.join(dir, 'out.bin');
     const go = (cmd, argv) => {
@@ -151,13 +152,14 @@ test("a failed process.execve throws node 26's error and the process carries on"
 
 // THE STALE ENGINE (test/fixtures/stale-engine-prelude.js: the last release's spawner, which pipes every slot, and no
 // __tjs_execve): process.execve is refused by name and logged, and an inherited child's bytes are still replayed.
-test('an engine without __tjs_execve refuses process.execve by name; an old spawner still replays inherit', (t) => {
+test('an engine without __tjs_execve refuses process.execve by name; an old spawner still replays inherit',
+  { skip: !POSIX && 'process.execve is unavailable on Windows in node itself (ERR_FEATURE_UNAVAILABLE_ON_PLATFORM, which the shim answers too): there is no engine floor to refuse' }, (t) => {
   if (skipUnlessTjs(t)) return;
   const dir = tmpdir();
   try {
     const prelude = fs.readFileSync(path.join(REPO, 'test', 'fixtures', 'stale-engine-prelude.js'), 'utf8');
     const f = prog(dir, 'stale.cjs', `${prelude}
-      require('child_process').spawnSync('/bin/sh', ['-c', 'echo REPLAYED-OUT'], { stdio: 'inherit' });
+      require('child_process').spawnSync(${binLiteral('sh')}, ['-c', 'echo REPLAYED-OUT'], { stdio: 'inherit' });
       let out; try { process.execve('/bin/echo', ['echo', 'x']); out = 'returned'; } catch (e) { out = e.code + ': ' + e.message; }
       console.log(JSON.stringify(out));`);
     const log = path.join(dir, 'floor.log');

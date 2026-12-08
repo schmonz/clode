@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, binLiteral } = require('./node-shim-helper.cjs');
 
 function prog(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-spawnev-'));
@@ -32,7 +32,7 @@ function prog(body) {
 
 const ORDER = `
   const { spawn } = require('node:child_process');
-  const c = spawn('/bin/echo', ['hi'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  const c = spawn(${binLiteral('echo')}, ['hi'], { stdio: ['pipe', 'pipe', 'pipe'] });
   const seen = [];
   for (const ev of ['spawn', 'exit', 'close', 'error']) c.on(ev, () => seen.push(ev));
   setTimeout(() => console.log(JSON.stringify({ seen, pidIsNumber: typeof c.pid === 'number' })), 800);

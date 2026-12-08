@@ -48,7 +48,7 @@ setInterval(() => {}, 1000); // keep the loop alive to dispatch/observe SIGUSR2
 setTimeout(() => process.exit(0), 6000); // fail-safe so the test never hangs
 `;
 
-test('CLODE_SHIM_HANDLE_DUMP=1: SIGUSR2 dumps handles to stderr', async (t) => {
+test('CLODE_SHIM_HANDLE_DUMP=1: SIGUSR2 dumps handles to stderr', { skip: process.platform === 'win32' && 'POSIX-only: the dump is triggered by SIGUSR2, which Windows does not have' }, async (t) => {
   if (skipUnlessTjs(t)) return;
   const prog = writeProg('dump-on.cjs', PROG);
   const s = spawnLoader(prog, { CLODE_SHIM_HANDLE_DUMP: '1' });
@@ -68,7 +68,7 @@ test('CLODE_SHIM_HANDLE_DUMP=1: SIGUSR2 dumps handles to stderr', async (t) => {
   }
 });
 
-test('CLODE_SHIM_HANDLE_DUMP unset: SIGUSR2 is inert (no output)', async (t) => {
+test('CLODE_SHIM_HANDLE_DUMP unset: SIGUSR2 is inert (no output)', { skip: process.platform === 'win32' && 'POSIX-only: the dump is triggered by SIGUSR2, which Windows does not have' }, async (t) => {
   if (skipUnlessTjs(t)) return;
   const prog = writeProg('dump-off.cjs', PROG);
   const env = { ...process.env };
