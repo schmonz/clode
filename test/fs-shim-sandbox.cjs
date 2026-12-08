@@ -16,11 +16,19 @@ function hostEngineConstants() {
     dlopen: os.constants.dlopen, priority: os.constants.priority, UV_UDP_REUSEADDR: os.constants.UV_UDP_REUSEADDR,
   };
 }
+function hostUvErrors() {
+  const map = require('node:util').getSystemErrorMap();
+  const byName = new Map();
+  for (const [errno, [name, text]] of map) if (!byName.has(name)) byName.set(name, { errno, text });
+  return { uvErrorMap: () => map, uvErrorByName: (name) => byName.get(name) || null };
+}
 function shimRequire(sandbox, engineConstants = hostEngineConstants()) {
   const nodeErrors = { exports: {} };
   const req = (id) => {
     if (/engine-constants\.cjs$/.test(String(id))) return engineConstants;
     if (/node-errors\.cjs$/.test(String(id))) return nodeErrors.exports;
+    // libuv's error table: host node's, the stand-in for the engine's (internal/uv-errors.cjs reads tjs.Error)
+    if (/uv-errors\.cjs$/.test(String(id))) return hostUvErrors();
     // the options tables are plain data and a pure check, the same in any engine
     if (/internal\/options\.cjs$/.test(String(id))) return require(path.join(__dirname, '..', 'libexec', 'node-shim', 'internal', 'options.cjs'));
     // so is the ES5-callable constructor wrapper (pure JS, no engine)
@@ -30,4 +38,4 @@ function shimRequire(sandbox, engineConstants = hostEngineConstants()) {
   vm.runInContext(`(function (module, exports, require) {\n${fs.readFileSync(NODE_ERRORS, 'utf8')}\n})`, sandbox, { filename: 'node-errors.cjs' })(nodeErrors, nodeErrors.exports, req);
   return req;
 }
-module.exports = { shimRequire, hostEngineConstants };
+module.exports = { shimRequire, hostEngineConstants, hostUvErrors };

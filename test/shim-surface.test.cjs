@@ -162,8 +162,10 @@ function bundleVersionOf(text) {
 //   - the CARVE: upstream reaches for some Bun members on one OS only (win32's credential store is Bun.secrets);
 //   - the HOST node: layer 2 is "what node has and we do not", and node on Windows has no process.getgid family.
 // golden._carve_deltas[<carve>] and golden._host_deltas[<process.platform>] hold each reviewed difference as
-// { <list>: { add, remove } }, every entry with a _notes reason. A win32 carve names its modules B:/~BUN/root/...
-const carvePlatformOf = (text) => (/B:\/~BUN\/root\//.test(text) ? 'win32' : 'posix');
+// { <list>: { add, remove } }, every entry with a _notes reason. A win32 carve NAMES its modules B:/~BUN/root/...: a
+// graph.json key ("B:/~BUN/root/x.js":), not the text alone, which a darwin carve also holds once, quoted inside a
+// module's source (escaped in the JSON) -- the first cut matched that and judged a darwin carve by win32's delta.
+const carvePlatformOf = (text) => (/(?:^|[^\\])"B:\/~BUN\/root\/[^"\\]*":/.test(text) ? 'win32' : 'posix');
 function goldenFor(golden, { carve, host }) {
   const out = { ...golden };
   for (const delta of [(golden._carve_deltas || {})[carve], (golden._host_deltas || {})[host]]) {
@@ -418,6 +420,7 @@ test('goldenFor: a win32 carve and a win32 host each take their reviewed delta, 
   assert.deepStrictEqual([posix.layer1_bun_props_missing, posix.layer2_node_apis_missing], [['Bun.a'], ['process.getgid', 'x.y']]);
   assert.strictEqual(carvePlatformOf('{"B:/~BUN/root/cli":1}'), 'win32');
   assert.strictEqual(carvePlatformOf('{"/$bunfs/root/cli":1}'), 'posix');
+  assert.strictEqual(carvePlatformOf('{"/$bunfs/root/cli":"x=\\"B:/~BUN/root/__update_reply\\""}'), 'posix', 'a quoted string in a darwin module is not a win32 name');
 });
 
 test('golden.json: every carve or host delta entry carries a _notes reason', () => {

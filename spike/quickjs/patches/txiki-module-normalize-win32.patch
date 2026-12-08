@@ -1,10 +1,10 @@
 # MODULE-NORMALIZE-WIN32: tjs_module_normalizer collapses a leading "./" and "../" whichever separator the name has.
 #
 # WHY. On Windows the normalizer first rewrites the name's '/' to '\' (tjs__normalize_pathsep), then looks for a
-# leading "./" or "../" spelled with '/' only. That matched nothing there, so `import "./good.js"` from D:\a\x.js
-# resolved to D:\a\.\good.js and "../" was never collapsed: the engine could not load a relative import the way
+# leading "./" or "../" spelled with '/' only. That matched nothing there, so `import "./good.js"` from <dir>\x.js
+# resolved to <dir>\.\good.js and "../" was never collapsed: the engine could not load a relative import the way
 # POSIX does (ci 47978115857, the Windows suite row's first run with an engine: engine-module-index,
-# import-meta-graph: "could not load 'D:\...\.\good.js'"). Both separators now count, as they already do for
+# import-meta-graph: "could not load '<dir>\.\good.js'"). Both separators now count, as they already do for
 # "absolute" in js_module_set_import_meta.
 #
 # ONE IMPLEMENTATION. On POSIX TJS__PATHSEP is '/', so the added test is the same test and nothing changes there.
