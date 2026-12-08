@@ -816,12 +816,17 @@ async function attestTarget(bin, { spawnRun, env, cwd, timeout }) {
 // bundle reads HOME: it runs ~/.claude/settings.json's hooks and writes ~/.claude.json, ~/.tjs/localStorage.db and
 // ~/.tjs/cookies.txt. Handing it clode's inherited environment ran the user's hooks and wrote into the user's home on
 // every build (measured). A build must never touch the user's home, so the smoke gets a HOME, USERPROFILE and
-// CLAUDE_CONFIG_DIR of its own, in a temp dir created here and removed after.
+// CLAUDE_CONFIG_DIR of its own, in a temp dir created here and removed after. And a CLAUDE_CODE_TMPDIR of its own
+// there too: without it the booted bundle made Claude Code's per-uid temp dir (and its fs.watch probe) in the system
+// temp on every build, which outlives the build (ci 48124761540: /tmp/claude-1001 left by the suite's builds).
 function buildSmokeHome() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-build-smoke-home-'));
   const cfg = path.join(home, '.claude');
+  const tmp = path.join(home, 'tmp');
   fs.mkdirSync(cfg);
-  return { env: { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: cfg }, remove: () => fs.rmSync(home, { recursive: true, force: true }) };
+  fs.mkdirSync(tmp);
+  return { env: { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: cfg, CLAUDE_CODE_TMPDIR: tmp },
+    remove: () => fs.rmSync(home, { recursive: true, force: true }) };
 }
 
 async function smokeTarget(bin, { spawnRun, env, cwd, timeout }) {

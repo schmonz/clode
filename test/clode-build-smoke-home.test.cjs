@@ -13,11 +13,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { smokeTarget, buildSmokeHome } = require('../libexec/clode-build.cjs');
 
-test('smokeTarget hands the product its own HOME, USERPROFILE and CLAUDE_CONFIG_DIR, and removes them after', async () => {
+test('smokeTarget hands the product its own HOME, USERPROFILE and CLAUDE_CONFIG_DIR, and removes them after', async (t) => {
   const sentinel = fs.mkdtempSync(path.join(os.tmpdir(), 'smoke-sentinel-home-'));
+  t.after(() => fs.rmSync(sentinel, { recursive: true, force: true }));   // a failed assertion must not leave it
   let seen = null;
   const spawnRun = async (bin, args, { env }) => {
-    seen = { HOME: env.HOME, USERPROFILE: env.USERPROFILE, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, existed: fs.existsSync(env.HOME) };
+    seen = { HOME: env.HOME, USERPROFILE: env.USERPROFILE, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR, CLAUDE_CODE_TMPDIR: env.CLAUDE_CODE_TMPDIR, existed: fs.existsSync(env.HOME) };
     // stand in for the bundle's writes, into the home it was given
     fs.writeFileSync(path.join(env.HOME, '.claude.json'), '{}');
     return { status: 0, stdout: 'PONG', stderr: '' };
@@ -28,6 +29,7 @@ test('smokeTarget hands the product its own HOME, USERPROFILE and CLAUDE_CONFIG_
   assert.ok(seen.existed, 'the smoke\'s home existed while it ran');
   assert.strictEqual(seen.USERPROFILE, seen.HOME);
   assert.strictEqual(seen.CLAUDE_CONFIG_DIR, path.join(seen.HOME, '.claude'));
+  assert.strictEqual(seen.CLAUDE_CODE_TMPDIR, path.join(seen.HOME, 'tmp'), 'the smoke\'s temp root is its own home\'s');
   assert.ok(!fs.existsSync(seen.HOME), 'the smoke\'s home is removed afterwards');
   assert.deepStrictEqual(fs.readdirSync(sentinel), [], 'the sentinel HOME is untouched');
   fs.rmSync(sentinel, { recursive: true, force: true });
@@ -36,7 +38,10 @@ test('smokeTarget hands the product its own HOME, USERPROFILE and CLAUDE_CONFIG_
 test('buildSmokeHome: a fresh dir with .claude inside, removed by remove()', () => {
   const h = buildSmokeHome();
   assert.ok(fs.statSync(path.join(h.env.HOME, '.claude')).isDirectory());
-  assert.deepStrictEqual(Object.keys(h.env).sort(), ['CLAUDE_CONFIG_DIR', 'HOME', 'USERPROFILE']);
+  assert.deepStrictEqual(Object.keys(h.env).sort(), ['CLAUDE_CODE_TMPDIR', 'CLAUDE_CONFIG_DIR', 'HOME', 'USERPROFILE']);
+  // Claude Code's temp root is inside the home removed afterwards, never the system temp (ci 48124761540)
+  assert.strictEqual(h.env.CLAUDE_CODE_TMPDIR, path.join(h.env.HOME, 'tmp'));
+  assert.ok(fs.statSync(h.env.CLAUDE_CODE_TMPDIR).isDirectory());
   h.remove();
   assert.ok(!fs.existsSync(h.env.HOME));
 });
