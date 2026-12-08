@@ -50,6 +50,8 @@ before the call, so the socket was up. A same-turn re-drive failed the same way,
 - Did NOT reproduce from a clean worktree with the same 13 files (2026-12-08 ~00:45Z), so it is not those files.
 - Unisolated, and a candidate: native's socket directory is /tmp/cc-socks-<uid> (the debug log's "Listening" line),
   shared by every Claude session this uid runs, real ones included; the test's throwaway HOME does not cover it.
+
+Measured: two failures in that batch, both attempts, then no repro from a clean worktree (2026-12-07)
 Next: when it recurs, list /tmp/cc-socks-<uid> in the failure message, and give the driven native its own TMPDIR.
 
 ## The pin bump to 2.1.337 (2026-12-06)

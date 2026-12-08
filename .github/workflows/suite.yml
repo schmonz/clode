@@ -129,7 +129,8 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s)
-          node scripts/build-tjs.cjs --source-only
+          # the build graph's own step (scripts/build-graph.cjs engine.source), on node as the Windows legs spell it
+          node scripts/build-runner.cjs --only engine.source
           v=$(node -p "require('./scripts/platform-tag.cjs').tjsVendorParentDir()")
           echo "source phase: $(( $(date +%s) - start ))s; $v holds $(du -sh "$v" | cut -f1)"
       - name: Install runtime deps (the six Bun-backing packages, locked) for the fidelity gate

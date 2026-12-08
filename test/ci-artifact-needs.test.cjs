@@ -12,6 +12,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { jobBlocks } = require('./ci-gates.cjs');
+const { defineGuard, guardTests } = require('./guard.cjs');
 const TJS_LEGS = require('../scripts/tjs-legs.mjs');
 
 const REPO = path.join(__dirname, '..');
@@ -71,14 +72,9 @@ function check({ ciText, suiteText }) {
   return { findings, examined };
 }
 
-test('every ci.yml job that downloads an engine leg needs exactly the jobs that build what it downloads', () => {
-  const r = check({ ciText: CI_YML, suiteText: SUITE_YML });
-  assert.ok(r.examined >= 8, `examined only ${r.examined} downloads: the parser went blind`);
-  assert.deepStrictEqual(r.findings, []);
-});
-
-test('CONTROL: a download without its builder\'s need, and a need without a download, are each found', () => {
-  const ci = `jobs:
+// A job that downloads a macOS leg while needing only `tjs` (a race), and one that needs tjs-macos for a Linux leg (a
+// stall).
+const CONTROL_CI = `jobs:
   tjs:
     uses: ./.github/workflows/tjs-legs.yml
   tjs-macos:
@@ -96,8 +92,18 @@ test('CONTROL: a download without its builder\'s need, and a need without a down
         with:
           name: tjs-linux-x64-musl
 `;
-  const r = check({ ciText: ci, suiteText: '' });
-  assert.deepStrictEqual(r.findings, [
+
+guardTests(defineGuard({
+  name: 'ci-artifact-needs',
+  // ci.yml's consumers download at least eight leg artifacts (the suite's two engines among them)
+  floor: 8,
+  read: () => ({ ciText: CI_YML, suiteText: SUITE_YML }),
+  scan: check,
+  control: () => ({ ciText: CONTROL_CI, suiteText: '' }),
+}));
+
+test('ci-artifact-needs names each direction: the race and the stall', () => {
+  assert.deepStrictEqual(check({ ciText: CONTROL_CI, suiteText: '' }).findings, [
     'early: downloads a leg tjs-macos builds, but does not need tjs-macos: it can run before the artifact exists',
     'early: needs tjs but downloads none of its legs: it waits on runners it never uses',
     'stalled: needs tjs-macos but downloads none of its legs: it waits on runners it never uses',
