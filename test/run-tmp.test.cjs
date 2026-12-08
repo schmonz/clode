@@ -338,3 +338,13 @@ test('turnLeaks: the entries a run added to /tmp/claude-<uid> named for its root
   assert.strictEqual(RT.claudeSharedDir('win32', 5), null);
   assert.strictEqual(RT.claudeSharedDir('linux', 1001), '/tmp/claude-1001');
 });
+
+// A leaked directory names what it holds, so the line points at the test: a turn's /tmp/claude-<uid> holds a dir named
+// after the turn's working directory (ci 48034772902's Linux row said only "1 entry named claude-*").
+test('a leaked directory is reported with what it holds; a leaked file with nothing more', () => {
+  const found = [{ prefix: 'claude-', count: 1, example: 'claude-1001' }];
+  const v = RT.leakVerdict(found, '/tmp', [], (p) => (p === '/tmp/claude-1001' ? ['-tmp-clode-run-1-x-work'] : null));
+  assert.match(v.lines[0], /\(e\.g\. claude-1001, which holds \["-tmp-clode-run-1-x-work"\]\)/);
+  const f = RT.leakVerdict(found, '/tmp', [], () => null);
+  assert.match(f.lines[0], /\(e\.g\. claude-1001\);/);
+});

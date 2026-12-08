@@ -242,8 +242,15 @@ function leaks(before, after, { prefixes, ignore = [] }) {
 
 // The verdict on leaks(): one line per prefix. With no overlapping run each is a `not ok` and the run fails; when
 // another live run overlapped (`overlaps`: its pids) each is an UNATTRIBUTABLE warning naming them, and it does not.
-function leakVerdict(found, original, overlaps = []) {
-  const what = (g) => `${g.count} entr${g.count === 1 ? 'y' : 'ies'} named ${g.prefix}* in ${original} (e.g. ${g.example})`;
+// A leaked DIRECTORY also says what it holds (`peek`: its first entries, or null for a file): a Claude Code turn's
+// /tmp/claude-<uid> names its entries after the turn's working directory, which names the test that leaked it (ci
+// 48034772902's Linux row failed on "1 entry named claude-*" and nothing more).
+function peekDir(p) {
+  try { return fs.readdirSync(p).sort().slice(0, 5); } catch { return null; }
+}
+function leakVerdict(found, original, overlaps = [], peek = peekDir) {
+  const holds = (g) => { const e = peek(path.join(original, g.example)); return e ? `, which holds ${JSON.stringify(e)}` : ''; };
+  const what = (g) => `${g.count} entr${g.count === 1 ? 'y' : 'ies'} named ${g.prefix}* in ${original} (e.g. ${g.example}${holds(g)})`;
   if (!overlaps.length) {
     return { fail: found.length > 0, lines: found.map((g) => `not ok - the suite left ${what(g)}; a test's temp files `
       + 'belong under the per-run root (test/run-tmp.cjs)') };
