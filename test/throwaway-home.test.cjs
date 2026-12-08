@@ -26,7 +26,11 @@ const { toolResultText, assertFailsOnMissingOutput } = require('../scripts/lib/t
 const { debugFileArgs, readLog, assertDebugLogClean } = require('./debug-log-gate.cjs');
 
 const SKIP = process.platform === 'win32' ? 'the per-uid dir is /tmp/claude-<uid>, a POSIX path' : false;
-const SHARED = () => `/tmp/claude-${process.getuid()}`;
+// The shared dir a turn uses without CLAUDE_CODE_TMPDIR, as the carve chooses it. Bun constant-folds the platform at
+// build time, so each carve has its own answer: darwin's returns "/tmp", linux's os.tmpdir() (2.1.337: `return"/tmp"`
+// vs `return m()`, m being os's tmpdir). The test's TMPDIR is the run's own dir, so on linux the leak lands there (ci
+// 48003080581: nothing in /tmp/claude-1001, the turn's dir under TMPDIR).
+const SHARED = () => path.join(process.platform === 'darwin' ? '/tmp' : os.tmpdir(), `claude-${process.getuid()}`);
 const BASH = { name: 'Bash', input: { command: 'echo TMP-PROBE-$((6*7))' }, id: 'toolu_tmp_probe' };
 const ran = (m) => toolResultText(m, BASH.id).includes('TMP-PROBE-42');
 // The entries a turn added to `dir`: those present after it and not before. Not by name: the cwd-named filter this

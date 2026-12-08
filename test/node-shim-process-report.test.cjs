@@ -48,6 +48,19 @@ test('process.report: node\'s members, and the header\'s glibc and uname fields 
     const r = runLoader(prog, []);
     assert.strictEqual(r.status, 0, String(r.stderr));
     const got = JSON.parse(r.stdout.trim().split('\n').pop());
+    // glibcVersionCompiler is the glibc each BINARY was built against (__GLIBC__.__GLIBC_MINOR__): node's own build
+    // (2.28 for the official linux-x64 node) and the engine's, which share nothing (ci 48003080581: node 2.28, the
+    // engine 2.43). So it is judged as node's own rule makes it, not as node's value: present exactly when node's is
+    // (a glibc host), a "major.minor", and no newer than the glibc running it.
+    const ver = (v) => String(v).split('.').map(Number);
+    const notNewer = (a, b) => { const [x, y] = [ver(a), ver(b)]; return x[0] < y[0] || (x[0] === y[0] && x[1] <= y[1]); };
+    const [gotC, wantC] = [got.glibc[1], want.glibc[1]];
+    assert.strictEqual(gotC === undefined || gotC === null, wantC === undefined || wantC === null, `compiler glibc present as node's: ${gotC} / ${wantC}`);
+    if (wantC !== undefined && wantC !== null) {
+      assert.match(String(gotC), /^\d+\.\d+$/);
+      assert.ok(notNewer(gotC, got.glibc[0]), `the engine's build glibc ${gotC} is no newer than the running ${got.glibc[0]}`);
+    }
+    got.glibc[1] = want.glibc[1];
     assert.deepStrictEqual(got, want);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
