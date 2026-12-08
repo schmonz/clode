@@ -35,7 +35,11 @@ jobs:
       matrix:
         include:
           - os: ubuntu-latest    # linux-x64
-            engine: linux-x64-musl   # the bare static engine the CI-tier leg uploads (tjs-<leg>)
+            # glibc, the runner's own libc: the suite judges the shim against the host node, and a musl engine
+            # answers musl's tables (SIGUNUSED, no RTLD_DEEPBIND, no glibc in process.report) against glibc
+            # node's (ci 47978115857). musl is judged against musl node in node-shim-oracle's alpine container.
+            # test/ci-artifact-needs.test.cjs holds each row's engine to its runner's libc.
+            engine: linux-x64-glibc
           - os: windows-latest   # windows-amd64
             engine: windows-amd64
     runs-on: ${{ matrix.os }}
@@ -133,8 +137,13 @@ jobs:
           node scripts/build-runner.cjs --only engine.source
           v=$(node -p "require('./scripts/platform-tag.cjs').tjsVendorParentDir()")
           echo "source phase: $(( $(date +%s) - start ))s; $v holds $(du -sh "$v" | cut -f1)"
-      - name: Install runtime deps (the six Bun-backing packages, locked) for the fidelity gate
-        run: npm ci --prefix deps/claude
+      # deps/clode too: `clode build naude` in a checkout takes postject from deps/clode/node_modules
+      # (scripts/build-naude.mjs --postject's default), and with the engine here the naude rows run (ci 47978115857:
+      # "Cannot find module .../deps/clode/node_modules/postject", as linux-x64-pty installs it for its naude).
+      - name: Install runtime deps (the six Bun-backing packages, locked) and the build toolchain (esbuild, postject)
+        run: |
+          npm ci --prefix deps/claude
+          npm ci --prefix deps/clode
       # Provider-gated tests (test/provider-resolve.cjs) were this suite's largest dark
       # surface — 43 of 84 skips at last count, none of them ever running here because
       # this job installed no provider and set no CLODE_PROVIDER_BIN. Same provisioning

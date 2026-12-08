@@ -102,6 +102,26 @@ guardTests(defineGuard({
   control: () => ({ ciText: CONTROL_CI, suiteText: '' }),
 }));
 
+// A SUITE ROW'S ENGINE IS ITS RUNNER'S LIBC. The suite judges the shim against the host node (os.constants,
+// process.report, dlopen flags), so on an ubuntu runner (glibc node) a musl engine fails rows for being musl, not for
+// being wrong (ci 47978115857: SIGUNUSED, RTLD_DEEPBIND, process.report's glibc). musl is judged against musl node in
+// node-shim-oracle's alpine container.
+function suiteRows(suiteText) {
+  const rows = [];
+  for (const m of suiteText.matchAll(/^\s*- os:\s*([\w.-]+)[^\n]*\n(?:\s*#[^\n]*\n)*\s*engine:\s*([\w.-]+)/gm)) rows.push({ os: m[1], engine: m[2] });
+  return rows;
+}
+function libcFindings(rows) {
+  return rows.filter((r) => /^ubuntu/.test(r.os) && !/-glibc$/.test(r.engine))
+    .map((r) => `suite.yml: the ${r.os} row runs engine ${r.engine}, but its host node is glibc: use a -glibc leg`);
+}
+test('suite rows: each engine is its runner\'s libc (and the rows are read)', () => {
+  const rows = suiteRows(SUITE_YML);
+  assert.ok(rows.length >= 2, JSON.stringify(rows));
+  assert.deepStrictEqual(libcFindings(rows), []);
+  assert.deepStrictEqual(libcFindings([{ os: 'ubuntu-latest', engine: 'linux-x64-musl' }]).length, 1, 'the control');
+});
+
 test('ci-artifact-needs names each direction: the race and the stall', () => {
   assert.deepStrictEqual(check({ ciText: CONTROL_CI, suiteText: '' }).findings, [
     'early: downloads a leg tjs-macos builds, but does not need tjs-macos: it can run before the artifact exists',
