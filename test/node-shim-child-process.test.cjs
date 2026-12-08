@@ -13,6 +13,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { runLoader, resolveBin, binLiteral, skipUnlessTjs } = require('./node-shim-helper.cjs');
+// libuv's ENOENT, the exit code node gives a child that could not launch: -2 on POSIX, -4058 on Windows (ci 47978115857)
+const UV_ENOENT = [...require('node:util').getSystemErrorMap()].find(([, [name]]) => name === 'ENOENT')[0];
 
 // The fixtures' programs, by PATH, never an absolute POSIX path (node-shim-helper.cjs binLiteral).
 const bin = binLiteral;
@@ -457,9 +459,7 @@ test("spawn launch failure: fires 'error' THEN 'close' (no 'exit'), args match n
     setTimeout(() => { console.log(JSON.stringify(seq)); }, 250);`;
   const f = prog(body);
   const node = JSON.parse(require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
-  // Sanity-anchor the oracle: node must show error then close(<libuv's ENOENT>, null), no exit. libuv's number, not
-  // -2: it is -4058 on Windows (ci 47978115857).
-  const UV_ENOENT = [...require('node:util').getSystemErrorMap()].find(([, [name]]) => name === 'ENOENT')[0];
+  // Sanity-anchor the oracle: node must show error then close(<libuv's ENOENT>, null), no exit.
   assert.deepStrictEqual(node, [['error', 'ENOENT'], ['close', UV_ENOENT, null]]);
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
@@ -785,7 +785,7 @@ test("spawn launch failure with pipe stdio: stdout/stderr fire 'end'+'close', st
   const node = JSON.parse(require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
   // Sanity-anchor the oracle: every event node fires must be present, streams
   // ended/destroyed, exitCode/signalCode carrying the close code.
-  assert.deepStrictEqual(node.exitCode, -2);
+  assert.deepStrictEqual(node.exitCode, UV_ENOENT);
   assert.deepStrictEqual(node.signalCode, null);
   assert.strictEqual(node.stdoutReadable, false);
   assert.strictEqual(node.stdoutDestroyed, true);
@@ -840,7 +840,7 @@ test('spawn launch failure with ignore stdio: stdout/stderr/stdin stay null (mat
     });`;
   const f = prog(body);
   const node = JSON.parse(require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
-  assert.deepStrictEqual(node, { stdout: null, stderr: null, stdin: null, exitCode: -2, signalCode: null });
+  assert.deepStrictEqual(node, { stdout: null, stderr: null, stdin: null, exitCode: UV_ENOENT, signalCode: null });
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), node);

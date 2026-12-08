@@ -70,6 +70,7 @@ test('apeCmd: non-arrays and empty commands pass through untouched', () => {
 // captureSession's two pure halves: the driver arguments a script turns into, and the
 // refusal to read anything but a whole frame sequence out of the driver's stdout.
 const { driveArgs, parseSession, TUI_SCREEN } = require('./e2e-pty.cjs');
+const HARNESS = require('../scripts/platform-tag.cjs').harnessDir(require('./e2e.cjs').REPO);
 
 test('driveArgs: a script run passes the script file and every settle limit to the driver', (t) => {
   const sbx = sandbox(t);
@@ -77,10 +78,21 @@ test('driveArgs: a script run passes the script file and every settle limit to t
     bootSettleMs: 2000, bootMaxMs: 9000, rows: 8, cols: 40, cmd: [process.execPath, 'x.cjs'] });
   assert.deepStrictEqual(args, [TUI_SCREEN, '0', '--script', '/tmp/steps.json', '--settle-ms', '300',
     '--max-settle-ms', '5000', '--boot-settle-ms', '2000', '--boot-max-ms', '9000',
-    '--rows', '8', '--cols', '40', '--', process.execPath, 'x.cjs']);
+    '--rows', '8', '--cols', '40', '--harness', HARNESS, '--', process.execPath, 'x.cjs']);
   const plain = driveArgs(sbx, { seconds: 12, fixedWindowBecause: 'unit test of the argument shape; nothing is spawned',
     cells: true, cmd: [process.execPath] }).args;
-  assert.deepStrictEqual(plain, [TUI_SCREEN, '12', '--cells', '--', process.execPath], 'a reasoned single-frame drive is unchanged');
+  assert.deepStrictEqual(plain, [TUI_SCREEN, '12', '--cells', '--harness', HARNESS, '--', process.execPath], 'a reasoned single-frame drive is unchanged');
+});
+
+// The driver runs with its SUBJECT's env; a subject's own temp dir must not move where the driver finds node-pty
+// (ci 48015686641: on Windows a sandbox's TEMP sent it to harness\windows-x64-node24 under the test's temp dir).
+test('driveArgs: the harness is the one THIS process resolves, whatever temp dir the subject is given', (t) => {
+  const sbx = sandbox(t);
+  const elsewhere = path.join(sbx.dir, 'subject-tmp');
+  const { args, env } = driveArgs(sbx, { seconds: 0, scriptFile: '/tmp/s.json', cmd: [process.execPath],
+    env: { TMPDIR: elsewhere, TEMP: elsewhere, TMP: elsewhere } });
+  assert.strictEqual(env.TEMP, elsewhere, 'the subject keeps its own temp dir');
+  assert.strictEqual(args[args.indexOf('--harness') + 1], HARNESS);
 });
 
 // THE MECHANISM under test/fixed-window-captures.test.cjs: every capture goes through driveArgs,

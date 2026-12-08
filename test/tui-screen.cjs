@@ -18,12 +18,15 @@ const fs = require('node:fs');
 const path = require('node:path');
 // When both fail, the error names BOTH attempts: the tag dir's failure was swallowed, and the bare require's "Cannot
 // find module 'node-pty'" was all a Windows suite row reported (ci 47978115857), though run.mjs had built the harness.
-function loadHarness() {
+// `dir`: the harness directory the CALLER resolved (--harness). The driver runs with its subject's environment, and a
+// subject's own TEMP/TMP (a sandbox) moves os.tmpdir(), so resolving it here looked in the sandbox (ci 48015686641,
+// update-notify on Windows: harness\windows-x64-node24 under the test's temp dir). Without one, resolved here.
+function loadHarness(dir) {
   let tagged;
   try {
     const REPO = path.resolve(__dirname, '..');
     const { harnessDir } = require(path.join(REPO, 'scripts', 'platform-tag.cjs'));
-    const nm = path.join(harnessDir(REPO), 'node_modules');
+    const nm = path.join(dir || harnessDir(REPO), 'node_modules');
     return { pty: require(path.join(nm, 'node-pty')), Terminal: require(path.join(nm, '@xterm/headless')).Terminal };
   } catch (e) { tagged = e; }
   try {
@@ -177,10 +180,12 @@ function parseArgs(argv) {
     }
   }
   const LIMITS = { '--settle-ms': 'settleMs', '--max-settle-ms': 'maxSettleMs', '--boot-settle-ms': 'bootSettleMs', '--boot-max-ms': 'bootMaxMs' };
-  const FLAGS = ['--send-hex', '--then-hex', '--signal', '--rows', '--cols', '--resize', '--script', ...Object.keys(LIMITS)];
+  const FLAGS = ['--send-hex', '--then-hex', '--signal', '--rows', '--cols', '--resize', '--script', '--harness', ...Object.keys(LIMITS)];
+  let harness = null;
   while (argv.length >= 2 && FLAGS.includes(argv[1])) {
     const v = argv[2];
     if (argv[1] === '--script') script = v;
+    else if (argv[1] === '--harness') harness = v;
     else if (LIMITS[argv[1]]) {
       // Refused, not defaulted: a NaN limit makes every settle comparison false, so the
       // step would neither settle nor time out and the capture would never end.
@@ -221,7 +226,7 @@ function parseArgs(argv) {
   // A script's output is a sequence of CELL frames: there is no text form of it. SECONDS is
   // not consulted with --script; every wait is bounded by the settle caps instead.
   if (script !== null) cells = true;
-  return { secs: parseFloat(argv[0]), cmd: argv.slice(2), sends, resizes, signals, rows, cols, cells, script, chunkLog, ...limits };
+  return { secs: parseFloat(argv[0]), cmd: argv.slice(2), sends, resizes, signals, rows, cols, cells, script, chunkLog, harness, ...limits };
 }
 
 // Cell-level frame capture. The text screen above answers "what words are on
@@ -288,7 +293,7 @@ async function main() {
   require('./updater-off.cjs').refuseUpdaterOn(process.env, `tui-screen (${cmd[0]})`);
   // Read and check the script BEFORE anything is spawned: a bad script never starts a TUI.
   const steps = opts.script === null ? null : parseScript(JSON.parse(fs.readFileSync(opts.script, 'utf8')));
-  const { pty, Terminal } = loadHarness();
+  const { pty, Terminal } = loadHarness(opts.harness);
   const term = new Terminal({ rows, cols, allowProposedApi: true });
   const spawnedAt = Date.now();
   const child = pty.spawn(cmd[0], cmd.slice(1), { name: 'xterm-256color', cols, rows, env: process.env });

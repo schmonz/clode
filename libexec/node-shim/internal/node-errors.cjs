@@ -56,7 +56,7 @@ function asNodeError(e, op, args) {
     if (m && m[1] !== '') { where = ` '${m[1]}'`; e.path = m[1]; }
   }
   e.code = name;
-  e.errno = uv ? uv.errno : -n;
+  e.errno = uv ? uv.errno : -n; // uv-fallback: a name libuv's table lacks keeps the engine's -errno
   e.message = `${name}: ${text}, ${syscall}${where}`;
   return e;
 }

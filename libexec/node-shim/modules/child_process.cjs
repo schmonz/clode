@@ -209,7 +209,11 @@ function abortError(signal) {
 function launchError(err, syscall, file, args) {
   const e = new Error(`${syscall} ${file} ${(err && err.code) || 'UNKNOWN'}`);
   e.code = (err && err.code) || 'UNKNOWN';
-  e.errno = err && err.errno;
+  // libuv's number for the code, as node reports it on every platform (ENOENT is -2 on POSIX, -4058 on Windows: ci
+  // 48015686641); the engine's own errno only where the table has no such name
+  let uv = null;
+  try { uv = require('../internal/uv-errors.cjs').uvErrorByName(e.code); } catch (_) { /* no table on this engine */ }
+  e.errno = uv ? uv.errno : err && err.errno;
   e.syscall = syscall;
   e.path = file;
   e.spawnargs = args;
@@ -347,11 +351,13 @@ function spawn(file, args = [], opts = {}) {
     child.stdin = stdio.stdin === 'pipe' ? mkEndedWritable() : null;
     child.kill = () => false;
     child.ref = () => {}; child.unref = () => {};
-    const closeCode = typeof err.errno === 'number' ? err.errno : -2; // -errno (ENOENT -> -2)
+    const launchErr = launchError(err, 'spawn', file, args);
+    // the close code is the error's libuv errno (launchError), as node's; -2 (POSIX ENOENT) only with none at all
+    const closeCode = typeof launchErr.errno === 'number' ? launchErr.errno : -2; // uv-fallback: no errno at all
     child.exitCode = closeCode;
     child.signalCode = null;
     queueMicrotask(() => {
-      child.emit('error', launchError(err, 'spawn', file, args));
+      child.emit('error', launchErr);
       child.emit('close', closeCode, null);
     });
     return child;

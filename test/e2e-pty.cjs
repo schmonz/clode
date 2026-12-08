@@ -110,6 +110,9 @@ function driveArgs(sbx, opts) {
   for (const rz of opts.resize || []) args.push('--resize', rz);
   if (opts.rows) args.push('--rows', String(opts.rows));
   if (opts.cols) args.push('--cols', String(opts.cols));
+  // the harness as THIS process resolves it: the driver runs with the subject's env, whose sandboxed TEMP/TMP would
+  // move it (test/tui-screen.cjs loadHarness)
+  args.push('--harness', require('../scripts/platform-tag.cjs').harnessDir(REPO));
   args.push('--', ...apeCmd(opts.cmd));
   // DISABLE_AUTOUPDATER unless opts.autoUpdaterBecause says why not (test/updater-off.cjs); tui-screen refuses an env with neither.
   const env = updaterOff({ ...sbx.env, ...(opts.env || {}), TERM: 'xterm-256color' }, opts.autoUpdaterBecause);

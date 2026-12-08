@@ -65,6 +65,6 @@ console.log(JSON.stringify({
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout.trim(), nodeOut);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), {
-    greet: 'hi ada', builtin: 'a/b', fromUrl: 'hi grace',
+    greet: 'hi ada', builtin: path.join('a', 'b'), fromUrl: 'hi grace',
   });
 });
