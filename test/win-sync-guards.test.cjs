@@ -11,16 +11,14 @@ function addedLines(patch) {
 }
 
 // (realpath's _WIN32 _fullpath branch is gone: txiki-sync-links.patch makes it uv_fs_realpath everywhere, held by
-// test/sync-realpath-one-implementation.test.cjs, 2026-12-08)
+// test/sync-fs-one-implementation.test.cjs, 2026-12-08. Gone with it, the same day: the _lseeki64 read/write branch,
+// the _mkdir arity branch, the O_BINARY open and the O_NONBLOCK-is-0 fallback, all replaced by libuv's calls in
+// txiki-sync-fs-libuv.patch; that ratchet refuses any of them coming back in the final file.)
 const FS_CHECKS = [
-  [/_lseeki64/, 'pread/pwrite have a _WIN32 branch using _lseeki64'],
   [/defined\(_WIN32\)[\s\S]*?FSS_PATH_STAT\(lstat, stat\)/, 'lstat degrades to stat on _WIN32'],
   [/ENOSYS/, 'readlink/symlink return ENOSYS on _WIN32'],
-  [/#\s*ifndef O_NONBLOCK[\s\S]*#\s*define O_NONBLOCK 0/, 'O_NONBLOCK defined to 0 on _WIN32'],
   [/#\s*ifndef PATH_MAX[\s\S]*#\s*define PATH_MAX 4096/, 'PATH_MAX fallback present'],
   [/#\s*ifndef S_ISLNK/, 'S_ISLNK guarded'],
-  [/_mkdir\(p\)/, 'mkdir arity guarded for _WIN32'],
-  [/oflags \|= O_BINARY/, 'open forces O_BINARY on _WIN32'],
 ];
 
 const SPAWN_CHECKS = [
@@ -62,14 +60,14 @@ function scanWinSyncGuards({ fsPatch, spawnPatch, buildTjsSrc }) {
 
 const guard = defineGuard({
   name: 'win-sync-guards',
-  // FS_CHECKS (8) + SPAWN_CHECKS (7) + 2 build-tjs.cjs checks = 17, fixed by the literal
+  // FS_CHECKS (4) + SPAWN_CHECKS (7) + 2 build-tjs.cjs checks = 13, fixed by the literal
   // tables above. The floor is the EXACT count ON PURPOSE (fix round 2, coordinator
   // correction): floor is a MINIMUM, so legitimate growth only ever raises `examined`
   // above it — there is no headroom to leave below the real count. Losing even ONE entry
   // from either table is supposed to report BROKEN. A legitimate retirement drops
   // `examined`, this fires, and a human lowers the floor deliberately — that is the
   // intended path, not a bug.
-  floor: 17,
+  floor: 13,
   read: () => ({
     fsPatch: fs.readFileSync(path.join(REPO, 'spike/quickjs/patches/txiki-sync-fs.patch'), 'utf8'),
     spawnPatch: fs.readFileSync(path.join(REPO, 'spike/quickjs/patches/txiki-sync-spawn.patch'), 'utf8'),

@@ -10,7 +10,9 @@
 # output is untouched: txiki already writes UTF-8 with the console output code page set to CP_UTF8 and stdout/stderr
 # in binary mode. LC_CTYPE only, so LC_NUMERIC stays "C". Child processes are libuv's (wide), unaffected.
 # Moving every remaining sync call to libuv would fix the paths too, but not argv, and is ten rewrites; this is one
-# switch with the same meaning everywhere. CMakeLists.txt (tjs-cli, MSVC only), src/vm.c, new src/win/tjs-utf8.manifest.
+# switch with the same meaning everywhere. (Those rewrites came later, in txiki-sync-fs-libuv.patch, for what the CRT
+# does unlike node beyond names; the sync fs is then libuv's alone, and this still makes argv and any other narrow
+# CRT path UTF-8.) CMakeLists.txt (tjs-cli, MSVC only), src/vm.c, new src/win/tjs-utf8.manifest.
 # test/node-shim-fs-readdir.test.cjs (create, list, reopen non-ANSI names vs node), run in both Windows jobs.
 #
 diff --git a/CMakeLists.txt b/CMakeLists.txt

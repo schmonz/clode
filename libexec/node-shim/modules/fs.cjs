@@ -152,18 +152,24 @@ function umaskIn(dir) {
   return _umask;
 }
 const _rand = () => `${(globalThis.process && process.pid) || 0}-${Math.random().toString(36).slice(2, 10)}`;
-// tjs's rename (__tjs_fs_sync.rename, mod_fs_sync.c) is the C library rename(a,b)
-// with no _WIN32 special-casing. POSIX rename(2) atomically REPLACES an existing
-// target; the Windows CRT rename() instead FAILS (errno EEXIST, sometimes EACCES/
-// EPERM) when the destination exists. The bundle's atomic write ends in
+// An engine whose binding reports io: "libuv" (txiki-sync-fs-libuv.patch) renames with
+// libuv's uv_fs_rename, as node does: it REPLACES an existing destination on Windows too
+// (MOVEFILE_REPLACE_EXISTING), and its errors are node's (renaming a directory onto a
+// directory is EPERM, from rename). The fallback below must not run there: it caught that
+// EPERM, unlinked the destination and threw unlink's error instead (ci 48034772902).
+//
+// An OLDER engine's rename is the C library rename(a,b). POSIX rename(2) atomically
+// REPLACES an existing target; the Windows CRT rename() instead FAILS (errno EEXIST,
+// sometimes EACCES/EPERM) when the destination exists. The bundle's atomic write ends in
 // rename(temp, target) OVER the existing file, so on Windows that step throws, the
 // write aborts, unlink(temp) runs, and the ORIGINAL file is left untouched — the
-// "Edit did not apply on disk" bug. Emulate POSIX replace on win32 only: drop the
-// existing target, then rename. Non-atomic on this fallback path (a crash in the gap
-// loses the destination) — acceptable for an edit, and it NEVER runs on POSIX, where
-// FSS.rename already replaces. node's fs.rename is likewise replace-on-Windows
-// (libuv passes MOVEFILE_REPLACE_EXISTING), so this matches node's contract.
+// "Edit did not apply on disk" bug. On such an engine, emulate replace on win32 only:
+// drop the existing target, then rename. Non-atomic on this fallback path (a crash in
+// the gap loses the destination) — acceptable for an edit, and it NEVER runs on POSIX,
+// where FSS.rename already replaces.
+const _renameReplaces = !!(globalThis.__tjs_fs_sync && globalThis.__tjs_fs_sync.io === 'libuv');
 function renameReplace(a, b) {
+  if (_renameReplaces) return FSS.rename(a, b);
   try {
     FSS.rename(a, b);
   } catch (e) {

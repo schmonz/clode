@@ -1,0 +1,512 @@
+# SYNC-FS-LIBUV: every remaining __tjs_fs_sync call through libuv, run with no callback (so synchronously, on this
+# thread), on every platform with no per-platform branch: open, read, write, close (uv_fs_open, uv_fs_read,
+# uv_fs_write, uv_fs_close), rmdir, unlink, mkdir, access, chmod and rename (uv_fs_rmdir, uv_fs_unlink, uv_fs_mkdir,
+# uv_fs_access, uv_fs_chmod, uv_fs_rename): the calls node's openSync, readSync, writeSync, closeSync, rmdirSync,
+# unlinkSync, mkdirSync, accessSync, chmodSync and renameSync make.
+#
+# WHY. They were the C library's (txiki-sync-fs.patch; open as txiki-sync-open-excl.patch left it), and on Windows
+# the CRT is not node's (ci 48034772902, Windows suite, node-shim-differential: 298 findings). The CRT open refuses
+# a directory (EACCES) where libuv opens one (FILE_FLAG_BACKUP_SEMANTICS) and the read then fails EISDIR, so
+# readFileSync, appendFileSync, writeFileSync and createWriteStream of a directory, and openSync of one, answered
+# EACCES; unlink of a directory symlink or junction failed EACCES where libuv removes the link; rmdir of a file
+# answered EINVAL where node answers ENOENT; rename refused an existing destination where libuv replaces it; mkdir
+# took no mode; and the CRT needed O_BINARY and _O_NOINHERIT to be byte-exact and kept out of children, and shares no
+# DELETE access. node is the oracle and node does all of this through libuv, so this engine now does too.
+#
+# ERRORS. Every libuv failure throws through one helper, throw_uv: errno from sync-stat-identity's uv_to_errno, and
+# the code libuv's own name for the error (uv_err_name_r), the name node gives it. errno_code() names only a dozen
+# codes, and on Windows the errno of a code uv_to_errno does not map is libuv's own number, which names nothing in
+# the CRT's table: without the name, ENOTEMPTY (rmdir), EXDEV (rename) and EPIPE (write) would have become unknown
+# errors there. The earlier libuv calls (stat, utime, links, readdir, owner, statfs) take the same helper. The
+# message shape ("CODE, op 'path'"), errno, code and syscall fields are as before; node-shim reshapes them
+# (internal/node-errors.cjs reads the code when the errno names nothing).
+#
+# PORTABLE BY CONSTRUCTION. libuv is linked on every leg (the async fs is libuv's); its unix calls are the syscalls
+# these were (open with O_CLOEXEC, or open + FD_CLOEXEC where the C library has no O_CLOEXEC, which is Tiger's case;
+# read/pread, write/pwrite, close, rmdir, unlink, mkdir, access, chmod, rename), and its Windows calls are the wide
+# Win32 ones, so a path is UTF-8 there with no code page in between. The descriptor stays a C runtime one everywhere
+# (_open_osfhandle on Windows). Behaviour libuv brings, as node has it: on Windows close leaves fds 0-2 open, chmod
+# sets only the read-only bit, mkdir ignores the mode.
+#
+# The binding reports io: "libuv", so node-shim's rename drops its Windows unlink-and-retry (the CRT's rename could
+# not replace) on this engine and keeps it only for an older one. mod_fs_sync.c: after sync-owner-statfs, the last
+# patch that touched it, generated against the fully patched file; the header block and the S_ISLNK guard the
+# mod-fs-sync-msvc fixup anchors on are left as they were. test/sync-fs-one-implementation.test.cjs rebuilds the
+# final file from the patches and refuses a platform branch or a C library file call in any js_fss_ function.
+#
+diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
+--- a/src/mod_fs_sync.c
++++ b/src/mod_fs_sync.c
+@@ -1,6 +1,7 @@
+ /* Synchronous fs primitives for CommonJS interop (node-shim).
+- * POSIX-direct, main-thread blocking by design. Exposed as the
+- * global `__tjs_fs_sync`. Upstream candidate:
++ * libuv's fs calls run with no callback (so synchronously, on this
++ * thread), as node's *Sync calls run them; main-thread blocking by
++ * design. Exposed as the global `__tjs_fs_sync`. Upstream candidate:
+  * See the accompanying feature-proposal writeup. */
+ #include "private.h"
+ #include "utils.h"
+@@ -17,15 +18,6 @@
+ #include <io.h>
+ #include <direct.h>
+ #endif
+-#ifndef PATH_MAX
+-#define PATH_MAX 4096
+-#endif
+-#ifndef O_NONBLOCK
+-#define O_NONBLOCK 0
+-#endif
+-#ifndef O_CLOEXEC
+-#define O_CLOEXEC 0   /* pre-10.7 darwin lacks it; there the sync-spawn primitive's file_actions still isolate the child */
+-#endif
+ #ifndef S_ISLNK
+ #define S_ISLNK(m) (0)
+ #endif
+@@ -54,126 +46,18 @@ static const char *errno_code(int e) {
+     }
+ }
+ 
+-static JSValue throw_errno(JSContext *ctx, const char *op, const char *path) {
+-    int e = errno;
++/* The thrown error: errno E, named CODE, as "CODE, op 'path'". */
++static JSValue throw_errno_as(JSContext *ctx, int e, const char *code, const char *op, const char *path) {
+     JSValue err = JS_NewError(ctx);
+     char buf[1152];
+-    snprintf(buf, sizeof(buf), "%s, %s '%s'", errno_code(e), op, path ? path : "");
++    snprintf(buf, sizeof(buf), "%s, %s '%s'", code, op, path ? path : "");
+     JS_DefinePropertyValueStr(ctx, err, "message", JS_NewString(ctx, buf), JS_PROP_C_W_E);
+     JS_DefinePropertyValueStr(ctx, err, "errno", JS_NewInt32(ctx, e), JS_PROP_C_W_E);
+-    JS_DefinePropertyValueStr(ctx, err, "code", JS_NewString(ctx, errno_code(e)), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, err, "code", JS_NewString(ctx, code), JS_PROP_C_W_E);
+     JS_DefinePropertyValueStr(ctx, err, "syscall", JS_NewString(ctx, op), JS_PROP_C_W_E);
+     return JS_Throw(ctx, err);
+ }
+ 
+-static JSValue js_fss_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+-    const char *path = JS_ToCString(ctx, argv[0]);
+-    const char *flags = JS_ToCString(ctx, argv[1]);
+-    if (!path || !flags) return JS_EXCEPTION;
+-    /* Optional trailing 'n' = O_NONBLOCK (e.g. "rn"). Node callers open ttys
+-     * and FIFOs nonblocking and rely on read() raising EAGAIN instead of
+-     * parking the (only) thread in the kernel. */
+-    char base[4];
+-    size_t flen = strlen(flags);
+-    int nonblock = 0;
+-    if (flen > 0 && flags[flen - 1] == 'n') { nonblock = 1; flen--; }
+-    /* Then an optional 'x' = O_EXCL (e.g. "wx", "w+xn"), only with a creating base: the kernel's atomic exclusive
+-     * create (CreateFile CREATE_NEW on Windows), which node's 'wx' and O_CREAT|O_EXCL are. */
+-    int excl = 0;
+-    if (flen > 0 && flags[flen - 1] == 'x') { excl = 1; flen--; }
+-    if (flen >= sizeof(base)) { JS_FreeCString(ctx, path); JS_FreeCString(ctx, flags);
+-                                return JS_ThrowTypeError(ctx, "fs_sync.open: bad flags"); }
+-    memcpy(base, flags, flen); base[flen] = '\0';  /* flen==0 -> base="" -> bad-flags throw below */
+-    int oflags;
+-    if (!strcmp(base, "r")) oflags = O_RDONLY;
+-    else if (!strcmp(base, "w")) oflags = O_WRONLY | O_CREAT | O_TRUNC;
+-    else if (!strcmp(base, "a")) oflags = O_WRONLY | O_CREAT | O_APPEND;
+-    else if (!strcmp(base, "r+")) oflags = O_RDWR;
+-    else if (!strcmp(base, "w+")) oflags = O_RDWR | O_CREAT | O_TRUNC;
+-    else { JS_FreeCString(ctx, path); JS_FreeCString(ctx, flags);
+-           return JS_ThrowTypeError(ctx, "fs_sync.open: bad flags"); }
+-    if (nonblock) oflags |= O_NONBLOCK;
+-    if (excl) {
+-        if (!(oflags & O_CREAT)) { JS_FreeCString(ctx, path); JS_FreeCString(ctx, flags);
+-                                   return JS_ThrowTypeError(ctx, "fs_sync.open: x needs a creating flag"); }
+-        oflags |= O_EXCL;
+-    }
+-    /* CLOEXEC by default, matching libuv/Node (every fd it opens is FD_CLOEXEC):
+-     * a parent-only fd must never leak into a spawned child. The sync-spawn
+-     * primitive's POSIX_SPAWN_CLOEXEC_DEFAULT covers only Apple; this is the
+-     * portable guarantee on every platform (NetBSD/Linux/BSD). */
+-    oflags |= O_CLOEXEC;
+-#if defined(_WIN32)
+-    oflags |= O_BINARY;   /* mingw defaults to text mode; force byte-exact I/O */
+-#ifdef _O_NOINHERIT
+-    /* O_CLOEXEC is 0 here, so every handle this open made was INHERITABLE: libuv spawns with bInheritHandles
+-     * TRUE (for the child's stdio), so it leaked into every child, which then held the file open after we closed it.
+-     * libuv's own uv_fs_open never makes an inheritable handle; this is the CRT's spelling of that. */
+-    oflags |= _O_NOINHERIT;
+-#endif
+-#endif
+-    int fd = open(path, oflags, 0666);
+-    JSValue ret = (fd < 0) ? throw_errno(ctx, "open", path) : JS_NewInt32(ctx, fd);
+-    JS_FreeCString(ctx, path); JS_FreeCString(ctx, flags);
+-    return ret;
+-}
+-
+-static JSValue js_fss_read(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+-    int fd; int64_t len, pos;
+-    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToInt64(ctx, &len, argv[1]) || JS_ToInt64(ctx, &pos, argv[2]))
+-        return JS_EXCEPTION;
+-    if (len < 0 || len > 1 << 28) return JS_ThrowRangeError(ctx, "fs_sync.read: bad length");
+-    uint8_t *buf = js_malloc(ctx, len ? len : 1);
+-    if (!buf) return JS_EXCEPTION;
+-#if defined(_WIN32)
+-    ssize_t n;
+-    if (pos >= 0) {
+-        __int64 prev = _lseeki64(fd, 0, SEEK_CUR);
+-        _lseeki64(fd, (__int64)pos, SEEK_SET);
+-        n = _read(fd, buf, (unsigned)len);
+-        if (prev >= 0) _lseeki64(fd, prev, SEEK_SET);
+-    } else {
+-        n = _read(fd, buf, (unsigned)len);
+-    }
+-#else
+-    ssize_t n = (pos >= 0) ? pread(fd, buf, len, (off_t)pos) : read(fd, buf, len);
+-#endif
+-    if (n < 0) { int _e = errno; js_free(ctx, buf); errno = _e; return throw_errno(ctx, "read", NULL); }
+-    JSValue ab = JS_NewArrayBufferCopy(ctx, buf, n);
+-    js_free(ctx, buf);
+-    return ab;
+-}
+-
+-static JSValue js_fss_write(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+-    int fd; int64_t pos; size_t len; uint8_t *buf;
+-    if (JS_ToInt32(ctx, &fd, argv[0])) return JS_EXCEPTION;
+-    if (JS_ToInt64(ctx, &pos, argv[2])) return JS_EXCEPTION;
+-    buf = JS_GetArrayBuffer(ctx, &len, argv[1]);
+-    if (!buf) return JS_EXCEPTION;
+-#if defined(_WIN32)
+-    ssize_t n;
+-    if (pos >= 0) {
+-        __int64 prev = _lseeki64(fd, 0, SEEK_CUR);
+-        _lseeki64(fd, (__int64)pos, SEEK_SET);
+-        n = _write(fd, buf, (unsigned)len);
+-        if (prev >= 0) _lseeki64(fd, prev, SEEK_SET);
+-    } else {
+-        n = _write(fd, buf, (unsigned)len);
+-    }
+-#else
+-    ssize_t n = (pos >= 0) ? pwrite(fd, buf, len, (off_t)pos) : write(fd, buf, len);
+-#endif
+-    if (n < 0) return throw_errno(ctx, "write", NULL);
+-    return JS_NewInt64(ctx, n);
+-}
+-
+-static JSValue js_fss_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
+-    int fd;
+-    if (JS_ToInt32(ctx, &fd, argv[0])) return JS_EXCEPTION;
+-    if (close(fd) < 0) return throw_errno(ctx, "close", NULL);
+-    return JS_UNDEFINED;
+-}
+-
+ /* The sync stat answers from libuv's own stat (uv_fs_stat/uv_fs_lstat/uv_fs_fstat run without a
+  * callback, so synchronously, on this thread), the call the engine's async tjs.stat and node's
+  * fs.statSync both make. One uv_stat_t on every platform, with libuv's rules for it: on Windows
+@@ -190,7 +74,7 @@ static JSValue js_fss_close(JSContext *ctx, JSValueConst this_val, int argc, JSV
+  * into one FMA; V8 never does). size, mode, uid and gid stay numbers too, for the callers that
+  * read them directly (readAll, readdir's types, the terminal-fd check), and kind stays. */
+ static int uv_to_errno(int r) {
+-    /* throw_errno speaks errno. On POSIX a libuv error is -errno already; on Windows libuv has its
++    /* The thrown error's errno. On POSIX a libuv error is -errno already; on Windows libuv has its
+      * own numbering, so map the codes errno_code() names back to the CRT's. */
+     switch (r) {
+     case UV_ENOENT:  return ENOENT;
+@@ -209,6 +93,20 @@ static int uv_to_errno(int r) {
+     }
+ }
+ 
++/* Throw libuv error R (negative) from OP on PATH: errno from uv_to_errno, and the code libuv's own
++ * name for it (uv_err_name_r), the name node gives it, on every platform. errno_code() names only a
++ * dozen codes and called every other one EUNKNOWN; on Windows the errno of a code uv_to_errno does
++ * not map is libuv's own number, which names nothing in the CRT's table, so the name must travel
++ * with it (ENOTEMPTY from rmdir, EXDEV from rename, EPIPE from write, ...). node-shim reads the name
++ * when the errno does not resolve (internal/node-errors.cjs). */
++static JSValue throw_uv(JSContext *ctx, int r, const char *op, const char *path) {
++    int e = uv_to_errno(r);
++    char name[64];
++    const char *code = uv_err_name_r(r, name, sizeof(name));
++    if (!code || code[0] != 'E') code = errno_code(e);   /* libuv names no code ("Unknown system error N") */
++    return throw_errno_as(ctx, e, code, op, path);
++}
++
+ #define FSS_BIG(NAME, V) JS_DefinePropertyValueStr(ctx, o, NAME, JS_NewBigUint64(ctx, (uint64_t)(V)), JS_PROP_C_W_E)
+ #define FSS_TIME(NAME, TS)                                                                       \
+     JS_DefinePropertyValueStr(ctx, o, NAME "Sec", JS_NewBigInt64(ctx, (int64_t)(TS).tv_sec), JS_PROP_C_W_E); \
+@@ -245,8 +143,7 @@ static JSValue stat_to_js(JSContext *ctx, const uv_stat_t *st) {
+ static JSValue fss_stat_result(JSContext *ctx, uv_fs_t *req, int r, const char *op, const char *path) {
+     JSValue ret;
+     if (r < 0) {
+-        errno = uv_to_errno(r);
+-        ret = throw_errno(ctx, op, path);
++        ret = throw_uv(ctx, r, op, path);
+     } else {
+         ret = stat_to_js(ctx, &req->statbuf);
+     }
+@@ -283,8 +180,7 @@ static JSValue js_fss_fstat(JSContext *ctx, JSValueConst t, int argc, JSValueCon
+ static JSValue fss_uv_done(JSContext *ctx, uv_fs_t *req, int r, const char *op, const char *path) {
+     JSValue ret = JS_UNDEFINED;
+     if (r < 0) {
+-        errno = uv_to_errno(r);
+-        ret = throw_errno(ctx, op, path);
++        ret = throw_uv(ctx, r, op, path);
+     }
+     uv_fs_req_cleanup(req);
+     return ret;
+@@ -316,6 +212,106 @@ static JSValue js_fss_futime(JSContext *ctx, JSValueConst t, int argc, JSValueCo
+     return fss_uv_done(ctx, &req, r, "futime", NULL);
+ }
+ 
++/* SYNC-FS-LIBUV: open, read, write and close through libuv, run with no callback (so synchronously, on this
++ * thread), the calls node's fs.openSync, readSync, writeSync and closeSync make, on every platform. They were the C
++ * library's open/read/write/close (pread/pwrite on POSIX, _lseeki64 around _read/_write on Windows), and the Windows
++ * CRT is not node's (ci 48034772902): its open refuses a DIRECTORY (EACCES), where libuv opens one
++ * (FILE_FLAG_BACKUP_SEMANTICS) and the read then fails EISDIR, as node's does, so readFileSync, appendFileSync,
++ * writeFileSync and createWriteStream of a directory, and openSync of one with any flags, answered EACCES; it shares
++ * no DELETE access, so an open file could not be renamed over or unlinked; it needed O_BINARY and _O_NOINHERIT to
++ * be byte-exact and kept out of children. libuv's handle is binary, shares read/write/delete and is never
++ * inheritable; on POSIX libuv opens O_CLOEXEC (or sets FD_CLOEXEC where the C library has no O_CLOEXEC: Tiger), and
++ * reads and writes with read/write or pread/pwrite, as this did. The descriptor is a C runtime one everywhere
++ * (_open_osfhandle on Windows), so every other fd call here and in node-shim takes it. */
++
++/* open(path, flags) -> fd. flags: 'r' | 'w' | 'a' | 'r+' | 'w+', then an optional 'x' (O_EXCL, only with a
++ * creating base: the kernel's atomic exclusive create, which node's 'wx' and O_CREAT|O_EXCL are; CREATE_NEW on
++ * Windows) and an optional 'n' (O_NONBLOCK: node callers open ttys and FIFOs nonblocking and rely on read()
++ * raising EAGAIN instead of parking the only thread; libuv defines it 0 on Windows). libuv's UV_FS_O_* are the
++ * platform's O_* on POSIX and the CRT's _O_* on Windows, the bits node hands uv_fs_open. Created 0666 less the
++ * umask, node's default. */
++static JSValue js_fss_open(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
++    const char *path = JS_ToCString(ctx, argv[0]);
++    if (!path) return JS_EXCEPTION;
++    const char *flags = JS_ToCString(ctx, argv[1]);
++    if (!flags) { JS_FreeCString(ctx, path); return JS_EXCEPTION; }
++    char base[4];
++    size_t flen = strlen(flags);
++    int nonblock = 0, excl = 0;
++    if (flen > 0 && flags[flen - 1] == 'n') { nonblock = 1; flen--; }
++    if (flen > 0 && flags[flen - 1] == 'x') { excl = 1; flen--; }
++    int oflags = -1;
++    if (flen < sizeof(base)) {
++        memcpy(base, flags, flen); base[flen] = '\0';  /* flen==0 -> base="" -> bad flags below */
++        if (!strcmp(base, "r")) oflags = UV_FS_O_RDONLY;
++        else if (!strcmp(base, "w")) oflags = UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_TRUNC;
++        else if (!strcmp(base, "a")) oflags = UV_FS_O_WRONLY | UV_FS_O_CREAT | UV_FS_O_APPEND;
++        else if (!strcmp(base, "r+")) oflags = UV_FS_O_RDWR;
++        else if (!strcmp(base, "w+")) oflags = UV_FS_O_RDWR | UV_FS_O_CREAT | UV_FS_O_TRUNC;
++    }
++    if (oflags < 0) {
++        JS_FreeCString(ctx, path); JS_FreeCString(ctx, flags);
++        return JS_ThrowTypeError(ctx, "fs_sync.open: bad flags");
++    }
++    if (excl) {
++        if (!(oflags & UV_FS_O_CREAT)) {
++            JS_FreeCString(ctx, path); JS_FreeCString(ctx, flags);
++            return JS_ThrowTypeError(ctx, "fs_sync.open: x needs a creating flag");
++        }
++        oflags |= UV_FS_O_EXCL;
++    }
++    if (nonblock) oflags |= UV_FS_O_NONBLOCK;
++    uv_fs_t req;
++    int r = uv_fs_open(tjs_get_loop(ctx), &req, path, oflags, 0666, NULL);
++    uv_fs_req_cleanup(&req);
++    JSValue ret = (r < 0) ? throw_uv(ctx, r, "open", path) : JS_NewInt32(ctx, r);
++    JS_FreeCString(ctx, path); JS_FreeCString(ctx, flags);
++    return ret;
++}
++
++/* read(fd, length, position) -> ArrayBuffer of what was read; position < 0 reads at (and moves) the file's own
++ * position, as node's -1/null does; position >= 0 leaves it where it was. */
++static JSValue js_fss_read(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
++    int fd; int64_t len, pos;
++    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToInt64(ctx, &len, argv[1]) || JS_ToInt64(ctx, &pos, argv[2]))
++        return JS_EXCEPTION;
++    if (len < 0 || len > 1 << 28) return JS_ThrowRangeError(ctx, "fs_sync.read: bad length");
++    uint8_t *buf = js_malloc(ctx, len ? len : 1);
++    if (!buf) return JS_EXCEPTION;
++    uv_buf_t b = uv_buf_init((char *) buf, (unsigned int) len);
++    uv_fs_t req;
++    int r = uv_fs_read(tjs_get_loop(ctx), &req, (uv_file) fd, &b, 1, pos >= 0 ? pos : -1, NULL);
++    uv_fs_req_cleanup(&req);
++    JSValue ret = (r < 0) ? throw_uv(ctx, r, "read", NULL) : JS_NewArrayBufferCopy(ctx, buf, r);
++    js_free(ctx, buf);
++    return ret;
++}
++
++/* write(fd, ArrayBuffer, position) -> bytes written; position as read's. */
++static JSValue js_fss_write(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
++    int fd; int64_t pos; size_t len; uint8_t *buf;
++    if (JS_ToInt32(ctx, &fd, argv[0])) return JS_EXCEPTION;
++    if (JS_ToInt64(ctx, &pos, argv[2])) return JS_EXCEPTION;
++    buf = JS_GetArrayBuffer(ctx, &len, argv[1]);
++    if (!buf) return JS_EXCEPTION;
++    if (len > 0x7fffffff) return JS_ThrowRangeError(ctx, "fs_sync.write: bad length");
++    uv_buf_t b = uv_buf_init((char *) buf, (unsigned int) len);
++    uv_fs_t req;
++    int r = uv_fs_write(tjs_get_loop(ctx), &req, (uv_file) fd, &b, 1, pos >= 0 ? pos : -1, NULL);
++    uv_fs_req_cleanup(&req);
++    if (r < 0) return throw_uv(ctx, r, "write", NULL);
++    return JS_NewInt64(ctx, r);
++}
++
++/* close(fd). On Windows libuv leaves fds 0-2 open, as node's closeSync does. */
++static JSValue js_fss_close(JSContext *ctx, JSValueConst this_val, int argc, JSValueConst *argv) {
++    int fd;
++    if (JS_ToInt32(ctx, &fd, argv[0])) return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_close(tjs_get_loop(ctx), &req, (uv_file) fd, NULL);
++    return fss_uv_done(ctx, &req, r, "close", NULL);
++}
++
+ /* SYNC-OWNER-STATFS: chown/lchown/fchown, link and statfs, run by libuv with no callback, so
+  * synchronously, on this thread: the calls the engine's async tjs.chown/lchown/link/statFs make,
+  * with libuv's rules on every leg (on Windows its chown calls succeed and change nothing, as
+@@ -401,8 +397,7 @@ static JSValue js_fss_realpath(JSContext *ctx, JSValueConst t, int argc, JSValue
+     int r = uv_fs_realpath(tjs_get_loop(ctx), &req, path, NULL);
+     JSValue ret;
+     if (r < 0) {
+-        errno = uv_to_errno(r);
+-        ret = throw_errno(ctx, "realpath", path);
++        ret = throw_uv(ctx, r, "realpath", path);
+     } else {
+         ret = JS_NewString(ctx, (const char *) req.ptr);
+     }
+@@ -423,8 +418,7 @@ static JSValue js_fss_readlink(JSContext *ctx, JSValueConst t, int argc, JSValue
+     int r = uv_fs_readlink(tjs_get_loop(ctx), &req, path, NULL);
+     JSValue ret;
+     if (r < 0) {
+-        errno = uv_to_errno(r);
+-        ret = throw_errno(ctx, "readlink", path);
++        ret = throw_uv(ctx, r, "readlink", path);
+     } else {
+         ret = JS_NewString(ctx, (const char *) req.ptr);
+     }
+@@ -449,8 +443,7 @@ static JSValue fss_readdir_dir_order(JSContext *ctx, const char *path) {
+     int r = uv_fs_opendir(loop, &req, path, NULL);
+     if (r < 0) {
+         uv_fs_req_cleanup(&req);
+-        errno = uv_to_errno(r);
+-        return throw_errno(ctx, "readdir", path);
++        return throw_uv(ctx, r, "readdir", path);
+     }
+     uv_dir_t *dir = (uv_dir_t *) req.ptr;
+     uv_fs_req_cleanup(&req);
+@@ -471,8 +464,7 @@ static JSValue fss_readdir_dir_order(JSContext *ctx, const char *path) {
+     uv_fs_req_cleanup(&creq);
+     if (r < 0) {
+         JS_FreeValue(ctx, ret);
+-        errno = uv_to_errno(r);
+-        return throw_errno(ctx, "readdir", path);
++        return throw_uv(ctx, r, "readdir", path);
+     }
+     return ret;
+ }
+@@ -487,8 +479,7 @@ static JSValue js_fss_readdir(JSContext *ctx, JSValueConst t, int argc, JSValueC
+         uv_fs_t req;
+         int r = uv_fs_scandir(tjs_get_loop(ctx), &req, path, 0, NULL);
+         if (r < 0) {
+-            errno = uv_to_errno(r);
+-            ret = throw_errno(ctx, "readdir", path);
++            ret = throw_uv(ctx, r, "readdir", path);
+         } else {
+             ret = JS_NewArray(ctx);
+             uint32_t i = 0;
+@@ -502,53 +493,57 @@ static JSValue js_fss_readdir(JSContext *ctx, JSValueConst t, int argc, JSValueC
+     return ret;
+ }
+ 
+-/* one-path / two-path / path+int syscall wrappers */
+-#define FSS_1PATH(NAME, EXPR)                                                            \
++/* SYNC-FS-LIBUV: the path calls through libuv, run with no callback (so synchronously, on this thread), the calls
++ * node's fs.rmdirSync, unlinkSync, mkdirSync, accessSync, chmodSync and renameSync make, on every platform. They
++ * were the C library's (rmdir, unlink, mkdir/_mkdir, access, chmod, rename), whose Windows CRT is not node's: unlink
++ * of a directory symlink or junction failed EACCES where libuv removes the link, rmdir of a file said EINVAL where
++ * node says ENOENT, rename refused an existing destination where libuv replaces it (MOVEFILE_REPLACE_EXISTING),
++ * mkdir took no mode (ci 48034772902). libuv's unix calls are the same syscalls these were. */
++#define FSS_UV_PATH(NAME, CALL)                                                          \
+ static JSValue js_fss_##NAME(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) { \
+     const char *p = JS_ToCString(ctx, argv[0]);                                          \
+     if (!p) return JS_EXCEPTION;                                                         \
+-    JSValue ret = ((EXPR) < 0) ? throw_errno(ctx, #NAME, p) : JS_UNDEFINED;              \
++    uv_fs_t req;                                                                         \
++    int r = CALL(tjs_get_loop(ctx), &req, p, NULL);                                      \
++    JSValue ret = fss_uv_done(ctx, &req, r, #NAME, p);                                   \
+     JS_FreeCString(ctx, p);                                                              \
+     return ret;                                                                          \
+ }
+-FSS_1PATH(rmdir, rmdir(p))
+-FSS_1PATH(unlink, unlink(p))
++FSS_UV_PATH(rmdir, uv_fs_rmdir)
++FSS_UV_PATH(unlink, uv_fs_unlink)
+ 
+-#define FSS_PATH_INT(NAME, EXPR)                                                         \
++/* NAME(path, int): mkdir's mode (libuv ignores it on Windows, as node's does), access's F_OK/R_OK/W_OK/X_OK,
++ * chmod's mode (on Windows the read-only bit from _S_IWRITE, as node's). */
++#define FSS_UV_PATH_INT(NAME, CALL)                                                      \
+ static JSValue js_fss_##NAME(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) { \
+-    const char *p = JS_ToCString(ctx, argv[0]); int m;                                   \
++    int32_t m;                                                                           \
++    if (JS_ToInt32(ctx, &m, argv[1])) return JS_EXCEPTION;                               \
++    const char *p = JS_ToCString(ctx, argv[0]);                                          \
+     if (!p) return JS_EXCEPTION;                                                         \
+-    if (JS_ToInt32(ctx, &m, argv[1])) { JS_FreeCString(ctx, p); return JS_EXCEPTION; }   \
+-    JSValue ret = ((EXPR) < 0) ? throw_errno(ctx, #NAME, p) : JS_UNDEFINED;              \
++    uv_fs_t req;                                                                         \
++    int r = CALL(tjs_get_loop(ctx), &req, p, m, NULL);                                   \
++    JSValue ret = fss_uv_done(ctx, &req, r, #NAME, p);                                   \
+     JS_FreeCString(ctx, p);                                                              \
+     return ret;                                                                          \
+ }
+-#if defined(_WIN32)
+-static JSValue js_fss_mkdir(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
+-    const char *p = JS_ToCString(ctx, argv[0]); int m;
+-    if (!p) return JS_EXCEPTION;
+-    if (JS_ToInt32(ctx, &m, argv[1])) { JS_FreeCString(ctx, p); return JS_EXCEPTION; }
+-    (void)m;
+-    JSValue ret = (_mkdir(p) < 0) ? throw_errno(ctx, "mkdir", p) : JS_UNDEFINED;
+-    JS_FreeCString(ctx, p);
++FSS_UV_PATH_INT(mkdir, uv_fs_mkdir)
++FSS_UV_PATH_INT(access, uv_fs_access)
++FSS_UV_PATH_INT(chmod, uv_fs_chmod)
++
++/* rename(old, new): the error names the old path, as before; node-shim adds the new one as node writes it. */
++static JSValue js_fss_rename(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    const char *a = JS_ToCString(ctx, argv[0]);
++    if (!a) return JS_EXCEPTION;
++    const char *b = JS_ToCString(ctx, argv[1]);
++    if (!b) { JS_FreeCString(ctx, a); return JS_EXCEPTION; }
++    uv_fs_t req;
++    int r = uv_fs_rename(tjs_get_loop(ctx), &req, a, b, NULL);
++    JSValue ret = fss_uv_done(ctx, &req, r, "rename", a);
++    JS_FreeCString(ctx, a);
++    JS_FreeCString(ctx, b);
+     return ret;
+ }
+-#else
+-FSS_PATH_INT(mkdir, mkdir(p, (mode_t)m))
+-#endif
+-FSS_PATH_INT(access, access(p, m))
+-FSS_PATH_INT(chmod, chmod(p, (mode_t)m))
+ 
+-#define FSS_2PATH(NAME, EXPR)                                                            \
+-static JSValue js_fss_##NAME(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) { \
+-    const char *a = JS_ToCString(ctx, argv[0]);                                          \
+-    const char *b = JS_ToCString(ctx, argv[1]);                                          \
+-    if (!a || !b) return JS_EXCEPTION;                                                   \
+-    JSValue ret = ((EXPR) < 0) ? throw_errno(ctx, #NAME, a) : JS_UNDEFINED;              \
+-    JS_FreeCString(ctx, a); JS_FreeCString(ctx, b);                                      \
+-    return ret;                                                                          \
+-}
+-FSS_2PATH(rename, rename(a, b))
+ /* symlink through libuv (uv_fs_symlink with no callback, so synchronously), the call node's fs.symlinkSync makes,
+  * on every platform: symlink(target, path, flags), flags being node's UV_FS_SYMLINK_DIR / UV_FS_SYMLINK_JUNCTION
+  * for its 'dir' / 'junction' types (POSIX ignores them, as node's libuv does). It was symlink(2) on POSIX and ENOSYS
+@@ -565,8 +560,7 @@ static JSValue js_fss_symlink(JSContext *ctx, JSValueConst t, int argc, JSValueC
+     int r = uv_fs_symlink(tjs_get_loop(ctx), &req, a, b, flags, NULL);
+     JSValue ret = JS_UNDEFINED;
+     if (r < 0) {
+-        errno = uv_to_errno(r);
+-        ret = throw_errno(ctx, "symlink", a);
++        ret = throw_uv(ctx, r, "symlink", a);
+     }
+     uv_fs_req_cleanup(&req);
+     JS_FreeCString(ctx, a); JS_FreeCString(ctx, b);
+@@ -589,6 +583,8 @@ static const JSCFunctionListEntry fss_funcs[] = {
+     JS_CFUNC_DEF("open", 2, js_fss_open),
+     /* the open flag letters this engine takes: node-shim checks for the 'x' before an exclusive create relies on it */
+     JS_PROP_STRING_DEF("openFlags", "rwa+xn", JS_PROP_CONFIGURABLE),
++    /* every call here is libuv's (txiki-sync-fs-libuv.patch): node-shim drops the Windows CRT workarounds it needed */
++    JS_PROP_STRING_DEF("io", "libuv", JS_PROP_CONFIGURABLE),
+     JS_CFUNC_DEF("read", 3, js_fss_read),
+     JS_CFUNC_DEF("write", 3, js_fss_write),
+     JS_CFUNC_DEF("close", 1, js_fss_close),

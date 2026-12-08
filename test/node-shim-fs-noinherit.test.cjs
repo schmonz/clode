@@ -3,7 +3,8 @@
 // made INHERITABLE handles (O_CLOEXEC is 0 under the CRT) and libuv spawns with bInheritHandles TRUE (for the
 // child's stdio), so every child got a copy of every open file. The CRT open shares no DELETE access, so while the
 // child ran, a file the parent had already CLOSED could not be unlinked or renamed over ("EACCES"/"EBUSY": the
-// child's copy still held it). txiki-sync-open-excl.patch opens with _O_NOINHERIT, as libuv's uv_fs_open does.
+// child's copy still held it). txiki-sync-open-excl.patch opened with _O_NOINHERIT; since txiki-sync-fs-libuv.patch
+// the sync open IS libuv's uv_fs_open, whose handle is never inheritable and shares delete access.
 //
 // The program opens a file, spawns a child that outlives the test window, closes the file, and unlinks it while
 // the child runs. Node unlinks it; so must quaude. Judged on the real Windows kernels (ci.yml windows-*-tests); on

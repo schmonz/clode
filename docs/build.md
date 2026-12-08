@@ -59,7 +59,7 @@ npm test     # requires node: the suite is node:test, which the shim does not pr
 
 | step | phase | runs on | needs | count |
 | --- | --- | --- | --- | --- |
-| `engine.source` | engine | host | — | 59 |
+| `engine.source` | engine | host | — | 60 |
 | `engine.bytecode` | engine | host | `engine.source` | — |
 | `engine.compile` | engine | host | `engine.bytecode` | — |
 | `bundle.clode-main` | bundle | host | — | 2 |
@@ -128,7 +128,7 @@ flowchart LR
   a2("patches/ — 3 files")
   a3("scripts/ — 19 files")
   a4("spike/quickjs/ — 2 files")
-  a5("spike/quickjs/patches/ — 56 files")
+  a5("spike/quickjs/patches/ — 57 files")
   a6("spike/quickjs/qemu/ci-guest-bake.sh")
   a7("engine-checkout")
   s1[["engine.bytecode"]]

@@ -516,6 +516,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-sync-open-excl.patch',               // __tjs_fs_sync.open takes 'x' (O_EXCL) and reports its letters in openFlags: node-shim's exclusive create on Windows (CREATE_NEW), where the symlink claim + rename cannot work. mod_fs_sync.c: after sync-links
   'txiki-sync-readdir.patch',                 // __tjs_fs_sync.readdir through libuv's uv_fs_scandir on every platform (node's names, order and errors); on Windows the FindFirstFileA emulation threw a STALE errno for a missing directory, so 2.1.330's dev-mods check called every Edit sensitive. mod_fs_sync.c: after sync-open-excl
   'txiki-sync-owner-statfs.patch',           // __tjs_fs_sync.chown/lchown/fchown/link/statfs through libuv's sync calls on every platform (node-shim's chownSync, lchownSync, fchownSync, linkSync, statfsSync; 2.1.337 calls statfsSync on Linux). Uses sync-utime's fss_uv_done. mod_fs_sync.c: after sync-readdir
+  'txiki-sync-fs-libuv.patch',               // __tjs_fs_sync.open/read/write/close/rmdir/unlink/mkdir/access/chmod/rename through libuv's sync calls on every platform, no per-platform branch left in mod_fs_sync.c: the Windows CRT refused to open a directory (EACCES where node reads EISDIR), could not unlink a directory link or replace on rename, ci 48034772902; every libuv error carries libuv's name (throw_uv), and the binding reports io: "libuv". mod_fs_sync.c: after sync-owner-statfs, the last that touched it
   'txiki-direct-sockets-sync-bind.patch',     // TCPServerSocket on an IP literal binds synchronously (boundAddress), and server/stream sockets take unref()/ref(): Bun.serve/Bun.listen answer their port at once. src/js/core/direct-sockets only; order-independent
   'txiki-engine-module-meta.patch',          // PROBE: engine.moduleMeta(mod) — requires/exports/top-level locals, read-only               // ws.close() sends an RFC6455 CLOSE frame (opcode 0x8) instead of just dropping the TCP connection: lws only emits one via close_via_role_protocol, which the old PENDING_TIMEOUT_USER_OK path skipped (ws.c; after ws-root-path, same file)
   'txiki-win32-utf8.patch',                   // Windows: the process code page is UTF-8 (activeCodePage manifest on tjs-cli + setlocale(LC_CTYPE, ".UTF8") in TJS_Initialize), so the CRT's narrow paths and argv agree with libuv's UTF-8 (a non-ANSI name readdir listed could not be opened). CMakeLists/vm.c regions no fixup anchors on; LAST, generated against the fully patched tree
@@ -3400,15 +3401,12 @@ function fixupModFsSyncMsvc(dir) {
   // FindFirstFileA: it failed WITHOUT setting errno, so a missing directory
   // threw a stale code (2.1.330 then called every Edit a sensitive file). The
   // sync readdir is libuv's uv_fs_scandir now (txiki-sync-readdir.patch, which
-  // also drops the include). unistd: MSVC's <io.h>
-  // (already included below, unconditionally under _WIN32) declares
-  // read/write/close/access/unlink/lseek etc. as deprecated aliases for the
-  // _-prefixed names, and <direct.h> (also already included) covers
-  // mkdir/rmdir/getcwd — nothing else from unistd.h is used in this file.
-  // realpath is NOT remapped here: js_fss_realpath already branches
-  // _WIN32-vs-POSIX at the call site (_fullpath vs realpath), so a
-  // `#define realpath` would be dead code, not a fix. Sync-fs upstream
-  // candidate (see the patch header).
+  // also drops the include). Since txiki-sync-fs-libuv.patch (2026-12-08) the
+  // file calls no C library file function at all (every op is libuv's, on
+  // every platform), so nothing from <unistd.h>, <io.h> or <direct.h> is used
+  // any more; the includes and the mode_t/ssize_t typedefs below stay only
+  // because this fixup anchors on that header block, and they are inert.
+  // Sync-fs upstream candidate (see the patch header).
   const f = path.join(dir, 'src/mod_fs_sync.c');
   const src = fs.readFileSync(f, 'utf8');
   if (src.includes('MSVC has no <unistd.h>')) {
@@ -3441,11 +3439,10 @@ function fixupModFsSyncMsvc(dir) {
     + '#include <stdio.h>\n'
     + '#include <stdlib.h>\n'
     + '/* POSIX types MSVC lacks (mingw has both via its POSIX headers, so these\n'
-    + ' * are _MSC_VER-only and never redefine there). mode_t: chmod(p,(mode_t)m)\n'
-    + ' * casts to it and MSVC\'s chmod takes an int pmode, so int is the exact\n'
-    + ' * fit. ssize_t: the js_fss_read/js_fss_write _WIN32 branches declare it;\n'
-    + ' * Windows spells it SSIZE_T in <BaseTsd.h> (pulled in by <windows.h>\n'
-    + ' * above). */\n'
+    + ' * are _MSC_VER-only and never redefine there). Unused since every call\n'
+    + ' * here is libuv\'s (txiki-sync-fs-libuv.patch); kept as the fit for any\n'
+    + ' * header that names them. ssize_t is SSIZE_T in <BaseTsd.h> (pulled in\n'
+    + ' * by <windows.h> above). */\n'
     + 'typedef int mode_t;\n'
     + 'typedef SSIZE_T ssize_t;\n'
     + '#endif';

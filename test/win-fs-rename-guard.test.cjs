@@ -6,8 +6,9 @@
 // actual shim code on any platform, like win-shim-guards.test.cjs does for the
 // loader.
 //
-// Why this exists: tjs's FSS.rename is the C library rename(a,b) with no _WIN32
-// branch (mod_fs_sync.c). POSIX rename(2) atomically REPLACES an existing target;
+// Why this exists: an older engine's FSS.rename is the C library rename(a,b) with no
+// _WIN32 branch (mod_fs_sync.c before txiki-sync-fs-libuv.patch; an engine reporting
+// io: "libuv" renames as node does, and the fallback must stay out of its way). POSIX rename(2) atomically REPLACES an existing target;
 // the Windows CRT rename() FAILS with EEXIST when the target exists. The bundle's
 // atomic write ends in rename(temp, target) over the existing file, so on Windows
 // that step threw and the edit was silently dropped ("Edit did not apply on disk").
@@ -145,6 +146,26 @@ function scanRenameGuard({ fsShimSrc }) {
       + `fallback machinery invoked: ${e.message}`);
   }
 
+  // An engine whose binding reports io: "libuv" (txiki-sync-fs-libuv.patch) renames with libuv, which replaces on
+  // Windows and fails as node does (a directory onto a directory is EPERM). There the fallback must not run: it
+  // caught that EPERM, unlinked the destination and threw unlink's error instead (ci 48034772902).
+  examined++;
+  try {
+    const fss = makeFSS({ winSemantics: false });
+    fss.io = 'libuv';
+    fss.rename = function (a, b) {
+      fss.calls.push(['rename', a, b]);
+      const e = new Error(`EPERM, rename '${a}'`); e.code = 'EPERM'; e.errno = 1; e.syscall = 'rename'; throw e;
+    };
+    fss.add('C:\\t\\dir'); fss.add('C:\\t\\emptydir');
+    const shim = loadShim(fsShimSrc, { win: true, fss });
+    assert.throws(() => shim.renameSync('C:\\t\\dir', 'C:\\t\\emptydir'), (e) => e.syscall === 'rename');
+    assert.deepStrictEqual(fss.calls, [['rename', 'C:\\t\\dir', 'C:\\t\\emptydir']]);
+  } catch (e) {
+    findings.push(`win32 renameSync on an engine that renames through libuv (io: "libuv") must hand on its error `
+      + `with no unlink fallback, as node does: ${e.message}`);
+  }
+
   return { findings, examined };
 }
 
@@ -155,8 +176,8 @@ const guard = defineGuard({
   }),
   scan: scanRenameGuard,
   // I2 (coordinator, 2026-09-04): table-driven — a fixed set of markers checked in ONE
-  // named shim file. Floored at the exact measured count (3).
-  floor: 3,
+  // named shim file. Floored at the exact measured count (4: the libuv-engine row, 2026-12-08).
+  floor: 4,
   // Models the ORIGINAL bug: renameSync forwards straight to the mocked FSS
   // rename with no unlink+retry fallback, so on win32 it throws EEXIST instead
   // of replacing — exactly the "Edit did not apply on disk" incident.
