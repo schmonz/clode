@@ -123,8 +123,10 @@ test('connect family: every client reaches a name\'s addresses as its reference 
     const r = runLoader(f, [], { env: { FAMILY_ROWS: JSON.stringify(F) }, timeout: 180000 });
     assert.strictEqual(r.status, 0, r.stderr);
     const shim = lastJson(r.stdout);
-    const differ = Object.keys(native).filter((k) => JSON.stringify(native[k]) !== JSON.stringify(shim[k]));
-    assert.deepStrictEqual(differ.map((k) => ({ row: k, reference: native[k], shim: shim[k] })), [],
+    // a row's `detail` is shown, never compared (test/fixtures/family-rows.cjs)
+    const bare = (v) => { if (!v || typeof v !== 'object') return v; const { detail, ...rest } = v; return rest; };
+    const differ = Object.keys(native).filter((k) => JSON.stringify(bare(native[k])) !== JSON.stringify(bare(shim[k])));
+    assert.deepStrictEqual(differ.map((k) => ({ row: k, reference: bare(native[k]), shim: shim[k] })), [],
       `rows where quaude does not connect as its reference does (recorded ${_recorded})`);
     assert.deepStrictEqual(Object.keys(shim).sort(), Object.keys(native).sort(), 'the rows file and the recording disagree on the rows');
   } finally { stop(); }

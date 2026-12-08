@@ -24,7 +24,10 @@ const CA = fs.readFileSync(F.ca, 'utf8');
 // test/fixtures/fetch-proxy-rows.cjs
 require('tls').setDefaultCACertificates([CA]);
 const TARGETS = ['first', 'second', 'both'];
-const errOf = (e) => ({ error: (e && (e.code || e.name)) || String(e) });
+// `detail` (the message and its cause's) is SHOWN when a row differs, never compared: it is how a failure names the
+// engine's own reason (lws's, for fetch and WebSocket) from a CI log, with no box to reproduce it on
+const detailOf = (e) => [e && e.message, e && e.cause && (e.cause.message || String(e.cause))].filter(Boolean).join(' / ').slice(0, 300);
+const errOf = (e) => ({ error: (e && (e.code || e.name)) || String(e), detail: detailOf(e) });
 const famOf = (text) => {
   let fam;
   try { fam = JSON.parse(text).fam; } catch (_) { return `unparsed: ${String(text).slice(0, 40)}`; }
@@ -40,7 +43,7 @@ const bun = {
     let ws;
     try { ws = new WebSocket(`ws://localhost:${F.ports[t].http}/`); } catch (e) { resolve(errOf(e)); return; }
     ws.onmessage = (m) => { resolve({ fam: famOf(m.data) }); try { ws.close(); } catch (_) { /* closing */ } };
-    ws.onerror = () => resolve({ error: 'error event' });
+    ws.onerror = (ev) => resolve({ error: 'error event', detail: detailOf((ev && (ev.error || ev)) || null) });
     ws.onclose = () => resolve({ error: 'closed before a message' });
   }),
 };
