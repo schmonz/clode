@@ -45,6 +45,7 @@ const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anth
 const { toolResult, toolResultText, assertFailsOnMissingOutput } = require('../scripts/lib/tool-result.cjs');
 const cpaths = require('../libexec/clode-paths.cjs');
 const { stateRoot } = require('./state-root-helper.cjs');
+const { shellPath } = require('./tool-driver.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
@@ -163,7 +164,7 @@ function runUpdateGuardAcceptance(t, kind, bin, skipReason) {
     // assertFailsOnMissingOutput (it must FAIL with the output missing and the command
     // text present) and then on the real request log.
     const markerDenied = path.join(DIR, `${kind}-MARKER-DENIED-${Date.now()}`);
-    const DENY = { name: 'Bash', input: { command: `claude update; touch ${markerDenied}` }, id: `toolu_${kind}_deny` };
+    const DENY = { name: 'Bash', input: { command: `claude update; touch ${shellPath(markerDenied)}` }, id: `toolu_${kind}_deny` };
     const deniedWithReason = (m) => {
       const r = toolResult(m, DENY.id);
       return !!r && r.isError && /clode manages Claude Code/.test(r.text);
@@ -176,7 +177,7 @@ function runUpdateGuardAcceptance(t, kind, bin, skipReason) {
     // row asserted only is_error === false there, which a missing or empty tool_result
     // satisfies too: assertFailsOnMissingOutput refused it.
     const markerOk = path.join(DIR, `${kind}-MARKER-OK-${Date.now()}`);
-    const ALLOW = { name: 'Bash', input: { command: `touch ${markerOk} && echo UPDATEGUARD-ALLOWED-$((6*7))` }, id: `toolu_${kind}_ok` };
+    const ALLOW = { name: 'Bash', input: { command: `touch ${shellPath(markerOk)} && echo UPDATEGUARD-ALLOWED-$((6*7))` }, id: `toolu_${kind}_ok` };
     const allowedAndRan = (m) => {
       const r = toolResult(m, ALLOW.id);
       return !!r && !r.isError && r.text.includes('UPDATEGUARD-ALLOWED-42');

@@ -350,7 +350,9 @@ test('spawnSync: timeout kills and reports like node (signal is a NAME, not a nu
   // The child is killed with killSignal, node's default SIGTERM (txiki-spawn-options.patch). Before it the C primitive
   // always SIGKILLed, and an engine without the patch still does: that is the one route this row allows besides node's.
   const engineKillSignal = runLoader(prog('console.log(JSON.stringify((globalThis.__tjs_spawn_sync.options || []).includes("killSignal")))')).stdout.trim() === 'true';
-  assert.strictEqual(out.signal, engineKillSignal ? node.signal : 'SIGKILL');
+  // On Windows there is no signal to send: libuv TerminateProcess()es whatever killSignal names, and node reports
+  // killSignal's name, as the shim does (ci 48081381926: the row expected SIGKILL there and got node's SIGTERM).
+  assert.strictEqual(out.signal, engineKillSignal || process.platform === 'win32' ? node.signal : 'SIGKILL');
 });
 
 // DIVERGENCE characterization (tjs-only — deliberately NOT diffed against node,

@@ -527,4 +527,13 @@ function ptyHarnessMissing() {
   } catch (e) { return `no PTY harness here (node-pty): ${e.message.split('\n')[0]}`; }
 }
 
-module.exports = { waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };
+// A host path as one word in a Bash tool command. The tool's shell is a POSIX shell on every platform (Git Bash on
+// Windows), where an unquoted D:\a\_temp\x reads its backslashes as escapes and names another file: the updateguard
+// rows' markers were never written on windows-latest (ci 48081381926), so the "denied: no marker" half proved nothing
+// there. Forward slashes (which Windows and Git Bash both take) and single quotes. test/bash-command-paths.test.cjs
+// refuses a path put into a Bash command without it.
+function shellPath(p) {
+  return `'${String(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
+}
+
+module.exports = { shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };

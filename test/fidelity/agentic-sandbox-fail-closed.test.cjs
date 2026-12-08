@@ -33,15 +33,16 @@ const { builtQuaude } = require('../built-binary.cjs');
 const { debugFileArgs, readLog, assertDebugLogClean } = require('../debug-log-gate.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
 const { toolResult, assertFailsOnMissingOutput, assertFailsOnMissingOutputClaimingNoCell } = require('../../scripts/lib/tool-result.cjs');
+const { shellPath } = require('../tool-driver.cjs');
 
 // The bundle's required-branch refusal, naming the gap (round 3, USER ruling M1: node-shim's net.createServer throws
 // "quaude does not support the sandbox yet: net.createServer"; before, the reason read "not a function").
 const REQUIRED = /^Sandbox is required but failed to initialize: quaude does not support the sandbox yet: net\.createServer\b/;
 const STARTUP_REFUSAL = /sandbox required but unavailable/;
 const marker = (n) => `fc-marker-${n}`;
-const M1 = { name: 'Bash', input: { command: `echo in > ${marker(1)}; echo x > ../out-1; echo FC-RAN-$((40+1))`, description: 'one' }, id: 'toolu_fc_1' };
-const M2 = { name: 'Bash', input: { command: `echo in > ${marker(2)}; echo x > ../out-2; echo FC-RAN-$((40+2))`, description: 'two' }, id: 'toolu_fc_2' };
-const M3 = { name: 'Bash', input: { command: `echo in > ${marker(3)}; echo x > ../out-3; echo FC-RAN-$((40+3))`, description: 'three' }, id: 'toolu_fc_3' };
+const M1 = { name: 'Bash', input: { command: `echo in > ${shellPath(marker(1))}; echo x > ../out-1; echo FC-RAN-$((40+1))`, description: 'one' }, id: 'toolu_fc_1' };
+const M2 = { name: 'Bash', input: { command: `echo in > ${shellPath(marker(2))}; echo x > ../out-2; echo FC-RAN-$((40+2))`, description: 'two' }, id: 'toolu_fc_2' };
+const M3 = { name: 'Bash', input: { command: `echo in > ${shellPath(marker(3))}; echo x > ../out-3; echo FC-RAN-$((40+3))`, description: 'three' }, id: 'toolu_fc_3' };
 // What the mock answers with, in order: one step per tool_use object, scripted from that object (so the cell gate,
 // test/build-gates/tool-coverage-gates.test.cjs, reads each control's object as the one the mock sends).
 const step = (USE) => ({ use: USE, emit: () => cannedToolUseSSE(USE.name, USE.input, USE.id) });
