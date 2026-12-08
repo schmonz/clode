@@ -184,6 +184,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --prefix deps/claude 2>&1 | tail -3
+          npm ci --prefix deps/clode 2>&1 | tail -3
           TJS="$(scripts/bootstrap-engine.sh || true)"
           CLODE_PROVIDER_BIN="$PROV" CLODE_TJS="$TJS" node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
             test/fidelity/regexp-capture-census.test.cjs

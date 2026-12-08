@@ -148,7 +148,9 @@ jobs:
       # Everything else it ran was shim behaviour the LE legs already cover, and
       # needs no provider -- so nothing self-skips into a false pass.
       - name: Install the runtime dep closure
-        run: npm ci --prefix deps/claude
+        run: |
+          npm ci --prefix deps/claude
+          npm ci --prefix deps/clode
       - name: BE-sensitive rows (crypto KAT + URL golden) on the big-endian engine
         env:
           CLODE_TJS: ${{ runner.temp }}/tjs-be/tjs
