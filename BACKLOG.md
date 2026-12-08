@@ -36,6 +36,19 @@ The fixes, biggest first:
   test/ccache-ci.test.cjs's skip text says a macos row runs it).
 - test/ccache-ci.test.cjs skips with an empty reason on ubuntu.
 
+## tools-local's native ListAgents answers without naming its session, in one batch of files (2026-12-07, OPEN)
+
+`native answers the Task 5 script as T5_NATIVE records` (test/fidelity/tools-local.test.cjs) failed twice in a row
+when run through test/run.mjs with the provider-resolve consumers (test/bun-shim-vm-context-global, provider-platform,
+doctor-cli-parity, and every file that calls rgOracle). Native answered ListAgents with the bare "No reachable
+agents." instead of "This session is work-NN [ref] ...". Its debug log had "[uds-messaging] Listening" 350-500 ms
+before the call, so the socket was up. A same-turn re-drive failed the same way, so it is not a start-up race.
+- Passes: the file alone (twice), the file beside test/fidelity/agentic-grep-glob.test.cjs, and full suite p63.
+- The bundle (2.1.337) prints the self line only when `de()` has a name as well as a socket
+  (`if(!n||i===null)return null`, with `i = dXo(<session>.name)`). What makes the name null here is not measured.
+- First seen 2026-11-25 under a loaded full suite. The darwin oracle job runs at --test-concurrency=1.
+Next: bisect the batch to the file that, run beside it, makes the name null.
+
 ## The pin bump to 2.1.337 (2026-12-06)
 
 Measured: full suites p38 (28 failures) and p40 (18) at the 2.1.337 pin, darwin-arm64, then each failure's file

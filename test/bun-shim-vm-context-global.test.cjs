@@ -34,7 +34,9 @@ test('under quaude\'s engine, bun-shim answers isVmContextGlobal as native does'
 });
 
 test('native still answers as recorded (live, when the provider is a native binary for this host)', (t) => {
-  const bin = process.env.CLODE_PROVIDER_BIN;
+  // the handed provider when it runs, else the full native the job installed (test/provider-resolve.cjs)
+  const pr = require('./provider-resolve.cjs');
+  const bin = pr.runnableNative() || pr.nativeCandidates()[0];
   if (!bin) { t.skip('no CLODE_PROVIDER_BIN'); return; }
   const r = spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 60000,
     env: { ...process.env, BUN_OPTIONS: `--preload ${PROBE}`, DISABLE_AUTOUPDATER: '1' } });

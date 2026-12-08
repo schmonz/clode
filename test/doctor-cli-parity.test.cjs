@@ -114,7 +114,10 @@ function labels(text) {
 function nativeClaude() {
   const r = spawnSync('command', ['-v', 'claude'], { shell: true, encoding: 'utf8' });
   const p = (r.stdout || '').trim();
-  return p && fs.existsSync(p) ? p : null;
+  if (p && fs.existsSync(p)) return p;
+  // `command -v` names npm's claude.cmd shim or nothing on Windows: the job's installed native, recorded by path
+  // (scripts/record-provider.mjs), is the same native
+  return require('./provider-resolve.cjs').runnableNative();
 }
 
 // CHEAPEST PRECONDITION FIRST, always -- see the file header for all three. The

@@ -87,6 +87,10 @@ function resolveProvider() {
   if (process.env.CLODE_CLAUDE_BIN && fs.existsSync(process.env.CLODE_CLAUDE_BIN)) {
     return process.env.CLODE_CLAUDE_BIN;
   }
+  // a CI job's installed pinned native (scripts/record-provider.mjs), which the suite rows have and never looked at
+  if (process.env.CLODE_PROVIDER_RECORDED_PATH && fs.existsSync(process.env.CLODE_PROVIDER_RECORDED_PATH)) {
+    return process.env.CLODE_PROVIDER_RECORDED_PATH;
+  }
   const vdir = process.env.CLODE_TEST_NATIVE_VERSIONS || path.join(os.homedir(), '.local', 'share', 'claude', 'versions');
   if (!fs.existsSync(vdir)) return null;
   const found = fs.readdirSync(vdir)

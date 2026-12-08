@@ -239,16 +239,38 @@ const { compareVersions: cmpVersion } = require('../libexec/version-compare.cjs'
 // rg), else null. CI's suite hands the tests a MINIMISED carve (scripts/stage-provider.mjs: only clode reads it,
 // it cannot run), and a provider for another platform cannot run here either: a test judging against native rg
 // skips on null, naming rgOracleSkip, where it used to spawn the carve and fail (EACCES). Asked once per path.
+//
+// THE INSTALLED NATIVE: a CI job that stages a minimised carve installed the full pinned native first (`npm i -g`), and
+// scripts/record-provider.mjs recorded its path as CLODE_PROVIDER_RECORDED_PATH. Every native-runs row skipped in the
+// suite rows while that native sat installed beside them (2026-12-07: ~19 tests no job ran). The candidates, in order:
+// the provider the tests are handed, then that one.
+function nativeCandidates(env = process.env) {
+  return [...new Set([providerBin(env), env.CLODE_PROVIDER_RECORDED_PATH].filter((b) => b && fs.existsSync(b)))];
+}
 const rgOracleMemo = new Map();
 function rgOracle(env = process.env) {
-  const bin = providerBin(env);
-  if (!bin) return null;
-  if (!rgOracleMemo.has(bin)) rgOracleMemo.set(bin, require('../scripts/lib/rg-probe.cjs').nativeRgVersion(bin) ? bin : null);
-  return rgOracleMemo.get(bin);
+  for (const bin of nativeCandidates(env)) {
+    if (!rgOracleMemo.has(bin)) rgOracleMemo.set(bin, !!require('../scripts/lib/rg-probe.cjs').nativeRgVersion(bin));
+    if (rgOracleMemo.get(bin)) return bin;
+  }
+  return null;
 }
 function rgOracleSkip(env = process.env) {
-  const bin = providerBin(env);
-  return bin ? `the provider ${bin} does not run as rg here (a minimised carve, or another platform's binary)` : skipReason(env);
+  const c = nativeCandidates(env);
+  return c.length ? `the provider ${c.join(' nor ')} does not run as rg here (a minimised carve, or another platform's binary)` : skipReason(env);
+}
+// The first candidate that RUNS as native here (`--version` answers), else null.
+const runnableMemo = new Map();
+function runnableNative(env = process.env) {
+  for (const bin of nativeCandidates(env)) {
+    if (!runnableMemo.has(bin)) {
+      const r = require('node:child_process').spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 60000,
+        env: { ...process.env, DISABLE_AUTOUPDATER: '1' } });
+      runnableMemo.set(bin, r.status === 0 && /\d+\.\d+\.\d+/.test(String(r.stdout)));
+    }
+    if (runnableMemo.get(bin)) return bin;
+  }
+  return null;
 }
 
-module.exports = { providers, providerBin, providerBinFor, platformSkipReason, skipReason, isBunContainer, pinnedVersion, cmpVersion, rgOracle, rgOracleSkip, REPO };
+module.exports = { providers, providerBin, providerBinFor, platformSkipReason, skipReason, isBunContainer, pinnedVersion, cmpVersion, rgOracle, rgOracleSkip, nativeCandidates, runnableNative, REPO };
