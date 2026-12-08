@@ -358,6 +358,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('./guard.cjs');
+const { lexicalCodeMask } = require('../libexec/scc-merge.cjs');
 const models = require('./oracle-models.cjs');
 const { pinnedVersion } = require('./provider-resolve.cjs');
 const { BUNDLE_VERSION } = require('../libexec/extract-claude-js.cjs');
@@ -783,6 +784,24 @@ function wrapperExports(body, api) {
   }
   return out;
 }
+// A REACH IS CODE. A match that starts or ends inside a string, template, regex or comment is text about the API,
+// not a call to it: the win32 2.1.337 carve's uds-messaging logs a `node -e "require('net').connect(...)"` recipe for
+// the user to run (a pipe is not reachable through socat), and the count rose 16 to 17 on Windows for a log line
+// (ci 47978115857). libexec/scc-merge.cjs's lexicalCodeMask, reviewed and shipped, decides; it runs only on a module
+// the pattern already matched.
+function codeReach(pattern, body) {
+  if (!pattern.test(body)) return false;
+  const mask = lexicalCodeMask(body);
+  const re = new RegExp(pattern.source, pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`);
+  for (const m of body.matchAll(re)) {
+    // the start is code; a match ending in a call's paren has that paren in code too (one ending in `from"net"` ends
+    // inside the specifier string, rightly)
+    const end = m.index + m[0].length - 1;
+    if (mask[m.index] === 1 && (body[end] !== '(' || mask[end] === 1)) return true;
+  }
+  return false;
+}
+
 function scanWalls({ sources, walls, ownModulePrefix }) {
   const findings = [];
   let examined = 0;
@@ -793,7 +812,7 @@ function scanWalls({ sources, walls, ownModulePrefix }) {
     examined++;                                    // looked at it, own-emitted or not
     if (!counted(module)) continue;
     for (const wall of walls) {
-      if (wall.pattern.test(body)) hits.get(wall.api).push(module);
+      if (codeReach(wall.pattern, body)) hits.get(wall.api).push(module);
     }
   }
   for (const wall of walls) {
@@ -946,6 +965,14 @@ test('regression: our own scc-merge output is excluded, not counted as an upstre
   const withoutExclusion = scanWalls({ sources, walls });
   assert.strictEqual(withoutExclusion.findings.length, 1,
     'without the own-module exclusion the same source must be counted');
+});
+
+test('regression: the API named inside a string or comment is not a reach; the same call in code is', () => {
+  const walls = [{ ...WALLS.find((w) => w.api.startsWith('net.')), baseline: 0 }];
+  const logged = { '/$bunfs/root/chunk-log.js': "t(`run: node -e \"const c=require('net').connect(p)\"`);// require(\"net\").connect(\n" };
+  assert.deepStrictEqual(scanWalls({ sources: logged, walls }).findings, [], 'a recipe in a log line and a comment reach nothing');
+  const called = { '/$bunfs/root/chunk-call.js': 'let s=require("net").connect(p);' };
+  assert.match(scanWalls({ sources: called, walls }).findings[0] || '', /ROSE from baseline 0 to 1/);
 });
 
 test('regression: a count that RISES past its baseline is reported', () => {
