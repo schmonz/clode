@@ -26,6 +26,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const { defineGuard, guardTests } = require('./guard.cjs');
 
 const REPO = path.join(__dirname, '..');
 const PATCH = fs.readFileSync(path.join(REPO, 'spike/quickjs/patches/txiki-connect-next-address.patch'), 'utf8');
@@ -64,11 +65,30 @@ test('tjs__lws_connect_failed: the connect reasons, and none once the request wa
   assert.ok(g.includes(`return "${ENGINE_WORDING}";`), `reports the unsent close as "${ENGINE_WORDING}"`);
 });
 
-test('every caller passes its attempt\'s sent flag, set by APPEND_HANDSHAKE_HEADER and reset per attempt', () => {
-  const sources = { 'ws.c (patch)': WS, 'fetch (build-tjs.cjs)': BUILD };
-  for (const [name, src] of Object.entries(sources)) {
-    assert.doesNotMatch(src, /tjs__lws_connect_failed\(\s*[^,()]*\)/, `${name}: no call without the sent flag`);
+// THE GUARD: every call of the predicate, in every source that dials (ws.c in the patch, fetch in build-tjs.cjs),
+// passes a sent flag. A one-argument call is the bug's class: a reason judged without knowing whether the request went.
+function scanCalls({ sources }) {
+  const findings = [];
+  let examined = 0;
+  for (const { name, text } of sources) {
+    for (const m of text.matchAll(/tjs__lws_connect_(?:failed|reason)\(([^()]*(?:\([^()]*\)[^()]*)*)\)/g)) {
+      if (/^\s*const char \*why\s*,\s*bool sent\s*$/.test(m[1])) continue;   // the declaration and definition
+      examined++;
+      if (m[1].split(',').length !== 2) findings.push(`${name}: ${m[0]} judges a reason without the attempt's sent flag`);
+    }
   }
+  return { findings, examined };
+}
+guardTests(defineGuard({
+  name: 'connect-failed-sent-flag',
+  // ws.c: the redial check, the saved reason, the final error; fetch: the redial check and the final error
+  floor: 4,
+  read: () => ({ sources: [{ name: 'ws.c (patch)', text: WS }, { name: 'fetch (build-tjs.cjs)', text: BUILD }] }),
+  scan: scanCalls,
+  control: () => ({ sources: [{ name: 'ws.c', text: 'if (tjs__lws_connect_failed(why)) redial();\nx = tjs__lws_connect_reason(why, w->sent);' }] }),
+}));
+
+test('every caller passes its attempt\'s sent flag, set by APPEND_HANDSHAKE_HEADER and reset per attempt', () => {
   // ws.c
   assert.match(WS, /tjs__lws_connect_failed\(why, w->sent\)/);
   assert.match(WS, /tjs__lws_connect_reason\(why, w->sent\)/);

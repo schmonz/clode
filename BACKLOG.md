@@ -23,6 +23,8 @@ sha256-verified against the 2.1.339 manifest):
   the shape of ahead-of-time compiled or source-stripped code, not a new container layout (the table still parses).
 - `async function` occurrences in the binary: 12217 (2.1.337) -> 152 (2.1.339).
 
+Measured: both natives' module tables with libexec/bun-graph.cjs, the binary's markers, and npm's 2.1.337 and 2.1.339 package metadata (2026-12-08).
+
 extract-claude-js refuses it ("the reference scan found no /$bunfs/root/... specifier"), correctly. clode's model
 is carve the JS and run it on tjs, so 2.1.339 cannot be taken as things stand, and the pin cannot follow `latest`
 past 2.1.337 until this is decided. OPEN QUESTION for the user (strategic, not sequencing): what clode does when
@@ -603,7 +605,7 @@ Still open:
 - **Linux's refused connect** (ci run 48003080581) reaches the client as lws's `closed before established`, not
   `conn fail: ECONNREFUSED`: now a failed connect while the attempt has sent nothing (APPEND_HANDSHAKE_HEADER not yet
   fired), reported `conn fail: closed before established`, which bun-shim answers ECONNREFUSED (2026-12-08;
-  test/connect-refused-wording.test.cjs pins it without Linux). Green on darwin; the Linux rows await CI. lws does not
+  test/connect-refusal-wording.test.cjs pins it without Linux). Green on darwin; the Linux rows await CI. lws does not
   say which errno Linux's connect() got, so an unreachable address answers ECONNREFUSED too.
 
 Measured: test/connect-family.test.cjs, 18 rows against test/fixtures/connect-family-native.json, darwin-arm64 (2026-11-24).

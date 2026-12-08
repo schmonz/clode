@@ -220,6 +220,9 @@ const PRODUCTION_SPAWN_EXCLUDED = {
   // test: an in-process probe cannot see a repaired cache), so its tests spawn for real and are not spawn-injected.
   // 2026-12-06: test/bun-hash-xxhash.test.cjs re-measures its rows inside native Bun (scripts/lib/native-oracle.cjs
   // spawns the provider for real); its shim rows spawn nothing.
+  // 2026-12-08: test/connect-refusal-wording.test.cjs reads patch and build-script TEXT and calls one pure function of
+  // bun-shim (_bunFetchError); bun-shim's production closure spawns, its tests never do, so nothing is injected.
+  'test/connect-refusal-wording.test.cjs': 'reads patch text and calls bun-shim\'s pure _bunFetchError; spawns nothing, injects nothing',
   'test/bun-hash-xxhash.test.cjs': 'its native test runs the rows inside a real native Bun (native-oracle.cjs), never injected',
   'test/esbuild-loads.test.cjs': 'its whole subject is a real child-node probe (esbuild-loads.cjs), never injected',
   'test/extract-hooks.test.cjs': 'out only through extract-claude-js.cjs -> bun-graph.cjs (a host zstd spawn its tests never reach and never inject)',
