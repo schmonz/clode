@@ -43,6 +43,7 @@ process.chdir(ROOT);
 // live in the root. The original's listing is taken first, before anything here can add to it.
 const ORIGINAL_TMP = os.tmpdir();
 const ORIGINAL_BEFORE = new Set(fs.readdirSync(ORIGINAL_TMP));
+const listOrEmpty = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
 process.env.CLODE_TEST_RUN_TMP_REQUEST = '1';
 const { realHome } = require('./suite-home.cjs');
 // No Claude Code this suite drives updates its own install (test/updater-off.cjs): DISABLE_AUTOUPDATER for this runner
@@ -51,6 +52,9 @@ require('./updater-off.cjs').ambient(process.env);
 const runTmp = require('./run-tmp.cjs');
 const runTmpRuns = require('./run-tmp-runs.cjs');
 const RUN_TMP = process.env[runTmp.ROOT_ENV];
+// Claude Code's shared per-uid dir, listed before any test can add to it (test/run-tmp.cjs turnLeaks).
+const CLAUDE_SHARED = runTmp.claudeSharedDir();
+const CLAUDE_SHARED_BEFORE = new Set(CLAUDE_SHARED ? listOrEmpty(CLAUDE_SHARED) : []);
 const ROOT_PARENTS = runTmp.rootCandidates(ORIGINAL_TMP);
 const FILE_TMPDIR = path.join(HERE, 'file-tmpdir-preload.cjs');
 let runTmpRemoved = false;
@@ -961,6 +965,14 @@ if (treeChanged.length) {
   for (const line of verdict.lines) console.error(line);
   if (verdict.fail) fails = 1;
   if (!found.length) console.error(`run: the suite left nothing in ${ORIGINAL_TMP} (its temp files were under ${RUN_TMP}, now removed)`);
+  if (CLAUDE_SHARED) {
+    const turns = runTmp.turnLeaks(CLAUDE_SHARED_BEFORE, listOrEmpty(CLAUDE_SHARED), RUN_TMP);
+    const tv = runTmp.turnLeakVerdict(turns, CLAUDE_SHARED);
+    for (const line of tv.lines) console.error(line);
+    if (tv.fail) fails = 1;
+    // judged, then removed: they are this run's, named for its root
+    for (const name of turns) fs.rmSync(path.join(CLAUDE_SHARED, name), { recursive: true, force: true });
+  }
   console.error(runTmp.stableLine(runTmp.stableSizes(ORIGINAL_TMP), ORIGINAL_TMP));
 }
 process.exit(process.exitCode === 2 ? 2 : (fails ? 1 : 0));

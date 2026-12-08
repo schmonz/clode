@@ -29,8 +29,11 @@ const SKIP = process.platform === 'win32' ? 'the per-uid dir is /tmp/claude-<uid
 const SHARED = () => `/tmp/claude-${process.getuid()}`;
 const BASH = { name: 'Bash', input: { command: 'echo TMP-PROBE-$((6*7))' }, id: 'toolu_tmp_probe' };
 const ran = (m) => toolResultText(m, BASH.id).includes('TMP-PROBE-42');
-// The entries of `dir` named for the turn's cwd (Claude Code names them by the cwd with every / turned into -).
-const turnEntries = (dir, cwd) => { try { return fs.readdirSync(dir).filter((e) => e.includes(path.basename(cwd))); } catch { return []; } };
+// The entries a turn added to `dir`: those present after it and not before. Not by name: the cwd-named filter this
+// replaced matched on macOS and found nothing on Linux, so the control failed there and left its dir behind for the
+// suite's /tmp check (ci 47978115857, linux-x64-musl suite row).
+const entries = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+const turnEntries = (dir, before) => entries(dir).filter((e) => !before.includes(e));
 
 async function turn(bin, withTmp) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tmp-probe-')));
@@ -43,8 +46,11 @@ async function turn(bin, withTmp) {
     if (!withTmp) delete env.CLAUDE_CODE_TMPDIR;
     // a debug log beside the turn (test/debug-log-gate.cjs); quaude's is read by the test
     const debugFile = path.join(dir, 'turn-debug.log');
+    const own = path.join(home.CLAUDE_CODE_TMPDIR, `claude-${process.getuid()}`);
+    const before = { shared: entries(SHARED()), own: entries(own) };
     const r = await spawnCollect(bin, ['-p', 'probe', '--allowedTools', 'Bash', ...debugFileArgs(debugFile)], { cwd: dir, env }, { timeoutMs: 180000 });
-    return { r, dir, home, mock, debugLog: readLog(debugFile), shared: turnEntries(SHARED(), dir), own: turnEntries(path.join(home.CLAUDE_CODE_TMPDIR, `claude-${process.getuid()}`), dir) };
+    return { r, dir, home, mock, debugLog: readLog(debugFile), shared: turnEntries(SHARED(), before.shared), own: turnEntries(own, before.own),
+      sharedAll: entries(SHARED()), sharedWasThere: fs.existsSync(SHARED()) && before.shared.length > 0 };
   } finally { await mock.close(); }
 }
 
@@ -62,7 +68,7 @@ test('a turn with throwawayHome\'s env leaves nothing in /tmp/claude-<uid>; with
       assert.strictEqual(fixed.r.status, 0, `${label}: ${fixed.r.stderr.slice(0, 800)}`);
       assert.ok(ran(fixed.mock), `${label}: the Bash tool ran: ${JSON.stringify(toolResultText(fixed.mock, BASH.id))}`);
       assert.deepStrictEqual(fixed.shared, [], `${label}: the turn left ${fixed.shared.join(', ')} in ${SHARED()}`);
-      assert.strictEqual(fixed.own.length, 1, `${label}: the turn's dir is under the throwaway CLAUDE_CODE_TMPDIR`);
+      assert.ok(fixed.own.length >= 1, `${label}: the turn's dir is under the throwaway CLAUDE_CODE_TMPDIR`);
       // quaude's --debug log, READ: the absolute rules (native's turn, when it runs, comes after it here)
       if (label === 'quaude') assertDebugLogClean({ label: 'quaude (the CLAUDE_CODE_TMPDIR turn)', quaude: fixed.debugLog });
     } finally { fs.rmSync(fixed.dir, { recursive: true, force: true }); }
@@ -70,9 +76,11 @@ test('a turn with throwawayHome\'s env leaves nothing in /tmp/claude-<uid>; with
     const leaky = await turn(bin, false);
     try {
       assert.ok(ran(leaky.mock), `${label} (control): the Bash tool ran`);
-      assert.strictEqual(leaky.shared.length, 1, `${label} (control): without CLAUDE_CODE_TMPDIR the turn leaves its dir in ${SHARED()}`);
+      assert.ok(leaky.shared.length >= 1, `${label} (control): without CLAUDE_CODE_TMPDIR the turn leaves its dir in ${SHARED()}; it added ${JSON.stringify(leaky.shared)}, which holds ${JSON.stringify(leaky.sharedAll)}`);
     } finally {
       for (const e of leaky.shared) fs.rmSync(path.join(SHARED(), e), { recursive: true, force: true });
+      // the turn made the per-uid dir itself: remove it too, if it is empty (never another session's dir)
+      if (!leaky.sharedWasThere) { try { fs.rmdirSync(SHARED()); } catch { /* not empty, or not there */ } }
       fs.rmSync(leaky.dir, { recursive: true, force: true });
     }
   }

@@ -272,7 +272,29 @@ function stableLine(sizes, original) {
     + ` (total ${mb(total)}; kept on purpose, test/run-tmp.cjs STABLE)`;
 }
 
+// CLAUDE CODE'S SHARED PER-UID DIR. A turn run without CLAUDE_CODE_TMPDIR writes a dir named for its cwd into
+// /tmp/claude-<uid> (Claude Code's default, not os.tmpdir()), which the original-temp-dir check never looked inside:
+// a dev box has that dir anyway, so only its CONTENTS say anything. On 2026-12-08 this box's held 778 dirs named for
+// agentic-sandbox-fail-closed's work dirs, a test that built its turns' env by hand (test/throwaway-home.cjs sets
+// CLAUDE_CODE_TMPDIR; it was not used). The run's own: the entries added during the run whose name spells the
+// per-run root's basename (Claude Code names them by the cwd with every / turned into -), so another session's never
+// count. null off POSIX (Windows has no such dir).
+function claudeSharedDir(platform = process.platform, uid = process.getuid && process.getuid()) {
+  return platform === 'win32' || uid == null ? null : `/tmp/claude-${uid}`;
+}
+function turnLeaks(before, after, runRoot) {
+  const stamp = path.basename(runRoot || '');
+  if (!stamp) return [];
+  return [...after].filter((name) => !before.has(name) && name.includes(stamp)).sort();
+}
+function turnLeakVerdict(found, dir) {
+  if (!found.length) return { fail: false, lines: [] };
+  return { fail: true, lines: [`not ok - the suite's turns left ${found.length} entr${found.length === 1 ? 'y' : 'ies'} in ${dir} `
+    + `named for its run root (e.g. ${found[0]}): a turn's env needs CLAUDE_CODE_TMPDIR (test/throwaway-home.cjs)`] };
+}
+
 module.exports = {
+  claudeSharedDir, turnLeaks, turnLeakVerdict,
   ROOT_ENV, ORIGINAL_ENV, ROOT_PREFIX, REQUEST_ENV, STABLE, DURABLE_ENV,
   redirect, rootCandidates, rootParent, isInside, nativeReal, TMP_PARENT_ENV, makeRunRoot, makeFileDir, openUp, removeTree, removeRunRoot, shutDirs, shutDirsMessage,
   writableDir, snapshot, snapshotList, repoPrefixes, leaks, leakVerdict, stableSizes, stableLine,

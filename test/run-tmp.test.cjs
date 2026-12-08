@@ -325,3 +325,16 @@ test('shutDirs names only the directories this user cannot enter and empty, neve
   fs.chmodSync(path.join(d, 'readonly'), 0o500);
   assert.deepStrictEqual(RT.shutDirs(d).map((p) => path.relative(d, p)).sort(), [path.join('open', 'shut'), 'readonly']);
 });
+
+test('turnLeaks: the entries a run added to /tmp/claude-<uid> named for its root, and no one else\'s', () => {
+  const root = '/tmp/clode-run-3921-LZjhAv';
+  const before = new Set(['-private-tmp-clode-run-1-AAAAAA-x-work', 'other-session']);
+  const after = [...before, '-tmp-clode-run-3921-LZjhAv-agentic-sandbox--a-sbx-fail-closed-b-work', 'a-new-session-dir'];
+  assert.deepStrictEqual(RT.turnLeaks(before, after, root), ['-tmp-clode-run-3921-LZjhAv-agentic-sandbox--a-sbx-fail-closed-b-work']);
+  const v = RT.turnLeakVerdict(RT.turnLeaks(before, after, root), '/tmp/claude-1001');
+  assert.strictEqual(v.fail, true);
+  assert.match(v.lines[0], /^not ok - the suite's turns left 1 entry in \/tmp\/claude-1001 named for its run root .*CLAUDE_CODE_TMPDIR/);
+  assert.deepStrictEqual(RT.turnLeakVerdict([], '/tmp/claude-1001'), { fail: false, lines: [] });
+  assert.strictEqual(RT.claudeSharedDir('win32', 5), null);
+  assert.strictEqual(RT.claudeSharedDir('linux', 1001), '/tmp/claude-1001');
+});

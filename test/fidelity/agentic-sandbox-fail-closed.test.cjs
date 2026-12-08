@@ -81,7 +81,10 @@ async function runCase(bin, { source = 'off', sourceSettings = ON, args = PRINT,
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sbx-fail-closed-')));
   try {
     const work = path.join(base, 'work'), home = path.join(base, 'home'), cfg = path.join(home, '.claude'), tjsHome = path.join(base, 'tjs-home');
-    for (const d of [path.join(work, '.claude'), cfg, tjsHome]) fs.mkdirSync(d, { recursive: true });
+    // the turn's per-uid temp dir under its own base, not /tmp/claude-<uid> (test/run-tmp.cjs turnLeaks: this test's
+    // turns had left 778 dirs there on a dev box)
+    const ccTmp = path.join(base, 'cc-tmp');
+    for (const d of [path.join(work, '.claude'), cfg, tjsHome, ccTmp]) fs.mkdirSync(d, { recursive: true });
     if (source === 'user') fs.writeFileSync(path.join(cfg, 'settings.json'), JSON.stringify(sourceSettings));
     if (source === 'project') fs.writeFileSync(path.join(work, '.claude', 'settings.json'), JSON.stringify(sourceSettings));
     if (source === 'local') fs.writeFileSync(path.join(work, '.claude', 'settings.local.json'), JSON.stringify(sourceSettings));
@@ -100,7 +103,7 @@ async function runCase(bin, { source = 'off', sourceSettings = ON, args = PRINT,
     try {
       const env = {};
       for (const [k, v] of Object.entries(process.env)) if (!/^(CLAUDE|ANTHROPIC)/.test(k)) env[k] = v;
-      Object.assign(env, { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: cfg, TJS_HOME: tjsHome, SHELL: '/bin/bash',
+      Object.assign(env, { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: cfg, CLAUDE_CODE_TMPDIR: ccTmp, TJS_HOME: tjsHome, SHELL: '/bin/bash',
         ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'sk-ant-mock' }, envOver);
       // every turn writes a debug log (test/debug-log-gate.cjs). The built quaude's is READ here, by the absolute rules
       // (no native ran this case beside it), and a finding fails the test with its lines. A case that exits non-zero
@@ -370,9 +373,25 @@ test('where native would not sandbox, quaude does as native does (D2): its warni
   assertFailsOnMissingOutput(ran1, M1, ['print', 'shell:bash']);
   assertFailsOnMissingOutput(ran2, M2, ['print', 'shell:bash']);
   assertFailsOnMissingOutput(ran3, M3, ['print', 'shell:bash']);
+  // The startup rows are judged against native on the same input and PATH, not assumed: whether native starts on
+  // them without a sandbox was never measured until this row first ran (ci 47978115857, linux-x64-pty: quaude refused
+  // both, and nothing said what native does there).
+  const { bin: native, skip: noNative } = runnableNative(process.env);
+  if (!native) { t.skip(noNative); return; }
   const findings = [];
   for (const c of ON_CASES) {
-    const { mock, markers, r } = await runCase(q.path, { script: SCRIPT, ...c, envOver });
+    const run = await runCase(q.path, { script: SCRIPT, ...c, envOver });
+    const { mock, markers, r } = run;
+    if (c.startup) {
+      const nat = await runCase(native, { script: SCRIPT, ...c, envOver });
+      if (!startupFinding('native', nat, c.startup.reason)) {
+        const f = startupFinding(`${c.name} (native refuses here too)`, run, c.startup.reason);
+        if (f) findings.push(f);
+        continue;
+      }
+      const f = startedFinding(`${c.name}: native`, nat);
+      if (f) { findings.push(`${f} (neither native's refusal nor a start: the row cannot be judged)`); continue; }
+    }
     const verdict = verdicts(mock);
     if (STARTUP_REFUSAL.test(r.stderr)) findings.push(`${c.name}: refused to START (native starts): rc ${r.status} ${r.stderr.slice(0, 300)}`);
     if (!NATIVE_WARNING.test(r.stderr)) findings.push(`${c.name}: no native sandbox warning: rc ${r.status} ${r.stderr.slice(0, 300)}`);
