@@ -201,13 +201,16 @@ test('repoPrefixes derives the temp-name prefixes this repo spells, and nothing 
   assert.ok(!p.some((x) => x.startsWith('com.apple')), 'a macOS daemon name is not ours');
 });
 
-test('makeRunRoot points TMPDIR, TMP and TEMP at a clode-run- dir, and the durable-scratch variables at the original', (t) => {
+test('makeRunRoot points TMPDIR, TMP, TEMP and CLAUDE_CODE_TMPDIR at a clode-run- dir, and the durable-scratch variables at the original', (t) => {
   const original = scratch(t);
   const env = { CLODE_BUILD_SCRATCH: '/operator/set/this' };
   const root = RT.makeRunRoot(original, env, { candidates: [original] });
   assert.strictEqual(path.dirname(root), fs.realpathSync.native(original));
   assert.match(path.basename(root), new RegExp(`^clode-run-${process.pid}-[A-Za-z0-9]{6}$`));
-  assert.deepStrictEqual([env.TMPDIR, env.TMP, env.TEMP, env[RT.ROOT_ENV]], [root, root, root, root]);
+  assert.deepStrictEqual([env.TMPDIR, env.TMP, env.TEMP, env.CLAUDE_CODE_TMPDIR, env[RT.ROOT_ENV]], [root, root, root, root, root]);
+  // restoring the temp vars to the original leaves CLAUDE_CODE_TMPDIR alone (it was never the original temp dir)
+  RT.redirect(env, original);
+  assert.strictEqual(env.CLAUDE_CODE_TMPDIR, root);
   assert.deepStrictEqual([env[RT.ORIGINAL_ENV], env.CLODE_TJS_LOCAL_ROOT, env.CLODE_BUILD_SCRATCH],
     [original, original, '/operator/set/this']);
 });
@@ -343,7 +346,7 @@ test('turnLeaks: the entries a run added to /tmp/claude-<uid> named for its root
 // after the turn's working directory (ci 48034772902's Linux row said only "1 entry named claude-*").
 test('a leaked directory is reported with what it holds; a leaked file with nothing more', () => {
   const found = [{ prefix: 'claude-', count: 1, example: 'claude-1001' }];
-  const v = RT.leakVerdict(found, '/tmp', [], (p) => (p === '/tmp/claude-1001' ? ['-tmp-clode-run-1-x-work'] : null));
+  const v = RT.leakVerdict(found, '/tmp', [], (p) => (path.basename(p) === 'claude-1001' ? ['-tmp-clode-run-1-x-work'] : null));
   assert.match(v.lines[0], /\(e\.g\. claude-1001, which holds \["-tmp-clode-run-1-x-work"\]\)/);
   const f = RT.leakVerdict(found, '/tmp', [], () => null);
   assert.match(f.lines[0], /\(e\.g\. claude-1001\);/);

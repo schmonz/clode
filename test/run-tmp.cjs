@@ -119,6 +119,11 @@ function makeRunRoot(original, env = process.env, opts = {}) {
   env[ROOT_ENV] = root;
   for (const k of DURABLE_ENV) if (!env[k]) env[k] = original;
   redirect(env, root);
+  // CLAUDE_CODE_TMPDIR too, for the run only (restoring the temp vars does not touch it): Claude Code's per-uid temp
+  // root is its own choice, not always os.tmpdir() (a darwin carve's is "/tmp"), and its fs.watch probe makes
+  // fswatch-probe-<hex> there; a turn killed mid-probe left /tmp/claude-1001 behind (ci 48045650444, linux-x64-glibc
+  // suite row). A test that needs it unset (the throwaway-home control) deletes it from its turn's env.
+  env.CLAUDE_CODE_TMPDIR = root;
   return root;
 }
 

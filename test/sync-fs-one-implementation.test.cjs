@@ -75,8 +75,12 @@ function finalSource() {
   const touching = patchOrder().filter((p) => fs.readFileSync(path.join(PATCHES, p), 'utf8').includes(`\n+++ b/${FILE}\n`));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sync-fs-one-'));
   try {
-    for (const p of touching) execFileSync('git', ['apply', `--include=${FILE}`, path.join(PATCHES, p)], { cwd: dir, stdio: 'pipe' });
-    return { source: fs.readFileSync(path.join(dir, FILE), 'utf8'), patches: touching };
+    // core.autocrlf=false: outside a repo git apply follows the global config, and windows-latest's is true, so the
+    // rebuilt file came back CRLF and every function ran to the end of the file (ci 48045650444, windows suite row).
+    for (const p of touching) execFileSync('git', ['-c', 'core.autocrlf=false', 'apply', `--include=${FILE}`, path.join(PATCHES, p)], { cwd: dir, stdio: 'pipe' });
+    const source = fs.readFileSync(path.join(dir, FILE), 'utf8');
+    if (source.includes('\r')) throw new Error(`${FILE} rebuilt with CR line endings: the function split below needs LF`);
+    return { source, patches: touching };
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -91,7 +95,8 @@ function functions(source) {
   const out = new Map();
   for (const m of code.matchAll(/^static [\w\s*]*?\b(\w+)\s*\([^;{]*\)\s*\{/gm)) {
     const end = code.indexOf('\n}\n', m.index);
-    out.set(m[1], code.slice(m.index, end < 0 ? undefined : end + 2));
+    if (end < 0) throw new Error(`${m[1]}: no closing '}' line, so its body cannot be told from the rest of the file`);
+    out.set(m[1], code.slice(m.index, end + 2));
   }
   const macros = new Map();
   for (const m of code.matchAll(/^#define (FSS_\w+)\((\w+), (\w+)\)\s*\\\n((?:.*\\\n)*.*\n)/gm)) {
