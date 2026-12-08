@@ -38,6 +38,18 @@ test('renovate config: what the template rule passes and names', () => {
   assert.strictEqual(f({ commitMessageTopic: 'x {{ "a": 1 }}' }).length, 1, 'a malformed one elsewhere');
 });
 
+// Renovate's open PRs each run full CI on the same 20 runners as main, and a main push that conflicts with all of them
+// re-runs every one at once (2026-12-07: nine runs held main's 47961284541 queued 90 minutes). The cap on open PRs is
+// what bounds that burst; Renovate's own default is 10, so leaving the key out is the finding.
+const MAX_OPEN_RENOVATE_PRS = 2;
+test('renovate config: at most two Renovate PRs open, so their CI cannot starve main', () => {
+  const cfg = JSON.parse(fs.readFileSync(path.join(REPO, '.github', 'renovate.json'), 'utf8'));
+  assert.ok(Number.isInteger(cfg.prConcurrentLimit) && cfg.prConcurrentLimit > 0
+    && cfg.prConcurrentLimit <= MAX_OPEN_RENOVATE_PRS,
+  `prConcurrentLimit is ${cfg.prConcurrentLimit}: Renovate's default (10) let nine PR runs queue main's CI for 90 minutes`);
+  assert.strictEqual(cfg.rebaseWhen, 'conflicted', 'rebasing on every main push re-runs every open PR (853b7a6e queued 6h)');
+});
+
 test('renovate health: a datasource that answers nothing, and Renovate asking for action, are findings', () => {
   const ok = { name: 'n', url: 'u', releases: [{ version: '1' }] };
   assert.deepStrictEqual(healthFindings({ answers: [ok], issues: ['Dependency Dashboard'] }), []);
