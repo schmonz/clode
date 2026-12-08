@@ -52,8 +52,7 @@ for (const f of ${JSON.stringify(REFUSED)}) out.refused[f] = code(() => s[f]);
 out.refusedBig = {};
 for (const f of ${JSON.stringify(REFUSED_BIGINT)}) out.refusedBig[f] = code(() => b[f]);
 out.json = code(() => JSON.stringify(s));
-fsx.copyFileSync(exe, copy);
-out.copyMode = fsx.statSync(copy).mode & 0o777;
+out.copyMode = code(() => { fsx.copyFileSync(exe, copy); return fsx.statSync(copy).mode & 0o777; });
 console.log(JSON.stringify(out));
 const fin = {};
 const finish = () => { fsx.unwatchFile(file); console.log(JSON.stringify(fin)); process.exit(0); };
@@ -85,8 +84,10 @@ test('a stale engine: mode and size are exact, every other Stats field is refuse
     for (const f of REFUSED) assert.strictEqual(got.refused[f], 'ERR_CLODE_ENGINE_FLOOR', `Stats.${f} must refuse, never invent: ${got.refused[f]}`);
     for (const f of REFUSED_BIGINT) assert.strictEqual(got.refusedBig[f], 'ERR_CLODE_ENGINE_FLOOR', `BigIntStats.${f} must refuse, never invent: ${got.refusedBig[f]}`);
     assert.strictEqual(got.json, 'ERR_CLODE_ENGINE_FLOOR', 'serializing a Stats reads every field, so it refuses too');
-    // node-shim's own copyFileSync -- the read that killed every CI leg -- carries the mode.
-    assert.strictEqual(got.copyMode, 0o755);
+    // node-shim's own copyFileSync -- the read that killed every CI leg -- carries the mode. On Windows that engine
+    // cannot create the copy at all (no exclusive open, txiki-sync-open-excl.patch), and says so by name
+    // (ci 47978115857).
+    assert.strictEqual(got.copyMode, process.platform === 'win32' ? 'ERR_CLODE_ENGINE_FLOOR' : 0o755);
     if (process.platform !== 'win32') assert.strictEqual(fs.statSync(path.join(base, 'copy.sh')).mode & 0o777, 0o755);
     // The poller runs on the engine's own timer (see _pollerSchedule), so its throw ends the process
     // there rather than reaching 'uncaughtException'. Either is loud; "silent" (every watched file

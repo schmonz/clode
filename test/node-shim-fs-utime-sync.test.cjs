@@ -38,7 +38,7 @@ out.throughLink = t(fsx.statSync(f));
 out.missing = err(() => fsx.utimesSync(base + '/nope', 1, 1));
 out.lmissing = err(() => fsx.lutimesSync(base + '/nope', 1, 1));
 // futimesSync (2.1.337 calls it on a FileHandle's fd): the times are the fd's file's, set when it returns
-const fd = fsx.openSync(f, 'r');
+const fd = fsx.openSync(f, 'r+'); // writable: Windows refuses to set times through a read-only handle (EPERM, node too; ci 47978115857)
 fsx.futimesSync(fd, 7000, 8000);
 out.byFd = t(fsx.statSync(f));
 fsx.closeSync(fd);
@@ -83,11 +83,13 @@ test('an engine without the sync utime is refused by name, and the refusal is lo
     fs.writeFileSync(prog, `${prelude}
 const fsx = require(process.argv[2]);
 const f = process.argv[3] + '/file.txt';
-fsx.writeFileSync(f, 'x');
 const r = {};
 for (const op of ['utimesSync', 'lutimesSync', 'futimesSync']) { try { fsx[op](f, 1000, 1000); r[op] = 'returned'; } catch (e) { r[op] = e.code + ': ' + e.message; } }
 console.log(JSON.stringify(r));
 `);
+    // made HERE, not by the stale program: on Windows a stale engine refuses to create a file (no exclusive open)
+    // before the utime refusal this row is about (ci 47978115857)
+    fs.writeFileSync(path.join(dir, 'file.txt'), 'x');
     const log = path.join(dir, 'floor.log');
     const r = runLoader(prog, [path.join(REPO, 'libexec/node-shim/modules/fs.cjs'), dir], { env: { CLODE_ENGINE_FLOOR_LOG: log } });
     assert.strictEqual(r.status, 0, r.stderr);
