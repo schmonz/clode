@@ -8,6 +8,28 @@ Concrete clode-under-Node divergences from native Claude Code, to triage and fix
 That page is GENERATED from `scripts/build-graph.cjs` — the one declaration of the build — so it
 cannot drift from it; it is also where the honest answer to "does this need node?" lives.
 
+## Upstream 2.1.339 ships no CLI source: the carve has nothing to extract (2026-12-08, OPEN, strategic)
+
+2.1.339 became upstream's `latest` on 2026-12-07 (`stable` is 2.1.332; the pin is 2.1.337). Measured with clode's
+own parser (libexec/bun-graph.cjs loadGraphFull) on the darwin-arm64 and linux-x64 natives (the latter fetched and
+sha256-verified against the 2.1.339 manifest):
+
+- 2.1.337: 4508 table rows, 4254 JS modules, 76.7 MB of source; the entry `/$bunfs/root/cli` is `// @bun @bytecode`
+  ESM importing ~615k chunk specifiers' worth of `/$bunfs/root/chunk-*.js`.
+- 2.1.339: ~155 rows. `/$bunfs/root/cli` and the other JS entries have contentsLength 0 and no bytecode blob; the
+  only JS left is ~237 KB of library assets (highlight.js, chart.js). Same Bun 1.4.6, a new revision.
+- The raw binary keeps the CLI's strings in a delimiter-less pooled table (Latin-1 and UTF-16), beside
+  `canary-built-from-<sha>` / `canary-text-sha256-...` markers and a `scripts/native/leak-scan-canary.js` module:
+  the shape of ahead-of-time compiled or source-stripped code, not a new container layout (the table still parses).
+- `async function` occurrences in the binary: 12217 (2.1.337) -> 152 (2.1.339).
+
+extract-claude-js refuses it ("the reference scan found no /$bunfs/root/... specifier"), correctly. clode's model
+is carve the JS and run it on tjs, so 2.1.339 cannot be taken as things stand, and the pin cannot follow `latest`
+past 2.1.337 until this is decided. OPEN QUESTION for the user (strategic, not sequencing): what clode does when
+upstream ships no source. The npm package is no fallback: 2.1.337 and 2.1.339 alike are a
+~210 KB wrapper whose bin is the per-platform native (optionalDependencies). Not yet checked: the win32 and musl
+natives.
+
 ## Bun.secrets on Windows: quaude keeps credentials in the plaintext file where native uses Credential Manager (2026-12-08, OPEN)
 
 Only a win32 carve reaches `Bun.secrets` (2.1.337: 5 get, 5 set, 12 delete). It is native's Windows credential store
