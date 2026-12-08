@@ -497,7 +497,7 @@ function withGuardLayers(argv, pluginDir, sandboxRequired) {
 // Whether policy may point at bwrap/socat (`policyMaySetDeps`) is EVIDENCE only (fix round 3), never the "may exist"
 // of policyProbe: that one drives guardDeliveryMode, and is "always" on WSL, where every box without the deps would
 // then refuse to start while native warns and runs. Evidence is: a policy source quaude can see (sandboxEvidencePaths)
-// exists, or the user's own --managed-settings carries sandbox.bwrapPath or sandbox.socatPath
+// whose text may set them (policyTextMaySetDeps; unreadable counts), or the user's own --managed-settings carries sandbox.bwrapPath or sandbox.socatPath
 // (managedSettingsSetsDeps). quaude cannot read every policy source (the Windows registry from WSL, a policy helper),
 // so where one of those alone sets the paths, quaude says nothing and the bundle's own check decides: native's warning.
 function wslVersion(procVersion) {
@@ -542,6 +542,25 @@ function sandboxEvidencePaths({ providerPlatform, env, procVersion }) {
     paths.push('/mnt/c/Program Files/ClaudeCode/managed-settings.json', '/mnt/c/Program Files/ClaudeCode/managed-settings.d');
   }
   return paths;
+}
+// Whether a policy source's TEXT may set sandbox.bwrapPath or socatPath (ci 48003080581, D2 on Linux: an empty cached
+// remote-settings.json, `{}`, counted as evidence by EXISTING, so quaude required the sandbox and refused to start
+// where native warns and runs). Conservative: text that does not parse as JSON may set anything (true); parsed, a key
+// named bwrapPath or socatPath at ANY depth counts, so a wrapped or signed copy (remote-settings carries its settings
+// beside a signature) cannot hide one. No such key anywhere: the source cannot set them (false).
+function policyTextMaySetDeps(text) {
+  let v;
+  try { v = JSON.parse(String(text)); } catch (_) { return true; }
+  const seen = [v];
+  while (seen.length) {
+    const o = seen.pop();
+    if (o === null || typeof o !== 'object') continue;
+    for (const k of Object.keys(o)) {
+      if (k === 'bwrapPath' || k === 'socatPath') return true;
+      seen.push(o[k]);
+    }
+  }
+  return false;
 }
 // Whether the user's own --managed-settings (the one the bundle keeps, the last) sets sandbox.bwrapPath or socatPath.
 function managedSettingsSetsDeps(argv) {
@@ -640,7 +659,7 @@ async function policyMayExist(tjs, providerPlatform, procVersion) {
 // cached value (read-only: the bundle's global config, the first of globalConfigCandidates that exists); on Linux the
 // facts its own dependency check reads. Bun.which looks a name up on PATH (the env the bundle will see, already shaped
 // by bootstrapTargetEnv); `policyMaySetDeps`: EVIDENCE that policy could set sandbox.bwrapPath/socatPath (a visible
-// policy source exists, or the user's --managed-settings sets them), never mere "may exist" (fix round 3).
+// policy source whose text may set them, or the user's --managed-settings sets them), never mere "may exist" (fix round 3).
 async function sandboxFacts(tjs, providerPlatform, procVersion, argv, pathLookup) {
   const env = tjs.env;
   if (providerPlatform === 'win32') {
@@ -669,9 +688,20 @@ async function sandboxFacts(tjs, providerPlatform, procVersion, argv, pathLookup
     return false;
   };
   let policyMaySetDeps = managedSettingsSetsDeps(argv);
+  // A visible policy source is evidence when its text may set the paths (policyTextMaySetDeps); one that exists but
+  // cannot be read is evidence too (closed); a directory's (managed-settings.d) entries are each such a source.
+  const mayFromFile = async (p) => {
+    try { return policyTextMaySetDeps(new TextDecoder().decode(await tjs.readFile(p))); } catch (_) { return true; }
+  };
   for (const p of sandboxEvidencePaths({ providerPlatform, env, procVersion })) {
     if (policyMaySetDeps) break;
-    try { await tjs.lstat(p); policyMaySetDeps = true; } catch (_) { /* absent */ }
+    let st;
+    try { st = await tjs.lstat(p); } catch (_) { continue; /* absent */ }
+    if (((st.mode || 0) & S_IFMT) !== S_IFDIR) { policyMaySetDeps = await mayFromFile(p); continue; }
+    let names = null;
+    try { names = []; for await (const d of await tjs.readDir(p)) names.push(d.name); } catch (_) { names = null; }
+    if (names === null) { policyMaySetDeps = true; continue; }
+    for (const n of names) { if (await mayFromFile(p + '/' + n)) { policyMaySetDeps = true; break; } }
   }
   return { providerPlatform, procVersion, hasBwrap: await onPath('bwrap'), hasSocat: await onPath('socat'), policyMaySetDeps };
 }

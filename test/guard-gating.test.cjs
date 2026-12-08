@@ -291,3 +291,15 @@ test('findOptionArgs: --managed-settings by the same rule as --settings', () => 
   assert.deepStrictEqual(ug.findOptionArgs(['--managed-settings', '{}', '-p'], '--managed-settings'), { value: '{}', at: [[0, 2]] });
   assert.strictEqual(ug.findOptionArgs(['--', '--managed-settings', '{}'], '--managed-settings'), null);
 });
+
+test('policyTextMaySetDeps: a policy source is evidence only when its text may set bwrapPath or socatPath', () => {
+  // ci 48003080581: an empty cached remote-settings.json counted by existing, and quaude refused where native ran
+  assert.strictEqual(ug.policyTextMaySetDeps('{}'), false, 'an empty object sets nothing');
+  assert.strictEqual(ug.policyTextMaySetDeps('{"permissions":{"allow":[]}}'), false);
+  assert.strictEqual(ug.policyTextMaySetDeps('{"sandbox":{"bwrapPath":"/opt/bwrap"}}'), true);
+  assert.strictEqual(ug.policyTextMaySetDeps('{"sandbox":{"socatPath":"/opt/socat"}}'), true);
+  assert.strictEqual(ug.policyTextMaySetDeps('{"settings":{"sandbox":{"bwrapPath":"x"}},"sig":"y"}'), true, 'wrapped: found at any depth');
+  assert.strictEqual(ug.policyTextMaySetDeps('{"sandbox":{"bwrap\\u0050ath":"x"}}'), true, 'an escaped key is still the key');
+  assert.strictEqual(ug.policyTextMaySetDeps('not json'), true, 'unparseable: may set anything');
+  assert.strictEqual(ug.policyTextMaySetDeps(''), true);
+});

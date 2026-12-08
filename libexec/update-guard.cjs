@@ -345,7 +345,7 @@ function withGuardLayers(argv, pluginDir, sandboxRequired) {
 // Whether policy may point at bwrap/socat (`policyMaySetDeps`) is EVIDENCE only (fix round 3), never the "may exist"
 // of policyProbe: that one drives guardDeliveryMode, and is "always" on WSL, where every box without the deps would
 // then refuse to start while native warns and runs. Evidence is: a policy source quaude can see (sandboxEvidencePaths)
-// exists, or the user's own --managed-settings carries sandbox.bwrapPath or sandbox.socatPath
+// whose text may set them (policyTextMaySetDeps; unreadable counts), or the user's own --managed-settings carries sandbox.bwrapPath or sandbox.socatPath
 // (managedSettingsSetsDeps). quaude cannot read every policy source (the Windows registry from WSL, a policy helper),
 // so where one of those alone sets the paths, quaude says nothing and the bundle's own check decides: native's warning.
 function wslVersion(procVersion) {
@@ -390,6 +390,25 @@ function sandboxEvidencePaths({ providerPlatform, env, procVersion }) {
     paths.push('/mnt/c/Program Files/ClaudeCode/managed-settings.json', '/mnt/c/Program Files/ClaudeCode/managed-settings.d');
   }
   return paths;
+}
+// Whether a policy source's TEXT may set sandbox.bwrapPath or socatPath (ci 48003080581, D2 on Linux: an empty cached
+// remote-settings.json, `{}`, counted as evidence by EXISTING, so quaude required the sandbox and refused to start
+// where native warns and runs). Conservative: text that does not parse as JSON may set anything (true); parsed, a key
+// named bwrapPath or socatPath at ANY depth counts, so a wrapped or signed copy (remote-settings carries its settings
+// beside a signature) cannot hide one. No such key anywhere: the source cannot set them (false).
+function policyTextMaySetDeps(text) {
+  let v;
+  try { v = JSON.parse(String(text)); } catch (_) { return true; }
+  const seen = [v];
+  while (seen.length) {
+    const o = seen.pop();
+    if (o === null || typeof o !== 'object') continue;
+    for (const k of Object.keys(o)) {
+      if (k === 'bwrapPath' || k === 'socatPath') return true;
+      seen.push(o[k]);
+    }
+  }
+  return false;
 }
 // Whether the user's own --managed-settings (the one the bundle keeps, the last) sets sandbox.bwrapPath or socatPath.
 function managedSettingsSetsDeps(argv) {
@@ -466,6 +485,6 @@ module.exports = {
   SETTINGS_FILE_MAX_BYTES, findSettingsArgs, settingsIsInline, decodeSettingsBytes, parseSettingsText, mergeSettings,
   planGuardSettings, withSettingsArg, wslVersion, sandboxWouldRun, findOptionArgs, GUARD_PLUGIN_NAME, guardPluginFiles,
   guardDeliveryMode, withGuardLayers, policyProbe, parseManagedSettings, envTruthy, globalConfigCandidates,
-  nankeenGateCached, sandboxEvidencePaths, managedSettingsSetsDeps,
+  nankeenGateCached, sandboxEvidencePaths, policyTextMaySetDeps, managedSettingsSetsDeps,
   guardDirPath, guardDirRefusal, GUARD_SETTINGS_MAX_AGE_MS, guardSettingsToPrune,
 };
