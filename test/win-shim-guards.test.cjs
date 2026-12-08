@@ -18,7 +18,7 @@ function loadP({ win, cwd }) {
   const tjs = { cwd };
   const sandbox = { navigator, tjs, module: { exports: {} } };
   vm.createContext(sandbox);
-  vm.runInContext(m[1] + '\nmodule.exports = { P, IS_WIN, hasPathSep };', sandbox);
+  vm.runInContext(m[1] + '\nmodule.exports = { P, IS_WIN, hasPathSep, toNative };', sandbox);
   return sandbox.module.exports;
 }
 
@@ -58,6 +58,18 @@ test('loader hasPathSep: win32 counts backslash and drive letter, POSIX only sla
   assert.equal(posix('es-errors\\eval'), false);
   assert.equal(posix('C:x'), false);
   assert.equal(posix('axios'), false);
+});
+
+// What a module sees is the host's spelling (ci 47978115857: a Windows module saw D:/a/b where node sees D:\a\b); a
+// VFS path is never respelt.
+test('loader toNative: drive and UNC paths take backslashes on Windows; a VFS path and POSIX are untouched', () => {
+  const win = loadP({ win: true, cwd: 'C:\\proj' });
+  assert.equal(win.toNative('D:/a/b/entry.cjs'), 'D:\\a\\b\\entry.cjs');
+  assert.equal(win.toNative('//srv/share/x'), '\\\\srv\\share\\x');
+  assert.equal(win.toNative('/quaude/node-shim/loader.cjs'), '/quaude/node-shim/loader.cjs');
+  assert.equal(win.toNative(win.P.resolve('C:\\a\\b')), 'C:\\a\\b');
+  const posix = loadP({ win: false, cwd: '/proj' });
+  assert.equal(posix.toNative('/a/b/entry.cjs'), '/a/b/entry.cjs');
 });
 
 test('loader P: POSIX behavior unchanged', () => {

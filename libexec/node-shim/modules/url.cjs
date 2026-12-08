@@ -1,9 +1,34 @@
 'use strict';
 // node:url — WHATWG URL is native in txiki; file-URL helpers are ours.
-function fileURLToPath(u) {
+// node's rule, both platforms (lib/internal/url.js getPathFromURLWin32/Posix), chosen as node chooses it: the
+// `windows` option, else the host. Windows had no branch: file:///D:/a/b came back "/D:/a/b", so module.createRequire
+// of a file URL resolved nothing on Windows (ci 47978115857, node-shim-vm-module).
+function invalidPath(msg) {
+  const e = new TypeError(`File URL path ${msg}`);
+  e.code = 'ERR_INVALID_FILE_URL_PATH';
+  return e;
+}
+function fileURLToPath(u, options) {
   const url = typeof u === 'string' ? new URL(u) : u;
   if (url.protocol !== 'file:') throw new TypeError('node-shim: fileURLToPath: not a file URL');
-  return decodeURIComponent(url.pathname);
+  const windows = options && options.windows !== undefined ? Boolean(options.windows)
+    : Boolean(globalThis.process && process.platform === 'win32');
+  let pathname = url.pathname;
+  if (windows) {
+    if (/%2f|%5c/i.test(pathname)) throw invalidPath('must not include encoded \\ or / characters');
+    pathname = decodeURIComponent(pathname.replace(/\//g, '\\'));
+    if (url.hostname !== '') return `\\\\${url.hostname}${pathname}`;
+    const letter = pathname.codePointAt(1) | 0x20;
+    if (letter < 0x61 || letter > 0x7a || pathname[2] !== ':') throw invalidPath('must be absolute');
+    return pathname.slice(1);
+  }
+  if (url.hostname !== '') {
+    const e = new TypeError(`File URL host must be "localhost" or empty on ${globalThis.process ? process.platform : 'this platform'}`);
+    e.code = 'ERR_INVALID_FILE_URL_HOST';
+    throw e;
+  }
+  if (/%2f/i.test(pathname)) throw invalidPath('must not include encoded / characters');
+  return decodeURIComponent(pathname);
 }
 function pathToFileURL(p) {
   const path = require('node:path');

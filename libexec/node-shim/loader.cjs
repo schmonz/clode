@@ -43,6 +43,11 @@ const IS_WIN = (() => {
   return ua === 'Windows' || /^Win/.test(ua);
 })();
 const toSlash = IS_WIN ? (s) => String(s).replace(/\\/g, '/') : (s) => String(s);
+// What a module SEES (__filename, __dirname, module.filename, process.argv[1]) is the host's spelling, as node gives
+// it: D:\a\b on Windows. The loader keys and resolves by toSlash internally; it handed that slash form to the module
+// too, so a Windows quaude saw D:/a/b where node sees D:\a\b (ci 47978115857, node-shim-vfs). Only a drive or UNC
+// path is respelt: a VFS path (/quaude/...) has neither and stays as it is.
+const toNative = IS_WIN ? (s) => (/^([a-zA-Z]:\/|\/\/)/.test(String(s)) ? String(s).replace(/\//g, '\\') : String(s)) : (s) => String(s);
 const NODE_PATH_DELIM = IS_WIN ? ';' : ':';
 const P = {
   isAbs: (p) => IS_WIN
@@ -493,13 +498,13 @@ function evalModule(file, isEntry = false) {
     src = src.replace(DYN_IMPORT_RE, '$1__tjsDynImport$2');
     src = fixVFlagPropertyEscapes(src);
   }
-  const module = { exports: {}, filename: file };
+  const module = { exports: {}, filename: toNative(file) };
   if (isEntry) mainModule = module;
   moduleCache.set(file, module);
   const dir = P.dirname(file);
   const fn = new Function('exports', 'require', 'module', '__filename', '__dirname', src);
   try {
-    fn.call(module.exports, module.exports, makeRequire(dir), module, file, dir);
+    fn.call(module.exports, module.exports, makeRequire(dir), module, toNative(file), toNative(dir));
   } catch (e) {
     // A module whose evaluation THROWS must not stay cached. node removes it, so a
     // later require re-executes and throws again; leaving it meant the second
@@ -574,11 +579,11 @@ function evalBytecodeEntry(qbcFile) {
   const fn = globalThis.__quaude_entry;
   if (typeof fn !== 'function') throw new Error(`node-shim: ${qbcFile} did not define __quaude_entry (not a quaude bytecode entry?)`);
   delete globalThis.__quaude_entry;
-  const module = { exports: {}, filename: origName };
+  const module = { exports: {}, filename: toNative(origName) };
   mainModule = module;
   moduleCache.set(origName, module);
   const dir = P.dirname(origName);
-  fn.call(module.exports, module.exports, makeRequire(dir), module, origName, dir);
+  fn.call(module.exports, module.exports, makeRequire(dir), module, toNative(origName), toNative(dir));
 }
 
 /* ---- code-split graph entry ----------------------------------------------------
@@ -1087,7 +1092,7 @@ if (__QVFS) {
 }
 // argv[1] presents the .cjs identity for a bytecode entry (matching the module
 // identity evalBytecodeEntry establishes; the bundle inspects its own argv[1]).
-process.argv = [tjs.exePath ?? 'tjs', entryAbs.replace(/\.qbc$/, '.cjs'), ...extraArgv];
+process.argv = [tjs.exePath ?? 'tjs', toNative(entryAbs.replace(/\.qbc$/, '.cjs')), ...extraArgv];
 // HOW TO START A SCRIPT THE WAY THIS PROCESS WAS STARTED, which process.argv above can no
 // longer say: it drops `run loader.cjs`. Only the LAUNCHER — never the entry, which may be any
 // script (a test file, say): clode-build.cjs's stageRelaunchArgv appends the clode entry
