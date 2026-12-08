@@ -30,6 +30,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { exeName } = require('./built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { tjsPath, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
@@ -112,8 +113,8 @@ before(() => {
   fs.mkdirSync(EMPTY_PATH);
   const bundle = stageMainBundle(DIR);
   if (!bundle) { SKIP = 'no esbuilt clode-main bundle and no esbuild toolchain (run scripts/build-clode-main.mjs)'; return; }
-  NATIVE = path.join(DIR, 'clode-native');
-  QUAUDE = path.join(DIR, 'quaude-from-native');
+  NATIVE = path.join(DIR, exeName('clode-native'));
+  QUAUDE = path.join(DIR, exeName('quaude-from-native'));
   // Blobulate the builder under HOST node (that is how a dev machine mints it).
   BUILD = spawnSync(process.execPath, [ENTRY, 'bootstrap', '--out', NATIVE], {
     encoding: 'utf8',
@@ -331,7 +332,7 @@ test('acceptance 4: the native builder BUILDS A NAUDE (fetch node + assemble + P
   // nodejs.org outage doesn't fail the build; a plain local run gets a hermetic
   // per-test store under DIR.
   const NODES = process.env.CLODE_NODES || path.join(DIR, 'nodes');
-  const NAUDE = path.join(DIR, 'naude-from-native');
+  const NAUDE = path.join(DIR, exeName('naude-from-native'));
   // Obtain the pinned Node into a sandbox store via the HOST clode first. This
   // both (a) gates cleanly on the environment — offline / a sha problem fails
   // HERE, distinctly from an assembly bug below — and (b) warms the store so the

@@ -38,6 +38,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { exeName } = require('./built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
 const { tjsPath, REPO } = require('./node-shim-helper.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
@@ -58,7 +59,7 @@ before(() => {
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'updateguard-'));
 
   // -- quaude, via the plain host `clode build` (same as quaude-build.test.cjs).
-  QUAUDE = path.join(DIR, 'quaude');
+  QUAUDE = path.join(DIR, exeName('quaude'));
   QUAUDE_BUILD = spawnSync(process.execPath, [ENTRY, 'build', '--out', QUAUDE], {
     encoding: 'utf8',
     timeout: 300000,
@@ -87,7 +88,7 @@ before(() => {
   if (fetchNode.status !== 0) {
     NAUDE_SKIP = `pinned node unavailable (offline?): ${fetchNode.stderr || fetchNode.stdout}`;
   } else {
-    NAUDE = path.join(DIR, 'naude');
+    NAUDE = path.join(DIR, exeName('naude'));
     NAUDE_BUILD = spawnSync(process.execPath, [ENTRY, 'build', 'naude', '--out', NAUDE], {
       encoding: 'utf8',
       timeout: 300000,

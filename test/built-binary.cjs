@@ -175,4 +175,8 @@ function builtQuaude() {
   return memo;
 }
 
-module.exports = { builtQuaude, builtNaude, buildQuaude: build, STABLE_CACHE };
+// The file name a built binary has on this host: `clode build` gives an --out .exe on Windows (resolveBuildOut), and
+// a test that then reads or spawns the bare name finds nothing (ci 47978115857: ~20 Windows rows, spawn ... ENOENT).
+const exeName = (name) => (process.platform === 'win32' && !/\.exe$/i.test(name) ? `${name}.exe` : name);
+
+module.exports = { builtQuaude, builtNaude, buildQuaude: build, STABLE_CACHE, exeName };

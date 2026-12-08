@@ -27,6 +27,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { exeName } = require('./built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
 const { tjsPath, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
@@ -60,7 +61,7 @@ before(() => {
   if (!tjsPath()) { SKIP = 'no tjs binary (CLODE_TJS or build/tjs/tjs)'; return; }
   if (!providerBin()) { SKIP = 'no CLODE_PROVIDER_BIN'; return; }
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'quaude-build-'));
-  QUAUDE = path.join(DIR, 'quaude');
+  QUAUDE = path.join(DIR, exeName('quaude'));
   SENTINEL = path.join(DIR, 'sentinel-home');
   fs.mkdirSync(path.join(SENTINEL, '.claude'), { recursive: true });
   fs.writeFileSync(path.join(SENTINEL, '.claude', 'settings.json'), '{"hooks":{}}\n');
@@ -225,7 +226,7 @@ test('the attest gate can fail: one flipped byte in a member -> VERIFICATION FAI
   // is a MEMBER failure, not a manifest-parse crash that would exit for another reason).
   const victim = index.members.find((m) => m.name === 'bun-shim.cjs');
   assert.ok(victim && victim.len > 0, 'no bun-shim.cjs member to tamper with');
-  const tampered = path.join(DIR, 'quaude-tampered');
+  const tampered = path.join(DIR, exeName('quaude-tampered'));
   const bytes = fs.readFileSync(QUAUDE);
   bytes[victim.offset] = bytes[victim.offset] ^ 0xff;
   fs.writeFileSync(tampered, bytes);

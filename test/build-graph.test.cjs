@@ -166,6 +166,11 @@ test('the declared output name comes from resolveBuildOut, keyed on TARGET not h
     'a non-windows TARGET must NOT carry .exe, even on a windows host');
   // An explicit --out is resolveBuildOut's business too: it gains .exe for a windows target.
   assert.strictEqual(G.defaultContext({ target: 'windows-amd64', out: 'mine' }).out, 'mine.exe');
+  // ...and with no target, a windows HOST is the target (ci 47978115857: `--out quaude` wrote an unspawnable `quaude`)
+  assert.strictEqual(resolveBuildOut({ out: 'mine', hostPlatform: 'win32' }), 'mine.exe');
+  assert.strictEqual(resolveBuildOut({ out: 'mine.EXE', hostPlatform: 'win32' }), 'mine.EXE');
+  assert.strictEqual(resolveBuildOut({ out: 'mine', hostPlatform: 'linux' }), 'mine');
+  assert.strictEqual(resolveBuildOut({ out: 'mine', target: 'linux-amd64', hostPlatform: 'win32' }), 'mine');
   assert.strictEqual(path.basename(G.stepById(G.ROOT_ID).outputs({ target: 'windows-amd64' })[0]),
     'clode-native.exe', 'the ROOT step must DECLARE the file the build actually writes');
 });
