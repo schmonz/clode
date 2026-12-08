@@ -250,3 +250,63 @@ process.stdout.write(JSON.stringify(out));`);
     assert.deepStrictEqual(JSON.parse(r.stdout), node);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// THE PATH RATCHET: the shim's path is node's lib/path.js, ported (libexec/node-shim/modules/path.cjs), and this holds it
+// there. test/shim-path-corpus.cjs drives every member, posix AND win32, over a generated corpus (the differential
+// table's path strings, the inputs Windows CI 48015686641 found wrong, and the single/pair/triple combinations of
+// separators, roots, drives, UNC and device names) and the shim must answer exactly what host node answers. Both
+// flavours are judged on EVERY host, since host node carries path.posix and path.win32 wherever it runs. The
+// approximation this replaced differed on 8,852 of these calls.
+//
+// cwd: resolve and relative read process.cwd() (and win32 the per-drive `=X:` env), and node's win32.resolve reads
+// it differently on a Windows host than off one (internal/util's isWindows). Both sides run in ONE process here, so
+// they read the same cwd and env; the shim module is loaded with process.platform set to the flavour host node's own
+// path IS (path.sep), so its isWindows is node's even under test/forced-win32.cjs's forcing.
+function corpusDiffs(nodeOut, shimOut) {
+  const calls = require('./shim-path-corpus.cjs').calls();
+  const diffs = [];
+  const n = Math.max(nodeOut.length, shimOut.length);
+  for (let i = 0; i < n; i++) {
+    if (JSON.stringify(nodeOut[i]) !== JSON.stringify(shimOut[i])) {
+      diffs.push(`${JSON.stringify(calls[i] || 'shape')}: node ${JSON.stringify(nodeOut[i])} shim ${JSON.stringify(shimOut[i])}`);
+    }
+  }
+  return diffs;
+}
+
+function loadShimPathAs(platform) {
+  const desc = Object.getOwnPropertyDescriptor(process, 'platform');
+  delete require.cache[require.resolve(PATH_MODULE)];
+  Object.defineProperty(process, 'platform', { ...desc, value: platform });
+  try { return require(PATH_MODULE); } finally {
+    Object.defineProperty(process, 'platform', desc);
+    delete require.cache[require.resolve(PATH_MODULE)];
+  }
+}
+
+test('path ratchet: the shim answers host node on the whole corpus, posix and win32 (in-process)', () => {
+  const corpus = require('./shim-path-corpus.cjs');
+  const hostFlavour = path.sep === '\\' ? 'win32' : 'posix';
+  const shim = loadShimPathAs(hostFlavour === 'win32' ? 'win32' : (process.platform === 'win32' ? 'linux' : process.platform));
+  assert.strictEqual(shim, shim[hostFlavour], 'the default export is the host platform\'s flavour');
+  const nodeOut = corpus.run(path);
+  assert.ok(nodeOut.length > 40000, `the corpus is ${nodeOut.length} calls; it was generated to be over 40,000`);
+  const diffs = corpusDiffs(nodeOut, corpus.run(shim));
+  assert.deepStrictEqual(diffs.slice(0, 25), [], `${diffs.length} of ${nodeOut.length} calls differ from host node`);
+});
+
+test('path ratchet: the shim answers host node on the whole corpus, posix and win32 (under the engine)', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-path-corpus-'));
+  try {
+    const prog = path.join(dir, 'corpus.cjs');
+    const out = path.join(dir, 'out.json'); // a file, not stdout: ~2MB is past spawnSync's maxBuffer
+    fs.writeFileSync(prog, `const c = require(${JSON.stringify(path.join(__dirname, 'shim-path-corpus.cjs'))});
+require('node:fs').writeFileSync(${JSON.stringify(out)}, JSON.stringify(c.run(require('node:path'))));`);
+    const nodeOut = require('./shim-path-corpus.cjs').run(path);
+    const r = runLoader(prog, [], { timeout: 120000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const diffs = corpusDiffs(nodeOut, JSON.parse(fs.readFileSync(out, 'utf8')));
+    assert.deepStrictEqual(diffs.slice(0, 25), [], `${diffs.length} of ${nodeOut.length} calls differ from host node`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

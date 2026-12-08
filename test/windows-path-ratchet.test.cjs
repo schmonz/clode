@@ -310,8 +310,9 @@ const ALLOWED = {
     'libexec/rg-walk.cjs': 3,
     // The loader's internal module ids are POSIX-canonical by construction.
     'libexec/node-shim/loader.cjs': 2,
-    // This IS the path module; :188 already tests both separators.
-    'libexec/node-shim/modules/path.cjs': 2,
+    // This IS the path module (node's lib/path.js, ported): node's posixCwd, which on a
+    // Windows host has ALREADY turned every '\\' of the cwd into '/' before it looks for one.
+    'libexec/node-shim/modules/path.cjs': 1,
     // bytecodeSymbolBase deliberately mirrors tjsc's get_c_name, which splits on
     // "/" ONLY — modelling the tool's real behaviour, including the bug (9c599b6).
     'scripts/build-tjs.cjs': 1,

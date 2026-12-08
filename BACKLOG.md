@@ -1158,8 +1158,8 @@ shapes cut to the driver's argument count.
 - DIFF-COPYFILE: `fs.promises.copyFile` is a read and a write, so its errors are the read's (EISDIR `read`), never
   node's `copyfile 'a' -> 'b'`, and a directory symlink source says EISDIR where node says ENOTSUP.
 - DIFF-MISSING-MEMBERS: `fs.promises` lacks chown, constants, glob, lchmod, lchown, mkdtempDisposable;
-  `fs/promises.constants` is absent; `path.win32`/`path.posix` lack format, matchesGlob, toNamespacedPath,
-  _makeLong; `util.types` has 2 of node's predicates.
+  `fs/promises.constants` is absent; `util.types` has 2 of node's predicates. (`path` is node's lib/path.js, ported,
+  every member; `path.matchesGlob` refuses by name, ERR_CLODE_UNSUPPORTED, since node's is minimatch.)
 - DIFF-STDIO-CLASS: `process.stdout`/`stderr` are EventEmitters, node's (a pipe here) Sockets; `process.env` is a
   plain object, node's has no prototype.
 - DIFF-ZLIB: the one-shot helpers are real now (miniz in the engine, txiki-zlib-sync.patch); what is left is the
@@ -1167,8 +1167,6 @@ shapes cut to the driver's argument count.
   "invalid compressed data" where node names zlib's (code and errno agree). `zlib.constants.ZLIB_VERNUM` is not node's.
 - DIFF-OS-MEMORY-RELEASE: `os.totalmem()` and `os.freemem()` answer 0 (`os.release()`/`os.version()` answer from uname since 25b1727f).
 - DIFF-NET-SERVER: `net.createServer` throws (the named stub; the sandbox entries below).
-- DIFF-PATH-DOTDOT: `path.parse` answers dir "." where node answers "" for a bare name, and `path.parse("..")`,
-  `path.extname("..")` treat ".." as an extension.
 - DIFF-ISATTY-DEVNULL: `tty.isatty(0)` is true when fd 0 is /dev/null.
 - DIFF-UTIL-FORMAT: `util.format("%%")` answers "%" (node "%%" with no arguments). (`util.inspect("a")` answering a
   for 'a' is fixed: util.inspect is now its own entry, which also stopped throwing when given options.)
