@@ -1,0 +1,36 @@
+# MODULE-NORMALIZE-WIN32: tjs_module_normalizer collapses a leading "./" and "../" whichever separator the name has.
+#
+# WHY. On Windows the normalizer first rewrites the name's '/' to '\' (tjs__normalize_pathsep), then looks for a
+# leading "./" or "../" spelled with '/' only. That matched nothing there, so `import "./good.js"` from D:\a\x.js
+# resolved to D:\a\.\good.js and "../" was never collapsed: the engine could not load a relative import the way
+# POSIX does (ci 47978115857, the Windows suite row's first run with an engine: engine-module-index,
+# import-meta-graph: "could not load 'D:\...\.\good.js'"). Both separators now count, as they already do for
+# "absolute" in js_module_set_import_meta.
+#
+# ONE IMPLEMENTATION. On POSIX TJS__PATHSEP is '/', so the added test is the same test and nothing changes there.
+#
+# Guarded by test/engine-module-index.test.cjs and test/import-meta-graph.test.cjs, which import relative names and
+# run on the Windows suite row. modules.c's normalizer only, which no other patch touches; order-independent.
+diff --git a/src/modules.c b/src/modules.c
+index 3d827e0..fbe9044 100644
+--- a/src/modules.c
++++ b/src/modules.c
+@@ -399,12 +399,15 @@ char *tjs_module_normalizer(JSContext *ctx, const char *base_name, const char *n
+     memcpy(filename, base_name, len);
+     filename[len] = '\0';
+ 
+-    /* we only normalize the leading '..' or '.' */
++    /* we only normalize the leading '..' or '.'
++     * clode: either separator. On Windows tjs__normalize_pathsep has already turned name's '/' into '\\' above, so
++     * a test for '/' alone matched nothing there: "./good.js" stayed ".\\good.js" inside the joined path and "../"
++     * was never collapsed (txiki-module-normalize-win32.patch). */
+     r = name;
+     for (;;) {
+-        if (r[0] == '.' && r[1] == TJS__PATHSEP_POSIX) {
++        if (r[0] == '.' && (r[1] == TJS__PATHSEP_POSIX || r[1] == TJS__PATHSEP)) {
+             r += 2;
+-        } else if (r[0] == '.' && r[1] == '.' && r[2] == TJS__PATHSEP_POSIX) {
++        } else if (r[0] == '.' && r[1] == '.' && (r[2] == TJS__PATHSEP_POSIX || r[2] == TJS__PATHSEP)) {
+             /* remove the last path element of filename, except if "."
+                or ".." */
+             if (filename[0] == '\0') {
