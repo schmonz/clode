@@ -285,8 +285,10 @@ function validatePathArg(v, name = 'path') {
   throw require('../internal/node-errors.cjs').invalidArgType(`The "${name}" argument must be of type string or an instance of Buffer or URL`, v);
 }
 // An engine error retold under the syscall node's own implementation names (readdirSync: scandir; opendir:
-// opendir, with no path; the JS realpath walk: lstat or stat; utimesSync: utime), code, errno and text kept.
+// opendir, with no path; the JS realpath walk: lstat or stat; utimesSync: utime), code, errno and text kept. The
+// path is named as node's binding names it (node-errors.cjs errorPath: resolved and unprefixed on win32, as given elsewhere).
 function retold(e, syscall, p) {
+  p = require('../internal/node-errors.cjs').errorPath(p);
   if (!e || typeof e.code !== 'string' || typeof e.syscall !== 'string') return e;
   const msg = String(e.message);
   const at = msg.indexOf(`, ${e.syscall}`);

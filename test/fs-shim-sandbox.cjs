@@ -22,9 +22,13 @@ function hostUvErrors() {
   for (const [errno, [name, text]] of map) if (!byName.has(name)) byName.set(name, { errno, text });
   return { uvErrorMap: () => map, uvErrorByName: (name) => byName.get(name) || null };
 }
-function shimRequire(sandbox, engineConstants = hostEngineConstants()) {
+// `pathModule`: the node:path node-errors.cjs reads (its errorPath resolves through path.win32); host node's when not
+// given, whose win32.resolve reads THIS host's cwd (test/node-shim-fs-error-path.test.cjs passes the shim's own, loaded
+// with a Windows cwd).
+function shimRequire(sandbox, engineConstants = hostEngineConstants(), pathModule = null) {
   const nodeErrors = { exports: {} };
   const req = (id) => {
+    if (pathModule && /^(node:)?path$/.test(String(id))) return pathModule;
     if (/engine-constants\.cjs$/.test(String(id))) return engineConstants;
     if (/node-errors\.cjs$/.test(String(id))) return nodeErrors.exports;
     // libuv's error table: host node's, the stand-in for the engine's (internal/uv-errors.cjs reads tjs.Error)

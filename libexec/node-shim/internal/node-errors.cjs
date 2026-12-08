@@ -36,6 +36,33 @@ function uvText(n, name) {
 const TWO_PATHS = new Set(['rename', 'symlink', 'link', 'copyfile']);
 const ENGINE_MESSAGE = /^[A-Z0-9_]+, [a-z_]+ '([\s\S]*)'$/;
 
+// THE PATH AN fs ERROR NAMES, as node names it (Windows CI 48034772902: node said
+// `ENOENT: ..., open 'D:\proc\self\cgroup'` where the shim echoed '/proc/self/cgroup', and the shim said
+// `symlink '\\?\D:\x'` where node said 'D:\x'). Node's rule is two steps, both in node v24.22.3's C++:
+//   1. src/node_file.cc hands libuv every path argument through ToNamespacedPath (src/path.cc:282): on win32 the path
+//      is RESOLVED against the cwd and, when that gives a drive root `X:\` or a UNC root `\\server\share`,
+//      prefixed `\\?\` or `\\?\UNC\`; any other resolved form is kept resolved. path.win32.toNamespacedPath
+//      (lib/path.js, ported in modules/path.cjs) is the same function. Off win32 it is a no-op.
+//      Two arguments are NOT namespaced there: symlink's target (node_file.cc Symlink, line 1343; lib/fs.js
+//      prepares it with internal/fs/utils.js preprocessSymlinkDestination, line 360, which fs.cjs's symlinkAs mirrors) and
+//      mkdtemp's template (node_file.cc Mkdtemp, line 3472: prefix + 'XXXXXX', as given).
+//   2. src/api/exceptions.cc UVException (line 111) builds the error's path, dest and message through
+//      StringFromPath (line 25), which on _WIN32 strips a leading `\\?\UNC\` to `\\` and a leading `\\?\`
+//      to nothing. So the error names the RESOLVED path without its long-path prefix.
+// On POSIX both steps are the identity: node echoes the caller's path, and so does this.
+function stringFromPath(p) {   // src/api/exceptions.cc StringFromPath, its _WIN32 half
+  if (p.startsWith('\\\\?\\UNC\\')) return `\\\\${p.slice(8)}`;
+  if (p.startsWith('\\\\?\\')) return p.slice(4);
+  return p;
+}
+// `namespaced`: false for the two arguments node hands libuv as they are (symlink's target, mkdtemp's template).
+function errorPath(p, namespaced = true) {
+  if (typeof p !== 'string' || !(globalThis.process && process.platform === 'win32')) return p;
+  // path.win32 explicitly, never the path module's default (fs.cjs's symlinkAs says why); required here, not at load,
+  // since modules/path.cjs requires this file
+  return stringFromPath(namespaced ? require('node:path').win32.toNamespacedPath(p) : p);
+}
+
 // Reshape one engine error in place (and return it). An error the engine did not throw (no positive errno
 // and syscall) is returned untouched. `args`: the call's arguments, for the paths node names.
 function asNodeError(e, op, args) {
@@ -49,11 +76,11 @@ function asNodeError(e, op, args) {
   let where = '';
   const a = args || [];
   if (TWO_PATHS.has(syscall) && typeof a[0] === 'string' && typeof a[1] === 'string') {
-    where = ` '${a[0]}' -> '${a[1]}'`;
-    e.path = a[0]; e.dest = a[1];
+    e.path = errorPath(a[0], syscall !== 'symlink'); e.dest = errorPath(a[1]);
+    where = ` '${e.path}' -> '${e.dest}'`;
   } else {
     const m = ENGINE_MESSAGE.exec(String(e.message || ''));
-    if (m && m[1] !== '') { where = ` '${m[1]}'`; e.path = m[1]; }
+    if (m && m[1] !== '') { e.path = errorPath(m[1], syscall !== 'mkdtemp'); where = ` '${e.path}'`; }
   }
   e.code = name;
   e.errno = uv ? uv.errno : -n; // uv-fallback: a name libuv's table lacks keeps the engine's -errno
@@ -112,4 +139,4 @@ function validatedFd(fd) {
   return fd;
 }
 
-module.exports = { asNodeError, nodeErrorsFss, errnoName, received, invalidArgType, validatedFd };
+module.exports = { asNodeError, errorPath, nodeErrorsFss, errnoName, received, invalidArgType, validatedFd };
