@@ -253,9 +253,15 @@ function leaks(before, after, { prefixes, ignore = [] }) {
 function peekDir(p) {
   try { return fs.readdirSync(p).sort().slice(0, 5); } catch { return null; }
 }
-function leakVerdict(found, original, overlaps = [], peek = peekDir) {
+// It also says WHEN it was made (`born`: an ISO time, or null): ci 48153459462's leak was an empty /tmp/claude-1001,
+// whose entries name nothing, and the time lines it up with the timestamped test lines of the same log.
+function bornAt(p) {
+  try { const st = fs.lstatSync(p); return new Date(st.birthtimeMs > 0 ? st.birthtimeMs : st.ctimeMs).toISOString(); } catch { return null; }
+}
+function leakVerdict(found, original, overlaps = [], peek = peekDir, born = bornAt) {
   const holds = (g) => { const e = peek(path.join(original, g.example)); return e ? `, which holds ${JSON.stringify(e)}` : ''; };
-  const what = (g) => `${g.count} entr${g.count === 1 ? 'y' : 'ies'} named ${g.prefix}* in ${original} (e.g. ${g.example}${holds(g)})`;
+  const when = (g) => { const t = born(path.join(original, g.example)); return t ? `, made ${t}` : ''; };
+  const what = (g) => `${g.count} entr${g.count === 1 ? 'y' : 'ies'} named ${g.prefix}* in ${original} (e.g. ${g.example}${holds(g)}${when(g)})`;
   if (!overlaps.length) {
     return { fail: found.length > 0, lines: found.map((g) => `not ok - the suite left ${what(g)}; a test's temp files `
       + 'belong under the per-run root (test/run-tmp.cjs)') };
@@ -309,6 +315,6 @@ module.exports = {
   claudeSharedDir, turnLeaks, turnLeakVerdict,
   ROOT_ENV, ORIGINAL_ENV, ROOT_PREFIX, REQUEST_ENV, STABLE, DURABLE_ENV,
   redirect, rootCandidates, rootParent, isInside, nativeReal, TMP_PARENT_ENV, makeRunRoot, makeFileDir, openUp, removeTree, removeRunRoot, shutDirs, shutDirsMessage,
-  writableDir, snapshot, snapshotList, repoPrefixes, leaks, leakVerdict, stableSizes, stableLine,
+  writableDir, snapshot, snapshotList, repoPrefixes, leaks, leakVerdict, bornAt, stableSizes, stableLine,
 };
 

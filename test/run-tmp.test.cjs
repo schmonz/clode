@@ -346,8 +346,19 @@ test('turnLeaks: the entries a run added to /tmp/claude-<uid> named for its root
 // after the turn's working directory (ci 48034772902's Linux row said only "1 entry named claude-*").
 test('a leaked directory is reported with what it holds; a leaked file with nothing more', () => {
   const found = [{ prefix: 'claude-', count: 1, example: 'claude-1001' }];
-  const v = RT.leakVerdict(found, '/tmp', [], (p) => (path.basename(p) === 'claude-1001' ? ['-tmp-clode-run-1-x-work'] : null));
+  const v = RT.leakVerdict(found, '/tmp', [], (p) => (path.basename(p) === 'claude-1001' ? ['-tmp-clode-run-1-x-work'] : null), () => null);
   assert.match(v.lines[0], /\(e\.g\. claude-1001, which holds \["-tmp-clode-run-1-x-work"\]\)/);
-  const f = RT.leakVerdict(found, '/tmp', [], () => null);
+  const f = RT.leakVerdict(found, '/tmp', [], () => null, () => null);
   assert.match(f.lines[0], /\(e\.g\. claude-1001\);/);
+});
+
+// An empty leaked directory names nothing, so the line also says when it was made (ci 48153459462: an empty
+// /tmp/claude-1001), to line it up with the log's timestamped test lines; and bornAt reads a real entry's time.
+test('a leaked entry is reported with when it was made', () => {
+  const found = [{ prefix: 'claude-', count: 1, example: 'claude-1001' }];
+  const v = RT.leakVerdict(found, '/tmp', [], () => [], () => '2026-12-08T21:02:13.000Z');
+  assert.match(v.lines[0], /\(e\.g\. claude-1001, which holds \[\], made 2026-12-08T21:02:13\.000Z\)/);
+  const t = Date.parse(RT.bornAt(__dirname));
+  assert.ok(Number.isFinite(t) && t < Date.now() + 1000, String(t));
+  assert.strictEqual(RT.bornAt(path.join(__dirname, 'no-such-entry-here')), null);
 });
