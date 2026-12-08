@@ -2715,11 +2715,17 @@ function _bunProxyPolicy(entry, opt, target) {
   return (url) => { try { return policy(url); } catch (_) { return _PROXY_FAIL_CLOSED; } };
 }
 // The engine's fetch errors -> native Bun's (measured; see above): a proxy's refused CONNECT, a refused connection.
+// A refused connection reaches the engine as lws's "conn fail: ECONNREFUSED" where lws reads the socket's error (darwin)
+// and as "closed before established" on Linux (lws closing a connection that was never made; ci run 48003080581), a
+// reason lws also gives a WebSocket closed after its upgrade was sent. So the engine, which knows whether the attempt
+// sent its request, names the unsent one "conn fail: closed before established" (txiki-connect-next-address.patch's
+// tjs__lws_connect_reason), and only that wording is a refused connection here; the bare reason is left as it is.
+// lws does not say which errno Linux's connect() got: every such failure answers ECONNREFUSED, the one measured.
 function _bunFetchError(e) {
   const m = e && typeof e.message === 'string' ? e.message : '';
   const r = /http_proxy -> (\d{3}[^\n]*)/.exec(m);
   if (r) return Object.assign(new Error(`Proxy refused to open a tunnel: ${r[1].trim()}`), { code: 'ERR_PROXY_TUNNEL' });
-  if (/conn fail: ECONNREFUSED/.test(m)) {
+  if (/conn fail: (?:ECONNREFUSED|closed before established)/.test(m)) {
     return Object.assign(new TypeError('ECONNREFUSED: Unable to connect. Is the computer able to access the url?'), { code: 'ECONNREFUSED' });
   }
   return e;
@@ -2881,6 +2887,7 @@ module.exports.collectShadows = collectShadows;
 module.exports.parseShadow = parseShadow;               // for test/build-gates/shadow-writer-gates.test.cjs
 module.exports.SHADOW_ARG_SPELLINGS = SHADOW_ARG_SPELLINGS; //   (0b: the gate must use this, not restate it)
 module.exports._wsArgs = _wsArgs;
+module.exports._bunFetchError = _bunFetchError; // for test/connect-refused-wording.test.cjs (the engine's refused-connect wording)
 module.exports._checkBunTls = _checkBunTls;     // for test/node-shim-tls-options.test.cjs (the fetch/WebSocket tls table)
 module.exports._bunOptionTables = { tables: BUN_OPTION_TABLES, inert: _BUN_INERT, refusedEverywhere: _BUN_REFUSED_EVERYWHERE };
 module.exports._bunTlsKeys = { honoured: BUN_TLS_HONOURED, falseIsUnset: BUN_TLS_FALSE_IS_UNSET, refused: BUN_TLS_REFUSED };

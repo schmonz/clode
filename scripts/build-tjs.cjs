@@ -2138,20 +2138,39 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
  *
  * CLODE (connect-next-address): every address the resolver gave is tried, in its
  * order, while connect() fails (tjs__lws_connect_failed: lws's reason names a
- * connect that was refused, unreachable or timed out, so nothing was sent), as
- * native Bun's fetch does. lws, handed one IP, gave up on it, so a fetch to
- * localhost (::1 first) of a server on 127.0.0.1 only failed ECONNREFUSED. The
- * request (h->dial) lives as long as the client does (tjs_httpclient_dial_free in
- * the finalizer); the next attempt starts from a job, outside the lws callback. */
+ * connect that was refused, unreachable or timed out, and the attempt had not
+ * sent its request), as native Bun's fetch does. lws, handed one IP, gave up on
+ * it, so a fetch to localhost (::1 first) of a server on 127.0.0.1 only failed
+ * ECONNREFUSED. The request (h->dial) lives as long as the client does
+ * (tjs_httpclient_dial_free in the finalizer); the next attempt starts from a
+ * job, outside the lws callback. sent: this attempt's request was written
+ * (LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER fired: lws raises it just before
+ * it writes the request), reset as each attempt starts. On Linux a refused
+ * connect() arrives as lws's "closed before established" (ci run 48003080581),
+ * accepted only while nothing was sent, and reported with
+ * tjs__lws_connect_reason's "conn fail: closed before established" wording, so
+ * bun-shim answers it ECONNREFUSED as it does darwin's "conn fail: ECONNREFUSED". */
 typedef struct {
     uv_getaddrinfo_t req;
     TJSHttpClient *h;
     lws_parse_uri_t *uri; /* kept alive for every attempt */
     char full_path[TJS_PATH_MAX];
     bool use_ssl;
+    bool sent; /* this attempt wrote its request */
     TJSLwsAddrs addrs;
     char why[128]; /* the last attempt's connect failure */
 } TJSHttpConnectReq;
+
+static void tjs_httpclient_mark_sent(TJSHttpClient *h) {
+    if (h->dial) {
+        ((TJSHttpConnectReq *) h->dial)->sent = true;
+    }
+}
+
+/* the reason a CLIENT_CONNECTION_ERROR reports: a failed connect named as one (tjs__lws_connect_reason) */
+static const char *tjs_httpclient_conn_reason(TJSHttpClient *h, const char *why) {
+    return h->dial ? tjs__lws_connect_reason(why, ((TJSHttpConnectReq *) h->dial)->sent) : why;
+}
 
 static void tjs_httpclient_dial_free(JSRuntime *rt, TJSHttpClient *h) {
     TJSHttpConnectReq *cr = h->dial;
@@ -2235,6 +2254,7 @@ static void tjs_httpclient_dial(TJSHttpClient *h) {
             break;
         }
 
+        cr->sent = false;
         wsi = lws_client_connect_via_info(&cci);
     }
 
@@ -2266,10 +2286,10 @@ static JSValue tjs_httpclient_dial_job(JSContext *ctx, int argc, JSValue *argv) 
  * The connection reference and the client's self-reference carry over to the next attempt. */
 static bool tjs_httpclient_redial_later(TJSHttpClient *h, const char *why) {
     TJSHttpConnectReq *cr = h->dial;
-    if (!cr || h->completed || !tjs__lws_connect_failed(why) || cr->addrs.next >= cr->addrs.count) {
+    if (!cr || h->completed || !tjs__lws_connect_failed(why, cr->sent) || cr->addrs.next >= cr->addrs.count) {
         return false;
     }
-    lws_strncpy(cr->why, why, sizeof(cr->why));
+    lws_strncpy(cr->why, tjs__lws_connect_reason(why, cr->sent), sizeof(cr->why));
     lws_set_wsi_user(h->wsi, NULL);
     h->wsi = NULL;
     JSValue arg = JS_DupValue(h->ctx, h->this_val);
@@ -2363,7 +2383,21 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
       + '    void *dial;\n'
       + '} TJSHttpClient;\n\n'
       + 'static void tjs_httpclient_dial_free(JSRuntime *rt, TJSHttpClient *h);\n'
-      + 'static bool tjs_httpclient_redial_later(TJSHttpClient *h, const char *why);\n'],
+      + 'static bool tjs_httpclient_redial_later(TJSHttpClient *h, const char *why);\n'
+      + 'static void tjs_httpclient_mark_sent(TJSHttpClient *h);\n'
+      + 'static const char *tjs_httpclient_conn_reason(TJSHttpClient *h, const char *why);\n'],
+    // the attempt's request is about to be written (lws raises APPEND_HANDSHAKE_HEADER from
+    // lws_generate_client_handshake, just before lws_ssl_capable_write sends it): from here a close is not a failed connect
+    ['        case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {\n            unsigned char **p = (unsigned char **) in, *end = (*p) + len;\n',
+      '        case LWS_CALLBACK_CLIENT_APPEND_HANDSHAKE_HEADER: {\n'
+      + '            /* CLODE (connect-next-address): this attempt\'s request is written next; a close after it is not a failed connect */\n'
+      + '            tjs_httpclient_mark_sent(h);\n'
+      + '            unsigned char **p = (unsigned char **) in, *end = (*p) + len;\n'],
+    // the last address's failed connect, named as one (Linux's "closed before established" -> "conn fail: ...")
+    ['                    args[1] = JS_NewString(h->ctx, in ? (const char *) in : "Connection error");\n',
+      '                    /* CLODE (connect-next-address): a failed connect named as one (tjs__lws_connect_reason) */\n'
+      + '                    const char *why = tjs_httpclient_conn_reason(h, (const char *) in);\n'
+      + '                    args[1] = JS_NewString(h->ctx, why ? why : "Connection error");\n'],
     ['        js_free_rt(rt, h->proxy_headers);\n        js_free_rt(rt, h);\n',
       '        js_free_rt(rt, h->proxy_headers);\n        tjs_httpclient_dial_free(rt, h);\n        js_free_rt(rt, h);\n'],
     ['        case LWS_CALLBACK_CLOSED_CLIENT_HTTP:\n        case LWS_CALLBACK_CLIENT_CONNECTION_ERROR: {\n            tjs__lws_conn_unref(h->ctx);\n',

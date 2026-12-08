@@ -600,6 +600,11 @@ Still open:
 - **node-shim net.connect / tls.connect** are throwing stubs (no rows); wss is not among the rows.
 - **Linux and Windows rows** are unrecorded: the test skips win32 and skips wherever localhost does not resolve to both
   ::1 and 127.0.0.1; families are named by the host resolver's order so the darwin recording holds elsewhere.
+- **Linux's refused connect** (ci run 48003080581) reaches the client as lws's `closed before established`, not
+  `conn fail: ECONNREFUSED`: now a failed connect while the attempt has sent nothing (APPEND_HANDSHAKE_HEADER not yet
+  fired), reported `conn fail: closed before established`, which bun-shim answers ECONNREFUSED (2026-12-08;
+  test/connect-refused-wording.test.cjs pins it without Linux). Green on darwin; the Linux rows await CI. lws does not
+  say which errno Linux's connect() got, so an unreachable address answers ECONNREFUSED too.
 
 Measured: test/connect-family.test.cjs, 18 rows against test/fixtures/connect-family-native.json, darwin-arm64 (2026-11-24).
 
