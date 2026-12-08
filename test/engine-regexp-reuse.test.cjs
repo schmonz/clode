@@ -55,8 +55,11 @@ function timingProbe() {
   const text = 'Step 1 of 4: reading a file, as a [plain] note.';
   let re;
   const compile = [], same = [], matchAll = [], other = [];
-  for (let i = 0; i < 5; i++) compile.push(time(() => { re = new RegExp(source, 'giu'); }));
+  // Interleaved, one of each per round: a box whose load changes between a block of compiles and a block of clones
+  // skews their ratio (p90, 2026-12-08: compiles timed at 641 ms under a parallel build, the control at 262 ms once
+  // it eased), where four timings back to back see the same load.
   for (let i = 0; i < 5; i++) {
+    compile.push(time(() => { re = new RegExp(source, 'giu'); }));
     same.push(time(() => new RegExp(re, re.flags)));
     matchAll.push(time(() => { for (const m of text.matchAll(re)) void m; }));
     other.push(time(() => new RegExp(re, 'gimu')));
@@ -75,8 +78,8 @@ function timingProbe() {
 //                     0.28-0.30 ms (the exec itself); other flags 95.8-96.5 ms
 // A reuse costs at most 0.3% of a compile and a recompile about 100%, so the cut sits at 5%
 // for the reuse and 50% for the control: more than an order of magnitude of slack on the
-// reuse side, and both sides are timed in one process, back to back, so a loaded box slows
-// them together.
+// reuse side, and all four are timed in one process, interleaved round by round, so a loaded
+// box slows them together.
 const REUSE_MAX = 0.05;
 const RECOMPILE_MIN = 0.5;
 // Below this a compile is too fast to tell apart from timer noise; grow the pattern.
