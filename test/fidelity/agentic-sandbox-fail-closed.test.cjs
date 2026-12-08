@@ -77,7 +77,7 @@ const PRINT = ['-p', 'write the markers', '--allowedTools', 'Bash'];
 // run's base dir first (a value may be a function of { base, work }); `args` is argv, or a function of { base, work };
 // `script` the tool calls the mock answers with, in order (none by default: a caller that drives Bash names SCRIPT, so a
 // test that only judges whether native starts reaches no tool_use at all, and is no live tool check). -> { mock, markers, r, files } (files: base's entries after).
-async function runCase(bin, { source = 'off', sourceSettings = ON, args = PRINT, script = [], files = {}, cfgFiles = {} }) {
+async function runCase(bin, { source = 'off', sourceSettings = ON, args = PRINT, script = [], files = {}, cfgFiles = {}, envOver = {} }) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sbx-fail-closed-')));
   try {
     const work = path.join(base, 'work'), home = path.join(base, 'home'), cfg = path.join(home, '.claude'), tjsHome = path.join(base, 'tjs-home');
@@ -101,7 +101,7 @@ async function runCase(bin, { source = 'off', sourceSettings = ON, args = PRINT,
       const env = {};
       for (const [k, v] of Object.entries(process.env)) if (!/^(CLAUDE|ANTHROPIC)/.test(k)) env[k] = v;
       Object.assign(env, { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: cfg, TJS_HOME: tjsHome, SHELL: '/bin/bash',
-        ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'sk-ant-mock' });
+        ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'sk-ant-mock' }, envOver);
       // every turn writes a debug log (test/debug-log-gate.cjs). The built quaude's is READ here, by the absolute rules
       // (no native ran this case beside it), and a finding fails the test with its lines. A case that exits non-zero
       // having written no log stopped before any session (a startup refusal, an unusable --settings value: rc 1, the
@@ -217,6 +217,22 @@ function nativeWouldSandbox() {
   const m = v.match(/WSL(\d+)/i);
   if ((m && m[1] === '1') || (!m && v.toLowerCase().includes('microsoft'))) return false;
   return onPath('bwrap') && onPath('socat');
+}
+// A PATH that reaches every executable this one does EXCEPT `names`: one directory of symlinks, the first match of each
+// name winning as a PATH walk does. The bundle finds bubblewrap and socat by PATH (2.1.337: `uz("bwrap")` unless a
+// managed bwrapPath/socatPath overrides it), so on a Linux box that HAS both this is how it sees one that has not: the
+// D2 branch runs in linux-x64-pty, the one job with a built quaude, instead of in no job (until 2026-12-07).
+function pathWithout(names, dir) {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const d of String(process.env.PATH || '').split(path.delimiter)) {
+    let entries;
+    try { entries = fs.readdirSync(d); } catch { continue; }
+    for (const e of entries) {
+      if (names.includes(e)) continue;
+      try { fs.symlinkSync(path.join(d, e), path.join(dir, e)); } catch { /* an earlier dir's wins */ }
+    }
+  }
+  return dir;
 }
 // Native's own warning when it will not sandbox an enabled sandbox (the 2.1.283 carve, print mode).
 const NATIVE_WARNING = /Sandbox disabled: sandbox is enabled but dependencies are missing: .*\n\s*Commands will run WITHOUT sandboxing/;
@@ -340,7 +356,15 @@ test('native, started on the startup rows\' input without the sandbox named, run
 test('where native would not sandbox, quaude does as native does (D2): its warning, and every call runs', { skip: SKIP }, async (t) => {
   const q = builtQuaude();
   if (q.skip) { t.skip(q.skip); return; }
-  if (nativeWouldSandbox()) { t.skip('native would sandbox here: the D2 branch does not apply'); return; }
+  // On Linux the sandbox's dependencies are hidden from the turn's PATH when the host has them; elsewhere native
+  // sandboxes with what the OS always has (seatbelt on macOS), and nothing can be hidden.
+  let envOver = {};
+  if (nativeWouldSandbox()) {
+    if (process.platform !== 'linux') { t.skip('native would sandbox here: the D2 branch does not apply'); return; }
+    const farm = fs.mkdtempSync(path.join(os.tmpdir(), 'sbx-d2-path-'));
+    t.after(() => fs.rmSync(farm, { recursive: true, force: true }));
+    envOver = { PATH: pathWithout(['bwrap', 'socat'], path.join(farm, 'bin')) };
+  }
   // The cells: the sandbox-off turn, as in the first test. The enabled turn here is D2 (warn and run), which is not
   // the sandbox:on cell: that cell is the fail-closed branch.
   assertFailsOnMissingOutput(ran1, M1, ['print', 'shell:bash']);
@@ -348,7 +372,7 @@ test('where native would not sandbox, quaude does as native does (D2): its warni
   assertFailsOnMissingOutput(ran3, M3, ['print', 'shell:bash']);
   const findings = [];
   for (const c of ON_CASES) {
-    const { mock, markers, r } = await runCase(q.path, { script: SCRIPT, ...c });
+    const { mock, markers, r } = await runCase(q.path, { script: SCRIPT, ...c, envOver });
     const verdict = verdicts(mock);
     if (STARTUP_REFUSAL.test(r.stderr)) findings.push(`${c.name}: refused to START (native starts): rc ${r.status} ${r.stderr.slice(0, 300)}`);
     if (!NATIVE_WARNING.test(r.stderr)) findings.push(`${c.name}: no native sandbox warning: rc ${r.status} ${r.stderr.slice(0, 300)}`);

@@ -1659,7 +1659,8 @@ jobs:
       # (test/build-gates/tool-coverage-gates.test.cjs) on this engine: a built quaude, one turn per settings source.
       # The runner gets bubblewrap and socat, so native WOULD sandbox here and the fail-closed test (which holds the
       # cell's controls) runs; without them it skips, and the cells step below fails by name. The D2 test (where
-      # native would not sandbox, quaude warns and runs as native does, USER ruling D2) is the ONE skip accepted here.
+      # native would not sandbox, quaude warns and runs as native does, USER ruling D2) runs too: it hides bubblewrap
+      # and socat from its turns' PATH, which is where the bundle looks for them (2026-12-07; before, it skipped here).
       # quaude's refusal is its own (node-shim has no net.createServer), so for quaude bwrap need not work, only be present.
       # NATIVE's sandbox must work, though: the native first-call test runs its Bash inside bwrap + apply-seccomp, which
       # needs a (nested) unprivileged user namespace, and this Ubuntu 24.04 runner refuses one by default

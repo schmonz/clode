@@ -62,13 +62,6 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
-    name: 'platform-branch-not-reached',
-    kind: 'gap',
-    match: /^native would sandbox here/,
-    why: 'the row\'s branch applies only where native does not sandbox, and the one job that runs it does',
-    until: GAP_REVIEW,
-  },
-  {
     name: 'deferred',
     kind: 'gap',
     match: /^DEFERRED\b/,

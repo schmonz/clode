@@ -281,10 +281,8 @@ const FILES = {
   'test/build-gates/rg-regex-gates.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/build-gates/rg-types-gates.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/rg-spawn.test.cjs': { jobs: ['linux-x64-pty'] },
-  'test/fidelity/agentic-sandbox-fail-closed.test.cjs': { jobs: ['linux-x64-pty'], skips: {
-    'where native would not sandbox, quaude does as native does (D2): its warning, and every call runs':
-      'this runner has bubblewrap and socat, so native WOULD sandbox: the D2 branch does not apply (step comment)',
-  } },
+  // Both branches run here: the D2 row hides bubblewrap and socat from its turns' PATH (2026-12-07).
+  'test/fidelity/agentic-sandbox-fail-closed.test.cjs': { jobs: ['linux-x64-pty'] },
 };
 
 // EVERY FILE A DECLARED JOB RUNS IS JUDGED BY NAME (final review, M7). The node-shim oracles run a glob,
