@@ -1,0 +1,138 @@
+# WIN32-TIMEZONE-OFFSET: on Windows, getTimezoneOffset(time) is the zone's offset AT `time`, from TZ when it is set.
+#
+# WHY. QuickJS-ng's Windows branch asked GetTimeZoneInformation for the bias in force NOW and gave it to every date,
+# so a July time read in January (or the reverse) was an hour off, and it never read TZ. Native Bun and V8 answer
+# the zone's rules for each instant and honour TZ there. Windows CI 48207851039: under TZ=America/New_York fifteen
+# Date toLocale*String rows were four or five hours off native's (test/node-shim-intl.test.cjs).
+#
+# HOW. TZ set: ICU as Windows ships it (icu.dll, Windows 10 1903 and later, loaded from System32 by name), a
+# UCalendar for that zone (cached per thread, per TZ text), ZONE_OFFSET + DST_OFFSET at the instant. A zone ICU does
+# not know is its Etc/Unknown, offset 0, as V8's is. TZ unset, or no icu.dll: the system zone's own rules for the
+# instant's year (GetDynamicTimeZoneInformation + SystemTimeToTzSpecificLocalTimeEx). Either failing, or an instant
+# outside SYSTEMTIME's years, falls through to the old answer. POSIX is untouched.
+#
+# THE GATE. test/engine-timezone-offset.test.cjs: under TZ= five zones (DST both hemispheres, a half-hour zone, a
+# 30-minute DST, UTC), four instants (winter, summer, and 1999's older US rules), the engine's offset, local fields
+# and local-constructor round trip are host node ICU's for that zone at that instant, on every platform.
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -48214,10 +48214,119 @@
+ 
+ /* Date */
+ 
++#if defined(_WIN32)
++/* WIN32-TIMEZONE-OFFSET (spike/quickjs/patches/quickjs-ng-win32-timezone-offset.patch): the offset at `time`,
++   from TZ when it is set, as native Bun's and V8's are. GetTimeZoneInformation below is TODAY's bias, which every
++   date was given, and TZ was never read. */
++#if defined(_MSC_VER)
++#define TZ_THREAD_LOCAL __declspec(thread)
++#else
++#define TZ_THREAD_LOCAL __thread
++#endif
++/* ICU as Windows ships it (icu.dll, Windows 10 1903 and later): the C API, unversioned names. */
++typedef void *tz_ucal;
++typedef tz_ucal (*tz_ucal_open_fn)(const uint16_t *zone, int32_t len, const char *locale, int type, int *status);
++typedef void (*tz_ucal_close_fn)(tz_ucal cal);
++typedef void (*tz_ucal_setMillis_fn)(tz_ucal cal, double millis, int *status);
++typedef int32_t (*tz_ucal_get_fn)(tz_ucal cal, int field, int *status);
++
++static TZ_THREAD_LOCAL struct {
++    char zone[128];
++    tz_ucal cal;
++} tz_cache;
++
++static int tz_icu_offset(const char *zone, int64_t time, int *minutes)
++{
++    static INIT_ONCE once = INIT_ONCE_STATIC_INIT;
++    static tz_ucal_open_fn u_open;
++    static tz_ucal_close_fn u_close;
++    static tz_ucal_setMillis_fn u_set;
++    static tz_ucal_get_fn u_get;
++    BOOL pending;
++    int status = 0;
++    if (!InitOnceBeginInitialize(&once, 0, &pending, NULL))
++        return 0;
++    if (pending) {
++        HMODULE icu = LoadLibraryExW(L"icu.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
++        if (icu) {
++            u_open = (tz_ucal_open_fn)(void (*)(void))GetProcAddress(icu, "ucal_open");
++            u_close = (tz_ucal_close_fn)(void (*)(void))GetProcAddress(icu, "ucal_close");
++            u_set = (tz_ucal_setMillis_fn)(void (*)(void))GetProcAddress(icu, "ucal_setMillis");
++            u_get = (tz_ucal_get_fn)(void (*)(void))GetProcAddress(icu, "ucal_get");
++        }
++        InitOnceComplete(&once, 0, NULL);
++    }
++    if (!u_open || !u_close || !u_set || !u_get)
++        return 0;
++    if (tz_cache.cal == NULL || strcmp(tz_cache.zone, zone) != 0) {
++        uint16_t wz[128];
++        size_t n = strlen(zone);
++        if (n >= sizeof(tz_cache.zone))
++            return 0;
++        for (size_t i = 0; i < n; i++) {
++            if ((unsigned char)zone[i] > 0x7f)
++                return 0;
++            wz[i] = (unsigned char)zone[i];
++        }
++        if (tz_cache.cal) {
++            u_close(tz_cache.cal);
++            tz_cache.cal = NULL;
++        }
++        tz_cache.cal = u_open(wz, (int32_t)n, NULL, 0 /* UCAL_TRADITIONAL */, &status);
++        if (status > 0 || !tz_cache.cal) {
++            tz_cache.cal = NULL;
++            return 0;
++        }
++        memcpy(tz_cache.zone, zone, n + 1);
++    }
++    u_set(tz_cache.cal, (double)time, &status);
++    int32_t zo = u_get(tz_cache.cal, 15 /* UCAL_ZONE_OFFSET */, &status);
++    int32_t dst = u_get(tz_cache.cal, 16 /* UCAL_DST_OFFSET */, &status);
++    if (status > 0)
++        return 0;
++    *minutes = -(int)((zo + dst) / 60000);
++    return 1;
++}
++
++/* The system zone's offset AT `time`, not today's: Windows' own rules for that instant's year. */
++static int tz_system_offset(int64_t time, int *minutes)
++{
++    DYNAMIC_TIME_ZONE_INFORMATION dtzi;
++    SYSTEMTIME utc, local;
++    FILETIME fu, fl;
++    ULARGE_INTEGER u, l;
++    /* FILETIME counts 100 ns from 1601-01-01; SYSTEMTIME stops at year 30827 */
++    int64_t t = time + INT64_C(11644473600000);
++    if (t < 0 || t > INT64_C(910692730085477))
++        return 0;
++    u.QuadPart = (ULONGLONG)t * 10000;
++    fu.dwLowDateTime = u.LowPart;
++    fu.dwHighDateTime = u.HighPart;
++    if (GetDynamicTimeZoneInformation(&dtzi) == TIME_ZONE_ID_INVALID)
++        return 0;
++    if (!FileTimeToSystemTime(&fu, &utc) || !SystemTimeToTzSpecificLocalTimeEx(&dtzi, &utc, &local)
++        || !SystemTimeToFileTime(&local, &fl))
++        return 0;
++    l.LowPart = fl.dwLowDateTime;
++    l.HighPart = fl.dwHighDateTime;
++    *minutes = (int)(((int64_t)u.QuadPart - (int64_t)l.QuadPart) / INT64_C(600000000));
++    return 1;
++}
++
++#endif /* _WIN32 */
++
+ /* OS dependent. d = argv[0] is in ms from 1970. Return the difference
+    between UTC time and local time 'd' in minutes */
+ static int getTimezoneOffset(int64_t time) {
+ #if defined(_WIN32)
++    int m;
++    const char *tz = getenv("TZ");
++    /* TZ names a zone ICU knows (an unknown one is ICU's Etc/Unknown, UTC, as V8's is); without TZ, or without
++       icu.dll (before Windows 10 1903), the system zone's rules for that instant's year */
++    if (tz && *tz && tz_icu_offset(tz, time, &m))
++        return m;
++    if (tz_system_offset(time, &m))
++        return m;
+     DWORD r;
+     TIME_ZONE_INFORMATION t;
+     r = GetTimeZoneInformation(&t);
