@@ -1512,6 +1512,28 @@ function fdatasyncSync(fd) {
   NE().validatedFd(fd);
   if (_fdOps) FSS.fdatasync(fd);
 }
+// THE ASYNC DESCRIPTOR CALLS (txiki-async-fd-ops.patch): every ASYNC form of fsync, fdatasync, ftruncate, fchmod and
+// futime (FileHandle.sync/datasync/truncate/chmod/utimes; fs.fsync/fdatasync/ftruncate/fchmod/futimes; fs.promises'
+// fsync/fdatasync/futimes) runs through fdAsync, which is the engine's __tjs_fs_async call: libuv's with a callback,
+// on its threadpool, as node runs them. Those forms called the SYNC calls until then, so each held the event loop for
+// as long as the disk took (2.1.337 calls FileHandle.sync()/datasync() at ~21 sites; a loaded box saw axios's 5 s
+// bootstrap timeout fire). Arguments arrive checked. The rejection is the sync call's error, reshaped as node's
+// (asNodeError). An engine without __tjs_fs_async runs the sync call here, on this thread, as before: the one
+// sanctioned place an async form reaches a blocking descriptor call (test/node-shim-async-fs-nonblocking.test.cjs).
+const _FSA = globalThis.__tjs_fs_async;
+const FD_SYNC_FALLBACK = {
+  fsync: (fd) => { if (_fdOps) FSS.fsync(fd); },
+  fdatasync: (fd) => { if (_fdOps) FSS.fdatasync(fd); },
+  ftruncate: (fd, n) => { syncFdFloor('ftruncate', 'ftruncate'); FSS.ftruncate(fd, n); },
+  fchmod: (fd, m) => fchmodSync(fd, m),
+  futime: (fd, a, m) => { syncUtimeFloor('futime'); FSS.futime(fd, a, m); },
+};
+function fdAsync(op, ...args) {
+  if (_FSA && typeof _FSA[op] === 'function') {
+    return _FSA[op](...args).catch((e) => { throw NE().asNodeError(e, op, []); });
+  }
+  return new Promise((resolve) => resolve(FD_SYNC_FALLBACK[op](...args)));
+}
 
 const fsMod = {
   constants,
@@ -1659,7 +1681,7 @@ function makeFileHandle(fd, p) {
     // fchmod primitive exists; chmod the captured path (same inode). On an engine with the descriptor calls
     // (txiki-sync-fd-ops.patch) it is the fd's own fchmod, as node's is.
     async chmod(mode) {
-      if (_fdOps) { FSS.fchmod(fd, parseFileMode(mode, 'mode')); return; }
+      if (_fdOps) { await fdAsync('fchmod', fd, parseFileMode(mode, 'mode')); return; }
       chmodAsLibuv(p, mode);
     },
     // FileHandle.chown: 2.1.337's atomic write calls `handle.chown(uid, gid)` when the file it replaces is not owned
@@ -1670,7 +1692,12 @@ function makeFileHandle(fd, p) {
       if (typeof FSS.fchown === 'function') { FSS.fchown(fd, uid, gid); return; }
       await engineAsync('chown', [p], () => tjs.chown(p, uid, gid));
     },
-    async utimes(atime, mtime) { await engineAsync('utime', [p], () => tjs.utime(p, timeToMs(atime), timeToMs(mtime))); },
+    // FileHandle.utimes: the fd's own futime on the threadpool where the engine has it, as node's (syscall futime); an
+    // older engine sets the captured path's times.
+    async utimes(atime, mtime) {
+      if (_FSA) { await fdAsync('futime', fd, timeToMs(atime), timeToMs(mtime)); return; }
+      await engineAsync('utime', [p], () => tjs.utime(p, timeToMs(atime), timeToMs(mtime)));
+    },
     // FileHandle.truncate: the bundle truncates a FileHandle in file-restore /
     // edit paths (`await fh.truncate(0)` then rewrite). No fd-based ftruncate in
     // the sync-fs patch; tjs's async file handle HAS a real truncate, so open the
@@ -1679,11 +1706,11 @@ function makeFileHandle(fd, p) {
     // EINVAL ftruncate, where the path reopened 'r+' truncated it), and sync/datasync are its fsync/fdatasync
     // (they did nothing).
     async truncate(len = 0) {
-      if (_fdOps) { FSS.ftruncate(fd, ftruncateLen(len)); return; }
+      if (_fdOps) { await fdAsync('ftruncate', fd, ftruncateLen(len)); return; }
       const th = await engineAsync('open', [p], () => tjs.open(p, 'r+')); try { await th.truncate(len); } finally { await th.close(); }
     },
-    async sync() { if (_fdOps) FSS.fsync(fd); },
-    async datasync() { if (_fdOps) FSS.fdatasync(fd); },
+    async sync() { await fdAsync('fsync', fd); },
+    async datasync() { await fdAsync('fdatasync', fd); },
     // `await using fh = await fs.promises.open(...)` (bundle ≥2.1.204 Bash-tool
     // output readers) requires @@asyncDispose; without it the declaration throws
     // a code-less TypeError and every Bash result degrades to the persisted-file
@@ -1774,8 +1801,8 @@ const promises = {
   // FileHandle carries the fd plus the handful of methods the shape needs
   // (close/read/write/stat/appendFile) routed through the existing sync core.
   open: async (p, flags, mode) => makeFileHandle(openPath(p, flags ?? 'r', mode), p),
-  fsync: async (fd) => fsyncSync(fd),
-  fdatasync: async (fd) => fdatasyncSync(fd),
+  fsync: async (fd) => { NE().validatedFd(fd); await fdAsync('fsync', fd); },
+  fdatasync: async (fd) => { NE().validatedFd(fd); await fdAsync('fdatasync', fd); },
   rm: async (p, opts, entry = 'fs.promises.rm') => {
     refuseOptions(entry, opts);
     const { n, delay } = rmRetries(opts);
@@ -1819,10 +1846,10 @@ for (const name of ['readFile', 'writeFile', 'stat', 'lstat', 'fstat', 'access',
 }
 // node's callback descriptor calls (fchmod, ftruncate, fsync, fdatasync; measured, node 24.22.3): the arguments, the
 // callback and the fd are checked and a bad one THROWN, in node's order; the call's own error goes to the callback.
-function settleFd(cb, run) {
-  let err = null;
-  try { run(); } catch (e) { err = e; }
-  queueMicrotask(() => cb(err));
+// The call runs on the threadpool (fdAsync); the callback is called outside the promise, so what it throws is an
+// uncaught exception, as in node.
+function settleFd(cb, promise) {
+  promise.then(() => queueMicrotask(() => cb(null)), (e) => queueMicrotask(() => cb(e)));
 }
 function needCb(cb) {
   if (typeof cb !== 'function') throw NE().invalidArgType('The "cb" argument must be of type function', cb);
@@ -1831,24 +1858,24 @@ fsMod.fchmod = function fchmod(fd, mode, cb) {
   const m = parseFileMode(mode, 'mode');
   needCb(cb);
   NE().validatedFd(fd);
-  settleFd(cb, () => fchmodSync(fd, m));
+  settleFd(cb, fdAsync('fchmod', fd, m));
 };
 fsMod.ftruncate = function ftruncate(fd, len, cb) {
   if (typeof len === 'function') { cb = len; len = 0; }
   const n = ftruncateLen(len);
   needCb(cb);
   NE().validatedFd(fd);
-  settleFd(cb, () => ftruncateSync(fd, n));
+  settleFd(cb, fdAsync('ftruncate', fd, n));
 };
 fsMod.fsync = function fsync(fd, cb) {
   needCb(cb);
   NE().validatedFd(fd);
-  settleFd(cb, () => fsyncSync(fd));
+  settleFd(cb, fdAsync('fsync', fd));
 };
 fsMod.fdatasync = function fdatasync(fd, cb) {
   needCb(cb);
   NE().validatedFd(fd);
-  settleFd(cb, () => fdatasyncSync(fd));
+  settleFd(cb, fdAsync('fdatasync', fd));
 };
 // node's callback copyFile checks its mode in the binding call, once the callback is there: a bad mode is THROWN,
 // never handed to the callback (measured, node 24.22.3).
@@ -1920,8 +1947,8 @@ fsMod.read = function read(fd, buffer, offset, length, position, cb) {
   try { const n = readSync(fd, buffer, offset, length, position); cb(null, n, buffer); }
   catch (e) { cb(e); }
 };
-// fs.futimes(fd, atime, mtime, cb) and fs.promises' futimes: futimesSync's (the engine's sync futime).
-promises.futimes = async (fd, atime, mtime) => futimesSync(fd, atime, mtime);
+// fs.futimes(fd, atime, mtime, cb) and fs.promises' futimes: the engine's futime on the threadpool (fdAsync).
+promises.futimes = async (fd, atime, mtime) => { await fdAsync('futime', fd, timeToMs(atime), timeToMs(mtime)); };
 fsMod.futimes = cbWrap(promises.futimes);
 // fs.open(path[, flags[, mode]], cb): the mode reaches openSync. Until 2026-11-21 it was dropped, so
 // `fs.open(p, O_WRONLY|O_APPEND|O_CREAT, 0o600, cb)` (2.1.330 calls it so) created the file 0644 where node

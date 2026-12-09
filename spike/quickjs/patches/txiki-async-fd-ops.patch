@@ -1,0 +1,142 @@
+# ASYNC-FD-OPS: globalThis.__tjs_fs_async.fsync(fd), .fdatasync(fd), .ftruncate(fd, len), .fchmod(fd, mode) and
+# .futime(fd, atimeMs, mtimeMs), each a Promise: uv_fs_fsync, uv_fs_fdatasync, uv_fs_ftruncate, uv_fs_fchmod and
+# uv_fs_futime WITH a callback, so on libuv's threadpool, as node runs them for its async forms.
+#
+# WHY. txiki-sync-fd-ops.patch gave the sync binding these calls, and node-shim's async forms (FileHandle.sync,
+# datasync, truncate, chmod, utimes; fs.fsync/fdatasync/ftruncate/fchmod/futimes and their promises) called the sync
+# ones, so each held the event loop for as long as the disk took. An fsync is ~5 ms on a quiet box and far more under
+# IO load; 2.1.337 calls FileHandle.sync()/datasync() at ~21 sites, and on a loaded box a full suite saw
+# `[Bootstrap] fetch failed: AxiosError: timeout of 5000ms exceeded` for the first time in ~25 runs. Node never blocks
+# its loop on these, so this engine now does not either.
+#
+# A failure rejects with exactly the error the sync call throws (throw_uv), so node-shim reshapes both alike. The
+# request is heap-held until its callback settles the promise, as mod_fs.c's FileHandle methods do (uv__fs_req_cb);
+# a pending request keeps the loop alive. mod_fs_sync.c: after sync-fd-ops, the last patch that touched it, generated
+# against the fully patched file. test/sync-fs-one-implementation.test.cjs holds each to its libuv call, and
+# test/node-shim-async-fs-nonblocking.test.cjs refuses an async form in node-shim that calls a blocking sync one.
+#
+diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
+--- a/src/mod_fs_sync.c
++++ b/src/mod_fs_sync.c
+@@ -706,12 +706,121 @@
+     JS_CFUNC_DEF("fsync", 1, js_fss_fsync),
+     JS_CFUNC_DEF("fdatasync", 1, js_fss_fdatasync),
+ };
++
++/* ASYNC-FD-OPS: fsync, fdatasync, ftruncate, fchmod and futime on a descriptor through libuv WITH a callback, so on
++ * libuv's threadpool, each answering a Promise: the calls node's FileHandle.sync/datasync/truncate/chmod/utimes,
++ * fs.fsync/fdatasync/ftruncate/fchmod/futimes and their promises make, none of which blocks node's event loop. The
++ * sync forms above ran on this thread; node-shim's async forms called them, so each held the loop for as long as the
++ * disk took (an fsync is ~5 ms on a quiet box and far more under IO load, where 2.1.337's FileHandle.sync() sites
++ * starved its timers). Exposed as the global `__tjs_fs_async`. A failure rejects with the error the sync call throws
++ * (throw_uv: errno, code, syscall, "CODE, op ''"), so node-shim reshapes both alike. As mod_fs.c's FileHandle
++ * methods do (uv__fs_req_cb), the request is heap-held until its callback settles the promise. */
++typedef struct {
++    uv_fs_t req;
++    JSContext *ctx;
++    TJSPromise result;
++    const char *op;
++} FssAsyncReq;
++
++/* The error throw_uv would throw for R, as a value. */
++static JSValue fss_uv_error(JSContext *ctx, int r, const char *op) {
++    throw_uv(ctx, r, op, NULL);
++    return JS_GetException(ctx);
++}
++
++static void fss_async_cb(uv_fs_t *req) {
++    FssAsyncReq *ar = req->data;
++    JSContext *ctx = ar->ctx;
++    int r = (int) req->result;
++    JSValue arg = r < 0 ? fss_uv_error(ctx, r, ar->op) : JS_UNDEFINED;
++    uv_fs_req_cleanup(req);
++    TJS_SettlePromise(ctx, &ar->result, r < 0, arg);
++    js_free(ctx, ar);
++}
+ 
++/* After the uv_fs_ call R: the promise its callback settles, or (the call refused the request outright) one
++ * already rejected. */
++static JSValue fss_async_start(JSContext *ctx, FssAsyncReq *ar, int r) {
++    ar->ctx = ctx;
++    ar->req.data = ar;
++    JSValue p = TJS_InitPromise(ctx, &ar->result);
++    if (r < 0) {
++        TJS_SettlePromise(ctx, &ar->result, true, fss_uv_error(ctx, r, ar->op));
++        js_free(ctx, ar);
++    }
++    return p;
++}
++
++static FssAsyncReq *fss_async_new(JSContext *ctx, const char *op) {
++    FssAsyncReq *ar = js_mallocz(ctx, sizeof(*ar));
++    if (ar) ar->op = op;
++    return ar;
++}
++
++static JSValue js_fssa_fsync(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int fd;
++    if (JS_ToInt32(ctx, &fd, argv[0])) return JS_EXCEPTION;
++    FssAsyncReq *ar = fss_async_new(ctx, "fsync");
++    if (!ar) return JS_EXCEPTION;
++    int r = uv_fs_fsync(tjs_get_loop(ctx), &ar->req, (uv_file) fd, fss_async_cb);
++    return fss_async_start(ctx, ar, r);
++}
++
++static JSValue js_fssa_fdatasync(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int fd;
++    if (JS_ToInt32(ctx, &fd, argv[0])) return JS_EXCEPTION;
++    FssAsyncReq *ar = fss_async_new(ctx, "fdatasync");
++    if (!ar) return JS_EXCEPTION;
++    int r = uv_fs_fdatasync(tjs_get_loop(ctx), &ar->req, (uv_file) fd, fss_async_cb);
++    return fss_async_start(ctx, ar, r);
++}
++
++static JSValue js_fssa_ftruncate(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int fd; int64_t len;
++    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToInt64(ctx, &len, argv[1])) return JS_EXCEPTION;
++    FssAsyncReq *ar = fss_async_new(ctx, "ftruncate");
++    if (!ar) return JS_EXCEPTION;
++    int r = uv_fs_ftruncate(tjs_get_loop(ctx), &ar->req, (uv_file) fd, len, fss_async_cb);
++    return fss_async_start(ctx, ar, r);
++}
++
++static JSValue js_fssa_fchmod(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int fd; int32_t mode;
++    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToInt32(ctx, &mode, argv[1])) return JS_EXCEPTION;
++    FssAsyncReq *ar = fss_async_new(ctx, "fchmod");
++    if (!ar) return JS_EXCEPTION;
++    int r = uv_fs_fchmod(tjs_get_loop(ctx), &ar->req, (uv_file) fd, mode, fss_async_cb);
++    return fss_async_start(ctx, ar, r);
++}
++
++/* futime(fd, atimeMs, mtimeMs): milliseconds, as the sync futime takes them. */
++static JSValue js_fssa_futime(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int32_t fd;
++    double atime, mtime;
++    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToFloat64(ctx, &atime, argv[1]) || JS_ToFloat64(ctx, &mtime, argv[2]))
++        return JS_EXCEPTION;
++    FssAsyncReq *ar = fss_async_new(ctx, "futime");
++    if (!ar) return JS_EXCEPTION;
++    int r = uv_fs_futime(tjs_get_loop(ctx), &ar->req, (uv_file) fd, atime / 1000, mtime / 1000, fss_async_cb);
++    return fss_async_start(ctx, ar, r);
++}
++
++static const JSCFunctionListEntry fssa_funcs[] = {
++    JS_CFUNC_DEF("fsync", 1, js_fssa_fsync),
++    JS_CFUNC_DEF("fdatasync", 1, js_fssa_fdatasync),
++    JS_CFUNC_DEF("ftruncate", 2, js_fssa_ftruncate),
++    JS_CFUNC_DEF("fchmod", 2, js_fssa_fchmod),
++    JS_CFUNC_DEF("futime", 3, js_fssa_futime),
++};
++
+ void tjs__mod_fs_sync_init(JSContext *ctx, JSValue ns) {
+     (void)ns;
+     JSValue global = JS_GetGlobalObject(ctx);
+     JSValue obj = JS_NewObject(ctx);
+     JS_SetPropertyFunctionList(ctx, obj, fss_funcs, countof(fss_funcs));
+     JS_DefinePropertyValueStr(ctx, global, "__tjs_fs_sync", obj, JS_PROP_C_W_E);
++    JSValue aobj = JS_NewObject(ctx);
++    JS_SetPropertyFunctionList(ctx, aobj, fssa_funcs, countof(fssa_funcs));
++    JS_DefinePropertyValueStr(ctx, global, "__tjs_fs_async", aobj, JS_PROP_C_W_E);
+     JS_FreeValue(ctx, global);
+ }

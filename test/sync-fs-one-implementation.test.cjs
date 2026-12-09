@@ -61,6 +61,9 @@ const EXPECT_CALL = {
   js_fss_copyfile: 'uv_fs_copyfile', js_fss_mkdtemp: 'uv_fs_mkdtemp',
   js_fss_ftruncate: 'uv_fs_ftruncate', js_fss_fchmod: 'uv_fs_fchmod', js_fss_fsync: 'uv_fs_fsync',
   js_fss_fdatasync: 'uv_fs_fdatasync',
+  // __tjs_fs_async (txiki-async-fd-ops.patch): the same calls with a callback, on libuv's threadpool
+  js_fssa_fsync: 'uv_fs_fsync', js_fssa_fdatasync: 'uv_fs_fdatasync', js_fssa_ftruncate: 'uv_fs_ftruncate',
+  js_fssa_fchmod: 'uv_fs_fchmod', js_fssa_futime: 'uv_fs_futime',
 };
 
 const PLATFORM = /\b(_WIN32|_WIN64|_MSC_VER|__MINGW32__|__MINGW64__|__CYGWIN__|__APPLE__|__MACH__|__linux__|__unix__|__NetBSD__|__FreeBSD__|__OpenBSD__|__DragonFly__|__HAIKU__|__sun|__COSMOPOLITAN__)\b/;
@@ -171,11 +174,12 @@ function scan({ source }) {
 
 guardTests(defineGuard({
   name: 'sync-fs-one-implementation',
-  // the table, 32 exported functions and 5 helpers (throw_errno_as, throw_uv, fss_stat_result, fss_uv_done,
-  // fss_readdir_dir_order) each scanned, 31 of them with an EXPECT_CALL (2026-12-08: copyfile and mkdtemp joined,
-  // txiki-sync-copyfile-mkdtemp.patch, then ftruncate, fchmod, fsync and fdatasync, txiki-sync-fd-ops.patch); a
+  // the tables, 37 exported functions and 9 helpers (throw_errno_as, throw_uv, fss_stat_result, fss_uv_done,
+  // fss_readdir_dir_order, fss_uv_error, fss_async_cb, fss_async_start, fss_async_new) each scanned, 36 of them with an
+  // EXPECT_CALL (2026-12-08: copyfile and mkdtemp joined, txiki-sync-copyfile-mkdtemp.patch, then ftruncate, fchmod,
+  // fsync and fdatasync, txiki-sync-fd-ops.patch, then their async twins and futime's, txiki-async-fd-ops.patch); a
   // function dropped from the table lowers this and must be lowered here on purpose
-  floor: 1 + 37 + 31,
+  floor: 1 + 46 + 36,
   read: () => ({ source: finalSource().source }),
   scan,
   // mod_fs_sync.c's CRT calls as txiki-sync-fs.patch and txiki-sync-open-excl.patch left them (abridged), the ones
@@ -270,8 +274,8 @@ test('the rebuild of mod_fs_sync.c starts at txiki-sync-fs.patch, moves the rest
   const { patches } = finalSource();
   assert.strictEqual(patches[0], 'txiki-sync-fs.patch', 'the patch that creates the file comes first');
   assert.ok(patches.includes('txiki-sync-links.patch'), 'txiki-sync-links.patch (realpath, readlink, symlink) touches the file');
-  assert.deepStrictEqual(patches.slice(-3), ['txiki-sync-fs-libuv.patch', 'txiki-sync-copyfile-mkdtemp.patch', 'txiki-sync-fd-ops.patch'],
-    'txiki-sync-fs-libuv.patch moves the rest to libuv; copyfile/mkdtemp, then the fd calls, are the last to touch it');
+  assert.deepStrictEqual(patches.slice(-4), ['txiki-sync-fs-libuv.patch', 'txiki-sync-copyfile-mkdtemp.patch', 'txiki-sync-fd-ops.patch', 'txiki-async-fd-ops.patch'],
+    'txiki-sync-fs-libuv.patch moves the rest to libuv; copyfile/mkdtemp, the fd calls, then their async twins are the last to touch it');
 });
 
 test('a macro instantiation is scanned with its call substituted, so a CRT call passed as a macro argument is caught', () => {
