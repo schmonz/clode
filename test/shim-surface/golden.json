@@ -6,7 +6,7 @@
     "Measured against the EXTRACTED cli.cjs (~21MB), never the 255MB Bun binary."
   ],
   "_measured_against_bundle": "2.1.337",
-  "_measured_on": "2026-12-07",
+  "_measured_on": "2026-12-09",
   "layer1_bun_props_missing": [
     "Bun.Image",
     "Bun.Archive",
@@ -38,13 +38,11 @@
     "process.dlopen",
     "crypto.createPublicKey",
     "crypto.verify",
-    "fs.ftruncateSync",
     "crypto.sign",
     "fs.exists",
     "crypto.createCipheriv",
     "crypto.createDecipheriv",
     "crypto.generateKeyPairSync",
-    "fs.fchmod",
     "crypto.KeyObject",
     "crypto.scrypt",
     "crypto.scryptSync",
@@ -119,7 +117,8 @@
     "_host_deltas.win32.process.getgid": "Node on Windows has no process.getgid (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857).",
     "_host_deltas.win32.process.geteuid": "Node on Windows has no process.geteuid (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857).",
     "_host_deltas.win32.process.getegid": "Node on Windows has no process.getegid (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857).",
-    "_host_deltas.win32.process.getgroups": "Node on Windows has no process.getgroups (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857)."
+    "_host_deltas.win32.process.getgroups": "Node on Windows has no process.getgroups (POSIX-only), so a Windows host's layer 2 (what node has and we do not) cannot list it; the win32 carve still reaches it, guarded as on every platform (measured 2026-12-08, ci 47978115857).",
+    "fs.ftruncateSync / fs.fchmod": "GONE 2026-12-08: node-shim provides both, on the engine's libuv descriptor calls (txiki-sync-fd-ops.patch: ftruncateSync and the callback fchmod, with node's argument checks and errors; the callback forms run on the threadpool through txiki-async-fd-ops.patch). test/node-shim-fs-fd-ops.test.cjs judges them against host node. Regenerated with UPDATE_GOLDEN=1 against the darwin-arm64 2.1.337 carve; nothing else moved."
   },
   "_carve_deltas": {
     "win32": {
