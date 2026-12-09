@@ -15,3 +15,4 @@ updater.installSpawnTripwire();
 // Every test process: a child handed a CONSTRUCTED env that names no temp dir still writes under the run's root
 // (test/temp-scope.cjs).
 require('./temp-scope.cjs').installTempScope();
+require('./temp-scope.cjs').installPtyScope();

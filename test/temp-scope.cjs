@@ -53,4 +53,39 @@ function installTempScope(cp = require('node:child_process'), parent = process.e
   return cp;
 }
 
-module.exports = { ROOT_ENV, scopeEnv, installTempScope };
+// A pseudo-terminal child is not a child_process one: node-pty's spawn(file, args, options) took the sandbox's
+// constructed env as it stood, and the theme-picker rows (test/quaude-build.test.cjs, native Claude Code in a pty over
+// e2e.cjs's sandbox env) made /tmp/claude-1001 (ci 48194213645: the leak line's time, 00:39:24.8, inside the
+// xterm-color row). wrapPty applies scopeEnv to its options.env; installPtyScope wraps every node-pty a test process
+// loads, from wherever it loads it (five sites: tty-helper, tui-screen, tool-driver, harness-preflight, and the
+// probe scripts), by its resolved file.
+function wrapPty(pty, parent = process.env) {
+  if (!pty || typeof pty.spawn !== 'function' || pty[WRAPPED]) return pty;
+  const orig = pty.spawn;
+  const spawn = function tempScope(file, args, options) {
+    const o = options && typeof options === 'object' && options.env ? { ...options, env: scopeEnv(options.env, parent) } : options;
+    return orig.call(this, file, args, o);
+  };
+  try { pty.spawn = spawn; } catch { return pty; }
+  if (pty.spawn !== spawn) return pty;   // a frozen export: left as it is
+  Object.defineProperty(pty, WRAPPED, { value: true });
+  return pty;
+}
+const isNodePty = (file) => /[\\/]node-pty[\\/]lib[\\/]index\.js$/.test(String(file));
+function installPtyScope(Module = require('node:module'), parent = process.env) {
+  if (Module[WRAPPED]) return Module;
+  const load = Module._load;
+  Module._load = function tempScopeLoad(request, ...rest) {
+    const m = load.call(this, request, ...rest);
+    if (/node-pty/.test(String(request))) {
+      let file = null;
+      try { file = Module._resolveFilename(request, ...rest.slice(0, 1)); } catch { /* an unresolvable request threw above */ }
+      if (isNodePty(file)) wrapPty(m, parent);
+    }
+    return m;
+  };
+  Object.defineProperty(Module, WRAPPED, { value: true });
+  return Module;
+}
+
+module.exports = { ROOT_ENV, scopeEnv, installTempScope, wrapPty, installPtyScope, isNodePty };
