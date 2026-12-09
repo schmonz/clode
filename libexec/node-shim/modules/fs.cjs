@@ -490,7 +490,10 @@ function openPathCore(p, flags, mode, of, has, creat, excl, rw) {
   const createBase = has(O.O_APPEND) ? 'a' : rw === O.O_RDWR ? 'w+' : rw === O.O_RDONLY ? 'r' : 'w';
   let pre = null;
   try { pre = FSS.lstat(p); } catch { /* absent, or the open below says why */ }
-  if (creat && !pre) {
+  // On Windows an exclusive create is the kernel's answer whatever is at the path: CreateFile CREATE_NEW follows a
+  // link, so a link to a file is EEXIST and a dangling one is created through, as node's 'wx' is there (Windows CI
+  // 48207851039: node 'opened' where this said EEXIST from the lstat above). POSIX keeps the lstat: O_EXCL never follows.
+  if (creat && (!pre || (_isWin && excl))) {
     try {
       const fd = _isWin ? createExclusiveWin(p, createBase, mode, nb) : createExclusive(p, createBase, mode);
       if (fd !== null) return directoryCheck(fd, p, has);

@@ -164,6 +164,19 @@ function skipUnlessTjs(t) {
 // `marker` (JSON). The directory differs per run, so every spelling of it in the answer (as given, real, and Windows'
 // \\?\ namespaced form, each as JSON writes it) reads `<cwd>`; node on Windows names a relative path absolute in its
 // errors, and two runs' answers never compared equal there (ci 48207851039: copyFile, link, cpSync rows).
+// The mode host node reports (octal string) for a file it chmods to `mode` on this platform: node is the oracle, so a
+// row expecting a mode expects this, never a POSIX literal. Windows keeps only the write bit (0o600 reads '666'; ci
+// 48207851039: fchmodSync, MODE WINDOW and the fs batch rows expected '600' where node itself answers '666').
+function hostMode(mode) {
+  const d = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'host-mode-'));
+  try {
+    const f = path.join(d, 'f');
+    fs.writeFileSync(f, '');
+    fs.chmodSync(f, mode);
+    return (fs.statSync(f).mode & 0o777).toString(8);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+}
+
 function runFixture(root, marker, cmd, argv) {
   const cwd = fs.mkdtempSync(path.join(root, 'run-'));
   const r = spawnSync(cmd, argv, { cwd, encoding: 'utf8', timeout: 60000 });
@@ -182,4 +195,4 @@ function cwdAsToken(json, cwd, { P = path, real = fs.realpathSync.native } = {})
   return json;
 }
 
-module.exports = { tjsPath, runLoader, resolveBin, binLiteral, skipUnlessTjs, isApeFile, wantsTrampoline, engineSpawn, runFixture, cwdAsToken, REPO, LOADER };
+module.exports = { tjsPath, runLoader, resolveBin, binLiteral, skipUnlessTjs, isApeFile, wantsTrampoline, engineSpawn, runFixture, cwdAsToken, hostMode, REPO, LOADER };

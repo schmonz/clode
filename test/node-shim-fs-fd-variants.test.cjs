@@ -12,7 +12,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, hostMode } = require('./node-shim-helper.cjs');
 
 function writeProg(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-fd-variants-'));
@@ -36,7 +36,7 @@ test('fs.fchmodSync changes mode via an fd, like chmodSync by path', (t) => {
   `);
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { mode: '600' });
+  assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { mode: hostMode(0o600) });
 });
 
 test('fs.fchmodSync on an unrecorded/bad fd fails loud, not silently', (t) => {

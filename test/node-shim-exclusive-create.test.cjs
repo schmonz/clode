@@ -87,7 +87,7 @@ const [dir, n] = process.argv.slice(2);
 
 const WATCHER = `
 const fs = require('fs'), path = require('path');
-const [dir] = process.argv.slice(2);
+const [dir, want] = process.argv.slice(2);
 const bad = new Map();
 let looks = 0;
 while (!fs.existsSync(path.join(dir, '.done'))) {
@@ -98,7 +98,7 @@ while (!fs.existsSync(path.join(dir, '.done'))) {
     let st;
     try { st = fs.lstatSync(path.join(dir, n)); } catch { continue; }
     looks++;
-    if (st.isFile() && (st.mode & 0o777) !== 0o600) bad.set(n, (st.mode & 0o777).toString(8));
+    if (st.isFile() && (st.mode & 0o777).toString(8) !== want) bad.set(n, (st.mode & 0o777).toString(8));
   }
 }
 console.log(JSON.stringify({ looks, bad: [...bad].slice(0, 20), badCount: bad.size }));
@@ -144,15 +144,15 @@ test('MODE WINDOW: an O_EXCL 0600 create is never seen at another mode', { timeo
     const work = path.join(dir, 'w');
     fs.mkdirSync(work);
     const M = 1500;
-    const [c, w] = await withUmask(0o022, () => Promise.all([runTjs(creator, [work, String(M)]), runNode(watcher, [work])]));
+    const [c, w] = await withUmask(0o022, () => Promise.all([runTjs(creator, [work, String(M)]), runNode(watcher, [work, helper.hostMode(0o600)])]));
     assert.strictEqual(c.code, 0, c.out);
     assert.strictEqual(w.code, 0, w.out);
     const seen = JSON.parse(w.out.trim().split('\n').pop());
-    t.diagnostic(`${M} creates, ${seen.looks} looks by the watcher, ${seen.badCount} files seen at a mode other than 600: ${JSON.stringify(seen.bad)}`);
+    t.diagnostic(`${M} creates, ${seen.looks} looks by the watcher, ${seen.badCount} files seen at a mode other than node's for 0600: ${JSON.stringify(seen.bad)}`);
     assert.ok(seen.looks > 0, 'the watcher saw files (it raced the creator)');
     assert.strictEqual(seen.badCount, 0, `a 0600 file was visible at another mode: ${JSON.stringify(seen.bad)}`);
     const modes = new Set(fs.readdirSync(work).filter((n) => n.startsWith('f-')).map((n) => (fs.statSync(path.join(work, n)).mode & 0o777).toString(8)));
-    assert.deepStrictEqual([...modes], ['600']);
+    assert.deepStrictEqual([...modes], [helper.hostMode(0o600)]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -177,8 +177,11 @@ console.log(JSON.stringify(out));`);
     const n = await runNode(script, [dir]);
     assert.strictEqual(r.code, 0, r.out);
     assert.deepStrictEqual(JSON.parse(r.out.trim()), JSON.parse(n.out.trim()), 'quaude answers as node');
-    assert.deepStrictEqual(JSON.parse(r.out.trim()), { wx: 'EEXIST', excl: 'EEXIST', nofollow: 'ELOOP', danglingwx: 'EEXIST' });
     assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'precious\n');
+    // POSIX's O_EXCL never follows a link and Windows has no O_NOFOLLOW; there CreateFile CREATE_NEW creates through a
+    // dangling link, as node does (Windows CI 48207851039), so the literal answer is POSIX's alone
+    if (process.platform === 'win32') return;
+    assert.deepStrictEqual(JSON.parse(r.out.trim()), { wx: 'EEXIST', excl: 'EEXIST', nofollow: 'ELOOP', danglingwx: 'EEXIST' });
     assert.ok(!fs.existsSync(path.join(dir, 'nowhere')), 'a dangling link was not created through');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

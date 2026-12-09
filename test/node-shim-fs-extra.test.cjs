@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, hostMode } = require('./node-shim-helper.cjs');
 
 const PROG = `
 const fs = require('node:fs');
@@ -73,7 +73,7 @@ test('fs batch methods: append/writeSync/write/read/symlink/chmod/link/rmSync/mk
   const expected = JSON.stringify([
     ['mkdtemp', true, true], ['append', 'hello world'], ['writeSync', 5, 'HELLO world'],
     ['write-cb', 1, 'HELLO world!'], ['read-cb', 5, 'HELLO'], ['symlink', true],
-    ['chmod', '600'], ['hardlink', true], ['appendFileCb', true], ['mkdtemp-promise', true],
+    ['chmod', hostMode(0o600)], ['hardlink', true], ['appendFileCb', true], ['mkdtemp-promise', true],
     ['rmSync', false],
   ]);
   assert.strictEqual(nodeOut, expected, `host node output drifted:\n${nodeOut}`);

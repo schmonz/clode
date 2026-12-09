@@ -258,3 +258,21 @@ test('win32: cpSync of a directory without recursive names the source namespaced
       && e.message === 'Recursive option not enabled, cannot copy a directory: \\\\?\\D:\\a\\work\\s\\', src);
   }
 });
+
+// An exclusive create on win32 is the kernel's answer whatever lstat finds: CreateFile CREATE_NEW creates through a
+// dangling link, so the shim asks the engine's 'x' open rather than refusing from its own lstat (Windows CI
+// 48207851039: node 'opened' a dangling link with 'wx' where the shim said EEXIST).
+test('win32: an exclusive create at a link asks the kernel, as node does', () => {
+  const opened = [];
+  const link = { mode: 0o120777, isSymbolicLink: () => true };
+  const shim = win32Shim({
+    openFlags: 'rwax+n',
+    lstat: (p) => { if (/dangling$/.test(p)) return link; throw winErr('ENOENT', 'lstat', p); },
+    stat: (p) => { throw winErr('ENOENT', 'stat', p); },
+    open: (p, f) => { opened.push(f); return 7; },
+    fstat: () => ({ mode: 0o100666 }),
+    close: () => {},
+  });
+  assert.strictEqual(shim.openSync('dangling', 'wx'), 7);
+  assert.deepStrictEqual(opened, ['wx']);
+});
