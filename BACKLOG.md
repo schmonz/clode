@@ -1214,8 +1214,11 @@ shapes cut to the driver's argument count.
 - DIFF-OS-MEMORY-RELEASE: `os.totalmem()` and `os.freemem()` answer 0 (`os.release()`/`os.version()` answer from uname since 25b1727f).
 - DIFF-NET-SERVER: `net.createServer` throws (the named stub; the sandbox entries below).
 - DIFF-ISATTY-DEVNULL: `tty.isatty(0)` is true when fd 0 is /dev/null.
-- DIFF-UTIL-FORMAT: `util.format("%%")` answers "%" (node "%%" with no arguments). (`util.inspect("a")` answering a
-  for 'a' is fixed: util.inspect is now its own entry, which also stopped throwing when given options.)
+- DIFF-UTIL-FORMAT: `util.inspect` is a home-grown approximation, not node's: an object node breaks over lines past
+  breakLength (7 short keys at 80) prints on one. The route is path.cjs's: port node's lib/internal/util/inspect.js
+  and hold it to host node with a corpus. (`util.format("%%")` FIXED 2026-12-08: a lone format string is returned
+  as it is; `util.inspect("a")` answering a for 'a' is fixed: util.inspect is now its own entry, which also stopped
+  throwing when given options.)
 - DIFF-BUFFER-ENGINE-LIMITS: `buffer.constants.MAX_LENGTH` and `MAX_STRING_LENGTH` are QuickJS-ng's own limits
   (INT32_MAX, 2**30-1), on purpose: node's numbers (2**53-1, 2**29-24) and native's (2**32, 2**31-1) promise a buffer
   or string this engine refuses (libexec/node-shim/modules/buffer.cjs; test/node-shim-buffer-isascii.test.cjs).

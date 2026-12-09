@@ -17,6 +17,9 @@ function tryStringify(a) {
 }
 function format(fmt, ...args) {
   if (typeof fmt !== 'string') return [fmt, ...args].map(inspect1).join(' ');
+  // A format string with nothing to format is returned as it is, '%%' included (node's formatWithOptionsInternal
+  // answers a lone string directly: format('%%') is '%%', format('%%', 1) is '% 1'; DIFF-UTIL-FORMAT).
+  if (args.length === 0) return fmt;
   let i = 0;
   let out = fmt.replace(/%[sdjifoOc%]/g, (m) => {
     if (m === '%%') return '%';

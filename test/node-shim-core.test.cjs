@@ -22,6 +22,7 @@ let threw = false;
 try { e.emit('error', new Error('boom')); } catch (err) { threw = err.message === 'boom'; }
 out.push(threw);
 out.push(util.format('%s=%d %j', 'x', 5, { a: 1 }));
+for (const a of [['%%'], ['%%', 1], ['a%%b'], ['%s %%', 'x'], ['%d'], ['%%s', 'x'], ['%%%s'], ['%%%s', 'y']]) out.push(util.format(...a));   // DIFF-UTIL-FORMAT: a lone string comes back as it is
 const sleep = util.promisify((ms, cb) => setTimeout(() => cb(null, 'woke'), ms));
 process.nextTick(() => out.push('tick'));
 sleep(1).then((w) => { out.push(w); console.log(JSON.stringify(out)); });

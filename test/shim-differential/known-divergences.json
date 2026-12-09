@@ -844,15 +844,6 @@
    ]
   }
  },
- "util.format(\"%%\")": {
-  "r": {
-   "cause": "DIFF-UTIL-FORMAT",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
  "util.inspect({name:\"Error\",code:\"ENOENT\",errno:-2,syscall:\"open\",address:\"127.0.0.1\",port:1}, {depth:0,breakLength:80})": {
   "r": {
    "cause": "DIFF-UTIL-FORMAT",
