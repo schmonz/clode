@@ -180,9 +180,9 @@ const HTTPS_AGENT = {
 };
 
 // ---- fs -----------------------------------------------------------------------------------------------------------
-const NO_FSYNC = 'BACKLOG.md "node-shim fs has no fsync": the bytes are written, but the durability barrier (fsync) is the '
-  + 'shim\'s documented no-op fsyncSync; refusing would fail the bundle\'s own flush:true writes (17 sites in 2.1.330), '
-  + 'and honouring it is an engine primitive';
+const NO_FSYNC = 'BACKLOG.md "node-shim fs\'s `flush` does not fsync": the bytes are written, but not flushed (fsyncSync is '
+  + 'real since txiki-sync-fd-ops.patch; flush is not wired to it yet); refusing would fail the bundle\'s own flush:true '
+  + 'writes (17 sites in 2.1.330)';
 const READ_FILE = {
   honoured: { encoding: row('fs.readFile.encoding'), flag: row('fs.readFile.flag') },
   refused: { buffer: 'node\'s read-into-a-caller-buffer option has no route here' },

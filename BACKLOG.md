@@ -524,8 +524,9 @@ or sent), or is on the short exempt list below. The ratchet is `test/options-cen
 - **fs.watch is a never-firing stub.** fs.watch `encoding`, `ignore`, `maxQueue`, `overflow`, `persistent`,
   `recursive`, `signal`, `throwIfNoEntry`: the whole function is a stub (test/fidelity RECIPE C7); chokidar watches
   settings and keybindings through it by default, so refusing its options would make those watchers throw.
-- **node-shim fs has no fsync.** fs.writeFile* / createWriteStream `flush`: the bytes are written, but fsyncSync is a
-  documented no-op (no sync fsync primitive in the engine). The bundle writes with `flush: true` at 17 sites.
+- **node-shim fs's `flush` does not fsync.** fs.writeFile* / createWriteStream `flush`: the bytes are written but not
+  flushed. fsyncSync is real since txiki-sync-fd-ops.patch (2026-12-08); `flush` is not wired to it yet. The bundle
+  writes with `flush: true` at 17 sites.
 - **WebSocket perMessageDeflate is never offered.** Bun's WebSocket `perMessageDeflate`: an offer a server may decline;
   neither the engine's WebSocket nor this shim offers it, and the connection works uncompressed.
 
@@ -1182,7 +1183,10 @@ shapes cut to the driver's argument count.
   there (measured 2026-11-20: 'buffer' throws ERR_INVALID_ARG_TYPE from path.join, 'hex' lists the top level only,
   'hex' with withFileTypes throws ENOENT), so no caller can depend on it; the shim answers the encoded relative paths.
 - DIFF-FD-PRIMITIVES: `fs.fchmod` (callback) is absent; `fchmodSync`, `fsyncSync` and `ftruncateSync` on a bad or
-  read-only descriptor do not throw node's EBADF/EINVAL (`ftruncateSync` is absent, as the gap map says).
+  read-only descriptor do not throw node's EBADF/EINVAL (`ftruncateSync` is absent, as the gap map says). FIXED
+  2026-12-08 (txiki-sync-fd-ops.patch: uv_fs_ftruncate/fchmod/fsync/fdatasync on the fd, node's calls; the callback
+  forms, truncateSync and FileHandle truncate/chmod/sync/datasync with them; test/node-shim-fs-fd-ops.test.cjs).
+  Every pair dropped, darwin's measured, linux's not; Windows ci 48153459462's findings pending a Windows run.
 - DIFF-READSYNC-RANGE: `readSync` with a length past the buffer reads first and fails in the engine; node throws
   ERR_OUT_OF_RANGE before reading.
 - DIFF-REALPATH-SYSCALL: realpathSync of a dangling link says syscall `realpath`; node says `stat`. FIXED

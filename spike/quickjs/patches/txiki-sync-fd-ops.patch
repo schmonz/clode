@@ -1,0 +1,80 @@
+# SYNC-FD-OPS: __tjs_fs_sync.ftruncate(fd, length), .fchmod(fd, mode), .fsync(fd) and .fdatasync(fd) through libuv,
+# run with no callback (so synchronously, on this thread), on every platform with no per-platform branch:
+# uv_fs_ftruncate, uv_fs_fchmod, uv_fs_fsync and uv_fs_fdatasync, the calls node's ftruncateSync, fchmodSync,
+# fsyncSync and fdatasyncSync make.
+#
+# WHY. The binding had no descriptor call but fstat, futime and fchown, so node-shim had no ftruncateSync (Windows CI
+# 48153459462: undefined, where node truncates on r+ and says EPERM ftruncate on r), chmodded the path it had recorded
+# for an fd opened through fs.openSync (any other fd, a bad one included, got the shim's own "was not opened via
+# fs.openSync" where node says EBADF fchmod), and made fsyncSync and fdatasyncSync no-ops (node says EBADF for a bad
+# fd, and on Windows EPERM fsync for a read-only one; DIFF-FD-PRIMITIVES). node is the oracle and node does all four
+# through libuv, so this engine now does too.
+#
+# Each throws through fss_uv_done/throw_uv (txiki-sync-fs-libuv.patch) and names no path, as node's fd calls do.
+# mod_fs_sync.c: after sync-copyfile-mkdtemp, the last patch that touched it, generated against the fully patched
+# file. test/sync-fs-one-implementation.test.cjs holds each to its libuv call.
+#
+diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
+--- a/src/mod_fs_sync.c
++++ b/src/mod_fs_sync.c
+@@ -590,8 +590,49 @@
+     uv_fs_req_cleanup(&req);
+     JS_FreeCString(ctx, tpl);
+     return ret;
++}
++
++/* SYNC-FD-OPS: ftruncate, fchmod, fsync and fdatasync on a descriptor through libuv, run with no callback (so
++ * synchronously, on this thread), the calls node's fs.ftruncateSync, fchmodSync, fsyncSync and fdatasyncSync make
++ * (uv_fs_ftruncate, uv_fs_fchmod, uv_fs_fsync, uv_fs_fdatasync), on every platform. The binding had none: node-shim
++ * had no ftruncateSync, chmodded the path it remembered for an fd instead of the fd, and made fsync a no-op. Errors
++ * name no path, as node's fd calls do (`EBADF: bad file descriptor, fsync`). */
++
++/* ftruncate(fd, length): node clamps a negative length to 0 before the call. */
++static JSValue js_fss_ftruncate(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int fd; int64_t len;
++    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToInt64(ctx, &len, argv[1])) return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_ftruncate(tjs_get_loop(ctx), &req, (uv_file) fd, len, NULL);
++    return fss_uv_done(ctx, &req, r, "ftruncate", NULL);
+ }
+ 
++/* fchmod(fd, mode): on Windows libuv sets only the read-only bit, as its chmod does. */
++static JSValue js_fss_fchmod(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int fd; int32_t mode;
++    if (JS_ToInt32(ctx, &fd, argv[0]) || JS_ToInt32(ctx, &mode, argv[1])) return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_fchmod(tjs_get_loop(ctx), &req, (uv_file) fd, mode, NULL);
++    return fss_uv_done(ctx, &req, r, "fchmod", NULL);
++}
++
++/* fsync(fd) and fdatasync(fd): FlushFileBuffers on Windows (EPERM on a read-only handle, as node's). */
++static JSValue js_fss_fsync(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int fd;
++    if (JS_ToInt32(ctx, &fd, argv[0])) return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_fsync(tjs_get_loop(ctx), &req, (uv_file) fd, NULL);
++    return fss_uv_done(ctx, &req, r, "fsync", NULL);
++}
++
++static JSValue js_fss_fdatasync(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int fd;
++    if (JS_ToInt32(ctx, &fd, argv[0])) return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_fdatasync(tjs_get_loop(ctx), &req, (uv_file) fd, NULL);
++    return fss_uv_done(ctx, &req, r, "fdatasync", NULL);
++}
++
+ /* symlink through libuv (uv_fs_symlink with no callback, so synchronously), the call node's fs.symlinkSync makes,
+  * on every platform: symlink(target, path, flags), flags being node's UV_FS_SYMLINK_DIR / UV_FS_SYMLINK_JUNCTION
+  * for its 'dir' / 'junction' types (POSIX ignores them, as node's libuv does). It was symlink(2) on POSIX and ENOSYS
+@@ -660,6 +701,10 @@
+     JS_CFUNC_DEF("statfs", 1, js_fss_statfs),
+     JS_CFUNC_DEF("copyfile", 3, js_fss_copyfile),
+     JS_CFUNC_DEF("mkdtemp", 1, js_fss_mkdtemp),
++    JS_CFUNC_DEF("ftruncate", 2, js_fss_ftruncate),
++    JS_CFUNC_DEF("fchmod", 2, js_fss_fchmod),
++    JS_CFUNC_DEF("fsync", 1, js_fss_fsync),
++    JS_CFUNC_DEF("fdatasync", 1, js_fss_fdatasync),
+ };
+ 
+ void tjs__mod_fs_sync_init(JSContext *ctx, JSValue ns) {

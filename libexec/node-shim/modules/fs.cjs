@@ -1435,37 +1435,82 @@ function makeStatFs(r, opts) {
   });
 }
 
-// fs.fchmodSync(fd, mode): the sync-fs patch (spike/quickjs/patches/txiki-sync-fs.patch)
-// has no FSS.fchmod — same gap FileHandle.chmod hit above ("No fd-based fchmod
-// primitive exists; chmod the captured path (same inode)"). Reuse that exact
-// strategy rather than inventing a second code path: track the path each fd
-// was opened with (fsMod.openSync below) and chmod THAT path through the
-// already-Windows-safe chmodAsLibuv. An fd this map doesn't know about
-// (closed, or obtained some other way) fails LOUD — a silent wrong answer here
-// is the exact class of trap (bare unnamed quickjs TypeError / false
-// `instanceof`) this task exists to close, not reproduce.
-//
-// KNOWN LIMITATION (documented, not implemented — no bundle-reachable need
-// shown): only fds from fs.openSync are on record. Real node's fchmodSync
-// accepts ANY valid fd, including a FileHandle's `.fd` from fs.promises.open
-// (deliberately exposed below for the Bash-tool stdio-passthrough pattern) —
-// that fd is opened via a raw FSS.open call, not fs.openSync, so it never
-// enters fdPaths and fchmodSync(handle.fd, mode) throws EBADF here instead of
-// succeeding as it would on host node. Not a regression (the shim had no
-// fchmodSync at all before this task) and not speculative to fix: there is no
-// fd-based chmod primitive in the sync-fs layer regardless of how the fd was
-// obtained, so closing this gap for FileHandle fds would need the same
-// path-capture trick promises.open already does for FileHandle.chmod — add it
-// if/when a real call site needs it, not before.
+// THE DESCRIPTOR CALLS (txiki-sync-fd-ops.patch): ftruncateSync, fchmodSync, fsyncSync and fdatasyncSync are the
+// engine's uv_fs_ftruncate/fchmod/fsync/fdatasync on the fd, node's calls, with node's errors (`EBADF: bad file
+// descriptor, fchmod`, no path). Before it the shim had no ftruncateSync, chmodded the path it had recorded for an fd
+// from fs.openSync (any other fd got its own "was not opened via fs.openSync", where node says EBADF), had no callback
+// fchmod, and made fsync and fdatasync no-ops (DIFF-FD-PRIMITIVES; Windows ci 48153459462). The arguments are checked
+// as node checks them, in node's order (measured, node 24.22.3): fchmod's mode by parseFileMode, ftruncate's length
+// by validateInteger then clamped to 0, then the fd by getValidatedFd.
+// AN OLDER ENGINE keeps what it had: fchmodSync chmods the path recorded for an fs.openSync fd (fdPaths, filled only
+// on such an engine), fsync and fdatasync do nothing, and ftruncateSync is refused by name (ERR_CLODE_ENGINE_FLOOR).
+const _fdOps = typeof FSS.fchmod === 'function' && typeof FSS.ftruncate === 'function'
+  && typeof FSS.fsync === 'function' && typeof FSS.fdatasync === 'function';
 const fdPaths = new Map();
+// node's ERR_OUT_OF_RANGE text: an integer past 2**32 is written with '_' separators (lib/internal/errors.js).
+function outOfRange(name, range, v) {
+  let shown = String(v);
+  if (Number.isInteger(v) && Math.abs(v) > 2 ** 32) {
+    let res = ''; let i = shown.length; const start = shown[0] === '-' ? 1 : 0;
+    for (; i >= start + 4; i -= 3) res = `_${shown.slice(i - 3, i)}${res}`;
+    shown = `${shown.slice(0, i)}${res}`;
+  }
+  return Object.assign(new RangeError(`The value of "${name}" is out of range. It must be ${range}. Received ${shown}`), { code: 'ERR_OUT_OF_RANGE' });
+}
+function validateIntegerArg(v, name, min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER) {
+  if (typeof v !== 'number') throw NE().invalidArgType(`The "${name}" argument must be of type number`, v);
+  if (!Number.isInteger(v)) throw outOfRange(name, 'an integer', v);
+  if (v < min || v > max) throw outOfRange(name, `>= ${min} && <= ${max}`, v);
+  return v;
+}
+// node's parseFileMode (lib/internal/validators.js): an octal string or a uint32; null is named undefined.
+function parseFileMode(v, name) {
+  v ??= undefined;
+  if (typeof v === 'string') {
+    if (!/^[0-7]+$/.test(v)) {
+      throw Object.assign(new TypeError(`The argument '${name}' must be a 32-bit unsigned integer or an octal string. Received ${require('node:util').inspect(v)}`), { code: 'ERR_INVALID_ARG_VALUE' });
+    }
+    v = parseInt(v, 8);
+  }
+  return validateIntegerArg(v, name, 0, 4294967295);
+}
+function ftruncateLen(len) {
+  if (len === undefined) return 0;
+  return Math.max(0, validateIntegerArg(len, 'len'));
+}
+function syncFdFloor(op, entry) {
+  if (typeof FSS[op] === 'function') return;
+  const e = new Error(`node-shim: this engine has no synchronous ${op} (it predates txiki-sync-fd-ops.patch), so `
+    + `fs.${entry} cannot run; rebuild it: ./build.sh --only engine.compile`);
+  e.code = 'ERR_CLODE_ENGINE_FLOOR';
+  require('../internal/engine-floor-log.cjs').engineFloorLog(e.message);
+  throw e;
+}
 function fchmodSync(fd, mode) {
+  const m = parseFileMode(mode, 'mode');
+  NE().validatedFd(fd);
+  if (_fdOps) { FSS.fchmod(fd, m); return; }
   const p = fdPaths.get(fd);
   if (p === undefined) {
     const e = new Error(`node-shim: fs.fchmodSync: fd ${fd} was not opened via fs.openSync (no path on record — closed, or opened another way)`);
     e.code = 'EBADF';
     throw e;
   }
-  chmodAsLibuv(p, mode);
+  chmodAsLibuv(p, m);
+}
+function ftruncateSync(fd, len) {
+  const n = ftruncateLen(len);
+  NE().validatedFd(fd);
+  syncFdFloor('ftruncate', 'ftruncateSync');
+  FSS.ftruncate(fd, n);
+}
+function fsyncSync(fd) {
+  NE().validatedFd(fd);
+  if (_fdOps) FSS.fsync(fd);
+}
+function fdatasyncSync(fd) {
+  NE().validatedFd(fd);
+  if (_fdOps) FSS.fdatasync(fd);
 }
 
 const fsMod = {
@@ -1497,7 +1542,7 @@ const fsMod = {
   // node: openSync(path, flags[, mode]) — mode applies only when the call CREATES (openPath).
   openSync: (p, flags, mode) => {
     const fd = openPath(p, flags ?? 'r', mode);
-    fdPaths.set(fd, p);
+    if (!_fdOps) fdPaths.set(fd, p);   // the older engine's fchmodSync fallback only
     return fd;
   },
   // fdPaths cleanup MUST run even when FSS.close throws (e.g. a double-close —
@@ -1515,10 +1560,17 @@ const fsMod = {
   symlinkSync: (target, p, type) => symlinkAs(target, p, type),
   chmodSync: (p, m) => chmodAsLibuv(p, m),
   // fs.truncate/truncateSync: the bundle reaches truncate via fs.promises and
-  // FileHandle (below); the sync form has no fd-less primitive in the sync-fs
-  // patch, so emulate by read-then-rewrite (shrink slices, extend zero-pads) —
-  // Buffer-free (this module runs under the bare loader with no global Buffer).
+  // FileHandle (below). On an engine with the descriptor calls (txiki-sync-fd-ops.patch) it is node's own
+  // truncateSync: open 'r+', ftruncateSync, close (errors: open's, then ftruncate's). An older engine emulates it
+  // by read-then-rewrite (shrink slices, extend zero-pads) — Buffer-free (this module runs under the bare loader
+  // with no global Buffer).
   truncateSync: (p, len = 0) => {
+    if (_fdOps) {
+      if (typeof p === 'number') return ftruncateSync(p, len);
+      const fd = openPath(p, 'r+');
+      try { ftruncateSync(fd, len); } finally { FSS.close(fd); forgetFd(fd); }
+      return undefined;
+    }
     const buf = readFileSync(p);
     let out;
     if (buf.length >= len) out = buf.subarray(0, len);
@@ -1534,13 +1586,9 @@ const fsMod = {
   writeSync,
   rmSync,
   mkdtempSync,
-  // fsync/fdatasync durability barriers: this tjs sync-fs patch exposes no fsync
-  // primitive. DIVERGENCE (documented, best-effort like futimes): resolve
-  // without forcing a flush. Correct RESULT (bytes already written via FSS.write);
-  // only the durability guarantee is weaker. A path needing a hard flush barrier
-  // is a future wall — wire a tjs fsync primitive then.
-  fsyncSync: () => {},
-  fdatasyncSync: () => {},
+  fsyncSync,
+  fdatasyncSync,
+  ftruncateSync,
 };
 
 // Node's utimes/lutimes accept a Date, a number (Unix epoch SECONDS), or a
@@ -1608,8 +1656,12 @@ function makeFileHandle(fd, p) {
     // ("Applied original permissions to temp file"). Missing this method made
     // every overwrite/Edit of an existing file throw a bare "not a function"
     // (Write of a NEW file skips it — no original mode to restore). No fd-based
-    // fchmod primitive exists; chmod the captured path (same inode).
-    async chmod(mode) { chmodAsLibuv(p, mode); },
+    // fchmod primitive exists; chmod the captured path (same inode). On an engine with the descriptor calls
+    // (txiki-sync-fd-ops.patch) it is the fd's own fchmod, as node's is.
+    async chmod(mode) {
+      if (_fdOps) { FSS.fchmod(fd, parseFileMode(mode, 'mode')); return; }
+      chmodAsLibuv(p, mode);
+    },
     // FileHandle.chown: 2.1.337's atomic write calls `handle.chown(uid, gid)` when the file it replaces is not owned
     // by the writer's uid or gid, so an Edit of such a file answered "not a function" (the chmod gap's class;
     // test/node-shim-filehandle-surface.test.cjs holds every node FileHandle member to the shim's). The fd's own
@@ -1623,9 +1675,15 @@ function makeFileHandle(fd, p) {
     // edit paths (`await fh.truncate(0)` then rewrite). No fd-based ftruncate in
     // the sync-fs patch; tjs's async file handle HAS a real truncate, so open the
     // captured path and truncate that inode (same-inode, like chmod above).
-    async truncate(len = 0) { const th = await engineAsync('open', [p], () => tjs.open(p, 'r+')); try { await th.truncate(len); } finally { await th.close(); } },
-    async sync() {},
-    async datasync() {},
+    // On an engine with the descriptor calls it is the fd's own ftruncate, as node's is (a handle opened 'r' says
+    // EINVAL ftruncate, where the path reopened 'r+' truncated it), and sync/datasync are its fsync/fdatasync
+    // (they did nothing).
+    async truncate(len = 0) {
+      if (_fdOps) { FSS.ftruncate(fd, ftruncateLen(len)); return; }
+      const th = await engineAsync('open', [p], () => tjs.open(p, 'r+')); try { await th.truncate(len); } finally { await th.close(); }
+    },
+    async sync() { if (_fdOps) FSS.fsync(fd); },
+    async datasync() { if (_fdOps) FSS.fdatasync(fd); },
     // `await using fh = await fs.promises.open(...)` (bundle ≥2.1.204 Bash-tool
     // output readers) requires @@asyncDispose; without it the declaration throws
     // a code-less TypeError and every Bash result degrades to the persisted-file
@@ -1716,8 +1774,8 @@ const promises = {
   // FileHandle carries the fd plus the handful of methods the shape needs
   // (close/read/write/stat/appendFile) routed through the existing sync core.
   open: async (p, flags, mode) => makeFileHandle(openPath(p, flags ?? 'r', mode), p),
-  fsync: async () => {},       // best-effort (see fsyncSync note)
-  fdatasync: async () => {},
+  fsync: async (fd) => fsyncSync(fd),
+  fdatasync: async (fd) => fdatasyncSync(fd),
   rm: async (p, opts, entry = 'fs.promises.rm') => {
     refuseOptions(entry, opts);
     const { n, delay } = rmRetries(opts);
@@ -1759,6 +1817,39 @@ for (const name of ['readFile', 'writeFile', 'stat', 'lstat', 'fstat', 'access',
   'statfs', 'chown', 'lchown']) {
   fsMod[name] = cbWrap(promises[name]);
 }
+// node's callback descriptor calls (fchmod, ftruncate, fsync, fdatasync; measured, node 24.22.3): the arguments, the
+// callback and the fd are checked and a bad one THROWN, in node's order; the call's own error goes to the callback.
+function settleFd(cb, run) {
+  let err = null;
+  try { run(); } catch (e) { err = e; }
+  queueMicrotask(() => cb(err));
+}
+function needCb(cb) {
+  if (typeof cb !== 'function') throw NE().invalidArgType('The "cb" argument must be of type function', cb);
+}
+fsMod.fchmod = function fchmod(fd, mode, cb) {
+  const m = parseFileMode(mode, 'mode');
+  needCb(cb);
+  NE().validatedFd(fd);
+  settleFd(cb, () => fchmodSync(fd, m));
+};
+fsMod.ftruncate = function ftruncate(fd, len, cb) {
+  if (typeof len === 'function') { cb = len; len = 0; }
+  const n = ftruncateLen(len);
+  needCb(cb);
+  NE().validatedFd(fd);
+  settleFd(cb, () => ftruncateSync(fd, n));
+};
+fsMod.fsync = function fsync(fd, cb) {
+  needCb(cb);
+  NE().validatedFd(fd);
+  settleFd(cb, () => fsyncSync(fd));
+};
+fsMod.fdatasync = function fdatasync(fd, cb) {
+  needCb(cb);
+  NE().validatedFd(fd);
+  settleFd(cb, () => fdatasyncSync(fd));
+};
 // node's callback copyFile checks its mode in the binding call, once the callback is there: a bad mode is THROWN,
 // never handed to the callback (measured, node 24.22.3).
 fsMod.copyFile = ((cbForm) => function copyFile(...args) {
