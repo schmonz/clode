@@ -11,8 +11,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, engineSpawn, LOADER } = require('./node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('./node-shim-helper.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-fd-ops-'));
 test.after(() => { fs.rmSync(root, { recursive: true, force: true }); });
@@ -86,13 +85,7 @@ tryIt('truncateSyncMissing', () => fs.truncateSync('missing.txt', 1));
 })();
 `);
 
-function run(cmd, argv) {
-  const cwd = fs.mkdtempSync(path.join(root, 'run-'));
-  const r = spawnSync(cmd, argv, { cwd, encoding: 'utf8', timeout: 60000 });
-  const line = (r.stdout || '').split('\n').find((l) => l.startsWith('@@FDO@@'));
-  assert.ok(line, `no answer (status ${r.status}): ${r.stdout}${r.stderr}`);
-  return JSON.parse(line.slice(7));
-}
+const run = (cmd, argv) => runFixture(root, '@@FDO@@', cmd, argv);
 
 test('ftruncateSync, fchmodSync, fsyncSync, fdatasyncSync, their callbacks, truncateSync and a FileHandle\'s truncate/chmod/sync answer as host node', (t) => {
   if (skipUnlessTjs(t)) return;

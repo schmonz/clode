@@ -160,4 +160,26 @@ function skipUnlessTjs(t) {
   return false;
 }
 
-module.exports = { tjsPath, runLoader, resolveBin, binLiteral, skipUnlessTjs, isApeFile, wantsTrampoline, engineSpawn, REPO, LOADER };
+// One fixture, run under each engine in a fresh directory of its own, answers on the stdout line that starts with
+// `marker` (JSON). The directory differs per run, so every spelling of it in the answer (as given, real, and Windows'
+// \\?\ namespaced form, each as JSON writes it) reads `<cwd>`; node on Windows names a relative path absolute in its
+// errors, and two runs' answers never compared equal there (ci 48207851039: copyFile, link, cpSync rows).
+function runFixture(root, marker, cmd, argv) {
+  const cwd = fs.mkdtempSync(path.join(root, 'run-'));
+  const r = spawnSync(cmd, argv, { cwd, encoding: 'utf8', timeout: 60000 });
+  const line = (r.stdout || '').split('\n').find((l) => l.startsWith(marker));
+  if (!line) throw new Error(`no answer (status ${r.status}): ${r.stdout}${r.stderr}`);
+  return JSON.parse(cwdAsToken(line.slice(marker.length), cwd));
+}
+function cwdAsToken(json, cwd, { P = path, real = fs.realpathSync.native } = {}) {
+  const forms = new Set();
+  for (const d of [cwd, real(cwd)]) {
+    forms.add(d);
+    forms.add(P.toNamespacedPath(d));
+  }
+  const spelled = [...forms].map((d) => JSON.stringify(d).slice(1, -1)).sort((a, b) => b.length - a.length);
+  for (const s of spelled) json = json.split(s).join('<cwd>');
+  return json;
+}
+
+module.exports = { tjsPath, runLoader, resolveBin, binLiteral, skipUnlessTjs, isApeFile, wantsTrampoline, engineSpawn, runFixture, cwdAsToken, REPO, LOADER };

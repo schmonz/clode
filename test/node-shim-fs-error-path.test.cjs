@@ -216,14 +216,10 @@ test('win32: fs.cjs names node\'s path in accessSync, statSync and readdirSync e
 // Recursive mkdir's answer on win32 is node's mkdirp's: the first directory it made, as toNamespacedPath gave it to
 // libuv, resolved and `\\?\`-prefixed, for a relative path too (Windows CI 48153459462: node '\\?\<case>\new',
 // the shim 'new' or '<case>\new'). Over a stand-in engine whose mkdir makes the directories it is asked for.
-test('win32: a recursive mkdirSync answers the first directory it made, namespaced, as node does', () => {
-  const made = new Set(['D:\\', 'D:\\a', 'D:\\a\\work']);
+const winErr = (code, op, p) => Object.assign(new Error(`${code}, ${op} '${p}'`), { code, errno: os.constants.errno[code], syscall: op });
+// The shim's fs, loaded as win32 (cwd D:\\a\\work) over a stand-in engine `fss`.
+function win32Shim(fss) {
   const sandbox = context('win32');
-  const err = (code, op, p) => Object.assign(new Error(`${code}, ${op} '${p}'`), { code, errno: os.constants.errno[code], syscall: op });
-  const fss = {
-    mkdir: (p) => { if (made.has(p)) throw err('EEXIST', 'mkdir', p); made.add(p); },
-    stat: (p) => { if (!made.has(p)) throw err('ENOENT', 'stat', p); return { mode: 0o40755 }; },
-  };
   Object.assign(sandbox, {
     module: { exports: {} }, exports: {}, TextDecoder, TextEncoder, queueMicrotask,
     __tjs_fs_sync: fss, navigator: { platform: 'Win32' }, tjs: { env: {} },
@@ -236,8 +232,29 @@ test('win32: a recursive mkdirSync answers the first directory it made, namespac
     return base(id);
   };
   vm.runInContext(`(function (module, exports, require) {\n${FS_SRC}\n})(module, exports, require);`, sandbox, { filename: 'fs.cjs' });
-  const shim = sandbox.module.exports;
+  return sandbox.module.exports;
+}
+
+test('win32: a recursive mkdirSync answers the first directory it made, namespaced, as node does', () => {
+  const made = new Set(['D:\\', 'D:\\a', 'D:\\a\\work']);
+  const shim = win32Shim({
+    mkdir: (p) => { if (made.has(p)) throw winErr('EEXIST', 'mkdir', p); made.add(p); },
+    stat: (p) => { if (!made.has(p)) throw winErr('ENOENT', 'stat', p); return { mode: 0o40755 }; },
+  });
   assert.strictEqual(shim.mkdirSync('new/sub', { recursive: true }), '\\\\?\\D:\\a\\work\\new');
   assert.strictEqual(shim.mkdirSync('D:\\a\\work\\other', { recursive: true }), '\\\\?\\D:\\a\\work\\other');
   assert.strictEqual(shim.mkdirSync('new/sub', { recursive: true }), undefined);
+});
+
+// cpSync of a directory without { recursive } names the source as node's C++ was handed it: on win32
+// toNamespacedPath(src), resolved, one backslash after, for 's' and 's/' alike (Windows CI 48207851039: node
+// '\\?\<case>\s\', the shim 's\').
+test('win32: cpSync of a directory without recursive names the source namespaced, as node does', () => {
+  const dirs = new Set(['D:\\a\\work\\s', 's', 's/']);
+  const st = (p) => { if (!dirs.has(p)) throw winErr('ENOENT', 'stat', p); return { mode: 0o40755, isDirectory: () => true }; };
+  const shim = win32Shim({ stat: st, lstat: st });
+  for (const src of ['s', 's/']) {
+    assert.throws(() => shim.cpSync(src, 'u'), (e) => e.code === 'ERR_FS_EISDIR'
+      && e.message === 'Recursive option not enabled, cannot copy a directory: \\\\?\\D:\\a\\work\\s\\', src);
+  }
 });

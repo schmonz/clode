@@ -1241,10 +1241,12 @@ function cpOptions(opts, entry) {
 }
 // A directory without { recursive }: node 24's cpSync answers from C++ with a plain Error naming the source with one
 // trailing separator ('s' and 's/' both say 's/'); its cp and fs.promises.cp answer node's SystemError (measured
-// 2026-12-08, host node, darwin).
+// 2026-12-08, host node, darwin). On win32 the C++ is handed toNamespacedPath(src), so it names the source resolved
+// and `\\?\`-prefixed, one backslash after it, for 's' and 's/' alike (Windows CI 48207851039).
 function cpEisdir(src, sync) {
   if (sync) {
-    const e = new Error(`Recursive option not enabled, cannot copy a directory: ${/[\\/]$/.test(src) ? src : src + path.sep}`);
+    const named = _isWin ? path.toNamespacedPath(path.resolve(src)) + '\\' : /[\\/]$/.test(src) ? src : src + path.sep;
+    const e = new Error(`Recursive option not enabled, cannot copy a directory: ${named}`);
     e.code = 'ERR_FS_EISDIR';
     return e;
   }

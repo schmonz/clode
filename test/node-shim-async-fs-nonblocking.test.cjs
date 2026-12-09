@@ -24,9 +24,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('./guard.cjs');
-const { skipUnlessTjs, engineSpawn, LOADER } = require('./node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('./node-shim-helper.cjs');
 
 const FS_CJS = path.join(__dirname, '..', 'libexec', 'node-shim', 'modules', 'fs.cjs');
 const BLOCKING = /\bFSS\.(fsync|fdatasync|ftruncate|fchmod|futime)\s*\(|\b(fsyncSync|fdatasyncSync|ftruncateSync|fchmodSync|futimesSync)\s*\(/;
@@ -191,13 +190,7 @@ const viaPromise = (f) => (done) => { f().then(() => done(), done); };
 })();
 `);
 
-function run(cmd, argv) {
-  const cwd = fs.mkdtempSync(path.join(root, 'run-'));
-  const r = spawnSync(cmd, argv, { cwd, encoding: 'utf8', timeout: 60000 });
-  const line = (r.stdout || '').split('\n').find((l) => l.startsWith('@@LIVE@@'));
-  assert.ok(line, `no answer (status ${r.status}): ${r.stdout}${r.stderr}`);
-  return JSON.parse(line.slice(8));
-}
+const run = (cmd, argv) => runFixture(root, '@@LIVE@@', cmd, argv);
 
 test('a timer already due fires before each async descriptor call settles, under node and under tjs (the loop is never held)', (t) => {
   if (skipUnlessTjs(t)) return;
