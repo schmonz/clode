@@ -52,7 +52,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       - name: Renovate can run here — config compiles, datasources answer, no Action Required issue
@@ -71,7 +71,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       # `next`, deliberately unpinned, and deliberately NOT `latest`.
@@ -244,7 +244,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       # `next`, unpinned, for the same reason the anchors job uses it: it is the leading
@@ -294,7 +294,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       - name: The pin, every platform
@@ -385,7 +385,7 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
       # The runner's own `xz` decodes DragonFly's packagesite.pkg (node has no xz); without it
