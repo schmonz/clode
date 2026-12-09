@@ -714,7 +714,7 @@ jobs:
     # .tool-versions and asserted below, so a bump to one and not the other is a
     # named failure rather than a silent skew.
     container:
-      image: node:24.22.3-alpine
+      image: node:26.15.0-alpine
     defaults:
       run:
         shell: bash
