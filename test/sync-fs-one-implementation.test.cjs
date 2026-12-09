@@ -10,6 +10,8 @@
 // CRT's open refused a directory (EACCES) where libuv opens one and the read fails EISDIR, unlink of a directory link
 // failed, rmdir of a file said EINVAL, rename could not replace. txiki-sync-fs-libuv.patch moved open, read, write,
 // close, rmdir, unlink, mkdir, access, chmod and rename to libuv, and the ratchet now covers the whole file.
+// txiki-sync-copyfile-mkdtemp.patch added copyfile and mkdtemp (uv_fs_copyfile, uv_fs_mkdtemp), which node-shim had
+// emulated in JS with the wrong errors (DIFF-COPYFILE, DIFF-MKDTEMP-ERROR).
 //
 // THE RATCHET, on any host: the engine's final src/mod_fs_sync.c is rebuilt from the patches alone (txiki-sync-fs.patch
 // creates the file, so every patch that touches it, applied in TXIKI_PATCH_ORDER, gives exactly what the build
@@ -55,6 +57,7 @@ const EXPECT_CALL = {
   js_fss_utime: 'uv_fs_utime', js_fss_lutime: 'uv_fs_lutime', js_fss_futime: 'uv_fs_futime',
   js_fss_chown: 'uv_fs_chown', js_fss_lchown: 'uv_fs_lchown', js_fss_fchown: 'uv_fs_fchown',
   js_fss_link: 'uv_fs_link', js_fss_statfs: 'uv_fs_statfs',
+  js_fss_copyfile: 'uv_fs_copyfile', js_fss_mkdtemp: 'uv_fs_mkdtemp',
 };
 
 const PLATFORM = /\b(_WIN32|_WIN64|_MSC_VER|__MINGW32__|__MINGW64__|__CYGWIN__|__APPLE__|__MACH__|__linux__|__unix__|__NetBSD__|__FreeBSD__|__OpenBSD__|__DragonFly__|__HAIKU__|__sun|__COSMOPOLITAN__)\b/;
@@ -165,10 +168,10 @@ function scan({ source }) {
 
 guardTests(defineGuard({
   name: 'sync-fs-one-implementation',
-  // the table, 26 exported functions and 5 helpers (throw_errno_as, throw_uv, fss_stat_result, fss_uv_done,
-  // fss_readdir_dir_order) each scanned, 25 of them with an EXPECT_CALL (2026-12-08); a function dropped from the
-  // table lowers this and must be lowered here on purpose
-  floor: 1 + 31 + 25,
+  // the table, 28 exported functions and 5 helpers (throw_errno_as, throw_uv, fss_stat_result, fss_uv_done,
+  // fss_readdir_dir_order) each scanned, 27 of them with an EXPECT_CALL (2026-12-08: copyfile and mkdtemp joined,
+  // txiki-sync-copyfile-mkdtemp.patch); a function dropped from the table lowers this and must be lowered here on purpose
+  floor: 1 + 33 + 27,
   read: () => ({ source: finalSource().source }),
   scan,
   // mod_fs_sync.c's CRT calls as txiki-sync-fs.patch and txiki-sync-open-excl.patch left them (abridged), the ones
@@ -259,11 +262,12 @@ static const JSCFunctionListEntry fss_funcs[] = {
 
 const test = require('node:test');
 const assert = require('node:assert');
-test('the rebuild of mod_fs_sync.c starts at txiki-sync-fs.patch and ends with the patch that moves the rest to libuv', () => {
+test('the rebuild of mod_fs_sync.c starts at txiki-sync-fs.patch, moves the rest to libuv, and ends with copyfile and mkdtemp', () => {
   const { patches } = finalSource();
   assert.strictEqual(patches[0], 'txiki-sync-fs.patch', 'the patch that creates the file comes first');
   assert.ok(patches.includes('txiki-sync-links.patch'), 'txiki-sync-links.patch (realpath, readlink, symlink) touches the file');
-  assert.strictEqual(patches[patches.length - 1], 'txiki-sync-fs-libuv.patch', 'txiki-sync-fs-libuv.patch is the last to touch it');
+  assert.strictEqual(patches[patches.length - 2], 'txiki-sync-fs-libuv.patch', 'txiki-sync-fs-libuv.patch moves the rest to libuv');
+  assert.strictEqual(patches[patches.length - 1], 'txiki-sync-copyfile-mkdtemp.patch', 'txiki-sync-copyfile-mkdtemp.patch is the last to touch it');
 });
 
 test('a macro instantiation is scanned with its call substituted, so a CRT call passed as a macro argument is caught', () => {

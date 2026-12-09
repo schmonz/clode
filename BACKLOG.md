@@ -1195,9 +1195,14 @@ shapes cut to the driver's argument count.
   SystemError, from node-errors.cjs systemError (14 pairs gone on each of darwin and linux; Windows CI 48153459462
   judged the same 14); the 8 pairs left are the force-through-a-file half, on both.
 - DIFF-MKDTEMP-ERROR: mkdtemp's error names syscall `mkdir` and the random name; node says `mkdtemp` and
-  `prefixXXXXXX`.
+  `prefixXXXXXX`. FIXED 2026-12-08 (txiki-sync-copyfile-mkdtemp.patch: the engine's sync mkdtemp is uv_fs_mkdtemp,
+  node's call; the async forms name the path libuv tried, as node's do). Every pair dropped, darwin's measured,
+  linux's not (CI's node-shim-oracle judges them); Windows (errorPath's un-namespaced template) pending a Windows run.
 - DIFF-COPYFILE: `fs.promises.copyFile` is a read and a write, so its errors are the read's (EISDIR `read`), never
-  node's `copyfile 'a' -> 'b'`, and a directory symlink source says EISDIR where node says ENOTSUP.
+  node's `copyfile 'a' -> 'b'`, and a directory symlink source says EISDIR where node says ENOTSUP. FIXED 2026-12-08
+  (same patch: uv_fs_copyfile, with node's COPYFILE_EXCL/FICLONE/FICLONE_FORCE and its mode check; sync, promises
+  and callback forms; test/node-shim-fs-copyfile-mkdtemp.test.cjs). Every pair dropped, darwin's measured, linux's
+  not; Windows' 14 findings (EPERM, copyfile 'a' -> 'b') pending a Windows run.
 - DIFF-MISSING-MEMBERS: `fs.promises` lacks chown, constants, glob, lchmod, lchown, mkdtempDisposable;
   `fs/promises.constants` is absent; `util.types` has 2 of node's predicates. (`path` is node's lib/path.js, ported,
   every member; `path.matchesGlob` refuses by name, ERR_CLODE_UNSUPPORTED, since node's is minimatch.)

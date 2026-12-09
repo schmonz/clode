@@ -23,8 +23,6 @@ const CAUSES = [
   { cause: 'DIFF-READSYNC-RANGE', api: '^fs\\.readSync$', leaf: ERR },
   { cause: 'DIFF-REALPATH-SYSCALL', api: '^fs\\.realpathSync$', leaf: '^r\\.error\\.(message|syscall)$' },
   { cause: 'DIFF-RM', api: '^fs(/promises)?\\.(rmSync|rm)$', leaf: `(${ERR}|^r\\.undefined$|^after\\.emptydir\\.(kind|mode|mtimeMs|atimeMs)$)` },
-  { cause: 'DIFF-MKDTEMP-ERROR', api: '^fs(/promises)?\\.(mkdtempSync|mkdtemp)$', leaf: '^r\\.error\\.(message|syscall|path)$' },
-  { cause: 'DIFF-COPYFILE', api: '^fs/promises\\.copyFile$', leaf: ERR },
   { cause: 'DIFF-MISSING-MEMBERS', api: '^(fs\\.promises|fs/promises\\.constants|util\\.types|zlib\\.constants)$', leaf: '^r\\.(keys\\.\\w+|[A-Z][A-Z0-9_]*|undefined)$' },
   { cause: 'DIFF-STDIO-CLASS', api: '^process\\.(stdout|stderr|env)$', leaf: '^r\\.ctor$' },
   { cause: 'DIFF-ZLIB', api: '^zlib\\.inflateRawSync$', leaf: '^r\\.error\\.message$' },

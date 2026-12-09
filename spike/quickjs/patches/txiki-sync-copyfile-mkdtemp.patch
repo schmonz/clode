@@ -1,0 +1,87 @@
+# SYNC-COPYFILE-MKDTEMP: __tjs_fs_sync.copyfile(src, dest, flags) and __tjs_fs_sync.mkdtemp(template) through
+# libuv, run with no callback (so synchronously, on this thread), on every platform with no per-platform branch:
+# uv_fs_copyfile and uv_fs_mkdtemp, the calls node's copyFileSync and mkdtempSync make.
+#
+# WHY. node-shim had neither. Its copyFileSync, fs.promises.copyFile and fs.copyFile read the source and wrote the
+# destination, so every error was the read's or the write's (EISDIR `read` for a directory; on darwin a directory
+# symlink source said EISDIR where node's copyfile(3) says ENOTSUP; on Windows node says EPERM, copyfile 'a' -> 'b'),
+# never node's `copyfile 'a' -> 'b'`, and it took none of node's COPYFILE_EXCL / COPYFILE_FICLONE /
+# COPYFILE_FICLONE_FORCE (DIFF-COPYFILE). Its mkdtempSync looped mkdir over random names, so an error said syscall
+# mkdir and the random name where node says mkdtemp and `<prefix>XXXXXX` (DIFF-MKDTEMP-ERROR). node is the oracle and
+# node does both through libuv, so this engine now does too.
+#
+# copyfile's flags are node's COPYFILE_* constants, which are libuv's UV_FS_COPYFILE_* bit for bit. Its error names
+# the source, as rename's and link's do; node-shim's asNodeError adds the destination as node writes it. mkdtemp takes
+# the template (node's prefix + "XXXXXX") and answers the directory made; its error names the template, as node's
+# mkdtempSync does, and carries `attempted`, the path libuv's request holds after the call, which node's async
+# mkdtemp names (the C library fills the Xs before it fails; measured on node 24.22.3, darwin). Both throw
+# through throw_uv (txiki-sync-fs-libuv.patch). mod_fs_sync.c: after sync-fs-libuv, the last patch that touched it,
+# generated against the fully patched file. test/sync-fs-one-implementation.test.cjs holds both to their libuv call.
+#
+diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
+--- a/src/mod_fs_sync.c
++++ b/src/mod_fs_sync.c
+@@ -541,6 +541,54 @@
+     JSValue ret = fss_uv_done(ctx, &req, r, "rename", a);
+     JS_FreeCString(ctx, a);
+     JS_FreeCString(ctx, b);
++    return ret;
++}
++
++/* SYNC-COPYFILE-MKDTEMP: copyfile and mkdtemp through libuv, run with no callback (so synchronously, on this thread),
++ * the calls node's fs.copyFileSync and fs.mkdtempSync make (uv_fs_copyfile, uv_fs_mkdtemp), on every platform.
++ * node-shim did them in JS: copyFileSync read the source and wrote the destination, so its errors were the read's
++ * (EISDIR read) where node's are copyfile's, and it took none of the COPYFILE_* flags; mkdtempSync looped mkdir over
++ * random names, so its errors said mkdir and the random name where node says mkdtemp and the template.
++ *
++ * copyfile(src, dest, flags): flags are node's COPYFILE_EXCL / COPYFILE_FICLONE / COPYFILE_FICLONE_FORCE, which are
++ * libuv's UV_FS_COPYFILE_* bit for bit (node hands its mode to uv_fs_copyfile as it is). The error names src, as
++ * rename's and link's do; node-shim adds dest as node writes it ('src' -> 'dest'). */
++static JSValue js_fss_copyfile(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int32_t flags = 0;
++    if (argc > 2 && JS_ToInt32(ctx, &flags, argv[2])) return JS_EXCEPTION;
++    const char *a = JS_ToCString(ctx, argv[0]);
++    if (!a) return JS_EXCEPTION;
++    const char *b = JS_ToCString(ctx, argv[1]);
++    if (!b) { JS_FreeCString(ctx, a); return JS_EXCEPTION; }
++    uv_fs_t req;
++    int r = uv_fs_copyfile(tjs_get_loop(ctx), &req, a, b, flags, NULL);
++    JSValue ret = fss_uv_done(ctx, &req, r, "copyfile", a);
++    JS_FreeCString(ctx, a);
++    JS_FreeCString(ctx, b);
++    return ret;
++}
++
++/* mkdtemp(template) -> the directory made: template is node's prefix + "XXXXXX", the last six replaced by libuv
++ * (mkdtemp(3) on POSIX, mode 0700; its own on Windows). The error names the template, as node's mkdtempSync does;
++ * its `attempted` is the path libuv's request holds after the call (the C library's mkdtemp fills the Xs before it
++ * fails; Windows libuv leaves them), which node's fs.promises.mkdtemp and fs.mkdtemp name instead, since node builds
++ * their error from the request. */
++static JSValue js_fss_mkdtemp(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    const char *tpl = JS_ToCString(ctx, argv[0]);
++    if (!tpl) return JS_EXCEPTION;
++    uv_fs_t req;
++    int r = uv_fs_mkdtemp(tjs_get_loop(ctx), &req, tpl, NULL);
++    JSValue ret;
++    if (r < 0) {
++        throw_uv(ctx, r, "mkdtemp", tpl);
++        JSValue err = JS_GetException(ctx);
++        JS_DefinePropertyValueStr(ctx, err, "attempted", JS_NewString(ctx, req.path ? req.path : tpl), JS_PROP_C_W_E);
++        ret = JS_Throw(ctx, err);
++    } else {
++        ret = JS_NewString(ctx, req.path);
++    }
++    uv_fs_req_cleanup(&req);
++    JS_FreeCString(ctx, tpl);
+     return ret;
+ }
+ 
+@@ -610,6 +658,8 @@
+     JS_CFUNC_DEF("fchown", 3, js_fss_fchown),
+     JS_CFUNC_DEF("link", 2, js_fss_link),
+     JS_CFUNC_DEF("statfs", 1, js_fss_statfs),
++    JS_CFUNC_DEF("copyfile", 3, js_fss_copyfile),
++    JS_CFUNC_DEF("mkdtemp", 1, js_fss_mkdtemp),
+ };
+ 
+ void tjs__mod_fs_sync_init(JSContext *ctx, JSValue ns) {

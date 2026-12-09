@@ -63,7 +63,7 @@ const { Root, callable } = require('../internal/callable.cjs');
 const _PROC_FD = /^\/proc\/(self|\d+)\/fd(?:\/(.*))?$/;
 const _FSS_PATH_ARGS = {
   access: [0], chmod: [0], lstat: [0], mkdir: [0], open: [0], readdir: [0], readlink: [0],
-  realpath: [0], rename: [0, 1], rmdir: [0], stat: [0], symlink: [1], unlink: [0],
+  realpath: [0], rename: [0, 1], rmdir: [0], stat: [0], symlink: [1], unlink: [0], copyfile: [0, 1], mkdtemp: [0],
 };
 function _refuseProcFdOffLinux(op, p, flags) {
   if (typeof p !== 'string') return;
@@ -959,10 +959,28 @@ function rmSync(p, opts, entry = 'fs.rmSync') {
 }
 
 // fs.mkdtempSync(prefix): create a uniquely-suffixed dir (Node appends 6 random
-// chars, mode 0o700) and return its path.
+// chars, mode 0o700) and return its path. On an engine with the sync mkdtemp (txiki-sync-copyfile-mkdtemp.patch) it
+// is node's own call, uv_fs_mkdtemp on prefix + "XXXXXX", and its error is node's: syscall mkdtemp, path the template
+// (DIFF-MKDTEMP-ERROR: the mkdir loop below said mkdir and the random name). node builds its ASYNC forms' error from
+// libuv's request, whose path the C library has already filled with the six characters it tried, so fs.promises.mkdtemp
+// and fs.mkdtemp name that path (measured, node 24.22.3 on darwin: `mkdtemp 'no/y-4bD6te'`); the engine's error carries
+// it as `attempted`. The loop is kept for an older engine only.
 const MKDTEMP_CHARS = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-function mkdtempSync(prefix) {
+function mkdtempCore(prefix, isAsync) {
   validatePathArg(prefix, 'prefix');
+  if (typeof FSS.mkdtemp === 'function') {
+    try { return FSS.mkdtemp(`${prefix}XXXXXX`); } catch (e) {
+      if (!e || typeof e.attempted !== 'string') throw e;
+      const tried = e.attempted;
+      delete e.attempted;
+      if (isAsync && e.syscall === 'mkdtemp' && typeof e.path === 'string') {
+        const p = require('../internal/node-errors.cjs').errorPath(tried, false);
+        e.message = `${String(e.message).slice(0, String(e.message).lastIndexOf(` '${e.path}'`))} '${p}'`;
+        e.path = p;
+      }
+      throw e;
+    }
+  }
   for (let attempt = 0; attempt < 16; attempt++) {
     let suffix = '';
     for (let i = 0; i < 6; i++) suffix += MKDTEMP_CHARS[Math.floor(Math.random() * MKDTEMP_CHARS.length)];
@@ -970,6 +988,31 @@ function mkdtempSync(prefix) {
     try { FSS.mkdir(p, 0o700); return p; } catch (e) { if (e.code !== 'EEXIST') throw e; }
   }
   throw new Error('node-shim: fs.mkdtempSync exhausted unique-name attempts');
+}
+function mkdtempSync(prefix) { return mkdtempCore(prefix, false); }
+
+// fs.copyFileSync(src, dest, mode): on an engine with the sync copyfile (txiki-sync-copyfile-mkdtemp.patch), node's own
+// call, uv_fs_copyfile, with node's mode flags (COPYFILE_EXCL, COPYFILE_FICLONE, COPYFILE_FICLONE_FORCE: libuv's
+// UV_FS_COPYFILE_* bit for bit) and node's errors (`copyfile 'src' -> 'dest'`, the binding's asNodeError). It was a
+// read and a write, so its errors were the read's (EISDIR read; ENOTSUP from darwin's copyfile(3) for a directory
+// link; EPERM on Windows: DIFF-COPYFILE) and every flag was ignored. An older engine keeps the read and write.
+// The mode is checked as node's binding checks it (node_file.cc GetValidFileMode, measured on node 24.22.3): null or
+// undefined is 0; anything but a number is ERR_INVALID_ARG_TYPE; NaN and the infinities are out of range; anything
+// else is truncated to an integer and must be 0..7.
+function copyFileMode(mode) {
+  if (mode === undefined || mode === null) return 0;
+  if (typeof mode !== 'number') {
+    throw Object.assign(new TypeError('mode must be int32 or null/undefined'), { code: 'ERR_INVALID_ARG_TYPE' });
+  }
+  if (!Number.isFinite(mode)) throw Object.assign(new RangeError('mode is out of range'), { code: 'ERR_OUT_OF_RANGE' });
+  const m = Math.trunc(mode);
+  if (m < 0 || m > 7) throw Object.assign(new RangeError('mode is out of range: >= 0 && <= 7'), { code: 'ERR_OUT_OF_RANGE' });
+  return m;
+}
+function copyFileSync(src, dest, mode) {
+  const m = copyFileMode(mode);
+  if (typeof FSS.copyfile === 'function') { FSS.copyfile(src, dest, m); return; }
+  writeFileSync(dest, readFileSync(src)); chmodAsLibuv(dest, statSync(src).mode & 0o7777);
 }
 
 function direntFor(parentPath, name) {
@@ -1468,7 +1511,7 @@ const fsMod = {
   // silently chmod the wrong file. That is precisely the class of bug this
   // fd->path map exists to avoid, so the cleanup is unconditional.
   closeSync: (fd) => { try { FSS.close(fd); } finally { fdPaths.delete(fd); forgetFd(fd); } },
-  copyFileSync: (a, b) => { writeFileSync(b, readFileSync(a)); chmodAsLibuv(b, statSync(a).mode & 0o7777); },
+  copyFileSync,
   symlinkSync: (target, p, type) => symlinkAs(target, p, type),
   chmodSync: (p, m) => chmodAsLibuv(p, m),
   // fs.truncate/truncateSync: the bundle reaches truncate via fs.promises and
@@ -1655,14 +1698,14 @@ const promises = {
   // here. tjs's async file handle exposes a real truncate primitive.
   truncate: async (p, len = 0) => { _refuseProcFdOffLinux('open', p, 'r+'); const th = await engineAsync('open', [p], () => tjs.open(p, 'r+')); try { await th.truncate(len); } finally { await th.close(); } },
   rmdir: async (p) => FSS.rmdir(p),
-  copyFile: async (a, b) => { writeFileSync(b, readFileSync(a)); chmodAsLibuv(b, statSync(a).mode & 0o7777); },
+  copyFile: async (a, b, mode) => copyFileSync(a, b, mode),
   appendFile: async (p, data, opts) => { appendFileSync(p, data, opts); },
   chmod: async (p, m) => chmodAsLibuv(p, m),
   symlink: async (target, p, type) => symlinkAs(target, p, type),
   // hardlink: no SYNC primitive in the sync-fs patch, but tjs exposes an async
   // uv link — use it for the async surface (linkSync remains a wall).
   link: async (existing, p) => { _refuseProcFdOffLinux('link', existing); _refuseProcFdOffLinux('link', p); await engineAsync('link', [existing, p], () => tjs.link(existing, p)); },
-  mkdtemp: async (prefix) => mkdtempSync(prefix),
+  mkdtemp: async (prefix) => mkdtempCore(prefix, true),
   // fs.promises.open(path, flags, mode) -> FileHandle. The Bash tool opens its
   // per-command log file here and passes the FileHandle's real fd as child
   // stdio ["pipe", fh.fd, fh.fd] so the subprocess writes stdout/stderr into
@@ -1716,6 +1759,12 @@ for (const name of ['readFile', 'writeFile', 'stat', 'lstat', 'fstat', 'access',
   'statfs', 'chown', 'lchown']) {
   fsMod[name] = cbWrap(promises[name]);
 }
+// node's callback copyFile checks its mode in the binding call, once the callback is there: a bad mode is THROWN,
+// never handed to the callback (measured, node 24.22.3).
+fsMod.copyFile = ((cbForm) => function copyFile(...args) {
+  if (args.length > 3 && typeof args[args.length - 1] === 'function') copyFileMode(args[2]);
+  return cbForm(...args);
+})(fsMod.copyFile);
 // readFile/writeFile/mkdir/rm/cp: the callback form's options are refused (and its abort signal answered) under its
 // own name, before the callback is called, as node validates first. A refusal is THROWN, as node's validation is.
 for (const [name, arity] of [['readFile', 2], ['writeFile', 3], ['mkdir', 2], ['rm', 2], ['cp', 3]]) {
