@@ -212,3 +212,32 @@ test('win32: fs.cjs names node\'s path in accessSync, statSync and readdirSync e
     assert.ok(e.message.endsWith(` '${want}'`), `${what}: ${e.message}`);
   }
 });
+
+// Recursive mkdir's answer on win32 is node's mkdirp's: the first directory it made, as toNamespacedPath gave it to
+// libuv, resolved and `\\?\`-prefixed, for a relative path too (Windows CI 48153459462: node '\\?\<case>\new',
+// the shim 'new' or '<case>\new'). Over a stand-in engine whose mkdir makes the directories it is asked for.
+test('win32: a recursive mkdirSync answers the first directory it made, namespaced, as node does', () => {
+  const made = new Set(['D:\\', 'D:\\a', 'D:\\a\\work']);
+  const sandbox = context('win32');
+  const err = (code, op, p) => Object.assign(new Error(`${code}, ${op} '${p}'`), { code, errno: os.constants.errno[code], syscall: op });
+  const fss = {
+    mkdir: (p) => { if (made.has(p)) throw err('EEXIST', 'mkdir', p); made.add(p); },
+    stat: (p) => { if (!made.has(p)) throw err('ENOENT', 'stat', p); return { mode: 0o40755 }; },
+  };
+  Object.assign(sandbox, {
+    module: { exports: {} }, exports: {}, TextDecoder, TextEncoder, queueMicrotask,
+    __tjs_fs_sync: fss, navigator: { platform: 'Win32' }, tjs: { env: {} },
+  });
+  const { path: P } = loadErrors(NODE_ERRORS_SRC, 'win32');
+  const base = shimRequire(sandbox, undefined, P);
+  sandbox.require = (id) => {
+    if (/^(node:)?path$/.test(String(id))) return P;
+    if (/engine-floor-log\.cjs$/.test(String(id))) return { engineFloorLog: () => {} };
+    return base(id);
+  };
+  vm.runInContext(`(function (module, exports, require) {\n${FS_SRC}\n})(module, exports, require);`, sandbox, { filename: 'fs.cjs' });
+  const shim = sandbox.module.exports;
+  assert.strictEqual(shim.mkdirSync('new/sub', { recursive: true }), '\\\\?\\D:\\a\\work\\new');
+  assert.strictEqual(shim.mkdirSync('D:\\a\\work\\other', { recursive: true }), '\\\\?\\D:\\a\\work\\other');
+  assert.strictEqual(shim.mkdirSync('new/sub', { recursive: true }), undefined);
+});

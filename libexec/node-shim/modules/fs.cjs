@@ -782,8 +782,12 @@ function mkdirSync(p, opts, entry = 'fs.mkdirSync') {
         if (!dir) throw sysError(i === segs.length - 1 ? 'EEXIST' : 'ENOTDIR', 'mkdir', p);
       }
     }
-    // node's mkdirp walks the caller's own string by dirname(), so the first directory comes back in
-    // the caller's form ('a' for 'a/b'), not resolved
+    // node's mkdirp (node_file.cc MKDirpSync) is handed toNamespacedPath(p) and answers the first directory it made in
+    // that form: on win32 resolved and `\\?\`-prefixed, for a relative path too (Windows CI 48153459462: node said
+    // '\\?\<case>\new' for 'new/sub' where this said 'new'); there is no StringFromPath strip on a return value.
+    if (first !== undefined && isWin) return path.toNamespacedPath(first);
+    // On POSIX toNamespacedPath is the identity, so the first directory comes back in the caller's form ('a' for
+    // 'a/b'): node's mkdirp walks the caller's own string by dirname(), not resolved
     if (first !== undefined) {
       for (let q = String(p); ; q = path.dirname(q)) {
         if (path.resolve(q) === first) return q;
@@ -920,9 +924,11 @@ function writeSync(fd, data, a, b, c) {
 // node's rm: a directory needs recursive (else ERR_FS_EISDIR, before anything is removed); maxRetries/retryDelay retry
 // the whole removal on EBUSY/EMFILE/ENFILE/ENOTEMPTY/EPERM, waiting retryDelay * attempt between tries (node's rimraf).
 const RM_RETRY = new Set(['EBUSY', 'EMFILE', 'ENFILE', 'ENOTEMPTY', 'EPERM']);
+// node's errno here is the platform's EISDIR/EEXIST (os.constants.errno), so the engine's table names it.
+const ERRNO = (code) => require('./../internal/engine-constants.cjs').errno[code];
 function rmEisdir(p) {
-  return Object.assign(new Error(`Path is a directory: rm returned EISDIR (is a directory) ${p}`),
-    { code: 'ERR_FS_EISDIR', errno: 21, syscall: 'rm', path: p, name: 'SystemError' });
+  return require('../internal/node-errors.cjs').systemError('ERR_FS_EISDIR',
+    { code: 'EISDIR', message: 'is a directory', path: p, syscall: 'rm', errno: ERRNO('EISDIR') }, { hidden: true });
 }
 function rmRetries(opts) {
   const n = opts && typeof opts === 'object' && Number.isInteger(opts.maxRetries) ? opts.maxRetries : 0;
@@ -1190,13 +1196,21 @@ function cpOptions(opts, entry) {
     dereference: !!opts.dereference, preserveTimestamps: !!opts.preserveTimestamps, verbatimSymlinks: !!opts.verbatimSymlinks,
   };
 }
-function cpEisdir(src) {
-  return Object.assign(new Error(`Recursive option is required to copy a directory: ${src}`),
-    { code: 'ERR_FS_EISDIR', errno: 21, syscall: 'cp', path: src, name: 'SystemError' });
+// A directory without { recursive }: node 24's cpSync answers from C++ with a plain Error naming the source with one
+// trailing separator ('s' and 's/' both say 's/'); its cp and fs.promises.cp answer node's SystemError (measured
+// 2026-12-08, host node, darwin).
+function cpEisdir(src, sync) {
+  if (sync) {
+    const e = new Error(`Recursive option not enabled, cannot copy a directory: ${/[\\/]$/.test(src) ? src : src + path.sep}`);
+    e.code = 'ERR_FS_EISDIR';
+    return e;
+  }
+  return require('../internal/node-errors.cjs').systemError('ERR_FS_EISDIR',
+    { message: `${src} is a directory (not copied)`, path: src, syscall: 'cp', errno: ERRNO('EISDIR'), code: 'EISDIR' });
 }
 function cpEexist(dest) {
-  return Object.assign(new Error(`Target already exists: cp returned EEXIST (${dest} already exists)`),
-    { code: 'ERR_FS_CP_EEXIST', errno: 17, syscall: 'cp', path: dest, name: 'SystemError' });
+  return require('../internal/node-errors.cjs').systemError('ERR_FS_CP_EEXIST',
+    { message: `${dest} already exists`, path: dest, syscall: 'cp', errno: ERRNO('EEXIST'), code: 'EEXIST' });
 }
 function cpSelfCheck(src, dest) {
   const a = path.resolve(src);
@@ -1216,7 +1230,7 @@ function cpSelfCheck(src, dest) {
 function cpEntry(src, dest, o) {
   const st = o.dereference ? statSync(src) : lstatSync(src);
   if (st.isDirectory()) {
-    if (!o.recursive) throw cpEisdir(src);
+    if (!o.recursive) throw cpEisdir(src, o.sync);
     mkdirSync(dest, { recursive: true });
     if (o.preserveTimestamps) utimesSync(dest, st.atime, st.mtime);
     return FSS.readdir(src);
@@ -1249,14 +1263,25 @@ async function cpWalkAsync(src, dest, o) {
   const kids = cpEntry(src, dest, o);
   if (kids) for (const n of kids) await cpWalkAsync(path.join(src, n), path.join(dest, n), o);
 }
+// errorOnExist without force refuses an existing DESTINATION before copying anything, naming it, even an empty
+// directory that a copy would merge into (host node 24, measured 2026-12-08: cpSync('s', 't') with t/f present says
+// EEXIST 't', and 't' empty says the same); without errorOnExist the copy merges and skips what exists.
+function cpRefuseExisting(dest, o) {
+  if (o.force || !o.errorOnExist) return;
+  let exists = false;
+  try { lstatSync(dest); exists = true; } catch { /* free */ }
+  if (exists) throw cpEexist(dest);
+}
 async function cpAsync(src, dest, opts, entry) {
   const o = cpOptions(opts, entry);
   cpSelfCheck(src, dest);
+  cpRefuseExisting(dest, o);
   await cpWalkAsync(src, dest, o);
 }
 function cpSync(src, dest, opts) {
   const o = { ...cpOptions(opts, 'fs.cpSync'), sync: true };
   cpSelfCheck(src, dest);
+  cpRefuseExisting(dest, o);
   cpWalkSync(src, dest, o);
 }
 function openDir(p, opts, withPath) {

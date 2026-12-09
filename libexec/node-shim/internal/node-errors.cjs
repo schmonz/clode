@@ -63,6 +63,40 @@ function errorPath(p, namespaced = true) {
   return stringFromPath(namespaced ? require('node:path').win32.toNamespacedPath(p) : p);
 }
 
+// NODE'S SystemError (lib/internal/errors.js: class SystemError, makeSystemErrorWithCode), as host node 24 builds one
+// (measured 2026-12-08 on darwin, fs.rmSync/cpSync/os.getPriority): the message `<prefix>: <syscall> returned <code>
+// (<info.message>)`, then ` <path>` and ` => <dest>` when given; an own non-enumerable name 'SystemError' and
+// toString `SystemError [<key>]: <message>`; enumerable code (the ERR_ key), a read-only info (the context, in the
+// caller's key order, which node's call sites differ in), and errno/syscall/path/dest as accessors onto info. Its
+// constructor is NodeError, under SystemError, under Error; the rm validation's errors are one class further down
+// (node's HideStackFramesError variant, also named SystemError), so `hidden` picks that.
+// Until 2026-12-08 each site hand-built an Error with name 'SystemError' (no info, no accessors, constructor Error):
+// Windows CI 48153459462 judged fs.rmSync's and fs.promises.rm's constructor 14 times.
+class SystemError extends Error {
+  toString() { return `${this.name} [${this.code}]: ${this.message}`; }
+}
+class NodeError extends SystemError {}
+const HiddenNodeError = { SystemError: class extends NodeError {} }.SystemError;
+const SYSTEM_ERROR_PREFIX = {
+  ERR_FS_EISDIR: 'Path is a directory',
+  ERR_FS_CP_EEXIST: 'Target already exists',
+  ERR_SYSTEM_ERROR: 'A system error occurred',
+};
+function systemError(key, ctx, { hidden = false } = {}) {
+  let message = `${SYSTEM_ERROR_PREFIX[key]}: ${ctx.syscall} returned ${ctx.code} (${ctx.message})`;
+  if (ctx.path !== undefined) message += ` ${ctx.path}`;
+  if (ctx.dest !== undefined) message += ` => ${ctx.dest}`;
+  const e = new (hidden ? HiddenNodeError : NodeError)(message);
+  Object.defineProperty(e, 'code', { value: key, writable: true, enumerable: true, configurable: true });
+  Object.defineProperty(e, 'name', { value: 'SystemError', writable: true, enumerable: false, configurable: true });
+  Object.defineProperty(e, 'info', { value: ctx, writable: false, enumerable: true, configurable: true });
+  for (const k of ['errno', 'syscall', 'path', 'dest']) {
+    if (ctx[k] === undefined) continue;
+    Object.defineProperty(e, k, { get() { return ctx[k]; }, set(v) { ctx[k] = v; }, enumerable: true, configurable: true });
+  }
+  return e;
+}
+
 // Reshape one engine error in place (and return it). An error the engine did not throw (no positive errno
 // and syscall) is returned untouched. `args`: the call's arguments, for the paths node names.
 function asNodeError(e, op, args) {
@@ -139,4 +173,4 @@ function validatedFd(fd) {
   return fd;
 }
 
-module.exports = { asNodeError, errorPath, nodeErrorsFss, errnoName, received, invalidArgType, validatedFd };
+module.exports = { systemError, SystemError, NodeError, asNodeError, errorPath, nodeErrorsFss, errnoName, received, invalidArgType, validatedFd };

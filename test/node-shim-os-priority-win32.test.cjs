@@ -67,14 +67,19 @@ test('win32 setPriority picks the class whose libuv band holds the number, at ev
   assert.strictEqual(e.code, 'ERR_OUT_OF_RANGE');
 });
 
-test('win32 failures are libuv\'s: no process is EINVAL, a protected one EPERM, no PowerShell ENOSYS naming it', () => {
+// No process is ESRCH, errno libuv's number for it (-4040 on Windows, measured: CI 48153459462; this host's here).
+test('win32 failures are libuv\'s: no process is ESRCH, a protected one EPERM, no PowerShell ENOSYS naming it', () => {
   const fail = (stderr) => () => ({ status: 1, stdout: '', stderr });
   const gone = thrown(() => rig({ answer: fail('Get-Process : Cannot find a process with the process identifier 5.') }).getPriority(5));
-  assert.deepStrictEqual([gone.code, gone.info.code, gone.info.syscall, gone.errno], ['ERR_SYSTEM_ERROR', 'EINVAL', 'uv_os_getpriority', -22]);
+  assert.deepStrictEqual([gone.code, gone.info.code, gone.info.syscall, gone.errno], ['ERR_SYSTEM_ERROR', 'ESRCH', 'uv_os_getpriority', require('node:os').constants.errno.ESRCH * -1]);
   const prot = thrown(() => rig({ answer: fail('Exception setting "PriorityClass": "Access is denied"') }).setPriority(4, 0));
   assert.deepStrictEqual([prot.info.code, prot.info.syscall], ['EPERM', 'uv_os_setpriority']);
   const none = thrown(() => rig({ answer: () => ({ missing: 'powershell.exe could not be run (ENOENT)' }) }).getPriority());
   assert.strictEqual(none.info.code, 'ENOSYS');
+  // node's SystemError: NodeError under SystemError, its toString naming the key, errno and syscall read from info
+  assert.deepStrictEqual([gone.constructor.name, Object.getPrototypeOf(Object.getPrototypeOf(gone)).constructor.name, gone.name], ['NodeError', 'SystemError', 'SystemError']);
+  assert.strictEqual(String(gone), `SystemError [ERR_SYSTEM_ERROR]: ${gone.message}`);
+  assert.deepStrictEqual(Object.keys(gone), ['code', 'info', 'errno', 'syscall']);
   assert.match(none.message, /powershell\.exe could not be run/);
   const odd = thrown(() => rig({ answer: ok('Banana') }).getPriority());
   assert.match(odd.message, /no priority class: "Banana"/);

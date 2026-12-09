@@ -36,7 +36,6 @@ function validateInt32(v, name, min = -2147483648, max = 2147483647) {
   if (v < min || v > max) { const e = new RangeError(`The value of "${name}" is out of range. It must be >= ${min} && <= ${max}. Received ${v}`); e.code = 'ERR_OUT_OF_RANGE'; throw e; }
 }
 const UV_TEXT = { ESRCH: 'no such process', EACCES: 'permission denied', EPERM: 'operation not permitted', ENOSYS: 'function not implemented', EINVAL: 'invalid argument' };
-class NodeError extends Error {}
 
 // libuv's Windows mapping (src/win/util.c). GET: the class names a number. SET: a number picks the class whose band it
 // falls in, `priority < next band's floor`, so -20..-15 REALTIME, -14..-8 HIGH, -7..-1 ABOVE_NORMAL, 0..9 NORMAL,
@@ -52,16 +51,14 @@ function winClassFor(priority) {
 
 function makePriority(deps) {
   const { platform, pid: selfPidOf, run, readProcStat, errno } = deps;
+  // node's SystemError (node-errors.cjs systemError), info in node's order for this call; errno is libuv's number for
+  // the code (Windows: UV_ESRCH is -4040, not -3), else -errno. `detail` is ours: an ENOSYS names what was missing.
   function systemError(syscall, code, detail) {
-    const n = errno && typeof errno[code] === 'number' ? -errno[code] : undefined;
-    const text = UV_TEXT[code] || code;
-    // node's SystemError is an instance of its internal class NodeError (constructor.name), named 'SystemError'
-    const e = new NodeError(`A system error occurred: ${syscall} returned ${code} (${text})${detail ? `: ${detail}` : ''}`);
-    e.name = 'SystemError';
-    e.code = 'ERR_SYSTEM_ERROR';
-    e.info = { errno: n, code, message: text, syscall };
-    e.errno = n;
-    e.syscall = syscall;
+    let uv = null;
+    try { uv = require('./uv-errors.cjs').uvErrorByName(code); } catch { /* no engine table here */ }
+    const n = uv && typeof uv.errno === 'number' ? uv.errno : (errno && typeof errno[code] === 'number' ? -errno[code] : undefined);
+    const e = require('./node-errors.cjs').systemError('ERR_SYSTEM_ERROR', { errno: n, code, message: UV_TEXT[code] || code, syscall });
+    if (detail) e.message += `: ${detail}`;
     return e;
   }
   const selfPid = (pid) => (pid === 0 ? selfPidOf() : pid);
@@ -78,14 +75,15 @@ function makePriority(deps) {
     return Number.isFinite(v) ? v : undefined;
   }
 
-  // Windows. OpenProcess on a pid that is no process fails with ERROR_INVALID_PARAMETER, which libuv translates to
-  // EINVAL (not ESRCH, as POSIX says); a process this user may not open is ERROR_ACCESS_DENIED, which is EPERM.
+  // Windows. A pid that is no process is ESRCH, as on POSIX: node said `uv_os_getpriority returned ESRCH`, errno -4040,
+  // for pid 2147483646 on Windows CI 48153459462 (this said EINVAL, from reading OpenProcess's documentation, until
+  // then); a process this user may not open is ERROR_ACCESS_DENIED, which is EPERM.
   function powershell(syscall, script) {
     const r = run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script]);
     if (r.missing) throw systemError(syscall, 'ENOSYS', r.missing);
     if (r.status === 0) return r.stdout.trim();
     const t = r.stderr;
-    if (/Cannot find a process/i.test(t)) throw systemError(syscall, 'EINVAL');
+    if (/Cannot find a process/i.test(t)) throw systemError(syscall, 'ESRCH');
     if (/Access is denied|denied/i.test(t)) throw systemError(syscall, 'EPERM');
     throw systemError(syscall, 'ENOSYS', `powershell exited ${r.status}: ${t.trim()}`);
   }

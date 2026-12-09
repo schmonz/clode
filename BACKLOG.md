@@ -1191,7 +1191,9 @@ shapes cut to the driver's argument count.
 - DIFF-RM: `rmSync(dir)` without recursive says ENOTEMPTY/rmdir where node says ERR_FS_EISDIR; `rmSync` with
   force through a regular file throws ENOTDIR where node succeeds. The ERR_FS_EISDIR half FIXED 2026-11-23 by the
   options census (112 fields gone on each of darwin and linux, linux measured by CI's node-shim-oracle,
-  run 45343043007); the 22 pairs left are the force-through-a-file half, on both.
+  run 45343043007). The constructor half FIXED 2026-12-08: rm's error is node's SystemError, NodeError under
+  SystemError, from node-errors.cjs systemError (14 pairs gone on each of darwin and linux; Windows CI 48153459462
+  judged the same 14); the 8 pairs left are the force-through-a-file half, on both.
 - DIFF-MKDTEMP-ERROR: mkdtemp's error names syscall `mkdir` and the random name; node says `mkdtemp` and
   `prefixXXXXXX`.
 - DIFF-COPYFILE: `fs.promises.copyFile` is a read and a write, so its errors are the read's (EISDIR `read`), never

@@ -665,78 +665,6 @@
    ]
   }
  },
- "fs.rmSync(<dir>, undefined)": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs.rmSync(<dir>, {force:true})": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs.rmSync(<dir>, {recursive:false,force:true})": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs.rmSync(<dir>, {recursive:false})": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs.rmSync(<emptydir>, undefined)": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs.rmSync(<emptydir>, {force:true})": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs.rmSync(<emptydir>, {recursive:false,force:true})": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs.rmSync(<emptydir>, {recursive:false})": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
  "fs.rmSync(<notdir>, {recursive:true,force:true})": {
   "r.error.code": {
    "cause": "DIFF-RM",
@@ -1212,60 +1140,6 @@
   },
   "r.error.syscall": {
    "cause": "DIFF-MKDTEMP-ERROR",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs/promises.rm(<dir>)": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs/promises.rm(<dir>, undefined)": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs/promises.rm(<dir>, {force:true})": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs/promises.rm(<emptydir>)": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs/promises.rm(<emptydir>, undefined)": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "fs/promises.rm(<emptydir>, {force:true})": {
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
    "on": [
     "darwin",
     "linux"
