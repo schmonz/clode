@@ -45,6 +45,18 @@ const { getPriority, setPriority } = require('./../internal/priority.cjs').makeP
 // the engine's compile-time platform and its uname, the same answers process.platform/arch give.
 const identity = require('./../internal/identity.cjs');
 
+// libuv's memory figures from the engine (txiki-memory-global.patch); refused by name on an engine without it
+function memory() {
+  if (typeof globalThis.__tjs_memory !== 'function') {
+    const e = new Error('node-shim: this engine has no __tjs_memory (it predates txiki-memory-global.patch), so '
+      + 'os.totalmem() and os.freemem() cannot answer libuv\'s figures; rebuild it: ./build.sh --only engine.compile');
+    e.code = 'ERR_CLODE_ENGINE_FLOOR';
+    require('../internal/engine-floor-log.cjs').engineFloorLog(e.message);
+    throw e;
+  }
+  return globalThis.__tjs_memory();
+}
+
 module.exports = {
   homedir: () => tjs.homeDir ?? tjs.env.HOME ?? '/',
   tmpdir: () => { const v = tjs.tmpDir ?? tjs.env.TMPDIR ?? '/tmp'; return v.length > 1 && v.endsWith('/') ? v.slice(0, -1) : v; },
@@ -92,11 +104,11 @@ module.exports = {
     }
     return u.machine;
   },
-  // Memory figures: tjs exposes no free/total memory API. DIVERGENCE: return 0 so
-  // callers that only read `.length`/compare-to-0 don't crash; a path needing real
-  // memory sizing is a future wall.
-  freemem: () => 0,
-  totalmem: () => 0,
+  // os.freemem() / os.totalmem(): libuv's uv_get_free_memory / uv_get_total_memory, node's own calls (node_os.cc),
+  // through the engine's __tjs_memory (txiki-memory-global.patch). They answered 0 on every platform before it, so
+  // bundle code sizing from them saw a machine with no memory. An engine without it is REFUSED by name, never 0.
+  freemem: () => memory().free,
+  totalmem: () => memory().total,
   getPriority,
   setPriority,
   EOL: (globalThis.process && process.platform === 'win32') ? '\r\n' : '\n',

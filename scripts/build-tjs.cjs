@@ -533,6 +533,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-spawn-sync-fork-errno.patch',        // pre-10.5 Darwin's fork/exec __tjs_spawn_sync reports a failed chdir/dup2/execve as the SPAWN's errno (node: spawnSync .error ENOENT, status null), down a close-on-exec pipe, not as a child that exited 127 (Tiger 2026-11-26: clode build read an absent codesign as a codesign that failed). mod_spawn_sync.c; generated against the fully patched tree, so LAST
   'txiki-httpclient-host-port.patch',         // fetch's Host names a non-default port ("Host: 127.0.0.1:4000"), as node/Bun/curl send it; lws strips it again for SNI. httpclient.c's route helper (txiki-fetch-proxy.patch's), so after it
   'txiki-module-normalize-win32.patch',       // tjs_module_normalizer collapses a leading ./ and ../ under either separator: on Windows the name's '/' had already become '\\', so "./good.js" stayed .\\good.js inside the path and the import could not load (ci 47978115857). modules.c's normalizer only, which no other patch touches; order-independent
+  'txiki-memory-global.patch',                // globalThis.__tjs_memory(): libuv's uv_get_total_memory/uv_get_free_memory, node's os.totalmem()/os.freemem() (node-shim answered 0 for both). vm.c: last, after every patch that touches it
 ];
 
 function orderedPatches(prefix) {

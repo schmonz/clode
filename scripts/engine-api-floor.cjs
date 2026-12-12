@@ -260,6 +260,19 @@ const ENGINE_API_FLOOR = [
       + 'path that ever reaches it',
   },
   {
+    // Without it node-shim's os.totalmem() and os.freemem() answered 0: a machine with no memory.
+    name: '__tjs_memory',
+    expr: 'globalThis.__tjs_memory',
+    kind: 'function',
+    from: 'txiki-memory-global.patch',
+    why: 'node-shim os.totalmem()/os.freemem(): libuv uv_get_total_memory/uv_get_free_memory, as node answers them',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs calls os.totalmem() or os.freemem(): no caller in scripts/, libexec/ '
+      + '(outside node-shim\'s os.cjs and bun-shim\'s non-macOS memory-pressure read, which only the bundle reaches) or '
+      + 'build.sh. On an engine without it node-shim REFUSES the call (ERR_CLODE_ENGINE_FLOOR) and appends it to '
+      + 'CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build path that ever reaches it',
+  },
+  {
     // Without it node-shim has no process.report: 2.1.330's linux agent SDK cannot tell glibc from musl, and
     // platform-tag/clode-update under tjs took a glibc-linked engine for musl.
     name: '__tjs_libc',

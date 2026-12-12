@@ -325,24 +325,6 @@
    ]
   }
  },
- "os.freemem()": {
-  "r.sign": {
-   "cause": "DIFF-OS-MEMORY-RELEASE",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
- "os.totalmem()": {
-  "r": {
-   "cause": "DIFF-OS-MEMORY-RELEASE",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  }
- },
  "process.env (value)": {
   "r.ctor": {
    "cause": "DIFF-STDIO-CLASS",

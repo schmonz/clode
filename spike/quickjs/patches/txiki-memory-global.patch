@@ -1,0 +1,39 @@
+# MEMORY-GLOBAL: __tjs_memory() -> { total, free } in bytes, from libuv's uv_get_total_memory and uv_get_free_memory.
+#
+# WHY. node's os.totalmem() and os.freemem() are those two libuv calls (node_os.cc GetTotalMemory, GetFreeMemory).
+# txiki exposes neither, so node-shim answered 0 for both on every platform: any bundle code sizing a cache or a heap
+# limit from them, or dividing by them, saw a machine with no memory (BACKLOG DIFF-OS-MEMORY-RELEASE; Windows CI
+# 48241385343 judged both, where no POSIX pair tolerated them). libuv answers on every platform; no table.
+# vm.c, beside rusage-global's global; last in TXIKI_PATCH_ORDER, after every patch that touches vm.c.
+#
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -338,6 +338,16 @@
+     return obj;
+ }
+ 
++/* CLODE: __tjs_memory() -> { total, free } in bytes, from libuv's uv_get_total_memory and uv_get_free_memory, the
++ * calls node's os.totalmem() and os.freemem() make (node_os.cc GetTotalMemory, GetFreeMemory). txiki exposes neither,
++ * so node-shim answered 0 for both on every platform (DIFF-OS-MEMORY-RELEASE). */
++static JSValue tjs__memory_global(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    JSValue obj = JS_NewObject(ctx);
++    JS_DefinePropertyValueStr(ctx, obj, "total", JS_NewFloat64(ctx, (double) uv_get_total_memory()), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, obj, "free", JS_NewFloat64(ctx, (double) uv_get_free_memory()), JS_PROP_C_W_E);
++    return obj;
++}
++
+ /* CLODE: __tjs_libc() -> { glibcVersionRuntime, glibcVersionCompiler } on a glibc build, {} on any other C library:
+  * the two fields node's process.report.getReport().header carries (node_report.cc: gnu_get_libc_version() and
+  * __GLIBC__.__GLIBC_MINOR__, both only under __GLIBC__). They are facts about THIS binary's C library, which only the
+@@ -569,6 +579,11 @@
+                                   JS_PROP_C_W_E);
+         JS_DefinePropertyValueStr(ctx,
+                                   global,
++                                  "__tjs_memory",
++                                  JS_NewCFunction(ctx, tjs__memory_global, "__tjs_memory", 0),
++                                  JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx,
++                                  global,
+                                   "__tjs_libc",
+                                   JS_NewCFunction(ctx, tjs__libc_global, "__tjs_libc", 0),
+                                   JS_PROP_C_W_E);

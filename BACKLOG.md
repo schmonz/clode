@@ -1215,7 +1215,7 @@ shapes cut to the driver's argument count.
 - DIFF-ZLIB: the one-shot helpers are real now (miniz in the engine, txiki-zlib-sync.patch); what is left is the
   message for a corrupt deflate block (`inflateRawSync("data\n")`): miniz reports no reason, so node-shim says
   "invalid compressed data" where node names zlib's (code and errno agree). `zlib.constants.ZLIB_VERNUM` is not node's.
-- DIFF-OS-MEMORY-RELEASE: `os.totalmem()` and `os.freemem()` answer 0 (`os.release()`/`os.version()` answer from uname since 25b1727f).
+- DIFF-OS-MEMORY-RELEASE: `os.totalmem()` and `os.freemem()` answered 0 (`os.release()`/`os.version()` answer from uname since 25b1727f). FIXED 2026-12-12: libuv's uv_get_total_memory/uv_get_free_memory, node's calls, through the engine's __tjs_memory (txiki-memory-global.patch); an engine without it is refused by name. Every pair dropped.
 - DIFF-NET-SERVER: `net.createServer` throws (the named stub; the sandbox entries below).
 - DIFF-ISATTY-DEVNULL: `tty.isatty(0)` is true when fd 0 is /dev/null.
 - DIFF-UTIL-FORMAT: `util.inspect` is a home-grown approximation, not node's: an object node breaks over lines past

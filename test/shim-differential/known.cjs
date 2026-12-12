@@ -25,7 +25,6 @@ const CAUSES = [
   { cause: 'DIFF-MISSING-MEMBERS', api: '^(fs\\.promises|fs/promises\\.constants|util\\.types|zlib\\.constants)$', leaf: '^r\\.(keys\\.\\w+|[A-Z][A-Z0-9_]*|undefined)$' },
   { cause: 'DIFF-STDIO-CLASS', api: '^process\\.(stdout|stderr|env)$', leaf: '^r\\.ctor$' },
   { cause: 'DIFF-ZLIB', api: '^zlib\\.inflateRawSync$', leaf: '^r\\.error\\.message$' },
-  { cause: 'DIFF-OS-MEMORY-RELEASE', api: '^os\\.(totalmem|freemem)$', leaf: '^r(\\.sign)?$' },
   { cause: 'DIFF-NET-SERVER', api: '^net\\.createServer$', leaf: '^r\\.(closed|error\\.(ctor|name|message))$' },
   { cause: 'DIFF-ISATTY-DEVNULL', api: '^tty\\.isatty$', id: '\\(0\\)$', leaf: '^r$' },
   { cause: 'DIFF-UTIL-FORMAT', api: '^util\\.(format|inspect)$', leaf: '^r$' },
