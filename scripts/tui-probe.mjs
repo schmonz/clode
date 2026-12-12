@@ -21,6 +21,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const A = process.argv.slice(2);
 const flag = (n, d) => { const i = A.indexOf(n); return i >= 0 ? A[i + 1] : d; };
@@ -121,8 +122,8 @@ function sshPipe(parts, script) {
     cleanup = async () => { await sshPipe(setup, `rm -rf ${sq(`${home}/..`)}\n`); };
   } else {
     const require_ = createRequire(import.meta.url);
-    const { harnessDir } = require_(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'scripts', 'platform-tag.cjs'));
-    const pty = require_(path.join(harnessDir(path.join(path.dirname(new URL(import.meta.url).pathname), '..')), 'node_modules', 'node-pty'));
+    const { harnessDir } = require_(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'platform-tag.cjs'));
+    const pty = require_(path.join(harnessDir(path.join(path.dirname(fileURLToPath(import.meta.url)), '..')), 'node_modules', 'node-pty'));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tui-probe-'));
     const home = path.join(dir, 'home'); fs.mkdirSync(home, { recursive: true });
     const cwd = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'work-')));

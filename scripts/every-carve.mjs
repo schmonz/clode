@@ -8,6 +8,7 @@
 // so a second run costs only the carves (~4s each). Exit 0: every platform measured and accounted for; 1 otherwise,
 // naming each platform and member (scripts/lib/every-carve.cjs).
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -15,7 +16,7 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const { everyCarveVerdict } = require('./lib/every-carve.cjs');
 const { releasesUrl, binaryFor } = require('../libexec/clode-update.cjs');
 const { clodeCacheDir } = require('../libexec/clode-paths.cjs');

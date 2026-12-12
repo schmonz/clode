@@ -16,8 +16,9 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const repo = path.resolve(new URL('../..', import.meta.url).pathname);
+const repo = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const tjsBin = process.argv[2];
 const vendorTjs = process.argv[3] || path.join(repo, 'spike/quickjs/vendor/txiki.js');
 if (!tjsBin || !fs.existsSync(tjsBin)) {

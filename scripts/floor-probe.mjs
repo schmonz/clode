@@ -32,6 +32,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 // What the model saw of a tool call, and the control each B-row carries: the one reader
 // shared with the tests (test/build-gates/live-checks-gates.test.cjs holds the tree to it).
@@ -443,7 +444,7 @@ const today = new Date().toISOString().slice(0, 10);
 const flag = (name, dflt) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : dflt; };
 const ENGINE = flag('--engine', 'quaude');
 const BUNDLE = flag('--bundle', (() => {
-  try { return JSON.parse(fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), '..', 'deps', 'claude', 'package.json'), 'utf8')).version || 'unknown'; }
+  try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'deps', 'claude', 'package.json'), 'utf8')).version || 'unknown'; }
   catch { return 'unknown'; }
 })());
 

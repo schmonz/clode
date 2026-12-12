@@ -5,7 +5,9 @@
 
 import { runAll } from './urlchar-core.mjs';
 
-const here = new URL('.', import.meta.url).pathname;
+// the engine's own import.meta.dirname, a filesystem path on every platform; a file URL's pathname is not one on
+// Windows ('/D:/a/...': Windows CI 48241385343, ENOENT reading the corpus)
+const here = import.meta.dirname + '/';
 // ignoreBOM: tjs's default TextDecoder strips U+FEFF anywhere in the stream
 // (not just a leading BOM); urltestdata.json contains a mid-string BOM case
 // (http://example.com/<U+FEFF>/foo) that must reach URL intact. The corpus

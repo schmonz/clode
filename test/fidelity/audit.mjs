@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const fs = require('node:fs');
 const path = require('node:path');
@@ -18,7 +19,7 @@ export function auditRows(text, exists = (p) => fs.existsSync(p)) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..');
+  const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
   const text = fs.readFileSync(path.join(REPO, 'test/fidelity/RECIPE.md'), 'utf8');
   const r = auditRows(text, (p) => fs.existsSync(path.join(REPO, p)));
   console.log(`guarded: ${r.guarded.length}; gaps: ${r.gaps.length}`);
