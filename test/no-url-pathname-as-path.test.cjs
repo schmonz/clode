@@ -9,25 +9,44 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
+const { defineGuard, guardTests } = require('./guard.cjs');
 
 const REPO = path.resolve(__dirname, '..');
 const URL_PATHNAME = /import\.meta\.url\s*\)\s*\.pathname/;
 
-test('no tracked source takes a filesystem path from import.meta.url\'s pathname', () => {
+// I/O: every tracked source but this file and the vendored trees, as { file, text }.
+function read() {
   const files = execFileSync('git', ['ls-files', '-z', '--', '*.mjs', '*.cjs', '*.js'], { cwd: REPO, encoding: 'utf8' })
     .split('\0').filter((f) => f && f !== path.relative(REPO, __filename) && !f.includes('/vendor/'));
-  assert.ok(files.length > 100, `git ls-files listed ${files.length} sources`);
-  const offenders = [];
+  const out = [];
   for (const f of files) {
-    let src;
-    try { src = fs.readFileSync(path.join(REPO, f), 'utf8'); } catch { continue; }
-    src.split('\n').forEach((l, i) => { if (URL_PATHNAME.test(l)) offenders.push(`${f}:${i + 1}`); });
+    try { out.push({ file: f, text: fs.readFileSync(path.join(REPO, f), 'utf8') }); } catch { /* listed, not on disk */ }
   }
-  assert.deepStrictEqual(offenders, []);
-});
+  return out;
+}
 
-test('control: the scan finds the spellings it forbids, and not fileURLToPath', () => {
-  assert.ok(URL_PATHNAME.test("const here = new URL('.', import.meta.url).pathname;"));
-  assert.ok(URL_PATHNAME.test('path.dirname(new URL(import.meta.url).pathname)'));
+// PURE.
+function scan(sources) {
+  const findings = [];
+  for (const { file, text } of sources) {
+    text.split('\n').forEach((l, i) => { if (URL_PATHNAME.test(l)) findings.push(`${file}:${i + 1}: ${l.trim()}`); });
+  }
+  return { findings, examined: sources.length, note: `${sources.length} tracked .mjs/.cjs/.js sources` };
+}
+
+guardTests(defineGuard({
+  name: 'no-url-pathname-as-path',
+  floor: 100,
+  read,
+  scan,
+  control() {
+    // test/fixtures/url/urlchar-tjs-main.mjs before this guard, verbatim
+    return [{ file: 'urlchar-tjs-main.mjs', text: "const here = new URL('.', import.meta.url).pathname;\n" },
+      { file: 'every-carve.mjs', text: "const REPO = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');\n" }];
+  },
+}));
+
+test('the pattern takes fileURLToPath and import.meta.dirname as they are', () => {
   assert.ok(!URL_PATHNAME.test('path.dirname(fileURLToPath(import.meta.url))'));
+  assert.ok(!URL_PATHNAME.test("const here = import.meta.dirname + '/';"));
 });
