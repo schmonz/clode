@@ -22,7 +22,7 @@ const CAUSES = [
   { cause: 'DIFF-REALPATH-SYSCALL', api: '^fs\\.realpathSync$', leaf: '^r\\.error\\.(message|syscall)$' },
   { cause: 'DIFF-RM', api: '^fs(/promises)?\\.(rmSync|rm)$', leaf: `(${ERR}|^r\\.undefined$|^after\\.emptydir\\.(kind|mode|mtimeMs|atimeMs)$)` },
   { cause: 'DIFF-MISSING-MEMBERS', api: '^(fs\\.promises|fs/promises\\.constants|util\\.types|zlib\\.constants)$', leaf: '^r\\.(keys\\.\\w+|[A-Z][A-Z0-9_]*|undefined)$' },
-  { cause: 'DIFF-STDIO-CLASS', api: '^process\\.(stdout|stderr|env)$', leaf: '^r\\.ctor$' },
+  { cause: 'DIFF-STDIO-CLASS', api: '^process\\.(stdin|stdout|stderr|env)$', leaf: '^r\\.ctor$' },
   { cause: 'DIFF-ZLIB', api: '^zlib\\.inflateRawSync$', leaf: '^r\\.error\\.message$' },
   { cause: 'DIFF-NET-SERVER', api: '^net\\.createServer$', leaf: '^r\\.(closed|error\\.(ctor|name|message))$' },
   { cause: 'DIFF-UTIL-FORMAT', api: '^util\\.(format|inspect)$', leaf: '^r$' },

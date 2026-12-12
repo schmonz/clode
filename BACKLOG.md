@@ -1227,7 +1227,10 @@ shapes cut to the driver's argument count.
   `fs/promises.constants` is absent; `util.types` has 2 of node's predicates. (`path` is node's lib/path.js, ported,
   every member; `path.matchesGlob` refuses by name, ERR_CLODE_UNSUPPORTED, since node's is minimatch.)
 - DIFF-STDIO-CLASS: `process.stdout`/`stderr` are EventEmitters, node's (a pipe here) Sockets; `process.env` is a
-  plain object, node's has no prototype.
+  plain object, node's has no prototype. `process.stdin` from /dev/null is a Readable where node's is an
+  fs.ReadStream (libuv calls a character device that is not a terminal a FILE): listed 2026-12-12 when isatty took
+  uv_guess_handle, because it had matched only by mistake (the shim took /dev/null for a terminal and named its
+  tty.ReadStream). The route for all four is node's getStdout/getStdin: the class follows uv_guess_handle's kind.
 - DIFF-ZLIB: the one-shot helpers are real now (miniz in the engine, txiki-zlib-sync.patch); what is left is the
   message for a corrupt deflate block (`inflateRawSync("data\n")`): miniz reports no reason, so node-shim says
   "invalid compressed data" where node names zlib's (code and errno agree). `zlib.constants.ZLIB_VERNUM` is not node's.
