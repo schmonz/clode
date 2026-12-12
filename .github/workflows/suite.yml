@@ -123,6 +123,25 @@ jobs:
           done
           ugrep --version | head -1
           bfs --version | head -1
+      # ugrep on Windows (BACKLOG "skipped-everywhere": ugrep on the windows row). quaude answers rg over the HOST's
+      # ugrep on every platform, and no Windows job had one: the agentic Grep row failed "this host has no ugrep" and
+      # the rg rows' over-ugrep halves skipped (Windows CI 48241385343). Upstream's own Windows build, pinned by
+      # version and sha256 (never vendored, never shipped), onto PATH for the steps after; rg-native refuses any
+      # older than UGREP_MIN itself. bfs has no Windows port, so it stays Linux's.
+      - name: Install ugrep (pinned upstream release, sha256-verified) so the rg rows run (windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          UGREP_VERSION: '7.8.5'
+          UGREP_SHA256: '4887e305ff06e5510ee4e3c7da8b7928b59042b379717027aea1aec19b28204f'
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/ugrep"; mkdir -p "$d"
+          curl -fsSL --retry 3 -o "$d/ugrep.zip" "https://github.com/Genivia/ugrep/releases/download/v$UGREP_VERSION/ugrep-windows-x64.zip"
+          echo "$UGREP_SHA256  $d/ugrep.zip" | sha256sum -c -
+          unzip -q -o "$d/ugrep.zip" ugrep.exe -d "$d"
+          "$d/ugrep.exe" --version | head -1
+          cygpath -w "$d" >> "$GITHUB_PATH"
       # THE ENGINE'S VENDOR CHECKOUT (2026-12-07): eleven tests read the txiki.js tree a source phase leaves (the darwin
       # poll fixup, the embedded CA bundle, no __DATE__ in the engine, src/js -> bytecode through real cmake, the bundle
       # inputs, the vendored archive-rule overrides) and skipped "no vendor checkout" in every job, since no job running
