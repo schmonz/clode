@@ -1,6 +1,6 @@
 'use strict';
 // Characterization: shim path/os/url answers must MATCH host node's answers
-// for the same inputs (posix). The table runs in both worlds.
+// for the same inputs, on this platform. The table runs in both worlds; a throw is an answer too.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -18,20 +18,22 @@ const TABLE = `
 const p = require('node:path');
 const u = require('node:url');
 const cases = [
-  p.join('a', 'b', '..', 'c'), p.join('/x//y/', 'z'), p.join('.'),
-  p.normalize('/a/b/../../c/./d//'), p.normalize('a/../../b'),
-  p.dirname('/a/b/c'), p.dirname('/a'), p.dirname('a'), p.dirname('/'),
-  p.basename('/a/b/c.txt'), p.basename('/a/b/c.txt', '.txt'), p.basename('/'),
-  p.extname('a/b.c.d'), p.extname('.hidden'), p.extname('noext'),
-  p.isAbsolute('/x'), p.isAbsolute('x'),
-  p.relative('/a/b/c', '/a/d'), p.relative('/a/b', '/a/b'),
-  JSON.stringify(p.parse('/home/user/file.txt')),
-  p.resolve('/base', 'sub', '../x'),
-  u.fileURLToPath('file:///tmp/x%20y.txt'),
-  u.pathToFileURL('/tmp/q r').href,
-  new u.URL('https://h/p?a=1').searchParams.get('a'),
+  () => p.join('a', 'b', '..', 'c'), () => p.join('/x//y/', 'z'), () => p.join('.'),
+  () => p.normalize('/a/b/../../c/./d//'), () => p.normalize('a/../../b'),
+  () => p.dirname('/a/b/c'), () => p.dirname('/a'), () => p.dirname('a'), () => p.dirname('/'),
+  () => p.basename('/a/b/c.txt'), () => p.basename('/a/b/c.txt', '.txt'), () => p.basename('/'),
+  () => p.extname('a/b.c.d'), () => p.extname('.hidden'), () => p.extname('noext'),
+  () => p.isAbsolute('/x'), () => p.isAbsolute('x'),
+  () => p.relative('/a/b/c', '/a/d'), () => p.relative('/a/b', '/a/b'),
+  () => JSON.stringify(p.parse('/home/user/file.txt')),
+  () => p.resolve('/base', 'sub', '../x'),
+  () => u.fileURLToPath('file:///tmp/x%20y.txt'),
+  () => u.pathToFileURL('/tmp/q r').href,
+  () => new u.URL('https://h/p?a=1').searchParams.get('a'),
 ];
-console.log(JSON.stringify(cases));
+// each case alone, a throw recorded by its code: on Windows node's fileURLToPath('file:///tmp/...') throws
+// ERR_INVALID_FILE_URL_PATH (no drive), and the whole table died there (Windows CI 48241385343)
+console.log(JSON.stringify(cases.map((f) => { try { return f(); } catch (e) { return { throws: e.code || e.name }; } })));
 `;
 
 test('path/url characterization vs host node', (t) => {
@@ -69,7 +71,9 @@ const cases = [
   w.toNamespacedPath('\\\\srv\\sh\\x'), w.toNamespacedPath('\\\\.\\pipe\\x'), w.toNamespacedPath(''),
   w.posix.toNamespacedPath('/a/../b'),
 ];
-console.log(JSON.stringify(cases));
+// each case alone, a throw recorded by its code: on Windows node's fileURLToPath('file:///tmp/...') throws
+// ERR_INVALID_FILE_URL_PATH (no drive), and the whole table died there (Windows CI 48241385343)
+console.log(JSON.stringify(cases.map((f) => { try { return f(); } catch (e) { return { throws: e.code || e.name }; } })));
 `);
   const nodeOut = JSON.parse(require('node:child_process')
     .execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
