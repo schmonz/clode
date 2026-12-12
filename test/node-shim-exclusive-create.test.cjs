@@ -160,10 +160,18 @@ test('a planted link: wx is EEXIST and O_NOFOLLOW is ELOOP, and the victim is un
   if (helper.skipUnlessTjs(t)) return;
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'excl-link-')));
   try {
-    const victim = path.join(dir, 'victim');
-    fs.writeFileSync(victim, 'precious\n');
-    fs.symlinkSync(victim, path.join(dir, 'planted'));
-    fs.symlinkSync(path.join(dir, 'nowhere'), path.join(dir, 'dangling'));
+    // each engine its own planted directory: an open through the dangling link creates `nowhere`, so whichever ran
+    // second on a shared one met an existing target (Windows CI 48241385343: node said EEXIST after quaude 'opened')
+    const plant = (name) => {
+      const d = path.join(dir, name);
+      fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, 'victim'), 'precious\n');
+      fs.symlinkSync(path.join(d, 'victim'), path.join(d, 'planted'));
+      fs.symlinkSync(path.join(d, 'nowhere'), path.join(d, 'dangling'));
+      return d;
+    };
+    const ours = plant('quaude');
+    const theirs = plant('node');
     const script = path.join(dir, 'planted.cjs');
     fs.writeFileSync(script, `
 const fs = require('fs'), path = require('path'); const d = process.argv[2]; const c = fs.constants; const out = {};
@@ -173,15 +181,17 @@ t('excl', () => fs.openSync(path.join(d, 'planted'), c.O_WRONLY | c.O_CREAT | c.
 t('nofollow', () => fs.openSync(path.join(d, 'planted'), c.O_WRONLY | c.O_CREAT | c.O_APPEND | c.O_NOFOLLOW));
 t('danglingwx', () => fs.openSync(path.join(d, 'dangling'), 'wx'));
 console.log(JSON.stringify(out));`);
-    const r = await runTjs(script, [dir]);
-    const n = await runNode(script, [dir]);
+    const r = await runTjs(script, [ours]);
+    const n = await runNode(script, [theirs]);
     assert.strictEqual(r.code, 0, r.out);
     assert.deepStrictEqual(JSON.parse(r.out.trim()), JSON.parse(n.out.trim()), 'quaude answers as node');
-    assert.strictEqual(fs.readFileSync(victim, 'utf8'), 'precious\n');
+    assert.strictEqual(fs.existsSync(path.join(ours, 'nowhere')), fs.existsSync(path.join(theirs, 'nowhere')),
+      'a dangling link is created through exactly when node creates through it');
+    assert.strictEqual(fs.readFileSync(path.join(ours, 'victim'), 'utf8'), 'precious\n');
     // POSIX's O_EXCL never follows a link and Windows has no O_NOFOLLOW; there CreateFile CREATE_NEW creates through a
     // dangling link, as node does (Windows CI 48207851039), so the literal answer is POSIX's alone
     if (process.platform === 'win32') return;
     assert.deepStrictEqual(JSON.parse(r.out.trim()), { wx: 'EEXIST', excl: 'EEXIST', nofollow: 'ELOOP', danglingwx: 'EEXIST' });
-    assert.ok(!fs.existsSync(path.join(dir, 'nowhere')), 'a dangling link was not created through');
+    assert.ok(!fs.existsSync(path.join(ours, 'nowhere')), 'a dangling link was not created through');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

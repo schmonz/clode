@@ -53,3 +53,26 @@ test('ratchet control: the scan finds the hand-written runner it forbids', () =>
   const src = "function run(cmd, argv) {\n  const cwd = fs.mkdtempSync(path.join(root, 'run-'));\n  const r = spawnSync(cmd, argv, { cwd });\n}";
   assert.ok(OWN_RUNNER.test(src));
 });
+
+// Both engines handed the same directory share its state: whatever the first run makes, the second meets
+// (Windows CI 48241385343: quaude opened a dangling link with 'wx', creating its target, so node, run second on the
+// same directory, said EEXIST). Each engine gets a directory of its own. This reads the runTjs/runLoader/runQuaude
+// and runNode/runHost spellings, with a bare identifier as the one argument.
+function sharedDirs(src) {
+  const ours = new Set();
+  for (const m of src.matchAll(/run(?:Tjs|Loader|Quaude)\(\s*[\w.]+\s*,\s*\[\s*(\w+)\s*\]/g)) ours.add(m[1]);
+  return [...new Set([...src.matchAll(/run(?:Node|Host)\(\s*[\w.]+\s*,\s*\[\s*(\w+)\s*\]/g)].map((m) => m[1]).filter((d) => ours.has(d)))];
+}
+test('ratchet: no test hands one directory to both engines', () => {
+  const offenders = [];
+  for (const f of fs.readdirSync(__dirname)) {
+    if (!/\.test\.cjs$/.test(f) || f === path.basename(__filename)) continue;   // this file's control spells it
+    const shared = sharedDirs(fs.readFileSync(path.join(__dirname, f), 'utf8'));
+    if (shared.length) offenders.push(`${f}: ${shared.join(', ')}`);
+  }
+  assert.deepStrictEqual(offenders, []);
+});
+test('ratchet control: the scan finds one directory handed to both engines', () => {
+  assert.deepStrictEqual(sharedDirs('const r = await runTjs(script, [dir]);\nconst n = await runNode(script, [dir]);'), ['dir']);
+  assert.deepStrictEqual(sharedDirs('const r = await runTjs(script, [ours]);\nconst n = await runNode(script, [theirs]);'), []);
+});
