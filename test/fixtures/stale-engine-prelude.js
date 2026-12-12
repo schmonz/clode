@@ -45,6 +45,9 @@
   delete globalThis.__tjs_getrusage;
   // And txiki-memory-global.patch (2026-12-12): node-shim's os.totalmem()/os.freemem() refuse it, and say so in CLODE_ENGINE_FLOOR_LOG.
   delete globalThis.__tjs_memory;
+  // And txiki-guess-handle-global.patch (2026-12-12): node-shim keeps fstat's S_ISCHR answer, and logs a character device it
+  // cannot tell from a terminal in CLODE_ENGINE_FLOOR_LOG.
+  delete globalThis.__tjs_guess_handle;
   // And txiki-zlib-sync.patch (2026-11-23): node-shim's zlib *Sync functions refuse it, and say so in CLODE_ENGINE_FLOOR_LOG.
   delete globalThis.__tjs_zlib_sync;
   // And txiki-libc-global.patch (2026-11-23): node-shim's process.report reads undefined, as on every engine before it

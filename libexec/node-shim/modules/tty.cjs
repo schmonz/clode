@@ -18,12 +18,11 @@ const { callable } = require('../internal/callable.cjs');
 // buffer (~64KB) would short-write and throw `EUNKNOWN, write ''`, silently
 // losing bytes on the non-TTY fast path. See
 // test/node-shim-tty.test.cjs ("a large process.stdout.write after
-// isatty(1)...") for the characterization lock. Other fds aren't individually
-// probeable from JS in this build → false (the bundle only asks about 0/1/2).
+// isatty(1)...") for the characterization lock.
 const { isTerminalFd } = require('../internal/terminal-fd.cjs');
+// node's isatty takes any int32 descriptor (lib/tty.js: isInt32(fd) && fd >= 0 && fd <= 2147483647 && isTTY(fd)).
 function isatty(fd) {
-  if (fd === 0 || fd === 1 || fd === 2) return isTerminalFd(fd);
-  return false;
+  return isTerminalFd(fd);
 }
 
 const { EventEmitter } = require('node:events');

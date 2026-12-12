@@ -1233,7 +1233,10 @@ shapes cut to the driver's argument count.
   "invalid compressed data" where node names zlib's (code and errno agree). `zlib.constants.ZLIB_VERNUM` is not node's.
 - DIFF-OS-MEMORY-RELEASE: `os.totalmem()` and `os.freemem()` answered 0 (`os.release()`/`os.version()` answer from uname since 25b1727f). FIXED 2026-12-12: libuv's uv_get_total_memory/uv_get_free_memory, node's calls, through the engine's __tjs_memory (txiki-memory-global.patch); an engine without it is refused by name. Every pair dropped.
 - DIFF-NET-SERVER: `net.createServer` throws (the named stub; the sandbox entries below).
-- DIFF-ISATTY-DEVNULL: `tty.isatty(0)` is true when fd 0 is /dev/null.
+- DIFF-ISATTY-DEVNULL: `tty.isatty(0)` is true when fd 0 is /dev/null. FIXED 2026-12-12: terminal-ness is libuv's
+  uv_guess_handle == UV_TTY, node's test, through __tjs_guess_handle (txiki-guess-handle-global.patch), for
+  tty.isatty (any int32 fd, as node takes) and process.stdin/stdout/stderr; an engine without it keeps fstat's
+  S_ISCHR and logs a character device it cannot tell from a terminal (test/node-shim-tty-isatty-stdio.test.cjs).
 - DIFF-UTIL-FORMAT: `util.inspect` is a home-grown approximation, not node's: an object node breaks over lines past
   breakLength (7 short keys at 80) prints on one. The route is path.cjs's: port node's lib/internal/util/inspect.js
   and hold it to host node with a corpus. (`util.format("%%")` FIXED 2026-12-08: a lone format string is returned

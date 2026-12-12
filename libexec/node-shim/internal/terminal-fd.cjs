@@ -20,9 +20,25 @@
 // tjs.stdin/stdout/stderr directly, which flipped fd 1 to O_NONBLOCK as a
 // side effect of merely being CALLED (e.g. by chalk/supports-color at module
 // load on the -p path), corrupting later large writes on that same fd.
+//
+// A TERMINAL IS WHAT LIBUV SAYS IT IS (2026-12-12). S_ISCHR is true for every character device, /dev/null too, so
+// tty.isatty(0) answered true with stdin from /dev/null and process.stdin became a terminal stream over it
+// (DIFF-ISATTY-DEVNULL). node decides with uv_guess_handle(fd) == UV_TTY (tty_wrap.cc IsTTY); the engine's
+// __tjs_guess_handle (txiki-guess-handle-global.patch) is that call, and it has no O_NONBLOCK side effect either. An
+// engine without it keeps the fstat answer, which is wrong only for a character device that is not a terminal, and
+// that case alone is logged (CLODE_ENGINE_FLOOR_LOG), so the build host's pipes log nothing.
 const S_IFMT = 0o170000;
 const S_IFCHR = 0o020000;
 function isTerminalFd(fd) {
-  try { return (globalThis.__tjs_fs_sync.fstat(fd).mode & S_IFMT) === S_IFCHR; } catch { return false; }
+  if (!Number.isInteger(fd) || fd < 0 || fd > 2147483647) return false;
+  const guess = globalThis.__tjs_guess_handle;
+  if (typeof guess === 'function') return guess(fd) === 'tty';
+  let chr;
+  try { chr = (globalThis.__tjs_fs_sync.fstat(fd).mode & S_IFMT) === S_IFCHR; } catch { return false; }
+  if (chr) {
+    require('./engine-floor-log.cjs').engineFloorLog(`node-shim: this engine has no __tjs_guess_handle (it predates `
+      + `txiki-guess-handle-global.patch), so fd ${fd}, a character device, is taken for a terminal without libuv's word`);
+  }
+  return chr;
 }
 module.exports = { isTerminalFd, S_IFMT, S_IFCHR };

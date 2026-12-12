@@ -25,7 +25,6 @@ const CAUSES = [
   { cause: 'DIFF-STDIO-CLASS', api: '^process\\.(stdout|stderr|env)$', leaf: '^r\\.ctor$' },
   { cause: 'DIFF-ZLIB', api: '^zlib\\.inflateRawSync$', leaf: '^r\\.error\\.message$' },
   { cause: 'DIFF-NET-SERVER', api: '^net\\.createServer$', leaf: '^r\\.(closed|error\\.(ctor|name|message))$' },
-  { cause: 'DIFF-ISATTY-DEVNULL', api: '^tty\\.isatty$', id: '\\(0\\)$', leaf: '^r$' },
   { cause: 'DIFF-UTIL-FORMAT', api: '^util\\.(format|inspect)$', leaf: '^r$' },
   { cause: 'DIFF-BUFFER-ENGINE-LIMITS', api: '^buffer\\.constants$', leaf: '^r\\.(MAX_LENGTH|MAX_STRING_LENGTH)$' },
 ];

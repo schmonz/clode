@@ -260,6 +260,19 @@ const ENGINE_API_FLOOR = [
       + 'path that ever reaches it',
   },
   {
+    // Without it node-shim judged a terminal by fstat's S_ISCHR, which /dev/null answers too.
+    name: '__tjs_guess_handle',
+    expr: 'globalThis.__tjs_guess_handle',
+    kind: 'function',
+    from: 'txiki-guess-handle-global.patch',
+    why: 'node-shim tty.isatty() and process.stdin/stdout/stderr\'s isTTY: libuv uv_guess_handle == UV_TTY, as node decides',
+    buildHost: false,
+    notForBuildHost: 'the build reaches it (process.stdout and process.stderr ask whether they are terminals), but '
+      + 'node-shim keeps fstat\'s S_ISCHR answer on an engine without it (internal/terminal-fd.cjs), which differs '
+      + 'only for a character device that is not a terminal, and appends exactly that case to CLODE_ENGINE_FLOOR_LOG; '
+      + 'a pipe or a file, what the build host\'s stdio is, answers the same on both',
+  },
+  {
     // Without it node-shim's os.totalmem() and os.freemem() answered 0: a machine with no memory.
     name: '__tjs_memory',
     expr: 'globalThis.__tjs_memory',

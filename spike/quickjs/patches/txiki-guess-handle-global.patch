@@ -1,0 +1,64 @@
+# GUESS-HANDLE-GLOBAL: __tjs_guess_handle(fd) -> 'tty' | 'pipe' | 'file' | 'tcp' | 'udp' | 'unknown', libuv's
+# uv_guess_handle.
+#
+# WHY. node's tty.isatty(fd) is uv_guess_handle(fd) == UV_TTY (tty_wrap.cc IsTTY). node-shim decided terminal-ness from
+# fstat's S_ISCHR, which /dev/null answers too, so tty.isatty(0) was true with stdin from /dev/null and process.stdin
+# became a terminal stream over it (BACKLOG DIFF-ISATTY-DEVNULL). txiki's own guessHandle is internal to its stdio
+# setup; this global reads the descriptor without the O_NONBLOCK that merely touching tjs.stdin sets
+# (libexec/node-shim/internal/terminal-fd.cjs). vm.c, beside memory-global's global; last in TXIKI_PATCH_ORDER.
+#
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -338,6 +338,40 @@
+     return obj;
+ }
+ 
++/* CLODE: __tjs_guess_handle(fd) -> 'tty' | 'pipe' | 'file' | 'tcp' | 'udp' | 'unknown': libuv's uv_guess_handle, the
++ * call node's tty.isatty(fd) makes (tty_wrap.cc IsTTY: uv_guess_handle(fd) == UV_TTY). node-shim had only fstat's
++ * S_ISCHR, which /dev/null also answers, so tty.isatty(0) was true with stdin from /dev/null and process.stdin became a
++ * terminal stream over it (DIFF-ISATTY-DEVNULL). It reads the descriptor without changing it (no O_NONBLOCK, which
++ * merely reading tjs.stdin sets). */
++static JSValue tjs__guess_handle_global(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    int fd;
++    if (JS_ToInt32(ctx, &fd, argv[0])) {
++        return JS_EXCEPTION;
++    }
++    const char *kind;
++    switch (fd < 0 ? UV_UNKNOWN_HANDLE : uv_guess_handle(fd)) {
++        case UV_TTY:
++            kind = "tty";
++            break;
++        case UV_NAMED_PIPE:
++            kind = "pipe";
++            break;
++        case UV_FILE:
++            kind = "file";
++            break;
++        case UV_TCP:
++            kind = "tcp";
++            break;
++        case UV_UDP:
++            kind = "udp";
++            break;
++        default:
++            kind = "unknown";
++            break;
++    }
++    return JS_NewString(ctx, kind);
++}
++
+ /* CLODE: __tjs_memory() -> { total, free } in bytes, from libuv's uv_get_total_memory and uv_get_free_memory, the
+  * calls node's os.totalmem() and os.freemem() make (node_os.cc GetTotalMemory, GetFreeMemory). txiki exposes neither,
+  * so node-shim answered 0 for both on every platform (DIFF-OS-MEMORY-RELEASE). */
+@@ -584,6 +618,11 @@
+                                   JS_PROP_C_W_E);
+         JS_DefinePropertyValueStr(ctx,
+                                   global,
++                                  "__tjs_guess_handle",
++                                  JS_NewCFunction(ctx, tjs__guess_handle_global, "__tjs_guess_handle", 1),
++                                  JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx,
++                                  global,
+                                   "__tjs_libc",
+                                   JS_NewCFunction(ctx, tjs__libc_global, "__tjs_libc", 0),
+                                   JS_PROP_C_W_E);
