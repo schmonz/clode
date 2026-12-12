@@ -10,14 +10,14 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
+const { engineSpawn, LOADER, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
 
 function providerBin() {
   const p = process.env.CLODE_PROVIDER_BIN;
   return p && fs.existsSync(p) ? p : null;
 }
 
-test('real bundle: extractor byte-identical tjs vs node + anchors match', (t) => {
+test('real bundle: extractor byte-identical tjs vs node + anchors match', async (t) => {
   if (skipUnlessTjs(t)) return;
   const bin = providerBin();
   if (!bin) { t.skip('no CLODE_PROVIDER_BIN (fetch a real darwin-arm64 binary first)'); return; }
@@ -30,9 +30,14 @@ test('real bundle: extractor byte-identical tjs vs node + anchors match', (t) =>
   const n = spawnSync(process.execPath, [extractor, bin, outNode], { encoding: 'utf8' });
   assert.strictEqual(n.status, 0, n.stderr);
   // tjs via node-shim loader. A ~240MB real binary at real scale is the first
-  // exercise of the latin1 carve path this large; give it plenty of headroom.
-  const r = runLoader(extractor, [bin, outTjs], { timeout: 300000 });
-  assert.strictEqual(r.status, 0, r.stderr);
+  // exercise of the latin1 carve path this large. It takes ~200 s of CPU here idle (BACKLOG "Extracting the bundle
+  // under tjs"), so a 300 s wall bound killed it on a loaded host (full suite p115, 2026-12-12: status null); it is
+  // bounded as clode-native's build is, by the CPU its tree uses and whether that CPU still moves
+  // (test/cpu-bound-run.cjs), with a wall ceiling far past a working run.
+  const [cmd, argv] = engineSpawn(['run', LOADER, extractor, bin, outTjs]);
+  const r = await require('./cpu-bound-run.cjs').runCpuBounded(cmd, argv, {},
+    { cpuBudgetMs: 900 * 1000, stallMs: 120 * 1000, wallMs: 3600 * 1000, pollMs: 5000 });
+  assert.strictEqual(r.status, 0, `${r.bound ? `BOUND: ${r.bound}\n` : ''}${r.stderr}`);
 
   // Byte-identical output.
   assert.ok(fs.existsSync(outTjs) && fs.existsSync(outNode));
