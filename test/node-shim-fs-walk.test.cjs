@@ -107,7 +107,9 @@ test('readdir and readlink answer in the caller\'s encoding (buffer, hex, utf8, 
   const f = prog(ENCODING_BODY);
   const node = JSON.parse(
     require('node:child_process').execFileSync(process.execPath, [f, root], { encoding: 'utf8' }).trim());
-  assert.deepStrictEqual(node.buffer.link, { buffer: Buffer.from('sub/c.txt').toString('hex') }); // the oracle's shape
+  // the oracle's shape: the link's text as host node reads it here (Windows stores 'sub/c.txt' as 'sub\c.txt';
+  // Windows CI 48241385343 failed on the POSIX literal, node's own answer there)
+  assert.deepStrictEqual(node.buffer.link, { buffer: fs.readlinkSync(path.join(root, 'ln'), 'buffer').toString('hex') });
   const r = runLoader(f, [root]);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), node);
