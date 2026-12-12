@@ -1241,3 +1241,13 @@ test('guest-VM leg timeouts are derived from measured history plus the package-m
   }
   assert.throws(() => guestTimeout('no-such-leg'), /no measurement/);
 });
+
+// A build input that names a branch is pinned only while a cache holds it: the first cache miss builds the branch's
+// tip. Run 48241385343: netbsd-10 pulled up xz on 2026-12-08 without its tools glue, the runner's gcc moved (a new
+// cache key), and netbsd-macppc's build.sh tools died at nbxz. Every leg's NetBSD src is a commit sha.
+test('every NetBSD leg builds from a commit sha, never a branch or tag that can move', () => {
+  const netbsd = legsDirect('release').concat(legsDirect('ci')).filter((l) => l['netbsd-src'] !== undefined);
+  assert.ok(netbsd.length >= 12, `found ${netbsd.length} NetBSD legs`);
+  const moving = [...new Set(netbsd.filter((l) => !/^[0-9a-f]{40}$/.test(String(l['netbsd-src']))).map((l) => `${l.leg}: ${l['netbsd-src']}`))];
+  assert.deepStrictEqual(moving, []);
+});

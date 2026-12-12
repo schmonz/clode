@@ -20,7 +20,7 @@ inputs:
     required: false
     default: ""
   src-rev:
-    description: "NetBSD src git rev/tag/branch to pin (build.sh input)"
+    description: "NetBSD src commit sha to build from (build.sh input; scripts/tjs-legs.mjs NETBSD_SRC)"
     required: true
   sysroot-mode:
     description: >
@@ -87,10 +87,12 @@ runs:
           exit 0
         fi
         SRC="$RUNNER_TEMP/nbsd-src"
-        # Shallow-fetch the pinned src (a tag/branch fast-paths --branch; a bare
-        # rev falls back to a filtered clone + checkout).
-        git clone --depth 1 --branch "${{ inputs.src-rev }}" https://github.com/NetBSD/src "$SRC" 2>/dev/null \
-          || { git clone --filter=blob:none https://github.com/NetBSD/src "$SRC"; git -C "$SRC" checkout "${{ inputs.src-rev }}"; }
+        # Shallow-fetch the pinned commit (scripts/tjs-legs.mjs NETBSD_SRC: a sha, never a branch). GitHub serves a
+        # commit by sha, so one --depth 1 fetch is the whole tree at that commit.
+        git init -q "$SRC"
+        git -C "$SRC" fetch -q --depth 1 https://github.com/NetBSD/src "${{ inputs.src-rev }}"
+        git -C "$SRC" checkout -q FETCH_HEAD
+        echo "NetBSD src: $(git -C "$SRC" rev-parse HEAD)"
         cd "$SRC"
         # NetBSD-src fixup (sbmips only): sys/arch/sbmips/include/systemsw.h declares
         # `bool system_set_clockfns(...)` but includes only <sys/types.h>, not

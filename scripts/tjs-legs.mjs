@@ -100,6 +100,13 @@ export function guestTimeout(leg) {
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+// NetBSD src for every build.sh leg: a COMMIT, never a branch. The toolchain cache is keyed on this text, so a
+// branch name was pinned only while the cache held; the first miss built the branch's tip. Run 48241385343 is what
+// that costs: the runner's gcc moved (a new cache key), netbsd-10 had pulled up xz on 2026-12-08 (ticket #1438)
+// without updating tools/xz-bin, and macppc's `build.sh tools` died at nbxz (undefined tuklib_*). This is the last
+// netbsd-10 commit before that pull-up (ticket #1437, 2026-12-08T19:57:50Z). Bump it on purpose, as a pin.
+export const NETBSD_SRC = '69ab42292f4815d2b8cbb3e43501eba81b7e0c09';
+
 const LEGS = [
   // ---- T1 native runners
   // Naming (user decision 2026-07-10): tjs builders own the CANONICAL name
@@ -759,7 +766,7 @@ const LEGS = [
   // m68k NetBSD ELF; qemu-system-m68k virt full-smoke is the level-3 upgrade,
   // out of scope). atomic-shim on (m68k lacks 8-byte libatomic, like sparc/ppc).
   { leg: 'netbsd-m68k', os: 'ubuntu-latest', 'guest-arch': 'm68k',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'atari',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'atari',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -777,7 +784,7 @@ const LEGS = [
   // Proven locally 2026-07-14 (docker-loop netbsd-fleet.sh): sparc64--netbsd
   // toolchain, ELF 64-bit MSB SPARC V9 NetBSD, no shim (64-bit inlines atomics).
   { leg: 'netbsd-sparc64', os: 'ubuntu-latest', 'guest-arch': 'sparc64',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'sparc64',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'sparc64',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': false, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -795,7 +802,7 @@ const LEGS = [
   // varies (alpha proven; hppa/macppc/pmax/sgimips grinding) — CI is the wall-walk.
   // netbsd-alpha (64-bit LE): 64-bit ll/sc inlines 8-byte atomics, no shim.
   { leg: 'netbsd-alpha', os: 'ubuntu-latest', 'guest-arch': 'alpha',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'alpha',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'alpha',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': false, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -804,7 +811,7 @@ const LEGS = [
     fidelity: { tier: 0 } },
   // netbsd-hppa (32-bit BE PA-RISC): weak atomics (ldcw only) — shim on.
   { leg: 'netbsd-hppa', os: 'ubuntu-latest', 'guest-arch': 'hppa',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'hppa',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'hppa',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -813,7 +820,7 @@ const LEGS = [
     fidelity: { tier: 0 } },
   // netbsd-macppc (32-bit BE PowerPC): 32-bit lwarx/stwcx — 8-byte needs shim.
   { leg: 'netbsd-macppc', os: 'ubuntu-latest', 'guest-arch': 'powerpc',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'macppc',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'macppc',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -822,7 +829,7 @@ const LEGS = [
     fidelity: { tier: 0 } },
   // netbsd-pmax (32-bit LE MIPS, DECstation): MIPS32 ll/sc is 32-bit — shim on.
   { leg: 'netbsd-pmax', os: 'ubuntu-latest', 'guest-arch': 'mipsel',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'pmax',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'pmax',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -831,7 +838,7 @@ const LEGS = [
     fidelity: { tier: 0 } },
   // netbsd-sgimips (32-bit BE MIPS, SGI): the mipseb twin of pmax — shim on.
   { leg: 'netbsd-sgimips', os: 'ubuntu-latest', 'guest-arch': 'mipseb',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'sgimips',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'sgimips',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -865,7 +872,7 @@ const LEGS = [
   // 30071235373). Same wall as m68k/ppc/sparc; our pthread-mutex shim resolves it.
   // (The earlier "cmpxchg8b → no shim" note was wrong: i486 predates cmpxchg8b.)
   { leg: 'netbsd-i386', os: 'ubuntu-latest', 'guest-arch': 'i386',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'i386',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'i386',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -883,7 +890,7 @@ const LEGS = [
   // netbsd-earmv7hf (ARM32 LE hardfloat): evbarm's default arch; ARMv7 ldrexd
   // inlines 8-byte atomics → no shim.
   { leg: 'netbsd-earmv7hf', os: 'ubuntu-latest', 'guest-arch': 'earmv7hf',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'evbarm', 'netbsd-arch': 'earmv7hf',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'evbarm', 'netbsd-arch': 'earmv7hf',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': false, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -892,7 +899,7 @@ const LEGS = [
     fidelity: { tier: 0 } },
   // netbsd-riscv64 (RV64 LE): the riscv port's 64-bit default; 64-bit inlines atomics.
   { leg: 'netbsd-riscv64', os: 'ubuntu-latest', 'guest-arch': 'riscv64',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'riscv',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'riscv',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': false, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -910,7 +917,7 @@ const LEGS = [
   // netbsd-mips64eb (MIPS64 BIG-endian): the sbmips port; 64-bit inlines atomics,
   // no shim. canonical-LE bytecode proof on a 3rd 64-bit-BE target.
   { leg: 'netbsd-mips64eb', os: 'ubuntu-latest', 'guest-arch': 'mips64eb',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'sbmips', 'netbsd-arch': 'mips64eb',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'sbmips', 'netbsd-arch': 'mips64eb',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': false, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
@@ -937,7 +944,7 @@ const LEGS = [
   // soft-fail leg; revisit only if the engine gains VAX float support.
   // netbsd-sh3el (Renesas SuperH SH-3, LE 32-bit): the evbsh3 port; 32-bit → shim.
   { leg: 'netbsd-sh3el', os: 'ubuntu-latest', 'guest-arch': 'sh3el',
-    'netbsd-src': 'netbsd-10', 'netbsd-machine': 'evbsh3', 'netbsd-arch': 'sh3el',
+    'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'evbsh3', 'netbsd-arch': 'sh3el',
     'cross-file': 'scripts/netbsd.toolchain.cmake',
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
