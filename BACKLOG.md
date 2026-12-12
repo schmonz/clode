@@ -1201,7 +1201,10 @@ shapes cut to the driver's argument count.
   forms, truncateSync and FileHandle truncate/chmod/sync/datasync with them; test/node-shim-fs-fd-ops.test.cjs).
   Every pair dropped, darwin's measured, linux's not; Windows ci 48153459462's findings pending a Windows run.
 - DIFF-READSYNC-RANGE: `readSync` with a length past the buffer reads first and fails in the engine; node throws
-  ERR_OUT_OF_RANGE before reading.
+  ERR_OUT_OF_RANGE before reading. FIXED 2026-12-12: readSync judges buffer, options, offset, position (number or
+  bigint), an empty buffer and offset+length in node 24's order before the read; util.inspect prints a Buffer as node's
+  `<Buffer ..>` (the empty-buffer message names it so); a bigint out of range carries its 'n'
+  (test/node-shim-fs-readsync-args.test.cjs, 18 shapes against host node). Every pair dropped.
 - DIFF-REALPATH-SYSCALL: realpathSync of a dangling link says syscall `realpath`; node says `stat`. FIXED
   2026-11-21 for realpathSync and the callback realpath (node's JS walk: lstat, or stat for a link); `.native` and
   fs.promises.realpath keep the realpath syscall, as node's do. Linux pairs as DIFF-SCANDIR's.

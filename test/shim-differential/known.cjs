@@ -19,7 +19,6 @@ const CAUSES = [
   // errors, then closes)
   { cause: 'DIFF-SCANDIR', api: '^fs(/promises)?\\.(readdirSync|readdir|opendir)$', leaf: '^r\\.error\\.(message|syscall)$' },
   { cause: 'DIFF-ENCODINGS', api: '^fs\\.readFileSync$', id: '"ascii"', leaf: '^r(\\.\\d+)?(\\.(Buffer|length))?$' },
-  { cause: 'DIFF-READSYNC-RANGE', api: '^fs\\.readSync$', leaf: ERR },
   { cause: 'DIFF-REALPATH-SYSCALL', api: '^fs\\.realpathSync$', leaf: '^r\\.error\\.(message|syscall)$' },
   { cause: 'DIFF-RM', api: '^fs(/promises)?\\.(rmSync|rm)$', leaf: `(${ERR}|^r\\.undefined$|^after\\.emptydir\\.(kind|mode|mtimeMs|atimeMs)$)` },
   { cause: 'DIFF-MISSING-MEMBERS', api: '^(fs\\.promises|fs/promises\\.constants|util\\.types|zlib\\.constants)$', leaf: '^r\\.(keys\\.\\w+|[A-Z][A-Z0-9_]*|undefined)$' },

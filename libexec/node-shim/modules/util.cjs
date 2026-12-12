@@ -126,6 +126,16 @@ function inspect1(v, seen, depth, opts) {
     if (tag === '[object Set]') {
       return 'Set(' + v.size + ') {' + (v.size ? ' ' + [...v].map(rec).join(', ') + ' ' : '') + '}';
     }
+    // A Buffer is node's Buffer.prototype[inspect.custom]: hex pairs, at most buffer.INSPECT_MAX_BYTES (50) of them,
+    // then ' ... N more byte(s)' (lib/buffer.js); every error that names a Buffer (ERR_INVALID_ARG_VALUE) prints it so.
+    if (typeof Buffer === 'function' && Buffer.isBuffer && Buffer.isBuffer(v)) {
+      const max = 50;
+      const shown = Math.min(max, v.length);
+      let str = Array.from(v.subarray(0, shown), (b) => b.toString(16).padStart(2, '0')).join(' ');
+      const more = v.length - shown;
+      if (more > 0) str += ` ... ${more} more byte${more > 1 ? 's' : ''}`;
+      return `<${v.constructor && v.constructor.name ? v.constructor.name : 'Buffer'} ${str}>`;
+    }
     if (ArrayBuffer.isView(v) && !(v instanceof DataView)) {
       const name = v.constructor && v.constructor.name ? v.constructor.name : 'TypedArray';
       return name + '(' + v.length + ') [ ' + Array.from(v).join(', ') + ' ]';

@@ -808,20 +808,43 @@ function mkdirSync(p, opts, entry = 'fs.mkdirSync') {
 // offset or length node reads from offset 0 to the end of the buffer.
 // As node (lib/fs.js): with 3 arguments or fewer, or an object third, the third is the options (offset 0,
 // length to the end of the buffer, position null); otherwise `length |= 0`, so an absent length reads nothing.
+// Its arguments are judged in node 24's order (lib/fs.js readSync, internal/fs/utils.js validateOffsetLengthRead and
+// validatePosition) BEFORE the descriptor is read: a length past the buffer is ERR_OUT_OF_RANGE naming what fits, on a
+// good descriptor or a bad one. The shim read first, so it answered "invalid array length" or EBADF (DIFF-READSYNC-RANGE).
 function readSync(fd, buf, offset, length, position) {
-  if (arguments.length <= 3 || (offset !== null && typeof offset === 'object')) {
-    const o = offset == null ? {} : offset;
-    if (typeof o !== 'object') {
-      throw require('../internal/node-errors.cjs').invalidArgType('The "options" argument must be of type object', o);
+  if (!ArrayBuffer.isView(buf)) {
+    throw NE().invalidArgType('The "buffer" argument must be an instance of Buffer, TypedArray, or DataView', buf);
+  }
+  if (arguments.length <= 3 || typeof offset === 'object') {
+    const o = offset ?? {};
+    if (offset !== undefined && (offset === null ? false : typeof offset !== 'object')) {
+      throw NE().invalidArgType('The "options" argument must be of type object', offset);
     }
     offset = o.offset === undefined ? 0 : o.offset;
     length = o.length === undefined ? buf.byteLength - offset : o.length;
     position = o.position === undefined ? null : o.position;
+  }
+  if (offset === undefined) offset = 0; else validateIntegerArg(offset, 'offset', 0);
+  length |= 0;
+  if (position == null) {
+    position = -1;
+  } else if (typeof position === 'number') {
+    validateIntegerArg(position, 'position', -1);
+  } else if (typeof position === 'bigint') {
+    const max = 2n ** 63n - 1n - BigInt(length);
+    if (!(position >= -1n && position <= max)) throw outOfRange('position', `>= -1 && <= ${max}`, position);
+    position = Number(position);
   } else {
-    length |= 0;
+    throw NE().invalidArgType('The "position" argument must be of type bigint or integer', position);
   }
   if (length === 0) return 0;
-    const ab = fssRead(fd, length, position ?? -1);
+  if (buf.byteLength === 0) {
+    throw Object.assign(new TypeError(`The argument 'buffer' is empty and cannot be written. Received ${require('node:util').inspect(buf)}`), { code: 'ERR_INVALID_ARG_VALUE' });
+  }
+  if (offset < 0) throw outOfRange('offset', '>= 0', offset);
+  if (length < 0) throw outOfRange('length', '>= 0', length);
+  if (offset + length > buf.byteLength) throw outOfRange('length', `<= ${buf.byteLength - offset}`, length);
+  const ab = fssRead(fd, length, position);
   const src = new Uint8Array(ab);
   buf.set(src, offset);
   return src.length;
@@ -1452,14 +1475,16 @@ function makeStatFs(r, opts) {
 const _fdOps = typeof FSS.fchmod === 'function' && typeof FSS.ftruncate === 'function'
   && typeof FSS.fsync === 'function' && typeof FSS.fdatasync === 'function';
 const fdPaths = new Map();
-// node's ERR_OUT_OF_RANGE text: an integer past 2**32 is written with '_' separators (lib/internal/errors.js).
+// node's ERR_OUT_OF_RANGE text: an integer or bigint past 2**32 is written with '_' separators, a bigint with its 'n'
+// (lib/internal/errors.js).
 function outOfRange(name, range, v) {
   let shown = String(v);
-  if (Number.isInteger(v) && Math.abs(v) > 2 ** 32) {
+  if ((Number.isInteger(v) && Math.abs(v) > 2 ** 32) || (typeof v === 'bigint' && (v > 2n ** 32n || v < -(2n ** 32n)))) {
     let res = ''; let i = shown.length; const start = shown[0] === '-' ? 1 : 0;
     for (; i >= start + 4; i -= 3) res = `_${shown.slice(i - 3, i)}${res}`;
     shown = `${shown.slice(0, i)}${res}`;
   }
+  if (typeof v === 'bigint') shown += 'n';
   return Object.assign(new RangeError(`The value of "${name}" is out of range. It must be ${range}. Received ${shown}`), { code: 'ERR_OUT_OF_RANGE' });
 }
 function validateIntegerArg(v, name, min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER) {
