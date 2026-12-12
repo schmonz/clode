@@ -9,7 +9,6 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
 const REPO = path.resolve(__dirname, '..');
@@ -20,18 +19,33 @@ function laneRuns() {
   return EVIDENCE.LANES.flat().map((r) => ({ id: r.id, names: r.names || [], skips: r.skips || [], files: [r.file] }));
 }
 
-function listTests(files) {
+// The listing runs every lane file's tests under a nested runner, so its time is the host's: a wall bound of 120 s cut
+// it short three times on a loaded box (full suites p87, p109, p114; load averages near 120) where it takes a second
+// idle. It is bounded as clode-native's build is (test/cpu-bound-run.cjs): by the CPU its tree uses and whether that
+// CPU still moves, with a wall ceiling only far past anything a working listing needs. Guards read synchronously, so
+// it runs once, before the tests, and read() takes its answer.
+const LIST_BOUND = { cpuBudgetMs: 300 * 1000, stallMs: 120 * 1000, wallMs: 1800 * 1000, pollMs: 5000 };
+async function listTests(files) {
   const env = { ...process.env, CLODE_QUAUDE: '/nonexistent/quaude-for-listing' };
   delete env.NODE_TEST_CONTEXT; // a nested runner inside a test process would report to its parent, not to stdout
-  const r = spawnSync(process.execPath, ['--test', '--test-concurrency=1', '--test-reporter=./test/cell-reporter.mjs', ...files],
-    { cwd: REPO, encoding: 'utf8', env, timeout: 120000 });
-  // A listing the timeout cut short is no listing: read as one, the files it never reached "select no test" (full suite
-  // p87, 2026-12-08, a loaded box: "run webfetch selects no test", webfetch.test.cjs being the last file).
-  if (r.error || r.signal) {
-    throw new Error(`listing the lane files did not finish (${r.error ? r.error.code || r.error.message : `killed by ${r.signal}`}`
-      + ' after the 120 s bound): no verdict on what the runs select');
+  const r = await require('./cpu-bound-run.cjs').runCpuBounded(process.execPath,
+    ['--test', '--test-concurrency=1', '--test-reporter=./test/cell-reporter.mjs', ...files], { cwd: REPO, env }, LIST_BOUND);
+  // A listing cut short is no listing: read as one, the files it never reached "select no test" (full suite p87,
+  // 2026-12-08, a loaded box: "run webfetch selects no test", webfetch.test.cjs being the last file).
+  if (r.error || r.signal || r.bound) {
+    throw new Error(`listing the lane files did not finish (${r.bound || (r.error ? r.error.code || r.error.message : `killed by ${r.signal}`)}): `
+      + 'no verdict on what the runs select');
   }
   return r.stdout.split('\n').filter((l) => l.startsWith('{')).map((l) => JSON.parse(l)).filter((x) => x.nesting === 0 && x.line && !/\.test\.cjs$/.test(x.name));
+}
+let LISTING = null;
+test.before(async () => {
+  try { LISTING = { tests: await listTests(EVIDENCE.FILES) }; } catch (e) { LISTING = { error: e }; }
+});
+function listing() {
+  if (!LISTING) throw new Error('the lane listing has not run (test.before)');
+  if (LISTING.error) throw LISTING.error;
+  return LISTING.tests;
 }
 
 const FILES = EVIDENCE.FILES;
@@ -46,7 +60,7 @@ const lanesGuard = defineGuard({
   name: 'evidence-lanes: the netbsd-arm64 VM run selects every test of its files exactly once',
   read() {
     const runs = laneRuns();
-    return { runs, tests: listTests(FILES), runner: fs.readFileSync(path.join(REPO, 'scripts', 'netbsd-arm64-evidence.mjs'), 'utf8') };
+    return { runs, tests: listing(), runner: fs.readFileSync(path.join(REPO, 'scripts', 'netbsd-arm64-evidence.mjs'), 'utf8') };
   },
   scan({ runs, tests, runner }) {
     const findings = [];
