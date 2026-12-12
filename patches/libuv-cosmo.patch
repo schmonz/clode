@@ -595,7 +595,7 @@ new file mode 100644
 index 0000000..c44beb1
 --- /dev/null
 +++ b/src/unix/cosmo.c
-@@ -0,0 +1,317 @@
+@@ -0,0 +1,336 @@
 +/* Copyright libuv project contributors. All rights reserved.
 + *
 + * Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -635,6 +635,7 @@ index 0000000..c44beb1
 +#include <unistd.h>
 +#include <string.h>
 +#include <cosmo.h>
++#include <sys/sysinfo.h>
 +
 +/* Cosmopolitan's libc exports no interface index<->name helpers. Absent an
 + * interface scope, if_nametoindex() reports "no scope" (0), which leaves
@@ -678,6 +679,24 @@ index 0000000..c44beb1
 +  *cpu_infos = NULL;
 +  *count = 0;
 +  return 0;
++}
++
++/* Total and free memory, which node's os.totalmem()/os.freemem() are (node_os.cc), and which txiki-memory-global.patch
++ * asks for. Cosmopolitan's sysinfo(2) fills totalram on every host it runs on and freeram on Linux and Windows only (its
++ * BSD/XNU branch reads hw.physmem alone, libc/calls/sysinfo.c at 4.0.2), so free memory is 0 there; libuv's own
++ * linux.c falls back to the same call, and a failed call answers 0, as libuv's does on error. */
++uint64_t uv_get_total_memory(void) {
++  struct sysinfo info;
++  if (sysinfo(&info) != 0)
++    return 0;
++  return (uint64_t) info.totalram * info.mem_unit;
++}
++
++uint64_t uv_get_free_memory(void) {
++  struct sysinfo info;
++  if (sysinfo(&info) != 0)
++    return 0;
++  return (uint64_t) info.freeram * info.mem_unit;
 +}
 +
 +int uv_exepath(char* buffer, size_t* size) {
