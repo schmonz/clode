@@ -44,6 +44,19 @@ upstream ships no source. The npm package is no fallback: 2.1.337 and 2.1.339 al
 ~210 KB wrapper whose bin is the per-platform native (optionalDependencies). Not yet checked: the win32 and musl
 natives.
 
+## The builder's stall bound counts the host's load as the builder's own (2026-12-12, OPEN, instrument)
+
+test/clode-native.test.cjs acceptance 2 holds every build phase's longest event-loop stall under one second (the
+frozen-spinner guard, 2026-11-25). The stall is wall time, so a busy host fails it with no change to the builder:
+'Extracting bundle' stalled 1178 ms and 1112 ms in this checkout at load averages 127 and 26, and the same code passed
+in a worktree and again here at load 4 (2026-12-12; bisected across the seven commits after 60a76f4f, none of which
+touch the build path). A stall the builder causes holds its CPU; one the scheduler causes does not. The route:
+libexec/build-trace.cjs records the process's CPU time across the longest stall, and the bound judges only a stall
+during which the builder's own CPU advanced by most of it.
+
+Measured: test/run.mjs test/clode-native.test.cjs on darwin-arm64, engine with txiki-memory-global.patch: fail at
+load 127 (in the full suite) and 26, pass at 4; the worktree at 06109a5e and 275cd936 passed (2026-12-12).
+
 ## Extracting the bundle under tjs takes ~200 s on this Mac, against node's seconds (2026-12-08, OPEN, perf)
 
 Measured: test/node-shim-bundle-extract.test.cjs's tjs leg across full suites p72-p88 on the arm64 dev Mac, 186-218 s
