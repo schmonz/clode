@@ -179,6 +179,19 @@ function runNative(bin, args, env, timeoutMs = 600000) {
 //   wallMs       1800 s, about 2x the 16-hog wall, so a starved box ends in a named WALL failure, not the watchdog
 //                (test/file-watchdog.cjs's OVERRIDES entry for this file is sized from it).
 const BUILD_BOUND = { cpuBudgetMs: 900 * 1000, stallMs: 120 * 1000, wallMs: 1800 * 1000, pollMs: 5000 };
+// How late an idle timer runs while the build does: the host's scheduling delay, the control for the builder's stall
+// bound (acceptance 2). It runs in a worker, on its own loop, because this thread's is not idle: runCpuBounded's poll
+// is a spawnSync of ps, and its blocking would count as the host's. stop() answers the longest lateness, in ms.
+function hostLateness(tick = 100) {
+  const { Worker } = require('node:worker_threads');
+  const buf = new Int32Array(new SharedArrayBuffer(4));
+  const w = new Worker(`const { workerData: { buf, tick } } = require('node:worker_threads');
+    let last = Date.now();
+    setInterval(() => { const now = Date.now(); const late = now - last - tick; if (late > Atomics.load(buf, 0)) Atomics.store(buf, 0, late); last = now; }, tick);`,
+  { eval: true, workerData: { buf, tick } });
+  return { async stop() { await w.terminate(); return Math.max(0, Atomics.load(buf, 0)); } };
+}
+
 async function runBuild(args, env) {
   const r = await runCpuBounded(NATIVE, args, { cwd: DIR, env }, BUILD_BOUND);
   r.why = `${r.bound ? `BOUND: ${r.bound}\n` : ''}wall ${Math.round(r.wallMs / 1000)} s, CPU ${Math.round(r.cpuMs / 1000)} s${r.cpuSampled ? '' : ' (not sampled)'}`;
@@ -283,7 +296,9 @@ test('acceptance 2: the native builder BUILDS THE PRODUCT (quaude blobulate + PO
     CLODE_CACHE: path.join(DIR, 'cache'),     // extraction cache stays in the sandbox
     CLODE_ZSTD: HOST_ZSTD,                    // reachable by name, not by widening PATH
   };
+  const host = hostLateness();
   const r = await runBuild(['build', '--out', QUAUDE], env);
+  const hostLateMs = await host.stop();
   assert.strictEqual(r.status, 0, `native build failed (${r.why}):\nstdout:\n${r.stdout}\nstderr:\n${r.stderr}`);
   assert.match(r.stdout, /clode: blobulated .*quaude-from-native/);
   assert.match(r.stdout, /PONG round-trip ok, attest ok/);   // the mandatory smoke
@@ -292,11 +307,17 @@ test('acceptance 2: the native builder BUILDS THE PRODUCT (quaude blobulate + PO
   // stall in each phase. 2026-11-25 a NetBSD user watched "Extracting bundle… (0.0s)" for minutes, because staging
   // ran in a spawnSync; measured 2026-11-26 after the fix, every phase of a cold build stalls under 15ms on this host.
   // One second is the limit: far above that, far below anything a person reads as "moving".
+  // A stall is wall time, so a busy host makes one with no help from the builder (1178 ms and 1203 ms at load averages
+  // near 120, 2026-12-12, the same code passing at 4). The control is this process's own idle timer over the same
+  // window (hostLateness): it does nothing, so how late it ran is the host's share, and a phase is frozen only by the
+  // second it stalled beyond that. The builder's CPU could not be the control: the freeze this guards was a spawnSync,
+  // the builder blocked and idle while its child worked.
   const runs = require('../libexec/build-trace.cjs').readRuns(require('../libexec/clode-paths.cjs').traceLog({ HOME: DIR }));
   const stalls = (runs[runs.length - 1] || {}).stalls || [];
   assert.ok(stalls.some((s) => s.phase === 'Extracting bundle'), `the trace must record the phases: ${JSON.stringify(stalls)}`);
-  const frozen = stalls.filter((s) => s.maxStallMs >= 1000);
-  assert.deepStrictEqual(frozen, [], 'a phase stalled the builder\'s loop (and froze its spinner) for a second or more');
+  const frozen = stalls.filter((s) => s.maxStallMs - hostLateMs >= 1000);
+  assert.deepStrictEqual(frozen, [], `a phase stalled the builder's loop (and froze its spinner) for a second or more `
+    + `beyond the host's own lateness (${hostLateMs} ms)`);
 });
 
 test('acceptance 3: quaude-from-native passes the agentic Bash mock oracle', async (t) => {
