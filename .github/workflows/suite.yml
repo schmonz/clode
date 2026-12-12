@@ -139,7 +139,8 @@ jobs:
           d="$RUNNER_TEMP/ugrep"; mkdir -p "$d"
           curl -fsSL --retry 3 -o "$d/ugrep.zip" "https://github.com/Genivia/ugrep/releases/download/v$UGREP_VERSION/ugrep-windows-x64.zip"
           echo "$UGREP_SHA256  $d/ugrep.zip" | sha256sum -c -
-          unzip -q -o "$d/ugrep.zip" ugrep.exe -d "$d"
+          # Git Bash on the runner has no unzip (ci 49024619910: exit 127); Windows' own tar is bsdtar, which reads a zip
+          "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$(cygpath -w "$d/ugrep.zip")" -C "$(cygpath -w "$d")" ugrep.exe
           "$d/ugrep.exe" --version | head -1
           cygpath -w "$d" >> "$GITHUB_PATH"
       # THE ENGINE'S VENDOR CHECKOUT (2026-12-07): eleven tests read the txiki.js tree a source phase leaves (the darwin
