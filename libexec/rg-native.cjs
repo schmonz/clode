@@ -1170,6 +1170,17 @@ function errnoMessagesByName() {
   return out;
 }
 
+// RG-WALK-SEPARATOR: rg joins each walked entry to its parent with the platform's separator (Rust's Path::join), and
+// keeps the root as it was typed: on Windows `rg -l x q/early` prints `q/early\early.dat`, `rg -l x .` prints
+// `.\a.txt` (native 2.1.337, Windows CI for b17dada1: rg-differential, RG-TEXT). The walk keeps '/' inside, where its
+// ignore and glob matching want it; this is the spelling it prints. `p` is the walked path (from root P), or, for a
+// pathless search (`implicit`), that path with its ./ stripped, where every separator is a join.
+function walkedSpelling(P, p, implicit, platform = process.platform) {
+  if (platform !== 'win32') return p;
+  if (implicit) return p.replace(/\//g, '\\');
+  return p.length > P.length && p.startsWith(P) ? P + p.slice(P.length).replace(/\//g, '\\') : p;
+}
+
 // A file's bytes, as rg opens them (its text and binary detection: rgView).
 function readRgBytes(file, cwd) {
   const fs = require('fs'), path = require('path');
@@ -2655,7 +2666,7 @@ function* searchCore(spec, opts) {
         for (const w of walker.walk(P, { sequential, errText: osErrorText, tick: TICK })) {
           if (w === TICK) { searchStats.ticks.walk++; yield TICK; continue; }
           // RG-IMPLICIT-PATH: a pathless search prints each file without the ./ it walked from; the walk's own errors keep it
-          if (w.file) entries.push({ disp: spec.implicit ? stripDot(w.file) : w.file, file: w.file, walked: true });
+          if (w.file) entries.push({ disp: walkedSpelling(P, spec.implicit ? stripDot(w.file) : w.file, !!spec.implicit), file: w.file, walked: true });
           else entries.push(w);
         }
       } catch (e) {
@@ -3170,4 +3181,4 @@ function rgExecFileSync(r, opts, file, args) {
 module.exports = { isRgExe, rgRefusal, parseRgRefusal, untranslatableReason, runRg, rgSpawnCwd, descriptorRefused, childDescriptor, spawnDescriptors, heldFile, rgSpawn, rgExecFile, rgSpawnSync, rgExecFileSync, RG_MAX_BUFFER,
   UGREP_MIN, parseUgrepVersion, versionAtLeast, ugrepCapabilities, ugrepCapabilitiesAsync, ugrepMatchArgv, chunkFiles, parseUgrepRanges,
   ugrepMatches, ugrepMatchesAsync, matchFilesAlone, parseRgSearch, UgrepError, rgText, searchStats, FILL_TICK_BYTES, osErrorText, RG_VALUE_FLAG_NAMES,
-  perPathWarnings };
+  perPathWarnings, walkedSpelling };

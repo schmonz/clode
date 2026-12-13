@@ -176,6 +176,18 @@ test('perPathWarnings reads ugrep\'s warnings when the errno-number lookup answe
   } finally { util.getSystemErrorMessage = real; }
 });
 
+// RG-WALK-SEPARATOR, measured on native 2.1.337 under Windows (CI for b17dada1): the root as typed, each join '\'.
+test('a walked path prints with the platform\'s separator after its root, the root as typed', () => {
+  const w = (P, p, implicit, platform) => rgn.walkedSpelling(P, p, implicit, platform);
+  assert.strictEqual(w('q/early', 'q/early/early.dat', false, 'win32'), 'q/early\\early.dat');
+  assert.strictEqual(w('.', './.hidden.txt', false, 'win32'), '.\\.hidden.txt');
+  assert.strictEqual(w('D:\\t\\root', 'D:\\t\\root/sub/a.txt', false, 'win32'), 'D:\\t\\root\\sub\\a.txt');
+  assert.strictEqual(w('.', 'sub/a.txt', true, 'win32'), 'sub\\a.txt');
+  for (const [P, p, i] of [['q/early', 'q/early/early.dat', false], ['.', './a.txt', false], ['.', 'sub/a.txt', true]]) {
+    assert.strictEqual(w(P, p, i, 'linux'), p);
+  }
+});
+
 test('ugrepMatches: a path ugrep warns about is a per-path error on the answer, the rest answered (sync and async)', needUgrep, async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-'));
   try {
