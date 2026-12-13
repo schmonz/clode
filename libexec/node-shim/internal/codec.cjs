@@ -9,10 +9,12 @@
 // no-hand-written-base64).
 //
 // NODE'S DECODING IS LENIENT, THE NATIVE ONE IS STRICT, and node's answer is the one that counts:
-//   base64 and base64url decode alike: both alphabets, every other character skipped, decoding stops at the
-//     first '=', a trailing lone character yields nothing, and each UTF-16 code unit is read as its LOW BYTE
-//     (node casts it to uint8_t, so U+0141 is 'A' and an emoji's high surrogate, 0xD83D, is '=').
-//   hex decodes pairs up to the first pair that is not two hex digits (low bytes again).
+//   base64 and base64url decode alike: both alphabets, every other character skipped (a UTF-16 code unit above
+//     0xFF too), decoding stops at the first '=', and a trailing lone character yields nothing.
+//   hex decodes pairs up to the first pair that is not two hex digits.
+// Node 24 read each wide code unit as its LOW BYTE (U+0141 was 'A', an emoji's high surrogate 0xD83D was '=');
+// node 26, the toolchain's and naude's from 2026-12-13, does not: `Q😀UJD` is ABC in base64, where 24 stopped at
+// the surrogate's '=' and gave nothing, and in hex a wide unit ends the pairs (measured, node 24.22.3 vs 26.15.0).
 // So the native decoder runs first and answers whenever the input is canonical (then the two agree; the
 // differential in test/node-shim-buffer-codec.test.cjs holds that), and when it refuses (SyntaxError) the
 // input is first reduced, by node's rules, to the canonical string node would have decoded.
@@ -47,9 +49,6 @@ function bytesOfLatin1(s) {
   for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
   return out;
 }
-// node reads each UTF-16 code unit of a base64/hex string as its low byte.
-const WIDE = /[Ā-￿]/;
-const lowBytes = (s) => (WIDE.test(s) ? s.replace(/[Ā-￿]/g, (c) => String.fromCharCode(c.charCodeAt(0) & 0xff)) : s);
 
 function toBase64(u8) {
   const v = asView(u8);
@@ -77,7 +76,7 @@ function fromBase64(str) {
       try { return Uint8Array.fromBase64(s, opts); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
     }
   }
-  let t = lowBytes(s);
+  let t = s;
   const eq = t.indexOf('=');
   if (eq >= 0) t = t.slice(0, eq);
   t = t.replace(/[^0-9A-Za-z+/_-]+/g, '').replace(/-/g, '+').replace(/_/g, '/');
@@ -91,7 +90,7 @@ function fromHex(str) {
   if (NATIVE) {
     try { return Uint8Array.fromHex(s); } catch (e) { if (!(e instanceof SyntaxError)) throw e; }
   }
-  let t = lowBytes(s);
+  let t = s;
   const bad = t.search(/[^0-9A-Fa-f]/);
   t = t.slice(0, (bad < 0 ? t.length : bad) & ~1);
   if (NATIVE) return Uint8Array.fromHex(t);

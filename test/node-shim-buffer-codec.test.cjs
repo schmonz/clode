@@ -3,7 +3,7 @@
 // node: the fixture asks every Buffer member that encodes or decodes (from, toString with a range, write, fill,
 // alloc with a fill, byteLength, isEncoding, toLocaleString), buffer-lite, StringDecoder and the crypto digests,
 // over node's edge cases (both alphabets, junk, whitespace, missing or early padding, a lone trailing character,
-// UTF-16 code units read as their low byte, hex truncated at the first bad pair). Before the codec, the shim's
+// UTF-16 code units above 0xFF (skipped since node 26; node 24 read their low byte), hex truncated at the first bad pair). Before the codec, the shim's
 // feross Buffer differed from node on 819 of these answers (byteLength decoded instead of estimating, base64url
 // ignored toString's range and any case but lower, '1g' read as hex 01, write and fill took code units node
 // skips), buffer-lite on 4 (it read an emoji's high surrogate as a skipped character, node as '=') and
