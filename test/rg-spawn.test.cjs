@@ -302,7 +302,7 @@ test('rgRefusal: rc 2, nothing on stdout, the flag and reason on stderr; parseRg
 // A SEARCH is held to it, which quaude's rg answers itself over ugrep children (`rg needle tree`: the
 // fake ugrep, test/rg-fake-ugrep.cjs, sleeping in its match pass). (Until grep-native Task 10 a second
 // route, the old translation's applet child, was held to it too; nothing reaches it now.) Each bound
-// must end the search in well under the sleep, and a 20 ms interval must keep ticking meanwhile.
+// must end the search in well under the sleep, and a 20 ms interval must tick at least once meanwhile.
 // Target `-` (the bundle pipes a task-output file into rg's stdin) is a search: what the caller
 // writes reaches it, and rg's answer for it comes back. A third stand-in, and a big tree, print more
 // than a small maxBuffer.
@@ -380,7 +380,10 @@ function assertAsyncSurfaces(got) {
       const a = got[k];
       assert.ok(a, `${k}: no answer`);
       assert.ok(a.ms < quick, `${k}: the bound did not end the search (${a.ms} ms; the stand-in sleeps ${SLOW_S} s): ${JSON.stringify(a)}`);
-      assert.ok(a.ticks >= 5, `${k}: the event loop did not turn while rg ran (${a.ticks} ticks in ${a.ms} ms)`);
+      // At least one tick, not a count: a count per wall window judges the machine (a loaded suite gave this row 4
+      // ticks in 589 ms with the loop free). A loop rg blocks cannot fire the 300 ms timer that ends the search
+      // either, so the `ms` check above already fails a whole-search block; this row is the second witness.
+      assert.ok(a.ticks >= 1, `${k}: the event loop did not turn while rg ran (${a.ticks} ticks in ${a.ms} ms)`);
     }
     assert.strictEqual(got[`${route} execFile+AbortSignal`].name, 'AbortError');
     assert.strictEqual(got[`${route} execFile+timeout`].killed, true);
