@@ -7,8 +7,8 @@
 //   .tool-versions                                  the node this repo builds with
 //   .github/workflows/ci.yml   container image:     the node the musl oracles run in
 //   spike/.../Dockerfile.xfuse FROM node:           the node the xfuse docker loop uses
-//   package.json "node"                             the node NAUDE EMBEDS — deliberately
-//                                                   a different major; NOT part of this check
+//   package.json "node"                             the node NAUDE EMBEDS — a separate
+//                                                   dependency; NOT part of the equality
 //
 // WHY THIS EXISTS. On 2026-08-27, Renovate bumped .tool-versions 24.19.0 -> 24.20.0 and
 // left the oracle container at 24.19.0. Both node-shim-oracle jobs then refused to run —
@@ -18,8 +18,12 @@
 // ALREADY be skewed at 24.19.0 — a second drift nobody had noticed.
 //
 // package.json's "node" is EXCLUDED on purpose. It pins the Node that a built naude
-// embeds in its SEA (26.x), which tracks a different line from the toolchain entirely.
-// Folding it in would force two unrelated things to move together.
+// embeds in its SEA: a second target, tracked on its own Renovate branch so a red toolchain
+// bump cannot hold it hostage (PR #45). Folding it in would force two independent things to
+// move together. Independent is not different: both may sit on one major (both 26 from
+// 2026-12-13). This once refused a shared major, a proxy for independence that the real
+// rule replaced: renovate-rules-agree-with-description, below, holds engines.node to its
+// own packageRule. Here it need only still be pinned.
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('./guard.cjs');
@@ -69,10 +73,6 @@ function scanNodePins({ toolVersions, ciYml, dockerfile, pkg }) {
   const embedded = pkg.engines && pkg.engines.node;
   if (!embedded) {
     findings.push('package.json no longer pins the embedded node (engines.node)');
-  } else if (pins['.tool-versions'] && embedded.split('.')[0] === pins['.tool-versions'].split('.')[0]) {
-    findings.push(`package.json "node" (${embedded}) is on the same major as the toolchain `
-      + `(${pins['.tool-versions']}) — the embedded node is what a built naude carries and `
-      + 'should track its own line, deliberately different from the toolchain');
   }
 
   return { findings, examined };
@@ -91,7 +91,7 @@ const guard = defineGuard({
   // the exact measured count (5).
   floor: 5,
   // Models the actual 2026-08-27 incident: .tool-versions bumped, the oracle
-  // container left behind. Also exercises the embedded-node-converged finding.
+  // container left behind.
   control: () => ({
     toolVersions: 'nodejs 24.20.0\n',
     ciYml: 'image: node:24.19.0-alpine\n',
