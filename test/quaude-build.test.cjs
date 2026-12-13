@@ -385,7 +385,7 @@ test('quaude remote-control: the headless subcommand runs, and runs clean', asyn
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'qb-rc-home-'));
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
     hasCompletedOnboarding: true,
-    projects: { [DIR]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+    projects: { [require('../scripts/trust-key.cjs').trustKey(DIR)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
   }));
   const r = await runQuaude(['remote-control'],
     { ...cleanEnv(), HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLODE_SHIM_TRACE: '1' }, 30000);

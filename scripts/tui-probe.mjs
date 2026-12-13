@@ -66,10 +66,11 @@ function startMock() {
 // optional: without the key pre-approved (last 20 chars, as the bundle stores it)
 // the TUI stops on "Do you want to use this API key?" and swallows every
 // keystroke — which reads exactly like a hang.
-const profile = (cwdKey) => JSON.stringify({
+const { trustKey } = createRequire(import.meta.url)('./trust-key.cjs');
+const profile = (cwdKey, platform = process.platform) => JSON.stringify({
   hasCompletedOnboarding: true,
   customApiKeyResponses: { approved: ['sk-ant-tui'], rejected: [] },
-  projects: { [cwdKey]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+  projects: { [trustKey(cwdKey, platform)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
 });
 
 function sshPipe(parts, script) {
@@ -100,7 +101,7 @@ function sshPipe(parts, script) {
     const m = /READY (\S+) (\S+) (\S+) (\S+)/.exec(out);
     if (!m) { console.log(JSON.stringify({ error: 'setup failed', out: out.slice(0, 200) })); await mock.close(); process.exit(1); }
     const [, home, cwd, cwdNative, homeNative] = m;
-    const b64 = Buffer.from(profile(cwdNative), 'utf8').toString('base64');
+    const b64 = Buffer.from(profile(cwdNative, WIN ? 'win32' : 'posix'), 'utf8').toString('base64');
     // base64, not shell-quoted JSON: a Windows path in JSON meets too many
     // quoting layers and silently produces an unparseable profile, which the
     // bundle ignores (both the trust AND api-key dialogs then appear).

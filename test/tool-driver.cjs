@@ -358,7 +358,7 @@ async function runSide(side, bin, rules, opts, base) {
 // -> spawnCollect's shape: status 0 when every step settled (the prompt echoed, DONE painted), else 1 with why.
 function seedInteractiveProfile(home, work) {
   const profile = { hasCompletedOnboarding: true, theme: 'dark',
-    projects: { [work]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+    projects: { [require('../scripts/trust-key.cjs').trustKey(work)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
     customApiKeyResponses: { approved: ['sk-ant-mock'.slice(-20)], rejected: [] },
     // interactive defaults to auto mode, whose first classifier call through a gateway (the mock is one: its host is not
     // anthropic.com) opens a billing notice that waits for Enter; acknowledged now, it stays shut for a day (2.1.283)

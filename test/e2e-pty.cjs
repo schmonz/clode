@@ -38,10 +38,12 @@ function apeCmd(cmd, platform = process.platform) {
 // fixed-duration no-keystroke capture never blocks on the theme-onboarding or the
 // per-project trust prompt. Keyed by cwd (regenerated per run). If a future Claude Code
 // changes these keys, this is the one place to adjust (see e2e-tui verification).
+const { trustKey } = require('../scripts/trust-key.cjs');
+
 function seedClaudeProfile(home, opts = {}) {
   const profile = { hasCompletedOnboarding: true, theme: 'dark' };
   if (opts.trust !== false && opts.cwd) {
-    profile.projects = { [opts.cwd]: {
+    profile.projects = { [trustKey(opts.cwd)]: {
       hasTrustDialogAccepted: true,
       hasCompletedProjectOnboarding: true,
     } };
@@ -231,5 +233,5 @@ function parseSession(r) {
   return s;
 }
 
-module.exports = { seedClaudeProfile, capture, captureFrame, captureFrameAsync, captureSession, captureBoot, frameText,
+module.exports = { seedClaudeProfile, trustKey, capture, captureFrame, captureFrameAsync, captureSession, captureBoot, frameText,
   parseSession, drive, driveArgs, apeCmd, refuseLeak, TUI_SCREEN };

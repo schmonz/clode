@@ -141,3 +141,10 @@ test('a driver that reports a leaked TUI (exit 4) fails capture, frame and sessi
   assert.strictEqual(refuseLeak({ ...leaked, status: 0 }).status, 0, 'a clean stop passes through');
   assert.deepStrictEqual(parseSession({ ...leaked, status: 0 }).frames, []);
 });
+
+test('a seeded project is trusted under the key upstream looks it up by: normalized, and on Windows with /', () => {
+  const { trustKey } = require('./e2e-pty.cjs');
+  assert.strictEqual(trustKey('D:\\a\\clode\\clode', 'win32'), 'D:/a/clode/clode');
+  assert.strictEqual(trustKey('D:\\a\\clode\\.\\clode', 'win32'), 'D:/a/clode/clode');
+  assert.strictEqual(trustKey('/Users/x/./proj', 'darwin'), '/Users/x/proj');
+});

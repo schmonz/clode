@@ -211,7 +211,7 @@ async function sandbox() {
     await R.writeFile(`${home}/.claude.json`, JSON.stringify({
       _floorProbeSentinel: sentinel,
       hasCompletedOnboarding: true,
-      projects: { [cwdNative]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+      projects: { [require('./trust-key.cjs').trustKey(cwdNative, _isWinGuest ? 'win32' : 'posix')]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
     }));
     return { dir, home, cwd, cwdNative, sentinel, remote: true,
       exists: (f) => R.exists(f), size: (f) => R.size(f), read: (f) => R.readFile(f),
@@ -225,7 +225,7 @@ async function sandbox() {
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
     _floorProbeSentinel: sentinel,
     hasCompletedOnboarding: true,
-    projects: { [cwd]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+    projects: { [require('./trust-key.cjs').trustKey(cwd)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
   }));
   return { dir, home, cwd, cwdNative: cwd, sentinel, remote: false,
     exists: async (f) => fs.existsSync(f), size: async (f) => (fs.existsSync(f) ? fs.statSync(f).size : 0),
