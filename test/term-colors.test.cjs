@@ -184,11 +184,20 @@ const ptyEnv = () => {
 // (ci b17dada1). The program's own OSC 0 would go too; none of these fixtures writes one.
 const body = (out) => out.slice(0, out.indexOf('@@END@@')).replace(/\x1b\]0;[^\x07]*\x07/g, '');
 
+// Windows' ConPTY is not a byte pipe: it keeps a screen and repaints it, on its own timing, so the same program's colour
+// codes arrive differently from run to run (Windows CI for ae59ef87: of the fixture's 33, host node's arrived as 28 and
+// quaude's as 19; for b17dada1, alike but for the title). Bytes through it cannot be held to bytes; on a POSIX
+// pseudo-terminal they are. (On win32 quaude never rewrites colours either: internal/term-colors.cjs, win32 is 256.)
+const CONPTY = process.platform === 'win32'
+  ? 'Windows\' ConPTY repaints the screen rather than passing bytes (CI ae59ef87: host node\'s own 33 colour codes arrived as 28)'
+  : null;
+
 const runLoaderPtyArgs = (w, extra, opts) => ptyRun({ ...opts, cmd: tjsPath(), args: ['run', LOADER, w, ...extra] });
 const runNodePtyArgs = (w, extra, opts) => ptyRun({ ...opts, cmd: process.execPath, args: [w, ...extra] });
 
 test('(c) under tjs: a 256-colour terminal gets exactly the bytes host node writes', async (t) => {
   if (skipUnlessTjs(t)) return;
+  if (CONPTY) { t.skip(CONPTY); return; }
   const w = writerFixture();
   const opts = { env: ptyEnv(), name: 'xterm-256color', cols: 100, rows: 40 };
   const qq = await runLoaderPtyArgs(w, [FIXTURE, '7'], opts);
@@ -202,6 +211,7 @@ test('(c) under tjs: a 256-colour terminal gets exactly the bytes host node writ
 
 test('(c) under tjs: xterm-color gets the colours rewritten, split writes and all, no 256-colour code left', async (t) => {
   if (skipUnlessTjs(t)) return;
+  if (CONPTY) { t.skip(`${CONPTY}; and win32 is a 256-colour terminal to quaude, as to upstream, so nothing is rewritten there`); return; }
   const w = writerFixture();
   const opts = { env: ptyEnv(), name: 'xterm-color', cols: 100, rows: 40 };
   const qq = await runLoaderPtyArgs(w, [FIXTURE, '3'], opts);
