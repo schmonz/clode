@@ -68,8 +68,13 @@ test('OUTPUT: knob (CLODE_TTY_MOUSE/FOCUS=1) restores byte-exact parity with hos
   const bundle = (s) => s.slice(s.indexOf('@@S@@') + 5, s.indexOf('@@E@@'));
   const node = bundle((await runNodePty(f, { ms: 4000, env: OFF })).out);   // reference: no filter
   const knob = bundle((await runLoaderPty(f, { ms: 4000, env: ON })).out);  // quaude, opted back in
-  // Every DECSET enable the reference emits is present, verbatim, under the knob.
-  assert.ok(node.includes('\x1b[?1000;1002;1003h'), 'sanity: host node emits mouse enables unchanged');
+  // Every DECSET enable the reference emits is present, verbatim, under the knob. Windows' ConPTY takes mouse-mode
+  // DECSETs for itself and passes none on, host node's included (ci b17dada1), so there the row has nothing to compare.
+  if (process.platform === 'win32' && !node.includes('\x1b[?1000')) {
+    t.skip(`this pseudo-terminal passes no mouse-mode DECSET from host node either: ${JSON.stringify(node)}`);
+    return;
+  }
+  assert.ok(node.includes('\x1b[?1000;1002;1003h'), `sanity: host node emits mouse enables unchanged: ${JSON.stringify(node)}`);
   assert.strictEqual(knob, node, 'with the knob set, quaude stdout must equal host node byte-for-byte');
 });
 

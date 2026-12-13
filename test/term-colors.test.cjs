@@ -179,7 +179,10 @@ const ptyEnv = () => {
   delete env.COLORTERM; delete env.FORCE_COLOR; delete env.TERM_PROGRAM_VERSION;
   return env;
 };
-const body = (out) => out.slice(0, out.indexOf('@@END@@'));
+// What the program wrote, up to its end marker, less the window title a pseudo-terminal sets itself: Windows' ConPTY
+// titles the window with the running executable (tjs.exe, node.exe), the one difference between the engines there
+// (ci b17dada1). The program's own OSC 0 would go too; none of these fixtures writes one.
+const body = (out) => out.slice(0, out.indexOf('@@END@@')).replace(/\x1b\]0;[^\x07]*\x07/g, '');
 
 const runLoaderPtyArgs = (w, extra, opts) => ptyRun({ ...opts, cmd: tjsPath(), args: ['run', LOADER, w, ...extra] });
 const runNodePtyArgs = (w, extra, opts) => ptyRun({ ...opts, cmd: process.execPath, args: [w, ...extra] });

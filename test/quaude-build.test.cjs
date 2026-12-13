@@ -487,6 +487,11 @@ function nativeForPicker() {
     tried.push(`${c}: ${v || 'did not run'}`);
     if (v && v === want) return (NATIVE_FOR_PICKER = c);
   }
+  // The Windows runner's provider is a stub that does not run (ci b17dada1: "provider-min: did not run") and no claude
+  // is on its PATH: there is nothing to compare against, which is a skip there, named. Anywhere else it is a failure.
+  if (process.platform === 'win32' && !tried.some((x) => !x.endsWith(': did not run'))) {
+    return (NATIVE_FOR_PICKER = { skip: `no native Claude runs on this Windows host: ${tried.join('; ')}` });
+  }
   assert.fail(`no native that runs here at quaude's version (${want}) to compare the picker against:\n${tried.join('\n')}`);
 }
 async function themePicker(t, cmd, term, extra) {
@@ -501,7 +506,9 @@ async function themePicker(t, cmd, term, extra) {
 test('theme picker under TERM=xterm-color: quaude draws no 256-colour or 24-bit code, native\'s colours mapped to the 16', async (t) => {
   if (SKIP) { t.skip(SKIP); return; }
   const { sgr16Rewriter } = require('../libexec/unicode-text.cjs');
-  const native = await themePicker(t, nativeForPicker(), 'xterm-color');
+  const nat = nativeForPicker();
+  if (nat.skip) { t.skip(nat.skip); return; }
+  const native = await themePicker(t, nat, 'xterm-color');
   assert.ok(wideColorCodes(native).length >= 30, `native writes its 256-colour codes here (${wideColorCodes(native).length})`);
   const quaude = await themePicker(t, QUAUDE, 'xterm-color');
   assert.deepStrictEqual(wideColorCodes(quaude), [], 'a 256-colour code reached a 16-colour terminal');
@@ -511,7 +518,9 @@ test('theme picker under TERM=xterm-color: quaude draws no 256-colour or 24-bit 
 
 test('theme picker under TERM=xterm-256color: quaude draws byte-identical to native', async (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  const native = await themePicker(t, nativeForPicker(), 'xterm-256color');
+  const nat = nativeForPicker();
+  if (nat.skip) { t.skip(nat.skip); return; }
+  const native = await themePicker(t, nat, 'xterm-256color');
   const quaude = await themePicker(t, QUAUDE, 'xterm-256color');
   assert.ok(wideColorCodes(quaude).length >= 30, 'the 256-colour codes reach a 256-colour terminal');
   assert.strictEqual(quaude, native);
