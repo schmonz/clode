@@ -512,15 +512,25 @@ guardTests(ambiguityGuard);
 // symbol). This is the committed-file half: a generated patch that carries
 // someone's home directory or a drive letter is a build that was not
 // reproducible, and it will differ per machine forever after.
+// A drive letter that starts a token, then a backslash, or a real home directory. Not /usr or /etc: those are
+// legitimate content in portability patches. Not a C printf conversion: Bellard's unicode_gen.c prints "%s:\n"
+// (quickjs-ng-regexp-v-flag.patch), and %s then :\n read as the drive s:\. A letter right after a %-conversion is not a
+// drive; after anything else (tjs__internal_D:\a, 9c599b6's shape) it still is.
+const HOST_PATH = /(?<!%[-+ #0-9.lhz]*)[A-Za-z]:\\[\\A-Za-z0-9_.-]|\/(?:Users|home)\/[A-Za-z0-9_.-]+\//;
+test('the host-path pattern finds a drive path or a home directory, and not a printf conversion', () => {
+  for (const hit of ['tjs__internal_D:\\a\\_temp', '"C:\\Users\\x"', ' /Users/someone/x', '(/home/ci/build/']) {
+    assert.ok(HOST_PATH.test(hit), hit);
+  }
+  for (const miss of ['printf("%s:\\n", str);', 'printf("%-8s:\\t", s);', '/usr/lib/x', '/etc/hosts']) assert.ok(!HOST_PATH.test(miss), miss);
+});
+
 test('generated patches carry no host absolute paths', () => {
   const dir = path.join(REPO, 'spike/quickjs/patches');
   const offenders = [];
   for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.patch'))) {
     const src = fs.readFileSync(path.join(dir, name), 'utf8');
     src.split('\n').forEach((line, i) => {
-      // A drive letter followed by a backslash, or a real home directory. Not
-      // /usr or /etc — those are legitimate content in portability patches.
-      const m = line.match(/[A-Za-z]:\\[\\A-Za-z0-9_.-]|\/(?:Users|home)\/[A-Za-z0-9_.-]+\//);
+      const m = line.match(HOST_PATH);
       if (m) offenders.push(`${name}:${i + 1}: ${m[0]}  in: ${line.trim().slice(0, 90)}`);
     });
   }
