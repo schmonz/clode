@@ -269,7 +269,6 @@ const DRIVERS = {
 // Inventoried APIs the table does not drive yet, each with WHY. A reason is a promise to a reader,
 // not a pass: the gate lists these by name on every run.
 const UNCOVERED = {
-  'buffer.SlowBuffer': 'deprecated alias (node 24); feross buffer provides it; behaviour is Buffer.allocUnsafeSlow',
   'child_process.exec': 'callback with a child; a scenario driver is not written yet',
   'child_process.execFile': 'callback with a child; a scenario driver is not written yet',
   // darwin's carve calls it and linux's does not (2.1.337: CI's linux node-shim-oracle found it listed and not called)

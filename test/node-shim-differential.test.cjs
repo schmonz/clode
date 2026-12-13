@@ -26,8 +26,9 @@
 //   UNCOVERED (with why) is a finding, so a new call upstream makes is judged the day the carve has it.
 //
 // THE ORACLE IS A NODE VERSION. Every answer is judged against the node running the test, so what is
-// "node's" moves with it: node 26 drops buffer.SlowBuffer (the carve still names it; it is UNCOVERED),
-// adds members to fs.promises and util.types, and rewords error messages. The pairs in
+// "node's" moves with it: node 26 (the toolchain's from 2026-12-13) dropped buffer.SlowBuffer, so the
+// carve's call to it is no longer planned and it left UNCOVERED; it added fs.promises.mkstemp, which the shim
+// now provides, and it rewords error messages. The pairs in
 // known-divergences.json were measured under node 24.21.0 (darwin) and 24.22.0 (musl); a job on another
 // node may name new divergences, or stale pairs, that are the oracle's move and not the shim's.
 // Read such a finding against `node --version` first.

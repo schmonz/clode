@@ -1020,6 +1020,37 @@ function mkdtempCore(prefix, isAsync) {
 }
 function mkdtempSync(prefix) { return mkdtempCore(prefix, false); }
 
+// fs.mkstempSync / fs.mkstemp / fs.promises.mkstemp (node 26): a new FILE named prefix + six characters, created
+// exclusively with mode 0600 as mkstemp(3) makes it, answered as { path, fd } (the promise form: a null-prototype
+// { path, handle }). The engine has no mkstemp; this is node's 'wx' as the shim already makes it (openPath), retried
+// with fresh characters on EEXIST. An error is node's: syscall mkstemp, the path the template (measured, node 26.15.0:
+// `ENOENT: no such file or directory, mkstemp 'nodir/x-XXXXXX'`).
+function mkstempSync(prefix) {
+  validatePathArg(prefix, 'prefix');
+  const template = `${prefix}XXXXXX`;
+  const asMkstemp = (e) => {
+    if (e && typeof e.syscall === 'string') {
+      e.message = String(e.message).replace(/, \w+ '[^]*'$/, `, mkstemp '${template}'`);
+      e.syscall = 'mkstemp';
+      e.path = template;
+      delete e.dest;
+    }
+    return e;
+  };
+  // every name taken, 100 times over: the engine's own last EEXIST, as mkstemp(3) gives up with EEXIST
+  let taken = null;
+  for (let attempt = 0; attempt < 100; attempt++) {
+    let suffix = '';
+    for (let i = 0; i < 6; i++) suffix += MKDTEMP_CHARS[Math.floor(Math.random() * MKDTEMP_CHARS.length)];
+    const p = `${prefix}${suffix}`;
+    try { return { path: p, fd: openPath(p, 'wx', 0o600) }; } catch (e) {
+      if (e && e.code === 'EEXIST') { taken = e; continue; }
+      throw asMkstemp(e);
+    }
+  }
+  throw asMkstemp(taken);
+}
+
 // fs.copyFileSync(src, dest, mode): on an engine with the sync copyfile (txiki-sync-copyfile-mkdtemp.patch), node's own
 // call, uv_fs_copyfile, with node's mode flags (COPYFILE_EXCL, COPYFILE_FICLONE, COPYFILE_FICLONE_FORCE: libuv's
 // UV_FS_COPYFILE_* bit for bit) and node's errors (`copyfile 'src' -> 'dest'`, the binding's asNodeError). It was a
@@ -1641,6 +1672,7 @@ const fsMod = {
   writeSync,
   rmSync,
   mkdtempSync,
+  mkstempSync,
   fsyncSync,
   fdatasyncSync,
   ftruncateSync,
@@ -1824,6 +1856,10 @@ const promises = {
   // uv link — use it for the async surface (linkSync remains a wall).
   link: async (existing, p) => { _refuseProcFdOffLinux('link', existing); _refuseProcFdOffLinux('link', p); await engineAsync('link', [existing, p], () => tjs.link(existing, p)); },
   mkdtemp: async (prefix) => mkdtempCore(prefix, true),
+  mkstemp: async (prefix) => {
+    const { path: p, fd } = mkstempSync(prefix);
+    return Object.assign(Object.create(null), { path: p, handle: makeFileHandle(fd, p) });
+  },
   // fs.promises.open(path, flags, mode) -> FileHandle. The Bash tool opens its
   // per-command log file here and passes the FileHandle's real fd as child
   // stdio ["pipe", fh.fd, fh.fd] so the subprocess writes stdout/stderr into
@@ -1877,6 +1913,13 @@ for (const name of ['readFile', 'writeFile', 'stat', 'lstat', 'fstat', 'access',
   'statfs', 'chown', 'lchown']) {
   fsMod[name] = cbWrap(promises[name]);
 }
+// node's callback mkstemp answers { path, fd } (the promise form's handle is a FileHandle)
+fsMod.mkstemp = (...args) => {
+  const cb = takeCb(args);
+  let r, err = null;
+  try { r = mkstempSync(args[0]); } catch (e) { err = e; }
+  queueMicrotask(() => (err ? cb(err) : cb(null, r)));
+};
 // node's callback descriptor calls (fchmod, ftruncate, fsync, fdatasync; measured, node 24.22.3): the arguments, the
 // callback and the fd are checked and a bad one THROWN, in node's order; the call's own error goes to the callback.
 // The call runs on the threadpool (fdAsync); the callback is called outside the promise, so what it throws is an

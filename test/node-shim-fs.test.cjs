@@ -467,3 +467,35 @@ test('readFileSync of a closed descriptor fails at the syscall node names, per e
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout.trim(), nodeOut);
 });
+
+// node 26's mkstemp, all three forms: a new 0600 file named prefix + six characters, { path, fd } (the promise form a
+// null-prototype { path, handle }), and an error naming syscall mkstemp and the template.
+test('mkstempSync, mkstemp and fs.promises.mkstemp answer as host node does', (t) => {
+  if (skipUnlessTjs(t)) return;
+  if (typeof fs.mkstempSync !== 'function') { t.skip(`host node ${process.version} has no mkstemp (node 26 added it)`); return; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-mkstemp-'));
+  const f = path.join(dir, 'p.cjs');
+  fs.writeFileSync(f, `
+    const fs = require('fs'); const path = require('path');
+    const d = fs.mkdtempSync(path.join(process.argv[2], 'mk-'));
+    (async () => {
+      const out = [];
+      const s = fs.mkstempSync(path.join(d, 'a-'));
+      out.push(['sync', Object.keys(s), typeof s.fd, path.basename(s.path).length, (fs.statSync(s.path).mode & 0o777).toString(8)]);
+      fs.closeSync(s.fd);
+      const p = await fs.promises.mkstemp(path.join(d, 'b-'));
+      out.push(['promise', Object.getPrototypeOf(p), Object.keys(p), typeof p.handle.fd, path.basename(p.path).length]);
+      await p.handle.close();
+      await new Promise((res) => fs.mkstemp(path.join(d, 'c-'), (e, v) => { out.push(['cb', e, Object.keys(v), typeof v.fd]); fs.closeSync(v.fd); res(); }));
+      try { fs.mkstempSync(path.join(d, 'no', 'x-')); } catch (e) { out.push(['err', e.code, e.syscall, e.message.replace(d, 'D')]); }
+      try { await fs.promises.mkstemp(path.join(d, 'no', 'x-')); } catch (e) { out.push(['perr', e.code, e.syscall, e.message.replace(d, 'D')]); }
+      out.push(['files', fs.readdirSync(d).length]);
+      console.log(JSON.stringify(out));
+    })();`);
+  try {
+    const node = require('node:child_process').execFileSync(process.execPath, [f, dir], { encoding: 'utf8' }).trim();
+    const r = runLoader(f, [dir]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout.trim()), JSON.parse(node));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
