@@ -405,7 +405,10 @@ async function interactiveTurn(bin, flags, work, env, home, opts, after = []) {
     const last = s.frames.length ? s.frames[s.frames.length - 1].frame : null;
     const screen = last ? Array.from({ length: last.rows }, (_, y) => rowText(last, y).replace(/\s+$/, '')).join('\n').replace(/\n+$/, '') : '';
     return { status: done ? 0 : 1, signal: null, stdout: screen, timedOut: !done, exit: s.exit,
-      stderr: done ? '' : `the interactive turn did not finish: ${unsettled.length ? `unsettled ${unsettled.join(', ')}` : `${s.frames.length} frame(s)`}` };
+      // the host's load rides the refusal: a turn that ran out its wall bound on a starved box (p143, 2026-12-13: load
+      // 54-61 from outside the suite; it passed again at 15) reads differently from one that stalled on an idle one
+      stderr: done ? '' : `the interactive turn did not finish: ${unsettled.length ? `unsettled ${unsettled.join(', ')}` : `${s.frames.length} frame(s)`}`
+        + ` (host load ${require('os').loadavg().map((x) => x.toFixed(1)).join(' ')} on ${require('os').cpus().length} CPUs)` };
   } catch (e) {
     return { status: 1, signal: null, stdout: '', stderr: `the interactive turn could not run: ${e.message.slice(0, 1200)}`, timedOut: false };
   }

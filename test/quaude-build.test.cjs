@@ -498,8 +498,20 @@ async function themePicker(t, cmd, term, extra) {
   const { sandbox } = require('./e2e.cjs');
   const sbx = sandbox(t);
   const env = { ...sbx.env, TERM_PROGRAM: 'Apple_Terminal', LANG: 'en_US.UTF-8', CLODE_TTY_MOUSE: '1', CLODE_TTY_FOCUS: '1', ...extra };
-  const r = await captureRaw(cmd, env, term);
+  // PRECONDITION: the onboarding preflight answered within its own 1000 ms grace. The bundle fetches the API and OAuth
+  // hosts and draws a "Checking connectivity…" spinner only if they have not answered by then (2.1.337: Pr(1000) in the
+  // preflight component), which then reshapes the next frame. Whether it shows is the network and the box's load, for
+  // native and quaude alike (suite p142, load 29: quaude drew it, native had not): a capture that drew it is not the
+  // picker this compares, so it is taken again, and a box that never gets under the grace is named, not compared.
+  const slowPreflight = (out) => /Checking(?:\x1b\[\d+G| )connectivity/.test(out);
+  let r;
+  for (let i = 0; i < 3; i++) {
+    r = await captureRaw(cmd, env, term);
+    if (!slowPreflight(r.out)) break;
+    t.diagnostic(`${cmd} under TERM=${term}: the preflight passed its 1000 ms grace (capture ${i + 1}); taking it again`);
+  }
   assert.ok(r.settled, `${cmd} under TERM=${term} never painted the theme picker:\n${JSON.stringify(r.out.slice(-600))}`);
+  assert.ok(!slowPreflight(r.out), `${cmd} under TERM=${term}: the connectivity preflight was slower than its 1000 ms grace in 3 captures; the network or the load, not the picker, so nothing to compare`);
   return r.out;
 }
 

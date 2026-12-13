@@ -497,6 +497,12 @@ test/debug-log-gate.cjs.
 Measured: scratch `-p /status` turns of the 2.1.330 carve under 8, 16 and 32 `yes` with a request/loop-lag probe and
 `sample`, quaude before and after, naude alongside; the -p `sleep 20` Bash turn for the Datadog flush (2026-11-24)
 
+Seen again (2026-12-13, suite p143): the interactive Phase A turn of test/fidelity/tools-local.test.cjs did not
+reach its answer within its 240 s bound (`unsettled send`) at load averages 54-61, driven from outside the suite (a
+qemu VM at a full core, Spotlight and XProtect); the other quaude modes in that file took 24-32 s, and the file
+passed again alone at load 15. test/tool-driver.cjs now names the host's load in that refusal, so the next one says
+whether the box was starved.
+
 Unmeasured. Whether native's Datadog flush is ever attempted on the same turn (naude's never was: no https.request
 to the intake in its probe log, where quaude made two); the full suite's actual load level relative to these `yes`
 counts; how much of the remaining gap the module-resolution and getenv-scan hot spots account for after boot.
