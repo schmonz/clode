@@ -690,8 +690,11 @@ class Dirent {
 // A file at its size costs one more read, which answers 0, as node's does. The reads are
 // SEQUENTIAL (position -1: read(2), not pread(2)), as node's readFile is: a FIFO, a pipe or a tty
 // cannot pread (ESPIPE), and a descriptor the caller handed over reads from where it stands.
-function readAll(fd) {
-  let out = new Uint8Array(Math.max(0, Number(FSS.fstat(fd).size) || 0));
+// `sizeHint: false` is node's utf8 fast path (readFileUtf8): it reads without an fstat, so a bad descriptor fails
+// at `read`, where every other encoding fails at `fstat` (node 24, any platform; Windows CI for b17dada1 gave the
+// differential an fd never opened).
+function readAll(fd, { sizeHint = true } = {}) {
+  let out = new Uint8Array(sizeHint ? Math.max(0, Number(FSS.fstat(fd).size) || 0) : 0);
   let got = 0;
   for (;;) {
     const room = out.length - got;
@@ -727,7 +730,7 @@ function readFileSync(p, opts, entry = 'fs.readFileSync') {
   const own = typeof p !== 'number';
   const fd = own ? (flag === 'r' ? FSS.open(p, 'r') : openPath(p, flag)) : p;
   try {
-    return decodeBytes(readAll(fd), enc);
+    return decodeBytes(readAll(fd, { sizeHint: own || (enc !== 'utf8' && enc !== 'utf-8') }), enc);
   } finally { if (own) FSS.close(fd); }
 }
 

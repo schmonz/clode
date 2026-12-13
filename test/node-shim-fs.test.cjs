@@ -442,3 +442,28 @@ test('fs.Stats.uid/gid are the real owner, matching host node on the same path',
     assert.notStrictEqual(shimStat.uid, 0, 'uid must be the real owner, not the old hardcoded-0 default');
   }
 });
+
+// node's utf8 readFileSync of a descriptor is its fast path (readFileUtf8): it reads without an fstat, so a bad
+// descriptor fails at `read`; every other encoding fails at `fstat`. The differential's fd 4 is never opened on
+// Windows (no FIFO there), and the shim said `fstat` for the utf8 read (Windows CI for b17dada1); a descriptor this
+// program closes is the same case on every platform.
+const BADFD_PROG = `
+const fs = require('node:fs');
+const fd = fs.openSync(__filename, 'r');
+fs.closeSync(fd);
+const out = [];
+for (const enc of ['utf8', 'utf-8', undefined, 'latin1', { encoding: 'utf8' }]) {
+  try { fs.readFileSync(fd, enc); out.push('read it'); } catch (e) { out.push([e.code, e.syscall]); }
+}
+console.log(JSON.stringify(out));
+`;
+test('readFileSync of a closed descriptor fails at the syscall node names, per encoding', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'shim-badfd-')), 'badfd.cjs');
+  fs.writeFileSync(f, BADFD_PROG);
+  const nodeOut = require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim();
+  assert.match(nodeOut, /"read"/, `host node reads its utf8 fast path without an fstat: ${nodeOut}`);
+  const r = runLoader(f, []);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout.trim(), nodeOut);
+});
