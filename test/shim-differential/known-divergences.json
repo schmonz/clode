@@ -4,14 +4,16 @@
    "cause": "DIFF-BUFFER-ENGINE-LIMITS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.MAX_STRING_LENGTH": {
    "cause": "DIFF-BUFFER-ENGINE-LIMITS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -20,56 +22,64 @@
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.keys.fstat": {
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.keys.fsync": {
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.keys.futimes": {
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.keys.glob": {
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.keys.lchmod": {
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.keys.mkdtempDisposable": {
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.keys.watch": {
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -136,28 +146,32 @@
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.ctor": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.message": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.name": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -166,28 +180,32 @@
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.ctor": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.message": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.name": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -196,28 +214,32 @@
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.ctor": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.message": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   },
   "r.error.name": {
    "cause": "DIFF-NET-SERVER",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -226,7 +248,8 @@
    "cause": "DIFF-STDIO-CLASS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -235,7 +258,8 @@
    "cause": "DIFF-STDIO-CLASS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -244,7 +268,8 @@
    "cause": "DIFF-STDIO-CLASS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -253,7 +278,8 @@
    "cause": "DIFF-UTIL-FORMAT",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -262,7 +288,8 @@
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -271,7 +298,8 @@
    "cause": "DIFF-ZLIB",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -280,7 +308,8 @@
    "cause": "DIFF-ZLIB",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  },
@@ -289,7 +318,8 @@
    "cause": "DIFF-ZLIB",
    "on": [
     "darwin",
-    "linux"
+    "linux",
+    "win32"
    ]
   }
  }
