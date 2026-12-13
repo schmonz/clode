@@ -1,0 +1,37 @@
+# TTY-RAW-VT: setRawMode(true) asks libuv for UV_TTY_MODE_RAW_VT, node's raw mode, instead of UV_TTY_MODE_RAW.
+#
+# WHY. node's TTYWrap::SetRawMode passes UV_TTY_MODE_RAW_VT (src/tty_wrap.cc): on Windows the console then hands
+# the program the terminal's own input sequences (ENABLE_VIRTUAL_TERMINAL_INPUT). txiki passed UV_TTY_MODE_RAW, where
+# libuv builds input from console key events alone, so an SGR mouse report never reached the program: with
+# CLODE_TTY_MOUSE=1 host node read '\e[<35;10;10Mxy' and quaude 'xy' (Windows CI 49043372161,
+# test/fidelity/tty-tracking-divergence.test.cjs INPUT knob row). Claude Code is written against node's stream.
+#
+# ONE IMPLEMENTATION. libuv on POSIX takes every raw mode as UV_TTY_MODE_RAW ("There is only a single raw TTY mode on
+# UNIX", src/unix/tty.c), so nothing changes there. mod_streams.c gains the constant beside TTY_MODE_RAW; stdio.js's
+# setRawMode uses it. After txiki-stream-write-sync-number.patch, which also edits mod_streams.c: LAST in order.
+#
+--- a/src/mod_streams.c
++++ b/src/mod_streams.c
+@@ -1034,6 +1034,8 @@
+     TJS_UVCONST(TCP_IPV6ONLY),
+     TJS_UVCONST(TTY_MODE_NORMAL),
+     TJS_UVCONST(TTY_MODE_RAW),
++    /* clode: node's raw mode (tty_wrap.cc SetRawMode); on POSIX libuv takes it as TTY_MODE_RAW */
++    TJS_UVCONST(TTY_MODE_RAW_VT),
+ };
+ 
+ void tjs__mod_streams_init(JSContext *ctx, JSValue ns) {
+--- a/src/js/core/stdio.js
++++ b/src/js/core/stdio.js
+@@ -112,7 +112,10 @@
+             throw new Error('not a terminal');
+         }
+ 
+-        const ttyMode = rawMode ? core.TTY_MODE_RAW : core.TTY_MODE_NORMAL;
++        // clode: node's raw mode is UV_TTY_MODE_RAW_VT (tty_wrap.cc SetRawMode): the console hands over the terminal's
++        // own sequences. On Windows plain RAW builds input from key events only, so a mouse report never arrived
++        // (CI 49043372161); on POSIX libuv takes RAW_VT as RAW.
++        const ttyMode = rawMode ? core.TTY_MODE_RAW_VT : core.TTY_MODE_NORMAL;
+ 
+         this.#handle.setMode(ttyMode);
+     }

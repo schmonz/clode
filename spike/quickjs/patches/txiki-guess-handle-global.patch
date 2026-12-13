@@ -5,7 +5,7 @@
 # fstat's S_ISCHR, which /dev/null answers too, so tty.isatty(0) was true with stdin from /dev/null and process.stdin
 # became a terminal stream over it (BACKLOG DIFF-ISATTY-DEVNULL). txiki's own guessHandle is internal to its stdio
 # setup; this global reads the descriptor without the O_NONBLOCK that merely touching tjs.stdin sets
-# (libexec/node-shim/internal/terminal-fd.cjs). vm.c, beside memory-global's global; last in TXIKI_PATCH_ORDER.
+# (libexec/node-shim/internal/terminal-fd.cjs). vm.c, beside memory-global's global; after it in TXIKI_PATCH_ORDER.
 #
 --- a/src/vm.c
 +++ b/src/vm.c

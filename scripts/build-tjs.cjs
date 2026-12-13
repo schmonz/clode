@@ -534,7 +534,8 @@ const TXIKI_PATCH_ORDER = [
   'txiki-httpclient-host-port.patch',         // fetch's Host names a non-default port ("Host: 127.0.0.1:4000"), as node/Bun/curl send it; lws strips it again for SNI. httpclient.c's route helper (txiki-fetch-proxy.patch's), so after it
   'txiki-module-normalize-win32.patch',       // tjs_module_normalizer collapses a leading ./ and ../ under either separator: on Windows the name's '/' had already become '\\', so "./good.js" stayed .\\good.js inside the path and the import could not load (ci 47978115857). modules.c's normalizer only, which no other patch touches; order-independent
   'txiki-memory-global.patch',                // globalThis.__tjs_memory(): libuv's uv_get_total_memory/uv_get_free_memory, node's os.totalmem()/os.freemem() (node-shim answered 0 for both). vm.c, after every patch that touches it but guess-handle-global
-  'txiki-guess-handle-global.patch',          // globalThis.__tjs_guess_handle(fd): libuv's uv_guess_handle, node's tty.isatty (== UV_TTY); fstat's S_ISCHR also answered for /dev/null. vm.c, beside memory-global's global: after it, so LAST
+  'txiki-guess-handle-global.patch',          // globalThis.__tjs_guess_handle(fd): libuv's uv_guess_handle, node's tty.isatty (== UV_TTY); fstat's S_ISCHR also answered for /dev/null. vm.c, beside memory-global's global: after it
+  'txiki-tty-raw-vt.patch',                  // setRawMode(true) is libuv's UV_TTY_MODE_RAW_VT, node's raw mode: on Windows plain RAW built input from key events and dropped the terminal's own sequences (mouse reports, ci 49043372161); POSIX libuv takes RAW_VT as RAW. mod_streams.c after stream-write-sync-number: LAST
 ];
 
 function orderedPatches(prefix) {
