@@ -156,6 +156,9 @@ const PLACED = {
   // It reads the engine's vendor checkout (tjsVendorParentDir) since 2026-12-07, which suite.yml fetches on Linux only.
   'vendored-archive-rule-overrides': { jobs: ['test-ubuntu-latest'],
     why: 'suite.yml fetches the vendor checkout on Linux only (--source-only provisions its bundle inputs with a POSIX sh)' },
+  // It reads libuv's linux.c and txiki's sources from the same vendor checkout (ci 49043372161 skipped it on Windows).
+  'cosmo-libuv-coverage': { jobs: ['test-ubuntu-latest'],
+    why: 'suite.yml fetches the vendor checkout on Linux only: "no vendor checkout at ...tjs-vendor\\\\txiki.js"' },
 };
 
 // ==========================================================================
