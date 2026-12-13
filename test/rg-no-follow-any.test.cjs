@@ -81,8 +81,12 @@ test('RG-NO-FOLLOW-ANY and RG-NO-IGNORE-EXCLUDE: quaude\'s rg prints what native
 
 const NATIVE_BIN = rgOracle(process.env);
 test('RG-NO-FOLLOW-ANY and RG-NO-IGNORE-EXCLUDE: every row is still native\'s answer (native)', { skip: !NATIVE_BIN ? rgOracleSkip(process.env) : false }, () => withTree((root) => {
+    // every row, then one failure naming each that differs with native's whole answer: a platform whose native answers
+    // differently (Windows CI 49043372161, the first native rg rows ever run there) is measured whole in one run
+  const misses = [];
   for (const row of NATIVE) {
     const r = cp.spawnSync(NATIVE_BIN, ['--no-config', ...row[1]], { cwd: root, argv0: 'rg', input: '', env: { HOME: root }, maxBuffer: 1 << 24 });
-    check(row, { status: r.status, stdout: l1(r.stdout), stderr: l1(r.stderr) }, 'native');
+    try { check(row, { status: r.status, stdout: l1(r.stdout), stderr: l1(r.stderr) }, 'native'); } catch (e) { misses.push(e.message.split('\n')[0]); }
   }
+  assert.deepStrictEqual(misses, [], `native on ${process.platform} answers ${misses.length} of ${NATIVE.length} rows differently:\n${misses.join('\n')}`);
 }));

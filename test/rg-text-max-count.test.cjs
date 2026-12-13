@@ -167,9 +167,13 @@ test('RG-MAX-COUNT under --json and under -U is refused by name, never answered 
 // Native is the truth: every row re-measured against the pinned provider's embedded rg, where it resolves.
 const NATIVE_BIN = rgOracle(process.env);
 test('RG-TEXT and RG-MAX-COUNT: every row is still native\'s answer (native)', { skip: !NATIVE_BIN ? rgOracleSkip(process.env) : false }, () => withFiles((root) => {
+    // every row, then one failure naming each that differs with native's whole answer: a platform whose native answers
+    // differently (Windows CI 49043372161, the first native rg rows ever run there) is measured whole in one run
+  const misses = [];
   for (const row of NATIVE) {
     const [, argv, inp] = row;
     const r = cp.spawnSync(NATIVE_BIN, argv, { cwd: root, argv0: 'rg', input: input(root, inp) || '', env: { HOME: root }, maxBuffer: 1 << 24 });
-    check(row, { status: r.status, stdout: l1(r.stdout), stderr: l1(r.stderr) }, 'native');
+    try { check(row, { status: r.status, stdout: l1(r.stdout), stderr: l1(r.stderr) }, 'native'); } catch (e) { misses.push(e.message.split('\n')[0]); }
   }
+  assert.deepStrictEqual(misses, [], `native on ${process.platform} answers ${misses.length} of ${NATIVE.length} rows differently:\n${misses.join('\n')}`);
 }));
