@@ -73,10 +73,16 @@ function rgShadowFunction(execPath, platform = process.platform) {
 // RG-IMPLICIT-PATH: a pathless rg searches its stdin when that is a regular file, a FIFO or a socket, and ./
 // otherwise (a terminal, a character device such as the /dev/null the Bash tool gives every command, a closed
 // fd 0): ripgrep 14.1.1's hiargs.rs over grep-cli's is_readable_stdin. --files always lists ./ (rg-native.cjs).
+// Read from the mode bits, not the is*() answers: on Windows libuv's fstat gives a pipe _S_IFIFO (fs__fstat_handle,
+// over uv_guess_handle's UV_NAMED_PIPE, as grep-cli's GetFileType rule asks), but node's Stats answer isFIFO() and
+// isSocket() false there whatever the mode (lib/internal/fs/utils.js _checkModeProperty), so under a built naude
+// `rg needle <pipe` searched ./ (Windows CI for ae59ef87 and 2e1b1e3f, rg-differential; the tjs route was right).
+// The S_IF* values are POSIX's, and MSVC's are the same.
+const S_IFMT = 0o170000;
+const READABLE_STDIN = new Set([0o100000, 0o010000, 0o140000]);   // a regular file, a FIFO, a socket
 function implicitPath(fstat0 = () => fsm().fstatSync(0)) {
   try {
-    const st = fstat0();
-    return st.isFile() || st.isFIFO() || st.isSocket() ? 'stdin' : 'cwd';
+    return READABLE_STDIN.has((Number(fstat0().mode) >>> 0) & S_IFMT) ? 'stdin' : 'cwd';
   } catch { return 'cwd'; }
 }
 
@@ -110,10 +116,14 @@ function findUgrep(env) {
 }
 
 // rg's stdout and stderr, as Rust's std writes them. EPIPE (a reader that went away: `rg x | head -1`) ends rg at
-// once and quietly (native dies of SIGPIPE: the shell's 141); a closed fd (`rg x >&-`: EBADF, or under tjs ENXIO on
-// kqueue hosts and EINVAL on Linux's epoll) writes nothing, the
+// once and quietly (native dies of SIGPIPE: the shell's 141; on Windows it ends 1: readerGoneStatus); a closed fd
+// (`rg x >&-`: EBADF, or under tjs ENXIO on kqueue hosts and EINVAL on Linux's epoll) writes nothing, the
 // search going on to its own status (native: rc 0 for a match). stderr's failures change nothing (rc 2 stays 2).
 const sinkClosed = () => Object.assign(new Error('rg: the reader went away'), { sinkClosed: true });
+// The status rg ends with when its reader went away. POSIX: SIGPIPE's, the shell's 141. Windows has no SIGPIPE, and
+// native there ends 1 and quietly (Windows CI for ae59ef87, rg-differential's `| head -1 over more than a pipe holds`,
+// native's own cell through bash: rg=1, stderr empty).
+const readerGoneStatus = (platform = process.platform) => (platform === 'win32' ? 1 : 141);
 // Is `fd` the engine's own event-loop descriptor? On Linux libuv's epoll fd reads `anon_inode:[eventpoll]` through
 // /proc/self/fd; nothing else does, and a host with no /proc answers no.
 function isLoopFd(fd, { readlink = (p) => fsm().readlinkSync(p) } = {}) {
@@ -146,7 +156,7 @@ function main(io = {}) {
   const {
     argv = process.argv.slice(2), env = process.env, cwd = process.cwd(),
     fstat0, readFd, out = fdWriter(1), err = fdWriter(2, { quiet: true }),
-    exit = (c) => process.exit(c),
+    exit = (c) => process.exit(c), platform = process.platform,
   } = io;
   const debug = (args, verdict) => { if (env.CLODE_RG_DEBUG) err(Buffer.from(`clode rg-debug: rg ${args.join(' ')} ${verdict}\n`)); };
   let implicit = implicitPath(fstat0);
@@ -179,10 +189,10 @@ function main(io = {}) {
     // RG-HELD-FD: a command's rg is its own process, so a descriptor name names its own descriptor
     r = rgn.runRg(argv, { cwd, env, implicit, input, stdinChunk, stream: true, sink: out, ugrep: () => findUgrep(env), debug, descriptors: (n) => n });
   } catch (e) {
-    if (e && e.sinkClosed) { exit(141); return; }
+    if (e && e.sinkClosed) { exit(readerGoneStatus(platform)); return; }
     throw e;
   }
-  try { out(r.stdout || Buffer.alloc(0)); } catch (e) { if (e && e.sinkClosed) { exit(141); return; } throw e; }
+  try { out(r.stdout || Buffer.alloc(0)); } catch (e) { if (e && e.sinkClosed) { exit(readerGoneStatus(platform)); return; } throw e; }
   return finish(r, err, exit);
 }
 
@@ -191,6 +201,6 @@ function finish(r, err, exit) {
   exit(typeof r.status === 'number' ? r.status : 2);
 }
 
-module.exports = { RG_ARGV0, isRgInvocation, rgShadowFunction, implicitPath, stdinPieces, findUgrep, fdWriter, isLoopFd, main };
+module.exports = { RG_ARGV0, isRgInvocation, rgShadowFunction, implicitPath, readerGoneStatus, stdinPieces, findUgrep, fdWriter, isLoopFd, main };
 
 if (require.main === module) main();

@@ -362,3 +362,31 @@ test('fdWriter: the engine\'s own epoll descriptor is told by its /proc name, an
   for (const link of ['pipe:[938032]', '/dev/null', 'anon_inode:[eventfd]', 'socket:[1]']) assert.strictEqual(isLoopFd(1, { readlink: () => link }), false, link);
   assert.strictEqual(isLoopFd(1, { readlink: () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); } }), false);
 });
+
+// RG-IMPLICIT-PATH from the mode bits. Node's Stats on Windows answer isFIFO() and isSocket() false whatever the mode
+// (lib/internal/fs/utils.js _checkModeProperty), though libuv gives a pipe _S_IFIFO there: a built naude's
+// `rg needle <pipe` searched ./ (Windows CI for 2e1b1e3f). Each stat here answers as node's does on Windows.
+test('a pathless rg reads its stdin by fd 0\'s mode bits, as Windows\' node Stats would mislead it', () => {
+  const { implicitPath } = require('../libexec/rg-entry.cjs');
+  const winStat = (mode) => () => ({ mode, isFile: () => (mode & 0o170000) === 0o100000, isFIFO: () => false, isSocket: () => false });
+  assert.strictEqual(implicitPath(winStat(0o010000)), 'stdin');            // a pipe: _S_IFIFO
+  assert.strictEqual(implicitPath(winStat(0o100644)), 'stdin');            // a file
+  assert.strictEqual(implicitPath(winStat(0o140777)), 'stdin');            // a socket
+  assert.strictEqual(implicitPath(winStat(0o020666)), 'cwd');              // NUL, a console: _S_IFCHR
+  assert.strictEqual(implicitPath(() => { throw Object.assign(new Error('x'), { code: 'EBADF' }); }), 'cwd');
+});
+
+// A reader that goes away: the shell's 141 on POSIX (SIGPIPE); on Windows native ends 1, quietly (CI for ae59ef87).
+test('rg-entry ends 141 when its reader goes away on POSIX and 1 on Windows, writing nothing to stderr', () => {
+  const { main, readerGoneStatus } = require('../libexec/rg-entry.cjs');
+  assert.strictEqual(readerGoneStatus('linux'), 141);
+  assert.strictEqual(readerGoneStatus('win32'), 1);
+  for (const [platform, want] of [['darwin', 141], ['win32', 1]]) {
+    let code = null; const errs = [];
+    const epipe = () => { throw Object.assign(new Error('rg: the reader went away'), { sinkClosed: true }); };
+    main({ argv: ['needle', 'a.txt'], cwd: tree(), env: { CLODE_UGREP: UGREP || '' }, fstat0: () => ({ mode: 0o020666 }),
+      out: epipe, err: (b) => errs.push(String(b)), exit: (c) => { code = c; }, platform });
+    assert.strictEqual(code, want, platform);
+    assert.deepStrictEqual(errs.filter(Boolean), [], platform);
+  }
+});

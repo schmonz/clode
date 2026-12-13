@@ -75,17 +75,17 @@ is flat across eng10-eng13. NEXT: profile it on the SLOWEST target first (the Ti
 the time goes (zstd decode in JS, the module-table walk, string building) before choosing a lever; the zstd-in-engine
 work already queued may be most of it. Do not raise the bound to hide it.
 
-## quaude's rg on Windows: two answers native gives differently that are not yet measured whole (2026-12-13, OPEN)
+## quaude's rg on Windows: two answers native gives differently, answered, Windows CI to confirm (2026-12-13, OPEN)
 
-Windows CI for ae59ef87 (rg-differential, after walked paths took Windows' separator: 311 findings to 6):
-- `rg needle <pipe` under BUILT NAUDE searches ./ where native searches stdin (3 rows: -n, -c, --json; and "a slow
-  writer"). The tjs route answers them, so it is the host's half: rg-entry.cjs implicitPath reads node's
-  fstatSync(0), which on a Windows pipe evidently reports neither a FIFO nor a file. Native's rule is grep-cli's
-  is_readable_stdin (GetFileType: disk or pipe). TO DO: measure what node's fstat answers there, then decide by
-  node's own handle kind (what process.stdin's class follows) rather than the mode bits.
-- `rg … | head -1` with more than a pipe holds: native exits 1, quaude 141 (rg-entry.cjs's SIGPIPE stand-in;
-  Windows has no SIGPIPE). Both routes. TO DO: measure native's rc and stderr on Windows for a reader that
-  goes away, then answer it there.
+Windows CI for ae59ef87 and 2e1b1e3f (rg-differential, after walked paths took Windows' separator: 311 findings to 6):
+- `rg needle <pipe` under BUILT NAUDE searched ./ where native searches stdin (-n, -c, --json, "a slow writer"). The
+  cause, from the sources: libuv's Windows fstat gives a pipe _S_IFIFO (fs__fstat_handle over uv_guess_handle), but
+  node's Stats answer isFIFO() and isSocket() false on Windows whatever the mode (_checkModeProperty). rg-entry.cjs
+  implicitPath now reads the mode bits. Under tjs the shim's Stats read the bits already, which is why that route
+  was right.
+- `rg … | head -1` with more than a pipe holds: native ends 1 there, stderr empty; quaude ended 141 (rg-entry.cjs's
+  SIGPIPE stand-in). readerGoneStatus now answers 1 on win32.
+Closes when the next Windows rg-differential holds with no findings.
 
 Measured: both, on Windows CI for ae59ef87's rg-differential, native beside quaude in the same run (2026-12-13).
 
