@@ -422,10 +422,11 @@ test/engine-regexp-v-flag.test.cjs holds it to node. string-width 9.0.0 loads un
 gave node's widths for 18 probe strings (emoji, ZWJ, keycap, flag, tag, VS15, CJK, Hangul, marks). Still to do:
 re-apply #82, and retire loader.cjs's fixVFlagPropertyEscapes v→u downgrade, whose premise this patch removes.
 
-## node constructors the shim lacks entirely: 23 of the 61 node lets an ES5 subclass call (2026-11-25)
+## node constructors the shim lacks entirely: 23 of the 63 node lets an ES5 subclass call (2026-11-25)
 
 test/node-shim-callable.test.cjs asks host node which constructors an ES5 subclass may `.call(this)` (61, over every
-module the shim provides) and holds the shim to it. The 38 the shim HAS now all accept the call and initialize the
+module the shim provides; 63 on node 26, which added sqlite's Database and Statement as aliases the shim now
+exports too) and holds the shim to it. The 40 the shim HAS now all accept the call and initialize the
 caller's object (libexec/node-shim/internal/callable.cjs; they used to throw "class constructors must be invoked with
 'new'", which failed every Remote Control session create on a real Linux box). The other 23 are not refused but
 ABSENT, which is a different gap and is recorded exactly in that test's ABSENT list: assert.Assert,
