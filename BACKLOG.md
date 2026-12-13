@@ -397,9 +397,12 @@ property of strings `\p{RGI_Emoji}`. Under tjs, loading it throws `SyntaxError: 
 (test/node-shim-vflag-regex.test.cjs, test/node-shim-esm.test.cjs); host node loads it. The bump was reverted, so
 deps/claude stays at 8.3.0 until the engine compiles these. Not a hold: the bundle can take the same syntax any day.
 
-Measured: the full suite with string-width 9.0.0 installed, two failures, both this error (2026-11-26). TO DO:
-reduce to the one regex QuickJS refuses (one per line from string-width 9's index.js through the engine), fix
-lre's v-mode, then re-apply #82.
+Measured: the full suite with string-width 9.0.0 installed, two failures, both this error (2026-11-26); again
+2026-12-12, and #82 dropped from the batch again. REDUCED 2026-12-12: not one regex but the whole `v` mode.
+libregexp keeps `is_unicode` false under `v` (its "is_unicode ^ unicode_sets" invariant), so `\u{61}` is read as
+Annex B `u{61}` and `[\u{61}-z]` becomes the backwards range `}-z`: "invalid class range". `[a-\u{7A}]` compiles
+and matches the wrong set. The same root is the `\p` item under "found building the corpus" below. TO DO: v mode
+in the engine (unicode semantics, set operations, nested classes, \q{}, properties of strings), then re-apply #82.
 
 ## node constructors the shim lacks entirely: 23 of the 61 node lets an ES5 subclass call (2026-11-25)
 
@@ -2352,7 +2355,12 @@ Bash tool instead".
   a pattern is ACCEPTED, it just matches the wrong text, never refused. A heuristic scan of
   the 2.1.283 cli found 819 `\p{` occurrences, none under a `v` flag. Found 2026-09-28
   building test/engine-regexp-reuse.test.cjs's corpus, which now uses only forms both engines
-  parse and agree on. Not fixed.
+  parse and agree on. Not fixed. LIVE IN THE HELD TARGET (2026-12-12): 2.1.337's graph has two `v` regexes,
+  `/^(?:\p{RGI_Emoji}|\p{Emoji_Presentation}\uFE0F)$/v` and `/^\p{RGI_Emoji}$/v`. Under tjs both match no emoji
+  (😀, a ZWJ family, ❤️ all false) and do match the literal text `p{RGI_Emoji}`; node matches the emoji. The first
+  guards the function that turns suspicious characters into `<U+xxxx>` and keeps emoji graphemes whole, so emoji
+  there are likely escaped under quaude (not yet driven end to end). loader.cjs's v→u downgrade leaves both alone,
+  rightly (RGI_Emoji is v-only) and also by its 1 MB ceiling. Found reducing the string-width 9 failure.
 - **On big-endian hosts, `OP_regexp` recompiles little-endian regexp literals on every
   evaluation, not once.** Pre-existing in the canonical-LE patch, not caused by
   REGEXP-REUSE-SAME-FLAGS; found reviewing it, 2026-09-28.
