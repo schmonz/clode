@@ -198,3 +198,23 @@ test('node-constants --check: a name this host has and the list lacks fails LOUD
   assert.match(out, /DefineWindowsErrorConstants/,
     `the fix must name EVERY Define* function feeding the namespace, not just the obvious one:\n${out}`);
 });
+
+// A GUARD, NOT A NAME (2026-12-13). node 26 reports O_SYNC, O_DSYNC and O_DIRECT on Windows through a new
+// `#elif UV_FS_O_* != 0` in node_constants.cc. Every name was already in NODE_CONSTANTS, so the host-name
+// ratchet above passed on windows-latest while the engine still compiled the three keys out; only the
+// gap inventory and node-shim-differential noticed, after the push. The generator now records the node
+// major its transcription (guards included) was verified against, and --check refuses a toolchain on
+// another major. This row proves that refusal still fires and says what to re-read.
+test('node-constants --check: a toolchain major the transcription was not verified against fails, naming the re-read', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nc-major-'));
+  const tv = path.join(dir, '.tool-versions');
+  fs.writeFileSync(tv, 'nodejs 999.0.0\n');
+  const gen = path.join(__dirname, '..', 'scripts', 'gen-node-constants.mjs');
+  const r = require('node:child_process').spawnSync(process.execPath, [gen, '--check', '--tool-versions', tv],
+    { encoding: 'utf8' });
+  const out = `${r.stdout}${r.stderr}`;
+  assert.strictEqual(r.status, 1, `--check must FAIL on an unverified major; got ${r.status}:\n${out}`);
+  assert.match(out, /node 999/, `the toolchain's major must be named:\n${out}`);
+  assert.match(out, /node_constants\.cc/, `the file to re-read must be named:\n${out}`);
+  assert.match(out, /guards/, `guards, not only names, must be named:\n${out}`);
+});

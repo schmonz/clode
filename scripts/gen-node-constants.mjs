@@ -80,8 +80,23 @@ const GUARDED_WITH_ZERO = new Set([
   'UV_FS_O_SEQUENTIAL', 'UV_FS_O_RANDOM',
 ]);
 
+// Three POSIX names node 26 also reports where the POSIX macro is ABSENT, under the same
+// name, from libuv's portable flag (node_constants.cc v26.15.0, DefineFsConstants):
+//     #ifdef O_SYNC ... #elif UV_FS_O_SYNC != 0  #define O_SYNC UV_FS_O_SYNC ...
+// That is Windows, where uv/win.h maps them to FILE_FLAG_WRITE_THROUGH / FILE_FLAG_NO_BUFFERING
+// and node 24 reported none of them. Measured 2026-12-13 on windows-latest, node v26.15.0:
+// fs.constants O_DIRECT 33554432, O_DSYNC 67108864, O_SYNC 134217728, all three absent from a
+// quaude built before this row. `defined(...) &&` because a libuv older than the unix zero-defines
+// would otherwise evaluate an undefined name as 0 silently, which is the right answer anyway but
+// says so by accident.
+const ELIF_UV_NONZERO = { O_SYNC: 'UV_FS_O_SYNC', O_DSYNC: 'UV_FS_O_DSYNC', O_DIRECT: 'UV_FS_O_DIRECT' };
+
 function emitEntry(key) {
   const expr = UV_EXPR[key] || key;
+  if (ELIF_UV_NONZERO[key]) {
+    const uv = ELIF_UV_NONZERO[key];
+    return `#ifdef ${expr}\n        CLODE_K(${key}, ${expr}),\n#elif defined(${uv}) && ${uv} != 0\n        CLODE_K(${key}, ${uv}),\n#endif`;
+  }
   if (GUARDED_WITH_ZERO.has(key)) {
     return `#ifdef ${expr}\n        CLODE_K(${key}, ${expr}),\n#else\n        CLODE_K(${key}, 0),\n#endif`;
   }
@@ -221,6 +236,12 @@ function group(name, keys) {
 // transcribed below in node's order. Not academic off Windows: an undefined
 // UV_FS_O_TEMPORARY OR'd into an open-flag mask is NaN, and a NaN mask is the quiet
 // misclassification the gap inventory exists to catch.
+//
+// RE-VERIFIED 2026-12-13 for node 26.15.0 (the toolchain's major since 99bebdff). Diffing
+// node_constants.cc v24.22.3..v26.15.0, no NAME changed in any of the five namespaces; what
+// changed is a GUARD: O_SYNC, O_DSYNC and O_DIRECT gained an `#elif UV_FS_O_* != 0` branch, so
+// node now reports them on Windows. A name-only --check cannot see a guard change; windows-latest's
+// gap inventory and node-shim-differential did, on the first node 26 push. See ELIF_UV_NONZERO.
 const NODE_CONSTANTS = {
   fs: [
     'UV_FS_SYMLINK_DIR', 'UV_FS_SYMLINK_JUNCTION', 'O_RDONLY', 'O_WRONLY', 'O_RDWR',
@@ -523,7 +544,32 @@ function patchAddedLines() {
   return lines.slice(head + 1).filter((l) => l.startsWith('+')).map((l) => l.slice(1));
 }
 
+// THE MAJOR THIS TRANSCRIPTION WAS VERIFIED AGAINST, guards included. The host-name ratchet above
+// sees a name node grew; it cannot see a guard node changed (node 26's `#elif UV_FS_O_SYNC != 0`
+// added three keys on Windows under names we already listed). A toolchain major bump is when
+// guards move, so it has to be a re-read of node_constants.cc, not a silent pass. On a bump:
+// diff src/node_constants.cc between the two tags, carry any guard or name change into this
+// file, regenerate, then raise this number.
+const VERIFIED_NODE_MAJOR = 26;
+function toolchainNodeMajor() {
+  // `--tool-versions <path>`: the control row in test/node-shim-constants points this at a
+  // .tool-versions naming another major, to prove the check still fails.
+  const at = process.argv.indexOf('--tool-versions');
+  const tv = fs.readFileSync(at > 0 ? process.argv[at + 1]
+    : path.join(import.meta.dirname, '..', '.tool-versions'), 'utf8');
+  const m = /^nodejs\s+(\d+)\./m.exec(tv);
+  if (!m) throw new Error('.tool-versions names no nodejs version');
+  return Number(m[1]);
+}
+
 if (process.argv.includes('--check')) {
+  const major = toolchainNodeMajor();
+  if (major !== VERIFIED_NODE_MAJOR) {
+    console.error(`.tool-versions pins node ${major}, but scripts/gen-node-constants.mjs was verified against `
+      + `node ${VERIFIED_NODE_MAJOR}'s src/node_constants.cc. Diff that file between the two majors (names AND `
+      + `#ifdef/#elif guards), carry the changes here, regenerate, then set VERIFIED_NODE_MAJOR = ${major}.`);
+    process.exit(1);
+  }
   const want = wantedAddedLines();
   const got = patchAddedLines();
   const at = want.findIndex((l, i) => got[i] !== l);
