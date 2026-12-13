@@ -912,7 +912,7 @@ test('the provisioned toolchain is the directory the emitter resolves, not a cop
 
 // THE FORM THAT CAN FAIL. toolchainDir() keys on `process.versions.node`, and the two
 // interpreters in this build answer differently: libexec/node-shim/modules/process.cjs
-// hardcodes `24.0.0-node-shim-m1`, while `bundle.clode-main` runs under the REAL node. So a
+// hardcodes `26.0.0-node-shim-m1`, while `bundle.clode-main` runs under the REAL node. So a
 // graph planned under tjs ALWAYS declares `toolchain/<os>-<arch>-node24`, and the step fills
 // `…-node<real major>`. They agree on a node-24 box and nowhere else — which is precisely
 // the node-free machine the generated page is about.
