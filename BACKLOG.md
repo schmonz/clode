@@ -75,6 +75,20 @@ is flat across eng10-eng13. NEXT: profile it on the SLOWEST target first (the Ti
 the time goes (zstd decode in JS, the module-table walk, string building) before choosing a lever; the zstd-in-engine
 work already queued may be most of it. Do not raise the bound to hide it.
 
+## quaude's rg on Windows: two answers native gives differently that are not yet measured whole (2026-12-13, OPEN)
+
+Windows CI for ae59ef87 (rg-differential, after walked paths took Windows' separator: 311 findings to 6):
+- `rg needle <pipe` under BUILT NAUDE searches ./ where native searches stdin (3 rows: -n, -c, --json; and "a slow
+  writer"). The tjs route answers them, so it is the host's half: rg-entry.cjs implicitPath reads node's
+  fstatSync(0), which on a Windows pipe evidently reports neither a FIFO nor a file. Native's rule is grep-cli's
+  is_readable_stdin (GetFileType: disk or pipe). TO DO: measure what node's fstat answers there, then decide by
+  node's own handle kind (what process.stdin's class follows) rather than the mode bits.
+- `rg … | head -1` with more than a pipe holds: native exits 1, quaude 141 (rg-entry.cjs's SIGPIPE stand-in;
+  Windows has no SIGPIPE). Both routes. TO DO: measure native's rc and stderr on Windows for a reader that
+  goes away, then answer it there.
+
+Measured: both, on Windows CI for ae59ef87's rg-differential, native beside quaude in the same run (2026-12-13).
+
 ## Bun.secrets on Windows: quaude keeps credentials in the plaintext file where native uses Credential Manager (2026-12-08, OPEN)
 
 Only a win32 carve reaches `Bun.secrets` (2.1.337: 5 get, 5 set, 12 delete). It is native's Windows credential store

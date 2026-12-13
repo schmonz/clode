@@ -68,7 +68,10 @@ console.log(JSON.stringify(out));`);
 const CPU_PROG = `
 const t = (f) => { try { return JSON.stringify(f()); } catch (e) { return e.constructor.name + ' ' + e.code + ' ' + e.message; } };
 const a = process.cpuUsage();
-const t0 = Date.now(); let x = 0; while (Date.now() - t0 < 150) x++;
+// busy until 60 ms of CPU has gone by, not 150 ms of wall clock: on a loaded box the wall-clock loop got under 50 ms of
+// CPU (suite p130, load 220). Capped at 10 s, so a cpuUsage stuck at zero fails on the delta, never hangs.
+const t0 = Date.now(); let x = 0;
+while (Date.now() - t0 < 10000) { for (let i = 0; i < 1e5; i++) x++; const p = process.cpuUsage(a); if (p.user + p.system >= 60000) break; }
 const d = process.cpuUsage(a);
 const ru = process.resourceUsage();
 const c = process.cpuUsage();
