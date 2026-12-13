@@ -22,11 +22,19 @@ function respell(text, sep, onlyBetweenNames) {
 
 // PURE. --json, line by line: a file's bytes_printed (its end record) counts the records printed since its begin, the
 // summary's counts them all.
-function respellJson(got, onlyBetweenNames) {
+// Only a "path" field holds a walked path: a line's text is the file's own bytes, and `b\c` there is escaped as the
+// same pair a separator is (RG-JSON-ESCAPE, Windows CI for ba718460), so it is never respelled.
+const PATH_FIELD = /("path":\{"text":")((?:[^"\\]|\\.)*)"/g;
+function respellJson(got) {
   let sinceBegin = 0;
   let total = 0;
   return got.split('\n').map((line) => {
-    const { out, n } = respell(line, '\\\\', onlyBetweenNames);
+    let n = 0;
+    const out = line.replace(PATH_FIELD, (_, head, text) => {
+      const r = respell(text, '\\\\', false);
+      n += r.n;
+      return `${head}${r.out}"`;
+    });
     const type = /^\{"type":"(\w+)"/.exec(out)?.[1] ?? (/"type":"summary"\}$/.test(out) ? 'summary' : '');
     if (type === 'begin') sinceBegin = 0;
     const less = (s, by) => s.replace(/"bytes_printed":(\d+)/, (_, b) => `"bytes_printed":${Number(b) - by}`);
@@ -40,7 +48,7 @@ function respellJson(got, onlyBetweenNames) {
 function asRecorded(got, want, { json = false, platform = process.platform } = {}) {
   if (platform !== 'win32' || typeof got !== 'string') return got;
   const sep = json ? '\\\\' : '\\';
-  const read = (between) => (json ? respellJson(got, between) : respell(got, sep, between).out);
+  const read = (between) => (json ? respellJson(got) : respell(got, sep, between).out);
   // as it is, every separator, or only those between names: whichever is the recorded answer, else the likeliest
   const ownBackslash = typeof want === 'string' && want.includes(sep);
   const tries = [got, read(false), read(true)];

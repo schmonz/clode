@@ -32,3 +32,13 @@ test('--json: the escaped pair reads as /, and each end record and the summary c
     '{"data":{"stats":{"bytes_printed":150}},"type":"summary"}', ''].join('\n');
   assert.strictEqual(asRecorded(got, want, { platform: 'win32', json: true }), want);
 });
+
+test('--json: a line\'s own backslash is never a separator; only a path field is respelled', () => {
+  // RG-JSON-ESCAPE on Windows CI for ba718460: esc.txt holds `b\\c`, escaped in JSON as the separator's pair
+  const got = '{"type":"match","data":{"path":{"text":"sub\\\\esc.txt"},"lines":{"text":"q\\"b\\\\c mark\\n"}}}\n'
+    + '{"type":"end","data":{"path":{"text":"sub\\\\esc.txt"},"stats":{"bytes_printed":100}}}\n';
+  const want = '{"type":"match","data":{"path":{"text":"sub/esc.txt"},"lines":{"text":"q\\"b\\\\c mark\\n"}}}\n'
+    + '{"type":"end","data":{"path":{"text":"sub/esc.txt"},"stats":{"bytes_printed":99}}}\n';
+  assert.strictEqual(asRecorded(got, want, { platform: 'win32', json: true }), want);
+  assert.strictEqual(asRecorded(got, 'something else', { platform: 'win32', json: true }), want);
+});
