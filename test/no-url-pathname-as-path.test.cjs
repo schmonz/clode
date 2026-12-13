@@ -16,8 +16,11 @@ const URL_PATHNAME = /import\.meta\.url\s*\)\s*\.pathname/;
 
 // I/O: every tracked source but this file and the vendored trees, as { file, text }.
 function read() {
+  // git names files with '/', path.relative with a backslash on Windows: compare in git's spelling (ci 49043372161 found
+  // this file scanning itself there)
+  const self = path.relative(REPO, __filename).split(path.sep).join('/');
   const files = execFileSync('git', ['ls-files', '-z', '--', '*.mjs', '*.cjs', '*.js'], { cwd: REPO, encoding: 'utf8' })
-    .split('\0').filter((f) => f && f !== path.relative(REPO, __filename) && !f.includes('/vendor/'));
+    .split('\0').filter((f) => f && f !== self && !f.includes('/vendor/'));
   const out = [];
   for (const f of files) {
     try { out.push({ file: f, text: fs.readFileSync(path.join(REPO, f), 'utf8') }); } catch { /* listed, not on disk */ }
