@@ -479,7 +479,8 @@ let NATIVE_FOR_PICKER;
 function nativeForPicker() {
   if (NATIVE_FOR_PICKER !== undefined) return NATIVE_FOR_PICKER;
   const want = versionOf(QUAUDE);
-  const onPath = spawnSync('/bin/sh', ['-c', 'command -v claude'], { encoding: 'utf8' }).stdout.trim();
+  // PATH lookup in-process: Windows has no /bin/sh (ci 49043372161: spawnSync's stdout was null there)
+  const onPath = require('../libexec/path-lookup.cjs').lookPath('claude', { env: process.env });
   const tried = [];
   for (const c of [providerBin(), onPath].filter(Boolean)) {
     const v = versionOf(c);

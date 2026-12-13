@@ -50,7 +50,8 @@ function walk(d, acc) {
 }
 function findWfJson(configDir) {
   const proj = path.join(configDir, 'projects');
-  const f = walk(proj, []).find((p) => /workflows\/wf_[^/]+\.json$/.test(p));
+  // path.join spells the walk with the host's separator: a backslash on Windows (ci 49043372161 found no file there)
+  const f = walk(proj, []).find((p) => /workflows[\\/]wf_[^\\/]+\.json$/.test(p));
   if (!f) return null;
   try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; }
 }

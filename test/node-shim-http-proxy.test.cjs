@@ -77,7 +77,11 @@ function deadPort() {
 function freshLog(dir, name) { return path.join(dir, `${name}.jsonl`); }
 function arrivals(logPath) {
   if (!fs.existsSync(logPath)) return [];
-  return fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  // A client that exits with its keep-alive socket open resets it on Windows, and the proxy logs 'read ECONNRESET'
+  // after the request it already counted (ci 49043372161: host node's own run, two records). Any other error still
+  // counts, and fails the one-arrival rows loudly.
+  return fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
+    .filter((r) => r.error !== 'read ECONNRESET');
 }
 
 function parseProbe(stdout) {

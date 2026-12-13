@@ -640,7 +640,10 @@ test('spawn: numeric fd in stdio redirects child output to a file (Bash-tool pat
     (async () => {
       const log = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'cp-fd-')), 'out.txt');
       const fh = await fs.promises.open(log, fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_APPEND);
-      const c = cp.spawn(${bin('echo')}, ['redirected-to-fd'], { stdio: ['pipe', fh.fd, fh.fd] });
+      // the writer is host node on every platform: on Windows Git's echo.exe (MSYS) wrote nothing to this O_APPEND
+      // descriptor, under host node as under the shim (ci 49043372161), so the row measured echo, not the redirect
+      const c = cp.spawn(${JSON.stringify(process.execPath)}, ['-e', 'process.stdout.write("redirected-to-fd")'],
+        { stdio: ['pipe', fh.fd, fh.fd] });
       // LISTENER FIRST, THEN the await. '/bin/echo' is about as fast as a process gets,
       // and under load the await below can outlast it -- the child exits, 'exit' is
       // emitted with nobody listening, node does not replay it for a late listener, and

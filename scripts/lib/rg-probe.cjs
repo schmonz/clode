@@ -1157,7 +1157,9 @@ function runBashRoutes(routes, cells, { env, dir }) {
     fs.writeFileSync(script, lines.join('\n') + '\n');
     return `/bin/sh ${shq(script)} > ${shq(path.join(out, 'log'))} 2>&1 &`;
   });
-  const r = spawnSync('/bin/sh', ['-c', `${jobs.join('\n')}\nwait\n`], { env, timeout: 1800000 });
+  // sh from PATH, /bin/sh where PATH has none: Windows has no /bin/sh, Git's sh.exe is on its PATH (ci 49043372161)
+  const sh = require('../../libexec/path-lookup.cjs').lookPath('sh', { env }) || '/bin/sh';
+  const r = spawnSync(sh, ['-c', `${jobs.join('\n')}\nwait\n`], { env, timeout: 1800000 });
   if (r.error) throw new Error(`the Bash route drivers did not run: ${r.error.message}`);
   return routes.map((route, ri) => cells.map((c, i) => {
     const at = (x) => path.join(dir, `route.${ri}`, `${x}.${i}`);
