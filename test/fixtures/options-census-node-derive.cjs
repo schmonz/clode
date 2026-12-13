@@ -45,8 +45,12 @@ function balanced(src, start) {
 
 // The body of the function NAME in builtin module ID: `function NAME(`, `NAME = function(`, `NAME = (...) =>`, or a
 // method `NAME(...) {`. The parameter list is skipped by balance, so a destructured parameter is not the body.
+// A module that is only `module.exports = require('<other>')` is read as that other: node 26 moved _http_client and
+// _http_agent into internal/http/client and internal/http/agent and left the old ids re-exporting them.
+const REEXPORT = /^\s*'use strict';\s*module\.exports\s*=\s*require\('([^']+)'\);\s*$/;
 function fnSource(id, name) {
-  const src = natives[id];
+  let src = natives[id];
+  for (let m, hops = 0; typeof src === 'string' && (m = REEXPORT.exec(src)) && hops < 4; hops++) src = natives[m[1]];
   if (typeof src !== 'string') throw new Error(`node has no builtin module '${id}'`);
   const heads = [
     new RegExp(`\\bfunction\\s*\\*?\\s*${name}\\s*\\(`),

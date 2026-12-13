@@ -438,3 +438,30 @@ test('stream: resume() drains and ends like node (it used to do neither)', (t) =
   // rather than silently redefining what "matches node" means.
   assert.deepStrictEqual(node, ['a:end', 'b:p', 'b:end', 'c:1', 'c:2', 'c:end']);
 });
+
+// A string written or pushed is bytes in ITS encoding (the call's, else defaultEncoding), and the writable side is told
+// 'buffer' (or, decodeStrings false, the string and its encoding): Transform and Duplex had decoded every string as
+// UTF-8 whatever it named, so a gunzip fed end(bytes, 'latin1') failed Z_DATA_ERROR (options census, node 26).
+test('stream: a string chunk is decoded in its own encoding on every writable side and in push (matches node)', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const f = prog(`
+    const { Readable, Writable, Duplex, Transform } = require('node:stream');
+    const zlib = require('node:zlib');
+    const seen = [];
+    const hex = (c) => (Buffer.isBuffer(c) ? c.toString('hex') : c);
+    const r = new Readable({ read() {} }); r.on('data', (c) => seen.push(['R', hex(c)])); r.push('\\u00e9', 'latin1'); r.push(null);
+    const w = new Writable({ decodeStrings: false, write(c, e, cb) { seen.push(['W', typeof c, e]); cb(); } });
+    w.write('x', 'latin1'); w.write(Buffer.from('y'));
+    const tr = new Transform({ transform(c, e, cb) { seen.push(['T', e, hex(c)]); cb(); } }); tr.end('\\u00e9', 'latin1');
+    const d = new Duplex({ read() {}, write(c, e, cb) { seen.push(['D', e, hex(c)]); cb(); } }); d.write('\\u00e9', 'latin1'); d.end('e9', 'hex');
+    const d2 = new Duplex({ defaultEncoding: 'latin1', read() {}, write(c, e, cb) { seen.push(['D2', e, hex(c)]); cb(); } }); d2.end('\\u00e9');
+    const g = zlib.createGunzip(); const parts = [];
+    g.on('data', (c) => parts.push(c));
+    g.on('end', () => { seen.push(['gunzip', Buffer.concat(parts).toString()]); console.log(JSON.stringify(seen.sort())); });
+    g.end(zlib.gzipSync(Buffer.from('decoded')).toString('latin1'), 'latin1');`);
+  const node = JSON.parse(require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
+  const r = runLoader(f);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout.trim()), node);
+  assert.ok(node.some(([k, v]) => k === 'gunzip' && v === 'decoded'), JSON.stringify(node));
+});

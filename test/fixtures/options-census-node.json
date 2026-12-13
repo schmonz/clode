@@ -1,6 +1,6 @@
 {
- "_recorded": "2026-11-25, node v24.22.3 (test/fixtures/options-census-node-derive.cjs)",
- "node": "v24.22.3",
+ "_recorded": "2026-12-13, node v26.15.0 (test/fixtures/options-census-node-derive.cjs)",
+ "node": "v26.15.0",
  "entries": {
   "child_process.spawn": [
    "argv0",
@@ -403,6 +403,7 @@
    "flag"
   ],
   "fs.readFile": [
+   "buffer",
    "encoding",
    "flag",
    "signal"
@@ -529,6 +530,7 @@
   ],
   "zlib.zlib": [
    "chunkSize",
+   "decodeStrings",
    "dictionary",
    "encoding",
    "finishFlush",
@@ -545,6 +547,7 @@
   ],
   "zlib.brotli": [
    "chunkSize",
+   "decodeStrings",
    "dictionary",
    "encoding",
    "finishFlush",

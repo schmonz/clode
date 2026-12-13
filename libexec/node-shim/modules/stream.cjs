@@ -13,6 +13,26 @@ const { callable } = require('../internal/callable.cjs');
 // reader needs more.
 const { EventEmitter } = require('node:events');
 
+// THE WRITABLE SIDE'S CHUNK, as node hands it to _write/_transform (lib/internal/streams/writable.js): a string becomes
+// bytes in its encoding (the write's, else defaultEncoding) and the encoding given is 'buffer'; with decodeStrings
+// false the string goes as it is, with that encoding. Writable, Transform and Duplex all write through this: Transform
+// and Duplex had decoded every string as UTF-8 whatever its encoding, so a gunzip fed `end(bytes, 'latin1')` got the
+// UTF-8 of those bytes and failed Z_DATA_ERROR (found by the options census's zlib.decodeStrings row, node 26).
+function writableOpts(stream, opts) {
+  stream._defaultEncoding = (opts && opts.defaultEncoding) || 'utf8';
+  stream._decodeStrings = !(opts && opts.decodeStrings === false);
+}
+function writtenChunk(stream, chunk, enc) {
+  if (typeof chunk === 'string') {
+    const e = typeof enc === 'string' && enc !== 'buffer' ? enc : (stream._defaultEncoding || 'utf8');
+    return stream._decodeStrings === false ? [chunk, e] : [Buffer.from(chunk, e), 'buffer'];
+  }
+  const b = Buffer.isBuffer(chunk) ? chunk
+    : (chunk instanceof Uint8Array ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
+      : Buffer.from(String(chunk)));
+  return [b, 'buffer'];
+}
+
 class Readable extends EventEmitter {
   constructor(opts = {}) {
     super();
@@ -157,7 +177,7 @@ class Readable extends EventEmitter {
       const f = this._closeAfterEnd; this._closeAfterEnd = null; f();
     }
   }
-  push(chunk) {
+  push(chunk, encoding) {
     if (chunk === null) {
       if (this._decoder) { const rem = this._decoder.end(); if (rem) this._emitData(rem); }
       this._ended = true;
@@ -169,9 +189,10 @@ class Readable extends EventEmitter {
     // Node's push accepts Buffer/Uint8Array/string. A raw Uint8Array (e.g.
     // fs.createReadStream pushing tjs.readFile bytes) must be treated as BYTES,
     // not String()'d into "104,101,..." — wrap it as a zero-copy Buffer view.
+    // a string in the encoding push() names (node: readable.push(chunk, encoding)), else UTF-8
     const b = Buffer.isBuffer(chunk) ? chunk
       : (chunk instanceof Uint8Array ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-        : Buffer.from(String(chunk)));
+        : Buffer.from(String(chunk), typeof chunk === 'string' && typeof encoding === 'string' ? encoding : 'utf8'));
     const out = this._decoder ? this._decoder.write(b) : b;
     if (out === '') return true; // decoder buffered a partial multibyte sequence
     this._emitData(out);
@@ -251,8 +272,7 @@ class Writable extends EventEmitter {
     if (typeof opts.destroy === 'function') this._destroy = opts.destroy;
     // node: a string chunk is turned into bytes in its encoding (the write's, else defaultEncoding), unless
     // decodeStrings is false, when _write gets the string and that encoding
-    this._defaultEncoding = opts.defaultEncoding || 'utf8';
-    this._decodeStrings = opts.decodeStrings !== false;
+    writableOpts(this, opts);
   }
   _write(chunk, enc, cb) { cb(); }
   // Node: destroy(err) runs _destroy(err, cb); cb's error (if any) is emitted, then 'close'.
@@ -268,17 +288,8 @@ class Writable extends EventEmitter {
   }
   write(chunk, enc, cb) {
     if (typeof enc === 'function') { cb = enc; enc = undefined; }
-    let b;
-    if (typeof chunk === 'string') {
-      const e = typeof enc === 'string' && enc !== 'buffer' ? enc : (this._defaultEncoding || 'utf8');
-      if (this._decodeStrings === false) b = chunk, enc = e;
-      else b = Buffer.from(chunk, e), enc = 'buffer';
-    } else {
-      b = Buffer.isBuffer(chunk) ? chunk
-        : (chunk instanceof Uint8Array ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-          : Buffer.from(String(chunk)));
-    }
-    this._write(b, enc, (err) => { if (err) this.emit('error', err); if (cb) cb(err); });
+    const [b, e] = writtenChunk(this, chunk, enc);
+    this._write(b, e, (err) => { if (err) this.emit('error', err); if (cb) cb(err); });
     return true;
   }
   end(chunk, enc, cb) {
@@ -353,13 +364,14 @@ class Transform extends Readable {
     super(opts);
     if (typeof opts.transform === 'function') this._transform = opts.transform;
     if (typeof opts.flush === 'function') this._flush = opts.flush;
+    writableOpts(this, opts);
   }
   _transform(chunk, enc, cb) { cb(null, chunk); } // default: identity passthrough
   _flush(cb) { cb(); }
   write(chunk, enc, cb) {
     if (typeof enc === 'function') { cb = enc; enc = undefined; }
-    const b = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
-    this._transform(b, enc, (err, out) => {
+    const [b, e] = writtenChunk(this, chunk, enc);
+    this._transform(b, e, (err, out) => {
       if (err) { this.emit('error', err); if (cb) cb(err); return; }
       if (out != null) this.push(out);
       if (cb) cb();
@@ -412,6 +424,7 @@ class Duplex extends Readable {
     this._ending = false;
     if (typeof opts.write === 'function') this._write = opts.write;
     if (typeof opts.final === 'function') this._final = opts.final;
+    writableOpts(this, opts);
   }
   _write(chunk, enc, cb) { cb(); }
   _final(cb) { cb(); }
@@ -430,10 +443,8 @@ class Duplex extends Readable {
       else queueMicrotask(() => this.emit('error', err));
       return false;
     }
-    const b = Buffer.isBuffer(chunk) ? chunk
-      : (chunk instanceof Uint8Array ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-        : Buffer.from(String(chunk)));
-    this._write(b, enc, (err) => {
+    const [b, e] = writtenChunk(this, chunk, enc);
+    this._write(b, e, (err) => {
       if (err) { this.emit('error', err); if (cb) cb(err); return; }
       if (cb) cb();
     });
@@ -466,10 +477,8 @@ class Duplex extends Readable {
     // call after end() must be rejected), but this one chunk is part of
     // end() itself, not a new caller-initiated write.
     if (chunk != null) {
-      const b = Buffer.isBuffer(chunk) ? chunk
-        : (chunk instanceof Uint8Array ? Buffer.from(chunk.buffer, chunk.byteOffset, chunk.byteLength)
-          : Buffer.from(String(chunk)));
-      this._write(b, enc, (err) => {
+      const [b, e] = writtenChunk(this, chunk, enc);
+      this._write(b, e, (err) => {
         if (err) { this.emit('error', err); if (cb) cb(err); return; }
         finish();
       });

@@ -187,10 +187,10 @@ const READ_FILE = {
   honoured: { encoding: row('fs.readFile.encoding'), flag: row('fs.readFile.flag') },
   refused: { buffer: 'node\'s read-into-a-caller-buffer option has no route here' },
 };
-// node's callback readFile takes no `buffer` (its promise form and readFileSync do)
+// node 26's callback readFile takes `buffer` too (node 24's did not; its promise form and readFileSync did)
 const READ_FILE_CB = {
   honoured: { ...READ_FILE.honoured, signal: row('fs.readFile.signal') },
-  refused: {},
+  refused: { ...READ_FILE.refused },
 };
 const READ_FILE_ASYNC = {
   honoured: { ...READ_FILE.honoured, signal: row('fs.readFile.signal') },
@@ -287,6 +287,7 @@ const TABLES = {
     honoured: {
       level: T('node-shim-zlib-sync.test.cjs', 'zlib one-shot helpers: quaude and node read each other'),
       encoding: row('zlib.encoding'), objectMode: row('zlib.encoding'), writableObjectMode: row('zlib.encoding'),
+      decodeStrings: row('zlib.decodeStrings'),
       flush: row('zlib.flush'), finishFlush: row('zlib.finishFlush'), chunkSize: row('zlib.chunkSize'),
       maxOutputLength: row('zlib.maxOutputLength'),
     },

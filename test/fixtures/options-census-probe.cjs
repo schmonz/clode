@@ -523,6 +523,19 @@ const ROWS = {
       g.end(z);
     });
   },
+  // node 26 overrides decodeStrings: false as it does encoding: a string written is still decoded to bytes (the
+  // compressed bytes written here as a latin1 string)
+  'zlib.decodeStrings': async () => {
+    const z = zlib.gzipSync(Buffer.from('decoded'));
+    return new Promise((res) => {
+      const u = zlib.createGunzip({ decodeStrings: false });
+      const parts = [];
+      u.on('data', (c) => parts.push(c));
+      u.on('end', () => res({ text: Buffer.concat(parts).toString() }));
+      u.on('error', (e) => res({ error: e.code || e.message }));
+      u.end(z.toString('latin1'), 'latin1');
+    });
+  },
   'zlib.flush': async () => {
     const z = zlib.gzipSync(Buffer.from('flushed '.repeat(200)));
     return new Promise((res) => {
