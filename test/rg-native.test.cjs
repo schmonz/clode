@@ -121,11 +121,13 @@ test('RG-EMPTY-AFTER-MATCH: an empty match at the end of the match before it is 
 test('ugrepMatches: names that look like options, or hold a newline, are files (native); a bare - is the file ./-', needUgrep, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-odd-'));
   try {
-    const names = ['-dash.txt', 'nl\nname.txt', '-', './-'];
-    for (const n of ['-dash.txt', 'nl\nname.txt', '-']) fs.writeFileSync(path.join(dir, n), 'x needle\n');
+    // NTFS refuses a newline in a name (ci 49043372161: ENOENT creating it), so Windows holds the rest
+    const nl = process.platform === 'win32' ? [] : ['nl\nname.txt'];
+    const names = ['-dash.txt', ...nl, '-', './-'];
+    for (const n of ['-dash.txt', ...nl, '-']) fs.writeFileSync(path.join(dir, n), 'x needle\n');
     const got = rgn.ugrepMatches(names, 'needle', { ugrep: UGREP, cwd: dir });
     // native: {"-dash.txt":[[2,8]],"nl\nname.txt":[[2,8]],"./-":[[2,8]]}; `-` here is the file ./- (ours only)
-    assert.deepStrictEqual(asObj(got), { '-dash.txt': [[2, 8]], 'nl\nname.txt': [[2, 8]], '-': [[2, 8]], './-': [[2, 8]] });
+    assert.deepStrictEqual(asObj(got), { '-dash.txt': [[2, 8]], ...Object.fromEntries(nl.map((n) => [n, [[2, 8]]])), '-': [[2, 8]], './-': [[2, 8]] });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -149,6 +151,18 @@ test('ugrepMatches: an empty list starts no ugrep and finds nothing', () => {
 // A path ugrep only WARNS about (exit 2, the rest searched: 7.8.2 `ugrep: warning: X: No such file or
 // directory`) is rg's per-path error riding on the answer, never ugrep failing (Task 6 re-review N3);
 // ugrep failing otherwise is the stand-in rows below ("a failed chunk ends the search").
+// Windows' ugrep ends its stderr lines CRLF: read with '\n' alone, no warning parsed and a missing path failed the
+// whole search there (ci 49043372161). Every platform holds both spellings to one answer.
+test('perPathWarnings reads ugrep\'s warnings the same with LF and CRLF line ends', () => {
+  const asked = new Set(['no-such-file.txt', 'locked.txt']);
+  const lines = ['ugrep: warning: no-such-file.txt: No such file or directory', 'ugrep: warning: cannot read locked.txt: Permission denied'];
+  const want = [{ file: 'no-such-file.txt', text: 'No such file or directory (os error 2)' },
+    { file: 'locked.txt', text: 'Permission denied (os error 13)' }];
+  assert.deepStrictEqual(rgn.perPathWarnings(Buffer.from(lines.join('\n') + '\n'), asked), want);
+  assert.deepStrictEqual(rgn.perPathWarnings(Buffer.from(lines.join('\r\n') + '\r\n'), asked), want);
+  assert.strictEqual(rgn.perPathWarnings(Buffer.from('ugrep: something else broke\r\n'), asked), null);
+});
+
 test('ugrepMatches: a path ugrep warns about is a per-path error on the answer, the rest answered (sync and async)', needUgrep, async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-'));
   try {

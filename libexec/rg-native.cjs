@@ -661,7 +661,9 @@ function readFailedChunk(buf, ranges) {
 // it; null when any line of its stderr is something else (an infrastructure failure).
 function perPathWarnings(stderr, asked) {
   const out = [];
-  for (const line of toBuf(stderr).toString('utf8').split('\n')) {
+  // CRLF on Windows: a trailing \r left every warning unparsed, so a missing path failed the whole search there
+  // (ci 49043372161, ugrepMatches and ugrepMatchesAsync rows)
+  for (const line of toBuf(stderr).toString('utf8').split(/\r?\n/)) {
     if (!line.trim()) continue;
     const m = /^ugrep: (?:warning: )?(?:cannot (?:read|open)(?: file)? )?(.+): ([^:]+)$/.exec(line);
     const n = m && asked.has(m[1]) ? errnoOfText(m[2]) : undefined;
@@ -3156,4 +3158,5 @@ function rgExecFileSync(r, opts, file, args) {
 
 module.exports = { isRgExe, rgRefusal, parseRgRefusal, untranslatableReason, runRg, rgSpawnCwd, descriptorRefused, childDescriptor, spawnDescriptors, heldFile, rgSpawn, rgExecFile, rgSpawnSync, rgExecFileSync, RG_MAX_BUFFER,
   UGREP_MIN, parseUgrepVersion, versionAtLeast, ugrepCapabilities, ugrepCapabilitiesAsync, ugrepMatchArgv, chunkFiles, parseUgrepRanges,
-  ugrepMatches, ugrepMatchesAsync, matchFilesAlone, parseRgSearch, UgrepError, rgText, searchStats, FILL_TICK_BYTES, osErrorText, RG_VALUE_FLAG_NAMES };
+  ugrepMatches, ugrepMatchesAsync, matchFilesAlone, parseRgSearch, UgrepError, rgText, searchStats, FILL_TICK_BYTES, osErrorText, RG_VALUE_FLAG_NAMES,
+  perPathWarnings };
