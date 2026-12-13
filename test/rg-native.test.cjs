@@ -163,6 +163,19 @@ test('perPathWarnings reads ugrep\'s warnings the same with LF and CRLF line end
   assert.strictEqual(rgn.perPathWarnings(Buffer.from('ugrep: something else broke\r\n'), asked), null);
 });
 
+// Under host node on Windows, util.getSystemErrorMessage(-errno) is "Unknown system error": libuv's codes there are not
+// negative errnos (ENOENT is 2, libuv's -4058). The warnings are read by each errno's NAME as well, so they parse
+// wherever that lookup answers as it does on Windows (ci b17dada1's Windows run: every warning unread).
+test('perPathWarnings reads ugrep\'s warnings when the errno-number lookup answers as it does on Windows', () => {
+  const util = require('node:util');
+  const real = util.getSystemErrorMessage;
+  util.getSystemErrorMessage = (n) => `Unknown system error ${n}`;
+  try {
+    assert.deepStrictEqual(rgn.perPathWarnings(Buffer.from('ugrep: warning: gone.txt: No such file or directory\r\n'), new Set(['gone.txt'])),
+      [{ file: 'gone.txt', text: 'No such file or directory (os error 2)' }]);
+  } finally { util.getSystemErrorMessage = real; }
+});
+
 test('ugrepMatches: a path ugrep warns about is a per-path error on the answer, the rest answered (sync and async)', needUgrep, async () => {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-'));
   try {

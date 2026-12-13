@@ -1150,13 +1150,24 @@ function osErrorText(e) {
 }
 // What ugrep says it could not read (the platform's strerror), as rg says it: the number is
 // the errno whose engine text is that text.
+// Each errno is also looked up by NAME in node's error map: node's getSystemErrorMessage(-n) assumes libuv's code is
+// the negative errno, true on POSIX and not on Windows (ENOENT is 2 there, libuv's code -4058), so under host node on
+// Windows every number answered "Unknown system error" and no ugrep warning was read (ci b17dada1's Windows run).
 function errnoOfText(text) {
   const want = String(text).toLowerCase();
-  for (const n of Object.values(errnoTable())) {
-    const t = sysErrorText(n);
-    if (t && t.toLowerCase() === want) return n;
+  const byName = errnoMessagesByName();
+  for (const [name, n] of Object.entries(errnoTable())) {
+    for (const t of [sysErrorText(n), byName.get(name)]) if (t && t.toLowerCase() === want) return n;
   }
   return undefined;
+}
+function errnoMessagesByName() {
+  const out = new Map();
+  try {
+    const util = require('util');
+    if (typeof util.getSystemErrorMap === 'function') for (const [, [name, msg]] of util.getSystemErrorMap()) out.set(name, msg);
+  } catch { /* not this engine's */ }
+  return out;
 }
 
 // A file's bytes, as rg opens them (its text and binary detection: rgView).
