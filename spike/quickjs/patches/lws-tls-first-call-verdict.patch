@@ -1,0 +1,37 @@
+diff --git a/lib/tls/tls-client.c b/lib/tls/tls-client.c
+index 54d1867..c0e1e25 100644
+--- a/lib/tls/tls-client.c
++++ b/lib/tls/tls-client.c
+@@ -34,6 +34,32 @@ lws_ssl_client_connect1(struct lws *wsi, char *errbuf, size_t len)
+ 	switch (n) {
+ 	case LWS_SSL_CAPABLE_ERROR:
+ 		lws_tls_restrict_return_handshake(wsi);
++		/*
++		 * CLODE (lws-tls-first-call-verdict): ask for the certificate's
++		 * verdict here too, as lws_ssl_client_connect2() does. Whether a
++		 * verify failure surfaces on this FIRST SSL_connect() or on a later
++		 * one is timing: when the server's whole flight is already readable,
++		 * the handshake gets as far as verification in this call, and the
++		 * caller was told only "mbedtls connect -1 5 <errno>" where the same
++		 * untrusted CA, one scheduling slice later, said "server's cert
++		 * didn't look good, invalidca ...".
++		 *
++		 * Into a buffer of our own, then copied: this function's errbuf is
++		 * the pt's serv_buf (lws_client_create_tls), which
++		 * lws_tls_client_confirm_peer_cert() also uses as its scratch for
++		 * ERR_error_string(), so formatting straight into errbuf made the
++		 * verdict quote itself.
++		 */
++		{
++			char verdict[256];
++
++			if (lws_tls_client_confirm_peer_cert(wsi, verdict,
++							     sizeof(verdict))) {
++				lws_strncpy(errbuf, verdict, len);
++				lws_metrics_caliper_report(wsi->cal_conn,
++							   METRES_NOGO);
++			}
++		}
+ 		return -1;
+ 	case LWS_SSL_CAPABLE_DONE:
+ 		lws_tls_restrict_return_handshake(wsi);

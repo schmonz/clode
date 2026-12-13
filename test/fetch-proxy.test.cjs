@@ -160,6 +160,15 @@ const arrived = () => fs.readFileSync(P.log, 'utf8').length > 0;
 // The TLS inside a CONNECT tunnel is verified exactly as a direct connection's: against the default trust that
 // tls.setDefaultCACertificates (and, in a built quaude, NODE_EXTRA_CA_CERTS) sets. Shim-only, because native Bun's
 // fetch does not read that default (it reads tls.ca per request, which the rows above pass).
+//
+// THE SAME CAUSE MUST GET THE SAME ANSWER. On CI's Linux suite (2026-12-13) this row saw the untrusted CA reported as
+// "mbedtls connect -1 5 0" on one request and as the certificate verdict on the other: lws asked for the verdict only
+// when the handshake failed on a LATER SSL_connect(), and when the server's whole flight was already readable at the
+// first call, verification failed there with the bare mbedtls status. Load-dependent: 3 runs in 36 in a 1-CPU
+// ubuntu:26.04 container running twelve copies of this row at once, direct requests as well as tunnelled ones;
+// 0 in 48 (every proxy row, same rig) with spike/quickjs/patches/lws-tls-first-call-verdict.patch. A burst of 24
+// concurrent requests inside one engine did NOT reproduce it (0 in 5 at half a CPU), so there is no cheaper row; this
+// one is the catcher.
 test('proxy tunnel TLS: verified against the default trust, exactly as a direct request is', async (t) => {
   if (process.platform === 'win32') { t.skip('POSIX-shaped like the rows'); return; }
   if (skipUnlessTjs(t) || !haveOpenssl(t)) return;
