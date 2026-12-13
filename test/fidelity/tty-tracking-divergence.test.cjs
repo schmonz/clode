@@ -47,15 +47,19 @@ const OUT_FIXTURE = `
 test('OUTPUT: default strips ONLY mouse/focus enables, leaves every other mode', async (t) => {
   if (skipUnlessTjs(t)) return;
   const f = fixture(OUT_FIXTURE);
-  const { out } = await runLoaderPty(f, { ms: 4000, env: OFF });
-  assert.ok(out.includes('@@S@@') && out.includes('@@E@@'), `writes did not flush:\n${JSON.stringify(out)}`);
+  const { out: whole } = await runLoaderPty(f, { ms: 4000, env: OFF });
+  assert.ok(whole.includes('@@S@@') && whole.includes('@@E@@'), `writes did not flush:\n${JSON.stringify(whole)}`);
+  // What the program wrote, between its markers: a pseudo-terminal may write sequences of its own around them (Windows'
+  // ConPTY, CI 49043372161, judged here over the whole capture), and those are not the program's to strip.
+  const out = whole.slice(whole.indexOf('@@S@@'), whole.indexOf('@@E@@'));
+  const where = `\nbetween the markers: ${JSON.stringify(out)}\nbefore them: ${JSON.stringify(whole.slice(0, whole.indexOf('@@S@@')))}`;
   // divergence: the tracking enables are gone...
-  assert.ok(!out.includes('\x1b[?1000'), 'mouse enable (1000/1002/1003) must be stripped');
-  assert.ok(!out.includes('\x1b[?1004h'), 'focus enable (1004) must be stripped');
-  assert.ok(!out.includes('1003'), 'mouse mode 1003 must not survive even inside a mixed sequence');
+  assert.ok(!out.includes('\x1b[?1000'), 'mouse enable (1000/1002/1003) must be stripped' + where);
+  assert.ok(!out.includes('\x1b[?1004h'), 'focus enable (1004) must be stripped' + where);
+  assert.ok(!out.includes('1003'), 'mouse mode 1003 must not survive even inside a mixed sequence' + where);
   // ...but the strip is surgical: paste survives the mixed seq, alt-screen untouched.
-  assert.ok(out.includes('\x1b[?2004h'), 'bracketed-paste (2004) must survive the mixed sequence');
-  assert.ok(out.includes('\x1b[?1049h'), 'alt-screen (1049) must pass through untouched');
+  assert.ok(out.includes('\x1b[?2004h'), 'bracketed-paste (2004) must survive the mixed sequence' + where);
+  assert.ok(out.includes('\x1b[?1049h'), 'alt-screen (1049) must pass through untouched' + where);
 });
 
 test('OUTPUT: knob (CLODE_TTY_MOUSE/FOCUS=1) restores byte-exact parity with host node', async (t) => {

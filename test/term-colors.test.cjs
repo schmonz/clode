@@ -191,7 +191,9 @@ test('(c) under tjs: a 256-colour terminal gets exactly the bytes host node writ
   const qq = await runLoaderPtyArgs(w, [FIXTURE, '7'], opts);
   const rr = await runNodePtyArgs(w, [FIXTURE, '7'], opts);
   assert.ok(rr.out.includes('@@END@@') && qq.out.includes('@@END@@'), `${rr.out.slice(-200)}\n---\n${qq.out.slice(-200)}`);
-  assert.ok(wideCodes(body(qq.out)).length >= 30, 'the 256-colour codes reach a 256-colour terminal');
+  // both counts: a pseudo-terminal that re-renders colours (Windows' ConPTY, CI 49043372161) shows as node's count too
+  assert.ok(wideCodes(body(qq.out)).length >= 30, `the 256-colour codes reach a 256-colour terminal: quaude wrote `
+    + `${wideCodes(body(qq.out)).length}, host node ${wideCodes(body(rr.out)).length}, through this terminal`);
   assert.strictEqual(body(qq.out), body(rr.out));
 });
 
