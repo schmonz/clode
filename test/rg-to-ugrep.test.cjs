@@ -154,7 +154,7 @@ test('a host rg is never called, even when present, if the applet is missing', (
   assert.ok(refused && refused.flag === null && /^quaude answers rg with ugrep/.test(refused.reason), got.search.err);
   // The listing needs no applet (grep-native Task 10: rg's walk is quaude's own), so it is ANSWERED, as
   // native answers it, and still never by the host rg.
-  assert.deepStrictEqual([got.files.status, got.files.out], [0, `${path.join(dir, 'tree')}/f.txt\n`], JSON.stringify(got.files));
+  assert.deepStrictEqual([got.files.status, got.files.out], [0, `${path.join(dir, 'tree', 'f.txt')}\n`], JSON.stringify(got.files));
   // The operator's trace has to say so too, and name the remedy — silence here would read
   // as "rg is missing" when rg is in fact right there and deliberately declined.
   assert.match(r.stderr, /not falling back to a host rg/);

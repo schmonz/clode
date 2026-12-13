@@ -25,6 +25,7 @@ const path = require('node:path');
 const cp = require('node:child_process');
 const rgn = require('../libexec/rg-native.cjs');
 const { rgOracle, rgOracleSkip } = require('./provider-resolve.cjs');
+const { asRecorded } = require('./rg-recorded-spelling.cjs');
 
 const cat8 = (...p) => Buffer.concat(p.map((x) => Buffer.from(x)));
 const LATE = cat8('first needle line\n' + 'filler line\n'.repeat(10000) + 'near needle\n', [0, 0x0a], 'after needle\n');
@@ -116,8 +117,9 @@ function check(row, got, how) {
   const [rule, argv, , rc, out, err] = row;
   const what = `${rule} (${how}): rg ${argv.join(' ')} => ${JSON.stringify(got).slice(0, 600)}`;
   assert.strictEqual(got.status, rc, what);
-  assert.strictEqual(walks(argv) ? sorted(got.stdout) : got.stdout, walks(argv) ? sorted(out) : out, what);
-  if (err !== undefined) assert.strictEqual(got.stderr, err, what);
+  const stdout = asRecorded(got.stdout, out);
+  assert.strictEqual(walks(argv) ? sorted(stdout) : stdout, walks(argv) ? sorted(out) : out, what);
+  if (err !== undefined) assert.strictEqual(asRecorded(got.stderr, err), err, what);
   assert.strictEqual(rgn.parseRgRefusal(got.stderr), null, `${what}: native answers this, so ours must not refuse it`);
 }
 // The whole-text search (runRg), with the matcher alone deciding every file so it runs on every host.

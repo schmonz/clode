@@ -19,6 +19,7 @@ const path = require('node:path');
 const cp = require('node:child_process');
 const rgn = require('../libexec/rg-native.cjs');
 const { rgOracle, rgOracleSkip } = require('./provider-resolve.cjs');
+const { asRecorded } = require('./rg-recorded-spelling.cjs');
 
 // [rule, argv, rc, stdout, stderr when rc 2]
 const NATIVE = [
@@ -63,12 +64,21 @@ function withTree(fn) {
 const l1 = (b) => Buffer.from(b || '').toString('latin1');
 // rg's order across a walk is its threads': lines compare as a set (--sort=modified's order is RG-SORT-MODIFIED's).
 const sorted = (s) => s.split('\n').sort().join('\n');
-function check(row, got, how) {
+// On Windows native refuses every --no-follow-any row above that names no absolute path (measured on Windows CI for
+// b17dada1, 2.1.337's win32 rg: these 7, the two conflict rows still answered as above); rg-native.cjs noFollowAnyUsage.
+const WIN32_NFA = 'rg: --no-follow-any searches one absolute path on Windows: give it in full from its drive letter, '
+  + 'without .. and without a colon in a name\n';
+const WIN32_REFUSED = new Set(['--files --no-follow-any', '--files --no-follow-any .', '--files --no-follow-any --sort=modified .',
+  '--files --no-follow-any --follow --no-follow .', 'hit --no-follow-any .', '--files --no-follow-any real', 'hit --no-follow-any linkfile']);
+const onPlatform = (row, platform = process.platform) =>
+  (platform === 'win32' && WIN32_REFUSED.has(row[1].join(' ')) ? [row[0], row[1], 2, '', WIN32_NFA] : row);
+function check(row0, got, how) {
+  const row = onPlatform(row0);
   const [rule, argv, rc, out, err] = row;
   const what = `${rule} (${how}): rg ${argv.join(' ')} => ${JSON.stringify(got).slice(0, 600)}`;
   assert.strictEqual(got.status, rc, what);
-  assert.strictEqual(sorted(got.stdout), sorted(out), what);
-  if (err !== undefined) assert.strictEqual(got.stderr, err, what);
+  assert.strictEqual(sorted(asRecorded(got.stdout, out)), sorted(out), what);
+  if (err !== undefined) assert.strictEqual(asRecorded(got.stderr, err), err, what);
   assert.strictEqual(rgn.parseRgRefusal(got.stderr), null, `${what}: native answers this, so ours must not refuse it`);
 }
 
@@ -90,3 +100,15 @@ test('RG-NO-FOLLOW-ANY and RG-NO-IGNORE-EXCLUDE: every row is still native\'s an
   }
   assert.deepStrictEqual(misses, [], `native on ${process.platform} answers ${misses.length} of ${NATIVE.length} rows differently:\n${misses.join('\n')}`);
 }));
+
+test('RG-NO-FOLLOW-ANY on Windows: one absolute path from a drive letter, no .., no colon in a name; conflicts first', () => {
+  const s = (o) => ({ noFollowAny: true, follow: false, sort: null, mode: 'list', patterns: [], ...o });
+  const usage = (pos, o, platform = 'win32') => (rgn.noFollowAnyUsage(s(o), pos, platform) || {}).usage || null;
+  for (const ok of [['D:\\a\\t'], ['c:/x/y'], ['D:\\']]) assert.strictEqual(usage(ok), null, ok[0]);
+  for (const no of [[], ['.'], ['real'], ['D:\\a\\..\\t'], ['D:\\a\\b:c'], ['\\\\server\\share'], ['D:\\a', 'D:\\b']]) {
+    assert.strictEqual(usage(no), WIN32_NFA, JSON.stringify(no));
+  }
+  assert.match(usage(['.'], { follow: true }), /cannot be used with --follow/);
+  assert.strictEqual(usage(['.'], {}, 'linux'), null);
+  assert.match(usage(['real'], {}, 'linux'), /current directory alone/);
+});

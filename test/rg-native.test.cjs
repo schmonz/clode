@@ -16,6 +16,7 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 const rgn = require('../libexec/rg-native.cjs');
+const { asRecorded } = require('./rg-recorded-spelling.cjs');
 const { makeRgTree, normalizeRg } = require('../scripts/lib/rg-probe.cjs');
 const { tjsPath, runLoader, engineSpawn, LOADER } = require('./node-shim-helper.cjs');
 const { judgeHold } = require('./loop-hold.cjs');
@@ -919,11 +920,16 @@ function p6Check(root, row, got, walk) {
   const want = out.split('<ROOT>').join(root);
   const what = `${rule}: rg ${argv.join(' ')} => ${JSON.stringify(got)}`;
   assert.strictEqual(got.status, status, what);
-  if (argv.includes('--json')) assert.strictEqual(normalizeRg(Buffer.from(got.stdout, 'latin1'), argv), want, what);
-  else if (!walk) assert.strictEqual(got.stdout, want, what);
-  else if (argv.includes('-l') || argv.includes('-c')) assert.strictEqual(normalizeRg(Buffer.from(got.stdout, 'latin1'), argv), normalizeRg(Buffer.from(want, 'latin1'), argv), what);
-  else assert.strictEqual(sortLines(got.stdout), sortLines(want), what);
-  if (err !== undefined) assert.strictEqual(got.stderr.split(root).join('<ROOT>'), err, what);
+  // recorded on POSIX: Windows' separators read as the table spells them (test/rg-recorded-spelling.cjs); the root
+  // itself is this host's, so it is set aside first
+  const json = argv.includes('--json');
+  const rooted = (s) => s.split(json ? JSON.stringify(root).slice(1, -1) : root).join('\u0000ROOT\u0000');
+  const stdout = asRecorded(rooted(got.stdout), out, { json }).split('\u0000ROOT\u0000').join(json ? JSON.stringify(root).slice(1, -1) : root);
+  if (json) assert.strictEqual(normalizeRg(Buffer.from(stdout, 'latin1'), argv), want, what);
+  else if (!walk) assert.strictEqual(stdout, want, what);
+  else if (argv.includes('-l') || argv.includes('-c')) assert.strictEqual(normalizeRg(Buffer.from(stdout, 'latin1'), argv), normalizeRg(Buffer.from(want, 'latin1'), argv), what);
+  else assert.strictEqual(sortLines(stdout), sortLines(want), what);
+  if (err !== undefined) assert.strictEqual(asRecorded(got.stderr.split(root).join('<ROOT>'), err), err, what);
   assert.strictEqual(rgn.parseRgRefusal(got.stderr), null, `${what}: native answers this, so ours must not refuse it`);
 }
 const NAMES_DIR = (argv) => argv.some((a) => /^(?:\.|one|two|\.\/one|one\/|one\/\/|<ROOT>|<ROOT>\/one)$/.test(a));

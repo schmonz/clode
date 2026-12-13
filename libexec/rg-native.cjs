@@ -937,12 +937,22 @@ const cannotYet = (flag) => ({ refuse: untranslatableReason(flag), flag });
 // RG-NO-FOLLOW-ANY's usage errors, as 2.1.337's rg words them: with --follow (or a sort by path), and with any path
 // but the one `.` (none at all is the current directory too). Its other conflicts (--pre, --search-zip,
 // --hyperlink-format) are flags quaude's rg refuses by name already.
-function noFollowAnyUsage(s, pos) {
+// On Windows the one path is an absolute one instead, from its drive letter, with no `..` and no colon in a name:
+// native 2.1.337 refused `.`, no path, and relative ones there (Windows CI for b17dada1, 7 rows of
+// test/rg-no-follow-any.test.cjs), the conflicts above still checked first.
+const NO_FOLLOW_ANY_WIN32 = 'rg: --no-follow-any searches one absolute path on Windows: give it in full from its drive letter, '
+  + 'without .. and without a colon in a name\n';
+function noFollowAnyUsage(s, pos, platform = process.platform) {
   if (!s.noFollowAny) return null;
   if (s.follow || (s.sort && s.sort.kind === 'path')) {
     return { usage: 'rg: --no-follow-any cannot be used with --follow, --pre, --search-zip, --hyperlink-format or a sort by path\n' };
   }
   const paths = s.mode === 'list' || s.patterns.length ? pos : pos.slice(1);
+  if (platform === 'win32') {
+    const p = paths.length === 1 ? paths[0] : '';
+    const ok = /^[A-Za-z]:[\\/]/.test(p) && !p.slice(2).includes(':') && !p.split(/[\\/]/).includes('..');
+    return ok ? null : { usage: NO_FOLLOW_ANY_WIN32 };
+  }
   if (paths.length > 1 || (paths.length === 1 && paths[0] !== '.')) {
     return { usage: 'rg: --no-follow-any searches the current directory alone: give . as the one path to search\n' };
   }
@@ -3181,4 +3191,4 @@ function rgExecFileSync(r, opts, file, args) {
 module.exports = { isRgExe, rgRefusal, parseRgRefusal, untranslatableReason, runRg, rgSpawnCwd, descriptorRefused, childDescriptor, spawnDescriptors, heldFile, rgSpawn, rgExecFile, rgSpawnSync, rgExecFileSync, RG_MAX_BUFFER,
   UGREP_MIN, parseUgrepVersion, versionAtLeast, ugrepCapabilities, ugrepCapabilitiesAsync, ugrepMatchArgv, chunkFiles, parseUgrepRanges,
   ugrepMatches, ugrepMatchesAsync, matchFilesAlone, parseRgSearch, UgrepError, rgText, searchStats, FILL_TICK_BYTES, osErrorText, RG_VALUE_FLAG_NAMES,
-  perPathWarnings, walkedSpelling };
+  perPathWarnings, walkedSpelling, noFollowAnyUsage };
