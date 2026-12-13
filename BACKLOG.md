@@ -403,6 +403,10 @@ libregexp keeps `is_unicode` false under `v` (its "is_unicode ^ unicode_sets" in
 Annex B `u{61}` and `[\u{61}-z]` becomes the backwards range `}-z`: "invalid class range". `[a-\u{7A}]` compiles
 and matches the wrong set. The same root is the `\p` item under "found building the corpus" below. TO DO: v mode
 in the engine (unicode semantics, set operations, nested classes, \q{}, properties of strings), then re-apply #82.
+ENGINE PART DONE 2026-12-12: spike/quickjs/patches/quickjs-ng-regexp-v-flag.patch (Bellard's v support ported);
+test/engine-regexp-v-flag.test.cjs holds it to node. string-width 9.0.0 loads under the loader on that engine and
+gave node's widths for 18 probe strings (emoji, ZWJ, keycap, flag, tag, VS15, CJK, Hangul, marks). Still to do:
+re-apply #82, and retire loader.cjs's fixVFlagPropertyEscapes v→u downgrade, whose premise this patch removes.
 
 ## node constructors the shim lacks entirely: 23 of the 61 node lets an ES5 subclass call (2026-11-25)
 
@@ -2361,6 +2365,9 @@ Bash tool instead".
   guards the function that turns suspicious characters into `<U+xxxx>` and keeps emoji graphemes whole, so emoji
   there are likely escaped under quaude (not yet driven end to end). loader.cjs's v→u downgrade leaves both alone,
   rightly (RGI_Emoji is v-only) and also by its 1 MB ceiling. Found reducing the string-width 9 failure.
+  FIXED 2026-12-12 by quickjs-ng-regexp-v-flag.patch: `v` now does everything `u` does, and both 2.1.337 patterns
+  match emoji and refuse the literal text (test/engine-regexp-v-flag.test.cjs). Not yet driven end to end in a
+  quaude turn.
 - **On big-endian hosts, `OP_regexp` recompiles little-endian regexp literals on every
   evaluation, not once.** Pre-existing in the canonical-LE patch, not caused by
   REGEXP-REUSE-SAME-FLAGS; found reviewing it, 2026-09-28.
