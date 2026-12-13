@@ -239,14 +239,6 @@
    ]
   }
  },
- "process.stdin (value)": {
-  "r.ctor": {
-   "cause": "DIFF-STDIO-CLASS",
-   "on": [
-    "darwin"
-   ]
-  }
- },
  "process.stdout (value)": {
   "r.ctor": {
    "cause": "DIFF-STDIO-CLASS",

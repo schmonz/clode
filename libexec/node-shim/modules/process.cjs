@@ -217,6 +217,20 @@ function makePipedStdin() {
       })();
     },
   });
+  // node picks stdin's class from libuv's guess at fd 0 (lib/internal/bootstrap/switches/is_main_thread.js getStdin):
+  // a FILE, which includes /dev/null, is `new fs.ReadStream(null, { fd: 0, autoClose: false })`. Same reads as above,
+  // node's class and its close bookkeeping; a pipe stays a Readable here (node's is a net.Socket, DIFF-STDIO-CLASS).
+  // An engine without __tjs_guess_handle (txiki-guess-handle-global.patch) only hosts the build, which never reads
+  // stdin's class, so it keeps the Readable.
+  const guess = globalThis.__tjs_guess_handle;
+  if (typeof guess === 'function' && guess(0) === 'file') {
+    Object.setPrototypeOf(s, require('node:fs').ReadStream.prototype);
+    s.path = null;
+    s._emitClose = true;
+    s._autoCloseFd = false;
+    s.closed = false;
+    s.once('close', () => { s.closed = true; });
+  }
   s.isTTY = undefined;   // piped/non-tty stdin, matching host node (undefined)
   s.fd = 0;
   s.isRaw = false;

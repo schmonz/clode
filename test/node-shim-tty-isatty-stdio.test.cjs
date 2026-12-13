@@ -23,6 +23,9 @@ const fds = [0, 1, 2, 9, -1, 2147483648, 1.5, '0'];
 console.log('@@TTY@@' + JSON.stringify({
   isatty: fds.map((fd) => tty.isatty(fd)),
   stdin: process.stdin.isTTY === true,
+  ctor: process.stdin.constructor.name,
+  fsReadStream: process.stdin instanceof require('node:fs').ReadStream,
+  read: require('node:fs').readFileSync(0, 'utf8'),
 }));
 `);
 const FILE = path.join(root, 'in.txt');
@@ -39,13 +42,19 @@ function answer(cmd, argv, stdin) {
 }
 
 for (const [label, stdin] of [['the null device', os.devNull], ['a pipe', 'pipe'], ['a file', FILE]]) {
-  test(`with stdin from ${label}, tty.isatty and process.stdin.isTTY answer as host node does`, (t) => {
+  test(`with stdin from ${label}, tty.isatty, process.stdin.isTTY and process.stdin's class answer as host node does`, (t) => {
     if (skipUnlessTjs(t)) return;
     const want = answer(process.execPath, [FX], stdin);
     // the row measures what it says: nothing here is a terminal, so node answers false throughout
-    assert.deepStrictEqual(want, { isatty: [false, false, false, false, false, false, false, false], stdin: false });
+    assert.deepStrictEqual(want.isatty, [false, false, false, false, false, false, false, false]);
+    assert.strictEqual(want.stdin, false);
     const [cmd, argv] = engineSpawn(['run', LOADER, FX]);
-    assert.deepStrictEqual(answer(cmd, argv, stdin), want);
+    const got = answer(cmd, argv, stdin);
+    // a pipe is node's net.Socket and still the shim's Readable (DIFF-STDIO-CLASS); a file or the null device is
+    // node's fs.ReadStream in both (libuv guesses FILE for /dev/null)
+    if (stdin === 'pipe') { delete want.ctor; delete want.fsReadStream; delete got.ctor; delete got.fsReadStream; }
+    else assert.deepStrictEqual([want.ctor, want.fsReadStream], ['ReadStream', true]);
+    assert.deepStrictEqual(got, want);
   });
 }
 
