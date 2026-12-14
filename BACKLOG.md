@@ -18,7 +18,7 @@ No open claim: this index is generated from the entries below it; each entry car
 
 - [Security](#security) — 4: 4 later
 - [Upstream: pin, carve, extract, drift](#upstream-pin-carve-extract-drift) — 4: 2 next, 2 later
-- [Engine: tjs, QuickJS-ng, txiki, patches, cosmo](#engine-tjs-quickjs-ng-txiki-patches-cosmo) — 9: 4 next, 5 later
+- [Engine: tjs, QuickJS-ng, txiki, patches, cosmo](#engine-tjs-quickjs-ng-txiki-patches-cosmo) — 11: 4 next, 7 later
 - [node-shim and bun-shim](#node-shim-and-bun-shim) — 17: 5 next, 12 later
 - [Tool fidelity: rg, Grep, Glob, Bash](#tool-fidelity-rg-grep-glob-bash) — 4: 1 next, 3 later
 - [Terminal UI](#terminal-ui) — 8: 3 next, 5 later
@@ -134,6 +134,18 @@ Measured: `grep -c differs test/fixtures/bc-le-baseline.json`: 3 (2026-12-13).
 Measured: test/fidelity/agentic-mcp-ws.test.cjs with its DEFERRED skip removed (a scratch copy), staged 2.1.283 darwin-arm64 under the suite's tjs: fails, "MCP server never got initialize ... seen=[]" (2026-11-18).
 
 ### Later
+
+#### quickjs-ng 0.17 made InternalError uncatchable: a string past 1 GB now ends quaude where node throws (2026-12-14)
+
+quickjs-ng db0fe52 (#1814, arrived with txiki.js v26.11.0) marks every InternalError uncatchable. String concatenation past JS_STRING_LEN_MAX throws InternalError "string too long" (quickjs.c:5274, :39913), so `try { s += huge } catch {}` exits the process; node throws a catchable RangeError "Invalid string length". `'x'.repeat()` past the limit is still a catchable RangeError. Our own patches throw InternalError only where continuing is impossible (zlib-sync's compressor/decompressor init, the regexp-bytecode loader in canonical-le); no JS of ours catches them (git grep, 2026-12-14). Corrupt zlib input is a catchable SyntaxError.
+
+Unmeasured. Whether any upstream bundle path builds a string near 1 GB and relies on catching the failure.
+
+#### Pooled fetch: a response with no length, not chunked and not HEAD/204/304, strands requests queued behind it (2026-12-14)
+
+Under txiki.js v26.11.0's connection pooling (LCCSCF_PIPELINE), such a response's body ends only when the server hangs up, and lws closes that connection too late to restart requests queued on it. lws-client-no-body-response.patch completes HEAD/204/304 at their headers (RFC 9112 6.3), the case Claude Code's HEAD /api/hello hit; fixupHttpclientAsyncDns re-dials a queued request whose leader never connected (localhost's ::1 refused). test/connect-family-pooled.test.cjs pins both.
+
+Unmeasured. Whether lws main already completes a bodiless no-length response; whether any server Claude Code talks to sends a close-delimited body on a keep-alive connection.
 
 #### string-width 9 does not load under tjs: fixed by the engine's v flag; loader's v-to-u downgrade remains (2026-11-26)
 
