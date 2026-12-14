@@ -6,7 +6,7 @@
 // (src/node_file.cc MKDirpSync: on any error but ENOENT it stats the path and carries on when it is a directory).
 // Only EEXIST was passed over until 2026-12-14, and the cosmo .com quaude on windows-latest died on its first build:
 // it reports a POSIX platform, so the walk began at the root and asked to make `/C` (cosmo's name for drive C:),
-// which Windows answers EACCES (CI run 49186681951: `EACCES: permission denied, mkdir '/C'`).
+// which Windows answers EACCES (CI run 49200365040: `EACCES: permission denied, mkdir '/C'`).
 //
 // fss: { mkdir(path, mode), isDir(path) -> boolean (false when it cannot be stat'd) };
 // fail(code, path): the error to throw for a path that exists as something other than a directory.

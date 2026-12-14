@@ -2,7 +2,7 @@
 // libexec/ape-exec.cjs is the one answer to "how do I spawn a binary that may be a cosmo APE", and every script CI
 // hands a built quaude to must ask it. A cosmo .com is MZ-headed: POSIX execve answers ENOEXEC and only a shell's
 // fallback runs it. scripts/mcp-transport-probe.mjs spawned the binary directly, so the first cosmo .com smoke on
-// macos-latest died `spawn ENOEXEC` after the build had passed its own PONG (CI run 49186681951, 2026-12-14);
+// macos-latest died `spawn ENOEXEC` after the build had passed its own PONG (CI run 49200365040, 2026-12-14);
 // scripts/rg-inventory.mjs, the next step, had the same direct spawn.
 //
 // THE GUARD: every `node scripts/<file> "$SMOKE"` in a GitHub action or workflow (SMOKE is the built quaude in
