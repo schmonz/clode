@@ -75,6 +75,23 @@ function validateObject(value, name) {
 // internal/util's isWindows: decided once, at load, from the platform the process reports
 const isWindows = !!(globalThis.process && process.platform === 'win32');
 
+// COSMO ON A WINDOWS KERNEL. A Cosmopolitan APE reports its build's platform ('cosmopolitan'), so this module is posix
+// there, and cosmo's libc spells drive D: as /D. A path in Windows' own spelling — from a Windows shell, RUNNER_TEMP,
+// or a Windows-form cwd — is not absolute to posix, so resolve() glued it onto the cwd: the cosmo windows-latest smoke
+// on 186e094c (CI 49291569579) wrote to "D:\a\clode\clode\D:\a\_temp\quaude-smoke.exe" and got EINVAL. Here a
+// drive-letter path is read in cosmo's spelling (D:\a\b -> /D/a/b) wherever posix takes a path as given: resolve's
+// arguments, isAbsolute, and the cwd. The kernel is __tjs_uname's sysname, as libexec/ape-exec.cjs hostPlatform asks
+// it (which got the same smoke past spawn, so it does say Windows there). Node has no 'cosmopolitan'; nothing to match.
+const cosmoOnWindows = !isWindows && !!(globalThis.process && process.platform === 'cosmopolitan')
+  && typeof globalThis.__tjs_uname === 'function' && /windows/i.test(String((globalThis.__tjs_uname() || {}).sysname || ''));
+function cosmoSpelling(p) {
+  if (!cosmoOnWindows || typeof p !== 'string') return p;
+  const m = /^([A-Za-z]):(?=[\\/]|$)/.exec(p);
+  if (!m) return p;
+  const rest = p.slice(2).replace(/\\/g, '/');
+  return `/${m[1]}${rest.startsWith('/') ? rest : `/${rest}`}`;
+}
+
 // matchesGlob: node's is minimatch (internal/fs/glob), which the shim does not carry. Refused by name.
 const lazyMatchGlobPattern = () => () => {
   const e = new Error('quaude does not support path.matchesGlob yet (node\'s is minimatch, which the shim does not carry)');
@@ -1252,8 +1269,8 @@ const posixCwd = (() => {
     };
   }
 
-  // We're already on POSIX, no need for any transformations
-  return () => process.cwd();
+  // We're already on POSIX, no need for any transformations (but cosmo on Windows: see cosmoSpelling)
+  return () => cosmoSpelling(process.cwd());
 })();
 
 const posix = {
@@ -1273,8 +1290,8 @@ const posix = {
     let resolvedAbsolute = false;
 
     for (let i = args.length - 1; i >= 0 && !resolvedAbsolute; i--) {
-      const path = args[i];
-      validateString(path, `paths[${i}]`);
+      validateString(args[i], `paths[${i}]`);
+      const path = cosmoSpelling(args[i]);
 
       // Skip empty entries
       if (path.length === 0) {
@@ -1338,6 +1355,7 @@ const posix = {
    */
   isAbsolute(path) {
     validateString(path, 'path');
+    path = cosmoSpelling(path);
     return path.length > 0 &&
            path.charCodeAt(0) === CHAR_FORWARD_SLASH;
   },
