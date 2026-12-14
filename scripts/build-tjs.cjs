@@ -770,6 +770,13 @@ function fixupLibuvSunosDefpath(dir) {
   const f = path.join(dir, 'deps/libuv/src/unix/process.c');
   const src = fs.readFileSync(f, 'utf8');
   const guard = '#ifndef _PATH_DEFPATH\n# define _PATH_DEFPATH "/usr/bin:/bin"\n#endif\n#ifndef NAME_MAX\n# define NAME_MAX 255\n#endif\n';
+  // Upstream since libuv a19958c5 "solaris: fix build and test failures, add CI" (v1.53.0, in the txiki.js v26.11.0
+  // pins): process.c carries the same two guarded fallbacks itself, under "Some platforms (e.g. Solaris) do not
+  // define this in <paths.h>."
+  if (src.includes('#ifndef _PATH_DEFPATH\n#define _PATH_DEFPATH "/usr/bin:/bin"\n#endif\n#ifndef NAME_MAX\n#define NAME_MAX 255\n#endif\n')) {
+    console.log('fixup libuv-sunos-defpath: already upstream (libuv a19958c5, src/unix/process.c)');
+    return;
+  }
   if (src.includes('#ifndef _PATH_DEFPATH')) {
     console.log('fixup libuv-sunos-defpath: already applied');
     return;
