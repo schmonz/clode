@@ -28,7 +28,7 @@
 // (measured in the 2.1.330 carve, 2026-11-23). Turning the traffic off (CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) would
 // also turn off the requests that found the Writable _final bug, so the gate keeps them and says where it depends on the
 // host: in differential mode both sides meet the same network, so an unreachable host cancels out; in absolute mode a
-// timeout is a finding only when api.anthropic.com:443 accepted a connection from this box (apiReachable), and the
+// timeout is a finding only when api.anthropic.com answered HTTPS from this box within 5 s at judgment time (apiReachable), and the
 // result carries a note saying the timeout rule was not applied when it did not.
 const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
@@ -77,16 +77,25 @@ function readLog(file) {
   try { return fs.readFileSync(file, 'utf8'); } catch { return null; }
 }
 
-// Did api.anthropic.com:443 accept a TCP connection from this box? Asked once per process, in a child so a caller that
-// is not async can ask it too. CLODE_DEBUG_LOG_NETWORK=reachable|unreachable answers it without asking (a test of the
-// gate, or a box that knows).
+// Did api.anthropic.com answer an HTTPS request from this box within 5 s, the timeout the bundle's own requests use?
+// Asked in a child so a caller that is not async can ask it too, and asked again once a minute rather than once per
+// process: on a8976d29 (CI 49227264243, darwin) a TCP connect asked at the start said "reachable" while, minutes
+// later, the bundle's Datadog flush and bootstrap timed out at 5 s and native's own interactive turn hung, so the gate
+// failed quaude for the runner's network. A TCP accept is not an answer: the timeouts are HTTP timeouts.
+// CLODE_DEBUG_LOG_NETWORK=reachable|unreachable answers it without asking (a test of the gate, or a box that knows).
+const REACH_TTL_MS = 60000;
 let reach;
-const PROBE = "const s=require('node:net').connect(443,'api.anthropic.com');s.setTimeout(5000);"
-  + "s.on('connect',()=>process.exit(0));s.on('timeout',()=>process.exit(1));s.on('error',()=>process.exit(1));";
-function apiReachable(env = process.env) {
+let reachAt = 0;
+const PROBE = "const r=require('node:https').get('https://api.anthropic.com/',{timeout:5000},(res)=>{res.resume();process.exit(0)});"
+  + "r.on('timeout',()=>process.exit(1));r.on('error',()=>process.exit(1));";
+const probeHttps = () => spawnSync(process.execPath, ['-e', PROBE], { timeout: 10000, stdio: 'ignore' }).status === 0;
+function apiReachable(env = process.env, now = Date.now(), probe = probeHttps) {
   if (env.CLODE_DEBUG_LOG_NETWORK === 'reachable') return true;
   if (env.CLODE_DEBUG_LOG_NETWORK === 'unreachable') return false;
-  if (reach === undefined) reach = spawnSync(process.execPath, ['-e', PROBE], { timeout: 10000, stdio: 'ignore' }).status === 0;
+  if (reach === undefined || !(now >= reachAt && now - reachAt <= REACH_TTL_MS)) {
+    reach = probe();
+    reachAt = now;
+  }
   return reach;
 }
 
@@ -119,7 +128,7 @@ function judgeDebugLog({ label = 'quaude', quaude, reference, known = KNOWN, rea
   if (net) {
     for (const l of f.timeouts) if (!isKnown(l, known)) out.findings.push(`timeout: ${l}`);
   } else if (f.timeouts.length) {
-    out.notes.push(`${label}: api.anthropic.com:443 is not reachable from this box, so ${f.timeouts.length} timeout line(s) `
+    out.notes.push(`${label}: api.anthropic.com did not answer HTTPS from this box within 5 s, so ${f.timeouts.length} timeout line(s) `
       + 'were NOT judged (absolute mode has no reference to cancel the network out)');
   }
   return out;

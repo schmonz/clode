@@ -72,7 +72,7 @@ test('the debug-log scan finds every red line, and nothing in what naude also lo
   // absolute, unreachable host: a timeout is not judged, and the result SAYS so (never silent)
   const off = judgeDebugLog({ quaude: `${quaudeGreen}\n${RED.axiosTimeout}`, reachable: false });
   assert.deepStrictEqual(off.findings, []);
-  assert.match(off.notes.join('\n'), /not reachable[\s\S]*NOT judged/);
+  assert.match(off.notes.join('\n'), /did not answer HTTPS[\s\S]*NOT judged/);
   // the uds line is a finding unless KNOWN names it
   assert.strictEqual(judgeDebugLog({ quaude: quaudeGreen, reference: NAUDE, known: [] }).findings.length, 1);
   assert.ok(KNOWN.every((k) => k.match instanceof RegExp && /BACKLOG/.test(k.reason)), 'every KNOWN entry names its backlog item');
@@ -117,4 +117,20 @@ test('quaude\'s --debug log of a -p turn says nothing naude\'s does not', async 
   assert.match(naude.stderr, DEBUG_LINE, 'naude wrote no debug log, so there is nothing to compare against');
   assert.match(quaude.stderr, DEBUG_LINE, 'quaude wrote no debug log, so the checks below would read nothing');
   assertDebugLogClean({ label: 'quaude (-p hi)', quaude: quaude.stderr, reference: naude.stderr });
+});
+
+// The network answer is asked again once a minute, not once per process: a8976d29's darwin job (CI 49227264243) was
+// told "reachable" at the start and failed quaude for 5 s timeouts its runner's network caused minutes later.
+test('the gate asks whether api.anthropic.com answers again after a minute, and not before', () => {
+  const { apiReachable } = require('../debug-log-gate.cjs');
+  let asked = 0;
+  const up = () => { asked++; return true; };
+  const down = () => { asked++; return false; };
+  const t0 = 2e12;  // far past any answer cached by an earlier row, so this one asks
+  assert.strictEqual(apiReachable({}, t0, up), true);
+  assert.strictEqual(apiReachable({}, t0 + 59000, down), true, 'answered from the cache inside the minute');
+  assert.strictEqual(asked, 1);
+  assert.strictEqual(apiReachable({}, t0 + 61000, down), false, 'asked again after the minute');
+  assert.strictEqual(asked, 2);
+  assert.strictEqual(apiReachable({ CLODE_DEBUG_LOG_NETWORK: 'reachable' }, t0 + 1e6, down), true);
 });
