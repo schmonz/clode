@@ -1337,6 +1337,24 @@ function fixupMbedtlsTls12RsaPss(dir) {
   const f = path.join(dir, 'deps/mbedtls/library/ssl_tls12_client.c');
   const src = fs.readFileSync(f, 'utf8');
   const marker = 'clode: rsa_pss_rsae_* in TLS 1.2';
+  // Upstream since mbedtls 3833db7c7 "ssl: narrow TLS 1.2 RSA-PSS handling and add interop coverage" (in the
+  // mbedtls txiki.js v26.11.0 pins): ssl_parse_signature_algorithm lets an rsa_pss_rsae_sha256/384/512 that fails
+  // mbedtls_ssl_sig_alg_is_supported through "via compatibility exception" (under PSA_WANT_ALG_RSA_PSS), and its
+  // offered check still follows. Recognised by that switch AND the offered check before the function's `return 0;`.
+  {
+    const fn = src.indexOf('static int ssl_parse_signature_algorithm(');
+    const fnEnd = fn < 0 ? -1 : src.indexOf('\n    return 0;\n}', fn);
+    const body = fnEnd < 0 ? '' : src.slice(fn, fnEnd);
+    const support = body.indexOf('    if (!mbedtls_ssl_sig_alg_is_supported(ssl, sig_alg)) {\n        switch (sig_alg) {\n');
+    const pss = ['MBEDTLS_TLS1_3_SIG_RSA_PSS_RSAE_SHA256', 'MBEDTLS_TLS1_3_SIG_RSA_PSS_RSAE_SHA384',
+      'MBEDTLS_TLS1_3_SIG_RSA_PSS_RSAE_SHA512'].every((c) => body.indexOf(`case ${c}:`, support) > support);
+    const offeredAt = body.indexOf('    if (!mbedtls_ssl_sig_alg_is_offered(ssl, sig_alg)) {\n', support);
+    if (support >= 0 && pss && offeredAt > body.indexOf('via compatibility exception', support)
+        && body.indexOf('via compatibility exception', support) > support) {
+      console.log('fixup mbedtls-tls12-rsa-pss: already upstream (mbedtls 3833db7c7, ssl_parse_signature_algorithm)');
+      return;
+    }
+  }
   // The relaxation is safe ONLY because the offered check right after it still refuses a sig_alg the client did not
   // put in its ClientHello. Refuse to build if that check no longer follows (before the function's `return 0;`),
   // applied or not: a reshuffled upstream must be re-derived, never relaxed blind (security review, 2026-11-20).
