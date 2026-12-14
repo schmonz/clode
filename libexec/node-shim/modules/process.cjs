@@ -427,7 +427,7 @@ module.exports = {
   // function" there and every agentic tool call failed before the tool ran. Node's contract: {rss, heapTotal, heapUsed,
   // external, arrayBuffers} in bytes, and memoryUsage.rss() a fast path for the first. rss is libuv's
   // uv_resident_set_memory, node's call, through __tjs_memory_usage (txiki-process-globals.patch); 0, logged to
-  // CLODE_ENGINE_FLOOR_LOG, on an engine without it. The heap figures are 0: QuickJS's only account of its heap,
+  // CLODE_ENGINE_FLOOR_LOG, on an engine without it, and 0 where libuv cannot read it (the cosmo leg: UV_ENOSYS). The heap figures are 0: QuickJS's only account of its heap,
   // JS_ComputeMemoryUsage, walks every object, too dear for a call made twice per tool. Locked by
   // test/node-shim-core.test.cjs.
   memoryUsage: Object.assign(

@@ -112,6 +112,9 @@ test('every floor entry declares its build-host role, and every build-host exemp
   // in scripts/, libexec/ outside node-shim, or build.sh); only the bundle's event-loop-stall sampler does.
   // __tjs_memory (2026-12-12): the same, for os.totalmem()/os.freemem(); no build step calls them (grepped: only
   // node-shim's os.cjs and bun-shim's non-macOS memory-pressure read, which only the bundle reaches).
+  // __tjs_priority, __tjs_ids, __tjs_memory_usage (2026-12-13): os priority, the process ids and memory figures; the
+  // build DOES call process.getuid() (floor-probe, naude-entry), which without __tjs_ids answers userInfo's same real
+  // uid and logs that; nothing the build runs calls the rest, which an engine without them refuses or answers 0, logged.
   // __tjs_guess_handle (2026-12-12): the build DOES reach terminal-ness (process.stdout/stderr), but on an engine without
   // it node-shim keeps fstat's S_ISCHR answer, which differs only for a non-terminal character device, and logs that.
   // __tjs_zlib_sync (2026-11-23): the same, for zlib's *Sync functions; their one caller outside the shims,
@@ -145,7 +148,7 @@ test('every floor entry declares its build-host role, and every build-host exemp
   assert.deepStrictEqual(ENGINE_API_FLOOR.filter((b) => !b.buildHost).map((b) => b.name),
     ['__tjs_fs_sync.stat identity', '__tjs_fs_sync.strerror', '__tjs_fs_sync.utime', '__tjs_fs_sync.futime',
       '__tjs_fs_sync.chown', '__tjs_fs_sync.lchown', '__tjs_fs_sync.fchown', '__tjs_fs_sync.link', '__tjs_fs_sync.statfs', 'TCPServerSocket.boundAddress', '__tjs_fs_sync.openFlags', '__tjs_uname', '__tjs_set_default_ca', '__tjs_getrusage',
-      '__tjs_guess_handle', '__tjs_memory', '__tjs_libc', '__tjs_zlib_sync', '__tjs_execve', '__tjs_spawn_sync.stdio', '__tjs_spawn_options', '__tjs_spawn_sync.options', '__tjs_proxy_routes', '__tjs_timer_setref',
+      '__tjs_priority', '__tjs_ids', '__tjs_memory_usage', '__tjs_guess_handle', '__tjs_memory', '__tjs_libc', '__tjs_zlib_sync', '__tjs_execve', '__tjs_spawn_sync.stdio', '__tjs_spawn_options', '__tjs_spawn_sync.options', '__tjs_proxy_routes', '__tjs_timer_setref',
       '__tjs_tls_write_all', '__tjs_getenv', '__tjs_connect_next_address', 'Uint8Array base64/hex']);
   // DecompressionStream (2026-11-27): libexec/unpack.cjs's stream codec, how the build host extracts the cosmocc zip
   // without __tjs_zlib_sync (CI run 46018235655); test/unpack-build-host.test.cjs runs it on the bootstrap engine.

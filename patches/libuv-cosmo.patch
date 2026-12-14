@@ -595,7 +595,7 @@ new file mode 100644
 index 0000000..c44beb1
 --- /dev/null
 +++ b/src/unix/cosmo.c
-@@ -0,0 +1,336 @@
+@@ -0,0 +1,356 @@
 +/* Copyright libuv project contributors. All rights reserved.
 + *
 + * Permission is hereby granted, free of charge, to any person obtaining a copy
@@ -697,6 +697,26 @@ index 0000000..c44beb1
 +  if (sysinfo(&info) != 0)
 +    return 0;
 +  return (uint64_t) info.freeram * info.mem_unit;
++}
++
++/* Available memory, the figure node's process.availableMemory() is: libuv's linux.c reads /proc/meminfo's MemAvailable
++ * and falls back to free memory; cosmo has no /proc on most of its hosts, so it is free memory, as that fallback is. */
++uint64_t uv_get_available_memory(void) {
++  return uv_get_free_memory();
++}
++
++/* The memory limit a container or cgroup puts on this process, node's process.constrainedMemory(): 0, libuv's answer
++ * where it knows of none (as on darwin), since cosmo reads no cgroup on any host. */
++uint64_t uv_get_constrained_memory(void) {
++  return 0;
++}
++
++/* The process's resident set, node's process.memoryUsage().rss: no call answers it on every host cosmo runs on
++ * (/proc/self/statm is Linux's, task_info XNU's), so UV_ENOSYS, as libuv answers where it cannot; the engine's
++ * __tjs_memory_usage then leaves rss out (txiki-process-globals.patch). */
++int uv_resident_set_memory(size_t* rss) {
++  (void) rss;
++  return UV_ENOSYS;
 +}
 +
 +int uv_exepath(char* buffer, size_t* size) {
