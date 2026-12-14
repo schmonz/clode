@@ -14,7 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('./guard.cjs');
-const { apeCmd } = require('../libexec/ape-exec.cjs');
+const { apeCmd, hostPlatform } = require('../libexec/ape-exec.cjs');
 
 const REPO = path.resolve(__dirname, '..');
 const CALL_RE = /node (scripts\/[\w./-]+\.(?:mjs|cjs|js)) "?\$\{?SMOKE\b/g;
@@ -62,4 +62,14 @@ test('apeCmd: an MZ file goes through /bin/sh on POSIX and runs directly on win3
     assert.deepStrictEqual(apeCmd([elf, '-p'], 'linux'), [elf, '-p']);
     assert.deepStrictEqual(apeCmd([path.join(dir, 'absent')], 'linux'), [path.join(dir, 'absent')]);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('hostPlatform: the running kernel decides, so the cosmo .com on Windows answers win32 whatever the build calls itself', () => {
+  const uname = (sysname) => () => ({ sysname, release: '', version: '', machine: 'x86_64' });
+  assert.strictEqual(hostPlatform({ platform: 'win32' }, undefined), 'win32');
+  assert.strictEqual(hostPlatform({ platform: 'cosmo' }, uname('Windows')), 'win32');
+  assert.strictEqual(hostPlatform({ platform: 'cosmo' }, uname('Darwin')), 'cosmo');
+  assert.strictEqual(hostPlatform({ platform: 'linux' }, uname('Linux')), 'linux');
+  assert.strictEqual(hostPlatform({ platform: 'darwin' }, () => { throw new Error('x'); }), 'darwin');
+  assert.strictEqual(hostPlatform({ platform: 'darwin' }, undefined), 'darwin');
 });

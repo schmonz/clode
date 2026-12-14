@@ -62,12 +62,26 @@ function wantsTrampoline(platform, isApe) {
   return platform !== 'win32' && isApe;
 }
 
+// The OS this process really runs on, for the one question asked here: can it execve an MZ file directly? Under node
+// and a native engine that is process.platform. Under the cosmo .com it is NOT: process.platform is the build's name,
+// and the same file runs on Windows too, where /bin/sh does not exist (`spawn /bin/sh ENOTDIR`, the cosmo clode on
+// windows-latest, CI run 49213573780, 2026-12-14). The engine's uname (libuv's uv_os_uname, txiki-uname-global.patch)
+// is the running kernel's, so a Windows sysname answers win32 whatever the build calls itself.
+function hostPlatform(proc = process, uname = globalThis.__tjs_uname) {
+  if (proc.platform === 'win32') return 'win32';
+  try {
+    const u = typeof uname === 'function' ? uname() : null;
+    if (u && /windows/i.test(String(u.sysname || ''))) return 'win32';
+  } catch { /* an engine without the global: process.platform is all there is */ }
+  return proc.platform;
+}
+
 // The argv to spawn `cmd` (an array: [binary, ...args]) with: unchanged, or through the POSIX shell's ENOEXEC
 // fallback for an APE. `platform` is injectable so a row can pin the win32 answer on any host.
-function apeCmd(cmd, platform = process.platform) {
+function apeCmd(cmd, platform = hostPlatform()) {
   if (!Array.isArray(cmd) || cmd.length === 0) return cmd;
   if (!wantsTrampoline(platform, isApeFile(cmd[0]))) return cmd;
   return ['/bin/sh', '-c', '"$@"', 'sh', ...cmd];
 }
 
-module.exports = { isApeFile, wantsTrampoline, apeCmd };
+module.exports = { isApeFile, wantsTrampoline, apeCmd, hostPlatform };
