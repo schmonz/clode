@@ -260,6 +260,45 @@ const ENGINE_API_FLOOR = [
       + 'path that ever reaches it',
   },
   {
+    // Without it node-shim spawned ps/renice (PowerShell on Windows) to imitate libuv's priority answers.
+    name: '__tjs_priority',
+    expr: 'globalThis.__tjs_priority',
+    kind: 'function',
+    from: 'txiki-process-globals.patch',
+    why: 'node-shim os.getPriority()/os.setPriority(): libuv uv_os_getpriority/uv_os_setpriority, node\'s own calls',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs calls os.getPriority() or os.setPriority(): no caller in scripts/, libexec/ '
+      + '(outside node-shim\'s os.cjs) or build.sh. On an engine without it node-shim REFUSES the call '
+      + '(ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build '
+      + 'path that ever reaches it',
+  },
+  {
+    // Without it node-shim's getuid spawned `id -u`, and geteuid/getgid/getegid did not exist.
+    name: '__tjs_ids',
+    expr: 'globalThis.__tjs_ids',
+    kind: 'function',
+    from: 'txiki-process-globals.patch',
+    why: 'node-shim process.getuid()/geteuid()/getgid()/getegid(): getuid(2) and its siblings, node\'s own calls',
+    buildHost: false,
+    notForBuildHost: 'the build DOES call process.getuid() (scripts/floor-probe.mjs, libexec/naude-entry.cjs), but on an '
+      + 'engine without __tjs_ids node-shim answers tjs.system.userInfo.userId, the same real uid, and appends exactly '
+      + 'that to CLODE_ENGINE_FLOOR_LOG; geteuid/getgid/getegid, which nothing the build runs calls, it refuses',
+  },
+  {
+    // Without it node-shim's memoryUsage().rss and constrainedMemory() answered a fixed 0.
+    name: '__tjs_memory_usage',
+    expr: 'globalThis.__tjs_memory_usage',
+    kind: 'function',
+    from: 'txiki-process-globals.patch',
+    why: 'node-shim process.memoryUsage().rss, availableMemory(), constrainedMemory(): libuv uv_resident_set_memory, '
+      + 'uv_get_available_memory, uv_get_constrained_memory, node\'s own calls',
+    buildHost: false,
+    notForBuildHost: 'nothing the build runs reads process memory figures: no caller in scripts/, libexec/ (outside '
+      + 'node-shim\'s process.cjs and bun-shim\'s heap stats, which only the bundle reaches) or build.sh. On an engine '
+      + 'without it memoryUsage().rss and constrainedMemory() answer 0 and availableMemory() is refused, each appended '
+      + 'to CLODE_ENGINE_FLOOR_LOG',
+  },
+  {
     // Without it node-shim judged a terminal by fstat's S_ISCHR, which /dev/null answers too.
     name: '__tjs_guess_handle',
     expr: 'globalThis.__tjs_guess_handle',

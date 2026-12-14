@@ -42,64 +42,54 @@ const { isTerminalFd } = require('../internal/terminal-fd.cjs');
 // answers from too.
 const identity = require('../internal/identity.cjs');
 
-// process.getuid() (Task 5 wall, POSIX-only — matches Node, which does not
-// define it on win32). PROVEN behavioral impact: without this, quaude's uid
-// falls back to 0 (the bundle's own `process.getuid?.() ?? 0`-shaped guards),
-// so its tmp-dir helper (Z.CLAUDE_CODE_TMPDIR ?? "/tmp", scoped per-uid
-// elsewhere) diverges from naude/real-node's `/private/tmp/claude-<real-uid>`
-// — two different processes on the SAME machine land in different sandboxes.
-// See test/node-shim-getuid.test.cjs's tmpdir-divergence-closes assertion.
+// process.getuid(), geteuid(), getgid() and getegid(), POSIX-only as node defines them (absent on win32): the engine's
+// __tjs_ids (txiki-process-globals.patch), getuid(2) and its three siblings, the calls node makes (node_credentials.cc).
+// It matters: without a real uid, quaude's per-uid tmp dir (`/private/tmp/claude-<uid>`) differed from naude's and
+// node's on the same machine (test/node-shim-getuid.test.cjs's tmpdir-divergence-closes assertion).
 //
-// PRIMARY primitive: tjs.system.userInfo.userId (uv_os_get_passwd over
-// getpwuid_r(getuid()) — the REAL uid, matching Node's process.getuid()
-// exactly; NOT the effective uid). This lives on the `system` namespace, not
-// a top-level `tjs.userInfo` (an earlier draft of this comment claimed
-// `tjs.userInfo` was absent from the pinned engine and blamed engine/source
-// drift — WRONG: `tjs.userInfo` never existed anywhere, on any tjs version;
-// the real primitive was one property away the whole time, and
-// libexec/node-shim/modules/os.cjs already documents and uses
-// `tjs.system.*` for cpus/loadAvg/networkInterfaces/uptime). Verified
-// directly against build/tjs/tjs: `tjs.system.userInfo.userId` returns the
-// real operator uid with no subprocess involved.
-//
-// FALLBACK (only reachable if tjs.system.userInfo itself is ever absent —
-// not expected on any real libuv-backed engine, kept for defense in depth):
-// the pattern internal/identity.cjs uses for process.arch on an engine without __tjs_uname — shell
-// out to a real POSIX utility. `id -u -r` asks for the REAL id explicitly
-// (plain `id -u` is the EFFECTIVE uid, a real-vs-effective mismatch the
-// primary path does not have); if `-r` isn't supported by whatever `id` is
-// on PATH, retry plain `id -u` (effective — a documented approximation, only
-// ever reached in this already-degraded branch).
-//
-// LAST RESORT: if every primitive is unavailable (no libuv userInfo AND no
-// working `id` on PATH — e.g. PATH stripped entirely), DEGRADE to 0 rather
-// than throw, mirroring identity's degrade-to-'x64'. This function is
-// called unguarded at some bundle call sites (`process.getuid()===0`); a
-// throw there would crash a process real Node starts successfully (Node's
-// getuid(2) cannot fail on any platform that defines it at all) — turning a
-// merely-approximate value into a regression is strictly worse than the
-// approximation itself. Lazy + cached (a process's real uid never changes
-// over its lifetime).
+// getuid alone has a fallback, because the build host's older engine (scripts/bootstrap-engine.manifest.json) reaches
+// it and predates the patch: tjs.system.userInfo.userId, uv_os_get_passwd over getpwuid_r(getuid()), the same real uid,
+// with that fact appended to CLODE_ENGINE_FLOOR_LOG. (It spawned `id -u` past that; no libuv engine lacks userInfo.)
+// geteuid, getgid and getegid had no answer at all before the patch, so an engine without it is refused by name.
+function ids() {
+  return typeof globalThis.__tjs_ids === 'function' ? globalThis.__tjs_ids() : null;
+}
+function floorRefusal(what) {
+  const e = new Error(`node-shim: this engine has no ${what.global} (it predates txiki-process-globals.patch), so `
+    + `${what.call} cannot answer; rebuild it: ./build.sh --only engine.compile`);
+  e.code = 'ERR_CLODE_ENGINE_FLOOR';
+  require('../internal/engine-floor-log.cjs').engineFloorLog(e.message);
+  return e;
+}
 let _uid;
 function unixGetuid() {
   if (_uid !== undefined) return _uid;
-  try {
-    const info = typeof tjs !== 'undefined' ? tjs.system?.userInfo : undefined;
-    if (info && typeof info.userId === 'number') return (_uid = info.userId);
-  } catch { /* tjs.system.userInfo absent/threw; fall through to the subprocess fallback */ }
-  try {
-    const cp = require('node:child_process');
-    let r = cp.spawnSync('id', ['-u', '-r'], { encoding: 'utf8' });
-    let n = r && r.status === 0 && r.stdout != null ? parseInt(String(r.stdout).trim(), 10) : NaN;
-    if (!Number.isFinite(n)) {
-      // `-r` (real id) unsupported by this `id` — retry plain (effective;
-      // an approximation only reachable because the primary path failed).
-      r = cp.spawnSync('id', ['-u'], { encoding: 'utf8' });
-      n = r && r.stdout != null ? parseInt(String(r.stdout).trim(), 10) : NaN;
-    }
-    if (Number.isFinite(n)) return (_uid = n);
-  } catch { /* fall through to the degrade below */ }
-  return (_uid = 0);
+  const i = ids();
+  if (i && typeof i.uid === 'number') return (_uid = i.uid);
+  require('../internal/engine-floor-log.cjs').engineFloorLog('node-shim: this engine has no __tjs_ids (it predates '
+    + 'txiki-process-globals.patch), so process.getuid() answered tjs.system.userInfo.userId, the same real uid');
+  const info = typeof tjs !== 'undefined' ? tjs.system?.userInfo : undefined;
+  return (_uid = info && typeof info.userId === 'number' ? info.userId : 0);
+}
+const idOf = (key, call) => () => {
+  const i = ids();
+  if (!i || typeof i[key] !== 'number') throw floorRefusal({ global: '__tjs_ids', call });
+  return i[key];
+};
+
+// process.memoryUsage().rss, availableMemory() and constrainedMemory(): libuv's figures through the engine's
+// __tjs_memory_usage (txiki-process-globals.patch), or null on an engine without it.
+function memoryUsageNative() {
+  return typeof globalThis.__tjs_memory_usage === 'function' ? globalThis.__tjs_memory_usage() : null;
+}
+function residentSet() {
+  const m = memoryUsageNative();
+  if (m && typeof m.rss === 'number') return m.rss;
+  if (!m) {
+    require('../internal/engine-floor-log.cjs').engineFloorLog('node-shim: this engine has no __tjs_memory_usage (it '
+      + 'predates txiki-process-globals.patch), so process.memoryUsage().rss answered 0');
+  }
+  return 0;
 }
 
 function writeSync(fd, s) { return writeSyncFd(fd, s); }
@@ -365,21 +355,24 @@ module.exports = {
   reallyExit(c) {
     return tjs.exit(c ?? this.exitCode ?? 0);
   },
-  // process.constrainedMemory() (Task 5 wall): returns the bytes available
-  // under an OS/cgroup memory constraint, or a value meaning "no such
-  // constraint" otherwise. EMPIRICALLY, host Node (v24.18.1, the version this
-  // shim's process.version claims) returns the NUMBER 0 on an unconstrained
-  // macOS host (`node -e 'console.log(process.constrainedMemory())'` -> `0`,
-  // typeof number) — NOT `undefined` as an earlier draft of this comment
-  // assumed from the docs alone without checking the real binary. tjs has no
-  // cgroup/job-object introspection to report a REAL constrained figure, so
-  // 0 here is Node's own reported value for "unconstrained", not a fabricated
-  // byte count. What this fixes regardless of the exact number: a bundle
-  // diagnostics path (`lEg()`) calls this WITHOUT optional chaining inside a
-  // try/catch that swallows the whole function's return value on any throw —
-  // so before this, `.constrainedMemory is not a function` silently blanked
-  // uptime/rss/heapTotal/etc. too, not just this one field.
-  constrainedMemory: () => 0,
+  // process.constrainedMemory() and availableMemory(): libuv's uv_get_constrained_memory and uv_get_available_memory,
+  // node's calls, through __tjs_memory_usage. constrainedMemory answered a fixed 0 before (node's own "no constraint"
+  // on an unconstrained host, but not under a cgroup limit); a bundle diagnostics path (lEg()) calls it without optional
+  // chaining inside a try/catch that swallows its whole result, so it must exist. On an engine without the patch
+  // constrainedMemory keeps that 0 (logged to CLODE_ENGINE_FLOOR_LOG) and availableMemory, which it never had, is
+  // refused by name.
+  constrainedMemory: () => {
+    const m = memoryUsageNative();
+    if (m) return m.constrained;
+    require('../internal/engine-floor-log.cjs').engineFloorLog('node-shim: this engine has no __tjs_memory_usage (it '
+      + 'predates txiki-process-globals.patch), so process.constrainedMemory() answered 0');
+    return 0;
+  },
+  availableMemory: () => {
+    const m = memoryUsageNative();
+    if (!m) throw floorRefusal({ global: '__tjs_memory_usage', call: 'process.availableMemory()' });
+    return m.available;
+  },
   exit(c) {
     if (tjs.env.CLODE_SHIM_DEBUG) {
       try { writeErr(`[shim] process.exit(${c}) called\n${new Error().stack}\n`); } catch { /* ignore */ }
@@ -429,25 +422,17 @@ module.exports = {
     () => { const ms = performance.now(); return [Math.floor(ms / 1e3), Math.floor((ms % 1e3) * 1e6)]; },
     { bigint: () => BigInt(Math.floor(performance.now() * 1e6)) },
   ),
-  // process.memoryUsage() (tjs tool-use wall): the bundle's tool runner ($Ty)
-  // calls `process.memoryUsage()` immediately before EVERY tool's e.call() to
-  // capture an rss/heap/external baseline for the tengu_tool_use_success
-  // analytics delta (and again after, computing re.rss-X.rss etc.). The engine
-  // binds the host's total/free memory (__tjs_memory) and getrusage's PEAK rss
-  // (__tjs_getrusage), but no current rss (uv_resident_set_memory) and no heap
-  // figures (JS_ComputeMemoryUsage), so without this the property is undefined and the call throws
-  // TypeError "not a function". QuickJS collapses that throw onto the async $Ty
-  // frame (stack top is just `$Ty`, no deeper frame), so it surfaces to the
-  // model as "Error calling tool (X): not a function" and EVERY agentic tool
-  // call fails before the tool ever runs. Node's contract: returns
-  // {rss,heapTotal,heapUsed,external,arrayBuffers} in bytes, and memoryUsage.rss
-  // is itself a fast-path function returning the rss number. Until the engine
-  // binds those two, report zeros: the only consumers are analytics deltas, which
-  // stay well-defined at 0 (and h9m()'s rss/statm divide is darwin-guarded to a
-  // 4096 fallback). Locked by test/node-shim-core.test.cjs.
+  // process.memoryUsage() (tjs tool-use wall): the bundle's tool runner ($Ty) calls it immediately before and after
+  // EVERY tool's e.call(), for the tengu_tool_use_success analytics delta (re.rss-X.rss etc.); absent, it threw "not a
+  // function" there and every agentic tool call failed before the tool ran. Node's contract: {rss, heapTotal, heapUsed,
+  // external, arrayBuffers} in bytes, and memoryUsage.rss() a fast path for the first. rss is libuv's
+  // uv_resident_set_memory, node's call, through __tjs_memory_usage (txiki-process-globals.patch); 0, logged to
+  // CLODE_ENGINE_FLOOR_LOG, on an engine without it. The heap figures are 0: QuickJS's only account of its heap,
+  // JS_ComputeMemoryUsage, walks every object, too dear for a call made twice per tool. Locked by
+  // test/node-shim-core.test.cjs.
   memoryUsage: Object.assign(
-    () => ({ rss: 0, heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0 }),
-    { rss: () => 0 },
+    () => ({ rss: residentSet(), heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0 }),
+    { rss: () => residentSet() },
   ),
   // process.cpuUsage([prev]) — used on the event-loop-stall diagnostics path (`cpu:process.cpuUsage()` alongside
   // memoryUsage.rss()). Node's is uv_getrusage's user and system time in microseconds, minus prev's when given, prev
@@ -557,9 +542,12 @@ module.exports = {
 // feature-detect with `typeof process.getuid==="function"` first, and a
 // present-but-wrong-value property here would repeat this repo's Bun.SQL
 // regression (a global merely EXISTING defeated an upstream `typeof x>"u"`
-// guard). unixGetuid is defined above (Task 5).
+// guard). The four are defined above.
 if (module.exports.platform !== 'win32') {
   module.exports.getuid = unixGetuid;
+  module.exports.geteuid = idOf('euid', 'process.geteuid()');
+  module.exports.getgid = idOf('gid', 'process.getgid()');
+  module.exports.getegid = idOf('egid', 'process.getegid()');
 }
 
 // process.execve(file, args = [], env = process.env): replace this process image, node's (>= 23.11) and Bun's.

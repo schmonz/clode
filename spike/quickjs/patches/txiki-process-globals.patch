@@ -1,0 +1,100 @@
+# PROCESS-GLOBALS: __tjs_priority(pid[, priority]), __tjs_ids() and __tjs_memory_usage(), libuv's and POSIX's answers to
+# node's os.getPriority/os.setPriority, process.getuid/geteuid/getgid/getegid and process.memoryUsage().rss,
+# availableMemory() and constrainedMemory().
+#
+# WHY. txiki exposes none of them, so node-shim asked the system another way: ps -o nice= / renice (PowerShell on
+# Windows) for priority, `id -u` for the uid, and fixed zeros for the memory figures; geteuid/getgid/getegid it did not
+# have at all (latent-capabilities audit 2026-11-27, Rank 5). libuv answers priority and memory on every platform, with
+# its own Windows mapping of the priority classes; the ids are POSIX, and Windows answers {} as node defines none there.
+# vm.c, beside guess-handle-global's global: after it, so LAST among the vm.c patches.
+#
+--- a/src/vm.c
++++ b/src/vm.c
+@@ -379,6 +379,65 @@
+     JSValue obj = JS_NewObject(ctx);
+     JS_DefinePropertyValueStr(ctx, obj, "total", JS_NewFloat64(ctx, (double) uv_get_total_memory()), JS_PROP_C_W_E);
+     JS_DefinePropertyValueStr(ctx, obj, "free", JS_NewFloat64(ctx, (double) uv_get_free_memory()), JS_PROP_C_W_E);
++    return obj;
++}
++
++/* CLODE (process-globals): __tjs_priority(pid) -> { priority } and __tjs_priority(pid, priority) -> {}, or { error }
++ * naming libuv's code: uv_os_getpriority/uv_os_setpriority, the calls node's os.getPriority()/os.setPriority() make
++ * (node_os.cc GetPriority, SetPriority), with libuv's own Windows mapping of the priority classes. node-shim spawned
++ * ps/renice, or PowerShell on Windows, to answer them. */
++static JSValue tjs__priority_global(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    int32_t pid, priority;
++    if (JS_ToInt32(ctx, &pid, argv[0])) {
++        return JS_EXCEPTION;
++    }
++    int r;
++    JSValue obj = JS_NewObject(ctx);
++    if (argc > 1 && !JS_IsUndefined(argv[1])) {
++        if (JS_ToInt32(ctx, &priority, argv[1])) {
++            JS_FreeValue(ctx, obj);
++            return JS_EXCEPTION;
++        }
++        r = uv_os_setpriority((uv_pid_t) pid, priority);
++    } else {
++        r = uv_os_getpriority((uv_pid_t) pid, &priority);
++        if (r == 0) {
++            JS_DefinePropertyValueStr(ctx, obj, "priority", JS_NewInt32(ctx, priority), JS_PROP_C_W_E);
++        }
++    }
++    if (r != 0) {
++        JS_DefinePropertyValueStr(ctx, obj, "error", JS_NewString(ctx, uv_err_name(r)), JS_PROP_C_W_E);
++    }
++    return obj;
++}
++
++/* CLODE (process-globals): __tjs_ids() -> { uid, euid, gid, egid } from getuid/geteuid/getgid/getegid, the calls node's
++ * process.getuid()/geteuid()/getgid()/getegid() make (node_credentials.cc); {} on Windows, where node defines none of
++ * them. node-shim spawned `id -u` for the first and had none of the other three. */
++static JSValue tjs__ids_global(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    JSValue obj = JS_NewObject(ctx);
++#ifndef _WIN32
++    JS_DefinePropertyValueStr(ctx, obj, "uid", JS_NewUint32(ctx, (uint32_t) getuid()), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, obj, "euid", JS_NewUint32(ctx, (uint32_t) geteuid()), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, obj, "gid", JS_NewUint32(ctx, (uint32_t) getgid()), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, obj, "egid", JS_NewUint32(ctx, (uint32_t) getegid()), JS_PROP_C_W_E);
++#endif
++    return obj;
++}
++
++/* CLODE (process-globals): __tjs_memory_usage() -> { rss, available, constrained } in bytes: uv_resident_set_memory,
++ * uv_get_available_memory and uv_get_constrained_memory, the calls node's process.memoryUsage().rss,
++ * process.availableMemory() and process.constrainedMemory() make (node_process_methods.cc). rss is absent when libuv
++ * cannot read it. No heap figures: JS_ComputeMemoryUsage walks the whole heap, and 2.1.330 reads memoryUsage() before
++ * and after every tool call. */
++static JSValue tjs__memory_usage_global(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
++    JSValue obj = JS_NewObject(ctx);
++    size_t rss = 0;
++    if (uv_resident_set_memory(&rss) == 0) {
++        JS_DefinePropertyValueStr(ctx, obj, "rss", JS_NewFloat64(ctx, (double) rss), JS_PROP_C_W_E);
++    }
++    JS_DefinePropertyValueStr(ctx, obj, "available", JS_NewFloat64(ctx, (double) uv_get_available_memory()), JS_PROP_C_W_E);
++    JS_DefinePropertyValueStr(ctx, obj, "constrained", JS_NewFloat64(ctx, (double) uv_get_constrained_memory()), JS_PROP_C_W_E);
+     return obj;
+ }
+ 
+@@ -623,6 +682,21 @@
+                                   JS_PROP_C_W_E);
+         JS_DefinePropertyValueStr(ctx,
+                                   global,
++                                  "__tjs_priority",
++                                  JS_NewCFunction(ctx, tjs__priority_global, "__tjs_priority", 2),
++                                  JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx,
++                                  global,
++                                  "__tjs_ids",
++                                  JS_NewCFunction(ctx, tjs__ids_global, "__tjs_ids", 0),
++                                  JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx,
++                                  global,
++                                  "__tjs_memory_usage",
++                                  JS_NewCFunction(ctx, tjs__memory_usage_global, "__tjs_memory_usage", 0),
++                                  JS_PROP_C_W_E);
++        JS_DefinePropertyValueStr(ctx,
++                                  global,
+                                   "__tjs_libc",
+                                   JS_NewCFunction(ctx, tjs__libc_global, "__tjs_libc", 0),
+                                   JS_PROP_C_W_E);

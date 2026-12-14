@@ -73,10 +73,10 @@ test('the nice increment is never cancelled by the host\'s own nice (a runner at
   assert.strictEqual(unmaskedIncrement(7, 15), 7);   // clamped to 19 by the kernel, still not 0
 });
 
-// WINDOWS, on the real kernel through real PowerShell (no fakes; runs on CI's windows-amd64-tests job). There is no
-// nice(1), so the run starts at the runner's priority class; the rows move it down (BelowNormal, Idle) and back to
-// Normal, which an unprivileged process may do, and quaude must answer every row as host node does. The injected
-// rows in test/node-shim-os-priority-win32.test.cjs judge the mapping; this judges PowerShell and the kernel.
+// WINDOWS, on the real kernel (no fakes; runs on CI's windows-amd64-tests job). There is no nice(1), so the run starts
+// at the runner's priority class; the rows move it down (BelowNormal, Idle) and back to Normal, which an unprivileged
+// process may do, and quaude must answer every row as host node does: both make libuv's call, whose class mapping
+// this judges. test/node-shim-os-priority-native.test.cjs judges the shim's contract with the engine.
 const PROG_WIN = `
 const os = require('node:os');
 const rows = [];

@@ -346,8 +346,8 @@ function scanCodeUnmeasured({ files, headings }) {
 guardTests(defineGuard({
   name: 'code-unmeasured-cites-backlog',
   // Measured 2026-11-19: three (libexec/node-shim/internal/priority.cjs, test/file-watchdog-sleeper.cjs,
-  // test/node-shim-os-priority-win32.test.cjs).
-  floor: 3,
+  // test/node-shim-os-priority-win32.test.cjs). 2026-12-13: one, the sleeper; priority is libuv's own call now.
+  floor: 1,
   read: () => {
     const list = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', 'libexec', 'scripts', 'test', '.github'],
       { cwd: REPO, encoding: 'utf8' }).split('\0').filter((f) => /\.(?:c|m)?js$|\.ya?ml$|\.sh$/.test(f) && f !== 'test/backlog-claims-gate.test.cjs'

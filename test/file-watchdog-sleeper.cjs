@@ -19,7 +19,7 @@
 // table through PowerShell. (`taskkill /T` was rejected: it kills the sleeper with the tree, before the sleeper can
 // report what survived.)
 //
-// UNMEASURED ON WINDOWS (BACKLOG "Windows process-table and priority claims"): the CIM row source, and the kill order on a real
+// UNMEASURED ON WINDOWS (BACKLOG "Windows process-table claims"): the CIM row source, and the kill order on a real
 // Windows tree, have not run there.
 // The table, the walk and the liveness check are test/proc-tree.cjs's, shared with tui-screen and cpu-bound-run.
 const { pidAlive: alive, parseTable, processTable, descendants } = require('./proc-tree.cjs');

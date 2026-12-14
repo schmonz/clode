@@ -22,23 +22,11 @@
 // about platforms nobody was standing on. The engine knows; ask it.
 const EC = require('./../internal/engine-constants.cjs');
 
-// os.getPriority / os.setPriority: see internal/priority.cjs (a real value on every platform, PowerShell on Windows).
-// The system is reached through the deps passed here, so that file loads under host node and its Windows branch is
-// judged off Windows (test/node-shim-os-priority-win32.test.cjs).
+// os.getPriority / os.setPriority: see internal/priority.cjs (libuv's uv_os_getpriority/uv_os_setpriority through the
+// engine's __tjs_priority, node's own calls, on every platform).
 const { getPriority, setPriority } = require('./../internal/priority.cjs').makePriority({
-  platform: () => process.platform,
-  pid: () => process.pid,
+  native: () => globalThis.__tjs_priority,
   errno: EC.errno,
-  run(cmd, args) {
-    const r = require('node:child_process').spawnSync(cmd, args, { encoding: 'utf8' });
-    if (r.error) return { missing: `${cmd} could not be run (${r.error.code || r.error.message})` };
-    return { status: r.status, stdout: String(r.stdout || ''), stderr: String(r.stderr || '') };
-  },
-  readProcStat(pid) {
-    const fs = require('node:fs');
-    if (!fs.existsSync('/proc/self/stat')) return undefined;
-    try { return fs.readFileSync(`/proc/${pid}/stat`, 'utf8'); } catch { return null; }
-  },
 });
 
 // platform, arch, type, release, version and machine are node-shim's one host identity (internal/identity.cjs):

@@ -536,6 +536,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-memory-global.patch',                // globalThis.__tjs_memory(): libuv's uv_get_total_memory/uv_get_free_memory, node's os.totalmem()/os.freemem() (node-shim answered 0 for both). vm.c, after every patch that touches it but guess-handle-global
   'txiki-guess-handle-global.patch',          // globalThis.__tjs_guess_handle(fd): libuv's uv_guess_handle, node's tty.isatty (== UV_TTY); fstat's S_ISCHR also answered for /dev/null. vm.c, beside memory-global's global: after it
   'txiki-tty-raw-vt.patch',                  // setRawMode(true) is libuv's UV_TTY_MODE_RAW_VT, node's raw mode: on Windows plain RAW built input from key events and dropped the terminal's own sequences (mouse reports, ci 49043372161); POSIX libuv takes RAW_VT as RAW. mod_streams.c after stream-write-sync-number: LAST
+  'txiki-process-globals.patch',              // globalThis.__tjs_priority/__tjs_ids/__tjs_memory_usage: libuv's uv_os_getpriority/uv_os_setpriority, getuid/geteuid/getgid/getegid, and uv_resident_set_memory/uv_get_available_memory/uv_get_constrained_memory, for node-shim's os priority, process ids and memory figures (it spawned ps/renice/PowerShell/id, or answered 0). vm.c, beside guess-handle-global's global: generated against the fully patched tree, so LAST
 ];
 
 function orderedPatches(prefix) {

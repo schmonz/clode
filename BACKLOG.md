@@ -921,20 +921,20 @@ holds every darwin leg's floor to its macos-min. Open until a release ships with
 until the bootstrap manifest is re-pinned to that release (the bootstrap engine runs only on the build host, so its
 14.0 floor limits which Macs can BUILD, not which can run a built quaude).
 
-## Windows process-table and priority claims have not run on a real Windows box (2026-11-19)
+## Windows process-table claims have not run on a real Windows box (2026-11-19)
 
-Three Windows code paths are judged only off Windows, through fakes, and each code comment that says so cites this
-entry (the backlog gate holds every UNMEASURED code comment to a BACKLOG citation):
+A Windows code path judged only off Windows, through fakes; each code comment that says so cites this entry (the
+backlog gate holds every UNMEASURED code comment to a BACKLOG citation):
 
 - test/proc-tree.cjs's CIM process table (pid, parent, user + kernel CPU, CreationDate) and the reused-pid filter, as
   test/file-watchdog-sleeper.cjs and test/tui-screen.cjs use it to kill a tree, and test/cpu-bound-run.cjs to sum CPU.
-- libexec/node-shim/internal/priority.cjs's PowerShell answers for a missing or protected process (EINVAL, EPERM),
-  from PowerShell's documented messages. The common path (getPriority/setPriority of the running process) now has a
-  real-kernel row on windows-amd64-tests (test/node-shim-os-priority.test.cjs); the error paths do not.
+
+(Until 2026-12-13 this also held node-shim's Windows priority errors, read from PowerShell's documented messages. The
+shim now makes libuv's uv_os_getpriority/uv_os_setpriority, node's own calls, through txiki-process-globals.patch, so
+there is no PowerShell reading left to measure.)
 
 Unmeasured. A windows-latest run of test/file-watchdog.test.cjs's CONTROL (the sync hang's grandchild gone afterwards)
-measures the first; a real-Windows row that asks for a pid that is no process, and for a protected one, measures the
-second.
+measures it.
 
 ## quaude's rg parses every ugrep record before printing, so a huge answer can hit the Grep tool's 20 s timeout where native ends at maxBuffer (2026-11-19)
 

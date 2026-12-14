@@ -1,11 +1,9 @@
 'use strict';
 // process.getuid() (Task 5, Class C — genuine gap, PROVEN behavioral impact).
-// Real uid, over tjs.system.userInfo.userId (the real libuv primitive — see
-// libexec/node-shim/modules/process.cjs's unixGetuid comment), falling back
-// to the same shell-out pattern process.arch already uses (`id -u -r`) only
-// if that primitive is ever unavailable, and DEGRADING to 0 (never throwing)
-// as an absolute last resort — a getuid() call must not be able to crash a
-// process real Node starts successfully.
+// Real uid: getuid(2) through the engine's __tjs_ids (txiki-process-globals.patch),
+// or tjs.system.userInfo.userId on an engine that predates it (see
+// libexec/node-shim/modules/process.cjs's unixGetuid comment); never a throw —
+// a getuid() call must not be able to crash a process real Node starts successfully.
 //
 // ACCEPTANCE TEST (not just "the function exists"): the bundle computes its
 // tmp-dir prefix as `claude-${process.getuid?.() ?? 0}` (found verbatim in
