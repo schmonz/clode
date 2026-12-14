@@ -93,12 +93,10 @@ test('fetch accepts a URL object, not just a string (matches node)', (t) => {
   } finally { srv.stop(); }
 });
 
-// Guard the DOCUMENTED remaining gap so it stays visible rather than forgotten.
-// node also accepts a Request with a body; the engine rejects it with
-// 'ReadableStream body requires duplex: "half"'. No bundle-reachable caller has
-// been observed (the MCP transports pass a URL + init), so it is recorded, not
-// faked. Delete this row the day it is implemented.
-test('KNOWN GAP: fetch(Request with a body) still rejects (node accepts it)', (t) => {
+// Once a documented gap: the engine rejected a Request with a body ('ReadableStream body requires duplex: "half"')
+// where node accepts it. txiki.js v26.11.0's fetch/request.js asks duplex only of a caller's own ReadableStream, not of
+// a body a Request inherits (fetch() re-wrapping its Request argument), so it now answers as node does.
+test('fetch(Request with a body) sends it, as node does', (t) => {
   if (skipUnlessTjs(t)) return;
   const srv = startServer();
   if (!srv) { t.skip('could not start the local HTTP server'); return; }
@@ -115,7 +113,6 @@ test('KNOWN GAP: fetch(Request with a body) still rejects (node accepts it)', (t
     `);
     const r = runLoader(f);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.match(JSON.parse(r.stdout.trim()).result, /THREW:.*duplex/,
-      'if this now succeeds, the gap is closed — delete this test and note it in the commit');
+    assert.strictEqual(JSON.parse(r.stdout.trim()).result, 'status:200');
   } finally { srv.stop(); }
 });
