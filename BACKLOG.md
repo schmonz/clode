@@ -141,11 +141,11 @@ quickjs-ng db0fe52 (#1814, arrived with txiki.js v26.11.0) marks every InternalE
 
 Unmeasured. Whether any upstream bundle path builds a string near 1 GB and relies on catching the failure.
 
-#### Pooled fetch: a response with no length, not chunked and not HEAD/204/304, strands requests queued behind it (2026-12-14)
+#### fetch connection pooling is off: lws's pool keys on the IP we hand it; bring it back keyed on the name (2026-12-14)
 
-Under txiki.js v26.11.0's connection pooling (LCCSCF_PIPELINE), such a response's body ends only when the server hangs up, and lws closes that connection too late to restart requests queued on it. lws-client-no-body-response.patch completes HEAD/204/304 at their headers (RFC 9112 6.3), the case Claude Code's HEAD /api/hello hit; fixupHttpclientAsyncDns re-dials a queued request whose leader never connected (localhost's ::1 refused). test/connect-family-pooled.test.cjs pins both.
+txiki.js v26.11.0 pools fetch connections (LCCSCF_PIPELINE). fixupHttpclientAsyncDns resolves the name itself and hands lws the IP, and lws's pool then matched two names on one IP as one endpoint: platform.claude.com rode the open TLS session to api.anthropic.com (both 160.79.104.10) and got 403, its headers sent to the other host. So the engine's fetch does not pool (one connection per request, as through v26.6.0); test/connect-family-pooled.test.cjs "two names for one address" pins it. Native Bun pools. What pooling would need beyond a name-keyed match: a response with no length, not chunked and not HEAD/204/304 ends only at hangup, and lws closes that connection too late to restart requests queued on it. lws-client-no-body-response.patch completes HEAD/204/304 at their headers (RFC 9112 6.3), the case Claude Code's HEAD /api/hello hit; fixupHttpclientAsyncDns re-dials a queued request whose leader never connected (localhost's ::1 refused). test/connect-family-pooled.test.cjs pins both.
 
-Unmeasured. Whether lws main already completes a bodiless no-length response; whether any server Claude Code talks to sends a close-delimited body on a keep-alive connection.
+Unmeasured. What pooling saves a quaude turn (native pools; quaude dials per request); whether lws main keys its pool on the name, or completes a bodiless no-length response.
 
 #### string-width 9 does not load under tjs: fixed by the engine's v flag; loader's v-to-u downgrade remains (2026-11-26)
 

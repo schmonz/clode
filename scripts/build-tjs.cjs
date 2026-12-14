@@ -2020,8 +2020,9 @@ function fixupHttpclientAsyncDns(dir) {
   //
   // Re-derived 2026-12-14 for txiki.js v26.11.0, whose tjs_httpclient_connect gained (and which every attempt here
   // now carries): the request path from tjs__lws_request_path (f5c03113/ee3f26e5 — it does the "exactly one leading
-  // slash" job this fixup used to do itself), the Host header from tjs__lws_format_host, connection pooling
-  // (LCCSCF_PIPELINE unless the body streams or the caller asked for Connection: close) plus the two h2 quirk flags,
+  // slash" job this fixup used to do itself), the Host header from tjs__lws_format_host, the two h2 quirk flags
+  // (NOT upstream's connection pooling, LCCSCF_PIPELINE: with an IP as the address it shared one host's connection with
+  // another name on the same IP),
   // and the request timeout measured from h->start_us (httpclient_arm_timer) — set here when the request starts,
   // before the resolve, so one deadline covers the resolve and every address tried. v26.11.0 also replaced the
   // client's `JSValue this_val` self-reference with a TJSHandlePin released by httpclient_teardown (which also drops
@@ -2154,9 +2155,9 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
  * cci.address, keep the name in cci.host for the Host header + SNI) and
  * mod_dns.c (the async uv_getaddrinfo callback form).
  *
- * Connection pooling (LCCSCF_PIPELINE) still works with an IP in cci.address: lws
- * matches a warm connection by its Host (cci.host, which keeps the name), port and
- * tls (lws_vhost_active_conns), not by the address it dialled.
+ * No connection pooling: with an IP in cci.address, lws's pool (LCCSCF_PIPELINE) matched
+ * two names on one IP as one endpoint, so one host's request rode another's TLS session.
+ * Each request dials its own connection (see the cci.ssl_connection note below).
  *
  * CLODE (connect-next-address): every address the resolver gave is tried, in its
  * order, while connect() fails (tjs__lws_connect_failed: lws's reason names a
@@ -2292,13 +2293,14 @@ static void tjs_httpclient_dial(TJSHttpClient *h) {
          * memset above) suppresses the header. (WebSocket handshakes, which legitimately
          * use Origin, go through a different path and are unaffected.) */
         cci.origin = NULL;
-        /* LCCSCF_PIPELINE opts this connection into lws's client connection pool
-         * (upstream's reasoning, unchanged): a streaming (chunked) request body or a
-         * user "Connection: close" keeps the request out of the pool from the start,
-         * on a connection of its own that lws sends "Connection: close" on (h1). */
+        /* CLODE: NO LCCSCF_PIPELINE, so every request has a connection of its own (as through txiki.js v26.6.0; lws
+         * sends "Connection: close" on h1). Upstream pools here, but this connect hands lws the resolved IP, and lws's
+         * pool then matched on it: a fetch to platform.claude.com rode the open TLS session to api.anthropic.com (one
+         * IP, a certificate for api.anthropic.com only) and was answered 403, its headers sent to the other host
+         * (measured 2026-12-14; test/connect-family-pooled.test.cjs "two names for one address"). Pooling comes back
+         * only with a pool keyed on the name (BACKLOG). */
         cci.ssl_connection = (cr->use_ssl ? LCCSCF_USE_SSL : 0) | h->ssl_flags | LCCSCF_HTTP_NO_FOLLOW_REDIRECT |
-                             LCCSCF_H2_QUIRK_OVERFLOWS_TXCR | LCCSCF_H2_QUIRK_NGHTTP2_END_STREAM |
-                             (h->streaming || h->conn_close ? 0 : LCCSCF_PIPELINE);
+                             LCCSCF_H2_QUIRK_OVERFLOWS_TXCR | LCCSCF_H2_QUIRK_NGHTTP2_END_STREAM;
         cci.method = h->method;
         cci.local_protocol_name = TJS_LWS_HTTP_PROTOCOL_NAME;
         cci.userdata = h;

@@ -2,8 +2,7 @@
 // Two pooled-connection cases the engine's fetch must get right (txiki.js v26.11.0 pools). First: concurrent fetches to a name with an address of each family (localhost: ::1 and 127.0.0.1), and a server on the
 // second family only: every request reaches the server, as native Bun's fetch does (each tries the addresses in order).
 //
-// WHAT WAS WRONG (2026-12-14, txiki.js v26.11.0). The engine's fetch now pools connections (LCCSCF_PIPELINE), and lws
-// matches a warm connection by Host, port and tls, not by address. So the 2nd and 3rd of three concurrent fetches to
+// WHAT WAS WRONG (2026-12-14, txiki.js v26.11.0). The engine's fetch pooled connections (LCCSCF_PIPELINE). So the 2nd and 3rd of three concurrent fetches to
 // localhost queued on the 1st's connection while it was still connecting to ::1. That connect was refused; the 1st went
 // on to 127.0.0.1 (connect-next-address), but lws closed the requests queued on it as CLOSED_CLIENT_HTTP, not a
 // connection error, and they failed "Network request failed". The server saw 2 of 5 requests. Measured with a node
@@ -113,6 +112,55 @@ test('a HEAD with no Content-Length, then a POST: the POST is answered, promptly
     const r = runLoader(f, [], { env: { POOL_PORT: port }, timeout: 60000 });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.deepStrictEqual(JSON.parse(r.stdout.trim().split('\n').pop()), ['HEAD 200', 'POST 200 {}', 'prompt']);
+  } finally {
+    srv.kill();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Two NAMES for one ADDRESS must never share a connection. The engine resolves a name itself and hands lws the IP
+// (fixupHttpclientAsyncDns), so lws's pool matched on the IP: a fetch to platform.claude.com rode the open TLS session
+// to api.anthropic.com (both 160.79.104.10, a certificate for api.anthropic.com only) and was answered 403 in 10 ms,
+// its headers sent to the other host. Measured 2026-12-14 on txiki.js v26.11.0; the theme-picker rows showed it as
+// "Unable to connect to Anthropic services". Plain http shows the same sharing: the server echoes the connection.
+const ECHO_SERVER = `
+const http = require('http');
+const s = http.createServer((q, r) => { q.resume(); q.on('end', () => r.end(q.headers.host + ' ' + q.socket.remotePort)); });
+s.listen(0, '::', () => console.log('PORT ' + s.address().port));
+`;
+const ECHO_CLIENT = `
+const p = process.env.POOL_PORT, lit = process.env.POOL_LITERAL;
+(async () => {
+  const out = [];
+  for (const u of ['http://localhost:' + p + '/a', 'http://' + lit + ':' + p + '/b', 'http://localhost:' + p + '/c']) {
+    try { const r = await fetch(u); out.push(await r.text()); } catch (e) { out.push('ERR ' + e.message); }
+  }
+  console.log(JSON.stringify(out));
+})();
+`;
+
+test('two names for one address never share a connection (the Host each request names is the server it reaches)', async (t) => {
+  if (process.platform === 'win32') { t.skip('Windows\'s localhost resolution is unmeasured'); return; }
+  if (skipUnlessTjs(t)) return;
+  const order = await localhostOrder();
+  if (!order) { t.skip('localhost does not resolve to both ::1 and 127.0.0.1 here'); return; }
+  const literal = order[0].includes(':') ? `[${order[0]}]` : order[0];
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'connect-names-'));
+  const srv = spawn(process.execPath, ['-e', ECHO_SERVER], { stdio: ['ignore', 'pipe', 'pipe'] });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      let buf = '';
+      const timer = setTimeout(() => reject(new Error('server printed no PORT')), 15000);
+      srv.stdout.on('data', (d) => { buf += d; const m = /PORT (\d+)/.exec(buf); if (m) { clearTimeout(timer); resolve(m[1]); } });
+    });
+    const f = path.join(dir, 'client.cjs');
+    fs.writeFileSync(f, ECHO_CLIENT);
+    const r = runLoader(f, [], { env: { POOL_PORT: port, POOL_LITERAL: literal }, timeout: 60000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const got = JSON.parse(r.stdout.trim().split('\n').pop()).map((l) => l.split(' '));
+    assert.deepStrictEqual(got.map(([h]) => h), [`localhost:${port}`, `${literal}:${port}`, `localhost:${port}`]);
+    assert.notStrictEqual(got[1][1], got[0][1], `${literal} rode localhost's connection`);
+    assert.notStrictEqual(got[1][1], got[2][1], `localhost rode ${literal}'s connection`);
   } finally {
     srv.kill();
     fs.rmSync(dir, { recursive: true, force: true });

@@ -17,7 +17,7 @@ const FAMILIES = [
 ];
 
 // THE application order. Every patch applies UNCONDITIONALLY — a plain
-// `git apply` onto a pristine v26.6.0 clone, in this sequence, with no
+// `git apply` onto a pristine clone of the txiki.js engine/PINS.md pins, in this sequence, with no
 // reverse-check or content-presence fallback (verified 2026-07-25: fresh
 // clone, 12/12 clean). 10 of these are order-INDEPENDENT (they touch files no
 // other patch touches, or non-overlapping regions); only sync-spawn and
