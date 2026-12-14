@@ -256,6 +256,12 @@ function discoverTestFiles(dir) {
 // convention for `skip` reasons, which this mirrors).
 const GUARD_EXCLUSIONS = [
   {
+    file: 'pin-refresh.test.cjs',
+    because: 'unit tests of scripts/pin-refresh.cjs\'s three refreshers over mkdtemp pin files with the network stubbed: '
+      + 'READS_ARTIFACT fires on copying scripts/cosmocc-pin.cjs as the INPUT the cosmocc refresher rewrites, and the '
+      + 'regular expressions check what the refresher wrote; it searches the repo for no class of finding.',
+  },
+  {
     file: 'term-colors.test.cjs',
     because: 'behavioural tests of the SGR-16 rewriter and the 256-colour decision, not a scan: the files it reads are '
       + 'INPUTS -- test/fixtures/theme-picker-native-2.1.332.bin (native\'s theme picker, captured once), handed to the '
@@ -1088,6 +1094,14 @@ function controlledProductionModules() {
 // false positive has somewhere honest to go — without it the only escape would be RAISING
 // the baseline, which the ratchet exists to forbid.
 const PRODUCTION_GATE_EXCLUSIONS = [
+  // MEASURED 2026-12-14, both halves: the verdict half is reading a version out of a pin file and a sha out of the
+  // publisher's SHASUMS256.txt / .sha256 sidecar; the refuse half is a throw when the publisher lists no file for a
+  // platform the pin carries. It is a developer's command run on a Renovate branch; it stops no build. What stops a
+  // build on a stale checksum is each pin's own fetch-verify, already controlled (test/clode-node.test.cjs,
+  // test/cosmocc-pin.test.cjs, test/clode-rcodesign.test.cjs).
+  { file: 'scripts/pin-refresh.cjs',
+    because: 'a developer command that rewrites a pin\'s checksums from the publisher\'s own; it gates no build, '
+      + 'and test/pin-refresh.test.cjs holds each refresher to its stubbed publisher' },
   // MEASURED 2026-11-26, both halves, before writing this entry: the verdict half is the regex that reads the quaude's
   // path out of `clode build`'s printed "run '…' to use it" and the uname/mktemp answer checks; the refuse half is
   // die()/fail() on a harness that cannot set up (no VM, no release asset, an untracked harness). It is a developer's

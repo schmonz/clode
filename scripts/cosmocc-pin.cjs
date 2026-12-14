@@ -53,6 +53,7 @@ async function fetchVerified({ mirrors, sha256, dest, downloadFile, sha256Of, lo
   if (!Array.isArray(mirrors) || mirrors.length === 0) throw new Error('cosmo: no cosmocc mirrors configured');
   const part = `${dest}.part`;
   const failures = [];
+  let mismatched = false;   // a mirror served bytes other than the pin's: the pin, not the mirror, may be what moved
   for (let i = 0; i < mirrors.length; i++) {
     const m = mirrors[i];
     if (i > 0) log(`cosmo: falling back to mirror ${m.name} (${failures[failures.length - 1]})`);
@@ -68,6 +69,7 @@ async function fetchVerified({ mirrors, sha256, dest, downloadFile, sha256Of, lo
     const got = sha256Of(part);
     if (got !== sha256) {
       fs.rmSync(part, { force: true });
+      mismatched = true;
       failures.push(`${m.name}: sha256 mismatch (expected ${sha256}, got ${got})`);
       continue;
     }
@@ -77,7 +79,7 @@ async function fetchVerified({ mirrors, sha256, dest, downloadFile, sha256Of, lo
   }
   // A Renovate PR moves COSMOCC_VERSION and cannot move COSMOCC_SHA256, so it fails here until the sha is refreshed.
   throw new Error(`cosmo: every cosmocc mirror failed — refusing to build without a verified toolchain:\n  ${failures.join('\n  ')}`
-    + (failures.some((f) => /sha256 mismatch/.test(f)) ? '\n  If COSMOCC_VERSION was just bumped, its sha is not yet: node scripts/pin-refresh.cjs cosmocc' : ''));
+    + (mismatched ? '\n  If COSMOCC_VERSION was just bumped, its sha is not yet: node scripts/pin-refresh.cjs cosmocc' : ''));
 }
 
 module.exports = { COSMOCC_VERSION, COSMOCC_SHA256, COSMOCC_ZIP, COSMOCC_MIRRORS, cacheKey, extractDirName, fetchVerified };
