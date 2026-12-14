@@ -150,21 +150,19 @@ test('process.exit() delegates through process.reallyExit (signal-exit-shaped cl
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { cleanupRan: true, code: 3 });
 });
 
-test('process.constrainedMemory is a function returning the number 0 (matches host Node on an unconstrained host, not a fabricated value)', (t) => {
+test('process.constrainedMemory is a function returning host node\'s number, not a fabricated one', (t) => {
   if (skipUnlessTjs(t)) return;
-  // Empirically confirmed against host Node (v24.18.1, the version this
-  // shim's process.version claims): `process.constrainedMemory()` returns
-  // the NUMBER 0 on an unconstrained macOS host, not `undefined`. 0 is
-  // Node's own reported value here, not something invented for this shim.
+  // It is libuv's uv_get_constrained_memory (txiki-process-globals.patch), so it answers what host node answers on
+  // the same box: 0 on an unconstrained host, the cgroup limit in a constrained container (CI's alpine oracle
+  // container is one -- this row said "0" until the figure became real there).
   const f = writeProg(`
     console.log(JSON.stringify({
       isFunction: typeof process.constrainedMemory === 'function',
       value: process.constrainedMemory(),
-      isNumber: typeof process.constrainedMemory() === 'number',
     }));`);
   const r = runLoader(f);
   assert.strictEqual(r.status, 0, r.stderr);
-  assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { isFunction: true, value: 0, isNumber: true });
+  assert.deepStrictEqual(JSON.parse(r.stdout.trim()), { isFunction: true, value: process.constrainedMemory() });
 });
 
 test('constrainedMemory unblocks the bundle diagnostics pattern (no optional chaining, wrapped in try/catch)', (t) => {

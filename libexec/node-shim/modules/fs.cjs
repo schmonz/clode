@@ -771,23 +771,10 @@ function mkdirSync(p, opts, entry = 'fs.mkdirSync') {
   if (o.recursive) {
     const abs = path.resolve(p);
     const isWin = (globalThis.process && process.platform === 'win32');
-    const sep = isWin ? '\\' : '/';
-    const segs = abs.split(/[\\/]/).filter(Boolean);
-    // The root: '' (posix/rooted) or a drive like 'C:' (win).
-    let cur = /^[\\/]/.test(abs) ? '' : segs.shift();
-    let first;
-    for (let i = 0; i < segs.length; i++) {
-      cur += sep + segs[i];
-      try {
-        FSS.mkdir(cur, mode);
-        if (first === undefined) first = cur;
-      } catch (e) {
-        if (e.code !== 'EEXIST') throw e;
-        let dir = false;
-        try { dir = typeIs(FSS.stat(cur).mode, 'dir'); } catch { /* a dangling link: not a directory */ }
-        if (!dir) throw sysError(i === segs.length - 1 ? 'EEXIST' : 'ENOTDIR', 'mkdir', p);
-      }
-    }
+    const first = require('../internal/mkdirp.cjs').mkdirp({
+      mkdir: (q, m) => FSS.mkdir(q, m),
+      isDir: (q) => { try { return typeIs(FSS.stat(q).mode, 'dir'); } catch { return false; } },  // a dangling link: not a directory
+    }, abs, mode, { isWin, fail: (code) => sysError(code, 'mkdir', p) });
     // node's mkdirp (node_file.cc MKDirpSync) is handed toNamespacedPath(p) and answers the first directory it made in
     // that form: on win32 resolved and `\\?\`-prefixed, for a relative path too (Windows CI 48153459462: node said
     // '\\?\<case>\new' for 'new/sub' where this said 'new'); there is no StringFromPath strip on a return value.
