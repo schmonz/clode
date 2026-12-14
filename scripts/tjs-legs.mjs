@@ -983,6 +983,13 @@ const LEGS = [
     // never driven it on. Declared explicitly so each host earns its own tier.
     // Documentation-derived (no build/tjs/cosmo artifact and no local cosmocc
     // toolchain to inspect as of this commit) — see commit message.
+    // WHERE CI RUNS IT besides the build host (2026-12-13): ci.yml's tjs-fast-smoke takes the .com the leg uploaded
+    // and runs the same full smoke (blobulate a quaude, PONG, MCP transports, rg inventory) on each runner named here,
+    // so these run-targets are executed on every push rather than never. cli()'s 'fast-smoke' expands them.
+    smokeOn: [
+      { runTarget: 'cosmo-macos-aarch64', os: 'macos-latest' },
+      { runTarget: 'cosmo-windows-x86-64', os: 'windows-latest' },
+    ],
     runTargets: [
       'cosmo-linux-x86-64', 'cosmo-linux-aarch64',
       'cosmo-macos-x86-64', 'cosmo-macos-aarch64',
@@ -1100,6 +1107,7 @@ export function legsFor(tier) {
 //     hours. The four oracle jobs (and the Windows jobs) consume only fast
 //     legs' artifacts, so they depend on the fast job alone instead of the
 //     whole ci-tier matrix.
+//   fast-smoke — `fast` plus each leg's smokeOn hosts (ci.yml's tjs-fast-smoke matrix).
 //   fast-macos / fast-notmacos — `fast` split again by RUNNER (MACOS_RUNNER_LEG): ci.yml's
 //     `tjs-macos` and `tjs`, so a macOS capacity stall holds only the jobs that need a
 //     macOS leg's artifact (2026-12-07).
@@ -1310,6 +1318,11 @@ export function cli(tier, only, versionOverride, macosMinOverride) {
     legs = legs.filter((l) => !SLOW_CI_LEG(l) && MACOS_RUNNER_LEG(l));   // ci.yml's tjs-macos
   } else if (only === 'fast-notmacos') {
     legs = legs.filter((l) => !SLOW_CI_LEG(l) && !MACOS_RUNNER_LEG(l));  // ci.yml's tjs
+  } else if (only === 'fast-smoke') {
+    // ci.yml's tjs-fast-smoke: every fast leg's smoke on its own runner, and again on each runner its smokeOn names
+    // (the cosmo .com on macOS and Windows), each copy carrying the run-target it executes as `smoke-host`
+    legs = legs.filter((l) => !SLOW_CI_LEG(l));
+    legs = legs.flatMap((l) => [l, ...(l.smokeOn || []).map((h) => ({ ...l, os: h.os, 'smoke-host': h.runTarget }))]);
   } else if (only) {
     legs = legs.filter((l) => l.leg === only);                     // single-leg probe (floor walk)
     if (!legs.length) throw new Error(`no such leg in tier '${tier}': ${only}`);
@@ -1327,7 +1340,7 @@ export function cli(tier, only, versionOverride, macosMinOverride) {
   // Both fields are LEDGER metadata, not build inputs: strip them here, the
   // same way legsFor() strips ci-os / ci-guest-version. fidelityFor() and the
   // tests read them via a direct import, never from this JSON.
-  return legs.map(({ fidelity, runTargets, ...leg }) => leg);
+  return legs.map(({ fidelity, runTargets, smokeOn, ...leg }) => leg);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

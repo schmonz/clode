@@ -239,7 +239,9 @@ jobs:
         with:
           node-version-file: .tool-versions
       - id: legs
-        run: echo "legs=$(node scripts/tjs-legs.mjs ci fast)" >> "$GITHUB_OUTPUT"
+        # fast-smoke: the fast legs, plus each leg's smokeOn runners (the cosmo .com, smoked again on macOS and
+        # Windows: the run-targets it claims beyond its ubuntu build host), each copy named by its `smoke-host`
+        run: echo "legs=$(node scripts/tjs-legs.mjs ci fast-smoke)" >> "$GITHUB_OUTPUT"
   tjs-fast-smoke:
     needs: [changes, tjs, tjs-macos, tjs-fast-plan]
     # Gated on `tjs` (not just tjs-fast-plan) so this never races the leg

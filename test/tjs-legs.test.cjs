@@ -992,6 +992,31 @@ test('every declared run-target is actually published, and vice versa', () => {
 // those names are what branch protection matches. A serialized object/array in
 // there would rename required checks on every ledger edit. fidelity/runTargets
 // are ledger metadata; they must never leave cli().
+// fast-smoke is ci.yml's tjs-fast-smoke matrix: exactly the fast legs, each on its own runner, plus one copy per
+// smokeOn entry on that runner, named by the run-target it executes as. A smokeOn host must be one the leg claims, and
+// the copies must stay scalar (their display names are check names) and distinct from the original.
+test('fast-smoke is the fast legs plus each smokeOn host, a run-target the leg claims, as a distinct scalar row', () => {
+  const fast = legsFor('ci', 'fast');
+  const smoke = legsFor('ci', 'fast-smoke');
+  const own = smoke.filter((l) => !l['smoke-host']);
+  assert.deepStrictEqual(own, fast, 'every fast leg is smoked on its own runner, unchanged');
+  const extra = smoke.filter((l) => l['smoke-host']);
+  const manifest = legsDirect('ci');
+  const want = manifest.filter((l) => l.smokeOn).flatMap((l) => l.smokeOn.map((h) => `${l.leg}@${h.os}[${h.runTarget}]`));
+  assert.deepStrictEqual(extra.map((l) => `${l.leg}@${l.os}[${l['smoke-host']}]`), want);
+  assert.ok(want.length >= 2, 'the cosmo .com is smoked beyond its build host');
+  for (const l of manifest.filter((m) => m.smokeOn)) {
+    for (const h of l.smokeOn) {
+      assert.ok(runTargetsFor(l).includes(h.runTarget), `${l.leg}: smokeOn ${h.runTarget} is not a run-target it claims`);
+      assert.notStrictEqual(h.os, l.os, `${l.leg}: smokeOn ${h.runTarget} repeats the build runner`);
+    }
+  }
+  for (const l of smoke) {
+    assert.ok(!('smokeOn' in l), `${l.leg}: 'smokeOn' leaked into the emitted matrix`);
+    for (const [k, v] of Object.entries(l)) assert.ok(v === null || typeof v !== 'object', `${l.leg}: '${k}' is non-scalar`);
+  }
+});
+
 test('the emitted matrix carries only scalars — no fidelity, no runTargets', () => {
   for (const tier of ['release', 'ci']) {
     for (const l of legsFor(tier)) {
