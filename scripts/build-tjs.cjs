@@ -2188,7 +2188,18 @@ typedef struct {
     bool resolving;
     TJSLwsAddrs addrs;
     char why[128]; /* the last attempt's connect failure */
+    int rejoins;   /* times a pooled join lost its leader before this request was written (TJS_HTTP_MAX_REJOINS) */
 } TJSHttpConnectReq;
+
+/* A pooled join (LCCSCF_PIPELINE) may queue this request on another request's connection that has not connected yet:
+ * lws matches it by Host, port and tls (lws_vhost_active_conns), not by the address. When that leader's connect then
+ * fails (localhost: ::1 refused, the server on 127.0.0.1 only), lws closes every request queued on it
+ * (close.c __lws_reset_wsi -> lws_close_trans_q_leader, "trans q leader closing"), and because a queued h1 request is
+ * already in LRS_H1C_ISSUE_HANDSHAKE2 (connect2.c's ACTIVE_CONNS_QUEUED), an "established" state, it is told
+ * LWS_CALLBACK_CLOSED_CLIENT_HTTP (close.c's ccb), not CLIENT_CONNECTION_ERROR, with nothing sent. Such a request dials
+ * again, from the address it last tried: on its own, or queued on a connection that does connect. Bounded, so a
+ * pathological run of failing leaders cannot loop. */
+#define TJS_HTTP_MAX_REJOINS 4
 
 static void tjs_httpclient_mark_sent(TJSHttpClient *h) {
     if (h->dial) {
@@ -2332,14 +2343,26 @@ static JSValue tjs_httpclient_dial_job(JSContext *ctx, int argc, JSValue *argv) 
 
 /* From CLIENT_CONNECTION_ERROR: a connect() that failed, with an address left to try,
  * goes on to it (from a job, not inside lws's callback) instead of failing the fetch.
+ * From CLOSED_CLIENT_HTTP (closed): a pooled join whose leader went away before this
+ * request was written dials again from the same address (TJS_HTTP_MAX_REJOINS above).
  * The connection reference and the client's self-pin carry over to the next attempt. */
-static bool tjs_httpclient_redial_later(TJSHttpClient *h, struct lws *wsi, const char *why) {
+static bool tjs_httpclient_redial_later(TJSHttpClient *h, struct lws *wsi, const char *why, bool closed) {
     TJSHttpConnectReq *cr = h->dial;
-    if (!cr || h->completed || JS_IsUndefined(h->pin.obj) || !tjs__lws_connect_failed(why, cr->sent) ||
-        cr->addrs.next >= cr->addrs.count) {
+    if (!cr || h->completed || JS_IsUndefined(h->pin.obj) || cr->sent) {
         return false;
     }
-    lws_strncpy(cr->why, tjs__lws_connect_reason(why, cr->sent), sizeof(cr->why));
+    if (closed) {
+        if (cr->rejoins >= TJS_HTTP_MAX_REJOINS || cr->addrs.next == 0) {
+            return false;
+        }
+        cr->rejoins++;
+        cr->addrs.next--;
+    } else {
+        if (!tjs__lws_connect_failed(why, cr->sent) || cr->addrs.next >= cr->addrs.count) {
+            return false;
+        }
+        lws_strncpy(cr->why, tjs__lws_connect_reason(why, cr->sent), sizeof(cr->why));
+    }
     /* detach h from the failed attempt's wsi (and its network wsi), as httpclient_teardown would */
     struct lws *carriers[3] = { h->wsi, wsi, wsi ? lws_get_network_wsi(wsi) : NULL };
     for (size_t i = 0; i < sizeof(carriers) / sizeof(carriers[0]); i++) {
@@ -2460,7 +2483,7 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
       + '    void *dial;\n'
       + '} TJSHttpClient;\n\n'
       + 'static void tjs_httpclient_dial_free(JSRuntime *rt, TJSHttpClient *h);\n'
-      + 'static bool tjs_httpclient_redial_later(TJSHttpClient *h, struct lws *wsi, const char *why);\n'
+      + 'static bool tjs_httpclient_redial_later(TJSHttpClient *h, struct lws *wsi, const char *why, bool closed);\n'
       + 'static void tjs_httpclient_mark_sent(TJSHttpClient *h);\n'
       + 'static const char *tjs_httpclient_conn_reason(TJSHttpClient *h, const char *why);\n'],
     // the attempt's request is about to be written (lws raises APPEND_HANDSHAKE_HEADER from
@@ -2481,8 +2504,9 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
     // connection reference and the self-pin carry over to the next attempt
     ['        case LWS_CALLBACK_CLOSED_CLIENT_HTTP:\n        case LWS_CALLBACK_CLIENT_CONNECTION_ERROR: {\n            if (!h->completed) {\n',
       '        case LWS_CALLBACK_CLOSED_CLIENT_HTTP:\n        case LWS_CALLBACK_CLIENT_CONNECTION_ERROR: {\n'
-      + '            /* CLODE (connect-next-address): a connect() that failed goes on to the next address, if one is left */\n'
-      + '            if (reason == LWS_CALLBACK_CLIENT_CONNECTION_ERROR && tjs_httpclient_redial_later(h, wsi, (const char *) in)) {\n'
+      + '            /* CLODE (connect-next-address): a connect() that failed goes on to the next address, if one is left;\n'
+      + '             * a pooled join whose leader went away before this request was written dials again */\n'
+      + '            if (tjs_httpclient_redial_later(h, wsi, (const char *) in, reason == LWS_CALLBACK_CLOSED_CLIENT_HTTP)) {\n'
       + '                break;\n'
       + '            }\n'
       + '            if (!h->completed) {\n'],
