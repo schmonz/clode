@@ -21,7 +21,7 @@ No open claim: this index is generated from the entries below it; each entry car
 - [Engine: tjs, QuickJS-ng, txiki, patches, cosmo](#engine-tjs-quickjs-ng-txiki-patches-cosmo) — 9: 4 next, 5 later
 - [node-shim and bun-shim](#node-shim-and-bun-shim) — 17: 5 next, 12 later
 - [Tool fidelity: rg, Grep, Glob, Bash](#tool-fidelity-rg-grep-glob-bash) — 4: 1 next, 3 later
-- [Terminal UI](#terminal-ui) — 7: 2 next, 5 later
+- [Terminal UI](#terminal-ui) — 8: 3 next, 5 later
 - [Build: clode build, graph, templates, caches](#build-clode-build-graph-templates-caches) — 29: 4 next, 25 later
 - [CI, gates and the test harness](#ci-gates-and-the-test-harness) — 40: 1 now, 15 next, 24 later
 - [Platforms](#platforms) — 17: 2 next, 15 later
@@ -384,6 +384,12 @@ Measured: `git grep -n "not a Bun container" scripts/make-min-provider.cjs` find
 ## Terminal UI
 
 ### Next
+
+#### term-colors (c): quaude's bytes carry one extra CR under heavy host load (2026-12-14)
+
+`test/term-colors.test.cjs` "(c) under tjs: xterm-color gets the colours rewritten, split writes and all" failed twice in full suites on this Mac (p157 and p159, load averages 88 and 129 at the end), and passed alone both times. The one difference: quaude's pty output had `}\r\r\r\r\n` where host node's had `}\r\r\r\n` (the fixture holds `}\r\r\n`, which ONLCR makes three CRs). Eliminated: the SGR-16 rewriter (it holds back escape sequences only, never a lone CR); `writeSyncFdBytes`' short-write loop (its offset accounting is exact); a full kernel output queue (54 KB and 38 KB, on both the 256- and 16-colour paths, through a raw pty whose reader stalled 2 s: byte-identical, no fourth CR, 3 trials). Still open: the WriteStream constructs tjs's async stdout wrapper (`tjsStreamForFd`), which the tty.cjs header says flips fd 1 to O_NONBLOCK, while node writes a TTY blocking; that difference only shows when the writer is descheduled, which the stalled-reader rig does not do.
+
+Unmeasured. The cause: reproduce under CPU load (the stalled reader alone does not), then compare quaude with fd 1 left blocking.
 
 #### Tiger: the trust dialog's selection reads inverted; underlines and dashes (2026-12-06)
 
