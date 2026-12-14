@@ -2980,7 +2980,9 @@ function fixupLibuvRiscvCpuRelax(dir) {
   // pure spin-loop optimization; correctness never depended on it. This line is
   // inside `#elif defined(__riscv) && __riscv_xlen == 64`, so the edit is inert
   // on every non-riscv build. libuv upstream candidate.
-  const f = path.join(dir, 'deps/libuv/src/unix/async.c');
+  // libuv ea493f19 "win: fix race condition in uv_async_send (#5079)" (libuv 1.53, txiki.js v26.11.0) moved
+  // uv__cpu_relax, unchanged, from src/unix/async.c to src/uv-common.c, shared with Windows.
+  const f = path.join(dir, 'deps/libuv/src/uv-common.c');
   const src = fs.readFileSync(f, 'utf8');
   const anchor = '__asm__ volatile(".insn 0x0100000f" ::: "memory");';
   const patched = '__asm__ volatile(".word 0x0100000f" ::: "memory");';
