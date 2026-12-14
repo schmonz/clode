@@ -8,7 +8,6 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { REPO, NODE } = require('./e2e.cjs');
-const { isApeFile, wantsTrampoline } = require('./node-shim-helper.cjs');
 const { updaterOff } = require('./updater-off.cjs');
 
 const TUI_SCREEN = path.join(REPO, 'test', 'tui-screen.cjs');
@@ -28,11 +27,7 @@ const TUI_SCREEN = path.join(REPO, 'test', 'tui-screen.cjs');
 // with node-pty's "File not found: " on windows-latest (CI run 36039332441,
 // 2026-09-24). `platform` is injectable so test/e2e-pty.test.cjs can pin the
 // win32 answer on every host.
-function apeCmd(cmd, platform = process.platform) {
-  if (!Array.isArray(cmd) || cmd.length === 0) return cmd;
-  if (!wantsTrampoline(platform, isApeFile(cmd[0]))) return cmd;
-  return ['/bin/sh', '-c', '"$@"', 'sh', ...cmd];
-}
+const { apeCmd } = require('../libexec/ape-exec.cjs');
 
 // Minimal synthetic ~/.claude.json: past onboarding + the capture cwd pre-trusted, so a
 // fixed-duration no-keystroke capture never blocks on the theme-onboarding or the

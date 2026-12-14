@@ -24,6 +24,8 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const { probeEnv } = createRequire(import.meta.url)('./lib/probe-env.cjs');
+// A cosmo .com quaude is an APE: POSIX execve answers ENOEXEC, and only the shell's fallback runs it.
+const { apeCmd } = createRequire(import.meta.url)('../libexec/ape-exec.cjs');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES = path.join(HERE, '..', 'test/fixtures/mcp');
@@ -109,7 +111,8 @@ function runClient(env) {
   return new Promise((resolve) => {
     const t0 = Date.now();
     let stderr = '', firstErr = null, done = false, timedOut = false, stoppedOnPass = false;
-    const child = spawn(binary, ['--mcp-config', cfg, '-p', 'say hi', '--debug', '--debug-to-stderr'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+    const [cmd, ...argv] = apeCmd([binary, '--mcp-config', cfg, '-p', 'say hi', '--debug', '--debug-to-stderr']);
+    const child = spawn(cmd, argv, { env, stdio: ['ignore', 'ignore', 'pipe'] });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (c) => { if (firstErr === null) firstErr = Date.now(); stderr += c; if (stderr.length > 400000) stderr = stderr.slice(-200000); });
     const finish = (status, signal, error) => {

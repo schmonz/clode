@@ -35,6 +35,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+// A cosmo .com quaude is an APE: POSIX execve answers ENOEXEC, and only the shell's fallback runs it.
+const { apeCmd } = createRequire(import.meta.url)('../libexec/ape-exec.cjs');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const GOLDEN = path.join(HERE, '..', 'test/shim-surface/rg-calls-golden.json');
@@ -74,7 +78,8 @@ let refusals = [];          // rg-only flags: upstream changed, WE must act
 let untranslated = [];      // applet absent: THIS HOST cannot translate
 let childErr = '';
 try {
-  const r = spawnSync(binary, ['-p', 'hi'], {
+  const [cmd, ...argv] = apeCmd([binary, '-p', 'hi']);
+  const r = spawnSync(cmd, argv, {
     encoding: 'utf8',
     // Every rg call happens during STARTUP, before any API turn, so we do not need
     // the turn to succeed — or even to be attempted for long. Point the API at a
