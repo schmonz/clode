@@ -9,6 +9,10 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { planBase, familyOf, makeBase, diffPatch } = require('../scripts/engine-patch-base.cjs');
 
+// Text as the tree holds it, line endings aside: a Windows runner's git (core.autocrlf=true) checks the pristine tree
+// out with CRLF, and the patches still apply there, as they do in the build.
+const lf = (f) => fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n');
+
 const git = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8',
   env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
 
@@ -45,7 +49,7 @@ test('a patch rewritten on its base applies where the build applies it, to the s
 
   const out = path.join(root, 'base');
   makeBase({ src, out, name: 'txiki-b.patch', patchesDir: patches, lists });
-  assert.strictEqual(fs.readFileSync(path.join(out, 'f.c'), 'utf8'), 'one\ntwo\nadded by a\nthree\n', 'a applied, b not');
+  assert.strictEqual(lf(path.join(out, 'f.c')), 'one\ntwo\nadded by a\nthree\n', 'a applied, b not');
   // "Edit" the base as the patch's author would, and write the patch from it.
   git(out, 'apply', path.join(patches, 'txiki-b.patch'));
   const text = diffPatch({ out, name: 'txiki-b.patch', patchesDir: patches });
@@ -55,7 +59,7 @@ test('a patch rewritten on its base applies where the build applies it, to the s
   const again = path.join(root, 'again');
   makeBase({ src, out: again, name: 'txiki-b.patch', patchesDir: patches, lists });
   git(again, 'apply', path.join(patches, 'txiki-b.patch'));
-  assert.strictEqual(fs.readFileSync(path.join(again, 'f.c'), 'utf8'), 'one\ntwo\nadded by a, edited by b\nthree\n');
+  assert.strictEqual(lf(path.join(again, 'f.c')), 'one\ntwo\nadded by a, edited by b\nthree\n');
   // A fresh --out is required: never patch over an existing tree.
   assert.throws(() => makeBase({ src, out: again, name: 'txiki-b.patch', patchesDir: patches, lists }), /exists/);
 });
