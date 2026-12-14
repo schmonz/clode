@@ -1,10 +1,13 @@
+# REBASED 2026-12-14 onto txiki.js v26.11.0: lws v5: lws_client_stash_create's loop now fills new_stash->cis[] (was wsi->stash->cis[]), and the CONNECT-refusal path jumps to bail3_l (was bail3)
 diff --git a/include/libwebsockets/lws-context-vhost.h b/include/libwebsockets/lws-context-vhost.h
+index 63f99cab1..cd5fba8fc 100644
 --- a/include/libwebsockets/lws-context-vhost.h
 +++ b/include/libwebsockets/lws-context-vhost.h
-@@ -1210,6 +1210,19 @@
+@@ -1270,6 +1270,19 @@ lws_context_is_deprecated(struct lws_context *context);
+ LWS_VISIBLE LWS_EXTERN int
  lws_set_proxy(struct lws_vhost *vhost, const char *proxy);
  
- /**
++/**
 + * lws_set_proxy_connect_headers() - the header lines a CONNECT to this vhost's proxy carries
 + * \param vhost:	the vhost whose http proxy is used (lws_set_proxy / http_proxy_address)
 + * \param headers:	CRLF-terminated header lines, sent verbatim after the Host line; NULL restores the default
@@ -17,30 +20,19 @@ diff --git a/include/libwebsockets/lws-context-vhost.h b/include/libwebsockets/l
 +LWS_VISIBLE LWS_EXTERN int
 +lws_set_proxy_connect_headers(struct lws_vhost *vhost, const char *headers);
 +
-+/**
+ /**
   * lws_set_socks() - Setup socks to lws_context.
   * \param vhost:	pointer to struct lws_vhost you want set socks for
-  * \param socks: pointer to c string containing socks in format address:port
-diff --git a/lib/core-net/private-lib-core-net.h b/lib/core-net/private-lib-core-net.h
---- a/lib/core-net/private-lib-core-net.h
-+++ b/lib/core-net/private-lib-core-net.h
-@@ -484,6 +484,7 @@
- struct lws_vhost {
- #if defined(LWS_WITH_CLIENT) && defined(LWS_CLIENT_HTTP_PROXYING)
- 	char proxy_basic_auth_token[128];
-+	char *proxy_connect_headers; /* CLODE (lws-proxy-connect): lws_set_proxy_connect_headers */
- #endif
- #if LWS_MAX_SMP > 1
- 	struct lws_mutex_refcount		mr;
 diff --git a/lib/core-net/client/client.c b/lib/core-net/client/client.c
+index 3932ccb86..50f823fd1 100644
 --- a/lib/core-net/client/client.c
 +++ b/lib/core-net/client/client.c
-@@ -26,7 +26,27 @@
+@@ -26,6 +26,26 @@
  
  #if defined(LWS_CLIENT_HTTP_PROXYING)
  
 +/* CLODE (lws-proxy-connect): see libwebsockets/lws-context-vhost.h */
- int
++int
 +lws_set_proxy_connect_headers(struct lws_vhost *vhost, const char *headers)
 +{
 +	char *copy = NULL;
@@ -59,11 +51,10 @@ diff --git a/lib/core-net/client/client.c b/lib/core-net/client/client.c
 +	return 0;
 +}
 +
-+int
+ int
  lws_set_proxy(struct lws_vhost *vhost, const char *proxy)
  {
- 	char authstring[96];
-@@ -97,6 +117,9 @@
+@@ -97,6 +117,9 @@ lws_set_proxy(struct lws_vhost *vhost, const char *proxy)
  			return -1;
  		}
  		*ncp++ = '\0';
@@ -74,12 +65,13 @@ diff --git a/lib/core-net/client/client.c b/lib/core-net/client/client.c
  #endif
  
 diff --git a/lib/core-net/client/connect.c b/lib/core-net/client/connect.c
+index 2490b25ec..0b660820a 100644
 --- a/lib/core-net/client/connect.c
 +++ b/lib/core-net/client/connect.c
-@@ -116,7 +116,9 @@
+@@ -115,7 +115,9 @@ lws_client_stash_create(struct lws *wsi, const char **cisin)
  		if (cisin[n]) {
  			size_t mm;
- 			wsi->stash->cis[n] = pc;
+ 			new_stash->cis[n] = pc;
 -			if (n == CIS_PATH && cisin[n][0] != '/')
 +			/* CLODE (lws-proxy-connect): an absolute-form target ("http://host/path", a request to a forward
 +			 * proxy, RFC 9112 3.2.2) is sent as it is, not slashed */
@@ -88,9 +80,10 @@ diff --git a/lib/core-net/client/connect.c b/lib/core-net/client/connect.c
  			mm = strlen(cisin[n]) + 1;
  			memcpy(pc, cisin[n], mm);
 diff --git a/lib/core-net/client/connect4.c b/lib/core-net/client/connect4.c
+index 1a14af5e3..441558911 100644
 --- a/lib/core-net/client/connect4.c
 +++ b/lib/core-net/client/connect4.c
-@@ -66,18 +66,37 @@
+@@ -66,18 +66,37 @@ lws_client_connect_4_established(struct lws *wsi, struct lws *wsi_piggyback,
  
  		lwsl_wsi_info(wsi, "going via proxy");
  
@@ -104,18 +97,15 @@ diff --git a/lib/core-net/client/connect4.c b/lib/core-net/client/connect4.c
 +		 * default lines when it has one. */
 +		{
 +			int v6 = !!strchr(cpa, ':');
- 
--#if defined(LWS_WITH_HTTP_BASIC_AUTH)
--		if (wsi->a.vhost->proxy_basic_auth_token[0])
--			plen += lws_snprintf((char *)pt->serv_buf + plen, 256,
--					"Proxy-authorization: basic %s\x0d\x0a",
--					wsi->a.vhost->proxy_basic_auth_token);
++
 +			plen = lws_snprintf((char *)pt->serv_buf, 512,
 +				"CONNECT %s%s%s:%u HTTP/1.1\x0d\x0a"
 +				"Host: %s%s%s:%u\x0d\x0a", v6 ? "[" : "", cpa, v6 ? "]" : "",
 +				wsi->ocport, v6 ? "[" : "", cpa, v6 ? "]" : "", wsi->ocport);
 +		}
-+
+ 
+-#if defined(LWS_WITH_HTTP_BASIC_AUTH)
+-		if (wsi->a.vhost->proxy_basic_auth_token[0])
 +		if (wsi->a.vhost->proxy_connect_headers) {
 +			size_t hl = strlen(wsi->a.vhost->proxy_connect_headers);
 +
@@ -126,7 +116,9 @@ diff --git a/lib/core-net/client/connect4.c b/lib/core-net/client/connect4.c
 +			memcpy((char *)pt->serv_buf + plen, wsi->a.vhost->proxy_connect_headers, hl);
 +			plen += (int)hl;
 +		} else {
-+			plen += lws_snprintf((char *)pt->serv_buf + plen, 256,
+ 			plen += lws_snprintf((char *)pt->serv_buf + plen, 256,
+-					"Proxy-authorization: basic %s\x0d\x0a",
+-					wsi->a.vhost->proxy_basic_auth_token);
 +					"User-agent: lws\x0d\x0a");
 +#if defined(LWS_WITH_HTTP_BASIC_AUTH)
 +			if (wsi->a.vhost->proxy_basic_auth_token[0])
@@ -138,24 +130,38 @@ diff --git a/lib/core-net/client/connect4.c b/lib/core-net/client/connect4.c
  
  		plen += lws_snprintf((char *)pt->serv_buf + plen, 5,
  					"\x0d\x0a");
+diff --git a/lib/core-net/private-lib-core-net.h b/lib/core-net/private-lib-core-net.h
+index 9329b66ff..05477e4fd 100644
+--- a/lib/core-net/private-lib-core-net.h
++++ b/lib/core-net/private-lib-core-net.h
+@@ -537,6 +537,7 @@ lws_latency_cb_end(struct lws_context_per_thread *pt, const char *pn);
+ struct lws_vhost {
+ #if defined(LWS_WITH_CLIENT) && defined(LWS_CLIENT_HTTP_PROXYING)
+ 	char proxy_basic_auth_token[128];
++	char *proxy_connect_headers; /* CLODE (lws-proxy-connect): lws_set_proxy_connect_headers */
+ #endif
+ #if LWS_MAX_SMP > 1
+ 	struct lws_mutex_refcount		mr;
 diff --git a/lib/core-net/vhost.c b/lib/core-net/vhost.c
+index f61bbda18..5c757f695 100644
 --- a/lib/core-net/vhost.c
 +++ b/lib/core-net/vhost.c
-@@ -1792,6 +1792,10 @@
- #ifdef LWS_WITH_ACCESS_LOG
- 	if (vh->log_fd != (int)LWS_INVALID_FILE)
+@@ -1817,6 +1817,10 @@ __lws_vhost_destroy2(struct lws_vhost *vh)
  		close(vh->log_fd);
-+#endif
-+
-+#if defined(LWS_WITH_CLIENT) && defined(LWS_CLIENT_HTTP_PROXYING)
-+	lws_free_set_NULL(vh->proxy_connect_headers); /* CLODE (lws-proxy-connect) */
  #endif
  
++#if defined(LWS_WITH_CLIENT) && defined(LWS_CLIENT_HTTP_PROXYING)
++	lws_free_set_NULL(vh->proxy_connect_headers); /* CLODE (lws-proxy-connect) */
++#endif
++
  #if defined (LWS_WITH_TLS)
+ 	lws_free_set_NULL(vh->tls.cfg_alloc_cert_path);
+ 	lws_free_set_NULL(vh->tls.cfg_ssl_cipher_list);
 diff --git a/lib/roles/http/client/client-http.c b/lib/roles/http/client/client-http.c
+index 12711348a..d33a286ff 100644
 --- a/lib/roles/http/client/client-http.c
 +++ b/lib/roles/http/client/client-http.c
-@@ -125,7 +125,6 @@
+@@ -125,7 +125,6 @@ lws_http_client_socket_service(struct lws *wsi, struct lws_pollfd *pollfd)
  
  		/* sanity check what we were sent... */
  
@@ -163,7 +169,7 @@ diff --git a/lib/roles/http/client/client-http.c b/lib/roles/http/client/client-
  		if (n < 13 || strncmp(sb, "HTTP/1.", 7) ||
  			      (sb[7] != '0' && sb[7] != '1') || sb[8] != ' ') {
  			/* lwsl_hexdump_notice(sb, n); */
-@@ -134,12 +133,26 @@
+@@ -134,12 +133,26 @@ lws_http_client_socket_service(struct lws *wsi, struct lws_pollfd *pollfd)
  		}
  
  		/* it's h1 alright... what's his logical response code? */
@@ -172,7 +178,7 @@ diff --git a/lib/roles/http/client/client-http.c b/lib/roles/http/client/client-
 -			lws_snprintf(sb, 20, "http_proxy -> %u",
 -				     (unsigned int)n);
 -			cce = sb;
--			goto bail3;
+-			goto bail3_l;
 +		{
 +			int code = atoi(&sb[9]);
 +
@@ -191,7 +197,7 @@ diff --git a/lib/roles/http/client/client-http.c b/lib/roles/http/client/client-
 +				line[i] = '\0';
 +				lws_snprintf(sb, 160, "http_proxy -> %s", line);
 +				cce = sb;
-+				goto bail3;
++				goto bail3_l;
 +			}
  		}
  

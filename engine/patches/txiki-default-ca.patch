@@ -16,116 +16,15 @@
 # libexec/node-shim/modules/tls.cjs answers setDefaultCACertificates with it; scripts/engine-api-floor.cjs holds it.
 # private.h, mod_tls.c, lws-utils.c, vm.c; generated against the fully patched tree, so LAST.
 #
-diff --git a/src/private.h b/src/private.h
---- a/src/private.h
-+++ b/src/private.h
-@@ -101,6 +101,12 @@
-         unsigned int ca_bundle_len;
-         uv_async_t keepalive;
-         int active_conns;
-+        /* CLODE (default-ca): ca_gen counts __tjs_set_default_ca calls, vh_gen the CA set the client vhosts were made
-+         * with; tjs__lws_select_vhost makes new ones when they differ. proxy_cfgs: the proxy settings parsed at init,
-+         * kept so the new vhosts get the same ones. */
-+        unsigned int ca_gen;
-+        unsigned int vh_gen;
-+        void *proxy_cfgs;
-     } lws;
-     struct {
-         TJSTimer *timers;
-@@ -110,6 +116,7 @@
-         bool initialized;
-         mbedtls_x509_crt cacert;
-         char *ca_bundle_path;
-+        struct TJSDefaultCa *default_ca; /* CLODE (default-ca): the replacement set, newest first; NULL: cacert */
-     } tls;
-     struct {
-         JSValue promise_event_ctor;
-@@ -146,6 +153,8 @@
- void tjs__mod_streams_init(JSContext *ctx, JSValue ns);
- void tjs__mod_tls_init(JSContext *ctx, JSValue ns);
- void tjs__mod_tls_cleanup(TJSRuntime *qrt);
-+int tjs__tls_set_default_ca(TJSRuntime *qrt, const char *pem, size_t len, char *why, size_t why_len);
-+void tjs__lws_set_default_ca(TJSRuntime *qrt, uint8_t *pem, unsigned int len);
- void tjs__mod_sys_init(JSContext *ctx, JSValue ns);
- void tjs__mod_text_coding_init(JSContext *ctx, JSValue ns);
- void tjs__mod_timers_init(JSContext *ctx, JSValue ns);
-diff --git a/src/mod_tls.c b/src/mod_tls.c
---- a/src/mod_tls.c
-+++ b/src/mod_tls.c
-@@ -185,6 +185,42 @@
- static void maybe_invoke_tls_callback(TJSTlsStream *s, int callback, int argc, JSValue *argv);
- 
- /* ---- Shared TLS context init ---- */
-+
-+/* CLODE (default-ca): a CA set that REPLACES the default trust of every tjs.connect('tls') made from now on without a
-+ * `ca` of its own (node's tls.setDefaultCACertificates). Each set is its own chain, kept until the runtime ends: a
-+ * connection configured with an earlier one still points at it. */
-+struct TJSDefaultCa {
-+    mbedtls_x509_crt crt;
-+    struct TJSDefaultCa *next;
-+};
-+
-+int tjs__tls_set_default_ca(TJSRuntime *qrt, const char *pem, size_t len, char *why, size_t why_len) {
-+    struct TJSDefaultCa *d = tjs__mallocz(sizeof(*d));
-+    if (!d) {
-+        snprintf(why, why_len, "out of memory");
-+        return -1;
-+    }
-+    mbedtls_x509_crt_init(&d->crt);
-+    /* len + 1: mbedtls reads PEM only when the NUL is counted (the caller's string is NUL-terminated). */
-+    int r = mbedtls_x509_crt_parse(&d->crt, (const unsigned char *) pem, len + 1);
-+    if (r != 0 || d->crt.raw.len == 0) {
-+        if (r < 0) {
-+            char err[120];
-+            mbedtls_strerror(r, err, sizeof(err));
-+            snprintf(why, why_len, "mbedtls -0x%04x: %s", (unsigned int) -r, err);
-+        } else if (r > 0) {
-+            snprintf(why, why_len, "%d certificate(s) failed to parse", r);
-+        } else {
-+            snprintf(why, why_len, "no certificate in it");
-+        }
-+        mbedtls_x509_crt_free(&d->crt);
-+        tjs__free(d);
-+        return -1;
-+    }
-+    d->next = qrt->tls.default_ca;
-+    qrt->tls.default_ca = d;
-+    return 0;
-+}
- 
- static int tjs_tls_ctx_init(JSContext *ctx) {
-     TJSRuntime *qrt = TJS_GetRuntime(ctx);
-@@ -1072,8 +1108,8 @@
-             mbedtls_ssl_conf_ca_chain(&s->conf, &s->cacert, NULL);
-         }
-     } else {
--        /* Use shared default CA */
--        mbedtls_ssl_conf_ca_chain(&s->conf, &qrt->tls.cacert, NULL);
-+        /* Use shared default CA (CLODE default-ca: the replacement set, when one was given) */
-+        mbedtls_ssl_conf_ca_chain(&s->conf, qrt->tls.default_ca ? &qrt->tls.default_ca->crt : &qrt->tls.cacert, NULL);
-     }
-     JS_FreeValue(ctx, ca_val);
- 
-@@ -1390,4 +1426,10 @@
-     }
-     tjs__free(qrt->tls.ca_bundle_path);
-     qrt->tls.ca_bundle_path = NULL;
-+    while (qrt->tls.default_ca) {
-+        struct TJSDefaultCa *next = qrt->tls.default_ca->next;
-+        mbedtls_x509_crt_free(&qrt->tls.default_ca->crt);
-+        tjs__free(qrt->tls.default_ca);
-+        qrt->tls.default_ca = next;
-+    }
- }
+# REBASED 2026-12-14 onto txiki.js v26.11.0: lws context is now lazily (re)created (keepalive moved to tjs__lws_keepalive_init; teardown is tjs__lws_teardown in vm.c, re-runnable), so proxy_cfgs is freed there; private.h lws struct grew log_cx
 diff --git a/src/lws-utils.c b/src/lws-utils.c
+index 4687d95..9398440 100644
 --- a/src/lws-utils.c
 +++ b/src/lws-utils.c
-@@ -403,6 +403,50 @@
-     }
- 
+@@ -479,6 +479,50 @@ static struct lws_vhost *tjs__create_client_vhost(TJSRuntime *qrt, const char *n
      return lws_create_vhost(qrt->lws.ctx, &vinfo);
-+}
-+
+ }
+ 
 +/* CLODE (default-ca): the proxy settings the client vhosts are made with, parsed once at init. */
 +typedef struct {
 +    TJSProxyConfig http, https;
@@ -168,10 +67,12 @@ diff --git a/src/lws-utils.c b/src/lws-utils.c
 +    qrt->lws.ca_bundle_data = pem;
 +    qrt->lws.ca_bundle_len = len;
 +    qrt->lws.ca_gen++;
- }
- 
++}
++
  static void tjs__lws_init(TJSRuntime *qrt) {
-@@ -426,38 +470,27 @@
+     struct lws_context_creation_info info;
+     memset(&info, 0, sizeof(info));
+@@ -501,38 +545,27 @@ static void tjs__lws_init(TJSRuntime *qrt) {
  
      qrt->lws.ctx = lws_create_context(&info);
  
@@ -218,10 +119,10 @@ diff --git a/src/lws-utils.c b/src/lws-utils.c
 -        }
 -    }
 +    tjs__lws_create_vhosts(qrt);
+ }
  
-     /* Keepalive handle: stays unrefed when idle so the loop can exit,
-      * gets refed while client connections are in flight to prevent
-@@ -536,6 +569,11 @@
+ void tjs__lws_keepalive_init(TJSRuntime *qrt) {
+@@ -616,6 +649,11 @@ struct lws_vhost *tjs__lws_select_vhost(JSContext *ctx, const char *scheme, cons
      TJSRuntime *qrt = TJS_GetRuntime(ctx);
      CHECK_NOT_NULL(qrt);
  
@@ -233,10 +134,114 @@ diff --git a/src/lws-utils.c b/src/lws-utils.c
      /* Check no_proxy list. */
      if (qrt->lws.no_proxy_wildcard) {
          return qrt->lws.vh_direct;
+diff --git a/src/mod_tls.c b/src/mod_tls.c
+index c39a957..af49d80 100644
+--- a/src/mod_tls.c
++++ b/src/mod_tls.c
+@@ -200,6 +200,42 @@ static void maybe_invoke_tls_callback(TJSTlsStream *s, int callback, int argc, J
+ 
+ /* ---- Shared TLS context init ---- */
+ 
++/* CLODE (default-ca): a CA set that REPLACES the default trust of every tjs.connect('tls') made from now on without a
++ * `ca` of its own (node's tls.setDefaultCACertificates). Each set is its own chain, kept until the runtime ends: a
++ * connection configured with an earlier one still points at it. */
++struct TJSDefaultCa {
++    mbedtls_x509_crt crt;
++    struct TJSDefaultCa *next;
++};
++
++int tjs__tls_set_default_ca(TJSRuntime *qrt, const char *pem, size_t len, char *why, size_t why_len) {
++    struct TJSDefaultCa *d = tjs__mallocz(sizeof(*d));
++    if (!d) {
++        snprintf(why, why_len, "out of memory");
++        return -1;
++    }
++    mbedtls_x509_crt_init(&d->crt);
++    /* len + 1: mbedtls reads PEM only when the NUL is counted (the caller's string is NUL-terminated). */
++    int r = mbedtls_x509_crt_parse(&d->crt, (const unsigned char *) pem, len + 1);
++    if (r != 0 || d->crt.raw.len == 0) {
++        if (r < 0) {
++            char err[120];
++            mbedtls_strerror(r, err, sizeof(err));
++            snprintf(why, why_len, "mbedtls -0x%04x: %s", (unsigned int) -r, err);
++        } else if (r > 0) {
++            snprintf(why, why_len, "%d certificate(s) failed to parse", r);
++        } else {
++            snprintf(why, why_len, "no certificate in it");
++        }
++        mbedtls_x509_crt_free(&d->crt);
++        tjs__free(d);
++        return -1;
++    }
++    d->next = qrt->tls.default_ca;
++    qrt->tls.default_ca = d;
++    return 0;
++}
++
+ static int tjs_tls_ctx_init(JSContext *ctx) {
+     TJSRuntime *qrt = TJS_GetRuntime(ctx);
+     if (qrt->tls.initialized) {
+@@ -1287,8 +1323,8 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
+             mbedtls_ssl_conf_ca_chain(&s->conf, &s->cacert, NULL);
+         }
+     } else {
+-        /* Use shared default CA */
+-        mbedtls_ssl_conf_ca_chain(&s->conf, &qrt->tls.cacert, NULL);
++        /* Use shared default CA (CLODE default-ca: the replacement set, when one was given) */
++        mbedtls_ssl_conf_ca_chain(&s->conf, qrt->tls.default_ca ? &qrt->tls.default_ca->crt : &qrt->tls.cacert, NULL);
+     }
+     JS_FreeValue(ctx, ca_val);
+ 
+@@ -1608,4 +1644,10 @@ void tjs__mod_tls_cleanup(TJSRuntime *qrt) {
+     }
+     tjs__free(qrt->tls.ca_bundle_path);
+     qrt->tls.ca_bundle_path = NULL;
++    while (qrt->tls.default_ca) {
++        struct TJSDefaultCa *next = qrt->tls.default_ca->next;
++        mbedtls_x509_crt_free(&qrt->tls.default_ca->crt);
++        tjs__free(qrt->tls.default_ca);
++        qrt->tls.default_ca = next;
++    }
+ }
+diff --git a/src/private.h b/src/private.h
+index 9a1b0c9..6d21877 100644
+--- a/src/private.h
++++ b/src/private.h
+@@ -171,6 +171,12 @@ struct TJSRuntime {
+         unsigned int ca_bundle_len;
+         uv_async_t keepalive;
+         int active_conns;
++        /* CLODE (default-ca): ca_gen counts __tjs_set_default_ca calls, vh_gen the CA set the client vhosts were made
++         * with; tjs__lws_select_vhost makes new ones when they differ. proxy_cfgs: the proxy settings parsed at init,
++         * kept so the new vhosts get the same ones. */
++        unsigned int ca_gen;
++        unsigned int vh_gen;
++        void *proxy_cfgs;
+         /* Every lws context, vhost and wsi of this runtime binds to it. lws
+          * refcounts its log context without a lock (LWS_MAX_SMP == 1), so
+          * runtimes on different threads must not share lws's global one. It
+@@ -185,6 +191,7 @@ struct TJSRuntime {
+         bool initialized;
+         mbedtls_x509_crt cacert;
+         char *ca_bundle_path;
++        struct TJSDefaultCa *default_ca; /* CLODE (default-ca): the replacement set, newest first; NULL: cacert */
+     } tls;
+     struct {
+         JSValue promise_event_ctor;
+@@ -274,6 +281,8 @@ void tjs__mod_sqlite3_init(JSContext *ctx, JSValue ns);
+ void tjs__mod_streams_init(JSContext *ctx, JSValue ns);
+ void tjs__mod_tls_init(JSContext *ctx, JSValue ns);
+ void tjs__mod_tls_cleanup(TJSRuntime *qrt);
++int tjs__tls_set_default_ca(TJSRuntime *qrt, const char *pem, size_t len, char *why, size_t why_len);
++void tjs__lws_set_default_ca(TJSRuntime *qrt, uint8_t *pem, unsigned int len);
+ void tjs__mod_sys_init(JSContext *ctx, JSValue ns);
+ void tjs__mod_text_coding_init(JSContext *ctx, JSValue ns);
+ void tjs__mod_timers_init(JSContext *ctx, JSValue ns);
 diff --git a/src/vm.c b/src/vm.c
+index f3eb012..d941815 100644
 --- a/src/vm.c
 +++ b/src/vm.c
-@@ -216,6 +216,44 @@
+@@ -222,6 +222,44 @@ static JSValue tjs__set_ca_bundle_path_global(JSContext *ctx, JSValue this_val,
      return JS_UNDEFINED;
  }
  
@@ -281,24 +286,24 @@ diff --git a/src/vm.c b/src/vm.c
  static JSValue tjs__x509_parse_error_global(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
      size_t len;
      const char *pem = JS_ToCStringLen(ctx, &len, argv[0]);
-@@ -452,6 +490,11 @@
-                                   global,
+@@ -431,6 +469,11 @@ static void tjs__bootstrap_core(JSContext *ctx, JSValue ns) {
                                    "__tjs_x509_parse_error",
                                    JS_NewCFunction(ctx, tjs__x509_parse_error_global, "__tjs_x509_parse_error", 1),
-+                                  JS_PROP_C_W_E);
+                                   JS_PROP_C_W_E);
 +        JS_DefinePropertyValueStr(ctx,
 +                                  global,
 +                                  "__tjs_set_default_ca",
 +                                  JS_NewCFunction(ctx, tjs__set_default_ca_global, "__tjs_set_default_ca", 1),
-                                   JS_PROP_C_W_E);
++                                  JS_PROP_C_W_E);
          JS_DefinePropertyValueStr(ctx,
                                    global,
-@@ -728,6 +771,8 @@
+                                   "__tjs_uname",
+@@ -854,6 +897,8 @@ static void tjs__lws_teardown(TJSRuntime *qrt) {
      qrt->lws.ca_bundle_path = NULL;
      js_free(qrt->ctx, qrt->lws.ca_bundle_data);
      qrt->lws.ca_bundle_data = NULL;
 +    tjs__free(qrt->lws.proxy_cfgs); /* CLODE (default-ca) */
 +    qrt->lws.proxy_cfgs = NULL;
+ }
  
-     /* Destroy shared TLS context. */
-     tjs__mod_tls_cleanup(qrt);
+ /* Repeat the teardown steps of TJS_FreeRuntime, in the same order, for

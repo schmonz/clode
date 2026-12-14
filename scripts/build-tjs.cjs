@@ -740,26 +740,22 @@ function fixupLibuvBsdForkSpawn(dir) {
   // Forcing posix_spawn_works=0 selects the fork/exec fallback — the
   // battle-tested path upstream libuv uses everywhere off-macOS. The deeper
   // whys are report candidates for the libuv fork.
+  // txiki.js v26.11.0's libuv (1.53) sends OpenBSD to fork/exec itself (libuv#5240: its posix_spawn returns 0 for a
+  // path that does not exist), so the guard here is DragonFly and Haiku only, inside upstream's non-OpenBSD branch.
   const f = path.join(dir, 'deps/libuv/src/unix/process.c');
   const src = fs.readFileSync(f, 'utf8');
-  const guard = '#if defined(__OpenBSD__) || defined(__DragonFly__) || defined(__HAIKU__)\n  /* OpenBSD/DragonFly/Haiku: the posix_spawn route fails (child-side bare\n   * 127 / parent-side EINVAL x2); use the fork/exec fallback path. */\n  posix_spawn_works = 0;\n#elif !defined(__linux__)\n  posix_spawn_works = 1;';
-  if (src.includes('defined(__OpenBSD__) || defined(__DragonFly__) || defined(__HAIKU__)')) {
+  const marker = '#if defined(__DragonFly__) || defined(__HAIKU__)';
+  if (src.includes(marker)) {
     console.log('fixup libuv-bsd-fork-spawn: already applied');
     return;
   }
-  // Upgrade path: an earlier run wrote the OpenBSD-only guard.
-  const v1 = '#if defined(__OpenBSD__)\n  /* OpenBSD: posix_spawn route fails child-side (bare exit 127); use the\n   * fork/exec fallback path. */\n  posix_spawn_works = 0;\n#elif !defined(__linux__)\n  posix_spawn_works = 1;';
-  const v2 = '#if defined(__OpenBSD__) || defined(__DragonFly__)\n  /* OpenBSD/DragonFly: the posix_spawn route fails (child-side bare 127 /\n   * parent-side EINVAL); use the fork/exec fallback path. */\n  posix_spawn_works = 0;\n#elif !defined(__linux__)\n  posix_spawn_works = 1;';
-  const anchor = '#if !defined(__linux__)\n  posix_spawn_works = 1;';
-  if (src.includes(v2)) {
-    fs.writeFileSync(f, src.replace(v2, guard));
-  } else if (src.includes(v1)) {
-    fs.writeFileSync(f, src.replace(v1, guard));
-  } else if (src.includes(anchor)) {
-    fs.writeFileSync(f, src.replace(anchor, guard));
-  } else {
+  const anchor = '#if !defined(__linux__) && !defined(_AIX) && !defined(__PASE__)\n  posix_spawn_works = 1;';
+  const guard = `${marker}\n  /* DragonFly/Haiku: the posix_spawn route fails (parent-side EINVAL x2); use the fork/exec fallback path. */\n`
+    + '  posix_spawn_works = 0;\n#elif !defined(__linux__) && !defined(_AIX) && !defined(__PASE__)\n  posix_spawn_works = 1;';
+  if (!src.includes(anchor)) {
     throw new Error('fixup libuv-bsd-fork-spawn: anchor not found (libuv changed under the pin — re-derive the fixup)');
   }
+  fs.writeFileSync(f, src.replace(anchor, guard));
   console.log('fixup libuv-bsd-fork-spawn: applied');
 }
 
@@ -956,8 +952,8 @@ function fixupLibuvHaikuStdioPipe(dir) {
     + '\n'
     + '      if (ret == 0)\n'
     + '        for (i = 0; i < 2; i++) {\n'
-    + '          setsockopt(fds[i], SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));\n'
-    + '          setsockopt(fds[i], SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));\n'
+    + '          uv__process_stdio_bufsize(fds[i], SO_RCVBUF, size);\n'
+    + '          uv__process_stdio_bufsize(fds[i], SO_SNDBUF, size);\n'
     + '        }';
   if (!src.includes(anchor)) {
     throw new Error('fixup libuv-haiku-stdio-pipe: anchor not found (libuv changed under the pin — re-derive the fixup)');
@@ -977,8 +973,8 @@ function fixupLibuvHaikuStdioPipe(dir) {
     + '        ret = uv_socketpair(SOCK_STREAM, 0, fds, 0, 0);\n'
     + '        if (ret == 0)\n'
     + '          for (i = 0; i < 2; i++) {\n'
-    + '            setsockopt(fds[i], SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));\n'
-    + '            setsockopt(fds[i], SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));\n'
+    + '            uv__process_stdio_bufsize(fds[i], SO_RCVBUF, size);\n'
+    + '            uv__process_stdio_bufsize(fds[i], SO_SNDBUF, size);\n'
     + '          }\n'
     + '      }\n'
     + '#else\n'

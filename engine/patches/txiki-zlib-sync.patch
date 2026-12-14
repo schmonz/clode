@@ -11,13 +11,13 @@
 # frame itself, with op 'crc32'. mod_miniz.c only (no other patch touches it); order-independent.
 #
 diff --git a/src/mod_miniz.c b/src/mod_miniz.c
+index 88718f7..b483bad 100644
 --- a/src/mod_miniz.c
 +++ b/src/mod_miniz.c
-@@ -737,11 +737,168 @@
- 
+@@ -734,9 +734,165 @@ static JSValue tjs_zip_extract(JSContext *ctx, JSValue this_val, int argc, JSVal
      return result;
  }
-+
+ 
 +/* CLODE: __tjs_zlib_sync(op, data, a, b) -- miniz, one-shot and SYNCHRONOUS, where node-shim can reach it. node's
 + * zlib.gzipSync/deflateSync/deflateRawSync and their inflating siblings return before the call does; the engine's
 + * only door to miniz was CompressionStream, whose answer is a promise, so node-shim's *Sync functions threw "not
@@ -61,7 +61,6 @@ diff --git a/src/mod_miniz.c b/src/mod_miniz.c
 +        }
 +        return JS_NewUint32(ctx, (uint32_t) mz_crc32((mz_ulong) crc, in_data, in_size));
 +    }
- 
 +    int32_t window_bits = MZ_DEFAULT_WINDOW_BITS;
 +    if (argc > 2 && JS_ToInt32(ctx, &window_bits, argv[2])) {
 +        return JS_EXCEPTION;
@@ -167,7 +166,6 @@ diff --git a/src/mod_miniz.c b/src/mod_miniz.c
 +}
 +
  void tjs__mod_miniz_init(JSContext *ctx, JSValue ns) {
-     JSRuntime *rt = JS_GetRuntime(ctx);
      JSValue proto, obj;
  
 +    /* CLODE: the synchronous one-shot, on the global object (see tjs__zlib_sync_global). */
@@ -180,5 +178,5 @@ diff --git a/src/mod_miniz.c b/src/mod_miniz.c
 +    JS_FreeValue(ctx, global);
 +
      /* Compressor class. */
-     JS_NewClassID(rt, &tjs_compressor_class_id);
-     JS_NewClass(rt, tjs_compressor_class_id, &tjs_compressor_class);
+     CHECK_EQ(tjs__class_register(ctx, TJS_CLASS_COMPRESSOR, &tjs_compressor_class), 0);
+     proto = JS_NewObject(ctx);

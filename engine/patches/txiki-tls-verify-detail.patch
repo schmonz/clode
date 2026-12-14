@@ -18,18 +18,19 @@
 # for, silently. Same function, the own-cert block.
 #
 diff --git a/src/mod_tls.c b/src/mod_tls.c
+index fa7f7c1..c39a957 100644
 --- a/src/mod_tls.c
 +++ b/src/mod_tls.c
-@@ -124,6 +124,8 @@
+@@ -133,6 +133,8 @@ enum {
      TLS_CB_MAX,
  };
  
 +#define TJS_TLS_VFY_MAX_DEPTH 16
 +
  typedef struct TJSTlsStream {
-     JSContext *ctx;
-     int closed;
-@@ -159,6 +161,13 @@
+     TJSHandlePin pin;  /* keep the JS object alive while the handle is active */
+     TJSReqPin req_pin; /* ... and while write / shutdown requests are in flight */
+@@ -175,6 +177,13 @@ typedef struct TJSTlsStream {
  
      /* Fixed read buffer — encrypted data is always copied into bio_in */
      uint8_t read_buf[65536];
@@ -42,13 +43,11 @@ diff --git a/src/mod_tls.c b/src/mod_tls.c
 +    bool vfy_self_issued[TJS_TLS_VFY_MAX_DEPTH];
  } TJSTlsStream;
  
- static JSClassID tjs_tls_class_id;
-@@ -432,13 +441,50 @@
- 
-     maybe_invoke_tls_callback(server, TLS_CB_CONNECTION, 2, args);
+ static TJSTlsStream *tjs_tls_get(JSContext *ctx, JSValue obj) {
+@@ -616,11 +625,48 @@ static void tjs_tls_complete_accept(TJSTlsStream *client, JSValue error) {
      JS_FreeValue(ctx, server_ref);
-+}
-+
+ }
+ 
 +/* CLODE: the handshake error says WHY, as node's does. It was mbedtls's one-line text ("X509 - Certificate verification
 + * failed, e.g. CRL, CA or signature check failed") for every cause, so the node-shim could not tell an untrusted
 + * issuer from a name mismatch from an expired certificate, and every one reached the caller as ECONNFAILED where node
@@ -72,8 +71,8 @@ diff --git a/src/mod_tls.c b/src/mod_tls.c
 +        }
 +    }
 +    return 0; /* record only: the verdict stays mbedtls's */
- }
- 
++}
++
  static JSValue tjs_tls_handshake_error(TJSTlsStream *s, int ret) {
      char errbuf[128];
      mbedtls_strerror(ret, errbuf, sizeof(errbuf));
@@ -96,7 +95,7 @@ diff --git a/src/mod_tls.c b/src/mod_tls.c
      return err;
  }
  
-@@ -1040,14 +1086,29 @@
+@@ -1255,14 +1301,29 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
          const char *key_pem = JS_ToCStringLen(ctx, &key_len, key_val);
  
          if (cert_pem && key_pem) {
@@ -134,7 +133,7 @@ diff --git a/src/mod_tls.c b/src/mod_tls.c
              mbedtls_ssl_conf_own_cert(&s->conf, &s->own_cert, &s->own_key);
  
              /* Cache PEM for server so accepted connections can re-parse directly. */
-@@ -1071,6 +1132,9 @@
+@@ -1286,6 +1347,9 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
      bool verify = JS_IsBool(verify_val) ? JS_ToBool(ctx, verify_val) : verify_default;
      JS_FreeValue(ctx, verify_val);
      mbedtls_ssl_conf_authmode(&s->conf, verify ? MBEDTLS_SSL_VERIFY_REQUIRED : MBEDTLS_SSL_VERIFY_NONE);

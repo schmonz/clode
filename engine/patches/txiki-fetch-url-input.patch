@@ -1,9 +1,9 @@
 diff --git a/src/js/polyfills/fetch/fetch.js b/src/js/polyfills/fetch/fetch.js
-index 6cb41c7..25f9aea 100644
+index 249d9e1..f211690 100644
 --- a/src/js/polyfills/fetch/fetch.js
 +++ b/src/js/polyfills/fetch/fetch.js
-@@ -65,7 +65,21 @@ function fetchDataURI(url) {
- const activeClients = new Set();
+@@ -274,7 +274,21 @@ function sendRequest(request, init, opts) {
+ }
  
  export function fetch(input, init) {
 -    const rawUrl = typeof input === 'string' ? input : input?.url;

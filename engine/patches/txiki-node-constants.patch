@@ -1,8 +1,8 @@
 diff --git a/src/signals.c b/src/signals.c
-index 5db61d5..c2b9836 100644
+index a4bbb2a..ccf5c26 100644
 --- a/src/signals.c
 +++ b/src/signals.c
-@@ -166,7 +166,829 @@ static const JSCFunctionListEntry tjs_signal_funcs[] = {
+@@ -164,7 +164,829 @@ static const JSCFunctionListEntry tjs_signal_funcs[] = {
      TJS_CFUNC_DEF("signal", 2, tjs_signal),
  };
  
@@ -829,6 +829,6 @@ index 5db61d5..c2b9836 100644
 +    JSValue clode_g = JS_GetGlobalObject(ctx);
 +    JS_DefinePropertyValueStr(ctx, clode_g, "__tjs_constants", clode_c, JS_PROP_C_W_E);
 +    JS_FreeValue(ctx, clode_g);
-     JSRuntime *rt = JS_GetRuntime(ctx);
- 
-     JS_NewClassID(rt, &tjs_signal_handler_class_id);
+     CHECK_EQ(tjs__class_register(ctx, TJS_CLASS_SIGNAL_HANDLER, &tjs_signal_handler_class), 0);
+     JSValue proto = JS_NewObject(ctx);
+     JS_SetPropertyFunctionList(ctx, proto, tjs_signal_handler_proto_funcs, countof(tjs_signal_handler_proto_funcs));

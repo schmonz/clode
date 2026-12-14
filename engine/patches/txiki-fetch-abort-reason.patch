@@ -1,41 +1,41 @@
+# REBASED 2026-12-14 onto txiki.js v26.11.0: fetch() was split upstream into fetch() + sendRequest(request, init, opts); the per-call abortReason closure became a module-level abortReason(request) used at the same five sites
 diff --git a/src/js/polyfills/fetch/fetch.js b/src/js/polyfills/fetch/fetch.js
-index 098e551..6cb41c7 100644
+index 5cedf53..249d9e1 100644
 --- a/src/js/polyfills/fetch/fetch.js
 +++ b/src/js/polyfills/fetch/fetch.js
-@@ -92,8 +92,17 @@ export function fetch(input, init) {
-     return new Promise(function(resolve, reject) {
-         const request = new Request(input, init);
+@@ -68,6 +68,17 @@ function fetchDataURI(url) {
+ // Keep strong references to active clients to prevent premature GC
+ const activeClients = new Set();
  
-+        // CLODE: the spec (and node) rejects an aborted fetch with the signal's
-+        // OWN reason, not a generic AbortError — that is how AbortSignal.timeout()
-+        // surfaces as TimeoutError, and how a custom controller.abort(reason)
-+        // reaches the caller at all. ws-stream.js in this same tree already does
-+        // `signal.reason ?? ...`; fetch.js hardcoded the fallback in all four
-+        // abort paths, flattening every reason to AbortError.
-+        const abortReason = () => (request.signal && request.signal.reason)
-+            || new DOMException('Aborted', 'AbortError');
++// CLODE: the spec (and node) rejects an aborted fetch with the signal's
++// OWN reason, not a generic AbortError — that is how AbortSignal.timeout()
++// surfaces as TimeoutError, and how a custom controller.abort(reason)
++// reaches the caller at all. ws-stream.js in this same tree already does
++// `signal.reason ?? ...`; fetch.js hardcoded the fallback in all four
++// abort paths, flattening every reason to AbortError.
++function abortReason(request) {
++    return (request.signal && request.signal.reason)
++        || new DOMException('Aborted', 'AbortError');
++}
 +
-         if (request.signal && request.signal.aborted) {
--            return reject(new DOMException('Aborted', 'AbortError'));
-+            return reject(abortReason());
-         }
- 
-         const client = new HttpClient();
-@@ -188,7 +197,7 @@ export function fetch(input, init) {
+ // Perform the HTTP request. Resolves with a Response once the response headers
+ // arrive.
+ function sendRequest(request, init, opts) {
+@@ -166,7 +177,7 @@ function sendRequest(request, init, opts) {
                      if (streamController) {
                          try {
                              streamController.error(isAbort
 -                                ? new DOMException('Aborted', 'AbortError')
-+                                ? abortReason()
++                                ? abortReason(request)
                                  : new TypeError(msg));
                          } catch (_e) { /* already errored/closed */ }
  
-@@ -197,14 +206,14 @@ export function fetch(input, init) {
+@@ -175,14 +186,14 @@ function sendRequest(request, init, opts) {
  
                      setTimeout(function() {
                          if (isAbort) {
 -                            reject(new DOMException('Aborted', 'AbortError'));
-+                            reject(abortReason());
++                            reject(abortReason(request));
                          } else {
                              reject(new TypeError(msg));
                          }
@@ -43,7 +43,16 @@ index 098e551..6cb41c7 100644
                  } else if (streamController) {
                      if (isAbort) {
 -                        streamController.error(new DOMException('Aborted', 'AbortError'));
-+                        streamController.error(abortReason());
++                        streamController.error(abortReason(request));
                      } else {
                          streamController.error(new TypeError(msg));
                      }
+@@ -297,7 +308,7 @@ export function fetch(input, init) {
+         }
+ 
+         if (request.signal && request.signal.aborted) {
+-            return reject(new DOMException('Aborted', 'AbortError'));
++            return reject(abortReason(request));
+         }
+ 
+         const streaming = request.bodySize === -1;

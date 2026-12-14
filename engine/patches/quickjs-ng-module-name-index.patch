@@ -33,10 +33,12 @@
 # NOT CHANGED. js_find_loaded_module_by_func_obj (build-tjs.cjs fixupQjsImportMetaByIdentity)
 # still walks the list, once per evaluation of import.meta: 0 samples in the same profile.
 # Present in the pinned quickjs-ng; not yet checked against its master: an upstream candidate.
+# REBASED 2026-12-14 onto txiki.js v26.11.0: quickjs-ng 0.17 added import attributes: js_find_loaded_module(ctx, name, attributes) now also compares attributes (js_module_attributes_equal), so the indexed lookup walks the name's chain and applies the same attribute test in registration order; JSModuleDef lost its leading JSRefCountHeader member
 diff --git a/quickjs.c b/quickjs.c
+index 1e85e7c..ffa1da3 100644
 --- a/quickjs.c
 +++ b/quickjs.c
-@@ -536,6 +536,13 @@
+@@ -616,6 +616,13 @@ struct JSContext {
      int interrupt_counter;
  
      struct list_head loaded_modules; /* list of JSModuleDef.link */
@@ -50,15 +52,15 @@ diff --git a/quickjs.c b/quickjs.c
  
      /* if NULL, RegExp compilation is not supported */
      JSValue (*compile_regexp)(JSContext *ctx, JSValueConst pattern,
-@@ -949,6 +956,7 @@
-     JSRefCountHeader header; /* must come first, 32-bit */
+@@ -1028,6 +1035,7 @@ typedef enum {
+ struct JSModuleDef {
      JSAtom module_name;
      struct list_head link;
 +    struct JSModuleDef *hash_next; /* clode: JSContext.module_hash chain */
  
      JSReqModuleEntry *req_module_entries;
      int req_module_entries_count;
-@@ -2723,6 +2731,9 @@
+@@ -3084,6 +3092,9 @@ void JS_FreeContext(JSContext *ctx)
  #endif
  
      js_free_modules(ctx, JS_FREE_MODULE_ALL);
@@ -68,11 +70,10 @@ diff --git a/quickjs.c b/quickjs.c
  
      JS_FreeValue(ctx, ctx->global_obj);
      JS_FreeValue(ctx, ctx->global_var_obj);
-@@ -29680,7 +29691,80 @@
- }
+@@ -30307,6 +30318,78 @@ fail:
  
  #endif // QJS_DISABLE_PARSER
-+
+ 
 +/* clode: the module-name index (JSContext.module_hash). Every JSModuleDef is in
 +   it exactly while it is on ctx->loaded_modules, and each chain keeps
 +   registration order, so js_find_loaded_module still answers the FIRST module
@@ -113,7 +114,6 @@ diff --git a/quickjs.c b/quickjs.c
 +    ctx->module_hash = tab;
 +    ctx->module_hash_size = new_size;
 +}
- 
 +/* m is already on ctx->loaded_modules (at its tail) */
 +static void js_module_hash_add(JSContext *ctx, JSModuleDef *m)
 +{
@@ -149,15 +149,15 @@ diff --git a/quickjs.c b/quickjs.c
  /* 'name' is freed */
  static JSModuleDef *js_new_module_def(JSContext *ctx, JSAtom name)
  {
-@@ -29701,6 +29785,7 @@
-     m->resolving_funcs[1] = JS_UNDEFINED;
+@@ -30328,6 +30411,7 @@ static JSModuleDef *js_new_module_def(JSContext *ctx, JSAtom name)
      m->private_value = JS_UNDEFINED;
+     m->attributes = JS_UNDEFINED;
      list_add_tail(&m->link, &ctx->loaded_modules);
 +    js_module_hash_add(ctx, m);
      return m;
  }
  
-@@ -29736,6 +29821,7 @@
+@@ -30364,6 +30448,7 @@ static void js_free_module_def(JSContext *ctx, JSModuleDef *m)
  {
      int i;
  
@@ -165,17 +165,24 @@ diff --git a/quickjs.c b/quickjs.c
      JS_FreeAtom(ctx, m->module_name);
  
      for(i = 0; i < m->req_module_entries_count; i++) {
-@@ -30038,6 +30124,16 @@
-     struct list_head *el;
+@@ -30751,6 +30836,23 @@ static JSModuleDef *js_find_loaded_module(JSContext *ctx, JSAtom name,
      JSModuleDef *m;
+     int eq;
  
 +    /* clode: through the name index, not a walk of every loaded module (a walk
-+       per import made loading N modules cost O(N^2)) */
++       per import made loading N modules cost O(N^2)). Each chain keeps
++       registration order, so the first record with this name AND equal
++       attributes is the one the walk below would answer. */
 +    if (ctx->module_hash) {
 +        for (m = ctx->module_hash[js_module_hash(name, ctx->module_hash_size)];
 +             m; m = m->hash_next) {
-+            if (m->module_name == name)
-+                return m;
++            if (m->module_name == name) {
++                eq = js_module_attributes_equal(ctx, m->attributes, attributes);
++                if (eq < 0)
++                    return NULL; /* exception */
++                if (eq)
++                    return m;
++            }
 +        }
 +        return NULL;
 +    }

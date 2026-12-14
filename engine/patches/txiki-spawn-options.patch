@@ -1,7 +1,8 @@
 diff --git a/src/mod_process.c b/src/mod_process.c
+index c2a22be..62fbe7e 100644
 --- a/src/mod_process.c
 +++ b/src/mod_process.c
-@@ -158,6 +158,7 @@
+@@ -167,6 +167,7 @@ static JSValue tjs_spawn(JSContext *ctx, JSValue this_val, int argc, JSValue *ar
  
      uv_process_options_t options;
      memset(&options, 0, sizeof(uv_process_options_t));
@@ -9,7 +10,7 @@ diff --git a/src/mod_process.c b/src/mod_process.c
  
      options.flags = UV_PROCESS_WINDOWS_FILE_PATH_EXACT_NAME;
  
-@@ -320,6 +321,48 @@
+@@ -329,6 +330,48 @@ static JSValue tjs_spawn(JSContext *ctx, JSValue this_val, int argc, JSValue *ar
          }
          JS_FreeValue(ctx, js_gid);
  
@@ -58,7 +59,7 @@ diff --git a/src/mod_process.c b/src/mod_process.c
          /* stdio */
          JSValue js_stdin = JS_GetPropertyStr(ctx, arg1, "stdin");
          if (!JS_IsException(js_stdin) && !JS_IsUndefined(js_stdin)) {
-@@ -466,6 +509,9 @@
+@@ -469,6 +512,9 @@ cleanup:
      if (options.cwd) {
          js_free(ctx, (void *) options.cwd);
      }
@@ -68,8 +69,8 @@ diff --git a/src/mod_process.c b/src/mod_process.c
  
      return ret;
  }
-@@ -591,4 +637,16 @@
-     JS_SetClassProto(ctx, tjs_process_class_id, proto);
+@@ -591,4 +637,16 @@ void tjs__mod_process_init(JSContext *ctx, JSValue ns) {
+     JS_SetClassProto(ctx, tjs__class_id(ctx, TJS_CLASS_PROCESS), proto);
  
      JS_SetPropertyFunctionList(ctx, ns, tjs_process_funcs, countof(tjs_process_funcs));
 +
@@ -86,9 +87,10 @@ diff --git a/src/mod_process.c b/src/mod_process.c
 +    JS_FreeValue(ctx, global);
  }
 diff --git a/src/mod_spawn_sync.c b/src/mod_spawn_sync.c
+index 0f13ec1..31a8f2a 100644
 --- a/src/mod_spawn_sync.c
 +++ b/src/mod_spawn_sync.c
-@@ -248,7 +248,18 @@
+@@ -248,7 +248,18 @@ static JSValue js_spawn_sync(JSContext *ctx, JSValueConst this_val, int argc, JS
      stdio_slot_t slot[3];
      if (read_stdio_slots(ctx, opts, slot) < 0) { JS_FreeCString(ctx, file); return JS_EXCEPTION; }
  
@@ -108,7 +110,7 @@ diff --git a/src/mod_spawn_sync.c b/src/mod_spawn_sync.c
      if (!cargv) { JS_FreeCString(ctx, file); return JS_ThrowOutOfMemory(ctx); }
      JSValue envv = JS_GetPropertyStr(ctx, opts, "env");
      char **cenv = JS_IsArray(envv) ? js_string_array(ctx, envv, 0, NULL) : NULL;
-@@ -489,7 +500,7 @@
+@@ -489,7 +500,7 @@ static JSValue js_spawn_sync(JSContext *ctx, JSValueConst this_val, int argc, JS
              poll(NULL, 0, rem < 10 ? (int)rem : 10);
          }
      }
@@ -117,7 +119,7 @@ diff --git a/src/mod_spawn_sync.c b/src/mod_spawn_sync.c
  
      if (!exited)
          while (waitpid(pid, &wstatus, 0) < 0 && errno == EINTR) {}
-@@ -499,10 +510,10 @@
+@@ -499,10 +510,10 @@ static JSValue js_spawn_sync(JSContext *ctx, JSValueConst this_val, int argc, JS
      JS_DefinePropertyValueStr(ctx, result, "pid", JS_NewInt32(ctx, pid), JS_PROP_C_W_E);
      JS_DefinePropertyValueStr(ctx, result, "status",
          (has_status && !timed_out) ? JS_NewInt32(ctx, WEXITSTATUS(wstatus)) : JS_NULL, JS_PROP_C_W_E);
@@ -131,7 +133,7 @@ diff --git a/src/mod_spawn_sync.c b/src/mod_spawn_sync.c
      JS_DefinePropertyValueStr(ctx, result, "stdout", slot[1].kind != SLOT_PIPE ? JS_NULL :
          JS_NewArrayBufferCopy(ctx, ob.data ? ob.data : (const uint8_t *)"", ob.len), JS_PROP_C_W_E);
      JS_DefinePropertyValueStr(ctx, result, "stderr", slot[2].kind != SLOT_PIPE ? JS_NULL :
-@@ -732,6 +743,13 @@
+@@ -732,6 +743,13 @@ static JSValue js_spawn_sync(JSContext *ctx, JSValueConst this_val, int argc, JS
      if (read_stdio_slots(ctx, opts, slot) < 0) { JS_FreeCString(ctx, file); return JS_EXCEPTION; }
  
      char **cargv = js_string_array(ctx, argv[1], 1, file);
@@ -145,7 +147,7 @@ diff --git a/src/mod_spawn_sync.c b/src/mod_spawn_sync.c
      if (!cargv) { JS_FreeCString(ctx, file); return JS_ThrowOutOfMemory(ctx); }
      JSValue envv = JS_GetPropertyStr(ctx, opts, "env");
      char **cenv = JS_IsArray(envv) ? js_string_array(ctx, envv, 0, NULL) : NULL;
-@@ -757,7 +775,11 @@
+@@ -757,7 +775,11 @@ static JSValue js_spawn_sync(JSContext *ctx, JSValueConst this_val, int argc, JS
  
      /* command line */
      buf_t cl = {0};
@@ -158,7 +160,7 @@ diff --git a/src/mod_spawn_sync.c b/src/mod_spawn_sync.c
      buf_append(&cl, (const uint8_t *)"\0", 1, (size_t)-1);  /* CreateProcessA needs a writable NUL-terminated string */
      char *envblk = build_env_block(cenv);
  
-@@ -789,6 +811,7 @@
+@@ -789,6 +811,7 @@ static JSValue js_spawn_sync(JSContext *ctx, JSValueConst this_val, int argc, JS
  
      STARTUPINFOA si; ZeroMemory(&si, sizeof(si)); si.cb = sizeof(si);
      si.dwFlags = STARTF_USESTDHANDLES;
@@ -166,7 +168,7 @@ diff --git a/src/mod_spawn_sync.c b/src/mod_spawn_sync.c
      si.hStdInput = child_h[0];
      si.hStdOutput = child_h[1];
      si.hStdError = child_h[2];
-@@ -929,6 +952,17 @@
+@@ -929,6 +952,17 @@ void tjs__mod_spawn_sync_init(JSContext *ctx, JSValue ns) {
       * inherited or ignored, not only piped). node-shim's spawnSync reads it to
       * tell this engine from one that predates it, which pipes every slot. */
      JS_DefinePropertyValueStr(ctx, fn, "stdio", JS_TRUE, JS_PROP_ENUMERABLE);
