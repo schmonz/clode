@@ -26,6 +26,8 @@
 # JSJobEntry.realm, never a maybe-freed pointer (txiki's callers do not read it).
 # UNFIXED UPSTREAM in quickjs-ng (master and v0.18.0, 2026-11-21): a candidate to file,
 # with Bellard's QuickJS as the reference implementation.
+# REBASED 2026-12-14 onto txiki.js v26.11.0 (quickjs-ng v0.17.0-33): quickjs-ng 9de2921 "Add arena allocator" moved
+# the refcount out of JSGCObjectHeader (no header.ref_count); the *pctx guard reads it with JS_REF_COUNT(ctx).
 diff --git a/quickjs.c b/quickjs.c
 --- a/quickjs.c
 +++ b/quickjs.c
@@ -43,7 +45,7 @@ diff --git a/quickjs.c b/quickjs.c
      js_free(ctx, e);
 -    *pctx = ctx;
 +    /* never hand back a context this call is about to free (Bellard's QuickJS guard) */
-+    *pctx = ctx->header.ref_count > 1 ? ctx : NULL;
++    *pctx = JS_REF_COUNT(ctx) > 1 ? ctx : NULL;
 +    JS_FreeContext(ctx);
      return ret;
  }
