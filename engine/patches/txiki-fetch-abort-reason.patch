@@ -1,9 +1,11 @@
 # REBASED 2026-12-14 onto txiki.js v26.11.0: fetch() was split upstream into fetch() + sendRequest(request, init, opts); the per-call abortReason closure became a module-level abortReason(request) used at the same five sites
+# CLODE 2026-12-14 (same rebase): sendRequest also rejects a request whose signal was aborted before it ran. v26.11.0 runs
+# it a microtask after fetch() (bodyReady.then), so `const p = fetch(u, { signal }); ac.abort();` aborted before the
+# abort listener existed and the request completed: measured status 200 where v26.6.0 and node reject with AbortError.
 diff --git a/src/js/polyfills/fetch/fetch.js b/src/js/polyfills/fetch/fetch.js
-index 5cedf53..249d9e1 100644
 --- a/src/js/polyfills/fetch/fetch.js
 +++ b/src/js/polyfills/fetch/fetch.js
-@@ -68,6 +68,17 @@ function fetchDataURI(url) {
+@@ -68,12 +68,32 @@ function fetchDataURI(url) {
  // Keep strong references to active clients to prevent premature GC
  const activeClients = new Set();
  
@@ -21,7 +23,22 @@ index 5cedf53..249d9e1 100644
  // Perform the HTTP request. Resolves with a Response once the response headers
  // arrive.
  function sendRequest(request, init, opts) {
-@@ -166,7 +177,7 @@ function sendRequest(request, init, opts) {
+     const { bodyBytes, streaming } = opts;
+ 
+     return new Promise(function(resolve, reject) {
++        // CLODE: sendRequest runs a microtask after fetch() (once bodyReady settles), so a signal aborted in between
++        // (`const p = fetch(u, { signal }); ac.abort();`) already fired its abort event, which the listener below
++        // never hears: the request ran to completion. node rejects it with the signal's reason.
++        if (request.signal && request.signal.aborted) {
++            reject(abortReason(request));
++
++            return;
++        }
++
+         const client = new HttpClient();
+ 
+         if (init?.allowInsecure) {
+@@ -166,7 +186,7 @@ function sendRequest(request, init, opts) {
                      if (streamController) {
                          try {
                              streamController.error(isAbort
@@ -30,7 +47,7 @@ index 5cedf53..249d9e1 100644
                                  : new TypeError(msg));
                          } catch (_e) { /* already errored/closed */ }
  
-@@ -175,14 +186,14 @@ function sendRequest(request, init, opts) {
+@@ -175,14 +195,14 @@ function sendRequest(request, init, opts) {
  
                      setTimeout(function() {
                          if (isAbort) {
@@ -47,7 +64,7 @@ index 5cedf53..249d9e1 100644
                      } else {
                          streamController.error(new TypeError(msg));
                      }
-@@ -297,7 +308,7 @@ export function fetch(input, init) {
+@@ -297,7 +317,7 @@ export function fetch(input, init) {
          }
  
          if (request.signal && request.signal.aborted) {
