@@ -60,7 +60,7 @@ test('the drift report names the files, the commits, and the remedy', async () =
     commits: ['906af8b fix(node-shim): surface real uid/gid from FSS.stat'],
   });
   assert.match(out, /ENGINE TEMPLATE DRIFT/);
-  assert.match(out, /spike\/quickjs\/patches\/new\.patch/);
+  assert.match(out, /engine\/patches\/new\.patch/);
   assert.match(out, /906af8b fix\(node-shim\)/);
   assert.match(out, /v0\.20260801\.2/);
   assert.match(out, /REMEDY: cut a release/);

@@ -19,12 +19,14 @@ const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
 const REPO = path.resolve(__dirname, '..');
-const SELF = 'test/engine-layout.test.cjs';
+const SELF = 'test/engine-layout.test.cjs';  // its own patterns spell every old path
 const OLD = [
   /spike\/quickjs\/(?:PINS\.md|patches\b|atomic-shim\.c|tls-cacert-provenance\.json|bc-le-oracle\.mjs|vendor\b)/,
   // CI's VM-guest scripts moved to ci/guest/ the same day; the rest of qemu/ is the spike's archive
   /spike\/quickjs\/qemu\/(?:ci-guest-|ci-sparc-driver|sparc-images|CI-IMAGES)/,
   /['"]spike['"],\s*['"]quickjs['"]/,
+  // and a regular expression's escaped spelling of the same paths (test/templates-drift.test.cjs matched one)
+  /spike\\\/quickjs\\\/(?:PINS|patches|atomic|tls-cacert|bc-le|vendor|qemu\\\/(?:ci-|sparc-images|CI-IMAGES))/,
   /(?:^|[\s'"`(])patches\/(?:lib[\w-]*-cosmo\.patch|\*\.patch)/,
   /join\(\s*\w+,\s*['"]patches['"]/,
 ];
@@ -66,10 +68,11 @@ test('engine/patches holds the txiki, quickjs-ng and lws patches; engine/patches
   assert.ok(fs.existsSync(path.join(REPO, 'engine', 'PINS.md')));
 });
 
-test('the control names three pre-engine/ paths and passes engine/', () => {
+test('the control names four pre-engine/ spellings and passes engine/', () => {
   const r = scan({ files: [
     ['a.cjs', "path.join(REPO, 'spike', 'quickjs', 'patches')"], ['b.yml', 'cat spike/quickjs/PINS.md'],
     ['c.cjs', "path.join(repo, 'patches')"], ['d.cjs', 'path.join(REPO, "engine", "patches")'],
+    ['e.cjs', 'assert.match(out, /spike\\/quickjs\\/patches\\/new\\.patch/);'],
   ] });
-  assert.deepStrictEqual(r.findings.map((f) => f.split(':')[0]), ['a.cjs', 'b.yml', 'c.cjs']);
+  assert.deepStrictEqual(r.findings.map((f) => f.split(':')[0]), ['a.cjs', 'b.yml', 'c.cjs', 'e.cjs']);
 });
