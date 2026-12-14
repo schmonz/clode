@@ -175,7 +175,7 @@ function getStdin() {
 
 // A NON-TERMINAL fd 0 (a pipe, a file, /dev/null) READS fd 0. It used to be a Readable that never did: no byte, no
 // 'end', so `echo 'say hi' | quaude -p` waited out the bundle's 3 s timer and dropped the prompt, and its own
-// setEncoding/resume/pause were no-ops that bypassed the base stream (BACKLOG "Piped-stdin prompts never arrive
+// setEncoding/resume/pause were no-ops that bypassed the base stream (fixed 2026-12-07; BACKLOG history "Piped-stdin prompts never arrive
 // under quaude"; test/node-shim-stdin-piped.test.cjs holds every way the bundle reads it to host node's answer).
 // The read starts only when someone asks for data (a 'data' listener, async iteration, resume()), as node's does,
 // so a process that never reads stdin is never held by it, and fd 0 is not touched (tjs.stdin makes it O_NONBLOCK)

@@ -305,7 +305,9 @@ const COUNT_ALLOWED = {
   // regex could not see the middle-segment shape, and rewording them into today's vocabulary
   // would delete the finding rather than restate it. This is the "genuinely new dated
   // history" half of the two remedies, not the "reword it" half.
-  'BACKLOG.md': 158,
+  // 158 -> 8 (2026-12-13): the backlog was cut to what is still open; the pattern entry still
+  // quotes the identifiers the old regex missed.
+  'BACKLOG.md': 8,
   'test/fidelity/RESULTS.md': 22,
 };
 

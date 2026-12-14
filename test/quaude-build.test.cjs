@@ -431,7 +431,7 @@ test('TUI paint smoke under the blobulated quaude (CLODE_LIVE_RENDER-gated)', as
   assert.match(boot.text, /Claude Code/);
 });
 
-// THEME PICKER ON A 16-COLOUR TERMINAL (BACKLOG "Tiger's Terminal.app blinks on 256-color text"). Upstream writes
+// THEME PICKER ON A 16-COLOUR TERMINAL (fixed 2026-11-28; BACKLOG history "Tiger's Terminal.app blinks on 256-color text"). Upstream writes
 // `ESC[38;5;Nm` on its welcome and theme-picker screens whatever the terminal; Tiger's Terminal.app (TERM=xterm-color,
 // TERM_PROGRAM=Apple_Terminal) reads `38;5;174` as 38, 5 (BLINK), 174, and the blink stays on. quaude's tty rewrites
 // those colours to the 16 there (node-shim/internal/term-colors.cjs, unicode-text.cjs SGR-16), and must leave a

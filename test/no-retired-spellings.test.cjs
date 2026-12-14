@@ -200,7 +200,8 @@ const COUNT_ALLOWED = {
   // module classify as a build gate — `.includes('--naude')`. Quoting the retired spelling is
   // the evidence for the finding; paraphrasing it would leave the reader unable to see why
   // the classifier matched.
-  'BACKLOG.md': 27,
+  // 27 -> 2 (2026-12-13): the backlog was cut to what is still open.
+  'BACKLOG.md': 2,
   'CHANGELOG.md': 12,
   'libexec/cli-surface.cjs': 6,
   'libexec/clode-build.cjs': 6,

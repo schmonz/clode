@@ -1261,7 +1261,7 @@ jobs:
   # platform-aware — every non-darwin platform now runs these tests BY DEFAULT.
   # Nothing changed that in CI until this job: the Linux `test` job above (npm
   # test, suite.yml) has no tjs, so every one of these files skipped there
-  # ("no tjs binary") regardless of the gate. BACKLOG's "last 5 skips" entry
+  # ("no tjs binary") regardless of the gate. the BACKLOG history's "last 5 skips" entry
   # (2026-09-02, corrected 2026-09-03) counted 13 CLODE_LIVE_RENDER-gated tests
   # + the 3 CLODE_QUAUDE-gated update-notify tests as the addressable ~16.
   #

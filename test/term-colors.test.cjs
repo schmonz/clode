@@ -1,5 +1,5 @@
 'use strict';
-// 256-colour SGR on a 16-colour terminal (BACKLOG "Tiger's Terminal.app blinks on 256-color text"). Upstream writes
+// 256-colour SGR on a 16-colour terminal (fixed 2026-11-28; BACKLOG history "Tiger's Terminal.app blinks on 256-color text"). Upstream writes
 // `ESC[38;5;Nm` whatever the terminal; Tiger's Terminal.app reads `38;5;174` as 38, 5 (BLINK), 174, and the blink
 // stays on. quaude's tty.WriteStream rewrites those colours to the 16, as upstream's own colour library converts them
 // at level 1, when the terminal lacks 256

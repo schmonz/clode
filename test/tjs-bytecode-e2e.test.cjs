@@ -76,7 +76,7 @@
 // three-suite run; "55-61s", contradicted by the three green runs verifying it (48.5 / 62.3
 // / 66.5); and "48-75s", contradicted by the next three (46.4 / 47.2 / 47.3). Four wrong
 // point estimates is the argument for a band, so treat this one as an order of magnitude,
-// not a budget. BACKLOG.md's phase 4c-2 entry carries the same two lines; change both.
+// not a budget.
 //
 // It is the ONLY file in test/ that drives a real native compiler+linker build rather than
 // text/fixture assertions. Not gated behind an opt-in: the cost is bounded by the existing

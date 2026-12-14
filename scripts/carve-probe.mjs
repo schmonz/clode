@@ -9,7 +9,7 @@
 // still true. Nothing did. upstream-drift.yml's `anchors` job checks hook sites and CLI
 // reachability; its `boots` job builds from the PIN. Neither reaches the SCC merge, which
 // is where the pin's reason lives — so a 22-day, 27-version gap went unnoticed
-// (BACKLOG.md, "the daily drift job cannot see the thing that is actually broken").
+// (BACKLOG history, "the daily drift job cannot see the thing that is actually broken").
 //
 // WHAT IT ASSERTS, and why it is not simply `boots` pointed at `next`. That leg would be
 // red from birth, which upstream-drift-check.mjs's own header already rejects as a reason

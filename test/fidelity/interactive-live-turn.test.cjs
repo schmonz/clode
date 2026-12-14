@@ -142,7 +142,7 @@ before(async () => {
       // But it is ALSO a NO_REFERENCE_SKIP: without a confirmed logged-in
       // reference, a red on quaude's own login check below cannot be told
       // apart from "nobody is logged in here" — the exact ambiguity this
-      // fix exists to remove (BACKLOG.md, "Two defects found while wiring
+      // fix exists to remove (BACKLOG history, "Two defects found while wiring
       // the Linux PTY CI job").
       if (!renderedAnswer(NATIVE)) { NATIVE_SKIP = `native could not complete a live turn (logged out/offline/model non-compliant):\n${lines(NATIVE).filter((l) => l.trim()).slice(-6).join('\n')}`; NO_REFERENCE_SKIP = NATIVE_SKIP; }
     }

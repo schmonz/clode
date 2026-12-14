@@ -80,7 +80,7 @@ function scanRegexBody(src, start) {
 // PURE. The general, MASK-GROUNDED phantom-comment-RISK detector — general in the sense
 // that it needs no foreknowledge of "realName"; it works on any source, and on either the
 // fixed or unfixed lexicalCodeMask (both are proven byte-identical over the real corpus —
-// see BACKLOG.md). For every `/` that lexicalCodeMask's own output shows was read as
+// see BACKLOG history). For every `/` that lexicalCodeMask's own output shows was read as
 // ORDINARY CODE (mask[i] === 1 — i.e. NOT consumed as a string-open, template-open,
 // comment-open, or a successfully-recognized regex-open, all of which leave that byte 0),
 // this checks whether the text between it and the next real closing `/`, newline, or EOF
