@@ -1,0 +1,22 @@
+# txiki-no-http3: keep libwebsockets' HTTP/3 (QUIC) compiled OUT, as it was through txiki.js v26.6.0.
+#
+# txiki.js v26.11.0 flipped LWS_WITH_HTTP3 and LWS_ROLE_QUIC from OFF to ON (both FORCEd in its CMakeLists.txt). With
+# them on, lws learns an origin's h3 Alt-Svc and races QUIC (UDP) on a later cold connect, and that race is decided
+# before txiki-fetch-proxy.patch's proxy routing, so a proxied https fetch could go direct. Native Claude Code (Bun)
+# speaks h1/h2 over TCP only; quaude matches it (match upstream by default). Measured 2026-12-14: the v26.6.0 engine
+# carries 9 "quic" strings, a v26.11.0 build 112. Order-independent (CMakeLists.txt only).
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 7a918ad..e273c5a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -454,8 +454,8 @@ if (NOT CMAKE_BUILD_TYPE MATCHES "Debug")
+ endif()
+ set(DISABLE_WERROR ON CACHE BOOL "" FORCE)
+ set(LWS_WITH_HTTP2 ON CACHE BOOL "" FORCE)
+-set(LWS_WITH_HTTP3 ON CACHE BOOL "" FORCE)
+-set(LWS_ROLE_QUIC ON CACHE BOOL "" FORCE)
++set(LWS_WITH_HTTP3 OFF CACHE BOOL "" FORCE)
++set(LWS_ROLE_QUIC OFF CACHE BOOL "" FORCE)
+ set(LWS_ROLE_RAW_FILE OFF CACHE BOOL "" FORCE)
+ set(LWS_UNIX_SOCK OFF CACHE BOOL "" FORCE)
+ set(LWS_WITH_SYS_STATE OFF CACHE BOOL "" FORCE)

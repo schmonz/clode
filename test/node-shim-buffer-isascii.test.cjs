@@ -109,7 +109,7 @@ console.log(JSON.stringify({
     assert.strictEqual(r.status, 0, String(r.stderr));
     assert.deepStrictEqual(JSON.parse(r.stdout.trim().split('\n').pop()), {
       constants: { MAX_LENGTH: 2147483647, MAX_STRING_LENGTH: 1073741823 }, kMaxLength: 2147483647, kStringMaxLength: 1073741823,
-      stringPast: 'RangeError: invalid string length', bufferPast: 'RangeError: invalid array buffer length',
+      stringPast: 'RangeError: string too long', bufferPast: 'RangeError: invalid array buffer length',
     });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -141,7 +141,7 @@ if (impl && typeof impl.isAscii !== 'function') {
 // THE VALUES ARE THIS ENGINE'S OWN LIMITS, not native's. Native (Bun, measured in 2.1.330) answers MAX_LENGTH
 // 4294967296 and MAX_STRING_LENGTH 2147483647; QuickJS-ng cannot reach either, so claiming them would promise a
 // buffer or string this engine refuses. Its string limit is JS_STRING_LEN_MAX, (1 << 30) - 1 (quickjs.c; 'x'.repeat
-// past it throws "invalid string length"), and an ArrayBuffer, hence a Buffer, is capped at INT32_MAX ("invalid array
+// past it throws RangeError "string too long" since quickjs-ng 0.17, "invalid string length" before), and an ArrayBuffer, hence a Buffer, is capped at INT32_MAX ("invalid array
 // buffer length"). test/node-shim-buffer-isascii.test.cjs proves both edges under tjs and re-asks native's numbers.
 if (impl) {
   const MAX_LENGTH = 2147483647;
