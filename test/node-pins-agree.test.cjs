@@ -7,7 +7,7 @@
 //   .tool-versions                                  the node this repo builds with
 //   .github/workflows/ci.yml   container image:     the node the musl oracles run in
 //   spike/.../Dockerfile.xfuse FROM node:           the node the xfuse docker loop uses
-//   package.json "node"                             the node NAUDE EMBEDS — a separate
+//   deps/clode/node-pin.json                        the node NAUDE EMBEDS — a separate
 //                                                   dependency; NOT part of the equality
 //
 // WHY THIS EXISTS. On 2026-08-27, Renovate bumped .tool-versions 24.19.0 -> 24.20.0 and
@@ -17,13 +17,10 @@
 // should never have reached CI. While writing this test, Dockerfile.xfuse turned out to
 // ALREADY be skewed at 24.19.0 — a second drift nobody had noticed.
 //
-// package.json's "node" is EXCLUDED on purpose. It pins the Node that a built naude
-// embeds in its SEA: a second target, tracked on its own Renovate branch so a red toolchain
-// bump cannot hold it hostage (PR #45). Folding it in would force two independent things to
-// move together. Independent is not different: both may sit on one major (both 26 from
-// 2026-12-13). This once refused a shared major, a proxy for independence that the real
-// rule replaced: renovate-rules-agree-with-description, below, holds engines.node to its
-// own packageRule. Here it need only still be pinned.
+// naude's embedded node is EXCLUDED on purpose: deps/clode/node-pin.json, a second target tracked by its own Renovate
+// manager (test/renovate-engine-ingredients.test.cjs) so a red toolchain bump cannot hold it hostage (PR #45). Until
+// 2026-12-14 this header and the Renovate config both named package.json's engines.node as that pin; nothing read it,
+// and naude kept embedding 24.18.0 while engines.node was bumped to 26.15.0. Here it need only still be pinned.
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('./guard.cjs');
@@ -35,7 +32,7 @@ const DOCKERFILE = 'spike/quickjs/qemu/docker-loop/Dockerfile.xfuse';
 // PURE: parses the four pins out of already-read text and derives findings. A
 // pattern that fails to match is itself a finding (a parse break), not a thrown
 // error — the guard must say so rather than going silently blind.
-function scanNodePins({ toolVersions, ciYml, dockerfile, pkg }) {
+function scanNodePins({ toolVersions, ciYml, dockerfile, nodePin }) {
   const findings = [];
   let examined = 0;
   const pins = {};
@@ -70,9 +67,9 @@ function scanNodePins({ toolVersions, ciYml, dockerfile, pkg }) {
   }
 
   examined++;
-  const embedded = pkg.engines && pkg.engines.node;
+  const embedded = nodePin && nodePin.version;
   if (!embedded) {
-    findings.push('package.json no longer pins the embedded node (engines.node)');
+    findings.push('deps/clode/node-pin.json no longer pins the embedded node (version)');
   }
 
   return { findings, examined };
@@ -84,7 +81,7 @@ const guard = defineGuard({
     toolVersions: read('.tool-versions'),
     ciYml: read('.github/workflows/ci.yml'),
     dockerfile: read(DOCKERFILE),
-    pkg: JSON.parse(read('package.json')),
+    nodePin: JSON.parse(read('deps/clode/node-pin.json')),
   }),
   scan: scanNodePins,
   // I2 (coordinator, 2026-09-04): table-driven — four fixed named files. Floored at
@@ -96,7 +93,7 @@ const guard = defineGuard({
     toolVersions: 'nodejs 24.20.0\n',
     ciYml: 'image: node:24.19.0-alpine\n',
     dockerfile: 'FROM node:24.19.0-bookworm-slim\n',
-    pkg: { engines: { node: '24.1.0' } },
+    nodePin: { version: '24.1.0' },
   }),
 });
 guardTests(guard);

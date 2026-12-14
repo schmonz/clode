@@ -460,7 +460,7 @@ async function extractArchive(file, destDir) {
 //   label    the caller's name, which starts every message ('clode-node')
 //   what     what is pinned, for the mismatch refusal ('node')
 //   asset    { url, sha256, filename }
-async function fetchVerifiedArchive({ label, what, asset, tmpRoot, download, verify, extract = extractArchive, log = () => {}, install }) {
+async function fetchVerifiedArchive({ label, what, asset, tmpRoot, download, verify, extract = extractArchive, log = () => {}, install, refresh }) {
   fs.mkdirSync(tmpRoot, { recursive: true });
   const workDir = fs.mkdtempSync(path.join(tmpRoot, 'dl-'));
   const archivePath = path.join(workDir, asset.filename);
@@ -469,7 +469,10 @@ async function fetchVerifiedArchive({ label, what, asset, tmpRoot, download, ver
     await download(asset.url, archivePath);
     const actualSha = await verify(archivePath);
     if (actualSha !== asset.sha256) {
-      throw new Error(`${label}: pinned ${what} sha mismatch — refusing to use it (expected ${asset.sha256}, got ${actualSha})`);
+      // `refresh`: the command that re-derives this pin's checksums. A Renovate PR moves a pin's version and cannot
+      // move its checksums, so that PR fails HERE until someone runs it; the refusal says what to run.
+      throw new Error(`${label}: pinned ${what} sha mismatch — refusing to use it (expected ${asset.sha256}, got ${actualSha})`
+        + (refresh ? `. If the pin's version was just bumped, its checksums are not yet: ${refresh}` : ''));
     }
     const extractedInto = path.join(workDir, 'extracted');
     fs.mkdirSync(extractedInto, { recursive: true });

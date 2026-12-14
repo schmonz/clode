@@ -34,7 +34,7 @@
       "allowedVersions": "/gcc/"
     },
     {
-      "description": "THE TOOLCHAIN NODE IS ONE DEPENDENCY PINNED IN THREE PLACES, and Renovate sees three: .tool-versions (asdf), ci.yml's oracle `container: image: node:<v>-alpine`, and docker-loop/Dockerfile.xfuse's `FROM node:<v>-bookworm-slim`. ci.yml's own guard requires the container's node to EQUAL .tool-versions exactly, so any split takes both node-shim-oracle jobs down. Group them so one PR moves all three, and gate the same invariant in test/node-pins-agree.test.cjs, because a hand-edit or a partially-merged PR can still split what this groups. AND THE BINDING CONSTRAINT IS DOCKER HUB, NOT nodejs.org: on 2026-08-27 a bump to 24.20.0 landed in .tool-versions while Docker Hub's newest was node:24.19.0-alpine, and 'matching' the container to it failed as `manifest unknown` before the job ran a line of our code. Publishing is not simultaneous. There is no allowedVersions here holding this group to what an image actually exists for — that gap is exactly what let the 2026-08-27 incident happen, and it can recur; ci.yml's own guard is what catches a mismatch today, not Renovate. package.json's engines.node is the node a built naude EMBEDS, on its own major, and rides its OWN group (the rule below, placed AFTER this one so it wins) instead of this one: it does not depend on image availability, and coupling it to the toolchain meant one red toolchain leg could block an unrelated embed bump (PR #45).",
+      "description": "THE TOOLCHAIN NODE IS ONE DEPENDENCY PINNED IN THREE PLACES, and Renovate sees three: .tool-versions (asdf), ci.yml's oracle `container: image: node:<v>-alpine`, and docker-loop/Dockerfile.xfuse's `FROM node:<v>-bookworm-slim`. ci.yml's own guard requires the container's node to EQUAL .tool-versions exactly, so any split takes both node-shim-oracle jobs down. Group them so one PR moves all three, and gate the same invariant in test/node-pins-agree.test.cjs, because a hand-edit or a partially-merged PR can still split what this groups. AND THE BINDING CONSTRAINT IS DOCKER HUB, NOT nodejs.org: on 2026-08-27 a bump to 24.20.0 landed in .tool-versions while Docker Hub's newest was node:24.19.0-alpine, and 'matching' the container to it failed as `manifest unknown` before the job ran a line of our code. Publishing is not simultaneous. There is no allowedVersions here holding this group to what an image actually exists for \u2014 that gap is exactly what let the 2026-08-27 incident happen, and it can recur; ci.yml's own guard is what catches a mismatch today, not Renovate. naude's EMBEDDED node is a different dependency entirely: deps/clode/node-pin.json, read by its own custom manager under depName naude-embedded-node (see the engine-ingredients rule), so this group never matches it.",
       "matchDepNames": [
         "node",
         "nodejs"
@@ -46,17 +46,18 @@
       "groupName": "node toolchain (asdf + oracle container + xfuse image)"
     },
     {
-      "description": "package.json's engines.node is a DIFFERENT dependency from the toolchain node above: it is the node a built naude EMBEDS, on its own major, not the node CI builds or runs oracles with. The toolchain rule's matchDepNames/matchDatasources also matches this dep (Renovate's npm manager reports engines.node under the same names), so without this rule PR #45 swept 26.8.1 -> 26.9.0 into the toolchain's branch and held it hostage to an unrelated toolchain failure. Placed AFTER the toolchain group so its groupName wins for this one dep, giving it its own branch the way #30/#31 rode separately before the toolchain group existed.",
-      "matchManagers": [
-        "npm"
-      ],
-      "matchDepTypes": [
-        "engines"
-      ],
+      "description": "ENGINE INGREDIENTS (2026-12-14): what the engine and the build are made from, each pinned with its checksum or commit and read by a custom manager below: txiki.js (engine/PINS.md tag + commit; quickjs-ng is txiki's own deps/quickjs submodule, so moving txiki is what moves quickjs-ng, and the PINS.md quickjs-ng line is a record, not tracked separately), cosmocc (scripts/cosmocc-pin.cjs), rcodesign (deps/clode/rcodesign-pin.json), naude's embedded node (deps/clode/node-pin.json; until this rule, Renovate bumped package.json engines.node ten times as 'naude embedded node' while naude kept embedding 24.18.0, because nothing reads engines.node) and ugrep (suite.yml UGREP_VERSION). NEVER AUTOMERGED: Renovate moves a version and cannot move its checksums, so each PR is red at its fetch-verify step until a human runs `node scripts/pin-refresh.cjs node|rcodesign|cosmocc` on its branch (the refusal names the command), and an engine bump is a decision, not a chore. test/renovate-engine-ingredients.test.cjs holds every manager's regex to the file it reads.",
       "matchDepNames": [
-        "node"
+        "txiki.js",
+        "cosmocc",
+        "rcodesign",
+        "naude-embedded-node",
+        "ugrep"
       ],
-      "groupName": "naude embedded node"
+      "automerge": false,
+      "labels": [
+        "engine-ingredient"
+      ]
     }
   ],
   "customManagers": [
@@ -69,6 +70,73 @@
       "matchStrings": [
         "// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?\\s*\\n\\s*'ci-guest-version': '(?<currentValue>[^']+)'"
       ]
+    },
+    {
+      "description": "txiki.js: engine/PINS.md's `txiki.js <tag> <commit> <date>` line; the build refuses a checkout whose HEAD is not that commit, so the digest moves with the tag.",
+      "customType": "regex",
+      "fileMatch": [
+        "^engine/PINS\\.md$"
+      ],
+      "matchStrings": [
+        "\\ntxiki\\.js (?<currentValue>v[0-9][^ \\n]*) (?<currentDigest>[0-9a-f]{40}) "
+      ],
+      "depNameTemplate": "txiki.js",
+      "packageNameTemplate": "saghul/txiki.js",
+      "datasourceTemplate": "github-tags"
+    },
+    {
+      "description": "cosmocc: the toolchain the cosmo APE leg builds with.",
+      "customType": "regex",
+      "fileMatch": [
+        "^scripts/cosmocc-pin\\.cjs$"
+      ],
+      "matchStrings": [
+        "const COSMOCC_VERSION = '(?<currentValue>[^']+)';"
+      ],
+      "depNameTemplate": "cosmocc",
+      "packageNameTemplate": "jart/cosmopolitan",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "description": "rcodesign (apple-codesign): signs a darwin naude off-Mac.",
+      "customType": "regex",
+      "fileMatch": [
+        "^deps/clode/rcodesign-pin\\.json$"
+      ],
+      "matchStrings": [
+        "\"version\": \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "rcodesign",
+      "packageNameTemplate": "indygreg/apple-platform-rs",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^apple-codesign/(?<version>.+)$"
+    },
+    {
+      "description": "naude's embedded node: deps/clode/node-pin.json (libexec/clode-node.cjs reads it). Its own depName so the toolchain group, which matches depName node, never sweeps it in.",
+      "customType": "regex",
+      "fileMatch": [
+        "^deps/clode/node-pin\\.json$"
+      ],
+      "matchStrings": [
+        "\"version\": \"(?<currentValue>[^\"]+)\""
+      ],
+      "depNameTemplate": "naude-embedded-node",
+      "packageNameTemplate": "node",
+      "datasourceTemplate": "node-version"
+    },
+    {
+      "description": "ugrep: the Windows suite job's ugrep, fetched by version from its releases.",
+      "customType": "regex",
+      "fileMatch": [
+        "^\\.github/workflows/suite\\.yml$"
+      ],
+      "matchStrings": [
+        "UGREP_VERSION: '(?<currentValue>[^']+)'"
+      ],
+      "depNameTemplate": "ugrep",
+      "packageNameTemplate": "Genivia/ugrep",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
     }
   ],
   "customDatasources": {

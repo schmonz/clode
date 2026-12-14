@@ -134,7 +134,7 @@ async function ensureRcodesign(opts = {}) {
   const store = path.join(depsStore(env), 'tools', 'rcodesign');
   return fetchVerifiedArchive({
     label: 'clode-rcodesign', what: 'rcodesign', asset, tmpRoot: path.join(store, '.tmp'),
-    download, verify, extract, log,
+    download, verify, extract, log, refresh: 'node scripts/pin-refresh.cjs rcodesign',
     install: (extractedInto) => {
       flattenExtractedBinary(extractedInto, path.join(store, RCODESIGN_VERSION, `${platform}-${arch}`), platform);
       if (!fs.existsSync(binPath)) {

@@ -64,15 +64,20 @@ function pinnedNodeRefusal(platform, arch) {
     : `naude on ${platform}-${arch} is not supported (no pinned Node for this platform)`;
 }
 
+// nodejs.org's file name for one platform's Node: ONE copy, read by nodeAsset below and by scripts/pin-refresh.cjs
+// (which fills node-pin.json's sha256s for a new version from that version's SHASUMS256.txt).
+function nodeAssetFilename(version, platform, arch) {
+  const isWin = platform === 'win32';
+  return `node-v${version}-${isWin ? `win-${arch}` : `${platform}-${arch}`}.${isWin ? 'zip' : 'tar.gz'}`;
+}
+
 function nodeAsset(platform, arch) {
   const key = `${platform}-${arch}`;
   const sha256 = PIN.sha256[key];
   if (!sha256) {
     throw new Error(`clode-node: ${pinnedNodeRefusal(platform, arch)}`);
   }
-  const isWin = platform === 'win32';
-  const ext = isWin ? 'zip' : 'tar.gz';
-  const filename = `node-v${PINNED_VERSION}-${isWin ? `win-${arch}` : key}.${ext}`;
+  const filename = nodeAssetFilename(PINNED_VERSION, platform, arch);
   const url = `https://nodejs.org/dist/v${PINNED_VERSION}/${filename}`;
   return { url, sha256, filename };
 }
@@ -143,7 +148,7 @@ async function ensurePinnedNode(opts = {}) {
   const store = nodeStore(env);
   return fetchVerifiedArchive({
     label: 'clode-node', what: 'node', asset, tmpRoot: path.join(store, '.tmp'),
-    download, verify, extract, log,
+    download, verify, extract, log, refresh: 'node scripts/pin-refresh.cjs node',
     install: (extractedInto) => {
       flattenExtractedTopDir(extractedInto, path.join(store, PINNED_VERSION, `${platform}-${arch}`));
       if (!fs.existsSync(binPath)) {
@@ -154,4 +159,4 @@ async function ensurePinnedNode(opts = {}) {
   });
 }
 
-module.exports = { PINNED_VERSION, nodeAsset, pinnedNodeRefusal, ensurePinnedNode, nodeBinPath, targetToNodeAsset };
+module.exports = { PINNED_VERSION, nodeAsset, nodeAssetFilename, pinnedNodeRefusal, ensurePinnedNode, nodeBinPath, targetToNodeAsset };
