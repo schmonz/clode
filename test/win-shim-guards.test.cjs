@@ -151,7 +151,9 @@ const guard = defineGuard({
       idSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/internal/identity.cjs'), 'utf8'),
       urlSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/url.cjs'), 'utf8'),
       loaderSrc2: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/loader.cjs'), 'utf8'),
-      fsSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/fs.cjs'), 'utf8'),
+      // fs.cjs and the recursive-mkdir walk it hands its filesystem to (internal/mkdirp.cjs, 2026-12-14)
+      fsSrc: ['libexec/node-shim/modules/fs.cjs', 'libexec/node-shim/internal/mkdirp.cjs']
+        .map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n'),
       buildSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/clode-build.cjs'), 'utf8'),
       buildTjsSrc: fs.readFileSync(path.join(__dirname, '..', 'scripts/build-tjs.cjs'), 'utf8'),
     },

@@ -137,8 +137,8 @@ flowchart LR
   s2[["engine.compile"]]
   a10("engine")
   s3[["bundle.clode-main"]]
-  a11("libexec/ — 54 files")
-  a12("libexec/node-shim/internal/ — 18 files")
+  a11("libexec/ — 55 files")
+  a12("libexec/node-shim/internal/ — 19 files")
   a13("libexec/node-shim/loader.cjs")
   a14("libexec/node-shim/modules/ — 32 files")
   a15("deps/clode/ — 2 files")

@@ -37,6 +37,8 @@ function shimRequire(sandbox, engineConstants = hostEngineConstants(), pathModul
     if (/internal\/options\.cjs$/.test(String(id))) return require(path.join(__dirname, '..', 'libexec', 'node-shim', 'internal', 'options.cjs'));
     // so is the ES5-callable constructor wrapper (pure JS, no engine)
     if (/internal\/callable\.cjs$/.test(String(id))) return require(path.join(__dirname, '..', 'libexec', 'node-shim', 'internal', 'callable.cjs'));
+    // and the recursive-mkdir walk, which takes its filesystem as an argument
+    if (/internal\/mkdirp\.cjs$/.test(String(id))) return require(path.join(__dirname, '..', 'libexec', 'node-shim', 'internal', 'mkdirp.cjs'));
     return require(id);
   };
   vm.runInContext(`(function (module, exports, require) {\n${fs.readFileSync(NODE_ERRORS, 'utf8')}\n})`, sandbox, { filename: 'node-errors.cjs' })(nodeErrors, nodeErrors.exports, req);
