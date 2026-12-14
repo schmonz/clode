@@ -34,7 +34,8 @@
 // absolute name, a `..` segment, or a path through a symlink this same extraction made is a
 // refusal (tar's and unzip's own defaults). File modes are the archive's, masked by the umask as
 // tar and unzip do for a non-root user, so executable bits survive; symlinks are symlinks; a tar
-// hard link is a copy of the file it names (the engine has no link(2)).
+// hard link is a copy of the file it names (written before the engine had link(2); fs.linkSync
+// exists now, so making it a real link, as tar does, is open).
 const fs = require('node:fs');
 const path = require('node:path');
 

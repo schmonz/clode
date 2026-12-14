@@ -14,8 +14,8 @@
 // resolves a real `zstd -d -o` (KAT-verified) and libexec/bun-graph.cjs shells out to it
 // at CARVE time, so a built target never needs zstd to read upstream's embedded text
 // assets. This one is a streaming node:zlib Transform inside someone else's pipeline,
-// and tjs has no native zlib at all (libexec/node-shim/modules/zlib.cjs: every
-// compression entry point is a throwing `unimplemented`).
+// and the engine's native compression is miniz's deflate/inflate only (node-shim's zlib
+// serves its inflating streams and one-shot helpers over it); nothing in it decodes zstd.
 //
 // MUST NOT BE STUBBED. A throwing stub inside `pipeline` turns "we cannot decompress"
 // into a half-written binary or a destroyed stream mid-download; a no-op Transform is
