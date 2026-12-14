@@ -12,10 +12,10 @@
 // toJSON, serialNumber, fingerprint256, validFrom, validTo, validFromDate, validToDate, ca.
 //
 // WHAT IS A WALL, by name (a getter or method that throws a branded error; never a guess): subject, issuer,
-// subjectAltName, infoAccess, keyUsage, issuerCertificate, fingerprint, fingerprint512, signatureAlgorithm,
-// signatureAlgorithmOid, publicKey, checkHost, checkEmail, checkIP, checkIssued, checkPrivateKey, verify,
-// toLegacyObject. subject/issuer need OpenSSL's distinguished-name printer, publicKey a KeyObject, verify and
-// checkIssued signature checks; fingerprint/fingerprint512 need SHA-1/SHA-512, which the shim does not have. Every
+// subjectAltName, infoAccess, keyUsage, issuerCertificate, signatureAlgorithm, signatureAlgorithmOid, publicKey,
+// checkHost, checkEmail, checkIP, checkIssued, checkPrivateKey, verify, toLegacyObject. subject/issuer need OpenSSL's
+// distinguished-name printer, publicKey a KeyObject, verify and checkIssued signature checks. (fingerprint and
+// fingerprint512 were walls until the engine's tjs:hashing gave the shim SHA-1 and SHA-512 natively.) Every
 // 2.1.330 site that reads one of them is inside a try/catch, and each catch keeps the certificate or skips the
 // check (read at the pin, 2026-11-23; test/shim-surface/golden.json's crypto.X509Certificate note), so a wall
 // there lands where a certificate that does not parse used to.
@@ -142,6 +142,8 @@ function opensslTime(d) {
 }
 
 const hexUpper = (u8) => toHex(u8).toUpperCase();
+// node's X509Certificate fingerprints: the digest of the DER, upper-case hex pairs joined by ':'
+const fingerprintOf = (alg, raw) => hexUpper(digestChunks(alg, [raw])).replace(/(..)(?!$)/g, '$1:');
 
 // node's X509Certificate reads PEM first (the first CERTIFICATE, X509 CERTIFICATE or TRUSTED CERTIFICATE block),
 // then DER; when neither reads, the error is PEM's "no start line".
@@ -179,7 +181,9 @@ class X509Certificate {
     const s = hexUpper(this[kCert].serial).replace(/^(00)+/, '');
     return s === '' ? '0' : s;   // BN_bn2hex: a zero serial is "0"
   }
-  get fingerprint256() { return hexUpper(digestChunks('sha256', [this[kCert].raw])).replace(/(..)(?!$)/g, '$1:'); }
+  get fingerprint() { return fingerprintOf('sha1', this[kCert].raw); }
+  get fingerprint256() { return fingerprintOf('sha256', this[kCert].raw); }
+  get fingerprint512() { return fingerprintOf('sha512', this[kCert].raw); }
   get validFrom() { return opensslTime(this[kCert].notBefore); }
   get validTo() { return opensslTime(this[kCert].notAfter); }
   get validFromDate() { return new Date(this[kCert].notBefore.getTime()); }
@@ -206,8 +210,8 @@ class X509Certificate {
   }
   toJSON() { return this.toString(); }
 }
-for (const name of ['subject', 'issuer', 'subjectAltName', 'infoAccess', 'keyUsage', 'issuerCertificate', 'fingerprint',
-  'fingerprint512', 'signatureAlgorithm', 'signatureAlgorithmOid', 'publicKey']) {
+for (const name of ['subject', 'issuer', 'subjectAltName', 'infoAccess', 'keyUsage', 'issuerCertificate',
+  'signatureAlgorithm', 'signatureAlgorithmOid', 'publicKey']) {
   Object.defineProperty(X509Certificate.prototype, name, { get: wall(name), configurable: true, enumerable: false });
 }
 for (const name of ['checkHost', 'checkEmail', 'checkIP', 'checkIssued', 'checkPrivateKey', 'verify', 'toLegacyObject']) {

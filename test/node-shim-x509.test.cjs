@@ -22,7 +22,7 @@ const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
 const { selfSignedCert, opensslEnv } = require('./self-signed-cert.cjs');
 
 const SHIM_ROOTS = path.join(__dirname, '..', 'libexec', 'node-shim', 'modules', 'tls-cacert.pem');
-const MEMBERS = ['serialNumber', 'fingerprint256', 'validFrom', 'validTo', 'validFromDate', 'validToDate', 'ca'];
+const MEMBERS = ['serialNumber', 'fingerprint', 'fingerprint256', 'fingerprint512', 'validFrom', 'validTo', 'validFromDate', 'validToDate', 'ca'];
 
 const PROGRAM = `
 const fs = require('fs');
@@ -137,7 +137,7 @@ test('the members the shim does not serve throw by name', (t) => {
     fs.writeFileSync(entry, `const { X509Certificate } = require('crypto');
 const c = new X509Certificate(require('tls').rootCertificates[0]);
 const out = {};
-for (const m of ['subject', 'issuer', 'subjectAltName', 'infoAccess', 'keyUsage', 'issuerCertificate', 'fingerprint', 'fingerprint512',
+for (const m of ['subject', 'issuer', 'subjectAltName', 'infoAccess', 'keyUsage', 'issuerCertificate',
   'signatureAlgorithm', 'signatureAlgorithmOid', 'publicKey']) { try { out[m] = 'answered ' + c[m]; } catch (e) { out[m] = e.message; } }
 for (const m of ['checkHost', 'checkEmail', 'checkIP', 'checkIssued', 'checkPrivateKey', 'verify', 'toLegacyObject']) { try { out[m] = 'answered ' + c[m](c); } catch (e) { out[m] = e.message; } }
 console.log(JSON.stringify(out));`);
@@ -145,6 +145,6 @@ console.log(JSON.stringify(out));`);
     assert.strictEqual(r.status, 0, String(r.stderr));
     const got = JSON.parse(String(r.stdout).trim().split('\n').pop());
     for (const [m, msg] of Object.entries(got)) assert.match(msg, new RegExp(`^node-shim: crypto\\.X509Certificate ${m}(\\(\\))? not implemented`), m);
-    assert.strictEqual(Object.keys(got).length, 18);
+    assert.strictEqual(Object.keys(got).length, 16);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
