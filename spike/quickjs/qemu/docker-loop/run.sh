@@ -24,6 +24,7 @@ exec docker run --rm \
   --tmpfs /work:rw,size=10g \
   -v "$IMG_DIR:/img:ro" \
   -v "$HERE/..:/repo:ro" \
+  -v "$HERE/../../../../ci/guest:/ci:ro" \
   clode-sparc-ci \
   sh -eu -c '
     RECIPE_SRC="/repo/docker-loop/'"$RECIPE_BASE"'"
@@ -32,7 +33,7 @@ exec docker run --rm \
     zstd -d -q "/img/'"$IMG_ZST"'" -o /work/workdir/wd0.img
     cp "$RECIPE_SRC" "/work/workspace/'"$RECIPE_BASE"'"
     echo "[run.sh] launching driver (machine='"$MACHINE"' mem='"$MEMORY"')"
-    /opt/venv/bin/python3 /repo/ci-sparc-driver.py \
+    /opt/venv/bin/python3 /ci/ci-sparc-driver.py \
       --workdir /work/workdir --workspace /work/workspace \
       --recipe "'"$RECIPE_BASE"'" \
       --memory "'"$MEMORY"'" --machine "'"$MACHINE"'" \

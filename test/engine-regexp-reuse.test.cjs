@@ -1,5 +1,5 @@
 'use strict';
-// REGEXP-REUSE-SAME-FLAGS (spike/quickjs/patches/quickjs-ng-regexp-reuse-same-flags.patch):
+// REGEXP-REUSE-SAME-FLAGS (engine/patches/quickjs-ng-regexp-reuse-same-flags.patch):
 // `new RegExp(re, flags)` reuses re's compiled bytecode when `flags` names exactly the flags
 // that bytecode was compiled with, instead of compiling the pattern again.
 //

@@ -21,7 +21,7 @@ description: >
   endgame is own-qemu absorbing platforms one by one. "qemu-netbsd-sparc" is
   the first own-qemu leg: it boots a pinned, pre-fetched NetBSD/sparc image
   under qemu-system-sparc (sun4m) and drives it over the serial console via
-  spike/quickjs/qemu/ci-sparc-driver.py — there is no GHA-native "run a
+  ci/guest/ci-sparc-driver.py — there is no GHA-native "run a
   script in this VM" shell for it (unlike cpa.sh below), so the driver runs
   the recipe itself instead of a `shell:` step.
 inputs:
@@ -52,7 +52,7 @@ inputs:
       Image/toolchain cache key (reserved for the qemu backends). For
       qemu-netbsd-sparc this is the exact ci-images release asset filename
       to fetch (e.g. wd0-pristine-10.1.img.zst or
-      wd0-baked-10.1-gmake-cmake.img.zst, see spike/quickjs/qemu/CI-IMAGES.md);
+      wd0-baked-10.1-gmake-cmake.img.zst, see ci/guest/CI-IMAGES.md);
       empty defaults to the pristine per-run image at `version`.
     required: false
     default: ""
@@ -579,8 +579,8 @@ runs:
         WORK="$RUNNER_TEMP/qemu-sparc"
         mkdir -p "$WORK"
         gh release download ci-images -R "${{ github.repository }}" -p "$ASSET" -D "$WORK" --clobber
-        PIN=$(awk -v f="$ASSET" '$2 == f' spike/quickjs/qemu/sparc-images.sha256)
-        [ -n "$PIN" ] || { echo "guest: no sha256 pin for '$ASSET' in spike/quickjs/qemu/sparc-images.sha256" >&2; exit 1; }
+        PIN=$(awk -v f="$ASSET" '$2 == f' ci/guest/sparc-images.sha256)
+        [ -n "$PIN" ] || { echo "guest: no sha256 pin for '$ASSET' in ci/guest/sparc-images.sha256" >&2; exit 1; }
         ( cd "$WORK" && echo "$PIN" | sha256sum -c - )
         zstd -d -f "$WORK/$ASSET" -o "$WORK/wd0.img"
         echo "CI_SPARC_WORKDIR=$WORK" >> "$GITHUB_ENV"
@@ -626,7 +626,7 @@ runs:
         # -e OFF across the driver ONLY: a nonzero driver must still reach the drain
         # and the artifact upload below, and must still fail the step afterwards.
         set +e
-        python3 spike/quickjs/qemu/ci-sparc-driver.py \
+        python3 ci/guest/ci-sparc-driver.py \
           --workdir "$CI_SPARC_WORKDIR" \
           --workspace "$GITHUB_WORKSPACE" \
           --recipe "$RECIPE_REL" \

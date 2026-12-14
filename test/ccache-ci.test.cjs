@@ -79,7 +79,7 @@ const codeLines = (text) => text.split('\n').filter((l) => !/^\s*#/.test(l));
 // engine binary; that is a property of the graph, so a renamed step moves this rule with
 // it rather than leaving it quietly sweeping two steps and calling it clean.
 //
-// The second, spike/quickjs/qemu/ci-guest-bake.sh, is the netbsd-sparc leg's hand-written
+// The second, ci/guest/ci-guest-bake.sh, is the netbsd-sparc leg's hand-written
 // in-guest compile, which never goes through build-tjs.cjs at all and would otherwise be
 // the one compiling leg class this guard could not see.
 const COMPILE_STEP_ID = (() => {
@@ -111,7 +111,7 @@ const EXEMPT = new Map([
     + 'Persisting a ccache here would pay more in sync than the compile is worth.'],
   ['Load the sparc bake recipe (single committed source)',
     'exec=qemu, and the step in the population because it is the one that NAMES '
-    + 'spike/quickjs/qemu/ci-guest-bake.sh (it cats the committed recipe into a step output '
+    + 'ci/guest/ci-guest-bake.sh (it cats the committed recipe into a step output '
     + 'for the bake step below to run). The compile itself happens inside a TCG-emulated '
     + 'NetBSD/sparc guest driven over a serial console by ci-sparc-driver.py, from a '
     + 'hand-written cc/gmake recipe that never runs build-tjs.cjs and so never consults '

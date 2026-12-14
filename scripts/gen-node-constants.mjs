@@ -1,4 +1,4 @@
-// Generate spike/quickjs/patches/txiki-node-constants.patch.
+// Generate engine/patches/txiki-node-constants.patch.
 //
 // WHY THIS IS GENERATED, not written. The shim used to carry hand-written tables:
 // SIGNALS_DARWIN, an errno table, and `const O = _isDarwin ? {...} : {...}` for
@@ -389,7 +389,7 @@ const body = `
  * BSDs, where the numbers differ -- so those initializers are not constant
  * expressions and a 'static const' table cannot be emitted into .rodata.
  * Dropping const lets cosmocc runtime-initialize it. This USED to live in
- * patches/libtjs-cosmo.patch as a hand-written hunk whose context was the text
+ * engine/patches/cosmo/libtjs-cosmo.patch as a hand-written hunk whose context was the text
  * THIS generator emits; regenerating broke it (f8546da renamed clode_sig_list
  * to clode_sig_kv and the cosmo leg went red for 13 commits, unnoticed because
  * no CI ran in between). Generated code owns its own storage class now, so all
@@ -527,7 +527,7 @@ const includes = '#include <errno.h>\n#include <fcntl.h>\n#include <signal.h>\n'
 // freshness question is answerable from the committed patch alone, on any host, in
 // milliseconds. `--check` answers both and writes nothing; test/node-shim-constants
 // runs it on every leg.
-const PATCH = path.join(import.meta.dirname, '..', 'spike/quickjs/patches/txiki-node-constants.patch');
+const PATCH = path.join(import.meta.dirname, '..', 'engine/patches/txiki-node-constants.patch');
 
 // The lines this generator would ADD, in order: the include block is spliced in
 // ahead of the anchor line (which stays put, as diff context), the body after it.
@@ -612,7 +612,7 @@ try {
   fs.writeFileSync(target, out);
   const diff = git('diff', '--src-prefix=a/', '--dst-prefix=b/', 'src/signals.c');
   if (!diff.trim()) throw new Error('empty diff');
-  const dest = path.join(import.meta.dirname, '..', 'spike/quickjs/patches/txiki-node-constants.patch');
+  const dest = path.join(import.meta.dirname, '..', 'engine/patches/txiki-node-constants.patch');
   fs.writeFileSync(dest, diff);
   console.log(`wrote ${dest} (${diff.split('\n').length} lines)`);
   console.log(`groups: fs=${fsKeys.length} signals=${signalKeys.length} errno=${errnoKeys.length} `

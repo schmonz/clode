@@ -3,7 +3,7 @@
 // (2026-12-08).
 //
 // WHAT WAS WRONG. The engine decides "connect failed, nothing sent, try the next address" from lws's
-// CLIENT_CONNECTION_ERROR reason (tjs__lws_connect_failed, spike/quickjs/patches/txiki-connect-next-address.patch). It
+// CLIENT_CONNECTION_ERROR reason (tjs__lws_connect_failed, engine/patches/txiki-connect-next-address.patch). It
 // accepted only connect3.c's reasons ("conn fail: ...", "Unable to connect", "incompatible v6 scopes"), which is what
 // darwin gives a refused connect (lws reads SO_ERROR). On Linux (ci run 48003080581, the ubuntu suite) a refused
 // connect arrives as close.c's "closed before established", so fetch and WebSocket to localhost (::1 first) of a server
@@ -29,7 +29,7 @@ const path = require('node:path');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
 const REPO = path.join(__dirname, '..');
-const PATCH = fs.readFileSync(path.join(REPO, 'spike/quickjs/patches/txiki-connect-next-address.patch'), 'utf8');
+const PATCH = fs.readFileSync(path.join(REPO, 'engine/patches/txiki-connect-next-address.patch'), 'utf8');
 const BUILD = fs.readFileSync(path.join(REPO, 'scripts/build-tjs.cjs'), 'utf8');
 
 // The patch's text for one file, as the file reads after it (context and added lines, the diff markers dropped).
@@ -104,8 +104,10 @@ test('every caller passes its attempt\'s sent flag, set by APPEND_HANDSHAKE_HEAD
     'the final error names a failed connect');
 });
 
-// The vendored lws, when this checkout has one (CI builds from a scratch clone, so it may be absent here).
-const LWS = path.join(REPO, 'spike/quickjs/vendor/txiki.js/deps/libwebsockets');
+// The vendored lws, where the build keeps its checkout (scripts/platform-tag.cjs tjsVendorParentDir; absent on a box
+// that has not built an engine). Until 2026-12-14 this read the old in-repo vendor path, so the row skipped on every
+// box but one with a leftover checkout there.
+const LWS = path.join(require('../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js', 'deps', 'libwebsockets');
 test('lws raises APPEND_HANDSHAKE_HEADER before it writes the request; "closed before established" is close.c\'s',
   { skip: !fs.existsSync(path.join(LWS, 'lib/core-net/close.c')) && 'no vendored libwebsockets checkout' }, () => {
     const http = fs.readFileSync(path.join(LWS, 'lib/roles/http/client/client-http.c'), 'utf8');

@@ -36,7 +36,7 @@
 //
 // The provenance trailer regenBytecodeArrays still stamps is NOT a freshness
 // check and is not asserted here: it carries no hash, exists only so
-// spike/quickjs/qemu/ci-guest-bake.sh can refuse an unregenerated tree, and is
+// ci/guest/ci-guest-bake.sh can refuse an unregenerated tree, and is
 // guarded there by test/engine-api-floor.test.cjs.
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -602,7 +602,7 @@ test('build-tjs: real tjsc agrees — a backslash path breaks the symbol, a rela
 
 // ---- the provenance stamp: its PRODUCER was ungated, only its consumer -----
 //
-// spike/quickjs/qemu/ci-guest-bake.sh refuses to bake a tree whose
+// ci/guest/ci-guest-bake.sh refuses to bake a tree whose
 // src/bundles/c/core/*.c carry no `clode:bytecode-regen` trailer, and
 // test/engine-api-floor.test.cjs gates that the bake keeps asking. Nothing
 // gated the other end. Delete the appendFileSync in regenBytecodeArrays and
@@ -623,7 +623,7 @@ test('build-tjs: real tjsc agrees — a backslash path breaks the symbol, a rela
 function assertRegenStampsProvenance(loopSrc) {
   assert.match(loopSrc, /fs\.appendFileSync\(outAbs, regenStampTrailer\(inJs\)\)/,
     'regenBytecodeArrays must stamp each regenerated .c with the clode:bytecode-regen '
-    + 'provenance trailer — spike/quickjs/qemu/ci-guest-bake.sh refuses to bake a tree '
+    + 'provenance trailer — ci/guest/ci-guest-bake.sh refuses to bake a tree '
     + 'without it, and the netbsd-sparc guest has no other way to tell a regenerated tree '
     + 'from a pristine one (its cmake never gets a CLODE_HOST_TJSC, so the injected rules '
     + 'are inert there by design)');

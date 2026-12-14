@@ -1,6 +1,6 @@
 'use strict';
 require('./suite-home.cjs');
-// REGEXP-V-FLAG (spike/quickjs/patches/quickjs-ng-regexp-v-flag.patch): the engine compiles and matches
+// REGEXP-V-FLAG (engine/patches/quickjs-ng-regexp-v-flag.patch): the engine compiles and matches
 // `v` (unicodeSets) regexes as node does.
 //
 // WHY IT MATTERS. Before the patch QuickJS-ng's `v` flag was "non-unicode mode plus some extra syntax

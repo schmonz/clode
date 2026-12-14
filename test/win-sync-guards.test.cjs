@@ -69,8 +69,8 @@ const guard = defineGuard({
   // intended path, not a bug.
   floor: 13,
   read: () => ({
-    fsPatch: fs.readFileSync(path.join(REPO, 'spike/quickjs/patches/txiki-sync-fs.patch'), 'utf8'),
-    spawnPatch: fs.readFileSync(path.join(REPO, 'spike/quickjs/patches/txiki-sync-spawn.patch'), 'utf8'),
+    fsPatch: fs.readFileSync(path.join(REPO, 'engine/patches/txiki-sync-fs.patch'), 'utf8'),
+    spawnPatch: fs.readFileSync(path.join(REPO, 'engine/patches/txiki-sync-spawn.patch'), 'utf8'),
     buildTjsSrc: fs.readFileSync(path.join(REPO, 'scripts/build-tjs.cjs'), 'utf8'),
   }),
   scan: scanWinSyncGuards,

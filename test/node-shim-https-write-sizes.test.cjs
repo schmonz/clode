@@ -13,7 +13,7 @@
 // Differential: the same probe under host node (the oracle) and under tjs + node-shim, against one origin; every row
 // must match node's, and every request must finish well inside the time a stall would take.
 //
-// Fixed by spike/quickjs/patches/txiki-tls-write-all.patch (the write loops until mbedtls has every byte; floored by
+// Fixed by engine/patches/txiki-tls-write-all.patch (the write loops until mbedtls has every byte; floored by
 // scripts/engine-api-floor.cjs as __tjs_tls_write_all), and on an engine without it node-shim's https client cuts its
 // TLS writes into pieces one record holds (libexec/node-shim/modules/http.cjs, TLS_SAFE_WRITE): the stale-engine row
 // below drives that route.

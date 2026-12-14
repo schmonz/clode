@@ -21,7 +21,7 @@
 //   Measured: <the command, probe or test id that measured it> (YYYY-MM-DD)
 //       what was run, then the date it was run. Text must come before the date. The date must be real, not after
 //       today and not before 2026-01-01. Every repo path it names (test/, scripts/, libexec/, src/, man/, spike/,
-//       .github/; extension or not) must be a git-tracked file or a directory holding one. (deps/ is populated by
+//       engine/, ci/, .github/; extension or not) must be a git-tracked file or a directory holding one. (deps/ is populated by
 //       the build, not tracked, so it is not checked.) An entry may hold several, one per claim measured.
 //   Unmeasured. <what is not measured, and what would measure it>
 //       the honest answer; the text after the period may not be empty. May sit beside Measured lines (an entry
@@ -66,7 +66,7 @@ const DATE_RE = /\((\d{4})-(\d{2})-(\d{2})\)/g;
 // A repo path a Measured line names: under one of the tree's top-level code directories, with or without an extension
 // (man/clode.1, scripts/stage0.mjs, libexec/node-shim/modules/os.cjs:111). A trailing "." or ":" ends the sentence or
 // starts a line number and is not part of the path.
-const REPO_PATH_RE = /(?<![\w./-])(?:test|scripts|libexec|src|man|spike|\.github)\/[\w./-]*[\w-]/g;
+const REPO_PATH_RE = /(?<![\w./-])(?:test|scripts|libexec|src|man|spike|engine|ci|\.github)\/[\w./-]*[\w-]/g;
 // No measurement in this file predates the project; a date before this is a typo, not a measurement.
 const EARLIEST = '2026-01-01';
 // A heading that still calls itself open cannot hold "No open claim".

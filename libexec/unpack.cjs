@@ -10,7 +10,7 @@
 // (docs/superpowers/findings/2026-11-27-latent-capabilities-audit.md, D3 and rank 3). Every
 // compressed byte now goes through ONE decompression seam (CODECS, below): node:zlib, synchronous,
 // wherever it can answer synchronously (under node, and under tjs on an engine with the engine's
-// miniz behind __tjs_zlib_sync, spike/quickjs/patches/txiki-zlib-sync.patch), and the WHATWG
+// miniz behind __tjs_zlib_sync, engine/patches/txiki-zlib-sync.patch), and the WHATWG
 // DecompressionStream, asynchronous, on an engine without it. The second is not a nicety: the
 // engine build runs on the pinned BOOTSTRAP engine (scripts/bootstrap-engine.sh, v0.20260831.1),
 // which predates that patch, and the cosmo leg extracts its cosmocc zip there (CI run 46018235655:

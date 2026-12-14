@@ -8,7 +8,7 @@
 // object-like macro, DECLARED (a variable, parameter or field) by C we add to the engine. Using such a
 // name (`errno = e`, `x.s_addr`) is fine; declaring one is not.
 //
-// So every `+` line of spike/quickjs/patches/*.patch is scanned for a declaration of a name on the list
+// So every `+` line of engine/patches/*.patch is scanned for a declaration of a name on the list
 // below. The list is the home for the next one: each entry says which header defines it.
 //
 // BLIND SPOTS, stated: C that scripts/build-tjs.cjs injects through its fixup* string edits is not
@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
-const PATCHES = path.join(__dirname, '..', 'spike', 'quickjs', 'patches');
+const PATCHES = path.join(__dirname, '..', 'engine', 'patches');
 
 const MACROS = {
   s_addr: 'winsock2.h, illumos/Solaris netinet/in.h (in_addr union member)',

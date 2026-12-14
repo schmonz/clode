@@ -10,7 +10,7 @@
 // the target by IP address in the CONNECT (it resolved the target locally first, which a proxy-only network cannot
 // do), and could send no Proxy-Authorization but Basic-from-userinfo.
 //
-// NOW: the engine routes each connection as it is told (spike/quickjs/patches/txiki-fetch-proxy.patch and
+// NOW: the engine routes each connection as it is told (engine/patches/txiki-fetch-proxy.patch and
 // lws-proxy-connect.patch: an absolute-form request for http, a CONNECT carrying exactly the caller's header block for
 // https and for WebSocket, the proxy's status line on a refusal), and bun-shim decides the route in Bun's terms
 // (libexec/bun-shim.cjs _bunProxyPolicy), per redirect hop.
@@ -166,7 +166,7 @@ const arrived = () => fs.readFileSync(P.log, 'utf8').length > 0;
 // when the handshake failed on a LATER SSL_connect(), and when the server's whole flight was already readable at the
 // first call, verification failed there with the bare mbedtls status. Load-dependent: 3 runs in 36 in a 1-CPU
 // ubuntu:26.04 container running twelve copies of this row at once, direct requests as well as tunnelled ones;
-// 0 in 48 (every proxy row, same rig) with spike/quickjs/patches/lws-tls-first-call-verdict.patch. A burst of 24
+// 0 in 48 (every proxy row, same rig) with engine/patches/lws-tls-first-call-verdict.patch. A burst of 24
 // concurrent requests inside one engine did NOT reproduce it (0 in 5 at half a CPU), so there is no cheaper row; this
 // one is the catcher.
 test('proxy tunnel TLS: verified against the default trust, exactly as a direct request is', async (t) => {

@@ -18,7 +18,7 @@ phase (network up, fetch the recipe) that aborts the run on failure; a
 gated phase (the recipe itself) whose *internal* failures are findings,
 not driver errors — the driver's own pass/fail verdict comes only from
 scanning the console log afterward for the marker vocabulary already
-used by spike/quickjs/qemu/guest-sparc-*.sh: a line matching
+used by spike/quickjs/qemu/guest-sparc-*.sh (the archive): a line matching
 `=== GUEST-DONE ===` must be present, and every `<phase>-exit=<N>`
 marker found must be `0`.
 

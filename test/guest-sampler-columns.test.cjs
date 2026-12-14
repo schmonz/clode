@@ -1,5 +1,5 @@
 'use strict';
-// The in-guest PROGRESS sampler (spike/quickjs/qemu/ci-guest-smoke.sh) must print the columns
+// The in-guest PROGRESS sampler (ci/guest/ci-guest-smoke.sh) must print the columns
 // that say WHO holds memory, not only what is resident. Run 45005386065 (netbsd-sparc, 2.1.330)
 // died "template-tjs killed: out of swap" while fam_rss fell and swap_used rose, and RSS alone
 // could not name the holder; nor could it rule the scratch filesystem in or out. So each tick
@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
-const SCRIPT = path.join(__dirname, '..', 'spike', 'quickjs', 'qemu', 'ci-guest-smoke.sh');
+const SCRIPT = path.join(__dirname, '..', 'ci', 'guest', 'ci-guest-smoke.sh');
 
 // PURE. Each column checked with its own regex literal over the script's bytes.
 function scanSampler({ src }) {

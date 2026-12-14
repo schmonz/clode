@@ -15,8 +15,8 @@
 //     HEAD's node-shim.
 //   * The only gate on reuse (libexec/clode-templates.cjs, obtainEngine)
 //     compares manifestPin against thisPin — both derived from
-//     spike/quickjs/PINS.md, which records the UPSTREAM txiki tag+sha. That has
-//     not moved since 2026-07-06, while the 23 patches in spike/quickjs/patches/
+//     engine/PINS.md, which records the UPSTREAM txiki tag+sha. That has
+//     not moved since 2026-07-06, while the 23 patches in engine/patches/
 //     move constantly. The check passes VACUOUSLY on a stale engine.
 //   * The node-constants ABI marker (scripts/gen-node-constants.mjs, `const ABI`)
 //     is hand-maintained and covers one table, not the engine. The uid/gid fix
@@ -67,16 +67,16 @@ const { execFileSync } = require('node:child_process');
 // and `*` matches within one path segment only (all we have ever needed, and all
 // GitHub's hashFiles patterns here use).
 const FILES = [
-  'spike/quickjs/PINS.md',
-  'spike/quickjs/patches/*.patch',
+  'engine/PINS.md',
+  'engine/patches/*.patch',
   // The cosmo leg's patches are engine sources too, and they were NOT in the
   // historical cache-key list -- an omission that cost 13 commits of red. When
   // f8546da regenerated the constants patch it renamed the very identifiers
-  // patches/libtjs-cosmo.patch used as context, so the cosmo patch stopped
+  // engine/patches/cosmo/libtjs-cosmo.patch used as context, so the cosmo patch stopped
   // applying; the recipe hash did not move, so nothing said the engine sources
   // had changed. Widening the set is safe (it can only invalidate more), and
   // narrowing is what test/engine-recipe.test.cjs exists to catch.
-  'patches/*.patch',
+  'engine/patches/cosmo/*.patch',
   'scripts/build-tjs.cjs',
   // build-tjs.cjs is not a monolith: it requires SIX modules directly, and
   // those modules ARE the engine orchestration now, not helpers beside it.
@@ -168,9 +168,9 @@ const FILES = [
   // the upstream pin's committed bytecode with no regen (the moduleMeta bug,
   // 2026-08-29). Widening costs a matrix-wide rebuild whenever this rarely-touched
   // file changes; being wrong here costs a stale engine nobody can see.
-  'spike/quickjs/qemu/ci-guest-bake.sh',
+  'ci/guest/ci-guest-bake.sh',
   'scripts/*.toolchain.cmake',
-  'spike/quickjs/atomic-shim.c',
+  'engine/atomic-shim.c',
   'ci/osxcross-darwin/Dockerfile',
 ];
 

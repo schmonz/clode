@@ -8,7 +8,7 @@ const { Root, callable } = require('../internal/callable.cjs');
 // rootCertificates/getCACertificates('default'|'bundled'): the engine ALREADY
 // vendors and ALREADY trusts a real, current Mozilla CA bundle for its own TLS
 // (mbedtls's TLSTcp socket class + every libwebsockets https:///wss://
-// connection fetch() makes — see spike/quickjs/vendor/txiki.js/src/cacert.c,
+// connection fetch() makes — see <tjs-vendor>/txiki.js/src/cacert.c,
 // mod_tls.c, lws-utils.c). It was simply never exposed to JS — this shim's own
 // surface was the gap, not the engine. scripts/extract-cacert-pem.mjs pulls
 // that SAME bundle out of cacert.c (byte-for-byte what real HTTPS in this

@@ -20,23 +20,23 @@ const load = () => import(pathToFileURL(SCRIPT).href);
 
 const PUB = { files: [
   { path: 'scripts/build-tjs.cjs', sha: 'a'.repeat(64) },
-  { path: 'spike/quickjs/PINS.md', sha: 'b'.repeat(64) },
-  { path: 'spike/quickjs/patches/gone.patch', sha: 'c'.repeat(64) },
+  { path: 'engine/PINS.md', sha: 'b'.repeat(64) },
+  { path: 'engine/patches/gone.patch', sha: 'c'.repeat(64) },
 ] };
 const CUR = { files: [
   { path: 'scripts/build-tjs.cjs', sha: 'a'.repeat(64) },
-  { path: 'spike/quickjs/PINS.md', sha: 'b'.repeat(64) },
-  { path: 'spike/quickjs/patches/new.patch', sha: 'd'.repeat(64) },
+  { path: 'engine/PINS.md', sha: 'b'.repeat(64) },
+  { path: 'engine/patches/new.patch', sha: 'd'.repeat(64) },
 ] };
 
 test('diffRecipes names added / removed / modified files, sorted', async () => {
   const { diffRecipes } = await load();
   assert.deepStrictEqual(diffRecipes(PUB, CUR), [
-    { path: 'spike/quickjs/patches/gone.patch', status: 'removed' },
-    { path: 'spike/quickjs/patches/new.patch', status: 'added' },
+    { path: 'engine/patches/gone.patch', status: 'removed' },
+    { path: 'engine/patches/new.patch', status: 'added' },
   ]);
-  const modified = diffRecipes(PUB, { files: [...PUB.files.slice(0, 2), { path: 'spike/quickjs/patches/gone.patch', sha: 'e'.repeat(64) }] });
-  assert.deepStrictEqual(modified, [{ path: 'spike/quickjs/patches/gone.patch', status: 'modified' }]);
+  const modified = diffRecipes(PUB, { files: [...PUB.files.slice(0, 2), { path: 'engine/patches/gone.patch', sha: 'e'.repeat(64) }] });
+  assert.deepStrictEqual(modified, [{ path: 'engine/patches/gone.patch', status: 'modified' }]);
   assert.deepStrictEqual(diffRecipes(PUB, PUB), []);
 });
 

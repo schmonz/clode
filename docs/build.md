@@ -123,13 +123,13 @@ nothing can notice going missing.
 ```mermaid
 flowchart LR
   s0[["engine.source"]]
-  a0("ci/osxcross-darwin/Dockerfile")
-  a1("libexec/version-compare.cjs")
-  a2("patches/ — 3 files")
-  a3("scripts/ — 19 files")
-  a4("spike/quickjs/ — 2 files")
-  a5("spike/quickjs/patches/ — 67 files")
-  a6("spike/quickjs/qemu/ci-guest-bake.sh")
+  a0("ci/guest/ci-guest-bake.sh")
+  a1("ci/osxcross-darwin/Dockerfile")
+  a2("engine/ — 2 files")
+  a3("engine/patches/cosmo/ — 3 files")
+  a4("engine/patches/ — 67 files")
+  a5("libexec/version-compare.cjs")
+  a6("scripts/ — 19 files")
   a7("engine-checkout")
   s1[["engine.bytecode"]]
   a8("engine-checkout/src/js")
@@ -143,7 +143,7 @@ flowchart LR
   a14("libexec/node-shim/modules/ — 32 files")
   a15("deps/clode/ — 2 files")
   a16("VERSION")
-  a17("spike/quickjs/PINS.md")
+  a17("engine/PINS.md")
   a18("scripts/engine-recipe.cjs")
   a19("toolchain")
   a20("build/bundle/ — 2 files")

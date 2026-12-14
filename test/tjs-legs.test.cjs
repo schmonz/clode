@@ -513,7 +513,7 @@ test('guest action: a failing sparc leg can always say WHY (streamed + uploaded 
   // The bake syncs the ~6.4MB sparc tjs out over this same serial console as a
   // base64 block. Streaming it verbatim would bury the diagnostics it exists to
   // surface, so the stream must elide that block (and only that block).
-  const driver = steps(yml).find((b) => b.includes('python3 spike/quickjs/qemu/ci-sparc-driver.py'));
+  const driver = steps(yml).find((b) => b.includes('python3 ci/guest/ci-sparc-driver.py'));
   assert.ok(driver, 'no step invokes ci-sparc-driver.py');
   assert.ok(driver.includes('TJS-GZB64-BEGIN') && driver.includes('TJS-GZB64-END'),
     'the console stream must elide the TJS-GZB64 engine-sync block, or the log it '

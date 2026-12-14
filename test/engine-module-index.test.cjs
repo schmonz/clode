@@ -1,5 +1,5 @@
 'use strict';
-// MODULE-NAME-INDEX (spike/quickjs/patches/quickjs-ng-module-name-index.patch): loading N
+// MODULE-NAME-INDEX (engine/patches/quickjs-ng-module-name-index.patch): loading N
 // ES modules costs O(N) in the engine's module lookup, not O(N^2).
 //
 // WHAT WAS WRONG. QuickJS-ng finds an already-loaded module by walking EVERY loaded module

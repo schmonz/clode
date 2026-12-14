@@ -26,12 +26,12 @@ const SCRIPT = path.join(REPO, 'scripts/engine-recipe.cjs');
 
 // The set the tjs cache key covered before it was moved into engine-recipe.cjs.
 const EXPECTED_SET = [
-  'spike/quickjs/PINS.md',
-  'spike/quickjs/patches/*.patch',
+  'engine/PINS.md',
+  'engine/patches/*.patch',
   // ADDED 2026-08-22, deliberately WIDER than the historical cache-key list:
   // the cosmo leg's patches live here and were never covered, so editing one
   // did not move the engine identity. See scripts/engine-recipe.cjs.
-  'patches/*.patch',
+  'engine/patches/cosmo/*.patch',
   'scripts/build-tjs.cjs',
   // ADDED 2026-09-19: build-tjs.cjs's own require graph split into modules
   // that ARE the orchestration (source-reset, the API-floor sanity check, the
@@ -83,9 +83,9 @@ const EXPECTED_SET = [
   // ADDED 2026-08-29: the netbsd-sparc in-guest bake recipe IS that leg's
   // compile, and editing it used to move nothing — so the cache could restore an
   // engine built by a different recipe. See scripts/engine-recipe.cjs.
-  'spike/quickjs/qemu/ci-guest-bake.sh',
+  'ci/guest/ci-guest-bake.sh',
   'scripts/*.toolchain.cmake',
-  'spike/quickjs/atomic-shim.c',
+  'engine/atomic-shim.c',
   'ci/osxcross-darwin/Dockerfile',
 ];
 
@@ -198,8 +198,8 @@ test('the expanded set is every tracked engine source, and only those', async ()
   const { recipeDetail, worktreeSource } = await load();
   const paths = recipeDetail(worktreeSource(REPO)).files.map((f) => f.path);
   assert.deepStrictEqual([...paths].sort(), paths, 'file list is not byte-sorted');
-  assert.ok(paths.includes('spike/quickjs/PINS.md'));
-  assert.ok(paths.includes('spike/quickjs/atomic-shim.c'));
+  assert.ok(paths.includes('engine/PINS.md'));
+  assert.ok(paths.includes('engine/atomic-shim.c'));
   assert.ok(paths.includes('ci/osxcross-darwin/Dockerfile'));
   assert.ok(paths.filter((p) => p.endsWith('.patch')).length >= 20, 'the patch glob matched almost nothing');
   assert.ok(paths.every((p) => !path.posix.basename(p).startsWith('._')),
@@ -224,10 +224,10 @@ function fakeSource(files) {
   };
 }
 const BASE = {
-  'spike/quickjs/PINS.md': 'txiki.js v26.6.0 1a230d3',
-  'spike/quickjs/patches/a.patch': 'AAA',
-  'spike/quickjs/patches/b.patch': 'BBB',
-  'patches/libtjs-cosmo.patch': 'COSMO',
+  'engine/PINS.md': 'txiki.js v26.6.0 1a230d3',
+  'engine/patches/a.patch': 'AAA',
+  'engine/patches/b.patch': 'BBB',
+  'engine/patches/cosmo/libtjs-cosmo.patch': 'COSMO',
   'scripts/build-tjs.cjs': 'build',
   'scripts/tjs-source-reset.cjs': 'reset',
   'scripts/engine-api-floor.cjs': 'floor',
@@ -241,16 +241,16 @@ const BASE = {
   'scripts/file-prefix-map.cjs': 'fileprefixmap',
   'scripts/cosmocc-pin.cjs': 'cosmoccpin',
   'libexec/version-compare.cjs': 'versioncompare',
-  'spike/quickjs/qemu/ci-guest-bake.sh': 'bake',
+  'ci/guest/ci-guest-bake.sh': 'bake',
   'scripts/x.toolchain.cmake': 'tc',
-  'spike/quickjs/atomic-shim.c': 'shim',
+  'engine/atomic-shim.c': 'shim',
   'ci/osxcross-darwin/Dockerfile': 'FROM x',
 };
 
 test('one changed byte in one patch moves the recipe', async () => {
   const { recipe } = await load();
   const before = recipe(fakeSource(BASE));
-  const after = recipe(fakeSource({ ...BASE, 'spike/quickjs/patches/b.patch': 'BBC' }));
+  const after = recipe(fakeSource({ ...BASE, 'engine/patches/b.patch': 'BBC' }));
   assert.notStrictEqual(after, before);
   assert.strictEqual(recipe(fakeSource({ ...BASE })), before, 'recompute over identical content disagreed');
 });
@@ -258,24 +258,24 @@ test('one changed byte in one patch moves the recipe', async () => {
 test('adding or removing a patch moves the recipe even with the other bytes untouched', async () => {
   const { recipe } = await load();
   const before = recipe(fakeSource(BASE));
-  const added = { ...BASE, 'spike/quickjs/patches/c.patch': '' };
+  const added = { ...BASE, 'engine/patches/c.patch': '' };
   assert.notStrictEqual(recipe(fakeSource(added)), before, 'an EMPTY added patch did not move the hash');
   const removed = { ...BASE };
-  delete removed['spike/quickjs/patches/b.patch'];
+  delete removed['engine/patches/b.patch'];
   assert.notStrictEqual(recipe(fakeSource(removed)), before);
 });
 
 // The cosmo leg's patches were engine sources that the recipe did not cover.
-// f8546da regenerated spike/quickjs/patches/txiki-node-constants.patch, renaming
-// the identifiers patches/libtjs-cosmo.patch used as diff context; the cosmo
+// f8546da regenerated engine/patches/txiki-node-constants.patch, renaming
+// the identifiers engine/patches/cosmo/libtjs-cosmo.patch used as diff context; the cosmo
 // patch stopped applying and the leg was red for 13 commits. The recipe hash did
 // not move, so no cache invalidated and nothing said the engine sources had
 // changed. This is the check that would have said so.
 test('a changed byte in a repo-root cosmo patch moves the recipe', async () => {
   const { recipe } = await load();
   const before = recipe(fakeSource(BASE));
-  const after = recipe(fakeSource({ ...BASE, 'patches/libtjs-cosmo.patch': 'COSMOS' }));
-  assert.notStrictEqual(after, before, 'editing patches/libtjs-cosmo.patch did not move the engine identity');
+  const after = recipe(fakeSource({ ...BASE, 'engine/patches/cosmo/libtjs-cosmo.patch': 'COSMOS' }));
+  assert.notStrictEqual(after, before, 'editing engine/patches/cosmo/libtjs-cosmo.patch did not move the engine identity');
 });
 
 // build-tjs.cjs's engine orchestration split into six required modules
@@ -324,8 +324,8 @@ test('dropping a split-out module from the pattern set is a silent narrowing, wh
 test('a glob that matches nothing is fatal, never an empty set', async () => {
   const { recipe, expand } = await load();
   const empty = { ...BASE };
-  delete empty['spike/quickjs/patches/a.patch'];
-  delete empty['spike/quickjs/patches/b.patch'];
+  delete empty['engine/patches/a.patch'];
+  delete empty['engine/patches/b.patch'];
   assert.throws(() => recipe(fakeSource(empty)), /matched no files/);
   assert.throws(() => expand(fakeSource(BASE), ['no/such/file']), /matched no files/);
 });
@@ -337,14 +337,14 @@ test('the git source reads a rev without touching the working tree', async () =>
   // on slow mounts. Listing the patch dir + reading one file proves the source
   // adapter; the full-tree recipe is exercised by the CLI test above.
   assert.deepStrictEqual(
-    expand(gsrc, ['spike/quickjs/patches/*.patch']),
-    expand(worktreeSource(REPO), ['spike/quickjs/patches/*.patch']),
+    expand(gsrc, ['engine/patches/*.patch']),
+    expand(worktreeSource(REPO), ['engine/patches/*.patch']),
     'git and the working tree disagree about which patches exist');
-  const one = recipeDetail(gsrc, ['spike/quickjs/PINS.md']);
+  const one = recipeDetail(gsrc, ['engine/PINS.md']);
   assert.match(one.hash, /^[0-9a-f]{64}$/);
   assert.strictEqual(one.files.length, 1);
   assert.strictEqual(one.files[0].sha,
-    crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO, 'spike/quickjs/PINS.md'))).digest('hex'),
+    crypto.createHash('sha256').update(fs.readFileSync(path.join(REPO, 'engine/PINS.md'))).digest('hex'),
     'committed PINS.md and the on-disk one disagree (dirty tree?), or gitSource read the wrong blob');
 });
 
@@ -430,8 +430,8 @@ const listingAgreementGuard = defineGuard({
   // One path the filesystem sees and git does not: the untracked-patch case, which is the
   // way this can go wrong without anybody editing this repo.
   control: () => ({
-    fromTree: ['patches/libtjs-cosmo.patch', 'patches/work-in-progress.patch'],
-    fromGit: ['patches/libtjs-cosmo.patch', 'spike/quickjs/PINS.md'],
+    fromTree: ['engine/patches/cosmo/libtjs-cosmo.patch', 'patches/work-in-progress.patch'],
+    fromGit: ['engine/patches/cosmo/libtjs-cosmo.patch', 'engine/PINS.md'],
   }),
 });
 guardTests(listingAgreementGuard);
@@ -517,8 +517,8 @@ test('gitSource reads a rev under the shim too, and agrees with node', (t) => {
   // worktree rows prove. list() covers the ls-tree parse, recipeDetail() covers the blob read.
   const src = `const R = require(${JSON.stringify(SCRIPT)});\n`
     + `const g = R.gitSource('HEAD', ${JSON.stringify(REPO)});\n`
-    + "const d = R.recipeDetail(g, ['spike/quickjs/PINS.md']);\n"
-    + "console.log(d.hash + ' ' + g.list('spike/quickjs/patches').length);\n";
+    + "const d = R.recipeDetail(g, ['engine/PINS.md']);\n"
+    + "console.log(d.hash + ' ' + g.list('engine/patches').length);\n";
   const n = probeUnder(process.execPath, [], src);
   const s = probeUnder(TJS, ['run', LOADER], src);
   assert.strictEqual(n.status, 0, `the node half of the probe failed: ${n.stderr}`);

@@ -176,7 +176,7 @@ test('WebSocket: a ws-shaped consumer sees the same sequence as npm ws', (t) => 
     // divergence was only ever visible on the WIRE, where npm ws logged
     // "UPGRADE /" then "CLOSE" and the engine logged "UPGRADE /" and nothing else.
     //
-    // Fixed in the engine (spike/quickjs/patches/txiki-ws-close-frame.patch): close()
+    // Fixed in the engine (engine/patches/txiki-ws-close-frame.patch): close()
     // now runs the RFC6455 closing handshake, so opcode 0x8 reaches the peer with
     // code 1000 and reason "done" and lws waits for the peer's ack. Both halves are
     // asserted together on purpose — the wire proves the frame went out, the sequence

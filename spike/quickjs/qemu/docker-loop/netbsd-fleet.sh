@@ -52,7 +52,7 @@ docker run --rm -v "$REPO:/repo:ro" -v "$OUT:/out:rw" --tmpfs /work:exec,size=12
     if ! cmake --build txiki.js/build -j "$(nproc)" >/work/build.log 2>&1; then
       if grep -q "__atomic_" /work/build.log; then
         echo "  link needs the atomic shim -> relinking with atomic-shim.o" | tee -a /out/netbsd-fleet-report.txt >&2
-        "$TRIPLE-gcc" --sysroot=/work/dest -O2 -c /repo/spike/quickjs/atomic-shim.c -o /work/atomic-shim.o
+        "$TRIPLE-gcc" --sysroot=/work/dest -O2 -c /repo/engine/atomic-shim.c -o /work/atomic-shim.o
         rm -rf txiki.js/build
         cfg -DCMAKE_EXE_LINKER_FLAGS=/work/atomic-shim.o
         cmake --build txiki.js/build -j "$(nproc)" >/work/build.log 2>&1 || {

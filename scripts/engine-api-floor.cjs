@@ -5,7 +5,7 @@
 // engine-api-floor — ONE list of the engine bindings clode's blobulated runtime
 // REQUIRES, and ONE generator for the check that proves an engine has them.
 //
-// THE BLINDNESS THIS CLOSES. `spike/quickjs/patches/txiki-engine-module-meta.patch`
+// THE BLINDNESS THIS CLOSES. `engine/patches/txiki-engine-module-meta.patch`
 // has two halves: a C half (src/mod_engine.c, compiled straight from source) and
 // a JS half (src/js/core/engine.js, which only reaches the binary through a regen
 // of txiki's git-tracked pre-compiled src/bundles/c/**). Every build path that
@@ -516,7 +516,7 @@ const ENGINE_API_FLOOR = [
     name: 'Uint8Array base64/hex',
     expr: 'Uint8Array.fromBase64 && Uint8Array.fromHex && Uint8Array.prototype.toBase64 && Uint8Array.prototype.toHex',
     kind: 'function',
-    from: 'quickjs-ng itself (TC39 Uint8Array to/from base64, quickjs.c; vendored v0.15.1, spike/quickjs/PINS.md), no patch',
+    from: 'quickjs-ng itself (TC39 Uint8Array to/from base64, quickjs.c; vendored v0.15.1, engine/PINS.md), no patch',
     why: "the attest/blobulate digests' hex (quaude-bootstrap.mjs, quaude-blobulate.js); node-shim's codec "
       + '(internal/codec.cjs) would fall back to atob/btoa, two orders of magnitude slower on an attachment',
     buildHost: false,

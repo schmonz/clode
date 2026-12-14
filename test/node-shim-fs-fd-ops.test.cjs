@@ -1,7 +1,7 @@
 'use strict';
 // fs.ftruncateSync, fchmodSync, fsyncSync and fdatasyncSync, their callback forms, truncateSync, and a FileHandle's
 // truncate, chmod, sync and datasync answer as host node's, on the engine's sync libuv descriptor calls
-// (spike/quickjs/patches/txiki-sync-fd-ops.patch: uv_fs_ftruncate, uv_fs_fchmod, uv_fs_fsync, uv_fs_fdatasync,
+// (engine/patches/txiki-sync-fd-ops.patch: uv_fs_ftruncate, uv_fs_fchmod, uv_fs_fsync, uv_fs_fdatasync,
 // node's own). The shim had no ftruncateSync, chmodded a path it had recorded for an fs.openSync fd (its own message
 // for any other fd, where node says EBADF fchmod), had no callback fchmod, and made fsync a no-op (DIFF-FD-PRIMITIVES;
 // Windows ci 48153459462). Each row runs the same fixture under node and under tjs, in a fresh directory of its own.

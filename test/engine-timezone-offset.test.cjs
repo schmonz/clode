@@ -3,7 +3,7 @@
 // Date's fields and new Date(y, m, d, h, min) all answer as the zone's rules say for that date, as native Bun's do.
 // On Windows QuickJS asked GetTimeZoneInformation for TODAY's bias and gave it to every date (a July time read in
 // January was an hour off), and never read TZ (Windows CI 48207851039: 15 toLocale*String rows four or five hours off
-// native's under TZ=America/New_York). spike/quickjs/patches/quickjs-ng-win32-timezone-offset.patch. The oracle is host
+// native's under TZ=America/New_York). engine/patches/quickjs-ng-win32-timezone-offset.patch. The oracle is host
 // node's ICU, asked each zone's offset at each instant by name (Intl's timeZone option), so it holds on every
 // platform whatever host node itself does with TZ.
 require('./suite-home.cjs');

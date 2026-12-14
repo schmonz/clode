@@ -1,7 +1,7 @@
 'use strict';
 // Bug (found while root-causing RECIPE G6): tls.rootCertificates / a bare
 // tls.getCACertificates() came back EMPTY under the shim, while the engine
-// (mbedtls + libwebsockets, via spike/quickjs/vendor/txiki.js/src/cacert.c)
+// (mbedtls + libwebsockets, via <tjs-vendor>/txiki.js/src/cacert.c)
 // already vendors and already TRUSTS a real, current Mozilla CA bundle for
 // its own TLS traffic (fetch()'s https:// requests, wss://). Consequence,
 // observed live: the bundle logs "CA certs: Loaded 0 bundled root
@@ -28,10 +28,10 @@
 // only changed which absent path the message named.
 //
 // Both halves below are real. cacert.c's BYTES are not committed, but its
-// IDENTITY is: spike/quickjs/PINS.md pins txiki.js to an exact sha, and
+// IDENTITY is: engine/PINS.md pins txiki.js to an exact sha, and
 // scripts/extract-cacert-pem.mjs records the chain
 //     txiki.js pin -> sha256(cacert.c) -> sha256(tls-cacert.pem)
-// into spike/quickjs/tls-cacert-provenance.json when it writes the .pem. So the
+// into engine/tls-cacert-provenance.json when it writes the .pem. So the
 // drift that actually happens — someone bumps the pin, or edits the .pem, and
 // does not re-extract — is caught with NO checkout, on every runner. What needs
 // the checkout is only the re-derivation in the middle, and that is the one
@@ -50,7 +50,7 @@ const { defineGuard, guardTests } = require('./guard.cjs');
 const REPO = path.resolve(__dirname, '..');
 // Resolved the SAME way build-tjs.cjs resolves its own CLODE_TJS_VENDOR
 // default (see platform-tag.cjs's tjsVendorParentDir) — not hardcoded to the
-// old spike/quickjs/vendor path, which would silently stop matching the moment
+// old in-repo vendor path, which would silently stop matching the moment
 // that default moves off the NFS-mounted repo tree onto local scratch.
 const CACERT_C = path.join(tjsVendorParentDir(), 'txiki.js/src/cacert.c');
 const OUT_PEM = path.join(REPO, 'libexec/node-shim/modules/tls-cacert.pem');

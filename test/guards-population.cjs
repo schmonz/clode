@@ -1116,7 +1116,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // MEASURED 2026-09-21, both halves, before writing this entry:
   //   verdict half — the ONLY matches in the whole file are PRODUCTION_VERDICT_EXTRA's
   //     `.match(` and PATTERN_MATCHES' `.match(/`, both the SAME call: `pins.match(...)`
-  //     in bakedTjsPin(), which EXTRACTS the txiki pin out of spike/quickjs/PINS.md to
+  //     in bakedTjsPin(), which EXTRACTS the txiki pin out of engine/PINS.md to
   //     bake into the bundle. On no match it returns '' and the runtime falls back to
   //     CLODE_TJS_PIN/PINS.md — an extractor that declines, never a verdict.
   //   refuse half  — the ONE `throw new Error(` is in ensureToolchain: the toolchain

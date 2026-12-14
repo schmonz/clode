@@ -9,7 +9,7 @@
 // `assert.ok(x === 'LE' || x === 'BE')`. This asks the actual question instead,
 // in seconds, with no provider, no exclude list and no libc mismatch.
 //
-// It runs spike/quickjs/bc-le-oracle.mjs under BOTH engines from the SAME build
+// It runs engine/bc-le-oracle.mjs under BOTH engines from the SAME build
 // and diffs per-item hashes. Same commit, same pipeline, so a difference is
 // endianness and nothing else.
 //
@@ -28,7 +28,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const ORACLE = path.join(repo, 'spike/quickjs/bc-le-oracle.mjs');
+const ORACLE = path.join(repo, 'engine/bc-le-oracle.mjs');
 
 function arg(name) {
   const i = process.argv.indexOf(name);

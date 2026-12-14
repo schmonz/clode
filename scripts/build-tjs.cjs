@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Build the patched tjs binary clode's node-shim targets.
-// Sources: pinned checkouts under spike/quickjs/vendor/ (cloned if absent,
-// tags from spike/quickjs/PINS.md; a fresh clone is sha-verified against the
-// PIN). Patches: spike/quickjs/patches/*.patch applied idempotently
+// Sources: pinned checkouts under <tjs-vendor> (scripts/platform-tag.cjs tjsVendorParentDir; cloned if absent,
+// tags from engine/PINS.md; a fresh clone is sha-verified against the
+// PIN). Patches: engine/patches/*.patch applied idempotently
 // (git apply --check first). Output: build/tjs/tjs.
 //
 // Env knobs (all optional; defaults preserve the local flow exactly):
@@ -58,7 +58,7 @@
 //                  build a host-native tjsc and regenerate src/bundles/c/**,
 //                  then stop. For the one build path in the matrix that does
 //                  NOT run this script for its compile — the netbsd-sparc
-//                  in-guest engine bake (spike/quickjs/qemu/ci-guest-bake.sh),
+//                  in-guest engine bake (ci/guest/ci-guest-bake.sh),
 //                  which drives cmake by hand inside a 512MB sun4m guest with
 //                  no node. Canonical-LE bytecode is target-independent (see
 //                  buildHostTjsc below), so the generation can happen HERE, on
@@ -184,7 +184,7 @@ function dropStaleCmakeCache(buildDir, srcDir) {
 function localScratchRoot() {
   return process.env.CLODE_TJS_LOCAL_ROOT || process.env.TMPDIR || os.tmpdir();
 }
-// Vendor source: reconstructed scratch (a pinned clone + patches/*.patch, not
+// Vendor source: reconstructed scratch (a pinned clone + engine/patches/*.patch, not
 // precious — see ensureCheckout below), and the SHARED single checkout every
 // target build patches/resets/re-patches from (deliberately, not per-target —
 // same comment as the buildDir one below). Moving its default off NFS is
@@ -193,7 +193,7 @@ function localScratchRoot() {
 // points CLODE_TJS_VENDOR at an NFS/SMB/exotic filesystem). A stale local
 // checkout cannot silently diverge from the committed patches: ensureCheckout
 // re-verifies the pinned HEAD sha and applyPatches unconditionally re-applies
-// every patches/*.patch onto a freshly pristine tree on every single build —
+// every engine/patches/*.patch onto a freshly pristine tree on every single build —
 // nothing about a persistent local path changes that contract. Computed by
 // tjsVendorParentDir() (scripts/platform-tag.cjs), NOT inlined here, so
 // test/tjs-darwin-poll-fixup.test.cjs and test/tls-cacert-pem.test.cjs — which
@@ -201,7 +201,7 @@ function localScratchRoot() {
 // a hand-copy that silently stops matching (and silently starts skipping)
 // the moment this default changes.
 const vendor = tjsVendorParentDir(process.env);
-const patches = path.join(repo, 'spike/quickjs/patches');
+const patches = path.join(repo, 'engine/patches');
 // Default output is platform-unique (build/tjs/<osToken>-<arch>) so a shared
 // (NFS) tree can't have one platform's build clobber another's. CI overrides the
 // whole path via CLODE_TJS_OUT (per-target), so this default is local-build only.
@@ -332,7 +332,7 @@ function cmakeConfigure(args) {
 }
 
 function pinFields(component) {
-  const line = fs.readFileSync(path.join(repo, 'spike/quickjs/PINS.md'), 'utf8')
+  const line = fs.readFileSync(path.join(repo, 'engine/PINS.md'), 'utf8')
     .split('\n').find((l) => l.split(/\s+/)[0] === component);
   if (!line) throw new Error(`no PIN for ${component}`);
   return line.split(/\s+/);
@@ -429,7 +429,7 @@ async function provisionCosmocc() {
 function applyCosmoPatches(dir) {
   // The cosmo patches live in the repo-root patches/ dir (NOT spike/quickjs/
   // patches/, which holds the txiki-*/quickjs-ng-* engine patches).
-  const cosmoPatches = path.join(repo, 'patches');
+  const cosmoPatches = path.join(repo, 'engine', 'patches', 'cosmo');
   run('git', ['-C', path.join(dir, 'deps/libuv'), 'apply', path.join(cosmoPatches, 'libuv-cosmo.patch')]);
   console.log('patch libuv-cosmo.patch: applied (deps/libuv)');
   run('git', ['-C', path.join(dir, 'deps/libwebsockets'), 'apply', path.join(cosmoPatches, 'libwebsockets-cosmo.patch')]);
@@ -2938,7 +2938,7 @@ function fixupAtomicShim(dir) {
   // ___atomic_*_8 undefined. Add our pthread-mutex shim as a tjs source,
   // guarded by the CLODE_ATOMIC_SHIM cmake option (build-tjs sets it from
   // CLODE_TJS_ATOMIC_SHIM=1); a no-op for every native/64-bit leg.
-  const shimSrc = path.join(repo, 'spike/quickjs/atomic-shim.c');
+  const shimSrc = path.join(repo, 'engine/atomic-shim.c');
   fs.copyFileSync(shimSrc, path.join(dir, 'src/tjs-atomic-shim.c'));
   const f = path.join(dir, 'CMakeLists.txt');
   const src = fs.readFileSync(f, 'utf8');
@@ -3980,7 +3980,7 @@ function bytecodeBundlePairs(stdlibFiles) {
 //
 // What survives is a PROVENANCE STAMP, not a freshness check, and the
 // difference is that it carries no hash to compare anything against. It exists
-// solely because spike/quickjs/qemu/ci-guest-bake.sh:78 refuses to bake a tree
+// solely because ci/guest/ci-guest-bake.sh:78 refuses to bake a tree
 // that does not carry it: the netbsd-sparc guest compiles a tree prepared by
 // --regen-only and its own cmake never gets a CLODE_HOST_TJSC, so for THAT one
 // path "did anybody regenerate this tree?" is still a real, unanswerable-from-
@@ -4307,7 +4307,7 @@ if (process.platform !== 'darwin' && !crossFile && !winMsvc) {
   cmakeArgs.push('-DCMAKE_C_FLAGS=-Wno-error=unused-variable -Wno-error=unknown-pragmas -Wno-error=sign-conversion');
 }
 // Build OUT OF the shared txiki source: `<tjsDir>/build` was nested inside the
-// SHARED checkout (spike/quickjs/vendor/txiki.js), so every platform's build tromped
+// SHARED checkout (the old in-repo vendor/txiki.js), so every platform's build tromped
 // the same path on a shared NFS tree. It was then moved inside `outDir`, which is
 // already TARGET-unique (platformTjsDir=build/tjs/<osToken>-<arch>, or CLODE_TJS_OUT
 // per cross target) — no contention even for two targets cross-built from one host.

@@ -229,7 +229,7 @@ test('the bundle step derives its repo inputs from the emitter, including the on
     'build-clode-main.mjs runs scripts/engine-recipe.cjs to bake __CLODE_BAKED_ENGINE_RECIPE__, '
     + 'and the hand-written list this replaced had missed it. If the emitter stopped baking '
     + 'the recipe, re-derive this expectation; do not drop it.');
-  assert.ok(rels.includes('VERSION') && rels.includes('spike/quickjs/PINS.md'),
+  assert.ok(rels.includes('VERSION') && rels.includes('engine/PINS.md'),
     `the derivation lost a known define input: ${rels.join(',')}`);
 });
 

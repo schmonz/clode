@@ -302,7 +302,7 @@ const VERDICTS = {
   'linux-s390x': tooSlow('too slow to double-build in CI: a tier-2 debian:trixie cross leg '
     + 'with a 1800-minute timeout and qemu-user verification, currently soft-fail.'),
   'netbsd-sparc': tooSlow('too slow to double-build in CI: the engine is baked INSIDE a '
-    + 'qemu NetBSD/sparc guest (spike/quickjs/qemu/ci-guest-bake.sh, timeout 3600) and then '
+    + 'qemu NetBSD/sparc guest (ci/guest/ci-guest-bake.sh, timeout 3600) and then '
     + 'blobulated on the x64 host. Doubling the bake is the whole cost of the leg, twice.'),
   'netbsd-m68k': tooSlow(NETBSD_CROSS),
   'netbsd-sparc64': tooSlow(NETBSD_CROSS),

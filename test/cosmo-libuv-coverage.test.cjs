@@ -1,5 +1,5 @@
 'use strict';
-// The cosmo leg builds libuv with no per-OS file: patches/libuv-cosmo.patch's CMake block compiles src/unix/cosmo.c and
+// The cosmo leg builds libuv with no per-OS file: engine/patches/cosmo/libuv-cosmo.patch's CMake block compiles src/unix/cosmo.c and
 // a few generic sources (no-fsevents.c, posix-poll.c, ...) where linux.c or darwin.c would be. So a libuv call that
 // libuv defines per OS, made by txiki or by one of our txiki-*.patch, links everywhere but cosmo unless that block
 // defines it too. txiki-memory-global.patch called uv_get_total_memory/uv_get_free_memory and the cosmo leg failed to
@@ -26,10 +26,10 @@ function read() {
   if (!fs.existsSync(path.join(uv, 'src', 'unix', 'linux.c'))) {
     return { skip: `no vendor checkout at ${root}: run \`node scripts/build-tjs.cjs --source-only\` once` };
   }
-  const cosmoPatch = fs.readFileSync(path.join(REPO, 'patches', 'libuv-cosmo.patch'), 'utf8');
+  const cosmoPatch = fs.readFileSync(path.join(REPO, 'engine', 'patches', 'cosmo', 'libuv-cosmo.patch'), 'utf8');
   const callers = fs.readdirSync(path.join(root, 'src')).filter((f) => f.endsWith('.c'))
     .map((f) => fs.readFileSync(path.join(root, 'src', f), 'utf8'));
-  const patches = path.join(REPO, 'spike', 'quickjs', 'patches');
+  const patches = path.join(REPO, 'engine', 'patches');
   for (const f of fs.readdirSync(patches).filter((n) => n.startsWith('txiki-') && n.endsWith('.patch'))) {
     callers.push(added(fs.readFileSync(path.join(patches, f), 'utf8')));
   }

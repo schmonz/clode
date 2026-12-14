@@ -11,7 +11,7 @@
 // tls.connect are throwing stubs, so they have no rows.
 //
 // NOW: the engine resolves fetch's and WebSocket's names with the system resolver and tries each address in turn while
-// connect() fails (spike/quickjs/patches/txiki-connect-next-address.patch, scripts/build-tjs.cjs
+// connect() fails (engine/patches/txiki-connect-next-address.patch, scripts/build-tjs.cjs
 // fixupHttpclientAsyncDns).
 //
 // THE RATCHET: test/fixtures/family-rows.cjs against test/fixtures/family-origin.cjs, its answers recorded under

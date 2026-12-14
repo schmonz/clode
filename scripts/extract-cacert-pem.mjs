@@ -36,7 +36,7 @@
 // anywhere, in CI, forever.
 //
 // The way out is that cacert.c's IDENTITY is committed even though its bytes are
-// not: spike/quickjs/PINS.md pins txiki.js to an exact tag and sha, and cacert.c
+// not: engine/PINS.md pins txiki.js to an exact tag and sha, and cacert.c
 // is whatever that commit says it is. So record the chain
 //     txiki.js pin  ->  sha256(cacert.c)  ->  sha256(tls-cacert.pem)
 // at extraction time. A runner with no checkout can still verify the ends of that
@@ -63,8 +63,8 @@ const OUT_PEM = path.join(REPO, 'libexec/node-shim/modules/tls-cacert.pem');
 // node-shim/modules/ and node-shim/internal/ into a blobulated quaude verbatim, with no
 // extension filter, so a record dropped there would ship inside every quaude for no
 // runtime reason. It belongs next to PINS.md, which is the fact it is anchored to.
-const PROVENANCE = path.join(REPO, 'spike/quickjs/tls-cacert-provenance.json');
-const PINS = path.join(REPO, 'spike/quickjs/PINS.md');
+const PROVENANCE = path.join(REPO, 'engine/tls-cacert-provenance.json');
+const PINS = path.join(REPO, 'engine/PINS.md');
 
 export const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 

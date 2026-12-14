@@ -14,7 +14,7 @@
 //     engines while carrying HEAD's node-shim.
 //   * The one gate on reuse (libexec/clode-templates.cjs obtainEngine) compares
 //     manifest.tjsPin against this clode's pin. BOTH come from
-//     spike/quickjs/PINS.md, which records the UPSTREAM txiki tag+sha. It has
+//     engine/PINS.md, which records the UPSTREAM txiki tag+sha. It has
 //     not moved since 2026-07-06 while the patches on top of it move weekly, so
 //     the pin check passes VACUOUSLY on a three-week-old engine.
 //

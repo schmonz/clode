@@ -955,7 +955,7 @@ const LEGS = [
   // ONE fat (x86-64 + aarch64) Actually Portable Executable that runs native on
   // Linux/macOS/Windows/BSD — ADDED beside the tjs legs, never a replacement.
   // build-tjs.cjs's CLODE_TJS_TARGET=cosmo provisions cosmocc 4.0.2, forces the
-  // lean profile, applies patches/libuv-cosmo.patch + patches/libtjs-cosmo.patch,
+  // lean profile, applies engine/patches/cosmo/libuv-cosmo.patch + engine/patches/cosmo/libtjs-cosmo.patch,
   // and builds the tjs-cli APE via scripts/cosmo.toolchain.cmake (the `cosmo: true`
   // marker routes build-leg down that path). The cross "toolchain" is cosmocc,
   // self-provisioned by build-tjs (NOT a Docker cross-image), so no cross-image/

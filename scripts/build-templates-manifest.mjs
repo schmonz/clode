@@ -237,7 +237,7 @@ function main(argv) {
     process.stderr.write('usage: --engines DIR --out FILE [--pin P] [--pack DIR] [--loose] [--tier release|ci] [--recipe SHA|--no-recipe]\n');
     process.exit(2);
   }
-  const pin = a.pin || tjsPinFromPins(fs.readFileSync(a.pins || 'spike/quickjs/PINS.md', 'utf8'));
+  const pin = a.pin || tjsPinFromPins(fs.readFileSync(a.pins || 'engine/PINS.md', 'utf8'));
   if (!pin) { process.stderr.write('cannot derive tjs pin (pass --pin or provide PINS.md)\n'); process.exit(1); }
   const targets = manifestTargets(a.tier || 'release');
   const { inputs, skipped } = collectInputs(a.engines, targets, pin);

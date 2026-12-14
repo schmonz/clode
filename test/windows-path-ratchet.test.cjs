@@ -525,7 +525,7 @@ test('the host-path pattern finds a drive path or a home directory, and not a pr
 });
 
 test('generated patches carry no host absolute paths', () => {
-  const dir = path.join(REPO, 'spike/quickjs/patches');
+  const dir = path.join(REPO, 'engine/patches');
   const offenders = [];
   for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.patch'))) {
     const src = fs.readFileSync(path.join(dir, name), 'utf8');

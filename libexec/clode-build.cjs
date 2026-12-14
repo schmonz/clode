@@ -1270,7 +1270,7 @@ function thisTjsPin(env, opts) {
   if (typeof __CLODE_BAKED_TJS_PIN__ !== 'undefined' && __CLODE_BAKED_TJS_PIN__) return __CLODE_BAKED_TJS_PIN__;
   try {
     const root = path.resolve(opts.libexec || '.', '..');
-    const pins = require('node:fs').readFileSync(path.join(root, 'spike/quickjs/PINS.md'), 'utf8');
+    const pins = require('node:fs').readFileSync(path.join(root, 'engine/PINS.md'), 'utf8');
     const m = pins.match(/txiki\.js\s+v?([0-9.]+)\s+([0-9a-f]{7,})/i);
     if (m) return `${m[1]}-${m[2].slice(0, 7)}`;
   } catch { /* blobulated clode with no PINS.md must bake CLODE_TJS_PIN */ }

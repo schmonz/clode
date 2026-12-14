@@ -139,7 +139,7 @@ Measured: test/fidelity/agentic-mcp-ws.test.cjs with its DEFERRED skip removed (
 
 quickjs-ng-regexp-v-flag.patch (2026-12-12) made `v` mode work and deps/claude is on string-width 9.0.0. Still to do: retire libexec/node-shim/loader.cjs `fixVFlagPropertyEscapes`, whose premise (the engine mishandles `\p` under `v`) the patch removes, and drive a quaude turn end to end to see emoji kept whole by 2.1.337's two `\p{RGI_Emoji}` `v` regexes (the `<U+xxxx>` escaper).
 
-Measured: string-width 9.0.0 loads under the loader on the engine with spike/quickjs/patches/quickjs-ng-regexp-v-flag.patch and gave node's widths for 18 probe strings; test/engine-regexp-v-flag.test.cjs holds it to node (2026-12-12).
+Measured: string-width 9.0.0 loads under the loader on the engine with engine/patches/quickjs-ng-regexp-v-flag.patch and gave node's widths for 18 probe strings; test/engine-regexp-v-flag.test.cjs holds it to node (2026-12-12).
 
 #### Under heavy CPU load quaude's startup still holds its loop past axios's 5 s timers; naude's does not (2026-11-24)
 
@@ -461,7 +461,7 @@ Measured: `<quaude> --help` with a quaude built from b4eb2f5 (darwin-arm64, 2.1.
 
 #### Build process: what is left of the 2026-11-27 review
 
-The review is docs/superpowers/findings/2026-11-27-build-process-review.md (untracked). Done: `builtAt` honours SOURCE_DATE_EPOCH (6b62cc91; libexec/build-time.cjs). Open: (1) repro.yml covers 2 of 44 legs and not `clode-native`; widen it. (2) docs/build.md still says esbuild is the one fetch; the review saw six (prebuilt engine even under `--plan`, txiki clone + submodules, 12 npm tarballs, simde by an unverified movable tag, `npm ci` for esbuild, a silent `npm ci` into ~/.local/share/clode during blobulate); name each and make `--plan` fetch nothing. (3) CI builds through the runner with `--only`, never `./build.sh`, so the front door humans use is untested. Also seen: no up-to-date check (a no-op rebuild takes 19 s, 54 patches reapplied); an untracked patch in spike/quickjs/patches is applied silently; the engine recipe hash covers all of build-tjs.cjs and platform-tag.cjs, so unrelated edits invalidate all 42 CI engine caches.
+The review is docs/superpowers/findings/2026-11-27-build-process-review.md (untracked). Done: `builtAt` honours SOURCE_DATE_EPOCH (6b62cc91; libexec/build-time.cjs). Open: (1) repro.yml covers 2 of 44 legs and not `clode-native`; widen it. (2) docs/build.md still says esbuild is the one fetch; the review saw six (prebuilt engine even under `--plan`, txiki clone + submodules, 12 npm tarballs, simde by an unverified movable tag, `npm ci` for esbuild, a silent `npm ci` into ~/.local/share/clode during blobulate); name each and make `--plan` fetch nothing. (3) CI builds through the runner with `--only`, never `./build.sh`, so the front door humans use is untested. Also seen: no up-to-date check (a no-op rebuild takes 19 s, 54 patches reapplied); an untracked patch in engine/patches is applied silently; the engine recipe hash covers all of build-tjs.cjs and platform-tag.cjs, so unrelated edits invalidate all 42 CI engine caches.
 
 Measured: three builds of 25b1727f in scratch clones; the `clode-native` byte diff was only `builtAt` and its sha; cold build 2m20s, no-op rebuild 19s (2026-11-27).
 
@@ -552,7 +552,7 @@ Unmeasured. These are unstarted designs; the specs name the first step of each.
 The published templates manifest now carries `recipe` and `libexec/clode-templates.cjs` compares it. What is still missing
 is a `tjs` that can state the recipe it was built from, so `obtainEngine` could refuse a stale engine at fetch time rather
 than CI catching it a push later. Inject it as a build-time `-D` through `scripts/build-tjs.cjs` and cmake, never in a
-patch: the recipe hashes `spike/quickjs/patches/*.patch`, so a patch containing the recipe is a fixed-point problem. An old
+patch: the recipe hashes `engine/patches/*.patch`, so a patch containing the recipe is a fixed-point problem. An old
 clode meeting a newer pack must still fail readably.
 
 Unmeasured. Nothing reads a recipe from an engine binary today; a `tjs --version`-style probe would be the first
@@ -562,7 +562,7 @@ measurement.
 
 A directory named `spike/` holds load-bearing infrastructure: `PINS.md` (read by `scripts/build-clode-main.mjs`,
 `scripts/build-templates-manifest.mjs` and `release.yml`), the engine patch stack, `atomic-shim.c`, and `qemu/` (used by
-two CI actions). The patch stack is split across `spike/quickjs/patches/` and repo-root `patches/` (the cosmo ones); that
+two CI actions). The patch stack is split across `engine/patches/` and repo-root `patches/` (the cosmo ones); that
 split already let `libtjs-cosmo.patch` rot for 13 commits with no cache invalidation (patched over in a6fc3e8 by widening
 the recipe's `FILES`). Candidate seams: one engine-recipe directory (pins, patches, shim, toolchain files), the VM rigs,
 genuine spike residue (`results/`, `boot/`, `syntax/`, `probe.js`) split into "notes still cited" and "decisions already
@@ -588,7 +588,7 @@ Unmeasured. A direction; how much of build-tjs.cjs is still reachable only throu
 Principle (user): cross-building many clodes and quaudes must not trample each other. Done: per-target `build/tjs/<token>-<arch>/`
 outputs, an out-of-tree per-target cmake dir, and a reentrant `ensureCheckout` that resets the vendored source to the
 pristine pin before `applyPatches` (`scripts/tjs-source-reset.cjs`; it also sweeps NFS `._*` turds). Still open: the reset
-mutates the ONE shared `spike/quickjs/vendor/txiki.js`, so two builds at the same time on one box race on it. When
+mutates the ONE shared `<tjs-vendor>/txiki.js`, so two builds at the same time on one box race on it. When
 concurrent local builds are actually exercised, give each its own `git worktree` or `git clone --local` of the pin under
 `<outDir>`, keyed like the build dir; CI is not exposed. Copy from pristine, never reset in place. Also wanted: audit
 `build/` and in-tree scratch (`spike/`, `.matrix/`) for un-keyed working dirs, with `scripts/platform-tag.cjs` as the key.
@@ -1022,7 +1022,7 @@ Measured: each wall above, on the Intel Tiger VM (2026-11-26); the PowerPC Tiger
 
 #### Cosmopolitan APE leg — run coverage on the other hosts (2026-07-28)
 
-The cosmo leg ships (`clode-<ver>-cosmo.com`, unsigned, built on ubuntu; patches/libuv-cosmo.patch and patches/libtjs-cosmo.patch are the port). What is open is the claim it exists for: one fat `.com` that runs natively on every host. The leg declares eight run-targets in `scripts/tjs-legs.mjs`; only cosmo-macos-aarch64 (floor 4/6, driven by hand) and cosmo-linux-x86-64 (G7, the build host's PONG) have fidelity rows. As of 2026-12-13 `smokeOn` also runs the same `.com` through a full smoke (build a quaude, PONG, MCP transports, rg inventory) on macos-latest and windows-latest every push, but that earns smoke, not the six FLOOR_ROWS, so those tiers stay 0.
+The cosmo leg ships (`clode-<ver>-cosmo.com`, unsigned, built on ubuntu; engine/patches/cosmo/libuv-cosmo.patch and engine/patches/cosmo/libtjs-cosmo.patch are the port). What is open is the claim it exists for: one fat `.com` that runs natively on every host. The leg declares eight run-targets in `scripts/tjs-legs.mjs`; only cosmo-macos-aarch64 (floor 4/6, driven by hand) and cosmo-linux-x86-64 (G7, the build host's PONG) have fidelity rows. As of 2026-12-13 `smokeOn` also runs the same `.com` through a full smoke (build a quaude, PONG, MCP transports, rg inventory) on macos-latest and windows-latest every push, but that earns smoke, not the six FLOOR_ROWS, so those tiers stay 0.
 
 Never run anywhere: cosmo-linux-aarch64 (a native arm runner leg already exists), cosmo-macos-x86-64 (no x86 mac runner in the repo), cosmo-freebsd/openbsd/netbsd-x86-64 (vmactions guests already boot for other legs). Open questions, stated as questions: does the APE exec under each BSD's /bin/sh without an APE loader; does OpenBSD's W^X mount option let it run at all; does the interactive TTY path work on the Windows console (the one cosmo TTY bug found, the libuv reopen-skip, was found on macOS only); does Gatekeeper treat the unsigned .com differently on x86-64 macOS. Closing it means a floor-row run per host, recorded in test/fidelity/RESULTS.md, which `floorCoverage()` turns into a tier.
 
@@ -1069,7 +1069,7 @@ Unmeasured. None of the above was re-driven on 2026-12-13; each is read from the
 
 Only the win32 carve references `Bun.secrets` (credman backend), used only when `CLAUDE_CODE_FORCE_WINDOWS_CREDMAN=1` or the growthbook flag `tengu_windows_credman` is true; otherwise credentials are the plaintext file, as native `claude.exe` does by default. Absent is inert (upstream's probe turns the backend off), reasoning recorded in `libexec/inspect-claude-bundle.cjs` (KNOWN_BUN / ACCEPTED_MISSING_BUN). The one real divergence with the flag on: native's first credman write deletes the plaintext file, so a user who logged in with native reads 'Not logged in' under quaude. Do NOT stub it: a stub whose `get` resolves switches credman on while storing nothing.
 
-To close: advapi32 `CredReadW/CredWriteW/CredDeleteW` (`CRED_TYPE_GENERIC`) as a tjs C primitive patch (ffi is off on the tjs legs; precedent `spike/quickjs/patches/txiki-sync-spawn.patch`), Windows-only; target naming and blob encoding must match Bun's, proven by a both-ways round trip against native `claude.exe` with FORCE=1 on a Windows runner; a Windows twin of `test/credential-store-attempted.test.cjs` as the acceptance. Class fix: have the ubuntu suite also carve and inspect the win32 and darwin providers so platform-only surface shows on every leg.
+To close: advapi32 `CredReadW/CredWriteW/CredDeleteW` (`CRED_TYPE_GENERIC`) as a tjs C primitive patch (ffi is off on the tjs legs; precedent `engine/patches/txiki-sync-spawn.patch`), Windows-only; target naming and blob encoding must match Bun's, proven by a both-ways round trip against native `claude.exe` with FORCE=1 on a Windows runner; a Windows twin of `test/credential-store-attempted.test.cjs` as the acceptance. Class fix: have the ubuntu suite also carve and inspect the win32 and darwin providers so platform-only surface shows on every leg.
 
 Unmeasured. The win32-carve counts (22 `Bun.secrets` + 2 `Bun?.secrets` in 2.1.251 and 2.1.278) and credman behaviour need a win32 carve and a Windows box.
 

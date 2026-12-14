@@ -1079,7 +1079,7 @@ const archiveOverrideGuard = defineGuard({
   floor: 8,
   read() {
     // The checkout the build uses (scripts/platform-tag.cjs tjsVendorParentDir, which honours CLODE_TJS_VENDOR). Until
-    // 2026-12-07 this read spike/quickjs/vendor/txiki.js, which nothing has populated since the build moved its clone,
+    // 2026-12-07 this read the old in-repo vendor/txiki.js, which nothing has populated since the build moved its clone,
     // so the guard skipped everywhere it ran.
     const root = path.join(require('../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js');
     const top = path.join(root, 'CMakeLists.txt');

@@ -16,6 +16,7 @@ exec docker run --rm \
   --tmpfs /work:rw,size=12g \
   -v "$IMG_DIR:/img:ro" \
   -v "$HERE/..:/repo:ro" \
+  -v "$HERE/../../../../ci/guest:/ci:ro" \
   -v "$SPK/vendor/dist:/dist:ro" \
   -v "$OUT_DIR:/out:rw" \
   clode-sparc-ci \
@@ -29,9 +30,9 @@ exec docker run --rm \
     # Stage where the COMMITTED ci-guest-bake.sh expects (same layout CI uses).
     echo "[bake] staging canonical-LE source tarballs into .matrix/qemu-bake ..."
     cp /dist/txiki-canonical-le.tar.gz /dist/simde-v0.8.2.tar.gz /work/workspace/.matrix/qemu-bake/
-    cp /repo/ci-guest-bake.sh /work/workspace/ci-guest-bake.sh
+    cp /ci/ci-guest-bake.sh /work/workspace/ci-guest-bake.sh
     echo "[bake] launching driver (this is a long TCG build)..."
-    /opt/venv/bin/python3 /repo/ci-sparc-driver.py \
+    /opt/venv/bin/python3 /ci/ci-sparc-driver.py \
       --workdir /work/workdir --workspace /work/workspace \
       --recipe ci-guest-bake.sh \
       --memory 512M --machine SS-20 \

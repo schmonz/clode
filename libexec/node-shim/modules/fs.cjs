@@ -3,7 +3,7 @@ const { Root, callable } = require('../internal/callable.cjs');
 // node:fs over the __tjs_fs_sync patch (sync) + tjs native fs (promises).
 // M1 surface; Buffer returns upgrade in Task 7 (buffer-lite).
 //
-// __tjs_fs_sync verified against spike/quickjs/vendor/txiki.js/src/mod_fs_sync.c:
+// __tjs_fs_sync verified against <tjs-vendor>/txiki.js/src/mod_fs_sync.c:
 //   - open(path, flags): flags is one of 'r'|'w'|'a'|'r+'|'w+' (strings).
 //   - read(fd, len, pos): pos<0 uses read() (advances fd offset); pos>=0
 //     uses pread() (does not move fd offset). Returns an ArrayBuffer.
@@ -574,7 +574,7 @@ const S_IF = { file: 0o100000, dir: 0o040000, symlink: 0o120000, fifo: 0o010000,
 const typeIs = (mode, t) => ((Number(mode) >>> 0) & S_IFMT) === S_IF[t];
 
 // fs.Stats and fs.BigIntStats, built as node builds them (lib/internal/fs/utils.js) from what the
-// engine's sync stat hands over (spike/quickjs/patches/txiki-sync-stat-identity.patch): libuv's
+// engine's sync stat hands over (engine/patches/txiki-sync-stat-identity.patch): libuv's
 // uv_stat_t, with every 64-bit field as an exact BigInt and each time as seconds + nanoseconds.
 // node fills a Float64Array (numbers) or a BigInt64Array (bigint: true) from that same struct, so a
 // number here is the BigInt's nearest double and a bigint is its signed 64-bit reading; the times
@@ -2097,7 +2097,7 @@ function _statsChanged(curr, prev) { return curr.mtimeMs !== prev.mtimeMs || cur
 
 // IMPORTANT DIVERGENCE (deliberate, see fsMod.watchFile below for why): this
 // engine exposes NO real per-timer ref/unref to JS — verified against
-// spike/quickjs/vendor/txiki.js/src/timers.c (tjs_setTimeout never calls
+// <tjs-vendor>/txiki.js/src/timers.c (tjs_setTimeout never calls
 // uv_unref on the uv_timer_t it creates) and empirically (a bare
 // `setInterval(fn, 50)` with nothing else running has to be killed; it never
 // lets the process exit). The loader's own setTimeout/setInterval wrapper

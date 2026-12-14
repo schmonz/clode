@@ -158,7 +158,7 @@ function tjsBin(repo, opts = {}) {
 // poll-fixup.test.cjs, test/tls-cacert-pem.test.cjs — resolve the identical
 // default instead of hand-copying it, which is exactly the drift class this
 // file's header comment (three differently-keyed build/ dirs) warns about:
-// a hardcoded 'spike/quickjs/vendor' in a test silently stops matching the
+// a hardcoded in-repo vendor path in a test silently stops matching the
 // real default the moment that default changes, and the test just skips
 // forever instead of failing loud.
 function tjsVendorParentDir(env = process.env) {

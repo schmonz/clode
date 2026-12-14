@@ -133,7 +133,7 @@ function recipeFiles() {
 }
 
 // The patch stack the source step applies, counted -- not a literal. Derived from the same
-// expansion as recipeFiles(), so a patch added to spike/quickjs/patches/ (or the cosmo
+// expansion as recipeFiles(), so a patch added to engine/patches/ (or the cosmo
 // leg's patches/) moves this count without anyone remembering to.
 function patchCount() {
   return recipeFiles().filter((p) => p.endsWith('.patch')).length;
@@ -949,7 +949,7 @@ const STEPS = [
     // Regenerate src/bundles/c/** from src/js/** with a host-native tjsc. Canonical-LE
     // bytecode is target-independent, which is why this is its own step rather than an
     // implementation detail of the compile: the netbsd-sparc leg bakes its engine inside a
-    // 512MB sun4m guest with no node (spike/quickjs/qemu/ci-guest-bake.sh), so generation
+    // 512MB sun4m guest with no node (ci/guest/ci-guest-bake.sh), so generation
     // happens HERE and the guest compiles an already-complete tree. One step means every
     // leg's bytecode comes out of the same code and no path can quietly compile the
     // upstream pin's committed bytecode instead.

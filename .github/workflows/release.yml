@@ -347,7 +347,7 @@ jobs:
         id: name
         run: |
           set -euo pipefail
-          pin=$(sed -n 's/^txiki\.js \(v[0-9.]*\) \([0-9a-f]\{7\}\).*/\1-\2/p' spike/quickjs/PINS.md)
+          pin=$(sed -n 's/^txiki\.js \(v[0-9.]*\) \([0-9a-f]\{7\}\).*/\1-\2/p' engine/PINS.md)
           [ -n "$pin" ] || { echo "could not derive tjs pin from PINS.md" >&2; exit 1; }
           echo "pin=$pin" >> "$GITHUB_OUTPUT"
       - name: Upload the pack for the release job

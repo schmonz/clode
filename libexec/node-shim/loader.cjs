@@ -735,7 +735,7 @@ globalThis.__shimUncaught = __shimUncaught;
 //
 // FIX (TIMER-UNREF-STILL-FIRES, 2026-11-20): unref() and ref() call the
 // engine's real per-timer uv_unref/uv_ref, __tjs_timer_setref(id, ref)
-// (spike/quickjs/patches/txiki-timer-ref-global.patch). An unref'd timer then
+// (engine/patches/txiki-timer-ref-global.patch). An unref'd timer then
 // stops pinning the loop AND still fires while something else keeps the loop
 // alive, which is node's contract.
 //
@@ -784,7 +784,7 @@ globalThis.__shimUncaught = __shimUncaught;
   // future engine build.
   //
   // WHY A PLAIN COUNTER OF *TIMERS* IS SOUND (checked against this engine's
-  // actual C sources, spike/quickjs/vendor/txiki.js/src/*.c, not assumed): a
+  // actual C sources, <tjs-vendor>/txiki.js/src/*.c, not assumed): a
   // JS timer is the ONE class of loop-pinning handle this engine exposes with
   // no unref of its own — tjs_setTimeout/tjs_setInterval (timers.c) arm every
   // timer ref'd, and only the shim's unref() below (through __tjs_timer_setref)

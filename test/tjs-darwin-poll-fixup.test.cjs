@@ -19,7 +19,7 @@ const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
 const REPO = path.resolve(__dirname, '..');
 // Resolved the SAME way build-tjs.cjs resolves its own CLODE_TJS_VENDOR
 // default (local scratch, not the repo tree — see platform-tag.cjs's
-// tjsVendorParentDir) — NOT hardcoded to the old spike/quickjs/vendor path,
+// tjsVendorParentDir) — NOT hardcoded to the old in-repo vendor path,
 // which would silently stop matching (and silently start permaskipping this
 // test) the moment that default moves.
 const TJS = path.join(tjsVendorParentDir(), 'txiki.js');

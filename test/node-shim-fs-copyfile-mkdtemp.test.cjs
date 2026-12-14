@@ -1,6 +1,6 @@
 'use strict';
 // fs.copyFileSync, fs.promises.copyFile and fs.copyFile, and fs.mkdtempSync and fs.promises.mkdtemp, answer as host
-// node's, on the engine's sync libuv calls (spike/quickjs/patches/txiki-sync-copyfile-mkdtemp.patch: uv_fs_copyfile
+// node's, on the engine's sync libuv calls (engine/patches/txiki-sync-copyfile-mkdtemp.patch: uv_fs_copyfile
 // and uv_fs_mkdtemp, node's own). The shim's copy was a read and a write, so its errors were the read's (EISDIR read)
 // where node says `copyfile 'a' -> 'b'`, a directory link source said EISDIR where darwin's node says ENOTSUP, and the
 // COPYFILE_* flags were ignored (DIFF-COPYFILE); its mkdtemp looped mkdir, so an error said mkdir and the random name

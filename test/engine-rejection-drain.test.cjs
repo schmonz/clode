@@ -1,7 +1,7 @@
 'use strict';
 // ENGINE REGRESSION: the deferred unhandled-rejection drain must survive a handler
 // that settles OTHER pending rejections, and an uncaught microtask must not die in
-// silence. Both are spike/quickjs/patches/txiki-unhandledrejection-drain.patch.
+// silence. Both are engine/patches/txiki-unhandledrejection-drain.patch.
 //
 // WHAT WAS WRONG. tjs__execute_jobs() walked qrt->pending_rejections with
 // list_for_each_safe() and dispatched the 'unhandledrejection' event INSIDE the

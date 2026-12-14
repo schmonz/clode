@@ -20,7 +20,7 @@ typedef unsigned int u_int;
 #endif
 
 /* cosmo's libc declares neither of these interface helpers; libuv's cosmo
- * platform file (src/unix/cosmo.c, via patches/libuv-cosmo.patch) defines the
+ * platform file (src/unix/cosmo.c, via engine/patches/cosmo/libuv-cosmo.patch) defines the
  * symbols. Declare them so non-libuv consumers (lws) also compile. */
 unsigned int if_nametoindex(const char* ifname);
 char* if_indextoname(unsigned int ifindex, char* ifname);

@@ -1,7 +1,7 @@
 name: build-leg
 description: >
   One release-matrix leg (plan Q2 pipeline shape): construct the patched tjs
-  tree from committed material (PINS.md tag+sha, spike/quickjs/patches/* in
+  tree from committed material (PINS.md tag+sha, engine/patches/* in
   the documented order) -> build tjs (natively, or inside a guest via
   ./.github/actions/guest) -> esbuild clode-main -> blobulate the self-contained
   builder (clode bootstrap, embedded pristine template) -> self-smoke
@@ -67,7 +67,7 @@ inputs:
     required: false
     default: ""
   cosmo:
-    description: "'true': the Cosmopolitan APE leg. build-tjs.cjs's CLODE_TJS_TARGET=cosmo self-provisions cosmocc, forces the lean profile, applies patches/libuv-cosmo.patch + patches/libtjs-cosmo.patch, and builds the tjs-cli APE via scripts/cosmo.toolchain.cmake. Runs the normal native (exec=host) source+build+blobulate+smoke path — the fat APE execs on the ubuntu runner via clode-build's isApeFile /bin/sh route. The SAME .com is then exercised on other-OS runners downstream (the multi-OS fan-out)."
+    description: "'true': the Cosmopolitan APE leg. build-tjs.cjs's CLODE_TJS_TARGET=cosmo self-provisions cosmocc, forces the lean profile, applies engine/patches/cosmo/libuv-cosmo.patch + engine/patches/cosmo/libtjs-cosmo.patch, and builds the tjs-cli APE via scripts/cosmo.toolchain.cmake. Runs the normal native (exec=host) source+build+blobulate+smoke path — the fat APE execs on the ubuntu runner via clode-build's isApeFile /bin/sh route. The SAME .com is then exercised on other-OS runners downstream (the multi-OS fan-out)."
     required: false
     default: "false"
   atomic-shim:
@@ -366,7 +366,7 @@ runs:
       shell: bash
       run: echo "image=${ImageOS:-unknown}" >> "$GITHUB_OUTPUT"
     # The engine-source half of the key is now COMPUTED, not inlined. It used to
-    # be a literal hashFiles('spike/quickjs/PINS.md', 'spike/quickjs/patches/
+    # be a literal hashFiles('engine/PINS.md', 'engine/patches/
     # *.patch', 'scripts/build-tjs.cjs', 'scripts/*.toolchain.cmake', 'spike/
     # quickjs/atomic-shim.c', 'ci/osxcross-darwin/Dockerfile') — a good list, and
     # the ONLY place in the repo that said what an engine is made of. Anything
@@ -1224,7 +1224,7 @@ runs:
       run: |
         set -euo pipefail
         { echo 'script<<CLODE_BAKE_EOF'
-          cat spike/quickjs/qemu/ci-guest-bake.sh
+          cat ci/guest/ci-guest-bake.sh
           echo 'CLODE_BAKE_EOF'; } >> "$GITHUB_OUTPUT"
 
     - name: Bake the sparc engine in-guest (own-qemu, qemu-* cache miss)
@@ -1415,7 +1415,7 @@ runs:
       run: |
         set -euo pipefail
         { echo 'script<<CLODE_SMOKE_EOF'
-          cat spike/quickjs/qemu/ci-guest-smoke.sh
+          cat ci/guest/ci-guest-smoke.sh
           echo 'CLODE_SMOKE_EOF'; } >> "$GITHUB_OUTPUT"
 
     - name: Smoke via the own-qemu backend (qemu-* legs)
@@ -1426,7 +1426,7 @@ runs:
         arch: ${{ inputs.guest-arch }}
         version: ${{ inputs.guest-version }}
         cache-key: wd0-pristine-${{ inputs.guest-version }}.img.zst
-        # The proven blobulate+PONG recipe (spike/quickjs/qemu/ci-guest-smoke.sh): fetch
+        # The proven blobulate+PONG recipe (ci/guest/ci-guest-smoke.sh): fetch
         # clode-builder + provider-min over :8180, clode-on-sparc blobulates a quaude +
         # internal PONG/attest smoke. smoke-exit=0 == blobulated + PONG + attest.
         log-name: ${{ inputs.leg }}-smoke

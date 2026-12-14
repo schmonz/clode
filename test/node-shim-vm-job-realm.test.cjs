@@ -8,7 +8,7 @@
 // An AddressSanitizer engine named the cause: quickjs-ng's JS_EnqueueJob kept the queuing context as a bare
 // pointer, so a vm context (src/mod_vm.c, the Workflow tool's script realm) could be collected while a job it had
 // queued was still pending, and the job then ran in freed memory (heap-use-after-free of the JSContext, freed by
-// JS_FreeContext from the cycle collector). spike/quickjs/patches/quickjs-ng-job-realm-ref.patch holds a reference
+// JS_FreeContext from the cycle collector). engine/patches/quickjs-ng-job-realm-ref.patch holds a reference
 // for as long as the job is queued.
 //
 // The second test is the abort found beside it: a child context had no TJSRuntime opaque, so the engine's promise

@@ -14,7 +14,7 @@ Both are published as assets on the rolling `ci-images` GitHub pre-release
 (not tied to a product version — it's a durable home for large, derived CI
 inputs). The `netbsd-sparc` leg's own-qemu backend fetches the needed asset
 at run time and verifies it by sha256 against the pins committed in
-`spike/quickjs/qemu/sparc-images.sha256`. Provenance lives in this commit,
+`ci/guest/sparc-images.sha256`. Provenance lives in this commit,
 not in the release itself.
 
 The images themselves are **not committed to git** — they're large and fully
@@ -34,4 +34,4 @@ Each compresses from an 8.0 GiB raw disk down to its published size via
 zstd -d <file>.zst -o wd0.img
 ```
 
-Baked 2026-07-09; current pins are in `spike/quickjs/qemu/sparc-images.sha256`.
+Baked 2026-07-09; current pins are in `ci/guest/sparc-images.sha256`.

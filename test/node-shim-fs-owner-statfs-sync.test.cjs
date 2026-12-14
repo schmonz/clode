@@ -1,6 +1,6 @@
 'use strict';
 // fs.chownSync, lchownSync, fchownSync, linkSync and statfsSync (and the callback/promise chown and lchown) answer as
-// host node's, on the engine's sync libuv calls (spike/quickjs/patches/txiki-sync-owner-statfs.patch). The shim had
+// host node's, on the engine's sync libuv calls (engine/patches/txiki-sync-owner-statfs.patch). The shim had
 // none of the sync forms, and 2.1.337 calls statfsSync at three Linux sites, one outside any try: a call answered
 // "not a function". Each row runs the same fixture under node and under tjs, in a fresh directory of its own with
 // relative names, so the error texts (which carry the paths) compare as they stand.

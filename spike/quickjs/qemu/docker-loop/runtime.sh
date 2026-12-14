@@ -16,6 +16,7 @@ exec docker run --rm \
   --tmpfs /work:rw,size=13g \
   -v "$IMG_DIR:/img:ro" \
   -v "$HERE/..:/repo:ro" \
+  -v "$HERE/../../../../ci/guest:/ci:ro" \
   -v "$OUT_DIR:/out:ro" \
   clode-sparc-ci \
   sh -eu -c '
@@ -28,7 +29,7 @@ exec docker run --rm \
     echo "[runtime] staging artifacts into :8180 workspace: '"$STAGE"'"
     for f in '"$STAGE"'; do cp "/out/$f" "/work/workspace/$f"; done
     cp "/repo/docker-loop/'"$RECIPE_BASE"'" "/work/workspace/'"$RECIPE_BASE"'"
-    /opt/venv/bin/python3 /repo/ci-sparc-driver.py \
+    /opt/venv/bin/python3 /ci/ci-sparc-driver.py \
       --workdir /work/workdir --workspace /work/workspace \
       --recipe "'"$RECIPE_BASE"'" \
       --memory 512M --machine SS-20 \

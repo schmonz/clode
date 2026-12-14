@@ -1,7 +1,7 @@
 'use strict';
 // node-shim's exclusive create and create mode, raced on purpose (observability Task 3, fix round 1).
 //
-// The engine's sync open has no O_EXCL, no O_NOFOLLOW and no mode (spike/quickjs/patches/
+// The engine's sync open has no O_EXCL, no O_NOFOLLOW and no mode (engine/patches/
 // txiki-sync-fs.patch js_fss_open), so node-shim builds node's exclusive create out of primitives that
 // are each atomic: a private 0700 directory, the file made and chmodded inside it, the path CLAIMED
 // with symlink(2) (never follows, EEXIST if anything is there), then renamed over its own claim

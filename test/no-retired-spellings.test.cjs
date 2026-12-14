@@ -146,12 +146,12 @@ const ALLOWED = [
       + 'user directly rather than fixed here. This entry is the record that it was SEEN and '
       + 'deliberately not touched, not that it is correct; when the user updates README.md, '
       + 'delete this entry rather than leaving a permanent pass behind.' },
-  { file: 'spike/quickjs/PINS.md', pattern: /build --self/,
+  { file: 'engine/PINS.md', pattern: /build --self/,
     because: 'a DATED proof row recording what a specific rig actually ran on a specific day '
       + "(`quaude ... build --self, clode-native acceptance 4/4`). The command it names is the "
       + 'command that was run; rewriting it to today\'s spelling would misreport history, and '
       + 'the row is evidence, not an instruction to repeat.' },
-  { file: 'spike/quickjs/qemu/ci-guest-smoke.sh', pattern: /cross-\w+ on the x64 runner \(--self\)/,
+  { file: 'ci/guest/ci-guest-smoke.sh', pattern: /cross-\w+ on the x64 runner \(--self\)/,
     because: 'a comment identifying WHICH artifact the historical sparc rig copied in, by the '
       + 'flag that produced it at the time. Nothing in the script runs the flag (grep the '
       + 'file: it execs the already-built binary), so there is no call site to break — and '

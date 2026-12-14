@@ -11,7 +11,7 @@
 # WHERE THE PINS COME FROM — DERIVED, AND THIS IS THE WHOLE DESIGN.
 # Not a table in this repo. The pinned txiki checkout carries its own
 # `package-lock.json`, and ensureCheckout (scripts/build-tjs.cjs) has already verified
-# that checkout's HEAD against spike/quickjs/PINS.md before anything calls us. So for
+# that checkout's HEAD against engine/PINS.md before anything calls us. So for
 # every package the gate names we read, out of that lockfile:
 #
 #   version    what the pinned txiki commit resolved to

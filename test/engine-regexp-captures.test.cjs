@@ -1,5 +1,5 @@
 'use strict';
-// REGEXP-CAPTURE-U16 (spike/quickjs/patches/quickjs-ng-regexp-capture-u16.patch): the engine
+// REGEXP-CAPTURE-U16 (engine/patches/quickjs-ng-regexp-capture-u16.patch): the engine
 // accepts as many capture groups in one RegExp as native Claude Code does, 32,768, where
 // QuickJS-ng refused anything past 254.
 //

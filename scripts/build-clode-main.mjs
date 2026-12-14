@@ -130,7 +130,7 @@ function repoVersion() {
 // runtime then falls back to CLODE_TJS_PIN/PINS.md.
 function bakedTjsPin() {
   try {
-    const pins = fs.readFileSync(path.join(REPO, 'spike/quickjs/PINS.md'), 'utf8');
+    const pins = fs.readFileSync(path.join(REPO, 'engine/PINS.md'), 'utf8');
     const m = pins.match(/txiki\.js\s+v?([0-9.]+)\s+([0-9a-f]{7,})/i);
     return m ? `${m[1]}-${m[2].slice(0, 7)}` : '';
   } catch { return ''; }

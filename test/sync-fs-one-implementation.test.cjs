@@ -35,7 +35,7 @@ const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
 const REPO = path.join(__dirname, '..');
-const PATCHES = path.join(REPO, 'spike/quickjs/patches');
+const PATCHES = path.join(REPO, 'engine/patches');
 const FILE = 'src/mod_fs_sync.c';
 
 // function name -> the measured platform fact that keeps a branch in it. Each entry needs a fact libuv does not

@@ -28,7 +28,7 @@ const { defineGuard, guardTests } = require('./guard.cjs');
 const repo = path.join(__dirname, '..');
 const read = (rel) => fs.readFileSync(path.join(repo, rel), 'utf8');
 const FLOOR_CJS = 'scripts/engine-api-floor.cjs';
-const BAKE = 'spike/quickjs/qemu/ci-guest-bake.sh';
+const BAKE = 'ci/guest/ci-guest-bake.sh';
 const ACTION = '.github/actions/build-leg/action.yml';
 const BUILD_TJS = 'scripts/build-tjs.cjs';
 const CLODE_BUILD = 'libexec/clode-build.cjs';
