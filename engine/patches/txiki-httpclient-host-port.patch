@@ -8,31 +8,24 @@
 # Found 2026-12-07 driving Bun.serve under quaude with the engine's own fetch as the client
 # (test/bun-serve-listen.test.cjs); guarded by test/engine-fetch-request-line.test.cjs, which reads the request a raw
 # TCP server receives.
+# REBASED 2026-12-14 onto txiki.js v26.11.0: upstream f5c03113 "httpclient: send non-default port in the Host header" now
+# formats cci.host itself (tjs__lws_format_host), so this patch shrank to its one remaining difference: an IPv6 literal
+# over TLS keeps the bare address (upstream brackets it, and lws mbedtls-client.c cuts SNI at the first ':' -> "[").
 diff --git a/src/httpclient.c b/src/httpclient.c
 --- a/src/httpclient.c
 +++ b/src/httpclient.c
-@@ -738,6 +738,24 @@
-     JSContext *ctx = h->ctx;
+@@ -943,6 +943,14 @@ static bool tjs_httpclient_route(TJSHttpClient *h,
  
      h->proxy_absolute = false;
-+
-+    /* The Host header names the port when it is not the scheme's default, as node, Bun and curl send it
-+     * ("Host: 127.0.0.1:4000"): lws sends cci.host verbatim, and it held the bare host, so a server on any other port
-+     * saw a Host naming the wrong origin (Bun.serve's request URL, an MCP server's DNS-rebinding check). lws strips
-+     * ":port" before SNI and certificate checks, so TLS still sees the name. An IPv6 literal over TLS keeps the bare
-+     * address: lws's strip stops at the first ':' and would leave SNI "[". The http-proxy branch below writes its own. */
-+    {
-+        bool v6h = strchr(uri->host, ':') != NULL;
-+        int default_port = use_ssl ? 443 : 80;
-+        if (!(v6h && use_ssl)) {
-+            if (uri->port == default_port) {
-+                snprintf(host_hdr, host_len, "%s%s%s", v6h ? "[" : "", uri->host, v6h ? "]" : "");
-+            } else {
-+                snprintf(host_hdr, host_len, "%s%s%s:%d", v6h ? "[" : "", uri->host, v6h ? "]" : "", uri->port);
-+            }
-+            cci->host = host_hdr;
-+        }
-+    }
  
++    /* The caller's cci->host is the Host header, port included when it is not the scheme's default
++     * (tjs__lws_format_host, upstream since f5c03113), as node, Bun and curl send it. lws strips ":port" before SNI and
++     * certificate checks, but its strip stops at the first ':', so an IPv6 literal over TLS ("[::1]:8443") would
++     * leave SNI "[": that one keeps the bare address. The http-proxy branch below writes its own. */
++    if (use_ssl && strchr(uri->host, ':') != NULL) {
++        cci->host = uri->host;
++    }
++
      if (h->proxy_kind == 0) {
          cci->vhost = tjs__lws_select_vhost(ctx, uri->scheme, uri->host, uri->port);
+         return true;

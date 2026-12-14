@@ -1992,6 +1992,21 @@ function fixupHttpclientAsyncDns(dir) {
   // Through a caller's proxy (txiki-fetch-proxy.patch) the name resolved is the PROXY's
   // (tjs_httpclient_dial_host): a proxy-only network may not resolve the URL's host at all,
   // and the CONNECT names it, so the target is never looked up here.
+  //
+  // Re-derived 2026-12-14 for txiki.js v26.11.0, whose tjs_httpclient_connect gained (and which every attempt here
+  // now carries): the request path from tjs__lws_request_path (f5c03113/ee3f26e5 — it does the "exactly one leading
+  // slash" job this fixup used to do itself), the Host header from tjs__lws_format_host, connection pooling
+  // (LCCSCF_PIPELINE unless the body streams or the caller asked for Connection: close) plus the two h2 quirk flags,
+  // and the request timeout measured from h->start_us (httpclient_arm_timer) — set here when the request starts,
+  // before the resolve, so one deadline covers the resolve and every address tried. v26.11.0 also replaced the
+  // client's `JSValue this_val` self-reference with a TJSHandlePin released by httpclient_teardown (which also drops
+  // the lws connection reference), and abort() now closes LWS_TO_KILL_ASYNC; the edits below follow both. Teardown
+  // (TJS_FreeRuntime) releases every pin and GCs while a uv_getaddrinfo may still run on the threadpool, so a
+  // finalized client orphans its in-flight request (resolve_cb frees it), as ws.c's TJSWsDial does.
+  //
+  // Pooling with an IP in cci.address: lws keys its pool on the connection's Host (cli_hostname_copy, from cci.host —
+  // lib/core-net/client/connect2.c:220-276, vhost.c lws_vhost_active_conns: Host + port + tls, per vhost), not on
+  // cci.address, so requests to one origin share a warm connection whichever of its addresses each resolve answered.
   const marker = 'Async DNS: resolve uri->host via uv_getaddrinfo';
   const f = path.join(dir, 'src/httpclient.c');
   const src = fs.readFileSync(f, 'utf8');
@@ -2011,7 +2026,12 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
     bool use_ssl = !strcmp(uri->scheme, "https");
 
     char full_path[TJS_PATH_MAX];
-    snprintf(full_path, sizeof(full_path), "/%s", uri->path);
+    tjs__lws_request_path(h->url_str, full_path, sizeof(full_path));
+
+    /* lws emits cci.host verbatim as the Host header; include a non-default
+     * port so the server sees the correct authority (RFC 7230 §5.4). */
+    char host_hdr[512];
+    tjs__lws_format_host(host_hdr, sizeof(host_hdr), uri->scheme, uri->host, uri->port);
 
     struct lws_context *lws_ctx = tjs__lws_get_context(ctx);
     if (!lws_ctx) {
@@ -2026,7 +2046,7 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
     cci.address = uri->host;
     cci.port = uri->port;
     cci.path = full_path;
-    cci.host = uri->host;
+    cci.host = host_hdr;
     /* Do NOT set cci.origin for the generic HTTP client: libwebsockets turns it
      * into a real \`Origin:\` request header on EVERY fetch(), which is a
      * browser/CORS concept that has no place on a server-side HTTP request and
@@ -2036,17 +2056,44 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
      * memset above) suppresses the header. (WebSocket handshakes, which legitimately
      * use Origin, go through a different path and are unaffected.) */
     cci.origin = NULL;
-    cci.ssl_connection = (use_ssl ? LCCSCF_USE_SSL : 0) | h->ssl_flags | LCCSCF_HTTP_NO_FOLLOW_REDIRECT;
+    /* LCCSCF_PIPELINE opts this connection into lws's client connection pool:
+     * requests to the same endpoint (address+port+tls, per vhost) reuse a warm
+     * connection instead of a fresh TCP+TLS handshake each time — h1 pipelines
+     * sequentially, h2 multiplexes streams. Without it lws also sends
+     * "Connection: close" on every request.
+     *
+     * A streaming (unknown-length) request body is sent chunked, and a
+     * keep-alive peer that cannot de-frame a chunked request body would fail to
+     * parse the next request on a reused connection (lws itself has no such
+     * server-side de-framer). Rather than pool such a connection and evict it
+     * afterwards, we keep it out of the pool from the start: no LCCSCF_PIPELINE,
+     * so lws gives it its own connection and sends "Connection: close". These
+     * requests are rare; for h2 it only means a streaming upload does not
+     * multiplex onto a shared connection, a negligible cost.
+     *
+     * A user "Connection: close" request gets the same treatment: the header
+     * itself is never sent (see tjs_httpclient_setrequestheader), so the
+     * request's own connection is how it is honored — lws sends
+     * "connection: close" on h1, and on h2 the dedicated connection carries no
+     * connection header at all (it would be malformed there). */
+    cci.ssl_connection = (use_ssl ? LCCSCF_USE_SSL : 0) | h->ssl_flags | LCCSCF_HTTP_NO_FOLLOW_REDIRECT |
+                         LCCSCF_H2_QUIRK_OVERFLOWS_TXCR | LCCSCF_H2_QUIRK_NGHTTP2_END_STREAM |
+                         (h->streaming || h->conn_close ? 0 : LCCSCF_PIPELINE);
     cci.method = h->method;
     cci.local_protocol_name = TJS_LWS_HTTP_PROTOCOL_NAME;
     cci.userdata = h;
     cci.pwsi = &h->wsi;
+    /* host_hdr (above) doubles as the absolute-form request's Host buffer. */
     char abs_path[TJS_PATH_MAX + 300];
-    char host_hdr[300];
     if (!tjs_httpclient_route(h, uri, use_ssl, tjs_httpclient_dial_host(h, uri), &cci, abs_path, sizeof(abs_path), host_hdr, sizeof(host_hdr))) {
         lws_parse_uri_destroy(&uri);
         return -1;
     }
+
+    /* HTTP/3 is handled entirely inside lws: it learns an origin's h3 Alt-Svc
+     * from its responses, races QUIC-first on a later cold connect, falls back
+     * to TCP if QUIC does not answer, and cools down failed origins itself. We
+     * offer only the normal (TCP) ALPN and never force "h3" here. */
 
     tjs__lws_conn_ref(ctx);
 
@@ -2062,12 +2109,12 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
 
     lws_cancel_service(lws_ctx);
 
-    if (h->timeout > 0) {
-        lws_set_timer_usecs(wsi, (lws_usec_t) h->timeout * LWS_USEC_PER_SEC / 1000);
-    }
+    h->start_us = lws_now_usecs();
+    httpclient_arm_timer(h, wsi);
 
     return 0;
-}`;
+}
+`;
   if (!src.includes(anchor)) {
     throw new Error('fixup httpclient-async-dns: anchor not found (txiki httpclient.c changed under the pin — re-derive)');
   }
@@ -2082,6 +2129,10 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
  * cci.address, keep the name in cci.host for the Host header + SNI) and
  * mod_dns.c (the async uv_getaddrinfo callback form).
  *
+ * Connection pooling (LCCSCF_PIPELINE) still works with an IP in cci.address: lws
+ * matches a warm connection by its Host (cci.host, which keeps the name), port and
+ * tls (lws_vhost_active_conns), not by the address it dialled.
+ *
  * CLODE (connect-next-address): every address the resolver gave is tried, in its
  * order, while connect() fails (tjs__lws_connect_failed: lws's reason names a
  * connect that was refused, unreachable or timed out, and the attempt had not
@@ -2095,14 +2146,21 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
  * connect() arrives as lws's "closed before established" (ci run 48003080581),
  * accepted only while nothing was sent, and reported with
  * tjs__lws_connect_reason's "conn fail: closed before established" wording, so
- * bun-shim answers it ECONNREFUSED as it does darwin's "conn fail: ECONNREFUSED". */
+ * bun-shim answers it ECONNREFUSED as it does darwin's "conn fail: ECONNREFUSED".
+ *
+ * resolving: uv_getaddrinfo is in flight and the threadpool owns req. The
+ * runtime's teardown releases every pin and GCs while a resolve may still run,
+ * so a finalized client orphans the request (h = NULL) and
+ * tjs_httpclient_resolve_cb frees it. */
 typedef struct {
     uv_getaddrinfo_t req;
-    TJSHttpClient *h;
+    JSRuntime *rt;
+    TJSHttpClient *h;     /* NULL once orphaned (tjs_httpclient_dial_free while resolving) */
     lws_parse_uri_t *uri; /* kept alive for every attempt */
     char full_path[TJS_PATH_MAX];
     bool use_ssl;
     bool sent; /* this attempt wrote its request */
+    bool resolving;
     TJSLwsAddrs addrs;
     char why[128]; /* the last attempt's connect failure */
 } TJSHttpConnectReq;
@@ -2118,22 +2176,31 @@ static const char *tjs_httpclient_conn_reason(TJSHttpClient *h, const char *why)
     return h->dial ? tjs__lws_connect_reason(why, ((TJSHttpConnectReq *) h->dial)->sent) : why;
 }
 
+static void tjs_httpclient_dial_destroy(TJSHttpConnectReq *cr) {
+    lws_parse_uri_destroy(&cr->uri);
+    js_free_rt(cr->rt, cr);
+}
+
 static void tjs_httpclient_dial_free(JSRuntime *rt, TJSHttpClient *h) {
     TJSHttpConnectReq *cr = h->dial;
     if (!cr) {
         return;
     }
     h->dial = NULL;
-    lws_parse_uri_destroy(&cr->uri);
-    js_free_rt(rt, cr);
+    if (cr->resolving) {
+        cr->h = NULL; /* tjs_httpclient_resolve_cb frees it */
+        return;
+    }
+    tjs_httpclient_dial_destroy(cr);
 }
 
 /* Deliver a pre-connection failure to JS.  Used when we fail before lws ever
  * produces a wsi (DNS error, or lws_client_connect_via_info() returns NULL), so
- * no lws callback will fire — this mirrors the CLIENT_CONNECTION_ERROR teardown.
- * Balances the tjs__lws_conn_ref() taken before the async resolve. */
+ * no lws callback will fire — this mirrors the CLIENT_CONNECTION_ERROR teardown:
+ * httpclient_teardown drops the tjs__lws_conn_ref() taken before the async
+ * resolve and releases the client's self-pin. msg NULL: already reported
+ * (aborted), only the references to drop. */
 static void tjs_httpclient_conn_fail(TJSHttpClient *h, const char *msg) {
-    tjs__lws_conn_unref(h->ctx);
     h->wsi = NULL;
 
     if (!h->completed) {
@@ -2144,12 +2211,7 @@ static void tjs_httpclient_conn_fail(TJSHttpClient *h, const char *msg) {
         maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 2, args);
     }
 
-    /* Drop the prevent-GC self-reference; the finalizer frees the client. */
-    if (!JS_IsUndefined(h->this_val)) {
-        JSValue val = h->this_val;
-        h->this_val = JS_UNDEFINED;
-        JS_FreeValue(h->ctx, val);
-    }
+    httpclient_teardown(h, NULL);
 }
 
 /* Try the addresses left, in order, until lws takes one. lws_client_connect_via_info()
@@ -2172,6 +2234,11 @@ static void tjs_httpclient_dial(TJSHttpClient *h) {
     while (!wsi && cr->addrs.next < cr->addrs.count) {
         const char *ip_str = cr->addrs.addr[cr->addrs.next++];
 
+        /* lws emits cci.host verbatim as the Host header; include a non-default
+         * port so the server sees the correct authority (RFC 7230 §5.4). */
+        char host_hdr[512];
+        tjs__lws_format_host(host_hdr, sizeof(host_hdr), cr->uri->scheme, cr->uri->host, cr->uri->port);
+
         struct lws_client_connect_info cci;
         memset(&cci, 0, sizeof(cci));
         cci.context = lws_ctx;
@@ -2179,7 +2246,7 @@ static void tjs_httpclient_dial(TJSHttpClient *h) {
                                     * connect strings into the wsi. */
         cci.port = cr->uri->port;
         cci.path = cr->full_path;
-        cci.host = cr->uri->host;  /* Host header + SNI keep the hostname */
+        cci.host = host_hdr;       /* Host header + SNI (lws strips ":port") + pool key keep the hostname */
         /* Do NOT set cci.origin for the generic HTTP client: libwebsockets turns it
          * into a real \`Origin:\` request header on EVERY fetch(), which is a
          * browser/CORS concept that has no place on a server-side HTTP request and
@@ -2189,16 +2256,27 @@ static void tjs_httpclient_dial(TJSHttpClient *h) {
          * memset above) suppresses the header. (WebSocket handshakes, which legitimately
          * use Origin, go through a different path and are unaffected.) */
         cci.origin = NULL;
-        cci.ssl_connection = (cr->use_ssl ? LCCSCF_USE_SSL : 0) | h->ssl_flags | LCCSCF_HTTP_NO_FOLLOW_REDIRECT;
+        /* LCCSCF_PIPELINE opts this connection into lws's client connection pool
+         * (upstream's reasoning, unchanged): a streaming (chunked) request body or a
+         * user "Connection: close" keeps the request out of the pool from the start,
+         * on a connection of its own that lws sends "Connection: close" on (h1). */
+        cci.ssl_connection = (cr->use_ssl ? LCCSCF_USE_SSL : 0) | h->ssl_flags | LCCSCF_HTTP_NO_FOLLOW_REDIRECT |
+                             LCCSCF_H2_QUIRK_OVERFLOWS_TXCR | LCCSCF_H2_QUIRK_NGHTTP2_END_STREAM |
+                             (h->streaming || h->conn_close ? 0 : LCCSCF_PIPELINE);
         cci.method = h->method;
         cci.local_protocol_name = TJS_LWS_HTTP_PROTOCOL_NAME;
         cci.userdata = h;
         cci.pwsi = &h->wsi;
+        /* host_hdr (above) doubles as the absolute-form request's Host buffer. */
         char abs_path[TJS_PATH_MAX + 300];
-        char host_hdr[300];
         if (!tjs_httpclient_route(h, cr->uri, cr->use_ssl, ip_str, &cci, abs_path, sizeof(abs_path), host_hdr, sizeof(host_hdr))) {
             break;
         }
+
+        /* HTTP/3 is handled entirely inside lws: it learns an origin's h3 Alt-Svc
+         * from its responses, races QUIC-first on a later cold connect, falls back
+         * to TCP if QUIC does not answer, and cools down failed origins itself. We
+         * offer only the normal (TCP) ALPN and never force "h3" here. */
 
         cr->sent = false;
         wsi = lws_client_connect_via_info(&cci);
@@ -2208,15 +2286,15 @@ static void tjs_httpclient_dial(TJSHttpClient *h) {
         tjs_httpclient_conn_fail(h, cr->why[0] ? cr->why : "Connection failed");
     } else {
         lws_cancel_service(lws_ctx);
-        if (h->timeout > 0) {
-            lws_set_timer_usecs(wsi, (lws_usec_t) h->timeout * LWS_USEC_PER_SEC / 1000);
-        }
+        /* one deadline from the request's start (tjs_httpclient_connect), across the resolve and every attempt */
+        httpclient_arm_timer(h, wsi);
     }
 }
 
 static JSValue tjs_httpclient_dial_job(JSContext *ctx, int argc, JSValue *argv) {
-    TJSHttpClient *h = JS_GetOpaque(argv[0], tjs_httpclient_class_id);
-    if (h && h->dial && !JS_IsUndefined(h->this_val)) {
+    TJSHttpClient *h = JS_GetOpaque(argv[0], tjs__class_id(ctx, TJS_CLASS_HTTPCLIENT));
+    /* pin released: the runtime is tearing down (tjs__release_pins), nothing more to start */
+    if (h && h->dial && !JS_IsUndefined(h->pin.obj)) {
         if (h->completed) {
             /* aborted between attempts (tjs_httpclient_abort said so already): only the references to drop */
             tjs_httpclient_conn_fail(h, NULL);
@@ -2229,16 +2307,24 @@ static JSValue tjs_httpclient_dial_job(JSContext *ctx, int argc, JSValue *argv) 
 
 /* From CLIENT_CONNECTION_ERROR: a connect() that failed, with an address left to try,
  * goes on to it (from a job, not inside lws's callback) instead of failing the fetch.
- * The connection reference and the client's self-reference carry over to the next attempt. */
-static bool tjs_httpclient_redial_later(TJSHttpClient *h, const char *why) {
+ * The connection reference and the client's self-pin carry over to the next attempt. */
+static bool tjs_httpclient_redial_later(TJSHttpClient *h, struct lws *wsi, const char *why) {
     TJSHttpConnectReq *cr = h->dial;
-    if (!cr || h->completed || !tjs__lws_connect_failed(why, cr->sent) || cr->addrs.next >= cr->addrs.count) {
+    if (!cr || h->completed || JS_IsUndefined(h->pin.obj) || !tjs__lws_connect_failed(why, cr->sent) ||
+        cr->addrs.next >= cr->addrs.count) {
         return false;
     }
     lws_strncpy(cr->why, tjs__lws_connect_reason(why, cr->sent), sizeof(cr->why));
-    lws_set_wsi_user(h->wsi, NULL);
+    /* detach h from the failed attempt's wsi (and its network wsi), as httpclient_teardown would */
+    struct lws *carriers[3] = { h->wsi, wsi, wsi ? lws_get_network_wsi(wsi) : NULL };
+    for (size_t i = 0; i < sizeof(carriers) / sizeof(carriers[0]); i++) {
+        if (carriers[i] && lws_wsi_user(carriers[i]) == h) {
+            lws_set_timer_usecs(carriers[i], LWS_SET_TIMER_USEC_CANCEL);
+            lws_set_wsi_user(carriers[i], NULL);
+        }
+    }
     h->wsi = NULL;
-    JSValue arg = JS_DupValue(h->ctx, h->this_val);
+    JSValue arg = JS_DupValue(h->ctx, h->pin.obj);
     CHECK_EQ(JS_EnqueueJob(h->ctx, tjs_httpclient_dial_job, 1, &arg), 0);
     JS_FreeValue(h->ctx, arg);
     return true;
@@ -2247,6 +2333,24 @@ static bool tjs_httpclient_redial_later(TJSHttpClient *h, const char *why) {
 static void tjs_httpclient_resolve_cb(uv_getaddrinfo_t *req, int status, struct addrinfo *res) {
     TJSHttpConnectReq *cr = req->data;
     TJSHttpClient *h = cr->h;
+    cr->resolving = false;
+
+    if (!h) {
+        /* the client was finalized while this resolve ran (tjs_httpclient_dial_free) */
+        if (status == 0) {
+            uv_freeaddrinfo(res);
+        }
+        tjs_httpclient_dial_destroy(cr);
+        return;
+    }
+
+    if (JS_IsUndefined(h->pin.obj)) {
+        /* the runtime is tearing down (tjs__release_pins): the finalizer frees cr */
+        if (status == 0) {
+            uv_freeaddrinfo(res);
+        }
+        return;
+    }
 
     if (h->completed) {
         /* aborted while resolving (tjs_httpclient_abort said so already): only the references to drop */
@@ -2289,14 +2393,12 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
         lws_parse_uri_destroy(&uri);
         return -1;
     }
+    cr->rt = JS_GetRuntime(ctx);
     cr->h = h;
     cr->uri = uri;
     cr->use_ssl = !strcmp(uri->scheme, "https");
-    /* Exactly one leading slash (as txiki-ws-root-path.patch does for ws.c): lws_parse_uri strips the slash of an
-     * ordinary path ("a/b") but answers "/" for a root URL, so prepending one unconditionally sent "GET //" for every
-     * fetch('http://host:port/'), where node, Bun and curl send "GET /". Measured 2026-12-07
-     * (test/engine-fetch-request-line.test.cjs). */
-    snprintf(cr->full_path, sizeof(cr->full_path), "%s%s", uri->path[0] == '/' ? "" : "/", uri->path);
+    /* origin-form path from the URL string itself (exactly one leading slash: "GET /" for a root URL) */
+    tjs__lws_request_path(h->url_str, cr->full_path, sizeof(cr->full_path));
     cr->req.data = cr;
 
     struct addrinfo hints;
@@ -2305,11 +2407,15 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
     hints.ai_socktype = SOCK_STREAM;
 
     /* Ref before the async resolve so the shared lws context stays alive across
-     * it; tjs_httpclient_conn_fail() unrefs on any pre-connection failure, and
-     * the CLOSED/CONNECTION_ERROR callback unrefs once connected. */
+     * it; httpclient_teardown (tjs_httpclient_conn_fail on a pre-connection failure,
+     * the terminal lws callback once connected) unrefs. */
     tjs__lws_conn_ref(ctx);
 
-    int r = uv_getaddrinfo(&TJS_GetRuntime(ctx)->loop, &cr->req, tjs_httpclient_resolve_cb, tjs_httpclient_dial_host(h, uri), NULL, &hints);
+    /* the request starts now: its timeout (httpclient_arm_timer) covers the resolve too */
+    h->start_us = lws_now_usecs();
+
+    cr->resolving = true;
+    int r = uv_getaddrinfo(TJS_GetLoop(TJS_GetRuntime(ctx)), &cr->req, tjs_httpclient_resolve_cb, tjs_httpclient_dial_host(h, uri), NULL, &hints);
     if (r != 0) {
         tjs__lws_conn_unref(ctx);
         lws_parse_uri_destroy(&uri);
@@ -2329,7 +2435,7 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
       + '    void *dial;\n'
       + '} TJSHttpClient;\n\n'
       + 'static void tjs_httpclient_dial_free(JSRuntime *rt, TJSHttpClient *h);\n'
-      + 'static bool tjs_httpclient_redial_later(TJSHttpClient *h, const char *why);\n'
+      + 'static bool tjs_httpclient_redial_later(TJSHttpClient *h, struct lws *wsi, const char *why);\n'
       + 'static void tjs_httpclient_mark_sent(TJSHttpClient *h);\n'
       + 'static const char *tjs_httpclient_conn_reason(TJSHttpClient *h, const char *why);\n'],
     // the attempt's request is about to be written (lws raises APPEND_HANDSHAKE_HEADER from
@@ -2346,17 +2452,19 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
       + '                    args[1] = JS_NewString(h->ctx, why ? why : "Connection error");\n'],
     ['        js_free_rt(rt, h->proxy_headers);\n        js_free_rt(rt, h);\n',
       '        js_free_rt(rt, h->proxy_headers);\n        tjs_httpclient_dial_free(rt, h);\n        js_free_rt(rt, h);\n'],
-    ['        case LWS_CALLBACK_CLOSED_CLIENT_HTTP:\n        case LWS_CALLBACK_CLIENT_CONNECTION_ERROR: {\n            tjs__lws_conn_unref(h->ctx);\n',
+    // v26.11.0: the terminal case reports then calls httpclient_teardown (unref + unpin); a redial skips both, so the
+    // connection reference and the self-pin carry over to the next attempt
+    ['        case LWS_CALLBACK_CLOSED_CLIENT_HTTP:\n        case LWS_CALLBACK_CLIENT_CONNECTION_ERROR: {\n            if (!h->completed) {\n',
       '        case LWS_CALLBACK_CLOSED_CLIENT_HTTP:\n        case LWS_CALLBACK_CLIENT_CONNECTION_ERROR: {\n'
       + '            /* CLODE (connect-next-address): a connect() that failed goes on to the next address, if one is left */\n'
-      + '            if (reason == LWS_CALLBACK_CLIENT_CONNECTION_ERROR && tjs_httpclient_redial_later(h, (const char *) in)) {\n'
+      + '            if (reason == LWS_CALLBACK_CLIENT_CONNECTION_ERROR && tjs_httpclient_redial_later(h, wsi, (const char *) in)) {\n'
       + '                break;\n'
       + '            }\n'
-      + '            tjs__lws_conn_unref(h->ctx);\n'],
+      + '            if (!h->completed) {\n'],
     // abort() with no connection yet (resolving, or between two addresses) is an abort too: before, it did nothing,
-    // and the request went on to answer as if never aborted
-    ['        lws_set_timeout(wsi, PENDING_TIMEOUT_USER_OK, LWS_TO_KILL_SYNC);\n    }\n\n    return JS_UNDEFINED;\n}\n',
-      '        lws_set_timeout(wsi, PENDING_TIMEOUT_USER_OK, LWS_TO_KILL_SYNC);\n'
+    // and the request went on to answer as if never aborted. (v26.11.0 closes the wsi LWS_TO_KILL_ASYNC.)
+    ['        lws_set_timeout(wsi, PENDING_TIMEOUT_USER_OK, LWS_TO_KILL_ASYNC);\n    }\n\n    return JS_UNDEFINED;\n}\n',
+      '        lws_set_timeout(wsi, PENDING_TIMEOUT_USER_OK, LWS_TO_KILL_ASYNC);\n'
       + '    } else if (!h->wsi && !h->completed && h->dial) {\n'
       + '        /* CLODE (connect-next-address): no connection yet (resolving, or between two addresses); the resolve\n'
       + '         * callback or the next attempt\'s job sees completed and only drops the references */\n'
@@ -2365,12 +2473,12 @@ static int tjs_httpclient_connect(TJSHttpClient *h) {
       + '        maybe_invoke_callback(h, HC_CALLBACK_COMPLETE, 1, &error);\n'
       + '    }\n\n    return JS_UNDEFINED;\n}\n'],
   ];
-  let out = src.replace(anchor, replacement);
+  let out = src.replace(anchor, () => replacement);
   for (const [from, to] of edits) {
     if (out.split(from).length !== 2) {
       throw new Error(`fixup httpclient-async-dns: anchor not found once: ${JSON.stringify(from.slice(0, 60))} (re-derive)`);
     }
-    out = out.replace(from, to);
+    out = out.replace(from, () => to);
   }
   fs.writeFileSync(f, out);
   console.log('fixup httpclient-async-dns: applied');
