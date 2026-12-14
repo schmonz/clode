@@ -62,6 +62,16 @@
 # Tests: test/engine-regexp-v-flag.test.cjs (a corpus under tjs and node compared exactly, the
 # emoji property-of-strings members swept, a `v` literal through serialize/evalBytecode).
 # REBASED 2026-12-14 onto txiki.js v26.11.0: quickjs-ng 5f2fb55 (Bellard's register-based engine, with v flag, \q, set operations, properties of strings) + fdd2848 absorb the libregexp/libunicode/unicode_gen/table parts and every quickjs.c site except js_re_recompile_le (from quickjs-ng-canonical-le-bytecode.patch), which is all that remains
+# RESTORED 2026-12-14 (engine bump to v26.11.0): three behaviours this patch always had and quickjs-ng 5f2fb55 lacks, which the
+# rebase dropped and test/engine-regexp-v-flag.test.cjs caught (2 corpus rows + the RGI_Emoji sweep differed from node):
+#   libregexp.c: a class string in a lookbehind is matched last character first, each as prev/char/prev, and the empty
+#     string consumes nothing (re_emit_string_list takes is_backward_dir; the prev wrappers move from re_parse_term into
+#     it, per element): `(?<=[\q{ab|}])c` on "c" and "abc" as node. ng 5f2fb55 wraps the whole list in one prev pair.
+#   libregexp.c: get_class_atom raises the v-mode class-only errors (ClassSetReservedDoublePunctuator,
+#     ClassSetSyntaxCharacter) only inclass: `/-&&/v`, `/a--/v` are ordinary text outside a class (ng rejected them).
+#   libunicode.c, libunicode-table.h, unicode_gen.c, unicode_gen_def.h: RGI_Emoji_Modifier_Sequence enumerates the
+#     bases emoji-sequences.txt lists (a new 72-byte table, the one this patch generated before from the same Unicode
+#     17.0.0 data), not every Emoji_Modifier_Base: U+1F46A FAMILY + a modifier is not RGI, and node does not match it.
 diff --git a/quickjs.c b/quickjs.c
 index fa3fd08..f140458 100644
 --- a/quickjs.c
@@ -75,3 +85,249 @@ index fa3fd08..f140458 100644
      if (!pat_cstr)
          return JS_EXCEPTION;
      re_bytecode_buf = lre_compile(&re_bytecode_len, error_msg, sizeof(error_msg),
+diff --git a/libregexp.c b/libregexp.c
+--- a/libregexp.c
++++ b/libregexp.c
+@@ -1218,7 +1218,9 @@ static int get_class_atom(REParseState *s, REStringList *cr,
+     case '^':
+     case '`':
+     case '~':
+-        if (s->unicode_sets && p[1] == c) {
++        /* clode: ClassSetReservedDoublePunctuator / ClassSetSyntaxCharacter are a v-mode CLASS rule: outside a
++           class `/-&&/v` and `/a--/v` are ordinary text, as in node */
++        if (inclass && s->unicode_sets && p[1] == c) {
+             /* forbidden double characters */
+             return re_parse_error(s, "invalid class set operation in regular expression");
+         }
+@@ -1233,7 +1235,7 @@ static int get_class_atom(REParseState *s, REStringList *cr,
+     case '/':
+     case '-':
+     case '|':
+-        if (s->unicode_sets) {
++        if (inclass && s->unicode_sets) {
+             /* invalid characters in unicode sets */
+             return re_parse_error(s, "invalid character in class in regular expression");
+         }
+@@ -1308,7 +1310,13 @@ static void re_emit_char(REParseState *s, int c)
+         re_emit_op_u32(s, s->ignore_case ? REOP_char32_i : REOP_char32, c);
+ }
+ 
+-static int re_emit_string_list(REParseState *s, const REStringList *sl)
++/* clode: emit a match of one element of 'sl' (a character of sl->cr or one of
++   its strings, longest strings first). In a lookbehind ('is_backward_dir'), a
++   character is matched as a single-character atom is (prev, char, prev) and a
++   string's characters last to first, so the empty string consumes nothing in
++   either direction (`(?<=[\q{ab|}])c` as node). */
++static int re_emit_string_list(REParseState *s, const REStringList *sl,
++                               bool is_backward_dir)
+ {
+     REString **tab, *p;
+     int i, j, split_pos, last_match_pos, n;
+@@ -1317,8 +1325,12 @@ static int re_emit_string_list(REParseState *s, const REStringList *sl)
+     //    re_string_list_dump("sl", sl);
+     if (sl->n_strings == 0) {
+         /* simple case: only characters */
++        if (is_backward_dir)
++            re_emit_op(s, REOP_prev);
+         if (re_emit_range(s, &sl->cr))
+             return -1;
++        if (is_backward_dir)
++            re_emit_op(s, REOP_prev);
+     } else {
+         /* at least one string list is present : match the longest ones first */
+         /* XXX: add a new op_switch opcode to compile as a trie */
+@@ -1350,8 +1362,16 @@ static int re_emit_string_list(REParseState *s, const REStringList *sl)
+                 split_pos = re_emit_op_u32(s, REOP_split_next_first, 0);
+             else
+                 split_pos = 0;
+-            for(j = 0; j < p->len; j++) {
+-                re_emit_char(s, p->buf[j]);
++            if (!is_backward_dir) {
++                for(j = 0; j < p->len; j++) {
++                    re_emit_char(s, p->buf[j]);
++                }
++            } else {
++                for(j = p->len - 1; j >= 0; j--) {
++                    re_emit_op(s, REOP_prev);
++                    re_emit_char(s, p->buf[j]);
++                    re_emit_op(s, REOP_prev);
++                }
+             }
+             if (!is_last) {
+                 last_match_pos = re_emit_op_u32(s, REOP_goto, last_match_pos);
+@@ -1370,8 +1390,12 @@ static int re_emit_string_list(REParseState *s, const REStringList *sl)
+                 split_pos = re_emit_op_u32(s, REOP_split_next_first, 0);
+             else
+                 split_pos = 0; /* not used */
++            if (is_backward_dir)
++                re_emit_op(s, REOP_prev);
+             if (re_emit_range(s, &sl->cr))
+                 goto fail;
++            if (is_backward_dir)
++                re_emit_op(s, REOP_prev);
+             if (!is_last) {
+                 if (dbuf_error(&s->byte_code))
+                     goto out_of_memory;
+@@ -1583,13 +1607,14 @@ static int re_parse_nested_class(REParseState *s, REStringList *cr, const uint8_
+     return -1;
+ }
+ 
+-static int re_parse_char_class(REParseState *s, const uint8_t **pp)
++static int re_parse_char_class(REParseState *s, const uint8_t **pp,
++                               bool is_backward_dir)
+ {
+     REStringList cr_s, *cr = &cr_s;
+ 
+     if (re_parse_nested_class(s, cr, pp))
+         return -1;
+-    if (re_emit_string_list(s, cr))
++    if (re_emit_string_list(s, cr, is_backward_dir))
+         goto fail;
+     re_string_list_free(cr);
+     return 0;
+@@ -2200,12 +2225,8 @@ static int re_parse_term(REParseState *s, bool is_backward_dir)
+     case '[':
+         last_atom_start = s->byte_code.size;
+         last_capture_count = s->capture_count;
+-        if (is_backward_dir)
+-            re_emit_op(s, REOP_prev);
+-        if (re_parse_char_class(s, &p))
++        if (re_parse_char_class(s, &p, is_backward_dir))
+             return -1;
+-        if (is_backward_dir)
+-            re_emit_op(s, REOP_prev);
+         break;
+     case ']':
+     case '}':
+@@ -2220,28 +2241,30 @@ static int re_parse_term(REParseState *s, bool is_backward_dir)
+     normal_char:
+         last_atom_start = s->byte_code.size;
+         last_capture_count = s->capture_count;
+-        if (is_backward_dir)
+-            re_emit_op(s, REOP_prev);
+         if (c >= CLASS_RANGE_BASE) {
+             int ret = 0;
+             /* optimize the common 'space' tests */
+-            if (c == (CLASS_RANGE_BASE + CHAR_RANGE_s)) {
+-                re_emit_op(s, REOP_space);
+-            } else if (c == (CLASS_RANGE_BASE + CHAR_RANGE_S)) {
+-                re_emit_op(s, REOP_not_space);
++            if (c == (CLASS_RANGE_BASE + CHAR_RANGE_s) || c == (CLASS_RANGE_BASE + CHAR_RANGE_S)) {
++                if (is_backward_dir)
++                    re_emit_op(s, REOP_prev);
++                re_emit_op(s, c == (CLASS_RANGE_BASE + CHAR_RANGE_s) ? REOP_space : REOP_not_space);
++                if (is_backward_dir)
++                    re_emit_op(s, REOP_prev);
+             } else {
+-                ret = re_emit_string_list(s, cr);
++                ret = re_emit_string_list(s, cr, is_backward_dir);
+             }
+             re_string_list_free(cr);
+             if (ret)
+                 return -1;
+         } else {
++            if (is_backward_dir)
++                re_emit_op(s, REOP_prev);
+             if (s->ignore_case)
+                 c = lre_canonicalize(c, s->is_unicode);
+             re_emit_char(s, c);
++            if (is_backward_dir)
++                re_emit_op(s, REOP_prev);
+         }
+-        if (is_backward_dir)
+-            re_emit_op(s, REOP_prev);
+         break;
+     }
+ 
+diff --git a/libunicode.c b/libunicode.c
+--- a/libunicode.c
++++ b/libunicode.c
+@@ -1740,7 +1740,10 @@ static int unicode_sequence_prop1(int seq_prop_idx, UnicodeSequencePropCB *cb, v
+ 
+         break;
+     case UNICODE_SEQUENCE_PROP_RGI_Emoji_Modifier_Sequence:
+-        if (unicode_prop1(cr, UNICODE_PROP_Emoji_Modifier_Base) < 0)
++        /* clode: the bases emoji-sequences.txt lists, not Emoji_Modifier_Base:
++           since Unicode 17, U+1F46A FAMILY is a modifier base whose
++           modifier sequences are not RGI (node does not match them) */
++        if (unicode_prop1(cr, UNICODE_PROP_RGI_Emoji_Modifier_Sequence) < 0)
+             return -1;
+         for(i = 0; i < cr->len; i += 2) {
+             for(c = cr->points[i]; c < cr->points[i + 1]; c++) {
+diff --git a/libunicode-table.h b/libunicode-table.h
+--- a/libunicode-table.h
++++ b/libunicode-table.h
+@@ -4114,6 +4114,18 @@ static const uint8_t unicode_prop_Basic_Emoji2_table[183] = {
+     0x00, 0x82, 0x8f, 0x2a, 0x05, 0x01, 0x80,
+ };
+ 
++static const uint8_t unicode_prop_RGI_Emoji_Modifier_Sequence_table[72] = {
++    0x60, 0x26, 0x1c, 0x80, 0x40, 0xda, 0x80, 0x8f,
++    0x83, 0x61, 0xcc, 0x76, 0x80, 0xbb, 0x11, 0x01,
++    0x82, 0xf4, 0x09, 0x8a, 0x94, 0x18, 0x8d, 0x10,
++    0x1a, 0x02, 0x30, 0x00, 0x97, 0x80, 0x40, 0xc8,
++    0x0b, 0x80, 0x94, 0x03, 0x81, 0x40, 0xad, 0x12,
++    0x84, 0xd2, 0x80, 0x8f, 0x82, 0x88, 0x80, 0x8a,
++    0x80, 0x42, 0x3e, 0x01, 0x07, 0x3d, 0x80, 0x88,
++    0x89, 0x0a, 0xb7, 0x80, 0xbc, 0x08, 0x08, 0x80,
++    0x90, 0x10, 0x8c, 0x40, 0xe4, 0x82, 0xa9, 0x88,
++};
++
+ static const uint8_t unicode_prop_RGI_Emoji_Flag_Sequence_table[128] = {
+     0x0c, 0x00, 0x09, 0x00, 0x04, 0x01, 0x02, 0x06,
+     0x03, 0x03, 0x01, 0x02, 0x01, 0x03, 0x07, 0x0d,
+@@ -4587,6 +4599,7 @@ typedef enum {
+     UNICODE_PROP_Changes_When_NFKC_Casefolded1,
+     UNICODE_PROP_Basic_Emoji1,
+     UNICODE_PROP_Basic_Emoji2,
++    UNICODE_PROP_RGI_Emoji_Modifier_Sequence,
+     UNICODE_PROP_RGI_Emoji_Flag_Sequence,
+     UNICODE_PROP_Emoji_Keycap_Sequence,
+     UNICODE_PROP_ASCII_Hex_Digit,
+@@ -4730,6 +4743,7 @@ static const uint8_t * const unicode_prop_table[] = {
+     unicode_prop_Changes_When_NFKC_Casefolded1_table,
+     unicode_prop_Basic_Emoji1_table,
+     unicode_prop_Basic_Emoji2_table,
++    unicode_prop_RGI_Emoji_Modifier_Sequence_table,
+     unicode_prop_RGI_Emoji_Flag_Sequence_table,
+     unicode_prop_Emoji_Keycap_Sequence_table,
+     unicode_prop_ASCII_Hex_Digit_table,
+@@ -4789,6 +4803,7 @@ static const uint16_t unicode_prop_len_table[] = {
+     countof(unicode_prop_Changes_When_NFKC_Casefolded1_table),
+     countof(unicode_prop_Basic_Emoji1_table),
+     countof(unicode_prop_Basic_Emoji2_table),
++    countof(unicode_prop_RGI_Emoji_Modifier_Sequence_table),
+     countof(unicode_prop_RGI_Emoji_Flag_Sequence_table),
+     countof(unicode_prop_Emoji_Keycap_Sequence_table),
+     countof(unicode_prop_ASCII_Hex_Digit_table),
+diff --git a/unicode_gen.c b/unicode_gen.c
+--- a/unicode_gen.c
++++ b/unicode_gen.c
+@@ -893,11 +893,14 @@ static void add_sequence_prop(int idx, int seq_len, int *seq)
+         }
+         break;
+     case SEQUENCE_PROP_RGI_Emoji_Modifier_Sequence:
+-        /* no table needed: the sequences are Emoji_Modifier_Base followed
+-           by one of the 5 emoji modifiers */
++        /* clode: a table of the bases emoji-sequences.txt lists (each with
++           all 5 emoji modifiers), not every Emoji_Modifier_Base: since
++           Unicode 17, U+1F46A FAMILY is a modifier base whose modifier
++           sequences are not RGI */
+         assert(seq_len == 2);
+         assert(is_emoji_modifier(seq[1]));
+         assert(get_prop(seq[0], PROP_Emoji_Modifier_Base));
++        set_prop(seq[0], PROP_RGI_Emoji_Modifier_Sequence, 1);
+         break;
+     case SEQUENCE_PROP_RGI_Emoji_Flag_Sequence:
+         {
+diff --git a/unicode_gen_def.h b/unicode_gen_def.h
+--- a/unicode_gen_def.h
++++ b/unicode_gen_def.h
+@@ -242,6 +242,7 @@ DEF(Changes_When_NFKC_Casefolded1, "")
+ /* RGI emoji sequence support (see UNICODE_SEQUENCE_PROP_LIST below) */
+ DEF(Basic_Emoji1, "")
+ DEF(Basic_Emoji2, "")
++DEF(RGI_Emoji_Modifier_Sequence, "")
+ DEF(RGI_Emoji_Flag_Sequence, "")
+ DEF(Emoji_Keycap_Sequence, "")
+ 
