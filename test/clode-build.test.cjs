@@ -426,6 +426,10 @@ test('describeExit: says timed out / killed / exited, never a bare misleading nu
   // A timeout wins over the signal it sent — the signal is our own doing and
   // "killed by SIGKILL" would hide WHY.
   assert.match(describeExit({ timedOut: true, timeoutMs: 5000, status: null, signal: 'SIGKILL' }), /TIMED OUT after 5s/);
+  // the host's load rides a timeout wherever the platform reports one (Windows answers zeros, and says nothing)
+  if (require('node:os').loadavg().some((x) => x > 0)) {
+    assert.match(describeExit({ timedOut: true, timeoutMs: 5000 }), /TIMED OUT after 5s and was SIGKILLed \(host load [\d.]+ [\d.]+ [\d.]+ on \d+ CPUs\)$/);
+  }
 });
 
 test('timeoutScale: default 1, integer >= 1 honored, junk rejected', () => {

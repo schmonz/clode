@@ -970,8 +970,17 @@ function run(cmd, args, opts = {}) {
 // How a child ended, in words a human can act on. "exit 0" for a process we
 // killed is a lie; "exit null" is a riddle. Used by every LOUD failure path below
 // so the reader learns whether the thing crashed, was killed, or simply said no.
+function hostLoad() {
+  try {
+    const os = require('node:os');
+    const l = os.loadavg();
+    return l.some((x) => x > 0) ? ` (host load ${l.map((x) => x.toFixed(1)).join(' ')} on ${os.cpus().length} CPUs)` : '';
+  } catch (_) { return ''; }
+}
 function describeExit(r) {
-  if (r && r.timedOut) return `TIMED OUT after ${Math.round((r.timeoutMs || 0) / 1000)}s and was SIGKILLed`;
+  // a timeout names the host's load: the naude smoke ran out its 120 s at load 110 in suite p146 (2026-12-13) and passed
+  // alone at 16, so a reader must be able to tell a starved box from a hung child
+  if (r && r.timedOut) return `TIMED OUT after ${Math.round((r.timeoutMs || 0) / 1000)}s and was SIGKILLed${hostLoad()}`;
   if (r && r.signal) return `killed by ${r.signal}`;
   return `exit ${r ? r.status : '?'}`;
 }
