@@ -426,12 +426,32 @@ async function provisionCosmocc() {
 // fixes lws sha-1.c's BYTE_ORDER macros so the WebSocket accept-hash check works
 // under cosmo — see the patch header); libtjs-cosmo.patch is based at the txiki
 // root (src/*).
+// libuv's cosmo platform files are SOURCE FILES the build copies in (engine/cosmo/libuv/), not new-file hunks of
+// libuv-cosmo.patch: as hunks, every edit to cosmo.c meant hand-recounting the `@@ -0,0 +1,N @@` header (2026-12-13,
+// three functions added, the count fixed by hand). Returns the paths it wrote, relative to the libuv tree.
+const COSMO_LIBUV_OVERLAY = path.join(repo, 'engine', 'cosmo', 'libuv');
+function copyCosmoOverlay(libuvDir, overlay = COSMO_LIBUV_OVERLAY) {
+  const wrote = [];
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(overlay, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.name.startsWith('._')) continue;   // AppleDouble sidecars on the NFS dev mount
+      if (e.isDirectory()) { walk(r); continue; }
+      fs.mkdirSync(path.dirname(path.join(libuvDir, r)), { recursive: true });
+      fs.copyFileSync(path.join(overlay, r), path.join(libuvDir, r));
+      wrote.push(r);
+    }
+  };
+  walk('');
+  return wrote.sort();
+}
+
 function applyCosmoPatches(dir) {
-  // The cosmo patches live in the repo-root patches/ dir (NOT spike/quickjs/
-  // patches/, which holds the txiki-*/quickjs-ng-* engine patches).
+  // The cosmo patches: engine/patches/cosmo/ (applied by this leg alone, after the families every leg applies).
   const cosmoPatches = path.join(repo, 'engine', 'patches', 'cosmo');
   run('git', ['-C', path.join(dir, 'deps/libuv'), 'apply', path.join(cosmoPatches, 'libuv-cosmo.patch')]);
   console.log('patch libuv-cosmo.patch: applied (deps/libuv)');
+  console.log(`cosmo libuv overlay: ${copyCosmoOverlay(path.join(dir, 'deps/libuv')).join(', ')} (deps/libuv)`);
   run('git', ['-C', path.join(dir, 'deps/libwebsockets'), 'apply', path.join(cosmoPatches, 'libwebsockets-cosmo.patch')]);
   console.log('patch libwebsockets-cosmo.patch: applied (deps/libwebsockets)');
   run('git', ['-C', dir, 'apply', path.join(cosmoPatches, 'libtjs-cosmo.patch')]);

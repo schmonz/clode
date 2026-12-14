@@ -33,6 +33,8 @@ const EXPECTED_SET = [
   // did not move the engine identity. See scripts/engine-recipe.cjs.
   'engine/patches/cosmo/*.patch',
   'engine/patch-order.cjs',
+  'engine/cosmo/libuv/include/uv/*.h',
+  'engine/cosmo/libuv/src/unix/*.c',
   'scripts/build-tjs.cjs',
   // ADDED 2026-09-19: build-tjs.cjs's own require graph split into modules
   // that ARE the orchestration (source-reset, the API-floor sanity check, the
@@ -231,6 +233,8 @@ const BASE = {
   'engine/patches/cosmo/libtjs-cosmo.patch': 'COSMO',
   'scripts/build-tjs.cjs': 'build',
   'engine/patch-order.cjs': 'order',
+  'engine/cosmo/libuv/include/uv/cosmo.h': 'cosmo-h',
+  'engine/cosmo/libuv/src/unix/cosmo.c': 'cosmo-c',
   'scripts/tjs-source-reset.cjs': 'reset',
   'scripts/engine-api-floor.cjs': 'floor',
   'scripts/build-depscan.cjs': 'depscan',

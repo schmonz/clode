@@ -37,18 +37,21 @@ function read() {
     perOs: fs.readFileSync(path.join(uv, 'src', 'unix', 'linux.c'), 'utf8'),
     callers,
     cosmoPatch,
+    // cosmo's platform file, a source file the build copies in (engine/cosmo/libuv/; until 2026-12-14 a hunk of the patch)
+    cosmoC: fs.readFileSync(path.join(REPO, 'engine', 'cosmo', 'libuv', 'src', 'unix', 'cosmo.c'), 'utf8'),
     // the generic sources the cosmo block lists beside cosmo.c, as libuv ships them
     generic: (name) => { try { return fs.readFileSync(path.join(uv, name), 'utf8'); } catch { return null; } },
   };
 }
 
 // PURE.
-function scan({ perOs, callers, cosmoPatch, generic }) {
+function scan({ perOs, callers, cosmoPatch, cosmoC = '', generic }) {
   const block = (cosmoPatch.match(/CMAKE_SYSTEM_NAME STREQUAL "Cosmopolitan"[\s\S]*?\+endif\(\)/) || [''])[0];
   const sources = [...new Set([...block.matchAll(/(src\/unix\/[\w-]+\.c)/g)].map((m) => m[1]))];
   const findings = [];
   if (!sources.includes('src/unix/cosmo.c')) findings.push('libuv-cosmo.patch: no Cosmopolitan CMake block compiling src/unix/cosmo.c');
-  const cosmoDefs = names(DEF, added(cosmoPatch));
+  if (!cosmoC.trim()) findings.push('engine/cosmo/libuv/src/unix/cosmo.c: empty or absent, so cosmo defines nothing of its own');
+  const cosmoDefs = new Set([...names(DEF, cosmoC), ...names(DEF, added(cosmoPatch))]);
   for (const s of sources.filter((x) => x !== 'src/unix/cosmo.c')) {
     const text = generic(s);
     if (text === null) findings.push(`libuv-cosmo.patch lists ${s}, which this libuv does not have`);
@@ -74,8 +77,8 @@ guardTests(defineGuard({
     return {
       perOs: 'uint64_t uv_get_total_memory(void) {\n  return 0;\n}\nint uv_uptime(double* uptime) {\n  return 0;\n}\n',
       callers: ['  JS_NewFloat64(ctx, (double) uv_get_total_memory());\n  uv_uptime(&upt);\n'],
-      cosmoPatch: '+if(CMAKE_SYSTEM_NAME STREQUAL "Cosmopolitan")\n+  list(APPEND uv_sources\n+       src/unix/cosmo.c)\n+endif()\n'
-        + '+int uv_uptime(double* uptime) {\n+  *uptime = 0;\n+  return 0;\n+}\n',
+      cosmoPatch: '+if(CMAKE_SYSTEM_NAME STREQUAL "Cosmopolitan")\n+  list(APPEND uv_sources\n+       src/unix/cosmo.c)\n+endif()\n',
+      cosmoC: 'int uv_uptime(double* uptime) {\n  *uptime = 0;\n  return 0;\n}\n',
       generic: () => null,
     };
   },

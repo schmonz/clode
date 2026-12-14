@@ -80,6 +80,9 @@ const FILES = [
   // ADDED 2026-12-14: the order the patches apply in, and which tree each family applies to, moved out of
   // build-tjs.cjs into its own module; reordering two patches changes the engine as surely as editing one.
   'engine/patch-order.cjs',
+  // ADDED 2026-12-14: libuv's cosmo platform files, copied in after libuv-cosmo.patch (they were its new-file hunks).
+  'engine/cosmo/libuv/include/uv/*.h',
+  'engine/cosmo/libuv/src/unix/*.c',
   'scripts/build-tjs.cjs',
   // build-tjs.cjs is not a monolith: it requires SIX modules directly, and
   // those modules ARE the engine orchestration now, not helpers beside it.

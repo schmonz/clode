@@ -28,7 +28,8 @@ const OLD = [
   // and a regular expression's escaped spelling of the same paths (test/templates-drift.test.cjs matched one)
   /spike\\\/quickjs\\\/(?:PINS|patches|atomic|tls-cacert|bc-le|vendor|qemu\\\/(?:ci-|sparc-images|CI-IMAGES))/,
   /(?:^|[\s'"`(])patches\/(?:lib[\w-]*-cosmo\.patch|\*\.patch)/,
-  /join\(\s*\w+,\s*['"]patches['"]/,
+  // repo-rooted only: a test's own temp `path.join(root, 'patches')` is not the old location
+  /join\(\s*(?:repo|REPO|repoRoot|ROOT_DIR)\s*,\s*['"]patches['"]/,
 ];
 
 function scan({ files }) {

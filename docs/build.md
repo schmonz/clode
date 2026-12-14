@@ -126,29 +126,31 @@ flowchart LR
   a0("ci/guest/ci-guest-bake.sh")
   a1("ci/osxcross-darwin/Dockerfile")
   a2("engine/{PINS.md,atomic-shim.c,patch-order.cjs}")
-  a3("engine/patches/cosmo/{libtjs-cosmo.patch,libuv-cosmo.patch,libwebsockets-cosmo.patch}")
-  a4("engine/patches/*.patch")
-  a5("libexec/version-compare.cjs")
-  a6("scripts/*")
-  a7("engine-checkout")
+  a3("engine/cosmo/libuv/include/uv/cosmo.h")
+  a4("engine/cosmo/libuv/src/unix/cosmo.c")
+  a5("engine/patches/cosmo/{libtjs-cosmo.patch,libuv-cosmo.patch,libwebsockets-cosmo.patch}")
+  a6("engine/patches/*.patch")
+  a7("libexec/version-compare.cjs")
+  a8("scripts/*")
+  a9("engine-checkout")
   s1[["engine.bytecode"]]
-  a8("engine-checkout/src/js")
-  a9("engine-checkout/src/bundles/c")
+  a10("engine-checkout/src/js")
+  a11("engine-checkout/src/bundles/c")
   s2[["engine.compile"]]
-  a10("engine")
+  a12("engine")
   s3[["bundle.clode-main"]]
-  a11("libexec/*")
-  a12("libexec/node-shim/internal/*.cjs")
-  a13("libexec/node-shim/loader.cjs")
-  a14("libexec/node-shim/modules/*.cjs")
-  a15("deps/clode/{package.json,package-lock.json}")
-  a16("VERSION")
-  a17("engine/PINS.md")
-  a18("scripts/engine-recipe.cjs")
-  a19("toolchain")
-  a20("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs}")
+  a13("libexec/*")
+  a14("libexec/node-shim/internal/*.cjs")
+  a15("libexec/node-shim/loader.cjs")
+  a16("libexec/node-shim/modules/*.cjs")
+  a17("deps/clode/{package.json,package-lock.json}")
+  a18("VERSION")
+  a19("engine/PINS.md")
+  a20("scripts/engine-recipe.cjs")
+  a21("toolchain")
+  a22("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs}")
   s4[["clode.blobulate"]]
-  a21("clode-native")
+  a23("clode-native")
   a0 --> s0
   a1 --> s0
   a2 --> s0
@@ -156,10 +158,12 @@ flowchart LR
   a4 --> s0
   a5 --> s0
   a6 --> s0
-  s0 --> a7
-  a8 --> s1
-  s1 --> a9
-  a9 --> s2
+  a7 --> s0
+  a8 --> s0
+  s0 --> a9
+  a10 --> s1
+  s1 --> a11
+  a11 --> s2
   a0 --> s2
   a1 --> s2
   a2 --> s2
@@ -167,20 +171,22 @@ flowchart LR
   a4 --> s2
   a5 --> s2
   a6 --> s2
-  s2 --> a10
-  a11 --> s3
-  a12 --> s3
+  a7 --> s2
+  a8 --> s2
+  s2 --> a12
   a13 --> s3
   a14 --> s3
   a15 --> s3
   a16 --> s3
   a17 --> s3
   a18 --> s3
-  s3 -.->|"provisions, then reads"| a19
-  s3 --> a20
-  a10 --> s4
-  a20 --> s4
-  s4 --> a21
+  a19 --> s3
+  a20 --> s3
+  s3 -.->|"provisions, then reads"| a21
+  s3 --> a22
+  a12 --> s4
+  a22 --> s4
+  s4 --> a23
 ```
 
 ## Where each step runs, across the 42 release legs
