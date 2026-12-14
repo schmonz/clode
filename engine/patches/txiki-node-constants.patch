@@ -1,5 +1,5 @@
 diff --git a/src/signals.c b/src/signals.c
-index 5db61d5..c6c7536 100644
+index 5db61d5..c2b9836 100644
 --- a/src/signals.c
 +++ b/src/signals.c
 @@ -166,7 +166,829 @@ static const JSCFunctionListEntry tjs_signal_funcs[] = {
@@ -65,7 +65,7 @@ index 5db61d5..c6c7536 100644
 + * BSDs, where the numbers differ -- so those initializers are not constant
 + * expressions and a 'static const' table cannot be emitted into .rodata.
 + * Dropping const lets cosmocc runtime-initialize it. This USED to live in
-+ * patches/libtjs-cosmo.patch as a hand-written hunk whose context was the text
++ * engine/patches/cosmo/libtjs-cosmo.patch as a hand-written hunk whose context was the text
 + * THIS generator emits; regenerating broke it (f8546da renamed clode_sig_list
 + * to clode_sig_kv and the cosmo leg went red for 13 commits, unnoticed because
 + * no CI ran in between). Generated code owns its own storage class now, so all

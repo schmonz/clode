@@ -53,7 +53,7 @@ export default branchy;
 const corpus = [];
 const candidates = ['libexec/node-shim/loader.cjs'];
 // The realest corpus there is: an esbuilt clode-main bundle (the exact
-// payload class the fuse serializes). Pick the newest tag dir that has one.
+// payload class the build serializes). Pick the newest tag dir that has one.
 const buildDir = path.join(repo, 'build');
 if (fs.existsSync(buildDir)) {
   for (const tag of fs.readdirSync(buildDir).sort()) {

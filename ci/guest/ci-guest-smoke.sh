@@ -3,14 +3,14 @@
 # ci-sparc-driver.py. Proven end-to-end in the docker-loop wall-walk (2026-07-14).
 # The caller (CI build-leg, or docker-loop) stages two files under the served
 # workspace at .matrix/qemu-smoke/, reachable at http://10.0.2.2:8180/.matrix/qemu-smoke/ :
-#   clode-builder  — the sparc `clode` cross-fused on the x64 runner (--self)
+#   clode-builder  — the sparc `clode` cross-built on the x64 runner (--self)
 #   provider-min   — a ~17.5MB SYNTHETIC provider (scripts/make-min-provider.cjs
 #                    pre-carves the 240MB upstream binary; the full binary OOMs
 #                    the 512MB guest + is TCG-glacial). clode EXTRACTS cli.cjs
 #                    from it; it is never executed.
-# clode-on-sparc then FUSES a quaude in-guest (compile+serialize cli.cjs under
+# clode-on-sparc then BUILDS a quaude in-guest (compile+serialize cli.cjs under
 # the embedded sparc template) and runs its OWN in-process PONG + attest smoke —
-# so a single exit-0 == fused + PONG + attest.
+# so a single exit-0 == built + PONG + attest.
 # Markers (ci-sparc-driver verdict = GUEST-DONE present AND every *-exit == 0):
 #   fetch-builder-exit, fetch-provider-exit, swap-add-exit, smoke-exit.
 set -ux
@@ -41,10 +41,10 @@ dd if=/dev/zero of=/var/tmp/swap bs=1048576 count=512 2>/dev/null
 chmod 600 /var/tmp/swap
 swapctl -a /var/tmp/swap; echo "swap-add-exit=$?"
 
-# Progress + keepalive heartbeat: the fuse worker's compile/assemble is SILENT
+# Progress + keepalive heartbeat: the build worker's compile/assemble is SILENT
 # under TCG for minutes (its stdout is captured, not streamed). This proves
 # liveness in the CI log AND resets the driver's silence timeout. It samples the
-# whole fuse family RSS (parent clode-builder + the template-tjs worker + the
+# whole build family RSS (parent clode-builder + the template-tjs worker + the
 # quaude smoke/attest children).
 #
 # RSS IS ONLY WHAT IS RESIDENT. Run 45005386065 (2.1.330) died "template-tjs killed: out of
@@ -70,7 +70,7 @@ TMPD=${TMPDIR:-/tmp}
   done ) &
 SAMPLER=$!
 
-echo "=== FUSE + PONG (clode-on-sparc builds a quaude, then smokes it) ==="
+echo "=== BUILD + PONG (clode-on-sparc builds a quaude, then smokes it) ==="
 date
 CLODE_TIMEOUT_SCALE=20 CLODE_CLAUDE_BIN="$W/provider-min" CLODE_VERBOSE=1 NODE_PATH= \
   ./clode-builder build --out "$W/quaude"

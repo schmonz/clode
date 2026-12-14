@@ -3,7 +3,7 @@
 # sun4m guest by ci-sparc-driver.py on a tjs-cache MISS. Builds the
 # clode-compatible sparc `tjs` from clode's PINNED canonical-LE source, then
 # SYNCS IT OUT over the serial console (gzip|base64, framed) so the x64 runner
-# can cross-fuse the builder against it. Proven in the docker-loop wall-walk
+# can cross-build the builder against it. Proven in the docker-loop wall-walk
 # (2026-07-14). The caller stages, under the served workspace at
 # .matrix/qemu-bake/ (http://10.0.2.2:8180/.matrix/qemu-bake/):
 #   txiki-canonical-le.tar.gz  — a tar of the patched, BYTECODE-REGENERATED
@@ -14,8 +14,8 @@
 #                                from scripts/engine-api-floor.cjs
 # canonical-LE matters: it makes the engine READ little-endian bytecode on this
 # big-endian host, so (a) NO in-guest tjsc BE-regen is needed, and (b) the LE
-# bytecode the linux cross-fuse worker writes is readable here (a non-canonical
-# engine gives "SyntaxError: checksum error" on the cross-fused builder).
+# bytecode the linux cross-build worker writes is readable here (a non-canonical
+# engine gives "SyntaxError: checksum error" on the cross-built builder).
 # Keeps the sparc32 atomic-shim (base has no libatomic). Flags match the leg:
 # ADA=OFF/wurl, FFI/MIMALLOC/WASM off.
 #
@@ -25,8 +25,8 @@
 # hand-rolled a cmake invocation with no bytecode regen — so the JS half of
 # patches/txiki-engine-module-meta.patch (src/js/core/engine.js, which reaches a
 # binary only through a regen of txiki's git-tracked pre-compiled
-# src/bundles/c/**) never landed, and the leg died 927 seconds into the fuse with
-# "quaude-fuse: this engine does not report moduleMeta". Canonical-LE removed the
+# src/bundles/c/**) never landed, and the leg died 927 seconds into the build with
+# "this engine does not report moduleMeta". Canonical-LE removed the
 # need to regen for ENDIANNESS; it said nothing about CONTENT. The runner now
 # regenerates with --regen-only, using the same functions every other leg uses,
 # and the two checks below (cle-regen-present, cle-floor-exit) make it impossible
@@ -72,7 +72,7 @@ grep -c 'function_size + 7' txiki.js/deps/quickjs/quickjs.c   # cpool-align, exp
 # silently drops every src/js/** patch — the moduleMeta bug, and before it the
 # whole class 0c72693 was written to close. build-tjs.cjs stamps each regenerated
 # .c with a `clode:bytecode-regen src=...` trailer; demand it HERE, in the first
-# minute, rather than discovering the omission 927 seconds into a fuse.
+# minute, rather than discovering the omission 927 seconds into a build.
 #
 # PROVENANCE, NOT FRESHNESS, and the difference is load-bearing (phase 4c-2).
 # The trailer used to carry a `sha256=...` of the JS bundle so the build could
@@ -146,7 +146,7 @@ ls -l "$TJS"; file "$TJS" 2>/dev/null || true
 # it also proves canonical-LE reads upstream LE bundle bytecode on this BE host.
 # A missing binding prints MISSING-ENGINE-API: <name> and exits nonzero, so the
 # driver's cle-floor-exit=0 rule turns it red here, minutes in, instead of at the
-# fuse at the end of the longest job in the matrix.
+# build at the end of the longest job in the matrix.
 echo "=== ENGINE API FLOOR (shared list; also proves canonical-LE reads LE bytecode on BE) ==="
 (ulimit -t 900; $TJS run "$W/engine-api-floor.js" < /dev/null)
 echo "cle-floor-exit=$?"

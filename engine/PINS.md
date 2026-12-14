@@ -22,7 +22,7 @@ netbsd-mac68k 10.1 cdn 2026-07-06
 #   sets base+comp+etc+text at binary/sets/. sysinst driver never written — rung blocked at qemu boot (no NetBSD-capable q800 -kernel path); see results/gate3-netbsd-mac68k.md
 #   No m68k pkgsrc binary packages assumed; build with base comp.tgz gcc + quickjs-ng cmake.
 # quickjs-ng-canonical-le-bytecode.patch (2026-07-11, the ppc walk's Phase B and
-#   cross-fuse prerequisite 1): serialized bytecode is canonically LITTLE-ENDIAN.
+#   cross-build prerequisite 1): serialized bytecode is canonically LITTLE-ENDIAN.
 #   The pinned ng format was host-endian (bc_get/put_* = host memcpy, no endian bit
 #   in BC_VERSION; the JS_WRITE_OBJ_BSWAP "handled transparently" comment was a stub
 #   left from ng deleting Bellard's swap machinery). The patch: BE writers swap
@@ -50,7 +50,7 @@ netbsd-mac68k 10.1 cdn 2026-07-06
 #   (local force-BE bench CANNOT reproduce a BE-only abort — LP64 LE hardware — and
 #   silently served stale objects; soft-fail masked the inner failure for 2 rounds).
 #   BE PROOF (run 29179165193, 2026-07-12): the s390x leg BOOTS shipped LE arrays,
-#   FUSES a builder, regexps exec — all with regen disabled. RETIRES: the BE-regen
+#   BUILDS a builder, regexps exec — all with regen disabled. RETIRES: the BE-regen
 #   path in build-tjs.cjs (sparc wall #4) and the native-regen prerequisite for BE
 #   cross-builds (unblocks darwin-ppc Phase B). Order-independent of cpool-align.
 #   Upstream candidate #1.
@@ -258,7 +258,7 @@ txiki-wurl-url patch 2026-07-09
 #   green 2026-07-09: full node-shim suite (525 pass/0 fail) under bundle 2.1.204;
 #   url L1' grade (34 pinned accepted-rejects, fixture
 #   test/fixtures/url/accepted-rejects.json, both drift directions loud);
-#   quaude fuse+PONG+attest, build --self, clode-native acceptance 4/4;
+#   quaude build+PONG+attest, build --self, clode-native acceptance 4/4;
 #   NetBSD/aarch64 guest scorecard re-run (see results/).
 gnu-make 4.4.1 ftp.gnu.org-source 2026-07-09
 # sparc rung toolchain (NO pkgsrc binaries exist for 32-bit sparc): built from
