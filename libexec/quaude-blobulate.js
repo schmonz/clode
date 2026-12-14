@@ -60,6 +60,15 @@ async function sha256hex(bytes) {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).toHex(); // native (engine-api-floor)
 }
 
+// Every filesystem call here that is not expected to fail goes through fsOp, so a failure says WHICH call on WHICH
+// path. tjs raises an async fs error from C with no JavaScript frames, so an unnamed one reads only "Error: EINVAL:
+// invalid argument": that is all the cosmo windows-latest smoke printed on a8976d29 (CI 49227264243), with five
+// unnamed calls it could have been. test/blobulate-fs-ops-named.test.cjs holds this file to it.
+async function fsOp(op, file, fn) {
+  try { return await fn(); }
+  catch (e) { throw new Error(`quaude-blobulate: ${op} ${file}: ${e.message ?? e}`); }
+}
+
 async function mustRead(file, what) {
   try { return await tjs.readFile(file); }
   catch (e) { console.error(`quaude-blobulate: cannot read ${what}: ${file} (${e.message ?? e})`); tjs.exit(1); }
@@ -114,7 +123,7 @@ function loadLibexecCjs(src, file) {
 }
 
 async function collect(dir, prefix, outArr) {
-  for await (const item of await tjs.readDir(dir)) {
+  for await (const item of await fsOp('readDir', dir, () => tjs.readDir(dir))) {
     const full = path.join(dir, item.name);
     const rel = `${prefix}/${item.name}`;
     let { isDirectory, isFile } = item;
@@ -123,7 +132,7 @@ async function collect(dir, prefix, outArr) {
       // there, so both flags are false and the walk would silently collect
       // NOTHING (matrix solaris leg, dispatch #7 2026-07-10). stat() the
       // entry instead; on d_type platforms this branch never runs.
-      const st = await tjs.stat(full);
+      const st = await fsOp('stat', full, () => tjs.stat(full));
       isDirectory = st.isDirectory;
       isFile = st.isFile;
     }
@@ -131,7 +140,7 @@ async function collect(dir, prefix, outArr) {
       if (item.name === 'node_modules' || item.name === '.bin') continue;
       await collect(full, rel, outArr);
     } else if (isFile && !item.name.startsWith('._') && !item.name.startsWith('.DS_')) {
-      outArr.push({ name: rel, data: await tjs.readFile(full) });
+      outArr.push({ name: rel, data: await fsOp('readFile', full, () => tjs.readFile(full)) });
     }
   }
 }
@@ -625,5 +634,5 @@ chunks.push(tx); off += 12;
 
 const total = new Uint8Array(off);
 { let o = 0; for (const c of chunks) { total.set(c, o); o += c.length; } }
-await tjs.writeFile(out, total, { mode: 0o755 });
+await fsOp('writeFile', out, () => tjs.writeFile(out, total, { mode: 0o755 }));
 console.log(`quaude-blobulate: wrote ${out} (${total.length} bytes, ${members.length} members, index ${indexBytes.length}B, bootstrap ${bootBc.length}B)`);
