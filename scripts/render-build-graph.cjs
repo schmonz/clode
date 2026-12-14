@@ -125,8 +125,21 @@ function displayPath(ctx, abs) {
 // `engine.compile` declares 51 inputs and `bundle.clode-main` 83; drawing one node each
 // would be a true diagram nobody can read, which is its own kind of false. So artifacts are
 // grouped by DIRECTORY — a group of one keeps its filename (naming PINS.md is more useful
-// than "the repo root, 1 file"), and a group of many is named by its directory and counted.
-// Both the grouping key and the count are derived, so a 29th patch moves this page.
+// than "the repo root, 1 file"), and a group of many is named by the glob that covers it
+// (`engine/patches/*.patch`). NOT counted: until 2026-12-14 each group said "— 67 files",
+// so every new patch and every new libexec file made this page stale and failed the
+// freshness gate until someone re-rendered it (twice in one day). The page says what a step
+// reads and where; how many is the runner's to print as it runs.
+// Up to SMALL_GROUP members are named (`engine/{PINS.md,atomic-shim.c}`), so a glob never claims files a step
+// does not read; a larger group is its glob, which is what makes a new patch a non-event here.
+const SMALL_GROUP = 3;
+function globFor(dir, members) {
+  const base = dir === '.' ? '' : `${dir}/`;
+  if (members.length <= SMALL_GROUP) return `${base}{${members.map((m) => path.posix.basename(m)).join(',')}}`;
+  const exts = new Set(members.map((m) => path.posix.extname(m)));
+  return exts.size === 1 && [...exts][0] ? `${base}*${[...exts][0]}` : `${base}*`;
+}
+
 function groupArtifacts(displayPaths) {
   const order = [];
   const byDir = new Map();
@@ -138,7 +151,7 @@ function groupArtifacts(displayPaths) {
   return order.map((dir) => {
     const members = byDir.get(dir);
     if (members.length === 1) return members[0];
-    return `${dir === '.' ? '(repo root)' : `${dir}/`} — ${members.length} files`;
+    return globFor(dir, members);
   });
 }
 
@@ -534,12 +547,11 @@ function provisionSection(list, ctx) {
 
 function stepsTable(list) {
   const rows = [
-    '| step | phase | runs on | needs | count |',
-    '| --- | --- | --- | --- | --- |',
+    '| step | phase | runs on | needs |',
+    '| --- | --- | --- | --- |',
   ];
   for (const s of G.topoOrder(list)) {
-    const count = s.count ? String(s.count()) : '—';
-    rows.push(`| \`${s.id}\` | ${s.phase} | ${s.runsOn} | ${s.needs.length ? s.needs.map((n) => `\`${n}\``).join(', ') : '—'} | ${count} |`);
+    rows.push(`| \`${s.id}\` | ${s.phase} | ${s.runsOn} | ${s.needs.length ? s.needs.map((n) => `\`${n}\``).join(', ') : '—'} |`);
   }
   return rows;
 }
@@ -592,9 +604,9 @@ function renderAll(opts) {
     '');
   p(...stepsTable(list));
   p('',
-    '`count` is a step\'s derived denominator — how many units of work it covers (patches',
-    'applied, bundles emitted) — and `—` where a step has none. It is computed, never',
-    'written down, so it moves when the thing it counts moves.',
+    'How many units of work a step covers (patches applied, bundles emitted) is printed by the',
+    'build as it runs (`build-graph: step=<id> ... count=<n>`), not written here: a number on',
+    'this page would go stale with every new patch.',
     '',
     '`runs on` above is the NATIVE answer — where each step runs when you build for the',
     `machine you are sitting at. ${movers.map((id) => `\`${id}\``).join(' and ')} move when the`,

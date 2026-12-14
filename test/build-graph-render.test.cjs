@@ -238,3 +238,25 @@ test('nodeSteps reports a step that shells out to node, and only such a step', (
 // CommonJS is refused rather than explained as ESM — is a production build gate, so its
 // control lives where the production-gate population sweep looks for it:
 // test/build-gates/render-build-graph-gates.test.cjs.
+
+// A NEW PATCH IS A NON-EVENT ON THIS PAGE (2026-12-14). The artifacts view named every directory group with its file
+// count ("engine/patches/ — 67 files") and the steps table carried each step's count, so every new patch or libexec
+// file made docs/build.md stale and failed docs-build-page-fresh until someone re-rendered it, twice in one day. A large
+// group is its glob now, a small one names its members, and counts are the runner's to print.
+test('a large directory group renders as its glob, so one more file in it does not move the page', () => {
+  const patches = Array.from({ length: 67 }, (_, i) => `engine/patches/p${i}.patch`);
+  assert.deepStrictEqual(R.groupArtifacts(patches), ['engine/patches/*.patch']);
+  assert.deepStrictEqual(R.groupArtifacts([...patches, 'engine/patches/zz.patch']), R.groupArtifacts(patches));
+  assert.deepStrictEqual(R.groupArtifacts(['libexec/a.cjs', 'libexec/b.js', 'libexec/c.cjs', 'libexec/d.json']), ['libexec/*']);
+});
+
+test('a small group names its members, so a glob never claims a file the step does not read', () => {
+  assert.deepStrictEqual(R.groupArtifacts(['engine/PINS.md', 'engine/atomic-shim.c']), ['engine/{PINS.md,atomic-shim.c}']);
+  assert.deepStrictEqual(R.groupArtifacts(['engine/PINS.md']), ['engine/PINS.md']);
+});
+
+test('the steps table carries no count column', () => {
+  const rows = R.stepsTable(G.steps());
+  assert.strictEqual(rows[0], '| step | phase | runs on | needs |');
+  for (const r of rows.slice(2)) assert.strictEqual(r.split('|').length - 2, 4, r);
+});

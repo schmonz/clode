@@ -57,17 +57,17 @@ npm test     # requires node: the suite is node:test, which the shim does not pr
 
 ## The steps
 
-| step | phase | runs on | needs | count |
-| --- | --- | --- | --- | --- |
-| `engine.source` | engine | host | — | 70 |
-| `engine.bytecode` | engine | host | `engine.source` | — |
-| `engine.compile` | engine | host | `engine.bytecode` | — |
-| `bundle.clode-main` | bundle | host | — | 2 |
-| `clode.blobulate` | blobulate | host | `engine.compile`, `bundle.clode-main` | — |
+| step | phase | runs on | needs |
+| --- | --- | --- | --- |
+| `engine.source` | engine | host | — |
+| `engine.bytecode` | engine | host | `engine.source` |
+| `engine.compile` | engine | host | `engine.bytecode` |
+| `bundle.clode-main` | bundle | host | — |
+| `clode.blobulate` | blobulate | host | `engine.compile`, `bundle.clode-main` |
 
-`count` is a step's derived denominator — how many units of work it covers (patches
-applied, bundles emitted) — and `—` where a step has none. It is computed, never
-written down, so it moves when the thing it counts moves.
+How many units of work a step covers (patches applied, bundles emitted) is printed by the
+build as it runs (`build-graph: step=<id> ... count=<n>`), not written here: a number on
+this page would go stale with every new patch.
 
 `runs on` above is the NATIVE answer — where each step runs when you build for the
 machine you are sitting at. `engine.compile` and `clode.blobulate` move when the
@@ -125,11 +125,11 @@ flowchart LR
   s0[["engine.source"]]
   a0("ci/guest/ci-guest-bake.sh")
   a1("ci/osxcross-darwin/Dockerfile")
-  a2("engine/ — 2 files")
-  a3("engine/patches/cosmo/ — 3 files")
-  a4("engine/patches/ — 67 files")
+  a2("engine/{PINS.md,atomic-shim.c}")
+  a3("engine/patches/cosmo/{libtjs-cosmo.patch,libuv-cosmo.patch,libwebsockets-cosmo.patch}")
+  a4("engine/patches/*.patch")
   a5("libexec/version-compare.cjs")
-  a6("scripts/ — 19 files")
+  a6("scripts/*")
   a7("engine-checkout")
   s1[["engine.bytecode"]]
   a8("engine-checkout/src/js")
@@ -137,16 +137,16 @@ flowchart LR
   s2[["engine.compile"]]
   a10("engine")
   s3[["bundle.clode-main"]]
-  a11("libexec/ — 55 files")
-  a12("libexec/node-shim/internal/ — 19 files")
+  a11("libexec/*")
+  a12("libexec/node-shim/internal/*.cjs")
   a13("libexec/node-shim/loader.cjs")
-  a14("libexec/node-shim/modules/ — 32 files")
-  a15("deps/clode/ — 2 files")
+  a14("libexec/node-shim/modules/*.cjs")
+  a15("deps/clode/{package.json,package-lock.json}")
   a16("VERSION")
   a17("engine/PINS.md")
   a18("scripts/engine-recipe.cjs")
   a19("toolchain")
-  a20("build/bundle/ — 2 files")
+  a20("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs}")
   s4[["clode.blobulate"]]
   a21("clode-native")
   a0 --> s0
