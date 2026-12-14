@@ -125,7 +125,7 @@ flowchart LR
   s0[["engine.source"]]
   a0("ci/guest/ci-guest-bake.sh")
   a1("ci/osxcross-darwin/Dockerfile")
-  a2("engine/{PINS.md,atomic-shim.c}")
+  a2("engine/{PINS.md,atomic-shim.c,patch-order.cjs}")
   a3("engine/patches/cosmo/{libtjs-cosmo.patch,libuv-cosmo.patch,libwebsockets-cosmo.patch}")
   a4("engine/patches/*.patch")
   a5("libexec/version-compare.cjs")

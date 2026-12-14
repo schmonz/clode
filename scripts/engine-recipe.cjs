@@ -77,6 +77,9 @@ const FILES = [
   // had changed. Widening the set is safe (it can only invalidate more), and
   // narrowing is what test/engine-recipe.test.cjs exists to catch.
   'engine/patches/cosmo/*.patch',
+  // ADDED 2026-12-14: the order the patches apply in, and which tree each family applies to, moved out of
+  // build-tjs.cjs into its own module; reordering two patches changes the engine as surely as editing one.
+  'engine/patch-order.cjs',
   'scripts/build-tjs.cjs',
   // build-tjs.cjs is not a monolith: it requires SIX modules directly, and
   // those modules ARE the engine orchestration now, not helpers beside it.

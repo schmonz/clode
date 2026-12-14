@@ -70,12 +70,9 @@ const PLATFORM = /\b(_WIN32|_WIN64|_MSC_VER|__MINGW32__|__MINGW64__|__CYGWIN__|_
 const PREPROC_BRANCH = /^\s*#\s*(if|ifdef|ifndef|else|elif)\b/m;
 const CRT_CALL = /(?<![\w.>])(open|_wopen|_open|read|_read|pread|write|_write|pwrite|close|_close|lseek|_lseek|_lseeki64|unlink|_unlink|_wunlink|rmdir|_rmdir|mkdir|_mkdir|rename|_wrename|chmod|_chmod|fchmod|access|_access|stat|lstat|fstat|_stat64|realpath|_fullpath|readlink|symlink|link|opendir|readdir|closedir|scandir|FindFirstFileA?W?|utime|utimes|futimes|chown|lchown|fchown|statfs|statvfs|truncate|ftruncate|fsync|fdatasync|mkdtemp|mkstemp|copyfile|CreateFileA?W?)\s*\(/;
 
-// TXIKI_PATCH_ORDER, read from scripts/build-tjs.cjs (a script, not a module): the array literal's quoted names.
+// TXIKI_PATCH_ORDER, from the one module that holds it (engine/patch-order.cjs).
 function patchOrder() {
-  const src = fs.readFileSync(path.join(REPO, 'scripts/build-tjs.cjs'), 'utf8');
-  const m = src.match(/const TXIKI_PATCH_ORDER = \[([\s\S]*?)\n\];/);
-  if (!m) throw new Error('scripts/build-tjs.cjs: TXIKI_PATCH_ORDER not found');
-  return [...m[1].matchAll(/^\s*'([^']+\.patch)',/gm)].map((x) => x[1]);
+  return require('../engine/patch-order.cjs').TXIKI_PATCH_ORDER;
 }
 
 // The engine's final mod_fs_sync.c: every patch in the order that touches it, applied with git apply (which needs no

@@ -32,6 +32,7 @@ const EXPECTED_SET = [
   // the cosmo leg's patches live here and were never covered, so editing one
   // did not move the engine identity. See scripts/engine-recipe.cjs.
   'engine/patches/cosmo/*.patch',
+  'engine/patch-order.cjs',
   'scripts/build-tjs.cjs',
   // ADDED 2026-09-19: build-tjs.cjs's own require graph split into modules
   // that ARE the orchestration (source-reset, the API-floor sanity check, the
@@ -229,6 +230,7 @@ const BASE = {
   'engine/patches/b.patch': 'BBB',
   'engine/patches/cosmo/libtjs-cosmo.patch': 'COSMO',
   'scripts/build-tjs.cjs': 'build',
+  'engine/patch-order.cjs': 'order',
   'scripts/tjs-source-reset.cjs': 'reset',
   'scripts/engine-api-floor.cjs': 'floor',
   'scripts/build-depscan.cjs': 'depscan',
