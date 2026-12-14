@@ -1,0 +1,169 @@
+# LWS-POLLOUT-RETURN-CONTRACT (2026-12-14, txiki.js v26.11.0, lws v5 ac23cae70): backport of upstream lws
+# 1c4b804f56b965e1ebdd9c269b51875fd477ffac (main, 2026-09-08, "core-net: C-144: make lws_handle_POLLOUT_event() honour
+# its documented return contract"), applied unchanged but for offsets. lws d827bd04f/8f6532936 ("audit5a") made every
+# role read a -1 from lws_handle_POLLOUT_event() as "the wsi is already closed and freed, do not touch it"
+# (LWS_HPI_RET_WSI_ALREADY_DIED), but left lws_handle_POLLOUT_event() returning -1 from every bail_die AND passing up a
+# user WRITEABLE callback's -1 as-is. So a protocol callback that returned -1 from its writeable callback (lws's
+# documented "close this connection") was never closed: no close frame, no CLIENT_CLOSED, the wsi and its loop ref
+# leaked. txiki-ws-close-frame.patch's ws.close() returns -1 from CLIENT_WRITEABLE to start the closing handshake, so
+# under v26.11.0 ws.close() sent nothing, onclose never fired and the process never exited
+# (test/mcp-transport.test.cjs "a ws-shaped consumer ..." killed at its timeout; the mock's wire showed no CLOSE).
+# Drop on a bump to an lws that carries 1c4b804f5.
+diff --git a/lib/core-net/service.c b/lib/core-net/service.c
+index fc5788919..abfafe509 100644
+--- a/lib/core-net/service.c
++++ b/lib/core-net/service.c
+@@ -136,6 +136,12 @@ lws_callback_as_writeable(struct lws *wsi)
+ 	return m;
+ }
+ 
++/*
++ * Returns 0 = handled (wsi alive), 1 = caller should close the wsi (it is
++ * alive), or -1 = the wsi has already been synchronously closed and freed in
++ * here (client connect racing paths) and must not be touched or closed again.
++ */
++
+ int
+ lws_handle_POLLOUT_event(struct lws *wsi, struct lws_pollfd *pollfd)
+ {
+@@ -231,7 +237,7 @@ lws_handle_POLLOUT_event(struct lws *wsi, struct lws_pollfd *pollfd)
+ 		if (pollfd)
+ 			if (lws_change_pollfd(wsi, LWS_POLLOUT, 0)) {
+ 				lwsl_wsi_info(wsi, "failed at set pollfd");
+-				return 1;
++				goto bail_die;
+ 			}
+ 		goto user_service_go_again;
+ 	}
+@@ -322,7 +328,14 @@ user_service_go_again:
+ 		if (lws_change_pollfd(wsi, 0, LWS_POLLOUT))
+ 			goto bail_die;
+ 
+-	return n;
++	/*
++	 * Any nonzero return from the user protocol callback means "close this
++	 * connection".  Normalize it to our 1 = "caller should close me"
++	 * disposition: it must not be able to alias -1, which means "the wsi
++	 * is already closed and freed, do not touch it".
++	 */
++
++	return !!n;
+ 
+ 	/*
+ 	 * since these don't disable the POLLOUT, they are always doing the
+@@ -339,7 +352,14 @@ bail_die:
+ 	vwsi->handling_pollout = 0;
+ 	vwsi->leave_pollout_active = 0;
+ 
+-	return -1;
++	/*
++	 * The wsi is still alive here, it just cannot continue: it's the
++	 * caller's job to close it.  -1 is reserved for the case the wsi was
++	 * already synchronously closed and freed inside here (see the client
++	 * connect racing intercept at the top).
++	 */
++
++	return 1;
+ }
+ 
+ int
+@@ -492,11 +512,22 @@ lws_buflist_aware_read(struct lws_context_per_thread *pt, struct lws *wsi,
+ 	// lws_buflist_describe(&wsi->buflist, wsi, __func__);
+ 
+ 	(void)hint;
+-	if (!ebuf->token)
++
++	/*
++	 * "No buffer" and "no length" both mean the same thing, use the pt
++	 * serv_buf... the substitution has to be all-or-nothing, since giving
++	 * a caller-provided (short) buffer the pt serv_buf's length would let
++	 * the read below overflow it.
++	 */
++
++	if (!ebuf->token || ebuf->len <= 0) {
+ 		ebuf->token = pt->serv_buf + LWS_PRE;
+-	if (!ebuf->len ||
+-	    (unsigned int)ebuf->len > wsi->a.context->pt_serv_buf_size - LWS_PRE)
+ 		ebuf->len = (int)(wsi->a.context->pt_serv_buf_size - LWS_PRE);
++	} else
++		if ((unsigned int)ebuf->len >
++				wsi->a.context->pt_serv_buf_size - LWS_PRE)
++			ebuf->len = (int)(wsi->a.context->pt_serv_buf_size -
++					  LWS_PRE);
+ 
+ 	e = ebuf->len;
+ 	ep = ebuf->token;
+@@ -899,11 +930,15 @@ _lws_service_fd_tsi(struct lws_context *context, struct lws_pollfd *pollfd,
+ 	switch (lws_rops_func_fidx(wsi->role_ops, LWS_ROPS_handle_POLLIN).
+ 					       handle_POLLIN(pt, wsi, pollfd)) {
+ 	case LWS_HPI_RET_WSI_ALREADY_DIED:
+-#if defined (_WIN32)
+-		break;
+-#else
++		/*
++		 * wsi is closed and freed already: we must not touch it, and
++		 * we must not touch pollfd either, since the delete-swap in
++		 * __remove_wsi_socket_from_fds() may have moved a different
++		 * wsi's entry into this slot (same reasoning as at
++		 * close_and_handled_l below).  This is why we cannot fall
++		 * through to the revents / "callback on writable" tail.
++		 */
+ 		return 1;
+-#endif
+ 	case LWS_HPI_RET_HANDLED:
+ 		break;
+ 	case LWS_HPI_RET_PLEASE_CLOSE_ME:
+diff --git a/lib/roles/h1/ops-h1.c b/lib/roles/h1/ops-h1.c
+index bdd63b5e6..f2d608ecd 100644
+--- a/lib/roles/h1/ops-h1.c
++++ b/lib/roles/h1/ops-h1.c
+@@ -633,7 +633,12 @@ rops_handle_POLLIN_h1(struct lws_context_per_thread *pt, struct lws *wsi,
+ 
+ #ifdef LWS_WITH_CGI
+ 	if (wsi->http.cgi && (pollfd->revents & LWS_POLLOUT)) {
+-		if (lws_handle_POLLOUT_event(wsi, pollfd))
++		int hr = lws_handle_POLLOUT_event(wsi, pollfd);
++
++		if (hr < 0)
++			/* connect racing already closed and freed the wsi */
++			return LWS_HPI_RET_WSI_ALREADY_DIED;
++		if (hr)
+ 			return LWS_HPI_RET_PLEASE_CLOSE_ME;
+ 
+ 		return LWS_HPI_RET_HANDLED;
+diff --git a/lib/roles/h2/ops-h2.c b/lib/roles/h2/ops-h2.c
+index 95c60370e..0513a0466 100644
+--- a/lib/roles/h2/ops-h2.c
++++ b/lib/roles/h2/ops-h2.c
+@@ -115,7 +115,12 @@ rops_handle_POLLIN_h2(struct lws_context_per_thread *pt, struct lws *wsi,
+ 
+ #ifdef LWS_WITH_CGI
+ 	if (wsi->http.cgi && (pollfd->revents & LWS_POLLOUT)) {
+-		if (lws_handle_POLLOUT_event(wsi, pollfd))
++		int hr = lws_handle_POLLOUT_event(wsi, pollfd);
++
++		if (hr < 0)
++			/* connect racing already closed and freed the wsi */
++			return LWS_HPI_RET_WSI_ALREADY_DIED;
++		if (hr)
+ 			return LWS_HPI_RET_PLEASE_CLOSE_ME;
+ 
+ 		return LWS_HPI_RET_HANDLED;
+diff --git a/lib/roles/ws/ops-ws.c b/lib/roles/ws/ops-ws.c
+index 9b913ad47..fb8ae5ff1 100644
+--- a/lib/roles/ws/ops-ws.c
++++ b/lib/roles/ws/ops-ws.c
+@@ -1107,7 +1107,12 @@ post_pollout:
+ 	}
+ #if !defined(LWS_WITHOUT_EXTENSIONS)
+ 	if (wsi->ws->tx_draining_ext) {
+-		if (lws_handle_POLLOUT_event(wsi, pollfd))
++		int hr = lws_handle_POLLOUT_event(wsi, pollfd);
++
++		if (hr < 0)
++			/* connect racing already closed and freed the wsi */
++			return LWS_HPI_RET_WSI_ALREADY_DIED;
++		if (hr)
+ 			return LWS_HPI_RET_PLEASE_CLOSE_ME;
+ 		//lwsl_notice("%s: tx drain\n", __func__);
+ 		/*
