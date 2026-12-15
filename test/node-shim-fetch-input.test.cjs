@@ -37,7 +37,9 @@ function startServer() {
     const http = require('node:http'), fs = require('node:fs');
     const srv = http.createServer((req, res) => {
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ ok: true, method: req.method, url: req.url }));
+      // how the request's body was framed, so a row can compare it with node's
+      res.end(JSON.stringify({ ok: true, method: req.method, url: req.url,
+        framing: { 'content-length': req.headers['content-length'] || null, 'transfer-encoding': req.headers['transfer-encoding'] || null } }));
     });
     srv.listen(0, '127.0.0.1', () => {
       fs.writeFileSync(process.argv[2], 'http://127.0.0.1:' + srv.address().port + '/mcp');
@@ -96,7 +98,12 @@ test('fetch accepts a URL object, not just a string (matches node)', (t) => {
 // Once a documented gap: the engine rejected a Request with a body ('ReadableStream body requires duplex: "half"')
 // where node accepts it. txiki.js v26.11.0's fetch/request.js asks duplex only of a caller's own ReadableStream, not of
 // a body a Request inherits (fetch() re-wrapping its Request argument), so it now answers as node does.
-test('fetch(Request with a body) sends it, as node does', (t) => {
+// AND FRAMES IT AS NODE DOES (2026-12-14). The inherited body read as unknown-size, so it went out chunked, written
+// after the headers, where node sends Content-Length; this server answers at the headers and closes, and on Windows
+// that row failed "Network request failed: read failed" (ci run 49426923331, job 152147378202) while darwin and Linux
+// passed on the status alone. The framing is compared on every OS, so the next such divergence is red on the first
+// box that runs it: engine/patches/txiki-fetch-request-body-size.patch.
+test('fetch(Request with a body) sends it, framed as node frames it', (t) => {
   if (skipUnlessTjs(t)) return;
   const srv = startServer();
   if (!srv) { t.skip('could not start the local HTTP server'); return; }
@@ -107,12 +114,16 @@ test('fetch(Request with a body) sends it, as node does', (t) => {
       (async () => {
         try {
           const r = await fetch(new Request(${JSON.stringify(srv.url)}, { method: 'POST', body: '{}' }));
-          console.log(JSON.stringify({ result: 'status:' + r.status }));
+          console.log(JSON.stringify({ result: 'status:' + r.status, framing: (await r.json()).framing }));
         } catch (e) { console.log(JSON.stringify({ result: 'THREW:' + e.message })); }
       })();
     `);
+    const node = JSON.parse(execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim());
     const r = runLoader(f);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.strictEqual(JSON.parse(r.stdout.trim()).result, 'status:200');
+    const got = JSON.parse(r.stdout.trim());
+    assert.strictEqual(got.result, 'status:200');
+    assert.deepStrictEqual(got, node, 'the request body is not framed as node frames it');
+    assert.deepStrictEqual(node.framing, { 'content-length': '2', 'transfer-encoding': null });
   } finally { srv.stop(); }
 });

@@ -1,0 +1,67 @@
+# TXIKI-FETCH-REQUEST-BODY-SIZE (2026-12-14, txiki.js v26.11.0): a Request built from a Request keeps its body's known
+# size. fetch() re-wraps its input (new Request(input, init)), which takes the input's body as a bare ReadableStream,
+# and initBody() calls any ReadableStream unknown-size (-1); so fetch(new Request(url, { method: 'POST', body: '{}' }))
+# went out "transfer-encoding: chunked" with the body written after the headers, where node sends "content-length: 2"
+# (and fetch(url, { body: '{}' }) did too). Measured on darwin against a node server; on Windows the same row failed
+# "Network request failed: read failed" (ci run 49426923331, windows suite job 152147378202): the test's server answers
+# at the headers and closes, so the body written after it reaches a closed socket. Inferred, not measured on a
+# Windows box: Windows then delivers the reset (WSAECONNRESET) in place of the answer already received, where POSIX
+# reads the answer first. With the size kept, the body goes as the string-body row's does, which passes on Windows.
+diff --git a/src/js/polyfills/fetch/body.js b/src/js/polyfills/fetch/body.js
+index fa919a5..4c45291 100644
+--- a/src/js/polyfills/fetch/body.js
++++ b/src/js/polyfills/fetch/body.js
+@@ -70,7 +70,13 @@ function consumeBody(state) {
+ 
+ // Build the body state for a Request/Response and apply default content-type
+ // headers. Called from their constructors once target.headers is set.
+-export function initBody(target, body) {
++//
++// CLODE (fetch-request-body-size): knownSize is the size of a ReadableStream body taken from another Request (fetch()
++// re-wraps its Request argument; new Request(request)). Without it that body read as unknown-size, so fetch() sent a
++// string or bytes body as a chunked stream, written after the headers, where node sends Content-Length; a server that
++// answers before reading the body and closes (Connection: close) then reset the connection under the rest of it, and
++// on Windows the reset discards the answer already received ("read failed").
++export function initBody(target, body, knownSize = -1) {
+     const headers = target.headers;
+ 
+     let stream;
+@@ -80,7 +86,7 @@ export function initBody(target, body) {
+         size = 0;
+         stream = null;
+     } else if (body instanceof ReadableStream) {
+-        size = -1;  // Unknown size (streaming)
++        size = knownSize >= 0 ? knownSize : -1;  // Unknown size (streaming), unless inherited
+         stream = body;
+     } else if (typeof body === 'string') {
+         const encoded = new TextEncoder().encode(body);
+diff --git a/src/js/polyfills/fetch/request.js b/src/js/polyfills/fetch/request.js
+index 3229870..a02b8d6 100644
+--- a/src/js/polyfills/fetch/request.js
++++ b/src/js/polyfills/fetch/request.js
+@@ -5,6 +5,8 @@ import { Headers } from './headers.js';
+ export class Request {
+     constructor(input, options = {}) {
+         let body = options.body;
++        // CLODE (fetch-request-body-size): the size of a body taken from another Request, which its stream no longer says
++        let inheritedSize = -1;
+ 
+         if (input instanceof Request) {
+             if (input.bodyUsed) {
+@@ -24,6 +26,7 @@ export class Request {
+             this.signal = input.signal;
+ 
+             if (!body && input.body !== null) {
++                inheritedSize = input.bodySize;
+                 body = takeBodyStream(input);
+             }
+         } else {
+@@ -54,7 +57,7 @@ export class Request {
+             throw new TypeError('ReadableStream body requires duplex: "half" option');
+         }
+ 
+-        initBody(this, body);
++        initBody(this, body, inheritedSize);
+ 
+         if (this.method === 'GET' || this.method === 'HEAD') {
+             if (options.cache === 'no-store' || options.cache === 'no-cache') {

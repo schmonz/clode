@@ -18,7 +18,7 @@ No open claim: this index is generated from the entries below it; each entry car
 
 - [Security](#security) — 4: 4 later
 - [Upstream: pin, carve, extract, drift](#upstream-pin-carve-extract-drift) — 4: 2 next, 2 later
-- [Engine: tjs, QuickJS-ng, txiki, patches, cosmo](#engine-tjs-quickjs-ng-txiki-patches-cosmo) — 11: 4 next, 7 later
+- [Engine: tjs, QuickJS-ng, txiki, patches, cosmo](#engine-tjs-quickjs-ng-txiki-patches-cosmo) — 12: 4 next, 8 later
 - [node-shim and bun-shim](#node-shim-and-bun-shim) — 17: 5 next, 12 later
 - [Tool fidelity: rg, Grep, Glob, Bash](#tool-fidelity-rg-grep-glob-bash) — 4: 1 next, 3 later
 - [Terminal UI](#terminal-ui) — 8: 3 next, 5 later
@@ -134,6 +134,12 @@ Measured: `grep -c differs test/fixtures/bc-le-baseline.json`: 3 (2026-12-13).
 Measured: test/fidelity/agentic-mcp-ws.test.cjs with its DEFERRED skip removed (a scratch copy), staged 2.1.283 darwin-arm64 under the suite's tjs: fails, "MCP server never got initialize ... seen=[]" (2026-11-18).
 
 ### Later
+
+#### Windows: a streamed request body to a server that answers before reading it fails "read failed" (2026-12-14)
+
+On Windows only, fetch(new Request(url, { method: 'POST', body: '{}' })) failed "Network request failed: read failed" (ci run 49426923331, windows suite job 152147378202). Darwin and Linux passed. The body had lost its size in fetch's Request re-wrap, so it went out chunked, written after the headers. The test's server answers at the headers and closes the connection. txiki-fetch-request-body-size.patch keeps the size, so that body now goes with a Content-Length, as node sends it. test/node-shim-fetch-input.test.cjs compares the framing with node's on every OS. A body that really is a stream (a caller's own ReadableStream with duplex: 'half') is still written after the headers. The working explanation is that a server which answers and closes early resets the connection under that body, and Windows reports the reset (WSAECONNRESET) where POSIX first returns the answer already received. That is inferred from the measured row, not confirmed.
+
+Unmeasured. The Windows rows of test/node-shim-fetch-input.test.cjs on the next CI run (the inherited-size fix), and a streamed-body POST to an answer-then-close server under node and under quaude on a Windows box (the residual case).
 
 #### quickjs-ng 0.17 made InternalError uncatchable: a string past 1 GB now ends quaude where node throws (2026-12-14)
 
