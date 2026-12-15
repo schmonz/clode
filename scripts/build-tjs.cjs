@@ -446,15 +446,23 @@ function copyCosmoOverlay(libuvDir, overlay = COSMO_LIBUV_OVERLAY) {
   return wrote.sort();
 }
 
+// Every patch is applied through here: its hunks are first held to scripts/patch-hunks.cjs (each must match where it
+// says, or in exactly one place), so a bump that moves a file cannot slide a hunk into another function's look-alike.
+const { assertHunksUnambiguous } = require('./patch-hunks.cjs');
+function gitApply(tree, patchFile) {
+  assertHunksUnambiguous(patchFile, tree);
+  run('git', ['-C', tree, 'apply', patchFile]);
+}
+
 function applyCosmoPatches(dir) {
   // The cosmo patches: engine/patches/cosmo/ (applied by this leg alone, after the families every leg applies).
   const cosmoPatches = path.join(repo, 'engine', 'patches', 'cosmo');
-  run('git', ['-C', path.join(dir, 'deps/libuv'), 'apply', path.join(cosmoPatches, 'libuv-cosmo.patch')]);
+  gitApply(path.join(dir, 'deps/libuv'), path.join(cosmoPatches, 'libuv-cosmo.patch'));
   console.log('patch libuv-cosmo.patch: applied (deps/libuv)');
   console.log(`cosmo libuv overlay: ${copyCosmoOverlay(path.join(dir, 'deps/libuv')).join(', ')} (deps/libuv)`);
-  run('git', ['-C', path.join(dir, 'deps/libwebsockets'), 'apply', path.join(cosmoPatches, 'libwebsockets-cosmo.patch')]);
+  gitApply(path.join(dir, 'deps/libwebsockets'), path.join(cosmoPatches, 'libwebsockets-cosmo.patch'));
   console.log('patch libwebsockets-cosmo.patch: applied (deps/libwebsockets)');
-  run('git', ['-C', dir, 'apply', path.join(cosmoPatches, 'libtjs-cosmo.patch')]);
+  gitApply(dir, path.join(cosmoPatches, 'libtjs-cosmo.patch'));
   console.log('patch libtjs-cosmo.patch: applied');
 }
 
@@ -500,7 +508,7 @@ function applyTxikiOwnPatches(dir) {
   let cm = fs.readFileSync(path.join(dir, 'CMakeLists.txt'), 'utf8');
   for (const c of plan) {
     for (const p of c.patches) {
-      run('git', ['-C', path.join(dir, c.dir), 'apply', path.join(dir, 'patches', p)]);
+      gitApply(path.join(dir, c.dir), path.join(dir, 'patches', p));
       console.log(`txiki patch ${p}: applied (${c.dir})`);
     }
     // the configure-time applier for this prefix goes: the tree already carries its patches
@@ -571,7 +579,7 @@ const { orderedPatches } = require('../engine/patch-order.cjs');
 // pristine, never reset in place).
 function applyPatches(dir, prefix) {
   for (const p of orderedPatches(prefix)) {
-    run('git', ['-C', dir, 'apply', path.join(patches, p)]);
+    gitApply(dir, path.join(patches, p));
     console.log(`patch ${p}: applied`);
   }
 }

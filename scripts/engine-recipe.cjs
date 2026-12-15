@@ -167,6 +167,9 @@ const FILES = [
   // hashed; moving the arithmetic out must not un-hash it. It is require-free and rarely
   // edited, so the cache-invalidation cost is small. The derived check named it.
   'libexec/version-compare.cjs',
+  // ADDED 2026-12-14. scripts/patch-hunks.cjs decides whether a patch may apply at all (a hunk that would be placed by
+  // git apply's nearest-match search among look-alikes is refused), so it gates which tree the engine is built from.
+  'scripts/patch-hunks.cjs',
   // The netbsd-sparc in-guest ENGINE bake recipe. It is engine source for that
   // leg in the most literal sense — it IS the compile — yet an edit to it moved
   // nothing, so the tjs cache happily restored an engine built by a DIFFERENT
