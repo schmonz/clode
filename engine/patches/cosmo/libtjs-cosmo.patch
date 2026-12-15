@@ -17,10 +17,10 @@ index 8c589b3..e30e580 100644
      TJS_CONST(AF_INET6),
      TJS_CONST(AF_UNSPEC),
 diff --git a/src/mod_posix-socket.c b/src/mod_posix-socket.c
-index f8575a9..0aa0eae 100644
+index fa89d30..79ea038 100644
 --- a/src/mod_posix-socket.c
 +++ b/src/mod_posix-socket.c
-@@ -667,7 +667,12 @@ static JSValue tjs_sock_sockaddr_inet(JSContext *ctx, JSValue this_val, int argc
+@@ -665,7 +665,12 @@ static JSValue tjs_sock_sockaddr_inet(JSContext *ctx, JSValue this_val, int argc
  
  // only the more common options are defined here
  /* clang-format off */
@@ -34,10 +34,10 @@ index f8575a9..0aa0eae 100644
      JS_PROT_INT_DEF(AF_INET6),
  
 diff --git a/src/utils.c b/src/utils.c
-index 6553d6b..f6ee168 100644
+index 0c73768..db9c99b 100644
 --- a/src/utils.c
 +++ b/src/utils.c
-@@ -273,112 +273,130 @@ void tjs_buf_ref_release(JSContext *ctx, TJSBufferRef *ref) {
+@@ -335,112 +335,130 @@ void tjs_buf_ref_release(JSContext *ctx, TJSBufferRef *ref) {
      ref->size = 0;
  }
  

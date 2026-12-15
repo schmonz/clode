@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index e67259b..88c4c87 100644
+index 796fbd4e..0c722ecf 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -324,6 +324,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "GNU")
+@@ -349,6 +349,21 @@ if(CMAKE_SYSTEM_NAME STREQUAL "GNU")
         src/unix/hurd.c)
  endif()
  
@@ -25,7 +25,7 @@ index e67259b..88c4c87 100644
    list(APPEND uv_defines _GNU_SOURCE _POSIX_C_SOURCE=200112)
    list(APPEND uv_libraries dl rt)
 diff --git a/include/uv/errno.h b/include/uv/errno.h
-index ac00778..bb9b546 100644
+index ac00778c..bb9b5460 100644
 --- a/include/uv/errno.h
 +++ b/include/uv/errno.h
 @@ -23,7 +23,11 @@
@@ -535,7 +535,7 @@ index ac00778..bb9b546 100644
  #else
  # define UV__ENOEXEC (-4022)
 diff --git a/include/uv/unix.h b/include/uv/unix.h
-index c6ba419..13c462f 100644
+index 4d5a9582..a9346f5c 100644
 --- a/include/uv/unix.h
 +++ b/include/uv/unix.h
 @@ -68,6 +68,8 @@
@@ -548,7 +548,7 @@ index c6ba419..13c462f 100644
  
  #ifndef NI_MAXHOST
 diff --git a/src/unix/thread.c b/src/unix/thread.c
-index 2f7572c..361e2c4 100644
+index 2f7572c7..361e2c4c 100644
 --- a/src/unix/thread.c
 +++ b/src/unix/thread.c
 @@ -832,7 +832,16 @@ void uv_cond_wait(uv_cond_t* cond, uv_mutex_t* mutex) {
@@ -582,51 +582,8 @@ index 2f7572c..361e2c4 100644
  #endif
  
  
-diff --git a/src/unix/udp.c b/src/unix/udp.c
-index 1ae906d..b4a5f29 100644
---- a/src/unix/udp.c
-+++ b/src/unix/udp.c
-@@ -849,6 +849,7 @@ static int uv__udp_set_membership6(uv_udp_t* handle,
-     !defined(__ANDROID__) &&                                        \
-     !defined(__DragonFly__) &&                                      \
-     !defined(__GNU__) &&                                            \
-+    !defined(__COSMOPOLITAN__) &&                                   \
-     !defined(QNX_IOPKT) &&                                          \
-     (!defined(__APPLE__) || defined(IP_ADD_SOURCE_MEMBERSHIP))
- static int uv__udp_set_source_membership4(uv_udp_t* handle,
-@@ -1062,6 +1063,7 @@ int uv_udp_set_source_membership(uv_udp_t* handle,
-     !defined(__ANDROID__) &&                                        \
-     !defined(__DragonFly__) &&                                      \
-     !defined(__GNU__) &&                                          \
-+    !defined(__COSMOPOLITAN__) &&                                   \
-     !defined(QNX_IOPKT) &&                                          \
-     (!defined(__APPLE__) || defined(IP_ADD_SOURCE_MEMBERSHIP))
-   int err;
-diff --git a/src/uv-common.h b/src/uv-common.h
-index 0348a4f..78e70ad 100644
---- a/src/uv-common.h
-+++ b/src/uv-common.h
-@@ -42,7 +42,17 @@
- # include <stdatomic.h>
- #endif
- 
--#if EDOM > 0
-+/* Cosmopolitan: errno macros are runtime symbols, not preprocessor constants.
-+ * `#if EDOM > 0` is false (so libuv would pick the non-negating UV__ERR), AND
-+ * the enum uses FIXED -40xx codes (uv/errno.h) while syscalls set the runtime
-+ * errno. Translate runtime errno -> the fixed UV_E* code (src/unix/cosmo.c) so
-+ * every error is a proper, named UV code (uv_err_name/strerror + node-shim
-+ * e.code all match). #undef first to override uv/errno.h's plain macro. */
-+#if defined(__COSMOPOLITAN__)
-+int uv__translate_sys_errno(int sys_errno);
-+# undef UV__ERR
-+# define UV__ERR(x) uv__translate_sys_errno(x)
-+#elif EDOM > 0
- # define UV__ERR(x) (-(x))
- #else
- # define UV__ERR(x) (x)
 diff --git a/src/unix/tty.c b/src/unix/tty.c
-index ae736793..f2165bb0 100644
+index 6c5bcc62..7742c9a5 100644
 --- a/src/unix/tty.c
 +++ b/src/unix/tty.c
 @@ -179,10 +179,19 @@ int uv_tty_init(uv_loop_t* loop, uv_tty_t* tty, int fd, int unused) {
@@ -649,3 +606,46 @@ index ae736793..f2165bb0 100644
  
      if (r < 0) {
        /* fallback to using blocking writes */
+diff --git a/src/unix/udp.c b/src/unix/udp.c
+index 2ffe068e..f9d8f31f 100644
+--- a/src/unix/udp.c
++++ b/src/unix/udp.c
+@@ -858,6 +858,7 @@ static int uv__udp_set_membership6(uv_udp_t* handle,
+     !defined(__ANDROID__) &&                                        \
+     !defined(__DragonFly__) &&                                      \
+     !defined(__GNU__) &&                                            \
++    !defined(__COSMOPOLITAN__) &&                                   \
+     !defined(QNX_IOPKT) &&                                          \
+     (!defined(__APPLE__) || defined(IP_ADD_SOURCE_MEMBERSHIP))
+ static int uv__udp_set_source_membership4(uv_udp_t* handle,
+@@ -1071,6 +1072,7 @@ int uv_udp_set_source_membership(uv_udp_t* handle,
+     !defined(__ANDROID__) &&                                        \
+     !defined(__DragonFly__) &&                                      \
+     !defined(__GNU__) &&                                          \
++    !defined(__COSMOPOLITAN__) &&                                   \
+     !defined(QNX_IOPKT) &&                                          \
+     (!defined(__APPLE__) || defined(IP_ADD_SOURCE_MEMBERSHIP))
+   int err;
+diff --git a/src/uv-common.h b/src/uv-common.h
+index 0c702bc9..ddfbada9 100644
+--- a/src/uv-common.h
++++ b/src/uv-common.h
+@@ -42,7 +42,17 @@
+ # include <stdatomic.h>
+ #endif
+ 
+-#if EDOM > 0
++/* Cosmopolitan: errno macros are runtime symbols, not preprocessor constants.
++ * `#if EDOM > 0` is false (so libuv would pick the non-negating UV__ERR), AND
++ * the enum uses FIXED -40xx codes (uv/errno.h) while syscalls set the runtime
++ * errno. Translate runtime errno -> the fixed UV_E* code (src/unix/cosmo.c) so
++ * every error is a proper, named UV code (uv_err_name/strerror + node-shim
++ * e.code all match). #undef first to override uv/errno.h's plain macro. */
++#if defined(__COSMOPOLITAN__)
++int uv__translate_sys_errno(int sys_errno);
++# undef UV__ERR
++# define UV__ERR(x) uv__translate_sys_errno(x)
++#elif EDOM > 0
+ # define UV__ERR(x) (-(x))
+ #else
+ # define UV__ERR(x) (x)

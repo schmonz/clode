@@ -1,11 +1,11 @@
 diff --git a/lib/misc/sha-1.c b/lib/misc/sha-1.c
-index 22989e4e..f9822d30 100644
+index 22989e4e8..f9822d30d 100644
 --- a/lib/misc/sha-1.c
 +++ b/lib/misc/sha-1.c
 @@ -54,6 +54,23 @@ struct sha1_ctxt {
  	unsigned char			count;
  };
-
+ 
 +/* Cosmopolitan defines BYTE_ORDER/LITTLE_ENDIAN/BIG_ENDIAN as aliases to
 + * __BYTE_ORDER/__LITTLE_ENDIAN/__BIG_ENDIAN, which it never actually defines.
 + * In #if arithmetic those undefined names are 0, so both "== LITTLE_ENDIAN"
