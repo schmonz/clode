@@ -1,0 +1,28 @@
+# TXIKI-BUILTIN-LOAD-ERROR (2026-12-14): tjs__load_builtin names the module and the bytecode reader's exception before
+# its assertion aborts. The netbsd-sparc leg (ci run 49448496119) printed only
+#   builtins.c:95:tjs__load_builtin: Assertion `(JS_IsException(obj)) == (0)' failed.
+# for "invalid atom index", a big-endian read of canonical-LE bytecode (quickjs-ng-canonical-le-bytecode.patch); now
+# the CI log names the builtin and the reason. Still aborts: an engine that cannot read its own stdlib is not usable.
+diff --git a/src/builtins.c b/src/builtins.c
+index f8cd375..d773986 100644
+--- a/src/builtins.c
++++ b/src/builtins.c
+@@ -92,6 +92,18 @@ JSModuleDef *tjs__load_builtin(JSContext *ctx, const char *name) {
+ 
+     JSValue obj = JS_ReadObject(ctx, item->data, item->data_size, JS_READ_OBJ_BYTECODE);
+ 
++    /* CLODE (builtin-load-error): name the module and what the bytecode reader threw before aborting. The bare
++     * assertion below was all a big-endian leg printed when no builtin could be read (ci run 49448496119). */
++    if (JS_IsException(obj)) {
++        JSValue exc = JS_GetException(ctx);
++        const char *msg = JS_ToCString(ctx, exc);
++        fprintf(stderr, "tjs: cannot read builtin module '%s' (%zu bytes of bytecode): %s\n",
++                name, (size_t) item->data_size, msg ? msg : "(the exception is not printable)");
++        if (msg) {
++            JS_FreeCString(ctx, msg);
++        }
++        JS_Throw(ctx, exc);
++    }
+     CHECK_EQ(JS_IsException(obj), 0);
+     CHECK_EQ(JS_VALUE_GET_TAG(obj), JS_TAG_MODULE);
+ 
