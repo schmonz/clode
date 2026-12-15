@@ -3069,6 +3069,36 @@ function fixupQjsX87FpcwLabelStmt(dir) {
   console.log('fixup qjs-x87-fpcw-label-stmt: applied');
 }
 
+// UV_EFTYPE as the reference's libuv numbers it. libuv 1.53 (a4d2bec8, "linux: fix value of UV_EFTYPE", #5328) gave
+// Linux a fixed EFTYPE of -134 (-136 sparc, -169 mips, -258 hppa: Linux 7.2 added the errno) where 1.52 said -4028
+// unless the libc headers define EFTYPE. The reference, node (pinned at .tool-versions' 26.15.0, whose libuv is
+// 1.52.1, and naude with it), still says -4028 on Linux, so node-shim's util.getSystemErrorMap(), which is read from
+// THIS engine's uv_err_name/uv_strerror (libexec/node-shim/internal/uv-errors.cjs), differed from node's on Linux only
+// (ci run 49426923331: ubuntu suite job 152147378072, alpine oracle job 152147377362; darwin defines EFTYPE, 79, and
+// Windows takes -4028, under both). This puts back 1.52.1's block verbatim, so both are built the same way: from the libc
+// headers, else -4028. test/node-shim-uv-errors.test.cjs holds the map to host node's on every OS; when the pinned
+// node's libuv reaches 1.53 that test goes red on Linux, and this fixup goes.
+function fixupLibuvEftypeAsNode(dir) {
+  const f = path.join(dir, 'deps/libuv/include/uv/errno.h');
+  const src = fs.readFileSync(f, 'utf8');
+  const as152 = '#if defined(EFTYPE) && !defined(_WIN32)\n# define UV__EFTYPE UV__ERR(EFTYPE)\n#else\n# define UV__EFTYPE (-4028)\n#endif\n';
+  const v153 = '/* Le sigh. Added in Linux 7.2. */\n#if defined(__linux__) && defined(__hppa__)\n# define UV__EFTYPE (-258)\n'
+    + '#elif defined(__linux__) && defined(__mips__)\n# define UV__EFTYPE (-169)\n#elif defined(__linux__) && defined(__sparc__)\n'
+    + '# define UV__EFTYPE (-136)\n#elif defined(__linux__)\n# define UV__EFTYPE (-134)\n#elif defined(EFTYPE) && !defined(_WIN32)\n'
+    + '# define UV__EFTYPE UV__ERR(EFTYPE)\n#else\n# define UV__EFTYPE (-4028)\n#endif\n';
+  if (src.includes(as152) && !src.includes(v153)) {
+    console.log('fixup libuv-eftype-as-node: libuv numbers UV_EFTYPE as node 26.15 (libuv 1.52.1) does already; drop the fixup');
+    return;
+  }
+  if (src.split(v153).length !== 2) {
+    throw new Error('fixup libuv-eftype-as-node: libuv 1.53\'s UV__EFTYPE block not found in deps/libuv/include/uv/errno.h '
+      + '(libuv moved under the pin): re-derive it against the pinned node\'s libuv (process.versions.uv)');
+  }
+  // 1.52.1's text exactly, no marker comment: engine/patches/cosmo/libuv-cosmo.patch's errno.h hunk has it as context
+  fs.writeFileSync(f, src.replace(v153, () => as152));
+  console.log('fixup libuv-eftype-as-node: applied (UV_EFTYPE from the libc headers, else -4028, as libuv 1.52.1)');
+}
+
 function fixupLibuvRiscvCpuRelax(dir) {
   // libuv's uv__cpu_relax spin-loop hint hand-encodes the RISC-V PAUSE
   // (Zihintpause) as `.insn 0x0100000f`. The netbsd-10 riscv assembler predates
@@ -3831,6 +3861,7 @@ if (buildOnly) {
   fixupQjsHrtimeOldDarwin(tjsDir);
   fixupQjsX87FpcwI386Darwin(tjsDir);
   fixupQjsX87FpcwLabelStmt(tjsDir);     // netbsd-i386: label + declaration
+  fixupLibuvEftypeAsNode(tjsDir);       // UV_EFTYPE numbered as the pinned node's libuv 1.52.1 does (Linux: -4028)
   fixupLibuvRiscvCpuRelax(tjsDir);      // netbsd-riscv64: .insn -> .word
   fixupLibuvUnsetenvOldDarwin(tjsDir);
   fixupLibuvNprocsOldDarwin(tjsDir);
