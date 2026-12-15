@@ -458,6 +458,73 @@ function applyCosmoPatches(dir) {
   console.log('patch libtjs-cosmo.patch: applied');
 }
 
+// txiki.js's OWN dependency patches (its patches/: mbedtls-*.patch for deps/mbedtls, lws-*.patch for
+// deps/libwebsockets), applied by US, in the source phase, instead of by txiki's CMakeLists at configure time.
+//
+// WHY. From v26.11.0 txiki's CMakeLists applies them itself (tjs_apply_patches: `git -C deps/<x> apply --check`, then
+// `--reverse --check`, at cmake configure). A VM leg builds its source tree on the runner and rsyncs it into the guest,
+// where deps/* are not git repositories, so `git -C deps/mbedtls apply --check` asks about the ENCLOSING tree, both
+// checks fail, and configure dies "Patch neither applies nor is already applied: mbedtls-quic.patch" (CI run
+// 49426923331: midnightbsd job 152141828221, netbsd-sparc job 152141828346). Two appliers also meant the source tree
+// the source phase hands over was not the tree that was compiled.
+//
+// BY CONSTRUCTION. Which patches go where is read from txiki's own tjs_apply_patches(...) calls (the same calls this
+// then removes), so a prefix txiki adds is applied here, not lost; a patches/*.patch that no call claims is refused.
+// Order: txiki's (each call's prefix, sorted names, calls in file order), and AFTER every patch and fixup of ours and
+// the cosmo leg's, which is where configure time put them, so the patched tree is byte-identical to the one the darwin
+// build compiled before this moved (measured 2026-12-14: 14302 files hashed, the same sha256 for all but CMakeLists.txt,
+// whose two calls this comments out).
+// Their content is pinned with the checkout (engine/PINS.md's sha, and resetCheckoutToPristine), so the engine recipe
+// already covers them.
+const TXIKI_APPLY_PATCHES_CALL = /^tjs_apply_patches\("\$\{CMAKE_CURRENT_SOURCE_DIR\}\/([^"]+)" "([^"]+)"\)[ \t]*$/gm;
+function txikiOwnPatchPlan(dir) {
+  const cm = fs.readFileSync(path.join(dir, 'CMakeLists.txt'), 'utf8');
+  const calls = [...cm.matchAll(TXIKI_APPLY_PATCHES_CALL)].map((m) => ({ line: m[0], dir: m[1], prefix: m[2] }));
+  const all = fs.existsSync(path.join(dir, 'patches'))
+    ? fs.readdirSync(path.join(dir, 'patches')).filter((n) => n.endsWith('.patch') && !n.startsWith('._')) : [];
+  const plan = calls.map((c) => ({ ...c, patches: all.filter((n) => n.startsWith(c.prefix)).sort() }));
+  const claimed = new Set(plan.flatMap((c) => c.patches));
+  const orphans = all.filter((n) => !claimed.has(n));
+  if (orphans.length) {
+    throw new Error(`txiki patches: ${orphans.join(', ')} in txiki.js/patches/ named by no tjs_apply_patches(...) call in its `
+      + 'CMakeLists.txt; re-derive applyTxikiOwnPatches for this pin');
+  }
+  return plan;
+}
+function applyTxikiOwnPatches(dir) {
+  const plan = txikiOwnPatchPlan(dir);
+  if (!plan.length) {
+    console.log('txiki patches: txiki.js applies none of its own (no tjs_apply_patches call)');
+    return;
+  }
+  let cm = fs.readFileSync(path.join(dir, 'CMakeLists.txt'), 'utf8');
+  for (const c of plan) {
+    for (const p of c.patches) {
+      run('git', ['-C', path.join(dir, c.dir), 'apply', path.join(dir, 'patches', p)]);
+      console.log(`txiki patch ${p}: applied (${c.dir})`);
+    }
+    // the configure-time applier for this prefix goes: the tree already carries its patches
+    cm = cm.split(c.line).join(`# clode: ${c.line} -- applied in the source phase by scripts/build-tjs.cjs `
+      + '(applyTxikiOwnPatches): a guest\'s deps/* are not git repositories');
+  }
+  fs.writeFileSync(path.join(dir, 'CMakeLists.txt'), cm);
+  console.log(`fixup txiki-configure-patches: removed ${plan.length} tjs_apply_patches call(s)`);
+  assertNoConfigureTimePatching(dir);
+}
+// THE GUARD: a configure step that patches the tree is refused at the source phase, on every leg, darwin included,
+// so the next one is a red local build and not a red VM guest.
+function assertNoConfigureTimePatching(dir) {
+  // the applier's own definition may stay (nothing calls it); a call, or a `git apply` anywhere else, may not
+  const cm = fs.readFileSync(path.join(dir, 'CMakeLists.txt'), 'utf8')
+    .replace(/^function\(tjs_apply_patches[\s\S]*?^endfunction\(\)/m, '');
+  const live = cm.split('\n').filter((l) => !/^\s*#/.test(l)
+    && (/^\s*tjs_apply_patches\s*\(/.test(l) || /\b(GIT_EXECUTABLE|git)\b.*\sapply\b/.test(l)));
+  if (live.length) {
+    throw new Error(`txiki.js's CMakeLists.txt still patches the tree at configure time:\n  ${live.join('\n  ')}\n`
+      + 'every patch is applied in the source phase (applyTxikiOwnPatches), since a VM guest\'s deps/* are not git repositories');
+  }
+}
+
 // Is this a real checkout, or the husk of a reaped one? A directory can survive
 // while its contents do not — measured on macOS, where a /var/folders vendor tree
 // came back with directories intact but CMakeLists.txt and .git GONE. An
@@ -3798,6 +3865,8 @@ if (buildOnly) {
   // tree (their libuv udp.c context includes the SSM guard fixupLibuvUdpSsmOld-
   // Darwin adds), so they must go on top of every source fixup, not before them.
   if (cosmoTarget) applyCosmoPatches(tjsDir);
+  // txiki.js's own dependency patches, last: where its configure step used to apply them.
+  applyTxikiOwnPatches(tjsDir);
 }
 
 // ---- big-endian bundle regen, part 1: esbuild the plain-JS intermediates ----
