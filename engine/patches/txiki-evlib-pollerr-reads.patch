@@ -6,20 +6,26 @@
 # Measured on Linux (ubuntu 26.04, 6 cores, 12 clients + 6 busy loops): 197/720 processes failed under this engine and
 # 302/720 under txiki.js v26.6.0, 0/720 for node's client; with this patch 0/720 (ci run 49467588157,
 # test/node-shim-fetch-input.test.cjs). test/engine-fetch-reset-after-answer.test.cjs holds the case deterministically on Linux (red 5/5 without this patch); darwin's kqueue reports the reset as EOF with the answer readable.
+# The pending count is FIONREAD's, never recv(MSG_PEEK)'s: on Linux a refused connect() is the same POLLERR, and a peek
+# takes the socket's pending error, so lws's SO_ERROR check read 0 and a refused ::1 never went on to 127.0.0.1 (ci run
+# 49499262750; strace: recvfrom(MSG_PEEK) = -1 ECONNREFUSED, then getsockopt(SO_ERROR) = 0).
 diff --git a/src/lws-evlib.c b/src/lws-evlib.c
-index 8a7264b..bb76215 100644
+index 8a7264b..a022dc5 100644
 --- a/src/lws-evlib.c
 +++ b/src/lws-evlib.c
-@@ -82,6 +82,8 @@
+@@ -82,7 +82,11 @@
  
  #include <string.h>
  #ifndef _WIN32
-+#include <errno.h>
-+#include <sys/socket.h>
++#include <sys/ioctl.h>
  #include <unistd.h>
++#if defined(__sun)
++#include <sys/filio.h>
++#endif
  #endif
  
-@@ -109,6 +111,7 @@ typedef struct {
+ #if LWS_MAX_SMP > 1
+@@ -109,6 +113,7 @@ typedef struct {
      uv_poll_t poll;
      lws_sockfd_type fd;
      int events;        /* UV_READABLE | UV_WRITABLE currently subscribed */
@@ -27,7 +33,7 @@ index 8a7264b..bb76215 100644
      bool close_fd;     /* close fd once the uv handle is closed */
      UT_hash_handle hh; /* in TJSEvlibPt watchers, keyed by key */
  } TJSEvlibWatcher;
-@@ -171,6 +174,29 @@ static void tjs__evlib_watcher_close_cb(uv_handle_t *handle) {
+@@ -171,6 +176,33 @@ static void tjs__evlib_watcher_close_cb(uv_handle_t *handle) {
      tjs__free(watcher);
  }
  
@@ -37,27 +43,31 @@ index 8a7264b..bb76215 100644
 + * node's client reads it. So while bytes are queued, lws is offered the read (POLLIN beside POLLHUP, as poll(2) would
 + * report it) and the handle is polled again, up to TJS_EVLIB_MAX_ERR_READS times, so lws reads to the end of what was
 + * sent; with nothing queued it is told POLLHUP alone, as before, and closes. Bounded because lws does not read in every
-+ * state (a request whose body is still being sent), and a socket in error reports POLLERR on every poll. */
++ * state (a request whose body is still being sent), and a socket in error reports POLLERR on every poll.
++ * The count is FIONREAD's, which leaves the socket's pending error where it is. A recv(MSG_PEEK) here would CONSUME it:
++ * on Linux a refused connect() is this same POLLERR, and lws then asks SO_ERROR whether the connect failed; with the
++ * error taken it read 0, so a refused ::1 was not a failed connect and the next address (127.0.0.1) was never tried
++ * (ci run 49499262750: connect-family, connect-family-pooled, the proxy rows). Bytes can be queued only on a connection
++ * that was established, so a connect that failed always gets POLLHUP alone, as before. Without FIONREAD: as before. */
 +#define TJS_EVLIB_MAX_ERR_READS 1024
 +
 +static bool tjs__evlib_readable_pending(lws_sockfd_type fd) {
-+#ifdef _WIN32
++#if defined(_WIN32)
 +    u_long n = 0;
 +    return ioctlsocket(fd, FIONREAD, &n) == 0 && n > 0;
++#elif defined(FIONREAD)
++    int n = 0;
++    return ioctl(fd, FIONREAD, &n) == 0 && n > 0;
 +#else
-+    char c;
-+    ssize_t r;
-+    do {
-+        r = recv(fd, &c, 1, MSG_PEEK);
-+    } while (r < 0 && errno == EINTR);
-+    return r > 0;
++    (void) fd;
++    return false;
 +#endif
 +}
 +
  static void tjs__evlib_poll_cb(uv_poll_t *handle, int status, int events) {
      TJSEvlibWatcher *watcher = handle->data;
      CHECK_NOT_NULL(watcher);
-@@ -186,6 +212,20 @@ static void tjs__evlib_poll_cb(uv_poll_t *handle, int status, int events) {
+@@ -186,6 +218,20 @@ static void tjs__evlib_poll_cb(uv_poll_t *handle, int status, int events) {
          }
          pfd.events = LWS_POLLHUP;
          pfd.revents = LWS_POLLHUP;
@@ -78,7 +88,7 @@ index 8a7264b..bb76215 100644
      } else {
          if (events & UV_READABLE) {
              pfd.events |= LWS_POLLIN;
-@@ -294,6 +334,7 @@ static TJSEvlibWatcher *tjs__evlib_watcher_create(TJSEvlibPt *evpt,
+@@ -294,6 +340,7 @@ static TJSEvlibWatcher *tjs__evlib_watcher_create(TJSEvlibPt *evpt,
      watcher->key.pidx = pidx;
      watcher->fd = fd;
      watcher->events = 0;
