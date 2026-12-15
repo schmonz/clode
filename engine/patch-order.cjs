@@ -50,6 +50,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-fetch-url-input.patch',               // fetch() accepts a URL object (and a Request), not just a string — .href before .url; MCP-over-HTTP built a URL and died in "Invalid URL" (fetch.js; after fetch-abort-reason, same file)
   'txiki-fetch-request-body-size.patch',     // a Request built from a Request keeps its body's known size, so fetch(new Request(url, { body })) sends Content-Length as node does, not a chunked stream (request.js/body.js only; order-independent)
   'txiki-builtin-load-error.patch',          // a builtin module whose bytecode does not read says which module and what the reader threw before it aborts (builtins.c only; order-independent)
+  'txiki-evlib-pollerr-reads.patch',        // a socket in error still delivers the answer queued on it (lws-evlib.c only; order-independent)
   'txiki-timer-update-time.patch',            // uv_update_time() before arming, so a timer armed during initial sync execution is not EARLY by however long the script already ran (timers.c; disjoint hunk from timer-unref's, but keep it after)
   'txiki-timer-ref-global.patch',             // globalThis.__tjs_timer_setref(id, ref): timer-unref's id-keyed uv_ref/uv_unref where the node-shim can reach it, so an unref'd timer still FIRES while the loop is alive (node-shim loader.cjs, TIMER-UNREF-STILL-FIRES). timers.c's init function, beside timer-unref's table: after timer-unref
   'txiki-ws-close-frame.patch',
