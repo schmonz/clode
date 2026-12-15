@@ -135,11 +135,13 @@ Measured: test/fidelity/agentic-mcp-ws.test.cjs with its DEFERRED skip removed (
 
 ### Later
 
-#### Windows: a streamed request body to a server that answers before reading it fails "read failed" (2026-12-14)
+#### A streamed request body to a server that answers before reading it fails: Windows "read failed", Linux "Network request failed" (2026-12-14)
 
 On Windows only, fetch(new Request(url, { method: 'POST', body: '{}' })) failed "Network request failed: read failed" (ci run 49426923331, windows suite job 152147378202). Darwin and Linux passed. The body had lost its size in fetch's Request re-wrap, so it went out chunked, written after the headers. The test's server answers at the headers and closes the connection. txiki-fetch-request-body-size.patch keeps the size, so that body now goes with a Content-Length, as node sends it. test/node-shim-fetch-input.test.cjs compares the framing with node's on every OS. A body that really is a stream (a caller's own ReadableStream with duplex: 'half') is still written after the headers. The working explanation is that a server which answers and closes early resets the connection under that body, and Windows reports the reset (WSAECONNRESET) where POSIX first returns the answer already received. That is inferred from the measured row, not confirmed.
 
-Unmeasured. The Windows rows of test/node-shim-fetch-input.test.cjs on the next CI run (the inherited-size fix), and a streamed-body POST to an answer-then-close server under node and under quaude on a Windows box (the residual case).
+Measured on Linux (2026-12-15, ubuntu 26.04 container): a POST whose ReadableStream body sends its first chunk 300 ms late, to a raw server that answers at the headers and closes, gets node's 200 and the engine's "Network request failed", every time, on this engine and on txiki.js v26.6.0; darwin gets 200. lws does not read the answer while the request body is still pending (client-http.c, LRS_ISSUE_HTTP_BODY breaks on POLLIN), so the answer waits unread, the late chunk meets the closed socket, and the reset ends the request. While it waits, the loop spins: each poll reports POLLIN that nothing reads (about 840,000 services in those 300 ms; user+sys CPU about equal to the wall time). txiki-evlib-pollerr-reads.patch reads an answer queued on a reset socket once lws is waiting for it; it cannot here, because lws is not. node reads the answer while it still sends the body.
+
+Unmeasured. The Windows rows of test/node-shim-fetch-input.test.cjs on the next CI run (the inherited-size fix); the streamed-body case on a Windows box; what reading the answer during LRS_ISSUE_HTTP_BODY would take in lws without breaking a server that answers early and still reads the body (a duplex stream).
 
 #### quickjs-ng 0.17 made InternalError uncatchable: a string past 1 GB now ends quaude where node throws (2026-12-14)
 
@@ -162,6 +164,8 @@ Measured: string-width 9.0.0 loads under the loader on the engine with engine/pa
 #### Under heavy CPU load quaude's startup still holds its loop past axios's 5 s timers; naude's does not (2026-11-24)
 
 The env-read cost (txiki-getenv-global.patch) and QuickJS's quadratic module resolution (quickjs-ng-module-name-index.patch) are fixed. What remains is interpreter cost: at 32 competing `yes` processes quaude's longest synchronous post-boot stretch (4.0-5.6 s) can outlast a 5 s wall-clock budget naude's does not (naude 1.3 s), giving `[Bootstrap] fetch failed: timeout of 5000ms exceeded`. Hot spots left: parsing/compiling the carve's 3,574 modules, libc getenv's linear scan (~18% of a post-boot slice), regexp backtracking. The same starvation was seen 2026-12-13 (suite p143: tools-local's interactive turn missed its 240 s bound at load 54-61; test/tool-driver.cjs now names the host's load in that refusal).
+
+Seen again 2026-12-15 on engine-2611 (ci run 49467588157, node-shim-oracle-darwin: the agentic Bash turn took 76 s where it takes 15 s on this Mac, and its --debug log carried the 5 s bootstrap and 10 s fast-mode timeouts against the test's in-process mock). Not the engine bump: txiki.js v26.6.0 logs the same line under a loaded local suite (suite-wtmain, suite-p151), and requests on this Mac cost the same on both engines: 300 sequential local GETs 0.23-0.36 ms each on both; cold HTTPS to api.anthropic.com/api/hello median 69 ms (v26.6.0) vs 84 ms (v26.11.0); four sequential 70 vs 82 ms; six hosts at once 129 vs 140 ms total; the loop held at most 18 vs 17 ms meanwhile (8 runs each).
 
 Unmeasured. Whether the module-resolution fix removes the timeouts at 32 `yes` (6 runs timed out in neither engine, in a different harness); whether native's Datadog flush is attempted on the same turn; how much of the remaining gap the module and getenv hot spots account for after boot. Profile on the slowest target first.
 
