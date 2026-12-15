@@ -14,6 +14,11 @@ require('./suite-home.cjs').applySuiteHome();
 // the connection at once, while the client holds its loop busy, so the answer and the reset are both queued when the
 // client next polls. On Linux (epoll) that reproduced the failure 5 of 5; darwin's kqueue reports the reset as EOF
 // with the data readable, so there the row holds the behaviour but could not have failed. Both a GET and a POST.
+//
+// THE REFERENCE IS NODE ON THIS OS, not a fixed 200. Windows discards what was queued when the reset arrives: there
+// node's own fetch throws "fetch failed" for both (ci run 49499262750, windows), and the engine throws "Network request
+// failed: read failed". So the rows compare outcomes (the status and body, or THREW), and the messages ride the
+// assertion; on Linux and darwin node answers 200, so an engine that loses the answer there is red.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -74,13 +79,19 @@ async function drive(t, runtime) {
   return JSON.parse(stdout.trim().split('\n').pop());
 }
 
-const EXPECTED = { get: `200:${ANSWER}`, post: `200:${ANSWER}` };
+// an outcome: the answer as received, or THREW (each runtime words its error its own way)
+const outcome = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.startsWith('THREW:') ? 'THREW' : v]));
+const ANSWERED = { get: `200:${ANSWER}`, post: `200:${ANSWER}` };
 
-test('node\'s fetch (the oracle) delivers an answer whose connection was reset after it', async (t) => {
-  assert.deepStrictEqual(await drive(t, 'node'), EXPECTED);
+test('node\'s fetch (the oracle) answers both rows the same way: the answer, or (Windows) a throw', async (t) => {
+  const node = outcome(await drive(t, 'node'));
+  assert.ok([JSON.stringify(ANSWERED), JSON.stringify({ get: 'THREW', post: 'THREW' })].includes(JSON.stringify(node)),
+    `node answered neither way: ${JSON.stringify(node)}`);
 });
 
-test('the engine\'s fetch delivers an answer whose connection was reset after it, as node\'s does', async (t) => {
+test('the engine\'s fetch answers a connection reset after its answer as node\'s does on this OS', async (t) => {
   if (helper.skipUnlessTjs(t)) return;
-  assert.deepStrictEqual(await drive(t, 'tjs'), EXPECTED);
+  const node = await drive(t, 'node');
+  const engine = await drive(t, 'tjs');
+  assert.deepStrictEqual(outcome(engine), outcome(node), `node: ${JSON.stringify(node)}; engine: ${JSON.stringify(engine)}`);
 });
