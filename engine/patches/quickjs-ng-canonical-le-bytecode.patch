@@ -1,4 +1,11 @@
+# REBASED 2026-12-14 onto quickjs-ng v0.17.0-33 (txiki.js v26.11.0): the reader's operand swap (JS_ReadFunctionBytecode)
+# is a pure insertion whose 3-line context is identical to JS_WriteFunctionBytecode's loop, and against the moved
+# quickjs.c `git apply` placed it 57 lines up, in the WRITER (every other hunk landed ~877 lines down). Little-endian
+# hosts never run that code, so only big-endian builds broke: no builtin could be read ("invalid atom index"; the
+# netbsd-sparc leg's tjs__load_builtin assert, ci run 49448496119). Regenerated at exact line numbers; the build's
+# ambiguous-hunk guard (scripts/patch-hunks.cjs) refuses a hunk that would land somewhere its context also matches.
 diff --git a/quickjs.c b/quickjs.c
+index 8cbc85e..9138271 100644
 --- a/quickjs.c
 +++ b/quickjs.c
 @@ -42,6 +42,12 @@
@@ -14,7 +21,7 @@ diff --git a/quickjs.c b/quickjs.c
  #include "cutils.h"
  #include "list.h"
  #include "quickjs.h"
-@@ -1302,6 +1308,8 @@
+@@ -1382,6 +1388,8 @@ static JSValue JS_ToPropertyKeyInternal(JSContext *ctx, JSValueConst val,
  static JSValue js_new_string8_len(JSContext *ctx, const char *buf, int len);
  static JSValue js_compile_regexp(JSContext *ctx, JSValueConst pattern,
                                   JSValueConst flags);
@@ -23,7 +30,7 @@ diff --git a/quickjs.c b/quickjs.c
  static JSValue js_regexp_constructor_internal(JSContext *ctx, JSValueConst ctor,
                                                JSValue pattern, JSValue bc);
  static void gc_decref(JSRuntime *rt);
-@@ -18316,6 +18324,15 @@
+@@ -18793,6 +18801,15 @@ static JSValue JS_CallInternal(JSContext *caller_ctx, JSValueConst func_obj,
  
          CASE(OP_regexp):
              {
@@ -39,11 +46,10 @@ diff --git a/quickjs.c b/quickjs.c
                  sp[-2] = js_regexp_constructor_internal(ctx, JS_UNDEFINED,
                                                          sp[-2], sp[-1]);
                  sp--;
-@@ -37745,6 +37762,60 @@
-     return bc_tag_str[tag];
+@@ -38623,6 +38640,60 @@ static const char *bc_tag_name(uint8_t tag)
  }
  #endif
-+
+ 
 +/* Serialized bytecode is canonically LITTLE-ENDIAN: the format the in-tree
 +   precompiled bundles and every little-endian host already produce. Writers
 +   on big-endian hosts convert on emit; readers on big-endian hosts convert
@@ -97,10 +103,11 @@ diff --git a/quickjs.c b/quickjs.c
 +        break;
 +    }
 +}
- 
++
  static void bc_put_u8(BCWriterState *s, uint8_t v)
  {
-@@ -37753,16 +37824,22 @@
+     dbuf_putc(&s->dbuf, v);
+@@ -38630,16 +38701,22 @@ static void bc_put_u8(BCWriterState *s, uint8_t v)
  
  static void bc_put_u16(BCWriterState *s, uint16_t v)
  {
@@ -123,7 +130,7 @@ diff --git a/quickjs.c b/quickjs.c
      dbuf_put(&s->dbuf, (uint8_t *)&v, sizeof(v));
  }
  
-@@ -37844,7 +37921,12 @@
+@@ -38721,7 +38798,12 @@ static uint32_t bc_csum(const uint8_t *p, size_t n)
  
      h = 0;
      for (i = 0; i+4 < n; i += 4) {
@@ -137,7 +144,7 @@ diff --git a/quickjs.c b/quickjs.c
          h *= 0x9e370001;
      }
      a = b = c = 0;
-@@ -37895,6 +37977,10 @@
+@@ -38772,6 +38854,10 @@ static int JS_WriteFunctionBytecode(BCWriterState *s,
          default:
              break;
          }
@@ -148,7 +155,7 @@ diff --git a/quickjs.c b/quickjs.c
          pos += len;
      }
  
-@@ -38196,6 +38282,12 @@
+@@ -39073,6 +39159,12 @@ static int JS_WriteTypedArray(BCWriterState *s, JSValueConst obj)
      JSObject *p = JS_VALUE_GET_OBJ(obj);
      JSTypedArray *ta = p->u.typed_array;
  
@@ -161,7 +168,7 @@ diff --git a/quickjs.c b/quickjs.c
      bc_put_u8(s, BC_TAG_TYPED_ARRAY);
      bc_put_u8(s, p->class_id - JS_CLASS_UINT8C_ARRAY);
      bc_put_leb128(s, p->u.array.count);
-@@ -38501,6 +38593,10 @@
+@@ -39380,6 +39472,10 @@ uint8_t *JS_WriteObject2(JSContext *ctx, size_t *psize, JSValueConst obj,
      // don't include version and checksum fields in checksum
      d = &s->dbuf;
      h = bc_csum(&d->buf[5], d->size - 5);
@@ -172,7 +179,7 @@ diff --git a/quickjs.c b/quickjs.c
      put_u32(&d->buf[1], h);
      return d->buf;
   fail:
-@@ -38609,6 +38705,8 @@
+@@ -39488,6 +39584,8 @@ static int bc_get_u16(BCReaderState *s, uint16_t *pval)
          return bc_read_error_end(s);
      }
      v = get_u16(s->ptr);
@@ -181,7 +188,7 @@ diff --git a/quickjs.c b/quickjs.c
      *pval = v;
      s->ptr += 2;
      return 0;
-@@ -38622,6 +38720,8 @@
+@@ -39501,6 +39599,8 @@ static __maybe_unused int bc_get_u32(BCReaderState *s, uint32_t *pval)
          return bc_read_error_end(s);
      }
      v = get_u32(s->ptr);
@@ -190,7 +197,7 @@ diff --git a/quickjs.c b/quickjs.c
      *pval = v;
      s->ptr += 4;
      return 0;
-@@ -38635,6 +38735,8 @@
+@@ -39514,6 +39614,8 @@ static int bc_get_u64(BCReaderState *s, uint64_t *pval)
          return bc_read_error_end(s);
      }
      v = get_u64(s->ptr);
@@ -199,7 +206,7 @@ diff --git a/quickjs.c b/quickjs.c
      *pval = v;
      s->ptr += 8;
      return 0;
-@@ -38751,8 +38853,14 @@
+@@ -39630,8 +39732,14 @@ static JSString *JS_ReadString(BCReaderState *s)
      }
      memcpy(str8(p), s->ptr, size);
      s->ptr += size;
@@ -215,7 +222,7 @@ diff --git a/quickjs.c b/quickjs.c
  #ifdef ENABLE_DUMPS // JS_DUMP_READ_OBJECT
      if (check_dump_flag(s->ctx->rt, JS_DUMP_READ_OBJECT)) {
          bc_read_trace(s, "%s", ""); // hex dump and indentation
-@@ -38789,6 +38897,10 @@
+@@ -39668,6 +39776,10 @@ static int JS_ReadFunctionBytecode(BCReaderState *s, JSFunctionBytecode *b,
      while (pos < bc_len) {
          op = bc_buf[pos];
          len = short_opcode_info(op).size;
@@ -226,7 +233,7 @@ diff --git a/quickjs.c b/quickjs.c
          switch(short_opcode_info(op).fmt) {
          case OP_FMT_atom:
          case OP_FMT_atom_u8:
-@@ -39351,6 +39463,11 @@
+@@ -40227,6 +40339,11 @@ static JSValue JS_ReadTypedArray(BCReaderState *s)
          return JS_EXCEPTION;
      if (array_tag >= JS_TYPED_ARRAY_COUNT)
          return JS_ThrowTypeError(ctx, "invalid typed array");
@@ -238,12 +245,10 @@ diff --git a/quickjs.c b/quickjs.c
      if (bc_get_leb128(s, &len))
          return JS_EXCEPTION;
      if (bc_get_leb128(s, &offset))
-@@ -39466,6 +39583,75 @@
-  fail:
-     JS_FreeValue(ctx, obj);
+@@ -40344,6 +40461,75 @@ static JSValue JS_ReadSharedArrayBuffer(BCReaderState *s)
      return JS_EXCEPTION;
-+}
-+
+ }
+ 
 +/* canonical-LE: the compiled regexp is libregexp's OWN bytecode format,
 +   embedded (in a function cpool via OP_regexp, or as a serialized JSRegExp)
 +   as an opaque 8-bit byte string copied verbatim by JS_WriteString. Its
@@ -311,15 +316,15 @@ diff --git a/quickjs.c b/quickjs.c
 +    new_bc->kind = JS_STRING_KIND_INDIRECT;
 +    new_bc->len = re_bytecode_len;
 +    return bc_val;
- }
- 
- static JSValue JS_ReadRegExp(BCReaderState *s)
-@@ -39488,6 +39674,18 @@
-         js_free_string(ctx->rt, pattern);
-         js_free_string(ctx->rt, bc);
-         return JS_ThrowInternalError(ctx, "bad regexp bytecode");
-+    }
++}
 +
+ static JSValue JS_ReadRegExp(BCReaderState *s)
+ {
+     JSContext *ctx = s->ctx;
+@@ -40367,6 +40553,18 @@ static JSValue JS_ReadRegExp(BCReaderState *s)
+         return JS_ThrowInternalError(ctx, "bad regexp bytecode");
+     }
+ 
 +    if (is_be()) {
 +        /* canonical-LE: recompile from the pattern (see js_re_recompile_le). */
 +        JSValue nbc = js_re_recompile_le(ctx, JS_MKPTR(JS_TAG_STRING, pattern),
@@ -330,6 +335,8 @@ diff --git a/quickjs.c b/quickjs.c
 +            return JS_EXCEPTION;
 +        }
 +        bc = JS_VALUE_GET_STRING(nbc);
-     }
- 
++    }
++
      return js_regexp_constructor_internal(ctx, JS_UNDEFINED,
+                                           JS_MKPTR(JS_TAG_STRING, pattern),
+                                           JS_MKPTR(JS_TAG_STRING, bc));
