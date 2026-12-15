@@ -469,7 +469,7 @@ function applyCosmoPatches(dir) {
 // the source phase hands over was not the tree that was compiled.
 //
 // BY CONSTRUCTION. Which patches go where is read from txiki's own tjs_apply_patches(...) calls (the same calls this
-// then removes), so a prefix txiki adds is applied here, not lost; a patches/*.patch that no call claims is refused.
+// then removes), so a prefix txiki adds is applied here, not lost; a txiki.js/patches/ file that no call claims is refused.
 // Order: txiki's (each call's prefix, sorted names, calls in file order), and AFTER every patch and fixup of ours and
 // the cosmo leg's, which is where configure time put them, so the patched tree is byte-identical to the one the darwin
 // build compiled before this moved (measured 2026-12-14: 14302 files hashed, the same sha256 for all but CMakeLists.txt,
