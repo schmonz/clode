@@ -56,13 +56,5 @@ test('the parser reads a hunk\'s stated line and its preimage (context and remov
   assert.deepStrictEqual(f.hunks.map((h) => [h.oldStart, h.pre]), [[7, ['a', 'b', 'c']]]);
 });
 
-test('canonical-LE: the operand swap is inserted once into the writer and once into the reader, each named by its hunk', () => {
-  const text = fs.readFileSync(path.join(__dirname, '..', 'engine', 'patches', 'quickjs-ng-canonical-le-bytecode.patch'), 'utf8');
-  // per hunk: the function git names in its header, and how many swap CALLS it adds (the definition is not a call)
-  const calls = text.split(/^(?=@@ )/m).slice(1).map((h) => [
-    (/^@@ [^@]* @@ (?:static )?\w[\w\s*]*?(\w+)\(/.exec(h) || [])[1],
-    (h.match(/^\+\s+bc_bswap_op_operands\(bc_buf, pos,/gm) || []).length,
-  ]).filter(([, n]) => n);
-  assert.deepStrictEqual(calls, [['JS_WriteFunctionBytecode', 1], ['JS_ReadFunctionBytecode', 1]],
-    'the reader\'s swap must sit in JS_ReadFunctionBytecode; in the writer it is dead on LE and fatal on BE (ci run 49448496119)');
-});
+// The real patch's placement (one swap in the writer, one in the reader) is held by
+// test/build-gates/patch-hunks-gates.test.cjs, a registered guard with a control.
