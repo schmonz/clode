@@ -25,7 +25,7 @@
 
 const fs = require('node:fs');
 
-const COSMOCC_VERSION = '4.0.2';
+const COSMOCC_VERSION = '5.1.0';
 const COSMOCC_SHA256 = '85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44';
 const COSMOCC_ZIP = `cosmocc-${COSMOCC_VERSION}.zip`;
 const COSMOCC_MIRRORS = Object.freeze([
