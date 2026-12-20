@@ -9,7 +9,7 @@
 // linked as upstream's is: dynamic, PT_INTERP /lib/ld-musl-x86_64.so.1, NEEDED libc.musl-x86_64.so.1 (linked against
 // the real musl loader, whose SONAME that is). The NEEDED matters: it is what makes musl's loader read its own name
 // at PT_INTERP's p_vaddr (see interp-points-at-cache).
-// Gating is blink-build.test.cjs's: Linux x64 only; online (it builds Blink) unless BLINK_BUILT names an
+// Gating is blink-build.test.cjs's: Linux, x64 or arm64 (guests are x86-64; off x64 they are built with the cross compiler of test/baude-guest.cjs); online (it builds Blink) unless BLINK_BUILT names an
 // already-built OUTDIR. Every run gets its own XDG_CACHE_HOME in a temp dir, so the real ~/.cache is never touched.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -17,6 +17,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { hostWhy, compileGuest } = require('./baude-guest.cjs');
 const { blobulateBaude, readTrailer } = require('../libexec/baude-blobulate.cjs');
 
 const REPO = path.resolve(__dirname, '..');
@@ -24,9 +25,8 @@ const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');
 const HELLO_S = path.join(__dirname, 'fixtures', 'blink', 'hello.S');
 
 function why() {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    return `needs a Linux x64 host (this is ${process.platform}-${process.arch})`;
-  }
+  const host = hostWhy();
+  if (host) return host;
   if (!process.env.BLINK_BUILT && process.env.CLODE_OFFLINE === '1') {
     return 'CLODE_OFFLINE=1 — the build fetches Blink and the musl apk; run with `node test/run.mjs --online`, '
       + 'or set BLINK_BUILT to an already-built OUTDIR';
@@ -57,8 +57,7 @@ function link(src, out, { interp = `/lib/${LOADER_NAME}`, static: isStatic = fal
   const loader = path.join(built().out, 'musl', 'lib', LOADER_NAME);
   const args = isStatic ? ['-nostdlib', '-static', '-o', out, src]
     : ['-nostdlib', '-o', out, src, `-Wl,-dynamic-linker,${interp}`, '-Wl,--no-as-needed', loader];
-  const cc = spawnSync('cc', args, { encoding: 'utf8' });
-  assert.strictEqual(cc.status, 0, `cc failed:\n${cc.stderr}`);
+  compileGuest(args);
 }
 
 // An ELF64 little-endian file's PT_INTERP ({ phdr, offset, vaddr, filesz, memsz, name }) and PT_LOADs.

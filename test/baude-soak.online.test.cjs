@@ -1,5 +1,5 @@
 'use strict';
-// baude-soak.online.test.cjs — plan 2a's reliability gate on linux-x64: real upstream Claude Code at baudePin(),
+// baude-soak.online.test.cjs — plan 2a's reliability gate on linux-x64 and linux-arm64: real upstream Claude Code at baudePin(),
 // blobulated into one baude file (test/baude-online.cjs), run as `baude -p hello` BAUDE_SOAK_N times (default 100)
 // through scripts/baude-soak.sh. With no login, the expected result is exit 1 and "Not logged in" within 90 s; at
 // least ceil(0.99 * N) runs must get it. The runs share one temp HOME and unpack cache, as one user's would, so only
@@ -7,7 +7,7 @@
 // under Blink), and the harness itself is SIGKILLed if it overruns N runs' worth of time.
 // Each run gets a different PAD length, so the soak covers 48 stack layouts (see RUNNER).
 // Plan 2a Task 4's Blink patches (0007-0010) brought it from 61/100 to 100/100 (docs/baude-reliability.md, "Final
-// soak"). Online and Linux x64 only, like test/blink-claude.online.test.cjs.
+// soak"). Online, Linux x64 or arm64, like test/blink-claude.online.test.cjs.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

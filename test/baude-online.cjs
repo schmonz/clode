@@ -8,6 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+const { hostWhy } = require('./baude-guest.cjs');
 const { baudePin } = require('../libexec/machine-code-policy.cjs');
 
 const REPO = path.resolve(__dirname, '..');
@@ -21,9 +22,8 @@ const BUILD_OPTS = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 };
 // Why an online baude test cannot run here, or null. Choice made here: skip whenever CLODE_OFFLINE=1, period.
 // BLINK_BUILT only saves the rebuild; the upstream download needs the network either way.
 function why() {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    return `needs a Linux x64 host (this is ${process.platform}-${process.arch})`;
-  }
+  const host = hostWhy();
+  if (host) return host;
   if (process.env.CLODE_OFFLINE === '1') {
     return 'CLODE_OFFLINE=1: run with `node test/run.mjs --online` (fetches ~190 MB of upstream and builds Blink)';
   }

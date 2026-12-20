@@ -5,7 +5,8 @@
 // another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007), keep a JIT'd
 // movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
 // 0009), and its build log must show what patch 0001 lets through.
-// Runs only on a Linux x64 host (that is where this plan builds and executes Blink). It fetches the pinned Blink
+// Runs on Linux x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built with the cross
+// compiler of test/baude-guest.cjs off x64). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
 // already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
 const test = require('node:test');
@@ -15,14 +16,15 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
+const { hostWhy, compileGuest } = require('./baude-guest.cjs');
+
 const REPO = path.resolve(__dirname, '..');
 const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');
 const HELLO_S = path.join(__dirname, 'fixtures', 'blink', 'hello.S');
 
 function why() {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    return `needs a Linux x64 host (this is ${process.platform}-${process.arch})`;
-  }
+  const host = hostWhy();
+  if (host) return host;
   if (!process.env.BLINK_BUILT && process.env.CLODE_OFFLINE === '1') {
     return 'CLODE_OFFLINE=1 — the build fetches Blink and the musl apk; run with `node test/run.mjs --online`, '
       + 'or set BLINK_BUILT to an already-built OUTDIR';
@@ -45,8 +47,7 @@ function setup() {
   }
   // The fixture is assembled here, not committed as a binary: only hello.S is tracked.
   const hello = path.join(tmp, 'hello-x64-static');
-  const cc = spawnSync('cc', ['-nostdlib', '-static', '-o', hello, HELLO_S], { encoding: 'utf8' });
-  assert.strictEqual(cc.status, 0, `cc failed:\n${cc.stderr}`);
+  compileGuest(['-nostdlib', '-static', '-o', hello, HELLO_S]);
   ctx = { out, hello };
   return ctx;
 }
@@ -91,8 +92,7 @@ test('avx-and-avx2-hidden-by-default (patch 0004)', (t) => {
     ' movl $60,%eax', ' xorl %edi,%edi', ' syscall', '',
   ].join('\n'));
   const bin = path.join(path.dirname(c.hello), 'cpuid-x64-static');
-  const cc = spawnSync('cc', ['-nostdlib', '-static', '-o', bin, cpuidS], { encoding: 'utf8' });
-  assert.strictEqual(cc.status, 0, cc.stderr);
+  compileGuest(['-nostdlib', '-static', '-o', bin, cpuidS]);
   const r = run(c, [bin]);
   assert.strictEqual(r.stdout, '0', `avx2 bit + 2*avx bit should both be 0, got ${JSON.stringify(r.stdout)} ${r.stderr}`);
 });
@@ -148,8 +148,7 @@ test('patch 0003: a shared mapping larger than vm.max_map_count pages works unde
     '.section .rodata', 'ok: .ascii "mapped\\n"', 'bad: .ascii "nomap\\n"', '',
   ].join('\n'));
   const bin = path.join(path.dirname(c.hello), 'bigmap-x64-static');
-  const cc = spawnSync('cc', ['-nostdlib', '-static', '-o', bin, src], { encoding: 'utf8' });
-  assert.strictEqual(cc.status, 0, cc.stderr);
+  compileGuest(['-nostdlib', '-static', '-o', bin, src]);
   const r = run(c, ['-m', bin]);
   assert.strictEqual(r.status, 0, `exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 500)}`);
   assert.strictEqual(r.stdout, 'mapped\n');
@@ -192,9 +191,10 @@ test('patch 0006: exit_group returns the guest\'s status at once while another t
   const src = path.join(path.dirname(c.hello), 'blocked.c');
   fs.writeFileSync(src, BLOCKED_C);
   const bin = path.join(path.dirname(c.hello), 'blocked-x64-static');
-  const cc = spawnSync('cc', ['-static', '-pthread', '-O1', '-o', bin, src], { encoding: 'utf8' });
-  if (cc.status !== 0 && /cannot find -l/.test(cc.stderr)) return t.skip(`no static libc to link with: ${cc.stderr}`);
-  assert.strictEqual(cc.status, 0, cc.stderr);
+  try { compileGuest(['-static', '-pthread', '-O1', '-o', bin, src]); } catch (e) {
+    if (e.staticLibcMissing) return t.skip(`no static libc to link with: ${e.message}`);
+    throw e;
+  }
   for (const [how, what] of [['0', 'read'], ['1', 'epoll_wait'], ['2', 'pause']]) {
     const t0 = process.hrtime.bigint();
     const r = spawnSync(path.join(c.out, 'blink'), ['-m', bin, how], {
@@ -211,9 +211,10 @@ function buildStatic(t, c, name, source, extra = []) {
   const src = path.join(path.dirname(c.hello), `${name}.c`);
   fs.writeFileSync(src, source);
   const bin = path.join(path.dirname(c.hello), `${name}-x64-static`);
-  const cc = spawnSync('cc', ['-static', '-O1', ...extra, '-o', bin, src], { encoding: 'utf8' });
-  if (cc.status !== 0 && /cannot find -l/.test(cc.stderr)) { t.skip(`no static libc to link with: ${cc.stderr}`); return null; }
-  assert.strictEqual(cc.status, 0, cc.stderr);
+  try { compileGuest(['-static', '-O1', ...extra, '-o', bin, src]); } catch (e) {
+    if (e.staticLibcMissing) { t.skip(`no static libc to link with: ${e.message}`); return null; }
+    throw e;
+  }
   return bin;
 }
 

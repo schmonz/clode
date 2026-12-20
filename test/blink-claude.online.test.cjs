@@ -2,7 +2,7 @@
 // blink-claude.online.test.cjs — the pinned, patched Blink (scripts/build-blink.sh) runs the real machine-code
 // upstream Claude Code (linux-x64-musl at baudePin()) under `-m` with the musl root overlaid ahead of host `/`.
 // baude-runs-claude and baude-state-on-host run the same binary blobulated into one baude file, with no overlay.
-// Linux x64 only. Online: it downloads upstream (~190 MB) and, unless BLINK_BUILT names an already-built OUTDIR,
+// Linux x64 or arm64. Online: it downloads upstream (~190 MB) and, unless BLINK_BUILT names an already-built OUTDIR,
 // builds Blink. Choice made here: skip whenever CLODE_OFFLINE=1, period. BLINK_BUILT only saves the rebuild; the
 // upstream download needs the network either way, so it never makes an offline run viable.
 // Upstream's bytes are not ours to keep: they live in temp dirs deleted in `finally` or at exit, never cached.
