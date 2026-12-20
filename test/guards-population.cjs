@@ -270,6 +270,13 @@ const GUARD_EXCLUSIONS = [
       + 'the scripts\' own messages. It searches the repo for no class of finding.',
   },
   {
+    file: 'baude-unpack.test.cjs',
+    because: 'behavioural tests of Blink\'s baude payload unpacker over files the test builds itself: it assembles '
+      + 'hello-x64-static, blobulates it into a temp baude and runs that. READS_ARTIFACT fires on reading back the '
+      + 'baude it just wrote (to corrupt or truncate it) and on the repo-rooted scripts/build-blink.sh it runs; the '
+      + 'regular expression checks Blink\'s own stderr. It searches the repo for no class of finding.',
+  },
+  {
     file: 'pin-refresh.test.cjs',
     because: 'unit tests of scripts/pin-refresh.cjs\'s three refreshers over mkdtemp pin files with the network stubbed: '
       + 'READS_ARTIFACT fires on copying scripts/cosmocc-pin.cjs as the INPUT the cosmocc refresher rewrites, and the '

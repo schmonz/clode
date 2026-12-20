@@ -1,0 +1,638 @@
+diff --git a/blink/baude.c b/blink/baude.c
+new file mode 100644
+index 0000000..405cf4b
+--- /dev/null
++++ b/blink/baude.c
+@@ -0,0 +1,475 @@
++// baude.c -- one file that is Blink and the program it runs.
++//
++// clode writes baude as: this Blink binary, then a payload (the musl loader followed by upstream's
++// linux-x64-musl claude), then a 96-byte trailer (libexec/baude-blobulate.cjs in clode is the writer; its test
++// pins the layout byte for byte). Little-endian:
++//   0 magic[8] "BAUDE01\0"   8 u64 payloadOffset   16 u64 loaderLen   24 u64 claudeLen
++//  32 sha256[32] of loader+claude   64 version[24] (NUL-padded; not read here)   88 u64 reserved = 0
++// The trailer counts only when the lengths add up to the file size exactly, so a truncated or extended file is
++// plain Blink and behaves exactly as before.
++//
++// With a trailer, the payload is unpacked once into ${XDG_CACHE_HOME:-$HOME/.cache}/clode/baude/<sha256-hex>/
++// (root/lib/ld-musl-x86_64.so.1 and claude) and the arguments become
++//   argv[0] -m -L <dir>/blink.log -C <dir>/root: <dir>/claude argv[1..]
++// so the rest of main runs it as if invoked that way. Blink's log goes to <dir>/blink.log (-L), not to Blink's
++// default, blink.log in the start directory: that is the user's project, and Claude makes Blink log at once.
++// BLINK_LOG_FILENAME, when set, still wins (no -L is added then).
++//
++// THE CACHE IS TRUSTED ONLY BECAUSE OF HOW IT IS MADE. The payload is unpacked into a fresh mkdtemp sibling,
++// hashed as it is written, and the whole directory is renamed into place only after the hash matches. Before the
++// rename, every file and directory in it is fsynced and a marker (`complete`) is written last; after it, the
++// parent is fsynced. So a <sha256-hex> directory exists only once it is complete and verified, and later runs use
++// it without re-hashing. If another process wins the rename race, its (equally verified) directory is used.
++// What a later run does check, cheaply, is that the directory is still whole: the marker reads as expected and
++// claude and the loader have the trailer's sizes (a cache cleaner or a partial rm can remove part of it). One that
++// is not is moved aside, under the .tmp.<sha256-hex>. prefix clode's prune clears, and unpacked again.
++// The cache's own directories are created 0700 and must be real directories (not symlinks) owned by this uid, so
++// another user cannot point us at a payload of their choosing, or swap one in: clode/baude/ is made 0700 if it is
++// not (BaudeOwnDir), an unpack dir writable by group or others is refused (BaudeCheckOwned), and clode/ and the cache
++// root, which clode's JS shares and may make 0775, are refused only when everyone may write them without the sticky
++// bit (BaudeCheckAncestor). An unpack from before the marker existed is moved aside too, unless a running baude may
++// be using it (BaudeInUse); then it is used as it is, that once.
++#include "baude.h"
++
++#include <dirent.h>
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++#include "sha256.h"
++
++#define BAUDE_TRAILER_SIZE 96
++#define BAUDE_CHUNK (1024 * 1024)
++#define BAUDE_LOADER "ld-musl-x86_64.so.1"
++#define BAUDE_MARKER "complete"
++
++static const char kBaudeMagic[8] = "BAUDE01";  // the eighth byte is the NUL
++
++struct BaudeTrailer {
++  uint64_t offset, loaderlen, claudelen;
++  unsigned char sha256[32];
++};
++
++// "baude: WHAT[: PATH][: strerror(ERR)]" on stderr.
++static void BaudeSay(const char *what, const char *path, int err) {
++  char msg[PATH_MAX + 256];
++  int n = snprintf(msg, sizeof(msg), "baude: %s%s%s%s%s\n", what, path ? ": " : "", path ? path : "",
++                   err ? ": " : "", err ? strerror(err) : "");
++  if (n > 0) (void)!write(2, msg, (size_t)n < sizeof(msg) ? (size_t)n : sizeof(msg) - 1);
++}
++
++// The same, then exit nonzero.
++_Noreturn static void BaudeDie(const char *what, const char *path, int err) {
++  BaudeSay(what, path, err);
++  exit(EXIT_FAILURE);
++}
++
++static uint64_t BaudeLe64(const unsigned char *p) {
++  uint64_t x = 0;
++  int i;
++  for (i = 7; i >= 0; --i) x = x << 8 | p[i];
++  return x;
++}
++
++static int BaudePreadFull(int fd, void *buf, size_t size, uint64_t off) {
++  unsigned char *p = buf;
++  while (size) {
++    ssize_t n = pread(fd, p, size, (off_t)off);
++    if (n < 0 && errno == EINTR) continue;
++    if (n <= 0) return n == 0 ? (errno = EIO, -1) : -1;
++    p += n, size -= (size_t)n, off += (uint64_t)n;
++  }
++  return 0;
++}
++
++static int BaudeWriteFull(int fd, const void *buf, size_t size) {
++  const unsigned char *p = buf;
++  while (size) {
++    ssize_t n = write(fd, p, size);
++    if (n < 0 && errno == EINTR) continue;
++    if (n < 0) return -1;
++    p += n, size -= (size_t)n;
++  }
++  return 0;
++}
++
++// 1 with *t filled when the file behind fd ends in a valid trailer, else 0.
++static int BaudeReadTrailer(int fd, struct BaudeTrailer *t) {
++  unsigned char b[BAUDE_TRAILER_SIZE];
++  struct stat st;
++  uint64_t size, room;
++  if (fstat(fd, &st) || !S_ISREG(st.st_mode)) return 0;
++  size = (uint64_t)st.st_size;
++  if (size < BAUDE_TRAILER_SIZE) return 0;
++  if (BaudePreadFull(fd, b, sizeof(b), size - BAUDE_TRAILER_SIZE)) return 0;
++  if (memcmp(b, kBaudeMagic, 8) || BaudeLe64(b + 88)) return 0;
++  t->offset = BaudeLe64(b + 8);
++  t->loaderlen = BaudeLe64(b + 16);
++  t->claudelen = BaudeLe64(b + 24);
++  // offset + loaderlen + claudelen + 96 == size, checked without overflow.
++  room = size - BAUDE_TRAILER_SIZE;
++  if (t->offset > room) return 0;
++  room -= t->offset;
++  if (t->loaderlen > room) return 0;
++  room -= t->loaderlen;
++  if (t->claudelen != room) return 0;
++  memcpy(t->sha256, b + 32, 32);
++  return 1;
++}
++
++// Refuses (exits) unless path is a real directory, not a symlink, owned by this uid, and writable by no one else
++// (group or other write would let another user rename our entries away and put theirs in their place). For an unpack
++// dir (<sha256>/): its files are trusted by their sizes and the marker, so one another user could have written to is
++// not adopted. Nothing clode makes there is ever group-writable (mkdtemp is 0700), so this refuses only tampering.
++static void BaudeCheckOwned(const char *path) {
++  struct stat st;
++  char what[64];
++  if (lstat(path, &st)) BaudeDie("cannot stat cache dir", path, errno);
++  if (!S_ISDIR(st.st_mode)) BaudeDie("refusing cache dir that is not a directory (or is a symlink)", path, 0);
++  if (st.st_uid != geteuid()) {
++    snprintf(what, sizeof(what), "refusing cache dir not owned by uid %lu", (unsigned long)geteuid());
++    BaudeDie(what, path, 0);
++  }
++  if (st.st_mode & (S_IWGRP | S_IWOTH)) {
++    snprintf(what, sizeof(what), "refusing cache dir writable by group or others (mode %03o)",
++             (unsigned)(st.st_mode & 0777));
++    BaudeDie(what, path, 0);
++  }
++}
++
++// clode/baude/, the unpacker's own directory: a real directory owned by this uid, made 0700 if it is not. clode's JS
++// creates its directories with mkdir -p and the umask, so under a user-private-group umask (002) one made by the JS
++// is 0775; an owner can only have made it so, and nothing under it is trusted on the strength of this dir's mode
++// (each <sha256>/ is checked itself), so it is tightened rather than refused. fchmod on the directory opened with
++// O_NOFOLLOW, so the mode lands on what was checked; then checked again.
++static void BaudeOwnDir(const char *path) {
++  struct stat st;
++  int fd;
++  if (lstat(path, &st)) BaudeDie("cannot stat cache dir", path, errno);
++  if (S_ISDIR(st.st_mode) && st.st_uid == geteuid() && (st.st_mode & 077)) {
++    if ((fd = open(path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)) == -1) {
++      BaudeDie("cannot open cache dir", path, errno);
++    }
++    if (fchmod(fd, 0700)) {
++      int err = errno;
++      close(fd);
++      BaudeDie("cannot make cache dir private (chmod 0700)", path, err);
++    }
++    close(fd);
++  }
++  BaudeCheckOwned(path);
++}
++
++// An ancestor of the unpack cache (${XDG_CACHE_HOME:-~/.cache} and its clode/): clode's JS shares clode/ and may have
++// made it 0775 (BaudeOwnDir says why), so group write is allowed. Refused: not a directory, clode/ owned by another
++// uid (`owned`), or writable by everyone without the sticky bit (anyone could swap clode/baude/ out from under it).
++static void BaudeCheckAncestor(const char *path, int owned) {
++  struct stat st;
++  char what[96];
++  if ((owned ? lstat(path, &st) : stat(path, &st))) BaudeDie("cannot stat cache dir", path, errno);
++  if (!S_ISDIR(st.st_mode)) BaudeDie("refusing cache dir that is not a directory (or is a symlink)", path, 0);
++  if (owned && st.st_uid != geteuid()) {
++    snprintf(what, sizeof(what), "refusing cache dir not owned by uid %lu", (unsigned long)geteuid());
++    BaudeDie(what, path, 0);
++  }
++  if ((st.st_mode & S_IWOTH) && !(st.st_mode & S_ISVTX)) {
++    snprintf(what, sizeof(what), "refusing cache dir writable by others without the sticky bit (mode %03o)",
++             (unsigned)(st.st_mode & 07777));
++    BaudeDie(what, path, 0);
++  }
++}
++
++static int BaudeFsyncDir(const char *path) {
++  int fd, rc, err;
++  if ((fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)) == -1) return -1;
++  rc = fsync(fd);
++  err = errno;
++  close(fd);
++  errno = err;
++  return rc;
++}
++
++// What the marker holds for this payload: written last into an unpack, compared on every later run.
++static int BaudeMarkerText(char *buf, size_t size, const struct BaudeTrailer *t, const char *hex) {
++  return snprintf(buf, size, "BAUDE01 %s %llu %llu\n", hex, (unsigned long long)t->loaderlen,
++                  (unsigned long long)t->claudelen);
++}
++
++// mkdir -p, each created component 0700. Existing components are left as they are.
++static void BaudeMkdirs(char *path) {
++  char *p;
++  for (p = path + 1;; ++p) {
++    if (*p == '/' || !*p) {
++      char c = *p;
++      *p = 0;
++      if (mkdir(path, 0700) && errno != EEXIST) BaudeDie("cannot create cache dir", path, errno);
++      *p = c;
++      if (!c) break;
++    }
++  }
++}
++
++// Copies len bytes at off in fd `in` to a new file `path` (mode 0755), feeding them to the hash.
++static int BaudeCopyOut(int in, uint64_t off, uint64_t len, const char *path, struct Sha256 *h,
++                        unsigned char *buf) {
++  int out, err;
++  if ((out = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0755)) == -1) return -1;
++  while (len) {
++    size_t k = len < BAUDE_CHUNK ? (size_t)len : BAUDE_CHUNK;
++    if (BaudePreadFull(in, buf, k, off) || BaudeWriteFull(out, buf, k)) goto fail;
++    Sha256Update(h, buf, k);
++    off += k, len -= k;
++  }
++  if (fsync(out)) goto fail;
++  return close(out);
++fail:
++  err = errno;
++  close(out);
++  errno = err;
++  return -1;
++}
++
++struct BaudePaths {
++  char tmp[PATH_MAX], root[PATH_MAX], lib[PATH_MAX], loader[PATH_MAX], claude[PATH_MAX], marker[PATH_MAX];
++};
++
++static void BaudeCleanup(struct BaudePaths *p) {
++  unlink(p->marker);
++  unlink(p->claude);
++  unlink(p->loader);
++  rmdir(p->lib);
++  rmdir(p->root);
++  rmdir(p->tmp);
++}
++
++static void BaudePath(char *dst, const char *a, const char *b) {
++  if ((size_t)snprintf(dst, PATH_MAX, "%s%s", a, b) >= PATH_MAX) BaudeDie("path too long", a, 0);
++}
++
++// Writes the marker file at path (0644), fsynced.
++static int BaudeWriteMarker(const char *path, const struct BaudeTrailer *t, const char *hex) {
++  char text[160];
++  int out, err, n = BaudeMarkerText(text, sizeof(text), t, hex);
++  if ((out = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)) == -1) return -1;
++  if (BaudeWriteFull(out, text, (size_t)n) || fsync(out)) {
++    err = errno;
++    close(out);
++    errno = err;
++    return -1;
++  }
++  return close(out);
++}
++
++// 1 when final still holds the whole unpack of t: the marker reads as written, and claude and the loader are
++// regular files of the trailer's sizes. Three lstats and a small read; no hashing (the hash was checked when the
++// directory was made, and nothing but this uid can write in it).
++// 1: whole (sizes and marker). 2: the sizes are right and there is no marker, as an unpack made before the marker
++// existed. 0: anything else.
++static int BaudeComplete(const char *final, const struct BaudeTrailer *t, const char *hex) {
++  char path[PATH_MAX], want[160], got[160];
++  struct stat st;
++  ssize_t n;
++  int fd, len = BaudeMarkerText(want, sizeof(want), t, hex);
++  BaudePath(path, final, "/claude");
++  if (lstat(path, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != t->claudelen) return 0;
++  BaudePath(path, final, "/root/lib/" BAUDE_LOADER);
++  if (lstat(path, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != t->loaderlen) return 0;
++  BaudePath(path, final, "/" BAUDE_MARKER);
++  if ((fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)) == -1) return errno == ENOENT ? 2 : 0;
++  n = read(fd, got, sizeof(got));
++  close(fd);
++  return n == len && !memcmp(got, want, (size_t)len);
++}
++
++// Moves an incomplete final out of the way, into a fresh .tmp.<hex>.XXXXXX/ (which clode's prune removes once no
++// baude holding this payload runs). Moved, not removed: a session may still be running from it, and the guest's
++// overlay writes may be under its root/. If it is already gone (another process moved it), that is fine too.
++static void BaudeSetAside(const char *parent, const char *final, const char *hex) {
++  char aside[PATH_MAX], into[PATH_MAX];
++  if ((size_t)snprintf(aside, PATH_MAX, "%s/.tmp.%s.XXXXXX", parent, hex) >= PATH_MAX) {
++    BaudeDie("path too long", parent, 0);
++  }
++  if (!mkdtemp(aside)) BaudeDie("cannot create temp dir in", parent, errno);
++  BaudePath(into, aside, "/incomplete");
++  if (rename(final, into)) {
++    int err = errno;
++    rmdir(aside);
++    if (err != ENOENT) BaudeDie("cannot move aside the incomplete cache dir", final, err);
++    return;
++  }
++  BaudeSay("the cache dir was incomplete (part of it was removed); unpacking it again", final, 0);
++}
++
++// Is another process running a baude whose payload is this one (and so, perhaps, running from its unpack dir)? Read
++// as clode's prune reads it (libexec/clode-launch.cjs): each process's /proc/<pid>/exe, which opens even when the file
++// was deleted, and the trailer at its end. This process is not counted; one we may not open is not either.
++static int BaudeInUse(const struct BaudeTrailer *mine) {
++  char path[64];
++  struct BaudeTrailer t;
++  struct dirent *e;
++  DIR *d;
++  int fd, found = 0;
++  long self = (long)getpid();
++  if (!(d = opendir("/proc"))) return 0;
++  while (!found && (e = readdir(d))) {
++    char *end;
++    long pid = strtol(e->d_name, &end, 10);
++    if (*end || pid <= 0 || pid == self) continue;
++    snprintf(path, sizeof(path), "/proc/%ld/exe", pid);
++    if ((fd = open(path, O_RDONLY | O_CLOEXEC)) == -1) continue;
++    found = BaudeReadTrailer(fd, &t) && !memcmp(t.sha256, mine->sha256, 32);
++    close(fd);
++  }
++  closedir(d);
++  return found;
++}
++
++// Unpacks the payload into a temp sibling of `final`, verifies it, renames it into place.
++static void BaudeUnpack(int exe, const struct BaudeTrailer *t, const char *parent, const char *final,
++                        const char *hex) {
++  struct BaudePaths *pp;
++  struct Sha256 h;
++  unsigned char got[32], *buf;
++  // On the heap: five PATH_MAX buffers would make a 20 KB stack frame.
++  if (!(pp = calloc(1, sizeof(*pp))) || !(buf = malloc(BAUDE_CHUNK))) BaudeDie("out of memory", 0, 0);
++  if ((size_t)snprintf(pp->tmp, PATH_MAX, "%s/.tmp.%s.XXXXXX", parent, hex) >= PATH_MAX) {
++    BaudeDie("path too long", parent, 0);
++  }
++  // The longest path made below; checked here so nothing after mkdtemp can fail on length.
++  if (strlen(pp->tmp) + sizeof("/root/lib/" BAUDE_LOADER) > PATH_MAX) BaudeDie("path too long", parent, 0);
++  if (!mkdtemp(pp->tmp)) BaudeDie("cannot create temp dir in", parent, errno);
++  BaudePath(pp->root, pp->tmp, "/root");
++  BaudePath(pp->lib, pp->tmp, "/root/lib");
++  BaudePath(pp->loader, pp->tmp, "/root/lib/" BAUDE_LOADER);
++  BaudePath(pp->claude, pp->tmp, "/claude");
++  BaudePath(pp->marker, pp->tmp, "/" BAUDE_MARKER);
++  Sha256Init(&h);
++  if (mkdir(pp->root, 0755) || mkdir(pp->lib, 0755) ||
++      BaudeCopyOut(exe, t->offset, t->loaderlen, pp->loader, &h, buf) ||
++      BaudeCopyOut(exe, t->offset + t->loaderlen, t->claudelen, pp->claude, &h, buf)) {
++    int err = errno;
++    BaudeCleanup(pp);
++    BaudeDie("cannot unpack payload into", parent, err);
++  }
++  free(buf);
++  Sha256Final(&h, got);
++  if (memcmp(got, t->sha256, 32)) {
++    BaudeCleanup(pp);
++    BaudeDie("sha256 mismatch: the payload is corrupt or truncated; refusing to run it", 0, 0);
++  }
++  // Everything durable before the rename makes it visible: the files were fsynced as they were written; now the
++  // marker (last, so it exists only beside a whole payload), then each directory, innermost first.
++  if (BaudeWriteMarker(pp->marker, t, hex) || BaudeFsyncDir(pp->lib) || BaudeFsyncDir(pp->root) ||
++      BaudeFsyncDir(pp->tmp)) {
++    int err = errno;
++    BaudeCleanup(pp);
++    BaudeDie("cannot finish unpacking into", parent, err);
++  }
++  if (rename(pp->tmp, final)) {
++    int err = errno;
++    BaudeCleanup(pp);
++    // Another process finished first: its directory went through the same verification, so use it.
++    if (err != EEXIST && err != ENOTEMPTY) BaudeDie("cannot rename unpacked payload to", final, err);
++  }
++  BaudeFsyncDir(parent);  // make the rename durable before running from it (best effort: it is in place either way)
++  free(pp);
++}
++
++static char *BaudeDup(const char *a, const char *b) {
++  size_t n = strlen(a) + strlen(b) + 1;
++  char *s = malloc(n);
++  if (!s) BaudeDie("out of memory", 0, 0);
++  snprintf(s, n, "%s%s", a, b);
++  return s;
++}
++
++void BaudeArgs(int *argc, char ***argv) {
++  static const char kHex[] = "0123456789abcdef";
++  struct BaudeTrailer t;
++  struct stat st;
++  char base[PATH_MAX], parent[PATH_MAX], final[PATH_MAX], hex[65];
++  const char *xdg, *home;
++  char **av;
++  int exe, i, n;
++#ifdef __linux__
++  // If /proc is not mounted we cannot see our own bytes, so this is plain Blink, and says so: a baude that
++  // silently became plain Blink would parse claude's arguments as Blink's and fail with Blink's usage.
++  if ((exe = open("/proc/self/exe", O_RDONLY | O_CLOEXEC)) == -1) {
++    BaudeSay("cannot open /proc/self/exe, so a payload cannot be looked for; running as plain Blink",
++             "/proc/self/exe", errno);
++    return;
++  }
++#else
++#error "baude: no way to open this executable's own file on this OS yet (BSD and macOS hosts come in plan 2)"
++#endif
++  if (!BaudeReadTrailer(exe, &t)) {
++    close(exe);
++    return;
++  }
++  for (i = 0; i < 32; ++i) {
++    hex[i * 2] = kHex[t.sha256[i] >> 4];
++    hex[i * 2 + 1] = kHex[t.sha256[i] & 15];
++  }
++  hex[64] = 0;
++  // XDG says a relative XDG_CACHE_HOME is invalid and is to be ignored.
++  if ((xdg = getenv("XDG_CACHE_HOME")) && *xdg == '/') {
++    n = snprintf(base, sizeof(base), "%s", xdg);
++  } else if ((home = getenv("HOME")) && *home == '/') {
++    n = snprintf(base, sizeof(base), "%s/.cache", home);
++  } else {
++    BaudeDie("no cache dir: set HOME or XDG_CACHE_HOME to an absolute path", 0, 0);
++  }
++  if (n < 0 || (size_t)n >= sizeof(base)) BaudeDie("cache path too long", 0, 0);
++  BaudeMkdirs(base);
++  BaudeCheckAncestor(base, 0);
++  BaudePath(parent, base, "/clode");
++  if (mkdir(parent, 0700) && errno != EEXIST) BaudeDie("cannot create cache dir", parent, errno);
++  BaudeCheckAncestor(parent, 1);
++  BaudePath(parent, base, "/clode/baude");
++  if (mkdir(parent, 0700) && errno != EEXIST) BaudeDie("cannot create cache dir", parent, errno);
++  BaudeOwnDir(parent);
++  if ((size_t)snprintf(final, sizeof(final), "%s/%s", parent, hex) >= sizeof(final)) {
++    BaudeDie("cache path too long", parent, 0);
++  }
++  if (lstat(final, &st)) {
++    if (errno != ENOENT) BaudeDie("cannot stat cache dir", final, errno);
++    BaudeUnpack(exe, &t, parent, final, hex);
++  } else {
++    BaudeCheckOwned(final);  // ours, before anything in it is looked at or moved
++    i = BaudeComplete(final, &t, hex);
++    // An unpack from before the marker, whole by its sizes, that a running baude may be using: moving it aside would
++    // take the overlay root out from under that session (Blink resolves -C by path). Used as it is this time; the
++    // first start with nothing running from it unpacks it again.
++    if (i == 2 && BaudeInUse(&t)) {
++      BaudeSay("the cache dir is from an older baude and a running session uses it; using it as it is", final, 0);
++    } else if (i != 1) {
++      BaudeSetAside(parent, final, hex);
++      if (lstat(final, &st)) BaudeUnpack(exe, &t, parent, final, hex);  // else another process just unpacked it
++    }
++  }
++  BaudeCheckOwned(final);
++  close(exe);
++  // argv[0] -m [-L <final>/blink.log] -C <final>/root: <final>/claude argv[1..] NULL
++  if (!(av = malloc(sizeof(*av) * ((size_t)*argc + 7)))) BaudeDie("out of memory", 0, 0);
++  n = 0;
++  av[n++] = *argc > 0 ? (*argv)[0] : "baude";
++  av[n++] = "-m";
++  if (!getenv("BLINK_LOG_FILENAME")) {
++    av[n++] = "-L";
++    av[n++] = BaudeDup(final, "/blink.log");
++  }
++  av[n++] = "-C";
++  av[n++] = BaudeDup(final, "/root:");
++  av[n++] = BaudeDup(final, "/claude");
++  for (i = 1; i < *argc; ++i) av[n++] = (*argv)[i];
++  av[n] = 0;
++  *argc = n;
++  *argv = av;
++}
+diff --git a/blink/baude.h b/blink/baude.h
+new file mode 100644
+index 0000000..308e88f
+--- /dev/null
++++ b/blink/baude.h
+@@ -0,0 +1,9 @@
++#ifndef BLINK_BAUDE_H_
++#define BLINK_BAUDE_H_
++
++// When this executable ends in a baude trailer, unpack its payload (once, into a verified cache) and rewrite
++// *argc/*argv to run it as `blink -m -L <dir>/blink.log -C <dir>/root: <dir>/claude ARGS...`. Otherwise
++// leave them alone.
++void BaudeArgs(int *, char ***);
++
++#endif /* BLINK_BAUDE_H_ */
+diff --git a/blink/blink.c b/blink/blink.c
+index dac31ca..0f328e1 100644
+--- a/blink/blink.c
++++ b/blink/blink.c
+@@ -27,6 +27,7 @@
+ #endif
+ #include <unistd.h>
+ #include "assert.h"
++#include "baude.h"
+ #include "builtin.h"
+ #include "bus.h"
+ #include "case.h"
+@@ -402,6 +403,8 @@ void exit(int status) {
+ #endif
+ 
+ int main(int argc, char *argv[]) {
++  // A baude (Blink with a payload and trailer appended) runs its payload: see baude.c.
++  BaudeArgs(&argc, &argv);
+   SetupWeb();
+   GetStartDir();
+ #ifndef NDEBUG
+diff --git a/blink/sha256.c b/blink/sha256.c
+new file mode 100644
+index 0000000..f9972f7
+--- /dev/null
++++ b/blink/sha256.c
+@@ -0,0 +1,91 @@
++// SHA-256 (FIPS 180-4), a straightforward implementation. Public domain: no rights reserved.
++#include "sha256.h"
++
++#include <string.h>
++
++static const uint32_t kSha256K[64] = {
++    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
++    0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3,
++    0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786,
++    0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
++    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147,
++    0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13,
++    0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b,
++    0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
++    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a,
++    0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208,
++    0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
++};
++
++#define ROR32(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
++
++static void Sha256Block(struct Sha256 *s, const unsigned char *p) {
++  uint32_t w[64], a, b, c, d, e, f, g, h, t1, t2;
++  int i;
++  for (i = 0; i < 16; ++i) {
++    w[i] = (uint32_t)p[i * 4] << 24 | (uint32_t)p[i * 4 + 1] << 16 |
++           (uint32_t)p[i * 4 + 2] << 8 | (uint32_t)p[i * 4 + 3];
++  }
++  for (i = 16; i < 64; ++i) {
++    uint32_t s0 = ROR32(w[i - 15], 7) ^ ROR32(w[i - 15], 18) ^ (w[i - 15] >> 3);
++    uint32_t s1 = ROR32(w[i - 2], 17) ^ ROR32(w[i - 2], 19) ^ (w[i - 2] >> 10);
++    w[i] = w[i - 16] + s0 + w[i - 7] + s1;
++  }
++  a = s->h[0], b = s->h[1], c = s->h[2], d = s->h[3];
++  e = s->h[4], f = s->h[5], g = s->h[6], h = s->h[7];
++  for (i = 0; i < 64; ++i) {
++    t1 = h + (ROR32(e, 6) ^ ROR32(e, 11) ^ ROR32(e, 25)) + ((e & f) ^ (~e & g)) +
++         kSha256K[i] + w[i];
++    t2 = (ROR32(a, 2) ^ ROR32(a, 13) ^ ROR32(a, 22)) +
++         ((a & b) ^ (a & c) ^ (b & c));
++    h = g, g = f, f = e, e = d + t1;
++    d = c, c = b, b = a, a = t1 + t2;
++  }
++  s->h[0] += a, s->h[1] += b, s->h[2] += c, s->h[3] += d;
++  s->h[4] += e, s->h[5] += f, s->h[6] += g, s->h[7] += h;
++}
++
++void Sha256Init(struct Sha256 *s) {
++  static const uint32_t kInit[8] = {0x6a09e667, 0xbb67ae85, 0x3c6ef372,
++                                    0xa54ff53a, 0x510e527f, 0x9b05688c,
++                                    0x1f83d9ab, 0x5be0cd19};
++  memcpy(s->h, kInit, sizeof(kInit));
++  s->len = 0;
++  s->n = 0;
++}
++
++void Sha256Update(struct Sha256 *s, const void *data, size_t size) {
++  const unsigned char *p = data;
++  s->len += size;
++  if (s->n) {
++    size_t k = 64 - s->n < size ? 64 - s->n : size;
++    memcpy(s->buf + s->n, p, k);
++    s->n += k, p += k, size -= k;
++    if (s->n < 64) return;
++    Sha256Block(s, s->buf);
++    s->n = 0;
++  }
++  for (; size >= 64; p += 64, size -= 64) Sha256Block(s, p);
++  memcpy(s->buf, p, size);
++  s->n = size;
++}
++
++void Sha256Final(struct Sha256 *s, unsigned char out[32]) {
++  uint64_t bits = s->len * 8;
++  int i;
++  s->buf[s->n++] = 0x80;
++  if (s->n > 56) {
++    memset(s->buf + s->n, 0, 64 - s->n);
++    Sha256Block(s, s->buf);
++    s->n = 0;
++  }
++  memset(s->buf + s->n, 0, 56 - s->n);
++  for (i = 0; i < 8; ++i) s->buf[56 + i] = (unsigned char)(bits >> (56 - i * 8));
++  Sha256Block(s, s->buf);
++  for (i = 0; i < 8; ++i) {
++    out[i * 4] = (unsigned char)(s->h[i] >> 24);
++    out[i * 4 + 1] = (unsigned char)(s->h[i] >> 16);
++    out[i * 4 + 2] = (unsigned char)(s->h[i] >> 8);
++    out[i * 4 + 3] = (unsigned char)s->h[i];
++  }
++}
+diff --git a/blink/sha256.h b/blink/sha256.h
+new file mode 100644
+index 0000000..a1548a9
+--- /dev/null
++++ b/blink/sha256.h
+@@ -0,0 +1,18 @@
++#ifndef BLINK_SHA256_H_
++#define BLINK_SHA256_H_
++#include <stddef.h>
++#include <stdint.h>
++
++// SHA-256 (FIPS 180-4). Public domain; written for baude (baude.c), which hashes the payload it unpacks.
++struct Sha256 {
++  uint32_t h[8];
++  uint64_t len;
++  unsigned char buf[64];
++  size_t n;
++};
++
++void Sha256Init(struct Sha256 *);
++void Sha256Update(struct Sha256 *, const void *, size_t);
++void Sha256Final(struct Sha256 *, unsigned char[32]);
++
++#endif /* BLINK_SHA256_H_ */
