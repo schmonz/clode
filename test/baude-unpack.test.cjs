@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { hostWhy, compileGuest } = require('./baude-guest.cjs');
+const { hostWhy, compileGuest, renameLineRe } = require('./baude-guest.cjs');
 const { blobulateBaude, readTrailer } = require('../libexec/baude-blobulate.cjs');
 
 const REPO = path.resolve(__dirname, '..');
@@ -519,7 +519,7 @@ test('an unpack fsyncs its files and dirs before the rename, and the parent afte
   const at = (re) => { const i = calls.findIndex((l) => re.test(l)); assert.ok(i >= 0, `${re} in\n${calls.join('\n')}`); return i; };
   const bdir = path.join(s.cache, 'clode', 'baude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tmp = `${bdir}/\\.tmp\\.${s.sha256}\\.\\w+`;
-  const rename = at(new RegExp(`^rename(?:at2?)?\\((?:AT_FDCWD, )?"${tmp}", (?:AT_FDCWD, )?"${bdir}/${s.sha256}"(?:, \\w+)?\\)`));
+  const rename = at(renameLineRe(tmp, `${bdir}/${s.sha256}`));
   for (const p of ['/lib/ld-musl-x86_64\\.so\\.1', '/claude', '/complete', '/lib', '']) {
     assert.ok(at(new RegExp(`^fsync\\(\\d+<${tmp}${p}>\\)`)) < rename, `fsync of ${p || 'the temp dir'} before the rename`);
   }

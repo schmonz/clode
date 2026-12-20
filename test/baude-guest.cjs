@@ -41,4 +41,11 @@ function compileGuest(args, { arch = process.arch, spawn = spawnSync } = {}) {
   return r;
 }
 
-module.exports = { hostWhy, guestCc, compileGuest, CROSS_CC, CROSS_PACKAGES };
+// The strace line (strace -y, trace=rename,renameat,renameat2) for a rename of TMP to FINAL, both regex source. x64 has
+// rename(2); aarch64 has only renameat2, whose -y form names the cwd fd: renameat2(AT_FDCWD</dir>, "A", AT_FDCWD</dir>, "B", F).
+function renameLineRe(tmp, final) {
+  const dirfd = 'AT_FDCWD(?:<[^>]*>)?, ';
+  return new RegExp(`^rename(?:at2?)?\\((?:${dirfd})?"${tmp}", (?:${dirfd})?"${final}"(?:, \\w+)?\\)`);
+}
+
+module.exports = { renameLineRe, hostWhy, guestCc, compileGuest, CROSS_CC, CROSS_PACKAGES };

@@ -3,7 +3,7 @@
 // (the non-x64 branch cannot otherwise be exercised on an x64 machine).
 const test = require('node:test');
 const assert = require('node:assert');
-const { hostWhy, guestCc, compileGuest, CROSS_CC } = require('./baude-guest.cjs');
+const { hostWhy, guestCc, compileGuest, renameLineRe, CROSS_CC } = require('./baude-guest.cjs');
 
 test('the gate admits linux x64 and arm64 and nothing else', () => {
   assert.strictEqual(hostWhy('linux', 'x64'), null);
@@ -41,4 +41,12 @@ test('only an x64 host may skip for a missing static libc; off x64 it fails', ()
   try { compileGuest([], { arch: 'arm64', spawn: nolibc }); } catch (x) { e = x; }
   assert.strictEqual(e.staticLibcMissing, false);
   assert.match(e.message, /libc6-dev-amd64-cross/);
+});
+
+test('the rename matcher takes rename(2) and aarch64 renameat2 under strace -y, and only the right destination', () => {
+  const re = renameLineRe('/c/\\.tmp\\.\\w+', '/c/final');
+  assert.ok(re.test('rename("/c/.tmp.abc", "/c/final") = 0'));
+  assert.ok(re.test('renameat2(AT_FDCWD</tmp>, "/c/.tmp.abc", AT_FDCWD</tmp>, "/c/final", RENAME_NOREPLACE) = 0'));
+  assert.ok(re.test('renameat2(AT_FDCWD, "/c/.tmp.abc", AT_FDCWD, "/c/final", RENAME_NOREPLACE) = 0'));
+  assert.ok(!re.test('renameat2(AT_FDCWD</tmp>, "/c/.tmp.abc", AT_FDCWD</tmp>, "/c/other", RENAME_NOREPLACE) = 0'));
 });
