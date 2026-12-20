@@ -288,9 +288,18 @@ const GUARD_EXCLUSIONS = [
   {
     file: 'baude-unpack.test.cjs',
     because: 'behavioural tests of Blink\'s baude payload unpacker over files the test builds itself: it assembles '
-      + 'hello-x64-static, blobulates it into a temp baude and runs that. READS_ARTIFACT fires on reading back the '
-      + 'baude it just wrote (to corrupt or truncate it) and on the repo-rooted scripts/build-blink.sh it runs; the '
-      + 'regular expression checks Blink\'s own stderr. It searches the repo for no class of finding.',
+      + 'and links its guests, blobulates them into a temp baude and runs that. READS_ARTIFACT fires on reading back '
+      + 'the baude it just wrote (to corrupt or truncate it) and the cached claude it unpacked (to read its PT_INTERP), '
+      + 'on the repo-rooted scripts/build-blink.sh and scripts/fetch-musl-loader.sh it runs, and on blink/PIN, read '
+      + 'for the pinned test busybox; the regular expressions check Blink\'s and baude\'s own stderr. It searches the '
+      + 'repo for no class of finding.',
+  },
+  {
+    file: 'blink-claude.online.test.cjs',
+    because: 'behavioural tests of Blink, and of a baude it blobulates, running real upstream Claude Code it downloads '
+      + 'to a temp dir: READS_ARTIFACT fires on the repo-rooted scripts/build-blink.sh it runs and the unpack cache '
+      + 'and temp HOME it lists afterwards; the regular expressions check Claude\'s own --version and -p output. It '
+      + 'searches the repo for no class of finding.',
   },
   {
     file: 'baude-soak.test.cjs',

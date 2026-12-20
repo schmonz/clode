@@ -1,10 +1,14 @@
 'use strict';
 // baude-unpack.test.cjs — the C half of the one-file baude (blink/patches/0005-baude-payload.patch, blink/baude.c):
 // a Blink that finds a valid trailer at the end of its own executable unpacks the payload once into
-// ${XDG_CACHE_HOME}/clode/baude/<sha256>/, verifies it, and runs `blink -m -L <dir>/blink.log -C <dir>/root:
-// <dir>/claude ARGS`.
+// ${XDG_CACHE_HOME}/clode/baude/<sha256>/ (claude and lib/ld-musl-x86_64.so.1: layout 2), verifies it, gives the
+// cached claude a PT_INTERP naming that loader, and runs `blink -m -L <dir>/blink.log -C / <dir>/claude ARGS`: no
+// overlay, so whatever the guest creates lands on the host.
 // The file under test is written by libexec/baude-blobulate.cjs, so this also proves the two sides agree on the
-// trailer. "claude" here is hello-x64-static, assembled at test time from test/fixtures/blink/hello.S.
+// trailer. "claude" here is assembled at test time (test/fixtures/blink/hello.S unless a test says otherwise) and
+// linked as upstream's is: dynamic, PT_INTERP /lib/ld-musl-x86_64.so.1, NEEDED libc.musl-x86_64.so.1 (linked against
+// the real musl loader, whose SONAME that is). The NEEDED matters: it is what makes musl's loader read its own name
+// at PT_INTERP's p_vaddr (see interp-points-at-cache).
 // Gating is blink-build.test.cjs's: Linux x64 only; online (it builds Blink) unless BLINK_BUILT names an
 // already-built OUTDIR. Every run gets its own XDG_CACHE_HOME in a temp dir, so the real ~/.cache is never touched.
 const test = require('node:test');
@@ -45,21 +49,53 @@ function built() {
   return ctx;
 }
 
+const LOADER_NAME = 'ld-musl-x86_64.so.1';
+
+// Links `src` to `out` as upstream's claude is linked (see the top), or as asked: `interp` another PT_INTERP name,
+// `static` no PT_INTERP at all.
+function link(src, out, { interp = `/lib/${LOADER_NAME}`, static: isStatic = false } = {}) {
+  const loader = path.join(built().out, 'musl', 'lib', LOADER_NAME);
+  const args = isStatic ? ['-nostdlib', '-static', '-o', out, src]
+    : ['-nostdlib', '-o', out, src, `-Wl,-dynamic-linker,${interp}`, '-Wl,--no-as-needed', loader];
+  const cc = spawnSync('cc', args, { encoding: 'utf8' });
+  assert.strictEqual(cc.status, 0, `cc failed:\n${cc.stderr}`);
+}
+
+// An ELF64 little-endian file's PT_INTERP ({ phdr, offset, vaddr, filesz, memsz, name }) and PT_LOADs.
+function elf(buf) {
+  const phoff = Number(buf.readBigUInt64LE(0x20));
+  const phnum = buf.readUInt16LE(0x38);
+  let interp = null;
+  const loads = [];
+  for (let i = 0; i < phnum; i++) {
+    const o = phoff + i * 56;
+    const h = { phdr: o, type: buf.readUInt32LE(o), offset: Number(buf.readBigUInt64LE(o + 8)),
+      vaddr: Number(buf.readBigUInt64LE(o + 16)), filesz: Number(buf.readBigUInt64LE(o + 32)),
+      memsz: Number(buf.readBigUInt64LE(o + 40)) };
+    if (h.type === 1) loads.push(h);
+    if (h.type === 3 && !interp) {
+      interp = { ...h, name: buf.subarray(h.offset, h.offset + h.filesz).toString('latin1').replace(/\0+$/, '') };
+    }
+  }
+  return { interp, loads };
+}
+
 // A fresh temp dir per test: the hello fixture (or the program assembled from `src`), the blobulated baude, the cache
-// root, and `work`, an empty directory every run starts in (the user's project, as it were).
-async function setup(t, src = HELLO_S) {
+// root (`opts.cache(d)`, if given, else <d>/cache), and `work`, an empty directory every run starts in (the user's
+// project, as it were). opts.link: link()'s options; opts.mutate(buf): the linked program's bytes, changed.
+async function setup(t, src = HELLO_S, opts = {}) {
   const c = built();
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-case-'));
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
-  const hello = path.join(d, 'hello-x64-static');
-  const cc = spawnSync('cc', ['-nostdlib', '-static', '-o', hello, src], { encoding: 'utf8' });
-  assert.strictEqual(cc.status, 0, `cc failed:\n${cc.stderr}`);
+  const hello = path.join(d, 'hello-x64');
+  link(src, hello, opts.link);
+  if (opts.mutate) fs.writeFileSync(hello, opts.mutate(fs.readFileSync(hello)));
   const baude = path.join(d, 'baude');
   const { sha256 } = await blobulateBaude({
-    blink: path.join(c.out, 'blink'), loader: path.join(c.out, 'musl', 'lib', 'ld-musl-x86_64.so.1'),
+    blink: path.join(c.out, 'blink'), loader: path.join(c.out, 'musl', 'lib', LOADER_NAME),
     claude: hello, version: '0.0.0-test', out: baude,
   });
-  const cache = path.join(d, 'cache');
+  const cache = opts.cache ? opts.cache(d) : path.join(d, 'cache');
   const work = path.join(d, 'work');
   fs.mkdirSync(work);
   const env = { ...process.env, XDG_CACHE_HOME: cache };
@@ -120,8 +156,13 @@ test('unpacks-and-runs', async (t) => {
   assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
   assert.strictEqual(r.stdout, 'hello\n');
   assert.ok(fs.statSync(path.join(s.dir, 'claude')).isFile());
-  assert.ok(fs.statSync(path.join(s.dir, 'root', 'lib', 'ld-musl-x86_64.so.1')).isFile());
-  assert.deepStrictEqual(fs.readFileSync(path.join(s.dir, 'claude')), fs.readFileSync(s.hello));
+  assert.ok(fs.statSync(path.join(s.dir, 'lib', LOADER_NAME)).isFile());
+  // claude is the payload's, but for the PT_INTERP edit: its p_offset and p_filesz, and what is appended.
+  const orig = fs.readFileSync(s.hello);
+  const got = fs.readFileSync(path.join(s.dir, 'claude'));
+  const { phdr } = elf(orig).interp;
+  const blank = (b) => { const c = Buffer.from(b.subarray(0, orig.length)); c.fill(0, phdr + 8, phdr + 16); c.fill(0, phdr + 32, phdr + 40); return c; };
+  assert.deepStrictEqual(blank(got), blank(orig));
   // Arguments after the baude reach claude (hello's one-argument mode is the eventfd2 check).
   const e = s.run(['efd']);
   assert.strictEqual(e.stdout, 'efd ok\n', e.stderr);
@@ -151,15 +192,19 @@ test('refuses-corrupt-payload', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const s = await setup(t);
-  const bytes = fs.readFileSync(s.baude);
-  const tr = readTrailer(new Uint8Array(bytes));
-  // One byte inside claude: the trailer still parses, only the hash can tell.
-  bytes[tr.payloadOffset + tr.loaderLen + 10] ^= 0xff;
-  fs.writeFileSync(s.baude, bytes);
-  const r = s.run();
-  assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /sha256 mismatch/);
-  assert.strictEqual(r.stdout, '');
+  const good = fs.readFileSync(s.baude);
+  const tr = readTrailer(new Uint8Array(good));
+  // One byte inside claude: the trailer still parses, only the hash can tell. At 0, the ELF magic: the hash is
+  // checked before claude is read as an ELF file (for its PT_INTERP), so that is a sha256 mismatch too.
+  for (const at of [10, 0]) {
+    const bytes = Buffer.from(good);
+    bytes[tr.payloadOffset + tr.loaderLen + at] ^= 0xff;
+    fs.writeFileSync(s.baude, bytes);
+    const r = s.run();
+    assert.notStrictEqual(r.status, 0);
+    assert.match(r.stderr, /^baude: sha256 mismatch/, `byte ${at}`);
+    assert.strictEqual(r.stdout, '');
+  }
   assert.strictEqual(fs.existsSync(s.dir), false);
   // No half-unpacked temp dir is left behind either.
   assert.deepStrictEqual(fs.readdirSync(path.join(s.cache, 'clode', 'baude')), []);
@@ -311,9 +356,10 @@ test('runs where clode\'s JS made the cache dirs under umask 002 (0775)', async 
   assert.strictEqual(fs.statSync(path.join(s.cache, 'clode', 'baude')).mode & 0o777, 0o700);
 });
 
-// A12. An unpack dir is trusted only while it is whole: the marker written last reads as expected, and claude and the
-// loader have the trailer's sizes. A dir missing a part (a cache cleaner, a partial rm) is moved aside under the
-// .tmp.<sha256>. prefix clode's prune clears, and unpacked again; a dir from before the marker existed is too.
+// A12. An unpack dir is trusted only while it is whole: the marker written last reads as expected (it names layout 2
+// and claude's size after the PT_INTERP edit), the loader has the trailer's size, and claude the edited size. A dir
+// missing a part (a cache cleaner, a partial rm), or whose claude is not the edited one, is moved aside under the
+// .tmp.<sha256>. prefix clode's prune clears, and unpacked again.
 test('an unpack dir that lost a part is moved aside and unpacked again, never trusted', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -321,14 +367,22 @@ test('an unpack dir that lost a part is moved aside and unpacked again, never tr
   assert.strictEqual(s.run().stdout, 'hello\n');
   const tr = readTrailer(new Uint8Array(fs.readFileSync(s.baude)));
   const marker = path.join(s.dir, 'complete');
-  assert.strictEqual(fs.readFileSync(marker, 'utf8'), `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen}\n`);
-  const loader = path.join(s.dir, 'root', 'lib', 'ld-musl-x86_64.so.1');
+  const claude = path.join(s.dir, 'claude');
+  const edited = fs.statSync(claude).size;
+  assert.ok(edited > tr.claudeLen, 'the cached claude is the edited one, longer than the payload\'s');
+  const text = `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen} layout 2 claude ${edited}\n`;
+  assert.strictEqual(fs.readFileSync(marker, 'utf8'), text);
+  const loader = path.join(s.dir, 'lib', LOADER_NAME);
   const damage = {
-    'claude removed': () => fs.rmSync(path.join(s.dir, 'claude')),
-    'claude truncated': () => fs.truncateSync(path.join(s.dir, 'claude'), 10),
+    'claude removed': () => fs.rmSync(claude),
+    'claude truncated': () => fs.truncateSync(claude, 10),
+    'claude truncated to the payload\'s size (the appended interpreter cut off)': () => fs.truncateSync(claude, tr.claudeLen),
+    'claude replaced by the payload\'s, unedited (as plan 1 unpacked it)': () => fs.copyFileSync(s.hello, claude),
+    'claude one byte longer': () => fs.appendFileSync(claude, 'x'),
     'loader removed': () => fs.rmSync(loader),
-    'marker removed (as a dir unpacked before the marker existed)': () => fs.rmSync(marker),
+    'marker removed': () => fs.rmSync(marker),
     'marker rewritten': () => fs.writeFileSync(marker, 'BAUDE01 x 1 2\n'),
+    'marker from plan 1 (no layout)': () => fs.writeFileSync(marker, `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen}\n`),
   };
   const bdir = path.join(s.cache, 'clode', 'baude');
   for (const [what, hurt] of Object.entries(damage)) {
@@ -341,15 +395,17 @@ test('an unpack dir that lost a part is moved aside and unpacked again, never tr
     assert.strictEqual(aside.length, 1, `${what}: moved aside once`);
     assert.deepStrictEqual(fs.readdirSync(path.join(bdir, aside[0])), ['incomplete']);
     fs.rmSync(path.join(bdir, aside[0]), { recursive: true });
-    assert.strictEqual(fs.readFileSync(marker, 'utf8'), `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen}\n`);
+    assert.strictEqual(fs.readFileSync(marker, 'utf8'), text);
+    assert.strictEqual(fs.statSync(claude).size, edited);
     const again = s.run();
     assert.strictEqual(again.stderr, '', `${what}: the new unpack is trusted as it is`);
   }
 });
 
-// Review round, Minor 3: an unpack from before the marker existed is moved aside, except while a running baude of the
-// same payload may be using it (moving it would take that session's overlay root away). The guest pauses with no
-// argument (the running session) and says hello with one.
+// Plan 1's layout (root/lib/<loader> for the overlay, claude unedited, its marker or none) is never run. With nothing
+// running from it, it is moved aside and unpacked again as layout 2 (plan1-layout-reunpacked). While a running baude
+// of the same payload may be using it, moving it would take that session's overlay root away, so the run refuses
+// instead and leaves it alone. The guest pauses with no argument (the running session) and says hello with one.
 const PAUSE_S = `
     .globl _start
     .text
@@ -370,7 +426,47 @@ hi:
     .data
 msg: .ascii "hello\\n"
 `;
-test('a pre-marker unpack dir a running session uses is used as it is, not moved aside', async (t) => {
+
+// Turns s.dir into what plan 1 left: root/lib/<loader>, claude as in the payload, and plan 1's marker (or none).
+function makePlan1(s, { marker = true } = {}) {
+  const tr = readTrailer(new Uint8Array(fs.readFileSync(s.baude)));
+  fs.mkdirSync(path.join(s.dir, 'root', 'lib'), { recursive: true, mode: 0o700 });
+  fs.chmodSync(s.dir, 0o700);
+  fs.copyFileSync(path.join(built().out, 'musl', 'lib', LOADER_NAME), path.join(s.dir, 'root', 'lib', LOADER_NAME));
+  fs.rmSync(path.join(s.dir, 'lib'), { recursive: true, force: true });
+  fs.rmSync(path.join(s.dir, 'claude'), { force: true });
+  fs.copyFileSync(s.hello, path.join(s.dir, 'claude'));
+  fs.rmSync(path.join(s.dir, 'complete'), { force: true });
+  if (marker) fs.writeFileSync(path.join(s.dir, 'complete'), `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen}\n`);
+}
+
+test('plan1-layout-reunpacked', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const bdir = path.join(s.cache, 'clode', 'baude');
+  for (const marker of [true, false]) {
+    fs.mkdirSync(s.dir, { recursive: true, mode: 0o700 });
+    makePlan1(s, { marker });
+    const r = s.run();
+    assert.strictEqual(r.status, 0, `marker ${marker}: exited ${r.status}: ${r.stderr}`);
+    assert.strictEqual(r.stdout, 'hello\n');
+    assert.match(r.stderr, /the cache dir is from an older baude \(it has root\/\); unpacking it again/);
+    assert.ok(!fs.existsSync(path.join(s.dir, 'root')), 'no root/ in the new unpack');
+    assert.match(fs.readFileSync(path.join(s.dir, 'complete'), 'utf8'), / layout 2 claude \d+\n$/);
+    assert.strictEqual(elf(fs.readFileSync(path.join(s.dir, 'claude'))).interp.name, path.join(s.dir, 'lib', LOADER_NAME));
+    // The old tree went aside whole, where clode's prune clears it; nothing of it is left in the unpack dir.
+    const aside = fs.readdirSync(bdir).filter((n) => n.startsWith(`.tmp.${s.sha256}.`));
+    assert.strictEqual(aside.length, 1);
+    assert.ok(fs.existsSync(path.join(bdir, aside[0], 'incomplete', 'root', 'lib', LOADER_NAME)));
+    fs.rmSync(path.join(bdir, aside[0]), { recursive: true });
+    const again = s.run();
+    assert.strictEqual(again.stdout, 'hello\n');
+    assert.strictEqual(again.stderr, '', 'the new unpack is trusted as it is');
+  }
+});
+
+test('a plan-1 unpack dir a running session uses is refused, neither run nor moved aside', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-pause-')), 'pause.S');
@@ -378,31 +474,31 @@ test('a pre-marker unpack dir a running session uses is used as it is, not moved
   fs.writeFileSync(src, PAUSE_S);
   const s = await setup(t, src);
   assert.strictEqual(s.run(['x']).stdout, 'hello\n');
-  const marker = path.join(s.dir, 'complete');
   const { spawn } = require('node:child_process');
   const session = spawn(s.baude, [], { stdio: 'ignore', cwd: s.work, env: { ...process.env, XDG_CACHE_HOME: s.cache } });
   const exited = new Promise((r) => session.once('close', r));
+  const bdir = path.join(s.cache, 'clode', 'baude');
   try {
     await new Promise((res, rej) => { session.once('spawn', res); session.once('error', rej); });
-    // Running from the unpack dir once Blink has mapped claude from it; only then is it made pre-marker.
+    // Running from the unpack dir once Blink has mapped claude from it; only then is it made plan 1's.
     const maps = `/proc/${session.pid}/maps`;
     for (let i = 0; i < 200 && !fs.readFileSync(maps, 'utf8').includes(path.join(s.dir, 'claude')); i++) {
       await new Promise((r) => setTimeout(r, 50));
     }
     assert.ok(fs.readFileSync(maps, 'utf8').includes(path.join(s.dir, 'claude')), 'the session runs from the unpack dir');
-    fs.rmSync(marker);   // as an unpack from before the marker existed
-    const bdir = path.join(s.cache, 'clode', 'baude');
+    makePlan1(s);
     const r = s.run(['x']);
-    assert.strictEqual(r.stdout, 'hello\n', r.stderr);
-    assert.match(r.stderr, /from an older baude and a running session uses it; using it as it is/);
+    assert.notStrictEqual(r.status, 0);
+    assert.strictEqual(r.stdout, '', 'not run');
+    assert.match(r.stderr, /from an older baude \(it has root\/\) and a running session uses it; end that session and run again/);
     assert.deepStrictEqual(fs.readdirSync(bdir).filter((n) => n.startsWith('.tmp.')), [], 'nothing moved aside');
-    assert.ok(!fs.existsSync(marker), 'left as it was');
+    assert.ok(fs.existsSync(path.join(s.dir, 'root', 'lib', LOADER_NAME)), 'left as it was');
   } finally { session.kill(); await exited; }
   // Control: with nothing running from it, it is moved aside and unpacked again.
   const c = s.run(['x']);
   assert.strictEqual(c.stdout, 'hello\n');
-  assert.match(c.stderr, /the cache dir was incomplete .*unpacking it again/);
-  assert.ok(fs.existsSync(marker));
+  assert.match(c.stderr, /from an older baude \(it has root\/\); unpacking it again/);
+  assert.ok(!fs.existsSync(path.join(s.dir, 'root')));
 });
 
 // A7. Durability: each file and directory of an unpack is fsynced before the rename that makes it visible, and the
@@ -425,7 +521,7 @@ test('an unpack fsyncs its files and dirs before the rename, and the parent afte
   const bdir = path.join(s.cache, 'clode', 'baude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tmp = `${bdir}/\\.tmp\\.${s.sha256}\\.\\w+`;
   const rename = at(new RegExp(`^rename\\("${tmp}", "${bdir}/${s.sha256}"\\)`));
-  for (const p of ['/root/lib/ld-musl-x86_64\\.so\\.1', '/claude', '/complete', '/root/lib', '/root', '']) {
+  for (const p of ['/lib/ld-musl-x86_64\\.so\\.1', '/claude', '/complete', '/lib', '']) {
     assert.ok(at(new RegExp(`^fsync\\(\\d+<${tmp}${p}>\\)`)) < rename, `fsync of ${p || 'the temp dir'} before the rename`);
   }
   assert.ok(at(new RegExp(`^fsync\\(\\d+<${bdir}>\\)`)) > rename, 'the parent after');
@@ -459,4 +555,174 @@ test('without /proc it says why it is running as plain Blink', async (t) => {
   assert.match(r.stderr, /^baude: cannot open \/proc\/self\/exe, so a payload cannot be looked for; running as plain Blink: \/proc\/self\/exe: No such file or directory$/m);
   assert.notStrictEqual(r.status, 0);
   assert.ok(!fs.existsSync(path.join(jail, 'cache')), 'nothing unpacked');
+});
+
+// Plan 2a, no overlay. What is left in an unpack dir after a run: the loader, claude, the marker, and perhaps Blink's
+// log. Never root/ (plan 1's overlay layer) or anything a guest created.
+function unpackTree(dir) {
+  const out = [];
+  const walk = (rel) => {
+    for (const e of fs.readdirSync(path.join(dir, rel), { withFileTypes: true })) {
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      out.push(e.isDirectory() ? `${r}/` : r);
+      if (e.isDirectory()) walk(r);
+    }
+  };
+  walk('');
+  return out.filter((n) => n !== 'blink.log').sort();
+}
+const UNPACK_TREE = ['claude', 'complete', 'lib/', `lib/${LOADER_NAME}`];
+
+test('interp-points-at-cache', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const r = s.run();
+  assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout, 'hello\n');
+  const orig = elf(fs.readFileSync(s.hello));
+  const got = elf(fs.readFileSync(path.join(s.dir, 'claude')));
+  assert.strictEqual(orig.interp.name, `/lib/${LOADER_NAME}`, 'control: linked as upstream is');
+  assert.strictEqual(got.interp.name, path.join(s.dir, 'lib', LOADER_NAME));
+  assert.strictEqual(got.interp.filesz, got.interp.name.length + 1);
+  // p_vaddr (and p_memsz) still name the old string, inside a PT_LOAD: musl's loader reads its own name there (and
+  // strcmps it against each NEEDED). MEASURED: moved to a page past the last PT_LOAD, this fixture SIGSEGVs in musl.
+  assert.strictEqual(got.interp.vaddr, orig.interp.vaddr);
+  assert.strictEqual(got.interp.memsz, orig.interp.memsz);
+  assert.ok(got.loads.some((l) => l.vaddr <= got.interp.vaddr && got.interp.vaddr + got.interp.memsz <= l.vaddr + l.filesz),
+    'PT_INTERP\'s p_vaddr lies in a PT_LOAD');
+});
+
+test('long-cache-path-appends-interp', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t, HELLO_S, { cache: (d) => path.join(d, 'c'.repeat(60), 'd'.repeat(60)) });
+  assert.ok(s.cache.length >= 120, `XDG_CACHE_HOME is ${s.cache.length} characters`);
+  const r = s.run();
+  assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout, 'hello\n');
+  const size = fs.statSync(s.hello).size;
+  const { interp } = elf(fs.readFileSync(path.join(s.dir, 'claude')));
+  assert.strictEqual(interp.name, path.join(s.dir, 'lib', LOADER_NAME));
+  assert.ok(interp.offset >= size, `PT_INTERP at ${interp.offset}, past the payload's ${size} bytes`);
+  assert.strictEqual(interp.offset % 8, 0);
+  assert.strictEqual(fs.statSync(path.join(s.dir, 'claude')).size, interp.offset + interp.filesz);
+});
+
+// The other branch: a name that fits the PT_INTERP segment's p_filesz goes in place, NUL-padded, and the file keeps
+// its size. (Upstream's slot is 25 bytes, so this never happens to it; the fixture's is 401.)
+test('interp-in-place-when-it-fits', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t, HELLO_S, { link: { interp: `/${'x'.repeat(400)}` } });
+  const r = s.run();
+  assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout, 'hello\n');
+  const before = fs.readFileSync(s.hello);
+  const after = fs.readFileSync(path.join(s.dir, 'claude'));
+  const was = elf(before).interp;
+  const { interp } = elf(after);
+  assert.strictEqual(interp.name, path.join(s.dir, 'lib', LOADER_NAME));
+  assert.strictEqual(after.length, before.length);
+  assert.deepStrictEqual({ ...interp, name: 0 }, { ...was, name: 0 }, 'the header is unchanged');
+  assert.ok(after.subarray(interp.offset + interp.name.length, interp.offset + interp.filesz).every((b) => b === 0),
+    'NUL-padded to the end of the slot');
+});
+
+test('no-layer-dir', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  assert.strictEqual(s.run().stdout, 'hello\n');
+  assert.ok(!fs.existsSync(path.join(s.dir, 'root')));
+  assert.deepStrictEqual(unpackTree(s.dir), UNPACK_TREE);
+});
+
+// A payload claude that is not what the edit needs is refused by name: after the sha256 check (it matches here: these
+// bytes are what was blobulated), and with nothing left in the cache.
+test('refuses a payload claude it cannot give a PT_INTERP', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const cases = [
+    ['static', { link: { static: true } }, /has no PT_INTERP \(it is not dynamically linked\)/],
+    ['not ELF', { mutate: (b) => { b[0] = 0; return b; } }, /is not an ELF file/],
+    ['ELFCLASS32', { mutate: (b) => { b[4] = 1; return b; } }, /is not a 64-bit ELF file \(ELFCLASS64\)/],
+    ['big-endian', { mutate: (b) => { b[5] = 2; return b; } }, /is not a little-endian ELF file \(ELFDATA2LSB\)/],
+  ];
+  for (const [what, opts, want] of cases) {
+    const s = await setup(t, HELLO_S, opts);
+    const r = s.run();
+    assert.notStrictEqual(r.status, 0, what);
+    assert.strictEqual(r.stdout, '', what);
+    assert.match(r.stderr, new RegExp(`^baude: the payload's claude ${want.source}; refusing to run it$`, 'm'), what);
+    assert.deepStrictEqual(fs.readdirSync(path.join(s.cache, 'clode', 'baude')), [], `${what}: nothing left`);
+  }
+});
+
+// The guest for creates-land-on-host: execve(argv[1], &argv[1], envp), else exit 127.
+const EXEC_S = `
+    .globl _start
+    .text
+_start:
+    movq (%rsp), %rcx
+    leaq 16(%rsp), %rsi
+    movq (%rsi), %rdi
+    leaq 16(%rsp,%rcx,8), %rdx
+    movl $59, %eax
+    syscall
+    movl $60, %eax
+    movl $127, %edi
+    syscall
+`;
+
+// A guest shell: Alpine's busybox, pinned in blink/PIN (test-busybox lines) and fetched by
+// scripts/fetch-musl-loader.sh, the script that fetches the musl loader, over a PIN of those lines as musl-loader ones.
+// Dynamic, so it is run as `<musl loader> <busybox> sh -c ...`: its own PT_INTERP names /lib/ld-musl-x86_64.so.1,
+// which a glibc host has not got. Online (it downloads the 3.7 MB minirootfs).
+let busyboxPath = null;
+function busybox() {
+  if (busyboxPath) return busyboxPath;
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-busybox-'));
+  process.on('exit', () => fs.rmSync(d, { recursive: true, force: true }));
+  const pin = fs.readFileSync(path.join(REPO, 'blink', 'PIN'), 'utf8').split('\n')
+    .filter((l) => /^test-busybox(-file)? /.test(l)).map((l) => l.replace(/^test-busybox/, 'musl-loader'));
+  assert.ok(pin.length >= 2, 'blink/PIN has test-busybox and test-busybox-file lines');
+  fs.writeFileSync(path.join(d, 'PIN'), `${pin.join('\n')}\n`);
+  const out = path.join(d, 'busybox');
+  const r = spawnSync('/bin/sh', [path.join(REPO, 'scripts', 'fetch-musl-loader.sh'), out],
+    { encoding: 'utf8', env: { ...process.env, BLINK_PIN: path.join(d, 'PIN'), TMPDIR: d } });
+  assert.strictEqual(r.status, 0, `fetching busybox: ${r.stderr}`);
+  fs.chmodSync(out, 0o755);
+  busyboxPath = out;
+  return out;
+}
+
+// Plan 1's blocker, its two-command repro: under the overlay, `mkdir -p` of a directory the host already has made a
+// copy of it in the overlay root, and the file after it landed there. Now the guest's creates, under /tmp and under
+// $HOME, land on the host, and the unpack dir gains nothing.
+test('creates-land-on-host', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  if (process.env.CLODE_OFFLINE === '1') {
+    return t.skip('CLODE_OFFLINE=1: the guest shell (busybox) is downloaded; run with `node test/run.mjs --online`');
+  }
+  const bb = busybox();
+  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-exec-')), 'exec.S');
+  t.after(() => fs.rmSync(path.dirname(src), { recursive: true, force: true }));
+  fs.writeFileSync(src, EXEC_S);
+  const s = await setup(t, src);
+  const T = path.join(s.d, 'host');
+  const home = path.join(s.d, 'home');
+  fs.mkdirSync(T);
+  fs.mkdirSync(home);
+  const loader = path.join(built().out, 'musl', 'lib', LOADER_NAME);
+  const r = s.run([loader, bb, 'sh', '-c',
+    `mkdir -p ${T}/existing; echo hi > ${T}/existing/f; mkdir -p "$HOME/.claude"; echo hi > "$HOME/.claude.json"`],
+  { HOME: home });
+  assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(fs.readFileSync(path.join(T, 'existing', 'f'), 'utf8'), 'hi\n', 'on the host, under /tmp');
+  assert.ok(fs.statSync(path.join(home, '.claude')).isDirectory(), 'on the host, under $HOME');
+  assert.strictEqual(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), 'hi\n');
+  assert.deepStrictEqual(unpackTree(s.dir), UNPACK_TREE, 'nothing new under the unpack dir');
+  assert.deepStrictEqual(fs.readdirSync(s.work), []);
 });
