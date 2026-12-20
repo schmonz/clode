@@ -6,8 +6,42 @@ Task 4 on) its fix and the soak numbers after the fix.
 
 The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64 and on linux-arm64.
 Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a signal, or no
-exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate on linux-x64. It is marked todo until
-Task 4.
+exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate on linux-x64. It stays marked todo
+until a serial soak reaches 99/100; after Task 4 none has.
+
+## Status after Task 4 (linux-x64)
+
+The gate is not met: the final serial soak with patches 0001-0009 gave 96/100 (see "Final soak"). The soak test's
+`todo` stays.
+
+| class | cause (measured) | status |
+|---|---|---|
+| segv-raise-setjmp | Blink's madvise(MADV_DONTNEED) did nothing, so purged guest memory kept stale bytes | FIXED by patch 0007 |
+| bun-panic-connecting-socket | the same as segv-raise-setjmp | FIXED by patch 0007 (the same patch) |
+| hang-no-output | Blink's JIT reserved movsd's 8-byte store as 16 read-only bytes; across a page the store was lost | FIXED by patch 0008 |
+| hang-after-output | not separated from 0007's cause; it disappeared with 0007 (see its section) | 0 in the 248 soak runs since 0007 |
+| sigill-jit, and a Blink assertion | Blink's JIT reused retired blocks while threads still ran them (a fixture shows it; the link to these Claude failures is UNVERIFIED) | patch 0009; 0 in the 124 runs since (4 in the 100 before) |
+| segv-residual (new) | not found | OPEN: 4/100 in the final soak |
+
+Task 4's experiments ran in a fresh scratch dir, `baude-dev:/home/tester/t4`, with its own Blink work tree (the pin
+plus 0001-0006, then each fix). Where runs went concurrently the lane count is given. The container was restarted
+once during Task 4 (to clear zombies); after that every run went under `tini`.
+
+## Final soak (Task 4)
+
+Both soaks ran serially (one run at a time) as `soak.sh` (`scripts/baude-soak.sh -n 100 -t 90 -e 1 -m
+'Not logged in'` over the 48-layout PAD sweep of Task 3), with a baude blobulated in scratch from Claude Code 2.1.353
+and the Blink that `scripts/build-blink.sh` built from this tree's patches. The upstream bytes stayed in scratch and
+were deleted after. Nothing else of Task 4's ran in the container during p9full; for p8full that was not
+recorded, so experiment runs may have overlapped it.
+
+| soak | patches | window (UTC) | result |
+|---|---|---|---|
+| `soaks/p8full` | 0001-0008 | 14:25:37-14:54:16 | `soak: N=100 ok=95 crash=5 hang=0 wrong=0`: 3 sigill-jit, 1 Blink assertion, 1 segv-residual |
+| `soaks/p9full` | 0001-0009 | 15:25:09-15:52:26 | `soak: N=100 ok=96 crash=4 hang=0 wrong=0`: 4 segv-residual |
+
+Below the gate (99). Of the classes Task 3 found, segv-raise-setjmp, bun-panic-connecting-socket and both hangs had 0
+in the 200 runs; sigill-jit had 3 in p8full and 0 in p9full. What is left is segv-residual (OPEN, below).
 
 ## Setup for every measurement below (linux-x64, Task 3, 2026-12-20)
 
@@ -350,6 +384,43 @@ FUTEX_WAIT_BITSET was not implemented. With 0007 alone the class was gone, so th
 futex change against. The exit-time burst of `unsupported futex op 0x9` lines still appears. The class is put down to
 the same stale-memory corruption as segv-raise-setjmp, since a guest whose lists hold stale bytes can loop. That link
 is UNVERIFIED; what is measured is the before and after.
+
+## Class: segv-residual (new in Task 4, OPEN)
+
+Guest SIGSEGVs that remain with 0007 and 0008 in, at any point of the run, on the main thread or a worker. Bun
+prints its panic and re-raises, so blink.log shows the same `_setjmp`/`raise` frames as segv-raise-setjmp, but the
+faulting code and addresses differ from run to run, and `doctor -j` (that class's reproducer) does not hit them.
+
+**What it looks like.**
+- `soaks/p8full` (0007 and 0008, N=100): run 28 (pad 27) printed `Not logged in`, then `panic(main thread):
+  Segmentation fault at address 0x1`, rip `code+0x112b0e` (AOT code), `Code at rip: 05 e9 29 fe ff ff 4c 8b 45 08 4d
+  3b 85 e8 33 00`, 16 s, rc 139. Task 2 saw 2 of these ("SIGSEGV after Not logged in"). (An earlier draft of this
+  section said 3 in that soak's first 63 runs; the other two were SIGILLs, counted under sigill-jit below.)
+- `soaks/p9full` (0007, 0008 and 0009, N=100), all rc 139, all before any output:
+  - run 8 (pad 7), 9.5 s: `panic(main thread): Segmentation fault at address 0x4`, `Code at rip: 48 8b 95 38 ff ff
+    ff 48 8b 8d 08 ff ff ff 48 01`;
+  - run 28 (pad 27), 5.8 s, and run 77 (pad 28), 7 s: main thread, at addresses 0xE7FB8018 and 0x592, both at the
+    same code, `Code at rip: 89 72 60 eb 00 41 c7 40 18 00 00 00 00 4d 89 50` (`mov %esi,0x60(%rdx)` with a garbage
+    rdx);
+  - run 67 (pad 18), 5 s: a worker, `panic: Segmentation fault at address 0xFFFFFFFFFFFFFF89`, `Code at rip: 74 23 40
+    f6 c7 01 75 11 f0 83 4c 24 c0 00 48 8b`.
+- Replaying those 4 pads 6 times each with 0009 (`soaks/rep9aa`, serial, same directory name length so the same
+  layouts): 22 ok, 2 SIGSEGV: pad 28 run 2 after `Not logged in` (worker, address 0xFFFFFFFFFFFFFF8B), pad 7 run 1 at
+  4 s (main thread, address 0xA3A470F). Pads 27 and 18: 6/6 ok. So these do not follow the layout.
+
+**Hit rate:** 1/100 in `soaks/p8full`, 4/100 in `soaks/p9full`, 2/24 in the replay. The rise from p8full to p9full
+is not put down to 0009: 0009 never had to hold a block back in p9full (no "ran out of jit memory" in any
+blink.log), so the only change there was a store and a fence per JIT entry. Over all classes the two soaks are close
+(5 and 4 failures in 100); per class the counts are too small to tell apart.
+
+**Cause: not found (UNVERIFIED).** The fault addresses (0x1, 0x4, 0x592, -0x77, -0x75, 0xA3A470F, 0xE7FB8018) are
+garbage pointers, like the stale memory of segv-raise-setjmp, but 0007 covers the madvise paths that class used.
+With the JIT off: 48/48 ok (`blink -m -j` on the unpacked claude, one run per PAD length 0-47, 3 lanes
+concurrently, 38-43 s each, `res/jj`). That leans toward the JIT but does not show it: at 4/100, 0 in 48 happens by
+chance about 1 time in 7 (0.96^48 = 0.14).
+
+No reproducer above a few percent yet. The next measurements: whether a SIGSEGV survives `-j` at all in a few hundred
+runs; and which guest memory calls precede a crash (Blink's -s strace of the crashing thread, compared to an ok run).
 
 ## Class: sigill-jit (new), and a Blink assertion
 
