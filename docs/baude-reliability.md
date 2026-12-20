@@ -213,8 +213,11 @@ Which guest allocator relies on the zeros was not identified (UNVERIFIED: mimall
 
 **Fix: patch 0007 (`blink/patches/0007-madvise-dontneed.patch`).** Under -m, a touched private anonymous page is
 zeroed, and a file or shared page goes to the host's madvise(), whose host mapping carries the guest's flags.
-Untouched pages are left alone. In linear mode the host madvise() covers the range. Executable pages lose their JIT
-paths.
+Untouched pages are left alone. In linear mode the guest's own linear pages go to the host madvise(). Only pages the
+guest's page table maps are touched; a hole makes the call fail with ENOMEM, as on Linux. Executable pages lose their
+JIT paths. (Fix round 1: the first version handed linear mode's whole range to the host madvise() unchecked, so a
+guest could discard Blink's own memory, and skipped the JIT reset there; see the patch header and the "page table"
+fixture.)
 
 **After:** 0/16 and 0/12 above, and 0 crashes of this class in the 48-layout soak (`soaks/p7a`, 1 to 3 experiment
 lanes beside it): `soak: N=48 ok=42 crash=0 hang=6 wrong=0`, all 6 hangs hang-no-output. Then 0 in the serial

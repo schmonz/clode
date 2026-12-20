@@ -9,7 +9,10 @@ class ("panic: us_connecting_socket_t with kind=invalid", rc 134). Several of th
 
 Fix: under -m (baude's mode), zero each touched private anonymous page and pass file or shared pages to the host's
 madvise(), whose host mapping has the guest's own flags. Untouched (reserved) pages are left alone. In linear mode,
-the host madvise() covers the range. Executable pages lose their JIT paths.
+the guest's own linear pages go to the host's madvise() (whole host pages). Either way only pages the guest's page
+table maps are touched, as in SyncVirtual(): a hole is skipped and the call then fails with ENOMEM, as on Linux
+(measured natively: mapped parts zeroed, rc -1 ENOMEM). In linear mode a never-mapped guest address can be Blink's
+own memory, so it must never reach the host madvise(). Executable pages lose their JIT paths in both modes.
 
 Repro (baude-dev, an unpacked 2.1.353 at $C, fresh HOME $H):
   env -i HOME=$H PATH=/usr/bin:/bin TERM=xterm USER=tester \
@@ -23,6 +26,13 @@ Evidence (2026-12-20, 2 to 4 lanes running concurrently):
 - guest fixture (test/blink-build.test.cjs "patch 0007"): anonymous private page reads 0xab after DONTNEED
   without the patch (want 0) and the private file page reads 'X' (want the file's 'F'); with it all read right,
   under -m and in linear mode.
+- (fix round 1) The first version of this patch passed linear mode's whole range to the host madvise() unchecked, and
+  skipped the JIT reset there. Guest fixture (test/blink-build.test.cjs "patch 0007 ... page table"): native Linux
+  prints "jit-reset: ok", "hole: rc=-1 errno=ENOMEM first=0 last=0", "unmapped: rc=-1 errno=ENOMEM", "alive". The
+  first version: in linear mode Blink itself died of SIGSEGV, after the madvise of guest 0x500000000000 +
+  0x280000000000, which the guest never mapped and whose host addresses include Blink's image (skew 1-5 TiB; which page
+  broke Blink is UNVERIFIED); -m
+  printed "hole: rc=0" and "unmapped: rc=0". This version matches Linux in both modes.
 
 diff --git a/blink/machine.h b/blink/machine.h
 index e1d45ac..53229f2 100644
@@ -37,23 +47,24 @@ index e1d45ac..53229f2 100644
  bool IsFullyMapped(struct System *, i64, i64);
  bool IsFullyUnmapped(struct System *, i64, i64);
 diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
-index 91dc459..f007bf5 100644
+index 91dc459..a9db865 100644
 --- a/blink/memorymalloc.c
 +++ b/blink/memorymalloc.c
-@@ -1424,6 +1424,72 @@ MemoryDisappeared:
+@@ -1424,6 +1424,88 @@ MemoryDisappeared:
    return enomem();
  }
  
 +// madvise(MADV_DONTNEED). Linux discards the pages: the next read of a private anonymous page sees zeros, of a
-+// private file page the file's bytes again, and a shared page keeps its contents. A no-op leaves stale bytes where
-+// the guest expects zeros, which corrupts it (clode's blink/patches/0007 has the evidence). Caller holds mmap_lock.
++// private file page the file's bytes again, and a shared page keeps its contents. Guest allocators depend on the
++// zeros (they hand the purged memory out again as zeroed), so this cannot be a no-op. The caller holds mmap_lock.
 +int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
 +  u8 *pp;
-+  i64 end;
 +  u64 pt, key;
-+  long pagesize;
++  long i, pagesize;
 +  unsigned level;
-+  bool code_changed;
++  i64 a, b, end, orig_virt;
++  bool code_changed, hole;
++  struct ContiguousMemoryRanges ranges;
 +  if (virt & 4095)
 +    return einval();
 +  if (size <= 0)
@@ -62,21 +73,21 @@ index 91dc459..f007bf5 100644
 +  if (!IsValidAddrSize(virt, size))
 +    return einval();
 +  pagesize = FLAG_pagesize;
-+  if (HasLinearMapping()) {
-+    // linear mappings were made with the guest's own flags, so the host's
-+    // madvise() has the right effect, on the whole host pages in the range
-+    i64 a = ROUNDUP(virt, pagesize), b = ROUNDDOWN(virt + size, pagesize);
-+    if (a < b && madvise(ToHost(a), b - a, MADV_DONTNEED))
-+      return -1;
-+    return 0;
-+  }
-+  code_changed = false;
++  orig_virt = virt;
++  hole = code_changed = false;
++  memset(&ranges, 0, sizeof(ranges));
++  // walk the guest's page table, as SyncVirtual() does: only pages the guest
++  // has mapped are discarded. Like Linux, a hole in the range is skipped, and
++  // makes the call fail with ENOMEM once the mapped pages have been handled.
++  // In linear mode, guest addresses the guest never mapped can be Blink's own
++  // memory, so the host madvise() must never be given those.
 +  for (end = virt + size; virt < end;) {
 +    for (pt = s->cr3, level = 39;; level -= 9) {
 +      pp = GetPageAddress(s, pt, level == 39) + ((virt >> level) & 511) * 8;
 +      pt = LoadPte(pp);
 +      if (!(pt & PAGE_V)) {
 +        // nothing mapped at this level: skip what this entry would cover
++        hole = true;
 +        virt = ROUNDDOWN(virt, (i64)1 << level) + ((i64)1 << level);
 +        break;
 +      }
@@ -90,6 +101,9 @@ index 91dc459..f007bf5 100644
 +        // file or shared page, backed by a host mmap() made with the
 +        // guest's flags, so the host's madvise() has the right effect
 +        unassert(!madvise(FindHostPage(pt), 4096, MADV_DONTNEED));
++      } else if (HasLinearMapping() && key == (PAGE_HOST | PAGE_MAP)) {
++        // the guest's own linear mapping, made with the guest's flags
++        AddPageToRanges(&ranges, virt, end);
 +      } else {
 +        // untouched (PAGE_RSRV) pages still read as zeros or the file
 +        key = 0;
@@ -105,9 +119,21 @@ index 91dc459..f007bf5 100644
 +      break;
 +    }
 +  }
++  // linear ranges: only whole host pages, since a host page may also hold
++  // guest pages outside the range
++  for (i = 0; i < ranges.i; ++i) {
++    a = ROUNDUP(ranges.p[i].a, pagesize);
++    b = ROUNDDOWN(ranges.p[i].b, pagesize);
++    if (a < b && madvise(ToHost(a), b - a, MADV_DONTNEED)) {
++      LOGF("madvise(%#" PRIx64 ", %#" PRIx64 ", MADV_DONTNEED) within [%#" PRIx64
++           ", %#" PRIx64 ") failed: %s",
++           a, b - a, orig_virt, end, DescribeHostErrno(errno));
++    }
++  }
++  free(ranges.p);
 +  if (code_changed)
 +    InvalidateSystem(s, false, true);
-+  return 0;
++  return hole ? enomem() : 0;
 +}
 +
  int SyncVirtual(struct System *s, i64 virt, i64 size, int sysflags) {
