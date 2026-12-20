@@ -539,3 +539,56 @@ UNVERIFIED.
 - Host `strace -f` slows the guest enough to change outcomes: `doctor -j` under a full trace ran to rc 0.
 - Tools installed for this: `gdb` (apt, `gdb 15.1-1ubuntu1~24.04.1`) in `baude-dev`, as root. Blink's symbols are in
   baude itself, so `gdb /path/to/baude <pid>` with `p/x g_machine->ip` reads the guest rip.
+
+## linux-arm64 (plan 2a Task 5)
+
+Measured on a native aarch64 host (Ubuntu 24.04.5 arm64 VM, qemu hvf on Apple M1, kernel 6.8.0-155, 4 KiB pages,
+gcc 13.3.0) by the arm64 agent, 2026-12-20, with Claude Code 2.1.353 linux-x64-musl blobulated by
+`test/baude-online.cjs`. The numbers below are copied from that agent's EVIDENCE.txt and EVIDENCE-0012.txt; this
+tree did not re-run them on arm64.
+
+**The N=3 probe (patches 0001-0010): 0/3.** Every run died with a deterministic SIGSEGV at startup, at guest rip
+0x8596909 (`minsd -0x76c8269(%rip),%xmm0`), fault address 0xECEB5E (the correct effective address plus 0x4b6). Under
+`-j` (interpreter) the same runs were ok in 34-44 s. Two separate bugs in upstream Blink at the pin a46517e, found one
+behind the other, both in `blink/uop.c`, both only on a non-x86 host. Neither is in our patches.
+
+| patch | cause | fix | fixture |
+|---|---|---|---|
+| 0011 | `GetMicroOpLengthImpl` inlines a micro-op's host code up to its first RET. On aarch64 `GetInstructionLength` accepts B.cond, CBZ, CBNZ, TBZ and TBNZ as relocatable without checking where they go. GCC 13 compiles `OpPsdMind1` (minsd) as `fcmpe d0,d1; b.gt +0x20; str; ret; fmov d0,d1; str; ret`, so the copied `b.gt` jumps 0x20 bytes into whatever the JIT emitted after it | a micro-op is not relocatable if any conditional branch target lies outside [0, n] (n = copied length); it is called instead | `test/fixtures/blink/minsd.c` |
+| 0012 | the portable (`!X86_INTRINSICS`) fast ALU micro-ops compute FastAdd{8,16,32}'s carry as `z < y` and FastAdc's as `(t < x) \| (z < y)`, where z is the truncated sum but y is the u64 immediate, sign-extended; for a negative immediate CF is always 1. Claude's countdown `mov $2,%r15d; 1: ... add $0xffffffff,%r15d; jb 1b` (41 83 c7 ff) therefore never ended: 100% CPU, no syscalls | compare against y truncated to the operand width: `z < (u32)y`, `(u16)y`, `(u8)y` | `test/fixtures/blink/addcf.c` |
+
+How each was reproduced (on linux-arm64, `blink` the built Blink):
+
+- 0011: `x86_64-linux-gnu-gcc -O1 -static -o minsd minsd.c && blink -m -C / $PWD/minsd plain`
+  (variants `plain`, `aftercas`, `addsd`; 200000 iterations, every value checked).
+  - 0001-0010: `plain` and `aftercas` SIGSEGV (code=2) at K+0x10, rc 139; with 0001-0006, K+0x4a8. `addsd` (a
+    straight-line micro-op): 0 of 200000 wrong in every build. `-j`: 0 wrong.
+  - 0001-0011: all three variants 0 of 200000 wrong, rc 0, with and without `-m`.
+  - claude: 0001-0010 JIT 3/3 SIGSEGV, rc 139; with 0011 0/3 crashed, but all 3 then spun until killed (the 0012 bug).
+- 0012: `x86_64-linux-gnu-gcc -O1 -static -o addcf addcf.c && blink [-j] -m -C / $PWD/addcf`.
+  - 0001-0006 and 0001-0011, JIT: loop32 100000/100000 wrong (1000 trips, the fixture's cap, instead of 3), add32
+    7142, add32b 28571, add16 14285, add8 21428, adc32 7142 wrong. `-j`: 0 wrong everywhere.
+  - 0001-0012, JIT and `-j`: 0 wrong in every variant, rc 0; the 0011 fixture still 0 wrong.
+  - Spin location: `sudo gdb -batch -p <blink pid> -ex "p/x g_machine->ip"`, 6 samples, all in guest
+    0x8d81412..0x8d814de or 0x90c7c3f (the loop's call site).
+
+**With 0001-0012, `claude -p hello` on linux-arm64: 3/3 ok in 10-12 s** (rc 1, `Not logged in`; command
+`blink -m -L log -C / claude -p hello`, fresh HOME, 120 s kill); the interpreter (`-j`) takes 34-44 s. Without 0012
+(0001-0011): 3/3 killed at 120 s with no output.
+
+Build: 0001-0012 rc 0, 25 s, the same 2 warnings as 0001-0010. Both patches change only code compiled when the host is
+not x86-64 (0011: inside `#if defined(__aarch64__)`; 0012: the `!X86_INTRINSICS` branch). Their fixtures are in
+`test/blink-build.test.cjs`; on x64 they pass with and without the patches, so their failing-before evidence is the
+arm64 runs above.
+
+**arm64 N=100 soak: PENDING.** Still running on the arm64 host when this was written. Fill in: window, patches,
+`soak: N=100 ok=? crash=? hang=? wrong=?`, median time per run.
+
+## x64 re-soak with 0001-0012 (Task 5)
+
+On linux-x64 (`baude-dev`, under `tini`), Blink built by `scripts/build-blink.sh` with 0001-0012 applies and builds
+cleanly. `BLINK_BUILT=<that build> node --test test/blink-build.test.cjs test/baude-unpack.test.cjs`: 34 tests, 32
+pass, 0 fail, 2 skipped (both need root); the 0011 and 0012 fixtures pass, as expected on an x64 host (the bugs are
+aarch64-host-only). Then `BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs` (serial, 2026-12-20,
+20:11-20:40 UTC, 1766 s) passed, i.e. ok >= 99 of 100 under the gate's assertion. The test does not print the count
+(Task 4's 100/100 came from `scripts/baude-soak.sh` directly), so the exact ok number is not recorded here.
