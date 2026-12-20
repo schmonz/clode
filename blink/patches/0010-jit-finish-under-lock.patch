@@ -1,0 +1,162 @@
+blink patch 0010: FinishJit() installs a path under the same lock that retires JIT blocks
+
+Bug: Blink's JIT (a46517e, jit.c FinishJit) checks that no page reset or ForceJitBlocksToRetire() happened since the
+path was started (jb->pagegen) and then, without jit->lock, takes the jumps waiting on this address (GetJitJumps),
+installs the hook (SetJitHook), writes those waiting jumps into the waiting paths' code (FixupJitJumps), and files
+its own pending jumps (CommitJitJumps), each step locking on its own or not at all. ForceJitBlocksToRetire() runs
+under jit->lock in another thread. When it lands between the check and the install:
+- the new path's hook goes in after every hook was cleared, while its direct jumps (made by Connect() and splicing
+  from hooks seen before) point into blocks that were just retired; threads that enter it are new, so patch 0009
+  doesn't hold those blocks back, and they run whatever StartJit() writes there next;
+- the waiting jumps it took before the retirement are written into paths in retired blocks, i.e. into code that is
+  being reused.
+Either way a guest thread runs code that isn't its own: guest SIGSEGVs at garbage addresses, SIGILL, or Blink
+helpers called with nonsense. With Claude Code 2.1.353 under baude, about 4 runs in 100 ("segv-residual",
+docs/baude-reliability.md).
+
+Fix: FinishJit() holds jit->lock from the pagegen check until the hook, the waiting jumps and its own pending jumps
+are in place, using unlocked variants of GetJitJumps, UpdateJitHook and CommitJitJumps. A retirement now either
+comes first (and FinishJit abandons the path) or after (and sees the path's block as one to retire).
+
+Repro (baude-dev, the unpacked 2.1.353 at $C, as docs/baude-reliability.md describes): Blink with kJitMemorySize
+cut to 8126464 (31 blocks, so it retires 4x as often), `-p hello`, one run per PAD length 0-47:
+  env -i HOME=$D/home XDG_CACHE_HOME=$D/cache PATH=/usr/bin:/bin PAD=<k zeros> \
+    timeout -s KILL 90 blink -m -C / $C/claude -p hello </dev/null
+
+Evidence (2026-12-20, 3 lanes concurrently for the A/Bs):
+- the repro without this patch: 7/48 failed (6 SIGSEGV, 1 SIGILL); with it 0/48, the same median time (26 s).
+- the same, without the patch, logging when pagegen changed during that window: logged in all 48 runs (6-16 times
+  each), including the 4 that failed. So the window is hit all the time; a crash needs a retired block to be reused
+  before the thread leaves it. Which jump a crashing thread took is UNVERIFIED.
+- normal JIT size, without this patch: 3/48 failed in the same harness.
+- the serial soak with the JIT off (`-j`): 100/100 (with the JIT: 96/100).
+- No guest fixture: 4 and 8 threads running chained generated code over an exhausted JIT passed with and without
+  the patch, at both JIT sizes.
+
+diff --git a/blink/jit.c b/blink/jit.c
+index c8d82c2..5bb3093 100644
+--- a/blink/jit.c
++++ b/blink/jit.c
+@@ -1718,26 +1718,6 @@ void ReinsertJitBlock_(struct Jit *jit, struct JitBlock *jb) {
+   }
+ }
+ 
+-// append our list of code fixups to jit system which may apply it later
+-static void CommitJitJumps(struct Jit *jit, struct JitBlock *jb) {
+-  struct Dll *e;
+-  struct JitJump *jj;
+-  if (!dll_is_empty(jb->jumps)) {
+-    LockJit(jit);
+-    if (jit->jumpcount >= kJitMaxJumps) {
+-      // bound memory used by fixups whose destinations never get made
+-      ClearJitJumps(jit);
+-    }
+-    while ((e = dll_first(jb->jumps))) {
+-      dll_remove(&jb->jumps, e);
+-      jj = JITJUMP_CONTAINER(e);
+-      dll_make_first(GetJitJumpBucket(jit, jj->virt), e);
+-      ++jit->jumpcount;
+-    }
+-    UnlockJit(jit);
+-  }
+-}
+-
+ // discards fixups associated with function that couldn't be generated
+ static void AbandonJitJumps(struct JitBlock *jb) {
+   struct Dll *e, *e2;
+@@ -1843,6 +1823,56 @@ static void DiscardGeneratedJitCode(struct JitBlock *jb) {
+  *     out of room in the block while building the function, in which
+  *     case the caller should simply try again
+  */
++// GetJitJumps(), UpdateJitHook() and CommitJitJumps() for a caller that
++// already holds jit->lock. See FinishJit().
++// @assume jit->lock
++static struct Dll *GetJitJumpsUnlocked(struct Jit *jit, u64 virt) {
++  struct JitJump *jj;
++  struct Dll *res, *e, *e2, **bucket;
++  bucket = GetJitJumpBucket(jit, virt);
++  for (res = 0, e = dll_first(*bucket); e; e = e2) {
++    e2 = dll_next(*bucket, e);
++    jj = JITJUMP_CONTAINER(e);
++    if (jj->virt == virt) {
++      dll_remove(bucket, e);
++      dll_make_first(&res, e);
++      --jit->jumpcount;
++    }
++  }
++  return res;
++}
++
++// @assume jit->lock
++static bool UpdateJitHookUnlocked(struct Jit *jit, struct JitBlock *jb,
++                                  u64 virt, uintptr_t funcaddr) {
++  struct Dll *jumps;
++  unassert(funcaddr);
++  jumps = GetJitJumpsUnlocked(jit, virt);
++  if (SetJitHookUnlocked(jit, virt, jit->staging, funcaddr)) {
++    FixupJitJumps(jb, jumps, funcaddr);
++    return true;
++  } else {
++    dll_make_first(&jb->freejumps, jumps);
++    return false;
++  }
++}
++
++// @assume jit->lock
++static void CommitJitJumpsUnlocked(struct Jit *jit, struct JitBlock *jb) {
++  struct Dll *e;
++  struct JitJump *jj;
++  if (jit->jumpcount >= kJitMaxJumps && !dll_is_empty(jb->jumps)) {
++    // bound memory used by fixups whose destinations never get made
++    ClearJitJumps(jit);
++  }
++  while ((e = dll_first(jb->jumps))) {
++    dll_remove(&jb->jumps, e);
++    jj = JITJUMP_CONTAINER(e);
++    dll_make_first(GetJitJumpBucket(jit, jj->virt), e);
++    ++jit->jumpcount;
++  }
++}
++
+ bool FinishJit(struct Jit *jit, struct JitBlock *jb) {
+   bool ok;
+   u8 *addr;
+@@ -1860,6 +1890,17 @@ bool FinishJit(struct Jit *jit, struct JitBlock *jb) {
+   }
+   if (jb->index <= kJitBlockSize) {
+     // function code was generated successfully
++    // ForceJitBlocksToRetire() and the page resets bump pagegen under
++    // jit->lock. Hold it from the pagegen check until this path's hook,
++    // the jumps other paths wait on, and its own fixups are in place.
++    // Otherwise a retirement in between installs this path after the
++    // hooks were cleared, with direct jumps into retired blocks, and
++    // writes waiting jumps into blocks that are being reused.
++    LockJit(jit);
++    if (ShallNotPass(jb->pagegen, &jit->pagegen)) {
++      UnlockJit(jit);
++      return AbandonJit(jit, jb);
++    }
+     if (jb->virt) {
+       // since we have a hash table key we must install the hook
+       JIP_LOGF("finishing jit path in block %p at %#" PRIx64, jb, jb->virt);
+@@ -1867,8 +1908,9 @@ bool FinishJit(struct Jit *jit, struct JitBlock *jb) {
+         // operating system permits us to use rwx memory
+         addr = jb->addr + jb->start;
+         sys_icache_invalidate(addr, jb->index - jb->start);
+-        if (!UpdateJitHook(jit, jb, jb->virt, (uintptr_t)addr)) {
++        if (!UpdateJitHookUnlocked(jit, jb, jb->virt, (uintptr_t)addr)) {
+           // we lost race with another thread creating path at same addr
++          UnlockJit(jit);
+           return AbandonJit(jit, jb);
+         }
+       } else if ((js = NewJitStage())) {
+@@ -1883,7 +1925,8 @@ bool FinishJit(struct Jit *jit, struct JitBlock *jb) {
+     } else {
+       JIT_LOGF("finishing manual mode jit path in block %p", jb);
+     }
+-    CommitJitJumps(jit, jb);
++    CommitJitJumpsUnlocked(jit, jb);
++    UnlockJit(jit);
+     // mark the generated jit memory as having been used
+     // if there's only a tiny bit left we advance to end
+     if (jb->index + kJitFit > kJitBlockSize) {

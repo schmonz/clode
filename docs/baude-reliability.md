@@ -388,7 +388,7 @@ futex change against. The exit-time burst of `unsupported futex op 0x9` lines st
 the same stale-memory corruption as segv-raise-setjmp, since a guest whose lists hold stale bytes can loop. That link
 is UNVERIFIED; what is measured is the before and after.
 
-## Class: segv-residual (new in Task 4, OPEN)
+## Class: segv-residual (new in Task 4)
 
 Guest SIGSEGVs that remain with 0007 and 0008 in, at any point of the run, on the main thread or a worker. Bun
 prints its panic and re-raises, so blink.log shows the same `_setjmp`/`raise` frames as segv-raise-setjmp, but the
@@ -416,14 +416,43 @@ is not put down to 0009: 0009 never had to hold a block back in p9full (no "ran 
 blink.log), so the only change there was a store and a fence per JIT entry. Over all classes the two soaks are close
 (5 and 4 failures in 100); per class the counts are too small to tell apart.
 
-**Cause: not found (UNVERIFIED).** The fault addresses (0x1, 0x4, 0x592, -0x77, -0x75, 0xA3A470F, 0xE7FB8018) are
+**Cause, before fix round 1: not found.** The fault addresses (0x1, 0x4, 0x592, -0x77, -0x75, 0xA3A470F, 0xE7FB8018) are
 garbage pointers, like the stale memory of segv-raise-setjmp, but 0007 covers the madvise paths that class used.
 With the JIT off: 48/48 ok (`blink -m -j` on the unpacked claude, one run per PAD length 0-47, 3 lanes
 concurrently, 38-43 s each, `res/jj`). That leans toward the JIT but does not show it: at 4/100, 0 in 48 happens by
 chance about 1 time in 7 (0.96^48 = 0.14).
 
-No reproducer above a few percent yet. The next measurements: whether a SIGSEGV survives `-j` at all in a few hundred
-runs; and which guest memory calls precede a crash (Blink's -s strace of the crashing thread, compared to an ok run).
+**Fix round 1: the serial soak with the JIT off.** `soaks/njfull`: the same soak as p9full (same harness, PAD sweep,
+`-t 90`, a 6-letter soak dir so the layouts match), with a baude whose Blink is 0001-0009 plus the 0007 fix and
+`FLAG_nojit` defaulting to true (scratch only; Blink has no environment switch for `-j`). 16:31:50-17:34:19Z, alone:
+`soak: N=100 ok=100 crash=0 hang=0 wrong=0`. At 4/100, 0 in 100 happens by chance about 1 time in 60
+(0.96^100 = 0.017), so segv-residual needs the JIT (measured to that level). Time per run (soak.tsv, all runs):
+median 37 s (21-58) with the JIT off, 17 s with it on (p9full, 1-36). Baude does not use `-j`; that trade is the
+user's call.
+
+**Cause (fix round 1, measured): FinishJit() installs a path outside the lock that retires JIT blocks.**
+- Amplifier: the same Blink with `kJitMemorySize` cut to 8126464 (31 blocks instead of 124, so it retires about 4
+  times as often), one `-p hello` per PAD length 0-47, 3 lanes concurrently (`res/sm`): 7/48 failed, 6 SIGSEGV
+  (addresses 0x1, 0xA, 0xC, 0xF, 0x7B73E290, one cut off) and 1 SIGILL. The normal size in the same harness
+  (`res/nm`): 3/48. So the failures follow JIT block churn.
+- Reading jit.c with that in mind: FinishJit() checks `jb->pagegen` (bumped by ForceJitBlocksToRetire() and by page
+  resets, both under jit->lock), then installs the hook, writes the jumps other paths wait on, and files its own
+  pending jumps, without holding jit->lock across them. A retirement in between installs the path after all hooks
+  were cleared, with direct jumps into blocks just retired. Threads that enter it are new, so 0009 doesn't hold
+  those blocks back, and the waiting jumps get written into retired blocks that are being reused.
+- That window is hit all the time: a build that logs a pagegen change during it (small JIT, `res/sml`) logged it in
+  48/48 runs, 6-16 times each, including the 4 that failed. A crash also needs a retired block to be reused before
+  the thread leaves; which jump a crashing thread took is UNVERIFIED.
+- No guest fixture: 4 and 8 threads running chained generated code over an exhausted JIT passed with and without the
+  fix, at both JIT sizes.
+
+**Fix: patch 0010 (`blink/patches/0010-jit-finish-under-lock.patch`).** FinishJit() holds jit->lock from the pagegen
+check until the hook, the waiting jumps and its own pending jumps are in place. A retirement now comes either before
+(FinishJit abandons the path) or after (the path's block is retired with the rest).
+
+**After:** the amplifier with 0010 (`res/smb`, small JIT, 3 lanes): 0/48 (7/48 without), median 26 s both ways. For
+the final serial soak, see "Final soak".
+
 
 ## Class: sigill-jit (new), and a Blink assertion
 
@@ -486,6 +515,9 @@ the last bullet of the cause); if the rate were still 4/100, 0 in 124 would happ
 **Note (fix round 1).** The commit that added 0009 (9d64b4e8) is titled "... so sigill-jit no longer happens under
 baude". That overclaims. What is measured is that sigill-jit and the assertion were absent in the 124 runs after
 0009; that 0009 is the reason is UNVERIFIED (see the last bullet of the cause). History is left as it is.
+Fix round 1 found a second way for a thread to run retired JIT code, in FinishJit() (patch 0010, see segv-residual).
+It produces the same kinds of failure (SIGILL included: 1 of the 7 in its amplifier), so sigill-jit may well have
+been that one rather than 0009's; UNVERIFIED either way.
 
 Not fixed, not baude's mode: in linear mode (no `-m`), the fixture runs out of the 60 s timeout once the JIT is
 exhausted, with and without 0009 (with 64 functions, no exhaustion, it passes in 1 s; with `-j` in 2 s). Cause
