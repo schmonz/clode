@@ -11,7 +11,8 @@ after Task 4's final serial soak gave 100/100 (fix round 1).
 
 ## Status after Task 4 (linux-x64)
 
-The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 100/100 (see "Final soak").
+The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 100/100 (see "Final soak"). It is also
+met on linux-arm64 with 0001-0012: 100/100 (see "linux-arm64").
 
 | class | cause (measured) | status |
 |---|---|---|
@@ -581,8 +582,53 @@ not x86-64 (0011: inside `#if defined(__aarch64__)`; 0012: the `!X86_INTRINSICS`
 `test/blink-build.test.cjs`; on x64 they pass with and without the patches, so their failing-before evidence is the
 arm64 runs above.
 
-**arm64 N=100 soak: PENDING.** Still running on the arm64 host when this was written. Fill in: window, patches,
-`soak: N=100 ok=? crash=? hang=? wrong=?`, median time per run.
+### arm64 N=100 gate (patches 0001-0012)
+
+Host: Ubuntu 24.04.5 aarch64 VM, kernel 6.8.0-155-generic, 4096-byte pages, 1 vCPU, node v26.15.0. Blink 0001-0012
+built by `scripts/build-blink.sh`. Command, run from the worktree: `BLINK_BUILT=<blink12> BAUDE_SOAK_N=100
+TMPDIR=<scratch> node --test test/baude-soak.online.test.cjs`. Before it, an N=3 probe gave 3/3 ok.
+
+Result: 1762 s wall, `N=100 ok=100 crash=0 hang=0 wrong=0`. Seconds per run: min 10, median 15, max 41, mean 16.97.
+The gate (at least 99 of 100) is met on linux-arm64. Together with Task 4's 100/100 on linux-x64, it is met on both
+hosts. As on x64, the gate test prints only pass or fail, not the ok count; the 100 above is from its summary line.
+
+| host | patches | result |
+|---|---|---|
+| linux-x64 | 0001-0010 (Task 4, `soaks/p11ful`) | 100/100 |
+| linux-x64 | 0001-0012 (Task 5 re-soak) | passed (ok >= 99); exact count not recorded |
+| linux-arm64 | 0001-0010 (N=3 probe) | 0/3 |
+| linux-arm64 | 0001-0012 | 100/100 |
+
+### arm64 regression tests
+
+`node --test test/blink-build.test.cjs test/baude-unpack.test.cjs test/baude-guest.test.cjs` on arm64:
+
+- with 0001-0012: 40 tests, 38 pass, 0 fail, 2 skipped (both need root).
+- with 0001-0010: 36 pass, 2 fail, 2 skipped. Exactly the 0011 and 0012 tests fail:
+  - 0011: `-m minsd-x64-static plain: exited null (signal SIGSEGV) ... minsd 0x7f8f7(%rip),%xmm0`
+  - 0012: `addcf-x64-static: exited 1 ... loop32: 100000 of 100000 wrong ... add32: 7142 of 100000 wrong`
+
+So the two new tests pin their bugs on arm64. On x64 they cannot fail, because the code paths are aarch64-only. The
+renameat2 strace test passed on its first arm64 run.
+
+### Self-spawn on native aarch64 (plan step 4)
+
+Setup: `CLAUDE_CODE_PROCESS_WRAPPER=<a #!/bin/sh wrapper that logs "$0 $*" and uname -m, then exec "$@">`, running
+`<baude> respawn --all` with a fresh HOME and XDG_CACHE_HOME and a 120 s kill.
+
+- Result: rc 1 after 10 s. Output: `Couldn't restart - background service is unavailable (launcher <wrap.sh> ran but
+  Claude Code never started - <wrap.sh>: 3: exec: <cache>/clode/baude/<sha>/claude: Exec format error)`.
+- wrap.log: `<wrap.sh> <cache>/clode/baude/<sha>/claude daemon run --origin transient --spawned-by {...} aarch64`.
+- Blink log: `blink/loader.c:306 /usr/bin/systemctl: can't emulate: ELF is not AMD64` and `/bin/sh: can't emulate: ELF
+  is not AMD64`.
+- No daemon came up.
+
+The spike's prediction, "Expected: the wrapper runs natively", held (uname -m printed aarch64), but the daemon did not
+come up. Reading: upstream hands the wrapper the cached x86-64 payload path, and the wrapper runs natively, so on a
+non-x64 host the payload cannot be exec'd directly. Two design carries, for plans 2b and 3:
+
+1. clode's wrapper mode has to route a cached-payload argv back through baude/Blink on non-x64 hosts.
+2. Guest spawns of host tools hit Blink's "can't emulate". What happens after that is UNVERIFIED.
 
 ## x64 re-soak with 0001-0012 (Task 5)
 
