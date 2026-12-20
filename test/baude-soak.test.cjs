@@ -1,0 +1,103 @@
+'use strict';
+// baude-soak.test.cjs — scripts/baude-soak.sh, the harness that counts how often a command (Claude Code under
+// Blink, later) comes back as expected, crashes, hangs or gives the wrong answer. Driven here by stub commands:
+//   - ok / crash / wrong classification, from the exit code and the combined-output regex;
+//   - a hang (the timeout) is killed as a whole process group, rc 137, and no descendant survives;
+//   - the script is POSIX sh: it parses under `sh -n`, and under dash when dash is there.
+// POSIX shell, kill and ps are the subject, so the whole file is skipped on Windows (plan 3).
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const REPO = path.resolve(__dirname, '..');
+const SOAK = path.join(REPO, 'scripts', 'baude-soak.sh');
+const NO_POSIX = process.platform === 'win32' ? 'POSIX sh, kill and ps; Windows is plan 3' : false;
+
+function scene(t) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-soak-'));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+function soak(d, args, cmd) {
+  const out = path.join(d, 'out.tsv');
+  const r = spawnSync('sh', [SOAK, ...args, '-o', out, '--', ...cmd], { encoding: 'utf8', timeout: 60000 });
+  const rows = fs.existsSync(out)
+    ? fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => l.split('\t')) : [];
+  return { r, rows };
+}
+
+const have = (c) => spawnSync('sh', ['-c', `command -v ${c}`]).status === 0;
+
+test('classifies-ok: expected rc and regex, every run', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  const { r, rows } = soak(d, ['-n', '3', '-t', '20', '-e', '1', '-m', 'Not logged in'],
+    ['sh', '-c', 'echo Not logged in; exit 1']);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /^soak: N=3 ok=3 crash=0 hang=0 wrong=0$/m);
+  assert.deepStrictEqual(rows.map((x) => [x[0], x[1], x[2]]), [['1', 'ok', '1'], ['2', 'ok', '1'], ['3', 'ok', '1']]);
+  assert.ok(rows.every((x) => /^\d+$/.test(x[3])), 'seconds is a whole number');
+});
+
+test('classifies-crash: death by signal is crash, rc 128+signum', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  const { r, rows } = soak(d, ['-n', '2', '-t', '20'], ['sh', '-c', 'kill -SEGV $$']);
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout, /^soak: N=2 ok=0 crash=2 hang=0 wrong=0$/m);
+  assert.deepStrictEqual(rows.map((x) => [x[1], x[2]]), [['crash', '139'], ['crash', '139']]);
+});
+
+test('classifies-wrong: right rc without the regex, and the wrong rc with it', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  let g = soak(d, ['-n', '1', '-t', '20', '-e', '1', '-m', 'Not logged in'], ['sh', '-c', 'echo hello; exit 1']);
+  assert.strictEqual(g.r.status, 1);
+  assert.match(g.r.stdout, /^soak: N=1 ok=0 crash=0 hang=0 wrong=1$/m);
+  assert.deepStrictEqual(g.rows.map((x) => [x[1], x[2]]), [['wrong', '1']]);
+  g = soak(d, ['-n', '1', '-t', '20', '-e', '1', '-m', 'Not logged in'], ['sh', '-c', 'echo Not logged in; exit 0']);
+  assert.strictEqual(g.r.status, 1);
+  assert.deepStrictEqual(g.rows.map((x) => [x[1], x[2]]), [['wrong', '0']]);
+});
+
+test('the regex sees stderr as well as stdout', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  const { r } = soak(d, ['-n', '1', '-t', '20', '-e', '1', '-m', 'Not logged in'],
+    ['sh', '-c', 'echo Not logged in >&2; exit 1']);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+});
+
+test('classifies-hang-and-kills-tree: timeout kills the whole group, rc 137, no survivors', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  const marker = 'soakmarker' + crypto.randomBytes(6).toString('hex');
+  // A grandchild shell (argv carries the marker) that outlives its parent unless the whole group is killed.
+  const stub = path.join(d, 'stub.sh');
+  fs.writeFileSync(stub, [
+    '#!/bin/sh',
+    `sh -c 'sleep 300; : ${marker}' &`,
+    `sh -c 'sleep 300; : ${marker}-2' &`,
+    'sleep 300', '',
+  ].join('\n'));
+  const t0 = Date.now();
+  const { r, rows } = soak(d, ['-n', '1', '-t', '2'], ['sh', stub]);
+  const took = Date.now() - t0;
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stdout, /^soak: N=1 ok=0 crash=0 hang=1 wrong=0$/m);
+  assert.deepStrictEqual(rows.map((x) => [x[1], x[2]]), [['hang', '137']]);
+  assert.ok(took < 30000, `the run was cut at the timeout, not at the stub's own end (${took} ms)`);
+  const ps = spawnSync('ps', ['-ax', '-o', 'args='], { encoding: 'utf8' });
+  const left = ps.stdout.split('\n').filter((l) => l.includes(marker));
+  assert.deepStrictEqual(left, [], 'no process with the stub marker survives');
+});
+
+test('posix-only: parses under sh -n, and under dash when present', { skip: NO_POSIX }, () => {
+  assert.strictEqual(spawnSync('sh', ['-n', SOAK]).status, 0);
+  if (have('dash')) assert.strictEqual(spawnSync('dash', ['-n', SOAK]).status, 0);
+  if (have('checkbashisms')) assert.strictEqual(spawnSync('checkbashisms', [SOAK]).status, 0);
+  const src = fs.readFileSync(SOAK, 'utf8');
+  assert.ok(!/\btimeout\b\s+\d|\bsetsid\b|\[\[|\bdeclare\b|\blocal -a\b/.test(src.replace(/^\s*#.*$/gm, '')),
+    'no timeout(1), setsid, [[ or arrays');
+  assert.ok(src.startsWith('#!/bin/sh'));
+});

@@ -293,6 +293,13 @@ const GUARD_EXCLUSIONS = [
       + 'regular expression checks Blink\'s own stderr. It searches the repo for no class of finding.',
   },
   {
+    file: 'baude-soak.test.cjs',
+    because: 'behavioural tests of scripts/baude-soak.sh over stub commands the test writes itself: READS_ARTIFACT '
+      + 'fires on reading the repo-rooted script back to check it is POSIX sh (no timeout(1), setsid or arrays) and '
+      + 'on reading the TSV rows the harness wrote; the regular expressions check the harness\' own summary line. '
+      + 'It searches the repo for no class of finding.',
+  },
+  {
     file: 'pin-refresh.test.cjs',
     because: 'unit tests of scripts/pin-refresh.cjs\'s three refreshers over mkdtemp pin files with the network stubbed: '
       + 'READS_ARTIFACT fires on copying scripts/cosmocc-pin.cjs as the INPUT the cosmocc refresher rewrites, and the '
