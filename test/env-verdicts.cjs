@@ -395,6 +395,12 @@ const VERDICTS = [
       + 'out (CI\'s build-leg action sets it to a workspace-local dir). A location override '
       + 'for hermeticity, same shape as the clode-paths.cjs plumbing cluster; never changes '
       + 'build content.' },
+  { name: 'CLODE_FORCE_ROUTE', verdict: 'absorbed',
+    because: 'read only by libexec/machine-code-policy.cjs: =baude is the baude route\'s opt-in '
+      + '(baudeRefusal; without it the launcher refuses that route, ruling R13), and in routeMachineCode it '
+      + 'sends a host upstream builds for down the baude route, so what `clode run` prepares is a blobulated '
+      + 'baude rather than upstream as-is. It selects what gets prepared and run, so it is declared on the run '
+      + "verb's env table (baude core, task 8), the only documentation inside a shipped binary." },
   { name: 'CLODE_FETCH_PLATFORM', verdict: 'absorbed',
     because: 'read by libexec/clode-update.cjs to choose which upstream provider '
       + "platform-arch gets fetched, overriding process.platform/arch detection — and it "

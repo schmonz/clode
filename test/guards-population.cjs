@@ -270,6 +270,14 @@ const GUARD_EXCLUSIONS = [
       + 'the scripts\' own messages. It searches the repo for no class of finding.',
   },
   {
+    file: 'clode-launcher.test.cjs',
+    because: 'behavioural tests of clode as the claude launcher (install, run, wrapper mode, the first fetch into '
+      + 'versions/, the restored signal model) over temp HOMEs and stub upstreams the test writes itself: '
+      + 'READS_ARTIFACT fires on reading back the links, versions and baudes those runs produced and on the '
+      + 'repo-rooted scripts/stage0.mjs it runs; the regular expressions check the launcher\'s own messages. It '
+      + 'searches the repo for no class of finding.',
+  },
+  {
     file: 'baude-unpack.test.cjs',
     because: 'behavioural tests of Blink\'s baude payload unpacker over files the test builds itself: it assembles '
       + 'hello-x64-static, blobulates it into a temp baude and runs that. READS_ARTIFACT fires on reading back the '
@@ -1178,6 +1186,10 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   { file: 'libexec/machine-code-policy.cjs',
     because: 'runtime routing table (upstream, compat or baude) plus the launcher floor message; it decides how the '
       + 'launcher runs upstream on this host and gates no build' },
+  { file: 'libexec/clode-launcher.cjs',
+    because: 'clode as the claude launcher (install, run, the self-spawn wrapper): its refusals are a foreign '
+      + '~/.local/bin/claude, a provider the manifest lacks, a checksum mismatch and the floor, at install or launch '
+      + 'time; it derives no verdict about a built artifact and gates no build' },
   { file: 'libexec/clode-launch.cjs',
     because: 'the launcher core (choose, prepare, prune): its refusals are the floor message and missing-input errors '
       + 'at launch time; it derives no verdict about a built artifact and gates no build' },

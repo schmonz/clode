@@ -117,11 +117,17 @@ test('reading the tea leaves is a subcommand, not a flag — and `watch` is neit
   assert.strictEqual(runEntry(['watch']).status, 2, '`watch` is gone (task 6)');
 });
 
-test('help advertises the builder surface and never mentions running Claude Code', () => {
+// Baude core task 7 REVERSED half of this test's premise: clode runs Claude Code again (`clode run`, `install`), as
+// the launcher for upstream's own binary. What stays retired is the old RUNNER, which ran the extracted JS under host
+// Node or tjs with CLODE_ENGINE choosing; so "runs Claude Code" left the forbidden prose and that framing did not.
+test('help advertises the builder and launcher surface, and never the retired JS runner', () => {
   const { stdout } = runEntry(['--help']);
   // Task 7 rewrote the tagline and dropped the CLODE_ENGINE env-override line
   // (the runner they described no longer exists): no runner-framed prose survives.
-  assert.doesNotMatch(stdout, /pass(es)? through|launch Claude Code \(|--self\b/i);
+  // The stem, not one inflection: "passed through" dodged /pass(es)? through/ (task 7 review, minor 4). `run` does hand
+  // Claude Code its arguments now, and says so in other words (asserted below), so any "pass... through" is the
+  // retired runner's prose come back.
+  assert.doesNotMatch(stdout, /pass\w*\s+through|launch Claude Code \(|--self\b/i);
   assert.doesNotMatch(stdout, /clode update/, 'update is Phase 4 — do not promise it');
   // Word-boundary, not a bare substring: phase 3b task 2 absorbed CLODE_ENGINE_RECIPE (a
   // real, currently-read build input, unrelated to the retired runner-engine selector this
@@ -129,8 +135,14 @@ test('help advertises the builder surface and never mentions running Claude Code
   // match between CLODE_ENGINE and _RECIPE, so this still fires only for the exact retired
   // name.
   assert.doesNotMatch(stdout, /\bCLODE_ENGINE\b/, 'the retired engine selector must not be advertised');
-  assert.doesNotMatch(stdout, /runs? (the )?(latest )?Claude Code|under (a |the )?(host )?(Node|tjs)( runtime)?/i,
-    'help must not frame clode as a runner');
+  assert.doesNotMatch(stdout, /under (a |the )?(host )?(Node|tjs)( runtime)?/i,
+    'help must not frame clode as the retired JS runner');
+  // What replaced the forbidden framing, positively: clode runs upstream's own binary as the launcher (`run` with
+  // Claude Code's untouched arguments, `install` for `claude`).
+  const flat = stdout.replace(/\s+/g, ' ');
+  assert.match(flat, /clode run \[args\.\.\.\] run Claude Code: the newest version in upstream's versions directory/);
+  assert.match(flat, /\[args\.\.\.\] Claude Code's own arguments, handed to it untouched/);
+  assert.match(flat, /clode install make ~\/\.local\/bin\/claude run Claude Code through clode/);
   // Task 5: the verbs come from the table, so this cannot go stale when one is
   // renamed (it did: `watch` is `read-anthropic-tea-leaves` now).
   for (const verb of Object.keys(SURFACE.verbs)) assert.match(stdout, new RegExp('clode ' + verb));

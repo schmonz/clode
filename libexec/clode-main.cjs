@@ -31,6 +31,11 @@
 //   9. bootstrap                -> clodeBuild for the BUILDER; checkout entry only,
 //                                  because the table it composes is the only one with
 //                                  the verb (a shipped clode refuses it, from data)
+//  10. install                  -> point ~/.local/bin/claude at clode (clode-launcher.cjs)
+//  11. run [args...]            -> launch Claude Code with args (clode-launcher.cjs)
+// Before all of it (step 0b), the two launches that are not clode's argv at all: clode
+// invoked under the basename `claude`, and upstream's self-spawn wrapper handing clode an
+// executable it launched. Both go straight to the launcher, ahead of the table.
 //
 // Pure Node stdlib + sibling .cjs requires (the sub-modules pull the ext-deps).
 
@@ -53,6 +58,12 @@ const { renderHelp, parseArgv, surfaceFor } = require('./cli-surface.cjs');
 // itself is cli-surface.cjs's job, so help and the accepted argv cannot drift apart
 // (test/cli-surface.test.cjs asserts every table verb and subject appears). Ends with
 // a trailing newline, like the heredoc it replaced.
+// Whether a path is clode invoked under the name `claude` (`claude.exe` on Windows).
+function isClaudeName(p) {
+  const name = path.basename(String(p || '')).toLowerCase();
+  return name === 'claude' || name === 'claude.exe';
+}
+
 function clodeHelp(version, kind) {
   return renderHelp(version, surfaceFor(kind || 'shipped'));
 }
@@ -81,6 +92,29 @@ async function main(argv, opts = {}) {
     delete env.CLODE_STAGE_REQUEST;
     globalThis.__clodeStageChild = true; // the recursion stop stageInChild checks
     return process.exit(require('./clode-build.cjs').runStageRequest(reqPath));
+  }
+
+  // 0b. LAUNCH MODES, ahead of the table, because none of this argv is clode's (baude core,
+  //     task 7: clode is the `claude` launcher again, reversing 2026-07-15's "clode never
+  //     runs Claude Code"). Invoked as `claude` (the entry point passes the name it was run
+  //     under as opts.invokedAs), every argument is Claude Code's, `--version` included.
+  //     And CLAUDE_CODE_PROCESS_WRAPPER, which the launch sets to this entry, makes every
+  //     upstream self-spawn arrive here as `<entry> /abs/path/to/claude ARGS`: an absolute
+  //     path to an executable the launcher runs (clode-launcher.cjs's wrapperTarget says
+  //     which). Anything else falls through to the table, where an argv clode does not own
+  //     is still a usage error.
+  //     SELF is this launcher's real path (symlink-resolved): what CLAUDE_CODE_PROCESS_WRAPPER
+  //     and `clode install` point at, and what step 3 threads to clodeBuild and the watcher.
+  let self = opts.self || __filename;
+  try { self = fs.realpathSync(self); } catch { /* keep as-is */ }
+  const launchCtx = () => Object.assign({}, opts.launch || {}, { env, self });
+  if (isClaudeName(opts.invokedAs)) {
+    return require('./clode-launcher.cjs').launch(args, launchCtx());
+  }
+  if (args.length && path.isAbsolute(args[0])) {
+    let wrapped;
+    try { wrapped = require('./clode-launcher.cjs').wrapperTarget(args[0], env) !== null; } catch { wrapped = true; }
+    if (wrapped) return require('./clode-launcher.cjs').launch(args, launchCtx());
   }
 
   // Every line clode prints to a terminal fits it (term-wrap.cjs says why it is done here, once). A pipe is untouched.
@@ -113,9 +147,7 @@ async function main(argv, opts = {}) {
   //      LIBEXEC = CLODE_LIBEXEC | __dirname          (sh: $HERE/../libexec)
   //      ROOT    = resolve(__dirname, '..')           (the package root, sh: $HERE/..)
   //      HERE    = ROOT/bin                           (sh $HERE: the bin/ dir; HERE/.. = ROOT)
-  //    SELF is the launcher path (symlink-resolved), threaded to clodeBuild + the watcher fire.
-  let self = opts.self || __filename;
-  try { self = fs.realpathSync(self); } catch { /* keep as-is */ }
+  //    SELF (resolved at step 0b) is threaded to clodeBuild + the watcher fire.
   const LIBEXEC = env.CLODE_LIBEXEC || __dirname;
   const ROOT = path.resolve(__dirname, '..');
   const HERE = path.join(ROOT, 'bin');
@@ -145,9 +177,10 @@ async function main(argv, opts = {}) {
   }
 
   // 5. Not a verb in this table, or a positional the table rejects: a usage error,
-  //    exit 2, with the help under it. There is no default launch — clode BUILDS
-  //    Claude Code targets, it never runs them (quaude runs it under tjs, naude under
-  //    node), so there is nothing to pass an unrecognised argv to. This is also where
+  //    exit 2, with the help under it. There is no default launch: `clode run`, the
+  //    name `claude` and wrapper mode (step 0b) are the only ways clode runs Claude
+  //    Code, so a bare `clode <argv it does not own>` stays a mistake rather than a
+  //    guess at what was meant. This is also where
   //    every spelling task 6 removed lands, and why each gets a GENERIC message: the
   //    table says what exists, and with three verbs that is the whole mapping.
   // The verb's table entry (null when argv named no verb): what dispatch reads for
@@ -290,6 +323,21 @@ async function main(argv, opts = {}) {
     return process.exit(status);
   }
 
+  // 10. `clode install`: ~/.local/bin/claude becomes a symlink to this entry. It replaces
+  //     only upstream's own link into versions/ or an earlier clode's; anything else is
+  //     refused, exit 1, naming the path and what is there.
+  if (cmd.verb === 'install') {
+    const r = require('./clode-launcher.cjs').installClaudeLink({ env, self });
+    (r.status ? process.stderr : process.stdout).write(r.message + '\n');
+    return process.exit(r.status);
+  }
+
+  // 11. `clode run [args...]`: what `claude` does. The table hands everything after `run`
+  //     over untouched (its passthrough), so `clode run --help` is Claude Code's help.
+  if (cmd.verb === 'run') {
+    return require('./clode-launcher.cjs').launch(cmd.rest, launchCtx());
+  }
+
   // A verb the table declares and dispatch forgot to wire. Not reachable by argv —
   // only by editing the table and stopping halfway — so it says exactly that.
   process.stderr.write(`clode: internal error: no dispatch for the declared verb '${cmd.verb}'\n`);
@@ -313,11 +361,37 @@ function formatError(e) {
   return stack;
 }
 
+// THE SELF-RUN SHAPE: SELF, clode's own arguments, and the name it was run under, for both
+// ways clode runs.
+//   Under an interpreter (`node libexec/clode-main.cjs`, or `node <the esbuilt bundle>`):
+//     argv = [node, <this module>, ARGS]. process.execPath is node, which is not clode:
+//     linking ~/.local/bin/claude to it, or handing it to upstream as
+//     CLAUDE_CODE_PROCESS_WRAPPER, would run node on whatever followed (fix round 1, task 7
+//     review). SELF is this module; the name is argv[1] (a `claude` symlink to the bundle).
+//   As a single binary, SELF is process.execPath and the name is argv0. Its ARGS start at
+//     argv[1] (argv = [clode, 'run', ...]), or at argv[2] when the runtime repeats the
+//     executable in argv[1]. Which runtime does which is UNVERIFIED (no single-binary clode
+//     exists yet), so both are read.
+// Whether SELF is usable as the wrapper (an executable regular file) is clode-launcher.cjs's
+// check, made where it is needed. proc is injectable (tests).
+function selfRunShape(proc = { argv: process.argv, argv0: process.argv0, execPath: process.execPath }, entry = __filename) {
+  const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
+  const second = proc.argv[1] ? real(proc.argv[1]) : null;
+  if (second && second === real(entry)) {
+    return { self: second, args: proc.argv.slice(2), invokedAs: isClaudeName(proc.argv0) ? proc.argv0 : proc.argv[1] };
+  }
+  const repeated = second && second === real(proc.execPath);
+  return { self: proc.execPath, args: proc.argv.slice(repeated ? 2 : 1), invokedAs: proc.argv0 };
+}
+
 if (require.main === module) {
-  main(process.argv.slice(2), { self: process.execPath }).catch((e) => {
+  // invokedAs: the name this process was run under, so a `claude` symlink to the bundle
+  // launches. argv[1] when node runs this file; argv0 when a single binary does.
+  const { self, args, invokedAs } = selfRunShape();
+  main(args, { self, invokedAs }).catch((e) => {
     process.stderr.write('clode: ' + formatError(e) + '\n');
     process.exit(1);
   });
 }
 
-module.exports = { formatError, main, clodeHelp };
+module.exports = { formatError, main, clodeHelp, selfRunShape };

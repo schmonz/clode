@@ -68,7 +68,9 @@ Promise.all([import('node:url'), import('../libexec/clode-main.cjs')])
     // shipped one plus the checkout-only verbs (`bootstrap`). The built clode binary
     // passes nothing and gets 'shipped', which is how "a shipped clode cannot
     // bootstrap" stays a property of the data rather than a conditional in dispatch.
-    return clodeMain.main(process.argv.slice(2), { self: self, kind: 'checkout' }).catch(function (e) {
+    // invokedAs: the path this was RUN as. `self` above is the realpath of this file, so a
+    // `claude` symlink to it is visible only here (clode-main launches Claude Code then).
+    return clodeMain.main(process.argv.slice(2), { self: self, kind: 'checkout', invokedAs: process.argv[1] }).catch(function (e) {
       process.stderr.write('clode: ' + clodeMain.formatError(e) + '\n');
       process.exit(1);
     });

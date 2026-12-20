@@ -41,6 +41,11 @@ test('help is generated from the table, so the two cannot disagree', () => {
       documents(entry.doc, `help must describe ${verb}'s ${entry.name}`);
     }
   }
+  for (const [verb, def] of Object.entries(SURFACE.verbs)) {
+    if (!def.passthrough) continue;
+    assert.ok(help.includes(`clode ${verb} ${def.passthrough.name}`), `help must show what ${verb} passes through`);
+    documents(def.passthrough.doc, `help must describe what ${verb} passes through`);
+  }
   for (const global of Object.keys(SURFACE.globals)) {
     assert.ok(help.includes(global), `help must document the global ${global}`);
     documents(SURFACE.globals[global], `help must describe the global ${global}`);
@@ -58,6 +63,8 @@ test('every table subject parses, and nothing else does', () => {
       assert.strictEqual(r.error, undefined, `${verb} ${subject} must parse`);
       assert.strictEqual(r.subject, subject);
     }
+    // A passthrough verb (`run`) has no subjects: what follows it is Claude Code's argv (the passthrough test below).
+    if (def.passthrough) continue;
     const bad = parseArgv([verb, 'not-a-subject'], SURFACE);
     assert.ok(bad.error, `${verb} must reject an unknown subject`);
   }
@@ -155,4 +162,28 @@ test('a bare `clode` is brief usage on stdout, exit 0: no "unknown command", no 
   assert.doesNotMatch(r.stdout, /environment:|CLODE_/);
   assert.match(r.stdout, /clode --help/);
   assert.ok(r.stdout.split('\n').every((l) => l.length <= 80), r.stdout);
+});
+
+// Task 7 (baude core): clode is the `claude` launcher again. `install` takes nothing; `run` hands EVERYTHING after it
+// to Claude Code untouched, its flags included, so neither clode's globals nor its unknown-argument check apply there.
+test('install and run are shipped verbs, in help, by the table\'s rules', () => {
+  const help = renderHelp('1.2.3', surfaceFor('shipped'));
+  for (const verb of ['install', 'run']) {
+    assert.ok(verb in surfaceFor('shipped').verbs, `${verb} ships`);
+    assert.match(help, new RegExp(`^  clode ${verb}\\b`, 'm'), `help has a usage line for ${verb}`);
+  }
+  assert.strictEqual(parseArgv(['install'], SURFACE).error, undefined);
+  assert.match(parseArgv(['install', 'x'], SURFACE).error, /takes no argument/);
+  assert.match(parseArgv(['install', '--bogus'], SURFACE).error, /unknown argument '--bogus'/);
+  assert.match(renderHelp('1.2.3', surfaceFor('shipped'), { brief: true }), /clode run \[/, 'brief help shows run too');
+});
+
+test('run passes every argument through untouched: subjects, flags, clode\'s own globals', () => {
+  for (const argv of [[], ['-p', 'hello'], ['--help'], ['--version'], ['build', 'quaude'], ['--bogus', 'x']]) {
+    const r = parseArgv(['run', ...argv], SURFACE);
+    assert.strictEqual(r.verb, 'run');
+    assert.strictEqual(r.error, undefined, JSON.stringify(argv));
+    assert.deepStrictEqual(r.rest, argv);
+    assert.deepStrictEqual(r.globalOrder, []);
+  }
 });

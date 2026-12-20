@@ -56,6 +56,11 @@ const TAGLINE = 'build a standalone Claude Code binary for your machine.';
 //                 verb the table IS the whole contract, so a flag error is fatal here.
 //                 Absent/false is the safe default: an unrecognised flag is refused
 //                 rather than silently ignored.
+//   passthrough   OPTIONAL, as { name, doc }: everything after the verb is handed on
+//                 untouched (`run` hands it to Claude Code). parseArgv then reads no
+//                 subject, no flags and no globals after the verb, and complains about
+//                 nothing, because none of that argv is clode's. The verb takes no
+//                 subjects and no flags of its own.
 //   flags         flag name -> one line. Each takes a VALUE (`--out PATH`); the
 //                 boolean ones are the globals below, which are LEADING-only. A
 //                 flag's text is shared vocabulary, not per-verb prose: two verbs
@@ -228,6 +233,33 @@ const SURFACE = {
               doc: 'choose the upstream provider platform-arch to fetch, overriding host '
                 + "detection (the provider store has no platform axis — see 'fetch claude "
                 + "--target')" }],
+    },
+    // CLODE IS THE `claude` LAUNCHER (baude core, task 7; this reverses the 2026-07-15 "clode never runs Claude
+    // Code"). `run` is also what clode does when invoked under the basename `claude`, and when upstream's self-spawn
+    // wrapper (CLAUDE_CODE_PROCESS_WRAPPER, which clode sets to itself) hands it an executable it launched; neither
+    // of those goes through this table, because none of that argv is clode's.
+    install: {
+      summary: 'make ~/.local/bin/claude run Claude Code through clode (it replaces only '
+        + "upstream's own link or an earlier clode's)",
+      subjectClass: null,
+      subjects: {},
+      defaultSubject: null,
+      flags: {},
+      env: [],
+    },
+    run: {
+      summary: 'run Claude Code: the newest version in upstream\'s versions directory '
+        + '(under baude, clode\'s own baude-inputs; fetched first if there is none), as-is or under baude; '
+        + 'what `claude` does after clode install',
+      subjectClass: null,
+      subjects: {},
+      defaultSubject: null,
+      passthrough: { name: '[args...]', doc: "Claude Code's own arguments, handed to it untouched" },
+      flags: {},
+      env: [{ name: 'CLODE_FORCE_ROUTE=baude',
+              doc: 'opt in to the baude route (Blink), refused without it: Claude\'s config, sessions and updates '
+                + 'diverge into its unpack cache, and its self-spawns fail; on a host upstream builds for, also '
+                + 'force that route (for exercising the baude path on Linux x64)' }],
     },
     'read-anthropic-tea-leaves': {
       summary: "infer Anthropic's direction of travel from the changelog (warn-only, never downloads)",
@@ -414,7 +446,7 @@ function renderHelp(version, surface, { brief = false } = {}) {
     const def = surface.verbs[verb];
     const subjects = Object.keys(def.subjects);
     const positional = subjects.length ? ` [${subjects.join(' | ')}]` : '';
-    const tail = def.tail ? ` ${def.tail.name}` : '';
+    const tail = def.tail ? ` ${def.tail.name}` : def.passthrough ? ` ${def.passthrough.name}` : '';
     const flags = Object.keys(def.flags);
     // `invocation` — how this verb is actually TYPED. Defaults to 'clode' (every shipped
     // verb); a checkout-only verb overrides it, because `clode bootstrap` is not a thing
@@ -425,6 +457,7 @@ function renderHelp(version, surface, { brief = false } = {}) {
       lines.push(`      ${def.subjectClass}s:`);
       lines.push(...columns(subjects.map((s) => [s, def.subjects[s] + (s === def.defaultSubject ? ' (default)' : '')]), '        '));
     }
+    if (def.passthrough) lines.push(...columns([[def.passthrough.name, def.passthrough.doc]], '      '));
     if (def.tail) {
       lines.push(...columns([[def.tail.name,
         def.tail.doc + (def.tail.only ? ` (${def.tail.only} only)` : '')]], '      '));
@@ -519,6 +552,10 @@ function parseArgv(argv, surface) {
   const verb = token;
   const def = surface.verbs[verb];
   const after = args.slice(i + 1);
+  // Not clode's argv: handed on whole, and nothing in it is an error here.
+  if (def.passthrough) {
+    return { verb, subject: undefined, tail: undefined, flags, globalOrder, rest: after, error: undefined, errorKind: undefined };
+  }
 
   let subject;
   let tail;

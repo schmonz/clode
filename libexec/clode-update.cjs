@@ -125,6 +125,24 @@ function binaryFor(manifestText, plat) {
   }
 }
 
+// The version a channel names: a numeric channel is used as-is; otherwise fetch the channel file from `base` and trim
+// all CR/LF (bin/clode:355-358). '' when the fetch fails or the answer is not N.N.N (glob [0-9]*.[0-9]*.[0-9]* over
+// the whole string). Shared with the launcher's first fetch into upstream's versions dir (clode-launcher.cjs).
+async function resolveVersion(chan, base, download = downloadFile) {
+  let ver;
+  if (/^[0-9]/.test(chan)) {
+    ver = chan;
+  } else {
+    try {
+      const body = await download(`${base}/${chan}`);
+      ver = body.replace(/[\r\n]/g, '');
+    } catch {
+      ver = '';
+    }
+  }
+  return /^[0-9].*\.[0-9].*\.[0-9]/.test(ver) ? ver : '';
+}
+
 // After an update, surface Anthropic's direction-of-travel signals (release-note
 // lines + bundle markers bearing on running the JS under Node). Prints a digest
 // to `stderr`; in a source checkout also writes a reviewable signals/<ver>.json.
@@ -199,23 +217,8 @@ async function clodeUpdate(channel, opts = {}) {
   const chan = resolveChannel(channel, env);
   const base = releasesUrl(env);
 
-  // Resolve version: a numeric channel is used as-is; otherwise fetch the channel
-  // file and trim all CR/LF (bin/clode:355-358). A fetch failure -> empty version
-  // -> the resolve-failure path below (matching sh's unguarded command sub).
-  let ver;
-  if (/^[0-9]/.test(chan)) {
-    ver = chan;
-  } else {
-    try {
-      const body = await downloadFile(`${base}/${chan}`);
-      ver = body.replace(/[\r\n]/g, '');
-    } catch {
-      ver = '';
-    }
-  }
-
-  // Validate N.N.N (glob [0-9]*.[0-9]*.[0-9]* over the whole string).
-  if (!/^[0-9].*\.[0-9].*\.[0-9]/.test(ver)) {
+  const ver = await resolveVersion(chan, base);
+  if (!ver) {
     err(`clode: couldn't resolve a version for '${chan}' from ${base}`);
     return 1;
   }
@@ -325,4 +328,4 @@ async function clodeUpdate(channel, opts = {}) {
   return 0;
 }
 
-module.exports = { clodeUpdate, clodeSignalsReport, resolveChannel, releasesUrl, checksumFor, binaryFor, providerFor, upstreamCarvesOs, manifestPlatforms, providerKeyFor };
+module.exports = { clodeUpdate, clodeSignalsReport, resolveChannel, resolveVersion, releasesUrl, checksumFor, binaryFor, providerFor, upstreamCarvesOs, manifestPlatforms, providerKeyFor };

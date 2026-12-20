@@ -16,6 +16,11 @@
 .Op Cm stable | latest | Ar version
 .Op Fl -target Ar platform-arch
 .Nm
+.Cm install
+.Nm
+.Cm run
+.Op Ar args ...
+.Nm
 .Cm read-anthropic-tea-leaves
 .Nm
 .Fl -help
@@ -29,12 +34,12 @@ From a source checkout only:
 .Dl node scripts/stage0.mjs Cm bootstrap Oo Fl -target Ar platform-arch Oc Oo Fl -out Ar path Oc
 .Sh DESCRIPTION
 .Nm
-is a builder, not a runner: it fetches an upstream
+is a builder: it fetches an upstream
 .Xr claude 1
 binary (from a provider package or your own install) and BUILDS a
 standalone target from it.
-.Nm
-itself never executes Claude Code \(en the target it builds does.
+It is also a launcher for upstream's own binary, as described under
+.Nm Cm run .
 .Pp
 .Nm Cm build
 extracts the upstream JavaScript bundle and builds it into a self-contained
@@ -61,13 +66,74 @@ Building one needs a real Node
 to copy from, so naude can only be built where Node already exists; it
 serves as quaude's higher-fidelity twin \(en real Node built-ins, and the
 reference side of the shim's Node-parity checks.
+Building reads the upstream binary only as the source of the bundle;
 .Nm
-never installs, names, or replaces anything called
-.Ar claude ;
-it reads the upstream binary only as the source of the bundle and never
-redistributes it.
+never redistributes it.
 Both quaude and naude carry Anthropic's code and are derived work: each is
 built locally, on your machine, and never distributed.
+.Pp
+.Nm Cm run
+.Op Ar args ...
+runs Claude Code, handing it
+.Ar args
+untouched: the newest version in upstream's own versions
+directory
+.Pf ( Pa ${XDG_DATA_HOME:-~/.local/share}/claude/versions ,
+where upstream's updater installs; when it is empty,
+.Nm
+first fetches the release your channel names into it, checksum-verified).
+The version runs as-is where upstream builds for the machine, or under baude
+(Blink running upstream's linux-x64-musl build) where it does not.
+Under baude the versions come from
+.Nm Ns 's
+own
+.Pa baude-inputs
+directory under its data directory instead, never from upstream's, so a
+build for baude is never the one upstream's directory offers to run natively.
+.Nm
+sets
+.Ev CLAUDE_CODE_PROCESS_WRAPPER
+to itself, so Claude Code's own self-spawns (its background service, for one)
+come back through
+.Nm ,
+and on Linux (and under baude elsewhere) it removes old versions no session is
+using, with their baudes and unpacked payloads.
+.Pp
+Baude is not ready for real work yet, so
+.Nm
+refuses to run it unless
+.Ev CLODE_FORCE_ROUTE Ns = Ns Cm baude
+is set.
+Two things are known broken under it.
+Blink's overlay makes Claude Code's config, sessions and updates diverge into
+the baude unpack cache
+.Pf ( Pa ${XDG_CACHE_HOME:-~/.cache}/clode/baude )
+instead of your home directory, and pruning an old payload deletes what went
+there.
+And Claude Code's self-spawns (its background service, respawn) fail under
+Blink, wrapper or no wrapper.
+.Pp
+Invoked under the name
+.Ar claude ,
+.Nm
+does the same as
+.Nm Cm run ,
+and every argument is Claude Code's.
+Upstream older than 2.1.208 is refused.
+.Pp
+.Nm Cm install
+makes
+.Pa ~/.local/bin/claude
+a symbolic link to
+.Nm ,
+so that
+.Ar claude
+is
+.Nm Cm run .
+It replaces only upstream's own link into its versions directory or an
+earlier
+.Nm Cm install ;
+anything else there is refused and left alone.
 .Pp
 .Fl -version
 prints clode's own version and exits, and
@@ -279,6 +345,14 @@ downloads.
 Which platform's build
 .Nm Cm fetch Cm claude
 fetches (default: this machine's OS).
+.It Ev CLODE_FORCE_ROUTE
+Set to
+.Cm baude
+to opt in to the baude route, which is refused otherwise (see
+.Nm Cm run ) ;
+on a machine upstream builds for, it also sends
+.Nm Cm run
+down the baude route (for exercising the baude path on Linux x64).
 .It Ev CLODE_NO_WATCH
 If set, disable the opportunistic drift check that
 .Nm Cm build
