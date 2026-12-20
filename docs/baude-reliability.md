@@ -6,22 +6,21 @@ Task 4 on) its fix and the soak numbers after the fix.
 
 The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64 and on linux-arm64.
 Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a signal, or no
-exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate on linux-x64. It stays marked todo
-until a serial soak reaches 99/100; after Task 4 none has.
+exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate on linux-x64. Its todo was removed
+after Task 4's final serial soak gave 100/100 (fix round 1).
 
 ## Status after Task 4 (linux-x64)
 
-The gate is not met: the final serial soak with patches 0001-0009 gave 96/100 (see "Final soak"). The soak test's
-`todo` stays.
+The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 100/100 (see "Final soak").
 
 | class | cause (measured) | status |
 |---|---|---|
 | segv-raise-setjmp | Blink's madvise(MADV_DONTNEED) did nothing, so purged guest memory kept stale bytes | FIXED by patch 0007 |
 | bun-panic-connecting-socket | the same as segv-raise-setjmp | FIXED by patch 0007 (the same patch) |
 | hang-no-output | Blink's JIT reserved movsd's 8-byte store as 16 read-only bytes; across a page the store was lost | FIXED by patch 0008 |
-| hang-after-output | not separated from 0007's cause; it disappeared with 0007 (see its section) | 0 in the 248 soak runs since 0007 |
-| sigill-jit, and a Blink assertion | Blink's JIT reused retired blocks while threads still ran them (a fixture shows it; the link to these Claude failures is UNVERIFIED) | patch 0009; 0 in the 124 runs since (4 in the 100 before) |
-| segv-residual (new) | not found | OPEN: 4/100 in the final soak |
+| hang-after-output | not separated from 0007's cause; it disappeared with 0007 (see its section) | 0 in the 448 soak runs since 0007 |
+| sigill-jit, and a Blink assertion | Blink's JIT ran retired code: 0009 (threads still inside a retired block) and 0010 (a path installed across a retirement) each close a way to; which one these hit is UNVERIFIED | 0 in the 224 JIT runs since 0009 (4 in the 100 before) |
+| segv-residual (new) | FinishJit() installed a path outside the lock that retires JIT blocks (amplified A/B 7/48 vs 0/48) | FIXED by patch 0010 |
 
 Task 4's experiments ran in a fresh scratch dir, `baude-dev:/home/tester/t4`, with its own Blink work tree (the pin
 plus 0001-0006, then each fix). Where runs went concurrently the lane count is given. The container was restarted
@@ -29,19 +28,25 @@ once during Task 4 (to clear zombies); after that every run went under `tini`.
 
 ## Final soak (Task 4)
 
-Both soaks ran serially (one run at a time) as `soak.sh` (`scripts/baude-soak.sh -n 100 -t 90 -e 1 -m
+All soaks ran serially (one run at a time) as `soak.sh` (`scripts/baude-soak.sh -n 100 -t 90 -e 1 -m
 'Not logged in'` over the 48-layout PAD sweep of Task 3), with a baude blobulated in scratch from Claude Code 2.1.353
 and the Blink that `scripts/build-blink.sh` built from this tree's patches. The upstream bytes stayed in scratch and
-were deleted after. Nothing else of Task 4's ran in the container during p9full; for p8full that was not
-recorded, so experiment runs may have overlapped it.
+were deleted after. Nothing else of Task 4's ran in the container during p9full, njfull or p11ful; for p8full that
+was not recorded, so experiment runs may have overlapped it.
 
 | soak | patches | window (UTC) | result |
 |---|---|---|---|
 | `soaks/p8full` | 0001-0008 | 14:25:37-14:54:16 | `soak: N=100 ok=95 crash=5 hang=0 wrong=0`: 3 sigill-jit, 1 Blink assertion, 1 segv-residual |
 | `soaks/p9full` | 0001-0009 | 15:25:09-15:52:26 | `soak: N=100 ok=96 crash=4 hang=0 wrong=0`: 4 segv-residual |
+| `soaks/njfull` | 0001-0009, 0007's fix, JIT off (scratch) | 16:31:50-17:34:19 | `soak: N=100 ok=100 crash=0 hang=0 wrong=0` |
+| `soaks/p11ful` (final) | 0001-0010, 0007's fix | 18:08:37-18:36:03 | `soak: N=100 ok=100 crash=0 hang=0 wrong=0` |
 
-Below the gate (99). Of the classes Task 3 found, segv-raise-setjmp, bun-panic-connecting-socket and both hangs had 0
-in the 200 runs; sigill-jit had 3 in p8full and 0 in p9full. What is left is segv-residual (OPEN, below).
+Time per run (soak.tsv, median of all 100): 16 s with the JIT (p11ful; two entries read -4 and -2 s because the
+container's clock was stepped back mid-run), 37 s with it off (njfull, 21-58 s). baude runs with the JIT; nothing
+here changes that.
+
+Of the classes Task 3 found, segv-raise-setjmp, bun-panic-connecting-socket and both hangs had 0 in the 400 serial
+soak runs from p8full on; sigill-jit had 3 in p8full and 0 since.
 
 ## Setup for every measurement below (linux-x64, Task 3, 2026-12-20)
 

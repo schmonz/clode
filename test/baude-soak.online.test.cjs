@@ -6,8 +6,8 @@
 // the first run unpacks. A hung run's whole tree is SIGKILLed by the harness (SIGTERM does not stop a hung Claude
 // under Blink), and the harness itself is SIGKILLed if it overruns N runs' worth of time.
 // Each run gets a different PAD length, so the soak covers 48 stack layouts (see RUNNER).
-// It is marked todo until plan 2a Task 4's Blink fixes land: the baseline (docs/baude-reliability.md) is far below
-// the gate. Online and Linux x64 only, like test/blink-claude.online.test.cjs.
+// Plan 2a Task 4's Blink patches (0007-0010) brought it from 61/100 to 100/100 (docs/baude-reliability.md, "Final
+// soak"). Online and Linux x64 only, like test/blink-claude.online.test.cjs.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -59,7 +59,7 @@ function breakdown(rows, runs) {
   return `${summary}\nrun result rc seconds pad class\n${lines.join('\n')}`;
 }
 
-test('baude-soak-p-hello', { todo: 'plan 2a Task 4' }, async (t) => {
+test('baude-soak-p-hello', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const n = Number(process.env.BAUDE_SOAK_N || 100);
