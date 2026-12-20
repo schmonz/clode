@@ -34,6 +34,9 @@ Evidence (2026-12-20, baude-dev x86_64):
 - UNVERIFIED: that this bug caused those Claude failures. A build that logs a busy reuse without preventing it
   logged none in 48 serial `-p hello` runs, and no run of soaks/p9full logged "ran out of jit memory", i.e. 0009 never
   had to hold a block back there. 0009 is kept for the bug the repro shows.
+- Note (fix round 1): the commit that added this patch (9d64b4e8) is titled "... so sigill-jit no longer happens under
+  baude". That overclaims: sigill-jit's absence after 0009 is measured (0 in 124 runs, 4 in the 100 before), but
+  that this patch is why is UNVERIFIED, for the reasons in the bullet above. History is not rewritten.
 diff --git a/blink/jit.c b/blink/jit.c
 index 94d3ae3..c8d82c2 100644
 --- a/blink/jit.c

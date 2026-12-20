@@ -483,6 +483,10 @@ assertions (p8full: 3 and 1), and 0 in the 24-run replay (`soaks/rep9aa`). Wheth
 the last bullet of the cause); if the rate were still 4/100, 0 in 124 would happen by chance about 1 time in 160
 (0.96^124 = 0.0063).
 
+**Note (fix round 1).** The commit that added 0009 (9d64b4e8) is titled "... so sigill-jit no longer happens under
+baude". That overclaims. What is measured is that sigill-jit and the assertion were absent in the 124 runs after
+0009; that 0009 is the reason is UNVERIFIED (see the last bullet of the cause). History is left as it is.
+
 Not fixed, not baude's mode: in linear mode (no `-m`), the fixture runs out of the 60 s timeout once the JIT is
 exhausted, with and without 0009 (with 64 functions, no exhaustion, it passes in 1 s; with `-j` in 2 s). Cause
 UNVERIFIED.
