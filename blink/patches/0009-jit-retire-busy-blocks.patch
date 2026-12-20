@@ -1,0 +1,319 @@
+blink patch 0009: a retired JIT block is reused only once no thread can still be running its code
+
+Bug: when Blink's JIT (a46517e, jit.c) is down to kJitRetireQueue free blocks, StartJit() calls
+ForceJitBlocksToRetire(), which clears every hook and puts every block not being written onto the end of the free
+list, ready for reuse. But a thread in JIT code doesn't go back through the hooks: paths jump straight into each other
+(Connect, splicing, LookupJitPath), and a jump already written is never unwritten (ClearJitJumps() only drops pending
+fixups). So a thread that entered JIT code before the retirement keeps running retired code, and once StartJit() hands
+its block out again, new paths are written over the instructions it is executing. It then runs garbage: SIGILL,
+SIGSEGV at a nonsense address, or a Blink helper called with nonsense (e.g. "assertion failed: n <= 4096" in
+ReserveAddress). Claude Code 2.1.353 under baude retires all JIT blocks about once a second, since Bun's AOT code is
+far bigger than the 31 MiB JIT.
+
+Fix: quiescent-state reclamation. A thread entering JIT code (ExecuteInstruction -> CallJitPath) publishes
+m->jitepoch = Jit::retiregen + 1, then looks the hook up again; it clears it when it comes back (or Blink() does,
+after a longjmp out). ForceJitBlocksToRetire() tags the blocks it retires with a new generation and publishes it only
+after the hooks are cleared, so a thread that entered later cannot reach them. AcquireJitBlock() hands out a retired
+block only when no machine's jitepoch is nonzero and at or below its generation (Jit::isbusy, in memorymalloc.c);
+machines still inside get m->attention set, so they leave JIT code at the next path start. Until then StartJit()
+finds no block and the code is interpreted. Syscalls are kOpPrecious and never inside a path, so a thread blocked in
+the kernel is never "inside".
+
+Repro: test/blink-build.test.cjs "patch 0009" (a guest thread spins in one JIT'd loop while the main thread calls
+8192 generated functions 4 times, exhausting the JIT repeatedly):
+  cc -static -O1 -pthread -o jitretire jitretire.c && blink -m ./jitretire
+
+Evidence (2026-12-20, baude-dev x86_64):
+- the repro without 0009 (0001-0008): 4/4 SIGSEGV (rc 139) in spinner() about 5-6 s in, e.g. "terminating due to
+  SIGSEGV (rip=0x401a9f code=1 faultaddr=0x6f3cfe)" at `add $1,%rdx`. With 0009: 4/4 "calls=ok spinner=ok" in 7-8 s.
+- Claude Code 2.1.353 under baude: with retirement logged as LOGF, 3/3 `-p hello` runs logged "retiring jit blocks
+  to avoid oom (freecount=12)" 14-17 times each.
+- the N=100 serial soak with 0001-0008 (docs/baude-reliability.md, soaks/p8full) had 3 SIGILLs in JIT code (rc 132)
+  and 1 Blink "assertion failed: n <= 4096" (rc 134), the kind of failure this bug produces. The N=100 serial soak with
+  0009 (soaks/p9full) had none of either: `soak: N=100 ok=96 crash=4 hang=0 wrong=0`, the 4 being guest SIGSEGVs.
+- UNVERIFIED: that this bug caused those Claude failures. A build that logs a busy reuse without preventing it
+  logged none in 48 serial `-p hello` runs, and no run of soaks/p9full logged "ran out of jit memory", i.e. 0009 never
+  had to hold a block back there. 0009 is kept for the bug the repro shows.
+diff --git a/blink/jit.c b/blink/jit.c
+index 94d3ae3..c8d82c2 100644
+--- a/blink/jit.c
++++ b/blink/jit.c
+@@ -131,6 +131,7 @@ static struct JitGlobals {
+   int freecount;
+   bool carved;     // g_code has been divided into JitBlocks
+   bool jitmapped;  // all of g_code was remapped using MAP_JIT
++  long lastid;     // last Jit::id handed out
+   struct Dll *freeblocks;
+ } g_jit = {
+     PTHREAD_MUTEX_INITIALIZER_,
+@@ -665,12 +666,38 @@ static int MakeJitJump(u8 buf[5], uintptr_t pc, uintptr_t addr) {
+   return n;
+ }
+ 
++// Returns true if a thread may still be running code in jb, a block
++// that ForceJitBlocksToRetire() took away from jit. Threads chain from
++// path to path without returning to the interpreter, and a jump that's
++// already been written into a path is never unwritten, so a thread that
++// entered jit code before the retirement can keep running in a retired
++// block for as long as it likes. Handing such a block out again would
++// let StartJit() overwrite instructions under the thread's feet.
++// @assume jit->lock
++static bool IsJitBlockBusy(struct Jit *jit, struct JitBlock *jb) {
++  if (!jb->retiredgen || jb->retiredby != jit->id ||
++      jb->retiredgen <= jit->quietgen || !jit->isbusy) {
++    return false;
++  }
++  atomic_thread_fence(memory_order_seq_cst);
++  if (jit->isbusy(jit, jb->retiredgen)) {
++    JIT_LOGF("jit block %p retired in generation %" PRIu64 " is still busy",
++             jb, jb->retiredgen);
++    return true;
++  }
++  jit->quietgen = jb->retiredgen;
++  return false;
++}
++
+ // Obtains JitBlock from global pool or creates one if none exist.
++// Retired blocks sit at the end of the free list in retirement order,
++// so if the first free block is busy, every block after it is too.
+ static struct JitBlock *AcquireJitBlock(struct Jit *jit) {
+   struct Dll *e;
+   struct JitBlock *jb;
+   LOCK(&g_jit.lock);
+-  if ((e = dll_first(g_jit.freeblocks))) {
++  if ((e = dll_first(g_jit.freeblocks)) &&
++      !IsJitBlockBusy(jit, JITBLOCK_CONTAINER(e))) {
+     dll_remove(&g_jit.freeblocks, e);
+     jb = JITBLOCK_CONTAINER(e);
+     unassert(g_jit.freecount > 0);
+@@ -702,6 +729,8 @@ static void ReleaseJitBlock(struct JitBlock *jb) {
+   jb->index = 0;
+   jb->committed = 0;
+   jb->wasretired = false;
++  jb->retiredgen = 0;
++  jb->retiredby = 0;
+   jb->isprotected = false;
+   jb->isowned = false;
+   dll_init(&jb->aged);
+@@ -715,7 +744,7 @@ static void ReleaseJitBlock(struct JitBlock *jb) {
+ // it'll take a long time before it's reused. This is intended for a JIT
+ // under active use that's trying to reclaim jit memory.
+ // @assume jit->lock
+-static void RetireJitBlock(struct Jit *jit, struct JitBlock *jb) {
++static void RetireJitBlock(struct Jit *jit, struct JitBlock *jb, u64 gen) {
+   JIT_LOGF("retiring jit block %p", jb);
+   unassert(!jb->isprotected);
+   unassert(!jb->isowned);
+@@ -728,6 +757,8 @@ static void RetireJitBlock(struct Jit *jit, struct JitBlock *jb) {
+   jb->index = 0;
+   jb->committed = 0;
+   jb->wasretired = true;
++  jb->retiredgen = gen;
++  jb->retiredby = jit->id;
+   LOCK(&g_jit.lock);
+   dll_make_last(&g_jit.freeblocks, &jb->elem);
+   ++g_jit.freecount;
+@@ -826,6 +857,7 @@ int InitJit(struct Jit *jit, uintptr_t opt_staging_function) {
+   // of g_code on the free list, so the new program would eventually end
+   // up overwriting jit code that's still live, causing random crashes.
+   LOCK(&g_jit.lock);
++  jit->id = ++g_jit.lastid;
+   if (!g_jit.carved) {
+ #ifdef MAP_JIT
+     MapJitMemory();
+@@ -1341,12 +1373,18 @@ int ResetJitPage(struct Jit *jit, i64 virt) {
+ // @assume jit->lock
+ static void ForceJitBlocksToRetire(struct Jit *jit) {
+   int i;
++  u64 gen;
+   struct Dll *e, *e2;
+   struct JitBlock *jb;
+   unsigned n, pgen, kgen;
+   JIT_LOGF("retiring jit blocks to avoid oom");
+   ClearJitJumps(jit);
+   pgen = BeginUpdate(&jit->pagegen);
++  // a thread entering jit code records retiregen+1 before it looks up a
++  // hook. retiregen only becomes gen after the hooks below are cleared,
++  // so a thread that records more than gen can never reach the blocks
++  // retired here. IsJitBlockBusy() waits out the rest.
++  gen = atomic_load_explicit(&jit->retiregen, memory_order_relaxed) + 1;
+   for (e = dll_first(jit->agedblocks); e; e = e2) {
+     e2 = dll_next(jit->agedblocks, e);
+     jb = AGEDBLOCK_CONTAINER(e);
+@@ -1354,7 +1392,7 @@ static void ForceJitBlocksToRetire(struct Jit *jit) {
+     // they're still writing code into them, and they aren't in blocks
+     if (!jb->isprotected && !jb->isowned) {
+       JIT_LOGF("forcing jit block %p to retire", jb);
+-      RetireJitBlock(jit, jb);
++      RetireJitBlock(jit, jb, gen);
+     }
+   }
+   n = atomic_load_explicit(&jit->hooks.n, memory_order_relaxed);
+@@ -1369,6 +1407,8 @@ static void ForceJitBlocksToRetire(struct Jit *jit) {
+   jit->hooks.i = 0;
+   ClearEdges(&jit->redges);
+   ClearEdges(&jit->edges);
++  atomic_store_explicit(&jit->retiregen, gen, memory_order_seq_cst);
++  atomic_thread_fence(memory_order_seq_cst);
+   EndUpdate(&jit->pagegen, pgen);
+ }
+ 
+diff --git a/blink/jit.h b/blink/jit.h
+index 09a6da3..5212e7e 100644
+--- a/blink/jit.h
++++ b/blink/jit.h
+@@ -186,6 +186,8 @@ struct JitBlock {
+   long committed;
+   long lastaction;
+   bool wasretired;
++  u64 retiredgen;  // Jit::retiregen when retired, 0 if reusable now
++  long retiredby;  // Jit::id of the jit that retired it
+   bool isprotected;
+   bool isowned;  // a thread is currently generating code in this block
+   unsigned pagegen;
+@@ -220,6 +222,12 @@ struct Jit {
+   pthread_mutex_t_ lock;
+   _Atomic(unsigned) keygen;
+   _Atomic(unsigned) pagegen;
++  long id;                     // unique per process
++  _Atomic(u64) retiregen;      // bumped by each forced retirement
++  u64 quietgen;                // [lock] retirements known to be quiet
++  // reports whether any thread that entered jit code before retirement
++  // generation `gen` may still be running it (see ForceJitBlocksToRetire)
++  bool (*isbusy)(struct Jit *, u64 gen);
+ };
+ 
+ extern const u8 kJitRes[2];
+diff --git a/blink/machine.c b/blink/machine.c
+index 3e35e22..2db6915 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -2381,6 +2381,32 @@ static void GeneralDispatch(P) {
+ #endif
+ }
+ 
++#ifdef HAVE_JIT
++// Runs the jit path func, which GetJitHook() returned for m->ip, while
++// m->jitepoch tells ForceJitBlocksToRetire()'s IsJitBlockBusy() check
++// that this thread may be executing code retired after it got here. A
++// fault or HaltMachine() can longjmp out of func, so Blink() clears the
++// epoch too. The hook is looked up again once the epoch is visible, in
++// case its block was retired in between.
++static void CallJitPath(struct Machine *m, nexgen32e_f func) {
++  struct Jit *jit = &m->system->jit;
++  if (func == JitlessDispatch ||
++      atomic_load_explicit(&m->jitepoch, memory_order_relaxed)) {
++    func(DISPATCH_NOTHING);
++    return;
++  }
++  atomic_store_explicit(
++      &m->jitepoch,
++      atomic_load_explicit(&jit->retiregen, memory_order_seq_cst) + 1,
++      memory_order_seq_cst);
++  atomic_thread_fence(memory_order_seq_cst);
++  if ((nexgen32e_f)GetJitHook(jit, m->ip) == func) {
++    func(DISPATCH_NOTHING);
++  }
++  atomic_store_explicit(&m->jitepoch, 0, memory_order_release);
++}
++#endif
++
+ void ExecuteInstruction(struct Machine *m) {
+ #if LOG_CPU
+   LogCpu(m);
+@@ -2392,7 +2418,7 @@ void ExecuteInstruction(struct Machine *m) {
+   if (CanJit(m)) {
+     if ((func = (nexgen32e_f)GetJitHook(&m->system->jit, m->ip))) {
+       if (!IsMakingPath(m)) {
+-        func(DISPATCH_NOTHING);
++        CallJitPath(m, func);
+         return;
+       } else if (func == JitlessDispatch) {
+         JIT_LOGF("abandoning path starting at %" PRIx64
+@@ -2417,7 +2443,7 @@ void ExecuteInstruction(struct Machine *m) {
+         }
+         AppendJitJump(m->path.jb, dst);
+         FinishPath(m);
+-        func(DISPATCH_NOTHING);
++        CallJitPath(m, func);
+         return;
+       }
+     }
+@@ -2461,6 +2487,7 @@ void Blink(struct Machine *m) {
+     m->canhalt = false;
+     m->nofault = false;
+     m->insyscall = false;
++    atomic_store_explicit(&m->jitepoch, 0, memory_order_release);
+     CollectPageLocks(m);
+     CollectGarbage(m, 0);
+     UnmuteJit(m);
+diff --git a/blink/machine.h b/blink/machine.h
+index 53229f2..e1b65e3 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -454,6 +454,7 @@ struct Machine {               //
+   int sysdepth;                          //
+   _Atomic(bool) killed;                  // [attention] slay this thread
+   _Atomic(bool) invalidated;             // the tlb must be flushed
++  _Atomic(u64) jitepoch;                 // nonzero while running jit code
+   bool restored;                         // [attention] rt_sigreturn()'d
+   bool selfmodifying;                    // [attention] need usmc restore
+   bool reserving;                        //
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index f007bf5..584f226 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -229,6 +229,37 @@ long GetMaxRss(struct System *s) {
+   return MIN(kMaxResident, Read64(s->rlim[RLIMIT_AS_LINUX].cur)) / 4096;
+ }
+ 
++#ifdef HAVE_JIT
++// Implements Jit::isbusy, see IsJitBlockBusy(). A machine whose nonzero
++// jitepoch is gen or less entered jit code before retirement gen, so it
++// may still be running a block retired then. Such machines are asked to
++// return to the interpreter, which every jit path start checks for, so
++// the block soon becomes reusable. The caller holds jit->lock, so this
++// only tries machines_lock, and calls everything busy if it can't get it.
++static bool IsJitGenerationBusy(struct Jit *jit, u64 gen) {
++  u64 epoch;
++  bool busy;
++  struct Dll *e;
++  struct Machine *m;
++  struct System *s;
++  s = (struct System *)((char *)jit - offsetof(struct System, jit));
++#ifdef HAVE_THREADS
++  if (pthread_mutex_trylock(&s->machines_lock)) return true;
++#endif
++  for (busy = false, e = dll_first(s->machines); e;
++       e = dll_next(s->machines, e)) {
++    m = MACHINE_CONTAINER(e);
++    epoch = atomic_load_explicit(&m->jitepoch, memory_order_seq_cst);
++    if (epoch && epoch <= gen) {
++      atomic_store_explicit(&m->attention, true, memory_order_release);
++      busy = true;
++    }
++  }
++  UNLOCK(&s->machines_lock);
++  return busy;
++}
++#endif
++
+ struct System *NewSystem(struct XedMachineMode mode) {
+   long i;
+   struct System *s;
+@@ -258,6 +289,7 @@ struct System *NewSystem(struct XedMachineMode mode) {
+   }
+ #ifdef HAVE_JIT
+   InitJit(&s->jit, (uintptr_t)JitlessDispatch);
++  s->jit.isbusy = IsJitGenerationBusy;
+ #endif
+   InitFds(&s->fds);
+   unassert(!pthread_mutex_init(&s->sig_lock, 0));
+@@ -451,6 +483,7 @@ struct Machine *NewMachine(struct System *system, struct Machine *parent) {
+   }
+   m->ctid = 0;
+   m->oplen = 0;
++  m->jitepoch = 0;
+   m->system = system;
+   m->mode = system->mode;
+   m->skew = kSkew;

@@ -3,7 +3,8 @@
 // loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
 // another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007), keep a JIT'd
-// movsd store at the end of a page (patch 0008), and its build log must show what patch 0001 lets through.
+// movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
+// 0009), and its build log must show what patch 0001 lets through.
 // Runs only on a Linux x64 host (that is where this plan builds and executes Blink). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
 // already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
@@ -320,4 +321,80 @@ test('patch 0008: a JIT\'d movsd store to the last 8 bytes of a page is kept, an
       assert.strictEqual(r.stdout, 'lost=0\n', args.join(' '));
     }
   }
+});
+
+// Patch 0009: when Blink a46517e's JIT runs out of blocks, ForceJitBlocksToRetire() hands every block back for reuse
+// at once, but a thread looping in already-chained paths never leaves them, so the next paths are written over the
+// code it is running. Here a thread spins in one JIT'd loop while the main thread runs enough distinct generated code
+// to exhaust the JIT several times. MEASURED 2026-12-20 without 0009, -m: SIGSEGV (139) in spinner() at a garbage
+// address about 5 s in; with it: "calls=ok spinner=ok" in about 8 s. Linear mode (not baude's) runs out of time with
+// and without 0009 once the JIT is exhausted (UNVERIFIED cause), so this runs under -m only.
+const JITRETIRE_C = `
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/mman.h>
+#define NFUNC 8192
+#define FUNCSZ 1024
+#define ROUNDS 4
+static atomic_int stop;
+static void *spinner(void *arg) {
+  unsigned long x = 1, sum = 0, n = 0, y = 1, s2 = 0, i;
+  (void)arg;
+  while (!atomic_load_explicit(&stop, memory_order_relaxed)) {
+    x = x * 6364136223846793005ul + 1442695040888963407ul;
+    sum += x >> 33;
+    ++n;
+  }
+  for (i = 0; i < n; ++i) {
+    y = y * 6364136223846793005ul + 1442695040888963407ul;
+    s2 += y >> 33;
+  }
+  return (void *)(unsigned long)(sum == s2 && n > 0);
+}
+int main(void) {
+  unsigned char *code, *p;
+  unsigned long want = 0, got = 0, r;
+  pthread_t th;
+  void *ok;
+  int f, j, k;
+  code = mmap(0, (unsigned long)NFUNC * FUNCSZ, PROT_READ | PROT_WRITE | PROT_EXEC,
+              MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (code == MAP_FAILED) { perror("mmap"); return 2; }
+  for (f = 0; f < NFUNC; ++f) {  // f(): rax = 0; rax += imm, many times; ret
+    p = code + (unsigned long)f * FUNCSZ;
+    *p++ = 0x31, *p++ = 0xc0;  // xor %eax,%eax
+    for (j = 0; p + 7 < code + (unsigned long)(f + 1) * FUNCSZ; ++j) {
+      unsigned imm = (unsigned)(f * 131 + j * 7) & 0x7fffffff;
+      *p++ = 0x48, *p++ = 0x05;  // add $imm,%rax
+      memcpy(p, &imm, 4), p += 4;
+      want += imm;
+    }
+    *p++ = 0xc3;  // ret
+  }
+  want *= ROUNDS;
+  if (pthread_create(&th, 0, spinner, 0)) { perror("pthread_create"); return 2; }
+  for (k = 0; k < ROUNDS; ++k) {
+    for (f = 0; f < NFUNC; ++f) {
+      r = ((unsigned long (*)(void))(code + (unsigned long)f * FUNCSZ))();
+      got += r;
+    }
+  }
+  atomic_store(&stop, 1);
+  pthread_join(th, &ok);
+  printf("calls=%s spinner=%s\\n", got == want ? "ok" : "BAD", ok ? "ok" : "BAD");
+  return !(got == want && ok);
+}
+`;
+
+test('patch 0009: a thread looping in JIT code keeps running correctly while another thread exhausts the JIT', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'jitretire', JITRETIRE_C, ['-pthread']);
+  if (!bin) return;
+  const r = runGuest(c, ['-m', bin]);
+  assert.strictEqual(r.status, 0, `-m: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+  assert.strictEqual(r.stdout, 'calls=ok spinner=ok\n');
 });

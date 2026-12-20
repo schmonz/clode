@@ -351,7 +351,7 @@ futex change against. The exit-time burst of `unsupported futex op 0x9` lines st
 the same stale-memory corruption as segv-raise-setjmp, since a guest whose lists hold stale bytes can loop. That link
 is UNVERIFIED; what is measured is the before and after.
 
-## Class: sigill-jit (new)
+## Class: sigill-jit (new), and a Blink assertion
 
 **What it looks like.** In 1 of the 100 baseline runs (run 32, pad 31), SIGILL at 10 s, rc 132:
 
@@ -361,11 +361,57 @@ Code at rip: ff 48 89 c1 49
 terminating due to SIGILL (rip=0x45400005dc89 code=0 faultaddr=0x55b5f44ec075) while blink was running a system call
 ```
 
-0x55b5f44ec075 is a host address (the Blink process's PIE range), not a guest one. The guest unwind stops at
-0x241af3fc7ffb, `[UNWIND FAILED]`, in a JIT-like region. So a host SIGILL raised while running code Blink's JIT emitted
-was handed to the guest as the guest's own.
+0x55b5f44ec075 is a host address (the Blink process's PIE range, which holds Blink's static JIT area `g_code`), not
+a guest one. The guest unwind stops at 0x241af3fc7ffb, `[UNWIND FAILED]`, in a JIT-like region. So a host SIGILL
+raised while running code Blink's JIT emitted was handed to the guest as the guest's own. The guest rip
+0x45400005dc89 is the same in every case below; it is m->ip, which JIT code doesn't keep current, so it is only the
+last place the interpreter saw.
 
-**Hit rate:** 1/100. No reproducer. **Suspected cause (UNVERIFIED):** a Blink JIT code-generation bug.
+In `soaks/p8full` (0007 and 0008, N=100) this class came back 3 times, together with 1 Blink assertion:
+- run 52 (pad 3): after `Not logged in`, `panic(main thread): Illegal instruction at address 0x5612DA589D7F`, rc 132;
+- run 61 (pad 12), 6 s in, and run 78 (pad 29), 16 s in: SIGILL on worker threads 262148 and 262155, the same guest
+  rip 0x45400005dc89, rc 132;
+- run 83 (pad 34), 12 s in: `blink/memory.c:484 assertion failed: n <= 4096` (ReserveAddress handed a nonsense size
+  from JIT code), rc 134.
+
+**Hit rate:** 1/100 in the baseline; 4/100 (3 SIGILL, 1 assertion) in `soaks/p8full`, once the other classes were
+gone.
+
+**Cause (measured).** Blink's JIT runs out of blocks under Claude Code and recycles them while threads still run
+their code:
+- `ForceJitBlocksToRetire()` (jit.c) runs when StartJit() is down to `kJitRetireQueue` (12) free blocks of 124. It
+  clears every hook and puts every block nobody is writing to on the free list, to be handed out again within about
+  a second.
+- Threads don't go back through the hooks while in JIT code: paths jump straight into each other (Connect, splicing,
+  `LookupJitPath`), and a jump already written stays. `ClearJitJumps()` only drops pending fixups. A thread that
+  entered JIT code before the retirement keeps running in retired blocks, and new paths are written over them.
+- Measured with a Blink that logs each retirement (LOGF instead of JIT_LOGF): 3/3 `-p hello` runs logged `retiring
+  jit blocks to avoid oom (freecount=12)` 14-17 times each, about once a second.
+- Guest fixture (`test/blink-build.test.cjs` "patch 0009"): one thread spins in a JIT'd loop while the main thread
+  calls 8192 generated functions 4 times, exhausting the JIT repeatedly. Under -m with 0001-0008: SIGSEGV (rc 139)
+  in the spinner, 4/4, e.g. `terminating due to SIGSEGV (rip=0x401a9f code=1 faultaddr=0x6f3cfe)` at `add
+  $1,%rdx`. With 0009: `calls=ok spinner=ok`, 4/4.
+- Not measured: a direct catch of a Claude run reusing a busy block. A build with 0009's bookkeeping that logs, but
+  doesn't prevent, a busy reuse ran 48 serial `-p hello` runs (one per pad, `res/det1`): 48 ok, 0 busy reuses logged.
+  At the 4% rate above that is no surprise, but it means the link from this bug to the Claude failures rests on the
+  before and after numbers, not on a caught instance (UNVERIFIED).
+
+**Fix: patch 0009 (`blink/patches/0009-jit-retire-busy-blocks.patch`).** Quiescent-state reclamation. A thread
+entering JIT code publishes an epoch (`m->jitepoch`, the retirement generation plus one) and looks its hook up again;
+it clears the epoch when it leaves (or Blink() does, after a longjmp). A retirement tags its blocks with a new
+generation, published only after the hooks are cleared. A retired block is handed out again only when no thread
+entered before its generation is still inside; threads still inside get `m->attention`, so they leave at the next path
+start. Until then StartJit() gets no block and the code is interpreted. Syscalls are never inside a JIT path
+(`kOpPrecious`), so a thread blocked in the kernel never holds a block back.
+
+**After:** the fixture passes (above). In the serial soak with 0009 (`soaks/p9full`, N=100): 0 SIGILL and 0 Blink
+assertions (p8full: 3 and 1), and 0 in the 24-run replay (`soaks/rep9aa`). Whether 0009 is why is UNVERIFIED (see
+the last bullet of the cause); if the rate were still 4/100, 0 in 124 would happen by chance about 1 time in 160
+(0.96^124 = 0.0063).
+
+Not fixed, not baude's mode: in linear mode (no `-m`), the fixture runs out of the 60 s timeout once the JIT is
+exhausted, with and without 0009 (with 64 functions, no exhaustion, it passes in 1 s; with `-j` in 2 s). Cause
+UNVERIFIED.
 
 ## Not a failure class, but noted
 
