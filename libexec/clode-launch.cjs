@@ -1,0 +1,369 @@
+'use strict';
+// clode-launch: the launcher's pure core. Upstream's own updater writes `versions/<version>` (an executable per
+// release); clode chooses the newest, prepares it (runs it as-is, or blobulates it into a baude), sets the launch
+// environment, and prunes old versions. Nothing here writes into upstream's versions dir except to delete in prune.
+// The baude route keeps its inputs (upstream's linux-x64-musl builds) in `${clodeDataDir}/baude-inputs/` and its
+// outputs in `${clodeDataDir}/baude/`, never in upstream's versions/ (inputsDir says why).
+const fs = require('node:fs');
+const path = require('node:path');
+const { compareVersions } = require('./version-compare.cjs');
+const { clodeDataDir } = require('./clode-paths.cjs');
+// The one home of "is this an executable file" (X_OK does not answer that on Windows; test/windows-path-ratchet).
+const { isExecutableFile } = require('./path-lookup.cjs');
+const { checkLauncherFloor } = require('./machine-code-policy.cjs');
+const { blobulateBaude, readTrailerFromFile, carriesBlink, hostTag } = require('./baude-blobulate.cjs');
+const { elfFacts } = require('./upstream-format.cjs');
+
+const KEEP_NEWEST = 2;
+
+// Upstream's own location, per its "externally managed launcher" message.
+function versionsDir(env = process.env) {
+  const xdg = env.XDG_DATA_HOME || path.join(env.HOME || require('node:os').homedir(), '.local', 'share');
+  return path.join(xdg, 'claude', 'versions');
+}
+
+// WHERE A ROUTE'S VERSIONS LIVE. The upstream route: upstream's own versions/, which its updater fills (mode B). The
+// baude route: ${clodeDataDir}/baude-inputs, which only `clode update` (and the first launch's fetch) fills (mode A).
+// Kept apart because the baude input is the linux-x64-musl build whatever the host is: on a glibc Linux host opted in
+// with CLODE_FORCE_ROUTE=baude, a musl build in the SHARED versions/ would be the newest version there, and once the
+// opt-in is dropped the upstream route would run it natively on a host with no /lib/ld-musl-x86_64.so.1. Keeping baude's
+// inputs out of versions/ leaves the upstream route exactly as it is for native users (it gains no check and never
+// sees a musl file), where the other fix, the upstream route refusing a musl build on a glibc host, would add an ELF
+// read to every native launch and still leave the user stuck until they deleted the file.
+function baudeInputsDir(env) { return path.join(clodeDataDir(env), 'baude-inputs'); }
+function inputsDir(route, env) { return route === 'baude' ? baudeInputsDir(env) : versionsDir(env); }
+
+function isVersion(name) {
+  try { compareVersions(name, '0'); return true; } catch { return false; }
+}
+
+// Valid entries, newest first. A name that is not a version (`2.1.353.tmp`, a partial download) or a file that is
+// not executable is not a candidate.
+function validVersions(dir) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  return names
+    .filter((n) => isVersion(n) && isExecutableFile(path.join(dir, n)))
+    .sort((a, b) => compareVersions(b, a))
+    .map((n) => ({ version: n, path: path.join(dir, n) }));
+}
+
+function selectVersion(dir) {
+  return validVersions(dir)[0] || null;
+}
+
+// Is process `pid` alive on this host? kill(pid, 0) sends nothing: ESRCH means no such process; EPERM means one
+// exists that we may not signal (alive). Anything else is answered "alive", so a sweep never removes on a guess.
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; }
+}
+
+// Removes the regular files in `dir` whose name matches `pattern` (its first group is the pid of the process that
+// wrote them) and whose writer is dead: a temp file a killed fetch or blobulate left behind (Ctrl-C during the first
+// ~324 MB fetch, for one). A live writer's file is its work in progress and is left alone. Returns the removed paths.
+// ONLY THIS HOST'S: a temp name ends in <host>.<pid> (baude-blobulate.cjs partialOwner), and `kind` matches only names
+// whose host is this one, because a pid means nothing on another host sharing the directory over NFS. A temp that
+// cannot be removed (a permission, a busy NFS file) is skipped with a note on stderr: a sweep is tidying, and must not
+// stop the fetch or blobulate that asked for it.
+function sweepDeadPartials(dir, kind, { host = hostTag(), stderr = process.stderr } = {}) {
+  let names;
+  try { names = fs.readdirSync(dir); } catch { return []; }
+  const pattern = kind(host);
+  const removed = [];
+  for (const n of names) {
+    const m = pattern.exec(n);
+    if (!m) continue;
+    const pid = Number(m[1]);
+    const p = path.join(dir, n);
+    if (!(pid > 0) || pid === process.pid || pidAlive(pid)) continue;
+    try { if (!fs.lstatSync(p).isFile()) continue; } catch { continue; }
+    try { fs.rmSync(p, { force: true }); } catch (e) {
+      stderr.write(`clode: leaving ${p}, a temp file a stopped clode left, which cannot be removed (${e.message})\n`);
+      continue;
+    }
+    removed.push(p);
+  }
+  return removed;
+}
+// What fetchIntoVersions (clode-launcher.cjs) and blobulateBaude (baude-blobulate.cjs) name their temp files, for the
+// given host tag (no dots, so it is matched whole). The group is the pid. Also matched: the names from before the host
+// tag (`.<ver>.clode-partial.<pid>`, `<ver>.tmp.<pid>`), whose host cannot be told, so a dead pid on this host is
+// taken as theirs; without this a ~324 MB partial left by an earlier clode would never be swept.
+const FETCH_PARTIAL = (host) => new RegExp(`^\\..+\\.clode-partial\\.(?:${host}\\.)?(\\d+)$`);
+const BLOBULATE_PARTIAL = (host) => new RegExp(`^.+\\.tmp\\.(?:${host}\\.)?(\\d+)$`);
+
+// THE BAUDE INPUT IS linux-x64-musl ONLY (a Global Constraint): baude carries the musl loader, and Blink runs claude
+// against it. On a glibc Linux host versions/ holds upstream's linux-x64 build (fetched by clode, or by upstream's
+// own updater), and blobulating that one "works" only because the guest finds the host's glibc through the overlay.
+// Told apart by PT_INTERP, MEASURED 2026-12-19 on 2.1.353 (first 64 KiB of each build, read by elfFacts and by
+// readelf -l): linux-x64 -> /lib64/ld-linux-x86-64.so.2, linux-x64-musl -> /lib/ld-musl-x86_64.so.1.
+// null when `file` is the musl build, else the refusal, naming what was found.
+const MUSL_LOADER = 'ld-musl-x86_64.so.1';
+function baudeInputProblem(file) {
+  let facts;
+  try { facts = elfFacts(file); } catch (e) { return refuseInput(file, `it cannot be read as ELF: ${e.message}`); }
+  if (!facts) return refuseInput(file, 'it is not an ELF executable');
+  if (facts.cls !== 2 || facts.data !== 1 || facts.machine !== 62) {
+    return refuseInput(file, `it is an ELF for machine ${facts.machine} (class ${facts.cls}, data ${facts.data}), `
+      + 'not 64-bit x86-64');
+  }
+  if (!facts.interp) return refuseInput(file, 'it names no ELF interpreter (a static build)');
+  if (path.posix.basename(facts.interp) === MUSL_LOADER) return null;
+  const what = /ld-linux/.test(facts.interp) ? ', the glibc build' : '';
+  return refuseInput(file, `its ELF interpreter is ${facts.interp}${what}`);
+}
+function refuseInput(file, found) {
+  return `clode: ${file} is not upstream's linux-x64-musl build (${found}); baude runs only linux-x64-musl. `
+    + 'Remove it, then run `clode update` to fetch the musl build';
+}
+
+function defaultBlobulateInputs(env) {
+  const root = path.join(clodeDataDir(env), 'blink');
+  return { blink: path.join(root, 'blink'), loader: path.join(root, 'musl', 'lib', 'ld-musl-x86_64.so.1') };
+}
+
+// Was the baude at `out` blobulated from these inputs? It begins with this Blink (carriesBlink), and its trailer's
+// loader and claude lengths are those files' sizes now: an input replaced under the same name (a re-fetch after a
+// checksum mismatch, a hand-placed file) is blobulated again, not served from the old baude. Sizes, not hashes: the
+// payload hash would mean reading ~324 MB per launch, and a same-size replacement is what clode's own fetch
+// verification (the manifest sha256) is for.
+function blobulatedFrom(out, { blink, loader, claude }) {
+  if (!carriesBlink(out, blink)) return false;
+  const t = readTrailerFromFile(out);
+  try {
+    return !!t && t.loaderLen === fs.statSync(loader).size && t.claudeLen === fs.statSync(claude).size;
+  } catch { return false; }
+}
+
+// The executable to run for `versionPath` on `route`. The floor is checked first, before anything is written.
+// baude route: blobulates into `${clodeDataDir}/baude/<version>`, once per version and Blink: an existing output is
+// reused only when it was blobulated from the Blink there now, and from inputs of the sizes there now
+// (blobulatedFrom), so a rebuilt Blink or a replaced input reaches every version at its next launch. (The blobulator
+// writes atomically, so an existing output is a complete one; replacing it leaves
+// a session running the old one undisturbed.) The input must be the linux-x64-musl build; that is checked
+// every time, also when the baude already exists (an earlier clode blobulated without checking). opts.blobulate
+// replaces blobulateBaude and opts.checkInput replaces baudeInputProblem (tests: shell-script stand-ins, which have no
+// trailer and so are made again at every prepare).
+async function prepare(versionPath, route, env = process.env, opts = {}) {
+  const version = path.basename(versionPath);
+  if (!isVersion(version)) {
+    throw new Error(`clode: ${versionPath} is not named for a Claude Code version (its name must be one, like 2.1.353)`);
+  }
+  const refusal = checkLauncherFloor(version);
+  if (refusal) throw new Error(refusal);
+  if (route === 'upstream') return versionPath;
+  if (route === 'compat') throw new Error('clode: the compat route is not in the first release');
+  if (route !== 'baude') throw new Error(`clode: unknown route ${JSON.stringify(route)}`);
+  const wrong = (opts.checkInput || baudeInputProblem)(versionPath);
+  if (wrong) throw new Error(wrong);
+  const def = defaultBlobulateInputs(env);
+  const blink = opts.blink || def.blink;
+  const loader = opts.loader || def.loader;
+  for (const p of [blink, loader]) {
+    if (!fs.existsSync(p)) throw new Error(`clode: baude needs ${p}, which does not exist (build it with scripts/build-blink.sh)`);
+  }
+  const out = path.join(clodeDataDir(env), 'baude', version);
+  if (fs.existsSync(out) && blobulatedFrom(out, { blink, loader, claude: versionPath })) return out;
+  fs.mkdirSync(path.dirname(out), { recursive: true });
+  sweepDeadPartials(path.dirname(out), BLOBULATE_PARTIAL);
+  await (opts.blobulate || blobulateBaude)({ blink, loader, claude: versionPath, version, out });
+  return out;
+}
+
+// CLAUDE_CODE_PROCESS_WRAPPER makes upstream's self-spawns go back through clode (ignored on Windows upstream).
+function launchEnv(env, { self, platform, updateMode }) {
+  const out = { ...env };
+  if (platform !== 'win32') out.CLAUDE_CODE_PROCESS_WRAPPER = self;
+  if (updateMode === 'A') out.DISABLE_UPDATES = '1';
+  return out;
+}
+
+// Who updates: 'B' upstream's own updater writes versions/ (clode selects, prepares, prunes); 'A' upstream's updater
+// is off (DISABLE_UPDATES=1) and `clode update` fetches into versions/ and prepares instead.
+// B everywhere until a measurement says otherwise.
+function updateModeFor(route) {
+  void route;
+  return 'B';
+}
+
+// WHAT RUNS NOW, read ONCE per scan: { runs(path), payloads }. runs(path) says whether some process is running that
+// file; payloads holds the sha256 of every baude payload a running process carries whose baude file is gone (deleted by
+// hand, or replaced: the trailer is read back through /proc/<pid>/exe, which still opens a deleted executable), so
+// its unpacked <sha256>/ is not pruned out from under it (pruneUnpackCache). Throws when the process table cannot be
+// read at all: the caller must not then guess.
+//   Linux: /proc/*/exe, the kernel's own answer. A single process we cannot read (EACCES, or gone by the time we look:
+//     ENOENT) is skipped.
+//   Elsewhere (macOS, the BSDs: no /proc, or not Linux's): `ps -axww -o pid=,command=`, and a path runs when a
+//     command line is that path, alone or followed by a space. Launches spawn versions and baudes by absolute path,
+//     so that path is their argv[0]. Weaker than /proc: a process that rewrites its own argv (a process title) is not
+//     seen, and a deleted baude's payload cannot be read back (payloads is empty). The format, MEASURED 2026-12-19 on
+//     Darwin 13 and on Ubuntu 24.04 procps: one process per line, the pid right-aligned, a space, the full command
+//     line (`    1 /sbin/launchd`, `    1 sleep infinity`). On the BSDs UNVERIFIED (baude does not run there yet; Blink
+//     patch 0005 has no way to open its own executable on them until plan 2). ps failing is a failed scan.
+function runningProcs(platform = process.platform, { ps = runPs } = {}) {
+  return platform === 'linux' ? procScan() : psScan(ps());
+}
+
+function procScan() {
+  const exes = new Set();
+  const payloads = new Set();
+  for (const pid of fs.readdirSync('/proc').filter((n) => /^\d+$/.test(n))) {
+    let exe;
+    try { exe = fs.readlinkSync(`/proc/${pid}/exe`); } catch (e) {
+      if (e.code !== 'EACCES' && e.code !== 'ENOENT') throw e;
+      continue;
+    }
+    const gone = / \(deleted\)$/.test(exe);
+    exes.add(exe.replace(/ \(deleted\)$/, ''));
+    if (gone) {
+      const t = readTrailerFromFile(`/proc/${pid}/exe`);
+      if (t) payloads.add(t.sha256);
+    }
+  }
+  return { runs: (p) => exes.has(p), payloads };
+}
+
+function runPs() {
+  const r = require('node:child_process').spawnSync('ps', ['-axww', '-o', 'pid=,command='],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.error) throw new Error(`ps -axww failed: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`ps -axww exited ${r.status}: ${String(r.stderr).trim()}`);
+  return r.stdout;
+}
+
+function psScan(text) {
+  const commands = [];
+  for (const line of String(text).split('\n')) {
+    const m = /^\s*\d+ (.*)$/.exec(line);
+    if (m) commands.push(m[1]);
+  }
+  if (commands.length === 0) throw new Error('ps listed no processes (not even itself)');
+  return { runs: (p) => commands.some((c) => c === p || c.startsWith(p + ' ')), payloads: new Set() };
+}
+
+function realOrSelf(p) { try { return fs.realpathSync(p); } catch { return p; } }
+
+// Removes every version in `dir` except the newest two, those named in `keep`, and any in use. The newest (what
+// selectVersion would pick) is therefore never removed. Returns the removed paths.
+function pruneDir(dir, keep, inUse) {
+  const all = validVersions(dir);
+  const removed = [];
+  all.forEach((v, i) => {
+    if (i < KEEP_NEWEST || keep.includes(v.version) || keep.includes(v.path) || inUse(v.path)) return;
+    fs.rmSync(v.path, { force: true });
+    removed.push(v.path);
+  });
+  return removed;
+}
+
+// The baude unpack cache, as blink/patches/0005-baude-payload.patch computes it: ${XDG_CACHE_HOME:-$HOME/.cache}/
+// clode/baude/<sha256-hex>/. A relative XDG_CACHE_HOME is ignored there, so here too; and as there, with neither an
+// absolute XDG_CACHE_HOME nor an absolute HOME there is none (null).
+function baudeUnpackDir(env) {
+  const xdg = env.XDG_CACHE_HOME && path.isAbsolute(env.XDG_CACHE_HOME) ? env.XDG_CACHE_HOME : null;
+  const home = env.HOME && path.isAbsolute(env.HOME) ? path.join(env.HOME, '.cache') : null;
+  return xdg || home ? path.join(xdg || home, 'clode', 'baude') : null;
+}
+
+// Each unpacked payload is ~324 MB, one per baude ever run, so the unpack cache is pruned with the baudes: once the
+// baude prune is done, remove
+//   - <sha256>/ that no remaining baude's trailer names (no baude can run it again) and no running process carries
+//     (look.payloads(): a session whose baude file was deleted by hand still runs from it), and
+//   - .tmp.<sha256>.XXXXXX/, an unpack the C side had not finished, when nothing that could be doing that unpack is
+//     running: no remaining baude names it, or none that does is in use or in `keep`. (A signal mid-unpack leaves
+//     one; the launcher prunes right after spawning, while the just-spawned baude may still be unpacking.)
+// A baude in use is never pruned, so its <sha256>/ is always kept. Only real directories this uid owns are removed.
+// FAILS CLOSED: a version-named file in the baude dir that is not a readable baude, or a baude dir that cannot be
+// listed, throws before anything here is removed (which payloads are still wanted cannot be told). The removal plan,
+// with every inUse call, is made before the first removal.
+// RESCANNED FOR THE UNFINISHED ONES: an earlier answer (the scan made for the versions prune) can predate a baude that
+// another clode started since, which is unpacking now. So the cache is listed first, and only then `look.rescan()`
+// gives the inUse that judges each .tmp entry: whatever made a listed .tmp existed before the listing, so if it still
+// runs the rescan sees it, and if it does not, its .tmp is a leftover.
+function pruneUnpackCache(env, keep, look) {
+  const cache = baudeUnpackDir(env);
+  if (!cache) return [];
+  let entries;
+  try { entries = fs.readdirSync(cache); } catch { return []; }
+  const bdir = path.join(clodeDataDir(env), 'baude');
+  let names = [];
+  try { names = fs.readdirSync(bdir); } catch (e) {
+    if (e.code !== 'ENOENT') throw new Error(`not pruning the baude unpack cache: cannot list ${bdir} (${e.message})`);
+  }
+  const holders = new Map();
+  for (const n of names.filter(isVersion)) {
+    const p = path.join(bdir, n);
+    const t = readTrailerFromFile(p);
+    if (!t) {
+      throw new Error(`not pruning the baude unpack cache: ${p} is not a readable baude, so which unpacked payloads `
+        + 'are still wanted is unknown');
+    }
+    holders.set(t.sha256, (holders.get(t.sha256) || []).concat(p));
+  }
+  let now = null;
+  const running = (p) => keep.includes(path.basename(p)) || keep.includes(p) || (now || (now = look.rescan()))(p);
+  let carried = null;
+  const plan = [];
+  for (const n of entries) {
+    let m;
+    if (/^[0-9a-f]{64}$/.test(n)) {
+      if (!holders.has(n) && !(carried || (carried = look.payloads())).has(n)) plan.push(n);
+    } else if ((m = /^\.tmp\.([0-9a-f]{64})\./.exec(n))) {
+      if (!(holders.get(m[1]) || []).some(running)) plan.push(n);
+    }
+  }
+  const uid = typeof process.getuid === 'function' ? process.getuid() : null;
+  const removed = [];
+  for (const n of plan) {
+    const p = path.join(cache, n);
+    let st;
+    try { st = fs.lstatSync(p); } catch { continue; }
+    if (!st.isDirectory() || (uid !== null && st.uid !== uid)) continue;
+    fs.rmSync(p, { recursive: true, force: true });
+    removed.push(p);
+  }
+  return removed;
+}
+
+// `env` is the launch environment, and is required: it says where versions, baudes and the unpack cache are, and a
+// silent process.env would prune a different HOME's than the launcher chose.
+// With no `inUse` given, the default scans the process table (runningProcs) once, and only when something is a
+// candidate for removal (the launcher prunes on every launch, and the /proc scan costs ~200 ms in a busy process table,
+// measured in the Linux dev container 2026-12-19). If that first scan fails, prune FAILS CLOSED: it removes nothing and
+// says why on stderr, because deleting a version a session may be running is worse than keeping an old one. The first
+// scan comes before the first removal, so a failing one has removed nothing. The unpack cache's unfinished entries get
+// a scan of their own, made after the cache is listed (pruneUnpackCache); that one failing, or the unpack cache
+// failing closed, throws with its own message. `scan` replaces runningProcs (tests).
+function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {}) {
+  if (!env) throw new Error('clode: pruneVersions needs the launch environment (env)');
+  if (!inUse) {
+    let procs = null;
+    let scans = 0;
+    const current = () => {
+      if (!procs) {
+        scans += 1;
+        try { procs = scan(); } catch (e) { throw Object.assign(new Error(e.message), { scanFailed: true }); }
+      }
+      return procs;
+    };
+    const scanned = (p) => current().runs(p) || current().runs(realOrSelf(p));
+    const look = { rescan: () => { procs = null; current(); return scanned; }, payloads: () => current().payloads };
+    try {
+      return pruneDir(dir, keep, scanned).concat(pruneDir(path.join(clodeDataDir(env), 'baude'), keep, scanned),
+        pruneUnpackCache(env, keep, look));
+    } catch (e) {
+      if (!e.scanFailed) throw e;
+      if (scans > 1) throw new Error(`cannot tell which baudes are still unpacking (${e.message})`);
+      process.stderr.write(`clode: not pruning old versions: cannot tell which are running (${e.message})\n`);
+      return [];
+    }
+  }
+  const removed = pruneDir(dir, keep, inUse);
+  // A baude outlives its upstream only while something runs it; it follows the same rule in its own dir.
+  return removed.concat(pruneDir(path.join(clodeDataDir(env), 'baude'), keep, inUse),
+    pruneUnpackCache(env, keep, { rescan: () => inUse, payloads: () => new Set() }));
+}
+
+module.exports = { versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
+  updateModeFor, isVersion, sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL, baudeInputProblem, baudeUnpackDir,
+  runningProcs, psScan };

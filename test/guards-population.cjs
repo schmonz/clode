@@ -1178,6 +1178,9 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   { file: 'libexec/machine-code-policy.cjs',
     because: 'runtime routing table (upstream, compat or baude) plus the launcher floor message; it decides how the '
       + 'launcher runs upstream on this host and gates no build' },
+  { file: 'libexec/clode-launch.cjs',
+    because: 'the launcher core (choose, prepare, prune): its refusals are the floor message and missing-input errors '
+      + 'at launch time; it derives no verdict about a built artifact and gates no build' },
 ];
 
 function isRecordedProductionGateExclusion(rel) {

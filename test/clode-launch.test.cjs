@@ -1,0 +1,493 @@
+'use strict';
+// libexec/clode-launch.cjs: choose, prepare and prune upstream versions for the launcher. Its default-inUse tests spawn a real sleep (Linux).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { versionsDir, selectVersion, prepare, launchEnv, pruneVersions, updateModeFor, baudeUnpackDir, sweepDeadPartials,
+  FETCH_PARTIAL, psScan, runningProcs } = require('../libexec/clode-launch.cjs');
+const { readTrailer, blobulateBaude, hostTag } = require('../libexec/baude-blobulate.cjs');
+
+function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'clode-launch-')); }
+function mk(dir, name, mode = 0o755, body = 'x') {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, name), body, { mode });
+  fs.chmodSync(path.join(dir, name), mode);
+}
+
+test('versionsDir: honors XDG_DATA_HOME, else $HOME/.local/share', () => {
+  assert.strictEqual(versionsDir({ XDG_DATA_HOME: '/x' }), '/x/claude/versions');
+  assert.strictEqual(versionsDir({ HOME: '/h' }), '/h/.local/share/claude/versions');
+});
+
+test('selectVersion: newest wins, .tmp and non-executable files ignored', () => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.353']) mk(d, n);
+  mk(d, '2.1.360.tmp');
+  mk(d, '2.1.370', 0o644);
+  const got = selectVersion(d);
+  assert.deepStrictEqual(got, { version: '2.1.353', path: path.join(d, '2.1.353') });
+  assert.strictEqual(selectVersion(path.join(d, 'missing')), null);
+});
+
+// A minimal ELF executable: the 64-byte header, one program header (PT_INTERP naming `interp`, or PT_LOAD when
+// interp is null) and the interpreter string. Built byte by byte, as test/upstream-format.test.cjs builds its
+// containers, so the check is tested against the wire format. The two interpreters are the ones measured on 2.1.353.
+const MUSL = '/lib/ld-musl-x86_64.so.1';
+const GLIBC = '/lib64/ld-linux-x86-64.so.2';
+function elfExe(interp, { machine = 62, cls = 2 } = {}) {
+  const str = interp == null ? Buffer.alloc(0) : Buffer.from(interp + '\0', 'latin1');
+  const b = Buffer.alloc(64 + 56 + str.length, 0);
+  b.set([0x7f, 0x45, 0x4c, 0x46, cls, 1, 1]);
+  b.writeUInt16LE(2, 0x10); b.writeUInt16LE(machine, 0x12); b.writeUInt32LE(1, 0x14);
+  b.writeBigUInt64LE(64n, 0x20);                         // e_phoff
+  b.writeUInt16LE(64, 0x34); b.writeUInt16LE(56, 0x36); b.writeUInt16LE(1, 0x38);
+  b.writeUInt32LE(interp == null ? 1 : 3, 64);           // p_type: PT_LOAD or PT_INTERP
+  b.writeBigUInt64LE(120n, 64 + 8);                      // p_offset
+  b.writeBigUInt64LE(BigInt(str.length), 64 + 32);       // p_filesz
+  str.copy(b, 120);
+  return b;
+}
+
+function baudeEnv() {
+  const root = tmp();
+  const env = { CLODE_STATE_ROOT: root };
+  const inputs = { blink: path.join(root, 'blink'), loader: path.join(root, 'ld-musl') };
+  fs.writeFileSync(inputs.blink, 'BLINK');
+  fs.writeFileSync(inputs.loader, 'LOADER');
+  return { root, env, inputs };
+}
+
+test('prepare: upstream returns the input path', async () => {
+  const d = tmp(); mk(d, '2.1.353');
+  assert.strictEqual(await prepare(path.join(d, '2.1.353'), 'upstream', {}), path.join(d, '2.1.353'));
+});
+
+test('prepare: baude blobulates once per version (second call writes nothing)', async () => {
+  const d = tmp(); mk(d, '2.1.353', 0o755, elfExe(MUSL));
+  const { env, inputs } = baudeEnv();
+  const out = await prepare(path.join(d, '2.1.353'), 'baude', env, inputs);
+  assert.ok(out.endsWith(path.join('baude', '2.1.353')));
+  assert.ok(readTrailer(new Uint8Array(fs.readFileSync(out))), 'output ends in a valid trailer');
+  const before = fs.statSync(out);
+  const again = await prepare(path.join(d, '2.1.353'), 'baude', env, inputs);
+  assert.strictEqual(again, out);
+  assert.strictEqual(fs.statSync(out).mtimeMs, before.mtimeMs);
+  assert.strictEqual(fs.statSync(out).ino, before.ino);
+  assert.deepStrictEqual(fs.readdirSync(path.dirname(out)), ['2.1.353'], 'no temp files left');
+});
+
+// A new Blink (a fix in a patch, a new pin) must reach versions already blobulated: the baude is reused only while it
+// begins with the Blink there now. Changed in size, or in content at the same size, it is blobulated again; the payload
+// part is unchanged, so its unpack cache entry (keyed on the payload sha256) still serves it.
+test('prepare: baude is blobulated again when Blink changes, and only then', async () => {
+  const d = tmp(); mk(d, '2.1.353', 0o755, elfExe(MUSL));
+  const { env, inputs } = baudeEnv();
+  const v = path.join(d, '2.1.353');
+  const out = await prepare(v, 'baude', env, inputs);
+  const first = readTrailer(new Uint8Array(fs.readFileSync(out)));
+  for (const blink of ['BLINK, rebuilt longer', 'BLINX']) {
+    fs.writeFileSync(inputs.blink, blink);
+    const before = fs.statSync(out).ino;
+    assert.strictEqual(await prepare(v, 'baude', env, inputs), out);
+    const bytes = fs.readFileSync(out);
+    assert.notStrictEqual(fs.statSync(out).ino, before, `rewritten for ${JSON.stringify(blink)}`);
+    assert.strictEqual(bytes.subarray(0, blink.length).toString('latin1'), blink);
+    const t = readTrailer(new Uint8Array(bytes));
+    assert.strictEqual(t.payloadOffset, blink.length);
+    assert.strictEqual(t.sha256, first.sha256, 'same payload');
+    const again = fs.statSync(out).ino;
+    await prepare(v, 'baude', env, inputs);
+    assert.strictEqual(fs.statSync(out).ino, again, 'and not again while Blink stays the same');
+  }
+  // Something in baude/<version> that is not a baude at all (truncated, say) is made again too.
+  fs.writeFileSync(out, 'not a baude', { mode: 0o755 });
+  await prepare(v, 'baude', env, inputs);
+  assert.ok(readTrailer(new Uint8Array(fs.readFileSync(out))), 'a baude again');
+});
+
+// Review round, Minor 1: the baude is tied to its inputs too, by size: a claude or loader replaced under the same
+// name with a different size is blobulated again.
+test('prepare: baude is blobulated again when its claude or loader input changes size, and only then', async () => {
+  const d = tmp(); mk(d, '2.1.353', 0o755, elfExe(MUSL));
+  const { env, inputs } = baudeEnv();
+  const v = path.join(d, '2.1.353');
+  const out = await prepare(v, 'baude', env, inputs);
+  let ino = fs.statSync(out).ino;
+  await prepare(v, 'baude', env, inputs);
+  assert.strictEqual(fs.statSync(out).ino, ino, 'control: unchanged inputs reuse it');
+  for (const change of [() => fs.writeFileSync(v, Buffer.concat([elfExe(MUSL), Buffer.from('more')]), { mode: 0o755 }),
+    () => fs.writeFileSync(inputs.loader, 'LOADER, a newer one')]) {
+    change();
+    await prepare(v, 'baude', env, inputs);
+    const t = readTrailer(new Uint8Array(fs.readFileSync(out)));
+    assert.notStrictEqual(fs.statSync(out).ino, ino, 'blobulated again');
+    assert.deepStrictEqual([t.claudeLen, t.loaderLen], [fs.statSync(v).size, fs.statSync(inputs.loader).size]);
+    ino = fs.statSync(out).ino;
+  }
+});
+
+test('prepare: baude sweeps a blobulate temp a killed clode left (dead pid), keeping a live one\'s', async () => {
+  const d = tmp(); mk(d, '2.1.353', 0o755, elfExe(MUSL));
+  const { root, env, inputs } = baudeEnv();
+  const bd = path.join(root, 'share', 'clode', 'baude');
+  const deadPid = require('node:child_process').spawnSync(process.execPath, ['-e', '0']).pid;
+  const host = hostTag();
+  mk(bd, `2.1.352.tmp.${host}.${deadPid}`, 0o600, 'HALF');
+  mk(bd, `2.1.352.tmp.${host}.${process.ppid}`, 0o600, 'HALF');
+  mk(bd, `2.1.352.tmp.other-host.${deadPid}`, 0o600, 'HALF');   // NFS: another host's pid means nothing here
+  mk(bd, `2.1.351.tmp.${deadPid}`, 0o600, 'HALF');              // named before the host tag: swept too
+  await prepare(path.join(d, '2.1.353'), 'baude', env, inputs);
+  assert.deepStrictEqual(fs.readdirSync(bd).sort(),
+    [`2.1.352.tmp.${host}.${process.ppid}`, '2.1.352.tmp.other-host.' + deadPid, '2.1.353'].sort());
+});
+
+test('prepare: baude with a missing Blink names the path', async () => {
+  const d = tmp(); mk(d, '2.1.353', 0o755, elfExe(MUSL));
+  const { env } = baudeEnv();
+  await assert.rejects(prepare(path.join(d, '2.1.353'), 'baude', env, { blink: '/nope/blink', loader: '/nope/ld' }), /\/nope\/blink/);
+});
+
+test('prepare: baude refuses any input but the linux-x64-musl build, naming what it found, writing nothing', async () => {
+  const { root, env, inputs } = baudeEnv();
+  const cases = [
+    [elfExe(GLIBC), /2\.1\.353 is not upstream's linux-x64-musl build \(its ELF interpreter is \/lib64\/ld-linux-x86-64\.so\.2, the glibc build\).*clode update/],
+    [elfExe('/usr/libexec/ld-elf.so.1'), /its ELF interpreter is \/usr\/libexec\/ld-elf\.so\.1\)/],
+    [elfExe(null), /names no ELF interpreter \(a static build\)/],
+    [elfExe(MUSL, { machine: 183 }), /ELF for machine 183 .*not 64-bit x86-64/],
+    [Buffer.from('#!/bin/sh\necho hi\n'), /is not an ELF executable/],
+  ];
+  for (const [body, want] of cases) {
+    const d = tmp(); mk(d, '2.1.353', 0o755, body);
+    await assert.rejects(prepare(path.join(d, '2.1.353'), 'baude', env, inputs), want);
+  }
+  assert.ok(!fs.existsSync(path.join(root, 'share', 'clode', 'baude', '2.1.353')), 'nothing blobulated');
+  // The upstream route runs whatever is there; the check is the baude route's.
+  const d = tmp(); mk(d, '2.1.353', 0o755, elfExe(GLIBC));
+  assert.strictEqual(await prepare(path.join(d, '2.1.353'), 'upstream', env), path.join(d, '2.1.353'));
+});
+
+test('prepare: a baude blobulated from the glibc build before this check is refused too', async () => {
+  const { root, env, inputs } = baudeEnv();
+  const d = tmp(); mk(d, '2.1.353', 0o755, elfExe(GLIBC));
+  mk(path.join(root, 'share', 'clode', 'baude'), '2.1.353');
+  await assert.rejects(prepare(path.join(d, '2.1.353'), 'baude', env, inputs), /the glibc build/);
+});
+
+test('prepare: compat is not in the first release; unknown routes throw', async () => {
+  const d = tmp(); mk(d, '2.1.353');
+  await assert.rejects(prepare(path.join(d, '2.1.353'), 'compat', {}), /not in the first release/);
+  await assert.rejects(prepare(path.join(d, '2.1.353'), 'bogus', {}), /unknown route/);
+});
+
+test('floor: preparing 2.1.200 throws the floor message, writing nothing', async () => {
+  const d = tmp(); mk(d, '2.1.200');
+  const { root, env, inputs } = baudeEnv();
+  for (const route of ['upstream', 'baude']) {
+    await assert.rejects(prepare(path.join(d, '2.1.200'), route, env, inputs), /2\.1\.208/);
+  }
+  assert.ok(!fs.existsSync(path.join(root, 'share', 'clode', 'baude')));
+});
+
+test('launchEnv: wrapper on linux not win32; DISABLE_UPDATES only in mode A; input untouched', () => {
+  const env = { A: '1' };
+  const lin = launchEnv(env, { self: '/bin/clode', platform: 'linux', updateMode: 'B' });
+  assert.strictEqual(lin.CLAUDE_CODE_PROCESS_WRAPPER, '/bin/clode');
+  assert.strictEqual(lin.DISABLE_UPDATES, undefined);
+  assert.strictEqual(lin.A, '1');
+  const win = launchEnv(env, { self: 'c', platform: 'win32', updateMode: 'B' });
+  assert.strictEqual(win.CLAUDE_CODE_PROCESS_WRAPPER, undefined);
+  assert.strictEqual(launchEnv(env, { self: 'c', platform: 'darwin', updateMode: 'A' }).DISABLE_UPDATES, '1');
+  assert.deepStrictEqual(env, { A: '1' });
+  assert.strictEqual(updateModeFor('baude'), 'B');
+  assert.strictEqual(updateModeFor('upstream'), 'B');
+});
+
+test('prune-keeps-running: oldest in use survives, only the second-oldest goes', () => {
+  const d = tmp();
+  const names = ['2.1.340', '2.1.345', '2.1.350', '2.1.353'];
+  for (const n of names) mk(d, n);
+  const removed = pruneVersions(d, { keep: [], inUse: (p) => p === path.join(d, '2.1.340'), env: { CLODE_STATE_ROOT: tmp() } });
+  assert.deepStrictEqual(removed, [path.join(d, '2.1.345')]);
+  assert.deepStrictEqual(fs.readdirSync(d).sort(), ['2.1.340', '2.1.350', '2.1.353']);
+});
+
+test('prune: keep list protects; the newest is never removed; a kept version is kept in the baude dir too', () => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  const root = tmp();
+  const env = { CLODE_STATE_ROOT: root };
+  const bd = path.join(root, 'share', 'clode', 'baude');
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(bd, n);
+  const removed = pruneVersions(d, { keep: ['2.1.340'], inUse: () => false, env });
+  assert.deepStrictEqual(removed.sort(), [path.join(d, '2.1.345'), path.join(bd, '2.1.345')].sort());
+  assert.ok(fs.existsSync(path.join(d, '2.1.353')) && fs.existsSync(path.join(bd, '2.1.353')));
+  assert.ok(fs.existsSync(path.join(d, '2.1.340')), 'kept');
+});
+
+// ------------------------------------------------------------- the baude unpack cache ----
+test('baudeUnpackDir: XDG_CACHE_HOME if absolute, else $HOME/.cache; none without either (as patch 0005)', () => {
+  assert.strictEqual(baudeUnpackDir({ XDG_CACHE_HOME: '/c', HOME: '/h' }), '/c/clode/baude');
+  assert.strictEqual(baudeUnpackDir({ XDG_CACHE_HOME: 'rel', HOME: '/h' }), '/h/.cache/clode/baude');
+  assert.strictEqual(baudeUnpackDir({ HOME: 'rel' }), null);
+  assert.strictEqual(baudeUnpackDir({}), null);
+});
+
+// An injected scan's answer (runningProcs' shape): these paths run; these payloads are carried by a deleted baude.
+function procs(paths, payloads = []) { return { runs: (p) => paths.includes(p), payloads: new Set(payloads) }; }
+
+// Real (tiny) baudes for `versions`, each with its own payload, so each has its own sha256; and in the unpack cache a
+// <sha256>/ for each (holding a file, as a real one holds claude and the overlay root) plus whatever `extra` names.
+async function unpackScene(versions, extra = []) {
+  const d = tmp();
+  for (const n of versions) mk(d, n);
+  const root = tmp();
+  const cache = tmp();
+  const env = { CLODE_STATE_ROOT: root, XDG_CACHE_HOME: cache };
+  const bd = path.join(root, 'share', 'clode', 'baude');
+  fs.mkdirSync(bd, { recursive: true });
+  const blink = path.join(root, 'blink'); fs.writeFileSync(blink, 'BLINK');
+  const loader = path.join(root, 'ld'); fs.writeFileSync(loader, 'LOADER');
+  const sha = {};
+  for (const n of versions) {
+    const claude = path.join(root, 'claude-' + n); fs.writeFileSync(claude, 'CLAUDE ' + n);
+    sha[n] = (await blobulateBaude({ blink, loader, claude, version: n, out: path.join(bd, n) })).sha256;
+  }
+  const uc = baudeUnpackDir(env);
+  const unpacked = (name) => { mk(path.join(uc, name), 'claude'); return name; };
+  for (const n of versions) unpacked(sha[n]);
+  for (const e of extra) unpacked(typeof e === 'function' ? e(sha) : e);
+  return { d, bd, uc, env, sha, left: () => fs.readdirSync(uc).sort() };
+}
+
+test('prune-unpack-cache: payloads no remaining baude names go, with unfinished unpacks nothing could be doing', async () => {
+  const orphan = 'f'.repeat(64);
+  const s = await unpackScene(['2.1.340', '2.1.345', '2.1.350', '2.1.353'], [
+    orphan, `.tmp.${orphan}.aaaaaa`,
+    (sha) => `.tmp.${sha['2.1.345']}.bbbbbb`,   // its baude is pruned now
+    (sha) => `.tmp.${sha['2.1.350']}.cccccc`,   // its baude stays, but nothing runs it: a leftover from a signal
+    (sha) => `.tmp.${sha['2.1.353']}.dddddd`,   // the baude being launched (keep): it may be unpacking right now
+    'not-a-payload',
+  ]);
+  const removed = pruneVersions(s.d, { keep: ['2.1.353'], inUse: () => false, env: s.env });
+  assert.deepStrictEqual(s.left(), [`.tmp.${s.sha['2.1.353']}.dddddd`, 'not-a-payload', s.sha['2.1.350'], s.sha['2.1.353']].sort());
+  for (const n of [s.sha['2.1.340'], s.sha['2.1.345'], orphan]) assert.ok(removed.includes(path.join(s.uc, n)), n);
+});
+
+test('prune-unpack-cache: an unfinished unpack is kept while a baude naming it runs', async () => {
+  const s = await unpackScene(['2.1.350', '2.1.353'], [(sha) => `.tmp.${sha['2.1.350']}.cccccc`]);
+  const running = path.join(s.bd, '2.1.350');
+  pruneVersions(s.d, { keep: [], inUse: (p) => p === running, env: s.env });
+  assert.ok(s.left().includes(`.tmp.${s.sha['2.1.350']}.cccccc`));
+});
+
+// A baude another clode started after this prune's first /proc scan is unpacking now: its .tmp must be judged on a
+// scan made after the cache was listed, not on the one made for the versions prune. The scan is injected: the first
+// answer (no baude running) predates the other clode's baude; the second sees it.
+test('prune-unpack-cache: an unfinished unpack is judged on a scan made after the cache was listed', async () => {
+  const s = await unpackScene(['2.1.340', '2.1.345', '2.1.350', '2.1.353'], [(sha) => `.tmp.${sha['2.1.350']}.cccccc`]);
+  const running = fs.realpathSync(path.join(s.bd, '2.1.350'));
+  const answers = [procs([]), procs([running])];
+  let scans = 0;
+  pruneVersions(s.d, { keep: ['2.1.353'], env: s.env, scan: () => answers[Math.min(scans++, 1)] });
+  assert.strictEqual(scans, 2, 'once for the versions, once more for the unfinished unpacks');
+  assert.ok(s.left().includes(`.tmp.${s.sha['2.1.350']}.cccccc`), 'kept: its baude runs now');
+  // Control: when the later scan does not see it either, it goes.
+  const c = await unpackScene(['2.1.340', '2.1.345', '2.1.350', '2.1.353'], [(sha) => `.tmp.${sha['2.1.350']}.cccccc`]);
+  pruneVersions(c.d, { keep: ['2.1.353'], env: c.env, scan: () => procs([]) });
+  assert.ok(!c.left().includes(`.tmp.${c.sha['2.1.350']}.cccccc`));
+});
+
+test('prune-unpack-cache: only real directories are removed, never through a symlink', async () => {
+  const s = await unpackScene(['2.1.353']);
+  const target = tmp(); mk(target, 'precious');
+  fs.symlinkSync(target, path.join(s.uc, 'e'.repeat(64)));
+  pruneVersions(s.d, { keep: [], inUse: () => false, env: s.env });
+  assert.ok(fs.lstatSync(path.join(s.uc, 'e'.repeat(64))).isSymbolicLink(), 'the link is left alone');
+  assert.ok(fs.existsSync(path.join(target, 'precious')));
+});
+
+test('prune-unpack-cache fails closed: a version in the baude dir that is not a readable baude removes nothing here', async () => {
+  const orphan = 'f'.repeat(64);
+  const s = await unpackScene(['2.1.353'], [orphan]);
+  mk(s.bd, '2.1.352', 0o755, 'not a baude');
+  assert.throws(() => pruneVersions(s.d, { keep: [], inUse: () => false, env: s.env }), /2\.1\.352 is not a readable baude/);
+  assert.ok(s.left().includes(orphan));
+});
+
+// The default inUse is the only guard behind prune-keeps-running, so it runs for real: a copy of /bin/sleep lives at
+// the OLDEST version path and is running while prune is asked to clear everything but the newest two.
+const LINUX = process.platform === 'linux';
+test('prune default inUse: a running old version survives (real /proc scan)', { skip: LINUX ? false : 'needs /proc (Linux)' }, async () => {
+  const { spawn } = require('node:child_process');
+  const d = tmp();
+  for (const n of ['2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  fs.copyFileSync('/bin/sleep', path.join(d, '2.1.340'));
+  fs.chmodSync(path.join(d, '2.1.340'), 0o755);
+  const child = spawn(path.join(d, '2.1.340'), ['60'], { stdio: 'ignore' });
+  try {
+    await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
+    const removed = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() } });
+    assert.deepStrictEqual(removed, [path.join(d, '2.1.345')]);
+    assert.ok(fs.existsSync(path.join(d, '2.1.340')), 'the running version survives');
+  } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
+});
+
+test('prune default inUse: after the process exits the old version is removable', { skip: LINUX ? false : 'needs /proc (Linux)' }, async () => {
+  const { spawn } = require('node:child_process');
+  const d = tmp();
+  for (const n of ['2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  fs.copyFileSync('/bin/sleep', path.join(d, '2.1.340'));
+  fs.chmodSync(path.join(d, '2.1.340'), 0o755);
+  const child = spawn(path.join(d, '2.1.340'), ['60'], { stdio: 'ignore' });
+  await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
+  child.kill(); await new Promise((r) => child.once('exit', r));
+  const removed = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() } });
+  assert.ok(removed.includes(path.join(d, '2.1.340')));
+});
+
+test('prune default inUse fails closed: an unreadable /proc removes nothing and says why', { skip: LINUX ? false : 'needs /proc (Linux)' }, (t) => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  const real = fs.readdirSync;
+  const msgs = [];
+  t.mock.method(fs, 'readdirSync', (p, ...r) => {
+    if (p === '/proc') { const e = new Error('EIO: simulated'); e.code = 'EIO'; throw e; }
+    return real(p, ...r);
+  });
+  t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
+  const removed = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() } });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(removed, []);
+  assert.strictEqual(fs.readdirSync(d).length, 4);
+  assert.match(msgs.join(''), /not pruning old versions: cannot tell which are running/);
+});
+
+// ------------------------------------------------------------- minors, wave B ----
+test('prepare: a path not named for a version is refused by name, not with a bare TypeError', async () => {
+  const d = tmp(); mk(d, 'claude-latest');
+  await assert.rejects(prepare(path.join(d, 'claude-latest'), 'upstream', {}),
+    (e) => !(e instanceof TypeError) && e.message.includes(path.join(d, 'claude-latest'))
+      && /is not named for a Claude Code version/.test(e.message));
+});
+
+test('pruneVersions: the launch environment is required, never process.env by default', () => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350']) mk(d, n);
+  assert.throws(() => pruneVersions(d, { inUse: () => false }), /needs the launch environment/);
+  assert.strictEqual(fs.readdirSync(d).length, 3, 'nothing removed');
+});
+
+test('sweepDeadPartials: a temp that cannot be removed is skipped with a note, and the sweep goes on', (t) => {
+  const d = tmp();
+  const host = hostTag();
+  const dead = require('node:child_process').spawnSync(process.execPath, ['-e', '0']).pid;
+  const stuck = path.join(d, `.2.1.351.clode-partial.${host}.${dead}`);
+  const gone = path.join(d, `.2.1.352.clode-partial.${host}.${dead}`);
+  for (const p of [stuck, gone]) fs.writeFileSync(p, 'PARTIAL');
+  const realRm = fs.rmSync;
+  t.mock.method(fs, 'rmSync', (p, ...r) => {
+    if (p === stuck) { const e = new Error('EACCES: simulated'); e.code = 'EACCES'; throw e; }
+    return realRm(p, ...r);
+  });
+  let said = '';
+  const removed = sweepDeadPartials(d, FETCH_PARTIAL, { stderr: { write: (m) => { said += m; } } });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(removed, [gone]);
+  assert.ok(fs.existsSync(stuck));
+  assert.match(said, new RegExp(`leaving ${stuck.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}.*EACCES: simulated`));
+});
+
+test('psScan: a path runs when a command line is it, alone or with arguments; a longer name is not it', () => {
+  const text = '    1 /sbin/launchd\n  412 /h/v/2.1.353 --resume\n  413 /h/v/2.1.34\n  414 /h/with space/2.1.340 x\n';
+  const p = psScan(text);
+  assert.ok(p.runs('/h/v/2.1.353'));
+  assert.ok(p.runs('/h/v/2.1.34'));
+  assert.ok(p.runs('/h/with space/2.1.340'));
+  assert.ok(!p.runs('/h/v/2.1.3'), 'a prefix of a running path is not running');
+  assert.ok(!p.runs('/h/v/2.1.35'));
+  assert.deepStrictEqual([...p.payloads], []);
+  assert.throws(() => psScan(''), /ps listed no processes/);
+});
+
+test('runningProcs off Linux asks ps, and a failing ps fails the prune closed', (t) => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  const running = runningProcs('freebsd', { ps: () => `  9 ${path.join(d, '2.1.340')} -p hi\n` });
+  assert.ok(running.runs(path.join(d, '2.1.340')));
+  const removed = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() }, scan: () => running });
+  assert.deepStrictEqual(removed, [path.join(d, '2.1.345')], 'the running 2.1.340 survives');
+  const msgs = [];
+  t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
+  const none = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() },
+    scan: () => runningProcs('netbsd', { ps: () => { throw new Error('ps -axww exited 1: simulated'); } }) });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(none, []);
+  assert.ok(fs.existsSync(path.join(d, '2.1.340')));
+  assert.match(msgs.join(''), /not pruning old versions: cannot tell which are running \(ps -axww exited 1: simulated\)/);
+});
+
+// The real ps, on any POSIX host (it is asked for 'freebsd' to take the ps branch here): a copy of sleep run from a
+// path with a space in it is seen running, by that path.
+test('runningProcs with the real ps sees a running copy of sleep by its path', { skip: process.platform === 'win32' ? 'no ps' : false }, async () => {
+  const { spawn } = require('node:child_process');
+  const d = path.join(tmp(), 'with space');
+  fs.mkdirSync(d);
+  const exe = path.join(d, '2.1.340');
+  fs.copyFileSync('/bin/sleep', exe);
+  fs.chmodSync(exe, 0o755);
+  const child = spawn(exe, ['60'], { stdio: 'ignore' });
+  try {
+    await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
+    const p = runningProcs('freebsd');
+    assert.ok(p.runs(exe), 'seen by its path');
+    assert.ok(!p.runs(path.join(d, '2.1.34')));
+  } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
+});
+
+test('prune: a baude dir entry that is not a readable baude is reported as that, not as "cannot tell which are running"', async (t) => {
+  const s = await unpackScene(['2.1.353'], ['f'.repeat(64)]);
+  mk(s.bd, '2.1.352', 0o755, 'not a baude');
+  const msgs = [];
+  t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
+  let err = null;
+  try { pruneVersions(s.d, { keep: [], env: s.env, scan: () => procs([]) }); } catch (e) { err = e; }
+  t.mock.restoreAll();
+  assert.ok(err, 'it throws');
+  assert.match(err.message, /not pruning the baude unpack cache: .*2\.1\.352 is not a readable baude/);
+  assert.doesNotMatch(err.message + msgs.join(''), /cannot tell which are running/);
+  assert.ok(s.left().includes('f'.repeat(64)), 'nothing removed from the cache');
+});
+
+test('prune-unpack-cache: a payload a running process carries is kept although its baude file is gone (injected)', async () => {
+  const s = await unpackScene(['2.1.350', '2.1.353']);
+  const sha = s.sha['2.1.350'];
+  fs.rmSync(path.join(s.bd, '2.1.350'));
+  pruneVersions(s.d, { keep: [], env: s.env, scan: () => procs([], [sha]) });
+  assert.ok(s.left().includes(sha), 'kept: a session still runs from it');
+  pruneVersions(s.d, { keep: [], env: s.env, scan: () => procs([]) });
+  assert.ok(!s.left().includes(sha), 'control: once nothing carries it, it goes');
+});
+
+// The same for real: a baude whose "Blink" is a copy of sleep (an ELF runs with the payload and trailer appended),
+// running, then its file deleted by hand. /proc/<pid>/exe still opens it, and its trailer names the payload.
+test('prune-unpack-cache: a running baude deleted by hand keeps its payload (real /proc scan)', { skip: LINUX ? false : 'needs /proc (Linux)' }, async () => {
+  const { spawn } = require('node:child_process');
+  const s = await unpackScene(['2.1.353']);
+  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync('/bin/sleep', blink);
+  const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.350');
+  const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
+  const out = path.join(s.bd, '2.1.350');
+  const { sha256 } = await blobulateBaude({ blink, loader, claude, version: '2.1.350', out });
+  mk(path.join(s.uc, sha256), 'claude');
+  const child = spawn(out, ['60'], { stdio: 'ignore' });
+  try {
+    await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
+    fs.rmSync(out);
+    pruneVersions(s.d, { keep: [], env: s.env });
+    assert.ok(s.left().includes(sha256), 'kept while the deleted baude runs');
+  } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
+  pruneVersions(s.d, { keep: [], env: s.env });
+  assert.ok(!s.left().includes(sha256), 'control: removed once it has exited');
+});
