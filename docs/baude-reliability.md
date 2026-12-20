@@ -1,0 +1,306 @@
+# baude reliability log (plan 2a)
+
+The tracked record of how often upstream Claude Code runs to completion under baude, and why it does not. Each
+failure class has a section with its reproducer, its hit rate, what is known about its cause, and (from plan 2a
+Task 4 on) its fix and the soak numbers after the fix.
+
+The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64 and on linux-arm64.
+Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a signal, or no
+exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate on linux-x64. It is marked todo until
+Task 4.
+
+## Setup for every measurement below (linux-x64, Task 3, 2026-12-20)
+
+- Host: container `baude-dev` (Ubuntu 24.04, x86-64, 6 CPUs, 16 GB), user `tester`. Docker's engine VM is
+  boot2docker on a Mac. Its clock is adjusted now and then, so a wall time can be off by a few seconds; one run was
+  logged at -3 s.
+- Blink: the pin (a46517e) plus patches 0001-0006, built with `sh scripts/build-blink.sh $R/blink-out` (`R` is a scratch
+  dir, here `/home/tester/rel`).
+- Upstream: 2.1.353 `linux-x64-musl`, fetched by `fetchClaude` (test/baude-online.cjs) and checked against the release
+  manifest's sha256. It was blobulated with `blobulateBaude` into `$R/baude`, which has payload sha256
+  `def729b72b24f20260aebfcd74fada5a1dbcfc6fd85c22970dd9966617c6d7d0`. The upstream bytes, the baude file and every
+  unpack cache were deleted afterwards.
+- No login, a fresh `HOME` and `XDG_CACHE_HOME` per soak, `ulimit -c 0`. In every soak the unpacked claude is at
+  `$XDG_CACHE_HOME/clode/baude/<sha>/claude`, and the guest sees that path as its argv[0].
+- `baude-soak.sh` wraps every run in a small sh script that saves the run's output and blink.log. The class of a run is
+  read from that saved output.
+- Experiments sometimes ran concurrently, in 2 to 4 lanes, each with its own HOME and cache. The concurrency is named
+  wherever it applies. Concurrency is not what triggers any of the classes below: 3 rounds of 2 simultaneous runs gave
+  5 ok and 1 hang.
+
+## The earlier measurements (overlay spike, 2026-12-20)
+
+These come from the spike, before plan 2a. The spike spec is gitignored, so this is their tracked copy. `claude -p
+hello`, no auth:
+
+| variant | runs | ok (rc=1, ~16-17 s) | crash (SIGSEGV 139 / abort 134, ~4-5 s) | hang (killed at 45-90 s) |
+|---|---|---|---|---|
+| unpatched overlay (`blink-orig -C root:`) | 24 | 12 | 9 | 3 |
+| Spike A (`blink-A -C root:`) | 25 | 11 | 10 | 4 |
+| Spike B (`blink-orig -C /`, PT_INTERP edited) | 13 | 8 | 3 | 2 |
+
+Other spike findings:
+- `doctor` under `-j` gave 10/10 SIGSEGV.
+- Blink's `-s` (syscall logging) crashes the guest at startup.
+- Task 2's `baude-state-on-host` test, in 7 runs, gave 2 pass, 2 SIGSEGV after `Not logged in`, 1 hang past 90 s,
+  and 2 failures whose cause was not captured.
+
+## Baseline: N=100 (Task 3)
+
+```
+soak: N=100 ok=61 crash=20 hang=19 wrong=0
+```
+
+It ran from 2026-12-20T11:30:21Z to 12:19:07Z. The ok runs averaged 17.9 s, and every crash came at 5-6 s, except the
+SIGILL at 10 s.
+
+Command: `sh scripts/baude-soak.sh -n 100 -t 90 -e 1 -m 'Not logged in' -o soak.tsv -- runpad.sh -p hello`.
+`runpad.sh` runs `$R/baude -p hello` in `$D/proj` with exactly this environment:
+
+```
+env -i HOME=$D/home XDG_CACHE_HOME=$D/cache PATH=/usr/bin:/bin USER=tester TERM=xterm PAD=<k zeros> $R/baude -p hello
+```
+
+`D` is `/home/tester/rel/base`, and k = (run-1) mod 48, so the 100 runs sweep 48 stack layouts. This sweep is
+deliberate. See the hang-no-output class: whether a run hangs at startup is decided by the exact bytes of its
+environment and paths. A soak in one fixed environment measures only the one layout that environment gives. The first
+two attempts at this baseline, both with a fixed environment, showed this. HOME, XDG_CACHE_HOME and D were set without
+PAD:
+- without USER and TERM: 7 of 7 runs hung, and I stopped it;
+- with USER, LOGNAME and TERM: 5 of 5 hung in one attempt, and 2 of 2 in a rerun with the same environment.
+
+All of those hangs were the no-output kind.
+
+The baseline ran alone for its first ~45 runs. After that 1 or 2 experiment lanes ran beside it.
+
+Classes in the baseline, read from each run's output (pad = k):
+
+| class | runs | pads |
+|---|---|---|
+| ok | 61 | |
+| segv-raise-setjmp | 9 | 4, 19, 5, 6, 27, 30, 32, 34, 41 |
+| bun-panic-connecting-socket | 10 | 8, 24, 32, 33, 38, 1, 24, 28, 0, 2 |
+| sigill-jit (new) | 1 | 31 |
+| hang-after-output | 18 | 6, 10, 14, 17, 20, 23, 29, 35, 40, 45, 3, 18, 25, 26, 34, 46, 47, 1 |
+| hang-no-output | 1 | 29 |
+
+The SIGSEGV faulting addresses were 0x421 (3 runs), 0x616C632F6374653F, 0x11BE5F8, 0xC10, 0x2F726F736976729D, 0x39
+and 0x11BFD98.
+
+Layout is not the only trigger. The same pad can end differently: pad 29 hung after its output in run 30 and before any
+output in run 78, and pad 24 gave a panic twice.
+
+## Class: segv-raise-setjmp
+
+**What it looks like.** The guest dies of SIGSEGV 4-6 s in, with JIT on. Blink logs `terminating due to SIGSEGV
+(rip=0x45400005dc89 code=0 faultaddr=…) while blink was running a system call`, and the guest backtrace is musl
+`_setjmp+0x76` ← `raise+0x3d`. That raise is **not the fault**. It is Bun's crash handler re-raising after it has
+reported the real fault. Bun prints that fault first on stderr:
+
+```
+panic: Segmentation fault at address 0xC10
+Registers: ... r13=0xc00 ... rip=0x82d8ce9
+Code at rip: 49 8b 45 10 48 85 c0 74 ee 4c 89 ef 31 f6 ff d0
+```
+
+**The faulting guest instructions** (objdump of upstream's claude; the rip is in Bun's report), measured over 10
+`doctor` crashes under JIT:
+- `0x82d8ce9 mov 0x10(%r13),%rax` inside the loop `r13 = r13->next (+0x8); rax = r13->cb (+0x10); if rax: call
+  rax(r13, 0)`. It walks a linked list of nodes with callbacks. 2 of the 10 crashed here, at faultaddr 0xc10 and
+  0x616c632f6374653f.
+- `0x82c0e1c mov %rsi,0x38(%rdx)` inside `rsi->next(+0x40) = ctx->head(+0x28); rsi->prev(+0x38) = 0; ctx->head->prev =
+  rsi`. That is a doubly linked list insert at a head. 6 of the 10 crashed here, at faultaddr 0x2f726f736976729d (2),
+  0x4842762f586d519e (2) and 0x421 (2).
+- `0x82c169c decl 0x110(%rax)`, after `rax = *(rbx->+0x8)`. 2 of the 10 crashed here, both at faultaddr 0x5e300000111.
+
+Several faulting addresses are ASCII:
+- 0x616C632F6374653F is `?etc/cla`, the start of `/etc/claude-code`;
+- 0x2F726F736976729D is `?rvisor/`;
+- 0x74656C6500000039, measured in the HTTPS_PROXY variant below, is `9\0\0\0elet`.
+
+So list pointers are being read out of memory that now holds strings: freed and reused, or never initialized.
+
+**Reproducers and hit rates.**
+- `doctor` with JIT, Blink run directly on an unpacked claude, in a pty: **10/20 SIGSEGV**, each at 4-5 s. The other 10
+  were ok (rc 0) at 8-10 s. 1 other lane ran beside it.
+  ```
+  env -i HOME=$H PATH=/usr/bin:/bin TERM=xterm USER=tester \
+    script -qec "$R/blink-out/blink -m -L $H/../blink.log -C / $C/claude doctor" /dev/null </dev/null
+  ```
+  `C` is an unpack dir (`$XDG_CACHE_HOME/clode/baude/<sha>`) made by one earlier baude run; `H` is any empty HOME.
+- `doctor` with `-j` (no JIT), same command plus `-j`: **13/20 SIGSEGV**, all at faultaddr 0xc10 and rip 0x82d8ce9, at
+  14-16 s. 1 run was the panic below, and 6 were ok at 21-40 s. In this mode the crash repeats exactly: the same rip,
+  faultaddr, guest stack and thread FS (0x200014e53b30), and Blink's OPS counter is within 1.5% (109.4M-110.9M).
+  `-p hello -j` crashes the same way at the same rip.
+- `-p hello` (the baseline): 9/100.
+
+**It is not the JIT and not the overlay:**
+- it happens with `-j`;
+- it happens with `-C /` (no overlay), which is all of these runs.
+
+**It needs network activity.** With `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` added, `-p hello` gave 10/10 ok, then
+19/20 ok and 1 SIGSEGV. The class of that one was not captured: the scratch runner reused its output file. That makes
+29 ok of 30, at 13-14 s instead of 17. With `HTTPS_PROXY=http://127.0.0.1:9` (a closed port, so connects are refused)
+it still crashed: 10 runs gave 4 SIGSEGV, 2 hang and 4 ok. The SIGSEGV faultaddrs were 0xC10, 0x74656C6500000039,
+0x421 and 0x6E696D64612D9C. These control runs ran concurrently in 2 lanes.
+
+**Host strace of a crash** (`strace -f -e trace=socket,connect,close,…,epoll_*,eventfd2`, `-p hello` at JIT, 2 of 3
+runs crashed). In the 0xc10 run:
+- The faulting thread is a second Bun event loop: its own epoll (fd 7) and eventfd (fd 8, the only fd registered on
+  it).
+- No socket was ever added to that epoll before the crash.
+- The getaddrinfo thread (musl: UDP `connect` to port 65535 for address sorting, then a UDP DNS socket) finished about
+  80 ms before.
+
+So the crash comes after DNS resolution hands its result back to the event loop, and before any TCP socket exists.
+Under a full `strace -f`, `doctor -j` ran to rc 0 (1 run), so tracing perturbs the timing.
+
+**Suspected cause (UNVERIFIED).** Corruption of Bun's usockets lists, on the path where a resolved DNS result passes
+from the resolver thread to the HTTP thread's event loop. Under Linux the same binary does not crash, so a Blink
+emulation difference in that cross-thread hand-off is the suspect: the atomics or futex behaviour. Facts so far:
+- Blink answers `futex(FUTEX_WAIT_BITSET)` (op 9) with EINVAL: syscall.c:809-819 at the pin plus patches 0001-0006, "will be supported soon".
+  Every completed run logs 1700-6700 `unsupported futex op 0x9` lines in about 20 ms at exit.
+- The crash runs logged none of those lines before dying. So op 9 is not shown to be involved in this class.
+
+Next steps for Task 4:
+- identify the list behind 0x82c0e1c (usockets `us_internal_socket_context_link_*`?) and its writers;
+- check Blink's `lock cmpxchg`/`xchg`/`xadd` paths for the data involved;
+- reproduce under `-j` with a Blink build that logs futex and atomics on that thread.
+
+## Class: bun-panic-connecting-socket
+
+**What it looks like.** It aborts at 4-6 s, rc 134 (SIGABRT):
+
+```
+panic: us_connecting_socket_t with kind=invalid
+oh no: Bun has crashed. This indicates a bug in Bun, not your code.
+Aborted
+```
+
+The Bun crash report URL is the same every time:
+`https://bun.report/1.5.0/ua16a65ecbkggggwBugogigDA0eNorLY5Pzs/LS00uycxLjy/OT85OLYkvUSjPLMlQyM7MS7HNzCtLzMlMAQBMog/x`.
+The spike saw it on x86-64, and on aarch64 Blink under qemu.
+
+**Reproducers and hit rates.**
+- `-p hello` (the baseline): 10/100.
+- `-p hello` at one fixed layout (`D=/home/tester/rel/pad/l0`, PAD of 36 zeros, the `runpad.sh` environment without
+  USER and TERM), 20 runs, 2 lanes concurrent: rc 134 in 1/20. The others were 13 ok, 2 rc 139 and 4 hang. Per-run
+  output was not kept in that soak, so its classes are by rc only.
+- `doctor -j` (command above): 1/20.
+- `-p hello -j` at PAD 15 (Blink run directly): 1/6.
+
+There is no reproducer above about 10% yet. Use the baseline's 10/100, or `doctor -j` together with the segv class.
+
+**Suspected cause (UNVERIFIED).** The same as segv-raise-setjmp. A `us_connecting_socket_t` is the socket Bun holds
+while DNS resolves. The two classes come from the same command, at the same 4-6 s point, and both need network
+activity (see the controls above), in the same DNS → connect hand-off. Bun's own assert catches the corrupted
+structure first here, and a pointer dereference catches it first in the segv class.
+
+## Class: hang
+
+Two kinds, told apart by whether `Not logged in` was printed.
+
+### hang-no-output (startup, decided by stack layout, JIT only)
+
+**What it looks like.**
+- Nothing is printed, and `~/.claude.json` is never written.
+- Only 2 host threads exist: the main thread at 100% CPU and one guest thread in `FUTEX_WAIT` (guest uaddr 0x97b6814).
+- blink.log stops about 3 s in, after `missing syscall 0x144` and two `unsupported prctl op 0xf`.
+- Host strace shows the main thread reading `/proc/self/statm` about every 70 ms. The other thread's futex wait shows up
+  as Blink's 50 ms `pthread_cond_timedwait` polls.
+- gdb shows Blink's main machine executing JIT code (`g_code`). 8 samples of `g_machine->ip` were all in guest code
+  (7 in the 0x3b3fe7xxxxxx region, 1 at 0x8f2ea46 in claude's text), with `sp` 0x4fffffffde80-df90, which is shallow.
+  So the guest is spinning in a loop near the top of the stack, never in a syscall.
+
+**It is deterministic, and decided by the environment's bytes.** The PAD sweep below used
+`D=/home/tester/rel/pad/l<n>` (23 bytes, the same for every lane), env exactly `HOME=$D/home XDG_CACHE_HOME=$D/cache
+PATH=/usr/bin:/bin PAD=<k zeros>`, and `-t 30`, in 3 lanes concurrently. Results by PAD length k:
+- k = 11…26: 16/16 hang. A window exactly 16 wide, which looks like one 16-byte alignment class of the initial stack.
+- outside it (k = 0…10, 27…47), 32 runs: 14 ok, 9 crash, 9 hang. Those 9 are spread out (k = 0, 7, 9, 28, 31, 34, 37,
+  45, 46) and did not repeat when rerun (below). `-t 30` may have cut off a slow ok run.
+- Rerun with `-t 60`:
+  - k=15: 3/3 hang; k=20: 3/3 hang;
+  - k=27: ok, abort, ok; k=32: hang, ok, abort; k=0: abort, ok; k=7: ok, hang; k=9: ok, ok.
+- **20-run hit rate, k=15, `-t 45`: 20/20 hang.** 1 other lane ran beside it.
+- The earlier fixed-environment runs agree: a variable's value never mattered, only the total length.
+  - In `/home/tester/rel/t1`/`t2`, a 4-byte extra (`X=1`) hung 3/3, `USER=tester` alone 5/5, `TERM=xterm` alone 5/5,
+    and `USER=tester TERM=xterm` together 3/3 ok.
+  - `/home/tester/rel/base` with USER, LOGNAME and TERM hung 7/7 and 2/2 across launches. `/home/tester/rel/t7`, two
+    bytes shorter, gave 2 ok and 1 abort.
+
+**Reproducer:**
+
+```
+D=/home/tester/rel/pad/l0; mkdir -p $D/home $D/cache $D/proj; cd $D/proj
+env -i HOME=$D/home XDG_CACHE_HOME=$D/cache PATH=/usr/bin:/bin PAD=000000000000000 \
+  timeout -s KILL 45 $R/baude -p hello </dev/null      # 20/20: killed at 45 s, no output
+```
+
+The window moves with the length of `D` and with the payload sha's length, which is fixed. On another path, sweep k
+from 0 to 47 and look for the 16 consecutive hangs.
+
+**JIT on only.** The same layout, Blink run directly on the same unpacked claude (`blink -m -L … -C / $C/claude -p
+hello`), with `-t 60`:
+- with JIT: 2/2 hang;
+- with `-j`: 0/6 hang (3 ok, 1 panic, 2 SIGSEGV at 0xc10), at 14-39 s.
+
+**Suspected cause (UNVERIFIED).** A Blink JIT bug whose effect depends on guest stack addresses. One possibility is a
+JIT path that miscompiles or mis-caches code reading stack-relative data, so the guest never sees a loop's exit
+condition. A next step for Task 4 is to bisect it with Blink's JIT debugging, or to dump the JIT'd block at the
+spinning guest ip.
+
+### hang-after-output (exit, random)
+
+**What it looks like.**
+- `Not logged in · Please run /login` is printed, then the process never exits. The harness kills it at 90 s.
+- blink.log ends with the exit-time burst of `unsupported futex op 0x9` lines, which every completed run also shows.
+- A gdb dump of one such hang at 86 s (baseline run 36, pad 35) shows 10 host threads:
+  - the main machine at 100% CPU in guest code (in `ReserveAddress` called from JIT code);
+  - 7 in guest `FUTEX_WAIT` at 3 guest addresses: 0x95c725c (4 threads), 0x95c5f44 (2), and 0x97b6814 (1), which is
+    the address the startup hang's second thread waits on;
+  - 1 in `epoll_pwait2` with a 4000 ms timeout;
+  - 1 in `poll` with an infinite timeout (Blink's nanosleep loop).
+
+**Hit rates.**
+- `-p hello` (the baseline): 18/100.
+- `-p hello` at the fixed non-window layout above (PAD 36 in pad/l0): 4 rc 137 at 90 s in 20 runs. The runner did not
+  keep their output, so the split between the two hang kinds is not known there; PAD 36 is outside the no-output
+  window.
+
+There is no cheaper reproducer yet.
+
+**Suspected cause (UNVERIFIED).** The exit path. Two observations:
+- Blink answers `FUTEX_WAIT_BITSET` with EINVAL (syscall.c:809-819). Every exit logs thousands of retries of it in about
+  20 ms, so some exit-time waiter spins on it instead of sleeping.
+- The main thread then stays in guest code at 100% CPU, as in the startup hang.
+
+The next measurement for Task 4: build Blink with FUTEX_WAIT_BITSET implemented (the same as FUTEX_WAIT, with an
+absolute deadline on the requested clock), then re-soak, to see whether this class and the futex burst go away.
+
+## Class: sigill-jit (new)
+
+**What it looks like.** In 1 of the 100 baseline runs (run 32, pad 31), SIGILL at 10 s, rc 132:
+
+```
+panic(main thread): Illegal instruction at address 0x55B5F44EC075
+Code at rip: ff 48 89 c1 49
+terminating due to SIGILL (rip=0x45400005dc89 code=0 faultaddr=0x55b5f44ec075) while blink was running a system call
+```
+
+0x55b5f44ec075 is a host address (the Blink process's PIE range), not a guest one. The guest unwind stops at
+0x241af3fc7ffb, `[UNWIND FAILED]`, in a JIT-like region. So a host SIGILL raised while running code Blink's JIT emitted
+was handed to the guest as the guest's own.
+
+**Hit rate:** 1/100. No reproducer. **Suspected cause (UNVERIFIED):** a Blink JIT code-generation bug.
+
+## Not a failure class, but noted
+
+- Blink's log in every run also has:
+  - `missing syscall` 0x14c (statx), 0x144 (membarrier), 0x126 (inotify_init1), 0x1b2 (pidfd_open) and 0x136;
+  - `unsupported prctl` ops 0x53564d41, 0x41, 0x42 and 0xf;
+  - `mprotect(0…0x3000) interval has unmapped pages`.
+
+  None of these is tied to a class yet.
+- Host `strace -f` slows the guest enough to change outcomes: `doctor -j` under a full trace ran to rc 0.
+- Tools installed for this: `gdb` (apt, `gdb 15.1-1ubuntu1~24.04.1`) in `baude-dev`, as root. Blink's symbols are in
+  baude itself, so `gdb /path/to/baude <pid>` with `p/x g_machine->ip` reads the guest rip.

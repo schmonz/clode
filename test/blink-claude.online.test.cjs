@@ -14,51 +14,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { baudePin } = require('../libexec/machine-code-policy.cjs');
-
-const REPO = path.resolve(__dirname, '..');
-const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');
-
-// Upstream's linux-x64-musl claude at `pin`, downloaded to `dest` and checked against the release manifest's sha256
-// (the check clode update makes: clode-update.cjs checksumFor), so a corrupt or substituted download fails here, by
-// name, rather than as a mysterious Blink fault later.
-async function fetchClaude(base, pin, dest) {
-  const { downloadFile, sha256Of } = require('../libexec/clode-net.cjs');
-  const { checksumFor } = require('../libexec/clode-update.cjs');
-  const want = checksumFor(await downloadFile(`${base}/${pin}/manifest.json`), 'linux-x64-musl');
-  assert.match(want, /^[0-9a-f]{64}$/, `the ${pin} manifest has no linux-x64-musl checksum`);
-  await downloadFile(`${base}/${pin}/linux-x64-musl/claude`, dest);
-  assert.strictEqual(sha256Of(dest), want, `${dest} does not match the ${pin} manifest's linux-x64-musl sha256`);
-}
-
-// build-blink.sh sends the build's own output to OUTDIR/make.log, but a failure tails the logs onto stderr: room for
-// them, rather than ENOBUFS at spawnSync's default 1 MiB.
-const BUILD_OPTS = { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 };
-
-function why() {
-  if (process.platform !== 'linux' || process.arch !== 'x64') {
-    return `needs a Linux x64 host (this is ${process.platform}-${process.arch})`;
-  }
-  if (process.env.CLODE_OFFLINE === '1') {
-    return 'CLODE_OFFLINE=1: run with `node test/run.mjs --online` (fetches ~190 MB of upstream and builds Blink)';
-  }
-  return null;
-}
+const { RELEASES, why, fetchClaude, blinkOut, baudeFile, claudeEnv } = require('./baude-online.cjs');
 
 test('blink -m runs machine-code Claude Code: --version and --help', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const pin = baudePin();
-  const base = process.env.CLODE_RELEASES_URL || 'https://downloads.claude.ai/claude-code-releases';
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-blink-claude-'));
   try {
-    let out = process.env.BLINK_BUILT;
-    if (!out) {
-      out = path.join(dir, 'blink-out');
-      const b = spawnSync('/bin/sh', [SCRIPT, out], BUILD_OPTS);
-      assert.strictEqual(b.status, 0, `build-blink.sh exited ${b.status}:\n${b.stdout}\n${b.stderr}`);
-    }
+    const out = blinkOut(dir);
     const claude = path.join(dir, 'claude');
-    await fetchClaude(base, pin, claude);
+    await fetchClaude(RELEASES(), pin, claude);
     fs.chmodSync(claude, 0o755);
     const run = (args) => spawnSync(path.join(out, 'blink'),
       ['-m', '-C', `${path.join(out, 'musl')}:`, claude, ...args], { encoding: 'utf8', timeout: 240000, cwd: dir });  // blink drops blink.log in its cwd
@@ -73,49 +39,10 @@ test('blink -m runs machine-code Claude Code: --version and --help', async (t) =
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// The same claude, blobulated into one baude file (libexec/baude-blobulate.cjs) and run with no Blink flags: the
+// The same claude, blobulated into one baude file (test/baude-online.cjs baudeFile) and run with no Blink flags: the
 // payload code in Blink (patch 0005) unpacks it into the cache, gives the cached claude a PT_INTERP naming the cached
-// musl loader, and supplies -m and `-C /` (no overlay) itself. Built once for the baude tests below. The blobulated
-// file holds upstream's bytes, so it lives in a temp dir removed when the process exits; each test's unpack cache
-// (XDG_CACHE_HOME) and HOME are its own temp dirs, removed in `finally`.
-let baudeMade = null;
-function baudeFile() {
-  if (baudeMade) return baudeMade;
-  baudeMade = (async () => {
-    const { blobulateBaude } = require('../libexec/baude-blobulate.cjs');
-    const pin = baudePin();
-    const base = process.env.CLODE_RELEASES_URL || 'https://downloads.claude.ai/claude-code-releases';
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-claude-'));
-    process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
-    let out = process.env.BLINK_BUILT;
-    if (!out) {
-      out = path.join(dir, 'blink-out');
-      const b = spawnSync('/bin/sh', [SCRIPT, out], BUILD_OPTS);
-      assert.strictEqual(b.status, 0, `build-blink.sh exited ${b.status}:\n${b.stdout}\n${b.stderr}`);
-    }
-    const claude = path.join(dir, 'claude');
-    await fetchClaude(base, pin, claude);
-    const baude = path.join(dir, 'baude');
-    const { sha256 } = await blobulateBaude({
-      blink: path.join(out, 'blink'), loader: path.join(out, 'musl', 'lib', 'ld-musl-x86_64.so.1'),
-      claude, version: pin, out: baude,
-    });
-    fs.rmSync(claude);
-    return { pin, baude, sha256 };
-  })();
-  return baudeMade;
-}
-
-// The environment a baude test runs claude in: its own HOME and XDG_CACHE_HOME under `dir`, and nothing of this
-// machine's Claude login or config.
-function claudeEnv(dir) {
-  const env = { ...process.env, HOME: path.join(dir, 'home'), XDG_CACHE_HOME: path.join(dir, 'cache') };
-  for (const k of Object.keys(env)) if (/^(ANTHROPIC_|CLAUDE_)/.test(k)) delete env[k];
-  delete env.BLINK_LOG_FILENAME;
-  fs.mkdirSync(env.HOME);
-  return env;
-}
-
+// musl loader, and supplies -m and `-C /` (no overlay) itself. Each test's unpack cache (XDG_CACHE_HOME) and HOME are
+// its own temp dirs, removed in `finally`.
 test('baude-runs-claude', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);

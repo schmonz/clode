@@ -295,11 +295,11 @@ const GUARD_EXCLUSIONS = [
       + 'repo for no class of finding.',
   },
   {
-    file: 'blink-claude.online.test.cjs',
-    because: 'behavioural tests of Blink, and of a baude it blobulates, running real upstream Claude Code it downloads '
-      + 'to a temp dir: READS_ARTIFACT fires on the repo-rooted scripts/build-blink.sh it runs and the unpack cache '
-      + 'and temp HOME it lists afterwards; the regular expressions check Claude\'s own --version and -p output. It '
-      + 'searches the repo for no class of finding.',
+    file: 'baude-soak.online.test.cjs',
+    because: 'the reliability gate: it soaks a baude it blobulates from real upstream Claude Code (test/baude-online.cjs) '
+      + 'through the repo-rooted scripts/baude-soak.sh: READS_ARTIFACT fires on reading back the TSV rows that soak '
+      + 'wrote; the regular expression parses the harness\' own summary line. It searches the repo for no class of '
+      + 'finding.',
   },
   {
     file: 'baude-soak.test.cjs',
