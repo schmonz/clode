@@ -1,0 +1,81 @@
+blink patch 0011: on an aarch64 host, the JIT inlines a micro-op only if its conditional branches stay inside the copy
+
+Bug: Blink (a46517e, uop.c GetMicroOpLengthImpl) inlines a MICRO_OP by copying its machine code up to the FIRST
+RET. On aarch64, GetInstructionLength accepts B.cond, CBZ, CBNZ, TBZ and TBNZ as "trivially relocatable", but nothing
+checks where they go. GCC 13 compiles some micro-ops with a second epilogue after the first RET. OpPsdMind1 (minsd)
+is one: `ldr d0,[x0]; ...; fcmpe d0,d1; b.gt +0x20; str d0,[x1,x2]; ret; fmov d0,d1; str d0,[x1,x2]; ret`. The
+copy ends at the first RET, so the b.gt jumps 0x20 bytes into whatever the JIT emitted after it. The x86-64 host
+path never sees this: it rejects every branching micro-op (ClassifyOp == kOpBranching; under #ifndef NDEBUG, and build-blink.sh does not define NDEBUG). The interpreter
+(-j) is right.
+Claude Code 2.1.353 under baude on linux-arm64 hit it at startup: `minsd -0x76c8269(%rip),%xmm0` at guest rip
+0x8596909 died with SIGSEGV at a "fault address" that was garbage: effective address + 0x10 with 0001-0006, + 0x4b6
+with 0001-0010. 3/3 runs, every layout.
+
+Fix: after measuring the body, walk it again. A conditional branch whose target is outside [0, n] (n = the copied
+length; a branch to n falls through to the next micro-op, as the RET would have returned) makes the micro-op not
+relocatable, so it is called instead (the existing "has branches or static memory references" path). No change on
+x86-64 hosts.
+
+Repro (linux-arm64, with x86_64-linux-gnu-gcc): the guest fixture minsd.c below.
+  x86_64-linux-gnu-gcc -O1 -static -o minsd minsd.c && blink -m -C / $PWD/minsd plain
+`plain` is `minsd K(%rip),%xmm0` in a 200000-iteration loop that checks every result against min(x, K[0]).
+
+Evidence (2026-12-20, Ubuntu 24.04 arm64 VM on Apple M1, 4 KiB pages):
+- fixture, 0001-0010: SIGSEGV (code=2) at K+0x10. 0001-0006: SIGSEGV at K+0x4a8. Under -j: 0 of 200000 wrong.
+  The same loop with addsd (a straight-line micro-op): 0 of 200000 wrong in every build.
+- fixture, 0001-0011: plain, aftercas (lock cmpxchg; minsd) and addsd: 0 of 200000 wrong, rc 0, with and without -m.
+- claude -p hello (2.1.353, unpacked baude payload, `blink -m -L log -C / claude -p hello`): 0001-0010 3/3
+  SIGSEGV at 0xECEB5E; 0001-0011 0/3 crash. NOTE: with 0001-0011 it then spins at 100% CPU, no syscalls, until
+  killed. That is a separate aarch64 bug, still present with micro-op inlining switched off entirely.
+- builds clean: 0001-0011 rc 0, the same 2 warnings as 0001-0010.
+
+diff --git a/blink/uop.c b/blink/uop.c
+index 83dc5ed..36a5c40 100644
+--- a/blink/uop.c
++++ b/blink/uop.c
+@@ -1611,16 +1611,44 @@ static long GetInstructionLength(u8 *p) {
+ #endif /* !__x86_64__ */
+ }
+ 
++#if defined(__aarch64__)
++// Where a conditional branch (B.cond, CBZ, CBNZ, TBZ, TBNZ) at offset `at`
++// goes, as a byte offset from the start of the micro-op; or `at` itself
++// when the instruction is not one.
++static long GetArmBranchTarget(u32 ins, long at) {
++  if ((ins & 0xff000010u) == 0x54000000u ||  // B.cond
++      (ins & 0x7e000000u) == 0x34000000u)    // CBZ, CBNZ
++    return at + (long)((i32)(ins << 8) >> 13) * 4;    // imm19 at bit 5
++  if ((ins & 0x7e000000u) == 0x36000000u)    // TBZ, TBNZ
++    return at + (long)((i32)(ins << 13) >> 18) * 4;   // imm14 at bit 5
++  return at;
++}
++#endif
++
+ static long GetMicroOpLengthImpl(void *uop) {
+   long k, n = 0;
+   for (;;) {
+     if (IsRet((u8 *)uop + n))
+-      return n;
++      break;
+     k = GetInstructionLength((u8 *)uop + n);
+     if (k == -1)
+       return -1;
+     n += k;
+   }
++#if defined(__aarch64__)
++  // Only the bytes before the first RET are copied into the JIT path, so a
++  // conditional branch is relocatable only if it lands inside them, or on
++  // their end (where the copy falls through to the next micro-op). A branch
++  // to a second epilogue past the first RET (e.g. OpPsdMind1's MIN, which
++  // compiles to fcmpe; b.gt; str; ret; fmov; str; ret) would otherwise jump
++  // into whatever the JIT emitted after the copy.
++  for (k = 0; k < n; k += 4) {
++    long to = GetArmBranchTarget(Get32((u8 *)uop + k), k);
++    if (to < 0 || to > n)
++      return -1;
++  }
++#endif
++  return n;
+ }
+ 
+ static long GetMicroOpLength(void *uop) {
