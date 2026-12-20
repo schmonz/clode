@@ -234,6 +234,9 @@ const PRODUCTION_SPAWN_EXCLUDED = {
   // 2026-12-07: native Bun's Bun.version/Bun.revision, asked inside native through scripts/lib/native-oracle.cjs.
   'test/node-shim-bun-version.test.cjs': 'its one test asks native Bun for its own version through native-oracle.cjs (a real spawn, on purpose)',
   'test/text-strip-ansi.test.cjs': 'out only through scripts/lib/native-oracle.cjs (the native claude its live differential spawns on purpose)',
+  // 2026-12-19: test/upstream-format.test.cjs builds ELF/Mach-O/PE bytes in memory; only its online test requires clode-net.cjs,
+  // whose production closure spawns, and that test downloads for real (skipped offline), so nothing is injected.
+  'test/upstream-format.test.cjs': 'pure byte-level detector tests; out only through its online test requiring clode-net.cjs (a real download, never injected)',
 };
 // Sensitive, OUT, undeclared, and its test-side code spawns nothing: out only through a production module.
 function productionSpawnOnly(testFiles, io = realIo) {

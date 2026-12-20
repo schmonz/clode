@@ -1147,6 +1147,13 @@ const PRODUCTION_GATE_EXCLUSIONS = [
       + 'not match, and the refuse half matched ensureToolchain throwing when its own '
       + 'toolchain install left no loadable esbuild. It derives no verdict from any '
       + 'artifact and refuses no input.' },
+  // 2026-12-19 (baude core, plan 1), three RUNTIME classifiers for the launcher, found gate-shaped by the sweep: each
+  // reads a version string, a binary's section table or a route table and throws on an input it cannot place. None
+  // runs in a build or judges an artifact clode ships: they decide how the launcher RUNS upstream on this machine, and
+  // are held by test/upstream-format.test.cjs, test/machine-code-policy.test.cjs and test/clode-launch.test.cjs.
+  { file: 'libexec/upstream-format.cjs',
+    because: 'runtime classifier: tells JS-era from machine-code upstream by its container sections for the launcher, '
+      + 'and throws on a binary it cannot place; it stops no build and ships nothing' },
 ];
 
 function isRecordedProductionGateExclusion(rel) {
