@@ -1,0 +1,154 @@
+blink patch 0008: the JIT reserves an xmm instruction's memory operand at its real size, and writably for stores
+
+Bug: Blink's JIT (a46517e, uop.c 'P' operand) gets a guest memory pointer with ReserveAddress(m, v, 1 << log2sz,
+writable=false), and the SSE callers ask for 16 bytes ("z4P") whatever the operand is. Without a linear mapping
+(-m, baude's mode):
+- movsd %xmm,mem (0F 11, "hot") writes 8 bytes through a read-only reservation of 16. When the 16 bytes cross a page
+  (the store is in the last 15 bytes of a page), ReserveAddress hands back its stash marked not writable, and
+  CommitStash never copies it back: the store is lost. Within one page, the write skips the PAGE_RW check.
+- addsd/subsd/... mem (8 bytes), their ss forms (4), comisd (8), cmpxchg (a store) and the MMX forms (8) reserve
+  16 bytes, or reserve read-only, so a load in the last bytes of a page before an unmapped page faults (SIGSEGV)
+  under the JIT only.
+The interpreter sizes these correctly, so only JIT runs see it, and only for data at those page offsets. Claude
+Code 2.1.353 under baude hung before printing anything ("hang-no-output") for every environment whose size put a
+movsd target at such a stack offset: 16 consecutive PAD lengths in 48.
+
+Fix: a new 'n' operand fixes the size of the next memory operand, and a new 'W' operand is 'P' reserving for a
+write. movsd and cmpxchg use W; sd/comisd/MMX use n3, ss uses n2.
+
+Repro (baude-dev, the unpacked 2.1.353 at $C under a 23-byte dir D, as docs/baude-reliability.md describes):
+  env -i HOME=$D/home XDG_CACHE_HOME=$D/cache PATH=/usr/bin:/bin PAD=000000000000000 \
+    timeout -s KILL 60 blink -m -C / $C/claude -p hello </dev/null
+
+Evidence (2026-12-20):
+- the repro with 0007 only: 20/20 hang in Task 3, and 2/2, 2/2, 3/3 in Task 4; with -j 0/6.
+- bisection: with the JIT switched on only after main-thread syscall 829, still a hang; JIT only before it, no
+  hang. Keeping opcode 0F 11 out of JIT paths (and nothing else): 3/3 ok; keeping out 0F 10 or 0F 12-13: hang.
+- with this patch: 3/3 ok at the hang layout.
+- guest fixture (test/blink-build.test.cjs "patch 0008"): a movsd store to the last 8 bytes of a page, then addsd
+  from it, 20000 times. Without the patch under -m: 19999 stores lost; with the next page unmapped, SIGSEGV
+  (rc 139). With it: 0 lost, rc 0. The interpreter and linear mode were right before.
+
+diff --git a/blink/cmpxchg.c b/blink/cmpxchg.c
+index 52fa35f..6a871fb 100644
+--- a/blink/cmpxchg.c
++++ b/blink/cmpxchg.c
+@@ -163,7 +163,7 @@ void OpCmpxchgEvqpRaxGvqp(P) {
+   Cmpxchg(m, rde, GetModrmRegisterWordPointerWriteOszRexw(A));
+   if (IsMakingPath(m)) {
+     Jitter(A,
+-           "P"      // res0 = GetRegOrMemPointer(RexbRm)
++           "W"      // res0 = GetRegOrMemPointer(RexbRm), to be written
+            "r0a2="  // arg2 = res0
+            "a1i"    // arg1 = rde
+            "q"      // arg0 = m
+diff --git a/blink/sse.c b/blink/sse.c
+index f6c060e..9ebe3e7 100644
+--- a/blink/sse.c
++++ b/blink/sse.c
+@@ -1520,12 +1520,18 @@ void OpSse(P, void MmxKernel(u8[8], const u8[8]),
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+     Jitter(A,
+-           "z4P"    // res0 = GetXmmOrMemPointer(RexbRm)
+-           "r0s1="  // sav1 = res0
+-           "z4Q"    // res0 = GetXmmPointer(RexrReg)
+-           "s1a1="  // arg1 = sav1
+-           "t"      // arg0 = res0
+-           "c",     // call function
++           Osz(rde) ? "z4P"     // res0 = GetXmmOrMemPointer(RexbRm)
++                      "r0s1="   // sav1 = res0
++                      "z4Q"     // res0 = GetXmmPointer(RexrReg)
++                      "s1a1="   // arg1 = sav1
++                      "t"       // arg0 = res0
++                      "c"       // call function
++                    : "z4n3P"   // the same, with an 8-byte mmx memory operand
++                      "r0s1="
++                      "z4Q"
++                      "s1a1="
++                      "t"
++                      "c",
+            Osz(rde) ? SseKernel : MmxKernel);
+   }
+ }
+diff --git a/blink/ssefloat.c b/blink/ssefloat.c
+index 22da136..4fb5454 100644
+--- a/blink/ssefloat.c
++++ b/blink/ssefloat.c
+@@ -417,7 +417,7 @@ void OpComissVsWs(P) {
+     }
+     if (IsMakingPath(m) && !isucomiss) {
+       Jitter(A,
+-             "z4P"    // res0 = GetXmmOrMemPointer(RexbRm)
++             "z4n3P"  // res0 = GetXmmOrMemPointer(RexbRm), 8 bytes
+              "r0s1="  // sav1 = res0
+              "z4Q"    // res0 = GetXmmPointer(RexrReg)
+              "s0a2="  // arg2 = sav0 (machine)
+@@ -452,7 +452,7 @@ static void OpPsd(P, float fs(float x, float y), double fd(double x, double y),
+     d1(GetModrmRegisterXmmPointerRead8(A), m, RexrReg(rde));
+     if (IsMakingPath(m)) {
+       Jitter(A,
+-             "z4P"    // res0 = GetXmmOrMemPointer(RexbRm)
++             "z4n3P"  // res0 = GetXmmOrMemPointer(RexbRm), 8 bytes
+              "a2i"    // arg2 = RexrReg(rde)
+              "s0a1="  // arg1 = machine
+              "t"      // arg0 = res0
+@@ -467,7 +467,7 @@ static void OpPsd(P, float fs(float x, float y), double fd(double x, double y),
+     Write32(XmmRexrReg(m, rde), x.i);
+     if (IsMakingPath(m)) {
+       Jitter(A,
+-             "z4P"    // res0 = GetXmmOrMemPointer(RexbRm)
++             "z4n2P"  // res0 = GetXmmOrMemPointer(RexbRm), 4 bytes
+              "a2i"    // arg2 = RexrReg(rde)
+              "s0a1="  // arg1 = machine
+              "t"      // arg0 = res0
+diff --git a/blink/ssemov.c b/blink/ssemov.c
+index ae502c4..1d0c0d4 100644
+--- a/blink/ssemov.c
++++ b/blink/ssemov.c
+@@ -273,7 +273,7 @@ static void MovsdWpsVps(P) {
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+     Jitter(A,
+-           "z4P"    // res0 = GetXmmOrMemPointer(RexbRm)
++           "z4n3W"  // res0 = GetXmmOrMemPointer(RexbRm), 8 bytes written
+            "a2i"    // arg2 = RexrReg(rde)
+            "s0a1="  // arg1 = machine
+            "t"      // arg0 = res0
+diff --git a/blink/uop.c b/blink/uop.c
+index 62f7dd9..83dc5ed 100644
+--- a/blink/uop.c
++++ b/blink/uop.c
+@@ -1771,6 +1771,7 @@ static void GetXmmPtr(struct Machine *m, int dst, unsigned reg) {
+ static unsigned JitterImpl(P, const char *fmt, va_list va, unsigned k,
+                            unsigned depth) {
+   unsigned c, log2sz;
++  int memlog2 = -1;  // 'n': byte size of the memory operand, if not log2sz
+   log2sz = RegLog2(rde);
+   LogCodOp(m, fmt);
+   while ((c = fmt[k++])) {
+@@ -2086,6 +2087,11 @@ static unsigned JitterImpl(P, const char *fmt, va_list va, unsigned k,
+         }
+         break;
+ 
++      case 'n':  // the memory operand of the next P or W is 2^n bytes
++        memlog2 = CheckBelow(fmt[k++] - '0', 5);
++        continue;
++
++      case 'W':  // res0 = GetRegOrMemPointer(RexbRm), to be written
+       case 'P':  // res0 = GetRegOrMemPointer(RexbRm)
+         if (IsModrmRegister(rde) && log2sz == 4) {
+           GetXmmPtr(m, kJitRes0, RexbRm(rde));
+@@ -2115,8 +2121,11 @@ static unsigned JitterImpl(P, const char *fmt, va_list va, unsigned k,
+                  "r0a1="  // arg1 = virtual address
+                  "q"      // arg0 = machine
+                  "c",     // res0 = call function (turn virtual into pointer)
+-                 (u64)0, (u64)(1 << log2sz), ReserveAddress);
++                 (u64)(c == 'W'),
++                 (u64)(1 << (memlog2 >= 0 ? memlog2 : (int)log2sz)),
++                 ReserveAddress);
+         }
++        memlog2 = -1;
+         break;
+ 
+       case 'E':  // r0 = GetReg(RexbSrm)

@@ -2,8 +2,8 @@
 // blink-build.test.cjs — scripts/build-blink.sh builds the pinned, patched Blink and extracts the pinned musl
 // loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
-// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007), and its
-// build log must show what patch 0001 lets through.
+// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007), keep a JIT'd
+// movsd store at the end of a page (patch 0008), and its build log must show what patch 0001 lets through.
 // Runs only on a Linux x64 host (that is where this plan builds and executes Blink). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
 // already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
@@ -278,5 +278,46 @@ test('patch 0007: madvise(MADV_DONTNEED) zeroes private anonymous pages and relo
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patch 0008: under -m, Blink a46517e's JIT reserved the memory operand of movsd %xmm,mem as 16 bytes, read-only.
+// When those 16 bytes crossed a page, the store landed in a stash that was never written back; with the next page
+// unmapped, the reservation faulted. The interpreter was right, so only a JIT'd loop shows it. MEASURED 2026-12-20
+// without 0008, -m: "next-page-mapped: lost=19999" (every store after the first, which the interpreter ran), and
+// SIGSEGV (139) with the next page unmapped. In Claude Code under baude this was the hang-no-output class.
+const XMMEDGE_C = `
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+int main(int argc, char **argv) {
+  int unmap = atoi(argv[1]), lost = 0;
+  char *p = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (p == MAP_FAILED) return 2;
+  if (unmap) munmap(p + 4096, 4096);
+  double *slot = (double *)(p + 4096 - 8);
+  for (int i = 0; i < 20000; ++i) {
+    double v = i, s = 1;
+    __asm__ volatile("movsd %1,%0" : "=m"(*slot) : "x"(v));
+    __asm__ volatile("addsd %1,%0" : "+x"(s) : "m"(*slot));
+    if (s != v + 1) ++lost;
+  }
+  printf("lost=%d\\n", lost);
+  return lost != 0;
+}
+`;
+
+test('patch 0008: a JIT\'d movsd store to the last 8 bytes of a page is kept, and reads stop at the operand', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'xmmedge', XMMEDGE_C);
+  if (!bin) return;
+  for (const unmap of ['0', '1']) {
+    for (const args of [['-m', bin, unmap], [bin, unmap]]) {
+      const r = runGuest(c, args);
+      assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr}`);
+      assert.strictEqual(r.stdout, 'lost=0\n', args.join(' '));
+    }
   }
 });

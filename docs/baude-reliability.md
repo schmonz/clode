@@ -267,10 +267,52 @@ hello`), with `-t 60`:
 - with JIT: 2/2 hang;
 - with `-j`: 0/6 hang (3 ok, 1 panic, 2 SIGSEGV at 0xc10), at 14-39 s.
 
-**Suspected cause (UNVERIFIED).** A Blink JIT bug whose effect depends on guest stack addresses. One possibility is a
-JIT path that miscompiles or mis-caches code reading stack-relative data, so the guest never sees a loop's exit
-condition. A next step for Task 4 is to bisect it with Blink's JIT debugging, or to dump the JIT'd block at the
-spinning guest ip.
+**Suspected cause (Task 3, UNVERIFIED).** A Blink JIT bug whose effect depends on guest stack addresses. One
+possibility is a JIT path that miscompiles or mis-caches code reading stack-relative data, so the guest never sees a
+loop's exit condition.
+
+**Cause (Task 4, measured): the JIT lost movsd stores near the end of a page.** Reproducer: Blink run directly on an
+unpacked claude in `D=/home/tester/t4/pad/l00` (23 bytes, like Task 3's `pad/l0`), PAD of 15 zeros, `-t 60`. With
+patch 0007 it still hung on every run (13 runs across the experiments below); with `-j` it did not.
+
+How it was found:
+1. Where the main thread sits. Guest frame pointers, walked with gdb, show a stable 27-frame stack. Its inner frames
+   run in Bun's AOT machine code, a file mapping of claude (offset 0x889c000, 159 MB), read r-x at a random address.
+   The only other thread waits on its own wake flag (a watchdog). Disabling the JIT inside the hung process with gdb
+   did not end the loop, so the bad state was already in guest memory.
+2. When it goes wrong. A Blink build switches the JIT on and off at chosen main-thread syscall counts, one run each:
+   JIT only before syscall 829, ok. From 829 on, hang (3/3). From 300 on, hang. Only from 1100 on, ok. Only in
+   [829,1100], ok. So it is JIT-made state from about syscall 829 on.
+3. Which instruction. A Blink build keeps a chosen opcode range out of JIT paths (those ops are interpreted), one run
+   per range at the hang layout:
+   - [0,0x400) ok; nothing excluded, hang;
+   - [0,0x200) ok, then [0x100,0x200) ok, [0x100,0x180) ok, [0x100,0x140) ok, [0x110,0x120) ok;
+   - in the same steps the other half hung: [0x200,0x400), [0,0x100), [0x180,0x200), [0x140,0x180), [0x120,0x140)
+     and [0x100,0x110);
+   - [0x110,0x118) once SIGSEGV, then ok on a rerun; [0x118,0x120) hang; [0x110,0x114) ok; [0x114,0x118) hang;
+   - finally [0x111,0x112) ok 3/3, [0x110,0x111) hang, [0x112,0x114) hang.
+
+   0x111 is `0F 11`, i.e. movups/movupd/movss/movsd *to* memory.
+4. Why. Blink's interpreter stores movsd's 8 bytes through `GetModrmRegisterXmmPointerWrite8`. The JIT version
+   (`ssemov.c` MovsdWpsVps, "hot") gets its pointer with the Jitter operand `z4P`. Without a linear mapping (-m,
+   baude's mode), 'P' calls `ReserveAddress(m, v, 16, writable=false)`. When the 16 bytes cross into the next page
+   (the target is in a page's last 15 bytes), ReserveAddress returns its stash marked not writable, and
+   `CommitStash` never copies the stash back, so **the store is lost**. Only data at those page offsets is hit,
+   which is why the stack layout decided it. 'P' had the same over-size or read-only reservation for addsd/mulsd/...
+   from memory (8 bytes read as 16), their ss forms (4 as 16), comisd (8 as 16), the MMX forms of the SSE integer
+   ops (8 as 16) and cmpxchg (a store, reserved read-only). For the reads, the harm is a spurious SIGSEGV when the
+   operand ends a page and the next page is unmapped.
+
+A guest fixture (`test/blink-build.test.cjs` "patch 0008") does a movsd store to the last 8 bytes of a page, then
+an addsd from it, 20000 times. Without 0008, under -m: `lost=19999`, every store after the first; with the next page
+unmapped, SIGSEGV (rc 139). The interpreter and linear mode were right.
+
+**Fix: patch 0008 (`blink/patches/0008-jit-xmm-memory-operand.patch`).** A new Jitter operand 'n' gives the memory
+operand's real size, and 'W' is 'P' reserving for a write. movsd and cmpxchg use W. The sd forms, comisd and MMX use
+an 8-byte size, and the ss forms 4.
+
+**After:** at the hang layout 3/3 ok (16 s each). The fixture: `lost=0`, rc 0, with the next page mapped and unmapped.
+In the serial soak with 0007 and 0008 (`soaks/p8full`, N=100): 0 hangs. For the final serial soak, see "Final soak".
 
 ### hang-after-output (exit, random)
 
