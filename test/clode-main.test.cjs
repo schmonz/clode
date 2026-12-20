@@ -128,7 +128,8 @@ test('help advertises the builder and launcher surface, and never the retired JS
   // Claude Code its arguments now, and says so in other words (asserted below), so any "pass... through" is the
   // retired runner's prose come back.
   assert.doesNotMatch(stdout, /pass\w*\s+through|launch Claude Code \(|--self\b/i);
-  assert.doesNotMatch(stdout, /clode update/, 'update is Phase 4 — do not promise it');
+  // `clode update` was "Phase 4, do not promise it" until baude core task 8 made it update mode A's updater
+  // (clode-launch.cjs's updateModeFor): it is on the surface now, so help may name it.
   // Word-boundary, not a bare substring: phase 3b task 2 absorbed CLODE_ENGINE_RECIPE (a
   // real, currently-read build input, unrelated to the retired runner-engine selector this
   // assertion guards against) onto the surface, and `_` is a word character — \b does not
@@ -138,11 +139,12 @@ test('help advertises the builder and launcher surface, and never the retired JS
   assert.doesNotMatch(stdout, /under (a |the )?(host )?(Node|tjs)( runtime)?/i,
     'help must not frame clode as the retired JS runner');
   // What replaced the forbidden framing, positively: clode runs upstream's own binary as the launcher (`run` with
-  // Claude Code's untouched arguments, `install` for `claude`).
+  // Claude Code's untouched arguments, `install` for `claude`), and `update` is the launcher's updater.
   const flat = stdout.replace(/\s+/g, ' ');
   assert.match(flat, /clode run \[args\.\.\.\] run Claude Code: the newest version in upstream's versions directory/);
   assert.match(flat, /\[args\.\.\.\] Claude Code's own arguments, handed to it untouched/);
   assert.match(flat, /clode install make ~\/\.local\/bin\/claude run Claude Code through clode/);
+  assert.match(flat, /clode update put the newest Claude Code for the autoUpdatesChannel setting/);
   // Task 5: the verbs come from the table, so this cannot go stale when one is
   // renamed (it did: `watch` is `read-anthropic-tea-leaves` now).
   for (const verb of Object.keys(SURFACE.verbs)) assert.match(stdout, new RegExp('clode ' + verb));

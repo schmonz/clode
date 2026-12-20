@@ -21,6 +21,8 @@
 .Cm run
 .Op Ar args ...
 .Nm
+.Cm update
+.Nm
 .Cm read-anthropic-tea-leaves
 .Nm
 .Fl -help
@@ -113,6 +115,23 @@ there.
 And Claude Code's self-spawns (its background service, respawn) fail under
 Blink, wrapper or no wrapper.
 .Pp
+Under baude, Claude Code's own updater cannot place a new version where
+.Nm
+can see it, so there
+.Nm
+starts Claude Code with
+.Ev DISABLE_UPDATES Ns = Ns Cm 1
+and
+.Nm Cm update
+does the updating: it fetches the newest release for your channel into the
+baude inputs directory (checksum-verified), unless it is already there and
+matches the release's checksum, and prepares it, so the next
+.Ar claude
+runs it.
+Typing
+.Ar claude Cm update
+there runs
+.Nm Cm update .
 Invoked under the name
 .Ar claude ,
 .Nm

@@ -139,8 +139,13 @@ test('the docs describe a builder, not a runner', () => {
     // absorbed name to reach the man page would have tripped it exactly as it did there.
     assert.doesNotMatch(text, /\bCLODE_ENGINE\b|pass(es)? through to Claude/i, `${name} references the retired runner surface`);
   }
-  // And it must promise only what exists: update is Phase 4.
-  assert.doesNotMatch(docs['man/clode.1'], /^\.Cm update$/m, 'man documents an update subcommand that does not exist');
+  // And it must promise only what exists. `update` was Phase 4 until baude core task 8 made it update mode A's
+  // updater; the man page may document it exactly as long as the surface declares it.
+  // Both ways round: documented exactly when declared (it is declared now, so this asserts the man page has it).
+  const declared = Object.prototype.hasOwnProperty.call(require('../libexec/cli-surface.cjs').SURFACE.verbs, 'update');
+  assert.strictEqual(/^\.Cm update$/m.test(docs['man/clode.1']), declared,
+    declared ? 'the surface declares update but the man page does not document it' : 'man documents an update subcommand that does not exist');
+  assert.ok(declared, 'update is on the surface (baude core task 8)');
 });
 
 test('mandoc lint runs without error (if mandoc available)', (t) => {

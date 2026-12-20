@@ -278,6 +278,14 @@ const GUARD_EXCLUSIONS = [
       + 'searches the repo for no class of finding.',
   },
   {
+    file: 'baude-update.test.cjs',
+    because: 'behavioural tests of update mode A on the baude route (DISABLE_UPDATES=1 reaching claude, and `clode '
+      + 'update` fetching into versions/ and preparing a baude) over temp HOMEs, file:// release trees and stub '
+      + 'upstreams the test writes itself: READS_ARTIFACT fires on reading back the versions those runs fetched and '
+      + 'listing versions/; the regular expressions check clode\'s own messages. It searches the repo for no class '
+      + 'of finding.',
+  },
+  {
     file: 'baude-unpack.test.cjs',
     because: 'behavioural tests of Blink\'s baude payload unpacker over files the test builds itself: it assembles '
       + 'hello-x64-static, blobulates it into a temp baude and runs that. READS_ARTIFACT fires on reading back the '

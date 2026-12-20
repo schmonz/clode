@@ -261,6 +261,19 @@ const SURFACE = {
                 + 'diverge into its unpack cache, and its self-spawns fail; on a host upstream builds for, also '
                 + 'force that route (for exercising the baude path on Linux x64)' }],
     },
+    // Update mode A (task 8): where upstream's own updater cannot place a new version where clode sees it (the baude
+    // route; clode-launch.cjs's updateModeFor says why), clode launches it with DISABLE_UPDATES=1 and this verb
+    // updates instead.
+    update: {
+      summary: "put the newest Claude Code for the autoUpdatesChannel setting into upstream's versions directory "
+        + "(under baude: clode's baude-inputs) and prepare it (under baude: blobulate it), so the next `claude` "
+        + 'runs it; under baude, `claude update` runs this',
+      subjectClass: null,
+      subjects: {},
+      defaultSubject: null,
+      flags: {},
+      env: [],
+    },
     'read-anthropic-tea-leaves': {
       summary: "infer Anthropic's direction of travel from the changelog (warn-only, never downloads)",
       subjectClass: null,

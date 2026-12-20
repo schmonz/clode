@@ -190,7 +190,7 @@ test('floor: preparing 2.1.200 throws the floor message, writing nothing', async
   assert.ok(!fs.existsSync(path.join(root, 'share', 'clode', 'baude')));
 });
 
-test('launchEnv: wrapper on linux not win32; DISABLE_UPDATES only in mode A; input untouched', () => {
+test('launchEnv: wrapper on linux not win32; DISABLE_UPDATES only in mode A (the baude route); input untouched', () => {
   const env = { A: '1' };
   const lin = launchEnv(env, { self: '/bin/clode', platform: 'linux', updateMode: 'B' });
   assert.strictEqual(lin.CLAUDE_CODE_PROCESS_WRAPPER, '/bin/clode');
@@ -200,7 +200,7 @@ test('launchEnv: wrapper on linux not win32; DISABLE_UPDATES only in mode A; inp
   assert.strictEqual(win.CLAUDE_CODE_PROCESS_WRAPPER, undefined);
   assert.strictEqual(launchEnv(env, { self: 'c', platform: 'darwin', updateMode: 'A' }).DISABLE_UPDATES, '1');
   assert.deepStrictEqual(env, { A: '1' });
-  assert.strictEqual(updateModeFor('baude'), 'B');
+  assert.strictEqual(updateModeFor('baude'), 'A');
   assert.strictEqual(updateModeFor('upstream'), 'B');
 });
 

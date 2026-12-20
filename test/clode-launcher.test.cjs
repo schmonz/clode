@@ -753,6 +753,33 @@ test('the baude route runs from baude-inputs/, the upstream route from versions/
   assert.strictEqual(events[0][1], path.join(versionsDir(u.env), '2.1.360'));
 });
 
+// B16: on a mode A route `claude update` is clode's update (upstream's own says "disabled by your administrator").
+test('launch: `claude update` on the baude route runs clode update instead, saying so; on the upstream route it is claude\'s', { skip: NO_POSIX }, async () => {
+  const home = tmp();
+  const rel = tmp();
+  release(rel, '2.1.353', { 'linux-x64-musl': 'MUSL' });
+  const events = [];
+  const b = launchCtx(home, 'baude', events, { env: { CLODE_FORCE_ROUTE: 'baude' } });
+  b.env.CLODE_RELEASES_URL = 'file://' + rel;
+  await L.launch(['update'], b.c);
+  assert.strictEqual(b.exited(), 0, b.said());
+  assert.deepStrictEqual(events, [], 'claude was not run');
+  assert.match(b.said(), /own updater is off under baude .*running `clode update` instead/);
+  assert.match(b.said(), /Claude Code 2\.1\.353 fetched into .*baude-inputs, baude ready at /);
+  assert.strictEqual(fs.readFileSync(path.join(baudeInputsDir(b.env), '2.1.353'), 'utf8'), 'MUSL');
+  // Not opted in: refused, nothing fetched.
+  const n = launchCtx(tmp(), 'baude', events);
+  n.env.CLODE_RELEASES_URL = 'file://' + rel;
+  await L.launch(['update'], n.c);
+  assert.strictEqual(n.exited(), 1);
+  assert.match(n.said(), /set CLODE_FORCE_ROUTE=baude/);
+  // The upstream route: upstream's own updater (mode B), so `update` goes to claude.
+  const u = launchCtx(tmp(), 'upstream', events);
+  mkStub(path.join(versionsDir(u.env), '2.1.353'));
+  await L.launch(['update'], u.c);
+  assert.deepStrictEqual(events.map((e) => [e[0], e[2]]).slice(0, 1), [['spawn', ['update']]]);
+});
+
 // B19: a version already there is checked against the manifest, not trusted for its name.
 test('fetchIntoVersions: an existing version is checked against the manifest\'s sha256, and fetched again on a mismatch', async () => {
   const home = tmp();

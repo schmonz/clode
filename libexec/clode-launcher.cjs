@@ -365,6 +365,38 @@ async function prepareVersion(v, c) {
   return { exe, route };
 }
 
+// `clode update`: update mode A's half of the job (clode-launch.cjs's updateModeFor says which route is A, and why).
+// The channel's newest version goes into the route's versions dir through the launcher's own fetch
+// (fetchIntoVersions: manifest, routed provider, sha256, atomic rename), unless it is already there and matches the
+// manifest, and is then prepared the way a launch prepares it (for baude: blobulated), so the next `claude` starts it
+// without a wait. Resolves to { version, path, exe, route, fetched }. ctx as for launch.
+async function updateVersions(ctx) {
+  const c = {
+    env: process.env, platform: process.platform, arch: process.arch, stderr: process.stderr,
+    route: routeMachineCode, detect: defaultDetect, ...ctx,
+  };
+  const got = await fetchIntoVersions(c.env, c);
+  const { exe, route } = await prepareVersion(got, c);
+  return { ...got, exe, route };
+}
+
+// `clode update` with its report: one line on stdout, or the refusal on stderr. Resolves to the exit status. Shared by
+// the verb (clode-main.cjs) and by `claude update` on a mode A route (launch, below).
+async function runUpdate(ctx) {
+  const out = ctx.stdout || process.stdout;
+  const err = ctx.stderr || process.stderr;
+  try {
+    const r = await updateVersions(ctx);
+    out.write(`clode: Claude Code ${r.version} ${r.fetched ? 'fetched into' : 'is already in'} `
+      + `${path.dirname(r.path)}${r.route === 'baude' ? `, baude ready at ${r.exe}` : ''}\n`);
+    return 0;
+  } catch (e) {
+    const msg = String(e && e.message || e);
+    err.write((msg.startsWith('clode: ') ? msg : `clode: update failed: ${msg}`) + '\n');
+    return 1;
+  }
+}
+
 // The route this host takes, asked the way prepareVersion asks it (the baude provider assumed offered: whether the
 // manifest offers it is fetchIntoVersions' question). The baude opt-in is enforced here too, before anything is read.
 function hostRoute(c) {
@@ -379,6 +411,13 @@ function hostRoute(c) {
 function prunesHere(platform, route) {
   return platform === 'linux' || (route === 'baude' && platform !== 'win32');
 }
+
+// UNDER update mode A, upstream's own `claude update` is no updater: with DISABLE_UPDATES=1 it prints a refusal and
+// exits 0. MEASURED 2026-12-19 (baude-dev, temp HOME, 2.1.353 linux-x64 natively, `DISABLE_UPDATES=1 claude update`):
+// "Updates are disabled by your administrator. Contact your IT team to get the latest version.", exit status 0. That
+// is wrong for a clode user, whose updater is `clode update`, so `claude update` on a mode A route runs it instead.
+const UPDATE_REDIRECT = 'clode: Claude Code\'s own updater is off under baude (clode sets DISABLE_UPDATES=1 there); '
+  + 'running `clode update` instead\n';
 
 // launch(args, ctx): run Claude Code with `args`. Resolves to the child once it has been spawned; a refusal prints
 // one line and exits 1 (through ctx.exit). ctx: { env, self, platform, arch, stdout, stderr, exit, spawn, procOn,
@@ -410,6 +449,10 @@ async function launch(args, ctx) {
       }
     } else {
       const here = hostRoute(c);
+      if (args[0] === 'update' && updateModeFor(here) === 'A') {
+        c.stderr.write(UPDATE_REDIRECT);
+        return c.exit(await runUpdate(c));
+      }
       dir = inputsDir(here, c.env);
       selected = selectVersion(dir);
       if (!selected) {
@@ -438,4 +481,4 @@ async function launch(args, ctx) {
 }
 
 module.exports = { claudeLinkPath, installClaudeLink, unusableSelf, interpreterRunsScript, wrapperTarget,
-  fetchIntoVersions, knownFormat, execChild, launch, prunesHere };
+  fetchIntoVersions, updateVersions, runUpdate, knownFormat, execChild, launch, prunesHere };

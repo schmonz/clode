@@ -180,10 +180,16 @@ function launchEnv(env, { self, platform, updateMode }) {
 
 // Who updates: 'B' upstream's own updater writes versions/ (clode selects, prepares, prunes); 'A' upstream's updater
 // is off (DISABLE_UPDATES=1) and `clode update` fetches into versions/ and prepares instead.
-// B everywhere until a measurement says otherwise.
+// The baude route is A. MEASURED 2026-12-19 (task 8; Linux x64 dev container, CLODE_FORCE_ROUTE=baude, 2.1.352
+// seeded, `claude update` through clode): upstream under Blink picked linux-x64-musl and reported "Successfully
+// updated from 2.1.352 to version 2.1.353", but the host's versions/ never got it. Blink's `-C <root>:` overlay
+// answers mkdir -p of a directory that already exists on the host by creating a copy in the overlay root, and every
+// later create under it lands there too, so the new version (and ~/.claude.json) went to
+// ${XDG_CACHE_HOME}/clode/baude/<sha256>/root/... where clode cannot see it. Later `claude update` runs downloaded
+// nothing (eth0 rx delta 31354 bytes): the guest's view already had 2.1.353, in the overlay, so the host never sees
+// it. Hence A until the overlay is fixed.
 function updateModeFor(route) {
-  void route;
-  return 'B';
+  return route === 'baude' ? 'A' : 'B';
 }
 
 // WHAT RUNS NOW, read ONCE per scan: { runs(path), payloads }. runs(path) says whether some process is running that

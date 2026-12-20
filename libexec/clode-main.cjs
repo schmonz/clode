@@ -338,6 +338,12 @@ async function main(argv, opts = {}) {
     return require('./clode-launcher.cjs').launch(cmd.rest, launchCtx());
   }
 
+  // 12. `clode update`: update mode A. The channel's newest version into versions/ through
+  //     the launcher's fetch, then prepared as a launch would prepare it.
+  if (cmd.verb === 'update') {
+    return process.exit(await require('./clode-launcher.cjs').runUpdate(launchCtx()));
+  }
+
   // A verb the table declares and dispatch forgot to wire. Not reachable by argv —
   // only by editing the table and stopping halfway — so it says exactly that.
   process.stderr.write(`clode: internal error: no dispatch for the declared verb '${cmd.verb}'\n`);
