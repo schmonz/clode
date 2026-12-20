@@ -2,7 +2,8 @@
 // blink-build.test.cjs — scripts/build-blink.sh builds the pinned, patched Blink and extracts the pinned musl
 // loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
-// another thread is blocked (patch 0006), and its build log must show what patch 0001 lets through.
+// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007), and its
+// build log must show what patch 0001 lets through.
 // Runs only on a Linux x64 host (that is where this plan builds and executes Blink). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
 // already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
@@ -201,5 +202,81 @@ test('patch 0006: exit_group returns the guest\'s status at once while another t
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
     assert.strictEqual(r.status, 3, `${what}: exited ${r.status} (signal ${r.signal}) ${r.stderr}`);
     assert.ok(ms < 1500, `${what}: took ${Math.round(ms)} ms, i.e. waited out the kill deadline`);
+  }
+});
+
+// Builds a static glibc guest from C source in the fixture dir, or returns null when the host has no static libc.
+function buildStatic(t, c, name, source, extra = []) {
+  const src = path.join(path.dirname(c.hello), `${name}.c`);
+  fs.writeFileSync(src, source);
+  const bin = path.join(path.dirname(c.hello), `${name}-x64-static`);
+  const cc = spawnSync('cc', ['-static', '-O1', ...extra, '-o', bin, src], { encoding: 'utf8' });
+  if (cc.status !== 0 && /cannot find -l/.test(cc.stderr)) { t.skip(`no static libc to link with: ${cc.stderr}`); return null; }
+  assert.strictEqual(cc.status, 0, cc.stderr);
+  return bin;
+}
+
+function runGuest(c, args) {
+  return spawnSync(path.join(c.out, 'blink'), args, {
+    encoding: 'utf8', timeout: 60000, cwd: path.dirname(c.hello), env: { ...process.env, BLINK_LOG_FILENAME: '/dev/null' },
+  });
+}
+
+// Patch 0007: Blink a46517e answered madvise(MADV_DONTNEED) with 0 and did nothing, so the guest read its stale
+// bytes where Linux gives zeros (private anonymous) or the file again (private file); a shared page keeps its bytes
+// on both. MEASURED 2026-12-20 without 0007: "anon-private-advised: byte 0 is 0xab, want 0" and "file-private: byte
+// 0 is 0x58, want 0x46", under -m and in linear mode; native Linux prints ok for all five. In Claude Code under
+// baude the stale bytes were the segv-raise-setjmp and bun-panic-connecting-socket crashes (docs/baude-reliability.md).
+const DONTNEED_C = `
+#include <fcntl.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+static int bad;
+static void check(const char *what, const unsigned char *p, int c) {
+  for (int i = 0; i < 4096; ++i)
+    if (p[i] != c) { printf("%s: byte %d is %#x, want %#x\\n", what, i, p[i], c); bad = 1; return; }
+  printf("%s: ok\\n", what);
+}
+int main(void) {
+  unsigned char *a, *s, *f;
+  int fd;
+  char path[] = "dontneed.XXXXXX";
+  a = mmap(0, 3 * 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  memset(a, 0xab, 3 * 4096);
+  if (madvise(a + 4096, 4096, MADV_DONTNEED)) { perror("madvise"); return 2; }
+  check("anon-private-advised", a + 4096, 0);
+  check("anon-private-before", a, 0xab);
+  check("anon-private-after", a + 8192, 0xab);
+  s = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+  memset(s, 0xcd, 4096);
+  madvise(s, 4096, MADV_DONTNEED);
+  check("anon-shared", s, 0xcd);
+  if ((fd = mkstemp(path)) == -1) { perror("mkstemp"); return 2; }
+  unlink(path);
+  memset(a, 'F', 4096);
+  if (write(fd, a, 4096) != 4096) { perror("write"); return 2; }
+  f = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+  memset(f, 'X', 4096);
+  madvise(f, 4096, MADV_DONTNEED);
+  check("file-private", f, 'F');
+  return bad;
+}
+`;
+
+test('patch 0007: madvise(MADV_DONTNEED) zeroes private anonymous pages and reloads private file pages', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'dontneed', DONTNEED_C);
+  if (!bin) return;
+  const want = ['anon-private-advised', 'anon-private-before', 'anon-private-after', 'anon-shared', 'file-private']
+    .map((w) => `${w}: ok\n`).join('');
+  for (const args of [['-m', bin], [bin]]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });

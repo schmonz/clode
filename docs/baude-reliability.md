@@ -162,10 +162,29 @@ emulation difference in that cross-thread hand-off is the suspect: the atomics o
   Every completed run logs 1700-6700 `unsupported futex op 0x9` lines in about 20 ms at exit.
 - The crash runs logged none of those lines before dying. So op 9 is not shown to be involved in this class.
 
-Next steps for Task 4:
-- identify the list behind 0x82c0e1c (usockets `us_internal_socket_context_link_*`?) and its writers;
-- check Blink's `lock cmpxchg`/`xchg`/`xadd` paths for the data involved;
-- reproduce under `-j` with a Blink build that logs futex and atomics on that thread.
+**Cause (Task 4, measured): madvise(MADV_DONTNEED) was a no-op.** Blink a46517e's `SysMadvise` answers
+MADV_DONTNEED with 0 and changes nothing. On Linux the next read of a private anonymous page after MADV_DONTNEED sees
+zeros, and a private file page sees the file again; a shared page keeps its bytes. Under Blink the guest kept reading
+its old bytes, which fits the ASCII fault addresses: strings where zeroed list pointers were expected. Evidence, all
+with `doctor -j` (the command above):
+- Unpatched vs. a build that zeroes on MADV_DONTNEED, 2 lanes each, 4 lanes concurrent: **11/20 crashed** (9 SIGSEGV,
+  2 kind=invalid panics) vs. **0/16**.
+- One binary that logs every MADV_DONTNEED, with zeroing switched by an env var (the only difference), 2 lanes:
+  zeroing off **9/12 crashed** (8 SIGSEGV, 1 panic), zeroing on **0/12**. A crashing run logged 64 MADV_DONTNEED
+  calls (64 KiB to 320 KiB ranges in the guest heap, a few single pages); most covered pages holding nonzero bytes.
+- A guest fixture (`test/blink-build.test.cjs` "patch 0007") reads 0xab after DONTNEED on an anonymous private page
+  (want 0) and 'X' on a private file page (want the file's 'F'), under -m and in linear mode. Native Linux: all ok.
+
+Which guest allocator relies on the zeros was not identified (UNVERIFIED: mimalloc or JSC's libpas, both in Bun).
+
+**Fix: patch 0007 (`blink/patches/0007-madvise-dontneed.patch`).** Under -m, a touched private anonymous page is
+zeroed, and a file or shared page goes to the host's madvise(), whose host mapping carries the guest's flags.
+Untouched pages are left alone. In linear mode the host madvise() covers the range. Executable pages lose their JIT
+paths.
+
+**After:** 0/16 and 0/12 above, and 0 crashes of this class in the 48-layout soak (`soaks/p7a`, 1 to 3 experiment
+lanes beside it): `soak: N=48 ok=42 crash=0 hang=6 wrong=0`, all 6 hangs hang-no-output. Then 0 in the serial
+soak with 0007 and 0008 (`soaks/p8full`, N=100). For the final serial soak, see "Final soak".
 
 ## Class: bun-panic-connecting-socket
 
@@ -191,10 +210,14 @@ The spike saw it on x86-64, and on aarch64 Blink under qemu.
 
 There is no reproducer above about 10% yet. Use the baseline's 10/100, or `doctor -j` together with the segv class.
 
-**Suspected cause (UNVERIFIED).** The same as segv-raise-setjmp. A `us_connecting_socket_t` is the socket Bun holds
-while DNS resolves. The two classes come from the same command, at the same 4-6 s point, and both need network
+**Suspected cause (Task 3, UNVERIFIED).** The same as segv-raise-setjmp. A `us_connecting_socket_t` is the socket Bun
+holds while DNS resolves. The two classes come from the same command, at the same 4-6 s point, and both need network
 activity (see the controls above), in the same DNS → connect hand-off. Bun's own assert catches the corrupted
 structure first here, and a pointer dereference catches it first in the segv class.
+
+**Cause (Task 4, measured): the same as segv-raise-setjmp, the no-op MADV_DONTNEED.** In both `doctor -j` A/Bs of that
+section, this panic happened only without zeroing (2 of the 11 crashes, and 1 of the 9), never with it (0/16,
+0/12). **Fix: patch 0007**, one patch for both classes.
 
 ## Class: hang
 
@@ -276,6 +299,15 @@ There is no cheaper reproducer yet.
 
 The next measurement for Task 4: build Blink with FUTEX_WAIT_BITSET implemented (the same as FUTEX_WAIT, with an
 absolute deadline on the requested clock), then re-soak, to see whether this class and the futex burst go away.
+
+**Task 4.** This class did not appear once patch 0007 was in:
+- the 48-layout soak with 0007 only (`soaks/p7a`): 0 hang-after-output in 48 (the baseline had 18 in 100);
+- the serial soak with 0007 and 0008 (`soaks/p8full`, N=100): 0 hangs of any kind in 100.
+
+FUTEX_WAIT_BITSET was not implemented. With 0007 alone the class was gone, so there was no failure left to measure a
+futex change against. The exit-time burst of `unsupported futex op 0x9` lines still appears. The class is put down to
+the same stale-memory corruption as segv-raise-setjmp, since a guest whose lists hold stale bytes can loop. That link
+is UNVERIFIED; what is measured is the before and after.
 
 ## Class: sigill-jit (new)
 

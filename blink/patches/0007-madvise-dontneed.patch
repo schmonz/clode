@@ -1,0 +1,137 @@
+blink patch 0007: madvise(MADV_DONTNEED) discards pages, as Linux does
+
+Bug: Blink (a46517e) answers madvise(MADV_DONTNEED) with 0 and does nothing (syscall.c SysMadvise). On Linux the next
+read of a private anonymous page after MADV_DONTNEED sees zeros, a private file page sees the file again, and a
+shared page keeps its contents. Under Blink the guest reads its stale bytes instead. Claude Code 2.1.353 (Bun 1.5,
+linux-x64-musl) then follows list pointers that should be zero and crashes 4-6 s in. That is the "segv-raise-setjmp"
+class (Bun: "panic: Segmentation fault at address 0xC10", rip 0x82d8ce9) and the "bun-panic-connecting-socket"
+class ("panic: us_connecting_socket_t with kind=invalid", rc 134). Several of their fault addresses were ASCII.
+
+Fix: under -m (baude's mode), zero each touched private anonymous page and pass file or shared pages to the host's
+madvise(), whose host mapping has the guest's own flags. Untouched (reserved) pages are left alone. In linear mode,
+the host madvise() covers the range. Executable pages lose their JIT paths.
+
+Repro (baude-dev, an unpacked 2.1.353 at $C, fresh HOME $H):
+  env -i HOME=$H PATH=/usr/bin:/bin TERM=xterm USER=tester \
+    script -qec "blink -m -L $H/../blink.log -C / -j $C/claude doctor" /dev/null </dev/null
+
+Evidence (2026-12-20, 2 to 4 lanes running concurrently):
+- the repro: without this patch 11/20 crashed (9 rc 139 SIGSEGV, 2 rc 134 kind=invalid); with it 0/16.
+- the same binary, logging each DONTNEED, zeroing switched by an env var: off 9/12 crashed (8 SIGSEGV, 1 panic),
+  on 0/12. One crashing run logged 64 DONTNEED calls; most covered pages holding nonzero bytes.
+- a 48-layout `baude -p hello` soak with this patch: crash 0 (the baseline was 19/100).
+- guest fixture (test/blink-build.test.cjs "patch 0007"): anonymous private page reads 0xab after DONTNEED
+  without the patch (want 0) and the private file page reads 'X' (want the file's 'F'); with it all read right,
+  under -m and in linear mode.
+
+diff --git a/blink/machine.h b/blink/machine.h
+index e1d45ac..53229f2 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -582,6 +582,7 @@ void ResetRam(struct Machine *);
+ void SetReadAddr(struct Machine *, i64, u32);
+ void SetWriteAddr(struct Machine *, i64, u32);
+ int SyncVirtual(struct System *, i64, i64, int);
++int AdviseDontNeedVirtual(struct System *, i64, i64);
+ int ProtectVirtual(struct System *, i64, i64, int, bool);
+ bool IsFullyMapped(struct System *, i64, i64);
+ bool IsFullyUnmapped(struct System *, i64, i64);
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index 91dc459..f007bf5 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -1424,6 +1424,72 @@ MemoryDisappeared:
+   return enomem();
+ }
+ 
++// madvise(MADV_DONTNEED). Linux discards the pages: the next read of a private anonymous page sees zeros, of a
++// private file page the file's bytes again, and a shared page keeps its contents. A no-op leaves stale bytes where
++// the guest expects zeros, which corrupts it (clode's blink/patches/0007 has the evidence). Caller holds mmap_lock.
++int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
++  u8 *pp;
++  i64 end;
++  u64 pt, key;
++  long pagesize;
++  unsigned level;
++  bool code_changed;
++  if (virt & 4095)
++    return einval();
++  if (size <= 0)
++    return size ? einval() : 0;
++  size = ROUNDUP(size, 4096);
++  if (!IsValidAddrSize(virt, size))
++    return einval();
++  pagesize = FLAG_pagesize;
++  if (HasLinearMapping()) {
++    // linear mappings were made with the guest's own flags, so the host's
++    // madvise() has the right effect, on the whole host pages in the range
++    i64 a = ROUNDUP(virt, pagesize), b = ROUNDDOWN(virt + size, pagesize);
++    if (a < b && madvise(ToHost(a), b - a, MADV_DONTNEED))
++      return -1;
++    return 0;
++  }
++  code_changed = false;
++  for (end = virt + size; virt < end;) {
++    for (pt = s->cr3, level = 39;; level -= 9) {
++      pp = GetPageAddress(s, pt, level == 39) + ((virt >> level) & 511) * 8;
++      pt = LoadPte(pp);
++      if (!(pt & PAGE_V)) {
++        // nothing mapped at this level: skip what this entry would cover
++        virt = ROUNDDOWN(virt, (i64)1 << level) + ((i64)1 << level);
++        break;
++      }
++      if (level > 12)
++        continue;
++      key = pt & (PAGE_HOST | PAGE_MAP | PAGE_MUG | PAGE_RSRV);
++      if (key == PAGE_HOST) {
++        // private anonymous page that has been touched
++        memset(FindHostPage(pt), 0, 4096);
++      } else if (key == (PAGE_HOST | PAGE_MAP | PAGE_MUG) && pagesize == 4096) {
++        // file or shared page, backed by a host mmap() made with the
++        // guest's flags, so the host's madvise() has the right effect
++        unassert(!madvise(FindHostPage(pt), 4096, MADV_DONTNEED));
++      } else {
++        // untouched (PAGE_RSRV) pages still read as zeros or the file
++        key = 0;
++      }
++      if (key && !(pt & PAGE_XD)) {
++        code_changed = true;
++#ifdef HAVE_JIT
++        if (!IsJitDisabled(&s->jit))
++          ResetJitPage(&s->jit, virt);
++#endif
++      }
++      virt += 4096;
++      break;
++    }
++  }
++  if (code_changed)
++    InvalidateSystem(s, false, true);
++  return 0;
++}
++
+ int SyncVirtual(struct System *s, i64 virt, i64 size, int sysflags) {
+   int rc;
+   u8 *mi;
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 27f8a8f..84461a4 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -1160,8 +1160,16 @@ static int SysMadvise(struct Machine *m, i64 addr, u64 len, int advice) {
+     case MADV_RANDOM_LINUX:
+     case MADV_SEQUENTIAL_LINUX:
+     case MADV_WILLNEED_LINUX:
+-    case MADV_DONTNEED_LINUX:
+       return 0;
++    case MADV_DONTNEED_LINUX: {
++      int rc;
++      BEGIN_NO_PAGE_FAULTS;
++      LOCK(&m->system->mmap_lock);
++      rc = AdviseDontNeedVirtual(m->system, addr, len);
++      UNLOCK(&m->system->mmap_lock);
++      END_NO_PAGE_FAULTS;
++      return rc;
++    }
+     default:
+       return einval();
+   };
