@@ -6,10 +6,10 @@ Task 4 on) its fix and the soak numbers after the fix.
 
 The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64 and on linux-arm64.
 Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a signal, or no
-exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate on linux-x64. Its todo was removed
+exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64 and linux-arm64). Its todo was removed
 after Task 4's final serial soak gave 100/100 (fix round 1).
 
-## Status after Task 4 (linux-x64)
+## Status after Task 4 (linux-x64 and linux-arm64)
 
 The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 100/100 (see "Final soak"). It is also
 met on linux-arm64 with 0001-0012: 100/100 (see "linux-arm64").
@@ -65,8 +65,8 @@ soak runs from p8full on; sigill-jit had 3 in p8full and 0 since.
 - `baude-soak.sh` wraps every run in a small sh script that saves the run's output and blink.log. The class of a run is
   read from that saved output.
 - Experiments sometimes ran concurrently, in 2 to 4 lanes, each with its own HOME and cache. The concurrency is named
-  wherever it applies. Concurrency is not what triggers any of the classes below: 3 rounds of 2 simultaneous runs gave
-  5 ok and 1 hang.
+  wherever it applies. Concurrency is not what triggers any of the classes below: the serial soaks hit every class. (3 rounds of 2
+  simultaneous runs also gave 5 ok and 1 hang.)
 
 ## The earlier measurements (overlay spike, 2026-12-20)
 
@@ -178,7 +178,7 @@ So list pointers are being read out of memory that now holds strings: freed and 
 - it happens with `-j`;
 - it happens with `-C /` (no overlay), which is all of these runs.
 
-**It needs network activity.** With `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` added, `-p hello` gave 10/10 ok, then
+**It needs network activity.** (Superseded: the madvise cause measured later, patch 0007, explains these crashes.) With `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` added, `-p hello` gave 10/10 ok, then
 19/20 ok and 1 SIGSEGV. The class of that one was not captured: the scratch runner reused its output file. That makes
 29 ok of 30, at 13-14 s instead of 17. With `HTTPS_PROXY=http://127.0.0.1:9` (a closed port, so connects are refused)
 it still crashed: 10 runs gave 4 SIGSEGV, 2 hang and 4 ok. The SIGSEGV faultaddrs were 0xC10, 0x74656C6500000039,
@@ -447,7 +447,7 @@ user's call.
   were cleared, with direct jumps into blocks just retired. Threads that enter it are new, so 0009 doesn't hold
   those blocks back, and the waiting jumps get written into retired blocks that are being reused.
 - That window is hit all the time: a build that logs a pagegen change during it (small JIT, `res/sml`) logged it in
-  48/48 runs, 6-16 times each, including the 4 that failed. A crash also needs a retired block to be reused before
+  48/48 runs, 5-25 times each, including the 4 that failed. A crash also needs a retired block to be reused before
   the thread leaves; which jump a crashing thread took is UNVERIFIED.
 - No guest fixture: 4 and 8 threads running chained generated code over an exhausted JIT passed with and without the
   fix, at both JIT sizes.
@@ -610,7 +610,7 @@ hosts. As on x64, the gate test prints only pass or fail, not the ok count; the 
   - 0011: `-m minsd-x64-static plain: exited null (signal SIGSEGV) ... minsd 0x7f8f7(%rip),%xmm0`
   - 0012: `addcf-x64-static: exited 1 ... loop32: 100000 of 100000 wrong ... add32: 7142 of 100000 wrong`
 
-So the two new tests pin their bugs on arm64. On x64 they cannot fail, because the code paths are aarch64-only. The
+So the two new tests pin their bugs on arm64. On x64 they cannot fail, because the 0011 path is aarch64-only and the 0012 path is `!X86_INTRINSICS` (any non-x86 host). The
 renameat2 strace test passed on its first arm64 run.
 
 ### Self-spawn on native aarch64 (plan step 4)
@@ -627,9 +627,12 @@ Setup: `CLAUDE_CODE_PROCESS_WRAPPER=<a #!/bin/sh wrapper that logs "$0 $*" and u
 
 The spike's prediction, "Expected: the wrapper runs natively", held (uname -m printed aarch64), but the daemon did not
 come up. Reading: upstream hands the wrapper the cached x86-64 payload path, and the wrapper runs natively, so on a
-non-x64 host the payload cannot be exec'd directly. Two design carries, for plans 2b and 3:
+non-x64 host the payload cannot be exec'd directly. Two design notes, for plans 2b and 3:
 
-1. clode's wrapper mode has to route a cached-payload argv back through baude/Blink on non-x64 hosts.
+1. clode's wrapper mode is designed to do this routing already: `wrapperTarget` (libexec/clode-launcher.cjs) maps
+   `<cache>/clode/baude/<sha>/claude` back to the baude holding that sha, whatever the host arch. The measurement above
+   used a raw logging wrapper, not clode, so it shows only that upstream hands the wrapper the cached payload path.
+   Self-spawn through clode as `CLAUDE_CODE_PROCESS_WRAPPER` is UNVERIFIED on both arches (arm64 with 0001-0012, x64).
 2. Guest spawns of host tools hit Blink's "can't emulate". What happens after that is UNVERIFIED.
 
 ## x64 re-soak with 0001-0012 (Task 5)

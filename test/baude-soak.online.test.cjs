@@ -79,6 +79,7 @@ test('baude-soak-p-hello', async (t) => {
     { encoding: 'utf8', cwd: proj, env: claudeEnv(dir), timeout: n * 120000, killSignal: 'SIGKILL' });
     const m = /soak: N=(\d+) ok=(\d+) crash=(\d+) hang=(\d+) wrong=(\d+)/.exec(r.stdout);
     assert.ok(m, `baude-soak.sh printed no summary (exit ${r.status}, signal ${r.signal}): ${r.stdout}${r.stderr}`);
+    t.diagnostic(m[0]);
     const rows = fs.readFileSync(tsv, 'utf8');
     assert.strictEqual(Number(m[1]), n, `the soak ran ${m[1]} of ${n}:\n${breakdown(rows, runs)}`);
     const need = Math.ceil(0.99 * n);
