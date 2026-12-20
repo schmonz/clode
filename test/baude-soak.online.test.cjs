@@ -5,6 +5,7 @@
 // least ceil(0.99 * N) runs must get it. The runs share one temp HOME and unpack cache, as one user's would, so only
 // the first run unpacks. A hung run's whole tree is SIGKILLed by the harness (SIGTERM does not stop a hung Claude
 // under Blink), and the harness itself is SIGKILLed if it overruns N runs' worth of time.
+// Each run gets a different PAD length, so the soak covers 48 stack layouts (see RUNNER).
 // It is marked todo until plan 2a Task 4's Blink fixes land: the baseline (docs/baude-reliability.md) is far below
 // the gate. Online and Linux x64 only, like test/blink-claude.online.test.cjs.
 const test = require('node:test');
@@ -16,6 +17,47 @@ const { spawnSync } = require('node:child_process');
 const { REPO, why, baudeFile, claudeEnv } = require('./baude-online.cjs');
 
 const SOAK = path.join(REPO, 'scripts', 'baude-soak.sh');
+const LAYOUTS = 48;
+
+// Whether a run hangs at startup is decided by the exact bytes of its environment and paths (docs/baude-reliability.md,
+// hang-no-output: PAD lengths 11..26 hung 16/16 in one directory, the lengths around them did not). One fixed
+// process.env would test one stack layout only: 100/100 hangs or none of that class. So each run gets
+// PAD=<((run-1) mod 48) zeros>, three 16-byte alignment classes, as the doc's baseline did. The wrapper keeps each run's
+// output (to tell a hang that printed nothing from one that hung after its answer), then prints it for the harness and
+// exits with baude's status. It is baude's parent, so the harness's kill of a hung run's tree reaches baude.
+const RUNNER = `#!/bin/sh
+d=$1; shift
+i=$(( $(cat "$d/ctr" 2>/dev/null || echo 0) + 1 )); echo "$i" >"$d/ctr"
+k=$(( (i - 1) % ${LAYOUTS} )); PAD=$(printf "%0\${k}d" 0); [ "$k" = 0 ] && PAD=
+export PAD
+echo "$k" >"$d/runs/$i.pad"
+"$@" >"$d/runs/$i.out" 2>&1
+rc=$?
+cat "$d/runs/$i.out"
+exit $rc
+`;
+
+// One line per class, from the harness's TSV rows and each run's kept output.
+function breakdown(rows, runs) {
+  const count = {};
+  const lines = [];
+  for (const line of rows.split('\n').filter(Boolean)) {
+    const [run, result, rc] = line.split('\t');
+    const read = (ext) => { try { return fs.readFileSync(path.join(runs, `${run}.${ext}`), 'utf8'); } catch { return ''; } };
+    const out = read('out');
+    let cls = result;
+    if (result === 'hang') cls = /Not logged in/.test(out) ? 'hang-after-output' : 'hang-no-output';
+    else if (result === 'crash') {
+      cls = /kind=invalid/.test(out) ? 'crash-panic-connecting-socket'
+        : /Segmentation fault/.test(out) ? 'crash-segv'
+          : `crash-rc${rc}`;
+    }
+    count[cls] = (count[cls] || 0) + 1;
+    lines.push(`${line}\tpad=${read('pad').trim()}\t${cls}`);
+  }
+  const summary = Object.entries(count).sort().map(([k, v]) => `${k}=${v}`).join(' ');
+  return `${summary}\nrun result rc seconds pad class\n${lines.join('\n')}`;
+}
 
 test('baude-soak-p-hello', { todo: 'plan 2a Task 4' }, async (t) => {
   const skip = why();
@@ -26,16 +68,22 @@ test('baude-soak-p-hello', { todo: 'plan 2a Task 4' }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-soak-'));
   try {
     const proj = path.join(dir, 'proj');
+    const runs = path.join(dir, 'runs');
     fs.mkdirSync(proj);
+    fs.mkdirSync(runs);
+    const runner = path.join(dir, 'run-padded.sh');
+    fs.writeFileSync(runner, RUNNER);
     const tsv = path.join(dir, 'soak.tsv');
     const r = spawnSync('/bin/sh', [SOAK, '-n', String(n), '-t', '90', '-e', '1', '-m', 'Not logged in', '-o', tsv,
-      '--', baude, '-p', 'hello'],
+      '--', '/bin/sh', runner, dir, baude, '-p', 'hello'],
     { encoding: 'utf8', cwd: proj, env: claudeEnv(dir), timeout: n * 120000, killSignal: 'SIGKILL' });
     const m = /soak: N=(\d+) ok=(\d+) crash=(\d+) hang=(\d+) wrong=(\d+)/.exec(r.stdout);
     assert.ok(m, `baude-soak.sh printed no summary (exit ${r.status}, signal ${r.signal}): ${r.stdout}${r.stderr}`);
     const rows = fs.readFileSync(tsv, 'utf8');
-    assert.strictEqual(Number(m[1]), n, `the soak ran ${m[1]} of ${n}:\n${rows}`);
+    assert.strictEqual(Number(m[1]), n, `the soak ran ${m[1]} of ${n}:\n${breakdown(rows, runs)}`);
     const need = Math.ceil(0.99 * n);
-    assert.ok(Number(m[2]) >= need, `${m[0]}: ${m[2]} ok, the gate needs ${need}.\nrun result rc seconds\n${rows}`);
+    assert.ok(Number(m[2]) >= need, `${m[0]}: ${m[2]} ok, the gate needs ${need}. Runs sweep ${LAYOUTS} env layouts `
+      + `(PAD); a hang-no-output that repeats at the same pad is the layout-decided hang, not a new regression.\n`
+      + breakdown(rows, runs));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
