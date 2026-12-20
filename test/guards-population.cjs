@@ -1154,6 +1154,9 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   { file: 'libexec/upstream-format.cjs',
     because: 'runtime classifier: tells JS-era from machine-code upstream by its container sections for the launcher, '
       + 'and throws on a binary it cannot place; it stops no build and ships nothing' },
+  { file: 'libexec/machine-code-policy.cjs',
+    because: 'runtime routing table (upstream, compat or baude) plus the launcher floor message; it decides how the '
+      + 'launcher runs upstream on this host and gates no build' },
 ];
 
 function isRecordedProductionGateExclusion(rel) {

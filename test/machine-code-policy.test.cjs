@@ -1,0 +1,102 @@
+'use strict';
+// forced-win32: spawn-injected: pure policy; isMusl and darwinMajor are injected, baudePin reads through a reader or the repo file
+// libexec/machine-code-policy.cjs: the restated routing rule, the launcher floor, the baude pin.
+const test = require('node:test');
+const assert = require('node:assert');
+const { routeMachineCode, LAUNCHER_FLOOR, checkLauncherFloor, baudePin, baudeRefusal } = require('../libexec/machine-code-policy.cjs');
+
+const ALL = ['linux-x64', 'linux-x64-musl', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'win32-arm64'];
+
+const rows = [
+  ['linux', 'x64', { isMusl: false }, 'upstream', 'linux-x64'],
+  ['linux', 'x64', { isMusl: true }, 'upstream', 'linux-x64-musl'],
+  ['linux', 'arm64', { isMusl: false }, 'upstream', 'linux-arm64'],
+  ['linux', 'arm64', { isMusl: true }, 'upstream', 'linux-arm64-musl'],
+  ['darwin', 'arm64', { darwinMajor: 22 }, 'upstream', 'darwin-arm64'],
+  ['darwin', 'x64', { darwinMajor: 25 }, 'upstream', 'darwin-x64'],
+  ['darwin', 'x64', { darwinMajor: 21 }, 'compat', 'darwin-x64'],
+  ['darwin', 'arm64', { darwinMajor: 13 }, 'compat', 'darwin-arm64'],
+  ['win32', 'x64', {}, 'upstream', 'win32-x64'],
+  ['win32', 'arm64', {}, 'upstream', 'win32-arm64'],
+];
+for (const [platform, arch, opts, route, provider] of rows) {
+  test(`route: ${platform}-${arch} ${JSON.stringify(opts)} -> ${route} ${provider}`, () => {
+    assert.deepStrictEqual(routeMachineCode(platform, arch, ALL, opts), { route, provider });
+  });
+}
+
+for (const [platform, arch] of [['netbsd', 'amd64'], ['netbsd', 'arm64'], ['freebsd', 'x64'], ['freebsd', 'arm64'],
+  ['openbsd', 'x64'], ['openbsd', 'arm64'], ['linux', 'riscv64']]) {
+  test(`route: ${platform}-${arch} -> baude linux-x64-musl, logged`, () => {
+    const lines = [];
+    assert.deepStrictEqual(routeMachineCode(platform, arch, ALL, { log: (l) => lines.push(l) }),
+      { route: 'baude', provider: 'linux-x64-musl' });
+    assert.strictEqual(lines.length, 1);
+    assert.match(lines[0], /baude/);
+    assert.ok(lines[0].includes(`${platform}-${arch}`), lines[0]);
+  });
+}
+
+test('route: a baude route without linux-x64-musl available throws, naming the provider', () => {
+  assert.throws(() => routeMachineCode('freebsd', 'x64', ['linux-x64', 'darwin-arm64']), /linux-x64-musl/);
+});
+
+test('launcher floor is 2.1.208; below it refuses naming it, at and above is null', () => {
+  assert.strictEqual(LAUNCHER_FLOOR, '2.1.208');
+  assert.match(checkLauncherFloor('2.1.207'), /2\.1\.208/);
+  assert.strictEqual(checkLauncherFloor('2.1.208'), null);
+  assert.strictEqual(checkLauncherFloor('2.1.353'), null);
+});
+
+test('baudePin: the claude-code line, not a comment that mentions one; absent is null', () => {
+  assert.strictEqual(baudePin('/r', () => '# was: claude-code 2.1.1\nclaude-code 2.1.353\n'), '2.1.353');
+  assert.strictEqual(baudePin('/r', () => { throw new Error('ENOENT'); }), null);
+  assert.strictEqual(baudePin('/r', () => '# nothing\n'), null);
+});
+
+test('baudePin: this tree pins 2.1.353', () => {
+  assert.strictEqual(baudePin(), '2.1.353');
+});
+
+test('route: CLODE_FORCE_ROUTE=baude sends a host upstream builds for to baude, logged; read from opts.env', () => {
+  for (const [platform, arch] of [['linux', 'x64'], ['darwin', 'arm64'], ['win32', 'x64']]) {
+    const lines = [];
+    assert.deepStrictEqual(routeMachineCode(platform, arch, ALL,
+      { env: { CLODE_FORCE_ROUTE: 'baude' }, isMusl: false, darwinMajor: 25, log: (l) => lines.push(l) }),
+    { route: 'baude', provider: 'linux-x64-musl' });
+    assert.match(lines[0], /CLODE_FORCE_ROUTE=baude/);
+  }
+  assert.deepStrictEqual(routeMachineCode('linux', 'x64', ALL, { env: {}, isMusl: false }),
+    { route: 'upstream', provider: 'linux-x64' });
+});
+
+test('route: CLODE_FORCE_ROUTE=baude still needs linux-x64-musl in the manifest; another value is refused', () => {
+  assert.throws(() => routeMachineCode('linux', 'x64', ['linux-x64'], { env: { CLODE_FORCE_ROUTE: 'baude' } }),
+    /linux-x64-musl/);
+  assert.throws(() => routeMachineCode('linux', 'x64', ALL, { env: { CLODE_FORCE_ROUTE: 'compat' } }),
+    /CLODE_FORCE_ROUTE=compat/);
+});
+
+test('baudeRefusal (R13): the baude route is opt-in; the refusal names both blockers and ends with the opt-in', () => {
+  const msg = baudeRefusal({});
+  assert.match(msg, /^clode: /);
+  assert.match(msg, /Blink's overlay makes Claude's config, sessions and updates diverge into the baude unpack cache/);
+  assert.match(msg, /Claude's self-spawn \(its background daemon, respawn\) is broken under Blink/);
+  assert.match(msg, /To run it anyway, set CLODE_FORCE_ROUTE=baude$/);
+  assert.strictEqual(baudeRefusal({ CLODE_FORCE_ROUTE: 'baude' }), null);
+  // The verdict stays pure: a host upstream does not build for still routes to baude; the launcher does the gating.
+  assert.strictEqual(routeMachineCode('freebsd', 'x64', ALL, { env: {} }).route, 'baude');
+});
+
+test('route: a Darwin major that does not read as a number is refused by name, not routed to compat', () => {
+  for (const major of [NaN, undefined, 22.5]) {
+    assert.throws(() => routeMachineCode('darwin', 'x64', ALL, { darwinMajor: major }),
+      /clode: cannot tell which macOS this is .*darwin-x64/, String(major));
+  }
+  // Control: a readable one still routes.
+  assert.strictEqual(routeMachineCode('darwin', 'x64', ALL, { darwinMajor: 21 }).route, 'compat');
+});
+
+test('baudePin: CRLF line endings read the same (the parser is upstream-pin.cjs\'s)', () => {
+  assert.strictEqual(baudePin('/r', () => '# c\r\nclaude-code 2.1.353\r\n'), '2.1.353');
+});

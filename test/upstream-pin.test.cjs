@@ -18,3 +18,7 @@ test('upstreamPin: no file or no line is null, never a guess', () => {
 test('upstreamPin: this tree is pinned', () => {
   assert.match(upstreamPin(), /^\d+\.\d+\.\d+$/);
 });
+
+test('upstreamPin: a pin file with CRLF line endings reads the same', () => {
+  assert.strictEqual(upstreamPin('/r', () => '# c\r\nclaude-code 2.1.332\r\n'), '2.1.332');
+});

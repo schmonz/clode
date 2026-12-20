@@ -1,0 +1,9 @@
+# The upstream Claude Code version baude is built from: machine-code upstream (>= 2.1.339), its
+# linux-x64-musl binary. This is a SEPARATE pin from UPSTREAM_PIN, which stays on the JS-era
+# line the tjs/quaude path carves. The doctrine UPSTREAM_PIN documents applies here unchanged
+# (the pin is only what CI installs, builds and tests; users follow upstream's own channel; never
+# pin older just to keep CI quiet), so read it there rather than twice. Read by
+# libexec/machine-code-policy.cjs baudePin().
+#
+# Bump or drop the pin by editing the version below -- one line, one file.
+claude-code 2.1.353
