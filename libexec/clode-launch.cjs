@@ -94,7 +94,8 @@ const BLOBULATE_PARTIAL = (host) => new RegExp(`^.+\\.tmp\\.(?:${host}\\.)?(\\d+
 
 // THE BAUDE INPUT IS linux-x64-musl ONLY (a Global Constraint): baude carries the musl loader, and Blink runs claude
 // against it. On a glibc Linux host versions/ holds upstream's linux-x64 build (fetched by clode, or by upstream's
-// own updater), and blobulating that one "works" only because the guest finds the host's glibc through the overlay.
+// own updater). Blobulating that one would hand a glibc program baude's musl loader (patch 0005 points the cached
+// claude's PT_INTERP at it): what that does is UNVERIFIED, and never intended.
 // Told apart by PT_INTERP, MEASURED 2026-12-19 on 2.1.353 (first 64 KiB of each build, read by elfFacts and by
 // readelf -l): linux-x64 -> /lib64/ld-linux-x86-64.so.2, linux-x64-musl -> /lib/ld-musl-x86_64.so.1.
 // null when `file` is the musl build, else the refusal, naming what was found.
@@ -180,14 +181,15 @@ function launchEnv(env, { self, platform, updateMode }) {
 
 // Who updates: 'B' upstream's own updater writes versions/ (clode selects, prepares, prunes); 'A' upstream's updater
 // is off (DISABLE_UPDATES=1) and `clode update` fetches into versions/ and prepares instead.
-// The baude route is A. MEASURED 2026-12-19 (task 8; Linux x64 dev container, CLODE_FORCE_ROUTE=baude, 2.1.352
-// seeded, `claude update` through clode): upstream under Blink picked linux-x64-musl and reported "Successfully
-// updated from 2.1.352 to version 2.1.353", but the host's versions/ never got it. Blink's `-C <root>:` overlay
-// answers mkdir -p of a directory that already exists on the host by creating a copy in the overlay root, and every
-// later create under it lands there too, so the new version (and ~/.claude.json) went to
-// ${XDG_CACHE_HOME}/clode/baude/<sha256>/root/... where clode cannot see it. Later `claude update` runs downloaded
-// nothing (eth0 rx delta 31354 bytes): the guest's view already had 2.1.353, in the overlay, so the host never sees
-// it. Hence A until the overlay is fixed.
+// The baude route is A: what upstream's updater writes is upstream's own bytes, which this host cannot run as they
+// are. A baude version runs only once clode has prepared it (blobulated it, so baude's unpacker can give the cached
+// claude a PT_INTERP naming the cached musl loader); upstream's claude names /lib/ld-musl-x86_64.so.1. MEASURED
+// 2026-12-20 (plan 2a spike B: no overlay, `-C /`, PT_INTERP edited, run as the cache's claude): `update` from
+// 2.1.352 reported "Successfully updated from 2.1.352 to version 2.1.353" and wrote the host's
+// ~/.local/share/claude/versions/2.1.353 with the manifest's sha256, i.e. stock bytes, unprepared.
+// History: under plan 1's `-C <root>:` overlay (MEASURED 2026-12-19, task 8) the update never reached the host at all;
+// Blink's overlay sent it into ${XDG_CACHE_HOME}/clode/baude/<sha256>/root/. baude has had no overlay since plan 2a
+// task 2.
 function updateModeFor(route) {
   return route === 'baude' ? 'A' : 'B';
 }

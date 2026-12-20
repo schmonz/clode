@@ -1,10 +1,9 @@
 'use strict';
-// Update mode A on the baude route (baude core, task 8). MEASURED 2026-12-19 in the Linux x64 dev container with
-// CLODE_FORCE_ROUTE=baude: upstream's own `claude update` under Blink reports success, but the new version lands in
-// Blink's overlay root inside the baude unpack cache, never in the host's versions/ (libexec/clode-launch.cjs
-// updateModeFor has the detail). So on that route clode starts Claude Code with DISABLE_UPDATES=1, and `clode update`
-// fetches into clode's baude-inputs/ (never upstream's versions/: clode-launch.cjs inputsDir) through the launcher's
-// own fetch and prepares (blobulates) the result.
+// Update mode A on the baude route (baude core, task 8). Upstream's own `claude update` under Blink writes
+// upstream's stock bytes, which run under baude only once clode has prepared them (libexec/clode-launch.cjs
+// updateModeFor has the measurements, with plan 1's overlay and without it). So on that route clode starts Claude
+// Code with DISABLE_UPDATES=1, and `clode update` fetches into clode's baude-inputs/ (never upstream's versions/:
+// clode-launch.cjs inputsDir) through the launcher's own fetch and prepares (blobulates) the result.
 // Every test runs under a temp HOME, with a file:// release tree and a stand-in upstream: a shell script that prints
 // its argv and DISABLE_UPDATES. The entry injects the route, the format detector and the blobulator, the way
 // test/clode-launcher.test.cjs does.

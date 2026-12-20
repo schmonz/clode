@@ -80,7 +80,8 @@ test('route: CLODE_FORCE_ROUTE=baude still needs linux-x64-musl in the manifest;
 test('baudeRefusal (R13): the baude route is opt-in; the refusal names both blockers and ends with the opt-in', () => {
   const msg = baudeRefusal({});
   assert.match(msg, /^clode: /);
-  assert.match(msg, /Blink's overlay makes Claude's config, sessions and updates diverge into the baude unpack cache/);
+  assert.doesNotMatch(msg, /overlay/, 'the overlay is gone (plan 2a task 2); the refusal no longer names it');
+  assert.match(msg, /Blink does not run Claude reliably yet \(about half of measured runs crash or hang\)/);
   assert.match(msg, /Claude's self-spawn \(its background daemon, respawn\) is broken under Blink/);
   assert.match(msg, /To run it anyway, set CLODE_FORCE_ROUTE=baude$/);
   assert.strictEqual(baudeRefusal({ CLODE_FORCE_ROUTE: 'baude' }), null);

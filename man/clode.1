@@ -107,17 +107,14 @@ refuses to run it unless
 .Ev CLODE_FORCE_ROUTE Ns = Ns Cm baude
 is set.
 Two things are known broken under it.
-Blink's overlay makes Claude Code's config, sessions and updates diverge into
-the baude unpack cache
-.Pf ( Pa ${XDG_CACHE_HOME:-~/.cache}/clode/baude )
-instead of your home directory, and pruning an old payload deletes what went
-there.
+Blink does not run Claude Code reliably yet: about half of measured runs
+crash or hang.
 And Claude Code's self-spawns (its background service, respawn) fail under
 Blink, wrapper or no wrapper.
 .Pp
-Under baude, Claude Code's own updater cannot place a new version where
+Under baude, a version Claude Code's own updater fetches cannot run until
 .Nm
-can see it, so there
+has prepared it, so there
 .Nm
 starts Claude Code with
 .Ev DISABLE_UPDATES Ns = Ns Cm 1

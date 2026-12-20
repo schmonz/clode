@@ -64,18 +64,20 @@ function baudeRoute(available, log, why) {
   return { route: 'baude', provider: BAUDE_PROVIDER };
 }
 
-// THE BAUDE ROUTE IS OPT-IN until plan 2 clears its two blockers (ruling R13), both measured in baude core task 8:
-//   - Blink's `-C <root>:` overlay answers mkdir -p of a directory that already exists on the host with a copy in the
-//     overlay root, and later writes under it land there, so Claude's config (~/.claude.json), sessions and updates
-//     go into the unpack cache instead of the user's home;
-//   - Claude's self-spawn (`claude daemon`, respawn) through the process wrapper fails under Blink.
+// THE BAUDE ROUTE IS OPT-IN until plan 2 clears its blockers (ruling R13):
+//   - Blink does not run Claude reliably yet. MEASURED 2026-12-20 (2.1.353 linux-x64-musl, `claude -p hello` with no
+//     login, Linux x64): about half the runs crash (SIGSEGV/abort) or hang, with Blink's overlay or without it
+//     (overlay 12 ok of 24; no overlay, PT_INTERP edited, 8 ok of 13). Plan 2a's soak gate is 99 of 100.
+//   - Claude's self-spawn (`claude daemon`, respawn) through the process wrapper fails under Blink (baude core task 8;
+//     2026-12-20: the daemon starts, then dies about 10 s later of the same SIGSEGV).
+// (Plan 1's other blocker, Blink's `-C <root>:` overlay diverting Claude's state into the unpack cache, is gone: baude
+// runs with no overlay, `-C /`, since plan 2a task 2.)
 // routeMachineCode stays the pure verdict ("this host takes baude"); the launcher asks this at launch, where the route
 // is acted on, and refuses unless CLODE_FORCE_ROUTE=baude. null when the route may run, else the refusal.
 function baudeRefusal(env = process.env) {
   if (env.CLODE_FORCE_ROUTE === 'baude') return null;
   return 'clode: this machine runs Claude Code under baude (Blink), which is not ready for real work yet: '
-    + "Blink's overlay makes Claude's config, sessions and updates diverge into the baude unpack cache "
-    + "(${XDG_CACHE_HOME:-~/.cache}/clode/baude) instead of your home directory, and Claude's self-spawn "
+    + 'Blink does not run Claude reliably yet (about half of measured runs crash or hang), and Claude\'s self-spawn '
     + '(its background daemon, respawn) is broken under Blink. To run it anyway, set CLODE_FORCE_ROUTE=baude';
 }
 

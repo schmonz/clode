@@ -238,7 +238,7 @@ test('baudeUnpackDir: XDG_CACHE_HOME if absolute, else $HOME/.cache; none withou
 function procs(paths, payloads = []) { return { runs: (p) => paths.includes(p), payloads: new Set(payloads) }; }
 
 // Real (tiny) baudes for `versions`, each with its own payload, so each has its own sha256; and in the unpack cache a
-// <sha256>/ for each (holding a file, as a real one holds claude and the overlay root) plus whatever `extra` names.
+// <sha256>/ for each (holding a file, as a real one holds claude and lib/) plus whatever `extra` names.
 async function unpackScene(versions, extra = []) {
   const d = tmp();
   for (const n of versions) mk(d, n);

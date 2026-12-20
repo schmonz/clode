@@ -462,7 +462,7 @@ test('run with an empty versions/ fetches first, then launches the fetched versi
 });
 
 // ------------------------------------------- the baude route is opt-in (R13) ----
-const BLOCKERS = [/Blink's overlay makes Claude's config, sessions and updates diverge into the baude unpack cache/,
+const BLOCKERS = [/Blink does not run Claude reliably yet \(about half of measured runs crash or hang\)/,
   /Claude's self-spawn \(its background daemon, respawn\) is broken under Blink/, /set CLODE_FORCE_ROUTE=baude$/m];
 
 test('baude-opt-in: without CLODE_FORCE_ROUTE=baude the baude route refuses, naming both blockers; with it, it runs',
