@@ -256,6 +256,20 @@ function discoverTestFiles(dir) {
 // convention for `skip` reasons, which this mirrors).
 const GUARD_EXCLUSIONS = [
   {
+    file: 'blink-build.test.cjs',
+    because: 'behavioural tests of a Blink this test builds (or BLINK_BUILT names) running guests it assembles or '
+      + 'compiles itself: READS_ARTIFACT fires on reading back OUTDIR/make.log, the log of that same build, and '
+      + '/proc/sys/vm/max_map_count, to size a guest; the regular expressions check the compiler warning patch 0001 '
+      + 'turns an error into. It searches the repo for no class of finding.',
+  },
+  {
+    file: 'build-blink-script.test.cjs',
+    because: 'behavioural tests of scripts/build-blink.sh and scripts/fetch-musl-loader.sh over a PIN, archives and '
+      + 'a fake curl the test writes itself: READS_ARTIFACT fires on the online case reading blink/PIN to run each '
+      + 'real fallback source alone, and on reading back the loader the script wrote; the regular expressions check '
+      + 'the scripts\' own messages. It searches the repo for no class of finding.',
+  },
+  {
     file: 'pin-refresh.test.cjs',
     because: 'unit tests of scripts/pin-refresh.cjs\'s three refreshers over mkdtemp pin files with the network stubbed: '
       + 'READS_ARTIFACT fires on copying scripts/cosmocc-pin.cjs as the INPUT the cosmocc refresher rewrites, and the '

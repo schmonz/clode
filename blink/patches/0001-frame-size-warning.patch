@@ -1,0 +1,13 @@
+diff --git a/blink/builtin.h b/blink/builtin.h
+index 70cf32f..b2a3f38 100644
+--- a/blink/builtin.h
++++ b/blink/builtin.h
+@@ -304,7 +304,7 @@
+ #pragma GCC diagnostic error "-Wtrampolines"
+ #if __GNUC__ >= 6
+ #pragma GCC diagnostic error "-Wnonnull-compare"
+-#pragma GCC diagnostic error "-Wframe-larger-than=16384"
++#pragma GCC diagnostic warning "-Wframe-larger-than=16384"
+ #if __GNUC__ >= 9
+ #pragma GCC diagnostic error "-Walloca-larger-than=1024"
+ #pragma GCC diagnostic error "-Wvla-larger-than=1024"

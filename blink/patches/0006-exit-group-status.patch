@@ -1,0 +1,89 @@
+diff --git a/blink/machine.h b/blink/machine.h
+index b5628e2..e1d45ac 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -508,6 +508,7 @@ void FreeMachine(struct Machine *);
+ void InvalidateSystem(struct System *, bool, bool);
+ void RemoveOtherThreads(struct System *);
+ void KillOtherThreads(struct System *);
++void KillOtherThreadsForExit(struct System *, int);
+ void ResetCpu(struct Machine *);
+ void ResetTlb(struct Machine *);
+ void CollectGarbage(struct Machine *, size_t);
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index 8c23bef..91dc459 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -319,7 +319,11 @@ bool IsOrphan(struct Machine *m) {
+   return res;
+ }
+ 
+-void KillOtherThreads(struct System *s) {
++// exitrc >= 0: the caller is exit_group(exitrc). A thread that has not stopped by the deadline is not
++// SIGKILLed then (a SIGKILL to one thread kills the whole process, which the parent sees as status 137, as
++// if the guest had been killed): the process exits with the guest's own status instead, which is what
++// exit_group means anyway. exitrc < 0: the old behavior, for every other caller.
++static void KillOtherThreadsImpl(struct System *s, int exitrc) {
+ #ifdef HAVE_THREADS
+   int r;
+   struct Dll *e;
+@@ -349,6 +353,10 @@ StartOver:
+           // thread hasn't been created yet; it'll see m->killed
+         } else if (CompareTime(GetTime(), giveup) < 0) {
+           pthread_kill(m->thread, SIGSYS);
++        } else if (exitrc >= 0) {
++          LOGF("exit_group(%d): tid %d still running after %d ms; exiting", exitrc, m->tid,
++               kKillTimeoutMs);
++          _Exit(exitrc);
+         } else {
+           LOGF("kill9'd thread after %d ms", kKillTimeoutMs);
+           pthread_kill(m->thread, SIGKILL);
+@@ -366,6 +374,14 @@ StartOver:
+ #endif
+ }
+ 
++void KillOtherThreads(struct System *s) {
++  KillOtherThreadsImpl(s, -1);
++}
++
++void KillOtherThreadsForExit(struct System *s, int rc) {
++  KillOtherThreadsImpl(s, rc);
++}
++
+ void RemoveOtherThreads(struct System *s) {
+ #ifdef HAVE_THREADS
+   struct Dll *e, *g;
+diff --git a/blink/syscall.c b/blink/syscall.c
+index a2dd22a..ad0fba0 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -271,6 +271,15 @@ bool CheckInterrupt(struct Machine *m, bool restartable) {
+   bool res, restart;
+   int sig, delivered;
+   // an actual i/o call just received EINTR from the kernel
++  if (atomic_load_explicit(&m->killed, memory_order_acquire)) {
++    // exit_group or execve is ending this thread (KillOtherThreads): the EINTR is its SIGSYS. Restarting the
++    // call would block again (a read of an idle pipe, epoll_wait, pause) and hold the exit up until the kill
++    // deadline. Return EINTR instead; the thread exits at its next instruction (CheckForSignals).
++    errno = EINTR;
++    Put64(m->ax, -EINTR_LINUX);  // what the guest would see, were it to run on (it does not: see above)
++    m->interrupted = true;
++    return true;
++  }
+ HandleSomeMoreInterrupts:
+   // determine if there's any signals pending for our guest
+   Put64(m->ax, -EINTR_LINUX);
+@@ -369,7 +378,12 @@ _Noreturn void SysExitGroup(struct Machine *m, int rc) {
+     _Exit(rc);
+   } else {
+     THR_LOGF("calling exit(%d)", rc);
+-    KillOtherThreads(m->system);
++    // Under the debugger (trapexit) the exit is trapped, not taken, so only a real exit may end the process early.
++    if (m->system->trapexit) {
++      KillOtherThreads(m->system);
++    } else {
++      KillOtherThreadsForExit(m->system, rc & 255);
++    }
+ #ifdef HAVE_JIT
+     DisableJit(&m->system->jit);  // unmapping exec pages is slow
+ #endif

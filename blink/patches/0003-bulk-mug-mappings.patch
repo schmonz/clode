@@ -1,0 +1,36 @@
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index 29e29d1..8c23bef 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -1012,7 +1012,18 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+     AddFileMapViaMap(s, virt, size, fd, offset);
+   }
+ 
+-  // add pml4t entries ensuring intermediary tables exist
++  // SPIKE: back large mug mappings with ONE host mmap instead of one per page
++  // (per-page maps exhaust vm.max_map_count on 300MB+ binaries).
++  u8 *bulk = 0;
++  long bulkskew = 0;
++  i64 bulkstart = virt;
++  if ((flags & PAGE_MAP) && (flags & PAGE_MUG) && size >= 1048576) {
++    bulkskew = fd != -1 ? offset - ROUNDDOWN(offset, pagesize) : 0;
++    bulk = (u8 *)AllocateBig(size + bulkskew, sysprot,
++                             (shared ? MAP_SHARED : MAP_PRIVATE) |
++                                 (fd == -1 ? MAP_ANONYMOUS_ : 0),
++                             fd, fd != -1 ? ROUNDDOWN(offset, pagesize) : 0);
++  }
+   for (result = virt, end = virt + size;;) {
+     for (pt = s->cr3, level = 39; level >= 12; level -= 9) {
+       ti = (virt >> level) & 511;
+@@ -1031,7 +1042,10 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+       for (;;) {
+         u64 real;
+         if (flags & PAGE_MAP) {
+-          if (flags & PAGE_MUG) {
++          if ((flags & PAGE_MUG) && bulk) {
++            real = TrackHostPage(bulk + bulkskew + (virt - bulkstart));
++            offset += 4096;
++          } else if (flags & PAGE_MUG) {
+             u8 *mug;
+             off_t mugoff;
+             int mugflags;

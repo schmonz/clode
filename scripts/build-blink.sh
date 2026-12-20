@@ -1,0 +1,78 @@
+#!/bin/sh
+# Build the pinned, patched Blink and extract the pinned musl loader.
+#   sh scripts/build-blink.sh OUTDIR
+# Produces OUTDIR/blink, OUTDIR/LICENSE.blink, OUTDIR/musl/lib/ld-musl-x86_64.so.1, OUTDIR/musl/LICENSE.musl, and
+# OUTDIR/make.log (the build's log: test/blink-build.test.cjs reads it for what patch 0001 lets through).
+# Env: BLINK_SRC  an existing Blink checkout to use instead of fetching (it is copied, never modified;
+#                 if it is a git checkout its HEAD must still equal the pinned commit).
+#      BLINK_PIN  another PIN file (tests).
+# The build happens in a temp dir, never in the repo. Every mismatch (commit, apk sha256, a patch that
+# does not apply) is fatal. Patches in blink/patches/*.patch apply in name order, so a new one extends the series.
+set -eu
+
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+OUT=${1:?usage: build-blink.sh OUTDIR}
+PIN=${BLINK_PIN:-$HERE/blink/PIN}
+export BLINK_PIN=$PIN
+
+die() { echo "build-blink: $*" >&2; exit 1; }
+
+# PIN lines are "name field field ..."; comment lines start with #.
+BLINK_COMMIT=$(awk '$1=="blink"{print $3}' "$PIN")
+[ -n "$BLINK_COMMIT" ] || die "incomplete $PIN"
+
+mkdir -p "$OUT"
+OUT=$(cd "$OUT" && pwd)
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/build-blink.XXXXXX")
+# The EXIT trap cleans up; the signal traps only exit, with the shell's 128+signum, which runs it. (A trap that
+# cleaned without exiting would let the build carry on after a Ctrl-C.)
+trap 'rm -rf "$WORK"' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# 0. The musl loader first: a few MB, and its sources can go stale (see fetch-musl-loader.sh), so a failure there
+#    shows before the long build rather than after it.
+sh "$HERE/scripts/fetch-musl-loader.sh" "$WORK/ld-musl-x86_64.so.1"
+
+# 1. Source at the pinned commit.
+SRC=$WORK/blink-src
+if [ -n "${BLINK_SRC:-}" ]; then
+  [ -d "$BLINK_SRC" ] || die "BLINK_SRC=$BLINK_SRC is not a directory"
+  if [ -e "$BLINK_SRC/.git" ]; then
+    GOT=$(git -C "$BLINK_SRC" rev-parse HEAD)
+    [ "$GOT" = "$BLINK_COMMIT" ] || die "BLINK_SRC is at $GOT, pin is $BLINK_COMMIT"
+  fi
+  cp -R "$BLINK_SRC" "$SRC"
+  rm -rf "$SRC/.git" "$SRC/o"
+else
+  mkdir "$SRC"
+  git -C "$SRC" init -q
+  git -C "$SRC" fetch -q --depth 1 https://github.com/jart/blink.git "$BLINK_COMMIT" || die "fetch of $BLINK_COMMIT failed"
+  git -C "$SRC" checkout -q FETCH_HEAD
+  GOT=$(git -C "$SRC" rev-parse HEAD)
+  [ "$GOT" = "$BLINK_COMMIT" ] || die "fetched $GOT, pin is $BLINK_COMMIT"
+  rm -rf "$SRC/.git"
+fi
+
+# 2. Patches, in name order.
+for p in "$HERE"/blink/patches/*.patch; do
+  echo "build-blink: applying $(basename "$p")"
+  (cd "$SRC" && patch -p1 -F0 -s < "$p") || die "patch $(basename "$p") does not apply"
+done
+
+# 3. Build.
+JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
+(cd "$SRC" && ./configure >"$WORK/configure.log" 2>&1 && make -j"$JOBS" o//blink/blink >"$WORK/make.log" 2>&1) \
+  || { tail -n 30 "$WORK/configure.log" "$WORK/make.log" >&2 || true; die "blink build failed"; }
+[ -x "$SRC/o//blink/blink" ] || die "blink build produced no o//blink/blink"
+
+# 4. Install, licenses beside what they cover.
+mkdir -p "$OUT/musl/lib"
+cp "$SRC/o//blink/blink" "$OUT/blink"
+cp "$HERE/blink/LICENSE.blink" "$OUT/LICENSE.blink"
+cp "$WORK/ld-musl-x86_64.so.1" "$OUT/musl/lib/ld-musl-x86_64.so.1"
+cp "$WORK/make.log" "$OUT/make.log"
+cp "$HERE/blink/LICENSE.musl" "$OUT/musl/LICENSE.musl"
+chmod 755 "$OUT/blink" "$OUT/musl/lib/ld-musl-x86_64.so.1"
+echo "build-blink: ok $OUT/blink"

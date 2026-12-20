@@ -325,4 +325,4 @@ async function clodeUpdate(channel, opts = {}) {
   return 0;
 }
 
-module.exports = { clodeUpdate, clodeSignalsReport, resolveChannel, releasesUrl, binaryFor, providerFor, upstreamCarvesOs, manifestPlatforms, providerKeyFor };
+module.exports = { clodeUpdate, clodeSignalsReport, resolveChannel, releasesUrl, checksumFor, binaryFor, providerFor, upstreamCarvesOs, manifestPlatforms, providerKeyFor };

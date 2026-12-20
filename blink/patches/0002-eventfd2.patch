@@ -1,0 +1,39 @@
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 77bb45d..f168aef 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -6133,6 +6133,26 @@ static i32 SysEpollCreate1(struct Machine *m, i32 flags) {
+   return fildes;
+ }
+ 
++// eventfd2 passthrough. Linux host only: BSD hosts would need pipe/kqueue emulation,
++// so there the syscall row is absent and the guest gets ENOSYS.
++#ifdef HAVE_EPOLL_PWAIT1
++#include <sys/eventfd.h>
++static i32 SysEventfd2(struct Machine *m, u32 initval, i32 flags) {
++  // O_RDWR: AddFd records the access mode, and write() refuses a read-only entry with EBADF.
++  int lim, fildes, oflags = O_RDWR, sysflags = 0;
++  if (flags & 0x80000) { oflags |= O_CLOEXEC; sysflags |= EFD_CLOEXEC; flags &= ~0x80000; }
++  if (flags & 0x800) { oflags |= O_NONBLOCK; sysflags |= EFD_NONBLOCK; flags &= ~0x800; }
++  if (flags & 1) { sysflags |= EFD_SEMAPHORE; flags &= ~1; }
++  if (flags) { LOGF("unsupported %s flags: %#x", "eventfd2", flags); return einval(); }
++  if (!(lim = GetFileDescriptorLimit(m->system))) return emfile();
++  if ((fildes = eventfd(initval, sysflags)) != -1) {
++    if (fildes >= lim) { close(fildes); fildes = emfile(); }
++    else { LOCK(&m->system->fds.lock); unassert(AddFd(&m->system->fds, fildes, oflags)); UNLOCK(&m->system->fds.lock); }
++  }
++  return fildes;
++}
++#endif
++
+ static i32 SysEpollCreate(struct Machine *m, i32 size) {
+   if (size <= 0)
+     return einval();
+@@ -6523,6 +6543,7 @@ void OpSyscall(P) {
+ #ifdef HAVE_EPOLL_PWAIT1
+     SYSCALL(1, 0x0D5, "epoll_create", SysEpollCreate, STRACE_1);
+     SYSCALL(1, 0x123, "epoll_create1", SysEpollCreate1, STRACE_1);
++    SYSCALL(2, 0x122, "eventfd2", SysEventfd2, STRACE_2);
+     SYSCALL(4, 0x0E9, "epoll_ctl", SysEpollCtl, STRACE_4);
+     SYSCALL(4, 0x0E8, "epoll_wait", SysEpollWait, STRACE_4);
+     SYSCALL(6, 0x119, "epoll_pwait", SysEpollPwait, STRACE_6);

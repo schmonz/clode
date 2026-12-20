@@ -1,0 +1,205 @@
+'use strict';
+// blink-build.test.cjs — scripts/build-blink.sh builds the pinned, patched Blink and extracts the pinned musl
+// loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
+// file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
+// another thread is blocked (patch 0006), and its build log must show what patch 0001 lets through.
+// Runs only on a Linux x64 host (that is where this plan builds and executes Blink). It fetches the pinned Blink
+// commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
+// already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+
+const REPO = path.resolve(__dirname, '..');
+const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');
+const HELLO_S = path.join(__dirname, 'fixtures', 'blink', 'hello.S');
+
+function why() {
+  if (process.platform !== 'linux' || process.arch !== 'x64') {
+    return `needs a Linux x64 host (this is ${process.platform}-${process.arch})`;
+  }
+  if (!process.env.BLINK_BUILT && process.env.CLODE_OFFLINE === '1') {
+    return 'CLODE_OFFLINE=1 — the build fetches Blink and the musl apk; run with `node test/run.mjs --online`, '
+      + 'or set BLINK_BUILT to an already-built OUTDIR';
+  }
+  return null;
+}
+
+let ctx = null;
+function setup() {
+  if (ctx) return ctx;
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-blink-build-'));
+  process.on('exit', () => fs.rmSync(tmp, { recursive: true, force: true }));
+  let out = process.env.BLINK_BUILT;
+  if (!out) {
+    out = path.join(tmp, 'b');
+    // The build's own output goes to OUTDIR/make.log; what reaches here is a line per patch, but a failure tails the
+    // logs, so leave room for them rather than die of ENOBUFS at the default 1 MiB.
+    const r = spawnSync('/bin/sh', [SCRIPT, out], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+    assert.strictEqual(r.status, 0, `build-blink.sh exited ${r.status}:\n${r.stdout}\n${r.stderr}`);
+  }
+  // The fixture is assembled here, not committed as a binary: only hello.S is tracked.
+  const hello = path.join(tmp, 'hello-x64-static');
+  const cc = spawnSync('cc', ['-nostdlib', '-static', '-o', hello, HELLO_S], { encoding: 'utf8' });
+  assert.strictEqual(cc.status, 0, `cc failed:\n${cc.stderr}`);
+  ctx = { out, hello };
+  return ctx;
+}
+
+function run(c, args) {
+  return spawnSync(path.join(c.out, 'blink'), args, { encoding: 'utf8', timeout: 60000 });
+}
+
+test('blink-builds-and-runs', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  for (const args of [[c.hello], ['-m', c.hello]]) {
+    const r = run(c, args);
+    assert.strictEqual(r.status, 0, `blink ${args.join(' ')} exited ${r.status}: ${r.stderr}`);
+    assert.strictEqual(r.stdout, 'hello\n');
+  }
+});
+
+test('eventfd2-works', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const r = run(c, [c.hello, 'efd']);
+  assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout, 'efd ok\n');
+});
+
+test('avx-and-avx2-hidden-by-default (patch 0004)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  // The patched default is the same as -d avx -d avx2; the unpatched build would not mention them as hidden.
+  // Observable proof: cpuid leaf 7 ebx bit 5 (avx2) and leaf 1 ecx bit 28 (avx) read 0 in the guest.
+  const cpuidS = path.join(path.dirname(c.hello), 'cpuid.S');
+  fs.writeFileSync(cpuidS, [
+    '.globl _start', '.text', '_start:',
+    ' movl $1,%eax', ' xorl %ecx,%ecx', ' cpuid', ' shrl $28,%ecx', ' andl $1,%ecx', ' movl %ecx,%r12d',
+    ' movl $7,%eax', ' xorl %ecx,%ecx', ' cpuid', ' shrl $5,%ebx', ' andl $1,%ebx',
+    ' leal (%rbx,%r12,2),%ebx', ' addb $48,%bl', ' movb %bl,-1(%rsp)',
+    ' movl $1,%eax', ' movl $1,%edi', ' leaq -1(%rsp),%rsi', ' movl $1,%edx', ' syscall',
+    ' movl $60,%eax', ' xorl %edi,%edi', ' syscall', '',
+  ].join('\n'));
+  const bin = path.join(path.dirname(c.hello), 'cpuid-x64-static');
+  const cc = spawnSync('cc', ['-nostdlib', '-static', '-o', bin, cpuidS], { encoding: 'utf8' });
+  assert.strictEqual(cc.status, 0, cc.stderr);
+  const r = run(c, [bin]);
+  assert.strictEqual(r.stdout, '0', `avx2 bit + 2*avx bit should both be 0, got ${JSON.stringify(r.stdout)} ${r.stderr}`);
+});
+
+test('license files sit beside the artifacts', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  assert.ok(fs.existsSync(path.join(c.out, 'LICENSE.blink')));
+  assert.ok(fs.existsSync(path.join(c.out, 'musl', 'LICENSE.musl')));
+  assert.ok(fs.existsSync(path.join(c.out, 'musl', 'lib', 'ld-musl-x86_64.so.1')));
+});
+
+// Patch 0001 is build-only: Blink's builtin.h makes -Wframe-larger-than=16384 an error, and with gcc 13 blink/open.c's
+// frame is over it. MEASURED 2026-12-19 (gcc 13.3.0, Ubuntu 24.04, build-blink.sh with 0001 removed): the build fails
+// with "blink/open.c:163:1: error: the frame size of 16416 bytes is larger than 16384 bytes
+// [-Werror=frame-larger-than=]". So the patched build's log must show that same frame as a warning; if it does not, the
+// patch no longer matters (or the compiler stopped warning) and this test says so.
+test('patch 0001: the oversized frame is a warning in the build log, not an error', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const log = path.join(c.out, 'make.log');
+  if (!fs.existsSync(log)) return t.skip(`${log} is missing: BLINK_BUILT names a build older than make.log`);
+  const text = fs.readFileSync(log, 'utf8');
+  assert.match(text, /warning: the frame size of \d+ bytes is larger than 16384 bytes \[-Wframe-larger-than=\]/);
+  assert.doesNotMatch(text, /-Werror=frame-larger-than/);
+});
+
+// Patch 0003: under -m, Blink maps each page of a file-backed or shared mapping with its own host mmap, so a guest
+// mapping larger than vm.max_map_count pages exhausts the host's map count (Claude's ~324 MB binary is such a mapping).
+// The patch backs a large one with one host mmap. The guest here maps (max_map_count + 4096) pages MAP_SHARED|
+// MAP_ANONYMOUS (shared, so it takes that path, without needing a file), touches both ends and prints "mapped".
+// Control: the size is asserted to exceed the host's limit, so the test cannot pass by being too small.
+test('patch 0003: a shared mapping larger than vm.max_map_count pages works under -m', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const limit = Number(fs.readFileSync('/proc/sys/vm/max_map_count', 'utf8'));
+  if (!(limit > 0) || limit > 1 << 20) return t.skip(`vm.max_map_count is ${limit}; a mapping past it is too large`);
+  const size = (limit + 4096) * 4096;
+  assert.ok(size / 4096 > limit, 'the mapping has more pages than the host allows maps');
+  const src = path.join(path.dirname(c.hello), 'bigmap.S');
+  fs.writeFileSync(src, [
+    '.globl _start', '.text', '_start:',
+    ' movl $9,%eax', ' xorl %edi,%edi', ` movabsq $${size},%rsi`, ' movl $3,%edx', ' movl $0x21,%r10d',
+    ' movq $-1,%r8', ' xorl %r9d,%r9d', ' syscall',
+    ' cmpq $-4096,%rax', ' ja fail',
+    ' movb $1,(%rax)', ` movabsq $${size - 1},%rcx`, ' movb $1,(%rax,%rcx)',
+    ' leaq ok(%rip),%rsi', ' movl $7,%edx', ' xorl %ebx,%ebx', ' jmp out',
+    'fail:', ' leaq bad(%rip),%rsi', ' movl $6,%edx', ' movl $1,%ebx',
+    'out:', ' movl $1,%eax', ' movl $1,%edi', ' syscall', ' movl $60,%eax', ' movl %ebx,%edi', ' syscall',
+    '.section .rodata', 'ok: .ascii "mapped\\n"', 'bad: .ascii "nomap\\n"', '',
+  ].join('\n'));
+  const bin = path.join(path.dirname(c.hello), 'bigmap-x64-static');
+  const cc = spawnSync('cc', ['-nostdlib', '-static', '-o', bin, src], { encoding: 'utf8' });
+  assert.strictEqual(cc.status, 0, cc.stderr);
+  const r = run(c, ['-m', bin]);
+  assert.strictEqual(r.status, 0, `exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 500)}`);
+  assert.strictEqual(r.stdout, 'mapped\n');
+});
+
+// Patch 0006: exit_group with another thread blocked in a host call. Blink tells each other thread to stop with SIGSYS;
+// the EINTR it got was taken as "no guest signal, restart the call", so a thread in read() of an idle pipe,
+// epoll_wait() or pause() blocked again until the 2 s kill deadline, and was then SIGKILLed, which kills the whole
+// process: the parent saw 137, not the guest's status. MEASURED 2026-12-19 on the unpatched build: each of the three
+// exited 137 after 2.2 s; real Claude Code 2.1.353 under baude exited 137 for `-p hi`, `doctor` and `mcp list`, whose
+// native exits are 1, 0 and 0. The guest (static, glibc, pthreads) blocks a thread one of those ways, then exit(3).
+const BLOCKED_C = `
+#include <pthread.h>
+#include <stdlib.h>
+#include <sys/epoll.h>
+#include <unistd.h>
+static int how, p[2];
+static void *block(void *x) {
+  char c;
+  struct epoll_event ev;
+  if (how == 0) (void)!read(p[0], &c, 1);
+  else if (how == 1) epoll_wait(epoll_create1(0), &ev, 1, -1);
+  else pause();
+  return x;
+}
+int main(int argc, char **argv) {
+  pthread_t t;
+  how = atoi(argv[1]);
+  if (pipe(p)) return 9;
+  pthread_create(&t, 0, block, 0);
+  usleep(200000);
+  exit(3);
+}
+`;
+
+test('patch 0006: exit_group returns the guest\'s status at once while another thread is blocked', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const src = path.join(path.dirname(c.hello), 'blocked.c');
+  fs.writeFileSync(src, BLOCKED_C);
+  const bin = path.join(path.dirname(c.hello), 'blocked-x64-static');
+  const cc = spawnSync('cc', ['-static', '-pthread', '-O1', '-o', bin, src], { encoding: 'utf8' });
+  if (cc.status !== 0 && /cannot find -l/.test(cc.stderr)) return t.skip(`no static libc to link with: ${cc.stderr}`);
+  assert.strictEqual(cc.status, 0, cc.stderr);
+  for (const [how, what] of [['0', 'read'], ['1', 'epoll_wait'], ['2', 'pause']]) {
+    const t0 = process.hrtime.bigint();
+    const r = spawnSync(path.join(c.out, 'blink'), ['-m', bin, how], {
+      encoding: 'utf8', timeout: 60000, cwd: path.dirname(c.hello), env: { ...process.env, BLINK_LOG_FILENAME: '/dev/null' },
+    });
+    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
+    assert.strictEqual(r.status, 3, `${what}: exited ${r.status} (signal ${r.signal}) ${r.stderr}`);
+    assert.ok(ms < 1500, `${what}: took ${Math.round(ms)} ms, i.e. waited out the kill deadline`);
+  }
+});

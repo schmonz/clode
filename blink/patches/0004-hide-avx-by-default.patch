@@ -1,0 +1,13 @@
+diff --git a/blink/cpuid.c b/blink/cpuid.c
+index 8bb64b9..a0faf44 100644
+--- a/blink/cpuid.c
++++ b/blink/cpuid.c
+@@ -127,7 +127,7 @@
+ 
+ #define ENABLE(FEATURE) !(g_features_disabled & FEATURE_##FEATURE)
+ 
+-static unsigned g_features_disabled;
++static unsigned g_features_disabled = FEATURE_AVX | FEATURE_AVX2;
+ 
+ void OpCpuid(P) {
+   u32 ax, bx, cx, dx, jit;

@@ -1,0 +1,212 @@
+'use strict';
+// build-blink-script.test.cjs — the shell logic of scripts/build-blink.sh and scripts/fetch-musl-loader.sh, without
+// building Blink: a fake `curl` serves archives made here, BLINK_PIN points at a PIN made here, and (for the signal
+// cases) a fake `patch` blocks so there is something to interrupt. The real build is blink-build.test.cjs's.
+//   - the musl loader comes from the first PIN source that downloads; a source that 404s is skipped, but a wrong
+//     archive sha256, a missing member or a wrong loader sha256 is fatal (a different file, not a missing one);
+//   - INT/TERM/HUP during the build exit 128+signum and leave no temp dir.
+// The last case is online: the real PIN's fallback source (Alpine's minirootfs) still yields the pinned loader.
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+
+const REPO = path.resolve(__dirname, '..');
+const BUILD = path.join(REPO, 'scripts', 'build-blink.sh');
+const FETCH = path.join(REPO, 'scripts', 'fetch-musl-loader.sh');
+const NO_POSIX = process.platform === 'win32' ? 'POSIX sh scripts; Windows is plan 3' : false;
+
+const sha = (b) => crypto.createHash('sha256').update(b).digest('hex');
+
+// A temp dir with: bin/curl (serves $FAKE_CURL_DIR/<basename of the URL>, else exits 22 like curl -f on a 404),
+// served/ (what it serves), a loader, and archives of it under two member names.
+function scene(t) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-build-blink-'));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  const bin = path.join(d, 'bin');
+  const served = path.join(d, 'served');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(served);
+  fs.writeFileSync(path.join(bin, 'curl'), [
+    '#!/bin/sh',
+    'out=; url=',
+    'while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2;; -*) shift;; *) url=$1; shift;; esac; done',
+    'echo "$url" >>"$FAKE_CURL_DIR/../asked"',
+    'f="$FAKE_CURL_DIR/${url##*/}"',
+    '[ -f "$f" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }',
+    'cp "$f" "$out"', '',
+  ].join('\n'), { mode: 0o755 });
+  const loader = Buffer.from('a musl loader, as far as this test knows\n');
+  const root = path.join(d, 'root');
+  fs.mkdirSync(path.join(root, 'lib'), { recursive: true });
+  fs.writeFileSync(path.join(root, 'lib', 'ld-musl-x86_64.so.1'), loader);
+  const tgz = (name, member) => {
+    const r = spawnSync('tar', ['-czf', path.join(served, name), '-C', root, member], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return sha(fs.readFileSync(path.join(served, name)));
+  };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_CURL_DIR: served, TMPDIR: d };
+  const pin = (lines) => {
+    const p = path.join(d, 'PIN');
+    fs.writeFileSync(p, lines.join('\n') + '\n');
+    env.BLINK_PIN = p;
+  };
+  const asked = () => {
+    try { return fs.readFileSync(path.join(d, 'asked'), 'utf8').trim().split('\n'); } catch { return []; }
+  };
+  const leftovers = () => fs.readdirSync(d).filter((n) => /^(build-blink|fetch-musl)\./.test(n));
+  return { d, bin, served, loader, tgz, env, pin, asked, leftovers };
+}
+
+function fetchLoader(s) {
+  const dest = path.join(s.d, 'got-loader');
+  const r = spawnSync('/bin/sh', [FETCH, dest], { encoding: 'utf8', env: s.env });
+  return { ...r, dest };
+}
+
+test('the musl loader comes from the next source when the first one is gone', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const b = s.tgz('b.tar.gz', './lib/ld-musl-x86_64.so.1');
+  s.pin([
+    'musl-loader alpine gone 0000 https://example.invalid/a/gone.apk lib/ld-musl-x86_64.so.1',
+    `musl-loader alpine fallback ${b} https://example.invalid/b/b.tar.gz ./lib/ld-musl-x86_64.so.1`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const r = fetchLoader(s);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(fs.readFileSync(r.dest), s.loader);
+  assert.match(r.stderr, /fetch of https:\/\/example\.invalid\/a\/gone\.apk failed; trying the next/);
+  assert.deepStrictEqual(s.asked(), ['https://example.invalid/a/gone.apk', 'https://example.invalid/b/b.tar.gz']);
+  assert.deepStrictEqual(s.leftovers(), []);
+});
+
+test('the first source that downloads is the one used; later ones are not asked', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const a = s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+  s.pin([
+    `musl-loader alpine first ${a} https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1`,
+    'musl-loader alpine second 0000 https://example.invalid/b/b.tar.gz ./lib/ld-musl-x86_64.so.1',
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const r = fetchLoader(s);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(fs.readFileSync(r.dest), s.loader);
+  assert.deepStrictEqual(s.asked(), ['https://example.invalid/a/a.apk']);
+});
+
+test('a source that downloads with the wrong sha256 is fatal, not skipped', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const b = s.tgz('b.tar.gz', './lib/ld-musl-x86_64.so.1');
+  s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+  s.pin([
+    `musl-loader alpine first ${'1'.repeat(64)} https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1`,
+    `musl-loader alpine second ${b} https://example.invalid/b/b.tar.gz ./lib/ld-musl-x86_64.so.1`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const r = fetchLoader(s);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /first sha256 is [0-9a-f]{64}, pin is 1{64}/);
+  assert.deepStrictEqual(s.asked(), ['https://example.invalid/a/a.apk']);
+  assert.ok(!fs.existsSync(r.dest));
+  assert.deepStrictEqual(s.leftovers(), []);
+});
+
+test('a loader whose own sha256 is not the pin is fatal, whichever archive it came in', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const a = s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+  s.pin([
+    `musl-loader alpine first ${a} https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${'2'.repeat(64)}`,
+  ]);
+  const r = fetchLoader(s);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /the loader in first has sha256 [0-9a-f]{64}, pin is 2{64}/);
+  assert.ok(!fs.existsSync(r.dest));
+});
+
+test('an archive without the named member is fatal', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const a = s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+  s.pin([
+    `musl-loader alpine first ${a} https://example.invalid/a/a.apk lib/nope.so`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const r = fetchLoader(s);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /first has no lib\/nope\.so/);
+});
+
+test('when no source downloads, it says so and fails', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  s.pin([
+    'musl-loader alpine a 0000 https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1',
+    'musl-loader alpine b 0000 https://example.invalid/b/b.tar.gz ./lib/ld-musl-x86_64.so.1',
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const r = fetchLoader(s);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /no musl-loader source in .* could be downloaded/);
+  assert.strictEqual(s.asked().length, 2);
+});
+
+// build-blink.sh, stopped mid-build. BLINK_SRC is an empty directory, so nothing is fetched; the fake `patch` writes
+// a marker and then blocks, which is where the signal lands. The script runs in its own process group (detached), and
+// the signal goes to that group only, never to this test's (the fake patch must die too, or the shell waits for it).
+for (const [sig, code] of [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]) {
+  test(`build-blink.sh stopped by ${sig} exits ${code} and leaves no temp dir`, { skip: NO_POSIX }, async (t) => {
+    const s = scene(t);
+    const a = s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+    s.pin([
+      'blink 0 0000000000000000000000000000000000000000 2026-12-19',
+      `musl-loader alpine first ${a} https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1`,
+      `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+    ]);
+    const src = path.join(s.d, 'src');
+    fs.mkdirSync(src);
+    const marker = path.join(s.d, 'patching');
+    fs.writeFileSync(path.join(s.bin, 'patch'), `#!/bin/sh\n: >"${marker}"\nexec sleep 60\n`, { mode: 0o755 });
+    const child = spawn('/bin/sh', [BUILD, path.join(s.d, 'out')], {
+      env: { ...s.env, BLINK_SRC: src }, detached: true, stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (b) => { stderr += b; });
+    // 'close', not 'exit': stderr is collected, and 'exit' can fire before it is all read.
+    const exited = new Promise((resolve) => child.on('close', (c, sg) => resolve({ c, sg })));
+    for (let i = 0; i < 200 && !fs.existsSync(marker); i++) await new Promise((r) => setTimeout(r, 50));
+    assert.ok(fs.existsSync(marker), `the build never reached a patch: ${stderr}`);
+    assert.strictEqual(s.leftovers().length, 1, 'the build has its temp dir while it runs');
+    process.kill(-child.pid, sig);
+    const { c, sg } = await exited;
+    assert.strictEqual(sg, null, `the shell died of ${sg} instead of exiting: ${stderr}`);
+    assert.strictEqual(c, code, stderr);
+    assert.deepStrictEqual(s.leftovers(), []);
+    assert.ok(!fs.existsSync(path.join(s.d, 'out', 'blink')));
+  });
+}
+
+// Online: the real PIN's later sources, each alone, still give the pinned loader. The first (main/ apk) is the one
+// expected to go away; this proves what replaces it works today.
+test('the real PIN: every fallback musl-loader source yields the pinned loader', { skip: NO_POSIX }, (t) => {
+  if (process.env.CLODE_OFFLINE === '1') return t.skip('CLODE_OFFLINE=1: fetches ~4 MB from Alpine');
+  const real = fs.readFileSync(path.join(REPO, 'blink', 'PIN'), 'utf8').split('\n');
+  const sources = real.filter((l) => l.startsWith('musl-loader '));
+  const file = real.filter((l) => l.startsWith('musl-loader-file '));
+  assert.ok(sources.length >= 2, 'the PIN names a fallback source');
+  assert.strictEqual(file.length, 1);
+  const pinned = file[0].split(/\s+/)[2];
+  for (const line of sources.slice(1)) {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-musl-fallback-'));
+    try {
+      fs.writeFileSync(path.join(d, 'PIN'), `${line}\n${file[0]}\n`);
+      const dest = path.join(d, 'loader');
+      const r = spawnSync('/bin/sh', [FETCH, dest], {
+        encoding: 'utf8', env: { ...process.env, BLINK_PIN: path.join(d, 'PIN'), TMPDIR: d },
+      });
+      assert.strictEqual(r.status, 0, `${line}\n${r.stderr}`);
+      assert.strictEqual(sha(fs.readFileSync(dest)), pinned);
+    } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  }
+});
