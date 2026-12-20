@@ -14,6 +14,10 @@ table maps are touched, as in SyncVirtual(): a hole is skipped and the call then
 (measured natively: mapped parts zeroed, rc -1 ENOMEM). In linear mode a never-mapped guest address can be Blink's
 own memory, so it must never reach the host madvise(). Executable pages lose their JIT paths in both modes.
 
+Limit: on hosts whose page size is not 4096 (16K Asahi, 64K kernels), private file pages and shared pages are not
+discarded, because that branch is gated on pagesize == 4096. The gate VMs have 4 KiB pages. Private anonymous pages are
+zeroed everywhere. Fix when such a host is targeted.
+
 Repro (baude-dev, an unpacked 2.1.353 at $C, fresh HOME $H):
   env -i HOME=$H PATH=/usr/bin:/bin TERM=xterm USER=tester \
     script -qec "blink -m -L $H/../blink.log -C / -j $C/claude doctor" /dev/null </dev/null

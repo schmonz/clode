@@ -16,7 +16,8 @@ docs/baude-reliability.md).
 
 Fix: FinishJit() holds jit->lock from the pagegen check until the hook, the waiting jumps and its own pending jumps
 are in place, using unlocked variants of GetJitJumps, UpdateJitHook and CommitJitJumps. A retirement now either
-comes first (and FinishJit abandons the path) or after (and sees the path's block as one to retire).
+comes first (and FinishJit abandons the path) or after. After, the block is still marked owned until it is reinserted, and
+retirement skips owned blocks; what makes that harmless is that the hook and the pending jumps are already cleared.
 
 Repro (baude-dev, the unpacked 2.1.353 at $C, as docs/baude-reliability.md describes): Blink with kJitMemorySize
 cut to 8126464 (31 blocks, so it retires 4x as often), `-p hello`, one run per PAD length 0-47:
@@ -25,13 +26,17 @@ cut to 8126464 (31 blocks, so it retires 4x as often), `-p hello`, one run per P
 
 Evidence (2026-12-20, 3 lanes concurrently for the A/Bs):
 - the repro without this patch: 7/48 failed (6 SIGSEGV, 1 SIGILL); with it 0/48, the same median time (26 s).
-- the same, without the patch, logging when pagegen changed during that window: logged in all 48 runs (6-16 times
-  each), including the 4 that failed. So the window is hit all the time; a crash needs a retired block to be reused
+- the same, without the patch, logging when pagegen changed during that window: logged in all 48 runs (5-25 times
+  each, re-counted with `grep -c "window: pagegen"` over the 48 logs), including the 4 that failed. So the window is hit all the time; a crash needs a retired block to be reused
   before the thread leaves it. Which jump a crashing thread took is UNVERIFIED.
 - normal JIT size, without this patch: 3/48 failed in the same harness.
 - the serial soak with the JIT off (`-j`): 100/100 (with the JIT: 96/100).
 - No guest fixture: 4 and 8 threads running chained generated code over an exhausted JIT passed with and without
   the patch, at both JIT sizes.
+
+Known, unfixed sibling: CommitJit_'s staged-hook loop (jit.c, around line 1684 at the pin with patches applied) has the
+same check-then-install race. It only matters on hosts without RWX memory (!CanJitForImmediateEffect(): Apple MAP_JIT,
+OpenBSD), where staged hooks are installed that way. It must be fixed before any OpenBSD gate (plan 2b).
 
 diff --git a/blink/jit.c b/blink/jit.c
 index c8d82c2..5bb3093 100644
