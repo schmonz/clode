@@ -23,9 +23,11 @@ function scene(t) {
   return d;
 }
 
+// Run in the scene, not the checkout: a stub that kills itself with SIGSEGV dumps core in its cwd (core_pattern
+// `core` in baude-dev), and the full suite fails a run that writes into the checkout ("created core").
 function soak(d, args, cmd) {
   const out = path.join(d, 'out.tsv');
-  const r = spawnSync('sh', [SOAK, ...args, '-o', out, '--', ...cmd], { encoding: 'utf8', timeout: 60000 });
+  const r = spawnSync('sh', [SOAK, ...args, '-o', out, '--', ...cmd], { encoding: 'utf8', timeout: 60000, cwd: d });
   const rows = fs.existsSync(out)
     ? fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => l.split('\t')) : [];
   return { r, rows };
