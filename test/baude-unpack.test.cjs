@@ -502,24 +502,24 @@ test('a plan-1 unpack dir a running session uses is refused, neither run nor mov
 
 // A7. Durability: each file and directory of an unpack is fsynced before the rename that makes it visible, and the
 // parent after it (so a crash cannot leave a <sha256> dir naming files whose data never reached the disk). Observed
-// with strace -y (which names each fd's path); skipped where strace is not installed.
+// with strace -y (which names each fd's path; aarch64 has no rename(2), so the rename arrives as renameat/renameat2); skipped where strace is not installed.
 test('an unpack fsyncs its files and dirs before the rename, and the parent after', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   if (spawnSync('strace', ['-V']).status !== 0) return t.skip('strace is not installed');
   const s = await setup(t);
   const log = path.join(s.d, 'strace.log');
-  const r = spawnSync('strace', ['-f', '-y', '-qq', '-e', 'trace=fsync,rename', '-o', log, s.baude], {
+  const r = spawnSync('strace', ['-f', '-y', '-qq', '-e', 'trace=fsync,rename,renameat,renameat2', '-o', log, s.baude], {
     encoding: 'utf8', timeout: 60000, cwd: s.work, env: { ...process.env, XDG_CACHE_HOME: s.cache },
   });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, 'hello\n');
   const calls = fs.readFileSync(log, 'utf8').split('\n').map((l) => l.replace(/^\d+\s+/, ''))
-    .filter((l) => /^(fsync|rename)\(/.test(l));
+    .filter((l) => /^(fsync|rename(at2?)?)\(/.test(l));
   const at = (re) => { const i = calls.findIndex((l) => re.test(l)); assert.ok(i >= 0, `${re} in\n${calls.join('\n')}`); return i; };
   const bdir = path.join(s.cache, 'clode', 'baude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tmp = `${bdir}/\\.tmp\\.${s.sha256}\\.\\w+`;
-  const rename = at(new RegExp(`^rename\\("${tmp}", "${bdir}/${s.sha256}"\\)`));
+  const rename = at(new RegExp(`^rename(?:at2?)?\\((?:AT_FDCWD, )?"${tmp}", (?:AT_FDCWD, )?"${bdir}/${s.sha256}"(?:, \\w+)?\\)`));
   for (const p of ['/lib/ld-musl-x86_64\\.so\\.1', '/claude', '/complete', '/lib', '']) {
     assert.ok(at(new RegExp(`^fsync\\(\\d+<${tmp}${p}>\\)`)) < rename, `fsync of ${p || 'the temp dir'} before the rename`);
   }
