@@ -1,0 +1,86 @@
+blink patch 0012: the JIT on a non-x86 host sets CF right for add/adc with a negative immediate at 8, 16 and 32 bits
+
+Bug: Blink (a46517e, uop.c, the portable !X86_INTRINSICS fast ALU micro-ops, used on aarch64 hosts) computes the
+carry of FastAdd{8,16,32} as `z < y` and of FastAdc{8,16,32} as `(t < x) | (z < y)`, where z is the truncated
+u8/u16/u32 sum but y is the u64 argument. AluiUnlocked passes y = uimm0, the immediate SIGN-EXTENDED to 64 bits, so
+for any negative immediate (`add $-1,%r15d` = 41 83 c7 ff) y is 0xffff...ffff and `z < y` is always true: CF is
+always set. The x86-64 host path is native add/adc on (TYPE)-cast operands, and the interpreter (alu.c Add32 etc.)
+truncates first, so both are right. FastSub/FastSbb compute their carry from x (zero-extended) and the truncated
+t/z, so they are right. The JIT takes this path when an add's flags are needed only as CF/ZF (CASE_ALU_FAST), e.g.
+add; jb.
+Claude Code 2.1.353 under baude on linux-arm64 (with 0011, which got it past its startup crash) spun forever at
+100% CPU after its first /proc/self/statm read. A countdown at guest 0x90c7c2e..0x90c7c6f,
+`mov $2,%r15d; 1: ... call 0x8d81412; ... add $0xffffffff,%r15d; jb 1b`, never ended, because CF stayed 1 when
+%r15d went 0 -> 0xffffffff. gdb samples of g_machine->ip all fell in that loop or its callee 0x8d81412.
+
+Fix: compare against y truncated to the operand width: `z < (u32)y`, `(u16)y`, `(u8)y` in FastAdd and FastAdc.
+
+Repro (linux-arm64, with x86_64-linux-gnu-gcc): the guest fixture addcf.c.
+  x86_64-linux-gnu-gcc -O1 -static -o addcf addcf.c && blink -m -C / $PWD/addcf
+It runs the countdown from claude (it must make exactly 3 trips), and checks setc after add32, add32b (-16), add16,
+add8 and adc32 with negative immediates against a C reference, 100000 times each.
+
+Evidence (2026-12-20, Ubuntu 24.04 arm64 VM on Apple M1, gcc 13.3):
+- fixture, 0001-0006 and 0001-0011, JIT: loop32 100000/100000 wrong (1000 trips, the fixture cap), add32 7142,
+  add32b 28571, add16 14285, add8 21428, adc32 7142 wrong. Under -j: 0 wrong everywhere.
+- fixture, 0001-0012: 0 wrong in every variant, JIT and -j. The 0011 minsd fixture: still 0 wrong.
+- claude -p hello (unpacked 2.1.353 payload, `blink -m -L log -C / claude -p hello`, fresh HOME, 120 s kill):
+  0001-0011: 3/3 killed at 120 s, no output. 0001-0012: 3/3 ok (rc 1, "Not logged in") in 12 s, 11 s, 10 s
+  (the interpreter, -j, takes 34-44 s).
+- builds clean: 0001-0012 rc 0, 25 s, the same 2 warnings as 0001-0010.
+
+diff --git a/blink/uop.c b/blink/uop.c
+index 36a5c40..f9ffaf5 100644
+--- a/blink/uop.c
++++ b/blink/uop.c
+@@ -1221,14 +1221,14 @@ MICRO_OP static i64 FastSub32(struct Machine *m, u64 x, u64 y) {
+ }
+ MICRO_OP static i64 FastAdd32(struct Machine *m, u64 x, u64 y) {
+   u32 z = x + y;
+-  int c = z < y;
++  int c = z < (u32)y;
+   m->flags = (m->flags & ~(CF | ZF)) | c << FLAGS_CF | !z << FLAGS_ZF;
+   return z;
+ }
+ MICRO_OP static i64 FastAdc32(struct Machine *m, u64 x, u64 y) {
+   u32 t = x + !!(m->flags & CF);
+   u32 z = t + y;
+-  int c = (t < x) | (z < y);
++  int c = (t < x) | (z < (u32)y);
+   m->flags = (m->flags & ~(CF | ZF)) | c << FLAGS_CF | !z << FLAGS_ZF;
+   return z;
+ }
+@@ -1263,14 +1263,14 @@ MICRO_OP static i64 FastSub16(struct Machine *m, u64 x, u64 y) {
+ }
+ MICRO_OP static i64 FastAdd16(struct Machine *m, u64 x, u64 y) {
+   u16 z = x + y;
+-  int c = z < y;
++  int c = z < (u16)y;
+   m->flags = (m->flags & ~(CF | ZF)) | c << FLAGS_CF | !z << FLAGS_ZF;
+   return z;
+ }
+ MICRO_OP static i64 FastAdc16(struct Machine *m, u64 x, u64 y) {
+   u16 t = x + !!(m->flags & CF);
+   u16 z = t + y;
+-  int c = (t < x) | (z < y);
++  int c = (t < x) | (z < (u16)y);
+   m->flags = (m->flags & ~(CF | ZF)) | c << FLAGS_CF | !z << FLAGS_ZF;
+   return z;
+ }
+@@ -1305,14 +1305,14 @@ MICRO_OP i64 FastSub8(struct Machine *m, u64 x, u64 y) {
+ }
+ MICRO_OP static i64 FastAdd8(struct Machine *m, u64 x, u64 y) {
+   u8 z = x + y;
+-  int c = z < y;
++  int c = z < (u8)y;
+   m->flags = (m->flags & ~(CF | ZF)) | c << FLAGS_CF | !z << FLAGS_ZF;
+   return z;
+ }
+ MICRO_OP static i64 FastAdc8(struct Machine *m, u64 x, u64 y) {
+   u8 t = x + !!(m->flags & CF);
+   u8 z = t + y;
+-  int c = (t < x) | (z < y);
++  int c = (t < x) | (z < (u8)y);
+   m->flags = (m->flags & ~(CF | ZF)) | c << FLAGS_CF | !z << FLAGS_ZF;
+   return z;
+ }

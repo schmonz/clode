@@ -4,7 +4,8 @@
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
 // another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007), keep a JIT'd
 // movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
-// 0009), and its build log must show what patch 0001 lets through.
+// 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
+// and its build log must show what patch 0001 lets through.
 // Runs on Linux x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built with the cross
 // compiler of test/baude-guest.cjs off x64). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
@@ -461,4 +462,44 @@ test('patch 0009: a thread looping in JIT code keeps running correctly while ano
   const r = runGuest(c, ['-m', bin]);
   assert.strictEqual(r.status, 0, `-m: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
   assert.strictEqual(r.stdout, 'calls=ok spinner=ok\n');
+});
+
+// Patches 0011 and 0012 fix bugs that exist only when the HOST is aarch64: the JIT's inlining of micro-ops with a
+// branch past their first ret (0011), and the portable fast add/adc carry that compared against a sign-extended
+// immediate (0012). On an x64 host these tests therefore pass with and without the patches (x64 hosts use other
+// code for both); they are regression tests for arm64 hosts. Failing-before evidence is the linux-arm64 run recorded
+// in docs/baude-reliability.md ("linux-arm64") from the arm64 agent's EVIDENCE.txt and EVIDENCE-0012.txt (Ubuntu
+// 24.04 arm64, Apple M1): without 0011 the minsd loop died of SIGSEGV; without 0012 loop32 and the setc variants
+// were wrong in the JIT and right under -j. The fixture sources live in test/fixtures/blink/.
+const MINSD_C = fs.readFileSync(path.join(__dirname, 'fixtures', 'blink', 'minsd.c'), 'utf8');
+const ADDCF_C = fs.readFileSync(path.join(__dirname, 'fixtures', 'blink', 'addcf.c'), 'utf8');
+
+test('patch 0011: a JIT\'d minsd with a RIP-relative memory operand loads the right value (aarch64 host bug)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'minsd', MINSD_C);
+  if (!bin) return;
+  for (const variant of ['plain', 'aftercas', 'addsd']) {
+    for (const args of [['-m', bin, variant], [bin, variant]]) {
+      const r = runGuest(c, args);
+      assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+      assert.match(r.stdout, new RegExp(`^${variant}: 0 of 200000 wrong$`, 'm'), args.join(' '));
+    }
+  }
+});
+
+test('patch 0012: CF is right after a JIT\'d add/adc with a negative immediate (aarch64 host bug)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'addcf', ADDCF_C);
+  if (!bin) return;
+  for (const args of [['-m', bin], [bin]]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+    for (const name of ['loop32', 'add32', 'add32b', 'add16', 'add8', 'adc32']) {
+      assert.match(r.stdout, new RegExp(`^${name}: 0 of 100000 wrong$`, 'm'), `${args.join(' ')}: ${r.stdout}`);
+    }
+  }
 });
