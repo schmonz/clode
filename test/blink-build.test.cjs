@@ -466,8 +466,8 @@ test('patch 0009: a thread looping in JIT code keeps running correctly while ano
 
 // Patches 0011 and 0012 fix bugs that exist only when the HOST is aarch64: the JIT's inlining of micro-ops with a
 // branch past their first ret (0011), and the portable fast add/adc carry that compared against a sign-extended
-// immediate (0012). On an x64 host these tests therefore pass with and without the patches (x64 hosts use other
-// code for both); they are regression tests for arm64 hosts. Failing-before evidence is the linux-arm64 run recorded
+// immediate (0012). On an x64 host these tests therefore pass with and without the patches (measured 2026-12-20 on x64 against a
+// 0001-0010 build; x64 hosts use other code for both); they are regression tests for arm64 hosts. Failing-before evidence is the linux-arm64 run recorded
 // in docs/baude-reliability.md ("linux-arm64") from the arm64 agent's EVIDENCE.txt and EVIDENCE-0012.txt (Ubuntu
 // 24.04 arm64, Apple M1): without 0011 the minsd loop died of SIGSEGV; without 0012 loop32 and the setc variants
 // were wrong in the JIT and right under -j. The fixture sources live in test/fixtures/blink/.

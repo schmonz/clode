@@ -579,8 +579,10 @@ How each was reproduced (on linux-arm64, `blink` the built Blink):
 
 Build: 0001-0012 rc 0, 25 s, the same 2 warnings as 0001-0010. Both patches change only code compiled when the host is
 not x86-64 (0011: inside `#if defined(__aarch64__)`; 0012: the `!X86_INTRINSICS` branch). Their fixtures are in
-`test/blink-build.test.cjs`; on x64 they pass with and without the patches, so their failing-before evidence is the
-arm64 runs above.
+`test/blink-build.test.cjs`. On x64 they pass with the patches (34 tests, above) and also against a 0001-0010 Blink
+(measured 2026-12-20 in baude-dev under tini: `sh scripts/build-blink.sh <out>` from a copy of blink/ without 0011 and
+0012, then `BLINK_BUILT=<out> node --test test/blink-build.test.cjs`: 13 tests, 13 pass, 0 fail; both new tests ✔).
+So their failing-before evidence is the arm64 runs above.
 
 ### arm64 N=100 gate (patches 0001-0012)
 
