@@ -90,10 +90,16 @@ test('pkgsrc git-base (the netbsd legs\' package list) is checked as `git`', UNI
   // (no missing half: a dev box has /usr/bin/git on the harness's PATH, which no stub dir can hide)
 });
 
+// The missing tool is a name no host has. It was cmake, which the harness PATH (/usr/bin) cannot hide on a box that
+// has /usr/bin/cmake (the baude-dev container does since 2026-12-20, and the test failed there), the same trap the git
+// test above notes. The control: the same name, stubbed in, passes, so the failure is the absence and nothing else.
+const NO_HOST_HAS = 'clode-guest-verify-no-such-tool';
 test('a missing tool is still reported as missing (the older half of the check)', UNIX_ONLY, () => {
-  const r = runWith({ gmake: OK }, 'cmake gmake');
+  const r = runWith({ gmake: OK }, `${NO_HOST_HAS} gmake`);
   assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /NOT on PATH: cmake\(cmake\)/);
+  assert.match(r.stderr, new RegExp(`NOT on PATH: ${NO_HOST_HAS}\\(${NO_HOST_HAS}\\)`));
+  const control = runWith({ gmake: OK, [NO_HOST_HAS]: OK }, `${NO_HOST_HAS} gmake`);
+  assert.strictEqual(control.status, 0, control.stderr);
 });
 
 // The cause half: pkg resolves an installed dependency by NAME, so install-only can
