@@ -257,13 +257,13 @@ const SURFACE = {
       passthrough: { name: '[args...]', doc: "Claude Code's own arguments, handed to it untouched" },
       flags: {},
       env: [{ name: 'CLODE_FORCE_ROUTE=baude',
-              doc: 'opt in to the baude route (Blink), refused without it: Claude\'s config, sessions and updates '
-                + 'diverge into its unpack cache, and its self-spawns fail; on a host upstream builds for, also '
+              doc: 'opt in to the baude route (Blink), refused without it: not validated for real work yet (one-shot '
+                + '`claude -p` is reliable on Linux x64 and arm64; self-spawns are unproven); on a host upstream builds for, also '
                 + 'force that route (for exercising the baude path on Linux x64)' }],
     },
-    // Update mode A (task 8): where upstream's own updater cannot place a new version where clode sees it (the baude
-    // route; clode-launch.cjs's updateModeFor says why), clode launches it with DISABLE_UPDATES=1 and this verb
-    // updates instead.
+    // Update mode A (task 8): where upstream's own updater would write stock bytes that this host cannot run until clode
+    // prepares them (the baude route; clode-launch.cjs's updateModeFor says why), clode launches it with
+    // DISABLE_UPDATES=1 and this verb fetches and prepares instead.
     update: {
       summary: "put the newest Claude Code for the autoUpdatesChannel setting into upstream's versions directory "
         + "(under baude: clode's baude-inputs) and prepare it (under baude: blobulate it), so the next `claude` "

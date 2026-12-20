@@ -101,16 +101,18 @@ come back through
 and on Linux (and under baude elsewhere) it removes old versions no session is
 using, with their baudes and unpacked payloads.
 .Pp
-Baude is not ready for real work yet, so
+Baude is not validated for real work yet, so
 .Nm
 refuses to run it unless
 .Ev CLODE_FORCE_ROUTE Ns = Ns Cm baude
 is set.
-Two things are known broken under it.
-Blink does not run Claude Code reliably yet: about half of measured runs
-crash or hang.
-And Claude Code's self-spawns (its background service, respawn) fail under
-Blink, wrapper or no wrapper.
+One-shot
+.Ic claude -p
+runs are reliable on Linux x64 and arm64 (100 of 100 measured on each).
+Claude Code's self-spawns (its background service, respawn) are unproven
+under it: on arm64 a raw wrapper gets ENOEXEC, and
+.Nm Ns 's own wrapper mode is not yet measured on either.
+Other hosts are not done.
 .Pp
 Under baude, a version Claude Code's own updater fetches cannot run until
 .Nm
