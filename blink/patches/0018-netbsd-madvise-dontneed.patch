@@ -1,0 +1,298 @@
+blink patch 0018: on NetBSD, madvise(MADV_DONTNEED) drops private file pages as Linux does, also after a fork
+
+Bug: patch 0007 sends a guest's private file page, and a shared page, to the host's madvise(MADV_DONTNEED), expecting
+Linux's effect: a private file page reads the file's current bytes again, a shared page keeps its bytes. On NetBSD 11
+that advice keeps a written MAP_PRIVATE page as it was, so the guest reads its own stale bytes. NetBSD Blink has no
+linear memory (CanHaveLinearMemory() is false under __NetBSD__), so with and without -m every private file page and
+every shared page is its own host mmap (a mug: PAGE_HOST|PAGE_MAP|PAGE_MUG) and takes that call. Private anonymous
+pages are never mugs and were already right: 0007 zeroes them with memset, which is exact in every fork state.
+
+Fix, NetBSD only, from Blink's own bookkeeping (no host map lookup):
+- ReserveVirtual() marks each page of a MAP_SHARED mug mapping with a new PTE bit, PAGE_SHR (bit 51, between PAGE_TA
+  and PAGE_GROW, defined beside them in machine.h; nothing else uses it). ProtectVirtual() and the page fault path
+  keep the other bits of an entry, and the guest's fork is a host fork, so the mark lasts as long as the mapping.
+- In 0007's mug branch a PAGE_SHR page is left alone (Linux keeps its bytes). Any other mug page is a private file
+  page, and DontNeedPrivateMug() writes byte 0 of it back to itself, then gives it MADV_FREE. The write gives this
+  process a copy of its own even when the page is still shared copy-on-write with a fork's parent or child; MADV_FREE
+  then drops that copy, and the next read faults the file's bytes in again. A read-only page is mprotect()ed writable
+  for the write and back afterwards (Blink's Mmap() makes every private host mapping with
+  PROT_MPROTECT(PROT_EXEC|PROT_WRITE|PROT_READ) on NetBSD, so the host allows it; Blink checks guest permissions
+  itself, so even a failed restore only loosens the host's check, and is logged).
+- The byte goes out through a pipe and back (write(2) from the page, read(2) into it), so the kernel touches the page,
+  not Blink: a page the guest only read, whose file was then truncated below it, has no backing, and a load in Blink
+  would raise SIGBUS with mmap_lock held (Blink would then hand the guest a SIGBUS from madvise() and hang on the lock:
+  measured below). The kernel returns EFAULT instead (measured on Linux; UNVERIFIED on NetBSD, see below). Such a page
+  has no private copy, so nothing is discarded and the guest gets 0, as on Linux; its next access of the page faults
+  as before. EFAULT from the read(2) (the file cut below the page between the two calls) is taken the same way. A pipe
+  needs no fd or offset kept per mapping, which an fstat() size check would; a guarded load would need a new recovery
+  point in Blink's fatal-signal path.
+- The pipe is opened once per madvise() call, on its first private file page, and closed at its end, and also after
+  a failed read(2), which may leave the byte in it. Both ends are moved with fcntl(F_DUPFD_CLOEXEC, kMinBlinkFd) into
+  Blink's own fd range, as Blink's other fds are, so a guest thread that dup2()s onto a low fd number cannot meet them.
+  A window remains: pipe2() takes the lowest free numbers, which are the guest's, for the two fcntl() and two close()
+  calls until the move is done; another guest thread's dup2() onto one of them just then would have its fd closed.
+- No host failure aborts Blink. If the pipe, mprotect(), read() or write() (other than EFAULT) or madvise() fails,
+  that page is skipped, the other pages are still handled, and the guest's madvise() fails with EAGAIN, or EINVAL for
+  EBUSY (an mlock()ed page, for which Linux's DONTNEED answer is EINVAL). Blink has no host mlock() of guest memory,
+  so EBUSY is not expected. EAGAIN invites a retry (WebKit's SYSCALL() macro retries it forever), but only private
+  file pages come here, and allocators advise anonymous memory.
+- On every other host the code is unchanged: all of it is under #ifdef __NetBSD__, and the #else is 0007's
+  unassert(!madvise(FindHostPage(pt), 4096, MADV_DONTNEED)). Checked on linux-x64 for this version: memorymalloc.c,
+  syscall.c and memory.c preprocessed (cc -E -P) with 0001-0015 and with 0001-0015+0018 are identical once
+  AssertFailed()'s file and line are masked. The linear-mode call site is untouched; NetBSD never reaches it.
+
+Repro: test/blink-build.test.cjs, the "patch 0007" tests (dontneed.c, dnlinear.c) and the "patch 0018" tests
+(dnfork.c: DONTNEED after a fork, in parent and child, before and after writes; dnmany.c: 12000 private file
+mappings, so 12000+ host mmaps, then DONTNEED; dntrunc.c: DONTNEED of a read page past a truncated file's end).
+  sh scripts/build-blink.sh OUT && OUT/blink -m dnfork-static && OUT/blink -m dnmany-static 12000
+  OUT/blink -m dntrunc-static
+
+Evidence (NetBSD 11.0_RC2 arm64 on an Apple M1, 4 KiB pages, 2026-12-20, relayed; files in the baude-arm64 drop):
+- report-0018, native madv.c, a written MAP_PRIVATE page (0x58 = 'X' written, 0x46 = 'F' the file):
+    DONTNEED file private              rc=0 errno=0   page0[0]=0x58 ... want page0 0x46  DIFFERS
+    FREE file private                  rc=0 errno=0   page0[0]=0x46 ... want page0 0x46  OK
+    FREE anon shared                   rc=0 errno=0   page0[0]=0000 ... want page0 0x58  DIFFERS
+  So MADV_FREE alone is wrong for shared pages; hence PAGE_SHR. Blink 0001-0012: "file-private: byte 0 is 0x58, want
+  0x46" and "jit-reset: got 42, want 7" (the guest's own code, not the file's; the JIT is not involved).
+- report-t18m, native madvfree.c, MADV_FREE after a fork (identical in 5 runs):
+    b  file: CHILD wrote C, FREE                 madvise rc=0 errno=0 read=0x46/0x46 want=0x46 DISCARDED
+    b  file: CHILD no write, FREE                madvise rc=0 errno=0 read=0x50/0x50 want=0x46 KEPT
+    b  file: PARENT, child alive, FREE           madvise rc=0 errno=0 read=0x50/0x50 want=0x46 KEPT
+       (child, after parent FREE)                child reads 0x50 (want 'P' 0x50: parent's FREE must not reach it)
+    d  file: mlock'd, written, FREE              madvise rc=-1 errno=16 read=0x50/0x50 want=0x46 KEPT
+  So a page still shared copy-on-write is kept, silently; once that side has written its own copy, it is dropped.
+  Hence the write before MADV_FREE.
+- report-t18m, sysctl vm.proc.map, which this patch's first version (67926fa6) read on every DONTNEED of such a page
+  and whose failure hit an unassert(): a short buffer is ENOSPC, not ENOMEM, and the map grows between the size probe
+  and the read; and "largest buffer accepted (not E2BIG): ~10485687 bytes (9295 entries)", so with more host map
+  entries than that no read works at all ("[+16000 separate 1-page mmaps] ... buf=18089736  rc=-1 errno=7 E2BIG").
+  Claude under Blink is a large process. This version reads no host map.
+- Linux x64 (linux-run.sh): the dnfork and dnmany guests print ok natively, and under Blink with the first version and
+  with this one (Linux semantics are native there). A scratch linux-x64 build with this patch's NetBSD code switched
+  on (MADV_FREE swapped for MADV_DONTNEED, which Linux allows on file pages) passed both guests under -m, and called
+  DontNeedPrivateMug() exactly for the 7 private file DONTNEEDs of dnfork (2 of them on read-only pages), never for
+  its shared ones, and 6001 times for dnmany 12000 (the written pages).
+- report-t18b (rerun), NetBSD, Blink 0001-0015 with 67926fa6's 0018: dnfork rc=1 under -m and without, the same 4 lines:
+    file child-no-write: child: byte 0 is 0x50, want 0x46
+    file read-only child-no-write: child: byte 0 is 0x50, want 0x46
+    file parent-child-alive: parent: byte 0 is 0x50, want 0x46
+    file read-only parent-child-alive: parent: byte 0 is 0x50, want 0x46
+  and dnmany 12000 died after 0.08 s, never printing "one: ok": "assertion failed: !HostDontNeed(FindHostPage(pt),
+  4096) (E2BIG)", SIGABRT. Tests: both "patch 0007" pass, both "patch 0018" fail.
+  With this version: dnfork rc=0, every line ok (so the read-only cases show the mprotect() to read-write is allowed),
+  under -m and without; dnmany "one: ok" and "all: ok 12000" in 0.78 s real. blink-build + baude-unpack + baude-guest +
+  baude-soak: 62 tests, 55 pass, 2 fail (eventfd x2, the known NetBSD failures, unrelated), 5 skip. Ubuntu arm64: 55
+  tests, 0 fail; with 67926fa6's 0018 the four 0007/0018 tests pass there too.
+- dntrunc, linux-x64 scratch build with the NetBSD code switched on (MADV_FREE swapped for MADV_DONTNEED). 0018's
+  second version (818f8afd), which loaded and stored byte 0 itself: "read-write: madvise raised signal 7" under -m,
+  then nothing until killed (SIGKILL; Blink hung on mmap_lock). fb8174b3 and this version (pipe once per call, ends
+  at fd 123 and up, as strace showed: "fcntl(4, F_DUPFD_CLOEXEC, 123) = 124", "write(125, "P", 1) = 1"), each:
+  "read-write: madvise rc=0 errno=0",
+  "below eof ok", "past eof SIGBUS", the same for read-only, "alive", rc=0; dnfork and dnmany 12000 still all ok.
+  Native Linux prints the same lines.
+- Rejected: reading the host map (sysctl vm.proc.map), as 67926fa6 did, because of its ~10 MiB cap, because MADV_FREE
+  alone silently keeps a page a fork still shares, and because it panicked the NetBSD kernel when a mapping was backed
+  by a file on NFS (report-t18m, report-t18b, netbsd-kernel-panic-vmproc-nfs.txt in the baude-arm64 drop).
+The NetBSD RED/GREEN above is for 0018's second version (279cdf30's code). fb8174b3's code (a pipe per page, at low fds)
+on NetBSD (report-t18c): dnfork all ok, dnmany 12000 in 0.83 s, dntrunc as below; Ubuntu arm64 56 tests, 0 fail. That
+NetBSD's write(2) from a page with no backing gives EFAULT stays UNVERIFIED: the host never leaves such a page unbacked
+in dntrunc.
+UNVERIFIED for Claude Code: the cost, per madvise() that meets private file pages, of pipe2(), two fcntl() and four
+close() calls, and per touched private file page of write(), read(), one write fault (a 4 KiB copy when the page is not
+yet this process's own), one madvise(), and two mprotect() calls if the page is read-only. The mprotect() of one page
+splits its host map entry, as ProtectVirtual() already does; entries stay at most one per page and go at munmap().
+Known divergence, the host's: NetBSD keeps an already-faulted private file page readable after ftruncate() cuts it
+off, where Linux raises SIGBUS. Measured natively on NetBSD 11 arm64 (report-t18c, dntrunc.c built with cc, with and
+without the madvise):
+    read-write: madvise rc=0 errno=0
+    read-write: below eof ok
+    read-write: past eof read 0, want SIGBUS
+  (native Linux: "read-write: past eof SIGBUS"). Blink under NetBSD prints the same as the host, with this version and
+  with 818f8afd's, so the truncation RED of the pipe copy could not be shown on NetBSD; its RED is the linux-x64
+  scratch build above. madvise() returning 0, the bytes below the end, and no hang hold on both hosts.
+Known divergence: on a host failure Linux stops at the first failing mapping; this goes on with the remaining pages and
+then fails, so it may discard more than Linux would. A page some other process shares copy-on-write is covered by the
+write; an mlock()ed page cannot arise (see above), and would get EINVAL as on Linux.
+
+diff --git a/blink/machine.h b/blink/machine.h
+index e1b65e3..be38fd3 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -105,6 +105,11 @@
+ #define PAGE_LOCK  0x0080000000000000  // a bit used to increment lock counts
+ #define PAGE_LOCKS 0x7f80000000000000  // a page can be locked by 255 threads
+ #define PAGE_XD    0x8000000000000000  // disable executing memory if bit set
++#ifdef __NetBSD__
++// patch 0018: bit 51, between PAGE_TA and PAGE_GROW: the page is part of a
++// MAP_SHARED mug mapping, so madvise(MADV_DONTNEED) must keep its bytes
++#define PAGE_SHR   0x0008000000000000
++#endif
+ 
+ #define SREG_ES 0
+ #define SREG_CS 1
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index c67f8dc..2103235 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -20,6 +20,9 @@
+ #include <string.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
++#ifdef __NetBSD__
++#include <fcntl.h>
++#endif
+ #include "assert.h"
+ #include "atomic.h"
+ #include "bitscan.h"
+@@ -1046,6 +1049,10 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+     vss_delta += pages;
+     s->memstat.reserved += pages;
+     flags |= PAGE_HOST | PAGE_MAP | PAGE_MUG | PAGE_RSRV;
++#ifdef __NetBSD__
++    if (shared)
++      flags |= PAGE_SHR;
++#endif
+   } else {
+     flags |= PAGE_RSRV;
+     vss_delta += pages;
+@@ -1457,6 +1464,98 @@ MemoryDisappeared:
+   return enomem();
+ }
+ 
++#ifdef __NetBSD__
++// patch 0018: a pipe for DontNeedPrivateMug(), its ends moved to blink's own
++// fd range (kMinBlinkFd and up, as blink's other fds), so that a guest thread
++// that dup2()s onto a low fd number cannot meet it. pipe2() itself still takes
++// the lowest free numbers for the few syscalls until the move.
++static int OpenDontNeedPipe(int fds[2]) {
++  int i, e, low[2];
++  if (pipe2(low, O_CLOEXEC))
++    return -1;
++  for (i = 0; i < 2; ++i)
++    fds[i] = fcntl(low[i], F_DUPFD_CLOEXEC, kMinBlinkFd);
++  e = errno;
++  close(low[0]);
++  close(low[1]);
++  if (fds[0] == -1 || fds[1] == -1) {
++    for (i = 0; i < 2; ++i)
++      if (fds[i] != -1)
++        close(fds[i]);
++    fds[0] = fds[1] = -1;
++    errno = e;
++    return -1;
++  }
++  return 0;
++}
++
++static void CloseDontNeedPipe(int fds[2]) {
++  if (fds[0] != -1) {
++    close(fds[0]);
++    close(fds[1]);
++    fds[0] = fds[1] = -1;
++  }
++}
++
++// patch 0018: Linux's MADV_DONTNEED for a private file page that has its own
++// host mmap() (a mug; private anonymous memory never is one). NetBSD's own
++// MADV_DONTNEED keeps the bytes written to a private page. Its MADV_FREE drops
++// them, so the file shows through again, but only once no other process shares
++// the page copy-on-write: after a fork it keeps a page that neither side has
++// written since, and returns 0. Writing to the page first gives this process a
++// copy of its own, which MADV_FREE then drops. A read-only page is made
++// writable for that write and then restored; Mmap() makes private mappings
++// with PROT_MPROTECT(RWX), so the host allows it. The write is byte 0 copied
++// out through a pipe and back by the kernel, not a load and store here: a page
++// the guest only read, whose file was then truncated below it, has no backing,
++// and touching it would raise SIGBUS in blink with mmap_lock held. The kernel
++// gives EFAULT instead (measured on Linux; UNVERIFIED on NetBSD, which keeps
++// such a page readable). Such a page has no private copy, so there is nothing
++// to discard, and Linux returns 0 for it too; the guest's next access faults
++// as before. `fds` is the caller's pipe, opened here on first use and closed
++// after a read that may have left the byte in it. On failure, returns -1 with
++// errno set to what the guest gets, as Linux could return it: EAGAIN, which a
++// guest may retry, but only private file pages come here, and allocators
++// advise anonymous memory.
++static int DontNeedPrivateMug(u64 pt, u8 *page, int fds[2]) {
++  int e, sysprot;
++  if (fds[0] == -1 && OpenDontNeedPipe(fds)) {
++    LOGF("pipe for MADV_DONTNEED failed: %s", DescribeHostErrno(errno));
++    return eagain();
++  }
++  sysprot = DetermineHostProtection(GetProtection(pt));
++  if (!(sysprot & PROT_WRITE) &&
++      Mprotect(page, 4096, sysprot | PROT_WRITE, "dontneed")) {
++    LOGF("mprotect(%p, 4096, %d) for MADV_DONTNEED failed: %s", page,
++         sysprot | PROT_WRITE, DescribeHostErrno(errno));
++    return eagain();
++  }
++  if (write(fds[1], page, 1) != 1) {
++    // EFAULT: no backing (past the file's end), so nothing to discard
++    e = errno == EFAULT ? 0 : errno;
++  } else if (read(fds[0], page, 1) != 1) {
++    // EFAULT: the file was cut below the page since the write
++    e = errno == EFAULT ? 0 : errno;
++    CloseDontNeedPipe(fds);  // the byte may still be in it
++  } else {
++    e = madvise(page, 4096, MADV_FREE) ? errno : 0;
++  }
++  if (e)
++    LOGF("MADV_DONTNEED of %p failed: %s", page, DescribeHostErrno(e));
++  // blink checks the guest's permissions itself, so a host page left
++  // writable here only loosens the host's own check
++  if (!(sysprot & PROT_WRITE) && Mprotect(page, 4096, sysprot, "dontneed"))
++    LOGF("mprotect(%p, 4096, %d) after MADV_DONTNEED failed: %s", page,
++         sysprot, DescribeHostErrno(errno));
++  if (e) {
++    // EBUSY is an mlock()ed page, for which Linux's answer is EINVAL
++    errno = e == EBUSY ? EINVAL : EAGAIN;
++    return -1;
++  }
++  return 0;
++}
++#endif
++
+ // madvise(MADV_DONTNEED). Linux discards the pages: the next read of a private anonymous page sees zeros, of a
+ // private file page the file's bytes again, and a shared page keeps its contents. Guest allocators depend on the
+ // zeros (they hand the purged memory out again as zeroed), so this cannot be a no-op. The caller holds mmap_lock.
+@@ -1468,6 +1567,9 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+   i64 a, b, end, orig_virt;
+   bool code_changed, hole;
+   struct ContiguousMemoryRanges ranges;
++#ifdef __NetBSD__
++  int err = 0, fds[2] = {-1, -1};
++#endif
+   if (virt & 4095)
+     return einval();
+   if (size <= 0)
+@@ -1501,9 +1603,17 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+         // private anonymous page that has been touched
+         memset(FindHostPage(pt), 0, 4096);
+       } else if (key == (PAGE_HOST | PAGE_MAP | PAGE_MUG) && pagesize == 4096) {
++#ifdef __NetBSD__
++        // a shared page keeps its bytes, as on Linux; a private one is a
++        // file page. a failure is the guest's, after the other pages
++        if (!(pt & PAGE_SHR) &&
++            DontNeedPrivateMug(pt, FindHostPage(pt), fds) && !err)
++          err = errno;
++#else
+         // file or shared page, backed by a host mmap() made with the
+         // guest's flags, so the host's madvise() has the right effect
+         unassert(!madvise(FindHostPage(pt), 4096, MADV_DONTNEED));
++#endif
+       } else if (HasLinearMapping() && key == (PAGE_HOST | PAGE_MAP)) {
+         // the guest's own linear mapping, made with the guest's flags
+         AddPageToRanges(&ranges, virt, end);
+@@ -1536,6 +1646,13 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+   free(ranges.p);
+   if (code_changed)
+     InvalidateSystem(s, false, true);
++#ifdef __NetBSD__
++  CloseDontNeedPipe(fds);
++  if (err) {
++    errno = err;
++    return -1;
++  }
++#endif
+   return hole ? enomem() : 0;
+ }
+ 

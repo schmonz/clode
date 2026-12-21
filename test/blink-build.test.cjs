@@ -2,7 +2,8 @@
 // blink-build.test.cjs — scripts/build-blink.sh builds the pinned, patched Blink and extracts the pinned musl
 // loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
-// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007), keep a JIT'd
+// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007; on NetBSD
+// patch 0018, also after a fork and with over 10000 mappings), keep a JIT'd
 // movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
 // 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
 // have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
@@ -56,12 +57,19 @@ function setup() {
   // The fixtures are built here, not committed as binaries: only their sources are tracked (test/baude-fixtures.cjs).
   const hello = path.join(tmp, 'hello-x64-static');
   guest('hello-static', hello);
-  ctx = { out, hello };
+  ctx = { out, hello, tmp };
   return ctx;
 }
 
+// Every Blink run here logs to blink.log in the temp dir and starts there: without BLINK_LOG_FILENAME (or -L) Blink
+// writes blink.log into its cwd. MEASURED 2026-12-20 on NetBSD (report-t18): a run from a scratch dir left a blink.log
+// there, logging the hello and cpuid runs (one "missing syscall 0x122").
+function blinkOpts(c, timeout = 60000) {
+  return { encoding: 'utf8', timeout, cwd: c.tmp, env: { ...process.env, BLINK_LOG_FILENAME: path.join(c.tmp, 'blink.log') } };
+}
+
 function run(c, args) {
-  return spawnSync(path.join(c.out, 'blink'), args, { encoding: 'utf8', timeout: 60000 });
+  return spawnSync(path.join(c.out, 'blink'), args, blinkOpts(c));
 }
 
 test('blink-builds-and-runs', (t) => {
@@ -181,9 +189,7 @@ test('patch 0006: exit_group returns the guest\'s status at once while another t
   }
   for (const [how, what] of [['0', 'read'], ['1', 'epoll_wait'], ['2', 'pause']]) {
     const t0 = process.hrtime.bigint();
-    const r = spawnSync(path.join(c.out, 'blink'), ['-m', bin, how], {
-      encoding: 'utf8', timeout: 60000, cwd: path.dirname(c.hello), env: { ...process.env, BLINK_LOG_FILENAME: '/dev/null' },
-    });
+    const r = spawnSync(path.join(c.out, 'blink'), ['-m', bin, how], blinkOpts(c));
     const ms = Number(process.hrtime.bigint() - t0) / 1e6;
     assert.strictEqual(r.status, 3, `${what}: exited ${r.status} (signal ${r.signal}) ${r.stderr}`);
     assert.ok(ms < 1500, `${what}: took ${Math.round(ms)} ms, i.e. waited out the kill deadline`);
@@ -201,9 +207,7 @@ function buildStatic(t, c, name) {
 }
 
 function runGuest(c, args) {
-  return spawnSync(path.join(c.out, 'blink'), args, {
-    encoding: 'utf8', timeout: 60000, cwd: path.dirname(c.hello), env: { ...process.env, BLINK_LOG_FILENAME: '/dev/null' },
-  });
+  return spawnSync(path.join(c.out, 'blink'), args, blinkOpts(c));
 }
 
 // Patch 0007: Blink a46517e answered madvise(MADV_DONTNEED) with 0 and did nothing, so the guest read its stale
@@ -211,6 +215,10 @@ function runGuest(c, args) {
 // on both. MEASURED 2026-12-20 without 0007: "anon-private-advised: byte 0 is 0xab, want 0" and "file-private: byte
 // 0 is 0x58, want 0x46", under -m and in linear mode; native Linux prints ok for all five. In Claude Code under
 // baude the stale bytes were the segv-raise-setjmp and bun-panic-connecting-socket crashes (docs/baude-reliability.md).
+// NetBSD needs patch 0018: its host madvise(MADV_DONTNEED) keeps a written MAP_PRIVATE page ("DONTNEED file private
+// ... page0[0]=0x58 want 0x46 DIFFERS", report-0018), and Blink has no linear memory there, so a private file page
+// takes that host call. MEASURED 2026-12-20 on NetBSD 11.0_RC2 arm64 with 0001-0012: "file-private: byte 0 is 0x58,
+// want 0x46"; with 0018 this test passes.
 test('patch 0007: madvise(MADV_DONTNEED) zeroes private anonymous pages and reloads private file pages', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -232,6 +240,9 @@ test('patch 0007: madvise(MADV_DONTNEED) zeroes private anonymous pages and relo
 // (it passed the whole range, never mapped by the guest, to the host madvise(); in linear mode those host addresses
 // can be Blink's own memory);
 // under -m it printed "hole: rc=0" and "unmapped: rc=0".
+// NetBSD needs patch 0018 for "jit-reset" (both runs are non-linear there): MEASURED 2026-12-20 on NetBSD 11.0_RC2
+// arm64 with 0001-0012, "jit-reset: got 42, want 7" (the host kept the guest's patched code); the hole and unmapped
+// lines were already as above.
 test('patch 0007: madvise(MADV_DONTNEED) follows the guest page table in linear mode too, and resets JIT paths', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -243,6 +254,99 @@ test('patch 0007: madvise(MADV_DONTNEED) follows the guest page table in linear 
     const r = runGuest(c, args);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.stdout, want, args.join(' '));
+  }
+});
+
+// Patch 0018: madvise(MADV_DONTNEED) after a guest fork. Blink's guest fork is a host fork, so a written private
+// page is shared copy-on-write with the other process until one side writes. On NetBSD the host MADV_FREE keeps such a
+// page and returns 0 (MEASURED 2026-12-20, report-t18m: "b  file: CHILD no write, FREE  madvise rc=0 ... want=0x46
+// KEPT" and "b  file: PARENT, child alive, FREE ... KEPT"), and 0018's first version (67926fa6) relied on it: MEASURED
+// 2026-12-21 on NetBSD 11 arm64 with it (report-t18b), "file child-no-write: child: byte 0 is 0x50, want 0x46" and the
+// same for parent-child-alive and both read-only cases; with 0018 as it is now, all ok. Linux
+// (native and under Blink, whose private file pages take the host's own madvise there) prints ok everywhere, with
+// or without 0018. The anonymous lines and the shared lines are guards: 0007 zeroes a private anonymous page itself,
+// and a shared page must keep its bytes.
+const DNFORK = [
+  'file child-no-write: child', 'file child-no-write: child rewrites', 'file child-no-write: parent keeps',
+  'file child-wrote: child', 'file child-wrote: child rewrites', 'file child-wrote: parent keeps',
+  'file read-only child-no-write: child', 'file read-only child-no-write: parent keeps',
+  'file parent-child-alive: parent', 'file parent-child-alive: parent rewrites', 'file parent-child-alive: child keeps',
+  'file parent-wrote-child-alive: parent', 'file parent-wrote-child-alive: parent rewrites',
+  'file parent-wrote-child-alive: child keeps',
+  'file read-only parent-child-alive: parent', 'file read-only parent-child-alive: child keeps',
+  'file parent-child-exited: parent',
+  'anon child-no-write: child', 'anon child-no-write: child rewrites', 'anon child-no-write: parent keeps',
+  'anon child-wrote: child', 'anon child-wrote: child rewrites', 'anon child-wrote: parent keeps',
+  'anon parent-child-alive: parent', 'anon parent-child-alive: parent rewrites', 'anon parent-child-alive: child keeps',
+  'anon parent-wrote-child-alive: parent', 'anon parent-wrote-child-alive: parent rewrites',
+  'anon parent-wrote-child-alive: child keeps',
+  'anon parent-child-exited: parent',
+  'shared-file: child', 'shared-file: parent', 'shared-anon: child', 'shared-anon: parent',
+];
+test('patch 0018: madvise(MADV_DONTNEED) after a fork drops private pages in parent and child, and keeps shared ones', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'dnfork');
+  if (!bin) return;
+  for (const args of [['-m', bin], [bin]]) {
+    const r = runGuest(c, args);
+    // The lines of a parent and its child interleave, so compare them as a set.
+    const got = r.stdout.split('\n').filter(Boolean).sort();
+    const want = [...DNFORK.map((w) => `${w}: ok`), 'done'].sort();
+    assert.deepStrictEqual(got, want, `${args.join(' ')}: ${r.stdout}${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patch 0018: DONTNEED with a host map past NetBSD's sysctl vm.proc.map limit. 0018's first version read that map
+// on each DONTNEED of a written private file page. MEASURED 2026-12-20 on NetBSD 11 arm64 (report-t18m): any buffer
+// over ~10 MiB is E2BIG ("largest buffer accepted (not E2BIG): ~10485687 bytes (9295 entries)"), so past ~9295 entries
+// no read works, and that version's unassert() would abort Blink. 12000 guest mappings are 12000 host mmaps under
+// -m. MEASURED 2026-12-21 on NetBSD (report-t18b): that version died in 0.08 s, "assertion failed: !HostDontNeed(...)
+// (E2BIG)", SIGABRT; this one prints both lines in 0.78 s.
+// Linux passes with or without 0018.
+test('patch 0018: madvise(MADV_DONTNEED) works with more than 10000 file mappings', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'dnmany');
+  if (!bin) return;
+  for (const args of [['-m', bin, '12000'], [bin, '12000']]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.stdout, 'one: ok\nall: ok 12000\n', args.join(' '));
+  }
+});
+
+// Patch 0018: DONTNEED of a private file page the guest read, whose file was then truncated below it. Linux returns 0
+// (the page has no private copy), and a later read of it gets SIGBUS. 0018's second version (818f8afd) loaded and
+// stored byte 0 of the page itself to break copy-on-write sharing; past the file's end that load raised SIGBUS inside
+// Blink with mmap_lock held, so the guest got SIGBUS from madvise() and Blink then hung on the lock. MEASURED
+// 2026-12-21 on linux-x64 with that code switched on (a scratch build): "read-write: madvise raised signal 7", then
+// no further output until killed. Native Linux and stock Linux Blink (whose file pages take the host's own madvise)
+// print the lines below. Killed with SIGKILL on timeout: a Blink stuck on its own lock does not die of SIGTERM.
+// NetBSD keeps an already-faulted page readable after ftruncate(), with or without madvise: MEASURED 2026-12-21 on
+// NetBSD 11 arm64, dntrunc compiled natively (report-t18c): "read-write: madvise rc=0 errno=0", "read-write: below eof
+// ok", "read-write: past eof read 0, want SIGBUS" (the same for read-only and with the madvise left out), where native
+// Linux prints "past eof SIGBUS". Blink matches its host there, so on NetBSD that line is "read 0" and the guest exits 1;
+// everything else (rc 0, the bytes below EOF, no hang) is asserted everywhere. The RED above could not be shown on
+// NetBSD: the host never faults on that page, and 818f8afd printed the same lines there.
+test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated file\'s end returns 0', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'dntrunc');
+  if (!bin) return;
+  const netbsd = process.platform === 'netbsd';
+  const past = netbsd ? 'past eof read 0, want SIGBUS' : 'past eof SIGBUS';
+  const want = ['read-write', 'read-only'].map((w) => `${w}: madvise rc=0 errno=0\n${w}: below eof ok\n${w}: ${past}\n`)
+    .join('') + 'alive\n';
+  for (const args of [['-m', bin], [bin]]) {
+    const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    // the guest exits 1 for the "read 0" line alone
+    assert.strictEqual(r.status, netbsd ? 1 : 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });
 
@@ -372,9 +476,7 @@ test('bench is at least 5x faster with the JIT than with -j, with the same sum (
   guest('bench-static', bin);
   const timed = (args) => {
     const t0 = process.hrtime.bigint();
-    const r = spawnSync(path.join(c.out, 'blink'), args, {
-      encoding: 'utf8', timeout: 120000, cwd: path.dirname(c.hello), env: { ...process.env, BLINK_LOG_FILENAME: '/dev/null' },
-    });
+    const r = spawnSync(path.join(c.out, 'blink'), args, blinkOpts(c, 120000));
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     return { out: r.stdout, ms: Number(process.hrtime.bigint() - t0) / 1e6 };
   };
@@ -460,9 +562,7 @@ test('paths that jump into each other, installed while blocks retire, run right 
   const q = setupQuarter();
   const bin = buildStatic(t, c, 'jitstage');
   if (!bin) return;
-  const r = spawnSync(path.join(q.out, 'blink'), ['-Z', '-m', bin], {
-    encoding: 'utf8', timeout: 300000, cwd: path.dirname(c.hello), env: { ...process.env, BLINK_LOG_FILENAME: '/dev/null' },
-  });
+  const r = spawnSync(path.join(q.out, 'blink'), ['-Z', '-m', bin], blinkOpts(c, 300000));
   assert.strictEqual(r.status, 0, `exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
   assert.strictEqual(r.stdout, 'threads=4 rounds=4 functions=4096 wrong=0\n');
   assert.ok(jitStat(r.stderr, 'jit_blocks_retired') > 0, 'no block was retired');
