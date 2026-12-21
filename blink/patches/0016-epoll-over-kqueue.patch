@@ -34,7 +34,8 @@ Fix:
   interest entry is deleted, so it cannot make every wait return at once.
 - fork: Fork() takes the epoll lock with its other leaf locks. NetBSD does not copy a kqueue into a fork's child
   (measured below), so in the child each epoll gets a new kqueue at the same fd number with the same registrations
-  (a disarmed one-shot fd stays disarmed). A host that does copy it keeps the shared one, as Linux shares the epoll.
+  (a disarmed one-shot fd stays disarmed; a failure to make one is logged). A host that does copy it keeps the
+  shared one, as Linux shares the epoll.
 - Blink's probe kqueue: one for every epoll, used under the epoll lock. main() (blink and blinkenlights) makes it with
   EpollKqInit() before the guest runs, and moves it to kMinBlinkFd and up with F_DUPFD_CLOEXEC, like 0018's pipe; so
   while kqueue()'s low number is briefly Blink's, there is no guest thread to dup2() onto it. A fork's child, then
@@ -165,8 +166,13 @@ Evidence:
     blink-build.test.cjs: 25 tests, 23 pass, 0 fail, 2 skip.
   - fd limits: soft 1024 on both (hard 3404 NetBSD, 1048576 Ubuntu). many-fds passed at soft 1024 too (bn -m, both
     hosts): its host fds are the 1000 dup()s, 2 pipes, the epoll and stdio, about 1008, plus Blink's own few, under
-    1024. It asked RLIMIT_NOFILE for 1064 then; since review it asks for 1016 (16 spare), and under Blink a guest
-    setrlimit() moves only Blink's count, not the host's.
+    1024. It asked RLIMIT_NOFILE for 1064 then; since review it asks for 1016 (8 above its highest fd), and under
+    Blink a guest setrlimit() moves only Blink's count, not the host's.
+  - After review (malloc'd kevent buffer, probe logged and retried in a fork's child, many-fds asking for 1016 fds),
+    relayed (t2c4a section T, report-t2c4a-Linux and -NetBSD), 2026-12-21: epoll.c 0 of 10 failed under -m and -j on
+    both hosts, 19 ok; many-fds all-ready Ubuntu 25.0 ms (-m) and 70.0 ms (-j), NetBSD 37.6 ms (-m) and 76.0 ms (-j),
+    200200 events; many-fds at the shell's own soft limit of 1024, -m: rc 0 on both (Ubuntu 14.9 ms, NetBSD 24.0 ms).
+    blink-build.test.cjs: Ubuntu 25 tests, 23 pass, 0 fail, 2 skip; NetBSD 25, 21, 0, 4.
 
 diff --git a/blink/blink.c b/blink/blink.c
 index 0f328e1..1fbd314 100644
@@ -230,10 +236,10 @@ index 93f91bb..8952d93 100644
    } else {
 diff --git a/blink/epoll_kq.c b/blink/epoll_kq.c
 new file mode 100644
-index 0000000..7eb7343
+index 0000000..b3116a2
 --- /dev/null
 +++ b/blink/epoll_kq.c
-@@ -0,0 +1,414 @@
+@@ -0,0 +1,418 @@
 +// epoll_kq.c: the guest's epoll on a host with kqueue and no epoll (local patch 0016, NetBSD).
 +//
 +// Each guest epoll fd is a host kqueue fd, so the guest can close(), poll() and nest it like an epoll fd. Beside it
@@ -627,9 +633,13 @@ index 0000000..7eb7343
 +  g_probe = NewProbe();  // whether or not the parent had one
 +  for (e = g_epollkq; e; e = e->next) {
 +    if (fcntl(e->kq, F_GETFD) != -1) continue;
-+    if ((k = kqueue()) == -1) continue;
++    if ((k = kqueue()) == -1) {
++      LOGF("epoll: fork child has no copy of epoll %d (kqueue: %s)", e->kq, strerror(errno));
++      continue;
++    }
 +    if (k != e->kq) {
 +      if (dup2(k, e->kq) == -1) {
++        LOGF("epoll: fork child has no copy of epoll %d (dup2: %s)", e->kq, strerror(errno));
 +        close(k);
 +        continue;
 +      }

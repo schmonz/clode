@@ -434,7 +434,7 @@ static void case_fork(void) {
 #define kManyFds   1000
 #define kManyWaits 200
 // The fd limit the case needs: its fds are stdio, the epoll, 2 pipes and the 1000 dup()s, so the highest is about
-// 1007; 16 spare fits under the common soft limit of 1024.
+// 1007, and 1016 leaves 8 numbers spare above it while fitting under the common soft limit of 1024.
 #define kManyLimit (kManyFds + 16)
 static unsigned char g_seen[100000 + kManyFds];
 
