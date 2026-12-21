@@ -39,7 +39,15 @@ Evidence:
   54 pass, 1 fail, 4 skip; the failure is 0019's futexbs wake cases ("wake-narrow: FAIL the wake woke 0, want 1 (the
   waiter returned 0 errno 0)"), which fail as often without this patch: futexbs, 20 runs each, 0001-0019 2 (-m) and 5
   (-j) of 20, 0001-0020 3 and 4 of 20; natively 0 of 20.
-- Ubuntu 24.04 arm64 and NetBSD 11 arm64: UNVERIFIED (relay pending).
+- Ubuntu 24.04 arm64 (kernel 6.8.0-155) and NetBSD 11.0_RC2 arm64, 2026-12-21 (relayed, report-t2c1-Linux.txt and
+  report-t2c1-NetBSD.txt; this patch and sigmask.c cksum-identical to the committed ones; guests built on linux-x64):
+  builds rc 0, 19 and 20 patches applying (make.log warnings: Ubuntu 2 and 2, NetBSD 0 and 0). 0001-0019, -m and -j:
+  rc 1 at "ppoll held: FAIL the SIGALRM held by the call's mask ran 0 times on the way out, want 1"; the
+  continue-on-fail copy gives the same 5 FAIL lines as on linux-x64 (ppoll held x2, ppoll einval, pselect6 held x2)
+  on both hosts and modes. 0001-0020: "sigmask: all ok", rc 0, 5 of 5 runs under -m and 5 of 5 under -j on each host.
+  blink-build.test.cjs with 0001-0020: Ubuntu 25 tests, 23 pass, 0 fail, 2 skip (the quarter-JIT pair); NetBSD 25,
+  21 pass, 0 fail, 4 skip (the same pair, 0001's frame warning, 0003's max_map_count). futexbs, 20 runs each:
+  0 of 20 failed for 0001-0019 and 0001-0020 under -m and -j on both hosts (0019's wake flake is linux-x64 only so far).
 
 diff --git a/blink/syscall.c b/blink/syscall.c
 index a0a8653..7d8f998 100644
