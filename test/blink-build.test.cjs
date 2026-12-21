@@ -3,7 +3,7 @@
 // loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
 // another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007; on NetBSD
-// patch 0018, also after a fork, with over 10000 mappings, and stopping where it cannot), keep a JIT'd
+// patch 0018, also after a fork, with over 10000 mappings, after a split, and stopping where it cannot), keep a JIT'd
 // movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
 // 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
 // have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
@@ -374,6 +374,29 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
   for (const args of [['-m', bin], [bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout, `free-fds: ${all}\nno-fds: ${nofds}\n`, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patch 0018: DONTNEED of written private file pages after the mapping was split. NetBSD's MADV_FREE only deactivates a
+// page whose anonymous map has more than one reference, and clipping a host map entry that has one gives each piece a
+// reference (uvm_map_clean(), amap_splitref(): NetBSD source). MEASURED 2026-12-21 on NetBSD 11 arm64 natively (relay
+// t2c4a, split.c: a written 4 MiB private file mapping made read-only, then 0018's sequence per page): "written-ro:
+// 0018 on 64 pages one apart ... pages not 'F': 64 of 64". Patch 0003 gave a private file mapping of 1 MiB or more one
+// host mmap, so a guest mprotect() or munmap() of part of it, or Blink's own page-by-page mprotect(), split it; 0018 now
+// gives such a mapping one host mmap per page on NetBSD. Linux (native and under Blink) prints ok for every case,
+// MEASURED 2026-12-21 on linux-x64, as does a linux-x64 scratch build with 0018's NetBSD code on (Linux's DONTNEED
+// drops the page however the entry was split, so the RED is NetBSD's alone).
+test('patch 0018: madvise(MADV_DONTNEED) drops written private file pages after the mapping was split', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'dnsplit');
+  if (!bin) return;
+  const want = ['2m', '64k'].flatMap((z) => ['rw', 'ro', 'relro', 'hole'].map((k) => `${z}-${k}: ok\n`)).join('');
+  for (const args of [['-m', bin], [bin]]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });

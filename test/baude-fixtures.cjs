@@ -24,6 +24,7 @@ const FIXTURES = {
   'dnmany-static': { src: 'dnmany.c', args: C }, // argv[1]: the mapping count (12000)
   'dntrunc-static': { src: 'dntrunc.c', args: C },
   'dnstop-static': { src: 'dnstop.c', args: C },
+  'dnsplit-static': { src: 'dnsplit.c', args: C },
   'epoll-static': { src: 'epoll.c', args: C },
   'futexbs-static': { src: 'futexbs.c', args: [...C, '-pthread'] },
   'sigmask-static': { src: 'sigmask.c', args: C },
