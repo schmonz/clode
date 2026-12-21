@@ -158,7 +158,9 @@ function publishedRecipe(tag, manifest) {
 }
 
 export async function check({ repo, tag, manifestFile } = {}) {
-  const slug = repo || repoSlug();
+  // The slug names the release to fetch; a local --manifest fetches nothing, so
+  // there it is only a report label and its absence must not fail the check.
+  let slug = repo;
   let found;
   if (manifestFile) {
     // --tag is needed only when the recipe must be DERIVED from the tag's tree.
@@ -173,8 +175,10 @@ export async function check({ repo, tag, manifestFile } = {}) {
       throw new DriftError('--manifest needs --tag: this manifest carries no recipe, so the published '
         + 'recipe must be derived from the tag it shipped at');
     }
+    if (!slug) { try { slug = repoSlug(); } catch { slug = "(none: local --manifest)"; } }
     found = { tag, publishedAt: null, asset: manifestFile, manifest: m };
   } else {
+    slug = slug || repoSlug();
     found = await fetchManifest(slug, tag);
   }
   const pub = publishedRecipe(found.tag, found.manifest);

@@ -1070,3 +1070,16 @@ What the record says about the rest:
 
 Nothing recorded explains plan 2a's slower runs: min 10, max 41, mean 16.97. The VM's or the M1 host's load during
 that soak was not recorded, so the cause of the rest of the drop is UNVERIFIED.
+
+## templates-drift round-trip failure (plan 2b, resolved in plan 2c)
+
+The "round trip: a stamped manifest satisfies templates-drift" test in
+test/build-templates-manifest.test.cjs failed in the baude-dev container, never
+on the Mac. Measured: in the container (rsync'd tree, no `origin` remote),
+`node --test test/build-templates-manifest.test.cjs` failed that one test with
+"cannot determine the GitHub repo (no GITHUB_REPOSITORY, no github origin
+remote)". Cause: `check()` in scripts/templates-drift.mjs resolved the repo slug
+eagerly, though a local `--manifest` with a stamped recipe fetches nothing. Fixed
+by resolving it lazily (a report label only on that path); regression test in
+test/templates-drift.test.cjs. After the fix both files pass (31/31) on the Mac
+and in the container.
