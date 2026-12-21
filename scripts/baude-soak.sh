@@ -12,12 +12,16 @@
 #
 # Results: ok (expected rc and regex), crash (rc >= 128: a signal), hang (timeout; CMD and every descendant are
 # killed with KILL and rc is recorded as 137), wrong (any other rc, or the regex did not match).
+# After every run, whatever its result, the run's leftover processes are killed (see sweep).
 # Prints `soak: N=<n> ok=<a> crash=<b> hang=<c> wrong=<d>`; exits 0 if every run is ok, else 1.
 #
 # Portable POSIX sh (Ubuntu's dash, NetBSD's sh, macOS): no timeout(1), no setsid, no arrays, and no job control:
 # `set -m` is not used, because it cannot be trusted to mean anything (NetBSD's sh accepts it without a tty, then gives
 # the child no process group of its own, and its `wait` returns when the child is merely STOPped). A watcher kills the
-# tree of CMD on timeout, found with ps (see kill_tree). Seconds are whole seconds (date +%s).
+# tree of CMD on timeout, found with ps (see kill_tree).
+# Seconds: whole seconds, rounded, from /proc/uptime where it is readable (Linux; NetBSD's procfs), a clock that a
+# wall-clock step does not move. Elsewhere (macOS) from date +%s, where a step can show; a negative difference is
+# recorded as 0.
 n=1; tmo=90; erc=0; re=; out=
 while [ $# -gt 0 ]; do
   case $1 in
@@ -67,12 +71,59 @@ kill_tree() {
   kill -s KILL $all 2>/dev/null
 }
 
-# run_one: CMD with its combined output in $work/log, its rc in $work/rc,
-# $work/hang if it timed out.
+# now: a clock reading in hundredths of a second (see the header).
+now() {
+  if [ -r /proc/uptime ]; then awk '{ printf "%d\n", $1 * 100 }' /proc/uptime; else echo "$(date +%s)00"; fi
+}
+
+# env_pids VALUE: the pids of the processes whose environment holds BAUDE_SOAK_RUN=VALUE, read the way $envhow says
+# (proc: /proc/<pid>/environ; ps: ps with the environment, -E on macOS, -e on the BSDs). In the ps output the marker
+# is matched as one string that awk's own arguments do not contain, so the awk does not find itself.
+env_pids() {
+  case $envhow in
+    proc) grep -l -a -F -e "BAUDE_SOAK_RUN=$1" /proc/[0-9]*/environ 2>/dev/null | sed 's|^/proc/||; s|/environ$||' ;;
+    ps-E|ps-e) ps -A "-${envhow#ps-}" -ww -o pid= -o command= 2>/dev/null |
+      awk -v a=BAUDE_SOAK_RUN= -v b="$1" 'index($0, a b) { print $1 }' ;;
+  esac
+}
+
+# Which way of reading another process's environment works here: the first that finds a probe process carrying a
+# marker. None (envhow empty) means no sweep, said once on stderr. The probe is the sh that echoes its own pid: it
+# carries the marker from its exec on, so the probe cannot race it.
+envhow=
+probe="${work##*/}-probe"
+for how in proc ps-E ps-e; do
+  pp=$(BAUDE_SOAK_RUN=$probe sh -c 'echo $$; exec sleep 30 >/dev/null 2>&1' &)
+  envhow=$how
+  found=$(env_pids "$probe")
+  kill -s KILL "$pp" 2>/dev/null
+  [ -n "$pp" ] && [ "$found" = "$pp" ] && break
+  envhow=
+done
+[ -n "$envhow" ] || echo "baude-soak: cannot read other processes' environments here; a run's orphans are not swept" >&2
+
+# sweep VALUE: KILL every process carrying BAUDE_SOAK_RUN=VALUE: CMD's descendants, orphaned or not, since each inherits
+# the environment (one that drops or changes the variable escapes). STOP them and re-read until the set stops changing,
+# so none forks away meanwhile, then KILL. VALUE is unique to the run, and this script never carries it, so the sweep
+# reaches nothing outside the run.
+sweep() {
+  [ -n "$envhow" ] || return 0
+  sall=; sprev=x
+  while [ "$sall" != "$sprev" ]; do
+    sprev=$sall
+    [ -z "$sall" ] || kill -s STOP $sall 2>/dev/null
+    sall=$(env_pids "$1" | sort -n | tr '\n' ' ')
+  done
+  [ -z "$sall" ] || kill -s KILL $sall 2>/dev/null
+}
+
+# run_one MARK CMD...: CMD with BAUDE_SOAK_RUN=MARK in its environment, its combined output in $work/log, its rc in
+# $work/rc, $work/hang if it timed out.
 run_one() {
+  mark=$1; shift
   rm -f "$work/rc" "$work/hang"
   (
-    "$@" >"$work/log" 2>&1 </dev/null &
+    BAUDE_SOAK_RUN=$mark "$@" >"$work/log" 2>&1 </dev/null &
     cpid=$!
     ( sleep "$tmo"; : >"$work/hang"; kill_tree "$cpid" ) &
     wpid=$!
@@ -87,9 +138,14 @@ run_one() {
 ok=0; crash=0; hang=0; wrong=0
 i=1
 while [ "$i" -le "$n" ]; do
-  t0=$(date +%s)
-  run_one "$@"
-  t1=$(date +%s)
+  # The marker has one length for every run (the work dir's name is fixed-length), so it moves every run's environment
+  # by the same bytes (the online soak sweeps stack layouts through PAD).
+  mark="${work##*/}-$(printf %06d "$i")"
+  t0=$(now)
+  run_one "$mark" "$@"
+  t1=$(now)
+  sweep "$mark"
+  secs=$(( (t1 - t0 + 50) / 100 )); [ "$secs" -ge 0 ] || secs=0
   rc=$(cat "$work/rc" 2>/dev/null)
   [ -n "$rc" ] || rc=1
   if [ -f "$work/hang" ]; then
@@ -103,7 +159,7 @@ while [ "$i" -le "$n" ]; do
   else
     res=ok; ok=$((ok + 1))
   fi
-  printf '%s\t%s\t%s\t%s\n' "$i" "$res" "$rc" "$((t1 - t0))" >>"$out"
+  printf '%s\t%s\t%s\t%s\n' "$i" "$res" "$rc" "$secs" >>"$out"
   i=$((i + 1))
 done
 

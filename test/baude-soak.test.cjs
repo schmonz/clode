@@ -112,6 +112,69 @@ test('classifies-hang-and-kills-tree: a self-exec\'ing command is dead, not stop
   }
 });
 
+// Per-run seconds come from a monotonic clock where the host has one (/proc/uptime: Linux, and NetBSD's procfs), so a
+// wall-clock step during a run is not the run's time; the plan-2b linux-x64 re-soak printed -4 s from `date +%s`. A
+// stub `date` on PATH steps the wall clock an hour per call, back and then forward. Never negative anywhere; on a host
+// with /proc/uptime the step does not show at all.
+test('seconds: a wall-clock step is never a negative or hour-long run', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  const bin = path.join(d, 'bin');
+  fs.mkdirSync(bin);
+  const uptime = (() => { try { fs.readFileSync('/proc/uptime'); return true; } catch { return false; } })();
+  for (const [what, step] of [['back', -3600], ['forward', 3600]]) {
+    fs.writeFileSync(path.join(bin, 'date'), [
+      '#!/bin/sh',
+      `n=$(cat "${d}/calls" 2>/dev/null || echo 0); echo $((n + 1)) >"${d}/calls"`,
+      `echo $((1000000 + n * (${step})))`, ''].join('\n'), { mode: 0o755 });
+    fs.rmSync(path.join(d, 'calls'), { force: true });
+    const out = path.join(d, 'out.tsv');
+    const r = spawnSync('sh', [SOAK, '-n', '2', '-t', '20', '-o', out, '--', 'true'],
+      { encoding: 'utf8', timeout: 60000, cwd: d, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
+    const rows = fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => l.split('\t'));
+    assert.match(r.stdout, /^soak: N=2 ok=2 crash=0 hang=0 wrong=0$/m, `${what}: ${r.stdout}${r.stderr}`);
+    assert.ok(rows.every((x) => /^\d+$/.test(x[3])), `${what}: seconds are whole and never negative: ${rows.map((x) => x[3])}`);
+    if (uptime) assert.ok(rows.every((x) => Number(x[3]) < 60), `${what}: /proc/uptime, not the stepped date: ${rows.map((x) => x[3])}`);
+  }
+});
+
+function leftovers(marker, secs) {
+  const ps = spawnSync('ps', ['-ax', '-o', 'stat=', '-o', 'args='], { encoding: 'utf8' });
+  return ps.stdout.split('\n').filter((l) => (l.includes(marker) || l.includes(`sleep ${secs}`)) && !/^\s*Z/.test(l));
+}
+
+// A run's orphans are swept after every run, not only after a hang: CMD runs with BAUDE_SOAK_RUN=<unique per run> in
+// its environment, and every process that still carries it after the run is killed. Process groups are not used
+// (NetBSD's sh gives none without a tty). The sleeper here is double-forked: reparented away before CMD exits, so no
+// walk from CMD's pid can reach it.
+test('orphans: a command that double-forks a sleeper leaves nothing behind, whatever its result', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  const secs = String(41000 + crypto.randomBytes(2).readUInt16BE(0) % 9000);
+  for (const [what, end, res, rc] of [['ok', 'exit 0', 'ok', '0'], ['crash', 'kill -SEGV $$', 'crash', '139'],
+    ['wrong', 'exit 3', 'wrong', '3']]) {
+    const marker = 'orphanmarker' + crypto.randomBytes(6).toString('hex');
+    const { rows } = soak(d, ['-n', '1', '-t', '20'],
+      ['sh', '-c', `( sh -c 'sleep ${secs}; : ${marker}' & ) ; sleep 1; ${end}`]);
+    assert.deepStrictEqual(rows.map((x) => [x[1], x[2]]), [[res, rc]], what);
+    assert.deepStrictEqual(leftovers(marker, secs), [], `${what}: no double-forked sleeper survives the run`);
+  }
+});
+
+// The sweep kills only the run's own processes: not one carrying another run's marker, not one without any.
+test('orphans: the sweep spares processes outside the run', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  const { spawn } = require('node:child_process');
+  const secs = String(51000 + crypto.randomBytes(2).readUInt16BE(0) % 9000);
+  const kids = [{ BAUDE_SOAK_RUN: 'baude-soak.XXXXXX-000001' }, {}].map((extra) => {
+    const k = spawn('sleep', [secs], { detached: true, stdio: 'ignore', env: { ...process.env, ...extra } });
+    k.unref();
+    return k;
+  });
+  t.after(() => kids.forEach((k) => { try { process.kill(k.pid, 'SIGKILL'); } catch { /* gone */ } }));
+  const { rows } = soak(d, ['-n', '2', '-t', '20'], ['sh', '-c', '( sleep 300 & ) ; exit 0']);
+  assert.deepStrictEqual(rows.map((x) => x[1]), ['ok', 'ok']);
+  for (const k of kids) assert.doesNotThrow(() => process.kill(k.pid, 0), `pid ${k.pid} outside the soak is alive`);
+});
+
 test('posix-only: parses under sh -n, and under dash when present', { skip: NO_POSIX }, () => {
   assert.strictEqual(spawnSync('sh', ['-n', SOAK]).status, 0);
   if (have('dash')) assert.strictEqual(spawnSync('dash', ['-n', SOAK]).status, 0);
