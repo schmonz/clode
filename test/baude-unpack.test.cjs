@@ -9,7 +9,7 @@
 // linked as upstream's is: dynamic, PT_INTERP /lib/ld-musl-x86_64.so.1, NEEDED libc.musl-x86_64.so.1 (linked against
 // the real musl loader, whose SONAME that is). The NEEDED matters: it is what makes musl's loader read its own name
 // at PT_INTERP's p_vaddr (see interp-points-at-cache).
-// Gating is blink-build.test.cjs's: Linux, x64 or arm64 (guests are x86-64; off x64 they are built with the cross compiler of test/baude-guest.cjs); online (it builds Blink) unless BLINK_BUILT names an
+// Gating is blink-build.test.cjs's: Linux x64 or arm64, or NetBSD arm64 (guests are x86-64; off x64 they are built with the cross compiler of test/baude-guest.cjs, or taken prebuilt from BAUDE_GUESTS); online (it builds Blink) unless BLINK_BUILT names an
 // already-built OUTDIR. Every run gets its own XDG_CACHE_HOME in a temp dir, so the real ~/.cache is never touched.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -18,11 +18,11 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { hostWhy, compileGuest, renameLineRe } = require('./baude-guest.cjs');
+const { LOADER_NAME, fixtureArgs } = require('./baude-fixtures.cjs');
 const { blobulateBaude, readTrailer } = require('../libexec/baude-blobulate.cjs');
 
 const REPO = path.resolve(__dirname, '..');
 const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');
-const HELLO_S = path.join(__dirname, 'fixtures', 'blink', 'hello.S');
 
 function why() {
   const host = hostWhy();
@@ -49,15 +49,11 @@ function built() {
   return ctx;
 }
 
-const LOADER_NAME = 'ld-musl-x86_64.so.1';
-
-// Links `src` to `out` as upstream's claude is linked (see the top), or as asked: `interp` another PT_INTERP name,
-// `static` no PT_INTERP at all.
-function link(src, out, { interp = `/lib/${LOADER_NAME}`, static: isStatic = false } = {}) {
+// Builds the fixture `name` (test/baude-fixtures.cjs) to `out`, linked as upstream's claude is (see the top) for the musl
+// ones; or takes it from $BAUDE_GUESTS.
+function link(name, out) {
   const loader = path.join(built().out, 'musl', 'lib', LOADER_NAME);
-  const args = isStatic ? ['-nostdlib', '-static', '-o', out, src]
-    : ['-nostdlib', '-o', out, src, `-Wl,-dynamic-linker,${interp}`, '-Wl,--no-as-needed', loader];
-  compileGuest(args);
+  compileGuest(fixtureArgs(name, out, loader), { name });
 }
 
 // An ELF64 little-endian file's PT_INTERP ({ phdr, offset, vaddr, filesz, memsz, name }) and PT_LOADs.
@@ -79,15 +75,15 @@ function elf(buf) {
   return { interp, loads };
 }
 
-// A fresh temp dir per test: the hello fixture (or the program assembled from `src`), the blobulated baude, the cache
+// A fresh temp dir per test: the guest fixture (hello unless a test names another), the blobulated baude, the cache
 // root (`opts.cache(d)`, if given, else <d>/cache), and `work`, an empty directory every run starts in (the user's
-// project, as it were). opts.link: link()'s options; opts.mutate(buf): the linked program's bytes, changed.
-async function setup(t, src = HELLO_S, opts = {}) {
+// project, as it were). `fixture`: the guest's name in test/baude-fixtures.cjs. opts.mutate(buf): the linked program's bytes, changed.
+async function setup(t, fixture = 'hello-musl', opts = {}) {
   const c = built();
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-case-'));
   t.after(() => fs.rmSync(d, { recursive: true, force: true }));
   const hello = path.join(d, 'hello-x64');
-  link(src, hello, opts.link);
+  link(fixture, hello);
   if (opts.mutate) fs.writeFileSync(hello, opts.mutate(fs.readFileSync(hello)));
   const baude = path.join(d, 'baude');
   const { sha256 } = await blobulateBaude({
@@ -107,31 +103,10 @@ async function setup(t, src = HELLO_S, opts = {}) {
 
 // A program that makes Blink log, as Claude does at once (prctl, mprotect, statx): statx (0x14c) is a syscall
 // Blink does not have ("missing syscall 0x14c"); then it writes "logged\n" and exits 0.
-const LOGS_S = `
-    .globl _start
-    .text
-_start:
-    movl $0x14c, %eax
-    syscall
-    movl $1, %eax
-    movl $1, %edi
-    leaq msg(%rip), %rsi
-    movl $7, %edx
-    syscall
-    movl $60, %eax
-    xorl %edi, %edi
-    syscall
-    .data
-msg: .ascii "logged\\n"
-`;
-
 test('blink.log goes into the unpack dir, never the directory baude starts in', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
-  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-logs-')), 'logs.S');
-  t.after(() => fs.rmSync(path.dirname(src), { recursive: true, force: true }));
-  fs.writeFileSync(src, LOGS_S);
-  const s = await setup(t, src);
+  const s = await setup(t, 'logs-musl');
   const r = s.run();
   assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
   assert.strictEqual(r.stdout, 'logged\n');
@@ -252,49 +227,10 @@ test('refuses a cache dir that is a symlink', async (t) => {
 // A10. Claude's short flags share letters with Blink's options (-m, -L, -C, -s ...). Patch 0005 puts its own options
 // before <dir>/claude, and everything the user typed after it; Blink's option parsing must stop at the program, so
 // every argument reaches the guest unchanged, in order. The guest here prints each of its arguments on its own line.
-const ARGV_S = `
-    .globl _start
-    .text
-_start:
-    movq (%rsp), %r12          /* argc */
-    leaq 8(%rsp), %r13         /* argv */
-    movq $1, %r14
-next:
-    cmpq %r12, %r14
-    jge done
-    movq (%r13,%r14,8), %rsi
-    xorl %edx, %edx
-len:
-    cmpb $0, (%rsi,%rdx)
-    je write
-    incq %rdx
-    jmp len
-write:
-    movl $1, %eax
-    movl $1, %edi
-    syscall
-    pushq $10
-    movl $1, %eax
-    movl $1, %edi
-    movq %rsp, %rsi
-    movl $1, %edx
-    syscall
-    popq %rax
-    incq %r14
-    jmp next
-done:
-    movl $60, %eax
-    xorl %edi, %edi
-    syscall
-`;
-
 test('short flags after the baude reach claude unchanged, Blink\'s own letters included', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
-  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-argv-')), 'argv.S');
-  t.after(() => fs.rmSync(path.dirname(src), { recursive: true, force: true }));
-  fs.writeFileSync(src, ARGV_S);
-  const s = await setup(t, src);
+  const s = await setup(t, 'argv-musl');
   const args = ['-p', '-c', 'say hi', '-m', '-L', 'x.log', '-C', 'y:', '-s', '--', '-h', 'with space', ''];
   const r = s.run(args);
   assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
@@ -405,27 +341,6 @@ test('an unpack dir that lost a part is moved aside and unpacked again, never tr
 // running from it, it is moved aside and unpacked again as layout 2 (plan1-layout-reunpacked). While a running baude
 // of the same payload may be using it, moving it would take that session's overlay root away, so the run refuses
 // instead and leaves it alone. The guest pauses with no argument (the running session) and says hello with one.
-const PAUSE_S = `
-    .globl _start
-    .text
-_start:
-    cmpq $2, (%rsp)
-    jge  hi
-    movl $34, %eax
-    syscall
-hi:
-    movl $1, %eax
-    movl $1, %edi
-    leaq msg(%rip), %rsi
-    movl $6, %edx
-    syscall
-    movl $60, %eax
-    xorl %edi, %edi
-    syscall
-    .data
-msg: .ascii "hello\\n"
-`;
-
 // Turns s.dir into what plan 1 left: root/lib/<loader>, claude as in the payload, and plan 1's marker (or none).
 function makePlan1(s, { marker = true } = {}) {
   const tr = readTrailer(new Uint8Array(fs.readFileSync(s.baude)));
@@ -469,10 +384,7 @@ test('plan1-layout-reunpacked', async (t) => {
 test('a plan-1 unpack dir a running session uses is refused, neither run nor moved aside', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
-  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-pause-')), 'pause.S');
-  t.after(() => fs.rmSync(path.dirname(src), { recursive: true, force: true }));
-  fs.writeFileSync(src, PAUSE_S);
-  const s = await setup(t, src);
+  const s = await setup(t, 'pause-musl');
   assert.strictEqual(s.run(['x']).stdout, 'hello\n');
   const { spawn } = require('node:child_process');
   const session = spawn(s.baude, [], { stdio: 'ignore', cwd: s.work, env: { ...process.env, XDG_CACHE_HOME: s.cache } });
@@ -597,7 +509,7 @@ test('interp-points-at-cache', async (t) => {
 test('long-cache-path-appends-interp', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
-  const s = await setup(t, HELLO_S, { cache: (d) => path.join(d, 'c'.repeat(60), 'd'.repeat(60)) });
+  const s = await setup(t, 'hello-musl', { cache: (d) => path.join(d, 'c'.repeat(60), 'd'.repeat(60)) });
   assert.ok(s.cache.length >= 120, `XDG_CACHE_HOME is ${s.cache.length} characters`);
   const r = s.run();
   assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
@@ -615,7 +527,7 @@ test('long-cache-path-appends-interp', async (t) => {
 test('interp-in-place-when-it-fits', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
-  const s = await setup(t, HELLO_S, { link: { interp: `/${'x'.repeat(400)}` } });
+  const s = await setup(t, 'hello-musl-longinterp');
   const r = s.run();
   assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
   assert.strictEqual(r.stdout, 'hello\n');
@@ -645,13 +557,13 @@ test('refuses a payload claude it cannot give a PT_INTERP', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const cases = [
-    ['static', { link: { static: true } }, /has no PT_INTERP \(it is not dynamically linked\)/],
+    ['static', { fixture: 'hello-static' }, /has no PT_INTERP \(it is not dynamically linked\)/],
     ['not ELF', { mutate: (b) => { b[0] = 0; return b; } }, /is not an ELF file/],
     ['ELFCLASS32', { mutate: (b) => { b[4] = 1; return b; } }, /is not a 64-bit ELF file \(ELFCLASS64\)/],
     ['big-endian', { mutate: (b) => { b[5] = 2; return b; } }, /is not a little-endian ELF file \(ELFDATA2LSB\)/],
   ];
   for (const [what, opts, want] of cases) {
-    const s = await setup(t, HELLO_S, opts);
+    const s = await setup(t, opts.fixture, opts);
     const r = s.run();
     assert.notStrictEqual(r.status, 0, what);
     assert.strictEqual(r.stdout, '', what);
@@ -661,21 +573,6 @@ test('refuses a payload claude it cannot give a PT_INTERP', async (t) => {
 });
 
 // The guest for creates-land-on-host: execve(argv[1], &argv[1], envp), else exit 127.
-const EXEC_S = `
-    .globl _start
-    .text
-_start:
-    movq (%rsp), %rcx
-    leaq 16(%rsp), %rsi
-    movq (%rsi), %rdi
-    leaq 16(%rsp,%rcx,8), %rdx
-    movl $59, %eax
-    syscall
-    movl $60, %eax
-    movl $127, %edi
-    syscall
-`;
-
 // A guest shell: Alpine's busybox, pinned in blink/PIN (test-busybox lines) and fetched by
 // scripts/fetch-musl-loader.sh, the script that fetches the musl loader, over a PIN of those lines as musl-loader ones.
 // Dynamic, so it is run as `<musl loader> <busybox> sh -c ...`: its own PT_INTERP names /lib/ld-musl-x86_64.so.1,
@@ -708,10 +605,7 @@ test('creates-land-on-host', async (t) => {
     return t.skip('CLODE_OFFLINE=1: the guest shell (busybox) is downloaded; run with `node test/run.mjs --online`');
   }
   const bb = busybox();
-  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-exec-')), 'exec.S');
-  t.after(() => fs.rmSync(path.dirname(src), { recursive: true, force: true }));
-  fs.writeFileSync(src, EXEC_S);
-  const s = await setup(t, src);
+  const s = await setup(t, 'exec-musl');
   const T = path.join(s.d, 'host');
   const home = path.join(s.d, 'home');
   fs.mkdirSync(T);
@@ -732,40 +626,6 @@ test('creates-land-on-host', async (t) => {
 // the user's project (measured on NetBSD 11, plan 2b spike), so baude sets RLIMIT_CORE to 0 (soft and hard) before
 // the guest runs. The guest reports the limit it sees (getrlimit(RLIMIT_CORE)), then kill(getpid(), SIGSEGV). Run
 // from a temp dir (s.work), under `ulimit -c unlimited`, so a core, were one dumped, would land there and nowhere else.
-const CRASH_S = `
-    .globl _start
-    .text
-_start:
-    movl $97, %eax             /* getrlimit(RLIMIT_CORE, &lim) */
-    movl $4, %edi
-    leaq lim(%rip), %rsi
-    syscall
-    movq lim(%rip), %rax
-    orq  lim+8(%rip), %rax
-    leaq zero(%rip), %rsi
-    testq %rax, %rax
-    jz   say
-    leaq some(%rip), %rsi
-say:
-    movl $1, %eax
-    movl $1, %edi
-    movl $7, %edx
-    syscall
-    movl $39, %eax             /* getpid */
-    syscall
-    movl %eax, %edi
-    movl $11, %esi             /* SIGSEGV */
-    movl $62, %eax             /* kill */
-    syscall
-    movl $60, %eax
-    movl $3, %edi
-    syscall
-    .data
-lim:  .quad 0, 0
-zero: .ascii "core 0\\n"
-some: .ascii "core 1\\n"
-`;
-
 // Files named as a core is on Linux (core, core.<pid>) or NetBSD (<prog>.core), anywhere under dir.
 function cores(dir) {
   const out = [];
@@ -782,10 +642,7 @@ function cores(dir) {
 test('no core file after a guest crash', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
-  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-crash-')), 'crash.S');
-  t.after(() => fs.rmSync(path.dirname(src), { recursive: true, force: true }));
-  fs.writeFileSync(src, CRASH_S);
-  const s = await setup(t, src);
+  const s = await setup(t, 'crash-musl');
   const r = spawnSync('/bin/sh', ['-c', 'ulimit -c unlimited || exit 99; exec "$0"', s.baude], {
     encoding: 'utf8', timeout: 60000, cwd: s.work, env: { ...process.env, XDG_CACHE_HOME: s.cache },
   });
@@ -801,7 +658,7 @@ test('no core file after a guest crash', async (t) => {
 test('cache base is realpath\'d', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
-  const s = await setup(t, HELLO_S, {
+  const s = await setup(t, 'hello-musl', {
     cache: (d) => {
       fs.mkdirSync(path.join(d, 'real-cache'), { mode: 0o700 });
       fs.symlinkSync(path.join(d, 'real-cache'), path.join(d, 'cache-link'));

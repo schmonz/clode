@@ -1,0 +1,48 @@
+'use strict';
+// baude-fixtures.cjs — the guests the Blink and baude tests run, by name, each built from a source in
+// test/fixtures/blink/. One list, shared by the tests (which build them through compileGuest) and by
+// test/build-guests.cjs (which builds them all on a host that has an x86-64 compiler, for a host that has none: it
+// points BAUDE_GUESTS at the result, see test/baude-guest.cjs).
+//   src      the source in test/fixtures/blink/
+//   args     the compiler arguments between the program and the source: -static C programs, -nostdlib asm
+//   musl     true: linked as upstream's claude is (dynamic, PT_INTERP `interp`, NEEDED the real musl loader)
+const path = require('node:path');
+
+const LOADER_NAME = 'ld-musl-x86_64.so.1';
+const DIR = path.join(__dirname, 'fixtures', 'blink');
+
+const ASM = ['-nostdlib', '-static'];
+const C = ['-static', '-O1'];
+const FIXTURES = {
+  'hello-static': { src: 'hello.S', args: ASM },
+  'bigmap-static': { src: 'bigmap.S', args: ASM }, // argv[1]: the byte count to map
+  'cpuid-static': { src: 'cpuid.S', args: ASM },
+  'blocked-static': { src: 'blocked.c', args: ['-static', '-pthread', '-O1'] },
+  'dontneed-static': { src: 'dontneed.c', args: C },
+  'dnlinear-static': { src: 'dnlinear.c', args: C },
+  'xmmedge-static': { src: 'xmmedge.c', args: C },
+  'jitretire-static': { src: 'jitretire.c', args: [...C, '-pthread'] },
+  'minsd-static': { src: 'minsd.c', args: C },
+  'addcf-static': { src: 'addcf.c', args: C },
+  'hello-musl': { src: 'hello.S', musl: true },
+  'hello-musl-longinterp': { src: 'hello.S', musl: true, interp: `/${'x'.repeat(400)}` },
+  'logs-musl': { src: 'logs.S', musl: true },
+  'argv-musl': { src: 'argv.S', musl: true },
+  'pause-musl': { src: 'pause.S', musl: true },
+  'exec-musl': { src: 'exec.S', musl: true },
+  'crash-musl': { src: 'crash.S', musl: true },
+};
+
+// The compiler arguments that build fixture `name` to `out`. `loader`: the musl loader a musl fixture is linked
+// against (a Blink build's musl/lib/ld-musl-x86_64.so.1); without one the musl fixtures cannot be built.
+function fixtureArgs(name, out, loader) {
+  const f = FIXTURES[name];
+  if (!f) throw new Error(`no such guest fixture: ${name}`);
+  const src = path.join(DIR, f.src);
+  if (!f.musl) return [...f.args, '-o', out, src];
+  if (!loader) throw new Error(`fixture ${name} is linked against the musl loader (${LOADER_NAME}): pass its path`);
+  return ['-nostdlib', '-o', out, src, `-Wl,-dynamic-linker,${f.interp || `/lib/${LOADER_NAME}`}`,
+    '-Wl,--no-as-needed', loader];
+}
+
+module.exports = { FIXTURES, LOADER_NAME, fixtureArgs };
