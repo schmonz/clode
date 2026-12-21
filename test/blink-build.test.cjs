@@ -8,7 +8,8 @@
 // 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
 // have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
 // the lock that retires blocks (patch 0015), give the guest epoll and eventfd2 on a host without epoll (patches 0016,
-// 0017), and its build log must show what patch 0001 lets through. The tests of a
+// 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), and its build log must show what
+// patch 0001 lets through. The tests of a
 // quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter).
 // Runs on Linux x64 and arm64 and NetBSD arm64 hosts alike (Blink is built for the host; the x86-64 guests are built with the cross
 // compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
@@ -392,6 +393,30 @@ test('patch 0019: futex(FUTEX_WAIT_BITSET) waits until an absolute deadline or a
     .map((w) => `${w}: ok\n`).join('') + 'futexbs: all ok\n';
   for (const args of [['-m', bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patch 0020: ppoll and pselect6 swap in the guest's mask for the call and pop the old one on the way out, but the
+// pop never raised m->attention (0016's epoll_pwait bug), so a signal the call's mask held, which came in during the
+// call, waited for some later sigprocmask(); and ppoll read its timeout after the push, so an invalid one returned
+// EINVAL with the call's mask left in place. sigmask.c's cases are Linux's answers: MEASURED 2026-12-21 natively on
+// linux-x64, every case ok. Blink 0001-0019 (-m and -j): "ppoll held: FAIL the SIGALRM held by the call's mask ran 0
+// times on the way out, want 1"; with each failure skipped, pselect6 held fails the same way and ppoll einval with
+// "SIGALRM is blocked after the call: its mask was left behind"; every sigsuspend case passes.
+test('patch 0020: ppoll, pselect6 and rt_sigsuspend restore the signal mask as Linux does', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'sigmask');
+  if (!bin) return;
+  const cases = ['unblock', 'pending-unblock', 'held', 'pending-held', 'einval'];
+  const want = ['ppoll', 'pselect6', 'sigsuspend']
+    .flatMap((call) => cases.filter((k) => call !== 'sigsuspend' || k !== 'einval').map((k) => `${call} ${k}: ok\n`))
+    .join('') + 'sigmask: all ok\n';
+  for (const args of [['-m', bin], ['-j', bin]]) {
+    const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 60000), killSignal: 'SIGKILL' });
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }

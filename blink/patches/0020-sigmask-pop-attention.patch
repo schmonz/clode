@@ -1,0 +1,89 @@
+blink patch 0020: ppoll() and pselect6() deliver a signal their mask held on the way out, and ppoll() never leaves its mask behind
+
+Bug: ppoll() and pselect6() push the guest's mask for the call and pop the old one at the end, as epoll_pwait() does,
+and like it (patch 0016) the pop never raised m->attention. A signal that came in during the call while the call's
+mask held it was enqueued without attention (EnqueueSignal raises it only for a deliverable signal), so once the old
+mask was back it waited for some later sigprocmask() or signal instead of being delivered on the way out, as Linux
+does. On every host. Separately, ppoll() read its timeout after the push, so an invalid (EINVAL) or unreadable
+(EFAULT) timeout returned with the call's mask left in place as the thread's mask, for good. Linux reads the timeout
+before it touches the mask.
+
+Fix: after the pop in Select() (pselect6) and SysPpoll(), if a signal is now deliverable, m->attention is set, so
+Blink delivers it at the next instruction (0016's epoll_pwait fix). ConsumeSignal() takes only signals the restored
+mask lets through, and clears each bit it delivers, so this delivers nothing twice and nothing still masked. SysPpoll()
+reads its timeout before the push.
+Not changed: rt_sigsuspend(). It pops the same way, without raising attention, but a sigsuspend only ends when a
+handler has run (Blink delivers it inside the call, from CheckInterrupt()), and that handler's rt_sigreturn raises
+attention, so a signal the call's mask held is delivered on the way out anyway: the fixture's sigsuspend cases pass
+with 0001-0019 (Evidence). pselect6() reads its timeout before Select() pushes, so it has no EINVAL leak.
+
+Repro: test/fixtures/blink/sigmask.c (test/blink-build.test.cjs "patch 0020"): for each of ppoll, pselect6 and
+rt_sigsuspend, SIGALRM blocked and the call's mask unblocking it, the alarm firing during the call or pending
+before it (EINTR, the handler ran once before the return, and not again after the unblock); SIGALRM unblocked and the
+call's mask holding it, the alarm firing during the call (no EINTR from it; the handler runs once on the way out, with
+no syscall in between: a spin); SIGALRM blocked and pending, the call's mask holding it too (no EINTR, the handler
+runs only at the unblock, once); and for ppoll and pselect6, an invalid timeout with a mask (EINVAL, the thread's mask
+unchanged).
+  gcc -static -O1 -o sigmask-static sigmask.c && OUT/blink -m sigmask-static && OUT/blink -j sigmask-static
+
+Evidence:
+- linux-x64 (baude-dev, kernel 5.15.112, gcc 13.3.0, 2026-12-21): the fixture natively (gcc -static -O1): all 14
+  cases ok and "sigmask: all ok", rc 0, 3 of 3 runs. Natively the held SIGALRM had run before the spin's first test
+  (a scratch copy printing the spin count: "spin=0" in each held case), so Linux delivers it on the way out.
+  Blink 0001-0019, -m and -j: "ppoll held: FAIL the SIGALRM held by the call's mask ran 0 times on the way out, want
+  1", rc 1. A scratch copy that goes on after a failure, -m and -j alike: ppoll held and pselect6 held fail that way
+  (and "later the handler had run 0 times, want 1", 100 ms on), ppoll einval fails with "SIGALRM is blocked after
+  the call: its mask was left behind", every other case, all 4 of rt_sigsuspend's among them, is ok.
+  Blink 0001-0020: all 14 cases ok and "sigmask: all ok", rc 0, 5 of 5 runs under -m and 5 of 5 under -j. Build rc
+  0, the same 2 warnings in make.log as 0001-0019. blink-build + baude-unpack + baude-guest with 0001-0020: 59 tests,
+  54 pass, 1 fail, 4 skip; the failure is 0019's futexbs wake cases ("wake-narrow: FAIL the wake woke 0, want 1 (the
+  waiter returned 0 errno 0)"), which fail as often without this patch: futexbs, 20 runs each, 0001-0019 2 (-m) and 5
+  (-j) of 20, 0001-0020 3 and 4 of 20; natively 0 of 20.
+- Ubuntu 24.04 arm64 and NetBSD 11 arm64: UNVERIFIED (relay pending).
+
+diff --git a/blink/syscall.c b/blink/syscall.c
+index a0a8653..7d8f998 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -5374,6 +5374,10 @@ static i32 Select(struct Machine *m,          //
+   if (sigmaskp_guest) {
+     m->sigmask = oldmask_guest;
+     SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
++    // a signal the pushed mask held is delivered now, as Linux does on the way out (patch 0020)
++    if (m->signals & ~m->sigmask) {
++      atomic_store_explicit(&m->attention, true, memory_order_release);
++    }
+   }
+   if (rc != -1) {
+     if ((readfds_addr &&
+@@ -5624,6 +5628,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+   const struct sigset_linux *sm;
+   struct timespec_linux timeout_linux;
+   struct timespec now, timeout, remain, deadline;
++  // the timeout is read before the mask is pushed: an EINVAL or EFAULT from it returned with the guest's mask
++  // still pushed, for good (patch 0020)
++  if (timeoutaddr && LoadTimespecRW(m, timeoutaddr, &timeout) == -1)
++    return -1;
+   if (sigmaskaddr) {
+     if (sigsetsize != 8)
+       return einval();
+@@ -5638,8 +5646,6 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+   }
+   if (!CheckInterrupt(m, false)) {
+     if (timeoutaddr) {
+-      if (LoadTimespecRW(m, timeoutaddr, &timeout) == -1)
+-        return -1;
+       deadline = AddTime(GetTime(), timeout);
+       rc = Poll(m, fdsaddr, nfds, deadline);
+       now = GetTime();
+@@ -5660,6 +5666,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+   if (sigmaskaddr) {
+     m->sigmask = oldmask;
+     SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
++    // a signal the pushed mask held is delivered now, as Linux does on the way out (patch 0020)
++    if (m->signals & ~m->sigmask) {
++      atomic_store_explicit(&m->attention, true, memory_order_release);
++    }
+   }
+   return rc;
+ }

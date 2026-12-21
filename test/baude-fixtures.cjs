@@ -25,6 +25,7 @@ const FIXTURES = {
   'dntrunc-static': { src: 'dntrunc.c', args: C },
   'epoll-static': { src: 'epoll.c', args: C },
   'futexbs-static': { src: 'futexbs.c', args: [...C, '-pthread'] },
+  'sigmask-static': { src: 'sigmask.c', args: C },
   'xmmedge-static': { src: 'xmmedge.c', args: C },
   'jitretire-static': { src: 'jitretire.c', args: [...C, '-pthread'] },
   'minsd-static': { src: 'minsd.c', args: C },
