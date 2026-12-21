@@ -16,6 +16,8 @@ const { spawnSync } = require('node:child_process');
 const REPO = path.resolve(__dirname, '..');
 const SOAK = path.join(REPO, 'scripts', 'baude-soak.sh');
 const NO_POSIX = process.platform === 'win32' ? 'POSIX sh, kill and ps; Windows is plan 3' : false;
+// baude-soak.sh sweeps no orphans on macOS (not a soak host; a sweep there is unexercised), so the sweep tests skip.
+const NO_SWEEP = NO_POSIX || (process.platform === 'darwin' ? 'baude-soak.sh does not sweep orphans on macOS' : false);
 
 function scene(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-soak-'));
@@ -146,7 +148,7 @@ function leftovers(marker, secs) {
 // its environment, and every process that still carries it after the run is killed. Process groups are not used
 // (NetBSD's sh gives none without a tty). The sleeper here is double-forked: reparented away before CMD exits, so no
 // walk from CMD's pid can reach it.
-test('orphans: a command that double-forks a sleeper leaves nothing behind, whatever its result', { skip: NO_POSIX }, (t) => {
+test('orphans: a command that double-forks a sleeper leaves nothing behind, whatever its result', { skip: NO_SWEEP }, (t) => {
   const d = scene(t);
   const secs = String(41000 + crypto.randomBytes(2).readUInt16BE(0) % 9000);
   for (const [what, end, res, rc] of [['ok', 'exit 0', 'ok', '0'], ['crash', 'kill -SEGV $$', 'crash', '139'],
@@ -160,7 +162,7 @@ test('orphans: a command that double-forks a sleeper leaves nothing behind, what
 });
 
 // The sweep kills only the run's own processes: not one carrying another run's marker, not one without any.
-test('orphans: the sweep spares processes outside the run', { skip: NO_POSIX }, (t) => {
+test('orphans: the sweep spares processes outside the run', { skip: NO_SWEEP }, (t) => {
   const d = scene(t);
   const { spawn } = require('node:child_process');
   const secs = String(51000 + crypto.randomBytes(2).readUInt16BE(0) % 9000);

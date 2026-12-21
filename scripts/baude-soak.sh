@@ -12,7 +12,7 @@
 #
 # Results: ok (expected rc and regex), crash (rc >= 128: a signal), hang (timeout; CMD and every descendant are
 # killed with KILL and rc is recorded as 137), wrong (any other rc, or the regex did not match).
-# After every run, whatever its result, the run's leftover processes are killed (see sweep).
+# After every run, whatever its result, the run's leftover processes are killed (see sweep; not on macOS).
 # Prints `soak: N=<n> ok=<a> crash=<b> hang=<c> wrong=<d>`; exits 0 if every run is ok, else 1.
 #
 # Portable POSIX sh (Ubuntu's dash, NetBSD's sh, macOS): no timeout(1), no setsid, no arrays, and no job control:
@@ -77,12 +77,13 @@ now() {
 }
 
 # env_pids VALUE: the pids of the processes whose environment holds BAUDE_SOAK_RUN=VALUE, read the way $envhow says
-# (proc: /proc/<pid>/environ; ps: ps with the environment, -E on macOS, -e on the BSDs). In the ps output the marker
-# is matched as one string that awk's own arguments do not contain, so the awk does not find itself.
+# (proc: /proc/<pid>/environ; ps-e: NetBSD's ps -e, which appends the environment). ps-e matches arguments as well as
+# the environment; the marker is matched as one string that awk's own arguments do not contain, so the awk does not
+# find itself.
 env_pids() {
   case $envhow in
     proc) grep -l -a -F -e "BAUDE_SOAK_RUN=$1" /proc/[0-9]*/environ 2>/dev/null | sed 's|^/proc/||; s|/environ$||' ;;
-    ps-E|ps-e) ps -A "-${envhow#ps-}" -ww -o pid= -o command= 2>/dev/null |
+    ps-e) ps -A -e -ww -o pid= -o command= 2>/dev/null |
       awk -v a=BAUDE_SOAK_RUN= -v b="$1" 'index($0, a b) { print $1 }' ;;
   esac
 }
@@ -90,9 +91,12 @@ env_pids() {
 # Which way of reading another process's environment works here: the first that finds a probe process carrying a
 # marker. None (envhow empty) means no sweep, said once on stderr. The probe is the sh that echoes its own pid: it
 # carries the marker from its exec on, so the probe cannot race it.
+# macOS gets no sweep: its ps -E shows the environment (measured with a probe, read-only), but a sweep there has not
+# been exercised, and macOS is not a soak host.
 envhow=
 probe="${work##*/}-probe"
-for how in proc ps-E ps-e; do
+case $(uname -s) in Darwin) hows= ;; *) hows="proc ps-e" ;; esac
+for how in $hows; do
   pp=$(BAUDE_SOAK_RUN=$probe sh -c 'echo $$; exec sleep 30 >/dev/null 2>&1' &)
   envhow=$how
   found=$(env_pids "$probe")
@@ -100,7 +104,7 @@ for how in proc ps-E ps-e; do
   [ -n "$pp" ] && [ "$found" = "$pp" ] && break
   envhow=
 done
-[ -n "$envhow" ] || echo "baude-soak: cannot read other processes' environments here; a run's orphans are not swept" >&2
+[ -n "$envhow" ] || echo "baude-soak: no orphan sweep on this host ($(uname -s)): a run's leftover processes are not killed" >&2
 
 # sweep VALUE: KILL every process carrying BAUDE_SOAK_RUN=VALUE: CMD's descendants, orphaned or not, since each inherits
 # the environment (one that drops or changes the variable escapes). STOP them and re-read until the set stops changing,

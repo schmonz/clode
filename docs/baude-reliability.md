@@ -50,6 +50,38 @@ here changes that.
 Of the classes Task 3 found, segv-raise-setjmp, bun-panic-connecting-socket and both hangs had 0 in the 400 serial
 soak runs from p8full on; sigill-jit had 3 in p8full and 0 since.
 
+## The soak harness: per-run seconds and orphans (plan 2c Task 5)
+
+`scripts/baude-soak.sh` changed in two ways (commit 913f0cfc and its follow-up). How runs are classified as
+ok/crash/hang/wrong is unchanged.
+
+- **Seconds.** Per-run seconds are now the difference of two /proc/uptime readings, rounded to whole seconds. They
+  used to be the difference of two `date +%s` readings. A wall-clock step such as the -4 s entry in the plan-2b x64
+  re-soak therefore no longer shows. That entry's own cause stays UNVERIFIED. /proc/uptime was measured on every soak
+  host (relay t2c5, drop dir report-t2c5-*.txt) across `sleep 2`:
+  - Ubuntu arm64: `114750.55` then `114752.60`.
+  - NetBSD 11 arm64 (procfs): `40403.78` then `40406.00`.
+  - linux-x64 `baude-dev`: `7346.54` then `7347.55` across `sleep 1`.
+
+  Three soak runs of `sleep 2` gave 2 2 2 on both relay hosts. Where /proc/uptime is unreadable (macOS, not a soak
+  host) the script falls back to `date` and records a negative difference as 0. A test steps a stub `date` an hour
+  per call and checks the step never shows as a negative or hour-long run. The online gate now prints
+  `seconds: n= min= median= max=` beside its `soak:` line.
+- **Orphans.** Each run's command gets `BAUDE_SOAK_RUN=<work dir name>-<run, 6 digits>` in its environment. The marker
+  is unique per run and has the same length for every run, so the PAD layout sweep is not disturbed. After every run,
+  ok and crash included, every process still carrying the marker is STOPped and re-read until the set is stable, then
+  KILLed. No process groups are used.
+  - The environments are read through /proc/<pid>/environ, chosen at startup by a probe. Relay t2c5 measured this
+    method on both relay hosts. NetBSD's `ps -e` also shows the environment there and is the fallback. macOS gets
+    no sweep.
+  - Relay t2c5, both hosts: a command that double-forks a sleeper and exits 0, or dies by SEGV, left 2 sleepers per 2
+    runs with the old script and none with the new one.
+  - `test/baude-soak.test.cjs` passed 10 of 10 on linux-x64, Ubuntu arm64 and NetBSD, including that processes
+    outside the run survive.
+  - A short real soak, N=5, gave `ok=5` on all three hosts.
+  - Known gap: a descendant that drops or rewrites `BAUDE_SOAK_RUN` in its environment escapes the sweep. So do
+    processes whose environment the soak's user cannot read.
+
 ## Setup for every measurement below (linux-x64, Task 3, 2026-12-20)
 
 - Host: container `baude-dev` (Ubuntu 24.04, x86-64, 6 CPUs, 16 GB), user `tester`. Docker's engine VM is
@@ -653,7 +685,8 @@ aarch64-host-only). Then `BAUDE_SOAK_N=100 node --test test/baude-soak.online.te
 `BLINK_BUILT=<build> BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs` (serial, 2026-12-21):
 `soak: N=100 ok=100 crash=0 hang=0 wrong=0`. Seconds per run (soak TSV): min -4, median 16, max 38, mean 16.29. A
 negative duration can only come from a wall-clock step, the same kind of artifact as plan 2a's measured one ("Final
-soak"), but this run logged no step, so the cause is UNVERIFIED. The mean includes that negative entry. The per-run
+soak"), but this run logged no step, so the cause is UNVERIFIED. (Seconds then came from `date +%s`; since plan 2c
+Task 5 they come from /proc/uptime, which no wall-clock step moves; see "The soak harness".) The mean includes that negative entry. The per-run
 figures were not kept (the temp dir was deleted), so the mean and median without it are not available: the median is
 one of 100 ranks and can move by at most one rank step. Plan 2a's x64 median was 16 s: the same. Upstream bytes
 were in a temp dir and are deleted; no core files.

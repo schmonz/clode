@@ -59,6 +59,15 @@ function breakdown(rows, runs) {
   return `${summary}\nrun result rc seconds pad class\n${lines.join('\n')}`;
 }
 
+// Per-run seconds (the TSV's 4th column) as min, median and max, for the soak's record (plan 2c needs median and max).
+function seconds(rows) {
+  const s = rows.split('\n').filter(Boolean).map((l) => Number(l.split('\t')[3])).sort((a, b) => a - b);
+  if (!s.length) return 'seconds: no rows';
+  const mid = s.length >> 1;
+  const median = s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+  return `seconds: n=${s.length} min=${s[0]} median=${median} max=${s[s.length - 1]}`;
+}
+
 test('baude-soak-p-hello', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -81,6 +90,7 @@ test('baude-soak-p-hello', async (t) => {
     assert.ok(m, `baude-soak.sh printed no summary (exit ${r.status}, signal ${r.signal}): ${r.stdout}${r.stderr}`);
     t.diagnostic(m[0]);
     const rows = fs.readFileSync(tsv, 'utf8');
+    t.diagnostic(seconds(rows));
     assert.strictEqual(Number(m[1]), n, `the soak ran ${m[1]} of ${n}:\n${breakdown(rows, runs)}`);
     const need = Math.ceil(0.99 * n);
     assert.ok(Number(m[2]) >= need, `${m[0]}: ${m[2]} ok, the gate needs ${need}. Runs sweep ${LAYOUTS} env layouts `
