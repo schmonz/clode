@@ -594,9 +594,13 @@ function assertNoBlinkCrash(r) {
 const MODES = [['-m'], ['-m', '-j']];
 const FOREIGN = /can't emulate: ELF is NetBSD executable/;
 
-for (const name of ['netbsdnote-static', 'netbsdnote-multi-static']) {
-  const title = name === 'netbsdnote-static' ? 'patch 0022: a NetBSD-noted ELF is not emulated'
-    : 'patch 0022: netbsd-note-after-other-notes (a GNU ABI note first) is not emulated';
+const NOTED = {
+  'netbsdnote-static': 'patch 0022: a NetBSD-noted ELF is not emulated',
+  'netbsdnote-multi-static': 'patch 0022: netbsd-note-after-other-notes (a GNU ABI note first) is not emulated',
+  // An 8-aligned PT_NOTE: a note's desc starts at header + name rounded up to 8 together (netbsdnote.S)
+  'netbsdnote-align8-static': 'patch 0022: a NetBSD note after a GNU property note in an 8-aligned PT_NOTE is found',
+};
+for (const [name, title] of Object.entries(NOTED)) {
   test(title, (t) => {
     const skip = why();
     if (skip) return t.skip(skip);

@@ -13,13 +13,19 @@ emulate: ELF is <OS> executable" and returns false, after the OpenBSD check, so 
 execve" path runs it on the host. It is general, not #ifdef'd on the host: a NetBSD program cannot be emulated as a
 Linux one on any host, and on a Linux host the native execve fails or runs it as the kernel would without Blink.
 The walk reads only within the mapped `size` bytes: a program header past them ends the walk; a PT_NOTE whose
-offset+filesz is past them is skipped; a note whose name or desc (rounded to 4, or to 8 in a segment aligned to 8,
-as Linux reads .note.gnu.property) does not lie within its segment ends that segment's walk (sizes are u32 rounded
-in u64, so 0xfffffffd cannot round to 0). Rows for other OSes are added only once measured on a real program of them.
+offset+filesz is past them is skipped; a note whose header, name or desc does not lie within its segment ends that
+segment's walk (sizes are u32 summed in u64, so 0xfffffffd cannot round to 0). Within a note, the desc starts at
+the 12-byte header plus the name, rounded up together to the segment's alignment (4, or 8 when p_align is 8, as for
+GNU property notes), and the next note at desc + descsz rounded up likewise, both from the note's start. That is
+the layout binutils' readelf takes: MEASURED 2026-12-21 (linux-x64, GNU ld and readelf of Ubuntu 24.04) on
+netbsdnote-align8-static, whose 8-aligned PT_NOTE holds a GNU property note (namesz 4, descsz 16, 32 bytes) and then
+the NetBSD note (desc at 24); `readelf -n` lists both. What Linux and glibc do is UNVERIFIED (not measured here).
+Rows for other OSes are added only once measured on a real program of them.
 
 Repro: test/blink-build.test.cjs "patch 0022" (test/fixtures/blink/netbsdnote.S, exec.S):
   BLINK_LOG_FILENAME=log OUT/blink -m exec-static netbsdnote-static   # log: "...: can't emulate: ELF is NetBSD executable"
   OUT/blink -m exec-static /bin/echo hi                               # on NetBSD amd64: prints hi
+The 8-byte note layout: netbsdnote-align8-static, in the "a NetBSD-noted ELF is not emulated" tests.
 The bounds: badnote-static (a NetBSD note's descsz, 0xfffffffd, past the file), and the test "truncated-note-is-safe
 (a PT_NOTE or the program headers past the end of the file)", which rewrites one header field of netbsdnote-static:
 PT_NOTE p_filesz or p_offset past EOF (skipped: emulated, runs), e_phoff past EOF or near 2^64, e_phentsize 0xfff8
@@ -50,11 +56,15 @@ Evidence:
   and node rc 0, logged "ELF is not AMD64" as before; netbsdnote-static and -multi logged "ELF is NetBSD executable",
   rc 127 (the arm64 kernel refuses x86-64); badnote, hello and addcf emulated, rc 0. The four "patch 0022" tests that
   run there pass; blink-build (with the quarter-JIT tests), baude-unpack, baude-guest, baude-soak: 0 fail on both.
+- Review fix (2026-12-21): the first version padded the name alone to the alignment (desc at 12 + ROUNDUP(namesz,
+  align)), which in an 8-aligned segment puts a 4-byte-named note's desc at 20, not 16, and walked past the NetBSD
+  note after a GNU property note. linux-x64: with that version the netbsdnote-align8-static test failed (no "can't
+  emulate" in the log; the fixture was emulated) and the other 0022 tests passed; with this one all pass.
 diff --git a/blink/loader.c b/blink/loader.c
-index 6a42f13..d58e836 100644
+index 6a42f13..2afb868 100644
 --- a/blink/loader.c
 +++ b/blink/loader.c
-@@ -276,6 +276,66 @@ static bool IsOpenbsdExecutable(struct Elf64_Ehdr_ *ehdr, size_t size) {
+@@ -276,6 +276,68 @@ static bool IsOpenbsdExecutable(struct Elf64_Ehdr_ *ehdr, size_t size) {
    return false;
  }
  
@@ -82,7 +92,7 @@ index 6a42f13..d58e836 100644
 +  const u8 *seg;
 +  Elf64_Phdr_ *phdr;
 +  const Elf64_Nhdr_ *nhdr;
-+  u64 phoff, phentsize, off, len, at, namesz, descsz, align;
++  u64 phoff, phentsize, off, len, at, namesz, descsz, align, desc, next;
 +  phoff = Read64(ehdr->phoff);
 +  phentsize = Read16(ehdr->phentsize);
 +  if (phentsize < sizeof(Elf64_Phdr_) || phoff > size) return NULL;
@@ -95,24 +105,26 @@ index 6a42f13..d58e836 100644
 +    len = Read64(phdr->filesz);
 +    if (off > size || len > size - off) continue;
 +    seg = (const u8 *)ehdr + off;
-+    // notes are padded to 4 bytes, or to 8 in a segment aligned to 8
-+    // (.note.gnu.property), as Linux's own reader takes them
++    // a note is its 12-byte header and name, padded together to the
++    // segment's alignment (4, or 8 when p_align is 8, as for GNU property
++    // notes), then its desc, padded likewise; offsets are from the note
 +    align = Read64(phdr->align) == 8 ? 8 : 4;
-+    for (at = 0; len - at >= sizeof(Elf64_Nhdr_);) {
++    for (at = 0; len - at >= sizeof(Elf64_Nhdr_); at += next) {
 +      nhdr = (const Elf64_Nhdr_ *)(seg + at);
-+      namesz = Read32(nhdr->namesz);  // u32 in u64: rounding cannot wrap
++      namesz = Read32(nhdr->namesz);  // u32 in u64: no sum here wraps
 +      descsz = Read32(nhdr->descsz);
-+      at += sizeof(Elf64_Nhdr_);
-+      if (ROUNDUP(namesz, align) > len - at) break;
-+      if (ROUNDUP(namesz, align) + ROUNDUP(descsz, align) > len - at) break;
++      desc = ROUNDUP(sizeof(Elf64_Nhdr_) + namesz, align);
++      if (desc > len - at || descsz > len - at - desc) break;
 +      for (j = 0; j < ARRAYLEN(kForeignOsNotes); ++j) {
 +        if (Read32(nhdr->type) == kForeignOsNotes[j].type &&
 +            namesz == kForeignOsNotes[j].namesz &&
-+            !memcmp(seg + at, kForeignOsNotes[j].name, namesz)) {
++            !memcmp(seg + at + sizeof(Elf64_Nhdr_), kForeignOsNotes[j].name,
++                    namesz)) {
 +          return kForeignOsNotes[j].os;
 +        }
 +      }
-+      at += ROUNDUP(namesz, align) + ROUNDUP(descsz, align);
++      next = ROUNDUP(desc + descsz, align);
++      if (next > len - at) break;  // the last note, its padding cut off
 +    }
 +  }
 +  return NULL;
@@ -121,7 +133,7 @@ index 6a42f13..d58e836 100644
  static bool IsHaikuExecutable(Elf64_Ehdr_ *ehdr, size_t size) {
  #ifdef __HAIKU__
    int i, n;
-@@ -317,6 +377,7 @@ static bool IsBinFile(const char *prog) {
+@@ -317,6 +379,7 @@ static bool IsBinFile(const char *prog) {
  
  bool IsSupportedExecutable(const char *path, void *image, size_t size) {
    Elf64_Ehdr_ *ehdr;
@@ -129,7 +141,7 @@ index 6a42f13..d58e836 100644
    if (IsBinFile(path)) {
      return true;
    }
-@@ -343,6 +404,10 @@ bool IsSupportedExecutable(const char *path, void *image, size_t size) {
+@@ -343,6 +406,10 @@ bool IsSupportedExecutable(const char *path, void *image, size_t size) {
        ExplainWhyItCantBeEmulated(path, "ELF is OpenBSD executable");
        return false;
      }

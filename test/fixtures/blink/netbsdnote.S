@@ -13,7 +13,13 @@
                               trusts the size, or rounds it in 32 bits, reads past the file or finds the note
                               whole. Patch 0022 takes a note only when all of it lies within its PT_NOTE and the
                               file, so this one is no NetBSD note and the program is emulated like any Linux one.
-   cc -nostdlib -static [-DMULTI|-DBADNOTE] -o OUT netbsdnote.S */
+     netbsdnote-align8-static -DALIGN8: an 8-aligned note section, so the linker gives it a PT_NOTE of its own with
+                              p_align 8, holding a GNU property note (owner "GNU", type 5, NT_GNU_PROPERTY_TYPE_0,
+                              16-byte desc) and then the NetBSD note. In an 8-aligned segment a note's desc starts at
+                              its header (12) plus name rounded up to 8 together, and the next note at desc + descsz
+                              rounded up to 8: the GNU note is 32 bytes, the NetBSD one 32 (desc at 24). A walker that
+                              rounds the name alone to 8 (12 + 8 = 20, not 16) misses the NetBSD note.
+   cc -nostdlib -static [-DMULTI|-DBADNOTE|-DALIGN8] -o OUT netbsdnote.S */
     .globl _start
     .text
 _start:
@@ -28,15 +34,36 @@ _start:
     .section .rodata
 msg: .ascii "netbsdnote ran\n"
 
+#ifdef ALIGN8
+    .section .note.netbsdnote8, "a", @note
+    .p2align 3
+    .long 4                /* namesz: "GNU\0" */
+    .long 16               /* descsz */
+    .long 5                /* NT_GNU_PROPERTY_TYPE_0 */
+    .asciz "GNU"           /* 12 + 4 = 16: the desc starts here, already 8-aligned */
+    .long 0xc0000002       /* GNU_PROPERTY_X86_FEATURE_1_AND */
+    .long 4                /* pr_datasz */
+    .long 0                /* no features */
+    .long 0                /* pad to 8 */
+    .long 7                /* namesz: "NetBSD\0" (this note starts at 32) */
+    .long 4                /* descsz */
+    .long 1                /* NT_NETBSD_IDENT */
+    .asciz "NetBSD"        /* 12 + 7 = 19, rounded up to 8: the desc at 24 */
+    .p2align 3
+    .long 1101000000
+    .p2align 3
+#else
     .section .note.netbsdnote, "a", @note
     .p2align 2
-#ifdef MULTI
+#endif
+#if defined(MULTI) && !defined(ALIGN8)
     .long 4                /* namesz: "GNU\0" */
     .long 16               /* descsz */
     .long 1                /* NT_GNU_ABI_TAG */
     .asciz "GNU"
     .long 0, 3, 2, 0       /* ELF_NOTE_OS_LINUX, 3.2.0 */
 #endif
+#ifndef ALIGN8
     .long 7                /* namesz: "NetBSD\0" */
 #ifdef BADNOTE
     .long 0xfffffffd       /* descsz, hand-set: far past the PT_NOTE and the file */
@@ -47,3 +74,4 @@ msg: .ascii "netbsdnote ran\n"
     .asciz "NetBSD"
     .p2align 2
     .long 1101000000
+#endif

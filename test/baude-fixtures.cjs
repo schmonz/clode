@@ -18,6 +18,7 @@ const FIXTURES = {
   'exec-static': { src: 'exec.S', args: ASM }, // execs argv[1] with argv[1..]: what the guest runs, Blink decides
   'netbsdnote-static': { src: 'netbsdnote.S', args: ASM }, // patch 0022: a Linux program with a NetBSD ABI note
   'netbsdnote-multi-static': { src: 'netbsdnote.S', args: [...ASM, '-DMULTI'] }, // a GNU ABI note, then NetBSD's
+  'netbsdnote-align8-static': { src: 'netbsdnote.S', args: [...ASM, '-DALIGN8'] }, // 8-aligned: GNU property, NetBSD
   'badnote-static': { src: 'netbsdnote.S', args: [...ASM, '-DBADNOTE'] }, // its NetBSD note's descsz runs past EOF
   'bigmap-static': { src: 'bigmap.S', args: ASM }, // argv[1]: the byte count to map
   'cpuid-static': { src: 'cpuid.S', args: ASM },
