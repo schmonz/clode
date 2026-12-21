@@ -9,17 +9,18 @@ const path = require('node:path');
 const { hostWhy, guestCc, compileGuest, renameLineRe, CROSS_CC } = require('./baude-guest.cjs');
 const { FIXTURES } = require('./baude-fixtures.cjs');
 
-test('the gate admits linux x64 and arm64 and netbsd arm64, and nothing else', () => {
+test('the gate admits linux x64 and arm64 and netbsd x64 and arm64, and nothing else', () => {
   assert.strictEqual(hostWhy('linux', 'x64'), null);
   assert.strictEqual(hostWhy('linux', 'arm64'), null);
   for (const [p, a] of [['darwin', 'x64'], ['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'ia32'], ['linux', 'ppc64']]) {
-    assert.match(hostWhy(p, a), new RegExp(`needs a Linux x64 or arm64 host, or NetBSD arm64 \\(this is ${p}-${a}\\)`));
+    assert.match(hostWhy(p, a), new RegExp(`needs a Linux x64 or arm64 host, or NetBSD x64 or arm64 \\(this is ${p}-${a}\\)`));
   }
 });
 
-test('hostWhy admits netbsd-arm64', () => {
+test('hostWhy admits netbsd-arm64 and netbsd-x64', () => {
   assert.strictEqual(hostWhy('netbsd', 'arm64'), null);
-  assert.match(hostWhy('netbsd', 'x64'), /this is netbsd-x64/);
+  assert.strictEqual(hostWhy('netbsd', 'x64'), null);
+  assert.match(hostWhy('netbsd', 'ia32'), /this is netbsd-ia32/);
   assert.match(hostWhy('freebsd', 'arm64'), /this is freebsd-arm64/);
 });
 
@@ -63,32 +64,44 @@ test('every fixture names a source that exists', () => {
   }
 });
 
-test('the guest compiler is cc on x64 and the x86-64 cross compiler elsewhere', () => {
-  assert.strictEqual(guestCc('x64'), 'cc');
-  assert.strictEqual(guestCc('arm64'), CROSS_CC);
+test('guestCc on netbsd-x64 is not cc', () => {
+  assert.strictEqual(guestCc('x64', 'netbsd'), CROSS_CC);
+  assert.notStrictEqual(guestCc('x64', 'netbsd'), 'cc');
+});
+
+test('the guest compiler is cc on linux-x64 and the x86-64 cross compiler elsewhere', () => {
+  assert.strictEqual(guestCc('x64', 'linux'), 'cc');
+  assert.strictEqual(guestCc('arm64', 'linux'), CROSS_CC);
   assert.strictEqual(CROSS_CC, 'x86_64-linux-gnu-gcc');
 });
 
 test('a missing cross compiler on arm64 FAILS, naming the packages, rather than skipping', () => {
   const enoent = () => ({ error: Object.assign(new Error('spawn'), { code: 'ENOENT' }), status: null });
-  assert.throws(() => compileGuest(['-o', 'x', 'y.S'], { arch: 'arm64', spawn: enoent }),
+  assert.throws(() => compileGuest(['-o', 'x', 'y.S'], { arch: 'arm64', platform: 'linux', spawn: enoent }),
     /x86_64-linux-gnu-gcc not found.*gcc-x86-64-linux-gnu.*libc6-dev-amd64-cross/s);
 });
 
 test('compileGuest runs the chosen compiler with the given args, and reports a compiler failure', () => {
   const seen = [];
-  compileGuest(['-a'], { arch: 'arm64', spawn: (c, a) => { seen.push([c, a]); return { status: 0 }; } });
-  compileGuest(['-b'], { arch: 'x64', spawn: (c, a) => { seen.push([c, a]); return { status: 0 }; } });
+  compileGuest(['-a'], { arch: 'arm64', platform: 'linux', spawn: (c, a) => { seen.push([c, a]); return { status: 0 }; } });
+  compileGuest(['-b'], { arch: 'x64', platform: 'linux', spawn: (c, a) => { seen.push([c, a]); return { status: 0 }; } });
   assert.deepStrictEqual(seen, [[CROSS_CC, ['-a']], ['cc', ['-b']]]);
-  assert.throws(() => compileGuest([], { arch: 'x64', spawn: () => ({ status: 1, stderr: 'boom' }) }), /cc failed \(1\):\nboom/);
+  assert.throws(() => compileGuest([], { arch: 'x64', platform: 'linux', spawn: () => ({ status: 1, stderr: 'boom' }) }), /cc failed \(1\):\nboom/);
 });
 
-test('only an x64 host may skip for a missing static libc; off x64 it fails', () => {
+test('compileGuest on netbsd-x64 uses BAUDE_GUESTS, not cc', () => {
+  const seen = [];
+  assert.throws(() => compileGuest(['-o', 'x'], { arch: 'x64', platform: 'netbsd', env: {},
+    spawn: (c) => { seen.push(c); return ENOENT(); } }), /BAUDE_GUESTS is not set/);
+  assert.deepStrictEqual(seen, [CROSS_CC]);
+});
+
+test('only a linux-x64 host may skip for a missing static libc; elsewhere it fails', () => {
   const nolibc = () => ({ status: 1, stderr: '/usr/bin/ld: cannot find -lc' });
   let e;
-  try { compileGuest([], { arch: 'x64', spawn: nolibc }); } catch (x) { e = x; }
+  try { compileGuest([], { arch: 'x64', platform: 'linux', spawn: nolibc }); } catch (x) { e = x; }
   assert.strictEqual(e.staticLibcMissing, true);
-  try { compileGuest([], { arch: 'arm64', spawn: nolibc }); } catch (x) { e = x; }
+  try { compileGuest([], { arch: 'arm64', platform: 'linux', spawn: nolibc }); } catch (x) { e = x; }
   assert.strictEqual(e.staticLibcMissing, false);
   assert.match(e.message, /libc6-dev-amd64-cross/);
 });

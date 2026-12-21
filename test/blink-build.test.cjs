@@ -12,7 +12,7 @@
 // while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), and its build log must show
 // what patch 0001 lets through. The tests of a
 // quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter).
-// Runs on Linux x64 and arm64 and NetBSD arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
+// Runs on Linux x64 and arm64 and NetBSD x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
 // with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
 // already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
