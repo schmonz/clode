@@ -369,7 +369,7 @@ test('an unpack dir that lost a part is moved aside and unpacked again, never tr
   const claude = path.join(s.dir, 'claude');
   const edited = fs.statSync(claude).size;
   assert.ok(edited > tr.claudeLen, 'the cached claude is the edited one, longer than the payload\'s');
-  const text = `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen} layout 2 claude ${edited}\n`;
+  const text = `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen} layout 2 claude ${edited} interp ${path.join(s.dir, 'lib', LOADER_NAME)}\n`;
   assert.strictEqual(fs.readFileSync(marker, 'utf8'), text);
   const loader = path.join(s.dir, 'lib', LOADER_NAME);
   const damage = {
@@ -452,7 +452,8 @@ test('plan1-layout-reunpacked', async (t) => {
     assert.strictEqual(r.stdout, 'hello\n');
     assert.match(r.stderr, /the cache dir is from an older baude \(it has root\/\); unpacking it again/);
     assert.ok(!fs.existsSync(path.join(s.dir, 'root')), 'no root/ in the new unpack');
-    assert.match(fs.readFileSync(path.join(s.dir, 'complete'), 'utf8'), / layout 2 claude \d+\n$/);
+    assert.ok(fs.readFileSync(path.join(s.dir, 'complete'), 'utf8')
+      .endsWith(` layout 2 claude ${fs.statSync(path.join(s.dir, 'claude')).size} interp ${path.join(s.dir, 'lib', LOADER_NAME)}\n`));
     assert.strictEqual(elf(fs.readFileSync(path.join(s.dir, 'claude'))).interp.name, path.join(s.dir, 'lib', LOADER_NAME));
     // The old tree went aside whole, where clode's prune clears it; nothing of it is left in the unpack dir.
     const aside = fs.readdirSync(bdir).filter((n) => n.startsWith(`.tmp.${s.sha256}.`));
@@ -526,9 +527,10 @@ test('an unpack fsyncs its files and dirs before the rename, and the parent afte
   assert.ok(at(new RegExp(`^fsync\\(\\d+<${bdir}>\\)`)) > rename, 'the parent after');
 });
 
-// A9. Without /proc a baude cannot see its own bytes, so it is plain Blink; it says why on stderr instead of quietly
-// reading claude's arguments as Blink's. Run in a chroot that has the baude and its shared libraries but no /proc.
-test('without /proc it says why it is running as plain Blink', async (t) => {
+// A9. Without /proc a baude cannot see its own bytes, so it cannot tell whether it carries a payload; it says why on
+// stderr and exits 127 rather than quietly reading claude's arguments as Blink's. Run in a chroot that has the baude
+// and its shared libraries but no /proc.
+test('without /proc it says why and exits 127', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   if (process.getuid() !== 0) return t.skip('needs root for chroot');
@@ -551,8 +553,8 @@ test('without /proc it says why it is running as plain Blink', async (t) => {
     encoding: 'utf8', timeout: 60000, env: { PATH: '/', HOME: '/home', XDG_CACHE_HOME: '/cache' },
   });
   if (/Operation not permitted/.test(r.stderr) && !/baude:/.test(r.stderr)) return t.skip(`chroot refused: ${r.stderr}`);
-  assert.match(r.stderr, /^baude: cannot open \/proc\/self\/exe, so a payload cannot be looked for; running as plain Blink: \/proc\/self\/exe: No such file or directory$/m);
-  assert.notStrictEqual(r.status, 0);
+  assert.strictEqual(r.stderr, 'baude: cannot open /proc/self/exe (is procfs mounted?)\n');
+  assert.strictEqual(r.status, 127);
   assert.ok(!fs.existsSync(path.join(jail, 'cache')), 'nothing unpacked');
 });
 
@@ -724,4 +726,123 @@ test('creates-land-on-host', async (t) => {
   assert.strictEqual(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'), 'hi\n');
   assert.deepStrictEqual(unpackTree(s.dir), UNPACK_TREE, 'nothing new under the unpack dir');
   assert.deepStrictEqual(fs.readdirSync(s.work), []);
+});
+
+// Review focus 4. A crash under baude leaves no core file: an aborting claude dumps ~80 MB of upstream's bytes into
+// the user's project (measured on NetBSD 11, plan 2b spike), so baude sets RLIMIT_CORE to 0 (soft and hard) before
+// the guest runs. The guest reports the limit it sees (getrlimit(RLIMIT_CORE)), then kill(getpid(), SIGSEGV). Run
+// from a temp dir (s.work), under `ulimit -c unlimited`, so a core, were one dumped, would land there and nowhere else.
+const CRASH_S = `
+    .globl _start
+    .text
+_start:
+    movl $97, %eax             /* getrlimit(RLIMIT_CORE, &lim) */
+    movl $4, %edi
+    leaq lim(%rip), %rsi
+    syscall
+    movq lim(%rip), %rax
+    orq  lim+8(%rip), %rax
+    leaq zero(%rip), %rsi
+    testq %rax, %rax
+    jz   say
+    leaq some(%rip), %rsi
+say:
+    movl $1, %eax
+    movl $1, %edi
+    movl $7, %edx
+    syscall
+    movl $39, %eax             /* getpid */
+    syscall
+    movl %eax, %edi
+    movl $11, %esi             /* SIGSEGV */
+    movl $62, %eax             /* kill */
+    syscall
+    movl $60, %eax
+    movl $3, %edi
+    syscall
+    .data
+lim:  .quad 0, 0
+zero: .ascii "core 0\\n"
+some: .ascii "core 1\\n"
+`;
+
+// Files named as a core is on Linux (core, core.<pid>) or NetBSD (<prog>.core), anywhere under dir.
+function cores(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      if (e.isDirectory()) walk(path.join(d, e.name));
+      else if (/^core(\.\d+)?$|\.core$/.test(e.name)) out.push(path.join(d, e.name));
+    }
+  };
+  walk(dir);
+  return out;
+}
+
+test('no core file after a guest crash', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const src = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-crash-')), 'crash.S');
+  t.after(() => fs.rmSync(path.dirname(src), { recursive: true, force: true }));
+  fs.writeFileSync(src, CRASH_S);
+  const s = await setup(t, src);
+  const r = spawnSync('/bin/sh', ['-c', 'ulimit -c unlimited || exit 99; exec "$0"', s.baude], {
+    encoding: 'utf8', timeout: 60000, cwd: s.work, env: { ...process.env, XDG_CACHE_HOME: s.cache },
+  });
+  if (r.status === 99) return t.skip(`cannot raise the core limit here: ${r.stderr}`);
+  assert.strictEqual(r.signal, 'SIGSEGV', `the guest crashed: status ${r.status}, ${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(cores(s.work), [], 'no core in the start directory');
+  assert.deepStrictEqual(cores(s.cache), [], 'no core in the cache');
+  assert.strictEqual(r.stdout, 'core 0\n', 'the guest runs with RLIMIT_CORE 0');
+});
+
+// The cache base is realpath'd before <base>/clode/baude/<sha256>/ is built from it, so claude's PT_INTERP names the
+// real path, not the symlink XDG_CACHE_HOME went through.
+test('cache base is realpath\'d', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t, HELLO_S, {
+    cache: (d) => {
+      fs.mkdirSync(path.join(d, 'real-cache'), { mode: 0o700 });
+      fs.symlinkSync(path.join(d, 'real-cache'), path.join(d, 'cache-link'));
+      return path.join(d, 'cache-link');
+    },
+  });
+  const r = s.run();
+  assert.strictEqual(r.status, 0, `exited ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout, 'hello\n');
+  const real = path.join(fs.realpathSync(s.d), 'real-cache', 'clode', 'baude', s.sha256);
+  assert.strictEqual(elf(fs.readFileSync(path.join(real, 'claude'))).interp.name, path.join(real, 'lib', LOADER_NAME));
+});
+
+// The marker records the PT_INTERP path the unpack wrote. One that names another path (the cache was moved, or made
+// under another name for it), or that names none (plan 2a's layout-2 marker), is not trusted: the dir is moved aside
+// and unpacked again, and the run succeeds.
+test('marker with a different interp path is re-unpacked', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  assert.strictEqual(s.run().stdout, 'hello\n');
+  const marker = path.join(s.dir, 'complete');
+  const text = fs.readFileSync(marker, 'utf8');
+  const interp = path.join(s.dir, 'lib', LOADER_NAME);
+  assert.ok(text.endsWith(` interp ${interp}\n`), `the marker records the interp: ${text}`);
+  const bdir = path.join(s.cache, 'clode', 'baude');
+  const hurts = {
+    'interp edited': text.replace(` interp ${interp}\n`, ` interp /elsewhere/lib/${LOADER_NAME}\n`),
+    'no interp field (plan 2a)': text.replace(` interp ${interp}\n`, '\n'),
+  };
+  for (const [what, bad] of Object.entries(hurts)) {
+    fs.writeFileSync(marker, bad);
+    const r = s.run();
+    assert.strictEqual(r.status, 0, `${what}: exited ${r.status}: ${r.stderr}`);
+    assert.strictEqual(r.stdout, 'hello\n', what);
+    assert.match(r.stderr, /the cache dir's marker does not name this loader path; unpacking it again/, what);
+    const aside = fs.readdirSync(bdir).filter((n) => n.startsWith(`.tmp.${s.sha256}.`));
+    assert.strictEqual(aside.length, 1, `${what}: moved aside once`);
+    fs.rmSync(path.join(bdir, aside[0]), { recursive: true });
+    assert.strictEqual(fs.readFileSync(marker, 'utf8'), text, `${what}: unpacked again`);
+    assert.strictEqual(elf(fs.readFileSync(path.join(s.dir, 'claude'))).interp.name, interp);
+    assert.strictEqual(s.run().stderr, '', `${what}: the new unpack is trusted as it is`);
+  }
 });

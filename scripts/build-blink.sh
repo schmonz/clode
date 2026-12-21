@@ -17,6 +17,16 @@ export BLINK_PIN=$PIN
 
 die() { echo "build-blink: $*" >&2; exit 1; }
 
+# Blink's Makefile is GNU make's: BSD make (NetBSD's `make`) stops at its first `ifneq`. Use `make` if it is GNU Make,
+# else `gmake`; with neither, fail now, before the fetches and the build.
+pick_gnu_make() {
+  for m in make gmake; do
+    case $("$m" --version 2>/dev/null) in *"GNU Make"*) echo "$m"; return 0 ;; esac
+  done
+  return 1
+}
+GMAKE=$(pick_gnu_make) || die "GNU make is needed, and neither make nor gmake is GNU Make"
+
 # PIN lines are "name field field ..."; comment lines start with #.
 BLINK_COMMIT=$(awk '$1=="blink"{print $3}' "$PIN")
 [ -n "$BLINK_COMMIT" ] || die "incomplete $PIN"
@@ -63,7 +73,7 @@ done
 
 # 3. Build.
 JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
-(cd "$SRC" && ./configure >"$WORK/configure.log" 2>&1 && make -j"$JOBS" o//blink/blink >"$WORK/make.log" 2>&1) \
+(cd "$SRC" && ./configure >"$WORK/configure.log" 2>&1 && "$GMAKE" -j"$JOBS" o//blink/blink >"$WORK/make.log" 2>&1) \
   || { tail -n 30 "$WORK/configure.log" "$WORK/make.log" >&2 || true; die "blink build failed"; }
 [ -x "$SRC/o//blink/blink" ] || die "blink build produced no o//blink/blink"
 

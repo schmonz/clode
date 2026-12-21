@@ -187,6 +187,58 @@ for (const [sig, code] of [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]) 
   });
 }
 
+// GNU make: Blink's Makefile is GNU make's (BSD make stops at its first `ifneq`; measured on NetBSD 11, plan 2b spike).
+// `make` is used when `make --version` says GNU Make, else `gmake`; with neither, the script fails before fetching
+// anything, by name. The build itself runs on stubs: BLINK_SRC holds a `configure` that does nothing, `patch` takes
+// each patch and does nothing, and the chosen make records its argv and makes o//blink/blink.
+function makeStub(bin, name, version) {
+  fs.writeFileSync(path.join(bin, name), [
+    '#!/bin/sh',
+    `[ "$1" = --version ] && { echo "${version}"; exit 0; }`,
+    `echo "$*" >>"$FAKE_CURL_DIR/../${name}-built"`,
+    'mkdir -p o/blink && printf "#!/bin/sh\\n" >o/blink/blink && chmod 755 o/blink/blink', '',
+  ].join('\n'), { mode: 0o755 });
+}
+
+test('picks gmake when make is not GNU', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const a = s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+  s.pin([
+    'blink 0 0000000000000000000000000000000000000000 2026-12-19',
+    `musl-loader alpine first ${a} https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const src = path.join(s.d, 'src');
+  fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src, 'configure'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(s.bin, 'patch'), '#!/bin/sh\ncat >/dev/null\n', { mode: 0o755 });
+  makeStub(s.bin, 'make', 'BSD make');
+  makeStub(s.bin, 'gmake', 'GNU Make 4.4.1');
+  const out = path.join(s.d, 'out');
+  const r = spawnSync('/bin/sh', [BUILD, out], { encoding: 'utf8', env: { ...s.env, BLINK_SRC: src } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const built = (n) => { try { return fs.readFileSync(path.join(s.d, `${n}-built`), 'utf8'); } catch { return ''; } };
+  assert.match(built('gmake'), /^-j\d+ o\/\/blink\/blink\n$/, 'gmake built Blink');
+  assert.strictEqual(built('make'), '', 'BSD make was not asked to build');
+  assert.ok(fs.statSync(path.join(out, 'blink')).isFile());
+  assert.deepStrictEqual(s.leftovers(), []);
+});
+
+test('fails naming GNU make when none is found', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  // A PATH with no GNU make on it: a BSD `make`, no `gmake`, and only what the script needs before it looks.
+  makeStub(s.bin, 'make', 'BSD make');
+  for (const tool of ['dirname']) {
+    const real = spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+    fs.symlinkSync(real, path.join(s.bin, tool));
+  }
+  const r = spawnSync('/bin/sh', [BUILD, path.join(s.d, 'out')], { encoding: 'utf8', env: { ...s.env, PATH: s.bin } });
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /^build-blink: GNU make is needed, and neither make nor gmake is GNU Make$/m);
+  assert.deepStrictEqual(s.asked(), [], 'it fails before fetching anything');
+  assert.deepStrictEqual(s.leftovers(), []);
+});
+
 // Online: the real PIN's later sources, each alone, still give the pinned loader. The first (main/ apk) is the one
 // expected to go away; this proves what replaces it works today.
 test('the real PIN: every fallback musl-loader source yields the pinned loader', { skip: NO_POSIX }, (t) => {

@@ -1,9 +1,9 @@
 diff --git a/blink/baude.c b/blink/baude.c
 new file mode 100644
-index 0000000..405cf4b
+index 0000000..86396a0
 --- /dev/null
 +++ b/blink/baude.c
-@@ -0,0 +1,629 @@
+@@ -0,0 +1,670 @@
 +// baude.c -- one file that is Blink and the program it runs.
 +//
 +// clode writes baude as: this Blink binary, then a payload (the musl loader followed by upstream's
@@ -14,8 +14,9 @@ index 0000000..405cf4b
 +// The trailer counts only when the lengths add up to the file size exactly, so a truncated or extended file is
 +// plain Blink and behaves exactly as before.
 +//
-+// With a trailer, the payload is unpacked once into ${XDG_CACHE_HOME:-$HOME/.cache}/clode/baude/<sha256-hex>/
-+// (lib/ld-musl-x86_64.so.1 and claude: cache layout 2) and the arguments become
++// With a trailer, core dumps are turned off (RLIMIT_CORE 0), the payload is unpacked once into <base>/clode/baude/
++// <sha256-hex>/, where <base> is the real path of ${XDG_CACHE_HOME:-$HOME/.cache} (lib/ld-musl-x86_64.so.1 and
++// claude: cache layout 2), and the arguments become
 +//   argv[0] -m -L <dir>/blink.log -C / <dir>/claude argv[1..]
 +// so the rest of main runs it as if invoked that way. Blink's log goes to <dir>/blink.log (-L), not to Blink's
 +// default, blink.log in the start directory: that is the user's project, and Claude makes Blink log at once.
@@ -42,7 +43,8 @@ index 0000000..405cf4b
 +// complete and verified, and later runs use it without re-hashing. If another process wins the rename race, its
 +// (equally verified) directory is used.
 +// What a later run does check, cheaply, is that the directory is still whole: the marker reads as expected (it names
-+// the layout and claude's size after the edit) and claude and the loader have the expected sizes: the loader the
++// the layout, claude's size after the edit, and the interpreter path the edit wrote, so an unpack made under another
++// path is not trusted) and claude and the loader have the expected sizes: the loader the
 +// trailer's, claude the size the edit gives the payload's claude, worked out again from the payload's own program
 +// headers (a cache cleaner or a partial rm can remove part of it). One that is not is moved aside, under the
 +// .tmp.<sha256-hex>. prefix clode's prune clears, and unpacked again. So is one in plan 1's layout (root/, no edit),
@@ -63,6 +65,7 @@ index 0000000..405cf4b
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
++#include <sys/resource.h>
 +#include <sys/stat.h>
 +#include <sys/types.h>
 +#include <unistd.h>
@@ -73,6 +76,7 @@ index 0000000..405cf4b
 +#define BAUDE_CHUNK (1024 * 1024)
 +#define BAUDE_LOADER "ld-musl-x86_64.so.1"
 +#define BAUDE_MARKER "complete"
++#define BAUDE_MARKER_MAX (PATH_MAX + 200)  // the marker's text: what BaudeMarkerText writes, the interp path included
 +#define BAUDE_LAYOUT 2  // <sha256>/{claude,lib/ld-musl...}, claude's PT_INTERP edited; plan 1's was root/ (layout 1)
 +
 +static const char kBaudeMagic[8] = "BAUDE01";  // the eighth byte is the NUL
@@ -315,10 +319,13 @@ index 0000000..405cf4b
 +}
 +
 +// What the marker holds for this payload: written last into an unpack, compared on every later run. It names the
-+// layout and claude's size after the PT_INTERP edit.
-+static int BaudeMarkerText(char *buf, size_t size, const struct BaudeTrailer *t, const char *hex, uint64_t claude) {
-+  return snprintf(buf, size, "BAUDE01 %s %llu %llu layout %d claude %llu\n", hex, (unsigned long long)t->loaderlen,
-+                  (unsigned long long)t->claudelen, BAUDE_LAYOUT, (unsigned long long)claude);
++// layout, claude's size after the PT_INTERP edit, and the interpreter path that edit wrote (`interp`, always
++// <final>/lib/<loader>). A marker without that last field (plan 2a's) does not match, so it is unpacked again.
++static int BaudeMarkerText(char *buf, size_t size, const struct BaudeTrailer *t, const char *hex, uint64_t claude,
++                           const char *interp) {
++  return snprintf(buf, size, "BAUDE01 %s %llu %llu layout %d claude %llu interp %s\n", hex,
++                  (unsigned long long)t->loaderlen, (unsigned long long)t->claudelen, BAUDE_LAYOUT,
++                  (unsigned long long)claude, interp);
 +}
 +
 +// mkdir -p, each created component 0700. Existing components are left as they are.
@@ -372,9 +379,11 @@ index 0000000..405cf4b
 +}
 +
 +// Writes the marker file at path (0644), fsynced.
-+static int BaudeWriteMarker(const char *path, const struct BaudeTrailer *t, const char *hex, uint64_t claude) {
-+  char text[200];
-+  int out, err, n = BaudeMarkerText(text, sizeof(text), t, hex, claude);
++static int BaudeWriteMarker(const char *path, const struct BaudeTrailer *t, const char *hex, uint64_t claude,
++                            const char *interp) {
++  char text[BAUDE_MARKER_MAX];
++  int out, err, n = BaudeMarkerText(text, sizeof(text), t, hex, claude, interp);
++  if (n < 0 || (size_t)n >= sizeof(text)) return errno = ENAMETOOLONG, -1;
 +  if ((out = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644)) == -1) return -1;
 +  if (BaudeWriteFull(out, text, (size_t)n) || fsync(out)) {
 +    err = errno;
@@ -386,28 +395,47 @@ index 0000000..405cf4b
 +}
 +
 +#define BAUDE_WHOLE 1
-+#define BAUDE_OLDER 2  // plan 1's layout: root/lib/<loader> for the overlay, claude unedited
++#define BAUDE_OLDER 2      // plan 1's layout: root/lib/<loader> for the overlay, claude unedited
++#define BAUDE_ELSEWHERE 3  // a layout-2 unpack of this payload whose claude names another loader path, or none
 +
-+// BAUDE_WHOLE when final still holds the whole layout-2 unpack of t: the marker reads as written, the loader is a
-+// regular file of the trailer's size, and claude one of `claude`, its size after the PT_INTERP edit. Three lstats
-+// and a small read; no hashing (the hash was checked when the directory was made, and nothing but this uid can write
-+// in it). BAUDE_OLDER when it has a root/, as plan 1's unpacks (with or without their marker) do. Else 0.
++// BAUDE_WHOLE when final still holds the whole layout-2 unpack of t: the marker reads as written (its interp field
++// naming <final>/lib/<loader>), the loader is a regular file of the trailer's size, and claude one of `claude`, its
++// size after the PT_INTERP edit. A small read and three lstats; no hashing (the hash was checked when the directory
++// was made, and nothing but this uid can write in it). BAUDE_OLDER when it has a root/, as plan 1's unpacks (with or
++// without their marker) do. BAUDE_ELSEWHERE when the marker is this payload's, layout 2, up to claude's size, but
++// what follows differs: the unpack was made under another path (the cache was moved, or reached by another name: its
++// claude's PT_INTERP, and so its size, follow the path) or by plan 2a, whose marker records no interp. Else 0.
 +static int BaudeComplete(const char *final, const struct BaudeTrailer *t, const char *hex, uint64_t claude) {
-+  char path[PATH_MAX], want[200], got[200];
++  char path[PATH_MAX], *want, *got;
 +  struct stat st;
 +  ssize_t n;
-+  int fd, len = BaudeMarkerText(want, sizeof(want), t, hex, claude);
++  size_t same;
++  int fd, len, r = 0;
 +  BaudePath(path, final, "/root");
 +  if (!lstat(path, &st)) return BAUDE_OLDER;
++  // On the heap: two marker buffers beside path would make a 13 KB stack frame.
++  if (!(want = malloc(2 * BAUDE_MARKER_MAX))) BaudeDie("out of memory", 0, 0);
++  got = want + BAUDE_MARKER_MAX;
++  BaudePath(path, final, "/lib/" BAUDE_LOADER);
++  len = BaudeMarkerText(want, BAUDE_MARKER_MAX, t, hex, claude, path);
++  same = (size_t)(strstr(want, " claude ") - want) + strlen(" claude ");  // the part no path changes
++  BaudePath(path, final, "/" BAUDE_MARKER);
++  if ((fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)) != -1) {
++    n = read(fd, got, BAUDE_MARKER_MAX);
++    close(fd);
++    if (n == len && !memcmp(got, want, (size_t)len)) {
++      r = BAUDE_WHOLE;
++    } else if (n >= (ssize_t)same && !memcmp(got, want, same)) {
++      r = BAUDE_ELSEWHERE;
++    }
++  }
++  free(want);
++  if (r != BAUDE_WHOLE) return r;
 +  BaudePath(path, final, "/claude");
 +  if (lstat(path, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != claude) return 0;
 +  BaudePath(path, final, "/lib/" BAUDE_LOADER);
 +  if (lstat(path, &st) || !S_ISREG(st.st_mode) || (uint64_t)st.st_size != t->loaderlen) return 0;
-+  BaudePath(path, final, "/" BAUDE_MARKER);
-+  if ((fd = open(path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)) == -1) return 0;
-+  n = read(fd, got, sizeof(got));
-+  close(fd);
-+  return n == len && !memcmp(got, want, (size_t)len) ? BAUDE_WHOLE : 0;
++  return BAUDE_WHOLE;
 +}
 +
 +// Moves a final that is not to be used out of the way, into a fresh .tmp.<hex>.XXXXXX/ (which clode's prune removes
@@ -513,7 +541,7 @@ index 0000000..405cf4b
 +  close(fd);
 +  // Everything durable before the rename makes it visible: the files were fsynced as they were written; now the
 +  // marker (last, so it exists only beside a whole payload), then each directory, innermost first.
-+  if (BaudeWriteMarker(pp->marker, t, hex, ip.newsize) || BaudeFsyncDir(pp->lib) || BaudeFsyncDir(pp->tmp)) {
++  if (BaudeWriteMarker(pp->marker, t, hex, ip.newsize, interp) || BaudeFsyncDir(pp->lib) || BaudeFsyncDir(pp->tmp)) {
 +    err = errno;
 +    BaudeCleanup(pp);
 +    BaudeDie("cannot finish unpacking into", parent, err);
@@ -540,25 +568,31 @@ index 0000000..405cf4b
 +  static const char kHex[] = "0123456789abcdef";
 +  struct BaudeTrailer t;
 +  struct stat st;
-+  char base[PATH_MAX], parent[PATH_MAX], final[PATH_MAX], hex[65];
++  char base[PATH_MAX], parent[PATH_MAX], final[PATH_MAX], hex[65], *real;
 +  const char *xdg, *home;
++  struct rlimit nocore = {0, 0};
 +  char **av;
 +  int exe, i, n;
-+#ifdef __linux__
-+  // If /proc is not mounted we cannot see our own bytes, so this is plain Blink, and says so: a baude that
-+  // silently became plain Blink would parse claude's arguments as Blink's and fail with Blink's usage.
++#if defined(__linux__) || defined(__NetBSD__)
++  // Linux's /proc, and NetBSD's procfs when mounted, give this executable's own file. Without it we cannot see our
++  // own bytes, so cannot tell a baude from plain Blink: we refuse, rather than risk running as plain Blink and
++  // parsing claude's arguments as Blink's (which fails with Blink's usage, saying nothing of why). Plain Blink built
++  // with this patch refuses too: it cannot tell either.
 +  if ((exe = open("/proc/self/exe", O_RDONLY | O_CLOEXEC)) == -1) {
-+    BaudeSay("cannot open /proc/self/exe, so a payload cannot be looked for; running as plain Blink",
-+             "/proc/self/exe", errno);
-+    return;
++    BaudeSay("cannot open /proc/self/exe (is procfs mounted?)", 0, 0);
++    exit(127);
 +  }
 +#else
-+#error "baude: no way to open this executable's own file on this OS yet (BSD and macOS hosts come in plan 2)"
++#error "baude: no way to open this executable's own file on this OS yet (Linux and NetBSD only, so far)"
 +#endif
 +  if (!BaudeReadTrailer(exe, &t)) {
 +    close(exe);
 +    return;
 +  }
++  // No core files, from Blink or the guest it runs (one process, so this covers both, and the hard limit keeps the
++  // guest from raising it): a crashing claude's core holds upstream's bytes and lands in the user's project
++  // (MEASURED on NetBSD 11 aarch64, plan 2b spike: each abort of `claude -p` left an ~80 MB core in the cwd).
++  if (setrlimit(RLIMIT_CORE, &nocore)) BaudeDie("cannot turn off core dumps (setrlimit RLIMIT_CORE)", 0, errno);
 +  for (i = 0; i < 32; ++i) {
 +    hex[i * 2] = kHex[t.sha256[i] >> 4];
 +    hex[i * 2 + 1] = kHex[t.sha256[i] & 15];
@@ -574,6 +608,12 @@ index 0000000..405cf4b
 +  }
 +  if (n < 0 || (size_t)n >= sizeof(base)) BaudeDie("cache path too long", 0, 0);
 +  BaudeMkdirs(base);
++  // From here on the cache base is its real path: claude's PT_INTERP and the marker name <base>/clode/baude/<sha256>/,
++  // so they name the directory itself, never a symlink to it that could be repointed or reached by another name.
++  if (!(real = realpath(base, 0))) BaudeDie("cannot resolve cache dir", base, errno);
++  n = snprintf(base, sizeof(base), "%s", real);
++  free(real);
++  if (n < 0 || (size_t)n >= sizeof(base)) BaudeDie("cache path too long", 0, 0);
 +  BaudeCheckAncestor(base, 0);
 +  BaudePath(parent, base, "/clode");
 +  if (mkdir(parent, 0700) && errno != EEXIST) BaudeDie("cannot create cache dir", parent, errno);
@@ -609,8 +649,9 @@ index 0000000..405cf4b
 +    }
 +    if (i != BAUDE_WHOLE) {
 +      BaudeSetAside(parent, final, hex,
-+                    i == BAUDE_OLDER ? "the cache dir is from an older baude (it has root/); unpacking it again"
-+                                     : "the cache dir was incomplete (part of it was removed); unpacking it again");
++                    i == BAUDE_OLDER       ? "the cache dir is from an older baude (it has root/); unpacking it again"
++                    : i == BAUDE_ELSEWHERE ? "the cache dir's marker does not name this loader path; unpacking it again"
++                                           : "the cache dir was incomplete (part of it was removed); unpacking it again");
 +      if (lstat(final, &st)) BaudeUnpack(exe, &t, parent, final, hex);  // else another process just unpacked it
 +    }
 +  }
@@ -635,7 +676,7 @@ index 0000000..405cf4b
 +}
 diff --git a/blink/baude.h b/blink/baude.h
 new file mode 100644
-index 0000000..308e88f
+index 0000000..f8965eb
 --- /dev/null
 +++ b/blink/baude.h
 @@ -0,0 +1,9 @@
