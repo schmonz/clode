@@ -46,7 +46,7 @@ function compileGuest(args, { name, arch = process.arch, platform = process.plat
       fs.chmodSync(out, 0o755);
       return { status: 0, stdout: '', stderr: '' };
     }
-    throw new Error(`${cc} not found: guests are x86-64 programs, and on a ${arch} host they need an x86-64 cross `
+    throw new Error(`${cc} not found: guests are x86-64 programs, and on a ${platform}-${arch} host they need an x86-64 cross `
       + `compiler (install ${CROSS_PACKAGES}), or guests prebuilt on a Linux host: `
       + `run \`node test/build-guests.cjs <dir>\` `
       + `there and set BAUDE_GUESTS=<dir>. `

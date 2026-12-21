@@ -92,7 +92,7 @@ test('compileGuest runs the chosen compiler with the given args, and reports a c
 test('compileGuest on netbsd-x64 uses BAUDE_GUESTS, not cc', () => {
   const seen = [];
   assert.throws(() => compileGuest(['-o', 'x'], { arch: 'x64', platform: 'netbsd', env: {},
-    spawn: (c) => { seen.push(c); return ENOENT(); } }), /BAUDE_GUESTS is not set/);
+    spawn: (c) => { seen.push(c); return ENOENT(); } }), /on a netbsd-x64 host they need[\s\S]*BAUDE_GUESTS is not set/);
   assert.deepStrictEqual(seen, [CROSS_CC]);
 });
 

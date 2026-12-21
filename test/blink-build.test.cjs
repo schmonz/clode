@@ -9,7 +9,8 @@
 // have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
 // the lock that retires blocks (patch 0015), give the guest epoll and eventfd2 on a host without epoll (patches 0016,
 // 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), keep file and shared mappings right
-// while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), and its build log must show
+// while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), leave a foreign OS's
+// programs (a NetBSD ABI note) to the host and still emulate Linux ones (patch 0022), and its build log must show
 // what patch 0001 lets through. The tests of a
 // quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter).
 // Runs on Linux x64 and arm64 and NetBSD x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
@@ -555,6 +556,132 @@ test('patch 0021: file and shared mappings stay right, and their host munmap/mpr
   assert.strictEqual(h.r.stdout, 'churned\n', `churn: exited ${h.r.status} (signal ${h.r.signal}) ${h.r.stderr}`);
   // 64 MiB is 16384 pages; one call per page would be over 32768
   assert.ok(h.n < 2048, `churn made ${h.n} host munmap/mprotect calls, want under 2048`);
+});
+
+// Patch 0022: Blink a46517e emulates any 64-bit AMD64 ELF unless it is FreeBSD (OSABI + ET_DYN), OpenBSD
+// (PT_OPENBSD_RANDOMIZE) or Haiku. A NetBSD program says OSABI SYSV, as Linux ones do, so when the guest execs a host
+// tool on a NetBSD amd64 host, Blink loads the NetBSD program as a Linux one and it dies in ld.elf_so. MEASURED
+// 2026-12-21 on NetBSD 11.1 amd64 with 0001-0021 (report-nb-amd64-execprobe.txt): a static Linux guest's execv of
+// /bin/echo and of /usr/pkg/bin/node, -m and -j, "terminating due to SIGSEGV (rip=0x11000000d31e ...)", rc 139.
+// 0022 refuses an ELF whose PT_NOTE carries a known foreign OS's ABI note (NetBSD: owner "NetBSD", type 1), logging
+// "<path>: can't emulate: ELF is NetBSD executable"; the guest's execve then runs it natively, as on an arm64 host.
+// The fixtures are Linux programs carrying a NetBSD note (test/fixtures/blink/netbsdnote.S): on a Linux host the
+// native exec runs them, so only the log tells the two paths apart there.
+let execBin = null;
+let execRuns = 0;
+// Blink runs exec-static, which execs `target` with `targs`; the run's own Blink log comes back as r.log.
+function execVia(c, mode, target, targs = []) {
+  if (!execBin) { execBin = path.join(c.tmp, 'exec-x64-static'); guest('exec-static', execBin); }
+  const log = path.join(c.tmp, `exec-${++execRuns}.log`);
+  const opts = blinkOpts(c);
+  opts.env = { ...opts.env, BLINK_LOG_FILENAME: log };
+  const r = spawnSync(path.join(c.out, 'blink'), [...mode, execBin, target, ...targs], opts);
+  r.log = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
+  fs.rmSync(log, { force: true });
+  r.what = `${[...mode, 'exec-static', target, ...targs].join(' ')}: exited ${r.status} (signal ${r.signal})\n`
+    + `stdout: ${r.stdout}\nstderr: ${r.stderr.slice(0, 2000)}\nlog: ${r.log.slice(0, 2000)}`;
+  return r;
+}
+// Blink died: a host signal, or the 128+SIGSEGV / 128+SIGABRT a Blink that caught its own crash exits with.
+function assertNoBlinkCrash(r) {
+  assert.strictEqual(r.signal, null, r.what);
+  assert.ok(![134, 139].includes(r.status), r.what);
+  assert.doesNotMatch(r.stderr + r.log, /terminating due to|assertion failed/, r.what);
+}
+// baude runs `blink -m`; -j too (the JIT off), as the exec probe did. Not linear mode: there, on linux-x64, a guest's
+// exec of any static guest already dies of SIGSEGV with 0001-0021 (MEASURED 2026-12-21, baude-dev: `blink exec-static
+// hello-x64-static` rc 139 after "LoadProgram", while `blink -m` prints hello), which 0022 does not touch.
+const MODES = [['-m'], ['-m', '-j']];
+const FOREIGN = /can't emulate: ELF is NetBSD executable/;
+
+for (const name of ['netbsdnote-static', 'netbsdnote-multi-static']) {
+  const title = name === 'netbsdnote-static' ? 'patch 0022: a NetBSD-noted ELF is not emulated'
+    : 'patch 0022: netbsd-note-after-other-notes (a GNU ABI note first) is not emulated';
+  test(title, (t) => {
+    const skip = why();
+    if (skip) return t.skip(skip);
+    const c = setup();
+    const bin = path.join(c.tmp, name);
+    guest(name, bin);
+    for (const mode of MODES) {
+      const r = execVia(c, mode, bin);
+      assert.ok(r.log.includes(`${bin}: can't emulate: ELF is NetBSD executable`), r.what);
+      assertNoBlinkCrash(r);
+      // A linux-x64 host runs the (Linux) program natively. Elsewhere the native exec is not a Linux x86-64 one:
+      // NetBSD amd64 runs a NetBSD-noted ELF as NetBSD's, where its Linux syscalls mean other things (MEASURED
+      // 2026-12-21: write is NetBSD's exit, rc 1); an arm64 kernel refuses an x86-64 ELF (ENOEXEC; exec-static exits
+      // 127) unless something like binfmt_misc steps in.
+      if (process.platform === 'linux' && process.arch === 'x64') {
+        assert.strictEqual(r.stdout, 'netbsdnote ran\n', r.what);
+        assert.strictEqual(r.status, 0, r.what);
+      }
+    }
+  });
+}
+
+test('patch 0022: linux-elf-still-emulated (a static glibc program, and a bare asm one with only a build-id note)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const addcf = buildStatic(t, c, 'addcf');
+  if (!addcf) return;
+  for (const mode of MODES) {
+    for (const [bin, out] of [[addcf, /^loop32: 0 of 100000 wrong$/m], [c.hello, /^hello\n$/]]) {
+      const r = execVia(c, mode, bin);
+      assert.doesNotMatch(r.log, /can't emulate/, r.what);
+      // Blink on a non-Linux ELF host logs each ELF it takes for a Linux one
+      if (process.platform !== 'linux') {
+        assert.ok(r.log.includes(`blink believes ${bin} is an x86_64-linux executable`), r.what);
+      }
+      assert.match(r.stdout, out, r.what);
+      assert.strictEqual(r.status, 0, r.what);
+    }
+  }
+});
+
+test('patch 0022: truncated-note-is-safe (a NetBSD note whose descsz runs past the end of the file)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = path.join(c.tmp, 'badnote-static');
+  guest('badnote-static', bin);
+  for (const mode of MODES) {
+    const r = execVia(c, mode, bin);
+    assertNoBlinkCrash(r);
+    // A note that does not lie whole within its PT_NOTE and the file is no note: the program is emulated as Linux.
+    assert.doesNotMatch(r.log, /can't emulate/, r.what);
+    assert.strictEqual(r.stdout, 'netbsdnote ran\n', r.what);
+    assert.strictEqual(r.status, 0, r.what);
+  }
+});
+
+// On a NetBSD amd64 host the guest's host tools are NetBSD programs and must run natively: dynamic (/bin/echo, node),
+// static (/rescue/sh), and a #!/bin/sh script, whose interpreter Blink checks in its place.
+test('patch 0022: host tools run natively (NetBSD x64)', (t) => {
+  if (process.platform !== 'netbsd' || process.arch !== 'x64') return t.skip('NetBSD x64 only');
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const script = path.join(c.tmp, 'host-script.sh');
+  fs.writeFileSync(script, '#!/bin/sh\necho "script ran $1"\n', { mode: 0o755 });
+  const node = '/usr/pkg/bin/node';
+  const cases = [
+    ['/bin/echo', ['hi'], /^hi\n$/, true],
+    ['/rescue/sh', ['-c', 'echo hi'], /^hi\n$/, true],
+    [script, ['ok'], /^script ran ok\n$/, false],
+  ];
+  if (fs.existsSync(node)) cases.push([node, ['--version'], /^v\d+\.\d+\.\d+\n$/, true]);
+  else t.diagnostic(`${node} is not installed: not tried`);
+  for (const mode of MODES) {
+    for (const [bin, targs, out, elf] of cases) {
+      const r = execVia(c, mode, bin, targs);
+      assertNoBlinkCrash(r);
+      if (elf) assert.ok(r.log.includes(`${bin}: can't emulate: ELF is NetBSD executable`), r.what);
+      else assert.match(r.log, FOREIGN, r.what); // the script's /bin/sh
+      assert.match(r.stdout, out, r.what);
+      assert.strictEqual(r.status, 0, r.what);
+    }
+  }
 });
 
 // Patch 0008: under -m, Blink a46517e's JIT reserved the memory operand of movsd %xmm,mem as 16 bytes, read-only.
