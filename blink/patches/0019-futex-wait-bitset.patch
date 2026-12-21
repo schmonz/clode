@@ -35,8 +35,8 @@ its deadline. Exits that skip the teardown, by reasoning, UNVERIFIED by measurem
 ends the process exits from inside CheckInterrupt, and a handler that longjmps out never returns from the syscall;
 either leaves the waiter counted in its Futex (as a46517e did). Within the process that is moot; g_bus is shared with
 forked processes, where that Futex keeps a slot, and a later wake can count the gone waiter (return 1 for it), but a
-token is not bound to one waiter, so a live waiter that may take it still does: no live waiter loses a wake. A
-signal that comes at the 8th nested handler (kMaxSigDepth) is not run inside the wait: DeliverSignalRecursively
+token is not bound to one waiter, so a live waiter that may take it still does: no live waiter loses a wake. A signal
+that comes while 8 handlers are already nested (kMaxSigDepth) is not run inside the wait: DeliverSignalRecursively
 refuses, the handler runs after the syscall, and its sigreturn restores the -EINTR its frame saved, so a 0 written
 here would be undone. Then a waiter the wake counted returns EINTR, leaves the token and bumps the generation, so
 every waiter still there may take it (at worst a spurious 0 for one that came after the wake; the wake's count is 1
@@ -116,6 +116,10 @@ Evidence:
   failed; 0001-0020 0 of 50 under -m and 0 of 50 under -j. The probe of the review fix above: "wake1=1 t1 rc=0;
   wake2=1 t2 rc=0" under -m and -j. sigmask.c 5 of 5 under -m and -j. blink-build.test.cjs 25 tests, 23 pass, 0 fail,
   2 skip.
+- Ubuntu 24.04 arm64 and NetBSD 11.0_RC2 arm64, relay t2c2c (report-t2c2c-Linux.txt, report-t2c2c-NetBSD.txt),
+  2026-12-21, this 0019 (cksum 3080559284 23822; the futexbs guest of t2c2b, futexbs.c unchanged): builds rc 0, 20
+  applying (warnings: Ubuntu 2, NetBSD 0); futexbs 13 ok, 0 of 20 failed under -m and 0 of 20 under -j on each host;
+  blink-build.test.cjs Ubuntu 25 tests, 23 pass, 0 fail, 2 skip; NetBSD 25, 21 pass, 0 fail, 4 skip.
 diff --git a/blink/bus.h b/blink/bus.h
 index b0c4e73..4ae3b65 100644
 --- a/blink/bus.h
