@@ -41,7 +41,21 @@ Evidence:
 - linux-x64 `claude -p hello`, counting build (count4.diff) on 0001-0020 and on 0001-0021, one run each, host calls
   by the guest call that made them: the 160 MiB MAP_FIXED file mmap, 40616 munmaps -> 1; the 6 mprotect(PROT_READ),
   41005 mprotects -> 95; the child's exec, 118090 munmaps -> 298.
-- NetBSD 11 arm64 and Ubuntu 24 arm64: UNVERIFIED until relays t2c7a/t2c7b.
+- NetBSD 11.0_RC2 arm64 (2026-12-21, relayed, report-t2c7b; 4 vCPUs, node v24.18.0): 0001-0021 builds with 0
+  warnings (its NetBSD-only branch included). mugrun every case ok under 0001-0020 and 0001-0021, -m and -j; churn
+  64 under ktrace: 0001-0020 munmap 16571, mprotect 16491; 0001-0021 munmap 189, mprotect 139. One ktrace'd `claude
+  -p hello` each: 0001-0020 581402 syscalls (munmap 353966, mprotect 197064), 0001-0021 168079 (munmap 962,
+  mprotect 143883, nearly all of them the JIT's page seals, jit.c, unchanged). Counting build on 0001-0021: the
+  exit's whole-space free, 117955 pages in 163 munmaps; the 6 mprotect(PROT_READ), 40556 pages in 88 mprotects;
+  host map-entry ESTIMATE (t4sim2) peak 8707, against ~49.6k with 0001-0020 (report-t2c4d), 7849 of them the JIT's.
+  Interleaved A/B of `claude -p hello` (ab7.cjs, N=12 each, shared cache): 0001-0020 median 9.24 s (8.8-10.4),
+  0001-0021 median 8.85 s (8.5-9.8). blink-build (with the quarter-JIT tests), baude-unpack, baude-guest,
+  baude-soak: 0 fail, among them 0018's dnfork, dnmany, dntrunc, dnstop and dnsplit tests.
+- Ubuntu 24 arm64 (2026-12-21, relayed, report-t2c7a; 1 vCPU, node v26.15.0): mugrun every case ok under 0001-0020
+  and 0001-0021, -m and -j; churn 64 under strace -f: 0001-0020 munmap 16574, mprotect 16402; 0001-0021 192 and 50.
+  The same four test files with 0001-0021: 0 fail (blink-build 28 of 28 pass).
+- linux-x64 interleaved A/B (ab7.cjs, N=10 each, shared cache): 0001-0020 median 18.29 s (17.7-20.3), 0001-0021
+  median 17.66 s (17.2-18.2); 0001-0021 faster in 9 rounds, 1 tie. Same four test files: 0 fail.
 
 diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
 index a56cdde..ea80898 100644

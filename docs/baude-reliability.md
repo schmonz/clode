@@ -872,3 +872,100 @@ its `ps` listing truncated the argv, so "none was left" holds only for the baude
   itself emulated by Blink, so clode's node runs under Blink. With 0001-0018 it aborted on the futex op. With
   0001-0019 it did not finish within 120 s, and no daemon came up. On an x64 host, clode's wrapper mode under baude is
   therefore unproven (plan 3).
+
+## Performance: host syscall churn, and patch 0009's slow test runs (plan 2c Task 7)
+
+Measured 2026-12-21. linux-x64 in baude-dev; NetBSD 11.0_RC2 arm64 (4 vCPUs, node v24.18.0) and Ubuntu 24 arm64
+(1 vCPU, node v26.15.0) were relayed: t2c7b (report-t2c7b-NetBSD.txt) and t2c7a (report-t2c7a-Linux.txt). The
+scripts and tools are in the netbsd/t2c7a and netbsd/t2c7b evidence dirs:
+- ab7.cjs: interleaved A/B.
+- run7.cjs: single runs, under ktrace or a counting build.
+- an7.cjs: attributes each host call to the guest call before it.
+- count4.diff: t2c4d's count3.diff plus records of the guest's mmap, munmap and mprotect calls.
+- jitretire-t.c: patch 0009's guest plus phase timings.
+
+Every `claude -p hello` ran in a fresh HOME with no login. The upstream bytes were deleted after each relay.
+
+### Which guest calls make the one-page munmap/mprotect churn
+
+The counting build ran one `claude -p hello` on linux-x64 under `blink -m`. That is the same mug-page code NetBSD
+always uses, since NetBSD has no linear memory. Host calls by Blink site, attributed to the guest call that made them:
+
+| host site | guest cause | one-page calls (0001-0020) |
+|---|---|---|
+| munmap, FreePage() via RemoveVirtual() | whole-address-space free at exit (FreeHostPages) | 116516 |
+| (same) | whole-address-space free at the child's exec (blink.c Exec) | 118090 |
+| (same) | the exec'd child's own exit | 74164 |
+| (same) | one MAP_FIXED file mmap over a 160 MiB file mapping | 40616 |
+| mprotect, ProtectVirtual() | 6 guest mprotect(PROT_READ), 160 MiB of file mappings | 41005 |
+| mprotect, jit.c CommitJit_() | the JIT sealing each full page rx (NetBSD only: PaX MPROTECT, patch 0014) | ~144k on NetBSD; 0 on Linux (rwx JIT memory) |
+
+The guest's own munmap and mprotect calls are few (12 munmaps, 29 mprotects in the main process). Blink turned each
+page of them into one host call. Patch 0021 now makes one host call per run of adjacent host pages; its header has
+the design and evidence. It keeps 0018's rule for writable private pages on NetBSD: one mprotect each, then
+KeepMugApart().
+
+### Before and after 0021
+
+| host | measure | 0001-0020 | 0001-0021 |
+|---|---|---|---|
+| NetBSD | syscalls in one ktrace'd run | 581402 (munmap 353966, mprotect 197064) | 168079 (munmap 962, mprotect 143883) |
+| NetBSD | estimated host map entries at the peak (t4sim2) | ~49.6k (t2c4d) | 8707, 7849 of them the JIT's |
+| NetBSD | `claude -p hello`, interleaved, N=12 each, median (min-max) | 9.24 s (8.8-10.4) | 8.85 s (8.5-9.8) |
+| linux-x64 | the same, N=10 each | 18.29 s (17.7-20.3) | 17.66 s (17.2-18.2) |
+| all three | mugrun churn 64: host munmap / mprotect | ~16570 / ~16400-16491 | 188-192 / 48-139 |
+
+0021 wins most rounds: on NetBSD 9 of 12 rounds faster, 1 tie, 2 slower; on linux-x64 9 of 10 faster, 1 tie. The
+saving is about 0.4-0.6 s per run, inside each build's spread, so it is a small gain, not a new speed class.
+
+Correctness after 0021:
+- mugrun.c (file and shared mappings through mprotect, MAP_FIXED, munmap and fork) is ok on all three hosts, under
+  0001-0020 and 0001-0021.
+- Four test files ran with 0021 on all three hosts: blink-build (including the quarter-JIT tests), baude-unpack,
+  baude-guest and baude-soak. 0 failed. 0018's dnfork, dnmany, dntrunc, dnstop and dnsplit tests are among them, on
+  NetBSD.
+
+### Not reduced: the JIT's page seals on NetBSD
+
+With 0021 the remaining churn is the JIT's: about 144k one-page mprotect(rx) calls, 86% of NetBSD's syscalls, and
+about 7.8k of its 8.7k estimated map entries. Each call seals one full page of JIT code rx under PaX MPROTECT (patch
+0014), and that seal is what makes the paths staged in the page go live. A run of adjacent seals could be one call
+(an7.cjs: 144142 calls would be about 9.4k) only by holding back full pages, which delays code going live. Its effect
+on wall time is unmeasured, and it would change when JIT code starts running, so it is not done here.
+
+Removing the seals altogether would need a double-mapped JIT: a writable view and an executable view of the same
+memory (NetBSD's mremap(MAP_REMAPDUP)). Blink's JIT writes and runs code at one address, so this is a design change
+to its addressing. It is noted as a candidate, not built, and there is no evidence yet that it would pay.
+
+### Patch 0009's test sometimes taking 8-12 s on NetBSD
+
+jitretire-t.c is jitretire.c (0009's guest) with timings on stderr. It reports four things:
+- setup: writing 8 MiB of guest code.
+- main: running it 4 times while a spinner thread counts n.
+- the spinner's n, and its rate per ms.
+- recompute: the spinner replaying its n iterations in a second loop, and that rate.
+
+Results:
+- **NetBSD, 8 runs as the test runs (b21 -m):** setup 2.33-2.77 s, main 1.01-1.19 s, recompute 394-492 ms at about
+  172k iterations/ms. One run's recompute took 1974 ms at 38.7k/ms, 4.5 times slower, which made that run about 6 s
+  against 3-5 s.
+- **NetBSD with -Z (3 runs):** 10-13 paths were still staged at exit (jit_hooks_staged), against about 32.9k
+  installed.
+- **NetBSD, the test itself in the same relay:** 3789 ms.
+- **Ubuntu arm64 (4 runs):** recompute 386-440 ms, no outlier.
+- **linux-x64:** recompute 429-762 ms, no outlier.
+
+On a host without rwx JIT memory, a path goes live only when the page holding it is sealed full (CommitJit_()).
+Blink never calls FlushJit(). So a loop compiled late, like the recompute loop with little code compiled after it,
+can wait in the interpreter until something fills its page. That matches the one slow recompute and the paths left
+staged at exit. It does not prove they are the cause: which path was staged in the slow run was not recorded, so
+the cause is UNVERIFIED. The 8-12 s totals seen before did not recur in 12 timed runs (11 here plus the test). One
+outlier added about 1.5 s. The test passed every time, as before. No change made.
+
+### The arm64 15 s -> 9 s question
+
+Plan 2a's arm64 gate ran on a 1-vCPU VM. The doc does not record the vCPU count for the 9 s re-soak (plan 2b Task 6,
+"same VM"), and t2c7a found nproc 1, so whether the CPU count changed between the two is UNVERIFIED.
+
+t2c7a's interleaved A/B of 0001-0012, 0001-0019, 0001-0020 and 0001-0021 on that VM failed for lack of disk
+(ENOSPC while blobulating). Relay t2c7a2 reruns it, keeping one baude file at a time and one shared claude cache.

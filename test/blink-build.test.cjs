@@ -505,7 +505,8 @@ test('patch 0020: ppoll, pselect6 and rt_sigsuspend restore the signal mask as L
 // on linux-x64, every case ok, and the same under Blink 0001-0020 and 0001-0021 (-m, -j, linear). Its churn mode
 // (map 64 MiB of a file read-only, mprotect it read-only, MAP_FIXED over half, munmap it all) counts the host calls:
 // MEASURED 2026-12-21 on linux-x64 (strace -f -c), 0001-0020 makes 16570 munmap and 16400 mprotect calls, 0001-0021
-// 188 and 48.
+// 188 and 48; relayed, Ubuntu 24 arm64 (strace) 16574/16402 -> 192/50 and NetBSD 11 arm64 (ktrace) 16571/16491 ->
+// 189/139 (report-t2c7a, report-t2c7b), with mugrun ok under both builds there too.
 // Host munmap and mprotect calls of a blink run, every thread: strace on Linux, ktrace on NetBSD; null without one.
 function hostMapCalls(c, args) {
   const log = path.join(c.tmp, 'trace.out');
