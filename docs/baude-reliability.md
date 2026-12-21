@@ -633,6 +633,13 @@ UNVERIFIED.
 - Host `strace -f` slows the guest enough to change outcomes: `doctor -j` under a full trace ran to rc 0.
 - Tools installed for this: `gdb` (apt, `gdb 15.1-1ubuntu1~24.04.1`) in `baude-dev`, as root. Blink's symbols are in
   baude itself, so `gdb /path/to/baude <pid>` with `p/x g_machine->ip` reads the guest rip.
+- Known issue, not fixed: without `-m` (linear memory) on linux-x64, a guest's execve() of a static x86-64 guest kills
+  the re-exec'd Blink with SIGSEGV. MEASURED 2026-12-21 in baude-dev with 0001-0021 (plan 2d Task 2; 0001-0022 the
+  same): `blink exec-static hello-x64-static` printed "Segmentation fault (core dumped)", rc 139, after the log's
+  "LoadProgram" and its three PT_LOAD lines; `blink -m exec-static hello-x64-static` printed hello, rc 0. Without `-m`,
+  exec-static of /bin/echo gave "error while loading shared libraries: libc.so.6: cannot map zero-fill pages", rc 127.
+  Cause UNVERIFIED. baude always runs `blink -m`, so Claude Code does not take this path; patch 0022's tests run only
+  `-m` and `-m -j`.
 
 ## linux-arm64 (plan 2a Task 5)
 
