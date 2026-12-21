@@ -380,16 +380,19 @@ test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 
 // Patch 0019: Blink a46517e answered futex(FUTEX_WAIT_BITSET) with EINVAL ("will be supported soon"). abseil's
 // FutexWaiter aborts on that: MEASURED 2026-12-21, an x86-64 node v26 under Blink 0001-0018 died with "[futex_waiter.cc
 // : 81] RAW: Futex operation failed with error -22" (3 of 3); and Bun retries the op thousands of times at exit. The
-// fixture waits with absolute deadlines on both clocks, and is woken by FUTEX_WAKE and FUTEX_WAKE_BITSET. Natively on
-// linux-x64 every case is ok; Blink 0001-0018 fails at the first case, "mismatch: FAIL rc=-1 errno=22 Invalid
-// argument, want -1 EAGAIN" (-m and -j).
+// fixture waits with absolute deadlines on both clocks, is woken by FUTEX_WAKE and FUTEX_WAKE_BITSET but not by a
+// WAKE_BITSET on another bit, and takes EINTR when a SA_RESTART handler interrupts a timed wait. Natively on linux-x64
+// every case is ok; Blink 0001-0018 fails at the first case, "mismatch: FAIL rc=-1 errno=22 Invalid argument, want -1
+// EAGAIN" (-m and -j); 0019 before its bitset and EINTR amendment failed "wake-other-bit: FAIL WAKE_BITSET 0x1 woke 1,
+// want 0 (the waiter is on 0x2)", then eintr-absolute and eintr-relative with ETIMEDOUT after 5 s.
 test('patch 0019: futex(FUTEX_WAIT_BITSET) waits until an absolute deadline or a wake', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
   const bin = buildStatic(t, c, 'futexbs');
   if (!bin) return;
-  const want = ['mismatch', 'monotonic', 'realtime', 'past', 'zero-bitset', 'wake', 'wake-bitset', 'wake-narrow']
+  const want = ['mismatch', 'monotonic', 'realtime', 'past', 'zero-bitset', 'wake', 'wake-bitset', 'wake-narrow',
+    'wake-other-bit', 'eintr-absolute', 'eintr-relative', 'restart-untimed']
     .map((w) => `${w}: ok\n`).join('') + 'futexbs: all ok\n';
   for (const args of [['-m', bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });

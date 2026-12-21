@@ -64,10 +64,10 @@ Evidence:
   in both relays (0019's wake flake is linux-x64 only so far).
 
 diff --git a/blink/syscall.c b/blink/syscall.c
-index a0a8653..7d8f998 100644
+index e3c4988..0df9557 100644
 --- a/blink/syscall.c
 +++ b/blink/syscall.c
-@@ -5374,6 +5374,10 @@ static i32 Select(struct Machine *m,          //
+@@ -5410,6 +5410,10 @@ static i32 Select(struct Machine *m,          //
    if (sigmaskp_guest) {
      m->sigmask = oldmask_guest;
      SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
@@ -78,7 +78,7 @@ index a0a8653..7d8f998 100644
    }
    if (rc != -1) {
      if ((readfds_addr &&
-@@ -5624,6 +5628,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+@@ -5660,6 +5664,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
    const struct sigset_linux *sm;
    struct timespec_linux timeout_linux;
    struct timespec now, timeout, remain, deadline;
@@ -89,7 +89,7 @@ index a0a8653..7d8f998 100644
    if (sigmaskaddr) {
      if (sigsetsize != 8)
        return einval();
-@@ -5638,8 +5646,6 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+@@ -5674,8 +5682,6 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
    }
    if (!CheckInterrupt(m, false)) {
      if (timeoutaddr) {
@@ -98,7 +98,7 @@ index a0a8653..7d8f998 100644
        deadline = AddTime(GetTime(), timeout);
        rc = Poll(m, fdsaddr, nfds, deadline);
        now = GetTime();
-@@ -5660,6 +5666,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+@@ -5696,6 +5702,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
    if (sigmaskaddr) {
      m->sigmask = oldmask;
      SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
