@@ -10,15 +10,14 @@
 #   -m EXPECT_REGEX an ERE the run's combined stdout+stderr must match (default: none required)
 #   -o OUT.tsv      one row per run: run<TAB>result<TAB>rc<TAB>seconds
 #
-# Results: ok (expected rc and regex), crash (rc >= 128: a signal), hang (timeout; the whole process group is
+# Results: ok (expected rc and regex), crash (rc >= 128: a signal), hang (timeout; CMD and every descendant are
 # killed with KILL and rc is recorded as 137), wrong (any other rc, or the regex did not match).
 # Prints `soak: N=<n> ok=<a> crash=<b> hang=<c> wrong=<d>`; exits 0 if every run is ok, else 1.
 #
-# Portable POSIX sh (Ubuntu's dash, NetBSD's sh, macOS): no timeout(1), no setsid, no arrays. Each run's command
-# gets its own process group from `set -m` in a subshell; a watcher kills that group on timeout, so a grandchild
-# of CMD (Blink's children, say) cannot outlive a hung run. Where `set -m` is refused (dash with no controlling
-# tty, e.g. over ssh) the watcher kills CMD's descendants found with ps instead; see kill_tree. Seconds are whole
-# seconds (date +%s).
+# Portable POSIX sh (Ubuntu's dash, NetBSD's sh, macOS): no timeout(1), no setsid, no arrays, and no job control:
+# `set -m` is not used, because it cannot be trusted to mean anything (NetBSD's sh accepts it without a tty, then gives
+# the child no process group of its own, and its `wait` returns when the child is merely STOPped). A watcher kills the
+# tree of CMD on timeout, found with ps (see kill_tree). Seconds are whole seconds (date +%s).
 n=1; tmo=90; erc=0; re=; out=
 while [ $# -gt 0 ]; do
   case $1 in
@@ -55,12 +54,10 @@ descendants() {
     }'
 }
 
-# kill_tree PID: KILL PID and everything under it. Where job control is on, the whole process group goes too.
-# Where it is not (dash with no controlling tty, as under ssh: `set -m` is refused), the tree is walked with ps:
-# STOP it first and re-walk until it stops growing, so nothing forks away while we work, then KILL it all.
-# A descendant already orphaned (reparented to init) before the walk is out of reach there.
+# kill_tree PID: KILL PID and everything under it. STOP it first and re-walk until the tree stops growing, so nothing
+# forks away while we work, then KILL it all. A descendant already orphaned (reparented to init) before the walk is out
+# of reach. PID may be a command that exec'd in place (`sh -c 'exec sleep 30'`): it is in the list itself.
 kill_tree() {
-  case $- in *m*) kill -s KILL -- "-$1" 2>/dev/null ;; esac
   all=$1; prev=
   while [ "$all" != "$prev" ]; do
     prev=$all
@@ -70,20 +67,19 @@ kill_tree() {
   kill -s KILL $all 2>/dev/null
 }
 
-# run_one: CMD in its own group (where `set -m` works), its combined output in $work/log, its rc in $work/rc,
+# run_one: CMD with its combined output in $work/log, its rc in $work/rc,
 # $work/hang if it timed out.
 run_one() {
   rm -f "$work/rc" "$work/hang"
   (
-    set -m 2>/dev/null
     "$@" >"$work/log" 2>&1 </dev/null &
     cpid=$!
     ( sleep "$tmo"; : >"$work/hang"; kill_tree "$cpid" ) &
     wpid=$!
     wait "$cpid"
     rc=$?
-    kill_tree "$wpid"
-    case $- in *m*) kill -s KILL -- "-$cpid" 2>/dev/null ;; esac
+    # A timed-out run: let the watcher finish its KILL (it may be what woke us, by STOPping CMD), do not cut it short.
+    if [ -f "$work/hang" ]; then wait "$wpid"; else kill_tree "$wpid"; fi
     echo "$rc" >"$work/rc"
   ) 2>/dev/null
 }

@@ -108,6 +108,25 @@ test('license files sit beside the artifacts', (t) => {
 // with "blink/open.c:163:1: error: the frame size of 16416 bytes is larger than 16384 bytes
 // [-Werror=frame-larger-than=]". So the patched build's log must show that same frame as a warning; if it does not, the
 // patch no longer matters (or the compiler stopped warning) and this test says so.
+// MEASURED 2026-12-20 on NetBSD 11 arm64 (gcc nb1 20260119 12.5.0, report-t2-diag.txt): the build's make.log has no frame
+// warning at all, so there patch 0001 has nothing to prove; the size of open.c's frame there is UNKNOWN. (The compile
+// line carries no -Wframe-larger-than flag on Linux either: builtin.h's pragma sets it, so the command line cannot be
+// the precondition.) Only NetBSD is excused, so on Linux a missing warning still fails.
+const FRAME_WARNING = /warning: the frame size of \d+ bytes is larger than 16384 bytes \[-Wframe-larger-than=\]/;
+function frameWhy(text, platform = process.platform) {
+  if (platform === 'netbsd' && !FRAME_WARNING.test(text)) {
+    return 'this NetBSD gcc reports no oversized frame for blink/open.c in make.log (measured), so 0001 has nothing to prove here';
+  }
+  return null;
+}
+
+test('patch 0001: only NetBSD may lack the frame warning', () => {
+  const warned = 'blink/open.c:163:1: warning: the frame size of 16416 bytes is larger than 16384 bytes [-Wframe-larger-than=]';
+  assert.strictEqual(frameWhy('cc -c blink/open.c\n', 'netbsd') !== null, true);
+  assert.strictEqual(frameWhy('cc -c blink/open.c\n', 'linux'), null, 'linux: no excuse, the assertion runs and fails');
+  assert.strictEqual(frameWhy(warned, 'netbsd'), null);
+});
+
 test('patch 0001: the oversized frame is a warning in the build log, not an error', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -115,8 +134,10 @@ test('patch 0001: the oversized frame is a warning in the build log, not an erro
   const log = path.join(c.out, 'make.log');
   if (!fs.existsSync(log)) return t.skip(`${log} is missing: BLINK_BUILT names a build older than make.log`);
   const text = fs.readFileSync(log, 'utf8');
-  assert.match(text, /warning: the frame size of \d+ bytes is larger than 16384 bytes \[-Wframe-larger-than=\]/);
   assert.doesNotMatch(text, /-Werror=frame-larger-than/);
+  const why0 = frameWhy(text);
+  if (why0) return t.skip(why0);
+  assert.match(text, FRAME_WARNING);
 });
 
 // Patch 0003: under -m, Blink maps each page of a file-backed or shared mapping with its own host mmap, so a guest

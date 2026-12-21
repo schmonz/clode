@@ -94,6 +94,24 @@ test('classifies-hang-and-kills-tree: timeout kills the whole group, rc 137, no 
   assert.deepStrictEqual(left, [], 'no process with the stub marker survives');
 });
 
+// NetBSD (measured 2026-12-20, report-t2-diag.txt): `sh -c 'exec sleep 30'` makes the command itself the sleep; the
+// watcher STOPs it, a `set -m` shell's `wait` returns on the stop, and the parent then killed the watcher before the
+// watcher's KILL ran, leaving the sleep STOPped under init. Whatever the shell, a hung command must be dead afterwards:
+// neither running nor stopped. (Not provably the same ordering on Linux; this pins the outcome, and a stopped
+// leftover shows as state T.)
+test('classifies-hang-and-kills-tree: a self-exec\'ing command is dead, not stopped, after a hang', { skip: NO_POSIX }, (t) => {
+  const d = scene(t);
+  const secs = String(40000 + crypto.randomBytes(2).readUInt16BE(0) % 9000);
+  for (const [what, cmd] of [['exec', ['sh', '-c', `exec sleep ${secs}`]], ['plain', ['sleep', secs]]]) {
+    const { r, rows } = soak(d, ['-n', '2', '-t', '1'], cmd);
+    assert.match(r.stdout, /^soak: N=2 ok=0 crash=0 hang=2 wrong=0$/m, what);
+    assert.deepStrictEqual(rows.map((x) => [x[1], x[2]]), [['hang', '137'], ['hang', '137']], what);
+    const ps = spawnSync('ps', ['-ax', '-o', 'stat=', '-o', 'args='], { encoding: 'utf8' });
+    const left = ps.stdout.split('\n').filter((l) => l.includes(`sleep ${secs}`));
+    assert.deepStrictEqual(left, [], `${what}: no sleep ${secs} survives, running or stopped`);
+  }
+});
+
 test('posix-only: parses under sh -n, and under dash when present', { skip: NO_POSIX }, () => {
   assert.strictEqual(spawnSync('sh', ['-n', SOAK]).status, 0);
   if (have('dash')) assert.strictEqual(spawnSync('dash', ['-n', SOAK]).status, 0);
