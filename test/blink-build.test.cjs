@@ -376,6 +376,27 @@ test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 
   }
 });
 
+// Patch 0019: Blink a46517e answered futex(FUTEX_WAIT_BITSET) with EINVAL ("will be supported soon"). abseil's
+// FutexWaiter aborts on that: MEASURED 2026-12-21, an x86-64 node v26 under Blink 0001-0018 died with "[futex_waiter.cc
+// : 81] RAW: Futex operation failed with error -22" (3 of 3); and Bun retries the op thousands of times at exit. The
+// fixture waits with absolute deadlines on both clocks, and is woken by FUTEX_WAKE and FUTEX_WAKE_BITSET. Natively on
+// linux-x64 every case is ok; Blink 0001-0018 fails at the first case, "mismatch: FAIL rc=-1 errno=22 Invalid
+// argument, want -1 EAGAIN" (-m and -j).
+test('patch 0019: futex(FUTEX_WAIT_BITSET) waits until an absolute deadline or a wake', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'futexbs');
+  if (!bin) return;
+  const want = ['mismatch', 'monotonic', 'realtime', 'past', 'zero-bitset', 'wake', 'wake-bitset', 'wake-narrow']
+    .map((w) => `${w}: ok\n`).join('') + 'futexbs: all ok\n';
+  for (const args of [['-m', bin], ['-j', bin]]) {
+    const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
 // Patch 0008: under -m, Blink a46517e's JIT reserved the memory operand of movsd %xmm,mem as 16 bytes, read-only.
 // When those 16 bytes crossed a page, the store landed in a stash that was never written back; with the next page
 // unmapped, the reservation faulted. The interpreter was right, so only a JIT'd loop shows it. MEASURED 2026-12-20

@@ -1,0 +1,134 @@
+blink patch 0019: futex(FUTEX_WAIT_BITSET) waits until its absolute deadline, as FUTEX_WAIT does until its timeout
+
+Bug: Blink a46517e answers futex(FUTEX_WAIT_BITSET), with or without FUTEX_CLOCK_REALTIME, with EINVAL and logs
+"unsupported futex op 0x9" (or 0x109); its comment says "will be supported soon". FUTEX_WAKE_BITSET fell to the same
+default. On every host. abseil's FutexWaiter waits with FUTEX_WAIT_BITSET and an absolute deadline and aborts on an
+error it does not expect, so an x86-64 node v26 (V8 carries abseil) run under Blink dies: "[futex_waiter.cc : 81]
+RAW: Futex operation failed with error -22", SIGABRT. That is what a guest's self-spawn meets on a linux-x64 host,
+where a guest's exec of the host's #!/usr/bin/env node script is emulated too. Claude Code (Bun) also retries the op:
+every `claude -p hello` under baude logs 1700-6700 of these lines at exit (docs/baude-reliability.md), and node
+-e under Blink logged 439246.
+
+Fix: FUTEX_WAIT_BITSET is SysFutexWait with an absolute deadline: on CLOCK_MONOTONIC, or on CLOCK_REALTIME under
+FUTEX_CLOCK_REALTIME. Blink's wait runs on the realtime clock (its condition variables use the default clock), so a
+monotonic deadline becomes a realtime one the same distance from now; a deadline already past times out at once. A
+bitset of 0 is EINVAL, as on Linux. FUTEX_WAKE_BITSET with FUTEX_BITSET_MATCH_ANY is FUTEX_WAKE.
+Approximations: Blink keeps no bitset per waiter, so a waiter matches any wake at its address. That costs at most a
+spurious wakeup, which futex callers must handle. A FUTEX_WAKE_BITSET with a narrower bitset therefore wakes every
+waiter at the address, so that a matching waiter is never passed over for one that does not match; it returns at
+most `val`. A timed wait (WAIT_BITSET with an absolute deadline) interrupted by a signal whose handler has SA_RESTART goes on
+to its deadline, where Linux returns EINTR; that is Blink's SysFutexWait for FUTEX_WAIT too, not new here. A step of the realtime clock during a monotonic wait moves its deadline. The cosmo feature-check case
+(EINVAL without a log line) is gone: the op is supported now.
+
+Repro: test/fixtures/blink/futexbs.c (test/blink-build.test.cjs "patch 0019"): the value mismatch (EAGAIN), 200 ms
+deadlines on CLOCK_MONOTONIC and CLOCK_REALTIME (ETIMEDOUT after about 200 ms), a deadline already past, a bitset of 0,
+and a 10 s waiter woken by FUTEX_WAKE, by FUTEX_WAKE_BITSET with MATCH_ANY and by FUTEX_WAKE_BITSET on bit 0x1 (a
+waiter on that bit). The last case ("wake-narrow") was added after the NetBSD and arm64 runs below: those runs predate it
+and ran the fixture's first 7 cases; it was run natively and under Blink on linux-x64 only.
+  gcc -static -O1 -pthread -o futexbs futexbs.c && OUT/blink -m futexbs && OUT/blink -j futexbs
+On an x64 host, also: OUT/blink -m $(command -v node) -e 'require("<clode>/libexec/clode-launcher.cjs")'
+
+Evidence:
+- linux-x64 (baude-dev, kernel 5.15.112, 2026-12-21): the fixture natively: every case ok, 3 of 3 runs. Blink
+  0001-0018: "mismatch: FAIL rc=-1 errno=22 Invalid argument, want -1 EAGAIN", rc 1, under -m and -j. 0001-0019:
+  every case ok, 3 of 3 under -m and 3 of 3 under -j. Build rc 0, the same 2 warnings as 0001-0018.
+- linux-x64, host node v26.15.0 under `blink -m`, `node -e 'require(".../libexec/clode-launcher.cjs")'`: 0001-0018
+  3 of 3 rc 134, "[futex_waiter.cc : 81] RAW: Futex operation failed with error -22"; 0001-0019 3 of 3 rc 0.
+  `node -e 'console.log(...)'`: rc 0 with both, but 439246 "unsupported futex op" lines in blink.log with 0001-0018
+  and 0 with 0001-0019.
+- Ubuntu 24.04 arm64 and NetBSD 11.0_RC2 arm64 (relayed, report-t5, 2026-12-21): the fixture fails with 0001-0018,
+  "mismatch: FAIL rc=-1 errno=22 Invalid argument, want -1 EAGAIN", under -m and -j on both. With 0001-0019 every case
+  is ok: under -m and -j on Ubuntu, and in 3 of 3 runs under each on NetBSD. Builds rc 0 (NetBSD: 0 warnings). Ubuntu
+  blink-build + baude-unpack + baude-guest: 58 tests, 55 pass, 0 fail, 3 skip; NetBSD with baude-soak too: 65 tests,
+  59 pass, 0 fail, 6 skip.
+- NetBSD, `claude -p hello` under baude: interleaved A/B, 3 rounds, median 8.7 s (0001-0018) vs 8.6 s (0001-0019);
+  no "unsupported futex op" line in 3 probe runs (Task 4's 0001-0018 runs ended in them).
+
+diff --git a/blink/linux.h b/blink/linux.h
+index e77566b..c134783 100644
+--- a/blink/linux.h
++++ b/blink/linux.h
+@@ -238,6 +238,8 @@
+ #define FUTEX_WAIT_LINUX           0
+ #define FUTEX_WAKE_LINUX           1
+ #define FUTEX_WAIT_BITSET_LINUX    9
++#define FUTEX_WAKE_BITSET_LINUX    10
++#define FUTEX_BITSET_MATCH_ANY_LINUX 0xffffffff
+ #define FUTEX_PRIVATE_FLAG_LINUX   128
+ #define FUTEX_CLOCK_REALTIME_LINUX 256
+ 
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 30e3d08..78d8aef 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -706,11 +706,16 @@ static int LoadTimespecRW(struct Machine *m, i64 addr, struct timespec *ts) {
+   return LoadTimespec(m, addr, ts, PAGE_U | PAGE_RW, PAGE_U | PAGE_RW);
+ }
+ 
++// The timeout is relative (FUTEX_WAIT), or, with `absolute` (FUTEX_WAIT_BITSET, patch 0019), a deadline on `clock`:
++// CLOCK_MONOTONIC, or CLOCK_REALTIME under FUTEX_CLOCK_REALTIME. The wait below runs on the realtime clock, so a
++// monotonic deadline becomes the same distance from the realtime now.
+ static int SysFutexWait(struct Machine *m,  //
+                         i64 uaddr,          //
+                         i32 op,             //
+                         u32 expect,         //
+-                        i64 timeout_addr) {
++                        i64 timeout_addr,   //
++                        bool absolute,      //
++                        clockid_t clock) {
+   int rc;
+   u8 *mem;
+   struct Futex *f;
+@@ -727,7 +732,16 @@ static int SysFutexWait(struct Machine *m,  //
+     if (!(0 <= timeout.tv_nsec && timeout.tv_nsec < 1000000000)) {
+       return einval();
+     }
+-    deadline = AddTime(now, timeout);
++    if (!absolute) {
++      deadline = AddTime(now, timeout);
++    } else if (clock == CLOCK_REALTIME) {
++      deadline = timeout;
++    } else {
++      struct timespec mono = GetMonotonic();
++      deadline = CompareTime(timeout, mono) > 0
++                     ? AddTime(now, SubtractTime(timeout, mono))
++                     : now;
++    }
+   } else {
+     deadline = GetMaxTime();
+   }
+@@ -813,18 +827,27 @@ static int SysFutex(struct Machine *m,  //
+   op &= ~FUTEX_PRIVATE_FLAG_LINUX;
+   switch (op) {
+     case FUTEX_WAIT_LINUX:
+-      return SysFutexWait(m, uaddr, op, val, timeout_addr);
++      return SysFutexWait(m, uaddr, op, val, timeout_addr, false, 0);
+     case FUTEX_WAKE_LINUX:
+       return SysFutexWake(m, uaddr, val);
++    // Patch 0019: FUTEX_WAIT_BITSET is FUTEX_WAIT with an absolute deadline. Blink keeps no bitset per waiter, so a
++    // wait matches any wake at its address: an extra wakeup at most, which futex callers must handle anyway. So that
++    // no waiter whose bitset matches is passed over for one that does not, a FUTEX_WAKE_BITSET with a narrower bitset
++    // wakes every waiter at the address.
+     case FUTEX_WAIT_BITSET_LINUX:
+     case FUTEX_WAIT_BITSET_LINUX | FUTEX_CLOCK_REALTIME_LINUX:
+-      // will be supported soon
+-      // avoid logging when cosmo feature checks this
+-      if (!m->system->iscosmo)
+-        goto DefaultCase;
+-      return einval();
++      if (!val3)
++        return einval();
++      return SysFutexWait(m, uaddr, op, val, timeout_addr, true,
++                          (op & FUTEX_CLOCK_REALTIME_LINUX) ? CLOCK_REALTIME
++                                                            : CLOCK_MONOTONIC);
++    case FUTEX_WAKE_BITSET_LINUX:
++      if (!val3)
++        return einval();
++      if (val3 == FUTEX_BITSET_MATCH_ANY_LINUX)
++        return SysFutexWake(m, uaddr, val);
++      return MIN(SysFutexWake(m, uaddr, 0x7fffffff), (int)MIN(val, 0x7fffffff));
+     default:
+-    DefaultCase:
+       LOGF("unsupported %s op %#x", "futex", op);
+       return einval();
+   }
