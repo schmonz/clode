@@ -84,6 +84,7 @@ test('baudeRefusal (R13): the baude route is opt-in; the refusal says what is un
   assert.match(msg, /not validated for real work yet/);
   assert.doesNotMatch(msg, /crash or hang|is broken/, 'the old plan-2a-era claims are false at the gate');
   assert.match(msg, /Claude's self-spawn \(its background daemon, respawn\) is unproven under it/);
+  assert.match(msg, /Linux x64, Linux arm64 and NetBSD 11 arm64/, 'it names the hosts the gate was measured on');
   assert.match(msg, /To run it anyway, set CLODE_FORCE_ROUTE=baude$/);
   assert.strictEqual(baudeRefusal({ CLODE_FORCE_ROUTE: 'baude' }), null);
   // The verdict stays pure: a host upstream does not build for still routes to baude; the launcher does the gating.

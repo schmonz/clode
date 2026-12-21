@@ -108,11 +108,19 @@ refuses to run it unless
 is set.
 One-shot
 .Ic claude -p
-runs are reliable on Linux x64 and arm64 (100 of 100 measured on each).
+runs are reliable on Linux x64, Linux arm64 and NetBSD 11 arm64 (100 of 100
+measured on each).
 Claude Code's self-spawns (its background service, respawn) are unproven
-under it: on arm64 a raw wrapper gets ENOEXEC, and
-.Nm Ns 's own wrapper mode is not yet measured on either.
+under it: on arm64 a raw wrapper gets ENOEXEC.
+.Nm Ns 's own wrapper mode was measured working on NetBSD 11 arm64 (the
+service started, with
+.Pa ~/.claude
+present), measured not working on Linux x64 (node under baude did not finish in
+120 s), and is not measured on Linux arm64.
 Other hosts are not done.
+.Pp
+Under baude, core dumps are off (the hard limit is 0), including for the
+programs Claude Code runs.
 .Pp
 Under baude, a version Claude Code's own updater fetches cannot run until
 .Nm

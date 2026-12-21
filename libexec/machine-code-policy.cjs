@@ -65,13 +65,14 @@ function baudeRoute(available, log, why) {
 }
 
 // THE BAUDE ROUTE IS OPT-IN (ruling R13). Plan 2a's gate is met, so the reason is no longer "it crashes":
-//   - MEASURED 2026-12-20: 100 of 100 `claude -p hello` runs reach the expected result on linux-x64 (patches 0001-0010)
-//     and on linux-arm64 (0001-0012). That is a one-shot print run, not real work, and it is not measured on any other
-//     host. The BSDs are not done (plan 2b). Lifting this refusal is plan 3's call, per host.
+//   - MEASURED: 100 of 100 `claude -p hello` runs reach the expected result on linux-x64 (patches 0001-0010, 2026-12-20),
+//     on linux-arm64 (0001-0012) and on NetBSD 11 arm64 (0001-0019). That is a one-shot print run, not real work, and
+//     it is not measured on any other host. Lifting this refusal is plan 3's call, per host.
 //   - Claude's self-spawn (`claude daemon`, respawn) through the process wrapper is unproven. On arm64 a raw wrapper
-//     gets ENOEXEC (measured). On x64 it was last measured before patch 0007 (UNVERIFIED since). With clode's own
-//     wrapper mode (wrapperTarget in clode-launcher.cjs maps the cached payload back to its baude) it is unmeasured on
-//     both arches.
+//     gets ENOEXEC (measured). With clode's own wrapper mode (wrapperTarget in clode-launcher.cjs maps the cached
+//     payload back to its baude): measured working on NetBSD 11 arm64 (the daemon came up) when ~/.claude exists;
+//     measured NOT working on linux-x64 (node under Blink did not finish in 120 s, 0001-0019); unmeasured on
+//     linux-arm64.
 // (Plan 1's other blocker, Blink's `-C <root>:` overlay diverting Claude's state into the unpack cache, is gone: baude
 // runs with no overlay, `-C /`, since plan 2a task 2.)
 // routeMachineCode stays the pure verdict ("this host takes baude"); the launcher asks this at launch, where the route
@@ -79,8 +80,8 @@ function baudeRoute(available, log, why) {
 function baudeRefusal(env = process.env) {
   if (env.CLODE_FORCE_ROUTE === 'baude') return null;
   return 'clode: this machine runs Claude Code under baude (Blink), which is not validated for real work yet: '
-    + 'one-shot `claude -p` runs are reliable on Linux x64 and arm64, but Claude\'s self-spawn (its background daemon, '
-    + 'respawn) is unproven under it, and other hosts are not done. To run it anyway, set CLODE_FORCE_ROUTE=baude';
+    + 'one-shot `claude -p` runs are reliable on Linux x64, Linux arm64 and NetBSD 11 arm64, but Claude\'s self-spawn '
+    + '(its background daemon, respawn) is unproven under it, and other hosts are not done. To run it anyway, set CLODE_FORCE_ROUTE=baude';
 }
 
 // null when `version` is supported, else the refusal message (which names the floor).
