@@ -318,3 +318,23 @@ test('patch 0012: CF is right after a JIT\'d add/adc with a negative immediate (
     }
   }
 });
+
+// Patches 0013 and 0014: the JIT on NetBSD. Upstream (fd4e51a, "Fix some NetBSD build errors / See #24") left HAVE_JIT
+// undefined on NetBSD, because PaX MPROTECT refused its mprotect() calls (jart/blink#24), and its configure takes the
+// host arch from `uname -m`, which is "evbarm" on NetBSD/arm64, so it never sets JIT_POSSIBLE (and the compiler flags
+// that come with it) there. `blink -v` says nothing about the JIT either way (MEASURED 2026-12-20: the same lines on
+// NetBSD 11 arm64 without 0013, report-t1.txt, and on linux-x64 with the JIT), so it cannot tell. `-h` lists `-j` only
+// when HAVE_JIT is defined, and make.log carries -fno-align-functions only when configure set JIT_POSSIBLE.
+// With 0013 and not 0014, every guest that fills a page of JIT code died of "assertion failed: !Mprotect(addr, size,
+// PROT_READ | PROT_EXEC, "jit") (EACCES)" (spike report-step6.txt, 6c); with both, they ran, and bench ran 10.8x faster.
+test('the JIT is built in: -h offers -j, and configure set the JIT\'s compiler flags (patch 0013)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const r = run(c, ['-h']);
+  assert.strictEqual(r.status, 0, `blink -h exited ${r.status}: ${r.stderr}`);
+  assert.match(r.stdout, /^\s+-j\s+disable jit$/m, `blink -h has no -j, so HAVE_JIT is undefined:\n${r.stdout}`);
+  const log = path.join(c.out, 'make.log');
+  assert.ok(fs.existsSync(log), `${log} is missing: BLINK_BUILT names a build older than make.log`);
+  assert.match(fs.readFileSync(log, 'utf8'), / -fno-align-functions /, 'configure did not set JIT_POSSIBLE');
+});

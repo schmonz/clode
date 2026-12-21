@@ -1,0 +1,65 @@
+blink patch 0013: the JIT is built on NetBSD, and configure knows NetBSD/arm64 is aarch64
+
+Bug: Blink (a46517e) never has a JIT on NetBSD, for two reasons.
+- blink/builtin.h leaves HAVE_JIT undefined when __NetBSD__ is defined. That came from fd4e51a (2023-03-05, "Fix some
+  NetBSD build errors / See #24"), with no comment in the code. jart/blink#24 gives the reason: "The system is
+  returning weird errors like EPERM when calling mprotect()", and a NetBSD developer answered that NetBSD enables PaX
+  MPROTECT by default, so a page cannot be writable and executable at once. The thread ends there.
+- configure takes HOST_ARCH from `uname -m`, which is "evbarm" on NetBSD/arm64 (`uname -p` says aarch64), so it never
+  sets JIT_POSSIBLE there, and skips the flags the JIT needs (-fno-align-functions, -fno-optimize-sibling-calls,
+  -fcf-protection=none) and, by its code (not measured), puts NOJIT in the uname(2) version the guest sees.
+What changed since: PaX MPROTECT still refuses rwx, and a plain rw -> rx mprotect(), but it allows a page to become
+executable later if the mmap() that made it declared PROT_MPROTECT(PROT_EXEC). Blink's map.c Mmap() already adds that
+on NetBSD, and Blink already has a path that never asks for rwx (the one OpenBSD uses: a page is rw while code is
+appended and sealed rx once full). Patch 0014 makes that path work under PaX.
+
+Fix: builtin.h no longer excludes __NetBSD__. configure also sets JIT_POSSIBLE when `uname -m` is evbarm and
+`uname -p` is aarch64. Patch 0014 is needed too: with this patch alone, the first page of JIT code that fills is
+refused its rx seal (below).
+
+NetBSD/amd64: dropping the exclusion builds the JIT there too, and 0014's remap applies there as well. UNVERIFIED (no
+NetBSD/amd64 host was run).
+
+Repro (NetBSD 11 arm64): `sh scripts/build-blink.sh OUT && OUT/blink -h`. Without this patch -h has no `-j` (the
+option exists only with HAVE_JIT) and OUT/make.log has no -fno-align-functions. test/blink-build.test.cjs "patch 0013".
+
+Evidence (plan 2b spike, NetBSD 11.0_RC2 evbarm on an Apple M1, gcc 12.5.0 nb1 20260119; report-step6.txt in the
+baude-arm64-drop/netbsd evidence dir):
+- `sysctl security.pax.mprotect`: enabled = 1, global = 1.
+- wx.c, each case writing `mov w0,#n; ret` and calling it: mmap(RWX) EACCES; mmap(RW) then mprotect(RWX) EACCES;
+  mmap(RW), write, mprotect(RX) EACCES (Blink's own fallback); mmap(RW | PROT_MPROTECT(PROT_EXEC)), write,
+  mprotect(RX), call: ok, and back to RW, rewrite, RX, call: ok; mprotect(RWX) on that page: EACCES.
+- with this patch alone (0001-0013): the build has no NOJIT and applies the JIT's flags, 0 warnings; hello-asm runs,
+  but hello-c, minsd and addcf die with rc 134: `blink/jit.c:1678 assertion failed: !Mprotect(addr, size, PROT_READ |
+  PROT_EXEC, "jit") (EACCES)`.
+- test/blink-build.test.cjs "patch 0013" (2026-12-20, NetBSD 11.0_RC2 arm64, relayed): with 0001-0012 it FAILS,
+  "blink -h has no -j, so HAVE_JIT is undefined"; with 0001-0015 it passes. The 0001-0015 build: rc 0, 15 patches,
+  0 warnings in make.log.
+
+diff --git a/blink/builtin.h b/blink/builtin.h
+index b2a3f38..ba39ad7 100644
+--- a/blink/builtin.h
++++ b/blink/builtin.h
+@@ -259,7 +259,7 @@
+ 
+ #if !defined(DISABLE_JIT) && (defined(__x86_64__) || defined(__aarch64__)) && \
+     !defined(__SANITIZE_MEMORY__) && !defined(__SANITIZE_THREAD__) &&         \
+-    !defined(__NetBSD__) && !defined(NOJIT) && !defined(__FILC__)
++    !defined(NOJIT) && !defined(__FILC__)
+ #define HAVE_JIT
+ #endif
+ 
+diff --git a/configure b/configure
+index 1ffcc03..f844d7b 100755
+--- a/configure
++++ b/configure
+@@ -33,7 +33,8 @@ HOST_OS=$(uname -o 2>/dev/null)
+ if [ "${HOST_ARCH}" = "amd64" ] ||
+    [ "${HOST_ARCH}" = "x86_64" ] ||
+    [ "${HOST_ARCH}" = "arm64" ] ||
+-   [ "${HOST_ARCH}" = "aarch64" ]; then
++   [ "${HOST_ARCH}" = "aarch64" ] ||
++   { [ "${HOST_ARCH}" = "evbarm" ] && [ "$(uname -p 2>/dev/null)" = "aarch64" ]; }; then
+   JIT_POSSIBLE=1
+ else
+   JIT_POSSIBLE=
