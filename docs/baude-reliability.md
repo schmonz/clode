@@ -646,6 +646,30 @@ aarch64-host-only). Then `BAUDE_SOAK_N=100 node --test test/baude-soak.online.te
 20:11-20:40 UTC, 1766 s) passed, i.e. ok >= 99 of 100 under the gate's assertion. The test does not print the count
 (Task 4's 100/100 came from `scripts/baude-soak.sh` directly), so the exact ok number is not recorded here.
 
+
+### x64 re-soak with 0001-0019 (plan 2b Task 6)
+
+`baude-dev` under tini, Blink built by `scripts/build-blink.sh` (19 patches applying, rc 0), then
+`BLINK_BUILT=<build> BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs` (serial, 2026-12-21):
+`soak: N=100 ok=100 crash=0 hang=0 wrong=0`. Seconds per run (soak TSV): min -4, median 16, max 38, mean 16.29. A
+negative duration can only come from a wall-clock step, the same kind of artifact as plan 2a's measured one ("Final
+soak"), but this run logged no step, so the cause is UNVERIFIED. The mean includes that negative entry. The per-run
+figures were not kept (the temp dir was deleted), so the mean and median without it are not available: the median is
+one of 100 ranks and can move by at most one rank step. Plan 2a's x64 median was 16 s: the same. Upstream bytes
+were in a temp dir and are deleted; no core files.
+
+### arm64 re-soak with 0001-0019 (plan 2b Task 6)
+
+Same Ubuntu 24.04.5 aarch64 VM as above (kernel 6.8.0-155-generic), relayed, build 0001-0019 (19 applying, rc 0),
+same command: `soak: N=100 ok=100 crash=0 hang=0 wrong=0`, 999 s wall. Seconds per run: min 8, median 9, max 14, mean
+9.25. Plan 2a's arm64 median was 15 s (min 10, max 41, mean 16.97), and Task 5's NetBSD median is 9 s. No cores, nothing
+over 20 MiB left behind.
+
+The drop from 15 s to 9 s on arm64 is not explained by the evidence here, so its cause is UNVERIFIED. 0019
+(FUTEX_WAIT_BITSET) is a candidate, but it applies on x64 too and x64 did not move (16 s to 16 s), and Task 5's NetBSD
+A/B of 0001-0018 against 0001-0019 gave medians 8.7 s and 8.6 s, i.e. no 0019 effect there. Other changes between the two
+runs (0013-0018, the VM's load, the node build) were not separated.
+
 ## NetBSD 11 arm64 (plan 2b Task 5)
 
 Measured 2026-12-21 on the NetBSD 11.0_RC2 evbarm (aarch64) VM on the same Apple M1 as the Ubuntu arm64 gate above,
