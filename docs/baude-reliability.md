@@ -4,15 +4,16 @@ The tracked record of how often upstream Claude Code runs to completion under ba
 failure class has a section with its reproducer, its hit rate, what is known about its cause, and (from plan 2a
 Task 4 on) its fix and the soak numbers after the fix.
 
-The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64 and on linux-arm64.
+The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64, on linux-arm64 and on NetBSD 11 arm64.
 Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a signal, or no
-exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64 and linux-arm64). Its todo was removed
+exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64, linux-arm64 and NetBSD 11 arm64). Its todo was removed
 after Task 4's final serial soak gave 100/100 (fix round 1).
 
-## Status after Task 4 (linux-x64 and linux-arm64)
+## Status after Task 4 (linux-x64, linux-arm64 and NetBSD 11 arm64)
 
 The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 100/100 (see "Final soak"). It is also
-met on linux-arm64 with 0001-0012: 100/100 (see "linux-arm64").
+met on linux-arm64 with 0001-0012: 100/100 (see "linux-arm64"). On NetBSD 11 arm64 (plan 2b), 0001-0019 gave 100/100
+with a median of 9 s per run (see "NetBSD 11 arm64").
 
 | class | cause (measured) | status |
 |---|---|---|
@@ -390,7 +391,8 @@ absolute deadline on the requested clock), then re-soak, to see whether this cla
 - the serial soak with 0007 and 0008 (`soaks/p8full`, N=100): 0 hangs of any kind in 100.
 
 FUTEX_WAIT_BITSET was not implemented. With 0007 alone the class was gone, so there was no failure left to measure a
-futex change against. The exit-time burst of `unsupported futex op 0x9` lines still appears. The class is put down to
+futex change against. The exit-time burst of `unsupported futex op 0x9` lines still appeared then; patch 0019 (plan 2b
+Task 5) implements the op, and the burst is gone (see "NetBSD 11 arm64"). The class is put down to
 the same stale-memory corruption as segv-raise-setjmp, since a guest whose lists hold stale bytes can loop. That link
 is UNVERIFIED; what is measured is the before and after.
 
@@ -643,3 +645,121 @@ pass, 0 fail, 2 skipped (both need root); the 0011 and 0012 fixtures pass, as ex
 aarch64-host-only). Then `BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs` (serial, 2026-12-20,
 20:11-20:40 UTC, 1766 s) passed, i.e. ok >= 99 of 100 under the gate's assertion. The test does not print the count
 (Task 4's 100/100 came from `scripts/baude-soak.sh` directly), so the exact ok number is not recorded here.
+
+## NetBSD 11 arm64 (plan 2b Task 5)
+
+Measured 2026-12-21 on the NetBSD 11.0_RC2 evbarm (aarch64) VM on the same Apple M1 as the Ubuntu arm64 gate above,
+by the arm64 agent through relay t5, with this tree at f6dec500 (patch 0019's code; f3fc0f62 changed only its header
+and commit message). Node v24.18.0 from /opt/pkg/bin. Everything ran from local FFS under `~/scratch-baude/t5`; the
+worktree was read over NFS, read-only. The verbatim output is `baude-arm64-drop/netbsd/report-t5.txt`, and the scripts
+(probe.cjs, ab.cjs, selfspawn.cjs, maps.cjs) are beside it in `t5/`. Claude Code 2.1.353 linux-x64-musl, payload
+sha256 `def729b7...d7d0`, in a fresh HOME per run (no login); the upstream bytes stayed under the relay's TMPDIR and
+were deleted after. Cleanup check: no core files, nothing over 20 MiB, no blink.log in the worktree, no process left.
+
+### The gate: 100/100, median 9 s
+
+`TMPDIR=$T/tmp BLINK_BUILT=<0001-0019> BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs`, the test as it
+is (JIT on, `-t 90 -e 1 -m 'Not logged in'`, the 48-layout PAD sweep):
+
+- `soak: N=100 ok=100 crash=0 hang=0 wrong=0`, test pass, 917 s wall.
+- Seconds per run, from the soak's TSV (hard-linked out of the test's temp dir while it ran, so it outlived the
+  test's cleanup): min 8, median 9, max 14, mean 8.90. The bar is a median of 22.5 s or less (1.5 x Ubuntu arm64's
+  15 s), so it is met; no profiling step was needed.
+- The soak's blink.log (3285 lines over the 100 runs) holds only the I-level messages listed below; nothing new.
+
+| host | patches | result | median |
+|---|---|---|---|
+| linux-arm64 | 0001-0012 (plan 2a) | 100/100 | 15 s |
+| NetBSD 11 arm64 | 0001-0019 | 100/100 | 9 s |
+
+A 3-run probe before the soak (probe.cjs, 0001-0019): 3 of 3 rc 1 "Not logged in", in 11.5, 12.9 and 12.4 s. Those
+times include each run's unpack into a fresh cache; the soak shares one cache, so only its first run unpacks.
+
+### Walls behind epoll
+
+None blocked the gate. Task 4's three runs (0001-0018) already reached "Not logged in" in 11-12 s. The one candidate,
+"unsupported futex op 0x9" at the end of every blink.log, turned out not to be NetBSD's:
+
+- Blink answers FUTEX_WAIT_BITSET with EINVAL on every host (see hang-after-output above for the burst on linux-x64).
+  It does break correctness: an x86-64 node v26 under Blink aborts on it, "[futex_waiter.cc : 81] RAW: Futex
+  operation failed with error -22" (linux-x64, 3 of 3). Patch 0019 implements the op; its header has the evidence.
+- On NetBSD, 0019 changes nothing measurable in `claude -p hello`: an interleaved A/B (ab.cjs, 3 rounds, unpack
+  excluded) gave a median of 8.7 s with 0001-0018 and 8.6 s with 0001-0019. The futex lines are gone (0 in 3 runs).
+
+### Remaining blink.log messages: recorded, not fixed
+
+Every NetBSD run logs the same I-level set (probe, 3 of 3 runs; soak, every run). None is tied to a failure:
+
+- `unsupported prctl op` 0xf (about 11 per run), 0x41, 0x42, 0x53564d41;
+- `missing syscall` 0x126 (inotify_init1, 3 per run), 0x144 (membarrier, 2), 0x14c (statx), 0x1b2 (pidfd_open);
+- `missing ioctl` (one per run);
+- `socket level 6 optname 3 not supported yet` (IPPROTO_TCP, Linux's TCP_CORK; one per run). It is not in the
+  linux-x64 list; why the Linux build does not log it is UNVERIFIED;
+- `mprotect(0..0x3000, 0x1000) interval has unmapped pages` (4 per run), as on Linux;
+- `blink believes ... is an x86_64-linux executable` (the claude and the musl loader, at startup);
+- `jit micro-operation at address ... has branches or static memory references` (about 1 per run).
+
+The daemon run below also logs `socket level 1 optname 17 not supported yet` (SO_PEERCRED's number on x86-64 Linux,
+UNVERIFIED as to which call makes it) several times. The spike's prlimit(RLIMIT_NOFILE) EPERM, /proc/sys ENOENT and
+ioctl TCGETS lines did not appear by those names in these logs.
+
+### Where the time goes (a pointer, not a fix)
+
+One probe run under `ktrace -i -t c` (12.1 s, a 92 MB trace, syscall records only) made 565913 host syscalls:
+**munmap 353973 (63%) and mprotect 190229 (34%)**, 96% of the total between them. Next: __clock_gettime50 7844,
+mmap 3987, ___lwp_park60 2807, _lwp_unpark 1382. Which Blink paths make the munmap and mprotect calls is UNVERIFIED;
+the JIT's map-every-block-afresh (patch 0014) and Blink's own page management are the candidates to look at if
+NetBSD's speed ever matters. The run is already well under the bar.
+
+The open costs Task 4 left for this soak:
+- 0018's per-call pipe (private file pages under MADV_DONTNEED): pipe2 is not among the 45 most frequent calls, so
+  at most 11 calls in the run; negligible here.
+- 0016's 50 ms kevent slices: __kevent100 was called 200 times in 12.1 s; negligible.
+- Host map-entry growth from 0018's mprotect splits: maps.cjs sampled `/proc/<pid>/maps` every 500 ms (local FFS
+  only; the earlier vm.proc.map panic needed NFS vnodes, and none was mapped). It got only 5 samples, all 62 entries,
+  at 0.5-2.6 s of a 12.2 s run (rc 1 "Not logged in"). After that procfs's maps and map could no longer be read; the
+  script swallowed the error, so the cause is not recorded. 62 is therefore the startup count only; **the peak is
+  UNVERIFIED**. (The same script on linux-x64 read every sample, peaking at 395.) No panic.
+
+### Self-spawn on NetBSD (plan step 4)
+
+selfspawn.cjs runs `<baude> respawn --all` (0001-0019 unless stated) in a fresh HOME, with
+CLAUDE_CODE_PROCESS_WRAPPER set to a `#!/bin/sh` shim that logs `$0 $*` and `uname -m`. In raw mode the shim then
+does `exec "$@"`, as in plan 2a's arm64 step. In clode mode it runs clode's checkout entry
+`/home/schmonz/trees/clode-baude-nb/scripts/stage0.mjs "$@"` (node from /opt/pkg/bin, read over NFS) and logs clode's
+stderr and exit status. For clode mode the same baude file is placed at `$XDG_DATA_HOME/clode/baude/2.1.353`, so that
+wrapperTarget maps the cache path back to it, and CLODE_FORCE_ROUTE=baude is set (R13). In every mode, upstream
+handed the shim the same argv as on Linux:
+`<d>/wrap.sh <d>/cache/clode/baude/<sha>/claude daemon run --origin transient --spawned-by {"label":"claude",...}`.
+The shim ran natively: blink.log has `/bin/sh: can't emulate: ELF is not AMD64`, and `uname -m` printed `evbarm`
+(NetBSD's machine name for this port, not `aarch64`).
+
+| mode | ~/.claude | result |
+|---|---|---|
+| raw | absent | rc 1 in 5.5 s: "launcher `<d>/wrap.sh` ran but Claude Code never started — exec: Cannot execute ELF binary <d>/cache/.../claude" (ENOEXEC, as on arm64 Linux). No daemon. |
+| clode | absent | rc 1 in 9.3 s: "... never started (nothing on stderr within 45s)". wrap.log: `clode exited 71`; clode's stderr: `daemon crashed: ENOENT: no such file or directory, open '<d>/home/.claude/daemon.lock'`. No daemon. |
+| clode | created first (PRECLAUDE=1) | rc 0 in 8.6 s: "Starting background service…", "no running sessions to restart". **The daemon came up.** |
+| clode, 0001-0018 | created first | rc 0 in 9.1 s, the daemon came up. |
+
+What "came up" means, from `<baude> daemon status` right after: rc 0, `version: 2.1.353`, its own pid,
+`launcher: /home/schmonz/trees/clode-baude-nb/scripts/stage0.mjs`, `control.sock: reachable`. Its daemon.log reads
+"daemon start ... version=2.1.353", "auth: no token found", "binary identity unresolvable at <d>/cache/.../claude;
+upgrade polling disabled", "control socket bound". Five seconds later, ps showed the daemon as the baude in `<d>/data/clode/baude`. The
+shim (`/bin/sh <d>/wrap.sh`, reparented to init) was still running; it waits for clode. The script pkilled both (and the node under clode, three processes in all). The leftover check could not see
+clode's node: its `ps` listing truncated the argv, so "none was left" holds only for the baude and the shim.
+
+- PRECLAUDE: the script creates `$HOME/.claude` (empty) before the run, nothing else. No credentials were copied or
+  read.
+- The ENOENT case is the daemon itself: it is the daemon's own "daemon crashed" line, which clode passed on, and
+  clode's exit status was 71, the status stage0.mjs gave as the shim saw it. It opens `~/.claude/daemon.lock` without creating `~/.claude`. Natively on
+  linux-x64 with a raw wrapper (the payload runs natively there), the same fresh HOME gave the same "ENOENT ...
+  daemon.lock". So this is upstream's behavior in a HOME where Claude has never run, not baude's or clode's. Whether
+  a real user's HOME has `~/.claude`, and whether every first run creates it before a self-spawn, is UNVERIFIED.
+- 0019 is not what makes the NetBSD daemon come up: 0001-0018 came up too. On NetBSD clode's node is native, so the
+  abseil abort that 0019 fixes is not met there.
+- So on NetBSD arm64, clode's wrapper mode routes upstream's self-spawn back through baude, and the background
+  service starts. Only `respawn --all` with no sessions was measured, not a session the daemon launches.
+- linux-x64, for contrast (baude-dev, not a gate host): the guest's exec of the host's x86-64 `/bin/sh` and `node` is
+  itself emulated by Blink, so clode's node runs under Blink. With 0001-0018 it aborted on the futex op. With
+  0001-0019 it did not finish within 120 s, and no daemon came up. On an x64 host, clode's wrapper mode under baude is
+  therefore unproven (plan 3).
