@@ -1,0 +1,138 @@
+blink patch 0017: eventfd2 is served wherever the host has eventfd(), not only where it has epoll
+
+Bug: patch 0002 put eventfd2 inside Blink's epoll block, under HAVE_EPOLL_PWAIT1. NetBSD 11 has a native,
+Linux-compatible eventfd() (measured below; earlier NetBSD versions UNVERIFIED), but no epoll, so its guests got ENOSYS for eventfd2 too. Bun creates an eventfd for its
+event loop.
+
+Fix: configure probes eventfd() with EFD_CLOEXEC|EFD_NONBLOCK|EFD_SEMAPHORE (tool/config/eventfd.c, HAVE_EVENTFD),
+and 0002's SysEventfd2 and its syscall row move out of the epoll block, under HAVE_EVENTFD. The function is unchanged.
+On Linux both are set, so nothing changes there. Any other host whose configure finds eventfd() (FreeBSD 13 and
+later, by its documentation) gets the row too: UNVERIFIED. On NetBSD the eventfd is polled through 0016's epoll over kqueue.
+
+Repro: test/blink-build.test.cjs "eventfd2-works" (hello.S efd) and the "eventfd" case of the epoll fixture (eventfd(3,
+EFD_CLOEXEC|EFD_NONBLOCK), a write of 4, EPOLLIN, a read of the sum 7, then EAGAIN; EFD_SEMAPHORE reads 1 each).
+  sh scripts/build-blink.sh OUT && OUT/blink hello-static efd && OUT/blink -m epoll-static
+
+Evidence:
+- linux-x64 and Ubuntu arm64 (2026-12-21): configure sets HAVE_EVENTFD (eventfd2-works passes with 0001-0018 on
+  both; see 0016's Evidence for the runs), so the Linux build serves eventfd2 as before.
+- NetBSD 11.0_RC2 arm64 (relayed, report-t4-r1): with 0001-0016+0018 the epoll fixture fails at its last case,
+  "eventfd: FAIL eventfd (errno 38 Function not implemented)", and the eventfd2-works and epoll-fixture tests fail
+  (2 of 2). With 0001-0018, both pass: "eventfd: ok" under -m and -j. blink-build + baude-unpack + baude-guest +
+  baude-soak: 64 tests, 58 pass, 0 fail, 6 skip (the eventfd x2 failures of t18d are gone; the extra skip is busybox
+  under CLODE_OFFLINE=1).
+
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 65aa2c1..30e3d08 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -6151,6 +6151,26 @@ static int SysPipe(struct Machine *m, i64 pipefds_addr) {
+   return SysPipe2(m, pipefds_addr, 0);
+ }
+ 
++// eventfd2 passthrough, on any host with eventfd(): Linux, and NetBSD 11 (measured; earlier UNVERIFIED) (patch 0017). A host without it has no
++// syscall row, and the guest gets ENOSYS.
++#ifdef HAVE_EVENTFD
++#include <sys/eventfd.h>
++static i32 SysEventfd2(struct Machine *m, u32 initval, i32 flags) {
++  // O_RDWR: AddFd records the access mode, and write() refuses a read-only entry with EBADF.
++  int lim, fildes, oflags = O_RDWR, sysflags = 0;
++  if (flags & 0x80000) { oflags |= O_CLOEXEC; sysflags |= EFD_CLOEXEC; flags &= ~0x80000; }
++  if (flags & 0x800) { oflags |= O_NONBLOCK; sysflags |= EFD_NONBLOCK; flags &= ~0x800; }
++  if (flags & 1) { sysflags |= EFD_SEMAPHORE; flags &= ~1; }
++  if (flags) { LOGF("unsupported %s flags: %#x", "eventfd2", flags); return einval(); }
++  if (!(lim = GetFileDescriptorLimit(m->system))) return emfile();
++  if ((fildes = eventfd(initval, sysflags)) != -1) {
++    if (fildes >= lim) { close(fildes); fildes = emfile(); }
++    else { LOCK(&m->system->fds.lock); unassert(AddFd(&m->system->fds, fildes, oflags)); UNLOCK(&m->system->fds.lock); }
++  }
++  return fildes;
++}
++#endif
++
+ #ifdef HAVE_EPOLL_PWAIT1
+ 
+ static i32 SysEpollCreate1(struct Machine *m, i32 flags) {
+@@ -6181,26 +6201,6 @@ static i32 SysEpollCreate1(struct Machine *m, i32 flags) {
+   return fildes;
+ }
+ 
+-// eventfd2 passthrough. Linux host only: BSD hosts would need pipe/kqueue emulation,
+-// so there the syscall row is absent and the guest gets ENOSYS.
+-#ifdef HAVE_EPOLL_PWAIT1
+-#include <sys/eventfd.h>
+-static i32 SysEventfd2(struct Machine *m, u32 initval, i32 flags) {
+-  // O_RDWR: AddFd records the access mode, and write() refuses a read-only entry with EBADF.
+-  int lim, fildes, oflags = O_RDWR, sysflags = 0;
+-  if (flags & 0x80000) { oflags |= O_CLOEXEC; sysflags |= EFD_CLOEXEC; flags &= ~0x80000; }
+-  if (flags & 0x800) { oflags |= O_NONBLOCK; sysflags |= EFD_NONBLOCK; flags &= ~0x800; }
+-  if (flags & 1) { sysflags |= EFD_SEMAPHORE; flags &= ~1; }
+-  if (flags) { LOGF("unsupported %s flags: %#x", "eventfd2", flags); return einval(); }
+-  if (!(lim = GetFileDescriptorLimit(m->system))) return emfile();
+-  if ((fildes = eventfd(initval, sysflags)) != -1) {
+-    if (fildes >= lim) { close(fildes); fildes = emfile(); }
+-    else { LOCK(&m->system->fds.lock); unassert(AddFd(&m->system->fds, fildes, oflags)); UNLOCK(&m->system->fds.lock); }
+-  }
+-  return fildes;
+-}
+-#endif
+-
+ static i32 SysEpollCreate(struct Machine *m, i32 size) {
+   if (size <= 0)
+     return einval();
+@@ -6740,9 +6740,9 @@ void OpSyscall(P) {
+     SYSCALL(5, 0x147, "preadv2", SysPreadv2, STRACE_PREADV2);
+     SYSCALL(5, 0x148, "pwritev2", SysPwritev2, STRACE_PWRITEV2);
+     SYSCALL(3, 0x1B4, "close_range", SysCloseRange, STRACE_3);
+-#ifdef HAVE_EPOLL_PWAIT1
++#ifdef HAVE_EVENTFD
+     SYSCALL(2, 0x122, "eventfd2", SysEventfd2, STRACE_2);
+-#endif /* HAVE_EPOLL_PWAIT1 */
++#endif /* HAVE_EVENTFD */
+ #if defined(HAVE_EPOLL_PWAIT1) || defined(HAVE_EPOLL_KQUEUE)
+     SYSCALL(1, 0x0D5, "epoll_create", SysEpollCreate, STRACE_1);
+     SYSCALL(1, 0x123, "epoll_create1", SysEpollCreate1, STRACE_1);
+diff --git a/config.h.in b/config.h.in
+index 609b19a..9a3960c 100644
+--- a/config.h.in
++++ b/config.h.in
+@@ -56,6 +56,7 @@
+ // #define HAVE_EPOLL_PWAIT1
+ // #define HAVE_EPOLL_PWAIT2
+ // #define HAVE_KQUEUE
++// #define HAVE_EVENTFD
+ // #define HAVE_GETDOMAINNAME
+ // #define HAVE_MAP_ANONYMOUS
+ // #define HAVE_CLOCK_SETTIME
+diff --git a/configure b/configure
+index 757b90d..0e9b612 100755
+--- a/configure
++++ b/configure
+@@ -680,6 +680,7 @@ if [ -z "${POSIX}" ]; then
+   wait
+   ( config epoll_pwait2 "checking for epoll_pwait2()... " uncomment "#define HAVE_EPOLL_PWAIT2" ) &
+   ( config kqueue "checking for kqueue()... " uncomment "#define HAVE_KQUEUE" ) &
++  ( config eventfd "checking for eventfd()... " uncomment "#define HAVE_EVENTFD" ) &
+   ( config map_anonymous "checking for mmap(MAP_ANONYMOUS)... " uncomment "#define HAVE_MAP_ANONYMOUS" ) &
+   ( config sched_getaffinity "checking for sched_getaffinity()... " uncomment "#define HAVE_SCHED_GETAFFINITY" ) &
+   ( config scm_credentials "checking for SCM_CREDENTIALS... " uncomment "#define HAVE_SCM_CREDENTIALS" ) &
+diff --git a/tool/config/eventfd.c b/tool/config/eventfd.c
+new file mode 100644
+index 0000000..ce3bc26
+--- /dev/null
++++ b/tool/config/eventfd.c
+@@ -0,0 +1,14 @@
++// checks for eventfd() with Linux's flags (local patch 0017)
++#include <stdint.h>
++#include <sys/eventfd.h>
++#include <unistd.h>
++
++int main(int argc, char *argv[]) {
++  uint64_t v;
++  int fd = eventfd(2, EFD_CLOEXEC | EFD_NONBLOCK | EFD_SEMAPHORE);
++  if (fd == -1)
++    return 1;
++  if (read(fd, &v, 8) != 8 || v != 1)
++    return 2;
++  return 0;
++}
