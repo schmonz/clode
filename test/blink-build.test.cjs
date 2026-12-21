@@ -384,7 +384,8 @@ test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 
 // WAKE_BITSET on another bit, and takes EINTR when a SA_RESTART handler interrupts a timed wait. Natively on linux-x64
 // every case is ok; Blink 0001-0018 fails at the first case, "mismatch: FAIL rc=-1 errno=22 Invalid argument, want -1
 // EAGAIN" (-m and -j); 0019 before its bitset and EINTR amendment failed "wake-other-bit: FAIL WAKE_BITSET 0x1 woke 1,
-// want 0 (the waiter is on 0x2)", then eintr-absolute and eintr-relative with ETIMEDOUT after 5 s.
+// want 0 (the waiter is on 0x2)", then eintr-absolute and eintr-relative with ETIMEDOUT after 5 s; 0019 as in b3aacb41
+// failed "wake-in-handler: FAIL the first wake woke 1 and the first waiter returned -1 errno 4 ..." (a lost wake).
 test('patch 0019: futex(FUTEX_WAIT_BITSET) waits until an absolute deadline or a wake', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -392,7 +393,7 @@ test('patch 0019: futex(FUTEX_WAIT_BITSET) waits until an absolute deadline or a
   const bin = buildStatic(t, c, 'futexbs');
   if (!bin) return;
   const want = ['mismatch', 'monotonic', 'realtime', 'past', 'zero-bitset', 'wake', 'wake-bitset', 'wake-narrow',
-    'wake-other-bit', 'eintr-absolute', 'eintr-relative', 'restart-untimed']
+    'wake-other-bit', 'eintr-absolute', 'eintr-relative', 'restart-untimed', 'wake-in-handler']
     .map((w) => `${w}: ok\n`).join('') + 'futexbs: all ok\n';
   for (const args of [['-m', bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });

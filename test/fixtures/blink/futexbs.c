@@ -244,12 +244,65 @@ static void restart_untimed(void) {
   ok();
 }
 
+static volatile int g_usr1;
+static void on_usr1_slow(int sig) { (void)sig; g_usr1++; usleep(400000); }
+
+static volatile int g_rc2 = 99, g_err2;
+static void *waiter2(void *arg) {
+  (void)arg;
+  struct timespec ts = after_ms(CLOCK_MONOTONIC, 3000);
+  long rc = futex(&g_word, FUTEX_WAIT_BITSET | FUTEX_PRIVATE_FLAG, 0, &ts, FUTEX_BITSET_MATCH_ANY);
+  g_err2 = errno;
+  g_rc2 = (int)rc;
+  return 0;
+}
+
+// A timed waiter takes a SA_RESTART signal whose handler runs 400 ms, and a FUTEX_WAKE of 1 is sent at once. Linux
+// either woke it (the wake says 1, the waiter returns 0 after the handler) or the signal came first (0, EINTR):
+// either way no wake is lost. A second waiter, which comes 100 ms later while the first is still in its handler, is
+// then woken by the next FUTEX_WAKE of 1. (A wake counted for a waiter that left with EINTR must not be kept back
+// from the next waiter: the second wake must wake it.)
+static void wake_in_handler(void) {
+  pthread_t th, th2;
+  struct sigaction sa;
+  memset(&sa, 0, sizeof(sa));
+  sa.sa_handler = on_usr1_slow;
+  sa.sa_flags = SA_RESTART;
+  sigemptyset(&sa.sa_mask);
+  if (sigaction(SIGUSR1, &sa, 0)) fail("sigaction");
+  g_usr1 = 0;
+  g_rc2 = 99;
+  start_waiter(&th, FUTEX_BITSET_MATCH_ANY, 1);
+  pthread_kill(th, SIGUSR1);
+  long n1 = futex(&g_word, FUTEX_WAKE | FUTEX_PRIVATE_FLAG, 1, NULL, 0);
+  usleep(100000);
+  if (pthread_create(&th2, 0, waiter2, 0)) fail("pthread_create");
+  pthread_join(th, 0);
+  int rc1 = g_rc, err1 = g_err;
+  usleep(200000);
+  long n2 = 0;
+  for (int i = 0; i < 20 && !n2; i++) {
+    n2 = futex(&g_word, FUTEX_WAKE | FUTEX_PRIVATE_FLAG, 1, NULL, 0);
+    if (!n2) usleep(100000);
+  }
+  pthread_join(th2, 0);
+  signal(SIGUSR1, SIG_DFL);
+  if (g_usr1 != 1) fail("the handler ran %d times, want 1", g_usr1);
+  if (!(n1 == 1 && rc1 == 0) && !(n1 == 0 && rc1 == -1 && err1 == EINTR))
+    fail("the first wake woke %ld and the first waiter returned %d errno %d %s, want 1 and 0 (or 0 and EINTR)", n1,
+         rc1, err1, strerror(err1));
+  if (n2 != 1 || g_rc2 != 0)
+    fail("the second wake woke %ld and the second waiter returned %d errno %d %s, want 1 and 0", n2, g_rc2, g_err2,
+         strerror(g_err2));
+  ok();
+}
+
 int main(void) {
   static const struct { const char *name; void (*fn)(void); } cases[] = {
     {"mismatch", mismatch}, {"monotonic", monotonic}, {"realtime", realtime}, {"past", past},
     {"zero-bitset", zero_bitset}, {"wake", wake_plain}, {"wake-bitset", wake_bitset},
     {"wake-narrow", wake_narrow}, {"wake-other-bit", wake_other_bit}, {"eintr-absolute", eintr_absolute},
-    {"eintr-relative", eintr_relative}, {"restart-untimed", restart_untimed},
+    {"eintr-relative", eintr_relative}, {"restart-untimed", restart_untimed}, {"wake-in-handler", wake_in_handler},
   };
   for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
     g_case = cases[i].name;

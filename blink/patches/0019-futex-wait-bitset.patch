@@ -19,23 +19,34 @@ bitset of 0 is EINVAL, as on Linux. Each Futex (the waiters at one address) now 
 being FUTEX_BITSET_MATCH_ANY, and FUTEX_WAKE_BITSET wakes only the Futexes whose bitset shares a bit with its own;
 FUTEX_WAKE is FUTEX_WAKE_BITSET with MATCH_ANY. A wake leaves a token per waiter it counts and bumps the Futex's
 generation; a waiter returns 0 by taking a token left by a wake after it began, so a wake between polls is not lost,
-and a waiter that came after the wake cannot take it. A wake returns at most `val` (a46517e returned every waiter
-for val > 1). A timed wait (FUTEX_WAIT with a timeout, or FUTEX_WAIT_BITSET with a deadline) takes a signal with
-CheckInterrupt(m, false): EINTR once the handler has run, SA_RESTART or not; an untimed wait is still restarted
-under SA_RESTART. The cosmo feature-check case (EINVAL without a log line) is gone: the op is supported now.
+and a waiter that came after the wake cannot take it. A waiter that leaves any other way (deadline, signal, killed,
+page gone, word changed) also takes such a token if one is there and returns 0: the wake took it off the queue, as
+on Linux (after a signal, Blink's handler has run inside the wait, so this is the order where the wake came first).
+So `pending` never exceeds the waiters that may take a token, and none is stranded. A wake returns at most `val`
+(a46517e returned every waiter for val > 1). A timed wait (FUTEX_WAIT with a timeout, or FUTEX_WAIT_BITSET with a
+deadline) takes a signal with CheckInterrupt(m, false): EINTR once the handler has run, SA_RESTART or not; an untimed
+wait is still restarted under SA_RESTART. The cosmo feature-check case (EINVAL without a log line) is gone: the op is
+supported now.
 Approximations: a waiter still returns 0 when a poll finds the word changed though no wake came (a46517e's, kept: to
 Linux a spurious wakeup, which futex callers must handle; it is also what returns a waiter whose waker Blink cannot
 match by address, UNVERIFIED that any guest needs that). A wake can find that waiter gone and return 0: that is the
-linux-x64 flake of this fixture's first version (below). A waiter that leaves with EINTR as a wake counts it leaves
-the token to another waiter. A step of the realtime clock during a monotonic wait moves its deadline.
+linux-x64 flake of this fixture's first version (below). A step of the realtime clock during a monotonic wait moves
+its deadline. Exits that skip the teardown, by reasoning, UNVERIFIED by measurement: a signal whose default action
+ends the process exits from inside CheckInterrupt, and a handler that longjmps out never returns from the syscall;
+either leaves the waiter counted in its Futex (as a46517e did). Within the process that is moot; g_bus is shared with
+forked processes, where that Futex keeps a slot, and a later wake can count the gone waiter (return 1 for it), but a
+token is not bound to one waiter, so a live waiter that may take it still does: no live waiter loses a wake.
 
 Repro: test/fixtures/blink/futexbs.c (test/blink-build.test.cjs "patch 0019"): the value mismatch (EAGAIN), 200 ms
 deadlines on CLOCK_MONOTONIC and CLOCK_REALTIME (ETIMEDOUT after about 200 ms), a deadline already past, a bitset of 0,
 a 10 s waiter woken by FUTEX_WAKE, by FUTEX_WAKE_BITSET with MATCH_ANY and on bit 0x1 (a waiter on that bit), a waiter
 on 0x2 that 3 WAKE_BITSETs on 0x1 do not wake and one on 0x2 does ("wake-other-bit"), a SA_RESTART SIGALRM at 200 ms
 into a 5 s FUTEX_WAIT_BITSET deadline and a 5 s FUTEX_WAIT timeout (EINTR, "eintr-absolute", "eintr-relative"), and
-an untimed waiter that runs the handler and goes on waiting until woken ("restart-untimed"). The wake cases leave the
-word at 0, so only the wake can return the waiter, and retry a wake that finds no waiter yet.
+an untimed waiter that runs the handler and goes on waiting until woken ("restart-untimed"); and a timed waiter sent a
+SA_RESTART SIGUSR1 whose handler sleeps 400 ms, with a FUTEX_WAKE of 1 at once, then a second waiter 100 ms later
+that the next FUTEX_WAKE of 1 must wake ("wake-in-handler": Linux wakes the first, 1 and 0, or the signal wins, 0 and
+EINTR; either way the second wake wakes the second waiter). The wake cases leave the word at 0, so only the wake can
+return the waiter, and retry a wake that finds no waiter yet.
   gcc -static -O1 -pthread -o futexbs futexbs.c && OUT/blink -m futexbs && OUT/blink -j futexbs
 On an x64 host, also: OUT/blink -m $(command -v node) -e 'require("<clode>/libexec/clode-launcher.cjs")'
 
@@ -61,11 +72,11 @@ Evidence:
   word every 50 ms and returns 0 when it changed, so a poll between the store and the wake returns the waiter before
   the wake, which finds no one. A probe that stores 1 and never wakes: natively ETIMEDOUT after 2000 and 2002 ms;
   under Blink (-m, -j) rc 0 after 201-253 ms. The fixture's 200 ms sleep is 4 polls, so the poll fell near the store.
-- linux-x64, the fixture as now (12 cases), natively: 3 of 3 all ok, then 0 of 50 failed. 0001-0020 with 0019 as
+- linux-x64, the fixture with 12 cases (b3aacb41), natively: 3 of 3 all ok, then 0 of 50 failed. 0001-0020 with 0019 as
   first written: "wake-other-bit: FAIL WAKE_BITSET 0x1 woke 1, want 0 (the waiter is on 0x2)" under -m and -j; with
   each failure skipped also "eintr-absolute: FAIL rc=-1 errno=110 Connection timed out after 5001 ms, want -1 EINTR"
-  and the same for eintr-relative; restart-untimed ok. With this 0019: 0001-0019 and 0001-0020 all 12 ok under -m and
-  -j; 0001-0020 0 of 50 failed under -m and 0 of 50 under -j. The first version of the fixture under this 0001-0020:
+  and the same for eintr-relative; restart-untimed ok. With 0019 as in b3aacb41: 0001-0019 and 0001-0020 all 12 ok
+  under -m and -j; 0001-0020 0 of 50 failed under -m and 0 of 50 under -j. The first version of the fixture under it:
   0 of 50 (-m) and 1 of 50 (-j), the same "wake woke 0": the poll above is kept. Builds rc 0, the same 2 warnings.
   blink-build.test.cjs with 0001-0020: 25 tests, 23 pass, 0 fail, 2 skip (no BLINK_BUILT_QUARTER). node under `blink
   -m`: clode-launcher 3 of 3 rc 0 with 0 "unsupported futex" lines, console.log 3 of 3 rc 0. sigmask.c 5 of 5 under
@@ -75,9 +86,19 @@ Evidence:
   Builds rc 0, 20 applying (warnings: Ubuntu 2, NetBSD 0). 0001-0020 with 0019 as first written, -m and -j, both
   hosts: rc 1, 8 ok, "wake-other-bit: FAIL WAKE_BITSET 0x1 woke 1, want 0 (the waiter is on 0x2)"; going on after
   each failure, also eintr-absolute and eintr-relative "rc=-1 errno=110 Connection timed out after N ms, want -1
-  EINTR" (N 5003-5026), the other 9 ok. With this 0019: 12 ok, "futexbs: all ok", rc 0; 0 of 20 runs failed under
-  -m and 0 of 20 under -j on each host. blink-build.test.cjs: Ubuntu 25 tests, 23 pass, 0 fail, 2 skip; NetBSD 25,
-  21 pass, 0 fail, 4 skip.
+  EINTR" (N 5003-5026), the other 9 ok. With 0019 as in b3aacb41: 12 ok, "futexbs: all ok", rc 0; 0 of 20 runs
+  failed under -m and 0 of 20 under -j on each host. blink-build.test.cjs: Ubuntu 25 tests, 23 pass, 0 fail, 2 skip;
+  NetBSD 25, 21 pass, 0 fail, 4 skip.
+- Review fix (linux-x64, 2026-12-21): 0019 as in b3aacb41 took a counted token only at the deadline, so a waiter the
+  wake counted that then left with EINTR stranded it. Probe (a 10 s waiter, a SA_RESTART SIGUSR1 whose handler sleeps
+  400 ms, FUTEX_WAKE 1 at once, a 3 s waiter 100 ms later, FUTEX_WAKE 1 again): natively 3 of 3 "wake1=1 t1 rc=0;
+  wake2=1 t2 rc=0"; b3aacb41 -m and -j 3 of 3 each "wake1=1 t1 rc=-1 Interrupted system call; wake2=0 t2 rc=-1
+  Connection timed out"; this 0019 3 of 3 each as natively. The fixture's wake-in-handler case: natively ok, 0 of 50
+  runs failed (13 cases); b3aacb41 -m and -j "wake-in-handler: FAIL the first wake woke 1 and the first waiter returned
+  -1 errno 4 Interrupted system call, want 1 and 0 (or 0 and EINTR)"; this 0001-0020 13 ok, 0 of 50 failed under -m
+  and 0 of 50 under -j. Build rc 0, 20 applying, the same 2 warnings; blink-build.test.cjs 25 tests, 23 pass, 0 fail,
+  2 skip; sigmask.c 5 of 5 under -m and -j; node under `blink -m`: clode-launcher 3 of 3 rc 0 with 0 "unsupported
+  futex" lines, console.log 3 of 3 rc 0; baude-soak BAUDE_SOAK_N=20: "N=20 ok=20 crash=0 hang=0 wrong=0".
 diff --git a/blink/bus.h b/blink/bus.h
 index b0c4e73..4ae3b65 100644
 --- a/blink/bus.h
@@ -106,7 +127,7 @@ index e77566b..c134783 100644
  #define FUTEX_CLOCK_REALTIME_LINUX 256
  
 diff --git a/blink/syscall.c b/blink/syscall.c
-index 126db86..e3c4988 100644
+index 126db86..5c60057 100644
 --- a/blink/syscall.c
 +++ b/blink/syscall.c
 @@ -309,48 +309,63 @@ HandleSomeMoreInterrupts:
@@ -215,7 +236,7 @@ index 126db86..e3c4988 100644
    return f;
  }
  
-@@ -706,17 +724,26 @@ static int LoadTimespecRW(struct Machine *m, i64 addr, struct timespec *ts) {
+@@ -706,17 +724,27 @@ static int LoadTimespecRW(struct Machine *m, i64 addr, struct timespec *ts) {
    return LoadTimespec(m, addr, ts, PAGE_U | PAGE_RW, PAGE_U | PAGE_RW);
  }
  
@@ -235,6 +256,7 @@ index 126db86..e3c4988 100644
 +                        u32 bitset) {
    int rc;
 +  u32 gen;
++  bool took = false;
    u8 *mem;
    struct Futex *f;
    const struct timespec_linux *gtimeout;
@@ -244,7 +266,7 @@ index 126db86..e3c4988 100644
    if (timeout_addr) {
      if (!(gtimeout = (const struct timespec_linux *)SchlepR(
                m, timeout_addr, sizeof(*gtimeout)))) {
-@@ -727,7 +754,16 @@ static int SysFutexWait(struct Machine *m,  //
+@@ -727,7 +755,16 @@ static int SysFutexWait(struct Machine *m,  //
      if (!(0 <= timeout.tv_nsec && timeout.tv_nsec < 1000000000)) {
        return einval();
      }
@@ -262,7 +284,7 @@ index 126db86..e3c4988 100644
    } else {
      deadline = GetMaxTime();
    }
-@@ -738,13 +774,15 @@ static int SysFutexWait(struct Machine *m,  //
+@@ -738,13 +775,15 @@ static int SysFutexWait(struct Machine *m,  //
      UNLOCK(&g_bus->futexes.lock);
      return eagain();
    }
@@ -280,7 +302,7 @@ index 126db86..e3c4988 100644
        dll_make_first(&g_bus->futexes.active, &f->elem);
      } else {
        UNLOCK(&g_bus->futexes.lock);
-@@ -759,7 +797,7 @@ static int SysFutexWait(struct Machine *m,  //
+@@ -759,7 +798,7 @@ static int SysFutexWait(struct Machine *m,  //
        rc = EAGAIN;
        break;
      }
@@ -289,13 +311,14 @@ index 126db86..e3c4988 100644
        rc = EINTR;
        break;
      }
-@@ -768,10 +806,15 @@ static int SysFutexWait(struct Machine *m,  //
+@@ -768,10 +807,16 @@ static int SysFutexWait(struct Machine *m,  //
        break;
      }
      LOCK(&f->lock);
 -    if (Load32(mem) != expect) {
 +    if (f->pending && f->gen != gen) {
 +      --f->pending;
++      took = true;
 +      rc = 0;
 +    } else if (Load32(mem) != expect) {
 +      // No wake came, but the word changed: return 0 (a spurious wakeup to Linux, which callers must handle). Kept
@@ -307,7 +330,7 @@ index 126db86..e3c4988 100644
        if (CompareTime(tick, deadline) > 0)
          tick = deadline;
        rc = pthread_cond_timedwait(&f->cond, &f->lock, &tick);
-@@ -779,18 +822,27 @@ static int SysFutexWait(struct Machine *m,  //
+@@ -779,12 +824,24 @@ static int SysFutexWait(struct Machine *m,  //
          THR_LOGF("futex wait timed out");
        } else {
          THR_LOGF("futex wait returned %s", DescribeHostErrno(rc));
@@ -320,23 +343,20 @@ index 126db86..e3c4988 100644
 +  } while (rc == -1 || (rc == ETIMEDOUT && CompareTime(tick, deadline) < 0));
    LOCK(&g_bus->futexes.lock);
    LOCK(&f->lock);
-+  if (rc == ETIMEDOUT && f->pending && f->gen != gen) {
-+    --f->pending;  // a wake counted this waiter as its deadline came: it was woken
++  if (!took && f->pending && f->gen != gen) {
++    // A wake counted this waiter before it left by another way (its deadline, a signal, being killed, its page gone,
++    // or the word changed): it was woken, as on Linux, where the wake takes it off the queue first. Taking the token
++    // on every exit keeps `pending` at most the number of waiters that can take one, so no token is stranded for a
++    // waiter that came after the wake. After a signal, CheckInterrupt has left -EINTR in ax; the result is 0 instead.
++    --f->pending;
++    if (m->interrupted)
++      Put64(m->ax, 0);
 +    rc = 0;
 +  }
    if (!--f->waiters) {
      dll_remove(&g_bus->futexes.active, &f->elem);
      UNLOCK(&f->lock);
-     FreeFutex(f);
-     UNLOCK(&g_bus->futexes.lock);
-   } else {
-+    // A waiter that leaves with EINTR (or killed) does not take a token a wake left for it; another waiter may.
-+    if (f->pending > f->waiters)
-+      f->pending = f->waiters;
-     UNLOCK(&f->lock);
-     UNLOCK(&g_bus->futexes.lock);
-   }
-@@ -813,18 +865,25 @@ static int SysFutex(struct Machine *m,  //
+@@ -813,18 +870,25 @@ static int SysFutex(struct Machine *m,  //
    op &= ~FUTEX_PRIVATE_FLAG_LINUX;
    switch (op) {
      case FUTEX_WAIT_LINUX:
