@@ -671,7 +671,8 @@ non-x64 host the payload cannot be exec'd directly. Two design notes, for plans 
 1. clode's wrapper mode is designed to do this routing already: `wrapperTarget` (libexec/clode-launcher.cjs) maps
    `<cache>/clode/baude/<sha>/claude` back to the baude holding that sha, whatever the host arch. The measurement above
    used a raw logging wrapper, not clode, so it shows only that upstream hands the wrapper the cached payload path.
-   Self-spawn through clode as `CLAUDE_CODE_PROCESS_WRAPPER` is UNVERIFIED on both arches (arm64 with 0001-0012, x64).
+   Self-spawn through clode as `CLAUDE_CODE_PROCESS_WRAPPER` was UNVERIFIED on both arches (arm64 with 0001-0012, x64)
+   here; since measured, see "Self-spawn through clode (plan 2c Task 8)".
 2. Guest spawns of host tools hit Blink's "can't emulate". What happens after that is UNVERIFIED.
 
 ## x64 re-soak with 0001-0012 (Task 5)
@@ -871,8 +872,76 @@ its `ps` listing truncated the argv, so "none was left" holds only for the baude
   service starts. Only `respawn --all` with no sessions was measured, not a session the daemon launches.
 - linux-x64, for contrast (baude-dev, not a gate host): the guest's exec of the host's x86-64 `/bin/sh` and `node` is
   itself emulated by Blink, so clode's node runs under Blink. With 0001-0018 it aborted on the futex op. With
-  0001-0019 it did not finish within 120 s, and no daemon came up. On an x64 host, clode's wrapper mode under baude is
-  therefore unproven (plan 3).
+  0001-0019 it did not finish within 120 s, and no daemon came up. Plan 2c Task 8 found the cause and ruled linux-x64
+  out as a production baude route; see the next section.
+
+### Self-spawn through clode (plan 2c Task 8)
+
+Same script as above, extended (baude-arm64-drop/netbsd/t2c8a/selfspawn.cjs: per process, its exe, its mapped files,
+how many times the exe file is mapped, and CPU time; KILL_S sets the kill). Blink 0001-0021, `respawn --all`, fresh
+HOME with an empty `~/.claude` created first (PRECLAUDE=1; no credentials copied or read), 2026-12-21.
+
+**Ubuntu 24 arm64** (relay t2c8a, report-t2c8a-Linux.txt; 1 vCPU, node v26.15.0; build rc 0, 21 patches applying):
+
+| mode | result |
+|---|---|
+| raw | rc 1 in 5.2 s: "launcher `<d>/wrap.sh` ran but Claude Code never started — `<d>/wrap.sh`: 4: exec: `<d>/cache/.../claude`…" (ENOEXEC, as in plan 2a). wrap.log `uname -m`: aarch64. No daemon. |
+| clode | rc 0 in 7.9 s: "Starting background service…", "no running sessions to restart". **The daemon came up.** |
+
+- `daemon status` after the clode run: rc 0, `version: 2.1.353`, `launcher: /home/schmonz/trees/clode-baude-nb/
+  scripts/stage0.mjs`, `control.sock: reachable`. daemon.log: "daemon start ... version=2.1.353", "auth: no token
+  found", "workers=0", "control socket bound".
+- The process chain 5 s later, read from /proc: `/bin/sh <d>/wrap.sh` (exe /usr/bin/dash) -> `node .../stage0.mjs`
+  (exe the host's node) -> `<d>/data/clode/baude/2.1.353 daemon run ...` (exe the baude; the file mapped 2 times, its
+  host image). So the shim and clode ran natively and the daemon is one Blink running the cached claude, as on NetBSD.
+  blink.log has `/bin/sh: can't emulate: ELF is not AMD64` and the same for `/usr/bin/systemctl`.
+- `daemon status` also warned: "the running background service launches sessions via `.../scripts/stage0.mjs`, but
+  this claude resolves `<d>/wrap.sh`". That is the test's doing: the respawning claude had the logging shim as its
+  wrapper, while clode launched the daemon with CLAUDE_CODE_PROCESS_WRAPPER set to clode itself (launchEnv in
+  libexec/clode-launch.cjs sets it on every launch). When clode is the wrapper on both sides, as after `clode install`,
+  the two are the same path, so the warning should not appear; that end-to-end case is UNVERIFIED.
+- So on both arm64 hosts measured, Linux and NetBSD, clode's wrapper mode brings the daemon up when `~/.claude` exists.
+  Only an idle daemon was measured (`respawn --all` with no sessions); a session the daemon launches is UNVERIFIED.
+- blink.log in the daemon has `socket level 1 optname 17 not supported yet` (4 times) and `unsupported prctl op 0xf`
+  (once per new thread). Level 1 is SOL_SOCKET and optname 17 is SO_PEERCRED in Linux's asm-generic/socket.h; prctl
+  0xf is PR_SET_NAME (linux/prctl.h). So the daemon asks for its control socket's peer credentials and Blink does not
+  answer, and its thread names are not set. The daemon still bound its control socket and answered `daemon status`.
+  What upstream does without the peer credentials (a check it skips, or a client it would refuse) is UNVERIFIED; the
+  thread names are cosmetic (UNVERIFIED that nothing reads them back). The same lines appear on linux-x64.
+
+**linux-x64** (baude-dev, 6 CPUs, node v26.15.0; evidence: baude-arm64-drop/netbsd/report-t2c8-x64-rawclode.txt and
+report-t2c8-x64-clode300.txt):
+
+| mode | kill | result |
+|---|---|---|
+| raw | 200 s | rc 0 in 15.0 s (again: 16.5 s): "no running sessions to restart"; daemon.log "control socket bound". The daemon came up. |
+| clode | 200 s | rc 1 in 54.0 s: "never started (nothing on stderr within 45s)". No daemon.log. |
+| clode | 300 s | killed at 300.1 s, output only "Starting background service…". No daemon.log; clode's stderr empty. |
+
+- Root cause, from the process table. Every process has the baude as its exe (Blink execs in-process). In the clode
+  runs the chain is respawn -> a process mapping /usr/bin/dash (the shim) -> one mapping the host's node (clode: 9 s
+  of CPU by 60 s, then idle) -> one mapping the cached claude. That last one, the daemon, is in state R and used
+  0:02 of CPU by 15 s, 0:47 by 60 s and 4:55 by 300 s. It has the baude file mapped 187 times; respawn, the shim and
+  clode each have it mapped twice (the host image). The extra mappings are the outer Blink loading the guest's own
+  ELF, i.e. the guest is the baude, which is Blink: **the daemon runs as Blink under Blink.**
+- Why only on x86-64 Linux: Blink's execve emulates any file its loader accepts, and loader.c IsSupportedExecutable
+  turns away only non-AMD64, 32-bit, FreeBSD, OpenBSD and Haiku ELF. On an x86-64 Linux host every host program is
+  an AMD64 Linux ELF, so the shim's dash, clode's node and then the baude that clode's wrapper mode spawns are all
+  emulated. On arm64 they are not AMD64, so Blink hands them to the kernel (the `can't emulate` lines above) and
+  the baude runs natively.
+- The raw wrapper works on x64 because the shim execs the cached claude, and one Blink runs it: one level.
+- Node under Blink is slow but not the failure: `blink -m node -e 0` took 2.6 s and `blink -m node
+  scripts/stage0.mjs --version` 3.6 s (0.07 s natively).
+- RULING: linux-x64 baude is not a production route. Upstream builds for linux-x64 and runs natively there, and
+  routeMachineCode sends linux-x64 to 'upstream' (test/machine-code-policy.test.cjs); baude reaches it only through
+  CLODE_FORCE_ROUTE=baude, a test hook. Even with self-spawn fixed, every program Claude runs there (its shell, git,
+  clode's node) would run emulated. A fix was possible (clode's wrapper, when itself running under Blink, could run
+  the cached claude rather than the baude, giving one level as the raw wrapper does) but is not built, because no
+  production host needs it. The refusal, the man page and `clode run --help` say this.
+- Not measured: x86-64 hosts that ARE production baude routes. FreeBSD and OpenBSD ELF are turned away by the check
+  above, so their host programs should run natively, as on arm64; NetBSD amd64 and other x86-64 hosts whose ELF the
+  check accepts would have Blink try to emulate the host's own programs as Linux ones, a bigger problem than
+  self-spawn. Both are code reading only: UNVERIFIED.
 
 ## Performance: host syscall churn, and patch 0009's slow test runs (plan 2c Task 7)
 

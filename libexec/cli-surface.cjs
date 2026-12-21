@@ -258,8 +258,9 @@ const SURFACE = {
       flags: {},
       env: [{ name: 'CLODE_FORCE_ROUTE=baude',
               doc: 'opt in to the baude route (Blink), refused without it: not validated for real work yet (one-shot '
-                + '`claude -p` is reliable on Linux x64, Linux arm64 and NetBSD 11 arm64; self-spawns are unproven); on a host upstream builds for, also '
-                + 'force that route (for exercising the baude path on Linux x64)' }],
+                + '`claude -p` is reliable on Linux x64, Linux arm64 and NetBSD 11 arm64; a self-spawned daemon is measured '
+                + 'starting, idle, on Linux arm64 and NetBSD 11 arm64 only); on a host upstream builds for, also '
+                + 'force that route (a test hook for exercising the baude path on Linux x64, not a production route there)' }],
     },
     // Update mode A (task 8): where upstream's own updater would write stock bytes that this host cannot run until clode
     // prepares them (the baude route; clode-launch.cjs's updateModeFor says why), clode launches it with

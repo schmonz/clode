@@ -83,7 +83,8 @@ test('baudeRefusal (R13): the baude route is opt-in; the refusal says what is un
   assert.doesNotMatch(msg, /overlay/, 'the overlay is gone (plan 2a task 2); the refusal no longer names it');
   assert.match(msg, /not validated for real work yet/);
   assert.doesNotMatch(msg, /crash or hang|is broken/, 'the old plan-2a-era claims are false at the gate');
-  assert.match(msg, /Claude's self-spawn \(its background daemon, respawn\) is unproven under it/);
+  // Plan 2c Task 8: an idle daemon through clode's wrapper is measured on both arm64 hosts, nothing more.
+  assert.match(msg, /Claude's self-spawn \(its background daemon, respawn\) through clode is measured only as far as an idle daemon starting on Linux arm64 and NetBSD 11 arm64/);
   assert.match(msg, /Linux x64, Linux arm64 and NetBSD 11 arm64/, 'it names the hosts the gate was measured on');
   assert.match(msg, /To run it anyway, set CLODE_FORCE_ROUTE=baude$/);
   assert.strictEqual(baudeRefusal({ CLODE_FORCE_ROUTE: 'baude' }), null);

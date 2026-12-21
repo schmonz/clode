@@ -110,13 +110,18 @@ One-shot
 .Ic claude -p
 runs are reliable on Linux x64, Linux arm64 and NetBSD 11 arm64 (100 of 100
 measured on each).
-Claude Code's self-spawns (its background service, respawn) are unproven
-under it: on arm64 a raw wrapper gets ENOEXEC.
-.Nm Ns 's own wrapper mode was measured working on NetBSD 11 arm64 (the
-service started, with
+Claude Code's self-spawns (its background service, respawn) are measured
+only as far as an idle service starting: on arm64 a raw wrapper gets ENOEXEC,
+and
+.Nm Ns 's own wrapper mode started the service on NetBSD 11 arm64 and Linux
+arm64 (with
 .Pa ~/.claude
-present), measured not working on Linux x64 (node under baude did not finish in
-120 s), and is not measured on Linux arm64.
+present); a session the service launches is not measured.
+On Linux x64 upstream runs natively, so baude there is only a test route
+(forced with
+.Ev CLODE_FORCE_ROUTE ) ,
+and self-spawn through it does not work: Blink emulates every host program
+there, so the service would run as Blink under Blink.
 Other hosts are not done.
 .Pp
 Under baude, core dumps are off (the hard limit is 0), including for the
