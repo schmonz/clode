@@ -433,6 +433,9 @@ static void case_fork(void) {
 // never close()s one to test it.
 #define kManyFds   1000
 #define kManyWaits 200
+// The fd limit the case needs: its fds are stdio, the epoll, 2 pipes and the 1000 dup()s, so the highest is about
+// 1007; 16 spare fits under the common soft limit of 1024.
+#define kManyLimit (kManyFds + 16)
 static unsigned char g_seen[100000 + kManyFds];
 
 // One wait with up to kManyFds + 24 events; each must be EPOLLIN with a data below 100000 + kManyFds that this wait
@@ -469,12 +472,12 @@ static void case_many_fds(void) {
   double t0, tadd, tone, tall;
   struct rlimit rl;
   must(!getrlimit(RLIMIT_NOFILE, &rl), "getrlimit");
-  if (rl.rlim_cur < kManyFds + 64) {
-    rl.rlim_cur = rl.rlim_max < kManyFds + 64 ? rl.rlim_max : kManyFds + 64;
+  if (rl.rlim_cur < kManyLimit) {
+    rl.rlim_cur = rl.rlim_max < kManyLimit ? rl.rlim_max : kManyLimit;
     must(!setrlimit(RLIMIT_NOFILE, &rl), "setrlimit");
   }
-  if (rl.rlim_cur < kManyFds + 64)
-    fail("RLIMIT_NOFILE is %llu (hard limit), want %d", (unsigned long long)rl.rlim_cur, kManyFds + 64);
+  if (rl.rlim_cur < kManyLimit)
+    fail("RLIMIT_NOFILE is %llu (hard limit), want %d", (unsigned long long)rl.rlim_cur, kManyLimit);
   must(!pipe(a), "pipe");
   must(!pipe(b), "pipe");
   t0 = now();

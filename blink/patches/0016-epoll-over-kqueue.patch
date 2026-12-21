@@ -38,7 +38,9 @@ Fix:
 - Blink's probe kqueue: one for every epoll, used under the epoll lock. main() (blink and blinkenlights) makes it with
   EpollKqInit() before the guest runs, and moves it to kMinBlinkFd and up with F_DUPFD_CLOEXEC, like 0018's pipe; so
   while kqueue()'s low number is briefly Blink's, there is no guest thread to dup2() onto it. A fork's child, then
-  its only thread, makes its own. The guest's kqueue stays at the number kqueue() gave it: it is the guest's fd.
+  its only thread, makes its own, whether or not the parent had one. If none can be made (kqueue() or the move
+  fails), Blink logs it, and a socket's hangup loses what the probe adds (EPOLLHUP; on the write side also
+  EPOLLIN|EPOLLRDHUP). The guest's kqueue stays at the number kqueue() gave it: it is the guest's fd.
 - Lookups are O(1): each epoll indexes its interest list by fd number (one int per number up to the highest it has
   registered), for each returned kevent, each epoll_ctl() and each close(); the kevents of one wait merge through a
   slot in the fd's entry, not a scan of the events so far. One kevent buffer serves every 50 ms slice of a wait.
@@ -163,8 +165,8 @@ Evidence:
     blink-build.test.cjs: 25 tests, 23 pass, 0 fail, 2 skip.
   - fd limits: soft 1024 on both (hard 3404 NetBSD, 1048576 Ubuntu). many-fds passed at soft 1024 too (bn -m, both
     hosts): its host fds are the 1000 dup()s, 2 pipes, the epoll and stdio, about 1008, plus Blink's own few, under
-    1024; the 1064 it asks of RLIMIT_NOFILE is only margin (under Blink a guest setrlimit() moves Blink's count, not
-    the host's).
+    1024. It asked RLIMIT_NOFILE for 1064 then; since review it asks for 1016 (16 spare), and under Blink a guest
+    setrlimit() moves only Blink's count, not the host's.
 
 diff --git a/blink/blink.c b/blink/blink.c
 index 0f328e1..1fbd314 100644
@@ -228,10 +230,10 @@ index 93f91bb..8952d93 100644
    } else {
 diff --git a/blink/epoll_kq.c b/blink/epoll_kq.c
 new file mode 100644
-index 0000000..53377ae
+index 0000000..7eb7343
 --- /dev/null
 +++ b/blink/epoll_kq.c
-@@ -0,0 +1,411 @@
+@@ -0,0 +1,414 @@
 +// epoll_kq.c: the guest's epoll on a host with kqueue and no epoll (local patch 0016, NetBSD).
 +//
 +// Each guest epoll fd is a host kqueue fd, so the guest can close(), poll() and nest it like an epoll fd. Beside it
@@ -256,6 +258,7 @@ index 0000000..53377ae
 +#include "assert.h"
 +#include "errno.h"
 +#include "linux.h"
++#include "log.h"
 +#include "thread.h"
 +#include "tunables.h"
 +
@@ -333,8 +336,12 @@ index 0000000..53377ae
 +// A new kqueue in Blink's fd range (kMinBlinkFd and up, as Blink's other fds), close-on-exec; or -1.
 +static int NewProbe(void) {
 +  int k, p;
-+  if ((k = kqueue()) == -1) return -1;
-+  p = fcntl(k, F_DUPFD_CLOEXEC, kMinBlinkFd);
++  if ((k = kqueue()) == -1) {
++    LOGF("epoll: no probe kqueue (kqueue: %s): a socket's EPOLLHUP will not be reported", strerror(errno));
++    return -1;
++  }
++  if ((p = fcntl(k, F_DUPFD_CLOEXEC, kMinBlinkFd)) == -1)
++    LOGF("epoll: no probe kqueue (F_DUPFD_CLOEXEC: %s): a socket's EPOLLHUP will not be reported", strerror(errno));
 +  close(k);
 +  return p;
 +}
@@ -551,7 +558,7 @@ index 0000000..53377ae
 +
 +// The caller's buffer, from EpollKqNewBuffer(maxevents), is reused for every 50 ms slice of one guest wait.
 +void *EpollKqNewBuffer(int maxevents) {
-+  return calloc(maxevents, sizeof(struct kevent));
++  return malloc((size_t)maxevents * sizeof(struct kevent));  // kevent() writes each before it is read
 +}
 +
 +int EpollKqWait(int epfd, struct EpollKqEvent *out, void *buffer, int maxevents, struct timespec wait) {
@@ -616,10 +623,8 @@ index 0000000..53377ae
 +  int k, i;
 +  struct EpollKq *e;
 +  LOCK(&g_epollkq_lock);
-+  if (g_probe != -1) {
-+    if (fcntl(g_probe, F_GETFD) != -1) close(g_probe);
-+    g_probe = NewProbe();
-+  }
++  if (g_probe != -1 && fcntl(g_probe, F_GETFD) != -1) close(g_probe);
++  g_probe = NewProbe();  // whether or not the parent had one
 +  for (e = g_epollkq; e; e = e->next) {
 +    if (fcntl(e->kq, F_GETFD) != -1) continue;
 +    if ((k = kqueue()) == -1) continue;
