@@ -655,6 +655,52 @@ test('patch 0022: truncated-note-is-safe (a NetBSD note whose descsz runs past t
   }
 });
 
+// netbsdnote-static with one ELF header field set past the end of the file, here (the guest fixture stays one built
+// program). A PT_NOTE that runs past the file is skipped, so the program is a Linux one again and runs. With the
+// program headers themselves past the file, the walk stops and Blink's loader refuses the file as before 0022
+// (MEASURED 2026-12-21, linux-x64, 0001-0021 and 0001-0022 alike: "couldn't determine boundaries of loaded
+// executable", rc 127; natively the kernel says ENOEXEC).
+const HEADER_MUTANTS = {
+  'note-filesz-past-eof': (b, note) => b.writeBigUInt64LE(BigInt(b.length) * 16n, note + 0x20),
+  'note-offset-past-eof': (b, note) => b.writeBigUInt64LE(BigInt(b.length) + 4096n, note + 8),
+  'phoff-past-eof': (b) => b.writeBigUInt64LE(BigInt(b.length) + 64n, 0x20),
+  'phoff-huge': (b) => b.writeBigUInt64LE(0xfffffffffffffff0n, 0x20),
+  'phentsize-past-eof': (b) => b.writeUInt16LE(0xfff8, 0x36),
+};
+test('patch 0022: truncated-note-is-safe (a PT_NOTE or the program headers past the end of the file)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const src = path.join(c.tmp, 'netbsdnote-static');
+  guest('netbsdnote-static', src);
+  const orig = fs.readFileSync(src);
+  const phoff = Number(orig.readBigUInt64LE(0x20));
+  const phent = orig.readUInt16LE(0x36);
+  let note = -1;
+  for (let i = 0; i < orig.readUInt16LE(0x38); i++) {
+    if (orig.readUInt32LE(phoff + i * phent) === 4) { note = phoff + i * phent; break; } // PT_NOTE
+  }
+  assert.ok(note >= 0, 'netbsdnote-static has no PT_NOTE');
+  for (const [name, mutate] of Object.entries(HEADER_MUTANTS)) {
+    const b = Buffer.from(orig);
+    mutate(b, note);
+    const bin = path.join(c.tmp, name);
+    fs.writeFileSync(bin, b, { mode: 0o755 });
+    for (const mode of MODES) {
+      const r = execVia(c, mode, bin);
+      assertNoBlinkCrash(r);
+      assert.doesNotMatch(r.log, /ELF is NetBSD executable/, r.what);
+      if (name.startsWith('note-')) {
+        assert.strictEqual(r.stdout, 'netbsdnote ran\n', r.what);
+        assert.strictEqual(r.status, 0, r.what);
+      } else {
+        assert.match(r.stderr, /couldn't determine boundaries of loaded executable/, r.what);
+        assert.strictEqual(r.status, 127, r.what);
+      }
+    }
+  }
+});
+
 // On a NetBSD amd64 host the guest's host tools are NetBSD programs and must run natively: dynamic (/bin/echo, node),
 // static (/rescue/sh), and a #!/bin/sh script, whose interpreter Blink checks in its place.
 test('patch 0022: host tools run natively (NetBSD x64)', (t) => {
