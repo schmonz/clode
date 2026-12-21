@@ -13,7 +13,8 @@ linux-arm64 and NetBSD 11 arm64). Its todo was removed after Task 4's final seri
 
 The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 100/100 (see "Final soak"). It is also
 met on linux-arm64 with 0001-0012: 100/100 (see "linux-arm64"). On NetBSD 11 arm64 (plan 2b), 0001-0019 gave 100/100
-with a median of 9 s per run (see "NetBSD 11 arm64").
+with a median of 9 s per run (see "NetBSD 11 arm64"). Plan 2c's re-gate with 0001-0021 gave 100/100 on all three
+hosts (see "Plan 2c re-gate").
 
 | class | cause (measured) | status |
 |---|---|---|
@@ -27,6 +28,59 @@ with a median of 9 s per run (see "NetBSD 11 arm64").
 Task 4's experiments ran in a fresh scratch dir, `baude-dev:/home/tester/t4`, with its own Blink work tree (the pin
 plus 0001-0006, then each fix). Where runs went concurrently the lane count is given. The container was restarted
 once during Task 4 (to clear zombies); after that every run went under `tini`.
+
+## Plan 2c re-gate (Task 10)
+
+All three hosts, 2026-12-21, tree 774a19f7, Blink built by `scripts/build-blink.sh` with 0001-0021 (21 applying,
+rc 0), Claude Code 2.1.353, no login. The soak is `BLINK_BUILT=<build> BAUDE_SOAK_N=100 node --test
+test/baude-soak.online.test.cjs` as it is (JIT on, `-t 90 -e 1 -m 'Not logged in'`, the 48-layout PAD sweep, the
+Task 5 harness: /proc/uptime seconds, per-run orphan sweep). Pad indices are not comparable with plan 2b (the
+marker moved the env layout; see "The soak harness"); no run failed, so none needs comparing. The soak's TSV was
+hard-linked out of the test's temp dir while it ran, for the mean and the per-run rows. Evidence:
+`baude-arm64-drop/netbsd/report-t2c10-x64.txt` (linux-x64, `baude-dev`, 6 vCPU, under tini) and
+`report-t2c10-NetBSD.txt`, `report-t2c10-Linux.txt` (relay t2c10, script `t2c10a/t2c10.sh`; the two VMs ran one
+after the other on the same M1, NetBSD first).
+
+| host | plan 2b (0001-0019) | plan 2c (0001-0021) | soak wall, 2c (2b) |
+|---|---|---|---|
+| NetBSD 11 arm64 | 100/100, min 8 median 9 max 14, mean 8.90 | 100/100, min 8 median 9 max 12, mean 8.95 | 918 s (917) |
+| Ubuntu 24 arm64 (nproc 1) | 100/100, min 8 median 9 max 14, mean 9.25 | 100/100, min 8 median 9 max 14, mean 9.02 | 969 s (999) |
+| linux-x64 `baude-dev` | 100/100, min -4 median 16 max 38, mean 16.29 | 100/100, min 17 median 20 max 23, mean 20.21 | 2051 s (not recorded) |
+
+Every soak printed `soak: N=100 ok=100 crash=0 hang=0 wrong=0`. The bar is ok >= 99 on each host and a NetBSD median
+of at most 22.5 s, no worse than plan 2b's 9 s by more than noise: 9 s against 9 s, means 8.95 against 8.90. Ubuntu's
+14 s maximum was run 1 (it fills the shared cache); the rest took 8-10 s.
+
+**linux-x64, 16 s -> 20 s.** That is not plan 2c's Blink. Right after the soak, an interleaved A/B (ab7.cjs from relay
+t2c7a, N=10 per build, shared cache per build, the same container and node) ran plan 2b's own Blink, built from
+d5f48ea5 (19 applying), against this one: medians 18.90 s (17.6-19.6) and 18.40 s (17.8-19.7), plan 2c's faster in 7
+of 10 rounds. Task 7 measured 0001-0020 at 18.29 s in the same container earlier the same day. So plan 2b's Blink is as
+slow there now: the container (or the Mac under it) is slower than at plan 2b's soak, cause UNVERIFIED (its load was
+recorded at neither time). The soak's 20 s against ab7's 18.4 s (whole seconds from /proc/uptime around the runner
+script, against node's clock around baude alone) is not separated either: UNVERIFIED.
+
+The rest of the re-gate, the same build on each host:
+- Test files, `BLINK_BUILT=<build> BLINK_BUILT_QUARTER=<quarter-JIT build>`, 0 fail everywhere:
+  - blink-build: 28/28 on linux-x64 and Ubuntu; NetBSD 26 pass, 2 skipped (no oversized-frame warning from its gcc
+    for 0001 to prove; no vm.max_map_count for 0003).
+  - baude-unpack: 22 pass, 2 skipped (root only) on linux-x64 and Ubuntu; NetBSD 21 pass, 3 skipped (also no strace).
+  - baude-guest 10/10 and baude-soak 10/10 on all three.
+- The guests were built fresh: on linux-x64 and Ubuntu by the test (the cross compiler on Ubuntu), and for NetBSD on
+  linux-x64 from 774a19f7 with `node test/build-guests.cjs` (drop dir `guests-t2c10`), so they include mugrun's
+  mprotect-fail mode (patch 0021's retry).
+- mugrun's `mprotect-fail` under `-m`, the case the test asserts, gave "mprotect -1 13, private page write ok" for
+  both orders on all three hosts. Natively on linux-x64 it is "write SIGSEGV" for both (Linux stops at the shared page,
+  first in the range; Blink's -m sets every page's guest protection). Under `-j` (linear memory, information only):
+  SIGSEGV for both on linux-x64 and Ubuntu, as native; "write ok" on NetBSD, where Blink has no linear memory
+  (`-j` runs the -m path there, an inference from that, not traced).
+- Build warnings: 0 on NetBSD; 2 on Ubuntu and on linux-x64: `blink/getcpu.c:23: "_GNU_SOURCE" redefined` and
+  `blink/open.c:163:1: the frame size of 16400 bytes is larger than 16384 bytes`. The second is the warning patch 0001
+  keeps a warning (its test checks it); the first is a redefinition to the same feature macro. Both were there at
+  plan 2c Task 1 (relay t2c1: "warnings 2 on Ubuntu"); neither is new.
+- The fresh suite (`sh docs/superpowers/fresh-suite.sh <rev>` in `baude-dev`) gave 0 failures at 774a19f7.
+- Afterwards, on each VM: no process left carrying `BAUDE_SOAK_RUN`, none of the run's, none in state T, no core
+  files, no upstream bytes, no new /tmp/cc-daemon-<uid> dir, and no panic (NetBSD dmesg; Ubuntu `journalctl -k`, its
+  dmesg being root-only).
 
 ## Final soak (Task 4)
 
