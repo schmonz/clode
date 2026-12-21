@@ -121,7 +121,8 @@ On Linux x64 upstream runs natively, so baude there is only a test route
 (forced with
 .Ev CLODE_FORCE_ROUTE ) ,
 and self-spawn through it does not work: Blink emulates every host program
-there, so the service would run as Blink under Blink.
+there, so the service runs as Blink under Blink and did not start
+(measured for an idle service).
 Other hosts are not done.
 .Pp
 Under baude, core dumps are off (the hard limit is 0), including for the

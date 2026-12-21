@@ -909,20 +909,22 @@ HOME with an empty `~/.claude` created first (PRECLAUDE=1; no credentials copied
   What upstream does without the peer credentials (a check it skips, or a client it would refuse) is UNVERIFIED; the
   thread names are cosmetic (UNVERIFIED that nothing reads them back). The same lines appear on linux-x64.
 
-**linux-x64** (baude-dev, 6 CPUs, node v26.15.0; evidence: baude-arm64-drop/netbsd/report-t2c8-x64-rawclode.txt and
-report-t2c8-x64-clode300.txt):
+**linux-x64** (baude-dev, 6 CPUs, node v26.15.0; evidence: baude-arm64-drop/netbsd/report-t2c8-x64-rawclode.txt,
+report-t2c8-x64-clode300.txt, and report-t2c8-x64-extra.txt for the CPU count, the node timings and the second raw
+run):
 
 | mode | kill | result |
 |---|---|---|
-| raw | 200 s | rc 0 in 15.0 s (again: 16.5 s): "no running sessions to restart"; daemon.log "control socket bound". The daemon came up. |
+| raw | 200 s / 120 s | rc 0 in 15.0 s (rawclode.txt; again in extra.txt: 13.7 s): "no running sessions to restart"; daemon.log "control socket bound". The daemon came up. |
 | clode | 200 s | rc 1 in 54.0 s: "never started (nothing on stderr within 45s)". No daemon.log. |
 | clode | 300 s | killed at 300.1 s, output only "Starting background service…". No daemon.log; clode's stderr empty. |
 
 - Root cause, from the process table. Every process has the baude as its exe (Blink execs in-process). In the clode
   runs the chain is respawn -> a process mapping /usr/bin/dash (the shim) -> one mapping the host's node (clode: 9 s
-  of CPU by 60 s, then idle) -> one mapping the cached claude. That last one, the daemon, is in state R and used
-  0:02 of CPU by 15 s, 0:47 by 60 s and 4:55 by 300 s. It has the baude file mapped 187 times; respawn, the shim and
-  clode each have it mapped twice (the host image). The extra mappings are the outer Blink loading the guest's own
+  of CPU by 60 s, then idle) -> one mapping the cached claude. That last one, the daemon, is in state R; in the 300 s
+  run (clode300.txt) it used 0:02 of CPU by 15 s, 0:47 by 60 s and 4:55 by 300 s. In the 200 s run (rawclode.txt, the
+  15 s snapshot and again 5 s after the exit) it has the baude file mapped 187 times; respawn, the shim and clode each
+  have it mapped twice (the host image). The extra mappings are the outer Blink loading the guest's own
   ELF, i.e. the guest is the baude, which is Blink: **the daemon runs as Blink under Blink.**
 - Why only on x86-64 Linux: Blink's execve emulates any file its loader accepts, and loader.c IsSupportedExecutable
   turns away only non-AMD64, 32-bit, FreeBSD, OpenBSD and Haiku ELF. On an x86-64 Linux host every host program is
@@ -930,8 +932,8 @@ report-t2c8-x64-clode300.txt):
   emulated. On arm64 they are not AMD64, so Blink hands them to the kernel (the `can't emulate` lines above) and
   the baude runs natively.
 - The raw wrapper works on x64 because the shim execs the cached claude, and one Blink runs it: one level.
-- Node under Blink is slow but not the failure: `blink -m node -e 0` took 2.6 s and `blink -m node
-  scripts/stage0.mjs --version` 3.6 s (0.07 s natively).
+- Node under Blink is slow but not the failure (extra.txt, two runs each): `blink -m node -e 0` took 1.72 and 1.83 s
+  (natively 0.04 s), `blink -m node scripts/stage0.mjs --version` 2.72 and 2.90 s (natively 0.05 and 0.06 s).
 - RULING: linux-x64 baude is not a production route. Upstream builds for linux-x64 and runs natively there, and
   routeMachineCode sends linux-x64 to 'upstream' (test/machine-code-policy.test.cjs); baude reaches it only through
   CLODE_FORCE_ROUTE=baude, a test hook. Even with self-spawn fixed, every program Claude runs there (its shell, git,
