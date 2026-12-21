@@ -1,0 +1,173 @@
+blink patch 0015: CommitJit_() installs staged paths under the same lock that retires JIT blocks
+
+Bug: on a host without rwx memory (NetBSD under PaX MPROTECT with patch 0014, OpenBSD; !CanJitForImmediateEffect()),
+FinishJit() stages a finished path, and CommitJit_() (jit.c) installs it once the page holding it is sealed rx. Its
+staged-hook loop checks that no retirement or page reset happened since the path was started (js->pagegen) and then,
+without jit->lock, takes the jumps waiting on the address and installs the hook (UpdateJitHook), each step locking on
+its own. ForceJitBlocksToRetire() runs under jit->lock in another thread. When it lands between the check and the
+install, the hook goes in after every hook was cleared, while the path's direct jumps (Connect() jumps straight into
+a path whose hook it saw while generating) point into blocks that were just retired. Threads that enter it are new,
+so patch 0009 doesn't hold those blocks back, and once a retired block is handed out again (on NetBSD, mapped afresh,
+rw) they run whatever is there: SIGSEGV or SIGILL. It is patch 0010's race, in the sibling that 0010's header left
+open.
+
+Fix: CommitJit_() holds jit->lock across its staged-hook loop, from each pagegen check until that hook and the jumps
+waiting on it are in place (UpdateJitHookUnlocked, and SetJitHookUnlocked to abandon one). The locked GetJitJumps()
+and UpdateJitHook() had no other caller left, so their unlocked versions (added by 0010 for FinishJit()) replace them.
+A host with rwx memory never stages a path, so this changes nothing there.
+
+Repro: test/blink-build.test.cjs "patch 0015", with a quarter-size JIT (BLINK_JIT_MEMORY_SIZE=8126464, patch 0014):
+  BLINK_JIT_MEMORY_SIZE=8126464 sh scripts/build-blink.sh OUTQ && OUTQ/blink -m jitstage-static
+jitstage (test/fixtures/blink/jitstage.c): 4 threads make new code and re-run recent code whose paths jump straight
+into older ones, so the JIT retires blocks all the time (about 30000 per run).
+
+Evidence (2026-12-20, NetBSD 11.0_RC2 arm64 on an Apple M1, relayed; PaX MPROTECT, so the staged path is the real
+one), `blink -Z -m jitstage-static` with the quarter-size JIT, 8 runs each:
+- 0001-0014: 8/8 died within 1-9 s, 7 SIGSEGV (rc 139) and 1 SIGTRAP (rc 133), at guest addresses that are no
+  instruction of it, e.g. "terminating due to SIGSEGV (rip=0x2000000019fb code=1 faultaddr=0xeb1c898)".
+- 0001-0015: 8/8 "threads=4 rounds=4 functions=4096 wrong=0", 21-23 s, 37409-40526 blocks retired.
+- the test (patch 0015's, in blink-build.test.cjs) passes with 0001-0015; with 0001-0012 it fails, "no block was
+  retired" (no JIT there).
+Linux (rwx; nothing changes there): Ubuntu 24.04 arm64 0001-0015, 53 tests, 0 fail, this test included.
+
+Evidence (2026-12-20, baude-dev x86_64): Linux has rwx memory, so the staged path never runs there. Scratch builds
+widened 0014's NetBSD remap to Linux (`#if defined(__NetBSD__) || defined(BLINK_SCRATCH_WX)`), which takes the staged
+path, at the quarter size, and logged when pagegen changed between the check and the install
+("window: pagegen changed between check and staged hook", LOGF after UpdateJitHook):
+- without this patch (0001-0014): jitstage 7/7 died, 6 SIGSEGV and 1 SIGILL, after 2.6-40 s, at guest addresses
+  that are no instruction of it (e.g. "terminating due to SIGSEGV (rip=0x2000000009fb code=1 faultaddr=0x5c08e3e4)");
+  each run logged the window 8-62 times.
+- with it: 5/5 "threads=4 rounds=4 functions=4096 wrong=0", 49-70 s, about 31000 blocks retired; the window can no
+  longer change under the lock, and was never logged.
+- control, the same guest on the unmodified build (rwx, quarter size, 0001-0015): 2/2 wrong=0, 22-23 s.
+Which jump a crashing thread took is UNVERIFIED.
+
+diff --git a/blink/jit.c b/blink/jit.c
+index 535bc5d..e9e8ada 100644
+--- a/blink/jit.c
++++ b/blink/jit.c
+@@ -1574,10 +1574,10 @@ inline bool AppendJit(struct JitBlock *jb, const void *data, long size) {
+ }
+ 
+ // removes pending jump fixups whose destination is `virt`
+-static struct Dll *GetJitJumps(struct Jit *jit, u64 virt) {
++// @assume jit->lock
++static struct Dll *GetJitJumpsUnlocked(struct Jit *jit, u64 virt) {
+   struct JitJump *jj;
+   struct Dll *res, *e, *e2, **bucket;
+-  LockJit(jit);
+   bucket = GetJitJumpBucket(jit, virt);
+   for (res = 0, e = dll_first(*bucket); e; e = e2) {
+     e2 = dll_next(*bucket, e);
+@@ -1588,7 +1588,6 @@ static struct Dll *GetJitJumps(struct Jit *jit, u64 virt) {
+       --jit->jumpcount;
+     }
+   }
+-  UnlockJit(jit);
+   return res;
+ }
+ 
+@@ -1627,12 +1626,13 @@ static void FixupJitJumps(struct JitBlock *jb, struct Dll *list,
+   dll_make_first(&jb->freejumps, list);
+ }
+ 
+-static bool UpdateJitHook(struct Jit *jit, struct JitBlock *jb, u64 virt,
+-                          uintptr_t funcaddr) {
++// @assume jit->lock
++static bool UpdateJitHookUnlocked(struct Jit *jit, struct JitBlock *jb,
++                                  u64 virt, uintptr_t funcaddr) {
+   struct Dll *jumps;
+   unassert(funcaddr);
+-  jumps = GetJitJumps(jit, virt);
+-  if (SetJitHook(jit, virt, jit->staging, funcaddr)) {
++  jumps = GetJitJumpsUnlocked(jit, virt);
++  if (SetJitHookUnlocked(jit, virt, jit->staging, funcaddr)) {
+     FixupJitJumps(jb, jumps, funcaddr);
+     return true;
+   } else {
+@@ -1650,7 +1650,7 @@ static void AbandonJitHook(struct Jit *jit, u64 virt) {
+ }
+ 
+ // mprotects jit memory if a system page worth of code was generated
+-// @assume jit->lock
++// @assume !jit->lock
+ int CommitJit_(struct Jit *jit, struct JitBlock *jb) {
+   int i;
+   u8 *addr;
+@@ -1691,15 +1691,21 @@ int CommitJit_(struct Jit *jit, struct JitBlock *jb) {
+     }
+     // ask system to change the page memory protections
+     unassert(!Mprotect(addr, size, PROT_READ | PROT_EXEC, "jit"));
+-    // update interpreter hooks so our new jit code goes live
++    // update interpreter hooks so our new jit code goes live. the same
++    // race as FinishJit(): a retirement between the pagegen check and
++    // the hook would install a path whose direct jumps lead into blocks
++    // that were just retired, so check and install under jit->lock.
++    LockJit(jit);
+     while ((e = dll_first(jb->staged))) {
+       js = JITSTAGE_CONTAINER(e);
+       unassert(js->index >= jb->committed);
+       if (js->index <= blockoff) {
+         if (!ShallNotPass(js->pagegen, &jit->pagegen)) {
+-          UpdateJitHook(jit, jb, js->virt, (uintptr_t)jb->addr + js->start);
+-        } else {
+-          AbandonJitHook(jit, js->virt);
++          UpdateJitHookUnlocked(jit, jb, js->virt,
++                                (uintptr_t)jb->addr + js->start);
++        } else if (js->virt && jit->staging) {
++          // AbandonJitHook(), with jit->lock already held
++          SetJitHookUnlocked(jit, js->virt, jit->staging, 0);
+         }
+         dll_remove(&jb->staged, e);
+         FreeJitStage(js);
+@@ -1708,6 +1714,7 @@ int CommitJit_(struct Jit *jit, struct JitBlock *jb) {
+         break;
+       }
+     }
++    UnlockJit(jit);
+     jb->committed = blockoff;
+   }
+   return count;
+@@ -1838,40 +1845,8 @@ static void DiscardGeneratedJitCode(struct JitBlock *jb) {
+  *     out of room in the block while building the function, in which
+  *     case the caller should simply try again
+  */
+-// GetJitJumps(), UpdateJitHook() and CommitJitJumps() for a caller that
+-// already holds jit->lock. See FinishJit().
+-// @assume jit->lock
+-static struct Dll *GetJitJumpsUnlocked(struct Jit *jit, u64 virt) {
+-  struct JitJump *jj;
+-  struct Dll *res, *e, *e2, **bucket;
+-  bucket = GetJitJumpBucket(jit, virt);
+-  for (res = 0, e = dll_first(*bucket); e; e = e2) {
+-    e2 = dll_next(*bucket, e);
+-    jj = JITJUMP_CONTAINER(e);
+-    if (jj->virt == virt) {
+-      dll_remove(bucket, e);
+-      dll_make_first(&res, e);
+-      --jit->jumpcount;
+-    }
+-  }
+-  return res;
+-}
+-
+-// @assume jit->lock
+-static bool UpdateJitHookUnlocked(struct Jit *jit, struct JitBlock *jb,
+-                                  u64 virt, uintptr_t funcaddr) {
+-  struct Dll *jumps;
+-  unassert(funcaddr);
+-  jumps = GetJitJumpsUnlocked(jit, virt);
+-  if (SetJitHookUnlocked(jit, virt, jit->staging, funcaddr)) {
+-    FixupJitJumps(jb, jumps, funcaddr);
+-    return true;
+-  } else {
+-    dll_make_first(&jb->freejumps, jumps);
+-    return false;
+-  }
+-}
+-
++// CommitJitJumps() for a caller that already holds jit->lock. See
++// FinishJit().
+ // @assume jit->lock
+ static void CommitJitJumpsUnlocked(struct Jit *jit, struct JitBlock *jb) {
+   struct Dll *e;

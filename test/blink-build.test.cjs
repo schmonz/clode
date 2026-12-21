@@ -5,7 +5,9 @@
 // another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007), keep a JIT'd
 // movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
 // 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
-// and its build log must show what patch 0001 lets through.
+// have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
+// the lock that retires blocks (patch 0015), and its build log must show what patch 0001 lets through. The tests of a
+// quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter).
 // Runs on Linux x64 and arm64 and NetBSD arm64 hosts alike (Blink is built for the host; the x86-64 guests are built with the cross
 // compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
@@ -441,4 +443,27 @@ test('with a quarter-size JIT, which retires blocks all the time, the JIT fixtur
   const jr = retired(q, [retire]);
   assert.strictEqual(jr.out, 'calls=ok spinner=ok\n');
   assert.ok(jr.n > 0, 'jitretire retired no block');
+});
+
+// Patch 0015: on a host without rwx memory (NetBSD under PaX MPROTECT, OpenBSD, so FinishJit() stages paths and
+// CommitJit_() installs them once their page is sealed rx), CommitJit_() checked that no retirement happened since
+// the path was started and then installed it without jit->lock, as FinishJit() did before patch 0010. A retirement in
+// between installs a path whose direct jumps lead into a block just retired; once that block is handed out again, a
+// thread that takes the path runs whatever is there. jitstage: 4 threads make new code and re-run recent code whose
+// paths jump straight into older ones, under the quarter-size JIT. MEASURED 2026-12-20 on NetBSD 11 arm64: with
+// 0001-0014 8/8 runs died (SIGSEGV, SIGTRAP) within 9 s; with 0001-0015 8/8 right; also on linux-x64 with a scratch
+// build that takes the staged path (see the 0015 patch header). On an rwx host the guest passes either way.
+test('paths that jump into each other, installed while blocks retire, run right under a quarter-size JIT (patch 0015)', (t) => {
+  const skip = why() || quarterWhy();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const q = setupQuarter();
+  const bin = buildStatic(t, c, 'jitstage');
+  if (!bin) return;
+  const r = spawnSync(path.join(q.out, 'blink'), ['-Z', '-m', bin], {
+    encoding: 'utf8', timeout: 300000, cwd: path.dirname(c.hello), env: { ...process.env, BLINK_LOG_FILENAME: '/dev/null' },
+  });
+  assert.strictEqual(r.status, 0, `exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+  assert.strictEqual(r.stdout, 'threads=4 rounds=4 functions=4096 wrong=0\n');
+  assert.ok(jitStat(r.stderr, 'jit_blocks_retired') > 0, 'no block was retired');
 });
