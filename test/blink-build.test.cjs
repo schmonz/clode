@@ -8,8 +8,9 @@
 // 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
 // have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
 // the lock that retires blocks (patch 0015), give the guest epoll and eventfd2 on a host without epoll (patches 0016,
-// 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), and its build log must show what
-// patch 0001 lets through. The tests of a
+// 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), keep file and shared mappings right
+// while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), and its build log must show
+// what patch 0001 lets through. The tests of a
 // quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter).
 // Runs on Linux x64 and arm64 and NetBSD arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
 // with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
@@ -495,6 +496,54 @@ test('patch 0020: ppoll, pselect6 and rt_sigsuspend restore the signal mask as L
       `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
+});
+
+// Patch 0021: without linear memory (-m, and always on NetBSD) a guest file or shared mapping is "mug" pages, and Blink
+// gave each 4096-byte page its own host munmap() and mprotect(): in `claude -p hello` on NetBSD 11 arm64, ~350k
+// one-page munmaps and 41k one-page mprotects (report-t2c4d), which on NetBSD also cut a host map entry per page.
+// 0021 joins host-adjacent pages into one call. mugrun.c checks the mappings stay right: MEASURED 2026-12-21 natively
+// on linux-x64, every case ok, and the same under Blink 0001-0020 and 0001-0021 (-m, -j, linear). Its churn mode
+// (map 64 MiB of a file read-only, mprotect it read-only, MAP_FIXED over half, munmap it all) counts the host calls:
+// MEASURED 2026-12-21 on linux-x64 (strace -f -c), 0001-0020 makes 16570 munmap and 16400 mprotect calls, 0001-0021
+// 188 and 48.
+// Host munmap and mprotect calls of a blink run, every thread: strace on Linux, ktrace on NetBSD; null without one.
+function hostMapCalls(c, args) {
+  const log = path.join(c.tmp, 'trace.out');
+  const blink = path.join(c.out, 'blink');
+  let r, text;
+  if (process.platform === 'linux') {
+    if (spawnSync('strace', ['-V']).status !== 0) return null;
+    r = spawnSync('strace', ['-f', '-qq', '-o', log, '-e', 'trace=munmap,mprotect', blink, ...args], blinkOpts(c));
+    text = fs.readFileSync(log, 'utf8');
+  } else if (process.platform === 'netbsd') {
+    r = spawnSync('ktrace', ['-i', '-t', 'c', '-f', log, blink, ...args], blinkOpts(c));
+    text = spawnSync('kdump', ['-f', log], { encoding: 'utf8', maxBuffer: 256 << 20 }).stdout;
+  } else {
+    return null;
+  }
+  fs.rmSync(log, { force: true });
+  const n = text.split('\n').filter((l) => /\b(munmap|mprotect)\(/.test(l) && !/resumed/.test(l)).length;
+  return { r, n };
+}
+
+test('patch 0021: file and shared mappings stay right, and their host munmap/mprotect calls come in runs', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'mugrun');
+  if (!bin) return;
+  const want = ['ro-again', 'rw-middle', 'fixed-over', 'hole', 'none', 'alternate', 'fork', 'shared']
+    .map((w) => `${w}: ok\n`).join('');
+  for (const args of [['-m', bin], ['-j', bin], [bin]]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+  const h = hostMapCalls(c, ['-m', bin, 'churn', '64']);
+  if (!h) return t.skip('no strace (Linux) or ktrace (NetBSD) here to count host calls with');
+  assert.strictEqual(h.r.stdout, 'churned\n', `churn: exited ${h.r.status} (signal ${h.r.signal}) ${h.r.stderr}`);
+  // 64 MiB is 16384 pages; one call per page would be over 32768
+  assert.ok(h.n < 2048, `churn made ${h.n} host munmap/mprotect calls, want under 2048`);
 });
 
 // Patch 0008: under -m, Blink a46517e's JIT reserved the memory operand of movsd %xmm,mem as 16 bytes, read-only.

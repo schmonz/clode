@@ -1,0 +1,229 @@
+blink patch 0021: the host munmap() and mprotect() of adjacent mug pages are one call per run, not one per page
+
+Bug (performance, and host map entries on NetBSD): without linear memory (baude always runs `blink -m`, and NetBSD has
+none at all), a guest file or shared mapping is "mug" pages: host memory Blink maps for it (patch 0003: one host
+mmap for a mapping of 1 MiB or more). RemoveVirtual() gave each 4096-byte mug page back with its own host munmap()
+(FreePage()), and ProtectVirtual() changed each one's host protection with its own mprotect(). One `claude -p hello`
+(Claude Code 2.1.353) on NetBSD 11 arm64 made 571290 syscalls, of which munmap 353967 (353867 one page) and mprotect
+192918 (191910 one page) (ktrace, report-t2c4c); by Blink call site, ~350k one-page munmaps from FreePage() and 41030
+one-page mprotects from ProtectVirtual() (report-t2c4d; the other ~150k mprotects are the JIT's, jit.c, unchanged
+here). On NetBSD each of those mprotects also cut a host map entry out of a 1 MiB-or-more mapping: 40993 of the
+~49.6k entries estimated at the run's peak (report-t2c4d, t4sim2.cjs).
+Which guest calls make them (linux-x64, the same Blink code under -m; a counting build, count4.diff in the t2c7b
+evidence dir, one run): the whole-address-space frees of a process's exit and of an exec in its child, 116516,
+118090 and 74164 one-page munmaps; one MAP_FIXED file mmap over a 160 MiB file mapping, 40616; and 6 guest
+mprotect(PROT_READ) calls over 160 MiB of file mappings, 41005 one-page mprotects.
+
+Fix: RemoveVirtual() keeps a run of mug pages whose host memory is adjacent (struct MugUnmap) and gives it back with
+one munmap() when the next page does not continue it, and at its end. ProtectVirtual(), on reaching each page table
+(512 guest pages), first makes the host mprotect() calls of that table's mug pages, one per run of adjacent host
+pages (ProtectMugPages()), then changes the guest entries as before. The host bytes unmapped and the protections set
+are the same as the per-page calls'; only the number of calls changes. On NetBSD a page made writable in a private
+mapping still gets its own mprotect() and KeepMugApart() (patch 0018 keeps such pages in host map entries of their
+own). On a host page bigger than 4096 bytes (several guest pages per host page; not a baude host, UNVERIFIED), the
+munmap()s are the per-page ones as before (such a page's range starts below the run's end, so it never joins), and
+the repeated mprotect() of one host page is made once.
+Differences, by reasoning: a run's munmap() comes later within the same RemoveVirtual() (after the guest entries of
+its later pages are cleared, as for the first), never after it returns; the host protection of up to one page table
+of pages changes before their guest entries, where it was one page at a time (host first, as before); a failing host
+call fails for its whole run, where the per-page code went on to the next page, and the guest's mprotect() fails
+either way.
+
+Repro: test/blink-build.test.cjs "patch 0021" (test/fixtures/blink/mugrun.c):
+  OUT/blink -m mugrun-static churn 64   # under strace -f (Linux) or ktrace (NetBSD), count munmap and mprotect
+maps 64 MiB of a file read-only, mprotects it read-only, maps anonymous memory MAP_FIXED over half and munmaps it.
+
+Evidence:
+- linux-x64 (2026-12-21, docker baude-dev, gcc 13.3.0): mugrun natively, every case ok; under 0001-0020 and
+  0001-0021, -m, -j and linear, every case ok. churn 64 under strace -f -c: 0001-0020 munmap 16570, mprotect 16400;
+  0001-0021 munmap 188, mprotect 48. The test fails with 0001-0020 ("churn made 32970 host munmap/mprotect calls,
+  want under 2048") and passes with 0001-0021.
+- linux-x64 `claude -p hello`, counting build (count4.diff) on 0001-0020 and on 0001-0021, one run each, host calls
+  by the guest call that made them: the 160 MiB MAP_FIXED file mmap, 40616 munmaps -> 1; the 6 mprotect(PROT_READ),
+  41005 mprotects -> 95; the child's exec, 118090 munmaps -> 298.
+- NetBSD 11 arm64 and Ubuntu 24 arm64: UNVERIFIED until relays t2c7a/t2c7b.
+
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index a56cdde..ea80898 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -714,9 +714,39 @@ static void WaitForPageToNotBeLocked(struct System *s, i64 virt, u8 *pte) {
+   UNLOCK(&s->pagelocks_lock);
+ }
+ 
++// patch 0021: the host munmap() of mug pages that RemoveVirtual() has taken
++// out of the guest page table but not yet given back: one call for a run of
++// host-adjacent pages instead of one per 4096-byte guest page.
++struct MugUnmap {
++  u8 *addr;
++  size_t size;
++};
++
++static void FlushMugUnmap(struct MugUnmap *mu) {
++  if (mu->size) {
++    unassert(!Munmap(mu->addr, mu->size));
++    mu->size = 0;
++  }
++}
++
++// with mu, the munmap() of a mug page joins the run in mu when it starts
++// where that run ends, else the run is given back and the page starts a new
++// one; without mu, it happens at once
++static void FreeMug(struct MugUnmap *mu, u8 *addr, size_t size) {
++  if (!mu) {
++    unassert(!Munmap(addr, size));
++  } else if (mu->size && mu->addr + mu->size == addr) {
++    mu->size += size;
++  } else {
++    FlushMugUnmap(mu);
++    mu->addr = addr;
++    mu->size = size;
++  }
++}
++
+ static bool FreePage(struct System *s, i64 virt, u64 entry, u64 size,
+                      bool *executable_code_was_made_non_executable,
+-                     long *rss_delta) {
++                     long *rss_delta, struct MugUnmap *mu) {
+   u8 *page;
+   long pagesize;
+   unassert(entry & PAGE_V);
+@@ -744,7 +774,7 @@ static bool FreePage(struct System *s, i64 virt, u64 entry, u64 size,
+     real = mug = FindHostPage(entry);
+     while ((uintptr_t)mug & (pagesize - 1))
+       mug -= 4096;
+-    unassert(!Munmap(mug, real - mug + size));
++    FreeMug(mu, mug, real - mug + size);
+     if (entry & PAGE_RSRV) {
+       s->memstat.reserved -= 1;
+     } else {
+@@ -797,6 +827,7 @@ static void RemoveVirtual(struct System *s, i64 virt, i64 size,
+   u64 i, pt;
+   u8 *pp, *pde;
+   unsigned pi, p1;
++  struct MugUnmap mu = {0};
+   unassert(!(virt & 4095));
+   MEM_LOGF("RemoveVirtual(%#" PRIx64 ", %#" PRIx64 ")", virt, size);
+   for (pde = 0, end = virt + size; virt < end; virt += (u64)1 << i) {
+@@ -822,7 +853,8 @@ static void RemoveVirtual(struct System *s, i64 virt, i64 size,
+           unassert(pt & PAGE_V);
+         }
+         if (FreePage(s, virt, pt, MIN(4096, end - virt),
+-                     executable_code_was_made_non_executable, rss_delta) &&
++                     executable_code_was_made_non_executable, rss_delta,
++                     &mu) &&
+             HasLinearMapping()) {
+           AddPageToRanges(ranges, virt, end);
+         }
+@@ -853,6 +885,7 @@ static void RemoveVirtual(struct System *s, i64 virt, i64 size,
+       break;
+     }
+   }
++  FlushMugUnmap(&mu);
+ }
+ 
+ #define EXIT_FAILURE_MMAP_PANIC 250
+@@ -1176,7 +1209,7 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+         }
+         if (pt & PAGE_V) {
+           FreePage(s, virt, pt, 4096, &executable_code_was_made_non_executable,
+-                   &rss_delta);
++                   &rss_delta, 0);
+         }
+         if ((virt += 4096) >= end) {
+           s->rss += rss_delta;
+@@ -1357,6 +1390,63 @@ bool IsFullyUnmapped(struct System *s, i64 virt, i64 size) {
+   return true;
+ }
+ 
++// patch 0021: the host mprotect() of the mug pages of one page table, from
++// entry mi (guest page virt) to the table's end or end, made before
++// ProtectVirtual() changes those pages' guest entries, as its per-page call
++// was. Host-adjacent pages share one call, so a guest mprotect() of 160 MB
++// of a file mapping is a few dozen host calls, not 41000, and on NetBSD
++// leaves a few host map entries, not one per page. A writable private page
++// on NetBSD still has its own call and KeepMugApart() (patch 0018). Returns
++// -1 if any host call failed.
++static int ProtectMugPages(u8 *mi, i64 ti, i64 virt, i64 end, int sysprot,
++                           long pagesize) {
++  u64 pt;
++  int rc = 0;
++  u8 *real, *run = 0;
++  size_t runsize = 0;
++  for (; ti < 512 && virt < end; ++ti, mi += 8, virt += 4096) {
++    pt = LoadPte(mi);
++    if ((pt & (PAGE_V | PAGE_HOST | PAGE_MAP | PAGE_MUG)) !=
++        (PAGE_V | PAGE_HOST | PAGE_MAP | PAGE_MUG))
++      continue;
++    real = FindHostPage(pt);
++    while ((uintptr_t)real & (pagesize - 1))
++      real -= 4096;
++#ifdef __NetBSD__
++    if ((sysprot & PROT_WRITE) && !(pt & PAGE_SHR)) {
++      if (Mprotect(real, pagesize, sysprot, "mug")) {
++        LOGF("mprotect(pt=%#" PRIx64 ", real=%p, size=%#lx, prot=%d) "
++             "failed: %s",
++             pt, real, pagesize, sysprot, DescribeHostErrno(errno));
++        rc = -1;
++      } else {
++        KeepMugApart(real);  // patch 0018
++      }
++      continue;
++    }
++#endif
++    if (runsize && real >= run && real < run + runsize)
++      continue;  // a host page bigger than 4096 that this run already has
++    if (runsize && run + runsize == real) {
++      runsize += pagesize;
++      continue;
++    }
++    if (runsize && Mprotect(run, runsize, sysprot, "mug")) {
++      LOGF("mprotect(%p, %#zx, %d) of mug pages failed: %s", run, runsize,
++           sysprot, DescribeHostErrno(errno));
++      rc = -1;
++    }
++    run = real;
++    runsize = pagesize;
++  }
++  if (runsize && Mprotect(run, runsize, sysprot, "mug")) {
++    LOGF("mprotect(%p, %#zx, %d) of mug pages failed: %s", run, runsize,
++         sysprot, DescribeHostErrno(errno));
++    rc = -1;
++  }
++  return rc;
++}
++
+ int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
+                    bool hostonly) {
+   u8 *mi;
+@@ -1406,6 +1496,8 @@ int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
+         }
+         continue;
+       }
++      if (ProtectMugPages(mi, ti, virt, end, sysprot, pagesize))
++        rc = -1;  // patch 0021
+       for (;;) {
+         if (!(pt & PAGE_V)) {
+           goto MemoryDisappeared;
+@@ -1413,21 +1505,6 @@ int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
+         if (HasLinearMapping() && (pt & (PAGE_HOST | PAGE_MAP | PAGE_MUG)) ==
+                                       (PAGE_HOST | PAGE_MAP)) {
+           AddPageToRanges(&ranges, virt, end);
+-        } else if ((pt & (PAGE_HOST | PAGE_MAP | PAGE_MUG)) ==
+-                   (PAGE_HOST | PAGE_MAP | PAGE_MUG)) {
+-          u8 *real = FindHostPage(pt);
+-          while ((uintptr_t)real & (pagesize - 1))
+-            real -= 4096;
+-          if (Mprotect(real, pagesize, sysprot, "mug")) {
+-            LOGF("mprotect(pt=%#" PRIx64
+-                 ", real=%p, size=%#lx, prot=%d) failed: %s",
+-                 pt, real, pagesize, prot, DescribeHostErrno(errno));
+-            rc = -1;
+-          }
+-#ifdef __NetBSD__
+-          else if ((sysprot & PROT_WRITE) && !(pt & PAGE_SHR))
+-            KeepMugApart(real);  // patch 0018
+-#endif
+         }
+         if (!hostonly) {
+           for (;;) {
