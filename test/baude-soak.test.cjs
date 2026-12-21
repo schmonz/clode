@@ -101,7 +101,8 @@ test('classifies-hang-and-kills-tree: timeout kills the whole group, rc 137, no 
 // watcher's KILL ran, leaving the sleep STOPped under init. Whatever the shell, a hung command must be dead afterwards:
 // neither running nor stopped. (Not provably the same ordering on Linux; this pins the outcome, and a stopped
 // leftover shows as state T.)
-test('classifies-hang-and-kills-tree: a self-exec\'ing command is dead, not stopped, after a hang', { skip: NO_POSIX }, (t) => {
+test('classifies-hang-and-kills-tree: a self-exec\'ing command is dead, not stopped, after a hang',
+  { skip: NO_POSIX }, (t) => {
   const d = scene(t);
   const secs = String(40000 + crypto.randomBytes(2).readUInt16BE(0) % 9000);
   for (const [what, cmd] of [['exec', ['sh', '-c', `exec sleep ${secs}`]], ['plain', ['sleep', secs]]]) {
@@ -134,8 +135,9 @@ test('seconds: a wall-clock step is never a negative or hour-long run', { skip: 
       { encoding: 'utf8', timeout: 60000, cwd: d, env: { ...process.env, PATH: `${bin}:${process.env.PATH}` } });
     const rows = fs.readFileSync(out, 'utf8').split('\n').filter(Boolean).map((l) => l.split('\t'));
     assert.match(r.stdout, /^soak: N=2 ok=2 crash=0 hang=0 wrong=0$/m, `${what}: ${r.stdout}${r.stderr}`);
-    assert.ok(rows.every((x) => /^\d+$/.test(x[3])), `${what}: seconds are whole and never negative: ${rows.map((x) => x[3])}`);
-    if (uptime) assert.ok(rows.every((x) => Number(x[3]) < 60), `${what}: /proc/uptime, not the stepped date: ${rows.map((x) => x[3])}`);
+    const secs = rows.map((x) => x[3]);
+    assert.ok(secs.every((x) => /^\d+$/.test(x)), `${what}: seconds are whole and never negative: ${secs}`);
+    if (uptime) assert.ok(secs.every((x) => Number(x) < 60), `${what}: /proc/uptime, not the stepped date: ${secs}`);
   }
 });
 
@@ -148,7 +150,8 @@ function leftovers(marker, secs) {
 // its environment, and every process that still carries it after the run is killed. Process groups are not used
 // (NetBSD's sh gives none without a tty). The sleeper here is double-forked: reparented away before CMD exits, so no
 // walk from CMD's pid can reach it.
-test('orphans: a command that double-forks a sleeper leaves nothing behind, whatever its result', { skip: NO_SWEEP }, (t) => {
+test('orphans: a command that double-forks a sleeper leaves nothing behind, whatever its result',
+  { skip: NO_SWEEP }, (t) => {
   const d = scene(t);
   const secs = String(41000 + crypto.randomBytes(2).readUInt16BE(0) % 9000);
   for (const [what, end, res, rc] of [['ok', 'exit 0', 'ok', '0'], ['crash', 'kill -SEGV $$', 'crash', '139'],

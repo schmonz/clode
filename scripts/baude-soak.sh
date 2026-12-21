@@ -20,8 +20,8 @@
 # the child no process group of its own, and its `wait` returns when the child is merely STOPped). A watcher kills the
 # tree of CMD on timeout, found with ps (see kill_tree).
 # Seconds: whole seconds, rounded, from /proc/uptime where it is readable (Linux; NetBSD's procfs), a clock that a
-# wall-clock step does not move. Elsewhere (macOS) from date +%s, where a step can show; a negative difference is
-# recorded as 0.
+# wall-clock step does not move (per kernel source; not measured with a real clock step: UNVERIFIED). Elsewhere (macOS)
+# from date +%s, where a step can show; a negative difference is recorded as 0.
 n=1; tmo=90; erc=0; re=; out=
 while [ $# -gt 0 ]; do
   case $1 in
@@ -62,13 +62,26 @@ descendants() {
 # forks away while we work, then KILL it all. A descendant already orphaned (reparented to init) before the walk is out
 # of reach. PID may be a command that exec'd in place (`sh -c 'exec sleep 30'`): it is in the list itself.
 kill_tree() {
-  all=$1; prev=
+  all=$1; prev=; stopped=
   while [ "$all" != "$prev" ]; do
     prev=$all
     kill -s STOP $all 2>/dev/null
+    stopped="$stopped $all"
     all="$1 $(descendants "$1" | tr '\n' ' ')"
   done
   kill -s KILL $all 2>/dev/null
+  cont_rest "$stopped" "$all"
+}
+
+# cont_rest STOPPED FINAL: CONT every pid in STOPPED that is not in FINAL. A listed pid can exit and be reused by an
+# unrelated process before the next STOP; that process is not in the final set, so it is not KILLed: it must not be
+# left stopped either.
+cont_rest() {
+  rest=
+  for p in $1; do
+    case " $2 " in *" $p "*) ;; *) rest="$rest $p" ;; esac
+  done
+  [ -z "$rest" ] || kill -s CONT $rest 2>/dev/null
 }
 
 # now: a clock reading in hundredths of a second (see the header).
@@ -104,21 +117,27 @@ for how in $hows; do
   [ -n "$pp" ] && [ "$found" = "$pp" ] && break
   envhow=
 done
-[ -n "$envhow" ] || echo "baude-soak: no orphan sweep on this host ($(uname -s)): a run's leftover processes are not killed" >&2
+if [ -z "$envhow" ]; then
+  if [ -z "$hows" ]; then why="not done on $(uname -s)"
+  else why="no way to read other processes' environments found (tried: $hows)"; fi
+  echo "baude-soak: no orphan sweep ($why): a run's leftover processes are not killed" >&2
+fi
 
 # sweep VALUE: KILL every process carrying BAUDE_SOAK_RUN=VALUE: CMD's descendants, orphaned or not, since each inherits
 # the environment (one that drops or changes the variable escapes). STOP them and re-read until the set stops changing,
 # so none forks away meanwhile, then KILL. VALUE is unique to the run, and this script never carries it, so the sweep
-# reaches nothing outside the run.
+# reaches nothing outside the run. A pid STOPped but not in the final set (reused meanwhile) is CONTinued.
 sweep() {
   [ -n "$envhow" ] || return 0
-  sall=; sprev=x
+  sall=; sprev=x; sstopped=
   while [ "$sall" != "$sprev" ]; do
     sprev=$sall
     [ -z "$sall" ] || kill -s STOP $sall 2>/dev/null
+    sstopped="$sstopped $sall"
     sall=$(env_pids "$1" | sort -n | tr '\n' ' ')
   done
   [ -z "$sall" ] || kill -s KILL $sall 2>/dev/null
+  cont_rest "$sstopped" "$sall"
 }
 
 # run_one MARK CMD...: CMD with BAUDE_SOAK_RUN=MARK in its environment, its combined output in $work/log, its rc in

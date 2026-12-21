@@ -56,9 +56,10 @@ soak runs from p8full on; sigill-jit had 3 in p8full and 0 since.
 ok/crash/hang/wrong is unchanged.
 
 - **Seconds.** Per-run seconds are now the difference of two /proc/uptime readings, rounded to whole seconds. They
-  used to be the difference of two `date +%s` readings. A wall-clock step such as the -4 s entry in the plan-2b x64
-  re-soak therefore no longer shows. That entry's own cause stays UNVERIFIED. /proc/uptime was measured on every soak
-  host (relay t2c5, drop dir report-t2c5-*.txt) across `sleep 2`:
+  used to be the difference of two `date +%s` readings. /proc/uptime does not move with a wall-clock step such as
+  the -4 s entry in the plan-2b x64 re-soak (per kernel source: Linux's boottime clock, NetBSD procfs's uptime; not
+  measured with a real clock step: UNVERIFIED). That entry's own cause stays UNVERIFIED. /proc/uptime was measured
+  advancing on every soak host (relay t2c5, drop dir report-t2c5-*.txt) across `sleep 2`:
   - Ubuntu arm64: `114750.55` then `114752.60`.
   - NetBSD 11 arm64 (procfs): `40403.78` then `40406.00`.
   - linux-x64 `baude-dev`: `7346.54` then `7347.55` across `sleep 1`.
@@ -68,9 +69,13 @@ ok/crash/hang/wrong is unchanged.
   per call and checks the step never shows as a negative or hour-long run. The online gate now prints
   `seconds: n= min= median= max=` beside its `soak:` line.
 - **Orphans.** Each run's command gets `BAUDE_SOAK_RUN=<work dir name>-<run, 6 digits>` in its environment. The marker
-  is unique per run and has the same length for every run, so the PAD layout sweep is not disturbed. After every run,
+  is unique per run and has the same length for every run, so every run's environment moves by the same bytes. It
+  does move them relative to plan 2b (about 40 bytes more), so which PAD values hit the layout-decided hang
+  (hang-no-output) may differ from plan 2b's record: do not compare pad indices across that change. After every run,
   ok and crash included, every process still carrying the marker is STOPped and re-read until the set is stable, then
-  KILLed. No process groups are used.
+  KILLed; a pid STOPped on an earlier read but absent from the final set (it exited, and its pid may have been
+  reused) is sent CONT, so no unrelated process is left stopped. kill_tree (the hang path) does the same. No process
+  groups are used.
   - The environments are read through /proc/<pid>/environ, chosen at startup by a probe. Relay t2c5 measured this
     method on both relay hosts. NetBSD's `ps -e` also shows the environment there and is the fallback. macOS gets
     no sweep.
@@ -681,15 +686,15 @@ aarch64-host-only). Then `BAUDE_SOAK_N=100 node --test test/baude-soak.online.te
 
 ### x64 re-soak with 0001-0019 (plan 2b Task 6)
 
-`baude-dev` under tini, Blink built by `scripts/build-blink.sh` (19 patches applying, rc 0), then
-`BLINK_BUILT=<build> BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs` (serial, 2026-12-21):
-`soak: N=100 ok=100 crash=0 hang=0 wrong=0`. Seconds per run (soak TSV): min -4, median 16, max 38, mean 16.29. A
-negative duration can only come from a wall-clock step, the same kind of artifact as plan 2a's measured one ("Final
-soak"), but this run logged no step, so the cause is UNVERIFIED. (Seconds then came from `date +%s`; since plan 2c
-Task 5 they come from /proc/uptime, which no wall-clock step moves; see "The soak harness".) The mean includes that
-negative entry. The per-run figures were not kept (the temp dir was deleted), so the mean and median without it are not
-available: the median is one of 100 ranks and can move by at most one rank step. Plan 2a's x64 median was 16 s: the
-same. Upstream bytes were in a temp dir and are deleted; no core files.
+`baude-dev` under tini, Blink built by `scripts/build-blink.sh` (19 patches applying, rc 0), then `BLINK_BUILT=<build>
+BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs` (serial, 2026-12-21): `soak: N=100 ok=100 crash=0 hang=0
+wrong=0`. Seconds per run (soak TSV): min -4, median 16, max 38, mean 16.29. A negative duration can only come from a
+wall-clock step, the same kind of artifact as plan 2a's measured one ("Final soak"), but this run logged no step, so the
+cause is UNVERIFIED. (Seconds then came from `date +%s`; since plan 2c Task 5 they come from /proc/uptime, which per
+kernel source a wall-clock step does not move (not measured with a real step: UNVERIFIED); see "The soak harness".) The
+mean includes that negative entry. The per-run figures were not kept (the temp dir was deleted), so the mean and median
+without it are not available: the median is one of 100 ranks and can move by at most one rank step. Plan 2a's x64 median
+was 16 s: the same. Upstream bytes were in a temp dir and are deleted; no core files.
 
 ### arm64 re-soak with 0001-0019 (plan 2b Task 6)
 
