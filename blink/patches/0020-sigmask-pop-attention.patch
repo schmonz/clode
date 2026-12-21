@@ -12,9 +12,14 @@ Fix: after the pop in Select() (pselect6) and SysPpoll(), if a signal is now del
 Blink delivers it at the next instruction (0016's epoll_pwait fix). ConsumeSignal() takes only signals the restored
 mask lets through, and clears each bit it delivers, so this delivers nothing twice and nothing still masked. SysPpoll()
 reads its timeout before the push.
+The new test of m->signals is not under sig_lock: a signal that a host thread enqueues during it can miss the
+attention it raises, and is then delivered late (at the next check), never twice or while masked. 0016's
+epoll_pwait fix and upstream's EnqueueSignal() read it the same way.
 Not changed: rt_sigsuspend(). It pops the same way, without raising attention, but a sigsuspend only ends when a
-handler has run (Blink delivers it inside the call, from CheckInterrupt()), and that handler's rt_sigreturn raises
-attention, so a signal the call's mask held is delivered on the way out anyway: the fixture's sigsuspend cases pass
+handler has run. Blink's host handler, OnSignal(), only enqueues; SigsuspendActual() runs the host sigsuspend() under
+NORESTART, whose INTERRUPTIBLE loop calls CheckInterrupt() on its EINTR, and that delivers the guest handler inside
+the call (DeliverSignalRecursively(), with the issigsuspend host mask juggling). The handler's rt_sigreturn
+(SigRestore) raises attention, so a signal the call's mask held is delivered on the way out anyway: the fixture's sigsuspend cases pass
 with 0001-0019 (Evidence). pselect6() reads its timeout before Select() pushes, so it has no EINVAL leak.
 
 Repro: test/fixtures/blink/sigmask.c (test/blink-build.test.cjs "patch 0020"): for each of ppoll, pselect6 and
@@ -22,25 +27,27 @@ rt_sigsuspend, SIGALRM blocked and the call's mask unblocking it, the alarm firi
 before it (EINTR, the handler ran once before the return, and not again after the unblock); SIGALRM unblocked and the
 call's mask holding it, the alarm firing during the call (no EINTR from it; the handler runs once on the way out, with
 no syscall in between: a spin); SIGALRM blocked and pending, the call's mask holding it too (no EINTR, the handler
-runs only at the unblock, once); and for ppoll and pselect6, an invalid timeout with a mask (EINVAL, the thread's mask
-unchanged).
+runs only at the unblock, once); and for ppoll and pselect6, an invalid timeout and an unmapped timeout pointer
+(address 8) with a mask (EINVAL and EFAULT, the thread's mask unchanged).
   gcc -static -O1 -o sigmask-static sigmask.c && OUT/blink -m sigmask-static && OUT/blink -j sigmask-static
 
 Evidence:
 - linux-x64 (baude-dev, kernel 5.15.112, gcc 13.3.0, 2026-12-21): the fixture natively (gcc -static -O1): all 14
-  cases ok and "sigmask: all ok", rc 0, 3 of 3 runs. Natively the held SIGALRM had run before the spin's first test
+  cases ok (16 with the efault cases, added in review: 3 of 3 runs, ppoll and pselect6 efault ok) and "sigmask: all ok", rc 0, 3 of 3 runs. Natively the held SIGALRM had run before the spin's first test
   (a scratch copy printing the spin count: "spin=0" in each held case), so Linux delivers it on the way out.
   Blink 0001-0019, -m and -j: "ppoll held: FAIL the SIGALRM held by the call's mask ran 0 times on the way out, want
   1", rc 1. A scratch copy that goes on after a failure, -m and -j alike: ppoll held and pselect6 held fail that way
   (and "later the handler had run 0 times, want 1", 100 ms on), ppoll einval fails with "SIGALRM is blocked after
-  the call: its mask was left behind", every other case, all 4 of rt_sigsuspend's among them, is ok.
-  Blink 0001-0020: all 14 cases ok and "sigmask: all ok", rc 0, 5 of 5 runs under -m and 5 of 5 under -j. Build rc
+  the call: its mask was left behind", and so does ppoll efault (added in review; pselect6 efault is ok), every other case, all 4 of rt_sigsuspend's among them, is ok.
+  Blink 0001-0020: all 14 cases ok and "sigmask: all ok", rc 0, 5 of 5 runs under -m and 5 of 5 under -j; with
+  the efault cases, all 16 ok, 5 of 5 under each, and blink-build.test.cjs 25 tests, 23 pass, 0 fail, 2 skip. Build rc
   0, the same 2 warnings in make.log as 0001-0019. blink-build + baude-unpack + baude-guest with 0001-0020: 59 tests,
   54 pass, 1 fail, 4 skip; the failure is 0019's futexbs wake cases ("wake-narrow: FAIL the wake woke 0, want 1 (the
   waiter returned 0 errno 0)"), which fail as often without this patch: futexbs, 20 runs each, 0001-0019 2 (-m) and 5
   (-j) of 20, 0001-0020 3 and 4 of 20; natively 0 of 20.
 - Ubuntu 24.04 arm64 (kernel 6.8.0-155) and NetBSD 11.0_RC2 arm64, 2026-12-21 (relayed, report-t2c1-Linux.txt and
-  report-t2c1-NetBSD.txt; this patch and sigmask.c cksum-identical to the committed ones; guests built on linux-x64):
+  report-t2c1-NetBSD.txt; this patch and sigmask.c as committed in df706326, cksum-identical; the code hunks are
+  unchanged since, the fixture has gained the efault cases, not yet run there; guests built on linux-x64):
   builds rc 0, 19 and 20 patches applying (make.log warnings: Ubuntu 2 and 2, NetBSD 0 and 0). 0001-0019, -m and -j:
   rc 1 at "ppoll held: FAIL the SIGALRM held by the call's mask ran 0 times on the way out, want 1"; the
   continue-on-fail copy gives the same 5 FAIL lines as on linux-x64 (ppoll held x2, ppoll einval, pselect6 held x2)

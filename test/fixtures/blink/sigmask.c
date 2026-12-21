@@ -10,6 +10,8 @@
 //                    EINTR from it; it runs only at the sigprocmask unblock after the call, exactly once.
 //   einval           (ppoll, pselect6) a timeout with tv_nsec of 1e9 and a mask that blocks SIGALRM: -1 EINVAL, and
 //                    the process mask is as before the call (the call's mask is not left behind).
+//   efault           (ppoll, pselect6) as einval, with a timeout pointer that is not mapped (address 8): -1 EFAULT, and
+//                    the process mask is as before the call.
 // Each case prints "<call> <case>: ok", or "<call> <case>: FAIL ..." and exits 1 at the first case that fails. The
 // last line is "sigmask: all ok". Built static; it must print the same natively on Linux (the cases state Linux's
 // answers).
@@ -94,14 +96,15 @@ static void reap(void) {
 // The call under test, with `mask` for its duration: ppoll and pselect6 wait at most `ms` (and no fds), rt_sigsuspend
 // waits for a signal. Returns the raw result; errno as the call left it.
 enum call { PPOLL, PSELECT6, SIGSUSPEND };
-// ms < 0: a timeout of {0, 1000000000}, which is invalid.
+// ms == -1: a timeout of {0, 1000000000}, which is invalid; ms == -2: a timeout pointer that is not mapped.
 static long call(enum call c, uint64_t mask, int ms) {
   struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
   if (ms < 0) ts.tv_sec = 0, ts.tv_nsec = 1000000000;
   struct { const uint64_t *set; size_t size; } ps = {&mask, 8};
+  struct timespec *tsp = ms == -2 ? (struct timespec *)8 : &ts;
   switch (c) {
-    case PPOLL: return syscall(SYS_ppoll, 0, 0, &ts, &mask, 8);
-    case PSELECT6: return syscall(SYS_pselect6, 0, 0, 0, 0, &ts, &ps);
+    case PPOLL: return syscall(SYS_ppoll, 0, 0, tsp, &mask, 8);
+    case PSELECT6: return syscall(SYS_pselect6, 0, 0, 0, 0, tsp, &ps);
     default: return syscall(SYS_rt_sigsuspend, &mask, 8);
   }
 }
@@ -140,6 +143,8 @@ static void held(enum call c) {
   g_alarms = g_usr1s = 0;
   arm(50);
   if (c == SIGSUSPEND) usr1_after(300);
+  // the alarm must land in the call, under its mask: one that ran before it would pass this case falsely
+  if (g_alarms) fail("the alarm ran %d times before the call started, want 0", g_alarms);
   rc = call(c, ALRM, 300);
   e = errno;
   spin();
@@ -181,14 +186,15 @@ static void pending_held(enum call c) {
   ok();
 }
 
-static void einval(enum call c) {
+// A timeout the call refuses (ms -1: EINVAL, ms -2: EFAULT), with a mask that blocks SIGALRM.
+static void badtimeout(enum call c, int ms, int want) {
   long rc;
   int e;
   sigset_t now;
   procmask(0);
-  rc = call(c, ALRM, -1);
+  rc = call(c, ALRM, ms);
   e = errno;
-  if (rc != -1 || e != EINVAL) fail("returned %ld errno %d %s, want -1 EINVAL", rc, e, strerror(e));
+  if (rc != -1 || e != want) fail("returned %ld errno %d %s, want -1 %s", rc, e, strerror(e), strerror(want));
   must(!sigprocmask(SIG_SETMASK, 0, &now), "sigprocmask query");
   if (sigismember(&now, SIGALRM)) fail("SIGALRM is blocked after the call: its mask was left behind");
   ok();
@@ -200,7 +206,8 @@ static void run(enum call c, const char *name) {
   g_case = "pending-unblock", unblock(c, 1);
   g_case = "held", held(c);
   g_case = "pending-held", pending_held(c);
-  if (c != SIGSUSPEND) g_case = "einval", einval(c);
+  if (c != SIGSUSPEND) g_case = "einval", badtimeout(c, -1, EINVAL);
+  if (c != SIGSUSPEND) g_case = "efault", badtimeout(c, -2, EFAULT);
 }
 
 int main(void) {
