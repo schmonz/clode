@@ -48,8 +48,10 @@ Evidence:
   1 fail, 4 skip; the failure is 0019's futexbs wake cases ("wake-narrow: FAIL the wake woke 0, want 1 (the waiter
   returned 0 errno 0)"), which fail as often without this patch: futexbs, 20 runs each, 0001-0019 2 (-m) and 5 (-j)
   of 20, 0001-0020 3 and 4 of 20; natively 0 of 20.
-  After review the held case forks its SIGUSR1 child before arming the alarm (a slow fork must not eat the 50 ms):
-  re-run on linux-x64 as below; UNVERIFIED on arm64 after that reorder (the relays below predate it).
+  After review the held case forks its SIGUSR1 child before arming the alarm (a slow fork must not eat the 50 ms).
+  Re-run on linux-x64 after that reorder (sigmask.c as in a10c91e4): natively every case ok, 3 of 3 runs; Blink
+  0001-0019 still fails "ppoll held"; 0001-0020 "sigmask: all ok", 5 of 5 under -m and 5 of 5 under -j. On arm64 see
+  relay t2c2 below.
 - Ubuntu 24.04 arm64 (kernel 6.8.0-155) and NetBSD 11.0_RC2 arm64, 2026-12-21, relayed twice, guests built on
   linux-x64. report-t2c1-Linux.txt and report-t2c1-NetBSD.txt (this patch and sigmask.c as committed in df706326,
   14 cases) and report-t2c1b-Linux.txt and report-t2c1b-NetBSD.txt (as committed in 06cbf091, 16 cases; cksums
@@ -62,6 +64,10 @@ Evidence:
   quarter-JIT pair); NetBSD 25, 21 pass, 0 fail, 4 skip (the same pair, 0001's frame warning, 0003's
   max_map_count). futexbs, 20 runs each: 0 of 20 failed for 0001-0019 and 0001-0020 under -m and -j on both hosts
   in both relays (0019's wake flake is linux-x64 only so far).
+- The same two VMs, relay t2c2 (report-t2c2-Linux.txt, report-t2c2-NetBSD.txt), 2026-12-21, after the held reorder:
+  sigmask.c cksum 324018181 8750 (as in a10c91e4), guest built on linux-x64; Blink 0001-0020 with 0019 as amended in
+  b3aacb41 (build rc 0, 20 applying): 16 ok and "sigmask: all ok", rc 0, 5 of 5 runs under -m and 5 of 5 under -j on
+  each host; blink-build.test.cjs Ubuntu 25 tests, 23 pass, 0 fail, 2 skip; NetBSD 25, 21 pass, 0 fail, 4 skip.
 
 diff --git a/blink/syscall.c b/blink/syscall.c
 index e3c4988..0df9557 100644

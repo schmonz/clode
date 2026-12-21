@@ -70,6 +70,14 @@ Evidence:
   blink-build.test.cjs with 0001-0020: 25 tests, 23 pass, 0 fail, 2 skip (no BLINK_BUILT_QUARTER). node under `blink
   -m`: clode-launcher 3 of 3 rc 0 with 0 "unsupported futex" lines, console.log 3 of 3 rc 0. sigmask.c 5 of 5 under
   -m and -j. baude-soak.online.test.cjs, BAUDE_SOAK_N=20: "N=20 ok=20 crash=0 hang=0 wrong=0".
+- Ubuntu 24.04 arm64 (kernel 6.8.0-155) and NetBSD 11.0_RC2 arm64, relay t2c2 (report-t2c2-Linux.txt,
+  report-t2c2-NetBSD.txt), 2026-12-21, guests built on linux-x64 from b3aacb41 (futexbs.c cksum 472379686 10314).
+  Builds rc 0, 20 applying (warnings: Ubuntu 2, NetBSD 0). 0001-0020 with 0019 as first written, -m and -j, both
+  hosts: rc 1, 8 ok, "wake-other-bit: FAIL WAKE_BITSET 0x1 woke 1, want 0 (the waiter is on 0x2)"; going on after
+  each failure, also eintr-absolute and eintr-relative "rc=-1 errno=110 Connection timed out after N ms, want -1
+  EINTR" (N 5003-5026), the other 9 ok. With this 0019: 12 ok, "futexbs: all ok", rc 0; 0 of 20 runs failed under
+  -m and 0 of 20 under -j on each host. blink-build.test.cjs: Ubuntu 25 tests, 23 pass, 0 fail, 2 skip; NetBSD 25,
+  21 pass, 0 fail, 4 skip.
 diff --git a/blink/bus.h b/blink/bus.h
 index b0c4e73..4ae3b65 100644
 --- a/blink/bus.h
