@@ -7,7 +7,8 @@
 // movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
 // 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
 // have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
-// the lock that retires blocks (patch 0015), and its build log must show what patch 0001 lets through. The tests of a
+// the lock that retires blocks (patch 0015), give the guest epoll and eventfd2 on a host without epoll (patches 0016,
+// 0017), and its build log must show what patch 0001 lets through. The tests of a
 // quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter).
 // Runs on Linux x64 and arm64 and NetBSD arm64 hosts alike (Blink is built for the host; the x86-64 guests are built with the cross
 // compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
@@ -347,6 +348,31 @@ test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     // the guest exits 1 for the "read 0" line alone
     assert.strictEqual(r.status, netbsd ? 1 : 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patches 0016 and 0017: the guest's epoll and eventfd2. On Linux Blink passes epoll through to the host's; NetBSD has
+// no epoll, so Blink had no epoll_* or eventfd2 there (both gated on HAVE_EPOLL_PWAIT1), the guest got ENOSYS, and
+// Claude Code under baude died with "failed to create the event loop: errno 38". 0016 emulates epoll over kqueue,
+// 0017 serves eventfd2 from the host's own eventfd. epoll.c's cases are Linux's answers: MEASURED 2026-12-21 natively
+// on linux-x64 (gcc -static, kernel 5.15), every case ok. Run with the JIT (-m) and without (-j).
+// MEASURED 2026-12-21: on Linux (x64, and arm64 relayed) Blink 0001-0015+0018 stops at "signal: FAIL the SIGALRM held
+// by the pwait mask ran 0 times afterwards, want 1" (0016 also fixes that pop, on every host). On NetBSD 11 arm64
+// (relayed, report-t4-r1) it fails at once, "FAIL epoll_create1 (errno 38 ...)"; with 0016 alone, at "eventfd: FAIL
+// eventfd (errno 38 ...)"; with both, every case ok, under -m and -j.
+test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 without a host epoll)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'epoll');
+  if (!bin) return;
+  const want = ['pipe-in', 'socket-out', 'rdhup-hup', 'mod-in-to-out', 'del', 'errnos', 'oneshot', 'edge-triggered',
+    'timeouts', 'fd-reuse', 'signal', 'maxevents', 'fork', 'pipe-reader-gone', 'socket-error', 'exclusive-mod',
+    'dev-null', 'eventfd'].map((w) => `${w}: ok\n`).join('') + 'epoll: all ok\n';
+  for (const args of [['-m', bin], ['-j', bin]]) {
+    const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });
 

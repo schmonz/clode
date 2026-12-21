@@ -1,0 +1,887 @@
+blink patch 0016: on a host with kqueue and no epoll (NetBSD), the guest's epoll is emulated over kqueue
+
+Bug: Blink's epoll_create, epoll_create1, epoll_ctl, epoll_wait, epoll_pwait and epoll_pwait2 pass through to the
+host's epoll, and their syscall rows exist only where configure finds epoll_pwait() (HAVE_EPOLL_PWAIT1). NetBSD has no
+epoll, so the guest gets ENOSYS, and Claude Code 2.1.353 (Bun) under baude dies at startup with "panic: failed to
+create the event loop: errno 38" (spike, report-final: "missing syscall 0x123 epoll_create1"). Separately, on every
+host, epoll_pwait() with a sigmask lost the signals that mask held: the pop restored m->sigmask but never raised
+m->attention, so a signal enqueued while masked waited for some later sigprocmask() instead of being delivered on the
+way out, as Linux does (measured below on linux-x64).
+
+Fix:
+- configure probes kqueue() (tool/config/kqueue.c, HAVE_KQUEUE). With kqueue and without epoll, epoll_kq.h defines
+  HAVE_EPOLL_KQUEUE, and syscall.c's epoll rows call the new blink/epoll_kq.c. On Linux HAVE_KQUEUE is not set, so
+  the epoll code there is the passthrough as before (plus the sigmask fix, below).
+- A guest epoll fd is a host kqueue fd, added to Blink's fd table like the old epoll fd, so close(), poll() and
+  CLOEXEC work on it. Beside it Blink keeps the interest list (fd, events, data, fd type, one-shot state).
+- EPOLLIN is an EVFILT_READ knote and EPOLLOUT an EVFILT_WRITE one; EPOLLET adds EV_CLEAR, EPOLLONESHOT adds
+  EV_DISPATCH. An fd registered for neither input nor output still gets an EV_CLEAR read knote, because Linux reports
+  EPOLLHUP and EPOLLERR unasked. The kevents of one fd merge into one epoll event, with the guest's data verbatim.
+- EV_EOF is mapped by fd type (fstat at ADD), to what Linux's poll reports: pipe read side, writer gone: EPOLLHUP,
+  plus EPOLLIN while bytes are left; pipe write side, reader gone: EPOLLOUT|EPOLLERR; socket read side shut:
+  EPOLLIN|EPOLLRDHUP, plus EPOLLHUP only if the send side is shut too, which a second kqueue of the epoll's own probes
+  (a zero-timeout EV_ONESHOT knote, so the epoll's pending knotes are not consumed); a socket error adds EPOLLERR.
+- errno as Linux: EBADF (epfd or fd not open), EPERM (a regular file, a directory, /dev/null), EINVAL (epfd not an
+  epoll fd, fd == epfd, a bad op, EPOLLEXCLUSIVE with MOD, maxevents <= 0 or above INT_MAX / 12), EEXIST, ENOENT.
+  Each is a fixture case, except maxevents above INT_MAX / 12, measured natively only (Evidence).
+- The wait: kevent() has no sigmask argument, so the wait is cut into kPollingMs (50 ms) slices with CheckInterrupt()
+  before each, the pattern of Blink's Poll(). A host signal interrupts kevent() with EINTR; one that lands between the
+  check and the kevent() is seen at the next slice, not lost. epoll_pwait's guest mask is pushed for the wait, as in
+  the Linux version, so a signal it masks does not end the wait.
+- Closing: Blink's CloseFd() (close, close_range, exec's CLOEXEC sweep) and dup2()/dup3() onto an open fd call
+  EpollKqForget() before the host call. It drops the fd from every interest list, and drops the epoll if the fd is
+  one, so a new file at a reused fd number never inherits the old registration or data. A knote that turns up with no
+  interest entry is deleted, so it cannot make every wait return at once.
+- fork: Fork() takes the epoll lock with its other leaf locks. NetBSD does not copy a kqueue into a fork's child
+  (measured below), so in the child each epoll gets a new kqueue at the same fd number with the same registrations
+  (a disarmed one-shot fd stays disarmed). A host that does copy it keeps the shared one, as Linux shares the epoll.
+- Blink's own probe kqueue is moved to kMinBlinkFd and up with F_DUPFD_CLOEXEC, like 0018's pipe. The guest's kqueue
+  stays at the number kqueue() gave it: it is the guest's fd.
+
+Approximations (Linux semantics that are not exact here):
+- A registration ends at the first close() of its fd number. Linux keeps it until the open file's last fd closes
+  (measured natively, Evidence: after dup() and close() of the registered fd, epoll_wait still gives 1 event with
+  its data); not here. A dup() of an epoll fd is a kqueue fd that is not
+  in the table, so epoll_ctl() and epoll_wait() on the dup give EINVAL.
+- Both knotes of an fd are counted against maxevents before they merge, so one fd can take two of the slots, and its
+  input and output can arrive in successive waits. A level-triggered fd never starves: kqueue requeues it at the tail.
+- An fd registered without EPOLLIN gets its hangup once per change, not on every wait. A socket registered for
+  EPOLLOUT|EPOLLRDHUP without EPOLLIN gets no read knote, so a peer's half-close (EPOLLRDHUP alone) is not reported.
+- The wait finds its epoll by fd number at each 50 ms slice: if another thread closes the epoll fd and a new epoll
+  takes the number, the waiter goes on with the new one (Linux keeps the old). An idle wait with timeout -1 wakes 20
+  times a second (idle CPU UNVERIFIED), each time allocating maxevents kevents.
+- After a fork on NetBSD the child's epoll is a copy, not the parent's shared epoll: an epoll_ctl() in one is not
+  seen by the other. The copy's CLOEXEC is the epoll_create1() flag, not a later fcntl(F_SETFD).
+- EPOLLPRI is not emulated; EPOLLEXCLUSIVE and EPOLLWAKEUP are accepted on ADD and ignored. /dev/null is refused
+  with EPERM, as Linux does (fixture case); any other character device is accepted. Which other devices Linux refuses,
+  and what NetBSD's kqueue reports for them, is UNVERIFIED.
+- Registering the write end of a pipe whose reader is already gone: UNVERIFIED on NetBSD (its pipe kqfilter may
+  refuse it); the fixture registers first and closes the reader after, which is measured.
+- The probe kqueue is created in the guest's fd range and then moved: a guest dup2() onto that number by another
+  thread in that window would be lost (the same window as 0018's pipe).
+- Other kqueue hosts without epoll (macOS, FreeBSD, OpenBSD) compile this emulation too; only NetBSD 11 is measured.
+- A race of the guest's own making: a thread that epoll_ctl(ADD)s an fd while another closes it can leave a
+  registration behind (Forget runs before the host close).
+
+Sigmask fix, every host: after the pop, if a signal is now deliverable, m->attention is set, so Blink delivers it at
+the next instruction. Only the epoll path is changed; ppoll(), pselect6() and rt_sigsuspend() pop the same way and are
+left alone (UNVERIFIED whether they lose signals the same way).
+
+Repro: test/blink-build.test.cjs "patches 0016, 0017: the epoll fixture passes" (test/fixtures/blink/epoll.c: pipe
+EPOLLIN with data, socket EPOLLOUT, RDHUP/HUP, MOD, DEL, the errnos, ONESHOT, ET, timeouts 0/50 ms and epoll_pwait2,
+an fd closed and its number reused, a dup2() onto a registered number, SIGALRM during a wait and under a pwait mask, 8 ready fds with maxevents 3, an
+epoll fd across fork, a pipe whose reader has gone (EPOLLOUT|EPOLLERR), a refused TCP connect
+(EPOLLOUT|EPOLLERR|EPOLLHUP), MOD with EPOLLEXCLUSIVE (EINVAL), /dev/null (EPERM), eventfd through epoll).
+  sh scripts/build-blink.sh OUT && OUT/blink -m epoll-static && OUT/blink -j epoll-static
+
+Evidence:
+- linux-x64 (linux-run.sh, kernel 5.15.112), 2026-12-21: epoll.c natively (gcc -static -O1): every case ok and
+  "epoll: all ok", 3 runs, with the 5 cases added in review (pipe-reader-gone, socket-error, exclusive-mod, dev-null,
+  the dup2 half of fd-reuse). A scratch program, natively:
+    dup then close the registered fd: epoll_wait=1 data=7
+    after the last fd closes: epoll_wait=0
+    maxevents INT_MAX/12+1: rc=-1 errno=22
+    maxevents INT_MAX/12: rc=0 errno=0
+  Under Blink 0001-0015+0018 (host epoll passthrough), -m: ok down to fd-reuse, then
+    signal: FAIL the SIGALRM held by the pwait mask ran 0 times afterwards, want 1
+  (the sigmask bug above). With 0001-0018: "epoll: all ok", rc 0, 5 runs each under -m and -j; blink-build.test.cjs
+  23 tests, 21 pass, 0 fail, 2 skip; the same 2 build warnings as without 0016.
+- Ubuntu 24.04 arm64, 2026-12-21 (relayed, report-t4-r1): the same "signal: FAIL ..." line with 0001-0015+0018, rc 1,
+  under -m and -j; with 0001-0018 "epoll: all ok", rc 0, both. blink-build + baude-unpack + baude-guest: 57 tests,
+  54 pass, 0 fail, 3 skip (root x2, and busybox under CLODE_OFFLINE=1).
+- NetBSD 11.0_RC2 arm64 on an Apple M1, 2026-12-21 (relayed, report-t4-r1), JIT on:
+  - configure finds kqueue; the builds add no warning (make.log: 0).
+  - 0001-0015+0018, -m and -j: "FAIL epoll_create1 (errno 38 Function not implemented)", rc 1. (This epoll.c
+    printed "(null)" as that case's name; the fixture now sets the name before the case runs. The runs below
+    predate that fixture-only fix.)
+  - 0001-0016+0018: pipe-in .. fork ok (13 cases), then "eventfd: FAIL eventfd (errno 38 Function not implemented)",
+    rc 1, under -m and -j: epoll works, eventfd2 is 0017's.
+  - 0001-0018: all 14 cases ok and "epoll: all ok", rc 0, under -m and -j, and again 5 times each.
+  - kqueue across fork, natively (kqfork.c: kq = kqueue(); fork(); the child, with stdout unbuffered by
+    setvbuf(stdout, 0, _IONBF, 0), prints fcntl(kq, F_GETFD)):
+      child: kq=3 fcntl(F_GETFD)=-1 errno=9
+      parent: kq=3 fcntl(F_GETFD)=0
+    so the child has no kqueue at that number (EBADF), and the fixture's "fork" case passes through the re-creation.
+  - Claude Code 2.1.353 (linux-x64-musl, sha256 checked against the release manifest, blobulated, payload def729b7...)
+    as `baude -p hello` with a fresh HOME and XDG_CACHE_HOME, 3 runs: rc 1, "Not logged in · Please run /login", in
+    12.1, 11.2 and 11.2 s. Before 0016 and 0017 it died in about 3 s with "panic: failed to create the event loop:
+    errno 38". No core files. Each run's blink.log ends in repeated "unsupported futex op 0x9" (FUTEX_WAIT_BITSET),
+    not part of this patch.
+- The cases added in review (pipe-reader-gone, socket-error, exclusive-mod, dev-null, the dup2 half of fd-reuse),
+  2026-12-21 (relayed, report-t4b), Blink 0001-0018:
+  - Ubuntu 24.04 arm64: all 18 cases ok and "epoll: all ok" under -m and -j; the epoll and eventfd2 tests pass.
+  - NetBSD 11.0_RC2 arm64: all 18 cases ok and "epoll: all ok", rc 0, 3 runs each under -m and -j, so NetBSD gives
+    Linux's answers for these too. blink-build + baude-unpack + baude-guest + baude-soak: 64 tests, 58 pass, 0 fail,
+    6 skip. The fixture with the case-name fix under 0001-0015+0018: "pipe-in: FAIL epoll_create1 (errno 38 Function
+    not implemented)", rc 1.
+
+diff --git a/blink/close.c b/blink/close.c
+index 93f91bb..8952d93 100644
+--- a/blink/close.c
++++ b/blink/close.c
+@@ -24,6 +24,7 @@
+ #include "atomic.h"
+ #include "debug.h"
+ #include "dll.h"
++#include "epoll_kq.h"
+ #include "errno.h"
+ #include "fds.h"
+ #include "log.h"
+@@ -35,6 +36,7 @@
+ static int CloseFd(struct Fd *fd) {
+   int rc;
+   unassert(fd->cb);
++  EpollKqForget(fd->fildes);  // patch 0016: before the number can be reused
+   if (fd->dirstream) {
+     rc = VfsClosedir(fd->dirstream);
+   } else {
+diff --git a/blink/epoll_kq.c b/blink/epoll_kq.c
+new file mode 100644
+index 0000000..e4fc8b4
+--- /dev/null
++++ b/blink/epoll_kq.c
+@@ -0,0 +1,382 @@
++// epoll_kq.c: the guest's epoll on a host with kqueue and no epoll (local patch 0016, NetBSD).
++//
++// Each guest epoll fd is a host kqueue fd, so the guest can close(), poll() and nest it like an epoll fd. Beside it
++// Blink keeps the guest's interest list (fd, events, data), because the guest's 64-bit data, EPOLLONESHOT's disarmed
++// state and the fd's type do not fit a knote. A guest fd's EPOLLIN is an EVFILT_READ knote, EPOLLOUT an EVFILT_WRITE
++// one; EPOLLET adds EV_CLEAR and EPOLLONESHOT EV_DISPATCH. The two knotes of one fd are merged into one epoll event.
++// Not emulated: EPOLLPRI, EPOLLEXCLUSIVE (accepted on ADD, ignored), EPOLLWAKEUP (ignored).
++#include "epoll_kq.h"
++
++#ifdef HAVE_EPOLL_KQUEUE
++#include <errno.h>
++#include <fcntl.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/event.h>
++#include <sys/stat.h>
++#include <sys/time.h>
++#include <sys/types.h>
++#include <unistd.h>
++
++#include "assert.h"
++#include "errno.h"
++#include "linux.h"
++#include "thread.h"
++#include "tunables.h"
++
++#define kRead  1  // EpollKqItem::filters: an EVFILT_READ knote is registered
++#define kWrite 2  // and an EVFILT_WRITE one
++
++#define IN_  (EPOLLIN_LINUX | EPOLLRDNORM_LINUX)
++#define OUT_ (EPOLLOUT_LINUX | EPOLLWRNORM_LINUX)
++
++enum { kOther, kPipe, kSocket };
++
++struct EpollKqItem {
++  int fd;
++  u8 type;        // kPipe (S_ISFIFO), kSocket or kOther, which decide what EV_EOF means
++  u8 filters;     // kRead | kWrite: the knotes registered
++  bool disarmed;  // EPOLLONESHOT, and reported since the last ADD or MOD
++  u32 events;     // the guest's EPOLL*_LINUX bits
++  u64 data;
++};
++
++struct EpollKq {
++  int kq;
++  int probe;  // a second kqueue for ProbeEof(), made on first use, in Blink's fd range; or -1
++  bool cloexec;
++  int n, cap;
++  struct EpollKqItem *items;
++  struct EpollKq *next;
++};
++
++static pthread_mutex_t_ g_epollkq_lock = PTHREAD_MUTEX_INITIALIZER_;
++static struct EpollKq *g_epollkq;
++
++void LockEpollKq(void) {
++  LOCK(&g_epollkq_lock);
++}
++
++void UnlockEpollKq(void) {
++  UNLOCK(&g_epollkq_lock);
++}
++
++static struct EpollKq *FindEpoll(int kq) {
++  struct EpollKq *e;
++  for (e = g_epollkq; e; e = e->next) {
++    if (e->kq == kq) return e;
++  }
++  return 0;
++}
++
++static int FindItem(struct EpollKq *e, int fd) {
++  int i;
++  for (i = 0; i < e->n; ++i) {
++    if (e->items[i].fd == fd) return i;
++  }
++  return -1;
++}
++
++static int Change(int kq, int fd, int filter, int flags) {
++  struct kevent ch;
++  EV_SET(&ch, fd, filter, flags, 0, 0, 0);
++  return kevent(kq, &ch, 1, 0, 0, 0);
++}
++
++static void Disarm(struct EpollKq *e, struct EpollKqItem *it) {
++  if (it->filters & kRead) Change(e->kq, it->fd, EVFILT_READ, EV_DELETE);
++  if (it->filters & kWrite) Change(e->kq, it->fd, EVFILT_WRITE, EV_DELETE);
++  it->filters = 0;
++}
++
++// Registers the knotes for it->events. A read knote is also made when the guest asked for neither input nor output,
++// since Linux reports a hangup unasked; when the guest did not ask for input it is EV_CLEAR, so unread input wakes
++// the wait once, not on every call (the input itself is not reported).
++static int Arm(struct EpollKq *e, struct EpollKqItem *it) {
++  int err, flags = EV_ADD | EV_ENABLE;
++  bool rd = it->events & IN_, wr = it->events & OUT_;
++  it->filters = 0;
++  it->disarmed = false;
++  if (it->events & EPOLLET_LINUX) flags |= EV_CLEAR;
++  if (it->events & EPOLLONESHOT_LINUX) flags |= EV_DISPATCH;
++  if (rd || !wr) {
++    if (Change(e->kq, it->fd, EVFILT_READ, rd ? flags : flags | EV_CLEAR) != -1) {
++      it->filters |= kRead;
++    } else if (rd) {
++      return -1;
++    }
++  }
++  if (wr) {
++    if (Change(e->kq, it->fd, EVFILT_WRITE, flags) == -1) {
++      err = errno;
++      Disarm(e, it);
++      errno = err;
++      return -1;
++    }
++    it->filters |= kWrite;
++  }
++  return 0;
++}
++
++static void RemoveItem(struct EpollKq *e, int i) {
++  Disarm(e, e->items + i);
++  e->items[i] = e->items[--e->n];
++}
++
++static void FreeEpoll(struct EpollKq *e) {
++  if (e->probe != -1) close(e->probe);
++  free(e->items);
++  free(e);
++}
++
++// Unlinks and frees the entry for kq, if any. The caller closes kq.
++static void DropEpoll(int kq) {
++  struct EpollKq *e, **pe;
++  for (pe = &g_epollkq; (e = *pe); pe = &e->next) {
++    if (e->kq == kq) {
++      *pe = e->next;
++      FreeEpoll(e);
++      return;
++    }
++  }
++}
++
++int EpollKqCreate(bool cloexec) {
++  int kq;
++  struct EpollKq *e;
++  if (!(e = (struct EpollKq *)calloc(1, sizeof(*e)))) return -1;
++  if ((kq = kqueue()) == -1) {
++    free(e);
++    return -1;
++  }
++  if (cloexec) unassert(!fcntl(kq, F_SETFD, FD_CLOEXEC));
++  e->kq = kq;
++  e->probe = -1;
++  e->cloexec = cloexec;
++  LOCK(&g_epollkq_lock);
++  DropEpoll(kq);  // a stale entry for this number, were one left
++  e->next = g_epollkq;
++  g_epollkq = e;
++  UNLOCK(&g_epollkq_lock);
++  return kq;
++}
++
++static int Grow(struct EpollKq *e) {
++  int cap = e->cap ? e->cap * 2 : 8;
++  struct EpollKqItem *items;
++  if (!(items = (struct EpollKqItem *)realloc(e->items, cap * sizeof(*items)))) return enomem();
++  e->items = items;
++  e->cap = cap;
++  return 0;
++}
++
++// Linux has no poll for /dev/null, so epoll_ctl() refuses it. Other character devices are let through.
++static bool IsDevNull(const struct stat *st) {
++  struct stat null;
++  return S_ISCHR(st->st_mode) && !stat("/dev/null", &null) && S_ISCHR(null.st_mode) && st->st_rdev == null.st_rdev;
++}
++
++int EpollKqCtl(int epfd, int op, int fd, u32 events, u64 data) {
++  int i, rc;
++  struct stat st;
++  struct EpollKq *e;
++  struct EpollKqItem *it;
++  // Linux's order: EPERM for a fd that cannot be polled (a regular file, a directory, /dev/null), then EINVAL.
++  if (fstat(fd, &st) == -1) return -1;
++  if (S_ISREG(st.st_mode) || S_ISDIR(st.st_mode) || IsDevNull(&st)) return eperm();
++  LOCK(&g_epollkq_lock);
++  e = fd == epfd ? 0 : FindEpoll(epfd);
++  i = e ? FindItem(e, fd) : -1;
++  if (!e || (op == EPOLL_CTL_MOD_LINUX && (events & EPOLLEXCLUSIVE_LINUX))) {
++    rc = einval();
++  } else if (op == EPOLL_CTL_ADD_LINUX) {
++    if (i != -1) {
++      rc = eexist();
++    } else if (e->n == e->cap && Grow(e) == -1) {
++      rc = -1;
++    } else {
++      it = e->items + e->n;
++      memset(it, 0, sizeof(*it));
++      it->fd = fd;
++      it->type = S_ISFIFO(st.st_mode) ? kPipe : S_ISSOCK(st.st_mode) ? kSocket : kOther;
++      it->events = events;
++      it->data = data;
++      if (!(rc = Arm(e, it))) ++e->n;
++    }
++  } else if (op == EPOLL_CTL_MOD_LINUX) {
++    if (i == -1) {
++      rc = enoent();
++    } else {
++      it = e->items + i;
++      Disarm(e, it);
++      it->events = events;
++      it->data = data;
++      rc = Arm(e, it);
++    }
++  } else if (op == EPOLL_CTL_DEL_LINUX) {
++    if (i == -1) {
++      rc = enoent();
++    } else {
++      RemoveItem(e, i);
++      rc = 0;
++    }
++  } else {
++    rc = einval();
++  }
++  UNLOCK(&g_epollkq_lock);
++  return rc;
++}
++
++// Whether `filter` on fd reports EV_EOF right now, asked of a kqueue of its own so the epoll's pending knotes are not
++// consumed. A socket's EV_EOF on one side says nothing of the other, and Linux's EPOLLHUP wants both shut.
++static bool ProbeEof(struct EpollKq *e, int fd, int filter) {
++  int k, n;
++  struct kevent ch, ev;
++  struct timespec zero = {0, 0};
++  if (e->probe == -1) {
++    if ((k = kqueue()) == -1) return false;
++    e->probe = fcntl(k, F_DUPFD_CLOEXEC, kMinBlinkFd);
++    close(k);
++    if (e->probe == -1) return false;
++  }
++  EV_SET(&ch, fd, filter, EV_ADD | EV_ONESHOT, 0, 0, 0);
++  n = kevent(e->probe, &ch, 1, &ev, 1, &zero);
++  if (n != 1) Change(e->probe, fd, filter, EV_DELETE);
++  return n == 1 && !(ev.flags & EV_ERROR) && (ev.flags & EV_EOF);
++}
++
++// The Linux epoll bits for one kevent, as Linux's poll reports them for the fd's type:
++//   pipe, read side, writer gone: EPOLLHUP, and EPOLLIN while bytes are left
++//   pipe, write side, reader gone: EPOLLOUT|EPOLLERR
++//   socket, read side shut: EPOLLIN|EPOLLRDHUP, and EPOLLHUP if the send side is shut too
++//   socket, send side shut: EPOLLOUT, and EPOLLHUP if the read side is shut too; EPOLLERR with a socket error
++//   anything else at EOF (a tty hangup): EPOLLHUP
++static u32 Translate(struct EpollKq *e, struct EpollKqItem *it, const struct kevent *kv) {
++  u32 r;
++  if (kv->flags & EV_ERROR) return EPOLLERR_LINUX;
++  if (kv->filter == EVFILT_READ) {
++    if (!(kv->flags & EV_EOF)) return IN_;
++    if (it->type == kSocket) {
++      r = IN_ | EPOLLRDHUP_LINUX;
++      if (kv->fflags) r |= EPOLLERR_LINUX;
++      if (ProbeEof(e, it->fd, EVFILT_WRITE)) r |= EPOLLHUP_LINUX;
++    } else {
++      r = EPOLLHUP_LINUX;
++      if (kv->data > 0) r |= IN_;
++    }
++  } else if (kv->filter == EVFILT_WRITE) {
++    if (!(kv->flags & EV_EOF)) return OUT_;
++    if (it->type == kPipe) {
++      r = OUT_ | EPOLLERR_LINUX;
++    } else if (it->type == kSocket) {
++      r = OUT_;
++      if (kv->fflags) r |= EPOLLERR_LINUX;
++      if (ProbeEof(e, it->fd, EVFILT_READ)) r |= EPOLLHUP_LINUX | IN_ | EPOLLRDHUP_LINUX;
++    } else {
++      r = OUT_ | EPOLLHUP_LINUX;
++    }
++  } else {
++    r = 0;
++  }
++  return r;
++}
++
++int EpollKqWait(int epfd, struct EpollKqEvent *out, int maxevents, struct timespec wait) {
++  u32 bits;
++  int i, j, k, n, m;
++  struct EpollKq *e;
++  struct kevent *kev;
++  struct EpollKqItem *it;
++  if (!(kev = (struct kevent *)malloc(maxevents * sizeof(*kev)))) return -1;
++  LOCK(&g_epollkq_lock);
++  e = FindEpoll(epfd);
++  UNLOCK(&g_epollkq_lock);
++  if (!e) {
++    free(kev);
++    return einval();
++  }
++  if ((n = kevent(epfd, 0, 0, kev, maxevents, &wait)) == -1) {
++    free(kev);
++    return -1;
++  }
++  m = 0;
++  LOCK(&g_epollkq_lock);
++  if ((e = FindEpoll(epfd))) {  // else another thread closed it during the wait
++    for (i = 0; i < n; ++i) {
++      if ((k = FindItem(e, (int)kev[i].ident)) == -1) {
++        // a knote with no interest entry left (the guest's fd went away some way Blink did not see): drop it,
++        // or a level-triggered one would make every wait return at once with nothing to report
++        if (!(kev[i].flags & EV_ERROR)) Change(epfd, (int)kev[i].ident, kev[i].filter, EV_DELETE);
++        continue;
++      }
++      it = e->items + k;
++      if (it->disarmed) continue;
++      if (!(bits = Translate(e, it, kev + i) & (it->events | EPOLLERR_LINUX | EPOLLHUP_LINUX))) continue;
++      for (j = 0; j < m; ++j) {
++        if (out[j].fd == it->fd) break;
++      }
++      if (j == m) {
++        out[m].fd = it->fd;
++        out[m].events = 0;
++        out[m].data = it->data;
++        ++m;
++      }
++      out[j].events |= bits;
++    }
++    for (j = 0; j < m; ++j) {  // after the loop, so both knotes of a one-shot fd make its one event
++      if ((k = FindItem(e, out[j].fd)) != -1 && (e->items[k].events & EPOLLONESHOT_LINUX)) {
++        e->items[k].disarmed = true;
++      }
++    }
++  }
++  UNLOCK(&g_epollkq_lock);
++  free(kev);
++  return m;
++}
++
++// Before Blink closes fd, or dup2()s over it: drop it from every interest list, and if it is an epoll, drop that.
++// Linux keeps a registration until the last fd of its open file is closed; here the first close() ends it.
++void EpollKqForget(int fd) {
++  int i;
++  struct EpollKq *e;
++  LOCK(&g_epollkq_lock);
++  DropEpoll(fd);
++  for (e = g_epollkq; e; e = e->next) {
++    if ((i = FindItem(e, fd)) != -1) RemoveItem(e, i);
++  }
++  UNLOCK(&g_epollkq_lock);
++}
++
++// In the child of a fork. Linux's child shares its parent's epoll. If the host gave the child no copy of a kqueue,
++// make one at the same fd number, with the same registrations; a disarmed one-shot fd stays disarmed.
++void EpollKqAfterFork(void) {
++  int k, i;
++  struct EpollKq *e;
++  LOCK(&g_epollkq_lock);
++  for (e = g_epollkq; e; e = e->next) {
++    if (e->probe != -1) {  // never shared with the parent: it is made again on first use
++      close(e->probe);
++      e->probe = -1;
++    }
++    if (fcntl(e->kq, F_GETFD) != -1) continue;
++    if ((k = kqueue()) == -1) continue;
++    if (k != e->kq) {
++      if (dup2(k, e->kq) == -1) {
++        close(k);
++        continue;
++      }
++      close(k);
++    }
++    if (e->cloexec) fcntl(e->kq, F_SETFD, FD_CLOEXEC);
++    for (i = 0; i < e->n; ++i) {
++      if (e->items[i].disarmed) {
++        e->items[i].filters = 0;
++      } else {
++        Arm(e, e->items + i);
++      }
++    }
++  }
++  UNLOCK(&g_epollkq_lock);
++}
++
++#endif /* HAVE_EPOLL_KQUEUE */
+diff --git a/blink/epoll_kq.h b/blink/epoll_kq.h
+new file mode 100644
+index 0000000..17a273c
+--- /dev/null
++++ b/blink/epoll_kq.h
+@@ -0,0 +1,32 @@
++#ifndef BLINK_EPOLL_KQ_H_
++#define BLINK_EPOLL_KQ_H_
++#include <stdbool.h>
++#include <time.h>
++
++#include "builtin.h"
++#include "types.h"
++
++// The guest's epoll, emulated over kqueue on hosts that have kqueue and no
++// epoll (local patch 0016). Each guest epoll fd is a host kqueue fd.
++#if defined(HAVE_KQUEUE) && !defined(HAVE_EPOLL_PWAIT1)
++#define HAVE_EPOLL_KQUEUE
++
++struct EpollKqEvent {
++  int fd;
++  u32 events;  // EPOLL*_LINUX bits
++  u64 data;
++};
++
++int EpollKqCreate(bool);
++int EpollKqCtl(int, int, int, u32, u64);
++int EpollKqWait(int, struct EpollKqEvent *, int, struct timespec);
++void EpollKqForget(int);
++void LockEpollKq(void);
++void UnlockEpollKq(void);
++void EpollKqAfterFork(void);
++
++#else
++#define EpollKqForget(fd) (void)(fd)
++#endif
++
++#endif /* BLINK_EPOLL_KQ_H_ */
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 84461a4..65aa2c1 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -80,6 +80,7 @@
+ #include "util.h"
+ #include "vfs.h"
+ #include "xlat.h"
++#include "epoll_kq.h"
+ 
+ #ifdef __linux
+ #include <sys/prctl.h>
+@@ -450,6 +451,9 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     LockHostPages();
+     LockRdrand();
+     LockPte32();
++#ifdef HAVE_EPOLL_KQUEUE
++    LockEpollKq();
++#endif
+   }
+   pid = fork();
+ #ifdef __HAIKU__
+@@ -459,6 +463,9 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     g_machine = m;
+ #endif
+   if (m->threaded) {
++#ifdef HAVE_EPOLL_KQUEUE
++    UnlockEpollKq();
++#endif
+     UnlockPte32();
+     UnlockRdrand();
+     UnlockHostPages();
+@@ -489,6 +496,9 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     m->tid = m->system->pid = newpid;
+     m->system->isfork = true;
+     RemoveOtherThreads(m->system);
++#ifdef HAVE_EPOLL_KQUEUE
++    EpollKqAfterFork();
++#endif
+ #ifdef HAVE_JIT
+     FixJitWriteProtection();
+ #endif
+@@ -1487,6 +1497,20 @@ static int Dup3(struct Machine *m, int fildes, int newfildes, int flags) {
+ }
+ #endif
+ 
++// Patch 0016: a dup2() or dup3() closes newfildes, so drop it from the emulated epolls first, as close() does. Only
++// when fildes is open: else the host call fails and newfildes stays as it was.
++static int ForgetDupTarget(struct Machine *m, int fildes, int newfildes) {
++#ifdef HAVE_EPOLL_KQUEUE
++  bool open;
++  LOCK(&m->system->fds.lock);
++  open = !!GetFd(&m->system->fds, fildes);
++  UNLOCK(&m->system->fds.lock);
++  if (open)
++    EpollKqForget(newfildes);
++#endif
++  return 0;
++}
++
+ static int SysDup2(struct Machine *m, i32 fildes, i32 newfildes) {
+   int rc, oflags;
+   struct Fd *fd;
+@@ -1505,7 +1529,8 @@ static int SysDup2(struct Machine *m, i32 fildes, i32 newfildes) {
+     UNLOCK(&m->system->fds.lock);
+   } else if (newfildes >= GetFileDescriptorLimit(m->system)) {
+     return ebadf();
+-  } else if ((rc = Dup2(m, fildes, newfildes)) != -1) {
++  } else if (!ForgetDupTarget(m, fildes, newfildes) &&
++             (rc = Dup2(m, fildes, newfildes)) != -1) {
+     LOCK(&m->system->fds.lock);
+     if ((fd = GetFd(&m->system->fds, newfildes))) {
+       dll_remove(&m->system->fds.list, &fd->elem);
+@@ -1531,6 +1556,7 @@ static int SysDup3(struct Machine *m, i32 fildes, i32 newfildes, i32 flags) {
+     return einval();
+   if (newfildes >= GetFileDescriptorLimit(m->system))
+     return ebadf();
++  ForgetDupTarget(m, fildes, newfildes);
+ #ifdef HAVE_DUP3
+   if ((rc = Dup3(m, fildes, newfildes, XlatOpenFlags(flags))) != -1) {
+ #else
+@@ -6269,6 +6295,10 @@ static i32 EpollPwait(struct Machine *m, i32 epfd, i64 eventsaddr,
+   if (sigmaskp_guest) {
+     m->sigmask = oldmask_guest;
+     SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
++    // a signal the pushed mask held is delivered now, as Linux does on the way out (patch 0016)
++    if (m->signals & ~m->sigmask) {
++      atomic_store_explicit(&m->attention, true, memory_order_release);
++    }
+   }
+   unassert(!pthread_sigmask(SIG_SETMASK, &oldmask, 0));
+   if (rc != -1) {
+@@ -6282,6 +6312,154 @@ static i32 EpollPwait(struct Machine *m, i32 epfd, i64 eventsaddr,
+   return rc;
+ }
+ 
++#endif /* HAVE_EPOLL_PWAIT1 */
++
++#ifdef HAVE_EPOLL_KQUEUE
++// Patch 0016: epoll over kqueue (epoll_kq.c), for hosts with kqueue and no epoll.
++
++static i32 SysEpollCreate1(struct Machine *m, i32 flags) {
++  bool cloexec = false;
++  int lim, fildes, oflags = 0;
++  if (flags & EPOLL_CLOEXEC_LINUX) {
++    oflags |= O_CLOEXEC;
++    cloexec = true;
++    flags &= ~EPOLL_CLOEXEC_LINUX;
++  }
++  if (flags) {
++    LOGF("unsupported %s flags: %#x", "epoll_create1", flags);
++    return einval();
++  }
++  if (!(lim = GetFileDescriptorLimit(m->system)))
++    return emfile();
++  if ((fildes = EpollKqCreate(cloexec)) != -1) {
++    if (fildes >= lim) {
++      EpollKqForget(fildes);
++      close(fildes);
++      fildes = emfile();
++    } else {
++      LOCK(&m->system->fds.lock);
++      unassert(AddFd(&m->system->fds, fildes, oflags));
++      UNLOCK(&m->system->fds.lock);
++    }
++  }
++  return fildes;
++}
++
++static i32 SysEpollCreate(struct Machine *m, i32 size) {
++  if (size <= 0)
++    return einval();
++  return SysEpollCreate1(m, 0);
++}
++
++static i32 SysEpollCtl(struct Machine *m, i32 epfd, i32 op, i32 fd,
++                       i64 eventaddr) {
++  bool open;
++  u32 events = 0;
++  u64 data = 0;
++  const struct epoll_event_linux *gepe;
++  if (op == EPOLL_CTL_ADD_LINUX || op == EPOLL_CTL_MOD_LINUX) {
++    if (!(gepe = (const struct epoll_event_linux *)SchlepR(m, eventaddr,
++                                                           sizeof(*gepe)))) {
++      return -1;
++    }
++    events = Read32(gepe->events);
++    data = Read64(gepe->data);
++  }
++  LOCK(&m->system->fds.lock);
++  open = GetFd(&m->system->fds, epfd) && GetFd(&m->system->fds, fd);
++  UNLOCK(&m->system->fds.lock);
++  if (!open)
++    return ebadf();
++  return EpollKqCtl(epfd, op, fd, events, data);
++}
++
++// No kevent() takes a signal mask, so the wait is cut into kPollingMs slices with a CheckInterrupt() before each, as
++// Poll() does: a host signal interrupts kevent() with EINTR, and one that lands between the check and the kevent()
++// is seen at the next slice rather than lost.
++static i32 EpollPwait(struct Machine *m, i32 epfd, i64 eventsaddr,
++                      i32 maxevents, struct timespec deadline, i64 sigmaskaddr,
++                      u64 sigsetsize) {
++  i32 i, rc;
++  bool open;
++  u64 oldmask_guest = 0;
++  struct timespec now, wait;
++  struct EpollKqEvent *events;
++  struct epoll_event_linux *gevents;
++  const struct sigset_linux *sigmaskp_guest = 0;
++  // Linux: EINVAL above INT_MAX / sizeof(struct epoll_event)
++  if (maxevents <= 0 ||
++      maxevents > (i32)(INT_MAX / sizeof(struct epoll_event_linux)))
++    return einval();
++  if (sigmaskaddr) {
++    if (sigsetsize != 8)
++      return einval();
++    if (!(sigmaskp_guest = (const struct sigset_linux *)SchlepR(
++              m, sigmaskaddr, sizeof(*sigmaskp_guest)))) {
++      return -1;
++    }
++  }
++  if (!IsValidMemory(m, eventsaddr,
++                     maxevents * sizeof(struct epoll_event_linux),
++                     PROT_WRITE) ||
++      !(events = (struct EpollKqEvent *)AddToFreeList(
++            m, calloc(maxevents, sizeof(struct EpollKqEvent)))) ||
++      !(gevents = (struct epoll_event_linux *)AddToFreeList(
++            m, calloc(maxevents, sizeof(struct epoll_event_linux))))) {
++    return -1;
++  }
++  LOCK(&m->system->fds.lock);
++  open = !!GetFd(&m->system->fds, epfd);
++  UNLOCK(&m->system->fds.lock);
++  if (!open)
++    return ebadf();
++  if (sigmaskp_guest) {
++    oldmask_guest = m->sigmask;
++    m->sigmask = Read64(sigmaskp_guest->sigmask);
++    SIG_LOGF("sigmask push %" PRIx64, m->sigmask);
++  }
++  for (;;) {
++    if (CheckInterrupt(m, false)) {
++      rc = -1;
++      break;
++    }
++    now = GetTime();
++    if (CompareTime(now, deadline) < 0) {
++      wait = SubtractTime(deadline, now);
++    } else {
++      wait = GetZeroTime();
++    }
++    if (CompareTime(wait, FromMilliseconds(kPollingMs)) > 0) {
++      wait = FromMilliseconds(kPollingMs);
++    }
++    rc = EpollKqWait(epfd, events, maxevents, wait);
++    if (rc == -1 && errno == EINTR)
++      continue;  // CheckInterrupt() delivers it, or it is masked and the wait goes on
++    if (rc || CompareTime(GetTime(), deadline) >= 0)
++      break;
++  }
++  if (sigmaskp_guest) {
++    m->sigmask = oldmask_guest;
++    SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
++    // a signal the pushed mask held is delivered now, as Linux does on the way out
++    if (m->signals & ~m->sigmask) {
++      atomic_store_explicit(&m->attention, true, memory_order_release);
++    }
++  }
++  if (rc > 0) {
++    for (i = 0; i < rc; ++i) {
++      Write32(gevents[i].events, events[i].events);
++      Write64(gevents[i].data, events[i].data);
++    }
++    unassert(!CopyToUserWrite(m, eventsaddr, gevents,
++                              rc * sizeof(struct epoll_event_linux)));
++  }
++  return rc;
++}
++
++#endif /* HAVE_EPOLL_KQUEUE */
++
++#if defined(HAVE_EPOLL_PWAIT1) || defined(HAVE_EPOLL_KQUEUE)
++
+ static i32 SysEpollPwait(struct Machine *m, i32 epfd, i64 eventsaddr,
+                          i32 maxevents, i32 timeout, i64 sigmaskaddr,
+                          u64 sigsetsize) {
+@@ -6315,7 +6493,7 @@ static int SysEpollWait(struct Machine *m, i32 epfd, i64 eventsaddr,
+   return SysEpollPwait(m, epfd, eventsaddr, maxevents, timeout, 0, 8);
+ }
+ 
+-#endif /* HAVE_EPOLL_PWAIT1 */
++#endif /* HAVE_EPOLL_PWAIT1 || HAVE_EPOLL_KQUEUE */
+ 
+ void OpSyscall(P) {
+   size_t mark;
+@@ -6563,14 +6741,16 @@ void OpSyscall(P) {
+     SYSCALL(5, 0x148, "pwritev2", SysPwritev2, STRACE_PWRITEV2);
+     SYSCALL(3, 0x1B4, "close_range", SysCloseRange, STRACE_3);
+ #ifdef HAVE_EPOLL_PWAIT1
++    SYSCALL(2, 0x122, "eventfd2", SysEventfd2, STRACE_2);
++#endif /* HAVE_EPOLL_PWAIT1 */
++#if defined(HAVE_EPOLL_PWAIT1) || defined(HAVE_EPOLL_KQUEUE)
+     SYSCALL(1, 0x0D5, "epoll_create", SysEpollCreate, STRACE_1);
+     SYSCALL(1, 0x123, "epoll_create1", SysEpollCreate1, STRACE_1);
+-    SYSCALL(2, 0x122, "eventfd2", SysEventfd2, STRACE_2);
+     SYSCALL(4, 0x0E9, "epoll_ctl", SysEpollCtl, STRACE_4);
+     SYSCALL(4, 0x0E8, "epoll_wait", SysEpollWait, STRACE_4);
+     SYSCALL(6, 0x119, "epoll_pwait", SysEpollPwait, STRACE_6);
+     SYSCALL(6, 0x1B9, "epoll_pwait2", SysEpollPwait2, STRACE_6);
+-#endif /* HAVE_EPOLL_PWAIT1 */
++#endif /* HAVE_EPOLL_PWAIT1 || HAVE_EPOLL_KQUEUE */
+ #endif /* DISABLE_NONPOSIX */
+     case 0x3C:
+       SYS_LOGF("%s(%#" PRIx64 ")", "exit", di);
+diff --git a/config.h.in b/config.h.in
+index 106956c..609b19a 100644
+--- a/config.h.in
++++ b/config.h.in
+@@ -55,6 +55,7 @@
+ // #define HAVE_RTLGENRANDOM
+ // #define HAVE_EPOLL_PWAIT1
+ // #define HAVE_EPOLL_PWAIT2
++// #define HAVE_KQUEUE
+ // #define HAVE_GETDOMAINNAME
+ // #define HAVE_MAP_ANONYMOUS
+ // #define HAVE_CLOCK_SETTIME
+diff --git a/configure b/configure
+index f844d7b..757b90d 100755
+--- a/configure
++++ b/configure
+@@ -679,6 +679,7 @@ if [ -z "${POSIX}" ]; then
+   ( config epoll_pwait1 "checking for epoll_pwait()... " uncomment "#define HAVE_EPOLL_PWAIT1" ) &
+   wait
+   ( config epoll_pwait2 "checking for epoll_pwait2()... " uncomment "#define HAVE_EPOLL_PWAIT2" ) &
++  ( config kqueue "checking for kqueue()... " uncomment "#define HAVE_KQUEUE" ) &
+   ( config map_anonymous "checking for mmap(MAP_ANONYMOUS)... " uncomment "#define HAVE_MAP_ANONYMOUS" ) &
+   ( config sched_getaffinity "checking for sched_getaffinity()... " uncomment "#define HAVE_SCHED_GETAFFINITY" ) &
+   ( config scm_credentials "checking for SCM_CREDENTIALS... " uncomment "#define HAVE_SCM_CREDENTIALS" ) &
+diff --git a/tool/config/kqueue.c b/tool/config/kqueue.c
+new file mode 100644
+index 0000000..bd405ed
+--- /dev/null
++++ b/tool/config/kqueue.c
+@@ -0,0 +1,19 @@
++// checks for kqueue() with the EV_CLEAR and EV_DISPATCH flags (local patch 0016)
++#include <sys/types.h>
++#include <sys/event.h>
++#include <sys/time.h>
++#include <unistd.h>
++
++int main(int argc, char *argv[]) {
++  int kq, p[2];
++  struct kevent ch, ev;
++  struct timespec zero = {0, 0};
++  if ((kq = kqueue()) == -1 || pipe(p))
++    return 1;
++  EV_SET(&ch, p[0], EVFILT_READ, EV_ADD | EV_CLEAR | EV_DISPATCH, 0, 0, 0);
++  if (kevent(kq, &ch, 1, 0, 0, 0))
++    return 2;
++  if (write(p[1], "x", 1) != 1 || kevent(kq, 0, 0, &ev, 1, &zero) != 1)
++    return 3;
++  return 0;
++}
