@@ -338,3 +338,107 @@ test('the JIT is built in: -h offers -j, and configure set the JIT\'s compiler f
   assert.ok(fs.existsSync(log), `${log} is missing: BLINK_BUILT names a build older than make.log`);
   assert.match(fs.readFileSync(log, 'utf8'), / -fno-align-functions /, 'configure did not set JIT_POSSIBLE');
 });
+
+// The JIT's own counters (blink -Z, on stderr): `jit_hooks_installed` counts paths that went live.
+function jitStat(stderr, name) {
+  const m = stderr.match(new RegExp(`^${name}\\s+=\\s+(\\d+)$`, 'm'));
+  return m ? Number(m[1]) : 0;
+}
+
+test('the JIT ran: paths went live, and none with -j (patch 0014)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'minsd');
+  if (!bin) return;
+  const jit = runGuest(c, ['-Z', '-m', bin, 'plain']);
+  assert.strictEqual(jit.status, 0, `exited ${jit.status} (signal ${jit.signal}): ${jit.stdout}${jit.stderr.slice(0, 2000)}`);
+  assert.match(jit.stdout, /^plain: 0 of 200000 wrong$/m);
+  assert.ok(jitStat(jit.stderr, 'jit_hooks_installed') > 0, `no JIT path went live:\n${jit.stderr.slice(0, 2000)}`);
+  const nojit = runGuest(c, ['-Z', '-j', '-m', bin, 'plain']);
+  assert.strictEqual(nojit.status, 0, `-j: exited ${nojit.status}: ${nojit.stderr.slice(0, 2000)}`);
+  assert.strictEqual(jitStat(nojit.stderr, 'jit_hooks_installed'), 0, 'control: -j installs no path');
+});
+
+// MEASURED (spike, NetBSD 11 arm64, 0001-0014): N=2e7 0.24 s with the JIT, 2.38 s on a NOJIT build; 2026-12-20
+// linux-x64 (0001-0015): 0.22 s with the JIT and 7.1 s under -j.
+test('bench is at least 5x faster with the JIT than with -j, with the same sum (patch 0014)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = path.join(path.dirname(c.hello), 'bench-x64-static');
+  guest('bench-static', bin);
+  const timed = (args) => {
+    const t0 = process.hrtime.bigint();
+    const r = spawnSync(path.join(c.out, 'blink'), args, {
+      encoding: 'utf8', timeout: 120000, cwd: path.dirname(c.hello), env: { ...process.env, BLINK_LOG_FILENAME: '/dev/null' },
+    });
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    return { out: r.stdout, ms: Number(process.hrtime.bigint() - t0) / 1e6 };
+  };
+  const jit = timed(['-m', bin, '20000000']);
+  const interp = timed(['-j', '-m', bin, '20000000']);
+  assert.match(jit.out, /^n=20000000 s=\d+\n$/);
+  assert.strictEqual(jit.out, interp.out, 'the JIT and the interpreter disagree');
+  const ratio = interp.ms / jit.ms;
+  t.diagnostic(`bench N=2e7: JIT ${Math.round(jit.ms)} ms, -j ${Math.round(interp.ms)} ms, ${ratio.toFixed(1)}x`);
+  assert.ok(ratio >= 5, `only ${ratio.toFixed(1)}x faster with the JIT (${Math.round(jit.ms)} ms vs ${Math.round(interp.ms)} ms)`);
+});
+
+// A Blink with a quarter-size JIT (patch 0014's BLINK_JIT_MEMORY_SIZE=8126464, the size patch 0010's amplifier used:
+// 31 blocks instead of 124), which retires its blocks about 4 times as often. Built here, or BLINK_BUILT_QUARTER names
+// one (build-blink.sh's OUTDIR, built with BLINK_JIT_MEMORY_SIZE=8126464).
+const QUARTER_JIT = '8126464';
+let quarter = null;
+function quarterWhy() {
+  if (process.env.BLINK_BUILT_QUARTER || !process.env.BLINK_BUILT) return null;
+  return `BLINK_BUILT is set but BLINK_BUILT_QUARTER is not: build one with BLINK_JIT_MEMORY_SIZE=${QUARTER_JIT} sh `
+    + 'scripts/build-blink.sh OUTDIR';
+}
+function setupQuarter() {
+  if (quarter) return quarter;
+  const c = setup();
+  let out = process.env.BLINK_BUILT_QUARTER;
+  if (!out) {
+    out = path.join(path.dirname(c.hello), 'bq');
+    const r = spawnSync('/bin/sh', [SCRIPT, out], {
+      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, BLINK_JIT_MEMORY_SIZE: QUARTER_JIT },
+    });
+    assert.strictEqual(r.status, 0, `build-blink.sh (quarter JIT) exited ${r.status}:\n${r.stdout}\n${r.stderr}`);
+  }
+  quarter = { ...c, out };
+  return quarter;
+}
+
+// Block retirement, which on NetBSD (0014) maps a block afresh each time it is handed out again.
+// Control: jitstage with 1 thread, 1 round and 3072 functions retires no block with the normal JIT and some with the
+// quarter one (MEASURED 2026-12-20 linux-x64: 0 and 104), so the knob took. jitretire (patch 0009's guest) retires
+// blocks under either.
+test('with a quarter-size JIT, which retires blocks all the time, the JIT fixtures still pass (patch 0014)', (t) => {
+  const skip = why() || quarterWhy();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const q = setupQuarter();
+  const stage = buildStatic(t, c, 'jitstage');
+  const minsd = stage && buildStatic(t, c, 'minsd');
+  const addcf = minsd && buildStatic(t, c, 'addcf');
+  const retire = addcf && buildStatic(t, c, 'jitretire');
+  if (!retire) return;
+  const retired = (b, args) => {
+    const r = runGuest(b, ['-Z', '-m', ...args]);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+    return { out: r.stdout, n: jitStat(r.stderr, 'jit_blocks_retired') };
+  };
+  assert.strictEqual(retired(c, [stage, '1', '1', '3072']).n, 0, 'control: the normal JIT retires no block here');
+  assert.ok(retired(q, [stage, '1', '1', '3072']).n > 0, 'control: the quarter JIT retires blocks here');
+  for (const variant of ['plain', 'aftercas', 'addsd']) {
+    assert.match(retired(q, [minsd, variant]).out, new RegExp(`^${variant}: 0 of 200000 wrong$`, 'm'));
+  }
+  const cf = retired(q, [addcf]).out;
+  for (const name of ['loop32', 'add32', 'add32b', 'add16', 'add8', 'adc32']) {
+    assert.match(cf, new RegExp(`^${name}: 0 of 100000 wrong$`, 'm'), cf);
+  }
+  const jr = retired(q, [retire]);
+  assert.strictEqual(jr.out, 'calls=ok spinner=ok\n');
+  assert.ok(jr.n > 0, 'jitretire retired no block');
+});

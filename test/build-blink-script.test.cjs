@@ -239,6 +239,42 @@ test('fails naming GNU make when none is found', { skip: NO_POSIX }, (t) => {
   assert.deepStrictEqual(s.leftovers(), []);
 });
 
+// BLINK_JIT_MEMORY_SIZE (tests only, patch 0014's knob) reaches make as TARGET_ARCH, which Blink's Makefile passes to
+// every compile; without it make gets nothing extra; a value that is not a number fails before anything is fetched.
+test('BLINK_JIT_MEMORY_SIZE reaches the compiles as a define, and only a number is taken', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const a = s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+  s.pin([
+    'blink 0 0000000000000000000000000000000000000000 2026-12-19',
+    `musl-loader alpine first ${a} https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const src = path.join(s.d, 'src');
+  fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src, 'configure'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(s.bin, 'patch'), '#!/bin/sh\ncat >/dev/null\n', { mode: 0o755 });
+  makeStub(s.bin, 'make', 'GNU Make 4.3');
+  const built = path.join(s.d, 'make-built');
+  const build = (size) => spawnSync('/bin/sh', [BUILD, path.join(s.d, 'out')], {
+    encoding: 'utf8', env: { ...s.env, BLINK_SRC: src, ...(size === undefined ? {} : { BLINK_JIT_MEMORY_SIZE: size }) },
+  });
+  let r = build('8126464');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(built, 'utf8'), /^-j\d+ TARGET_ARCH=-DBLINK_JIT_MEMORY_SIZE=8126464 o\/\/blink\/blink\n$/);
+  fs.rmSync(built);
+  r = build(undefined);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(built, 'utf8'), /^-j\d+ o\/\/blink\/blink\n$/);
+  fs.rmSync(built);
+  const asked = s.asked().length;
+  r = build('8M');
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /^build-blink: BLINK_JIT_MEMORY_SIZE must be a number of bytes, not 8M$/m);
+  assert.strictEqual(s.asked().length, asked, 'it fails before fetching anything');
+  assert.ok(!fs.existsSync(built), 'make never ran');
+  assert.deepStrictEqual(s.leftovers(), []);
+});
+
 // Online: the real PIN's later sources, each alone, still give the pinned loader. The first (main/ apk) is the one
 // expected to go away; this proves what replaces it works today.
 test('the real PIN: every fallback musl-loader source yields the pinned loader', { skip: NO_POSIX }, (t) => {

@@ -6,6 +6,8 @@
 # Env: BLINK_SRC  an existing Blink checkout to use instead of fetching (it is copied, never modified;
 #                 if it is a git checkout its HEAD must still equal the pinned commit).
 #      BLINK_PIN  another PIN file (tests).
+#      BLINK_JIT_MEMORY_SIZE  tests only: the JIT's size in bytes (patch 0014). 8126464, a quarter of the default
+#                 32505856, makes Blink retire its JIT blocks about 4 times as often. Never set for a build that ships.
 # The build happens in a temp dir, never in the repo. Every mismatch (commit, apk sha256, a patch that
 # does not apply) is fatal. Patches in blink/patches/*.patch apply in name order, so a new one extends the series.
 set -eu
@@ -26,6 +28,15 @@ pick_gnu_make() {
   return 1
 }
 GMAKE=$(pick_gnu_make) || die "GNU make is needed, and neither make nor gmake is GNU Make"
+
+# Blink's Makefile passes $(TARGET_ARCH) to every compile, and the default MODE leaves it empty.
+MAKEVARS=
+if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then
+  case $BLINK_JIT_MEMORY_SIZE in
+    *[!0-9]*) die "BLINK_JIT_MEMORY_SIZE must be a number of bytes, not $BLINK_JIT_MEMORY_SIZE" ;;
+  esac
+  MAKEVARS="TARGET_ARCH=-DBLINK_JIT_MEMORY_SIZE=$BLINK_JIT_MEMORY_SIZE"
+fi
 
 # PIN lines are "name field field ..."; comment lines start with #.
 BLINK_COMMIT=$(awk '$1=="blink"{print $3}' "$PIN")
@@ -73,7 +84,7 @@ done
 
 # 3. Build.
 JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
-(cd "$SRC" && ./configure >"$WORK/configure.log" 2>&1 && "$GMAKE" -j"$JOBS" o//blink/blink >"$WORK/make.log" 2>&1) \
+(cd "$SRC" && ./configure >"$WORK/configure.log" 2>&1 && "$GMAKE" -j"$JOBS" $MAKEVARS o//blink/blink >"$WORK/make.log" 2>&1) \
   || { tail -n 30 "$WORK/configure.log" "$WORK/make.log" >&2 || true; die "blink build failed"; }
 [ -x "$SRC/o//blink/blink" ] || die "blink build produced no o//blink/blink"
 

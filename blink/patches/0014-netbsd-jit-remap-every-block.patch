@@ -1,0 +1,86 @@
+blink patch 0014: on NetBSD, every JIT block is mapped afresh, so PaX MPROTECT lets its pages be sealed rx
+
+Bug: with patch 0013, Blink's JIT on NetBSD dies at the first page it seals. PrepareJitMemory() (jit.c), for each
+block it hands out, tries mprotect(block, g_jit.prot), where g_jit.prot starts as rwx. PaX MPROTECT refuses that, so
+it clears PROT_EXEC in g_jit.prot and maps the block again, rw, MAP_FIXED; map.c's Mmap() adds
+PROT_MPROTECT(PROT_EXEC | PROT_WRITE | PROT_READ) to it on NetBSD, so that block can be sealed later. But g_jit.prot is
+global: for every later block, mprotect(rw) on g_code (static .bss, never mapped with PROT_MPROTECT) succeeds, and
+CommitJit_()'s mprotect(rx) of a full page then fails EACCES, which is an assertion. Only the first block works.
+
+Fix: on NetBSD, PrepareJitMemory() always clears PROT_EXEC and maps the block afresh, rw, MAP_FIXED (through Mmap(), so
+with PROT_MPROTECT), every time a block is handed out, including a retired block handed out again. It never asks for
+rwx. The rest is Blink's existing path for hosts without rwx memory: FinishJit() stages a finished path, and
+CommitJit_() seals a page rx once it is full of code and then installs the paths staged in it.
+For tests only, jit.h takes the JIT's size from BLINK_JIT_MEMORY_SIZE when it is defined (scripts/build-blink.sh
+passes it when its BLINK_JIT_MEMORY_SIZE is set). 8126464 bytes, a quarter of the 32505856 default, is the amplifier
+patch 0010's evidence used (31 blocks instead of 124, so blocks retire about 4 times as often). Builds that ship never
+set it.
+
+Repro (NetBSD 11 arm64, guests cross-built on Linux, test/build-guests.cjs):
+  OUT/blink -m -C / $PWD/minsd-static plain
+dies with the assertion above without this patch. test/blink-build.test.cjs "patch 0014": paths go live (blink -Z
+counts jit_hooks_installed), bench (test/fixtures/blink/bench.c) is at least 5x faster than under -j with the same
+sum, and with the quarter-size JIT the JIT fixtures pass while blocks retire.
+
+Evidence (plan 2b spike, NetBSD 11.0_RC2 evbarm on an Apple M1; report-step6.txt in the baude-arm64-drop/netbsd
+evidence dir):
+- wx2.c, Blink's sequence in C (a .bss array, mprotect RWX fails, MAP_FIXED|MAP_PRIVATE remap RW, write, mprotect RX):
+  the seal works when the remap carries PROT_MPROTECT, and fails EACCES without it.
+- 0001-0014 (scratch 0013 and 0014): under `blink -m -C /`, hello-asm, hello-c, minsd plain/aftercas/addsd (0 of
+  200000 wrong) and addcf (0 of 100000 wrong in each of 6 checks) all exit 0; the log shows 0011's "jit micro-operation
+  ... has branches or static memory references", written only while JIT code is made.
+- bench.c (cross-built -O2 -static), `/usr/bin/time -p blink -m -C / bench N`: N=2e7 0.24 s with the JIT, 2.38 s
+  interpreted; N=2e8 2.24 s and 24.30 s (10.8x), the same sum (s=6553642677688 at 2e8).
+- test/blink-build.test.cjs (2026-12-20, NetBSD 11.0_RC2 arm64, relayed; guests cross-built on Ubuntu arm64):
+  with 0001-0012 (and a "quarter" build of it, which the define does not change) all 3 "patch 0014" tests FAIL:
+  "no JIT path went live", "only 1.0x faster with the JIT (2530 ms vs 2468 ms)", and "control: the quarter JIT
+  retires blocks here". With 0001-0015 they pass: bench N=2e7 236 ms vs 2560 ms under -j (10.8x); the quarter-size
+  JIT runs minsd, addcf and jitretire right while retiring blocks. The four files blink-build, baude-unpack,
+  baude-guest and baude-soak: 60 tests, 49 pass, 4 fail (eventfd2 x2, and patch 0007's two madvise tests, whose
+  output is the same with the JIT on as with it off), 7 skipped.
+- Ubuntu 24.04 arm64 (rwx, so this patch's jit.c hunk is not compiled; the knob is): blink-build, baude-unpack and
+  baude-guest with 0001-0015: 53 tests, 50 pass, 0 fail, 3 skipped; bench 11.0x.
+
+diff --git a/blink/jit.c b/blink/jit.c
+index 5bb3093..535bc5d 100644
+--- a/blink/jit.c
++++ b/blink/jit.c
+@@ -1442,6 +1442,21 @@ static bool PrepareJitMemory(void *addr, size_t size) {
+ #else
+   int prot;
+   prot = atomic_load_explicit(&g_jit.prot, memory_order_relaxed);
++#ifdef __NetBSD__
++  // PaX MPROTECT (on by default) refuses rwx memory, and it only lets a
++  // page become executable later if the mmap() that made it said so with
++  // PROT_MPROTECT(), which Mmap() adds on NetBSD. g_code is .bss, never
++  // mapped that way, so mprotect(rw) on a block would succeed and then
++  // CommitJit_()'s mprotect(rx) would fail with EACCES. So map every
++  // block afresh, rw, and let CommitJit_() seal each page rx when full.
++  prot &= ~PROT_EXEC;
++  atomic_store_explicit(&g_jit.prot, prot, memory_order_relaxed);
++  return CheckMmapResult(
++      addr,
++      Mmap(addr, size, prot, MAP_PRIVATE | MAP_ANONYMOUS_ | MAP_FIXED, -1, 0,
++           "jit"),
++      size);
++#endif
+   if (!Mprotect(addr, size, prot, "jit")) {
+     return true;
+   }
+diff --git a/blink/jit.h b/blink/jit.h
+index 5212e7e..020607b 100644
+--- a/blink/jit.h
++++ b/blink/jit.h
+@@ -14,7 +14,11 @@
+ #define kJitJumpBuckets  4096
+ #define kJitMaxJumps     262144
+ #define kJitBlockSize    262144
+-#define kJitMemorySize   32505856
++#ifdef BLINK_JIT_MEMORY_SIZE  // tests only: a smaller jit retires blocks more
++#define kJitMemorySize BLINK_JIT_MEMORY_SIZE
++#else
++#define kJitMemorySize 32505856
++#endif
+ #define kJitRetireQueue  (int)(kJitMemorySize / kJitBlockSize * .10)
+ #define kJitSlabInts     (65536 / sizeof(struct JitInts))
+ #define kJitInitialHooks 16384

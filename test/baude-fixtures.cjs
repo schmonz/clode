@@ -24,6 +24,8 @@ const FIXTURES = {
   'jitretire-static': { src: 'jitretire.c', args: [...C, '-pthread'] },
   'minsd-static': { src: 'minsd.c', args: C },
   'addcf-static': { src: 'addcf.c', args: C },
+  'bench-static': { src: 'bench.c', args: ['-static', '-O2'] },
+  'jitstage-static': { src: 'jitstage.c', args: [...C, '-pthread', '-mno-red-zone'] },
   'hello-musl': { src: 'hello.S', musl: true },
   'hello-musl-longinterp': { src: 'hello.S', musl: true, interp: `/${'x'.repeat(400)}` },
   'logs-musl': { src: 'logs.S', musl: true },
