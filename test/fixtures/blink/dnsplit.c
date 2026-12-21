@@ -6,7 +6,8 @@
 //   <size>-relro  pages w/4 to w/2-1 made read-only (as a loader's RELRO), then DONTNEED of the w pages
 //   <size>-hole   page w/2 munmap()ed, then DONTNEED of pages 0 to w/2-1
 // for a 2 MiB mapping (Blink's patch 0003 backs one of 1 MiB or more with one host mmap) and a 64 KiB one (one host
-// mmap per page). Prints "<case>: ok" or what it read. On stderr, informational: the host's map entries before and
+// mmap per page); and, as 2m-rofirst-<kind>, a 2 MiB mapping made read-only and then mprotect()ed read-write as a
+// whole before the writes (on NetBSD patch 0018 keeps one host mmap for a read-only mapping). Prints "<case>: ok" or what it read. On stderr, informational: the host's map entries before and
 // after each case, where /proc/self/map (NetBSD) can be read.
 #include <errno.h>
 #include <fcntl.h>
@@ -25,11 +26,12 @@ static int entries(void) {
   for (ssize_t i = 0; i < n; ++i) c += buf[i] == '\n';
   return n < 0 ? -1 : c;
 }
-static void one(const char *size, long len, const char *kind) {
+static void one(const char *size, long len, const char *kind, int rofirst) {
   char what[64];
-  snprintf(what, sizeof(what), "%s-%s", size, kind);
-  unsigned char *p = mmap(0, len, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
+  snprintf(what, sizeof(what), "%s-%s%s", size, rofirst ? "rofirst-" : "", kind);
+  unsigned char *p = mmap(0, len, rofirst ? PROT_READ : PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
   if (p == MAP_FAILED) { perror("mmap"); exit(2); }
+  if (rofirst && mprotect(p, len, PROT_READ | PROT_WRITE)) { perror("mprotect rw"); exit(2); }
   int w = len / 4096 < 32 ? len / 4096 : 32, n = w;
   memset(p, 'X', w * 4096L);
   int before = entries();
@@ -60,7 +62,8 @@ int main(void) {
   for (int i = 0; i < 512; ++i)
     if (write(fd, page, sizeof(page)) != sizeof(page)) { perror("write"); return 2; }
   static const char *const kinds[] = {"rw", "ro", "relro", "hole"};
-  for (int k = 0; k < 4; ++k) one("2m", 2L << 20, kinds[k]);
-  for (int k = 0; k < 4; ++k) one("64k", 64L << 10, kinds[k]);
+  for (int k = 0; k < 4; ++k) one("2m", 2L << 20, kinds[k], 0);
+  for (int k = 0; k < 4; ++k) one("64k", 64L << 10, kinds[k], 0);
+  for (int k = 1; k < 4; ++k) one("2m", 2L << 20, kinds[k], 1);
   return bad;
 }

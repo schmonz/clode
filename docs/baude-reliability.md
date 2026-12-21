@@ -745,6 +745,29 @@ The open costs Task 4 left for this soak:
   script swallowed the error, so the cause is not recorded. 62 is therefore the startup count only; **the peak is
   UNVERIFIED**. (The same script on linux-x64 read every sample, peaking at 395.) No panic.
 
+**Plan 2c follow-up (Task 4, relays t2c4a and t2c4b, NetBSD 11 arm64).**
+- Why procfs gave out: NetBSD's procfs_domap() (procfs_map.c 1.47, the same on netbsd-11 and trunk) builds the whole
+  text in a kernel buffer of at most 256 KiB and fails with ENOMEM past it. mapcap.c (natively, `/proc/self/map`):
+  readable up to 4883 entries (253890 bytes, 52.0 bytes a line), ENOMEM (errno 12) from about 5080 on. procfs is
+  mounted and readable; the map had simply grown past the limit. Only `/proc/<pid>/map` (NetBSD's format) is safe to
+  read with NFS mounted: in procfs_domap() the vnode work (vn_lock, VOP_GETATTR, vnode_to_path) is only for the
+  Linux-format `maps`. Never `maps`, `pmap` or `vm.proc.map`.
+- In `claude -p hello`, `/proc/<pid>/map` passes that limit at 2.5-3.3 s in every run, with and without 0018
+  (t2c4a: 0001-0020 peaks 1502-1830 while readable; without 0018, 1610), so 0018 is not what grows the map. At the last
+  readable sample most entries are one page, `r-x rwx COW` (1158-1388 of them). The whole-run peak stays
+  UNVERIFIED: sampling kern.pool's "vmmpepl" (the map-entry pool) failed as a counter, since its pr_nout only rose once
+  (+152261 in one run) and stayed flat while procfs rose by 826-1766 (t2c4b).
+- Who makes the churn (t2c4b, a measurement-only build counting Blink's host Mmap/Munmap/Mprotect by call site, one
+  run, 0018 at a08531b8): munmap memorymalloc.c:747 (FreePage(), one mug page at a time) 346936, all one page; mmap
+  memorymalloc.c:142 (AllocateBig()) 236202, 235751 of one page (that build's 0018 mapped every private file page
+  apart); mprotect jit.c:1693 (the JIT making its pages executable) 147627, 146671 of one page; mprotect
+  memorymalloc.c:1402 (ProtectVirtual(), one mug page at a time) 41030, all one page; mmap jit.c:1456 2342. ktrace of
+  the same build: 810226 calls, munmap 353975, mmap 239298, mprotect 193080, one madvise(MADV_FREE), no pipe2. So the
+  one-page munmap and most mprotect churn is Blink's own page management and its JIT (plan 2c Task 7), and 0018's
+  DONTNEED path ran once in the whole run.
+- 0018's own effect on the map: a read-only private file page it handles is split off (+1 or +2 entries per page);
+  for its split-entry fix's entries and cost see the 0018 patch header.
+
 ### Self-spawn on NetBSD (plan step 4)
 
 selfspawn.cjs runs `<baude> respawn --all` (0001-0019 unless stated) in a fresh HOME, with

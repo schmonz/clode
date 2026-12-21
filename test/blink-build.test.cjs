@@ -383,17 +383,21 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
 // reference (uvm_map_clean(), amap_splitref(): NetBSD source). MEASURED 2026-12-21 on NetBSD 11 arm64 natively (relay
 // t2c4a, split.c: a written 4 MiB private file mapping made read-only, then 0018's sequence per page): "written-ro:
 // 0018 on 64 pages one apart ... pages not 'F': 64 of 64". Patch 0003 gave a private file mapping of 1 MiB or more one
-// host mmap, so a guest mprotect() or munmap() of part of it, or Blink's own page-by-page mprotect(), split it; 0018 now
-// gives such a mapping one host mmap per page on NetBSD. Linux (native and under Blink) prints ok for every case,
-// MEASURED 2026-12-21 on linux-x64, as does a linux-x64 scratch build with 0018's NetBSD code on (Linux's DONTNEED
-// drops the page however the entry was split, so the RED is NetBSD's alone).
+// host mmap, so a guest mprotect() or munmap() of part of it, or Blink's own page-by-page mprotect(), split it.
+// MEASURED 2026-12-21 on NetBSD 11 arm64 (relay t2c4b), -m and -j: 0018 at 5e33720f "2m-ro: page 0 byte 0 is 0x58, want
+// 0x46", the same for 2m-relro and 2m-hole; with one host mmap per page for every private file mapping (a08531b8) all
+// ok. 0018 now does that only for writable ones, and splits a read-only one's pages off as they become writable, with
+// alternating advice so they cannot merge again (the 2m-rofirst cases). Linux (native and under Blink) prints ok for
+// every case, MEASURED 2026-12-21 on linux-x64, as does a linux-x64 scratch build with 0018's NetBSD code on (Linux's
+// DONTNEED drops the page however the entry was split, so the RED is NetBSD's alone).
 test('patch 0018: madvise(MADV_DONTNEED) drops written private file pages after the mapping was split', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
   const bin = buildStatic(t, c, 'dnsplit');
   if (!bin) return;
-  const want = ['2m', '64k'].flatMap((z) => ['rw', 'ro', 'relro', 'hole'].map((k) => `${z}-${k}: ok\n`)).join('');
+  const want = [...['2m', '64k'].flatMap((z) => ['rw', 'ro', 'relro', 'hole'].map((k) => `${z}-${k}`)),
+    ...['ro', 'relro', 'hole'].map((k) => `2m-rofirst-${k}`)].map((w) => `${w}: ok\n`).join('');
   for (const args of [['-m', bin], [bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);

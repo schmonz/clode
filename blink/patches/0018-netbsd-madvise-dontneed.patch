@@ -18,15 +18,21 @@ Fix, NetBSD only, from Blink's own bookkeeping (no host map lookup):
   for the write and back afterwards (Blink's Mmap() makes every private host mapping with
   PROT_MPROTECT(PROT_EXEC|PROT_WRITE|PROT_READ) on NetBSD, so the host allows it; Blink checks guest permissions
   itself, so even a failed restore only loosens the host's check, and is logged).
-- A private file mapping of 1 MiB or more gets one host mmap per page, as smaller ones always did, not patch 0003's
-  one host mmap for the whole mapping (still used for shared mappings, which DONTNEED leaves alone, and on other
-  hosts). MADV_FREE frees a page's private copy only while its anonymous map (amap) has one reference
+- Split host entries. MADV_FREE frees a page's private copy only while its anonymous map (amap) has one reference
   (uvm_map_clean(), PGO_FREE: "if (amap_refs(amap) > 1) goto deactivate_it"), and clipping a host map entry that
   already has one, as mprotect() or munmap() of part of it does, gives the pieces one each (amap_splitref():
-  "amap->am_ref++"; NetBSD source, netbsd-11 branch). So after a guest mprotect() of part of a written mapping (a
-  loader's RELRO), after Blink's own page-by-page host mprotect() of it, or after this patch's mprotect() of a
-  read-only page, DONTNEED kept the written bytes. A one-page host mapping is never clipped. Measured below
-  (split.c natively, dnsplit.c under Blink).
+  "amap->am_ref++"; NetBSD source, netbsd-11 branch). Patch 0003 backs a mapping of 1 MiB or more with one host
+  mmap; a guest mprotect() or munmap() of part of a written one (a loader's RELRO), or Blink's ProtectVirtual(), which
+  mprotect()s mug pages one at a time, split it, and DONTNEED then kept the written bytes (measured below). So:
+  - a writable private file mapping of 1 MiB or more gets one host mmap per page, as smaller ones always did (a
+    one-page entry is never clipped, and NetBSD placed 64 such mmaps at falling addresses with rising offsets, which
+    never merge: measured below);
+  - a read-only one keeps 0003's single host mmap: it has no private copies, and a page gets one only after
+    ProtectVirtual() or DontNeedPrivateMug() made that page writable, which clips it off on its own first. Written
+    neighbours could merge again (uvm_mapent_trymerge() after amap_copy() joins a neighbour that has an amap of one
+    reference and equal protection, offset and advice), so KeepMugApart() gives every odd page made writable
+    MADV_RANDOM, and no two neighbours match. Blink passes no guest advice to the host. Shared mappings keep 0003's
+    single mmap (DONTNEED leaves them alone).
 - The byte goes out through a pipe and back (write(2) from the page, read(2) into it), so the kernel touches the page,
   not Blink: a page the guest only read, whose file was then truncated below it, has no backing, and a load in Blink
   would raise SIGBUS with mmap_lock held (Blink would then hand the guest a SIGBUS from madvise() and hang on the lock:
@@ -56,7 +62,7 @@ Repro: test/blink-build.test.cjs, the "patch 0007" tests (dontneed.c, dnlinear.c
 mappings, so 12000+ host mmaps, then DONTNEED; dntrunc.c: DONTNEED of a read page past a truncated file's end;
 dnstop.c: one DONTNEED over [anon][private file][anon], with fds free and with none free; dnsplit.c: DONTNEED of
 written private file pages after the mapping was made read-only, partly read-only, or partly unmapped, 2 MiB and
-64 KiB).
+64 KiB, and 2 MiB mapped read-only and made writable before the writes).
   sh scripts/build-blink.sh OUT && OUT/blink -m dnfork-static && OUT/blink -m dnmany-static 12000
   OUT/blink -m dntrunc-static && OUT/blink -m dnstop-static && OUT/blink -m dnsplit-static
 
@@ -112,11 +118,10 @@ NetBSD's write(2) from a page with no backing gives EFAULT stays UNVERIFIED: the
 in dntrunc.
 UNVERIFIED for Claude Code: the cost, per madvise() that meets private file pages, of pipe2(), two fcntl() and four
 close() calls, and per touched private file page of write(), read(), one write fault (a 4 KiB copy when the page is not
-yet this process's own), one madvise(), and two mprotect() calls if the page is read-only. With one host mmap per
-private file page, that mprotect() covers a whole host map entry and splits nothing, provided the kernel does not merge
-neighbouring one-page mappings (UNVERIFIED until relay t2c4b; dnsplit.c's 64 KiB cases would fail if it did). The
-cost of one host mmap per page for private file mappings of 1 MiB or more, at mmap() and in host map entries: UNVERIFIED
-until relay t2c4b.
+yet this process's own), one madvise(), and two mprotect() calls if the page is read-only. In a read-only mapping that
+mprotect() splits the page off for good (+1 or +2 host map entries per page; t2c4a split.c "ro: 0018 on 64 pages one
+apart ... (+128)"; whole-mapping mprotect() does not merge them again). One madvise() per odd page ProtectVirtual()
+makes writable (KeepMugApart()): UNVERIFIED cost until relay t2c4c.
 Known divergence, the host's: NetBSD keeps an already-faulted private file page readable after ftruncate() cuts it
 off, where Linux raises SIGBUS. Measured natively on NetBSD 11 arm64 (report-t18c, dntrunc.c built with cc, with and
 without the madvise):
@@ -134,9 +139,19 @@ Blink makes them, the 0018 sequence per page, host map entries from /proc/self/m
     ro: mprotect(whole, PROT_READ) again         entries   225 ->   225 (+0)
     written-ro: 0018 on 64 pages one apart       entries   227 ->   354 (+127), pages not 'F': 64 of 64
   So on one host mapping a never-written read-only page is dropped but splits its entry for good (protections put
-  back are not merged again), and a written page whose entry was split keeps its bytes. NetBSD-under-Blink results
-  for dnsplit.c: UNVERIFIED until relay t2c4b. Linux (native, under Blink, and the linux-x64 scratch build with this
-  patch's NetBSD code on) prints ok for every case: its DONTNEED drops private pages however the entry was split.
+  back are not merged again), and a written page whose entry was split keeps its bytes.
+  Relay t2c4b, NetBSD, merge.c natively: "64 one-page mmaps: entries 29 -> 94 (+65); next address higher 0, lower 63,
+  adjacent 63", "written, each mprotect()ed read-only: entries 94 -> 95 (+1)", "0018 sequence on each: ... pages not
+  'F': 0 of 64". dnsplit under Blink, -m and -j alike: 0018 at 5e33720f "2m-ro: page 0 byte 0 is 0x58, want 0x46", the
+  same for 2m-relro and 2m-hole, the five others ok (RED); 0018 at a08531b8 (one host mmap per page for every private
+  file mapping) all ok (GREEN). a08531b8's cost in `claude -p hello`: no time (bo 13.0/11.7/12.0 s, bn 12.0/12.3/11.7
+  s) but 239298 host mmaps (ktrace; 236101 of one page; the counting build puts 235751 one-page ones at AllocateBig()
+  under ReserveVirtual()) where 0018 at 5e33720f made 3989 in all, each a host map entry while it lasts; its
+  /proc/<pid>/map passed its 256 KiB limit (~4900 entries) before any sample above 64, where 5e33720f's stayed
+  readable to 2.9-3.0 s (889-1829 entries). Hence this version: per page only for
+  writable mappings, with KeepMugApart() (the 2m-rofirst cases). Its NetBSD results: UNVERIFIED until relay t2c4c.
+  Linux (native, under Blink, and the linux-x64 scratch build with this patch's NetBSD code on) prints ok for every
+  case: its DONTNEED drops private pages however the entry was split.
 Failure semantics (plan 2c): Linux, natively on linux-x64 (kernel 5.15, 2026-12-21), madvise(MADV_DONTNEED) over
 three adjacent pages [anon written][x][anon written]:
     hole     rc=-1 errno=12(Cannot allocate memory) first=zeroed mid=hole last=zeroed
@@ -168,7 +183,7 @@ index e1b65e3..be38fd3 100644
  #define SREG_ES 0
  #define SREG_CS 1
 diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
-index c67f8dc..6f5b6b8 100644
+index c67f8dc..a56cdde 100644
 --- a/blink/memorymalloc.c
 +++ b/blink/memorymalloc.c
 @@ -20,6 +20,9 @@
@@ -181,7 +196,30 @@ index c67f8dc..6f5b6b8 100644
  #include "assert.h"
  #include "atomic.h"
  #include "bitscan.h"
-@@ -1046,6 +1049,10 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+@@ -892,6 +895,22 @@ static int DetermineHostProtection(int prot) {
+   return sysprot;
+ }
+ 
++#ifdef __NetBSD__
++// patch 0018: a private file page of a read-only host mapping that has just
++// been made writable, and so split off into a host map entry of its own. When
++// such a page is written, NetBSD may merge its entry with a neighbouring one
++// that was written the same way (uvm_mapent_trymerge() after amap_copy()), and
++// a later split of the merged entry would leave both pages' private copies
++// where MADV_FREE cannot drop them. Entries only merge with equal advice, so
++// every other page gets MADV_RANDOM: neighbours never match. Blink passes no
++// guest advice to the host, so nothing else sets it.
++static void KeepMugApart(u8 *page) {
++  if (((uintptr_t)page >> 12) & 1 && madvise(page, 4096, MADV_RANDOM))
++    LOGF("madvise(%p, 4096, MADV_RANDOM) failed: %s", page,
++         DescribeHostErrno(errno));
++}
++#endif
++
+ static bool IsAnyAccessible(struct System *, i64, i64);
+ 
+ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+@@ -1046,6 +1065,10 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
      vss_delta += pages;
      s->memstat.reserved += pages;
      flags |= PAGE_HOST | PAGE_MAP | PAGE_MUG | PAGE_RSRV;
@@ -192,25 +230,39 @@ index c67f8dc..6f5b6b8 100644
    } else {
      flags |= PAGE_RSRV;
      vss_delta += pages;
-@@ -1066,7 +1073,16 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+@@ -1066,7 +1089,19 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
    u8 *bulk = 0;
    long bulkskew = 0;
    i64 bulkstart = virt;
 -  if ((flags & PAGE_MAP) && (flags & PAGE_MUG) && size >= 1048576) {
 +  if ((flags & PAGE_MAP) && (flags & PAGE_MUG) && size >= 1048576
 +#ifdef __NetBSD__
-+      // patch 0018: not for a private file mapping. NetBSD splits a host map
-+      // entry when part of it is mprotect()ed or munmap()ed, and a split of
-+      // an entry that has private copies leaves them shared by the pieces,
-+      // which MADV_FREE then only deactivates, so DONTNEED would keep their
-+      // bytes. One host mmap per page is never split
-+      && (shared || fd == -1)
++      // patch 0018: not for a writable private file mapping. NetBSD splits a
++      // host map entry when part of it is mprotect()ed or munmap()ed, and a
++      // split of an entry that has private copies leaves them shared by the
++      // pieces, which MADV_FREE then only deactivates, so DONTNEED would keep
++      // their bytes. One host mmap per page is never split. A read-only one
++      // has no private copies: a page gets one only after ProtectVirtual() or
++      // DontNeedPrivateMug() has made it writable, which splits it off first
++      // (and KeepMugApart() keeps it from merging back)
++      && (shared || fd == -1 || !(sysprot & PROT_WRITE))
 +#endif
 +  ) {
      bulkskew = fd != -1 ? offset - ROUNDDOWN(offset, pagesize) : 0;
      bulk = (u8 *)AllocateBig(size + bulkskew, sysprot,
                               (shared ? MAP_SHARED : MAP_PRIVATE) |
-@@ -1457,6 +1473,94 @@ MemoryDisappeared:
+@@ -1389,6 +1424,10 @@ int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
+                  pt, real, pagesize, prot, DescribeHostErrno(errno));
+             rc = -1;
+           }
++#ifdef __NetBSD__
++          else if ((sysprot & PROT_WRITE) && !(pt & PAGE_SHR))
++            KeepMugApart(real);  // patch 0018
++#endif
+         }
+         if (!hostonly) {
+           for (;;) {
+@@ -1457,6 +1496,96 @@ MemoryDisappeared:
    return enomem();
  }
  
@@ -275,11 +327,13 @@ index c67f8dc..6f5b6b8 100644
 +    return einval();
 +  }
 +  sysprot = DetermineHostProtection(GetProtection(pt));
-+  if (!(sysprot & PROT_WRITE) &&
-+      Mprotect(page, 4096, sysprot | PROT_WRITE, "dontneed")) {
-+    LOGF("mprotect(%p, 4096, %d) for MADV_DONTNEED failed: %s", page,
-+         sysprot | PROT_WRITE, DescribeHostErrno(errno));
-+    return einval();
++  if (!(sysprot & PROT_WRITE)) {
++    if (Mprotect(page, 4096, sysprot | PROT_WRITE, "dontneed")) {
++      LOGF("mprotect(%p, 4096, %d) for MADV_DONTNEED failed: %s", page,
++           sysprot | PROT_WRITE, DescribeHostErrno(errno));
++      return einval();
++    }
++    KeepMugApart(page);
 +  }
 +  if (write(fds[1], page, 1) != 1) {
 +    // EFAULT: no backing (past the file's end), so nothing to discard
@@ -305,7 +359,7 @@ index c67f8dc..6f5b6b8 100644
  // madvise(MADV_DONTNEED). Linux discards the pages: the next read of a private anonymous page sees zeros, of a
  // private file page the file's bytes again, and a shared page keeps its contents. Guest allocators depend on the
  // zeros (they hand the purged memory out again as zeroed), so this cannot be a no-op. The caller holds mmap_lock.
-@@ -1468,6 +1572,9 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1468,6 +1597,9 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
    i64 a, b, end, orig_virt;
    bool code_changed, hole;
    struct ContiguousMemoryRanges ranges;
@@ -315,7 +369,7 @@ index c67f8dc..6f5b6b8 100644
    if (virt & 4095)
      return einval();
    if (size <= 0)
-@@ -1501,9 +1608,20 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1501,9 +1633,20 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
          // private anonymous page that has been touched
          memset(FindHostPage(pt), 0, 4096);
        } else if (key == (PAGE_HOST | PAGE_MAP | PAGE_MUG) && pagesize == 4096) {
@@ -336,7 +390,7 @@ index c67f8dc..6f5b6b8 100644
        } else if (HasLinearMapping() && key == (PAGE_HOST | PAGE_MAP)) {
          // the guest's own linear mapping, made with the guest's flags
          AddPageToRanges(&ranges, virt, end);
-@@ -1521,6 +1639,10 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1521,6 +1664,10 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
        virt += 4096;
        break;
      }
@@ -347,7 +401,7 @@ index c67f8dc..6f5b6b8 100644
    }
    // linear ranges: only whole host pages, since a host page may also hold
    // guest pages outside the range
-@@ -1536,6 +1658,13 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1536,6 +1683,13 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
    free(ranges.p);
    if (code_changed)
      InvalidateSystem(s, false, true);
