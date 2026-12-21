@@ -361,8 +361,10 @@ test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated
 // code switched on (a scratch build, MADV_FREE swapped for MADV_DONTNEED), -m: that version "no-fds: rc=-1
 // errno=EAGAIN first=zeroed file=kept last=zeroed", this one "no-fds: rc=-1 errno=EINVAL first=zeroed file=kept
 // last=kept". Linux, native and under Blink (its madvise needs no fd), discards all three both times. The fixture caps
-// its fd limit at 4096, so on NetBSD it exhausts the host only while the host's limit is at most that (node raises its
-// soft limit to the hard one, 3404 on the NetBSD VM: t2c3).
+// its fd limit at 4096, but under Blink that limit is the guest's alone: Blink keeps RLIMIT_NOFILE itself and never
+// passes a guest setrlimit() to the host (syscall.c IsSupportedResourceLimit(), SetResourceLimit(); open.c and pipe.c
+// check GetFileDescriptorLimit()). So on NetBSD the guest exhausts the host's fds only while the host's limit is at
+// most 4096 (node raises its soft limit to the hard one, 3404 on the NetBSD VM: t2c3).
 test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot discard, as Linux stops', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);

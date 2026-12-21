@@ -49,9 +49,12 @@ Fix, NetBSD only, from Blink's own bookkeeping (no host map lookup):
 - No host failure aborts Blink. If the pipe, mprotect(), read() or write() (other than EFAULT) or madvise() fails,
   the call stops at that page, as Linux stops at the first mapping it refuses: the pages before it stay discarded,
   that page and the ones after it are left as they were, and the guest's madvise() fails with EINVAL. That is Linux's
-  answer for a mapping it will not advise (measured below: an mlock()ed page). A hole is not a failure: it is skipped
-  and the call returns ENOMEM at the end, as before and as on Linux. Not EAGAIN, which Linux never gives here and
-  which WebKit's SYSCALL() macro retries forever: what failed (no free fd, say) need not pass.
+  answer for a mapping it will not advise (measured below: an mlock()ed page). Linux refuses a whole mapping before
+  touching it; 0018 stops at the page, so if mprotect(), write(), read() or madvise() fails partway through a private
+  file mapping, its earlier pages stay discarded (a pipe failure comes at the call's first private file page, before
+  any of it is touched, as on Linux). A hole is not a failure: it is skipped and the call returns ENOMEM at the end,
+  as before and as on Linux. Not EAGAIN, which Linux never gives here and which WebKit's SYSCALL() macro retries
+  forever: what failed (no free fd, say) need not pass.
 - On every other host the code is unchanged: all of it is under #ifdef __NetBSD__, and the #else is 0007's
   unassert(!madvise(FindHostPage(pt), 4096, MADV_DONTNEED)). Checked on linux-x64 for this version: memorymalloc.c,
   syscall.c and memory.c preprocessed (cc -E -P) with 0001-0015 and with 0001-0015+0018 are identical once
@@ -164,10 +167,11 @@ Blink makes them, the 0018 sequence per page, host map entries from /proc/self/m
   run (past ~4900 entries), so a counting build (MEASUREMENT ONLY) logged every host mmap/munmap/mprotect/madvise
   Blink makes and a replay estimated the entries: peak 49634 and 49615 with this version, 49615 and 49610 with
   5e33720f's 0018, 49619 and 49615 with no 0018 at all (t2c4d; a08531b8's: 126407, t2c4c). Against /proc/<pid>/map,
-  6-9 samples per run while it answers: the estimate is 40-80 entries low below ~1500 (procfs shows ~63 entries before
-  Blink's first logged call), up to 8% high near 1800-1950 (cause not measured), and once 5352 against 4281. At the
-  peak, 41003 of the entries are pieces of 1 MiB-or-larger guest mappings cut page by page by ProtectVirtual()'s
-  per-page mprotect(), and about 7850 are the JIT's, cut by its own mprotect(); neither is this patch's.
+  6-9 samples per run while it answers: the estimate is about 30-80 entries low below ~1500 (procfs shows ~63 entries
+  before Blink's first logged call), up to ~9% high near 1600-1950 (cause not measured), and once 5352 against
+  4281. At the peak, 41003 of the entries are pieces of 1 MiB-or-larger guest mappings cut page by page by
+  ProtectVirtual()'s per-page mprotect(), and about 7850 are the JIT's, cut by its own mprotect(); neither is this
+  patch's.
 Failure semantics (plan 2c): Linux, natively on linux-x64 (kernel 5.15, 2026-12-21), madvise(MADV_DONTNEED) over
 three adjacent pages [anon written][x][anon written]:
     hole     rc=-1 errno=12(Cannot allocate memory) first=zeroed mid=hole last=zeroed

@@ -749,7 +749,8 @@ The open costs Task 4 left for this soak:
   text in a kernel buffer of at most 256 KiB and fails with ENOMEM past it. mapcap.c (natively, `/proc/self/map`):
   readable up to 4883 entries (253890 bytes, 52.0 bytes a line), ENOMEM (errno 12) from about 5080 on. procfs is
   mounted and readable; the map had simply grown past the limit. Only `/proc/<pid>/map` (NetBSD's format) is safe to
-  read with NFS mounted: in procfs_domap() the vnode work (vn_lock, VOP_GETATTR, vnode_to_path) is only for the
+  read with NFS mounted (from procfs source; UNVERIFIED with an NFS-backed mapping, since every relay mapped only
+  local FFS files): in procfs_domap() the vnode work (vn_lock, VOP_GETATTR, vnode_to_path) is only for the
   Linux-format `maps`. Never `maps`, `pmap` or `vm.proc.map`.
 - In `claude -p hello`, `/proc/<pid>/map` passes that limit at 2.5-3.3 s in every run, with and without 0018
   (t2c4a: 0001-0020 peaks 1502-1830 while readable; without 0018, 1610), so 0018 is not what grows the map. At the last
@@ -760,8 +761,9 @@ The open costs Task 4 left for this soak:
   mmap, munmap, mprotect and madvise(MADV_RANDOM) Blink makes (address, length, call site, and a CLOCK_MONOTONIC time
   every 16 calls), and a replay keeps the map at page granularity (mmap makes an entry, munmap removes pages, mprotect
   and madvise clip at their ends, nothing merges). It leaves out mappings Blink does not make (libc, stacks, malloc)
-  and any kernel merge. Against `/proc/<pid>/map` sampled every 2 ms, 6-9 samples per run while procfs answers: 40-80
-  entries low below ~1500 (procfs shows ~63 before Blink's first logged call), up to 8% high near 1800-1950, and once
+  and any kernel merge. Against `/proc/<pid>/map` sampled every 2 ms, 6-9 samples per run while procfs answers: about
+  30-80 entries low below ~1500 (procfs shows ~63 before Blink's first logged call), up to ~9% high near 1600-1950
+  (375/294 and 1680/1826 the extremes), and once
   5352 against 4281 (+25%). So it is good for the shape and the size class, not for the exact count.
 - The estimated peak of `claude -p hello`'s main Blink process is about 49.6k entries, reached within the first
   second and held until exit (8.0k-8.3k at the end). It does not depend on 0018: 49634 and 49615 with 0018 as
