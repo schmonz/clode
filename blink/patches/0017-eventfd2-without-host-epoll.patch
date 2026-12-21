@@ -23,7 +23,7 @@ Evidence:
   under CLODE_OFFLINE=1).
 
 diff --git a/blink/syscall.c b/blink/syscall.c
-index 65aa2c1..30e3d08 100644
+index 37093e1..acf44aa 100644
 --- a/blink/syscall.c
 +++ b/blink/syscall.c
 @@ -6151,6 +6151,26 @@ static int SysPipe(struct Machine *m, i64 pipefds_addr) {
@@ -80,7 +80,7 @@ index 65aa2c1..30e3d08 100644
  static i32 SysEpollCreate(struct Machine *m, i32 size) {
    if (size <= 0)
      return einval();
-@@ -6740,9 +6740,9 @@ void OpSyscall(P) {
+@@ -6742,9 +6742,9 @@ void OpSyscall(P) {
      SYSCALL(5, 0x147, "preadv2", SysPreadv2, STRACE_PREADV2);
      SYSCALL(5, 0x148, "pwritev2", SysPwritev2, STRACE_PWRITEV2);
      SYSCALL(3, 0x1B4, "close_range", SysCloseRange, STRACE_3);

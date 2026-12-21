@@ -360,7 +360,8 @@ test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated
 // MEASURED 2026-12-21: on Linux (x64, and arm64 relayed) Blink 0001-0015+0018 stops at "signal: FAIL the SIGALRM held
 // by the pwait mask ran 0 times afterwards, want 1" (0016 also fixes that pop, on every host). On NetBSD 11 arm64
 // (relayed, report-t4-r1) it fails at once, "FAIL epoll_create1 (errno 38 ...)"; with 0016 alone, at "eventfd: FAIL
-// eventfd (errno 38 ...)"; with both, every case ok, under -m and -j.
+// eventfd (errno 38 ...)"; with both, every case ok, under -m and -j. many-fds registers 1000 fds (0016's O(1)
+// lookups; its timings go to stderr, and `epoll-static many-fds` runs it alone): 0016's header has old vs new.
 test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 without a host epoll)', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -369,7 +370,7 @@ test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 
   if (!bin) return;
   const want = ['pipe-in', 'socket-out', 'rdhup-hup', 'mod-in-to-out', 'del', 'errnos', 'oneshot', 'edge-triggered',
     'timeouts', 'fd-reuse', 'signal', 'maxevents', 'fork', 'pipe-reader-gone', 'socket-error', 'exclusive-mod',
-    'dev-null', 'eventfd'].map((w) => `${w}: ok\n`).join('') + 'epoll: all ok\n';
+    'dev-null', 'many-fds', 'eventfd'].map((w) => `${w}: ok\n`).join('') + 'epoll: all ok\n';
   for (const args of [['-m', bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);

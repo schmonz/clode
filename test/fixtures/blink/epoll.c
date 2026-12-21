@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/epoll.h>
+#include <sys/resource.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/eventfd.h>
@@ -424,13 +425,107 @@ static void case_fork(void) {
   ok();
 }
 
-// The name is set before the case runs, so a failure in its first line (epoll_create1) is named too.
+// Many registered fds: 1000 dup()s of one idle pipe's read end, plus one more pipe. With all 1001 ready, every wait
+// must give distinct fds with their data, and within 3 waits every one of them (a wait may give fewer than are ready,
+// as in "maxevents"; Linux gives all 1001 at once); after DEL and MOD, the right half with the new data. The timings
+// (stderr) show the cost of epoll_ctl() and of a wait with this many registrations (patch 0016 looks up each kevent's
+// fd in its interest list). Linux keeps a dup()ed fd's registration until the file's last fd closes, so this case
+// never close()s one to test it.
+#define kManyFds   1000
+#define kManyWaits 200
+static unsigned char g_seen[100000 + kManyFds];
+
+// One wait with up to kManyFds + 24 events; each must be EPOLLIN with a data below 100000 + kManyFds that this wait
+// has not given already. Marks g_seen, and returns how many events it gave.
+static int wait_many(int ep, int j) {
+  static struct epoll_event ev[kManyFds + 24];
+  static unsigned char once[sizeof(g_seen)];
+  int i, n = epoll_wait(ep, ev, kManyFds + 24, 1000);
+  if (n <= 0) fail("wait %d returned %d (errno %d), want some of the ready fds", j, n, n == -1 ? errno : 0);
+  memset(once, 0, sizeof(once));
+  for (i = 0; i < n; ++i) {
+    if (ev[i].events != EPOLLIN || ev[i].data.u64 >= sizeof(g_seen) || once[ev[i].data.u64]++)
+      fail("wait %d: events %#x data %llu (out of range, or twice)", j, ev[i].events,
+           (unsigned long long)ev[i].data.u64);
+    g_seen[ev[i].data.u64] = 1;
+  }
+  return n;
+}
+
+// Whether g_seen has exactly the data given: i for i in [lo, kManyFds) step `step` (i + add), and kManyFds.
+static int seen_just(int lo, int step, int add) {
+  static unsigned char want[sizeof(g_seen)];
+  int i;
+  memset(want, 0, sizeof(want));
+  for (i = lo; i < kManyFds; i += step) want[add + i] = 1;
+  want[kManyFds] = 1;
+  return !memcmp(want, g_seen, sizeof(g_seen));
+}
+
+static void case_many_fds(void) {
+  static int fd[kManyFds];
+  int a[2], b[2], i, j, ep = newep();
+  long events;
+  double t0, tadd, tone, tall;
+  struct rlimit rl;
+  must(!getrlimit(RLIMIT_NOFILE, &rl), "getrlimit");
+  if (rl.rlim_cur < kManyFds + 64) {
+    rl.rlim_cur = rl.rlim_max < kManyFds + 64 ? rl.rlim_max : kManyFds + 64;
+    must(!setrlimit(RLIMIT_NOFILE, &rl), "setrlimit");
+  }
+  if (rl.rlim_cur < kManyFds + 64)
+    fail("RLIMIT_NOFILE is %llu (hard limit), want %d", (unsigned long long)rl.rlim_cur, kManyFds + 64);
+  must(!pipe(a), "pipe");
+  must(!pipe(b), "pipe");
+  t0 = now();
+  for (i = 0; i < kManyFds; ++i) {
+    must((fd[i] = dup(a[0])) != -1, "dup");
+    add(ep, fd[i], EPOLLIN, i);
+  }
+  tadd = now() - t0;
+  add(ep, b[0], EPOLLIN, kManyFds);
+  want0(ep, 0, "1001 idle fds");
+  put(b[1]);
+  t0 = now();
+  for (j = 0; j < kManyWaits; ++j) want1(ep, 1000, EPOLLIN, kManyFds, "1 ready of 1001");
+  tone = now() - t0;
+  put(a[1]);
+  memset(g_seen, 0, sizeof(g_seen));
+  for (j = 0; j < 3; ++j) wait_many(ep, j);
+  if (!seen_just(0, 1, 0)) fail("3 waits with all 1001 ready did not give each of them");
+  t0 = now();
+  for (events = j = 0; j < kManyWaits; ++j) events += wait_many(ep, j);
+  tall = now() - t0;
+  for (i = 0; i < kManyFds; i += 2) must(!epoll_ctl(ep, EPOLL_CTL_DEL, fd[i], 0), "epoll_ctl DEL");
+  for (i = 1; i < kManyFds; i += 2) mod(ep, fd[i], EPOLLIN, 100000 + i);
+  memset(g_seen, 0, sizeof(g_seen));
+  for (j = 0; j < 3; ++j) wait_many(ep, j);
+  if (!seen_just(1, 2, 100000)) fail("after DEL of the even half and MOD of the odd: not just the odd, new data");
+  for (i = 0; i < kManyFds; ++i) close(fd[i]);
+  close(a[0]), close(a[1]), close(b[0]), close(b[1]), close(ep);
+  fprintf(stderr, "many-fds: %d ADDs %.1f ms; %d waits for 1 ready of %d %.1f ms; %d waits for all %d ready "
+          "%.1f ms (%ld events)\n", kManyFds, tadd, kManyWaits, kManyFds + 1, tone, kManyWaits, kManyFds + 1, tall,
+          events);
+  ok();
+}
+
+static int g_argc;
+static char **g_argv;
+
+// The name is set before the case runs, so a failure in its first line (epoll_create1) is named too. With arguments,
+// only the cases they name run (to time one case).
 static void run(const char *name, void (*f)(void)) {
+  int i;
+  for (i = 1; i < g_argc && strcmp(g_argv[i], name); ++i) {
+  }
+  if (g_argc > 1 && i == g_argc) return;
   g_case = name;
   f();
 }
 
-int main(void) {
+int main(int argc, char *argv[]) {
+  g_argc = argc;
+  g_argv = argv;
   setvbuf(stdout, 0, _IOLBF, 0);
   run("pipe-in", case_pipe_in);
   run("socket-out", case_socket_out);
@@ -449,7 +544,8 @@ int main(void) {
   run("socket-error", case_socket_err);
   run("exclusive-mod", case_exclusive_mod);
   run("dev-null", case_devnull);
+  run("many-fds", case_many_fds);
   run("eventfd", case_eventfd);
-  printf("epoll: all ok\n");
+  printf(argc > 1 ? "epoll: selected ok\n" : "epoll: all ok\n");
   return 0;
 }
