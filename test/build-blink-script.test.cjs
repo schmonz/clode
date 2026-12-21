@@ -260,18 +260,27 @@ test('BLINK_JIT_MEMORY_SIZE reaches the compiles as a define, and only a number 
   });
   let r = build('8126464');
   assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^build-blink: TEST BUILD: JIT memory 8126464 bytes$/m);
+  assert.strictEqual(fs.readFileSync(path.join(s.d, 'out', 'jit-memory-size'), 'utf8'), '8126464\n');
+  fs.rmSync(path.join(s.d, 'out'), { recursive: true });
   assert.match(fs.readFileSync(built, 'utf8'), /^-j\d+ TARGET_ARCH=-DBLINK_JIT_MEMORY_SIZE=8126464 o\/\/blink\/blink\n$/);
   fs.rmSync(built);
   r = build(undefined);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(fs.readFileSync(built, 'utf8'), /^-j\d+ o\/\/blink\/blink\n$/);
+  assert.ok(!/TEST BUILD/.test(r.stderr), 'a normal build says nothing of a test build');
+  assert.ok(!fs.existsSync(path.join(s.d, 'out', 'jit-memory-size')), 'and leaves no marker');
   fs.rmSync(built);
   const asked = s.asked().length;
-  r = build('8M');
-  assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /^build-blink: BLINK_JIT_MEMORY_SIZE must be a number of bytes, not 8M$/m);
-  assert.strictEqual(s.asked().length, asked, 'it fails before fetching anything');
-  assert.ok(!fs.existsSync(built), 'make never ran');
+  // Only a positive decimal multiple of 262144 (kJitBlockSize), with no leading zero ("010" would be octal, "0" turns
+  // the JIT off, a non-multiple wastes the tail).
+  for (const bad of ['8M', '0', '010', '8126465', '262143', '-262144', '00262144']) {
+    r = build(bad);
+    assert.notStrictEqual(r.status, 0, bad);
+    assert.match(r.stderr, /^build-blink: BLINK_JIT_MEMORY_SIZE must be a positive multiple of 262144 bytes, in decimal with no leading zero, not /m, bad);
+    assert.strictEqual(s.asked().length, asked, `${bad}: it fails before fetching anything`);
+    assert.ok(!fs.existsSync(built), 'make never ran');
+  }
   assert.deepStrictEqual(s.leftovers(), []);
 });
 

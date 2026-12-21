@@ -32,9 +32,14 @@ GMAKE=$(pick_gnu_make) || die "GNU make is needed, and neither make nor gmake is
 # Blink's Makefile passes $(TARGET_ARCH) to every compile, and the default MODE leaves it empty.
 MAKEVARS=
 if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then
+  # A test knob (patch 0014): it changes the shipped JIT. Only a positive decimal multiple of kJitBlockSize (262144)
+  # with no leading zero is taken: "0" turns the JIT off, "010" is octal in C, a non-multiple wastes the tail.
   case $BLINK_JIT_MEMORY_SIZE in
-    *[!0-9]*) die "BLINK_JIT_MEMORY_SIZE must be a number of bytes, not $BLINK_JIT_MEMORY_SIZE" ;;
+    ''|0*|*[!0-9]*) bad_jit_size=1 ;;
+    *) bad_jit_size=$((BLINK_JIT_MEMORY_SIZE % 262144)) ;;
   esac
+  [ "$bad_jit_size" = 0 ] || die "BLINK_JIT_MEMORY_SIZE must be a positive multiple of 262144 bytes, in decimal with no leading zero, not $BLINK_JIT_MEMORY_SIZE"
+  echo "build-blink: TEST BUILD: JIT memory $BLINK_JIT_MEMORY_SIZE bytes" >&2
   MAKEVARS="TARGET_ARCH=-DBLINK_JIT_MEMORY_SIZE=$BLINK_JIT_MEMORY_SIZE"
 fi
 
@@ -94,6 +99,8 @@ cp "$SRC/o//blink/blink" "$OUT/blink"
 cp "$HERE/blink/LICENSE.blink" "$OUT/LICENSE.blink"
 cp "$WORK/ld-musl-x86_64.so.1" "$OUT/musl/lib/ld-musl-x86_64.so.1"
 cp "$WORK/make.log" "$OUT/make.log"
+# A test build can be told apart afterwards.
+if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then echo "$BLINK_JIT_MEMORY_SIZE" > "$OUT/jit-memory-size"; fi
 cp "$HERE/blink/LICENSE.musl" "$OUT/musl/LICENSE.musl"
 chmod 755 "$OUT/blink" "$OUT/musl/lib/ld-musl-x86_64.so.1"
 echo "build-blink: ok $OUT/blink"
