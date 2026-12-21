@@ -141,8 +141,8 @@ static void held(enum call c) {
   int e;
   procmask(0);
   g_alarms = g_usr1s = 0;
+  if (c == SIGSUSPEND) usr1_after(300);  // before the alarm is armed: a slow fork must not eat its 50 ms
   arm(50);
-  if (c == SIGSUSPEND) usr1_after(300);
   // the alarm must land in the call, under its mask: one that ran before it would pass this case falsely
   if (g_alarms) fail("the alarm ran %d times before the call started, want 0", g_alarms);
   rc = call(c, ALRM, 300);

@@ -405,8 +405,8 @@ test('patch 0019: futex(FUTEX_WAIT_BITSET) waits until an absolute deadline or a
 // linux-x64, every case ok. Blink 0001-0019 (-m and -j): "ppoll held: FAIL the SIGALRM held by the call's mask ran 0
 // times on the way out, want 1"; with each failure skipped, pselect6 held fails the same way and ppoll einval and
 // efault with "SIGALRM is blocked after the call: its mask was left behind"; every sigsuspend case passes. The same on
-// Ubuntu 24 arm64 and NetBSD 11 arm64 (relayed, report-t2c1-Linux.txt, report-t2c1-NetBSD.txt; efault, added in
-// review, is not yet measured there); 0001-0020 passes on all three.
+// Ubuntu 24 arm64 and NetBSD 11 arm64 (relayed: report-t2c1-*.txt, then report-t2c1b-*.txt with the efault cases);
+// 0001-0020 passes on all three.
 test('patch 0020: ppoll, pselect6 and rt_sigsuspend restore the signal mask as Linux does', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
