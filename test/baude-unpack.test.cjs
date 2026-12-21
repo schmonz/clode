@@ -9,8 +9,10 @@
 // linked as upstream's is: dynamic, PT_INTERP /lib/ld-musl-x86_64.so.1, NEEDED libc.musl-x86_64.so.1 (linked against
 // the real musl loader, whose SONAME that is). The NEEDED matters: it is what makes musl's loader read its own name
 // at PT_INTERP's p_vaddr (see interp-points-at-cache).
-// Gating is blink-build.test.cjs's: Linux x64 or arm64, or NetBSD arm64 (guests are x86-64; off x64 they are built with the cross compiler of test/baude-guest.cjs, or taken prebuilt from BAUDE_GUESTS); online (it builds Blink) unless BLINK_BUILT names an
-// already-built OUTDIR. Every run gets its own XDG_CACHE_HOME in a temp dir, so the real ~/.cache is never touched.
+// Gating is blink-build.test.cjs's: Linux x64 or arm64, or NetBSD arm64 (guests are x86-64; off x64 they are built with
+// the cross compiler of test/baude-guest.cjs, or taken prebuilt from BAUDE_GUESTS); online (it builds Blink) unless
+// BLINK_BUILT names an already-built OUTDIR. Every run gets its own XDG_CACHE_HOME in a temp dir, so the real ~/.cache
+// is never touched.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -49,8 +51,8 @@ function built() {
   return ctx;
 }
 
-// Builds the fixture `name` (test/baude-fixtures.cjs) to `out`, linked as upstream's claude is (see the top) for the musl
-// ones; or takes it from $BAUDE_GUESTS.
+// Builds the fixture `name` (test/baude-fixtures.cjs) to `out`, linked as upstream's claude is (see the top) for the
+// musl ones; or takes it from $BAUDE_GUESTS.
 function link(name, out) {
   const loader = path.join(built().out, 'musl', 'lib', LOADER_NAME);
   compileGuest(fixtureArgs(name, out, loader), { name });
@@ -77,7 +79,8 @@ function elf(buf) {
 
 // A fresh temp dir per test: the guest fixture (hello unless a test names another), the blobulated baude, the cache
 // root (`opts.cache(d)`, if given, else <d>/cache), and `work`, an empty directory every run starts in (the user's
-// project, as it were). `fixture`: the guest's name in test/baude-fixtures.cjs. opts.mutate(buf): the linked program's bytes, changed.
+// project, as it were). `fixture`: the guest's name in test/baude-fixtures.cjs. opts.mutate(buf): the linked program's
+// bytes, changed.
 async function setup(t, fixture = 'hello-musl', opts = {}) {
   const c = built();
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-case-'));
@@ -305,7 +308,8 @@ test('an unpack dir that lost a part is moved aside and unpacked again, never tr
   const claude = path.join(s.dir, 'claude');
   const edited = fs.statSync(claude).size;
   assert.ok(edited > tr.claudeLen, 'the cached claude is the edited one, longer than the payload\'s');
-  const text = `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen} layout 2 claude ${edited} interp ${path.join(s.dir, 'lib', LOADER_NAME)}\n`;
+  const interp = path.join(s.dir, 'lib', LOADER_NAME);
+  const text = `BAUDE01 ${s.sha256} ${tr.loaderLen} ${tr.claudeLen} layout 2 claude ${edited} interp ${interp}\n`;
   assert.strictEqual(fs.readFileSync(marker, 'utf8'), text);
   const loader = path.join(s.dir, 'lib', LOADER_NAME);
   const damage = {
@@ -368,7 +372,8 @@ test('plan1-layout-reunpacked', async (t) => {
     assert.match(r.stderr, /the cache dir is from an older baude \(it has root\/\); unpacking it again/);
     assert.ok(!fs.existsSync(path.join(s.dir, 'root')), 'no root/ in the new unpack');
     assert.ok(fs.readFileSync(path.join(s.dir, 'complete'), 'utf8')
-      .endsWith(` layout 2 claude ${fs.statSync(path.join(s.dir, 'claude')).size} interp ${path.join(s.dir, 'lib', LOADER_NAME)}\n`));
+      .endsWith(` layout 2 claude ${fs.statSync(path.join(s.dir, 'claude')).size} `
+        + `interp ${path.join(s.dir, 'lib', LOADER_NAME)}\n`));
     assert.strictEqual(elf(fs.readFileSync(path.join(s.dir, 'claude'))).interp.name, path.join(s.dir, 'lib', LOADER_NAME));
     // The old tree went aside whole, where clode's prune clears it; nothing of it is left in the unpack dir.
     const aside = fs.readdirSync(bdir).filter((n) => n.startsWith(`.tmp.${s.sha256}.`));

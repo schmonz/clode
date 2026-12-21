@@ -45,7 +45,8 @@ test('compileGuest fails naming BAUDE_GUESTS and the cross packages when both ar
   try {
     const opts = { name: 'hello-static', arch: 'arm64', spawn: ENOENT };
     const args = ['-o', path.join(d, 'out'), 'hello.S'];
-    const want = { test: (m) => ['BAUDE_GUESTS', 'node test/build-guests.cjs', 'gcc-x86-64-linux-gnu', 'libc6-dev-amd64-cross'].every((x) => m.includes(x)) };
+    const names = ['BAUDE_GUESTS', 'node test/build-guests.cjs', 'gcc-x86-64-linux-gnu', 'libc6-dev-amd64-cross'];
+    const want = { test: (m) => names.every((x) => m.includes(x)) };
     assert.throws(() => compileGuest(args, { ...opts, env: {} }), (e) => want.test(e.message));
     // Set, but the file for this fixture is not in it: the same failure, naming the file.
     assert.throws(() => compileGuest(args, { ...opts, env: { BAUDE_GUESTS: d } }),

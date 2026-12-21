@@ -4,10 +4,10 @@ The tracked record of how often upstream Claude Code runs to completion under ba
 failure class has a section with its reproducer, its hit rate, what is known about its cause, and (from plan 2a
 Task 4 on) its fix and the soak numbers after the fix.
 
-The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64, on linux-arm64 and on NetBSD 11 arm64.
-Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a signal, or no
-exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64, linux-arm64 and NetBSD 11 arm64). Its todo was removed
-after Task 4's final serial soak gave 100/100 (fix round 1).
+The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64, on linux-arm64 and on NetBSD
+11 arm64. Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a
+signal, or no exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64,
+linux-arm64 and NetBSD 11 arm64). Its todo was removed after Task 4's final serial soak gave 100/100 (fix round 1).
 
 ## Status after Task 4 (linux-x64, linux-arm64 and NetBSD 11 arm64)
 
@@ -686,10 +686,10 @@ aarch64-host-only). Then `BAUDE_SOAK_N=100 node --test test/baude-soak.online.te
 `soak: N=100 ok=100 crash=0 hang=0 wrong=0`. Seconds per run (soak TSV): min -4, median 16, max 38, mean 16.29. A
 negative duration can only come from a wall-clock step, the same kind of artifact as plan 2a's measured one ("Final
 soak"), but this run logged no step, so the cause is UNVERIFIED. (Seconds then came from `date +%s`; since plan 2c
-Task 5 they come from /proc/uptime, which no wall-clock step moves; see "The soak harness".) The mean includes that negative entry. The per-run
-figures were not kept (the temp dir was deleted), so the mean and median without it are not available: the median is
-one of 100 ranks and can move by at most one rank step. Plan 2a's x64 median was 16 s: the same. Upstream bytes
-were in a temp dir and are deleted; no core files.
+Task 5 they come from /proc/uptime, which no wall-clock step moves; see "The soak harness".) The mean includes that
+negative entry. The per-run figures were not kept (the temp dir was deleted), so the mean and median without it are not
+available: the median is one of 100 ranks and can move by at most one rank step. Plan 2a's x64 median was 16 s: the
+same. Upstream bytes were in a temp dir and are deleted; no core files.
 
 ### arm64 re-soak with 0001-0019 (plan 2b Task 6)
 
@@ -700,8 +700,8 @@ over 20 MiB left behind.
 
 The drop from 15 s to 9 s on arm64 is not explained by the evidence here, so its cause is UNVERIFIED. 0019
 (FUTEX_WAIT_BITSET) is a candidate, but it applies on x64 too and x64 did not move (16 s to 16 s), and Task 5's NetBSD
-A/B of 0001-0018 against 0001-0019 gave medians 8.7 s and 8.6 s, i.e. no 0019 effect there. Other changes between the two
-runs (0013-0018, the VM's load, the node build) were not separated.
+A/B of 0001-0018 against 0001-0019 gave medians 8.7 s and 8.6 s, i.e. no 0019 effect there. Other changes between the
+two runs (0013-0018, the VM's load, the node build) were not separated.
 
 ## NetBSD 11 arm64 (plan 2b Task 5)
 
@@ -775,7 +775,8 @@ The open costs Task 4 left for this soak:
   only; the earlier vm.proc.map panic needed NFS vnodes, and none was mapped). It got only 5 samples, all 62 entries,
   at 0.5-2.6 s of a 12.2 s run (rc 1 "Not logged in"). After that procfs's maps and map could no longer be read; the
   script swallowed the error, so the cause is not recorded. 62 is therefore the startup count only; the peak was
-  not measured then (it is estimated below, plan 2c Task 4). (The same script on linux-x64 read every sample, peaking at 395.) No panic.
+  not measured then (it is estimated below, plan 2c Task 4). (The same script on linux-x64 read every sample, peaking at
+  395.) No panic.
 
 **Plan 2c follow-up (Task 4, relays t2c4a-t2c4d, NetBSD 11 arm64).**
 - Why procfs gave out: NetBSD's procfs_domap() (procfs_map.c 1.47, the same on netbsd-11 and trunk) builds the whole
@@ -804,8 +805,8 @@ The open costs Task 4 left for this soak:
   runs each; times 12.6-13.5 s for all three). 0018's first split-entry fix (a08531b8, one host mmap per private file
   page) raised it to 126407 (t2c4c), which is why the committed version maps per page only writable mappings.
 - Where the ~49.6k come from (t2c4d, at the peak, the same in all six runs within 25 entries): 41003 are pieces of
-  guest mappings of 1 MiB or more (memorymalloc.c AllocateBig(), one host mmap each under patch 0003; 128 mappings in all are cut,
-  into ~48.9k entries), cut page by
+  guest mappings of 1 MiB or more (memorymalloc.c AllocateBig(), one host mmap each under patch 0003; 128 mappings in
+  all are cut, into ~48.9k entries), cut page by
   page by ProtectVirtual()'s one-page-at-a-time mprotect() of mug pages (40993 cuts); about 7850 are the JIT's code
   mappings (jit.c:1456), cut by its own mprotect() (jit.c:1693, about 7730 cuts). 49.1k of the entries are one page.
   The one-page munmap churn (memorymalloc.c:747, ~352k calls) makes holes but few entries at the peak. Reducing these
@@ -845,17 +846,19 @@ The shim ran natively: blink.log has `/bin/sh: can't emulate: ELF is not AMD64`,
 What "came up" means, from `<baude> daemon status` right after: rc 0, `version: 2.1.353`, its own pid,
 `launcher: /home/schmonz/trees/clode-baude-nb/scripts/stage0.mjs`, `control.sock: reachable`. Its daemon.log reads
 "daemon start ... version=2.1.353", "auth: no token found", "binary identity unresolvable at <d>/cache/.../claude;
-upgrade polling disabled", "control socket bound". Five seconds later, ps showed the daemon as the baude in `<d>/data/clode/baude`. The
-shim (`/bin/sh <d>/wrap.sh`, reparented to init) was still running; it waits for clode. The script pkilled both (and the node under clode, three processes in all). The leftover check could not see
-clode's node: its `ps` listing truncated the argv, so "none was left" holds only for the baude and the shim.
+upgrade polling disabled", "control socket bound". Five seconds later, ps showed the daemon as the baude in
+`<d>/data/clode/baude`. The shim (`/bin/sh <d>/wrap.sh`, reparented to init) was still running; it waits for clode. The
+script pkilled both (and the node under clode, three processes in all). The leftover check could not see clode's node:
+its `ps` listing truncated the argv, so "none was left" holds only for the baude and the shim.
 
 - PRECLAUDE: the script creates `$HOME/.claude` (empty) before the run, nothing else. No credentials were copied or
   read.
 - The ENOENT case is the daemon itself: it is the daemon's own "daemon crashed" line, which clode passed on, and
-  clode's exit status was 71, the status stage0.mjs gave as the shim saw it. It opens `~/.claude/daemon.lock` without creating `~/.claude`. Natively on
-  linux-x64 with a raw wrapper (the payload runs natively there), the same fresh HOME gave the same "ENOENT ...
-  daemon.lock". So this is upstream's behavior in a HOME where Claude has never run, not baude's or clode's. Whether
-  a real user's HOME has `~/.claude`, and whether every first run creates it before a self-spawn, is UNVERIFIED.
+  clode's exit status was 71, the status stage0.mjs gave as the shim saw it. It opens `~/.claude/daemon.lock` without
+  creating `~/.claude`. Natively on linux-x64 with a raw wrapper (the payload runs natively there), the same fresh HOME
+  gave the same "ENOENT ... daemon.lock". So this is upstream's behavior in a HOME where Claude has never run, not
+  baude's or clode's. Whether a real user's HOME has `~/.claude`, and whether every first run creates it before a
+  self-spawn, is UNVERIFIED.
 - 0019 is not what makes the NetBSD daemon come up: 0001-0018 came up too. On NetBSD clode's node is native, so the
   abseil abort that 0019 fixes is not met there.
 - So on NetBSD arm64, clode's wrapper mode routes upstream's self-spawn back through baude, and the background

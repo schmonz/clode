@@ -13,7 +13,8 @@ const CROSS_PACKAGES = 'gcc-x86-64-linux-gnu and libc6-dev-amd64-cross (Ubuntu/D
 
 // Why the Blink/baude tests cannot run on this host, or null: they run on Linux, x64 or arm64, and on NetBSD arm64.
 function hostWhy(platform = process.platform, arch = process.arch) {
-  const ok = (platform === 'linux' && (arch === 'x64' || arch === 'arm64')) || (platform === 'netbsd' && arch === 'arm64');
+  const ok = (platform === 'linux' && (arch === 'x64' || arch === 'arm64'))
+    || (platform === 'netbsd' && arch === 'arm64');
   return ok ? null : `needs a Linux x64 or arm64 host, or NetBSD arm64 (this is ${platform}-${arch})`;
 }
 
@@ -30,8 +31,8 @@ function outputOf(args) {
 
 // Compiles/links a guest with `args` (the output is its -o). `name` is its entry in test/baude-fixtures.cjs.
 // Where the compiler is not installed (ENOENT), a prebuilt guest takes its place: $BAUDE_GUESTS/<name>, copied to the
-// -o path. With neither, or with the file missing, it FAILS (never skips: a gate host that skips proves nothing), naming
-// both routes. `spawn`, `arch` and `env` are injectable for the unit test.
+// -o path. With neither, or with the file missing, it FAILS (never skips: a gate host that skips proves nothing),
+// naming both routes. `spawn`, `arch` and `env` are injectable for the unit test.
 function compileGuest(args, { name, arch = process.arch, spawn = spawnSync, env = process.env } = {}) {
   const cc = guestCc(arch);
   const r = spawn(cc, args, { encoding: 'utf8' });
@@ -45,9 +46,11 @@ function compileGuest(args, { name, arch = process.arch, spawn = spawnSync, env 
       return { status: 0, stdout: '', stderr: '' };
     }
     throw new Error(`${cc} not found: guests are x86-64 programs, and on a ${arch} host they need an x86-64 cross `
-      + `compiler (install ${CROSS_PACKAGES}), or guests prebuilt on a Linux host: run \`node test/build-guests.cjs <dir>\` `
+      + `compiler (install ${CROSS_PACKAGES}), or guests prebuilt on a Linux host: `
+      + `run \`node test/build-guests.cjs <dir>\` `
       + `there and set BAUDE_GUESTS=<dir>. `
-      + (prebuilt ? `BAUDE_GUESTS is set but ${prebuilt} does not exist.` : `BAUDE_GUESTS is ${dir ? 'set but the fixture has no name' : 'not set'}.`));
+      + (prebuilt ? `BAUDE_GUESTS is set but ${prebuilt} does not exist.`
+        : `BAUDE_GUESTS is ${dir ? 'set but the fixture has no name' : 'not set'}.`));
   }
   if (r.error) throw r.error;
   if (r.status !== 0) {

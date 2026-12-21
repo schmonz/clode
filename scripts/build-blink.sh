@@ -33,12 +33,16 @@ GMAKE=$(pick_gnu_make) || die "GNU make is needed, and neither make nor gmake is
 MAKEVARS=
 if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then
   # A test knob (patch 0014): it changes the shipped JIT. Only a positive decimal multiple of kJitBlockSize (262144)
-  # with no leading zero is taken: "0" turns the JIT off, "010" is octal in C, a non-multiple wastes the tail.
+  # with no leading zero and at most 12 digits is taken: "0" turns the JIT off, "010" is octal in C, a non-multiple
+  # wastes the tail.
   case $BLINK_JIT_MEMORY_SIZE in
-    ''|0*|*[!0-9]*) bad_jit_size=1 ;;
+    # More than 12 digits (1 TB and up) is refused before any arithmetic: shell integers are 64-bit and wrap, so
+    # 2^63 and 2^64, which are multiples of 262144, would otherwise pass as a negative number and as 0.
+    ''|0*|*[!0-9]*|?????????????*) bad_jit_size=1 ;;
     *) bad_jit_size=$((BLINK_JIT_MEMORY_SIZE % 262144)) ;;
   esac
-  [ "$bad_jit_size" = 0 ] || die "BLINK_JIT_MEMORY_SIZE must be a positive multiple of 262144 bytes, in decimal with no leading zero, not $BLINK_JIT_MEMORY_SIZE"
+  [ "$bad_jit_size" = 0 ] || die "BLINK_JIT_MEMORY_SIZE must be a positive multiple of 262144 bytes, in decimal" \
+    "with no leading zero and at most 12 digits, not $BLINK_JIT_MEMORY_SIZE"
   echo "build-blink: TEST BUILD: JIT memory $BLINK_JIT_MEMORY_SIZE bytes" >&2
   MAKEVARS="TARGET_ARCH=-DBLINK_JIT_MEMORY_SIZE=$BLINK_JIT_MEMORY_SIZE"
 fi
@@ -89,7 +93,8 @@ done
 
 # 3. Build.
 JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
-(cd "$SRC" && ./configure >"$WORK/configure.log" 2>&1 && "$GMAKE" -j"$JOBS" $MAKEVARS o//blink/blink >"$WORK/make.log" 2>&1) \
+(cd "$SRC" && ./configure >"$WORK/configure.log" 2>&1 \
+  && "$GMAKE" -j"$JOBS" $MAKEVARS o//blink/blink >"$WORK/make.log" 2>&1) \
   || { tail -n 30 "$WORK/configure.log" "$WORK/make.log" >&2 || true; die "blink build failed"; }
 [ -x "$SRC/o//blink/blink" ] || die "blink build produced no o//blink/blink"
 

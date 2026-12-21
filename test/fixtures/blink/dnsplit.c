@@ -7,8 +7,9 @@
 //   <size>-hole   page w/2 munmap()ed, then DONTNEED of pages 0 to w/2-1
 // for a 2 MiB mapping (Blink's patch 0003 backs one of 1 MiB or more with one host mmap) and a 64 KiB one (one host
 // mmap per page); and, as 2m-rofirst-<kind>, a 2 MiB mapping made read-only and then mprotect()ed read-write as a
-// whole before the writes (on NetBSD patch 0018 keeps one host mmap for a read-only mapping). Prints "<case>: ok" or what it read. On stderr, informational: the host's map entries before and
-// after each case, where /proc/self/map (NetBSD) can be read.
+// whole before the writes (on NetBSD patch 0018 keeps one host mmap for a read-only mapping). Prints "<case>: ok" or
+// what it read. On stderr, informational: the host's map entries before and after each case, where /proc/self/map
+// (NetBSD) can be read.
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -41,7 +42,11 @@ static void one(const char *size, long len, const char *kind, int rofirst) {
     if (munmap(p + w / 2 * 4096L, 4096)) { perror("munmap"); exit(2); }
     n = w / 2;
   }
-  if (madvise(p, n * 4096L, MADV_DONTNEED)) { printf("%s: madvise failed: %s\n", what, strerror(errno)); bad = 1; return; }
+  if (madvise(p, n * 4096L, MADV_DONTNEED)) {
+    printf("%s: madvise failed: %s\n", what, strerror(errno));
+    bad = 1;
+    return;
+  }
   fprintf(stderr, "%s: host map entries %d before the split, %d after the DONTNEED\n", what, before, entries());
   for (int i = 0; i < n; ++i)
     for (int j = 0; j < 4096; ++j)

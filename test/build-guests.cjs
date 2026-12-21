@@ -17,11 +17,15 @@ function main(argv, env) {
     if (argv[i] === '--loader') loader = argv[++i]; else rest.push(argv[i]);
   }
   if (rest.length !== 1) {
-    process.stderr.write('usage: node test/build-guests.cjs [--loader PATH] <outdir>   (loader defaults to $BLINK_BUILT/musl/lib/' + LOADER_NAME + ')\n');
+    process.stderr.write('usage: node test/build-guests.cjs [--loader PATH] <outdir>   '
+      + '(loader defaults to $BLINK_BUILT/musl/lib/' + LOADER_NAME + ')\n');
     return 2;
   }
   const outdir = path.resolve(rest[0]);
-  if (loader && !fs.existsSync(loader)) { process.stderr.write(`build-guests: no musl loader at ${loader}\n`); return 2; }
+  if (loader && !fs.existsSync(loader)) {
+    process.stderr.write(`build-guests: no musl loader at ${loader}\n`);
+    return 2;
+  }
   fs.mkdirSync(outdir, { recursive: true });
   // Build here, from the compiler alone: BAUDE_GUESTS would make a missing compiler look like success.
   const env2 = { ...env }; delete env2.BAUDE_GUESTS;

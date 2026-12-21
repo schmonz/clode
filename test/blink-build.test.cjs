@@ -11,8 +11,8 @@
 // 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), and its build log must show what
 // patch 0001 lets through. The tests of a
 // quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter).
-// Runs on Linux x64 and arm64 and NetBSD arm64 hosts alike (Blink is built for the host; the x86-64 guests are built with the cross
-// compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
+// Runs on Linux x64 and arm64 and NetBSD arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
+// with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
 // already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
 const test = require('node:test');
@@ -67,7 +67,8 @@ function setup() {
 // writes blink.log into its cwd. MEASURED 2026-12-20 on NetBSD (report-t18): a run from a scratch dir left a blink.log
 // there, logging the hello and cpuid runs (one "missing syscall 0x122").
 function blinkOpts(c, timeout = 60000) {
-  return { encoding: 'utf8', timeout, cwd: c.tmp, env: { ...process.env, BLINK_LOG_FILENAME: path.join(c.tmp, 'blink.log') } };
+  const env = { ...process.env, BLINK_LOG_FILENAME: path.join(c.tmp, 'blink.log') };
+  return { encoding: 'utf8', timeout, cwd: c.tmp, env };
 }
 
 function run(c, args) {
@@ -120,20 +121,22 @@ test('license files sit beside the artifacts', (t) => {
 // with "blink/open.c:163:1: error: the frame size of 16416 bytes is larger than 16384 bytes
 // [-Werror=frame-larger-than=]". So the patched build's log must show that same frame as a warning; if it does not, the
 // patch no longer matters (or the compiler stopped warning) and this test says so.
-// MEASURED 2026-12-20 on NetBSD 11 arm64 (gcc nb1 20260119 12.5.0, report-t2-diag.txt): the build's make.log has no frame
-// warning at all, so there patch 0001 has nothing to prove; the size of open.c's frame there is UNKNOWN. (The compile
-// line carries no -Wframe-larger-than flag on Linux either: builtin.h's pragma sets it, so the command line cannot be
-// the precondition.) Only NetBSD is excused, so on Linux a missing warning still fails.
+// MEASURED 2026-12-20 on NetBSD 11 arm64 (gcc nb1 20260119 12.5.0, report-t2-diag.txt): the build's make.log has no
+// frame warning at all, so there patch 0001 has nothing to prove; the size of open.c's frame there is UNKNOWN. (The
+// compile line carries no -Wframe-larger-than flag on Linux either: builtin.h's pragma sets it, so the command line
+// cannot be the precondition.) Only NetBSD is excused, so on Linux a missing warning still fails.
 const FRAME_WARNING = /warning: the frame size of \d+ bytes is larger than 16384 bytes \[-Wframe-larger-than=\]/;
 function frameWhy(text, platform = process.platform) {
   if (platform === 'netbsd' && !FRAME_WARNING.test(text)) {
-    return 'this NetBSD gcc reports no oversized frame for blink/open.c in make.log (measured), so 0001 has nothing to prove here';
+    return 'this NetBSD gcc reports no oversized frame for blink/open.c in make.log (measured), '
+      + '0001 has nothing to prove here';
   }
   return null;
 }
 
 test('patch 0001: only NetBSD may lack the frame warning', () => {
-  const warned = 'blink/open.c:163:1: warning: the frame size of 16416 bytes is larger than 16384 bytes [-Wframe-larger-than=]';
+  const warned = 'blink/open.c:163:1: warning: the frame size of 16416 bytes is larger than 16384 bytes '
+    + '[-Wframe-larger-than=]';
   assert.strictEqual(frameWhy('cc -c blink/open.c\n', 'netbsd') !== null, true);
   assert.strictEqual(frameWhy('cc -c blink/open.c\n', 'linux'), null, 'linux: no excuse, the assertion runs and fails');
   assert.strictEqual(frameWhy(warned, 'netbsd'), null);
@@ -285,7 +288,8 @@ const DNFORK = [
   'anon parent-child-exited: parent',
   'shared-file: child', 'shared-file: parent', 'shared-anon: child', 'shared-anon: parent',
 ];
-test('patch 0018: madvise(MADV_DONTNEED) after a fork drops private pages in parent and child, and keeps shared ones', (t) => {
+test('patch 0018: madvise(MADV_DONTNEED) after a fork drops private pages in parent and child, and keeps shared '
+  + 'ones', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
@@ -316,7 +320,8 @@ test('patch 0018: madvise(MADV_DONTNEED) works with more than 10000 file mapping
   if (!bin) return;
   for (const args of [['-m', bin, '12000'], [bin, '12000']]) {
     const r = runGuest(c, args);
-    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.stdout, 'one: ok\nall: ok 12000\n', args.join(' '));
   }
 });
@@ -331,8 +336,8 @@ test('patch 0018: madvise(MADV_DONTNEED) works with more than 10000 file mapping
 // NetBSD keeps an already-faulted page readable after ftruncate(), with or without madvise: MEASURED 2026-12-21 on
 // NetBSD 11 arm64, dntrunc compiled natively (report-t18c): "read-write: madvise rc=0 errno=0", "read-write: below eof
 // ok", "read-write: past eof read 0, want SIGBUS" (the same for read-only and with the madvise left out), where native
-// Linux prints "past eof SIGBUS". Blink matches its host there, so on NetBSD that line is "read 0" and the guest exits 1;
-// everything else (rc 0, the bytes below EOF, no hang) is asserted everywhere. The RED above could not be shown on
+// Linux prints "past eof SIGBUS". Blink matches its host there, so on NetBSD that line is "read 0" and the guest exits
+// 1; everything else (rc 0, the bytes below EOF, no hang) is asserted everywhere. The RED above could not be shown on
 // NetBSD: the host never faults on that page, and 818f8afd printed the same lines there.
 test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated file\'s end returns 0', (t) => {
   const skip = why();
@@ -346,7 +351,8 @@ test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated
     .join('') + 'alive\n';
   for (const args of [['-m', bin], [bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
-    assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.stdout, want,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     // the guest exits 1 for the "read 0" line alone
     assert.strictEqual(r.status, netbsd ? 1 : 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
@@ -375,7 +381,8 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
   const nofds = process.platform === 'netbsd' ? 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept' : all;
   for (const args of [['-m', bin], [bin]]) {
     const r = runGuest(c, args);
-    assert.strictEqual(r.stdout, `free-fds: ${all}\nno-fds: ${nofds}\n`, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.stdout,
+      `free-fds: ${all}\nno-fds: ${nofds}\n`, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });
@@ -430,7 +437,8 @@ test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 
     'dev-null', 'many-fds', 'eventfd'].map((w) => `${w}: ok\n`).join('') + 'epoll: all ok\n';
   for (const args of [['-m', bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
-    assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.stdout, want,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });
@@ -455,7 +463,8 @@ test('patch 0019: futex(FUTEX_WAIT_BITSET) waits until an absolute deadline or a
     .map((w) => `${w}: ok\n`).join('') + 'futexbs: all ok\n';
   for (const args of [['-m', bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
-    assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.stdout, want,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });
@@ -477,11 +486,13 @@ test('patch 0020: ppoll, pselect6 and rt_sigsuspend restore the signal mask as L
   if (!bin) return;
   const cases = ['unblock', 'pending-unblock', 'held', 'pending-held', 'einval', 'efault'];
   const want = ['ppoll', 'pselect6', 'sigsuspend']
-    .flatMap((call) => cases.filter((k) => call !== 'sigsuspend' || !k.startsWith('e')).map((k) => `${call} ${k}: ok\n`))
+    .flatMap((call) => cases.filter((k) => call !== 'sigsuspend' || !k.startsWith('e'))
+      .map((k) => `${call} ${k}: ok\n`))
     .join('') + 'sigmask: all ok\n';
   for (const args of [['-m', bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 60000), killSignal: 'SIGKILL' });
-    assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.stdout, want,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });
@@ -568,7 +579,8 @@ test('patch 0012: CF is right after a JIT\'d add/adc with a negative immediate (
 // NetBSD 11 arm64 without 0013, report-t1.txt, and on linux-x64 with the JIT), so it cannot tell. `-h` lists `-j` only
 // when HAVE_JIT is defined, and make.log carries -fno-align-functions only when configure set JIT_POSSIBLE.
 // With 0013 and not 0014, every guest that fills a page of JIT code died of "assertion failed: !Mprotect(addr, size,
-// PROT_READ | PROT_EXEC, "jit") (EACCES)" (spike report-step6.txt, 6c); with both, they ran, and bench ran 10.8x faster.
+// PROT_READ | PROT_EXEC, "jit") (EACCES)" (spike report-step6.txt, 6c); with both, they ran, and bench ran 10.8x
+// faster.
 test('the JIT is built in: -h offers -j, and configure set the JIT\'s compiler flags (patch 0013)', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -594,7 +606,8 @@ test('the JIT ran: paths went live, and none with -j (patch 0014)', (t) => {
   const bin = buildStatic(t, c, 'minsd');
   if (!bin) return;
   const jit = runGuest(c, ['-Z', '-m', bin, 'plain']);
-  assert.strictEqual(jit.status, 0, `exited ${jit.status} (signal ${jit.signal}): ${jit.stdout}${jit.stderr.slice(0, 2000)}`);
+  assert.strictEqual(jit.status, 0,
+    `exited ${jit.status} (signal ${jit.signal}): ${jit.stdout}${jit.stderr.slice(0, 2000)}`);
   assert.match(jit.stdout, /^plain: 0 of 200000 wrong$/m);
   assert.ok(jitStat(jit.stderr, 'jit_hooks_installed') > 0, `no JIT path went live:\n${jit.stderr.slice(0, 2000)}`);
   const nojit = runGuest(c, ['-Z', '-j', '-m', bin, 'plain']);
@@ -613,7 +626,8 @@ test('bench is at least 5x faster with the JIT than with -j, with the same sum (
   const timed = (args) => {
     const t0 = process.hrtime.bigint();
     const r = spawnSync(path.join(c.out, 'blink'), args, blinkOpts(c, 120000));
-    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     return { out: r.stdout, ms: Number(process.hrtime.bigint() - t0) / 1e6 };
   };
   const jit = timed(['-m', bin, '20000000']);
@@ -622,7 +636,8 @@ test('bench is at least 5x faster with the JIT than with -j, with the same sum (
   assert.strictEqual(jit.out, interp.out, 'the JIT and the interpreter disagree');
   const ratio = interp.ms / jit.ms;
   t.diagnostic(`bench N=2e7: JIT ${Math.round(jit.ms)} ms, -j ${Math.round(interp.ms)} ms, ${ratio.toFixed(1)}x`);
-  assert.ok(ratio >= 5, `only ${ratio.toFixed(1)}x faster with the JIT (${Math.round(jit.ms)} ms vs ${Math.round(interp.ms)} ms)`);
+  assert.ok(ratio >= 5,
+    `only ${ratio.toFixed(1)}x faster with the JIT (${Math.round(jit.ms)} ms vs ${Math.round(interp.ms)} ms)`);
 });
 
 // A Blink with a quarter-size JIT (patch 0014's BLINK_JIT_MEMORY_SIZE=8126464, the size patch 0010's amplifier used:
@@ -666,7 +681,8 @@ test('with a quarter-size JIT, which retires blocks all the time, the JIT fixtur
   if (!retire) return;
   const retired = (b, args) => {
     const r = runGuest(b, ['-Z', '-m', ...args]);
-    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
     return { out: r.stdout, n: jitStat(r.stderr, 'jit_blocks_retired') };
   };
   assert.strictEqual(retired(c, [stage, '1', '1', '3072']).n, 0, 'control: the normal JIT retires no block here');
@@ -691,7 +707,8 @@ test('with a quarter-size JIT, which retires blocks all the time, the JIT fixtur
 // paths jump straight into older ones, under the quarter-size JIT. MEASURED 2026-12-20 on NetBSD 11 arm64: with
 // 0001-0014 8/8 runs died (SIGSEGV, SIGTRAP) within 9 s; with 0001-0015 8/8 right; also on linux-x64 with a scratch
 // build that takes the staged path (see the 0015 patch header). On an rwx host the guest passes either way.
-test('paths that jump into each other, installed while blocks retire, run right under a quarter-size JIT (patch 0015)', (t) => {
+test('paths that jump into each other, installed while blocks retire, run right under a quarter-size JIT '
+  + '(patch 0015)', (t) => {
   const skip = why() || quarterWhy();
   if (skip) return t.skip(skip);
   const c = setup();
