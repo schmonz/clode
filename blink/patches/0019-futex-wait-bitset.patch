@@ -35,7 +35,12 @@ its deadline. Exits that skip the teardown, by reasoning, UNVERIFIED by measurem
 ends the process exits from inside CheckInterrupt, and a handler that longjmps out never returns from the syscall;
 either leaves the waiter counted in its Futex (as a46517e did). Within the process that is moot; g_bus is shared with
 forked processes, where that Futex keeps a slot, and a later wake can count the gone waiter (return 1 for it), but a
-token is not bound to one waiter, so a live waiter that may take it still does: no live waiter loses a wake.
+token is not bound to one waiter, so a live waiter that may take it still does: no live waiter loses a wake. A
+signal that comes at the 8th nested handler (kMaxSigDepth) is not run inside the wait: DeliverSignalRecursively
+refuses, the handler runs after the syscall, and its sigreturn restores the -EINTR its frame saved, so a 0 written
+here would be undone. Then a waiter the wake counted returns EINTR, leaves the token and bumps the generation, so
+every waiter still there may take it (at worst a spurious 0 for one that came after the wake; the wake's count is 1
+too many if every one left already has a token). Reasoned from the code, UNVERIFIED: no fixture nests 8 handlers.
 
 Repro: test/fixtures/blink/futexbs.c (test/blink-build.test.cjs "patch 0019"): the value mismatch (EAGAIN), 200 ms
 deadlines on CLOCK_MONOTONIC and CLOCK_REALTIME (ETIMEDOUT after about 200 ms), a deadline already past, a bitset of 0,
@@ -89,16 +94,28 @@ Evidence:
   EINTR" (N 5003-5026), the other 9 ok. With 0019 as in b3aacb41: 12 ok, "futexbs: all ok", rc 0; 0 of 20 runs
   failed under -m and 0 of 20 under -j on each host. blink-build.test.cjs: Ubuntu 25 tests, 23 pass, 0 fail, 2 skip;
   NetBSD 25, 21 pass, 0 fail, 4 skip.
-- Review fix (linux-x64, 2026-12-21): 0019 as in b3aacb41 took a counted token only at the deadline, so a waiter the
-  wake counted that then left with EINTR stranded it. Probe (a 10 s waiter, a SA_RESTART SIGUSR1 whose handler sleeps
-  400 ms, FUTEX_WAKE 1 at once, a 3 s waiter 100 ms later, FUTEX_WAKE 1 again): natively 3 of 3 "wake1=1 t1 rc=0;
-  wake2=1 t2 rc=0"; b3aacb41 -m and -j 3 of 3 each "wake1=1 t1 rc=-1 Interrupted system call; wake2=0 t2 rc=-1
-  Connection timed out"; this 0019 3 of 3 each as natively. The fixture's wake-in-handler case: natively ok, 0 of 50
-  runs failed (13 cases); b3aacb41 -m and -j "wake-in-handler: FAIL the first wake woke 1 and the first waiter returned
-  -1 errno 4 Interrupted system call, want 1 and 0 (or 0 and EINTR)"; this 0001-0020 13 ok, 0 of 50 failed under -m
-  and 0 of 50 under -j. Build rc 0, 20 applying, the same 2 warnings; blink-build.test.cjs 25 tests, 23 pass, 0 fail,
-  2 skip; sigmask.c 5 of 5 under -m and -j; node under `blink -m`: clode-launcher 3 of 3 rc 0 with 0 "unsupported
-  futex" lines, console.log 3 of 3 rc 0; baude-soak BAUDE_SOAK_N=20: "N=20 ok=20 crash=0 hang=0 wrong=0".
+- Review fix (linux-x64, 2026-12-21; 0019 as in 05e2c4f0): 0019 as in b3aacb41 took a counted token only at the
+  deadline, so a waiter the wake counted that then left with EINTR stranded it. Probe (a 10 s waiter, a SA_RESTART
+  SIGUSR1 whose handler sleeps 400 ms, FUTEX_WAKE 1 at once, a 3 s waiter 100 ms later, FUTEX_WAKE 1 again): natively 3
+  of 3 "wake1=1 t1 rc=0; wake2=1 t2 rc=0"; b3aacb41 -m and -j 3 of 3 each "wake1=1 t1 rc=-1 Interrupted system call;
+  wake2=0 t2 rc=-1 Connection timed out"; this 0019 3 of 3 each as natively. The fixture's wake-in-handler case:
+  natively ok, 0 of 50 runs failed (13 cases); b3aacb41 -m and -j "wake-in-handler: FAIL the first wake woke 1 and the
+  first waiter returned -1 errno 4 Interrupted system call, want 1 and 0 (or 0 and EINTR)"; this 0001-0020 13 ok, 0 of
+  50 failed under -m and 0 of 50 under -j. Build rc 0, 20 applying, the same 2 warnings; blink-build.test.cjs 25 tests,
+  23 pass, 0 fail, 2 skip; sigmask.c 5 of 5 under -m and -j; node under `blink -m`: clode-launcher 3 of 3 rc 0 with 0
+  "unsupported futex" lines, console.log 3 of 3 rc 0; baude-soak BAUDE_SOAK_N=20: "N=20 ok=20 crash=0 hang=0 wrong=0".
+- Ubuntu 24.04 arm64 and NetBSD 11.0_RC2 arm64, relay t2c2b (report-t2c2b-Linux.txt, report-t2c2b-NetBSD.txt),
+  2026-12-21, guests built on linux-x64 from 05e2c4f0 (futexbs.c cksum 4069370454 12545). Builds rc 0, 20 applying
+  (warnings: Ubuntu 2, NetBSD 0). 0001-0020 with 0019 as in b3aacb41: 20 of 20 runs failed under -m and 20 of 20 under
+  -j on each host, every one "wake-in-handler: FAIL the first wake woke 1 and the first waiter returned -1 errno 4
+  Interrupted system call, want 1 and 0 (or 0 and EINTR)" after 12 ok. With 0019 as in 05e2c4f0: 13 ok, 0 of 20
+  failed under -m and 0 of 20 under -j on each host. blink-build.test.cjs: Ubuntu 25 tests, 23 pass, 0 fail, 2 skip;
+  NetBSD 25, 21 pass, 0 fail, 4 skip.
+- Re-review fix (linux-x64, 2026-12-21; this 0019): the kMaxSigDepth case above, which no fixture reaches, is the only
+  code change from 05e2c4f0. Build rc 0, 20 applying, the same 2 warnings. futexbs (13 cases): natively 0 of 50
+  failed; 0001-0020 0 of 50 under -m and 0 of 50 under -j. The probe of the review fix above: "wake1=1 t1 rc=0;
+  wake2=1 t2 rc=0" under -m and -j. sigmask.c 5 of 5 under -m and -j. blink-build.test.cjs 25 tests, 23 pass, 0 fail,
+  2 skip.
 diff --git a/blink/bus.h b/blink/bus.h
 index b0c4e73..4ae3b65 100644
 --- a/blink/bus.h
@@ -127,7 +144,7 @@ index e77566b..c134783 100644
  #define FUTEX_CLOCK_REALTIME_LINUX 256
  
 diff --git a/blink/syscall.c b/blink/syscall.c
-index 126db86..5c60057 100644
+index 126db86..75cd630 100644
 --- a/blink/syscall.c
 +++ b/blink/syscall.c
 @@ -309,48 +309,63 @@ HandleSomeMoreInterrupts:
@@ -330,7 +347,7 @@ index 126db86..5c60057 100644
        if (CompareTime(tick, deadline) > 0)
          tick = deadline;
        rc = pthread_cond_timedwait(&f->cond, &f->lock, &tick);
-@@ -779,12 +824,24 @@ static int SysFutexWait(struct Machine *m,  //
+@@ -779,12 +824,34 @@ static int SysFutexWait(struct Machine *m,  //
          THR_LOGF("futex wait timed out");
        } else {
          THR_LOGF("futex wait returned %s", DescribeHostErrno(rc));
@@ -348,15 +365,25 @@ index 126db86..5c60057 100644
 +    // or the word changed): it was woken, as on Linux, where the wake takes it off the queue first. Taking the token
 +    // on every exit keeps `pending` at most the number of waiters that can take one, so no token is stranded for a
 +    // waiter that came after the wake. After a signal, CheckInterrupt has left -EINTR in ax; the result is 0 instead.
-+    --f->pending;
-+    if (m->interrupted)
-+      Put64(m->ax, 0);
-+    rc = 0;
++    // But at kMaxSigDepth DeliverSignalRecursively refuses to run the handler: its frame, saving ax = -EINTR, is
++    // already built, and its sigreturn after this syscall would undo a 0 here. Then the waiter keeps its EINTR and
++    // leaves the token, and a new generation lets every waiter still here take it (a waiter that came after the wake
++    // may then return 0 early: a spurious wakeup, which Linux allows; a lost wake it would not).
++    if (rc == EINTR && m->sigdepth >= kMaxSigDepth) {
++      ++f->gen;
++      if (f->pending > f->waiters - 1)
++        --f->pending;  // every waiter left has a token already: this one was for the waiter that leaves
++    } else {
++      --f->pending;
++      if (m->interrupted)
++        Put64(m->ax, 0);
++      rc = 0;
++    }
 +  }
    if (!--f->waiters) {
      dll_remove(&g_bus->futexes.active, &f->elem);
      UNLOCK(&f->lock);
-@@ -813,18 +870,25 @@ static int SysFutex(struct Machine *m,  //
+@@ -813,18 +880,25 @@ static int SysFutex(struct Machine *m,  //
    op &= ~FUTEX_PRIVATE_FLAG_LINUX;
    switch (op) {
      case FUTEX_WAIT_LINUX:

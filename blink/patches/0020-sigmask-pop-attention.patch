@@ -70,10 +70,10 @@ Evidence:
   each host; blink-build.test.cjs Ubuntu 25 tests, 23 pass, 0 fail, 2 skip; NetBSD 25, 21 pass, 0 fail, 4 skip.
 
 diff --git a/blink/syscall.c b/blink/syscall.c
-index 5c60057..f9da9b0 100644
+index 75cd630..7bc47f3 100644
 --- a/blink/syscall.c
 +++ b/blink/syscall.c
-@@ -5415,6 +5415,10 @@ static i32 Select(struct Machine *m,          //
+@@ -5425,6 +5425,10 @@ static i32 Select(struct Machine *m,          //
    if (sigmaskp_guest) {
      m->sigmask = oldmask_guest;
      SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
@@ -84,7 +84,7 @@ index 5c60057..f9da9b0 100644
    }
    if (rc != -1) {
      if ((readfds_addr &&
-@@ -5665,6 +5669,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+@@ -5675,6 +5679,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
    const struct sigset_linux *sm;
    struct timespec_linux timeout_linux;
    struct timespec now, timeout, remain, deadline;
@@ -95,7 +95,7 @@ index 5c60057..f9da9b0 100644
    if (sigmaskaddr) {
      if (sigsetsize != 8)
        return einval();
-@@ -5679,8 +5687,6 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+@@ -5689,8 +5697,6 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
    }
    if (!CheckInterrupt(m, false)) {
      if (timeoutaddr) {
@@ -104,7 +104,7 @@ index 5c60057..f9da9b0 100644
        deadline = AddTime(GetTime(), timeout);
        rc = Poll(m, fdsaddr, nfds, deadline);
        now = GetTime();
-@@ -5701,6 +5707,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+@@ -5711,6 +5717,10 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
    if (sigmaskaddr) {
      m->sigmask = oldmask;
      SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
