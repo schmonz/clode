@@ -3,7 +3,7 @@
 // loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
 // another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007; on NetBSD
-// patch 0018, also after a fork and with over 10000 mappings), keep a JIT'd
+// patch 0018, also after a fork, with over 10000 mappings, and stopping where it cannot), keep a JIT'd
 // movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
 // 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
 // have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
@@ -349,6 +349,32 @@ test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     // the guest exits 1 for the "read 0" line alone
     assert.strictEqual(r.status, netbsd ? 1 : 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patch 0018: a DONTNEED that fails partway. 0018 on NetBSD needs a host pipe for a private file page; with no fd
+// free it cannot discard that page. Linux stops at the first mapping it refuses and returns EINVAL for it (an mlock()ed
+// page), and skips holes, returning ENOMEM at the end: MEASURED 2026-12-21 natively on linux-x64 (kernel 5.15), madvise
+// over [anon][x][anon], "hole rc=-1 errno=12 first=zeroed mid=hole last=zeroed", "mlocked rc=-1 errno=22
+// first=zeroed mid=kept last=kept". 0018 as first committed went on past the failure and returned EAGAIN, which Linux
+// never gives there and which WebKit's SYSCALL() retries forever. MEASURED 2026-12-21 on linux-x64 with 0018's NetBSD
+// code switched on (a scratch build, MADV_FREE swapped for MADV_DONTNEED), -m: that version "no-fds: rc=-1
+// errno=EAGAIN first=zeroed file=kept last=zeroed", this one "no-fds: rc=-1 errno=EINVAL first=zeroed file=kept
+// last=kept". Linux, native and under Blink (its madvise needs no fd), discards all three both times. The fixture caps
+// its fd limit at 4096, so on NetBSD it exhausts the host only while the host's limit is at most that (node raises its
+// soft limit to the hard one, 3404 on the NetBSD VM: t2c3).
+test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot discard, as Linux stops', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'dnstop');
+  if (!bin) return;
+  const all = 'rc=0 errno=0 first=zeroed file=file last=zeroed';
+  const nofds = process.platform === 'netbsd' ? 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept' : all;
+  for (const args of [['-m', bin], [bin]]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.stdout, `free-fds: ${all}\nno-fds: ${nofds}\n`, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });
 

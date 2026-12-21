@@ -32,10 +32,11 @@ Fix, NetBSD only, from Blink's own bookkeeping (no host map lookup):
   A window remains: pipe2() takes the lowest free numbers, which are the guest's, for the two fcntl() and two close()
   calls until the move is done; another guest thread's dup2() onto one of them just then would have its fd closed.
 - No host failure aborts Blink. If the pipe, mprotect(), read() or write() (other than EFAULT) or madvise() fails,
-  that page is skipped, the other pages are still handled, and the guest's madvise() fails with EAGAIN, or EINVAL for
-  EBUSY (an mlock()ed page, for which Linux's DONTNEED answer is EINVAL). Blink has no host mlock() of guest memory,
-  so EBUSY is not expected. EAGAIN invites a retry (WebKit's SYSCALL() macro retries it forever), but only private
-  file pages come here, and allocators advise anonymous memory.
+  the call stops at that page, as Linux stops at the first mapping it refuses: the pages before it stay discarded,
+  that page and the ones after it are left as they were, and the guest's madvise() fails with EINVAL. That is Linux's
+  answer for a mapping it will not advise (measured below: an mlock()ed page). A hole is not a failure: it is skipped
+  and the call returns ENOMEM at the end, as before and as on Linux. Not EAGAIN, which Linux never gives here and
+  which WebKit's SYSCALL() macro retries forever: what failed (no free fd, say) need not pass.
 - On every other host the code is unchanged: all of it is under #ifdef __NetBSD__, and the #else is 0007's
   unassert(!madvise(FindHostPage(pt), 4096, MADV_DONTNEED)). Checked on linux-x64 for this version: memorymalloc.c,
   syscall.c and memory.c preprocessed (cc -E -P) with 0001-0015 and with 0001-0015+0018 are identical once
@@ -43,9 +44,10 @@ Fix, NetBSD only, from Blink's own bookkeeping (no host map lookup):
 
 Repro: test/blink-build.test.cjs, the "patch 0007" tests (dontneed.c, dnlinear.c) and the "patch 0018" tests
 (dnfork.c: DONTNEED after a fork, in parent and child, before and after writes; dnmany.c: 12000 private file
-mappings, so 12000+ host mmaps, then DONTNEED; dntrunc.c: DONTNEED of a read page past a truncated file's end).
+mappings, so 12000+ host mmaps, then DONTNEED; dntrunc.c: DONTNEED of a read page past a truncated file's end;
+dnstop.c: one DONTNEED over [anon][private file][anon], with fds free and with none free).
   sh scripts/build-blink.sh OUT && OUT/blink -m dnfork-static && OUT/blink -m dnmany-static 12000
-  OUT/blink -m dntrunc-static
+  OUT/blink -m dntrunc-static && OUT/blink -m dnstop-static
 
 Evidence (NetBSD 11.0_RC2 arm64 on an Apple M1, 4 KiB pages, 2026-12-20, relayed; files in the baude-arm64 drop):
 - report-0018, native madv.c, a written MAP_PRIVATE page (0x58 = 'X' written, 0x46 = 'F' the file):
@@ -110,9 +112,19 @@ without the madvise):
   (native Linux: "read-write: past eof SIGBUS"). Blink under NetBSD prints the same as the host, with this version and
   with 818f8afd's, so the truncation RED of the pipe copy could not be shown on NetBSD; its RED is the linux-x64
   scratch build above. madvise() returning 0, the bytes below the end, and no hang hold on both hosts.
-Known divergence: on a host failure Linux stops at the first failing mapping; this goes on with the remaining pages and
-then fails, so it may discard more than Linux would. A page some other process shares copy-on-write is covered by the
-write; an mlock()ed page cannot arise (see above), and would get EINVAL as on Linux.
+Failure semantics (plan 2c): Linux, natively on linux-x64 (kernel 5.15, 2026-12-21), madvise(MADV_DONTNEED) over
+three adjacent pages [anon written][x][anon written]:
+    hole     rc=-1 errno=12(Cannot allocate memory) first=zeroed mid=hole last=zeroed
+    mlocked  rc=-1 errno=22(Invalid argument) first=zeroed mid=kept last=kept
+  So a hole is skipped (ENOMEM at the end) and a refused mapping stops the call (EINVAL); this version does both.
+  0018's earlier version went on past a failed page and returned EAGAIN. dnstop.c makes the pipe fail: it takes every
+  fd below its limit, then advises [anon 'A'][private file 'X' over 'F'][anon 'B']. linux-x64 scratch builds with the
+  NetBSD code switched on (MADV_FREE swapped for MADV_DONTNEED), -m and -m -j alike:
+    earlier version  no-fds: rc=-1 errno=EAGAIN first=zeroed file=kept last=zeroed
+    this version     no-fds: rc=-1 errno=EINVAL first=zeroed file=kept last=kept
+  and both print "free-fds: rc=0 errno=0 first=zeroed file=file last=zeroed"; dnfork, dnmany 12000 and dntrunc print
+  the same with either. Native Linux and stock Linux Blink print rc=0 and all discarded for both cases (their DONTNEED
+  needs no fd). Blink has no host mlock() of guest memory, so EINVAL from the host's own refusal is not expected.
 
 diff --git a/blink/machine.h b/blink/machine.h
 index e1b65e3..be38fd3 100644
@@ -131,7 +143,7 @@ index e1b65e3..be38fd3 100644
  #define SREG_ES 0
  #define SREG_CS 1
 diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
-index c67f8dc..2103235 100644
+index c67f8dc..de9bab9 100644
 --- a/blink/memorymalloc.c
 +++ b/blink/memorymalloc.c
 @@ -20,6 +20,9 @@
@@ -155,7 +167,7 @@ index c67f8dc..2103235 100644
    } else {
      flags |= PAGE_RSRV;
      vss_delta += pages;
-@@ -1457,6 +1464,98 @@ MemoryDisappeared:
+@@ -1457,6 +1464,94 @@ MemoryDisappeared:
    return enomem();
  }
  
@@ -208,22 +220,23 @@ index c67f8dc..2103235 100644
 +// such a page readable). Such a page has no private copy, so there is nothing
 +// to discard, and Linux returns 0 for it too; the guest's next access faults
 +// as before. `fds` is the caller's pipe, opened here on first use and closed
-+// after a read that may have left the byte in it. On failure, returns -1 with
-+// errno set to what the guest gets, as Linux could return it: EAGAIN, which a
-+// guest may retry, but only private file pages come here, and allocators
-+// advise anonymous memory.
++// after a read that may have left the byte in it. On a host failure, returns
++// -1 with errno EINVAL, Linux's answer for a mapping it will not advise (an
++// mlock()ed one): the caller stops there, as Linux does. Not EAGAIN, which
++// Linux never gives here, and which a retrying caller would spin on, since
++// what failed (no free fd, say) need not pass.
 +static int DontNeedPrivateMug(u64 pt, u8 *page, int fds[2]) {
 +  int e, sysprot;
 +  if (fds[0] == -1 && OpenDontNeedPipe(fds)) {
 +    LOGF("pipe for MADV_DONTNEED failed: %s", DescribeHostErrno(errno));
-+    return eagain();
++    return einval();
 +  }
 +  sysprot = DetermineHostProtection(GetProtection(pt));
 +  if (!(sysprot & PROT_WRITE) &&
 +      Mprotect(page, 4096, sysprot | PROT_WRITE, "dontneed")) {
 +    LOGF("mprotect(%p, 4096, %d) for MADV_DONTNEED failed: %s", page,
 +         sysprot | PROT_WRITE, DescribeHostErrno(errno));
-+    return eagain();
++    return einval();
 +  }
 +  if (write(fds[1], page, 1) != 1) {
 +    // EFAULT: no backing (past the file's end), so nothing to discard
@@ -242,19 +255,14 @@ index c67f8dc..2103235 100644
 +  if (!(sysprot & PROT_WRITE) && Mprotect(page, 4096, sysprot, "dontneed"))
 +    LOGF("mprotect(%p, 4096, %d) after MADV_DONTNEED failed: %s", page,
 +         sysprot, DescribeHostErrno(errno));
-+  if (e) {
-+    // EBUSY is an mlock()ed page, for which Linux's answer is EINVAL
-+    errno = e == EBUSY ? EINVAL : EAGAIN;
-+    return -1;
-+  }
-+  return 0;
++  return e ? einval() : 0;
 +}
 +#endif
 +
  // madvise(MADV_DONTNEED). Linux discards the pages: the next read of a private anonymous page sees zeros, of a
  // private file page the file's bytes again, and a shared page keeps its contents. Guest allocators depend on the
  // zeros (they hand the purged memory out again as zeroed), so this cannot be a no-op. The caller holds mmap_lock.
-@@ -1468,6 +1567,9 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1468,6 +1563,9 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
    i64 a, b, end, orig_virt;
    bool code_changed, hole;
    struct ContiguousMemoryRanges ranges;
@@ -264,16 +272,19 @@ index c67f8dc..2103235 100644
    if (virt & 4095)
      return einval();
    if (size <= 0)
-@@ -1501,9 +1603,17 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1501,9 +1599,20 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
          // private anonymous page that has been touched
          memset(FindHostPage(pt), 0, 4096);
        } else if (key == (PAGE_HOST | PAGE_MAP | PAGE_MUG) && pagesize == 4096) {
 +#ifdef __NetBSD__
 +        // a shared page keeps its bytes, as on Linux; a private one is a
-+        // file page. a failure is the guest's, after the other pages
-+        if (!(pt & PAGE_SHR) &&
-+            DontNeedPrivateMug(pt, FindHostPage(pt), fds) && !err)
++        // file page. on a failure stop here, as Linux stops at the first
++        // mapping it refuses: the pages before stay discarded, this page and
++        // the ones after are untouched, and the guest gets the error
++        if (!(pt & PAGE_SHR) && DontNeedPrivateMug(pt, FindHostPage(pt), fds)) {
 +          err = errno;
++          break;
++        }
 +#else
          // file or shared page, backed by a host mmap() made with the
          // guest's flags, so the host's madvise() has the right effect
@@ -282,7 +293,18 @@ index c67f8dc..2103235 100644
        } else if (HasLinearMapping() && key == (PAGE_HOST | PAGE_MAP)) {
          // the guest's own linear mapping, made with the guest's flags
          AddPageToRanges(&ranges, virt, end);
-@@ -1536,6 +1646,13 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1521,6 +1630,10 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+       virt += 4096;
+       break;
+     }
++#ifdef __NetBSD__
++    if (err)
++      break;
++#endif
+   }
+   // linear ranges: only whole host pages, since a host page may also hold
+   // guest pages outside the range
+@@ -1536,6 +1649,13 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
    free(ranges.p);
    if (code_changed)
      InvalidateSystem(s, false, true);
