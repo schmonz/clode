@@ -12,12 +12,20 @@
 //   none         pages 1000-1009 PROT_NONE (a read faults), then PROT_READ again: the file
 //   alternate    pages 0-63 made read-write and read-only in turn (even ones read-write), the even ones written:
 //                reads right, a write to an odd page faults
+//   fork         a child writes a private copy of the mapping and exits; the parent's mapping is unchanged
 //   shared       a 2 MiB MAP_SHARED mapping made read-only, then read-write, page 3 written; the file has the write;
 //                then its middle 1 MiB munmap()ed: the rest reads right
-//   fork         a child writes a private copy of the mapping and exits; the parent's mapping is unchanged
 // With the argument "churn MIB", it only maps MIB MiB of the file (extended) read-only, makes it read-only again,
 // maps anonymous memory over its first half and munmap()s it all, then prints "churned": a guest whose host calls
 // the Blink tests count.
+// With the argument "mprotect-fail", it maps two adjacent one-page mappings of the file, a MAP_SHARED one through a
+// read-only fd (it may never be made writable) and a MAP_PRIVATE one after it, mprotect()s both read-write as one
+// range, then writes the private page. It prints, for each order in which the two were mapped (the host may place
+// their host pages in either order), "mprotect-fail <order>: mprotect <rc> <errno>, private page write <ok|SIGSEGV>".
+// Linux refuses the call (EACCES) at the shared page, the first in the range, so the private page stays read-only and
+// the write faults. Blink's -m page walk sets the guest protection of every page in the range and the host one of
+// each page that takes it, so the private page is writable there (Blink's behavior since a46517e, not Linux's).
+#include <errno.h>
 #include <fcntl.h>
 #include <setjmp.h>
 #include <signal.h>
@@ -64,6 +72,18 @@ static void file(const char *path, long pages) {
     must(write(fd, buf, PG) == PG, "write");
   }
 }
+static void mprotectfail(int fdrw, int fdro, const char *order) {
+  unsigned char *x = mmap(0, 2 * PG, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  must(x != MAP_FAILED, "mmap");
+  for (const char *o = order; *o; ++o) {
+    if (*o == 's') must(mmap(x, PG, PROT_READ, MAP_SHARED | MAP_FIXED, fdro, PG) == x, "mmap shared");
+    else must(mmap(x + PG, PG, PROT_READ, MAP_PRIVATE | MAP_FIXED, fdrw, 0) == x + PG, "mmap private");
+  }
+  int r = mprotect(x, 2 * PG, PROT_READ | PROT_WRITE), e = r ? errno : 0;
+  p = x;
+  printf("mprotect-fail %s: mprotect %d %d, private page write %s\n", order, r, e, faults(1, 1) ? "SIGSEGV" : "ok");
+  must(!munmap(x, 2 * PG), "munmap");
+}
 static void churn(long mib) {
   long len = mib << 20;
   file("mugrun.tmp", 1);
@@ -79,6 +99,18 @@ int main(int argc, char **argv) {
   sa.sa_handler = onsegv;
   sigaction(SIGSEGV, &sa, 0);
   sigaction(SIGBUS, &sa, 0);
+  if (argc == 2 && !strcmp(argv[1], "mprotect-fail")) {
+    static unsigned char buf[2 * PG];
+    int ro;
+    memset(buf, 'F', sizeof(buf));
+    must((fd = open("mugrun.tmp", O_RDWR | O_CREAT | O_TRUNC, 0600)) != -1, "open");
+    must(write(fd, buf, sizeof(buf)) == sizeof(buf), "write");
+    must((ro = open("mugrun.tmp", O_RDONLY)) != -1, "open read-only");
+    unlink("mugrun.tmp");
+    mprotectfail(fd, ro, "ps");
+    mprotectfail(fd, ro, "sp");
+    return 0;
+  }
   if (argc == 3 && !strcmp(argv[1], "churn")) {
     churn(atol(argv[2]));
     return 0;

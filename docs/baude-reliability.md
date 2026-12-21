@@ -703,7 +703,8 @@ same command: `soak: N=100 ok=100 crash=0 hang=0 wrong=0`, 999 s wall. Seconds p
 9.25. Plan 2a's arm64 median was 15 s (min 10, max 41, mean 16.97), and Task 5's NetBSD median is 9 s. No cores, nothing
 over 20 MiB left behind.
 
-The drop from 15 s to 9 s on arm64 is not explained by the evidence here, so its cause is UNVERIFIED. Plan 2c Task 7 measured it (see "The arm64 15 s -> 9 s question" below): plan 2a's own build runs in 9.86 s there now. 0019
+The drop from 15 s to 9 s on arm64 is not explained by the evidence here, so its cause is UNVERIFIED. Plan 2c Task 7
+measured it (see "The arm64 15 s -> 9 s question" below): plan 2a's own build runs in 9.86 s there now. 0019
 (FUTEX_WAIT_BITSET) is a candidate, but it applies on x64 too and x64 did not move (16 s to 16 s), and Task 5's NetBSD
 A/B of 0001-0018 against 0001-0019 gave medians 8.7 s and 8.6 s, i.e. no 0019 effect there. Other changes between the
 two runs (0013-0018, the VM's load, the node build) were not separated.
@@ -901,8 +902,8 @@ always uses, since NetBSD has no linear memory. Host calls by Blink site, attrib
 | mprotect, jit.c CommitJit_() | the JIT sealing each full page rx (NetBSD only: PaX MPROTECT, patch 0014) | ~144k on NetBSD; 0 on Linux (rwx JIT memory) |
 
 The guest's own munmap and mprotect calls are few (12 munmaps, 29 mprotects in the main process). Blink turned each
-page of them into one host call. Patch 0021 now makes one host call per run of adjacent host pages; its header has
-the design and evidence. It keeps 0018's rule for writable private pages on NetBSD: one mprotect each, then
+page of them into one host call. Patch 0021 now makes one host call per run of adjacent host pages, and does a run
+again page by page if its call fails, so a failure is as narrow as before; its header has the design and evidence. It keeps 0018's rule for writable private pages on NetBSD: one mprotect each, then
 KeepMugApart().
 
 ### Before and after 0021
@@ -915,7 +916,7 @@ KeepMugApart().
 | linux-x64 | the same, N=10 each | 18.29 s (17.7-20.3) | 17.66 s (17.2-18.2) |
 | all three | mugrun churn 64: host munmap / mprotect | ~16570 / ~16400-16491 | 188-192 / 48-139 |
 
-0021 wins most rounds: on NetBSD 9 of 12 rounds faster, 1 tie, 2 slower; on linux-x64 9 of 10 faster, 1 tie. The
+0021 wins most rounds: on NetBSD 8 of 12 rounds faster, 1 tie, 3 slower; on linux-x64 9 of 10 faster, 1 tie. The
 saving is about 0.4-0.6 s per run, inside each build's spread, so it is a small gain, not a new speed class.
 
 Correctness after 0021:
@@ -977,9 +978,14 @@ and the run saw 1 payload sha and 1 cache dir. Every run was ok:
 | 0001-0020 | 9.04 s | 8.7 | 10.2 |
 | 0001-0021 | 8.58 s | 8.2 | 9.6 |
 
-So plan 2a's 15 s median does not reproduce with plan 2a's own Blink. Most of the 15 s -> 9 s drop is not Blink's.
-Blink's part from 0001-0012 to 0001-0021 is about 1.3 s, the same direction as on NetBSD: about 0.7 s by 0019
-(0013-0019 were not bisected) and about 0.5 s from 0021.
+So plan 2a's 15 s median does not reproduce with plan 2a's own Blink: most of the 15 s -> 9 s drop is not Blink's.
+Blink's part, by round (each round runs all four builds back to back):
+- 0001-0021 against 0001-0012: about 1.3 s in the medians; 0001-0021 is faster in 9 of 10 rounds (slower in round 6).
+- 0021 alone (0001-0021 against 0001-0020): about 0.5 s; faster in 8 of 10 rounds, 1 tie (round 8), 1 slower (round
+  2), the same direction as on NetBSD.
+- 0013-0019 (0001-0019 against 0001-0012): about 0.7 s in the medians, but 0001-0019 is faster in only 6 of 10 rounds,
+  and the two ranges overlap (8.7-10.3 s against 8.8-10.6 s). At N=10 that share is inside the spread, so it is
+  UNVERIFIED (not bisected).
 
 What the record says about the rest:
 - The vCPU count was 1 for plan 2a's gate (recorded above) and is 1 now. The 9 s re-soak's count was not recorded

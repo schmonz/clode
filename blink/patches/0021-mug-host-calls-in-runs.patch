@@ -25,9 +25,10 @@ munmap()s are the per-page ones as before (such a page's range starts below the 
 the repeated mprotect() of one host page is made once.
 Differences, by reasoning: a run's munmap() comes later within the same RemoveVirtual() (after the guest entries of
 its later pages are cleared, as for the first), never after it returns; the host protection of up to one page table
-of pages changes before their guest entries, where it was one page at a time (host first, as before); a failing host
-call fails for its whole run, where the per-page code went on to the next page, and the guest's mprotect() fails
-either way.
+of pages changes before their guest entries, where it was one page at a time (host first, as before). A failing host
+mprotect() of a run (the kernel may refuse the whole call for one page, e.g. a MAP_SHARED page of a read-only fd made
+writable) is done again page by page (ProtectMugRun()), so, as before 0021, only the pages that fail keep their old
+host protection, and the guest's mprotect() fails as before.
 
 Repro: test/blink-build.test.cjs "patch 0021" (test/fixtures/blink/mugrun.c):
   OUT/blink -m mugrun-static churn 64   # under strace -f (Linux) or ktrace (NetBSD), count munmap and mprotect
@@ -41,6 +42,13 @@ Evidence:
 - linux-x64 `claude -p hello`, counting build (count4.diff) on 0001-0020 and on 0001-0021, one run each, host calls
   by the guest call that made them: the 160 MiB MAP_FIXED file mmap, 40616 munmaps -> 1; the 6 mprotect(PROT_READ),
   41005 mprotects -> 95; the child's exec, 118090 munmaps -> 298.
+- The retry (review fix round 1), linux-x64: mugrun's mprotect-fail mode maps a MAP_SHARED page of a read-only fd
+  and a MAP_PRIVATE page next to it, in both orders, mprotect()s both read-write, and writes the private page. Native
+  Linux: EACCES, and the write faults (Linux stops at the shared page, first in the range). Under -m, 0001-0020:
+  EACCES, and the write is ok (Blink sets every page's guest protection and the host one of each page that takes
+  it); 0021 without the retry: the write faults for one order (the run's one host call failed, so the private page
+  stayed read-only on the host while its guest entry said writable); with the retry: ok for both orders, as
+  0001-0020. The retry is UNVERIFIED on NetBSD and Ubuntu arm64 (the relays below ran 0021 before it).
 - NetBSD 11.0_RC2 arm64 (2026-12-21, relayed, report-t2c7b; 4 vCPUs, node v24.18.0): 0001-0021 builds with 0
   warnings (its NetBSD-only branch included). mugrun every case ok under 0001-0020 and 0001-0021, -m and -j; churn
   64 under ktrace: 0001-0020 munmap 16571, mprotect 16491; 0001-0021 munmap 189, mprotect 139. One ktrace'd `claude
@@ -60,7 +68,7 @@ Evidence:
   median 17.66 s (17.2-18.2); 0001-0021 faster in 9 rounds, 1 tie. Same four test files: 0 fail.
 
 diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
-index a56cdde..ea80898 100644
+index a56cdde..d987eab 100644
 --- a/blink/memorymalloc.c
 +++ b/blink/memorymalloc.c
 @@ -714,9 +714,39 @@ static void WaitForPageToNotBeLocked(struct System *s, i64 virt, u8 *pte) {
@@ -148,7 +156,7 @@ index a56cdde..ea80898 100644
          }
          if ((virt += 4096) >= end) {
            s->rss += rss_delta;
-@@ -1357,6 +1390,63 @@ bool IsFullyUnmapped(struct System *s, i64 virt, i64 size) {
+@@ -1357,6 +1390,79 @@ bool IsFullyUnmapped(struct System *s, i64 virt, i64 size) {
    return true;
  }
  
@@ -160,6 +168,28 @@ index a56cdde..ea80898 100644
 +// leaves a few host map entries, not one per page. A writable private page
 +// on NetBSD still has its own call and KeepMugApart() (patch 0018). Returns
 +// -1 if any host call failed.
++// patch 0021: one host mprotect() for a run of adjacent mug pages. If it
++// fails (e.g. one page's host mapping may not take the protection, which
++// the kernel may refuse for the whole call), the run is done again page by
++// page, so that, as before 0021, only the pages that fail keep their old
++// host protection. Returns -1 if any page failed.
++static int ProtectMugRun(u8 *run, size_t runsize, int sysprot, long pagesize) {
++  int rc = 0;
++  size_t off;
++  if (!Mprotect(run, runsize, sysprot, "mug"))
++    return 0;
++  LOGF("mprotect(%p, %#zx, %d) of mug pages failed: %s; retrying page by page",
++       run, runsize, sysprot, DescribeHostErrno(errno));
++  for (off = 0; off < runsize; off += pagesize) {
++    if (Mprotect(run + off, pagesize, sysprot, "mug")) {
++      LOGF("mprotect(%p, %#lx, %d) of a mug page failed: %s", run + off,
++           pagesize, sysprot, DescribeHostErrno(errno));
++      rc = -1;
++    }
++  }
++  return rc;
++}
++
 +static int ProtectMugPages(u8 *mi, i64 ti, i64 virt, i64 end, int sysprot,
 +                           long pagesize) {
 +  u64 pt;
@@ -193,26 +223,20 @@ index a56cdde..ea80898 100644
 +      runsize += pagesize;
 +      continue;
 +    }
-+    if (runsize && Mprotect(run, runsize, sysprot, "mug")) {
-+      LOGF("mprotect(%p, %#zx, %d) of mug pages failed: %s", run, runsize,
-+           sysprot, DescribeHostErrno(errno));
++    if (runsize && ProtectMugRun(run, runsize, sysprot, pagesize))
 +      rc = -1;
-+    }
 +    run = real;
 +    runsize = pagesize;
 +  }
-+  if (runsize && Mprotect(run, runsize, sysprot, "mug")) {
-+    LOGF("mprotect(%p, %#zx, %d) of mug pages failed: %s", run, runsize,
-+         sysprot, DescribeHostErrno(errno));
++  if (runsize && ProtectMugRun(run, runsize, sysprot, pagesize))
 +    rc = -1;
-+  }
 +  return rc;
 +}
 +
  int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
                     bool hostonly) {
    u8 *mi;
-@@ -1406,6 +1496,8 @@ int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
+@@ -1406,6 +1512,8 @@ int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
          }
          continue;
        }
@@ -221,7 +245,7 @@ index a56cdde..ea80898 100644
        for (;;) {
          if (!(pt & PAGE_V)) {
            goto MemoryDisappeared;
-@@ -1413,21 +1505,6 @@ int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
+@@ -1413,21 +1521,6 @@ int ProtectVirtual(struct System *s, i64 virt, i64 size, int prot,
          if (HasLinearMapping() && (pt & (PAGE_HOST | PAGE_MAP | PAGE_MUG)) ==
                                        (PAGE_HOST | PAGE_MAP)) {
            AddPageToRanges(&ranges, virt, end);

@@ -506,14 +506,18 @@ test('patch 0020: ppoll, pselect6 and rt_sigsuspend restore the signal mask as L
 // (map 64 MiB of a file read-only, mprotect it read-only, MAP_FIXED over half, munmap it all) counts the host calls:
 // MEASURED 2026-12-21 on linux-x64 (strace -f -c), 0001-0020 makes 16570 munmap and 16400 mprotect calls, 0001-0021
 // 188 and 48; relayed, Ubuntu 24 arm64 (strace) 16574/16402 -> 192/50 and NetBSD 11 arm64 (ktrace) 16571/16491 ->
-// 189/139 (report-t2c7a, report-t2c7b), with mugrun ok under both builds there too.
+// 189/139 (report-t2c7a, report-t2c7b), with mugrun ok under both builds there too. mprotect-fail (fix round 1):
+// MEASURED 2026-12-21 on linux-x64, natively "mprotect -1 13, private page write SIGSEGV" for both orders; under -m,
+// 0001-0020 "ok" for both, 0021 before its page-by-page retry "SIGSEGV" for ps (the failed run left the private page
+// read-only on the host while its guest entry said writable), and with the retry "ok" for both again.
 // Host munmap and mprotect calls of a blink run, every thread: strace on Linux, ktrace on NetBSD; null without one.
 function hostMapCalls(c, args) {
   const log = path.join(c.tmp, 'trace.out');
   const blink = path.join(c.out, 'blink');
   let r, text;
   if (process.platform === 'linux') {
-    if (spawnSync('strace', ['-V']).status !== 0) return null;
+    // strace -V would pass where ptrace is not allowed (a container without CAP_SYS_PTRACE): trace a real command
+    if (spawnSync('strace', ['-f', '-qq', '-o', '/dev/null', 'true']).status !== 0) return null;
     r = spawnSync('strace', ['-f', '-qq', '-o', log, '-e', 'trace=munmap,mprotect', blink, ...args], blinkOpts(c));
     text = fs.readFileSync(log, 'utf8');
   } else if (process.platform === 'netbsd') {
@@ -540,8 +544,14 @@ test('patch 0021: file and shared mappings stay right, and their host munmap/mpr
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
+  // A host mprotect() of a run that fails is done again page by page, so (as before 0021) only the page that cannot
+  // take the protection keeps its old one. Linux says SIGSEGV for both writes (it stops at the shared page, first in
+  // the range); Blink's -m sets every page's guest protection, as since a46517e, so the private page is writable.
+  const f = runGuest(c, ['-m', bin, 'mprotect-fail']);
+  assert.strictEqual(f.stdout, ['ps', 'sp'].map((o) => `mprotect-fail ${o}: mprotect -1 13, private page write ok\n`)
+    .join(''), `mprotect-fail: exited ${f.status} (signal ${f.signal}) ${f.stderr.slice(0, 2000)}`);
   const h = hostMapCalls(c, ['-m', bin, 'churn', '64']);
-  if (!h) return t.skip('no strace (Linux) or ktrace (NetBSD) here to count host calls with');
+  if (!h) return t.skip('no strace that can trace (Linux) or ktrace (NetBSD) here to count host calls with');
   assert.strictEqual(h.r.stdout, 'churned\n', `churn: exited ${h.r.status} (signal ${h.r.signal}) ${h.r.stderr}`);
   // 64 MiB is 16384 pages; one call per page would be over 32768
   assert.ok(h.n < 2048, `churn made ${h.n} host munmap/mprotect calls, want under 2048`);
