@@ -387,7 +387,9 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
 // MEASURED 2026-12-21 on NetBSD 11 arm64 (relay t2c4b), -m and -j: 0018 at 5e33720f "2m-ro: page 0 byte 0 is 0x58, want
 // 0x46", the same for 2m-relro and 2m-hole; with one host mmap per page for every private file mapping (a08531b8) all
 // ok. 0018 now does that only for writable ones, and splits a read-only one's pages off as they become writable, with
-// alternating advice so they cannot merge again (the 2m-rofirst cases). Linux (native and under Blink) prints ok for
+// alternating advice so they cannot merge again (the 2m-rofirst cases): MEASURED 2026-12-21 on NetBSD 11 arm64 (relay
+// t2c4c), all 11 ok under -m and -j, and with the advice taken out exactly the three 2m-rofirst cases fail
+// ("page 0 byte 0 is 0x58, want 0x46"). Linux (native and under Blink) prints ok for
 // every case, MEASURED 2026-12-21 on linux-x64, as does a linux-x64 scratch build with 0018's NetBSD code on (Linux's
 // DONTNEED drops the page however the entry was split, so the RED is NetBSD's alone).
 test('patch 0018: madvise(MADV_DONTNEED) drops written private file pages after the mapping was split', (t) => {

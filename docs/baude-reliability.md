@@ -731,9 +731,8 @@ ioctl TCGETS lines did not appear by those names in these logs.
 
 One probe run under `ktrace -i -t c` (12.1 s, a 92 MB trace, syscall records only) made 565913 host syscalls:
 **munmap 353973 (63%) and mprotect 190229 (34%)**, 96% of the total between them. Next: __clock_gettime50 7844,
-mmap 3987, ___lwp_park60 2807, _lwp_unpark 1382. Which Blink paths make the munmap and mprotect calls is UNVERIFIED;
-the JIT's map-every-block-afresh (patch 0014) and Blink's own page management are the candidates to look at if
-NetBSD's speed ever matters. The run is already well under the bar.
+mmap 3987, ___lwp_park60 2807, _lwp_unpark 1382. Which Blink paths make the munmap and mprotect calls was measured
+later (plan 2c Task 4, below): Blink's own page management and its JIT. The run is already well under the bar.
 
 The open costs Task 4 left for this soak:
 - 0018's per-call pipe (private file pages under MADV_DONTNEED): pipe2 is not among the 45 most frequent calls, so
@@ -742,10 +741,10 @@ The open costs Task 4 left for this soak:
 - Host map-entry growth from 0018's mprotect splits: maps.cjs sampled `/proc/<pid>/maps` every 500 ms (local FFS
   only; the earlier vm.proc.map panic needed NFS vnodes, and none was mapped). It got only 5 samples, all 62 entries,
   at 0.5-2.6 s of a 12.2 s run (rc 1 "Not logged in"). After that procfs's maps and map could no longer be read; the
-  script swallowed the error, so the cause is not recorded. 62 is therefore the startup count only; **the peak is
-  UNVERIFIED**. (The same script on linux-x64 read every sample, peaking at 395.) No panic.
+  script swallowed the error, so the cause is not recorded. 62 is therefore the startup count only; the peak was
+  not measured then (it is estimated below, plan 2c Task 4). (The same script on linux-x64 read every sample, peaking at 395.) No panic.
 
-**Plan 2c follow-up (Task 4, relays t2c4a and t2c4b, NetBSD 11 arm64).**
+**Plan 2c follow-up (Task 4, relays t2c4a-t2c4d, NetBSD 11 arm64).**
 - Why procfs gave out: NetBSD's procfs_domap() (procfs_map.c 1.47, the same on netbsd-11 and trunk) builds the whole
   text in a kernel buffer of at most 256 KiB and fails with ENOMEM past it. mapcap.c (natively, `/proc/self/map`):
   readable up to 4883 entries (253890 bytes, 52.0 bytes a line), ENOMEM (errno 12) from about 5080 on. procfs is
@@ -754,9 +753,29 @@ The open costs Task 4 left for this soak:
   Linux-format `maps`. Never `maps`, `pmap` or `vm.proc.map`.
 - In `claude -p hello`, `/proc/<pid>/map` passes that limit at 2.5-3.3 s in every run, with and without 0018
   (t2c4a: 0001-0020 peaks 1502-1830 while readable; without 0018, 1610), so 0018 is not what grows the map. At the last
-  readable sample most entries are one page, `r-x rwx COW` (1158-1388 of them). The whole-run peak stays
-  UNVERIFIED: sampling kern.pool's "vmmpepl" (the map-entry pool) failed as a counter, since its pr_nout only rose once
-  (+152261 in one run) and stayed flat while procfs rose by 826-1766 (t2c4b).
+  readable sample most entries are one page, `r-x rwx COW` (1158-1388 of them). Sampling kern.pool's "vmmpepl" (the
+  map-entry pool) failed as a whole-run counter: its pr_nout only rose once (+152261 in one run) and stayed flat while
+  procfs rose by 826-1766 (t2c4b).
+- The whole-run measure is therefore an ESTIMATE (t2c4c, t2c4d): a measurement-only counting build logs every host
+  mmap, munmap, mprotect and madvise(MADV_RANDOM) Blink makes (address, length, call site, and a CLOCK_MONOTONIC time
+  every 16 calls), and a replay keeps the map at page granularity (mmap makes an entry, munmap removes pages, mprotect
+  and madvise clip at their ends, nothing merges). It leaves out mappings Blink does not make (libc, stacks, malloc)
+  and any kernel merge. Against `/proc/<pid>/map` sampled every 2 ms, 6-9 samples per run while procfs answers: 40-80
+  entries low below ~1500 (procfs shows ~63 before Blink's first logged call), up to 8% high near 1800-1950, and once
+  5352 against 4281 (+25%). So it is good for the shape and the size class, not for the exact count.
+- The estimated peak of `claude -p hello`'s main Blink process is about 49.6k entries, reached within the first
+  second and held until exit (8.0k-8.3k at the end). It does not depend on 0018: 49634 and 49615 with 0018 as
+  committed, 49615 and 49610 with 0018 before its split-entry fix (5e33720f), 49619 and 49615 with no 0018 (t2c4d, two
+  runs each; times 12.6-13.5 s for all three). 0018's first split-entry fix (a08531b8, one host mmap per private file
+  page) raised it to 126407 (t2c4c), which is why the committed version maps per page only writable mappings.
+- Where the ~49.6k come from (t2c4d, at the peak, the same in all six runs within 25 entries): 41003 are pieces of
+  guest mappings of 1 MiB or more (memorymalloc.c AllocateBig(), one host mmap each under patch 0003; 128 mappings in all are cut,
+  into ~48.9k entries), cut page by
+  page by ProtectVirtual()'s one-page-at-a-time mprotect() of mug pages (40993 cuts); about 7850 are the JIT's code
+  mappings (jit.c:1456), cut by its own mprotect() (jit.c:1693, about 7730 cuts). 49.1k of the entries are one page.
+  The one-page munmap churn (memorymalloc.c:747, ~352k calls) makes holes but few entries at the peak. Reducing these
+  entries, and the munmap/mprotect churn behind them, belongs to plan 2c Task 7 (Blink's page management and JIT), not
+  to 0018. No failure from their number was seen in these runs.
 - Who makes the churn (t2c4b, a measurement-only build counting Blink's host Mmap/Munmap/Mprotect by call site, one
   run, 0018 at a08531b8): munmap memorymalloc.c:747 (FreePage(), one mug page at a time) 346936, all one page; mmap
   memorymalloc.c:142 (AllocateBig()) 236202, 235751 of one page (that build's 0018 mapped every private file page

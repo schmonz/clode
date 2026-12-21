@@ -116,12 +116,13 @@ The NetBSD RED/GREEN above is for 0018's second version (279cdf30's code). fb817
 on NetBSD (report-t18c): dnfork all ok, dnmany 12000 in 0.83 s, dntrunc as below; Ubuntu arm64 56 tests, 0 fail. That
 NetBSD's write(2) from a page with no backing gives EFAULT stays UNVERIFIED: the host never leaves such a page unbacked
 in dntrunc.
-UNVERIFIED for Claude Code: the cost, per madvise() that meets private file pages, of pipe2(), two fcntl() and four
-close() calls, and per touched private file page of write(), read(), one write fault (a 4 KiB copy when the page is not
-yet this process's own), one madvise(), and two mprotect() calls if the page is read-only. In a read-only mapping that
-mprotect() splits the page off for good (+1 or +2 host map entries per page; t2c4a split.c "ro: 0018 on 64 pages one
-apart ... (+128)"; whole-mapping mprotect() does not merge them again). One madvise() per odd page ProtectVirtual()
-makes writable (KeepMugApart()): UNVERIFIED cost until relay t2c4c.
+Cost per call: per madvise() that meets private file pages, pipe2(), two fcntl() and four close() calls; per touched
+private file page, write(), read(), one write fault (a 4 KiB copy when the page is not yet this process's own), one
+madvise(), and two mprotect() calls if the page is read-only. In a read-only mapping that mprotect() splits the page
+off for good (+1 or +2 host map entries per page; t2c4a split.c "ro: 0018 on 64 pages one apart ... (+128)";
+whole-mapping mprotect() does not merge them again). KeepMugApart() adds one madvise() per odd page ProtectVirtual()
+makes writable. Measured whole-run cost in `claude -p hello` (relays t2c4c and t2c4d, below): none in time, and no
+change in the host map entry peak.
 Known divergence, the host's: NetBSD keeps an already-faulted private file page readable after ftruncate() cuts it
 off, where Linux raises SIGBUS. Measured natively on NetBSD 11 arm64 (report-t18c, dntrunc.c built with cc, with and
 without the madvise):
@@ -149,9 +150,24 @@ Blink makes them, the 0018 sequence per page, host map entries from /proc/self/m
   under ReserveVirtual()) where 0018 at 5e33720f made 3989 in all, each a host map entry while it lasts; its
   /proc/<pid>/map passed its 256 KiB limit (~4900 entries) before any sample above 64, where 5e33720f's stayed
   readable to 2.9-3.0 s (889-1829 entries). Hence this version: per page only for
-  writable mappings, with KeepMugApart() (the 2m-rofirst cases). Its NetBSD results: UNVERIFIED until relay t2c4c.
+  writable mappings, with KeepMugApart() (the 2m-rofirst cases).
   Linux (native, under Blink, and the linux-x64 scratch build with this patch's NetBSD code on) prints ok for every
   case: its DONTNEED drops private pages however the entry was split.
+  Relay t2c4c, NetBSD: dnsplit all 11 ok under -m and -j with this version and with a08531b8's; with KeepMugApart()'s
+  madvise() taken out (MEASUREMENT ONLY), exactly 2m-rofirst-ro, -relro and -hole fail ("page 0 byte 0 is 0x58, want
+  0x46") in both modes. Natively (rofirst.c: 64 pages of a read-only 4 MiB private file mapping made writable one by
+  one, written, then the 0018 sequence): "without odd-page MADV_RANDOM: ... written -63 ... pages not 'F': 64 of 64",
+  "with odd-page MADV_RANDOM: ... written +0 ... pages not 'F': 0 of 64". So the write faults merge neighbours back
+  into one entry unless their advice differs, and then DONTNEED keeps the bytes: the advice is needed.
+  Cost in `claude -p hello` (ktrace, t2c4c): 4055 host mmaps, 867 of one page (a08531b8: 239298 and 236101); 7 madvise
+  MADV_RANDOM; times 12.2/11.7/13.4 s (a08531b8 13.0/12.2 s). Host map entries: procfs stops answering early in the
+  run (past ~4900 entries), so a counting build (MEASUREMENT ONLY) logged every host mmap/munmap/mprotect/madvise
+  Blink makes and a replay estimated the entries: peak 49634 and 49615 with this version, 49615 and 49610 with
+  5e33720f's 0018, 49619 and 49615 with no 0018 at all (t2c4d; a08531b8's: 126407, t2c4c). Against /proc/<pid>/map,
+  6-9 samples per run while it answers: the estimate is 40-80 entries low below ~1500 (procfs shows ~63 entries before
+  Blink's first logged call), up to 8% high near 1800-1950 (cause not measured), and once 5352 against 4281. At the
+  peak, 41003 of the entries are pieces of 1 MiB-or-larger guest mappings cut page by page by ProtectVirtual()'s
+  per-page mprotect(), and about 7850 are the JIT's, cut by its own mprotect(); neither is this patch's.
 Failure semantics (plan 2c): Linux, natively on linux-x64 (kernel 5.15, 2026-12-21), madvise(MADV_DONTNEED) over
 three adjacent pages [anon written][x][anon written]:
     hole     rc=-1 errno=12(Cannot allocate memory) first=zeroed mid=hole last=zeroed
