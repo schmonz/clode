@@ -75,12 +75,14 @@ left alone (UNVERIFIED whether they lose signals the same way).
 Fork sharing, RULING: not emulated. On Linux a fork's child and its parent use one epoll set (measured natively,
 Evidence: the child's epoll_ctl(ADD) and its consumption of a one-shot are what the parent's next wait sees). NetBSD
 gives the child no kqueue at all (measured, report-t4-r1: the child's fcntl(F_GETFD) on it is EBADF), so the two
-processes cannot reach one kqueue by inheritance. Passing it by SCM_RIGHTS instead: UNVERIFIED on NetBSD (relay
-t2c3). Even where a kqueue could be shared, its knotes name fds of one fd table, and after the fork the two tables
-part (each closes, opens and dup2()s on its own), so sharing would take one process owning the kqueue and the other
-sending it every epoll_ctl() (with the fd itself, by SCM_RIGHTS) and every wait over a socket, kept alive past the
-owner's exit: a broker far larger than this patch. The case it serves, a child that keeps using its parent's epoll
-without exec, is UNVERIFIED in Claude Code; a child that execs closes a CLOEXEC epoll and is unaffected.
+processes cannot reach one kqueue by inheritance, and NetBSD refuses to send one by SCM_RIGHTS either (measured,
+report-t2c3-NetBSD, kqpass.c natively: "parent: sendmsg(SCM_RIGHTS kq)=-1 errno=9 Bad file descriptor", "child:
+recvmsg=1 errno=0 controllen=0 (no fd)"; macOS 10.9 likewise refuses it, with EINVAL). So no two processes can hold
+one kqueue, and the only route left is a broker: one process owning the kqueue, the other sending it every
+epoll_ctl() (the fd itself by SCM_RIGHTS, since the two fd tables part after the fork) and every wait over a socket,
+kept alive past the owner's exit; far larger than this patch. The case it serves, a child that keeps using its
+parent's epoll without exec, is UNVERIFIED in Claude Code; a child that execs closes a CLOEXEC epoll and is
+unaffected.
 
 Repro: test/blink-build.test.cjs "patches 0016, 0017: the epoll fixture passes" (test/fixtures/blink/epoll.c: pipe
 EPOLLIN with data, socket EPOLLOUT, RDHUP/HUP, MOD, DEL, the errnos, ONESHOT, ET, timeouts 0/50 ms and epoll_pwait2,
@@ -150,7 +152,19 @@ Evidence:
     parent crashes (SIGSEGV) after a fork (epshare.c); the old and the new 0016 give the same line for each case
     alone (the fixture's case-name arguments). many-fds, 3 runs each, 200 all-ready waits:
     old 0016 155-158 ms (-m) and 211-215 ms (-j); new 81-85 ms (-m) and 137-142 ms (-j). 1000 ADDs: about 30 ms both.
-  - NetBSD 11 and Ubuntu 24.04 arm64: relay t2c3 (pending).
+- Plan 2c Task 3, relayed (t2c3), 2026-12-21; bo = the series at 59c3f69a (old 0016), bn = at 4d960578 (new):
+  - NetBSD 11.0_RC2 arm64 (report-t2c3-NetBSD): bo and bn build with 0 warnings. epoll.c: 0 of 10 runs failed for
+    each build under -m and -j, 19 cases ok and "epoll: all ok"; every wait with all 1001 ready gave all 1001
+    ("200200 events"). many-fds alone, 5 runs each, 200 all-ready waits: bo 128.6-129.1 ms -> bn 25.3-26.3 ms (-m),
+    bo 160.9-162.7 ms -> bn 57.8-58.4 ms (-j); 1000 ADDs 1.7-1.9 -> 1.5 ms (-m). blink-build.test.cjs with bn:
+    25 tests, 21 pass, 0 fail, 4 skip.
+  - Ubuntu 24.04 arm64 (report-t2c3-Linux; host epoll, so bo and bn run the same code): 0 of 10 failed, 19 ok, for
+    each build and mode; all-ready waits bo 12.3-15.9 / bn 12.3-16.4 ms (-m), bo 47.0-50.4 / bn 47.1-48.0 ms (-j).
+    blink-build.test.cjs: 25 tests, 23 pass, 0 fail, 2 skip.
+  - fd limits: soft 1024 on both (hard 3404 NetBSD, 1048576 Ubuntu). many-fds passed at soft 1024 too (bn -m, both
+    hosts): its host fds are the 1000 dup()s, 2 pipes, the epoll and stdio, about 1008, plus Blink's own few, under
+    1024; the 1064 it asks of RLIMIT_NOFILE is only margin (under Blink a guest setrlimit() moves Blink's count, not
+    the host's).
 
 diff --git a/blink/blink.c b/blink/blink.c
 index 0f328e1..1fbd314 100644
