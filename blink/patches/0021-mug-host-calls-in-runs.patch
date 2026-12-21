@@ -53,7 +53,9 @@ Evidence:
   baude-soak: 0 fail, among them 0018's dnfork, dnmany, dntrunc, dnstop and dnsplit tests.
 - Ubuntu 24 arm64 (2026-12-21, relayed, report-t2c7a; 1 vCPU, node v26.15.0): mugrun every case ok under 0001-0020
   and 0001-0021, -m and -j; churn 64 under strace -f: 0001-0020 munmap 16574, mprotect 16402; 0001-0021 192 and 50.
-  The same four test files with 0001-0021: 0 fail (blink-build 28 of 28 pass).
+  The same four test files with 0001-0021: 0 fail (blink-build 28 of 28 pass). Interleaved A/B of `claude -p hello`
+  (ab7b.cjs, report-t2c7a2, N=10 each, one shared cache): 0001-0020 median 9.04 s (8.7-10.2), 0001-0021 median
+  8.58 s (8.2-9.6).
 - linux-x64 interleaved A/B (ab7.cjs, N=10 each, shared cache): 0001-0020 median 18.29 s (17.7-20.3), 0001-0021
   median 17.66 s (17.2-18.2); 0001-0021 faster in 9 rounds, 1 tie. Same four test files: 0 fail.
 

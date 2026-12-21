@@ -703,7 +703,7 @@ same command: `soak: N=100 ok=100 crash=0 hang=0 wrong=0`, 999 s wall. Seconds p
 9.25. Plan 2a's arm64 median was 15 s (min 10, max 41, mean 16.97), and Task 5's NetBSD median is 9 s. No cores, nothing
 over 20 MiB left behind.
 
-The drop from 15 s to 9 s on arm64 is not explained by the evidence here, so its cause is UNVERIFIED. 0019
+The drop from 15 s to 9 s on arm64 is not explained by the evidence here, so its cause is UNVERIFIED. Plan 2c Task 7 measured it (see "The arm64 15 s -> 9 s question" below): plan 2a's own build runs in 9.86 s there now. 0019
 (FUTEX_WAIT_BITSET) is a candidate, but it applies on x64 too and x64 did not move (16 s to 16 s), and Task 5's NetBSD
 A/B of 0001-0018 against 0001-0019 gave medians 8.7 s and 8.6 s, i.e. no 0019 effect there. Other changes between the
 two runs (0013-0018, the VM's load, the node build) were not separated.
@@ -964,8 +964,32 @@ outlier added about 1.5 s. The test passed every time, as before. No change made
 
 ### The arm64 15 s -> 9 s question
 
-Plan 2a's arm64 gate ran on a 1-vCPU VM. The doc does not record the vCPU count for the 9 s re-soak (plan 2b Task 6,
-"same VM"), and t2c7a found nproc 1, so whether the CPU count changed between the two is UNVERIFIED.
+The A/B ran on the same Ubuntu 24 arm64 VM as plan 2a and 2b (relay t2c7a2, report-t2c7a2-Linux.txt): nproc 1, node
+v26.15.0, Claude Code 2.1.353. ab7b.cjs interleaved four builds, N=10 each, all four in every round, order
+alternating. One baude file existed at a time (re-blobulated, untimed, before each run). One claude cache was shared
+by every build after an untimed warm-up; baude keys that cache on loader + claude, which is the same for every build,
+and the run saw 1 payload sha and 1 cache dir. Every run was ok:
 
-t2c7a's interleaved A/B of 0001-0012, 0001-0019, 0001-0020 and 0001-0021 on that VM failed for lack of disk
-(ENOSPC while blobulating). Relay t2c7a2 reruns it, keeping one baude file at a time and one shared claude cache.
+| build | median | min | max |
+|---|---|---|---|
+| 0001-0012 (plan 2a's gate build) | 9.86 s | 8.8 | 10.6 |
+| 0001-0019 (plan 2b's re-soak build) | 9.19 s | 8.7 | 10.3 |
+| 0001-0020 | 9.04 s | 8.7 | 10.2 |
+| 0001-0021 | 8.58 s | 8.2 | 9.6 |
+
+So plan 2a's 15 s median does not reproduce with plan 2a's own Blink. Most of the 15 s -> 9 s drop is not Blink's.
+Blink's part from 0001-0012 to 0001-0021 is about 1.3 s, the same direction as on NetBSD: about 0.7 s by 0019
+(0013-0019 were not bisected) and about 0.5 s from 0021.
+
+What the record says about the rest:
+- The vCPU count was 1 for plan 2a's gate (recorded above) and is 1 now. The 9 s re-soak's count was not recorded
+  (same VM).
+- Node was v26.15.0 in both soaks and now.
+- The upstream pin was 2.1.353 in both: UPSTREAM_PIN_BAUDE is unchanged since e152c7d5, before either.
+- Both soaks shared one cache across their runs, through the same test.
+- Timing: whole seconds from `date +%s` in both (scripts/baude-soak.sh before Task 5).
+- The harness changed between the two soaks, in bc0de66d: no more `set -m`, and a hung command's tree is killed
+  through ps alone. That touches only the timeout and kill path, not how a run is timed.
+
+Nothing recorded explains plan 2a's slower runs: min 10, max 41, mean 16.97. The VM's or the M1 host's load during
+that soak was not recorded, so the cause of the rest of the drop is UNVERIFIED.
