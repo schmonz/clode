@@ -71,7 +71,7 @@ The rest of the re-gate, the same build on each host:
 - mugrun's `mprotect-fail` under `-m`, the case the test asserts, gave "mprotect -1 13, private page write ok" for
   both orders on all three hosts. Natively on linux-x64 it is "write SIGSEGV" for both (Linux stops at the shared page,
   first in the range; Blink's -m sets every page's guest protection). Under `-j` (linear memory, information only):
-  SIGSEGV for both on linux-x64 and Ubuntu, as native; "write ok" on NetBSD, where Blink has no linear memory
+  SIGSEGV for both on Ubuntu and on linux-x64 (report-t2c10-x64, addendum), as native; "write ok" on NetBSD, where Blink has no linear memory
   (`-j` runs the -m path there, an inference from that, not traced).
 - Build warnings: 0 on NetBSD; 2 on Ubuntu and on linux-x64: `blink/getcpu.c:23: "_GNU_SOURCE" redefined` and
   `blink/open.c:163:1: the frame size of 16400 bytes is larger than 16384 bytes`. The second is the warning patch 0001
@@ -1028,8 +1028,8 @@ always uses, since NetBSD has no linear memory. Host calls by Blink site, attrib
 
 The guest's own munmap and mprotect calls are few (12 munmaps, 29 mprotects in the main process). Blink turned each
 page of them into one host call. Patch 0021 now makes one host call per run of adjacent host pages, and does a run
-again page by page if its call fails, so a failure is as narrow as before; its header has the design and evidence. It keeps 0018's rule for writable private pages on NetBSD: one mprotect each, then
-KeepMugApart().
+again page by page if its call fails, so a failure is as narrow as before; its header has the design and
+evidence. It keeps 0018's rule for writable private pages on NetBSD: one mprotect each, then KeepMugApart().
 
 ### Before and after 0021
 

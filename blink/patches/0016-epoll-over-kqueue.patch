@@ -73,7 +73,8 @@ Approximations (Linux semantics that are not exact here):
 
 Sigmask fix, every host: after the pop, if a signal is now deliverable, m->attention is set, so Blink delivers it at
 the next instruction. Only the epoll path is changed; ppoll(), pselect6() and rt_sigsuspend() pop the same way and are
-left alone (UNVERIFIED whether they lose signals the same way).
+left alone here. Patch 0020 measured them: ppoll() and pselect6() did lose signals the same way
+(fixed by 0020); rt_sigsuspend() did not.
 
 Fork sharing, RULING: not emulated. On Linux a fork's child and its parent use one epoll set (measured natively,
 Evidence: the child's epoll_ctl(ADD) and its consumption of a one-shot are what the parent's next wait sees). NetBSD

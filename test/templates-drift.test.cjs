@@ -133,13 +133,15 @@ test('--manifest with a stamped recipe works with no GitHub origin and no GITHUB
   // Plan-2b regression: check() resolved the repo slug eagerly, so a checkout with
   // no github origin remote (the baude-dev container's rsync'd tree) failed with
   // "cannot determine the GitHub repo" on a path that needs no network and no slug.
-  // insteadOf makes `git remote get-url origin` return a non-github URL here.
+  // insteadOf makes `git remote get-url origin` return a non-github URL here, whether the origin is ssh (a clone)
+  // or https (GitHub Actions); a remote.origin.url override would not hide it.
   const { spawnSync } = require('node:child_process');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'drift-noorigin-'));
   const file = path.join(dir, 'templates.json');
   fs.writeFileSync(file, JSON.stringify({ schema: 2, tjsPin: 'x', recipe: 'f'.repeat(64), targets: {} }));
-  const env = { ...process.env, GIT_CONFIG_COUNT: '1',
-    GIT_CONFIG_KEY_0: 'url.https://example.invalid/.insteadOf', GIT_CONFIG_VALUE_0: 'git@github.com:' };
+  const env = { ...process.env, GIT_CONFIG_COUNT: '2',
+    GIT_CONFIG_KEY_0: 'url.https://example.invalid/.insteadOf', GIT_CONFIG_VALUE_0: 'git@github.com:',
+    GIT_CONFIG_KEY_1: 'url.https://example.invalid/.insteadOf', GIT_CONFIG_VALUE_1: 'https://github.com/' };
   delete env.GITHUB_REPOSITORY;
   const r = spawnSync(process.execPath, [SCRIPT, '--manifest', file], { encoding: 'utf8', env });
   fs.rmSync(dir, { recursive: true, force: true });

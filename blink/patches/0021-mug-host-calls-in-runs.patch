@@ -160,14 +160,6 @@ index a56cdde..d987eab 100644
    return true;
  }
  
-+// patch 0021: the host mprotect() of the mug pages of one page table, from
-+// entry mi (guest page virt) to the table's end or end, made before
-+// ProtectVirtual() changes those pages' guest entries, as its per-page call
-+// was. Host-adjacent pages share one call, so a guest mprotect() of 160 MB
-+// of a file mapping is a few dozen host calls, not 41000, and on NetBSD
-+// leaves a few host map entries, not one per page. A writable private page
-+// on NetBSD still has its own call and KeepMugApart() (patch 0018). Returns
-+// -1 if any host call failed.
 +// patch 0021: one host mprotect() for a run of adjacent mug pages. If it
 +// fails (e.g. one page's host mapping may not take the protection, which
 +// the kernel may refuse for the whole call), the run is done again page by
@@ -190,6 +182,14 @@ index a56cdde..d987eab 100644
 +  return rc;
 +}
 +
++// patch 0021: the host mprotect() of the mug pages of one page table, from
++// entry mi (guest page virt) to the table's end or end, made before
++// ProtectVirtual() changes those pages' guest entries, as its per-page call
++// was. Host-adjacent pages share one call, so a guest mprotect() of 160 MB
++// of a file mapping is a few dozen host calls, not 41000, and on NetBSD
++// leaves a few host map entries, not one per page. A writable private page
++// on NetBSD still has its own call and KeepMugApart() (patch 0018). Returns
++// -1 if any host call failed.
 +static int ProtectMugPages(u8 *mi, i64 ti, i64 virt, i64 end, int sysprot,
 +                           long pagesize) {
 +  u64 pt;
