@@ -7,7 +7,7 @@ Task 4 on) its fix and the soak numbers after the fix.
 The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64, on linux-arm64, on NetBSD
 11 arm64 and (from plan 2d) on NetBSD 11 amd64. Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a
 signal, or no exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64,
-linux-arm64 and NetBSD 11 arm64). Its todo was removed after Task 4's final serial soak gave 100/100 (fix round 1).
+linux-arm64, NetBSD 11 arm64 and NetBSD 11 amd64). Its todo was removed after Task 4's final serial soak gave 100/100 (fix round 1).
 
 ## Status after Task 4 (linux-x64, linux-arm64 and NetBSD 11 arm64)
 
@@ -107,8 +107,8 @@ Every soak printed `soak: N=100 ok=100 crash=0 hang=0 wrong=0`. NetBSD arm64's m
 (means 9.04 against 8.95; its 14 s maximum is run 1, which fills the shared cache): no regression. linux-x64 moved
 20 s -> 17 s; plan 2c already found that container's speed moves between days (see "Plan 2c re-gate"), so the move is
 not credited to 0023 (cause UNVERIFIED; linux-x64 has rwx JIT memory, where 0023 never flushes, below).
-NetBSD amd64: 75 of 100 runs took 23-26 s; runs 34-44 took 33-38 s, with runs on both sides at 25-26 s and none
-failing. What slowed that stretch is not measured (UNVERIFIED; the VM shares the Mac with the `container-tools` VM).
+NetBSD amd64: 81 of 100 runs took 23-26 s; runs 34-43 took 33-38 s (run 44 30 s), with runs on both sides at
+25-26 s and none failing. What slowed that stretch is not measured (UNVERIFIED; the VM shares the Mac with the `container-tools` VM).
 
 **Patch 0023 in a real `claude -p hello`.** `t2d6a/zclaude.cjs` blobulates a baude like the soak, runs it once to
 unpack, then runs the unpacked claude under the same Blink with baude's own argv (`-m -L <log> -C / <claude> -p
@@ -123,9 +123,12 @@ runs, and a plain run's own counts are not measurable (UNVERIFIED).
 | linux-x64 (rwx JIT) | 0 (no line) | 0 | 2083+2303, 2085+2304, 2080+2299 | 18.76, 19.41, 18.67 | 16.94 |
 
 So on the two no-rwx hosts 0023 flushes about 25 times per stat block in a 10-25 s run, every flush makes something
-live (0 idle: the backoff never engaged), and on amd64 the retired-block count is the same as linux-x64's, where
-0023 does nothing (2086-2197 + 2304-2307 against 2080-2085 + 2299-2304). That is no sign of churn, so 65536 and the
-2^28 cap stay as they are. NetBSD arm64 retires more blocks (2965 + 3295-3404); its count before 0023 was never taken,
+live (0 idle: the backoff never engaged), and on amd64 the retired-block count is within about 0-5% of linux-x64's,
+where 0023 does nothing, though consistently a little higher (2086-2197 + 2304-2307 against 2080-2085 + 2299-2304;
+the largest gap, run 1's first block, is 5.5%). That is no sign of churn (about 25 flushes against about 2100
+retirements per block), so 65536 and the 2^28 cap stay as they are. This is a -Z judgment only: a plain amd64 run
+takes 23.4 s against linux-x64's 16.9 s with the cause unmeasured, so a cost of 0023 in plain runs is not excluded
+(UNVERIFIED). NetBSD arm64 retires more blocks (2965 + 3295-3404); its count before 0023 was never taken,
 so whether 0023 adds any there is UNVERIFIED; its soak median did not move.
 
 **Where NetBSD amd64's slower self-spawn comes from (one measurement, not a cause).** Plan 2d Task 5 measured the
