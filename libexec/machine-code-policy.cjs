@@ -91,7 +91,8 @@ function baudeRoute(available, log, why) {
 function baudeRefusal(env = process.env) {
   if (env.CLODE_FORCE_ROUTE === 'baude') return null;
   return 'clode: this machine runs Claude Code under baude (Blink), which is not validated for real work yet: '
-    + 'one-shot `claude -p` runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64, but '
+    + 'one-shot `claude -p` runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD '
+    + '8.0 amd64, but '
     + 'Claude\'s self-spawn (its background daemon, respawn) through clode is measured only as far as an idle daemon '
     + 'starting on Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8.0 amd64, and other hosts are not '
     + 'done. To run it anyway, set CLODE_FORCE_ROUTE=baude';

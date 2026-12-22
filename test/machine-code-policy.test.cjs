@@ -87,8 +87,8 @@ test('baudeRefusal (R13): the baude route is opt-in; the refusal says what is un
   // Plan 2c Task 8, plan 2d Task 5 and plan 2e Task 5: an idle daemon through clode's wrapper is measured on both
   // arm64 hosts, NetBSD 11 amd64 and OpenBSD 8.0 amd64, nothing more.
   assert.match(msg, /Claude's self-spawn \(its background daemon, respawn\) through clode is measured only as far as an idle daemon starting on Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8\.0 amd64,/);
-  assert.match(msg, /runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64, but/,
-    'it names the hosts the gate was measured on, and no more: plan 2d Task 6 gave NetBSD 11 amd64 its N=100 soak');
+  assert.match(msg, /runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8\.0 amd64, but/,
+    'it names the hosts the gate was measured on, and no more: plan 2e Task 7 gave OpenBSD 8.0 amd64 its N=100 soak');
   assert.match(msg, /To run it anyway, set CLODE_FORCE_ROUTE=baude$/);
   assert.strictEqual(baudeRefusal({ CLODE_FORCE_ROUTE: 'baude' }), null);
   // The verdict stays pure: a host upstream does not build for still routes to baude; the launcher does the gating.
@@ -98,7 +98,7 @@ test('baudeRefusal (R13): the baude route is opt-in; the refusal says what is un
 // Plan 2d Task 6: the one-shot `claude -p` host list is the same in the refusal, `clode help` (cli-surface's
 // CLODE_FORCE_ROUTE doc) and man/clode.1, so the three cannot drift apart when a host gains its N=100 soak.
 // A guard: read() resolves the three real surfaces, scan() is pure, control() is a man page that lags a host.
-const HOSTS = 'Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64';
+const HOSTS = 'Linux x64, Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8.0 amd64';
 guardTests(defineGuard({
   name: 'one-shot-claude-p-host-list-in-refusal-help-and-man',
   read() {
@@ -114,7 +114,7 @@ guardTests(defineGuard({
     return { findings, examined: 3, note: 'the refusal, the CLODE_FORCE_ROUTE doc and man/clode.1' };
   },
   control() {
-    const stale = 'Linux x64, Linux arm64 and NetBSD 11 arm64';
+    const stale = 'Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64';
     return { refusal: `runs are reliable on ${stale}, but`, docs: `\`claude -p\` is reliable on ${stale};`,
       man: `runs are reliable on ${stale} (100 of 100` };
   },
