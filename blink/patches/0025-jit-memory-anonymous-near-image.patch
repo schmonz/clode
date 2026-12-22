@@ -1,0 +1,286 @@
+blink patch 0025: the JIT's memory is an anonymous mapping placed next to Blink's image, not .bss, and a JIT that
+gets no memory says so
+
+Bug: Blink (a46517e) keeps the JIT's memory, kJitMemorySize (32505856) bytes, in a .bss array, g_code (jit.c). The JIT
+needs it close to Blink's own code: a hook is an int offset from IMAGE_END (EncodeJitFunc()), a JIT'd call or jump to
+Blink is a rel32 on x86-64 (a call farther away falls back to an absolute one; jumps and hooks assert) and a BL or B
+on arm64 (+-128 MB, asserted), and .bss is in reach by construction. OpenBSD makes a program's .bss immutable, so
+PrepareJitMemory()'s mprotect(rwx) of a block fails ENOTSUP and its fallback, mmap(MAP_FIXED, rw) over the block,
+fails EPERM. StartJit() then calls DisableJit(): the JIT is off for the run, with only "failed to mmap() jit block:
+EPERM" in blink.log, nothing on stderr and nothing under -Z. Plan 2e Task 1 (W5) measured it on OpenBSD 8.0 amd64:
+bench 9.20 s with the JIT vs 9.15 s under -j.
+
+Fix:
+- g_code is a pointer. InitJit() (once per process, as before, under g_jit.lock) calls ReserveJitMemory(), which
+  finds the span of every PT_LOAD of Blink's own object (dl_iterate_phdr(), as patch 0005's baude.c already does) and
+  maps kJitMemorySize bytes PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, without MAP_FIXED (nothing mapped is replaced), at
+  a hint: first the space that ends where the image starts, then the space that starts 64 MB past its end (room for
+  a brk heap). An address is kept only if every byte of it is within kJitReach of every byte of the image (x86-64
+  0x7fff0000, arm64 128 MB - 64 KB), whether the kernel took the hint or not; else it is unmapped and the next tried.
+  PrepareJitMemory() is unchanged and gives each block its protection when it is handed out (rwx where the host
+  allows it, else 0014's NetBSD remap, else upstream's rw-then-rx fallback, which OpenBSD now takes). PROT_NONE means
+  the unused part never counts against a datasize limit (OpenBSD counts writable anonymous memory, Task 1 W11).
+- A JIT that gets no memory says so: with no arena, or when PrepareJitMemory() fails, StartJit() counts
+  jit_memory_refused (-Z), writes once to stderr (ERRF) "jit: no memory for JIT code within N MB of blink's own code
+  (ERRNO); running without the JIT, as under -j" or "jit: the host refused memory for JIT code (ERRNO); ...", and
+  disables the JIT as before. Under -j StartJit() never runs, so nothing is said. (ReserveJitMemory() runs under -j
+  too, so what it finds wrong, e.g. dl_iterate_phdr() not finding the image, goes to blink.log only (LOGF), and
+  StartJit()'s line, with ENOEXEC, is the one the user sees.)
+- The "host refused" branch (PrepareJitMemory() fails on a block of the mapping) is UNVERIFIED: no fixture or
+  measured host reaches it. Every measured host accepts the mapping's blocks (Linux rwx; NetBSD 0014's remap; OpenBSD
+  ENOTSUP for rwx, then the rw remap and rx). A datasize limit does not reach it on Linux: with RLIMIT_DATA at the
+  smallest `ulimit -d` under which `blink -j -m minsd-static plain` runs (2878 KB, bisected; below it Blink itself
+  aborts at startup, with the JIT or without), `blink -Z -m` still prepares its blocks (jit_hooks_installed = 1052,
+  the same as unlimited), so Linux 5.15 does not charge the PROT_NONE -> rwx mprotect() of a block to RLIMIT_DATA
+  (linux-x64 baude-dev, 2026-12-22, fix round 1). OpenBSD counts writable anonymous memory against datasize (Task 1
+  W11), so its rw remap may reach the branch under a small datasize: UNVERIFIED, not run.
+- The comment of 0014's NetBSD remap now says g_code was .bss (it is mapped through Mmap() too now, with
+  PROT_MPROTECT; the remap is kept as measured).
+- One path on every host, no #ifdef: the code every host compiles changes, so plan 2e Task 7 re-soaks N=100 on every
+  gate host.
+
+Why not keep .bss where it works: the measurements below show no regression on linux-x64 or NetBSD amd64, and one
+path is what every host then runs and every soak tests. A .bss fallback would also keep 32 MB of .bss beside the
+mapping. Without an in-reach mapping the JIT is off and says so; no measured host got there (below).
+
+Repro: OpenBSD amd64, `blink -Z -m bench-static 20000000` takes as long as `-j`, and -Z shows no jit_hooks_installed.
+test/blink-build.test.cjs "the JIT ran: paths went live ..." and "bench is at least 5x faster ..." (both failed on
+OpenBSD in Task 1 and Task 4a); "a JIT that gets no memory within reach of Blink's code says so once ..." builds
+Blink with BLINK_JIT_MEMORY_SIZE=4294967296 (or takes BLINK_BUILT_HUGEJIT): 4 GB cannot be within 2 GB of the image
+from either side, so the arena is refused and the message must appear once, with -Z's jit_memory_refused, the guest
+right, and nothing under -j. Before this patch that build does not link: a 4 GB .bss puts Blink's own data past
+rel32 ("relocation truncated to fit: R_X86_64_PC32 against `.bss'", linux-x64 and OpenBSD).
+
+Evidence (plan 2e Task 4b, 2026-12-22; reports report-t2e4b-{ob-amd64,nb-amd64,linux-x64}.txt and t2e4b/evidence/ in
+the baude-arm64-drop/openbsd dir; arena.c is the placement probe):
+- Placement, the "jit memory:" line in blink.log (LOGF), 6 runs per host: linux-x64 (PIE at 0x55..) 6/6 below the
+  image, hint taken, farthest pair 32 MB; OpenBSD 8.0 amd64 6/6 below, hint taken, 32 MB; NetBSD 11.1 amd64, whose
+  PIE lands in the low 256 MB (0x6e0000-0xfd80000 seen), 4 below (32 MB) and 2 above (96 MB, the image too close to 0
+  for the space below), hint taken every time. arena.c on each: the hints taken; an unhinted mmap lands 9.5-10.5 GB
+  away on OpenBSD, about 41 TB on Linux and 107-127 TB on NetBSD, so the hint is what puts it in reach.
+- OpenBSD W^X on the mapping (arena.c, and ktrace of `blink -m bench-static`): mprotect(rwx) ENOTSUP, mmap(MAP_FIXED,
+  rw) over a block ok, mprotect(rx) per page ok, rx -> rw -> rx again ok; no wxallowed mount. Of 19 mimmutable()
+  calls in the run (ld.so's) none touches the mapping; the only failing call on it is the expected first rwx one.
+  The same .bss page refuses mprotect(rw), mprotect(rwx) and mmap(MAP_FIXED) with EPERM.
+- OpenBSD 8.0 amd64 needs patch 0026 too: with 0001-0025 the JIT is on and every guest dies at its first JIT'd
+  path (see 0026). With 0001-0026: minsd -Z jit_hooks_installed = 1181 (3/3; 0001-0024: no line); bench 5 runs
+  median 267 ms vs 9506 ms under -j, 35.6x (0001-0024: 9141 vs 9444 ms, 1.0x); the four test files 95 tests, 81
+  pass, 8 fail, 6 skipped, the two JIT failures of Task 1/4a now pass (bench 35.4x in the test) and every JIT test
+  passes, the quarter-size JIT's included; the 8 failures are Task 4c's walls (W6 madvise x6, W7 0001's warning x1, W8
+  /proc maps x1). The 4 GB build: the message once, jit_memory_refused = 1, "plain: 0 of 200000 wrong", -j silent.
+  -Z of a real `claude -p hello` (2.1.353, no login): 12.95 s, jit_hooks_installed = 710660, jit_blocks_retired =
+  888, jit_staged_flushes = 12, jit_staged_flushes_idle 0; 11.21 s without -Z; rc 1 without "Not logged in" in both
+  (Task 4a's W12 stop, 27-29 s there with the JIT off; the error text was not captured here).
+- NetBSD 11.1 amd64 (PaX MPROTECT): bench 5 runs 0001-0024 280 ms vs 8455 ms (30.2x), 0001-0026 241 ms vs 7434 ms
+  (30.8x); minsd -Z jit_hooks_installed 1206 before and after; the four test files 95 tests, 87 pass, 0 fail, 8
+  skipped (root, strace, /proc/self/exe opens, max_map_count).
+- linux-x64 (baude-dev): bench 5 runs 0001-0024 229 ms vs 7378 ms (32.2x), 0001-0026 228 ms vs 7435 ms (32.7x), an
+  earlier pair 32.7x and 33.0x; minsd jit_hooks_installed 1052-1059 before and after; the four test files from a fresh
+  build: 95 tests, 88 pass, 0 fail, 7 skipped (root, /proc/self/exe opens, NetBSD-only).
+- arm64 (NetBSD 11, Ubuntu 24.04): not run in this task. The reach there is 128 MB; the image plus the 31 MB mapping
+  fits from either side by the same arithmetic, UNVERIFIED until Task 7's gate runs on those hosts.
+- Intel CET/IBT (Task 1 W10): if OpenBSD enforced IBT, JIT code (no endbr64) reached by an indirect call would fault,
+  wherever the memory is. This Mac's CPU (Xeon E5-1650 v2) has no IBT: UNVERIFIED, nothing built for it.
+
+diff --git a/blink/jit.c b/blink/jit.c
+index 214cfda..b8e1715 100644
+--- a/blink/jit.c
++++ b/blink/jit.c
+@@ -19,6 +19,8 @@
+ #include "jit.h"
+ #include <errno.h>
+ #include <limits.h>
++#include <link.h>
++#include <stdint.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <sys/mman.h>
+@@ -123,12 +125,21 @@ const u8 kJitSav[5] = {kJitSav0, kJitSav1, kJitSav2, kJitSav3, kJitSav4};
+ #define MOVE_SRC(a)    ((0x00ff00 & (a)) >> 8)
+ #define HASH(virt)     (virt)
+ 
+-static u8 g_code[kJitMemorySize];
++// The JIT's memory, kJitMemorySize bytes. Upstream made it a .bss array, but
++// OpenBSD makes a program's .bss immutable, so neither the mprotect(rwx) nor
++// the mmap(MAP_FIXED) remap that PrepareJitMemory() tries on it is allowed
++// there, and the JIT was off. So it is an anonymous mapping that ReserveJit-
++// Memory() places next to Blink's own image, where its code can still reach
++// Blink with a rel32 (or arm64 BL) displacement, and EncodeJitFunc() can still
++// describe it as an int offset from IMAGE_END. It is mapped PROT_NONE and
++// PrepareJitMemory() gives each block its protection when it is handed out.
++static u8 *g_code;
+ 
+ static struct JitGlobals {
+   pthread_mutex_t_ lock;
+   _Atomic(long) prot;
+   int freecount;
++  int noarena;     // errno-ish reason ReserveJitMemory() found no memory
+   bool carved;     // g_code has been divided into JitBlocks
+   bool jitmapped;  // all of g_code was remapped using MAP_JIT
+   long lastid;     // last Jit::id handed out
+@@ -789,6 +800,100 @@ static void UnlockJit(struct Jit *jit) {
+   }
+ }
+ 
++// How far JIT code may be from any byte of Blink's image: a rel32 call or
++// jump on x86-64 (EncodeJitFunc()'s int offset from IMAGE_END is the same
++// bound; a call farther away falls back to an absolute one, the rest assert),
++// a BL or B on arm64 (+-128 MB, asserted). A margin is left below each.
++#if defined(__x86_64__)
++#define kJitReach 0x7fff0000L
++#elif defined(__aarch64__)
++#define kJitReach (128L * 1024 * 1024 - 65536)
++#endif
++
++// Hints for the JIT's memory, from the nearest: the space ending where the
++// image starts, then the space starting this far past the image's end (a
++// gap, so the heap that grows past .bss with brk() keeps some room).
++#define kJitGapAbove (64L * 1024 * 1024)
++
++struct JitImage {
++  uintptr_t self, lo, hi;
++};
++
++// finds the span of every PT_LOAD of the object holding image->self
++static int FindJitImage(struct dl_phdr_info *info, size_t size, void *arg) {
++  int i, mine;
++  uintptr_t a, b, lo, hi;
++  struct JitImage *im = (struct JitImage *)arg;
++  (void)size;
++  lo = UINTPTR_MAX;
++  hi = 0;
++  mine = 0;
++  for (i = 0; i < info->dlpi_phnum; ++i) {
++    if (info->dlpi_phdr[i].p_type != PT_LOAD) continue;
++    a = (uintptr_t)info->dlpi_addr + (uintptr_t)info->dlpi_phdr[i].p_vaddr;
++    b = a + (uintptr_t)info->dlpi_phdr[i].p_memsz;
++    lo = MIN(lo, a);
++    hi = MAX(hi, b);
++    if (im->self - a < b - a) mine = 1;
++  }
++  if (!mine) return 0;
++  im->lo = lo;
++  im->hi = hi;
++  return 1;
++}
++
++// the farthest any byte of [a,a+n) is from any byte of [lo,hi)
++static uintptr_t GetJitArenaReach(uintptr_t a, size_t n, uintptr_t lo,
++                                  uintptr_t hi) {
++  return a < lo ? hi - a : a + n - lo;
++}
++
++// Maps kJitMemorySize bytes for the JIT within kJitReach of every byte of
++// Blink's image, or leaves g_code null and g_jit.noarena set. Each hint is
++// mapped without MAP_FIXED, so nothing already mapped is replaced, and an
++// address the kernel picks instead is kept only if it is in reach too.
++// @assume g_jit.lock
++static void ReserveJitMemory(void) {
++  void *p;
++  size_t n;
++  unsigned i;
++  uintptr_t hint[2], far_;
++  struct JitImage im = {(uintptr_t)(void *)ReserveJitMemory, 0, 0};
++  n = kJitMemorySize;
++  if (!dl_iterate_phdr(FindJitImage, &im) || !im.hi) {
++    LOGF("jit: cannot find blink's own image (dl_iterate_phdr)");
++    g_jit.noarena = ENOEXEC;
++    return;
++  }
++  hint[0] = ROUNDDOWN(im.lo, kMaximumAnticipatedPageSize) - n;
++  hint[1] = ROUNDUP(im.hi, kMaximumAnticipatedPageSize) + kJitGapAbove;
++  g_jit.noarena = ERANGE;
++  for (i = 0; i < ARRAYLEN(hint); ++i) {
++    if (!i && ROUNDDOWN(im.lo, kMaximumAnticipatedPageSize) < n) continue;
++    p = Mmap((void *)hint[i], n, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS_, -1, 0,
++             "jit");
++    if (p == MAP_FAILED) {
++      g_jit.noarena = errno;
++      LOGF("jit memory: mmap(%p, %zu) failed: %s", (void *)hint[i], n,
++           DescribeHostErrno(errno));
++      continue;
++    }
++    far_ = GetJitArenaReach((uintptr_t)p, n, im.lo, im.hi);
++    LOGF("jit memory: %zu bytes at %p (hint %p%s), %s blink's image [%p,%p), "
++         "farthest pair %" PRIuPTR " MB apart, reach %ld MB",
++         n, p, (void *)hint[i], p == (void *)hint[i] ? ", taken" : "",
++         (uintptr_t)p < im.lo ? "below" : "above", (void *)im.lo,
++         (void *)im.hi, far_ >> 20, kJitReach >> 20);
++    if (far_ <= (uintptr_t)kJitReach) {
++      g_code = (u8 *)p;
++      g_jit.noarena = 0;
++      return;
++    }
++    Munmap(p, n);
++    g_jit.noarena = ERANGE;
++  }
++}
++
+ #ifdef MAP_JIT
+ // Apple M1 only permits RWX memory if we use MAP_JIT, which Apple has
+ // chosen to make incompatible with MAP_FIXED. so we have to munmap() a
+@@ -859,10 +964,11 @@ int InitJit(struct Jit *jit, uintptr_t opt_staging_function) {
+   LOCK(&g_jit.lock);
+   jit->id = ++g_jit.lastid;
+   if (!g_jit.carved) {
++    ReserveJitMemory();
+ #ifdef MAP_JIT
+-    MapJitMemory();
++    if (g_code) MapJitMemory();
+ #endif
+-    for (brk = 0; (jb = InitJitBlock(jit, &brk));) {
++    for (brk = 0; g_code && (jb = InitJitBlock(jit, &brk));) {
+       dll_make_last(&g_jit.freeblocks, &jb->elem);
+       ++g_jit.freecount;
+     }
+@@ -1445,10 +1551,12 @@ static bool PrepareJitMemory(void *addr, size_t size) {
+ #ifdef __NetBSD__
+   // PaX MPROTECT (on by default) refuses rwx memory, and it only lets a
+   // page become executable later if the mmap() that made it said so with
+-  // PROT_MPROTECT(), which Mmap() adds on NetBSD. g_code is .bss, never
++  // PROT_MPROTECT(), which Mmap() adds on NetBSD. g_code was .bss, never
+   // mapped that way, so mprotect(rw) on a block would succeed and then
+   // CommitJit_()'s mprotect(rx) would fail with EACCES. So map every
+   // block afresh, rw, and let CommitJit_() seal each page rx when full.
++  // (g_code is now mapped through Mmap() too, PROT_NONE; this remap is
++  // kept as it was measured.)
+   prot &= ~PROT_EXEC;
+   atomic_store_explicit(&g_jit.prot, prot, memory_order_relaxed);
+   return CheckMmapResult(
+@@ -1504,10 +1612,23 @@ struct JitBlock *StartJit(struct Jit *jit, i64 opt_virt) {
+       if (g_jit.freecount <= kJitRetireQueue) {
+         ForceJitBlocksToRetire(jit);
+       }
+-      if (!(jb = AcquireJitBlock(jit))) {
++      if (!g_code) {
++        // ReserveJitMemory() found no memory in reach of blink's code
++        STATISTIC(++jit_memory_refused);
++        LOG_ONCE(ERRF("jit: no memory for JIT code within %ld MB of "
++                      "blink's own code (%s); running without the JIT, "
++                      "as under -j",
++                      kJitReach >> 20, DescribeHostErrno(g_jit.noarena)));
++        DisableJit(jit);
++        jb = 0;
++      } else if (!(jb = AcquireJitBlock(jit))) {
+         LOG_ONCE(LOGF("ran out of jit memory"));
+       } else if (!PrepareJitMemory(jb->addr, kJitBlockSize)) {
+         // this system isn't allowing us to use jit memory
++        STATISTIC(++jit_memory_refused);
++        LOG_ONCE(ERRF("jit: the host refused memory for JIT code (%s); "
++                      "running without the JIT, as under -j",
++                      DescribeHostErrno(errno)));
+         dll_remove(&jit->agedblocks, &jb->aged);
+         ReleaseJitBlock(jb);
+         DisableJit(jit);
+diff --git a/blink/stats.inc b/blink/stats.inc
+index c02de7a..69b09e7 100644
+--- a/blink/stats.inc
++++ b/blink/stats.inc
+@@ -50,6 +50,7 @@ DEFINE_COUNTER(jit_hooks_staged)
+ DEFINE_COUNTER(jit_staged_flushes)
+ DEFINE_COUNTER(jit_staged_flushes_idle)
+ DEFINE_COUNTER(jit_hooks_installed)
++DEFINE_COUNTER(jit_memory_refused)
+ DEFINE_COUNTER(jit_hooks_clobbered)
+ DEFINE_COUNTER(jit_hooks_deleted)
+ DEFINE_COUNTER(jit_hash_lookups)

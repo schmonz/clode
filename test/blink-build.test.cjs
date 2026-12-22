@@ -11,9 +11,10 @@
 // 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), keep file and shared mappings right
 // while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), leave a foreign OS's
 // programs (a NetBSD or FreeBSD ABI note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), give
-// the guest eventfd2 with Linux's semantics on a host without eventfd() (patch 0024), and its build log must show what
-// patch 0001 lets through. The tests of a quarter-size JIT build a second Blink, or take
-// BLINK_BUILT_QUARTER (see setupQuarter).
+// the guest eventfd2 with Linux's semantics on a host without eventfd() (patch 0024), put the JIT's memory where its
+// code reaches Blink's and say so when it cannot (patch 0025), and its build log must show what patch 0001 lets
+// through. The tests of a quarter-size JIT build a second Blink, or take
+// BLINK_BUILT_QUARTER (see setupQuarter); the test of a 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT.
 // Runs on Linux x64 and arm64 and NetBSD x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
 // with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
@@ -921,13 +922,17 @@ test('the JIT is built in: -h offers -j, and configure set the JIT\'s compiler f
   assert.match(fs.readFileSync(log, 'utf8'), / -fno-align-functions /, 'configure did not set JIT_POSSIBLE');
 });
 
-// The JIT's own counters (blink -Z, on stderr): `jit_hooks_installed` counts paths that went live.
+// The JIT's own counters (blink -Z, on stderr): `jit_hooks_installed` counts paths that went live, and
+// `jit_memory_refused` (patch 0025) the times it found no memory to put code in.
 function jitStat(stderr, name) {
   const m = stderr.match(new RegExp(`^${name}\\s+=\\s+(\\d+)$`, 'm'));
   return m ? Number(m[1]) : 0;
 }
 
-test('the JIT ran: paths went live, and none with -j (patch 0014)', (t) => {
+// What patch 0025 writes to stderr (Blink's ERRF, once) when the JIT finds no memory and runs as under -j.
+const NOJITMEM = /jit: (no memory for JIT code within \d+ MB of blink's own code|the host refused memory for JIT code)/;
+
+test('the JIT ran: paths went live, and none with -j (patches 0014, 0025)', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
@@ -938,6 +943,8 @@ test('the JIT ran: paths went live, and none with -j (patch 0014)', (t) => {
     `exited ${jit.status} (signal ${jit.signal}): ${jit.stdout}${jit.stderr.slice(0, 2000)}`);
   assert.match(jit.stdout, /^plain: 0 of 200000 wrong$/m);
   assert.ok(jitStat(jit.stderr, 'jit_hooks_installed') > 0, `no JIT path went live:\n${jit.stderr.slice(0, 2000)}`);
+  assert.strictEqual(jitStat(jit.stderr, 'jit_memory_refused'), 0, 'the host refused the JIT memory (patch 0025)');
+  assert.doesNotMatch(jit.stderr, NOJITMEM, 'the JIT said it is off (patch 0025)');
   const nojit = runGuest(c, ['-Z', '-j', '-m', bin, 'plain']);
   assert.strictEqual(nojit.status, 0, `-j: exited ${nojit.status}: ${nojit.stderr.slice(0, 2000)}`);
   assert.strictEqual(jitStat(nojit.stderr, 'jit_hooks_installed'), 0, 'control: -j installs no path');
@@ -946,8 +953,9 @@ test('the JIT ran: paths went live, and none with -j (patch 0014)', (t) => {
 // MEASURED (spike, NetBSD 11 arm64, 0001-0014): N=2e7 0.24 s with the JIT, 2.38 s on a NOJIT build; 2026-12-20
 // linux-x64 (0001-0015): 0.22 s with the JIT and 7.1 s under -j. NetBSD 11.1 amd64 (plan 2d Task 4): 0.8x with
 // 0001-0022, the loop's path staged in a page nothing filled, so it ran interpreted to the end; 30.6x with patch 0023,
-// which makes a hot staged path live (see its header).
-test('bench is at least 5x faster with the JIT than with -j, with the same sum (patches 0014, 0023)', (t) => {
+// which makes a hot staged path live (see its header). OpenBSD 8.0 amd64 (plan 2e Task 1): about 1x, the JIT's .bss
+// memory is immutable there and the JIT was off without a word; patch 0025 maps it anonymously.
+test('bench is at least 5x faster with the JIT than with -j, with the same sum (patches 0014, 0023, 0025)', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
@@ -1050,3 +1058,51 @@ test('paths that jump into each other, installed while blocks retire, run right 
   assert.strictEqual(r.stdout, 'threads=4 rounds=4 functions=4096 wrong=0\n');
   assert.ok(jitStat(r.stderr, 'jit_blocks_retired') > 0, 'no block was retired');
 });
+
+// Patch 0025: a Blink whose JIT memory cannot be put within reach of Blink's own code (a 4 GB JIT, BLINK_JIT_MEMORY_SIZE
+// =4294967296: farther than a rel32 or an arm64 BL can reach, from below the image or above it) must say so once on
+// stderr and in -Z (jit_memory_refused), and run the guest right without the JIT, as under -j; with -j it says
+// nothing. Built here, or BLINK_BUILT_HUGEJIT names one. Before 0025 the JIT went off without a word (plan 2e Task 1
+// on OpenBSD: only "failed to mmap() jit block: EPERM" in blink.log, and bench about 1x).
+const HUGE_JIT = '4294967296';
+let hugejit = null;
+function hugejitWhy() {
+  if (process.env.BLINK_BUILT_HUGEJIT || !process.env.BLINK_BUILT) return null;
+  return `BLINK_BUILT is set but BLINK_BUILT_HUGEJIT is not: build one with BLINK_JIT_MEMORY_SIZE=${HUGE_JIT} sh `
+    + 'scripts/build-blink.sh OUTDIR';
+}
+function setupHugejit() {
+  if (hugejit) return hugejit;
+  const c = setup();
+  let out = process.env.BLINK_BUILT_HUGEJIT;
+  if (!out) {
+    out = path.join(path.dirname(c.hello), 'bh');
+    const r = spawnSync('/bin/sh', [SCRIPT, out], {
+      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, BLINK_JIT_MEMORY_SIZE: HUGE_JIT },
+    });
+    assert.strictEqual(r.status, 0, `build-blink.sh (4 GB JIT) exited ${r.status}:\n${r.stdout}\n${r.stderr}`);
+  }
+  hugejit = { ...c, out };
+  return hugejit;
+}
+
+test('a JIT that gets no memory within reach of Blink\'s code says so once and runs the guest as -j does (patch 0025)',
+  (t) => {
+    const skip = why() || hugejitWhy();
+    if (skip) return t.skip(skip);
+    const c = setup();
+    const h = setupHugejit();
+    const bin = buildStatic(t, c, 'minsd');
+    if (!bin) return;
+    const r = runGuest(h, ['-Z', '-m', bin, 'plain']);
+    assert.strictEqual(r.status, 0, `exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
+    assert.match(r.stdout, /^plain: 0 of 200000 wrong$/m);
+    const said = r.stderr.split('\n').filter((l) => NOJITMEM.test(l));
+    assert.strictEqual(said.length, 1, `want one "jit: no memory ..." line on stderr:\n${r.stderr.slice(0, 2000)}`);
+    assert.ok(jitStat(r.stderr, 'jit_memory_refused') > 0, 'jit_memory_refused is 0');
+    assert.strictEqual(jitStat(r.stderr, 'jit_hooks_installed'), 0, 'a path went live without JIT memory');
+    const j = runGuest(h, ['-Z', '-j', '-m', bin, 'plain']);
+    assert.strictEqual(j.status, 0, `-j: exited ${j.status}: ${j.stderr.slice(0, 2000)}`);
+    assert.doesNotMatch(j.stderr, NOJITMEM, 'with -j the JIT was not expected, so nothing is said');
+    assert.strictEqual(jitStat(j.stderr, 'jit_memory_refused'), 0);
+  });
