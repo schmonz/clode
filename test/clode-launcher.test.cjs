@@ -463,7 +463,7 @@ test('run with an empty versions/ fetches first, then launches the fetched versi
 
 // ------------------------------------------- the baude route is opt-in (R13) ----
 const BLOCKERS = [/not validated for real work yet/,
-  /Claude's self-spawn \(its background daemon, respawn\) through clode is measured only as far as an idle daemon starting on Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64/,
+  /Claude's self-spawn \(its background daemon, respawn\) through clode is measured only as far as an idle daemon starting on Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8\.0 amd64,/,
   /set CLODE_FORCE_ROUTE=baude$/m];
 
 test('baude-opt-in: without CLODE_FORCE_ROUTE=baude the baude route refuses, naming both blockers; with it, it runs',

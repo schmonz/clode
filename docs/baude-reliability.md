@@ -1361,6 +1361,80 @@ report-t2d5-nb-amd64.txt.
   t2d5.sh removed the downloaded claude and the blobulated baude; no process of the run left, none in state T, no
   core, 0 panic lines in dmesg; the VM was deleted (`vmrun list`: container-tools only).
 
+### Self-spawn through clode on OpenBSD 8.0 amd64 (plan 2e Task 5)
+
+MEASURED 2026-12-22 on a temporary Fusion VM (t2e5: OpenBSD 8.0 GENERIC.MP#84, 4 vCPU, 6 GiB, node v24.24.0; local
+FFS), tree 64659d8a, Blink 0001-0028 built there by scripts/build-blink.sh (rc 0 in 45 s, 28 applying). Script and
+harness: baude-arm64-drop/openbsd/t2e5/t2e5.sh and selfspawn.cjs (plan 2d's, except: no /proc here, so the shims log
+the shell's kernel name, `ps -o comm=`, and so does the process list). `respawn --all`, fresh HOME with an empty
+`~/.claude` created first (no credentials copied or read), 120 s kill. Two runs; raw output in report-t2e5-ob-amd64.txt.
+The tree's routeMachineCode, asked with node's own process.platform/arch there (`openbsd-x64`), gives baude,
+linux-x64-musl, and baudeRefusal refuses without CLODE_FORCE_ROUTE=baude.
+
+| mode | run 1 | run 2 |
+|---|---|---|
+| raw | rc 1 in 14.5 s | rc 1 in 13.9 s |
+| clode | rc 0 in 22.9 s, daemon up | rc 0 in 22.4 s, daemon up |
+
+- raw: "launcher `<d>/wrap.sh` ran but Claude Code never started — `<d>/cache/.../claude[1]: syntax error: NUL byte
+  unexpected`". The wrapper's shell ran natively (wrap.log: `OpenBSD amd64`, `shell comm sh`; blink.log: `/bin/sh:
+  can't emulate: ELF is OpenBSD executable`, patch 0022), could not exec the Linux payload, and then read it as a
+  shell script. Other words than NetBSD's ENOEXEC message, the same outcome.
+- clode: "Starting background service…", "no running sessions to restart"; `daemon status` rc 0, `version: 2.1.353`,
+  `launcher: .../scripts/stage0.mjs`, `control.sock: reachable`; clode's stderr empty. daemon.log (525 bytes, whole):
+  "daemon start ... version=2.1.353", "own process start-time probe failed twice — writing a procStart-less lock;
+  kill paths will refuse to signal this daemon", "auth: no token found", "workers=0", "control socket bound". The
+  start-time line is new against NetBSD amd64 (whose daemon.status.json had a supervisorProcStart, and whose
+  daemon.log had "binary identity unresolvable" instead, absent here). That there is no /proc on OpenBSD for
+  upstream to read its start time from is the likely reason (UNVERIFIED); what refusing to signal costs (`daemon
+  stop`, a respawn replacing this daemon) is not measured.
+- The process chain at 15 s (`ps -axww`, `ps -o comm=`), both runs: `<baude> respawn --all` (comm 2.1.353) ->
+  `/bin/sh <d>/wrap.sh ...` (comm sh) -> `node .../scripts/stage0.mjs <d>/cache/.../claude daemon run ...` (comm
+  node) -> `<baude> daemon run ...` (comm 2.1.353). The shim and clode ran natively and the daemon is one Blink
+  running the cached claude, as on NetBSD amd64 and both arm64 hosts.
+- 22.4-22.9 s against NetBSD amd64's 15.9-19.5 s on the same Mac; where the time goes is not measured.
+- blink.log in the daemon has `unsupported prctl op 0xf` once per thread, `unsupported msg flags 0x80` and `socket
+  level 6 optname 4 not supported yet`, lines plan 2e Task 4c lists for `claude -p` too.
+- Only an idle daemon was measured; a session the daemon launches is UNVERIFIED.
+- The harness, not clode: node's `fs.rmSync(dir, { recursive: true })` failed with ENOTEMPTY on the daemon's
+  `/tmp/cc-daemon-1000/<hash>` dir, which held only `control.sock`, so selfspawn.cjs stopped before its last cleanup
+  (both clode runs, after every measurement above); `rm -rf` removed both dirs, and t2e5.sh removed the temp tree.
+
+**Which running baudes the prune sees (clode-launch.cjs runningProcs).** Off Linux the prune asked only `ps`, matching
+a command line against the baude's path. Blink patch 0005 now runs a baude by bare name on PATH, by ./relative path
+and through a symlink, whose command lines are not that path. probe.cjs ran `-p hello` five ways and asked
+runningProcs every 2 s, with the tree at 64659d8a (before) and with this task's change (after). The final change was
+measured on a fresh OpenBSD 8.0 VM, t2e5f (script t2e5f.sh; Blink 0001-0028 rebuilt there, rc 0 in 41 s); an
+intermediate version gave the same table on t2e5 (t2e5c.sh), the first one did not (t2e5b.sh, below):
+
+| started as | ps command line | seen before | seen after |
+|---|---|---|---|
+| `clode run -p hello` (CLODE_FORCE_ROUTE=baude; clode blobulated the baude) | `<d>/data/clode/baude/2.1.353 -p hello` | yes | yes |
+| absolute path | the same | yes | yes |
+| bare name, its dir first on PATH | `2.1.353 -p hello` | no | yes |
+| `./2.1.353` from its dir | `./2.1.353 -p hello` | no | yes |
+| a symlink in another dir | `<d>/lbin/claude-link -p hello (2.1.353)` | no | yes |
+
+- Every run printed "Not logged in" (rc 1, 29 s; clode's 42 s includes blobulating). The daemon above, launched by
+  clode's wrapper mode, was seen before the change too. So clode's own launches were never missed; a baude started by
+  hand another way was, and a clode launch's prune could then have removed it and its unpacked payload.
+- The change, on OpenBSD: plain `fstat`'s `text` rows (the inode of the file each process runs) count too. There
+  `fstat <baude>` showed the running baude's text row, its inode the one `ls -i` gives, but `fstat -u USER` lists
+  no text rows: the first version used it, and the real-host test caught that (t2e5b).
+- Not on the other BSDs or macOS, where a by-hand relative launch is still unseen. On NetBSD 11.1 amd64 (a temporary
+  VM, t2e5nb) `fstat`, `fstat -u` and `fstat -p` list no text rows, and node v26.12.1 aborted (SIGABRT, core) on
+  `spawnSync('/usr/bin/fstat')` with its output on a pipe, where `/bin/echo` ran fine and `fstat > file` through
+  a shell did too (nb-fstat-abort.txt; the cause is not measured). FreeBSD's fstat is UNVERIFIED. macOS has none.
+- Found on the way, NetBSD: clode ran `ps -axww -o pid=,command=`, which NetBSD 11.1 reads as one column, pid, headed
+  `,command=`. With no command lines every scan failed ("ps listed no processes (not even itself)"), so on NetBSD
+  every prune that had something to judge stopped, removing nothing, with that message. The existing real-ps test
+  failed there at 64659d8a (nb-head-clode-launch.log). Now `-o pid= -o command=`, which NetBSD, OpenBSD 8.0, macOS
+  13 and the Linux container all print as `<pid> <command line>`.
+- Tests (test/clode-launch.test.cjs): injected fstat rows; the other platforms not asking fstat; a failing fstat
+  failing the prune closed; and on OpenBSD the real ps and fstat seeing a copy of sleep started as ./name and by bare
+  name. On OpenBSD they were RED with 64659d8a's libexec and GREEN with the change; the whole file passes on NetBSD
+  11.1 amd64 (31 pass, 5 skipped), where it failed 1 at 64659d8a.
+
 ## Performance: host syscall churn, and patch 0009's slow test runs (plan 2c Task 7)
 
 Measured 2026-12-21. linux-x64 in baude-dev; NetBSD 11.0_RC2 arm64 (4 vCPUs, node v24.18.0) and Ubuntu 24 arm64

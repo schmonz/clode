@@ -112,9 +112,10 @@ runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11
 amd64 (100 of 100 measured on each).
 Claude Code's self-spawns (its background service, respawn) are measured
 only as far as an idle service starting: on arm64 and on NetBSD 11 amd64 a
-raw wrapper gets ENOEXEC, and
+raw wrapper gets ENOEXEC, on OpenBSD 8.0 amd64 its shell cannot exec the
+Linux payload either, and
 .Nm Ns 's own wrapper mode started the service on Linux arm64, NetBSD 11
-arm64 and NetBSD 11 amd64 (with
+arm64, NetBSD 11 amd64 and OpenBSD 8.0 amd64 (with
 .Pa ~/.claude
 present); a session the service launches is not measured.
 On Linux x64 upstream runs natively, so baude there is only a test route

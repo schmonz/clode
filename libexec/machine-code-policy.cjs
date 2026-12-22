@@ -76,9 +76,11 @@ function baudeRoute(available, log, why) {
 //     (measured, 0001-0023, plan 2d Task 5: the wrapper's /bin/sh runs natively, patch 0022, and the NetBSD kernel
 //     will not exec the Linux payload). With clode's own wrapper mode (wrapperTarget in clode-launcher.cjs maps the
 //     cached payload back to its baude), `respawn --all` with ~/.claude present brought the daemon up on NetBSD 11
-//     arm64 (8.6 s, 0001-0019), on Ubuntu 24 arm64 (7.9 s, 0001-0021, plan 2c Task 8) and on NetBSD 11 amd64 (19.5 s
+//     arm64 (8.6 s, 0001-0019), on Ubuntu 24 arm64 (7.9 s, 0001-0021, plan 2c Task 8), on NetBSD 11 amd64 (19.5 s
 //     and 15.9 s, 0001-0023, plan 2d Task 5; the wrapper shell and clode's node ran natively, one Blink ran the
-//     daemon); a session the daemon launches is not measured anywhere. linux-x64 is not a production baude
+//     daemon) and on OpenBSD 8.0 amd64 (22.9 s and 22.4 s, 0001-0028, plan 2e Task 5, the same chain; there a raw
+//     wrapper's /bin/sh, run natively, fails to exec the payload and then reads it as a script: "syntax error: NUL
+//     byte unexpected"); a session the daemon launches is not measured anywhere. linux-x64 is not a production baude
 //     route (routeMachineCode sends it to 'upstream'); forced there, clode's wrapper does not bring the daemon up,
 //     because the baude it spawns runs as Blink under Blink (measured, docs/baude-reliability.md "Self-spawn through
 //     clode (plan 2c Task 8)").
@@ -91,8 +93,8 @@ function baudeRefusal(env = process.env) {
   return 'clode: this machine runs Claude Code under baude (Blink), which is not validated for real work yet: '
     + 'one-shot `claude -p` runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64, but '
     + 'Claude\'s self-spawn (its background daemon, respawn) through clode is measured only as far as an idle daemon '
-    + 'starting on Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64, and other hosts are not done. To run it anyway, set '
-    + 'CLODE_FORCE_ROUTE=baude';
+    + 'starting on Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8.0 amd64, and other hosts are not '
+    + 'done. To run it anyway, set CLODE_FORCE_ROUTE=baude';
 }
 
 // null when `version` is supported, else the refusal message (which names the floor).
