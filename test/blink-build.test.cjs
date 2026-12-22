@@ -10,9 +10,9 @@
 // the lock that retires blocks (patch 0015), give the guest epoll and eventfd2 on a host without epoll (patches 0016,
 // 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), keep file and shared mappings right
 // while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), leave a foreign OS's
-// programs (a NetBSD ABI note) to the host and still emulate Linux ones (patch 0022), and its build log must show
-// what patch 0001 lets through. The tests of a
-// quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter).
+// programs (a NetBSD or FreeBSD ABI note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), and
+// its build log must show what patch 0001 lets through. The tests of a quarter-size JIT build a second Blink, or take
+// BLINK_BUILT_QUARTER (see setupQuarter).
 // Runs on Linux x64 and arm64 and NetBSD x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
 // with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
@@ -563,9 +563,10 @@ test('patch 0021: file and shared mappings stay right, and their host munmap/mpr
 // tool on a NetBSD amd64 host, Blink loads the NetBSD program as a Linux one and it dies in ld.elf_so. MEASURED
 // 2026-12-21 on NetBSD 11.1 amd64 with 0001-0021 (report-nb-amd64-execprobe.txt): a static Linux guest's execv of
 // /bin/echo and of /usr/pkg/bin/node, -m and -j, "terminating due to SIGSEGV (rip=0x11000000d31e ...)", rc 139.
-// 0022 refuses an ELF whose PT_NOTE carries a known foreign OS's ABI note (NetBSD: owner "NetBSD", type 1), logging
-// "<path>: can't emulate: ELF is NetBSD executable"; the guest's execve then runs it natively, as on an arm64 host.
-// The fixtures are Linux programs carrying a NetBSD note (test/fixtures/blink/netbsdnote.S): on a Linux host the
+// 0022 refuses an ELF whose PT_NOTE carries a known foreign OS's ABI note (NetBSD: owner "NetBSD", type 1; FreeBSD:
+// owner "FreeBSD", type 1), logging "<path>: can't emulate: ELF is NetBSD executable" (or FreeBSD); the guest's execve
+// then runs it natively, as on an arm64 host. An ELF that also carries Cosmopolitan's "APE" note is still emulated.
+// The fixtures are Linux programs carrying such notes (test/fixtures/blink/netbsdnote.S): on a Linux host the
 // native exec runs them, so only the log tells the two paths apart there.
 let execBin = null;
 let execRuns = 0;
@@ -622,6 +623,67 @@ for (const [name, title] of Object.entries(NOTED)) {
     }
   });
 }
+
+// The guest fixture `name`, and a copy of it whose ELF header says OSABI 9 (ELFOSABI_FREEBSD), as FreeBSD's programs
+// and Cosmopolitan's APE loader do.
+function withOsabi9(c, name) {
+  const bin = path.join(c.tmp, name);
+  guest(name, bin);
+  const b = fs.readFileSync(bin);
+  b[7] = 9;
+  const bin9 = path.join(c.tmp, `${name}-osabi9`);
+  fs.writeFileSync(bin9, b, { mode: 0o755 });
+  return [bin, bin9];
+}
+
+// FreeBSD, 0022's second row. Blink's own FreeBSD check takes OSABI 9 with ET_DYN only, so FreeBSD's static programs,
+// ET_EXEC, pass it as Linux ones. MEASURED 2026-12-21 (report-t2d3-linux-x64.txt, FreeBSD 15.2-RELEASE amd64
+// base.txz): 150 of its 1076 ELF files under bin, sbin, rescue, usr/bin, usr/sbin, libexec and usr/libexec are OSABI 9
+// ET_EXEC (/rescue/*, one crunched program, and /usr/sbin/nologin), and Blink 0001-0021 and the first 0001-0022
+// emulated /rescue/sh and nologin as Linux programs: "terminating due to SIGSEGV", rc 139. All 1076 carry a FreeBSD
+// type 1 note (NT_FREEBSD_ABI_TAG). freebsdnote-static is a Linux program with that note, as is (OSABI 0), and
+// rewritten to OSABI 9, as /rescue's is.
+test('patch 0022: a FreeBSD-noted ELF (ET_EXEC, as FreeBSD /rescue is) is not emulated', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  for (const bin of withOsabi9(c, 'freebsdnote-static')) {
+    for (const mode of MODES) {
+      const r = execVia(c, mode, bin);
+      assert.ok(r.log.includes(`${bin}: can't emulate: ELF is FreeBSD executable`), r.what);
+      assertNoBlinkCrash(r);
+      // A Linux kernel runs it as the Linux program it is, OSABI 9 or not; on the other hosts see NOTED above.
+      if (process.platform === 'linux' && process.arch === 'x64') {
+        assert.strictEqual(r.stdout, 'netbsdnote ran\n', r.what);
+        assert.strictEqual(r.status, 0, r.what);
+      }
+    }
+  }
+});
+
+// Cosmopolitan's x86-64 ELF programs carry the ABI notes of several OSes, so that each of their kernels runs them, and
+// an "APE" note. MEASURED 2026-12-21 (report-t2d3-linux-x64.txt, readelf -n, files from cosmo.zip, not run):
+// ape-x86_64.elf (OSABI 9, ET_EXEC) has OpenBSD, NetBSD, FreeBSD, then APE notes; assimilate-x86_64.elf (OSABI 0,
+// ET_EXEC) APE, OpenBSD, NetBSD. Such a program runs on Linux, and Blink is what runs it on other hosts, so 0022 must
+// not take it for a foreign one; Blink's own checks let both through (no PT_OPENBSD_RANDOMIZE, not ET_DYN).
+// apenote-static is a Linux program with the loader's notes, in its order; it must run under Blink, OSABI 0 or 9.
+test('patch 0022: an ELF with Cosmopolitan\'s notes (BSD ABI notes, then the APE note) is still emulated', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  for (const bin of withOsabi9(c, 'apenote-static')) {
+    for (const mode of MODES) {
+      const r = execVia(c, mode, bin);
+      assertNoBlinkCrash(r);
+      assert.doesNotMatch(r.log, /can't emulate/, r.what);
+      if (process.platform !== 'linux') {
+        assert.ok(r.log.includes(`blink believes ${bin} is an x86_64-linux executable`), r.what);
+      }
+      assert.strictEqual(r.stdout, 'netbsdnote ran\n', r.what);
+      assert.strictEqual(r.status, 0, r.what);
+    }
+  }
+});
 
 test('patch 0022: linux-elf-still-emulated (a static glibc program, and a bare asm one with only a build-id note)', (t) => {
   const skip = why();

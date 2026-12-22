@@ -2,7 +2,7 @@
    It writes "netbsdnote ran\n" and exits 0. The note is an allocated SHT_NOTE section, so the linker puts it in a
    PT_NOTE program header, where a NetBSD program carries its .note.netbsd.ident: owner "NetBSD", type 1
    (NT_NETBSD_IDENT), desc a 4-byte version (__NetBSD_Version__ 1101000000, NetBSD 11.1).
-   Built three ways (test/baude-fixtures.cjs):
+   Built these ways (test/baude-fixtures.cjs):
      netbsdnote-static        the NetBSD ident note alone.
      netbsdnote-multi-static  -DMULTI: a GNU ABI note (owner "GNU", type 1, NT_GNU_ABI_TAG: Linux 3.2.0) first and
                               the NetBSD note after it, in one section, so in that order in one PT_NOTE: the owner,
@@ -19,7 +19,16 @@
                               its header (12) plus name rounded up to 8 together, and the next note at desc + descsz
                               rounded up to 8: the GNU note is 32 bytes, the NetBSD one 32 (desc at 24). A walker that
                               rounds the name alone to 8 (12 + 8 = 20, not 16) misses the NetBSD note.
-   cc -nostdlib -static [-DMULTI|-DBADNOTE|-DALIGN8] -o OUT netbsdnote.S */
+     freebsdnote-static       -DFREEBSD: a FreeBSD ABI tag note (owner "FreeBSD", namesz 8, type 1,
+                              NT_FREEBSD_ABI_TAG, desc __FreeBSD_version 1502000) in place of the NetBSD one: every
+                              FreeBSD 15.2 amd64 program carries it, and its static ones (/rescue/*) are ET_EXEC, which
+                              Blink's own FreeBSD check (OSABI 9 with ET_DYN) lets through (report-t2d3-linux-x64.txt).
+     apenote-static           -DAPE: the notes of a Cosmopolitan x86-64 ELF program, in the order of its APE loader
+                              (ape-x86_64.elf, measured 2026-12-21): OpenBSD, NetBSD and FreeBSD ABI notes, then the
+                              "APE" note (namesz 4, type 1). Such a program runs on Linux and on each of those OSes, so
+                              it is no foreign one; patch 0022 must still emulate it, though the NetBSD note comes
+                              before the APE one.
+   cc -nostdlib -static [-DMULTI|-DBADNOTE|-DALIGN8|-DFREEBSD|-DAPE] -o OUT netbsdnote.S */
     .globl _start
     .text
 _start:
@@ -34,7 +43,31 @@ _start:
     .section .rodata
 msg: .ascii "netbsdnote ran\n"
 
-#ifdef ALIGN8
+#if defined(FREEBSD)
+    .section .note.freebsdnote, "a", @note
+    .p2align 2
+    .long 8                /* namesz: "FreeBSD\0" */
+    .long 4                /* descsz */
+    .long 1                /* NT_FREEBSD_ABI_TAG */
+    .asciz "FreeBSD"       /* 12 + 8 = 20: the desc starts here, 4-aligned */
+    .long 1502000          /* __FreeBSD_version, FreeBSD 15.2 */
+#elif defined(APE)
+    .section .note.apenote, "a", @note
+    .p2align 2
+    .long 8, 4, 1          /* namesz, descsz, type 1: the OpenBSD ident note */
+    .asciz "OpenBSD"
+    .long 0
+    .long 7, 4, 1          /* NT_NETBSD_IDENT */
+    .asciz "NetBSD"
+    .p2align 2
+    .long 901000000        /* NetBSD 9.1, as Cosmopolitan's note says */
+    .long 8, 4, 1          /* NT_FREEBSD_ABI_TAG */
+    .asciz "FreeBSD"
+    .long 1300000
+    .long 4, 4, 1          /* the APE note */
+    .asciz "APE"
+    .long 0x068e7780       /* its desc, as the APE loader's */
+#elif defined(ALIGN8)
     .section .note.netbsdnote8, "a", @note
     .p2align 3
     .long 4                /* namesz: "GNU\0" */
@@ -56,6 +89,7 @@ msg: .ascii "netbsdnote ran\n"
     .section .note.netbsdnote, "a", @note
     .p2align 2
 #endif
+#if !defined(FREEBSD) && !defined(APE)
 #if defined(MULTI) && !defined(ALIGN8)
     .long 4                /* namesz: "GNU\0" */
     .long 16               /* descsz */
@@ -74,4 +108,5 @@ msg: .ascii "netbsdnote ran\n"
     .asciz "NetBSD"
     .p2align 2
     .long 1101000000
+#endif
 #endif

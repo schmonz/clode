@@ -20,6 +20,8 @@ const FIXTURES = {
   'netbsdnote-multi-static': { src: 'netbsdnote.S', args: [...ASM, '-DMULTI'] }, // a GNU ABI note, then NetBSD's
   'netbsdnote-align8-static': { src: 'netbsdnote.S', args: [...ASM, '-DALIGN8'] }, // 8-aligned: GNU property, NetBSD
   'badnote-static': { src: 'netbsdnote.S', args: [...ASM, '-DBADNOTE'] }, // its NetBSD note's descsz runs past EOF
+  'freebsdnote-static': { src: 'netbsdnote.S', args: [...ASM, '-DFREEBSD'] }, // a FreeBSD ABI tag note instead
+  'apenote-static': { src: 'netbsdnote.S', args: [...ASM, '-DAPE'] }, // Cosmopolitan's notes: BSDs' then APE's
   'bigmap-static': { src: 'bigmap.S', args: ASM }, // argv[1]: the byte count to map
   'cpuid-static': { src: 'cpuid.S', args: ASM },
   'blocked-static': { src: 'blocked.c', args: ['-static', '-pthread', '-O1'] },

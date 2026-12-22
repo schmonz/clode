@@ -622,6 +622,37 @@ Not fixed, not baude's mode: in linear mode (no `-m`), the fixture runs out of t
 exhausted, with and without 0009 (with 64 functions, no exhaustion, it passes in 1 s; with `-j` in 2 s). Cause
 UNVERIFIED.
 
+## Other OSes' amd64 programs under a guest's exec (plan 2d Task 3, patch 0022)
+
+When the guest execs a program, Blink emulates it unless `IsSupportedExecutable` says it can't, and then runs it on
+the host. Blink a46517e refuses FreeBSD programs only when they are OSABI 9 and ET_DYN, OpenBSD ones on
+PT_OPENBSD_RANDOMIZE, and Haiku ones; patch 0022 adds a table of other OSes' ABI notes (NetBSD from Task 2). MEASURED
+2026-12-21 in `baude-dev` (linux-x64), report-t2d3-linux-x64.txt. The base sets came from download.freebsd.org and
+cdn.openbsd.org, sha256 as published (OpenBSD's signify signature not checked), and were deleted after. Every 64-bit
+ELF under bin, sbin, rescue, usr/bin, usr/sbin, libexec and usr/libexec was scanned. A sample went to Blink as the
+target of `exec-static`, `-m` and `-m -j`, with every native execve made to fail (strace inject), so nothing ran
+on the host.
+
+| set | ELF files | OSABI, e_type | notes, PT_OPENBSD_RANDOMIZE | Blink 0001-0021 | 0001-0022 now |
+|---|---|---|---|---|---|
+| FreeBSD 15.2 | 925 dynamic PIE | 9, DYN | FreeBSD types 1, 4, 2; no | refused, "ELF is FreeBSD executable" (own check) | same |
+| FreeBSD 15.2 | 1, /libexec/ld-elf.so.1 | 9, DYN | FreeBSD type 1; no | refused (own check) | same |
+| FreeBSD 15.2 | 150 static: /rescue/* (one crunched program) and /usr/sbin/nologin | 9, EXEC | FreeBSD types 1, 4, 2; no | **emulated as Linux**: /rescue/sh and nologin "terminating due to SIGSEGV", rc 139 | refused by the FreeBSD row (owner "FreeBSD", type 1) |
+| OpenBSD 7.9 (8.0) | 506 (515) dynamic PIE | 12, DYN | OpenBSD 1, GNU 5; yes | refused, "ELF is OpenBSD executable" (own check) | same |
+| OpenBSD 7.9 (8.0) | 112 (112) static PIE (/bin, /sbin, ...) and ld.so | 12, DYN | OpenBSD 1; yes | refused (own check; ld.so ships 0444, measured on a 0555 copy) | same |
+| OpenBSD 7.9 (8.0) | 10 (10) non-PIE (clang, ld.lld, ...) | 12, EXEC | OpenBSD 1, GNU 5; yes | refused (own check) | same |
+
+- Gap found and closed: FreeBSD's static programs. 0022 has a FreeBSD row. Fixture freebsdnote-static, OSABI 0 and 9.
+- No OpenBSD row: every program in base has PT_OPENBSD_RANDOMIZE. An OpenBSD program without it, from ports or
+  built some other way, is UNVERIFIED.
+- Cosmopolitan: its x86-64 ELF programs carry the OpenBSD, NetBSD and FreeBSD notes together, plus an "APE" note
+  (readelf of ape-x86_64.elf and assimilate-x86_64.elf from cosmo.zip; the files were scanned, not run). They run on
+  Linux, and on other hosts Blink is what runs them. Task 2's 0022 refused apenote-static, our fixture with those
+  notes, as "ELF is NetBSD executable". 0022 now leaves any ELF with the APE note to Blink's own checks, and it is
+  emulated. Blink's verdict on the real Cosmopolitan files is UNVERIFIED.
+- Not measured: other FreeBSD or OpenBSD releases, DragonFly BSD, illumos/Solaris, and third-party programs
+  (UNVERIFIED). The amended 0022 on NetBSD amd64 and the arm64 hosts is also UNVERIFIED until Task 6 re-gates.
+
 ## Not a failure class, but noted
 
 - Blink's log in every run also has:

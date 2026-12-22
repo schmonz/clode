@@ -1,14 +1,20 @@
-blink patch 0022: an ELF carrying another OS's ABI note (NetBSD first) is not emulated: the guest's execve runs it natively
+blink patch 0022: an ELF carrying another OS's ABI note (NetBSD, FreeBSD) is not emulated: the guest's execve runs it natively
 
 Bug: IsSupportedExecutable() takes any 64-bit AMD64 ELF for a Linux one unless it is FreeBSD (OSABI 9 with ET_DYN),
 OpenBSD (PT_OPENBSD_RANDOMIZE) or Haiku. A NetBSD amd64 program says ELFOSABI_SYSV, as Linux ones do, so on a NetBSD
 amd64 host a guest's execve() of a host tool (Claude Code under baude runs /bin/sh, git, node ...) made Blink load the
 NetBSD program as a Linux guest, and it died in ld.elf_so. On an arm64 host every host program is "not AMD64", so
-there the same execve() already went to the host (VfsExecve), which is what the guest wants.
+there the same execve() already went to the host (VfsExecve), which is what the guest wants. The FreeBSD check misses
+FreeBSD's static programs, which are ET_EXEC (/rescue/*): Blink emulated them as Linux ones and they died of SIGSEGV.
+The OpenBSD check caught every OpenBSD program measured (all carry PT_OPENBSD_RANDOMIZE), so OpenBSD gets no row.
 
 Fix: ForeignOsOfExecutable() walks the ELF's PT_NOTE segments for a note in a table of other OSes' ABI notes
-(kForeignOsNotes; first row NetBSD: owner "NetBSD", type 1, NT_NETBSD_IDENT, which every NetBSD program carries in
-.note.netbsd.ident), anywhere in any PT_NOTE, after any other notes. IsSupportedExecutable() then logs "<path>: can't
+(kForeignOsNotes: NetBSD, owner "NetBSD", type 1, NT_NETBSD_IDENT, which every NetBSD program carries in
+.note.netbsd.ident; FreeBSD, owner "FreeBSD", type 1, NT_FREEBSD_ABI_TAG, which every FreeBSD program measured
+carries), anywhere in any PT_NOTE, after any other notes. An ELF that also carries Cosmopolitan's "APE" note (owner
+"APE", type 1) is no foreign one: Cosmopolitan's x86-64 ELF programs carry the OpenBSD, NetBSD and FreeBSD notes at
+once so that each of those kernels runs them, run on Linux too, and on other hosts Blink is what runs them; Blink's
+own checks let them through (ET_EXEC, no PT_OPENBSD_RANDOMIZE), and 0022 must not take that away. IsSupportedExecutable() then logs "<path>: can't
 emulate: ELF is <OS> executable" and returns false, after the OpenBSD check, so the existing "can't emulate -> native
 execve" path runs it on the host. It is general, not #ifdef'd on the host: a NetBSD program cannot be emulated as a
 Linux one on any host, and on a Linux host the native execve fails or runs it as the kernel would without Blink.
@@ -20,12 +26,15 @@ GNU property notes), and the next note at desc + descsz rounded up likewise, bot
 the layout binutils' readelf takes: MEASURED 2026-12-21 (linux-x64, GNU ld and readelf of Ubuntu 24.04) on
 netbsdnote-align8-static, whose 8-aligned PT_NOTE holds a GNU property note (namesz 4, descsz 16, 32 bytes) and then
 the NetBSD note (desc at 24); `readelf -n` lists both. What Linux and glibc do is UNVERIFIED (not measured here).
-Rows for other OSes are added only once measured on a real program of them.
+Rows for other OSes are added only once measured on a real program of them; namesz is written sizeof("<owner>").
 
 Repro: test/blink-build.test.cjs "patch 0022" (test/fixtures/blink/netbsdnote.S, exec.S):
   BLINK_LOG_FILENAME=log OUT/blink -m exec-static netbsdnote-static   # log: "...: can't emulate: ELF is NetBSD executable"
   OUT/blink -m exec-static /bin/echo hi                               # on NetBSD amd64: prints hi
 The 8-byte note layout: netbsdnote-align8-static, in the "a NetBSD-noted ELF is not emulated" tests.
+FreeBSD: freebsdnote-static, OSABI 0 and rewritten to 9 (as /rescue's), "a FreeBSD-noted ELF ... is not emulated".
+Cosmopolitan: apenote-static (OpenBSD, NetBSD, FreeBSD notes, then APE's, the APE loader's order), OSABI 0 and 9,
+"an ELF with Cosmopolitan's notes ... is still emulated".
 The bounds: badnote-static (a NetBSD note's descsz, 0xfffffffd, past the file), and the test "truncated-note-is-safe
 (a PT_NOTE or the program headers past the end of the file)", which rewrites one header field of netbsdnote-static:
 PT_NOTE p_filesz or p_offset past EOF (skipped: emulated, runs), e_phoff past EOF or near 2^64, e_phentsize 0xfff8
@@ -60,45 +69,84 @@ Evidence:
   align)), which in an 8-aligned segment puts a 4-byte-named note's desc at 20, not 16, and walked past the NetBSD
   note after a GNU property note. linux-x64: with that version the netbsdnote-align8-static test failed (no "can't
   emulate" in the log; the fixture was emulated) and the other 0022 tests passed; with this one all pass.
+- Other BSDs (2026-12-21, linux-x64, docker baude-dev, report-t2d3-linux-x64.txt): FreeBSD 15.2-RELEASE base.txz and
+  OpenBSD 7.9 and 8.0 base79/base80.tgz (sha256 as published), every ELF under bin, sbin, rescue, usr/bin, usr/sbin,
+  libexec, usr/libexec scanned, a sample given to Blink as the target of exec-static with every native execve made
+  to fail (strace inject), so none ran on the host. FreeBSD: 1076 ELF files, all OSABI 9 with a FreeBSD type 1 note;
+  925 dynamic PIE and ld-elf.so.1 (ET_DYN) are refused by Blink's own check, but the 150 ET_EXEC ones (/rescue/*, one
+  crunched program, and /usr/sbin/nologin) were emulated by 0001-0021 and the first 0022: /rescue/sh and nologin,
+  -m and -m -j, "terminating due to SIGSEGV", rc 139. With the FreeBSD row: "<path>: can't emulate: ELF is FreeBSD
+  executable" (the 0022 line, loader.c:431; ls and ld-elf.so.1 still hit Blink's own check first). OpenBSD: 628 and
+  637 ELF files, OSABI 12, every one with PT_OPENBSD_RANDOMIZE and an OpenBSD type 1 note; the sample (/usr/bin/env,
+  /usr/bin/cc non-PIE, static-PIE /bin/ls and /bin/sh, ld.so) was refused by Blink's own check, "ELF is OpenBSD
+  executable", before 0022 and after; so no OpenBSD row. An OpenBSD program without PT_OPENBSD_RANDOMIZE (none in
+  base) is UNVERIFIED. Cosmopolitan (cosmo.zip files, scanned, not run): ape-x86_64.elf (OSABI 9, ET_EXEC) carries
+  OpenBSD, NetBSD, FreeBSD, then APE notes; assimilate-x86_64.elf (OSABI 0, ET_EXEC) APE, OpenBSD, NetBSD. The first
+  0022 refused apenote-static, our fixture with the loader's notes, "ELF is NetBSD executable"; with the APE note
+  exempt it is emulated, OSABI 0 and 9. Blink's verdict on the real Cosmopolitan files is UNVERIFIED (not run).
+  linux-x64 with this 0022: build applies 22, the usual 2 warnings; "patch 0022" tests 8 pass, 1 skipped (NetBSD x64
+  only); blink-build (with the quarter-JIT build), baude-unpack, baude-guest, baude-soak: 83 tests, 80 pass, 0 fail,
+  3 skipped. NetBSD amd64 and the arm64 hosts with this version: UNVERIFIED (plan 2d Task 6 re-gates every host).
 diff --git a/blink/loader.c b/blink/loader.c
-index 6a42f13..2afb868 100644
+index 6a42f13..d4a166b 100644
 --- a/blink/loader.c
 +++ b/blink/loader.c
-@@ -276,6 +276,68 @@ static bool IsOpenbsdExecutable(struct Elf64_Ehdr_ *ehdr, size_t size) {
+@@ -276,6 +276,89 @@ static bool IsOpenbsdExecutable(struct Elf64_Ehdr_ *ehdr, size_t size) {
    return false;
  }
  
 +// ABI notes that mark an ELF as a program of another OS, never a Linux one.
-+// An AMD64 ELF of such an OS can say ELFOSABI_SYSV, as Linux ones do, so
-+// only its note tells; a guest's execve() of one must go to the host.
-+// A row is added for an OS once a real program of it has been measured.
-+static const struct ForeignOsNote {
++// An AMD64 ELF of such an OS can say ELFOSABI_SYSV, as Linux ones do, or be
++// one Blink's own checks above let through, so only its note tells; a guest's
++// execve() of one must go to the host. A row is added for an OS once real
++// programs of it have been measured.
++struct AbiNote {
 +  const char *os;    // for the log line
 +  const char *name;  // note owner, with its NUL, as in the file
 +  u32 namesz;        // strlen(name) + 1
 +  u32 type;
-+} kForeignOsNotes[] = {
++};
++static const struct AbiNote kForeignOsNotes[] = {
 +    // NT_NETBSD_IDENT, .note.netbsd.ident: every NetBSD 11.1 amd64 program,
 +    // dynamic and static (/bin/echo, /usr/pkg/bin/node, /rescue/sh)
-+    {"NetBSD", "NetBSD", 7, 1},
++    {"NetBSD", "NetBSD", sizeof("NetBSD"), 1},
++    // NT_FREEBSD_ABI_TAG: every FreeBSD 15.2 amd64 program; its static ones
++    // (/rescue/*, /usr/sbin/nologin) are ET_EXEC, which the OSABI check above
++    // lets through, as it must for Cosmopolitan's (OSABI 9 too, ET_EXEC)
++    {"FreeBSD", "FreeBSD", sizeof("FreeBSD"), 1},
 +};
++// Cosmopolitan's x86-64 ELF programs (its APE loader, and APE programs made
++// plain ELF by its assimilate) carry the OpenBSD, NetBSD and FreeBSD ABI
++// notes at once, so that each of those kernels runs them, and this one too.
++// They run on Linux as well, and on other hosts Blink is what runs them, so
++// an ELF with this note is no foreign program, whatever other notes it has.
++static const struct AbiNote kApeNote = {"APE", "APE", sizeof("APE"), 1};
++
++static bool IsAbiNote(const struct AbiNote *n, const u8 *name, u64 namesz,
++                      u32 type) {
++  return type == n->type && namesz == n->namesz &&
++         !memcmp(name, n->name, namesz);
++}
 +
 +// Returns the OS whose ABI note one of the ELF's PT_NOTE segments carries
-+// (kForeignOsNotes), or NULL. Reads only within the `size` bytes at `ehdr`:
-+// a program header, segment or note that does not lie whole within them,
-+// and within its segment, is not read, and a note walk stops there.
++// (kForeignOsNotes, the first found), or NULL, also when any carries the APE
++// note. Reads only within the `size` bytes at `ehdr`: a program header,
++// segment or note that does not lie whole within them, and within its
++// segment, is not read, and a note walk stops there.
 +static const char *ForeignOsOfExecutable(Elf64_Ehdr_ *ehdr, size_t size) {
 +  unsigned i, j;
-+  const u8 *seg;
++  const u8 *seg, *name;
++  const char *os = NULL;
 +  Elf64_Phdr_ *phdr;
 +  const Elf64_Nhdr_ *nhdr;
++  u32 type;
 +  u64 phoff, phentsize, off, len, at, namesz, descsz, align, desc, next;
 +  phoff = Read64(ehdr->phoff);
 +  phentsize = Read16(ehdr->phentsize);
 +  if (phentsize < sizeof(Elf64_Phdr_) || phoff > size) return NULL;
 +  for (i = 0; i < Read16(ehdr->phnum); ++i) {
 +    // phentsize * i < 2^32, so neither sum wraps
-+    if (phentsize * i + sizeof(Elf64_Phdr_) > size - phoff) return NULL;
++    if (phentsize * i + sizeof(Elf64_Phdr_) > size - phoff) break;
 +    phdr = (Elf64_Phdr_ *)((u8 *)ehdr + phoff + phentsize * i);
 +    if (Read32(phdr->type) != PT_NOTE_) continue;
 +    off = Read64(phdr->offset);
@@ -115,25 +163,25 @@ index 6a42f13..2afb868 100644
 +      descsz = Read32(nhdr->descsz);
 +      desc = ROUNDUP(sizeof(Elf64_Nhdr_) + namesz, align);
 +      if (desc > len - at || descsz > len - at - desc) break;
-+      for (j = 0; j < ARRAYLEN(kForeignOsNotes); ++j) {
-+        if (Read32(nhdr->type) == kForeignOsNotes[j].type &&
-+            namesz == kForeignOsNotes[j].namesz &&
-+            !memcmp(seg + at + sizeof(Elf64_Nhdr_), kForeignOsNotes[j].name,
-+                    namesz)) {
-+          return kForeignOsNotes[j].os;
++      name = seg + at + sizeof(Elf64_Nhdr_);
++      type = Read32(nhdr->type);
++      if (IsAbiNote(&kApeNote, name, namesz, type)) return NULL;
++      for (j = 0; !os && j < ARRAYLEN(kForeignOsNotes); ++j) {
++        if (IsAbiNote(&kForeignOsNotes[j], name, namesz, type)) {
++          os = kForeignOsNotes[j].os;
 +        }
 +      }
 +      next = ROUNDUP(desc + descsz, align);
 +      if (next > len - at) break;  // the last note, its padding cut off
 +    }
 +  }
-+  return NULL;
++  return os;
 +}
 +
  static bool IsHaikuExecutable(Elf64_Ehdr_ *ehdr, size_t size) {
  #ifdef __HAIKU__
    int i, n;
-@@ -317,6 +379,7 @@ static bool IsBinFile(const char *prog) {
+@@ -317,6 +400,7 @@ static bool IsBinFile(const char *prog) {
  
  bool IsSupportedExecutable(const char *path, void *image, size_t size) {
    Elf64_Ehdr_ *ehdr;
@@ -141,7 +189,7 @@ index 6a42f13..2afb868 100644
    if (IsBinFile(path)) {
      return true;
    }
-@@ -343,6 +406,10 @@ bool IsSupportedExecutable(const char *path, void *image, size_t size) {
+@@ -343,6 +427,10 @@ bool IsSupportedExecutable(const char *path, void *image, size_t size) {
        ExplainWhyItCantBeEmulated(path, "ELF is OpenBSD executable");
        return false;
      }
