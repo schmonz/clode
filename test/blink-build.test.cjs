@@ -854,14 +854,18 @@ test('patch 0022: truncated-note-is-safe (a PT_NOTE or the program headers past 
 // static (/rescue/sh), and a #!/bin/sh script, whose interpreter Blink checks in its place. On an OpenBSD amd64 host
 // they are OpenBSD programs, which Blink a46517e already leaves to the host (PT_OPENBSD_RANDOMIZE, "ELF is OpenBSD
 // executable"; 0022 is not needed there): static (/bin/echo, /bin/sh: OpenBSD's /bin is static), dynamic
-// (/usr/bin/env, node) and the script. MEASURED 2026-12-22 on OpenBSD 8.0 amd64 (report-t2e4c-ob-amd64.txt).
+// (/usr/bin/env, node) and the script. MEASURED 2026-12-22 on OpenBSD 8.0 amd64 (report-t2e4c-ob-amd64.txt). A /sbin
+// program on both (sysctl, plan 2e Task 7: review focus 4 names /sbin), with the output it is expected to print.
 const HOST_TOOLS = {
   netbsd: {
-    os: 'NetBSD', node: '/usr/pkg/bin/node', elves: [['/bin/echo', ['hi']], ['/rescue/sh', ['-c', 'echo hi']]],
+    os: 'NetBSD', node: '/usr/pkg/bin/node',
+    elves: [['/bin/echo', ['hi']], ['/rescue/sh', ['-c', 'echo hi']],
+      ['/sbin/sysctl', ['-n', 'kern.ostype'], /^NetBSD\n$/]],
   },
   openbsd: {
     os: 'OpenBSD', node: '/usr/local/bin/node',
-    elves: [['/bin/echo', ['hi']], ['/bin/sh', ['-c', 'echo hi']], ['/usr/bin/env', ['echo', 'hi']]],
+    elves: [['/bin/echo', ['hi']], ['/bin/sh', ['-c', 'echo hi']], ['/usr/bin/env', ['echo', 'hi']],
+      ['/sbin/sysctl', ['-n', 'kern.ostype'], /^OpenBSD\n$/]],
   },
 };
 test('patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)', (t) => {
@@ -873,7 +877,7 @@ test('patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)', (t) => {
   const script = path.join(c.tmp, 'host-script.sh');
   fs.writeFileSync(script, '#!/bin/sh\necho "script ran $1"\n', { mode: 0o755 });
   const cases = [
-    ...host.elves.map(([bin, targs]) => [bin, targs, /^hi\n$/, true]),
+    ...host.elves.map(([bin, targs, out = /^hi\n$/]) => [bin, targs, out, true]),
     [script, ['ok'], /^script ran ok\n$/, false],
   ];
   if (fs.existsSync(host.node)) cases.push([host.node, ['--version'], /^v\d+\.\d+\.\d+\n$/, true]);
