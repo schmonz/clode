@@ -444,40 +444,234 @@ test('an unpack fsyncs its files and dirs before the rename, and the parent afte
   assert.ok(at(new RegExp(`^fsync\\(\\d+<${bdir}>\\)`)) > rename, 'the parent after');
 });
 
-// A9. Without /proc a baude cannot see its own bytes, so it cannot tell whether it carries a payload; it says why on
-// stderr and exits 127 rather than quietly reading claude's arguments as Blink's. Run in a chroot that has the baude
-// and its shared libraries but no /proc.
-test('without /proc it says why and exits 127', async (t) => {
-  const skip = why();
-  if (skip) return t.skip(skip);
-  if (process.getuid() !== 0) return t.skip('needs root for chroot');
-  const s = await setup(t);
-  const jail = path.join(s.d, 'jail');
-  fs.mkdirSync(jail);
-  fs.copyFileSync(s.baude, path.join(jail, 'baude'));
-  fs.chmodSync(path.join(jail, 'baude'), 0o755);
-  const ldd = spawnSync('ldd', [s.baude], { encoding: 'utf8' });
+// FINDING ITS OWN FILE (plan 2e Task 2; the rule is at the top of baude.c). /proc/self/exe first; where it does not
+// open, argv[0]: absolute as is, containing a '/' against the start directory, a bare name searched on PATH as
+// execvp searches it. The file found must be this program (its program headers are the running image's), else baude
+// refuses with 127; found and this program but with no trailer, it is plain Blink.
+//
+// Where these run: with /proc/self/exe hidden for real, never by a knob. On a host where it does not open (OpenBSD;
+// NetBSD without procfs mounted) the process runs directly; where it does (Linux; NetBSD with procfs) it runs in a
+// chroot (needs root and chroot(8)) holding no /proc. Either way the test lays out a tree under a root dir R, and
+// `at('/x')` is how the process names R/x (R/x directly, /x in the chroot). test/fixtures/argv0-exec.c, built with
+// the host's cc, starts it in a given directory under a given argv[0].
+const HOST_PROC_EXE = (() => {
+  try { fs.accessSync('/proc/self/exe'); return true; } catch (_) { return false; }
+})();
+const ENOENT_TEXT = 'No such file or directory';  // strerror(ENOENT): glibc, NetBSD and OpenBSD alike
+const ARGV0_EXEC = path.join(__dirname, 'fixtures', 'argv0-exec.c');
+
+// The shared libraries and interpreter a host program needs (copied into the chroot).
+function hostLibs(file) {
+  const ldd = spawnSync('ldd', [file], { encoding: 'utf8' });
   assert.strictEqual(ldd.status, 0, ldd.stderr);
   // NetBSD's ldd starts with a "<path>:" line and never names the program's interpreter (/usr/libexec/ld.elf_so):
   // MEASURED 2026-12-21 as root on NetBSD 11.1 amd64 (t2d4), "ENOENT ... copyfile '.../baude:'". Linux's ldd lists it.
   const libs = new Set((ldd.stdout.match(/\/\S+/g) || []).filter((p) => !p.endsWith(':')));
-  const { interp } = elf(fs.readFileSync(s.baude));
+  const { interp } = elf(fs.readFileSync(file));
   if (interp) libs.add(interp.name);
-  for (const lib of libs) {
-    fs.mkdirSync(path.join(jail, path.dirname(lib)), { recursive: true });
-    fs.copyFileSync(lib, path.join(jail, lib));
+  return libs;
+}
+
+// R holds: /bin/baude (setup's), /plain/blink (the same build, no trailer), /guest/hello (hello-static: a guest plain
+// Blink can run with no loader), /notes.txt, /work (empty: where runs start unless told), /home, and the cache under
+// /cache. Returns null after t.skip when /proc/self/exe cannot be hidden here.
+async function noProc(t, s) {
+  let chroot = null;
+  if (HOST_PROC_EXE) {
+    if (process.getuid() !== 0) {
+      t.skip('/proc/self/exe opens on this host: needs root, to run in a chroot without /proc');
+      return null;
+    }
+    // chroot(8) lives in an sbin, which a test's PATH may leave out.
+    chroot = spawnSync('/bin/sh', ['-c', 'PATH="$PATH:/usr/sbin:/sbin" command -v chroot'], { encoding: 'utf8' }).stdout.trim();
+    if (!chroot) {
+      t.skip('/proc/self/exe opens on this host, and there is no chroot(8) to run without it');
+      return null;
+    }
   }
-  // Looked up here: the child's env has no useful PATH, and spawnSync searches that one. Its HOME and
-  // XDG_CACHE_HOME are paths inside the jail, so nothing outside it is named.
-  const chroot = spawnSync('/bin/sh', ['-c', 'command -v chroot'], { encoding: 'utf8' }).stdout.trim();
-  if (!chroot) return t.skip('no chroot(8)');
-  const r = spawnSync(chroot, [jail, '/baude', '--version'], {
-    encoding: 'utf8', timeout: 60000, env: { PATH: '/', HOME: '/home', XDG_CACHE_HOME: '/cache' },
-  });
-  if (/Operation not permitted/.test(r.stderr) && !/baude:/.test(r.stderr)) return t.skip(`chroot refused: ${r.stderr}`);
-  assert.strictEqual(r.stderr, 'baude: cannot open /proc/self/exe (is procfs mounted?)\n');
-  assert.strictEqual(r.status, 127);
-  assert.ok(!fs.existsSync(path.join(jail, 'cache')), 'nothing unpacked');
+  const root = path.join(s.d, 'root');
+  const real = (v) => path.join(root, v);
+  const at = (v) => (chroot ? v : real(v));
+  for (const dir of ['bin', 'plain', 'guest', 'work', 'home']) fs.mkdirSync(real(dir), { recursive: true });
+  const cc = spawnSync('cc', ['-o', real('argv0-exec'), ARGV0_EXEC], { encoding: 'utf8' });
+  assert.strictEqual(cc.status, 0, `cc argv0-exec.c: ${cc.stderr}`);
+  fs.copyFileSync(s.baude, real('bin/baude'));
+  fs.chmodSync(real('bin/baude'), 0o755);
+  fs.copyFileSync(path.join(built().out, 'blink'), real('plain/blink'));
+  fs.chmodSync(real('plain/blink'), 0o755);
+  link('hello-static', real('guest/hello'));
+  fs.chmodSync(real('guest/hello'), 0o755);
+  fs.writeFileSync(real('notes.txt'), 'not a program\n');
+  fs.chmodSync(real('notes.txt'), 0o755);
+  if (chroot) {
+    for (const lib of new Set([...hostLibs(s.baude), ...hostLibs(real('argv0-exec'))])) {
+      fs.mkdirSync(real(path.dirname(lib)), { recursive: true });
+      fs.copyFileSync(lib, real(lib));
+    }
+    assert.ok(!fs.existsSync(real('proc')), 'the chroot has no /proc');
+  }
+  // argv0-exec CWD ARGV0 FILE ARGS. PATH defaults to a directory that does not exist, so no bare name is found by
+  // accident; HOME and XDG_CACHE_HOME name R's.
+  const run = (argv0, file, args = [], { cwd = at('/work'), env = {} } = {}) => {
+    const argv = [cwd, argv0, file, ...args];
+    const [cmd, cmdArgs] = chroot ? [chroot, [root, '/argv0-exec', ...argv]] : [real('argv0-exec'), argv];
+    return spawnSync(cmd, cmdArgs, {
+      encoding: 'utf8', timeout: 60000,
+      env: { PATH: at('/nonexistent'), HOME: at('/home'), XDG_CACHE_HOME: at('/cache'), ...env },
+    });
+  };
+  const unpacked = () => fs.existsSync(real(`cache/clode/baude/${s.sha256}`));
+  return { root, real, at, run, unpacked, jail: !!chroot };
+}
+
+// The payload ran: hello's stdout, rc 0.
+function ranPayload(r, what) {
+  assert.strictEqual(r.status, 0, `${what}: exited ${r.status}: ${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout, 'hello\n', `${what}: ${r.stderr}`);
+}
+
+const REFUSE_NONE = 'baude: cannot find this program\'s own file: /proc/self/exe does not open, and neither does argv[0]';
+const REFUSE_OTHER = 'baude: refusing: /proc/self/exe does not open, and argv[0] names a file that is not this program';
+
+test('argv0-relative', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const n = await noProc(t, s);
+  if (!n) return;
+  // ../bin/baude from /work names the baude only against the start directory.
+  ranPayload(n.run('../bin/baude', n.at('/bin/baude')), '../bin/baude from /work');
+  ranPayload(n.run('./baude', n.at('/bin/baude'), [], { cwd: n.at('/bin') }), './baude from /bin');
+  ranPayload(n.run('bin/baude', n.at('/bin/baude'), [], { cwd: n.at('/') }), 'bin/baude from /');
+  ranPayload(n.run(n.at('/bin/baude'), n.at('/bin/baude')), 'absolute');
+  assert.ok(n.unpacked());
+});
+
+test('argv0-path-search', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const n = await noProc(t, s);
+  if (!n) return;
+  // As execvp: /p1 is empty, /p2's baude is not executable (skipped), /bin's is the one.
+  fs.mkdirSync(n.real('p1'));
+  fs.mkdirSync(n.real('p2'));
+  fs.writeFileSync(n.real('p2/baude'), 'not executable\n', { mode: 0o644 });
+  const PATH = [n.at('/nonexistent'), n.at('/p1'), n.at('/p2'), n.at('/bin')].join(':');
+  ranPayload(n.run('baude', n.at('/bin/baude'), [], { env: { PATH } }), `baude on PATH=${PATH}`);
+  // An empty entry is the start directory (POSIX's legacy zero-length prefix; execvp honors it), and a relative entry
+  // is taken against the start directory: both as execvp does, so the file found is the one execvp ran.
+  ranPayload(n.run('baude', n.at('/bin/baude'), [], { cwd: n.at('/bin'), env: { PATH: `${n.at('/p1')}::${n.at('/p2')}` } }),
+    'empty PATH entry, from /bin');
+  ranPayload(n.run('baude', n.at('/bin/baude'), [], { cwd: n.at('/work'), env: { PATH: '../p1:../bin' } }),
+    'relative PATH entries, from /work');
+});
+
+test('argv0-symlink', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const n = await noProc(t, s);
+  if (!n) return;
+  fs.mkdirSync(n.real('l'));
+  fs.symlinkSync(n.at('/bin/baude'), n.real('l/abs'));
+  fs.symlinkSync('../bin/baude', n.real('l/rel'));
+  ranPayload(n.run(n.at('/l/abs'), n.at('/l/abs')), 'absolute symlink, by absolute path');
+  ranPayload(n.run('./rel', n.at('/l/rel'), [], { cwd: n.at('/l') }), 'relative symlink, by ./rel');
+  ranPayload(n.run('rel', n.at('/l/rel'), [], { env: { PATH: n.at('/l') } }), 'relative symlink, on PATH');
+});
+
+test('argv0-wrong-file-refuses', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const n = await noProc(t, s);
+  if (!n) return;
+  const refused = (r, line, what) => {
+    assert.strictEqual(r.stderr, `${line}\n`, what);
+    assert.strictEqual(r.status, 127, what);
+    assert.strictEqual(r.stdout, '', what);
+  };
+  // argv[0] names another program, an ELF that is not this one, or a file that is no program at all.
+  const hello = n.at('/guest/hello');
+  refused(n.run(hello, n.at('/bin/baude')), `${REFUSE_OTHER}: ${hello}`, 'another ELF');
+  refused(n.run(n.at('/notes.txt'), n.at('/bin/baude')), `${REFUSE_OTHER}: ${n.at('/notes.txt')}`, 'a text file');
+  // The first executable `baude` on PATH is what execvp would have run; it is not this program, so no further search.
+  fs.mkdirSync(n.real('decoy'));
+  fs.copyFileSync(n.real('guest/hello'), n.real('decoy/baude'));
+  fs.chmodSync(n.real('decoy/baude'), 0o755);
+  refused(n.run('baude', n.at('/bin/baude'), [], { env: { PATH: `${n.at('/decoy')}:${n.at('/bin')}` } }),
+    `${REFUSE_OTHER}: ${n.at('/decoy/baude')}`, 'a decoy first on PATH');
+  // argv[0] names nothing.
+  refused(n.run('no-such-baude', n.at('/bin/baude')), `${REFUSE_NONE}: no-such-baude: ${ENOENT_TEXT}`,
+    'a bare name on no PATH dir');
+  refused(n.run('../missing/baude', n.at('/bin/baude')), `${REFUSE_NONE}: ../missing/baude: ${ENOENT_TEXT}`,
+    'a relative path to nothing');
+  refused(n.run('', n.at('/bin/baude')), `${REFUSE_NONE}: : ${ENOENT_TEXT}`, 'an empty argv[0]');
+  assert.ok(!n.unpacked(), 'nothing unpacked');
+  // Plain Blink is the other side of the rule: found and this program, with no trailer, it runs as plain Blink.
+  ranPayload(n.run(n.at('/plain/blink'), n.at('/plain/blink'), [hello]), 'plain Blink by absolute path');
+  ranPayload(n.run('./blink', n.at('/plain/blink'), [hello], { cwd: n.at('/plain') }), 'plain Blink by ./blink');
+  ranPayload(n.run('blink', n.at('/plain/blink'), [hello], { env: { PATH: n.at('/plain') } }), 'plain Blink on PATH');
+  // And plain Blink refuses the same wrong argv[0]s: it cannot tell either.
+  refused(n.run(hello, n.at('/plain/blink'), [hello]), `${REFUSE_OTHER}: ${hello}`, 'plain Blink, another ELF');
+  refused(n.run('blink', n.at('/plain/blink'), [hello]), `${REFUSE_NONE}: blink: ${ENOENT_TEXT}`,
+    'plain Blink, not on PATH');
+});
+
+// THE LIMIT (recorded in baude.c's rule): without /proc, a copy of this same Blink build is this program as far as
+// baude can tell (its program headers are the running image's; only the file behind them differs, and nothing but
+// /proc names that file). So a baude whose argv[0] names a plain Blink of the same build runs as that plain Blink,
+// and a plain Blink whose argv[0] names a baude of its build runs that baude's payload. clode never does either (it
+// execs baude by its absolute path); this pins what happens if something does.
+test('argv0 naming a copy of this same Blink build runs as that copy (the limit without /proc)', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const n = await noProc(t, s);
+  if (!n) return;
+  ranPayload(n.run(n.at('/plain/blink'), n.at('/bin/baude'), [n.at('/guest/hello')]), 'baude as plain Blink');
+  assert.ok(!n.unpacked(), 'the payload was not unpacked');
+  ranPayload(n.run(n.at('/bin/baude'), n.at('/plain/blink')), 'plain Blink as the baude');
+  assert.ok(n.unpacked());
+});
+
+// Where /proc/self/exe opens, it is the answer and argv[0] is never read: a baude run under an argv[0] that names
+// plain Blink (resolvable, this program's build, no trailer), or nothing at all, still runs its payload.
+test('proc-preferred-when-present', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  if (!HOST_PROC_EXE) return t.skip('/proc/self/exe does not open on this host');
+  const s = await setup(t);
+  const env = { ...process.env, XDG_CACHE_HOME: s.cache };
+  delete env.BLINK_LOG_FILENAME;
+  for (const argv0 of [path.join(built().out, 'blink'), 'no-such-baude', s.hello]) {
+    ranPayload(spawnSync(s.baude, [], { argv0, cwd: s.work, env, encoding: 'utf8', timeout: 60000 }), `argv[0] ${argv0}`);
+  }
+});
+
+// Ordering: a relative argv[0] means the start directory, so it must be resolved before anything can chdir. Blink's
+// main calls BaudeArgs first (before SetOverlays, which may chdir into an overlay root), BaudeArgs opens its own file
+// (BaudeOpenSelf) before anything else, and baude.c never changes directory. Read from the patch, which is what the
+// build applies.
+test('argv0 is resolved against the start directory: nothing can chdir before baude opens itself', () => {
+  const patch = fs.readFileSync(path.join(REPO, 'blink', 'patches', '0005-baude-payload.patch'), 'utf8');
+  const file = (name) => {
+    const m = patch.split(/^diff --git /m).find((p) => p.startsWith(`a/blink/${name} `));
+    assert.ok(m, `the patch has blink/${name}`);
+    return m;
+  };
+  const mainHunk = file('blink.c').split(/^@@ /m).find((h) => /^\+\s*BaudeArgs\(&argc, &argv\);$/m.test(h));
+  assert.ok(mainHunk, 'blink.c calls BaudeArgs(&argc, &argv)');
+  const afterMain = mainHunk.slice(mainHunk.indexOf('int main(int argc, char *argv[]) {'));
+  const stmts = afterMain.split('\n').slice(1).map((l) => l.slice(1).trim()).filter((l) => l && !l.startsWith('//'));
+  assert.strictEqual(stmts[0], 'BaudeArgs(&argc, &argv);', 'BaudeArgs is main\'s first statement');
+  const baude = file('baude.c').split('\n').filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
+  assert.doesNotMatch(baude.replace(/\/\/.*$/gm, ''), /\bf?chdir\s*\(/, 'baude.c never changes directory');
+  const body = baude.slice(baude.indexOf('\nvoid BaudeArgs(int *argc, char ***argv) {'));
+  const calls = body.replace(/\/\/.*$/gm, '').split('\n').slice(2).filter((l) => !/^\s*#/.test(l)).join('\n').match(/\b[A-Za-z_]\w*\s*\(/g) || [];
+  const first = calls.map((c) => c.replace(/\s*\($/, '')).find((c) => !['sizeof', 'if', 'for', 'while', 'return'].includes(c));
+  assert.strictEqual(first, 'BaudeOpenSelf', 'BaudeArgs opens its own file before it calls anything else');
 });
 
 // Plan 2a, no overlay. What is left in an unpack dir after a run: the loader, claude, the marker, and perhaps Blink's

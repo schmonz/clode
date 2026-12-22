@@ -1,9 +1,9 @@
 diff --git a/blink/baude.c b/blink/baude.c
 new file mode 100644
-index 0000000..86396a0
+index 0000000..80c5b1f
 --- /dev/null
 +++ b/blink/baude.c
-@@ -0,0 +1,670 @@
+@@ -0,0 +1,797 @@
 +// baude.c -- one file that is Blink and the program it runs.
 +//
 +// clode writes baude as: this Blink binary, then a payload (the musl loader followed by upstream's
@@ -13,6 +13,32 @@ index 0000000..86396a0
 +//  32 sha256[32] of loader+claude   64 version[24] (NUL-padded; not read here)   88 u64 reserved = 0
 +// The trailer counts only when the lengths add up to the file size exactly, so a truncated or extended file is
 +// plain Blink and behaves exactly as before.
++//
++// FINDING ITS OWN FILE (BaudeOpenSelf), first thing in main, so before anything could change directory:
++//   1. /proc/self/exe, where it opens (Linux; NetBSD with procfs mounted): the kernel's answer, used as before, and
++//      argv[0] is never read.
++//   2. Else argv[0]: absolute, as is; containing a '/', against the start directory; a bare name, searched on PATH
++//      as execvp(3) searches it (BaudeOpenOnPath says how). Opening it follows symlinks, so a link to a baude is that
++//      baude. This is every other OS's way (OpenBSD has no procfs and no call that names a process's executable),
++//      and NetBSD's without procfs. clode always execs baude by its absolute path, self-spawns included.
++//   3. The file found must be this program: its program header table byte for byte the one this process was loaded
++//      from (BaudeIsSelf). Found and this program: a trailer makes it a baude; none, plain Blink (plain Blink run
++//      normally, by path or by name on PATH, keeps working without /proc). argv[0] naming no file, or a file that is
++//      not this program (another program, a script, a text file, the first other `baude` on PATH): exit 127, saying
++//      which, rather than run as plain Blink and parse claude's arguments as Blink's.
++//   THE LIMIT: a copy of this same Blink build is this program as far as step 3 can tell (only the file behind the
++//   image differs, and without /proc nothing names that file). So a baude whose argv[0] names a plain Blink of its
++//   build runs as that plain Blink, and the reverse runs that baude's payload. Something has to pass such an argv[0]
++//   on purpose; clode never does.
++//   MEASURED 2026-12-22 (plan 2e Task 2, report-t2e2-*.txt; test/baude-unpack.test.cjs argv0-*): before this, with
++//   /proc/self/exe unopenable, every run refused "cannot open /proc/self/exe (is procfs mounted?)" (linux-x64 in a
++//   chroot without /proc, as root; NetBSD 11.1 amd64 with procfs unmounted), and OpenBSD 8.0 amd64 stopped at this
++//   file's #error. After: by absolute path, ./relative, ../relative, a bare name on PATH (empty and relative entries
++//   too) and a symlink, the payload runs on all three; another ELF, a text file, the first other `baude` on PATH, a
++//   name on no PATH dir, a missing path and an empty argv[0] refuse with 127; plain Blink by path and on PATH runs.
++//   Where /proc/self/exe opens (linux-x64; NetBSD with procfs), an argv[0] naming plain Blink, another ELF or nothing
++//   still runs the payload. Builds clean (no warning in baude.c) with gcc 13.3 (Ubuntu 24.04), gcc 12.5 (NetBSD 11.1)
++//   and clang 22.1.6 (OpenBSD 8.0).
 +//
 +// With a trailer, core dumps are turned off (RLIMIT_CORE 0), the payload is unpacked once into <base>/clode/baude/
 +// <sha256-hex>/, where <base> is the real path of ${XDG_CACHE_HOME:-$HOME/.cache} (lib/ld-musl-x86_64.so.1 and
@@ -61,6 +87,7 @@ index 0000000..86396a0
 +#include <errno.h>
 +#include <fcntl.h>
 +#include <limits.h>
++#include <link.h>
 +#include <stdint.h>
 +#include <stdio.h>
 +#include <stdlib.h>
@@ -564,6 +591,116 @@ index 0000000..86396a0
 +  return s;
 +}
 +
++// FINDING ITS OWN FILE: see the top of this file for the rule. Is the file behind fd this program? Its program
++// header table must be byte for byte the one this process was loaded from (dl_iterate_phdr's, for the object whose
++// PT_LOADs hold this very function: the executable, Blink being one). The table names every segment's offset,
++// address and sizes, so another program, or another build of Blink, does not match; a copy of this build does
++// (baude is this build plus what is appended after it), and that is the limit the top of this file records.
++struct BaudeImage {
++  uintptr_t addr;
++  const void *phdr;
++  size_t phnum, phentsize;
++};
++
++static int BaudeFindImage(struct dl_phdr_info *info, size_t size, void *arg) {
++  struct BaudeImage *im = arg;
++  size_t i;
++  (void)size;
++  for (i = 0; i < info->dlpi_phnum; ++i) {
++    if (info->dlpi_phdr[i].p_type == PT_LOAD &&
++        im->addr - ((uintptr_t)info->dlpi_addr + (uintptr_t)info->dlpi_phdr[i].p_vaddr) <
++            (uintptr_t)info->dlpi_phdr[i].p_memsz) {
++      im->phdr = info->dlpi_phdr;
++      im->phnum = info->dlpi_phnum;
++      im->phentsize = sizeof(*info->dlpi_phdr);
++      return 1;
++    }
++  }
++  return 0;
++}
++
++static int BaudeIsSelf(int fd) {
++  struct BaudeImage im = {(uintptr_t)(void *)BaudeFindImage, 0, 0, 0};
++  unsigned char e[64], *table;
++  uint64_t phoff;
++  size_t phentsize, phnum;
++  int wide = sizeof(void *) == 8, same;
++  uint16_t u16;
++  if (!dl_iterate_phdr(BaudeFindImage, &im) || !im.phdr) return 0;
++  if (BaudePreadFull(fd, e, wide ? 64 : 52, 0) || memcmp(e, "\177ELF", 4) || e[4] != (wide ? 2 : 1)) return 0;
++  // The header is read in the host's own byte order, so a file in the other one (e[5]) does not match either.
++  if (wide) {
++    memcpy(&phoff, e + 0x20, 8);
++    memcpy(&u16, e + 0x36, 2), phentsize = u16;
++    memcpy(&u16, e + 0x38, 2), phnum = u16;
++  } else {
++    uint32_t off32;
++    memcpy(&off32, e + 0x1c, 4), phoff = off32;
++    memcpy(&u16, e + 0x2a, 2), phentsize = u16;
++    memcpy(&u16, e + 0x2c, 2), phnum = u16;
++  }
++  if (phentsize != im.phentsize || phnum != im.phnum || !phnum) return 0;
++  if (!(table = malloc(phnum * phentsize))) BaudeDie("out of memory", 0, 0);
++  same = !BaudePreadFull(fd, table, phnum * phentsize, phoff) && !memcmp(table, im.phdr, phnum * phentsize);
++  free(table);
++  return same;
++}
++
++// A bare name, searched on PATH as execvp(3) searches it, so the file found is the one execvp ran: each entry in
++// order, the first regular file there that this user may execute (a non-executable one is skipped, as execvp skips
++// it). An empty entry is the start directory (POSIX's legacy zero-length prefix, which execvp honors) and a relative
++// one is taken against it; with no PATH, confstr's _CS_PATH, the system's default. The open fd, or -1 with errno
++// ENOENT; *found gets the path.
++static int BaudeOpenOnPath(const char *name, char *found, size_t size) {
++  const char *path = getenv("PATH"), *p, *end;
++  char def[1024];
++  struct stat st;
++  size_t k;
++  int n;
++  if (!path) {
++    k = confstr(_CS_PATH, def, sizeof(def));
++    path = k && k <= sizeof(def) ? def : "";
++  }
++  for (p = path;; p = end + 1) {
++    if (!(end = strchr(p, ':'))) end = p + strlen(p);
++    n = snprintf(found, size, "%.*s%s%s", (int)(end - p), p, end > p ? "/" : "", name);
++    if (n > 0 && (size_t)n < size && !stat(found, &st) && S_ISREG(st.st_mode) && !access(found, X_OK)) {
++      return open(found, O_RDONLY | O_CLOEXEC);
++    }
++    if (!*end) break;
++  }
++  errno = ENOENT;
++  return -1;
++}
++
++// This executable's own file, open; or exits 127 saying why (never returns -1). Called first thing in BaudeArgs,
++// which is first thing in main: so a relative argv[0] (or PATH entry) is taken against the start directory, before
++// anything could change it.
++static int BaudeOpenSelf(int argc, char **argv) {
++  char found[PATH_MAX];
++  const char *a0 = argc > 0 && argv[0] ? argv[0] : "";
++  int fd;
++  if ((fd = open("/proc/self/exe", O_RDONLY | O_CLOEXEC)) != -1) return fd;
++  snprintf(found, sizeof(found), "%s", a0);
++  if (!*a0) {
++    fd = -1, errno = ENOENT;
++  } else if (strchr(a0, '/')) {
++    fd = open(a0, O_RDONLY | O_CLOEXEC);  // absolute as is; relative against the start directory
++  } else {
++    fd = BaudeOpenOnPath(a0, found, sizeof(found));
++  }
++  if (fd == -1) {
++    BaudeSay("cannot find this program's own file: /proc/self/exe does not open, and neither does argv[0]", a0, errno);
++    exit(127);
++  }
++  if (!BaudeIsSelf(fd)) {
++    close(fd);
++    BaudeSay("refusing: /proc/self/exe does not open, and argv[0] names a file that is not this program", found, 0);
++    exit(127);
++  }
++  return fd;
++}
++
 +void BaudeArgs(int *argc, char ***argv) {
 +  static const char kHex[] = "0123456789abcdef";
 +  struct BaudeTrailer t;
@@ -573,18 +710,8 @@ index 0000000..86396a0
 +  struct rlimit nocore = {0, 0};
 +  char **av;
 +  int exe, i, n;
-+#if defined(__linux__) || defined(__NetBSD__)
-+  // Linux's /proc, and NetBSD's procfs when mounted, give this executable's own file. Without it we cannot see our
-+  // own bytes, so cannot tell a baude from plain Blink: we refuse, rather than risk running as plain Blink and
-+  // parsing claude's arguments as Blink's (which fails with Blink's usage, saying nothing of why). Plain Blink built
-+  // with this patch refuses too: it cannot tell either.
-+  if ((exe = open("/proc/self/exe", O_RDONLY | O_CLOEXEC)) == -1) {
-+    BaudeSay("cannot open /proc/self/exe (is procfs mounted?)", 0, 0);
-+    exit(127);
-+  }
-+#else
-+#error "baude: no way to open this executable's own file on this OS yet (Linux and NetBSD only, so far)"
-+#endif
++  // Its own file first (see the top of this file), before anything else: a relative argv[0] means the start dir.
++  exe = BaudeOpenSelf(*argc, *argv);
 +  if (!BaudeReadTrailer(exe, &t)) {
 +    close(exe);
 +    return;

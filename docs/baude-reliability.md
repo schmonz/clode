@@ -838,6 +838,35 @@ build: 0001-0022 83 tests, 77 pass, 2 fail, 4 skipped; 0001-0023 with 0018 amend
   same on NetBSD arm64, not an amd64 gap. "no /proc/sys/vm/max_map_count": a Linux knob (patch 0003), absent on
   NetBSD.
 
+## baude finds its own file without /proc (plan 2e Task 2, patch 0005 amended)
+
+Until plan 2e a baude found its trailer only through `/proc/self/exe`: on NetBSD that meant procfs had to be mounted
+(nbvm.sh mounts it `-o linux` for this reason), and without it every run refused with "cannot open /proc/self/exe (is
+procfs mounted?)"; on any OS but Linux and NetBSD, patch 0005 stopped the build with an `#error`. Patch 0005 now keeps
+`/proc/self/exe` first and, where it does not open, finds the file from argv[0] on every OS: absolute as is, with a
+`/` against the start directory, a bare name searched on PATH as execvp searches it (empty and relative entries
+included). The file found must be this program (its program header table is the running image's), else baude exits
+127 saying so; found, this program, and without a trailer, it is plain Blink. So procfs is no longer required on
+NetBSD. The rule, and its one limit (a copy of the same Blink build cannot be told apart without /proc), are at the
+top of `blink/baude.c` in the patch.
+
+MEASURED 2026-12-22, raw output in `baude-arm64-drop/openbsd/report-t2e2-{linux-x64,nb-amd64,ob-amd64}.txt`; the
+tests are test/baude-unpack.test.cjs `argv0-relative`, `argv0-path-search`, `argv0-symlink`,
+`argv0-wrong-file-refuses`, the limit, `proc-preferred-when-present`, and the start-directory ordering check:
+
+| host | without /proc, how | before (HEAD 0005) | after |
+|---|---|---|---|
+| linux-x64 (baude-dev) | chroot holding no /proc, as root | 5 argv0 tests fail ("cannot open /proc/self/exe") | 7/7 pass |
+| NetBSD 11.1 amd64 | procfs unmounted | 5 argv0 tests fail (the same refusal) | 6 pass, proc-preferred skipped |
+| OpenBSD 8.0 amd64 | no procfs | the build stops at the `#error` | 6 pass, proc-preferred skipped |
+
+`proc-preferred-when-present` passes on linux-x64 and on NetBSD with procfs mounted. The four Blink/baude test files
+with the amended patch: linux-x64 0 failures (as tester and, for baude-unpack, as root); NetBSD 11.1 amd64 with procfs
+0 failures; NetBSD 11.1 amd64 without procfs 1 failure, "a plan-1 unpack dir a running session uses", which reads
+/proc/<pid>/maps itself (as BaudeInUse reads /proc: plan 2e wall W8, not this change). On OpenBSD the remaining
+failures are plan 2e Task 1's walls W1, W4, W5, W6, W7 and W8, the same set Task 1 measured with its scratch argv[0] open.
+This is code every host compiles, so plan 2e Task 7 re-soaks every gate host.
+
 ## Not a failure class, but noted
 
 - Blink's log in every run also has:
