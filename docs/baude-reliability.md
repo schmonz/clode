@@ -237,6 +237,59 @@ each followed by `clode run daemon status`; one `clode run -p hello`; one `claud
   check of every PATH dir with an ABORT if node is reachable and a line saying whether node is installed at the
   prefix (v1 checked `command -v node`, pkg_info and /usr/pkg/bin/node only), and cleanup changes.
 
+## The shipped clode on OpenBSD 8.0 amd64 (plan 2e Task 6)
+
+MEASURED 2026-12-22 on a temporary Fusion VM (t2e6: OpenBSD 8.0 GENERIC.MP#84, 4 vCPU, 6 GiB, local FFS `/home`
+mounted `nodev, nosuid`, no wxallowed; node v24.24.0 for the build, then removed). Tree: `git archive` of db3c05e5.
+Script: `baude-arm64-drop/openbsd/t2e6/t2e6.sh` (plan 2d's t2d7.sh, ported: no /proc, so the chains show `ps -o
+comm=`; packages under /usr/local; `sha256 -q`). Evidence: `report-t2e6-ob-amd64.txt` and `t2e6/`.
+
+**The leg's path does not build on 8.0 (not fixed).** An openbsd-amd64 release leg exists (scripts/tjs-legs.mjs:
+guest OpenBSD 7.9, packages cmake gmake node git bash, WASM/mimalloc/FFI off; `.github/actions/build-leg`,
+exec=guest). Run on 8.0 with the leg's settings (CLODE_TJS_VENDOR/OUT in the tree, CLODE_CACHE,
+CLODE_BOOTSTRAP_HOST_TARGET=openbsd-amd64), `./build.sh --only engine.source` and `--only engine.compile --needs
+assume` both stopped within 1 s: the bootstrap pack's openbsd-amd64 engine (tag openbsd-7.9-amd64, pack
+v0.20260831.1) is built on 7.9, and ld.so on 8.0 will not load it: "ld.so: tjs: can't load library 'libc.so.103.0'"
+(8.0 has libc.so.104.0). The resolver refuses (exit 1), by design without a node fallback. Its message says the engine
+"could not run HEAD's node-shim loader to generate the engine API floor check"; the ld.so line under it is the cause.
+`node scripts/build-runner.cjs` (the leg's Windows spelling) goes through the same resolver and stops the same way, and
+so does a bare `./build.sh` (the front door, no env). The released `clode-0.20261125.1-openbsd-7.9-amd64` (sha256
+39ad5f43...614c7d5d) prints the same ld.so line on 8.0 and is killed (rc 137): until a leg builds on 8.0, no released
+clode runs there. scripts/tjs-legs.mjs already records why OpenBSD publishes its newest release and not a floor
+(libc majors move in both directions).
+
+**How it was built.** The two engine steps ran as `node scripts/build-tjs.cjs --source-only` (130 s) and
+`--build-only` (193 s): the graph steps' own build-tjs.cjs arguments, which is what scripts/build-tjs-boot.sh execs when
+the resolver reports no slice (engine=node). The rest as the leg: `npm ci --prefix deps/claude`, `node
+scripts/build-clode-main.mjs`, the leg's bare-engine spawn probe (`tjs-spawn-exit: {"exit_status":0,...}`), then
+`CLODE_ASSET_NAME=clode-0.20261125.1-openbsd-8.0-amd64 CLODE_TJS=<engine> node scripts/stage0.mjs bootstrap`, whose
+smoke (`--version`, `--help`) passed. The name is scripts/canonical-name.cjs's with floor `uname -r` (8.0; the leg's
+floor is 7.9). Engine 7292768 bytes, sha256 51b8c2ac...095edd0e; shipped clode 27859933 bytes, sha256
+d1fa9cdc...52af662d. Blink 0001-0028 into clode's data dir by scripts/build-blink.sh (rc 0, 40 s).
+
+**Run (node absent).** `pkg_delete node` (rc 0); then `command -v node` empty, `pkg_info` lists no node,
+/usr/local/bin/node gone, no executable node in any PATH dir nor under /bin, /sbin, /usr or /home. The steps as on
+NetBSD (CLODE_FORCE_ROUTE=baude, fresh HOMEs with an empty `~/.claude`, no credentials), plus `claude --version`
+through the link:
+
+| host | update | respawn --all (dev path, Task 5) | `run -p` / `claude -p` (dev path, Task 4c) | `claude --version` via link | N=20 soak |
+|---|---|---|---|---|---|
+| OpenBSD 8.0 amd64 (VM t2e6, 4 vCPU) | rc 0, 67 s | rc 0 in 23 s and 23 s, daemon up (22.9 s, 22.4 s) | rc 1 "Not logged in" in 36 s / 32 s, each with a fresh unpack cache (38.2 s with the unpack, 29.3 s after) | rc 0 "2.1.353 (Claude Code)", 8 s | 20/20, min 29 median 29.5 max 37, mean 30.50 |
+
+- The chain (`ps`, comm; both runs alike): `timeout` -> `<S>/clode run respawn --all` (comm clode) ->
+  `<data>/clode/baude/2.1.353 respawn --all` (comm 2.1.353) -> `<S>/clode <cache>/.../claude daemon run ...` (comm
+  clode: the shipped clode in wrapper mode) -> `<data>/clode/baude/2.1.353 daemon run ...` (comm 2.1.353). In Task 5's
+  dev path `node .../scripts/stage0.mjs` stood where the shipped clode is. The `-p` chain: `timeout` -> clode ->
+  baude. No node in any sampled chain; the update step's processes were not sampled.
+- `daemon status`: rc 0, `version: 2.1.353`, `launcher: <S>/clode`, `control.sock: reachable`; daemon.log as in Task 5
+  ("own process start-time probe failed twice — writing a procStart-less lock", "control socket bound").
+- Seconds: the soak's first run took 37 s (fresh unpack cache), the others 29-36 s; the dev path's `claude -p` after
+  unpacking took 29.3 s. Different N and a different day: the shipped clode is not slower than the dev path here;
+  faster is UNVERIFIED. OpenBSD is slower than NetBSD 11.1 amd64's shipped-clode soak (median 24 s), as on the dev path.
+- Afterwards: no process of the run left, none in state T, no core, 0 panic or uvm_fault lines in dmesg; both
+  `/tmp/cc-daemon-1000/<hash>` dirs removed (the dir was absent before); baude-inputs, the baude, clode's per-version
+  notes and the unpack caches removed; the VM deleted (`vmrun list`: container-tools only).
+
 ## Final soak (Task 4)
 
 All soaks ran serially (one run at a time) as `soak.sh` (`scripts/baude-soak.sh -n 100 -t 90 -e 1 -m
