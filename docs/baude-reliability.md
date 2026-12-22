@@ -5,9 +5,9 @@ failure class has a section with its reproducer, its hit rate, what is known abo
 Task 4 on) its fix and the soak numbers after the fix.
 
 The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64, on linux-arm64, on NetBSD
-11 arm64 and (from plan 2d) on NetBSD 11 amd64. Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a
+11 arm64, (from plan 2d) on NetBSD 11 amd64 and (from plan 2e) on OpenBSD 8.0 amd64. Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a
 signal, or no exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64,
-linux-arm64, NetBSD 11 arm64 and NetBSD 11 amd64). Its todo was removed after Task 4's final serial soak gave 100/100 (fix round 1).
+linux-arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 8.0 amd64). Its todo was removed after Task 4's final serial soak gave 100/100 (fix round 1).
 
 ## Status after Task 4 (linux-x64, linux-arm64, NetBSD 11 arm64; NetBSD 11.1 amd64 added by plan 2d)
 
@@ -15,7 +15,8 @@ The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 
 met on linux-arm64 with 0001-0012: 100/100 (see "linux-arm64"). On NetBSD 11 arm64 (plan 2b), 0001-0019 gave 100/100
 with a median of 9 s per run (see "NetBSD 11 arm64"). Plan 2c's re-gate with 0001-0021 gave 100/100 on all three
 hosts (see "Plan 2c re-gate"). Plan 2d's re-gate with 0001-0023 gave 100/100 on all four hosts, NetBSD 11.1 amd64
-among them for the first time (see "Plan 2d re-gate").
+among them for the first time (see "Plan 2d re-gate"). Plan 2e's re-gate with 0001-0028 gave 100/100 on all five hosts, OpenBSD 8.0
+amd64 among them for the first time (see "Plan 2e re-gate").
 
 | class | cause (measured) | status |
 |---|---|---|
@@ -254,9 +255,13 @@ v0.20260831.1) is built on 7.9, and ld.so on 8.0 will not load it: "ld.so: tjs: 
 "could not run HEAD's node-shim loader to generate the engine API floor check"; the ld.so line under it is the cause.
 `node scripts/build-runner.cjs` (the leg's Windows spelling) goes through the same resolver and stops the same way, and
 so does a bare `./build.sh` (the front door, no env). The released `clode-0.20261125.1-openbsd-7.9-amd64` (sha256
-39ad5f43...614c7d5d) prints the same ld.so line on 8.0 and is killed (rc 137): until a leg builds on 8.0, no released
-clode runs there. scripts/tjs-legs.mjs already records why OpenBSD publishes its newest release and not a floor
-(libc majors move in both directions).
+39ad5f43a90025d05e9a46908f007afede8b413b54dfaae159ef36ce614c7d5d, `t2e6/released-7.9-on-8.0.txt`) prints the same
+ld.so line on 8.0 and is killed (rc 137): until a leg builds on 8.0, no released clode runs there. scripts/tjs-legs.mjs
+already says why OpenBSD publishes its newest release and not a floor: its comment above the openbsd-amd64 leg (`grep
+-n -A6 'EXEMPT from publish-oldest' scripts/tjs-legs.mjs`, lines 433-439 at Task 7) reads "ld.so refuses on libc.so
+major mismatch and majors bump nearly every release, in BOTH directions (probe evidence: the 7.9-built tjs died on 7.6
+with "can't load library libc.so")". That 7.6 probe is the comment's, not re-run here (UNVERIFIED by this plan); the
+other direction, a 7.9-built engine and clode refused on 8.0, is this section's measurement.
 
 **How it was built.** The two engine steps ran as `node scripts/build-tjs.cjs --source-only` (130 s) and
 `--build-only` (193 s): the graph steps' own build-tjs.cjs arguments, which is what scripts/build-tjs-boot.sh execs when
@@ -289,6 +294,144 @@ through the link:
 - Afterwards: no process of the run left, none in state T, no core, 0 panic or uvm_fault lines in dmesg; both
   `/tmp/cc-daemon-1000/<hash>` dirs removed (the dir was absent before); baude-inputs, the baude, clode's per-version
   notes and the unpack caches removed; the VM deleted (`vmrun list`: container-tools only).
+
+## Plan 2e re-gate (Task 7)
+
+Five hosts, 2026-12-22, Blink built on each by `scripts/build-blink.sh` with 0001-0028 (28 applying, rc 0), plus a
+quarter-JIT build (BLINK_JIT_MEMORY_SIZE=8126464) and a 4 GB one (4294967296) for BLINK_BUILT_QUARTER and
+BLINK_BUILT_HUGEJIT. Claude Code 2.1.353, no login. The soak as in plan 2d (`BLINK_BUILT=<build> BAUDE_SOAK_N=100 node
+--test test/baude-soak.online.test.cjs`, TSV hard-linked out while it ran). It runs the blobulated baude, and baude
+runs Blink as `-m` (0005 builds that argv), so the soak used the memory mode baude ships with. Why every host: 0025 (the
+JIT's memory an anonymous mapping next to Blink's image), 0028 (readlink of /proc/self/fd/N) and 0005's amendment are
+code every host compiles. 0024 (eventfd emulation), 0026 (--no-execute-only) and 0027 (the MADV_DONTNEED probe) are
+configure-selected; their answers on each host are below. Trees: `git archive` of 976a1c97 on the arm64 hosts, and
+d6d539bd (976a1c97 plus a /sbin program in the host-tools test, below) on the amd64 VMs. Evidence in
+`baude-arm64-drop/openbsd/`: `report-t2e7-nb-arm64.txt` and `report-t2e7-ubuntu-arm64.txt` (relay
+`t2e7-relay/t2e7-{nb,ubuntu}-arm64.sh` + `t2e7-common.sh`, the VMs one after the other on the same M1, NetBSD first;
+logs in `t2e7/{nb,ubuntu}-arm64/`), `t2e7/ob-amd64/` and `t2e7/nb-amd64/` (temporary Fusion VMs t2e7ob, OpenBSD 8.0
+GENERIC.MP#84, and t2e7nb, NetBSD 11.1 GENERIC, 4 vCPU and 6 GiB each, local FFS; script `t2e7/local/t2e7-local.sh`,
+phases prep, soak, zc and final), `report-t2e7-linux-x64.txt` (`baude-dev`, 6 vCPU) and `t2e7/local/`. The two amd64
+VMs' soaks ran one after the other, NetBSD first. linux-x64's first soak ran while both VMs were up (installing,
+building, testing, then idle); its second ran with no other VM up.
+
+| host | plan 2d (0001-0023) | plan 2e (0001-0028) | soak wall, 2e |
+|---|---|---|---|
+| OpenBSD 8.0 amd64 (new) | not run | 100/100, min 28 median 29 max 38, mean 29.35 | 2960 s |
+| NetBSD 11.1 amd64 | 100/100, min 23 median 26 max 38, mean 26.29 | 100/100, min 23 median 25 max 31, mean 25.11 | 2558 s |
+| NetBSD 11 arm64 | 100/100, min 8 median 9 max 14, mean 9.04 | 100/100, min 8 median 9 max 14, mean 9.19 | 942 s |
+| Ubuntu 24 arm64 | 100/100, min 8 median 9 max 12, mean 8.92 | 100/100, min 8 median 9 max 19, mean 9.03 | 979 s |
+| linux-x64 `baude-dev`, run 1 (Mac shared with both VMs) | 100/100, min 16 median 17 max 20, mean 17.07 | 100/100, min 19 median 20 max 25 | 2107 s |
+| linux-x64 `baude-dev`, run 2 (alone) | (the same) | 100/100, min 17 median 18 max 21, mean 17.86 | 1808 s |
+
+Every soak printed `soak: N=100 ok=100 crash=0 hang=0 wrong=0`. Medians against plan 2d: NetBSD amd64 25 s (26), both
+arm64 hosts 9 s (9). Each host's maximum but linux-x64 run 1's is its run 1, which fills the shared unpack cache (OpenBSD 38 s,
+NetBSD amd64 31 s, NetBSD arm64 14 s, Ubuntu 19 s); the rest of Ubuntu's took 8-11 s. OpenBSD has no plan 2d number;
+its 29 s median is in line with Task 4c's single dev-path `claude -p` (29.3 s after the unpack) and Task 6's shipped-clode N=20
+soak (median 29.5 s).
+
+**linux-x64: 20 s in run 1 is the shared Mac, not 0001-0028.** Run 1 (10:33-11:08 EST) took 19-25 s while both VMs were up:
+installing, building and running their test files until about 10:51, idle after (its later runs still took 19-21 s). An interleaved A/B afterwards (`t2e7/local/ab.cjs`: one upstream
+fetch, two baudes from it, each unpacked once, then 10 alternating rounds; Fusion running container-tools only) gave
+plan 2d's Blink (0001-0023, `/home/tester/t2d6-b`) a median of 17.24 s (16.94-17.85) and this Blink 17.37 s
+(17.12-17.72), 0.8% apart, each faster in 5 of 10 rounds (`t2e7/local/linux-x64-ab.txt`). Run 2, the same soak with
+no other VM up, took 17-21 s, median 18 against plan 2d's 17 (mean 17.86 against 17.07; its 21 s maximum is run 1):
+within the 1-2 s this container has moved between days before (see "Plan 2c re-gate"), and the A/B finds no
+difference between the two Blinks.
+
+**-Z JIT counters, a real `claude -p hello` on OpenBSD 8.0 amd64** (`zclaude.cjs` as in plan 2d: unpack once, then
+the unpacked claude under the same Blink with baude's argv, three times with `-Z`, once without; `t2e7/ob-amd64/zc.txt`):
+
+| host | jit_staged_flushes | jit_staged_flushes_idle | jit_blocks_retired | -Z seconds | plain |
+|---|---|---|---|---|---|
+| OpenBSD 8.0 amd64 (0001-0028) | 29+29, 30, 27+28 | 0 | 2437+2548, 2548, 2325+2547 | 33.06, 33.25, 33.36 | 28.39 |
+| NetBSD 11.1 amd64 (plan 2d, 0001-0023) | 27+28, 24+26, 27+27 | 0 | 2197+2307, 2087+2307, 2086+2304 | 25.35, 25.47, 25.23 | 23.41 |
+
+No `jit_memory_refused` line in any run (PrintStats prints only nonzero counters): the JIT had its memory throughout.
+OpenBSD flushes about as often as NetBSD amd64 did in plan 2d (0 idle) and retires about 10% more blocks per stat
+block (2325-2548 against 2086-2307);
+whether that is OpenBSD's own cost or 0025-0028's is not separated (UNVERIFIED: plan 2d has no OpenBSD row, and
+NetBSD amd64's counters were not re-taken with 0001-0028).
+
+**0025: where the JIT's memory went** (blink.log's "jit memory:" line, `blink -Z -L <log> -m minsd-static plain`, 3
+runs per host, `jit_memory_refused` 0 each time):
+
+| host | placement (3 runs) | reach | 4 GB JIT build | bench N=2e7 (5 alternating runs, medians) |
+|---|---|---|---|---|
+| OpenBSD 8.0 amd64 | below the image, 3/3 | 2047 MB | refused: "jit: no memory for JIT code within 2047 MB of blink's own code (ERANGE); running without the JIT, as under -j", `jit_memory_refused` 1, guest right | 319 vs 12042 ms, 37.7x |
+| NetBSD 11.1 amd64 | below 3/3; in 30 more runs 25 below, 5 above (`t2e7/nb-amd64/placement-30.txt`) | 2047 MB | the same, 2047 MB | 248 vs 8153 ms, 32.8x |
+| NetBSD 11 arm64 | below 3/3 | 127 MB | the same, "within 127 MB" (arm64 BL reach) | 237 vs 2523 ms, 10.7x |
+| Ubuntu 24 arm64 | below 3/3 | 127 MB | the same, "within 127 MB" | 235 vs 2510 ms, 10.7x |
+| linux-x64 (relay smoke, Phase A) | below 3/3 | 2047 MB | the same, 2047 MB | 264 vs 8708 ms, 32.9x |
+
+NetBSD amd64's "above" placement (about 1 run in 6 here) puts the arena 64 MB above the image, where the brk heap
+would grow (Task 4b). The soak's runs did not log their placement, so how many of the 100 got "above" is not known
+(UNVERIFIED); at 5 in 30 some almost surely did, and all 100 passed. A guest that needs more than that brk headroom
+under "above" has not been tried (UNVERIFIED).
+
+**The configure-selected patches on each host** (`configure.log`, make.log, `nm blink`):
+
+| host | 0024: eventfd() | `nm blink \| grep -c EventfdEmu` (of all symbols) | 0026: -Wl,--no-execute-only | code PT_LOAD | 0027: DONTNEED keeps private writes |
+|---|---|---|---|---|---|
+| OpenBSD 8.0 amd64 | no | 12 (of 4292): the emulation, as intended | yes (make.log has it) | R E | yes (0018's path) |
+| NetBSD 11.1 amd64 | yes | 0 (of 2732) | no | R E | yes |
+| NetBSD 11 arm64 | yes | 0 (of 2645) | no | R E | yes |
+| Ubuntu 24 arm64 | yes | 0 (of 2643) | no | R E | no |
+| linux-x64 (relay smoke) | yes | 0 (of 2720) | no | R E | no |
+
+So 0024 compiles to nothing and 0026 changes no link line on both arm64 hosts (measured now; they were UNVERIFIED
+there), and 0027's probe takes 0018's path on NetBSD arm64 as on NetBSD amd64 and OpenBSD, and Linux's own discard on
+Ubuntu, which is what each host's madvise does (Task 4c measured the probe natively on the amd64 hosts; on the arm64
+hosts only the configure answer was recorded).
+
+**0026, a deliberate security trade-off on OpenBSD.** OpenBSD 8.0's cc links amd64 programs execute-only. 0026 links
+Blink's own program with `-Wl,--no-execute-only` there (configure probes the flag; GNU ld elsewhere does not know it),
+so Blink's code pages are readable as well as executable, because its JIT copies micro-op function bodies out of them.
+That turns off OpenBSD's execute-only protection for Blink's own code only: the system, libc and every other program
+keep it, and the user changes nothing (no sysctl, no wxallowed mount, no login class). The alternative, a JIT that
+calls the micro-ops instead of copying them, keeps execute-only but was not built, and its cost is UNVERIFIED.
+
+**Test files, 0 fail on every host** (tests / pass / fail / skipped, with BLINK_BUILT, BLINK_BUILT_QUARTER and
+BLINK_BUILT_HUGEJIT; BAUDE_GUESTS on the BSDs from `t2e7-relay/guests.tgz`, 37 guests built at 976a1c97 on linux-x64;
+Ubuntu's tests compiled their own):
+
+| file | OpenBSD 8.0 amd64 | NetBSD 11.1 amd64 | NetBSD 11 arm64 | Ubuntu 24 arm64 | linux-x64 (relay smoke) |
+|---|---|---|---|---|---|
+| blink-build | 42/41/0/1 | 42/41/0/1 | 42/39/0/3 | 42/41/0/1 | 42/41/0/1 |
+| baude-unpack | 31/28/0/3 | 31/25/0/6 | 31/25/0/6 | 31/25/0/6 | 31/25/0/6 |
+| baude-guest | 15/15/0/0 | 15/15/0/0 | 15/15/0/0 | 15/15/0/0 | 15/15/0/0 |
+| baude-soak | 10/10/0/0 | 10/10/0/0 | 10/10/0/0 | 10/10/0/0 | 10/10/0/0 |
+| clode-launch | 39/34/0/5 | 39/34/0/5 | 39/34/0/5 | 39/38/0/1 | 39/38/0/1 |
+
+- Skips: blink-build: 0003 (no vm.max_map_count) on the BSDs, also 0001 (this gcc reports no oversized frame) on
+  NetBSD arm64, and the x64-BSD host-tools test on the arm64 hosts and Linux. baude-unpack: the root-only cache-owner
+  test everywhere; where /proc/self/exe opens (NetBSD, Linux) the five argv0 tests that need a chroot without /proc;
+  on OpenBSD the plan-1 in-use test and proc-preferred (no /proc). clode-launch: the four real-/proc prune tests
+  (Linux only) and the OpenBSD-only fstat test on the other hosts; on OpenBSD, the /proc-scan test.
+- baude-unpack's move-aside tests ("an unpack dir that lost a part is moved aside and unpacked again", "a running
+  session's unpack dir set aside by another run ... leaves it running") pass on all five hosts.
+- The prune's view (clode-launch.cjs runningProcs, asked live by each run): /proc/<pid>/exe on NetBSD 11.1 amd64 and
+  NetBSD 11 arm64 (procfs mounted on both, `procfs on /proc type procfs`) and on Ubuntu; ps plus fstat text rows on
+  OpenBSD. Each scan saw its own node.
+- The host-tools test (0022; review focus 4) now also runs a /sbin program, `/sbin/sysctl -n kern.ostype`, which must
+  print the host's name and be left to the host ("ELF is ... executable"): passed on OpenBSD 8.0 amd64 and NetBSD
+  11.1 amd64 (commit d6d539bd).
+- Build warnings: OpenBSD 3 (its linker's strcpy/stpcpy/sprintf notes), NetBSD amd64 1 (0001's frame), NetBSD arm64 0,
+  Ubuntu and linux-x64 2, as in plan 2d.
+
+**Memory refusals on OpenBSD (review focus 5).** OpenBSD's default datasize here was 1572864 KB. Run under smaller
+datasize limits (`ulimit -d`; `t2e7/local/ob-ulimit-d.txt`), `blink -Z -m minsd-static plain` placed its 31 MB JIT
+arena and ran right at 4096, 8192 and 65536 KB, `jit_memory_refused` 0: datasize did not limit that mapping, so it
+does not reach 0025's "the host refused memory for JIT code" branch, which stays UNVERIFIED on OpenBSD (Task 4b's
+Linux RLIMIT_DATA bisect is its only evidence). At 1024 KB Blink stopped at once with "baude: out of memory" and rc 1,
+a message, not a bare SIGSEGV (node itself could not start there: "ksh: node: Cannot allocate memory"). A W^X refusal
+was not provoked: Blink's JIT maps read-write and then read-execute (0025), which OpenBSD allows without wxallowed;
+what a W^X refusal looks like is UNVERIFIED.
+
+**Afterwards**, on each host: no process of the run left, none in state T, no core, no upstream bytes, no panic
+(NetBSD and OpenBSD dmesg, 0 panic or uvm_fault lines; Ubuntu's dmesg is root-only), no /tmp/cc-daemon-<uid> dir made
+by a run (NetBSD arm64 kept the two it had before, `0e39d91c` and `7b76e6a7`). The arm64 relay removed its scratch
+dirs. Both amd64 VMs were deleted after their evidence was copied off and cksum-checked (17 and 26 files); `vmrun
+list` shows container-tools only.
 
 ## Final soak (Task 4)
 
@@ -985,8 +1128,8 @@ failed; the move-aside test passes with 0001-0026 too, on linux-x64 and OpenBSD 
 not a fix).
 
 Tiers: 0027 is configure-selected and leaves the linux-x64 and NetBSD amd64 objects as they were, so it needs the
-new-host tier (OpenBSD amd64); on NetBSD 11 arm64 and Ubuntu arm64 its configure answer and objects are UNVERIFIED
-until plan 2e Task 7. 0028 is code every host compiles (overlays.o and syscall.o differ on linux-x64), so Task 7
+new-host tier (OpenBSD amd64); on NetBSD 11 arm64 and Ubuntu arm64 its configure answer was measured by plan 2e
+Task 7 (yes and no, as on NetBSD amd64 and Linux; see "Plan 2e re-gate"), their objects were not compared (UNVERIFIED). 0028 is code every host compiles (overlays.o and syscall.o differ on linux-x64), so Task 7
 re-soaks every gate host. 0005's amendment is a comment (objcmp on linux-x64: baude.o identical).
 
 ## Not a failure class, but noted

@@ -50,6 +50,8 @@ Run `clode fetch claude` and `clode build` again.
 
 Manually [download latest clode](https://github.com/schmonz/clode/releases/latest/).
 
+The released OpenBSD clode is built on OpenBSD 7.9 and does not run on 8.0 (ld.so cannot load `libc.so.103.0`); on 8.0, build clode from source until the release moves to 8.0 (docs/baude-reliability.md, "The shipped clode on OpenBSD 8.0 amd64").
+
 ## Beware
 
 Some features are at least temporarily missing: computer-use,
