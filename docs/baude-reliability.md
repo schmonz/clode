@@ -1063,7 +1063,44 @@ run):
 - Not measured: x86-64 hosts that ARE production baude routes. FreeBSD and OpenBSD ELF are turned away by the check
   above, so their host programs should run natively, as on arm64; NetBSD amd64 and other x86-64 hosts whose ELF the
   check accepts would have Blink try to emulate the host's own programs as Linux ones, a bigger problem than
-  self-spawn. Both are code reading only: UNVERIFIED.
+  self-spawn. Both are code reading only: UNVERIFIED. (NetBSD amd64 since measured, with patch 0022 making its host
+  programs run natively: see the next section.)
+
+### Self-spawn through clode on NetBSD 11.1 amd64 (plan 2d Task 5)
+
+MEASURED 2026-12-21 on a temporary Fusion VM (t2d5: 4 vCPU, 6 GiB, node v26.12.1, PaX MPROTECT on, global; local
+FFS), tree e295c179, Blink 0001-0023 built there by scripts/build-blink.sh (rc 0, 23 applying). Script and harness:
+baude-arm64-drop/netbsd/t2d5/t2d5.sh and selfspawn.cjs (plan 2c's, plus: the shims log `uname -sm` and
+`readlink /proc/$$/exe`, and on NetBSD each process's exe is read from procfs). `respawn --all`, fresh HOME with an
+empty `~/.claude` created first (PRECLAUDE=1; no credentials copied or read), 120 s kill. Two runs; raw output in
+report-t2d5-nb-amd64.txt.
+
+| mode | run 1 | run 2 |
+|---|---|---|
+| raw | rc 1 in 11.2 s | rc 1 in 10.4 s |
+| clode | rc 0 in 19.5 s, daemon up | rc 0 in 15.9 s, daemon up |
+
+- raw: "launcher `<d>/wrap.sh` ran but Claude Code never started — exec: Cannot execute ELF binary
+  `<d>/cache/.../claude`", the same words as NetBSD 11 arm64 (ENOEXEC). wrap.log: `NetBSD amd64`, `shell exe /bin/sh`,
+  and blink.log has `/bin/sh: can't emulate: ELF is NetBSD executable`: patch 0022 sent the wrapper's shell to the
+  host, which then cannot exec the Linux payload. modstat listed no compat_linux module before or after, so the kernel
+  did not load one for it.
+- clode: "Starting background service…", "no running sessions to restart"; `daemon status` rc 0, `version:
+  2.1.353`, `launcher: .../scripts/stage0.mjs`, `control.sock: reachable`; daemon.log "daemon start ...
+  version=2.1.353", "auth: no token found", "workers=0", "binary identity unresolvable at <d>/cache/.../claude;
+  upgrade polling disabled" (as on NetBSD 11 arm64, plan 2b), "control socket bound". clode's stderr was empty.
+- The process chain at 15 s in run 2 (`ps -axww` plus `/proc/<pid>/exe`): `<baude> respawn --all` (exe the baude)
+  -> `/bin/sh <d>/wrap.sh ...` (exe /bin/sh) -> `node .../scripts/stage0.mjs <d>/cache/.../claude daemon run ...`
+  (exe /usr/pkg/bin/node) -> `<baude> daemon run ...` (exe the baude). So the shim and clode ran natively and the
+  daemon is one Blink running the cached claude, as on both arm64 hosts; not Blink under Blink, as on linux-x64.
+- The respawning claude under Blink took 10.4 s of CPU by 15 s, and the run took 15.9-19.5 s against 7.9-9.1 s on
+  the arm64 hosts. Where the extra time goes is not measured.
+- blink.log in the daemon has `unsupported prctl op 0xf` (PR_SET_NAME) once per thread, as on arm64.
+- Only an idle daemon was measured, as on arm64; a session the daemon launches is UNVERIFIED. The `daemon status`
+  warning about `stage0.mjs` vs `<d>/wrap.sh` appears here too, for the reason given above (the test's shim).
+- Teardown: each run removed its own temp dir and the `/tmp/cc-daemon-1000/<hash>` dir its `daemon status` named;
+  t2d5.sh removed the downloaded claude and the blobulated baude; no process of the run left, none in state T, no
+  core, 0 panic lines in dmesg; the VM was deleted (`vmrun list`: container-tools only).
 
 ## Performance: host syscall churn, and patch 0009's slow test runs (plan 2c Task 7)
 
