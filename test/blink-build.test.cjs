@@ -10,8 +10,9 @@
 // the lock that retires blocks (patch 0015), give the guest epoll and eventfd2 on a host without epoll (patches 0016,
 // 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), keep file and shared mappings right
 // while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), leave a foreign OS's
-// programs (a NetBSD or FreeBSD ABI note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), and
-// its build log must show what patch 0001 lets through. The tests of a quarter-size JIT build a second Blink, or take
+// programs (a NetBSD or FreeBSD ABI note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), give
+// the guest eventfd2 with Linux's semantics on a host without eventfd() (patch 0024), and its build log must show what
+// patch 0001 lets through. The tests of a quarter-size JIT build a second Blink, or take
 // BLINK_BUILT_QUARTER (see setupQuarter).
 // Runs on Linux x64 and arm64 and NetBSD x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
 // with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
@@ -442,6 +443,31 @@ test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 
     'dev-null', 'many-fds', 'eventfd'].map((w) => `${w}: ok\n`).join('') + 'epoll: all ok\n';
   for (const args of [['-m', bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, want,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patch 0024: OpenBSD has no eventfd(), so Blink had no eventfd2 row there (0017 serves it only where configure finds
+// eventfd()), the guest got ENOSYS, and Claude Code 2.1.353 under baude died with "panic: failed to create the event
+// loop: errno 38" (report-t2e1-ob-amd64). 0024 emulates eventfd where the host lacks it: a socketpair whose queue holds
+// the counter. eventfd.c's cases are Linux's answers: MEASURED 2026-12-22 natively on linux-x64 (gcc -static, kernel
+// 5.15), every case ok; under Blink 0001-0023 and 0001-0024 on linux-x64 and NetBSD 11.1 amd64 (host eventfd) every
+// case ok, and the same with 0024 built with -DBLINK_EVENTFD_EMULATED (the emulation on Linux). On OpenBSD 8.0 amd64
+// Blink 0001-0023 fails at once, "create: FAIL eventfd2(0, 0) (errno 38 Function not implemented)"; with 0024 every
+// case ok, under -m and -j (report-t2e4a-ob-amd64).
+test('patch 0024: eventfd2 counts, blocks and wakes as Linux\'s, with or without a host eventfd()', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'eventfd');
+  if (!bin) return;
+  const want = ['create', 'counter', 'semaphore', 'sizes', 'limits', 'poll', 'ppoll-select', 'epoll-level',
+    'epoll-edge', 'block-read', 'block-eintr', 'setfl', 'dup', 'fork', 'threads']
+    .map((w) => `${w}: ok\n`).join('') + 'eventfd: all ok\n';
+  for (const args of [['-m', bin], ['-j', bin]]) {
+    const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 60000), killSignal: 'SIGKILL' });
     assert.strictEqual(r.stdout, want,
       `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);

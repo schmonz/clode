@@ -34,6 +34,7 @@ const FIXTURES = {
   'dnsplit-static': { src: 'dnsplit.c', args: C },
   'mugrun-static': { src: 'mugrun.c', args: C },
   'epoll-static': { src: 'epoll.c', args: C },
+  'eventfd-static': { src: 'eventfd.c', args: [...C, '-pthread'] }, // patch 0024: eventfd2's semantics, host eventfd or not
   'futexbs-static': { src: 'futexbs.c', args: [...C, '-pthread'] },
   'sigmask-static': { src: 'sigmask.c', args: C },
   'xmmedge-static': { src: 'xmmedge.c', args: C },

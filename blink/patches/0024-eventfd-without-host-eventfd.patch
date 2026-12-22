@@ -1,0 +1,586 @@
+blink patch 0024: eventfd2 on a host without eventfd() (OpenBSD), emulated over a socketpair
+
+Bug: Blink serves eventfd2 only where configure finds eventfd() (0017, HAVE_EVENTFD). OpenBSD has none (8.0 amd64:
+/usr/include/sys/eventfd.h absent), so there the syscall had no row and the guest got ENOSYS. Bun makes an eventfd for
+its event loop, so Claude Code 2.1.353 under baude on OpenBSD died about 6 s in, rc 134 (SIGABRT): "panic: failed to
+create the event loop: errno 38", blink.log "missing syscall 0x122" (report-t2e1-ob-amd64, wall W4).
+
+Repro: test/blink-build.test.cjs "patch 0024" (test/fixtures/blink/eventfd.c, 15 cases with Linux's answers):
+  sh scripts/build-blink.sh OUT && OUT/blink -m eventfd-static && OUT/blink -j eventfd-static
+
+Fix: where the host has no eventfd() (configure leaves HAVE_EVENTFD unset; or any host built with
+-DBLINK_EVENTFD_EMULATED, a test knob), blink/eventfd_emu.c emulates it. Chosen by configure's probe, not by OS: a host
+with eventfd() keeps 0017's passthrough, and there the patch compiles to nothing (below).
+- The guest's eventfd is the read end of a host AF_UNIX SOCK_DGRAM socketpair; its number is the guest's fd. The
+  counter is that socket's receive queue: 8-byte datagrams whose values add up to it, none when it is zero. So the
+  socket is readable exactly while the counter is above zero, and the host's poll(), select() and kqueue (0016's epoll)
+  give the guest the right readiness with no change to them; a write queues a new datagram, which is a new edge for an
+  EPOLLET (EV_CLEAR) registration, as each Linux write is.
+- Blink keeps the other end, moved to its own fd range (kMinBlinkFd and up, close-on-exec, as 0016's probe and 0018's
+  pipe), with the EFD_SEMAPHORE flag, in a table by fd number. The guest's Fd gets kFdCbEventfd, whose readv/writev do
+  the counting and whose close drops the table entry and closes the fd under the table's lock (so the number cannot be
+  reused and registered in between).
+- Under one lock: write() drains the queue (recv MSG_DONTWAIT), adds, and sends the sum back as one datagram; read()
+  drains it and returns the sum (EFD_SEMAPHORE: 1, sending back the rest). So within a process the queue holds at most
+  one datagram at rest and every read, write and overflow check sees the whole counter; concurrent guest threads are
+  serialized. Under 8 bytes: EINVAL; over 8: 8 bytes moved; UINT64_MAX: EINVAL; a write past 0xfffffffffffffffe
+  leaves the counter as it was and is EAGAIN, or on a blocking fd waits for a read to make room; a write of 0 queues
+  nothing.
+- Blocking: a read at zero waits in poll(POLLIN) on the socket, outside the lock (a host signal ends it with EINTR,
+  which SysRead's INTERRUPTIBLE turns into the guest's EINTR or a restart). Whether the fd blocks is the host socket's
+  O_NONBLOCK, which EFD_NONBLOCK and fcntl(F_SETFL) set, so it is shared by dups as Linux's open-file flag is.
+- dup, dup2, dup3, F_DUPFD: ForkFd() gives the new Fd the same callbacks and table entry (refcounted); a dup2()/dup3()
+  onto an emulated eventfd drops the old entry. fork(): Fork() takes the table's lock with its other leaf locks; the
+  child inherits the sockets and the table, so parent and child share one queue, as Linux shares the counter.
+
+Evidence (report-t2e4a-ob-amd64, report-t2e4a-nb-amd64, report-t2e4a-linux-x64; 2026-12-22):
+- linux-x64 (kernel 5.15): eventfd-static natively, every case ok. Blink 0001-0023 (host eventfd), every case ok under
+  -m and -j; 0001-0024 the same, and strace shows 16 eventfd2() calls and no socketpair(). 0001-0024 with
+  -DBLINK_EVENTFD_EMULATED (the emulation on Linux): every case ok under -m and -j, 16 socketpair() calls; epoll.c's
+  cases all ok too.
+- OpenBSD 8.0 amd64 (GENERIC.MP#84, VM, 4 vCPU): 0001-0023 fails at once, "create: FAIL eventfd2(0, 0) (errno 38
+  Function not implemented)", under -m and -j. 0001-0024: every case ok under -m and -j, and 20 more runs of each all
+  ok; ktrace shows 16 socketpair() calls; nm finds 12 EventfdEmu symbols (0 before). The four Blink/baude test files:
+  93 tests, 75 pass, 10 fail, 8 skip. eventfd2-works, the epoll fixture (0016, 0017) and baude-unpack's unpacks-and-runs,
+  which failed in Task 1 on eventfd2, pass. The 10 failures are Task 1's other walls (JIT off W5: 2; MADV_DONTNEED W6:
+  6; 0001's gcc warning W7: 1; /proc/<pid>/maps W8: 1).
+- Claude Code 2.1.353 on OpenBSD through clode (CLODE_FORCE_ROUTE=baude, this Blink): past the event loop. It runs for
+  27-29 s, makes 6 eventfds (6 socketpair() calls), execs the host's git natively and tries the network, then exits rc
+  1: "Error: Can't access working directory <cwd>: Path "<cwd>" does not exist". That next wall is not eventfd: Bun's
+  realpath opens the directory and readlinkat()s /proc/self/fd/N, and OpenBSD has no /proc (ktrace: readlinkat ->
+  ENOENT).
+- NetBSD 11.1 amd64 (has eventfd()): 0001-0023 and 0001-0024 every case ok under -m and -j; nm finds no EventfdEmu
+  symbol; ktrace shows 16 eventfd() calls and no socketpair().
+- What other hosts compile: on linux-x64 the preprocessed syscall.c and fds.c of 0001-0023 and 0001-0024 differ only in
+  __LINE__ and __DATE__ values, and eventfd_emu.c preprocesses to declarations only. NetBSD (HAVE_EVENTFD, measured
+  above) is the same case. So on every host that has eventfd() the patch changes no code.
+
+Limitations (Linux eventfd semantics that are not exact here):
+- Across processes. Each process has its own lock, so while one process is between its drain and its send, another
+  can find the queue empty: a nonblocking read there can get EAGAIN, and a poll can miss readiness, although the counter
+  is above zero. No count is lost or doubled (each datagram is taken once and every sum is sent back). The overflow check
+  sees only what was queued when it drained, so two processes writing near the maximum can pass it (a read then
+  saturates at the maximum). Measured: the fork case, one process at a time (the child reads what the parent wrote, the
+  parent reads what the child wrote). Concurrent use across processes: UNVERIFIED. Bun and libuv use an eventfd within one
+  process.
+- POLLOUT at the maximum: Linux drops it there; the socket is always writable. Measured (`eventfd-static maxpoll`):
+  revents 0x1 natively on Linux and through host eventfd, 0x5 under the emulation (Linux and OpenBSD).
+- A blocking write past the maximum waits in kPollingMs (50 ms) slices: nothing signals that a read made room.
+- An EFD_SEMAPHORE read that sends back the rest queues a datagram, a new edge for an EPOLLET registration, where Linux
+  gives none for a read (from the design; not measured).
+- fstat() shows a socket, not Linux's anonymous inode, and /proc/self/fd/N names no "anon_inode:[eventfd]": UNVERIFIED
+  whether any guest looks.
+- execve() of a host-native program (0022) leaves it a plain socket. The exec of a Linux program keeps the emulation
+  (Blink's exec keeps its fd table in-process): from the code, UNVERIFIED.
+- Each eventfd takes two host fds; the write end counts against the process's RLIMIT_NOFILE (OpenBSD's default 512).
+- Between socketpair() and the move, the write end holds a low fd number for a few syscalls, which another guest thread
+  dup2()ing onto a number it never got could hit (as 0018's pipe).
+- macOS (no eventfd()) compiles the emulation too: UNVERIFIED. FreeBSD 13 and later have eventfd() (documentation),
+  so 0017's passthrough: UNVERIFIED. The old eventfd syscall (0x11C, no flags) still has no row on any host.
+
+diff --git a/blink/eventfd_emu.c b/blink/eventfd_emu.c
+new file mode 100644
+index 0000000..a0ecd8f
+--- /dev/null
++++ b/blink/eventfd_emu.c
+@@ -0,0 +1,341 @@
++// eventfd_emu.c: the guest's eventfd2 on a host without eventfd() (local patch 0024; OpenBSD).
++//
++// A guest eventfd is the read end of a host AF_UNIX SOCK_DGRAM socketpair; its fd number is the guest's. The counter
++// lives in that socket's receive queue, as 8-byte datagrams whose values add up to it: a nonzero counter is a queue
++// with a datagram in it, so the host's poll(), select() and kqueue (and the epoll emulated over it, patch 0016) see
++// the guest's readiness as they see any socket's. Blink keeps the other end (the write end, moved to its own fd range,
++// kMinBlinkFd and up, close-on-exec) beside the guest's fd number, with the EFD_SEMAPHORE flag.
++//
++// Under one lock: a write() drains the queue, adds, and sends the sum back as one datagram; a read() drains it and
++// returns the sum (EFD_SEMAPHORE: returns 1 and sends back the rest). So within a process the queue holds at most one
++// datagram at rest, and every read, write and overflow check sees the whole counter. A read at zero on a blocking fd
++// waits for the socket to be readable, outside the lock; a write that would pass the maximum on a blocking fd waits
++// in kPollingMs slices. Whether the fd blocks is the host socket's O_NONBLOCK, which fcntl(F_SETFL) sets (as Linux's
++// is the open file's).
++//
++// A fork's child inherits the socket, so the two processes share one queue, and no count is lost or doubled between
++// them; but each has its own lock, so one process can see the queue empty while the other is between its drain and
++// its send (see the patch header for what that changes).
++#include "eventfd_emu.h"
++
++#ifdef HAVE_EVENTFD_EMU
++#include <errno.h>
++#include <fcntl.h>
++#include <poll.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <sys/types.h>
++#include <sys/uio.h>
++#include <unistd.h>
++
++#include "assert.h"
++#include "errno.h"
++#include "log.h"
++#include "thread.h"
++#include "tunables.h"
++#include "vfs.h"
++
++#define kMaxCount 0xfffffffffffffffeull  // Linux's: UINT64_MAX is never a count
++
++struct EventfdEmu {
++  int wr;          // the socketpair's other end, in Blink's fd range
++  bool semaphore;  // EFD_SEMAPHORE
++  int refs;        // guest fd numbers (dups) naming this eventfd
++};
++
++static pthread_mutex_t_ g_eventfd_lock = PTHREAD_MUTEX_INITIALIZER_;
++static struct EventfdEmu **g_eventfds;  // by guest (host) fd number
++static int g_neventfds;
++
++void LockEventfdEmu(void) {
++  LOCK(&g_eventfd_lock);
++}
++
++void UnlockEventfdEmu(void) {
++  UNLOCK(&g_eventfd_lock);
++}
++
++static struct EventfdEmu *Lookup(int fd) {
++  return 0 <= fd && fd < g_neventfds ? g_eventfds[fd] : 0;
++}
++
++static void Unref(struct EventfdEmu *e) {
++  if (e && !--e->refs) {
++    close(e->wr);
++    free(e);
++  }
++}
++
++// Under the lock. Drops whatever fd held before.
++static int Register(int fd, struct EventfdEmu *e) {
++  int n;
++  struct EventfdEmu **p;
++  if (fd >= g_neventfds) {
++    n = fd + 1 > g_neventfds * 2 ? fd + 1 : g_neventfds * 2;
++    if (!(p = (struct EventfdEmu **)realloc(g_eventfds, n * sizeof(*p)))) return -1;
++    memset(p + g_neventfds, 0, (n - g_neventfds) * sizeof(*p));
++    g_eventfds = p;
++    g_neventfds = n;
++  }
++  ++e->refs;  // before the Unref(), in case fd already names e
++  Unref(g_eventfds[fd]);
++  g_eventfds[fd] = e;
++  return 0;
++}
++
++static void Forget(int fd) {
++  struct EventfdEmu *e;
++  if ((e = Lookup(fd))) {
++    g_eventfds[fd] = 0;
++    Unref(e);
++  }
++}
++
++// Takes every datagram queued on fd and adds them up into *sum (saturating at the maximum). Under the lock.
++static int Drain(int fd, u64 *sum) {
++  u64 v;
++  ssize_t rc;
++  *sum = 0;
++  for (;;) {
++    v = 0;
++    rc = recv(fd, &v, sizeof(v), MSG_DONTWAIT);
++    if (rc == sizeof(v)) {
++      *sum = v > kMaxCount - *sum ? kMaxCount : *sum + v;
++    } else if (rc == -1 && errno == EINTR) {
++      continue;
++    } else if (rc == -1 && (errno == EAGAIN || errno == EWOULDBLOCK)) {
++      return 0;
++    } else if (rc == -1) {
++      return -1;
++    }  // a short datagram is not one of ours: dropped
++  }
++}
++
++// Queues v (if not zero) for fd's reader. Under the lock, right after a Drain(), so the queue has room.
++static int Put(struct EventfdEmu *e, u64 v) {
++  ssize_t rc;
++  if (!v) return 0;
++  do rc = send(e->wr, &v, sizeof(v), MSG_DONTWAIT);
++  while (rc == -1 && errno == EINTR);
++  if (rc != sizeof(v)) {
++    LOGF("eventfd: lost a count of %llu (send: %s)", (unsigned long long)v, rc == -1 ? strerror(errno) : "short");
++    if (rc != -1) errno = EIO;
++    return -1;
++  }
++  return 0;
++}
++
++static size_t IovLen(const struct iovec *iov, int iovcnt) {
++  int i;
++  size_t n = 0;
++  for (i = 0; i < iovcnt; ++i) n += iov[i].iov_len;
++  return n;
++}
++
++static void Scatter(const struct iovec *iov, int iovcnt, const u8 *p, size_t n) {
++  int i;
++  size_t k;
++  for (i = 0; i < iovcnt && n; ++i) {
++    k = iov[i].iov_len < n ? iov[i].iov_len : n;
++    memcpy(iov[i].iov_base, p, k);
++    p += k;
++    n -= k;
++  }
++}
++
++static void Gather(const struct iovec *iov, int iovcnt, u8 *p, size_t n) {
++  int i;
++  size_t k;
++  for (i = 0; i < iovcnt && n; ++i) {
++    k = iov[i].iov_len < n ? iov[i].iov_len : n;
++    memcpy(p, iov[i].iov_base, k);
++    p += k;
++    n -= k;
++  }
++}
++
++static int IsNonblocking(int fd) {
++  int fl;
++  if ((fl = fcntl(fd, F_GETFL)) == -1) return -1;
++  return !!(fl & O_NONBLOCK);
++}
++
++static ssize_t EventfdEmuReadv(int fd, const struct iovec *iov, int iovcnt) {
++  u64 sum, val;
++  int nb;
++  struct pollfd pfd;
++  struct EventfdEmu *e;
++  if (IovLen(iov, iovcnt) < sizeof(val)) return einval();
++  for (;;) {
++    LOCK(&g_eventfd_lock);
++    if (!(e = Lookup(fd))) {
++      UNLOCK(&g_eventfd_lock);
++      return VfsReadv(fd, iov, iovcnt);
++    }
++    if (Drain(fd, &sum) == -1) {
++      UNLOCK(&g_eventfd_lock);
++      return -1;
++    }
++    if (sum) {
++      val = e->semaphore ? 1 : sum;
++      if (e->semaphore && Put(e, sum - 1) == -1) {
++        UNLOCK(&g_eventfd_lock);
++        return -1;
++      }
++      UNLOCK(&g_eventfd_lock);
++      Scatter(iov, iovcnt, (const u8 *)&val, sizeof(val));
++      return sizeof(val);
++    }
++    UNLOCK(&g_eventfd_lock);
++    if ((nb = IsNonblocking(fd)) == -1) return -1;
++    if (nb) return eagain();
++    // At zero: wait until a write queues a datagram. A host signal ends the wait with EINTR, which the caller's
++    // INTERRUPTIBLE() turns into the guest's EINTR or a restart.
++    pfd.fd = fd;
++    pfd.events = POLLIN;
++    pfd.revents = 0;
++    if (poll(&pfd, 1, -1) == -1) return -1;
++  }
++}
++
++static ssize_t EventfdEmuWritev(int fd, const struct iovec *iov, int iovcnt) {
++  u64 sum, val;
++  int nb;
++  struct EventfdEmu *e;
++  if (IovLen(iov, iovcnt) < sizeof(val)) return einval();
++  Gather(iov, iovcnt, (u8 *)&val, sizeof(val));
++  if (val == UINT64_MAX) return einval();
++  for (;;) {
++    LOCK(&g_eventfd_lock);
++    if (!(e = Lookup(fd))) {
++      UNLOCK(&g_eventfd_lock);
++      return VfsWritev(fd, iov, iovcnt);
++    }
++    if (Drain(fd, &sum) == -1) {
++      UNLOCK(&g_eventfd_lock);
++      return -1;
++    }
++    if (sum <= kMaxCount - val) {
++      if (Put(e, sum + val) == -1) {
++        UNLOCK(&g_eventfd_lock);
++        return -1;
++      }
++      UNLOCK(&g_eventfd_lock);
++      return sizeof(val);
++    }
++    if (Put(e, sum) == -1) {  // past the maximum: the counter stays as it was
++      UNLOCK(&g_eventfd_lock);
++      return -1;
++    }
++    UNLOCK(&g_eventfd_lock);
++    if ((nb = IsNonblocking(fd)) == -1) return -1;
++    if (nb) return eagain();
++    // Blocks until a read makes room. Nothing on the host signals that, so look again every kPollingMs; a host
++    // signal ends the wait with EINTR.
++    if (poll(0, 0, kPollingMs) == -1) return -1;
++  }
++}
++
++static int EventfdEmuNotty(void) {
++  errno = ENOTTY;
++  return -1;
++}
++
++static int EventfdEmuTcgetattr(int fd, struct termios *t) {
++  (void)fd, (void)t;
++  return EventfdEmuNotty();
++}
++
++static int EventfdEmuTcsetattr(int fd, int act, const struct termios *t) {
++  (void)fd, (void)act, (void)t;
++  return EventfdEmuNotty();
++}
++
++static int EventfdEmuTcgetwinsize(int fd, struct winsize *ws) {
++  (void)fd, (void)ws;
++  return EventfdEmuNotty();
++}
++
++static int EventfdEmuTcsetwinsize(int fd, const struct winsize *ws) {
++  (void)fd, (void)ws;
++  return EventfdEmuNotty();
++}
++
++const struct FdCb kFdCbEventfd = {
++    .close = EventfdEmuClose,
++    .readv = EventfdEmuReadv,
++    .writev = EventfdEmuWritev,
++    .poll = VfsPoll,  // the host socket's own readiness is the counter's
++    .tcgetattr = EventfdEmuTcgetattr,
++    .tcsetattr = EventfdEmuTcsetattr,
++    .tcgetwinsize = EventfdEmuTcgetwinsize,
++    .tcsetwinsize = EventfdEmuTcsetwinsize,
++};
++
++// A new eventfd: the guest's fd (the socketpair's read end), or -1 with errno.
++int EventfdEmuCreate(u32 initval, bool semaphore, bool nonblock, bool cloexec) {
++  int fl, sv[2];
++  struct EventfdEmu *e;
++  if (!(e = (struct EventfdEmu *)calloc(1, sizeof(*e)))) return enomem();
++  e->semaphore = semaphore;
++  if (socketpair(AF_UNIX, SOCK_DGRAM, 0, sv) == -1) {
++    free(e);
++    return -1;
++  }
++  // The write end moves out of the guest's numbers at once. Until then it holds a low number for a few syscalls,
++  // which a guest thread could dup2() onto (as 0018's pipe would; a guest dup2()ing onto a number it never got).
++  e->wr = fcntl(sv[1], F_DUPFD_CLOEXEC, kMinBlinkFd);
++  close(sv[1]);
++  if (e->wr == -1 ||  //
++      (cloexec && fcntl(sv[0], F_SETFD, FD_CLOEXEC) == -1) ||
++      (nonblock && ((fl = fcntl(sv[0], F_GETFL)) == -1 || fcntl(sv[0], F_SETFL, fl | O_NONBLOCK) == -1)) ||
++      Put(e, initval) == -1) {
++    int err = errno;
++    if (e->wr != -1) close(e->wr);
++    close(sv[0]);
++    free(e);
++    errno = err;
++    return -1;
++  }
++  LOCK(&g_eventfd_lock);
++  if (Register(sv[0], e) == -1) {
++    UNLOCK(&g_eventfd_lock);
++    close(e->wr);
++    close(sv[0]);
++    free(e);
++    return enomem();
++  }
++  UNLOCK(&g_eventfd_lock);
++  return sv[0];
++}
++
++// dup(), dup2(), dup3(), fcntl(F_DUPFD) made newfd from oldfd, an eventfd: newfd names the same one.
++void EventfdEmuDup(int oldfd, int newfd) {
++  struct EventfdEmu *e;
++  LOCK(&g_eventfd_lock);
++  if ((e = Lookup(oldfd)) && Register(newfd, e) == -1) {
++    LOGF("eventfd: dup of %d to %d is not an eventfd (out of memory)", oldfd, newfd);
++  }
++  UNLOCK(&g_eventfd_lock);
++}
++
++// fd no longer names an eventfd (a dup2() or dup3() put another file there).
++void EventfdEmuForget(int fd) {
++  LOCK(&g_eventfd_lock);
++  Forget(fd);
++  UNLOCK(&g_eventfd_lock);
++}
++
++// close(): under the lock, so the number is not reused and registered anew between the two.
++int EventfdEmuClose(int fd) {
++  int rc;
++  LOCK(&g_eventfd_lock);
++  Forget(fd);
++  rc = VfsClose(fd);
++  UNLOCK(&g_eventfd_lock);
++  return rc;
++}
++
++#endif /* HAVE_EVENTFD_EMU */
+diff --git a/blink/eventfd_emu.h b/blink/eventfd_emu.h
+new file mode 100644
+index 0000000..04040b1
+--- /dev/null
++++ b/blink/eventfd_emu.h
+@@ -0,0 +1,26 @@
++#ifndef BLINK_EVENTFD_EMU_H_
++#define BLINK_EVENTFD_EMU_H_
++#include <stdbool.h>
++
++#include "builtin.h"
++#include "fds.h"
++#include "types.h"
++
++// The guest's eventfd2 on a host without eventfd() (OpenBSD; macOS too), local patch 0024. A host whose configure
++// finds eventfd() (HAVE_EVENTFD: Linux, NetBSD 11) keeps passing it through (patch 0017). BLINK_EVENTFD_EMULATED
++// builds the emulation on any host, for testing it where eventfd() exists.
++#if !defined(HAVE_EVENTFD) || defined(BLINK_EVENTFD_EMULATED)
++#define HAVE_EVENTFD_EMU
++
++extern const struct FdCb kFdCbEventfd;
++
++int EventfdEmuCreate(u32, bool, bool, bool);
++void EventfdEmuDup(int, int);
++void EventfdEmuForget(int);
++int EventfdEmuClose(int);
++void LockEventfdEmu(void);
++void UnlockEventfdEmu(void);
++
++#endif
++
++#endif /* BLINK_EVENTFD_EMU_H_ */
+diff --git a/blink/fds.c b/blink/fds.c
+index 27770c7..88b033b 100644
+--- a/blink/fds.c
++++ b/blink/fds.c
+@@ -29,6 +29,7 @@
+ #include "atomic.h"
+ #include "builtin.h"
+ #include "errno.h"
++#include "eventfd_emu.h"
+ #include "log.h"
+ #include "macros.h"
+ #include "thread.h"
+@@ -66,6 +67,12 @@ struct Fd *ForkFd(struct Fds *fds, struct Fd *fd, int fildes, int oflags) {
+       fd2->norestart = fd->norestart;
+       fd2->linkable = fd->linkable;
+       memcpy(&fd2->saddr, &fd->saddr, sizeof(fd->saddr));
++#ifdef HAVE_EVENTFD_EMU
++      if (fd->cb == &kFdCbEventfd) {  // patch 0024: a dup of an emulated eventfd is that eventfd
++        fd2->cb = fd->cb;
++        EventfdEmuDup(fd->fildes, fildes);
++      }
++#endif
+     }
+   }
+   return fd2;
+diff --git a/blink/syscall.c b/blink/syscall.c
+index f9b9a0e..04803c8 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -81,6 +81,7 @@
+ #include "vfs.h"
+ #include "xlat.h"
+ #include "epoll_kq.h"
++#include "eventfd_emu.h"
+ 
+ #ifdef __linux
+ #include <sys/prctl.h>
+@@ -468,6 +469,9 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     LockPte32();
+ #ifdef HAVE_EPOLL_KQUEUE
+     LockEpollKq();
++#endif
++#ifdef HAVE_EVENTFD_EMU
++    LockEventfdEmu();
+ #endif
+   }
+   pid = fork();
+@@ -478,6 +482,9 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     g_machine = m;
+ #endif
+   if (m->threaded) {
++#ifdef HAVE_EVENTFD_EMU
++    UnlockEventfdEmu();
++#endif
+ #ifdef HAVE_EPOLL_KQUEUE
+     UnlockEpollKq();
+ #endif
+@@ -1608,6 +1615,10 @@ static int SysDup2(struct Machine *m, i32 fildes, i32 newfildes) {
+     LOCK(&m->system->fds.lock);
+     if ((fd = GetFd(&m->system->fds, newfildes))) {
+       dll_remove(&m->system->fds.list, &fd->elem);
++#ifdef HAVE_EVENTFD_EMU
++      if (fd->cb == &kFdCbEventfd)
++        EventfdEmuForget(newfildes);  // patch 0024: the host dup put another file at this number
++#endif
+       FreeFd(fd);
+     }
+     unassert(fd = GetFd(&m->system->fds, fildes));
+@@ -1642,6 +1653,10 @@ static int SysDup3(struct Machine *m, i32 fildes, i32 newfildes, i32 flags) {
+     LOCK(&m->system->fds.lock);
+     if ((fd = GetFd(&m->system->fds, newfildes))) {
+       dll_remove(&m->system->fds.list, &fd->elem);
++#ifdef HAVE_EVENTFD_EMU
++      if (fd->cb == &kFdCbEventfd)
++        EventfdEmuForget(newfildes);  // patch 0024: the host dup put another file at this number
++#endif
+       FreeFd(fd);
+     }
+     unassert(fd = GetFd(&m->system->fds, fildes));
+@@ -6235,9 +6250,32 @@ static int SysPipe(struct Machine *m, i64 pipefds_addr) {
+   return SysPipe2(m, pipefds_addr, 0);
+ }
+ 
+-// eventfd2 passthrough, on any host with eventfd(): Linux, and NetBSD 11 (measured; earlier UNVERIFIED) (patch 0017). A host without it has no
+-// syscall row, and the guest gets ENOSYS.
+-#ifdef HAVE_EVENTFD
++// eventfd2 passthrough, on any host with eventfd(): Linux, and NetBSD 11 (measured; earlier UNVERIFIED) (patch 0017). A host without it
++// emulates it (patch 0024).
++#if defined(HAVE_EVENTFD_EMU)
++// patch 0024: on a host without eventfd() (OpenBSD), Blink emulates it: blink/eventfd_emu.c. The guest's fd is a host
++// socket that is readable while the counter is above zero, so poll, select and epoll need nothing more.
++static i32 SysEventfd2(struct Machine *m, u32 initval, i32 flags) {
++  struct Fd *fd;
++  int lim, fildes, oflags = O_RDWR;
++  bool cloexec = false, nonblock = false, semaphore = false;
++  if (flags & 0x80000) { oflags |= O_CLOEXEC; cloexec = true; flags &= ~0x80000; }
++  if (flags & 0x800) { oflags |= O_NONBLOCK; nonblock = true; flags &= ~0x800; }
++  if (flags & 1) { semaphore = true; flags &= ~1; }
++  if (flags) { LOGF("unsupported %s flags: %#x", "eventfd2", flags); return einval(); }
++  if (!(lim = GetFileDescriptorLimit(m->system))) return emfile();
++  if ((fildes = EventfdEmuCreate(initval, semaphore, nonblock, cloexec)) != -1) {
++    if (fildes >= lim) { EventfdEmuClose(fildes); fildes = emfile(); }
++    else {
++      LOCK(&m->system->fds.lock);
++      unassert(fd = AddFd(&m->system->fds, fildes, oflags));
++      fd->cb = &kFdCbEventfd;
++      UNLOCK(&m->system->fds.lock);
++    }
++  }
++  return fildes;
++}
++#elif defined(HAVE_EVENTFD)
+ #include <sys/eventfd.h>
+ static i32 SysEventfd2(struct Machine *m, u32 initval, i32 flags) {
+   // O_RDWR: AddFd records the access mode, and write() refuses a read-only entry with EBADF.
+@@ -6826,9 +6864,9 @@ void OpSyscall(P) {
+     SYSCALL(5, 0x147, "preadv2", SysPreadv2, STRACE_PREADV2);
+     SYSCALL(5, 0x148, "pwritev2", SysPwritev2, STRACE_PWRITEV2);
+     SYSCALL(3, 0x1B4, "close_range", SysCloseRange, STRACE_3);
+-#ifdef HAVE_EVENTFD
++#if defined(HAVE_EVENTFD) || defined(HAVE_EVENTFD_EMU)
+     SYSCALL(2, 0x122, "eventfd2", SysEventfd2, STRACE_2);
+-#endif /* HAVE_EVENTFD */
++#endif /* HAVE_EVENTFD || HAVE_EVENTFD_EMU */
+ #if defined(HAVE_EPOLL_PWAIT1) || defined(HAVE_EPOLL_KQUEUE)
+     SYSCALL(1, 0x0D5, "epoll_create", SysEpollCreate, STRACE_1);
+     SYSCALL(1, 0x123, "epoll_create1", SysEpollCreate1, STRACE_1);
