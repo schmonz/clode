@@ -1,0 +1,113 @@
+blink patch 0023: on a host without rwx JIT memory, a hot staged JIT path is made live, not left interpreted for good
+
+Bug: where the host refuses rwx memory (NetBSD under PaX MPROTECT, patches 0013/0014; OpenBSD by Blink's own
+comments, not run), FinishJit() does not install a finished path. It stages it, and CommitJit_() installs it only
+once the page holding it is full of code and sealed rx. Until then the path's hook is the staging one,
+JitlessDispatch, so its code is interpreted. A hot path made when little other code is still being made, such as a
+program's inner loop once its setup is done, can wait there for the rest of the run: nothing fills its page. Blink
+has FlushJit() for that, which seals the pages holding staged paths, but nothing calls it. On NetBSD 11.1 amd64
+test/fixtures/blink/bench.c's loop is such a path, and the JIT was slower than -j (interpreter only). With -Z it is
+fast, because -Z adds a CountOp call to every JIT'd instruction, and the bigger code fills the page. The plan 2c
+note on 0009's slow recompute loop (docs/baude-reliability.md) is the same mechanism, UNVERIFIED there. FlushJit()
+also called ReinsertJitBlock_() without jit->lock, which that function assumes and which other threads take to
+change jit->blocks.
+
+Fix: CallJitPath() counts, per thread, each run of a staged hook (func == JitlessDispatch, the path's code not yet
+live), and after 65536 of them, on a host where CanJitForImmediateEffect() is false, calls FlushJit() and starts the
+count again. FlushJit() takes jit->lock before ReinsertJitBlock_(). A -Z counter, jit_staged_flushes, counts the
+flushes. Each flush leaves the rest of the sealed pages unused. The code is general, compiled on every host; on a
+host with rwx JIT memory (Linux) paths go live as soon as they are finished, nothing is staged, and the count never
+starts, so only hosts without rwx memory change behavior. 65536 is a choice, not a measured optimum: on bench it
+puts the loop live after about 24 ms of interpretation (7.2 s / 2e7 iterations, about 360 ns each, times 65536).
+
+Repro (NetBSD 11.1 amd64): `OUT/blink -m bench-static 20000000` takes as long as `OUT/blink -j -m bench-static
+20000000`. test/blink-build.test.cjs "bench is at least 5x faster with the JIT than with -j".
+
+Evidence (plan 2d Task 4, temporary Fusion VM t2d4: NetBSD 11.1 amd64, 4 vCPU, security.pax.mprotect.enabled=1
+global=1; guests built in baude-dev; report-t2d4-nb-amd64.txt in the baude-arm64-drop/netbsd evidence dir):
+- 0001-0022, the four test files: "bench is at least 5x faster ..." FAILS, "only 0.8x faster with the JIT (8801 ms
+  vs 7132 ms)" (Task 2 saw 0.9x and 0.8x). By hand, `/usr/bin/time -p blink ARGS bench-static 20000000`: -m 8.24 s
+  and 8.49 s, -Z -m 0.31 s and 0.31 s, -j -m 7.30 s; -Z -m reports jit_hooks_staged = 2, jit_hooks_installed = 1235.
+- A measurement-only build of 0001-0022 counting CallJitPath() calls by kind printed, under -m: "staged-hook calls
+  reached 10000000 (staged 10000000, live 32244)", 9.03 s; under -Z -m nothing past 1000000 staged, 0.31 s. So
+  without -Z the loop ran through the staging hook to the end.
+- 0001-0023, the tree this diff was cut from, by hand: -m 0.25 s and 0.23 s, -j -m 7.20 s and 7.16 s, the same sum
+  (s=655439798372). Built by scripts/build-blink.sh, the four test files: 83 tests, 79 pass, 0 fail, 4 skipped;
+  bench 328 ms vs 10044 ms, 30.6x; the quarter-JIT test 16.9 s (38.0 s with 0001-0022). -Z -m jit_staged_flushes:
+  jitretire 4 (quarter JIT 24), jitstage 0 (quarter 5; "wrong=0" both). Wall times against 0001-0022: within
+  0.3 s, and jitstage under the quarter JIT 72.1 s against 73.7 s.
+- linux-x64 (baude-dev, 0001-0023): bench 231 ms vs 7615 ms, 33.0x; the four test files 83 tests, 80 pass, 0 fail,
+  3 skipped.
+- UNVERIFIED: NetBSD 11 arm64 and Ubuntu arm64 with 0023 (Task 6 re-gates every host, N=100 soaks included, since
+  this code is compiled everywhere); OpenBSD (not run). No fixture forces the old FlushJit() lock race; its fix is
+  from reading the code (ReinsertJitBlock_()'s "@assume jit->lock", and FinishJit() and AbandonJit() taking it).
+
+diff --git a/blink/jitflush.c b/blink/jitflush.c
+index 1ea504c..667416d 100644
+--- a/blink/jitflush.c
++++ b/blink/jitflush.c
+@@ -52,8 +52,10 @@ int FlushJit(struct Jit *jit) {
+         jb->start = ROUNDUP(js->index, FLAG_pagesize);
+         jb->index = jb->start;
+         count += CommitJit_(jit, jb);
+-        ReinsertJitBlock_(jit, jb);
++        // patch 0023: ReinsertJitBlock_() assumes jit->lock, which other
++        // threads take to change jit->blocks; it was called without it
+         LOCK(&jit->lock);
++        ReinsertJitBlock_(jit, jb);
+         goto StartOver;
+       }
+     }
+diff --git a/blink/machine.c b/blink/machine.c
+index 2db6915..61ff375 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -2382,6 +2382,27 @@ static void GeneralDispatch(P) {
+ }
+ 
+ #ifdef HAVE_JIT
++// patch 0023: on a host without rwx JIT memory (NetBSD, under PaX
++// MPROTECT; OpenBSD), FinishJit() stages a finished path, and the path
++// goes live only when the page holding it is full of code and sealed rx
++// (CommitJit_()). Until then its hook is the staging one, JitlessDispatch,
++// and its code is interpreted. A hot path made when little code is still
++// being made, such as a program's inner loop once its setup is done, can
++// wait there for good: nothing fills its page. So each run of a staged
++// hook is counted, per thread, and every kStagedRunsBeforeFlush of them
++// FlushJit() seals the pages that hold staged paths, which puts them
++// live. That leaves the rest of each such page unused. A host with rwx
++// memory never stages, and FlushJit() does nothing there.
++#define kStagedRunsBeforeFlush 65536
++static void RanStagedHook(struct Machine *m) {
++  static _Thread_local unsigned runs;
++  if (!CanJitForImmediateEffect() && ++runs >= kStagedRunsBeforeFlush) {
++    runs = 0;
++    STATISTIC(++jit_staged_flushes);
++    FlushJit(&m->system->jit);
++  }
++}
++
+ // Runs the jit path func, which GetJitHook() returned for m->ip, while
+ // m->jitepoch tells ForceJitBlocksToRetire()'s IsJitBlockBusy() check
+ // that this thread may be executing code retired after it got here. A
+@@ -2392,6 +2413,8 @@ static void CallJitPath(struct Machine *m, nexgen32e_f func) {
+   struct Jit *jit = &m->system->jit;
+   if (func == JitlessDispatch ||
+       atomic_load_explicit(&m->jitepoch, memory_order_relaxed)) {
++    if (func == JitlessDispatch)
++      RanStagedHook(m);  // patch 0023
+     func(DISPATCH_NOTHING);
+     return;
+   }
+diff --git a/blink/stats.inc b/blink/stats.inc
+index b9b7b9e..13ce88c 100644
+--- a/blink/stats.inc
++++ b/blink/stats.inc
+@@ -47,6 +47,7 @@ DEFINE_COUNTER(jit_max_edges_per_page)
+ DEFINE_COUNTER(jit_pages_hits_1)
+ DEFINE_COUNTER(jit_pages_hits_2)
+ DEFINE_COUNTER(jit_hooks_staged)
++DEFINE_COUNTER(jit_staged_flushes)
+ DEFINE_COUNTER(jit_hooks_installed)
+ DEFINE_COUNTER(jit_hooks_clobbered)
+ DEFINE_COUNTER(jit_hooks_deleted)
