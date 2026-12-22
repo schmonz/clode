@@ -340,7 +340,10 @@ test('patch 0018: madvise(MADV_DONTNEED) works with more than 10000 file mapping
 // ok", "read-write: past eof read 0, want SIGBUS" (the same for read-only and with the madvise left out), where native
 // Linux prints "past eof SIGBUS". Blink matches its host there, so on NetBSD that line is "read 0" and the guest exits
 // 1; everything else (rc 0, the bytes below EOF, no hang) is asserted everywhere. The RED above could not be shown on
-// NetBSD: the host never faults on that page, and 818f8afd printed the same lines there.
+// NetBSD: the host never faults on that page, and 818f8afd printed the same lines there. NetBSD 11.1 amd64 prints the
+// same natively, but there 0018's read() from its pipe into the cut-off page gives EINVAL, not EFAULT, which 0018
+// first took for a host failure: "read-write: madvise rc=-1 errno=22" under Blink. MEASURED 2026-12-21 (plan 2d Task
+// 4, t2d4); 0018 as amended takes either.
 test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated file\'s end returns 0', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -915,8 +918,10 @@ test('the JIT ran: paths went live, and none with -j (patch 0014)', (t) => {
 });
 
 // MEASURED (spike, NetBSD 11 arm64, 0001-0014): N=2e7 0.24 s with the JIT, 2.38 s on a NOJIT build; 2026-12-20
-// linux-x64 (0001-0015): 0.22 s with the JIT and 7.1 s under -j.
-test('bench is at least 5x faster with the JIT than with -j, with the same sum (patch 0014)', (t) => {
+// linux-x64 (0001-0015): 0.22 s with the JIT and 7.1 s under -j. NetBSD 11.1 amd64 (plan 2d Task 4): 0.8x with
+// 0001-0022, the loop's path staged in a page nothing filled, so it ran interpreted to the end; 30.6x with patch 0023,
+// which makes a hot staged path live (see its header).
+test('bench is at least 5x faster with the JIT than with -j, with the same sum (patches 0014, 0023)', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();

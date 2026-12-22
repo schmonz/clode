@@ -655,6 +655,29 @@ on the host.
 - Not measured: other FreeBSD or OpenBSD releases, DragonFly BSD, illumos/Solaris, and third-party programs
   (UNVERIFIED). The amended 0022 on NetBSD amd64 and the arm64 hosts is also UNVERIFIED until Task 6 re-gates.
 
+## NetBSD 11.1 amd64: the Blink/baude test files (plan 2d Task 4, patches 0018 amended and 0023)
+
+MEASURED 2026-12-21 on a temporary Fusion VM (t2d4: 4 vCPU, 6 GiB, node v26.12.1, PaX MPROTECT on, global), Blink
+built there by scripts/build-blink.sh, guests built in baude-dev (35, BAUDE_GUESTS), raw output in
+report-t2d4-nb-amd64.txt. The four files (blink-build, baude-unpack, baude-guest, baude-soak), with the quarter-JIT
+build: 0001-0022 83 tests, 77 pass, 2 fail, 4 skipped; 0001-0023 with 0018 amended 0 fail.
+
+- **dntrunc (0018).** madvise returned EINVAL under Blink where the host returns 0. NetBSD amd64 answers 0018's
+  read() from its pipe into a page past the file's end with EINVAL, not EFAULT (trprobe.c, native). 0018 now takes
+  either as "no backing, nothing to discard". `#ifdef __NetBSD__`, as 0018 was.
+- **The JIT bench (0014).** 0.8x: the JIT was on and working, but the loop's path stayed staged. On a host without
+  rwx JIT memory a finished path goes live only when its page fills, and nothing filled it, so the loop was
+  interpreted to the end (a counting build: 10,000,000 runs through the staging hook). Not a PaX refusal: no mprotect
+  failed (CommitJit_() asserts on that, and every run exited 0), and with -Z (bigger JIT code) the same build
+  ran it in 0.31 s. Patch 0023 calls Blink's FlushJit() after 65536 runs of staged hooks on such a host: 30.6x.
+  Its code is compiled on every host (runtime-gated to hosts without rwx), so Task 6 re-soaks every gate host. This is likely what the plan 2c note on 0009's slow recompute
+  loop saw on arm64 (below); UNVERIFIED there.
+- **Skips, each with its reason.** "needs root" twice (cache dir another user owns; without /proc): both pass when
+  run as root on the VM, after the chroot test learned NetBSD's ldd (a "<path>:" first line, no interpreter listed),
+  and on linux-x64 as root. "strace is not installed": NetBSD has no strace (ktrace is not wired into that test), the
+  same on NetBSD arm64, not an amd64 gap. "no /proc/sys/vm/max_map_count": a Linux knob (patch 0003), absent on
+  NetBSD.
+
 ## Not a failure class, but noted
 
 - Blink's log in every run also has:
@@ -1126,7 +1149,9 @@ Blink never calls FlushJit(). So a loop compiled late, like the recompute loop w
 can wait in the interpreter until something fills its page. That matches the one slow recompute and the paths left
 staged at exit. It does not prove they are the cause: which path was staged in the slow run was not recorded, so
 the cause is UNVERIFIED. The 8-12 s totals seen before did not recur in 12 timed runs (11 here plus the test). One
-outlier added about 1.5 s. The test passed every time, as before. No change made.
+outlier added about 1.5 s. The test passed every time, as before. No change made. (Plan 2d Task 4: the same
+mechanism kept bench interpreted on NetBSD amd64, and patch 0023 now calls FlushJit() for hot staged paths; whether
+it removes this outlier on arm64 is UNVERIFIED.)
 
 ### The arm64 15 s -> 9 s question
 

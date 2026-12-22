@@ -104,6 +104,11 @@ test('only a linux-x64 host may skip for a missing static libc; elsewhere it fai
   try { compileGuest([], { arch: 'arm64', platform: 'linux', spawn: nolibc }); } catch (x) { e = x; }
   assert.strictEqual(e.staticLibcMissing, false);
   assert.match(e.message, /libc6-dev-amd64-cross/);
+  // netbsd-x64 is x64 too, but its cc makes NetBSD programs: a cross compiler there missing its libc fails
+  e = null;
+  try { compileGuest([], { arch: 'x64', platform: 'netbsd', spawn: nolibc }); } catch (x) { e = x; }
+  assert.strictEqual(e.staticLibcMissing, false);
+  assert.match(e.message, /libc6-dev-amd64-cross/);
 });
 
 test('the rename matcher takes rename(2) and aarch64 renameat2 under strace -y, and only the right destination', () => {
