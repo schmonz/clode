@@ -310,7 +310,9 @@ d6d539bd (976a1c97 plus a /sbin program in the host-tools test, below) on the am
 `t2e7-relay/t2e7-{nb,ubuntu}-arm64.sh` + `t2e7-common.sh`, the VMs one after the other on the same M1, NetBSD first;
 logs in `t2e7/{nb,ubuntu}-arm64/`), `t2e7/ob-amd64/` and `t2e7/nb-amd64/` (temporary Fusion VMs t2e7ob, OpenBSD 8.0
 GENERIC.MP#84, and t2e7nb, NetBSD 11.1 GENERIC, 4 vCPU and 6 GiB each, local FFS; script `t2e7/local/t2e7-local.sh`,
-phases prep, soak, zc and final), `report-t2e7-linux-x64.txt` (`baude-dev`, 6 vCPU) and `t2e7/local/`. The two amd64
+phases prep, soak, zc and final), `report-t2e7-linux-x64.txt` (`baude-dev`, 6 vCPU: both soaks, then, at fix round 1, the q and h builds, the
+configure lines, `nm`, the 0025 placement and the five test files against the soak's b build, with the commands) and
+`t2e7/local/`. The two amd64
 VMs' soaks ran one after the other, NetBSD first. linux-x64's first soak ran while both VMs were up (installing,
 building, testing, then idle); its second ran with no other VM up.
 
@@ -320,7 +322,7 @@ building, testing, then idle); its second ran with no other VM up.
 | NetBSD 11.1 amd64 | 100/100, min 23 median 26 max 38, mean 26.29 | 100/100, min 23 median 25 max 31, mean 25.11 | 2558 s |
 | NetBSD 11 arm64 | 100/100, min 8 median 9 max 14, mean 9.04 | 100/100, min 8 median 9 max 14, mean 9.19 | 942 s |
 | Ubuntu 24 arm64 | 100/100, min 8 median 9 max 12, mean 8.92 | 100/100, min 8 median 9 max 19, mean 9.03 | 979 s |
-| linux-x64 `baude-dev`, run 1 (Mac shared with both VMs) | 100/100, min 16 median 17 max 20, mean 17.07 | 100/100, min 19 median 20 max 25 | 2107 s |
+| linux-x64 `baude-dev`, run 1 (Mac shared with both VMs) | 100/100, min 16 median 17 max 20, mean 17.07 | 100/100, min 19 median 20 max 25, mean 20.66 | 2107 s |
 | linux-x64 `baude-dev`, run 2 (alone) | (the same) | 100/100, min 17 median 18 max 21, mean 17.86 | 1808 s |
 
 Every soak printed `soak: N=100 ok=100 crash=0 hang=0 wrong=0`. Medians against plan 2d: NetBSD amd64 25 s (26), both
@@ -330,13 +332,14 @@ its 29 s median is in line with Task 4c's single dev-path `claude -p` (29.3 s af
 soak (median 29.5 s).
 
 **linux-x64: 20 s in run 1 is the shared Mac, not 0001-0028.** Run 1 (10:33-11:08 EST) took 19-25 s while both VMs were up:
-installing, building and running their test files until about 10:51, idle after (its later runs still took 19-21 s). An interleaved A/B afterwards (`t2e7/local/ab.cjs`: one upstream
+installing, building and running their test files until about 10:51, idle after (its runs 51-100, from about then,
+still took 19-23 s: 21 at 19 s, 17 at 20, 9 at 21, 2 at 22, 1 at 23; `t2e7/local/linux-x64-soak.tsv`). An interleaved A/B afterwards (`t2e7/local/ab.cjs`: one upstream
 fetch, two baudes from it, each unpacked once, then 10 alternating rounds; Fusion running container-tools only) gave
 plan 2d's Blink (0001-0023, `/home/tester/t2d6-b`) a median of 17.24 s (16.94-17.85) and this Blink 17.37 s
 (17.12-17.72), 0.8% apart, each faster in 5 of 10 rounds (`t2e7/local/linux-x64-ab.txt`). Run 2, the same soak with
 no other VM up, took 17-21 s, median 18 against plan 2d's 17 (mean 17.86 against 17.07; its 21 s maximum is run 1):
-within the 1-2 s this container has moved between days before (see "Plan 2c re-gate"), and the A/B finds no
-difference between the two Blinks.
+smaller than the 3-4 s this container has moved between days before (16 -> 20 s at plan 2c, 20 -> 17 s at plan 2d;
+see those sections), and the A/B finds no difference between the two Blinks.
 
 **-Z JIT counters, a real `claude -p hello` on OpenBSD 8.0 amd64** (`zclaude.cjs` as in plan 2d: unpack once, then
 the unpacked claude under the same Blink with baude's argv, three times with `-Z`, once without; `t2e7/ob-amd64/zc.txt`):
@@ -361,7 +364,7 @@ runs per host, `jit_memory_refused` 0 each time):
 | NetBSD 11.1 amd64 | below 3/3; in 30 more runs 25 below, 5 above (`t2e7/nb-amd64/placement-30.txt`) | 2047 MB | the same, 2047 MB | 248 vs 8153 ms, 32.8x |
 | NetBSD 11 arm64 | below 3/3 | 127 MB | the same, "within 127 MB" (arm64 BL reach) | 237 vs 2523 ms, 10.7x |
 | Ubuntu 24 arm64 | below 3/3 | 127 MB | the same, "within 127 MB" | 235 vs 2510 ms, 10.7x |
-| linux-x64 (relay smoke, Phase A) | below 3/3 | 2047 MB | the same, 2047 MB | 264 vs 8708 ms, 32.9x |
+| linux-x64 (`baude-dev`, fix round 1) | below 3/3 | 2047 MB | the same, 2047 MB | 387 vs 11768 ms, 30.4x (the blink-build test's own bench, 1 run, while the controller's fresh suite ran in the same container) |
 
 NetBSD amd64's "above" placement (about 1 run in 6 here) puts the arena 64 MB above the image, where the brk heap
 would grow (Task 4b). The soak's runs did not log their placement, so how many of the 100 got "above" is not known
@@ -376,7 +379,7 @@ under "above" has not been tried (UNVERIFIED).
 | NetBSD 11.1 amd64 | yes | 0 (of 2732) | no | R E | yes |
 | NetBSD 11 arm64 | yes | 0 (of 2645) | no | R E | yes |
 | Ubuntu 24 arm64 | yes | 0 (of 2643) | no | R E | no |
-| linux-x64 (relay smoke) | yes | 0 (of 2720) | no | R E | no |
+| linux-x64 (`baude-dev`, fix round 1) | yes | 0 (of 2720) | no | R E | no |
 
 So 0024 compiles to nothing and 0026 changes no link line on both arm64 hosts (measured now; they were UNVERIFIED
 there), and 0027's probe takes 0018's path on NetBSD arm64 as on NetBSD amd64 and OpenBSD, and Linux's own discard on
@@ -394,7 +397,7 @@ calls the micro-ops instead of copying them, keeps execute-only but was not buil
 BLINK_BUILT_HUGEJIT; BAUDE_GUESTS on the BSDs from `t2e7-relay/guests.tgz`, 37 guests built at 976a1c97 on linux-x64;
 Ubuntu's tests compiled their own):
 
-| file | OpenBSD 8.0 amd64 | NetBSD 11.1 amd64 | NetBSD 11 arm64 | Ubuntu 24 arm64 | linux-x64 (relay smoke) |
+| file | OpenBSD 8.0 amd64 | NetBSD 11.1 amd64 | NetBSD 11 arm64 | Ubuntu 24 arm64 | linux-x64 (`baude-dev`, fix round 1) |
 |---|---|---|---|---|---|
 | blink-build | 42/41/0/1 | 42/41/0/1 | 42/39/0/3 | 42/41/0/1 | 42/41/0/1 |
 | baude-unpack | 31/28/0/3 | 31/25/0/6 | 31/25/0/6 | 31/25/0/6 | 31/25/0/6 |
@@ -419,8 +422,10 @@ Ubuntu's tests compiled their own):
   Ubuntu and linux-x64 2, as in plan 2d.
 
 **Memory refusals on OpenBSD (review focus 5).** OpenBSD's default datasize here was 1572864 KB. Run under smaller
-datasize limits (`ulimit -d`; `t2e7/local/ob-ulimit-d.txt`), `blink -Z -m minsd-static plain` placed its 31 MB JIT
-arena and ran right at 4096, 8192 and 65536 KB, `jit_memory_refused` 0: datasize did not limit that mapping, so it
+datasize limits (`(ulimit -d KB; ./b/blink -Z -L out/r2-KB.log -m guests/minsd-static plain)`, by hand over ssh; the
+exact command heads `t2e7/local/ob-ulimit-d.txt`), Blink placed its 31 MB JIT arena (blink.log's "jit memory:" line)
+and ran right at 4096, 8192 and 65536 KB with no `jit_memory_refused` line on -Z's stderr, which Blink prints only
+when nonzero, so 0: datasize did not limit that mapping, so it
 does not reach 0025's "the host refused memory for JIT code" branch, which stays UNVERIFIED on OpenBSD (Task 4b's
 Linux RLIMIT_DATA bisect is its only evidence). At 1024 KB Blink stopped at once with "baude: out of memory" and rc 1,
 a message, not a bare SIGSEGV (node itself could not start there: "ksh: node: Cannot allocate memory"). A W^X refusal
