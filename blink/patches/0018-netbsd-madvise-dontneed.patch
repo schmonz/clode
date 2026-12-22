@@ -185,6 +185,22 @@ three adjacent pages [anon written][x][anon written]:
   and both print "free-fds: rc=0 errno=0 first=zeroed file=file last=zeroed"; dnfork, dnmany 12000 and dntrunc print
   the same with either. Native Linux and stock Linux Blink print rc=0 and all discarded for both cases (their DONTNEED
   needs no fd). Blink has no host mlock() of guest memory, so EINVAL from the host's own refusal is not expected.
+Amended (plan 2d Task 4, NetBSD 11.1 amd64, temporary Fusion VM t2d4; report-t2d4-nb-amd64.txt): dntrunc failed
+there under -m and without it, "read-write: madvise rc=-1 errno=22" and the same for read-only, where the host itself
+prints rc=0 (dntrunc.c built natively with cc: "madvise rc=0 errno=0", "below eof ok", "past eof read 0, want
+SIGBUS", as on arm64). Blink's log: "MADV_DONTNEED of 0x78bc75e1c000 failed: EINVAL". trprobe.c (native, this
+patch's steps by hand on each page of a private 8 KiB file mapping cut to 4 KiB after both pages were read):
+    read-write page 0: write(pipe, page, 1) rc=1 errno=0
+    read-write page 0: read(pipe, page, 1) rc=1 errno=0
+    read-write page 1: write(pipe, page, 1) rc=1 errno=0
+    read-write page 1: read(pipe, page, 1) rc=-1 errno=22
+  (read-only the same, after mprotect(+w) rc=0; madvise(MADV_FREE) and madvise(MADV_DONTNEED) rc=0 on every page).
+  So NetBSD amd64 answers the copy into a page past the file's end with EINVAL, where Linux gives EFAULT, and the
+  page then counted as a host failure. IsNoBacking() now takes EFAULT or EINVAL from the pipe's write() and read().
+  NetBSD's read(2) and write(2) man pages list no other EINVAL for a pipe with both ends open and a count of 1 (the
+  man pages, not measured). Which of the two steps NetBSD arm64 answers how is UNVERIFIED: dntrunc passed there.
+  With the amendment the four test files pass on NetBSD amd64 (dntrunc under -m and without it); still
+  #ifdef __NetBSD__, so Task 6 re-gates NetBSD arm64 and amd64.
 
 diff --git a/blink/machine.h b/blink/machine.h
 index e1b65e3..be38fd3 100644
@@ -203,7 +219,7 @@ index e1b65e3..be38fd3 100644
  #define SREG_ES 0
  #define SREG_CS 1
 diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
-index c67f8dc..a56cdde 100644
+index c67f8dc..96eb616 100644
 --- a/blink/memorymalloc.c
 +++ b/blink/memorymalloc.c
 @@ -20,6 +20,9 @@
@@ -282,7 +298,7 @@ index c67f8dc..a56cdde 100644
          }
          if (!hostonly) {
            for (;;) {
-@@ -1457,6 +1496,96 @@ MemoryDisappeared:
+@@ -1457,6 +1496,107 @@ MemoryDisappeared:
    return enomem();
  }
  
@@ -331,8 +347,10 @@ index c67f8dc..a56cdde 100644
 +// out through a pipe and back by the kernel, not a load and store here: a page
 +// the guest only read, whose file was then truncated below it, has no backing,
 +// and touching it would raise SIGBUS in blink with mmap_lock held. The kernel
-+// gives EFAULT instead (measured on Linux; UNVERIFIED on NetBSD, which keeps
-+// such a page readable). Such a page has no private copy, so there is nothing
++// gives an error instead: EFAULT on Linux (measured with this code switched
++// on there), and EINVAL on NetBSD amd64 for the read() into a page past the
++// file's end, after its write() out of that page worked (measured natively,
++// trprobe.c). Such a page has no private copy, so there is nothing
 +// to discard, and Linux returns 0 for it too; the guest's next access faults
 +// as before. `fds` is the caller's pipe, opened here on first use and closed
 +// after a read that may have left the byte in it. On a host failure, returns
@@ -340,6 +358,14 @@ index c67f8dc..a56cdde 100644
 +// mlock()ed one): the caller stops there, as Linux does. Not EAGAIN, which
 +// Linux never gives here, and which a retrying caller would spin on, since
 +// what failed (no free fd, say) need not pass.
++// patch 0018: a copy into or out of a page with no backing fails with this
++// errno: EFAULT on Linux, EINVAL on NetBSD amd64 (see below). NetBSD's
++// read(2) and write(2) list no other EINVAL that applies to a pipe with
++// both ends open and a count of 1 (from the man pages, not measured)
++static bool IsNoBacking(int e) {
++  return e == EFAULT || e == EINVAL;
++}
++
 +static int DontNeedPrivateMug(u64 pt, u8 *page, int fds[2]) {
 +  int e, sysprot;
 +  if (fds[0] == -1 && OpenDontNeedPipe(fds)) {
@@ -356,11 +382,12 @@ index c67f8dc..a56cdde 100644
 +    KeepMugApart(page);
 +  }
 +  if (write(fds[1], page, 1) != 1) {
-+    // EFAULT: no backing (past the file's end), so nothing to discard
-+    e = errno == EFAULT ? 0 : errno;
++    // no backing (past the file's end), so nothing to discard
++    e = IsNoBacking(errno) ? 0 : errno;
 +  } else if (read(fds[0], page, 1) != 1) {
-+    // EFAULT: the file was cut below the page since the write
-+    e = errno == EFAULT ? 0 : errno;
++    // no backing: the file was cut below the page since the write, or (on
++    // NetBSD amd64, where the write out of such a page works) it already was
++    e = IsNoBacking(errno) ? 0 : errno;
 +    CloseDontNeedPipe(fds);  // the byte may still be in it
 +  } else {
 +    e = madvise(page, 4096, MADV_FREE) ? errno : 0;
@@ -379,7 +406,7 @@ index c67f8dc..a56cdde 100644
  // madvise(MADV_DONTNEED). Linux discards the pages: the next read of a private anonymous page sees zeros, of a
  // private file page the file's bytes again, and a shared page keeps its contents. Guest allocators depend on the
  // zeros (they hand the purged memory out again as zeroed), so this cannot be a no-op. The caller holds mmap_lock.
-@@ -1468,6 +1597,9 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1468,6 +1608,9 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
    i64 a, b, end, orig_virt;
    bool code_changed, hole;
    struct ContiguousMemoryRanges ranges;
@@ -389,7 +416,7 @@ index c67f8dc..a56cdde 100644
    if (virt & 4095)
      return einval();
    if (size <= 0)
-@@ -1501,9 +1633,20 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1501,9 +1644,20 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
          // private anonymous page that has been touched
          memset(FindHostPage(pt), 0, 4096);
        } else if (key == (PAGE_HOST | PAGE_MAP | PAGE_MUG) && pagesize == 4096) {
@@ -410,7 +437,7 @@ index c67f8dc..a56cdde 100644
        } else if (HasLinearMapping() && key == (PAGE_HOST | PAGE_MAP)) {
          // the guest's own linear mapping, made with the guest's flags
          AddPageToRanges(&ranges, virt, end);
-@@ -1521,6 +1664,10 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1521,6 +1675,10 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
        virt += 4096;
        break;
      }
@@ -421,7 +448,7 @@ index c67f8dc..a56cdde 100644
    }
    // linear ranges: only whole host pages, since a host page may also hold
    // guest pages outside the range
-@@ -1536,6 +1683,13 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+@@ -1536,6 +1694,13 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
    free(ranges.p);
    if (code_changed)
      InvalidateSystem(s, false, true);
