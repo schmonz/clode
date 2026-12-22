@@ -1046,10 +1046,14 @@ Until plan 2e a baude found its trailer only through `/proc/self/exe`: on NetBSD
 procfs mounted?)"; on any OS but Linux and NetBSD, patch 0005 stopped the build with an `#error`. Patch 0005 now keeps
 `/proc/self/exe` first and, where it does not open, finds the file from argv[0] on every OS: absolute as is, with a
 `/` against the start directory, a bare name searched on PATH as execvp searches it (empty and relative entries
-included). The file found must be this program (its program header table is the running image's), else baude exits
-127 saying so; found, this program, and without a trailer, it is plain Blink. So procfs is no longer required on
-NetBSD. The rule, and its one limit (a copy of the same Blink build cannot be told apart without /proc), are at the
-top of `blink/baude.c` in the patch.
+included; with PATH unset, confstr's `_CS_PATH`, which may not be the default the libc's own execvp uses then:
+UNVERIFIED, not measured on any host). The file found must be this program (its program header table is the running
+image's), else baude exits 127 saying so; found, this program, and without a trailer, it is plain Blink. So procfs is
+no longer required on NetBSD for a baude to find its own file. Other things still want it there: without procfs
+clode's prune falls back to ps (a baude started by hand by bare name, ./path or symlink is unseen, above), and no soak
+ran on NetBSD without procfs. The rule, and its one limit (the check compares segment layout only, so a copy of the
+same Blink build, or any file laid out alike, cannot be told apart without /proc), are at the top of `blink/baude.c`
+in the patch.
 
 MEASURED 2026-12-22, raw output in `baude-arm64-drop/openbsd/report-t2e2-{linux-x64,nb-amd64,ob-amd64}.txt`; the
 tests are test/baude-unpack.test.cjs `argv0-relative`, `argv0-path-search`, `argv0-symlink`,
@@ -1653,6 +1657,15 @@ intermediate version gave the same table on t2e5 (t2e5c.sh), the first one did n
   succeeds with no text row for this pid throws "fstat listed no text row for this process ... (not even itself)".
 - Still ps only, so a by-hand relative launch is still unseen: NetBSD without procfs, FreeBSD (its fstat and procfs
   are UNVERIFIED), and macOS (no /proc, no fstat).
+- A running baude whose file is deleted or moved by hand (final-review fixes): the prune keeps the `<sha256>/` it runs
+  from by reading the trailer through `/proc/<pid>/exe` of every process, whatever the link text says (it used to key
+  on Linux's " (deleted)" suffix, so a baude moved out of the baude dir lost its payload: the new real-/proc test
+  failed before the change and passes after). Covered on Linux only. MEASURED on NetBSD 11.1 amd64 with procfs
+  (`baude-arm64-drop/openbsd/report-tfix-nb-deleted-exe.txt`): the link of a deleted or moved executable keeps the old
+  path and no longer opens (ENOENT), so there the payload is not known and can be pruned under the running session;
+  OpenBSD (fstat gives an inode, nothing opens a file by inode) and the ps hosts are not covered either. Cost on
+  Linux, measured in `baude-dev` with 613 processes (300 of them sleeps of this uid), 20 scans each: median 11.4-12.7
+  ms before, 20.8-22.0 ms after.
 - NetBSD 11.1 amd64 (fix round 1, t2e5rnb), probe.cjs's bare-name row: runningProcs saw the running baude at every
   2 s sample after the change, at none before. Its other rows had no sample: probe.cjs finds the baude by `ps -o
   comm=` equal to the version, which matched only there on NetBSD (why is not measured). The test below covers

@@ -69,8 +69,10 @@ function baudeRoute(available, log, why) {
 // THE BAUDE ROUTE IS OPT-IN (ruling R13). Plan 2a's gate is met, so the reason is no longer "it crashes":
 //   - MEASURED: 100 of 100 `claude -p hello` runs reach the expected result on linux-x64 (patches 0001-0010, 2026-12-20),
 //     on linux-arm64 (0001-0012), on NetBSD 11 arm64 (0001-0019) and on NetBSD 11 amd64 (0001-0023, plan 2d Task 6;
-//     the re-gate with 0001-0023 gave 100 of 100 on all four hosts). That is a one-shot print run, not real work, and
-//     it is not measured on any other host. Lifting this refusal is plan 3's call, per host.
+//     the re-gate with 0001-0023 gave 100 of 100 on all four hosts) and on OpenBSD 8.0 amd64 (0001-0028, plan 2e
+//     Task 7; the re-gate with 0001-0028 gave 100 of 100 on all five hosts: docs/baude-reliability.md, "Plan 2e
+//     re-gate"). That is a one-shot print run, not real work, and it is not measured on any other host. Lifting this
+//     refusal is plan 3's call, per host.
 //   - Claude's self-spawn (`claude daemon`, respawn) through the process wrapper is measured only as far as an idle
 //     daemon starting. A raw wrapper gets ENOEXEC on arm64 (measured: Linux and NetBSD) and on NetBSD 11 amd64
 //     (measured, 0001-0023, plan 2d Task 5: the wrapper's /bin/sh runs natively, patch 0022, and the NetBSD kernel

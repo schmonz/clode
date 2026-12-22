@@ -17,19 +17,19 @@ index 0000000..3110792
 +// FINDING ITS OWN FILE (BaudeOpenSelf), first thing in main, so before anything could change directory:
 +//   1. /proc/self/exe, where it opens (Linux; NetBSD with procfs mounted): the kernel's answer, used as before, and
 +//      argv[0] is never read.
-+//   2. Else argv[0]: absolute, as is; containing a '/', against the start directory; a bare name, searched on PATH
-+//      as execvp(3) searches it (BaudeOpenOnPath says how). Opening it follows symlinks, so a link to a baude is that
-+//      baude. This is every other OS's way (OpenBSD has no procfs and no call that names a process's executable),
-+//      and NetBSD's without procfs. clode always execs baude by its absolute path, self-spawns included.
++//   2. Else argv[0]: absolute, as is; containing a '/', against the start directory; a bare name, searched on PATH as
++//      execvp(3) searches a set one (BaudeOpenOnPath says how, and with none). Opening it follows symlinks, so a link
++//      to a baude is that baude. This is every other OS's way (OpenBSD has no procfs and no call that names a process's
++//      executable), and NetBSD's without procfs. clode always execs baude by its absolute path, self-spawns included.
 +//   3. The file found must be this program: its program header table byte for byte the one this process was loaded
 +//      from (BaudeIsSelf). Found and this program: a trailer makes it a baude; none, plain Blink (plain Blink run
 +//      normally, by path or by name on PATH, keeps working without /proc). argv[0] naming no file, or a file that is
 +//      not this program (another program, a script, a text file, the first other `baude` on PATH): exit 127, saying
 +//      which, rather than run as plain Blink and parse claude's arguments as Blink's.
-+//   THE LIMIT: a copy of this same Blink build is this program as far as step 3 can tell (only the file behind the
-+//   image differs, and without /proc nothing names that file). So a baude whose argv[0] names a plain Blink of its
-+//   build runs as that plain Blink, and the reverse runs that baude's payload. Something has to pass such an argv[0]
-+//   on purpose; clode never does.
++//   THE LIMIT: step 3 compares segment layout only, so a copy of this same Blink build is this program as far as it can
++//   tell (only the file behind the image differs, and without /proc nothing names that file), as is any file laid out
++//   alike. So a baude whose argv[0] names a plain Blink of its build runs as that plain Blink, and the reverse runs
++//   that baude's payload. Something has to pass such an argv[0] on purpose; clode never does.
 +//   MEASURED 2026-12-22 (plan 2e Task 2, report-t2e2-*.txt; test/baude-unpack.test.cjs argv0-*): before this, with
 +//   /proc/self/exe unopenable, every run refused "cannot open /proc/self/exe (is procfs mounted?)" (linux-x64 in a
 +//   chroot without /proc, as root; NetBSD 11.1 amd64 with procfs unmounted), and OpenBSD 8.0 amd64 stopped at this
@@ -601,11 +601,11 @@ index 0000000..3110792
 +  return s;
 +}
 +
-+// FINDING ITS OWN FILE: see the top of this file for the rule. Is the file behind fd this program? Its program
-+// header table must be byte for byte the one this process was loaded from (dl_iterate_phdr's, for the object whose
-+// PT_LOADs hold this very function: the executable, Blink being one). The table names every segment's offset,
-+// address and sizes, so another program, or another build of Blink, does not match; a copy of this build does
-+// (baude is this build plus what is appended after it), and that is the limit the top of this file records.
++// FINDING ITS OWN FILE: see the top of this file for the rule. Is the file behind fd this program? Its program header
++// table must be byte for byte the one this process was loaded from (dl_iterate_phdr's, for the object whose PT_LOADs
++// hold this very function: the executable). The table names every segment's offset, address and sizes, so a file with
++// another segment layout does not match; one with the same layout does, whatever its bytes: a copy of this build (baude
++// is this build plus what is appended), or another build or program laid out alike: the limit up top.
 +struct BaudeImage {
 +  uintptr_t addr;
 +  const void *phdr;
@@ -656,11 +656,11 @@ index 0000000..3110792
 +  return same;
 +}
 +
-+// A bare name, searched on PATH as execvp(3) searches it, so the file found is the one execvp ran: each entry in
-+// order, the first regular file there that this user may execute (a non-executable one is skipped, as execvp skips
-+// it). An empty entry is the start directory (POSIX's legacy zero-length prefix, which execvp honors) and a relative
-+// one is taken against it; with no PATH, confstr's _CS_PATH, the system's default. The open fd, or -1 with errno
-+// ENOENT; *found gets the path.
++// A bare name, searched on PATH as execvp(3) searches it when PATH is set: each entry in order, the first regular file
++// there that this user may execute (a non-executable one is skipped, as execvp skips it). An empty entry is the start
++// directory (POSIX's legacy zero-length prefix, which execvp honors) and a relative one is taken against it. With no
++// PATH, confstr's _CS_PATH, which may not be what the libc's execvp falls back to (UNVERIFIED, on every host). The open
++// fd, or -1 with errno ENOENT; *found gets the path.
 +static int BaudeOpenOnPath(const char *name, char *found, size_t size) {
 +  const char *path = getenv("PATH"), *p, *end;
 +  char def[1024];

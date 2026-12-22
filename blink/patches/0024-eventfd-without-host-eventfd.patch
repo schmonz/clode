@@ -58,11 +58,17 @@ Evidence (report-t2e4a-ob-amd64, report-t2e4a-nb-amd64, report-t2e4a-linux-x64; 
 Limitations (Linux eventfd semantics that are not exact here):
 - Across processes. Each process has its own lock, so while one process is between its drain and its send, another
   can find the queue empty: a nonblocking read there can get EAGAIN, and a poll can miss readiness, although the counter
-  is above zero. No count is lost or doubled (each datagram is taken once and every sum is sent back). The overflow check
+  is above zero. No count is doubled (each datagram is taken once), and none is lost while every send back succeeds;
+  see the next item for when one does not. The overflow check
   sees only what was queued when it drained, so two processes writing near the maximum can pass it (a read then
   saturates at the maximum). Measured: the fork case, one process at a time (the child reads what the parent wrote, the
-  parent reads what the child wrote). Concurrent use across processes: UNVERIFIED. Bun and libuv use an eventfd within one
-  process.
+  parent reads what the child wrote). Concurrent use across processes: UNVERIFIED. Whether Bun or libuv ever share an
+  eventfd across processes: UNVERIFIED (Claude Code 2.1.353 under baude on OpenBSD made its 6 in one process, ktrace
+  above; that is one program's one run, not how Bun or libuv use eventfds in general).
+- A failed send loses the count. Every read and write drains the queue and sends a sum back (a semaphore read, the
+  rest; a write, the new total, or past the maximum the old one); if that send fails (the socket's buffer full or an
+  error), the drained sum is gone: the counter drops to zero, not to its old value, and blink.log says "eventfd: lost
+  a count of N". Not provoked by any test (UNVERIFIED that it can happen with one datagram queued).
 - POLLOUT at the maximum: Linux drops it there; the socket is always writable. Measured (`eventfd-static maxpoll`):
   revents 0x1 natively on Linux and through host eventfd, 0x5 under the emulation (Linux and OpenBSD).
 - A blocking write past the maximum waits in kPollingMs (50 ms) slices: nothing signals that a read made room.
@@ -99,9 +105,9 @@ index 0000000..a0ecd8f
 +// in kPollingMs slices. Whether the fd blocks is the host socket's O_NONBLOCK, which fcntl(F_SETFL) sets (as Linux's
 +// is the open file's).
 +//
-+// A fork's child inherits the socket, so the two processes share one queue, and no count is lost or doubled between
-+// them; but each has its own lock, so one process can see the queue empty while the other is between its drain and
-+// its send (see the patch header for what that changes).
++// A fork's child inherits the socket, so the two processes share one queue, and no count is doubled between them (one
++// is lost only when a send back fails; see Put); but each has its own lock, so one process can see the queue empty
++// while the other is between its drain and its send (see the patch header for what that changes).
 +#include "eventfd_emu.h"
 +
 +#ifdef HAVE_EVENTFD_EMU

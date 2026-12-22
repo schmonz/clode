@@ -431,8 +431,9 @@ test('runningProcs off Linux asks ps, and a failing ps fails the prune closed', 
 // Plan 2e Task 5: a baude started by a bare name on PATH, by ./relative path or through a symlink (all of which patch
 // 0005 runs) has a command line that is not its file's path, so ps alone does not see it running, and prune could
 // remove it and its unpacked payload. On OpenBSD, fstat(1)'s `text` rows (the executable each process runs, by inode)
-// say it runs whatever its argv[0]. The row shape is OpenBSD 8.0's, measured (report-t2e5-ob-amd64.txt). The other
-// BSDs and macOS stay with ps alone (NetBSD 11.1's fstat has no text rows, and node there aborts spawning it).
+// say it runs whatever its argv[0]. The row shape is OpenBSD 8.0's, measured (report-t2e5-ob-amd64.txt). NetBSD with
+// procfs mounted reads /proc/<pid>/exe instead (as Linux does); NetBSD without it, the other BSDs and macOS stay with
+// ps alone (NetBSD 11.1's fstat has no text rows, and node there aborts spawning it).
 const FSTAT_HEAD = 'USER     CMD          PID   FD MOUNT        INUM  MODE          R/W    SZ|DV\n';
 const fstatRow = (ino, fd = 'text', pid = 96824) => `u        2.1.340    ${pid} ${fd} /tmp       ${ino}  -r-xr-xr-x      r   157888\n`;
 // fstat always lists the process asking: node's own text row (its inode does not matter here).
@@ -613,6 +614,31 @@ test('prune-unpack-cache: a running baude deleted by hand keeps its payload (rea
     fs.rmSync(out);
     pruneVersions(s.d, { keep: [], env: s.env });
     assert.ok(s.left().includes(sha256), 'kept while the deleted baude runs');
+  } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
+  pruneVersions(s.d, { keep: [], env: s.env });
+  assert.ok(!s.left().includes(sha256), 'control: removed once it has exited');
+});
+
+// The same, but the running baude's file is moved out of clode's baude dir rather than deleted. Linux's link text then
+// names the new place, with no " (deleted)" suffix, so no text of the link says the baude dir lost it: only reading
+// the trailer of the file the process runs does.
+test('prune-unpack-cache: a running baude moved out of the baude dir keeps its payload (real /proc scan)', { skip: LINUX ? false : 'needs /proc (Linux)' }, async () => {
+  const { spawn } = require('node:child_process');
+  const s = await unpackScene(['2.1.353']);
+  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync('/bin/sleep', blink);
+  const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.350');
+  const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
+  const out = path.join(s.bd, '2.1.350');
+  const { sha256 } = await blobulateBaude({ blink, loader, claude, version: '2.1.350', out });
+  mk(path.join(s.uc, sha256), 'claude');
+  const moved = path.join(path.dirname(s.bd), 'moved-baude');
+  const child = spawn(out, ['60'], { stdio: 'ignore' });
+  try {
+    await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
+    fs.renameSync(out, moved);
+    assert.strictEqual(fs.readlinkSync(`/proc/${child.pid}/exe`), fs.realpathSync(moved), 'the link names the new place');
+    pruneVersions(s.d, { keep: [], env: s.env });
+    assert.ok(s.left().includes(sha256), 'kept while the moved baude runs');
   } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
   pruneVersions(s.d, { keep: [], env: s.env });
   assert.ok(!s.left().includes(sha256), 'control: removed once it has exited');

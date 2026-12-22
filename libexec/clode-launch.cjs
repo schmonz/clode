@@ -195,10 +195,16 @@ function updateModeFor(route) {
 }
 
 // WHAT RUNS NOW, read ONCE per scan: { runs(path), payloads }. runs(path) says whether some process is running that
-// file; payloads holds the sha256 of every baude payload a running process carries whose baude file is gone (deleted by
-// hand, or replaced: the trailer is read back through /proc/<pid>/exe, which still opens a deleted executable), so
-// its unpacked <sha256>/ is not pruned out from under it (pruneUnpackCache). Throws when the process table cannot be
-// read at all, or when the scan does not see the process making it: the caller must not then guess.
+// file; payloads holds the sha256 of every baude payload a running process carries, so its unpacked <sha256>/ is not
+// pruned out from under it (pruneUnpackCache) when its baude file is gone from the baude dir (deleted, replaced or
+// moved by hand). Only view 1 fills payloads: the trailer is read through /proc/<pid>/exe of every process, whatever
+// its link text says (no " (deleted)" parsing). Which hosts that covers, MEASURED: Linux, where the link still opens
+// a deleted or moved executable (test/clode-launch.test.cjs, real /proc, both cases, plan 2e final fixes); NOT NetBSD
+// 11.1 with procfs, where the link of a deleted or moved executable keeps the old path and no longer opens (ENOENT;
+// baude-arm64-drop/openbsd/report-tfix-nb-deleted-exe.txt), so a session there whose baude file was deleted or moved
+// by hand can have its <sha256>/ pruned. Views 2 and 3 leave payloads empty: fstat's text rows give an inode, and no
+// call opens a file by inode, so OpenBSD is not covered either. Throws when the process table cannot be read at all,
+// or when the scan does not see the process making it: the caller must not then guess.
 // Which view, by what the host offers (the first that applies), and why:
 //   1. /proc/<pid>/exe, wherever this process's own opens (Linux always; NetBSD with procfs mounted): the kernel's own
 //      answer, whatever argv[0] was. A path runs when it is the link's text (Linux: absolute, resolved) or when it is
@@ -249,13 +255,10 @@ function procScan() {
       continue;
     }
     if (Number(pid) === process.pid) self = true;
-    const gone = / \(deleted\)$/.test(exe);
-    exes.add(exe.replace(/ \(deleted\)$/, ''));
+    exes.add(exe.replace(/ \(deleted\)$/, '')); // Linux's text for a gone file: its old path still counts as running
     try { ids.add(fileId(fs.statSync(`/proc/${pid}/exe`))); } catch { /* gone since, or not ours to stat */ }
-    if (gone) {
-      const t = readTrailerFromFile(`/proc/${pid}/exe`);
-      if (t) payloads.add(t.sha256);
-    }
+    const t = readTrailerFromFile(`/proc/${pid}/exe`);
+    if (t) payloads.add(t.sha256);
   }
   if (!self) throw new Error('the /proc scan did not see this process (not even itself)');
   return { runs: (p) => exes.has(p) || ids.has(idOf(p)), payloads };
@@ -337,7 +340,8 @@ function baudeUnpackDir(env) {
 // Each unpacked payload is ~324 MB, one per baude ever run, so the unpack cache is pruned with the baudes: once the
 // baude prune is done, remove
 //   - <sha256>/ that no remaining baude's trailer names (no baude can run it again) and no running process carries
-//     (look.payloads(): a session whose baude file was deleted by hand still runs from it), and
+//     (look.payloads(): a session whose baude file was deleted or moved by hand still runs from it; Linux only, see
+//     runningProcs), and
 //   - .tmp.<sha256>.XXXXXX/, an unpack the C side had not finished, when nothing that could be doing that unpack is
 //     running: no remaining baude names it, or none that does is in use or in `keep`. (A signal mid-unpack leaves
 //     one; the launcher prunes right after spawning, while the just-spawned baude may still be unpacking.)
