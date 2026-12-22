@@ -4,8 +4,8 @@ The tracked record of how often upstream Claude Code runs to completion under ba
 failure class has a section with its reproducer, its hit rate, what is known about its cause, and (from plan 2a
 Task 4 on) its fix and the soak numbers after the fix.
 
-The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64, on linux-arm64 and on NetBSD
-11 arm64. Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a
+The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on linux-x64, on linux-arm64, on NetBSD
+11 arm64 and (from plan 2d) on NetBSD 11 amd64. Expected means no auth, exit 1, and `Not logged in` on stdout or stderr, within 90 s. Any other exit, a
 signal, or no exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64,
 linux-arm64 and NetBSD 11 arm64). Its todo was removed after Task 4's final serial soak gave 100/100 (fix round 1).
 
@@ -14,7 +14,8 @@ linux-arm64 and NetBSD 11 arm64). Its todo was removed after Task 4's final seri
 The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 100/100 (see "Final soak"). It is also
 met on linux-arm64 with 0001-0012: 100/100 (see "linux-arm64"). On NetBSD 11 arm64 (plan 2b), 0001-0019 gave 100/100
 with a median of 9 s per run (see "NetBSD 11 arm64"). Plan 2c's re-gate with 0001-0021 gave 100/100 on all three
-hosts (see "Plan 2c re-gate").
+hosts (see "Plan 2c re-gate"). Plan 2d's re-gate with 0001-0023 gave 100/100 on all four hosts, NetBSD 11.1 amd64
+among them for the first time (see "Plan 2d re-gate").
 
 | class | cause (measured) | status |
 |---|---|---|
@@ -81,6 +82,76 @@ The rest of the re-gate, the same build on each host:
 - Afterwards, on each VM: no process left carrying `BAUDE_SOAK_RUN`, none of the run's, none in state T, no core
   files, no upstream bytes, no new /tmp/cc-daemon-<uid> dir, and no panic (NetBSD dmesg; Ubuntu `journalctl -k`, its
   dmesg being root-only).
+
+## Plan 2d re-gate (Task 6)
+
+Four hosts, 2026-12-21/22, tree 01f3a901, Blink built on each host by `scripts/build-blink.sh` with 0001-0023 (23
+applying, rc 0), Claude Code 2.1.353, no login, the soak as in plan 2c (`BLINK_BUILT=<build> BAUDE_SOAK_N=100 node
+--test test/baude-soak.online.test.cjs`, TSV hard-linked out while it ran). Why every host: patch 0023 (staged JIT
+paths made live by a flush, with backoff) is shared code every host compiles, and 0018 and 0022 were amended. Evidence
+in `baude-arm64-drop/netbsd/`: `report-t2d6-nb-amd64.txt` (temporary Fusion VM t2d6, NetBSD 11.1 amd64 GENERIC, 4
+vCPU, 6 GiB, PaX MPROTECT on, local FFS; that file is RECONSTRUCTED from the output read live over ssh, because the
+run's own file was lost when the VM was deleted; it says what is missing), `report-t2d6-linux-x64.txt` (`baude-dev`,
+6 vCPU), `report-t2d6-NetBSD.txt` and `report-t2d6-Linux.txt` (relay t2d6a, script `t2d6a/t2d6.sh`, which also ran on
+the amd64 VM; the arm64 VMs ran one after the other on the same M1, NetBSD first). The amd64 VM and the linux-x64
+soak ran one after the other on the same Mac, not at once.
+
+| host | plan 2c (0001-0021) | plan 2d (0001-0023) | soak wall, 2d (2c) |
+|---|---|---|---|
+| NetBSD 11.1 amd64 (new) | not run | 100/100, min 23 median 26 max 38, mean 26.29 | 2670 s |
+| NetBSD 11 arm64 | 100/100, min 8 median 9 max 12, mean 8.95 | 100/100, min 8 median 9 max 14, mean 9.04 | 927 s (918) |
+| Ubuntu 24 arm64 | 100/100, min 8 median 9 max 14, mean 9.02 | 100/100, min 8 median 9 max 12, mean 8.92 | 968 s (969) |
+| linux-x64 `baude-dev` | 100/100, min 17 median 20 max 23, mean 20.21 | 100/100, min 16 median 17 max 20, mean 17.07 | 1723 s (2051) |
+
+Every soak printed `soak: N=100 ok=100 crash=0 hang=0 wrong=0`. NetBSD arm64's median is 9 s against plan 2c's 9 s
+(means 9.04 against 8.95; its 14 s maximum is run 1, which fills the shared cache): no regression. linux-x64 moved
+20 s -> 17 s; plan 2c already found that container's speed moves between days (see "Plan 2c re-gate"), so the move is
+not credited to 0023 (cause UNVERIFIED; linux-x64 has rwx JIT memory, where 0023 never flushes, below).
+NetBSD amd64: 75 of 100 runs took 23-26 s; runs 34-44 took 33-38 s, with runs on both sides at 25-26 s and none
+failing. What slowed that stretch is not measured (UNVERIFIED; the VM shares the Mac with the `container-tools` VM).
+
+**Patch 0023 in a real `claude -p hello`.** `t2d6a/zclaude.cjs` blobulates a baude like the soak, runs it once to
+unpack, then runs the unpacked claude under the same Blink with baude's own argv (`-m -L <log> -C / <claude> -p
+hello`), three times with `-Z` and once without. Each `-Z` run printed two stat blocks (both are listed). -Z adds a
+counting call to every JIT'd instruction, so its code is bigger and fills JIT pages sooner: these counts describe -Z
+runs, and a plain run's own counts are not measurable (UNVERIFIED).
+
+| host | jit_staged_flushes | jit_staged_flushes_idle | jit_blocks_retired | -Z seconds | plain |
+|---|---|---|---|---|---|
+| NetBSD 11.1 amd64 | 27+28, 24+26, 27+27 | 0 | 2197+2307, 2087+2307, 2086+2304 | 25.35, 25.47, 25.23 | 23.41 |
+| NetBSD 11 arm64 | 22+25, 25+28, 23+27 | 0 | 2965+3403, 2965+3404, 2965+3295 | 11.21, 10.67, 10.36 | 10.03 |
+| linux-x64 (rwx JIT) | 0 (no line) | 0 | 2083+2303, 2085+2304, 2080+2299 | 18.76, 19.41, 18.67 | 16.94 |
+
+So on the two no-rwx hosts 0023 flushes about 25 times per stat block in a 10-25 s run, every flush makes something
+live (0 idle: the backoff never engaged), and on amd64 the retired-block count is the same as linux-x64's, where
+0023 does nothing (2086-2197 + 2304-2307 against 2080-2085 + 2299-2304). That is no sign of churn, so 65536 and the
+2^28 cap stay as they are. NetBSD arm64 retires more blocks (2965 + 3295-3404); its count before 0023 was never taken,
+so whether 0023 adds any there is UNVERIFIED; its soak median did not move.
+
+**Where NetBSD amd64's slower self-spawn comes from (one measurement, not a cause).** Plan 2d Task 5 measured the
+idle-daemon self-spawn at 15.9-19.5 s on amd64 against 7.9-9.1 s on arm64 (about 2x). This soak puts a plain `claude
+-p hello` at a 26 s median on amd64 against 9 s on NetBSD arm64 (about 2.9x). So the self-spawn is not slower than
+everything else on that host; the whole of Claude Code under Blink is, and the arm64 hosts are an M1 while amd64 runs
+on an older Intel Mac (the same Mac's linux-x64 container: 17 s). Why amd64 NetBSD is 26 s where linux-x64 on the
+same Mac is 17 s is not measured (UNVERIFIED).
+
+The rest of the re-gate, the same build on each host:
+- Test files with `BLINK_BUILT=<build> BLINK_BUILT_QUARTER=<quarter-JIT build>`, 0 fail everywhere:
+  - blink-build: NetBSD arm64 34 pass, 3 skipped (no oversized-frame warning for 0001, no vm.max_map_count for 0003,
+    "host tools run natively (NetBSD x64)"); Ubuntu arm64 36 pass, 1 skipped (that last one); NetBSD amd64 36 pass,
+    1 skipped (0003; its gcc does warn, so 0001's test ran). Bench: 10.9x on both arm64 hosts (231 vs 2511 ms; 230 vs
+    2521 ms), 31.2x on amd64 (244 vs 7627 ms).
+  - baude-unpack: NetBSD (both) 21 pass, 3 skipped (root only twice, no strace); Ubuntu 22 pass, 2 skipped.
+  - baude-guest 12/12 and baude-soak 10/10 on the three VMs.
+- Guests: NetBSD (both) ran `guests-t2d6`, 35 files built on linux-x64 from 01f3a901 with `node test/build-guests.cjs`,
+  so the NetBSD arm64 runs include netbsdnote-align8-static, apenote-static and freebsdnote-static; Ubuntu built its
+  own with the cross compiler (35).
+- Build warnings: 0 on NetBSD arm64, 1 on NetBSD amd64 (0001's open.c frame), the usual 2 on Ubuntu and linux-x64.
+- linux-x64's test files with 0001-0023 at this tree are Task 4's (0 fail); the relay script's dry run in `baude-dev`
+  (N=2) repeated them: 0 fail, bench 32.2x.
+- Afterwards, on each host: no process of the run left, none in state T, no core files, no upstream bytes, no
+  /tmp/cc-daemon-<uid> dir made by the run (NetBSD arm64 still has two from Dec 21 04:05-04:06, older than the run,
+  left), no panic. The amd64 VM was deleted (`vmrun list`: container-tools only).
 
 ## Final soak (Task 4)
 
@@ -1094,7 +1165,8 @@ report-t2d5-nb-amd64.txt.
   (exe /usr/pkg/bin/node) -> `<baude> daemon run ...` (exe the baude). So the shim and clode ran natively and the
   daemon is one Blink running the cached claude, as on both arm64 hosts; not Blink under Blink, as on linux-x64.
 - The respawning claude under Blink took 10.4 s of CPU by 15 s, and the run took 15.9-19.5 s against 7.9-9.1 s on
-  the arm64 hosts. Where the extra time goes is not measured.
+  the arm64 hosts. Where the extra time goes is not measured; plan 2d Task 6 found a plain `claude -p` 2.9x slower
+  there than on NetBSD arm64 (see "Plan 2d re-gate"), so it is not peculiar to self-spawn.
 - blink.log in the daemon has `unsupported prctl op 0xf` (PR_SET_NAME) once per thread, as on arm64.
 - Only an idle daemon was measured, as on arm64; a session the daemon launches is UNVERIFIED. The `daemon status`
   warning about `stage0.mjs` vs `<d>/wrap.sh` appears here too, for the reason given above (the test's shim).
