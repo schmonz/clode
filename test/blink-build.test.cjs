@@ -661,11 +661,11 @@ test('patch 0022: a FreeBSD-noted ELF (ET_EXEC, as FreeBSD /rescue is) is not em
   }
 });
 
-// Cosmopolitan's x86-64 ELF programs carry the ABI notes of several OSes, so that each of their kernels runs them, and
-// an "APE" note. MEASURED 2026-12-21 (report-t2d3-linux-x64.txt, readelf -n, files from cosmo.zip, not run):
-// ape-x86_64.elf (OSABI 9, ET_EXEC) has OpenBSD, NetBSD, FreeBSD, then APE notes; assimilate-x86_64.elf (OSABI 0,
-// ET_EXEC) APE, OpenBSD, NetBSD. Such a program runs on Linux, and Blink is what runs it on other hosts, so 0022 must
-// not take it for a foreign one; Blink's own checks let both through (no PT_OPENBSD_RANDOMIZE, not ET_DYN).
+// Two files of Cosmopolitan's own tooling carry the ABI notes of several OSes and an "APE" note. MEASURED 2026-12-21
+// (report-t2d3-linux-x64.txt, readelf -n, files from cosmo.zip, not run): ape-x86_64.elf (OSABI 9, ET_EXEC) has
+// OpenBSD, NetBSD, FreeBSD, then APE notes; assimilate-x86_64.elf (OSABI 0, ET_EXEC) APE, OpenBSD, NetBSD. Blink's own
+// checks let both through (no PT_OPENBSD_RANDOMIZE, not ET_DYN), and 0022 leaves an ELF with the APE note to them, as
+// before 0022. That such programs run on Linux, and that Blink is what runs them on other hosts, is UNVERIFIED.
 // apenote-static is a Linux program with the loader's notes, in its order; it must run under Blink, OSABI 0 or 9.
 test('patch 0022: an ELF with Cosmopolitan\'s notes (BSD ABI notes, then the APE note) is still emulated', (t) => {
   const skip = why();

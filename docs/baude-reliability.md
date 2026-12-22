@@ -638,17 +638,19 @@ on the host.
 | FreeBSD 15.2 | 925 dynamic PIE | 9, DYN | FreeBSD types 1, 4, 2; no | refused, "ELF is FreeBSD executable" (own check) | same |
 | FreeBSD 15.2 | 1, /libexec/ld-elf.so.1 | 9, DYN | FreeBSD type 1; no | refused (own check) | same |
 | FreeBSD 15.2 | 150 static: /rescue/* (one crunched program) and /usr/sbin/nologin | 9, EXEC | FreeBSD types 1, 4, 2; no | **emulated as Linux**: /rescue/sh and nologin "terminating due to SIGSEGV", rc 139 | refused by the FreeBSD row (owner "FreeBSD", type 1) |
-| OpenBSD 7.9 (8.0) | 506 (515) dynamic PIE | 12, DYN | OpenBSD 1, GNU 5; yes | refused, "ELF is OpenBSD executable" (own check) | same |
-| OpenBSD 7.9 (8.0) | 112 (112) static PIE (/bin, /sbin, ...) and ld.so | 12, DYN | OpenBSD 1; yes | refused (own check; ld.so ships 0444, measured on a 0555 copy) | same |
-| OpenBSD 7.9 (8.0) | 10 (10) non-PIE (clang, ld.lld, ...) | 12, EXEC | OpenBSD 1, GNU 5; yes | refused (own check) | same |
+| OpenBSD 7.9 (8.0) | 506 (515) dynamic PIE | 12, DYN | OpenBSD 1, GNU 5; yes | refused, "ELF is OpenBSD executable" (own check) | same (reasoned from check order, not run; UNVERIFIED) |
+| OpenBSD 7.9 (8.0) | 112 (112) static PIE (/bin, /sbin, ...) and ld.so | 12, DYN | OpenBSD 1; yes | refused (own check; ld.so ships 0444, measured on a 0555 copy) | same (reasoned from check order, not run; UNVERIFIED) |
+| OpenBSD 7.9 (8.0) | 10 (10) non-PIE (clang, ld.lld, ...) | 12, EXEC | OpenBSD 1, GNU 5; yes | refused (own check) | same (reasoned from check order, not run; UNVERIFIED) |
 
 - Gap found and closed: FreeBSD's static programs. 0022 has a FreeBSD row. Fixture freebsdnote-static, OSABI 0 and 9.
 - No OpenBSD row: every program in base has PT_OPENBSD_RANDOMIZE. An OpenBSD program without it, from ports or
   built some other way, is UNVERIFIED.
-- Cosmopolitan: its x86-64 ELF programs carry the OpenBSD, NetBSD and FreeBSD notes together, plus an "APE" note
-  (readelf of ape-x86_64.elf and assimilate-x86_64.elf from cosmo.zip; the files were scanned, not run). They run on
-  Linux, and on other hosts Blink is what runs them. Task 2's 0022 refused apenote-static, our fixture with those
-  notes, as "ELF is NetBSD executable". 0022 now leaves any ELF with the APE note to Blink's own checks, and it is
+- Cosmopolitan: measured with readelf on two files of its own tooling from cosmo.zip (scanned, not run): the APE
+  loader ape-x86_64.elf (OSABI 9, ET_EXEC) carries OpenBSD, NetBSD, FreeBSD, then APE notes; assimilate-x86_64.elf
+  (OSABI 0, ET_EXEC) carries APE, OpenBSD and NetBSD notes, no FreeBSD one. UNVERIFIED: that other Cosmopolitan
+  programs carry the same notes, that they run on Linux and on each of those OSes, and that on other hosts Blink is
+  what runs them. Task 2's 0022 refused apenote-static, our fixture with the loader's notes, as "ELF is NetBSD
+  executable". 0022 now leaves any ELF with the APE note to Blink's own checks, and it is
   emulated. Blink's verdict on the real Cosmopolitan files is UNVERIFIED.
 - Not measured: other FreeBSD or OpenBSD releases, DragonFly BSD, illumos/Solaris, and third-party programs
   (UNVERIFIED). The amended 0022 on NetBSD amd64 and the arm64 hosts is also UNVERIFIED until Task 6 re-gates.

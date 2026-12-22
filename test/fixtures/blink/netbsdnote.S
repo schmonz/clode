@@ -23,11 +23,12 @@
                               NT_FREEBSD_ABI_TAG, desc __FreeBSD_version 1502000) in place of the NetBSD one: every
                               FreeBSD 15.2 amd64 program carries it, and its static ones (/rescue/*) are ET_EXEC, which
                               Blink's own FreeBSD check (OSABI 9 with ET_DYN) lets through (report-t2d3-linux-x64.txt).
-     apenote-static           -DAPE: the notes of a Cosmopolitan x86-64 ELF program, in the order of its APE loader
-                              (ape-x86_64.elf, measured 2026-12-21): OpenBSD, NetBSD and FreeBSD ABI notes, then the
-                              "APE" note (namesz 4, type 1). Such a program runs on Linux and on each of those OSes, so
-                              it is no foreign one; patch 0022 must still emulate it, though the NetBSD note comes
-                              before the APE one.
+     apenote-static           -DAPE: the notes of Cosmopolitan's APE loader ape-x86_64.elf, in its order (readelf,
+                              measured 2026-12-21): OpenBSD, NetBSD and FreeBSD ABI notes, then the "APE" note
+                              (namesz 4, type 1). (assimilate-x86_64.elf has APE, OpenBSD and NetBSD only.) Patch 0022
+                              leaves an ELF with the APE note to Blink's own checks, as before 0022, so this one is
+                              emulated though the NetBSD note comes before the APE one. That such programs run on
+                              Linux and on each of those OSes is UNVERIFIED.
    cc -nostdlib -static [-DMULTI|-DBADNOTE|-DALIGN8|-DFREEBSD|-DAPE] -o OUT netbsdnote.S */
     .globl _start
     .text

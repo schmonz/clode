@@ -11,10 +11,12 @@ The OpenBSD check caught every OpenBSD program measured (all carry PT_OPENBSD_RA
 Fix: ForeignOsOfExecutable() walks the ELF's PT_NOTE segments for a note in a table of other OSes' ABI notes
 (kForeignOsNotes: NetBSD, owner "NetBSD", type 1, NT_NETBSD_IDENT, which every NetBSD program carries in
 .note.netbsd.ident; FreeBSD, owner "FreeBSD", type 1, NT_FREEBSD_ABI_TAG, which every FreeBSD program measured
-carries), anywhere in any PT_NOTE, after any other notes. An ELF that also carries Cosmopolitan's "APE" note (owner
-"APE", type 1) is no foreign one: Cosmopolitan's x86-64 ELF programs carry the OpenBSD, NetBSD and FreeBSD notes at
-once so that each of those kernels runs them, run on Linux too, and on other hosts Blink is what runs them; Blink's
-own checks let them through (ET_EXEC, no PT_OPENBSD_RANDOMIZE), and 0022 must not take that away. IsSupportedExecutable() then logs "<path>: can't
+carries), anywhere in any PT_NOTE, after any other notes. An ELF that also carries the "APE" note (owner "APE",
+type 1) is left to Blink's own checks, as before 0022. Measured with readelf on two files of Cosmopolitan's own
+tooling: its APE loader ape-x86_64.elf (OSABI 9, ET_EXEC) carries OpenBSD, NetBSD, FreeBSD, then APE notes;
+assimilate-x86_64.elf (OSABI 0, ET_EXEC) APE, OpenBSD and NetBSD notes, no FreeBSD one. Blink's own checks let both
+through (ET_EXEC, no PT_OPENBSD_RANDOMIZE). UNVERIFIED: that other Cosmopolitan programs carry the same notes, that
+each of those kernels runs them, that they run on Linux, and that on other hosts Blink is what runs them. IsSupportedExecutable() then logs "<path>: can't
 emulate: ELF is <OS> executable" and returns false, after the OpenBSD check, so the existing "can't emulate -> native
 execve" path runs it on the host. It is general, not #ifdef'd on the host: a NetBSD program cannot be emulated as a
 Linux one on any host, and on a Linux host the native execve fails or runs it as the kernel would without Blink.
@@ -88,10 +90,10 @@ Evidence:
   only); blink-build (with the quarter-JIT build), baude-unpack, baude-guest, baude-soak: 83 tests, 80 pass, 0 fail,
   3 skipped. NetBSD amd64 and the arm64 hosts with this version: UNVERIFIED (plan 2d Task 6 re-gates every host).
 diff --git a/blink/loader.c b/blink/loader.c
-index 6a42f13..d4a166b 100644
+index 6a42f13..0c61b62 100644
 --- a/blink/loader.c
 +++ b/blink/loader.c
-@@ -276,6 +276,89 @@ static bool IsOpenbsdExecutable(struct Elf64_Ehdr_ *ehdr, size_t size) {
+@@ -276,6 +276,91 @@ static bool IsOpenbsdExecutable(struct Elf64_Ehdr_ *ehdr, size_t size) {
    return false;
  }
  
@@ -112,14 +114,16 @@ index 6a42f13..d4a166b 100644
 +    {"NetBSD", "NetBSD", sizeof("NetBSD"), 1},
 +    // NT_FREEBSD_ABI_TAG: every FreeBSD 15.2 amd64 program; its static ones
 +    // (/rescue/*, /usr/sbin/nologin) are ET_EXEC, which the OSABI check above
-+    // lets through, as it must for Cosmopolitan's (OSABI 9 too, ET_EXEC)
++    // lets through (it needs ET_DYN; why is UNVERIFIED, perhaps for
++    // Cosmopolitan's APE loader, which is OSABI 9 and ET_EXEC)
 +    {"FreeBSD", "FreeBSD", sizeof("FreeBSD"), 1},
 +};
-+// Cosmopolitan's x86-64 ELF programs (its APE loader, and APE programs made
-+// plain ELF by its assimilate) carry the OpenBSD, NetBSD and FreeBSD ABI
-+// notes at once, so that each of those kernels runs them, and this one too.
-+// They run on Linux as well, and on other hosts Blink is what runs them, so
-+// an ELF with this note is no foreign program, whatever other notes it has.
++// The "APE" note. Measured with readelf: Cosmopolitan's APE loader
++// ape-x86_64.elf carries OpenBSD, NetBSD, FreeBSD and APE notes, and
++// assimilate-x86_64.elf carries APE, OpenBSD and NetBSD notes; Blink's own
++// checks let both through. UNVERIFIED: that each of those kernels runs them,
++// that they run on Linux, and that on other hosts Blink is what runs them.
++// An ELF with this note is left to Blink's own checks, as before this patch.
 +static const struct AbiNote kApeNote = {"APE", "APE", sizeof("APE"), 1};
 +
 +static bool IsAbiNote(const struct AbiNote *n, const u8 *name, u64 namesz,
@@ -181,7 +185,7 @@ index 6a42f13..d4a166b 100644
  static bool IsHaikuExecutable(Elf64_Ehdr_ *ehdr, size_t size) {
  #ifdef __HAIKU__
    int i, n;
-@@ -317,6 +400,7 @@ static bool IsBinFile(const char *prog) {
+@@ -317,6 +402,7 @@ static bool IsBinFile(const char *prog) {
  
  bool IsSupportedExecutable(const char *path, void *image, size_t size) {
    Elf64_Ehdr_ *ehdr;
@@ -189,7 +193,7 @@ index 6a42f13..d4a166b 100644
    if (IsBinFile(path)) {
      return true;
    }
-@@ -343,6 +427,10 @@ bool IsSupportedExecutable(const char *path, void *image, size_t size) {
+@@ -343,6 +429,10 @@ bool IsSupportedExecutable(const char *path, void *image, size_t size) {
        ExplainWhyItCantBeEmulated(path, "ELF is OpenBSD executable");
        return false;
      }
