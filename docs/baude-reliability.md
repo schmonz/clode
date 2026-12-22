@@ -1386,8 +1386,27 @@ linux-x64-musl, and baudeRefusal refuses without CLODE_FORCE_ROUTE=baude.
   kill paths will refuse to signal this daemon", "auth: no token found", "workers=0", "control socket bound". The
   start-time line is new against NetBSD amd64 (whose daemon.status.json had a supervisorProcStart, and whose
   daemon.log had "binary identity unresolvable" instead, absent here). That there is no /proc on OpenBSD for
-  upstream to read its start time from is the likely reason (UNVERIFIED); what refusing to signal costs (`daemon
-  stop`, a respawn replacing this daemon) is not measured.
+  upstream to read its start time from is the likely reason (UNVERIFIED). What it costs is the next bullet.
+- A daemon already up, then `daemon stop` (fix round 1, measured on two fresh VMs, t2e5r OpenBSD 8.0 amd64 and
+  t2e5rnb NetBSD 11.1 amd64 as the control, from the same tree, Blink 0001-0028; daemon.cjs and daemon-any.cjs in
+  t2e5/fr1, raw output fr1-ob-report.txt, any-ob-report.txt and the -nb- pair):
+  - A second `respawn --all` with the daemon up: rc 0, "no running sessions to restart", the same daemon pid
+    still running and no new one (OpenBSD 8.8 s and 7.9 s, NetBSD 7.4 s and 6.4 s). It is reused, not replaced.
+  - Plain `daemon stop`: rc 1 on both hosts and the daemon kept running, as upstream will not stop a transient
+    (on-demand) daemon without `--any`. The words differ: NetBSD "a daemon is running (pid=..., origin=transient).
+    Run `claude daemon stop --any`", OpenBSD "pid=... is holding the daemon lock and could not be verified as the
+    daemon. Run `claude daemon stop --any`", the procStart-less lock showing.
+  - `daemon stop --any`: rc 0 "stopped" on both hosts. daemon.log: "shutdown requested via control socket",
+    "shutting down (cause=shutdown_op ...)"; no daemon process afterwards, `daemon status` rc 1 "not running", and a
+    second `--any` rc 0 "no daemon running". It asks the daemon over its control socket, so the refusal to signal did
+    not get in the way there. A daemon whose control socket does not answer, the path that would need a signal, is
+    not measured.
+  - In the plain-stop run the OpenBSD daemon then idle-exited 50 s after starting ("idle 50s with no clients —
+    exiting"), so the second plain `daemon stop` said "no daemon running", rc 0; NetBSD's second plain stop came
+    before its idle exit and refused again. A third `respawn --all` then started a new daemon on both (OpenBSD
+    17.4 s and 15.1 s, NetBSD 15.5 s and 13.6 s).
+  - Nothing for clode to fix here: clode passes these commands through, and both hosts behave alike apart from the
+    words.
 - The process chain at 15 s (`ps -axww`, `ps -o comm=`), both runs: `<baude> respawn --all` (comm 2.1.353) ->
   `/bin/sh <d>/wrap.sh ...` (comm sh) -> `node .../scripts/stage0.mjs <d>/cache/.../claude daemon run ...` (comm
   node) -> `<baude> daemon run ...` (comm 2.1.353). The shim and clode ran natively and the daemon is one Blink
@@ -1421,10 +1440,22 @@ intermediate version gave the same table on t2e5 (t2e5c.sh), the first one did n
 - The change, on OpenBSD: plain `fstat`'s `text` rows (the inode of the file each process runs) count too. There
   `fstat <baude>` showed the running baude's text row, its inode the one `ls -i` gives, but `fstat -u USER` lists
   no text rows: the first version used it, and the real-host test caught that (t2e5b).
-- Not on the other BSDs or macOS, where a by-hand relative launch is still unseen. On NetBSD 11.1 amd64 (a temporary
-  VM, t2e5nb) `fstat`, `fstat -u` and `fstat -p` list no text rows, and node v26.12.1 aborted (SIGABRT, core) on
-  `spawnSync('/usr/bin/fstat')` with its output on a pipe, where `/bin/echo` ran fine and `fstat > file` through
-  a shell did too (nb-fstat-abort.txt; the cause is not measured). FreeBSD's fstat is UNVERIFIED. macOS has none.
+- Fix round 1, every host where `/proc/<pid>/exe` opens (Linux; NetBSD with procfs mounted, as the VMs here have it):
+  the prune reads each process's `/proc/<pid>/exe` and counts a file as running when its dev and inode match one.
+  The inode, not the link text: on NetBSD 11.1 that readlink gives an unnormalized path (`/home/schmonz/fp/./2.1.340`
+  for a `./2.1.340` launch). NetBSD has no fstat text rows to use instead: `fstat`, `fstat -u` and `fstat -p` list
+  none there, and node v26.12.1 aborted (SIGABRT, core) on `spawnSync('/usr/bin/fstat')` with its output on a pipe,
+  where `/bin/echo` ran fine and `fstat > file` through a shell did too (nb-fstat-abort.txt; the cause is not
+  measured). So fstat is asked on OpenBSD only.
+- Each view must see this process, or the prune stops (fails closed), as the ps scan already did: a /proc scan that
+  did not read this pid throws "the /proc scan did not see this process (not even itself)", and an fstat that
+  succeeds with no text row for this pid throws "fstat listed no text row for this process ... (not even itself)".
+- Still ps only, so a by-hand relative launch is still unseen: NetBSD without procfs, FreeBSD (its fstat and procfs
+  are UNVERIFIED), and macOS (no /proc, no fstat).
+- NetBSD 11.1 amd64 (fix round 1, t2e5rnb), probe.cjs's bare-name row: runningProcs saw the running baude at every
+  2 s sample after the change, at none before. Its other rows had no sample: probe.cjs finds the baude by `ps -o
+  comm=` equal to the version, which matched only there on NetBSD (why is not measured). The test below covers
+  ./name, bare name and symlink there.
 - Found on the way, NetBSD: clode ran `ps -axww -o pid=,command=`, which NetBSD 11.1 reads as one column, pid, headed
   `,command=`. With no command lines every scan failed ("ps listed no processes (not even itself)"), so on NetBSD
   every prune that had something to judge stopped, removing nothing, with that message. The existing real-ps test
@@ -1434,6 +1465,13 @@ intermediate version gave the same table on t2e5 (t2e5c.sh), the first one did n
   failing the prune closed; and on OpenBSD the real ps and fstat seeing a copy of sleep started as ./name and by bare
   name. On OpenBSD they were RED with 64659d8a's libexec and GREEN with the change; the whole file passes on NetBSD
   11.1 amd64 (31 pass, 5 skipped), where it failed 1 at 64659d8a.
+- Fix round 1 tests: an fstat with no text row for this process failing the prune closed; a /proc scan that skips
+  this process failing it closed (where /proc/<pid>/exe opens); and, with the real scan, an old blobulated baude
+  started as `./2.1.340`, as `2.1.340` on PATH and through a symlink keeping its file and its unpacked payload
+  through a prune, then both removed once it exits (run where /proc/<pid>/exe opens or on OpenBSD, skipped
+  elsewhere as a known gap). With e5eb153b's libexec against with the fix: NetBSD 11.1 amd64 3 fail then 0 (39
+  tests, 34 pass, 5 skipped), the ./name prune test among them; OpenBSD 8.0 amd64 1 fail then 0 (34 pass, 5
+  skipped); linux-x64 2 fail then 0 (38 pass, 1 skipped).
 
 ## Performance: host syscall churn, and patch 0009's slow test runs (plan 2c Task 7)
 
