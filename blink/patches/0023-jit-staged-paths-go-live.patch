@@ -13,12 +13,22 @@ also called ReinsertJitBlock_() without jit->lock, which that function assumes a
 change jit->blocks.
 
 Fix: CallJitPath() counts, per thread, each run of a staged hook (func == JitlessDispatch, the path's code not yet
-live), and after 65536 of them, on a host where CanJitForImmediateEffect() is false, calls FlushJit() and starts the
-count again. FlushJit() takes jit->lock before ReinsertJitBlock_(). A -Z counter, jit_staged_flushes, counts the
-flushes. Each flush leaves the rest of the sealed pages unused. The code is general, compiled on every host; on a
-host with rwx JIT memory (Linux) paths go live as soon as they are finished, nothing is staged, and the count never
-starts, so only hosts without rwx memory change behavior. 65536 is a choice, not a measured optimum: on bench it
-puts the loop live after about 24 ms of interpretation (7.2 s / 2e7 iterations, about 360 ns each, times 65536).
+live). On a host where CanJitForImmediateEffect() is false, when the count reaches this thread's limit (65536 at
+first), it calls FlushJit() and starts the count again. FlushJit() takes jit->lock before ReinsertJitBlock_(). Each
+flush leaves the rest of the sealed pages unused. JitlessDispatch is also the hook of an address another thread is
+still making a path for (StartJit()), and of one left in staging for good after its path ran out of block space
+(FinishJit()'s "long code is long"); a flush cannot make those live, and a hot one of them would otherwise flush
+every 65536 runs for the rest of the run, each flush cutting pages short, so the JIT's blocks fill and retire
+(ForceJitBlocksToRetire(), every hook cleared) sooner. So a flush that made nothing live (FlushJit() returns 0)
+doubles this thread's limit, up to 65536 << 12 (2^28 runs, about 100 s of interpreting at bench's 360 ns a run),
+and one that made something live puts it back to 65536. -Z counters: jit_staged_flushes (flushes) and
+jit_staged_flushes_idle (those that made nothing live). A permanently staged hook can still trigger a flush that
+makes other, newly staged paths live early, at most one per 65536 of this thread's staged runs; those pages are cut
+short too, the cost of having paths go live (UNVERIFIED how often in Claude Code; Task 6's soaks measure the whole).
+The code is general, compiled on every host; on a host with rwx JIT memory (Linux) paths go live as soon as they are
+finished, the count never starts, and jit_staged_flushes stays 0, so only hosts without rwx memory change behavior.
+65536 is a choice, not a measured optimum: on bench it puts the loop live after about 24 ms of interpretation (7.2 s
+/ 2e7 iterations, about 360 ns each, times 65536).
 
 Repro (NetBSD 11.1 amd64): `OUT/blink -m bench-static 20000000` takes as long as `OUT/blink -j -m bench-static
 20000000`. test/blink-build.test.cjs "bench is at least 5x faster with the JIT than with -j".
@@ -31,13 +41,29 @@ global=1; guests built in baude-dev; report-t2d4-nb-amd64.txt in the baude-arm64
 - A measurement-only build of 0001-0022 counting CallJitPath() calls by kind printed, under -m: "staged-hook calls
   reached 10000000 (staged 10000000, live 32244)", 9.03 s; under -Z -m nothing past 1000000 staged, 0.31 s. So
   without -Z the loop ran through the staging hook to the end.
-- 0001-0023, the tree this diff was cut from, by hand: -m 0.25 s and 0.23 s, -j -m 7.20 s and 7.16 s, the same sum
-  (s=655439798372). Built by scripts/build-blink.sh, the four test files: 83 tests, 79 pass, 0 fail, 4 skipped;
-  bench 328 ms vs 10044 ms, 30.6x; the quarter-JIT test 16.9 s (38.0 s with 0001-0022). -Z -m jit_staged_flushes:
-  jitretire 4 (quarter JIT 24), jitstage 0 (quarter 5; "wrong=0" both). Wall times against 0001-0022: within
-  0.3 s, and jitstage under the quarter JIT 72.1 s against 73.7 s.
-- linux-x64 (baude-dev, 0001-0023): bench 231 ms vs 7615 ms, 33.0x; the four test files 83 tests, 80 pass, 0 fail,
+- 0023 as first written (no backoff), the tree that diff was cut from, by hand: -m 0.25 s and 0.23 s, -j -m
+  7.20 s and 7.16 s, the same sum (s=655439798372). Built by scripts/build-blink.sh, the four test files:
+  83 tests, 79 pass, 0 fail, 4 skipped; bench 328 ms vs 10044 ms, 30.6x; the quarter-JIT test 16.9 s (38.0 s
+  with 0001-0022). -Z -m jit_staged_flushes: jitretire 4 (quarter JIT 24), jitstage 0 (quarter 5;
+  "wrong=0" both). Wall times against 0001-0022: within 0.3 s, and jitstage under the quarter JIT 72.1 s against 73.7 s.
+- linux-x64 (baude-dev, 0023 as first written): bench 231 ms vs 7615 ms, 33.0x; the four test files 83 tests, 80 pass, 0 fail,
   3 skipped.
+- Fix round 1 (the backoff), fresh VM t2d4f (NetBSD 11.1 amd64, same image and settings), built by
+  scripts/build-blink.sh (applying 23, 1 warning, the open.c frame): by hand -m 0.25 s, -Z -m 0.32 s, -j -m 7.40 s,
+  same sum. The four test files: 83 tests, 79 pass, 0 fail, 4 skipped (the root, strace and max_map_count skips);
+  bench 243 ms vs 7285 ms, 30.0x. -Z -m: jitretire jit_staged_flushes = 6; quarter JIT jitstage 4 ("wrong=0"),
+  jitretire 15 with jit_staged_flushes_idle = 3, so idle flushes happen in a real multi-threaded fixture and the
+  backoff takes them.
+- The backoff engaging, measured with two measurement-only builds of 0001-0023 whose flush makes nothing live
+  (FlushJit() not called) and which print each attempt's limit (mvar.sh in the t2d4 evidence dir), bench -m 2e7,
+  whose loop then stays staged the whole run: with the backoff 11 attempts, limits 65536, 131072, ... 67108864;
+  without it 3051 attempts, every one at 65536. No fixture makes a hot address staged for good cheaply: on linux-x64
+  a loop body of 20000 straight addq instructions (longpath.c) gave path_longest = 1024 elements and
+  path_longest_bytes = 44104, under the 131072 bytes "long code is long" needs (path_ooms = 4, of which kind not
+  recorded), so that case is UNVERIFIED by a fixture.
+- linux-x64, fix round 1: blink-build.test.cjs 37 tests, 36 pass, 0 fail, 1 skipped (NetBSD x64 only); bench 231 ms
+  vs 9348 ms, 40.4x. `blink -Z -m bench-static 20000000` prints no jit_staged_flushes line (PrintStats() prints only
+  nonzero counters): 0 flushes; jit_hooks_installed = 1062.
 - UNVERIFIED: NetBSD 11 arm64 and Ubuntu arm64 with 0023 (Task 6 re-gates every host, N=100 soaks included, since
   this code is compiled everywhere); OpenBSD (not run). No fixture forces the old FlushJit() lock race; its fix is
   from reading the code (ReinsertJitBlock_()'s "@assume jit->lock", and FinishJit() and AbandonJit() taking it).
@@ -59,10 +85,10 @@ index 1ea504c..667416d 100644
        }
      }
 diff --git a/blink/machine.c b/blink/machine.c
-index 2db6915..61ff375 100644
+index 2db6915..1d6dd6f 100644
 --- a/blink/machine.c
 +++ b/blink/machine.c
-@@ -2382,6 +2382,27 @@ static void GeneralDispatch(P) {
+@@ -2382,6 +2382,41 @@ static void GeneralDispatch(P) {
  }
  
  #ifdef HAVE_JIT
@@ -73,24 +99,38 @@ index 2db6915..61ff375 100644
 +// and its code is interpreted. A hot path made when little code is still
 +// being made, such as a program's inner loop once its setup is done, can
 +// wait there for good: nothing fills its page. So each run of a staged
-+// hook is counted, per thread, and every kStagedRunsBeforeFlush of them
++// hook is counted, per thread, and when the count reaches `limit`
 +// FlushJit() seals the pages that hold staged paths, which puts them
-+// live. That leaves the rest of each such page unused. A host with rwx
-+// memory never stages, and FlushJit() does nothing there.
-+#define kStagedRunsBeforeFlush 65536
++// live. That leaves the rest of each such page unused. JitlessDispatch is
++// also the hook of an address another thread is still making a path for,
++// and of one left in staging for good after its path ran out of block
++// (FinishJit()'s "long code is long"); a flush cannot make those live. So
++// a flush that made nothing live doubles this thread's limit, up to
++// kStagedRunsBeforeFlush << 12 (2^28 runs, about 100 s of interpreting
++// at bench's 360 ns a run), and one that did puts it back. A host with
++// rwx memory never stages, and the count never starts there.
++#define kStagedRunsBeforeFlush 65536UL
++#define kStagedRunsMaxLimit    (kStagedRunsBeforeFlush << 12)
 +static void RanStagedHook(struct Machine *m) {
-+  static _Thread_local unsigned runs;
-+  if (!CanJitForImmediateEffect() && ++runs >= kStagedRunsBeforeFlush) {
-+    runs = 0;
-+    STATISTIC(++jit_staged_flushes);
-+    FlushJit(&m->system->jit);
++  static _Thread_local unsigned long runs;
++  static _Thread_local unsigned long limit = kStagedRunsBeforeFlush;
++  if (CanJitForImmediateEffect() || ++runs < limit)
++    return;
++  runs = 0;
++  STATISTIC(++jit_staged_flushes);
++  if (FlushJit(&m->system->jit)) {
++    limit = kStagedRunsBeforeFlush;
++  } else {
++    STATISTIC(++jit_staged_flushes_idle);
++    if (limit < kStagedRunsMaxLimit)
++      limit <<= 1;
 +  }
 +}
 +
  // Runs the jit path func, which GetJitHook() returned for m->ip, while
  // m->jitepoch tells ForceJitBlocksToRetire()'s IsJitBlockBusy() check
  // that this thread may be executing code retired after it got here. A
-@@ -2392,6 +2413,8 @@ static void CallJitPath(struct Machine *m, nexgen32e_f func) {
+@@ -2392,6 +2427,8 @@ static void CallJitPath(struct Machine *m, nexgen32e_f func) {
    struct Jit *jit = &m->system->jit;
    if (func == JitlessDispatch ||
        atomic_load_explicit(&m->jitepoch, memory_order_relaxed)) {
@@ -100,14 +140,15 @@ index 2db6915..61ff375 100644
      return;
    }
 diff --git a/blink/stats.inc b/blink/stats.inc
-index b9b7b9e..13ce88c 100644
+index b9b7b9e..c02de7a 100644
 --- a/blink/stats.inc
 +++ b/blink/stats.inc
-@@ -47,6 +47,7 @@ DEFINE_COUNTER(jit_max_edges_per_page)
+@@ -47,6 +47,8 @@ DEFINE_COUNTER(jit_max_edges_per_page)
  DEFINE_COUNTER(jit_pages_hits_1)
  DEFINE_COUNTER(jit_pages_hits_2)
  DEFINE_COUNTER(jit_hooks_staged)
 +DEFINE_COUNTER(jit_staged_flushes)
++DEFINE_COUNTER(jit_staged_flushes_idle)
  DEFINE_COUNTER(jit_hooks_installed)
  DEFINE_COUNTER(jit_hooks_clobbered)
  DEFINE_COUNTER(jit_hooks_deleted)

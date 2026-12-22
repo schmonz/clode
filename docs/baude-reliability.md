@@ -670,6 +670,9 @@ build: 0001-0022 83 tests, 77 pass, 2 fail, 4 skipped; 0001-0023 with 0018 amend
   interpreted to the end (a counting build: 10,000,000 runs through the staging hook). Not a PaX refusal: no mprotect
   failed (CommitJit_() asserts on that, and every run exited 0), and with -Z (bigger JIT code) the same build
   ran it in 0.31 s. Patch 0023 calls Blink's FlushJit() after 65536 runs of staged hooks on such a host: 30.6x.
+  A flush that makes nothing live (a hook that is staged for good, or one another thread is still building) doubles
+  that thread's limit, up to 2^28 runs; one that does puts it back (review fix; a measurement-only build whose
+  flushes do nothing made 11 attempts on bench instead of 3051).
   Its code is compiled on every host (runtime-gated to hosts without rwx), so Task 6 re-soaks every gate host. This is likely what the plan 2c note on 0009's slow recompute
   loop saw on arm64 (below); UNVERIFIED there.
 - **Skips, each with its reason.** "needs root" twice (cache dir another user owns; without /proc): both pass when
