@@ -414,14 +414,14 @@ test('psScan: a path runs when a command line is it, alone or with arguments; a 
 test('runningProcs off Linux asks ps, and a failing ps fails the prune closed', (t) => {
   const d = tmp();
   for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
-  const running = runningProcs('freebsd', { ps: () => `  9 ${path.join(d, '2.1.340')} -p hi\n` });
+  const running = runningProcs('freebsd', { ps: () => `  9 ${path.join(d, '2.1.340')} -p hi\n`, hasProc: () => false });
   assert.ok(running.runs(path.join(d, '2.1.340')));
   const removed = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() }, scan: () => running });
   assert.deepStrictEqual(removed, [path.join(d, '2.1.345')], 'the running 2.1.340 survives');
   const msgs = [];
   t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
   const none = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() },
-    scan: () => runningProcs('netbsd', { ps: () => { throw new Error('ps -axww exited 1: simulated'); } }) });
+    scan: () => runningProcs('netbsd', { ps: () => { throw new Error('ps -axww exited 1: simulated'); }, hasProc: () => false }) });
   t.mock.restoreAll();
   assert.deepStrictEqual(none, []);
   assert.ok(fs.existsSync(path.join(d, '2.1.340')));
@@ -434,7 +434,9 @@ test('runningProcs off Linux asks ps, and a failing ps fails the prune closed', 
 // say it runs whatever its argv[0]. The row shape is OpenBSD 8.0's, measured (report-t2e5-ob-amd64.txt). The other
 // BSDs and macOS stay with ps alone (NetBSD 11.1's fstat has no text rows, and node there aborts spawning it).
 const FSTAT_HEAD = 'USER     CMD          PID   FD MOUNT        INUM  MODE          R/W    SZ|DV\n';
-const fstatRow = (ino, fd = 'text') => `u        2.1.340    96824 ${fd} /tmp       ${ino}  -r-xr-xr-x      r   157888\n`;
+const fstatRow = (ino, fd = 'text', pid = 96824) => `u        2.1.340    ${pid} ${fd} /tmp       ${ino}  -r-xr-xr-x      r   157888\n`;
+// fstat always lists the process asking: node's own text row (its inode does not matter here).
+const FSTAT_SELF = fstatRow(1, 'text', process.pid);
 
 test('runningProcs on OpenBSD: a file some process runs by another argv[0] (fstat text row, same inode) runs', () => {
   const d = tmp();
@@ -442,14 +444,15 @@ test('runningProcs on OpenBSD: a file some process runs by another argv[0] (fsta
   mk(d, '2.1.345');
   const exe = path.join(d, '2.1.340');
   const ino = String(fs.statSync(exe).ino);
-  const p = runningProcs('openbsd', { ps: () => '  9 ./2.1.340 -p hi\n', fstat: () => FSTAT_HEAD + fstatRow(ino) });
+  const p = runningProcs('openbsd', { hasProc: () => false, ps: () => '  9 ./2.1.340 -p hi\n', fstat: () => FSTAT_HEAD + FSTAT_SELF + fstatRow(ino) });
   assert.ok(p.runs(exe), 'the ./relative launch is seen by its inode');
   assert.ok(!p.runs(path.join(d, '2.1.345')), 'another file is not');
   assert.ok(!p.runs(path.join(d, 'missing')), 'a path that does not exist is not');
-  const open = runningProcs('openbsd', { ps: () => '  9 sh\n', fstat: () => FSTAT_HEAD + fstatRow(ino, '3') });
+  const open = runningProcs('openbsd', { hasProc: () => false, ps: () => '  9 sh\n', fstat: () => FSTAT_HEAD + FSTAT_SELF + fstatRow(ino, '3') });
   assert.ok(!open.runs(exe), 'a file merely open (fd 3, not text) is not running');
   for (const platform of ['netbsd', 'freebsd', 'darwin']) {
-    const none = runningProcs(platform, { ps: () => '  9 ./2.1.340\n', fstat: () => { throw new Error('fstat asked'); } });
+    const none = runningProcs(platform, { hasProc: () => false, ps: () => '  9 ./2.1.340\n',
+      fstat: () => { throw new Error('fstat asked'); } });
     assert.ok(!none.runs(exe), `${platform}: ps alone, fstat not asked`);
   }
 });
@@ -460,11 +463,76 @@ test('runningProcs on OpenBSD: a failing fstat fails the prune closed', (t) => {
   const msgs = [];
   t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
   const none = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() }, scan: () => runningProcs('openbsd',
-    { ps: () => '  1 init\n', fstat: () => { throw new Error('fstat exited 1: simulated'); } }) });
+    { hasProc: () => false, ps: () => '  1 init\n', fstat: () => { throw new Error('fstat exited 1: simulated'); } }) });
   t.mock.restoreAll();
   assert.deepStrictEqual(none, []);
   assert.ok(fs.existsSync(path.join(d, '2.1.340')));
   assert.match(msgs.join(''), /not pruning old versions: cannot tell which are running \(fstat exited 1: simulated\)/);
+});
+
+// Fix round 1: an fstat that runs but lists no text row for its asker (`fstat -u USER` on OpenBSD did exactly that) is a
+// broken view, not "nothing runs": the prune fails closed, as psScan does for an empty ps.
+test('runningProcs on OpenBSD: an fstat with no text row for this process fails the prune closed', (t) => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  const ino = String(fs.statSync(path.join(d, '2.1.340')).ino);
+  const msgs = [];
+  t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
+  const none = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() }, scan: () => runningProcs('openbsd',
+    { hasProc: () => false, ps: () => '  1 init\n', fstat: () => FSTAT_HEAD + fstatRow(ino, 'wd') }) });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(none, []);
+  assert.match(msgs.join(''), /cannot tell which are running \(fstat listed no text row for this process, pid \d+ \(not even itself\)\)/);
+});
+
+// Fix round 1: wherever this process's /proc/<pid>/exe opens (Linux; NetBSD with procfs) the scan reads /proc, and a
+// scan that does not see this process is a broken view, not "nothing runs".
+const NO_PROC_EXE = (() => { try { fs.statSync(`/proc/${process.pid}/exe`); return false; } catch { return 'no /proc/<pid>/exe here'; } })();
+test('runningProcs: a /proc scan that does not list this process fails the prune closed', { skip: NO_PROC_EXE }, (t) => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  const real = fs.readdirSync;
+  t.mock.method(fs, 'readdirSync', (p, ...rest) => (p === '/proc'
+    ? real(p, ...rest).filter((n) => n !== String(process.pid)) : real(p, ...rest)));
+  const msgs = [];
+  t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
+  const none = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() } });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(none, []);
+  assert.match(msgs.join(''), /cannot tell which are running \(the \/proc scan did not see this process \(not even itself\)\)/);
+});
+
+// Fix round 1, the case that matters: an OLD baude (not among the newest two) started by hand by ./name, by bare name
+// on PATH, or through a symlink, keeps its file and its unpacked payload while it runs, through a prune with the real
+// scan. A copy of sleep blobulated as a baude runs as sleep. Where the host gives no argv-independent view (macOS, a
+// BSD with neither /proc/<pid>/exe nor OpenBSD's fstat) this is a known gap (clode-launch.cjs runningProcs).
+const NO_ARGV_FREE_VIEW = process.platform === 'win32' ? 'no ps'
+  : (!NO_PROC_EXE || process.platform === 'openbsd' ? false : 'no /proc/<pid>/exe and not OpenBSD: ps only, a known gap');
+test('prune-unpack-cache: an old baude run by ./name, bare name or symlink keeps its file and payload (real scan)', { skip: NO_ARGV_FREE_VIEW }, async () => {
+  const { spawn } = require('node:child_process');
+  const s = await unpackScene(['2.1.350', '2.1.353']);
+  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync('/bin/sleep', blink);
+  const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.340');
+  const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
+  const out = path.join(s.bd, '2.1.340');
+  const { sha256 } = await blobulateBaude({ blink, loader, claude, version: '2.1.340', out });
+  fs.chmodSync(out, 0o755);
+  mk(path.join(s.uc, sha256), 'claude');
+  const link = path.join(tmp(), 'claude-link');
+  fs.symlinkSync(out, link);
+  const ways = [['./2.1.340', { cwd: s.bd }], ['2.1.340', { env: { ...process.env, PATH: `${s.bd}:${process.env.PATH}` } }],
+    [link, {}]];
+  for (const [file, opts] of ways) {
+    const child = spawn(file, ['60'], { stdio: 'ignore', ...opts });
+    try {
+      await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
+      pruneVersions(s.d, { keep: [], env: s.env });
+      assert.ok(fs.existsSync(out), `the running baude's file survives (started as ${file})`);
+      assert.ok(s.left().includes(sha256), `its unpacked payload survives (started as ${file})`);
+    } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
+  }
+  pruneVersions(s.d, { keep: [], env: s.env });
+  assert.ok(!fs.existsSync(out) && !s.left().includes(sha256), 'control: both go once it has exited');
 });
 
 // The real ps and fstat on OpenBSD: a copy of sleep started as ./2.1.340 from its own dir, and by bare name on PATH, is
@@ -498,7 +566,7 @@ test('runningProcs with the real ps sees a running copy of sleep by its path', {
   const child = spawn(exe, ['60'], { stdio: 'ignore' });
   try {
     await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
-    const p = runningProcs('freebsd');
+    const p = runningProcs('freebsd', { hasProc: () => false });
     assert.ok(p.runs(exe), 'seen by its path');
     assert.ok(!p.runs(path.join(d, '2.1.34')));
   } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
