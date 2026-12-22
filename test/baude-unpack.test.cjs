@@ -458,7 +458,7 @@ test('without /proc it says why and exits 127', async (t) => {
   fs.chmodSync(path.join(jail, 'baude'), 0o755);
   const ldd = spawnSync('ldd', [s.baude], { encoding: 'utf8' });
   assert.strictEqual(ldd.status, 0, ldd.stderr);
-  // NetBSD's ldd starts with a "<path>:" line and never names the program's interpreter (/libexec/ld.elf_so):
+  // NetBSD's ldd starts with a "<path>:" line and never names the program's interpreter (/usr/libexec/ld.elf_so):
   // MEASURED 2026-12-21 as root on NetBSD 11.1 amd64 (t2d4), "ENOENT ... copyfile '.../baude:'". Linux's ldd lists it.
   const libs = new Set((ldd.stdout.match(/\/\S+/g) || []).filter((p) => !p.endsWith(':')));
   const { interp } = elf(fs.readFileSync(s.baude));

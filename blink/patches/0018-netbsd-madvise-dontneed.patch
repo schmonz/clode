@@ -335,6 +335,14 @@ index c67f8dc..96eb616 100644
 +  }
 +}
 +
++// patch 0018: a copy into or out of a page with no backing fails with this
++// errno: EFAULT on Linux, EINVAL on NetBSD amd64 (see DontNeedPrivateMug()).
++// NetBSD's read(2) and write(2) list no other EINVAL that applies to a pipe
++// with both ends open and a count of 1 (from the man pages, not measured)
++static bool IsNoBacking(int e) {
++  return e == EFAULT || e == EINVAL;
++}
++
 +// patch 0018: Linux's MADV_DONTNEED for a private file page that has its own
 +// host mmap() (a mug; private anonymous memory never is one). NetBSD's own
 +// MADV_DONTNEED keeps the bytes written to a private page. Its MADV_FREE drops
@@ -358,14 +366,6 @@ index c67f8dc..96eb616 100644
 +// mlock()ed one): the caller stops there, as Linux does. Not EAGAIN, which
 +// Linux never gives here, and which a retrying caller would spin on, since
 +// what failed (no free fd, say) need not pass.
-+// patch 0018: a copy into or out of a page with no backing fails with this
-+// errno: EFAULT on Linux, EINVAL on NetBSD amd64 (see below). NetBSD's
-+// read(2) and write(2) list no other EINVAL that applies to a pipe with
-+// both ends open and a count of 1 (from the man pages, not measured)
-+static bool IsNoBacking(int e) {
-+  return e == EFAULT || e == EINVAL;
-+}
-+
 +static int DontNeedPrivateMug(u64 pt, u8 *page, int fds[2]) {
 +  int e, sysprot;
 +  if (fds[0] == -1 && OpenDontNeedPipe(fds)) {

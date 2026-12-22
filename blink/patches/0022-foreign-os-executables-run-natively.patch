@@ -61,7 +61,8 @@ Evidence:
   79 tests, 74 pass, 0 fail, 5 skipped (as before: other-uid, chroot, NetBSD-only, the quarter-JIT pair).
 - The header-field cases (linux-x64 with 0001-0021 and 0001-0022, NetBSD 11.1 amd64 with 0001-0022, 2026-12-21):
   no crash; the note cases run ("netbsdnote ran", rc 0), the program-header cases rc 127 as above. On the arm64
-  hosts they are UNVERIFIED (added after the t2d2 relay); the arm64 relay ran every other 0022 test.
+  hosts they were UNVERIFIED after t2d2 (added after that relay); the arm64 relay ran every other 0022 test. Task 6
+  measured them with the amended (final) 0022: see its bullet below.
 - NetBSD 11.0_RC2 arm64 and Ubuntu 24 arm64 (2026-12-21, relayed, report-t2d2-NetBSD.txt, report-t2d2-Linux.txt):
   0001-0022 builds (NetBSD 0 warnings; Ubuntu the usual 2). Exec probe, -m and -m -j: /bin/echo, a #!/bin/sh script
   and node rc 0, logged "ELF is not AMD64" as before; netbsdnote-static and -multi logged "ELF is NetBSD executable",
@@ -88,7 +89,12 @@ Evidence:
   exempt it is emulated, OSABI 0 and 9. Blink's verdict on the real Cosmopolitan files is UNVERIFIED (not run).
   linux-x64 with this 0022: build applies 22, the usual 2 warnings; "patch 0022" tests 8 pass, 1 skipped (NetBSD x64
   only); blink-build (with the quarter-JIT build), baude-unpack, baude-guest, baude-soak: 83 tests, 80 pass, 0 fail,
-  3 skipped. NetBSD amd64 and the arm64 hosts with this version: UNVERIFIED (plan 2d Task 6 re-gates every host).
+  3 skipped.
+- Task 6 (plan 2d re-gate, 2026-12-21, the amended 0022, the version in this patch, within 0001-0023): the FreeBSD-noted,
+  Cosmopolitan (APE note) and both truncated-note tests pass on NetBSD 11 arm64 (report-t2d6-NetBSD.txt lines 79-83),
+  Ubuntu 24 arm64 (report-t2d6-Linux.txt lines 68-72) and NetBSD 11.1 amd64
+  (report-t2d6-nb-amd64.txt lines 92-93 and 95-96, the same tests). Earlier results above came from the first 0022 (t2d2 relay, the first header-field cases) or the
+  amended one (t2d3 and the review fix), as each bullet says.
 diff --git a/blink/loader.c b/blink/loader.c
 index 6a42f13..0c61b62 100644
 --- a/blink/loader.c

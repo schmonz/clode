@@ -3,6 +3,7 @@
 // libexec/machine-code-policy.cjs: the restated routing rule, the launcher floor, the baude pin.
 const test = require('node:test');
 const assert = require('node:assert');
+const { defineGuard, guardTests } = require('./guard.cjs');
 const { routeMachineCode, LAUNCHER_FLOOR, checkLauncherFloor, baudePin, baudeRefusal } = require('../libexec/machine-code-policy.cjs');
 
 const ALL = ['linux-x64', 'linux-x64-musl', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'win32-arm64'];
@@ -96,16 +97,28 @@ test('baudeRefusal (R13): the baude route is opt-in; the refusal says what is un
 
 // Plan 2d Task 6: the one-shot `claude -p` host list is the same in the refusal, `clode help` (cli-surface's
 // CLODE_FORCE_ROUTE doc) and man/clode.1, so the three cannot drift apart when a host gains its N=100 soak.
-test('the one-shot claude -p "reliable on" host list is the same in the refusal, the help and the man page', () => {
-  const hosts = 'Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64';
-  assert.ok(baudeRefusal({}).includes(`runs are reliable on ${hosts}, but`), 'refusal');
-  const { SURFACE } = require('../libexec/cli-surface.cjs');
-  const docs = JSON.stringify(SURFACE);
-  assert.ok(docs.includes(`\`claude -p\` is reliable on ${hosts};`), 'cli-surface CLODE_FORCE_ROUTE doc');
-  const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'man', 'clode.1'), 'utf8')
-    .replace(/\n/g, ' ');
-  assert.ok(man.includes(`runs are reliable on ${hosts} (100 of 100`), 'man/clode.1');
-});
+// A guard: read() resolves the three real surfaces, scan() is pure, control() is a man page that lags a host.
+const HOSTS = 'Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64';
+guardTests(defineGuard({
+  name: 'one-shot-claude-p-host-list-in-refusal-help-and-man',
+  read() {
+    const { SURFACE } = require('../libexec/cli-surface.cjs');
+    const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'man', 'clode.1'), 'utf8');
+    return { refusal: baudeRefusal({}), docs: JSON.stringify(SURFACE), man };
+  },
+  scan({ refusal, docs, man }) {
+    const findings = [];
+    if (!refusal.includes(`runs are reliable on ${HOSTS}, but`)) findings.push('refusal');
+    if (!docs.includes(`\`claude -p\` is reliable on ${HOSTS};`)) findings.push('cli-surface CLODE_FORCE_ROUTE doc');
+    if (!man.replace(/\n/g, ' ').includes(`runs are reliable on ${HOSTS} (100 of 100`)) findings.push('man/clode.1');
+    return { findings, examined: 3, note: 'the refusal, the CLODE_FORCE_ROUTE doc and man/clode.1' };
+  },
+  control() {
+    const stale = 'Linux x64, Linux arm64 and NetBSD 11 arm64';
+    return { refusal: `runs are reliable on ${stale}, but`, docs: `\`claude -p\` is reliable on ${stale};`,
+      man: `runs are reliable on ${stale} (100 of 100` };
+  },
+}), { test, assert });
 
 test('route: a Darwin major that does not read as a number is refused by name, not routed to compat', () => {
   for (const major of [NaN, undefined, 22.5]) {

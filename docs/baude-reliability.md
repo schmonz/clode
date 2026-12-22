@@ -9,7 +9,7 @@ The gate: at least 99 of 100 `claude -p hello` runs reach the expected result on
 signal, or no exit within 90 s fails the run. `test/baude-soak.online.test.cjs` is that gate (it ran on linux-x64,
 linux-arm64, NetBSD 11 arm64 and NetBSD 11 amd64). Its todo was removed after Task 4's final serial soak gave 100/100 (fix round 1).
 
-## Status after Task 4 (linux-x64, linux-arm64 and NetBSD 11 arm64)
+## Status after Task 4 (linux-x64, linux-arm64, NetBSD 11 arm64; NetBSD 11.1 amd64 added by plan 2d)
 
 The gate is met on linux-x64: the final serial soak with patches 0001-0010 gave 100/100 (see "Final soak"). It is also
 met on linux-arm64 with 0001-0012: 100/100 (see "linux-arm64"). On NetBSD 11 arm64 (plan 2b), 0001-0019 gave 100/100
@@ -808,7 +808,9 @@ on the host.
   executable". 0022 now leaves any ELF with the APE note to Blink's own checks, and it is
   emulated. Blink's verdict on the real Cosmopolitan files is UNVERIFIED.
 - Not measured: other FreeBSD or OpenBSD releases, DragonFly BSD, illumos/Solaris, and third-party programs
-  (UNVERIFIED). The amended 0022 on NetBSD amd64 and the arm64 hosts is also UNVERIFIED until Task 6 re-gates.
+  (UNVERIFIED). The amended 0022's FreeBSD-noted, Cosmopolitan and truncated-note tests passed in Task 6 on NetBSD 11 arm64
+  (report-t2d6-NetBSD.txt lines 79-83), Ubuntu 24 arm64 (report-t2d6-Linux.txt lines 68-72) and NetBSD 11.1 amd64
+  (report-t2d6-nb-amd64.txt lines 92-96).
 
 ## NetBSD 11.1 amd64: the Blink/baude test files (plan 2d Task 4, patches 0018 amended and 0023)
 
@@ -1215,10 +1217,13 @@ run):
   clode's node) would run emulated. A fix was possible (clode's wrapper, when itself running under Blink, could run
   the cached claude rather than the baude, giving one level as the raw wrapper does) but is not built, because no
   production host needs it. The refusal, the man page and `clode run --help` say this.
-- Not measured: x86-64 hosts that ARE production baude routes. FreeBSD and OpenBSD ELF are turned away by the check
-  above, so their host programs should run natively, as on arm64; NetBSD amd64 and other x86-64 hosts whose ELF the
+- Not measured: x86-64 hosts that ARE production baude routes. OpenBSD ELF is turned away by the check above, so
+  OpenBSD host programs should run natively, as on arm64 (Task 3 measured the refusal of a sample of OpenBSD 7.9 and
+  8.0 ELF, in the section "Other OSes' amd64 programs under a guest's exec"; that they then run natively is UNVERIFIED). Task 3 measured the opposite
+  for FreeBSD: its 150 static ET_EXEC programs (/rescue/* and others) passed that check and were emulated, so 0022 has a
+  FreeBSD row for them (same section); NetBSD amd64 and other x86-64 hosts whose ELF the
   check accepts would have Blink try to emulate the host's own programs as Linux ones, a bigger problem than
-  self-spawn. Both are code reading only: UNVERIFIED. (NetBSD amd64 since measured, with patch 0022 making its host
+  self-spawn. That part was code reading only, UNVERIFIED. (NetBSD amd64 since measured, with patch 0022 making its host
   programs run natively: see the next section.)
 
 ### Self-spawn through clode on NetBSD 11.1 amd64 (plan 2d Task 5)
