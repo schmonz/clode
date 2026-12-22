@@ -176,10 +176,13 @@ NetBSD's):
 - The blobulated clode could not start. node-shim's loader presents `process.argv` as `[exe,
   /quaude/clode-main.bundle.cjs, ARGS]`, and that entry is an archive member with no realpath, so its path became
   clode's first argument: `stage0.mjs bootstrap` failed its own smoke with "clode: unknown command
-  '/quaude/clode-main.bundle.cjs'" (NetBSD amd64, tree 0f2ad8cd). Every blobulated clode since f97265ce (clode as the
-  `claude` launcher) had it. `test/clode-native.test.cjs`, which blobulates one, skips without a tjs engine. With an
-  engine built from this tree in `baude-dev`, its bootstrap and acceptance-1 tests went 0/4 before and 4/4 after
-  (the whole file: 5 pass, 3 skipped for no provider); `report-t2d7-linux-x64.txt`.
+  '/quaude/clode-main.bundle.cjs'" (NetBSD amd64, tree 0f2ad8cd). Measured on NetBSD amd64 and on linux-x64, where
+  `test/clode-native.test.cjs` (with an engine built from this tree in `baude-dev`) went 0/4 before and 4/4 after
+  (the whole file: 5 pass, 3 skipped for no provider; `report-t2d7-linux-x64.txt`). General by its code path (no
+  platform branch), so every blobulated clode built from f97265ce (clode as the `claude` launcher) on has it; f97265ce
+  is on no remote-tracking branch and is not in the latest tag v0.20261125.1 (`git tag --contains` lists nothing),
+  so no release shipped it. That test file, the only one that blobulates a clode, skips without a from-tree tjs
+  engine, so the suite and CI still do not run it (BACKLOG).
 - Run through a `claude` symlink (what `clode install` makes), the shipped clode did not launch Claude Code:
   `claude --version` printed clode's version and `claude -p hi` "clode: unknown command '-p'". The shim's
   `process.argv0` is always `tjs`; the engine's raw `tjs.args[0]` holds `claude` (measured with a CLODE_PROBE
@@ -202,8 +205,11 @@ each followed by `clode run daemon status`; one `clode run -p hello`; one `claud
 | NetBSD 11.1 amd64 (VM t2d7, 4 vCPU) | 28456613 bytes, sha256 eedef2c2...e18ec4 | rc 0, 70 s | rc 0 in 17 s and 16 s, daemon up (19.5 s, 15.9 s) | rc 1 "Not logged in" in 29 s / 28 s | 20/20, min 24 median 24 max 28, mean 24.45 (100/100, 23/26/38, mean 26.29) |
 | NetBSD 11 arm64 (relay t2d7) | 28406261 bytes, sha256 ae571d45...1115ca | rc 0, 119 s | rc 0 in 9 s and 9 s, daemon up (7.9-9.1 s, plan 2b/2c) | rc 1 "Not logged in" in 12 s / 11 s | 20/20, min 9 median 9 max 11, mean 9.35 (100/100, 8/9/14, mean 9.04) |
 
-- arm64 (NetBSD 11.0_RC2, pkgsrc under /opt/pkg): nodejs 24.18.0 stays installed there, so the run kept it off PATH
-  (a PATH of links to /opt/pkg/bin without node; `command -v node` empty, no executable node in any PATH dir). Two
+- The node-absence proof is amd64's: node was deleted there. arm64 corroborates it only: nodejs 24.18.0 stays
+  installed at /opt/pkg/bin/node (NetBSD 11.0_RC2, pkgsrc under /opt/pkg), and the run kept it off PATH (a PATH of
+  links to /opt/pkg/bin without node; `command -v node` empty, no executable node in any PATH dir). A process there
+  could still reach it by absolute path: t2d7.sh does not unset CLODE_NODE or CLODE_NODES, and the update step's
+  processes were not sampled; the sampled chains (respawn's daemon, `-p`) hold no node. Two
   build differences: the resolver names that host `netbsd-evbarm`, finds no slice by that name (exit 3) and ran
   engine.source and engine.compile under node, where the leg passes CLODE_BOOTSTRAP_HOST_TARGET=netbsd-arm64 and uses
   the bootstrap engine; and the asset name says `netbsd11.0_RC2` because t2d7.sh names it from `uname -r` (a release
@@ -219,15 +225,17 @@ each followed by `clode run daemon status`; one `clode run -p hello`; one `claud
   `timeout` -> clode -> baude, as on amd64; no node.
 - `daemon status`: rc 0, `version: 2.1.353`, `launcher: <S>/clode`, `control.sock: reachable`; daemon.log as in
   Task 5 ("binary identity unresolvable ... upgrade polling disabled", "control socket bound").
-- Seconds: on amd64 the soak's median is 24 s against the dev path's 26 s (Task 6, N=100); its first run (28 s) is
-  the one that unpacks. On arm64, 9 s against 9 s. Different N and a different day: the shipped clode is not slower
+- Seconds: on amd64 the soak's median is 24 s against the dev path's 26 s (Task 6, N=100); its first run took 28 s
+  (whether because it unpacks is UNVERIFIED: no unpack timing, and on arm64 run 4 ties run 1). On arm64, 9 s against 9 s. Different N and a different day: the shipped clode is not slower
   on either host, and whether it is faster on amd64 is UNVERIFIED.
 - Afterwards: no process of the run left, none in state T, no core, no panic line; the run's two
   `/tmp/cc-daemon-1000/<hash>` dirs removed (the dir was absent before); baude-inputs, the baude, clode's per-version
   notes and the unpack caches removed; the VM deleted (`vmrun list`: container-tools only). The same on arm64,
   where `/tmp/cc-daemon-1000` keeps only its two older dirs, and ~/scratch-baude/t2d7 keeps the clode file, Blink and
   logs. Evidence: `report-t2d7-nb-amd64.txt`, `report-t2d7-nb-arm64.txt` (t2d7.sh v3, cksum 2664789271; amd64 ran
-  v1, which hardcoded /usr/pkg and differs otherwise only in cleanup).
+  v1, cksum 1292920142. v3 adds the pkgsrc-prefix detection (v1 hardcoded /usr/pkg, right on amd64), a node-absence
+  check of every PATH dir with an ABORT if node is reachable and a line saying whether node is installed at the
+  prefix (v1 checked `command -v node`, pkg_info and /usr/pkg/bin/node only), and cleanup changes.
 
 ## Final soak (Task 4)
 

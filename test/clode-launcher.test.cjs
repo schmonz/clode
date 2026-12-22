@@ -705,6 +705,28 @@ test('selfRunShape: a blobulated clode run as claude takes the name from the eng
     member), { self: exe, args: ['run'], invokedAs: 'clode' });
 });
 
+// THE PRODUCTION WIRING of the test above: with no proc injected, selfRunShape reads this process's own argv,
+// argv0 and execPath, and the engine's raw argv[0] from the global `tjs` the blobulated binary runs under. Here this
+// process is made to look like one (process.argv as the loader presents it, a global tjs whose args[0] is `claude`),
+// then restored. Breaking the default (tjsArgv0 answering undefined, or rawArgv0 dropped from the default proc) makes
+// invokedAs 'node' here, and shipped `claude -p hi` back into "unknown command '-p'".
+test('selfRunShape: by default, a blobulated clode takes its name from the global tjs.args[0]', () => {
+  const { selfRunShape } = require('../libexec/clode-main.cjs');
+  const member = '/quaude/clode-main.bundle.cjs';
+  const hadTjs = Object.prototype.hasOwnProperty.call(globalThis, 'tjs');
+  const oldTjs = globalThis.tjs;
+  const oldArgv = process.argv;
+  try {
+    globalThis.tjs = { args: ['claude', '-p', 'hi'] };
+    process.argv = [process.execPath, member, '-p', 'hi'];
+    assert.deepStrictEqual(selfRunShape(undefined, member),
+      { self: process.execPath, args: ['-p', 'hi'], invokedAs: 'claude' });
+  } finally {
+    process.argv = oldArgv;
+    if (hadTjs) globalThis.tjs = oldTjs; else delete globalThis.tjs;
+  }
+});
+
 // launch() itself, in-process, with everything that acts injected: the route (recording what env it was given), the
 // spawn, the prune.
 function launchCtx(home, route, events, extra = {}) {
