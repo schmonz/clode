@@ -17,9 +17,18 @@ PIN=${BLINK_PIN:-$HERE/blink/PIN}
 
 die() { echo "build-blink: $*" >&2; exit 1; }
 
+# The same hasher order scripts/bootstrap-engine.sh uses. Output formats differ (sha256sum "HEX  FILE"; OpenBSD
+# `sha256 -q` bare HEX; NetBSD/OpenBSD `sha256`/`cksum -a sha256` "SHA256 (FILE) = HEX"; openssl "SHA2-256(FILE)= HEX"),
+# so take the first 64-hex-digit word of whatever the tool prints.
+hex64() { awk '{ for (i = 1; i <= NF; i++) if (length($i) == 64 && $i !~ /[^0-9a-f]/) { print $i; exit } }'; }
 sha256_of() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
-  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+  for h in 'sha256sum' 'shasum -a 256' 'sha256 -q' 'openssl dgst -sha256' 'cksum -a sha256' 'digest -a sha256'; do
+    command -v "${h%% *}" >/dev/null 2>&1 || continue
+    # shellcheck disable=SC2086
+    out=$($h "$1" 2>/dev/null </dev/null | hex64) || out=
+    if [ -n "$out" ]; then printf '%s\n' "$out"; return 0; fi
+  done
+  die "no sha256 tool on PATH (tried sha256sum, shasum, sha256, openssl, cksum -a sha256, digest)"
 }
 
 LOADER_SHA=$(awk '$1=="musl-loader-file"{print $3}' "$PIN")

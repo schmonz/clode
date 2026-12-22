@@ -311,3 +311,58 @@ test('the real PIN: every fallback musl-loader source yields the pinned loader',
     } finally { fs.rmSync(d, { recursive: true, force: true }); }
   }
 });
+
+// A host whose base has no sha256sum and no shasum (OpenBSD, NetBSD): PATH holds only the tools the script needs, the
+// fake curl, and ONE stub hasher in that platform's output format (a node script, so the digest is real). MEASURED
+// OpenBSD 7.x (plan 2e task 1): `shasum: not found`; base has `sha256`. OpenBSD `sha256 -q F` prints the bare digest,
+// `sha256 F` prints `SHA256 (F) = <digest>`; NetBSD has `cksum -a sha256 F` -> `SHA256 (F) = <digest>`.
+function restrictedPath(s, name, quiet) {
+  const tools = path.join(s.d, 'tools');
+  fs.mkdirSync(tools);
+  for (const t of ['awk', 'cut', 'mktemp', 'tar', 'gzip', 'rm', 'mkdir', 'cp', 'dirname', 'cat', 'sed', 'tr', 'head', 'grep']) {
+    const r = spawnSync('/bin/sh', ['-c', `command -v ${t}`], { encoding: 'utf8' });
+    const p = r.stdout.trim();
+    if (p.startsWith('/')) fs.symlinkSync(p, path.join(tools, t));
+  }
+  fs.symlinkSync(path.join(s.bin, 'curl'), path.join(tools, 'curl'));
+  const stub = [
+    `#!${process.execPath}`,
+    "const fs = require('fs'), c = require('crypto');",
+    'const a = process.argv.slice(2);',
+    quiet
+      ? "const q = a.includes('-q'); const f = a.filter((x) => !x.startsWith('-')).pop();"
+      : "if (a[0] !== '-a' || a[1] !== 'sha256') { console.error('cksum: bad args'); process.exit(1); } const q = false; const f = a[2];",
+    "const h = c.createHash('sha256').update(fs.readFileSync(f)).digest('hex');",
+    'console.log(q ? h : `SHA256 (${f}) = ${h}`);', '',
+  ].join('\n');
+  fs.writeFileSync(path.join(tools, name), stub, { mode: 0o755 });
+  return tools;
+}
+
+for (const [label, name, quiet] of [['OpenBSD (sha256 -q)', 'sha256', true], ['NetBSD (cksum -a sha256)', 'cksum', false]]) {
+  test(`the musl loader hash works with only ${label} on PATH`, { skip: NO_POSIX }, (t) => {
+    const s = scene(t);
+    const a = s.tgz('a.tar.gz', './lib/ld-musl-x86_64.so.1');
+    s.pin([
+      `musl-loader alpine a ${a} https://example.invalid/a/a.tar.gz ./lib/ld-musl-x86_64.so.1`,
+      `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+    ]);
+    s.env.PATH = restrictedPath(s, name, quiet);
+    const r = fetchLoader(s);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(fs.readFileSync(r.dest), s.loader);
+  });
+}
+
+test('the musl loader fetch with no sha256 tool at all says so, rather than comparing an empty digest', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const a = s.tgz('a.tar.gz', './lib/ld-musl-x86_64.so.1');
+  s.pin([
+    `musl-loader alpine a ${a} https://example.invalid/a/a.tar.gz ./lib/ld-musl-x86_64.so.1`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  s.env.PATH = restrictedPath(s, 'unrelated', true);
+  const r = fetchLoader(s);
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /no sha256 tool/);
+});
