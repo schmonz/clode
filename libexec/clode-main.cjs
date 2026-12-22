@@ -376,15 +376,30 @@ function formatError(e) {
 //     review). SELF is this module; the name is argv[1] (a `claude` symlink to the bundle).
 //   As a single binary, SELF is process.execPath and the name is argv0. Its ARGS start at
 //     argv[1] (argv = [clode, 'run', ...]), or at argv[2] when the runtime repeats the
-//     executable in argv[1]. Which runtime does which is UNVERIFIED (no single-binary clode
-//     exists yet), so both are read.
+//     executable in argv[1]. Which runtime does which is UNVERIFIED, so both are read.
+//   The BLOBULATED clode (the shipped one, on the tjs engine): node-shim/loader.cjs presents
+//     argv = [clode, <entry>, ARGS] as node would, where <entry> is the entry's path inside the
+//     archive (/quaude/clode-main.bundle.cjs), the same string as this module's __filename. No
+//     realpath resolves it (it is not a file), so it is matched as a string: SELF is
+//     process.execPath, ARGS start at argv[2]. MEASURED 2026-12-22 (plan 2d Task 7, NetBSD
+//     11.1 amd64): without this the archive path was clode's first argument, and the builder's
+//     own --version smoke failed with "clode: unknown command '/quaude/clode-main.bundle.cjs'".
+//     Its name is the engine's raw argv[0] (tjs.args[0], proc.rawArgv0), not argv0: the shim's
+//     process.argv0 is always 'tjs' (MEASURED the same day: through a `claude` symlink,
+//     tjs.args[0] "claude" and process.argv0 "tjs"; `claude -p hi` said "clode: unknown command
+//     '-p'" until this read the raw name).
 // Whether SELF is usable as the wrapper (an executable regular file) is clode-launcher.cjs's
 // check, made where it is needed. proc is injectable (tests).
-function selfRunShape(proc = { argv: process.argv, argv0: process.argv0, execPath: process.execPath }, entry = __filename) {
+const tjsArgv0 = () => (typeof tjs !== 'undefined' && tjs && Array.isArray(tjs.args) ? tjs.args[0] : undefined);
+function selfRunShape(proc = { argv: process.argv, argv0: process.argv0, rawArgv0: tjsArgv0(), execPath: process.execPath },
+  entry = __filename) {
   const real = (p) => { try { return fs.realpathSync(p); } catch { return null; } };
   const second = proc.argv[1] ? real(proc.argv[1]) : null;
   if (second && second === real(entry)) {
     return { self: second, args: proc.argv.slice(2), invokedAs: isClaudeName(proc.argv0) ? proc.argv0 : proc.argv[1] };
+  }
+  if (!second && proc.argv[1] === entry) {
+    return { self: proc.execPath, args: proc.argv.slice(2), invokedAs: proc.rawArgv0 || proc.argv0 };
   }
   const repeated = second && second === real(proc.execPath);
   return { self: proc.execPath, args: proc.argv.slice(repeated ? 2 : 1), invokedAs: proc.argv0 };

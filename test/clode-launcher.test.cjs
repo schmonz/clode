@@ -671,6 +671,40 @@ test('selfRunShape: SELF and the arguments, under an interpreter and as a single
     { self: exe, args: ['--version'], invokedAs: 'claude' });
 });
 
+// THE BLOBULATED clode (the shipped one): node-shim/loader.cjs presents process.argv as node would,
+// [exe, <the entry member's archive path>, ARGS], and the entry's __filename is that same archive path, which is no
+// file, so no realpath resolves it. MEASURED 2026-12-22 (plan 2d Task 7, NetBSD 11.1 amd64, clode blobulated from
+// 0f2ad8cd by `stage0.mjs bootstrap`): the builder's own --version smoke failed, "clode: unknown command
+// '/quaude/clode-main.bundle.cjs'": the archive path was taken for clode's first argument.
+test('selfRunShape: a blobulated clode, whose entry is an archive member, not a file', () => {
+  const { selfRunShape } = require('../libexec/clode-main.cjs');
+  const exe = fs.realpathSync(ENTRY);
+  const member = '/quaude/clode-main.bundle.cjs';
+  assert.deepStrictEqual(selfRunShape({ argv: [exe, member, '--version'], argv0: 'tjs', execPath: exe }, member),
+    { self: exe, args: ['--version'], invokedAs: 'tjs' });
+  assert.deepStrictEqual(selfRunShape({ argv: [exe, member, 'run', '-p', 'hi'], argv0: 'tjs', execPath: exe }, member),
+    { self: exe, args: ['run', '-p', 'hi'], invokedAs: 'tjs' });
+  assert.deepStrictEqual(selfRunShape({ argv: [exe, member], argv0: 'tjs', execPath: exe }, member),
+    { self: exe, args: [], invokedAs: 'tjs' });
+});
+
+// The NAME it was run under, in the blobulated clode: the shim's process.argv0 is always 'tjs', so the name comes from
+// the engine's raw argv[0] (tjs.args[0]). MEASURED 2026-12-22 (same VM and clode, CLODE_PROBE printing them): run
+// through a `claude` symlink, tjs.args = ["claude","--version"] and ["./claude","--version"], process.argv0 "tjs";
+// and `./claude --version` printed "clode 0.20261125.1", `claude -p hi` "clode: unknown command '-p'", where clode
+// should have launched Claude Code.
+test('selfRunShape: a blobulated clode run as claude takes the name from the engine\'s raw argv[0]', () => {
+  const { selfRunShape } = require('../libexec/clode-main.cjs');
+  const exe = fs.realpathSync(ENTRY);
+  const member = '/quaude/clode-main.bundle.cjs';
+  for (const raw of ['claude', './claude', '/home/u/.local/bin/claude']) {
+    assert.deepStrictEqual(selfRunShape({ argv: [exe, member, '-p', 'hi'], argv0: 'tjs', rawArgv0: raw, execPath: exe },
+      member), { self: exe, args: ['-p', 'hi'], invokedAs: raw });
+  }
+  assert.deepStrictEqual(selfRunShape({ argv: [exe, member, 'run'], argv0: 'tjs', rawArgv0: 'clode', execPath: exe },
+    member), { self: exe, args: ['run'], invokedAs: 'clode' });
+});
+
 // launch() itself, in-process, with everything that acts injected: the route (recording what env it was given), the
 // spawn, the prune.
 function launchCtx(home, route, events, extra = {}) {
