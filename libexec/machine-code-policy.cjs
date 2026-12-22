@@ -68,7 +68,8 @@ function baudeRoute(available, log, why) {
 
 // THE BAUDE ROUTE IS OPT-IN (ruling R13). Plan 2a's gate is met, so the reason is no longer "it crashes":
 //   - MEASURED: 100 of 100 `claude -p hello` runs reach the expected result on linux-x64 (patches 0001-0010, 2026-12-20),
-//     on linux-arm64 (0001-0012) and on NetBSD 11 arm64 (0001-0019). That is a one-shot print run, not real work, and
+//     on linux-arm64 (0001-0012), on NetBSD 11 arm64 (0001-0019) and on NetBSD 11 amd64 (0001-0023, plan 2d Task 6;
+//     the re-gate with 0001-0023 gave 100 of 100 on all four hosts). That is a one-shot print run, not real work, and
 //     it is not measured on any other host. Lifting this refusal is plan 3's call, per host.
 //   - Claude's self-spawn (`claude daemon`, respawn) through the process wrapper is measured only as far as an idle
 //     daemon starting. A raw wrapper gets ENOEXEC on arm64 (measured: Linux and NetBSD) and on NetBSD 11 amd64
@@ -88,9 +89,10 @@ function baudeRoute(available, log, why) {
 function baudeRefusal(env = process.env) {
   if (env.CLODE_FORCE_ROUTE === 'baude') return null;
   return 'clode: this machine runs Claude Code under baude (Blink), which is not validated for real work yet: '
-    + 'one-shot `claude -p` runs are reliable on Linux x64, Linux arm64 and NetBSD 11 arm64, but Claude\'s self-spawn '
-    + '(its background daemon, respawn) through clode is measured only as far as an idle daemon starting on Linux arm64, '
-    + 'NetBSD 11 arm64 and NetBSD 11 amd64, and other hosts are not done. To run it anyway, set CLODE_FORCE_ROUTE=baude';
+    + 'one-shot `claude -p` runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64, but '
+    + 'Claude\'s self-spawn (its background daemon, respawn) through clode is measured only as far as an idle daemon '
+    + 'starting on Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64, and other hosts are not done. To run it anyway, set '
+    + 'CLODE_FORCE_ROUTE=baude';
 }
 
 // null when `version` is supported, else the refusal message (which names the floor).

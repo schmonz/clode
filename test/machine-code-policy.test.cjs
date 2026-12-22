@@ -86,12 +86,25 @@ test('baudeRefusal (R13): the baude route is opt-in; the refusal says what is un
   // Plan 2c Task 8 and plan 2d Task 5: an idle daemon through clode's wrapper is measured on both arm64 hosts and on
   // NetBSD 11 amd64, nothing more.
   assert.match(msg, /Claude's self-spawn \(its background daemon, respawn\) through clode is measured only as far as an idle daemon starting on Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64/);
-  assert.match(msg, /runs are reliable on Linux x64, Linux arm64 and NetBSD 11 arm64, but/,
-    'it names the hosts the gate was measured on, and no more: NetBSD 11 amd64 has no N=100 soak behind it yet');
+  assert.match(msg, /runs are reliable on Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64, but/,
+    'it names the hosts the gate was measured on, and no more: plan 2d Task 6 gave NetBSD 11 amd64 its N=100 soak');
   assert.match(msg, /To run it anyway, set CLODE_FORCE_ROUTE=baude$/);
   assert.strictEqual(baudeRefusal({ CLODE_FORCE_ROUTE: 'baude' }), null);
   // The verdict stays pure: a host upstream does not build for still routes to baude; the launcher does the gating.
   assert.strictEqual(routeMachineCode('freebsd', 'x64', ALL, { env: {} }).route, 'baude');
+});
+
+// Plan 2d Task 6: the one-shot `claude -p` host list is the same in the refusal, `clode help` (cli-surface's
+// CLODE_FORCE_ROUTE doc) and man/clode.1, so the three cannot drift apart when a host gains its N=100 soak.
+test('the one-shot claude -p "reliable on" host list is the same in the refusal, the help and the man page', () => {
+  const hosts = 'Linux x64, Linux arm64, NetBSD 11 arm64 and NetBSD 11 amd64';
+  assert.ok(baudeRefusal({}).includes(`runs are reliable on ${hosts}, but`), 'refusal');
+  const { SURFACE } = require('../libexec/cli-surface.cjs');
+  const docs = JSON.stringify(SURFACE);
+  assert.ok(docs.includes(`\`claude -p\` is reliable on ${hosts};`), 'cli-surface CLODE_FORCE_ROUTE doc');
+  const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'man', 'clode.1'), 'utf8')
+    .replace(/\n/g, ' ');
+  assert.ok(man.includes(`runs are reliable on ${hosts} (100 of 100`), 'man/clode.1');
 });
 
 test('route: a Darwin major that does not read as a number is refused by name, not routed to compat', () => {
