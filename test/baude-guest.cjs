@@ -1,9 +1,9 @@
 'use strict';
 // baude-guest.cjs — what the Blink and baude tests share about the host: which hosts they run on, and how they build
 // their x86-64 guest fixtures. The guests are x86-64 programs that run under Blink. Blink itself is built for the
-// host (so the tests run on linux-x64, linux-arm64, netbsd-x64 and netbsd-arm64 alike, and skip anywhere else); the guests are
+// host (so the tests run on linux-x64, linux-arm64, netbsd-x64, netbsd-arm64 and openbsd-x64 alike, and skip anywhere else); the guests are
 // not host programs, so a host that is not linux-x64 needs an x86-64 cross compiler, or else guests prebuilt on a Linux
-// host (BAUDE_GUESTS, made by test/build-guests.cjs; NetBSD has no such compiler).
+// host (BAUDE_GUESTS, made by test/build-guests.cjs; NetBSD and OpenBSD have no such compiler).
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -11,15 +11,16 @@ const { spawnSync } = require('node:child_process');
 const CROSS_CC = 'x86_64-linux-gnu-gcc';
 const CROSS_PACKAGES = 'gcc-x86-64-linux-gnu and libc6-dev-amd64-cross (Ubuntu/Debian; -static needs the latter)';
 
-// Why the Blink/baude tests cannot run on this host, or null: they run on Linux, x64 or arm64, and on NetBSD, x64 or arm64.
+// Why the Blink/baude tests cannot run on this host, or null: they run on Linux, x64 or arm64, on NetBSD, x64 or arm64, and on OpenBSD x64.
 function hostWhy(platform = process.platform, arch = process.arch) {
   const ok = (platform === 'linux' && (arch === 'x64' || arch === 'arm64'))
-    || (platform === 'netbsd' && (arch === 'x64' || arch === 'arm64'));
-  return ok ? null : `needs a Linux x64 or arm64 host, or NetBSD x64 or arm64 (this is ${platform}-${arch})`;
+    || (platform === 'netbsd' && (arch === 'x64' || arch === 'arm64'))
+    || (platform === 'openbsd' && arch === 'x64');
+  return ok ? null : `needs a Linux x64 or arm64 host, or NetBSD x64 or arm64, or OpenBSD x64 (this is ${platform}-${arch})`;
 }
 
 // The C compiler that makes x86-64 guests: the host's cc on a linux-x64 host, the x86-64 cross compiler anywhere else.
-// NetBSD x64's cc makes NetBSD binaries, not x86-64 Linux guests, so there the guests come from BAUDE_GUESTS.
+// NetBSD and OpenBSD x64's cc makes NetBSD and OpenBSD binaries, not x86-64 Linux guests, so there the guests come from BAUDE_GUESTS.
 function guestCc(arch = process.arch, platform = process.platform) {
   return arch === 'x64' && platform === 'linux' ? 'cc' : CROSS_CC;
 }

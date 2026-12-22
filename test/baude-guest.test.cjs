@@ -9,11 +9,11 @@ const path = require('node:path');
 const { hostWhy, guestCc, compileGuest, renameLineRe, CROSS_CC } = require('./baude-guest.cjs');
 const { FIXTURES } = require('./baude-fixtures.cjs');
 
-test('the gate admits linux x64 and arm64 and netbsd x64 and arm64, and nothing else', () => {
+test('the gate admits linux x64 and arm64, netbsd x64 and arm64, and openbsd x64, and nothing else', () => {
   assert.strictEqual(hostWhy('linux', 'x64'), null);
   assert.strictEqual(hostWhy('linux', 'arm64'), null);
   for (const [p, a] of [['darwin', 'x64'], ['darwin', 'arm64'], ['win32', 'x64'], ['linux', 'ia32'], ['linux', 'ppc64']]) {
-    assert.match(hostWhy(p, a), new RegExp(`needs a Linux x64 or arm64 host, or NetBSD x64 or arm64 \\(this is ${p}-${a}\\)`));
+    assert.match(hostWhy(p, a), new RegExp(`needs a Linux x64 or arm64 host, or NetBSD x64 or arm64, or OpenBSD x64 \\(this is ${p}-${a}\\)`));
   }
 });
 
@@ -62,6 +62,26 @@ test('every fixture names a source that exists', () => {
     assert.ok(fs.existsSync(path.join(__dirname, 'fixtures', 'blink', f.src)), `${name}: ${f.src}`);
     assert.match(name, /^[a-z0-9-]+$/);
   }
+});
+
+test('hostWhy admits openbsd-x64 and no other OpenBSD arch', () => {
+  assert.strictEqual(hostWhy('openbsd', 'x64'), null);
+  assert.match(hostWhy('openbsd', 'arm64'), /this is openbsd-arm64/);
+});
+
+test('guestCc on openbsd-x64 is not cc', () => {
+  assert.strictEqual(guestCc('x64', 'openbsd'), CROSS_CC);
+  assert.notStrictEqual(guestCc('x64', 'openbsd'), 'cc');
+});
+
+test('compileGuest on openbsd-x64 uses BAUDE_GUESTS, not cc, and a missing static libc fails', () => {
+  const seen = [];
+  assert.throws(() => compileGuest(['-o', 'x'], { arch: 'x64', platform: 'openbsd', env: {},
+    spawn: (c) => { seen.push(c); return ENOENT(); } }), /on a openbsd-x64 host they need[\s\S]*BAUDE_GUESTS is not set/);
+  assert.deepStrictEqual(seen, [CROSS_CC]);
+  let e;
+  try { compileGuest([], { arch: 'x64', platform: 'openbsd', spawn: () => ({ status: 1, stderr: 'cannot find -lc' }) }); } catch (x) { e = x; }
+  assert.strictEqual(e.staticLibcMissing, false);
 });
 
 test('guestCc on netbsd-x64 is not cc', () => {

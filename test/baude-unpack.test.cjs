@@ -9,7 +9,7 @@
 // linked as upstream's is: dynamic, PT_INTERP /lib/ld-musl-x86_64.so.1, NEEDED libc.musl-x86_64.so.1 (linked against
 // the real musl loader, whose SONAME that is). The NEEDED matters: it is what makes musl's loader read its own name
 // at PT_INTERP's p_vaddr (see interp-points-at-cache).
-// Gating is blink-build.test.cjs's: Linux x64 or arm64, or NetBSD x64 or arm64 (guests are x86-64; off x64 they are built with
+// Gating is blink-build.test.cjs's: Linux x64 or arm64, or NetBSD x64 or arm64, or OpenBSD x64 (guests are x86-64; off x64 they are built with
 // the cross compiler of test/baude-guest.cjs, or taken prebuilt from BAUDE_GUESTS); online (it builds Blink) unless
 // BLINK_BUILT names an already-built OUTDIR. Every run gets its own XDG_CACHE_HOME in a temp dir, so the real ~/.cache
 // is never touched.
