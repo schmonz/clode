@@ -12,8 +12,8 @@
 // while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), leave a foreign OS's
 // programs (a NetBSD or FreeBSD ABI note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), give
 // the guest eventfd2 with Linux's semantics on a host without eventfd() (patch 0024), put the JIT's memory where its
-// code reaches Blink's and say so when it cannot (patch 0025), and its build log must show what patch 0001 lets
-// through. The tests of a quarter-size JIT build a second Blink, or take
+// code reaches Blink's and say so when it cannot (patch 0025), link Blink's code readable for the JIT to copy
+// (patch 0026), and its build log must show what patch 0001 lets through. The tests of a quarter-size JIT build a second Blink, or take
 // BLINK_BUILT_QUARTER (see setupQuarter); the test of a 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT.
 // Runs on Linux x64 and arm64 and NetBSD x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
 // with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
@@ -920,6 +920,38 @@ test('the JIT is built in: -h offers -j, and configure set the JIT\'s compiler f
   const log = path.join(c.out, 'make.log');
   assert.ok(fs.existsSync(log), `${log} is missing: BLINK_BUILT names a build older than make.log`);
   assert.match(fs.readFileSync(log, 'utf8'), / -fno-align-functions /, 'configure did not set JIT_POSSIBLE');
+});
+
+// Patch 0026: Blink's JIT copies micro-op function bodies out of Blink's own code (uop.c, CallMicroOp), so that code
+// must be readable. OpenBSD 8.0's cc links amd64 code execute-only by default (a PT_LOAD with PF_X and no PF_R), and a
+// data read of a code page that has not run yet is then a SIGSEGV, even on a CPU without PKU. MEASURED 2026-12-22,
+// OpenBSD 8.0 amd64 (plan 2e Task 4b, xo.c): default link, 2 of 17 code pages read and 15 faulted; with
+// -Wl,--no-execute-only 17 read. Blink 0001-0025 there died at a guest's first JIT'd path, "terminating due to SIGSEGV
+// (rip=0x401000 code=2 faultaddr=<in its own code>)". Every executable segment must be readable, on every host.
+function elfLoadFlags(file) {
+  const b = fs.readFileSync(file);
+  assert.strictEqual(b.toString('latin1', 0, 4), '\x7fELF', `${file} is not ELF`);
+  assert.strictEqual(b[4], 2, `${file} is not ELF64`);
+  assert.strictEqual(b[5], 1, `${file} is not little-endian`);
+  const phoff = Number(b.readBigUInt64LE(0x20));
+  const phentsize = b.readUInt16LE(0x36);
+  const phnum = b.readUInt16LE(0x38);
+  const loads = [];
+  for (let i = 0; i < phnum; i++) {
+    const o = phoff + i * phentsize;
+    if (b.readUInt32LE(o) === 1) loads.push(b.readUInt32LE(o + 4));  // PT_LOAD: p_flags
+  }
+  return loads;
+}
+
+test('Blink\'s own code is readable, which its JIT needs to copy micro-ops (patch 0026)', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const loads = elfLoadFlags(path.join(c.out, 'blink'));
+  const exec = loads.filter((f) => f & 1);
+  assert.ok(exec.length > 0, `no executable PT_LOAD: ${loads}`);
+  for (const f of exec) assert.ok(f & 4, `an executable PT_LOAD is not readable (p_flags ${f}): execute-only code`);
 });
 
 // The JIT's own counters (blink -Z, on stderr): `jit_hooks_installed` counts paths that went live, and

@@ -1,0 +1,57 @@
+blink patch 0026: Blink is linked with readable code where the linker would make it execute-only, since its JIT
+copies micro-op function bodies out of it
+
+Bug: Blink's JIT copies small micro-op functions out of its own code into JIT memory (uop.c CallMicroOp(),
+GetMicroOpLength(), under TRIVIALLY_RELOCATABLE): it reads its own code as data. OpenBSD 8.0's cc links amd64
+programs execute-only by default (the code PT_LOAD has PF_X and no PF_R), and a data read of a code page that has not
+run yet is then a SIGSEGV, even on a CPU without PKU (the Xeon E5-1650 v2 under this VM). Before patch 0025 the JIT
+was off on OpenBSD, so nothing read the code; with 0025 every guest died at its first JIT'd path:
+"terminating due to SIGSEGV (rip=0x401000 code=2 faultaddr=<an address in Blink's own code>)", ktrace "PSIG SIGSEGV
+... code=SEGV_ACCERR ... trapno=6".
+
+Fix: configure (where the JIT is possible and not disabled) probes `-Wl,--no-execute-only` and, if a program links
+and runs with it, adds it to LDFLAGS. OpenBSD's ld.lld knows the flag ("Mark executable sections readable"); GNU ld
+(Linux, NetBSD) does not, so the probe fails there and nothing changes: the link line is the same before and after.
+General by probe, no #ifdef: it applies wherever the linker understands the flag.
+Security note: this leaves OpenBSD's execute-only protection off for Blink's own code (its own binary only; the
+system, libc and other programs keep it). The user changes nothing (no sysctl, mount or login class). The other
+way, not copying micro-ops when the code cannot be read, keeps the JIT but every copied micro-op becomes a call,
+UNVERIFIED how much slower; not built.
+
+Repro (OpenBSD 8.0 amd64): with 0001-0025, `blink -m minsd-static plain` exits 139 as above.
+test/blink-build.test.cjs "Blink's own code is readable, which its JIT needs to copy micro-ops (patch 0026)" reads the
+built blink's program headers: every PF_X PT_LOAD must have PF_R. Also "the JIT ran" and "bench" (patch 0025's).
+
+Evidence (plan 2e Task 4b, 2026-12-22, report-t2e4b-*.txt in the baude-arm64-drop/openbsd dir; xo.c reads one byte
+of every page of its own code, 64 KB of it never run):
+- OpenBSD 8.0 amd64: xo.c by default 2 pages read, 15 faulted; with -Wl,--no-execute-only 17 read, 0 faulted. Blink
+  0001-0025 code PT_LOAD "E" (no R), minsd under -m rc 139 3/3; 0001-0026 "R E", make.log has --no-execute-only, minsd
+  rc 0 3/3, and the JIT tests pass (the test above fails with 0001-0024 and 0001-0025, passes with 0001-0026).
+- NetBSD 11.1 amd64 and linux-x64: xo.c reads all 17 pages by default; `cc -Wl,--no-execute-only` does not link;
+  make.log has no --no-execute-only and the link line of 0001-0026 is the one of 0001-0024; the test passes before
+  and after.
+
+diff --git a/configure b/configure
+index 0e9b612..40c3ac8 100755
+--- a/configure
++++ b/configure
+@@ -564,6 +564,19 @@ if [ -n "${JIT_POSSIBLE}" ] && [ -z "${DISABLE_JIT}" ]; then
+   fi
+ fi
+ 
++# blink's jit copies micro-op function bodies out of blink's own code, so
++# that code must be readable. some linkers make code execute-only unless
++# told otherwise (openbsd's ld.lld on amd64), and then the first copy out
++# of a page that hasn't run yet is a SIGSEGV. ask for readable code where
++# the linker knows how; other linkers don't know the flag and the probe
++# fails, which changes nothing there.
++if [ -n "${JIT_POSSIBLE}" ] && [ -z "${DISABLE_JIT}" ]; then
++  EXTRA_LDFLAGS=-Wl,--no-execute-only
++  if config noop "checking for -Wl,--no-execute-only... "; then
++    LDFLAGS="-Wl,--no-execute-only ${LDFLAGS}"
++  fi
++fi
++
+ # blink's jit can't extract and relocate micro-op function bodies if the
+ # compiler inserts things like static memory references into them.
+ EXTRA_CFLAGS=-fno-stack-protector
