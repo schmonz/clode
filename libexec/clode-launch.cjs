@@ -201,15 +201,30 @@ function updateModeFor(route) {
 // read at all: the caller must not then guess.
 //   Linux: /proc/*/exe, the kernel's own answer. A single process we cannot read (EACCES, or gone by the time we look:
 //     ENOENT) is skipped.
-//   Elsewhere (macOS, the BSDs: no /proc, or not Linux's): `ps -axww -o pid=,command=`, and a path runs when a
-//     command line is that path, alone or followed by a space. Launches spawn versions and baudes by absolute path,
-//     so that path is their argv[0]. Weaker than /proc: a process that rewrites its own argv (a process title) is not
-//     seen, and a deleted baude's payload cannot be read back (payloads is empty). The format, MEASURED 2026-12-19 on
-//     Darwin 13 and on Ubuntu 24.04 procps: one process per line, the pid right-aligned, a space, the full command
-//     line (`    1 /sbin/launchd`, `    1 sleep infinity`). On the BSDs UNVERIFIED (baude does not run there yet; Blink
-//     patch 0005 has no way to open its own executable on them until plan 2). ps failing is a failed scan.
-function runningProcs(platform = process.platform, { ps = runPs } = {}) {
-  return platform === 'linux' ? procScan() : psScan(ps());
+//   Elsewhere (macOS, the BSDs: no /proc, or not Linux's): `ps -axww -o pid= -o command=`, and a path runs when a
+//     command line is that path, alone or followed by a space. clode spawns versions and baudes by absolute path, so
+//     that path is their argv[0]; and a guest's execve of a Linux program under Blink loads it in the same process
+//     (Blink's ExecveBlink and blink.c Exec; read, not measured), so the command line stays the baude's. The format,
+//     MEASURED 2026-12-19 on Darwin 13 and Ubuntu 24.04 procps, 2026-12-22 on OpenBSD 8.0 and NetBSD 11.1: one
+//     process per line, the pid right-aligned, a space, the full command line (`    1 /sbin/launchd`). Two -o
+//     options, not `-o pid=,command=`: NetBSD 11.1 reads that as one column, pid, headed ",command=", and printed no
+//     command lines at all (measured, plan 2e Task 5), so every scan there failed. ps failing is a failed scan.
+//     Weaker than /proc: a process that rewrites its own argv (a process title) is not seen, a deleted baude's
+//     payload cannot be read back (payloads is empty), and a baude started by a bare name on PATH, by ./relative path
+//     or through a symlink, all of which Blink patch 0005 runs without /proc, has a command line that is not its path.
+//   OpenBSD, also: plain `fstat`'s `text` rows, the inode of the file each process runs whatever its argv[0]; a path
+//     runs when its inode is one of them. An inode number from another filesystem can match too, which only keeps a
+//     file. fstat failing is a failed scan. MEASURED 2026-12-22 (plan 2e Task 5, report-t2e5-ob-amd64.txt) on OpenBSD
+//     8.0 amd64: a baude clode launched (`clode run -p hello`, and its wrapper mode for the daemon) or one run by
+//     absolute path is seen by ps; one run by bare name, ./relative path or a symlink is not, and plain `fstat` lists
+//     its text row (`fstat -u USER` lists no text rows there). Not on the other BSDs: on NetBSD 11.1 amd64 `fstat`
+//     lists no text rows, and node v26.12.1 there aborts (SIGABRT, core) spawning fstat with its output on a pipe
+//     (measured); FreeBSD's fstat is UNVERIFIED. So there, and on macOS, a by-hand relative launch is still not seen.
+function runningProcs(platform = process.platform, { ps = runPs, fstat = runFstat } = {}) {
+  if (platform === 'linux') return procScan();
+  const listed = psScan(ps());
+  const texts = platform === 'openbsd' ? fstatTexts(fstat()) : new Set();
+  return { runs: (p) => listed.runs(p) || (texts.size > 0 && texts.has(inodeOf(p))), payloads: listed.payloads };
 }
 
 function procScan() {
@@ -232,12 +247,33 @@ function procScan() {
 }
 
 function runPs() {
-  const r = require('node:child_process').spawnSync('ps', ['-axww', '-o', 'pid=,command='],
+  const r = require('node:child_process').spawnSync('ps', ['-axww', '-o', 'pid=', '-o', 'command='],
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new Error(`ps -axww failed: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`ps -axww exited ${r.status}: ${String(r.stderr).trim()}`);
   return r.stdout;
 }
+
+// fstat(1) of every process it can see (OpenBSD). Its failing is a failed scan, as ps's is.
+function runFstat() {
+  const r = require('node:child_process').spawnSync('/usr/bin/fstat', [],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  if (r.error) throw new Error(`fstat failed: ${r.error.message}`);
+  if (r.status !== 0) throw new Error(`fstat exited ${r.status}: ${String(r.stderr).trim()}`);
+  return r.stdout;
+}
+
+// The inode numbers in fstat's `text` rows (USER CMD PID text MOUNT INUM ...): the files processes are running.
+function fstatTexts(text) {
+  const inos = new Set();
+  for (const line of String(text || '').split('\n')) {
+    const m = /\s\d+\s+text\s+\S+\s+(\d+)\s/.exec(line);
+    if (m) inos.add(m[1]);
+  }
+  return inos;
+}
+
+function inodeOf(p) { try { return String(fs.statSync(p).ino); } catch { return null; } }
 
 function psScan(text) {
   const commands = [];

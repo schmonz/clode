@@ -428,7 +428,65 @@ test('runningProcs off Linux asks ps, and a failing ps fails the prune closed', 
   assert.match(msgs.join(''), /not pruning old versions: cannot tell which are running \(ps -axww exited 1: simulated\)/);
 });
 
-// The real ps, on any POSIX host (it is asked for 'freebsd' to take the ps branch here): a copy of sleep run from a
+// Plan 2e Task 5: a baude started by a bare name on PATH, by ./relative path or through a symlink (all of which patch
+// 0005 runs) has a command line that is not its file's path, so ps alone does not see it running, and prune could
+// remove it and its unpacked payload. On OpenBSD, fstat(1)'s `text` rows (the executable each process runs, by inode)
+// say it runs whatever its argv[0]. The row shape is OpenBSD 8.0's, measured (report-t2e5-ob-amd64.txt). The other
+// BSDs and macOS stay with ps alone (NetBSD 11.1's fstat has no text rows, and node there aborts spawning it).
+const FSTAT_HEAD = 'USER     CMD          PID   FD MOUNT        INUM  MODE          R/W    SZ|DV\n';
+const fstatRow = (ino, fd = 'text') => `u        2.1.340    96824 ${fd} /tmp       ${ino}  -r-xr-xr-x      r   157888\n`;
+
+test('runningProcs on OpenBSD: a file some process runs by another argv[0] (fstat text row, same inode) runs', () => {
+  const d = tmp();
+  mk(d, '2.1.340');
+  mk(d, '2.1.345');
+  const exe = path.join(d, '2.1.340');
+  const ino = String(fs.statSync(exe).ino);
+  const p = runningProcs('openbsd', { ps: () => '  9 ./2.1.340 -p hi\n', fstat: () => FSTAT_HEAD + fstatRow(ino) });
+  assert.ok(p.runs(exe), 'the ./relative launch is seen by its inode');
+  assert.ok(!p.runs(path.join(d, '2.1.345')), 'another file is not');
+  assert.ok(!p.runs(path.join(d, 'missing')), 'a path that does not exist is not');
+  const open = runningProcs('openbsd', { ps: () => '  9 sh\n', fstat: () => FSTAT_HEAD + fstatRow(ino, '3') });
+  assert.ok(!open.runs(exe), 'a file merely open (fd 3, not text) is not running');
+  for (const platform of ['netbsd', 'freebsd', 'darwin']) {
+    const none = runningProcs(platform, { ps: () => '  9 ./2.1.340\n', fstat: () => { throw new Error('fstat asked'); } });
+    assert.ok(!none.runs(exe), `${platform}: ps alone, fstat not asked`);
+  }
+});
+
+test('runningProcs on OpenBSD: a failing fstat fails the prune closed', (t) => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  const msgs = [];
+  t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
+  const none = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() }, scan: () => runningProcs('openbsd',
+    { ps: () => '  1 init\n', fstat: () => { throw new Error('fstat exited 1: simulated'); } }) });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(none, []);
+  assert.ok(fs.existsSync(path.join(d, '2.1.340')));
+  assert.match(msgs.join(''), /not pruning old versions: cannot tell which are running \(fstat exited 1: simulated\)/);
+});
+
+// The real ps and fstat on OpenBSD: a copy of sleep started as ./2.1.340 from its own dir, and by bare name on PATH, is
+// seen running by its absolute path. (Linux reads /proc/<pid>/exe instead; elsewhere this is a known gap, above.)
+const NOT_OPENBSD = process.platform === 'openbsd' ? false : 'OpenBSD only: fstat text rows';
+test('runningProcs with the real ps and fstat sees a copy of sleep started as ./name and by bare name', { skip: NOT_OPENBSD }, async () => {
+  const { spawn } = require('node:child_process');
+  const d = tmp();
+  const exe = path.join(d, '2.1.340');
+  fs.copyFileSync('/bin/sleep', exe);
+  fs.chmodSync(exe, 0o755);
+  for (const [file, opts] of [['./2.1.340', { cwd: d }], ['2.1.340', { env: { ...process.env, PATH: `${d}:${process.env.PATH}` } }]]) {
+    const child = spawn(file, ['60'], { stdio: 'ignore', ...opts });
+    try {
+      await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
+      assert.ok(runningProcs(process.platform).runs(exe), `seen when started as ${file}`);
+    } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
+  }
+});
+
+// The real ps, on any POSIX host (it is asked for 'freebsd' to take the ps branch here; on NetBSD 11.1 this failed with
+// 'ps listed no processes' until ps got two -o options, plan 2e Task 5): a copy of sleep run from a
 // path with a space in it is seen running, by that path.
 test('runningProcs with the real ps sees a running copy of sleep by its path', { skip: process.platform === 'win32' ? 'no ps' : false }, async () => {
   const { spawn } = require('node:child_process');
