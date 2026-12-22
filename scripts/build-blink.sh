@@ -2,7 +2,8 @@
 # Build the pinned, patched Blink and extract the pinned musl loader.
 #   sh scripts/build-blink.sh OUTDIR
 # Produces OUTDIR/blink, OUTDIR/LICENSE.blink, OUTDIR/musl/lib/ld-musl-x86_64.so.1, OUTDIR/musl/LICENSE.musl, and
-# OUTDIR/make.log (the build's log: test/blink-build.test.cjs reads it for what patch 0001 lets through).
+# OUTDIR/make.log (the build's log: test/blink-build.test.cjs reads it for what patch 0001 lets through), and
+# OUTDIR/configure.log (what configure found: the tests read which way patch 0027's probe went).
 # Env: BLINK_SRC  an existing Blink checkout to use instead of fetching (it is copied, never modified;
 #                 if it is a git checkout its HEAD must still equal the pinned commit).
 #      BLINK_PIN  another PIN file (tests).
@@ -104,6 +105,7 @@ cp "$SRC/o//blink/blink" "$OUT/blink"
 cp "$HERE/blink/LICENSE.blink" "$OUT/LICENSE.blink"
 cp "$WORK/ld-musl-x86_64.so.1" "$OUT/musl/lib/ld-musl-x86_64.so.1"
 cp "$WORK/make.log" "$OUT/make.log"
+cp "$WORK/configure.log" "$OUT/configure.log"
 # A test build can be told apart afterwards.
 if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then echo "$BLINK_JIT_MEMORY_SIZE" > "$OUT/jit-memory-size"; fi
 cp "$HERE/blink/LICENSE.musl" "$OUT/musl/LICENSE.musl"

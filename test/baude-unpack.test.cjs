@@ -344,7 +344,11 @@ test('an unpack dir that lost a part is moved aside and unpacked again, never tr
 // Plan 1's layout (root/lib/<loader> for the overlay, claude unedited, its marker or none) is never run. With nothing
 // running from it, it is moved aside and unpacked again as layout 2 (plan1-layout-reunpacked). While a running baude
 // of the same payload may be using it, moving it would take that session's overlay root away, so the run refuses
-// instead and leaves it alone. The guest pauses with no argument (the running session) and says hello with one.
+// instead and leaves it alone. The guest says "paused" and pauses with no argument (the running session), and says
+// hello with one. A running baude tells it by the processes' /proc/<pid>/exe trailers. Where /proc/self/exe does not
+// open (OpenBSD; NetBSD without procfs) that finds nothing, and rightly (plan 2e W8, not a bug): a plan-1 baude found
+// its payload only through /proc/self/exe, so no plan-1 dir can be in use there, and the test, which makes one only by
+// rewriting a current session's dir, would test a state that cannot occur.
 // Turns s.dir into what plan 1 left: root/lib/<loader>, claude as in the payload, and plan 1's marker (or none).
 function makePlan1(s, { marker = true } = {}) {
   const tr = readTrailer(new Uint8Array(fs.readFileSync(s.baude)));
@@ -386,23 +390,40 @@ test('plan1-layout-reunpacked', async (t) => {
   }
 });
 
+// A running session of s.baude (its guest pause-musl): the guest says "paused" once Blink runs it from
+// the dir (told by its stdout, so without /proc), then pauses. paused: { ok, out }; exited: its close.
+function startSession(s) {
+  const { spawn } = require('node:child_process');
+  const session = spawn(s.baude, [], { stdio: ['ignore', 'pipe', 'ignore'], cwd: s.work,
+    env: { ...process.env, XDG_CACHE_HOME: s.cache } });
+  const exited = new Promise((r) => session.once('close', (code, signal) => r({ code, signal })));
+  let out = '';
+  const paused = new Promise((res) => {
+    const timer = setTimeout(() => res({ ok: false, out }), 20000);
+    session.stdout.on('data', (d) => {
+      out += d;
+      if (out.includes('paused\n')) { clearTimeout(timer); res({ ok: true, out }); }
+    });
+    session.once('close', () => { clearTimeout(timer); res({ ok: false, out }); });
+  });
+  return { session, paused, exited };
+}
+
 test('a plan-1 unpack dir a running session uses is refused, neither run nor moved aside', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
+  if (!HOST_PROC_EXE) {
+    return t.skip('/proc/self/exe does not open on this host, so no plan-1 baude (which found itself only there) can '
+      + 'run here, and no plan-1 dir can be in use');
+  }
   const s = await setup(t, 'pause-musl');
   assert.strictEqual(s.run(['x']).stdout, 'hello\n');
-  const { spawn } = require('node:child_process');
-  const session = spawn(s.baude, [], { stdio: 'ignore', cwd: s.work, env: { ...process.env, XDG_CACHE_HOME: s.cache } });
-  const exited = new Promise((r) => session.once('close', r));
+  const { session, paused, exited } = startSession(s);
   const bdir = path.join(s.cache, 'clode', 'baude');
   try {
-    await new Promise((res, rej) => { session.once('spawn', res); session.once('error', rej); });
-    // Running from the unpack dir once Blink has mapped claude from it; only then is it made plan 1's.
-    const maps = `/proc/${session.pid}/maps`;
-    for (let i = 0; i < 200 && !fs.readFileSync(maps, 'utf8').includes(path.join(s.dir, 'claude')); i++) {
-      await new Promise((r) => setTimeout(r, 50));
-    }
-    assert.ok(fs.readFileSync(maps, 'utf8').includes(path.join(s.dir, 'claude')), 'the session runs from the unpack dir');
+    // The guest says "paused" once Blink runs it from the unpack dir; only then is the dir made plan 1's.
+    const p = await paused;
+    assert.ok(p.ok, `the session runs from the unpack dir (its guest said ${JSON.stringify(p.out)})`);
     makePlan1(s);
     const r = s.run(['x']);
     assert.notStrictEqual(r.status, 0);
@@ -418,22 +439,115 @@ test('a plan-1 unpack dir a running session uses is refused, neither run nor mov
   assert.ok(!fs.existsSync(path.join(s.dir, 'root')));
 });
 
+// The current layout's own move-asides (incomplete: part of the dir removed; elsewhere: the marker names another loader
+// path, as when the cache is reached by another name) ask nobody whether a session runs from the dir: a session
+// survives its dir being moved aside (its open files and mappings stay), and once the run that moved it has unpacked
+// again, the session's paths name that unpack. What this test does not cover: while that unpack runs, the final path
+// does not exist (it is renamed into place, never half-built), so a session that re-opens or re-execs by path in that
+// window fails (UNVERIFIED; the same on every host since the move-asides were added). This is why plan 2e's W8 (no
+// /proc to tell plan-1 sessions by) is not a bug: the only check that needs /proc guards a layout no /proc-less host
+// ever ran. MEASURED 2026-12-22 on linux-x64 and OpenBSD 8.0 amd64, with 0001-0026 and with 0001-0028 alike: this test
+// passes (report-t2e4c-*.txt, fix round 1).
+test('a running session\'s unpack dir set aside by another run (incomplete, or marked elsewhere) leaves it running',
+  async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t, 'pause-musl');
+  assert.strictEqual(s.run(['x']).stdout, 'hello\n');
+  const bdir = path.join(s.cache, 'clode', 'baude');
+  const hurts = {
+    incomplete: [() => fs.rmSync(path.join(s.dir, 'lib', LOADER_NAME)),
+      /the cache dir was incomplete \(part of it was removed\); unpacking it again/],
+    elsewhere: [() => {
+      const m = path.join(s.dir, 'complete');
+      const other = ` interp /elsewhere/lib/${LOADER_NAME}\n`;
+      fs.writeFileSync(m, fs.readFileSync(m, 'utf8').replace(/ interp \S+\n$/, other));
+    }, /the cache dir's marker does not name this loader path; unpacking it again/],
+  };
+  for (const [what, [hurt, said]] of Object.entries(hurts)) {
+    const { session, paused, exited } = startSession(s);
+    try {
+      const p = await paused;
+      assert.ok(p.ok, `${what}: the session runs from the unpack dir (its guest said ${JSON.stringify(p.out)})`);
+      const ino = fs.statSync(s.dir).ino;
+      hurt();
+      const r = s.run(['x']);
+      assert.strictEqual(r.status, 0, `${what}: exited ${r.status}: ${r.stderr}`);
+      assert.strictEqual(r.stdout, 'hello\n', what);
+      assert.match(r.stderr, said, what);
+      assert.notStrictEqual(fs.statSync(s.dir).ino, ino, `${what}: the session's dir was moved aside`);
+      assert.strictEqual(fs.readdirSync(bdir).filter((n) => n.startsWith(`.tmp.${s.sha256}.`)).length, 1, what);
+      await new Promise((res) => setTimeout(res, 500));
+      assert.strictEqual(session.exitCode, null, `${what}: the session runs on`);
+      assert.strictEqual(session.signalCode, null, `${what}: the session runs on`);
+      const again = s.run(['x']);
+      assert.strictEqual(again.stdout, 'hello\n', `${what}: the session's path names a whole unpack again`);
+      assert.strictEqual(again.stderr, '', `${what}: nothing to repair`);
+    } finally { session.kill(); await exited; }
+    for (const n of fs.readdirSync(bdir).filter((x) => x.startsWith('.tmp.'))) {
+      fs.rmSync(path.join(bdir, n), { recursive: true });
+    }
+  }
+});
+
 // A7. Durability: each file and directory of an unpack is fsynced before the rename that makes it visible, and the
 // parent after it (so a crash cannot leave a <sha256> dir naming files whose data never reached the disk). Observed
-// with strace -y (which names each fd's path; aarch64 has no rename(2), so the rename arrives as renameat/renameat2); skipped where strace is not installed.
+// with strace -y (which names each fd's path; aarch64 has no rename(2), so the rename arrives as renameat/renameat2), or
+// on NetBSD and OpenBSD with ktrace (traceUnpack); skipped where neither is there.
+// The unpack's fsync and rename calls, as strace -y prints them ("fsync(3</path>)", "rename(\"a\", \"b\")"): strace on
+// Linux; ktrace -i -t cn on NetBSD and OpenBSD, whose kdump names a path only at its lookup (NAMI), so an fd is named by
+// the path its open() looked up (baude.c opens everything it fsyncs by absolute path). null without either.
+function traceUnpack(s) {
+  const opts = { encoding: 'utf8', timeout: 60000, cwd: s.work, env: { ...process.env, XDG_CACHE_HOME: s.cache } };
+  const log = path.join(s.d, 'trace.log');
+  if (spawnSync('strace', ['-V']).status === 0) {
+    const r = spawnSync('strace', ['-f', '-y', '-qq', '-e', 'trace=fsync,rename,renameat,renameat2', '-o', log, s.baude],
+      opts);
+    const calls = fs.readFileSync(log, 'utf8').split('\n').map((l) => l.replace(/^\d+\s+/, ''))
+      .filter((l) => /^(fsync|rename(at2?)?)\(/.test(l));
+    return { r, calls };
+  }
+  if (!['netbsd', 'openbsd'].includes(process.platform) || !fs.existsSync('/usr/bin/ktrace')) return null;
+  const r = spawnSync('ktrace', ['-i', '-t', 'cn', '-f', log, s.baude], opts);
+  // OpenBSD's kdump wraps a long NAMI string: a backslash ends the line, and the rest follows after a tab
+  const kd = spawnSync('kdump', ['-f', log], { encoding: 'utf8', maxBuffer: 256 << 20 }).stdout.replace(/\\\n\t/g, '');
+  // " PID [LID] COMMAND CALL|NAMI|RET text": NetBSD's kdump has a LID column, OpenBSD's not
+  const calls = [];
+  const fds = new Map();
+  const pending = new Map(); // pid -> { call, names }
+  for (const l of kd.split('\n')) {
+    const m = /^\s*(\d+)\s+(?:\d+\s+)?\S+\s+(CALL|NAMI|RET)\s+(.*)$/.exec(l);
+    if (!m) continue;
+    const [, pid, kind, text] = m;
+    if (kind === 'CALL') {
+      const c = /^(\w+)\((.*)\)$/.exec(text);
+      pending.set(pid, { call: c ? c[1] : '', args: c ? c[2] : '', names: [] });
+      if (c && c[1] === 'fsync') calls.push(`fsync(${Number(c[2])}<${fds.get(`${pid}:${Number(c[2])}`) || '?'}>)`);
+    } else if (kind === 'NAMI') {
+      const p = pending.get(pid);
+      const n = /^"(.*)"$/.exec(text);
+      if (p && n) p.names.push(n[1]);
+    } else {
+      const p = pending.get(pid);
+      const ret = /^(\w+)\s+(-?\d+)/.exec(text);
+      if (!p || !ret || ret[1] !== p.call) continue;
+      if (p.call === 'open' && Number(ret[2]) >= 0) fds.set(`${pid}:${ret[2]}`, p.names[0]);
+      if (p.call === 'rename' && p.names.length === 2) calls.push(`rename("${p.names[0]}", "${p.names[1]}")`);
+      pending.delete(pid);
+    }
+  }
+  return { r, calls };
+}
+
 test('an unpack fsyncs its files and dirs before the rename, and the parent after', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
-  if (spawnSync('strace', ['-V']).status !== 0) return t.skip('strace is not installed');
   const s = await setup(t);
-  const log = path.join(s.d, 'strace.log');
-  const r = spawnSync('strace', ['-f', '-y', '-qq', '-e', 'trace=fsync,rename,renameat,renameat2', '-o', log, s.baude], {
-    encoding: 'utf8', timeout: 60000, cwd: s.work, env: { ...process.env, XDG_CACHE_HOME: s.cache },
-  });
+  const tr = traceUnpack(s);
+  if (!tr) return t.skip('no strace (Linux) or ktrace (NetBSD, OpenBSD) here');
+  const { r, calls } = tr;
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(r.stdout, 'hello\n');
-  const calls = fs.readFileSync(log, 'utf8').split('\n').map((l) => l.replace(/^\d+\s+/, ''))
-    .filter((l) => /^(fsync|rename(at2?)?)\(/.test(l));
   const at = (re) => { const i = calls.findIndex((l) => re.test(l)); assert.ok(i >= 0, `${re} in\n${calls.join('\n')}`); return i; };
   const bdir = path.join(s.cache, 'clode', 'baude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const tmp = `${bdir}/\\.tmp\\.${s.sha256}\\.\\w+`;

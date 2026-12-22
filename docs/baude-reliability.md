@@ -867,6 +867,75 @@ with the amended patch: linux-x64 0 failures (as tester and, for baude-unpack, a
 failures are plan 2e Task 1's walls W1, W4, W5, W6, W7 and W8, the same set Task 1 measured with its scratch argv[0] open.
 This is code every host compiles, so plan 2e Task 7 re-soaks every gate host.
 
+## OpenBSD 8.0 amd64: the Blink/baude test files to 0 failures (plan 2e Task 4c, patches 0027, 0028, 0005 amended)
+
+MEASURED 2026-12-22 on temporary Fusion VMs (OpenBSD 8.0 amd64: 4 vCPU, node v24.24.0, cc "OpenBSD clang version
+22.1.6"; NetBSD 11.1 amd64 with procfs mounted `-o linux`) and on linux-x64 (baude-dev), Blink built on each host by
+scripts/build-blink.sh, guests built in baude-dev (BAUDE_GUESTS). Raw output in
+`baude-arm64-drop/openbsd/report-t2e4c-{ob-amd64,nb-amd64,linux-x64}.txt` and `t2e4c/`.
+
+- **W6, madvise (patch 0027).** OpenBSD's MADV_DONTNEED keeps a written private file page, as NetBSD's does, so the
+  0007 test and 0018's fork, split and many-mappings tests failed ("file-private: byte 0 is 0x58, want 0x46"). 0018's
+  path was chosen by `__NetBSD__`; 0027 chooses it by a configure probe of the behaviour (write a private file page,
+  MADV_DONTNEED, see whether the write survives and MADV_FREE drops it), which also turns linear memory off there.
+  The probe natively: linux-x64 exits 1 (discarded), NetBSD 11.1 amd64 and OpenBSD 8.0 amd64 exit 0, macOS 8 (keeps
+  the write, and MADV_FREE does not drop it either: not 0018's case). On linux-x64 and NetBSD amd64 every object is
+  what it was (objcmp: memorymalloc.o identical).
+- **W7, patch 0001's test.** builtin.h's frame pragma is gcc's alone, so a clang build has no frame diagnostic at all.
+  The test now reads the compiler from the build's compile lines and, for clang, asserts no frame diagnostic and a
+  built blink. Nothing is skipped.
+- **W8, BaudeInUse: not a bug (patch 0005's amendment is a comment saying so).** BaudeInUse tells a running baude by
+  /proc/<pid>/exe, so on OpenBSD it finds none, and the in-use test, which rewrites a running session's dir into plan
+  1's layout, had that dir moved aside. But the check is asked only of plan 1's layout, and a plan-1 baude found its
+  payload only through /proc/self/exe (on OpenBSD plan 1 did not build), so no plan-1 dir can be in use where /proc is
+  missing: the test made a state that cannot occur, and now skips there saying so. A lock tried first (held by every
+  current baude) was dropped in review: it guarded only that impossible state. The current layout's own move-asides
+  (incomplete, or a marker naming another path) ask nothing: MEASURED on linux-x64 (with 0001-0026 and with 0001-0028)
+  and on OpenBSD 8.0 amd64, a session paused in its dir while another run set the dir aside ran on, and, once that run
+  had finished, a new run by its path said hello with nothing to repair (the new baude-unpack test "a running session's
+  unpack dir set aside ..."). That session re-opens nothing. While the other run unpacks, the final path does not exist
+  (an unpack is renamed into place, never half-built), so a session that re-opens or re-execs by path in that window
+  fails: UNVERIFIED, and the same on every host since the move-asides were added. The same dir reached by two real names
+  (a bind mount; realpath() keeps both) takes the same path; that mount was not measured (the container may not mount):
+  UNVERIFIED.
+- **W12, /proc/self/fd/N (patch 0028).** Claude Code realpath()s its cwd by readlink("/proc/self/fd/N"); OpenBSD has
+  no /proc, and NetBSD's procfs links fd/N only for a directory (EINVAL for a file). 0028 answers the guest's own
+  fd/N from the path Blink recorded at the open, only after the host said ENOENT, ENOTDIR or EINVAL. procfd.c: on
+  OpenBSD with 0001-0026 every case failed, with 0028 all ok; on NetBSD the file cases failed with EINVAL until 0028
+  took EINVAL too; linux-x64 all ok either way. Then `claude -p hello` (2.1.353, fresh HOME, no login) under baude on
+  OpenBSD: rc 1 "Not logged in · Please run /login", 38.2 s with the unpack and 29.3 s after, no further wall
+  (blink.log's distinct notable lines: unsupported prctl ops 0x53564d41, 0x42, 0x41 and 0xf; missing syscalls 0x14c,
+  0x144, 0x126 and 0x1b2; "unsupported msg flags 0x80"; "socket level 6 optname 4 not supported yet"; "missing ioctl
+  0xffffffff80045430"; none of them stopped the run).
+- **The fsync test on the BSDs.** It traced with strace only; it now uses ktrace -i -t cn and kdump on NetBSD and
+  OpenBSD (OpenBSD's kdump wraps long NAMI lines; the parse joins them). It passes on both.
+- **fetch-musl-loader's hasher.** OpenBSD has no sha256sum or shasum: sha256_of() takes `sha256 -q`, and its answer
+  for /etc/passwd matches `sha256 -q`'s.
+
+The four files with 0001-0028 (tests / pass / fail / skipped). OpenBSD and linux-x64 with the final series (fix
+round 1: 0005's lock dropped, the move-aside test added); NetBSD with the series before that round (the lock in, 30
+baude-unpack tests), the new move-aside test unmeasured there (UNVERIFIED until Task 7):
+
+| file | OpenBSD 8.0 amd64 | NetBSD 11.1 amd64 | linux-x64 |
+|---|---|---|---|
+| blink-build | 42 / 41 / 0 / 1 | 42 / 41 / 0 / 1 | 42 / 41 / 0 / 1 |
+| baude-unpack | 31 / 28 / 0 / 3 | 30 / 24 / 0 / 6 | 31 / 25 / 0 / 6 |
+| baude-guest | 15 / 15 / 0 / 0 | 15 / 15 / 0 / 0 | 15 / 15 / 0 / 0 |
+| baude-soak | 10 / 10 / 0 / 0 | 10 / 10 / 0 / 0 | 10 / 10 / 0 / 0 |
+
+Skips, each with its reason: "no /proc/sys/vm/max_map_count" (a Linux knob, patch 0003) on both BSDs; "NetBSD x64
+and OpenBSD x64 only" (host tools) on Linux; on OpenBSD, which has no /proc, "/proc/self/exe does not open on this
+host" (proc-preferred) and the plan-1 in-use test (no plan-1 baude can run there: W8 above); "needs root" for the
+cache dir another user owns (it passed as root on OpenBSD, 1/1) and, where /proc opens, for the five argv0 tests that
+need a chroot without it (linux-x64 as root: 31/31). With 0001-0026 on OpenBSD the 0007, 0018 (three) and 0028 tests
+failed; the move-aside test passes with 0001-0026 too, on linux-x64 and OpenBSD (it records behaviour W8 relies on,
+not a fix).
+
+Tiers: 0027 is configure-selected and leaves the linux-x64 and NetBSD amd64 objects as they were, so it needs the
+new-host tier (OpenBSD amd64); on NetBSD 11 arm64 and Ubuntu arm64 its configure answer and objects are UNVERIFIED
+until plan 2e Task 7. 0028 is code every host compiles (overlays.o and syscall.o differ on linux-x64), so Task 7
+re-soaks every gate host. 0005's amendment is a comment (objcmp on linux-x64: baude.o identical).
+
 ## Not a failure class, but noted
 
 - Blink's log in every run also has:

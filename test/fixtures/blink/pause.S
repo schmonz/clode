@@ -4,6 +4,11 @@
 _start:
     cmpq $2, (%rsp)
     jge  hi
+    movl $1, %eax
+    movl $1, %edi
+    leaq paused(%rip), %rsi
+    movl $7, %edx
+    syscall
     movl $34, %eax
     syscall
 hi:
@@ -17,3 +22,4 @@ hi:
     syscall
     .data
 msg: .ascii "hello\n"
+paused: .ascii "paused\n"

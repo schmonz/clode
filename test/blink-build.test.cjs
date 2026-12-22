@@ -2,8 +2,9 @@
 // blink-build.test.cjs — scripts/build-blink.sh builds the pinned, patched Blink and extracts the pinned musl
 // loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
-// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007; on NetBSD
-// patch 0018, also after a fork, with over 10000 mappings, after a split, and stopping where it cannot), keep a JIT'd
+// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007; where the
+// host's own keeps private writes, NetBSD and OpenBSD, patch 0018 by 0027's probe, also after a fork, with over 10000
+// mappings, after a split, and stopping where it cannot), keep a JIT'd
 // movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
 // 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
 // have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
@@ -13,9 +14,10 @@
 // programs (a NetBSD or FreeBSD ABI note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), give
 // the guest eventfd2 with Linux's semantics on a host without eventfd() (patch 0024), put the JIT's memory where its
 // code reaches Blink's and say so when it cannot (patch 0025), link Blink's code readable for the JIT to copy
-// (patch 0026), and its build log must show what patch 0001 lets through. The tests of a quarter-size JIT build a second Blink, or take
+// (patch 0026), answer readlink of its own /proc/self/fd/N without a host /proc (patch 0028), and its build log
+// must show what patch 0001 lets through. The tests of a quarter-size JIT build a second Blink, or take
 // BLINK_BUILT_QUARTER (see setupQuarter); the test of a 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT.
-// Runs on Linux x64 and arm64 and NetBSD x64 and arm64 hosts alike (Blink is built for the host; the x86-64 guests are built
+// Runs on Linux x64 and arm64, NetBSD x64 and arm64 and OpenBSD x64 hosts alike (Blink is built for the host; the x86-64 guests are built
 // with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
 // commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
 // already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
@@ -128,22 +130,39 @@ test('license files sit beside the artifacts', (t) => {
 // MEASURED 2026-12-20 on NetBSD 11 arm64 (gcc nb1 20260119 12.5.0, report-t2-diag.txt): the build's make.log has no
 // frame warning at all, so there patch 0001 has nothing to prove; the size of open.c's frame there is UNKNOWN. (The
 // compile line carries no -Wframe-larger-than flag on Linux either: builtin.h's pragma sets it, so the command line
-// cannot be the precondition.) Only NetBSD is excused, so on Linux a missing warning still fails.
+// cannot be the precondition.) Only NetBSD's gcc is excused, so on Linux a missing warning still fails.
+// The pragma is gcc's alone: builtin.h sets it under `#if defined(__GNUC__) && !defined(__llvm__)`, so clang never sees
+// it, and an oversized frame is neither an error nor a warning there; 0001 changes nothing a clang build does.
+// MEASURED 2026-12-22 on OpenBSD 8.0 amd64 (cc is "OpenBSD clang version 22.1.6", report-t2e4c-ob-amd64.txt): the
+// build's make.log has no frame diagnostic of any kind ("frame size", "stack frame size", "-Wframe-larger-than"), and
+// the build succeeds. So for a clang build the test asserts that: no frame diagnostic at all, and a built blink.
 const FRAME_WARNING = /warning: the frame size of \d+ bytes is larger than 16384 bytes \[-Wframe-larger-than=\]/;
+const FRAME_ANY = /frame size|frame-larger-than/;
+// The compiler that built Blink, as its compile lines name it (configure's BUILD_TOOLCHAIN).
+function frameCompiler(text) {
+  const m = /-DBUILD_TOOLCHAIN="\\"([^"\\]*)/.exec(text);
+  if (!m) return null;
+  return /\bclang\b/.test(m[1]) ? 'clang' : 'other';
+}
 function frameWhy(text, platform = process.platform) {
-  if (platform === 'netbsd' && !FRAME_WARNING.test(text)) {
+  if (platform === 'netbsd' && frameCompiler(text) !== 'clang' && !FRAME_WARNING.test(text)) {
     return 'this NetBSD gcc reports no oversized frame for blink/open.c in make.log (measured), '
       + '0001 has nothing to prove here';
   }
   return null;
 }
 
-test('patch 0001: only NetBSD may lack the frame warning', () => {
+test('patch 0001: only a NetBSD gcc may lack the frame warning; a clang build has no frame pragma', () => {
   const warned = 'blink/open.c:163:1: warning: the frame size of 16416 bytes is larger than 16384 bytes '
     + '[-Wframe-larger-than=]';
   assert.strictEqual(frameWhy('cc -c blink/open.c\n', 'netbsd') !== null, true);
   assert.strictEqual(frameWhy('cc -c blink/open.c\n', 'linux'), null, 'linux: no excuse, the assertion runs and fails');
   assert.strictEqual(frameWhy(warned, 'netbsd'), null);
+  const clang = 'cc -DBUILD_TOOLCHAIN="\\"OpenBSD clang version 22.1.6\\"" -c blink/blink.c\n';
+  const gcc = 'cc -DBUILD_TOOLCHAIN="\\"cc (Ubuntu 13.3.0-6ubuntu2~24.04) 13.3.0\\"" -c blink/blink.c\n';
+  assert.strictEqual(frameCompiler(clang), 'clang');
+  assert.strictEqual(frameCompiler(gcc), 'other');
+  assert.strictEqual(frameCompiler('cc -c blink/blink.c\n'), null);
 });
 
 test('patch 0001: the oversized frame is a warning in the build log, not an error', (t) => {
@@ -154,6 +173,12 @@ test('patch 0001: the oversized frame is a warning in the build log, not an erro
   if (!fs.existsSync(log)) return t.skip(`${log} is missing: BLINK_BUILT names a build older than make.log`);
   const text = fs.readFileSync(log, 'utf8');
   assert.doesNotMatch(text, /-Werror=frame-larger-than/);
+  if (frameCompiler(text) === 'clang') {
+    // builtin.h's frame pragma is gcc's alone: a clang build has no frame diagnostic, and builds
+    assert.doesNotMatch(text, FRAME_ANY);
+    assert.ok(fs.existsSync(path.join(c.out, 'blink')));
+    return;
+  }
   const why0 = frameWhy(text);
   if (why0) return t.skip(why0);
   assert.match(text, FRAME_WARNING);
@@ -219,6 +244,30 @@ function runGuest(c, args) {
   return spawnSync(path.join(c.out, 'blink'), args, blinkOpts(c));
 }
 
+// Patch 0027: whether this Blink was configured for a host whose madvise(MADV_DONTNEED) keeps what was written to a
+// private file page (configure's dontneed_keeps_writes probe, as OUTDIR/configure.log records it), so that patch
+// 0018's own discard and no linear memory are compiled in; null for a build older than configure.log.
+function dontneedKeepsWrites(c) {
+  const log = path.join(c.out, 'configure.log');
+  if (!fs.existsSync(log)) return null;
+  const m = /checking for madvise\(MADV_DONTNEED\) keeping private writes\.\.\.\s+(yes|no)/
+    .exec(fs.readFileSync(log, 'utf8'));
+  return m ? m[1] === 'yes' : null;
+}
+
+// Patch 0027: 0018's path was NetBSD's by name; it is now the probe's. Linux's DONTNEED discards a written private file
+// page, NetBSD's and OpenBSD's keep it and their MADV_FREE drops it. MEASURED natively with the probe's own program:
+// linux-x64 exits 1 (discarded), NetBSD 11.1 amd64 and OpenBSD 8.0 amd64 exit 0 (report-t2e4c-*.txt); so the probe says
+// no on Linux, yes on the BSDs. A host the probe misjudges would fail the 0007 and 0018 tests below, not this one.
+test('patch 0027: configure finds the hosts whose madvise(MADV_DONTNEED) keeps private writes', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const keeps = dontneedKeepsWrites(c);
+  if (keeps === null) return t.skip('BLINK_BUILT names a build older than configure.log');
+  assert.strictEqual(keeps, ['netbsd', 'openbsd'].includes(process.platform), `configure says ${keeps}`);
+});
+
 // Patch 0007: Blink a46517e answered madvise(MADV_DONTNEED) with 0 and did nothing, so the guest read its stale
 // bytes where Linux gives zeros (private anonymous) or the file again (private file); a shared page keeps its bytes
 // on both. MEASURED 2026-12-20 without 0007: "anon-private-advised: byte 0 is 0xab, want 0" and "file-private: byte
@@ -227,7 +276,8 @@ function runGuest(c, args) {
 // NetBSD needs patch 0018: its host madvise(MADV_DONTNEED) keeps a written MAP_PRIVATE page ("DONTNEED file private
 // ... page0[0]=0x58 want 0x46 DIFFERS", report-0018), and Blink has no linear memory there, so a private file page
 // takes that host call. MEASURED 2026-12-20 on NetBSD 11.0_RC2 arm64 with 0001-0012: "file-private: byte 0 is 0x58,
-// want 0x46"; with 0018 this test passes.
+// want 0x46"; with 0018 this test passes. OpenBSD keeps the page too: MEASURED 2026-12-22 on OpenBSD 8.0 amd64 with
+// 0001-0026 (0018 then NetBSD's by name), "file-private: byte 0 is 0x58, want 0x46"; with 0027 (0018 by probe) it passes.
 test('patch 0007: madvise(MADV_DONTNEED) zeroes private anonymous pages and reloads private file pages', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -384,8 +434,11 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
   const c = setup();
   const bin = buildStatic(t, c, 'dnstop');
   if (!bin) return;
+  const keeps = dontneedKeepsWrites(c);
+  if (keeps === null) return t.skip('BLINK_BUILT names a build older than configure.log');
   const all = 'rc=0 errno=0 first=zeroed file=file last=zeroed';
-  const nofds = process.platform === 'netbsd' ? 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept' : all;
+  // only 0018's own discard needs a host fd (patch 0027: where configure's probe chose it)
+  const nofds = keeps ? 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept' : all;
   for (const args of [['-m', bin], [bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout,
@@ -541,7 +594,8 @@ test('patch 0020: ppoll, pselect6 and rt_sigsuspend restore the signal mask as L
 // MEASURED 2026-12-21 on linux-x64, natively "mprotect -1 13, private page write SIGSEGV" for both orders; under -m,
 // 0001-0020 "ok" for both, 0021 before its page-by-page retry "SIGSEGV" for ps (the failed run left the private page
 // read-only on the host while its guest entry said writable), and with the retry "ok" for both again.
-// Host munmap and mprotect calls of a blink run, every thread: strace on Linux, ktrace on NetBSD; null without one.
+// Host munmap and mprotect calls of a blink run, every thread: strace on Linux, ktrace on NetBSD and OpenBSD (the same
+// ktrace -i -t c and kdump; a CALL line reads "munmap(" on both); null without one.
 function hostMapCalls(c, args) {
   const log = path.join(c.tmp, 'trace.out');
   const blink = path.join(c.out, 'blink');
@@ -551,7 +605,7 @@ function hostMapCalls(c, args) {
     if (spawnSync('strace', ['-f', '-qq', '-o', '/dev/null', 'true']).status !== 0) return null;
     r = spawnSync('strace', ['-f', '-qq', '-o', log, '-e', 'trace=munmap,mprotect', blink, ...args], blinkOpts(c));
     text = fs.readFileSync(log, 'utf8');
-  } else if (process.platform === 'netbsd') {
+  } else if (['netbsd', 'openbsd'].includes(process.platform)) {
     r = spawnSync('ktrace', ['-i', '-t', 'c', '-f', log, blink, ...args], blinkOpts(c));
     text = spawnSync('kdump', ['-f', log], { encoding: 'utf8', maxBuffer: 256 << 20 }).stdout;
   } else {
@@ -582,7 +636,7 @@ test('patch 0021: file and shared mappings stay right, and their host munmap/mpr
   assert.strictEqual(f.stdout, ['ps', 'sp'].map((o) => `mprotect-fail ${o}: mprotect -1 13, private page write ok\n`)
     .join(''), `mprotect-fail: exited ${f.status} (signal ${f.signal}) ${f.stderr.slice(0, 2000)}`);
   const h = hostMapCalls(c, ['-m', bin, 'churn', '64']);
-  if (!h) return t.skip('no strace that can trace (Linux) or ktrace (NetBSD) here to count host calls with');
+  if (!h) return t.skip('no strace that can trace (Linux) or ktrace (NetBSD, OpenBSD) here to count host calls with');
   assert.strictEqual(h.r.stdout, 'churned\n', `churn: exited ${h.r.status} (signal ${h.r.signal}) ${h.r.stderr}`);
   // 64 MiB is 16384 pages; one call per page would be over 32768
   assert.ok(h.n < 2048, `churn made ${h.n} host munmap/mprotect calls, want under 2048`);
@@ -623,7 +677,6 @@ function assertNoBlinkCrash(r) {
 // exec of any static guest already dies of SIGSEGV with 0001-0021 (MEASURED 2026-12-21, baude-dev: `blink exec-static
 // hello-x64-static` rc 139 after "LoadProgram", while `blink -m` prints hello), which 0022 does not touch.
 const MODES = [['-m'], ['-m', '-j']];
-const FOREIGN = /can't emulate: ELF is NetBSD executable/;
 
 const NOTED = {
   'netbsdnote-static': 'patch 0022: a NetBSD-noted ELF is not emulated',
@@ -798,31 +851,71 @@ test('patch 0022: truncated-note-is-safe (a PT_NOTE or the program headers past 
 });
 
 // On a NetBSD amd64 host the guest's host tools are NetBSD programs and must run natively: dynamic (/bin/echo, node),
-// static (/rescue/sh), and a #!/bin/sh script, whose interpreter Blink checks in its place.
-test('patch 0022: host tools run natively (NetBSD x64)', (t) => {
-  if (process.platform !== 'netbsd' || process.arch !== 'x64') return t.skip('NetBSD x64 only');
+// static (/rescue/sh), and a #!/bin/sh script, whose interpreter Blink checks in its place. On an OpenBSD amd64 host
+// they are OpenBSD programs, which Blink a46517e already leaves to the host (PT_OPENBSD_RANDOMIZE, "ELF is OpenBSD
+// executable"; 0022 is not needed there): static (/bin/echo, /bin/sh: OpenBSD's /bin is static), dynamic
+// (/usr/bin/env, node) and the script. MEASURED 2026-12-22 on OpenBSD 8.0 amd64 (report-t2e4c-ob-amd64.txt).
+const HOST_TOOLS = {
+  netbsd: {
+    os: 'NetBSD', node: '/usr/pkg/bin/node', elves: [['/bin/echo', ['hi']], ['/rescue/sh', ['-c', 'echo hi']]],
+  },
+  openbsd: {
+    os: 'OpenBSD', node: '/usr/local/bin/node',
+    elves: [['/bin/echo', ['hi']], ['/bin/sh', ['-c', 'echo hi']], ['/usr/bin/env', ['echo', 'hi']]],
+  },
+};
+test('patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)', (t) => {
+  const host = HOST_TOOLS[process.platform];
+  if (!host || process.arch !== 'x64') return t.skip('NetBSD x64 and OpenBSD x64 only');
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
   const script = path.join(c.tmp, 'host-script.sh');
   fs.writeFileSync(script, '#!/bin/sh\necho "script ran $1"\n', { mode: 0o755 });
-  const node = '/usr/pkg/bin/node';
   const cases = [
-    ['/bin/echo', ['hi'], /^hi\n$/, true],
-    ['/rescue/sh', ['-c', 'echo hi'], /^hi\n$/, true],
+    ...host.elves.map(([bin, targs]) => [bin, targs, /^hi\n$/, true]),
     [script, ['ok'], /^script ran ok\n$/, false],
   ];
-  if (fs.existsSync(node)) cases.push([node, ['--version'], /^v\d+\.\d+\.\d+\n$/, true]);
-  else t.diagnostic(`${node} is not installed: not tried`);
+  if (fs.existsSync(host.node)) cases.push([host.node, ['--version'], /^v\d+\.\d+\.\d+\n$/, true]);
+  else t.diagnostic(`${host.node} is not installed: not tried`);
+  const foreign = new RegExp(`can't emulate: ELF is ${host.os} executable`);
   for (const mode of MODES) {
     for (const [bin, targs, out, elf] of cases) {
       const r = execVia(c, mode, bin, targs);
       assertNoBlinkCrash(r);
-      if (elf) assert.ok(r.log.includes(`${bin}: can't emulate: ELF is NetBSD executable`), r.what);
-      else assert.match(r.log, FOREIGN, r.what); // the script's /bin/sh
+      if (elf) assert.ok(r.log.includes(`${bin}: can't emulate: ELF is ${host.os} executable`), r.what);
+      else assert.match(r.log, foreign, r.what); // the script's /bin/sh
       assert.match(r.stdout, out, r.what);
       assert.strictEqual(r.status, 0, r.what);
     }
+  }
+});
+
+// Patch 0028: readlink() of the guest's own /proc/self/fd/N (and /proc/<its pid>/fd/N), which Linux answers with the
+// path fd N is open on, symlinks resolved; Bun uses that as realpath(). A host with no such /proc entry (OpenBSD has
+// no procfs; NetBSD only when mounted) answered ENOENT, NetBSD's procfs EINVAL for a file (its fd/N is a link only for
+// a directory: MEASURED 2026-12-22 on NetBSD 11.1 amd64, "file: readlink(/proc/self/fd/4) failed: Invalid argument"
+// with 0028 as first written), and Claude Code under baude on OpenBSD stopped with "Can't
+// access working directory" (plan 2e Task 4a, ktrace: open(cwd) = 10, then readlinkat(AT_FDCWD, "/proc/self/fd/10")
+// ENOENT). 0028 answers from the path Blink recorded at the open. MEASURED 2026-12-22 (report-t2e4c-*.txt): on OpenBSD
+// 8.0 amd64 with 0001-0027 every readlink case failed ("readlink(/proc/self/fd/3) failed: No such file or directory"),
+// with 0028 all ok; on linux-x64 all ok with and without 0028 (the host's procfs answers there, and 0028 only runs
+// when it does not).
+test('patch 0028: readlink of the guest\'s own /proc/self/fd/N names the file it is open on, /proc or no /proc', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'procfd');
+  if (!bin) return;
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(c.tmp, 'procfd-')));
+  const link = `${dir}-link`;
+  fs.symlinkSync(dir, link);
+  const want = ['dir', 'dir-by-pid', 'file', 'openat', 'through-symlink', 'short', 'not-open']
+    .map((w) => `${w}: ok\n`).join('');
+  for (const args of [['-m', bin, dir, link], [bin, dir, link]]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
 });
 

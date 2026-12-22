@@ -258,7 +258,8 @@ const GUARD_EXCLUSIONS = [
   {
     file: 'blink-build.test.cjs',
     because: 'behavioural tests of a Blink this test builds (or BLINK_BUILT names) running guests it assembles or '
-      + 'compiles itself: READS_ARTIFACT fires on reading back OUTDIR/make.log, the log of that same build, and '
+      + 'compiles itself: READS_ARTIFACT fires on reading back OUTDIR/make.log and OUTDIR/configure.log, the logs of '
+      + 'that same build, and '
       + '/proc/sys/vm/max_map_count, to size a guest; the regular expressions check the compiler warning patch 0001 '
       + 'turns an error into. It searches the repo for no class of finding.',
   },

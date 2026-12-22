@@ -1,9 +1,9 @@
 diff --git a/blink/baude.c b/blink/baude.c
 new file mode 100644
-index 0000000..80c5b1f
+index 0000000..3110792
 --- /dev/null
 +++ b/blink/baude.c
-@@ -0,0 +1,797 @@
+@@ -0,0 +1,807 @@
 +// baude.c -- one file that is Blink and the program it runs.
 +//
 +// clode writes baude as: this Blink binary, then a payload (the musl loader followed by upstream's
@@ -487,6 +487,16 @@ index 0000000..80c5b1f
 +// Is another process running a baude whose payload is this one (and so, perhaps, running from its unpack dir)? Read
 +// as clode's prune reads it (libexec/clode-launch.cjs): each process's /proc/<pid>/exe, which opens even when the file
 +// was deleted, and the trailer at its end. This process is not counted; one we may not open is not either.
++// Where /proc/<pid>/exe does not open (OpenBSD has no /proc; NetBSD only with procfs mounted) this finds nothing, and
++// that is right, not a gap (plan 2e wall W8): it is asked only of plan 1's layout, and a plan-1 baude found its payload
++// only through /proc/self/exe (on OpenBSD plan 1 did not even build), so none can be running there. The current
++// layout's own move-asides (incomplete, or a marker naming another path) ask nothing: a running session survives its
++// dir being moved, its open files and mappings staying, and once the unpack that moved it is done its paths name the
++// fresh one. MEASURED 2026-12-22 on linux-x64 and OpenBSD 8.0 amd64, a session paused in its dir while another run set
++// the dir aside: it ran on, and a new run by its path said hello with nothing to repair (baude-unpack.test.cjs, "a
++// running session's unpack dir"). Not measured: while that unpack runs, the final path does not exist (an unpack is
++// never half-built there, it is renamed into place), so a session that re-opens or re-execs by path in that window
++// fails: UNVERIFIED, and so on every host since the move-asides were added, not new here.
 +static int BaudeInUse(const struct BaudeTrailer *mine) {
 +  char path[64];
 +  struct BaudeTrailer t;

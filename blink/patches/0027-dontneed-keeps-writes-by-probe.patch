@@ -1,0 +1,256 @@
+blink patch 0027: patch 0018's own MADV_DONTNEED where configure measures the host keeping private writes, not on NetBSD by name; no linear memory there
+
+Bug: patch 0018 makes madvise(MADV_DONTNEED) drop a written private file page as Linux does, on a host whose own
+MADV_DONTNEED keeps it, but it was compiled in under #ifdef __NetBSD__. OpenBSD's MADV_DONTNEED keeps the page too, so
+on OpenBSD 8.0 amd64 a guest read back its own stale bytes where Linux gives the file's: the 0007 and 0018 tests
+failed there (plan 2e Task 1, wall W6; with 0001-0026 again in Task 4c, report-t2e4c-ob-amd64.txt):
+    -m dontneed: "file-private: byte 0 is 0x58, want 0x46"
+    -m dnlinear: "jit-reset: got 42, want 7"
+    -m dnfork: "file child-no-write: child: byte 0 is 0x50, want 0x46" (and the other private file cases)
+and dnmany and dnsplit the same way. Linear mode was wrong as well: there each guest page is a host mapping made
+with the guest's flags and 0007 hands the host's madvise() the range, which on such a host keeps written private
+pages.
+
+Fix, by measurement, not by name:
+- configure runs tool/config/dontneed_keeps_writes.c: a one-page MAP_PRIVATE mapping of a tmpfile() of 'F's, 'X'
+  written to byte 0, then madvise(MADV_DONTNEED). If the 'X' is still there and madvise(MADV_FREE) then brings the 'F'
+  back (the remedy 0018 builds on), it exits 0 and configure defines HAVE_DONTNEED_KEEPS_WRITES. Any other outcome,
+  a host without MADV_FREE included, leaves it undefined, as before.
+- Every #ifdef __NetBSD__ that 0018 added (memorymalloc.c, machine.h's PAGE_SHR) is now #ifdef
+  HAVE_DONTNEED_KEEPS_WRITES. memorymalloc.c's <fcntl.h>, which 0018 included for its pipe, moves below the Blink
+  headers, after config.h has said whether it is needed.
+- CanHaveLinearMemory() is false where HAVE_DONTNEED_KEEPS_WRITES is defined, as it already was on NetBSD: only mug
+  pages (one host mmap per guest mapping, PAGE_SHR telling shared from private) can be discarded exactly there.
+  Making linear pages exact would need 0018's write-then-MADV_FREE per page and a shared/private mark that linear
+  pages do not carry; baude always runs Blink with -m (no linear memory), so that is not built. On such a host plain
+  Blink without -m now runs without linear memory too, as it does on NetBSD.
+0018's code is unchanged and its NetBSD measurements stand. Its mechanism (a write to break copy-on-write sharing,
+then MADV_FREE) works on OpenBSD's UVM too: there the 0007 and 0018 tests pass with this patch, the dnfork, dnsplit
+and dnstop cases included.
+
+Measured, 2026-12-22 (plan 2e Task 4c; evidence in the baude-arm64 drop, openbsd/report-t2e4c-*.txt):
+- the probe's program, natively: linux-x64 (container baude-dev) exits 1 (DONTNEED discards); OpenBSD 8.0 amd64 and
+  NetBSD 11.1 amd64 exit 0; macOS 13 (x86_64), for the record, exits 8 (it keeps the write, and MADV_FREE does not
+  drop it either). NetBSD 11 arm64: UNVERIFIED (plan 2e Task 7's relay reads configure.log there).
+- configure: "checking for madvise(MADV_DONTNEED) keeping private writes...  no" on linux-x64, "yes" on OpenBSD and
+  NetBSD amd64.
+- OpenBSD 8.0 amd64, the four Blink/baude test files with 0001-0028: 0 failures; with 0001-0026 the 0007/0018 tests
+  fail as above.
+- What it compiles to: Blink built from 0001-0026 and from 0001-0028, every object's objdump -d compared
+  (objcmp.sh): on linux-x64, 164 objects, and only overlays.o and syscall.o differ (0028; memorymalloc.o and every
+  other object machine.h reaches are identical), so nothing of this patch reaches Linux. On NetBSD 11.1 amd64
+  (measured with an earlier 0005 amendment, a lock since dropped, so baude.o differed too) memorymalloc.o is
+  identical, so 0018's NetBSD code compiles to what it did under `#ifdef __NetBSD__`.
+- Re-soak tier: the new host (OpenBSD amd64). On NetBSD 11 arm64 and Ubuntu arm64 neither configure's answer nor the
+  objects are measured: UNVERIFIED until plan 2e Task 7, which soaks every gate host anyway (for 0028).
+Repro: test/blink-build.test.cjs "patch 0027" (configure's answer per host) and the "patch 0007" and "patch 0018"
+tests, which now run on OpenBSD with NetBSD's expectations (dnstop's no-fds line follows configure.log).
+
+diff --git a/blink/machine.h b/blink/machine.h
+index be38fd3..5afe8a9 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -105,9 +105,9 @@
+ #define PAGE_LOCK  0x0080000000000000  // a bit used to increment lock counts
+ #define PAGE_LOCKS 0x7f80000000000000  // a page can be locked by 255 threads
+ #define PAGE_XD    0x8000000000000000  // disable executing memory if bit set
+-#ifdef __NetBSD__
+-// patch 0018: bit 51, between PAGE_TA and PAGE_GROW: the page is part of a
+-// MAP_SHARED mug mapping, so madvise(MADV_DONTNEED) must keep its bytes
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
++// patches 0018, 0027: bit 51, between PAGE_TA and PAGE_GROW: the page is part
++// of a MAP_SHARED mug mapping, so madvise(MADV_DONTNEED) must keep its bytes
+ #define PAGE_SHR   0x0008000000000000
+ #endif
+ 
+@@ -126,8 +126,12 @@
+ #define FILEMAP_CONTAINER(e)  DLL_CONTAINER(struct FileMap, elem, e)
+ #define HOSTPAGE_CONTAINER(e) DLL_CONTAINER(struct HostPage, elem, e)
+ 
++// patch 0027: where the host's madvise(MADV_DONTNEED) keeps written private
++// pages (configure's dontneed_keeps_writes probe), only mug pages can be made
++// to read as linux's do (patch 0018), so there is no linear memory either
+ #if defined(NOLINEAR) || defined(__SANITIZE_THREAD__) || \
+-    defined(__CYGWIN__) || defined(__NetBSD__) || defined(__FILC__)
++    defined(__CYGWIN__) || defined(__NetBSD__) || defined(__FILC__) || \
++    defined(HAVE_DONTNEED_KEEPS_WRITES)
+ #define CanHaveLinearMemory() false
+ #else
+ #define CanHaveLinearMemory() CAN_64BIT
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index 9cb9246..68a0263 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -20,9 +20,6 @@
+ #include <string.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
+-#ifdef __NetBSD__
+-#include <fcntl.h>
+-#endif
+ #include "assert.h"
+ #include "atomic.h"
+ #include "bitscan.h"
+@@ -44,6 +41,9 @@
+ #include "types.h"
+ #include "util.h"
+ #include "x86.h"
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
++#include <fcntl.h>
++#endif
+ 
+ struct Allocator {
+   pthread_mutex_t_ lock;
+@@ -928,7 +928,7 @@ static int DetermineHostProtection(int prot) {
+   return sysprot;
+ }
+ 
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+ // patch 0018: a private file page of a read-only host mapping that has just
+ // been made writable, and so split off into a host map entry of its own. When
+ // such a page is written, NetBSD may merge its entry with a neighbouring one
+@@ -1098,7 +1098,7 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+     vss_delta += pages;
+     s->memstat.reserved += pages;
+     flags |= PAGE_HOST | PAGE_MAP | PAGE_MUG | PAGE_RSRV;
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+     if (shared)
+       flags |= PAGE_SHR;
+ #endif
+@@ -1123,7 +1123,7 @@ i64 ReserveVirtual(struct System *s, i64 virt, i64 size, u64 flags, int fd,
+   long bulkskew = 0;
+   i64 bulkstart = virt;
+   if ((flags & PAGE_MAP) && (flags & PAGE_MUG) && size >= 1048576
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+       // patch 0018: not for a writable private file mapping. NetBSD splits a
+       // host map entry when part of it is mprotect()ed or munmap()ed, and a
+       // split of an entry that has private copies leaves them shared by the
+@@ -1434,7 +1434,7 @@ static int ProtectMugPages(u8 *mi, i64 ti, i64 virt, i64 end, int sysprot,
+     real = FindHostPage(pt);
+     while ((uintptr_t)real & (pagesize - 1))
+       real -= 4096;
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+     if ((sysprot & PROT_WRITE) && !(pt & PAGE_SHR)) {
+       if (Mprotect(real, pagesize, sysprot, "mug")) {
+         LOGF("mprotect(pt=%#" PRIx64 ", real=%p, size=%#lx, prot=%d) "
+@@ -1589,7 +1589,7 @@ MemoryDisappeared:
+   return enomem();
+ }
+ 
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+ // patch 0018: a pipe for DontNeedPrivateMug(), its ends moved to blink's own
+ // fd range (kMinBlinkFd and up, as blink's other fds), so that a guest thread
+ // that dup2()s onto a low fd number cannot meet it. pipe2() itself still takes
+@@ -1701,7 +1701,7 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+   i64 a, b, end, orig_virt;
+   bool code_changed, hole;
+   struct ContiguousMemoryRanges ranges;
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+   int err = 0, fds[2] = {-1, -1};
+ #endif
+   if (virt & 4095)
+@@ -1737,7 +1737,7 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+         // private anonymous page that has been touched
+         memset(FindHostPage(pt), 0, 4096);
+       } else if (key == (PAGE_HOST | PAGE_MAP | PAGE_MUG) && pagesize == 4096) {
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+         // a shared page keeps its bytes, as on Linux; a private one is a
+         // file page. on a failure stop here, as Linux stops at the first
+         // mapping it refuses: the pages before stay discarded, this page and
+@@ -1768,7 +1768,7 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+       virt += 4096;
+       break;
+     }
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+     if (err)
+       break;
+ #endif
+@@ -1787,7 +1787,7 @@ int AdviseDontNeedVirtual(struct System *s, i64 virt, i64 size) {
+   free(ranges.p);
+   if (code_changed)
+     InvalidateSystem(s, false, true);
+-#ifdef __NetBSD__
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
+   CloseDontNeedPipe(fds);
+   if (err) {
+     errno = err;
+diff --git a/config.h.in b/config.h.in
+index 9a3960c..cfaecbf 100644
+--- a/config.h.in
++++ b/config.h.in
+@@ -73,6 +73,11 @@
+ // #define HAVE_SCHED_GETCPU
+ // #define HAVE_PTHREAD_CPU_NUMBER_NP
+ 
++// defined where the host's madvise(MADV_DONTNEED) keeps what was written to a
++// private file page and its MADV_FREE drops it (netbsd, openbsd), so blink
++// discards such pages itself and has no linear memory (patches 0018, 0027)
++// #define HAVE_DONTNEED_KEEPS_WRITES
++
+ // defined if the c library's fma() and fmaf() are correctly fused. when
+ // they aren't (e.g. newlib on cygwin), blink uses the ones in blink/fma.c
+ // #define HAVE_FMA
+diff --git a/configure b/configure
+index 40c3ac8..e9fdbab 100755
+--- a/configure
++++ b/configure
+@@ -729,6 +729,7 @@ wait
+ ( config struct_timezone "checking for struct timezone... " uncomment "#define HAVE_STRUCT_TIMEZONE" ) &
+ ( config sa_len "checking for sockaddr::sa_len... " uncomment "#define HAVE_SA_LEN" ) &
+ ( config map_shared "checking for mmap(MAP_SHARED)... " uncomment "#define HAVE_MAP_SHARED" ) &
++( config dontneed_keeps_writes "checking for madvise(MADV_DONTNEED) keeping private writes... " uncomment "#define HAVE_DONTNEED_KEEPS_WRITES" ) &
+ ( config sched_yield "checking for sched_yield()... " uncomment "#define HAVE_SCHED_YIELD" ) &
+ ( config clock_settime "checking for clock_settime()... " uncomment "#define HAVE_CLOCK_SETTIME" ) &
+ ( config sched_h "checking for sched.h... " uncomment "#define HAVE_SCHED_H" ) &
+diff --git a/tool/config/dontneed_keeps_writes.c b/tool/config/dontneed_keeps_writes.c
+new file mode 100644
+index 0000000..75040af
+--- /dev/null
++++ b/tool/config/dontneed_keeps_writes.c
+@@ -0,0 +1,38 @@
++// checks whether the host's madvise(MADV_DONTNEED) keeps what was written to
++// a private file page (local patches 0018 and 0027). linux discards the
++// written copy, so the file's bytes show through again, which is what a linux
++// guest expects; netbsd and openbsd keep it. exits 0 only when the host keeps
++// it and its MADV_FREE then drops it, the remedy patch 0018 builds on.
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++int main(int argc, char *argv[]) {
++  FILE *f;
++  long n;
++  char *buf;
++  volatile char *p;
++  if ((n = sysconf(_SC_PAGESIZE)) <= 0)
++    return 2;
++  if (!(f = tmpfile()) || !(buf = malloc(n)))
++    return 3;
++  memset(buf, 'F', n);
++  if (fwrite(buf, 1, n, f) != (size_t)n || fflush(f))
++    return 4;
++  p = (volatile char *)mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE,
++                            fileno(f), 0);
++  if (p == (volatile char *)MAP_FAILED)
++    return 5;
++  p[0] = 'X';
++  if (madvise((void *)p, n, MADV_DONTNEED))
++    return 6;
++  if (p[0] != 'X')
++    return 1;  // discarded, as linux does: nothing to make up for
++  if (madvise((void *)p, n, MADV_FREE))
++    return 7;
++  if (p[0] != 'F')
++    return 8;
++  return 0;
++}

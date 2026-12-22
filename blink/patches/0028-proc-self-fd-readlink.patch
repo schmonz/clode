@@ -1,0 +1,199 @@
+blink patch 0028: readlink() of the guest's own /proc/self/fd/N where the host's /proc does not answer it as Linux's does
+
+Bug: Linux's readlink("/proc/self/fd/N") names the file fd N is open on, symlinks resolved, and programs use it as
+realpath(): Bun opens a path and reads that link. Blink passes the readlink to the host. A host with no such /proc
+entry answers ENOENT (OpenBSD has no procfs at all; NetBSD has one only when it is mounted), and NetBSD's procfs,
+mounted -o linux, makes fd/N a link only for a directory: for an open file readlink() says EINVAL. Claude Code under
+baude on OpenBSD 8.0 amd64 then exited 1 after ~12 s with "Can't access working directory ...: Path ... does not
+exist" (plan 2e Task 4a/4b, wall W12; ktrace: open(cwd) = 10, then readlinkat(AT_FDCWD, "/proc/self/fd/10") ENOENT,
+repeated).
+
+Fix: when the host's readlink() of a path fails with ENOENT, ENOTDIR or EINVAL (Linux's fd/N is always a link, so
+EINVAL there means a /proc that is not Linux's), and the path is /proc/self/fd/N or
+/proc/<the guest's pid>/fd/N, and N is one of the guest's fds with an absolute path recorded at its open (Blink keeps
+fd->path: the open's path joined to its dirfd's), the answer is that path resolved through the overlays as the guest
+sees them (OverlaysRealpath(), new in overlays.c: realpath() under each overlay as OverlaysOpen() looks, a restricted
+root's prefix taken off), or the recorded path itself if it no longer resolves (Linux would add " (deleted)"). A
+buffer too small gets the first bytes, as readlink() truncates. Anything else (another path, an fd that is not open,
+one opened by a path relative to the cwd, one Blink records no path for, like a socket) fails with the host's own
+errno, as before. Only in the DISABLE_VFS build (the default; the VFS build has its own procfs). Where the host's
+/proc answers (Linux; NetBSD with procfs, for a directory), nothing changes: the fallback runs only after the host
+said ENOENT, ENOTDIR or EINVAL.
+Limits: an fd opened relative to the cwd has no absolute record (making one would cost a getcwd() per such open on
+every host); /proc/self/cwd is not answered; and the answer does not follow renames: it is the path recorded at the
+open, resolved now, so after a rename (and another file made at the old path) it names that other file, where Linux
+follows the open file itself. Claude Code 2.1.353 needs none of these (below).
+
+Measured, 2026-12-22 (plan 2e Task 4c; evidence in the baude-arm64 drop, openbsd/report-t2e4c-*.txt):
+- procfd.c (a static guest: a dir, a file in it, openat() of that file, the dir through a symlink, /proc/<pid>/fd/N,
+  a 2-byte buffer, an fd not open). OpenBSD 8.0 amd64, Blink 0001-0026, -m and linear alike: every readlink fails,
+  "dir: readlink(/proc/self/fd/3) failed: No such file or directory" (the not-open case alone passes); with 0028 all
+  ok. linux-x64: all ok with 0001-0026 and with 0001-0028 (the host's procfs answers). NetBSD 11.1 amd64, procfs
+  mounted -o linux, with 0028 as first written (ENOENT and ENOTDIR only): "file: readlink(/proc/self/fd/4) failed:
+  Invalid argument", the same for openat, the directory cases ok (`ls -la /proc/self/fd/` there lists the directory
+  fd as a link and the open file as a plain entry, "fd//4: Invalid argument"); with EINVAL taken too, all ok.
+- `claude -p hello` (2.1.353, fresh HOME, no login) under baude on OpenBSD 8.0 amd64 with 0001-0028: rc 1, "Not logged
+  in · Please run /login", 34.4 s (the first run, which unpacks) and 27.9 s, and with the final 0028 (EINVAL too)
+  38.2 s and 29.3 s, as the soak expects; with 0001-0026 it
+  stopped at W12 (Task 4b: rc 1, 11-13 s, no "Not logged in").
+- What it compiles to: objcmp.sh, 0001-0026 against 0001-0028, on linux-x64 (164 objects): overlays.o and
+  syscall.o differ (this patch), nothing else (0005's amendment is a comment). On NetBSD 11.1 amd64, measured with an
+  earlier 0005 amendment (a lock since dropped): overlays.o and syscall.o, and baude.o for that lock.
+Repro: test/blink-build.test.cjs "patch 0028" (test/fixtures/blink/procfd.c), -m and linear.
+
+diff --git a/blink/overlays.c b/blink/overlays.c
+index 6f04855..4d4cbf7 100644
+--- a/blink/overlays.c
++++ b/blink/overlays.c
+@@ -180,6 +180,50 @@ char *OverlaysGetcwd(char *output, size_t size) {
+   return output;
+ }
+ 
++// patch 0028: realpath() of an absolute guest path, found through the
++// overlays as OverlaysOpen() finds it, and given back as the guest names it
++// (a restricted root's prefix taken off). Returns 0 with errno set if no
++// overlay has it, or if a restricted root's answer lies outside that root.
++char *OverlaysRealpath(const char *path, char output[PATH_MAX]) {
++  size_t i, n, m;
++  int err = ENOENT;
++  char buf[PATH_MAX], real[PATH_MAX];
++  if (path[0] != '/') {
++    errno = EINVAL;
++    return 0;
++  }
++  for (i = 0; g_overlays[i]; ++i) {
++    if (!*g_overlays[i]) {
++      if (realpath(path, output))
++        return output;
++    } else {
++      n = strlen(g_overlays[i]);
++      m = strlen(path);
++      if (n + m + 1 > sizeof(buf)) {
++        errno = ENAMETOOLONG;
++        return 0;
++      }
++      memcpy(buf, g_overlays[i], n);
++      memcpy(buf + n, path, m + 1);
++      if (realpath(buf, real)) {
++        if (memcmp(real, g_overlays[i], n) || (real[n] && real[n] != '/')) {
++          errno = ENOENT;
++          return 0;
++        }
++        if (!real[n])
++          real[--n] = '/';  // the root itself, which the guest names "/"
++        memmove(output, real + n, strlen(real + n) + 1);
++        return output;
++      }
++    }
++    if (errno != ENOENT && errno != ENOTDIR)
++      return 0;
++    err = errno;
++  }
++  errno = err;
++  return 0;
++}
++
+ static int Chdir(const char *path) {
+   return chdir(path);
+ }
+diff --git a/blink/overlays.h b/blink/overlays.h
+index fea4151..bf477f0 100644
+--- a/blink/overlays.h
++++ b/blink/overlays.h
+@@ -1,5 +1,6 @@
+ #ifndef BLINK_OVERLAYS_H_
+ #define BLINK_OVERLAYS_H_
++#include <limits.h>
+ #include <stdbool.h>
+ #include <sys/stat.h>
+ #include <sys/types.h>
+@@ -10,6 +11,7 @@
+ int OverlaysChdir(const char *);
+ int SetOverlays(const char *, bool);
+ char *OverlaysGetcwd(char *, size_t);
++char *OverlaysRealpath(const char *, char[PATH_MAX]);
+ int OverlaysUnlink(int, const char *, int);
+ int OverlaysMkdir(int, const char *, mode_t);
+ int OverlaysMkfifo(int, const char *, mode_t);
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 04803c8..e5c54a4 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -3988,6 +3988,63 @@ static int SysFcntl(struct Machine *m, i32 fildes, i32 cmd, i64 arg) {
+   return rc;
+ }
+ 
++#ifdef DISABLE_VFS
++// patch 0028: readlink() of the guest's own /proc/self/fd/N (or /proc/PID/fd/N
++// with its own pid), for a host whose /proc does not answer it as Linux's does
++// (OpenBSD has no procfs at all; NetBSD has it only when mounted, and then its
++// fd/N is a link only for a directory: for a file readlink() says EINVAL, as
++// for anything that is not a link). Linux names the file that fd N is open
++// on, symlinks resolved, and programs use that as realpath():
++// Bun opens a directory and reads its link, and without an answer Claude Code
++// stops with "Can't access working directory". The answer comes from the path
++// blink recorded when the guest opened the fd, resolved through the overlays,
++// or as recorded if it no longer resolves (Linux then adds " (deleted)").
++// An fd opened by a relative path from the cwd has no absolute record, and an
++// fd blink has no path for (a socket, a pipe) none at all: those, like any
++// other path, fail with `err`, the host's own errno.
++static ssize_t ReadlinkOwnFd(struct Machine *m, const char *path, char *buf,
++                             size_t size, int err) {
++  int fildes;
++  size_t n;
++  char *rec;
++  struct Fd *fd;
++  const char *p, *ans;
++  char prefix[40], real[PATH_MAX];
++  snprintf(prefix, sizeof(prefix), "/proc/%d/fd/", m->system->pid);
++  if (StartsWith(path, "/proc/self/fd/")) {
++    p = path + strlen("/proc/self/fd/");
++  } else if (StartsWith(path, prefix)) {
++    p = path + strlen(prefix);
++  } else {
++    errno = err;
++    return -1;
++  }
++  if (!*p || strlen(p) > 9 || strspn(p, "0123456789") != strlen(p)) {
++    errno = err;
++    return -1;
++  }
++  fildes = atoi(p);
++  rec = 0;
++  LOCK(&m->system->fds.lock);
++  if ((fd = GetFd(&m->system->fds, fildes)) && fd->path && fd->path[0] == '/')
++    rec = strdup(fd->path);
++  UNLOCK(&m->system->fds.lock);
++  if (!rec) {
++    errno = err;
++    return -1;
++  }
++#ifndef DISABLE_OVERLAYS
++  ans = OverlaysRealpath(rec, real) ? real : rec;
++#else
++  ans = realpath(rec, real) ? real : rec;
++#endif
++  n = MIN(strlen(ans), size);
++  memcpy(buf, ans, n);
++  free(rec);
++  return n;
++}
++#endif
++
+ static ssize_t SysReadlinkat(struct Machine *m, int dirfd, i64 pathaddr,
+                              i64 bufaddr, i64 bufsiz) {
+   char *buf;
+@@ -4014,7 +4071,12 @@ static ssize_t SysReadlinkat(struct Machine *m, int dirfd, i64 pathaddr,
+ #endif
+   if (!(buf = (char *)AddToFreeList(m, malloc(bufsiz))))
+     return -1;
+-  if ((rc = VfsReadlink(GetDirFildes(dirfd), path, buf, bufsiz)) != -1) {
++  rc = VfsReadlink(GetDirFildes(dirfd), path, buf, bufsiz);
++#ifdef DISABLE_VFS
++  if (rc == -1 && (errno == ENOENT || errno == ENOTDIR || errno == EINVAL))
++    rc = ReadlinkOwnFd(m, path, buf, bufsiz, errno);  // patch 0028
++#endif
++  if (rc != -1) {
+     if (CopyToUserWrite(m, bufaddr, buf, rc) == -1)
+       rc = -1;
+   }
