@@ -308,8 +308,10 @@ test('wrapper-prepares-unknown: a baude-route version not yet blobulated is blob
   assert.deepStrictEqual(lines(r.stdout, 'arg'), ['daemon', 'run', '--origin', 'transient']);
   const out = path.join(home, '.local', 'share', 'clode', 'baude', '2.1.353');
   assert.ok(fs.existsSync(out), 'the baude was written where prepare keeps it');
-  assert.deepStrictEqual(lines(r.stdout, 'shellprefix'), [path.join(home, '.local', 'share', 'clode', 'baude-shell-prefix')],
-    'the baude route runs the Bash tool through clode\'s shell prefix');
+  const prefix = path.join(home, '.local', 'share', 'clode', 'baude-shell', 'baude-shell-prefix');
+  assert.deepStrictEqual(lines(r.stdout, 'shellprefix'), [prefix], 'the baude route runs the Bash tool through clode\'s '
+    + 'shell prefix');
+  assert.strictEqual(fs.statSync(prefix).mode & 0o777, 0o755);
 });
 
 test('wrapper: an upstream-route version path runs as-is with the remaining args', { skip: NO_POSIX }, () => {

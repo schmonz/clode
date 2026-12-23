@@ -134,16 +134,16 @@ Under baude, Claude Code's shell snapshot defines the Bash tool's
 .Ic rg
 and
 .Ic find
-as functions that run the x86-64 claude, which the host's shell cannot
-execute, so
+as functions (or aliases) that run the x86-64 claude, which the host's
+shell cannot execute, so
 .Nm
 sets
 .Ev CLAUDE_CODE_SHELL_PREFIX
 to
-.Pa baude-shell-prefix
+.Pa baude-shell/baude-shell-prefix
 in its data directory, a
 .Pa /bin/sh
-script that removes those three functions after the snapshot is read.
+script that removes those three right after the snapshot is read.
 In the Bash tool they are then the host's own
 .Ic grep ,
 .Ic rg
@@ -160,15 +160,39 @@ installed,
 is not found.
 Claude Code's own Grep and Glob tools are not affected (UNVERIFIED: not
 measured under baude).
+Claude Code runs its hooks and its stdio MCP servers through the same
+prefix; the script runs those commands unchanged, with
+.Ev CLAUDE_CODE_SHELL
+or
+.Ev SHELL
+when it is bash or zsh, else the first of bash, zsh and sh on
+.Ev PATH .
 A
 .Ev CLAUDE_CODE_SHELL_PREFIX
 already set is kept as
 .Ev CLODE_USER_SHELL_PREFIX ,
-and the script runs each command through it.
+and the script runs each command through it, split as Claude Code splits a
+prefix: from its last
+.Dq \ -
+on, the rest is options.
+The prefix stays in the environment of the commands Claude Code runs, so a
 .Nm
-writes the script when its bytes differ, and does not set the prefix if the
-script or its directory belongs to another user or is writable by group or
-others.
+started from the Bash tool inherits it.
+.Nm
+writes the script when its bytes differ, and checks at each launch that
+.Pa baude-shell
+is 0700, that the script and that directory are the user's own and not
+writable by group or others, and that the data directory is the user's and
+not writable by every user; the data directory and its parents are trusted
+as the home directory is.
+When a check fails, or the script's path contains
+.Dq \ - ,
+.Nm
+says so and sets no prefix of its own, and an inherited one (a self-spawn,
+or a
+.Nm
+started from the Bash tool) is replaced by the user's own prefix or
+removed.
 Windows hosts are not covered.
 .Pp
 Under baude, a version Claude Code's own updater fetches cannot run until

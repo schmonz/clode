@@ -1,47 +1,58 @@
 'use strict';
-// libexec/clode-launch.cjs's baude shell prefix (BAUDE_SHELL_PREFIX, baudeShellPrefix): the script Claude Code's Bash
-// tool runs each command through on the baude route, and how clode writes it. The script runs under every POSIX sh
-// this host has (dash and the pdksh family stand in for NetBSD's and OpenBSD's /bin/sh); the shells it hands the
-// command to are stand-ins that record what they were given, except in the end-to-end tests, which run a real bash or
-// zsh against a stand-in snapshot. No upstream bytes: the command strings are the measured shape, written out here.
+// libexec/clode-launch.cjs's baude shell prefix (BAUDE_SHELL_PREFIX, baudeShellPrefix): the script Claude Code runs
+// its Bash tool's commands, hooks and stdio MCP servers through on the baude route, and how clode writes it. The
+// script runs under every POSIX sh this host has (dash and the pdksh family stand in for NetBSD's and OpenBSD's
+// /bin/sh); the shells it hands the command to are stand-ins that record what they were given, except in the
+// end-to-end tests, which run a real bash or zsh against a stand-in snapshot. No upstream bytes: the command strings
+// are the measured shapes (2.1.353, mock API, 2026-12-23), written out here.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { baudeShellPrefix, BAUDE_SHELL_PREFIX } = require('../libexec/clode-launch.cjs');
+const { baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX } = require('../libexec/clode-launch.cjs');
 
 const M = ' 2>/dev/null || true && ';
-const U = '{ \\builtin unset -f grep rg find; } >/dev/null 2>&1 || true && ';
+const U = '{ \\builtin unalias grep; \\builtin unalias rg; \\builtin unalias find; \\builtin unset -f grep rg find; }'
+  + ' >/dev/null 2>&1 || true && ';
 const WARN = "clode: the Bash tool's command did not start with its shell snapshot; grep, rg and find may fail under baude\n";
 
 function tmp() { return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-shprefix-'))); }
 const isExe = (p) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile(); } catch { return false; } };
-// The interpreters the script is held to: the host's /bin/sh plus whichever POSIX shells are installed.
-const INTERPRETERS = [...new Set(['/bin/sh', '/bin/dash', '/usr/bin/dash', '/bin/bash', '/bin/ksh', '/opt/pkg/bin/mksh',
-  '/opt/pkg/bin/oksh', '/opt/pkg/bin/pdksh', '/usr/bin/mksh', '/usr/bin/posh', '/bin/busybox']
-  .filter(isExe).map((p) => fs.realpathSync(p)))];
+// The interpreters the script is held to: the host's /bin/sh plus whichever POSIX shells are installed, each once
+// (by its real file), each run by the path it was found at. A busybox is a multi-call binary: run by its own name it
+// takes its first argument as the applet, so it runs as `busybox sh`, and a /bin/sh that is busybox is one of those.
+const INTERPRETERS = (() => {
+  const seen = new Map();
+  for (const p of ['/bin/sh', '/bin/dash', '/usr/bin/dash', '/bin/bash', '/bin/ksh', '/opt/pkg/bin/mksh',
+    '/opt/pkg/bin/oksh', '/opt/pkg/bin/pdksh', '/usr/bin/mksh', '/usr/bin/posh', '/bin/busybox'].filter(isExe)) {
+    const real = fs.realpathSync(p);
+    const busybox = path.basename(real) === 'busybox';
+    const key = busybox ? 'busybox sh' : real;
+    if (!seen.has(key)) seen.set(key, busybox && path.basename(p) === 'busybox' ? [p, 'sh'] : [p]);
+  }
+  return [...seen.values()];
+})();
 function which(name) {
   for (const d of (process.env.PATH || '').split(':')) if (d && isExe(path.join(d, name))) return path.join(d, name);
   return null;
 }
 
-// A dir of recording stand-ins: each writes its own path to $OUT.who, its argument count to $OUT.argc, and its last
-// argument (the command, after -c) to $OUT.
+// A dir of recording stand-ins: each writes its own path to $OUT.who, its arguments to $OUT.args (each followed by
+// \001), and its last argument (the command, after -c) to $OUT.
 function standIns(dir, names) {
   fs.mkdirSync(dir, { recursive: true });
   for (const n of names) {
-    const p = path.join(dir, n);
-    fs.writeFileSync(p, '#!/bin/sh\nprintf %s "$0" >"$OUT.who"; printf %s "$#" >"$OUT.argc"\n'
-      + 'for a; do last=$a; done; printf %s "$last" >"$OUT"\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, n), '#!/bin/sh\nprintf %s "$0" >"$OUT.who"; : >"$OUT.args"\n'
+      + 'for a; do printf \'%s\\001\' "$a" >>"$OUT.args"; last=$a; done; printf %s "$last" >"$OUT"\n', { mode: 0o755 });
   }
 }
 
 function setup() {
   const root = tmp();
   const got = baudeShellPrefix({ CLODE_STATE_ROOT: root });
-  assert.ok(got.path, got.refusal);
+  assert.ok(!got.refusal, got.refusal);
   const fake = path.join(root, 'fake');
   standIns(fake, ['bash', 'zsh', 'sh', 'userprefix']);
   return { root, script: got.path, fake, out: path.join(root, 'out') };
@@ -49,129 +60,179 @@ function setup() {
 
 // Run the script under `sh` with `cmd` as its one argument; return what the stand-in got. SHELL is always set: bash,
 // ksh and the rest set it themselves when it is unset (to the passwd shell, or /bin/sh), which would pick a real shell.
+// The script uses only builtins, so PATH can be a stand-in dir alone.
 const NO_SHELL = '/nonexistent/no-such-shell';
 function run(s, sh, cmd, env = {}) {
-  for (const f of [s.out, s.out + '.who', s.out + '.argc']) fs.rmSync(f, { force: true });
-  const r = spawnSync(sh, [s.script, cmd], { encoding: 'utf8',
-    env: { PATH: `${s.fake}:/usr/bin:/bin`, OUT: s.out, SHELL: NO_SHELL, ...env } });
+  for (const f of [s.out, s.out + '.who', s.out + '.args']) fs.rmSync(f, { force: true });
+  const r = spawnSync(sh[0], [...sh.slice(1), s.script, cmd], { encoding: 'utf8',
+    env: { PATH: s.fake, OUT: s.out, SHELL: NO_SHELL, ...env } });
   const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
-  return { status: r.status, stderr: r.stderr, cmd: read(s.out), who: read(s.out + '.who'), argc: read(s.out + '.argc') };
+  const args = read(s.out + '.args');
+  return { status: r.status, stderr: r.stderr, cmd: read(s.out), who: read(s.out + '.who'),
+    args: args === null ? null : args.split('\x01').slice(0, -1) };
 }
+const fk = (s, n) => path.join(s.fake, n);
 
 const SNAP = (shell, home = '/home/u') => `${home}/.claude/shell-snapshots/snapshot-${shell}-1766000000000-abc123.sh`;
+const CWD = ' && pwd -P >| /tmp/claude-1a2b-cwd';
 const REST = '{ \\builtin shopt -u extglob 2>/dev/null || true; } && eval \'grep -rn "a\'"\'"\'b $x \\\\n" .\nfind . '
-  + '-name "*.js" | head\' < /dev/null && pwd -P >| /tmp/claude-1a2b-cwd' + M + 'echo again';
+  + '-name "*.js" | head\' < /dev/null' + CWD + M + 'echo again';
+// A hook (run as `/bin/sh -c '<prefix> <hook>'`, so the hook's own text) and a stdio MCP server (its command line).
+const HOOK = 'echo hook-ran "$PPID" >> /tmp/hook.out';
+const MCP = "/bin/echo 'mcp hi' x";
 
-test('the written script is the one clode carries, mode 0755', () => {
+test('the written script is the one clode carries, mode 0755, in a 0700 baude-shell/ of the data dir', () => {
   const s = setup();
+  assert.strictEqual(s.script, path.join(s.root, 'share', 'clode', 'baude-shell', 'baude-shell-prefix'));
   assert.strictEqual(fs.readFileSync(s.script, 'utf8'), BAUDE_SHELL_PREFIX);
   assert.strictEqual(fs.statSync(s.script).mode & 0o777, 0o755);
+  assert.strictEqual(fs.statSync(path.dirname(s.script)).mode & 0o777, 0o700);
   assert.ok(INTERPRETERS.length >= 1);
 });
 
 for (const sh of INTERPRETERS) {
-  test(`${sh}: a bash snapshot command gets the unset group after its first || true &&, the rest byte for byte`, () => {
-    const s = setup();
-    const head = `source ${SNAP('bash')}`;
-    const r = run(s, sh, head + M + REST);
-    assert.strictEqual(r.stderr, '');
-    assert.strictEqual(r.cmd, head + M + U + REST);
-    assert.strictEqual(r.who, path.join(s.fake, 'bash'));
-    assert.strictEqual(r.argc, '2');
-  });
+  const name = sh.join(' ');
+  test(`${name}: a bash snapshot command gets the unalias/unset group after its first || true &&, the rest as it was`,
+    () => {
+      const s = setup();
+      const head = `source ${SNAP('bash')}`;
+      const r = run(s, sh, head + M + REST);
+      assert.strictEqual(r.stderr, '');
+      assert.strictEqual(r.cmd, head + M + U + REST);
+      assert.strictEqual(r.who, fk(s, 'bash'));
+      assert.deepStrictEqual(r.args, ['-c', head + M + U + REST]);
+    });
 
-  test(`${sh}: a zsh snapshot behind a quoted path with a space runs zsh`, () => {
+  test(`${name}: snapshot paths with a space, quotes, globs, $, %, # and backslashes`, () => {
     const s = setup();
-    const head = `source '${SNAP('zsh', '/home/a b')}'`;
-    const r = run(s, sh, head + M + 'echo "$HOME"\necho \'$x\' \\');
-    assert.strictEqual(r.stderr, '');
-    assert.strictEqual(r.cmd, head + M + U + 'echo "$HOME"\necho \'$x\' \\');
-    assert.strictEqual(r.who, path.join(s.fake, 'zsh'));
-  });
-
-  test(`${sh}: a command that does not start with the snapshot is run unchanged, by sh, with one line on stderr`, () => {
-    const s = setup();
-    for (const cmd of ['echo hi', `cd /x && source ${SNAP('bash')}${M}echo`, `source /etc/profile${M}grep x`,
-      `source ${SNAP('bash')} && echo`, `  source ${SNAP('bash')}${M}echo`, '']) {
-      const r = run(s, sh, cmd);
-      assert.strictEqual(r.stderr, WARN, cmd);
-      assert.strictEqual(r.cmd, cmd, cmd);
-      assert.strictEqual(r.who, path.join(s.fake, 'sh'), cmd);
+    for (const home of ['/home/a b', "/h/q'\\''uo", '/h/a*b', '/h/[x]', '/h/d$x', '/h/p%%c#d', '/h/b\\s', '/h/x -y']) {
+      const head = `source '${SNAP('zsh', home)}'`;
+      const r = run(s, sh, head + M + 'echo "$HOME"\necho \'$x\' \\' + CWD);
+      assert.strictEqual(r.stderr, '', home);
+      assert.strictEqual(r.cmd, head + M + U + 'echo "$HOME"\necho \'$x\' \\' + CWD, home);
+      assert.strictEqual(r.who, fk(s, 'zsh'), home);
     }
   });
 
-  test(`${sh}: an unknown snapshot shell runs sh, rewritten`, () => {
+  test(`${name}: a Bash tool command without the snapshot is run unchanged, with one line on stderr`, () => {
     const s = setup();
-    const head = `source ${SNAP('fish')}`;
-    const r = run(s, sh, head + M + 'echo');
-    assert.strictEqual(r.cmd, head + M + U + 'echo');
-    assert.strictEqual(r.who, path.join(s.fake, 'sh'));
+    for (const cmd of [`echo hi${CWD}`, `cd /x && source ${SNAP('bash')}${M}echo${CWD}`,
+      `source /etc/profile${M}grep x${CWD}`, `source ${SNAP('bash')} && echo${CWD}`, `  source ${SNAP('bash')}${M}x${CWD}`]) {
+      const r = run(s, sh, cmd);
+      assert.strictEqual(r.stderr, WARN, cmd);
+      assert.strictEqual(r.cmd, cmd, cmd);
+      assert.strictEqual(r.who, fk(s, 'bash'), cmd);
+    }
   });
 
-  test(`${sh}: the shell is CLAUDE_CODE_SHELL, else SHELL, when its basename is the snapshot's, else the name on PATH`, () => {
+  test(`${name}: a hook's or an MCP server's command is run unchanged and silently`, () => {
+    const s = setup();
+    for (const cmd of [HOOK, MCP, '', 'jq .x; exit 2']) {
+      const r = run(s, sh, cmd);
+      assert.strictEqual(r.stderr, '', cmd);
+      assert.strictEqual(r.cmd, cmd, cmd);
+      assert.deepStrictEqual(r.args, ['-c', cmd], cmd);
+    }
+  });
+
+  test(`${name}: the snapshot's shell from CLAUDE_CODE_SHELL, else SHELL, by basename, else on PATH`, () => {
     const s = setup();
     const other = path.join(s.root, 'other');
-    standIns(other, ['bash', 'zsh']);
+    standIns(other, ['bash', 'zsh', 'fish']);
     const cmd = `source ${SNAP('bash')}${M}echo`;
     const ob = path.join(other, 'bash');
     assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: ob, SHELL: '/nonexistent/bash' }).who, ob);
     assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: path.join(other, 'zsh'), SHELL: ob }).who, ob);
-    assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: path.join(other, 'zsh'), SHELL: '/bin/zsh' }).who, path.join(s.fake, 'bash'));
-    assert.strictEqual(run(s, sh, cmd, { SHELL: path.join(other, 'bashful') }).who, path.join(s.fake, 'bash'));
+    assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: path.join(other, 'zsh'), SHELL: '/bin/zsh' }).who,
+      fk(s, 'bash'));
+    assert.strictEqual(run(s, sh, cmd, { SHELL: path.join(other, 'bashful') }).who, fk(s, 'bash'));
   });
 
-  test(`${sh}: a user's prefix gets the rewritten command as its one argument; one that is this script is not re-entered`,
+  test(`${name}: otherwise CLAUDE_CODE_SHELL or SHELL when bash or zsh, else bash, zsh, sh on PATH`, () => {
+    const s = setup();
+    const other = path.join(s.root, 'other');
+    standIns(other, ['bash', 'zsh', 'fish', 'tcsh']);
+    const o = (n) => path.join(other, n);
+    for (const cmd of [HOOK, `source ${SNAP('fish')}${M}echo`]) {
+      assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('zsh'), SHELL: o('bash') }).who, o('zsh'), cmd);
+      assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('fish'), SHELL: o('bash') }).who, o('bash'), cmd);
+      assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('fish'), SHELL: o('tcsh') }).who, fk(s, 'bash'), cmd);
+    }
+    const only = (names) => { const d = path.join(s.root, `only-${names.join('-')}`); standIns(d, names); return d; };
+    const z = only(['zsh', 'sh']);
+    assert.strictEqual(run(s, sh, HOOK, { PATH: z, SHELL: o('fish') }).who, path.join(z, 'zsh'));
+    const plain = only(['sh']);
+    assert.strictEqual(run(s, sh, HOOK, { PATH: plain }).who, path.join(plain, 'sh'));
+    // A bash snapshot with no bash anywhere: the fallback still finds a shell.
+    assert.strictEqual(run(s, sh, `source ${SNAP('bash')}${M}echo`, { PATH: z }).who, path.join(z, 'zsh'));
+    // The unknown snapshot shell is still rewritten.
+    assert.strictEqual(run(s, sh, `source ${SNAP('fish')}${M}echo`).cmd, `source ${SNAP('fish')}${M}${U}echo`);
+  });
+
+  test(`${name}: a user's prefix gets the command as its one argument, split at its last " -" as upstream splits it`,
     () => {
       const s = setup();
       const head = `source ${SNAP('zsh')}`;
-      const up = path.join(s.fake, 'userprefix');
+      const up = fk(s, 'userprefix');
       const r = run(s, sh, head + M + REST, { CLODE_USER_SHELL_PREFIX: up });
       assert.strictEqual(r.who, up);
-      assert.strictEqual(r.argc, '1');
-      assert.strictEqual(r.cmd, head + M + U + REST);
-      const n = run(s, sh, 'echo x', { CLODE_USER_SHELL_PREFIX: up });
-      assert.strictEqual(n.who, up);
-      assert.strictEqual(n.cmd, 'echo x');
-      assert.strictEqual(n.stderr, WARN);
-      const self = run(s, sh, head + M + 'echo', { CLODE_USER_SHELL_PREFIX: s.script });
-      assert.strictEqual(self.who, path.join(s.fake, 'zsh'));
+      assert.deepStrictEqual(r.args, [head + M + U + REST]);
+      const h = run(s, sh, HOOK, { CLODE_USER_SHELL_PREFIX: up });
+      assert.deepStrictEqual([h.who, h.args, h.stderr], [up, [HOOK], '']);
+      assert.deepStrictEqual(run(s, sh, MCP, { CLODE_USER_SHELL_PREFIX: `${up} -v` }).args, ['-v', MCP]);
+      // Upstream splices the options into a shell line unquoted, so they are words.
+      assert.deepStrictEqual(run(s, sh, MCP, { CLODE_USER_SHELL_PREFIX: `${up} -o a  b` }).args, ['-o', 'a', 'b', MCP]);
+      // From the LAST " -": `<up> -x -y` is the program `<up> -x` with -y, which is not there (as upstream fails).
+      const two = run(s, sh, MCP, { CLODE_USER_SHELL_PREFIX: `${up} -x -y` });
+      assert.strictEqual(two.who, null);
+      assert.notStrictEqual(two.status, 0);
+      // A leading " -" is no split (upstream: lastIndexOf > 0).
+      assert.strictEqual(run(s, sh, MCP, { CLODE_USER_SHELL_PREFIX: ' -v' }).who, null);
+      // This script as the user's prefix is not re-entered.
+      assert.strictEqual(run(s, sh, head + M + 'echo', { CLODE_USER_SHELL_PREFIX: s.script }).who, fk(s, 'zsh'));
     });
 }
 
-// End to end: a real shell sources a stand-in snapshot whose grep, rg and find are functions that fail the way the
-// x86-64 claude fails on a foreign host (rc 126), and the Bash tool's command then runs grep and find.
+// End to end: a real shell sources a stand-in snapshot whose grep, rg and find are functions (or, for rg, an alias,
+// the writer's variant with no argv0) that fail the way the x86-64 claude fails on a foreign host (rc 126), and the
+// Bash tool's command then runs grep and find, and rg as the alias would have it.
 for (const shell of ['bash', 'zsh']) {
   const real = which(shell);
-  test(`end to end under a real ${shell}: after the snapshot, grep and find are the host's own`, { skip: !real }, () => {
-    const s = setup();
-    const snapDir = path.join(s.root, 'home', '.claude', 'shell-snapshots');
-    fs.mkdirSync(snapDir, { recursive: true });
-    const snap = path.join(snapDir, `snapshot-${shell}-1-x.sh`);
-    fs.writeFileSync(snap, ['grep() { echo shadow-grep >&2; return 126; }', 'find() { echo shadow-find >&2; return 126; }',
-      'rg() { echo shadow-rg >&2; return 126; }', 'snapped=yes', ''].join('\n'));
-    const work = path.join(s.root, 'work');
-    fs.mkdirSync(work);
-    fs.writeFileSync(path.join(work, 'f.txt'), 'hello\n');
-    const cmd = `source ${snap}${M}eval 'cd ${work} && echo "snapped=$snapped" && grep -c hello f.txt && find . -name f.txt'`;
-    const r = spawnSync('/bin/sh', [s.script, cmd], { encoding: 'utf8',
-      env: { PATH: process.env.PATH, CLAUDE_CODE_SHELL: real, HOME: path.join(s.root, 'home') } });
-    assert.strictEqual(r.stderr, '');
-    assert.strictEqual(r.stdout, 'snapped=yes\n1\n./f.txt\n');
-    assert.strictEqual(r.status, 0);
-    const before = spawnSync(real, ['-c', cmd], { encoding: 'utf8', env: { PATH: process.env.PATH } });
-    assert.strictEqual(before.status, 126, 'without the prefix the stand-in shadow answers');
-  });
+  test(`end to end under a real ${shell}: after the snapshot, grep, find and an aliased rg are not the shadows`,
+    { skip: !real }, () => {
+      const s = setup();
+      const snapDir = path.join(s.root, 'home', '.claude', 'shell-snapshots');
+      fs.mkdirSync(snapDir, { recursive: true });
+      const snap = path.join(snapDir, `snapshot-${shell}-1-x.sh`);
+      fs.writeFileSync(snap, [shell === 'bash' ? 'shopt -s expand_aliases' : ':',
+        'grep() { echo shadow-grep >&2; return 126; }', 'find() { echo shadow-find >&2; return 126; }',
+        "alias rg='echo shadow-rg >&2; return 126 2>/dev/null || false'", 'snapped=yes', ''].join('\n'));
+      const work = path.join(s.root, 'work');
+      fs.mkdirSync(work);
+      fs.writeFileSync(path.join(work, 'f.txt'), 'hello\n');
+      const cmd = `source ${snap}${M}eval 'cd ${work} && echo "snapped=$snapped" && grep -c hello f.txt `
+        + '&& find . -name f.txt && { rg -q x 2>/dev/null; echo "rg=$?"; }\'' + ` && pwd -P >| ${s.root}/claude-1-cwd`;
+      const r = spawnSync('/bin/sh', [s.script, cmd], { encoding: 'utf8',
+        env: { PATH: '/usr/bin:/bin', CLAUDE_CODE_SHELL: real, HOME: path.join(s.root, 'home') } });
+      assert.strictEqual(r.stderr, '');
+      // rg is the host's (absent from /usr/bin:/bin here: 127; a host rg finding nothing: 1), never the alias.
+      assert.match(r.stdout, /^snapped=yes\n1\n\.\/f\.txt\nrg=(1|127)\n$/);
+      assert.strictEqual(r.status, 0);
+      const before = spawnSync(real, ['-c', cmd], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+      assert.strictEqual(before.status, 126, 'without the prefix the stand-in shadow answers');
+    });
 }
 
 test('baudeShellPrefix: written once; rewritten through a rename when its bytes or mode differ; no temp left', () => {
   const root = tmp();
   const env = { CLODE_STATE_ROOT: root };
   const p = baudeShellPrefix(env).path;
+  assert.strictEqual(p, baudeShellPrefixPath(env));
   const ino = fs.statSync(p).ino;
-  assert.strictEqual(baudeShellPrefix(env).path, p);
+  assert.deepStrictEqual(baudeShellPrefix(env), { path: p });
   assert.strictEqual(fs.statSync(p).ino, ino, 'same bytes: not rewritten');
   fs.writeFileSync(p, '#!/bin/sh\nexec "$@"\n');
-  assert.strictEqual(baudeShellPrefix(env).path, p);
+  assert.deepStrictEqual(baudeShellPrefix(env), { path: p });
   assert.strictEqual(fs.readFileSync(p, 'utf8'), BAUDE_SHELL_PREFIX);
   assert.notStrictEqual(fs.statSync(p).ino, ino, 'replaced by a rename, not written in place');
   fs.chmodSync(p, 0o644);
@@ -180,24 +241,41 @@ test('baudeShellPrefix: written once; rewritten through a rename when its bytes 
   assert.deepStrictEqual(fs.readdirSync(path.dirname(p)), ['baude-shell-prefix']);
 });
 
-test('baudeShellPrefix: refuses a dir or file open to group or others, another uid\'s, or a file that is not a file', () => {
+test('baudeShellPrefix: refusals, each naming the path; a refused file is left alone', () => {
   const root = tmp();
   const env = { CLODE_STATE_ROOT: root };
   const p = baudeShellPrefix(env).path;
-  const dir = path.dirname(p);
+  const sub = path.dirname(p);
+  const data = path.dirname(sub);
+  const refusal = (o) => { const g = baudeShellPrefix(env, o); assert.strictEqual(g.path, p); return g.refusal; };
   fs.chmodSync(p, 0o775);
-  assert.match(baudeShellPrefix(env).refusal, /baude-shell-prefix is writable by group or others \(mode 775\)/);
-  assert.strictEqual(fs.statSync(p).mode & 0o777, 0o775, 'a refused file is left alone');
+  assert.match(refusal(), /baude-shell-prefix is writable by group or others \(mode 775\)/);
+  assert.strictEqual(fs.statSync(p).mode & 0o777, 0o775);
   fs.chmodSync(p, 0o755);
-  fs.chmodSync(dir, 0o757);
-  assert.match(baudeShellPrefix(env).refusal, /clode is writable by group or others \(mode 757\)/);
-  fs.chmodSync(dir, 0o755);
+  fs.chmodSync(sub, 0o750);
+  assert.match(refusal(), /baude-shell is open to group or others \(mode 750, not 700\)/);
+  fs.chmodSync(sub, 0o700);
+  fs.chmodSync(data, 0o757);
+  assert.match(refusal(), /clode is writable by every user \(mode 757\)/);
+  fs.chmodSync(data, 0o775);
+  assert.strictEqual(refusal(), undefined, 'a group-writable data dir is accepted (user-private groups)');
+  fs.chmodSync(data, 0o755);
   const uid = process.getuid();
-  assert.match(baudeShellPrefix(env, { uid: uid + 1 }).refusal, new RegExp(`owned by uid ${uid}, not ${uid + 1}`));
+  assert.match(refusal({ uid: uid + 1 }), new RegExp(`clode is owned by uid ${uid}, not ${uid + 1}`));
   fs.rmSync(p);
   fs.symlinkSync('/bin/sh', p);
-  assert.match(baudeShellPrefix(env).refusal, /baude-shell-prefix is not a regular file/);
+  assert.match(refusal(), /baude-shell-prefix is not a regular file/);
   assert.strictEqual(fs.readlinkSync(p), '/bin/sh');
+  fs.rmSync(sub, { recursive: true });
+  fs.symlinkSync(tmp(), sub);
+  assert.match(refusal(), /baude-shell is not a directory/);
+});
+
+test('baudeShellPrefix: a path with " -" in it is refused (Claude Code would split it), and nothing is written', () => {
+  const root = path.join(tmp(), 'a -b');
+  const g = baudeShellPrefix({ CLODE_STATE_ROOT: root });
+  assert.match(g.refusal, /contains " -", where Claude Code would split it into a program and its options/);
+  assert.ok(!fs.existsSync(root));
 });
 
 test('baudeShellPrefix: an unwritable data dir is a refusal, not a throw', () => {

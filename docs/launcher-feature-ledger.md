@@ -16,12 +16,19 @@ about the machine-code path only.
 - `CLAUDE_CODE_PROCESS_WRAPPER` is set to clode on every non-Windows platform (`launchEnv` in
   `libexec/clode-launch.cjs`), so upstream's self-spawns come back through clode.
 - On the baude route (not on Windows), `CLAUDE_CODE_SHELL_PREFIX` is set to
-  `${clodeDataDir}/baude-shell-prefix` (`baudeShellPrefix`, `BAUDE_SHELL_PREFIX`), which unsets the shell
-  snapshot's grep, rg and find functions (they run the x86-64 claude, which the host's shell cannot exec), so the
-  Bash tool's grep, rg and find are the host's own. A user's own prefix is kept as `CLODE_USER_SHELL_PREFIX` and run
-  by the script. Measured on 2.1.353 natively on linux-x64 with a mock API (2026-12-23): `type grep find` answered
-  `/usr/bin/grep` and `/usr/bin/find`, grep and find exited 0, rg (absent there) exited 127; through a user prefix
-  too, which got the rewritten command as its one argument. Under baude on a non-x86 host: UNVERIFIED.
+  `${clodeDataDir}/baude-shell/baude-shell-prefix` (`baudeShellPrefix`, `BAUDE_SHELL_PREFIX`), which unaliases and
+  unsets the shell snapshot's grep, rg and find (they run the x86-64 claude, which the host's shell cannot exec), so
+  the Bash tool's grep, rg and find are the host's own. Hooks and stdio MCP servers go through the prefix too, and
+  are run unchanged. A user's own prefix is kept as `CLODE_USER_SHELL_PREFIX` and run by the script, split at its
+  last " -" as upstream splits it. Measured on 2.1.353 natively on linux-x64 with a mock API (2026-12-23):
+  - `type grep find` answered `/usr/bin/grep` and `/usr/bin/find`, grep and find exited 0, rg (absent) 127;
+  - a PostToolUse hook ran (as `/bin/sh -c '<prefix> <hook>'`) and two stdio MCP spawns (the prefix itself, with the
+    quoted command line as its one argument) went through it, with nothing on stderr;
+  - a user prefix `<logger> -v` received `-v` and then the command, for the Bash tool, the hook and the MCP spawns;
+  - upstream splits a prefix at its last " -" (`/p/log.sh -x -y` failed as `/p/log.sh -x`; `/p/a -b/log.sh` as `/p/a`),
+    so a script path with " -" is refused;
+  - the Bash tool's commands see `CLAUDE_CODE_SHELL_PREFIX` in their environment.
+  Under baude on a non-x86 host: UNVERIFIED.
 - Update mode, by route (`updateModeFor`). Mode B (the native routes): upstream's own updater
   writes into `versions/`; clode selects, prepares and prunes. Mode A (the baude route): clode
   sets `DISABLE_UPDATES=1`, `clode update` fetches into clode's own `baude-inputs/` (never

@@ -178,23 +178,33 @@ async function prepare(versionPath, route, env = process.env, opts = {}) {
 // error` (rc 126, MEASURED 2026-12-23, mock API). No environment variable of upstream's changes those functions
 // (EMBEDDED_SEARCH_TOOLS, USE_BUILTIN_RIPGREP, CLAUDE_CODE_USE_NATIVE_FILE_SEARCH, CLAUDE_CODE_EXECPATH, MEASURED on
 // linux-x64 the same day), and a non-executable guest stops baude itself (Blink: "command not found", rc 127).
-// So the baude route sets CLAUDE_CODE_SHELL_PREFIX to this script. MEASURED (2.1.353, native linux-x64, mock API):
-// the outer shell runs `<prefix> <command>`, the prefix is ONE path (a value with a space is not split) and gets ONE
-// argument, the whole command, which begins `source <HOME>/.claude/shell-snapshots/snapshot-<bash|zsh>-<id>.sh
-// 2>/dev/null || true && `. The script unsets the three functions right after that, so they are the host's own
-// (a host without rg answers rc 127), and runs the command in the snapshot's shell, or through the user's own prefix
-// (CLODE_USER_SHELL_PREFIX, kept by launchEnv) when there was one. POSIX sh: the host's /bin/sh runs it.
+// So the baude route sets CLAUDE_CODE_SHELL_PREFIX to this script. MEASURED (2.1.353, native linux-x64, mock API,
+// 2026-12-23):
+//   - the Bash tool's shell runs `<prefix> <command>` with ONE argument, the whole command, which begins
+//     `source <HOME>/.claude/shell-snapshots/snapshot-<bash|zsh>-<id>.sh 2>/dev/null || true && ` and ends
+//     ` && pwd -P >| <TMPDIR>/claude-<hex>-cwd`;
+//   - a hook runs as `/bin/sh -c '<prefix> <hook command, quoted>'`, and a stdio MCP server is spawned as the prefix
+//     itself with ONE argument, its command line, quoted (`/bin/echo 'mcp hi' x`);
+//   - for the Bash tool (and hooks), a prefix is split at its LAST " -": `/p/log.sh -x -y` ran `'/p/log.sh -x' -y`
+//     ("/p/log.sh -x: No such file or directory"), and `/p/a -b/log.sh` ran `/p/a` ("No such file"), while the MCP
+//     spawn used the whole value as the program;
+//   - the Bash tool's commands see CLAUDE_CODE_SHELL_PREFIX in their environment (`env | grep SHELL_PREFIX`).
+// The script unaliases and unsets the three right after the snapshot's source (a host without rg answers rc 127),
+// runs every other command unchanged, and runs each command through the user's own prefix (CLODE_USER_SHELL_PREFIX,
+// kept by launchEnv, split as upstream splits it) or else a shell. POSIX sh: the host's /bin/sh runs it.
 const BAUDE_SHELL_PREFIX = [
   "#!/bin/sh",
   "# clode's baude shell prefix: Claude Code's CLAUDE_CODE_SHELL_PREFIX on the baude route. Written by clode",
   "# (libexec/clode-launch.cjs, BAUDE_SHELL_PREFIX), which rewrites it whenever its bytes differ: edits here are lost.",
-  "# The Bash tool runs `<this file> <command>`. The command first sources Claude Code's shell snapshot,",
-  "# whose grep, rg and find functions run the x86-64 claude, which this host's shell cannot exec.",
-  "# So they are unset right after the snapshot is sourced, and grep, rg and find are the host's own.",
+  "# Claude Code runs its Bash tool's commands, its hooks and its stdio MCP servers as `<this file> <command>`.",
+  "# A Bash tool command first sources Claude Code's shell snapshot, whose grep, rg and find run the x86-64 claude,",
+  "# which this host's shell cannot exec. So they are unaliased and unset right after the snapshot is sourced, and",
+  "# grep, rg and find are the host's own. Every other command is run unchanged.",
   "c=${1-}",
   "m=' 2>/dev/null || true && '",
-  "u='{ \\builtin unset -f grep rg find; } >/dev/null 2>&1 || true && '",
-  "want=sh",
+  "u='{ \\builtin unalias grep; \\builtin unalias rg; \\builtin unalias find; \\builtin unset -f grep rg find; }'",
+  "u=\"$u >/dev/null 2>&1 || true && \"",
+  "want=",
   "ok=",
   "case $c in",
   "  \"source \"*\"$m\"*)",
@@ -209,49 +219,97 @@ const BAUDE_SHELL_PREFIX = [
   "        ok=1 ;;",
   "    esac ;;",
   "esac",
-  "w=\"clode: the Bash tool's command did not start with its shell snapshot;\"",
-  "[ -n \"$ok\" ] || printf '%s\\n' \"$w grep, rg and find may fail under baude\" >&2",
-  "case ${CLODE_USER_SHELL_PREFIX-} in",
-  "  '' | \"$0\") ;;",
-  "  *) exec \"$CLODE_USER_SHELL_PREFIX\" \"$c\" ;;",
-  "esac",
-  "sh=$want",
-  "if [ -n \"${CLAUDE_CODE_SHELL-}\" ] && [ \"${CLAUDE_CODE_SHELL##*/}\" = \"$want\" ]; then",
-  "  sh=$CLAUDE_CODE_SHELL",
-  "elif [ -n \"${SHELL-}\" ] && [ \"${SHELL##*/}\" = \"$want\" ]; then",
-  "  sh=$SHELL",
+  "# A Bash tool command ends by writing its cwd; a hook or an MCP server's command does not, and is not warned about.",
+  "if [ -z \"$ok\" ]; then",
+  "  case $c in",
+  "    *\" && pwd -P >| \"*/claude-*-cwd)",
+  "      w=\"clode: the Bash tool's command did not start with its shell snapshot;\"",
+  "      echo \"$w grep, rg and find may fail under baude\" >&2 ;;  # echo: OpenBSD's ksh has no printf builtin",
+  "  esac",
   "fi",
-  "exec \"$sh\" -c \"$c\"",
+  "# A user's own prefix, split as Claude Code splits one: from its last \" -\" on, the rest is options.",
+  "p=${CLODE_USER_SHELL_PREFIX-}",
+  "o=",
+  "case $p in",
+  "  ?*\" -\"*) o=-${p##* -}; p=${p% -*} ;;",
+  "esac",
+  "case $p in",
+  "  '' | \"$0\") ;;",
+  "  *) eval \"exec \\\"\\$p\\\" $o \\\"\\$c\\\"\" ;;",
+  "esac",
+  "# The shell: the snapshot's (bash or zsh) as CLAUDE_CODE_SHELL or SHELL name it, else on PATH. Otherwise",
+  "# CLAUDE_CODE_SHELL or SHELL when it is bash or zsh, else bash, zsh or sh on PATH.",
+  "is() { case ${1##*/} in \"$2\") return 0 ;; esac; return 1; }",
+  "sh=",
+  "if [ -n \"$want\" ]; then",
+  "  if [ -n \"${CLAUDE_CODE_SHELL-}\" ] && is \"$CLAUDE_CODE_SHELL\" \"$want\"; then sh=$CLAUDE_CODE_SHELL",
+  "  elif [ -n \"${SHELL-}\" ] && is \"$SHELL\" \"$want\"; then sh=$SHELL",
+  "  elif command -v \"$want\" >/dev/null 2>&1; then sh=$want",
+  "  fi",
+  "fi",
+  "if [ -z \"$sh\" ]; then",
+  "  for s in \"${CLAUDE_CODE_SHELL-}\" \"${SHELL-}\"; do",
+  "    if [ -n \"$s\" ] && { is \"$s\" bash || is \"$s\" zsh; }; then sh=$s; break; fi",
+  "  done",
+  "fi",
+  "if [ -z \"$sh\" ]; then",
+  "  for s in bash zsh sh; do",
+  "    if command -v \"$s\" >/dev/null 2>&1; then sh=$s; break; fi",
+  "  done",
+  "fi",
+  "exec \"${sh:-sh}\" -c \"$c\"",
 ].join('\n') + '\n';
 const SHELL_PREFIX_NAME = 'baude-shell-prefix';
+const SHELL_PREFIX_DIR = 'baude-shell';
 
-// The path of the baude shell prefix with its bytes in place, or { refusal } saying why it may not be used: its
-// directory (clodeDataDir) or an existing file is not this uid's, or is writable by group or others (anyone who could
-// change it would choose what every Bash tool command runs), or the file is not a regular file. Written only when
-// its bytes or mode differ, through a temp file in the same directory and a rename, so a session reading it never
-// sees half of it. `uid` replaces this process's (tests).
+// The baude shell prefix's path: ${clodeDataDir}/baude-shell/baude-shell-prefix.
+function baudeShellPrefixPath(env) { return path.join(clodeDataDir(env), SHELL_PREFIX_DIR, SHELL_PREFIX_NAME); }
+// Is this CLAUDE_CODE_SHELL_PREFIX a clode baude shell prefix (this data dir's, another's, or an earlier clode's at
+// ${clodeDataDir}/baude-shell-prefix)? Then it is not the user's own.
+function isBaudeShellPrefix(p) { return typeof p === 'string' && path.basename(p) === SHELL_PREFIX_NAME; }
+
+// { path } with the baude shell prefix's bytes in place, or { path, refusal } saying why it may not be used. Refused:
+//   - a path with " -" in it, which Claude Code would split into a program and options (MEASURED above);
+//   - a data dir (clodeDataDir) that is not this uid's or is writable by others;
+//   - a baude-shell/ subdirectory (made 0700 by clode) that is not this uid's or is open to group or others;
+//   - a file that is not a regular file, not this uid's, or writable by group or others.
+// WHAT THAT PROTECTS: it is checked at launch, and the script is run for every command all session. Whoever can
+// write the data dir (or an ancestor of it) can replace baude-shell/ in between; so the data dir and its ancestors are
+// trusted as the home directory is, and a group-writable data dir is accepted only because, where that is common
+// (user-private groups), the group is the user alone.
+// Written only when its bytes or mode differ, through a temp file in the same directory and a rename, so a session
+// reading it never sees half of it. `uid` replaces this process's (tests).
 function baudeShellPrefix(env, { uid = typeof process.getuid === 'function' ? process.getuid() : null } = {}) {
-  const dir = clodeDataDir(env);
-  const file = path.join(dir, SHELL_PREFIX_NAME);
-  const unsafe = (st, what) => {
-    if (uid !== null && st.uid !== uid) return `${what} is owned by uid ${st.uid}, not ${uid}`;
-    if (st.mode & 0o022) return `${what} is writable by group or others (mode ${(st.mode & 0o777).toString(8)})`;
-    return null;
-  };
+  const file = baudeShellPrefixPath(env);
+  const sub = path.dirname(file);
+  const data = path.dirname(sub);
+  const owner = (st, what) => (uid !== null && st.uid !== uid ? `${what} is owned by uid ${st.uid}, not ${uid}` : null);
+  const mode = (st) => (st.mode & 0o777).toString(8);
+  const refuse = (why) => ({ path: file, refusal: why });
+  if (file.includes(' -')) {
+    return refuse(`${file} contains " -", where Claude Code would split it into a program and its options`);
+  }
   let why;
   try {
-    fs.mkdirSync(dir, { recursive: true });
-    const d = fs.statSync(dir);
-    if (!d.isDirectory()) return { refusal: `${dir} is not a directory` };
-    if ((why = unsafe(d, dir))) return { refusal: why };
+    fs.mkdirSync(data, { recursive: true });
+    const d = fs.statSync(data);
+    if (!d.isDirectory()) return refuse(`${data} is not a directory`);
+    if ((why = owner(d, data))) return refuse(why);
+    if (d.mode & 0o002) return refuse(`${data} is writable by every user (mode ${mode(d)})`);
+    try { fs.mkdirSync(sub, { mode: 0o700 }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    const s = fs.lstatSync(sub);
+    if (!s.isDirectory()) return refuse(`${sub} is not a directory`);
+    if ((why = owner(s, sub))) return refuse(why);
+    if (s.mode & 0o077) return refuse(`${sub} is open to group or others (mode ${mode(s)}, not 700)`);
     let st = null;
     try { st = fs.lstatSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
     if (st) {
-      if (!st.isFile()) return { refusal: `${file} is not a regular file` };
-      if ((why = unsafe(st, file))) return { refusal: why };
+      if (!st.isFile()) return refuse(`${file} is not a regular file`);
+      if ((why = owner(st, file))) return refuse(why);
+      if (st.mode & 0o022) return refuse(`${file} is writable by group or others (mode ${mode(st)})`);
       if ((st.mode & 0o777) === 0o755 && fs.readFileSync(file, 'utf8') === BAUDE_SHELL_PREFIX) return { path: file };
     }
-    const tmp = path.join(dir, `.${SHELL_PREFIX_NAME}.${process.pid}.${Date.now()}.tmp`);
+    const tmp = path.join(sub, `.${SHELL_PREFIX_NAME}.${process.pid}.${Date.now()}.tmp`);
     try {
       fs.writeFileSync(tmp, BAUDE_SHELL_PREFIX, { mode: 0o755, flag: 'wx' });
       fs.chmodSync(tmp, 0o755);
@@ -262,29 +320,41 @@ function baudeShellPrefix(env, { uid = typeof process.getuid === 'function' ? pr
     }
     return { path: file };
   } catch (e) {
-    return { refusal: `${file} could not be written (${e.message})` };
+    return refuse(`${file} could not be written (${e.message})`);
   }
 }
 
 // CLAUDE_CODE_PROCESS_WRAPPER makes upstream's self-spawns go back through clode (ignored on Windows upstream).
 // The baude route (`route`, not inferred from updateMode) adds DISABLE_UPDATES (mode A, updateModeFor says why) and the
-// baude shell prefix (BAUDE_SHELL_PREFIX says why). A user's own CLAUDE_CODE_SHELL_PREFIX is kept as
-// CLODE_USER_SHELL_PREFIX, which the script runs the command through; one that is already this script (a self-spawn's
-// environment) is left as it is. A refused prefix is said once on stderr and not set: the session still runs, and only
-// the Bash tool's grep, rg and find fail. `shellPrefix` replaces baudeShellPrefix (tests).
+// baude shell prefix (BAUDE_SHELL_PREFIX says why). The user's own prefix is CLAUDE_CODE_SHELL_PREFIX, or, when that
+// is already a clode baude shell prefix (a self-spawn's or a nested clode's environment, whatever its data dir), the
+// CLODE_USER_SHELL_PREFIX that came with it; it is kept as CLODE_USER_SHELL_PREFIX, which the script runs the command
+// through. A refused prefix is said once on stderr, and then no clode script is the prefix: an inherited one is
+// replaced by the user's own (or removed), so a script that failed the check is never run. The session still runs;
+// only the Bash tool's grep, rg and find fail. `shellPrefix` replaces baudeShellPrefix (tests).
+// The upstream route leaves both variables as they came (a clode started from a baude session's Bash tool inherits
+// them, MEASURED above).
 function launchEnv(env, { self, platform, updateMode, route, stderr = process.stderr,
   shellPrefix = baudeShellPrefix }) {
   const out = { ...env };
   if (platform !== 'win32') out.CLAUDE_CODE_PROCESS_WRAPPER = self;
   if (updateMode === 'A') out.DISABLE_UPDATES = '1';
   if (route === 'baude' && platform !== 'win32') {
+    const inherited = isBaudeShellPrefix(env.CLAUDE_CODE_SHELL_PREFIX);
+    const user = inherited ? env.CLODE_USER_SHELL_PREFIX : env.CLAUDE_CODE_SHELL_PREFIX;
+    delete out.CLODE_USER_SHELL_PREFIX;
     const got = shellPrefix(env);
     if (got.refusal) {
-      stderr.write(`clode: not setting CLAUDE_CODE_SHELL_PREFIX: ${got.refusal}; grep, rg and find in the Bash tool `
-        + 'may fail under baude\n');
-    } else if (env.CLAUDE_CODE_SHELL_PREFIX !== got.path) {
-      if (env.CLAUDE_CODE_SHELL_PREFIX) out.CLODE_USER_SHELL_PREFIX = env.CLAUDE_CODE_SHELL_PREFIX;
-      else delete out.CLODE_USER_SHELL_PREFIX;
+      let what = '';
+      if (inherited) {
+        if (user) out.CLAUDE_CODE_SHELL_PREFIX = user; else delete out.CLAUDE_CODE_SHELL_PREFIX;
+        what = user ? `, and runs the Bash tool through ${user} again instead of ${env.CLAUDE_CODE_SHELL_PREFIX}`
+          : `, and removes the inherited ${env.CLAUDE_CODE_SHELL_PREFIX}`;
+      }
+      stderr.write(`clode: not setting CLAUDE_CODE_SHELL_PREFIX: ${got.refusal}${what}; grep, rg and find in the `
+        + 'Bash tool may fail under baude\n');
+    } else {
+      if (user) out.CLODE_USER_SHELL_PREFIX = user;
       out.CLAUDE_CODE_SHELL_PREFIX = got.path;
     }
   }
@@ -566,5 +636,5 @@ function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {})
 }
 
 module.exports = { versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
-  baudeShellPrefix, BAUDE_SHELL_PREFIX, updateModeFor, isVersion, sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL,
-  baudeInputProblem, baudeUnpackDir, runningProcs, psScan };
+  baudeShellPrefix, baudeShellPrefixPath, isBaudeShellPrefix, BAUDE_SHELL_PREFIX, updateModeFor, isVersion,
+  sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL, baudeInputProblem, baudeUnpackDir, runningProcs, psScan };
