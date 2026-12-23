@@ -114,14 +114,14 @@ for (const sh of INTERPRETERS) {
     }
   });
 
-  test(`${name}: a Bash tool command without the snapshot is run unchanged, with one line on stderr`, () => {
+  test(`${name}: a Bash tool command without the snapshot is run unchanged by sh, with one line on stderr`, () => {
     const s = setup();
     for (const cmd of [`echo hi${CWD}`, `cd /x && source ${SNAP('bash')}${M}echo${CWD}`,
       `source /etc/profile${M}grep x${CWD}`, `source ${SNAP('bash')} && echo${CWD}`, `  source ${SNAP('bash')}${M}x${CWD}`]) {
       const r = run(s, sh, cmd);
       assert.strictEqual(r.stderr, WARN, cmd);
       assert.strictEqual(r.cmd, cmd, cmd);
-      assert.strictEqual(r.who, fk(s, 'bash'), cmd);
+      assert.strictEqual(r.who, fk(s, 'sh'), cmd);
     }
   });
 
@@ -148,25 +148,29 @@ for (const sh of INTERPRETERS) {
     assert.strictEqual(run(s, sh, cmd, { SHELL: path.join(other, 'bashful') }).who, fk(s, 'bash'));
   });
 
-  test(`${name}: otherwise CLAUDE_CODE_SHELL or SHELL when bash or zsh, else bash, zsh, sh on PATH`, () => {
+  test(`${name}: every command without the snapshot source runs under sh (on PATH, else /bin/sh), as hooks do`, () => {
     const s = setup();
     const other = path.join(s.root, 'other');
-    standIns(other, ['bash', 'zsh', 'fish', 'tcsh']);
+    standIns(other, ['bash', 'zsh', 'sh']);
     const o = (n) => path.join(other, n);
-    for (const cmd of [HOOK, `source ${SNAP('fish')}${M}echo`]) {
-      assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('zsh'), SHELL: o('bash') }).who, o('zsh'), cmd);
-      assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('fish'), SHELL: o('bash') }).who, o('bash'), cmd);
-      assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('fish'), SHELL: o('tcsh') }).who, fk(s, 'bash'), cmd);
+    for (const cmd of [HOOK, MCP, `echo hi${CWD}`, '']) {
+      assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('zsh'), SHELL: o('bash') }).who, fk(s, 'sh'), cmd);
+      assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('sh'), SHELL: o('sh') }).who, fk(s, 'sh'), cmd);
     }
     const only = (names) => { const d = path.join(s.root, `only-${names.join('-')}`); standIns(d, names); return d; };
-    const z = only(['zsh', 'sh']);
-    assert.strictEqual(run(s, sh, HOOK, { PATH: z, SHELL: o('fish') }).who, path.join(z, 'zsh'));
-    const plain = only(['sh']);
-    assert.strictEqual(run(s, sh, HOOK, { PATH: plain }).who, path.join(plain, 'sh'));
-    // A bash snapshot with no bash anywhere: the fallback still finds a shell.
-    assert.strictEqual(run(s, sh, `source ${SNAP('bash')}${M}echo`, { PATH: z }).who, path.join(z, 'zsh'));
-    // The unknown snapshot shell is still rewritten.
-    assert.strictEqual(run(s, sh, `source ${SNAP('fish')}${M}echo`).cmd, `source ${SNAP('fish')}${M}${U}echo`);
+    const nosh = only(['bash', 'zsh']);
+    // No sh on PATH: /bin/sh, the real one, runs the command.
+    const marker = path.join(s.root, 'ran-by-bin-sh');
+    const r = run(s, sh, `: > '${marker}'`, { PATH: nosh });
+    assert.strictEqual(r.who, null);
+    assert.ok(fs.existsSync(marker), r.stderr);
+    // A bash snapshot with no bash anywhere: sh, rewritten.
+    const bashless = only(['zsh', 'sh']);
+    const b = run(s, sh, `source ${SNAP('bash')}${M}echo`, { PATH: bashless });
+    assert.deepStrictEqual([b.who, b.cmd], [path.join(bashless, 'sh'), `source ${SNAP('bash')}${M}${U}echo`]);
+    // An unknown snapshot shell: sh, rewritten.
+    const f = run(s, sh, `source ${SNAP('fish')}${M}echo`, { CLAUDE_CODE_SHELL: o('zsh') });
+    assert.deepStrictEqual([f.who, f.cmd], [fk(s, 'sh'), `source ${SNAP('fish')}${M}${U}echo`]);
   });
 
   test(`${name}: a user's prefix gets the command as its one argument, split at its last " -" as upstream splits it`,

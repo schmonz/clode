@@ -237,8 +237,8 @@ const BAUDE_SHELL_PREFIX = [
   "  '' | \"$0\") ;;",
   "  *) eval \"exec \\\"\\$p\\\" $o \\\"\\$c\\\"\" ;;",
   "esac",
-  "# The shell: the snapshot's (bash or zsh) as CLAUDE_CODE_SHELL or SHELL name it, else on PATH. Otherwise",
-  "# CLAUDE_CODE_SHELL or SHELL when it is bash or zsh, else bash, zsh or sh on PATH.",
+  "# The shell: a Bash tool command that sources the snapshot runs under the snapshot's shell (bash or zsh), as",
+  "# CLAUDE_CODE_SHELL or SHELL name it, else on PATH. Every other command runs under sh, as Claude Code runs hooks.",
   "is() { case ${1##*/} in \"$2\") return 0 ;; esac; return 1; }",
   "sh=",
   "if [ -n \"$want\" ]; then",
@@ -248,25 +248,15 @@ const BAUDE_SHELL_PREFIX = [
   "  fi",
   "fi",
   "if [ -z \"$sh\" ]; then",
-  "  for s in \"${CLAUDE_CODE_SHELL-}\" \"${SHELL-}\"; do",
-  "    if [ -n \"$s\" ] && { is \"$s\" bash || is \"$s\" zsh; }; then sh=$s; break; fi",
-  "  done",
+  "  if command -v sh >/dev/null 2>&1; then sh=sh; else sh=/bin/sh; fi",
   "fi",
-  "if [ -z \"$sh\" ]; then",
-  "  for s in bash zsh sh; do",
-  "    if command -v \"$s\" >/dev/null 2>&1; then sh=$s; break; fi",
-  "  done",
-  "fi",
-  "exec \"${sh:-sh}\" -c \"$c\"",
+  "exec \"$sh\" -c \"$c\"",
 ].join('\n') + '\n';
 const SHELL_PREFIX_NAME = 'baude-shell-prefix';
 const SHELL_PREFIX_DIR = 'baude-shell';
 
 // The baude shell prefix's path: ${clodeDataDir}/baude-shell/baude-shell-prefix.
 function baudeShellPrefixPath(env) { return path.join(clodeDataDir(env), SHELL_PREFIX_DIR, SHELL_PREFIX_NAME); }
-// Is this CLAUDE_CODE_SHELL_PREFIX a clode baude shell prefix (this data dir's, another's, or an earlier clode's at
-// ${clodeDataDir}/baude-shell-prefix)? Then it is not the user's own.
-function isBaudeShellPrefix(p) { return typeof p === 'string' && path.basename(p) === SHELL_PREFIX_NAME; }
 
 // { path } with the baude shell prefix's bytes in place, or { path, refusal } saying why it may not be used. Refused:
 //   - a path with " -" in it, which Claude Code would split into a program and options (MEASURED above);
@@ -327,11 +317,14 @@ function baudeShellPrefix(env, { uid = typeof process.getuid === 'function' ? pr
 // CLAUDE_CODE_PROCESS_WRAPPER makes upstream's self-spawns go back through clode (ignored on Windows upstream).
 // The baude route (`route`, not inferred from updateMode) adds DISABLE_UPDATES (mode A, updateModeFor says why) and the
 // baude shell prefix (BAUDE_SHELL_PREFIX says why). The user's own prefix is CLAUDE_CODE_SHELL_PREFIX, or, when that
-// is already a clode baude shell prefix (a self-spawn's or a nested clode's environment, whatever its data dir), the
-// CLODE_USER_SHELL_PREFIX that came with it; it is kept as CLODE_USER_SHELL_PREFIX, which the script runs the command
-// through. A refused prefix is said once on stderr, and then no clode script is the prefix: an inherited one is
-// replaced by the user's own (or removed), so a script that failed the check is never run. The session still runs;
-// only the Bash tool's grep, rg and find fail. `shellPrefix` replaces baudeShellPrefix (tests).
+// is exactly this data dir's script (a self-spawn's or a nested clode's environment), the CLODE_USER_SHELL_PREFIX that
+// came with it; any other value, whatever its file is called, is the user's. It is kept as CLODE_USER_SHELL_PREFIX,
+// which the script runs each command through, split as upstream splits a prefix (so its options apply to MCP spawns
+// too, where upstream would not split). A user's prefix that is one file whose path contains " -" cannot survive that
+// split, so it is refused: the user's prefix stays as it is, and clode's is not set.
+// A refusal is said once on stderr, and then no clode script is the prefix: an inherited one is replaced by the user's
+// own (or removed), so a script that failed the check is never run. The session still runs; only the Bash tool's
+// grep, rg and find fail. `shellPrefix` replaces baudeShellPrefix (tests).
 // The upstream route leaves both variables as they came (a clode started from a baude session's Bash tool inherits
 // them, MEASURED above).
 function launchEnv(env, { self, platform, updateMode, route, stderr = process.stderr,
@@ -340,18 +333,22 @@ function launchEnv(env, { self, platform, updateMode, route, stderr = process.st
   if (platform !== 'win32') out.CLAUDE_CODE_PROCESS_WRAPPER = self;
   if (updateMode === 'A') out.DISABLE_UPDATES = '1';
   if (route === 'baude' && platform !== 'win32') {
-    const inherited = isBaudeShellPrefix(env.CLAUDE_CODE_SHELL_PREFIX);
+    const got = shellPrefix(env);
+    const inherited = env.CLAUDE_CODE_SHELL_PREFIX === got.path;
     const user = inherited ? env.CLODE_USER_SHELL_PREFIX : env.CLAUDE_CODE_SHELL_PREFIX;
     delete out.CLODE_USER_SHELL_PREFIX;
-    const got = shellPrefix(env);
-    if (got.refusal) {
+    const refusal = got.refusal || (user && user.includes(' -') && isExecutableFile(user)
+      ? `the user's CLAUDE_CODE_SHELL_PREFIX ${user} is a path containing " -", which Claude Code and clode would split `
+        + 'into a program and its options'
+      : null);
+    if (refusal) {
       let what = '';
       if (inherited) {
         if (user) out.CLAUDE_CODE_SHELL_PREFIX = user; else delete out.CLAUDE_CODE_SHELL_PREFIX;
         what = user ? `, and runs the Bash tool through ${user} again instead of ${env.CLAUDE_CODE_SHELL_PREFIX}`
           : `, and removes the inherited ${env.CLAUDE_CODE_SHELL_PREFIX}`;
       }
-      stderr.write(`clode: not setting CLAUDE_CODE_SHELL_PREFIX: ${got.refusal}${what}; grep, rg and find in the `
+      stderr.write(`clode: not setting CLAUDE_CODE_SHELL_PREFIX: ${refusal}${what}; grep, rg and find in the `
         + 'Bash tool may fail under baude\n');
     } else {
       if (user) out.CLODE_USER_SHELL_PREFIX = user;
@@ -636,5 +633,5 @@ function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {})
 }
 
 module.exports = { versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
-  baudeShellPrefix, baudeShellPrefixPath, isBaudeShellPrefix, BAUDE_SHELL_PREFIX, updateModeFor, isVersion,
+  baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX, updateModeFor, isVersion,
   sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL, baudeInputProblem, baudeUnpackDir, runningProcs, psScan };

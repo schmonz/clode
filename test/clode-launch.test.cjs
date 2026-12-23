@@ -220,16 +220,17 @@ test('launchEnv: the baude route sets CLAUDE_CODE_SHELL_PREFIX to the written sc
   assert.strictEqual(u.CLODE_USER_SHELL_PREFIX, '/usr/local/bin/audit -v');
   // A self-spawn's environment already carries the script (and the user's): left as it is, never chained to itself.
   assert.deepStrictEqual(launchEnv(u, opts), { ...u, CLAUDE_CODE_PROCESS_WRAPPER: 'c', DISABLE_UPDATES: '1' });
-  // A nested clode with another data dir: the inherited script is replaced by this one's, the user's prefix kept.
+  // Only this data dir's exact script is clode's. A nested clode with another data dir takes the parent's script for
+  // the user's prefix (so the parent's CLODE_USER_SHELL_PREFIX is not run: the parent's script sees itself in it).
   const other = { ...u, CLODE_STATE_ROOT: tmp() };
   const n = launchEnv(other, opts);
   assert.strictEqual(n.CLAUDE_CODE_SHELL_PREFIX, path.join(other.CLODE_STATE_ROOT, 'share', 'clode', 'baude-shell',
     'baude-shell-prefix'));
-  assert.strictEqual(n.CLODE_USER_SHELL_PREFIX, '/usr/local/bin/audit -v');
-  // So is an earlier clode's script, at ${clodeDataDir}/baude-shell-prefix.
-  const old = launchEnv({ ...base, CLAUDE_CODE_SHELL_PREFIX: path.join(root, 'share', 'clode', 'baude-shell-prefix') },
-    opts);
-  assert.deepStrictEqual([old.CLAUDE_CODE_SHELL_PREFIX, old.CLODE_USER_SHELL_PREFIX], [script, undefined]);
+  assert.strictEqual(n.CLODE_USER_SHELL_PREFIX, script);
+  // A user's own script that happens to be called baude-shell-prefix (here: an earlier clode's location) is the user's.
+  const mine = path.join(root, 'share', 'clode', 'baude-shell-prefix');
+  const old = launchEnv({ ...base, CLAUDE_CODE_SHELL_PREFIX: mine }, opts);
+  assert.deepStrictEqual([old.CLAUDE_CODE_SHELL_PREFIX, old.CLODE_USER_SHELL_PREFIX], [script, mine]);
   // A stale CLODE_USER_SHELL_PREFIX beside a user's own prefix (not clode's) is the user's own prefix now.
   assert.strictEqual(launchEnv({ ...base, CLODE_USER_SHELL_PREFIX: '/old' }, opts).CLODE_USER_SHELL_PREFIX, undefined);
   // The upstream route and Windows: untouched.
@@ -260,6 +261,22 @@ test('launchEnv: a refused shell prefix is one stderr line; a user\'s prefix sta
   assert.ok(!('CLAUDE_CODE_SHELL_PREFIX' in gone) && !('CLODE_USER_SHELL_PREFIX' in gone));
   assert.deepStrictEqual(lines.splice(0), [`clode: not setting CLAUDE_CODE_SHELL_PREFIX: ${why}, and removes the `
     + 'inherited /d/baude-shell-prefix; grep, rg and find in the Bash tool may fail under baude\n']);
+});
+
+test('launchEnv: a user\'s prefix that is one file with " -" in its path is refused; the user\'s prefix stays', () => {
+  const lines = [];
+  const d = path.join(tmp(), 'a -b');
+  mk(d, 'audit');
+  const user = path.join(d, 'audit');
+  const opts = { self: 'c', platform: 'netbsd', updateMode: 'A', route: 'baude', stderr: { write: (x) => lines.push(x) } };
+  const e = launchEnv({ CLODE_STATE_ROOT: tmp(), CLAUDE_CODE_SHELL_PREFIX: user }, opts);
+  assert.deepStrictEqual([e.CLAUDE_CODE_SHELL_PREFIX, e.CLODE_USER_SHELL_PREFIX], [user, undefined]);
+  assert.strictEqual(lines.length, 1);
+  assert.match(lines[0], /the user's CLAUDE_CODE_SHELL_PREFIX .*audit is a path containing " -"/);
+  // A program and its options (no file by the whole name) is not refused.
+  const ok = launchEnv({ CLODE_STATE_ROOT: tmp(), CLAUDE_CODE_SHELL_PREFIX: `${user} -v` }, opts);
+  assert.strictEqual(ok.CLODE_USER_SHELL_PREFIX, `${user} -v`);
+  assert.strictEqual(lines.length, 1);
 });
 
 test('launchEnv: a real refusal (a data dir path with " -"), end to end through baudeShellPrefix', () => {

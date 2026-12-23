@@ -161,12 +161,10 @@ is not found.
 Claude Code's own Grep and Glob tools are not affected (UNVERIFIED: not
 measured under baude).
 Claude Code runs its hooks and its stdio MCP servers through the same
-prefix; the script runs those commands unchanged, with
-.Ev CLAUDE_CODE_SHELL
-or
-.Ev SHELL
-when it is bash or zsh, else the first of bash, zsh and sh on
-.Ev PATH .
+prefix; the script runs those commands, and every other command that does
+not begin with the snapshot, unchanged under
+.Ic sh -c ,
+as Claude Code runs hooks.
 A
 .Ev CLAUDE_CODE_SHELL_PREFIX
 already set is kept as
@@ -175,6 +173,14 @@ and the script runs each command through it, split as Claude Code splits a
 prefix: from its last
 .Dq \ -
 on, the rest is options.
+Through
+.Nm
+those options apply to MCP servers too, which Claude Code itself would not
+split, and a prefix that is one file whose path contains
+.Dq \ -
+is refused (it stays the prefix, and
+.Nm Ns 's
+is not set).
 The prefix stays in the environment of the commands Claude Code runs, so a
 .Nm
 started from the Bash tool inherits it.
@@ -193,6 +199,9 @@ or a
 .Nm
 started from the Bash tool) is replaced by the user's own prefix or
 removed.
+Only this data directory's own script counts as
+.Nm Ns 's ;
+any other prefix, whatever its file is called, is the user's.
 Windows hosts are not covered.
 .Pp
 Under baude, a version Claude Code's own updater fetches cannot run until
