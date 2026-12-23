@@ -214,36 +214,21 @@ KAT_EXPLICIT=
 # been added the commit before precisely because the same report said it was missing.
 # A hasher chain that depends on a text tool is a chain with a silent sixth link, so
 # there is no text tool: word-splitting and `case` are shell builtins everywhere.
-# The extra IFS characters are the separators real hashers put around the digest --
-# `SHA256(f)= <hex>` (openssl) and `SHA256 (f) = <hex>` (BSD) -- so every shape in the
-# chain splits into a bare word without a per-tool parser. `*` is deliberately NOT one
-# of them, though GNU sha256sum's binary mode prints `<hex> *f`: a `*` in IFS makes
-# bash-as-sh match NEITHER arm of `case ${#w} in 64) ;; *) ;; esac`, silently falling
-# through both -- which is how this function first answered `MD5` for the output
-# `MD5 (kat) = deadbeef`. The `*` never touches the digest word anyway (it prefixes the
-# FILENAME) and the hex test below rejects it. Every `case` word here is QUOTED for the
-# same reason: an unquoted one is one more place for IFS to change the meaning.
+# WHICH WORD: the digest is read from the field each tool prints it in, not as the
+# first 64-hex word anywhere in the output, because the file's path is in that output
+# too and a path can hold such a word (a temp dir, a cache keyed by digest). The tools,
+# their order and their fields are in scripts/sha256-field.sh, which
+# scripts/fetch-musl-loader.sh shares; a CLODE_SHA256 tool, whose format is not known,
+# is read at its first word, else its last. Only the tool's STDOUT is read for the
+# digest. Its stderr is kept apart for the report: pkgsrc's digest prints
+# "digest: illegal option -- a" there and then a good line on stdout.
 HASH_NL='
 '
-HASH_IFS=$(printf ' \t\n()=')
-
-first_hex64() {
-  fh_ifs=$IFS
-  IFS=$HASH_IFS
-  set -f
-  for fh_w in $1; do
-    case "${#fh_w}" in 64) ;; *) continue ;; esac
-    case "$fh_w" in *[!0-9a-f]*) continue ;; esac
-    set +f; IFS=$fh_ifs
-    printf '%s\n' "$fh_w"
-    return 0
-  done
-  set +f; IFS=$fh_ifs
-  return 1
-}
+. "$REPO/scripts/sha256-field.sh"
+HASHER_FIELD=
 
 hash_file() {
-  first_hex64 "$(eval "$HASHER \"\$1\"" 2>/dev/null || :)" || :
+  sha256_field "$HASHER_FIELD" "$(eval "$HASHER \"\$1\"" 2>/dev/null || :)" || :
 }
 
 # ONE LINE, but a line that says WHICH failure this was. The old report printed
@@ -259,22 +244,27 @@ kat_snip() {
   printf '%.72s' "$ks_s"
 }
 
+# try_hasher FIELD COMMAND: FIELD is where COMMAND prints its digest (sha256_field).
 try_hasher() {
+  th_field=$1
+  shift
   th_word=${1%% *}
   th_got=
   if ! command -v "$th_word" >/dev/null 2>&1; then
     th_why="command not found: no \`$th_word\` on PATH"
   else
     HASHER=$1
-    # stderr is FOLDED IN deliberately: a tool that ran and complained says why, and
-    # the extractor cannot be fooled by prose -- it wants exactly 64 hex characters.
-    if th_raw=$(eval "$HASHER \"\$TMP/kat\"" 2>&1); then th_rc=0; else th_rc=$?; fi
-    th_got=$(first_hex64 "$th_raw" || :)
-    if [ "$th_got" = "$KAT_SHA" ]; then return 0; fi
+    # stderr is KEPT for the report, since a tool that ran and complained says why
+    # there; only stdout is read for the digest, at the tool's own field. stdin is
+    # /dev/null: pick_hasher's loop reads the tool list from its own stdin.
+    if th_raw=$(eval "$HASHER \"\$TMP/kat\"" </dev/null 2>"$TMP/kat.err"); then th_rc=0; else th_rc=$?; fi
+    th_err=$(cat "$TMP/kat.err" 2>/dev/null || :)
+    th_got=$(sha256_field "$th_field" "$th_raw" || :)
+    if [ "$th_got" = "$KAT_SHA" ]; then HASHER_FIELD=$th_field; return 0; fi
     if [ "$th_rc" -ne 0 ]; then
-      th_why="ran but exited $th_rc: $(kat_snip "$th_raw")"
+      th_why="ran but exited $th_rc: $(kat_snip "$th_err$th_raw")"
     elif [ -z "$th_got" ]; then
-      th_why="ran (exit 0) but printed no 64-hex digest: $(kat_snip "$th_raw")"
+      th_why="ran (exit 0) but printed no 64-hex digest as its $th_field word: $(kat_snip "$th_raw$th_err")"
     else
       th_why="ran (exit 0) but answered $th_got, which is not the known answer"
     fi
@@ -299,13 +289,15 @@ pick_hasher() {
   KAT_TRIED=
   printf '%s' "$KAT_INPUT" > "$TMP/kat"
   if [ -n "${CLODE_SHA256:-}" ]; then
-    if try_hasher "$CLODE_SHA256"; then return 0; fi
+    if try_hasher either "$CLODE_SHA256"; then return 0; fi
     KAT_EXPLICIT=1
     return 1
   fi
-  if try_hasher 'sha256sum' || try_hasher 'shasum -a 256' || try_hasher 'sha256 -q' \
-    || try_hasher 'openssl dgst -sha256' || try_hasher 'cksum -a sha256' \
-    || try_hasher 'digest -a sha256'; then return 0; fi
+  while read -r ph_field ph_cmd; do
+    if try_hasher "$ph_field" "$ph_cmd"; then return 0; fi
+  done <<EOF
+$SHA256_HASHERS
+EOF
   return 1
 }
 
@@ -319,7 +311,7 @@ require_hasher() {
   fi
   die "bootstrap: no working sha256 tool on this host, so a downloaded engine cannot be
   verified and will not be used.$KAT_TRIED
-  Install one (sha256sum / shasum / openssl / cksum -a sha256 / digest -a sha256), or point CLODE_SHA256 at
+  Install one (sha256sum / shasum / openssl / cksum -a sha256 / digest), or point CLODE_SHA256 at
   one, or set CLODE_TJS to an engine you already trust."
 }
 

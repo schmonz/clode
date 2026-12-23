@@ -754,6 +754,9 @@ shTest('the sha256 tool is KAT-tested, so a lying hasher is refused rather than 
   assert.ok(r.err.includes(liar), 'and the refusal must name the tool that failed');
 });
 
+// The stubs' real digest comes from node, not from a hasher: OpenBSD and NetBSD have no shasum.
+const NODE_SHA256 = `"${process.execPath}" -e 'process.stdout.write(require("crypto").createHash("sha256").update(require("fs").readFileSync(process.argv[1])).digest("hex"))'`;
+
 // A Solaris guest (CI run 35535250926, job tjs-slow / leg (solaris-amd64, ...)) has NONE
 // of sha256sum / shasum / sha256 / openssl / cksum -a sha256 — its native digest utility
 // is `digest -a sha256 <file>`, printing the BARE hex with no filename (unlike
@@ -768,10 +771,10 @@ shTest("Solaris's `digest -a sha256` is accepted when nothing else in the chain 
   for (const broken of ['sha256sum', 'shasum', 'sha256', 'openssl', 'cksum']) {
     fakeExe(path.join(bin, broken), '#!/bin/sh\nexit 1\n');
   }
-  const realShasum = execFileSync('sh', ['-c', 'command -v shasum'], { encoding: 'utf8' }).trim();
-  // Computed via an ABSOLUTE path so the stub does not depend on any of the names just
-  // shadowed above being resolvable — it stands in for Solaris's own implementation.
-  fakeExe(path.join(bin, 'digest'), `#!/bin/sh\nshift 2\n"${realShasum}" -a 256 "$1" | awk '{print $1}'\n`);
+  // Computed by node, so the stub does not depend on any of the names just shadowed above
+  // being resolvable (nor on a shasum, which OpenBSD and NetBSD lack): it stands in for
+  // Solaris's own implementation.
+  fakeExe(path.join(bin, 'digest'), `#!/bin/sh\nshift 2\n${NODE_SHA256} "$1" && echo\n`);
   const body = FAKE_ENGINE(OK_TOKEN);
   const { manifest: mf, base } = localPack(path.join(d, 'base'), { [hostTarget()]: body });
   const r = sh([], {
@@ -781,6 +784,70 @@ shTest("Solaris's `digest -a sha256` is accepted when nothing else in the chain 
     PATH: `${bin}:${process.env.PATH}`,
   });
   assert.strictEqual(r.status, 0, `expected digest -a sha256 to be picked up, got ${r.status}: ${r.err}`);
+});
+
+// WHICH WORD IS THE DIGEST (fix wave W2b). Each tool in the chain, alone on PATH (the
+// rest shadowed broken), in its MEASURED single-file output format (scripts/sha256-field.sh
+// cites where each was measured), with a TMPDIR whose path holds a word of 64 hex digits.
+// The file hashed is under that TMPDIR, so the formats that print the path BEFORE the
+// digest put the decoy word first: read as "the first 64-hex word", that decoy is the
+// digest, the known-answer test fails, and the tool is wrongly refused.
+const DECOY = `tmp ${'0'.repeat(64)} dir`;
+const CHAIN = ['sha256sum', 'shasum', 'sha256', 'openssl', 'cksum', 'digest'];
+const CHAIN_FORMATS = [
+  ['sha256sum', 'sha256sum', `printf '%s  %s\\n' "$h" "$f"`],
+  ['shasum -a 256', 'shasum', `printf '%s  %s\\n' "$h" "$f"`],
+  ['sha256 -q', 'sha256', `printf '%s\\n' "$h"`],
+  ['openssl dgst -sha256', 'openssl', `printf 'SHA2-256(%s)= %s\\n' "$f" "$h"`],
+  ['cksum -a sha256', 'cksum', `printf 'SHA256 (%s) = %s\\n' "$f" "$h"`],
+  ['digest sha256 (pkgsrc)', 'digest',
+    `case $1 in -a) echo 'digest: illegal option -- a' >&2 ;; esac\nprintf 'SHA256 (%s) = %s\\n' "$f" "$h"`],
+];
+for (const [label, name, print] of CHAIN_FORMATS) {
+  shTest(`\`${label}\` is read at its own field, not as the first 64-hex word (a path can hold one)`, () => {
+    const d = mkdtemp();
+    const bin = path.join(d, 'bin');
+    const tmp = path.join(d, DECOY);
+    fs.mkdirSync(bin, { recursive: true });
+    fs.mkdirSync(tmp, { recursive: true });
+    for (const broken of CHAIN) if (broken !== name) fakeExe(path.join(bin, broken), '#!/bin/sh\nexit 1\n');
+    fakeExe(path.join(bin, name), `#!/bin/sh
+for f in "$@"; do :; done
+h=$(${NODE_SHA256} "$f") || exit 1
+${print}
+`);
+    const { manifest: mf, base } = localPack(path.join(d, 'base'), { [hostTarget()]: FAKE_ENGINE(OK_TOKEN) });
+    const r = sh([], {
+      CLODE_CACHE: path.join(d, 'cache'),
+      CLODE_RELEASE_BASE: base,
+      CLODE_BOOTSTRAP_MANIFEST: mf,
+      TMPDIR: tmp,
+      PATH: `${bin}:${process.env.PATH}`,
+    });
+    assert.strictEqual(r.status, 0, `expected \`${label}\` to be picked up and to verify the engine, got ${r.status}: ${r.err}`);
+  });
+}
+
+// A CLODE_SHA256 tool's format is not known, so it is read at its first word, else its
+// last: a BSD-style "SHA256 (FILE) = HEX" tool works with the same decoy in FILE.
+shTest('a CLODE_SHA256 tool is read at its first word, else its last', () => {
+  const d = mkdtemp();
+  const tmp = path.join(d, DECOY);
+  fs.mkdirSync(tmp, { recursive: true });
+  const tool = path.join(d, 'mysha');
+  fakeExe(tool, `#!/bin/sh
+h=$(${NODE_SHA256} "$1") || exit 1
+printf 'SHA256 (%s) = %s\\n' "$1" "$h"
+`);
+  const { manifest: mf, base } = localPack(path.join(d, 'base'), { [hostTarget()]: FAKE_ENGINE(OK_TOKEN) });
+  const r = sh([], {
+    CLODE_CACHE: path.join(d, 'cache'),
+    CLODE_RELEASE_BASE: base,
+    CLODE_BOOTSTRAP_MANIFEST: mf,
+    CLODE_SHA256: tool,
+    TMPDIR: tmp,
+  });
+  assert.strictEqual(r.status, 0, `got ${r.status}: ${r.err}`);
 });
 
 // A Solaris guest's /usr/bin does not only lack hashers — its grep and tr are the

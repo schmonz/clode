@@ -288,6 +288,60 @@ test('BLINK_JIT_MEMORY_SIZE reaches the compiles as a define, and only a number 
   assert.deepStrictEqual(s.leftovers(), []);
 });
 
+// BLINK_EVENTFD_EMULATED=1 (tests only, patch 0024's knob) reaches make as a define in TARGET_ARCH, alone or beside
+// BLINK_JIT_MEMORY_SIZE's in the one argument, and leaves a marker; any other value fails before anything is fetched.
+test('BLINK_EVENTFD_EMULATED=1 reaches the compiles as a define, and only 1 is taken', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const a = s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+  s.pin([
+    'blink 0 0000000000000000000000000000000000000000 2026-12-19',
+    `musl-loader alpine first ${a} https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const src = path.join(s.d, 'src');
+  fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src, 'configure'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(s.bin, 'patch'), '#!/bin/sh\ncat >/dev/null\n', { mode: 0o755 });
+  // A make that writes each argument on its own line, bracketed, so one TARGET_ARCH argument shows as one.
+  fs.writeFileSync(path.join(s.bin, 'make'), [
+    '#!/bin/sh',
+    '[ "$1" = --version ] && { echo "GNU Make 4.3"; exit 0; }',
+    'for a; do echo "[$a]"; done >>"$FAKE_CURL_DIR/../make-built"',
+    'mkdir -p o/blink && printf "#!/bin/sh\\n" >o/blink/blink && chmod 755 o/blink/blink', '',
+  ].join('\n'), { mode: 0o755 });
+  const built = path.join(s.d, 'make-built');
+  const out = path.join(s.d, 'out');
+  const build = (env) => spawnSync('/bin/sh', [BUILD, out], { encoding: 'utf8', env: { ...s.env, BLINK_SRC: src, ...env } });
+  let r = build({ BLINK_EVENTFD_EMULATED: '1' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^build-blink: TEST BUILD: eventfd emulated \(patch 0024\)$/m);
+  assert.strictEqual(fs.readFileSync(path.join(out, 'eventfd-emulated'), 'utf8'), '1\n');
+  assert.match(fs.readFileSync(built, 'utf8'), /^\[-j\d+\]\n\[TARGET_ARCH=-DBLINK_EVENTFD_EMULATED\]\n\[o\/\/blink\/blink\]\n$/);
+  fs.rmSync(out, { recursive: true });
+  fs.rmSync(built);
+  // Both knobs: one TARGET_ARCH argument carrying both defines.
+  r = build({ BLINK_EVENTFD_EMULATED: '1', BLINK_JIT_MEMORY_SIZE: '8126464' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(built, 'utf8'),
+    /^\[-j\d+\]\n\[TARGET_ARCH=-DBLINK_JIT_MEMORY_SIZE=8126464 -DBLINK_EVENTFD_EMULATED\]\n\[o\/\/blink\/blink\]\n$/);
+  fs.rmSync(out, { recursive: true });
+  fs.rmSync(built);
+  r = build({ BLINK_EVENTFD_EMULATED: '' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(built, 'utf8'), /^\[-j\d+\]\n\[o\/\/blink\/blink\]\n$/);
+  assert.ok(!fs.existsSync(path.join(out, 'eventfd-emulated')), 'no marker without the knob');
+  fs.rmSync(built);
+  const asked = s.asked().length;
+  for (const bad of ['0', 'yes', '11', ' 1']) {
+    r = build({ BLINK_EVENTFD_EMULATED: bad });
+    assert.notStrictEqual(r.status, 0, bad);
+    assert.match(r.stderr, /^build-blink: BLINK_EVENTFD_EMULATED must be 1 or unset, not /m, bad);
+    assert.strictEqual(s.asked().length, asked, `${bad}: it fails before fetching anything`);
+    assert.ok(!fs.existsSync(built), 'make never ran');
+  }
+  assert.deepStrictEqual(s.leftovers(), []);
+});
+
 // Online: the real PIN's later sources, each alone, still give the pinned loader. The first (main/ apk) is the one
 // expected to go away; this proves what replaces it works today.
 test('the real PIN: every fallback musl-loader source yields the pinned loader', { skip: NO_POSIX }, (t) => {
@@ -313,13 +367,16 @@ test('the real PIN: every fallback musl-loader source yields the pinned loader',
 });
 
 // A host whose base has no sha256sum and no shasum (OpenBSD, NetBSD): PATH holds only the tools the script needs, the
-// fake curl, and ONE stub hasher in that platform's output format (a node script, so the digest is real). MEASURED
-// OpenBSD 7.x (plan 2e task 1): `shasum: not found`; base has `sha256`. OpenBSD `sha256 -q F` prints the bare digest,
-// `sha256 F` prints `SHA256 (F) = <digest>`; NetBSD has `cksum -a sha256 F` -> `SHA256 (F) = <digest>`.
-function restrictedPath(s, name, quiet) {
+// fake curl, and ONE stub hasher that prints in that tool's output format (a node script, so the digest is real).
+// MEASURED OpenBSD 7.x (plan 2e task 1): `shasum: not found`; base has `sha256`. OpenBSD's /bin/sh (ksh) has no printf
+// builtin, so the script's printf is /usr/bin/printf there and goes on the PATH too (W2: without it the two
+// hasher-only tests failed on OpenBSD 8.0, "printf: not found", rc 127; Ubuntu's dash and Darwin 13's sh have it).
+// `print(h, f, args)` is the stub's output line (JS source) for digest h of file f.
+function restrictedPath(s, name, print) {
   const tools = path.join(s.d, 'tools');
   fs.mkdirSync(tools);
-  for (const t of ['awk', 'cut', 'mktemp', 'tar', 'gzip', 'rm', 'mkdir', 'cp', 'dirname', 'cat', 'sed', 'tr', 'head', 'grep']) {
+  for (const t of ['awk', 'cut', 'mktemp', 'tar', 'gzip', 'rm', 'mkdir', 'cp', 'dirname', 'cat', 'sed', 'tr', 'head',
+    'grep', 'printf']) {
     const r = spawnSync('/bin/sh', ['-c', `command -v ${t}`], { encoding: 'utf8' });
     const p = r.stdout.trim();
     if (p.startsWith('/')) fs.symlinkSync(p, path.join(tools, t));
@@ -329,25 +386,46 @@ function restrictedPath(s, name, quiet) {
     `#!${process.execPath}`,
     "const fs = require('fs'), c = require('crypto');",
     'const a = process.argv.slice(2);',
-    quiet
-      ? "const q = a.includes('-q'); const f = a.filter((x) => !x.startsWith('-')).pop();"
-      : "if (a[0] !== '-a' || a[1] !== 'sha256') { console.error('cksum: bad args'); process.exit(1); } const q = false; const f = a[2];",
+    'const f = a[a.length - 1];',
     "const h = c.createHash('sha256').update(fs.readFileSync(f)).digest('hex');",
-    'console.log(q ? h : `SHA256 (${f}) = ${h}`);', '',
+    `console.log((${print})(h, f, a));`, '',
   ].join('\n');
   fs.writeFileSync(path.join(tools, name), stub, { mode: 0o755 });
   return tools;
 }
 
-for (const [label, name, quiet] of [['OpenBSD (sha256 -q)', 'sha256', true], ['NetBSD (cksum -a sha256)', 'cksum', false]]) {
-  test(`the musl loader hash works with only ${label} on PATH`, { skip: NO_POSIX }, (t) => {
+// Each hasher fetch-musl-loader.sh tries, alone on PATH, in its MEASURED single-file output format (W2, files with a
+// space in their path; baude-arm64-drop/openbsd/tw2/hashers-*.txt): sha256sum (GNU coreutils 9.4) and shasum -a 256
+// "HEX  FILE"; `sha256 -q` (OpenBSD 8.0, NetBSD 11.1) the bare HEX; openssl dgst -sha256 "SHA2-256(FILE)= HEX"
+// (OpenSSL 3.0, 3.5; LibreSSL 4.4 prints "SHA256(FILE)= HEX"); `cksum -a sha256` (OpenBSD 8.0, NetBSD 11.1, GNU
+// coreutils 9.4) and pkgsrc's `digest sha256` (digest-20220214, Darwin 13; tw2/digest-mac.txt) "SHA256 (FILE) = HEX";
+// Solaris's `digest -a sha256` the bare HEX (CI run 35535250926; UNVERIFIED here). The temp dir the script hashes in
+// has a 64-hex-digit word of its own, so the digest has to be read from its field, not found as the first such word.
+const DECOY = '0'.repeat(64);
+const HASHERS = [
+  ['sha256sum', 'sha256sum', '(h, f) => `${h}  ${f}`'],
+  ['shasum -a 256', 'shasum', "(h, f, a) => (a[0] === '-a' && a[1] === '256' ? `${h}  ${f}` : 'shasum: bad args')"],
+  ['OpenBSD sha256 -q', 'sha256', "(h, f, a) => (a.includes('-q') ? h : `SHA256 (${f}) = ${h}`)"],
+  ['openssl dgst -sha256', 'openssl',
+    "(h, f, a) => (a[0] === 'dgst' && a[1] === '-sha256' ? `SHA2-256(${f})= ${h}` : 'openssl: bad args')"],
+  ['cksum -a sha256', 'cksum',
+    "(h, f, a) => (a[0] === '-a' && a[1] === 'sha256' ? `SHA256 (${f}) = ${h}` : 'cksum: bad args')"],
+  ['pkgsrc digest sha256', 'digest',
+    "(h, f, a) => (a[0] === 'sha256' ? `SHA256 (${f}) = ${h}` : 'digest: bad args')"],
+  ['Solaris digest -a sha256', 'digest',
+    "(h, f, a) => (a[0] === '-a' && a[1] === 'sha256' ? h : 'digest: bad args')"],
+];
+for (const [label, name, print] of HASHERS) {
+  test(`the musl loader hash works with only ${label} on PATH, from its digest field`, { skip: NO_POSIX }, (t) => {
     const s = scene(t);
     const a = s.tgz('a.tar.gz', './lib/ld-musl-x86_64.so.1');
     s.pin([
       `musl-loader alpine a ${a} https://example.invalid/a/a.tar.gz ./lib/ld-musl-x86_64.so.1`,
       `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
     ]);
-    s.env.PATH = restrictedPath(s, name, quiet);
+    s.env.PATH = restrictedPath(s, name, print);
+    s.env.TMPDIR = path.join(s.d, `tmp ${DECOY} dir`);
+    fs.mkdirSync(s.env.TMPDIR);
     const r = fetchLoader(s);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.deepStrictEqual(fs.readFileSync(r.dest), s.loader);
@@ -361,8 +439,10 @@ test('the musl loader fetch with no sha256 tool at all says so, rather than comp
     `musl-loader alpine a ${a} https://example.invalid/a/a.tar.gz ./lib/ld-musl-x86_64.so.1`,
     `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
   ]);
-  s.env.PATH = restrictedPath(s, 'unrelated', true);
+  s.env.PATH = restrictedPath(s, 'unrelated', '(h) => h');
   const r = fetchLoader(s);
   assert.notStrictEqual(r.status, 0);
   assert.match(r.stderr, /no sha256 tool/);
+  // and it stops there: no digest was compared (an empty one would read "a sha256 is , pin is ...")
+  assert.doesNotMatch(r.stderr, /sha256 is/);
 });

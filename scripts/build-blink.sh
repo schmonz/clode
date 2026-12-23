@@ -9,6 +9,8 @@
 #      BLINK_PIN  another PIN file (tests).
 #      BLINK_JIT_MEMORY_SIZE  tests only: the JIT's size in bytes (patch 0014). 8126464, a quarter of the default
 #                 32505856, makes Blink retire its JIT blocks about 4 times as often. Never set for a build that ships.
+#      BLINK_EVENTFD_EMULATED  tests only: 1 builds patch 0024's eventfd emulation even where the host has eventfd(),
+#                 so the emulation can be tested on Linux. Never set for a build that ships.
 # The build happens in a temp dir, never in the repo. Every mismatch (commit, apk sha256, a patch that
 # does not apply) is fatal. Patches in blink/patches/*.patch apply in name order, so a new one extends the series.
 set -eu
@@ -30,8 +32,9 @@ pick_gnu_make() {
 }
 GMAKE=$(pick_gnu_make) || die "GNU make is needed, and neither make nor gmake is GNU Make"
 
-# Blink's Makefile passes $(TARGET_ARCH) to every compile, and the default MODE leaves it empty.
-MAKEVARS=
+# Blink's Makefile passes $(TARGET_ARCH) to every compile, and the default MODE leaves it empty. The test knobs below
+# are defines in it.
+TARGET_DEFS=
 if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then
   # A test knob (patch 0014): it changes the shipped JIT. Only a positive decimal multiple of kJitBlockSize (262144)
   # with no leading zero and at most 12 digits is taken: "0" turns the JIT off, "010" is octal in C, a non-multiple
@@ -45,8 +48,16 @@ if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then
   [ "$bad_jit_size" = 0 ] || die "BLINK_JIT_MEMORY_SIZE must be a positive multiple of 262144 bytes, in decimal" \
     "with no leading zero and at most 12 digits, not $BLINK_JIT_MEMORY_SIZE"
   echo "build-blink: TEST BUILD: JIT memory $BLINK_JIT_MEMORY_SIZE bytes" >&2
-  MAKEVARS="TARGET_ARCH=-DBLINK_JIT_MEMORY_SIZE=$BLINK_JIT_MEMORY_SIZE"
+  TARGET_DEFS="-DBLINK_JIT_MEMORY_SIZE=$BLINK_JIT_MEMORY_SIZE"
 fi
+case ${BLINK_EVENTFD_EMULATED:-} in
+  '') ;;
+  1)
+    echo "build-blink: TEST BUILD: eventfd emulated (patch 0024)" >&2
+    TARGET_DEFS="${TARGET_DEFS:+$TARGET_DEFS }-DBLINK_EVENTFD_EMULATED"
+    ;;
+  *) die "BLINK_EVENTFD_EMULATED must be 1 or unset, not $BLINK_EVENTFD_EMULATED" ;;
+esac
 
 # PIN lines are "name field field ..."; comment lines start with #.
 BLINK_COMMIT=$(awk '$1=="blink"{print $3}' "$PIN")
@@ -95,7 +106,7 @@ done
 # 3. Build.
 JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 (cd "$SRC" && ./configure >"$WORK/configure.log" 2>&1 \
-  && "$GMAKE" -j"$JOBS" $MAKEVARS o//blink/blink >"$WORK/make.log" 2>&1) \
+  && "$GMAKE" -j"$JOBS" ${TARGET_DEFS:+"TARGET_ARCH=$TARGET_DEFS"} o//blink/blink >"$WORK/make.log" 2>&1) \
   || { tail -n 30 "$WORK/configure.log" "$WORK/make.log" >&2 || true; die "blink build failed"; }
 [ -x "$SRC/o//blink/blink" ] || die "blink build produced no o//blink/blink"
 
@@ -108,6 +119,7 @@ cp "$WORK/make.log" "$OUT/make.log"
 cp "$WORK/configure.log" "$OUT/configure.log"
 # A test build can be told apart afterwards.
 if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then echo "$BLINK_JIT_MEMORY_SIZE" > "$OUT/jit-memory-size"; fi
+if [ -n "${BLINK_EVENTFD_EMULATED:-}" ]; then echo 1 > "$OUT/eventfd-emulated"; fi
 cp "$HERE/blink/LICENSE.musl" "$OUT/musl/LICENSE.musl"
 chmod 755 "$OUT/blink" "$OUT/musl/lib/ld-musl-x86_64.so.1"
 echo "build-blink: ok $OUT/blink"

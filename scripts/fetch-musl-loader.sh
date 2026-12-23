@@ -17,17 +17,21 @@ PIN=${BLINK_PIN:-$HERE/blink/PIN}
 
 die() { echo "build-blink: $*" >&2; exit 1; }
 
-# The same hasher order scripts/bootstrap-engine.sh uses. Output formats differ (sha256sum "HEX  FILE"; OpenBSD
-# `sha256 -q` bare HEX; NetBSD/OpenBSD `sha256`/`cksum -a sha256` "SHA256 (FILE) = HEX"; openssl "SHA2-256(FILE)= HEX"),
-# so take the first 64-hex-digit word of whatever the tool prints.
-hex64() { awk '{ for (i = 1; i <= NF; i++) if (length($i) == 64 && $i !~ /[^0-9a-f]/) { print $i; exit } }'; }
+# The tools scripts/bootstrap-engine.sh tries, in the same order, each read at the field it prints the digest in:
+# scripts/sha256-field.sh holds both, with where each format was measured. FILE is under TMPDIR, whose words can be
+# 64 hex digits too, so the digest is read from its field, never searched for. A field that is not 64 lowercase hex
+# digits (a usage message, an escaped name) is no answer, and the next tool is tried.
+. "$HERE/scripts/sha256-field.sh"
 sha256_of() {
-  for h in 'sha256sum' 'shasum -a 256' 'sha256 -q' 'openssl dgst -sha256' 'cksum -a sha256' 'digest -a sha256'; do
+  while read -r field h; do
     command -v "${h%% *}" >/dev/null 2>&1 || continue
     # shellcheck disable=SC2086
-    out=$($h "$1" 2>/dev/null </dev/null | hex64) || out=
+    out=$($h "$1" 2>/dev/null </dev/null) || out=
+    out=$(sha256_field "$field" "$out") || out=
     if [ -n "$out" ]; then printf '%s\n' "$out"; return 0; fi
-  done
+  done <<EOF
+$SHA256_HASHERS
+EOF
   die "no sha256 tool on PATH (tried sha256sum, shasum, sha256, openssl, cksum -a sha256, digest)"
 }
 
