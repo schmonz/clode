@@ -161,10 +161,20 @@ is not found.
 Claude Code's own Grep and Glob tools are not affected (UNVERIFIED: not
 measured under baude).
 Claude Code runs its hooks and its stdio MCP servers through the same
-prefix; the script runs those commands, and every other command that does
-not begin with the snapshot, unchanged under
+prefix; the script runs those unchanged under
 .Ic sh -c ,
-as Claude Code runs hooks.
+as Claude Code 2.1.353 ran a hook's outer shell (/bin/sh, measured with
+.Ev SHELL
+unset and with
+.Ev SHELL Ns = Ns Pa /bin/bash ) .
+A Bash tool command that does not begin with the snapshot (when no snapshot
+could be written) is run unchanged under
+.Ev CLAUDE_CODE_SHELL
+or
+.Ev SHELL
+when that is bash or zsh, else bash or zsh on
+.Ev PATH ,
+else sh.
 A
 .Ev CLAUDE_CODE_SHELL_PREFIX
 already set is kept as
@@ -181,9 +191,10 @@ split, and a prefix that is one file whose path contains
 is refused (it stays the prefix, and
 .Nm Ns 's
 is not set).
-The prefix stays in the environment of the commands Claude Code runs, so a
-.Nm
-started from the Bash tool inherits it; with it
+The prefix stays in the environment of the commands Claude Code runs, so
+any Claude Code started from the Bash tool inherits it (a plain
+.Ic claude
+there runs its own Bash tool through the script too); with it
 .Nm
 exports
 .Ev CLODE_BAUDE_SHELL_SCRIPT ,
@@ -206,7 +217,9 @@ or a
 .Nm
 started from the Bash tool) is replaced by the user's own prefix or
 removed.
-Only this data directory's own script counts as
+Only this data directory's own script, or the one
+.Ev CLODE_BAUDE_SHELL_SCRIPT
+names, counts as
 .Nm Ns 's ;
 any other prefix, whatever its file is called, is the user's.
 Windows hosts are not covered.

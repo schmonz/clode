@@ -114,14 +114,14 @@ for (const sh of INTERPRETERS) {
     }
   });
 
-  test(`${name}: a Bash tool command without the snapshot is run unchanged by sh, with one line on stderr`, () => {
+  test(`${name}: a Bash tool command without the snapshot is run unchanged by bash, with one line on stderr`, () => {
     const s = setup();
     for (const cmd of [`echo hi${CWD}`, `cd /x && source ${SNAP('bash')}${M}echo${CWD}`,
       `source /etc/profile${M}grep x${CWD}`, `source ${SNAP('bash')} && echo${CWD}`, `  source ${SNAP('bash')}${M}x${CWD}`]) {
       const r = run(s, sh, cmd);
       assert.strictEqual(r.stderr, WARN, cmd);
       assert.strictEqual(r.cmd, cmd, cmd);
-      assert.strictEqual(r.who, fk(s, 'sh'), cmd);
+      assert.strictEqual(r.who, fk(s, 'bash'), cmd);
     }
   });
 
@@ -148,12 +148,12 @@ for (const sh of INTERPRETERS) {
     assert.strictEqual(run(s, sh, cmd, { SHELL: path.join(other, 'bashful') }).who, fk(s, 'bash'));
   });
 
-  test(`${name}: every command without the snapshot source runs under sh (on PATH, else /bin/sh), as hooks do`, () => {
+  test(`${name}: a hook's or MCP server's command runs under sh (on PATH, else /bin/sh), as hooks do`, () => {
     const s = setup();
     const other = path.join(s.root, 'other');
     standIns(other, ['bash', 'zsh', 'sh']);
     const o = (n) => path.join(other, n);
-    for (const cmd of [HOOK, MCP, `echo hi${CWD}`, '']) {
+    for (const cmd of [HOOK, MCP, '']) {
       assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('zsh'), SHELL: o('bash') }).who, fk(s, 'sh'), cmd);
       assert.strictEqual(run(s, sh, cmd, { CLAUDE_CODE_SHELL: o('sh'), SHELL: o('sh') }).who, fk(s, 'sh'), cmd);
     }
@@ -172,6 +172,28 @@ for (const sh of INTERPRETERS) {
     const f = run(s, sh, `source ${SNAP('fish')}${M}echo`, { CLAUDE_CODE_SHELL: o('zsh') });
     assert.deepStrictEqual([f.who, f.cmd], [fk(s, 'sh'), `source ${SNAP('fish')}${M}${U}echo`]);
   });
+
+  test(`${name}: a Bash tool command without the snapshot: CLAUDE_CODE_SHELL or SHELL if bash or zsh, else bash, `
+    + 'zsh, sh',
+    () => {
+      const s = setup();
+      const other = path.join(s.root, 'other');
+      standIns(other, ['bash', 'zsh', 'fish', 'tcsh']);
+      const o = (n) => path.join(other, n);
+      // The measured no-snapshot shape (2.1.353, an unwritable shell-snapshots dir), shortened.
+      const cmd = '{ \\builtin shopt -u extglob failglob || \\builtin setopt NO_EXTENDED_GLOB; } >/dev/null 2>&1 '
+        + `|| true && eval 'echo x' < /dev/null${CWD}`;
+      const who = (env) => run(s, sh, cmd, env).who;
+      assert.strictEqual(who({ CLAUDE_CODE_SHELL: o('zsh'), SHELL: o('bash') }), o('zsh'));
+      assert.strictEqual(who({ CLAUDE_CODE_SHELL: o('fish'), SHELL: o('bash') }), o('bash'));
+      assert.strictEqual(who({ CLAUDE_CODE_SHELL: o('fish'), SHELL: o('tcsh') }), fk(s, 'bash'));
+      const only = (names) => { const d = path.join(s.root, `only-${names.join('-')}`); standIns(d, names); return d; };
+      const z = only(['zsh', 'sh']);
+      assert.strictEqual(who({ PATH: z, SHELL: o('fish') }), path.join(z, 'zsh'));
+      const plain = only(['sh']);
+      assert.strictEqual(who({ PATH: plain }), path.join(plain, 'sh'));
+      assert.strictEqual(run(s, sh, cmd).cmd, cmd);
+    });
 
   test(`${name}: a user's prefix gets the command as its one argument, split at its last " -" as upstream splits it`,
     () => {

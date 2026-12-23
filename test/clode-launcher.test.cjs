@@ -35,7 +35,7 @@ function baseEnv(home) {
   const env = { ...process.env, HOME: home, DYLD_INSERT_LIBRARIES: '', CLODE_WATCH_DIR: path.join(home, 'watch'),
     CLODE_RELEASES_URL: 'file://' + path.join(home, 'no-releases') };
   for (const k of ['XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CLODE_STATE_ROOT', 'CLAUDE_CODE_PROCESS_WRAPPER',
-    'CLAUDE_CODE_SHELL_PREFIX', 'CLODE_BAUDE_USER_PREFIX']) delete env[k];
+    'CLAUDE_CODE_SHELL_PREFIX', 'CLODE_BAUDE_USER_PREFIX', 'CLODE_BAUDE_SHELL_SCRIPT']) delete env[k];
   return env;
 }
 // A stand-in upstream: prints its argv, the wrapper variable and the shell prefix, one per line, then exits with
