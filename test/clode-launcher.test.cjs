@@ -34,12 +34,15 @@ function tmp() { return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'c
 function baseEnv(home) {
   const env = { ...process.env, HOME: home, DYLD_INSERT_LIBRARIES: '', CLODE_WATCH_DIR: path.join(home, 'watch'),
     CLODE_RELEASES_URL: 'file://' + path.join(home, 'no-releases') };
-  for (const k of ['XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CLODE_STATE_ROOT', 'CLAUDE_CODE_PROCESS_WRAPPER']) delete env[k];
+  for (const k of ['XDG_DATA_HOME', 'XDG_CACHE_HOME', 'CLODE_STATE_ROOT', 'CLAUDE_CODE_PROCESS_WRAPPER',
+    'CLAUDE_CODE_SHELL_PREFIX', 'CLODE_USER_SHELL_PREFIX']) delete env[k];
   return env;
 }
-// A stand-in upstream: prints its argv and the wrapper variable, one per line, then exits with $STUB_EXIT (0).
+// A stand-in upstream: prints its argv, the wrapper variable and the shell prefix, one per line, then exits with
+// $STUB_EXIT (0).
 const STUB = '#!/bin/sh\nprintf "stub=%s\\n" "$0"\nfor a in "$@"; do printf "arg=%s\\n" "$a"; done\n'
-  + 'printf "wrapper=%s\\n" "$CLAUDE_CODE_PROCESS_WRAPPER"\nexit "${STUB_EXIT:-0}"\n';
+  + 'printf "wrapper=%s\\n" "$CLAUDE_CODE_PROCESS_WRAPPER"\nprintf "shellprefix=%s\\n" "$CLAUDE_CODE_SHELL_PREFIX"\n'
+  + 'exit "${STUB_EXIT:-0}"\n';
 function mkStub(file, body = STUB) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, body, { mode: 0o755 });
@@ -200,6 +203,7 @@ test('run-uses-selected: the newest version runs with the args and CLAUDE_CODE_P
   assert.deepStrictEqual(lines(r.stdout, 'stub'), [path.join(versionsDir(env), '2.1.353')]);
   assert.deepStrictEqual(lines(r.stdout, 'arg'), ['-p', 'hello world', '--help']);
   assert.deepStrictEqual(lines(r.stdout, 'wrapper'), [fs.realpathSync(entry)]);
+  assert.deepStrictEqual(lines(r.stdout, 'shellprefix'), [''], 'the upstream route sets no shell prefix');
 });
 
 test('invoked-as-claude: the basename claude is the same as run, with no clode argv of its own', { skip: NO_POSIX }, () => {
@@ -304,6 +308,8 @@ test('wrapper-prepares-unknown: a baude-route version not yet blobulated is blob
   assert.deepStrictEqual(lines(r.stdout, 'arg'), ['daemon', 'run', '--origin', 'transient']);
   const out = path.join(home, '.local', 'share', 'clode', 'baude', '2.1.353');
   assert.ok(fs.existsSync(out), 'the baude was written where prepare keeps it');
+  assert.deepStrictEqual(lines(r.stdout, 'shellprefix'), [path.join(home, '.local', 'share', 'clode', 'baude-shell-prefix')],
+    'the baude route runs the Bash tool through clode\'s shell prefix');
 });
 
 test('wrapper: an upstream-route version path runs as-is with the remaining args', { skip: NO_POSIX }, () => {

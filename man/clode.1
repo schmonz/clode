@@ -129,6 +129,48 @@ Other hosts are not done.
 Under baude, core dumps are off (the hard limit is 0), including for the
 programs Claude Code runs.
 .Pp
+Under baude, Claude Code's shell snapshot defines the Bash tool's
+.Ic grep ,
+.Ic rg
+and
+.Ic find
+as functions that run the x86-64 claude, which the host's shell cannot
+execute, so
+.Nm
+sets
+.Ev CLAUDE_CODE_SHELL_PREFIX
+to
+.Pa baude-shell-prefix
+in its data directory, a
+.Pa /bin/sh
+script that removes those three functions after the snapshot is read.
+In the Bash tool they are then the host's own
+.Ic grep ,
+.Ic rg
+and
+.Ic find ,
+with their own options and output, not the ugrep and bfs semantics
+upstream's functions give them, and without those functions' guards (the
+check for a file named like an option, find's
+.Fl prune Ns / Ns Fl delete
+check); with no
+.Ic rg
+installed,
+.Ic rg
+is not found.
+Claude Code's own Grep and Glob tools are not affected (UNVERIFIED: not
+measured under baude).
+A
+.Ev CLAUDE_CODE_SHELL_PREFIX
+already set is kept as
+.Ev CLODE_USER_SHELL_PREFIX ,
+and the script runs each command through it.
+.Nm
+writes the script when its bytes differ, and does not set the prefix if the
+script or its directory belongs to another user or is writable by group or
+others.
+Windows hosts are not covered.
+.Pp
 Under baude, a version Claude Code's own updater fetches cannot run until
 .Nm
 has prepared it, so there

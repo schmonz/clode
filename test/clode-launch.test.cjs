@@ -192,16 +192,53 @@ test('floor: preparing 2.1.200 throws the floor message, writing nothing', async
 
 test('launchEnv: wrapper on linux not win32; DISABLE_UPDATES only in mode A (the baude route); input untouched', () => {
   const env = { A: '1' };
-  const lin = launchEnv(env, { self: '/bin/clode', platform: 'linux', updateMode: 'B' });
+  const lin = launchEnv(env, { self: '/bin/clode', platform: 'linux', updateMode: 'B', route: 'upstream' });
   assert.strictEqual(lin.CLAUDE_CODE_PROCESS_WRAPPER, '/bin/clode');
   assert.strictEqual(lin.DISABLE_UPDATES, undefined);
   assert.strictEqual(lin.A, '1');
-  const win = launchEnv(env, { self: 'c', platform: 'win32', updateMode: 'B' });
+  const win = launchEnv(env, { self: 'c', platform: 'win32', updateMode: 'B', route: 'upstream' });
   assert.strictEqual(win.CLAUDE_CODE_PROCESS_WRAPPER, undefined);
-  assert.strictEqual(launchEnv(env, { self: 'c', platform: 'darwin', updateMode: 'A' }).DISABLE_UPDATES, '1');
+  const prefix = () => ({ path: '/p/baude-shell-prefix' });
+  assert.strictEqual(launchEnv(env, { self: 'c', platform: 'darwin', updateMode: 'A', route: 'baude', shellPrefix: prefix })
+    .DISABLE_UPDATES, '1');
   assert.deepStrictEqual(env, { A: '1' });
   assert.strictEqual(updateModeFor('baude'), 'A');
   assert.strictEqual(updateModeFor('upstream'), 'B');
+});
+
+test('launchEnv: the baude route sets CLAUDE_CODE_SHELL_PREFIX to the written script and keeps a user\'s own', () => {
+  const root = tmp();
+  const base = { CLODE_STATE_ROOT: root };
+  const script = path.join(root, 'share', 'clode', 'baude-shell-prefix');
+  const opts = { self: 'c', platform: 'netbsd', updateMode: 'A', route: 'baude' };
+  const b = launchEnv(base, opts);
+  assert.strictEqual(b.CLAUDE_CODE_SHELL_PREFIX, script);
+  assert.strictEqual(b.CLODE_USER_SHELL_PREFIX, undefined);
+  assert.strictEqual(fs.statSync(script).mode & 0o777, 0o755);
+  const u = launchEnv({ ...base, CLAUDE_CODE_SHELL_PREFIX: '/usr/local/bin/audit' }, opts);
+  assert.strictEqual(u.CLAUDE_CODE_SHELL_PREFIX, script);
+  assert.strictEqual(u.CLODE_USER_SHELL_PREFIX, '/usr/local/bin/audit');
+  // A self-spawn's environment already carries the script (and the user's): left as it is, never chained to itself.
+  assert.deepStrictEqual(launchEnv(u, opts), { ...u, CLAUDE_CODE_PROCESS_WRAPPER: 'c', DISABLE_UPDATES: '1' });
+  // A stale CLODE_USER_SHELL_PREFIX with no user prefix now is dropped.
+  assert.strictEqual(launchEnv({ ...base, CLODE_USER_SHELL_PREFIX: '/old' }, opts).CLODE_USER_SHELL_PREFIX, undefined);
+  // The upstream route and Windows: untouched.
+  for (const o of [{ ...opts, route: 'upstream', updateMode: 'B', platform: 'linux' }, { ...opts, platform: 'win32' }]) {
+    const e = launchEnv({ ...base, CLAUDE_CODE_SHELL_PREFIX: '/usr/local/bin/audit' }, o);
+    assert.strictEqual(e.CLAUDE_CODE_SHELL_PREFIX, '/usr/local/bin/audit');
+    assert.strictEqual(e.CLODE_USER_SHELL_PREFIX, undefined);
+  }
+});
+
+test('launchEnv: a refused shell prefix is one stderr line, and the environment\'s own prefix stays', () => {
+  const lines = [];
+  const stderr = { write: (s) => lines.push(s) };
+  const e = launchEnv({ CLAUDE_CODE_SHELL_PREFIX: '/u' }, { self: 'c', platform: 'openbsd', updateMode: 'A', route: 'baude',
+    stderr, shellPrefix: () => ({ refusal: '/d is writable by group or others (mode 775)' }) });
+  assert.strictEqual(e.CLAUDE_CODE_SHELL_PREFIX, '/u');
+  assert.strictEqual(e.CLODE_USER_SHELL_PREFIX, undefined);
+  assert.deepStrictEqual(lines, ['clode: not setting CLAUDE_CODE_SHELL_PREFIX: /d is writable by group or others (mode 775); '
+    + 'grep, rg and find in the Bash tool may fail under baude\n']);
 });
 
 test('prune-keeps-running: oldest in use survives, only the second-oldest goes', () => {

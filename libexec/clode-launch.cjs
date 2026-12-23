@@ -171,11 +171,123 @@ async function prepare(versionPath, route, env = process.env, opts = {}) {
   return out;
 }
 
+// THE BASH TOOL'S grep, rg AND find UNDER BAUDE. Claude Code (2.1.353) sources a shell snapshot before each Bash tool
+// command, and the snapshot defines grep, rg and find as functions that run the first of process.execPath (under
+// baude: the unpacked x86-64 claude) and ~/.local/bin/claude that `[[ -x ]]` passes. The Bash tool's shell is the
+// host's own, which cannot exec the x86-64 claude: on NetBSD 11 arm64 every grep, find and rg there failed `exec format
+// error` (rc 126, MEASURED 2026-12-23, mock API). No environment variable of upstream's changes those functions
+// (EMBEDDED_SEARCH_TOOLS, USE_BUILTIN_RIPGREP, CLAUDE_CODE_USE_NATIVE_FILE_SEARCH, CLAUDE_CODE_EXECPATH, MEASURED on
+// linux-x64 the same day), and a non-executable guest stops baude itself (Blink: "command not found", rc 127).
+// So the baude route sets CLAUDE_CODE_SHELL_PREFIX to this script. MEASURED (2.1.353, native linux-x64, mock API):
+// the outer shell runs `<prefix> <command>`, the prefix is ONE path (a value with a space is not split) and gets ONE
+// argument, the whole command, which begins `source <HOME>/.claude/shell-snapshots/snapshot-<bash|zsh>-<id>.sh
+// 2>/dev/null || true && `. The script unsets the three functions right after that, so they are the host's own
+// (a host without rg answers rc 127), and runs the command in the snapshot's shell, or through the user's own prefix
+// (CLODE_USER_SHELL_PREFIX, kept by launchEnv) when there was one. POSIX sh: the host's /bin/sh runs it.
+const BAUDE_SHELL_PREFIX = [
+  "#!/bin/sh",
+  "# clode's baude shell prefix: Claude Code's CLAUDE_CODE_SHELL_PREFIX on the baude route. Written by clode",
+  "# (libexec/clode-launch.cjs, BAUDE_SHELL_PREFIX), which rewrites it whenever its bytes differ: edits here are lost.",
+  "# The Bash tool runs `<this file> <command>`. The command first sources Claude Code's shell snapshot,",
+  "# whose grep, rg and find functions run the x86-64 claude, which this host's shell cannot exec.",
+  "# So they are unset right after the snapshot is sourced, and grep, rg and find are the host's own.",
+  "c=${1-}",
+  "m=' 2>/dev/null || true && '",
+  "u='{ \\builtin unset -f grep rg find; } >/dev/null 2>&1 || true && '",
+  "want=sh",
+  "ok=",
+  "case $c in",
+  "  \"source \"*\"$m\"*)",
+  "    head=${c%%\"$m\"*}",
+  "    case $head in",
+  "      \"source \"*/shell-snapshots/snapshot-*)",
+  "        case ${head##*/shell-snapshots/snapshot-} in",
+  "          zsh-*) want=zsh ;;",
+  "          bash-*) want=bash ;;",
+  "        esac",
+  "        c=$head$m$u${c#*\"$m\"}",
+  "        ok=1 ;;",
+  "    esac ;;",
+  "esac",
+  "w=\"clode: the Bash tool's command did not start with its shell snapshot;\"",
+  "[ -n \"$ok\" ] || printf '%s\\n' \"$w grep, rg and find may fail under baude\" >&2",
+  "case ${CLODE_USER_SHELL_PREFIX-} in",
+  "  '' | \"$0\") ;;",
+  "  *) exec \"$CLODE_USER_SHELL_PREFIX\" \"$c\" ;;",
+  "esac",
+  "sh=$want",
+  "if [ -n \"${CLAUDE_CODE_SHELL-}\" ] && [ \"${CLAUDE_CODE_SHELL##*/}\" = \"$want\" ]; then",
+  "  sh=$CLAUDE_CODE_SHELL",
+  "elif [ -n \"${SHELL-}\" ] && [ \"${SHELL##*/}\" = \"$want\" ]; then",
+  "  sh=$SHELL",
+  "fi",
+  "exec \"$sh\" -c \"$c\"",
+].join('\n') + '\n';
+const SHELL_PREFIX_NAME = 'baude-shell-prefix';
+
+// The path of the baude shell prefix with its bytes in place, or { refusal } saying why it may not be used: its
+// directory (clodeDataDir) or an existing file is not this uid's, or is writable by group or others (anyone who could
+// change it would choose what every Bash tool command runs), or the file is not a regular file. Written only when
+// its bytes or mode differ, through a temp file in the same directory and a rename, so a session reading it never
+// sees half of it. `uid` replaces this process's (tests).
+function baudeShellPrefix(env, { uid = typeof process.getuid === 'function' ? process.getuid() : null } = {}) {
+  const dir = clodeDataDir(env);
+  const file = path.join(dir, SHELL_PREFIX_NAME);
+  const unsafe = (st, what) => {
+    if (uid !== null && st.uid !== uid) return `${what} is owned by uid ${st.uid}, not ${uid}`;
+    if (st.mode & 0o022) return `${what} is writable by group or others (mode ${(st.mode & 0o777).toString(8)})`;
+    return null;
+  };
+  let why;
+  try {
+    fs.mkdirSync(dir, { recursive: true });
+    const d = fs.statSync(dir);
+    if (!d.isDirectory()) return { refusal: `${dir} is not a directory` };
+    if ((why = unsafe(d, dir))) return { refusal: why };
+    let st = null;
+    try { st = fs.lstatSync(file); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+    if (st) {
+      if (!st.isFile()) return { refusal: `${file} is not a regular file` };
+      if ((why = unsafe(st, file))) return { refusal: why };
+      if ((st.mode & 0o777) === 0o755 && fs.readFileSync(file, 'utf8') === BAUDE_SHELL_PREFIX) return { path: file };
+    }
+    const tmp = path.join(dir, `.${SHELL_PREFIX_NAME}.${process.pid}.${Date.now()}.tmp`);
+    try {
+      fs.writeFileSync(tmp, BAUDE_SHELL_PREFIX, { mode: 0o755, flag: 'wx' });
+      fs.chmodSync(tmp, 0o755);
+      fs.renameSync(tmp, file);
+    } catch (e) {
+      try { fs.unlinkSync(tmp); } catch { /* not there */ }
+      throw e;
+    }
+    return { path: file };
+  } catch (e) {
+    return { refusal: `${file} could not be written (${e.message})` };
+  }
+}
+
 // CLAUDE_CODE_PROCESS_WRAPPER makes upstream's self-spawns go back through clode (ignored on Windows upstream).
-function launchEnv(env, { self, platform, updateMode }) {
+// The baude route (`route`, not inferred from updateMode) adds DISABLE_UPDATES (mode A, updateModeFor says why) and the
+// baude shell prefix (BAUDE_SHELL_PREFIX says why). A user's own CLAUDE_CODE_SHELL_PREFIX is kept as
+// CLODE_USER_SHELL_PREFIX, which the script runs the command through; one that is already this script (a self-spawn's
+// environment) is left as it is. A refused prefix is said once on stderr and not set: the session still runs, and only
+// the Bash tool's grep, rg and find fail. `shellPrefix` replaces baudeShellPrefix (tests).
+function launchEnv(env, { self, platform, updateMode, route, stderr = process.stderr,
+  shellPrefix = baudeShellPrefix }) {
   const out = { ...env };
   if (platform !== 'win32') out.CLAUDE_CODE_PROCESS_WRAPPER = self;
   if (updateMode === 'A') out.DISABLE_UPDATES = '1';
+  if (route === 'baude' && platform !== 'win32') {
+    const got = shellPrefix(env);
+    if (got.refusal) {
+      stderr.write(`clode: not setting CLAUDE_CODE_SHELL_PREFIX: ${got.refusal}; grep, rg and find in the Bash tool `
+        + 'may fail under baude\n');
+    } else if (env.CLAUDE_CODE_SHELL_PREFIX !== got.path) {
+      if (env.CLAUDE_CODE_SHELL_PREFIX) out.CLODE_USER_SHELL_PREFIX = env.CLAUDE_CODE_SHELL_PREFIX;
+      else delete out.CLODE_USER_SHELL_PREFIX;
+      out.CLAUDE_CODE_SHELL_PREFIX = got.path;
+    }
+  }
   return out;
 }
 
@@ -454,5 +566,5 @@ function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {})
 }
 
 module.exports = { versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
-  updateModeFor, isVersion, sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL, baudeInputProblem, baudeUnpackDir,
-  runningProcs, psScan };
+  baudeShellPrefix, BAUDE_SHELL_PREFIX, updateModeFor, isVersion, sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL,
+  baudeInputProblem, baudeUnpackDir, runningProcs, psScan };

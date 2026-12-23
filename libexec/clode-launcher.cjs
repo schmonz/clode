@@ -466,7 +466,8 @@ async function launch(args, ctx) {
     c.stderr.write((msg.startsWith('clode: ') ? msg : `clode: ${msg}`) + '\n');
     return c.exit(1);
   }
-  const env = launchEnv(c.env, { self: c.self, platform: c.platform, updateMode: updateModeFor(route) });
+  const env = launchEnv(c.env, { self: c.self, platform: c.platform, updateMode: updateModeFor(route), route,
+    stderr: c.stderr });
   const child = execChild({ file: exe, args: rest, env, spawn: c.spawn, procOn: c.procOn, procOff: c.procOff,
     exit: c.exit, stderr: c.stderr });
   // Prune only once the chosen version is running, never the one just chosen, and only on a user's launch (a

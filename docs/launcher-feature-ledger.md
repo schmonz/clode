@@ -15,6 +15,13 @@ about the machine-code path only.
 
 - `CLAUDE_CODE_PROCESS_WRAPPER` is set to clode on every non-Windows platform (`launchEnv` in
   `libexec/clode-launch.cjs`), so upstream's self-spawns come back through clode.
+- On the baude route (not on Windows), `CLAUDE_CODE_SHELL_PREFIX` is set to
+  `${clodeDataDir}/baude-shell-prefix` (`baudeShellPrefix`, `BAUDE_SHELL_PREFIX`), which unsets the shell
+  snapshot's grep, rg and find functions (they run the x86-64 claude, which the host's shell cannot exec), so the
+  Bash tool's grep, rg and find are the host's own. A user's own prefix is kept as `CLODE_USER_SHELL_PREFIX` and run
+  by the script. Measured on 2.1.353 natively on linux-x64 with a mock API (2026-12-23): `type grep find` answered
+  `/usr/bin/grep` and `/usr/bin/find`, grep and find exited 0, rg (absent there) exited 127; through a user prefix
+  too, which got the rewritten command as its one argument. Under baude on a non-x86 host: UNVERIFIED.
 - Update mode, by route (`updateModeFor`). Mode B (the native routes): upstream's own updater
   writes into `versions/`; clode selects, prepares and prunes. Mode A (the baude route): clode
   sets `DISABLE_UPDATES=1`, `clode update` fetches into clode's own `baude-inputs/` (never
