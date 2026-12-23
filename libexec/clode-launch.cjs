@@ -204,7 +204,8 @@ function updateModeFor(route) {
 // baude-arm64-drop/openbsd/report-tfix-nb-deleted-exe.txt), so a session there whose baude file was deleted or moved
 // by hand can have its <sha256>/ pruned. Views 2 and 3 leave payloads empty: fstat's text rows give an inode, and no
 // call opens a file by inode, so OpenBSD is not covered either. Throws when the process table cannot be read at all,
-// or when the scan does not see the process making it: the caller must not then guess.
+// when the scan does not see the process making it, or (view 1) when a trailer read fails after its open (EIO; the
+// message names the pid and file): the caller must not then guess.
 // Which view, by what the host offers (the first that applies), and why:
 //   1. /proc/<pid>/exe, wherever this process's own opens (Linux always; NetBSD with procfs mounted): the kernel's own
 //      answer, whatever argv[0] was. A path runs when it is the link's text (Linux: absolute, resolved) or when it is
@@ -257,7 +258,11 @@ function procScan() {
     if (Number(pid) === process.pid) self = true;
     exes.add(exe.replace(/ \(deleted\)$/, '')); // Linux's text for a gone file: its old path still counts as running
     try { ids.add(fileId(fs.statSync(`/proc/${pid}/exe`))); } catch { /* gone since, or not ours to stat */ }
-    const t = readTrailerFromFile(`/proc/${pid}/exe`);
+    // A read that fails after the open (EIO) fails the scan, as an unreadable /proc does; the message says which.
+    let t;
+    try { t = readTrailerFromFile(`/proc/${pid}/exe`); } catch (e) {
+      throw new Error(`cannot read the trailer of /proc/${pid}/exe: ${e.message}`);
+    }
     if (t) payloads.add(t.sha256);
   }
   if (!self) throw new Error('the /proc scan did not see this process (not even itself)');
@@ -266,17 +271,18 @@ function procScan() {
 
 function idOf(p) { try { return fileId(fs.statSync(p)); } catch { return null; } }
 
+// ps and fstat are both run by absolute path, the base system's: what they list decides what a prune may delete, and
+// only those were measured. /bin/ps is where every host that asks keeps it (Darwin 13, OpenBSD 8.0, NetBSD 11.1;
+// Ubuntu 24.04 too, though Linux reads /proc), MEASURED W2; FreeBSD's is UNVERIFIED.
 function runPs() {
-  const r = require('node:child_process').spawnSync('ps', ['-axww', '-o', 'pid=', '-o', 'command='],
+  const r = require('node:child_process').spawnSync('/bin/ps', ['-axww', '-o', 'pid=', '-o', 'command='],
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.error) throw new Error(`ps -axww failed: ${r.error.message}`);
   if (r.status !== 0) throw new Error(`ps -axww exited ${r.status}: ${String(r.stderr).trim()}`);
   return r.stdout;
 }
 
-// fstat(1) of every process it can see (OpenBSD). Its failing is a failed scan, as ps's is. By absolute path, unlike
-// ps: its rows decide what a prune may delete, and only the base system's fstat was measured; ps's output was measured
-// on every host it is asked on, and macOS and Linux keep it in different places.
+// fstat(1) of every process it can see (OpenBSD). Its failing is a failed scan, as ps's is. By absolute path, as ps.
 function runFstat() {
   const r = require('node:child_process').spawnSync('/usr/bin/fstat', [],
     { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
@@ -285,15 +291,25 @@ function runFstat() {
   return r.stdout;
 }
 
-// The inode numbers in fstat's `text` rows (USER CMD PID text MOUNT INUM ...): the files processes are running.
-// The match finds the PID column as the number before `text`, so a CMD with spaces is fine; a MOUNT with spaces is
-// not (that row is missed). Throws when no text row is this process's own (`self`): fstat always lists its asker.
+// The inode numbers in fstat's `text` rows: the files processes are running. A row is USER CMD PID text MOUNT INUM
+// MODE R/W SZ, as plain `fstat` prints it on OpenBSD 8.0, MEASURED W2 (tw2/ob-fstat-layout.txt): no NAME column; USER
+// cut to 8; CMD not cut, so a long one pushes the rest right; CMD and MOUNT may hold spaces (a process "sl eep x" on
+// a mount_mfs at "/mnt/a b" was listed as such). So PID is the number before `text`, and INUM is read from the right:
+// the fourth field from the end, before MODE, R/W and SZ, which hold no spaces. A process running a file since deleted
+// has a `*` after its INUM (MEASURED W2b, tw2/ob-amd64/w2b-1: "1530665*"); its inode is kept like any other, which
+// can only keep a file (a reused inode). Throws when no text row is this
+// process's own (`self`): fstat always lists its asker; and when a row whose FD is `text` (a number, then `text`) does
+// not read that way (a layout change, an empty field): whose file that process runs is then unknown, and skipping the
+// row would let its file be pruned.
 function fstatTexts(text, self) {
   const inos = new Set();
   let seen = false;
   for (const line of String(text || '').split('\n')) {
-    const m = /\s(\d+)\s+text\s+\S+\s+(\d+)\s/.exec(line);
-    if (!m) continue;
+    const m = /\s(\d+)\s+text\s+\S.*?\s+(\d+)\*?\s+\S+\s+\S+\s+\d+\s*$/.exec(line);
+    if (!m) {
+      if (/\s\d+\s+text(\s|$)/.test(line)) throw new Error(`fstat printed a text row it cannot read: ${line.trim()}`);
+      continue;
+    }
     inos.add(m[2]);
     if (Number(m[1]) === self) seen = true;
   }

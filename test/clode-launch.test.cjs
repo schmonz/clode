@@ -364,6 +364,35 @@ test('prune default inUse fails closed: an unreadable /proc removes nothing and 
   assert.match(msgs.join(''), /not pruning old versions: cannot tell which are running/);
 });
 
+// W2 (final review minor): the /proc scan reads every process's trailer through /proc/<pid>/exe. A read that fails
+// after the open (EIO from a failing disk, say) still fails the prune closed, and the message names the process and
+// the file, so the user can tell which one stops every prune on this host. (Linux, and NetBSD with procfs.)
+const OWN_PROC_EXE = (() => {
+  try { fs.statSync(`/proc/${process.pid}/exe`); return false; } catch { return 'no /proc/<pid>/exe here'; }
+})();
+test('prune default inUse fails closed on a trailer read error, naming the pid and the file', { skip: OWN_PROC_EXE }, (t) => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  const self = `/proc/${process.pid}/exe`;
+  const fds = new Set();
+  const realOpen = fs.openSync;
+  const realRead = fs.readSync;
+  t.mock.method(fs, 'openSync', (f, ...r) => { const fd = realOpen(f, ...r); if (f === self) fds.add(fd); return fd; });
+  t.mock.method(fs, 'readSync', (fd, ...r) => {
+    if (fds.has(fd)) { const e = new Error('EIO: i/o error, read'); e.code = 'EIO'; throw e; }
+    return realRead(fd, ...r);
+  });
+  const msgs = [];
+  t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
+  const removed = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() } });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(removed, []);
+  assert.strictEqual(fs.readdirSync(d).length, 4);
+  assert.ok(fds.size > 0, 'the scan opened /proc/<pid>/exe of this process');
+  assert.match(msgs.join(''), new RegExp(`not pruning old versions: cannot tell which are running \\(cannot read `
+    + `the trailer of ${self}: EIO: i/o error, read\\)`));
+});
+
 // ------------------------------------------------------------- minors, wave B ----
 test('prepare: a path not named for a version is refused by name, not with a bare TypeError', async () => {
   const d = tmp(); mk(d, 'claude-latest');
@@ -456,6 +485,53 @@ test('runningProcs on OpenBSD: a file some process runs by another argv[0] (fsta
       fstat: () => { throw new Error('fstat asked'); } });
     assert.ok(!none.runs(exe), `${platform}: ps alone, fstat not asked`);
   }
+});
+
+// W2: the text rows read from the right, as OpenBSD 8.0 prints them (baude-arm64-drop/openbsd/tw2/ob-fstat-layout.txt):
+// a mount point with a space (mount_mfs on "/mnt/a b"), a CMD with a space, and a CMD wider than its column (comm is
+// not cut to 10, USER is cut to 8). These rows are copied from that output, with the inode changed.
+test('runningProcs on OpenBSD: a text row on a mount point with a space, or with a wide CMD, is read', () => {
+  const d = tmp();
+  mk(d, '2.1.340');
+  mk(d, '2.1.345');
+  const ino = (n) => String(fs.statSync(path.join(d, n)).ino);
+  const rows = `root     sl eep x   54577 text /mnt/a b  ${ino('2.1.340')}  -rwxr-xr-x      r   157888\n`
+    + `averyver sleepcopyname_more_than 33453 text /mnt/a b  ${ino('2.1.345')}  -rwxr-xr-x      r   157888\n`
+    + `root     sl eep x   54577   wd /mnt/a b        2  drwxr-xr-x      r      512\n`
+    + `root     sl eep x   54577    1 pipe 0xfffff2816278cdb8 state: \n`;
+  const p = runningProcs('openbsd', { hasProc: () => false, ps: () => '  9 sh\n', fstat: () => FSTAT_HEAD + FSTAT_SELF + rows });
+  assert.ok(p.runs(path.join(d, '2.1.340')), 'the row on "/mnt/a b" is read');
+  assert.ok(p.runs(path.join(d, '2.1.345')), 'the row with the wide CMD is read');
+});
+
+// W2b: a process running an executable that has since been deleted gets a `*` after its INUM, as OpenBSD 8.0 prints it
+// (baude-arm64-drop/openbsd/tw2/ob-amd64/w2b-1, a copy of /bin/sleep run then removed; the row is copied from there).
+// That row is read, not refused: an upgrade that replaces a running binary would otherwise stop every prune.
+test('runningProcs on OpenBSD: a text row whose INUM ends in * (a deleted executable) is read', () => {
+  const d = tmp();
+  mk(d, '2.1.340');
+  const ino = String(fs.statSync(path.join(d, '2.1.340')).ino);
+  const deleted = 'schmonz  delsleep   34970 text /home     1530665* -r-xr-xr-x      r   157888\n';
+  const p = runningProcs('openbsd', { hasProc: () => false, ps: () => '  9 sh\n',
+    fstat: () => FSTAT_HEAD + FSTAT_SELF + deleted + fstatRow(ino, 'text', 4242) });
+  assert.ok(p.runs(path.join(d, '2.1.340')), 'the rows after it are still read');
+});
+
+// W2b: a row whose FD column is `text` but whose tail is not MOUNT INUM MODE R/W SZ (a layout change, a field left
+// empty) cannot be read for its inode, so whose file it runs is unknown: the prune fails closed rather than skip it.
+test('runningProcs on OpenBSD: a text row that cannot be read fails the prune closed', (t) => {
+  const d = tmp();
+  for (const n of ['2.1.340', '2.1.345', '2.1.350', '2.1.353']) mk(d, n);
+  const ino = String(fs.statSync(path.join(d, '2.1.340')).ino);
+  const odd = `u        2.1.340      777 text /tmp       ${ino}  -r-xr-xr-x\n`; // no R/W, no SZ
+  const msgs = [];
+  t.mock.method(process.stderr, 'write', (m) => { msgs.push(String(m)); return true; });
+  const none = pruneVersions(d, { env: { CLODE_STATE_ROOT: tmp() }, scan: () => runningProcs('openbsd',
+    { hasProc: () => false, ps: () => '  1 init\n', fstat: () => FSTAT_HEAD + FSTAT_SELF + odd }) });
+  t.mock.restoreAll();
+  assert.deepStrictEqual(none, []);
+  assert.ok(fs.existsSync(path.join(d, '2.1.340')));
+  assert.match(msgs.join(''), /cannot tell which are running \(fstat printed a text row it cannot read: .*777 text/);
 });
 
 test('runningProcs on OpenBSD: a failing fstat fails the prune closed', (t) => {
@@ -571,6 +647,19 @@ test('runningProcs with the real ps sees a running copy of sleep by its path', {
     assert.ok(p.runs(exe), 'seen by its path');
     assert.ok(!p.runs(path.join(d, '2.1.34')));
   } finally { child.kill(); await new Promise((r) => child.once('exit', r)); }
+});
+
+// W2: ps is run as /bin/ps, as fstat is /usr/bin/fstat: what they list decides what a prune may delete, and only the
+// base system's were measured. A `ps` earlier on PATH (here one that lists a process that is not running) is not asked.
+test('runningProcs runs /bin/ps, not a ps found on PATH', { skip: fs.existsSync('/bin/ps') ? false : 'no /bin/ps' }, () => {
+  const bin = tmp();
+  fs.writeFileSync(path.join(bin, 'ps'), '#!/bin/sh\necho "  1 /nowhere/2.1.340"\n', { mode: 0o755 });
+  const saved = process.env.PATH;
+  process.env.PATH = `${bin}:${saved}`;
+  try {
+    const p = runningProcs('freebsd', { hasProc: () => false });
+    assert.ok(!p.runs('/nowhere/2.1.340'), 'the PATH ps was not the one asked');
+  } finally { process.env.PATH = saved; }
 });
 
 test('prune: a baude dir entry that is not a readable baude is reported as that, not as "cannot tell which are running"', async (t) => {
