@@ -1381,9 +1381,36 @@ fixture build is `procfddir-r2-static DIR` in the same drop directory (`procfddi
 `procfd-static` the 50-case one).
 
 Tiers: 0030 is code every host compiles (open.o, overlays.o; syscall.o's hunk off Linux) and changes only paths that
-begin with one of its /proc/self/fd/N/ spellings, bare chdir to one, and unlink's EISDIR look. Fix round 1 was built
-and run on NetBSD 11 arm64 (above); fix round 2 was neither built nor tested off linux-x64, and the `claude -p` gate
-was not re-run with 0030 on any host: UNVERIFIED.
+begin with one of its /proc/self/fd/N/ spellings, bare chdir to one, and unlink's EISDIR look.
+
+**NetBSD 11 arm64 at the final 0030 (tree of 868f385e, 2026-12-23).** `nb30c.sh` in the same drop directory
+(report-nb30c-arm64.txt, cksum `1731476942 10037`):
+- the build applied 30 patches with 0 warnings;
+- the 77-case `procfddir-r2-static` gave "fails=46" under 0001-0029 (`-m` and default) and "fails=0" under 0030;
+- Claude Code 2.1.353 under that Blink (-m -C /), with the shell prefix clode writes (cksum `1156040754 3016`), ran
+  the wide mock-API steps plus a grep/find/rg Bash step: "rc=0 seconds=36". That step's result was
+  `2:gamma grep-rc=0 ./a.txt find-rc=0 rg-rc=127 grep is /usr/bin/grep find is /usr/bin/find rg not found`; rg is
+  not installed there, so 127 is the host's own answer, not the exec-format error.
+
+### Patch 0030 re-gate (868f385e, 2026-12-23)
+
+Blink 0001-0030 built on each host (4 builds, rc=0, applying=30); the five Blink/baude test files ran with 0 failures
+everywhere (blink-build 45 tests, patch 0030's test passing); then the `claude -p` soak, N=100, the blobulated baude
+under `-m`. Evidence: baude-arm64-drop/pfd-regate/report-pfd-<host>.txt and pfd/<host>/.
+
+| host | soak | seconds min / median / max | 0029 re-gate median | Mac load |
+|---|---|---|---|---|
+| NetBSD 11 arm64 | 100/100 | 8 / 9 / 14 | 9 | n/a |
+| Ubuntu 24 arm64 | 100/100 | 8 / 9 / 13 | 9 | n/a |
+| linux-x64 (baude-dev) | 100/100 | 18 / 19 / 23 | 32 | 3.2-5.6 |
+| NetBSD 11.1 amd64 (Fusion VM) | 100/100 | 23 / 25 / 30 | 40 | 3.2-5.6 |
+| OpenBSD 8.0 amd64 (Fusion VM) | 100/100 | 27 / 28 / 34 | 52 | 3.2-5.6 |
+
+The Mac-hosted medians are back at the 58c07bb2 baselines (19 / 24 / 29), which confirms that the 0029 re-gate's
+higher seconds came from the Mac's load, not a regression. Ubuntu's mean was 9.63 s against 8.88-9.19 s in earlier
+re-gates, with runs 15-29 mostly 10-11 s; no background activity was found, and no cause is claimed. The user's
+interactive session was running on the NetBSD arm64 VM throughout its soak (load 1.4-2.4). Fresh suite at bb3b268e
+(baude-dev): 5058 tests, 4048 pass, 0 fail, 1010 skipped.
 
 ## Not a failure class, but noted
 
