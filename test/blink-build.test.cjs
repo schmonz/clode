@@ -15,7 +15,8 @@
 // semantics on a host without eventfd() (patch 0024), put the JIT's memory where its code reaches Blink's and say so
 // when it cannot (patch 0025), link Blink's code readable for the JIT to copy (patch 0026), answer readlink of its own
 // /proc/self/fd/N without a host /proc (patch 0028), take preadv2's and pwritev2's flags from their sixth argument and
-// answer flags it cannot honor with EOPNOTSUPP (patch 0029), and its build log must show what patch 0001 lets through.
+// answer flags it cannot honor with EOPNOTSUPP (patch 0029), take a path /proc/self/fd/N/REST as REST under fd N's
+// directory where the host's /proc does not (patch 0030), and its build log must show what patch 0001 lets through.
 // The tests of a quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter); the test of a
 // 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT; the test of the eventfd emulation forced on (patch 0024)
 // builds a fourth, or takes BLINK_BUILT_EVENTFD_EMU.
@@ -1029,6 +1030,51 @@ test('patch 0029: preadv2 and pwritev2 read flags from the sixth argument and an
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patch 0030: a guest path /proc/self/fd/N/REST (or /proc/<its pid>/fd/N/REST) names REST under the directory fd N is
+// open on: Linux's fd/N is a link the kernel follows. Claude Code's Write tool renames its temp file that way, and on
+// NetBSD 11 arm64 the host answered renameat(AT_FDCWD, "/proc/self/fd/11/w1.txt.tmp...") with EROFS (ktrace,
+// report-mocknb-arm64.txt; the guest code that builds the path, Bun's or musl's, is UNVERIFIED). 0030 turns such a path
+// into REST under dirfd N on every host. The guest makes raw syscalls and carries Linux's answers. On a host whose
+// /proc follows fd/N (Linux) the first leg passes with or without 0030; the second runs the guest in a Blink
+// restricted root (BLINK_OVERLAYS=ROOT), where no /proc is under the root, so it fails without 0030 on every host.
+// MEASURED 2026-12-23 (US Eastern) in baude-dev (Linux 5.15.112): natively all 50 cases as wanted (overlayfs); under
+// Blink 0001-0029 the first leg all as wanted, the second 42 of 50 not (ENOENT); with 0030 both legs all as wanted, -m
+// and linear alike. NetBSD and OpenBSD: UNVERIFIED (PLACEHOLDER: the controller's arm64 run fills this in).
+test('patch 0030: paths through /proc/self/fd/N/ name the files under fd N\'s directory, /proc or no /proc', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'procfddir');
+  if (!bin) return;
+  const want = ['openat-creat: 0 0', 'write: 3 0', 'open: 0 0', 'rename: 0 0', 'renameat: 0 0', 'renameat2: 0 0',
+    'y-is-there: 0 0', 'stat: 0 0', 'stat-size: 3 0', 'fstatat: 0 0', 'access: 0 0', 'faccessat: 0 0', 'chmod: 0 0',
+    'fchmodat: 0 0', 'mode: 416 0', 'utimensat: 0 0', 'symlinkat: 0 0', 'symlink: 0 0', 'readlink: 1 0',
+    'readlinkat: 1 0', 'link: 0 0', 'linkat: 0 0', 'nlink: 3 0', 'mkdir: 0 0', 'mkdirat: 0 0', 'chdir: 0 0',
+    'chdir-landed: 0 0', 'fchdir-back: 0 0', 'unlink: 0 0', 'unlinkat: 0 0', 'unlinkat-symlink: 0 0',
+    'unlinkat-removedir: 0 0', 'rmdir: 0 0', 'gone: -1 2', 'pid-open-creat: 0 0', 'pid-stat: 0 0', 'pid-rename: 0 0',
+    'pid-unlink: 0 0', 'pid-gone: -1 2', 'dotdot: 0 0', 'double-slash: 0 0', 'dirfd-ignored: 0 0',
+    'not-open-stat: -1 2', 'not-open-creat: -1 2', 'not-open-rename: -1 2', 'file-fd-stat: -1 20',
+    'file-fd-creat: -1 20', 'missing: -1 2', 'leading-zero: -1 2', 'cleanup: 0 0'].map((w) => `${w}\n`).join('');
+  const root = fs.mkdtempSync(path.join(c.tmp, 'procfddir-root-'));
+  fs.copyFileSync(bin, path.join(root, 'procfddir'));
+  fs.chmodSync(path.join(root, 'procfddir'), 0o755);
+  for (const mode of [['-m'], []]) {
+    const dir = fs.mkdtempSync(path.join(c.tmp, 'procfddir-'));
+    const legs = [
+      [`host root, ${mode.join(' ') || 'linear'}`, [...mode, bin, dir], blinkOpts(c)],
+      [`restricted root, ${mode.join(' ') || 'linear'}`, [...mode, '/procfddir', '/w'], blinkOpts(c)],
+    ];
+    fs.rmSync(path.join(root, 'w'), { recursive: true, force: true });
+    fs.mkdirSync(path.join(root, 'w'));
+    legs[1][2].env.BLINK_OVERLAYS = root;
+    for (const [what, args, opts] of legs) {
+      const r = spawnSync(path.join(c.out, 'blink'), args, opts);
+      assert.strictEqual(r.stdout, want, `${what}: ${r.stderr.slice(0, 2000)}`);
+      assert.strictEqual(r.status, 0, `${what}: exited ${r.status} (signal ${r.signal})`);
+    }
   }
 });
 

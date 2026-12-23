@@ -20,7 +20,8 @@ amd64 among them for the first time (see "Plan 2e re-gate").
 
 Every gate above ran `claude -p`, which never reads a terminal, so none of them covered typing at the interactive
 prompt. That was broken on every host it was tried on (linux-x64, NetBSD 11.1 amd64, NetBSD 11 arm64) until patch
-0029 (see "Interactive input: preadv2's flags").
+0029 (see "Interactive input: preadv2's flags"). Nor did they cover the Write and Edit tools: on NetBSD 11 arm64 the
+Write tool's rename failed with EROFS until patch 0030 (see "Write and Edit: /proc/self/fd/N/ paths").
 
 | class | cause (measured) | status |
 |---|---|---|
@@ -31,6 +32,7 @@ prompt. That was broken on every host it was tried on (linux-x64, NetBSD 11.1 am
 | sigill-jit, and a Blink assertion | Blink's JIT ran retired code: 0009 (threads still inside a retired block) and 0010 (a path installed across a retirement) each close a way to; which one these hit is UNVERIFIED | 0 in the 224 JIT runs since 0009 (4 in the 100 before) |
 | segv-residual (new) | FinishJit() installed a path outside the lock that retires JIT blocks (amplified A/B 7/48 vs 0/48) | FIXED by patch 0010 |
 | interactive-input-exit | Blink read preadv2's flags from pos_h and refused them with EINVAL; Claude Code's REPL then exits at the first key typed (Bun's per-errno handling inferred, UNVERIFIED) | FIXED by patch 0029 (first revision: linux-x64 2/2, NetBSD 11.1 amd64 3/3, NetBSD 11 arm64 3/3; the current revision not run interactively, UNVERIFIED) |
+| write-tool-erofs | Blink passed the guest's "/proc/self/fd/N/REST" paths to the host unchanged; NetBSD's /proc does not follow fd/N, and renameat answered EROFS (ktrace, report-mocknb-arm64.txt) | patch 0030; NetBSD 11 arm64 with 0030: PLACEHOLDER (UNVERIFIED, not yet run) |
 
 Task 4's experiments ran in a fresh scratch dir, `baude-dev:/home/tester/t4`, with its own Blink work tree (the pin
 plus 0001-0006, then each fix). Where runs went concurrently the lane count is given. The container was restarted
@@ -1307,6 +1309,48 @@ The arm64 hosts were unloaded and their medians did not move. The three Mac-host
 held the Mac's load average at 12-16, so their seconds are not a regression measurement. Ubuntu's 20 s run coincided
 with a system snap refresh (inferred, UNVERIFIED). Fresh suite at 886f54e7 (baude-dev): 5028 tests, 4020 pass,
 0 fail, 1008 skipped. Interactive typing with the current revision is still unmeasured: UNVERIFIED.
+
+## Write and Edit: /proc/self/fd/N/ paths (patch 0030)
+
+**Bug.** On Linux, /proc/self/fd/N is a link to whatever fd N is open on, and the kernel follows it in the middle of a
+path. Claude Code 2.1.353's Write tool names its temp file and its rename's source through such a path. Under baude on
+NetBSD 11 arm64 it failed with "EROFS: read-only file system, rename '<dir>/w1.txt.tmp.10955.88a4d2ea6a9e' ->
+'<dir>/w1.txt'" (the coordinator's mock-API run, no login: `mocknb.sh` in the baude-arm64 drop, `netbsd/rn/`). ktrace
+of the Blink process (`report-mocknb-arm64.txt`) shows `renameat(0xffffff9c, ...)` with NAMI
+`"/proc/self/fd/11/w1.txt.tmp.10955.88a4d2ea6a9e"`, `RET renameat -1 errno 30 Read-only file system`, then unlinkat of
+the same path and of `"/proc/self/fd/13/b4kkpfqzb.output"`, errno 30 too; every renameat in the run that succeeded
+carried an absolute path. Which guest code builds the /proc path (Bun's or musl's) is UNVERIFIED. Write works under
+baude on linux-x64, whose kernel follows the link.
+
+**Fix.** Patch 0030 (overlays.c) takes a guest path "/proc/self/fd/N/REST", or "/proc/<its pid>/fd/N/REST", as REST
+under dirfd N, at the points every path-taking call goes through (open, the one-path calls, rename and link's two
+paths, chdir), on every host. A guest fd is the host fd of the same number and the guest's pid the host's getpid(),
+so N and the pid are the host's. Bare "/proc/self/fd/N" and "/proc/self/fd/N/" are left alone; an N that is not an
+open fd, or is spelled with a leading zero or more than 9 digits, answers ENOENT as Linux does; another process's pid
+is left alone. Limits (in the patch header): statfs(), execve() of a host program and the loader's open of a program
+do not go through overlays.c; chdir() through such a path needs read permission where the host has neither O_PATH
+nor O_SEARCH; 0028's readlink of an fd opened through such a path gives the recorded text where the host cannot
+resolve it.
+
+**Measured** 2026-12-23 (US Eastern) on linux-x64 (baude-dev, Linux 5.15.112):
+
+- `test/fixtures/blink/procfddir.c` (raw syscalls, 50 cases, each "<case>: <rc> <errno>", carrying Linux's answer):
+  natively all 50 as wanted. Under Blink, -m and linear alike, on the host's root: 0001-0029 and 0001-0030 both all
+  50, output byte-identical to native (Linux's /proc follows fd/N); strace of Blink shows 0001-0029 passing
+  `renameat(AT_FDCWD, "/proc/self/fd/3/x", AT_FDCWD, "/proc/self/fd/3/y")` and 0001-0030 `renameat(3, "x", 3, "y")`.
+  In a Blink restricted root (BLINK_OVERLAYS=ROOT, no /proc under it): 0001-0029, 42 of 50 not as wanted (ENOENT);
+  0001-0030 all 50.
+- `node --test test/blink-build.test.cjs`, BLINK_BUILT at 0001-0029: 45 tests, 43 pass, 1 fail (patch 0030's), 1
+  skipped. At 0001-0030 (BLINK_BUILT_QUARTER, _HUGEJIT and _EVENTFD_EMU at 0030 builds too), with
+  `test/build-blink-script.test.cjs`: 67 tests, 66 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD only).
+- objcmp.sh, 0001-0029 against 0001-0030: of 164 objects only overlays.o differs.
+
+NetBSD 11 arm64, PLACEHOLDER (UNVERIFIED, the controller's run): the fixture (`procfd-static DIR` in the drop's
+`netbsd/rn/`) with 0001-0029 __ and with 0001-0030 __; Claude Code's Write tool under baude (mocknb) with 0001-0030 __.
+
+Tiers: 0030 is code every host compiles (overlays.o) and changes only paths that begin "/proc/self/fd/N/" or
+"/proc/<pid>/fd/N/". Off linux-x64 it was neither built nor tested here, and the `claude -p` gate was not re-run with
+0030 on any host: UNVERIFIED.
 
 ## Not a failure class, but noted
 
