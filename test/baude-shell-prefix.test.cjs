@@ -60,12 +60,13 @@ function setup() {
 
 // Run the script under `sh` with `cmd` as its one argument; return what the stand-in got. SHELL is always set: bash,
 // ksh and the rest set it themselves when it is unset (to the passwd shell, or /bin/sh), which would pick a real shell.
-// The script uses only builtins, so PATH can be a stand-in dir alone.
+// The script uses only builtins, so PATH can be a stand-in dir alone. HOME is the test's own throwaway root: a child
+// with no HOME would get the real one from the OS (suite-home-hermetic).
 const NO_SHELL = '/nonexistent/no-such-shell';
 function run(s, sh, cmd, env = {}) {
   for (const f of [s.out, s.out + '.who', s.out + '.args']) fs.rmSync(f, { force: true });
   const r = spawnSync(sh[0], [...sh.slice(1), s.script, cmd], { encoding: 'utf8',
-    env: { PATH: s.fake, OUT: s.out, SHELL: NO_SHELL, ...env } });
+    env: { PATH: s.fake, OUT: s.out, SHELL: NO_SHELL, HOME: s.root, ...env } });
   const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
   const args = read(s.out + '.args');
   return { status: r.status, stderr: r.stderr, cmd: read(s.out), who: read(s.out + '.who'),
@@ -244,7 +245,8 @@ for (const shell of ['bash', 'zsh']) {
       // rg is the host's (absent from /usr/bin:/bin here: 127; a host rg finding nothing: 1), never the alias.
       assert.match(r.stdout, /^snapped=yes\n1\n\.\/f\.txt\nrg=(1|127)\n$/);
       assert.strictEqual(r.status, 0);
-      const before = spawnSync(real, ['-c', cmd], { encoding: 'utf8', env: { PATH: '/usr/bin:/bin' } });
+      const before = spawnSync(real, ['-c', cmd], { encoding: 'utf8',
+        env: { PATH: '/usr/bin:/bin', HOME: path.join(s.root, 'home') } });
       assert.strictEqual(before.status, 126, 'without the prefix the stand-in shadow answers');
     });
 }

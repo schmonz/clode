@@ -457,6 +457,17 @@ const VERDICTS = [
       + 'tests can point at a local server instead of the real downloads.claude.ai, not a '
       + "user-facing configuration point (no verb's positional or --target selects a "
       + 'releases feed).' },
+  { name: 'CLODE_BAUDE_SHELL_SCRIPT', verdict: 'env-only',
+    because: 'SELF-SET, not a knob: on the baude route launchEnv (libexec/clode-launch.cjs) exports it beside '
+      + 'CLAUDE_CODE_SHELL_PREFIX as the exact path of the baude shell prefix it wrote, so a clode launched from that '
+      + "session's Bash tool (a nested clode, any data dir, any route) can tell clode's own prefix from the user's "
+      + 'and keep or restore the user\'s. It travels from one clode to its descendants through Claude Code, which a '
+      + 'flag cannot do, and nobody is meant to set it.' },
+  { name: 'CLODE_BAUDE_USER_PREFIX', verdict: 'env-only',
+    because: 'SELF-SET, the pair of CLODE_BAUDE_SHELL_SCRIPT: launchEnv moves the user\'s own '
+      + 'CLAUDE_CODE_SHELL_PREFIX here (\'\' for none) when it sets its baude shell prefix, and that script runs every '
+      + 'command through it. The user configures CLAUDE_CODE_SHELL_PREFIX, upstream\'s own variable, never this one; '
+      + 'it carries that value through Claude Code to the script and to nested clodes, which a flag cannot do.' },
   { name: 'CLODE_SIGNALS_DIR', verdict: 'env-only',
     because: 'relocates where libexec/clode-update.cjs writes/reads its update-signal '
       + 'snapshot files (falling back to the checkout\'s own signals/ dir otherwise). A '

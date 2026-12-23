@@ -250,7 +250,7 @@ test('launchEnv: a nested clode with another data dir keeps the outer user prefi
     // Run a hook-shaped command through the child's prefix as upstream would: P runs once, the parent's script never.
     const out = path.join(bin, 'ran');
     const r = spawnSync('/bin/sh', ['-c', `"$CLAUDE_CODE_SHELL_PREFIX" ': > ${out}'`],
-      { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', ...child } });
+      { encoding: 'utf8', env: { PATH: '/usr/bin:/bin', HOME: bin, ...child } });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(fs.existsSync(out));
     assert.strictEqual(fs.readFileSync(log, 'utf8'), P + '\n');
