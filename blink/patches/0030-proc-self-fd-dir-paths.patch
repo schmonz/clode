@@ -60,6 +60,9 @@ Divergences and limits:
   permission answers EACCES, where Linux changes directory. A host that defines O_SEARCH but refuses it at run time
   has no fallback. FreeBSD 14 defines O_PATH: whether its fchdir() takes an O_PATH fd is UNVERIFIED. Which branch
   NetBSD 11 and OpenBSD 8.0 compile is UNVERIFIED (NetBSD's chdir cases passed, for a readable directory).
+- fd N is checked, then used: if another thread closes N and its number is reused for another directory in
+  between, a rename (or any rewritten call) lands in that directory instead of failing. Race-only, and inherent to
+  rewriting the path to a dirfd; Linux's kernel resolves fd/N once, inside the call.
 - Not recognised: /proc/self/task/TID/fd/N/, /proc/TID/fd/N/ for a thread's id, non-canonical prefixes.
 - Calls that take a guest path without going through overlays.c keep the old behavior: statfs(), execve() of a host
   program, the loader's open of a program's path (loader.c), AF_UNIX bind/connect paths; and in an --enable-vfs build

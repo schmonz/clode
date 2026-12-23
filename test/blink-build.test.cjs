@@ -1047,9 +1047,9 @@ test('patch 0029: preadv2 and pwritev2 read flags from the sixth argument and an
 // second leg 61 of 75 not as wanted with 0001-0029 (ENOENT), 14 with 0030 as first committed (the new cases), none
 // now. NetBSD 11 arm64 (report-nb30-arm64.txt, cksum 471075450 9811), the first leg with the 50 cases of 0030 as
 // first committed: 0001-0029 31 not as wanted (rename, renameat and renameat2 "-1 30", EROFS), 0030 none; with the 75
-// cases of fix round 1 (report-nb30b-arm64.txt, cksum 2263741146 9828): 0001-0029 45, fix round 1 none. Fix round 2
-// added bad-dirfd-renameat and bad-dirfd-linkat (EBADF natively; second leg of 77 with 0001-0029: 63 not as wanted;
-// "61 of 75" above recounts as 62), not run off Linux: UNVERIFIED.
+// cases of fix round 1 (report-nb30b-arm64.txt, cksum 2263741146 9828): 0001-0029 45 'want' lines (44-45 cases),
+// fix round 1 none. Fix round 2 added bad-dirfd-renameat and bad-dirfd-linkat (EBADF natively; second leg of 77 with
+// 0001-0029: 63 not as wanted; "61 of 75" above recounts as 62), not run off Linux: UNVERIFIED.
 test('patch 0030: paths through /proc/self/fd/N/ name the files under fd N\'s directory, /proc or no /proc', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -1064,9 +1064,10 @@ test('patch 0030: paths through /proc/self/fd/N/ name the files under fd N\'s di
     'unlinkat-removedir: 0 0', 'rmdir: 0 0', 'gone: -1 2', 'pid-open-creat: 0 0', 'pid-stat: 0 0', 'pid-rename: 0 0',
     'pid-unlink: 0 0', 'pid-gone: -1 2', 'dotdot: 0 0', 'double-slash: 0 0', 'dirfd-ignored: 0 0',
     'not-open-stat: -1 2', 'not-open-creat: -1 2', 'not-open-rename: -1 2', 'bad-dirfd-renameat: -1 9',
-    'bad-dirfd-linkat: -1 9', 'file-fd-stat: -1 20', 'file-fd-creat: -1 20', 'missing: -1 2', 'leading-zero: -1 2', 'thread-self-stat: 0 0', 'devfd-stat: 0 0',
-    'devfd-rename: 0 0', 'thread-self-rename: 0 0', 'unlink-dir-mkdir: 0 0', 'unlink-dir: -1 21',
-    'unlink-dir-rmdir: 0 0', 'chdir-bare: 0 0', 'chdir-bare-landed: 0 0', 'chdir-bare-back: 0 0',
+    'bad-dirfd-linkat: -1 9', 'file-fd-stat: -1 20', 'file-fd-creat: -1 20', 'missing: -1 2', 'leading-zero: -1 2',
+    'thread-self-stat: 0 0', 'devfd-stat: 0 0', 'devfd-rename: 0 0', 'thread-self-rename: 0 0',
+    'unlink-dir-mkdir: 0 0', 'unlink-dir: -1 21', 'unlink-dir-rmdir: 0 0',
+    'chdir-bare: 0 0', 'chdir-bare-landed: 0 0', 'chdir-bare-back: 0 0',
     'chdir-bare-slash: 0 0', 'chdir-bare-slash-landed: 0 0', 'chdir-bare-slash-back: 0 0', 'chdir-bare-pid: 0 0',
     'chdir-bare-pid-landed: 0 0', 'chdir-bare-pid-back: 0 0', 'chdir-bare-devfd: 0 0', 'chdir-bare-devfd-landed: 0 0',
     'chdir-bare-devfd-back: 0 0', 'chdir-bare-not-open: -1 2', 'chdir-bare-file: -1 20', 'readlink-recorded: 0 0',
