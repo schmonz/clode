@@ -1286,8 +1286,27 @@ Measured on linux-x64 (baude-dev, Linux 5.15.112), the current revision:
   `test/build-blink-script.test.cjs`: 66 tests, 65 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD only).
 - objcmp.sh, 0001-0028 against 0001-0029: of 164 objects only syscall.o differs.
 
-Tiers: 0029 is code every host compiles (syscall.o) and changes only preadv2 and pwritev2. The current revision was
-neither built nor tested off linux-x64, and the `claude -p` gate was not re-run with 0029 on any host: UNVERIFIED.
+Tiers: 0029 is code every host compiles (syscall.o) and changes only preadv2 and pwritev2, so every gate host
+re-ran its test files and an N=100 soak.
+
+### Patch 0029 re-gate (886f54e7, 2026-12-23)
+
+Blink 0001-0029 built on each host; the five Blink/baude test files (blink-build, baude-unpack, baude-guest,
+baude-soak, clode-launch) ran with 0 failures everywhere, patch 0029's test passing; then the `claude -p` soak, N=100,
+the blobulated baude under `-m`. Evidence: baude-arm64-drop/pv2-regate/report-prg-<host>.txt and prg/<host>/.
+
+| host | soak | seconds min / median / max | 58c07bb2 median | Mac load |
+|---|---|---|---|---|
+| NetBSD 11 arm64 | 100/100 | 8 / 9 / 14 | 9 | n/a |
+| Ubuntu 24 arm64 | 100/100 | 8 / 9 / 20 | 9 | n/a |
+| linux-x64 (baude-dev) | 100/100 | 20 / 32 / 35 | 19 | 12-16 |
+| NetBSD 11.1 amd64 (Fusion VM) | 100/100 | 31 / 40 / 58 | 24 | 12-16 |
+| OpenBSD 8.0 amd64 (Fusion VM) | 100/100 | 34 / 52 / 63 | 29 | 12-16 |
+
+The arm64 hosts were unloaded and their medians did not move. The three Mac-hosted rows ran while an unrelated build
+held the Mac's load average at 12-16, so their seconds are not a regression measurement. Ubuntu's 20 s run coincided
+with a system snap refresh (inferred, UNVERIFIED). Fresh suite at 886f54e7 (baude-dev): 5028 tests, 4020 pass,
+0 fail, 1008 skipped. Interactive typing with the current revision is still unmeasured: UNVERIFIED.
 
 ## Not a failure class, but noted
 
