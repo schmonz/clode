@@ -178,22 +178,22 @@ for (const sh of INTERPRETERS) {
       const s = setup();
       const head = `source ${SNAP('zsh')}`;
       const up = fk(s, 'userprefix');
-      const r = run(s, sh, head + M + REST, { CLODE_USER_SHELL_PREFIX: up });
+      const r = run(s, sh, head + M + REST, { CLODE_BAUDE_USER_PREFIX: up });
       assert.strictEqual(r.who, up);
       assert.deepStrictEqual(r.args, [head + M + U + REST]);
-      const h = run(s, sh, HOOK, { CLODE_USER_SHELL_PREFIX: up });
+      const h = run(s, sh, HOOK, { CLODE_BAUDE_USER_PREFIX: up });
       assert.deepStrictEqual([h.who, h.args, h.stderr], [up, [HOOK], '']);
-      assert.deepStrictEqual(run(s, sh, MCP, { CLODE_USER_SHELL_PREFIX: `${up} -v` }).args, ['-v', MCP]);
+      assert.deepStrictEqual(run(s, sh, MCP, { CLODE_BAUDE_USER_PREFIX: `${up} -v` }).args, ['-v', MCP]);
       // Upstream splices the options into a shell line unquoted, so they are words.
-      assert.deepStrictEqual(run(s, sh, MCP, { CLODE_USER_SHELL_PREFIX: `${up} -o a  b` }).args, ['-o', 'a', 'b', MCP]);
+      assert.deepStrictEqual(run(s, sh, MCP, { CLODE_BAUDE_USER_PREFIX: `${up} -o a  b` }).args, ['-o', 'a', 'b', MCP]);
       // From the LAST " -": `<up> -x -y` is the program `<up> -x` with -y, which is not there (as upstream fails).
-      const two = run(s, sh, MCP, { CLODE_USER_SHELL_PREFIX: `${up} -x -y` });
+      const two = run(s, sh, MCP, { CLODE_BAUDE_USER_PREFIX: `${up} -x -y` });
       assert.strictEqual(two.who, null);
       assert.notStrictEqual(two.status, 0);
       // A leading " -" is no split (upstream: lastIndexOf > 0).
-      assert.strictEqual(run(s, sh, MCP, { CLODE_USER_SHELL_PREFIX: ' -v' }).who, null);
+      assert.strictEqual(run(s, sh, MCP, { CLODE_BAUDE_USER_PREFIX: ' -v' }).who, null);
       // This script as the user's prefix is not re-entered.
-      assert.strictEqual(run(s, sh, head + M + 'echo', { CLODE_USER_SHELL_PREFIX: s.script }).who, fk(s, 'zsh'));
+      assert.strictEqual(run(s, sh, head + M + 'echo', { CLODE_BAUDE_USER_PREFIX: s.script }).who, fk(s, 'zsh'));
     });
 }
 

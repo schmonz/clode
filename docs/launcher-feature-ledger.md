@@ -19,8 +19,10 @@ about the machine-code path only.
   `${clodeDataDir}/baude-shell/baude-shell-prefix` (`baudeShellPrefix`, `BAUDE_SHELL_PREFIX`), which unaliases and
   unsets the shell snapshot's grep, rg and find (they run the x86-64 claude, which the host's shell cannot exec), so
   the Bash tool's grep, rg and find are the host's own. Hooks and stdio MCP servers go through the prefix too, and
-  are run unchanged under `sh -c`, as upstream runs hooks. A user's own prefix is kept as `CLODE_USER_SHELL_PREFIX` and run by the script, split at its
-  last " -" as upstream splits it. Measured on 2.1.353 natively on linux-x64 with a mock API (2026-12-23):
+  are run unchanged under `sh -c`, as upstream runs hooks. With it go `CLODE_BAUDE_SHELL_SCRIPT` (the script's
+  path, so a nested clode knows the prefix is clode's and keeps the user's) and `CLODE_BAUDE_USER_PREFIX` (the
+  user's own prefix, run by the script, split at its last " -" as upstream splits it). Measured on 2.1.353
+  natively on linux-x64 with a mock API (2026-12-23):
   - `type grep find` answered `/usr/bin/grep` and `/usr/bin/find`, grep and find exited 0, rg (absent) 127;
   - a PostToolUse hook ran (as `/bin/sh -c '<prefix> <hook>'`) and two stdio MCP spawns (the prefix itself, with the
     quoted command line as its one argument) went through it, with nothing on stderr;

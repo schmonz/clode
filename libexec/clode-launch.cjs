@@ -190,7 +190,7 @@ async function prepare(versionPath, route, env = process.env, opts = {}) {
 //     spawn used the whole value as the program;
 //   - the Bash tool's commands see CLAUDE_CODE_SHELL_PREFIX in their environment (`env | grep SHELL_PREFIX`).
 // The script unaliases and unsets the three right after the snapshot's source (a host without rg answers rc 127),
-// runs every other command unchanged, and runs each command through the user's own prefix (CLODE_USER_SHELL_PREFIX,
+// runs every other command unchanged, and runs each command through the user's own prefix (CLODE_BAUDE_USER_PREFIX,
 // kept by launchEnv, split as upstream splits it) or else a shell. POSIX sh: the host's /bin/sh runs it.
 const BAUDE_SHELL_PREFIX = [
   "#!/bin/sh",
@@ -228,7 +228,7 @@ const BAUDE_SHELL_PREFIX = [
   "  esac",
   "fi",
   "# A user's own prefix, split as Claude Code splits one: from its last \" -\" on, the rest is options.",
-  "p=${CLODE_USER_SHELL_PREFIX-}",
+  "p=${CLODE_BAUDE_USER_PREFIX-}",
   "o=",
   "case $p in",
   "  ?*\" -\"*) o=-${p##* -}; p=${p% -*} ;;",
@@ -316,44 +316,62 @@ function baudeShellPrefix(env, { uid = typeof process.getuid === 'function' ? pr
 
 // CLAUDE_CODE_PROCESS_WRAPPER makes upstream's self-spawns go back through clode (ignored on Windows upstream).
 // The baude route (`route`, not inferred from updateMode) adds DISABLE_UPDATES (mode A, updateModeFor says why) and the
-// baude shell prefix (BAUDE_SHELL_PREFIX says why). The user's own prefix is CLAUDE_CODE_SHELL_PREFIX, or, when that
-// is exactly this data dir's script (a self-spawn's or a nested clode's environment), the CLODE_USER_SHELL_PREFIX that
-// came with it; any other value, whatever its file is called, is the user's. It is kept as CLODE_USER_SHELL_PREFIX,
-// which the script runs each command through, split as upstream splits a prefix (so its options apply to MCP spawns
-// too, where upstream would not split). A user's prefix that is one file whose path contains " -" cannot survive that
-// split, so it is refused: the user's prefix stays as it is, and clode's is not set.
+// baude shell prefix (BAUDE_SHELL_PREFIX says why). Setting it, clode also exports the pair CLODE_BAUDE_SHELL_SCRIPT
+// (the script's exact path) and CLODE_BAUDE_USER_PREFIX (the user's own prefix, '' for none), which the script runs
+// each command through, split as upstream splits a prefix (so its options apply to MCP spawns too, where upstream
+// would not split).
+// CLAUDE_CODE_SHELL_PREFIX is clode's script, not the user's, when it is exactly this data dir's script or equals
+// CLODE_BAUDE_SHELL_SCRIPT (a self-spawn's or a nested clode's environment, whatever its data dir); then the user's
+// prefix is CLODE_BAUDE_USER_PREFIX, so an outer clode's script never becomes a nested one's user prefix. Any other
+// value, whatever its file is called, is the user's; a stale CLODE_BAUDE_SHELL_SCRIPT that does not equal it is
+// ignored. A user's prefix that is one file whose path contains " -" cannot survive the split, so it is refused: the
+// user's prefix stays as it is, and clode's is not set.
 // A refusal is said once on stderr, and then no clode script is the prefix: an inherited one is replaced by the user's
 // own (or removed), so a script that failed the check is never run. The session still runs; only the Bash tool's
 // grep, rg and find fail. `shellPrefix` replaces baudeShellPrefix (tests).
-// The upstream route leaves both variables as they came (a clode started from a baude session's Bash tool inherits
-// them, MEASURED above).
+// Any other route sets neither variable; an inherited clode script (the prefix equals CLODE_BAUDE_SHELL_SCRIPT: a
+// clode started from a baude session's Bash tool, which inherits them, MEASURED above) is undone, the user's prefix
+// put back, so a non-baude child never runs the baude script. Anything else is left as it came.
 function launchEnv(env, { self, platform, updateMode, route, stderr = process.stderr,
   shellPrefix = baudeShellPrefix }) {
   const out = { ...env };
   if (platform !== 'win32') out.CLAUDE_CODE_PROCESS_WRAPPER = self;
   if (updateMode === 'A') out.DISABLE_UPDATES = '1';
-  if (route === 'baude' && platform !== 'win32') {
-    const got = shellPrefix(env);
-    const inherited = env.CLAUDE_CODE_SHELL_PREFIX === got.path;
-    const user = inherited ? env.CLODE_USER_SHELL_PREFIX : env.CLAUDE_CODE_SHELL_PREFIX;
-    delete out.CLODE_USER_SHELL_PREFIX;
-    const refusal = got.refusal || (user && user.includes(' -') && isExecutableFile(user)
-      ? `the user's CLAUDE_CODE_SHELL_PREFIX ${user} is a path containing " -", which Claude Code and clode would split `
-        + 'into a program and its options'
-      : null);
-    if (refusal) {
-      let what = '';
-      if (inherited) {
-        if (user) out.CLAUDE_CODE_SHELL_PREFIX = user; else delete out.CLAUDE_CODE_SHELL_PREFIX;
-        what = user ? `, and runs the Bash tool through ${user} again instead of ${env.CLAUDE_CODE_SHELL_PREFIX}`
-          : `, and removes the inherited ${env.CLAUDE_CODE_SHELL_PREFIX}`;
-      }
-      stderr.write(`clode: not setting CLAUDE_CODE_SHELL_PREFIX: ${refusal}${what}; grep, rg and find in the `
-        + 'Bash tool may fail under baude\n');
-    } else {
-      if (user) out.CLODE_USER_SHELL_PREFIX = user;
-      out.CLAUDE_CODE_SHELL_PREFIX = got.path;
+  const pfx = env.CLAUDE_CODE_SHELL_PREFIX;
+  const marked = !!env.CLODE_BAUDE_SHELL_SCRIPT && pfx === env.CLODE_BAUDE_SHELL_SCRIPT;
+  const restore = (user) => {
+    if (user) out.CLAUDE_CODE_SHELL_PREFIX = user; else delete out.CLAUDE_CODE_SHELL_PREFIX;
+  };
+  if (route !== 'baude' || platform === 'win32') {
+    if (marked) {
+      restore(env.CLODE_BAUDE_USER_PREFIX);
+      delete out.CLODE_BAUDE_SHELL_SCRIPT;
+      delete out.CLODE_BAUDE_USER_PREFIX;
     }
+    return out;
+  }
+  const got = shellPrefix(env);
+  const inherited = marked || pfx === got.path;
+  const user = (inherited ? env.CLODE_BAUDE_USER_PREFIX : pfx) || '';
+  delete out.CLODE_BAUDE_SHELL_SCRIPT;
+  delete out.CLODE_BAUDE_USER_PREFIX;
+  const refusal = got.refusal || (user.includes(' -') && isExecutableFile(user)
+    ? `the user's CLAUDE_CODE_SHELL_PREFIX ${user} is a path containing " -", which Claude Code and clode would split `
+      + 'into a program and its options'
+    : null);
+  if (refusal) {
+    let what = '';
+    if (inherited) {
+      restore(user);
+      what = user ? `, and runs the Bash tool through ${user} again instead of ${pfx}`
+        : `, and removes the inherited ${pfx}`;
+    }
+    stderr.write(`clode: not setting CLAUDE_CODE_SHELL_PREFIX: ${refusal}${what}; grep, rg and find in the `
+      + 'Bash tool may fail under baude\n');
+  } else {
+    out.CLAUDE_CODE_SHELL_PREFIX = got.path;
+    out.CLODE_BAUDE_SHELL_SCRIPT = got.path;
+    out.CLODE_BAUDE_USER_PREFIX = user;
   }
   return out;
 }

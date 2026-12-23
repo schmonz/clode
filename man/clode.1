@@ -168,7 +168,7 @@ as Claude Code runs hooks.
 A
 .Ev CLAUDE_CODE_SHELL_PREFIX
 already set is kept as
-.Ev CLODE_USER_SHELL_PREFIX ,
+.Ev CLODE_BAUDE_USER_PREFIX ,
 and the script runs each command through it, split as Claude Code splits a
 prefix: from its last
 .Dq \ -
@@ -183,7 +183,14 @@ is refused (it stays the prefix, and
 is not set).
 The prefix stays in the environment of the commands Claude Code runs, so a
 .Nm
-started from the Bash tool inherits it.
+started from the Bash tool inherits it; with it
+.Nm
+exports
+.Ev CLODE_BAUDE_SHELL_SCRIPT ,
+the script's path, so a nested
+.Nm
+keeps the outer user prefix (whatever its data directory), and one on a
+route other than baude puts that prefix back.
 .Nm
 writes the script when its bytes differ, and checks at each launch that
 .Pa baude-shell
