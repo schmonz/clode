@@ -38,6 +38,12 @@ Fix:
   PROT_MPROTECT; the remap is kept as measured).
 - One path on every host, no #ifdef: the code every host compiles changes, so plan 2e Task 7 re-soaks N=100 on every
   gate host.
+- ReserveJitMemory() unassert()s that g_code is still null (fix wave W1): it runs once per process, under g_jit.lock,
+  only while !g_jit.carved, which InitJit() sets right after whether an arena was found or not; a second call would
+  leak the first arena with its blocks already on the free list. Only ShutdownJit() clears carved, at exit
+  (syscall.c) and on a fatal signal (blink.c), leaving g_code: an execve() in another guest thread racing that exit
+  would now abort here, where before it mapped a second arena and the process ended anyway. Otherwise unreachable, so
+  no test reaches it; the exec fixtures (a new System per execve(), InitJit() again) pass with it (report-tw1-*.txt).
 
 Why not keep .bss where it works: the measurements below show no regression on linux-x64 or NetBSD amd64, and one
 path is what every host then runs and every soak tests. A .bss fallback would also keep 32 MB of .bss beside the
@@ -77,13 +83,16 @@ the baude-arm64-drop/openbsd dir; arena.c is the placement probe):
 - linux-x64 (baude-dev): bench 5 runs 0001-0024 229 ms vs 7378 ms (32.2x), 0001-0026 228 ms vs 7435 ms (32.7x), an
   earlier pair 32.7x and 33.0x; minsd jit_hooks_installed 1052-1059 before and after; the four test files from a fresh
   build: 95 tests, 88 pass, 0 fail, 7 skipped (root, /proc/self/exe opens, NetBSD-only).
-- arm64 (NetBSD 11, Ubuntu 24.04): not run in this task. The reach there is 128 MB; the image plus the 31 MB mapping
-  fits from either side by the same arithmetic, UNVERIFIED until Task 7's gate runs on those hosts.
+- arm64 (NetBSD 11, Ubuntu 24.04): not run in Task 4b; measured at plan 2e Task 7 (docs/baude-reliability.md "Plan 2e
+  re-gate", report-t2e7-nb-arm64.txt and report-t2e7-ubuntu-arm64.txt): "jit memory:" below the image, hint taken,
+  3/3 on each host, farthest pair 32 MB apart, reach 127 MB; the 4 GB build refused ("jit: no memory for JIT code
+  within 127 MB of blink's own code (ERANGE) ..."); bench (5 alternating runs, medians) 237 vs 2523 ms on NetBSD and
+  235 vs 2510 ms on Ubuntu, 10.7x each; the four test files 0 fail on both.
 - Intel CET/IBT (Task 1 W10): if OpenBSD enforced IBT, JIT code (no endbr64) reached by an indirect call would fault,
   wherever the memory is. This Mac's CPU (Xeon E5-1650 v2) has no IBT: UNVERIFIED, nothing built for it.
 
 diff --git a/blink/jit.c b/blink/jit.c
-index 214cfda..b8e1715 100644
+index 214cfda..ab7b8cd 100644
 --- a/blink/jit.c
 +++ b/blink/jit.c
 @@ -19,6 +19,8 @@
@@ -118,7 +127,7 @@ index 214cfda..b8e1715 100644
    bool carved;     // g_code has been divided into JitBlocks
    bool jitmapped;  // all of g_code was remapped using MAP_JIT
    long lastid;     // last Jit::id handed out
-@@ -789,6 +800,100 @@ static void UnlockJit(struct Jit *jit) {
+@@ -789,6 +800,105 @@ static void UnlockJit(struct Jit *jit) {
    }
  }
  
@@ -181,6 +190,11 @@ index 214cfda..b8e1715 100644
 +  unsigned i;
 +  uintptr_t hint[2], far_;
 +  struct JitImage im = {(uintptr_t)(void *)ReserveJitMemory, 0, 0};
++  // once per process: InitJit() sets carved right after this, arena or
++  // not; only ShutdownJit() at exit clears it (g_code kept), so this can
++  // fire only if a thread's execve() races that exit. a second arena would
++  // leak the first, whose blocks were already carved onto the free list.
++  unassert(!g_code);
 +  n = kJitMemorySize;
 +  if (!dl_iterate_phdr(FindJitImage, &im) || !im.hi) {
 +    LOGF("jit: cannot find blink's own image (dl_iterate_phdr)");
@@ -219,7 +233,7 @@ index 214cfda..b8e1715 100644
  #ifdef MAP_JIT
  // Apple M1 only permits RWX memory if we use MAP_JIT, which Apple has
  // chosen to make incompatible with MAP_FIXED. so we have to munmap() a
-@@ -859,10 +964,11 @@ int InitJit(struct Jit *jit, uintptr_t opt_staging_function) {
+@@ -859,10 +969,11 @@ int InitJit(struct Jit *jit, uintptr_t opt_staging_function) {
    LOCK(&g_jit.lock);
    jit->id = ++g_jit.lastid;
    if (!g_jit.carved) {
@@ -233,7 +247,7 @@ index 214cfda..b8e1715 100644
        dll_make_last(&g_jit.freeblocks, &jb->elem);
        ++g_jit.freecount;
      }
-@@ -1445,10 +1551,12 @@ static bool PrepareJitMemory(void *addr, size_t size) {
+@@ -1445,10 +1556,12 @@ static bool PrepareJitMemory(void *addr, size_t size) {
  #ifdef __NetBSD__
    // PaX MPROTECT (on by default) refuses rwx memory, and it only lets a
    // page become executable later if the mmap() that made it said so with
@@ -247,7 +261,7 @@ index 214cfda..b8e1715 100644
    prot &= ~PROT_EXEC;
    atomic_store_explicit(&g_jit.prot, prot, memory_order_relaxed);
    return CheckMmapResult(
-@@ -1504,10 +1612,23 @@ struct JitBlock *StartJit(struct Jit *jit, i64 opt_virt) {
+@@ -1504,10 +1617,23 @@ struct JitBlock *StartJit(struct Jit *jit, i64 opt_virt) {
        if (g_jit.freecount <= kJitRetireQueue) {
          ForceJitBlocksToRetire(jit);
        }

@@ -1,26 +1,27 @@
 'use strict';
-// blink-build.test.cjs — scripts/build-blink.sh builds the pinned, patched Blink and extracts the pinned musl
-// loader; the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
+// blink-build.test.cjs — scripts/build-blink.sh builds the pinned, patched Blink and extracts the pinned musl loader;
+// the built blink must run a static x86-64 ELF (plain and under -m), serve eventfd2 (patch 0002), map more
 // file-or-shared pages under -m than the host's map count allows (patch 0003), exit with the guest's status while
-// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007; where the
-// host's own keeps private writes, NetBSD and OpenBSD, patch 0018 by 0027's probe, also after a fork, with over 10000
-// mappings, after a split, and stopping where it cannot), keep a JIT'd
-// movsd store at the end of a page (patch 0008), keep a thread's JIT code alive while the JIT is exhausted (patch
-// 0009), run a RIP-relative minsd and negative-immediate add carries right on an aarch64 host (patches 0011, 0012),
-// have a JIT on NetBSD that runs and survives block retirement (patches 0013, 0014), install staged JIT paths under
-// the lock that retires blocks (patch 0015), give the guest epoll and eventfd2 on a host without epoll (patches 0016,
-// 0017), deliver a signal that ppoll or pselect6 held on the way out (patch 0020), keep file and shared mappings right
-// while giving their host munmap/mprotect calls one run of pages at a time (patch 0021), leave a foreign OS's
-// programs (a NetBSD or FreeBSD ABI note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), give
-// the guest eventfd2 with Linux's semantics on a host without eventfd() (patch 0024), put the JIT's memory where its
-// code reaches Blink's and say so when it cannot (patch 0025), link Blink's code readable for the JIT to copy
-// (patch 0026), answer readlink of its own /proc/self/fd/N without a host /proc (patch 0028), and its build log
-// must show what patch 0001 lets through. The tests of a quarter-size JIT build a second Blink, or take
-// BLINK_BUILT_QUARTER (see setupQuarter); the test of a 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT.
-// Runs on Linux x64 and arm64, NetBSD x64 and arm64 and OpenBSD x64 hosts alike (Blink is built for the host; the x86-64 guests are built
-// with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It fetches the pinned Blink
-// commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless BLINK_BUILT names an
-// already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
+// another thread is blocked (patch 0006), zero or reload pages on madvise(MADV_DONTNEED) (patch 0007; where the host's
+// own keeps private writes, NetBSD and OpenBSD, patch 0018 by 0027's probe, also after a fork, with over 10000
+// mappings, after a split, and stopping where it cannot), keep a JIT'd movsd store at the end of a page (patch 0008),
+// keep a thread's JIT code alive while the JIT is exhausted (patch 0009), run a RIP-relative minsd and
+// negative-immediate add carries right on an aarch64 host (patches 0011, 0012), have a JIT on NetBSD that runs and
+// survives block retirement (patches 0013, 0014), install staged JIT paths under the lock that retires blocks (patch
+// 0015), give the guest epoll and eventfd2 on a host without epoll (patches 0016, 0017), deliver a signal that ppoll or
+// pselect6 held on the way out (patch 0020), keep file and shared mappings right while giving their host
+// munmap/mprotect calls one run of pages at a time (patch 0021), leave a foreign OS's programs (a NetBSD or FreeBSD ABI
+// note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), give the guest eventfd2 with Linux's
+// semantics on a host without eventfd() (patch 0024), put the JIT's memory where its code reaches Blink's and say so
+// when it cannot (patch 0025), link Blink's code readable for the JIT to copy (patch 0026), answer readlink of its own
+// /proc/self/fd/N without a host /proc (patch 0028), and its build log must show what patch 0001 lets through. The
+// tests of a quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter); the test of a 4 GB
+// JIT builds a third, or takes BLINK_BUILT_HUGEJIT; the test of the eventfd emulation forced on (patch 0024) builds a
+// fourth, or takes BLINK_BUILT_EVENTFD_EMU.
+// Runs on Linux x64 and arm64, NetBSD x64 and arm64 and OpenBSD x64 hosts alike (Blink is built for the host; the
+// x86-64 guests are built with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It
+// fetches the pinned Blink commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless
+// BLINK_BUILT names an already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -434,8 +435,9 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
   const c = setup();
   const bin = buildStatic(t, c, 'dnstop');
   if (!bin) return;
-  const keeps = dontneedKeepsWrites(c);
-  if (keeps === null) return t.skip('BLINK_BUILT names a build older than configure.log');
+  // A build older than configure.log is older than 0027 (they came in one commit, 64659d8a), so 0018's own discard is
+  // in it on NetBSD alone, as it was by name then.
+  const keeps = dontneedKeepsWrites(c) ?? process.platform === 'netbsd';
   const all = 'rc=0 errno=0 first=zeroed file=file last=zeroed';
   // only 0018's own discard needs a host fd (patch 0027: where configure's probe chose it)
   const nofds = keeps ? 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept' : all;
@@ -457,10 +459,10 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
 // 0x46", the same for 2m-relro and 2m-hole; with one host mmap per page for every private file mapping (a08531b8) all
 // ok. 0018 now does that only for writable ones, and splits a read-only one's pages off as they become writable, with
 // alternating advice so they cannot merge again (the 2m-rofirst cases): MEASURED 2026-12-21 on NetBSD 11 arm64 (relay
-// t2c4c), all 11 ok under -m and -j, and with the advice taken out exactly the three 2m-rofirst cases fail
-// ("page 0 byte 0 is 0x58, want 0x46"). Linux (native and under Blink) prints ok for
-// every case, MEASURED 2026-12-21 on linux-x64, as does a linux-x64 scratch build with 0018's NetBSD code on (Linux's
-// DONTNEED drops the page however the entry was split, so the RED is NetBSD's alone).
+// t2c4c), all 11 ok under -m and -j, and with the advice taken out exactly the three 2m-rofirst cases fail ("page 0
+// byte 0 is 0x58, want 0x46"). Linux (native and under Blink) prints ok for every case, MEASURED 2026-12-21 on
+// linux-x64, as does a linux-x64 scratch build with 0018's NetBSD code on (Linux's DONTNEED drops the page however the
+// entry was split, so the RED is NetBSD's alone).
 test('patch 0018: madvise(MADV_DONTNEED) drops written private file pages after the mapping was split', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -510,18 +512,98 @@ test('patches 0016, 0017: the epoll fixture passes (epoll over kqueue, eventfd2 
 // 5.15), every case ok; under Blink 0001-0023 and 0001-0024 on linux-x64 and NetBSD 11.1 amd64 (host eventfd) every
 // case ok, and the same with 0024 built with -DBLINK_EVENTFD_EMULATED (the emulation on Linux). On OpenBSD 8.0 amd64
 // Blink 0001-0023 fails at once, "create: FAIL eventfd2(0, 0) (errno 38 Function not implemented)"; with 0024 every
-// case ok, under -m and -j (report-t2e4a-ob-amd64).
+// case ok, under -m and -j (report-t2e4a-ob-amd64). The cases semaphore-block, block-write, block-restart and
+// exec-cloexec came in fix wave W1 (report-tw1-*.txt), and the reuse cases with 0024's amendment (a read or write holds
+// the eventfd it found, so a read blocked across a close or dup2 of its fd number goes on with it, as Linux's does):
+// before it, under the emulation, "reuse-close: FAIL the blocked read: rc=8 value 0x4154414445504950 ..." (it read the
+// pipe now at that number).
+const EVENTFD_CASES = ['create', 'counter', 'semaphore', 'sizes', 'limits', 'poll', 'ppoll-select', 'epoll-level',
+  'epoll-edge', 'block-read', 'semaphore-block', 'block-write', 'block-eintr', 'block-restart', 'setfl', 'dup', 'fork',
+  'exec-cloexec', 'threads'];
+
+// Whether this Blink build serves eventfd2 by 0024's emulation: configure found no eventfd() (OpenBSD), or it was
+// built with BLINK_EVENTFD_EMULATED=1 (its marker file); null for a build older than configure.log.
+function eventfdEmulated(c) {
+  if (fs.existsSync(path.join(c.out, 'eventfd-emulated'))) return true;
+  const log = path.join(c.out, 'configure.log');
+  if (!fs.existsSync(log)) return null;
+  const m = /checking for eventfd\(\)\.\.\.\s+(yes|no)/.exec(fs.readFileSync(log, 'utf8'));
+  return m ? m[1] === 'no' : null;
+}
+
+// The eventfd fixture's main cases, and its reuse cases where they ask Blink: under the emulation, and on Linux, whose
+// own eventfd serves them as the fixture states (MEASURED, fix wave W1: natively and under Blink's passthrough). Under
+// NetBSD's own eventfd they ask NetBSD's kernel how a close or dup2 meets a read blocked in another thread: not run
+// (UNVERIFIED), and not Blink's to answer, so not asked.
+function runEventfdFixture(b, bin) {
+  const want = EVENTFD_CASES.map((w) => `${w}: ok\n`).join('') + 'eventfd: all ok\n';
+  const reuse = eventfdEmulated(b) || process.platform === 'linux';
+  for (const args of [['-m', bin], ['-j', bin]]) {
+    const r = spawnSync(path.join(b.out, 'blink'), args, { ...blinkOpts(b, 60000), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, want,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+    if (!reuse) continue;
+    const u = spawnSync(path.join(b.out, 'blink'), [...args, 'reuse'],
+      { ...blinkOpts(b, 60000), killSignal: 'SIGKILL' });
+    assert.strictEqual(u.stdout, 'reuse-close: ok\nreuse-dup2: ok\nreuse: all ok\n',
+      `${args.join(' ')} reuse: exited ${u.status} (signal ${u.signal}): ${u.stderr.slice(0, 2000)}`);
+    assert.strictEqual(u.status, 0, `${args.join(' ')} reuse: exited ${u.status} (signal ${u.signal})`);
+  }
+}
+
 test('patch 0024: eventfd2 counts, blocks and wakes as Linux\'s, with or without a host eventfd()', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
   const bin = buildStatic(t, c, 'eventfd');
   if (!bin) return;
-  const want = ['create', 'counter', 'semaphore', 'sizes', 'limits', 'poll', 'ppoll-select', 'epoll-level',
-    'epoll-edge', 'block-read', 'block-eintr', 'setfl', 'dup', 'fork', 'threads']
-    .map((w) => `${w}: ok\n`).join('') + 'eventfd: all ok\n';
-  for (const args of [['-m', bin], ['-j', bin]]) {
-    const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 60000), killSignal: 'SIGKILL' });
+  runEventfdFixture(c, bin);
+});
+
+// Patch 0024's emulation where the host has eventfd() (Linux, NetBSD): a Blink built with BLINK_EVENTFD_EMULATED=1
+// (build-blink.sh's test knob), built here or named by BLINK_BUILT_EVENTFD_EMU, runs the eventfd fixture (the reuse
+// cases too) and the epoll fixture through the emulation, so a change to it is tested off OpenBSD. Where configure
+// finds no eventfd() the default build is already the emulation, and the test above runs it.
+let eventfdEmu = null;
+function eventfdEmuWhy() {
+  if (process.env.BLINK_BUILT_EVENTFD_EMU || !process.env.BLINK_BUILT) return null;
+  return 'BLINK_BUILT is set but BLINK_BUILT_EVENTFD_EMU is not: build one with BLINK_EVENTFD_EMULATED=1 sh '
+    + 'scripts/build-blink.sh OUTDIR';
+}
+function setupEventfdEmu() {
+  if (eventfdEmu) return eventfdEmu;
+  const c = setup();
+  let out = process.env.BLINK_BUILT_EVENTFD_EMU;
+  if (!out) {
+    out = path.join(path.dirname(c.hello), 'be');
+    const r = spawnSync('/bin/sh', [SCRIPT, out], {
+      encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, BLINK_EVENTFD_EMULATED: '1' },
+    });
+    assert.strictEqual(r.status, 0, `build-blink.sh (eventfd emulated) exited ${r.status}:\n${r.stdout}\n${r.stderr}`);
+  }
+  eventfdEmu = { ...c, out };
+  return eventfdEmu;
+}
+
+test('patch 0024: a build with the eventfd emulation forced on passes the eventfd and epoll fixtures', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  if (eventfdEmulated(c)) return t.skip('configure found no eventfd() here: the default build is the emulation');
+  const unbuilt = eventfdEmuWhy();
+  if (unbuilt) return t.skip(unbuilt);
+  const e = setupEventfdEmu();
+  assert.strictEqual(eventfdEmulated(e), true, `${e.out} has no eventfd-emulated marker`);
+  const ev = buildStatic(t, c, 'eventfd');
+  const ep = ev && buildStatic(t, c, 'epoll');
+  if (!ep) return;
+  runEventfdFixture(e, ev);
+  const want = ['pipe-in', 'socket-out', 'rdhup-hup', 'mod-in-to-out', 'del', 'errnos', 'oneshot', 'edge-triggered',
+    'timeouts', 'fd-reuse', 'signal', 'maxevents', 'fork', 'pipe-reader-gone', 'socket-error', 'exclusive-mod',
+    'dev-null', 'many-fds', 'eventfd'].map((w) => `${w}: ok\n`).join('') + 'epoll: all ok\n';
+  for (const args of [['-m', ep], ['-j', ep]]) {
+    const r = spawnSync(path.join(e.out, 'blink'), args, { ...blinkOpts(e, 30000), killSignal: 'SIGKILL' });
     assert.strictEqual(r.stdout, want,
       `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);

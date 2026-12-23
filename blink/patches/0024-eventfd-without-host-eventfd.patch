@@ -5,8 +5,11 @@ Bug: Blink serves eventfd2 only where configure finds eventfd() (0017, HAVE_EVEN
 its event loop, so Claude Code 2.1.353 under baude on OpenBSD died about 6 s in, rc 134 (SIGABRT): "panic: failed to
 create the event loop: errno 38", blink.log "missing syscall 0x122" (report-t2e1-ob-amd64, wall W4).
 
-Repro: test/blink-build.test.cjs "patch 0024" (test/fixtures/blink/eventfd.c, 15 cases with Linux's answers):
+Repro: test/blink-build.test.cjs "patch 0024" (test/fixtures/blink/eventfd.c, 19 cases with Linux's answers, and 2
+more under `eventfd-static reuse`):
   sh scripts/build-blink.sh OUT && OUT/blink -m eventfd-static && OUT/blink -j eventfd-static
+and, where the host has eventfd(), the emulation forced on (build-blink.sh's test knob):
+  BLINK_EVENTFD_EMULATED=1 sh scripts/build-blink.sh OUT && OUT/blink -m eventfd-static reuse
 
 Fix: where the host has no eventfd() (configure leaves HAVE_EVENTFD unset; or any host built with
 -DBLINK_EVENTFD_EMULATED, a test knob), blink/eventfd_emu.c emulates it. Chosen by configure's probe, not by OS: a host
@@ -16,10 +19,21 @@ with eventfd() keeps 0017's passthrough, and there the patch compiles to nothing
   socket is readable exactly while the counter is above zero, and the host's poll(), select() and kqueue (0016's epoll)
   give the guest the right readiness with no change to them; a write queues a new datagram, which is a new edge for an
   EPOLLET (EV_CLEAR) registration, as each Linux write is.
-- Blink keeps the other end, moved to its own fd range (kMinBlinkFd and up, close-on-exec, as 0016's probe and 0018's
-  pipe), with the EFD_SEMAPHORE flag, in a table by fd number. The guest's Fd gets kFdCbEventfd, whose readv/writev do
+- Blink keeps the other end and a dup of the guest's end, both moved to its own fd range (kMinBlinkFd and up,
+  close-on-exec, as 0016's probe and 0018's pipe), with the EFD_SEMAPHORE flag, in a table by fd number. The
+  socketpair is made SOCK_CLOEXEC where the host defines it (Linux, OpenBSD; an EINVAL or EPROTOTYPE retries
+  without), so no end of it is ever open across a host exec (0022) another guest thread makes before the move; the
+  guest's end then gets FD_CLOEXEC or not as EFD_CLOEXEC says. The guest's Fd gets kFdCbEventfd, whose readv/writev do
   the counting and whose close drops the table entry and closes the fd under the table's lock (so the number cannot be
   reused and registered in between).
+- A read or write looks the guest's fd number up once, as it starts, and holds a reference to the eventfd it found
+  until it returns; it drains, sends, polls and asks O_NONBLOCK through Blink's two fds only, never the guest's
+  number. So a read blocked while another thread closes that number, or dup2()s another file onto it, goes on with
+  the eventfd it started on, as Linux's does (its file stays referenced), and never reads what the number names
+  afterwards; and a read or write that looked the number up just before a dup2()/dup3() replaced it works on the old
+  eventfd, as a Linux one that started first would. (Before fix wave W1 the blocked read looked the number up again
+  after each wait, and, once a pipe was there, read the pipe: "reuse-close: FAIL the blocked read: rc=8 value
+  0x4154414445504950", the pipe's bytes, under the emulation on linux-x64, report-tw1-linux-x64.)
 - Under one lock: write() drains the queue (recv MSG_DONTWAIT), adds, and sends the sum back as one datagram; read()
   drains it and returns the sum (EFD_SEMAPHORE: 1, sending back the rest). So within a process the queue holds at most
   one datagram at rest and every read, write and overflow check sees the whole counter; concurrent guest threads are
@@ -30,8 +44,10 @@ with eventfd() keeps 0017's passthrough, and there the patch compiles to nothing
   which SysRead's INTERRUPTIBLE turns into the guest's EINTR or a restart). Whether the fd blocks is the host socket's
   O_NONBLOCK, which EFD_NONBLOCK and fcntl(F_SETFL) set, so it is shared by dups as Linux's open-file flag is.
 - dup, dup2, dup3, F_DUPFD: ForkFd() gives the new Fd the same callbacks and table entry (refcounted); a dup2()/dup3()
-  onto an emulated eventfd drops the old entry. fork(): Fork() takes the table's lock with its other leaf locks; the
-  child inherits the sockets and the table, so parent and child share one queue, as Linux shares the counter.
+  onto an emulated eventfd drops the old entry (a read or write in progress keeps its own reference, above). fork():
+  Fork() takes the table's lock with its other leaf locks; the child inherits the sockets and the table, so parent and
+  child share one queue, as Linux shares the counter. execve() of a Linux program keeps Blink's fd table in-process:
+  an EFD_CLOEXEC eventfd is closed, any other stays and counts (measured, the exec-cloexec case).
 
 Evidence (report-t2e4a-ob-amd64, report-t2e4a-nb-amd64, report-t2e4a-linux-x64; 2026-12-22):
 - linux-x64 (kernel 5.15): eventfd-static natively, every case ok. Blink 0001-0023 (host eventfd), every case ok under
@@ -51,6 +67,18 @@ Evidence (report-t2e4a-ob-amd64, report-t2e4a-nb-amd64, report-t2e4a-linux-x64; 
   ENOENT).
 - NetBSD 11.1 amd64 (has eventfd()): 0001-0023 and 0001-0024 every case ok under -m and -j; nm finds no EventfdEmu
   symbol; ktrace shows 16 eventfd() calls and no socketpair().
+- Fix wave W1 (2026-12-22; report-tw1-linux-x64.txt, report-tw1-ob-amd64.txt, tw1/ in the same dir): the fixture's
+  19 cases natively on linux-x64 (gcc -static, kernel 5.15), all ok, and `reuse` ok; under 0001-0028 before this
+  amendment, the 4 new main cases (semaphore-block, block-write, block-restart, exec-cloexec) already pass on
+  linux-x64 (host eventfd, and the emulation forced on) and OpenBSD 8.0 amd64, while `reuse` fails under the
+  emulation: linux-x64 "reuse-close: FAIL the blocked read: rc=8 value 0x4154414445504950" (the pipe's bytes),
+  OpenBSD "reuse-close: FAIL the read returned before the write through the dup" (-m and -j); host eventfd on
+  linux-x64 passes it. With the amendment: every case and `reuse` ok under -m and -j on linux-x64 (host eventfd, and
+  BLINK_EVENTFD_EMULATED=1) and OpenBSD 8.0 amd64. strace (linux-x64, emulated) and ktrace (OpenBSD) show
+  socketpair(AF_UNIX, SOCK_DGRAM|SOCK_CLOEXEC, ...) (OpenBSD 0x8002), 21 calls for the fixture. Objects against
+  0001-0028 before W1 (objcmp): OpenBSD eventfd_emu.o (this) and jit.o (0025) differ, baude.o's code is the same
+  (only its debug sections, line numbers of 0005's comments); linux-x64 only jit.o, so this compiles to nothing there
+  still.
 - What other hosts compile: on linux-x64 the preprocessed syscall.c and fds.c of 0001-0023 and 0001-0024 differ only in
   __LINE__ and __DATE__ values, and eventfd_emu.c preprocesses to declarations only. NetBSD (HAVE_EVENTFD, measured
   above) is the same case. So on every host that has eventfd() the patch changes no code.
@@ -76,34 +104,51 @@ Limitations (Linux eventfd semantics that are not exact here):
   gives none for a read (from the design; not measured).
 - fstat() shows a socket, not Linux's anonymous inode, and /proc/self/fd/N names no "anon_inode:[eventfd]": UNVERIFIED
   whether any guest looks.
-- execve() of a host-native program (0022) leaves it a plain socket. The exec of a Linux program keeps the emulation
-  (Blink's exec keeps its fd table in-process): from the code, UNVERIFIED.
-- Each eventfd takes two host fds; the write end counts against the process's RLIMIT_NOFILE (OpenBSD's default 512).
+- execve() of a host-native program (0022) leaves it a plain socket. The exec of a Linux program keeps the emulation:
+  measured (exec-cloexec, fix wave W1).
+- Each eventfd takes three host fds (the guest's and Blink's two); Blink's count against the process's RLIMIT_NOFILE
+  (OpenBSD's default 512).
 - Between socketpair() and the move, the write end holds a low fd number for a few syscalls, which another guest thread
-  dup2()ing onto a number it never got could hit (as 0018's pipe).
+  dup2()ing onto a number it never got could hit (as 0018's pipe). (Without SOCK_CLOEXEC, on a host that lacks it, it
+  is also open across a host exec in that window.)
+- A read or write that took the guest's Fd before another thread replaced what its number names, but reaches the
+  eventfd table only after that, uses whatever the number names then; Linux's, having started first, would use the old
+  eventfd. The window is between Blink's GetFd() and the callback's lookup (SysRead copies readv_impl under the fds
+  lock, unlocks, then calls it with the number). It opens two ways: a dup2()/dup3() onto the number (the entry is
+  dropped, so the read or write goes to the host fd as it is, the new file), or a close() and then reuse of the number:
+  by another file (likewise), or by a new emulated eventfd, which the read or write then counts against. Not provoked
+  by any test (UNVERIFIED that a guest hits it). One that looks up before the change keeps the eventfd, above.
+- A fork(), or Blink's in-process execve() of a Linux program, while another thread is inside a read or write of an
+  eventfd: that op's reference was counted when Fork() took the table's lock (or exec ended the thread), and the child
+  (or the new program) never drops it. So once every guest fd of that eventfd is closed there, Blink's two host fds
+  for it stay open: two fds per op in flight, bounded, never seen by the guest (an eventfd has no hangup). The fork
+  half is from the code; the exec half UNVERIFIED (inferred, not traced); untested, and UNVERIFIED that it matters.
 - macOS (no eventfd()) compiles the emulation too: UNVERIFIED. FreeBSD 13 and later have eventfd() (documentation),
   so 0017's passthrough: UNVERIFIED. The old eventfd syscall (0x11C, no flags) still has no row on any host.
 
 diff --git a/blink/eventfd_emu.c b/blink/eventfd_emu.c
 new file mode 100644
-index 0000000..a0ecd8f
+index 0000000..1a82e98
 --- /dev/null
 +++ b/blink/eventfd_emu.c
-@@ -0,0 +1,341 @@
+@@ -0,0 +1,390 @@
 +// eventfd_emu.c: the guest's eventfd2 on a host without eventfd() (local patch 0024; OpenBSD).
 +//
 +// A guest eventfd is the read end of a host AF_UNIX SOCK_DGRAM socketpair; its fd number is the guest's. The counter
 +// lives in that socket's receive queue, as 8-byte datagrams whose values add up to it: a nonzero counter is a queue
 +// with a datagram in it, so the host's poll(), select() and kqueue (and the epoll emulated over it, patch 0016) see
-+// the guest's readiness as they see any socket's. Blink keeps the other end (the write end, moved to its own fd range,
-+// kMinBlinkFd and up, close-on-exec) beside the guest's fd number, with the EFD_SEMAPHORE flag.
++// the guest's readiness as they see any socket's. Blink keeps the other end (the write end) and a dup of the read end,
++// both in its own fd range (kMinBlinkFd and up, close-on-exec), beside the guest's fd number, with the EFD_SEMAPHORE
++// flag. A read or write finds the eventfd by the guest's fd number once, as it starts, holds a reference to it, and
++// from then on uses only Blink's two fds: so, as on Linux, a read blocked when another thread closes or dup2()s over
++// that number goes on reading the same eventfd, and never touches the file the number names afterwards.
 +//
 +// Under one lock: a write() drains the queue, adds, and sends the sum back as one datagram; a read() drains it and
 +// returns the sum (EFD_SEMAPHORE: returns 1 and sends back the rest). So within a process the queue holds at most one
 +// datagram at rest, and every read, write and overflow check sees the whole counter. A read at zero on a blocking fd
 +// waits for the socket to be readable, outside the lock; a write that would pass the maximum on a blocking fd waits
-+// in kPollingMs slices. Whether the fd blocks is the host socket's O_NONBLOCK, which fcntl(F_SETFL) sets (as Linux's
-+// is the open file's).
++// in kPollingMs slices. Whether the fd blocks is the host socket's O_NONBLOCK, which fcntl(F_SETFL) sets on the
++// guest's fd and Blink's dup shares (as Linux's is the open file's).
 +//
 +// A fork's child inherits the socket, so the two processes share one queue, and no count is doubled between them (one
 +// is lost only when a send back fails; see Put); but each has its own lock, so one process can see the queue empty
@@ -132,9 +177,10 @@ index 0000000..a0ecd8f
 +#define kMaxCount 0xfffffffffffffffeull  // Linux's: UINT64_MAX is never a count
 +
 +struct EventfdEmu {
++  int rd;          // a dup of the guest's end (the read end), in Blink's fd range
 +  int wr;          // the socketpair's other end, in Blink's fd range
 +  bool semaphore;  // EFD_SEMAPHORE
-+  int refs;        // guest fd numbers (dups) naming this eventfd
++  int refs;        // guest fd numbers (dups) naming this eventfd, and reads and writes in progress on it
 +};
 +
 +static pthread_mutex_t_ g_eventfd_lock = PTHREAD_MUTEX_INITIALIZER_;
@@ -155,9 +201,28 @@ index 0000000..a0ecd8f
 +
 +static void Unref(struct EventfdEmu *e) {
 +  if (e && !--e->refs) {
++    close(e->rd);
 +    close(e->wr);
 +    free(e);
 +  }
++}
++
++// The eventfd fd names, with a reference held for a read or write in progress, or null. Takes the lock.
++static struct EventfdEmu *Hold(int fd) {
++  struct EventfdEmu *e;
++  LOCK(&g_eventfd_lock);
++  if ((e = Lookup(fd))) ++e->refs;
++  UNLOCK(&g_eventfd_lock);
++  return e;
++}
++
++// Drops Hold()'s reference, keeping errno (the last reference closes Blink's two fds). Takes the lock.
++static void Release(struct EventfdEmu *e) {
++  int err = errno;
++  LOCK(&g_eventfd_lock);
++  Unref(e);
++  UNLOCK(&g_eventfd_lock);
++  errno = err;
 +}
 +
 +// Under the lock. Drops whatever fd held before.
@@ -185,14 +250,14 @@ index 0000000..a0ecd8f
 +  }
 +}
 +
-+// Takes every datagram queued on fd and adds them up into *sum (saturating at the maximum). Under the lock.
-+static int Drain(int fd, u64 *sum) {
++// Takes every datagram queued for e's reader and adds them up into *sum (saturating at the maximum). Under the lock.
++static int Drain(struct EventfdEmu *e, u64 *sum) {
 +  u64 v;
 +  ssize_t rc;
 +  *sum = 0;
 +  for (;;) {
 +    v = 0;
-+    rc = recv(fd, &v, sizeof(v), MSG_DONTWAIT);
++    rc = recv(e->rd, &v, sizeof(v), MSG_DONTWAIT);
 +    if (rc == sizeof(v)) {
 +      *sum = v > kMaxCount - *sum ? kMaxCount : *sum + v;
 +    } else if (rc == -1 && errno == EINTR) {
@@ -205,7 +270,7 @@ index 0000000..a0ecd8f
 +  }
 +}
 +
-+// Queues v (if not zero) for fd's reader. Under the lock, right after a Drain(), so the queue has room.
++// Queues v (if not zero) for e's reader. Under the lock, right after a Drain(), so the queue has room.
 +static int Put(struct EventfdEmu *e, u64 v) {
 +  ssize_t rc;
 +  if (!v) return 0;
@@ -254,58 +319,56 @@ index 0000000..a0ecd8f
 +  return !!(fl & O_NONBLOCK);
 +}
 +
-+static ssize_t EventfdEmuReadv(int fd, const struct iovec *iov, int iovcnt) {
-+  u64 sum, val;
++// One read of e: the 8-byte value into *val, or -1 with errno. Under no lock; holds Hold()'s reference.
++static ssize_t ReadCount(struct EventfdEmu *e, u64 *val) {
++  u64 sum;
 +  int nb;
 +  struct pollfd pfd;
-+  struct EventfdEmu *e;
-+  if (IovLen(iov, iovcnt) < sizeof(val)) return einval();
 +  for (;;) {
 +    LOCK(&g_eventfd_lock);
-+    if (!(e = Lookup(fd))) {
-+      UNLOCK(&g_eventfd_lock);
-+      return VfsReadv(fd, iov, iovcnt);
-+    }
-+    if (Drain(fd, &sum) == -1) {
++    if (Drain(e, &sum) == -1) {
 +      UNLOCK(&g_eventfd_lock);
 +      return -1;
 +    }
 +    if (sum) {
-+      val = e->semaphore ? 1 : sum;
++      *val = e->semaphore ? 1 : sum;
 +      if (e->semaphore && Put(e, sum - 1) == -1) {
 +        UNLOCK(&g_eventfd_lock);
 +        return -1;
 +      }
 +      UNLOCK(&g_eventfd_lock);
-+      Scatter(iov, iovcnt, (const u8 *)&val, sizeof(val));
-+      return sizeof(val);
++      return sizeof(*val);
 +    }
 +    UNLOCK(&g_eventfd_lock);
-+    if ((nb = IsNonblocking(fd)) == -1) return -1;
++    if ((nb = IsNonblocking(e->rd)) == -1) return -1;
 +    if (nb) return eagain();
 +    // At zero: wait until a write queues a datagram. A host signal ends the wait with EINTR, which the caller's
 +    // INTERRUPTIBLE() turns into the guest's EINTR or a restart.
-+    pfd.fd = fd;
++    pfd.fd = e->rd;
 +    pfd.events = POLLIN;
 +    pfd.revents = 0;
 +    if (poll(&pfd, 1, -1) == -1) return -1;
 +  }
 +}
 +
-+static ssize_t EventfdEmuWritev(int fd, const struct iovec *iov, int iovcnt) {
-+  u64 sum, val;
-+  int nb;
++static ssize_t EventfdEmuReadv(int fd, const struct iovec *iov, int iovcnt) {
++  u64 val;
++  ssize_t rc;
 +  struct EventfdEmu *e;
 +  if (IovLen(iov, iovcnt) < sizeof(val)) return einval();
-+  Gather(iov, iovcnt, (u8 *)&val, sizeof(val));
-+  if (val == UINT64_MAX) return einval();
++  if (!(e = Hold(fd))) return VfsReadv(fd, iov, iovcnt);
++  if ((rc = ReadCount(e, &val)) == sizeof(val)) Scatter(iov, iovcnt, (const u8 *)&val, sizeof(val));
++  Release(e);
++  return rc;
++}
++
++// One write of val to e: 8, or -1 with errno. Under no lock; holds Hold()'s reference.
++static ssize_t WriteCount(struct EventfdEmu *e, u64 val) {
++  u64 sum;
++  int nb;
 +  for (;;) {
 +    LOCK(&g_eventfd_lock);
-+    if (!(e = Lookup(fd))) {
-+      UNLOCK(&g_eventfd_lock);
-+      return VfsWritev(fd, iov, iovcnt);
-+    }
-+    if (Drain(fd, &sum) == -1) {
++    if (Drain(e, &sum) == -1) {
 +      UNLOCK(&g_eventfd_lock);
 +      return -1;
 +    }
@@ -322,12 +385,25 @@ index 0000000..a0ecd8f
 +      return -1;
 +    }
 +    UNLOCK(&g_eventfd_lock);
-+    if ((nb = IsNonblocking(fd)) == -1) return -1;
++    if ((nb = IsNonblocking(e->rd)) == -1) return -1;
 +    if (nb) return eagain();
 +    // Blocks until a read makes room. Nothing on the host signals that, so look again every kPollingMs; a host
 +    // signal ends the wait with EINTR.
 +    if (poll(0, 0, kPollingMs) == -1) return -1;
 +  }
++}
++
++static ssize_t EventfdEmuWritev(int fd, const struct iovec *iov, int iovcnt) {
++  u64 val;
++  ssize_t rc;
++  struct EventfdEmu *e;
++  if (IovLen(iov, iovcnt) < sizeof(val)) return einval();
++  Gather(iov, iovcnt, (u8 *)&val, sizeof(val));
++  if (val == UINT64_MAX) return einval();
++  if (!(e = Hold(fd))) return VfsWritev(fd, iov, iovcnt);
++  rc = WriteCount(e, val);
++  Release(e);
++  return rc;
 +}
 +
 +static int EventfdEmuNotty(void) {
@@ -366,26 +442,40 @@ index 0000000..a0ecd8f
 +    .tcsetwinsize = EventfdEmuTcsetwinsize,
 +};
 +
++// The socketpair, both ends close-on-exec from the start where the host can say so (SOCK_CLOEXEC: Linux, the BSDs), so
++// neither leaks into a host program another guest thread execs (patch 0022) before Blink moves its end away; else
++// plain, and Blink's end becomes close-on-exec a few syscalls later.
++static int NewSocketpair(int sv[2]) {
++#ifdef SOCK_CLOEXEC
++  if (!socketpair(AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, sv)) return 0;
++  if (errno != EINVAL && errno != EPROTOTYPE) return -1;  // a kernel older than its headers: try without
++#endif
++  return socketpair(AF_UNIX, SOCK_DGRAM, 0, sv);
++}
++
 +// A new eventfd: the guest's fd (the socketpair's read end), or -1 with errno.
 +int EventfdEmuCreate(u32 initval, bool semaphore, bool nonblock, bool cloexec) {
 +  int fl, sv[2];
 +  struct EventfdEmu *e;
 +  if (!(e = (struct EventfdEmu *)calloc(1, sizeof(*e)))) return enomem();
 +  e->semaphore = semaphore;
-+  if (socketpair(AF_UNIX, SOCK_DGRAM, 0, sv) == -1) {
++  if (NewSocketpair(sv) == -1) {
 +    free(e);
 +    return -1;
 +  }
-+  // The write end moves out of the guest's numbers at once. Until then it holds a low number for a few syscalls,
-+  // which a guest thread could dup2() onto (as 0018's pipe would; a guest dup2()ing onto a number it never got).
++  // Blink's two fds move out of the guest's numbers at once. Until then the write end holds a low number for a few
++  // syscalls, which a guest thread could dup2() onto (as 0018's pipe would; a guest dup2()ing onto a number it never
++  // got).
 +  e->wr = fcntl(sv[1], F_DUPFD_CLOEXEC, kMinBlinkFd);
 +  close(sv[1]);
-+  if (e->wr == -1 ||  //
-+      (cloexec && fcntl(sv[0], F_SETFD, FD_CLOEXEC) == -1) ||
++  e->rd = fcntl(sv[0], F_DUPFD_CLOEXEC, kMinBlinkFd);
++  if (e->wr == -1 || e->rd == -1 ||  //
++      fcntl(sv[0], F_SETFD, cloexec ? FD_CLOEXEC : 0) == -1 ||
 +      (nonblock && ((fl = fcntl(sv[0], F_GETFL)) == -1 || fcntl(sv[0], F_SETFL, fl | O_NONBLOCK) == -1)) ||
 +      Put(e, initval) == -1) {
 +    int err = errno;
 +    if (e->wr != -1) close(e->wr);
++    if (e->rd != -1) close(e->rd);
 +    close(sv[0]);
 +    free(e);
 +    errno = err;
@@ -395,6 +485,7 @@ index 0000000..a0ecd8f
 +  if (Register(sv[0], e) == -1) {
 +    UNLOCK(&g_eventfd_lock);
 +    close(e->wr);
++    close(e->rd);
 +    close(sv[0]);
 +    free(e);
 +    return enomem();
@@ -489,7 +580,7 @@ index 27770c7..88b033b 100644
    }
    return fd2;
 diff --git a/blink/syscall.c b/blink/syscall.c
-index f9b9a0e..04803c8 100644
+index f9b9a0e..2215321 100644
 --- a/blink/syscall.c
 +++ b/blink/syscall.c
 @@ -81,6 +81,7 @@
@@ -526,7 +617,7 @@ index f9b9a0e..04803c8 100644
        dll_remove(&m->system->fds.list, &fd->elem);
 +#ifdef HAVE_EVENTFD_EMU
 +      if (fd->cb == &kFdCbEventfd)
-+        EventfdEmuForget(newfildes);  // patch 0024: the host dup put another file at this number
++        EventfdEmuForget(newfildes);  // patch 0024: another file is here now (a read in progress keeps the old)
 +#endif
        FreeFd(fd);
      }
@@ -537,7 +628,7 @@ index f9b9a0e..04803c8 100644
        dll_remove(&m->system->fds.list, &fd->elem);
 +#ifdef HAVE_EVENTFD_EMU
 +      if (fd->cb == &kFdCbEventfd)
-+        EventfdEmuForget(newfildes);  // patch 0024: the host dup put another file at this number
++        EventfdEmuForget(newfildes);  // patch 0024: another file is here now (a read in progress keeps the old)
 +#endif
        FreeFd(fd);
      }

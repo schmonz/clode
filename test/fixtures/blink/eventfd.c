@@ -1,12 +1,20 @@
 // eventfd.c: eventfd2 as Linux's eventfd(2) gives it, the semantics an event loop (Bun, libuv) leans on: a 64-bit
 // counter that write() adds to and read() returns and zeroes (EFD_SEMAPHORE: returns 1 and decrements); EFD_NONBLOCK,
 // EFD_CLOEXEC; short reads and writes, UINT64_MAX and overflow refused; readiness through poll, ppoll, select and
-// epoll (level and edge); a blocking read woken by another thread's write, or interrupted by a signal; the counter
-// shared by dup() and across fork(); writes from several threads at once. Each case is a function that prints
-// "<case>: ok", or "<case>: FAIL ..." and exits 1 at the first case that fails. The last line is "eventfd: all ok".
-// Built static; it must print the same natively on Linux (the cases state Linux's answers).
+// epoll (level and edge); a blocking read woken by another thread's write (EFD_SEMAPHORE too), interrupted by a
+// signal, or restarted after one (SA_RESTART); a blocking write past the maximum woken by a read; the counter shared by
+// dup() and across fork(); EFD_CLOEXEC across execve(), the other eventfd kept and still counting; writes from several
+// threads at once. Each case is a function that prints "<case>: ok", or "<case>: FAIL ..." and exits 1 at the first
+// case that fails. The last line is "eventfd: all ok". Built static; it must print the same natively on Linux (the
+// cases state Linux's answers). argv[0] must name this program (the exec case runs it again).
 // `eventfd-static maxpoll` instead prints poll()'s revents at the counter's maximum (Linux: POLLIN alone) and exits 0:
 // a measurement, not a case (patch 0024's emulation cannot drop POLLOUT there).
+// The blocking cases order their threads by sleeps (200 ms; 100 ms for block-restart's signal). Under load, a side that
+// has not blocked yet when the other acts still gives the same answer (the read or write then just does not block, or
+// the handler runs first), so those cases cannot fail or pass wrongly from it; they only test less.
+// `eventfd-static reuse` runs two other cases: a read blocked on an eventfd whose fd number another thread closes and
+// reuses, or dup2()s a pipe onto, goes on with the eventfd it started on (Linux's answer; patch 0024). Where the host's
+// own eventfd serves the guest these ask the host kernel, not Blink, so they are not in the main list.
 #define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
@@ -300,6 +308,52 @@ static void block_read(void) {
   ok();
 }
 
+// EFD_SEMAPHORE: a blocking read at zero waits for a write, then returns 1 and leaves the rest.
+static void semaphore_block(void) {
+  pthread_t th;
+  struct timespec t0;
+  g_wfd = efd(0, EFD_SEMAPHORE);
+  g_wval = 3;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  if (pthread_create(&th, 0, writer, 0)) fail("pthread_create");
+  want_get(g_wfd, 1, "the blocked semaphore read");
+  long ms = ms_since(&t0);
+  pthread_join(th, 0);
+  if (ms < 150) fail("the read returned after %ld ms, before the write (want about 200)", ms);
+  want_get(g_wfd, 1, "the second semaphore read");
+  want_get(g_wfd, 1, "the third semaphore read");
+  must(!fcntl(g_wfd, F_SETFL, O_NONBLOCK), "F_SETFL O_NONBLOCK");
+  want_eagain_read(g_wfd, "after three reads of a write of 3");
+  close(g_wfd);
+  ok();
+}
+
+static uint64_t g_rval;
+static void *reader(void *arg) {
+  usleep(200000);
+  g_rval = get(g_wfd);
+  return arg;
+}
+
+// A blocking write that would pass the maximum waits until a read makes room, then adds its value.
+static void block_write(void) {
+  pthread_t th;
+  struct timespec t0;
+  g_wfd = efd(0, 0);
+  put(g_wfd, MAXCOUNT);
+  g_rval = 0;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  if (pthread_create(&th, 0, reader, 0)) fail("pthread_create");
+  put(g_wfd, 1);
+  long ms = ms_since(&t0);
+  pthread_join(th, 0);
+  if (ms < 150) fail("the write returned after %ld ms, before the read (want about 200)", ms);
+  if (g_rval != MAXCOUNT) fail("the read that made room got %llu, want the maximum", (unsigned long long)g_rval);
+  want_get(g_wfd, 1, "the blocked write's value");
+  close(g_wfd);
+  ok();
+}
+
 static volatile sig_atomic_t g_alrm;
 static void on_alrm(int sig) { (void)sig; g_alrm++; }
 
@@ -319,6 +373,39 @@ static void block_eintr(void) {
   if (rc != -1 || e != EINTR || g_alrm != 1)
     fail("read rc=%zd errno %d %s, handler ran %d times, want -1 EINTR and 1", rc, e, strerror(e), (int)g_alrm);
   close(fd);
+  ok();
+}
+
+static pthread_t g_main;
+static void *kicker(void *arg) {
+  usleep(100000);
+  pthread_kill(g_main, SIGALRM);
+  usleep(200000);
+  put(g_wfd, 7);
+  return arg;
+}
+
+// A blocking read at zero, interrupted by a signal whose handler has SA_RESTART: the handler runs and the read goes on
+// waiting, then returns what a write gave it later.
+static void block_restart(void) {
+  struct sigaction sa = {0};
+  struct timespec t0;
+  pthread_t th;
+  sa.sa_handler = on_alrm;
+  sa.sa_flags = SA_RESTART;
+  must(!sigaction(SIGALRM, &sa, 0), "sigaction");
+  g_alrm = 0;
+  g_wfd = efd(0, 0);
+  g_main = pthread_self();
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  if (pthread_create(&th, 0, kicker, 0)) fail("pthread_create");
+  want_get(g_wfd, 7, "the restarted read");
+  long ms = ms_since(&t0);
+  pthread_join(th, 0);
+  signal(SIGALRM, SIG_DFL);
+  if (g_alrm != 1) fail("the handler ran %d times, want 1", (int)g_alrm);
+  if (ms < 250) fail("the read returned after %ld ms, before the write (want about 300)", ms);
+  close(g_wfd);
   ok();
 }
 
@@ -378,6 +465,42 @@ static void fork_case(void) {
   ok();
 }
 
+static const char *g_self;
+
+// In the program execve() started: a (EFD_CLOEXEC) is gone, b is open, not close-on-exec, and still the eventfd.
+static int exec_child(int a, int b) {
+  uint64_t v = 0;
+  if (fcntl(a, F_GETFD) != -1 || errno != EBADF) return 2;
+  if (fcntl(b, F_GETFD) != 0) return 3;
+  if (read(b, &v, 8) != 8 || v != 11) return 5;
+  v = 12;
+  if (write(b, &v, 8) != 8) return 6;
+  return 0;
+}
+
+// execve(): an EFD_CLOEXEC eventfd is closed, another one stays, with its counter, and still counts.
+static void exec_cloexec(void) {
+  int a = efd(0, EFD_CLOEXEC), b = efd(0, EFD_NONBLOCK), st;
+  char sa[16], sb[16];
+  pid_t pid;
+  put(b, 11);
+  snprintf(sa, sizeof(sa), "%d", a);
+  snprintf(sb, sizeof(sb), "%d", b);
+  must((pid = fork()) != -1, "fork");
+  if (!pid) {
+    execl(g_self, g_self, "exec-child", sa, sb, (char *)0);
+    _exit(4);
+  }
+  must(waitpid(pid, &st, 0) == pid, "waitpid");
+  if (!WIFEXITED(st) || WEXITSTATUS(st))
+    fail("the exec'd child exited %#x (2: the EFD_CLOEXEC fd is still open, 3: the other is gone or close-on-exec, "
+         "5: its read, 6: its write, 4: the exec)", st);
+  want_get(b, 12, "what the exec'd child wrote");
+  close(a);
+  close(b);
+  ok();
+}
+
 #define NTHREADS 4
 #define NWRITES 2000
 static int g_tfd;
@@ -407,6 +530,72 @@ static void threads(void) {
   ok();
 }
 
+static int g_bfd, g_bready[2];
+static volatile int g_bdone;
+static ssize_t g_brc;
+static int g_berr;
+static uint64_t g_bval;
+static void *blocked_reader(void *arg) {
+  uint64_t v = 0;
+  char c = 'r';
+  if (write(g_bready[1], &c, 1) != 1) fail("write to the ready pipe (errno %d %s)", errno, strerror(errno));
+  g_brc = read(g_bfd, &v, 8);
+  g_berr = errno;
+  g_bval = v;
+  __atomic_store_n(&g_bdone, 1, __ATOMIC_SEQ_CST);
+  return arg;
+}
+
+// A read blocked on fd while another thread closes fd and puts a pipe at its number (close then pipe, or dup2 onto
+// it), with bytes in the pipe, then writes 5 through a dup: Linux's read goes on with the eventfd it started on and
+// returns 5; it never reads the pipe. The reader says it is about to read through a pipe, and the main thread waits
+// for that (10 s at most) and then 200 ms more before it changes the number: what is left to timing is only that the
+// reader gets from its write() into the read() within those 200 ms. If it did not, the case fails (the read sees the
+// pipe, or EBADF); it never passes wrongly.
+static void reuse(int by_dup2) {
+  int fd, d, p[2];
+  char c;
+  pthread_t th;
+  struct timespec t0;
+  struct pollfd rp;
+  must(!pipe(g_bready), "pipe (ready)");
+  fd = efd(0, 0);
+  must((d = dup(fd)) != -1, "dup");
+  g_bfd = fd;
+  g_bdone = 0;
+  if (pthread_create(&th, 0, blocked_reader, 0)) fail("pthread_create");
+  rp.fd = g_bready[0];
+  rp.events = POLLIN;
+  rp.revents = 0;
+  if (poll(&rp, 1, 10000) != 1 || read(g_bready[0], &c, 1) != 1) fail("the reader did not start in 10 s");
+  usleep(200000);
+  if (by_dup2) {
+    must(!pipe(p), "pipe");
+    must(dup2(p[0], fd) == fd, "dup2 of the pipe onto the blocked fd");
+  } else {
+    must(!close(fd), "close of the blocked fd");
+    must(!pipe(p), "pipe");
+    if (p[0] != fd) must(dup2(p[0], fd) == fd, "dup2 of the pipe onto the closed fd");
+  }
+  if (p[0] != fd) close(p[0]);
+  must(write(p[1], "PIPEDATA", 8) == 8, "write to the pipe");
+  if (__atomic_load_n(&g_bdone, __ATOMIC_SEQ_CST)) fail("the read returned before the write through the dup");
+  put(d, 5);
+  clock_gettime(CLOCK_MONOTONIC, &t0);
+  while (!__atomic_load_n(&g_bdone, __ATOMIC_SEQ_CST) && ms_since(&t0) < 10000) usleep(10000);
+  if (!__atomic_load_n(&g_bdone, __ATOMIC_SEQ_CST)) fail("the blocked read did not return in 10 s");
+  pthread_join(th, 0);
+  if (g_brc != 8 || g_bval != 5)
+    fail("the blocked read: rc=%zd value %#llx (errno %d %s), want 8 and 5 (%#llx is the pipe's bytes)", g_brc,
+         (unsigned long long)g_bval, g_berr, strerror(g_berr), 0x4154414445504950ull);
+  close(fd);
+  close(d);
+  close(p[1]);
+  close(g_bready[0]);
+  close(g_bready[1]);
+  ok();
+}
+
 static void maxpoll(void) {
   int fd = efd(0, EFD_NONBLOCK);
   put(fd, MAXCOUNT);
@@ -418,11 +607,22 @@ int main(int argc, char *argv[]) {
   static const struct { const char *name; void (*fn)(void); } cases[] = {
     {"create", create}, {"counter", counter}, {"semaphore", semaphore}, {"sizes", sizes}, {"limits", limits},
     {"poll", poll_case}, {"ppoll-select", ppoll_select}, {"epoll-level", epoll_level}, {"epoll-edge", epoll_edge},
-    {"block-read", block_read}, {"block-eintr", block_eintr}, {"setfl", setfl}, {"dup", dup_case},
-    {"fork", fork_case}, {"threads", threads},
+    {"block-read", block_read}, {"semaphore-block", semaphore_block}, {"block-write", block_write},
+    {"block-eintr", block_eintr}, {"block-restart", block_restart}, {"setfl", setfl}, {"dup", dup_case},
+    {"fork", fork_case}, {"exec-cloexec", exec_cloexec}, {"threads", threads},
   };
+  g_self = argv[0];
+  if (argc == 4 && !strcmp(argv[1], "exec-child")) return exec_child(atoi(argv[2]), atoi(argv[3]));
   g_case = "maxpoll";
   if (argc > 1 && !strcmp(argv[1], "maxpoll")) return maxpoll(), 0;
+  if (argc > 1 && !strcmp(argv[1], "reuse")) {
+    g_case = "reuse-close";
+    reuse(0);
+    g_case = "reuse-dup2";
+    reuse(1);
+    printf("reuse: all ok\n");
+    return 0;
+  }
   for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); i++) {
     g_case = cases[i].name;
     cases[i].fn();

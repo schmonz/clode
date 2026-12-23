@@ -442,12 +442,12 @@ test('a plan-1 unpack dir a running session uses is refused, neither run nor mov
 // The current layout's own move-asides (incomplete: part of the dir removed; elsewhere: the marker names another loader
 // path, as when the cache is reached by another name) ask nobody whether a session runs from the dir: a session
 // survives its dir being moved aside (its open files and mappings stay), and once the run that moved it has unpacked
-// again, the session's paths name that unpack. What this test does not cover: while that unpack runs, the final path
-// does not exist (it is renamed into place, never half-built), so a session that re-opens or re-execs by path in that
-// window fails (UNVERIFIED; the same on every host since the move-asides were added). This is why plan 2e's W8 (no
-// /proc to tell plan-1 sessions by) is not a bug: the only check that needs /proc guards a layout no /proc-less host
-// ever ran. MEASURED 2026-12-22 on linux-x64 and OpenBSD 8.0 amd64, with 0001-0026 and with 0001-0028 alike: this test
-// passes (report-t2e4c-*.txt, fix round 1).
+// again, the session's paths name that unpack. The session this test pauses re-opens nothing. What this test does not
+// cover: while that unpack runs, the final path does not exist (it is renamed into place, never half-built), so a
+// session that re-opens or re-execs by path in that window fails (UNVERIFIED; the same on every host since the
+// move-asides were added). This is why plan 2e's W8 (no /proc to tell plan-1 sessions by) is not a bug: the only check
+// that needs /proc guards a layout no /proc-less host ever ran. MEASURED 2026-12-22 on linux-x64 and OpenBSD 8.0 amd64,
+// with 0001-0026 and with 0001-0028 alike: this test passes (report-t2e4c-*.txt, fix round 1).
 test('a running session\'s unpack dir set aside by another run (incomplete, or marked elsewhere) leaves it running',
   async (t) => {
   const skip = why();

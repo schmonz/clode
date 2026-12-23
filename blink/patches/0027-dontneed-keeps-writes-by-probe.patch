@@ -31,9 +31,12 @@ and dnstop cases included.
 Measured, 2026-12-22 (plan 2e Task 4c; evidence in the baude-arm64 drop, openbsd/report-t2e4c-*.txt):
 - the probe's program, natively: linux-x64 (container baude-dev) exits 1 (DONTNEED discards); OpenBSD 8.0 amd64 and
   NetBSD 11.1 amd64 exit 0; macOS 13 (x86_64), for the record, exits 8 (it keeps the write, and MADV_FREE does not
-  drop it either). NetBSD 11 arm64: UNVERIFIED (plan 2e Task 7's relay reads configure.log there).
+  drop it either). The arm64 hosts' configure answers were measured at plan 2e Task 7 (below); the probe's program
+  was not run natively there.
 - configure: "checking for madvise(MADV_DONTNEED) keeping private writes...  no" on linux-x64, "yes" on OpenBSD and
-  NetBSD amd64.
+  NetBSD amd64; at plan 2e Task 7 "yes" on NetBSD 11 arm64 and "no" on Ubuntu 24.04 arm64 (report-t2e7-nb-arm64.txt,
+  report-t2e7-ubuntu-arm64.txt; docs/baude-reliability.md "Plan 2e re-gate"), so 0018's path where NetBSD always had
+  it and Linux's own discard on Ubuntu. On both arm64 hosts the 0007 and 0018 tests pass (0 fail in the four files).
 - OpenBSD 8.0 amd64, the four Blink/baude test files with 0001-0028: 0 failures; with 0001-0026 the 0007/0018 tests
   fail as above.
 - What it compiles to: Blink built from 0001-0026 and from 0001-0028, every object's objdump -d compared
@@ -41,8 +44,9 @@ Measured, 2026-12-22 (plan 2e Task 4c; evidence in the baude-arm64 drop, openbsd
   other object machine.h reaches are identical), so nothing of this patch reaches Linux. On NetBSD 11.1 amd64
   (measured with an earlier 0005 amendment, a lock since dropped, so baude.o differed too) memorymalloc.o is
   identical, so 0018's NetBSD code compiles to what it did under `#ifdef __NetBSD__`.
-- Re-soak tier: the new host (OpenBSD amd64). On NetBSD 11 arm64 and Ubuntu arm64 neither configure's answer nor the
-  objects are measured: UNVERIFIED until plan 2e Task 7, which soaks every gate host anyway (for 0028).
+- Re-soak tier: the new host (OpenBSD amd64). On NetBSD 11 arm64 and Ubuntu arm64 configure's answer is measured
+  (above) and the objects were not compared (UNVERIFIED); plan 2e Task 7 soaked every gate host anyway (for 0028),
+  100/100 on each.
 Repro: test/blink-build.test.cjs "patch 0027" (configure's answer per host) and the "patch 0007" and "patch 0018"
 tests, which now run on OpenBSD with NetBSD's expectations (dnstop's no-fds line follows configure.log).
 
