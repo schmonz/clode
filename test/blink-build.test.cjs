@@ -1040,9 +1040,14 @@ test('patch 0029: preadv2 and pwritev2 read flags from the sixth argument and an
 // into REST under dirfd N on every host. The guest makes raw syscalls and carries Linux's answers. On a host whose
 // /proc follows fd/N (Linux) the first leg passes with or without 0030; the second runs the guest in a Blink
 // restricted root (BLINK_OVERLAYS=ROOT), where no /proc is under the root, so it fails without 0030 on every host.
-// MEASURED 2026-12-23 (US Eastern) in baude-dev (Linux 5.15.112): natively all 50 cases as wanted (overlayfs); under
-// Blink 0001-0029 the first leg all as wanted, the second 42 of 50 not (ENOENT); with 0030 both legs all as wanted, -m
-// and linear alike. NetBSD and OpenBSD: UNVERIFIED (PLACEHOLDER: the controller's arm64 run fills this in).
+// 0030 also takes /proc/thread-self/fd/ and /dev/fd/, makes a bare chdir("/proc/self/fd/N") fchdir(N), and records a
+// file opened that way by its name, so 0028's readlink answers that (fix round 1, after review).
+// MEASURED 2026-12-23 (US Eastern) in baude-dev (Linux 5.15.112): natively all 75 cases as wanted (overlayfs). Under
+// Blink, -m and linear alike: the first leg all as wanted with 0001-0029, 0030 as first committed, and 0030 now; the
+// second leg 61 of 75 not as wanted with 0001-0029 (ENOENT), 14 with 0030 as first committed (the new cases), none
+// now. NetBSD 11 arm64 (report-nb30-arm64.txt, cksum 471075450 9811), the first leg with the 50 cases of 0030 as
+// first committed: 0001-0029 31 not as wanted (rename, renameat and renameat2 "-1 30", EROFS), 0030 none. The 25 cases
+// of fix round 1 were not run off Linux: UNVERIFIED.
 test('patch 0030: paths through /proc/self/fd/N/ name the files under fd N\'s directory, /proc or no /proc', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -1057,12 +1062,19 @@ test('patch 0030: paths through /proc/self/fd/N/ name the files under fd N\'s di
     'unlinkat-removedir: 0 0', 'rmdir: 0 0', 'gone: -1 2', 'pid-open-creat: 0 0', 'pid-stat: 0 0', 'pid-rename: 0 0',
     'pid-unlink: 0 0', 'pid-gone: -1 2', 'dotdot: 0 0', 'double-slash: 0 0', 'dirfd-ignored: 0 0',
     'not-open-stat: -1 2', 'not-open-creat: -1 2', 'not-open-rename: -1 2', 'file-fd-stat: -1 20',
-    'file-fd-creat: -1 20', 'missing: -1 2', 'leading-zero: -1 2', 'cleanup: 0 0'].map((w) => `${w}\n`).join('');
+    'file-fd-creat: -1 20', 'missing: -1 2', 'leading-zero: -1 2', 'thread-self-stat: 0 0', 'devfd-stat: 0 0',
+    'devfd-rename: 0 0', 'thread-self-rename: 0 0', 'unlink-dir-mkdir: 0 0', 'unlink-dir: -1 21',
+    'unlink-dir-rmdir: 0 0', 'chdir-bare: 0 0', 'chdir-bare-landed: 0 0', 'chdir-bare-back: 0 0',
+    'chdir-bare-slash: 0 0', 'chdir-bare-slash-landed: 0 0', 'chdir-bare-slash-back: 0 0', 'chdir-bare-pid: 0 0',
+    'chdir-bare-pid-landed: 0 0', 'chdir-bare-pid-back: 0 0', 'chdir-bare-devfd: 0 0', 'chdir-bare-devfd-landed: 0 0',
+    'chdir-bare-devfd-back: 0 0', 'chdir-bare-not-open: -1 2', 'chdir-bare-file: -1 20', 'readlink-recorded: 0 0',
+    'symlink-text: 0 0', 'symlink-text-kept: 0 0', 'symlink-text-unlink: 0 0', 'cleanup: 0 0']
+    .map((w) => `${w}\n`).join('');
   const root = fs.mkdtempSync(path.join(c.tmp, 'procfddir-root-'));
   fs.copyFileSync(bin, path.join(root, 'procfddir'));
   fs.chmodSync(path.join(root, 'procfddir'), 0o755);
   for (const mode of [['-m'], []]) {
-    const dir = fs.mkdtempSync(path.join(c.tmp, 'procfddir-'));
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(c.tmp, 'procfddir-'))); // readlink-recorded wants DIR/y
     const legs = [
       [`host root, ${mode.join(' ') || 'linear'}`, [...mode, bin, dir], blinkOpts(c)],
       [`restricted root, ${mode.join(' ') || 'linear'}`, [...mode, '/procfddir', '/w'], blinkOpts(c)],

@@ -1,8 +1,10 @@
-// procfddir.c DIR — patch 0030: a guest path /proc/self/fd/N/REST (or /proc/<its pid>/fd/N/REST) names REST under the
-// directory fd N is open on, as Linux's procfs does (fd/N is a link to it), on every host. DIR is an empty directory
-// the guest may write in. Raw syscalls, so no libc decides which call the kernel (or Blink) sees. Each case prints
-// "<case>: <rc> <errno>" (an fd an open returns prints as 0, after it is closed) and the program exits 1 if any differs
-// from the value it carries, which is what Linux 5.15 answered natively (see test/blink-build.test.cjs, patch 0030).
+// procfddir.c DIR — patch 0030: a guest path /proc/self/fd/N/REST (also /proc/<its pid>/fd/, /proc/thread-self/fd/
+// and /dev/fd/) names REST under the directory fd N is open on, as Linux's procfs does (fd/N is a link to it), on every
+// host; a bare chdir("/proc/self/fd/N") is fchdir(N); a file opened that way is recorded by its name. DIR is an empty
+// directory the guest may write in, named with no symlinks in it. Raw syscalls, so no libc decides which call the
+// kernel (or Blink) sees. Each case prints "<case>: <rc> <errno>" (an fd an open returns prints as 0, after it is
+// closed) and the program exits 1 if any differs from the value it carries, which is what Linux 5.15 answered natively
+// (see test/blink-build.test.cjs, patch 0030).
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -54,7 +56,8 @@ static long opened(long fd) {
 
 int main(int argc, char *argv[]) {
   struct stat st;
-  int dfd, ffd, cwd, closed;
+  int dfd, ffd, cwd, closed, d2;
+  char other[4096], link[4096];
   long fd, n;
   const char *slash, *name;
   if (argc != 2) {
@@ -157,6 +160,60 @@ int main(int argc, char *argv[]) {
   CHECK("missing", syscall(SYS_stat, P(base, "nope"), &st), -1, ENOENT);
   snprintf(buf, sizeof(buf), "/proc/self/fd/0%d", dfd);  // Linux spells no fd with a leading zero
   CHECK("leading-zero", syscall(SYS_stat, P(buf, "y"), &st), -1, ENOENT);
+
+  // the other spellings Linux follows the same way: /proc/thread-self/fd/ and /dev/fd/ (a link to /proc/self/fd)
+  snprintf(buf, sizeof(buf), "/proc/thread-self/fd/%d", dfd);
+  CHECK("thread-self-stat", syscall(SYS_stat, P(buf, "y"), &st), 0, 0);
+  snprintf(other, sizeof(other), "/dev/fd/%d", dfd);
+  CHECK("devfd-stat", syscall(SYS_stat, P(other, "y"), &st), 0, 0);
+  CHECK("devfd-rename", syscall(SYS_rename, P(other, "y"), P(other, "y2")), 0, 0);
+  CHECK("thread-self-rename", syscall(SYS_rename, P(buf, "y2"), P(buf, "y")), 0, 0);
+
+  // unlink of a directory: EISDIR, as Linux answers (a BSD kernel says EPERM, and Blink looks again)
+  CHECK("unlink-dir-mkdir", syscall(SYS_mkdir, P(base, "ud"), 0755), 0, 0);
+  CHECK("unlink-dir", syscall(SYS_unlink, P(base, "ud")), -1, EISDIR);
+  CHECK("unlink-dir-rmdir", syscall(SYS_rmdir, P(base, "ud")), 0, 0);
+
+  // a bare chdir("/proc/self/fd/N") is fchdir(N): the same with a trailing slash, by pid, and through /dev/fd/N
+  CHECK("chdir-bare", syscall(SYS_chdir, base), 0, 0);
+  CHECK("chdir-bare-landed", syscall(SYS_newfstatat, AT_FDCWD, "y", &st, 0), 0, 0);
+  CHECK("chdir-bare-back", syscall(SYS_fchdir, cwd), 0, 0);
+  CHECK("chdir-bare-slash", syscall(SYS_chdir, P(base, "")), 0, 0);
+  CHECK("chdir-bare-slash-landed", syscall(SYS_newfstatat, AT_FDCWD, "y", &st, 0), 0, 0);
+  CHECK("chdir-bare-slash-back", syscall(SYS_fchdir, cwd), 0, 0);
+  CHECK("chdir-bare-pid", syscall(SYS_chdir, bypid), 0, 0);
+  CHECK("chdir-bare-pid-landed", syscall(SYS_newfstatat, AT_FDCWD, "y", &st, 0), 0, 0);
+  CHECK("chdir-bare-pid-back", syscall(SYS_fchdir, cwd), 0, 0);
+  CHECK("chdir-bare-devfd", syscall(SYS_chdir, other), 0, 0);
+  CHECK("chdir-bare-devfd-landed", syscall(SYS_newfstatat, AT_FDCWD, "y", &st, 0), 0, 0);
+  CHECK("chdir-bare-devfd-back", syscall(SYS_fchdir, cwd), 0, 0);
+  snprintf(buf, sizeof(buf), "/proc/self/fd/%d", closed);
+  CHECK("chdir-bare-not-open", syscall(SYS_chdir, buf), -1, ENOENT);
+  snprintf(buf, sizeof(buf), "/proc/self/fd/%d", ffd);
+  CHECK("chdir-bare-file", syscall(SYS_chdir, buf), -1, ENOTDIR);
+
+  // readlink of a file opened through /proc/self/fd/N/y, after N is closed, names DIR/y (DIR has no symlinks in it)
+  d2 = syscall(SYS_open, argv[1], O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  snprintf(buf, sizeof(buf), "/proc/self/fd/%d", d2);
+  fd = syscall(SYS_open, P(buf, "y"), O_RDONLY | O_CLOEXEC);
+  close(d2);
+  snprintf(buf, sizeof(buf), "/proc/self/fd/%ld", fd);
+  snprintf(other, sizeof(other), "%s/y", argv[1]);
+  errno = 0;
+  n = fd < 0 ? -1 : syscall(SYS_readlink, buf, link, sizeof(link) - 1);
+  if (n >= 0) link[n] = 0;
+  check("readlink-recorded", n < 0 ? -1 : strcmp(link, other) ? -2 : 0, 0, 0);
+  if (n >= 0 && strcmp(link, other)) printf("  readlink-recorded: got %s, want %s\n", link, other);
+  if (fd >= 0) close(fd);
+
+  // a symlink's target text that is a /proc/self/fd path is kept as written
+  snprintf(other, sizeof(other), "/proc/self/fd/%d/y", dfd);
+  CHECK("symlink-text", syscall(SYS_symlinkat, other, AT_FDCWD, P(base, "ls")), 0, 0);
+  errno = 0;
+  n = syscall(SYS_readlink, P(base, "ls"), link, sizeof(link) - 1);
+  if (n >= 0) link[n] = 0;
+  check("symlink-text-kept", n < 0 ? -1 : strcmp(link, other) ? -2 : 0, 0, 0);
+  CHECK("symlink-text-unlink", syscall(SYS_unlink, P(base, "ls")), 0, 0);
 
   // tidy
   CHECK("cleanup", syscall(SYS_unlinkat, dfd, "l2", 0) | syscall(SYS_unlinkat, dfd, "y", 0), 0, 0);

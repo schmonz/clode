@@ -1,5 +1,6 @@
 blink patch 0030: a guest path /proc/self/fd/N/REST names REST under the directory fd N is open on, on every host,
-as Linux's procfs does; Claude Code's Write tool no longer fails with EROFS on NetBSD
+as Linux's procfs does, and a bare chdir("/proc/self/fd/N") is fchdir(N); Claude Code's Write tool no longer fails
+with EROFS on NetBSD
 
 Bug: on Linux, /proc/self/fd/N is a link to whatever fd N is open on, and the kernel follows it in the middle of a
 path, so "/proc/self/fd/N/REST" names REST under fd N's directory. Claude Code 2.1.353 (Bun, linux-x64-musl) names
@@ -16,68 +17,129 @@ absolute path. Which guest code builds the /proc path, Bun's or musl's, is UNVER
 rather than ENOENT is not looked into (its procfs is read-only: UNVERIFIED). On OpenBSD, which has no /proc, and on
 macOS the same path would fail too (UNVERIFIED: not run).
 
-Fix: overlays.c's ProcSelfFdPath() recognises "/proc/self/fd/N/REST", and "/proc/PID/fd/N/REST" with this process's
-own pid, and the choke points every path-taking guest call goes through (OverlaysOpen, OverlaysGeneric,
-OverlaysGeneric2 for both its paths, and OverlaysChdir) then use dirfd N and the relative path REST instead, on every
-host. A guest fd is the host fd of the same number (open.c's SysOpenat() returns the host's fd and AddFd() files it under that
-number; GetDirFildes() passes a dirfd through unchanged), and the guest's pid is the host's getpid() (NewSystem() sets
-s->pid = getpid(), and a fork sets it again from the child's getpid()), so the host's own fd N and getpid() are the
-guest's. Rules:
-- N is the digits after fd/, up to a '/'; REST is what follows that slash and any more slashes, and must not be
-  empty: "/proc/self/fd/N" and "/proc/self/fd/N/" go on as before (open's handling of them, 0028's readlink of them,
-  IsTmpfilePath() for O_TMPFILE links are unaffected).
+Fix: overlays.c's ParseProcSelfFd() recognises "/proc/self/fd/N/REST", "/proc/thread-self/fd/N/REST",
+"/proc/PID/fd/N/REST" with this process's own pid, and "/dev/fd/N/REST" (on Linux /dev/fd is a link to
+/proc/self/fd). The choke points every path-taking guest call goes through in the default build (DISABLE_VFS, where
+vfs.h maps the Vfs* calls to overlays.c: OverlaysOpen, OverlaysGeneric, OverlaysGeneric2 for both its paths, and
+OverlaysChdir) then use dirfd N and the relative path REST instead, on every host. A guest fd is the host fd of the
+same number (open.c's SysOpenat() returns the host's fd and AddFd() files it under that number; GetDirFildes() passes
+a dirfd through unchanged). The pid is the one the guest's getpid() answers, taken as 0028's readlink and
+IsTmpfilePath() take it, m->system->pid (through g_machine; the host's getpid() where no guest thread is running);
+NewSystem() sets it from getpid(), and a fork again from the child's getpid(). Rules:
+- N is the digits after fd/, up to a '/' or the end; REST is what follows that slash and any more slashes.
+- With REST empty ("/proc/self/fd/N", "/proc/self/fd/N/"), open, 0028's readlink, IsTmpfilePath() for O_TMPFILE links
+  and every other call go on as before; only chdir() takes it, as fchdir(N), as Linux does (ENOTDIR if N is not a
+  directory). The review of this patch reports that quaude found Claude Code 2.1.283's Grep giving its rg the cwd
+  "/proc/self/fd/N" (node-shim rg-native.cjs, not re-read here; whether 2.1.353 does is UNVERIFIED).
 - N digits but not an open host fd (fcntl F_GETFD fails), or spelled as Linux spells no fd (a leading zero, or more
-  than 9 digits): ENOENT, what Linux answers, without touching the filesystem.
+  than 9 digits): ENOENT, what Linux answers, without touching the filesystem. A rewritten call that fails EBADF
+  (N closed by another thread after the check) answers ENOENT too.
 - Another process's pid, a component that is not all digits, "/proc/self//fd/..." and the like: unchanged.
 - ".." in REST goes to the *at() call as it is: the kernel climbs from fd N's directory either way.
 - chdir() has no *at() form: the directory is opened (O_PATH where the host has it, Linux; else O_SEARCH; else
   O_RDONLY), fchdir()ed and closed.
-On Linux the host kernel resolved these paths already, and the *at() call finds the same file, so nothing a guest
-sees changes there (measured below); the fixture's answers natively and under Blink 0001-0029 and 0001-0030 are
-byte-identical.
+- A file opened through such a path is recorded (open.c, fd->path, which 0028's readlink answers from) as fd N's
+  recorded path joined with REST, not as the /proc text, which would name another directory once N is closed and
+  reused. Where fd N has no recorded path the /proc text is recorded, as before.
+- unlink() of a directory: a BSD kernel answers EPERM, and Blink (off Linux) looks at the path to answer EISDIR as
+  Linux does; it now looks through VfsStat(), as the unlink went, not the host's fstatat() of the guest's text.
+- A symlink's target text is stored as written; only the link's own path is rewritten.
+On Linux the host kernel resolved these paths already, and the *at() call finds the same file, so with /proc mounted
+nothing a guest sees changes there (measured below: the fixture's answers natively and under Blink 0001-0029 and
+0001-0030 are byte-identical). In a Linux container or chroot without /proc, native Linux answers ENOENT and Blink
+now resolves the path.
 Divergences and limits:
-- An fd open in Blink's own process but not in the guest's table (Blink's log, its JIT's) is used as a directory
-  like any other, as Linux's /proc resolved it against Blink's fds before this patch.
+- An fd open in Blink's own process but not in the guest's table (kMinBlinkFd, 123, and up: its log, eventfd pairs,
+  kqueue) is used as a directory like any other, as Linux's /proc resolved it against Blink's fds before this patch.
 - Under a Blink restricted root (BLINK_OVERLAYS=ROOT, one overlay; baude does not use one), these paths now resolve
   as on a Linux with /proc mounted in the root, where before they were looked up as ROOT/proc/...; a ".." in REST may
   climb above ROOT, as any dirfd-relative ".." already could.
 - On a host without O_PATH or O_SEARCH, chdir() through such a path to a directory with search but not read
-  permission answers EACCES, where Linux changes directory. Whether NetBSD 11 and OpenBSD 8.0 define O_SEARCH, and
-  which branch they compile, is UNVERIFIED.
+  permission answers EACCES, where Linux changes directory. A host that defines O_SEARCH but refuses it at run time
+  has no fallback. FreeBSD 14 defines O_PATH: whether its fchdir() takes an O_PATH fd is UNVERIFIED. Which branch
+  NetBSD 11 and OpenBSD 8.0 compile is UNVERIFIED (NetBSD's chdir cases passed, for a readable directory).
+- Not recognised: /proc/self/task/TID/fd/N/, /proc/TID/fd/N/ for a thread's id, non-canonical prefixes.
 - Calls that take a guest path without going through overlays.c keep the old behavior: statfs(), execve() of a host
-  program, and the loader's open of a program's path (loader.c). The race of fd N being closed between the check and
-  the *at() call answers EBADF where Linux would answer ENOENT.
-- 0028's readlink of an fd opened through such a path answers the recorded "/proc/self/fd/N/REST" text where the host
-  cannot resolve it (Linux names the real path): UNVERIFIED whether any caller does that.
+  program, the loader's open of a program's path (loader.c), AF_UNIX bind/connect paths; and in an --enable-vfs build
+  overlays.c is not used at all, so none of this applies there.
+- Bare /proc/self/fd/N for anything but chdir (an open for writing of /proc/self/fd/1, a stat that Linux answers as
+  fstat(N)) is still the host's: out of this patch's scope.
 
 Measured, 2026-12-23 (US Eastern; linux-x64 is baude-dev, Linux 5.15.112, the fixture's directory on overlayfs):
-- test/fixtures/blink/procfddir.c (a static guest, raw syscalls, 50 cases, each printing "<case>: <rc> <errno>" and
-  carrying Linux's answer): natively all 50 as wanted (openat O_CREAT, write, open, rename, renameat, renameat2 flags
-  0, stat, newfstatat, access, faccessat, chmod, fchmodat, utimensat, symlinkat/symlink then readlink/readlinkat,
-  link, linkat, mkdir, mkdirat, chdir, unlink, unlinkat with and without AT_REMOVEDIR, rmdir, the same through
-  /proc/<pid>/fd/<dfd>/, a ".." case, a doubled slash; ENOENT for an fd not open (stat, open O_CREAT, rename's
-  target) and for a leading zero, ENOTDIR for a regular file's fd). A native probe: "/proc/self/fd/03/y" and
+- test/fixtures/blink/procfddir.c (a static guest, raw syscalls, 75 cases, each printing "<case>: <rc> <errno>" and
+  carrying Linux's answer): natively all 75 as wanted. The first 50 (as first committed): openat O_CREAT, write, open,
+  rename, renameat, renameat2 flags 0, stat, newfstatat, access, faccessat, chmod, fchmodat, utimensat,
+  symlinkat/symlink then readlink/readlinkat, link, linkat, mkdir, mkdirat, chdir, unlink, unlinkat with and without
+  AT_REMOVEDIR, rmdir, the same through /proc/<pid>/fd/<dfd>/, a ".." case, a doubled slash; ENOENT for an fd not
+  open (stat, open O_CREAT, rename's target) and for a leading zero, ENOTDIR for a regular file's fd. The 25 of fix
+  round 1 (after review): stat and rename through /proc/thread-self/fd/ and /dev/fd/; unlink of a directory EISDIR;
+  bare chdir to /proc/self/fd/N, N/, /proc/<pid>/fd/N and /dev/fd/N, each landing in DIR, ENOENT for an fd not open
+  and ENOTDIR for a file's; readlink of a file opened through /proc/self/fd/N/y after N is closed naming DIR/y; a
+  symlink whose target text is a /proc/self/fd path kept as written. A native probe: "/proc/self/fd/03/y" and
   "/proc/self/fd/00000000003/y" ENOENT, "/proc/self/fd/3/" and "/proc/self/fd/3" 0.
-- Under Blink, -m and linear alike, the guest on the host's root (Linux's /proc follows fd/N): 0001-0029 and
-  0001-0030 both all 50 as wanted, output byte-identical to native. strace -f of Blink: 0001-0029 passes
-  renameat(AT_FDCWD, "/proc/self/fd/3/x", AT_FDCWD, "/proc/self/fd/3/y"); 0001-0030 renameat(3, "x", 3, "y"), and
-  chdir becomes fchdir.
+- Under Blink, -m and linear alike, the guest on the host's root (Linux's /proc follows fd/N): 0001-0029, 0030 as
+  first committed and 0030 now all 75 as wanted, output byte-identical to native. strace -f of Blink: 0001-0029
+  passes renameat(AT_FDCWD, "/proc/self/fd/3/x", AT_FDCWD, "/proc/self/fd/3/y"); 0001-0030 renameat(3, "x", 3, "y"),
+  and chdir becomes fchdir.
 - Under Blink in a restricted root (BLINK_OVERLAYS=ROOT, the guest and its directory inside ROOT, no /proc there:
-  the no-/proc host made on Linux): 0001-0029, 42 of 50 not as wanted (40 got ENOENT, among them the two ENOTDIR
-  cases; write was not tried, its open having failed; stat-size read 0; the 8 that pass are fchdir-back and the
-  cases whose answer is ENOENT); 0001-0030 all 50, byte-identical to native.
-- NetBSD 11 arm64: PLACEHOLDER (UNVERIFIED, the controller's run): the fixture with 0001-0029 __; with 0001-0030 __;
-  Claude Code's Write tool under baude (mocknb) with 0001-0030 __.
-- test/blink-build.test.cjs, BLINK_BUILT at 0001-0029 (BLINK_BUILT_QUARTER, _HUGEJIT and _EVENTFD_EMU at 0030
-  builds): 45 tests, 43 pass, 1 fail (this one, its restricted-root leg), 1 skipped. At 0001-0030 (its quarter-JIT,
-  4 GB JIT and eventfd-emulation builds too), with test/build-blink-script.test.cjs: 67 tests, 66 pass, 0 fail, 1
+  the no-/proc host made on Linux): 0001-0029, 61 of 75 not as wanted (ENOENT); 0030 as first committed, 14 (the
+  thread-self and /dev/fd cases, the bare chdirs and their landings, chdir-bare-file ENOENT for ENOTDIR, and
+  readlink-recorded "got /proc/self/fd/6/y, want /w/y"); 0030 now, none, byte-identical to native. unlink-dir passes
+  on Linux either way (the kernel answers EISDIR, and Blink's fallback is compiled off Linux only); the EBADF race is
+  not exercised.
+- NetBSD 11 arm64 (report-nb30-arm64.txt in the baude-arm64 drop, netbsd/rn/, cksum 471075450 9811; the
+  coordinator's run, Blink built there with 0030 as first committed): the fixture's first 50 cases, guest on the
+  host's root, -m and linear alike: 0001-0029 rc 1, 31 not as wanted, the first "rename: -1 30", "renameat: -1 30",
+  "renameat2: -1 30" (EROFS) and then y-is-there, stat ENOENT and stat-size 0 (the report lists the first six);
+  0001-0030 rc 0, none. Claude Code 2.1.353 under baude with that Blink against a mock API: Write, Read, Edit and a
+  Write into a new nested directory all succeeded, rc 0 in 35 s. Fix round 1's 25 cases and its code were not run off
+  Linux: UNVERIFIED.
+- test/blink-build.test.cjs (BLINK_BUILT_QUARTER, _HUGEJIT and _EVENTFD_EMU at 0030 builds): BLINK_BUILT at
+  0001-0029, 45 tests, 43 pass, 1 fail (this one, its restricted-root leg), 1 skipped; at 0030 as first committed, the
+  same (this test, the new cases). At 0001-0030, with test/build-blink-script.test.cjs: 67 tests, 66 pass, 0 fail, 1
   skipped (patch 0022's, NetBSD and OpenBSD only).
-- What it compiles to: objcmp.sh (t2e4c's, in the baude-arm64 drop), 0001-0029 against 0001-0030, on linux-x64 (164
-  objects): overlays.o differs, nothing else. Other hosts: neither built nor run here (UNVERIFIED).
+- What it compiles to: objcmp.sh (t2e4c's, in the baude-arm64 drop), on linux-x64 (164 objects), 0001-0029 against
+  0001-0030 and 0030 as first committed against 0030 now: open.o, overlays.o and syscall.o differ; syscall.o's
+  disassembly differs only in line-number immediates (the unlink hunk, compiled off Linux only, adds two lines).
+  Other hosts: not compared (UNVERIFIED).
 Repro: test/blink-build.test.cjs "patch 0030" (test/fixtures/blink/procfddir.c), host root and restricted root,
 -m and linear.
+diff --git a/blink/open.c b/blink/open.c
+index be94e4c..8dd904e 100644
+--- a/blink/open.c
++++ b/blink/open.c
+@@ -260,6 +260,10 @@ int SysOpenat(struct Machine *m, i32 dirfildes, i64 pathaddr, i32 oflags,
+   int sysflags;
+   struct Fd *fd;
+   const char *path;
++#ifndef DISABLE_OVERLAYS
++  int pfd;
++  const char *rest, *dirpath;
++#endif
+ #ifndef O_TMPFILE
+ #ifndef DISABLE_NONPOSIX
+   if ((oflags & O_TMPFILE_LINUX) == O_TMPFILE_LINUX) {
+@@ -302,7 +306,17 @@ int SysOpenat(struct Machine *m, i32 dirfildes, i64 pathaddr, i32 oflags,
+     } else {
+       LOCK(&m->system->fds.lock);
+       unassert(fd = AddFd(&m->system->fds, fildes, sysflags));
+-      fd->path = JoinPath(GetDirFildesPath(m->system, dirfildes), path);
++#ifndef DISABLE_OVERLAYS
++      // patch 0030: a file opened as "/proc/self/fd/N/REST" is recorded
++      // under the path recorded for fd N, so 0028's readlink answers its
++      // name, not a /proc text that fd N's next owner would change. Where
++      // fd N has no recorded path, the /proc text is recorded, as before.
++      if (ParseProcSelfFd(path, &pfd, &rest) == 1 && pfd != -1 &&
++          (dirpath = GetDirFildesPath(m->system, pfd))) {
++        fd->path = JoinPath(dirpath, rest);
++      } else
++#endif
++        fd->path = JoinPath(GetDirFildesPath(m->system, dirfildes), path);
+       UNLOCK(&m->system->fds.lock);
+     }
+   } else {
 diff --git a/blink/overlays.c b/blink/overlays.c
-index 4d4cbf7..575afb2 100644
+index 4d4cbf7..3f947b2 100644
 --- a/blink/overlays.c
 +++ b/blink/overlays.c
 @@ -19,6 +19,7 @@
@@ -88,50 +150,75 @@ index 4d4cbf7..575afb2 100644
  #include <stdlib.h>
  #include <string.h>
  #include <sys/stat.h>
-@@ -153,6 +154,54 @@ static bool IsUnrecoverableErrno(void) {
+@@ -30,6 +31,7 @@
+ #include "fspath.h"
+ #include "likely.h"
+ #include "log.h"
++#include "machine.h"
+ #include "syscall.h"
+ #include "thompike.h"
+ #include "util.h"
+@@ -153,6 +155,79 @@ static bool IsUnrecoverableErrno(void) {
    return errno == EINTR || errno == EMFILE || errno == ENFILE;
  }
  
-+// patch 0030: a guest path "/proc/self/fd/N/REST", or "/proc/PID/fd/N/REST"
-+// with this process's own pid, names REST under whatever fd N is open on: on
-+// Linux fd/N is a link to it that the kernel follows. Other hosts do not (a
++// patch 0030: Linux's /proc/self/fd/N is a link to whatever fd N is open on,
++// and the kernel follows it in the middle of a path, so "/proc/self/fd/N/REST"
++// names REST under the directory fd N is open on. /proc/thread-self/fd/,
++// /proc/PID/fd/ with this process's own pid, and /dev/fd/ (a link to
++// /proc/self/fd on Linux) are the same. Other hosts do not follow them (a
 +// NetBSD procfs answered renameat(AT_FDCWD, "/proc/self/fd/11/w1.txt.tmp...")
-+// with EROFS; OpenBSD has no /proc at all). So such a path becomes REST under
-+// dirfd N here, on every host: a guest fd is the host fd of the same number
-+// (GetDirFildes() passes it through), and the pid Blink gives the guest is the
-+// host's getpid() (s->pid in NewSystem(), and again after a fork). On Linux
-+// the kernel's walk and the *at() call find the same file, ".." components in
-+// REST included: both climb from the directory fd N is open on. Answers 1
-+// with *dirfd and *path changed if `*path` is such a path; 0 if it is not
-+// (another process's pid, no REST, or an N that is not all digits), and the
-+// path goes on as before; -1 with errno ENOENT, as Linux answers, if N is
-+// digits but not an open fd, or not as Linux spells one (a leading zero, or
-+// more than 9 digits), without touching the filesystem. An N open in Blink
-+// itself but not in the guest is used as the host's kernel would on Linux.
-+static int ProcSelfFdPath(int *dirfd, const char **path) {
-+  int fd;
++// with EROFS; OpenBSD has no /proc at all), so Blink does, on every host: a
++// guest fd is the host fd of the same number (GetDirFildes() passes it
++// through). The pid is the one the guest's getpid() answers, as 0028's
++// readlink and IsTmpfilePath() take it (m->system->pid; the host's getpid()
++// where no guest thread is running). Answers 0 if `path` is none of these; 1
++// if it is one with a REST, set to what follows N's slash and any more
++// slashes; 2 if it is a bare "/proc/self/fd/N" or "/proc/self/fd/N/" (REST
++// empty). For 1 and 2, *fd is N, or -1 if N is not an open fd, or is not as
++// Linux spells one (a leading zero, or more than 9 digits): Linux answers
++// such an N with ENOENT. An N open in Blink itself but not in the guest is
++// taken as the host's kernel took it on Linux before.
++int ParseProcSelfFd(const char *path, int *fd, const char **rest) {
 +  size_t n;
 +  char pid[32];
-+  const char *p, *rest;
-+  if (!StartsWith(*path, "/proc/"))
++  const char *p;
++  if (StartsWith(path, "/dev/fd/")) {
++    p = path + strlen("/dev/fd/");
++  } else if (!StartsWith(path, "/proc/")) {
 +    return 0;
-+  p = *path + strlen("/proc/");
-+  if (StartsWith(p, "self/fd/")) {
++  } else if (StartsWith((p = path + strlen("/proc/")), "self/fd/")) {
 +    p += strlen("self/fd/");
++  } else if (StartsWith(p, "thread-self/fd/")) {
++    p += strlen("thread-self/fd/");
 +  } else {
-+    snprintf(pid, sizeof(pid), "%d/fd/", (int)getpid());
++    snprintf(pid, sizeof(pid), "%d/fd/",
++             g_machine ? g_machine->system->pid : (int)getpid());
 +    if (!StartsWith(p, pid))
 +      return 0;
 +    p += strlen(pid);
 +  }
-+  if (!(n = strspn(p, "0123456789")) || p[n] != '/')
++  if (!(n = strspn(p, "0123456789")) || (p[n] && p[n] != '/'))
 +    return 0;
-+  for (rest = p + n; *rest == '/'; ++rest) {
++  for (*rest = p + n; **rest == '/'; ++*rest) {
 +  }
-+  if (!*rest)
-+    return 0;  // "/proc/self/fd/N/": open, readlink and the rest as before
-+  if (n > 9 || (n > 1 && p[0] == '0') ||
-+      fcntl((fd = atoi(p)), F_GETFD) == -1) {
++  if (n > 9 || (n > 1 && p[0] == '0') || fcntl((*fd = atoi(p)), F_GETFD) == -1)
++    *fd = -1;
++  return **rest ? 1 : 2;
++}
++
++// patch 0030: for the hooks below. Answers 1 with *dirfd and *path changed if
++// `*path` names a REST under an open fd N (see ParseProcSelfFd()); 0 if it is
++// not such a path, or is a bare one ("/proc/self/fd/N" and "/proc/self/fd/N/"
++// go on as before: open, 0028's readlink and IsTmpfilePath() have their own
++// handling of them); -1 with errno ENOENT, as Linux answers, if N is not an
++// open fd, without touching the filesystem.
++static int ProcSelfFdPath(int *dirfd, const char **path) {
++  int fd;
++  const char *rest;
++  if (ParseProcSelfFd(*path, &fd, &rest) != 1)
++    return 0;
++  if (fd == -1) {
 +    errno = ENOENT;
 +    return -1;
 +  }
@@ -140,19 +227,37 @@ index 4d4cbf7..575afb2 100644
 +  return 1;
 +}
 +
++// patch 0030: fd N could be closed by another thread between the check and
++// the call, which then answers EBADF; Linux answers ENOENT for an fd/N that
++// is not open, so a rewritten call does too.
++static void ProcSelfFdErrno(int rewritten) {
++  if (rewritten == 1 && errno == EBADF)
++    errno = ENOENT;
++}
++
  char *OverlaysGetcwd(char *output, size_t size) {
    size_t n, m;
    char *cwd, buf[PATH_MAX];
-@@ -230,11 +279,32 @@ static int Chdir(const char *path) {
+@@ -230,11 +305,44 @@ static int Chdir(const char *path) {
  
  int OverlaysChdir(const char *path) {
    size_t n, m;
 +  int dirfd, fd, rc;
++  const char *rest;
    char buf[PATH_MAX];
    if (!path)
      return efault();
    if (!path[0])
      return enoent();
++  // patch 0030: chdir("/proc/self/fd/N") is fchdir(N) on Linux (ENOTDIR if N
++  // is not a directory); no other call takes a bare one here.
++  if (ParseProcSelfFd(path, &fd, &rest) == 2) {
++    if (fd == -1)
++      return enoent();
++    rc = fchdir(fd);
++    ProcSelfFdErrno(1);
++    return rc;
++  }
 +  switch (ProcSelfFdPath(&dirfd, &path)) {
 +    case -1:
 +      return -1;
@@ -167,8 +272,10 @@ index 4d4cbf7..575afb2 100644
 +#else
 +      fd = openat(dirfd, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 +#endif
-+      if (fd == -1)
++      if (fd == -1) {
++        ProcSelfFdErrno(1);
 +        return -1;
++      }
 +      rc = fchdir(fd);
 +      unassert(!close(fd));
 +      return rc;
@@ -176,32 +283,86 @@ index 4d4cbf7..575afb2 100644
    if (IsRestrictedRoot(g_overlays) && path[0] == '/') {
      if (!path[1]) {
        return Chdir(g_overlays[0]);
-@@ -262,6 +332,8 @@ int OverlaysOpen(int dirfd, const char *path, int flags, int mode) {
+@@ -262,6 +370,13 @@ int OverlaysOpen(int dirfd, const char *path, int flags, int mode) {
      return efault();
    if (!*path)
      return enoent();
-+  if (ProcSelfFdPath(&dirfd, &path) == -1)
++  if ((fd = ProcSelfFdPath(&dirfd, &path)) == -1)
 +    return -1;  // patch 0030; for 1, path is now relative to dirfd
++  if (fd == 1) {
++    if ((fd = openat(dirfd, path, flags, mode)) == -1)
++      ProcSelfFdErrno(1);
++    return fd;
++  }
    if (path[0] != '/' && path[0]) {
      return openat(dirfd, path, flags, mode);
    }
-@@ -318,6 +390,8 @@ static ssize_t OverlaysGeneric(int dirfd, const char *path, void *args,
+@@ -318,6 +433,13 @@ static ssize_t OverlaysGeneric(int dirfd, const char *path, void *args,
      return efault();
    if (!*path)
      return enoent();
-+  if (ProcSelfFdPath(&dirfd, &path) == -1)
++  if ((rc = ProcSelfFdPath(&dirfd, &path)) == -1)
 +    return -1;  // patch 0030; for 1, path is now relative to dirfd
++  if (rc == 1) {
++    if ((rc = fgenericat(dirfd, path, args)) == -1)
++      ProcSelfFdErrno(1);
++    return rc;
++  }
    if (path[0] != '/' && path[0]) {
      return fgenericat(dirfd, path, args);
    }
-@@ -544,6 +618,10 @@ static ssize_t OverlaysGeneric2(int srcdirfd, const char *srcpath, int dstdirfd,
+@@ -537,6 +659,7 @@ static ssize_t OverlaysGeneric2(int srcdirfd, const char *srcpath, int dstdirfd,
+                                                    const char *, void *)) {
+   ssize_t rc;
+   int err = -1;
++  int rewritten;
+   ssize_t i, j;
+   const char *sp, *dp;
+   int srccloseme, dstcloseme;
+@@ -544,6 +667,11 @@ static ssize_t OverlaysGeneric2(int srcdirfd, const char *srcpath, int dstdirfd,
      return efault();
    if (!*srcpath || !*dstpath)
      return enoent();
 +  // patch 0030; for 1, the path is now relative to its dirfd
-+  if (ProcSelfFdPath(&srcdirfd, &srcpath) == -1 ||
-+      ProcSelfFdPath(&dstdirfd, &dstpath) == -1)
++  if ((rewritten = ProcSelfFdPath(&srcdirfd, &srcpath)) == -1 ||
++      (i = ProcSelfFdPath(&dstdirfd, &dstpath)) == -1)
 +    return -1;
++  rewritten |= i;
    for (j = 0; j >= 0 && g_overlays[j]; ++j) {
      if (srcpath[0] != '/' && srcpath[0]) {
        j = -2;
+@@ -613,6 +741,7 @@ static ssize_t OverlaysGeneric2(int srcdirfd, const char *srcpath, int dstdirfd,
+   }
+   unassert(err != -1);
+   errno = err;
++  ProcSelfFdErrno(rewritten);
+   return -1;
+ }
+ 
+diff --git a/blink/overlays.h b/blink/overlays.h
+index bf477f0..677d2f6 100644
+--- a/blink/overlays.h
++++ b/blink/overlays.h
+@@ -9,6 +9,7 @@
+ #define DEFAULT_OVERLAYS ":o"
+ 
+ int OverlaysChdir(const char *);
++int ParseProcSelfFd(const char *, int *, const char **);
+ int SetOverlays(const char *, bool);
+ char *OverlaysGetcwd(char *, size_t);
+ char *OverlaysRealpath(const char *, char[PATH_MAX]);
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 44e860d..2c23995 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -4275,7 +4275,9 @@ static int SysUnlinkat(struct Machine *m, i32 dirfd, i64 pathaddr, i32 flags) {
+   // it always raises EISDIR, which is so much less ambiguous
+   if (rc == -1 && !flags && errno == EPERM) {
+     struct stat st;
+-    if (!fstatat(dirfd, path, &st, 0) && S_ISDIR(st.st_mode)) {
++    // patch 0030: through the overlays, as the unlink went (a
++    // /proc/self/fd/N/ path, a restricted root)
++    if (!VfsStat(dirfd, path, &st, 0) && S_ISDIR(st.st_mode)) {
+       errno = EISDIR;
+     } else {
+       errno = EPERM;
