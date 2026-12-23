@@ -1,0 +1,269 @@
+blink patch 0029: preadv2 and pwritev2 take their flags from the sixth argument, and answer flags they cannot honor
+with EOPNOTSUPP, as Linux does
+
+Bug: the x86-64 Linux ABI of preadv2 and pwritev2 is (fd, iov, iovcnt, pos_l, pos_h, flags): six arguments, the
+offset split in halves (a 64-bit kernel takes the offset from pos_l alone and ignores pos_h). Blink registered both
+with five arguments and read the flags from the fifth, pos_h. Claude Code's call at the current position had pos_h -1:
+blink.log said "preadv2 flags not supported yet: 0xffffffff", which is pos_h = -1 >> 32 for offset -1, and Blink
+refused it with EINVAL. Which code in the caller (Bun's binary) splits the offset that way is UNVERIFIED. At an
+explicit offset below 4 GiB, pos_h is 0, so real flags there were silently dropped and the call went ahead. And any
+flags Blink did see got EINVAL, where Linux answers flags it cannot honor for a file with EOPNOTSUPP. Natively, Claude
+Code calls preadv2(fd, iov, 1, -1, RWF_NOWAIT) once on its terminal, Linux answers EOPNOTSUPP, and typing works; under
+Blink it got EINVAL and the REPL exited at the first key typed at its prompt, while `claude -p`, which never reads a
+terminal, was unaffected. That Bun falls back to plain reads on EOPNOTSUPP and treats EINVAL as a read error that
+drops the terminal's input is inferred from those two observations, not read in Bun: UNVERIFIED.
+
+Fix: both syscalls are registered with six arguments through SysPreadv2Abi()/SysPwritev2Abi(), which pass pos_l as
+the offset and drop pos_h, as a 64-bit kernel does. The flags are looked at as Linux 5.15 answers them (measured
+below), after the fd, the iovec and the offset: a bad fd with flags answers EBADF, an offset below -1 EINVAL, and an
+offset on a file that cannot seek (a pipe) ESPIPE, before any flag (the host's lseek(fd, 0, SEEK_CUR) decides
+that; a BSD host may let a tty seek, so there a tty at an explicit offset would get the flag's answer instead of
+ESPIPE: UNVERIFIED, and no caller seen passes a tty an offset). Then:
+- preadv2: RWF_HIPRI, RWF_DSYNC and RWF_SYNC are no-ops; RWF_NOWAIT goes ahead on a regular file as a plain read
+  (which may block) and answers EOPNOTSUPP on anything else.
+- pwritev2: RWF_HIPRI is a no-op; RWF_DSYNC and RWF_SYNC go ahead and then fdatasync or fsync a regular file or block
+  device (nothing for a pipe); RWF_NOWAIT answers EOPNOTSUPP, as Linux 5.15 does for a regular file on ext4, overlayfs
+  and tmpfs and for a pipe.
+- Any other flag answers EOPNOTSUPP, with the log line kept: that includes RWF_APPEND, which Linux 5.15 honors, so a
+  caller relying on it gets EOPNOTSUPP.
+The strace signatures gain the pos_h column.
+Divergence kept: RWF_NOWAIT on a regular-file read. Linux 5.15 reads one on ext4 but answers EOPNOTSUPP on overlayfs
+and tmpfs (measured below); Blink reads it on any filesystem, so a caller that would fall back gets the data instead.
+Against 0028, for calls with flags at an explicit offset below 4 GiB (pos_h 0), which 0028 ran with the flags dropped:
+reads with RWF_HIPRI, RWF_DSYNC or RWF_SYNC, and with RWF_NOWAIT on a regular file, and writes with RWF_HIPRI,
+RWF_DSYNC or RWF_SYNC still go ahead (a write's DSYNC and SYNC now sync); RWF_NOWAIT on a non-regular read, RWF_NOWAIT
+on any write, RWF_APPEND and unknown bits now answer EOPNOTSUPP. An offset on a pipe answered ESPIPE with 0028 and
+still does.
+
+Measured, 2026-12-22 (US Eastern evening; linux-x64 is baude-dev, Linux 5.15.112). Claude Code 2.1.353, a seeded HOME
+with a made-up API key, driven through a pty by ptytime.c (baude-arm64 drop, netbsd/tint/); the coordinator's runs:
+- native claude, host strace: preadv2(7, [...], 1, -1, RWF_NOWAIT) = -1 EOPNOTSUPP on the reopened /dev/pts/0, once;
+  typing then echoes.
+- baude with Blink 0001-0028: blink.log "preadv2 flags not supported yet: 0xffffffff"; the key is never read; the REPL
+  unmounts and exits. NetBSD 11 arm64: 3/3 (report-tint-nb-arm64.txt in the drop, netbsd/: "EOF from the command" at
+  34.1-34.4 s, rc 1); linux-x64 and NetBSD 11.1 amd64: every run tried (counts not recorded here).
+- baude with the first revision of this patch (every nonzero flag EOPNOTSUPP, looked at before the fd): typed text
+  echoes, /help opens and Esc returns to the prompt. linux-x64: 2/2. NetBSD 11.1 amd64 VM: 3/3 (tint report). NetBSD 11
+  arm64: 3/3 (report-tint-nb-arm64.txt), prompt at 13.5-14.4 s, keystroke echo 1.4-2.0 s after it was sent, /help
+  screen 1.2-1.4 s after Enter, Esc back 1.1-1.6 s. This revision was not run interactively: UNVERIFIED (for Claude
+  Code's call, RWF_NOWAIT on a tty at offset -1, every revision answers EOPNOTSUPP).
+Measured by the fixture and tests, this revision (the third: the second took RWF_DSYNC and RWF_SYNC on a read and
+RWF_NOWAIT on a write the other way round, and looked at flags before an offset's ESPIPE):
+- preadv2.c (a static guest, raw syscalls; 15 cases): natively, all ok on ext4 (a docker volume on the VM's
+  /dev/sda1); on overlayfs all but file-nowait ("got -1 ... (errno 95 Operation not supported)"). Under Blink, -m and
+  linear alike: 0001-0028, 8 fail (pipe-pos_h-minus-1, pipe-hipri, pwritev2-pipe, file-offset-pos_h-1 and bad-fd get
+  EINVAL; pipe-nowait EINVAL for EOPNOTSUPP; unknown-flag reads 5 bytes, the flags it read being pos_h, 0;
+  file-write-nowait writes 3). The first revision of 0029, 7 fail with EOPNOTSUPP (pipe-hipri, pipe-offset-espipe,
+  file-nowait, file-read-dsync, file-read-sync, file-dsync, bad-fd). The second, 4 (pipe-offset-espipe,
+  file-read-dsync and file-read-sync EOPNOTSUPP; file-write-nowait writes 3). This revision: all ok, and strace of
+  the Blink process shows fdatasync(3) = 0 after the RWF_DSYNC write.
+- Two raw probes natively (ext4, overlayfs, tmpfs) and under this revision: preadv2 with RWF_DSYNC or RWF_SYNC at
+  offset 4 reads "456"; pwritev2 with RWF_NOWAIT to a regular file EOPNOTSUPP on all three, at offset 4 and -1;
+  preadv2 of a pipe at offset 4 ESPIPE with flags 0, an unknown bit or RWF_NOWAIT, at offset -2 with an unknown bit
+  EINVAL; pwritev2 of a pipe at offset 4 with an unknown bit ESPIPE; RWF_HIPRI reads a file, a pipe and /dev/null;
+  RWF_DSYNC and RWF_SYNC write a file and a pipe (Blink: fdatasync and fsync for the file, nothing for the pipe);
+  RWF_NOWAIT on a pipe EOPNOTSUPP for read and write; fd 1000 with flags EBADF; iovcnt 0 with an unknown flag 0. On
+  overlayfs Blink's output equals the native one except two lines: RWF_APPEND writes natively and is EOPNOTSUPP under
+  Blink, and RWF_NOWAIT reading a regular file is EOPNOTSUPP natively there (data on ext4, also /etc/hosts, a bind
+  mount from /dev/sda1) and data under Blink.
+- test/blink-build.test.cjs, BLINK_BUILT at 0001-0028: 44 tests, 1 fail (this one), 5 skipped; at the first and
+  second revisions this test fails (the cases above). At this revision (and its quarter-JIT, 4 GB JIT and
+  eventfd-emulation builds), with test/build-blink-script.test.cjs: 66 tests, 65 pass, 0 fail, 1 skipped
+  (patch 0022's, BSD only).
+  Other hosts with this revision: UNVERIFIED (neither built nor run there).
+- What it compiles to: objcmp.sh (t2e4c's, in the baude-arm64 drop), 0001-0028 against 0001-0029, on linux-x64 (164
+  objects): syscall.o differs, nothing else (strace.h is also included by strace.c, whose object does not change).
+Repro: test/blink-build.test.cjs "patch 0029" (test/fixtures/blink/preadv2.c), -m and linear.
+diff --git a/blink/strace.h b/blink/strace.h
+index bef0edd..08138f5 100644
+--- a/blink/strace.h
++++ b/blink/strace.h
+@@ -169,12 +169,12 @@
+ #define STRACE_READV        BLOCKY  SSIZE_ FD         O_IOVEC    BUFSZ     UN        UN       UN
+ #define STRACE_PREAD        BLOCKY  SSIZE_ FD         O_BUF      BUFSZ     OFF       UN       UN
+ #define STRACE_PREADV       BLOCKY  SSIZE_ FD         O_IOVEC    BUFSZ     OFF       UN       UN
+-#define STRACE_PREADV2      BLOCKY  SSIZE_ FD         O_IOVEC    BUFSZ     OFF       I32      UN
++#define STRACE_PREADV2      BLOCKY  SSIZE_ FD         O_IOVEC    BUFSZ     OFF       HEX      I32
+ #define STRACE_WRITE        CANCPT  SSIZE_ FD         I_BUF      BUFSZ     UN        UN       UN
+ #define STRACE_WRITEV       CANCPT  SSIZE_ FD         I_IOVEC    BUFSZ     UN        UN       UN
+ #define STRACE_PWRITE       CANCPT  SSIZE_ FD         I_BUF      BUFSZ     OFF       UN       UN
+ #define STRACE_PWRITEV      CANCPT  SSIZE_ FD         I_IOVEC    BUFSZ     OFF       UN       UN
+-#define STRACE_PWRITEV2     CANCPT  SSIZE_ FD         I_IOVEC    BUFSZ     OFF       I32      UN
++#define STRACE_PWRITEV2     CANCPT  SSIZE_ FD         I_IOVEC    BUFSZ     OFF       HEX      I32
+ #define STRACE_OPEN         CANCPT  I32    PATH       OFLAGS     MODE      UN        UN       UN
+ #define STRACE_OPENAT       CANCPT  I32    DIRFD      STR        OFLAGS    MODE      UN       UN
+ #define STRACE_CREAT        CANCPT  I32    PATH       MODE       UN        UN        UN       UN
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 112b707..44e860d 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -2986,6 +2986,62 @@ static i64 SysPwrite(struct Machine *m, i32 fildes, i64 addr, u64 size,
+   return rc;
+ }
+ 
++// The RWF_* flags of preadv2 and pwritev2 (Linux's include/uapi/linux/fs.h).
++#define RWF_HIPRI_LINUX  0x01
++#define RWF_DSYNC_LINUX  0x02
++#define RWF_SYNC_LINUX   0x04
++#define RWF_NOWAIT_LINUX 0x08
++
++static int SysFsync(struct Machine *, i32);
++static int SysFdatasync(struct Machine *, i32);
++
++// Answers whether preadv2 or pwritev2 may go ahead with `flags`, of which the
++// call honors `honored`. Linux answers flags it cannot honor for a file with
++// EOPNOTSUPP, and callers written for Linux fall back to a plain read or write
++// on that answer. An offset on a file that cannot seek (a pipe) answers ESPIPE
++// before the flags are looked at, as on Linux. RWF_HIPRI only asks to poll for
++// completion, and a read ignores RWF_DSYNC and RWF_SYNC, as Linux 5.15 does: so
++// those are no-ops here. RWF_NOWAIT on a read goes ahead on a regular file, as
++// a plain read (one that may block, which Linux's would not), as Linux 5.15
++// does on ext4 (it answers EOPNOTSUPP on overlayfs and tmpfs), and answers
++// EOPNOTSUPP on anything else, as Linux 5.15 does for a tty, a pipe and
++// /dev/null. Any other flag answers EOPNOTSUPP: RWF_NOWAIT on a write, as Linux
++// 5.15 does for a regular file on ext4, overlayfs and tmpfs and for a pipe, and
++// RWF_APPEND, which Linux 5.15 honors.
++static int CheckRwf(int fildes, i64 offset, i32 flags, i32 honored,
++                    const char *what) {
++  struct stat st;
++  if (!flags)
++    return 0;
++  if (offset != -1 && VfsSeek(fildes, 0, SEEK_CUR) == -1)
++    return -1;
++  if (flags & ~honored) {
++    LOGF("%s flags not supported yet: %#" PRIx32, what, flags);
++    return eopnotsupp();
++  }
++  if ((flags & RWF_NOWAIT_LINUX) &&
++      (VfsFstat(fildes, &st) || !S_ISREG(st.st_mode))) {
++    return eopnotsupp();
++  }
++  return 0;
++}
++
++// After a pwritev2 with RWF_DSYNC or RWF_SYNC wrote, syncs as O_DSYNC or O_SYNC
++// would have for that one write: a regular file or block device only (Linux
++// takes these flags on a pipe and writes, with nothing to sync).
++static i64 SyncRwf(struct Machine *m, int fildes, i32 flags, i64 rc) {
++  struct stat st;
++  if (rc == -1 || !(flags & (RWF_DSYNC_LINUX | RWF_SYNC_LINUX)))
++    return rc;
++  if (VfsFstat(fildes, &st) || !(S_ISREG(st.st_mode) || S_ISBLK(st.st_mode)))
++    return rc;
++  if (((flags & RWF_SYNC_LINUX) ? SysFsync(m, fildes)
++                                : SysFdatasync(m, fildes)) == -1) {
++    return -1;
++  }
++  return rc;
++}
++
+ static i64 SysPreadv2(struct Machine *m, i32 fildes, i64 iovaddr, u32 iovlen,
+                       i64 offset, i32 flags) {
+   i64 rc;
+@@ -2994,10 +3050,6 @@ static i64 SysPreadv2(struct Machine *m, i32 fildes, i64 iovaddr, u32 iovlen,
+   bool norestart;
+   struct Iovs iv;
+   ssize_t (*readv_impl)(int, const struct iovec *, int);
+-  if (flags) {
+-    LOGF("%s flags not supported yet: %#" PRIx32, "preadv2", flags);
+-    return einval();
+-  }
+   if (iovlen > IOV_MAX_LINUX)
+     return einval();
+   LOCK(&m->system->fds.lock);
+@@ -3020,12 +3072,18 @@ static i64 SysPreadv2(struct Machine *m, i32 fildes, i64 iovaddr, u32 iovlen,
+     InitIovs(&iv);
+     if ((rc = AppendIovsGuest(m, &iv, iovaddr, iovlen, PROT_WRITE)) != -1) {
+       if (iv.i) {
+-        if (offset == -1) {
+-          INTERRUPTIBLE(!norestart, rc = readv_impl(fildes, iv.p, iv.i));
+-        } else if (offset < 0) {
++        // the offset, then the flags, after the fd and the iovec, as Linux
++        if (offset < -1) {
+           return einval();
+         } else if (offset > NUMERIC_MAX(off_t)) {
+           return eoverflow();
++        } else if (CheckRwf(fildes, offset, flags,
++                            RWF_HIPRI_LINUX | RWF_DSYNC_LINUX |
++                                RWF_SYNC_LINUX | RWF_NOWAIT_LINUX,
++                            "preadv2") == -1) {
++          rc = -1;
++        } else if (offset == -1) {
++          INTERRUPTIBLE(!norestart, rc = readv_impl(fildes, iv.p, iv.i));
+         } else {
+           RESTARTABLE(rc = VfsPreadv(fildes, iv.p, iv.i, offset));
+         }
+@@ -3048,10 +3106,6 @@ static i64 SysPwritev2(struct Machine *m, i32 fildes, i64 iovaddr, u32 iovlen,
+   bool norestart;
+   struct Iovs iv;
+   ssize_t (*writev_impl)(int, const struct iovec *, int);
+-  if (flags) {
+-    LOGF("%s flags not supported yet: %#" PRIx32, "pwritev2", flags);
+-    return einval();
+-  }
+   if (iovlen > IOV_MAX_LINUX)
+     return einval();
+   LOCK(&m->system->fds.lock);
+@@ -3074,16 +3128,22 @@ static i64 SysPwritev2(struct Machine *m, i32 fildes, i64 iovaddr, u32 iovlen,
+     InitIovs(&iv);
+     if ((rc = AppendIovsGuest(m, &iv, iovaddr, iovlen, PROT_READ)) != -1) {
+       if (iv.i) {
+-        if (offset == -1) {
+-          INTERRUPTIBLE(!norestart, rc = writev_impl(fildes, iv.p, iv.i));
+-          rc = HandleSigpipe(m, rc, 0);
+-        } else if (offset < 0) {
++        // the offset, then the flags, after the fd and the iovec, as Linux
++        if (offset < -1) {
+           return einval();
+         } else if (offset > NUMERIC_MAX(off_t)) {
+           return eoverflow();
++        } else if (CheckRwf(fildes, offset, flags,
++                            RWF_HIPRI_LINUX | RWF_DSYNC_LINUX | RWF_SYNC_LINUX,
++                            "pwritev2") == -1) {
++          rc = -1;
++        } else if (offset == -1) {
++          INTERRUPTIBLE(!norestart, rc = writev_impl(fildes, iv.p, iv.i));
++          rc = HandleSigpipe(m, rc, 0);
+         } else {
+           RESTARTABLE(rc = VfsPwritev(fildes, iv.p, iv.i, offset));
+         }
++        rc = SyncRwf(m, fildes, flags, rc);
+       } else {
+         rc = 0;
+       }
+@@ -3095,6 +3155,24 @@ static i64 SysPwritev2(struct Machine *m, i32 fildes, i64 iovaddr, u32 iovlen,
+   return rc;
+ }
+ 
++// The x86-64 Linux ABI of preadv2 and pwritev2 is (fd, iov, iovcnt, pos_l,
++// pos_h, flags): six arguments, the offset split in two halves as for the
++// 32-bit ABIs, though a 64-bit kernel takes the whole offset from pos_l and
++// ignores pos_h. Read as flags, pos_h refused calls at the current position
++// (Blink logged flags 0xffffffff, which is pos_h = -1 >> 32 for offset -1) and
++// dropped real flags at an offset below 4 GiB (pos_h 0).
++static i64 SysPreadv2Abi(struct Machine *m, i32 fildes, i64 iovaddr,
++                         u32 iovlen, i64 pos_l, i64 pos_h, i32 flags) {
++  (void)pos_h;
++  return SysPreadv2(m, fildes, iovaddr, iovlen, pos_l, flags);
++}
++
++static i64 SysPwritev2Abi(struct Machine *m, i32 fildes, i64 iovaddr,
++                          u32 iovlen, i64 pos_l, i64 pos_h, i32 flags) {
++  (void)pos_h;
++  return SysPwritev2(m, fildes, iovaddr, iovlen, pos_l, flags);
++}
++
+ static i64 SysReadv(struct Machine *m, i32 fildes, i64 iovaddr, u32 iovlen) {
+   return SysPreadv2(m, fildes, iovaddr, iovlen, -1, 0);
+ }
+@@ -6923,8 +7001,8 @@ void OpSyscall(P) {
+     SYSCALL(5, 0x10F, "ppoll", SysPpoll, STRACE_5);
+     SYSCALL(5, 0x13C, "renameat2", SysRenameat2, STRACE_RENAMEAT2);
+     SYSCALL(3, 0x13E, "getrandom", SysGetrandom, STRACE_GETRANDOM);
+-    SYSCALL(5, 0x147, "preadv2", SysPreadv2, STRACE_PREADV2);
+-    SYSCALL(5, 0x148, "pwritev2", SysPwritev2, STRACE_PWRITEV2);
++    SYSCALL(6, 0x147, "preadv2", SysPreadv2Abi, STRACE_PREADV2);
++    SYSCALL(6, 0x148, "pwritev2", SysPwritev2Abi, STRACE_PWRITEV2);
+     SYSCALL(3, 0x1B4, "close_range", SysCloseRange, STRACE_3);
+ #if defined(HAVE_EVENTFD) || defined(HAVE_EVENTFD_EMU)
+     SYSCALL(2, 0x122, "eventfd2", SysEventfd2, STRACE_2);

@@ -14,10 +14,11 @@
 // note) to the host and still emulate Linux and Cosmopolitan ones (patch 0022), give the guest eventfd2 with Linux's
 // semantics on a host without eventfd() (patch 0024), put the JIT's memory where its code reaches Blink's and say so
 // when it cannot (patch 0025), link Blink's code readable for the JIT to copy (patch 0026), answer readlink of its own
-// /proc/self/fd/N without a host /proc (patch 0028), and its build log must show what patch 0001 lets through. The
-// tests of a quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter); the test of a 4 GB
-// JIT builds a third, or takes BLINK_BUILT_HUGEJIT; the test of the eventfd emulation forced on (patch 0024) builds a
-// fourth, or takes BLINK_BUILT_EVENTFD_EMU.
+// /proc/self/fd/N without a host /proc (patch 0028), take preadv2's and pwritev2's flags from their sixth argument and
+// answer flags it cannot honor with EOPNOTSUPP (patch 0029), and its build log must show what patch 0001 lets through.
+// The tests of a quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter); the test of a
+// 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT; the test of the eventfd emulation forced on (patch 0024)
+// builds a fourth, or takes BLINK_BUILT_EVENTFD_EMU.
 // Runs on Linux x64 and arm64, NetBSD x64 and arm64 and OpenBSD x64 hosts alike (Blink is built for the host; the
 // x86-64 guests are built with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It
 // fetches the pinned Blink commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless
@@ -999,6 +1000,32 @@ test('patch 0028: readlink of the guest\'s own /proc/self/fd/N names the file it
   const want = ['dir', 'dir-by-pid', 'file', 'openat', 'through-symlink', 'short', 'not-open']
     .map((w) => `${w}: ok\n`).join('');
   for (const args of [['-m', bin, dir, link], [bin, dir, link]]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+// Patch 0029: preadv2 and pwritev2 are (fd, iov, iovcnt, pos_l, pos_h, flags) on x86-64 Linux; Blink took the flags
+// from pos_h, so a call at the current position with pos_h -1 was refused with EINVAL (blink.log: flags 0xffffffff)
+// and real flags at an offset below 4 GiB were dropped; flags it saw it refused with EINVAL where Linux answers
+// EOPNOTSUPP. Claude Code's preadv2(tty, iov, 1, -1, RWF_NOWAIT) got EINVAL, and the REPL exited at the first key typed
+// at its prompt (that Bun drops the input on EINVAL and falls back on EOPNOTSUPP is inferred: UNVERIFIED). The guest
+// makes raw syscalls. MEASURED 2026-12-22 (US Eastern) in baude-dev (Linux 5.15): natively all 15 cases ok on ext4,
+// all but file-nowait on overlayfs (EOPNOTSUPP: Linux's answer there depends on the filesystem; Blink reads a regular
+// file on any). Under Blink, -m and linear alike: 0001-0028, 8 fail (EINVAL, unknown-flag reading 5 bytes,
+// file-write-nowait writing); 0029's first revision 7 and its second 4 (the patch header lists them); with 0029 all ok.
+test('patch 0029: preadv2 and pwritev2 read flags from the sixth argument and answer them as Linux does', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'preadv2');
+  if (!bin) return;
+  const file = path.join(fs.mkdtempSync(path.join(c.tmp, 'preadv2-')), 'f');
+  const want = ['pipe-pos_h-minus-1', 'pipe-pos_h-0', 'pipe-hipri', 'unknown-flag', 'pipe-nowait', 'pipe-offset-espipe',
+    'pwritev2-pipe', 'file-offset', 'file-offset-pos_h-1', 'file-nowait', 'file-read-dsync', 'file-read-sync',
+    'file-write-nowait', 'file-dsync', 'bad-fd'].map((w) => `${w}: ok\n`).join('');
+  for (const args of [['-m', bin, file], [bin, file]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);

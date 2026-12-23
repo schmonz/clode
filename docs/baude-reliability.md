@@ -18,6 +18,10 @@ hosts (see "Plan 2c re-gate"). Plan 2d's re-gate with 0001-0023 gave 100/100 on 
 among them for the first time (see "Plan 2d re-gate"). Plan 2e's re-gate with 0001-0028 gave 100/100 on all five hosts, OpenBSD 8.0
 amd64 among them for the first time (see "Plan 2e re-gate").
 
+Every gate above ran `claude -p`, which never reads a terminal, so none of them covered typing at the interactive
+prompt. That was broken on every host it was tried on (linux-x64, NetBSD 11.1 amd64, NetBSD 11 arm64) until patch
+0029 (see "Interactive input: preadv2's flags").
+
 | class | cause (measured) | status |
 |---|---|---|
 | segv-raise-setjmp | Blink's madvise(MADV_DONTNEED) did nothing, so purged guest memory kept stale bytes | FIXED by patch 0007 |
@@ -26,6 +30,7 @@ amd64 among them for the first time (see "Plan 2e re-gate").
 | hang-after-output | not separated from 0007's cause; it disappeared with 0007 (see its section) | 0 in the 448 soak runs since 0007 |
 | sigill-jit, and a Blink assertion | Blink's JIT ran retired code: 0009 (threads still inside a retired block) and 0010 (a path installed across a retirement) each close a way to; which one these hit is UNVERIFIED | 0 in the 224 JIT runs since 0009 (4 in the 100 before) |
 | segv-residual (new) | FinishJit() installed a path outside the lock that retires JIT blocks (amplified A/B 7/48 vs 0/48) | FIXED by patch 0010 |
+| interactive-input-exit | Blink read preadv2's flags from pos_h and refused them with EINVAL; Claude Code's REPL then exits at the first key typed (Bun's per-errno handling inferred, UNVERIFIED) | FIXED by patch 0029 (first revision: linux-x64 2/2, NetBSD 11.1 amd64 3/3, NetBSD 11 arm64 3/3; the current revision not run interactively, UNVERIFIED) |
 
 Task 4's experiments ran in a fresh scratch dir, `baude-dev:/home/tester/t4`, with its own Blink work tree (the pin
 plus 0001-0006, then each fix). Where runs went concurrently the lane count is given. The container was restarted
@@ -1222,6 +1227,67 @@ Tiers: 0027 is configure-selected and leaves the linux-x64 and NetBSD amd64 obje
 new-host tier (OpenBSD amd64); on NetBSD 11 arm64 and Ubuntu arm64 its configure answer was measured by plan 2e
 Task 7 (yes and no, as on NetBSD amd64 and Linux; see "Plan 2e re-gate"), their objects were not compared (UNVERIFIED). 0028 is code every host compiles (overlays.o and syscall.o differ on linux-x64), so Task 7
 re-soaks every gate host. 0005's amendment is a comment (objcmp on linux-x64: baude.o identical).
+
+## Interactive input: preadv2's flags (patch 0029)
+
+**Bug.** On x86-64 Linux, preadv2 and pwritev2 take six arguments, (fd, iov, iovcnt, pos_l, pos_h, flags); a 64-bit
+kernel takes the offset from pos_l and ignores pos_h. Blink registered both with five and read the flags from pos_h.
+Claude Code's call at the current position had pos_h -1: blink.log said "preadv2 flags not supported yet:
+0xffffffff", which is pos_h = -1 >> 32 for offset -1, and Blink refused it with EINVAL. Which code in the caller
+(Bun's binary) splits the offset that way is UNVERIFIED. At an explicit offset below 4 GiB pos_h is 0, so real flags
+there were dropped and the call went ahead. Flags Blink did see it refused with EINVAL, where Linux answers flags it
+cannot honor for a file with EOPNOTSUPP. Natively, Claude Code calls preadv2(fd, iov, 1, -1, RWF_NOWAIT) once on its
+terminal, Linux answers EOPNOTSUPP, and typing works; under Blink the call got EINVAL and the REPL exited within
+seconds of the first key typed at its prompt. That Bun falls back to plain reads on EOPNOTSUPP and drops the
+terminal's input on EINVAL is inferred from those two observations, not read in Bun: UNVERIFIED. No gate caught it:
+every soak and re-gate here runs `claude -p`, which never reads a terminal.
+
+**Fix.** Patch 0029 registers both calls with six arguments, passes pos_l as the offset and drops pos_h, and looks
+at the flags as Linux 5.15 answers them (measured below), after the fd, the iovec and the offset: a bad fd with flags
+answers EBADF, an offset below -1 EINVAL, an offset on a pipe ESPIPE (decided by the host's lseek; a BSD host that lets a tty seek would answer a tty at an explicit offset by its flags instead: UNVERIFIED). preadv2: RWF_HIPRI, RWF_DSYNC and RWF_SYNC are
+no-ops; RWF_NOWAIT goes ahead on a regular file as a plain read (which may block), EOPNOTSUPP on anything else.
+pwritev2: RWF_HIPRI is a no-op; RWF_DSYNC and RWF_SYNC go ahead and then fdatasync or fsync a regular file or block
+device; RWF_NOWAIT answers EOPNOTSUPP (as Linux 5.15 does for a regular file on ext4, overlayfs and tmpfs). Any other
+flag answers EOPNOTSUPP. Limits: RWF_APPEND answers EOPNOTSUPP where Linux 5.15 writes; and RWF_NOWAIT reading a
+regular file, which Linux 5.15 does on ext4 but answers EOPNOTSUPP on overlayfs and tmpfs, Blink does on any
+filesystem. Against 0028, for calls with flags at an explicit offset below 4 GiB, which 0028 ran with the flags
+dropped: reads with RWF_HIPRI, RWF_DSYNC, RWF_SYNC, or RWF_NOWAIT on a regular file, and writes with RWF_HIPRI,
+RWF_DSYNC or RWF_SYNC still go ahead (a write's DSYNC and SYNC now sync); RWF_NOWAIT on a non-regular read or on any
+write, RWF_APPEND and unknown bits now answer EOPNOTSUPP.
+
+**Measured**, 2026-12-22 (US Eastern evening). Claude Code 2.1.353, a seeded HOME with a made-up API key, driven
+through a pty by `ptytime.c` (baude-arm64 drop, `netbsd/tint/`); these are the coordinator's runs:
+
+- Native claude on linux-x64 under host strace: `preadv2(7, [...], 1, -1, RWF_NOWAIT) = -1 EOPNOTSUPP` on the reopened
+  `/dev/pts/0`, once; typing then echoes.
+- With Blink 0001-0028: blink.log "preadv2 flags not supported yet: 0xffffffff", the key never read, the REPL
+  unmounts and exits. NetBSD 11 arm64: 3/3 (`report-tint-nb-arm64.txt` in the drop, `netbsd/`: "EOF from the
+  command" at 34.1-34.4 s, rc 1). linux-x64 and NetBSD 11.1 amd64: every run tried (counts not recorded here).
+- With the first revision of 0029 (every nonzero flag EOPNOTSUPP, looked at before the fd): typed text echoes, /help
+  opens and Esc returns to the prompt. linux-x64 (baude-dev): 2/2. NetBSD 11.1 amd64 VM: 3/3 (tint report). NetBSD 11
+  arm64: 3/3 (`report-tint-nb-arm64.txt`), prompt at 13.5-14.4 s, keystroke echo 1.4-2.0 s after it was sent, the
+  /help screen 1.2-1.4 s after Enter, Esc back 1.1-1.6 s.
+- The current revision was not run interactively: UNVERIFIED. For Claude Code's call (RWF_NOWAIT on a tty) every
+  revision answers EOPNOTSUPP.
+
+Measured on linux-x64 (baude-dev, Linux 5.15.112), the current revision:
+
+- `test/fixtures/blink/preadv2.c` (raw syscalls, 15 cases): natively all ok on ext4 (a docker volume on the VM's
+  `/dev/sda1`), all but file-nowait on overlayfs (EOPNOTSUPP). Under Blink, -m and linear alike: 0001-0028, 8 fail
+  (EINVAL for pipe-pos_h-minus-1, pipe-hipri, pipe-nowait, pwritev2-pipe, file-offset-pos_h-1 and bad-fd;
+  unknown-flag reads 5 bytes, the flags it read being pos_h, 0; file-write-nowait writes). 0029's first revision, 7
+  (EOPNOTSUPP); its second, 4 (pipe-offset-espipe, file-read-dsync, file-read-sync EOPNOTSUPP, file-write-nowait
+  writes). The current revision: all ok; strace of Blink shows `fdatasync(3) = 0` after the RWF_DSYNC write.
+- Raw probes, natively and under the current revision: on overlayfs Blink's answers equal Linux's for every flag
+  tried on a file, a pipe and /dev/null, except RWF_APPEND (Linux writes, Blink EOPNOTSUPP) and RWF_NOWAIT reading a
+  regular file (Linux EOPNOTSUPP there, data on ext4; Blink data). The patch header lists the cases.
+- `node --test test/blink-build.test.cjs`, BLINK_BUILT at 0001-0028: 44 tests, 1 fail (patch 0029's), 5 skipped. At
+  0001-0029 (BLINK_BUILT_QUARTER, _HUGEJIT and _EVENTFD_EMU at 0029 builds too), with
+  `test/build-blink-script.test.cjs`: 66 tests, 65 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD only).
+- objcmp.sh, 0001-0028 against 0001-0029: of 164 objects only syscall.o differs.
+
+Tiers: 0029 is code every host compiles (syscall.o) and changes only preadv2 and pwritev2. The current revision was
+neither built nor tested off linux-x64, and the `claude -p` gate was not re-run with 0029 on any host: UNVERIFIED.
 
 ## Not a failure class, but noted
 

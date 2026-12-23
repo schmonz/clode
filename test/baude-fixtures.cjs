@@ -35,6 +35,7 @@ const FIXTURES = {
   'mugrun-static': { src: 'mugrun.c', args: C },
   'epoll-static': { src: 'epoll.c', args: C },
   'procfd-static': { src: 'procfd.c', args: C }, // patch 0028: readlink of the guest's own /proc/self/fd/N
+  'preadv2-static': { src: 'preadv2.c', args: C }, // patch 0029: preadv2/pwritev2's six-argument ABI
   'eventfd-static': { src: 'eventfd.c', args: [...C, '-pthread'] }, // patch 0024: eventfd2's semantics, host eventfd or not
   'futexbs-static': { src: 'futexbs.c', args: [...C, '-pthread'] },
   'sigmask-static': { src: 'sigmask.c', args: C },
