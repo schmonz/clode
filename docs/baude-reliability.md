@@ -285,7 +285,12 @@ through the link:
   `<data>/clode/baude/2.1.353 respawn --all` (comm 2.1.353) -> `<S>/clode <cache>/.../claude daemon run ...` (comm
   clode: the shipped clode in wrapper mode) -> `<data>/clode/baude/2.1.353 daemon run ...` (comm 2.1.353). In Task 5's
   dev path `node .../scripts/stage0.mjs` stood where the shipped clode is. The `-p` chain: `timeout` -> clode ->
-  baude. No node in any sampled chain; the update step's processes were not sampled.
+  baude. No node in any sampled chain. The update step's processes were sampled in fix wave W2 (VM tw2ob, the shipped
+  clode built from 240aaf0b as above, node removed by `pkg_delete node`; `tw2/ob-amd64/ob/report-update.txt`): `clode
+  update` rc 0 in 63 s, and in each of 113 samples, every 0.5 s, the run's processes were one, comm `clode`, and
+  no process on the system had comm `node`. (NetBSD 11.1 amd64, node installed and kept off PATH, the same: rc 0 in 73
+  s, one process in each of 127 samples, none named `node`; its comm was not read, since NetBSD's `ps -e` puts the
+  environment in that column.)
 - `daemon status`: rc 0, `version: 2.1.353`, `launcher: <S>/clode`, `control.sock: reachable`; daemon.log as in Task 5
   ("own process start-time probe failed twice — writing a procStart-less lock", "control socket bound").
 - Seconds: the soak's first run took 37 s (fresh unpack cache), the others 29-36 s; the dev path's `claude -p` after
@@ -361,15 +366,23 @@ runs per host, `jit_memory_refused` 0 each time):
 | host | placement (3 runs) | reach | 4 GB JIT build | bench N=2e7 (5 alternating runs, medians) |
 |---|---|---|---|---|
 | OpenBSD 8.0 amd64 | below the image, 3/3 | 2047 MB | refused: "jit: no memory for JIT code within 2047 MB of blink's own code (ERANGE); running without the JIT, as under -j", `jit_memory_refused` 1, guest right | 319 vs 12042 ms, 37.7x |
-| NetBSD 11.1 amd64 | below 3/3; in 30 more runs 25 below, 5 above (`t2e7/nb-amd64/placement-30.txt`) | 2047 MB | the same, 2047 MB | 248 vs 8153 ms, 32.8x |
+| NetBSD 11.1 amd64 | below 3/3; in 30 more runs 25 below, 5 above (`t2e7/nb-amd64/placement-30.txt`, counts only); again in W2, raw lines kept: 27 below, 3 above, every run right (`tw2/nb-amd64/nb/placement-30-raw.txt`) | 2047 MB | the same, 2047 MB | 248 vs 8153 ms, 32.8x |
 | NetBSD 11 arm64 | below 3/3 | 127 MB | the same, "within 127 MB" (arm64 BL reach) | 237 vs 2523 ms, 10.7x |
 | Ubuntu 24 arm64 | below 3/3 | 127 MB | the same, "within 127 MB" | 235 vs 2510 ms, 10.7x |
-| linux-x64 (`baude-dev`, fix round 1) | below 3/3 | 2047 MB | the same, 2047 MB | 387 vs 11768 ms, 30.4x (the blink-build test's own bench, 1 run, while the controller's fresh suite ran in the same container) |
+| linux-x64 (`baude-dev`, fix round 1) | below 3/3 | 2047 MB | the same, 2047 MB | 387 vs 11768 ms, 30.4x (the blink-build test's own bench, 1 run, while the controller's fresh suite ran in the same container); W2 ran test/blink-build.test.cjs alone (TAP): its "bench is at least 5x faster ..." test printed "bench N=2e7: JIT 231 ms, -j 8053 ms, 34.9x" (`tw2/linux-x64-blink-build-tap.txt`) |
 
-NetBSD amd64's "above" placement (about 1 run in 6 here) puts the arena 64 MB above the image, where the brk heap
+NetBSD amd64's "above" placement (5 of 30 runs in Task 7's sample, `t2e7/nb-amd64/placement-30.txt`; 3 of 30 in W2's,
+`tw2/nb-amd64/nb/placement-30-raw.txt`; 8 of 60 together) puts the arena 64 MB above the image, where the brk heap
 would grow (Task 4b). The soak's runs did not log their placement, so how many of the 100 got "above" is not known
-(UNVERIFIED); at 5 in 30 some almost surely did, and all 100 passed. A guest that needs more than that brk headroom
-under "above" has not been tried (UNVERIFIED).
+(UNVERIFIED); at 5 in 30 some almost surely did, and all 100 passed. Fix wave W2 stressed it (NetBSD 11.1 amd64 VM
+tw2nb, Blink 0001-0028; `tw2/nb-amd64/nb/report-nb-brk.txt`): a guest that grows its break 300 MB, 1 MB per
+sbrk(), and checks every page (`tw2/src/brkgrow.c`) ran right in 38 of 38 runs, 3 of them with the arena above (no
+knob places it: 0025's hints are compile-time, so the runs were repeated until 3 landed above). The guest's break
+is Blink's guest memory (0x110001022000 up), not the host heap: in the first "above" run's /proc/<pid>/maps nothing
+is mapped between the end of Blink's .bss (0x7ee000) and the arena (0x47f0000), and ktrace of a run shows Blink making
+no break(2) call (1761 mmap). Nor did a real `claude -p hello` under the baude (2.1.353): 158964 syscalls, 0 break
+(`tw2/nb-amd64/nb/nb-baude-break.txt`). So the 64 MB is room for a host brk heap these workloads do not grow; a
+workload whose host malloc does use brk past 64 MB remains UNVERIFIED.
 
 **The configure-selected patches on each host** (`configure.log`, make.log, `nm blink`):
 
@@ -437,6 +450,64 @@ what a W^X refusal looks like is UNVERIFIED.
 by a run (NetBSD arm64 kept the two it had before, `0e39d91c` and `7b76e6a7`). The arm64 relay removed its scratch
 dirs. Both amd64 VMs were deleted after their evidence was copied off and cksum-checked (17 and 26 files); `vmrun
 list` shows container-tools only.
+
+### Post-plan fix wave re-gate (58c07bb2)
+
+The fixes after 24accd50 changed Blink objects: jit.o on every host (0025's ReserveJitMemory() asserts it runs once)
+and eventfd_emu.o where the emulation is built (0024: a read or write holds the eventfd it found; SOCK_CLOEXEC). So
+the gate above ran again at 58c07bb2 on all five hosts, the same way (soak; the four Blink/baude test files plus
+test/clode-launch.test.cjs), with a fourth Blink build, `BLINK_EVENTFD_EMULATED=1`, passed as BLINK_BUILT_EVENTFD_EMU
+for 0024's new forced-emulation test. 2026-12-22/23. Evidence in `baude-arm64-drop/openbsd/` (cksums):
+`report-trg-ob-amd64.txt` (689503344 14229), `report-trg-nb-amd64.txt` (3621259890 9432), `report-trg-nb-arm64.txt`
+(2992054768 13857), `report-trg-ubuntu-arm64.txt` (847205711 12866), `report-trg-linux-x64.txt` (1258153309 8440),
+logs in `trg/`. The arm64 relay is `trg-relay/` (Task 7's, with the new tree and guests); the amd64 VMs ran
+`trg/local/trg-local.sh`. The local soaks ran one at a time, linux-x64's with Fusion running container-tools only.
+
+| host | Task 7 (976a1c97) | 58c07bb2 | soak wall |
+|---|---|---|---|
+| OpenBSD 8.0 amd64 | 100/100, min 28 median 29 max 38, mean 29.35 | 100/100, min 28 median 29 max 35, mean 29.30 | 2957 s |
+| NetBSD 11.1 amd64 | 100/100, min 23 median 25 max 31, mean 25.11 | 100/100, min 23 median 24 max 29, mean 23.96 | 2438 s |
+| NetBSD 11 arm64 | 100/100, min 8 median 9 max 14, mean 9.19 | 100/100, min 8 median 9 max 12, mean 9.27 | 947 s |
+| Ubuntu 24 arm64 | 100/100, min 8 median 9 max 19, mean 9.03 | 100/100, min 8 median 9 max 11, mean 8.88 | 965 s |
+| linux-x64 `baude-dev` (alone) | run 2: 100/100, min 17 median 18 max 21, mean 17.86 | 100/100, min 18 median 19 max 26, mean 19.90 | 2025 s |
+
+Every soak printed `soak: N=100 ok=100 crash=0 hang=0 wrong=0`. **linux-x64, 18 s -> 19 s, is the container.** An
+interleaved A/B right after its soak (`t2e7/local/ab.cjs`, 10 rounds, the same container and hour) gave Task 7's
+Blink (`/home/tester/t2e7/b`) a median of 19.19 s and 58c07bb2's (`/home/tester/trg/b`) 19.11 s; Task 7's own A/B
+had that same Task 7 build at 17.37 s. So the container was about 1.8 s slower on this day, and the two Blinks are
+the same speed; the cause of the slowdown is not measured (UNVERIFIED).
+
+Test files (tests / pass / fail / skipped), 0 fail everywhere:
+
+| file | OpenBSD 8.0 amd64 | NetBSD 11.1 amd64 | NetBSD 11 arm64 | Ubuntu 24 arm64 | linux-x64 |
+|---|---|---|---|---|---|
+| blink-build | 43/41/0/2 | 43/42/0/1 | 43/40/0/3 | 43/42/0/1 | 43/42/0/1 |
+| baude-unpack | 31/28/0/3 | 31/25/0/6 | 31/25/0/6 | 31/25/0/6 | 31/25/0/6 |
+| baude-guest | 15/15/0/0 | 15/15/0/0 | 15/15/0/0 | 15/15/0/0 | 15/15/0/0 |
+| baude-soak | 10/10/0/0 | 10/10/0/0 | 10/10/0/0 | 10/10/0/0 | 10/10/0/0 |
+| clode-launch | 45/38/0/7 | 45/39/0/6 | 45/39/0/6 | 45/44/0/1 | 45/44/0/1 |
+
+- 0024's forced-emulation test ("a build with the eventfd emulation forced on passes the eventfd and epoll fixtures")
+  passed on NetBSD 11.1 amd64, NetBSD 11 arm64, Ubuntu and linux-x64; on OpenBSD it skips ("configure found no
+  eventfd() here: the default build is the emulation"), which is OpenBSD's extra blink-build skip. `nm blink | grep
+  -c EventfdEmu`: 0 in the default build and 12 in the forced one on the four hosts with eventfd() (2732 symbols on
+  NetBSD amd64, 2720 on linux-x64); 12 in both on OpenBSD.
+- The configure answers (0024, 0026, 0027) are Task 7's on every host.
+- 0025: the JIT's memory below Blink's image 3/3 on OpenBSD, both arm64 hosts and linux-x64; on NetBSD amd64 2 below
+  and 1 above, then 25 below and 5 above in 30 more runs (`trg/nb-amd64/placement-30.txt`). The 4 GB build was
+  refused with "jit: no memory for JIT code within 2047 MB (127 MB on arm64) of blink's own code (ERANGE); running
+  without the JIT, as under -j" and `jit_memory_refused` 1 on every host.
+- Bench (bench.cjs, 5 alternating runs, medians): OpenBSD 262 vs 10030 ms, 38.3x; NetBSD amd64 242 vs 7974 ms,
+  32.9x; NetBSD arm64 240 vs 2531 ms, 10.6x; Ubuntu 237 vs 2550 ms, 10.7x; linux-x64 the blink-build test's own
+  bench, 228 vs 7415 ms, 32.5x (both VMs busy then).
+- The prune's view as in Task 7: ps plus fstat on OpenBSD, /proc/<pid>/exe elsewhere.
+- -Z for a real `claude -p hello` on OpenBSD 8.0 amd64 (`trg/ob-amd64/zc.txt`): jit_staged_flushes 27+27, 27+30,
+  29+30 (Task 7: 29+29, 30, 27+28); jit_staged_flushes_idle 0; jit_blocks_retired 2437+2658, 2325+2546, 2328+2550
+  (Task 7: 2437+2548, 2548, 2325+2547); -Z seconds 35.91, 35.82, 33.54 (Task 7: 33.06-33.36); plain 29.22 (28.39);
+  no `jit_memory_refused` line.
+- Afterwards, as in Task 7: no process of a run left, none in state T, no core, no upstream bytes, no panic, no
+  /tmp/cc-daemon-<uid> dir made by a run; both amd64 VMs deleted after their evidence was copied off and
+  cksum-checked (19 files each); `vmrun list`: container-tools only.
 
 ## Final soak (Task 4)
 
@@ -1044,16 +1115,19 @@ build: 0001-0022 83 tests, 77 pass, 2 fail, 4 skipped; 0001-0023 with 0018 amend
 Until plan 2e a baude found its trailer only through `/proc/self/exe`: on NetBSD that meant procfs had to be mounted
 (nbvm.sh mounts it `-o linux` for this reason), and without it every run refused with "cannot open /proc/self/exe (is
 procfs mounted?)"; on any OS but Linux and NetBSD, patch 0005 stopped the build with an `#error`. Patch 0005 now keeps
-`/proc/self/exe` first and, where it does not open, finds the file from argv[0] on every OS: absolute as is, with a
-`/` against the start directory, a bare name searched on PATH as execvp searches it (empty and relative entries
-included; with PATH unset, confstr's `_CS_PATH`, which may not be the default the libc's own execvp uses then:
-UNVERIFIED, not measured on any host). The file found must be this program (its program header table is the running
-image's), else baude exits 127 saying so; found, this program, and without a trailer, it is plain Blink. So procfs is
-no longer required on NetBSD for a baude to find its own file. Other things still want it there: without procfs
-clode's prune falls back to ps (a baude started by hand by bare name, ./path or symlink is unseen, above), and no soak
-ran on NetBSD without procfs. The rule, and its one limit (the check compares segment layout only, so a copy of the
-same Blink build, or any file laid out alike, cannot be told apart without /proc), are at the top of `blink/baude.c`
-in the patch.
+`/proc/self/exe` first and, where it does not open, finds the file from argv[0] on every OS: absolute as is, with a `/`
+against the start directory, a bare name searched on PATH as execvp searches it (empty and relative entries included;
+with PATH unset, confstr's `_CS_PATH`). MEASURED side by side with the libc's own execvp in fix wave W1
+(`baude-arm64-drop/openbsd/tw1/pathprobe.sh`, which builds 0005's search function as it is, against glibc 2.39 on
+linux-x64 and OpenBSD 8.0 amd64's libc; `tw1/pathprobe-*.txt`): the same file, or none, for empty entries (leading,
+inner, trailing, PATH=""), relative entries, a missing dir, and a non-executable file or a directory of that name
+earlier on PATH; with PATH unset execvp tries confstr's list in its order on both. NetBSD's libc: UNVERIFIED. The file
+found must be this program (its program header table is the running image's), else baude exits 127 saying so; found,
+this program, and without a trailer, it is plain Blink. So procfs is no longer required on NetBSD for a baude to find
+its own file. Other things still want it there: without procfs clode's prune falls back to ps (a baude started by hand
+by bare name, ./path or symlink is unseen, above), and no soak ran on NetBSD without procfs. The rule, and its one limit
+(the check compares segment layout only, so a copy of the same Blink build, or any file laid out alike, cannot be told
+apart without /proc), are at the top of `blink/baude.c` in the patch.
 
 MEASURED 2026-12-22, raw output in `baude-arm64-drop/openbsd/report-t2e2-{linux-x64,nb-amd64,ob-amd64}.txt`; the
 tests are test/baude-unpack.test.cjs `argv0-relative`, `argv0-path-search`, `argv0-symlink`,
@@ -1064,6 +1138,12 @@ tests are test/baude-unpack.test.cjs `argv0-relative`, `argv0-path-search`, `arg
 | linux-x64 (baude-dev) | chroot holding no /proc, as root | 5 argv0 tests fail ("cannot open /proc/self/exe") | 7/7 pass |
 | NetBSD 11.1 amd64 | procfs unmounted | 5 argv0 tests fail (the same refusal) | 6 pass, proc-preferred skipped |
 | OpenBSD 8.0 amd64 | no procfs | the build stops at the `#error` | 6 pass, proc-preferred skipped |
+
+Re-measured at the final tree (fix wave W2, 240aaf0b: 0001-0028, Blink from `scripts/build-blink.sh`; NetBSD 11.1
+amd64 VM tw2nb, `report-tw2-nb-amd64.txt`), so the NetBSD "after" postdates every later edit to the patch and the test
+file: procfs unmounted (`umount /proc` as root, then `/sbin/mount | grep -c procfs` 0), the seven tests 6 pass, 0 fail,
+`proc-preferred-when-present` skipped ("/proc/self/exe does not open on this host"); procfs mounted again, 2 pass
+(`proc-preferred-when-present` and the ordering check), the five argv0 tests skipped as non-root, 0 fail.
 
 `proc-preferred-when-present` passes on linux-x64 and on NetBSD with procfs mounted. The four Blink/baude test files
 with the amended patch: linux-x64 0 failures (as tester and, for baude-unpack, as root); NetBSD 11.1 amd64 with procfs
@@ -1093,7 +1173,9 @@ scripts/build-blink.sh, guests built in baude-dev (BAUDE_GUESTS). Raw output in
   /proc/<pid>/exe, so on OpenBSD it finds none, and the in-use test, which rewrites a running session's dir into plan
   1's layout, had that dir moved aside. But the check is asked only of plan 1's layout, and a plan-1 baude found its
   payload only through /proc/self/exe (on OpenBSD plan 1 did not build), so no plan-1 dir can be in use where /proc is
-  missing: the test made a state that cannot occur, and now skips there saying so. A lock tried first (held by every
+  missing: the test made a state that cannot occur, and now skips there saying so. Except for a cache shared over NFS
+  between hosts (UNVERIFIED, not run): a plan-1 baude on Linux can be using a plan-1 dir that a baude on an OpenBSD or
+  NetBSD host sharing it moves aside, neither host seeing the other's processes. A lock tried first (held by every
   current baude) was dropped in review: it guarded only that impossible state. The current layout's own move-asides
   (incomplete, or a marker naming another path) ask nothing: MEASURED on linux-x64 (with 0001-0026 and with 0001-0028)
   and on OpenBSD 8.0 amd64, a session paused in its dir while another run set the dir aside ran on, and, once that run
@@ -1686,6 +1768,21 @@ intermediate version gave the same table on t2e5 (t2e5c.sh), the first one did n
   elsewhere as a known gap). With e5eb153b's libexec against with the fix: NetBSD 11.1 amd64 3 fail then 0 (39
   tests, 34 pass, 5 skipped), the ./name prune test among them; OpenBSD 8.0 amd64 1 fail then 0 (34 pass, 5
   skipped); linux-x64 2 fail then 0 (38 pass, 1 skipped).
+- Under the SHIPPED clode (fix wave W2, tjs, built from 240aaf0b on each VM as above, node not on PATH;
+  `tw2/{ob,nb}-amd64/*/report-prune.txt`, script `tw2/tw2.sh prune`): baude-inputs held 2.1.353 (fetched by `clode
+  update`) and three copies of /bin/sleep as 2.1.300, 2.1.301 and 2.1.302; 2.1.300 ran, started as `./2.1.300 600`
+  from its dir, so ps alone could not see it; the unpack cache held an orphan `<sha256>/` no baude names. Then
+  `clode run -p hello` ("Not logged in", rc 1). On OpenBSD 8.0 amd64 (the fstat view: ktrace shows /bin/ps and
+  /usr/bin/fstat exec'd, and fstat's text row for 2.1.300 holds the inode `ls -i` gives) and on NetBSD 11.1 amd64 with
+  procfs (the /proc view: ktrace shows /proc/<pid>/exe looked up for the processes, 2.1.300's link text
+  `<S>/data/clode/baude-inputs/./2.1.300`, matched by dev and inode; spawns there are not execve calls, so whether a
+  ps ran is not read from that trace), 2.1.301 and the orphan were removed and 2.1.300 (running), 2.1.302 and 2.1.353
+  (the newest two) kept. With 2.1.300 stopped, a second run removed it.
+- Fix wave W2: ps is run as /bin/ps, as fstat is /usr/bin/fstat (both the base system's, where every measured host
+  keeps them); fstat's text rows are read from the right, so a mount point with a space is no longer missed (plain
+  `fstat` on OpenBSD 8.0 lists USER, cut to 8, CMD, not cut, PID, FD, MOUNT, INUM, MODE, R/W, SZ, no NAME; a process
+  on a mount_mfs at "/mnt/a b" was listed with that mount point, `tw2/ob-fstat-layout.txt`); and a trailer read that
+  fails after its open in the /proc scan (EIO) still stops the prune, now naming the pid and the file.
 
 ## Performance: host syscall churn, and patch 0009's slow test runs (plan 2c Task 7)
 
