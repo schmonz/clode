@@ -32,7 +32,7 @@ Write tool's rename failed with EROFS until patch 0030 (see "Write and Edit: /pr
 | sigill-jit, and a Blink assertion | Blink's JIT ran retired code: 0009 (threads still inside a retired block) and 0010 (a path installed across a retirement) each close a way to; which one these hit is UNVERIFIED | 0 in the 224 JIT runs since 0009 (4 in the 100 before) |
 | segv-residual (new) | FinishJit() installed a path outside the lock that retires JIT blocks (amplified A/B 7/48 vs 0/48) | FIXED by patch 0010 |
 | interactive-input-exit | Blink read preadv2's flags from pos_h and refused them with EINVAL; Claude Code's REPL then exits at the first key typed (Bun's per-errno handling inferred, UNVERIFIED) | FIXED by patch 0029 (first revision: linux-x64 2/2, NetBSD 11.1 amd64 3/3, NetBSD 11 arm64 3/3; the current revision not run interactively, UNVERIFIED) |
-| write-tool-erofs | Blink passed the guest's "/proc/self/fd/N/REST" paths to the host unchanged; NetBSD's /proc does not follow fd/N, and renameat answered EROFS (ktrace, report-mocknb-arm64.txt) | FIXED by patch 0030 as first committed (NetBSD 11 arm64: fixture 31 fails to 0, Write/Read/Edit ok under baude; report-nb30-arm64.txt); fix round 1 not run off Linux, UNVERIFIED |
+| write-tool-erofs | Blink passed the guest's "/proc/self/fd/N/REST" paths to the host unchanged; NetBSD's /proc does not follow fd/N, and renameat answered EROFS (ktrace, report-mocknb-arm64.txt) | FIXED by patch 0030 (NetBSD 11 arm64, after fix round 1: fixture 45 not as wanted to 0, -m and linear, Write/Read/Edit ok, rc 0 in 31 s; report-nb30b-arm64.txt); fix round 2 not run off Linux, UNVERIFIED |
 
 Task 4's experiments ran in a fresh scratch dir, `baude-dev:/home/tester/t4`, with its own Blink work tree (the pin
 plus 0001-0006, then each fix). Where runs went concurrently the lane count is given. The container was restarted
@@ -1328,41 +1328,62 @@ default build (open, the one-path calls, rename and link's two paths, chdir), on
 fd of the same number; the pid is the guest's (m->system->pid, as 0028 takes it). Bare "/proc/self/fd/N" and
 "/proc/self/fd/N/" are left alone except by chdir(), which answers them as fchdir(N), as Linux does. An N that is not
 an open fd, or is spelled with a leading zero or more than 9 digits, answers ENOENT as Linux does, and so does a
-rewritten call that fails EBADF; another process's pid is left alone. A file opened through such a path is recorded
-under fd N's recorded path joined with REST, so 0028's readlink names it (the /proc text only where N has no record).
-Off Linux, unlink() of a directory looks through the overlays to answer EISDIR. Fix round 1 (after review) added the
-spellings, the bare chdir, the record, the EBADF answer and the unlink look. Limits (in the patch header): statfs(),
+rewritten call that fails EBADF (for rename and link, only when a dirfd the rewrite chose is no longer open, since
+the other path's own dirfd may be the bad one); another process's pid is left alone. A file opened through such a
+path is recorded under fd N's recorded path joined with REST, so 0028's readlink names it (the /proc text only where
+N has no record). Off Linux, unlink() of a directory looks through the overlays to answer EISDIR. Fix round 1 (after
+review) added the spellings, the bare chdir, the record, the EBADF answer and the unlink look; fix round 2 made the
+EBADF answer reach rename and link and leave the other path's EBADF alone. Limits (in the patch header): statfs(),
 execve() of a host program, the loader's open of a program and AF_UNIX paths do not go through overlays.c, nor does
 anything in an --enable-vfs build; chdir() through such a path needs read permission where the host has neither
 O_PATH nor O_SEARCH; /proc/self/task/TID/fd/ is not recognised.
 
 **Measured** 2026-12-23 (US Eastern) on linux-x64 (baude-dev, Linux 5.15.112):
 
-- `test/fixtures/blink/procfddir.c` (raw syscalls, 75 cases, each "<case>: <rc> <errno>", carrying Linux's answer;
-  50 as first committed, 25 added in fix round 1): natively all 75 as wanted. Under Blink, -m and linear alike, on the
-  host's root: 0001-0029, 0030 as first committed and 0030 now all 75, output byte-identical to native (Linux's /proc
-  follows fd/N); strace of Blink shows 0001-0029 passing `renameat(AT_FDCWD, "/proc/self/fd/3/x", AT_FDCWD,
-  "/proc/self/fd/3/y")` and 0001-0030 `renameat(3, "x", 3, "y")`. In a Blink restricted root (BLINK_OVERLAYS=ROOT, no
-  /proc under it): 0001-0029, 61 of 75 not as wanted (ENOENT); 0030 as first committed, 14 (fix round 1's cases);
-  0030 now, none.
+- `test/fixtures/blink/procfddir.c` (raw syscalls, 77 cases, each "<case>: <rc> <errno>", carrying Linux's answer;
+  50 as first committed, 25 added in fix round 1, 2 in fix round 2): natively all 77 as wanted. Under Blink, -m and
+  linear alike, on the host's root: 0001-0029, 0030 as first committed and 0030 after fix round 1 all 75 of that
+  time, and 0001-0029, fix round 1 and 0030 now all 77, output byte-identical to native (Linux's /proc follows fd/N);
+  strace of Blink shows 0001-0029 passing `renameat(AT_FDCWD, "/proc/self/fd/3/x", AT_FDCWD, "/proc/self/fd/3/y")`
+  and 0001-0030 `renameat(3, "x", 3, "y")`. In a Blink restricted root (BLINK_OVERLAYS=ROOT, no /proc under it), of
+  75: 0001-0029, 62 not as wanted (ENOENT; first given as 61, a miscount); 0030 as first committed, 14 (fix round 1's
+  cases); fix round 1, none. Of 77: 0001-0029, 63; fix round 1 and 0030 now, none.
+- Fix round 2's cases (`bad-dirfd-renameat`, `bad-dirfd-linkat`: the other path relative to a dirfd that is not open,
+  EBADF) pass with fix round 1 too; they tell this patch from a build that answers every EBADF of a rewritten rename
+  or link ENOENT, which got both ENOENT (host root, -m and linear). The EBADF race (N closed between the check and the
+  call) is not exercised.
 - `node --test test/blink-build.test.cjs`, BLINK_BUILT at 0001-0029 and at 0030 as first committed: 45 tests, 43
   pass, 1 fail (patch 0030's), 1 skipped. At 0001-0030 (BLINK_BUILT_QUARTER, _HUGEJIT and _EVENTFD_EMU at 0030 builds
   too), with `test/build-blink-script.test.cjs`: 67 tests, 66 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and
-  OpenBSD only).
+  OpenBSD only); the same after fix round 2, all four builds at it.
 - objcmp.sh, 0001-0029 against 0001-0030: of 164 objects open.o, overlays.o and syscall.o differ (syscall.o in
-  line-number immediates only, its hunk being compiled off Linux).
+  line-number immediates only, its hunk being compiled off Linux). Fix round 1 against fix round 2: overlays.o only.
 
 NetBSD 11 arm64, the coordinator's run (`report-nb30-arm64.txt` in the drop's `netbsd/rn/`, cksum 471075450 9811),
 with 0030 as first committed built there (30 patches applied, 0 warnings): the fixture's first 50 cases on the host's
 root, -m and linear alike, 0001-0029 rc 1 with 31 not as wanted (first "rename: -1 30", "renameat: -1 30",
 "renameat2: -1 30", EROFS), 0001-0030 rc 0 with none. Claude Code 2.1.353 under baude with it against a mock API:
-Write, Read, Edit and a Write into a new nested directory succeeded, rc 0 in 35 s. Fix round 1 (its 25 cases, and its
-code) was not run off Linux: UNVERIFIED. Its fixture build is `procfddir-static DIR` in the same drop directory
-(`procfd-static` there is the 50-case build).
+Write, Read, Edit and a Write into a new nested directory succeeded, rc 0 in 35 s.
+
+NetBSD 11 arm64 again, with 0030 after fix round 1 (`report-nb30b-arm64.txt`, same directory, cksum 2263741146 9828;
+the coordinator's run of `nb30b.sh`, whose tree's 30 patches are byte-identical to fix round 1's commit e7969f5e):
+"build ok; applying=30; warnings=0" (line 2). The fixture's 75 cases (`procfddir-static`, cksum 233885473 794272) on
+the host's root: 0001-0029 "rc=1 fails=45" in -m and linear alike (lines 4, 18; the script counts "want" lines, one
+per case not as wanted and a second for a readlink-recorded naming the wrong file), first again "rename: -1 30",
+"renameat: -1 30", "renameat2: -1 30", then y-is-there, stat ENOENT and stat-size 0 (lines 5-16, all the script
+prints); 0001-0030 "rc=0 fails=0" in both (lines 32, 34), so unlink-dir (EISDIR), readlink-recorded and the bare
+chdirs are as wanted there. Claude Code 2.1.353 directly under that Blink (-m -C /, the prototype shell prefix)
+against a mock API, the wide steps: "rc=0 seconds=31" (line 39); Write, Read, Edit and a nested Write succeeded (lines
+43-49), and the only tool result with is_error=true is the last step's Read of a file that does not exist, which the
+steps ask for (line 68). Not covered there: whether unlink-dir failed under 0001-0029 (beyond the six lines shown),
+which chdir branch NetBSD compiles, and fix round 2 (its code and its 2 cases), UNVERIFIED off Linux. Fix round 2's
+fixture build is `procfddir-r2-static DIR` in the same drop directory (`procfddir-static` there is the 75-case build,
+`procfd-static` the 50-case one).
 
 Tiers: 0030 is code every host compiles (open.o, overlays.o; syscall.o's hunk off Linux) and changes only paths that
-begin with one of its /proc/self/fd/N/ spellings, bare chdir to one, and unlink's EISDIR look. Fix round 1 was neither
-built nor tested off linux-x64, and the `claude -p` gate was not re-run with 0030 on any host: UNVERIFIED.
+begin with one of its /proc/self/fd/N/ spellings, bare chdir to one, and unlink's EISDIR look. Fix round 1 was built
+and run on NetBSD 11 arm64 (above); fix round 2 was neither built nor tested off linux-x64, and the `claude -p` gate
+was not re-run with 0030 on any host: UNVERIFIED.
 
 ## Not a failure class, but noted
 

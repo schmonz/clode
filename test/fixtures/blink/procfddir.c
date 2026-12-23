@@ -153,6 +153,9 @@ int main(int argc, char *argv[]) {
   CHECK("not-open-stat", syscall(SYS_stat, P(buf, "y"), &st), -1, ENOENT);
   CHECK("not-open-creat", opened(syscall(SYS_open, P(buf, "y"), O_CREAT | O_WRONLY | O_CLOEXEC, 0644)), -1, ENOENT);
   CHECK("not-open-rename", syscall(SYS_rename, P(base, "y"), P(buf, "z")), -1, ENOENT);
+  // the other path relative to a dirfd that is not open: EBADF, not the ENOENT a closed fd/N answers
+  CHECK("bad-dirfd-renameat", syscall(SYS_renameat, closed, "y", AT_FDCWD, P(base, "z")), -1, EBADF);
+  CHECK("bad-dirfd-linkat", syscall(SYS_linkat, AT_FDCWD, P(base, "y"), closed, "z", 0), -1, EBADF);
   ffd = syscall(SYS_openat, dfd, "y", O_RDONLY | O_CLOEXEC);
   snprintf(buf, sizeof(buf), "/proc/self/fd/%d", ffd);
   CHECK("file-fd-stat", syscall(SYS_stat, P(buf, "z"), &st), -1, ENOTDIR);
