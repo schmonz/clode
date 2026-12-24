@@ -1162,7 +1162,7 @@ test('patch 0031: uname\'s release starts as before and names the real host', (t
 // Patch 0031's fitting and fallback, through a host uname() the test chooses: test/fixtures/blink/unameshim.c,
 // LD_PRELOADed into Blink. Linux hosts only (a dynamically linked Blink, a host `cc`). Blink reads the host once per
 // process, so each case is its own run. The leading part is 17 bytes, " on Linux" 9 more: 26 used of 64.
-test('patch 0031: a host field that does not fit whole is left out with its separator; a failed uname gives the old release', (t) => {
+test('patch 0031: a host field that does not fit whole, or is empty, is left out with its separator; a failed uname gives the old release', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   if (process.platform !== 'linux') return t.skip('LD_PRELOAD of a host uname(): Linux hosts only');
@@ -1183,6 +1183,9 @@ test('patch 0031: a host field that does not fit whole is left out with its sepa
     ['the arch does not fit whole', { UNAMESHIM_RELEASE: rel(35), UNAMESHIM_MACHINE: 'x86_64' }, `${p} ${rel(35)}`],
     ['the release fills 64 exactly', { UNAMESHIM_RELEASE: rel(37), UNAMESHIM_MACHINE: 'x86_64' }, `${p} ${rel(37)}`],
     ['the release does not fit whole', { UNAMESHIM_RELEASE: rel(38), UNAMESHIM_MACHINE: 'x86_64' }, p],
+    ['an empty release is left out with its separator', { UNAMESHIM_RELEASE: '', UNAMESHIM_MACHINE: 'x86_64' },
+      `${p} x86_64`],
+    ['all three empty: the old release', { UNAMESHIM_SYSNAME: '', UNAMESHIM_RELEASE: '', UNAMESHIM_MACHINE: '' }, old],
     ['uname fails', { UNAMESHIM_FAIL: '1' }, old],
   ];
   for (const [what, env, want] of cases) {

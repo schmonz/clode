@@ -20,8 +20,9 @@ What: blink/uname.c (new) gives SysUname its release: LINUX_VERSION "-blink-" BL
 sysname> <host release> <host arch>", from the host's own uname(3). Rules:
 - The leading "4.5.0-blink-1.1.0" is never cut: what parses a Linux kernel version (glibc, Bun) sees 4.5.0 as before.
   The host part goes in whole fields, to fit the guest's 65-byte release, NUL included (64 characters): a field that
-  does not fit whole is left out with its separator, and so is every field after it. There is never a partial word
-  or a trailing space; " on " goes in only with the sysname.
+  does not fit whole is left out with its separator, and so is every field after it. An empty field is left out with
+  its separator, and " on " goes before the first field that is not empty; with all three empty the release is the
+  old one. There is never a partial word or a trailing space.
 - If the host's uname() answers -1, the release is "4.5.0-blink-1.1.0", exactly as before this patch.
 - The arch is the processor's, not the port's. NetBSD's uname machine is the port (evbarm), its sysctl
   hw.machine_arch the processor (aarch64; both measured below). Where the host's <sys/sysctl.h> defines
@@ -63,8 +64,10 @@ Measured, 2026-12-23 (US Eastern; linux-x64 is baude-dev, Linux 5.15.112-boot2do
 - test/fixtures/blink/unameshim.c, a host uname() LD_PRELOADed into Blink (test "patch 0031: a host field that does
   not fit whole ..."), sysname Linux, machine x86_64: a 30-character release gives all three fields, 64 bytes; 35,
   the release and no arch ("... on Linux rrr...r", 62); 37, the release filling 64 exactly; 38, "4.5.0-blink-1.1.0 on
-  Linux"; uname() answering -1, "4.5.0-blink-1.1.0". 0031 as first committed (byte cuts) failed the 35 case with
-  "... rrr...r x", the 0001-0030 build the 30 case with "4.5.0-blink-1.1.0"; 0031 now passes every case.
+  Linux"; an empty release, "4.5.0-blink-1.1.0 on Linux x86_64"; all three empty, and uname() answering -1,
+  "4.5.0-blink-1.1.0". 0031 as first committed (byte cuts) failed the 35 case with "... rrr...r x", fix round 1 the
+  empty-release case with "... on Linux  x86_64" (two spaces), the 0001-0030 build the 30 case with
+  "4.5.0-blink-1.1.0"; 0031 now passes every case.
 - The same guest reading files under Blink 0001-0031: /proc/sys/kernel/osrelease "5.15.112-boot2docker",
   /proc/version "Linux version 5.15.112-boot2docker (root@buildkitsandbox) ...": the host's.
 - Claude Code 2.1.353 (the blobulated baude's guest, unpacked to a scratch cache) directly under Blink (-m -C /)
@@ -84,11 +87,13 @@ Measured, 2026-12-23 (US Eastern; linux-x64 is baude-dev, Linux 5.15.112-boot2do
   build Blink itself: no <stdatomic.h>) with HAVE_SYSCTL on, gave "4.5.0-blink-1.1.0 on Darwin 13.4.0 x86_64". The
   current uname.c on macOS, and a full Blink build there: UNVERIFIED.
 - test/blink-build.test.cjs "patch 0031" (BLINK_BUILT): at 0001-0030, fails 'no " on " in "4.5.0-blink-1.1.0"'; at
-  0001-0031 passes. With test/build-blink-script.test.cjs, all four builds at 0031 now: 69 tests, 68 pass, 0 fail,
-  1 skipped (patch 0022's, NetBSD and OpenBSD only). make.log's "warning:" lines on linux-x64 are the same 2 before
-  and after (getcpu.c's _GNU_SOURCE, open.c's frame size), none from uname.c or syscall.c.
+  0001-0031 passes. With test/build-blink-script.test.cjs, all four builds at 0031 (fix round 1, and again fix
+  round 2): 69 tests, 68 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD only). make.log's "warning:"
+  lines on linux-x64 are the same 2 before and after (getcpu.c's _GNU_SOURCE, open.c's frame size), none from
+  uname.c or syscall.c.
 - objcmp.sh (t2e4c's, in the baude-arm64 drop), linux-x64, 0001-0030 against 0001-0031: 165 objects, syscall.o
-  differs and uname.o is new. 0031 as first committed against 0031 now: syscall.o and uname.o differ.
+  differs and uname.o is new. 0031 as first committed against fix round 1: syscall.o and uname.o differ; fix round 1
+  against fix round 2 (empty fields, kUnameReleaseSize in uname.h): uname.o only.
 Repro: test/blink-build.test.cjs "patch 0031" (the fixture under -m and linear) and "patch 0031: a host field that
 does not fit whole ..." (the shim, Linux hosts).
 diff --git a/blink/syscall.c b/blink/syscall.c
@@ -114,10 +119,10 @@ index 2c23995..5cb3967 100644
    gethostname(u.host, sizeof(u.host) - 1);
 diff --git a/blink/uname.c b/blink/uname.c
 new file mode 100644
-index 0000000..a8d100b
+index 0000000..f10fcc1
 --- /dev/null
 +++ b/blink/uname.c
-@@ -0,0 +1,102 @@
+@@ -0,0 +1,117 @@
 +// uname.c: the release Blink's uname() gives the guest (local patch 0031).
 +//
 +// The guest is told it runs on Linux x86_64: sysname, machine and version
@@ -129,7 +134,8 @@ index 0000000..a8d100b
 +// Linux kernel version still sees the leading 4.5.0. The result fits the
 +// guest's 65 bytes, NUL included. The leading part is never cut; a host field
 +// that does not fit whole is left out with its separator, and so is every
-+// field after it, so there is never a partial word or a trailing space. If the
++// field after it, so there is never a partial word or a trailing space; an
++// empty field is left out with its separator. If the
 +// host's uname() fails, the release is the leading part alone, as before this
 +// patch: LINUX_VERSION "-blink-" BLINK_VERSION, tunables.h's, as syscall.c
 +// has it.
@@ -161,11 +167,14 @@ index 0000000..a8d100b
 +#include <sys/sysctl.h>
 +#endif
 +
-+#define kReleaseSize sizeof(((struct utsname_linux *)0)->release)
++// uname.h's kUnameReleaseSize is a struct utsname_linux release's size.
++typedef char kUnameReleaseSizeIsLinuxs
++    [kUnameReleaseSize == sizeof(((struct utsname_linux *)0)->release) ? 1
++                                                                       : -1];
 +
 +static struct {
 +  _Atomic(int) state;  // 0 nothing kept, 1 being written, 2 kept
-+  char release[kReleaseSize];
++  char release[kUnameReleaseSize];
 +} g_uname;
 +
 +// Appends sep and then field to buf, a string in size bytes, if both fit
@@ -179,9 +188,11 @@ index 0000000..a8d100b
 +  return true;
 +}
 +
-+static void ComputeUnameRelease(char *release) {
++static void ComputeUnameRelease(char release[kUnameReleaseSize]) {
 +  struct utsname h;
-+  const char *arch;
++  const char *arch, *fields[3];
++  bool any = false;
++  int i;
 +#if defined(HAVE_SYSCTL) && defined(HW_MACHINE_ARCH)
 +  char machine_arch[sizeof(h.machine)];
 +  size_t n = sizeof(machine_arch) - 1;
@@ -197,38 +208,51 @@ index 0000000..a8d100b
 +    arch = machine_arch;
 +  }
 +#endif
-+  if (AppendWhole(release, kReleaseSize, " on ", h.sysname) &&
-+      AppendWhole(release, kReleaseSize, " ", h.release)) {
-+    AppendWhole(release, kReleaseSize, " ", arch);
++  // An empty field is left out with its separator; " on " goes before the
++  // first field that is not. With all three empty, the old release stands.
++  fields[0] = h.sysname;
++  fields[1] = h.release;
++  fields[2] = arch;
++  for (i = 0; i < 3; ++i) {
++    if (!*fields[i]) continue;
++    if (!AppendWhole(release, kUnameReleaseSize, any ? " " : " on ",
++                     fields[i])) {
++      break;
++    }
++    any = true;
 +  }
 +}
 +
-+// Writes the guest's release to release, a struct utsname_linux release:
-+// LINUX_VERSION "-blink-" BLINK_VERSION, then as much of the host's name as
-+// fits in whole fields, NUL included.
-+void GetUnameRelease(char *release) {
++// Writes the guest's release to release, kUnameReleaseSize bytes (a struct
++// utsname_linux release): LINUX_VERSION "-blink-" BLINK_VERSION, then as much
++// of the host's name as fits in whole fields, NUL included.
++void GetUnameRelease(char release[kUnameReleaseSize]) {
 +  int none = 0;
 +  if (atomic_load_explicit(&g_uname.state, memory_order_acquire) == 2) {
-+    memcpy(release, g_uname.release, kReleaseSize);
++    memcpy(release, g_uname.release, kUnameReleaseSize);
 +    return;
 +  }
 +  ComputeUnameRelease(release);
 +  if (atomic_compare_exchange_strong_explicit(&g_uname.state, &none, 1,
 +                                              memory_order_acq_rel,
 +                                              memory_order_relaxed)) {
-+    memcpy(g_uname.release, release, kReleaseSize);
++    memcpy(g_uname.release, release, kUnameReleaseSize);
 +    atomic_store_explicit(&g_uname.state, 2, memory_order_release);
 +  }
 +}
 diff --git a/blink/uname.h b/blink/uname.h
 new file mode 100644
-index 0000000..8af2f58
+index 0000000..0a0be64
 --- /dev/null
 +++ b/blink/uname.h
-@@ -0,0 +1,6 @@
+@@ -0,0 +1,10 @@
 +#ifndef BLINK_UNAME_H_
 +#define BLINK_UNAME_H_
 +
-+void GetUnameRelease(char *);
++// The size of a struct utsname_linux release, NUL included: what
++// GetUnameRelease() writes, in full, to the buffer it is given.
++#define kUnameReleaseSize 65
++
++void GetUnameRelease(char[kUnameReleaseSize]);
 +
 +#endif /* BLINK_UNAME_H_ */
