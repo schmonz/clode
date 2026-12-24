@@ -1,0 +1,189 @@
+blink patch 0031: uname's release names the real host, "4.5.0-blink-1.1.0 on NetBSD 11.0 aarch64", so a guest that
+describes its environment from uname says what OS its shell commands run on
+
+Why: Blink's uname answered sysname "Linux", machine "x86_64" and release "4.5.0-blink-1.1.0", and nothing told the
+guest which host it ran on. Claude Code 2.1.353 builds its system prompt's environment block from uname; under baude
+in baude-dev (mock API, the first request dumped) it read
+  - Platform: linux
+  - Shell: bash
+  - OS Version: Linux 4.5.0-blink-1.1.0
+and its subagents' prompts the same, while its Bash tool runs on the host (NetBSD, OpenBSD, macOS, ...), so the model
+picks GNU flags that fail there. A stand-in A/B test (stand-in subagents given each environment block, not Claude
+Code with a login; 3 runs x 12 shell tasks per variant, every answer run on NetBSD 11 arm64;
+baude-arm64-drop/netbsd/ab/report-ab-nb-arm64.txt, cksum 1029617370 4331): the block as it is, 21/36 commands
+worked; the same block with only "OS Version: Linux 4.5.0-blink-1.1.0 on NetBSD 11.0 aarch64", 35/36; a native
+NetBSD block, for reference, 33/36.
+
+What: blink/uname.c (new) gives SysUname its release: LINUX_VERSION "-blink-" BLINK_VERSION, then " on <host
+sysname> <host release> <host arch>", from the host's own uname(3), computed at the first guest uname() and kept
+(pthread_once_). Rules:
+- The leading "4.5.0-blink-1.1.0" is never cut: what parses a Linux kernel version (glibc, Bun) sees 4.5.0 as before.
+  The host part is cut, byte by byte, to fit the guest's 65-byte release, NUL included (64 characters).
+- If the host's uname() answers -1, the release is "4.5.0-blink-1.1.0", exactly as before this patch.
+- The arch is the processor's, not the port's. NetBSD's uname machine is the port (evbarm, measured before this
+  patch: "NetBSD 11.0_RC2 evbarm" in the drop's reports), its sysctl hw.machine_arch the processor. Where the host's
+  <sys/sysctl.h> defines HW_MACHINE_ARCH (and configure found sysctl(), HAVE_SYSCTL) and the call answers a nonempty
+  string, that is the arch; otherwise uname's machine. That is the only #if, and it chooses the arch source only.
+- sysname ("Linux"), machine ("x86_64"), version, nodename and domainname are unchanged: the guest needs to stay Linux.
+- Every host: on Linux configure leaves HAVE_SYSCTL off (baude-dev, glibc 2.39; musl hosts UNVERIFIED), so the
+  release reads e.g. "on Linux 5.15.112-boot2docker x86_64"; macOS 13 defines HW_MACHINE_ARCH and answers -1
+  (measured below), so its uname machine is taken. Only -1 from uname() is failure: illumos and Solaris answer a
+  nonnegative value other than 0 on success.
+Other readers of the release: none in Blink's default build. procfs.c (an --enable-vfs build only) has no version or
+osrelease entry; in the default build a guest's /proc/version and /proc/sys/kernel/osrelease are the host's own
+files, so on a Linux host they name the host's kernel and not Blink's 4.5.0, as before this patch (measured below),
+and on a host without such files they do not exist. Left so: they already disagreed with uname, and making them agree
+would mean emulating /proc files, out of this patch's scope.
+Limits:
+- The host is read once per Blink process; a fork shares it (the child's host is the same). An exec of a host program
+  is the host's own uname.
+- A host whose release has a word a guest looks for (Linux's WSL kernels say "microsoft") now carries it into the
+  guest's release; Blink on such a host is UNVERIFIED.
+- Cutting may split a multi-byte character in a host field; no gate host's fields are non-ASCII.
+- OpenBSD (is HW_MACHINE_ARCH defined, and what does it answer), FreeBSD, NetBSD amd64 and illumos are not built or
+  run here: UNVERIFIED. NetBSD 11 arm64: a kit is prepared (baude-arm64-drop/netbsd/un/), not yet run, UNVERIFIED.
+
+Measured, 2026-12-23 (US Eastern; linux-x64 is baude-dev, Linux 5.15.112-boot2docker x86_64, Ubuntu 24.04, glibc
+2.39):
+- test/fixtures/blink/unamerel.c (a static guest, raw uname syscall, printing sysname, release, machine and the
+  release's length): natively "release=5.15.112-boot2docker". Under Blink 0001-0030, -m and linear alike,
+  "release=4.5.0-blink-1.1.0", release-len 17; under 0001-0031 "release=4.5.0-blink-1.1.0 on Linux
+  5.15.112-boot2docker x86_64", release-len 54; sysname Linux and machine x86_64 under both.
+- Blink 0001-0031 under an LD_PRELOAD uname() (test only, not tracked): one answering release
+  "6.8.0-1015-averyveryverylongreleasestringthatgoesonandonandon-x" and machine aarch64 gave "4.5.0-blink-1.1.0 on
+  Linux 6.8.0-1015-averyveryverylongreleasest", release-len 64; one answering -1 gave "4.5.0-blink-1.1.0", 17.
+- The same guest reading files under Blink 0001-0031: /proc/sys/kernel/osrelease "5.15.112-boot2docker",
+  /proc/version "Linux version 5.15.112-boot2docker (root@buildkitsandbox) ...": the host's.
+- Claude Code 2.1.353 (the blobulated baude's guest, unpacked to a scratch cache) directly under Blink (-m -C /)
+  against a mock API, the first request dumped: under 0001-0030 "OS Version: Linux 4.5.0-blink-1.1.0"; under
+  0001-0031 "OS Version: Linux 4.5.0-blink-1.1.0 on Linux 5.15.112-boot2docker x86_64", "Platform: linux" and
+  "Shell: bash" unchanged; with an Agent step, the subagent's request carries the same line (0001-0030: the old one).
+- macOS 13.4 x86_64 (the Mac, natively): sysctl({CTL_HW, HW_MACHINE_ARCH}) answers -1, HW_MACHINE "x86_64", uname
+  machine "x86_64". uname.c compiled there against stub Blink headers (this Mac's clang 6 cannot build Blink itself:
+  no <stdatomic.h>) with HAVE_SYSCTL on, linked with sysctl and uname, gave "4.5.0-blink-1.1.0 on Darwin 13.4.0
+  x86_64". A full Blink build on macOS: UNVERIFIED.
+- test/blink-build.test.cjs "patch 0031" (BLINK_BUILT): at 0001-0030, fails 'no " on " in "4.5.0-blink-1.1.0"'; at
+  0001-0031 passes. Both builds' make.log have the same 2 "warning:" lines (getcpu.c's _GNU_SOURCE, open.c's frame
+  size), none from uname.c or syscall.c.
+- objcmp.sh (t2e4c's, in the baude-arm64 drop), linux-x64, 0001-0030 against 0001-0031: 165 objects, syscall.o
+  differs and uname.o is new.
+Repro: test/blink-build.test.cjs "patch 0031" (test/fixtures/blink/unamerel.c), -m and linear.
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 2c23995..be95211 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -77,6 +77,7 @@
+ #include "swap.h"
+ #include "thread.h"
+ #include "timespec.h"
++#include "uname.h"
+ #include "util.h"
+ #include "vfs.h"
+ #include "xlat.h"
+@@ -1732,7 +1733,7 @@ static int SysUname(struct Machine *m, i64 utsaddr) {
+   memset(&uts, 0, sizeof(uts));
+   strcpy(uts.machine, "x86_64");
+   strcpy(uts.sysname, "Linux");
+-  strcpy(uts.release, LINUX_VERSION "-blink-" BLINK_VERSION);
++  strcpy(uts.release, GetUnameRelease());
+   strcpy(uts.version, "#" BLINK_COMMITS " " BLINK_UNAME_V " " BUILD_TIMESTAMP);
+   memset(u.host, 0, sizeof(u.host));
+   gethostname(u.host, sizeof(u.host) - 1);
+diff --git a/blink/uname.c b/blink/uname.c
+new file mode 100644
+index 0000000..6c899fc
+--- /dev/null
++++ b/blink/uname.c
+@@ -0,0 +1,80 @@
++// uname.c: the release Blink's uname() gives the guest (local patch 0031).
++//
++// The guest is told it runs on Linux x86_64: sysname, machine and version
++// stay Linux's, since glibc and Bun need them. But a program that describes
++// its environment from uname (Claude Code's system prompt, "OS Version: Linux
++// 4.5.0-blink-1.1.0") then names Linux, while a shell it spawns runs on the
++// host. So the release goes on with " on <host sysname> <host release> <host
++// arch>", e.g. "4.5.0-blink-1.1.0 on NetBSD 11.0 aarch64": what parses a Linux
++// kernel version still sees the leading 4.5.0. The host part is cut to fit the
++// guest's 65 bytes, never the leading part. If the host's uname() fails, the
++// release is the leading part alone, as before this patch: LINUX_VERSION
++// "-blink-" BLINK_VERSION, tunables.h's, as syscall.c has it.
++//
++// The arch is the processor's, not the port's: NetBSD's uname machine is the
++// port (evbarm), its sysctl hw.machine_arch the processor (aarch64). A host
++// whose <sys/sysctl.h> defines HW_MACHINE_ARCH and that answers it is asked;
++// any other host, or one that does not answer it (macOS 13 defines it, -1),
++// gives uname's machine (Linux: x86_64, aarch64). It is computed once, at the
++// first guest uname(), and kept.
++#include <string.h>
++#include <sys/types.h>
++#include <sys/utsname.h>
++#include "assert.h"
++#include "builtin.h"
++#include "linux.h"
++#include "macros.h"
++#include "thread.h"
++#include "tunables.h"
++#include "uname.h"
++
++#ifdef HAVE_SYSCTL
++#include <sys/sysctl.h>
++#endif
++
++static struct {
++  pthread_once_t_ once;
++  char release[sizeof(((struct utsname_linux *)0)->release)];
++} g_uname = {PTHREAD_ONCE_INIT_};
++
++// Appends s to the string in buf, as much of it as fits in size bytes.
++static void AppendCut(char *buf, size_t size, const char *s) {
++  size_t i = strlen(buf);
++  while (*s && i + 1 < size) buf[i++] = *s++;
++  buf[i] = 0;
++}
++
++static void InitUnameRelease(void) {
++  struct utsname h;
++  const char *arch;
++  size_t z = sizeof(g_uname.release);
++#if defined(HAVE_SYSCTL) && defined(HW_MACHINE_ARCH)
++  char machine_arch[sizeof(h.machine)];
++  size_t n = sizeof(machine_arch) - 1;
++  int mib[] = {CTL_HW, HW_MACHINE_ARCH};
++#endif
++  g_uname.release[0] = 0;
++  AppendCut(g_uname.release, z, LINUX_VERSION "-blink-" BLINK_VERSION);
++  if (uname(&h) == -1) return;
++  arch = h.machine;
++#if defined(HAVE_SYSCTL) && defined(HW_MACHINE_ARCH)
++  memset(machine_arch, 0, sizeof(machine_arch));
++  if (sysctl(mib, ARRAYLEN(mib), machine_arch, &n, 0, 0) != -1 &&
++      *machine_arch) {
++    arch = machine_arch;
++  }
++#endif
++  AppendCut(g_uname.release, z, " on ");
++  AppendCut(g_uname.release, z, h.sysname);
++  AppendCut(g_uname.release, z, " ");
++  AppendCut(g_uname.release, z, h.release);
++  AppendCut(g_uname.release, z, " ");
++  AppendCut(g_uname.release, z, arch);
++}
++
++// Returns the guest's release: LINUX_VERSION "-blink-" BLINK_VERSION, then the
++// host's name, cut to fit a struct utsname_linux release, NUL included.
++const char *GetUnameRelease(void) {
++  unassert(!pthread_once_(&g_uname.once, InitUnameRelease));
++  return g_uname.release;
++}
+diff --git a/blink/uname.h b/blink/uname.h
+new file mode 100644
+index 0000000..979d4bd
+--- /dev/null
++++ b/blink/uname.h
+@@ -0,0 +1,6 @@
++#ifndef BLINK_UNAME_H_
++#define BLINK_UNAME_H_
++
++const char *GetUnameRelease(void);
++
++#endif /* BLINK_UNAME_H_ */

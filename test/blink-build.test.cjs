@@ -16,7 +16,8 @@
 // when it cannot (patch 0025), link Blink's code readable for the JIT to copy (patch 0026), answer readlink of its own
 // /proc/self/fd/N without a host /proc (patch 0028), take preadv2's and pwritev2's flags from their sixth argument and
 // answer flags it cannot honor with EOPNOTSUPP (patch 0029), take a path /proc/self/fd/N/REST as REST under fd N's
-// directory where the host's /proc does not (patch 0030), and its build log must show what patch 0001 lets through.
+// directory where the host's /proc does not (patch 0030), end uname's release with the real host's name (patch 0031),
+// and its build log must show what patch 0001 lets through.
 // The tests of a quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter); the test of a
 // 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT; the test of the eventfd emulation forced on (patch 0024)
 // builds a fourth, or takes BLINK_BUILT_EVENTFD_EMU.
@@ -1090,6 +1091,54 @@ test('patch 0030: paths through /proc/self/fd/N/ name the files under fd N\'s di
       assert.strictEqual(r.stdout, want, `${what}: ${r.stderr.slice(0, 2000)}`);
       assert.strictEqual(r.status, 0, `${what}: exited ${r.status} (signal ${r.signal})`);
     }
+  }
+});
+
+// Patch 0031: the arch the patch takes, sysctl hw.machine_arch where the host answers it (NetBSD), else uname's
+// machine (os.machine()). NetBSD's sysctl is /sbin's, often not on a user's PATH.
+function hostArch() {
+  for (const sysctl of ['/sbin/sysctl', '/usr/sbin/sysctl', 'sysctl']) {
+    const r = spawnSync(sysctl, ['-n', 'hw.machine_arch'], { encoding: 'utf8' });
+    if (r.error && r.error.code === 'ENOENT') continue;
+    const arch = r.status === 0 ? r.stdout.trim() : '';
+    return arch || os.machine();
+  }
+  return os.machine();
+}
+
+// Patch 0031: Blink's uname told the guest "Linux 4.5.0-blink-1.1.0" and nothing more, so a program that describes
+// its environment from uname (Claude Code 2.1.353's system prompt: "OS Version: Linux 4.5.0-blink-1.1.0") named Linux
+// while the shell it spawns runs on the host. The release now goes on with " on <host sysname> <host release> <host
+// arch>", cut to fit; sysname and machine stay Linux's. MEASURED 2026-12-23 in baude-dev (Linux 5.15.112 x86_64):
+// 0001-0030, "release=4.5.0-blink-1.1.0", no " on ".
+test('patch 0031: uname\'s release starts as before and names the real host', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'unamerel');
+  if (!bin) return;
+  // os.type() is uname(3)'s sysname (libuv), the same the patch reads; os.release() its release.
+  const host = `${os.type()} ${os.release()} `;
+  for (const args of [['-m', bin], [bin]]) {
+    const r = runGuest(c, args);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr}`);
+    const field = (k) => (new RegExp(`^${k}=(.*)$`, 'm').exec(r.stdout) || [])[1];
+    const release = field('release');
+    assert.ok(release !== undefined, `${args.join(' ')}: no release line in ${JSON.stringify(r.stdout)}`);
+    assert.ok(release.startsWith('4.5.0-blink-'), `${args.join(' ')}: release ${JSON.stringify(release)}`);
+    assert.ok(release.length <= 64, `${args.join(' ')}: release is ${release.length} bytes: ${JSON.stringify(release)}`);
+    assert.strictEqual(field('release-len'), String(release.length), `${args.join(' ')}: ${r.stdout}`);
+    // The host part may be cut at 64 bytes: compare as much of " on <sysname> <release> " as fits.
+    const want = ` on ${host}`;
+    const at = release.indexOf(' on ');
+    assert.ok(at > 0, `${args.join(' ')}: no " on " in ${JSON.stringify(release)}`);
+    const tail = release.slice(at);
+    assert.ok(tail.length >= want.length ? tail.startsWith(want) : want.startsWith(tail),
+      `${args.join(' ')}: ${JSON.stringify(tail)} does not start ${JSON.stringify(want)}`);
+    // Uncut, the rest is the arch (NetBSD: aarch64, where uname's machine is the port, evbarm).
+    if (release.length < 64) assert.strictEqual(tail.slice(want.length), hostArch(), `${args.join(' ')}: ${release}`);
+    assert.strictEqual(field('sysname'), 'Linux', `${args.join(' ')}: ${r.stdout}`);
+    assert.strictEqual(field('machine'), 'x86_64', `${args.join(' ')}: ${r.stdout}`);
   }
 });
 
