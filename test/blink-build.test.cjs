@@ -1109,36 +1109,92 @@ function hostArch() {
 // Patch 0031: Blink's uname told the guest "Linux 4.5.0-blink-1.1.0" and nothing more, so a program that describes
 // its environment from uname (Claude Code 2.1.353's system prompt: "OS Version: Linux 4.5.0-blink-1.1.0") named Linux
 // while the shell it spawns runs on the host. The release now goes on with " on <host sysname> <host release> <host
-// arch>", cut to fit; sysname and machine stay Linux's. MEASURED 2026-12-23 in baude-dev (Linux 5.15.112 x86_64):
-// 0001-0030, "release=4.5.0-blink-1.1.0", no " on ".
+// arch>", whole fields only, to fit; sysname and machine stay Linux's. MEASURED 2026-12-23 in baude-dev (Linux
+// 5.15.112 x86_64): 0001-0030, "release=4.5.0-blink-1.1.0", no " on ".
+
+// The release before patch 0031, LINUX_VERSION "-blink-" BLINK_VERSION: Blink's version as `blink -v` prints it (the
+// same BLINK_VERSION), after Linux's 4.5.0 (tunables.h's LINUX_VERSION, which `blink -v` does not print).
+function oldRelease(c) {
+  const r = spawnSync(path.join(c.out, 'blink'), ['-v'], blinkOpts(c));
+  const m = /^Blink Virtual Machine (\S+) /m.exec(r.stdout || '');
+  assert.ok(m, `blink -v: ${r.stdout}${r.stderr}`);
+  return `4.5.0-blink-${m[1]}`;
+}
+
+function unameFields(stdout) {
+  const field = (k) => (new RegExp(`^${k}=(.*)$`, 'm').exec(stdout) || [])[1];
+  return { sysname: field('sysname'), release: field('release'), machine: field('machine'), len: field('release-len') };
+}
+
 test('patch 0031: uname\'s release starts as before and names the real host', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
   const bin = buildStatic(t, c, 'unamerel');
   if (!bin) return;
+  const old = oldRelease(c);
   // os.type() is uname(3)'s sysname (libuv), the same the patch reads; os.release() its release.
   const host = `${os.type()} ${os.release()} `;
   for (const args of [['-m', bin], [bin]]) {
+    const what = args.join(' ');
     const r = runGuest(c, args);
-    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr}`);
-    const field = (k) => (new RegExp(`^${k}=(.*)$`, 'm').exec(r.stdout) || [])[1];
-    const release = field('release');
-    assert.ok(release !== undefined, `${args.join(' ')}: no release line in ${JSON.stringify(r.stdout)}`);
-    assert.ok(release.startsWith('4.5.0-blink-'), `${args.join(' ')}: release ${JSON.stringify(release)}`);
-    assert.ok(release.length <= 64, `${args.join(' ')}: release is ${release.length} bytes: ${JSON.stringify(release)}`);
-    assert.strictEqual(field('release-len'), String(release.length), `${args.join(' ')}: ${r.stdout}`);
-    // The host part may be cut at 64 bytes: compare as much of " on <sysname> <release> " as fits.
-    const want = ` on ${host}`;
+    assert.strictEqual(r.status, 0, `${what}: exited ${r.status} (signal ${r.signal}): ${r.stderr}`);
+    const { sysname, release, machine, len } = unameFields(r.stdout);
+    assert.ok(release !== undefined, `${what}: no release line in ${JSON.stringify(r.stdout)}`);
+    // Each host's log records what it gave (the five-host re-gate reads it).
+    t.diagnostic(`${args[0] === '-m' ? '-m' : 'linear'}: release=${JSON.stringify(release)}`);
+    assert.ok(release.length <= 64, `${what}: release is ${release.length} bytes: ${JSON.stringify(release)}`);
+    assert.strictEqual(len, String(release.length), `${what}: ${r.stdout}`);
     const at = release.indexOf(' on ');
-    assert.ok(at > 0, `${args.join(' ')}: no " on " in ${JSON.stringify(release)}`);
+    assert.ok(at > 0, `${what}: no " on " in ${JSON.stringify(release)}`);
+    assert.strictEqual(release.slice(0, at), old, `${what}: the part before " on " in ${JSON.stringify(release)}`);
+    // Whole fields only: as much of " on <sysname> <release> <arch>" as fits, never a partial word or a trailing space.
     const tail = release.slice(at);
-    assert.ok(tail.length >= want.length ? tail.startsWith(want) : want.startsWith(tail),
-      `${args.join(' ')}: ${JSON.stringify(tail)} does not start ${JSON.stringify(want)}`);
-    // Uncut, the rest is the arch (NetBSD: aarch64, where uname's machine is the port, evbarm).
-    if (release.length < 64) assert.strictEqual(tail.slice(want.length), hostArch(), `${args.join(' ')}: ${release}`);
-    assert.strictEqual(field('sysname'), 'Linux', `${args.join(' ')}: ${r.stdout}`);
-    assert.strictEqual(field('machine'), 'x86_64', `${args.join(' ')}: ${r.stdout}`);
+    const full = ` on ${host}${hostArch()}`;
+    assert.ok(full.startsWith(tail) && (tail === full || full[tail.length] === ' '),
+      `${what}: ${JSON.stringify(tail)} is not whole fields of ${JSON.stringify(full)}`);
+    if (old.length + full.length <= 64) assert.strictEqual(tail, full, `${what}: ${release}`);
+    assert.strictEqual(sysname, 'Linux', `${what}: ${r.stdout}`);
+    assert.strictEqual(machine, 'x86_64', `${what}: ${r.stdout}`);
+  }
+});
+
+// Patch 0031's fitting and fallback, through a host uname() the test chooses: test/fixtures/blink/unameshim.c,
+// LD_PRELOADed into Blink. Linux hosts only (a dynamically linked Blink, a host `cc`). Blink reads the host once per
+// process, so each case is its own run. The leading part is 17 bytes, " on Linux" 9 more: 26 used of 64.
+test('patch 0031: a host field that does not fit whole is left out with its separator; a failed uname gives the old release', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  if (process.platform !== 'linux') return t.skip('LD_PRELOAD of a host uname(): Linux hosts only');
+  const c = setup();
+  const bin = buildStatic(t, c, 'unamerel');
+  if (!bin) return;
+  const so = path.join(c.tmp, 'unameshim.so');
+  const cc = spawnSync('cc', ['-shared', '-fPIC', '-O1', '-o', so, path.join(__dirname, 'fixtures', 'blink', 'unameshim.c')],
+    { encoding: 'utf8' });
+  if (cc.error) return t.skip(`no host cc to build the uname shim: ${cc.error.message}`);
+  assert.strictEqual(cc.status, 0, `cc unameshim.c: ${cc.stderr}`);
+  const old = oldRelease(c);
+  const p = `${old} on Linux`;
+  const rel = (n) => 'r'.repeat(n);
+  const cases = [
+    // [what, env, the release wanted]
+    ['all fit, exactly 64', { UNAMESHIM_RELEASE: rel(30), UNAMESHIM_MACHINE: 'x86_64' }, `${p} ${rel(30)} x86_64`],
+    ['the arch does not fit whole', { UNAMESHIM_RELEASE: rel(35), UNAMESHIM_MACHINE: 'x86_64' }, `${p} ${rel(35)}`],
+    ['the release fills 64 exactly', { UNAMESHIM_RELEASE: rel(37), UNAMESHIM_MACHINE: 'x86_64' }, `${p} ${rel(37)}`],
+    ['the release does not fit whole', { UNAMESHIM_RELEASE: rel(38), UNAMESHIM_MACHINE: 'x86_64' }, p],
+    ['uname fails', { UNAMESHIM_FAIL: '1' }, old],
+  ];
+  for (const [what, env, want] of cases) {
+    const opts = blinkOpts(c);
+    opts.env = { ...opts.env, ...env, LD_PRELOAD: so };
+    const r = spawnSync(path.join(c.out, 'blink'), [bin], opts);
+    assert.strictEqual(r.status, 0, `${what}: exited ${r.status} (signal ${r.signal}): ${r.stderr}`);
+    const { release } = unameFields(r.stdout);
+    if (what === 'all fit, exactly 64' && release && release.includes(' on ') && !release.includes(rel(30))) {
+      return t.skip(`LD_PRELOAD did not reach Blink's uname(): ${JSON.stringify(release)}`);
+    }
+    assert.strictEqual(release, want, what);
   }
 });
 

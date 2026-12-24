@@ -35,7 +35,7 @@ Nor did they look at what Claude Code tells the model about its host: until patc
 | segv-residual (new) | FinishJit() installed a path outside the lock that retires JIT blocks (amplified A/B 7/48 vs 0/48) | FIXED by patch 0010 |
 | interactive-input-exit | Blink read preadv2's flags from pos_h and refused them with EINVAL; Claude Code's REPL then exits at the first key typed (Bun's per-errno handling inferred, UNVERIFIED) | FIXED by patch 0029 (first revision: linux-x64 2/2, NetBSD 11.1 amd64 3/3, NetBSD 11 arm64 3/3; the current revision not run interactively, UNVERIFIED) |
 | write-tool-erofs | Blink passed the guest's "/proc/self/fd/N/REST" paths to the host unchanged; NetBSD's /proc does not follow fd/N, and renameat answered EROFS (ktrace, report-mocknb-arm64.txt) | FIXED by patch 0030 (NetBSD 11 arm64, after fix round 1: fixture 45 'want' lines (44-45 cases) to 0, -m and linear, Write/Read/Edit ok, rc 0 in 31 s; report-nb30b-arm64.txt); fix round 2 not run off Linux, UNVERIFIED |
-| wrong-os-in-prompt | Blink's uname release was "4.5.0-blink-1.1.0" alone, so Claude Code's system prompt read "OS Version: Linux 4.5.0-blink-1.1.0" while its Bash tool runs on the host (mock-API capture); in a stand-in A/B on NetBSD 11 arm64, 21/36 commands worked as is, 35/36 with the host named | FIXED by patch 0031 on linux-x64 (fixture, Claude Code's env block and a subagent's name the host); NetBSD 11 arm64 kit prepared, not run, UNVERIFIED; whether real sessions pick better commands, UNVERIFIED |
+| wrong-os-in-prompt | Blink's uname release was "4.5.0-blink-1.1.0" alone, so Claude Code's system prompt read "OS Version: Linux 4.5.0-blink-1.1.0" while its Bash tool runs on the host (mock-API capture); in a stand-in A/B on NetBSD 11 arm64, 21/36 commands worked as is, 35/36 with the host named | FIXED by patch 0031: NetBSD 11 arm64 (the fixture and Claude Code's main and subagent env blocks name "NetBSD 11.0_RC2 aarch64"; report-un-nb-arm64.txt), linux-x64 the same with the host's Linux; other gate hosts UNVERIFIED pending the re-gate; whether real sessions pick better commands, UNVERIFIED |
 
 Task 4's experiments ran in a fresh scratch dir, `baude-dev:/home/tester/t4`, with its own Blink work tree (the pin
 plus 0001-0006, then each fix). Where runs went concurrently the lane count is given. The container was restarted
@@ -1424,46 +1424,63 @@ a subagent's the same, while the Bash tool runs on the host. A stand-in A/B test
 not Claude Code with a login; 3 runs x 12 shell tasks per variant, every answer run on NetBSD 11 arm64;
 `baude-arm64-drop/netbsd/ab/report-ab-nb-arm64.txt`, cksum `1029617370 4331`): the block as it was, 21/36 commands
 worked; the only change being "OS Version: Linux 4.5.0-blink-1.1.0 on NetBSD 11.0 aarch64", 35/36; a native NetBSD
-block, for reference, 33/36.
+block, for reference, 33/36. The stand-in's text was close to, not exactly, what ships: "11.0" where the host says
+"11.0_RC2", and "Shell: bash" where Claude Code there says "Shell: zsh".
 
 **Fix.** Patch 0031 (a new blink/uname.c) makes the release "4.5.0-blink-1.1.0 on <host sysname> <host release>
-<host arch>", from the host's uname(3), computed at the first guest uname() and kept. The leading part is never cut,
-so a Linux version parser sees 4.5.0 as before; the host part is cut to fit 64 characters. If the host's uname()
-fails the release is the old one. The arch is sysctl hw.machine_arch where the host's headers define HW_MACHINE_ARCH
-and it answers (NetBSD: aarch64 rather than the port, evbarm), else uname's machine. sysname, machine and version
-are unchanged. Blink's default build has no /proc/version or /proc/sys/kernel/osrelease of its own: a guest reads the
-host's, as before (on Linux they name the host's kernel, measured).
+<host arch>", from the host's uname(3), computed at the first guest uname() and kept (no lock: the first caller to
+claim the slot keeps its copy). The leading part is never cut, so a Linux version parser sees 4.5.0 as before; the
+host part goes in whole fields to fit 64 characters, a field that does not fit being left out with its separator,
+never a partial word or a trailing space. If the host's uname() fails the release is the old one. The arch is sysctl
+hw.machine_arch where the host's headers define HW_MACHINE_ARCH and it answers (NetBSD: aarch64 rather than the port,
+evbarm), else uname's machine (illumos would give its platform class, i86pc; UNVERIFIED). sysname, machine and
+version are unchanged. Blink's default build has no /proc/version or /proc/sys/kernel/osrelease of its own: a guest
+reads the host's, as before (on Linux they name the host's kernel, measured).
 
 **Measured** 2026-12-23 (US Eastern) on linux-x64 (baude-dev, Linux 5.15.112-boot2docker):
 
 - `test/fixtures/blink/unamerel.c` (static, raw uname): under 0001-0030, -m and linear, "4.5.0-blink-1.1.0"; under
   0001-0031 "4.5.0-blink-1.1.0 on Linux 5.15.112-boot2docker x86_64" (54 bytes); sysname Linux, machine x86_64 under
-  both. With an LD_PRELOAD uname() (test only): a 63-character host release gave a 64-byte release, the host part
-  cut; a failing uname() gave "4.5.0-blink-1.1.0".
+  both.
+- `test/fixtures/blink/unameshim.c`, a host uname() LD_PRELOADed into Blink (Linux hosts only): host releases of 30,
+  35, 37 and 38 characters give all three fields (64 bytes), the release without the arch, the release filling 64,
+  and no host release at all ("4.5.0-blink-1.1.0 on Linux"); a failing uname() gives "4.5.0-blink-1.1.0". 0031 as
+  first committed (cut byte by byte) failed the 35 case with a trailing " x"; fix round 1 passes all five.
 - Claude Code 2.1.353 directly under Blink (-m -C /) against a mock API: 0001-0030 "OS Version: Linux
-  4.5.0-blink-1.1.0"; 0001-0031 "OS Version: Linux 4.5.0-blink-1.1.0 on Linux 5.15.112-boot2docker x86_64", in the
-  main request and a subagent's alike. Whether the model then picks better commands in real sessions is UNVERIFIED
-  (the A/B above used stand-ins).
-- `test/blink-build.test.cjs` "patch 0031": fails at 0001-0030 ('no " on " in "4.5.0-blink-1.1.0"'), passes at
-  0001-0031. objcmp.sh, 0001-0030 against 0001-0031: of 165 objects syscall.o differs and uname.o is new.
+  4.5.0-blink-1.1.0"; 0001-0031, as first committed and after fix round 1, "OS Version: Linux 4.5.0-blink-1.1.0 on
+  Linux 5.15.112-boot2docker x86_64", in the main request and a subagent's alike. Whether the model then picks better
+  commands in real sessions is UNVERIFIED (the A/B above used stand-ins).
+- `test/blink-build.test.cjs` "patch 0031" fails at 0001-0030 ('no " on " in "4.5.0-blink-1.1.0"') and passes at
+  0001-0031; it checks that the part before " on " is the old release exactly (Blink's version from `blink -v`), and
+  prints the release it saw (a diagnostic) so each host's log records it. objcmp.sh, 0001-0030 against 0001-0031: of
+  165 objects syscall.o differs and uname.o is new; 0031 as first committed against fix round 1: syscall.o and
+  uname.o.
 - `node --test test/blink-build.test.cjs test/build-blink-script.test.cjs`, BLINK_BUILT, _QUARTER, _HUGEJIT and
-  _EVENTFD_EMU all 0001-0031 builds: 68 tests, 67 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD only).
-  Fresh suite (a clone of the commit, deps/claude/node_modules copied in): 5059 tests, 4045 pass, 3 fail, 1011
-  skipped. The 3: test/rg-spawn.test.cjs's async-rg test (passed when rerun alone) and test/file-watchdog.test.cjs's
-  two survivor checks, which fail the same way at da078bce in the same container (its pid 1 is `sleep infinity`,
-  not tini, and does not reap; defunct processes from two days before are visible).
-- The NetBSD kit's script, dry-run in baude-dev with a 0001-0030 Blink standing in for tint's: 31 patches applied,
-  the fixture and both env blocks (main and subagent) as above, rc 0 throughout.
-- macOS 13.4 x86_64: HW_MACHINE_ARCH is defined and sysctl answers -1, so uname's machine is taken; uname.c built
-  there against stub Blink headers gave "4.5.0-blink-1.1.0 on Darwin 13.4.0 x86_64". A real macOS Blink build is
-  UNVERIFIED (this Mac's clang 6 cannot build Blink).
+  _EVENTFD_EMU all at 0031: as first committed 68 tests, 67 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD
+  only); after fix round 1, 69 tests, 68 pass, 0 fail, 1 skipped. Fresh suite (a clone of the first commit,
+  deps/claude/node_modules copied in): 5059 tests, 4045 pass, 3 fail, 1011 skipped. The 3: test/rg-spawn.test.cjs's
+  async-rg test (passed when rerun alone) and test/file-watchdog.test.cjs's two survivor checks, which fail the same
+  way at da078bce in the same container (its pid 1 is `sleep infinity`, not tini, and does not reap; defunct
+  processes from two days before are visible).
+- macOS 13.4 x86_64: HW_MACHINE_ARCH is defined and sysctl answers -1, so uname's machine is taken; uname.c as first
+  committed, built there against stub Blink headers, gave "4.5.0-blink-1.1.0 on Darwin 13.4.0 x86_64". A real macOS
+  Blink build is UNVERIFIED (this Mac's clang 6 cannot build Blink).
 
-Not run: NetBSD 11 arm64 (a kit, `baude-arm64-drop/netbsd/un/`, builds 0001-0031 there, runs the fixture under the
-old and new Blink and captures Claude Code's env block; UNVERIFIED until it is run), NetBSD amd64, OpenBSD (whether
-its headers define HW_MACHINE_ARCH), FreeBSD, illumos: UNVERIFIED.
+NetBSD 11 arm64, the coordinator's run of `un.sh` (`baude-arm64-drop/netbsd/un/report-un-nb-arm64.txt`, cksum
+`3893251164 1897`; 0031 as first committed, tree31.tgz of 165fafa2): uname -m "evbarm", uname -p and sysctl
+hw.machine_arch "aarch64", uname -r "11.0_RC2"; "checking for sysctl()... yes", so the HW_MACHINE_ARCH branch is
+compiled and taken; 31 patches applied, 0 warnings in make.log. The fixture, -m and linear alike: tint's Blink
+"4.5.0-blink-1.1.0" (17), 0001-0031 "4.5.0-blink-1.1.0 on NetBSD 11.0_RC2 aarch64" (44). Claude Code 2.1.353 under
+each, one Agent step: main and subagent "OS Version: Linux 4.5.0-blink-1.1.0" under the old Blink, "OS Version: Linux
+4.5.0-blink-1.1.0 on NetBSD 11.0_RC2 aarch64" under the new; "Platform: linux", "Shell: zsh"; rc 0 in 12 and 11 s,
+stderr empty. Fix round 1 there: not yet run (the coordinator reruns it from tree31b.tgz), UNVERIFIED.
 
-Tiers: 0031 is code every host compiles (uname.o, syscall.o); the sysctl call is compiled only where configure found
-sysctl() and the headers define HW_MACHINE_ARCH. It changes one field of one syscall's answer.
+Per-host arch on the other gate hosts (NetBSD 11.1 amd64, OpenBSD 8.0 amd64, Ubuntu 24 arm64): UNVERIFIED pending the
+patch 0031 re-gate, whose blink-build logs record each host's release. FreeBSD and illumos: not run, UNVERIFIED.
+
+Tiers: 0031 was built on linux-x64 and NetBSD 11 arm64 (uname.o, syscall.o); the other gate hosts build it at the
+re-gate. The sysctl call is compiled only where configure found sysctl() and the headers define HW_MACHINE_ARCH. It
+changes one field of one syscall's answer.
 
 ## Not a failure class, but noted
 
