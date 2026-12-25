@@ -21,8 +21,8 @@
 // gate FILES below, whose every test the job accounts for (the files linux-x64-pty and its siblings
 // used to account for by skip count).
 //
-// THE DEFAULT IS THE SUITE. test/run.mjs runs every test file, so both suite rows (suite.yml's
-// ubuntu-latest and windows-latest) must run, and pass, EVERY registered gate, except:
+// THE DEFAULT IS THE SUITE. test/run.mjs runs every test file, so every suite row (suite.yml's `row:` values: ubuntu,
+// windows, macOS, and musl in an Alpine container) must run, and pass, EVERY registered gate, except:
 //   PLACED  a gate a suite row cannot run, and the job(s) that must run it instead (with why);
 //   EXEMPT  a gate no CI job runs, by name, with the measured reason (or the BACKLOG entry).
 // A new gate is therefore declared the moment it is registered: if it skips in the suite it is
@@ -52,8 +52,10 @@ const TJS_LEGS = require('../scripts/tjs-legs.mjs');
 const judgedLegs = (tier) => TJS_LEGS.legsFor(tier).filter((l) => !l['soft-fail']).map((l) => l.leg);
 const legJob = (leg) => ({ id: `leg-${leg}`, workflow: LEG, job: null, leg });
 const JOBS = [
-  { id: 'test-ubuntu-latest', workflow: SUITE, job: 'suite', carries: ['os: ubuntu-latest'], suite: true },
-  { id: 'test-windows-latest', workflow: SUITE, job: 'suite', carries: ['os: windows-latest'], suite: true },
+  { id: 'test-ubuntu-latest', workflow: SUITE, job: 'suite', carries: ['row: ubuntu-latest'], suite: true },
+  { id: 'test-windows-latest', workflow: SUITE, job: 'suite', carries: ['row: windows-latest'], suite: true },
+  { id: 'test-macos-latest', workflow: SUITE, job: 'suite', carries: ['row: macos-latest'], suite: true },
+  { id: 'test-alpine', workflow: SUITE, job: 'suite', carries: ['row: alpine'], suite: true },
   { id: 'node-shim-oracle', workflow: CI, job: 'node-shim-oracle' },
   { id: 'node-shim-oracle-darwin', workflow: CI, job: 'node-shim-oracle-darwin' },
   { id: 'native-builder-oracle', workflow: CI, job: 'native-builder-oracle' },
@@ -61,6 +63,7 @@ const JOBS = [
   { id: 'windows-amd64-tests', workflow: CI, job: 'windows-amd64-tests' },
   { id: 'windows-arm64-tests', workflow: CI, job: 'windows-arm64-tests' },
   { id: 'windows-amd64-tui', workflow: CI, job: 'windows-amd64-tui' },
+  { id: 'fidelity-matrix', workflow: CI, job: 'fidelity-matrix' },
   // The engine legs (tjs-legs.yml's `leg`, which every tier calls) run the suite-side hermeticity
   // check through the build-leg action, and each uploads its own list (gates-ran-<github.job>-<leg>).
   ...judgedLegs('ci').map(legJob),
@@ -144,14 +147,20 @@ const PLACED = {
   'text-diff-sliceansi': { jobs: ['linux-x64-pty'], why: TEXT_ORACLE },
   'text-diff-wrapansi': { jobs: ['linux-x64-pty'], why: TEXT_ORACLE },
   'text-diff-wrapansi-cases': { jobs: ['linux-x64-pty'], why: TEXT_ORACLE },
+  // fidelity-matrix: every reporting job's cells, the five first-ring carves, and the whole git history.
+  'fidelity-matrix': { jobs: ['fidelity-matrix'],
+    why: 'its rows are the union over five provider carves (2 GB), which only that job fetches: "are not on hand"' },
+  'fidelity-matrix-only-grows': { jobs: ['fidelity-matrix'],
+    why: 'it holds two files to their committed predecessor, and the suite checks out one commit: "fetch-depth: 0"' },
   // The engine legs: the engine this leg just built.
   'engine-hermeticity': { jobs: JOBS.filter((j) => j.leg).map((j) => j.id),
     why: 'needs a built engine (CLODE_DEPSCAN_ENGINE), which only an engine leg has: "CLODE_DEPSCAN_ENGINE is unset"' },
-  // Windows-only skips: the ubuntu row runs them.
-  'depscan-agrees-with-native-tool': { jobs: ['test-ubuntu-latest'],
+  // Gates one or more suite rows cannot run, placed in the rows that can. The macOS and Alpine rows were measured before
+  // they first ran in CI (2026-12-25), on a macOS arm64 host and in node:26.15.0-alpine set up as suite.yml does.
+  'depscan-agrees-with-native-tool': { jobs: ['test-ubuntu-latest', 'test-macos-latest', 'test-alpine'],
     why: 'the windows runner has no dumpbin outside a VS developer prompt: "no dumpbin"' },
-  'rg-every-surface-node': { jobs: ['test-ubuntu-latest'], why: 'windows has no /bin/sh for its ugrep stub' },
-  'rg-regex-prefilter-superset': { jobs: ['test-ubuntu-latest'],
+  'rg-every-surface-node': { jobs: ['test-ubuntu-latest', 'test-macos-latest', 'test-alpine'], why: 'windows has no /bin/sh for its ugrep stub' },
+  'rg-regex-prefilter-superset': { jobs: ['test-ubuntu-latest', 'test-macos-latest', 'test-alpine'],
     why: 'suite.yml installs ugrep on Linux only (no Windows package): "no ugrep on this host"' },
   // It reads the engine's vendor checkout (tjsVendorParentDir) since 2026-12-07, which suite.yml fetches on Linux only.
   'vendored-archive-rule-overrides': { jobs: ['test-ubuntu-latest'],
@@ -233,6 +242,10 @@ const FILES = {
   'test/node-shim-tty.test.cjs': { jobs: ['windows-amd64-tui'], skips: {
     'process.stdout emits resize with updated columns on SIGWINCH': 'SIGWINCH/resize N/A on Windows ConPTY (node emits none either)',
   } },
+  // fidelity-matrix: the matrix's own tests, whose live halves need the five carves or the Nodes naude embeds.
+  'test/fidelity/matrix/gate.test.cjs': { jobs: ['fidelity-matrix'] },
+  'test/fidelity/matrix/applicability.test.cjs': { jobs: ['fidelity-matrix'] },
+  'test/fidelity/matrix/binary-requirements.test.cjs': { jobs: ['fidelity-matrix'] },
   // native-builder-oracle: the native builder's acceptances, `skipped 0` in the job.
   'test/clode-native.test.cjs': { jobs: ['native-builder-oracle'] },
   'test/oracle-binaries.test.cjs': { jobs: ['native-builder-oracle'] },
@@ -445,7 +458,7 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
   // RE-RUNS AND COLLISIONS. v4 artifacts are run-scoped and immutable: every gates-ran-* upload overwrites, so a
   // re-run attempt replaces its OWN list instead of colliding with it. That is only safe if no two jobs of one run
   // can produce the same name: every name is unique across the declared jobs' texts (one text per workflow job, so
-  // the two suite rows, which share suite.yml's job, count once and differ by matrix.os), and the engine legs'
+  // the suite rows, which share suite.yml's job, count once and differ by matrix.row), and the engine legs'
   // name (gates-ran-leg-<leg>, shared by every caller of tjs-legs.yml) is kept unique by the leg-set check below.
   {
     const seen = new Map();
@@ -591,7 +604,7 @@ function needKey(j, manifest = MANIFEST) {
 //   DARK        everything else: a gate that REPORTED skipped or failed (it was reached, whatever the job's
 //               result), or anything absent from a job that succeeded (or whose result is unknown). The gate is
 //               hidden, which is the failure this guard exists for.
-// One evidence limit: both suite rows are ci.yml's one `test` job (a matrix inside suite.yml), and needs.test.result
+// One evidence limit: every suite row is ci.yml's one `test` job (a matrix inside suite.yml), and needs.test.result
 // is the matrix's combined result, so one red row makes the OTHER row's absences UNOBSERVED too. Per-row results are
 // not in `needs`; a row's own list, when it exists, is the per-row evidence, and its reported skips stay DARK.
 function checkRan({ manifest, records, registry = [], needs = null }) {

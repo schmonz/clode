@@ -6,7 +6,7 @@
 //
 // The fixture tests feed buildNotTarget/unionRows fake FAMILY GENERATORS (carve text is a list of row ids)
 // so the applicability logic is proven apart from the generators, which rows.test.cjs proves on their own.
-// The live test runs the real generators over the real 2.1.337 provider of every first-ring platform.
+// The live test runs the real generators over UPSTREAM_PIN's real provider of every first-ring platform.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -17,6 +17,7 @@ const { FIRST_RING, secondRing } = require('./model.cjs');
 const os = require('node:os');
 const { macho, elf, BUILD } = require('./binary-fixtures.cjs');
 const { nodeBinPath } = require('../../../libexec/clode-node.cjs');
+const { upstreamPin } = require('../../../libexec/upstream-pin.cjs');
 
 // A fake carve is its row ids, whitespace-separated; a family generator keeps its own prefix. The word
 // BROKEN:<family> makes that family's generator report BROKEN instead.
@@ -182,7 +183,8 @@ test('unionRows: the union, per-platform sets, and every BROKEN named by platfor
 // LIVE: every first-ring provider carve at the pin, as `clode fetch claude` stores them under the scratch
 // HOME (CLODE_FETCH_PLATFORM chose each; the store keys linux-x64 and linux-x64-musl both `linux-amd64`,
 // so the musl one lives under a second HOME). Skips unless all five are present.
-const STORE = (home) => path.join(home, '.local', 'share', 'clode', 'providers', '2.1.337');
+const PIN = upstreamPin(path.resolve(__dirname, '..', '..', '..'));
+const STORE = (home) => path.join(home, '.local', 'share', 'clode', 'providers', PIN);
 function liveProviders() {
   const home = process.env.CLODE_MATRIX_PROVIDER_HOME;
   const musl = process.env.CLODE_MATRIX_PROVIDER_HOME_MUSL;
@@ -200,7 +202,7 @@ function liveProviders() {
 test('live: the union over every first-ring provider carve is a superset of the darwin-arm64 rows', (t) => {
   const bins = liveProviders();
   if (bins === null) {
-    t.skip('set CLODE_MATRIX_PROVIDER_HOME (+ _MUSL) to scratch HOMEs holding the 2.1.337 providers');
+    t.skip(`set CLODE_MATRIX_PROVIDER_HOME (+ _MUSL) to scratch HOMEs holding the ${PIN} providers`);
     return;
   }
   const { carveTextFor } = require('./rows/tools.cjs');

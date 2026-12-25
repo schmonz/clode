@@ -649,7 +649,9 @@ jobs:
   test:
     # After the engine legs: suite.yml downloads the engine they built (tjs-<leg>) for its quaude rows. Runs whatever
     # they concluded; a missing engine is the suite's skips, judged by gates-ran-in-ci's skipped-everywhere.
-    needs: [changes, tjs]
+    # tjs-macos builds the macOS row's engine. A reusable workflow is one job to its caller, so every row waits for that
+    # leg; it is not the slowest thing this job already waits for.
+    needs: [changes, tjs, tjs-macos]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/suite.yml
     permissions:
@@ -788,6 +790,11 @@ jobs:
             }
             console.log("reference node: " + process.version + ", musl-linked (no glibcVersionRuntime)");
           '
+      # THE FIDELITY MATRIX'S CELLS (test/fidelity/matrix/report-cell.cjs): with CLODE_MATRIX_OUT set, every test below that
+      # judges quaude or naude against a reference also records the cell it judged, and the upload near the end hands
+      # them to the fidelity-matrix job. test/ci-matrix-reports.test.cjs holds every job running such a test to both.
+      - name: Record the fidelity matrix's cells (CLODE_MATRIX_OUT)
+        run: echo "CLODE_MATRIX_OUT=$RUNNER_TEMP/matrix" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8.0.2
         with:
           name: tjs-linux-x64-musl   # bare static engine from the CI-tier leg
@@ -980,6 +987,14 @@ jobs:
           path: ${{ runner.temp }}/gates-ran
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
+      - name: Upload this job's matrix cells (judged by fidelity-matrix)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: matrix-results-node-shim-oracle
+          path: ${{ runner.temp }}/matrix
+          if-no-files-found: warn
+          overwrite: true   # as the gate list's
       # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
@@ -1338,6 +1353,11 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
+      # THE FIDELITY MATRIX'S CELLS (test/fidelity/matrix/report-cell.cjs): with CLODE_MATRIX_OUT set, every test below that
+      # judges quaude or naude against a reference also records the cell it judged, and the upload near the end hands
+      # them to the fidelity-matrix job. test/ci-matrix-reports.test.cjs holds every job running such a test to both.
+      - name: Record the fidelity matrix's cells (CLODE_MATRIX_OUT)
+        run: echo "CLODE_MATRIX_OUT=$RUNNER_TEMP/matrix" >> "$GITHUB_ENV"
       # linux-x64-musl is a STATIC musl build (same artifact node-shim-oracle and
       # native-builder-oracle already consume on this same runner OS) — it runs
       # fine on this glibc runner, confirmed the same way those jobs rely on it.
@@ -1772,6 +1792,14 @@ jobs:
           path: ${{ runner.temp }}/gates-ran
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
+      - name: Upload this job's matrix cells (judged by fidelity-matrix)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: matrix-results-linux-x64-pty
+          path: ${{ runner.temp }}/matrix
+          if-no-files-found: warn
+          overwrite: true   # as the gate list's
       # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
@@ -1814,6 +1842,11 @@ jobs:
       - uses: actions/setup-node@v7.2.0
         with:
           node-version-file: .tool-versions
+      # THE FIDELITY MATRIX'S CELLS (test/fidelity/matrix/report-cell.cjs): with CLODE_MATRIX_OUT set, every test below that
+      # judges quaude or naude against a reference also records the cell it judged, and the upload near the end hands
+      # them to the fidelity-matrix job. test/ci-matrix-reports.test.cjs holds every job running such a test to both.
+      - name: Record the fidelity matrix's cells (CLODE_MATRIX_OUT)
+        run: echo "CLODE_MATRIX_OUT=$RUNNER_TEMP/matrix" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8.0.2
         with:
           name: tjs-darwin-arm64   # bare arm64 engine from the CI-tier darwin leg
@@ -2071,6 +2104,14 @@ jobs:
           path: ${{ runner.temp }}/gates-ran
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
+      - name: Upload this job's matrix cells (judged by fidelity-matrix)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: matrix-results-node-shim-oracle-darwin
+          path: ${{ runner.temp }}/matrix
+          if-no-files-found: warn
+          overwrite: true   # as the gate list's
       # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
@@ -2078,6 +2119,87 @@ jobs:
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
         run: node scripts/record-provider.mjs --verify
+
+  # THE FIDELITY MATRIX, JUDGED (test/fidelity/matrix/gate.cjs): is quaude, and naude, the same as native, per feature and
+  # per first-ring platform. Every job above that runs a cell provider records what it judged (CLODE_MATRIX_OUT) and
+  # uploads it as matrix-results-<job>; this one downloads them all, computes the rows from the five first-ring carves of
+  # UPSTREAM_PIN, and holds the result to baseline.json: a cell that was green and is not any more is red here, as is a
+  # row generator that broke. A red or unmeasured cell that was never green is a number in the summary, not a failure.
+  # Runs once every reporting job FINISHES, whatever its conclusion, so a dead leg's cells show as unmeasured and the
+  # matrix is still judged. Not in release.yml: the legs there upload their cells, and the push already judged them.
+  fidelity-matrix:
+    needs: [changes, test, node-shim-oracle, node-shim-oracle-darwin, linux-x64-pty]
+    if: needs.changes.outputs.code != 'false' && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      # The whole history: fidelity-matrix-only-grows reads baseline.json and rows-golden.json as they were before.
+      - uses: actions/checkout@v7.0.1
+        with:
+          submodules: false
+          fetch-depth: 0
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: matrix-results-*
+          path: ${{ runner.temp }}/matrix-results
+      # THE FIVE CARVES the rows are computed from: a job that judged only its own platform's would lose every row the
+      # others add. `clode fetch claude` verifies each download's sha256 and stores it; the store keys linux-x64 and
+      # linux-x64-musl alike, so musl's lives under a second HOME. They are read, never run, so nothing is recorded with
+      # scripts/record-provider.mjs. Two Nodes too: what naude embeds decides where naude can run at all.
+      # Not cached: 2 GB per pin would push out the engine caches the legs live on, to save a few minutes here.
+      - name: Fetch every first-ring provider at the pin, and the Nodes naude embeds
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
+          [ -n "$V" ] || { echo "ERROR: UPSTREAM_PIN names no claude-code version" >&2; exit 2; }
+          H="$RUNNER_TEMP/first-ring"; M="$RUNNER_TEMP/first-ring-musl"
+          mkdir -p "$H" "$M"
+          start=$(date +%s)
+          for p in darwin-arm64 darwin-x64 linux-x64 win32-x64; do
+            HOME="$H" CLODE_FETCH_PLATFORM="$p" node scripts/stage0.mjs fetch claude "$V"
+          done
+          HOME="$M" CLODE_FETCH_PLATFORM=linux-x64-musl node scripts/stage0.mjs fetch claude "$V"
+          for t in macos-amd64 linux-amd64; do HOME="$H" node scripts/stage0.mjs fetch node --target "$t"; done
+          echo "fetched five providers of $V and two Nodes in $(( $(date +%s) - start ))s"
+          { echo "CLODE_MATRIX_PROVIDER_HOME=$H"; echo "CLODE_MATRIX_PROVIDER_HOME_MUSL=$M"; } >> "$GITHUB_ENV"
+      # CLODE_MATRIX_BEFORE: the commit main was at before this PUSH, and only a push's: a pull request's own `before` is
+      # its last head, which would forgive a loss the first push of the branch made. Empty means the merge base with main.
+      # gate.cjs's predecessorRef says which it used, falls back out loud, or fails; it never passes silently.
+      - name: Matrix — no green cell lost, no row generator broken, and the baseline only grew
+        if: ${{ !cancelled() }}
+        env:
+          CLODE_MATRIX_RESULTS: ${{ runner.temp }}/matrix-results
+          CLODE_MATRIX_BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$CLODE_MATRIX_RESULTS" "$RUNNER_TEMP/gates-ran"
+          node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates-ran/fidelity-matrix.jsonl" \
+            test/fidelity/matrix/gate.test.cjs test/fidelity/matrix/applicability.test.cjs \
+            test/fidelity/matrix/binary-requirements.test.cjs
+      - name: The matrix itself, in this run's summary
+        if: ${{ !cancelled() }}
+        env:
+          CLODE_MATRIX_RESULTS: ${{ runner.temp }}/matrix-results
+        run: |
+          mkdir -p "$CLODE_MATRIX_RESULTS"
+          node scripts/fidelity-matrix.mjs --summary "$GITHUB_STEP_SUMMARY"
+      - name: Upload this job's gate list (judged by gates-ran-in-ci)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gates-ran-fidelity-matrix
+          path: ${{ runner.temp }}/gates-ran
+          if-no-files-found: warn
+          overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
 
   # THE GATE LISTS, JUDGED (observability plan Task 5; user doctrine 2026-10-05: "Job 0 is always to be able to observe
   # our current state more accurately than yesterday"). Every job above that runs a gate uploads what
@@ -2088,7 +2210,7 @@ jobs:
   # suite since 2.1.243 and passed in node-shim-oracle only as one of an anonymous "skipped 2"). Runs once every job it
   # judges FINISHES, whatever its conclusion: a red job's list still says what ran, and a missing list is the finding.
   gates-ran-in-ci:
-    needs: [changes, tjs, tjs-macos, tjs-slow, test, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui]
+    needs: [changes, tjs, tjs-macos, tjs-slow, test, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45

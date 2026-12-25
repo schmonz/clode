@@ -11,6 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { toolRows, carveTextFor, extractRegistry } = require('./rows/tools.cjs');
 const { recipeRows } = require('./rows/recipe.cjs');
+const { providerPlatformOf } = require('../../../libexec/extract-claude-js.cjs');
 const { allRows } = require('./rows/index.cjs');
 const { envRows } = require('./rows/env.cjs');
 const { flagRows } = require('./rows/flags.cjs');
@@ -285,10 +286,12 @@ test('nodeApiRows reports BROKEN when Node cannot enumerate a module the carve b
 });
 
 // The env family on the live carve, past non-empty: every named read the first cut missed (review, fix round 1)
-// is a row, and the computed reads it cannot name are COUNTED. 205 at 2.1.337: a new reader upstream adds, or a
+// is a row, and the computed reads it cannot name are COUNTED, per carve platform. A new reader upstream adds, or a
 // shape this scan stops reading, moves this number; it is never absorbed silently. When it moves, read
 // r.excluded (every entry names its module and site), then re-pin.
-const ENV_EXCLUDED_AT_PIN = 189;
+// Upstream compiles its platform branches away, so each OS's carve has its own count (measured on all five first-ring
+// carves: arch and libc change nothing).
+const ENV_EXCLUDED_AT_PIN = { darwin: 189, linux: 188, win32: 188 };
 test('env rows on the live carve: the named reads of every shape, and the computed reads counted', (t) => {
   const carve = liveCarve();
   if (carve === null) { t.skip('no CLODE_PROVIDER_BIN (point it at a real claude binary to run this)'); return; }
@@ -301,7 +304,7 @@ test('env rows on the live carve: the named reads of every shape, and the comput
     'OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY', 'GOENV', 'PGPASSFILE']) {
     assert.ok(r.rows.includes(`env:${n}`), `env:${n} is not a row`);
   }
-  assert.equal(r.excluded.length, ENV_EXCLUDED_AT_PIN, `computed env reads this scan cannot name:\n${r.excluded.join('\n')}`);
+  assert.equal(r.excluded.length, ENV_EXCLUDED_AT_PIN[providerPlatformOf(process.env.CLODE_PROVIDER_BIN)], `computed env reads this scan cannot name:\n${r.excluded.join('\n')}`);
 });
 
 // The live carve: every family non-empty, holding the row every box must have. The counts are the

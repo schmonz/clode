@@ -33,16 +33,37 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # row: this row's name, in its artifacts (test/ci-gates.cjs JOBS `test-<row>`); two rows can share an os.
         include:
+          # EACH ROW'S ENGINE IS ITS HOST NODE'S LIBC (test/ci-artifact-needs.test.cjs holds it). The suite judges the
+          # shim against the host node, and a musl engine answers musl's tables (SIGUNUSED, no RTLD_DEEPBIND, no glibc
+          # in process.report) against glibc node's (ci 47978115857: rows red for being musl, not for being wrong). So
+          # the ubuntu runner itself judges the glibc engine, and musl has its own row, in an Alpine container.
           - os: ubuntu-latest    # linux-x64
-            # glibc, the runner's own libc: the suite judges the shim against the host node, and a musl engine
-            # answers musl's tables (SIGUNUSED, no RTLD_DEEPBIND, no glibc in process.report) against glibc
-            # node's (ci 47978115857). musl is judged against musl node in node-shim-oracle's alpine container.
-            # test/ci-artifact-needs.test.cjs holds each row's engine to its runner's libc.
             engine: linux-x64-glibc
+            row: ubuntu-latest
           - os: windows-latest   # windows-amd64
             engine: windows-amd64
+            row: windows-latest
+          # darwin-arm64: the platform the fidelity matrix records its fallback reference on, and the one macOS suite run.
+          - os: macos-latest
+            engine: darwin-arm64
+            row: macos-latest
+          # linux-x64-musl. Until 2026-12-25 musl was judged only by node-shim-oracle (ci.yml): this suite had no musl
+          # node to judge it against, since setup-node serves glibc builds only. The container brings one: the image IS
+          # this row's node, held to .tool-versions below and by test/node-pins-agree.test.cjs. naude is not judged here:
+          # it embeds nodejs.org's glibc Node, which does not run on musl (not a target, test/fidelity/matrix).
+          # ::1 is off in a container unless asked for, and the connect-family rows need both loopbacks. --init: the
+          # container's own first process reaps nothing, so every orphan a test kills would stay, as a zombie, "alive".
+          - os: ubuntu-latest
+            engine: linux-x64-musl
+            row: alpine
+            container:
+              image: node:26.15.0-alpine
+              options: --init --sysctl net.ipv6.conf.all.disable_ipv6=0
+    name: suite (${{ matrix.row }}, ${{ matrix.engine }})
     runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}   # unset (every row but alpine): the runner itself
     timeout-minutes: 90
     # SCRATCH GOES ON THE ROOMY VOLUME. On Windows runners `os.tmpdir()` resolves to
     # C:\Users\RUNNER~1\AppData\Local\Temp, on the small C: volume, while RUNNER_TEMP is
@@ -59,8 +80,31 @@ jobs:
       run:
         shell: bash
     steps:
+      # BEFORE checkout, as in node-shim-oracle (ci.yml), whose own step says why bash, git, openssl, procps, libstdc++
+      # and tzdata are each needed. The rest is what the suite takes from every other runner's image or install step:
+      # curl (bootstrap-engine.sh's file:// fixtures; busybox wget reads no file://), cmake, make, g++ and python3
+      # (depscan and node-pty, which has no musl prebuilt, are compiled), coreutils (GNU, as the ubuntu row's), and the
+      # applets the Linux step below installs with apt; zstd (the carve's compressed assets), and dash, perl and script(1),
+      # which single rows run.
+      - name: musl prerequisites (the tools the other rows' runners ship)
+        if: matrix.container
+        shell: sh
+        run: |
+          set -e
+          apk add --no-cache bash git openssl procps libstdc++ tzdata curl cmake make g++ linux-headers python3 coreutils \
+            ugrep bfs zsh mandoc ccache zstd dash perl util-linux-misc
+          # The running-process rows copy /bin/sleep to a version-numbered name and run it. Alpine's is one multi-call
+          # binary that refuses a name it does not know, so this row gets a sleep that is only sleep.
+          rm /bin/sleep
+          printf '%s\n' '#include <math.h>' '#include <stdlib.h>' '#include <unistd.h>' \
+            'int main(int c, char **v) { double s = c > 1 ? atof(v[1]) : 0; if (isinf(s)) for (;;) pause();' \
+            '  for (; s >= 1; s -= 1) sleep(1); return usleep((useconds_t)(s * 1e6)); }' | gcc -x c -O1 -o /bin/sleep -
+          # The same of /bin/sh, which the options census runs under another argv[0], as native Bun was recorded doing:
+          # busybox answers "applet not found". dash is the ubuntu row's /bin/sh.
+          ln -sf /usr/bin/dash /bin/sh
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-node@v7.2.0
+        if: ${{ !matrix.container }}   # the alpine row's node is the image's
         with:
           node-version-file: .tool-versions
       # A Renovate bump to the pin that the runner has not actually installed
@@ -72,6 +116,15 @@ jobs:
           want=$(sed -n 's/^nodejs //p' .tool-versions)
           have=$(node -v); have=${have#v}
           [ "$have" = "$want" ] || { echo "node skew: .tool-versions=$want but runtime=$have" >&2; exit 1; }
+      # What makes the alpine row honest, checked rather than assumed: node's own report names a glibc it is linked to.
+      - name: Assert this row's node is musl
+        if: matrix.container
+        run: |
+          node -e '
+            const g = process.report.getReport().header.glibcVersionRuntime;
+            if (g) { console.error("this row judges the musl engine, but its node is glibc-linked (" + g + ")"); process.exit(1); }
+            console.log("node " + process.version + ", musl-linked");
+          '
       # THE ENGINE THE LEGS BUILT IN THIS RUN (2026-12-07). Without one every quaude row of the suite skipped "no tjs
       # binary": measured over CI run 47773762552, ~200 tests ran in NO job at all (test/skip-classes.cjs, the
       # skipped-everywhere verdict of gates-ran-in-ci). The callers order this job after the legs (ci.yml `needs: tjs`,
@@ -105,11 +158,10 @@ jobs:
       # apt's ugrep/bfs are OLDER than a dev box's (noble: ugrep 5.0.0, bfs
       # 3.1.2). If their semantics differ from what those rows pin, the rows will
       # say so — which is the point of pinning them to a real binary. Windows is
-      # excluded: bfs has never been ported there. Keyed to Linux specifically, so
-      # adding a macOS row to the matrix fails here (wrong package manager)
-      # instead of silently going back to skipping.
+      # excluded: bfs has never been ported there. One step per package manager:
+      # apt here, brew below, apk in the alpine row's prerequisites above.
       - name: Install the rg applets (ugrep + bfs) so the fixture rows stop skipping
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && !matrix.container }}
         run: |
           set -euo pipefail
           sudo apt-get -o Acquire::Retries=3 update -qq
@@ -118,6 +170,21 @@ jobs:
           # test/ccache-ci.test.cjs's scripts/ci-ccache.sh rows, which no job ran.
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ugrep bfs zsh mandoc ccache
           for a in ugrep bfs zsh mandoc ccache; do
+            command -v "$a" >/dev/null 2>&1 \
+              || { echo "ERROR: $a is not on PATH after install" >&2; exit 1; }
+          done
+          ugrep --version | head -1
+          bfs --version | head -1
+      # The same applets and tools on macOS, which ships zsh and mandoc itself; cmake because depscan's
+      # rows build it, zstd because the carve's assets are compressed with it, and OpenSSL because the TLS rows mint an
+      # Ed25519 certificate, which macOS's own LibreSSL cannot.
+      - name: Install the rg applets (ugrep + bfs), ccache, cmake, zstd and openssl (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          brew install ugrep bfs ccache cmake zstd openssl@3
+          echo "$(brew --prefix openssl@3)/bin" >> "$GITHUB_PATH"
+          for a in ugrep bfs zsh mandoc ccache cmake zstd; do
             command -v "$a" >/dev/null 2>&1 \
               || { echo "ERROR: $a is not on PATH after install" >&2; exit 1; }
           done
@@ -147,9 +214,10 @@ jobs:
       # poll fixup, the embedded CA bundle, no __DATE__ in the engine, src/js -> bytecode through real cmake, the bundle
       # inputs, the vendored archive-rule overrides) and skipped "no vendor checkout" in every job, since no job running
       # them had one (test/skip-classes.cjs). The same source phase the legs run, into the default tjsVendorParentDir.
-      # Linux only: on win32 provisionBundleInputs needs a POSIX sh, as the Windows legs' own step notes.
+      # The ubuntu row only: on win32 provisionBundleInputs needs a POSIX sh, as the Windows legs' own step notes, and the
+      # rows read files, so one platform judges them (test/ci-gates.cjs PLACED).
       - name: Fetch and patch the engine sources (the vendor checkout the tjs-* rows read)
-        if: runner.os == 'Linux'
+        if: ${{ runner.os == 'Linux' && !matrix.container }}
         run: |
           set -euo pipefail
           start=$(date +%s)
@@ -183,6 +251,22 @@ jobs:
           PROV="$(node scripts/stage-provider.mjs)"
           echo "provider: $PROV"
           echo "CLODE_PROVIDER_BIN=$PROV" >> "$GITHUB_ENV"
+      # agentic-grep-glob judges quaude against native only where it may run native's own turns (CLODE_E2E_NATIVE=1),
+      # and it runs CLODE_PROVIDER_BIN as that native. The minimised carve above cannot run, so this row's provider is
+      # the full one it was made from: the fidelity matrix's Grep and Glob cells on darwin-arm64 need both. No tokens and
+      # no login Keychain: every turn is mocked, and test/suite-home.cjs puts a `security` stub first on PATH.
+      - name: Judge Grep and Glob against native too (CLODE_E2E_NATIVE, the full provider; macOS)
+        if: runner.os == 'macOS'
+        run: |
+          set -euo pipefail
+          test -x "$CLODE_PROVIDER_RECORDED_PATH"
+          { echo "CLODE_PROVIDER_BIN=$CLODE_PROVIDER_RECORDED_PATH"; echo "CLODE_E2E_NATIVE=1"; } >> "$GITHUB_ENV"
+      # THE FIDELITY MATRIX'S CELLS (test/fidelity/matrix/report-cell.cjs): with CLODE_MATRIX_OUT set, every test that
+      # judges quaude or naude against a reference also records the cell it judged. ci.yml's fidelity-matrix job judges
+      # every job's records together; a release run uploads them and nothing there reads them. Written to GITHUB_ENV
+      # from the shell's own RUNNER_TEMP, which is right inside the alpine row's container too.
+      - name: Record the fidelity matrix's cells (CLODE_MATRIX_OUT)
+        run: echo "CLODE_MATRIX_OUT=$RUNNER_TEMP/matrix" >> "$GITHUB_ENV"
       # MEASURE THE "SMALL DISK" PREMISE instead of assuming it. The scratch comment above and
       # three skips in test/bun-graph.test.cjs blamed windows-latest's `zstd: error 70 ... No
       # space left on device` on a full C:, and no free-space figure was ever logged. It was
@@ -198,22 +282,43 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: Get-PSDrive C,D | Select-Object Name, Root, Used, Free | Format-Table -AutoSize | Out-String -Width 200
+      # The container's steps run as root, and the suite must not: the bundle refuses --dangerously-skip-permissions to
+      # root (native and quaude alike, so the bypassPermissions cells would judge the refusal), and permission bits stop
+      # nothing. The image's own unprivileged user runs it, owning what the suite writes.
+      - name: Hand the checkout to the user the suite runs as (alpine)
+        if: matrix.container
+        run: chown -R node:node "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
       # CLODE_GATES_REPORT: test/run.mjs also writes every finished test's record (test/cell-reporter.mjs) there, and
       # the step after uploads it as this row's gate list. ci.yml's gates-ran-in-ci job holds the row to
       # test/ci-gates.cjs: every registered gate that test file does not place elsewhere or exempt must PASS here, by
       # name (observability plan Task 5). A release run uploads the same list, and nothing there judges it.
       - name: Full node:test suite (includes the shim-fidelity gate)
+        if: ${{ !matrix.container }}
         env:
           CLODE_GATES_REPORT: ${{ runner.temp }}/gates
         run: npm test
+      # The same command in the container, as `node` (above); `su` without -l keeps this step's environment.
+      - name: Full node:test suite (includes the shim-fidelity gate), as an unprivileged user (alpine)
+        if: matrix.container
+        env:
+          CLODE_GATES_REPORT: ${{ runner.temp }}/gates
+        run: su node -s /bin/bash -c 'npm test'
       - name: Upload this row's gate list (judged by ci.yml's gates-ran-in-ci)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2
         with:
-          name: gates-ran-test-${{ matrix.os }}
+          name: gates-ran-test-${{ matrix.row }}
           path: ${{ runner.temp }}/gates
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
+      - name: Upload this row's matrix cells (judged by ci.yml's fidelity-matrix)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: matrix-results-${{ matrix.os }}-${{ matrix.engine }}
+          path: ${{ runner.temp }}/matrix
+          if-no-files-found: warn
+          overwrite: true   # as the gate list's
       - name: Free space on C and D after the suite (windows)
         if: always() && runner.os == 'Windows'
         continue-on-error: true

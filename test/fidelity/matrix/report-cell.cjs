@@ -11,8 +11,10 @@
 //
 // COLLECTION. Records go to $CLODE_MATRIX_OUT/results-<pid>.jsonl, one JSON line per call
 // (a per-pid file means parallel test processes never interleave). Unset = a plain suite
-// run records nothing. readResults(dir) is what the gate and the rigs read back; it
-// tolerates CRLF line endings so records written on Windows read identically elsewhere.
+// run records nothing. readResults(dir) is what the gate and the rigs read back: every .jsonl
+// at any depth (CI's fidelity-matrix job downloads one directory per reporting job, whose
+// per-pid names can repeat), tolerating CRLF line endings so records written on Windows read
+// identically elsewhere.
 const fs = require('node:fs');
 const path = require('node:path');
 const nodeOs = require('node:os');
@@ -100,8 +102,11 @@ function reportCell({ row, subject, platform, verdict, reference, referenceOutpu
 function readResults(dir) {
   const out = [];
   if (!fs.existsSync(dir)) return out;
-  for (const f of fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl')).sort()) {
-    for (const line of fs.readFileSync(path.join(dir, f), 'utf8').split(/\r?\n/)) {
+  for (const e of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) { out.push(...readResults(p)); continue; }
+    if (!e.name.endsWith('.jsonl')) continue;
+    for (const line of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
       if (line.trim()) out.push(JSON.parse(line));
     }
   }

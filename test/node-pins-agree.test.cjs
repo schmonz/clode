@@ -1,11 +1,12 @@
 'use strict';
 // EVERY PLACE WE PIN NODE MUST AGREE — checked here, not discovered in CI.
 //
-// There are four, and they are four different dependencies as far as Renovate is
+// There are five, and they are five different dependencies as far as Renovate is
 // concerned, so nothing made them move together:
 //
 //   .tool-versions                                  the node this repo builds with
 //   .github/workflows/ci.yml   container image:     the node the musl oracles run in
+//   .github/workflows/suite.yml  the alpine row's image: the node the suite runs on, on musl
 //   spike/.../Dockerfile.xfuse FROM node:           the node the xfuse docker loop uses
 //   deps/clode/node-pin.json                        the node NAUDE EMBEDS — a separate
 //                                                   dependency; NOT part of the equality
@@ -29,10 +30,10 @@ const REPO = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
 const DOCKERFILE = 'spike/quickjs/qemu/docker-loop/Dockerfile.xfuse';
 
-// PURE: parses the four pins out of already-read text and derives findings. A
+// PURE: parses the pins out of already-read text and derives findings. A
 // pattern that fails to match is itself a finding (a parse break), not a thrown
 // error — the guard must say so rather than going silently blind.
-function scanNodePins({ toolVersions, ciYml, dockerfile, nodePin }) {
+function scanNodePins({ toolVersions, ciYml, suiteYml, dockerfile, nodePin }) {
   const findings = [];
   let examined = 0;
   const pins = {};
@@ -48,16 +49,21 @@ function scanNodePins({ toolVersions, ciYml, dockerfile, nodePin }) {
   else pins['ci.yml container'] = ci[1];
 
   examined++;
+  const su = suiteYml.match(/image:\s*node:(\S+?)-alpine/);
+  if (!su) findings.push('suite.yml has no `image: node:<version>-alpine` matrix row');
+  else pins['suite.yml alpine row'] = su[1];
+
+  examined++;
   const xf = dockerfile.match(/^FROM\s+node:(\S+?)-/m);
   if (!xf) findings.push(`${DOCKERFILE} has no \`FROM node:<version>-\` line`);
   else pins[DOCKERFILE] = xf[1];
 
   // THE INVARIANT IS NOT "ALL PINS ARE IDENTICAL" — see the header note on
-  // publish lag. What actually matters is that these three toolchain pins name
+  // publish lag. What actually matters is that these four toolchain pins name
   // exactly the same version: the musl oracle diffs a musl engine against a
   // reference node, so any difference at all risks measuring libc or a runtime
-  // change instead of shim fidelity. Only meaningful once all three parsed.
-  if (Object.keys(pins).length === 3) {
+  // change instead of shim fidelity. Only meaningful once all four parsed.
+  if (Object.keys(pins).length === 4) {
     examined++;
     const versions = [...new Set(Object.values(pins))];
     if (versions.length !== 1) {
@@ -80,18 +86,20 @@ const guard = defineGuard({
   read: () => ({
     toolVersions: read('.tool-versions'),
     ciYml: read('.github/workflows/ci.yml'),
+    suiteYml: read('.github/workflows/suite.yml'),
     dockerfile: read(DOCKERFILE),
     nodePin: JSON.parse(read('deps/clode/node-pin.json')),
   }),
   scan: scanNodePins,
-  // I2 (coordinator, 2026-09-04): table-driven — four fixed named files. Floored at
-  // the exact measured count (5).
-  floor: 5,
+  // I2 (coordinator, 2026-09-04): table-driven — five fixed named files. Floored at
+  // the exact measured count (6).
+  floor: 6,
   // Models the actual 2026-08-27 incident: .tool-versions bumped, the oracle
   // container left behind.
   control: () => ({
     toolVersions: 'nodejs 24.20.0\n',
     ciYml: 'image: node:24.19.0-alpine\n',
+    suiteYml: 'image: node:24.20.0-alpine\n',
     dockerfile: 'FROM node:24.19.0-bookworm-slim\n',
     nodePin: { version: '24.1.0' },
   }),

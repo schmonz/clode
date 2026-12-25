@@ -3,11 +3,13 @@
 // per subject, per platform), the red cells with their sources, the stale cells, the undecided cells with why, and
 // the known gaps (behaviours not yet rows).
 //
-//   node scripts/fidelity-matrix.mjs [--results <dir>] [--json] [--verbose] [--bless] [--add-new-rows]
+//   node scripts/fidelity-matrix.mjs [--results <dir>] [--json] [--verbose] [--summary <file>] [--bless] [--add-new-rows]
 //
 //   --results <dir>  reportCell records to judge (default: $CLODE_MATRIX_RESULTS; none: every cell is unmeasured)
 //   --json           the report as JSON
 //   --verbose        list every stale cell (by default they are counted by family, subject and platform)
+//   --summary <file> also APPEND the report as markdown to <file> (CI's $GITHUB_STEP_SUMMARY), with how many records
+//                    each directory directly under --results holds (CI downloads one per reporting job)
 //   --bless          add every fresh green cell to test/fidelity/matrix/baseline.json (it only grows)
 //   --add-new-rows   add newly generated rows to test/fidelity/matrix/rows-golden.json (a removal is never written
 //                    for you: it needs a reason in `retired`, by hand)
@@ -17,19 +19,21 @@
 // so they cannot disagree. Its rows are the union over every first-ring provider carve at the pin, found under the
 // scratch HOMEs CLODE_MATRIX_PROVIDER_HOME (+ _MUSL) name; with any missing it says which, and prints no matrix
 // rather than one computed from fewer carves.
+import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const G = require('../test/fidelity/matrix/gate.cjs');
 
 function parseArgs(argv) {
-  const a = { results: process.env.CLODE_MATRIX_RESULTS || null, json: false, bless: false, addNewRows: false, verbose: false };
+  const a = { results: process.env.CLODE_MATRIX_RESULTS || null, json: false, bless: false, addNewRows: false, verbose: false, summary: null };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
-    if (x === '--results') {
-      const dir = argv[++i];
-      if (dir === undefined || dir.startsWith('--')) { process.stderr.write('fidelity-matrix: --results needs a directory\n'); process.exit(2); }
-      a.results = dir;
+    if (x === '--results' || x === '--summary') {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) { process.stderr.write(`fidelity-matrix: ${x} needs a ${x === '--results' ? 'directory' : 'file'}\n`); process.exit(2); }
+      a[x.slice(2)] = v;
     }
     else if (x === '--verbose') a.verbose = true;
     else if (x === '--json') a.json = true;
@@ -44,6 +48,7 @@ const args = parseArgs(process.argv.slice(2));
 const inputs = G.loadInputs({ resultsDir: args.results });
 if (inputs.skip) {
   process.stdout.write(`fidelity-matrix: no report: ${inputs.skip}\n`);
+  if (args.summary) fs.appendFileSync(args.summary, `## Fidelity matrix: no report\n\n${inputs.skip}\n`);
   process.exit(0);
 }
 if (args.addNewRows) {
@@ -54,6 +59,14 @@ if (args.addNewRows) {
 const report = G.buildReport(inputs);
 if (args.json) process.stdout.write(`${JSON.stringify({ ...report, greens: undefined }, null, 2)}\n`);
 else process.stdout.write(G.formatReport(report, { verbose: args.verbose }));
+if (args.summary) {
+  const { formatSummary } = require('../test/fidelity/matrix/summary.cjs');
+  const { readResults } = require('../test/fidelity/matrix/report-cell.cjs');
+  const jobs = args.results && fs.existsSync(args.results)
+    ? fs.readdirSync(args.results, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : [];
+  const sources = jobs.map((name) => ({ name, records: readResults(path.join(args.results, name)).length }));
+  fs.appendFileSync(args.summary, formatSummary(report, { sources }));
+}
 if (args.bless && report.greens === null) {
   process.stdout.write('fidelity-matrix: not blessing: the generation is BROKEN, so no cell can be judged green\n');
 } else if (args.bless) {

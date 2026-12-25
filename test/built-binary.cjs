@@ -54,6 +54,7 @@ const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 const { providerBin, skipReason: providerSkipReason } = require('./provider-resolve.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
 const { stateRoot } = require('./state-root-helper.cjs');
+const { isMuslRuntime } = require('../libexec/provider-policy.cjs');
 
 let memo = null; // { path } | { skip } — set at most once per process, by build()
 
@@ -154,11 +155,17 @@ function build({ cache = STABLE_CACHE, naude = false } = {}) {
 // builtNaude() -> { path } | { skip: reason }: the same, for a naude (`clode build naude`: Claude Code baked into a
 // Node SEA; ~33 s here). CLODE_NAUDE wins the same way CLODE_QUAUDE does.
 let naudeMemo = null;
+// Why no naude can run here, or null. naude embeds nodejs.org's Node, whose Linux builds ask for glibc's loader, so on
+// a musl Linux it does not run: not a target (test/fidelity/matrix/applicability.cjs derives the same from the binary).
+function naudeNotHere() {
+  return process.platform === 'linux' && isMuslRuntime() ? 'naude does not run on musl: the Node it embeds is a glibc build' : null;
+}
 function builtNaude() {
   if (process.env.CLODE_NAUDE) {
     if (!fs.existsSync(process.env.CLODE_NAUDE)) return { skip: `CLODE_NAUDE=${process.env.CLODE_NAUDE} does not exist` };
     return { path: process.env.CLODE_NAUDE };
   }
+  if (naudeNotHere()) return { skip: naudeNotHere() };
   if (naudeMemo) return naudeMemo;
   naudeMemo = build({ naude: true });
   return naudeMemo;
@@ -180,4 +187,4 @@ function builtQuaude() {
 // a test that then reads or spawns the bare name finds nothing (ci 47978115857: ~20 Windows rows, spawn ... ENOENT).
 const exeName = (name) => (process.platform === 'win32' && !/\.exe$/i.test(name) ? `${name}.exe` : name);
 
-module.exports = { builtQuaude, builtNaude, buildQuaude: build, STABLE_CACHE, exeName };
+module.exports = { builtQuaude, builtNaude, naudeNotHere, buildQuaude: build, STABLE_CACHE, exeName };

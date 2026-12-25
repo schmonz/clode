@@ -38,7 +38,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { exeName } = require('./built-binary.cjs');
+const { exeName, naudeNotHere } = require('./built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
 const { tjsPath, REPO } = require('./node-shim-helper.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
@@ -77,6 +77,8 @@ before(() => {
     },
   });
 
+  NAUDE_SKIP = naudeNotHere();
+  if (NAUDE_SKIP) return;
   // -- naude, via the plain host `clode build naude`. Needs the pinned node
   // in a warm store first (`clode fetch node`, cheap/local when cached) —
   // any failure there (offline, no cache yet) narrows to a clean skip of the

@@ -87,6 +87,17 @@ test('cellKey is identical for Windows-shaped records', () => {
   assert.equal(cellKey(got[0]), cellKey(rec));
 });
 
+test('readResults reads every job\'s directory: two jobs\' files share a name, and neither hides the other', () => {
+  const d = tmp();
+  const rec = { row: 'r1', subject: 'quaude', platform: 'linux-x64-musl', verdict: 'match', reference: 'upstream',
+    identity: { engine: 'e', quaude: 'q', drivers: 'd' }, date: '2026-12-25T00:00:00Z', source: 'ci:1:x' };
+  for (const job of ['matrix-results-a', 'matrix-results-b']) {
+    fs.mkdirSync(path.join(d, job));
+    fs.writeFileSync(path.join(d, job, 'results-1.jsonl'), `${JSON.stringify({ ...rec, source: job })}\n`);
+  }
+  assert.deepEqual(readResults(d).map((r) => r.source).sort(), ['matrix-results-a', 'matrix-results-b']);
+});
+
 test('hostPlatform maps darwin/x64/release 13 to darwin-x64-10.9', () => {
   const h = (platform, arch, release, extra = {}) =>
     hostPlatform({ os: { release: () => release, platform: () => platform, arch: () => arch }, process: { report: extra.report } });

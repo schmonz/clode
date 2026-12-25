@@ -201,10 +201,14 @@ test('MIGRATED.length matches test/guard.cjs\'s registry size after loading ever
   }
   lines.push('process.stdout.write(String(registered().length));');
   lines.push('process.exit(0);');
+  // No engine and no provider: node runs a file's top-level before() as soon as it is registered, and the pty gates'
+  // builds a quaude there. Counting registrations needs none (97 s of builds on musl, past this row's timeout).
+  const env = { ...process.env };
+  for (const k of ['CLODE_TJS', 'CLODE_PROVIDER_BIN', 'CLODE_PROVIDER_RECORDED_PATH', 'CLODE_CLAUDE_BIN']) delete env[k];
   let out;
   try {
     out = execFileSync(process.execPath, ['-e', lines.join('\n')], {
-      cwd: TEST_DIR, encoding: 'utf8', timeout: 60000,
+      cwd: TEST_DIR, encoding: 'utf8', timeout: 60000, env,
     });
   } catch (e) {
     assert.fail(`loading every MIGRATED file in a child process threw: `

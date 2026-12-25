@@ -1,0 +1,50 @@
+'use strict';
+// summary.test.cjs — the CI job summary (summary.cjs) says what the report says, on synthetic reports built by
+// gate.cjs's buildReport itself: percents per subject and platform, the reds, the jobs judged from; BROKEN with no
+// percent anywhere; and never past GitHub's 1 MiB, where it would be dropped whole.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const G = require('./gate.cjs');
+const { FIRST_RING } = require('./model.cjs');
+const { formatSummary, BUDGET } = require('./summary.cjs');
+
+const NOW = { engine: 'e', quaude: 'q', drivers: 'd' };
+const rec = (o = {}) => ({ row: 'tool:A:print', subject: 'quaude', platform: 'darwin-arm64', verdict: 'match', reference: 'upstream',
+  identity: { ...NOW }, driverFiles: [], date: 'x', source: 'ci:1:suite', ...o });
+const report = (o = {}) => G.buildReport({ golden: { rows: ['env:X', 'tool:A:print'], retired: {} }, generated: { rows: ['env:X', 'tool:A:print'], broken: [] },
+  baseline: { green: [] }, named: {}, results: [rec(), rec({ row: 'env:X', verdict: 'diverge', source: 'ci:1:linux-x64-pty' })], resultsDir: '/r', identityNow: NOW,
+  notTarget: Object.assign((row, s, p) => (s === 'naude' && p === 'netbsd-arm64' ? 'naude does not run there' : null), { undecided: () => null }),
+  platforms: FIRST_RING, subjects: ['quaude', 'naude'], pinnedNode: 'n', runningNode: 'n', pin: '9.9.9', carves: ['c'], ...o });
+
+test('the percent per subject and platform, counts, reds with their sources, and the jobs it was judged from', () => {
+  const s = formatSummary(report(), { sources: [{ name: 'matrix-results-a', records: 2 }, { name: 'matrix-results-dead', records: 0 }] });
+  assert.match(s, /^## Fidelity matrix at upstream 9\.9\.9\n/);
+  assert.match(s, /\*\*First ring: 4\.5%\*\*/);   // 1 green of 24 cells - 2 not a target
+  assert.match(s, /\| quaude \| 8\.3% \(1\/12\) \| 50\.0% \(1\/2\) \| 0\.0% \(0\/2\) \|/);
+  assert.match(s, /\| naude \| .*not a target.*\|/);
+  assert.match(s, /\| env \| 0 \| 1 \| /);
+  assert.match(s, /### Red: 1\n\n- `env:X\|quaude\|darwin-arm64` ci:1:linux-x64-pty\n/);
+  assert.match(s, /\| matrix-results-dead \| 0 \|/, 'a job that reported nothing is shown');
+  assert.match(formatSummary(report({ results: null }), { sources: [] }), /No job uploaded results/);
+});
+
+test('BROKEN is shown as BROKEN, with no percent anywhere', () => {
+  const generation = formatSummary(report({ generated: { rows: ['tool:A:print'], broken: ['win32-x64: cannot carve'] } }));
+  const named = formatSummary(report({ named: { 'env:X': { because: 'why' } } }));
+  for (const s of [generation, named]) {
+    assert.match(s, /\*\*BROKEN\*\*/);
+    assert.doesNotMatch(s, /\d%/);
+  }
+  assert.match(generation, /- win32-x64: cannot carve/);
+});
+
+test('the summary stays under its budget however many cells are red, saying how many it left out', () => {
+  const rows = Array.from({ length: 4000 }, (_, i) => `env:${'X'.repeat(60)}${i}`);
+  const results = rows.flatMap((row) => FIRST_RING.map((platform) => rec({ row, platform, verdict: 'diverge' })));
+  const s = formatSummary(report({ golden: { rows, retired: {} }, generated: { rows, broken: [] }, results }));
+  assert.ok(BUDGET < 1024 * 1024);
+  assert.ok(Buffer.byteLength(s) < BUDGET, `${Buffer.byteLength(s)} bytes`);
+  assert.match(s, /### Red: 24000/);
+  const left = /and (\d+) more cells: the whole list is in this step's log/.exec(s);
+  assert.equal(Number(left[1]) + (s.match(/^- `/gm) || []).length, 24000);
+});

@@ -92,7 +92,7 @@ function providerBins(env = process.env) {
   return { bins, missing, pin };
 }
 
-// THE LIVE ROWS, once per process per set of carves. -> { rows, broken, union|null }. A carve the extractor cannot
+// THE LIVE ROWS, once per process per set of carves. -> { rows, broken, union|null, carveMs }. A carve the extractor cannot
 // read is BROKEN, never a smaller union.
 const liveMemo = new Map();
 function liveRows(bins, recipeText = fs.readFileSync(RECIPE, 'utf8')) {
@@ -101,6 +101,7 @@ function liveRows(bins, recipeText = fs.readFileSync(RECIPE, 'utf8')) {
   const { carveTextFor } = require('./rows/tools.cjs');
   const carves = {};
   const broken = [];
+  const t0 = Date.now();
   for (const [p, bin] of Object.entries(bins)) {
     try { carves[p] = carveTextFor(bin); } catch (e) { broken.push(`${p}: cannot carve: ${e.message}`); }
   }
@@ -110,6 +111,7 @@ function liveRows(bins, recipeText = fs.readFileSync(RECIPE, 'utf8')) {
     rows: [...new Set([...(union ? union.rows : []), ...recipe.rows])].sort(),
     broken: [...broken, ...(union ? union.broken : []), ...recipe.broken.map((b) => `recipe: ${b}`)],
     union,
+    carveMs: Date.now() - t0,
   };
   liveMemo.set(key, r);
   return r;
@@ -154,6 +156,7 @@ function loadInputs({ env = process.env, resultsDir = env.CLODE_MATRIX_RESULTS |
   return {
     pin,
     carves: Object.keys(bins).sort(),
+    carveMs: live.carveMs,
     golden: readJson(GOLDEN),
     named: readJson(NAMED),
     baseline: readJson(BASELINE),
@@ -264,6 +267,7 @@ function checkRatchet(i) {
   }
   let note = `${gen.size} rows (${i.carves ? `${i.carves.length} carves + RECIPE.md` : 'synthetic'}); `
     + `${i.baseline.green.length} baseline cell(s)`;
+  if (i.carveMs !== undefined) note += `; ${carveTime(i.carveMs)}`;
   if (i.results) {
     const { cells } = judgeCells(i);
     const stale = new Set(staleKeys(i, cells));
@@ -294,6 +298,9 @@ function undecidedReasons(i) {
   }
   return out;
 }
+
+// What carving and reading the rows cost, for the note and the report (absent on synthetic inputs).
+const carveTime = (ms) => `${(ms / 1000).toFixed(0)}s to carve the providers and generate the rows`;
 
 const pct = (num, den) => (den === 0 ? 0 : (num / den) * 100);
 
@@ -352,7 +359,7 @@ function buildReport(i) {
   }
   const named = compileNamed(i.named);
   return {
-    pin: i.pin, carves: i.carves, rows: i.generated.rows.length, broken: i.generated.broken,
+    pin: i.pin, carves: i.carves, carveMs: i.carveMs, rows: i.generated.rows.length, broken: i.generated.broken,
     results: i.results ? i.results.length : null, resultsDir: i.resultsDir,
     counts: partial ? null : counts,
     byFamily: partial ? null : byFamily,
@@ -377,6 +384,7 @@ function formatReport(r, { verbose = false } = {}) {
   const L = [];
   const f1 = (n) => `${n.toFixed(1)}%`;
   L.push(`fidelity matrix at upstream ${r.pin}: ${r.rows} rows from the ${r.carves.join(', ')} carves + RECIPE.md`);
+  if (r.carveMs !== undefined) L.push(carveTime(r.carveMs));
   L.push(r.results === null ? 'results: none (set --results or CLODE_MATRIX_RESULTS): every cell is unmeasured'
     : `results: ${r.results} record(s) from ${r.resultsDir}`);
   if (r.broken.length) L.push(`BROKEN generators (their rows are unknown, not absent):\n${r.broken.map((b) => `  ${b}`).join('\n')}`);
@@ -439,44 +447,68 @@ function formatReport(r, { verbose = false } = {}) {
 // baseline.json and rows-golden.json only grow: a golden row leaves only into `retired` with a reason; a baseline cell
 // only with a reason in named.json (its cell or its row) or its row retired. The rows check above cannot see a row
 // deleted from the golden in the same change that stops generating it, nor a blessed cell deleted by hand, so both
-// files are held to their COMMITTED PREDECESSOR: the merge base with main (a branch's whole change), or HEAD~ on main.
+// files are held to their COMMITTED PREDECESSOR, the first of:
+//   1. on a push to main in CI, what main was BEFORE the push (CLODE_MATRIX_BEFORE, github.event.before): one push
+//      carries several commits, and HEAD~ would judge only the last. All zeros (the ref was just created) or a commit
+//      this checkout does not have (a force push) cannot be judged against: the merge base with main stands in when
+//      HEAD is not main, and the note says so; on main itself there is nothing left that spans the push, so it THROWS
+//      (the gate fails, naming it), never a pass over the last commit alone.
+//   2. the merge base with main (a branch's whole change), or HEAD~ on main.
 const HISTORY_SKIP = 'no committed predecessor to hold baseline.json and rows-golden.json to: no merge base with main '
   + 'or origin/main, or no HEAD~ on main (a shallow clone?). The job running this gate needs actions/checkout '
   + '`fetch-depth: 0` (or deep enough to reach the merge base with main, and HEAD~ on main)';
 
 const gitIn = (repo) => (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
 
-// -> { ref, why } | { skip }.
-function predecessorRef(git = gitIn(REPO)) {
+// -> { ref, why } | { skip }. Throws when a push's `before` cannot be judged against and nothing stands in for it.
+function predecessorRef(git = gitIn(REPO), { before = process.env.CLODE_MATRIX_BEFORE } = {}) {
   let head;
   try { head = git(['rev-parse', 'HEAD']); } catch { return { skip: HISTORY_SKIP }; }
+  let unusable = null;
+  if (before) {
+    if (/^0+$/.test(before)) unusable = `CLODE_MATRIX_BEFORE is ${before} (the push created this ref)`;
+    else {
+      try { return { ref: git(['rev-parse', '--verify', `${before}^{commit}`]), why: 'the ref before this push' }; }
+      catch { unusable = `CLODE_MATRIX_BEFORE ${before} is not a commit in this checkout (a force push?)`; }
+    }
+  }
   for (const main of ['main', 'origin/main']) {
     let base;
     try { base = git(['merge-base', 'HEAD', main]); } catch { continue; }
     if (!base) continue;
-    if (base !== head) return { ref: base, why: `the merge base with ${main}` };
+    if (base !== head) return { ref: base, why: `the merge base with ${main}${unusable ? `, because ${unusable}` : ''}` };
+    if (unusable) break;
     try { return { ref: git(['rev-parse', 'HEAD~']), why: 'HEAD~ (HEAD is main)' }; } catch { return { skip: HISTORY_SKIP }; }
+  }
+  if (unusable) {
+    throw new Error(`${unusable}, and HEAD has no merge base with main to stand in for it: what this push did to baseline.json and `
+      + 'rows-golden.json was not judged. Compare them by hand with what main was before the push');
   }
   return { skip: HISTORY_SKIP };
 }
 
 const rel = (f) => path.relative(REPO, f).split(path.sep).join('/');
-function readOnlyGrowsInputs({ git = gitIn(REPO) } = {}) {
-  const p = predecessorRef(git);
+// A predecessor with NEITHER file is from before the matrix existed: nothing could be lost since, so `before` is empty
+// and the note says so (a pass that states why, once: the next push has both). One of the two missing, or either
+// unreadable, throws.
+function readOnlyGrowsInputs({ git = gitIn(REPO), before } = {}) {
+  const p = predecessorRef(git, before === undefined ? {} : { before });
   if (p.skip) return p;
-  let golden;
-  let baseline;
-  try {
-    golden = JSON.parse(git(['show', `${p.ref}:${rel(GOLDEN)}`]));
-    baseline = JSON.parse(git(['show', `${p.ref}:${rel(BASELINE)}`]));
-  } catch {
-    return { skip: `baseline.json and rows-golden.json are not in the committed predecessor ${p.ref} (${p.why}) yet: nothing to hold them to` };
+  const now = { golden: readJson(GOLDEN), baseline: readJson(BASELINE), named: readJson(NAMED) };
+  const have = git(['ls-tree', '--name-only', p.ref, '--', rel(GOLDEN), rel(BASELINE)]).split('\n').filter(Boolean);
+  if (have.length === 0) {
+    return { ref: p.ref, why: p.why, firstAppearance: true, before: { golden: { rows: [] }, baseline: { green: [] } }, now };
   }
-  return { ref: p.ref, why: p.why, before: { golden, baseline }, now: { golden: readJson(GOLDEN), baseline: readJson(BASELINE), named: readJson(NAMED) } };
+  const at = (f) => JSON.parse(git(['show', `${p.ref}:${rel(f)}`]));
+  return { ref: p.ref, why: p.why, before: { golden: at(GOLDEN), baseline: at(BASELINE) }, now };
 }
 
 // PURE. -> { findings, examined, note }.
-function checkOnlyGrows({ before, now, ref, why }) {
+function checkOnlyGrows({ before, now, ref, why, firstAppearance }) {
+  if (firstAppearance) {
+    return { findings: [], examined: now.golden.rows.length + now.baseline.green.length,
+      note: `${ref.slice(0, 12)} (${why}) has neither baseline.json nor rows-golden.json: they first appear since, so nothing could have left them` };
+  }
   const findings = [];
   const rows = new Set(now.golden.rows);
   const retired = now.golden.retired || {};

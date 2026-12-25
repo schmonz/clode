@@ -284,19 +284,61 @@ test('only grows: a golden row or baseline cell present in the predecessor and a
 });
 
 test('only grows: the predecessor is the merge base with main, or HEAD~ on main; no history is a skip saying what depth', () => {
+  const predecessorRef = (g) => G.predecessorRef(g, { before: '' });
   const git = (answers) => (args) => {
     const a = answers[args.join(' ')];
     if (a === undefined || a instanceof Error) throw a || new Error(`fatal: ${args.join(' ')}`);
     return a;
   };
-  assert.deepEqual(G.predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'b' })), { ref: 'b', why: 'the merge base with main' });
-  assert.deepEqual(G.predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD origin/main': 'b' })), { ref: 'b', why: 'the merge base with origin/main' });
-  assert.deepEqual(G.predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'h', 'rev-parse HEAD~': 'p' })), { ref: 'p', why: 'HEAD~ (HEAD is main)' });
+  assert.deepEqual(predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'b' })), { ref: 'b', why: 'the merge base with main' });
+  assert.deepEqual(predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD origin/main': 'b' })), { ref: 'b', why: 'the merge base with origin/main' });
+  assert.deepEqual(predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'h', 'rev-parse HEAD~': 'p' })), { ref: 'p', why: 'HEAD~ (HEAD is main)' });
   for (const g of [git({ 'rev-parse HEAD': 'h' }), git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'h' }), git({})]) {
-    assert.match(G.predecessorRef(g).skip, /fetch-depth: 0/);
+    assert.match(predecessorRef(g).skip, /fetch-depth: 0/);
   }
-  const notYet = G.readOnlyGrowsInputs({ git: git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'b' }) });
-  assert.match(notYet.skip, /not in the committed predecessor b \(the merge base with main\) yet/);
+});
+
+// A PUSH OF SEVERAL COMMITS (Task 8): on main, HEAD~ is only the last one, so CI hands the gate what main was before the
+// push. One it cannot use is never a quiet pass over less.
+test('only grows: on a push the predecessor is CLODE_MATRIX_BEFORE; one it cannot use is a stated fallback, or throws', () => {
+  const git = (answers) => (args) => {
+    const a = answers[args.join(' ')];
+    if (a === undefined) throw new Error(`fatal: ${args.join(' ')}`);
+    return a;
+  };
+  const onMain = { 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'h', 'rev-parse HEAD~': 'p' };
+  const B = 'b'.repeat(40);
+  const Z = '0'.repeat(40);
+  assert.deepEqual(G.predecessorRef(git({ ...onMain, [`rev-parse --verify ${B}^{commit}`]: B }), { before: B }),
+    { ref: B, why: 'the ref before this push' }, 'the whole push, not HEAD~');
+  assert.deepEqual(G.predecessorRef(git(onMain), { before: '' }), { ref: 'p', why: 'HEAD~ (HEAD is main)' }, 'no push: as before');
+  assert.throws(() => G.predecessorRef(git(onMain), { before: Z }), /0{40} \(the push created this ref\), and HEAD has no merge base with main/);
+  assert.throws(() => G.predecessorRef(git(onMain), { before: B }), /b{40} is not a commit in this checkout \(a force push\?\), and .*was not judged/);
+  const branch = { 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'm' };
+  assert.match(G.predecessorRef(git(branch), { before: Z }).why, /^the merge base with main, because CLODE_MATRIX_BEFORE is 0+ \(the push created/);
+  assert.equal(G.predecessorRef(git(branch), { before: Z }).ref, 'm');
+});
+
+test('only grows: a predecessor from before the files existed passes, saying so; one with half of them, or unreadable, throws', () => {
+  const at = (files, show = {}) => (args) => {
+    const [cmd] = args;
+    if (cmd === 'rev-parse') return 'h';
+    if (cmd === 'merge-base') return 'b'.repeat(40);
+    if (cmd === 'ls-tree') return files.join('\n');
+    const f = args[1].split(':')[1];
+    if (cmd === 'show' && show[f] !== undefined) return show[f];
+    throw new Error(`fatal: ${args.join(' ')}`);
+  };
+  const [golden, baseline] = ['rows-golden.json', 'baseline.json'].map((f) => `test/fidelity/matrix/${f}`);
+  const first = G.checkOnlyGrows(G.readOnlyGrowsInputs({ git: at([]), before: '' }));
+  assert.deepEqual(first.findings, []);
+  assert.ok(first.examined > 0);
+  assert.match(first.note, /^bbbbbbbbbbbb \(the merge base with main\) has neither baseline\.json nor rows-golden\.json: they first appear since/);
+  const both = { [golden]: '{"rows":["env:GONE"],"retired":{}}', [baseline]: '{"green":[]}' };
+  const judged = G.checkOnlyGrows(G.readOnlyGrowsInputs({ git: at([golden, baseline], both), before: '' }));
+  assert.match(judged.findings.join('\n'), /row env:GONE was deleted/);
+  assert.throws(() => G.readOnlyGrowsInputs({ git: at([golden], { [golden]: both[golden] }), before: '' }), /fatal: show/);
+  assert.throws(() => G.readOnlyGrowsInputs({ git: at([golden, baseline], { ...both, [golden]: 'not json' }), before: '' }), /JSON/);
 });
 
 test('M1: a `matches` that matches the empty detail (it would name any divergence) is BROKEN', () => {
@@ -310,10 +352,10 @@ test('M1: a `matches` that matches the empty detail (it would name any divergenc
 test('M2: --results with no directory is a usage error (exit 2), not the default', () => {
   const { spawnSync } = require('node:child_process');
   const script = path.resolve(__dirname, '..', '..', '..', 'scripts', 'fidelity-matrix.mjs');
-  for (const argv of [['--results'], ['--results', '--json']]) {
+  for (const argv of [['--results'], ['--results', '--json'], ['--summary']]) {
     const r = spawnSync(process.execPath, [script, ...argv], { encoding: 'utf8', env: { ...process.env, CLODE_MATRIX_PROVIDER_HOME: '' } });
     assert.equal(r.status, 2, argv.join(' '));
-    assert.match(r.stderr, /--results needs a directory/);
+    assert.match(r.stderr, argv[0] === '--summary' ? /--summary needs a file/ : /--results needs a directory/);
   }
 });
 

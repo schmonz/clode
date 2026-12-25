@@ -384,8 +384,9 @@ jobs:
   # the SHA256SUMS blob omission earlier the same day. ~3 minutes, two jobs, and
   # the tag gates on byte-identical evidence to main: IF WE SHIP IT, CI GATES IT.
   suite:
-    # After the engine legs: suite.yml downloads the engine they built (tjs-<leg>) for its quaude rows.
-    needs: [leg]
+    # After the engine legs: suite.yml downloads the engine they built (tjs-<leg>) for its quaude rows. darwin-slices
+    # builds the macOS row's.
+    needs: [leg, darwin-slices]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/suite.yml
     permissions:

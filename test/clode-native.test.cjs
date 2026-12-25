@@ -30,7 +30,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { exeName } = require('./built-binary.cjs');
+const { exeName, naudeNotHere } = require('./built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
 const { createRequire } = require('node:module');
 const { tjsPath, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
@@ -350,6 +350,7 @@ test('acceptance 3: quaude-from-native passes the agentic Bash mock oracle', asy
 test('acceptance 4: the native builder BUILDS A NAUDE (fetch node + assemble + PONG), node absent from PATH', async (t) => {
   if (SKIP) { t.skip(SKIP); return; }
   if (SKIP_PRODUCT) { t.skip(SKIP_PRODUCT); return; }
+  if (naudeNotHere()) { t.skip(naudeNotHere()); return; }
   // A caller (CI) may point CLODE_NODES at a persistent, cached store so the
   // ~40MB pinned-node download happens once across runs and a transient
   // nodejs.org outage doesn't fail the build; a plain local run gets a hermetic

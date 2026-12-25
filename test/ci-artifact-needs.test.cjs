@@ -102,24 +102,55 @@ guardTests(defineGuard({
   control: () => ({ ciText: CONTROL_CI, suiteText: '' }),
 }));
 
-// A SUITE ROW'S ENGINE IS ITS RUNNER'S LIBC. The suite judges the shim against the host node (os.constants,
+// A SUITE ROW'S ENGINE IS ITS HOST NODE'S LIBC. The suite judges the shim against the host node (os.constants,
 // process.report, dlopen flags), so on an ubuntu runner (glibc node) a musl engine fails rows for being musl, not for
-// being wrong (ci 47978115857: SIGUNUSED, RTLD_DEEPBIND, process.report's glibc). musl is judged against musl node in
-// node-shim-oracle's alpine container.
+// being wrong (ci 47978115857: SIGUNUSED, RTLD_DEEPBIND, process.report's glibc). A row in an alpine container has
+// musl's node (the image's), so there a glibc engine is the mismatch, and any other image is one this cannot place.
 function suiteRows(suiteText) {
   const rows = [];
-  for (const m of suiteText.matchAll(/^\s*- os:\s*([\w.-]+)[^\n]*\n(?:\s*#[^\n]*\n)*\s*engine:\s*([\w.-]+)/gm)) rows.push({ os: m[1], engine: m[2] });
+  for (const block of suiteText.split(/^(?=\s*- os:)/m).slice(1)) {
+    const row = block.split(/^ {4}\S/m)[0].replace(/(^|[ \t])#.*$/gm, '$1');   // up to the next job-level key
+    const at = (k) => (new RegExp(`\\b${k}:\\s*([\\w.:/-]+)`).exec(row) || [])[1];
+    rows.push({ os: at('os'), engine: at('engine'), ...(/\bcontainer:/.test(row) ? { image: at('image') || at('container') } : {}) });
+  }
   return rows;
 }
 function libcFindings(rows) {
-  return rows.filter((r) => /^ubuntu/.test(r.os) && !/-glibc$/.test(r.engine))
-    .map((r) => `suite.yml: the ${r.os} row runs engine ${r.engine}, but its host node is glibc: use a -glibc leg`);
+  return rows.flatMap((r) => {
+    if (!/^ubuntu/.test(r.os)) return [];
+    if (r.image && !/alpine/.test(r.image)) return [`suite.yml: the ${r.engine} row runs in ${r.image}: which libc is its node?`];
+    const node = r.image ? 'musl' : 'glibc';
+    return r.engine.endsWith(`-${node}`) ? []
+      : [`suite.yml: the ${r.os} row runs engine ${r.engine}, but its host node is ${node}: use a -${node} leg`];
+  });
 }
-test('suite rows: each engine is its runner\'s libc (and the rows are read)', () => {
+test('suite rows: each engine is its host node\'s libc (and the rows are read)', () => {
   const rows = suiteRows(SUITE_YML);
-  assert.ok(rows.length >= 2, JSON.stringify(rows));
+  assert.deepStrictEqual(rows.map((r) => r.engine), ['linux-x64-glibc', 'windows-amd64', 'darwin-arm64', 'linux-x64-musl']);
+  assert.deepStrictEqual(rows.map((r) => Boolean(r.image)), [false, false, false, true]);
   assert.deepStrictEqual(libcFindings(rows), []);
-  assert.deepStrictEqual(libcFindings([{ os: 'ubuntu-latest', engine: 'linux-x64-musl' }]).length, 1, 'the control');
+  const [musl, glibc] = ['linux-x64-musl', 'linux-x64-glibc'];
+  assert.match(libcFindings([{ os: 'ubuntu-latest', engine: musl }]).join(), /host node is glibc/, 'control: musl on the runner');
+  assert.match(libcFindings([{ os: 'ubuntu-latest', engine: glibc, image: 'node:26.15.0-alpine' }]).join(), /host node is musl/, 'control: glibc in alpine');
+  assert.match(libcFindings([{ os: 'ubuntu-latest', engine: musl, image: 'node:26' }]).join(), /which libc/, 'control: an image of unknown libc');
+});
+
+// release.yml calls the same suite.yml, and builds its legs in two jobs: `leg` (only: notdarwin) and `darwin-slices`.
+function releaseSuiteFindings(releaseText, engines) {
+  const suite = new Map(jobBlocks(releaseText)).get('suite') || '';
+  const legs = new Set(TJS_LEGS.legsFor('release').map((l) => l.leg));
+  return engines.filter((e) => legs.has(e))
+    .map((e) => [e, /^darwin/.test(e) ? 'darwin-slices' : 'leg'])
+    .filter(([, job]) => !needsOf(suite).includes(job))
+    .map(([e, job]) => `release.yml's suite downloads tjs-${e} but does not need ${job}, which builds it`);
+}
+test('release.yml: the suite waits for the job that builds each row\'s engine', () => {
+  const release = fs.readFileSync(path.join(REPO, '.github/workflows/release.yml'), 'utf8');
+  const engines = suiteRows(SUITE_YML).map((r) => r.engine);
+  assert.deepStrictEqual(releaseSuiteFindings(release, engines), []);
+  const race = release.replace('needs: [leg, darwin-slices]\n    if: ${{ !cancelled() }}\n    uses: ./.github/workflows/suite.yml',
+    'needs: [leg]\n    if: ${{ !cancelled() }}\n    uses: ./.github/workflows/suite.yml');
+  assert.deepStrictEqual(releaseSuiteFindings(race, engines), ["release.yml's suite downloads tjs-darwin-arm64 but does not need darwin-slices, which builds it"]);
 });
 
 test('ci-artifact-needs names each direction: the race and the stall', () => {

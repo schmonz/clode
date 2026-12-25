@@ -91,7 +91,7 @@ const P = require('../../scripts/lib/rg-probe.cjs');
 const { parseRgRefusal } = require('../../libexec/rg-native.cjs');
 const { rgOracle, rgOracleSkip, rgNative } = require('../provider-resolve.cjs');
 const { tjsPath, resolveBin } = require('../node-shim-helper.cjs');
-const { builtQuaude, builtNaude } = require('../built-binary.cjs');
+const { builtQuaude, builtNaude, naudeNotHere } = require('../built-binary.cjs');
 const { driveTool } = require('../tool-driver.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
@@ -271,7 +271,7 @@ function readCells() {
     return {
       cells: cells.map((c, i) => ({ id: c.id, kind: c.kind, tree: c.cwd, argv: c.argv, native: native[i], ours: ours[i], bash: bash.matrix && bash.matrix[i] })),
       bash: { shells: bash.shells, cells: bash.cells, tripwire: bash.tripwire, unavailable: bash.unavailable, floor: BASH_FLOOR, answeredFloor: BASH_ANSWERED_FLOOR,
-        naudeFloor: NAUDE_FLOOR },
+        naudeFloor: naudeNotHere() ? 0 : NAUDE_FLOOR },
       platform: process.platform,
       floors: KIND_FLOORS, answeredFloors: ANSWERED_FLOORS, tripwire: tripRg, rgPath: ours.length ? ours[0].rgPath : null,
       ownRgPath: ours.length ? ours[0].ownRgPath : null, rgPathExists: !!(ours.length && ours[0].ownRgPath && fs.existsSync(ours[0].ownRgPath)),
@@ -286,8 +286,9 @@ function readCells() {
 function bashRoute({ root, trees, bin, ugrep, home, tripDir, cells }) {
   const q = builtQuaude();
   if (!q.path) return { unavailable: `no quaude built from this tree to run as rg (${q.skip})` };
-  const nd = builtNaude();
-  if (!nd.path) return { unavailable: `no naude built from this tree to run as rg (${nd.skip})` };
+  // On musl there is no naude to run (naudeNotHere), and the rest of the route is judged without its rows.
+  const nd = naudeNotHere() ? null : builtNaude();
+  if (nd && !nd.path) return { unavailable: `no naude built from this tree to run as rg (${nd.skip})` };
   const shells = [['bash', resolveBin('bash')], ['zsh', resolveBin('zsh')]].filter(([, b]) => b);
   if (!shells.some(([n]) => n === 'bash')) return { unavailable: 'no bash on this host' };
   const dir = path.join(root, 'bash-route');
@@ -308,7 +309,7 @@ function bashRoute({ root, trees, bin, ugrep, home, tripDir, cells }) {
   // A BUILT NAUDE (review M-5) through bash, the same snapshot (its function runs CLAUDE_CODE_EXECPATH): root's
   // BASH_ROWS and the I/O rows, judged against native's bash route above.
   const naudeCells = bashCells.filter((c) => c.kind === 'root');
-  const ng = P.runBashRoutes([{ name: 'naude bash', shellName: 'bash', shellBin: shells[0][1], execPath: nd.path, snapshot: routes[1].snapshot }],
+  const ng = nd && P.runBashRoutes([{ name: 'naude bash', shellName: 'bash', shellBin: shells[0][1], execPath: nd.path, snapshot: routes[1].snapshot }],
     naudeCells, { env, dir: path.join(dir, 'naude-runs') })[0];
   // The tripwire rows: a host rg first on PATH, each snapshot in each mode, `rg needle .` once.
   const trip = [];
@@ -325,7 +326,7 @@ function bashRoute({ root, trees, bin, ugrep, home, tripDir, cells }) {
     matrix: cells.map((c, i) => pick(i)),
     cells: bashCells.map((c, j) => {
       const k = naudeCells.indexOf(c);
-      return { id: c.id, kind: c.kind, io: !!c.io, tree: c.cwd, argv: c.argv, bash: pick(cells.length + j), naude: k === -1 ? null : ng[k] };
+      return { id: c.id, kind: c.kind, io: !!c.io, tree: c.cwd, argv: c.argv, bash: pick(cells.length + j), naude: k === -1 || !ng ? null : ng[k] };
     }),
     tripwire: trip.map((t, k) => ({ shell: t.name, mode: t.mode, side: t.side,
       ran: tripGot[k][0].status === TRIPWIRE_RC && tripGot[k][0].stdout.toString('latin1').includes(TRIPWIRE_MARK) })),
