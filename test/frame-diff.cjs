@@ -53,6 +53,39 @@ function cellAt(frame, y, x) {
 // any other glyph.
 function visibleGlyph(c) { return (c.c === '' && c.w === 1) ? ' ' : c.c; }
 
+// WHAT ConPTY DECIDES, NOT THE PROGRAM (fidelity-matrix Task 8c, 2026-12-25). Windows' console host keeps a screen and
+// repaints it in runs of one colour, and a run does not end at a blank whose foreground differs, because a blank shows
+// none (microsoft/terminal src/renderer/base/renderer.cpp, _PaintBufferOutputHelper: "foreground doesn't matter for runs of
+// spaces (!)"; TextAttribute.hpp HasIdenticalVisualRepresentationForBlankSpace says when). So such a blank reaches the
+// emulator in the colour of the text to its LEFT, or in its own, by where the repaint happened to start: by how many
+// writes the program's line arrived in. CI 51849239267 measured it: four guards red on one blank (row 39 col 17, between
+// the yellow "auto mode on" and the grey "(shift+tab to cycle)"), grey on native, yellow on quaude. The bytes both send for
+// that line, read on darwin-arm64: native writes the yellow part, then "\e[38;5;246m (shift+tab" 76 ms later; quaude, whose
+// first paint is later, writes both at once. The blank is grey in both.
+//
+// So, between two frames that BOTH came through ConPTY, a foreground difference on a blank is not a difference when one
+// side's colour is exactly the one that merging gives it: the colour of the nearest text to its left, carried by every
+// blank between. Everything the console host itself tells apart still counts: any other foreground, the background, an
+// underline, strikethrough, overline or inverse, a link, a glyph. No other platform's frame is touched. diff() counts the
+// cells it let through (`mergedBlanks`), and describe() and scanScene's note say so.
+const SHOWS_ON_BLANK = 8 | 32 | 128 | 256;   // underline, inverse, strikethrough, overline (tui-screen.cjs dumpCells)
+function blank(c) { return c.w === 1 && visibleGlyph(c) === ' '; }
+function hasColourOfTextToItsLeft(frame, y, x) {
+  const f = cellAt(frame, y, x).f;
+  for (let i = x - 1; i >= 0; i--) {
+    const c = cellAt(frame, y, i);
+    if (c.f !== f) return false;
+    if (!blank(c)) return true;
+  }
+  return false;
+}
+function mergedBlank(fa, fb, y, x) {
+  if (!fa.conpty || !fb.conpty) return false;
+  const a = cellAt(fa, y, x), b = cellAt(fb, y, x);
+  return blank(a) && blank(b) && a.f !== b.f && a.b === b.b && a.a === b.a && !(a.a & SHOWS_ON_BLANK) && !a.l && !b.l
+    && (hasColourOfTextToItsLeft(fa, y, x) || hasColourOfTextToItsLeft(fb, y, x));
+}
+
 // Classify one cell pair. Returns the list of classes it differs in ([] = same).
 // A cell can differ in more than one class at once; all are reported, so a
 // summary can never hide a class behind another.
@@ -74,6 +107,7 @@ function diff(a, b, opts = {}) {
   const linksJudged = !!(a.links && b.links);
   const counts = { geometry: 0, glyph: 0, width: 0, sgr: 0, link: 0 };
   const detail = [];
+  let mergedBlanks = 0;
 
   if (a.cols !== b.cols || a.rows !== b.rows) {
     counts.geometry = 1;
@@ -87,13 +121,17 @@ function diff(a, b, opts = {}) {
       const ca = cellAt(a, y, x); const cb = cellAt(b, y, x);
       const classes = classifyCell(ca, cb, { links: linksJudged });
       if (classes.length === 0) continue;
+      if (mergedBlank(a, b, y, x)) { mergedBlanks++; continue; }
       for (const k of classes) counts[k]++;
       if (detail.length < maxDetail) detail.push({ class: classes.join('+'), y, x, a: ca, b: cb });
     }
   }
 
   const total = CLASSES.reduce((n, k) => n + counts[k], 0) + counts.geometry;
-  return { equal: total === 0, total, counts, detail, linksJudged, maxDetail };
+  return { equal: total === 0, total, counts, detail, linksJudged, maxDetail, mergedBlanks };
+}
+function mergedNote(d) {
+  return `${d.mergedBlanks} blank(s) differ only in the foreground ConPTY's repaint gave them: not counted`;
 }
 
 // Plain text of a frame row, for human-readable diff output. Width-0 cells are
@@ -111,6 +149,7 @@ function describe(a, b, d) {
     + ` (glyph=${d.counts.glyph} width=${d.counts.width} sgr=${d.counts.sgr} link=${d.counts.link}`
     + `${d.counts.geometry ? ' geometry=1' : ''})`);
   if (!d.linksJudged) lines.push('  NOTE: hyperlinks NOT judged — a frame did not observe OSC-8 (links:false)');
+  if (d.mergedBlanks) lines.push(`  NOTE: ${mergedNote(d)}`);
   let shownRow = null;
   for (const e of d.detail) {
     if (e.class === 'geometry') { lines.push(`  geometry: ${e.a} vs ${e.b}`); continue; }
@@ -341,7 +380,7 @@ function scanScene({ ref, sub, what, mustShow, mustLink, quaudeFailed }) {
   }
   if (!d.linksJudged) findings.push('hyperlinks were NOT observable in one of the frames, so equality cannot be claimed');
   if (!d.equal) findings.push(describe(ref, sub, d));
-  return { examined: nonBlank(ref), findings, note: what };
+  return { examined: nonBlank(ref), findings, note: d.mergedBlanks ? `${what}; ${mergedNote(d)}` : what };
 }
 
 module.exports = { diff, describe, assertFramesEqual, rowText, corrupt, cloneFrame, classifyCell, CLASSES,

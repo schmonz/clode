@@ -254,6 +254,9 @@ function screenOf(term, platform = process.platform) {
   return platform === 'win32' ? null : term.buffer.active.type;
 }
 
+// A frame also says whether it came through ConPTY (`conpty`), which repaints the program's screen in its own runs of
+// colour: test/frame-diff.cjs mergedBlank.
+
 // Cell-level frame capture. The text screen above answers "what words are on
 // screen"; it cannot answer "is this wide char's spacer in the right place",
 // "is this styled the same" or "is this the same hyperlink" — the three things
@@ -306,7 +309,8 @@ function dumpCells(term) {
     }
     rows.push(row);
   }
-  return { format: 'clode-frame-v1', cols: term.cols, rows: term.rows, screen: screenOf(term), links, cells: rows };
+  return { format: 'clode-frame-v1', cols: term.cols, rows: term.rows, screen: screenOf(term), conpty: process.platform === 'win32',
+    links, cells: rows };
 }
 
 async function main() {

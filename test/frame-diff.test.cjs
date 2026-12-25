@@ -453,3 +453,46 @@ test('a side that painted the other renderer\'s screen is a finding, even when b
   assert.match(scene('normal', 'alternate')[0], SCENE_REFERENCE_FINDING, 'the reference in the wrong renderer judges nothing');
   assert.strictEqual(rendererFinding({ screen: null }, 'native'), null, 'a screen nobody could observe is no finding');
 });
+
+// ConPTY's BLANKS (test/frame-diff.cjs mergedBlank). The two status rows are CI 51849239267's own, windows-latest, as the
+// four tui-* guards printed them: native A, quaude B, one cell apart.
+const YELLOW = '50331648:16761095', GREY = '50331648:10066329', ORANGE = '50331648:14120791', DEFAULT = '0:-1';
+function rowFrame(runs, o = {}) {
+  const row = [];
+  for (const [text, f, extra] of runs) for (const c of text) row.push({ c: c === '~' ? '' : c, w: 1, f, b: DEFAULT, a: 0, l: null, ...extra });
+  return { format: 'clode-frame-v1', cols: row.length, rows: 1, links: true, screen: null, conpty: true, cells: [row], ...o };
+}
+const STATUS = {
+  native: [['~~', DEFAULT], ['>> auto mode on', YELLOW], [' (shift+tab to cycle)', GREY]],
+  quaude: [['~~', DEFAULT], ['>> auto mode on ', YELLOW], ['(shift+tab to cycle)', GREY]],
+};
+test('through ConPTY, a blank that took the colour of the text to its left is not a difference, and is counted', () => {
+  const d = diff(rowFrame(STATUS.native), rowFrame(STATUS.quaude));
+  assert.deepStrictEqual([d.equal, d.counts.sgr, d.mergedBlanks], [true, 0, 1]);
+  assert.match(describeDiff(rowFrame(STATUS.native), rowFrame(STATUS.quaude), d), /1 blank\(s\) differ only in the foreground/);
+  // the link scene's rows 2 and 3: two blanks after the orange logo, written orange on one side, never written on the other
+  const logo = diff(rowFrame([['#####  ', ORANGE], ['Opus', GREY]]), rowFrame([['#####', ORANGE], ['~~', DEFAULT], ['Opus', GREY]]));
+  assert.deepStrictEqual([logo.equal, logo.mergedBlanks], [true, 2]);
+  const scene = scanScene({ ref: rowFrame(STATUS.native), sub: rowFrame(STATUS.quaude), what: 'x' });
+  assert.deepStrictEqual(scene.findings, []);
+  assert.match(scene.note, /^x; 1 blank\(s\)/);
+});
+
+test('through ConPTY, every difference a terminal shows, or that merging cannot make, is still one', () => {
+  const at = 17, base = rowFrame(STATUS.native);
+  const changed = (fields, x = at) => { const f = rowFrame(STATUS.quaude); f.cells[0][x] = { ...f.cells[0][x], ...fields }; return f; };
+  const counts = (a, b) => { const d = diff(a, b); return [d.counts.glyph, d.counts.width, d.counts.sgr, d.counts.link]; };
+  assert.deepStrictEqual(counts(base, changed({ f: ORANGE })), [0, 0, 1, 0], 'a colour neither side\'s text to the left has');
+  assert.deepStrictEqual(counts(base, changed({ b: '16777216:1' })), [0, 0, 1, 0], 'a background');
+  assert.deepStrictEqual(counts(base, changed({ a: 8 })), [0, 0, 1, 0], 'an underline on one side');
+  assert.deepStrictEqual(counts(base, changed({ l: 'https://example.com' })), [0, 0, 1, 1], 'a link');
+  assert.deepStrictEqual(counts(base, changed({ f: YELLOW }, at + 1)), [0, 0, 1, 0], 'a glyph\'s colour (the parenthesis)');
+  for (const a of [8, 32, 128, 256]) {
+    const both = [changed({ f: GREY, a }), changed({ a })];
+    assert.deepStrictEqual(counts(...both), [0, 0, 1, 0], `attribute ${a} shows its foreground on a blank`);
+  }
+  for (const o of [{ conpty: false }, { conpty: undefined }]) {
+    assert.deepStrictEqual(counts(rowFrame(STATUS.native, o), rowFrame(STATUS.quaude)), [0, 0, 1, 0], 'one frame not through ConPTY');
+    assert.deepStrictEqual(counts(rowFrame(STATUS.native, o), rowFrame(STATUS.quaude, o)), [0, 0, 1, 0], 'neither through ConPTY');
+  }
+});
