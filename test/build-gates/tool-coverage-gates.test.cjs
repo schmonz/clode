@@ -1812,7 +1812,7 @@ const RECORDED = '2026-09-28';
 const UNTIL_PHASE_B = '2027-01-15';          // was 2026-11-30; USER RULING 2026-11-19
 const UNTIL_PHASE_C = '2027-02-15';          // was 2026-12-31; USER RULING 2026-11-19
 // The quarterly re-decision: NOT Phase C (it shared Phase C's date until that ruling, and stays where it was).
-const UNTIL_REVIEW = '2026-12-31';
+const UNTIL_REVIEW = '2027-02-01';           // was 2026-12-31; USER RULING 2026-12-24: re-dated to the fidelity-matrix merge milestone; the matrix replaces this gate (Task 10)
 const PHASES = new Map([[UNTIL_PHASE_B, 'every-tool Phase B'],
   [UNTIL_PHASE_C, 'every-tool Phase C'], [UNTIL_REVIEW, 'the quarterly review']]);
 // Every published engine but the three: one entry, outside the matrix (no cell is counted for
