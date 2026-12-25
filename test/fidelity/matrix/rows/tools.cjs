@@ -740,4 +740,7 @@ module.exports = {
   toolRows, carveTextFor,
   // for test/build-gates/tool-coverage-gates.test.cjs, which reads its cells (and its drivers) with these
   masked, esc, endOf, closeOf, splitTop, objectParts, extractRegistry, extractModes, modeAxis, modesOf,
+  // for the other row families (rows/env.cjs, flags.cjs, slash.cjs, node-api.cjs): one module splitter and one
+  // resolver, so every family reads the carve's modules and bindings the way the tool rows do
+  splitModules, splitTernary, stringsOf, functionBody, Resolver,
 };
