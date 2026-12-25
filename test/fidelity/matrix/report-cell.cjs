@@ -87,8 +87,10 @@ function reportCell({ row, subject, platform, verdict, reference, referenceOutpu
   if (!REFERENCES.includes(reference)) throw new Error(`reportCell: row ${row} (${subject}) has reference ${JSON.stringify(reference)}; expected one of ${REFERENCES.join(', ')}`);
   const out = process.env.CLODE_MATRIX_OUT;
   if (!out) return;
+  const drivers = driverFiles || [callerFile()];
+  // driverFiles rides along: the drivers hash is per test, so a judge recomputes it from exactly these files.
   const rec = { row, subject, platform: platform || hostPlatform(), verdict, reference,
-    identity: identityFor(driverFiles || [callerFile()]), date: new Date().toISOString(), source: source() };
+    identity: identityFor(drivers), driverFiles: drivers, date: new Date().toISOString(), source: source() };
   if (detail !== undefined) rec.detail = detail;
   fs.mkdirSync(out, { recursive: true });
   fs.appendFileSync(path.join(out, `results-${process.pid}.jsonl`), `${JSON.stringify(rec)}\n`);

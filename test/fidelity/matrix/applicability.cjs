@@ -58,6 +58,15 @@ const pinnedEngine = (env) => (platform, arch) => {
   return fs.existsSync(p) ? p : null;
 };
 
+// The upstream carve that stands for a matrix platform when every carve is on hand: the platform's own OS/arch
+// (and libc) where upstream builds that OS, else providerFor's documented linux-x64 fallback. What the gate must
+// have carved before it may call its rows the union (never fewer carves than the first ring stands on).
+function upstreamCarveOf(platformId) {
+  const node = nodeSpelling(platformId);
+  if (!upstreamCarvesOs(node.platform)) return 'linux-x64';
+  return `${node.platform}-${node.arch}${canon.splitLeg(platformId).libc === 'musl' ? '-musl' : ''}`;
+}
+
 // { runs: true } | { runs: false } | { undecided: reason }.
 function naudeOn(platformId, engineFor) {
   const node = canon.targetToNode(platformId);
@@ -122,4 +131,4 @@ function buildNotTarget({ union, env = process.env, engineFor = pinnedEngine(env
   return notTarget;
 }
 
-module.exports = { buildNotTarget, providerOf };
+module.exports = { buildNotTarget, providerOf, upstreamCarveOf };

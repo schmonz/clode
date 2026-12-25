@@ -1,0 +1,232 @@
+'use strict';
+// gate.test.cjs — the fidelity matrix's one ratchet (guard `fidelity-matrix`) and its report, proven on synthetic
+// inputs first, then run on the real rows.
+//
+// WHY SYNTHETIC FIRST. The ratchet decides what may leave the matrix silently, so each way it could let something go
+// is proven with a fixture before the real rows ever reach it: a row that stops being generated (renamed: a removal
+// plus an addition, and the removal needs a reason), a row nobody added to the golden, a blessed cell gone red, a
+// stale blessed cell (reported, not failed: staleness is "re-run me", not "broken"), and a BROKEN generator (BROKEN,
+// never a smaller row set). The live gate (guardTests below) needs every first-ring provider carve at the pin, named
+// by CLODE_MATRIX_PROVIDER_HOME (+ _MUSL); without them it skips saying which are missing, and never judges rows
+// from fewer carves than the first ring stands on.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { defineGuard, guardTests, checkGate, BROKEN } = require('../../guard.cjs');
+const G = require('./gate.cjs');
+const { FIRST_RING } = require('./model.cjs');
+
+const NOW = { engine: 'e1', quaude: 'q1', drivers: 'd1' };
+const rec = (o = {}) => ({ row: 'tool:A:print', subject: 'quaude', platform: 'darwin-arm64', verdict: 'match',
+  reference: 'upstream', identity: { ...NOW }, date: '2026-12-24T00:00:00Z', source: 'ci:1:suite', ...o });
+const notTarget = (map = {}, undecided = {}) => Object.assign(
+  (row, subject, platform) => map[`${row}|${subject}|${platform}`] || null,
+  { undecided: (subject, platform) => undecided[`${subject}|${platform}`] || null },
+);
+const inputs = (o = {}) => ({
+  golden: { rows: ['env:X', 'tool:A:print'], retired: {} },
+  generated: { rows: ['env:X', 'tool:A:print'], broken: [] },
+  baseline: { green: [] },
+  named: new Map(),
+  results: null,
+  resultsDir: null,
+  identityNow: NOW,
+  notTarget: notTarget(),
+  platforms: ['darwin-arm64', 'linux-x64-musl'],
+  subjects: ['quaude', 'naude'],
+  pinnedNode: '26.15.0',
+  runningNode: '26.15.0',
+  ...o,
+});
+const KEY = 'tool:A:print|quaude|darwin-arm64';
+
+test('the committed golden, generated rows, and an empty baseline: no findings', () => {
+  const r = G.checkRatchet(inputs());
+  assert.deepEqual(r.findings, []);
+  assert.equal(r.examined, 2);
+});
+
+test('a renamed row is a removal plus an addition, and the removal needs a reason', () => {
+  const renamed = { rows: ['env:X', 'tool:B:print'], broken: [] };
+  const r = G.checkRatchet(inputs({ generated: renamed }));
+  assert.equal(r.findings.length, 2, r.findings.join('\n'));
+  assert.match(r.findings.join('\n'), /row tool:A:print is no longer generated: .*needs a reason/);
+  assert.match(r.findings.join('\n'), /new row tool:B:print is not in rows-golden\.json/);
+  const golden = { rows: ['env:X', 'tool:A:print', 'tool:B:print'], retired: { 'tool:A:print': 'renamed tool:B upstream (2.1.338)' } };
+  assert.deepEqual(G.checkRatchet(inputs({ generated: renamed, golden })).findings, []);
+  const noReason = { ...golden, retired: { 'tool:A:print': ' ' } };
+  assert.match(G.checkRatchet(inputs({ generated: renamed, golden: noReason })).findings.join('\n'), /no longer generated|has no reason/);
+});
+
+test('every generated row is in rows-golden.json (a new row arrives unmeasured)', () => {
+  const r = G.checkRatchet(inputs({ generated: { rows: ['env:X', 'env:Y', 'tool:A:print'], broken: [] } }));
+  assert.deepEqual(r.findings.length, 1);
+  assert.match(r.findings[0], /new row env:Y .*--add-new-rows/);
+});
+
+test('a node:* row coming or going names the pinned node, so a node bump reads as the explanation', () => {
+  const r = G.checkRatchet(inputs({ generated: { rows: ['env:X', 'node:fs.glob', 'tool:A:print'], broken: [] }, runningNode: '26.16.0' }));
+  assert.match(r.findings[0], /node:fs\.glob.*running node 26\.16\.0.*pinned node is 26\.15\.0 \(\.tool-versions\)/);
+  assert.match(r.note, /pinned node is 26\.15\.0/);
+  const plain = G.checkRatchet(inputs({ generated: { rows: ['env:X', 'env:Y', 'tool:A:print'], broken: [] } }));
+  assert.doesNotMatch(plain.findings[0], /tool-versions/, 'only node:* rows carry the node note');
+});
+
+test('a retired row generated again, or a retired row with no reason, is a finding', () => {
+  const golden = { rows: ['env:X', 'tool:A:print'], retired: { 'tool:A:print': 'gone in 2.1.338', 'env:Z': '' } };
+  const f = G.checkRatchet(inputs({ golden })).findings.join('\n');
+  assert.match(f, /row tool:A:print is retired but generated again/);
+  assert.match(f, /retired row env:Z has no reason/);
+});
+
+test('with results: a baseline cell that is fresh red fails, naming its sources', () => {
+  const baseline = { green: [KEY] };
+  const ok = G.checkRatchet(inputs({ baseline, results: [rec()] }));
+  assert.deepEqual(ok.findings, []);
+  const red = G.checkRatchet(inputs({ baseline, results: [rec(), rec({ verdict: 'diverge', source: 'rig:mav:abc' })] }));
+  assert.equal(red.findings.length, 1);
+  assert.match(red.findings[0], /baseline cell tool:A:print\|quaude\|darwin-arm64 is fresh red .*ci:1:suite, rig:mav:abc/);
+  const unjudged = G.checkRatchet(inputs({ baseline, results: null }));
+  assert.deepEqual(unjudged.findings, [], 'without CLODE_MATRIX_RESULTS the baseline is not judged');
+  assert.match(unjudged.note, /no CLODE_MATRIX_RESULTS/);
+  const named = G.checkRatchet(inputs({ baseline, results: [rec({ verdict: 'diverge' })], named: new Map([[KEY, 'musl wording']]) }));
+  assert.deepEqual(named.findings, [], 'a cell leaves the baseline by a reason in named.json');
+  const retiredRow = G.checkRatchet(inputs({ baseline, results: [rec({ verdict: 'diverge' })],
+    golden: { rows: ['env:X', 'tool:A:print'], retired: { 'tool:A:print': 'gone' } }, generated: { rows: ['env:X'], broken: [] } }));
+  assert.deepEqual(retiredRow.findings, [], '... or by its row being retired');
+});
+
+test('stale baseline cell is reported, not failed', () => {
+  const baseline = { green: [KEY, 'env:X|naude|darwin-arm64'] };
+  const r = G.checkRatchet(inputs({ baseline, results: [rec({ identity: { ...NOW, quaude: 'old' } })] }));
+  assert.deepEqual(r.findings, []);
+  assert.equal(r.annotations.length, 2);
+  assert.match(r.annotations[0], /tool:A:print\|quaude\|darwin-arm64 is stale/);
+  assert.match(r.annotations[1], /env:X\|naude\|darwin-arm64 is unmeasured \(no result\)/);
+  assert.match(r.note, /2 annotation\(s\)/);
+  // A record is judged against ITS identity: a function of the record (its driverFiles) stands in for the tree's.
+  const perRecord = (x) => ({ ...NOW, drivers: x.driverFiles ? 'd-mine' : 'none' });
+  const fresh = G.checkRatchet(inputs({ baseline: { green: [KEY] }, identityNow: perRecord,
+    results: [rec({ identity: { ...NOW, drivers: 'd-mine' }, driverFiles: ['test/x.test.cjs'] })] }));
+  assert.deepEqual(fresh.annotations, []);
+});
+
+test('a generator BROKEN makes the gate BROKEN (examined 0), naming the generator', () => {
+  const broken = inputs({ generated: { rows: ['env:X'], broken: ['win32-x64: tool: no registry anchor'] } });
+  const r = G.checkRatchet(broken);
+  assert.equal(r.examined, 0);
+  assert.deepEqual(r.findings, ['generator BROKEN: win32-x64: tool: no registry anchor']);
+  const v = checkGate({ name: 'fidelity-matrix-broken-fixture', read: () => broken, scan: G.checkRatchet, control: () => broken, floor: 1 });
+  assert.equal(v.verdict, BROKEN);
+  assert.match(v.message, /no registry anchor/);
+});
+
+test('a results directory with no records is BROKEN, not a clean baseline', () => {
+  const r = G.checkRatchet(inputs({ baseline: { green: [KEY] }, results: [], resultsDir: '/tmp/none' }));
+  assert.equal(r.examined, 0);
+  assert.match(r.findings[0], /\/tmp\/none, which holds no reportCell records/);
+});
+
+test('named.json and baseline.json may name only rows that exist', () => {
+  const f = G.checkRatchet(inputs({ named: new Map([['env:GONE', 'why'], ['env:X', '']]), baseline: { green: ['env:NOPE|quaude|darwin-arm64'] } }))
+    .findings.join('\n');
+  assert.match(f, /named\.json entry env:GONE names no generated or retired row/);
+  assert.match(f, /named\.json entry env:X has no reason/);
+  assert.match(f, /baseline cell env:NOPE\|quaude\|darwin-arm64 names no generated row/);
+  const typo = G.checkRatchet(inputs({ named: new Map([['env:X|quaude|darwin-amd64', 'why']]), baseline: { green: ['env:X|qaude|darwin-arm64'] } }))
+    .findings.join('\n');
+  assert.match(typo, /named\.json entry env:X\|quaude\|darwin-amd64 names no matrix subject and platform/);
+  assert.match(typo, /baseline cell env:X\|qaude\|darwin-arm64 names no matrix subject and platform/);
+});
+
+test('the report: counts, first-ring percent, red cells with sources, stale cells, undecided reasons, known gaps', () => {
+  const i = inputs({
+    results: [rec(), rec({ row: 'env:X', verdict: 'diverge', source: 'rig:nb:1' }), rec({ subject: 'naude', identity: { ...NOW, engine: 'old' } })],
+    named: new Map([['env:X|naude|darwin-arm64', 'reason']]),
+    notTarget: notTarget({ 'tool:A:print|naude|linux-x64-musl': 'naude does not run on linux-x64-musl', 'env:X|naude|linux-x64-musl': 'naude does not run on linux-x64-musl' },
+      { 'quaude|linux-x64-musl': 'the linux carve is not on hand' }),
+    pin: '2.1.337', carves: ['darwin-arm64'],
+  });
+  const r = G.buildReport(i);
+  // 8 cells: 2 not-a-target; of 6: green 1 (A quaude darwin), named 1, red 1, unmeasured 3 -> 2/6.
+  assert.deepEqual(r.counts, { green: 1, red: 1, unmeasured: 3, named: 1, 'not-a-target': 2 });
+  assert.ok(Math.abs(r.percent - 100 * 2 / 6) < 1e-9);
+  assert.deepEqual(r.bySubject.quaude, { percent: 25, green: 1, of: 4 });
+  assert.deepEqual(r.red, [{ cell: 'env:X|quaude|darwin-arm64', sources: ['rig:nb:1'] }]);
+  assert.deepEqual(r.stale, ['tool:A:print|naude|darwin-arm64']);
+  assert.deepEqual(r.undecided, [{ subject: 'quaude', platform: 'linux-x64-musl', reason: 'the linux carve is not on hand' }]);
+  assert.deepEqual(r.byFamily.tool, { green: 1, red: 0, unmeasured: 2, named: 0, 'not-a-target': 1 });
+  assert.deepEqual(r.greens, [KEY]);
+  const text = G.formatReport(r);
+  for (const gap of G.KNOWN_GAPS) assert.ok(text.includes(gap), gap);
+  assert.match(text, /env:X\|quaude\|darwin-arm64 {2}\[rig:nb:1\]/);
+  assert.match(text, /quaude on linux-x64-musl: the linux carve is not on hand/);
+  assert.match(text, /first ring: 33\.3%/);
+});
+
+test('the known gaps are the three the controller named, as one data list', () => {
+  assert.deepEqual(G.KNOWN_GAPS.map((g) => g.split(' ')[0]), ['flag', 'env-policy', 'slash']);
+});
+
+test('--bless only grows the baseline; --add-new-rows only grows the golden and refuses a BROKEN generation', () => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-gate-'));
+  try {
+    const b = path.join(d, 'baseline.json');
+    fs.writeFileSync(b, JSON.stringify({ green: ['z|quaude|darwin-arm64'] }));
+    assert.equal(G.bless(['a|quaude|darwin-arm64', 'z|quaude|darwin-arm64'], b), 1);
+    assert.deepEqual(JSON.parse(fs.readFileSync(b, 'utf8')).green, ['a|quaude|darwin-arm64', 'z|quaude|darwin-arm64']);
+    const g = path.join(d, 'golden.json');
+    fs.writeFileSync(g, JSON.stringify({ rows: ['env:OLD'], retired: {} }));
+    assert.deepEqual(G.addNewRows({ rows: ['env:NEW'], broken: [] }, g), ['env:NEW']);
+    assert.deepEqual(JSON.parse(fs.readFileSync(g, 'utf8')).rows, ['env:NEW', 'env:OLD'], 'a removal is never written for you');
+    assert.throws(() => G.addNewRows({ rows: ['env:X'], broken: ['tool: x'] }, g), /BROKEN/);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('the union needs the carve of every first-ring platform; one missing is a skip naming it, never fewer carves', () => {
+  assert.deepEqual(G.firstRingCarves(), ['darwin-arm64', 'darwin-x64', 'linux-x64', 'linux-x64-musl', 'win32-x64']);
+  assert.equal(FIRST_RING.length, 6, 'netbsd-arm64 stands on the linux-x64 carve: five carves for six platforms');
+  const none = G.loadInputs({ env: {} });
+  assert.match(none.skip, /CLODE_MATRIX_PROVIDER_HOME unset/);
+  assert.match(none.skip, /linux-x64-musl \(CLODE_MATRIX_PROVIDER_HOME_MUSL unset\)/);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-gate-home-'));
+  try {
+    const half = G.providerBins({ CLODE_MATRIX_PROVIDER_HOME: d, CLODE_MATRIX_PROVIDER_HOME_MUSL: d });
+    assert.equal(half.missing.length, 5);
+    assert.match(half.missing.join('\n'), /win32-x64 \(no .*windows-amd64/);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+// The committed files, read as committed (beside this test), and the gate reads the same ones.
+test('the committed files parse and have the documented shapes', () => {
+  const read = (name) => JSON.parse(fs.readFileSync(path.resolve(__dirname, name), 'utf8'));
+  assert.deepEqual([G.GOLDEN, G.BASELINE, G.NAMED].map((f) => path.basename(f)), ['rows-golden.json', 'baseline.json', 'named.json']);
+  const golden = read('rows-golden.json');
+  assert.ok(Array.isArray(golden.rows) && golden.rows.length > 0 && typeof golden.retired === 'object');
+  assert.deepEqual(golden.rows, [...golden.rows].sort(), 'sorted, so a diff reads');
+  assert.ok(Array.isArray(read('baseline.json').green));
+  const named = read('named.json');
+  for (const [k, why] of Object.entries(named)) {
+    assert.ok(new Set(golden.rows).has(k.split('|')[0]), `${k} names a golden row`);
+    assert.match(why, /(BACKLOG\.md|memory|libexec\/)/, `${k} cites where the divergence is recorded`);
+  }
+});
+
+const gate = defineGuard({
+  name: 'fidelity-matrix',
+  read: () => G.loadInputs(),
+  scan: G.checkRatchet,
+  // A golden row no longer generated, with no retired reason: the commonest way history would slip away.
+  control: () => inputs({ generated: { rows: ['env:X'], broken: [] } }),
+});
+guardTests(gate);
+
+// The report on the real rows, as diagnostics: what the gate's verdict does not print (undecided cells and why, the
+// known gaps, the per-family counts) is read here on every live run. Never fails: it is the report.
+test('fidelity-matrix report (live)', (t) => {
+  const i = G.loadInputs();
+  if (i.skip) { t.skip(i.skip); return; }
+  for (const line of G.formatReport(G.buildReport(i)).trimEnd().split('\n')) t.diagnostic(line);
+});

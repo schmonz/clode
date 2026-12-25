@@ -4,7 +4,7 @@
 // WHY A SEPARATE, PURE MODEL. Every provider writes the same Result record
 //   { row, subject, platform, verdict: 'match'|'diverge',
 //     reference: 'upstream'|'naude'|'node'|'engine-report'|'recorded:darwin-arm64',
-//     identity: { engine, quaude, drivers }, date, source, detail? }
+//     identity: { engine, quaude, drivers }, driverFiles, date, source, detail? }
 // and this file alone decides what those records MEAN. No I/O, no clocks: the same
 // records plus the same identityNow always give the same matrix, so the gate (aggregate)
 // can be proven on synthetic data.
@@ -34,9 +34,12 @@ function cellKey({ row, subject, platform }) {
   return `${row}|${subject}|${platform}`;
 }
 
+// identityNow is the tree's identity, or a function of the record giving it: a record's `drivers` hash is of the
+// test that wrote it (its driverFiles), so the gate recomputes each record's identity on the tree it judges.
 function isStale(record, identityNow) {
   const id = record.identity || {};
-  return Object.keys(identityNow).some((k) => id[k] !== identityNow[k]);
+  const now = typeof identityNow === 'function' ? identityNow(record) : identityNow;
+  return Object.keys(now).some((k) => id[k] !== now[k]);
 }
 
 // ONE cell's records -> state. Never returns named / not-a-target (aggregate's business).

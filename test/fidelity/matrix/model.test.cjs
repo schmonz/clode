@@ -84,3 +84,12 @@ test('rings: first ring verbatim; secondRing excludes first-ring ids and darwin-
   }
   assert.ok(s.includes('freebsd-amd64'));
 });
+
+// identityNow per RECORD: the drivers hash is of the test that wrote the record (its driverFiles), so the gate
+// asks "what would THIS record's identity be on the tree judged now?" record by record.
+test('identityNow may be a function of the record: each record is judged against its own identity', () => {
+  const now = (r) => ({ ...NOW, drivers: r.driverFiles && r.driverFiles[0] === 'a.test.cjs' ? 'da' : 'db' });
+  assert.equal(m.judge([rec({ identity: { ...NOW, drivers: 'da' }, driverFiles: ['a.test.cjs'] })], now).state, 'green');
+  assert.equal(m.judge([rec({ identity: { ...NOW, drivers: 'da' }, driverFiles: ['b.test.cjs'] })], now).state, 'unmeasured');
+  assert.equal(agg({ results: [rec({ identity: { ...NOW, drivers: 'db' } })], identityNow: now }).counts.green, 1);
+});

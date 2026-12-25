@@ -118,3 +118,17 @@ test('reportCell validates verdict and reference', () => {
   withOut(d, () => { for (const reference of ['upstream', 'naude', 'node', 'engine-report', 'recorded:darwin-arm64']) reportCell(cell({ reference })); });
   assert.equal(readResults(d).length, 5);
 });
+
+// The record carries the driver files its identity hashed, so a later judge can recompute THAT identity on the tree it
+// judges (the drivers hash is per test, not per tree): without them no record could ever be judged fresh.
+test('the record names its driver files (repo-relative POSIX), defaulting to the caller', () => {
+  const d = tmp();
+  withOut(d, () => {
+    reportCell(cell({ driverFiles: undefined }));
+    reportCell(cell({ driverFiles: ['test/tool-driver.cjs', 'test/fidelity/matrix/report-cell.test.cjs'] }));
+  });
+  const [a, b] = readResults(d);
+  assert.deepEqual(a.driverFiles, ['test/fidelity/matrix/report-cell.test.cjs']);
+  assert.deepEqual(b.driverFiles, ['test/tool-driver.cjs', 'test/fidelity/matrix/report-cell.test.cjs']);
+  assert.equal(b.identity.drivers, evidenceInputs(REPO, b.driverFiles).drivers);
+});
