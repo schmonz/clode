@@ -545,6 +545,15 @@ const GUARD_EXCLUSIONS = [
       + 'for; the subject is whether the shared discoverer skips a sidecar this test '
       + 'built, not whether some upstream artifact is well-formed.',
   },
+  {
+    file: 'rows.test.cjs',
+    because: 'unit tests of the fidelity matrix\'s row GENERATORS (test/fidelity/matrix/rows/): READS_ARTIFACT fires '
+      + 'on reading test/fidelity/RECIPE.md and the CLODE_PROVIDER_BIN carve, which are the generators\' inputs, and '
+      + 'PATTERN_MATCHES on the row-id shape checks and on counting RECIPE.md\'s `| <ID> |` lines as the expected '
+      + 'count. The subject is whether a generator lists every row (or says BROKEN), not whether RECIPE.md or the '
+      + 'carve holds a violation; the carve\'s registry is guarded by test/build-gates/tool-coverage-gates.test.cjs, '
+      + 'and RECIPE.md\'s rows by test/fidelity/audit.test.cjs.',
+  },
 ];
 
 function isRecordedExclusion(file) {

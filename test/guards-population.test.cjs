@@ -412,11 +412,25 @@ test('FLOOR: every registered build-gates guard names a production module the cl
         false, `${rel} is gate-shaped again: drop ${guardRel} from NOT_GATE_SHAPED_BY_EQUALITY`);
     }
   }
+  // A guard whose production modules are named by a test helper it requires, read in its place (one hop),
+  // each with the measured reason. The guard must still require that helper, or this goes red.
+  const NAMES_THROUGH = {
+    // 2026-12-24: the gate's carve reader, and with it its only production literals (scc-merge's lexicalCodeMask,
+    // inspect-claude-bundle's decodeGraphRunner), moved verbatim to the fidelity matrix's tool-row generator so the
+    // matrix's rows and the gate's cells are read by ONE reader; the gate requires it back.
+    'test/build-gates/tool-coverage-gates.test.cjs': 'test/fidelity/matrix/rows/tools.cjs',
+  };
   const blind = [];
   for (const guardRel of guards) {
     if (NOT_GATE_SHAPED_BY_EQUALITY[guardRel]) continue;
     const src = fs.readFileSync(path.join(TEST_DIR, '..', guardRel), 'utf8');
     const named = modulesNamedByGuard(guardRel, src);
+    const helper = NAMES_THROUGH[guardRel];
+    if (helper) {
+      const spec = path.posix.relative(path.posix.dirname(guardRel), helper);
+      assert.ok(src.includes(`require('${spec}')`), `${guardRel} no longer requires ${spec}: drop it from NAMES_THROUGH`);
+      named.push(...modulesNamedByGuard(helper, fs.readFileSync(path.join(TEST_DIR, '..', helper), 'utf8')));
+    }
     const gates = named.filter((rel) => classifyProductionFile(
       fs.readFileSync(path.join(TEST_DIR, '..', rel), 'utf8')).gateShaped);
     if (!gates.length) blind.push(`${guardRel} names [${named.join(', ')}], none gate-shaped`);
