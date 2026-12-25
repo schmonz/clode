@@ -126,10 +126,11 @@ jobs:
             console.log("node " + process.version + ", musl-linked");
           '
       # THE ENGINE THE LEGS BUILT IN THIS RUN (2026-12-07). Without one every quaude row of the suite skipped "no tjs
-      # binary": measured over CI run 47773762552, ~200 tests ran in NO job at all (test/skip-classes.cjs, the
-      # skipped-everywhere verdict of gates-ran-in-ci). The callers order this job after the legs (ci.yml `needs: tjs`,
-      # release.yml `needs: leg`). A leg that failed leaves no artifact: the download says so and the suite still runs,
-      # its quaude rows skip, and skipped-everywhere turns that into a finding instead of a quiet green.
+      # binary": measured over CI run 47773762552, ~200 tests ran in NO job at all. The callers order this job
+      # after the legs (ci.yml `needs: tjs`, release.yml `needs: leg`). A leg that failed leaves no artifact: the
+      # download says so and the suite still runs, its quaude rows skip, and the red is the leg's own. Nothing in CI
+      # judges those skips: the skipped-everywhere guard (test/gates-ran-in-ci.test.cjs) would, but no job runs it
+      # (ci.yml's gates-ran-in-ci step filters by name).
       - name: Download this run's engine (tjs-${{ matrix.engine }})
         id: engine
         continue-on-error: true
@@ -248,7 +249,8 @@ jobs:
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
           node scripts/record-provider.mjs
-          PROV="$(node scripts/stage-provider.mjs)"
+          # --out: the default is a private (0700) directory under /tmp, which the alpine row's suite user cannot enter
+          PROV="$(node scripts/stage-provider.mjs --out "$RUNNER_TEMP/provider")"
           echo "provider: $PROV"
           echo "CLODE_PROVIDER_BIN=$PROV" >> "$GITHUB_ENV"
       # agentic-grep-glob judges quaude against native only where it may run native's own turns (CLODE_E2E_NATIVE=1),
@@ -284,10 +286,30 @@ jobs:
         run: Get-PSDrive C,D | Select-Object Name, Root, Used, Free | Format-Table -AutoSize | Out-String -Width 200
       # The container's steps run as root, and the suite must not: the bundle refuses --dangerously-skip-permissions to
       # root (native and quaude alike, so the bypassPermissions cells would judge the refusal), and permission bits stop
-      # nothing. The image's own unprivileged user runs it, owning what the suite writes.
+      # nothing. The image's own unprivileged user runs it, owning what the suite writes. Never RUNNER_TEMP itself: the
+      # runner is another user of the host's, and it writes each later step's script and file commands there.
       - name: Hand the checkout to the user the suite runs as (alpine)
         if: matrix.container
-        run: chown -R node:node "$GITHUB_WORKSPACE" "$RUNNER_TEMP"
+        run: |
+          mkdir -p "$CLODE_MATRIX_OUT" "$RUNNER_TEMP/gates" "$RUNNER_TEMP/tjs"   # no tjs/ when the leg failed
+          chown -R node:node "$GITHUB_WORKSPACE" "$CLODE_MATRIX_OUT" "$RUNNER_TEMP/gates" "$RUNNER_TEMP/tjs" "$RUNNER_TEMP/provider"
+      # What root installed, used by the user who must use it. A provider or engine `node` cannot reach would not fail the
+      # suite: the tests that want one would skip, and the row would report almost no cells.
+      - name: The suite's user can use what root left (alpine)
+        if: matrix.container
+        run: |
+          su node -s /bin/bash -c '
+            bad=0; no() { echo "ERROR: $(id -un) cannot $1" >&2; bad=1; }
+            cat "$CLODE_PROVIDER_BIN" >/dev/null || no "read the staged provider $CLODE_PROVIDER_BIN"
+            "$CLODE_PROVIDER_RECORDED_PATH" --version || no "run the installed provider $CLODE_PROVIDER_RECORDED_PATH"
+            if [ -n "${CLODE_TJS:-}" ]; then "$CLODE_TJS" --version || no "run the engine $CLODE_TJS"; fi
+            for d in deps/claude/node_modules deps/clode/node_modules; do ls "$d" >/dev/null || no "read $d"; done
+            for d in "$CLODE_MATRIX_OUT" "$RUNNER_TEMP/gates" "$HOME/.npm" "$HOME/.cache"; do
+              mkdir -p "$d" && touch "$d/.probe" && rm "$d/.probe" || no "write $d"
+            done
+            git status --short >/dev/null || no "read the checkout with git"
+            exit $bad
+          '
       # CLODE_GATES_REPORT: test/run.mjs also writes every finished test's record (test/cell-reporter.mjs) there, and
       # the step after uploads it as this row's gate list. ci.yml's gates-ran-in-ci job holds the row to
       # test/ci-gates.cjs: every registered gate that test file does not place elsewhere or exempt must PASS here, by

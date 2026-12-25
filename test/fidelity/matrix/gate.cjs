@@ -138,6 +138,15 @@ function identityOfRecord(repo = REPO) {
   };
 }
 
+// With CLODE_MATRIX_COLLECTED (ci.yml's fidelity-matrix job) the results directory holds one directory per artifact CI
+// collected, so the reporting jobs whose artifact never arrived can be named: a job that died, or recorded nothing (an
+// empty upload makes no artifact), leaves no directory at all. Not a finding: its cells are unmeasured, and the job that
+// failed to upload is red itself.
+function missingArtifacts(resultsDir, expected = require('../../ci-matrix-reports.cjs').expectedArtifacts()) {
+  return expected.filter((name) => !fs.existsSync(path.join(resultsDir, name)));
+}
+const missingLine = (names) => `MISSING: ${names.length} reporting job(s) uploaded no cells, so theirs are unmeasured: ${names.join(', ')}`;
+
 // Everything the gate and the report judge, from the tree and the environment. -> { skip } | inputs.
 //   resultsDir  where reportCell records were collected (CLODE_MATRIX_RESULTS); null = judge rows only.
 function loadInputs({ env = process.env, resultsDir = env.CLODE_MATRIX_RESULTS || null } = {}) {
@@ -163,6 +172,7 @@ function loadInputs({ env = process.env, resultsDir = env.CLODE_MATRIX_RESULTS |
     generated: { rows: live.rows, broken: live.broken },
     results: resultsDir ? readResults(resultsDir) : null,
     resultsDir,
+    missingArtifacts: resultsDir && env.CLODE_MATRIX_COLLECTED ? missingArtifacts(resultsDir) : [],
     identityNow: identityOfRecord(),
     notTarget,
     providerLog,
@@ -235,7 +245,8 @@ function checkRatchet(i) {
   if (nb.length) return { findings: nb, examined: 0 };
   // Results asked for and none there (a download that fetched nothing) judged nothing: blind, not clean.
   if (i.results && i.results.length === 0) {
-    return { findings: [`CLODE_MATRIX_RESULTS names ${i.resultsDir}, which holds no reportCell records`], examined: 0 };
+    return { findings: [`CLODE_MATRIX_RESULTS names ${i.resultsDir}, which holds no reportCell records`,
+      ...((i.missingArtifacts || []).length ? [missingLine(i.missingArtifacts)] : [])], examined: 0 };
   }
   const findings = [];
   const annotations = [];
@@ -282,6 +293,7 @@ function checkRatchet(i) {
   } else {
     note += '; no CLODE_MATRIX_RESULTS, so baseline cells were not judged (rows only)';
   }
+  if ((i.missingArtifacts || []).length) note += `; ${missingLine(i.missingArtifacts)}`;
   if (nodeMoved) note += `; ${nodeNote(i)}`;
   if (annotations.length) note += `; ${annotations.length} annotation(s):\n      ${annotations.join('\n      ')}`;
   return { findings, examined: gen.size, note, annotations };
@@ -553,5 +565,5 @@ function addNewRows(generated, file = GOLDEN) {
 module.exports = {
   KNOWN_GAPS, GOLDEN, BASELINE, NAMED,
   firstRingCarves, providerBins, liveRows, identityOfRecord, loadInputs, pinnedNode,
-  goldenDiff, compileNamed, checkRatchet, predecessorRef, readOnlyGrowsInputs, checkOnlyGrows, buildReport, formatReport, bless, addNewRows,
+  goldenDiff, compileNamed, checkRatchet, missingArtifacts, predecessorRef, readOnlyGrowsInputs, checkOnlyGrows, buildReport, formatReport, bless, addNewRows,
 };

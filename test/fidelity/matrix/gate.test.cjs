@@ -319,6 +319,36 @@ test('only grows: on a push the predecessor is CLODE_MATRIX_BEFORE; one it canno
   assert.equal(G.predecessorRef(git(branch), { before: Z }).ref, 'm');
 });
 
+// What the live gate prints (`say`, below) and the summary shows: three pushes, three different and true choices.
+test('only grows: the verdict says which commit it compared with, and why, for an ordinary, an all-zero and an unreachable before', () => {
+  const O = 'a'.repeat(40);
+  const M = 'c'.repeat(40);
+  const git = (args) => {
+    const a = args.join(' ');
+    if (a === 'rev-parse HEAD') return 'h';
+    if (a === 'merge-base HEAD main') return M;
+    if (a === `rev-parse --verify ${O}^{commit}`) return O;
+    if (args[0] === 'ls-tree') return '';
+    throw new Error(`fatal: ${a}`);
+  };
+  const note = (b) => G.checkOnlyGrows(G.readOnlyGrowsInputs({ git, before: b })).note;
+  assert.match(note(O), /^aaaaaaaaaaaa \(the ref before this push\) /);
+  assert.match(note('0'.repeat(40)), /^cccccccccccc \(the merge base with main, because CLODE_MATRIX_BEFORE is 0{40} \(the push created this ref\)\) /);
+  assert.match(note('d'.repeat(40)), /^cccccccccccc \(the merge base with main, because CLODE_MATRIX_BEFORE d{40} is not a commit in this checkout \(a force push\?\)\) /);
+});
+
+test('a reporting job whose artifact never arrived is named by the gate, and is no finding', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-missing-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(dir, 'matrix-results-a'));
+  assert.deepEqual(G.missingArtifacts(dir, ['matrix-results-a', 'matrix-results-dead']), ['matrix-results-dead']);
+  const all = G.checkRatchet(inputs());
+  const r = G.checkRatchet(inputs({ missingArtifacts: ['matrix-results-dead'] }));
+  assert.deepEqual(r.findings, all.findings);
+  assert.match(r.note, /MISSING: 1 reporting job\(s\) uploaded no cells, so theirs are unmeasured: matrix-results-dead/);
+  assert.doesNotMatch(all.note, /MISSING/);
+});
+
 test('only grows: a predecessor from before the files existed passes, saying so; one with half of them, or unreadable, throws', () => {
   const at = (files, show = {}) => (args) => {
     const [cmd] = args;
@@ -393,7 +423,10 @@ const gate = defineGuard({
   // A golden row no longer generated, with no retired reason: the commonest way history would slip away.
   control: () => inputs({ generated: { rows: ['env:X'], broken: [] } }),
 });
-guardTests(gate);
+// The verdict's own message on a pass too: what was carved, which reporting jobs sent nothing, and every baseline cell
+// that is stale or unmeasured. An assertion's message is seen only when it fails.
+const say = { onGate: (r, t) => { for (const line of r.message.split('\n')) t.diagnostic(line); } };
+guardTests(gate, undefined, say);
 
 // ONLY GROWS: baseline.json and rows-golden.json against their committed predecessor. Its own guard because it needs
 // git history, not carves: it runs wherever the history is, and skips (saying the fetch depth) where it is not.
@@ -404,7 +437,7 @@ const onlyGrows = defineGuard({
   // A blessed cell deleted by hand, with no named reason: the green silently gone.
   control: () => ({ before: before(), now: { ...before(), baseline: { green: [] }, named: {} } }),
 });
-guardTests(onlyGrows);
+guardTests(onlyGrows, undefined, say);   // which predecessor was chosen, and why
 
 // The report on the real rows, as diagnostics: what the gate's verdict does not print (undecided cells and why, the
 // known gaps, the per-family counts) is read here on every live run. Never fails: it is the report.

@@ -17,15 +17,18 @@ const report = (o = {}) => G.buildReport({ golden: { rows: ['env:X', 'tool:A:pri
   platforms: FIRST_RING, subjects: ['quaude', 'naude'], pinnedNode: 'n', runningNode: 'n', pin: '9.9.9', carves: ['c'], ...o });
 
 test('the percent per subject and platform, counts, reds with their sources, and the jobs it was judged from', () => {
-  const s = formatSummary(report(), { sources: [{ name: 'matrix-results-a', records: 2 }, { name: 'matrix-results-dead', records: 0 }] });
+  const s = formatSummary(report(), { sources: [{ name: 'matrix-results-a', records: 2 }],
+    missing: ['matrix-results-dead'], onlyGrows: '0 cells of abc (the merge base with main)', annotations: ['baseline cell k is unmeasured (no result)'] });
   assert.match(s, /^## Fidelity matrix at upstream 9\.9\.9\n/);
   assert.match(s, /\*\*First ring: 4\.5%\*\*/);   // 1 green of 24 cells - 2 not a target
   assert.match(s, /\| quaude \| 8\.3% \(1\/12\) \| 50\.0% \(1\/2\) \| 0\.0% \(0\/2\) \|/);
   assert.match(s, /\| naude \| .*not a target.*\|/);
   assert.match(s, /\| env \| 0 \| 1 \| /);
   assert.match(s, /### Red: 1\n\n- `env:X\|quaude\|darwin-arm64` ci:1:linux-x64-pty\n/);
-  assert.match(s, /\| matrix-results-dead \| 0 \|/, 'a job that reported nothing is shown');
-  assert.match(formatSummary(report({ results: null }), { sources: [] }), /No job uploaded results/);
+  assert.match(s, /\| matrix-results-a \| 2 \|\n\| matrix-results-dead \| \*\*MISSING\*\*/, 'a job that reported nothing is named');
+  assert.match(s, /only grow\n\n0 cells of abc \(the merge base with main\)\n/);
+  assert.match(s, /not judged green or red: 1\n\n- baseline cell k is unmeasured/);
+  assert.match(formatSummary(report({ results: null }), { sources: [], missing: ['matrix-results-dead'] }), /No job uploaded results[\s\S]*matrix-results-dead \| \*\*MISSING/);
 });
 
 test('BROKEN is shown as BROKEN, with no percent anywhere', () => {

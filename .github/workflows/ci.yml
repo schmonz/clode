@@ -648,7 +648,8 @@ jobs:
 
   test:
     # After the engine legs: suite.yml downloads the engine they built (tjs-<leg>) for its quaude rows. Runs whatever
-    # they concluded; a missing engine is the suite's skips, judged by gates-ran-in-ci's skipped-everywhere.
+    # they concluded. A missing engine is a row's quaude tests skipping, and what turns CI red then is the leg that failed
+    # to build it, not those skips.
     # tjs-macos builds the macOS row's engine. A reusable workflow is one job to its caller, so every row waits for that
     # leg; it is not the slowest thing this job already waits for.
     needs: [changes, tjs, tjs-macos]
@@ -2132,6 +2133,13 @@ jobs:
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      # The results directory holds one directory per collected artifact, so a job whose artifact never came is named.
+      CLODE_MATRIX_COLLECTED: '1'
+      # The commit main was at before this PUSH, and only a push's: a pull request's own `before` is its last head, which
+      # would forgive a loss the first push of the branch made. Empty means the merge base with main. gate.cjs's
+      # predecessorRef falls back or fails; the gate's log and the summary both say which commit it used, and why.
+      CLODE_MATRIX_BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
     defaults:
       run:
         shell: bash
@@ -2169,14 +2177,10 @@ jobs:
           for t in macos-amd64 linux-amd64; do HOME="$H" node scripts/stage0.mjs fetch node --target "$t"; done
           echo "fetched five providers of $V and two Nodes in $(( $(date +%s) - start ))s"
           { echo "CLODE_MATRIX_PROVIDER_HOME=$H"; echo "CLODE_MATRIX_PROVIDER_HOME_MUSL=$M"; } >> "$GITHUB_ENV"
-      # CLODE_MATRIX_BEFORE: the commit main was at before this PUSH, and only a push's: a pull request's own `before` is
-      # its last head, which would forgive a loss the first push of the branch made. Empty means the merge base with main.
-      # gate.cjs's predecessorRef says which it used, falls back out loud, or fails; it never passes silently.
       - name: Matrix — no green cell lost, no row generator broken, and the baseline only grew
         if: ${{ !cancelled() }}
         env:
           CLODE_MATRIX_RESULTS: ${{ runner.temp }}/matrix-results
-          CLODE_MATRIX_BEFORE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: |
           set -euo pipefail
           mkdir -p "$CLODE_MATRIX_RESULTS" "$RUNNER_TEMP/gates-ran"

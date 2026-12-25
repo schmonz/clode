@@ -65,7 +65,15 @@ if (args.summary) {
   const jobs = args.results && fs.existsSync(args.results)
     ? fs.readdirSync(args.results, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : [];
   const sources = jobs.map((name) => ({ name, records: readResults(path.join(args.results, name)).length }));
-  fs.appendFileSync(args.summary, formatSummary(report, { sources }));
+  // What fidelity-matrix-only-grows compared with: its note on a pass is otherwise in the gate step's log alone.
+  let onlyGrows;
+  try {
+    const i = G.readOnlyGrowsInputs();
+    const r = i.skip ? null : G.checkOnlyGrows(i);
+    onlyGrows = r ? `${r.findings.length} finding(s) against ${r.note}` : `not judged: ${i.skip}`;
+  } catch (e) { onlyGrows = `FAILED: ${e.message}`; }
+  fs.appendFileSync(args.summary, formatSummary(report, { sources, missing: inputs.missingArtifacts, onlyGrows,
+    annotations: G.checkRatchet(inputs).annotations || [] }));
 }
 if (args.bless && report.greens === null) {
   process.stdout.write('fidelity-matrix: not blessing: the generation is BROKEN, so no cell can be judged green\n');

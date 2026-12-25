@@ -3,7 +3,7 @@
 //
 // WHY BESIDE formatReport. The text report is for a terminal and a log; the summary is what someone opening a CI run
 // reads first: the percent per subject and platform, the counts, every red cell, and which jobs' results it was
-// judged from (a job that uploaded none is visible here, not only as unmeasured cells). Both print the same report
+// judged from (one that uploaded nothing is named MISSING), what the baseline was held to. Both print the same report
 // object, so they cannot disagree. A BROKEN generation shows as BROKEN with no percent anywhere: its rows are partial.
 //
 // GitHub drops a step's summary whole when it passes 1 MiB, so the lists that can grow (reds, orphans) are cut at a
@@ -33,8 +33,10 @@ function within(lines, room, what) {
   return out;
 }
 
-// report: buildReport's; sources: [{ name, records }], one per reporting job's artifact, or null.
-function formatSummary(r, { sources = null, budget = BUDGET } = {}) {
+// report: buildReport's; sources: [{ name, records }], one per artifact that arrived, or null; missing: the names of those
+// that should have and did not; onlyGrows: what fidelity-matrix-only-grows compared with (its note, its skip or why it
+// failed), or null; annotations: checkRatchet's (baseline cells stale or unmeasured).
+function formatSummary(r, { sources = null, missing = [], onlyGrows = null, annotations = [], budget = BUDGET } = {}) {
   const S = [`## Fidelity matrix at upstream ${r.pin}`, ''];
   if (r.broken.length || r.namedBroken.length) {
     S.push('**BROKEN**: the matrix could not be computed, so there is no percent.', '',
@@ -48,11 +50,14 @@ function formatSummary(r, { sources = null, budget = BUDGET } = {}) {
       `Both rings: ${STATES.map((s) => `${s} ${r.counts[s]}`).join(', ')}. ${r.rows} rows.`, '');
   }
   if (sources) {
-    S.push('### Results by job', '', sources.length
-      ? table(['artifact', 'records'], sources.map((x) => [cell(x.name), x.records]))
-      : 'No job uploaded results: every cell is unmeasured.', '');
+    S.push('### Results by job', '');
+    if (!sources.length) S.push('No job uploaded results: every cell is unmeasured.', '');
+    const all = [...sources.map((x) => [cell(x.name), x.records]), ...missing.map((n) => [cell(n), '**MISSING**: no artifact arrived'])];
+    if (all.length) S.push(table(['artifact', 'records'], all), '');
   }
+  if (onlyGrows) S.push('### Baseline and rows only grow', '', cell(onlyGrows), '');
   const cells = (list, line) => within(list.map(line), (budget - Buffer.byteLength(S.join('\n'))) / 3, 'cells');
+  if (annotations.length) S.push(`### Baseline cells not judged green or red: ${annotations.length}`, '', ...cells(annotations, (a) => `- ${cell(a)}`), '');
   S.push(`### Red: ${r.red.length}`, '',
     ...cells(r.red, (x) => `- \`${x.cell}\` ${cell(x.sources.join(', '))}${x.named ? ` (not the divergence named on this cell: ${cell(x.named)})` : ''}`), '');
   if (r.stale.length) {
