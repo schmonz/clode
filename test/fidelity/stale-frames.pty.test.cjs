@@ -53,17 +53,14 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('../e2e.cjs');
 const { seedClaudeProfile, captureSession, frameText } = require('../e2e-pty.cjs');
-const { resolveClaudeBin } = require('../../libexec/clode-resolve.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 
-function realProvider() {
-  try { const p = resolveClaudeBin({ env: process.env }); if (p && fs.existsSync(p)) return p; } catch { /* */ }
-  const home = process.env.CLODE_TEST_NATIVE_LAUNCHER || path.join(os.homedir(), '.local', 'bin', 'claude');
-  return fs.existsSync(home) ? home : null;
-}
+// The PINNED provider (test/provider-resolve.cjs), never the operator's own `claude` (clode-resolve ends at PATH and
+// ~/.local/bin/claude, whatever version its updater last installed): a quaude built from it is not the pin's.
+function realProvider() { return require('../provider-resolve.cjs').providerBin(); }
 
 // "/doctor" then CR (open), then a second CR (close), as ONE session -- same
 // bytes e2e-doctor-parity.test.cjs sends. The `open` frame is the report

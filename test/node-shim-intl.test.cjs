@@ -119,7 +119,7 @@ test('Date and Number toLocale*String under tjs answer as native Bun does, row f
 test('native Bun still answers the toLocale*String cases as recorded', (t) => {
   const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / PATH)'); return; }
+  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / the pinned CLODE_PROVIDER_BIN)'); return; }
   const got = runInNative(bin, `return (${LOCALE_CASES.toString()})();`, { tz: LOCALE_TZ });
   assert.deepStrictEqual(got, LOCALE_NATIVE, `native moved: re-record test/fixtures/${LOCALE_RECORD} and review each row`);
 });

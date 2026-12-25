@@ -21,11 +21,9 @@ const { tjsPath } = require('../node-shim-helper.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
-function nativeClaude() {
-  const r = spawnSync('command', ['-v', 'claude'], { shell: true, encoding: 'utf8' });
-  const p = (r.stdout || '').trim();
-  return p && fs.existsSync(p) ? p : null;
-}
+// THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
+// that runs here), never `claude` from PATH: that is the operator's own install, at whatever version its updater chose.
+function nativeClaude() { return require('../../scripts/lib/native-oracle.cjs').resolveNativeClaude(); }
 function version(cmd, env) {
   const w = apeCmd(cmd.concat('--version'));
   const r = spawnSync(w[0], w.slice(1), { encoding: 'utf8', env });
@@ -46,7 +44,7 @@ before(async () => {
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
   if (!tjsPath()) { SKIP = 'no tjs binary'; return; }
   const native = nativeClaude();
-  if (!native) { SKIP = 'native claude not on PATH'; return; }
+  if (!native) { SKIP = 'no pinned native claude (set CLODE_PROVIDER_BIN to the pinned provider, or CLODE_NATIVE_CLAUDE)'; return; }
   const nver = version([native], cleanEnv({ DISABLE_AUTOUPDATER: '1' }));
   if (!nver) { SKIP = 'native claude did not run here'; return; }
   SBX = sandbox();

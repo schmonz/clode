@@ -12,7 +12,7 @@ const ex = require('../libexec/extract-claude-js.cjs');
 test('native Bun reports the Bun the extractor reads out of the pinned provider', (t) => {
   const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / PATH)'); return; }
+  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / the pinned CLODE_PROVIDER_BIN)'); return; }
   const native = runInNative(bin, 'return { version: Bun.version, revision: Bun.revision };');
   assert.deepStrictEqual(ex.providerBunOf(bin), native, `${bin}: the banner and revision the extractor reads`);
   const prov = process.env.CLODE_PROVIDER_BIN;

@@ -60,13 +60,13 @@ function fullSuiteSkipReason(env = process.env) {
 
 // The chain every live frame gate skips on, in order: live render (darwin opt-in), the
 // full suite (session gates only), the PTY harness, a build provider, then the native
-// reference (CLODE_NATIVE_CLAUDE, else `claude` on PATH).
+// reference (CLODE_NATIVE_CLAUDE, else the pinned provider: never `claude` on PATH, native-oracle.cjs).
 function liveFrameGate({ session = false, env = process.env, platform = process.platform } = {}) {
   const skip = liveRenderSkipReason(platform) || (session && fullSuiteSkipReason(env))
     || ptyHarnessSkipReason() || providerSkipReason(env) || null;
   if (skip) return { skip };
   const native = resolveNativeClaude(env);
-  if (!native) return { skip: 'no native claude (set CLODE_NATIVE_CLAUDE, or put `claude` on PATH)' };
+  if (!native) return { skip: 'no native claude (set CLODE_NATIVE_CLAUDE, or point the suite at the pinned provider)' };
   return { native };
 }
 

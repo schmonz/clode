@@ -37,7 +37,7 @@ test('tls.createSecureContext({ca}) answers every case as native does, row for r
 test('native Bun still answers the createSecureContext cases as recorded', (t) => {
   const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / PATH)'); return; }
+  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / the pinned CLODE_PROVIDER_BIN)'); return; }
   const got = runInNative(bin, `return (${CASES.toString()})();`);
   assert.deepStrictEqual(got, NATIVE, 'native moved: re-record test/fixtures/tls-secure-context-native.json and review each row');
 });

@@ -52,11 +52,9 @@ const PROMPT = 'Reply with only the numeric result of 6 times 7, nothing else.';
 const ANSWER = /\b42\b/;
 const ECHO = /6 times 7|Reply with/;
 
-function nativeClaude() {
-  const r = spawnSync('command', ['-v', 'claude'], { shell: true, encoding: 'utf8' });
-  const p = (r.stdout || '').trim();
-  return p && fs.existsSync(p) ? p : null;
-}
+// THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
+// that runs here), never `claude` from PATH: that is the operator's own install, at whatever version its updater chose.
+function nativeClaude() { return require('../../scripts/lib/native-oracle.cjs').resolveNativeClaude(); }
 function version(cmd, env) {
   const w = apeCmd(cmd.concat('--version'));
   const r = spawnSync(w[0], w.slice(1), { encoding: 'utf8', env });
@@ -110,10 +108,10 @@ before(async () => {
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
   if (!tjsPath()) { SKIP = 'no tjs binary'; return; }
   const native = nativeClaude();
-  // Build from a runnable native claude if present, else the configured provider
-  // binary (CLODE_CLAUDE_BIN) — the extractor carves the bundle from it either way.
-  const provider = native || process.env.CLODE_CLAUDE_BIN;
-  if (!provider) { SKIP = 'no native claude on PATH and no CLODE_CLAUDE_BIN provider to build from'; return; }
+  // Build from the pinned native if it runs here, else the configured provider
+  // binary (CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN) — the extractor carves the bundle from it either way.
+  const provider = native || process.env.CLODE_PROVIDER_BIN || process.env.CLODE_CLAUDE_BIN;
+  if (!provider) { SKIP = 'no pinned native claude and no CLODE_PROVIDER_BIN / CLODE_CLAUDE_BIN provider to build from'; return; }
   let nver = null;
   if (native) {
     nver = version([native], cleanEnv({ DISABLE_AUTOUPDATER: '1' }));

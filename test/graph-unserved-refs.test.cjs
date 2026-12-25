@@ -160,17 +160,21 @@ test('serving assets that the scan never sees referenced is a refusal', () => {
 
 // ---- layer 2: real providers -------------------------------------------------
 
-// Resolve a provider the way the PRODUCT does first (clode-resolve.cjs — the same function
-// `clode build` uses, so a box that can build can prove this), then the CI oracle env vars,
-// then the global npm install, then the golden-sha fixture store. Skipping says WHERE we
+// The providers this suite was handed (test/provider-resolve.cjs: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, then the
+// pinned version exactly), then the global npm install, then the golden-sha fixture store. Skipping says WHERE we
 // looked: a gate that checks somewhere the code does not is a coin flip, not a test.
+//
+// NOT clode-resolve's resolveClaudeBin, which it used to ask first (fidelity-matrix Task 7b, 2026-12-25). Under the
+// suite's own HOME that ends at `claude` on PATH, the operator's own native install: on the dev Mac ~/.local/bin/claude
+// 2.1.353 (then 2.1.358), an ahead-of-time compiled build with no JS graph, so the scan found 0 names and all three
+// real-provider tests failed. They passed whenever test/run.mjs had fetched the pin itself (its fetch writes the run's
+// providers/current, which resolveClaudeBin answers before PATH) and failed whenever the run was started with
+// CLODE_PROVIDER_BIN exported: twelve baseline failures that came and went with how the suite was started.
 function providers() {
   const found = [];
   const seen = new Set();
   const add = (p) => { if (p && fs.existsSync(p) && !seen.has(p)) { seen.add(p); found.push(p); } };
-  add(process.env.CLODE_PROVIDER_BIN);
-  add(process.env.CLODE_CLAUDE_BIN);
-  try { add(require('../libexec/clode-resolve.cjs').resolveClaudeBin()); } catch { /* none */ }
+  for (const p of require('./provider-resolve.cjs').providers(process.env)) add(p);
   try {
     add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
       { encoding: 'utf8' }).trim());
@@ -190,7 +194,7 @@ const SPLIT = PROVIDERS.filter((p) => { try { return ex.isSplitBundle(p); } catc
 const splitOpts = {
   skip: SPLIT.length ? false
     : `no CODE-SPLIT Claude provider found (looked at CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, `
-      + `clode-resolve, scripts/find-provider.mjs, the golden-shas store; found `
+      + `the pinned store, scripts/find-provider.mjs, the golden-shas store; found `
       + `${PROVIDERS.length ? PROVIDERS.join(', ') : 'nothing'})`,
 };
 

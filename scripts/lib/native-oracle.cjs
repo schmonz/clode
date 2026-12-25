@@ -24,6 +24,17 @@
 // Unicode-table generator, the freshness gate): CLODE_NATIVE_ORACLE first (so an operator
 // can point it at whichever build has the feature under test), falling back to
 // resolveNativeClaude() when unset.
+//
+// NEVER `claude` FROM PATH (fidelity-matrix Task 7b, 2026-12-25). Unset, both resolvers fall back to the PINNED
+// provider the suite was handed, and only when it RUNS here: CLODE_PROVIDER_BIN, then CLODE_PROVIDER_RECORDED_PATH (a CI
+// job hands the suite a minimised carve that cannot run, and records the full pinned native it installed beside it;
+// test/provider-resolve.cjs nativeCandidates). They used to fall back to `command -v claude`, which is whatever the
+// operator's own native updater last installed: on the dev Mac (2026-12-24/25) ~/.local/bin/claude 2.1.353, then
+// 2.1.358, ahead-of-time compiled builds that ignore BUN_OPTIONS, so every "native still answers as recorded" test
+// failed with "preload did not run". Twelve suite failures came and went with HOW the suite was started:
+// test/run.mjs points CLODE_NATIVE_ORACLE at the pinned provider only when IT resolves the provider, so a run that
+// exported CLODE_PROVIDER_BIN itself (as the fidelity-matrix tasks' runs did) skipped that and fell through to PATH.
+// A reference is the pinned provider or nothing (a skip naming what to set); never whatever PATH holds.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -33,26 +44,36 @@ class NativeOracleRefusal extends Error {
   constructor(msg) { super(msg); this.name = 'NativeOracleRefusal'; }
 }
 
-function resolveNativeClaude(env = process.env) {
+// A candidate RUNS when `--version` answers a version (a minimised carve, or another platform's binary, does not).
+// Asked once per path.
+const runsMemo = new Map();
+function runsHere(bin) {
+  if (!runsMemo.has(bin)) runsMemo.set(bin, /^\d+\.\d+\.\d+/.test(nativeVersion(bin)));
+  return runsMemo.get(bin);
+}
+
+// CLODE_NATIVE_CLAUDE, else the pinned provider that runs here (CLODE_PROVIDER_BIN, then
+// CLODE_PROVIDER_RECORDED_PATH), else null. Never PATH (header).
+function resolveNativeClaude(env = process.env, { runs = runsHere } = {}) {
   if (env.CLODE_NATIVE_CLAUDE) {
     return fs.existsSync(env.CLODE_NATIVE_CLAUDE) ? env.CLODE_NATIVE_CLAUDE : null;
   }
-  const r = spawnSync('command', ['-v', 'claude'], { shell: true, encoding: 'utf8' });
-  const p = (r.stdout || '').trim();
-  return p && fs.existsSync(p) ? p : null;
+  for (const bin of [env.CLODE_PROVIDER_BIN, env.CLODE_PROVIDER_RECORDED_PATH]) {
+    if (bin && fs.existsSync(bin) && runs(bin)) return bin;
+  }
+  return null;
 }
 
 // CLODE_NATIVE_ORACLE, else whatever resolveNativeClaude() finds. Existence-checked the
 // same way: a CLODE_NATIVE_ORACLE naming a path that is not there returns null OUTRIGHT —
 // it does NOT fall through to resolveNativeClaude(), because a caller who set it meant a
 // SPECIFIC build (e.g. the one that has Bun.ant.CellSegmenter) and a silent fallback to
-// whatever `claude` happens to be on PATH would answer a different question than the one
-// asked.
-function resolveNativeOracle(env = process.env) {
+// whatever the pinned provider is would answer a different question than the one asked.
+function resolveNativeOracle(env = process.env, opts = {}) {
   if (env.CLODE_NATIVE_ORACLE) {
     return fs.existsSync(env.CLODE_NATIVE_ORACLE) ? env.CLODE_NATIVE_ORACLE : null;
   }
-  return resolveNativeClaude(env);
+  return resolveNativeClaude(env, opts);
 }
 
 function nativeVersion(bin) {
