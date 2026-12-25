@@ -546,6 +546,15 @@ const GUARD_EXCLUSIONS = [
       + 'built, not whether some upstream artifact is well-formed.',
   },
   {
+    file: 'report-cell.test.cjs',
+    because: 'unit tests of the fidelity matrix\'s reportCell/readResults/hostPlatform '
+      + '(test/fidelity/matrix/report-cell.cjs) over mkdtemp result dirs and injected hosts the test builds itself: '
+      + 'READS_ARTIFACT fires on readdirSync/readFileSync of the results-<pid>.jsonl that reportCell just wrote and on '
+      + 'REPO, used only to compute the expected evidenceInputs() identity of the test\'s own path; the regular '
+      + 'expressions check the hashes, source and refusal messages reportCell itself produced. It searches the repo '
+      + 'for no class of finding.',
+  },
+  {
     file: 'rows.test.cjs',
     because: 'unit tests of the fidelity matrix\'s row GENERATORS (test/fidelity/matrix/rows/): READS_ARTIFACT fires '
       + 'on reading test/fidelity/RECIPE.md and the CLODE_PROVIDER_BIN carve, which are the generators\' inputs, and '
