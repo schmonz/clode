@@ -11,6 +11,7 @@ require('./suite-home.cjs').applySuiteHome();
 //   uploads that directory as matrix-results-<its own name>, whatever its tests concluded (`!cancelled()`), replacing its
 //   own earlier attempt's (`overwrite: true`) and never another job's (every name is one job's; a matrix job's varies by
 //   row, or the last row to finish would replace the others);
+//   opens its step summary first, if it runs the suite as another user (OTHER_USER below);
 //   and, in ci.yml, the fidelity-matrix job waits for it, downloads every matrix-results-*, and runs the gate over them.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -39,6 +40,15 @@ function testFiles(dir = path.join(REPO, 'test')) {
 const isProvider = (file, text) => !file.startsWith(MATRIX_DIR) && (NODE_API_PROVIDERS.includes(file) || REPORTS.test(text));
 
 const SUITE_STEP = /\bnpm test\b|\btest\/run\.mjs\b/;   // the suite runs every file
+// The runner makes $GITHUB_STEP_SUMMARY anew for every step, writable by its own user alone, and a test that annotates
+// (test/gha-annotate.cjs) appends to it. So a step that runs tests as someone else opens it, in that step, before it does.
+const OTHER_USER = /(?:^|[\s;&|(])(?:su|sudo\s+(?:-\S+\s+)*?(?:-u|--user)|runuser|setpriv|gosu|su-exec)[\s=]/m;
+const RUNS_TESTS = /\bnpm test\b|\btest\/run\.mjs\b|\s--test(?=\s|$)/m;
+const OPENS_SUMMARY = /^\s*(?:run:\s*)?chmod\s+(?:a|o|ugo)\+(?:w|rw)\s+"?\$\{?GITHUB_STEP_SUMMARY\b/m;
+function closedSummary(s) {
+  const at = s.search(OTHER_USER);
+  return at >= 0 && RUNS_TESTS.test(s.slice(at)) && !OPENS_SUMMARY.test(s.slice(0, at));
+}
 const needsOf = (block) => ((/^ {4}needs:\s*\[([^\]]*)\]/m.exec(block) || [, ''])[1]).split(',').map((s) => s.trim());
 
 // texts: { [workflow path]: yaml }; providers: [file].
@@ -51,6 +61,9 @@ function check({ texts, providers }) {
       const steps = stepsOf(block);
       // Files are looked for in the whole job (a run line's glob and its EXCLUDE stand apart), the first step in each.
       const ran = SUITE_STEP.test(block) ? ['the whole suite'] : providers.filter((f) => names(block, f));
+      for (const s of steps.filter(closedSummary)) {
+        findings.push(`${wf} ${job}: "${(/^name:\s*(.+)$/m.exec(s) || [, '?'])[1]}" runs tests as another user without first opening $GITHUB_STEP_SUMMARY to it (chmod a+w), so a test that annotates dies of EACCES`);
+      }
       if (!ran.length) continue;
       const at = `${wf} ${job}`;
       const list = `${ran.slice(0, 3).join(', ')}${ran.length > 3 ? `, and ${ran.length - 3} more` : ''}`;
@@ -172,4 +185,21 @@ test('expectedArtifacts: every artifact a ci.yml run uploads, one per suite row'
   assert.deepStrictEqual(expectedArtifacts({ [CI]: good }), ['matrix-results-pty']);
   const odd = good.replace('matrix-results-pty', 'matrix-results-${{ github.job }}');
   assert.throws(() => expectedArtifacts({ [CI]: odd }), /cannot spell out/);
+});
+
+test('ci-matrix-reports: a step that runs tests as another user opens its own step summary first', () => {
+  const RUN = `      - run: node --test ${P}\n`;
+  assert.ok(good.includes(RUN));
+  const as = (...lines) => check({ texts: { [CI]: good.replace(RUN, `      - name: s\n        run: |\n${lines.map((l) => `          ${l}\n`).join('')}`) }, providers: [P] }).findings;
+  const open = 'chmod a+w "$GITHUB_STEP_SUMMARY"';
+  for (const run of [`su node -s /bin/bash -c 'npm test'`, `sudo -E -u node node --test ${P}`, `runuser -u node -- node test/run.mjs`]) {
+    assert.match(as(run).join('\n'), /"s" runs tests as another user without first opening \$GITHUB_STEP_SUMMARY/, run);
+    assert.deepStrictEqual(as(open, run), [], run);
+    assert.match(as(run, open).join('\n'), /without first opening/, `opened too late: ${run}`);
+    assert.match(as(`# ${open}`, run).join('\n'), /without first opening/, `opened only in a comment: ${run}`);
+  }
+  assert.deepStrictEqual(as(`node --test ${P}   # not as su node`), [], 'its own user');
+  // an earlier step's chmod opened an earlier step's file
+  const split = good.replace(RUN, `      - run: ${open}\n      - run: su node -c 'npm test'\n`);
+  assert.match(check({ texts: { [CI]: split }, providers: [P] }).findings.join('\n'), /without first opening/);
 });

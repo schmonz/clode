@@ -326,7 +326,12 @@ jobs:
         if: matrix.container
         env:
           CLODE_GATES_REPORT: ${{ runner.temp }}/gates
-        run: su node -s /bin/bash -c 'npm test'
+        # The step's summary file is made for this step alone, by the runner's user and writable only by it, and `su`
+        # hands its name on: a test that adds a line (test/gha-annotate.cjs) would die of EACCES. Root opens it here,
+        # because the hand-over step had a file of its own. (test/ci-matrix-reports.test.cjs holds this.)
+        run: |
+          chmod a+w "$GITHUB_STEP_SUMMARY"
+          su node -s /bin/bash -c 'npm test'
       - name: Upload this row's gate list (judged by ci.yml's gates-ran-in-ci)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2
