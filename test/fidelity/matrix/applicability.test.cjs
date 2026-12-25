@@ -14,6 +14,9 @@ const path = require('node:path');
 const { buildNotTarget, providerOf } = require('./applicability.cjs');
 const { unionRows } = require('./rows/index.cjs');
 const { FIRST_RING, secondRing } = require('./model.cjs');
+const os = require('node:os');
+const { macho, elf, BUILD } = require('./binary-fixtures.cjs');
+const { nodeBinPath } = require('../../../libexec/clode-node.cjs');
 
 // A fake carve is its row ids, whitespace-separated; a family generator keeps its own prefix. The word
 // BROKEN:<family> makes that family's generator report BROKEN instead.
@@ -27,27 +30,62 @@ const CARVES = {
   'darwin-arm64': BOTH,
   'linux-x64': BOTH,
   'linux-x64-musl': BOTH,
+  'darwin-x64': BOTH,
   'win32-x64': `${BOTH} tool:PowerShell:print`,
 };
-const nt = (opts = {}) => buildNotTarget({ carvesByPlatform: CARVES, naudeMacosMin: '13.5', generators: GENERATORS, ...opts });
+// naude's engines, as synthetic headers: darwin Node needs macOS 13.5, linux Node asks for glibc's loader.
+const ENGINES = fs.mkdtempSync(path.join(os.tmpdir(), 'applicability-engines-'));
+const write = (name, buf) => { const p = path.join(ENGINES, name); fs.writeFileSync(p, buf); return p; };
+const DARWIN_X64 = write('darwin-x64', macho({ cmds: [BUILD(13, 5)] }));
+const DARWIN_X64_OLD = write('darwin-x64-old', macho({ cmds: [BUILD(10, 9)] }));
+const LINUX_GLIBC = write('linux-glibc', elf([[3, '/lib64/ld-linux-x86-64.so.2']]));
+const LINUX_STATIC = write('linux-static', elf([[1]]));
+const engines = (over = {}) => (platform, arch) => {
+  const e = { 'darwin-x64': DARWIN_X64, 'linux-x64': LINUX_GLIBC, ...over }[`${platform}-${arch}`];
+  return e === undefined ? null : e;
+};
+test.after(() => fs.rmSync(ENGINES, { recursive: true, force: true }));
+const nt = (opts = {}) => buildNotTarget({ carvesByPlatform: CARVES, engineFor: engines(), generators: GENERATORS, ...opts });
 
 test('naude on netbsd-arm64 is not-a-target', () => {
   assert.equal(nt()('tool:Read:print', 'naude', 'netbsd-arm64'), 'naude does not run on netbsd-arm64');
   assert.equal(nt()('tool:Read:print', 'quaude', 'netbsd-arm64'), null, 'quaude runs there');
 });
 
-test('naude on darwin-x64-10.9 is not-a-target: older than the pinned Node\'s macOS floor', () => {
+test('naude on darwin-x64-10.9 is not-a-target: older than its engine\'s macOS floor, read from the binary', () => {
   assert.equal(nt()('env:HOME', 'naude', 'darwin-x64-10.9'), 'naude does not run on darwin-x64-10.9');
-  assert.equal(nt({ naudeMacosMin: '10.9' })('env:HOME', 'naude', 'darwin-x64-10.9'), null, 'at the floor it runs');
-  assert.throws(() => nt({ naudeMacosMin: undefined })('env:HOME', 'naude', 'darwin-x64-10.9'), /naudeMacosMin/,
-    'a versioned macOS platform with no measured Node floor is undecidable, said loudly');
+  assert.equal(nt()('env:HOME', 'quaude', 'darwin-x64-10.9'), null);
+  const old = nt({ engineFor: engines({ 'darwin-x64': DARWIN_X64_OLD }) });
+  assert.equal(old('env:HOME', 'naude', 'darwin-x64-10.9'), null, 'an engine whose floor is 10.9 runs there');
+  assert.equal(old.undecided('naude', 'darwin-x64-10.9'), null);
+});
+
+test('naude\'s engine absent from the box: undecided (a target, so unmeasured), with the reason', () => {
+  const f = nt({ engineFor: engines({ 'darwin-x64': null, 'linux-x64': null }) });
+  for (const p of ['darwin-x64-10.9', 'linux-x64-musl', 'linux-x64-glibc']) {
+    assert.equal(f('env:HOME', 'naude', p), null, p);
+    assert.match(f.undecided('naude', p), /naude's engine \(the pinned Node (darwin|linux)-x64\) is not on this box/, p);
+  }
+  assert.equal(f.undecided('naude', 'darwin-arm64'), null, 'an unversioned platform needs no engine read');
+  assert.equal(f.undecided('naude', 'netbsd-arm64'), null, 'decided: no Node there at all');
+  assert.equal(f.undecided('quaude', 'darwin-x64-10.9'), null);
+  assert.equal(f('tool:PowerShell:print', 'naude', 'darwin-x64-10.9'), 'absent from the darwin-x64 carve',
+    'carve absence still decides while naude is undecided');
+});
+
+test('naude on linux-x64-musl: its engine\'s PT_INTERP decides (glibc\'s loader is not on musl)', () => {
+  assert.equal(nt()('env:HOME', 'naude', 'linux-x64-musl'), 'naude does not run on linux-x64-musl');
+  assert.equal(nt()('env:HOME', 'naude', 'linux-x64-glibc'), null);
+  const stat = nt({ engineFor: engines({ 'linux-x64': LINUX_STATIC }) });
+  assert.equal(stat('env:HOME', 'naude', 'linux-x64-musl'), null, 'a static engine needs no loader');
 });
 
 test('naude on every second-ring id with no pinned Node build is not-a-target', () => {
   const f = nt();
   const second = secondRing();
   for (const p of second) {
-    const has = ['windows-arm64', 'linux-arm64-musl'].includes(p); // the pin's darwin/linux/win32 x64+arm64
+    // The pin's darwin/linux/win32 x64+arm64; linux-arm64-musl's engine is not in the fixture, so undecided.
+    const has = ['windows-arm64', 'linux-arm64-musl'].includes(p);
     assert.equal(f('env:HOME', 'naude', p), has ? null : `naude does not run on ${p}`, p);
   }
   assert.ok(second.includes('netbsd-amd64') && second.includes('cosmo-linux-x86-64'));
@@ -55,7 +93,8 @@ test('naude on every second-ring id with no pinned Node build is not-a-target', 
 
 test('a tool missing from the win32 carve fixture is not-a-target on windows-amd64 only', () => {
   const carves = { ...CARVES, 'win32-x64': 'env:HOME' };
-  const f = nt({ carvesByPlatform: carves });
+  // A static linux engine, so naude runs on every platform here and only the carve decides.
+  const f = nt({ carvesByPlatform: carves, engineFor: engines({ 'linux-x64': LINUX_STATIC }) });
   for (const subject of ['quaude', 'naude']) {
     assert.equal(f('tool:Read:print', subject, 'windows-amd64'), 'absent from the win32-x64 carve');
     for (const p of ['darwin-arm64', 'linux-x64-glibc', 'linux-x64-musl']) assert.equal(f('tool:Read:print', subject, p), null, p);
@@ -66,7 +105,7 @@ test('a tool missing from the win32 carve fixture is not-a-target on windows-amd
   assert.equal(g('tool:PowerShell:print', 'quaude', 'linux-x64-musl'), 'absent from the linux-x64-musl carve');
   assert.equal(g('tool:PowerShell:print', 'quaude', 'linux-x64-glibc'), 'absent from the linux-x64 carve');
   assert.equal(g('tool:PowerShell:print', 'quaude', 'netbsd-arm64'), 'absent from the linux-x64 carve', 'netbsd falls back to linux-x64');
-  assert.equal(g('tool:PowerShell:print', 'quaude', 'darwin-x64-10.9'), 'absent from the darwin-arm64 carve');
+  assert.equal(g('tool:PowerShell:print', 'quaude', 'darwin-x64-10.9'), 'absent from the darwin-x64 carve');
 });
 
 test('a row present everywhere is never not-a-target (for a subject that runs there)', () => {
@@ -91,7 +130,9 @@ test('providerOf asks providerFor of the carves on hand, and logs a fallback', (
   assert.equal(providerOf('linux-x64-glibc', avail, log), 'linux-x64');
   assert.equal(providerOf('linux-x64-musl', avail, log), 'linux-x64-musl');
   assert.equal(providerOf('windows-amd64', avail, log), 'win32-x64');
-  assert.equal(providerOf('darwin-x64-10.9', avail, log), 'darwin-arm64', 'arch is don\'t-care for the carve');
+  assert.equal(providerOf('darwin-x64-10.9', avail, log), 'darwin-x64', 'upstream publishes darwin-x64');
+  assert.equal(providerOf('darwin-x64-10.9', avail.filter((p) => p !== 'darwin-x64'), log), 'darwin-arm64',
+    'without it, the same-OS carve (arch is don\'t-care)');
   assert.deepEqual(logs, []);
   assert.equal(providerOf('netbsd-arm64', avail, log), 'linux-x64');
   assert.match(logs.join('\n'), /no upstream provider for netbsd-arm64/);
@@ -108,7 +149,7 @@ test('unionRows: the union, per-platform sets, and every BROKEN named by platfor
 
 // LIVE: every first-ring provider carve at the pin, as `clode fetch claude` stores them under the scratch
 // HOME (CLODE_FETCH_PLATFORM chose each; the store keys linux-x64 and linux-x64-musl both `linux-amd64`,
-// so the musl one lives under a second HOME). Skips unless all four are present.
+// so the musl one lives under a second HOME). Skips unless all five are present.
 const STORE = (home) => path.join(home, '.local', 'share', 'clode', 'providers', '2.1.337');
 function liveProviders() {
   const home = process.env.CLODE_MATRIX_PROVIDER_HOME;
@@ -119,6 +160,7 @@ function liveProviders() {
     'linux-x64': path.join(STORE(home), 'linux-amd64', 'claude'),
     'linux-x64-musl': path.join(STORE(musl), 'linux-amd64', 'claude'),
     'win32-x64': path.join(STORE(home), 'windows-amd64', 'claude'),
+    'darwin-x64': path.join(STORE(home), 'macos-amd64', 'claude'),
   };
   return Object.values(bins).every((b) => fs.existsSync(b)) ? bins : null;
 }
@@ -143,7 +185,9 @@ test('live: the union over every first-ring provider carve is a superset of the 
   }
   t.diagnostic(`union: ${u.rows.length} rows`);
   const logs = [];
-  const f = buildNotTarget({ carvesByPlatform: carves, naudeMacosMin: '13.5', log: (m) => logs.push(m) });
-  for (const p of FIRST_RING) t.diagnostic(`${p} -> ${providerOf(p, Object.keys(carves), () => {})}`);
+  const f = buildNotTarget({ carvesByPlatform: carves, env: { HOME: process.env.CLODE_MATRIX_PROVIDER_HOME }, log: (m) => logs.push(m) });
+  for (const p of FIRST_RING) {
+    t.diagnostic(`${p} -> ${providerOf(p, Object.keys(carves), () => {})} carve; naude: ${f('tool:Read:print', 'naude', p) || f.undecided('naude', p) || 'a target'}`);
+  }
   assert.equal(f('tool:Read:print', 'quaude', 'windows-amd64'), null);
 });
