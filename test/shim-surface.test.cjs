@@ -181,7 +181,7 @@ function goldenFor(golden, { carve, host }) {
   return out;
 }
 
-function scanShimSurface({ actual, golden, unenumerable, moduleCount, bundleVersion = null }) {
+function scanShimSurface({ actual, golden, unenumerable, walledUnenumerable, moduleCount, bundleVersion = null }) {
   const findings = [];
   // A provider that is not the one golden.json was measured against is a measuring-device fault (a dev box whose
   // newest provider is ahead of the pin), not product drift: name that, and do not diff a map against the wrong
@@ -211,8 +211,21 @@ function scanShimSurface({ actual, golden, unenumerable, moduleCount, bundleVers
     findings.push(`these shim modules could not be enumerated on both sides, so their gaps are UNKNOWN (not zero): `
       + `${JSON.stringify(unexpected.map((u) => u.module))}. Full detail: ${JSON.stringify(unexpected)}`);
   }
+  if (walledUnenumerable.length) {
+    findings.push(`these builtins the bundle binds, which node-shim has no module for, could not be enumerated on both `
+      + `sides, so their fidelity-matrix cells are UNKNOWN: ${JSON.stringify(walledUnenumerable.map((u) => u.module))}. `
+      + `Full detail: ${JSON.stringify(walledUnenumerable)}`);
+  }
   return { findings, examined: moduleCount - unenumerable.length,
     note: `${moduleCount} shim module(s), ${unenumerable.length} unenumerable, against test/shim-surface/golden.json` };
+}
+
+// The golden as this carve and this host are held to it, and the carve's version.
+function goldenOf(cli) {
+  const graph = path.join(path.dirname(cli), 'graph.json');
+  const text = fs.readFileSync(fs.existsSync(graph) ? graph : cli, 'utf8');
+  return { bundleVersion: bundleVersionOf(text),
+    golden: goldenFor(JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8')), { carve: carvePlatformOf(text), host: process.platform }) };
 }
 
 const shimSurfaceGuard = defineGuard({
@@ -224,12 +237,9 @@ const shimSurfaceGuard = defineGuard({
     if (inp.skip) return { skip: inp.skip };
     if (!fs.existsSync(GOLDEN_PATH)) throw new Error(`missing ${GOLDEN_PATH}; regenerate with UPDATE_GOLDEN=1`);
     const m = measure(inp.cli);
-    const graph = path.join(path.dirname(inp.cli), 'graph.json');
-    const text = fs.readFileSync(fs.existsSync(graph) ? graph : inp.cli, 'utf8');
-    const bundleVersion = bundleVersionOf(text);
-    const golden = goldenFor(JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8')), { carve: carvePlatformOf(text), host: process.platform });
+    const { golden, bundleVersion } = goldenOf(inp.cli);
     return { actual: actualOf(m), golden,
-      unenumerable: m.l2.unenumerable, moduleCount: m.moduleCount, bundleVersion };
+      unenumerable: m.l2.unenumerable, walledUnenumerable: m.walled.unenumerable, moduleCount: m.moduleCount, bundleVersion };
   },
   scan: scanShimSurface,
   // The golden as it stands, measured against an inventory that gained one gap nobody reviewed and
@@ -242,19 +252,22 @@ const shimSurfaceGuard = defineGuard({
       layer1_bun_modules_intercepted_but_unused: [...golden.layer1_bun_modules_intercepted_but_unused],
       layer2_node_apis_missing: [...golden.layer2_node_apis_missing, 'fs.notARealApi'],
     };
-    return { actual, golden, unenumerable: [{ module: 'fs', error: 'control: failed to load' }], moduleCount: 32 };
+    return { actual, golden, unenumerable: [{ module: 'fs', error: 'control: failed to load' }], walledUnenumerable: [], moduleCount: 32 };
   },
 });
 
 // The fidelity matrix's node:* cells this measurement can judge (Task 7c): a member node has, upstream references and
 // node-shim lacks is a diverge, from the live enumeration, never from the golden (which records gaps that are KNOWN,
-// not gaps that are fine). Nothing here is ever a match: presence is not behavior. A run below the floor judged nothing.
+// not gaps that are fine; a gap it does not list is one this gate is red for, and its cell a failure's). Nothing here is ever a match: presence is not behavior. A run below the floor judged nothing.
 function reportMissingMembers(r, t) {
   if (r.verdict === BROKEN) return;
   const { cli } = inputs();
   const m = measure(cli);
-  const { note } = nodeApi.reportNodeApiCells(nodeApi.missingMemberCells([...m.l2.gaps, ...m.walled.gaps]),
-    { driver: __filename, nameUnjudged: false, carveVersion: refs.versionOfCarve(cli) });
+  const { golden, bundleVersion } = goldenOf(cli);
+  // a golden measured on another version was not diffed: the gate is red for the whole map, so no gap is a known one
+  const diffed = !bundleVersion || !golden._measured_against_bundle || bundleVersion === golden._measured_against_bundle;
+  const cells = nodeApi.missingMemberCells(m.l2.gaps, { golden: diffed ? golden.layer2_node_apis_missing : [], walled: m.walled.gaps });
+  const { note } = nodeApi.reportNodeApiCells(cells, { driver: __filename, nameUnjudged: false, carveVersion: bundleVersion });
   t.diagnostic(note);
 }
 guardTests(shimSurfaceGuard, undefined, { onGate: reportMissingMembers });
@@ -266,9 +279,18 @@ test('shim surface: the control names both kinds of finding', () => {
   assert.match(r.findings[1], /could not be enumerated.*"fs"/);
 });
 
+// A walled module that cannot be enumerated has no gaps to report, so its fidelity cells would quietly go unmeasured.
+test('shim surface: a walled module that could not be enumerated is a finding naming it', () => {
+  const clean = { actual: {}, golden: {}, unenumerable: [], walledUnenumerable: [], moduleCount: 32 };
+  assert.deepStrictEqual(scanShimSurface(clean).findings, []);
+  const r = scanShimSurface({ ...clean, walledUnenumerable: [{ module: 'http2', error: 'failed to load' }] });
+  assert.strictEqual(r.findings.length, 1, r.findings.join('\n'));
+  assert.match(r.findings[0], /no module for.*could not be enumerated.*"http2"/);
+});
+
 test('shim surface: a provider other than golden\'s is named as a version mismatch, not drift', () => {
   const golden = { _measured_against_bundle: '2.1.283', layer2_node_apis_missing: [] };
-  const base = { actual: { layer2_node_apis_missing: ['fs.exists'] }, golden, unenumerable: [], moduleCount: 32 };
+  const base = { actual: { layer2_node_apis_missing: ['fs.exists'] }, golden, unenumerable: [], walledUnenumerable: [], moduleCount: 32 };
   const off = scanShimSurface({ ...base, bundleVersion: '2.1.328' });
   assert.strictEqual(off.findings.length, 1, off.findings.join('\n'));
   assert.match(off.findings[0], /provider is 2\.1\.328, but golden\.json was measured against 2\.1\.283: this is a version mismatch/);

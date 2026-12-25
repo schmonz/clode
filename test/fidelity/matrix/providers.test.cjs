@@ -489,6 +489,9 @@ test('node rows: every post kind says whether it compares the answer or its shap
   const plan = makePlan({ inventory: { 'os.type': { sites: 1, shapes: [{ args: [], count: 1 }] } }, values: {}, table });
   assert.deepEqual(plan.findings.length, 1);
   assert.match(plan.findings[0], /^os\.type: described by post 'novel', which table\.cjs POST_KINDS does not classify/);
+  const own = makePlan({ inventory: { 'os.type': { sites: 1, shapes: [{ args: [], count: 1 }] } }, values: {},
+    table: { ...table, POST_KINDS: { ...T.POST_KINDS, novel: 'value' } } });
+  assert.deepEqual(own.findings, [], 'the table it was given is the one that classifies');
 });
 
 test('node rows: uncovered, cut, or never judged reports nothing, with why', () => {
@@ -527,6 +530,23 @@ test('node rows: a member node-shim lacks is a diverge, and presence is never a 
   assert.deepEqual(records.map((r) => [r.rows, r.verdict, r.driverFiles]), [[['node:fs/promises.glob'], 'diverge', ['test/shim-surface.test.cjs']]]);
   assert.match(records[0].detail, /^node v26\.15\.0: missing from node-shim/);
   assert.deepEqual(missingMemberCells([]), {}, 'no gap says nothing');
+});
+
+// shim-surface is red for a gap its golden does not list, so that cell is a FAILURE's: never to be read as named.
+test('node rows: a missing member the golden does not list is a failure, and its detail never reads as named', () => {
+  const gap = (api) => ({ api, calls: 1, reads: 0 });
+  const cells = missingMemberCells([gap('fs.exists'), gap('fs.fchown')], { golden: ['fs.exists'], walled: [gap('http2.connect')] });
+  assert.deepEqual(Object.entries(cells).map(([api, c]) => [api, c.verdict, c.failed]),
+    [['fs.exists', 'diverge', false], ['fs.fchown', 'diverge', true], ['http2.connect', 'diverge', false]],
+    'listed: known, the gate is green for it; not listed: the gate is red; walled: no golden judges it');
+  assert.equal(missingMemberCells([gap('fs.exists')])['fs.exists'].failed, true, 'no golden given: nothing is known');
+  const { reportVerdict } = require('./differential.cjs');
+  const named = new Map(['node:fs.exists', 'node:fs.fchown'].map((r) => [r, { because: 'x', matches: /missing from node-shim/ }]));
+  const written = {};
+  reportNodeApiCells(cells, { driver: path.join(REPO, 'test', 'shim-surface.test.cjs'), version: NODE_VERSION,
+    report: (spec, v) => reportVerdict({ ...spec, enabled: () => true, named: () => named, report: (rec) => { written[rec.row] = rec.detail; } }, v) });
+  assert.match(written['node:fs.exists'], /missing from node-shim/);
+  assert.equal(written['node:fs.fchown'], UNNAMEABLE);
 });
 
 test('node rows: an API with no row reports nothing and is named; judged + not judged is the whole family', () => {

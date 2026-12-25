@@ -16,9 +16,11 @@
 //       can only ever judge a few (shim-surface) names the ones it judged instead: nameUnjudged false.
 //       The rows, and the calls the cells were judged on, are the PINNED carve's: a carve of another version (null:
 //       unknown, not refused) reports nothing and the note says so.
-//   missingMemberCells(gaps) -> cells
+//   missingMemberCells(gaps, { golden, walled }) -> cells
 //       PRESENCE IS NOT BEHAVIOR: from "node has it, upstream references it, node-shim lacks it" (shim-surface's
 //       live layer 2) only diverge can follow. A member that IS there says nothing, so nothing here can say match.
+//       `golden` is the gaps shim-surface's golden lists: it is red for any other, so that one's cell is a failure's.
+//       `walled`: gaps in modules node-shim has no file for, which no golden judges, so the test is not red for them.
 const path = require('node:path');
 const { reportVerdict } = require('./differential.cjs');
 const { pinnedVersion } = require('../../provider-resolve.cjs');
@@ -69,11 +71,12 @@ function reportNodeApiCells(cells, { silent = {}, shapeOnly = [], driver, nameUn
     + `${nameUnjudged ? `Not judged here: ${byModule(unjudged) || 'none'}` : `Judged here: ${byModule(reported) || 'none'}`}.` };
 }
 
-function missingMemberCells(gaps) {
+function missingMemberCells(gaps, { golden = [], walled = [] } = {}) {
   const cells = {};
-  for (const g of gaps) {
+  const known = new Set([...golden, ...walled.map((g) => g.api)]);
+  for (const g of [...gaps, ...walled]) {
     if (!rowOfApi(g.api)) continue;   // a member of a member (fs.promises.glob) is its own module's row (fs/promises.glob)
-    cells[g.api] = { verdict: 'diverge', failed: false,
+    cells[g.api] = { verdict: 'diverge', failed: !known.has(g.api),
       detail: `missing from node-shim: node has it, node-shim does not, and upstream references it (${g.calls} call(s), ${g.reads} read(s) or import(s))` };
   }
   return cells;
