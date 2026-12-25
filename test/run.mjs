@@ -45,7 +45,7 @@ const ORIGINAL_TMP = os.tmpdir();
 const ORIGINAL_BEFORE = new Set(fs.readdirSync(ORIGINAL_TMP));
 const listOrEmpty = (d) => { try { return fs.readdirSync(d); } catch { return []; } };
 process.env.CLODE_TEST_RUN_TMP_REQUEST = '1';
-const { realHome } = require('./suite-home.cjs');
+const { realHome, suiteHomeIsRedirected } = require('./suite-home.cjs');
 // No Claude Code this suite drives updates its own install (test/updater-off.cjs): DISABLE_AUTOUPDATER for this runner
 // and every child that inherits its environment; the per-file preload sets it too, for CI's `node --test` steps.
 require('./updater-off.cjs').ambient(process.env);
@@ -354,7 +354,7 @@ if (!fs.existsSync(NAUDE_BUNDLE) || !fs.existsSync(MAIN_BUNDLE)
 const guard = require('./hermetic-guard.cjs');
 const tree = require('./tree-guard.cjs');
 const worktreesProof = require('./worktrees-proof.cjs');
-const { resolveAllowList, sourceContainsWrite } = require('./allow-list.cjs');
+const { resolveAllowList, homeDerivedWriters } = require('./allow-list.cjs');
 // the REAL home's dirs: the suite runs under its own (above), and these are what it must never touch
 const home = realHome().HOME;
 const dataBase = process.env.XDG_DATA_HOME || path.join(home, '.local', 'share');
@@ -470,36 +470,33 @@ const CACHE_CLODE_ALLOW = [
 const LOCAL_BIN_ALLOW = [
   {
     pattern: 'claude',
-    because: 'clode never creates or modifies ~/.local/bin/claude — this project\'s '
-      + 'standing rule is that our command is `clode`; we never install, name, or '
-      + 'replace anything called `claude` (see BACKLOG.md/"always clode, never '
-      + 'claude"). That path is owned by the OPERATOR\'S OWN native Claude Code '
-      + 'launcher, which auto-updates on its own schedule, independent of anything '
-      + 'this repo does — observed directly: this box\'s native install went '
-      + '2.1.260 (2026-09-03 19:58) -> 2.1.261 (2026-09-04 16:08:18) DURING a full '
-      + 'suite run, re-pointing the symlink mid-run (mtime 16:27) and tripping a '
-      + 'HERMETICITY VIOLATION that named no leak in this repo\'s code — a red '
-      + 'carrying no information about us, from watching a file we do not own.',
+    because: 'the REAL ~/.local/bin/claude is owned by the OPERATOR\'S OWN native Claude Code '
+      + 'launcher, which auto-updates on its own schedule, independent of anything this repo '
+      + 'does — observed directly: this box\'s native install went 2.1.260 (2026-09-03 19:58) '
+      + '-> 2.1.261 (2026-09-04 16:08:18) DURING a full suite run, re-pointing the symlink '
+      + 'mid-run (mtime 16:27) and tripping a HERMETICITY VIOLATION that named no leak in this '
+      + 'repo\'s code — a red carrying no information about us. Since f97265ce (2026-12-19, '
+      + '"clode is the claude launcher") clode DOES write that path (`clode install`, '
+      + 'libexec/clode-launcher.cjs), but it resolves it from the home it runs under, and the '
+      + 'suite runs under its own (test/suite-home.cjs): a clode write during the run lands in '
+      + 'the suite\'s home, so a change to the REAL one is still the operator\'s updater, not us.',
     provenBy: (fsm) => {
-      // Scans libexec/ and scripts/ (recursively — see listSourceFiles) for a file
-      // that BOTH calls one of WRITE_FNS AND spells out '.local', 'bin', and
-      // 'claude' as literal strings — the shape an obvious future writer of this
-      // exact path would take. This is sourceContainsWrite's heuristic (see its own
-      // header in allow-list.cjs for what it does and does NOT cover: it misses a
-      // leaf built from a variable/constant, a write done via a spawned external
-      // command instead of an fs.* call, and anything outside libexec/+scripts/).
-      // It cannot prove clode will never gain such a writer; it CAN and WILL flip
-      // this entry's provenBy to false — dropping the exemption — the moment one is
-      // added in the naive, literal-path shape, which is the realistic case: no
-      // code in this repo has ever had a reason to hardcode the string 'claude'
-      // next to a write call, because our command is 'clode'.
+      // Two halves, both required. (1) Every writer of the path resolves it from the home:
+      // sourceContainsWrite's literal heuristic finds the writers in libexec/ and scripts/
+      // (a file calling one of WRITE_FNS and spelling '.local', 'bin', 'claude'; see its
+      // header in allow-list.cjs for what it misses), and homeDerivedWriters requires each
+      // to build the path on os.homedir()/HOME or clode-paths' homeDir — a writer built on
+      // a constant or the real home's saved value, or one the scan cannot read, drops this
+      // exemption. (2) The suite really runs under a home of its own (HOME and
+      // os.homedir() both differ from the saved real home), so "from the home" means the
+      // suite's. Either half false: the exemption drops and the guard watches the path.
       const files = listSourceFiles(['libexec', 'scripts'], fsm);
-      const hit = sourceContainsWrite(files, {
+      const { offenders } = homeDerivedWriters(files, {
         writeFns: WRITE_FNS,
         pathLiterals: ["'.local'", "'bin'", "'claude'"],
         fsm,
       });
-      return !hit.found;
+      return offenders.length === 0 && suiteHomeIsRedirected();
     },
   },
 ];

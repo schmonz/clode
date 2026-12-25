@@ -135,3 +135,90 @@ test('the claude-bin exemption shape DROPS once its claim is falsified (round-2 
   assert.deepStrictEqual(dirty.patterns, [], 'a real writer must drop the exemption, not silence the guard');
   assert.match(dirty.findings.join('\n'), /not reachable/i);
 });
+
+// --- THE LAUNCHER ERA: a writer of ~/.local/bin/claude must write the SUITE'S home ---
+// Since f97265ce (2026-12-19, "clode is the claude launcher") libexec/clode-launcher.cjs
+// legitimately writes ~/.local/bin/claude (`clode install`), so "no writer exists" is
+// false for good and the run.mjs exemption dropped: run.mjs exited 2 on every box with a
+// native ~/.local/bin/claude (CI has none, so CI stayed green). The exemption's purpose
+// still holds when every writer resolves that path from the home the suite redirects
+// (test/suite-home.cjs) — then a write during a suite run lands in the suite's home, and
+// a change to the REAL one is the operator's own updater. So a found writer must build
+// the path from os.homedir()/HOME (or clode-paths' homeDir), never from a constant or
+// the real home's saved value; and the suite must really run under a home of its own.
+const { homeDerivedWriters } = require('./allow-list.cjs');
+const { suiteHomeIsRedirected, REAL_NAME } = require('./suite-home.cjs');
+
+const CLAUDE_BIN = {
+  writeFns: ['writeFileSync', 'symlinkSync', 'copyFileSync', 'cpSync', 'renameSync', 'appendFileSync'],
+  pathLiterals: ["'.local'", "'bin'", "'claude'"],
+};
+function writerFsm(src) { return { readFileSync: () => src }; }
+function offendersOf(src) {
+  return homeDerivedWriters(['/repo/libexec/writer.cjs'], { ...CLAUDE_BIN, fsm: writerFsm(src) }).offenders;
+}
+
+test('a ~/.local/bin/claude writer built from os.homedir() keeps the exemption', () => {
+  assert.deepStrictEqual(offendersOf("fs.symlinkSync(t, path.join(os.homedir(), '.local', 'bin', 'claude'));"), []);
+});
+
+test("the launcher's own shape (env.HOME || os.homedir()) keeps the exemption", () => {
+  assert.deepStrictEqual(offendersOf([
+    'function claudeLinkPath(env) {',
+    "  return path.join(env.HOME || os.homedir(), '.local', 'bin', 'claude');",
+    '}',
+    'fs.symlinkSync(self, claudeLinkPath(env));',
+  ].join('\n')), []);
+});
+
+test("clode-paths' homeDir, directly or through one named const, keeps the exemption", () => {
+  const req = "const { homeDir } = require('./clode-paths.cjs');\n";
+  assert.deepStrictEqual(offendersOf(req + "fs.writeFileSync(path.join(homeDir(env), '.local', 'bin', 'claude'), x);"), []);
+  assert.deepStrictEqual(offendersOf(req + "const home = homeDir(env);\nfs.writeFileSync(path.join(home, '.local', 'bin', 'claude'), x);"), []);
+});
+
+test('a writer built from a hardcoded home drops the exemption', () => {
+  const off = offendersOf("fs.symlinkSync(t, path.join('/Users/x', '.local', 'bin', 'claude'));");
+  assert.strictEqual(off.length, 1);
+  assert.match(off[0].why, /'\/Users\/x'/);
+});
+
+test("a writer built from the real home's saved value drops the exemption", () => {
+  const off = offendersOf(`fs.symlinkSync(t, path.join(JSON.parse(process.env.${REAL_NAME}).HOME, '.local', 'bin', 'claude'));`);
+  assert.strictEqual(off.length, 1);
+});
+
+test('a base the scan cannot see (undeclared name, nested call) drops the exemption', () => {
+  assert.strictEqual(offendersOf("fs.symlinkSync(v, path.join(home, '.local', 'bin', 'claude'));").length, 1);
+  // one good join must not vouch for a second one the parser cannot read
+  assert.strictEqual(offendersOf([
+    "fs.symlinkSync(a, path.join(os.homedir(), '.local', 'bin', 'claude'));",
+    "fs.symlinkSync(b, path.join(f(g(h)), '.local', 'bin', 'claude'));",
+  ].join('\n')).length, 1);
+});
+
+test('a file that writes but never spells the path is not a writer of it', () => {
+  const r = homeDerivedWriters(['/repo/libexec/w.cjs'], { ...CLAUDE_BIN, fsm: writerFsm("fs.writeFileSync('/etc/x', 'y');") });
+  assert.deepStrictEqual(r, { writers: [], offenders: [] });
+});
+
+test('suiteHomeIsRedirected: only a suite home different from the saved real one counts', () => {
+  const real = JSON.stringify({ HOME: '/real' });
+  assert.strictEqual(suiteHomeIsRedirected({ [REAL_NAME]: real, HOME: '/suite' }, () => '/suite'), true);
+  assert.strictEqual(suiteHomeIsRedirected({ [REAL_NAME]: real, HOME: '/real' }, () => '/real'), false);
+  // os.homedir() is what an unredirected writer reads (Windows: USERPROFILE), so it must move too
+  assert.strictEqual(suiteHomeIsRedirected({ [REAL_NAME]: real, HOME: '/suite' }, () => '/real'), false);
+  assert.strictEqual(suiteHomeIsRedirected({ HOME: '/suite' }, () => '/suite'), false, 'no saved real home: nothing proves a redirect');
+});
+
+test('the claude-bin exemption, launcher era: kept for a home-derived writer under a redirected suite home, dropped otherwise', () => {
+  const files = ['/repo/libexec/clode-launcher.cjs'];
+  const provenBy = (redirected) => (fsm) =>
+    homeDerivedWriters(files, { ...CLAUDE_BIN, fsm }).offenders.length === 0 && redirected;
+  const entry = (redirected) => [{ pattern: 'claude', because: 'clode writes only the suite home\'s ~/.local/bin/claude', provenBy: provenBy(redirected) }];
+  const homeFsm = writerFsm("fs.symlinkSync(s, path.join(env.HOME || os.homedir(), '.local', 'bin', 'claude'));");
+  const constFsm = writerFsm("fs.symlinkSync(s, path.join('/Users/x', '.local', 'bin', 'claude'));");
+  assert.deepStrictEqual(resolveAllowList(entry(true), { fsm: homeFsm }).patterns, ['claude']);
+  assert.deepStrictEqual(resolveAllowList(entry(true), { fsm: constFsm }).patterns, []);
+  assert.deepStrictEqual(resolveAllowList(entry(false), { fsm: homeFsm }).patterns, [], 'a suite on the real home must not keep it');
+});

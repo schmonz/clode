@@ -121,4 +121,56 @@ function sourceContainsWrite(files, { writeFns, pathLiterals, fsm = realFs }) {
   return { found: false };
 }
 
-module.exports = { resolveAllowList, sourceContainsWrite, isTriviallyAlwaysTrue };
+// homeDerivedWriters — sourceContainsWrite's writers, each of which must also build the path FROM THE HOME. For an
+// exemption whose claim is "clode may write this home-relative path, but only in whatever home it runs under" (run.mjs's
+// ~/.local/bin/claude entry since the launcher, f97265ce, made clode a writer of it): a writer that resolves the path
+// from os.homedir()/HOME follows the suite's redirected home (test/suite-home.cjs), one built from a constant or from
+// the saved real home writes the operator's. Writers are found exactly as sourceContainsWrite finds them (same
+// quote-exact literals, same limits); then EVERY occurrence of the first path literal (`'.local'`) in a writer must be
+// the second argument of a `path.join(<base>, '.local', ...)` whose <base> is one of HOME_BASES, or a name declared
+// once in the file (`const home = <one of HOME_BASES>`). Anything the scan cannot read — a base with nested calls, a
+// name declared elsewhere or twice, the literal used outside such a join — is an offender: it fails closed, so the
+// exemption drops and the guard watches the path. Same text heuristic as above, no dataflow: it proves the obvious
+// shapes, it does not prove every possible writer honest. Returns { writers, offenders: [{ file, why }] }.
+const HOME_BASES = [
+  /^os\.homedir\(\)$/,
+  /^(?:process\.)?env\.HOME$/,
+  /^(?:process\.)?env\.HOME\|\|os\.homedir\(\)$/,
+];
+// libexec/clode-paths.cjs's homeDir(env) is `env.HOME || os.homedir()`: allowed only when this file takes it from there
+const CLODE_PATHS_HOME = /^homeDir\((?:(?:process\.)?env)?\)$/;
+function homeDerivedWriters(files, { writeFns, pathLiterals, fsm = realFs }) {
+  const writers = [];
+  const offenders = [];
+  const seg = pathLiterals[0];
+  const segRe = seg.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const joinRe = new RegExp(String.raw`path\.join\(\s*([^,()]*(?:\([^()]*\))?[^,()]*?)\s*,\s*${segRe}`, 'g');
+  for (const file of files) {
+    if (!sourceContainsWrite([file], { writeFns, pathLiterals, fsm }).found) continue;
+    writers.push(file);
+    const text = fsm.readFileSync(file, 'utf8');
+    const fromClodePaths = /require\(\s*['"][^'"]*clode-paths(?:\.cjs)?['"]\s*\)/.test(text);
+    const isHome = (expr) => {
+      const e = expr.replace(/\s+/g, '').replace(/;$/, '');
+      return HOME_BASES.some((re) => re.test(e)) || (fromClodePaths && CLODE_PATHS_HOME.test(e));
+    };
+    const uses = text.split(seg).length - 1;
+    const joins = [...text.matchAll(joinRe)];
+    if (joins.length !== uses) {
+      offenders.push({ file, why: `${uses} use(s) of ${seg}, only ${joins.length} readable as path.join(<home>, ${seg}, ...)` });
+      continue;
+    }
+    for (const [, rawBase] of joins) {
+      const base = rawBase.trim();
+      if (isHome(base)) continue;
+      if (/^[A-Za-z_$][\w$]*$/.test(base)) {
+        const decls = [...text.matchAll(new RegExp(String.raw`\b(?:const|let|var)\s+${base.replace(/\$/g, '\\$')}\s*=\s*([^;\n]+)`, 'g'))];
+        if (decls.length === 1 && isHome(decls[0][1])) continue;
+      }
+      offenders.push({ file, why: `builds ${seg} on ${base}, not on the home (os.homedir(), HOME, clode-paths homeDir)` });
+    }
+  }
+  return { writers, offenders };
+}
+
+module.exports = { resolveAllowList, sourceContainsWrite, homeDerivedWriters, isTriviallyAlwaysTrue };

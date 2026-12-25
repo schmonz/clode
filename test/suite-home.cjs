@@ -114,6 +114,17 @@ function realHome(env = process.env) {
   return env[REAL_NAME] ? JSON.parse(env[REAL_NAME]) : null;
 }
 
+// Does the suite really run under a home of its own? The saved real home exists, and both HOME and what os.homedir()
+// answers (Windows reads USERPROFILE) differ from it. test/run.mjs's ~/.local/bin/claude exemption rests on this:
+// clode's writer of that path resolves it from the home, so under a redirected home it writes the suite's, not the
+// operator's. `homedir` is injectable for test/allow-list.test.cjs.
+function suiteHomeIsRedirected(env = process.env, homedir = os.homedir) {
+  const real = realHome(env);
+  if (!real || !real.HOME || !env.HOME) return false;
+  const realAbs = path.resolve(real.HOME);
+  return path.resolve(env.HOME) !== realAbs && path.resolve(homedir()) !== realAbs;
+}
+
 // CLEANUP, owned here and nowhere else (fix round 4). test/run.mjs once removed `process.env.HOME` at exit, read back
 // after this module ran; but with CLODE_TEST_REAL_HOME already set this module leaves HOME alone, so that was the REAL
 // home. Remove a dir only if THIS process made it, it lies directly under os.tmpdir(), it carries the prefix, and it is
@@ -184,4 +195,4 @@ applySuiteHome();
 
 const userCacheDir = (env = process.env) => env.CLODE_TEST_USER_CACHE || path.join(os.homedir(), '.cache', 'clode');
 
-module.exports = { applySuiteHome, realHome, removeOwnSuiteHome, removeNamingRefusals, REAL_NAME, userCacheDir };
+module.exports = { applySuiteHome, realHome, suiteHomeIsRedirected, removeOwnSuiteHome, removeNamingRefusals, REAL_NAME, userCacheDir };
