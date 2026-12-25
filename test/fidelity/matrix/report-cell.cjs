@@ -19,17 +19,25 @@ const nodeOs = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
 
+const VERDICTS = ['match', 'diverge'];
+const REFERENCES = ['upstream', 'naude', 'node', 'engine-report', 'recorded:darwin-arm64'];
 const REPO = path.resolve(__dirname, '..', '..', '..');
 
-function hostPlatform({ os = nodeOs, process: proc = process } = {}) {
+function hostPlatform({ os = nodeOs, process: proc = process, fs: fsx = fs } = {}) {
   const platform = os.platform();
   const arch = os.arch();
   if (platform === 'darwin' && arch === 'arm64') return 'darwin-arm64';
   if (platform === 'darwin' && arch === 'x64') return parseInt(os.release(), 10) === 13 ? 'darwin-x64-10.9' : 'darwin-x64';
   if (platform === 'linux' && arch === 'x64') {
-    // glibc reports its runtime version; musl does not.
-    const glibc = proc.report?.getReport?.().header?.glibcVersionRuntime;
-    return glibc ? 'linux-x64-glibc' : 'linux-x64-musl';
+    // Two signals, never a guess: glibc reports its runtime version; musl ships /lib/ld-musl-*.so.1.
+    // If the report is missing or throws AND no musl loader exists, nothing answers: say so.
+    let glibc;
+    try { glibc = proc.report?.getReport?.().header?.glibcVersionRuntime; } catch { glibc = undefined; }
+    if (glibc) return 'linux-x64-glibc';
+    let musl = false;
+    try { musl = fsx.readdirSync('/lib').some((n) => /^ld-musl-.*\.so\.1$/.test(n)); } catch { musl = false; }
+    if (musl) return 'linux-x64-musl';
+    throw new Error('hostPlatform: cannot tell glibc from musl on linux-x64 (no glibcVersionRuntime in process.report, no /lib/ld-musl-*.so.1); pass platform explicitly');
   }
   if (platform === 'win32' && arch === 'x64') return 'windows-amd64';
   if (platform === 'netbsd' && arch === 'arm64') return 'netbsd-arm64';
@@ -75,6 +83,8 @@ function reportCell({ row, subject, platform, verdict, reference, referenceOutpu
   if (referenceOutput === undefined) {
     throw new Error(`reportCell: row ${row} (${subject}) has no reference output; the reference never ran, so there is nothing to compare`);
   }
+  if (!VERDICTS.includes(verdict)) throw new Error(`reportCell: row ${row} (${subject}) has verdict ${JSON.stringify(verdict)}; expected one of ${VERDICTS.join(', ')}`);
+  if (!REFERENCES.includes(reference)) throw new Error(`reportCell: row ${row} (${subject}) has reference ${JSON.stringify(reference)}; expected one of ${REFERENCES.join(', ')}`);
   const out = process.env.CLODE_MATRIX_OUT;
   if (!out) return;
   const rec = { row, subject, platform: platform || hostPlatform(), verdict, reference,

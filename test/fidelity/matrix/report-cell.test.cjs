@@ -9,6 +9,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { reportCell, hostPlatform, readResults } = require('./report-cell.cjs');
 const { cellKey } = require('./model.cjs');
+const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
+const REPO = path.resolve(__dirname, '..', '..', '..');
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-'));
 const cell = (o = {}) => ({ row: 'r1', subject: 'quaude', platform: 'darwin-arm64', verdict: 'match',
@@ -56,6 +58,8 @@ test('default platform is hostPlatform() and default driverFiles is the caller',
   const d = tmp();
   withOut(d, () => reportCell(cell({ platform: undefined, driverFiles: undefined })));
   assert.equal(readResults(d)[0].platform, hostPlatform());
+  assert.equal(readResults(d)[0].identity.drivers,
+    evidenceInputs(REPO, ['test/fidelity/matrix/report-cell.test.cjs']).drivers);
 });
 
 test('reportCell refuses a result with no reference output', () => {
@@ -90,8 +94,27 @@ test('hostPlatform maps darwin/x64/release 13 to darwin-x64-10.9', () => {
   assert.equal(h('darwin', 'x64', '21.0.0'), 'darwin-x64');
   assert.equal(h('darwin', 'arm64', '25.0.0'), 'darwin-arm64');
   assert.equal(h('linux', 'x64', '6.1.0', { report: { getReport: () => ({ header: { glibcVersionRuntime: '2.39' } }) } }), 'linux-x64-glibc');
-  assert.equal(h('linux', 'x64', '6.1.0', { report: { getReport: () => ({ header: {} }) } }), 'linux-x64-musl');
   assert.equal(h('win32', 'x64', '10.0'), 'windows-amd64');
   assert.equal(h('netbsd', 'arm64', '10.0'), 'netbsd-arm64');
   assert.equal(h('freebsd', 'x64', '14'), 'freebsd-x64');
+});
+
+test('hostPlatform on linux x64 uses two signals and never guesses musl', () => {
+  const rep = (header) => ({ getReport: () => ({ header }) });
+  const h = (report, loaders) => hostPlatform({
+    os: { release: () => '6.1.0', platform: () => 'linux', arch: () => 'x64' },
+    process: { report }, fs: { readdirSync: () => loaders } });
+  assert.equal(h(rep({ glibcVersionRuntime: '2.39' }), []), 'linux-x64-glibc');
+  assert.equal(h(rep({}), ['ld-musl-x86_64.so.1']), 'linux-x64-musl');
+  assert.equal(h(undefined, ['ld-musl-x86_64.so.1']), 'linux-x64-musl');
+  assert.throws(() => h(undefined, ['ld-linux-x86-64.so.2']), /glibc from musl/);
+  assert.throws(() => h({ getReport: () => { throw new Error('x'); } }, []), /glibc from musl/);
+});
+
+test('reportCell validates verdict and reference', () => {
+  assert.throws(() => reportCell(cell({ row: 'row-v', verdict: 'green' })), /row-v.*verdict/);
+  assert.throws(() => reportCell(cell({ row: 'row-r', reference: 'claude' })), /row-r.*reference/);
+  const d = tmp();
+  withOut(d, () => { for (const reference of ['upstream', 'naude', 'node', 'engine-report', 'recorded:darwin-arm64']) reportCell(cell({ reference })); });
+  assert.equal(readResults(d).length, 5);
 });
