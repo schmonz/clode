@@ -217,7 +217,11 @@ function ensureDeps(opts = {}) {
   fs.copyFileSync(manifest, path.join(depsRoot, 'package.json'));
   fs.copyFileSync(lockfile, path.join(depsRoot, 'package-lock.json'));
 
-  const args = ['ci', '--prefix', depsRoot, '--no-audit', '--no-fund', '--omit=dev'];
+  // npm gets the store by its REAL path. Measured 2026-12-24, npm 11.21.3: `npm ci --prefix
+  // <dir>` fails EUSAGE "Missing: <dir basename>@0.0.0 from lock file" when <dir> is reached
+  // through a symlink (macOS: every mktemp dir, /var -> /private/var), and installs fine by
+  // its realpath. Resolved after the mkdir above, so the path exists to resolve.
+  const args = ['ci', '--prefix', fs.realpathSync(depsRoot), '--no-audit', '--no-fund', '--omit=dev'];
   if (!runNpmQuiet(verbose, npm, args, spawn, stderr, env)) {
     stderr.write('clode: dependency install failed (see npm output above).\n');
     return exit(1);

@@ -312,7 +312,7 @@ test('the store install is `npm ci` from the copied lockfile, with the flags it 
   const log = { calls: [] };
   run({ here, libexec, npmPath: 'npm', spawn: fakeNpmRegistry(log), env: { CLODE_DEPS: deps } });
   assert.strictEqual(log.calls.length, 1);
-  assert.deepStrictEqual(log.calls[0].args, ['ci', '--prefix', deps, '--no-audit', '--no-fund', '--omit=dev']);
+  assert.deepStrictEqual(log.calls[0].args, ['ci', '--prefix', fs.realpathSync(deps), '--no-audit', '--no-fund', '--omit=dev']);
   assert.strictEqual(fs.readFileSync(path.join(deps, 'package-lock.json'), 'utf8'),
     fs.readFileSync(path.join(claude, 'package-lock.json'), 'utf8'));
 });
@@ -343,4 +343,39 @@ test('a manifest with no lockfile beside it fails loud instead of resolving afre
   assert.strictEqual(exitCode, 1);
   assert.strictEqual(log.calls.length, 0, 'must not install without the lockfile');
   assert.match(err, /package-lock\.json/);
+});
+
+// --- npm ci GETS THE STORE'S REAL PATH ---------------------------------------
+// Measured 2026-12-24 with npm 11.21.3 (the pinned node 26.15.0's npm): `npm ci --prefix
+// <dir>` fails with EUSAGE "Missing: <dir basename>@0.0.0 from lock file" whenever <dir>
+// is reached through a symlink, and installs fine given the same dir by its realpath. On
+// macOS every mktemp dir is such a path (/tmp -> /private/tmp, /var -> /private/var), so
+// a store under $TMPDIR (the suite's own CLODE_DEPS) never installed there: ~98 suite
+// tests failed on a macOS dev box while Linux CI, whose /tmp is real, stayed green. Every
+// fake npm above "succeeded" whatever path it got, so nothing here could see it; this
+// test records the --prefix npm receives and requires the resolved path.
+//
+// The symlink is a directory 'junction' type: POSIX ignores the type, and Windows creates
+// a junction without the symlink privilege, so this runs on all three OSes. If an OS
+// still refuses, the test skips, naming the refusal.
+test('npm ci gets the store by its real path when the store is reached through a symlink', (t) => {
+  const { root, here, libexec } = makePkg();
+  const realParent = path.join(root, 'real-parent');
+  fs.mkdirSync(realParent);
+  const linkParent = path.join(root, 'link-parent');
+  try {
+    fs.symlinkSync(realParent, linkParent, 'junction');
+  } catch (e) {
+    if (e.code === 'EPERM' || e.code === 'EACCES') return t.skip(`this OS refused to create a directory link (${e.code})`);
+    throw e;
+  }
+  const deps = path.join(linkParent, 'store');
+  const log = { calls: [] };
+  const { exitCode, err } = run({ here, libexec, npmPath: 'npm', spawn: fakeNpmRegistry(log), env: { CLODE_DEPS: deps } });
+  assert.strictEqual(exitCode, null, err);
+  assert.strictEqual(log.calls.length, 1);
+  const args = log.calls[0].args;
+  const prefix = args[args.indexOf('--prefix') + 1];
+  assert.strictEqual(prefix, fs.realpathSync(deps));
+  assert.notStrictEqual(prefix, deps, 'the fixture must really route the store through a link');
 });
