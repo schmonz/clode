@@ -19,6 +19,7 @@ const { captureBoot, seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
+const { RENDERER, rendererFinding } = require('../stated-renderer.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
@@ -72,10 +73,12 @@ before(async () => {
   // window, which waits out the welcome screen's self-timed elements), not its screen at a fixed
   // 10 s: a window a loaded box outruns (test/fixed-window-captures.test.cjs), and one that could
   // read the two sides at different points of the same self-timed notification.
-  const opts = { rows: 40, cols: 100, env: { DISABLE_AUTOUPDATER: '1' } };
+  const opts = { rows: 40, cols: 100, env: { DISABLE_AUTOUPDATER: '1', ...RENDERER.env } };
   const shoot = async (sbx, cmd, who) => {
     const boot = await captureBoot(sbx, { ...opts, cmd });
     if (!boot.settled) throw new Error(`${who}'s boot frame never painted and settled (${boot.ms} ms):\n${boot.text}`);
+    const odd = rendererFinding(boot.frame, who);
+    if (odd) throw new Error(odd);
     return boot.text;
   };
   NATIVE = await shoot(SBX, [native], 'native');
@@ -108,7 +111,8 @@ test('quaude initial TUI paints (welcome + prompt) without corruption', (t) => {
 test('quaude initial TUI meaningful text lines match native Claude Code', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
   const nat = textLines(NATIVE), qua = textLines(QUAUDE);
-  judgeCells({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: [...nat] }, {
+  judgeCells({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: [...nat],
+    conditions: RENDERER.conditions }, {
     reference: () => assert.ok(nat.size > 3, `native render captured too little (${nat.size} lines)`),
     subject: () => {
       paintsClean();

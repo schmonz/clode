@@ -20,6 +20,7 @@ const { captureSession, frameText, seedClaudeProfile, apeCmd } = require('../e2e
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
+const { RENDERER, rendererFinding } = require('../stated-renderer.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
@@ -62,7 +63,7 @@ before(async () => {
   // Start wide (100); once boot has settled, resize down to 60 cols; take the frame once the
   // reflow the resize causes has been painted and has settled. It used to resize at a fixed 5 s
   // and read the screen at 9 s, a guess a loaded box outruns (test/fixed-window-captures.test.cjs).
-  const opts = { rows: 40, cols: 100, script: [{ label: 'narrow', resize: `${NARROW}x40` }], env: { DISABLE_AUTOUPDATER: '1' } };
+  const opts = { rows: 40, cols: 100, script: [{ label: 'narrow', resize: `${NARROW}x40` }], env: { DISABLE_AUTOUPDATER: '1', ...RENDERER.env } };
   const shoot = async (cmd, who) => {
     const s = await captureSession(SBX, { ...opts, cmd });
     const narrow = s.frames.find((f) => f.label === 'narrow');
@@ -70,6 +71,8 @@ before(async () => {
       const last = s.frames[s.frames.length - 1];
       throw new Error(`${who} never repainted and settled after the resize (${JSON.stringify(s.frames.map((f) => [f.label, f.settled, f.ms]))}):\n${last ? frameText(last.frame) : ''}`);
     }
+    const odd = rendererFinding(narrow.frame, who);
+    if (odd) throw new Error(odd);
     return frameText(narrow.frame);
   };
   NATIVE = await shoot([native], 'native');
@@ -116,6 +119,7 @@ function quaudeReflowed() {
 // (the harness sanity above) is the reference's check: a native that did not reflow judges nothing.
 test('quaude reflows to the same width as native on SIGWINCH (no stale wide frame)', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  judgeCells({ rows: ['recipe:D6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lineWidths(NATIVE) },
+  judgeCells({ rows: ['recipe:D6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lineWidths(NATIVE),
+    conditions: RENDERER.conditions },
     { reference: nativeReflowed, subject: quaudeReflowed });
 });

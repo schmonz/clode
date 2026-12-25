@@ -36,6 +36,7 @@ const { debugFileArgs, readLog, assertDebugLogClean } = require('./debug-log-gat
 const { diff, describe } = require('./frame-diff.cjs');
 const { startMockAnthropic } = require('./mock-anthropic-helper.cjs');
 const { updaterOff } = require('./updater-off.cjs');
+const { RENDERER } = require('./stated-renderer.cjs');
 
 function parse(argv) {
   const o = { rows: 40, cols: 100, script: [], out: null };
@@ -110,7 +111,8 @@ async function captureSessions(o) {
 // gate built on this fails on what quaude logged, not only on what it painted. The judgement is the result's debugLog.
 // The driver's own scratch locators (it loads node-pty from the per-platform
 // harness dir), plus the mock endpoint and a hard no to the auto-updater (test/updater-off.cjs:
-// o.autoUpdaterBecause, a written reason, is the only way to leave it on).
+// o.autoUpdaterBecause, a written reason, is the only way to leave it on), and the stated renderer
+// (test/stated-renderer.cjs), so the two sides are never compared in different ones.
 function sceneEnv(mockUrl, o = {}, parent = process.env) {
   const env = {
     ANTHROPIC_BASE_URL: mockUrl,
@@ -119,7 +121,7 @@ function sceneEnv(mockUrl, o = {}, parent = process.env) {
     DISABLE_ERROR_REPORTING: '1',
   };
   for (const k of ['TMPDIR', 'CLODE_BUILD_SCRATCH']) if (parent[k]) env[k] = parent[k];
-  Object.assign(env, o.env || {});
+  Object.assign(env, RENDERER.env, o.env || {});
   return updaterOff(env, o.autoUpdaterBecause);
 }
 

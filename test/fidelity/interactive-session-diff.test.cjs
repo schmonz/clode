@@ -62,6 +62,7 @@ const { captureSessions } = require('../frame-oracle.cjs');
 const { judgeSessions, syntheticSession, cloneFrame } = require('../frame-diff.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
+const { RENDERER } = require('../stated-renderer.cjs');
 const { SCRIPT_DEFAULTS } = require('../tui-screen.cjs');
 const { SESSIONS } = require('./sessions.cjs');
 
@@ -124,10 +125,10 @@ function sessionGuard(name) {
 // reflows the TUI), against the pinned native whose version the quaude reports. A finding about native (it exited, never
 // settled, painted blank or not what the session is for; no capture; links unobservable) judges nothing; quaude's own
 // (it exited, never settled: a hang native did not have) is a diverge. No row names the other three sessions.
-const NATIVE_FINDING = /: native (?:exited|painted a BLANK|never painted)|never settled on native|a capture produced no session|hyperlinks were NOT observable/;
+const NATIVE_FINDING = /: native (?:exited|painted a BLANK|never painted)|: native at step .* painted the \w+ screen|never settled on native|a capture produced no session|hyperlinks were NOT observable/;
 guardTests(defineGuard(sessionGuard('type-edit')));
 guardTests(defineGuard(sessionGuard('resize')), undefined, { onGate: guardCells({ rows: ['recipe:D6'], reference: 'upstream',
-  referenceVersion: () => VERSION, referenceFinding: NATIVE_FINDING }) });
+  referenceVersion: () => VERSION, referenceFinding: NATIVE_FINDING, conditions: RENDERER.conditions }) });
 guardTests(defineGuard(sessionGuard('scroll')));
 guardTests(defineGuard(sessionGuard('slash-menu')));
 

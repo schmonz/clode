@@ -332,6 +332,16 @@ test('guardCells: OK is match, VIOLATION diverge; BROKEN, SKIP or a finding abou
   assert.throws(() => run({ verdict: 'OK', examined: 2000, findings: [] }, { referenceVersion: () => '2.1.358' }), /not the pinned/);
 });
 
+test('conditions open the detail of every record, a match\'s included, and a failure stays unnameable', () => {
+  const conditions = 'renderer: fullscreen on both sides';
+  const a = diff({ conditions });
+  judgeCells(a.spec, {});
+  assert.deepEqual(a.records.map((r) => [r.verdict, r.detail]), [['match', conditions], ['match', conditions]]);
+  const b = diff({ conditions, rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
+  assert.throws(() => judgeCells(b.spec, { subject: failWith('quaude ran the host rg') }));
+  assert.deepEqual(b.records.map((r) => [r.verdict, r.detail]), [['diverge', `${conditions}; ${UNNAMEABLE}`]]);
+});
+
 // interactive-frame-diff (Task 7b review): a quaude frame that never settled, or never came, where the reference's
 // did, is quaude's finding, so recipe:F6 reads red; a reference capture failure throws (nothing judged, no cell).
 test('a frame scene where quaude never settled reports F6 diverge; the reference never settling throws', () => {

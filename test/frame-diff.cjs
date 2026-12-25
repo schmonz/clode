@@ -30,6 +30,8 @@
 //   - `equal` is computed from the classified differences, so there is no way
 //     for a difference to be counted and still report equal.
 
+const { rendererFinding } = require('./stated-renderer.cjs');
+
 const CLASSES = ['glyph', 'width', 'sgr', 'link'];
 
 function cellAt(frame, y, x) {
@@ -251,7 +253,7 @@ function describeSessions(a, b, ds) {
 //
 // `examined` is side A's painted cells over every frame. Each of these is a finding: a
 // capture that produced nothing, a side that exited, a step that never settled, a NATIVE
-// frame with no painted cell, a reference that never showed `mustShow`, hyperlinks no
+// frame with no painted cell, a frame not of the stated renderer (test/stated-renderer.cjs), a reference that never showed `mustShow`, hyperlinks no
 // frame could observe, and the first difference (describeSessions).
 //
 // A BLANK NATIVE FRAME (ruling R8, phase 5 task 4). Two blank frames compare equal and
@@ -277,6 +279,8 @@ function judgeSessions({ session, a, b, sides, mustShow, differs }) {
             : `${side.who} kept painting past the cap: find why, never widen the cap`));
       }
     }
+    const odd = s.frames.map((f) => rendererFinding(f.frame, `${side.who} at step "${f.label}"${inRun}`)).find(Boolean);
+    if (odd) findings.push(`${session}: ${odd}`);
     if (side.native) {
       for (const f of s.frames) {
         if (nonBlank(f.frame) === 0) {
@@ -315,7 +319,7 @@ function settleScene(f, what) {
   return { ...f, quaudeFailed };
 }
 
-// A finding scanScene makes about the REFERENCE (it never painted what the scene is for; links unobservable): such a
+// A finding scanScene makes about the REFERENCE (it never painted what the scene is for; another renderer; links unobservable): such a
 // finding judges nothing about quaude (differential.cjs guardCells' referenceFinding).
 const SCENE_REFERENCE_FINDING = /^the reference |^hyperlinks were NOT observable/;
 
@@ -326,7 +330,7 @@ const SCENE_REFERENCE_FINDING = /^the reference |^hyperlinks were NOT observable
 function scanScene({ ref, sub, what, mustShow, mustLink, quaudeFailed }) {
   if (quaudeFailed) return { examined: nonBlank(ref), findings: [quaudeFailed], note: what };
   const d = diff(ref, sub, { maxDetail: 30 });
-  const findings = [];
+  const findings = [rendererFinding(ref, 'the reference'), rendererFinding(sub, 'quaude')].filter(Boolean);
   if (mustShow && !frameShows(ref, mustShow)) {
     findings.push(`the reference never painted the typed text ${JSON.stringify(mustShow)}, so this scene judged nothing wide`);
   }

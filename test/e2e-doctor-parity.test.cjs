@@ -9,6 +9,7 @@ const { sandbox, REPO, NODE } = require('./e2e.cjs');
 const { captureSession, frameText, seedClaudeProfile } = require('./e2e-pty.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
 const { stateRoot } = require('./state-root-helper.cjs');
+const { RENDERER } = require('./stated-renderer.cjs');
 const { liveRenderSkipReason } = require('./live-render-helper.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
@@ -23,7 +24,7 @@ const SCRIPT = [
   { label: 'enter', send: '0d', until: 'Enter to close' },       // CR
 ];
 async function doctorScreen(cmd) {
-  const s = await captureSession(SBX, { script: SCRIPT, rows: 120, cols: 100, cmd, env: { DISABLE_AUTOUPDATER: '1' } });
+  const s = await captureSession(SBX, { script: SCRIPT, rows: 120, cols: 100, cmd, env: { DISABLE_AUTOUPDATER: '1', ...RENDERER.env } });
   return s.frames.length ? frameText(s.frames[s.frames.length - 1].frame) : '';
 }
 

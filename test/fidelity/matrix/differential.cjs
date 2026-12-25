@@ -22,6 +22,8 @@
 //   guardCells(spec) -> onGate(result)  for a guard (test/guard.cjs): handed to guardTests, it sees the live gate's
 //       verdict. SKIP never reaches it; BROKEN (the guard was blind) and any finding `referenceFinding` matches report
 //       NOTHING; otherwise VIOLATION is diverge (the findings) and OK is match.
+//   spec.conditions  what both sides were run under, when it is part of what the cell says (test/stated-renderer.cjs):
+//       it opens the detail of every record, match included.
 //   reportVerdict(spec, { verdict, detail, failed })  for a test that has already judged many rows at once
 //       (node-api-cells.cjs, the node:* family).
 //
@@ -104,10 +106,11 @@ function defaults(o) {
 function emit(s, verdict, detail, referenceOutput, failed = false) {
   const driverFiles = s.driverFiles || [s.callerFile()];
   for (const row of s.rows) {
-    const d = detail === undefined ? undefined : clip(failed ? failureDetail(s, row, detail) : detail);
+    const said = detail === undefined ? undefined : failed ? failureDetail(s, row, detail) : detail;
+    const d = [s.conditions, said].filter((x) => x !== undefined).map(String).join('; ');
     s.report({ row, subject: s.subject, platform: s.platform, verdict, reference: s.reference,
       referenceOutput: referenceOutput === undefined ? null : referenceOutput, driverFiles,
-      ...(d === undefined ? {} : { detail: d }) });
+      ...(d === '' ? {} : { detail: clip(d) }) });
   }
 }
 

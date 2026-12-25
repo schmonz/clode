@@ -429,3 +429,27 @@ test('diffSessions: a frame that could not observe links makes the sequence refu
   b.frames[1].frame.links = false;
   assert.strictEqual(diffSessions(a, b).linksJudged, false);
 });
+
+// THE STATED RENDERER (test/stated-renderer.cjs): two screens are compared only in the one renderer both were told to
+// use. Which one a boot takes is otherwise a live server flag's race with the first paint, on each side separately.
+const { judgeSessions, scanScene, SCENE_REFERENCE_FINDING } = require('./frame-diff.cjs');
+const { RENDERER, rendererFinding } = require('./stated-renderer.cjs');
+test('every two-screen scene is run in the stated renderer', () => {
+  const { sceneEnv } = require('./frame-oracle.cjs');
+  assert.strictEqual(sceneEnv('http://127.0.0.1:1', { env: { FORCE_HYPERLINK: '1' } }, {}).CLAUDE_CODE_NO_FLICKER, '1');
+});
+
+test('a side that painted the other renderer\'s screen is a finding, even when both did', () => {
+  const session = (screen) => { const s = syntheticSession(3); for (const f of s.frames) f.frame.screen = screen; return s; };
+  const SIDES = [{ who: 'native', native: true }, { who: 'quaude' }];
+  const judged = (a, b) => judgeSessions({ session: 's', a: session(a), b: session(b), sides: SIDES, mustShow: null, differs: 'x' }).findings;
+  assert.deepStrictEqual(judged('alternate', 'alternate'), []);
+  assert.deepStrictEqual(judged('alternate', 'normal'),
+    [`s: quaude at step "boot" painted the normal screen, not the alternate one of the stated renderer (${RENDERER.conditions})`]);
+  assert.strictEqual(judged('normal', 'normal').length, 2, 'two classic frames agree with each other, not with what the cell says');
+  const scene = (a, b) => scanScene({ ref: session(a).frames[0].frame, sub: session(b).frames[0].frame, what: 'x' }).findings;
+  assert.deepStrictEqual(scene('alternate', 'alternate'), []);
+  assert.match(scene('alternate', 'normal')[0], /^quaude painted the normal screen/);
+  assert.match(scene('normal', 'alternate')[0], SCENE_REFERENCE_FINDING, 'the reference in the wrong renderer judges nothing');
+  assert.strictEqual(rendererFinding({ screen: null }, 'native'), null, 'a screen nobody could observe is no finding');
+});

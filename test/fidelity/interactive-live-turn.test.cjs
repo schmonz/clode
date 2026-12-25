@@ -45,6 +45,7 @@ const { captureSession, frameText, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
+const { RENDERER } = require('../stated-renderer.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // The answer must not appear in the prompt, so a rendered match cannot be the
@@ -86,7 +87,7 @@ async function liveTurn(cmd) {
   const s = await captureSession({ env, home: real.HOME }, {
     rows: 40, cols: 100, maxSettleMs: 40000,
     script: [{ label: 'type', send: hex, until: '6 times 7' }, { label: 'turn', send: '0d', until: '42' }],
-    env: { DISABLE_AUTOUPDATER: '1' }, cmd,
+    env: { DISABLE_AUTOUPDATER: '1', ...RENDERER.env }, cmd,
   });
   const last = s.frames[s.frames.length - 1];
   return last ? frameText(last.frame) : '';
@@ -171,6 +172,7 @@ function quaudeRendered() {
 test('quaude renders the live streamed model response in the TUI (a real human turn)', (t) => {
   if (SKIP || NO_REFERENCE_SKIP) { t.skip(SKIP || NO_REFERENCE_SKIP); return; }
   if (NATIVE_SKIP) { quaudeRendered(); return; }
-  judgeCells({ rows: ['recipe:G2'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lines(NATIVE).filter((l) => ANSWER.test(l)) },
+  judgeCells({ rows: ['recipe:G2'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lines(NATIVE).filter((l) => ANSWER.test(l)),
+    conditions: RENDERER.conditions },
     { subject: quaudeRendered });
 });

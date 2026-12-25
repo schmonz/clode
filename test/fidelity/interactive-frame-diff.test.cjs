@@ -85,6 +85,7 @@ const { captureFrames } = require('../frame-oracle.cjs');
 const { corrupt, cloneFrame, settleScene, scanScene, SCENE_REFERENCE_FINDING } = require('../frame-diff.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
+const { RENDERER } = require('../stated-renderer.cjs');
 
 const ROWS = 40, COLS = 100;
 // EVERY FRAME IS A SETTLED ONE, NOT ONE READ AT A CLOCK TIME (2026-11-24). Each scene is a
@@ -162,7 +163,8 @@ before(async () => {
 // welcome box, the prompt, wide and combining glyphs) are RECIPE F6, against the pinned native whose version the quaude
 // reports. A finding about the reference (it never painted what the scene is for; links unobservable) judges nothing.
 // The link and wrap scenes report no cell: no row names them.
-const F6 = { reference: 'upstream', referenceVersion: () => VERSION, referenceFinding: SCENE_REFERENCE_FINDING };
+const F6 = { reference: 'upstream', referenceVersion: () => VERSION, referenceFinding: SCENE_REFERENCE_FINDING,
+  conditions: RENDERER.conditions };
 const scanFrames = scanScene;
 
 // A synthetic control that is a real-shaped frame: FLOOR+50 painted cells, so

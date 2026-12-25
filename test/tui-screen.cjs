@@ -229,6 +229,31 @@ function parseArgs(argv) {
   return { secs: parseFloat(argv[0]), cmd: argv.slice(2), sends, resizes, signals, rows, cols, cells, script, chunkLog, harness, ...limits };
 }
 
+// Row y of the VISIBLE screen. getLine() indexes the whole buffer, scrollback first, so the screen starts at baseY: 0 in
+// the alternate screen and until a main-screen session outgrows the terminal, and wrong to leave out after that (every
+// reader here did, and a finished turn read as stalled: test/tui-screen-script.test.cjs, "judged by its visible
+// screen"). The one place this driver calls getLine().
+function visibleLine(term, y) {
+  const buf = term.buffer.active;
+  return buf.getLine(buf.baseY + y);
+}
+
+// The visible screen as text, one line per row, trailing space trimmed.
+function screenText(term) {
+  const out = [];
+  for (let y = 0; y < term.rows; y++) {
+    const line = visibleLine(term, y);
+    out.push(line ? line.translateToString(true).replace(/\s+$/, '') : '');
+  }
+  return out.join('\n') + '\n';
+}
+
+// Which screen the frame is of: 'alternate' (a fullscreen program's) or 'normal' (the main one). null on Windows: the
+// emulator sees ConPTY's re-rendering, not the program's bytes, and whether that passes the switch on is its version's.
+function screenOf(term, platform = process.platform) {
+  return platform === 'win32' ? null : term.buffer.active.type;
+}
+
 // Cell-level frame capture. The text screen above answers "what words are on
 // screen"; it cannot answer "is this wide char's spacer in the right place",
 // "is this styled the same" or "is this the same hyperlink" — the three things
@@ -246,13 +271,12 @@ function parseArgs(argv) {
 // when either is missing the frame records `links:false` so a comparison REFUSES
 // to claim it checked hyperlinks rather than silently passing.
 function dumpCells(term) {
-  const buf = term.buffer.active;
   let osc = null;
   try { osc = term._core && term._core._oscLinkService; } catch { osc = null; }
   let links = !!(osc && typeof osc.getLinkData === 'function');
   const rows = [];
   for (let y = 0; y < term.rows; y++) {
-    const line = buf.getLine(y);
+    const line = visibleLine(term, y);
     const row = [];
     if (!line) { rows.push(row); continue; }
     let ext = null;
@@ -282,7 +306,7 @@ function dumpCells(term) {
     }
     rows.push(row);
   }
-  return { format: 'clode-frame-v1', cols: term.cols, rows: term.rows, links, cells: rows };
+  return { format: 'clode-frame-v1', cols: term.cols, rows: term.rows, screen: screenOf(term), links, cells: rows };
 }
 
 async function main() {
@@ -348,12 +372,7 @@ async function main() {
 
   if (cells) { finish(JSON.stringify(dumpCells(term)) + '\n', stopped); return; }
 
-  const buf = term.buffer.active; const out = [];
-  for (let i = 0; i < term.rows; i++) {
-    const line = buf.getLine(i);
-    out.push(line ? line.translateToString(true).replace(/\s+$/, '') : '');
-  }
-  finish(out.join('\n') + '\n', stopped);
+  finish(screenText(term), stopped);
 }
 
 // The scripted session: frame 0 when boot has settled, then one frame per step after
@@ -362,9 +381,8 @@ async function main() {
 async function runScript({ steps, child, term, state, spawnedAt, opts }) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const onScreen = (text) => {
-    const buf = term.buffer.active;
-    for (let i = 0; i < term.rows; i++) {
-      const line = buf.getLine(i);
+    for (let y = 0; y < term.rows; y++) {
+      const line = visibleLine(term, y);
       if (line && line.translateToString(true).includes(text)) return true;
     }
     return false;
@@ -507,7 +525,7 @@ async function stopChild(child, { exited, alive = pidAlive, killGroup = (pid) =>
     await sleep(pollMs);
   }
 }
-module.exports = { hexPayload, parseArgs, parseScript, settleVerdict, SCRIPT_DEFAULTS, stopChild, snapshotTree, consoleList };
+module.exports = { hexPayload, parseArgs, parseScript, settleVerdict, SCRIPT_DEFAULTS, stopChild, snapshotTree, consoleList, screenText };
 
 // Honor the "Exit 0 always" contract even if pty.spawn/setup throws: fail loud
 // with a nonzero exit rather than crashing on an unhandled rejection.

@@ -21,10 +21,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parseArgs, parseScript, settleVerdict, SCRIPT_DEFAULTS, stopChild, snapshotTree } = require('./tui-screen.cjs');
+const { parseArgs, parseScript, settleVerdict, SCRIPT_DEFAULTS, stopChild, snapshotTree, screenText } = require('./tui-screen.cjs');
 const { captureSession } = require('./e2e-pty.cjs');
 const { sandbox } = require('./e2e.cjs');
-const { frameShows } = require('./frame-diff.cjs');
+const { frameShows, rowText } = require('./frame-diff.cjs');
 const { ptyHarnessSkipReason } = require('./live-frame-gate.cjs');
 
 const hex = (s) => Buffer.from(s, 'utf8').toString('hex');
@@ -318,6 +318,47 @@ test('a scripted session: one frame per step, each taken only after that step\'s
   assert.ok(frameShows(shrink, 'size 30x6'), 'the child saw the resize and painted after it');
   assert.deepStrictEqual(pause.cells, shrink.cells, 'a wait with nothing happening repaints nothing');
   assert.strictEqual(s.exit, null, 'the child was alive until the harness killed it');
+});
+
+// THE VISIBLE SCREEN, NOT THE TOP OF THE SCROLLBACK (fidelity-matrix Task 8c, 2026-12-25). The driver read buffer rows
+// 0..rows-1, which are the visible screen only until something scrolls off: on the MAIN screen (no 1049h), once the
+// session was longer than the terminal, `until` and every frame were of the session's first rows, for good. tools-local's
+// interactive turn "stalled" that way in three of four full musl runs while quaude had finished and painted its closing text. So a
+// child here prints 60 lines, a link and a line wider than the terminal into 20 rows, and every reader of the buffer is
+// held to the last 20: `until` (it settles), the frame's glyphs, its links and a wrapped line's rows.
+const SCROLLING_TUI = `
+const ESC = String.fromCharCode(27);
+const out = (s) => process.stdout.write(s);
+out('READY\\r\\n');
+process.stdin.setRawMode && process.stdin.setRawMode(true);
+process.stdin.once('data', () => {
+  for (let i = 0; i < 60; i++) out('line ' + i + '\\r\\n');
+  out(ESC + ']8;;https://example.com/end' + ESC + '\\\\' + 'linked' + ESC + ']8;;' + ESC + '\\\\' + '\\r\\n');
+  out('w'.repeat(70) + '\\r\\n' + 'ALL-DONE');
+});
+setInterval(() => {}, 1000);
+`;
+const SCROLLED = [...Array.from({ length: 16 }, (_, i) => `line ${44 + i}`), 'linked', 'w'.repeat(60), 'w'.repeat(10), 'ALL-DONE'];
+test('a main-screen session longer than the terminal is judged by its visible screen', async (t) => {
+  if (SKIP) { t.skip(SKIP); return; }
+  const s = await captureSession(SBX, {
+    cmd: child('scrolling', SCROLLING_TUI), env: DRIVER_ENV, rows: 20, cols: 60,
+    settleMs: 500, maxSettleMs: 8000, bootSettleMs: 500, bootMaxMs: 8000,
+    script: [{ label: 'send', send: hex('x'), until: 'ALL-DONE' }],
+  });
+  const last = s.frames[s.frames.length - 1];
+  const rows = Array.from({ length: 20 }, (_, y) => rowText(last.frame, y));
+  assert.strictEqual(last.settled, true, `unsettled; its last row: ${JSON.stringify(rows[19])}`);
+  assert.deepStrictEqual(rows, SCROLLED);
+  assert.deepStrictEqual(last.frame.cells[16].slice(0, 7).map((c) => c.l), [...Array(6).fill('https://example.com/end'), null]);
+});
+
+// The text form's reader, without a fixed window: a buffer whose rows say where they are.
+test('the text form reads the visible screen too', () => {
+  const buffer = (baseY) => ({ rows: 3, buffer: { active: { baseY,
+    getLine: (y) => (y < baseY + 3 ? { translateToString: () => `buffer row ${y}  ` } : undefined) } } });
+  assert.strictEqual(screenText(buffer(40)), 'buffer row 40\nbuffer row 41\nbuffer row 42\n');
+  assert.strictEqual(screenText(buffer(0)), 'buffer row 0\nbuffer row 1\nbuffer row 2\n', 'nothing scrolled off: the buffer is the screen');
 });
 
 // A signal step (e2e-ctrlz-tui's SIGCONT, as a shell's `fg` sends it): the child gets the
