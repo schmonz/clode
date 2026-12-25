@@ -99,7 +99,7 @@ async function liveTurn(cmd) {
 // logged in, and shows no shim-error markers. Its answer check (renderedAnswer) is
 // native-independent, so no comparison reference is needed. NO_REFERENCE_SKIP is
 // the strict subset of NATIVE_SKIP that means a reference COULD have been
-// established (native is on PATH) but wasn't (didn't run / version drift /
+// established (the pinned native resolved) but wasn't (didn't run / version drift /
 // couldn't complete a live turn) — that subset gates the quaude test too, so a
 // missing login reads as a skip everywhere, never as a hard failure.
 let SKIP = null, NATIVE_SKIP = null, NO_REFERENCE_SKIP = null, NATIVE = '', QUAUDE = '', DIR = null, NVER = null;
