@@ -132,6 +132,80 @@ test('envRows reports BROKEN on a missing registry reader, or a schema it cannot
   assert.ok(unnamed.broken.some((b) => b.includes('cannot name')), unnamed.broken.join('\n'));
 });
 
+// Each shape the first cut missed (review, fix round 1), one module each, so a regression names its shape:
+// [source, the names it reads]. Every one of these failed on the first cut.
+const ENV_SHAPES = {
+  'opt.js': ['function a(){return process.env?.OPT_CHAIN+process?.env?.OPT_BOTH+globalThis.process?.env?.OPT_GLOBAL+process.env?.["OPT_BRACKET"]}',
+    ['OPT_BOTH', 'OPT_BRACKET', 'OPT_CHAIN', 'OPT_GLOBAL']],
+  'in.js': ['function b(){return"IN_DIRECT"in process.env}function c(){let e=process.env;return"IN_ALIAS"in e}', ['IN_ALIAS', 'IN_DIRECT']],
+  'procdestr.js': ['var x=1,{env:l}=process;function d(){return"PROC_IN"in l||l.PROC_MEMBER}', ['PROC_IN', 'PROC_MEMBER']],
+  'nullish.js': ['function f(e){let o=e?.env??process.env;return o.NULLISH_ALIAS}function g(e){return(e?.env||process.env).PAREN_OR}',
+    ['NULLISH_ALIAS', 'PAREN_OR']],
+  'wrap.js': ['function W(e){let n=process.env[e];return n}W("WRAPPED_A");W("WRAPPED_B");function RX(e){return W(e)}RX("CHAINED");'
+    + 'var cO=(e)=>globalThis.process.env?.[e]?.trim();cO("ARROW_WRAPPED");export{cO as readEnv};'
+    + 'function outer(){let rd=(k)=>process.env[k];return rd("SCOPED")}function other(rd){return rd("NOT_AN_ENV_READ")}',
+  ['ARROW_WRAPPED', 'CHAINED', 'IMPORTED_WRAPPED', 'SCOPED', 'WRAPPED_A', 'WRAPPED_B'],
+  { 'importer.js': 'import{readEnv as q}from"/$bunfs/root/wrap.js";var cO=1;q("IMPORTED_WRAPPED");' }],
+  'const.js': ['var OJR="CONST_TOP";function i(){return process.env[OJR]}function j(){let n="CONST_LOCAL";return process.env[n]}'
+    + 'var kk={A:"CONST_OBJ"};function z(){return process.env[kk.A]}'
+    + 'var w=G((ta)=>{ta.Q=void 0;ta.Q="CONST_CJS";function y(){return process.env[ta.Q]}});',
+  ['CONST_CJS', 'CONST_LOCAL', 'CONST_OBJ', 'CONST_TOP']],
+  'nested.js': ['var B=G((B)=>{B.env=B.other=void 0;B.env={nodeEnables:"NESTED_CONST"};function r(){return process.env[B.env.nodeEnables]}});',
+    ['NESTED_CONST']],
+  'procmod.js': ['import Ks from"process";import*as Wl from"node:process";import{env as pe}from"process";'
+    + 'var hr=Vt("process"),wt=Tn(Vt("process"));'
+    + 'function a(){return Ks.env.MOD_DEFAULT+Wl.env?.MOD_STAR+hr.env["MOD_REQUIRE"]+wt.env.MOD_WRAPPED+pe.MOD_NAMED}',
+  ['MOD_DEFAULT', 'MOD_NAMED', 'MOD_REQUIRE', 'MOD_STAR', 'MOD_WRAPPED']],
+  'passed.js': ['function c(e){return Ie(e.PASSED_MEMBER)||"PASSED_IN"in e}function je(){return c(process.env)}'
+    + 'function Zs(x,e){let{PASSED_DESTR:d}=e;return d}Zs(1,process.env);',
+  ['PASSED_DESTR', 'PASSED_IN', 'PASSED_MEMBER']],
+  'aws.js': ['var Kn="AWS_SELECTED",K={environmentVariableSelector:(e)=>e[Kn],configFileSelector:(e)=>e.not_env},'
+    + 'L={environmentVariableSelector:(n)=>n.AWS_SELECTED_TOO};',
+  ['AWS_SELECTED', 'AWS_SELECTED_TOO']],
+  'lists.js': ['function a(){return["LIST_FILTER_A","LIST_FILTER_B"].filter((yn)=>process.env[yn]!==void 0)}'
+    + 'var bm=Ks.platform==="win32"?["LIST_WIN"]:["LIST_POSIX"];function b(){for(let o of bm){let s=process.env[o]}}'
+    + 'var dt={any:["LIST_SPREAD_ANY"],logs:["LIST_SPREAD_LOGS"]};function c(e){return[...dt.any,...dt[e]].some((o)=>process.env[o])}'
+    + 'var ckt=[["claude-x","LIST_PAIR_X"],["claude-y","LIST_PAIR_Y"]];function d(){return ckt.flatMap(([,e])=>process.env[e]||[])}',
+  ['LIST_FILTER_A', 'LIST_FILTER_B', 'LIST_PAIR_X', 'LIST_PAIR_Y', 'LIST_POSIX', 'LIST_SPREAD_ANY', 'LIST_SPREAD_LOGS', 'LIST_WIN']],
+  'lookup.js': ['function ik(e,t){if(e[t])return e[t];let k=Object.keys(e).find((o)=>o.toUpperCase()===t);return k&&e[k]}ik(o,"LOOKUP_CASE");'
+    + 'var kl=["LOOKUP_ENTRY_A","LOOKUP_ENTRY_B"],Me=(U)=>[...Object.entries(process.env)].filter(([n])=>n.toUpperCase()===U),St=kl.flatMap(Me);'
+    + 'async function g(o){return await o.env.get("LOOKUP_HOST_GET")}',
+  ['LOOKUP_CASE', 'LOOKUP_ENTRY_A', 'LOOKUP_ENTRY_B', 'LOOKUP_HOST_GET']],
+};
+const withRegistry = (mods) => carveOf({ 'helper.js': ENV_HELPER, 'env.js': ENV_REGISTRY, ...mods });
+const REGISTRY_NAMES = ['ANTHROPIC_API_KEY', 'CLAUDE_CODE_FLAG', 'LISTED', 'LISTED_TOO'];
+
+for (const [file, [src, own, more]] of Object.entries(ENV_SHAPES)) {
+  test(`envRows reads the named reads of ${file.replace('.js', '')}`, () => {
+    const r = envRows(withRegistry({ [file]: src, ...(more || {}) }));
+    assert.deepEqual(r.broken, []);
+    assert.deepEqual(r.rows, [...REGISTRY_NAMES, ...own].sort().map((n) => `env:${n}`));
+  });
+}
+
+test('envRows counts every computed read it cannot name, and names none of them', () => {
+  const r = envRows(withRegistry({
+    'left.js': 'function k(list){return list.map((x)=>process.env[x])}function W2(e){return process.env[e]}W2(v);W2("NAMED_TOO");function W3(e){return process.env[e]}',
+  }));
+  assert.deepEqual(r.broken, []);
+  assert.deepEqual(r.rows, [...REGISTRY_NAMES, 'NAMED_TOO'].sort().map((n) => `env:${n}`));
+  assert.equal(r.excluded.length, 3, r.excluded.join('\n'));
+  assert.ok(r.excluded.some((e) => e.includes('W2') && e.includes('v')), r.excluded.join('\n'));
+  assert.ok(r.excluded.some((e) => e.includes('W3')), r.excluded.join('\n'));
+});
+
+test('envRows reports BROKEN when the schema helper is reached by a path it does not follow', () => {
+  for (const [what, mod] of [
+    ['a namespace import', 'import*as H from"/$bunfs/root/helper.js";var z=H.U.str();'],
+    ['a re-export', 'export{U as V}from"/$bunfs/root/helper.js";'],
+    ['a local re-export', 'import{U}from"/$bunfs/root/helper.js";export{U};'],
+  ]) {
+    const r = envRows(withRegistry({ 'other.js': mod }));
+    assert.deepEqual(r.rows, [], what);
+    assert.ok(r.broken.some((b) => b.includes('helper') && b.includes('other.js')), `${what}:\n${r.broken.join('\n')}`);
+  }
+});
+
 const FLAGS = [
   'var F="--from-binding";',
   'function build(e){let s=e.x,o=new C().configureHelp(h());',
@@ -208,6 +282,26 @@ test('nodeApiRows reports BROKEN when Node cannot enumerate a module the carve b
   const none = nodeApiRows(carveOf({ 'm.js': 'var x=1;' }));
   assert.deepEqual(none.rows, []);
   assert.ok(none.broken.length > 0);
+});
+
+// The env family on the live carve, past non-empty: every named read the first cut missed (review, fix round 1)
+// is a row, and the computed reads it cannot name are COUNTED. 205 at 2.1.337: a new reader upstream adds, or a
+// shape this scan stops reading, moves this number; it is never absorbed silently. When it moves, read
+// r.excluded (every entry names its module and site), then re-pin.
+const ENV_EXCLUDED_AT_PIN = 189;
+test('env rows on the live carve: the named reads of every shape, and the computed reads counted', (t) => {
+  const carve = liveCarve();
+  if (carve === null) { t.skip('no CLODE_PROVIDER_BIN (point it at a real claude binary to run this)'); return; }
+  const r = envRows(carve);
+  assert.deepEqual(r.broken, []);
+  for (const n of ['AWS_LAMBDA_NODEJS_NO_GLOBAL_AWSLAMBDA', 'AWS_LAMBDA_MAX_CONCURRENCY', 'CI', 'CI_NAME', 'TEAMCITY_VERSION',
+    'FORCE_HYPERLINK', 'OTEL_TRACES_SAMPLER', 'OTEL_SERVICE_NAME', 'OTEL_METRICS_INCLUDE_SESSION_ID', 'ANTHROPIC_WORK_ID', 'ANTHROPIC_LOG',
+    'ANTHROPIC_WEBHOOK_SIGNING_KEY', 'CLAUDE_CODE_AGENT_VIEW_RELAUNCH', 'GOOGLE_API_CERTIFICATE_CONFIG',
+    'LOGNAME', 'GOOGLE_SDK_NODE_LOGGING', 'AWS_SDK_UA_APP_ID', 'CLAUDE_CODE_ALTGR_AS_TEXT', 'VERTEX_REGION_CLAUDE_5_OPUS',
+    'OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY', 'GOENV', 'PGPASSFILE']) {
+    assert.ok(r.rows.includes(`env:${n}`), `env:${n} is not a row`);
+  }
+  assert.equal(r.excluded.length, ENV_EXCLUDED_AT_PIN, `computed env reads this scan cannot name:\n${r.excluded.join('\n')}`);
 });
 
 // The live carve: every family non-empty, holding the row every box must have. The counts are the
