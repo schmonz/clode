@@ -28,6 +28,7 @@ const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
 const { testPki } = require('./self-signed-cert.cjs');
 const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
+const { preloadOption } = require('../scripts/lib/native-oracle.cjs');
 
 const FIX = path.join(__dirname, 'fixtures');
 const ROWS = path.join(FIX, 'fetch-proxy-rows.cjs');
@@ -98,7 +99,7 @@ test('proxy rows: every row answers under the shim as native Bun answered it', a
       const r = spawnSync(record, ['--version'], {
         encoding: 'utf8', timeout: 180000,
         env: { PATH: '/usr/bin:/bin', HOME: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), PROXY_ROWS: JSON.stringify(P), OUTF: out,
-          BUN_OPTIONS: `--preload ${ROWS}` },
+          BUN_OPTIONS: preloadOption(ROWS) },
       });
       // an empty or missing OUTF means the preload was ignored: a refusal, never a pass
       assert.ok(fs.existsSync(out) && fs.statSync(out).size > 2, `the native preload wrote nothing: ${r.stderr}`);

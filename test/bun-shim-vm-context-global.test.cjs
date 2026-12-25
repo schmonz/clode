@@ -11,6 +11,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { preloadOption } = require('../scripts/lib/native-oracle.cjs');
 
 const PROBE = path.join(__dirname, 'fixtures', 'vm-context-global-probe.cjs');
 const SHIM = path.join(__dirname, '..', 'libexec', 'bun-shim.cjs');
@@ -39,7 +40,7 @@ test('native still answers as recorded (live, when the provider is a native bina
   const bin = pr.runnableNative() || pr.nativeCandidates()[0];
   if (!bin) { t.skip('no CLODE_PROVIDER_BIN'); return; }
   const r = spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 60000,
-    env: { ...process.env, BUN_OPTIONS: `--preload ${PROBE}`, DISABLE_AUTOUPDATER: '1' } });
+    env: { ...process.env, BUN_OPTIONS: preloadOption(PROBE), DISABLE_AUTOUPDATER: '1' } });
   if (r.error || !/CTXGLOBAL /.test(String(r.stdout))) { t.skip(`the provider does not run here as native: ${r.error ? r.error.message : 'no probe output'}`); return; }
   assert.deepStrictEqual(parse(r.stdout), NATIVE_2_1_330);
 });

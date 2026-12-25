@@ -98,11 +98,20 @@ function nativeVersion(bin) {
   return v;
 }
 
+// `--preload <path>` as BUN_OPTIONS must spell it. Bun splits that variable itself (src/bun_core/util.rs append_options_env):
+// in a word, a backslash takes the next character literally, whitespace ends it, and quotes are taken off. So each of those
+// characters in the path gets a backslash. Unescaped, a Windows path lost every separator (nine tests, CI 51849239267). Not
+// quotes around the path: `--preload "a b"` is read as one argument, quotes and all; and not `--preload=<path>`, which
+// cannot hold a space.
+function preloadOption(file) {
+  return `--preload ${file.replace(/[\\\s'"]/g, '\\$&')}`;
+}
+
 // The stripped environment a preload runs under. DISABLE_AUTOUPDATER even though the wrapper exits before Claude's own
 // code starts: no native a test drives may update its own install (test/updater-off.cjs, CI 45354661143), and a
 // preload that did not run would leave Claude to start.
 function preloadEnv({ home, prog, outf, inf, tz }) {
-  const env = { PATH: '/usr/bin:/bin', HOME: home, OUTF: outf, INF: inf, BUN_OPTIONS: `--preload ${prog}`, DISABLE_AUTOUPDATER: '1' };
+  const env = { PATH: '/usr/bin:/bin', HOME: home, OUTF: outf, INF: inf, BUN_OPTIONS: preloadOption(prog), DISABLE_AUTOUPDATER: '1' };
   if (process.platform === 'win32') { env.USERPROFILE = home; env.SystemRoot = process.env.SystemRoot; }
   // a program whose answer reads the local clock (Date's local getters) names its zone
   if (tz) env.TZ = tz;
@@ -149,4 +158,4 @@ function runInNative(bin, programSource, opts = {}) {
   }
 }
 
-module.exports = { resolveNativeClaude, resolveNativeOracle, nativeVersion, runInNative, preloadEnv, NativeOracleRefusal };
+module.exports = { resolveNativeClaude, resolveNativeOracle, nativeVersion, runInNative, preloadEnv, preloadOption, NativeOracleRefusal };

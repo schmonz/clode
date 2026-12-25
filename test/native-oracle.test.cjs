@@ -6,7 +6,7 @@
 // wrong answer from a right one when native is present.
 const test = require('node:test');
 const assert = require('node:assert');
-const { resolveNativeClaude, resolveNativeOracle, nativeVersion, runInNative } =
+const { resolveNativeClaude, resolveNativeOracle, nativeVersion, runInNative, preloadOption } =
   require('../scripts/lib/native-oracle.cjs');
 
 test('refuses a binary that does not exist', () => {
@@ -78,6 +78,54 @@ test('nativeVersion leaves no temp HOME behind, and asks a binary once', () => {
   assert.deepStrictEqual(made.filter((d) => fs.existsSync(d)), [], 'the temp HOME is removed');
 });
 
+// THE PRELOAD PATH, AS BUN READS IT. Bun splits BUN_OPTIONS itself (src/bun_core/util.rs append_options_env, read at tag
+// bun-v1.4.3): a word that is not an option loses a backslash from each `\x`, ends at whitespace, and has its quotes taken
+// off. A Windows path given bare lost every separator: `preload not found "D:a_tempclode-run-..."`, nine tests, CI 51849239267,
+// the first run where the pinned native resolved on Windows. And `--preload "a b.js"` is ONE argument, quotes included.
+// wordsOf is that reading, for the two shapes preloadOption can make.
+function wordsOf(env) {
+  const words = [];
+  let word = null;
+  for (let i = 0; i < env.length; i++) {
+    const c = env[i];
+    if (/\s/.test(c)) { if (word !== null) words.push(word); word = null; continue; }
+    if (c === '\\') { word = (word || '') + (env[++i] || ''); continue; }
+    assert.ok(!/['"]/.test(c), `an unescaped quote in ${env}`);
+    word = (word || '') + c;
+  }
+  if (word !== null) words.push(word);
+  return words;
+}
+const PRELOAD_PATHS = [
+  'D:\\a\\_temp\\clode-run-5780-Xf3E6D\\native-oracle-OfmcVu\\prog.js',
+  'C:\\Users\\Some One\\AppData\\Local\\Temp\\prog.js',
+  '\\\\server\\share\\prog.js',
+  '/tmp/native-oracle-x/prog.js',
+  '/tmp/it\'s "quoted"\\ and spaced/prog.js',
+];
+test('the --preload option carries every path to Bun whole: backslashes, spaces, quotes', () => {
+  assert.strictEqual(preloadOption(PRELOAD_PATHS[0]),
+    '--preload D:\\\\a\\\\_temp\\\\clode-run-5780-Xf3E6D\\\\native-oracle-OfmcVu\\\\prog.js');
+  assert.strictEqual(preloadOption(PRELOAD_PATHS[3]), '--preload /tmp/native-oracle-x/prog.js', 'a plain path is unchanged');
+  for (const p of PRELOAD_PATHS) assert.deepStrictEqual(wordsOf(preloadOption(p)), ['--preload', p]);
+  assert.deepStrictEqual(wordsOf(`--preload ${PRELOAD_PATHS[0]}`),
+    ['--preload', 'D:a_tempclode-run-5780-Xf3E6Dnative-oracle-OfmcVuprog.js'], 'CONTROL: the bare path is read as CI reported it');
+});
+
+// One spelling: test/bun-shim-vm-context-global.test.cjs built its own, and on Windows that read as a provider that "does
+// not run here", a skip.
+test('nothing under test/ or scripts/ spells a --preload option by hand', () => {
+  const path = require('node:path'), fs = require('node:fs');
+  const { discoverFilesByExt, stripLineComments } = require('./source-scan.cjs');
+  const repo = path.join(__dirname, '..');
+  const own = [__filename, path.join(repo, 'scripts', 'lib', 'native-oracle.cjs')];
+  const files = ['test', 'scripts'].flatMap((d) => discoverFilesByExt(path.join(repo, d), ['.cjs', '.mjs', '.js']))
+    .map((f) => path.resolve(repo, f));
+  assert.ok(files.length > 500 && own.every((f) => files.includes(f)), `the scan read ${files.length} files`);
+  const byHand = files.filter((f) => !own.includes(f) && /--preload[ =]?(?:\$\{|['"`]\s*\+)/.test(stripLineComments(fs.readFileSync(f, 'utf8'))));
+  assert.deepStrictEqual(byHand, [], 'use scripts/lib/native-oracle.cjs preloadOption');
+});
+
 const NATIVE = resolveNativeOracle();
 // No native: the reason in NATIVE_ABSENT_SKIP's shape (test/provider-resolve.cjs), so gates-ran-in-ci reports a job that
 // had one. Spelled here, not asked of provider-resolve.cjs, whose spawns would take this file out of forced-win32's pass.
@@ -87,6 +135,22 @@ const skipNoNative = NATIVE ? false : 'no native claude: the pinned provider doe
 test('runs a program inside native Bun and returns its value', { skip: skipNoNative }, () => {
   const v = runInNative(NATIVE, 'return { bun: typeof Bun.version, sum: input.a + input.b };', { input: { a: 2, b: 3 } });
   assert.deepStrictEqual(v, { bun: 'string', sum: 5 });
+});
+
+// The reading above, asked of Bun itself: off Windows a file name may hold a backslash, so the same escapes are proven there
+// on the same parser. (On Windows a name can hold neither a backslash nor a double quote; its own temp dir has separators.)
+test('native Bun preloads from a directory whose name has spaces, a quote and a backslash', { skip: skipNoNative }, () => {
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), process.platform === 'win32' ? "it's a test-" : 'it\'s a "t\\est"-'));
+  const saved = {};
+  for (const k of ['TMPDIR', 'TEMP', 'TMP']) { saved[k] = process.env[k]; process.env[k] = dir; }
+  try {
+    assert.strictEqual(os.tmpdir(), dir);
+    assert.strictEqual(runInNative(NATIVE, 'return input + 1;', { input: 41 }), 42);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('refuses when the program itself throws', { skip: skipNoNative }, () => {
