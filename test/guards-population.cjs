@@ -563,6 +563,15 @@ const GUARD_EXCLUSIONS = [
       + 'carve holds a violation; the carve\'s registry is guarded by test/build-gates/tool-coverage-gates.test.cjs, '
       + 'and RECIPE.md\'s rows by test/fidelity/audit.test.cjs.',
   },
+  {
+    file: 'providers.test.cjs',
+    because: 'behaviour tests of the fidelity matrix\'s PROVIDERS (test/tool-driver.cjs noteToolCells, and the tests that '
+      + 'report cells through it): the pairing is driven over synthetic sides the test builds, and the one real driver '
+      + 'it runs (test/fidelity/webfetch.test.cjs, a child process) writes its records into a mkdtemp dir this test made. '
+      + 'READS_ARTIFACT fires on REPO (the child\'s cwd) and on reading those records back; PATTERN_MATCHES on checking the '
+      + 'detail and refusal messages noteToolCells itself produced and the child\'s own TAP lines. It searches the repo '
+      + 'for no class of finding.',
+  },
 ];
 
 function isRecordedExclusion(file) {

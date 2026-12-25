@@ -44,15 +44,16 @@ function hostPlatform({ os = nodeOs, process: proc = process, fs: fsx = fs } = {
   return `${platform}-${arch}`;
 }
 
-// The first stack frame outside this file, as a repo-relative POSIX path.
-function callerFile() {
+// The first stack frame outside this file (and outside `skip`, absolute paths of other helpers a test reports through,
+// test/tool-driver.cjs's tool cells), as a repo-relative POSIX path.
+function callerFile(skip = []) {
   const frames = new Error().stack.split('\n').slice(1);
   for (const f of frames) {
     const m = /(?:\(|\s)((?:file:\/\/)?(?:[A-Za-z]:[\\/]|\/)[^()]*?\.[cm]?js):\d+:\d+\)?$/.exec(f);
     if (!m) continue;
     let p = m[1];
     if (p.startsWith('file://')) p = require('node:url').fileURLToPath(p);
-    if (path.resolve(p) === __filename) continue;
+    if (path.resolve(p) === __filename || skip.includes(path.resolve(p))) continue;
     return path.relative(REPO, path.resolve(p)).split(path.sep).join('/');
   }
   throw new Error('reportCell: cannot find the calling file; pass driverFiles');
@@ -107,4 +108,4 @@ function readResults(dir) {
   return out;
 }
 
-module.exports = { reportCell, hostPlatform, readResults };
+module.exports = { reportCell, hostPlatform, readResults, callerFile };

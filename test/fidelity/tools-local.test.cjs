@@ -27,7 +27,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { driveTool, MODE_TURNS, modeTurnFinding, SCALE } = require('../tool-driver.cjs');
+const { driveTool, MODE_TURNS, modeTurnFinding, SCALE, noteToolCells } = require('../tool-driver.cjs');
 const { builtQuaude } = require('../built-binary.cjs');
 const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 const { toolResult, toolResultText, toolFollowUpText, assertFailsOnMissingOutput, answeredLog, assertNotRegistered } = require('../../scripts/lib/tool-result.cjs');
@@ -115,16 +115,20 @@ function controls() {
   assertFailsOnMissingOutput(nbReplace, NB_REPLACE);
 }
 
-// Every finding on one side's turn: its exit, each call's verdict, and the tree it left.
+// Every finding on one side's turn: its exit, each call's verdict, and the tree it left. The calls' verdicts and the
+// turn's own findings are also the fidelity matrix's tool cells, once both sides ran (test/tool-driver.cjs noteToolCells).
 function findings(label, side) {
-  const out = [];
-  if (side.status !== 0) out.push(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
-  for (const [USE, same] of verdicts(side.raw)) {
+  const out = [], turn = [];
+  const own = (f) => { out.push(f); turn.push(f); };
+  if (side.status !== 0) own(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
+  const v = verdicts(side.raw);
+  for (const [USE, same] of v) {
     if (!same) out.push(`${label}: ${USE.id} ${USE.name}\n    native: ${JSON.stringify(want(USE))}\n    got:    ${JSON.stringify(toolResult(side.raw, USE.id))}`);
   }
   if (JSON.stringify(side.inspected) !== JSON.stringify(DISK)) {
-    out.push(`${label}: the tree left on disk differs from native's\n    native: ${JSON.stringify(DISK)}\n    got:    ${JSON.stringify(side.inspected)}`);
+    own(`${label}: the tree left on disk differs from native's\n    native: ${JSON.stringify(DISK)}\n    got:    ${JSON.stringify(side.inspected)}`);
   }
+  noteToolCells(label, side, v, turn);
   return out;
 }
 
@@ -275,12 +279,17 @@ function taskControls() {
   assertFailsOnMissingOutput(tKillNone, T_KILL_NONE);
 }
 
-function taskFindings(label, side) {
-  const out = [];
-  if (side.status !== 0) out.push(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
-  for (const [USE, same] of taskVerdicts(side.raw)) {
+// `after`: the turn's findings made after it (a process TaskStop left running), last.
+function taskFindings(label, side, after = []) {
+  const out = [], turn = [];
+  const own = (f) => { out.push(f); turn.push(f); };
+  if (side.status !== 0) own(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
+  const v = taskVerdicts(side.raw);
+  for (const [USE, same] of v) {
     if (!same) out.push(`${label}: ${USE.id} ${USE.name} sent ${JSON.stringify(side.sent[USE.id])}\n    got: ${JSON.stringify(toolResult(side.raw, USE.id))}`);
   }
+  for (const f of after) own(f);
+  noteToolCells(label, side, v, turn);
   return out;
 }
 
@@ -309,9 +318,8 @@ test('TaskCreate, TaskGet, TaskUpdate, TaskList and TaskStop in a built quaude: 
   taskControls();
   const r = await driveTool({ script: TASK_SCRIPT, quaude: q.path,
     nativeSkip: 'native is judged against the same recorded answers by the next test' });
-  const got = taskFindings('quaude', r.quaude);
   const survived = await sleepSurvivors('quaude');
-  if (survived) got.push(survived);
+  const got = taskFindings('quaude', r.quaude, survived ? [survived] : []);
   assert.deepStrictEqual(got, [], `${got.length} finding(s) against native's answers:\n${got.join('\n')}`);
 });
 
@@ -320,9 +328,8 @@ test('native answers the task script as TASK_NATIVE records', { skip: SKIP }, as
   if (!native) { t.skip(rgOracleSkip(process.env)); return; }
   taskControls();
   const r = await driveTool({ script: TASK_SCRIPT, native, quaudeSkip: 'quaude is judged by the test above' });
-  const got = taskFindings('native', r.native);
   const survived = await sleepSurvivors('native');
-  if (survived) got.push(survived);
+  const got = taskFindings('native', r.native, survived ? [survived] : []);
   if (got.length) t.diagnostic(`measured:\n${JSON.stringify(r.native.results, null, 1)}`);
   assert.deepStrictEqual(got, [], `native moved:\n${got.join('\n')}`);
 });
@@ -359,6 +366,7 @@ test('Bash with SHELL=zsh in a built quaude: the command runs under zsh, as nati
   zshControls();
   const r = await driveTool({ tool: Z_ECHO, quaude: q.path, env: { SHELL: zsh },
     nativeSkip: 'native is judged against the same recorded answer by the next test' });
+  noteToolCells('quaude', r.quaude, [[Z_ECHO, zEcho(r.quaude.raw)]], r.quaude.status === 0 ? [] : [`quaude exited ${r.quaude.status}`]);
   assert.strictEqual(r.quaude.status, 0, r.quaude.stderr.slice(0, 800));
   assert.ok(zEcho(r.quaude.raw), `quaude under zsh answered ${JSON.stringify(toolResult(r.quaude.raw, Z_ECHO.id))}, native's ${JSON.stringify(ZSH_DONE)}`);
 });
@@ -370,6 +378,7 @@ test('native answers the zsh Bash turn as ZSH_DONE records', { skip: SKIP }, asy
   if (!native) { t.skip(rgOracleSkip(process.env)); return; }
   zshControls();
   const r = await driveTool({ tool: Z_ECHO, native, env: { SHELL: zsh }, quaudeSkip: 'quaude is judged by the test above' });
+  noteToolCells('native', r.native, [[Z_ECHO, zEcho(r.native.raw)]], r.native.status === 0 ? [] : [`native exited ${r.native.status}`]);
   assert.strictEqual(r.native.status, 0, r.native.stderr.slice(0, 800));
   assert.ok(zEcho(r.native.raw), `native moved: ${JSON.stringify(toolResult(r.native.raw, Z_ECHO.id))}`);
 });
@@ -526,12 +535,15 @@ function sessionControls() {
 }
 
 function sessionFindings(label, side) {
-  const out = [];
-  if (side.status !== 0) out.push(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
-  for (const [USE, same] of sessionVerdicts(side.raw)) {
+  const out = [], turn = [];
+  const own = (f) => { out.push(f); turn.push(f); };
+  if (side.status !== 0) own(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
+  const v = sessionVerdicts(side.raw);
+  for (const [USE, same] of v) {
     if (!same) out.push(`${label}: ${USE.id} ${USE.name} sent ${JSON.stringify(side.sent[USE.id])}\n    got: ${JSON.stringify(toolResult(side.raw, USE.id))}`);
   }
-  try { assert.deepStrictEqual(side.inspected, REPO_NATIVE); } catch { out.push(`${label}: the repository left ${JSON.stringify(side.inspected)}, native's ${JSON.stringify(REPO_NATIVE)}`); }
+  try { assert.deepStrictEqual(side.inspected, REPO_NATIVE); } catch { own(`${label}: the repository left ${JSON.stringify(side.inspected)}, native's ${JSON.stringify(REPO_NATIVE)}`); }
+  noteToolCells(label, side, v, turn);
   return out;
 }
 
@@ -698,12 +710,16 @@ const WORKFLOW_LEFT = { scripts: [WF_SCRIPT], journal: ['{"type":"launched"}'],
 const workflowRan = (inspected) => { try { assert.deepStrictEqual(inspected, WORKFLOW_LEFT); return true; } catch { return false; } };
 
 function t5Findings(label, side) {
-  const out = [];
-  if (side.status !== 0) out.push(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
+  const out = [], turn = [];
+  const own = (f) => { out.push(f); turn.push(f); };
+  if (side.status !== 0) own(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
   for (const [USE, same] of t5Verdicts(side.raw, label)) {
     if (!same) out.push(`${label}: ${USE.id} ${USE.name} sent ${JSON.stringify(side.sent[USE.id])}\n    got: ${JSON.stringify(toolResult(side.raw, USE.id))}`);
   }
-  if (!workflowRan(side.inspected)) out.push(`${label}: the workflow left ${JSON.stringify(side.inspected)}, native's ${JSON.stringify(WORKFLOW_LEFT)}`);
+  if (!workflowRan(side.inspected)) own(`${label}: the workflow left ${JSON.stringify(side.inspected)}, native's ${JSON.stringify(WORKFLOW_LEFT)}`);
+  // the matrix's cells are judged against NATIVE's answer on both sides: quaude's ListAgents pin is the named
+  // divergence, so its cell is a diverge (red until the matrix names it), never a match
+  noteToolCells(label, side, t5Verdicts(side.raw, 'native'), turn);
   return out;
 }
 
@@ -942,16 +958,21 @@ function modeControls() {
   }
 }
 
-function modeFindings(label, side, mode) {
-  const out = [];
+// `after`: the turn's findings made after it (a process TaskStop left running), last.
+function modeFindings(label, side, mode, after = []) {
+  const out = [], turn = [];
+  const own = (f) => { out.push(f); turn.push(f); };
   const impure = modeTurnFinding(label, side, mode);
-  if (impure) out.push(impure);
-  if (side.status !== 0) out.push(`${label} ${mode}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
+  if (impure) own(impure);
+  if (side.status !== 0) own(`${label} ${mode}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
   for (const [USE, same] of modeVerdicts(side.raw, mode, label)) {
     if (!same) out.push(`${label} ${mode}: ${USE.id} ${USE.name} sent ${JSON.stringify(side.sent[USE.id])}\n    got: ${JSON.stringify(toolResult(side.raw, USE.id))}`);
   }
   const left = modeLeft(mode);
-  try { assert.deepStrictEqual(side.inspected, left); } catch { out.push(`${label} ${mode}: it left ${JSON.stringify(side.inspected)}\n    native's ${JSON.stringify(left)}`); }
+  try { assert.deepStrictEqual(side.inspected, left); } catch { own(`${label} ${mode}: it left ${JSON.stringify(side.inspected)}\n    native's ${JSON.stringify(left)}`); }
+  for (const f of after) own(f);
+  // the matrix's cells, against NATIVE's answer on both sides (ListAgents: t5Findings)
+  noteToolCells(label, side, modeVerdicts(side.raw, mode, 'native'), turn);
   return out;
 }
 
@@ -962,9 +983,8 @@ for (const mode of Object.keys(MODE_ARGS)) {
     modeControls();
     const r = await driveTool({ script: modeScript(mode), base: BASE, quaude: q.path, setup: layBoth, inspect: readBoth, autoModeSeverity: 10, ...MODE_ARGS[mode],
       nativeSkip: 'native is judged against the same recorded answers by its own test' });
-    const got = modeFindings('quaude', r.quaude, mode);
     const survived = await sleepSurvivors('quaude');
-    if (survived) got.push(survived);
+    const got = modeFindings('quaude', r.quaude, mode, survived ? [survived] : []);
     assert.deepStrictEqual(got, [], `${got.length} finding(s) against native's answers:\n${got.join('\n')}`);
   });
   test(`native answers every Phase A call in ${mode} as recorded`, { skip: SKIP }, async (t) => {
@@ -973,9 +993,8 @@ for (const mode of Object.keys(MODE_ARGS)) {
     modeControls();
     const r = await driveTool({ script: modeScript(mode), base: BASE, native, setup: layBoth, inspect: readBoth, autoModeSeverity: 10, ...MODE_ARGS[mode],
       quaudeSkip: 'quaude is judged by its own test' });
-    const got = modeFindings('native', r.native, mode);
     const survived = await sleepSurvivors('native');
-    if (survived) got.push(survived);
+    const got = modeFindings('native', r.native, mode, survived ? [survived] : []);
     assert.deepStrictEqual(got, [], `native moved:\n${got.join('\n')}`);
   });
 }

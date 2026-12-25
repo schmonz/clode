@@ -13,7 +13,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { driveTool, ptyHarnessMissing } = require('../tool-driver.cjs');
+const { driveTool, ptyHarnessMissing, noteToolCells } = require('../tool-driver.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 
 const IREAD = { name: 'Read', input: { file_path: '' }, id: 'toolu_dbglog_read_1' };
@@ -34,6 +34,11 @@ test('quaude\'s --debug log of an interactive session (boot, a turn, /tui, /quit
         // the prompt has taken /quit was lost (p82: still restarting; p86, 2026-12-08: the menu not yet settled)
         { label: 'quit', send: '/quit', until: '/exit (quit)' }, { label: 'quit-enter', send: '\r', exits: true }] });
     if (r.quaude.absent) { t.skip(r.quaude.absent); return; }
+    // the fidelity matrix's Read cell (interactive), when native ran this same session (test/tool-driver.cjs noteToolCells)
+    for (const label of ['quaude', 'native']) {
+      const side = r[label];
+      if (side.turn) noteToolCells(label, side, [[use, answered(side.raw)]], side.status === 0 ? [] : [`${label}: the session did not run to /quit`]);
+    }
     assert.strictEqual(r.quaude.status, 0, `the session did not run to /quit: ${r.quaude.stderr}\n${r.quaude.stdout.slice(-800)}`);
     assert.ok(answered(r.quaude.raw), `the turn's Read did not answer: ${JSON.stringify(toolResultText(r.quaude.raw, use.id))}`);
     // driveTool already rejected on a finding; this says which judgement it was, and that one happened

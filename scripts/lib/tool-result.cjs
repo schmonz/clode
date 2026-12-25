@@ -240,6 +240,10 @@ function missingOutputLogs(toolUse, context = []) {
 function assertFailsOnMissingOutput(check, command, modes, context) {
   failsOnMissingOutput(check, command, modes, context);
   const use = command;
+  for (const m of modes === undefined ? ['print'] : [].concat(modes)) {
+    if (!DECLARED.has(use.id)) DECLARED.set(use.id, new Set());
+    DECLARED.get(use.id).add(m);
+  }
   for (const absent of [`<tool_use_error>Error: No such tool available: ${use.name}</tool_use_error>`,
     `<tool_use_error>Error: No such tool available: ${use.name}. ${use.name} is disabled for this session, in subagents as well as here.</tool_use_error>`]) {
     if (check(answeredLog(use, absent, context || [], true)) !== false) {
@@ -249,6 +253,12 @@ function assertFailsOnMissingOutput(check, command, modes, context) {
     }
   }
 }
+// THE CELLS A CONTROL DECLARED, by call id, for this process: the modes every assertFailsOnMissingOutput over that id
+// named (as string literals at its call site, which is what tool-coverage-gates reads). test/tool-driver.cjs's
+// noteToolCells reports a fidelity-matrix cell only for a mode the call's controls declared, so every row a driver
+// reports is one the gate's static read of the same file names. Recorded only once the control has passed.
+const DECLARED = new Map();
+const declaredModes = (id) => new Set(DECLARED.get(id) || []);
 // The control for a check that judges a SWITCH's effect rather than a cell's answer (a --settings deny makes the tool
 // absent, so the check passes on "No such tool available"): the missing-output rows only. It claims no cell: the
 // coverage gate counts assertFailsOnMissingOutput and assertNotRegistered, never this.
@@ -322,4 +332,4 @@ function assertNotRegistered(check, command, modes, answers) {
 }
 
 module.exports = { toolResult, toolResultText, toolFollowUpText, rawBodyReads, assertFailsOnMissingOutput, answeredLog,
-  assertNotRegistered, assertFailsOnMissingOutputClaimingNoCell };
+  assertNotRegistered, assertFailsOnMissingOutputClaimingNoCell, declaredModes };

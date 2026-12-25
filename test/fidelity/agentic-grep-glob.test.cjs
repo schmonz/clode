@@ -37,7 +37,7 @@ const { providerBin, skipReason } = require('../provider-resolve.cjs');
 const { throwawayHome } = require('../throwaway-home.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE, cannedMessage } = require('../mock-anthropic-helper.cjs');
 const { toolResult, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
-const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE } = require('../tool-driver.cjs');
+const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE, noteToolCells } = require('../tool-driver.cjs');
 const { debugFileArgs, readLog, judgeDebugLog } = require('../debug-log-gate.cjs');
 
 // THE TREE: <B>/work is the working directory, <B>/outside is added with --add-dir. Every file gets its own mtime
@@ -318,11 +318,19 @@ async function judge(bin, mode, perm = null) {
       if (bin !== providerBin(process.env)) for (const f of judgeDebugLog({ label: mode, quaude: readLog(debugFile) }).findings) findings.push(`${mode}: debug log: ${f}`);
       judged = { mode: perm ? PATH_MODES[0] : mode, base: t.base };
       const measured = {};
-      for (const [USE, same] of verdicts(mock)) {
+      const v = verdicts(mock);
+      for (const [USE, same] of v) {
         const got = toolResult(mock, USE.id);
         measured[USE.id] = got && { text: got.text.split(t.base).join('<B>'), isError: got.isError };
         if (!same) findings.push(`${mode}: ${USE.id} ${JSON.stringify(USE.input)}\n    native: ${JSON.stringify(want(USE))}\n    got:    ${JSON.stringify(measured[USE.id])}`);
       }
+      // THE FIDELITY MATRIX'S CELLS (test/tool-driver.cjs noteToolCells): this turn, as driveTool would record it, paired
+      // with native's run of the same PATH and permission mode (the scenario). Native's half runs only with
+      // CLODE_E2E_NATIVE=1, so a plain run reports nothing: its reference never ran. The turn's own finding is its exit.
+      const label = bin === providerBin(process.env) ? 'native' : 'quaude';
+      noteToolCells(label, { raw: mock, turn: { bin, args: ['--add-dir', '../outside', ...(perm ? PERMISSION_TURNS[perm] : [])],
+        allowedTools: 'Grep,Glob,Bash', interactive: false, after: [], switches: {}, env: [], settings: [], shell: bash,
+        scenario: judged.mode } }, v, r.status === 0 ? [] : [`${mode}: the turn exited ${r.status}`]);
       return { findings, measured };
     } finally { await mock.close(); }
   } finally { fs.rmSync(t.base, { recursive: true, force: true }); }

@@ -31,7 +31,7 @@ const os = require('node:os');
 const path = require('node:path');
 const https = require('node:https');
 const { selfSignedCert } = require('../self-signed-cert.cjs');
-const { driveTool } = require('../tool-driver.cjs');
+const { driveTool, noteToolCells } = require('../tool-driver.cjs');
 const { builtQuaude } = require('../built-binary.cjs');
 const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
@@ -101,11 +101,12 @@ async function turn(side, which) {
 }
 
 function findings(label, { side, seen }) {
-  const out = [];
-  if (side.status !== 0) out.push(`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`);
-  if (!fetched(side.raw)) out.push(`${label}: WebFetch answered ${JSON.stringify(toolResultText(side.raw, USE.id))}, not ${JSON.stringify(REPLY)}`);
-  if (!seen.includes('GET /page')) out.push(`${label}: the target saw ${JSON.stringify(seen)}, not GET /page`);
-  return out;
+  const exited = side.status === 0 ? [] : [`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`];
+  const unseen = seen.includes('GET /page') ? [] : [`${label}: the target saw ${JSON.stringify(seen)}, not GET /page`];
+  // the fidelity matrix's WebFetch cell, once both halves ran (test/tool-driver.cjs noteToolCells)
+  noteToolCells(label, side, [[USE, fetched(side.raw)]], [...exited, ...unseen]);
+  const answered = fetched(side.raw) ? [] : [`${label}: WebFetch answered ${JSON.stringify(toolResultText(side.raw, USE.id))}, not ${JSON.stringify(REPLY)}`];
+  return [...exited, ...answered, ...unseen];
 }
 
 // The control, run by both tests (tools-local's shape): the check must FAIL when WebFetch's output is missing.

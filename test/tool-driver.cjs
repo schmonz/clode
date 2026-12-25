@@ -85,7 +85,8 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 //                    holds quaude's to native's (test/debug-log-gate.cjs) and REJECTS with the offending lines on a
 //                    finding; the judgement is out.debugLog.
 //   turn             what the turn ran: { bin, args, allowedTools, scripted, interactive, switches, env (its keys), settings
-//                    (files setup wrote that are settings) }; modeTurnFinding judges it against MODE_TURNS.
+//                    (files setup wrote that are settings), shell (opts.env.SHELL, or null) }; modeTurnFinding judges it
+//                    against MODE_TURNS, noteToolCells reads its modes from it.
 //   keychain         the `security` calls the side made, each its argv, answered by the stub (shadowKeychain).
 //   text/isError/result  the FIRST scripted call's tool_result (toolResult: { text, isError, content }, or null and
 //                    text '' when the target sent none). Never the tool_use's input.
@@ -342,7 +343,8 @@ async function runSide(side, bin, rules, opts, base) {
       debugLog: readLog(debugFile),
       turn: { bin, args: [...(opts.args || [])], allowedTools: allowed, scripted: names.join(','), interactive: !!opts.interactive,
         after: afterSteps(opts).map((st) => st.label),
-        switches: { ...(opts.switches || {}) }, env: Object.keys(opts.env || {}).sort(), settings },
+        switches: { ...(opts.switches || {}) }, env: Object.keys(opts.env || {}).sort(), settings,
+        shell: (opts.env && opts.env.SHELL) || null },
       inspected: opts.inspect ? opts.inspect(work, base) : undefined,
     };
   } finally { await mock.close(); }
@@ -530,6 +532,143 @@ function ptyHarnessMissing() {
   } catch (e) { return `no PTY harness here (node-pty): ${e.message.split('\n')[0]}`; }
 }
 
+// ==========================================================================
+// THE FIDELITY MATRIX'S TOOL CELLS (fidelity-matrix Task 7a)
+// ==========================================================================
+// WHERE THE VERDICT IS. driveTool does not judge (above). Each driver's own per-call check does, against native's answer
+// RECORDED as literals in the driver file (measured on native, darwin-arm64, at the pin of its day), and the driver's
+// native twin test holds native to those same literals wherever a native runs. So "quaude does what upstream does" is
+// shown for a call only when BOTH halves ran in this process, on the same scenario: quaude's check passed (its answer
+// is the recorded one) and native's check passed (the recorded one is still upstream's, here). noteToolCells is that
+// pairing. A driver's findings call it once per side, with the per-call verdicts against NATIVE's answer
+// ([[USE, same], ...]; a named divergence's quaude pin is not one) and the turn's own findings (its exit, what it left
+// on disk, a process that survived), and the cell is reported (test/fidelity/matrix/report-cell.cjs) when the second
+// half arrives, in either order.
+//   - REFERENCE 'upstream', and only that. The native that ran must be the PINNED provider (its --version is
+//     UPSTREAM_PIN), else this throws: a cell judged against another version is the instrument judging the wrong
+//     reference. A native half that FAILED its own check reports nothing for quaude: the recording is not upstream's
+//     answer here, and the native twin is already red saying so.
+//   - NO NATIVE HALF (native absent, skipped, or not run in this process) reports nothing: the reference never ran. A
+//     box where upstream cannot run (netbsd-arm64, Mavericks) needs the recorded:darwin-arm64 path, which this is not.
+//   - THE ROW, `tool:<tool>:<mode>`: <tool> is the call's name as the carve of the native that ran registers it (an
+//     alias reports as its tool: KillShell as TaskStop, Task as Agent); <mode> is what the turn RAN (turnModes), kept
+//     only where the call's own controls DECLARED it (scripts/lib/tool-result.cjs declaredModes: the string literals
+//     test/build-gates/tool-coverage-gates.test.cjs findDrivers reads at each assertFailsOnMissingOutput, so a static
+//     read of the driver file names every row it can report). The row must be one of that carve's tool rows
+//     (rows/tools.cjs toolRows, the matrix's own reader), else this throws.
+//   - VERDICT: match when quaude's check passed and its turn had no finding of its own; diverge otherwise, the detail
+//     naming quaude's answer and native's.
+// A no-op unless CLODE_MATRIX_OUT is set: pairing reads the native's carve (seconds), which a plain suite run never pays.
+
+// The modes a turn RAN, from SIDE.turn: interactive, --permission-mode <m>, unlisted (no --allowedTools), else print;
+// with shell:<name> beside it when SHELL was set. Two of the first three at once is no one mode's turn: none.
+function turnModes(turn) {
+  const a = (turn && turn.args) || [];
+  const base = [];
+  if (turn.interactive) base.push('interactive');
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] === '--permission-mode' && a[i + 1]) base.push(`permission:${a[i + 1]}`);
+    else if (/^--permission-mode=./.test(a[i])) base.push(`permission:${a[i].slice('--permission-mode='.length)}`);
+    else if (a[i] === '--dangerously-skip-permissions') base.push('permission:bypassPermissions');
+  }
+  if (turn.allowedTools === null) base.push('unlisted');
+  const modes = base.length === 0 ? ['print'] : base.length === 1 ? base : [];
+  if (modes.length && turn.shell) modes.push(`shell:${path.basename(String(turn.shell).replace(/\\/g, '/')).replace(/\.exe$/i, '')}`);
+  return modes;
+}
+
+// What a native's carve registers: { canon: name or alias -> tool name, rows: Set of tool rows }. Read once per binary.
+const catalogMemo = new Map();
+function carveCatalog(bin) {
+  if (!catalogMemo.has(bin)) {
+    const T = require('./fidelity/matrix/rows/tools.cjs');
+    const text = T.carveTextFor(bin);
+    const reg = T.extractRegistry(text);
+    const { rows, broken } = T.toolRows(text);
+    if (reg.findings.length || broken.length) {
+      throw new Error(`noteToolCells: the tool rows of ${bin} are BROKEN (${[...reg.findings, ...broken].join('; ').slice(0, 600)}), so no row can be named`);
+    }
+    const canon = new Map();
+    for (const [name, t] of reg.tools) { canon.set(name, name); for (const al of t.aliases) if (al) canon.set(al, name); }
+    catalogMemo.set(bin, { canon, rows: new Set(rows) });
+  }
+  return catalogMemo.get(bin);
+}
+// A native's version, from its --version ("2.1.337 (Claude Code)"), or its first line when it says something else.
+const versionMemo = new Map();
+function nativeVersion(bin) {
+  if (!versionMemo.has(bin)) {
+    const r = require('node:child_process').spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 60000 * SCALE,
+      env: updaterOff(baseEnv()) });
+    const out = String(r.stdout || '').trim();
+    const m = /^(\d+\.\d+\.\d+)\b/.exec(out);
+    versionMemo.set(bin, m ? m[1] : `unknown (${JSON.stringify(out.split('\n')[0] || String(r.stderr || '').trim().split('\n')[0])})`);
+  }
+  return versionMemo.get(bin);
+}
+
+// The pairing, its collaborators injectable (test/fidelity/matrix/providers.test.cjs drives it with synthetic sides).
+function makeToolCellLedger({
+  report = (rec) => require('./fidelity/matrix/report-cell.cjs').reportCell(rec),
+  catalogOf = carveCatalog, versionOf = nativeVersion,
+  pin = () => require('./provider-resolve.cjs').pinnedVersion(),
+  declaredOf = (id) => require('../scripts/lib/tool-result.cjs').declaredModes(id),
+  enabled = () => !!process.env.CLODE_MATRIX_OUT,
+} = {}) {
+  const pending = new Map();
+  const brief = (r) => (r ? { text: r.text, isError: r.isError } : null);
+  const clip = (x) => (x.length > 400 ? `${x.slice(0, 400)}...` : x);
+  function settle(e) {
+    const { quaude, native } = e;
+    const version = versionOf(native.bin);
+    const want = pin();
+    if (version !== want) {
+      throw new Error(`noteToolCells: the native that ran (${native.bin}) is ${version}, not the pinned ${want}: a cell judged `
+        + 'against it is not upstream\'s; point CLODE_PROVIDER_BIN at the pinned provider');
+    }
+    if (!native.same) return;
+    const cat = catalogOf(native.bin);
+    const tool = cat.canon.get(e.use.name);
+    if (!tool) throw new Error(`noteToolCells: ${e.use.name} (${e.use.id}) is not a tool the carve of ${native.bin} registers`);
+    const row = `tool:${tool}:${e.mode}`;
+    if (!cat.rows.has(row)) throw new Error(`noteToolCells: ${row} (${e.use.id}) is not one of the carve's tool rows`);
+    const detail = quaude.same ? undefined : clip(`${e.use.id}: quaude answered ${JSON.stringify(brief(quaude.result))}, native `
+      + `${JSON.stringify(brief(native.result))}${quaude.turnFindings.length ? `; the turn: ${quaude.turnFindings.join('; ')}` : ''}`);
+    report({ row, subject: 'quaude', verdict: quaude.same ? 'match' : 'diverge', reference: 'upstream',
+      referenceOutput: brief(native.result), driverFiles: [e.file], ...(detail === undefined ? {} : { detail }) });
+  }
+  function note(label, side, verdicts, turnFindings = []) {
+    if (!enabled()) return;
+    if (label !== 'quaude' && label !== 'native') throw new Error(`noteToolCells: a side is quaude's or native's, not ${JSON.stringify(label)}`);
+    if (!side || !side.turn || !side.raw) throw new Error('noteToolCells: give the SIDE driveTool returned (this one records no turn)');
+    if (!Array.isArray(verdicts) || !verdicts.every((v) => Array.isArray(v) && isToolUse(v[0]) && typeof v[1] === 'boolean')) {
+      throw new Error('noteToolCells: verdicts are [[USE, same], ...], each USE a tool_use and same a boolean');
+    }
+    const file = require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
+    const t = side.turn;
+    // the scenario: everything the turn ran but the binary, so a quaude turn pairs only with native's run of the same one
+    // (t.scenario: what else tells two turns of one driver apart, for a driver that runs its turns without driveTool)
+    const scenario = JSON.stringify([file, Object.keys(side.results || {}), t.args, t.allowedTools, t.interactive, t.after || [],
+      t.switches, t.env, t.settings, t.shell, t.scenario || null]);
+    const modes = turnModes(t);
+    for (const [USE, same] of verdicts) {
+      const declared = declaredOf(USE.id);
+      const result = require('../scripts/lib/tool-result.cjs').toolResult(side.raw, USE.id);
+      for (const mode of modes.filter((m) => declared.has(m))) {
+        const key = `${scenario}\0${USE.id}\0${mode}`;
+        const e = pending.get(key) || { file, use: USE, mode };
+        e[label] = { same: same && !turnFindings.length, result, bin: t.bin, turnFindings: [...turnFindings] };
+        pending.set(key, e);
+        if (e.quaude && e.native) { pending.delete(key); settle(e); }
+      }
+    }
+  }
+  return { note, pending };
+}
+const toolCells = makeToolCellLedger();
+// noteToolCells(label, side, verdicts, turnFindings): the drivers' one call (see above).
+const noteToolCells = (...a) => toolCells.note(...a);
+
 // A host path as one word in a Bash tool command. The tool's shell is a POSIX shell on every platform (Git Bash on
 // Windows), where an unquoted D:\a\_temp\x reads its backslashes as escapes and names another file: the updateguard
 // rows' markers were never written on windows-latest (ci 48081381926), so the "denied: no marker" half proved nothing
@@ -539,4 +678,4 @@ function shellPath(p) {
   return `'${String(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
 }
 
-module.exports = { shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };
+module.exports = { noteToolCells, makeToolCellLedger, turnModes, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };
