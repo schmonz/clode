@@ -153,8 +153,8 @@ test(`guard gate: ${guard.name}`, (t) => {
   // The fidelity matrix's node:* cells, from this same judgment and before it is asserted (a red API's cell is written).
   // BROKEN (below the floor) means the run went blind: no API's answer from it is a cell.
   if (r.verdict !== BROKEN) {
-    const { cells, silent } = apiCells(judged);
-    t.diagnostic(nodeApi.reportNodeApiCells(cells, { silent, driver: __filename, carveVersion: m.carveVersion }).note);
+    const { cells, silent, shapeOnly } = apiCells(judged);
+    t.diagnostic(nodeApi.reportNodeApiCells(cells, { silent, shapeOnly, driver: __filename, carveVersion: m.carveVersion }).note);
   }
   assert.strictEqual(r.verdict, OK, r.message);
 });

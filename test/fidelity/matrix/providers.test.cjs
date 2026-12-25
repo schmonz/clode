@@ -421,16 +421,17 @@ function nodeCells(cells, o = {}) {
 }
 
 test('node rows: an API whose every case equals node\'s matches, saying how many ran and what the plan left out', () => {
-  const r = shimRun({ 'fs.statSync(a)': [{ x: 1 }, { x: 1 }], 'fs.statSync(b)': [{ x: 2 }, { x: 2 }], 'process.pid (value)': [{ sign: '>0' }, { sign: '>0' }] },
+  const r = shimRun({ 'fs.statSync(a)': [{ x: 1 }, { x: 1 }], 'fs.statSync(b)': [{ x: 2 }, { x: 2 }], 'process.pid (value)': [{ sign: '>0' }, { sign: '>0' }],
+    'fs.statSync(c)': [{ typeof: 'object' }, { typeof: 'object' }] },
     { plan: { capped: [{ api: 'fs.statSync', planned: 2, left: 7 }], truncated: [{ api: 'fs.statSync', shapes: 3, from: 4, to: 2 }],
-      of: { 'process.pid (value)': { post: 'sign' } } } });
+      of: { 'process.pid (value)': { post: 'show' }, 'fs.statSync(c)': { post: 'typeof' } } } });
   assert.deepEqual([r.findings, verdicts(r)], [[], { 'fs.statSync': 'match', 'process.pid': 'match' }]);
-  assert.equal(r.cells['fs.statSync'].detail, "2 case(s) equal (the plan's cap left out 7 more; 3 call shape(s) cut to the driver's argument count)");
-  assert.equal(r.cells['process.pid'].detail, '1 case(s) equal (1 by type, sign or member names only)');
+  assert.equal(r.cells['fs.statSync'].detail, "3 case(s) equal (1 by type, sign or member names only; the plan's cap left out 7 more; 3 call shape(s) cut to the driver's argument count)");
+  assert.equal(r.cells['process.pid'].detail, '1 case(s) equal');
   const { records } = nodeCells(r.cells);
   assert.deepEqual(records.map((x) => [x.rows, x.reference, x.verdict, x.driverFiles]),
     [[['node:fs.statSync'], 'node', 'match', [NODE_API_PROVIDERS[0]]], [['node:process.pid'], 'node', 'match', [NODE_API_PROVIDERS[0]]]]);
-  assert.match(records[0].detail, /^node v26\.15\.0: 2 case\(s\) equal/);
+  assert.match(records[0].detail, /^node v26\.15\.0: 3 case\(s\) equal/);
 });
 
 test('node rows: a KNOWN divergence is a diverge naming its case and cause, though the differential passes', () => {
@@ -459,6 +460,37 @@ test('node rows: an unexpected finding never leaves a match: a new divergence, a
   if (process.platform !== 'win32') assert.deepEqual(verdicts(noFifo), { 'os.type': 'match' });
 });
 
+// PRESENCE IS NOT BEHAVIOR (controller ruling 2026-12-25), for the differential too: an equal type is not an equal answer.
+test('node rows: an API whose equal cases compare only its shape reports nothing; one real answer makes it a match', () => {
+  const same = (r) => [r, r];
+  const of = { 'os.freemem()': { post: 'sign' }, 'process.argv (value)': { post: 'typeof' }, 'path.win32 (value)': { post: 'keys' } };
+  const shape = shimRun({ 'os.freemem()': same({ typeof: 'number', sign: '>0' }), 'process.argv (value)': same({ typeof: 'object', ctor: 'Array' }),
+    'path.win32 (value)': same({ keys: { join: 'function' } }), 'util.x()': same({ function: true }), 'stream.y()': same({ ctor: 'Y', own: {} }) }, { plan: { of } });
+  assert.deepEqual([shape.findings, verdicts(shape)], [[], {}]);
+  assert.deepEqual(shape.shapeOnly, ['os.freemem', 'process.argv', 'path.win32', 'util.x', 'stream.y']);
+  assert.match(shape.silent['os.freemem'], /^shape only: its 1 equal case/);
+  const other = shimRun({ 'process.argv (value)': [{ typeof: 'object' }, { typeof: 'string' }] }, { plan: { of } });
+  assert.deepEqual([verdicts(other), other.shapeOnly], [{ 'process.argv': 'diverge' }, []], 'a shape that differs is a divergence');
+  // one equal case that reads an answer, an error or an effect is enough
+  const typed = { 'os.a(1)': same({ typeof: 'object' }), 'os.b(1)': same({ typeof: 'object' }) };
+  const mixed = shimRun({ ...typed, 'os.a(2)': same('D'), 'os.b(2)': same({ error: { code: 'ENOENT' } }) },
+    { plan: { of: Object.fromEntries(['os.a(1)', 'os.b(1)', 'os.b(2)'].map((id) => [id, { post: 'typeof' }])) } });
+  assert.deepEqual([verdicts(mixed), mixed.shapeOnly], [{ 'os.a': 'match', 'os.b': 'match' }, []]);
+});
+
+test('node rows: every post kind says whether it compares the answer or its shape; an unclassified one is a finding', () => {
+  const T = require('../../shim-differential/table.cjs');
+  const { makePlan } = require('../../shim-differential/plan.cjs');
+  const exec = fs.readFileSync(path.join(REPO, 'test', 'shim-differential', 'exec.cjs'), 'utf8');
+  const kinds = [...exec.matchAll(/kind === '(\w+)'/g)].map((m) => m[1]);
+  assert.ok(kinds.length > 10, 'exec.cjs post() is still read');
+  assert.deepEqual([...new Set(kinds)].filter((k) => !T.POST_KINDS[k]), []);
+  const table = { ...T, DRIVERS: { 'os.type': { args: [], post: 'novel' } }, UNCOVERED: {} };
+  const plan = makePlan({ inventory: { 'os.type': { sites: 1, shapes: [{ args: [], count: 1 }] } }, values: {}, table });
+  assert.deepEqual(plan.findings.length, 1);
+  assert.match(plan.findings[0], /^os\.type: described by post 'novel', which table\.cjs POST_KINDS does not classify/);
+});
+
 test('node rows: uncovered, cut, or never judged reports nothing, with why', () => {
   const uncovered = shimRun({ 'os.type()': ['D', 'D'] }, { plan: { uncovered: ['child_process.spawn'] } });
   assert.deepEqual(verdicts(uncovered), { 'os.type': 'match' });
@@ -468,6 +500,10 @@ test('node rows: uncovered, cut, or never judged reports nothing, with why', () 
   const cut = shimRun(answers, { ours: { done: false, timedOut: true } });
   assert.deepEqual(verdicts(cut), { 'os.type': 'match' });
   assert.match(cut.silent['fs.statSync'], /^cut: /);
+  assert.match(cut.findings.join('\n'), /^quaude's executor did not finish/m, 'and the differential fails');
+  const allCut = shimRun({ 'os.type()': ['D', undefined] }, { ours: { done: false, timedOut: true } });
+  assert.deepEqual(verdicts(allCut), {});
+  assert.match(allCut.findings.join('\n'), /^quaude's executor did not finish/m, 'a run cut whole reports nothing and fails');
   // node's run cut the same way
   const nodeCut = shimRun({ 'os.type()': ['D', 'D'], 'fs.statSync(a)': [undefined, 1, 1] }, { node1: { done: false, timedOut: true } });
   assert.deepEqual(verdicts(nodeCut), { 'os.type': 'match' });
@@ -480,7 +516,7 @@ test('node rows: uncovered, cut, or never judged reports nothing, with why', () 
   // equal only because nothing was compared: node moved on the only field, or gave the harness no answer
   const moved = shimRun({ 'os.type()': ['D', 'D', 'E'], 'fs.chmodSync(a)': [{ harness: 'EACCES' }, { harness: 'EACCES' }],
     'fs.stat(a)': [{ error: { code: 'DIFF_TIMEOUT' } }, { error: { code: 'DIFF_TIMEOUT' } }] });
-  assert.deepEqual([moved.findings, verdicts(moved)], [[], {}]);
+  assert.deepEqual([moved.findings, verdicts(moved), moved.shapeOnly], [[], {}, []]);
   assert.match(moved.silent['fs.stat'], /none of its 1 case\(s\) could be judged/);
 });
 
@@ -495,10 +531,10 @@ test('node rows: a member node-shim lacks is a diverge, and presence is never a 
 
 test('node rows: an API with no row reports nothing and is named; judged + not judged is the whole family', () => {
   const cells = { 'fs.statSync': { verdict: 'match', detail: 'd' }, 'fs.notARow': { verdict: 'match', detail: 'd' } };
-  const { records, reported, noRow, note } = nodeCells(cells);
+  const { records, reported, noRow, note } = nodeCells(cells, { shapeOnly: ['process.pid', 'fs.notARow'] });
   assert.deepEqual([records.length, reported, noRow], [1, ['node:fs.statSync'], ['fs.notARow']]);
   const n = goldenNodeRows().length;
-  assert.ok(note.includes(`1 judged here (0 diverge) + ${n - 1} not = ${n}. Judged with no matrix row: fs.notARow.`), note);
+  assert.ok(note.includes(`1 judged here (0 diverge) + 1 shape only + ${n - 2} not = ${n}. Shape only (equal, but no case compares the answer; no cell): process {pid}. Judged with no matrix row: fs.notARow.`), note);
   assert.throws(() => nodeCells(cells, { driver: path.join(REPO, 'test', 'node-shim-roundtrip-oracle.test.cjs') }), /not in NODE_API_PROVIDERS/);
   const other = nodeCells(cells, { carveVersion: '2.1.358', pin: () => PIN });
   assert.deepEqual([other.records, other.reported], [[], []], 'another version\'s carve judged other calls');

@@ -304,6 +304,16 @@ const UNCOVERED = {
   'zlib.createZstdDecompress': 'absent from the shim (test/shim-surface/golden.json layer 2)',
 };
 
+// What each kind of description (a driver's `post`, a value's VALUE_POST, plan.cjs's own) compares: 'value', the answer or
+// its effect, or 'shape', only what kind of thing the answer is (its type, its sign, its member names, its class). A
+// case judged by shape can show a divergence but never that the API behaves as node's (presence is not behavior), so an
+// API whose equal cases are all shape has no fidelity cell (judge.cjs). plan.cjs makes a kind missing here a finding.
+const POST_KINDS = {
+  typeof: 'shape', sign: 'shape', keys: 'shape', close: 'shape',
+  show: 'value', readsync: 'value', tmpname: 'value', gzip: 'value', deflate: 'value', deflateraw: 'value', fd: 'value',
+  filehandle: 'value', readstream: 'value', writestream: 'value', dir: 'value', sorted: 'value', timeless: 'value',
+};
+
 // Values (non-function exports) the carve reads, and how each is described when it is volatile or
 // runtime-specific by nature (the executable's path, the pid, the argv): by its type only.
 const VALUE_POST = {
@@ -381,4 +391,4 @@ const ABS_PATHS = {
   '/proc': 'volatile',
 };
 
-module.exports = { READ_PATHS, STAT_PATHS, SAMPLES, KEY_SAMPLES, DRIVERS, UNCOVERED, VALUE_POST, PROC_SELF, ABS_PATHS };
+module.exports = { READ_PATHS, STAT_PATHS, SAMPLES, KEY_SAMPLES, DRIVERS, UNCOVERED, VALUE_POST, POST_KINDS, PROC_SELF, ABS_PATHS };

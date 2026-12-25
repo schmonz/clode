@@ -160,6 +160,9 @@ function makePlan({ inventory, values, table = T, platform = process.platform })
   for (const api of Object.keys(values || {})) {
     push({ id: `${api} (value)`, api, style: 'value', args: [], post: table.VALUE_POST[api] });
   }
+  for (const c of cases) {
+    if (!T.POST_KINDS[c.post || 'show']) findings.push(`${c.api}: described by post '${c.post}', which table.cjs POST_KINDS does not classify: does it compare the answer ('value') or only its kind ('shape')?`);
+  }
   findings.push(...missingKeys);
   const uncovered = Object.keys(inventory).filter((api) => table.UNCOVERED[api]);
   return { cases, findings, uncovered, capped, truncated };

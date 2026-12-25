@@ -5,7 +5,7 @@
 //
 // ONE READING, because a cell must never read match while the gate fails for its API: each finding is filed as it is
 // made. An API's record is
-//   { cases, equal, byType, differ: [{ id, line, causes, unexpected }], stale: [text], blind: [why], cut: why|null,
+//   { cases, equal, shape, differ: [{ id, line, causes, unexpected }], stale: [text], blind: [why], cut: why|null,
 //     unjudged, capped, truncated }
 // and becomes a cell by these rules, in order:
 //   cut      its run was cut by the harness's timeout: no cell;
@@ -15,15 +15,14 @@
 //   stale    a listed divergence that no longer diverges fails the gate for this API, so the cell is red with it, and
 //            says why (the list, not the shim, is what needs the edit);
 //   nothing equal: every case was one node itself moved on: no cell;
+//   shape    every equal case compared only what kind of answer it was (compare.cjs isShapeLeaf): no cell, and named
+//            apart (`shapeOnly`), because a driver that reads the answer is what it needs;
 //   else     match.
 // A finding nobody can file under an API makes EVERY API blind (fail closed): the gate is red for a reason that may be
 // any of theirs.
 const { compareRuns } = require('./compare.cjs');
 const known = require('./known.cjs');
 const { misclassified } = require('./plan.cjs');
-
-// Judged by what KIND of answer it is, not by the answer (exec.cjs post()): the detail says how many.
-const BY_TYPE = new Set(['typeof', 'sign', 'keys']);
 
 // `fs.rmSync(<file>, ...)`, `fs.promises (value)`, `fs.statSync: the carve ...` -> the API each is about, or null.
 function apiOf(text) {
@@ -37,7 +36,7 @@ const oracleGaveNoAnswer = (x) => !x || !!(x.r && typeof x.r === 'object' && ('h
 function judge({ plan, runs, known: K = known, platform = process.platform }) {
   const findings = [];
   const apis = {};
-  const file = (api) => (apis[api] = apis[api] || { cases: 0, equal: 0, byType: 0, differ: [], stale: [], blind: [], cut: null, unjudged: 0, capped: 0, truncated: 0 });
+  const file = (api) => (apis[api] = apis[api] || { cases: 0, equal: 0, shape: 0, differ: [], stale: [], blind: [], cut: null, unjudged: 0, capped: 0, truncated: 0 });
   for (const c of plan.cases) file(c.api).cases++;
   for (const x of plan.capped || []) file(x.api).capped = x.left;
   for (const x of plan.truncated || []) file(x.api).truncated = x.shapes;
@@ -83,7 +82,7 @@ function judge({ plan, runs, known: K = known, platform = process.platform }) {
       // snapshot cannot open), so it is a case not judged, not a finding.
       a.unjudged++;
     } else if (!c.divergences[k.id]) {
-      if (c.held[k.id] > 0) { a.equal++; if (BY_TYPE.has(k.post)) a.byType++; } else a.unjudged++;
+      if (c.held[k.id] > 0) { a.equal++; if (!c.valued[k.id]) a.shape++; } else a.unjudged++;
     }
   }
 
@@ -143,22 +142,24 @@ function cellOf(a) {
         + `known-divergences.json drops them: ${list(a.stale, 4)}` };
   }
   if (!a.equal) return { why: `none of its ${a.cases} case(s) could be judged: node's own two runs disagreed on them, or gave the harness no answer` };
-  const limits = [a.byType && `${a.byType} by type, sign or member names only`, a.unjudged && `${a.unjudged} more not judgeable`,
+  if (a.shape === a.equal) return { shapeOnly: true, why: `shape only: its ${a.equal} equal case(s) compare a type, a sign or member names, never the answer` };
+  const limits = [a.shape && `${a.shape} by type, sign or member names only`, a.unjudged && `${a.unjudged} more not judgeable`,
     a.capped && `the plan's cap left out ${a.capped} more`, a.truncated && `${a.truncated} call shape(s) cut to the driver's argument count`].filter(Boolean);
   return { verdict: 'match', failed: false, detail: `${a.equal} case(s) equal${limits.length ? ` (${limits.join('; ')})` : ''}` };
 }
 
-// -> { cells: { api: { verdict, detail, failed } }, silent: { api: why } }: every API judged, uncovered or planned is in
-// exactly one of the two.
+// -> { cells: { api: { verdict, detail, failed } }, silent: { api: why }, shapeOnly: [api] (silent too) }: every API judged, uncovered or planned is in
+// exactly one of cells and silent.
 function apiCells({ apis, uncovered = [] }) {
   const cells = {};
   const silent = {};
+  const shapeOnly = [];
   for (const [api, a] of Object.entries(apis)) {
     const c = cellOf(a);
-    if (c.why) silent[api] = c.why; else cells[api] = c;
+    if (c.why) { silent[api] = c.why; if (c.shapeOnly) shapeOnly.push(api); } else cells[api] = c;
   }
   for (const api of uncovered) if (!cells[api]) silent[api] = 'UNCOVERED (test/shim-differential/table.cjs says why)';
-  return { cells, silent };
+  return { cells, silent, shapeOnly };
 }
 
 module.exports = { judge, apiCells, apiOf };
