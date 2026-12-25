@@ -295,7 +295,23 @@ function referencesIn(scope, moduleName, prop) {
   return { calls, reads, imports };
 }
 
+// The upstream version a staged bundle carries: the most frequent standalone VERSION:"x.y.z" literal (graph.json
+// escapes its quotes, cli.cjs does not). Null when none is found, so an unknown version never blocks the diff.
+function bundleVersionOf(text) {
+  const counts = new Map();
+  for (const m of text.matchAll(/(?<![A-Za-z0-9_$])VERSION:\\?"(\d+\.\d+\.\d+)\\?"/g)) counts.set(m[1], (counts.get(m[1]) || 0) + 1);
+  let best = null;
+  for (const [v, n] of counts) if (!best || n > counts.get(best)) best = v;
+  return best;
+}
+// The same, of a staged cli.cjs: read from the graph.json beside it when there is one.
+function versionOfCarve(cli) {
+  const graph = path.join(path.dirname(cli), 'graph.json');
+  return bundleVersionOf(fs.readFileSync(fs.existsSync(graph) ? graph : cli, 'utf8'));
+}
+
 module.exports = {
+  bundleVersionOf, versionOfCarve,
   aliasesFor, namedImportsFor, destructuredFor, referencesTo, buildIndex,
   loadBundle, loadModules, bindingsFor, specSet, buildScope, scopeBinds, referencesIn,
 };

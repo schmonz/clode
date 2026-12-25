@@ -66,7 +66,8 @@ function runOne(argv, { planFile, outFile, cwd, timeout, pipeFd, base, tag, exec
     const x = JSON.parse(l);
     if ('done' in x) done = true; else results[x.id] = x;
   }
-  return { code: r.status, signal: r.signal, stdout: r.stdout || '', stderr: r.stderr || '', error: r.error && r.error.message, results, done };
+  return { code: r.status, signal: r.signal, stdout: r.stdout || '', stderr: r.stderr || '', error: r.error && r.error.message,
+    timedOut: !!(r.error && r.error.code === 'ETIMEDOUT'), results, done };
 }
 
 // node: [execPath]; subject: the engine's argv prefix (helper.engineSpawn(['run', loader])).

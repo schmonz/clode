@@ -21,10 +21,25 @@
 // unknowable), as is a carve that binds no builtin at all. Members only, one level: `fs.promises` is a
 // row, `fs.promises.readFile` is not (bundle-refs resolves `<binding>.<prop>`, and upstream reaching
 // `fs/promises` directly is its own module's rows).
+//
+// THE ID IS BUILT IN ONE PLACE. nodeApiRowId(module, member) is what the generator writes and what every provider of the
+// family reports to; rowOfApi reads the spelling the shim tests use for an API (`fs/promises.stat`, `process.env`,
+// `node:sqlite.DatabaseSync`) into it, null for a member of a member. NODE_API_PROVIDERS declares, as data, the test
+// files that report these rows (they are too many to be string literals at a call site), so a static scan can map
+// `node:*` to them; node-api-cells.cjs refuses a file that is not here.
 const { builtinModules } = require('node:module');
 const refs = require('../../../shim-surface/bundle-refs.cjs');
 const collect = require('../../../shim-surface/collect.cjs');
 const { splitModules } = require('./tools.cjs');
+
+const NODE_API_PROVIDERS = ['test/node-shim-differential.test.cjs', 'test/shim-surface.test.cjs'];
+
+const nodeApiRowId = (module, member) => `node:${module.replace(/^node:/, '')}.${member}`;
+function rowOfApi(api) {
+  const dot = api.indexOf('.');
+  const member = api.slice(dot + 1);
+  return dot <= 0 || !member || member.includes('.') ? null : nodeApiRowId(api.slice(0, dot), member);
+}
 
 function nodeApiRows(carveText, { surfaceOf = collect.enumerateUnderNode } = {}) {
   const modules = [...splitModules(carveText)].map(([id, src]) => ({ id, src }));
@@ -43,11 +58,11 @@ function nodeApiRows(carveText, { surfaceOf = collect.enumerateUnderNode } = {})
     for (const prop of Object.keys(s.surface)) {
       if (prop.includes('.')) continue;
       const r = refs.referencesIn(scope, name, prop);
-      if (r.calls || r.reads || r.imports) rows.push(`node:${name.replace(/^node:/, '')}.${prop}`);
+      if (r.calls || r.reads || r.imports) rows.push(nodeApiRowId(name, prop));
     }
   }
   if (broken.length) return { rows: [], broken };
   return { rows: [...new Set(rows)].sort(), broken: [] };
 }
 
-module.exports = { nodeApiRows };
+module.exports = { nodeApiRows, nodeApiRowId, rowOfApi, NODE_API_PROVIDERS };

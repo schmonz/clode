@@ -388,3 +388,144 @@ test('slash-command-diff run with CLODE_MATRIX_OUT reports slash:/status and rec
   assert.deepEqual(recs[0].driverFiles, ['test/fidelity/slash-command-diff.test.cjs']);
   fs.rmSync(ran, { recursive: true, force: true });
 });
+
+// ==========================================================================
+// THE NODE API ROWS (Task 7c): node-shim-differential's judgment (test/shim-differential/judge.cjs) filed per API, and
+// shim-surface's missing members, reported through node-api-cells.cjs. Synthetic runs, the real judge.
+// ==========================================================================
+const { judge: judgeShim, apiCells } = require('../../shim-differential/judge.cjs');
+const { reportNodeApiCells, missingMemberCells, goldenNodeRows } = require('./node-api-cells.cjs');
+const { rowOfApi, nodeApiRowId, NODE_API_PROVIDERS } = require('./rows/node-api.cjs');
+const NODE_VERSION = 'v26.15.0';
+
+// known-divergences for these cases: one listed field, of fs.rmSync's second case
+const KNOWN_RM = { 'fs.rmSync(b)': { 'r.x': { cause: 'DIFF-RM' } } };
+const knownOf = (K) => ({ leafOf: require('../../shim-differential/known.cjs').leafOf, knownPair: (id, leaf) => (K[id] && K[id][leaf]) || null,
+  pairsOn: () => Object.entries(K).flatMap(([id, ls]) => Object.entries(ls).map(([leaf, k]) => ({ id, leaf, cause: k.cause }))) });
+// answers: { '<case id>': [node's r, quaude's r (undefined: it wrote none), node's second r (default: the first)] }
+function shimRun(answers, { K = {}, plan = {}, ours = {}, node1 = {}, node2 = {}, fifo = true } = {}) {
+  const cases = Object.keys(answers).map((id) => ({ id, api: id.replace(/[( ].*/, ''), args: [], ...(plan.of || {})[id] }));
+  const side = (pick, o) => ({ done: true, timedOut: false, code: 0, stderr: '', ...o,
+    results: Object.fromEntries(Object.entries(answers).map(([id, a]) => [id, pick(a)]).filter(([, r]) => r !== undefined).map(([id, r]) => [id, { id, r }])) });
+  const judged = judgeShim({ platform: 'darwin', known: knownOf(K),
+    plan: { cases, findings: plan.findings || [], uncovered: plan.uncovered || [], capped: plan.capped || [], truncated: plan.truncated || [] },
+    runs: { node1: side((a) => a[0], node1), ours: side((a) => a[1], ours), node2: side((a) => (a.length > 2 ? a[2] : a[0]), node2), fifo } });
+  return { ...apiCells(judged), findings: judged.findings };
+}
+const verdicts = (r) => Object.fromEntries(Object.entries(r.cells).map(([api, c]) => [api, c.verdict]));
+function nodeCells(cells, o = {}) {
+  const records = [];
+  const r = reportNodeApiCells(cells, { driver: path.join(REPO, NODE_API_PROVIDERS[0]), version: NODE_VERSION,
+    report: (spec, v) => records.push({ ...spec, ...v }), ...o });
+  return { ...r, records };
+}
+
+test('node rows: an API whose every case equals node\'s matches, saying how many ran and what the plan left out', () => {
+  const r = shimRun({ 'fs.statSync(a)': [{ x: 1 }, { x: 1 }], 'fs.statSync(b)': [{ x: 2 }, { x: 2 }], 'process.pid (value)': [{ sign: '>0' }, { sign: '>0' }] },
+    { plan: { capped: [{ api: 'fs.statSync', planned: 2, left: 7 }], truncated: [{ api: 'fs.statSync', shapes: 3, from: 4, to: 2 }],
+      of: { 'process.pid (value)': { post: 'sign' } } } });
+  assert.deepEqual([r.findings, verdicts(r)], [[], { 'fs.statSync': 'match', 'process.pid': 'match' }]);
+  assert.equal(r.cells['fs.statSync'].detail, "2 case(s) equal (the plan's cap left out 7 more; 3 call shape(s) cut to the driver's argument count)");
+  assert.equal(r.cells['process.pid'].detail, '1 case(s) equal (1 by type, sign or member names only)');
+  const { records } = nodeCells(r.cells);
+  assert.deepEqual(records.map((x) => [x.rows, x.reference, x.verdict, x.driverFiles]),
+    [[['node:fs.statSync'], 'node', 'match', [NODE_API_PROVIDERS[0]]], [['node:process.pid'], 'node', 'match', [NODE_API_PROVIDERS[0]]]]);
+  assert.match(records[0].detail, /^node v26\.15\.0: 2 case\(s\) equal/);
+});
+
+test('node rows: a KNOWN divergence is a diverge naming its case and cause, though the differential passes', () => {
+  const r = shimRun({ 'fs.rmSync(a)': [{ x: 1 }, { x: 1 }], 'fs.rmSync(b)': [{ x: 1 }, { x: 2 }] }, { K: KNOWN_RM });
+  assert.deepEqual([r.findings, verdicts(r)], [[], { 'fs.rmSync': 'diverge' }]);
+  assert.equal(r.cells['fs.rmSync'].failed, false);
+  assert.match(r.cells['fs.rmSync'].detail, /^1 of 2 judged case\(s\) differ from node \(known: DIFF-RM\): fs\.rmSync\(b\) r\.x: node 1, quaude 2/);
+});
+
+test('node rows: an unexpected finding never leaves a match: a new divergence, a stale known one, a hole in the plan', () => {
+  const fresh = shimRun({ 'fs.statSync(a)': [{ x: 1 }, { x: 2 }], 'os.type()': ['D', 'D'] });
+  assert.equal(fresh.findings.length, 1);
+  assert.deepEqual(verdicts(fresh), { 'fs.statSync': 'diverge', 'os.type': 'match' });
+  assert.equal(fresh.cells['fs.statSync'].failed, true, 'the test fails for it, so it can never read as a named divergence');
+  const stale = shimRun({ 'fs.rmSync(b)': [{ x: 1 }, { x: 1 }], 'os.type()': ['D', 'D'] }, { K: KNOWN_RM });
+  assert.match(stale.findings.join(), /DIFF-RM no longer diverge/);
+  assert.deepEqual(verdicts(stale), { 'fs.rmSync': 'diverge', 'os.type': 'match' });
+  assert.match(stale.cells['fs.rmSync'].detail, /no longer diverge.*fs\.rmSync\(b\) r\.x \(DIFF-RM\)/);
+  const hole = shimRun({ 'fs.statSync(a)': [{ x: 1 }, { x: 1 }], 'os.type()': ['D', 'D'] },
+    { plan: { findings: ['fs.statSync: option "x" is passed as an expression in the carve and has no sample'] } });
+  assert.deepEqual(verdicts(hole), { 'os.type': 'match' }, 'the instrument\'s fault is no verdict on quaude');
+  const nobodys = shimRun({ 'os.type()': ['D', 'D'] }, { plan: { findings: ['something new went wrong'] } });
+  assert.deepEqual(verdicts(nobodys), {}, 'a finding that names no API withholds every match');
+  const noFifo = shimRun({ 'fs.statSync(<fifo>)': [1, 1], 'os.type()': ['D', 'D'] }, { fifo: process.platform === 'win32',
+    plan: { of: { 'fs.statSync(<fifo>)': { args: [{ path: 'fifo' }] } } } });
+  if (process.platform !== 'win32') assert.deepEqual(verdicts(noFifo), { 'os.type': 'match' });
+});
+
+test('node rows: uncovered, cut, or never judged reports nothing, with why', () => {
+  const uncovered = shimRun({ 'os.type()': ['D', 'D'] }, { plan: { uncovered: ['child_process.spawn'] } });
+  assert.deepEqual(verdicts(uncovered), { 'os.type': 'match' });
+  assert.match(uncovered.silent['child_process.spawn'], /^UNCOVERED/);
+  // the harness's timeout cut quaude's run: what finished before it is judged, what it cut is not, not even as a diverge
+  const answers = { 'os.type()': ['D', 'D'], 'fs.statSync(a)': [1, 2], 'fs.statSync(b)': [1, undefined], 'fs.rmSync(a)': [1, undefined] };
+  const cut = shimRun(answers, { ours: { done: false, timedOut: true } });
+  assert.deepEqual(verdicts(cut), { 'os.type': 'match' });
+  assert.match(cut.silent['fs.statSync'], /^cut: /);
+  // node's run cut the same way
+  const nodeCut = shimRun({ 'os.type()': ['D', 'D'], 'fs.statSync(a)': [undefined, 1, 1] }, { node1: { done: false, timedOut: true } });
+  assert.deepEqual(verdicts(nodeCut), { 'os.type': 'match' });
+  // quaude DIED (no timeout): the case it died at is its answer; what came after never ran
+  const died = shimRun({ 'os.type()': ['D', 'D'], 'fs.statSync(a)': [1, undefined], 'fs.rmSync(a)': [1, undefined] }, { ours: { done: false, code: 139 } });
+  assert.deepEqual(verdicts(died), { 'os.type': 'match', 'fs.statSync': 'diverge' });
+  assert.match(died.cells['fs.statSync'].detail, /died at this case/);
+  const never = shimRun({ 'os.type()': ['D', undefined], 'fs.rmSync(a)': [1, undefined] }, { ours: { done: false, code: 1 } });
+  assert.deepEqual(verdicts(never), {}, 'an executor that never ran a case judged nothing');
+  // equal only because nothing was compared: node moved on the only field, or gave the harness no answer
+  const moved = shimRun({ 'os.type()': ['D', 'D', 'E'], 'fs.chmodSync(a)': [{ harness: 'EACCES' }, { harness: 'EACCES' }],
+    'fs.stat(a)': [{ error: { code: 'DIFF_TIMEOUT' } }, { error: { code: 'DIFF_TIMEOUT' } }] });
+  assert.deepEqual([moved.findings, verdicts(moved)], [[], {}]);
+  assert.match(moved.silent['fs.stat'], /none of its 1 case\(s\) could be judged/);
+});
+
+test('node rows: a member node-shim lacks is a diverge, and presence is never a match', () => {
+  const cells = missingMemberCells([{ api: 'fs/promises.glob', calls: 0, reads: 2 }, { api: 'fs.promises.glob', calls: 1, reads: 0 }]);
+  assert.deepEqual(Object.keys(cells), ['fs/promises.glob'], 'a member of a member is its own module\'s row');
+  const { records } = nodeCells(cells, { driver: path.join(REPO, 'test', 'shim-surface.test.cjs') });
+  assert.deepEqual(records.map((r) => [r.rows, r.verdict, r.driverFiles]), [[['node:fs/promises.glob'], 'diverge', ['test/shim-surface.test.cjs']]]);
+  assert.match(records[0].detail, /^node v26\.15\.0: missing from node-shim/);
+  assert.deepEqual(missingMemberCells([]), {}, 'no gap says nothing');
+});
+
+test('node rows: an API with no row reports nothing and is named; judged + not judged is the whole family', () => {
+  const cells = { 'fs.statSync': { verdict: 'match', detail: 'd' }, 'fs.notARow': { verdict: 'match', detail: 'd' } };
+  const { records, reported, noRow, note } = nodeCells(cells);
+  assert.deepEqual([records.length, reported, noRow], [1, ['node:fs.statSync'], ['fs.notARow']]);
+  const n = goldenNodeRows().length;
+  assert.ok(note.includes(`1 judged here (0 diverge) + ${n - 1} not = ${n}. Judged with no matrix row: fs.notARow.`), note);
+  assert.throws(() => nodeCells(cells, { driver: path.join(REPO, 'test', 'node-shim-roundtrip-oracle.test.cjs') }), /not in NODE_API_PROVIDERS/);
+  const other = nodeCells(cells, { carveVersion: '2.1.358', pin: () => PIN });
+  assert.deepEqual([other.records, other.reported], [[], []], 'another version\'s carve judged other calls');
+  assert.match(other.note, /2\.1\.358, not the pinned 2\.1\.337/);
+});
+
+test('node rows: every spelling reads into the one id, and NODE_API_PROVIDERS is who really reports', () => {
+  assert.equal(nodeApiRowId('node:fs', 'stat'), 'node:fs.stat');
+  assert.deepEqual(['fs/promises.stat', 'process.env', 'node:sqlite.DatabaseSync', 'fs.promises.glob', 'nodots'].map(rowOfApi),
+    ['node:fs/promises.stat', 'node:process.env', 'node:sqlite.DatabaseSync', null, null]);
+  assert.deepEqual(goldenNodeRows().filter((r) => rowOfApi(r.slice('node:'.length)) !== r), []);
+  const dir = path.join(REPO, 'test');
+  const reporters = fs.readdirSync(dir).filter((f) => f.endsWith('.test.cjs') && !f.startsWith('._'))
+    .filter((f) => fs.readFileSync(path.join(dir, f), 'utf8').includes('reportNodeApiCells(')).map((f) => `test/${f}`);
+  assert.deepEqual(reporters, NODE_API_PROVIDERS);
+});
+
+test('node rows: the default reporter writes the record; a failure cannot be a match', () => {
+  const { reportVerdict } = require('./differential.cjs');
+  const dir = tmp();
+  const prev = process.env.CLODE_MATRIX_OUT;
+  process.env.CLODE_MATRIX_OUT = dir;
+  try {
+    reportNodeApiCells({ 'os.type': { verdict: 'match', detail: '1 case(s) equal' } }, { driver: path.join(REPO, NODE_API_PROVIDERS[0]) });
+    assert.throws(() => reportVerdict({ rows: ['node:os.type'], reference: 'node' }, { verdict: 'match', failed: true }), /cannot match while its test fails/);
+  } finally { if (prev === undefined) delete process.env.CLODE_MATRIX_OUT; else process.env.CLODE_MATRIX_OUT = prev; }
+  assert.deepEqual(readResults(dir).map((r) => [r.row, r.subject, r.platform, r.verdict, r.reference, r.detail, r.driverFiles]),
+    [['node:os.type', 'quaude', hostPlatform(), 'match', 'node', `node ${process.version}: 1 case(s) equal`, [NODE_API_PROVIDERS[0]]]]);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

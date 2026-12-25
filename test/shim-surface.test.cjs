@@ -40,7 +40,9 @@ const models = require('./oracle-models.cjs');
 const helper = require('./node-shim-helper.cjs');
 const refs = require('./shim-surface/bundle-refs.cjs');
 const collect = require('./shim-surface/collect.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { bundleVersionOf } = refs;
+const { defineGuard, guardTests, BROKEN } = require('./guard.cjs');
+const nodeApi = require('./fidelity/matrix/node-api-cells.cjs');
 
 const GOLDEN_PATH = path.join(__dirname, 'shim-surface', 'golden.json');
 
@@ -114,7 +116,19 @@ function measureUncached(cli) {
   const bunBuiltins = bunShim.__bunBuiltins || [];
   const l1 = collect.layer1Gaps({ text, index, bunProps, bunBuiltins });
 
-  return { l1, l2, moduleCount: names.length };
+  return { l1, l2, moduleCount: names.length, walled: walledGaps(modules, names) };
+}
+
+// The builtins the bundle binds that node-shim has no module for at all (http2, inspector, worker_threads at 2.1.337):
+// the loader hands out a wall whose every member throws. The golden map is of the shim's own modules, so it cannot name
+// these; the fidelity matrix has rows for them, so its cells are measured here, the same way (never in the golden).
+function walledGaps(modules, shimNames) {
+  const others = require('node:module').builtinModules.filter((n) => !shimNames.includes(n.replace(/^node:/, '')));
+  const scope = refs.buildScope(modules, others);
+  const bound = others.filter((n) => refs.scopeBinds(scope, n));
+  if (!bound.length) return { gaps: [], unenumerable: [] };
+  return collect.layer2Gaps({ nodeSurface: collect.enumerateUnderNode(bound),
+    shimSurface: collect.enumerateUnderTjs(bound, null, helper.engineSpawn), scope });
 }
 
 // The four golden lists, as measured.
@@ -147,15 +161,6 @@ function actualOf(m) {
 // 32 shim modules, `intl` the one allowed unenumerable, so 31; fewer means modules vanished from
 // the measurement and the map's silence means nothing.
 const SHIM_SURFACE_FLOOR = 31;
-// The upstream version a staged bundle carries: the most frequent standalone VERSION:"x.y.z" literal (graph.json
-// escapes its quotes, cli.cjs does not). Null when none is found, so an unknown version never blocks the diff.
-function bundleVersionOf(text) {
-  const counts = new Map();
-  for (const m of text.matchAll(/(?<![A-Za-z0-9_$])VERSION:\\?"(\d+\.\d+\.\d+)\\?"/g)) counts.set(m[1], (counts.get(m[1]) || 0) + 1);
-  let best = null;
-  for (const [v, n] of counts) if (!best || n > counts.get(best)) best = v;
-  return best;
-}
 
 // THE GOLDEN IS MEASURED ON ONE PLATFORM, and two of its facts are another platform's to differ on (ci 47978115857, the
 // Windows suite row's first run):
@@ -240,7 +245,19 @@ const shimSurfaceGuard = defineGuard({
     return { actual, golden, unenumerable: [{ module: 'fs', error: 'control: failed to load' }], moduleCount: 32 };
   },
 });
-guardTests(shimSurfaceGuard);
+
+// The fidelity matrix's node:* cells this measurement can judge (Task 7c): a member node has, upstream references and
+// node-shim lacks is a diverge, from the live enumeration, never from the golden (which records gaps that are KNOWN,
+// not gaps that are fine). Nothing here is ever a match: presence is not behavior. A run below the floor judged nothing.
+function reportMissingMembers(r, t) {
+  if (r.verdict === BROKEN) return;
+  const { cli } = inputs();
+  const m = measure(cli);
+  const { note } = nodeApi.reportNodeApiCells(nodeApi.missingMemberCells([...m.l2.gaps, ...m.walled.gaps]),
+    { driver: __filename, nameUnjudged: false, carveVersion: refs.versionOfCarve(cli) });
+  t.diagnostic(note);
+}
+guardTests(shimSurfaceGuard, undefined, { onGate: reportMissingMembers });
 
 test('shim surface: the control names both kinds of finding', () => {
   const r = scanShimSurface(shimSurfaceGuard.control());

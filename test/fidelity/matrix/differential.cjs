@@ -22,8 +22,11 @@
 //   guardCells(spec) -> onGate(result)  for a guard (test/guard.cjs): handed to guardTests, it sees the live gate's
 //       verdict. SKIP never reaches it; BROKEN (the guard was blind) and any finding `referenceFinding` matches report
 //       NOTHING; otherwise VIOLATION is diverge (the findings) and OK is match.
+//   reportVerdict(spec, { verdict, detail, failed })  for a test that has already judged many rows at once
+//       (node-api-cells.cjs, the node:* family).
 //
-// ROWS are string literals at the call site (controller ruling: a static scan maps tests to rows), and each must be a
+// ROWS are string literals at the call site (controller ruling: a static scan maps tests to rows; the node:* family's
+// are data, and rows/node-api.cjs's NODE_API_PROVIDERS maps them instead), and each must be a
 // row of rows-golden.json, or this throws: a typo would otherwise report a cell no row reads. REFERENCE 'upstream' must
 // be the pinned version (UPSTREAM_PIN) when a version is given, as test/tool-driver.cjs's noteToolCells requires,
 // checked only when CLODE_MATRIX_OUT is set (a plain run records nothing and is not refused for an instrument it does
@@ -143,4 +146,14 @@ function guardCells(spec) {
   };
 }
 
-module.exports = { judgeCells, guardCells, HUNG, UNNAMEABLE };
+// For a provider whose test has already judged many rows at once (node-api-cells.cjs): the verdict as decided, through
+// the same checks and the same rule that a failure is never named. `failed`: the test fails for this row.
+function reportVerdict(spec, { verdict, detail, failed = false }) {
+  const s = defaults(spec);
+  validRows(s.rows, s.known);
+  if (!s.enabled()) return;
+  if (failed && verdict === 'match') throw new Error(`differential: ${s.rows.join(', ')} cannot match while its test fails`);
+  emit(s, verdict, detail, s.referenceOutput, failed);
+}
+
+module.exports = { judgeCells, guardCells, reportVerdict, HUNG, UNNAMEABLE };

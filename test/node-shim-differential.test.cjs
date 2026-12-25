@@ -22,6 +22,8 @@
 //   4. The verdict: every judged field must be node's, except where a divergence is KNOWN (known.cjs),
 //      and each known one names its BACKLOG.md entry. A known divergence that stops diverging is a
 //      finding too (drop it from known.cjs and BACKLOG.md), so the list can only shrink honestly.
+//   5. The cells: each API's cases together are its fidelity-matrix cell (judge.cjs apiCells), where a
+//      known divergence is still a diverge: known-divergences.json says what is known, not what is meant.
 //   Coverage is part of the verdict: an inventoried API the table neither drives nor names in
 //   UNCOVERED (with why) is a finding, so a new call upstream makes is judged the day the carve has it.
 //
@@ -40,7 +42,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, checkControl, checkGate, OK, SKIP } = require('./guard.cjs');
+const { defineGuard, checkControl, checkGate, OK, BROKEN, SKIP } = require('./guard.cjs');
 const helper = require('./node-shim-helper.cjs');
 const models = require('./oracle-models.cjs');
 const refs = require('./shim-surface/bundle-refs.cjs');
@@ -49,7 +51,9 @@ const callSites = require('./shim-surface/call-sites.cjs');
 const { makePlan } = require('./shim-differential/plan.cjs');
 const { runDifferential } = require('./shim-differential/run.cjs');
 const { compareRuns } = require('./shim-differential/compare.cjs');
+const { judge, apiCells } = require('./shim-differential/judge.cjs');
 const known = require('./shim-differential/known.cjs');
+const nodeApi = require('./fidelity/matrix/node-api-cells.cjs');
 
 const REPO = path.resolve(__dirname, '..');
 // The modules the brief names, plus zlib (the bundle gzips its event batches with it).
@@ -75,41 +79,6 @@ function inventoryOf(cli) {
   return { inventory: callSites.inventory(modules, SHIM_MODULES, exp), values: callSites.valueReads(modules, SHIM_MODULES, exp) };
 }
 
-// PURE: plan findings + the three runs -> findings. `known` is known.cjs (its exact pairs).
-function judge({ plan, runs, known: K = known, platform = process.platform }) {
-  const findings = [...plan.findings];
-  for (const [tag, r] of Object.entries(runs)) {
-    if (tag === 'fifo') continue;
-    if (!r.done) {
-      findings.push(`${tag === 'ours' ? 'quaude' : `node (${tag})`}'s executor did not finish (exit ${r.code}${r.signal ? `, ${r.signal}` : ''}${r.error ? `, ${r.error}` : ''}): ${String(r.stderr).slice(0, 400)}`);
-    }
-  }
-  if (runs.fifo === false && process.platform !== 'win32') findings.push('no FIFO fixture (mkfifo failed): isFIFO is not judged');
-  const c = compareRuns({ cases: plan.cases, node1: runs.node1.results, ours: runs.ours.results, node2: runs.node2.results });
-  findings.push(...c.missing);
-  const seen = new Set();
-  let tolerated = 0;
-  for (const [id, lines] of Object.entries(c.divergences)) {
-    const unexplained = lines.filter((l) => {
-      const leaf = K.leafOf(l);
-      const k = leaf !== null && K.knownPair(id, leaf, platform);
-      if (k) { seen.add(`${id}\u0000${leaf}`); tolerated++; }
-      return !k;
-    });
-    if (unexplained.length) findings.push(`${id}\n      ${unexplained.slice(0, 8).join('\n      ')}${unexplained.length > 8 ? `\n      (+${unexplained.length - 8} more)` : ''}`);
-  }
-  // a listed pair that no longer diverges (and that node held still for) is a finding: fixed things
-  // leave known-divergences.json in the commit that fixes them
-  const stale = K.pairsOn(platform).filter((p) => !seen.has(`${p.id}\u0000${p.leaf}`) && !(c.unjudgeable[p.id] || []).includes(p.leaf));
-  const byCause = {};
-  for (const p of stale) (byCause[p.cause] = byCause[p.cause] || []).push(`${p.id} ${p.leaf}`);
-  for (const [cause, ps] of Object.entries(byCause)) {
-    findings.push(`${ps.length} field(s) listed under ${cause} no longer diverge: drop them from test/shim-differential/known-divergences.json (freeze.cjs), and the cause's BACKLOG.md line if none is left: ${ps.slice(0, 6).join('; ')}${ps.length > 6 ? ' ...' : ''}`);
-  }
-  findings.push(...require('./shim-differential/plan.cjs').misclassified(plan.cases, c.unjudgeable));
-  return { findings, examined: c.compared, unjudgeable: c.unjudgeable, divergent: Object.keys(c.divergences).length, tolerated };
-}
-
 let measured = null;
 function measure() {
   if (measured) return measured;
@@ -122,7 +91,8 @@ function measure() {
   const skip = models.providerSkipReason(staged, 'no staged provider bundle (CLODE_PROVIDER_BIN): no carve to take the inventory from');
   if (skip) return (measured = { skip });
   const graph = path.join(staged.cacheDir, 'cli.cjs');
-  const { inventory, values } = inventoryOf(fs.existsSync(graph) ? graph : staged.cli);
+  const cli = fs.existsSync(graph) ? graph : staged.cli;
+  const { inventory, values } = inventoryOf(cli);
   const plan = makePlan({ inventory, values });
   const [cmd, argv] = helper.engineSpawn(['run', helper.LOADER]);
   const runs = runDifferential({ cases: plan.cases, subject: [cmd, ...argv] });
@@ -132,7 +102,7 @@ function measure() {
     fs.writeFileSync(process.env.CLODE_SHIM_DIFF_DUMP, JSON.stringify({ platform: process.platform, divergences: c.divergences,
       apis: Object.fromEntries(plan.cases.map((k) => [k.id, k.api])) }, null, 1));
   }
-  return (measured = { plan, runs, inventory, subject: [cmd, ...argv] });
+  return (measured = { plan, runs, inventory, subject: [cmd, ...argv], carveVersion: refs.versionOfCarve(cli) });
 }
 
 // What a green run leaves unjudged, said on every run (t.diagnostic), not only when it fails.
@@ -177,8 +147,15 @@ test(`guard gate: ${guard.name}`, (t) => {
   if (r.verdict === SKIP) { t.skip(r.message); return; }
   t.diagnostic(r.message);
   const m = measure();
-  const unj = Object.entries(judge({ plan: m.plan, runs: m.runs }).unjudgeable);
+  const judged = judge({ plan: m.plan, runs: m.runs });
+  const unj = Object.entries(judged.unjudgeable);
   if (unj.length) t.diagnostic(`unjudgeable (node moved between its own runs): ${unj.map(([id, ks]) => `${id}: ${ks.join(',')}`).join('; ').slice(0, 2000)}`);
+  // The fidelity matrix's node:* cells, from this same judgment and before it is asserted (a red API's cell is written).
+  // BROKEN (below the floor) means the run went blind: no API's answer from it is a cell.
+  if (r.verdict !== BROKEN) {
+    const { cells, silent } = apiCells(judged);
+    t.diagnostic(nodeApi.reportNodeApiCells(cells, { silent, driver: __filename, carveVersion: m.carveVersion }).note);
+  }
   assert.strictEqual(r.verdict, OK, r.message);
 });
 
@@ -276,4 +253,4 @@ test('plan: the carve decides what is judged; the table only fills expressions',
   assert.ok(plan.findings.some((f) => f.startsWith('fs.someNewThing: the carve calls it')), plan.findings.join('\n'));
 });
 
-module.exports = { judge, inventoryOf, SHIM_MODULES };
+module.exports = { inventoryOf, SHIM_MODULES };
