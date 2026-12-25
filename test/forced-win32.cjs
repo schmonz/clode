@@ -197,7 +197,6 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/extract-cache-key.test.cjs',
   'test/graph-require-rewrite.test.cjs',
   'test/host-provision.test.cjs',
-  'test/native-oracle.test.cjs',
   'test/node-shim-buffer-lite.test.cjs',
   'test/paint-probe.test.cjs',
   'test/platform-tag.test.cjs',
@@ -208,7 +207,7 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/ucd.test.cjs',
   'test/undici.test.cjs',
 ]);
-const AUDIT_PENDING_CEILING = 31;   // lower it as names go; never raise it
+const AUDIT_PENDING_CEILING = 30;   // lower it as names go; never raise it
 const PRODUCTION_SPAWN_EXCLUDED = {
   ...Object.fromEntries(AUDIT_PENDING_BASELINE.map((k) => [k, AUDIT_PENDING])),
   // A file excluded since 2026-11-19 goes here with ITS OWN reason: what its tests reach that is real, and why.
