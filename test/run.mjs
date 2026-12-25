@@ -83,13 +83,13 @@ const overlapWatch = runTmpRuns.startOverlapWatch(OVERLAP_LOG, ROOT_PARENTS);
 // Offline gate: the runner is the single source of truth; an ambient CLODE_OFFLINE never leaks in.
 // After the mode, test files to run INSTEAD of the whole discovered suite (`node test/run.mjs test/x.test.cjs`): the
 // same per-run temp root, provider, engine and postflight gates, for one file. Anything else is a usage error.
-const USAGE = 'usage: node test/run.mjs [--online|--offline] [test/<file>.test.cjs ...]';
-const argv = process.argv.slice(2);
-const arg = /^--/.test(argv[0] || '') ? argv.shift() : '--offline';
-if (arg === '--online') delete process.env.CLODE_OFFLINE;
-else if (arg === '--offline') process.env.CLODE_OFFLINE = '1';
-else { console.error(USAGE); process.exit(2); }
-const ONLY = argv.map((f) => path.relative(ROOT, path.resolve(f)));
+// --test-concurrency=N caps how many files run at once, in both passes (test/run-args.cjs).
+const { USAGE, parseRunArgs } = require('./run-args.cjs');
+const ARGS = parseRunArgs(process.argv.slice(2));
+if (ARGS.error) { console.error(ARGS.error); process.exit(2); }
+if (ARGS.online) delete process.env.CLODE_OFFLINE;
+else process.env.CLODE_OFFLINE = '1';
+const ONLY = ARGS.files.map((f) => path.relative(ROOT, path.resolve(f)));
 for (const f of ONLY) {
   if (!f.endsWith('.test.cjs') || !fs.existsSync(f)) { console.error(`${USAGE}\nrun: ${f} is not a test file here`); process.exit(2); }
 }
@@ -740,6 +740,7 @@ const res = spawnSync(process.execPath, [
   '--require', WATCHDOG,
   '--require', FILE_TMPDIR,
   '--test',
+  ...ARGS.nodeArgs,
   '--test-reporter', process.stdout.isTTY ? 'spec' : 'tap',
   '--test-reporter-destination', 'stdout',
   '--test-reporter', 'tap',
@@ -814,6 +815,7 @@ if (tapText) {
       '--require', WATCHDOG,
       '--require', FILE_TMPDIR,
       '--test',
+      ...ARGS.nodeArgs,
       '--test-reporter', 'tap',
       '--test-reporter-destination', winTap,
       ...forcedFiles,
