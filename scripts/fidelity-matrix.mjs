@@ -3,10 +3,11 @@
 // per subject, per platform), the red cells with their sources, the stale cells, the undecided cells with why, and
 // the known gaps (behaviours not yet rows).
 //
-//   node scripts/fidelity-matrix.mjs [--results <dir>] [--json] [--bless] [--add-new-rows]
+//   node scripts/fidelity-matrix.mjs [--results <dir>] [--json] [--verbose] [--bless] [--add-new-rows]
 //
 //   --results <dir>  reportCell records to judge (default: $CLODE_MATRIX_RESULTS; none: every cell is unmeasured)
 //   --json           the report as JSON
+//   --verbose        list every stale cell (by default they are counted by family, subject and platform)
 //   --bless          add every fresh green cell to test/fidelity/matrix/baseline.json (it only grows)
 //   --add-new-rows   add newly generated rows to test/fidelity/matrix/rows-golden.json (a removal is never written
 //                    for you: it needs a reason in `retired`, by hand)
@@ -22,10 +23,15 @@ const require = createRequire(import.meta.url);
 const G = require('../test/fidelity/matrix/gate.cjs');
 
 function parseArgs(argv) {
-  const a = { results: process.env.CLODE_MATRIX_RESULTS || null, json: false, bless: false, addNewRows: false };
+  const a = { results: process.env.CLODE_MATRIX_RESULTS || null, json: false, bless: false, addNewRows: false, verbose: false };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
-    if (x === '--results') a.results = argv[++i];
+    if (x === '--results') {
+      const dir = argv[++i];
+      if (dir === undefined || dir.startsWith('--')) { process.stderr.write('fidelity-matrix: --results needs a directory\n'); process.exit(2); }
+      a.results = dir;
+    }
+    else if (x === '--verbose') a.verbose = true;
     else if (x === '--json') a.json = true;
     else if (x === '--bless') a.bless = true;
     else if (x === '--add-new-rows') a.addNewRows = true;
@@ -47,8 +53,10 @@ if (args.addNewRows) {
 }
 const report = G.buildReport(inputs);
 if (args.json) process.stdout.write(`${JSON.stringify({ ...report, greens: undefined }, null, 2)}\n`);
-else process.stdout.write(G.formatReport(report));
-if (args.bless) {
+else process.stdout.write(G.formatReport(report, { verbose: args.verbose }));
+if (args.bless && report.greens === null) {
+  process.stdout.write('fidelity-matrix: not blessing: the generation is BROKEN, so no cell can be judged green\n');
+} else if (args.bless) {
   const n = G.bless(report.greens);
   process.stdout.write(`fidelity-matrix: blessed ${n} fresh green cell(s) into baseline.json\n`);
 }

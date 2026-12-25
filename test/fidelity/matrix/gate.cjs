@@ -35,7 +35,8 @@ const { recipeRows } = require('./rows/recipe.cjs');
 const { buildNotTarget, upstreamCarveOf } = require('./applicability.cjs');
 const { providerKeyFor } = require('../../../libexec/provider-policy.cjs');
 const cpaths = require('../../../libexec/clode-paths.cjs');
-const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
+const { evidenceInputs, treeHash, requireClosure } = require('../../../scripts/lib/evidence-inputs.cjs');
+const { execFileSync } = require('node:child_process');
 const { upstreamPin } = require('../../../libexec/upstream-pin.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
@@ -116,14 +117,18 @@ function liveRows(bins, recipeText = fs.readFileSync(RECIPE, 'utf8')) {
 
 // Each record judged against ITS identity on this tree: the drivers hash is of the files the record names
 // (report-cell's driverFiles). A record naming none, or a driver file that is gone, cannot be fresh.
+// The tree's engine and quaude hashes are the same for every record: computed once (evidenceInputs with no drivers),
+// and only the drivers hash per set of files, exactly as evidenceInputs composes it.
 function identityOfRecord(repo = REPO) {
   const memo = new Map();
+  let tree;
   return (rec) => {
     const files = Array.isArray(rec.driverFiles) ? rec.driverFiles : [];
     const k = files.join('\0');
     if (!memo.has(k)) {
+      if (!tree) { const { engine, quaude } = evidenceInputs(repo, []); tree = { engine, quaude }; }
       let id;
-      try { id = files.length ? evidenceInputs(repo, files) : { drivers: 'the record names no driver files' }; }
+      try { id = files.length ? { ...tree, drivers: treeHash(repo, requireClosure(repo, files)) } : { drivers: 'the record names no driver files' }; }
       catch (e) { id = { drivers: `its driver files are unreadable: ${e.message}` }; }
       memo.set(k, id);
     }
@@ -137,7 +142,7 @@ function loadInputs({ env = process.env, resultsDir = env.CLODE_MATRIX_RESULTS |
   const { bins, missing, pin } = providerBins(env);
   if (missing.length) {
     return { skip: `the matrix's rows are the union over every first-ring carve (${firstRingCarves().join(', ')}) at ${pin}, `
-      + `and ${missing.length} is not on hand: ${missing.join('; ')}. Set CLODE_MATRIX_PROVIDER_HOME (and _MUSL) to the `
+      + `and ${missing.length} ${missing.length === 1 ? 'is' : 'are'} not on hand: ${missing.join('; ')}. Set CLODE_MATRIX_PROVIDER_HOME (and _MUSL) to the `
       + 'scratch HOMEs `clode fetch claude` filled under CLODE_FETCH_PLATFORM' };
   }
   const live = liveRows(bins);
@@ -191,8 +196,11 @@ function compileNamed(raw) {
     if (!e || typeof e !== 'object' || !reasoned(e.because)) { broken.push(`named.json entry ${key} has no \`because\``); continue; }
     if (e.pending === true) { pending.push({ key, because: e.because }); continue; }
     if (!reasoned(e.matches)) { broken.push(`named.json entry ${key} has no \`matches\` (a regexp over the diverging result's detail) and is not \`pending\``); continue; }
-    try { named.set(key, { because: e.because, matches: new RegExp(e.matches) }); }
-    catch (err) { broken.push(`named.json entry ${key}'s \`matches\` is not a regexp: ${err.message}`); }
+    let re;
+    try { re = new RegExp(e.matches); } catch (err) { broken.push(`named.json entry ${key}'s \`matches\` is not a regexp: ${err.message}`); continue; }
+    // A regexp that matches an empty detail names a divergence that says nothing: any divergence at all.
+    if (re.test('')) { broken.push(`named.json entry ${key}'s \`matches\` ${JSON.stringify(e.matches)} matches an empty detail, so it would name any divergence`); continue; }
+    named.set(key, { because: e.because, matches: re });
   }
   return { named, pending, broken };
 }
@@ -294,6 +302,8 @@ const pct = (num, den) => (den === 0 ? 0 : (num / den) * 100);
 // why, the known gaps, and the golden diff. Data; formatReport prints it.
 function buildReport(i) {
   const { cells, counts, percent } = judgeCells(i);
+  // A BROKEN generation's rows are partial (a failed carve leaves RECIPE's alone): any percent over them is a lie.
+  const partial = i.generated.broken.length > 0;
   const first = new Set(FIRST_RING);
   const zero = () => Object.fromEntries(STATES.map((s) => [s, 0]));
   const byFamily = {};
@@ -327,22 +337,43 @@ function buildReport(i) {
     bySubject[s] = { percent: pct(num, den), green: num, of: den };
   }
   const d = goldenDiff(i.golden, i.generated.rows);
+  // Records no matrix cell has (a rig that labelled Mavericks `darwin-x64`, a row since renamed): counted, never dropped.
+  const orphanCount = new Map();
+  for (const rec of i.results || []) {
+    const k = cellKey(rec);
+    if (!cells.has(k)) orphanCount.set(k, (orphanCount.get(k) || 0) + 1);
+  }
+  const stale = staleKeys(i, cells);
+  const groups = new Map();
+  for (const k of stale) {
+    const { row, subject, platform } = splitKey(k);
+    const g = `${familyOf(row)}|${subject}|${platform}`;
+    groups.set(g, (groups.get(g) || 0) + 1);
+  }
+  const named = compileNamed(i.named);
   return {
     pin: i.pin, carves: i.carves, rows: i.generated.rows.length, broken: i.generated.broken,
     results: i.results ? i.results.length : null, resultsDir: i.resultsDir,
-    counts, byFamily, percent, bySubject, bySubjectPlatform,
+    counts: partial ? null : counts,
+    byFamily: partial ? null : byFamily,
+    percent: partial ? null : percent,
+    bySubject: partial ? null : bySubject,
+    bySubjectPlatform: partial ? null : bySubjectPlatform,
     red: red.sort((a, b) => (a.cell < b.cell ? -1 : 1)),
-    stale: staleKeys(i, cells),
+    stale,
+    staleGroups: [...groups].sort().map(([group, n]) => ({ group, cells: n })),
+    orphans: [...orphanCount].sort().map(([cell, records]) => ({ cell, records })),
     undecided: undecidedReasons(i),
-    pending: compileNamed(i.named).pending,
+    pending: named.pending,
+    namedBroken: named.broken,
     knownGaps: KNOWN_GAPS,
     golden: { added: d.added, removed: d.removed, nodeNote: [...d.added, ...d.removed].some((r) => familyOf(r) === 'node') ? nodeNote(i) : null },
     providerLog: i.providerLog || [],
-    greens: [...cells].filter(([, c]) => c.state === 'green').map(([k]) => k).sort(),
+    greens: partial ? null : [...cells].filter(([, c]) => c.state === 'green').map(([k]) => k).sort(),
   };
 }
 
-function formatReport(r) {
+function formatReport(r, { verbose = false } = {}) {
   const L = [];
   const f1 = (n) => `${n.toFixed(1)}%`;
   L.push(`fidelity matrix at upstream ${r.pin}: ${r.rows} rows from the ${r.carves.join(', ')} carves + RECIPE.md`);
@@ -350,23 +381,36 @@ function formatReport(r) {
     : `results: ${r.results} record(s) from ${r.resultsDir}`);
   if (r.broken.length) L.push(`BROKEN generators (their rows are unknown, not absent):\n${r.broken.map((b) => `  ${b}`).join('\n')}`);
   L.push('');
-  L.push(`first ring: ${f1(r.percent)} (green + named over every first-ring cell but not-a-target)`);
-  for (const [s, v] of Object.entries(r.bySubject)) {
-    L.push(`  ${s}: ${f1(v.percent)} (${v.green}/${v.of})  `
-      + Object.entries(r.bySubjectPlatform[s]).map(([p, x]) => `${p} ${f1(x.percent)}`).join(', '));
+  if (r.percent === null) {
+    L.push('first ring: not computed: the generation is BROKEN, so its rows are partial and no percent or count over them is true');
+  } else {
+    L.push(`first ring: ${f1(r.percent)} (green + named over every first-ring cell but not-a-target)`);
+    for (const [s, v] of Object.entries(r.bySubject)) {
+      L.push(`  ${s}: ${f1(v.percent)} (${v.green}/${v.of})  `
+        + Object.entries(r.bySubjectPlatform[s]).map(([p, x]) => `${p} ${f1(x.percent)}`).join(', '));
+    }
+    L.push('');
+    L.push(`cells by state (both rings): ${STATES.map((s) => `${s} ${r.counts[s]}`).join(', ')}`);
+    L.push('first-ring cells by family:');
+    for (const [f, c] of Object.entries(r.byFamily).sort()) L.push(`  ${f.padEnd(7)} ${STATES.map((s) => `${s} ${c[s]}`).join(', ')}`);
   }
-  L.push('');
-  L.push(`cells by state (both rings): ${STATES.map((s) => `${s} ${r.counts[s]}`).join(', ')}`);
-  L.push('first-ring cells by family:');
-  for (const [f, c] of Object.entries(r.byFamily).sort()) L.push(`  ${f.padEnd(7)} ${STATES.map((s) => `${s} ${c[s]}`).join(', ')}`);
   L.push('');
   L.push(`red cells: ${r.red.length}`);
   for (const x of r.red) {
     L.push(`  ${x.cell}  [${x.sources.join(', ')}]`);
     if (x.named) L.push(`    a named divergence is on this cell, but this result is not it: ${x.named}`);
   }
-  L.push(`stale cells (recorded on another tree, now unmeasured): ${r.stale.length}`);
-  for (const k of r.stale) L.push(`  ${k}`);
+  L.push(`stale cells (recorded on another tree, now unmeasured): ${r.stale.length}${r.stale.length ? ' (family | subject | platform; --verbose lists each)' : ''}`);
+  for (const g of r.staleGroups) L.push(`  ${g.group.split('|').join(' | ')}: ${g.cells}`);
+  if (verbose) for (const k of r.stale) L.push(`    ${k}`);
+  if (r.orphans.length) {
+    L.push(`records matching no matrix cell: ${r.orphans.reduce((n, o) => n + o.records, 0)} in ${r.orphans.length} cell(s)`);
+    for (const o of r.orphans) L.push(`  ${o.cell} (${o.records} record${o.records === 1 ? '' : 's'})`);
+  }
+  if (r.namedBroken.length) {
+    L.push(`named.json entries that failed to compile (the gate is BROKEN on them): ${r.namedBroken.length}`);
+    for (const b of r.namedBroken) L.push(`  ${b}`);
+  }
   L.push(`undecided (cells stay targets, unmeasured): ${r.undecided.length}`);
   for (const u of r.undecided) L.push(`  ${u.subject} on ${u.platform}: ${u.reason}`);
   L.push(`pending named divergences (known, no provider reports them yet; they count for nothing): ${r.pending.length}`);
@@ -391,8 +435,69 @@ function formatReport(r) {
   return `${L.join('\n')}\n`;
 }
 
+// ---- ONLY GROWS --------------------------------------------------------------------------------------------------
+// baseline.json and rows-golden.json only grow: a golden row leaves only into `retired` with a reason; a baseline cell
+// only with a reason in named.json (its cell or its row) or its row retired. The rows check above cannot see a row
+// deleted from the golden in the same change that stops generating it, nor a blessed cell deleted by hand, so both
+// files are held to their COMMITTED PREDECESSOR: the merge base with main (a branch's whole change), or HEAD~ on main.
+const HISTORY_SKIP = 'no committed predecessor to hold baseline.json and rows-golden.json to: no merge base with main '
+  + 'or origin/main, or no HEAD~ on main (a shallow clone?). The job running this gate needs actions/checkout '
+  + '`fetch-depth: 0` (or deep enough to reach the merge base with main, and HEAD~ on main)';
+
+const gitIn = (repo) => (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+
+// -> { ref, why } | { skip }.
+function predecessorRef(git = gitIn(REPO)) {
+  let head;
+  try { head = git(['rev-parse', 'HEAD']); } catch { return { skip: HISTORY_SKIP }; }
+  for (const main of ['main', 'origin/main']) {
+    let base;
+    try { base = git(['merge-base', 'HEAD', main]); } catch { continue; }
+    if (!base) continue;
+    if (base !== head) return { ref: base, why: `the merge base with ${main}` };
+    try { return { ref: git(['rev-parse', 'HEAD~']), why: 'HEAD~ (HEAD is main)' }; } catch { return { skip: HISTORY_SKIP }; }
+  }
+  return { skip: HISTORY_SKIP };
+}
+
+const rel = (f) => path.relative(REPO, f).split(path.sep).join('/');
+function readOnlyGrowsInputs({ git = gitIn(REPO) } = {}) {
+  const p = predecessorRef(git);
+  if (p.skip) return p;
+  let golden;
+  let baseline;
+  try {
+    golden = JSON.parse(git(['show', `${p.ref}:${rel(GOLDEN)}`]));
+    baseline = JSON.parse(git(['show', `${p.ref}:${rel(BASELINE)}`]));
+  } catch {
+    return { skip: `baseline.json and rows-golden.json are not in the committed predecessor ${p.ref} (${p.why}) yet: nothing to hold them to` };
+  }
+  return { ref: p.ref, why: p.why, before: { golden, baseline }, now: { golden: readJson(GOLDEN), baseline: readJson(BASELINE), named: readJson(NAMED) } };
+}
+
+// PURE. -> { findings, examined, note }.
+function checkOnlyGrows({ before, now, ref, why }) {
+  const findings = [];
+  const rows = new Set(now.golden.rows);
+  const retired = now.golden.retired || {};
+  const isRetired = (row) => reasoned(retired[row]);
+  for (const r of before.golden.rows) {
+    if (!rows.has(r) && !isRetired(r)) findings.push(`row ${r} was deleted from rows-golden.json since ${ref || 'the predecessor'}: move it to \`retired\` with a reason instead`);
+  }
+  const green = new Set(now.baseline.green);
+  const named = now.named || {};
+  for (const k of before.baseline.green) {
+    const { row } = splitKey(k);
+    if (green.has(k) || isRetired(row) || named[k] || named[row]) continue;
+    findings.push(`baseline cell ${k} was deleted from baseline.json since ${ref || 'the predecessor'}: a blessed cell leaves only with a reason in named.json or its row retired`);
+  }
+  return { findings, examined: before.golden.rows.length + before.baseline.green.length,
+    note: `${before.golden.rows.length} golden rows and ${before.baseline.green.length} baseline cells of ${ref ? `${ref.slice(0, 12)} (${why})` : 'the predecessor'}` };
+}
+
 // --bless: fresh greens join the baseline (it only grows). -> how many were added.
 function bless(greens, file = BASELINE) {
+  if (!Array.isArray(greens)) throw new Error('nothing to bless: the generation is BROKEN, so no cell can be judged green');
   const b = readJson(file);
   const have = new Set(b.green);
   const add = greens.filter((k) => !have.has(k));
@@ -416,5 +521,5 @@ function addNewRows(generated, file = GOLDEN) {
 module.exports = {
   KNOWN_GAPS, GOLDEN, BASELINE, NAMED,
   firstRingCarves, providerBins, liveRows, identityOfRecord, loadInputs, pinnedNode,
-  goldenDiff, compileNamed, checkRatchet, buildReport, formatReport, bless, addNewRows,
+  goldenDiff, compileNamed, checkRatchet, predecessorRef, readOnlyGrowsInputs, checkOnlyGrows, buildReport, formatReport, bless, addNewRows,
 };

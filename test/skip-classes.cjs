@@ -63,6 +63,15 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
+    name: 'matrix-history-missing',
+    kind: 'gap',
+    match: /actions\/checkout `fetch-depth: 0`|are not in the committed predecessor .* yet: nothing to hold them to/,
+    why: 'fidelity-matrix-only-grows holds baseline.json and rows-golden.json to their committed predecessor: a '
+      + 'shallow checkout has none (the fidelity-matrix job, Task 8, needs fetch-depth: 0), and until the branch merges '
+      + 'main has no such files',
+    until: GAP_REVIEW,
+  },
+  {
     name: 'deferred',
     kind: 'gap',
     match: /^DEFERRED\b/,

@@ -91,7 +91,7 @@ test('with results: a baseline cell that is fresh red fails, naming its sources'
   const unjudged = G.checkRatchet(inputs({ baseline, results: null }));
   assert.deepEqual(unjudged.findings, [], 'without CLODE_MATRIX_RESULTS the baseline is not judged');
   assert.match(unjudged.note, /no CLODE_MATRIX_RESULTS/);
-  const named = G.checkRatchet(inputs({ baseline, results: [rec({ verdict: 'diverge' })], named: { [KEY]: { because: 'musl wording', matches: '.*' } } }));
+  const named = G.checkRatchet(inputs({ baseline, results: [rec({ verdict: 'diverge', detail: 'rg: ./self: Symbolic link loop (os error 40)' })], named: { [KEY]: { because: 'musl wording', matches: 'Symbolic link loop' } } }));
   assert.deepEqual(named.findings, [], 'a cell leaves the baseline by a reason in named.json');
   const retiredRow = G.checkRatchet(inputs({ baseline, results: [rec({ verdict: 'diverge' })],
     golden: { rows: ['env:X', 'tool:A:print'], retired: { 'tool:A:print': 'gone' } }, generated: { rows: ['env:X'], broken: [] } }));
@@ -255,6 +255,95 @@ test('the committed files parse and have the documented shapes', () => {
   }
 });
 
+// ---- fix round 2 (review I1, I2, M1-M6) ---------------------------------------------------------------------------
+
+test('a BROKEN generation reports no percent, counts or greens (its rows are partial), and --bless refuses it', () => {
+  const r = G.buildReport(inputs({ generated: { rows: ['recipe:A1'], broken: ['win32-x64: cannot carve: x'] }, results: [rec()], pin: 'p', carves: [] }));
+  for (const k of ['percent', 'counts', 'byFamily', 'bySubject', 'bySubjectPlatform', 'greens']) assert.equal(r[k], null, k);
+  const text = G.formatReport(r);
+  assert.match(text, /first ring: not computed: the generation is BROKEN/);
+  assert.doesNotMatch(text, /first ring: \d/);
+  assert.throws(() => G.bless(r.greens), /BROKEN|nothing to bless/);
+});
+
+// The committed predecessor: what baseline.json and rows-golden.json were before this change.
+const before = (o = {}) => ({ golden: { rows: ['env:X', 'tool:A:print'], retired: {} }, baseline: { green: [KEY] }, ...o });
+test('only grows: a golden row or baseline cell present in the predecessor and absent now needs a reason', () => {
+  const ok = G.checkOnlyGrows({ before: before(), now: { ...before(), named: {} } });
+  assert.deepEqual(ok.findings, []);
+  assert.equal(ok.examined, 3);
+  const dropped = G.checkOnlyGrows({ before: before(), now: { golden: { rows: ['env:X'], retired: {} }, baseline: { green: [] }, named: {} } });
+  assert.match(dropped.findings.join('\n'), /row tool:A:print .*deleted from rows-golden\.json .*retired/);
+  assert.match(dropped.findings.join('\n'), /baseline cell tool:A:print\|quaude\|darwin-arm64 .*deleted from baseline\.json/);
+  const reasoned = G.checkOnlyGrows({ before: before(), now: { golden: { rows: ['env:X'], retired: { 'tool:A:print': 'gone in 2.1.338' } }, baseline: { green: [] }, named: {} } });
+  assert.deepEqual(reasoned.findings, [], 'a retired row takes its cells with it');
+  const named = G.checkOnlyGrows({ before: before(), now: { ...before(), baseline: { green: [] }, named: { [KEY]: { because: 'musl wording', pending: true } } } });
+  assert.deepEqual(named.findings, [], 'a cell leaves the baseline with a reason in named.json');
+  const rowNamed = G.checkOnlyGrows({ before: before(), now: { ...before(), baseline: { green: [] }, named: { 'tool:A:print': { because: 'x', matches: 'y' } } } });
+  assert.deepEqual(rowNamed.findings, []);
+});
+
+test('only grows: the predecessor is the merge base with main, or HEAD~ on main; no history is a skip saying what depth', () => {
+  const git = (answers) => (args) => {
+    const a = answers[args.join(' ')];
+    if (a === undefined || a instanceof Error) throw a || new Error(`fatal: ${args.join(' ')}`);
+    return a;
+  };
+  assert.deepEqual(G.predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'b' })), { ref: 'b', why: 'the merge base with main' });
+  assert.deepEqual(G.predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD origin/main': 'b' })), { ref: 'b', why: 'the merge base with origin/main' });
+  assert.deepEqual(G.predecessorRef(git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'h', 'rev-parse HEAD~': 'p' })), { ref: 'p', why: 'HEAD~ (HEAD is main)' });
+  for (const g of [git({ 'rev-parse HEAD': 'h' }), git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'h' }), git({})]) {
+    assert.match(G.predecessorRef(g).skip, /fetch-depth: 0/);
+  }
+  const notYet = G.readOnlyGrowsInputs({ git: git({ 'rev-parse HEAD': 'h', 'merge-base HEAD main': 'b' }) });
+  assert.match(notYet.skip, /not in the committed predecessor b \(the merge base with main\) yet/);
+});
+
+test('M1: a `matches` that matches the empty detail (it would name any divergence) is BROKEN', () => {
+  for (const m of ['.*', '', 'x?', '^', '|a']) {
+    const r = G.checkRatchet(inputs({ named: { [KEY]: { because: 'why', matches: m } } }));
+    assert.equal(r.examined, 0, JSON.stringify(m));
+  }
+  assert.match(G.compileNamed({ [KEY]: { because: 'why', matches: 'x?' } }).broken[0], /matches an empty detail/);
+});
+
+test('M2: --results with no directory is a usage error (exit 2), not the default', () => {
+  const { spawnSync } = require('node:child_process');
+  const script = path.resolve(__dirname, '..', '..', '..', 'scripts', 'fidelity-matrix.mjs');
+  for (const argv of [['--results'], ['--results', '--json']]) {
+    const r = spawnSync(process.execPath, [script, ...argv], { encoding: 'utf8', env: { ...process.env, CLODE_MATRIX_PROVIDER_HOME: '' } });
+    assert.equal(r.status, 2, argv.join(' '));
+    assert.match(r.stderr, /--results needs a directory/);
+  }
+});
+
+test('M3/M4/M5: orphan records, named entries that failed to compile, and stale cells grouped', () => {
+  const i = inputs({
+    results: [rec({ platform: 'darwin-x64' }), rec({ platform: 'darwin-x64', source: 'rig:mav:2' }), rec({ row: 'env:GONE' }),
+      rec({ identity: { ...NOW, quaude: 'old' } }), rec({ row: 'env:X', identity: { ...NOW, quaude: 'old' } }),
+      rec({ row: 'env:X', subject: 'naude', identity: { ...NOW, quaude: 'old' } })],
+    named: { 'env:X': { because: 'why' } },
+    pin: 'p', carves: [],
+  });
+  const r = G.buildReport(i);
+  assert.deepEqual(r.orphans, [{ cell: 'env:GONE|quaude|darwin-arm64', records: 1 }, { cell: 'tool:A:print|quaude|darwin-x64', records: 2 }]);
+  assert.match(r.namedBroken[0], /env:X has no `matches`/);
+  assert.deepEqual(r.staleGroups, [{ group: 'env|naude|darwin-arm64', cells: 1 }, { group: 'env|quaude|darwin-arm64', cells: 1 }, { group: 'tool|quaude|darwin-arm64', cells: 1 }]);
+  const text = G.formatReport(r);
+  assert.match(text, /records matching no matrix cell: 3 in 2 cell\(s\)\n {2}env:GONE\|quaude\|darwin-arm64 \(1 record\)\n {2}tool:A:print\|quaude\|darwin-x64 \(2 records\)/);
+  assert.match(text, /named\.json entries that failed to compile \(the gate is BROKEN on them\): 1\n {2}named\.json entry env:X has no `matches`/);
+  assert.match(text, /stale cells .*: 3 \(family \| subject \| platform; --verbose lists each\)\n {2}env \| naude \| darwin-arm64: 1/);
+  assert.doesNotMatch(text, /^ {2}env:X\|quaude\|darwin-arm64$/m, 'the full list only with --verbose');
+  assert.match(G.formatReport(r, { verbose: true }), /^ {4}env:X\|quaude\|darwin-arm64$/m);
+});
+
+test('M6: identityOfRecord hashes the tree once, the drivers per set, and agrees with evidenceInputs', () => {
+  const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
+  const files = ['test/fidelity/matrix/model.test.cjs'];
+  const repo = path.resolve(__dirname, '..', '..', '..');
+  assert.deepEqual(G.identityOfRecord()({ driverFiles: files }), evidenceInputs(repo, files));
+});
+
 const gate = defineGuard({
   name: 'fidelity-matrix',
   read: () => G.loadInputs(),
@@ -263,6 +352,17 @@ const gate = defineGuard({
   control: () => inputs({ generated: { rows: ['env:X'], broken: [] } }),
 });
 guardTests(gate);
+
+// ONLY GROWS: baseline.json and rows-golden.json against their committed predecessor. Its own guard because it needs
+// git history, not carves: it runs wherever the history is, and skips (saying the fetch depth) where it is not.
+const onlyGrows = defineGuard({
+  name: 'fidelity-matrix-only-grows',
+  read: () => G.readOnlyGrowsInputs(),
+  scan: G.checkOnlyGrows,
+  // A blessed cell deleted by hand, with no named reason: the green silently gone.
+  control: () => ({ before: before(), now: { ...before(), baseline: { green: [] }, named: {} } }),
+});
+guardTests(onlyGrows);
 
 // The report on the real rows, as diagnostics: what the gate's verdict does not print (undecided cells and why, the
 // known gaps, the per-family counts) is read here on every live run. Never fails: it is the report.
