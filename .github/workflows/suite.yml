@@ -286,13 +286,15 @@ jobs:
         run: Get-PSDrive C,D | Select-Object Name, Root, Used, Free | Format-Table -AutoSize | Out-String -Width 200
       # The container's steps run as root, and the suite must not: the bundle refuses --dangerously-skip-permissions to
       # root (native and quaude alike, so the bypassPermissions cells would judge the refusal), and permission bits stop
-      # nothing. The image's own unprivileged user runs it, owning what the suite writes. Never RUNNER_TEMP itself: the
-      # runner is another user of the host's, and it writes each later step's script and file commands there.
+      # nothing. The image's own unprivileged user runs it, owning what the suite writes. RUNNER_TEMP itself stays the
+      # runner's, another user of the host's who writes each later step's script and file commands there; tests make
+      # scratch in it too, so it is opened as /tmp is.
       - name: Hand the checkout to the user the suite runs as (alpine)
         if: matrix.container
         run: |
           mkdir -p "$CLODE_MATRIX_OUT" "$RUNNER_TEMP/gates" "$RUNNER_TEMP/tjs"   # no tjs/ when the leg failed
           chown -R node:node "$GITHUB_WORKSPACE" "$CLODE_MATRIX_OUT" "$RUNNER_TEMP/gates" "$RUNNER_TEMP/tjs" "$RUNNER_TEMP/provider"
+          chmod 1777 "$RUNNER_TEMP"
       # What root installed, used by the user who must use it. A provider or engine `node` cannot reach would not fail the
       # suite: the tests that want one would skip, and the row would report almost no cells.
       - name: The suite's user can use what root left (alpine)
@@ -304,7 +306,7 @@ jobs:
             "$CLODE_PROVIDER_RECORDED_PATH" --version || no "run the installed provider $CLODE_PROVIDER_RECORDED_PATH"
             if [ -n "${CLODE_TJS:-}" ]; then "$CLODE_TJS" --version || no "run the engine $CLODE_TJS"; fi
             for d in deps/claude/node_modules deps/clode/node_modules; do ls "$d" >/dev/null || no "read $d"; done
-            for d in "$CLODE_MATRIX_OUT" "$RUNNER_TEMP/gates" "$HOME/.npm" "$HOME/.cache"; do
+            for d in "$RUNNER_TEMP" "$CLODE_MATRIX_OUT" "$RUNNER_TEMP/gates" "$HOME/.npm" "$HOME/.cache"; do
               mkdir -p "$d" && touch "$d/.probe" && rm "$d/.probe" || no "write $d"
             done
             git status --short >/dev/null || no "read the checkout with git"
