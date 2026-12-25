@@ -47,7 +47,8 @@ function allRows(carveText, recipeText) {
 //   brokenByPlatform[p] — the families whose generator was BROKEN on p's carve: those rows are
 //                         UNKNOWN there, never absent (an unreadable carve must not shrink the
 //                         denominator);
-//   broken              — every BROKEN, prefixed `<platform>: <family>: `.
+//   broken              — every BROKEN, prefixed `<platform>: <family>: `;
+//   families            — the carve families run (a row of any other family is not a carve's to lack).
 function unionRows(carvesByPlatform, generators = CARVE_FAMILIES) {
   const all = new Set();
   const broken = [];
@@ -60,7 +61,7 @@ function unionRows(carvesByPlatform, generators = CARVE_FAMILIES) {
     for (const id of r.rows) all.add(id);
     broken.push(...r.broken.map((b) => `${platform}: ${b}`));
   }
-  return { rows: [...all].sort(), broken, byPlatform, brokenByPlatform };
+  return { rows: [...all].sort(), broken, byPlatform, brokenByPlatform, families: Object.keys(generators) };
 }
 
 module.exports = { allRows, carveRows, unionRows, CARVE_FAMILIES };

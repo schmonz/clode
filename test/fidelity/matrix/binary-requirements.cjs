@@ -15,6 +15,7 @@ const LC_VERSION_MIN_MACOSX = 0x24;
 const LC_BUILD_VERSION = 0x32;
 const PLATFORM_MACOS = 1;
 const PT_INTERP = 3;
+const MAX_FAT_SLICES = 64;
 const CPU_NAMES = { 0x7: 'i386', 0x01000007: 'x86_64', 0xc: 'arm', 0x0100000c: 'arm64', 0x12: 'ppc', 0x01000012: 'ppc64' };
 
 // X.Y.Z packed as xxxx.yy.zz; the patch only when non-zero (minos 13.5, not 13.5.0).
@@ -52,9 +53,13 @@ function macosMinOf(read) {
   if (magic.length < 8) return null;
   const fat = magic.readUInt32BE(0);
   if (fat === 0xcafebabe || fat === 0xcafebabf) {
+    // A Java class file shares 0xcafebabe (its next word is the class version, 45..70ish): no real fat
+    // Mach-O carries more than a handful of slices, so a large count is not a fat Mach-O.
     const n = magic.readUInt32BE(4);
+    if (n === 0 || n > MAX_FAT_SLICES) return null;
     const entry = fat === 0xcafebabf ? 32 : 20;
     const table = read(8, n * entry);
+    if (table.length < n * entry) return null;
     const slices = [];
     for (let i = 0; i < n; i++) {
       const o = i * entry;
@@ -72,7 +77,8 @@ function macosMinOf(read) {
 // An ELF -> its PT_INTERP path, or null when it has none (static); undefined when the bytes are not ELF.
 function elfInterpreterOf(read) {
   const id = read(0, 64);
-  if (id.length < 52 || id.readUInt32BE(0) !== 0x7f454c46) return undefined;
+  // The ELF header is 52 bytes (32-bit) or 64 (64-bit); a shorter one is not a readable ELF.
+  if (id.length < 52 || id.readUInt32BE(0) !== 0x7f454c46 || id.length < (id[4] === 2 ? 64 : 52)) return undefined;
   const is64 = id[4] === 2;
   const le = id[5] === 1;
   const u16 = (b, o) => (le ? b.readUInt16LE(o) : b.readUInt16BE(o));
@@ -82,6 +88,7 @@ function elfInterpreterOf(read) {
   const phentsize = u16(id, is64 ? 0x36 : 0x2a);
   const phnum = u16(id, is64 ? 0x38 : 0x2c);
   const ph = read(phoff, phentsize * phnum);
+  if (ph.length < phentsize * phnum) return undefined;
   for (let i = 0; i < phnum; i++) {
     const o = i * phentsize;
     if (u32(ph, o) !== PT_INTERP) continue;

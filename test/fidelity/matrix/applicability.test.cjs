@@ -45,7 +45,11 @@ const engines = (over = {}) => (platform, arch) => {
   return e === undefined ? null : e;
 };
 test.after(() => fs.rmSync(ENGINES, { recursive: true, force: true }));
-const nt = (opts = {}) => buildNotTarget({ carvesByPlatform: CARVES, engineFor: engines(), generators: GENERATORS, ...opts });
+// providerFor's fallback lines, collected (the default log is stderr; a test's output stays clean).
+const LOGGED = [];
+const nt = ({ carvesByPlatform = CARVES, ...opts } = {}) => buildNotTarget({
+  union: unionRows(carvesByPlatform, GENERATORS), engineFor: engines(), log: (m) => LOGGED.push(m), ...opts,
+});
 
 test('naude on netbsd-arm64 is not-a-target', () => {
   assert.equal(nt()('tool:Read:print', 'naude', 'netbsd-arm64'), 'naude does not run on netbsd-arm64');
@@ -114,6 +118,34 @@ test('a row present everywhere is never not-a-target (for a subject that runs th
     assert.equal(f('tool:Read:print', 'quaude', p), null, p);
     assert.equal(f('recipe:A1', 'quaude', p), null, 'a non-carve family is never absent from a carve');
   }
+});
+
+test('an OS upstream builds whose carve is not on hand is undecided, never judged by another OS\'s carve', () => {
+  // The review's two repros: no win32 carve, and no darwin carve; linux-x64 must not stand in for either.
+  const noWin = nt({ carvesByPlatform: { 'darwin-arm64': 'env:HOME env:WINDIR', 'linux-x64': 'env:HOME' } });
+  assert.equal(noWin('env:WINDIR', 'quaude', 'windows-amd64'), null);
+  assert.equal(noWin.undecided('quaude', 'windows-amd64'), 'the win32 carve is not on hand');
+  assert.equal(noWin('env:WINDIR', 'quaude', 'netbsd-arm64'), 'absent from the linux-x64 carve',
+    'netbsd has no upstream build: the linux-x64 fallback is the policy');
+  assert.equal(noWin.undecided('quaude', 'netbsd-arm64'), null);
+  const noMac = nt({ carvesByPlatform: { 'linux-x64': 'env:HOME', 'win32-x64': 'env:HOME env:X' } });
+  for (const p of ['darwin-arm64', 'darwin-x64-10.9']) {
+    assert.equal(noMac('env:X', 'quaude', p), null, p);
+    assert.equal(noMac.undecided('quaude', p), 'the darwin carve is not on hand', p);
+  }
+  assert.equal(noMac('env:X', 'quaude', 'linux-x64-glibc'), 'absent from the linux-x64 carve');
+  assert.match(noMac.undecided('naude', 'darwin-x64-10.9') || '', /^the darwin carve is not on hand$/,
+    'naude decided (the engine says 13.5), the carve undecided');
+});
+
+test('the default log is not silent: providerFor\'s fallback reaches stderr', () => {
+  const writes = [];
+  const orig = process.stderr.write;
+  process.stderr.write = (m) => { writes.push(String(m)); return true; };
+  try {
+    buildNotTarget({ union: unionRows(CARVES, GENERATORS), engineFor: engines() })('env:HOME', 'quaude', 'netbsd-arm64');
+  } finally { process.stderr.write = orig; }
+  assert.match(writes.join(''), /no upstream provider for netbsd-arm64; carving linux-x64/);
 });
 
 test('a family BROKEN on a platform\'s carve claims nothing absent there', () => {
@@ -185,9 +217,11 @@ test('live: the union over every first-ring provider carve is a superset of the 
   }
   t.diagnostic(`union: ${u.rows.length} rows`);
   const logs = [];
-  const f = buildNotTarget({ carvesByPlatform: carves, env: { HOME: process.env.CLODE_MATRIX_PROVIDER_HOME }, log: (m) => logs.push(m) });
+  const f = buildNotTarget({ union: u, env: { HOME: process.env.CLODE_MATRIX_PROVIDER_HOME }, log: (m) => logs.push(m) });
   for (const p of FIRST_RING) {
     t.diagnostic(`${p} -> ${providerOf(p, Object.keys(carves), () => {})} carve; naude: ${f('tool:Read:print', 'naude', p) || f.undecided('naude', p) || 'a target'}`);
+    assert.equal(f.undecided('quaude', p), null, `${p}: every first-ring carve is on hand`);
   }
+  t.diagnostic(`providerFor logged: ${logs.join(' | ')}`);
   assert.equal(f('tool:Read:print', 'quaude', 'windows-amd64'), null);
 });

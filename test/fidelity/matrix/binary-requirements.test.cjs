@@ -37,8 +37,28 @@ test('a fat Mach-O: each slice\'s own floor', () => {
   assert.deepEqual(macosMinOf(reader(fat)), [{ cpu: 'x86_64', minos: '10.9' }, { cpu: 'arm64', minos: '11.0' }]);
 });
 
-test('not a Mach-O -> null', () => {
+test('a thin 64-bit Mach-O with only LC_VERSION_MIN_MACOSX; with both commands, LC_BUILD_VERSION wins in either order', () => {
+  assert.deepEqual(macosMinOf(reader(macho({ cmds: [VMIN(10, 9)] }))), [{ cpu: 'x86_64', minos: '10.9' }]);
+  assert.deepEqual(macosMinOf(reader(macho({ cmds: [VMIN(10, 9), BUILD(13, 5)] }))), [{ cpu: 'x86_64', minos: '13.5' }]);
+  assert.deepEqual(macosMinOf(reader(macho({ cmds: [BUILD(13, 5), VMIN(10, 9)] }))), [{ cpu: 'x86_64', minos: '13.5' }]);
+});
+
+test('a fat64 Mach-O (0xcafebabf): 64-bit slice offsets', () => {
+  const x = macho({ cmds: [BUILD(13, 5)] });
+  const head = Buffer.alloc(8 + 32);
+  head.writeUInt32BE(0xcafebabf, 0); head.writeUInt32BE(1, 4);
+  head.writeUInt32BE(0x01000007, 8); head.writeBigUInt64BE(4096n, 16); head.writeBigUInt64BE(BigInt(x.length), 24);
+  const fat = Buffer.alloc(4096 + x.length);
+  head.copy(fat, 0); x.copy(fat, 4096);
+  assert.deepEqual(macosMinOf(reader(fat)), [{ cpu: 'x86_64', minos: '13.5' }]);
+});
+
+test('not a Mach-O -> null: a script, and a Java class file (it shares 0xcafebabe)', () => {
   assert.equal(macosMinOf(reader(Buffer.from('#!/bin/sh\necho hi\n'))), null);
+  const java21 = Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x41, 0x00, 0x0d]);
+  assert.equal(macosMinOf(reader(java21)), null, 'major version 65: more slices than any fat Mach-O carries');
+  const java8 = Buffer.from([0xca, 0xfe, 0xba, 0xbe, 0x00, 0x00, 0x00, 0x34, 0x00, 0x0d]);
+  assert.equal(macosMinOf(reader(java8)), null, 'major version 52: a slice table the file does not hold');
 });
 
 test('an ELF: its PT_INTERP, null when static, undefined when not ELF', () => {
@@ -46,6 +66,11 @@ test('an ELF: its PT_INTERP, null when static, undefined when not ELF', () => {
   assert.equal(elfInterpreterOf(reader(elf([[3, '/lib/ld-musl-x86_64.so.1']]))), '/lib/ld-musl-x86_64.so.1');
   assert.equal(elfInterpreterOf(reader(elf([[1], [4]]))), null);
   assert.equal(elfInterpreterOf(reader(macho({}))), undefined);
+  // A 64-bit ELF cut off inside its 64-byte header is not a readable ELF (not a RangeError, and not
+  // null, which would claim "static, needs no loader").
+  const whole = elf([[3, '/lib64/ld-linux-x86-64.so.2']]);
+  for (const n of [52, 60, 63]) assert.equal(elfInterpreterOf(reader(whole.subarray(0, n))), undefined, `${n} bytes`);
+  assert.equal(elfInterpreterOf(reader(whole.subarray(0, 64 + 20))), undefined, 'program headers cut off');
 });
 
 // GATED: the pinned Node naude embeds, where `clode fetch node --target` stores it.

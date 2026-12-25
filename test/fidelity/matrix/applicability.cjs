@@ -20,25 +20,33 @@
 //      the union has (rows/index.cjs unionRows) may be absent from one platform's carve. Which carve
 //      stands for a matrix platform is providerFor's answer (libexec/provider-policy.cjs), asked of
 //      the carves on hand — the one policy `clode fetch claude` and the provider store use, not a
-//      restatement. OSes upstream does not build (netbsd) fall back to linux-x64, LOGGED.
+//      restatement. OSes upstream does not build (netbsd) fall back to linux-x64, LOGGED. An OS upstream
+//      DOES build (upstreamCarvesOs) whose carve is not on hand is UNDECIDED, never judged by another
+//      OS's carve: `the <os> carve is not on hand`, via notTarget.undecided.
 //      Reason: `absent from the <provider> carve`.
 //      A family whose generator was BROKEN on that carve claims nothing absent: unreadable is unknown.
 //      Rows of a non-carve family (recipe:) are never absent from a carve.
 const canon = require('../../../scripts/canonical-name.cjs');
-const { providerFor } = require('../../../libexec/provider-policy.cjs');
+const { providerFor, upstreamCarvesOs } = require('../../../libexec/provider-policy.cjs');
 const fs = require('node:fs');
 const { pinnedNodeRefusal, nodeBinPath } = require('../../../libexec/clode-node.cjs');
 const { compareVersions } = require('../../../libexec/version-compare.cjs');
 const { macosMinOfFile, elfInterpreterOfFile } = require('./binary-requirements.cjs');
-const { unionRows, CARVE_FAMILIES } = require('./rows/index.cjs');
 
 // A matrix platform id -> the upstream provider platform providerFor picks from `available`.
 // Node-spelled OS/arch where Node has a spelling (targetToNode), else the id's own segments: providerFor
 // only matches those against upstream's darwin/linux/win32 x64/arm64 keys, and falls back by OS.
-function providerOf(platformId, available, log = () => {}) {
-  const { os, arch, libc } = canon.splitLeg(platformId);
-  const node = canon.targetToNode(platformId) || { platform: canon.nodeOsFromCanon(os), arch };
-  return providerFor(node.platform, node.arch, available, { isMusl: libc === 'musl', log });
+// providerFor's fallbacks are LOGGED, never silent (its own rule): the default log is stderr.
+const stderrLog = (m) => process.stderr.write(`${m}\n`);
+
+const nodeSpelling = (platformId) => {
+  const { os, arch } = canon.splitLeg(platformId);
+  return canon.targetToNode(platformId) || { platform: canon.nodeOsFromCanon(os), arch };
+};
+
+function providerOf(platformId, available, log = stderrLog) {
+  const node = nodeSpelling(platformId);
+  return providerFor(node.platform, node.arch, available, { isMusl: canon.splitLeg(platformId).libc === 'musl', log });
 }
 
 // Node's process.arch -> the Mach-O slice's cpu name binary-requirements reports.
@@ -74,17 +82,24 @@ function naudeOn(platformId, engineFor) {
   return { runs: /ld-musl/.test(interp) === (libc === 'musl') };
 }
 
-// carvesByPlatform: upstream provider platform -> carve text (see unionRows). generators: the carve
-// families; engineFor(platform, arch) -> path|null: naude's engine (both injectable for tests; the
-// defaults are the real ones, in `env`'s clode store). log: receives providerFor's fallback lines.
-function buildNotTarget({ carvesByPlatform, generators = CARVE_FAMILIES, env = process.env,
-  engineFor = pinnedEngine(env), log = () => {} }) {
-  const { byPlatform, brokenByPlatform } = unionRows(carvesByPlatform, generators);
-  const available = Object.keys(carvesByPlatform);
-  const providers = new Map();
-  const provider = (p) => {
-    if (!providers.has(p)) providers.set(p, providerOf(p, available, log));
-    return providers.get(p);
+// union: unionRows(carvesByPlatform)'s result, computed once by the caller (where its `broken` surfaces);
+// its byPlatform keys are the carves on hand. engineFor(platform, arch) -> path|null: naude's engine
+// (injectable for tests; the default is the real one, in `env`'s clode store). log: providerFor's
+// fallback lines (stderr unless the caller collects them).
+function buildNotTarget({ union, env = process.env, engineFor = pinnedEngine(env), log = stderrLog }) {
+  const { byPlatform, brokenByPlatform, families } = union;
+  const available = Object.keys(byPlatform);
+  // { prov } | { undecided }: a carve for an OS upstream builds must be THAT OS's carve.
+  const carves = new Map();
+  const carveFor = (p) => {
+    if (!carves.has(p)) {
+      const prov = providerOf(p, available, log);
+      const os = nodeSpelling(p).platform;
+      carves.set(p, upstreamCarvesOs(os) && !prov.startsWith(`${os}-`)
+        ? { undecided: `the ${os} carve is not on hand` }
+        : { prov });
+    }
+    return carves.get(p);
   };
   const naude = new Map();
   const naudeVerdict = (p) => {
@@ -94,13 +109,16 @@ function buildNotTarget({ carvesByPlatform, generators = CARVE_FAMILIES, env = p
   const notTarget = (row, subject, platform) => {
     if (subject === 'naude' && naudeVerdict(platform).runs === false) return `naude does not run on ${platform}`;
     const family = row.split(':')[0];
-    if (!Object.hasOwn(generators, family)) return null;
-    const prov = provider(platform);
-    if (!byPlatform[prov] || brokenByPlatform[prov].has(family)) return null;
+    if (!families.includes(family)) return null;
+    const { prov } = carveFor(platform);
+    if (!prov || !byPlatform[prov] || brokenByPlatform[prov].has(family)) return null;
     return byPlatform[prov].has(row) ? null : `absent from the ${prov} carve`;
   };
-  // Why a subject's cells on a platform are neither judged runnable nor not-a-target, or null.
-  notTarget.undecided = (subject, platform) => (subject === 'naude' ? naudeVerdict(platform).undecided || null : null);
+  // Why a subject's cells on a platform could not be judged (runnable? absent from the carve?), or null.
+  notTarget.undecided = (subject, platform) => {
+    const why = [subject === 'naude' && naudeVerdict(platform).undecided, carveFor(platform).undecided].filter(Boolean);
+    return why.length ? why.join('; ') : null;
+  };
   return notTarget;
 }
 
