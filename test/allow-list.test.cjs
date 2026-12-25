@@ -211,14 +211,26 @@ test('suiteHomeIsRedirected: only a suite home different from the saved real one
   assert.strictEqual(suiteHomeIsRedirected({ HOME: '/suite' }, () => '/suite'), false, 'no saved real home: nothing proves a redirect');
 });
 
-test('the claude-bin exemption, launcher era: kept for a home-derived writer under a redirected suite home, dropped otherwise', () => {
-  const files = ['/repo/libexec/clode-launcher.cjs'];
-  const provenBy = (redirected) => (fsm) =>
-    homeDerivedWriters(files, { ...CLAUDE_BIN, fsm }).offenders.length === 0 && redirected;
-  const entry = (redirected) => [{ pattern: 'claude', because: 'clode writes only the suite home\'s ~/.local/bin/claude', provenBy: provenBy(redirected) }];
-  const homeFsm = writerFsm("fs.symlinkSync(s, path.join(env.HOME || os.homedir(), '.local', 'bin', 'claude'));");
-  const constFsm = writerFsm("fs.symlinkSync(s, path.join('/Users/x', '.local', 'bin', 'claude'));");
-  assert.deepStrictEqual(resolveAllowList(entry(true), { fsm: homeFsm }).patterns, ['claude']);
-  assert.deepStrictEqual(resolveAllowList(entry(true), { fsm: constFsm }).patterns, []);
-  assert.deepStrictEqual(resolveAllowList(entry(false), { fsm: homeFsm }).patterns, [], 'a suite on the real home must not keep it');
+test('the claude-bin exemption, launcher era: kept only with a real link, home-derived writers and a redirected suite home', () => {
+  // run.mjs's own proof (localBinClaudeProven), over a fake fs: `src` is every file's text, `links` what lstat finds.
+  const { localBinClaudeProven } = require('./allow-list.cjs');
+  const LINK = '/real/.local/bin/claude';
+  const fsmOf = (src, links) => ({
+    readFileSync: () => src,
+    lstatSync: (p) => { if (links.includes(p)) return {}; const e = new Error(`ENOENT: ${p}`); e.code = 'ENOENT'; throw e; },
+  });
+  const entry = (redirected) => [{
+    pattern: 'claude', because: 'clode writes only the suite home\'s ~/.local/bin/claude',
+    provenBy: (fsm) => localBinClaudeProven(fsm, { files: ['/repo/libexec/clode-launcher.cjs'], writeFns: CLAUDE_BIN.writeFns, link: LINK, redirected }),
+  }];
+  const homeSrc = "fs.symlinkSync(s, path.join(env.HOME || os.homedir(), '.local', 'bin', 'claude'));";
+  const constSrc = "fs.symlinkSync(s, path.join('/Users/x', '.local', 'bin', 'claude'));";
+  assert.deepStrictEqual(resolveAllowList(entry(true), { fsm: fsmOf(homeSrc, [LINK]) }).patterns, ['claude']);
+  assert.deepStrictEqual(resolveAllowList(entry(true), { fsm: fsmOf(constSrc, [LINK]) }).patterns, []);
+  assert.deepStrictEqual(resolveAllowList(entry(false), { fsm: fsmOf(homeSrc, [LINK]) }).patterns, [], 'a suite on the real home must not keep it');
+  // CI: no operator install, so no updater to excuse. The exemption must drop, so the guard sees a test that
+  // CREATES the real link through the real home (the review's finding: otherwise that leak goes unseen on CI).
+  const ci = resolveAllowList(entry(true), { fsm: fsmOf(homeSrc, []) });
+  assert.deepStrictEqual(ci.patterns, [], 'no real ~/.local/bin/claude: nothing to excuse, keep watching');
+  assert.match(ci.findings.join('\n'), /not reachable/);
 });

@@ -132,6 +132,10 @@ function sourceContainsWrite(files, { writeFns, pathLiterals, fsm = realFs }) {
 // name declared elsewhere or twice, the literal used outside such a join — is an offender: it fails closed, so the
 // exemption drops and the guard watches the path. Same text heuristic as above, no dataflow: it proves the obvious
 // shapes, it does not prove every possible writer honest. Returns { writers, offenders: [{ file, why }] }.
+// os.homedir() (alone, or as the `env.HOME || os.homedir()` fallback) counts as "the suite home" only while HOME
+// is set in the WRITER'S process: the suite sets it for itself and every child that inherits its env, but a child
+// spawned with an env lacking HOME gets the real home from os.homedir() (getpwuid on POSIX). That hole is
+// test/suite-home-hermetic.test.cjs's rule 4 (no spawn env built without HOME), not something this text scan sees.
 const HOME_BASES = [
   /^os\.homedir\(\)$/,
   /^(?:process\.)?env\.HOME$/,
@@ -173,4 +177,18 @@ function homeDerivedWriters(files, { writeFns, pathLiterals, fsm = realFs }) {
   return { writers, offenders };
 }
 
-module.exports = { resolveAllowList, sourceContainsWrite, homeDerivedWriters, isTriviallyAlwaysTrue };
+// localBinClaudeProven — test/run.mjs's LOCAL_BIN_ALLOW 'claude' proof, here so its tests run the real thing. All
+// three must hold, or the exemption drops and the guard watches ~/.local/bin/claude:
+//   1. the REAL link exists now (lstat through `fsm`, so a dangling one counts). The exemption excuses CHANGES to an
+//      operator's install by its own updater; where none exists (CI) there is no updater to excuse, so the exemption
+//      drops as vacuous and a test whose `clode install` reached the real home and CREATED the link is caught;
+//   2. every writer of the path in `files` builds it on the home (homeDerivedWriters, no offenders);
+//   3. `redirected`: the suite runs under a home of its own (test/suite-home.cjs suiteHomeIsRedirected).
+const CLAUDE_BIN_LITERALS = ["'.local'", "'bin'", "'claude'"];
+function localBinClaudeProven(fsm, { files, writeFns, link, redirected }) {
+  try { fsm.lstatSync(link); } catch { return false; }
+  if (homeDerivedWriters(files, { writeFns, pathLiterals: CLAUDE_BIN_LITERALS, fsm }).offenders.length) return false;
+  return redirected === true;
+}
+
+module.exports = { resolveAllowList, sourceContainsWrite, homeDerivedWriters, localBinClaudeProven, isTriviallyAlwaysTrue };

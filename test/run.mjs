@@ -354,7 +354,7 @@ if (!fs.existsSync(NAUDE_BUNDLE) || !fs.existsSync(MAIN_BUNDLE)
 const guard = require('./hermetic-guard.cjs');
 const tree = require('./tree-guard.cjs');
 const worktreesProof = require('./worktrees-proof.cjs');
-const { resolveAllowList, homeDerivedWriters } = require('./allow-list.cjs');
+const { resolveAllowList, localBinClaudeProven } = require('./allow-list.cjs');
 // the REAL home's dirs: the suite runs under its own (above), and these are what it must never touch
 const home = realHome().HOME;
 const dataBase = process.env.XDG_DATA_HOME || path.join(home, '.local', 'share');
@@ -481,22 +481,18 @@ const LOCAL_BIN_ALLOW = [
       + 'suite runs under its own (test/suite-home.cjs): a clode write during the run lands in '
       + 'the suite\'s home, so a change to the REAL one is still the operator\'s updater, not us.',
     provenBy: (fsm) => {
-      // Two halves, both required. (1) Every writer of the path resolves it from the home:
-      // sourceContainsWrite's literal heuristic finds the writers in libexec/ and scripts/
-      // (a file calling one of WRITE_FNS and spelling '.local', 'bin', 'claude'; see its
-      // header in allow-list.cjs for what it misses), and homeDerivedWriters requires each
-      // to build the path on os.homedir()/HOME or clode-paths' homeDir — a writer built on
-      // a constant or the real home's saved value, or one the scan cannot read, drops this
-      // exemption. (2) The suite really runs under a home of its own (HOME and
-      // os.homedir() both differ from the saved real home), so "from the home" means the
-      // suite's. Either half false: the exemption drops and the guard watches the path.
-      const files = listSourceFiles(['libexec', 'scripts'], fsm);
-      const { offenders } = homeDerivedWriters(files, {
+      // Three conjuncts, all required (allow-list.cjs localBinClaudeProven says each one's why): (1) the REAL
+      // ~/.local/bin/claude exists now, so on a box with no native install (CI) the exemption drops as vacuous and
+      // a test that CREATES it through the real home is caught; (2) every writer of the path in libexec/ and
+      // scripts/ (sourceContainsWrite's literal heuristic, see its header for what it misses) builds it on
+      // os.homedir()/HOME or clode-paths' homeDir, never a constant or the real home's saved value;
+      // (3) the suite really runs under a home of its own, so "the home" means the suite's.
+      return localBinClaudeProven(fsm, {
+        files: listSourceFiles(['libexec', 'scripts'], fsm),
         writeFns: WRITE_FNS,
-        pathLiterals: ["'.local'", "'bin'", "'claude'"],
-        fsm,
+        link: path.join(home, '.local', 'bin', 'claude'),
+        redirected: suiteHomeIsRedirected(),
       });
-      return offenders.length === 0 && suiteHomeIsRedirected();
     },
   },
 ];
