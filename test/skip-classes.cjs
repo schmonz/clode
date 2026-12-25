@@ -55,6 +55,14 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
+    name: 'first-ring-providers-missing',
+    kind: 'gap',
+    match: /CLODE_MATRIX_PROVIDER_HOME/,
+    why: 'the fidelity matrix\'s rows are the union over every first-ring provider carve, and no job fetches them yet; '
+      + 'the fidelity-matrix CI job (fidelity-matrix plan, Task 8) supplies them',
+    until: GAP_REVIEW,
+  },
+  {
     name: 'deferred',
     kind: 'gap',
     match: /^DEFERRED\b/,

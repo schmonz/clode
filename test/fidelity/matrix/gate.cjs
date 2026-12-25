@@ -20,8 +20,12 @@
 //   baseline.json     { green }: cell keys that were fresh green when someone ran `--bless`. Only ever grows; a cell
 //                     leaves only by a reason in named.json or by its row being retired. A baseline cell that is
 //                     fresh red is the ratchet slipping: the gate's VIOLATION.
-//   named.json        { <cellKey|rowId>: reason }: known divergences, each with its written reason (and where it is
-//                     recorded). A named cell counts toward the 100% as green does; that is why it needs the reason.
+//   named.json        { <cellKey|rowId>: { because, matches } | { because, pending: true } }: known divergences.
+//                     `because` is the written reason and where it is recorded; `matches` is a regexp the diverging
+//                     result's `detail` must match for the cell to be `named` (model.cjs): a named divergence never
+//                     hides an unrelated red, because a divergence it does not describe stays red with the reason
+//                     shown beside it. An entry with no `matches` is refused (BROKEN). `pending: true` marks a known
+//                     divergence no provider yet reports a detail for: it counts for nothing and is listed in the report.
 const fs = require('node:fs');
 const path = require('node:path');
 const { FIRST_RING, SUBJECTS, STATES, secondRing, cellKey, aggregate } = require('./model.cjs');
@@ -146,7 +150,7 @@ function loadInputs({ env = process.env, resultsDir = env.CLODE_MATRIX_RESULTS |
     pin,
     carves: Object.keys(bins).sort(),
     golden: readJson(GOLDEN),
-    named: new Map(Object.entries(readJson(NAMED))),
+    named: readJson(NAMED),
     baseline: readJson(BASELINE),
     generated: { rows: live.rows, broken: live.broken },
     results: resultsDir ? readResults(resultsDir) : null,
@@ -178,9 +182,24 @@ function goldenDiff(golden, generatedRows) {
 const nodeNote = (i) => `node:* rows are enumerated under the running node ${i.runningNode}; the suite's pinned node is `
   + `${i.pinnedNode} (.tool-versions), so a node bump explains node:* rows coming and going`;
 
+// named.json -> { named: Map<key, { because, matches: RegExp }>, pending: [{ key, because }], broken: [why] }.
+function compileNamed(raw) {
+  const named = new Map();
+  const pending = [];
+  const broken = [];
+  for (const [key, e] of Object.entries(raw || {})) {
+    if (!e || typeof e !== 'object' || !reasoned(e.because)) { broken.push(`named.json entry ${key} has no \`because\``); continue; }
+    if (e.pending === true) { pending.push({ key, because: e.because }); continue; }
+    if (!reasoned(e.matches)) { broken.push(`named.json entry ${key} has no \`matches\` (a regexp over the diverging result's detail) and is not \`pending\``); continue; }
+    try { named.set(key, { because: e.because, matches: new RegExp(e.matches) }); }
+    catch (err) { broken.push(`named.json entry ${key}'s \`matches\` is not a regexp: ${err.message}`); }
+  }
+  return { named, pending, broken };
+}
+
 function judgeCells(i) {
   return aggregate({ rows: i.generated.rows, platforms: i.platforms, subjects: i.subjects, results: i.results || [],
-    identityNow: i.identityNow, named: i.named, notTarget: i.notTarget });
+    identityNow: i.identityNow, named: compileNamed(i.named).named, notTarget: i.notTarget });
 }
 
 // Cells with at least one record, all stale: unmeasured because the tree moved, not because nothing ever ran.
@@ -194,12 +213,15 @@ function staleKeys(i, cells) {
 //   2. every generated row is in the golden;
 //   3. with results: no baseline cell is fresh red (stale/unmeasured baseline cells are annotations);
 //   4. any generator BROKEN: examined 0, so the guard says BROKEN, listing them (as is a results directory with
-//      no records: the baseline judged against nothing is blind, not clean).
+//      no records: the baseline judged against nothing is blind, not clean; and a named.json entry the model cannot
+//      use: no `because`, or neither `matches` nor `pending`).
 // Plus the committed files' own integrity: a named entry or baseline cell must name a row that exists.
 function checkRatchet(i) {
   if (i.generated.broken.length) {
     return { findings: i.generated.broken.map((b) => `generator BROKEN: ${b}`), examined: 0 };
   }
+  const nb = compileNamed(i.named).broken;
+  if (nb.length) return { findings: nb, examined: 0 };
   // Results asked for and none there (a download that fetched nothing) judged nothing: blind, not clean.
   if (i.results && i.results.length === 0) {
     return { findings: [`CLODE_MATRIX_RESULTS names ${i.resultsDir}, which holds no reportCell records`], examined: 0 };
@@ -223,8 +245,7 @@ function checkRatchet(i) {
   for (const r of d.revived) findings.push(`row ${r} is retired but generated again: take it out of \`retired\``);
   const known = (row) => gen.has(row) || reasoned(retired[row]);
   const isCell = (k) => { const c = splitKey(k); return i.subjects.includes(c.subject) && i.platforms.includes(c.platform); };
-  for (const [k, reason] of i.named) {
-    if (!reasoned(reason)) findings.push(`named.json entry ${k} has no reason`);
+  for (const k of Object.keys(i.named)) {
     if (!known(k.split('|')[0])) findings.push(`named.json entry ${k} names no generated or retired row`);
     if (k.includes('|') && !isCell(k)) findings.push(`named.json entry ${k} names no matrix subject and platform`);
   }
@@ -280,7 +301,7 @@ function buildReport(i) {
   const red = [];
   for (const [k, c] of cells) {
     const { row, subject, platform } = splitKey(k);
-    if (c.state === 'red') red.push({ cell: k, sources: c.sources });
+    if (c.state === 'red') red.push({ cell: k, sources: c.sources, ...(c.named ? { named: c.named } : {}) });
     if (!first.has(platform)) continue;
     const f = familyOf(row);
     byFamily[f] = byFamily[f] || zero();
@@ -313,6 +334,7 @@ function buildReport(i) {
     red: red.sort((a, b) => (a.cell < b.cell ? -1 : 1)),
     stale: staleKeys(i, cells),
     undecided: undecidedReasons(i),
+    pending: compileNamed(i.named).pending,
     knownGaps: KNOWN_GAPS,
     golden: { added: d.added, removed: d.removed, nodeNote: [...d.added, ...d.removed].some((r) => familyOf(r) === 'node') ? nodeNote(i) : null },
     providerLog: i.providerLog || [],
@@ -339,11 +361,16 @@ function formatReport(r) {
   for (const [f, c] of Object.entries(r.byFamily).sort()) L.push(`  ${f.padEnd(7)} ${STATES.map((s) => `${s} ${c[s]}`).join(', ')}`);
   L.push('');
   L.push(`red cells: ${r.red.length}`);
-  for (const x of r.red) L.push(`  ${x.cell}  [${x.sources.join(', ')}]`);
+  for (const x of r.red) {
+    L.push(`  ${x.cell}  [${x.sources.join(', ')}]`);
+    if (x.named) L.push(`    a named divergence is on this cell, but this result is not it: ${x.named}`);
+  }
   L.push(`stale cells (recorded on another tree, now unmeasured): ${r.stale.length}`);
   for (const k of r.stale) L.push(`  ${k}`);
   L.push(`undecided (cells stay targets, unmeasured): ${r.undecided.length}`);
   for (const u of r.undecided) L.push(`  ${u.subject} on ${u.platform}: ${u.reason}`);
+  L.push(`pending named divergences (known, no provider reports them yet; they count for nothing): ${r.pending.length}`);
+  for (const p of r.pending) L.push(`  ${p.key}: ${p.because}`);
   L.push(`known gaps (not yet rows, so not in the denominator): ${r.knownGaps.length}`);
   for (const g of r.knownGaps) L.push(`  ${g}`);
   if (r.golden.added.length || r.golden.removed.length) {
@@ -389,5 +416,5 @@ function addNewRows(generated, file = GOLDEN) {
 module.exports = {
   KNOWN_GAPS, GOLDEN, BASELINE, NAMED,
   firstRingCarves, providerBins, liveRows, identityOfRecord, loadInputs, pinnedNode,
-  goldenDiff, checkRatchet, buildReport, formatReport, bless, addNewRows,
+  goldenDiff, compileNamed, checkRatchet, buildReport, formatReport, bless, addNewRows,
 };

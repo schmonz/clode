@@ -34,16 +34,33 @@ const agg = (o) => m.aggregate({
   named: new Map(), notTarget: () => null, ...o,
 });
 
-test('named divergence -> named even when the verdict is diverge (cellKey or bare row)', () => {
-  const results = [rec({ verdict: 'diverge' })];
+const entry = (because, matches = /.*/) => ({ because, matches });
+test('named divergence -> named when the diverge\'s detail matches the entry (cellKey or bare row)', () => {
+  const results = [rec({ verdict: 'diverge', detail: 'ELOOP: Symbolic link loop' })];
   const k = m.cellKey({ row: 'r1', subject: 'quaude', platform: 'darwin-arm64' });
   assert.equal(k, 'r1|quaude|darwin-arm64');
-  const a = agg({ results, named: new Map([[k, 'why']]) });
+  const a = agg({ results, named: new Map([[k, entry('why', /Symbolic link loop/)]]) });
   assert.equal(a.cells.get(k).state, 'named');
   assert.equal(a.cells.get(k).reason, 'why');
-  assert.equal(agg({ results, named: new Map([['r1', 'row-wide']]) }).cells.get(k).state, 'named');
-  const both = agg({ results, named: new Map([['r1', 'row'], [k, 'cell']]) });
+  assert.equal(agg({ results, named: new Map([['r1', entry('row-wide')]]) }).cells.get(k).state, 'named');
+  const both = agg({ results, named: new Map([['r1', entry('row')], [k, entry('cell')]]) });
   assert.equal(both.cells.get(k).reason, 'cell');
+});
+
+test('a diverge the named entry does not describe stays red, carrying the entry\'s reason', () => {
+  const k = 'r1|quaude|darwin-arm64';
+  const named = new Map([[k, entry('musl wording', /Symbolic link loop/)]]);
+  const other = agg({ results: [rec({ verdict: 'diverge', detail: 'printed 3 matches, native 4' })], named });
+  assert.deepEqual(other.cells.get(k), { state: 'red', sources: ['s1'], named: 'musl wording' });
+  const mixed = agg({ named, results: [rec({ verdict: 'diverge', detail: 'Symbolic link loop', source: 'a' }),
+    rec({ verdict: 'diverge', source: 'b' })] });
+  assert.equal(mixed.cells.get(k).state, 'red', 'one undescribed divergence (no detail) is enough');
+});
+
+test('a named entry counts nothing unmeasured, and a fresh match is plain green', () => {
+  const named = new Map([['r1', entry('why')]]);
+  assert.equal(agg({ named }).cells.get('r1|quaude|darwin-arm64').state, 'unmeasured');
+  assert.equal(agg({ named, results: [rec()] }).cells.get('r1|quaude|darwin-arm64').state, 'green');
 });
 
 test('notTarget reason -> not-a-target, excluded from percent', () => {

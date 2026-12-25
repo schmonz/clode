@@ -29,7 +29,7 @@ const inputs = (o = {}) => ({
   golden: { rows: ['env:X', 'tool:A:print'], retired: {} },
   generated: { rows: ['env:X', 'tool:A:print'], broken: [] },
   baseline: { green: [] },
-  named: new Map(),
+  named: {},
   results: null,
   resultsDir: null,
   identityNow: NOW,
@@ -91,7 +91,7 @@ test('with results: a baseline cell that is fresh red fails, naming its sources'
   const unjudged = G.checkRatchet(inputs({ baseline, results: null }));
   assert.deepEqual(unjudged.findings, [], 'without CLODE_MATRIX_RESULTS the baseline is not judged');
   assert.match(unjudged.note, /no CLODE_MATRIX_RESULTS/);
-  const named = G.checkRatchet(inputs({ baseline, results: [rec({ verdict: 'diverge' })], named: new Map([[KEY, 'musl wording']]) }));
+  const named = G.checkRatchet(inputs({ baseline, results: [rec({ verdict: 'diverge' })], named: { [KEY]: { because: 'musl wording', matches: '.*' } } }));
   assert.deepEqual(named.findings, [], 'a cell leaves the baseline by a reason in named.json');
   const retiredRow = G.checkRatchet(inputs({ baseline, results: [rec({ verdict: 'diverge' })],
     golden: { rows: ['env:X', 'tool:A:print'], retired: { 'tool:A:print': 'gone' } }, generated: { rows: ['env:X'], broken: [] } }));
@@ -130,12 +130,11 @@ test('a results directory with no records is BROKEN, not a clean baseline', () =
 });
 
 test('named.json and baseline.json may name only rows that exist', () => {
-  const f = G.checkRatchet(inputs({ named: new Map([['env:GONE', 'why'], ['env:X', '']]), baseline: { green: ['env:NOPE|quaude|darwin-arm64'] } }))
+  const f = G.checkRatchet(inputs({ named: { 'env:GONE': { because: 'why', matches: 'x' } }, baseline: { green: ['env:NOPE|quaude|darwin-arm64'] } }))
     .findings.join('\n');
   assert.match(f, /named\.json entry env:GONE names no generated or retired row/);
-  assert.match(f, /named\.json entry env:X has no reason/);
   assert.match(f, /baseline cell env:NOPE\|quaude\|darwin-arm64 names no generated row/);
-  const typo = G.checkRatchet(inputs({ named: new Map([['env:X|quaude|darwin-amd64', 'why']]), baseline: { green: ['env:X|qaude|darwin-arm64'] } }))
+  const typo = G.checkRatchet(inputs({ named: { 'env:X|quaude|darwin-amd64': { because: 'why', matches: 'x' } }, baseline: { green: ['env:X|qaude|darwin-arm64'] } }))
     .findings.join('\n');
   assert.match(typo, /named\.json entry env:X\|quaude\|darwin-amd64 names no matrix subject and platform/);
   assert.match(typo, /baseline cell env:X\|qaude\|darwin-arm64 names no matrix subject and platform/);
@@ -143,8 +142,9 @@ test('named.json and baseline.json may name only rows that exist', () => {
 
 test('the report: counts, first-ring percent, red cells with sources, stale cells, undecided reasons, known gaps', () => {
   const i = inputs({
-    results: [rec(), rec({ row: 'env:X', verdict: 'diverge', source: 'rig:nb:1' }), rec({ subject: 'naude', identity: { ...NOW, engine: 'old' } })],
-    named: new Map([['env:X|naude|darwin-arm64', 'reason']]),
+    results: [rec(), rec({ row: 'env:X', verdict: 'diverge', source: 'rig:nb:1' }), rec({ subject: 'naude', identity: { ...NOW, engine: 'old' } }),
+      rec({ row: 'env:X', subject: 'naude', verdict: 'diverge', detail: 'libuv wording', source: 'rig:nb:1' })],
+    named: { 'env:X|naude|darwin-arm64': { because: 'reason', matches: 'libuv' }, 'env:X|quaude|linux-x64-musl': { because: 'soon', pending: true } },
     notTarget: notTarget({ 'tool:A:print|naude|linux-x64-musl': 'naude does not run on linux-x64-musl', 'env:X|naude|linux-x64-musl': 'naude does not run on linux-x64-musl' },
       { 'quaude|linux-x64-musl': 'the linux carve is not on hand' }),
     pin: '2.1.337', carves: ['darwin-arm64'],
@@ -164,6 +164,46 @@ test('the report: counts, first-ring percent, red cells with sources, stale cell
   assert.match(text, /env:X\|quaude\|darwin-arm64 {2}\[rig:nb:1\]/);
   assert.match(text, /quaude on linux-x64-musl: the linux carve is not on hand/);
   assert.match(text, /first ring: 33\.3%/);
+  assert.deepEqual(r.pending, [{ key: 'env:X|quaude|linux-x64-musl', because: 'soon' }]);
+  assert.match(text, /pending named divergences .*: 1\n {2}env:X\|quaude\|linux-x64-musl: soon/);
+});
+
+// A named divergence never hides an unrelated red (coordinator ruling on Task 6).
+const DIV = (detail, source = 'ci:1:suite') => rec({ verdict: 'diverge', detail, source });
+const MUSL = { [KEY]: { because: 'musl wording (BACKLOG.md)', matches: 'Symbolic link loop' } };
+test('a diverge whose detail matches the named entry is named', () => {
+  const r = G.buildReport(inputs({ named: MUSL, results: [DIV('rg: ./self: Symbolic link loop (os error 40)')], pin: 'p', carves: [] }));
+  assert.equal(r.counts.named, 1);
+  assert.deepEqual(r.red, []);
+});
+
+test('a diverge on the same cell that the entry does not describe stays red, with the entry\'s reason beside it', () => {
+  const r = G.buildReport(inputs({ named: MUSL, results: [DIV('printed 3 matches where native printed 4', 'rig:x:1')], pin: 'p', carves: [] }));
+  assert.equal(r.counts.named, 0);
+  assert.deepEqual(r.red, [{ cell: KEY, sources: ['rig:x:1'], named: 'musl wording (BACKLOG.md)' }]);
+  assert.match(G.formatReport(r), /a named divergence is on this cell, but this result is not it: musl wording/);
+  const blessed = G.checkRatchet(inputs({ named: MUSL, baseline: { green: [KEY] }, results: [DIV('printed 3 matches')] }));
+  assert.match(blessed.findings.join('\n'), /baseline cell .* is fresh red/, 'and a blessed cell so red fails the gate');
+});
+
+test('a named entry with no `matches` (and not pending), no `because`, or a bad regexp is refused: BROKEN', () => {
+  for (const [entry, why] of [[{ because: 'why' }, /has no `matches`/], [{ matches: 'x' }, /has no `because`/],
+    ['just a string', /has no `because`/], [{ because: 'why', matches: '(' }, /is not a regexp/]]) {
+    const r = G.checkRatchet(inputs({ named: { [KEY]: entry } }));
+    assert.equal(r.examined, 0, JSON.stringify(entry));
+    assert.match(r.findings.join('\n'), why);
+    const v = checkGate({ name: 'fidelity-matrix-named-fixture', read: () => inputs({ named: { [KEY]: entry } }), scan: G.checkRatchet, control: () => null, floor: 1 });
+    assert.equal(v.verdict, BROKEN);
+  }
+});
+
+test('a pending named entry is listed, and counts for nothing', () => {
+  const pending = { [KEY]: { because: 'musl wording: no provider reports error text yet', pending: true } };
+  const r = G.buildReport(inputs({ named: pending, results: [DIV('rg: ./self: Symbolic link loop (os error 40)')], pin: 'p', carves: [] }));
+  assert.equal(r.counts.named, 0);
+  assert.equal(r.counts.red, 1, 'its divergence is still red');
+  assert.deepEqual(r.pending, [{ key: KEY, because: 'musl wording: no provider reports error text yet' }]);
+  assert.deepEqual(G.checkRatchet(inputs({ named: pending })).findings, [], 'a pending entry is valid without `matches`');
 });
 
 test('the known gaps are the three the controller named, as one data list', () => {
@@ -208,9 +248,10 @@ test('the committed files parse and have the documented shapes', () => {
   assert.deepEqual(golden.rows, [...golden.rows].sort(), 'sorted, so a diff reads');
   assert.ok(Array.isArray(read('baseline.json').green));
   const named = read('named.json');
-  for (const [k, why] of Object.entries(named)) {
+  assert.deepEqual(G.compileNamed(named).broken, []);
+  for (const [k, e] of Object.entries(named)) {
     assert.ok(new Set(golden.rows).has(k.split('|')[0]), `${k} names a golden row`);
-    assert.match(why, /(BACKLOG\.md|memory|libexec\/)/, `${k} cites where the divergence is recorded`);
+    assert.match(e.because, /(BACKLOG\.md|memory|libexec\/)/, `${k} cites where the divergence is recorded`);
   }
 });
 

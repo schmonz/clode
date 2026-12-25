@@ -11,7 +11,9 @@
 //
 // STATES. green = fresh match; red = fresh diverge (a fresh red beats a fresh green);
 // unmeasured = no fresh record (staleness is identity-only, never time-based);
-// named = a written reason for a known divergence (wins over any verdict);
+// named = a fresh divergence that IS a known one: a named entry { because, matches } and every fresh diverge's
+//   detail matching `matches` (a divergence the entry does not describe stays red; a named cell with no fresh
+//   diverge is judged as any other, so a named entry never counts a cell nobody measured);
 // not-a-target = the subject cannot run there / carve says the row does not apply.
 // 100% = (green + named) / (all cells - not-a-target), FIRST RING ONLY.
 const STATES = ['green', 'red', 'unmeasured', 'named', 'not-a-target'];
@@ -45,6 +47,9 @@ function isStale(record, identityNow) {
 // ONE cell's records -> state. Never returns named / not-a-target (aggregate's business).
 function judge(results, identityNow) {
   const fresh = results.filter((r) => !isStale(r, identityNow));
+  return judgeFresh(fresh);
+}
+function judgeFresh(fresh) {
   const sources = [...new Set(fresh.map((r) => r.source))];
   if (fresh.some((r) => r.verdict === 'diverge')) return { state: 'red', sources };
   if (fresh.some((r) => r.verdict === 'match')) return { state: 'green', sources };
@@ -67,12 +72,19 @@ function aggregate({ rows, platforms, subjects, results, identityNow, named, not
     for (const subject of subjects) {
       for (const platform of platforms) {
         const k = cellKey({ row, subject, platform });
-        const j = judge(byCell.get(k) || [], identityNow);
+        const fresh = (byCell.get(k) || []).filter((r) => !isStale(r, identityNow));
+        const j = judgeFresh(fresh);
         let cell;
         const nt = notTarget(row, subject, platform);
+        const entry = named.has(k) ? named.get(k) : named.get(row);
         if (nt) cell = { state: 'not-a-target', sources: j.sources, reason: nt };
-        else if (named.has(k) || named.has(row)) {
-          cell = { state: 'named', sources: j.sources, reason: named.has(k) ? named.get(k) : named.get(row) };
+        else if (entry && j.state === 'red') {
+          // NAMED ONLY WHEN THE DIVERGENCE IS THE NAMED ONE: every fresh diverge's detail matches the entry. Any
+          // other divergence on the cell stays red, carrying the entry's reason so the reader sees both.
+          const diverges = fresh.filter((r) => r.verdict === 'diverge');
+          cell = diverges.every((r) => entry.matches.test(r.detail === undefined ? '' : String(r.detail)))
+            ? { state: 'named', sources: j.sources, reason: entry.because }
+            : { ...j, named: entry.because };
         } else cell = j;
         cells.set(k, cell);
         counts[cell.state]++;

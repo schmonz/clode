@@ -132,3 +132,21 @@ test('the record names its driver files (repo-relative POSIX), defaulting to the
   assert.deepEqual(b.driverFiles, ['test/tool-driver.cjs', 'test/fidelity/matrix/report-cell.test.cjs']);
   assert.equal(b.identity.drivers, evidenceInputs(REPO, b.driverFiles).drivers);
 });
+
+// The gate's per-record identity (gate.cjs identityOfRecord): a record is fresh against ITS OWN drivers' hash, and a
+// record that names no driver files, or names one that is gone, can never be fresh.
+test('a record is judged fresh against its own drivers; no driverFiles, or a vanished one, is stale', () => {
+  const { identityOfRecord } = require('./gate.cjs');
+  const { judge } = require('./model.cjs');
+  const d = tmp();
+  withOut(d, () => reportCell(cell()));
+  const [r] = readResults(d);
+  const now = identityOfRecord();
+  assert.equal(judge([r], now).state, 'green');
+  const { driverFiles, ...noDrivers } = r;
+  assert.deepEqual(driverFiles, ['test/fidelity/matrix/report-cell.test.cjs']);
+  assert.equal(judge([noDrivers], now).state, 'unmeasured');
+  assert.equal(judge([{ ...r, driverFiles: ['test/fidelity/matrix/no-such-driver.test.cjs'] }], now).state, 'unmeasured');
+  assert.equal(judge([{ ...r, driverFiles: ['test/fidelity/matrix/model.test.cjs'] }], now).state, 'unmeasured',
+    'another test\'s drivers hash is not this record\'s');
+});
