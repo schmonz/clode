@@ -19,6 +19,7 @@ const { sandbox, REPO } = require('../e2e.cjs');
 const { captureSession, frameText, seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { judgeCells } = require('./matrix/differential.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
@@ -38,7 +39,7 @@ function lineWidths(screen) {
 }
 const NARROW = 60;
 
-let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, DIR = null;
+let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, DIR = null, NVER = null, QUAUDE_ERR = null;
 before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
@@ -47,6 +48,7 @@ before(async () => {
   if (!native) { SKIP = 'no pinned native claude (set CLODE_PROVIDER_BIN to the pinned provider, or CLODE_NATIVE_CLAUDE)'; return; }
   const nver = version([native], cleanEnv({ DISABLE_AUTOUPDATER: '1' }));
   if (!nver) { SKIP = 'native claude did not run here'; return; }
+  NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-resize-'));
@@ -71,25 +73,32 @@ before(async () => {
     return frameText(narrow.frame);
   };
   NATIVE = await shoot([native], 'native');
-  QUAUDE = await shoot([quaude], 'quaude');
+  // quaude's capture failing (never settled, after native's did) is quaude's finding, not the harness's: kept, and thrown
+  // by the tests below, so the matrix cell can say diverge where a before() that threw would report nothing.
+  try { QUAUDE = await shoot([quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
 });
+function assertQuaudeCaptured() { if (QUAUDE_ERR) throw QUAUDE_ERR; }
 after(() => {
   if (SBX) { try { fs.rmSync(SBX.dir, { recursive: true, force: true }); } catch { /* */ } }
   if (DIR) { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* */ } }
 });
 
-test('native reflows to the narrower width on SIGWINCH (harness sanity)', (t) => {
-  if (SKIP) { t.skip(SKIP); return; }
+function nativeReflowed() {
   const w = lineWidths(NATIVE);
   assert.ok(w.length > 3, `native render captured too little:\n${NATIVE.slice(-400)}`);
   // The frame reflowed: nothing wider than the new terminal (a small slack for
   // rounding), and the max line reaches the new width (the rule spans it).
   assert.ok(Math.max(...w) <= NARROW + 2, `native did not reflow: max width ${Math.max(...w)} > ${NARROW}`);
   assert.ok(Math.max(...w) >= NARROW - 4, `native reflow suspiciously narrow: ${Math.max(...w)}`);
+}
+
+test('native reflows to the narrower width on SIGWINCH (harness sanity)', (t) => {
+  if (SKIP) { t.skip(SKIP); return; }
+  nativeReflowed();
 });
 
-test('quaude reflows to the same width as native on SIGWINCH (no stale wide frame)', (t) => {
-  if (SKIP) { t.skip(SKIP); return; }
+function quaudeReflowed() {
+  assertQuaudeCaptured();
   const q = QUAUDE.replace(STRIP, '');
   assert.doesNotMatch(q, /�|not implemented|not a function|TypeError|undefined is not|node-shim:/, 'quaude render shows a corruption/shim-error marker');
   const qw = lineWidths(QUAUDE);
@@ -101,4 +110,12 @@ test('quaude reflows to the same width as native on SIGWINCH (no stale wide fram
   // And it reflows to the same max width as native (fidelity of the reflow).
   assert.strictEqual(Math.max(...qw), Math.max(...lineWidths(NATIVE)),
     `quaude reflow width != native\n  native: ${Math.max(...lineWidths(NATIVE))}\n  quaude: ${Math.max(...qw)}`);
+}
+
+// THE MATRIX CELL (test/fidelity/matrix/differential.cjs): RECIPE D6, against the pinned native. Native's own reflow
+// (the harness sanity above) is the reference's check: a native that did not reflow judges nothing.
+test('quaude reflows to the same width as native on SIGWINCH (no stale wide frame)', (t) => {
+  if (SKIP) { t.skip(SKIP); return; }
+  judgeCells({ rows: ['recipe:D6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lineWidths(NATIVE) },
+    { reference: nativeReflowed, subject: quaudeReflowed });
 });

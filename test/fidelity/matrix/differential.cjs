@@ -1,0 +1,118 @@
+'use strict';
+// differential.cjs — how a fidelity DIFFERENTIAL reports its matrix cells (fidelity-matrix Task 7b).
+//
+// A differential runs a REFERENCE (upstream's native, or naude) and the SUBJECT (quaude) on one scenario in one test,
+// and judges the subject against what the reference did. Its cell is that judgment, so it is reported where the test
+// already decides it, from the same checks the test asserts, never from a second reading of the outputs: a cell must
+// never read match while its test fails (controller ruling, Task 7a review). Two shapes, one rule set:
+//
+//   judgeCells(spec, { reference, subject })  for a test that asserts inline. The two arguments are the test's own
+//       assertions, split: `reference` the ones about the reference (it ran, it answered), `subject` the rest (quaude's
+//       own, and quaude against the reference). Both run, in that order; the first that throws is rethrown, so the
+//       test fails exactly as it did, and the cell is reported first:
+//         - the reference's checks failed, or its run was cut by the harness's timeout: NOTHING (the reference never
+//           gave an answer to judge against; the test is red on its own);
+//         - the subject's run was cut by the timeout while the reference's finished: diverge, "quaude hung" (a hang
+//           the reference did not have; controller ruling 2026-12-25);
+//         - the subject's checks failed: diverge, the detail the failed assertion's message;
+//         - the subject's checks passed and RETURNED { diverges: detail }: diverge, that detail, and the test passes. Only
+//           for a divergence the test exists to observe (a named one, test/fidelity/matrix/named.json, whose detail is
+//           what the entry's `matches` reads); the gate, not the test, decides it is named;
+//         - else match.
+//   guardCells(spec) -> onGate(result)  for a guard (test/guard.cjs): handed to guardTests, it sees the live gate's
+//       verdict. SKIP never reaches it; BROKEN (the guard was blind) and any finding `referenceFinding` matches report
+//       NOTHING; otherwise VIOLATION is diverge (the findings) and OK is match.
+//
+// ROWS are string literals at the call site (controller ruling: a static scan maps tests to rows), and each must be a
+// row of rows-golden.json, or this throws: a typo would otherwise report a cell no row reads. REFERENCE 'upstream' must
+// be the pinned version (UPSTREAM_PIN) when a version is given, as test/tool-driver.cjs's noteToolCells requires,
+// checked only when CLODE_MATRIX_OUT is set (a plain run records nothing and is not refused for an instrument it does
+// not use). Every record goes through report-cell.cjs's reportCell; driverFiles is the calling test file.
+const fs = require('node:fs');
+const path = require('node:path');
+
+const GOLDEN = path.join(__dirname, 'rows-golden.json');
+let goldenMemo;
+function goldenRows() {
+  if (!goldenMemo) goldenMemo = new Set(JSON.parse(fs.readFileSync(GOLDEN, 'utf8')).rows);
+  return goldenMemo;
+}
+
+const clip = (x) => (x.length > 600 ? `${x.slice(0, 600)}...` : x);
+const HUNG = 'quaude hung: its run did not finish within the harness\'s budget, which the reference\'s finished within';
+
+function validRows(rows, known) {
+  if (!Array.isArray(rows) || !rows.length || !rows.every((r) => typeof r === 'string' && r)) {
+    throw new Error(`differential: rows must be a non-empty array of row ids, got ${JSON.stringify(rows)}`);
+  }
+  const unknown = rows.filter((r) => !known(r));
+  if (unknown.length) throw new Error(`differential: ${unknown.join(', ')} is not a row of rows-golden.json`);
+}
+
+function checkPin(reference, referenceVersion, pin) {
+  if (reference !== 'upstream' || referenceVersion === undefined) return;
+  const want = pin();
+  if (referenceVersion !== want) {
+    throw new Error(`differential: the upstream reference that ran is ${referenceVersion}, not the pinned ${want}: a cell `
+      + 'judged against it is not upstream\'s; point CLODE_PROVIDER_BIN at the pinned provider');
+  }
+}
+
+function defaults(o) {
+  const rc = () => require('./report-cell.cjs');
+  return {
+    subject: 'quaude', platform: undefined, driverFiles: undefined,
+    report: (rec) => rc().reportCell(rec),
+    known: (r) => goldenRows().has(r),
+    pin: () => require('../../provider-resolve.cjs').pinnedVersion(),
+    enabled: () => !!process.env.CLODE_MATRIX_OUT,
+    callerFile: () => rc().callerFile([__filename]),
+    ...o,
+  };
+}
+
+function emit(s, verdict, detail, referenceOutput) {
+  const driverFiles = s.driverFiles || [s.callerFile()];
+  for (const row of s.rows) {
+    s.report({ row, subject: s.subject, platform: s.platform, verdict, reference: s.reference,
+      referenceOutput: referenceOutput === undefined ? null : referenceOutput, driverFiles,
+      ...(detail === undefined ? {} : { detail: clip(detail) }) });
+  }
+}
+
+function judgeCells(spec, { reference: refCheck = () => {}, subject: subjCheck = () => {} } = {}) {
+  const s = defaults(spec);
+  validRows(s.rows, s.known);
+  let refErr = null, subjErr = null, said;
+  try { refCheck(); } catch (e) { refErr = e; }
+  if (!refErr) { try { said = subjCheck(); } catch (e) { subjErr = e; } }
+  const expected = said && typeof said === 'object' && typeof said.diverges === 'string' && said.diverges ? said.diverges : null;
+  if (said !== undefined && !expected) throw new Error('differential: a subject check returns nothing, or { diverges: <detail> } for a divergence its test expects');
+  if (s.enabled() && !refErr && !s.referenceTimedOut) {
+    checkPin(s.reference, s.referenceVersion, s.pin);
+    if (s.subjectTimedOut) emit(s, 'diverge', HUNG, s.referenceOutput);
+    else if (subjErr) emit(s, 'diverge', String(subjErr && subjErr.message || subjErr), s.referenceOutput);
+    else if (expected) emit(s, 'diverge', expected, s.referenceOutput);
+    else emit(s, 'match', undefined, s.referenceOutput);
+  }
+  if (refErr) throw refErr;
+  if (subjErr) throw subjErr;
+}
+
+function guardCells(spec) {
+  const s = defaults(spec);
+  validRows(s.rows, s.known);
+  // the test file that made this hook, now: by the time the gate calls it, the caller is test/guard.cjs
+  s.driverFiles = s.driverFiles || [s.callerFile()];
+  const isRef = (f) => !!s.referenceFinding && s.referenceFinding.test(f);
+  return function onGate(r) {
+    if (!s.enabled() || r.verdict === 'SKIP' || r.verdict === 'BROKEN') return;
+    if (r.findings.some(isRef)) return;
+    checkPin(s.reference, typeof s.referenceVersion === 'function' ? s.referenceVersion() : s.referenceVersion, s.pin);
+    const out = { examined: r.examined };
+    if (r.verdict === 'OK') emit(s, 'match', undefined, out);
+    else emit(s, 'diverge', s.detail ? s.detail(r) : r.findings.join('; '), out);
+  };
+}
+
+module.exports = { judgeCells, guardCells, HUNG };

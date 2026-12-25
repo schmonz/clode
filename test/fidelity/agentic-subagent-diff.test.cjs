@@ -21,6 +21,7 @@ const path = require('node:path');
 const { spawn } = require('node:child_process');
 const { REPO, tjsPath, skipUnlessTjs, isApeFile, wantsTrampoline, LOADER } = require('../node-shim-helper.cjs');
 const { assertDebugLogClean } = require('../debug-log-gate.cjs');
+const { judgeCells } = require('./matrix/differential.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
 const { toolResult, toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 
@@ -123,7 +124,7 @@ async function engineRun(cmd, argv) {
   const r = await run(cmd, [...argv(cli), '-p', 'delegate the work', '--allowedTools', 'Task',
     '--debug', '--debug-to-stderr'], dir, env, 90000);
   fs.rmSync(configDir, { recursive: true, force: true });
-  const result = { status: r.status, done: /TASKDONE/.test(r.stdout), requests: mock.requests, stderr: r.stderr };
+  const result = { status: r.status, done: /TASKDONE/.test(r.stdout), requests: mock.requests, stderr: r.stderr, timedOut: !!r.timedOut };
   await mock.close();
   return result;
 }
@@ -143,15 +144,27 @@ test('subagent (Task) dispatch is identical under naude and quaude', async (t) =
   assertFailsOnMissingOutput(answered, TASK);
   const naude = await engineRun(process.execPath, (cli) => [cli]);
   const quaude = await engineRun(tjsPath(), (cli) => ['run', LOADER, cli]);
-  assert.strictEqual(naude.status, 0, 'naude did not exit 0');
-  assert.strictEqual(quaude.status, 0, 'quaude did not exit 0');
-  assert.ok(naude.done && quaude.done, 'both engines must reach the final turn');
-  assert.ok(answered(naude), `naude's Task tool_result lacks the subagent's answer: ${JSON.stringify(toolResultText(naude, TASK.id))}`);
-  assert.ok(answered(quaude), `quaude's Task tool_result lacks the subagent's answer: ${JSON.stringify(toolResultText(quaude, TASK.id))}`);
-  assert.strictEqual(handBack(quaude), handBack(naude), 'quaude Task tool_result must byte-match naude');
-  assert.match(quaude.stderr, DEBUG_LINE, 'quaude wrote no --debug-to-stderr log, so the check below would read nothing');
-  const refused = quaude.stderr.split('\n').filter((l) => REGEXP_REFUSED.test(l));
-  assert.deepStrictEqual(refused, [], 'quaude refused a RegExp native accepts, on this turn');
-  // the whole log, READ (test/debug-log-gate.cjs): quaude's held to naude's on the same turn
-  assertDebugLogClean({ label: 'quaude (Task dispatch)', quaude: quaude.stderr, reference: naude.stderr });
+  // THE MATRIX CELLS (test/fidelity/matrix/differential.cjs): a tool driver whose reference is NAUDE, so not
+  // test/tool-driver.cjs's noteToolCells (upstream only). The row is the Task call's tool as the carve names it (Task is
+  // Agent's alias) in the mode the turn ran (-p with --allowedTools: print, the mode its control declares), and RECIPE
+  // H6; the verdict is exactly the assertions below.
+  judgeCells({ rows: ['tool:Agent:print', 'recipe:H6'], reference: 'naude', referenceOutput: handBack(naude),
+    referenceTimedOut: naude.timedOut, subjectTimedOut: quaude.timedOut }, {
+    reference: () => {
+      assert.strictEqual(naude.status, 0, 'naude did not exit 0');
+      assert.ok(naude.done, 'naude must reach the final turn');
+      assert.ok(answered(naude), `naude's Task tool_result lacks the subagent's answer: ${JSON.stringify(toolResultText(naude, TASK.id))}`);
+    },
+    subject: () => {
+      assert.strictEqual(quaude.status, 0, 'quaude did not exit 0');
+      assert.ok(quaude.done, 'quaude must reach the final turn');
+      assert.ok(answered(quaude), `quaude's Task tool_result lacks the subagent's answer: ${JSON.stringify(toolResultText(quaude, TASK.id))}`);
+      assert.strictEqual(handBack(quaude), handBack(naude), 'quaude Task tool_result must byte-match naude');
+      assert.match(quaude.stderr, DEBUG_LINE, 'quaude wrote no --debug-to-stderr log, so the check below would read nothing');
+      const refused = quaude.stderr.split('\n').filter((l) => REGEXP_REFUSED.test(l));
+      assert.deepStrictEqual(refused, [], 'quaude refused a RegExp native accepts, on this turn');
+      // the whole log, READ (test/debug-log-gate.cjs): quaude's held to naude's on the same turn
+      assertDebugLogClean({ label: 'quaude (Task dispatch)', quaude: quaude.stderr, reference: naude.stderr });
+    },
+  });
 });

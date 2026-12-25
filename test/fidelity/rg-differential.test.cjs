@@ -92,6 +92,10 @@ const { parseRgRefusal } = require('../../libexec/rg-native.cjs');
 const { rgOracle, rgOracleSkip, rgNative } = require('../provider-resolve.cjs');
 const { tjsPath, resolveBin } = require('../node-shim-helper.cjs');
 const { builtQuaude, builtNaude } = require('../built-binary.cjs');
+const { driveTool } = require('../tool-driver.cjs');
+const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
+const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
+const { judgeCells } = require('./matrix/differential.cjs');
 
 // Measured: RG_MATRIX's cells per tree kind: 21 Grep argv x 2 directory target forms plus 3
 // Glob argv x 2 (2026-09-28); for bin2 the 21 Grep argv once more naming early.dat; for root
@@ -676,3 +680,61 @@ test('makeRgTree refuses a tree whose ancestor holds .git, .ignore or .rgignore'
 });
 
 module.exports = { readCells, scanCells, controlCells, KIND_FLOORS, ANSWERED_FLOORS, BASH_FLOOR, BASH_ANSWERED_FLOOR };
+
+// ---- USE_BUILTIN_RIPGREP=0 with a host rg: the named divergence, measured ------------------------------------------
+//
+// THE ONE PLACE upstream's rg route and quaude's are MEANT to differ (test/fidelity/matrix/named.json
+// env:USE_BUILTIN_RIPGREP; user decision 2026-08-21, memory rg-divergence-is-intentional): with USE_BUILTIN_RIPGREP=0,
+// upstream's rg resolver asks `which rg` and runs the host's (2.1.337's carve: `if(Ws(USE_BUILTIN_RIPGREP)){let{cmd}=
+// which("rg");if(cmd!=="rg")return{mode:"system",command:cmd}}`), while quaude never runs a host rg: its Bun.which('rg')
+// answers quaude's own (the gate above holds that). This turn makes both halves of that sentence an OBSERVATION, not a
+// citation: one Grep call, the same tree, USE_BUILTIN_RIPGREP=0 and a tripwire rg first on PATH, native then quaude
+// (test/tool-driver.cjs driveTool). The tripwire leaves a mark when it runs.
+//   the reference's check: native finished, exited 0, and RAN THE HOST RG. If upstream stops doing that, the named
+//     divergence's premise is gone: this fails, and no cell is reported, rather than a named cell resting on a citation.
+//   quaude's check: it finished, exited 0, ran no host rg, and its Grep found the file.
+// THE MATRIX CELL (test/fidelity/matrix/differential.cjs): env:USE_BUILTIN_RIPGREP, diverge, its detail saying the
+// reference `ran the host rg` (the wording named.json's entry matches), so the gate reads it as the named divergence.
+const RG_HOST_USE = { name: 'Grep', input: { pattern: 'needle', output_mode: 'files_with_matches' }, id: 'toolu_rg_builtin0' };
+const rgHostFound = (m) => toolResultText(m, RG_HOST_USE.id).includes('a.txt');
+
+test('USE_BUILTIN_RIPGREP=0 with a host rg first on PATH: native runs the host rg, quaude never does (the named divergence)',
+  { skip: process.platform === 'win32' ? 'the tripwire rg is a POSIX shell script' : false }, async (t) => {
+    const q = builtQuaude();
+    if (q.skip) { t.skip(q.skip); return; }
+    const { bin: native, skip } = rgNative(process.env);
+    if (skip) { t.skip(skip); return; }
+    if (!(process.env.CLODE_UGREP || resolveBin('ugrep'))) { t.skip('no ugrep (CLODE_UGREP or PATH): quaude answers rg with the host ugrep'); return; }
+    assertFailsOnMissingOutput(rgHostFound, RG_HOST_USE);
+    const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-builtin0-')));
+    try {
+      const trip = path.join(base, 'trip'), log = path.join(base, 'trip.log');
+      fs.mkdirSync(trip);
+      fs.writeFileSync(path.join(trip, 'rg'), `#!/bin/sh\necho "$@" >> '${log}'\necho ${TRIPWIRE_MARK} "$@"\nexit 1\n`, { mode: 0o755 });
+      const use = { ...RG_HOST_USE, input: { ...RG_HOST_USE.input, path: path.join(base, 'work') } };
+      const r = await driveTool({
+        tool: use, base, native, quaude: q.path,
+        env: { USE_BUILTIN_RIPGREP: '0', PATH: `${trip}${path.delimiter}${process.env.PATH}` },
+        setup: (work) => { fs.writeFileSync(path.join(work, 'a.txt'), 'a needle\n'); fs.writeFileSync(path.join(work, 'b.txt'), 'nothing\n'); },
+        // whether the tripwire ran during THIS side's turn, then cleared for the next side
+        inspect: () => { const ran = fs.existsSync(log); fs.rmSync(log, { force: true }); return ran; },
+      });
+      const N = r.native, Q = r.quaude;
+      const nver = (/^(\d+\.\d+\.\d+)/.exec(nativeVersion(native)) || [])[1];
+      judgeCells({ rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: nver,
+        referenceOutput: { ranHostRg: N.inspected, result: N.text }, referenceTimedOut: N.timedOut, subjectTimedOut: Q.timedOut }, {
+        reference: () => {
+          assert.ok(!N.timedOut && N.status === 0, `native's turn did not finish cleanly (exit ${N.status}, timed out ${N.timedOut}): ${String(N.stderr).slice(-400)}`);
+          assert.ok(N.inspected, 'native did NOT run the host rg with USE_BUILTIN_RIPGREP=0: the named divergence env:USE_BUILTIN_RIPGREP no longer holds; review it');
+        },
+        subject: () => {
+          assert.ok(!Q.timedOut && Q.status === 0, `quaude's turn did not finish cleanly (exit ${Q.status}, timed out ${Q.timedOut}): ${String(Q.stderr).slice(-400)}`);
+          assert.ok(!Q.inspected, 'quaude ran the host rg: it must answer every rg itself');
+          assert.ok(rgHostFound(Q.raw), `quaude's Grep did not find a.txt: ${JSON.stringify(Q.text)}`);
+          // the named divergence itself, as the cell's verdict: the reference ran the host rg, quaude ran its own
+          return { diverges: `USE_BUILTIN_RIPGREP=0 with a host rg first on PATH: native ran the host rg (the tripwire answered `
+            + `${JSON.stringify(N.text).slice(0, 160)}); quaude ran its own rg and answered ${JSON.stringify(Q.text).slice(0, 160)}` };
+        },
+      });
+    } finally { fs.rmSync(base, { recursive: true, force: true }); }
+  });

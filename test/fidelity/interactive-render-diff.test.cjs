@@ -18,6 +18,7 @@ const { sandbox, REPO } = require('../e2e.cjs');
 const { captureBoot, seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { judgeCells } = require('./matrix/differential.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
@@ -40,7 +41,7 @@ function textLines(screen) {
   return seen;
 }
 
-let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, SBX2 = null, DIR = null;
+let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, SBX2 = null, DIR = null, NVER = null, QUAUDE_ERR = null;
 before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
@@ -49,6 +50,7 @@ before(async () => {
   if (!native) { SKIP = 'no pinned native claude (set CLODE_PROVIDER_BIN to the pinned provider, or CLODE_NATIVE_CLAUDE)'; return; }
   const nver = version([native], cleanEnv({ DISABLE_AUTOUPDATER: '1' }));
   if (!nver) { SKIP = 'native claude did not run here'; return; }
+  NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-render-'));
@@ -77,8 +79,11 @@ before(async () => {
     return boot.text;
   };
   NATIVE = await shoot(SBX, [native], 'native');
-  QUAUDE = await shoot(SBX2, [quaude], 'quaude');
+  // quaude's capture failing (never settled, after native's did) is quaude's finding, not the harness's: kept, and thrown
+  // by the tests below, so the matrix cell can say diverge where a before() that threw would report nothing.
+  try { QUAUDE = await shoot(SBX2, [quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
 });
+function assertQuaudeCaptured() { if (QUAUDE_ERR) throw QUAUDE_ERR; }
 after(() => {
   for (const sbx of [SBX, SBX2]) {
     if (sbx) { try { fs.rmSync(sbx.dir, { recursive: true, force: true }); } catch { /* */ } }
@@ -86,18 +91,30 @@ after(() => {
   if (DIR) { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* */ } }
 });
 
-test('quaude initial TUI paints (welcome + prompt) without corruption', (t) => {
-  if (SKIP) { t.skip(SKIP); return; }
+function paintsClean() {
+  assertQuaudeCaptured();
   assert.ok(QUAUDE.length > 200, `quaude render too small:\n${QUAUDE.slice(0, 300)}`);
   const bad = /�|not implemented|not a function|TypeError|undefined is not|node-shim:/;
   assert.doesNotMatch(QUAUDE.replace(STRIP, ''), bad, 'quaude render shows a corruption/shim-error marker');
+}
+
+test('quaude initial TUI paints (welcome + prompt) without corruption', (t) => {
+  if (SKIP) { t.skip(SKIP); return; }
+  paintsClean();
 });
 
+// THE MATRIX CELL (test/fidelity/matrix/differential.cjs): RECIPE F6, against the pinned native, judged by this test's
+// assertions and the paint check above (a corrupt paint is no match, whichever test reports it).
 test('quaude initial TUI meaningful text lines match native Claude Code', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
   const nat = textLines(NATIVE), qua = textLines(QUAUDE);
-  assert.ok(nat.size > 3, `native render captured too little (${nat.size} lines)`);
-  // Every meaningful native line must also appear in quaude (fidelity of the paint).
-  const missing = [...nat].filter((l) => !qua.has(l));
-  assert.deepStrictEqual(missing, [], `quaude is missing native render lines:\n${missing.join('\n')}`);
+  judgeCells({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: [...nat] }, {
+    reference: () => assert.ok(nat.size > 3, `native render captured too little (${nat.size} lines)`),
+    subject: () => {
+      paintsClean();
+      // Every meaningful native line must also appear in quaude (fidelity of the paint).
+      const missing = [...nat].filter((l) => !qua.has(l));
+      assert.deepStrictEqual(missing, [], `quaude is missing native render lines:\n${missing.join('\n')}`);
+    },
+  });
 });

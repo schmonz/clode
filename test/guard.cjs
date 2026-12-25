@@ -162,7 +162,10 @@ function checkGate(g) {
 // Declares the two node:test cases for a guard. Deliberately separate tests: a guard that
 // CANNOT FAIL and a guard that found a real VIOLATION are different problems for whoever
 // reads the output, and collapsing them into one test would hide which happened.
-function guardTests(g, { test, assert } = { test: require('node:test').test, assert: require('node:assert') }) {
+// `onGate` (optional): handed the live gate's result before it is asserted, never a SKIP's, never the control's. A
+// differential reports its fidelity-matrix cells through it (test/fidelity/matrix/differential.cjs guardCells).
+function guardTests(g, deps, { onGate } = {}) {
+  const { test, assert } = deps || { test: require('node:test').test, assert: require('node:assert') };
   test(`guard control: ${g.name} can fail`, () => {
     const r = checkControl(g);
     assert.strictEqual(r.verdict, OK, r.message);
@@ -170,6 +173,7 @@ function guardTests(g, { test, assert } = { test: require('node:test').test, ass
   test(`guard gate: ${g.name}`, (t) => {
     const r = checkGate(g);
     if (r.verdict === SKIP) { t.skip(r.message); return; }
+    if (onGate) onGate(r);
     assert.strictEqual(r.verdict, OK, r.message);
   });
 }

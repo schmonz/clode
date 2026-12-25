@@ -65,7 +65,8 @@
 // under partial repaint (phase 5 of the CellSegmenter work).
 //
 // THE REFERENCE IS A RUNNABLE NATIVE CLAUDE, NOT THE BUILD PROVIDER.
-// CLODE_NATIVE_CLAUDE, else `claude` on PATH (what CI's `npm i -g` installs), and
+// CLODE_NATIVE_CLAUDE, else the pinned provider that RUNS (CLODE_PROVIDER_BIN, else the full native CI records
+// beside its minimised carve, CLODE_PROVIDER_RECORDED_PATH: what CI's `npm i -g` installs), never PATH, and
 // it must report the same --version as the quaude or the gate SKIPS naming both.
 // The provider is the wrong reference and this file proved it on its first Linux
 // run (2026-09-24, node:24.21.0-bookworm mirroring linux-x64-pty): CI hands the
@@ -83,6 +84,7 @@ const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
 const { captureFrames } = require('../frame-oracle.cjs');
 const { diff, describe, corrupt, cloneFrame, nonBlank, frameShows } = require('../frame-diff.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
+const { guardCells } = require('./matrix/differential.cjs');
 
 const ROWS = 40, COLS = 100;
 // EVERY FRAME IS A SETTLED ONE, NOT ONE READ AT A CLOCK TIME (2026-11-24). Each scene is a
@@ -126,7 +128,7 @@ const WRAP_SHOWN = 'and more italic done';
 const WRAP_SCENE = { mockText: WRAP_REPLY, settings: { showTurnDuration: false }, script: turn(WRAP_SHOWN) };
 
 let SKIP = null, FRAMES = null, TYPED_FRAMES = null, LINK_FRAMES = null, WRAP_FRAMES = null;
-let WHAT = '', TYPED_WHAT = '', LINK_WHAT = '', WRAP_WHAT = '';
+let WHAT = '', TYPED_WHAT = '', LINK_WHAT = '', WRAP_WHAT = '', VERSION = null;
 before(async () => {
   const gate = liveFrameGate();
   if (gate.skip) { SKIP = gate.skip; return; }
@@ -135,6 +137,7 @@ before(async () => {
   const q = quaudeBesideNative(ref);
   if (q.skip) { SKIP = q.skip; return; }
   const sub = q.quaude;
+  VERSION = (/^(\d+\.\d+\.\d+)/.exec(q.version) || [])[1] || q.version;
   WHAT = `native ${ref} (${q.version}) vs quaude ${sub}, ${COLS}x${ROWS}, each frame settled`;
   // A capture that produced no frame, or a frame taken at its step's cap rather than settled, is
   // a harness failure, and it must SAY so rather than skip quietly: the whole point is that this runs.
@@ -160,6 +163,11 @@ before(async () => {
 // is text the REFERENCE must paint on some row, and `mustLink` targets it must paint at
 // least one cell linked to, or that scene compared two frames that never had what it exists
 // for — reported as a finding, never as a pass.
+// THE MATRIX CELLS (test/fidelity/matrix/differential.cjs guardCells): the initial frame and the typed prompt (the
+// welcome box, the prompt, wide and combining glyphs) are RECIPE F6, against the pinned native whose version the quaude
+// reports. A finding about the reference (it never painted what the scene is for; links unobservable) judges nothing.
+// The link and wrap scenes report no cell: no row names them.
+const F6 = { reference: 'upstream', referenceVersion: () => VERSION, referenceFinding: /^the reference |^hyperlinks were NOT observable/ };
 function scanFrames({ ref, sub, what, mustShow, mustLink }) {
   const d = diff(ref, sub, { maxDetail: 30 });
   const findings = [];
@@ -209,7 +217,7 @@ guardTests(defineGuard({
     const ref = controlFrame();
     return { ref, sub: corrupt(cloneFrame(ref), 'glyph', { y: 1, x: 10 }), what: 'synthetic control' };
   },
-}));
+}), undefined, { onGate: guardCells({ rows: ['recipe:F6'], ...F6 }) });
 
 // The typed scene: the prompt row carries wide CJK, emoji sequences, a flag and a
 // combining mark (see the header). Same shape as the gate above; the reference must also
@@ -234,7 +242,7 @@ guardTests(defineGuard({
     sub.cells[2][1] = { ...sub.cells[2][2], w: 1 };
     return { ref, sub, what: 'synthetic control', mustShow: String.fromCodePoint(0x4e2d) };
   },
-}));
+}), undefined, { onGate: guardCells({ rows: ['recipe:F6'], ...F6 }) });
 
 // The link scene: a turn answered with a markdown link and a bare URL (see the header). The
 // reference must show the reply and paint both links. The control is the phase-4 regression

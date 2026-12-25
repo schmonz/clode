@@ -11,7 +11,7 @@
 //     declared, the matrix off) or must THROW (a native that is not the pin, a row the carve does not have);
 //   - a real tool driver (test/fidelity/webfetch.test.cjs), run as the suite runs it with CLODE_MATRIX_OUT set: its
 //     cell appears with the row the gate names; with quaude skipped, the same file writes nothing although native ran.
-// Task 7b/7c extend this file with the fidelity differentials and the Node API rows.
+// Task 7b adds the fidelity differentials (test/fidelity/matrix/differential.cjs) below; Task 7c the Node API rows.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -220,4 +220,115 @@ test('a tool driver run with CLODE_MATRIX_OUT reports its cell; with quaude skip
   assert.match(s.out, /^ok \d+ - native fetches the same page/m, 'the native twin ran');
   assert.deepEqual(readResults(skipped), [], 'a skipped quaude half reports nothing');
   for (const d of [ran, skipped]) fs.rmSync(d, { recursive: true, force: true });
+});
+
+// ==========================================================================
+// THE FIDELITY DIFFERENTIALS (Task 7b): one test runs the reference and quaude, and reports through
+// test/fidelity/matrix/differential.cjs, from the test's own assertions. Two shapes: judgeCells (inline assertions)
+// and guardCells (a guard's gate). Proven on synthetic inputs with the reporter injected, then live on
+// slash-command-diff (naude the reference).
+// ==========================================================================
+const { judgeCells, guardCells, HUNG } = require('./differential.cjs');
+function diff(o = {}) {
+  const records = [];
+  const spec = { rows: ['slash:/status', 'recipe:H2'], reference: 'naude', referenceOutput: 'ref', report: (r) => records.push(r),
+    enabled: () => true, pin: () => PIN, callerFile: () => 'test/fidelity/x.test.cjs', ...o };
+  return { records, spec };
+}
+const failWith = (m) => () => assert.fail(m);
+const cells = (records) => records.map((r) => [r.row, r.verdict, r.reference, r.detail]);
+
+test('judgeCells: one record per row, match when every check passed, bound to the calling test', () => {
+  const { records, spec } = diff();
+  judgeCells(spec, { reference: () => {}, subject: () => {} });
+  assert.deepEqual(cells(records), [['slash:/status', 'match', 'naude', undefined], ['recipe:H2', 'match', 'naude', undefined]]);
+  assert.deepEqual(records[0].driverFiles, ['test/fidelity/x.test.cjs']);
+  assert.equal(records[0].subject, 'quaude');
+});
+
+test('judgeCells: a failed subject check is diverge with its message, and the test still fails with it', () => {
+  const { records, spec } = diff();
+  assert.throws(() => judgeCells(spec, { subject: failWith('quaude printed X, naude Y') }), /quaude printed X, naude Y/);
+  assert.deepEqual(cells(records).map((c) => c.slice(0, 2)), [['slash:/status', 'diverge'], ['recipe:H2', 'diverge']]);
+  assert.match(records[0].detail, /quaude printed X, naude Y/);
+});
+
+test('judgeCells: a reference that failed its check, or was cut by the harness timeout, reports NOTHING', () => {
+  const a = diff();
+  assert.throws(() => judgeCells(a.spec, { reference: failWith('naude produced nothing'), subject: () => {} }), /naude produced nothing/);
+  assert.deepEqual(a.records, []);
+  const b = diff({ referenceTimedOut: true });
+  judgeCells(b.spec, {});
+  assert.deepEqual(b.records, [], 'a reference that never finished gave no answer to judge against');
+});
+
+test('judgeCells: quaude cut by the timeout where the reference finished is a hang: diverge (red)', () => {
+  const { records, spec } = diff({ subjectTimedOut: true });
+  assert.throws(() => judgeCells(spec, { subject: failWith('quaude -p /status did not finish') }));
+  assert.deepEqual(records.map((r) => [r.verdict, r.detail]), [['diverge', HUNG], ['diverge', HUNG]]);
+});
+
+test('judgeCells: a divergence the test exists to observe is reported with its detail, and the test passes', () => {
+  const { records, spec } = diff({ rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
+  judgeCells(spec, { subject: () => ({ diverges: 'native ran the host rg; quaude ran its own' }) });
+  assert.deepEqual(cells(records), [['env:USE_BUILTIN_RIPGREP', 'diverge', 'upstream', 'native ran the host rg; quaude ran its own']]);
+  const named = require('./named.json')['env:USE_BUILTIN_RIPGREP'];
+  assert.match(records[0].detail, new RegExp(named.matches), 'the wording named.json\'s entry reads');
+  assert.throws(() => judgeCells(diff().spec, { subject: () => 'diverges' }), /returns nothing, or \{ diverges/);
+});
+
+test('judgeCells THROWS on a row rows-golden.json does not have, and on an upstream reference that is not the pin', () => {
+  assert.throws(() => judgeCells(diff({ rows: ['slash:/no-such-command'] }).spec, {}), /slash:\/no-such-command is not a row/);
+  assert.throws(() => judgeCells(diff({ rows: [] }).spec, {}), /non-empty array/);
+  assert.throws(() => judgeCells(diff({ reference: 'upstream', referenceVersion: '2.1.358' }).spec, {}), /2\.1\.358, not the pinned 2\.1\.337/);
+  const off = diff({ reference: 'upstream', referenceVersion: '2.1.358', enabled: () => false });
+  judgeCells(off.spec, {});
+  assert.deepEqual(off.records, [], 'matrix off: nothing recorded, and no instrument refused');
+});
+
+test('guardCells: OK is match, VIOLATION diverge; BROKEN, SKIP or a finding about the reference report NOTHING', () => {
+  const run = (r, o = {}) => {
+    const records = [];
+    guardCells({ rows: ['recipe:D6'], reference: 'upstream', referenceVersion: () => PIN, referenceFinding: /never settled on native/,
+      report: (x) => records.push(x), enabled: () => true, pin: () => PIN, callerFile: () => 'test/fidelity/y.test.cjs', ...o })(r);
+    return records;
+  };
+  assert.deepEqual(cells(run({ verdict: 'OK', examined: 2000, findings: [] })), [['recipe:D6', 'match', 'upstream', undefined]]);
+  const v = run({ verdict: 'VIOLATION', examined: 2000, findings: ['resize: step "narrow" never settled on quaude within 30000 ms'] });
+  assert.deepEqual(v.map((r) => [r.verdict, r.detail]), [['diverge', 'resize: step "narrow" never settled on quaude within 30000 ms']]);
+  assert.deepEqual(v[0].driverFiles, ['test/fidelity/y.test.cjs'], 'the test that made the hook, not test/guard.cjs');
+  assert.deepEqual(run({ verdict: 'VIOLATION', examined: 2000, findings: ['resize: step "boot" never settled on native within 9 ms'] }), []);
+  assert.deepEqual(run({ verdict: 'BROKEN', examined: 3, findings: [] }), []);
+  assert.deepEqual(run({ verdict: 'SKIP', examined: 0, findings: [] }), []);
+  assert.throws(() => run({ verdict: 'OK', examined: 2000, findings: [] }, { referenceVersion: () => '2.1.358' }), /not the pinned/);
+});
+
+test('guardTests hands the live gate\'s result to onGate, never the control\'s and never a skip\'s', () => {
+  const G = require('../../guard.cjs');
+  const seen = [], tests = [];
+  const h = { test: (name, fn) => tests.push([name, fn]), assert };
+  const mk = (name, read) => G.defineGuard({ name, read, scan: ({ n }) => ({ findings: n ? [] : ['x'], examined: 1 }), control: () => ({ n: 0 }) });
+  G.guardTests(mk('prov-hook-live', () => ({ n: 1 })), h, { onGate: (r) => seen.push(r.verdict) });
+  G.guardTests(mk('prov-hook-skip', () => ({ skip: 'absent here' })), h, { onGate: (r) => seen.push(r.verdict) });
+  for (const [, fn] of tests) fn({ skip: () => {} });
+  assert.deepEqual(seen, ['OK']);
+});
+
+// slash-command-diff, live: naude and quaude each run `-p /status` from the staged pinned provider (~1 min). Needs tjs
+// and CLODE_PROVIDER_BIN; a child whose test skipped skips this, naming why.
+test('slash-command-diff run with CLODE_MATRIX_OUT reports slash:/status and recipe:H2 against naude', async (t) => {
+  if (!require('../../node-shim-helper.cjs').tjsPath()) { t.skip('no tjs engine (CLODE_TJS)'); return; }
+  if (!process.env.CLODE_PROVIDER_BIN) { t.skip('no CLODE_PROVIDER_BIN'); return; }
+  const ran = tmp();
+  const r = runDriver(path.join('test', 'fidelity', 'slash-command-diff.test.cjs'), { CLODE_MATRIX_OUT: ran });
+  assert.equal(r.status, 0, r.out.slice(-3000));
+  const line = /^ok \d+ - slash-command dispatch[^\n]*/m.exec(r.out);
+  assert.ok(line, `the child ran no slash-command test:\n${r.out.slice(-3000)}`);
+  if (/# SKIP/.test(line[0])) { t.skip(`the child's test skipped: ${line[0]}`); return; }
+  const recs = readResults(ran);
+  assert.deepEqual(recs.map((x) => [x.row, x.subject, x.platform, x.verdict, x.reference]),
+    [['slash:/status', 'quaude', hostPlatform(), 'match', 'naude'], ['recipe:H2', 'quaude', hostPlatform(), 'match', 'naude']],
+    JSON.stringify(recs, null, 1));
+  assert.deepEqual(recs[0].driverFiles, ['test/fidelity/slash-command-diff.test.cjs']);
+  fs.rmSync(ran, { recursive: true, force: true });
 });

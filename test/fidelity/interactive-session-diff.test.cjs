@@ -61,6 +61,7 @@ const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
 const { captureSessions } = require('../frame-oracle.cjs');
 const { judgeSessions, syntheticSession, cloneFrame } = require('../frame-diff.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
+const { guardCells } = require('./matrix/differential.cjs');
 const { SCRIPT_DEFAULTS } = require('../tui-screen.cjs');
 const { SESSIONS } = require('./sessions.cjs');
 
@@ -68,13 +69,14 @@ const FLOOR = 1000;
 const GUARDED = []; // the sessions sessionGuard() below gave a guard, in order
 const SIDES = [{ who: 'native', native: true }, { who: 'quaude' }];
 
-let SKIP = null, WHAT = '';
+let SKIP = null, WHAT = '', VERSION = null;
 const CAPS = {};
 before(async () => {
   const gate = liveFrameGate({ session: true });
   if (gate.skip) { SKIP = gate.skip; return; }
   const q = quaudeBesideNative(gate.native);
   if (q.skip) { SKIP = q.skip; return; }
+  VERSION = (/^(\d+\.\d+\.\d+)/.exec(q.version) || [])[1] || q.version;
   WHAT = `native ${gate.native} vs quaude ${q.quaude} (${q.version}), settle defaults ${JSON.stringify(SCRIPT_DEFAULTS)}`;
   // Every session in sessions.cjs, as session-determinism captures them; the test below
   // holds each to its guard. (Not GUARDED: node:test runs this hook before the guards
@@ -118,8 +120,14 @@ function sessionGuard(name) {
     control: staleCellControl,
   };
 }
+// THE MATRIX CELL (test/fidelity/matrix/differential.cjs guardCells): the resize session is RECIPE D6 (SIGWINCH
+// reflows the TUI), against the pinned native whose version the quaude reports. A finding about native (it exited, never
+// settled, painted blank or not what the session is for; no capture; links unobservable) judges nothing; quaude's own
+// (it exited, never settled: a hang native did not have) is a diverge. No row names the other three sessions.
+const NATIVE_FINDING = /: native (?:exited|painted a BLANK|never painted)|never settled on native|a capture produced no session|hyperlinks were NOT observable/;
 guardTests(defineGuard(sessionGuard('type-edit')));
-guardTests(defineGuard(sessionGuard('resize')));
+guardTests(defineGuard(sessionGuard('resize')), undefined, { onGate: guardCells({ rows: ['recipe:D6'], reference: 'upstream',
+  referenceVersion: () => VERSION, referenceFinding: NATIVE_FINDING }) });
 guardTests(defineGuard(sessionGuard('scroll')));
 guardTests(defineGuard(sessionGuard('slash-menu')));
 

@@ -44,6 +44,7 @@ const { REPO } = require('../e2e.cjs');
 const { captureSession, frameText, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { judgeCells } = require('./matrix/differential.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // The answer must not appear in the prompt, so a rendered match cannot be the
@@ -101,7 +102,7 @@ async function liveTurn(cmd) {
 // established (native is on PATH) but wasn't (didn't run / version drift /
 // couldn't complete a live turn) — that subset gates the quaude test too, so a
 // missing login reads as a skip everywhere, never as a hard failure.
-let SKIP = null, NATIVE_SKIP = null, NO_REFERENCE_SKIP = null, NATIVE = '', QUAUDE = '', DIR = null;
+let SKIP = null, NATIVE_SKIP = null, NO_REFERENCE_SKIP = null, NATIVE = '', QUAUDE = '', DIR = null, NVER = null;
 before(async () => {
   if (process.env.CLODE_LIVE_ONLINE !== '1') { SKIP = 'live ONLINE opt-in only (set CLODE_LIVE_ONLINE=1; uses your real credentials and spends real tokens)'; return; }
   const liveRenderSkip = liveRenderSkipReason();
@@ -134,6 +135,7 @@ before(async () => {
   if (native && nver && !NATIVE_SKIP) {
     if (nver !== version([quaude], cleanEnv())) { NATIVE_SKIP = 'version mismatch native vs quaude'; NO_REFERENCE_SKIP = NATIVE_SKIP; }
     else {
+      NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
       NATIVE = await liveTurn([native]);
       // Native is the comparison probe; logged out/offline means only the
       // comparison is unjudgeable — the quaude turn still stands on its own.
@@ -155,11 +157,20 @@ test('native renders a live streamed response (harness + credentials sanity)', (
   assert.doesNotMatch(NATIVE.replace(STRIP, ''), /Not logged in/, 'native was not logged in');
 });
 
-test('quaude renders the live streamed model response in the TUI (a real human turn)', (t) => {
-  if (SKIP || NO_REFERENCE_SKIP) { t.skip(SKIP || NO_REFERENCE_SKIP); return; }
+function quaudeRendered() {
   const q = QUAUDE.replace(STRIP, '');
   assert.doesNotMatch(q, /Not logged in/, 'quaude could not authenticate (credentials not reachable)');
   assert.doesNotMatch(q, /�|not implemented|not a function|TypeError|undefined is not|node-shim:/, 'quaude render shows a corruption/shim-error marker');
   assert.ok(renderedAnswer(QUAUDE),
     `quaude did not render the streamed response (expected the model to answer 42):\n${lines(QUAUDE).filter((l) => l.trim()).slice(-10).join('\n')}`);
+}
+
+// THE MATRIX CELL (test/fidelity/matrix/differential.cjs): RECIPE G2, only where the pinned native rendered the same
+// live turn in this run (no NATIVE_SKIP). Where no native exists (NetBSD, the BSDs) the quaude turn is judged on its own
+// merits and no cell is reported here: there is no reference that ran (Task 9's recorded reference is another path).
+test('quaude renders the live streamed model response in the TUI (a real human turn)', (t) => {
+  if (SKIP || NO_REFERENCE_SKIP) { t.skip(SKIP || NO_REFERENCE_SKIP); return; }
+  if (NATIVE_SKIP) { quaudeRendered(); return; }
+  judgeCells({ rows: ['recipe:G2'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lines(NATIVE).filter((l) => ANSWER.test(l)) },
+    { subject: quaudeRendered });
 });

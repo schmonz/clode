@@ -15,6 +15,7 @@ const { spawn } = require('node:child_process');
 const { REPO, tjsPath, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
 
 const { debugFileArgs, readLog, assertDebugLogClean } = require('../debug-log-gate.cjs');
+const { judgeCells } = require('./matrix/differential.cjs');
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
 // THROUGH CLODE'S OWN STAGING (../oracle-models.cjs's stageCli), not the raw
 // extractor directly. The raw libexec/extract-claude-js.cjs emits the graph
@@ -50,11 +51,19 @@ test('slash-command dispatch (/status in -p) is identical under naude and quaude
   if (!providerBin()) { t.skip('no CLODE_PROVIDER_BIN'); return; }
   const naude = await run(process.execPath, (cli) => [cli]);
   const quaude = await run(tjsPath(), (cli) => ['run', LOADER, cli]);
-  for (const [side, r] of [['naude', naude], ['quaude', quaude]]) {
-    assert.ok(!r.timedOut, `${side} -p /status did not finish (signal ${r.signal}); it printed:\n${r.out.slice(-400)}`);
-  }
   const nl = line(naude.out), ql = line(quaude.out);
-  assert.ok(nl.length > 0, `naude produced no /status line:\n${naude.out.slice(-400)}`);
-  assert.strictEqual(ql, nl, `quaude slash-command output must match naude\n  naude:  ${nl}\n  quaude: ${ql}`);
-  assertDebugLogClean({ label: 'quaude (-p /status)', quaude: quaude.debugLog, reference: naude.debugLog });
+  // THE MATRIX CELLS (test/fidelity/matrix/differential.cjs): /status's slash row and RECIPE H2, judged by exactly the
+  // assertions below, naude the reference that ran.
+  judgeCells({ rows: ['slash:/status', 'recipe:H2'], reference: 'naude', referenceOutput: nl,
+    referenceTimedOut: naude.timedOut, subjectTimedOut: quaude.timedOut }, {
+    reference: () => {
+      assert.ok(!naude.timedOut, `naude -p /status did not finish (signal ${naude.signal}); it printed:\n${naude.out.slice(-400)}`);
+      assert.ok(nl.length > 0, `naude produced no /status line:\n${naude.out.slice(-400)}`);
+    },
+    subject: () => {
+      assert.ok(!quaude.timedOut, `quaude -p /status did not finish (signal ${quaude.signal}); it printed:\n${quaude.out.slice(-400)}`);
+      assert.strictEqual(ql, nl, `quaude slash-command output must match naude\n  naude:  ${nl}\n  quaude: ${ql}`);
+      assertDebugLogClean({ label: 'quaude (-p /status)', quaude: quaude.debugLog, reference: naude.debugLog });
+    },
+  });
 });
