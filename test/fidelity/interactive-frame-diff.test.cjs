@@ -82,7 +82,7 @@ const { before, test } = require('node:test');
 const assert = require('node:assert');
 const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
 const { captureFrames } = require('../frame-oracle.cjs');
-const { diff, describe, corrupt, cloneFrame, nonBlank, frameShows } = require('../frame-diff.cjs');
+const { corrupt, cloneFrame, settleScene, scanScene, SCENE_REFERENCE_FINDING } = require('../frame-diff.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
 
@@ -139,16 +139,11 @@ before(async () => {
   const sub = q.quaude;
   VERSION = (/^(\d+\.\d+\.\d+)/.exec(q.version) || [])[1] || q.version;
   WHAT = `native ${ref} (${q.version}) vs quaude ${sub}, ${COLS}x${ROWS}, each frame settled`;
-  // A capture that produced no frame, or a frame taken at its step's cap rather than settled, is
-  // a harness failure, and it must SAY so rather than skip quietly: the whole point is that this runs.
-  const shoot = async (what, scene) => {
-    const f = await captureFrames({ ref, sub, rows: ROWS, cols: COLS, ...scene });
-    if (!f.ref || !f.sub) throw new Error(`frame capture failed (${what}): ref=${!!f.ref} sub=${!!f.sub}; see stderr`);
-    if (!f.settled.ref || !f.settled.sub) {
-      throw new Error(`a frame never settled (${what}): ref=${f.settled.ref} sub=${f.settled.sub}; it was taken at its step's cap`);
-    }
-    return f;
-  };
+  // A capture that produced no frame, or a frame taken at its step's cap rather than settled, is a failure, and it must
+  // SAY so rather than skip quietly: the whole point is that this runs. The REFERENCE's throws here (the gates judge
+  // nothing); QUAUDE's is kept for each scene's scan to report as quaude's finding (frame-diff.cjs settleScene), so the
+  // F6 cell reads red, not unmeasured, and the later scenes still run.
+  const shoot = async (what, scene) => settleScene(await captureFrames({ ref, sub, rows: ROWS, cols: COLS, ...scene }), what);
   FRAMES = await shoot(WHAT, {});
   TYPED_WHAT = `${WHAT}, prompt typed once boot settled`;
   TYPED_FRAMES = await shoot(TYPED_WHAT, TYPED_SCENE);
@@ -158,32 +153,17 @@ before(async () => {
   WRAP_FRAMES = await shoot(WRAP_WHAT, WRAP_SCENE);
 });
 
-// Every guard judges the same way: exact equality, cell for cell, and no claim about
-// hyperlinks from a capture that could not see them. `mustShow` (the typed and link scenes)
-// is text the REFERENCE must paint on some row, and `mustLink` targets it must paint at
-// least one cell linked to, or that scene compared two frames that never had what it exists
-// for — reported as a finding, never as a pass.
+// Every guard judges the same way (frame-diff.cjs scanScene): exact equality, cell for cell, and no claim about
+// hyperlinks from a capture that could not see them. `mustShow` (the typed and link scenes) is text the REFERENCE must
+// paint on some row, and `mustLink` targets it must paint at least one cell linked to, or that scene compared two
+// frames that never had what it exists for -- reported as a finding, never as a pass. quaude's capture failing is
+// quaude's finding.
 // THE MATRIX CELLS (test/fidelity/matrix/differential.cjs guardCells): the initial frame and the typed prompt (the
 // welcome box, the prompt, wide and combining glyphs) are RECIPE F6, against the pinned native whose version the quaude
 // reports. A finding about the reference (it never painted what the scene is for; links unobservable) judges nothing.
 // The link and wrap scenes report no cell: no row names them.
-const F6 = { reference: 'upstream', referenceVersion: () => VERSION, referenceFinding: /^the reference |^hyperlinks were NOT observable/ };
-function scanFrames({ ref, sub, what, mustShow, mustLink }) {
-  const d = diff(ref, sub, { maxDetail: 30 });
-  const findings = [];
-  if (mustShow && !frameShows(ref, mustShow)) {
-    findings.push(`the reference never painted the typed text ${JSON.stringify(mustShow)}, so this scene judged nothing wide`);
-  }
-  for (const uri of mustLink || []) {
-    if (!ref.cells.some((row) => row.some((c) => c && c.l === uri))) {
-      findings.push(`the reference painted no cell linked to ${uri}, so this scene judged no hyperlink`);
-    }
-  }
-  // Refuse to claim link equality from a capture that could not see links.
-  if (!d.linksJudged) findings.push('hyperlinks were NOT observable in one of the frames, so equality cannot be claimed');
-  if (!d.equal) findings.push(describe(ref, sub, d));
-  return { examined: nonBlank(ref), findings, note: what };
-}
+const F6 = { reference: 'upstream', referenceVersion: () => VERSION, referenceFinding: SCENE_REFERENCE_FINDING };
+const scanFrames = scanScene;
 
 // A synthetic control that is a real-shaped frame: FLOOR+50 painted cells, so
 // the control clears the floor and its finding is the diff, not the floor.
@@ -207,7 +187,7 @@ guardTests(defineGuard({
   floor: FLOOR,
   read() {
     if (SKIP) return { skip: SKIP };
-    return { ref: FRAMES.ref, sub: FRAMES.sub, what: WHAT };
+    return { ref: FRAMES.ref, sub: FRAMES.sub, quaudeFailed: FRAMES.quaudeFailed, what: WHAT };
   },
   scan: scanFrames,
   // The real regression, spelled as a frame: one glyph in the middle of painted
@@ -228,7 +208,7 @@ guardTests(defineGuard({
   floor: FLOOR,
   read() {
     if (SKIP) return { skip: SKIP };
-    return { ref: TYPED_FRAMES.ref, sub: TYPED_FRAMES.sub, what: TYPED_WHAT, mustShow: TYPED_SHOWN };
+    return { ref: TYPED_FRAMES.ref, sub: TYPED_FRAMES.sub, quaudeFailed: TYPED_FRAMES.quaudeFailed, what: TYPED_WHAT, mustShow: TYPED_SHOWN };
   },
   scan: scanFrames,
   control() {
@@ -252,7 +232,7 @@ guardTests(defineGuard({
   floor: FLOOR,
   read() {
     if (SKIP) return { skip: SKIP };
-    return { ref: LINK_FRAMES.ref, sub: LINK_FRAMES.sub, what: LINK_WHAT, mustShow: LINK_SHOWN, mustLink: LINKS };
+    return { ref: LINK_FRAMES.ref, sub: LINK_FRAMES.sub, quaudeFailed: LINK_FRAMES.quaudeFailed, what: LINK_WHAT, mustShow: LINK_SHOWN, mustLink: LINKS };
   },
   scan: scanFrames,
   control() {
@@ -272,7 +252,7 @@ guardTests(defineGuard({
   floor: FLOOR,
   read() {
     if (SKIP) return { skip: SKIP };
-    return { ref: WRAP_FRAMES.ref, sub: WRAP_FRAMES.sub, what: WRAP_WHAT, mustShow: WRAP_SHOWN };
+    return { ref: WRAP_FRAMES.ref, sub: WRAP_FRAMES.sub, quaudeFailed: WRAP_FRAMES.quaudeFailed, what: WRAP_WHAT, mustShow: WRAP_SHOWN };
   },
   scan: scanFrames,
   control() {

@@ -332,6 +332,33 @@ test('guardCells: OK is match, VIOLATION diverge; BROKEN, SKIP or a finding abou
   assert.throws(() => run({ verdict: 'OK', examined: 2000, findings: [] }, { referenceVersion: () => '2.1.358' }), /not the pinned/);
 });
 
+// interactive-frame-diff (Task 7b review): a quaude frame that never settled, or never came, where the reference's
+// did, is quaude's finding, so recipe:F6 reads red; a reference capture failure throws (nothing judged, no cell).
+test('a frame scene where quaude never settled reports F6 diverge; the reference never settling throws', () => {
+  const FD = require('../../frame-diff.cjs');
+  const G = require('../../guard.cjs');
+  const frame = () => {
+    const cells = [];
+    for (let y = 0; y < 4; y++) cells.push(Array.from({ length: 80 }, (_, x) => ({ c: String.fromCharCode(0x41 + (x % 26)), w: 1, f: '0:-1', b: '0:-1', a: 0, l: null })));
+    return { format: 1, cols: 80, rows: 4, links: true, cells };
+  };
+  const judge = (f) => {
+    const records = [];
+    const s = FD.settleScene(f, 'scene');
+    const r = G.checkGate({ name: 'prov-frame-scene', floor: 200, read: () => s, scan: FD.scanScene });
+    guardCells({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: () => PIN, referenceFinding: FD.SCENE_REFERENCE_FINDING,
+      report: (x) => records.push(x), enabled: () => true, pin: () => PIN, callerFile: () => 'test/fidelity/interactive-frame-diff.test.cjs' })(r);
+    return records.map((x) => [x.row, x.verdict, x.detail]);
+  };
+  assert.deepEqual(judge({ ref: frame(), sub: frame(), settled: { ref: true, sub: true } }), [['recipe:F6', 'match', undefined]]);
+  const hung = judge({ ref: frame(), sub: frame(), settled: { ref: true, sub: false } });
+  assert.deepEqual(hung.map((c) => c.slice(0, 2)), [['recipe:F6', 'diverge']]);
+  assert.match(hung[0][2], /^quaude's frame never settled \(scene\)/);
+  assert.match(judge({ ref: frame(), sub: null, settled: { ref: true, sub: false } })[0][2], /^quaude's capture produced no frame/);
+  assert.throws(() => judge({ ref: frame(), sub: frame(), settled: { ref: false, sub: true } }), /the reference's was taken at its step's cap/);
+  assert.throws(() => judge({ ref: null, sub: frame(), settled: { ref: false, sub: true } }), /the reference produced no frame/);
+});
+
 test('guardTests hands the live gate\'s result to onGate, never the control\'s and never a skip\'s', () => {
   const G = require('../../guard.cjs');
   const seen = [], tests = [];
