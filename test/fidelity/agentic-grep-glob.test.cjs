@@ -36,8 +36,8 @@ const { builtQuaude } = require('../built-binary.cjs');
 const { providerBin, skipReason } = require('../provider-resolve.cjs');
 const { throwawayHome } = require('../throwaway-home.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE, cannedMessage } = require('../mock-anthropic-helper.cjs');
-const { toolResult, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
-const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE, noteToolCells } = require('../tool-driver.cjs');
+const { toolResult, assertFailsOnMissingOutput, answeredLog } = require('../../scripts/lib/tool-result.cjs');
+const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE, noteToolCells, makeToolCellLedger } = require('../tool-driver.cjs');
 const { debugFileArgs, readLog, judgeDebugLog } = require('../debug-log-gate.cjs');
 
 // THE TREE: <B>/work is the working directory, <B>/outside is added with --add-dir. Every file gets its own mtime
@@ -307,15 +307,12 @@ async function judge(bin, mode, perm = null) {
       // every turn writes a debug log (test/debug-log-gate.cjs); quaude's is judged below, native's is not a subject
       const debugFile = path.join(t.base, 'turn-debug.log');
       const r = await runTurn(bin, t.work, env, 240000 * SCALE, [...(perm ? PERMISSION_TURNS[perm] : []), ...debugFileArgs(debugFile)]);   // CLODE_TIMEOUT_SCALE
-      const findings = [];
       if (perm) mode = `${mode}, ${perm}`;
-      if (bin === providerBin(process.env)) {   // native: its lookup must have reached the stub, not the real Keychain
-        const unshadowed = keychainShadowFinding('native', fs.existsSync(kc.log) ? fs.readFileSync(kc.log, 'utf8').split('\n').filter(Boolean) : []);
-        if (unshadowed) findings.push(`${mode}: ${unshadowed}`);
-      }
-      if (r.status !== 0) findings.push(`${mode}: the turn exited ${r.status}${r.signal ? ` (${r.signal})` : ''}: ${r.stderr.slice(0, 800)}`);
-      // quaude's --debug log, READ: no native ran this turn (it is the opt-in instrument), so the absolute rules
-      if (bin !== providerBin(process.env)) for (const f of judgeDebugLog({ label: mode, quaude: readLog(debugFile) }).findings) findings.push(`${mode}: debug log: ${f}`);
+      const label = bin === providerBin(process.env) ? 'native' : 'quaude';
+      const turnFindings = turnFindingsOf({ label, mode, ...r,
+        keychain: fs.existsSync(kc.log) ? fs.readFileSync(kc.log, 'utf8').split('\n').filter(Boolean) : [],
+        debugLog: label === 'quaude' ? readLog(debugFile) : null });
+      const findings = [...turnFindings];
       judged = { mode: perm ? PATH_MODES[0] : mode, base: t.base };
       const measured = {};
       const v = verdicts(mock);
@@ -326,15 +323,56 @@ async function judge(bin, mode, perm = null) {
       }
       // THE FIDELITY MATRIX'S CELLS (test/tool-driver.cjs noteToolCells): this turn, as driveTool would record it, paired
       // with native's run of the same PATH and permission mode (the scenario). Native's half runs only with
-      // CLODE_E2E_NATIVE=1, so a plain run reports nothing: its reference never ran. The turn's own finding is its exit.
-      const label = bin === providerBin(process.env) ? 'native' : 'quaude';
+      // CLODE_E2E_NATIVE=1, so a plain run reports nothing: its reference never ran. The turn's own findings are the test's
+      // (turnFindingsOf): a turn the test fails never reports a match, and a native that broke hermeticity is no reference.
       noteToolCells(label, { raw: mock, timedOut: r.timedOut, turn: { bin, args: ['--add-dir', '../outside', ...(perm ? PERMISSION_TURNS[perm] : [])],
         allowedTools: 'Grep,Glob,Bash', interactive: false, after: [], switches: {}, env: [], settings: [], shell: bash,
-        scenario: judged.mode } }, v, r.status === 0 ? [] : [`${mode}: the turn exited ${r.status}`]);
+        scenario: judged.mode } }, v, turnFindings);
       return { findings, measured };
     } finally { await mock.close(); }
   } finally { fs.rmSync(t.base, { recursive: true, force: true }); }
 }
+
+// A turn's OWN findings, not a call's, in the order the test reports them: native's Keychain lookup that missed the stub
+// (a native that broke hermeticity), the exit, and quaude's --debug log READ (no native ran this turn: it is the opt-in
+// instrument, so the absolute rules). One list, both the test's and the fidelity matrix's turn findings.
+function turnFindingsOf({ label, mode, status, signal, stderr, keychain, debugLog, platform = process.platform }) {
+  const out = [];
+  if (label === 'native') {   // its lookup must have reached the stub, not the real Keychain
+    const unshadowed = keychainShadowFinding('native', keychain, platform);
+    if (unshadowed) out.push(`${mode}: ${unshadowed}`);
+  }
+  if (status !== 0) out.push(`${mode}: the turn exited ${status}${signal ? ` (${signal})` : ''}: ${String(stderr || '').slice(0, 800)}`);
+  if (label === 'quaude') for (const f of judgeDebugLog({ label: mode, quaude: debugLog }).findings) out.push(`${mode}: debug log: ${f}`);
+  return out;
+}
+
+test('a turn\'s own findings (a native off the Keychain stub, the exit, quaude\'s debug log) are the matrix\'s turn findings', () => {
+  const STUBBED = ['find-generic-password -a u -w -s x'];
+  assert.deepStrictEqual(turnFindingsOf({ label: 'native', mode: 'm', status: 0, keychain: STUBBED, platform: 'darwin' }), []);
+  assert.match(turnFindingsOf({ label: 'native', mode: 'm', status: 0, keychain: [], platform: 'darwin' }).join('\n'),
+    /^m: native's turn on darwin logged no `security find-generic-password`/);
+  assert.match(turnFindingsOf({ label: 'native', mode: 'm', status: 2, signal: null, stderr: 'boom', keychain: STUBBED, platform: 'darwin' }).join('\n'),
+    /^m: the turn exited 2: boom$/);
+  assert.match(turnFindingsOf({ label: 'quaude', mode: 'm', status: 0, debugLog: null }).join('\n'), /^m: debug log: m wrote no debug log/);
+  // and the ledger takes them as the turn's: quaude's debug-log finding makes a passing call diverge, native's Keychain
+  // finding makes its half no reference
+  const recs = [];
+  const l = makeToolCellLedger({ report: (x) => recs.push(x), enabled: () => true, versionOf: () => 'p', pin: () => 'p',
+    declaredOf: () => new Set(['print']), catalogOf: () => ({ canon: new Map([['Grep', 'Grep']]), rows: new Set(['tool:Grep:print']) }) });
+  const USE = { name: 'Grep', input: { pattern: 'x' }, id: 'toolu_gg_turnf' };
+  const sideOf = (bin) => ({ raw: answeredLog(USE, 'a'), turn: { bin, args: [], allowedTools: 'Grep', interactive: false, after: [], switches: {}, env: [], settings: [], shell: null } });
+  l.note('quaude', sideOf('/q'), [[USE, true]], turnFindingsOf({ label: 'quaude', mode: 'm', status: 0, debugLog: null }));
+  l.note('native', sideOf('/n'), [[USE, true]], []);
+  assert.deepStrictEqual(recs.map((x) => x.verdict), ['diverge']);
+  assert.match(recs[0].detail, /the turn: m: debug log:/);
+  const recs2 = [];
+  const l2 = makeToolCellLedger({ report: (x) => recs2.push(x), enabled: () => true, versionOf: () => 'p', pin: () => 'p',
+    declaredOf: () => new Set(['print']), catalogOf: () => ({ canon: new Map([['Grep', 'Grep']]), rows: new Set(['tool:Grep:print']) }) });
+  l2.note('quaude', sideOf('/q'), [[USE, true]], []);
+  l2.note('native', sideOf('/n'), [[USE, true]], turnFindingsOf({ label: 'native', mode: 'm', status: 0, keychain: [], platform: 'darwin' }));
+  assert.deepStrictEqual(recs2, [], 'a native that read past the Keychain stub is no reference');
+});
 
 test('pathWithoutRg hides only rg: a tool beside it still resolves (review M2)', { skip: process.platform === 'win32' ? 'symlinks and a POSIX PATH' : false }, () => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'no-rg-path-')));

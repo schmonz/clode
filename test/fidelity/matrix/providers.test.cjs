@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { makeToolCellLedger, turnModes } = require('../../tool-driver.cjs');
+const { makeToolCellLedger, turnModes, canonNames } = require('../../tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 const { readResults, hostPlatform } = require('./report-cell.cjs');
 
@@ -53,6 +53,9 @@ test('turnModes reads the mode a turn ran: print, --permission-mode, interactive
   assert.deepEqual(turnModes({ ...TURN, shell: '/bin/zsh' }), ['print', 'shell:zsh']);
   assert.deepEqual(turnModes({ ...TURN, shell: 'C:\\Program Files\\Git\\bin\\bash.exe' }), ['print', 'shell:bash']);
   assert.deepEqual(turnModes({ ...TURN, interactive: true, args: ['--permission-mode', 'plan'] }), [], 'two modes at once is neither');
+  // shell:<x> is fed by ANY turn that ran that shell (ruling 2026-12-25): a permission turn, or one that is no one mode's
+  assert.deepEqual(turnModes({ ...TURN, args: ['--permission-mode', 'plan'], shell: '/bin/bash' }), ['permission:plan', 'shell:bash']);
+  assert.deepEqual(turnModes({ ...TURN, interactive: true, allowedTools: null, shell: '/bin/zsh' }), ['shell:zsh']);
 });
 
 test('a quaude half and a native half of one scenario report one cell, against upstream, in either order', () => {
@@ -71,6 +74,16 @@ test('an alias reports as the tool the carve registers it under (KillShell is Ta
   l.note('quaude', side('/bin/q', KILL, 'gone'), [[KILL, true]]);
   l.note('native', side('/bin/n', KILL, 'gone'), [[KILL, true]]);
   assert.deepEqual(l.records.map((r) => r.row), ['tool:TaskStop:print']);
+});
+
+test('canonNames folds aliases, and THROWS on a key that names two different tools', () => {
+  const tools = (o) => new Map(Object.entries(o).map(([name, aliases]) => [name, { name, aliases }]));
+  const c = canonNames(tools({ Agent: ['Task'], TaskStop: ['KillShell', 'KillBash', null], Read: [] }));
+  assert.deepEqual([...c].sort(), [['Agent', 'Agent'], ['KillBash', 'TaskStop'], ['KillShell', 'TaskStop'], ['Read', 'Read'],
+    ['Task', 'Agent'], ['TaskStop', 'TaskStop']]);
+  assert.throws(() => canonNames(tools({ A: ['X'], B: ['X'] })), /X names both A and B/);
+  assert.throws(() => canonNames(tools({ A: ['B'], B: [] })), /B names both B and A/);
+  assert.deepEqual([...canonNames(tools({ A: ['A'] }))], [['A', 'A']], 'an alias that is its own name names one tool');
 });
 
 test('quaude that fails its check, or whose turn has a finding of its own, diverges, naming both answers', () => {
@@ -116,6 +129,19 @@ test('NOTHING is reported without a native half, when native moved, or for a mod
   undeclared.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
   undeclared.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
   assert.equal(undeclared.records.length, 0, 'a print turn of a call whose controls declare only interactive');
+  const nativeTurn = ledger();
+  nativeTurn.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
+  nativeTurn.note('native', side('/bin/n', READ, 'one'), [[READ, true]], ['native: a Keychain lookup missed the stub']);
+  assert.equal(nativeTurn.records.length, 0, 'native\'s check passed but its turn has a finding: no reference');
+  // THE DECLARED-MODE ASYMMETRY: a half noted before any control declared the mode is not kept, so the other half, noted
+  // once it is declared, waits for a partner that never comes (no report, never a one-sided one)
+  const declared = new Set();
+  const late = ledger({ declaredOf: () => declared });
+  late.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
+  declared.add('print');
+  late.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
+  assert.equal(late.records.length, 0, 'quaude noted before its control declared print');
+  assert.equal(late.pending.size, 1, 'native\'s half stays pending');
   const off = ledger({ enabled: () => false });
   off.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
   off.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);

@@ -565,7 +565,8 @@ function ptyHarnessMissing() {
 // A no-op unless CLODE_MATRIX_OUT is set: pairing reads the native's carve (seconds), which a plain suite run never pays.
 
 // The modes a turn RAN, from SIDE.turn: interactive, --permission-mode <m>, unlisted (no --allowedTools), else print;
-// with shell:<name> beside it when SHELL was set. Two of the first three at once is no one mode's turn: none.
+// two of the first three at once is no one mode's turn, so none of them. And shell:<name> whenever SHELL was set, in any
+// turn (a permission turn included: the controller's ruling, 2026-12-25), because the turn really ran that shell.
 function turnModes(turn) {
   const a = (turn && turn.args) || [];
   const base = [];
@@ -577,7 +578,7 @@ function turnModes(turn) {
   }
   if (turn.allowedTools === null) base.push('unlisted');
   const modes = base.length === 0 ? ['print'] : base.length === 1 ? base : [];
-  if (modes.length && turn.shell) modes.push(`shell:${path.basename(String(turn.shell).replace(/\\/g, '/')).replace(/\.exe$/i, '')}`);
+  if (turn.shell) modes.push(`shell:${path.basename(String(turn.shell).replace(/\\/g, '/')).replace(/\.exe$/i, '')}`);
   return modes;
 }
 
@@ -592,11 +593,23 @@ function carveCatalog(bin) {
     if (reg.findings.length || broken.length) {
       throw new Error(`noteToolCells: the tool rows of ${bin} are BROKEN (${[...reg.findings, ...broken].join('; ').slice(0, 600)}), so no row can be named`);
     }
-    const canon = new Map();
-    for (const [name, t] of reg.tools) { canon.set(name, name); for (const al of t.aliases) if (al) canon.set(al, name); }
-    catalogMemo.set(bin, { canon, rows: new Set(rows) });
+    catalogMemo.set(bin, { canon: canonNames(reg.tools, bin), rows: new Set(rows) });
   }
   return catalogMemo.get(bin);
+}
+// name or alias -> the tool's name, over a registry's tools ({ name, aliases }). A key naming two different tools (an
+// alias that is another tool's name, or two tools' alias) THROWS: a row named through it would be a guess.
+function canonNames(tools, where = 'the carve') {
+  const canon = new Map();
+  const set = (key, name) => {
+    if (canon.has(key) && canon.get(key) !== name) {
+      throw new Error(`noteToolCells: ${key} names both ${canon.get(key)} and ${name} in ${where}, so a call named ${key} has no one tool`);
+    }
+    canon.set(key, name);
+  };
+  for (const [name] of tools) set(name, name);
+  for (const [name, t] of tools) for (const al of t.aliases || []) if (al) set(al, name);
+  return canon;
 }
 // A native's version, from its --version ("2.1.337 (Claude Code)"), or its first line when it says something else.
 const versionMemo = new Map();
@@ -685,4 +698,4 @@ function shellPath(p) {
   return `'${String(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
 }
 
-module.exports = { noteToolCells, makeToolCellLedger, turnModes, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };
+module.exports = { noteToolCells, makeToolCellLedger, turnModes, canonNames, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };
