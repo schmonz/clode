@@ -228,7 +228,7 @@ test('a tool driver run with CLODE_MATRIX_OUT reports its cell; with quaude skip
 // and guardCells (a guard's gate). Proven on synthetic inputs with the reporter injected, then live on
 // slash-command-diff (naude the reference).
 // ==========================================================================
-const { judgeCells, guardCells, HUNG } = require('./differential.cjs');
+const { judgeCells, guardCells, HUNG, UNNAMEABLE } = require('./differential.cjs');
 function diff(o = {}) {
   const records = [];
   const spec = { rows: ['slash:/status', 'recipe:H2'], reference: 'naude', referenceOutput: 'ref', report: (r) => records.push(r),
@@ -266,6 +266,35 @@ test('judgeCells: quaude cut by the timeout where the reference finished is a ha
   const { records, spec } = diff({ subjectTimedOut: true });
   assert.throws(() => judgeCells(spec, { subject: failWith('quaude -p /status did not finish') }));
   assert.deepEqual(records.map((r) => [r.verdict, r.detail]), [['diverge', HUNG], ['diverge', HUNG]]);
+});
+
+// A FAILURE IS NEVER NAMED (Task 7b review): the gate reads a diverge whose detail a named.json `matches` reads as
+// that named divergence. A failed subject check, a hang, or a guard VIOLATION worded in the divergence's own words
+// ("quaude ran the host rg": the very regression rg-differential guards) would read named while its test is red.
+test('a failure is never named: no subject failure, hang or VIOLATION detail is read by the row\'s named.json entry', () => {
+  const { compileNamed } = require('./gate.cjs');
+  const named = compileNamed(require('./named.json')).named;
+  const readsNamed = (row, detail) => [...named].some(([k, e]) => (k === row || k.startsWith(`${row}|`)) && e.matches.test(detail));
+  // the fixed failure words themselves are read by NO entry
+  for (const [k, e] of named) for (const d of [HUNG, UNNAMEABLE]) assert.ok(!e.matches.test(d), `${k} reads ${JSON.stringify(d)}`);
+  const row = 'env:USE_BUILTIN_RIPGREP';
+  const a = diff({ rows: [row], reference: 'upstream', referenceVersion: PIN });
+  assert.throws(() => judgeCells(a.spec, { subject: failWith('quaude ran the host rg: it must answer every rg itself') }), /ran the host rg/,
+    'the test still fails with its own words');
+  assert.deepEqual(a.records.map((r) => [r.verdict, r.detail]), [['diverge', UNNAMEABLE]]);
+  const b = diff({ rows: [row], reference: 'upstream', referenceVersion: PIN, subjectTimedOut: true });
+  assert.throws(() => judgeCells(b.spec, { subject: failWith('quaude ran the host rg') }));
+  const g = [];
+  guardCells({ rows: [row], reference: 'upstream', referenceVersion: () => PIN, report: (x) => g.push(x), enabled: () => true,
+    pin: () => PIN, callerFile: () => 'test/fidelity/y.test.cjs' })({ verdict: 'VIOLATION', examined: 9, findings: ['quaude ran the host rg'] });
+  for (const r of [...a.records, ...b.records, ...g]) {
+    assert.equal(r.verdict, 'diverge');
+    assert.ok(!readsNamed(r.row, r.detail), `a failure reads named: ${r.detail}`);
+  }
+  // a failure in words no entry reads keeps them; the { diverges } a test exists to observe stays readable
+  const c = diff({ rows: [row], reference: 'upstream', referenceVersion: PIN });
+  assert.throws(() => judgeCells(c.spec, { subject: failWith('quaude invoked the PATH rg (the tripwire fired)') }));
+  assert.equal(c.records[0].detail, 'quaude invoked the PATH rg (the tripwire fired)');
 });
 
 test('judgeCells: a divergence the test exists to observe is reported with its detail, and the test passes', () => {

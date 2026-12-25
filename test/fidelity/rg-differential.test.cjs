@@ -729,7 +729,7 @@ test('USE_BUILTIN_RIPGREP=0 with a host rg first on PATH: native runs the host r
         },
         subject: () => {
           assert.ok(!Q.timedOut && Q.status === 0, `quaude's turn did not finish cleanly (exit ${Q.status}, timed out ${Q.timedOut}): ${String(Q.stderr).slice(-400)}`);
-          assert.ok(!Q.inspected, 'quaude ran the host rg: it must answer every rg itself');
+          assert.ok(!Q.inspected, 'quaude invoked the PATH rg (the tripwire fired): it must answer every rg itself');
           assert.ok(rgHostFound(Q.raw), `quaude's Grep did not find a.txt: ${JSON.stringify(Q.text)}`);
           // the named divergence itself, as the cell's verdict: the reference ran the host rg, quaude ran its own
           return { diverges: `USE_BUILTIN_RIPGREP=0 with a host rg first on PATH: native ran the host rg (the tripwire answered `

@@ -28,6 +28,13 @@
 // be the pinned version (UPSTREAM_PIN) when a version is given, as test/tool-driver.cjs's noteToolCells requires,
 // checked only when CLODE_MATRIX_OUT is set (a plain run records nothing and is not refused for an instrument it does
 // not use). Every record goes through report-cell.cjs's reportCell; driverFiles is the calling test file.
+//
+// A FAILURE IS NEVER NAMED. The gate reads a fresh diverge whose detail a named.json entry's `matches` reads as that
+// named divergence, which counts toward 100%. Only a { diverges } return (the divergence the test exists to observe)
+// may be read that way. A failed subject check, a hang (HUNG) and a guard VIOLATION are failures: should their detail
+// happen to use the named entry's words (a quaude regression described in the divergence's own vocabulary, e.g.
+// "quaude ran the host rg"), the cell would read named while its test is red. So such a detail is withheld from the
+// record: the cell keeps diverge with UNNAMEABLE's words instead, and the test's own failure carries the message.
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -38,8 +45,26 @@ function goldenRows() {
   return goldenMemo;
 }
 
+const NAMED = path.join(__dirname, 'named.json');
+let namedMemo;
+function namedEntries() {
+  if (!namedMemo) namedMemo = require('./gate.cjs').compileNamed(JSON.parse(fs.readFileSync(NAMED, 'utf8'))).named;
+  return namedMemo;
+}
+
 const clip = (x) => (x.length > 600 ? `${x.slice(0, 600)}...` : x);
 const HUNG = 'quaude hung: its run did not finish within the harness\'s budget, which the reference\'s finished within';
+const UNNAMEABLE = 'quaude FAILED this differential\'s check; the failure\'s own words read like a named divergence of '
+  + 'this row, so they are withheld from the record (a failure is never named): see the test\'s failure for them';
+
+// The named.json entries that would read a record of `row` (the row's own, and any per-cell key under it).
+function namedFor(named, row) {
+  return [...named()].filter(([k]) => k === row || k.startsWith(`${row}|`)).map(([, e]) => e.matches);
+}
+// A failure's detail for `row`, made unreadable as named: UNNAMEABLE when any of the row's entries would read it.
+function failureDetail(s, row, detail) {
+  return namedFor(s.named, row).some((re) => re.test(detail)) ? UNNAMEABLE : detail;
+}
 
 function validRows(rows, known) {
   if (!Array.isArray(rows) || !rows.length || !rows.every((r) => typeof r === 'string' && r)) {
@@ -64,6 +89,7 @@ function defaults(o) {
     subject: 'quaude', platform: undefined, driverFiles: undefined,
     report: (rec) => rc().reportCell(rec),
     known: (r) => goldenRows().has(r),
+    named: () => namedEntries(),
     pin: () => require('../../provider-resolve.cjs').pinnedVersion(),
     enabled: () => !!process.env.CLODE_MATRIX_OUT,
     callerFile: () => rc().callerFile([__filename]),
@@ -71,12 +97,14 @@ function defaults(o) {
   };
 }
 
-function emit(s, verdict, detail, referenceOutput) {
+// failed: the detail is a FAILURE's (subject check, hang, guard VIOLATION), never to be read as named.
+function emit(s, verdict, detail, referenceOutput, failed = false) {
   const driverFiles = s.driverFiles || [s.callerFile()];
   for (const row of s.rows) {
+    const d = detail === undefined ? undefined : clip(failed ? failureDetail(s, row, detail) : detail);
     s.report({ row, subject: s.subject, platform: s.platform, verdict, reference: s.reference,
       referenceOutput: referenceOutput === undefined ? null : referenceOutput, driverFiles,
-      ...(detail === undefined ? {} : { detail: clip(detail) }) });
+      ...(d === undefined ? {} : { detail: d }) });
   }
 }
 
@@ -90,8 +118,8 @@ function judgeCells(spec, { reference: refCheck = () => {}, subject: subjCheck =
   if (said !== undefined && !expected) throw new Error('differential: a subject check returns nothing, or { diverges: <detail> } for a divergence its test expects');
   if (s.enabled() && !refErr && !s.referenceTimedOut) {
     checkPin(s.reference, s.referenceVersion, s.pin);
-    if (s.subjectTimedOut) emit(s, 'diverge', HUNG, s.referenceOutput);
-    else if (subjErr) emit(s, 'diverge', String(subjErr && subjErr.message || subjErr), s.referenceOutput);
+    if (s.subjectTimedOut) emit(s, 'diverge', HUNG, s.referenceOutput, true);
+    else if (subjErr) emit(s, 'diverge', String(subjErr && subjErr.message || subjErr), s.referenceOutput, true);
     else if (expected) emit(s, 'diverge', expected, s.referenceOutput);
     else emit(s, 'match', undefined, s.referenceOutput);
   }
@@ -111,8 +139,8 @@ function guardCells(spec) {
     checkPin(s.reference, typeof s.referenceVersion === 'function' ? s.referenceVersion() : s.referenceVersion, s.pin);
     const out = { examined: r.examined };
     if (r.verdict === 'OK') emit(s, 'match', undefined, out);
-    else emit(s, 'diverge', s.detail ? s.detail(r) : r.findings.join('; '), out);
+    else emit(s, 'diverge', s.detail ? s.detail(r) : r.findings.join('; '), out, true);
   };
 }
 
-module.exports = { judgeCells, guardCells, HUNG };
+module.exports = { judgeCells, guardCells, HUNG, UNNAMEABLE };
