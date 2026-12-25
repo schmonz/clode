@@ -276,7 +276,7 @@ const resolveBin = (name, PATH) => PATH.split(path.delimiter).map((d) => d && pa
 
 function runTurn(bin, cwd, env, timeoutMs, extra = []) {
   return spawnCollect(bin, ['-p', 'search the tree', '--allowedTools', 'Grep,Glob,Bash', '--add-dir', '../outside', ...extra],
-    { cwd, env }, { timeoutMs }).then(({ status, signal, stderr }) => ({ status, signal, stderr }));
+    { cwd, env }, { timeoutMs }).then(({ status, signal, stderr, timedOut }) => ({ status, signal, stderr, timedOut }));
 }
 
 // One turn of SCRIPT by `bin` on `mode`'s PATH (and in `perm`, a permission mode's flags: PERMISSION_TURNS); every
@@ -328,7 +328,7 @@ async function judge(bin, mode, perm = null) {
       // with native's run of the same PATH and permission mode (the scenario). Native's half runs only with
       // CLODE_E2E_NATIVE=1, so a plain run reports nothing: its reference never ran. The turn's own finding is its exit.
       const label = bin === providerBin(process.env) ? 'native' : 'quaude';
-      noteToolCells(label, { raw: mock, turn: { bin, args: ['--add-dir', '../outside', ...(perm ? PERMISSION_TURNS[perm] : [])],
+      noteToolCells(label, { raw: mock, timedOut: r.timedOut, turn: { bin, args: ['--add-dir', '../outside', ...(perm ? PERMISSION_TURNS[perm] : [])],
         allowedTools: 'Grep,Glob,Bash', interactive: false, after: [], switches: {}, env: [], settings: [], shell: bash,
         scenario: judged.mode } }, v, r.status === 0 ? [] : [`${mode}: the turn exited ${r.status}`]);
       return { findings, measured };

@@ -557,7 +557,11 @@ function ptyHarnessMissing() {
 //     read of the driver file names every row it can report). The row must be one of that carve's tool rows
 //     (rows/tools.cjs toolRows, the matrix's own reader), else this throws.
 //   - VERDICT: match when quaude's check passed and its turn had no finding of its own; diverge otherwise, the detail
-//     naming quaude's answer and native's.
+//     naming quaude's answer and native's, and which whole-turn problem it was (the turn's findings, or a hang).
+//   - A TURN THE HARNESS'S OWN TIMEOUT CUT (SIDE.timedOut) is not a fidelity observation by itself (user ruling via the
+//     controller, 2026-12-25): a native turn that timed out reports nothing, whatever its check said (the reference
+//     never finished). A quaude turn that timed out where native's FINISHED within the same budget is a hang native did
+//     not have: diverge, the detail saying so. The test itself still fails either way, so it stays visible.
 // A no-op unless CLODE_MATRIX_OUT is set: pairing reads the native's carve (seconds), which a plain suite run never pays.
 
 // The modes a turn RAN, from SIDE.turn: interactive, --permission-mode <m>, unlisted (no --allowedTools), else print;
@@ -626,15 +630,18 @@ function makeToolCellLedger({
       throw new Error(`noteToolCells: the native that ran (${native.bin}) is ${version}, not the pinned ${want}: a cell judged `
         + 'against it is not upstream\'s; point CLODE_PROVIDER_BIN at the pinned provider');
     }
-    if (!native.same) return;
+    if (native.timedOut || !native.same) return;
     const cat = catalogOf(native.bin);
     const tool = cat.canon.get(e.use.name);
     if (!tool) throw new Error(`noteToolCells: ${e.use.name} (${e.use.id}) is not a tool the carve of ${native.bin} registers`);
     const row = `tool:${tool}:${e.mode}`;
     if (!cat.rows.has(row)) throw new Error(`noteToolCells: ${row} (${e.use.id}) is not one of the carve's tool rows`);
-    const detail = quaude.same ? undefined : clip(`${e.use.id}: quaude answered ${JSON.stringify(brief(quaude.result))}, native `
-      + `${JSON.stringify(brief(native.result))}${quaude.turnFindings.length ? `; the turn: ${quaude.turnFindings.join('; ')}` : ''}`);
-    report({ row, subject: 'quaude', verdict: quaude.same ? 'match' : 'diverge', reference: 'upstream',
+    const ok = quaude.same && !quaude.timedOut;
+    const why = quaude.timedOut ? '; quaude hung: its turn did not finish within the harness\'s budget, which native\'s finished within'
+      : quaude.turnFindings.length ? `; the turn: ${quaude.turnFindings.join('; ')}` : '';
+    const detail = ok ? undefined : clip(`${e.use.id}: quaude answered ${JSON.stringify(brief(quaude.result))}, native `
+      + `${JSON.stringify(brief(native.result))}${why}`);
+    report({ row, subject: 'quaude', verdict: ok ? 'match' : 'diverge', reference: 'upstream',
       referenceOutput: brief(native.result), driverFiles: [e.file], ...(detail === undefined ? {} : { detail }) });
   }
   function note(label, side, verdicts, turnFindings = []) {
@@ -657,7 +664,7 @@ function makeToolCellLedger({
       for (const mode of modes.filter((m) => declared.has(m))) {
         const key = `${scenario}\0${USE.id}\0${mode}`;
         const e = pending.get(key) || { file, use: USE, mode };
-        e[label] = { same: same && !turnFindings.length, result, bin: t.bin, turnFindings: [...turnFindings] };
+        e[label] = { same: same && !turnFindings.length, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
         pending.set(key, e);
         if (e.quaude && e.native) { pending.delete(key); settle(e); }
       }

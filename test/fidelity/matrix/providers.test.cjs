@@ -84,6 +84,24 @@ test('quaude that fails its check, or whose turn has a finding of its own, diver
   assert.match(l.records[1].detail, /the turn: quaude: the turn exited 1/);
 });
 
+test('a turn the harness timeout cut: native\'s reports nothing; quaude\'s, where native finished, is a hang (red)', () => {
+  const cut = (x) => ({ ...x, timedOut: true });
+  const both = ledger();
+  both.note('quaude', cut(side('/bin/q', READ, 'one')), [[READ, true]], ['quaude: the turn exited 1']);
+  both.note('native', cut(side('/bin/n', READ, 'one')), [[READ, true]]);
+  assert.equal(both.records.length, 0, 'native never finished (its check passing notwithstanding): no reference, no cell');
+  const nativeCut = ledger();
+  nativeCut.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
+  nativeCut.note('native', cut(side('/bin/n', READ, 'one')), [[READ, true]]);
+  assert.equal(nativeCut.records.length, 0, 'a native turn the harness cut is no reference even for a quaude that finished');
+  const hang = ledger();
+  hang.note('quaude', cut(side('/bin/q', READ, '')), [[READ, false]], ['quaude: the turn exited 1']);
+  hang.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
+  assert.deepEqual(hang.records.map((r) => [r.row, r.verdict]), [['tool:Read:print', 'diverge']]);
+  assert.match(hang.records[0].detail, /quaude hung: its turn did not finish within the harness's budget, which native's finished within/);
+  assert.doesNotMatch(hang.records[0].detail, /the turn: /, 'the detail names the hang, not a turn finding');
+});
+
 test('NOTHING is reported without a native half, when native moved, or for a mode the controls never declared', () => {
   const l = ledger();
   l.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
