@@ -41,32 +41,48 @@ test('resolveNativeOracle and resolveNativeClaude read different env vars', () =
 
 // NEVER PATH (fidelity-matrix Task 7b): unset, both resolvers answer the pinned provider the suite was handed, and only
 // one that runs here; a `claude` first on PATH is never consulted. Twelve suite tests failed against an operator's
-// ~/.local/bin/claude that ignored the preload, but only when the suite was started with CLODE_PROVIDER_BIN exported.
+// ~/.local/bin/claude that ignored the preload, but only when the suite was started with the pinned provider exported.
 test('unset, the resolvers answer the pinned provider that RUNS, never a claude on PATH', () => {
+  // A synthetic box, injected: `claude` sits first on PATH and "runs"; the pinned provider is a minimised carve that
+  // does not run; the recorded full native does.
+  const onPath = '/box/bin/claude', carve = '/box/minimised', full = '/box/full';
+  const present = new Set([onPath, carve, full]);
+  const exists = (b) => present.has(b);
+  const runs = (b) => b === full || b === onPath;
+  const base = { PATH: '/box/bin' };
+  const o = { runs, exists };
+  assert.strictEqual(resolveNativeClaude(base, o), null, 'no pinned provider: null, not the claude on PATH');
+  assert.strictEqual(resolveNativeOracle(base, o), null);
+  const env = { ...base, CLODE_PROVIDER_BIN: carve, CLODE_PROVIDER_RECORDED_PATH: full };
+  assert.strictEqual(resolveNativeClaude(env, o), full, 'a provider that does not run gives way to the recorded native');
+  assert.strictEqual(resolveNativeOracle(env, o), full);
+  assert.strictEqual(resolveNativeClaude({ ...base, CLODE_PROVIDER_BIN: full }, o), full);
+  assert.strictEqual(resolveNativeClaude({ ...base, CLODE_PROVIDER_BIN: carve }, o), null, 'none runs: null');
+  assert.strictEqual(resolveNativeClaude({ ...base, CLODE_PROVIDER_BIN: '/box/absent' }, { runs: () => true, exists }), null);
+});
+
+// nativeVersion runs `--version` under a HOME of its own and REMOVES it (it leaked one temp dir per call, and the
+// resolver asks it at every load of every file that resolves a native: Task 7b review), once per binary.
+test('nativeVersion leaves no temp HOME behind, and asks a binary once', () => {
   const fs = require('node:fs');
-  const os = require('node:os');
-  const path = require('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-oracle-resolve-'));
+  const made = [];
+  const real = fs.mkdtempSync;
+  fs.mkdtempSync = (...a) => { const d = real.apply(fs, a); made.push(d); return d; };
+  let v;
   try {
-    const onPath = path.join(dir, 'claude');
-    fs.writeFileSync(onPath, '#!/bin/sh\necho 9.9.9\n', { mode: 0o755 });
-    const carve = path.join(dir, 'minimised'), full = path.join(dir, 'full');
-    fs.writeFileSync(carve, 'x'); fs.writeFileSync(full, 'x');
-    const runs = (b) => b === full;
-    const base = { PATH: `${dir}${path.delimiter}${process.env.PATH}` };
-    assert.strictEqual(resolveNativeClaude(base, { runs: () => true }), null, 'no pinned provider: null, not the claude on PATH');
-    assert.strictEqual(resolveNativeOracle(base, { runs: () => true }), null);
-    const env = { ...base, CLODE_PROVIDER_BIN: carve, CLODE_PROVIDER_RECORDED_PATH: full };
-    assert.strictEqual(resolveNativeClaude(env, { runs }), full, 'a provider that does not run gives way to the recorded native');
-    assert.strictEqual(resolveNativeOracle(env, { runs }), full);
-    assert.strictEqual(resolveNativeClaude({ ...base, CLODE_PROVIDER_BIN: full }, { runs }), full);
-    assert.strictEqual(resolveNativeClaude({ ...base, CLODE_PROVIDER_BIN: carve }, { runs }), null, 'none runs: null');
-    assert.strictEqual(resolveNativeClaude({ ...base, CLODE_PROVIDER_BIN: path.join(dir, 'absent') }, { runs: () => true }), null);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    v = nativeVersion(process.execPath);
+    assert.strictEqual(nativeVersion(process.execPath), v);
+  } finally { fs.mkdtempSync = real; }
+  assert.match(v, /^v\d+\.\d+\.\d+/, 'node answers --version');
+  assert.ok(made.length <= 1, `asked ${made.length} times`);
+  assert.deepStrictEqual(made.filter((d) => fs.existsSync(d)), [], 'the temp HOME is removed');
 });
 
 const NATIVE = resolveNativeOracle();
-const skipNoNative = NATIVE ? false : 'no native claude (set CLODE_NATIVE_ORACLE or CLODE_NATIVE_CLAUDE, or CLODE_PROVIDER_BIN to the pinned provider)';
+// No native: the reason in NATIVE_ABSENT_SKIP's shape (test/provider-resolve.cjs), so gates-ran-in-ci reports a job that
+// had one. Spelled here, not asked of provider-resolve.cjs, whose spawns would take this file out of forced-win32's pass.
+const skipNoNative = NATIVE ? false : 'no native claude: the pinned provider does not run here as native, or none was '
+  + 'handed to the suite (CLODE_NATIVE_ORACLE or CLODE_NATIVE_CLAUDE name one)';
 
 test('runs a program inside native Bun and returns its value', { skip: skipNoNative }, () => {
   const v = runInNative(NATIVE, 'return { bun: typeof Bun.version, sum: input.a + input.b };', { input: { a: 2, b: 3 } });
@@ -87,25 +103,3 @@ test('a planted wrong answer is distinguishable from native\'s', { skip: skipNoN
 test('nativeVersion names the Claude version', { skip: skipNoNative }, () => {
   assert.match(nativeVersion(NATIVE), /^\d+\.\d+\.\d+/);
 });
-
-// THE RATCHET for the same defect in the differentials themselves: three interactive-* files and stale-frames
-// resolved their native with their own `command -v claude` (or clode-resolve, which ends there), not through the
-// resolver above. A fidelity test that judges against native, or builds the quaude it judges, gets it from
-// resolveNativeClaude/resolveNativeOracle or test/provider-resolve.cjs, the pinned provider; never from PATH.
-const { defineGuard, guardTests } = require('./guard.cjs');
-const FROM_PATH = /\[\s*'-v'\s*,\s*'claude'\s*\]|\bwhich\s+claude\b|\bresolveClaudeBin\b/;
-guardTests(defineGuard({
-  name: 'fidelity-native-not-from-path',
-  // measured 2026-12-25: 23 fidelity test files
-  floor: 20,
-  read() {
-    const fs = require('node:fs');
-    const path = require('node:path');
-    const dir = path.join(__dirname, 'fidelity');
-    return { files: fs.readdirSync(dir).filter((n) => /\.test\.cjs$/.test(n)).map((n) => ({ name: n, src: fs.readFileSync(path.join(dir, n), 'utf8') })) };
-  },
-  scan: ({ files }) => ({ examined: files.length,
-    findings: files.filter((f) => FROM_PATH.test(f.src)).map((f) => `test/fidelity/${f.name} resolves \`claude\` from PATH; use the pinned provider`) }),
-  control: () => ({ files: [{ name: 'x.test.cjs', src: "spawnSync('command', ['-v', 'claude'], { shell: true })" },
-    ...Array.from({ length: 20 }, (_, i) => ({ name: `ok${i}.test.cjs`, src: "resolveNativeClaude()" }))] }),
-}));

@@ -14,17 +14,17 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('./e2e.cjs');
 const { seedClaudeProfile, captureBoot } = require('./e2e-pty.cjs');
-const { resolveClaudeBin } = require('../libexec/clode-resolve.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
 const { stateRoot } = require('./state-root-helper.cjs');
 const { liveRenderSkipReason } = require('./live-render-helper.cjs');
 const { removeNamingRefusals } = require('./suite-home.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
+// THE PINNED PROVIDER (test/provider-resolve.cjs providerBin), never clode-resolve's resolveClaudeBin, which ends at PATH,
+// nor the operator's ~/.local/bin/claude launcher (fidelity-matrix Task 7b): both are whatever version the operator's
+// updater last fetched, an ahead-of-time build from 2.1.339 on that clode cannot build a quaude from.
 function realProvider() {
-  try { const p = resolveClaudeBin({ env: process.env }); if (p && fs.existsSync(p)) return p; } catch { /* */ }
-  const home = process.env.CLODE_TEST_NATIVE_LAUNCHER || path.join(os.homedir(), '.local', 'bin', 'claude');
-  return fs.existsSync(home) ? home : null;
+  return require('./provider-resolve.cjs').providerBin();
 }
 
 let SKIP = null, SCREEN = '', BOOT = null, CAPTURE_ERROR = null, SBX = null, DIR = null;
@@ -33,7 +33,7 @@ before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
   const provider = realProvider();
-  if (!provider) { SKIP = 'no resolvable Claude Code provider'; return; }
+  if (!provider) { SKIP = require('./provider-resolve.cjs').skipReason(); return; }
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-tui-tjs-'));

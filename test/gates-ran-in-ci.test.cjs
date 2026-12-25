@@ -236,12 +236,18 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
   for (const [file, re] of [
     ['provider-resolve.cjs', /`the provider \$\{[^}]+\} does not run as rg here/],
     ['bun-shim-vm-context-global.test.cjs', /`the provider does not run here as native: /],
-    ['doctor-cli-parity.test.cjs', /'no native `claude` on PATH to compare against'/],
+    ['provider-resolve.cjs', /`the pinned provider \$\{[^}]+\} does not run here as native/],
+    ['provider-resolve.cjs', /`no provider binary resolved: /],
+    ['native-oracle.test.cjs', /'no native claude: the pinned provider does not run here as native/],
     ['provider-platform.test.cjs', /'no provider binary resolved \(set CLODE_CLAUDE_BIN\)'/],
   ]) {
     const m = re.exec(read(file));
     assert.ok(m, `${file} no longer gives its native-absent reason in the shape the stamp keys on`);
     assert.match(m[0].replace(/^[`']/, '').replace(/\$\{[^}]+\}/, '/p'), pr.NATIVE_ABSENT_SKIP, file);
+  }
+  // the tests that take no native from PATH (test/native-not-from-path.test.cjs) give runnableNativeSkip's reason
+  for (const file of ['doctor-cli-parity.test.cjs', 'e2e-doctor-parity.test.cjs']) {
+    assert.match(read(file), /runnableNativeSkip\(\)/, `${file} no longer gives runnableNativeSkip's native-absent reason`);
   }
 });
 

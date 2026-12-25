@@ -54,12 +54,12 @@ function runsHere(bin) {
 
 // CLODE_NATIVE_CLAUDE, else the pinned provider that runs here (CLODE_PROVIDER_BIN, then
 // CLODE_PROVIDER_RECORDED_PATH), else null. Never PATH (header).
-function resolveNativeClaude(env = process.env, { runs = runsHere } = {}) {
+function resolveNativeClaude(env = process.env, { runs = runsHere, exists = fs.existsSync } = {}) {
   if (env.CLODE_NATIVE_CLAUDE) {
-    return fs.existsSync(env.CLODE_NATIVE_CLAUDE) ? env.CLODE_NATIVE_CLAUDE : null;
+    return exists(env.CLODE_NATIVE_CLAUDE) ? env.CLODE_NATIVE_CLAUDE : null;
   }
   for (const bin of [env.CLODE_PROVIDER_BIN, env.CLODE_PROVIDER_RECORDED_PATH]) {
-    if (bin && fs.existsSync(bin) && runs(bin)) return bin;
+    if (bin && exists(bin) && runs(bin)) return bin;
   }
   return null;
 }
@@ -71,18 +71,31 @@ function resolveNativeClaude(env = process.env, { runs = runsHere } = {}) {
 // whatever the pinned provider is would answer a different question than the one asked.
 function resolveNativeOracle(env = process.env, opts = {}) {
   if (env.CLODE_NATIVE_ORACLE) {
-    return fs.existsSync(env.CLODE_NATIVE_ORACLE) ? env.CLODE_NATIVE_ORACLE : null;
+    return (opts.exists || fs.existsSync)(env.CLODE_NATIVE_ORACLE) ? env.CLODE_NATIVE_ORACLE : null;
   }
   return resolveNativeClaude(env, opts);
 }
 
+// The first line `bin --version` prints. Asked once per binary: memoized on its path AND identity (size, mtime), so a
+// binary rewritten in place (an updater, a test's stand-in) is asked again; resolveNativeClaude asks it at every load
+// of every file that resolves a native. The HOME it runs under is its own and is removed after (it leaked one temp dir
+// per call before, fidelity-matrix Task 7b review).
+const versionMemo = new Map();
 function nativeVersion(bin) {
+  let key = null;
+  try { const st = fs.statSync(bin); key = `${bin}\0${st.size}\0${st.mtimeMs}`; } catch { /* absent: ask, and let it say so */ }
+  if (key && versionMemo.has(key)) return versionMemo.get(key);
   // a home of its own, never the developer's (test/bundle-home-hermetic.test.cjs, ruling G32)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'native-version-home-'));
-  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), DISABLE_AUTOUPDATER: '1' };
-  delete env.NODE_PATH;
-  const r = spawnSync(bin, ['--version'], { encoding: 'utf8', env, timeout: 60000 });
-  return ((r.stdout || '') + (r.stderr || '')).split('\n')[0].trim();
+  let v;
+  try {
+    const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), DISABLE_AUTOUPDATER: '1' };
+    delete env.NODE_PATH;
+    const r = spawnSync(bin, ['--version'], { encoding: 'utf8', env, timeout: 60000 });
+    v = ((r.stdout || '') + (r.stderr || '')).split('\n')[0].trim();
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  if (key) versionMemo.set(key, v);
+  return v;
 }
 
 // The stripped environment a preload runs under. DISABLE_AUTOUPDATER even though the wrapper exits before Claude's own

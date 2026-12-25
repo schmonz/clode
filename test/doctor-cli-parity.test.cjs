@@ -54,7 +54,6 @@
 const { test } = require('node:test');
 const { freshHome } = require('./throwaway-home.cjs');
 const assert = require('node:assert');
-const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const { builtQuaude } = require('./built-binary.cjs');
 const { liveRenderSkipReason } = require('./live-render-helper.cjs');
@@ -111,17 +110,15 @@ function labels(text) {
   return m;
 }
 
+// THE PINNED NATIVE that runs here (test/provider-resolve.cjs runnableNative: the provider the suite is handed, else the full native a
+// CI job records beside its minimised carve), NEVER `claude` from PATH (fidelity-matrix Task 7b): on a dev box PATH's
+// claude is the operator's own install, whatever version its updater last fetched, not the version quaude was built from.
 function nativeClaude() {
-  const r = spawnSync('command', ['-v', 'claude'], { shell: true, encoding: 'utf8' });
-  const p = (r.stdout || '').trim();
-  if (p && fs.existsSync(p)) return p;
-  // `command -v` names npm's claude.cmd shim or nothing on Windows: the job's installed native, recorded by path
-  // (scripts/record-provider.mjs), is the same native
   return require('./provider-resolve.cjs').runnableNative();
 }
 
 // CHEAPEST PRECONDITION FIRST, always -- see the file header for all three. The
-// Keychain gate is a string compare, `command -v claude` is one spawn, and
+// Keychain gate is a string compare, the pinned native's --version is one spawn, and
 // builtQuaude() is a full `clode build`. Checking the build first (as this did
 // until 2026-09-13) meant a box with an engine and a provider but no native
 // claude -- the ordinary local case -- built a ~28MB binary and then skipped all
@@ -131,7 +128,7 @@ function nativeClaude() {
 function why() {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) return liveRenderSkip;
-  if (!nativeClaude()) return 'no native `claude` on PATH to compare against';
+  if (!nativeClaude()) return require('./provider-resolve.cjs').runnableNativeSkip();
   const built = builtQuaude();
   if (built.skip) return built.skip;
   return null;

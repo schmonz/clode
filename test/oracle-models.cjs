@@ -99,15 +99,16 @@ function runBinaryAsync(bin, args = [], opts = {}) {
 }
 
 // The provider both models bake: the upstream Bun-packaged CC binary. Honors the
-// tests' CLODE_PROVIDER_BIN first, else clode's own resolution (CLODE_CLAUDE_BIN,
-// the provider store, PATH).
+// tests' CLODE_PROVIDER_BIN first, else the PINNED provider (test/provider-resolve.cjs
+// providerBin: CLODE_CLAUDE_BIN, then UPSTREAM_PIN's version in the stores). Never
+// clode-resolve's resolveClaudeBin, which this used to fall through to and which ends at
+// PATH (fidelity-matrix Task 7b): PATH's claude is the operator's own install, at whatever
+// version its updater fetched, not the pin -- the "NOT pin-capped" note test/built-binary.cjs
+// and test/node-shim-wall-tripwires.test.cjs carry.
 function resolveProviderBin(env = process.env) {
   const explicit = env.CLODE_PROVIDER_BIN;
   if (explicit) return fs.existsSync(explicit) ? explicit : null;
-  const resolve = require(path.join(REPO, 'libexec/clode-resolve.cjs'));
-  const bin = resolve.resolveClaudeBin({ env });
-  if (!bin || !resolve.pathExists(bin)) return null;
-  return resolve.followWrapper(bin);
+  return require('./provider-resolve.cjs').providerBin(env);
 }
 
 // Carve cli.cjs out of a provider and stage it beside bun-shim.cjs — the layout

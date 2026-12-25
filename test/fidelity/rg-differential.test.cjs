@@ -720,7 +720,7 @@ test('USE_BUILTIN_RIPGREP=0 with a host rg first on PATH: native runs the host r
         inspect: () => { const ran = fs.existsSync(log); fs.rmSync(log, { force: true }); return ran; },
       });
       const N = r.native, Q = r.quaude;
-      const nver = (/^(\d+\.\d+\.\d+)/.exec(nativeVersion(native)) || [])[1];
+      const nv = nativeVersion(native), nver = (/^(\d+\.\d+\.\d+)/.exec(nv) || [])[1] || nv;
       judgeCells({ rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: nver,
         referenceOutput: { ranHostRg: N.inspected, result: N.text }, referenceTimedOut: N.timedOut, subjectTimedOut: Q.timedOut }, {
         reference: () => {

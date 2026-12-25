@@ -286,4 +286,11 @@ function runnableNative(env = process.env) {
   return null;
 }
 
-module.exports = { providers, providerBin, providerBinFor, platformSkipReason, skipReason, isBunContainer, pinnedVersion, cmpVersion, rgOracle, rgOracleSkip, rgNative, nativeCandidates, runnableNative, NATIVE_ABSENT_SKIP, REPO };
+// Why runnableNative found none, in NATIVE_ABSENT_SKIP's shape (so gates-ran-in-ci reports a job that HAD one).
+function runnableNativeSkip(env = process.env) {
+  const c = nativeCandidates(env);
+  return c.length ? `the pinned provider ${c.join(' nor ')} does not run here as native (a minimised carve, or another platform's binary)`
+    : `no provider binary resolved: ${skipReason(env)}`;
+}
+
+module.exports = { providers, providerBin, providerBinFor, platformSkipReason, skipReason, isBunContainer, pinnedVersion, cmpVersion, rgOracle, rgOracleSkip, rgNative, nativeCandidates, runnableNative, runnableNativeSkip, NATIVE_ABSENT_SKIP, REPO };

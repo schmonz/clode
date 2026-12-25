@@ -38,8 +38,9 @@ const { spawnSync } = require('node:child_process');
 const REPO = path.resolve(__dirname, '..');
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 
-// provider-resolve.cjs, NOT oracle-models.cjs's resolveProviderBin. The latter is
-// filed (BACKLOG.md) as NOT pin-capped: under an ambient CLODE_STATE_ROOT pointed
+// provider-resolve.cjs, NOT oracle-models.cjs's resolveProviderBin. The latter WAS
+// filed (BACKLOG.md) as NOT pin-capped (fixed 2026-12-25, fidelity-matrix Task 7b: it now
+// falls back to provider-resolve's providerBin, never resolveClaudeBin), and was: under an ambient CLODE_STATE_ROOT pointed
 // at a fresh tmpdir -- which ordinary standalone use of this file can produce, even
 // though test/run.mjs itself never does (it sets CLODE_PROVIDER_BIN centrally,
 // via THIS SAME resolver, before any test file spawns; resolveProviderBin then

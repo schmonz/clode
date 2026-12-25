@@ -27,10 +27,11 @@ async function doctorScreen(cmd) {
   return s.frames.length ? frameText(s.frames[s.frames.length - 1].frame) : '';
 }
 
+// THE PINNED NATIVE that runs here (test/provider-resolve.cjs runnableNative), NEVER `claude` from PATH (fidelity-matrix
+// Task 7b): PATH's claude is the operator's own install at whatever version its updater fetched, an ahead-of-time build
+// clode cannot carve, so the build below FROM it failed or the versions mismatched, depending on the box.
 function nativeClaude() {
-  const r = spawnSync('command', ['-v', 'claude'], { shell: true, encoding: 'utf8' });
-  const p = (r.stdout || '').trim();
-  return p && fs.existsSync(p) ? p : null;
+  return require('./provider-resolve.cjs').runnableNative();
 }
 function version(cmd, env) {
   const r = spawnSync(cmd[0], cmd.slice(1).concat('--version'), { encoding: 'utf8', env });
@@ -56,7 +57,7 @@ before(async () => {
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
   if (!tjsPath()) { SKIP = 'no tjs binary (CLODE_TJS or build/tjs/tjs)'; return; }
   const native = nativeClaude();
-  if (!native) { SKIP = 'native claude not on PATH (environmental)'; return; }
+  if (!native) { SKIP = require('./provider-resolve.cjs').runnableNativeSkip(); return; }
   const nver = version([native], cleanEnv({ ...freshHome('doctor-parity-ver-'), DISABLE_AUTOUPDATER: '1' }));
   if (!nver) { SKIP = 'native claude did not run here'; return; }
   SBX = sandbox();

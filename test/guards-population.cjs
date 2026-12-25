@@ -256,6 +256,14 @@ function discoverTestFiles(dir) {
 // convention for `skip` reasons, which this mirrors).
 const GUARD_EXCLUSIONS = [
   {
+    file: 'native-oracle.test.cjs',
+    because: 'behavioural tests of scripts/lib/native-oracle.cjs: its resolvers over a synthetic env and an injected '
+      + 'exists/runs (READS_ARTIFACT fires on that env naming CLODE_PROVIDER_BIN, a key, never a binary it reads), and '
+      + 'programs it runs inside the pinned native; the regular expressions check native\'s and the resolver\'s own '
+      + 'answers. It searches the repo for no class of finding (the PATH guard it once held is '
+      + 'test/native-not-from-path.test.cjs).',
+  },
+  {
     file: 'blink-build.test.cjs',
     because: 'behavioural tests of a Blink this test builds (or BLINK_BUILT names) running guests it assembles or '
       + 'compiles itself: READS_ARTIFACT fires on reading back OUTDIR/make.log and OUTDIR/configure.log, the logs of '
