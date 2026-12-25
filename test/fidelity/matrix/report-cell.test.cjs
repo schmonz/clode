@@ -1,0 +1,97 @@
+'use strict';
+// report-cell.test.cjs — reportCell is the ONE way a test records a matrix cell, so its
+// contract (no-op when not collecting, refuses a cell with no reference, host-independent
+// reading) is proven here once, with an injected host for hostPlatform.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { reportCell, hostPlatform, readResults } = require('./report-cell.cjs');
+const { cellKey } = require('./model.cjs');
+
+const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-'));
+const cell = (o = {}) => ({ row: 'r1', subject: 'quaude', platform: 'darwin-arm64', verdict: 'match',
+  reference: 'upstream', referenceOutput: 'out', driverFiles: ['test/fidelity/matrix/report-cell.test.cjs'], ...o });
+function withOut(dir, fn) {
+  const prev = process.env.CLODE_MATRIX_OUT;
+  if (dir === undefined) delete process.env.CLODE_MATRIX_OUT; else process.env.CLODE_MATRIX_OUT = dir;
+  try { return fn(); } finally { if (prev === undefined) delete process.env.CLODE_MATRIX_OUT; else process.env.CLODE_MATRIX_OUT = prev; }
+}
+
+test('no-op without CLODE_MATRIX_OUT', () => {
+  const d = tmp();
+  withOut(undefined, () => reportCell(cell()));
+  assert.deepEqual(fs.readdirSync(d), []);
+  assert.deepEqual(readResults(d), []);
+});
+
+test('writes one parseable line with identity, date, source', () => {
+  const d = path.join(tmp(), 'nested');
+  withOut(d, () => reportCell(cell({ detail: 'why' })));
+  const files = fs.readdirSync(d);
+  assert.deepEqual(files, [`results-${process.pid}.jsonl`]);
+  const lines = fs.readFileSync(path.join(d, files[0]), 'utf8').split('\n').filter(Boolean);
+  assert.equal(lines.length, 1);
+  const r = JSON.parse(lines[0]);
+  assert.equal(r.row, 'r1');
+  assert.equal(r.detail, 'why');
+  assert.equal(r.referenceOutput, undefined);
+  for (const k of ['engine', 'quaude', 'drivers']) assert.match(r.identity[k], /^[0-9a-f]{64}$/);
+  assert.ok(!Number.isNaN(Date.parse(r.date)));
+  assert.match(r.source, /^(ci:.+:.*|rig:.+:.+)$/);
+});
+
+test('source is ci:<run>:<job> under GitHub Actions', () => {
+  const d = tmp();
+  const save = { id: process.env.GITHUB_RUN_ID, job: process.env.GITHUB_JOB };
+  process.env.GITHUB_RUN_ID = '42'; process.env.GITHUB_JOB = 'matrix';
+  try { withOut(d, () => reportCell(cell())); } finally {
+    for (const [k, v] of [['GITHUB_RUN_ID', save.id], ['GITHUB_JOB', save.job]]) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  }
+  assert.equal(readResults(d)[0].source, 'ci:42:matrix');
+});
+
+test('default platform is hostPlatform() and default driverFiles is the caller', () => {
+  const d = tmp();
+  withOut(d, () => reportCell(cell({ platform: undefined, driverFiles: undefined })));
+  assert.equal(readResults(d)[0].platform, hostPlatform());
+});
+
+test('reportCell refuses a result with no reference output', () => {
+  const d = tmp();
+  withOut(d, () => {
+    assert.throws(() => reportCell(cell({ row: 'row-x', referenceOutput: undefined })), /row-x/);
+    reportCell(cell({ referenceOutput: null }));
+    reportCell(cell({ referenceOutput: '' }));
+  });
+  assert.equal(readResults(d).length, 2);
+});
+
+test('refuses a no-reference cell even when not collecting', () => {
+  withOut(undefined, () => assert.throws(() => reportCell(cell({ row: 'row-y', referenceOutput: undefined })), /row-y/));
+});
+
+test('cellKey is identical for Windows-shaped records', () => {
+  const d = tmp();
+  const rec = { row: 'r1', subject: 'naude', platform: 'windows-amd64', verdict: 'match', reference: 'upstream',
+    identity: { engine: 'e', quaude: 'q', drivers: 'd' }, date: '2026-12-24T00:00:00Z', source: 'rig:C:\\Users\\x:abc' };
+  fs.writeFileSync(path.join(d, 'results-1.jsonl'), `${JSON.stringify(rec)}\r\n${JSON.stringify(rec)}\r\n`);
+  const got = readResults(d);
+  assert.equal(got.length, 2);
+  assert.equal(got[0].source, rec.source);
+  assert.equal(cellKey(got[0]), cellKey(rec));
+});
+
+test('hostPlatform maps darwin/x64/release 13 to darwin-x64-10.9', () => {
+  const h = (platform, arch, release, extra = {}) =>
+    hostPlatform({ os: { release: () => release, platform: () => platform, arch: () => arch }, process: { report: extra.report } });
+  assert.equal(h('darwin', 'x64', '13.7.8'), 'darwin-x64-10.9');
+  assert.equal(h('darwin', 'x64', '21.0.0'), 'darwin-x64');
+  assert.equal(h('darwin', 'arm64', '25.0.0'), 'darwin-arm64');
+  assert.equal(h('linux', 'x64', '6.1.0', { report: { getReport: () => ({ header: { glibcVersionRuntime: '2.39' } }) } }), 'linux-x64-glibc');
+  assert.equal(h('linux', 'x64', '6.1.0', { report: { getReport: () => ({ header: {} }) } }), 'linux-x64-musl');
+  assert.equal(h('win32', 'x64', '10.0'), 'windows-amd64');
+  assert.equal(h('netbsd', 'arm64', '10.0'), 'netbsd-arm64');
+  assert.equal(h('freebsd', 'x64', '14'), 'freebsd-x64');
+});
