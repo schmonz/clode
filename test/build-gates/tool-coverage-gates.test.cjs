@@ -1109,7 +1109,8 @@ const REGISTERED_UNLISTED = COMMON_MODES.filter((mo) => mo !== 'unlisted');
 // THE DRIVEN CELLS, exactly: { tools, modes, engines }, engines all of SHIPPING_ENGINES when absent. Every other cell of
 // the carve is unmeasured. It is a ratchet, not a claim: the scan finds the drivers, and a cell here that they no longer
 // drive, or one they drive that is not here, fails. (It was the complement of the EXEMPTIONS table, whose reasons for the
-// undriven cells were all "deferred" or "not yet": none named a difference from upstream, so none is in named.json.)
+// undriven cells were all "deferred" or "not yet". Undriven HERE is not the same as never compared: the sandbox cells below
+// were compared, and differ.)
 const DRIVEN_CELLS = [
   // tools-local.test.cjs in every mode: print, a typed pty turn, unlisted and each permission mode.
   { tools: ['Agent', 'Bash', 'Edit', 'Read', 'Write', 'NotebookEdit', 'TaskStop', 'Skill', 'EnterWorktree', 'ExitWorktree',
@@ -1117,7 +1118,12 @@ const DRIVEN_CELLS = [
   // The Task list tools are not registered when unlisted (NOT_APPLICABLE); Grep and Glob have no such cell (agentic-grep-glob).
   { tools: ['TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList', 'Grep', 'Glob'], modes: REGISTERED_UNLISTED },
   { tools: ['Bash'], modes: ['shell:bash', 'shell:zsh'] },
-  // The other sandbox cells need a real net.createServer under quaude (BACKLOG): nobody has compared them.
+  // The other sandbox cells: no job here drives them, but on macOS they are MEASURED, and quaude differs. Native sandboxes
+  // the turn and runs every call (a write outside the working directory is refused by the sandbox); quaude refuses every
+  // call, because it has no sandbox (no net.createServer: BACKLOG) and fails closed by ruling. Its bootstrap always
+  // requires the sandbox, so `on` and `required` are the same refusal. Seen on darwin-arm64 at 2.1.337, 2026-12-26, with
+  // test/fidelity/agentic-sandbox-fail-closed.test.cjs and that file's turn given to native. On NetBSD the carve finds no
+  // sandbox to use and quaude does what native does without one (ruling D2); on linux-x64-musl `required` was not driven.
   { tools: ['Bash'], modes: ['sandbox:on'], engines: ['linux-x64-musl'] },
   { tools: ['WebFetch'], modes: ['print'] },
 ];

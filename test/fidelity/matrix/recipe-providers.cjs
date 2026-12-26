@@ -10,16 +10,23 @@
 // judgeCells(...) or guardCells(...). This finds those calls (outside comments and strings) and takes the string literals:
 // the spec is an object literal in the call, or what a function of the same file called there returns. Anything else (a
 // variable, a template, a spread) is REFUSED, naming the line: rows this cannot read would be rows nobody can see are
-// reported, or have stopped being. The tool rows are read the same way by the tool gate's findDrivers; the node:* rows
+// reported, or have stopped being. So is any other use of a reporter's name (`D.judgeCells(...)`, an alias, reportCell
+// called directly): a report under another name is a finding, never a miss. A call inside a test that is ALWAYS skipped
+// (`test.skip`, or `skip:` a constant) reports nothing when run, so its rows are listed apart (`skipped`) and not counted.
+// A skip decided at run time is not known here, and a helper is read as if some test calls it. The tool rows are read the same way by the tool gate's findDrivers; the node:* rows
 // are built from what a run judged, so their files are declared (rows/node-api.cjs NODE_API_PROVIDERS) and checked.
 const fs = require('node:fs');
 const path = require('node:path');
 const { discoverFilesByExt } = require('../../source-scan.cjs');
 const { ROW_RE } = require('../audit.mjs');
-const { masked, esc, endOf, closeOf, splitTop } = require('./rows/tools.cjs');
+const { masked, esc, endOf, closeOf, splitTop, objectParts } = require('./rows/tools.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
-const CALL = /(?<![\w$.])(?:judgeCells|guardCells)\s*\(/g;
+// Every name that puts a cell on the matrix from a test, and the two of them whose spec is read here.
+const REPORTER = /(?<![\w$])(?:judgeCells|guardCells|reportVerdict|reportCell)(?![\w$])/g;
+const CALL = /^(?:judgeCells|guardCells)\s*\(/;
+const TEST = /(?<![\w$])(?:test|it|describe|suite)(\.skip)?\s*\(/g;
+const lineOf = (text, at) => text.slice(0, at).split('\n').length;
 const LITERAL = /^(['"])([^'"\\]+)\1$/;
 
 // Every test file but the matrix's own (they report invented cells into directories of their own).
@@ -48,15 +55,54 @@ function rowsIn(m, start, end) {
   return found ? out : null;
 }
 
-// sources: [{ file, text }]. -> { rows: { [row]: [file] }, refused: ['file:line: why'] }
+// Is the name at [at, end) only being taken, under its own name, out of a module: `const { judgeCells } = ...`?
+function destructured(m, at, end) {
+  const next = /^\s*(?:,|\})/.exec(m.src.slice(end));
+  const close = next ? endOf(m, end, '') : -1;
+  return close >= 0 && m.src[close] === '}' && /^\s*=(?![=>])/.test(m.src.slice(close + 1));
+}
+
+// Is this `skip:` value always true: `true`, a number but 0, a string, or a const that is only strings added up?
+function alwaysSkips(m, value) {
+  if (value === 'true' || /^[1-9]\d*$/.test(value)) return true;
+  const strings = (e) => { const parts = splitTop(e, '+'); return !!parts && parts.length > 0 && parts.every((p) => LITERAL.test(p)); };
+  if (!/^[\w$]+$/.test(value)) return strings(value);
+  const decl = [...m.src.matchAll(new RegExp(`(?<![\\w$.])const\\s+${esc(value)}\\s*=(?!=)`, 'g'))].filter((d) => m.mask[d.index]);
+  if (decl.length !== 1) return false;
+  const from = decl[0].index + decl[0][0].length;
+  const to = endOf(m, from, ',;');
+  return to >= 0 && strings(m.src.slice(from, to));
+}
+
+// Is `at` inside a test (or a describe) that no run ever starts?
+function inSkippedTest(m, at) {
+  return [...m.src.matchAll(TEST)].some((t) => {
+    if (!m.mask[t.index] || t.index > at) return false;
+    const open = t.index + t[0].length, close = closeOf(m, open - 1);
+    if (close <= at) return false;
+    if (t[1]) return true;
+    return (splitTop(m.src.slice(open, close - 1)) || []).filter((a) => a[0] === '{')
+      .flatMap((a) => objectParts(a) || []).some((p) => {
+        const skip = /^skip\s*(?::\s*([\s\S]+))?$/.exec(p);
+        return !!skip && alwaysSkips(m, (skip[1] || 'skip').trim());
+      });
+  });
+}
+
+// sources: [{ file, text }]. -> { rows: { [row]: [file] }, refused: ['file:line: why'], skipped: ['file:line: rows'] }
 function reportedRows(sources) {
-  const rows = {}, refused = [];
+  const rows = {}, refused = [], skipped = [];
   for (const { file, text } of sources) {
-    if (!/judgeCells|guardCells/.test(text)) continue;
+    if (text.search(REPORTER) < 0) continue;
     const m = { src: text, ...masked(text) };
-    for (const c of text.matchAll(CALL)) {
-      if (!m.mask[c.index]) continue;
-      const open = c.index + c[0].length;
+    for (const c of text.matchAll(REPORTER)) {
+      if (!m.mask[c.index] || destructured(m, c.index, c.index + c[0].length)) continue;
+      const call = text[c.index - 1] === '.' ? null : CALL.exec(text.slice(c.index));
+      if (!call) {
+        refused.push(`${file}:${lineOf(text, c.index)}: ${c[0]} is used here other than as judgeCells(spec) or guardCells(spec), so the rows it reports cannot be read: take it from the module by its own name and call it with its spec`);
+        continue;
+      }
+      const open = c.index + call[0].length;
       let span = [open, closeOf(m, open - 1)];
       const made = /^\s*([\w$]+)\s*\(/.exec(text.slice(open, span[1]));
       if (made) {
@@ -65,13 +111,14 @@ function reportedRows(sources) {
       }
       const got = span[1] < 0 ? null : rowsIn(m, ...span);
       if (!got) {
-        refused.push(`${file}:${text.slice(0, c.index).split('\n').length}: the rows of this report are not spelled as string literals (rows: ['recipe:X1']) in its spec, so nobody can read which rows it reports`);
+        refused.push(`${file}:${lineOf(text, c.index)}: the rows of this report are not spelled as string literals (rows: ['recipe:X1']) in its spec, so nobody can read which rows it reports`);
         continue;
       }
+      if (inSkippedTest(m, c.index)) { skipped.push(`${file}:${lineOf(text, c.index)}: ${got.join(', ')}`); continue; }
       for (const r of got) if (!(rows[r] = rows[r] || []).includes(file)) rows[r].push(file);
     }
   }
-  return { rows, refused };
+  return { rows, refused, skipped };
 }
 
 // The recipe's `→` rows, by whether a provider reports them. unknown: a reported recipe row RECIPE.md has no row for.
@@ -92,8 +139,10 @@ module.exports = { providerSources, reportedRows, auditView };
 // node test/fidelity/matrix/recipe-providers.cjs: the audit, printed. (audit.mjs prints the citations; it cannot load this,
 // which reads the row regex from it.)
 if (require.main === module) {
-  const v = auditView(fs.readFileSync(path.join(REPO, 'test/fidelity/RECIPE.md'), 'utf8'), reportedRows(providerSources()));
+  const got = reportedRows(providerSources());
+  const v = auditView(fs.readFileSync(path.join(REPO, 'test/fidelity/RECIPE.md'), 'utf8'), got);
   for (const [id, files] of Object.entries(v.reported)) console.log(`${id}: reported by ${files.join(', ')}`);
   console.log(`reported by no test, so unmeasured (${v.unreported.length}): ${v.unreported.join(', ') || 'none'}`);
+  for (const r of got.skipped) console.log(`in an always-skipped test, so not counted: ${r}`);
   for (const r of [...v.refused, ...v.unknown]) console.log(`UNREADABLE: ${r}`);
 }
