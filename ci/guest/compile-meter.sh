@@ -30,6 +30,7 @@ guest_compile_bounded() {
   gcm_limit=${CLODE_METER_TOOL_SECONDS:-$1}; shift    # the third test knob
   # a file of its own each time: a tool that was given up on may still write to its old one
   gcm_n=$((${gcm_n:-0} + 1)); gcm_out="$gcm_dir/out.$gcm_n"
+  : >"$gcm_out"    # before the watcher looks for it
   (
     exec >"$gcm_out" 2>&1 </dev/null
     "$@" &
@@ -37,24 +38,27 @@ guest_compile_bounded() {
     wait "$!" 2>/dev/null
   ) &
   gcm_kid=$!
+  # The watcher looks, once a second, whether there is still something to kill. Not stopped by a signal: ksh93 can lose one
+  # that comes as the watcher starts, which then lives to its limit and kills numbers that are no longer the tool's.
   (
-    exec >/dev/null 2>&1
-    trap 'kill "$gcm_nap"; exit 0' TERM
-    sleep "$gcm_limit" & gcm_nap=$!
-    wait "$gcm_nap"
-    read -r gcm_tool_pid <"$gcm_dir/tool"
+    exec >/dev/null 2>&1 </dev/null
+    gcm_left=$gcm_limit
+    while [ "$gcm_left" -gt 0 ]; do
+      sleep 1; gcm_left=$((gcm_left - 1))
+      [ -f "$gcm_out" ] && [ ! -f "$gcm_out.done" ] || exit 0
+    done
     : >"$gcm_out.hung"    # not told from the status: ksh93, which is Solaris's sh, has its own for a killed process
+    read -r gcm_tool_pid <"$gcm_dir/tool"
     kill -9 "$gcm_tool_pid"
     sleep 1
+    [ -f "$gcm_out" ] && [ ! -f "$gcm_out.done" ] || exit 0
     kill -9 "$gcm_kid"
   ) &
-  gcm_killer=$!
   gcm_tool_rc=0
   wait "$gcm_kid" 2>/dev/null || gcm_tool_rc=$?
-  kill "$gcm_killer" 2>/dev/null || :
-  wait "$gcm_killer" 2>/dev/null || :   # reaped here, or bash reports it as "Terminated"
-  # finished: their numbers may be another process's by the time the meter is told to stop
-  gcm_kid=''; gcm_killer=''; rm -f "$gcm_dir/tool"
+  : >"$gcm_out.done"
+  # finished: its number may be another process's by the time the meter is told to stop
+  gcm_kid=''; rm -f "$gcm_dir/tool"
   [ ! -f "$gcm_out.hung" ] || gcm_tool_rc=137
 }
 
@@ -94,10 +98,19 @@ guest_compile_versions() {
   echo "::endgroup::"
 }
 
-guest_compile_ps() { # pid, ppid and uid first; the kernel's wait channel where ps has one
+# pid, ppid and uid first; the kernel's wait channel where ps has one. THE LOG IS PUBLIC, and `ps -e` prints every process's
+# environment on the BSDs (every process, elsewhere): no system may be given -e here, and one this does not know gets only
+# POSIX options and columns, but for uid. Arguments are printed; of the other tools used here (ptree, prstat, pstack,
+# pflags, pfiles, procstat -kk) none prints an environment (pargs -e and procstat -e would).
+guest_compile_ps() {
   case "$(uname -s)" in
     SunOS) ps -A -o pid -o ppid -o uid -o s -o etime -o time -o wchan -o args ;;
-    *) ps -A -ww -o pid -o ppid -o uid -o state -o etime -o time -o wchan -o command 2>/dev/null || ps -ef 2>/dev/null || ps ;;
+    FreeBSD|MidnightBSD|NetBSD|OpenBSD)
+      ps -A -ww -o pid -o ppid -o uid -o state -o etime -o time -o wchan -o command || ps -A -ww -o pid -o ppid -o uid -o command || ps -A -ww ;;
+    DragonFly) # no etime
+      ps -A -ww -o pid -o ppid -o uid -o state -o start -o time -o wchan -o command || ps -A -ww -o pid -o ppid -o uid -o command || ps -A -ww ;;
+    Haiku) ps -a ;;   # columns it does not know come out blank, with exit 0; team name first, so no pid is read from it
+    *) ps -A -o pid -o ppid -o uid -o args || ps -A ;;
   esac
 }
 
@@ -105,10 +118,22 @@ guest_compile_ps() { # pid, ppid and uid first; the kernel's wait channel where 
 # build or the checkout; and then every process of the script's user whose parent is 1. The last two are for a child left
 # behind by its parent, which is no descendant any more and can still hold a pipe open; illumos ps cuts arguments at 80
 # characters, so they may not get as far as the build. (A guest whose script runs as root adds its daemons, at the end,
-# under the dump's limit.) Not the meter's own.
+# under the dump's limit.) Not the meter's own; and not the script's ancestors nor any sshd: some of the tools stop the
+# process they look at, and one of those carries this step.
 guest_compile_pids() {
   gcm_meter=$(cat "$gcm_dir/meter" 2>/dev/null || :)
   gcm_uid=$(id -u 2>/dev/null || :)
+  gcm_spared=" 1 "; gcm_child=$$; gcm_more=1
+  while [ "$gcm_more" = 1 ]; do
+    gcm_more=0
+    while read -r gcm_pid gcm_ppid gcm_rest; do
+      [ "$gcm_pid" = "$gcm_child" ] || continue
+      case "$gcm_ppid" in ''|*[!0-9]*) break ;; esac
+      case "$gcm_spared" in *" $gcm_ppid "*) break ;; esac
+      gcm_spared="$gcm_spared$gcm_ppid "; gcm_child=$gcm_ppid; gcm_more=1
+      break
+    done <"$gcm_dir/ps"
+  done
   gcm_pids=" $$ "
   for gcm_orphans in no yes; do
     gcm_more=1
@@ -117,7 +142,8 @@ guest_compile_pids() {
       while read -r gcm_pid gcm_ppid gcm_owner gcm_rest; do
         case "$gcm_pid$gcm_ppid" in ''|*[!0-9]*) continue ;; esac
         [ "$gcm_pid" != "$gcm_meter" ] && [ "$gcm_ppid" != "$gcm_meter" ] || continue
-        case "$gcm_pids" in *" $gcm_pid "*) continue ;; esac
+        case "$gcm_pids$gcm_spared" in *" $gcm_pid "*) continue ;; esac
+        case "$gcm_rest" in *sshd*) continue ;; esac
         case "$gcm_pids" in *" $gcm_ppid "*) gcm_pids="$gcm_pids$gcm_pid "; gcm_more=1; continue ;; esac
         case "$gcm_rest" in *"$gcm_build"*|*"$PWD"*) gcm_pids="$gcm_pids$gcm_pid "; gcm_more=1; continue ;; esac
         if [ "$gcm_orphans" = yes ] && [ "$gcm_ppid" = 1 ] && [ "$gcm_owner" = "$gcm_uid" ]; then
@@ -193,12 +219,12 @@ guest_compile_line() {
 
 guest_compile_meter() {
   set +e
-  gcm_kid=''; gcm_killer=''; gcm_last=0; gcm_ticks=0
+  gcm_kid=''; gcm_last=0; gcm_ticks=0
   trap - EXIT
   # removing `meter` says that it has ended (guest_compile_ended)
   trap 'exec 2>/dev/null
     if [ -f "$gcm_dir/tool" ]; then read -r gcm_tool_pid <"$gcm_dir/tool"; kill -9 "$gcm_tool_pid"; fi
-    kill $gcm_kid $gcm_killer; rm -f "$gcm_dir/meter"; exit 0' TERM
+    kill $gcm_kid; rm -f "$gcm_dir/meter"; exit 0' TERM
   # `kill -0 $$`: with the guest script gone there is nothing to report on
   while kill -0 "$$" 2>/dev/null; do
     sleep "$gcm_every" >/dev/null 2>&1 </dev/null &

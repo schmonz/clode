@@ -86,6 +86,15 @@ const ILLUMOS = {
   ptree: 'echo "TREE of $1"', prstat: 'echo PRSTAT', pstack: 'echo "STACK of $1"', pflags: 'echo "FLAGS of $1"', pfiles: 'echo "FILES of $1"',
 };
 
+// A ps that answers the columns it is asked for, in the order asked, for [pid, ppid, uid, args] (sh words: "$x" expands).
+const PS_COLS = 'cols=; for a in "$@"; do [ "$was" != -o ] || cols="$cols $a"; was=$a; done';
+const psTable = (...rows) => `${PS_COLS}; echo HEADER\n` + rows.map(([pid, ppid, uid, args = 'x']) => 'for o in $cols; do case $o in '
+  + `pid) printf '%s ' ${pid} ;; ppid) printf '%s ' ${ppid} ;; uid) printf '%s ' ${uid} ;; args|command) printf '%s ' "${args}" ;; *) printf '%s ' x ;; esac; done; echo`).join('\n');
+const as = (name) => `if [ "$1" = -s ]; then echo ${name}; else echo ${name} guest; fi`;
+// A BSD ps: -e shows every process's environment. (Read in the ps.c of DragonFly, FreeBSD, NetBSD and OpenBSD.)
+const ENV_MARKER = 'SECRET_FROM_AN_ENVIRONMENT';
+const BSD_PS_E = `was=; for a in "$@"; do if [ "$was" != -o ]; then case "$a" in -*e*) echo "1 0 0 init TOKEN=${ENV_MARKER}"; exit 0 ;; esac; fi; was=$a; done`;
+
 // One shell at a time, its cases side by side: most of each is waiting.
 for (const sh of UNIX_ONLY.skip ? [] : SHELLS) test(`${sh}: the compile meter`, { concurrency: true }, async (t) => {
   const cases = [];
@@ -150,14 +159,54 @@ for (const sh of UNIX_ONLY.skip ? [] : SHELLS) test(`${sh}: the compile meter`, 
 
   // A child whose parent is gone, with its arguments cut before they name the build (illumos ps, 80 characters)
   it(`an orphan of the script's user is examined though its arguments do not name the build`, async () => {
-    // answers the columns it is asked for, in the order asked
-    const row = (pid, ppid, uid) => `for o in $cols; do case $o in pid) printf '%s ' ${pid} ;; ppid) printf '%s ' ${ppid} ;; uid) printf '%s ' ${uid} ;; *) printf '%s ' x ;; esac; done; echo`;
-    const ps = `cols=; while [ $# -gt 0 ]; do [ "$1" != -o ] || { cols="$cols $2"; shift; }; shift; done; echo HEADER\n`
-      + `${row(4242, 1, process.getuid())}\n${row(4243, 1, 99999)}\n${row(4244, 4242, process.getuid())}`;
+    const ps = psTable([4242, 1, process.getuid()], [4243, 1, 99999], [4244, 4242, process.getuid()]);
     const g = guest({ sh, dumps: '1', tools: { ...ILLUMOS, ps }, build: waitFor('seen') });
     const r = await run(g, /^guest: end of the dump at/m);
     assert.strictEqual(r.code, 0, r.out);
     assert.deepStrictEqual([...r.out.matchAll(/STACK of (\d+)/g)].map((m) => m[1]), ['4242', '4244'], r.out);
+  });
+
+  // The log is public. Every -o is refused here, so whatever the meter falls back to is asked for too.
+  it('no BSD, and no unknown system, is asked for environments', async () => {
+    const leaked = [];
+    await Promise.all(['DragonFly', 'FreeBSD', 'MidnightBSD', 'NetBSD', 'OpenBSD', 'Unheard-Of'].map(async (name) => {
+      const ps = `echo "$*" >>"$HOME/ps-calls"\n${BSD_PS_E}\ncase " $* " in *" -o "*) echo "ps: keyword not found" >&2; exit 1 ;; esac\necho "PID COMMAND"`;
+      const r = await run(guest({ sh, dumps: '1', tools: { uname: as(name), ps }, build: `${waitFor('seen')}; exit 5` }), /^guest: end of the dump at/m);
+      assert.strictEqual(r.code, 5, r.out);
+      const calls = fs.readFileSync(path.join(r.dir, 'ps-calls'), 'utf8').trim().split('\n');
+      assert.ok(calls.length > 1, `${name}: no fallback was tried: ${calls}`);
+      if (r.out.includes(ENV_MARKER)) leaked.push(name);
+    }));
+    assert.deepStrictEqual(leaked.sort(), [], 'environments reached the log');
+  });
+
+  // DragonFly's keyword.c has no etime, and its ps refuses the whole request for one unknown keyword
+  it('DragonFly: ps is asked only for columns it has, and the compile is found', async () => {
+    const ps = `case " $* " in *" etime "*) echo "ps: etime: keyword not found" >&2; exit 1 ;; esac\n${BSD_PS_E}\n${psTable([4242, 1, process.getuid(), 'cc1'])}`;
+    const r = await run(guest({ sh, dumps: '1', tools: { uname: as('DragonFly'), ps, procstat: 'echo "KSTACK of $2"' }, build: waitFor('seen') }), /^guest: end of the dump at/m);
+    assert.strictEqual(r.code, 0, r.out);
+    assert.match(r.out, /\[processes\] exit 0\nHEADER\n4242 1 /);
+    assert.match(r.out, /KSTACK of 4242/);
+  });
+
+  // Haiku's ps.c: getopt "-ihaso:", and with columns it does not know it prints blank lines and exits 0
+  it('Haiku: ps -a, the one form its ps answers', async () => {
+    const ps = 'if [ "$*" = -a ]; then echo "Team Id #Threads Gid Uid"; echo "cmake 4242 1 0 0"; else echo; echo; fi';
+    const r = await run(guest({ sh, dumps: '1', tools: { uname: as('Haiku'), ps }, build: waitFor('seen') }), /^guest: end of the dump at/m);
+    assert.strictEqual(r.code, 0, r.out);
+    assert.match(r.out, /^cmake 4242 1 0 0$/m);
+  });
+
+  // pstack, pflags and pfiles stop what they look at: stopping the sshd that carries the step could stall it
+  it('no stack or file tool is run on an ancestor of the script, or on an sshd', async () => {
+    const me = process.getuid();
+    const ps = psTable(['"$(cat "$HOME/script-pid")"', 700, me, 'sh -e'], [700, 600, me, 'bash $HOME/step.sh'], [600, 1, me, 'sshd: runner@notty'],
+      [500, 1, me, '/usr/lib/ssh/sshd -D'], [501, 500, me, 'sshd-session: x $HOME/y'], [4242, 1, me, 'cc1']);
+    const r = await run(guest({ sh, dumps: '1', tools: { ...ILLUMOS, ps }, build: `echo "$PPID" >"$HOME/script-pid"; ${waitFor('seen')}` }), /^guest: end of the dump at/m);
+    assert.strictEqual(r.code, 0, r.out);
+    for (const what of ['STACK', 'FLAGS', 'FILES']) {
+      assert.deepStrictEqual([...r.out.matchAll(new RegExp(`${what} of (\\d+)`, 'g'))].map((m) => m[1]), ['4242'], r.out);
+    }
   });
 
   // The compile ends only once the test has READ the dump, so a dump kept until the end never arrives and the stub fails.
