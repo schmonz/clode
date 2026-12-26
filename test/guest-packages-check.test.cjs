@@ -140,3 +140,49 @@ test('decompress sniffs zstd/gzip/plain; xz without a host tool is Unreadable (U
   const xzMagic = Buffer.from([0xfd, 0x37, 0x7a, 0x58, 0x5a, 0]);
   assert.throws(() => m.decompress(xzMagic, { xz: () => { throw new m.Unreadable('no xz'); } }), m.Unreadable);
 });
+
+// HELD VERSIONS (scripts/tjs-legs.mjs GUEST_HOLDS). OmniOS published libuv 1.53.0 and its cmake then spun for ever in
+// uv_spawn (CI 51905880864), so the leg names libuv@1.51.0. A hold nobody is told to lift is a pin for ever, and one whose
+// version the repo has dropped is a leg that cannot install: both are findings of the weekly sweep.
+const omniosCatalog = (...libuv) => m.parseIpsCatalog(JSON.stringify({
+  'extra.omnios': { 'ooce/library/libuv': libuv.map((v) => ({ version: `${v},5.11-151058.0:20261219T104109Z` })), 'ooce/developer/cmake': [{ version: '4.5.1,5.11-151058.0:20261219T100713Z' }] },
+}));
+const HELD = { 'ooce/library/libuv@1.51.0': { bad: ['1.53.0'], lift: 'when it is fixed' } };
+const checkHeld = (catalog, packages = ['ooce/library/libuv@1.51.0', 'ooce/developer/cmake']) =>
+  m.checkPackages({ leg: 'omnios-amd64', tiers: ['ci'], style: 'ips', label: 'OmniOS', catalog, packages, holds: HELD });
+
+test('IPS name@version: resolves while the catalog still has that very version, and is missing once it does not', () => {
+  assert.deepStrictEqual(checkHeld(omniosCatalog('1.51.0', '1.53.0')).map((f) => f.status), ['ok', 'ok']);
+  const gone = checkHeld(omniosCatalog('1.53.0'));
+  assert.deepStrictEqual(gone.map((f) => f.status), ['missing', 'ok']);
+  assert.ok(gone[0].suggestions.includes('ooce/library/libuv@1.53.0'), 'names the versions there are');
+  assert.strictEqual(m.resolve('ips', omniosCatalog('1.51.0'), 'libuv@1.5'), null, 'a whole version, not the start of one');
+  const both = m.merge([omniosCatalog('1.51.0'), m.parseIpsCatalog(JSON.stringify({ omnios: { 'shell/bash': [{ version: '5.3.3,5.11-1' }] } }))]);
+  assert.ok(m.resolve('ips', both, 'ooce/library/libuv@1.51.0'), 'versions survive the merge of the two publishers');
+});
+
+test('a held package with a version newer than the bad ones is due: red, saying when the hold may go', () => {
+  const [f] = checkHeld(omniosCatalog('1.51.0', '1.53.0', '1.54.0'));
+  assert.strictEqual(f.status, 'hold-due');
+  assert.deepStrictEqual(f.newer, ['1.54.0']);
+  assert.strictEqual(checkHeld(omniosCatalog('1.9.0', '1.51.0'))[0].status, 'ok', 'versions compare by number: 1.9.0 is older');
+  const lines = [];
+  assert.strictEqual(m.report({ findings: [f], unchecked: [], none: [], failed: [] }, (l) => lines.push(l)), 1, 'exit 1');
+  assert.match(lines.join('\n'), /HOLD-DUE omnios-amd64[^\n]*\n[^\n]*libuv@1\.51\.0[^\n]*1\.54\.0[^\n]*when it is fixed/);
+});
+
+test('every versioned guest package has its hold on record, and every hold is a package some leg names', () => {
+  const named = new Set(m.targets().flatMap((t) => m.splitPackages(t.leg)).filter((p) => p.includes('@')));
+  assert.deepStrictEqual([...named].sort(), Object.keys(m.GUEST_HOLDS).sort());
+  for (const [p, h] of Object.entries(m.GUEST_HOLDS)) assert.ok(h.bad.length && h.lift.length > 20, `${p}: which versions are bad, and what lifts it`);
+});
+
+test('omnios installs the held libuv BEFORE cmake: a cmake installed first brings the newest libuv with it', () => {
+  const legs = m.targets().filter((t) => t.leg['guest-platform'] === 'omnios');
+  assert.ok(legs.length);
+  for (const { leg } of legs) {
+    const p = m.splitPackages(leg);
+    assert.ok(p.includes('ooce/library/libuv@1.51.0') && p.indexOf('ooce/library/libuv@1.51.0') < p.indexOf('ooce/developer/cmake'), p.join(' '));
+  }
+  assert.ok(!m.targets().some((t) => t.leg['guest-platform'] !== 'omnios' && /@/.test(t.leg['guest-packages'] || '')), 'only this leg');
+});

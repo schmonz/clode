@@ -371,6 +371,15 @@ runs:
               echo "guest(omnios): pkg install FAILED for:$omnios_missed" >&2
               exit 1
             fi
+            # A held version (NAME@VERSION: scripts/tjs-legs.mjs GUEST_HOLDS) is checked once everything is in: a later
+            # package may upgrade it, and the build would then meet the version it was held back from.
+            for p in $PKGS; do
+              case "$p" in *@*) pkg list -H "$p" >/dev/null 2>&1 || omnios_missed="$omnios_missed $p" ;; esac
+            done
+            if [ -n "$omnios_missed" ]; then
+              echo "guest(omnios): held but not installed at that version:$omnios_missed" >&2
+              exit 1
+            fi
             # ooce packages land outside the default PATH
             PATH="/opt/ooce/bin:$PATH"; export PATH ;;
         esac
@@ -397,8 +406,9 @@ runs:
             # wrong — checked against the REAL strings from scripts/tjs-legs.mjs, which
             # is what I should have used the first time instead of a plausible-looking
             # list I made up.
-            base=${p##*/}; base=${base#cmd:}
+            base=${p##*/}; base=${base#cmd:}; base=${base%%@*}
             case "$base" in
+              libuv)                  continue ;;   # a library: no command to look for
               *cmake*)                cmd=cmake ;;
               *gnu-make*|gmake)       cmd=gmake ;;
               make)                   cmd=make ;;

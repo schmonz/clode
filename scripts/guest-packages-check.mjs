@@ -18,20 +18,27 @@
 //   pkg_add (OpenBSD)         stem (file name minus -version[-flavor]).
 //   IPS pkg (OmniOS, OpenIndiana)  full FMRI name, or trailing path components
 //                             (`cmake` matches `developer/build/cmake`), across every
-//                             publisher repo the guest has (OmniOS: core + extra).
+//                             publisher repo the guest has (OmniOS: core + extra). `name@version`
+//                             resolves only while that version is in the catalog. It is a hold
+//                             (tjs-legs.mjs GUEST_HOLDS): HOLD-DUE when a version newer than
+//                             every known bad one is published, so somebody tries to lift it.
 //
 // NEVER A SILENT PASS. A leg whose catalog we cannot read is listed by name as UNCHECKED
 // with the reason; a catalog that should be readable but fails to fetch is a FETCH-FAILED
 // finding (a mirror outage fails the run: "we could not check" is not "all present").
-// Exit: 0 = every checkable name resolved, 1 = a name is missing, 2 = a fetch/parse failed.
+// Exit: 0 = every checkable name resolved, 1 = a name is missing or a hold is due, 2 = a fetch/parse failed.
 //
 // Pure core (plan -> parse -> resolve -> findings) is exported and characterized by
 // test/guest-packages-check.test.cjs with fixtures; only main() touches the network.
 // xz catalogs (DragonFly) need a host `xz`; absent, that leg is UNCHECKED, not skipped.
 import { gunzipSync, zstdDecompressSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { legsFor } from './tjs-legs.mjs';
+import { legsFor, GUEST_HOLDS } from './tjs-legs.mjs';
+
+const { compareVersions } = createRequire(import.meta.url)('../libexec/version-compare.cjs');
+export { GUEST_HOLDS };
 
 // ---------------------------------------------------------------- planning (pure)
 
@@ -177,15 +184,19 @@ export function parseOpenbsdIndex(text) {
   return { names };
 }
 
-// IPS catalog.base.C: { _FEATURE, <publisher>: { <name>: [versions] }, _SIGNATURE }.
+// IPS catalog.base.C: { _FEATURE, <publisher>: { <name>: [{ version }] }, _SIGNATURE }. A version is
+// `1.51.0,5.11-151058.0:20260411T104443Z`: the release, the OS it was built for, the branch, the time.
 export function parseIpsCatalog(text) {
-  const names = new Set();
+  const names = new Set(), versions = new Map();
   const j = JSON.parse(text);
   for (const [pub, pk] of Object.entries(j)) {
     if (pub.startsWith('_') || !pk || typeof pk !== 'object' || Array.isArray(pk)) continue;
-    for (const n of Object.keys(pk)) names.add(n);
+    for (const [n, all] of Object.entries(pk)) {
+      names.add(n);
+      versions.set(n, all.map((v) => String(v.version ?? '').split(',')[0]));
+    }
   }
-  return { names };
+  return { names, versions };
 }
 
 export const PARSERS = {
@@ -198,17 +209,23 @@ export const PARSERS = {
 // ---------------------------------------------------------------- resolving (pure)
 
 export function merge(catalogs) {
-  const names = new Set(), origins = new Set();
+  const names = new Set(), origins = new Set(), versions = new Map();
   for (const c of catalogs) {
     for (const n of c.names) names.add(n);
     for (const o of c.origins ?? []) origins.add(o);
+    for (const [n, v] of c.versions ?? []) versions.set(n, [...versions.get(n) ?? [], ...v]);
   }
-  return { names, origins };
+  return { names, origins, versions };
 }
 
 // How `name` resolves under `style`; returns the matching catalog name, or null.
 export function resolve(style, cat, name) {
   if (style === 'ips') {
+    const [bare, version] = name.split('@');
+    if (version) {
+      const n = resolve(style, cat, bare);
+      return n && (cat.versions.get(n) ?? []).includes(version) ? `${n}@${version}` : null;
+    }
     if (cat.names.has(name)) return name;
     for (const n of cat.names) if (n.endsWith(`/${name}`)) return n;     // trailing components
     return null;
@@ -221,6 +238,11 @@ export function resolve(style, cat, name) {
 // Near misses for a missing name: what a human would reach for (cmake -> cmake-core).
 export function suggest(cat, name, limit = 5) {
   const out = [];
+  const [bare, version] = name.split('@');
+  if (version) {
+    const n = resolve('ips', cat, bare);
+    if (n) return (cat.versions.get(n) ?? []).map((v) => `${n}@${v}`).slice(-limit);
+  }
   for (const n of [...cat.names, ...(cat.origins ?? [])]) {
     if (n.startsWith(`${name}-`) || n.startsWith(`${name}_`) || n.endsWith(`/${name}`) || n.includes(`/${name}-`)) out.push(n);
   }
@@ -228,9 +250,15 @@ export function suggest(cat, name, limit = 5) {
 }
 
 // findings for one leg against its (merged) catalog.
-export function checkPackages({ leg, tiers, style, label, catalog, packages }) {
+export function checkPackages({ leg, tiers, style, label, catalog, packages, holds = GUEST_HOLDS }) {
   return packages.map((name) => {
     const via = resolve(style, catalog, name);
+    const hold = via && holds[name];
+    if (hold) {
+      const newer = [...new Set(catalog.versions.get(via.split('@')[0]))]
+        .filter((v) => [name.split('@')[1], ...hold.bad].every((known) => compareVersions(v, known) > 0));
+      if (newer.length) return { status: 'hold-due', leg, tiers, label, name, via, newer, lift: hold.lift };
+    }
     return via
       ? { status: 'ok', leg, tiers, label, name, via }
       : { status: 'missing', leg, tiers, label, name, suggestions: suggest(catalog, name) };
@@ -285,11 +313,10 @@ export async function runAll({ log = console.log } = {}) {
     findings.push(...checkPackages({ leg: leg.leg, tiers, style: plan.style, label: plan.label,
       catalog: merge(cats), packages: splitPackages(leg) }));
   }
-  report({ findings, unchecked, none, failed }, log);
-  const missing = findings.some((f) => f.status === 'missing');
-  return { findings, unchecked, none, failed, code: failed.length ? 2 : missing ? 1 : 0 };
+  return { findings, unchecked, none, failed, code: report({ findings, unchecked, none, failed }, log) };
 }
 
+// Prints the sweep and returns its exit code.
 export function report({ findings, unchecked, none, failed }, log = console.log) {
   const by = new Map();
   for (const f of findings) {
@@ -304,11 +331,17 @@ export function report({ findings, unchecked, none, failed }, log = console.log)
         + (f.suggestions.length ? `; the catalog has: ${f.suggestions.join(', ')}` : ' (and nothing similar)'));
     }
   }
+  const due = findings.filter((f) => f.status === 'hold-due');
+  for (const f of due) {
+    log(`HOLD-DUE ${f.leg} [${f.tiers.join('+')}] ${f.label}`);
+    log(`    '${f.name}' is held, and the catalog now has ${f.newer.join(', ')}. The hold goes when ${f.lift}`);
+  }
   for (const f of failed) log(`FETCH-FAILED ${f.leg} [${f.tiers.join('+')}] ${f.label}: ${f.error}`);
   for (const u of unchecked) log(`UNCHECKED ${u.leg} [${u.tiers.join('+')}]: ${u.reason}`);
   for (const n of none) log(`(no packages) ${n.leg} [${n.tiers.join('+')}]: ${n.reason}`);
   const miss = findings.filter((f) => f.status === 'missing').length;
-  log(`guest-packages: ${findings.length - miss} resolved, ${miss} missing, ${failed.length} fetch-failed, ${unchecked.length} UNCHECKED`);
+  log(`guest-packages: ${findings.length - miss} resolved, ${miss} missing, ${due.length} holds due, ${failed.length} fetch-failed, ${unchecked.length} UNCHECKED`);
+  return failed.length ? 2 : miss || due.length ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

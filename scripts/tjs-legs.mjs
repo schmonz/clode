@@ -107,6 +107,20 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // netbsd-10 commit before that pull-up (ticket #1437, 2026-12-08T19:57:50Z). Bump it on purpose, as a pin.
 export const NETBSD_SRC = '69ab42292f4815d2b8cbb3e43501eba81b7e0c09';
 
+// GUEST PACKAGES HELD AT ONE VERSION, `name@version` in a leg's guest-packages. `bad` is every newer version known not to
+// work; `lift` is what ends the hold. scripts/guest-packages-check.mjs (weekly, upstream-drift.yml) goes red when the
+// catalog offers a version newer than all of `bad`, and when it no longer offers the held one.
+//
+// ooce/library/libuv 1.51.0 (2026-12-26): OmniOS published 1.53.0 on 2026-12-19, the first libuv to use posix_spawn off
+// Apple. From then on a link step of cmake's never returned: `cmake -E cmake_link_script`, over 15 minutes on a whole CPU
+// in uv_spawn -> uv__nonblock_fcntl on fd 4, the event port of cmake's own loop (CI 51905880864). 1.53.0 takes the numbers
+// it picked for the child's fds and changes the parent's fds of those numbers; libuv ae3860b7 stops that. Why the fcntl never ends is not known, so a new version has to be SEEN to compile here. cmake 4.5.1 asks for
+// libuv 1.51.0 or newer and node-22 for none (pkg.omnios.org manifests), so neither is held.
+export const GUEST_HOLDS = {
+  'ooce/library/libuv@1.51.0': { bad: ['1.53.0'],
+    lift: 'OmniOS packages a libuv release that contains libuv ae3860b7 (after 1.53.0), and omnios-amd64 compiles with it; if the new release lacks it, add it to `bad`' },
+};
+
 const LEGS = [
   // ---- T1 native runners
   // Naming (user decision 2026-07-10): tjs builders own the CANONICAL name
@@ -469,7 +483,8 @@ const LEGS = [
     'guest-version': 'r151056',        // PROVEN floor (probe run 29154489454, 2026-07-11) — oldest in cpa catalog
     // renovate: datasource=custom.cpa-omnios-x86-64 depName=omnios-x86-64-guest versioning=loose
     'ci-guest-version': 'r151058',
-    'guest-packages': 'developer/gcc14 developer/build/gnu-make ooce/developer/cmake ooce/runtime/node-22 developer/versioning/git shell/bash',
+    // libuv first, so that cmake finds one it accepts and leaves it: GUEST_HOLDS
+    'guest-packages': 'developer/gcc14 developer/build/gnu-make ooce/library/libuv@1.51.0 ooce/developer/cmake ooce/runtime/node-22 developer/versioning/git shell/bash',
     // MEASURED: GUEST_JOB_MINUTES (above) holds this leg's numbers and the derivation.
     // It carried the 90-minute default, and on 2026-08-26 netbsd-amd64 HUNG for 54+
     // minutes with every other job green — the second such hang that day, after

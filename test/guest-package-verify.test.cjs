@@ -90,6 +90,41 @@ test('pkgsrc git-base (the netbsd legs\' package list) is checked as `git`', UNI
   // (no missing half: a dev box has /usr/bin/git on the harness's PATH, which no stub dir can hide)
 });
 
+// ooce/library/libuv@1.51.0 (the omnios leg's hold): a library has no command, and a held version is not part of a name.
+test('a held library is not looked for as a command, and a held tool is checked under its own name', UNIX_ONLY, () => {
+  const r = runWith({ cmake: OK }, 'ooce/library/libuv@1.51.0 ooce/developer/cmake@4.5.1');
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /REACHED_THE_BUILD/);
+});
+
+// The omnios branch itself: each package installed on its own, and a held version checked once all are in, because a
+// later package is free to upgrade what an earlier one installed.
+function omniosInstall({ after }) {
+  const src = fs.readFileSync(ACTION, 'utf8');
+  const start = src.indexOf('          omnios)\n'), end = src.indexOf('        esac\n', start);
+  assert.ok(start > 0 && end > start, 'the omnios branch moved — this extractor is blind');
+  const branch = src.slice(src.indexOf('\n', start) + 1, end).replace(/;;\s*$/, '\n');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'guest-omnios-'));
+  const bin = path.join(dir, 'bin');
+  fs.mkdirSync(bin);
+  const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  stub('sudo', 'exec "$@"');
+  // `pkg list NAME@VERSION` exits 1 when that version is not what is installed
+  stub('pkg', `if [ "$1" = install ]; then echo "$3" >>"$HOME/log"; else for a in "$@"; do [ "$a" != "ooce/library/libuv@${after}" ] || exit 0; done; exit 1; fi`);
+  const script = path.join(dir, 'omnios.sh');
+  fs.writeFileSync(script, `set -e\nPKGS="ooce/library/libuv@1.51.0 ooce/developer/cmake"\n${branch}\necho REACHED_THE_VERIFY\n`);
+  const r = spawnSync('/bin/sh', [script], { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, HOME: dir } });
+  return { ...r, installed: fs.readFileSync(path.join(dir, 'log'), 'utf8').trim().split('\n') };
+}
+test('omnios: a held version is what is installed at the end, or the package step fails naming it', UNIX_ONLY, () => {
+  const ok = omniosInstall({ after: '1.51.0' });
+  assert.deepStrictEqual([ok.status, ok.installed], [0, ['ooce/library/libuv@1.51.0', 'ooce/developer/cmake']], ok.stderr);
+  assert.match(ok.stdout, /REACHED_THE_VERIFY/);
+  const moved = omniosInstall({ after: '1.53.0' });
+  assert.notStrictEqual(moved.status, 0);
+  assert.match(moved.stderr, /guest\(omnios\): held but not installed at that version: ooce\/library\/libuv@1\.51\.0/);
+});
+
 // The missing tool is a name no host has. It was cmake, which the harness PATH (/usr/bin) cannot hide on a box that
 // has /usr/bin/cmake (the baude-dev container does since 2026-12-20, and the test failed there), the same trap the git
 // test above notes. The control: the same name, stubbed in, passes, so the failure is the absence and nothing else.
