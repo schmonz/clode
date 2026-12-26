@@ -471,6 +471,11 @@ const VERDICTS = [
       + 'CLAUDE_CODE_SHELL_PREFIX here (\'\' for none) when it sets its baude shell prefix, and that script runs every '
       + 'command through it. The user configures CLAUDE_CODE_SHELL_PREFIX, upstream\'s own variable, never this one; '
       + 'it carries that value through Claude Code to the script and to nested clodes, which a flag cannot do.' },
+  { name: 'CLODE_BAUDE_COMMAND', verdict: 'env-only',
+    because: 'SELF-SET, and never outside one command: the baude shell prefix (libexec/clode-launch.cjs, '
+      + 'BAUDE_SHELL_PREFIX) puts the command it runs here instead of in the shell\'s argv, so pkill -f and pgrep -f '
+      + 'cannot match the command\'s own shell; the shell\'s fixed script unsets it before it runs the command. No '
+      + 'one sets it, and nothing but that script reads it; a flag cannot reach a shell Claude Code starts.' },
   { name: 'CLODE_SIGNALS_DIR', verdict: 'env-only',
     because: 'relocates where libexec/clode-update.cjs writes/reads its update-signal '
       + 'snapshot files (falling back to the checkout\'s own signals/ dir otherwise). A '

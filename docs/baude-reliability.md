@@ -1501,6 +1501,48 @@ was 4.5-7.1 against 3.2-5.6 at the 0030 re-gate, which fits the Mac-hosted media
 session was up on the NetBSD arm64 VM throughout its soak (load 1.4-2.2). FreeBSD and illumos: not run, UNVERIFIED.
 Fresh suite at 762680d9 (baude-dev): 5060 tests, 4048 pass, 0 fail, 1012 skipped.
 
+## Signals, hangs and the pkill guard (patches 0032-0035)
+
+What was wrong, each measured in its patch's header:
+- **0032:** a signal handler Blink runs inside an interrupted call kept the call's host mask, so a handler that waits for
+  a signal never woke. That was the hang seen on linux-x64: a finished command whose spinner never stops.
+- **0033:** such a handler ended at the first rt_sigreturn of any handler, not at its own.
+- **0034:** its frame saved the call's temporary mask, not the one from before the call.
+- **0035:** a second SA_ONSTACK handler was placed over the running one's frame, not below it.
+
+The guard is separate, in baude's shell prefix: `pkill` and `pgrep` from a Bash tool command are refused when the pattern
+matches the session itself.
+
+### Re-gate (92a3bc77, 2026-12-25 and 26)
+
+Blink 0001-0035 on each host: test files, the `claude -p` soak with N=100, and an interactive session driven through the
+mock API five times (pk-session3: guard refusals, and no hang). Evidence: baude-arm64-drop/pkg-regate-0035/.
+
+| host | test files pass / fail / skip | soak | seconds min / median / max | sessions |
+|---|---|---|---|---|
+| NetBSD 11 arm64 | 274 / 1 / 17 | 100/100 | 9 / 31 / 79 | 5/5 |
+| Ubuntu 24 arm64 | 274 / 3 / 9 | 100/100 | 8 / 11 / 35 | 5/5 |
+| linux-x64 | 253 / 0 / 9 | 100/100 | 23 / 57 / 76 | 5/5 |
+| NetBSD 11.1 amd64 | 268 / 1 / 15 | 100/100 | 27 / 35 / 44 | 5/5 |
+| OpenBSD 8.0 amd64, 90 s limit | 253 / 17 / 14 | 98/100 | 42 / 52 / 91 | 5/5 |
+| OpenBSD 8.0 amd64, 300 s limit | 252 / 18 / 14 | 100/100 | 41 / 53 / 72 | 5/5 |
+
+- **Failures:** NetBSD's was test/clode-launcher.test.cjs without the baude opt-in, fixed since. Ubuntu's three are the
+  busybox `sh` cases, which main now skips for such a busybox (f72d89ab). OpenBSD's 17 were known before (backlog). The 18th is patch 0014's quarter-size JIT
+  test, which reached its time limit.
+- **OpenBSD's two lost runs** were killed at 90 s after printing their output. None was lost at 300 s. A slow host is
+  likely, not proven.
+- **Slower than the 0031 re-gate** on every host. Not the patches where it was checked: builds with and without them, run
+  alternately, took the same time on NetBSD arm64 (last four rounds 10/9, 25/24, 18/15, 11/10 s) and on NetBSD amd64 (58/58, 61/59 s after
+  the first round). The hosts' other load is the likely reason.
+
+### By hand (NetBSD 11 arm64, 2026-12-26)
+
+The user ran an interactive session with a real login on this build: the host named in the prompt, Write and Edit, host
+grep and find, an ordinary pkill, a refused one, five Bash calls in a row, Esc during a `sleep 60`, and some real work. All
+passed. The first start took over a minute with the Mac at a load of about 125; the second, on a quiet Mac, was much faster
+(not timed).
+
 ## Not a failure class, but noted
 
 - Blink's log in every run also has:

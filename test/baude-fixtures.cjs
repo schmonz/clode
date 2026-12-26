@@ -41,6 +41,8 @@ const FIXTURES = {
   'eventfd-static': { src: 'eventfd.c', args: [...C, '-pthread'] }, // patch 0024: eventfd2's semantics, host eventfd or not
   'futexbs-static': { src: 'futexbs.c', args: [...C, '-pthread'] },
   'sigmask-static': { src: 'sigmask.c', args: C },
+  'handmask-static': { src: 'handmask.c', args: [...C, '-pthread'] }, // patch 0032: a handler waits for a signal
+  'signest-static': { src: 'signest.c', args: [...C, '-pthread'] }, // patches 0032-0034: signals during a handler
   'xmmedge-static': { src: 'xmmedge.c', args: C },
   'jitretire-static': { src: 'jitretire.c', args: [...C, '-pthread'] },
   'minsd-static': { src: 'minsd.c', args: C },

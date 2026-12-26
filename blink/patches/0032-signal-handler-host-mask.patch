@@ -1,0 +1,173 @@
+blink patch 0032: a guest signal handler that Blink runs inside the host call it interrupted runs under the thread's
+own host signal mask, so a handler that waits for a signal can be woken
+
+Bug: Blink runs a guest's signal handler inside the emulated call the signal interrupted (CheckInterrupt ->
+DeliverSignalRecursively), with whatever host mask that call holds. EpollPwait() (epoll_wait, epoll_pwait,
+epoll_pwait2) and SigsuspendActual() (rt_sigsuspend) block every host signal around their wait, so the handler ran
+with every host signal blocked. A handler that then waits for a signal itself, in rt_sigsuspend, waits on the host
+with that full mask: the SIGSYS with which Blink's tkill() kicks the target thread after enqueueing the guest signal
+stays pending on the host, and the thread never wakes. On every host. DeliverSignalRecursively's own juggling for a
+handler run from rt_sigsuspend was SIG_BLOCK of an empty set, which unblocks nothing.
+Claude Code under Blink meets this as the "stall": a Bash tool command finishes, Claude Code never reports it, and
+the run sits until a timeout. The main thread (Bun's event loop, in epoll_pwait2) is sent a signal by another guest
+thread (tgkill(SIGSYS) on the host), runs the guest handler, which waits in rt_sigsuspend for a second signal; the
+second tgkill(SIGSYS) comes 0.4 ms later and is never taken. Measured on linux-x64 (host strace -f): the main
+thread's last calls are "epoll_pwait2(...) = -1 EINTR", "--- SIGSYS {si_code=SI_TKILL} ---",
+"rt_sigsuspend(~[KILL STOP RTMIN RT_1], 8 <unfinished ...>", and /proc/<pid>/status for that thread shows SigPnd
+0000000040000000 (SIGSYS) for as long as it is watched. That the handler is JavaScriptCore's thread
+suspend/resume handshake (a collector stopping the main thread) is UNVERIFIED: it fits the sequence, nothing more.
+
+Fix: each Machine has run_sigmask, the host mask its thread runs guest code under: the process's mask when the first
+program is loaded, the mask restored after an execve, spawn_sigmask for a thread SysSpawn() made, plus SIGTSTP,
+SIGTTIN and SIGTTOU once SysSigprocmask() blocks them on the host for the guest. DeliverSignalRecursively() sets that
+mask for the handler and restores the call's own mask after it, for every call that delivers a handler inside
+itself, in place of the rt_sigsuspend-only juggling. The issigsuspend flag is handled as before.
+
+What else this changes, for every handler Blink runs inside a call (epoll_wait, epoll_pwait, epoll_pwait2 and
+rt_sigsuspend are the calls whose host mask was all-blocked; on the kqueue hosts epoll_* never blocked it, so there
+only rt_sigsuspend changes):
+(a) A signal the host delivers (SIGCHLD, SIGALRM, a kill() from another process) is taken while the handler runs, as
+    on Linux, not held until the call returns. Measured: signest.c's *-nested cases at 0001-0031 say "the SIGUSR2
+    handler did not run while H1 ran", natively and at 0001-0032 it does. This exposed a nested-handler bug in
+    SignalActor() that predates this patch (a second handler's rt_sigreturn ended the first one's run), which left the
+    call's mask as the thread's for good: fixed by patch 0033, which must go with this one. It also made a nested
+    SA_ONSTACK handler's overwrite of the running one's frame (a bug from before, in plain code) reachable inside these
+    calls: fixed by patch 0035.
+(b) A handler that siglongjmps out of the call no longer leaves the thread's host mask all-blocked for good. Measured:
+    signest.c "longjmp" (H1 jumps out of epoll_wait; then a sigsuspend waits for a SIGUSR2 a child kill()s at the
+    process): 0001-0031 -m and -j "FAIL hung: killed after 10 s" (the review saw SigBlk fffffffe7ffbfeff and a SIGTERM
+    ignored); 0001-0032 ok.
+(c) A thread created inside such a handler no longer inherits the all-blocked host mask (spawn_sigmask) for good.
+    Measured: signest.c "thread-in-handler" (H1 creates a thread from inside epoll_wait, which sigsuspends and is
+    tgkill'd SIGUSR2): 0001-0031 -m and -j "FAIL the thread H1 created was not woken by SIGUSR2 in 3 s"; 0001-0032 ok.
+(d) An execve() inside such a handler: exec_sigmask captured the all-blocked host mask and passed it to the new image
+    (or to a foreign program the host runs, patch 0022: that path not measured); now it captures the run mask.
+    Measured by the 0033 review (its xtra.c exec: H1 inside epoll_wait execve()s the program, whose new image waits in
+    sigsuspend for a SIGUSR2 a child kill()s at it): 0001-0031 -m hung, killed at 20 s; 0001-0032 to 0001-0034, -m
+    and -j, woken after 0.10-0.11 s; natively 0.11 s. Re-measured in fix round 2 (-m): 0.10 s at 0001-0034 and at
+    0001-0035.
+(e) A guest fault Blink takes on the host (SIGSEGV, for the JIT's self-modifying code) inside such a handler: with
+    SIGSEGV blocked on the host, Linux kills the process; now it is not blocked. Read from the code, not measured:
+    UNVERIFIED.
+(f) Each handler delivered inside a call costs two host pthread_sigmask() calls (a real syscall on XNU and the BSDs),
+    small next to the delivery itself; not measured.
+
+Not changed: a signal the host sends the process (SIGCHLD, say) is still enqueued on whichever Blink thread the host
+picked, even when that guest thread masks it and another does not (Linux delivers it to a thread that does not mask
+it). Measured with a scratch fixture (sigroute.c, not committed): a SIGCHLD that the main thread blocks while a
+second thread waits for it in sigsuspend is delivered natively (20 of 20) and not within 3 s under Blink 0001-0031,
+-m. A separate bug; not the stall (above), and not fixed here.
+
+Repro: test/fixtures/blink/handmask.c (test/blink-build.test.cjs "patch 0032"): a thread blocks in epoll_wait,
+epoll_pwait, ppoll, poll, pselect6, select, nanosleep, read of a pipe, or sigsuspend; the main thread sends it
+SIGUSR1, whose handler waits in sigsuspend for SIGUSR2, which the main thread sends next. Linux: the handler wakes,
+returns, and the call ends with EINTR. And test/fixtures/blink/signest.c's "longjmp" and "thread-in-handler" cases,
+(b) and (c) above.
+  gcc -static -O1 -pthread -o handmask-static handmask.c && OUT/blink -m handmask-static && OUT/blink -j handmask-static
+
+Evidence (linux-x64: pet-power-plant, kernel 7.3.9, in rootless podman baude-dev, gcc 13; 2026-12-24):
+- handmask natively: every case ok and "handmask: all ok", 5 of 5 runs.
+  Blink 0001-0031, -m and -j: "epoll_wait: FAIL the handler's sigsuspend was not woken by SIGUSR2 in 3 s", rc 1;
+  one case at a time (-m): epoll_wait, epoll_pwait and sigsuspend fail so, the other six are ok.
+  Blink 0001-0032: every case ok and "handmask: all ok" under -m and -j. Build rc 0, 32 applying, the same 2
+  warnings in make.log as 0001-0031. blink-build.test.cjs "patch 0032" fails at 0001-0031 and passes at 0001-0032.
+  blink-build.test.cjs with 0001-0032: 48 tests, 43 pass, 0 fail, 5 skip (the quarter, huge-JIT and eventfd-emulation
+  builds not supplied, and 0022's BSD-only test).
+- Claude Code 2.1.353 (the guest baude unpacks), `-p` against a mock API, three Bash tool steps, Blink -m, two
+  concurrent runs per round (one with clode's baude shell prefix at 4d424d3d, one with no CLAUDE_CODE_SHELL_PREFIX),
+  5 rounds per Blink, a 450 s cap, pet's load 20-25 from other work (a passing run took 305-332 s):
+  0001-0031 8 of 10 runs stalled (4 of 5 each way), 0001-0032 0 of 10. Every stalled run's main thread, read at 300 s,
+  was in rt_sigsuspend (syscall 130) with SigPnd 0000000040000000; no run that finished showed that.
+  An earlier control at 0001-0031 with a 150 s cap (lower load, three runs a round: the guard prefix, main's
+  prefix at a0eb1e98, none): 7 of 15 stalled (1, 4 and 2 of 5), each of the 5 read at 95 s with the same signature.
+Tiers: measured on linux-x64 only. The change is in host-independent code (syscall.c, blink.c, machine.h); the BSD
+and arm64 hosts need the re-gate, and a guests.tgz with handmask-static for the hosts with no x86-64 compiler.
+
+diff --git a/blink/blink.c b/blink/blink.c
+index 1fbd314..ce2f57d 100644
+--- a/blink/blink.c
++++ b/blink/blink.c
+@@ -247,6 +247,7 @@ static int Exec(char *execfn, char *prog, char **argv, char **envp) {
+   m->system->exec = Exec;
+   if (!old) {
+     // this is the first time a program is being loaded
++    unassert(!pthread_sigmask(SIG_SETMASK, 0, &m->run_sigmask));
+     LoadProgram(m, execfn, prog, argv, envp, NULL);
+     SetupCod(m);
+     for (i = 0; i < 10; ++i) {
+@@ -278,6 +279,7 @@ static int Exec(char *execfn, char *prog, char **argv, char **envp) {
+     // freeing the last machine in a system will free its system too
+     FreeMachine(old);
+     // restore the signal mask we had before execve() was called
++    m->run_sigmask = oldmask;
+     unassert(!pthread_sigmask(SIG_SETMASK, &oldmask, 0));
+   }
+   Blink(m);
+diff --git a/blink/machine.h b/blink/machine.h
+index 5afe8a9..e53b05e 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -486,6 +486,7 @@ struct Machine {               //
+   i64 ctid;                              //
+   int tid;                               //
+   sigset_t spawn_sigmask;                //
++  sigset_t run_sigmask;                  // host mask for running guest code
+   struct Dll elem;                       //
+   struct SmcQueue smcqueue;              //
+   struct OpCache opcache[1];             //
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 5cb3967..17cea62 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -241,7 +241,7 @@ void SignalActor(struct Machine *m) {
+ 
+ bool DeliverSignalRecursively(struct Machine *m, int sig) {
+   bool issigsuspend;
+-  sigset_t unblock, oldmask;
++  sigset_t oldmask;
+   SYS_LOGF("recursing %s", DescribeSignal(sig));
+   if (m->sigdepth >= kMaxSigDepth) {
+     LOGF("exceeded max signal depth");
+@@ -254,16 +254,20 @@ bool DeliverSignalRecursively(struct Machine *m, int sig) {
+   ++m->sigdepth;
+   if ((issigsuspend = m->issigsuspend)) {
+     m->issigsuspend = false;
+-    unassert(!sigemptyset(&unblock));
+-    unassert(!pthread_sigmask(SIG_BLOCK, &unblock, &oldmask));
+   }
++  // the handler is guest code, so it runs under the host mask this thread
++  // runs guest code under, not the one the interrupted call holds: epoll_pwait
++  // and rt_sigsuspend block every host signal around their wait, and with that
++  // mask a handler that waits for a signal (sigsuspend, say) never gets the
++  // SIGSYS that tkill() kicks it with, and waits for good (patch 0032)
++  unassert(!pthread_sigmask(SIG_SETMASK, &m->run_sigmask, &oldmask));
+   m->restored = false;
+   m->insyscall = false;
+   SignalActor(m);
+   m->insyscall = true;
+   m->restored = false;
++  unassert(!pthread_sigmask(SIG_SETMASK, &oldmask, 0));
+   if (issigsuspend) {
+-    unassert(!pthread_sigmask(SIG_SETMASK, &oldmask, 0));
+     m->issigsuspend = true;
+   }
+   --m->sigdepth;
+@@ -563,6 +567,7 @@ static void *OnSpawn(void *arg) {
+ #endif
+   if (!(rc = sigsetjmp(m->onhalt, 1))) {
+     m->canhalt = true;
++    m->run_sigmask = m->spawn_sigmask;
+     unassert(!pthread_sigmask(SIG_SETMASK, &m->spawn_sigmask, 0));
+   } else if (rc == kMachineFatalSystemSignal) {
+     HandleFatalSystemSignal(m, &g_siginfo);
+@@ -5927,6 +5932,10 @@ static int SysSigprocmask(struct Machine *m, int how, i64 setaddr,
+                                          (u64)1 << (SIGTTIN_LINUX - 1) |
+                                          (u64)1 << (SIGTTOU_LINUX - 1)));
+     sigprocmask(SIG_BLOCK, &ss, 0);
++    // and the mask a signal handler runs under keeps them blocked too
++    if (sigismember(&ss, SIGTSTP)) sigaddset(&m->run_sigmask, SIGTSTP);
++    if (sigismember(&ss, SIGTTIN)) sigaddset(&m->run_sigmask, SIGTTIN);
++    if (sigismember(&ss, SIGTTOU)) sigaddset(&m->run_sigmask, SIGTTOU);
+   }
+   Put64(m->ax, 0);
+   do {

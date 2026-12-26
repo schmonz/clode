@@ -11,11 +11,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX } = require('../libexec/clode-launch.cjs');
+const { baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX, BAUDE_PKILL_GUARD } = require('../libexec/clode-launch.cjs');
 
 const M = ' 2>/dev/null || true && ';
 const U = '{ \\builtin unalias grep; \\builtin unalias rg; \\builtin unalias find; \\builtin unset -f grep rg find; }'
   + ' >/dev/null 2>&1 || true && ';
+// The shells' fixed -c script: the command itself travels in CLODE_BAUDE_COMMAND, so no shell's argv holds it.
+const FIXED = 'eval "unset CLODE_BAUDE_COMMAND; $CLODE_BAUDE_COMMAND"';
+// After U, a bash or zsh snapshot's command gets the pkill/pgrep guard.
+const G = BAUDE_PKILL_GUARD;
 const WARN = "clode: the Bash tool's command did not start with its shell snapshot; grep, rg and find may fail under baude\n";
 
 function tmp() { return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'clode-shprefix-'))); }
@@ -46,12 +50,15 @@ function which(name) {
 }
 
 // A dir of recording stand-ins: each writes its own path to $OUT.who, its arguments to $OUT.args (each followed by
-// \001), and its last argument (the command, after -c) to $OUT.
+// \001), and the command to $OUT: CLODE_BAUDE_COMMAND when it is set (a shell's), else its last argument (a user's
+// prefix's); $OUT.env says which ("set" or "unset").
 function standIns(dir, names) {
   fs.mkdirSync(dir, { recursive: true });
   for (const n of names) {
     fs.writeFileSync(path.join(dir, n), '#!/bin/sh\nprintf %s "$0" >"$OUT.who"; : >"$OUT.args"\n'
-      + 'for a; do printf \'%s\\001\' "$a" >>"$OUT.args"; last=$a; done; printf %s "$last" >"$OUT"\n', { mode: 0o755 });
+      + 'for a; do printf \'%s\\001\' "$a" >>"$OUT.args"; last=$a; done\n'
+      + 'if [ -n "${CLODE_BAUDE_COMMAND+x}" ]; then printf %s "$CLODE_BAUDE_COMMAND" >"$OUT"; printf set >"$OUT.env"\n'
+      + 'else printf %s "$last" >"$OUT"; printf unset >"$OUT.env"; fi\n', { mode: 0o755 });
   }
 }
 
@@ -70,12 +77,12 @@ function setup() {
 // with no HOME would get the real one from the OS (suite-home-hermetic).
 const NO_SHELL = '/nonexistent/no-such-shell';
 function run(s, sh, cmd, env = {}) {
-  for (const f of [s.out, s.out + '.who', s.out + '.args']) fs.rmSync(f, { force: true });
+  for (const f of [s.out, s.out + '.who', s.out + '.args', s.out + '.env']) fs.rmSync(f, { force: true });
   const r = spawnSync(sh[0], [...sh.slice(1), s.script, cmd], { encoding: 'utf8',
     env: { PATH: s.fake, OUT: s.out, SHELL: NO_SHELL, HOME: s.root, ...env } });
   const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : null);
   const args = read(s.out + '.args');
-  return { status: r.status, stderr: r.stderr, cmd: read(s.out), who: read(s.out + '.who'),
+  return { status: r.status, stderr: r.stderr, cmd: read(s.out), who: read(s.out + '.who'), env: read(s.out + '.env'),
     args: args === null ? null : args.split('\x01').slice(0, -1) };
 }
 const fk = (s, n) => path.join(s.fake, n);
@@ -106,9 +113,9 @@ for (const sh of INTERPRETERS) {
       const head = `source ${SNAP('bash')}`;
       const r = run(s, sh, head + M + REST);
       assert.strictEqual(r.stderr, '');
-      assert.strictEqual(r.cmd, head + M + U + REST);
+      assert.strictEqual(r.cmd, head + M + U + G + REST);
       assert.strictEqual(r.who, fk(s, 'bash'));
-      assert.deepStrictEqual(r.args, ['-c', head + M + U + REST]);
+      assert.deepStrictEqual([r.args, r.env], [['-c', FIXED], 'set']);
     });
 
   test(`${name}: snapshot paths with a space, quotes, globs, $, %, # and backslashes`, () => {
@@ -117,7 +124,7 @@ for (const sh of INTERPRETERS) {
       const head = `source '${SNAP('zsh', home)}'`;
       const r = run(s, sh, head + M + 'echo "$HOME"\necho \'$x\' \\' + CWD);
       assert.strictEqual(r.stderr, '', home);
-      assert.strictEqual(r.cmd, head + M + U + 'echo "$HOME"\necho \'$x\' \\' + CWD, home);
+      assert.strictEqual(r.cmd, head + M + U + G + 'echo "$HOME"\necho \'$x\' \\' + CWD, home);
       assert.strictEqual(r.who, fk(s, 'zsh'), home);
     }
   });
@@ -130,16 +137,18 @@ for (const sh of INTERPRETERS) {
       assert.strictEqual(r.stderr, WARN, cmd);
       assert.strictEqual(r.cmd, cmd, cmd);
       assert.strictEqual(r.who, fk(s, 'bash'), cmd);
+      assert.deepStrictEqual(r.args, ['-c', FIXED], cmd);
     }
   });
 
-  test(`${name}: a hook's or an MCP server's command is run unchanged and silently`, { skip: ownSh }, () => {
+  test(`${name}: a hook's or an MCP server's command is run unchanged and silently, as its shell's -c argument`, { skip: ownSh }, () => {
     const s = setup();
     for (const cmd of [HOOK, MCP, '', 'jq .x; exit 2']) {
       const r = run(s, sh, cmd);
       assert.strictEqual(r.stderr, '', cmd);
       assert.strictEqual(r.cmd, cmd, cmd);
-      assert.deepStrictEqual(r.args, ['-c', cmd], cmd);
+      // Not carried in CLODE_BAUDE_COMMAND: the shell may run the server in its own place, and get its signals.
+      assert.deepStrictEqual([r.args, r.env], [['-c', cmd], 'unset'], cmd);
     }
   });
 
@@ -172,7 +181,7 @@ for (const sh of INTERPRETERS) {
     const r = run(s, sh, `: > '${marker}'`, { PATH: nosh });
     assert.strictEqual(r.who, null);
     assert.ok(fs.existsSync(marker), r.stderr);
-    // A bash snapshot with no bash anywhere: sh, rewritten.
+    // A bash snapshot with no bash anywhere: sh, rewritten, without the guard (its text is bash's and zsh's).
     const bashless = only(['zsh', 'sh']);
     const b = run(s, sh, `source ${SNAP('bash')}${M}echo`, { PATH: bashless });
     assert.deepStrictEqual([b.who, b.cmd], [path.join(bashless, 'sh'), `source ${SNAP('bash')}${M}${U}echo`]);
@@ -210,7 +219,8 @@ for (const sh of INTERPRETERS) {
       const up = fk(s, 'userprefix');
       const r = run(s, sh, head + M + REST, { CLODE_BAUDE_USER_PREFIX: up });
       assert.strictEqual(r.who, up);
-      assert.deepStrictEqual(r.args, [head + M + U + REST]);
+      // The user's prefix still gets the command as its argument (and the guard: the text is the snapshot's shell's).
+      assert.deepStrictEqual([r.args, r.env], [[head + M + U + G + REST], 'unset']);
       const h = run(s, sh, HOOK, { CLODE_BAUDE_USER_PREFIX: up });
       assert.deepStrictEqual([h.who, h.args, h.stderr], [up, [HOOK], '']);
       assert.deepStrictEqual(run(s, sh, MCP, { CLODE_BAUDE_USER_PREFIX: `${up} -v` }).args, ['-v', MCP]);

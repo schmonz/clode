@@ -34,6 +34,9 @@ const READ = /(?:process\.)?env(?:ironment)?\s*[.[]\s*["']?(CLODE_[A-Z0-9_]+)["'
 // in a JS file it is a quotation.
 const SH_READ = /\$\{?(CLODE_[A-Z0-9_]+)/g;
 
+// [repo-relative module, the export that is a shell script's whole text]
+const EMBEDDED_SHELL = [['libexec/clode-launch.cjs', 'BAUDE_SHELL_PREFIX']];
+
 function isShell(file, src) {
   if (/\.(?:sh|bash|ksh)$/.test(file)) return true;
   return /^#![^\n]*\b(?:sh|bash|dash|ash|ksh|zsh)\b/.test(src);
@@ -66,6 +69,18 @@ function indexEnvReads() {
         const rel = path.relative(REPO, f).split('\\').join('/');
         if (!idx.get(k)[tag].includes(rel)) idx.get(k)[tag].push(rel);
       }
+    }
+  }
+  // SHELL SCRIPTS SHIPPED INSIDE JS. A .cjs that carries a whole shell script as a string (and writes it out for
+  // another program to run) has real shell reads in it that neither pattern above may take: READ needs `env.`, and
+  // SH_READ is for shell files only (in JS it is quotation, above). So each such script is named in EMBEDDED_SHELL
+  // and its text, as the module exports it, is read as shell: libexec/clode-launch.cjs's baude shell prefix, which
+  // reads CLODE_BAUDE_USER_PREFIX and CLODE_BAUDE_COMMAND.
+  for (const [rel, exported] of EMBEDDED_SHELL) {
+    const text = require(path.join(REPO, rel))[exported];
+    for (const m of text.matchAll(SH_READ)) {
+      if (!idx.has(m[1])) idx.set(m[1], { prod: [], test: [] });
+      if (!idx.get(m[1]).prod.includes(rel)) idx.get(m[1]).prod.push(rel);
     }
   }
   // The indirect half. Every recorded site lives under libexec/ or scripts/, so these are
