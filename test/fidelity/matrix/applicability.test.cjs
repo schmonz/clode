@@ -24,9 +24,9 @@ const { upstreamPin } = require('../../../libexec/upstream-pin.cjs');
 const fake = (family) => (text) => text.includes(`BROKEN:${family}`)
   ? { rows: [], broken: [`cannot read the ${family} source`] }
   : { rows: text.split(/\s+/).filter((id) => id.startsWith(`${family}:`)), broken: [] };
-const GENERATORS = { tool: fake('tool'), env: fake('env') };
+const GENERATORS = { tool: fake('tool'), env: fake('env'), node: fake('node') };
 
-const BOTH = 'tool:Read:print env:HOME';
+const BOTH = 'tool:Read:print env:HOME node:fs.readFileSync';
 const CARVES = {
   'darwin-arm64': BOTH,
   'linux-x64': BOTH,
@@ -226,4 +226,23 @@ test('live: the union over every first-ring provider carve is a superset of the 
   }
   t.diagnostic(`providerFor logged: ${logs.join(' | ')}`);
   assert.equal(f('tool:Read:print', 'quaude', 'windows-amd64'), null);
+});
+
+test('the node family is not a target for naude, which runs Node\'s own built-ins; nobody else\'s cells move', () => {
+  const f = nt();
+  const R = 'node:fs.readFileSync';
+  for (const p of ['darwin-arm64', 'linux-x64-glibc', 'windows-amd64']) {
+    assert.equal(f(R, 'naude', p), 'naude runs Node\'s own built-ins', p);
+    assert.equal(f(R, 'quaude', p), null, `${p}: quaude's shim is judged against Node`);
+    assert.equal(f(R, 'baude', p), null, `${p}: a later subject is untouched`);
+    assert.equal(f('env:HOME', 'naude', p), null, `${p}: only the node family`);
+  }
+  // Where naude does not run at all, the older reason still wins.
+  for (const p of ['netbsd-arm64', 'darwin-x64-10.9', 'linux-x64-musl']) assert.equal(f(R, 'naude', p), `naude does not run on ${p}`, p);
+  // It needs no carve and no binary: undecided is unaffected, and the rule holds with naude's engine off the box.
+  const bare = nt({ engineFor: engines({ 'darwin-x64': null, 'linux-x64': null }) });
+  assert.equal(bare(R, 'naude', 'darwin-arm64'), 'naude runs Node\'s own built-ins');
+  assert.match(bare.undecided('naude', 'linux-x64-glibc'), /not on this box/);
+  // Even a node row the platform's carve lacks says why it is not a target the same way (the fact, not the carve).
+  assert.equal(nt({ carvesByPlatform: { ...CARVES, 'win32-x64': 'env:HOME' } })(R, 'naude', 'windows-amd64'), 'naude runs Node\'s own built-ins');
 });

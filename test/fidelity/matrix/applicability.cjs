@@ -26,12 +26,20 @@
 //      Reason: `absent from the <provider> carve`.
 //      A family whose generator was BROKEN on that carve claims nothing absent: unreadable is unknown.
 //      Rows of a non-carve family (recipe:) are never absent from a carve.
+//   3. THE FAMILY'S REFERENCE IS THE SUBJECT'S OWN ENGINE. The `node` family judges the shim against Node;
+//      naude runs Node itself, so there is nothing for it to differ from. One fact about (family, subject),
+//      never a list of rows: it needs no carve and no binary, so notTarget.undecided is unaffected. Where
+//      naude does not run at all, derivation 1's reason wins. Reason: `naude runs Node's own built-ins`.
+//      quaude (a shim) and any later subject are untouched.
 const canon = require('../../../scripts/canonical-name.cjs');
 const { providerFor, upstreamCarvesOs } = require('../../../libexec/provider-policy.cjs');
 const fs = require('node:fs');
 const { pinnedNodeRefusal, nodeBinPath } = require('../../../libexec/clode-node.cjs');
 const { compareVersions } = require('../../../libexec/version-compare.cjs');
 const { macosMinOfFile, elfInterpreterOfFile } = require('./binary-requirements.cjs');
+
+// Family -> the subjects whose own engine IS that family's reference (derivation 3).
+const OWN_ENGINE = { node: ['naude'] };
 
 // A matrix platform id -> the upstream provider platform providerFor picks from `available`.
 // Node-spelled OS/arch where Node has a spelling (targetToNode), else the id's own segments: providerFor
@@ -118,6 +126,7 @@ function buildNotTarget({ union, env = process.env, engineFor = pinnedEngine(env
   const notTarget = (row, subject, platform) => {
     if (subject === 'naude' && naudeVerdict(platform).runs === false) return `naude does not run on ${platform}`;
     const family = row.split(':')[0];
+    if ((OWN_ENGINE[family] || []).includes(subject)) return `${subject} runs Node's own built-ins`;
     if (!families.includes(family)) return null;
     const { prov } = carveFor(platform);
     if (!prov || !byPlatform[prov] || brokenByPlatform[prov].has(family)) return null;
