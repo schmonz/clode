@@ -33,6 +33,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+const { PINNED_NODE_ABSENT } = require('./pinned-node-store.cjs');
+
 const REPO = path.resolve(__dirname, '..');
 
 // ==========================================================================
@@ -642,6 +644,10 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
       const f = fileOf(r);
       if (f) byFile.set(f, [...(byFile.get(f) || []), r]);
     }
+    // The naude the suite builds needs its Node fetched first (suite.yml's own step): a test that skipped for want of it
+    // judged no naude, whichever job it was in.
+    const noNode = rs.filter((r) => r.skip && PINNED_NODE_ABSENT.test(r.skip));
+    if (noNode.length) findings.push(`${j.id}: no naude was built, so ${noNode.length} test(s) that judge one skipped, ${repoFile(noNode[0].file) || noNode[0].file}: "${noNode[0].name}" first: ${noNode[0].skip}`, j);
     for (const [g, reps] of byGate) if (outcomeOf(reps) === 'passed') passedIn.set(g, [...(passedIn.get(g) || []), j.id]);
     for (const g of declared.get(j.id)) {
       examined++;

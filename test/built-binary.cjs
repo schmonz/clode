@@ -60,6 +60,7 @@ const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 const { providerBin, skipReason: providerSkipReason } = require('./provider-resolve.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
 const { stateRoot } = require('./state-root-helper.cjs');
+const { pinnedNode } = require('./pinned-node-store.cjs');
 const { isMuslRuntime } = require('../libexec/provider-policy.cjs');
 
 // One build per process, its failure included: a failed one is thrown again, never built again.
@@ -96,7 +97,7 @@ const exeName = (name, platform = process.platform) => (platform === 'win32' && 
 
 // buildProduct({ dir, provider, engine, cache }) -> the path of the quaude (or naude) built into `dir`; THROWS, with
 // the build's own output, when it fails. The caller has established its provider and engine (or skipped for want of them).
-function buildProduct({ dir, provider, engine, cache = path.join(dir, 'cache'), naude = false, timeout = 300000, run = spawnSync }) {
+function buildProduct({ dir, provider, engine, cache = path.join(dir, 'cache'), naude = false, nodes, timeout = 300000, run = spawnSync }) {
   const name = naude ? 'naude' : 'quaude';
   const out = path.join(dir, exeName(name));
   const r = run(process.execPath, [ENTRY, 'build', ...(naude ? ['naude'] : []), '--out', out], {
@@ -109,6 +110,7 @@ function buildProduct({ dir, provider, engine, cache = path.join(dir, 'cache'), 
       CLODE_CACHE: cache,
       // Never the real ~/.local/share/clode: run.mjs's central CLODE_STATE_ROOT when the suite set one, else `dir`.
       CLODE_STATE_ROOT: stateRoot(dir),
+      ...(nodes ? { CLODE_NODES: nodes } : {}),   // where the Node a naude embeds already is (pinned-node-store.cjs)
       DYLD_INSERT_LIBRARIES: '',
     },
   });
@@ -123,7 +125,7 @@ function buildProduct({ dir, provider, engine, cache = path.join(dir, 'cache'), 
 // provider in: STABLE_CACHE unless a caller hands it a scratch copy it has changed (the
 // reset-invisibility gate builds from a carve whose reset thresholds it lowered, and must never
 // write that carve where an ordinary build would pick it up).
-function build({ cache = STABLE_CACHE, naude = false, provider = providerBin(process.env), engine = tjsPath(), run = spawnSync } = {}) {
+function build({ cache = STABLE_CACHE, naude = false, provider = providerBin(process.env), engine = tjsPath(), run = spawnSync, node = pinnedNode } = {}) {
   if (!provider) {
     return { skip: providerSkipReason(process.env) };
   }
@@ -131,6 +133,10 @@ function build({ cache = STABLE_CACHE, naude = false, provider = providerBin(pro
   if (!engine) {
     return { skip: 'no tjs engine binary (CLODE_TJS, or build one with scripts/build-tjs.cjs) to build a quaude with' };
   }
+
+  // Its Node is a precondition too: absent, a skip; never a download inside the build, whose failure would be the build's.
+  const store = naude ? node() : {};
+  if (store.skip) return store;
 
   // A naude is assembled from the PREBUILT build/bundle/naude-entry.bundle.cjs (scripts/build-clode-main.mjs), which
   // nothing rebuilds when libexec/naude-entry.cjs changes: a naude built from a stale one is not this tree's (it
@@ -161,7 +167,7 @@ function build({ cache = STABLE_CACHE, naude = false, provider = providerBin(pro
   // read the current template and extractor fresh every call regardless;
   // only the upstream-provider extraction is skipped when unchanged.
   let out;
-  try { out = buildProduct({ dir, provider, engine, cache, naude, run }); } catch (e) {
+  try { out = buildProduct({ dir, provider, engine, cache, naude, nodes: store.nodes, run }); } catch (e) {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
     throw e;
   }

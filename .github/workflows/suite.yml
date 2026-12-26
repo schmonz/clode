@@ -253,6 +253,13 @@ jobs:
           PROV="$(node scripts/stage-provider.mjs --out "$RUNNER_TEMP/provider")"
           echo "provider: $PROV"
           echo "CLODE_PROVIDER_BIN=$PROV" >> "$GITHUB_ENV"
+      # The Node a naude embeds, before the suite: test/run.mjs runs offline, so the naude it builds takes this one, and
+      # without it the naude tests skip, saying so. A nodejs.org outage is therefore not a red suite but a skip by name,
+      # which gates-ran-in-ci reports. The alpine row judges no naude.
+      - name: Fetch the Node a naude embeds (deps/clode/node-pin.json)
+        if: ${{ !matrix.container }}
+        continue-on-error: true
+        run: node scripts/stage0.mjs fetch node
       # agentic-grep-glob judges quaude against native only where it may run native's own turns (CLODE_E2E_NATIVE=1),
       # and it runs CLODE_PROVIDER_BIN as that native. The minimised carve above cannot run, so this row's provider is
       # the full one it was made from: the fidelity matrix's Grep and Glob cells on darwin-arm64 need both. No tokens and

@@ -15,6 +15,8 @@
 // WHAT THE SUITE STILL NEEDS FROM THE REAL HOME is handed over as an EXPLICIT path, never as the home:
 //   - CLODE_TEST_PROVIDER_STORE: the operator's Claude provider store (<home>/.local/share/clode/providers), READ by
 //     test/provider-resolve.cjs to find carves; the runner's hermetic guard still watches it for writes;
+//   - CLODE_TEST_NODES: the operator's store of pinned Nodes, READ by test/pinned-node-store.cjs for the one a naude
+//     embeds, so the naude the suite shares downloads nothing;
 //   - PATH: the directory of the node running the suite first, so `node` by name never needs a version manager's
 //     shim (asdf's resolve through HOME);
 //   - CLODE_TEST_USER_CACHE: the developer's clode cache (<home>/.cache/clode: the carve caches and templates a few
@@ -48,6 +50,7 @@ function applySuiteHome(env = process.env) {
   const real = { HOME: env.HOME || os.homedir(), USERPROFILE: env.USERPROFILE || null, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR || null };
   env[REAL_NAME] = JSON.stringify(real);
   if (!env.CLODE_TEST_PROVIDER_STORE) env.CLODE_TEST_PROVIDER_STORE = path.join(real.HOME, '.local', 'share', 'clode', 'providers');
+  if (!env.CLODE_TEST_NODES) env.CLODE_TEST_NODES = require('../libexec/clode-paths.cjs').nodeStore(env);
   if (!env.CLODE_TEST_USER_CACHE) env.CLODE_TEST_USER_CACHE = path.join(env.XDG_CACHE_HOME || path.join(real.HOME, '.cache'), 'clode');
   if (!env.CLODE_TJS_VENDOR && !env.CLODE_TJS_LOCAL_ROOT) env.CLODE_TJS_VENDOR = path.join(env.CLODE_TEST_USER_CACHE, 'tjs-vendor');
   if (!env.CLODE_TEST_UCD_CACHE) env.CLODE_TEST_UCD_CACHE = path.join(env.CLODE_TEST_USER_CACHE, 'unicode');

@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, firstRun, buildQuaude, buildProduct, exeName } = require('./built-binary.cjs');
+const { pinnedNode, PINNED_NODE_ABSENT } = require('./pinned-node-store.cjs');
 const { stripComments } = require('./strip-comments.cjs');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
@@ -51,6 +52,41 @@ test('without an engine or a provider it is a skip that says so, and nothing is 
   const run = () => { throw new Error('built'); };
   assert.match(buildQuaude({ ...HERE, engine: null, run }).skip, /no tjs engine/);
   assert.ok('skip' in buildQuaude({ ...HERE, provider: null, run }));
+});
+
+// THE NODE A NAUDE EMBEDS IS A PRECONDITION (pinned-node-store.cjs): a suite declared offline fetches nothing, and a fetch
+// that failed is not a product failure.
+test('pinnedNode: the first store that holds it; offline and absent is a skip naming the command, and nothing is fetched', () => {
+  const { nodeBinPath } = require('../libexec/clode-node.cjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pinned-node-'));
+  try {
+    const put = (store) => { const p = nodeBinPath({ CLODE_NODES: store }); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, 'x'); };
+    const never = () => { throw new Error('fetched'); };
+    const [state, mine, named] = ['state', 'mine', 'named'].map((d) => path.join(root, d));
+    const env = { CLODE_STATE_ROOT: state, CLODE_TEST_NODES: mine, CLODE_OFFLINE: '1' };
+    const none = pinnedNode(env, never);
+    assert.match(none.skip, PINNED_NODE_ABSENT);
+    assert.match(none.skip, /CLODE_OFFLINE=1; fetch it with `clode fetch node`/);
+    const failed = pinnedNode({ ...env, CLODE_OFFLINE: '' }, () => ({ status: 1, stderr: 'getaddrinfo ENOTFOUND nodejs.org' }));
+    assert.match(failed.skip, PINNED_NODE_ABSENT);
+    assert.match(failed.skip, /fetching it failed: getaddrinfo ENOTFOUND/);
+    let into = null;
+    const got = pinnedNode({ ...env, CLODE_OFFLINE: '' }, (cmd, argv, o) => { into = o.env.CLODE_NODES; put(into); return { status: 0 }; });
+    assert.deepStrictEqual(got, { nodes: into });
+    assert.ok(into.startsWith(state), 'never into the operator\'s store');
+    put(mine);
+    assert.deepStrictEqual(pinnedNode(env, never), { nodes: mine });
+    put(named);
+    assert.deepStrictEqual(pinnedNode({ ...env, CLODE_NODES: named }, never), { nodes: named });
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+test('a naude without its Node is that skip, before anything is built; a quaude does not ask', () => {
+  const run = () => { throw new Error('built'); };
+  assert.deepStrictEqual(buildQuaude({ ...HERE, naude: true, run, node: () => ({ skip: 'no Node here' }) }), { skip: 'no Node here' });
+  assert.throws(() => buildQuaude({ ...HERE, run, node: () => ({ skip: 'no Node here' }) }), /built/);
+  let env = null;
+  try { buildProduct({ dir: os.tmpdir(), ...HERE, naude: true, nodes: '/a/store', run: (c, a, o) => { env = o.env; return { status: 1 }; } }); } catch { /* the stand-in builds nothing */ }
+  assert.strictEqual(env.CLODE_NODES, '/a/store', 'the build is told where it is');
 });
 
 // ONE NAUDE PER SUITE RUN (fidelity-matrix Task 8d), shared between the processes test/run.mjs runs the files in.

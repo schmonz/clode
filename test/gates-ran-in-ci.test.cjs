@@ -337,6 +337,14 @@ test('gates-ran-in-ci: the fixture world passes, and every declared gate counts'
   assert.strictEqual(r.examined, 2);
 });
 
+test('gates-ran-in-ci: a test that skipped for want of the Node a naude embeds is a finding: no naude was judged there', () => {
+  const { pinnedNode } = require('./pinned-node-store.cjs');
+  const { skip } = pinnedNode({ CLODE_STATE_ROOT: path.join(REPO, 'no-such-state'), CLODE_OFFLINE: '1' });
+  const f = G.checkRan(fxRan({ records: { oracle: [rec('guard gate: b'), rec('naude paints', { skip }), rec('naude resizes', { skip })] } })).findings;
+  assert.strictEqual(f.length, 1, f.join('\n'));
+  assert.match(f[0], /DARK: oracle: no naude was built, so 2 test\(s\) that judge one skipped, test\/a\.test\.cjs: "naude paints" first/);
+});
+
 test('gates-ran-in-ci: each way a job can fail to run a gate is named', () => {
   const cases = [
     [{ records: { oracle: null } }, /oracle uploaded no gate list \(artifact gates-ran-oracle\)/],
