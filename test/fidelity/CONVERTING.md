@@ -167,15 +167,10 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('../e2e.cjs');           // or './e2e.cjs' outside fidelity/
 const { seedClaudeProfile, captureSession, frameText } = require('../e2e-pty.cjs');
-const { resolveClaudeBin } = require('../../libexec/clode-resolve.cjs');
+const { providerBin, skipReason } = require('../provider-resolve.cjs');   // the PINNED provider, never `claude` from PATH
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { buildProduct } = require('../built-binary.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');   // or './live-render-helper.cjs' outside fidelity/
-
-function realProvider() {
-  try { const p = resolveClaudeBin({ env: process.env }); if (p && fs.existsSync(p)) return p; } catch { /* */ }
-  return null;
-}
 
 let SKIP = null, SCREEN = '', SETTLED = false, SBX = null, DIR = null;
 before(async () => {
@@ -184,8 +179,8 @@ before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
   if (!tjsPath()) { SKIP = 'no tjs binary (CLODE_TJS or build/tjs/tjs)'; return; }
-  const provider = realProvider();
-  if (!provider) { SKIP = 'no resolvable Claude Code provider'; return; }
+  const provider = providerBin();
+  if (!provider) { SKIP = `no provider binary resolved: ${skipReason()}`; return; }
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'fidelity-<row>-'));

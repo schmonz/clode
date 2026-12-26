@@ -117,7 +117,7 @@ console.log(JSON.stringify({
 test('native still answers buffer.constants as the shim\'s comment says it does', (t) => {
   const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / the pinned CLODE_PROVIDER_BIN)'); return; }
+  if (!bin) { t.skip(require('./provider-resolve.cjs').runnableNativeSkip()); return; }
   assert.deepStrictEqual(runInNative(bin, "const b = require('buffer'); return [b.constants, b.kMaxLength, b.kStringMaxLength];"),
     [{ MAX_LENGTH: 4294967296, MAX_STRING_LENGTH: 2147483647 }, 4294967296, 2147483647],
     'native moved: re-read libexec/node-shim/modules/buffer.cjs\'s constants comment');

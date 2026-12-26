@@ -129,7 +129,7 @@ const RE_RECORD = `native moved: re-record test/fixtures/${LOCALE_RECORD} and re
 function nativeForLocale(t) {
   const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / the pinned CLODE_PROVIDER_BIN)'); return null; }
+  if (!bin) { t.skip(require('./provider-resolve.cjs').runnableNativeSkip()); return null; }
   return (program, opts) => runInNative(bin, program, opts);
 }
 

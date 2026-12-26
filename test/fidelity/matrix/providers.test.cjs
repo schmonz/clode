@@ -22,7 +22,7 @@ const { makeToolCellLedger, PINNED, turnModes, canonNames } = require('../../too
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 const { readResults, hostPlatform } = require('./report-cell.cjs');
 
-const { judgeCells, guardCells, hung, HUNG } = require('./differential.cjs');
+const { judgeCells, guardCells, reportVerdict, hung, HUNG } = require('./differential.cjs');
 const { judge, standing } = require('./model.cjs');
 const { builtNaude, naudeNotHere } = require('../../built-binary.cjs');
 
@@ -368,6 +368,17 @@ test('judgeCells: a reference that failed its check, or was cut by the harness t
   assert.deepEqual(b.records, [], 'a reference that never finished gave no answer to judge against');
 });
 
+test('judgeCells: a command the reference refused is no reference for its slash: row, only for the row about dispatch', () => {
+  const REFUSAL = "/status isn't available in this environment.";
+  const a = diff({ referenceOutput: REFUSAL });
+  assert.throws(() => judgeCells(a.spec, {}), /the reference refused the command .*nothing here judges slash:\/status/);
+  assert.deepEqual(a.records, []);
+  const b = diff({ rows: ['recipe:H2'], referenceOutput: REFUSAL });
+  judgeCells(b.spec, {});
+  assert.deepEqual(cells(b.records).map((c) => c.slice(0, 2)), [['recipe:H2', 'match']]);
+  assert.throws(() => reportVerdict({ ...a.spec, rows: ['slash:/status'], referenceOutput: { text: REFUSAL } }, { verdict: 'match' }), /refused the command/);
+});
+
 test('judgeCells: quaude cut by the timeout where the reference finished is a hang: diverge (red)', () => {
   const { records, spec } = diff({ subjectTimedOut: true });
   assert.throws(() => judgeCells(spec, { subject: failWith('quaude -p /status did not finish') }));
@@ -605,7 +616,7 @@ test('a naude that produced no session where native did is a D6 diverge, not a m
 
 // slash-command-diff, live: naude and quaude each run `-p /status` from the staged pinned provider (~1 min). Needs tjs
 // and CLODE_PROVIDER_BIN; a child whose test skipped skips this, naming why.
-test('slash-command-diff run with CLODE_MATRIX_OUT reports slash:/status and recipe:H2 against naude', async (t) => {
+test('slash-command-diff run with CLODE_MATRIX_OUT reports recipe:H2 alone, against naude: a refusal says nothing of what /status does', async (t) => {
   if (!require('../../node-shim-helper.cjs').tjsPath()) { t.skip('no tjs engine (CLODE_TJS)'); return; }
   if (!process.env.CLODE_PROVIDER_BIN) { t.skip('no CLODE_PROVIDER_BIN'); return; }
   const ran = tmp();
@@ -616,7 +627,7 @@ test('slash-command-diff run with CLODE_MATRIX_OUT reports slash:/status and rec
   if (/# SKIP/.test(line[0])) { t.skip(`the child's test skipped: ${line[0]}`); return; }
   const recs = readResults(ran);
   assert.deepEqual(recs.map((x) => [x.row, x.subject, x.platform, x.verdict, x.reference]),
-    [['slash:/status', 'quaude', hostPlatform(), 'match', 'naude'], ['recipe:H2', 'quaude', hostPlatform(), 'match', 'naude']],
+    [['recipe:H2', 'quaude', hostPlatform(), 'match', 'naude']],
     JSON.stringify(recs, null, 1));
   assert.deepEqual(recs[0].driverFiles, ['test/fidelity/slash-command-diff.test.cjs']);
   fs.rmSync(ran, { recursive: true, force: true });
@@ -734,8 +745,10 @@ test('node rows: uncovered, cut, or never judged reports nothing, with why', () 
   // the harness's timeout cut quaude's run: what finished before it is judged, what it cut is not, not even as a diverge
   const answers = { 'os.type()': ['D', 'D'], 'fs.statSync(a)': [1, 2], 'fs.statSync(b)': [1, undefined], 'fs.rmSync(a)': [1, undefined] };
   const cut = shimRun(answers, { ours: { done: false, timedOut: true } });
-  assert.deepEqual(verdicts(cut), { 'os.type': 'match' });
-  assert.match(cut.silent['fs.statSync'], /^cut: /);
+  assert.deepEqual(verdicts(cut), { 'os.type': 'match', 'fs.statSync': 'diverge' }, 'a difference seen before the cut is still one');
+  assert.match(cut.silent['fs.rmSync'], /^cut: /);
+  const equalThenCut = shimRun({ 'os.type()': ['D', 'D'], 'fs.statSync(a)': [1, 1], 'fs.statSync(b)': [1, undefined] }, { ours: { done: false, timedOut: true } });
+  assert.match(equalThenCut.silent['fs.statSync'], /^cut: /, 'and a cut case withholds the match');
   assert.match(cut.findings.join('\n'), /^quaude's executor did not finish/m, 'and the differential fails');
   const allCut = shimRun({ 'os.type()': ['D', undefined] }, { ours: { done: false, timedOut: true } });
   assert.deepEqual(verdicts(allCut), {});
@@ -773,7 +786,6 @@ test('node rows: a missing member the golden does not list is a failure, and nev
     [['fs.exists', 'diverge', false], ['fs.fchown', 'diverge', true], ['http2.connect', 'diverge', false]],
     'listed: known, the gate is green for it; not listed: the gate is red; walled: no golden judges it');
   assert.equal(missingMemberCells([gap('fs.exists')])['fs.exists'].failed, true, 'no golden given: nothing is known');
-  const { reportVerdict } = require('./differential.cjs');
   const entry = { because: 'x', matches: /missing from node-shim/ };
   const written = {};
   reportNodeApiCells(cells, { driver: path.join(REPO, 'test', 'shim-surface.test.cjs'), version: NODE_VERSION,
@@ -805,7 +817,6 @@ test('node rows: every spelling reads into the one id, and NODE_API_PROVIDERS is
 });
 
 test('node rows: the default reporter writes the record; a failure cannot be a match', () => {
-  const { reportVerdict } = require('./differential.cjs');
   const dir = tmp();
   const prev = process.env.CLODE_MATRIX_OUT;
   process.env.CLODE_MATRIX_OUT = dir;

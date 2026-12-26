@@ -62,6 +62,19 @@ function validRows(rows, known) {
   if (unknown.length) throw new Error(`differential: ${unknown.join(', ')} is not a row of rows-golden.json`);
 }
 
+// A REFUSAL IS NO ANSWER ABOUT A COMMAND. `-p '/status'` prints that /status is not available in this environment, on
+// both sides: that says the command was parsed and dispatched (RECIPE H2), and nothing of what /status does, so a
+// slash: row judged against it would be green for a command nobody ran.
+const REFUSED_HERE = /isn[’']t available in this environment/;
+function checkAnswered(rows, referenceOutput) {
+  const said = typeof referenceOutput === 'string' ? referenceOutput : JSON.stringify(referenceOutput) || '';
+  const slash = rows.filter((r) => r.startsWith('slash:'));
+  if (slash.length && REFUSED_HERE.test(said)) {
+    throw new Error(`differential: the reference refused the command (${JSON.stringify(said.slice(0, 200))}), so nothing here judges ${slash.join(', ')}: `
+      + 'run it where native runs it, or report only the row about dispatch');
+  }
+}
+
 function checkPin(reference, referenceVersion, pin) {
   if (reference !== 'upstream' || referenceVersion === undefined) return;
   const want = pin();
@@ -98,6 +111,7 @@ function emit(s, verdict, detail, referenceOutput, failed = false) {
 function judgeCells(spec, { reference: refCheck = () => {}, subject: subjCheck = () => {} } = {}) {
   const s = defaults(spec);
   validRows(s.rows, s.known);
+  checkAnswered(s.rows, s.referenceOutput);
   let refErr = null, subjErr = null, said;
   try { refCheck(); } catch (e) { refErr = e; }
   if (!refErr) { try { said = subjCheck(); } catch (e) { subjErr = e; } }
@@ -135,6 +149,7 @@ function guardCells(spec) {
 function reportVerdict(spec, { verdict, detail, failed = false }) {
   const s = defaults(spec);
   validRows(s.rows, s.known);
+  checkAnswered(s.rows, s.referenceOutput);
   if (!s.enabled()) return;
   if (failed && verdict === 'match') throw new Error(`differential: ${s.rows.join(', ')} cannot match while its test fails`);
   emit(s, verdict, detail, s.referenceOutput, failed);

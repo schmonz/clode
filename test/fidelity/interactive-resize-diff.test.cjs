@@ -40,20 +40,19 @@ function lineWidths(screen) {
 }
 const NARROW = 60;
 
-let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, DIR = null, NVER = null, QUAUDE_ERR = null, QUAUDE_BROKEN = null;
+let SKIP = null, NATIVE = '', QUAUDE = '', DIR = null, NVER = null, QUAUDE_ERR = null, QUAUDE_BROKEN = null;
 const NAUDE = { skip: null, broken: null, err: null, text: '' };   // no naude here, its build failed, its capture failed, its screen
+const SBXS = [];   // one per side
 const FRAMES = {};   // each side's judged frame, for what the cell may say of the renderer
 before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
   if (!tjsPath()) { SKIP = 'no tjs binary'; return; }
   const native = nativeClaude();
-  if (!native) { SKIP = 'no pinned native claude (set CLODE_PROVIDER_BIN to the pinned provider, or CLODE_NATIVE_CLAUDE)'; return; }
+  if (!native) { SKIP = require('../provider-resolve.cjs').runnableNativeSkip(); return; }
   // it runs here, so one that gives no version now is a failure, thrown, and no skip of the whole file
   const nver = require('../../scripts/lib/native-oracle.cjs').nativeVersion(native);
   NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
-  SBX = sandbox();
-  seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-resize-'));
   // Built from this very native, so another version, or none, is the build's failure, never a skip: thrown by every
   // quaude test below, and kept here so that naude is judged all the same.
@@ -71,8 +70,11 @@ before(async () => {
   // reflow the resize causes has been painted and has settled. It used to resize at a fixed 5 s
   // and read the screen at 9 s, a guess a loaded box outruns (test/fixed-window-captures.test.cjs).
   const opts = { rows: 40, cols: 100, script: [{ label: 'narrow', resize: `${NARROW}x40` }], env: { DISABLE_AUTOUPDATER: '1', ...RENDERER.env } };
-  const shoot = async (cmd, who) => {
-    const s = await captureSession(SBX, { ...opts, cmd });
+  // A FRESH, identically seeded sandbox per side, as interactive-render-diff's: what an earlier side wrote in a shared
+  // HOME would decide what a later one paints.
+  const seeded = () => { const sbx = sandbox(); SBXS.push(sbx); seedClaudeProfile(sbx.home, { cwd: REPO }); return sbx; };
+  const shoot = async (sbx, cmd, who) => {
+    const s = await captureSession(sbx, { ...opts, cmd });
     const narrow = s.frames.find((f) => f.label === 'narrow');
     if (!narrow || !narrow.settled) {
       const last = s.frames[s.frames.length - 1];
@@ -83,14 +85,16 @@ before(async () => {
     if (odd) throw new Error(odd);
     return frameText(narrow.frame);
   };
-  NATIVE = await shoot([native], 'native');
+  NATIVE = await shoot(seeded(), [native], 'native');
   // quaude's capture failing (never settled, after native's did) is quaude's finding, not the harness's: kept, and thrown
   // by the tests below, so the matrix cell can say diverge where a before() that threw would report nothing.
-  if (!QUAUDE_BROKEN) try { QUAUDE = await shoot([quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
-  if (naude) try { NAUDE.text = await shoot([naude], 'naude'); } catch (e) { NAUDE.err = e; }
+  // Its sandbox failing is the harness's: thrown here, and no cell.
+  const quaudeSbx = seeded(), naudeSbx = naude && seeded();
+  if (!QUAUDE_BROKEN) try { QUAUDE = await shoot(quaudeSbx, [quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
+  if (naude) try { NAUDE.text = await shoot(naudeSbx, [naude], 'naude'); } catch (e) { NAUDE.err = e; }
 });
 after(() => {
-  if (SBX) { try { fs.rmSync(SBX.dir, { recursive: true, force: true }); } catch { /* */ } }
+  for (const sbx of SBXS) { try { fs.rmSync(sbx.dir, { recursive: true, force: true }); } catch { /* */ } }
   if (DIR) { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* */ } }
 });
 

@@ -468,8 +468,8 @@ function captureRaw(cmd, env, term) {
 }
 // THE NATIVE TO COMPARE AGAINST must run here and be quaude's own version. The provider quaude was built from is the
 // first choice, but a building job's provider is stage-provider's minimised carve, which never execs: linux-x64-pty
-// hit "provider-min: Permission denied" on 55753da4. That job puts the real native on PATH (the one
-// interactive-render-diff compares against), so that is the second choice, held to the same version. No native
+// hit "provider-min: Permission denied" on 55753da4. That job installed the real native and recorded it, so
+// provider-resolve's nativeCandidates has it second, held to the same version; never `claude` from PATH. No native
 // that runs is a failure naming both, never a skip: gates-ran-in-ci counts on this test running wherever it is placed.
 function versionOf(cmd) {
   const r = spawnSync(cmd, ['--version'], { encoding: 'utf8', timeout: 60000, env: { ...process.env, DISABLE_AUTOUPDATER: '1' } });
@@ -478,21 +478,16 @@ function versionOf(cmd) {
 let NATIVE_FOR_PICKER;
 function nativeForPicker() {
   if (NATIVE_FOR_PICKER !== undefined) return NATIVE_FOR_PICKER;
+  // captureRaw reads the program's own bytes through /bin/sh and `stty -opost`; ConPTY re-encodes them and has neither.
+  if (process.platform === 'win32') return (NATIVE_FOR_PICKER = { skip: 'raw pty bytes are N/A on Windows ConPTY' });
   const want = versionOf(QUAUDE);
-  // PATH lookup in-process: Windows has no /bin/sh (ci 49043372161: spawnSync's stdout was null there)
-  const onPath = require('../libexec/path-lookup.cjs').lookPath('claude', { env: process.env });
   const tried = [];
-  for (const c of [providerBin(), onPath].filter(Boolean)) {
+  for (const c of require('./provider-resolve.cjs').nativeCandidates()) {
     // "did not run" is a file this host cannot run; a claude that started and failed says how, and is no skip below
     let v = null, why = 'did not run';
     try { v = require('../scripts/lib/native-oracle.cjs').nativeVersion(c); } catch (e) { if (!e.cannotRun) why = e.message; }
     tried.push(`${c}: ${v || why}`);
     if (v && v === want) return (NATIVE_FOR_PICKER = c);
-  }
-  // The Windows runner's provider is a stub that does not run (ci b17dada1: "provider-min: did not run") and no claude
-  // is on its PATH: there is nothing to compare against, which is a skip there, named. Anywhere else it is a failure.
-  if (process.platform === 'win32' && !tried.some((x) => !x.endsWith(': did not run'))) {
-    return (NATIVE_FOR_PICKER = { skip: `no native Claude runs on this Windows host: ${tried.join('; ')}` });
   }
   assert.fail(`no native that runs here at quaude's version (${want}) to compare the picker against:\n${tried.join('\n')}`);
 }

@@ -66,7 +66,7 @@ function liveFrameGate({ session = false, env = process.env, platform = process.
     || ptyHarnessSkipReason() || providerSkipReason(env) || null;
   if (skip) return { skip };
   const native = resolveNativeClaude(env);
-  if (!native) return { skip: 'no native claude (set CLODE_NATIVE_CLAUDE, or point the suite at the pinned provider)' };
+  if (!native) return { skip: require('./provider-resolve.cjs').runnableNativeSkip(env) };
   return { native };
 }
 

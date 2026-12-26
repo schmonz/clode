@@ -276,7 +276,7 @@ function rgNative(env = process.env) {
 // The skip reasons that say "no runnable native here". test/cell-reporter.mjs stamps such a skip with the native this
 // job DID have (runnableNative), and gates-ran-in-ci reports one that had it: the test resolved a native its own way
 // and missed the installed one (2026-12-07: four tests did, in every suite row). Keep the reasons in this shape.
-const NATIVE_ABSENT_SKIP = /does not run (as rg here|here as native)|^no native `claude` on PATH|^no provider binary resolved/;
+const NATIVE_ABSENT_SKIP = /does not run (as rg here|here as native)|^no provider binary resolved/;
 // The first candidate that RUNS as native here (`--version` answers), else null; one that can run and failed throws.
 function runnableNative(env = process.env, opts) {
   const { runsHere } = require('../scripts/lib/native-oracle.cjs');

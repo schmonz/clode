@@ -12,15 +12,18 @@
 //
 // WHAT IT SCANS: every .cjs/.mjs/.js file under test/, helpers and subdirectories included, with comments removed (a
 // comment naming the defect is not the defect). A finding is a PATH lookup of claude (`command -v claude` as an argv or
-// one shell string, `which claude`), a call or import of resolveClaudeBin, or spawning a bare `claude`.
+// one shell string, `which claude`, `lookPath('claude')`), a call or import of resolveClaudeBin, or spawning a bare `claude`.
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('./guard.cjs');
+// the tokenizer: a regex of this file's own took a `/*` inside a string or a glob for a comment, and hid the code after it
+const { stripComments } = require('./strip-comments.cjs');
 
 const FROM_PATH = new RegExp([
   /\[\s*['"]-v['"]\s*,\s*['"]claude['"]\s*\]/.source,                                  // spawnSync('command', ['-v', 'claude'])
   /\bcommand\s+-v\s+claude\b/.source,                                                  // 'command -v claude', one shell string
   /\bwhich\s+claude\b/.source,
+  /\b(?:lookPath|which(?:Sync)?|findOnPath|onPath)\(\s*['"`]claude['"`]/.source,                 // libexec/path-lookup.cjs, or a helper named for it
   /\bresolveClaudeBin\s*[(,}]/.source,                                                  // a call, or an import list
   /\b(?:spawnSync|spawn|execFileSync|execFile|execSync|exec)\(\s*['"`]claude['"`]/.source, // spawning a bare `claude`
 ].join('|'));
@@ -31,10 +34,6 @@ const ALLOWED = {
   'test/autoupdater-off-gate.test.cjs': 'proves that spawning a bare `claude` is REFUSED, and that `command -v claude` is not a run of it',
   'test/native-not-from-path.test.cjs': 'this guard: its control spells the defect',
 };
-
-// Comments out: block comments, then a `//` that does not follow a `:` or a quote (a URL, a string holding `//`).
-const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, '')
-  .split('\n').map((l) => l.replace(/(^|[^:'"`\\])\/\/.*$/, '$1')).join('\n');
 
 function scan({ files }) {
   const findings = [];
@@ -88,6 +87,9 @@ test('native-not-from-path finds every PATH shape, in code only', () => {
     "const { resolveClaudeBin } = require('../libexec/clode-resolve.cjs');",
     "execFileSync('claude', ['--version'])",
     'spawn("claude", [])',
+    "const onPath = require('../libexec/path-lookup.cjs').lookPath('claude', { env: process.env });",
+    // a `/*` in a string or a glob opens no comment, so what follows it is still read
+    "const g = 'test/*.cjs'; spawnSync('command', ['-v', 'claude'], { shell: true }); /* why */",
   ]) assert.strictEqual(found(src), 1, src);
   for (const src of [
     '// it used to run `command -v claude` here',

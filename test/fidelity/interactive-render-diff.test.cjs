@@ -42,6 +42,8 @@ function textLines(screen) {
   return seen;
 }
 
+const linesApart = (nat, ours) => ({ missing: [...nat].filter((l) => !ours.has(l)), extra: [...ours].filter((l) => !nat.has(l)) });
+
 let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, SBX2 = null, SBX3 = null, DIR = null, NVER = null, QUAUDE_ERR = null, QUAUDE_BROKEN = null;
 const NAUDE = { skip: null, broken: null, err: null, text: '' };   // no naude here, its build failed, its capture failed, its screen
 const FRAMES = {};   // each side's judged frame, for what the cell may say of the renderer
@@ -50,7 +52,7 @@ before(async () => {
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
   if (!tjsPath()) { SKIP = 'no tjs binary'; return; }
   const native = nativeClaude();
-  if (!native) { SKIP = 'no pinned native claude (set CLODE_PROVIDER_BIN to the pinned provider, or CLODE_NATIVE_CLAUDE)'; return; }
+  if (!native) { SKIP = require('../provider-resolve.cjs').runnableNativeSkip(); return; }
   // it runs here, so one that gives no version now is a failure, thrown, and no skip of the whole file
   const nver = require('../../scripts/lib/native-oracle.cjs').nativeVersion(native);
   NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
@@ -127,12 +129,15 @@ function judgeLines(subject, text, err) {
     reference: () => assert.ok(nat.size > 3, `native render captured too little (${nat.size} lines)`),
     subject: () => {
       paintsClean(subject, text, err);
-      // Every meaningful native line must also appear in the subject's (fidelity of the paint).
-      const missing = [...nat].filter((l) => !ours.has(l));
-      assert.deepStrictEqual(missing, [], `${subject} is missing native render lines:\n${missing.join('\n')}`);
+      // Every meaningful native line must also appear in the subject's, and none of its own: a line native does not paint
+      // is as much a wrong screen (fidelity of the paint).
+      assert.deepStrictEqual(linesApart(nat, ours), { missing: [], extra: [] }, `${subject}'s render lines are not native's`);
     },
   });
 }
+test('a line only the subject paints is apart, as one it lacks is', () => {
+  assert.deepStrictEqual(linesApart(new Set(['a', 'b']), new Set(['b', 'c'])), { missing: ['a'], extra: ['c'] });
+});
 test('quaude initial TUI meaningful text lines match native Claude Code', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
   if (QUAUDE_BROKEN) throw QUAUDE_BROKEN;

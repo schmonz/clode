@@ -124,7 +124,6 @@ const list = (xs, n) => `${xs.slice(0, n).join('; ')}${xs.length > n ? `; +${xs.
 
 // judge()'s record of one API -> { verdict, detail, failed } or { why } (no cell). `failed`: the gate fails for it.
 function cellOf(a) {
-  if (a.cut) return { why: `cut: ${a.cut}` };
   const judged = a.equal + a.differ.length;
   if (a.differ.length) {
     const causes = [...new Set(a.differ.flatMap((d) => d.causes))].sort();
@@ -134,6 +133,7 @@ function cellOf(a) {
         + `${[causes.length ? `known: ${causes.join(', ')}` : '', unexpected.length ? `${unexpected.length} NOT known` : ''].filter(Boolean).join('; ')}): `
         + list([...unexpected, ...a.differ.filter((d) => !d.unexpected)].map((d) => `${d.id} ${d.line}`), 6) };
   }
+  if (a.cut) return { why: `cut: ${a.cut}` };   // after the differences seen before it: a cut case withholds a match, never those
   if (!a.cases) return { why: 'no case ran on this platform' };
   if (a.blind.length) return { why: a.blind[0] };
   if (a.stale.length) {

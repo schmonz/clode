@@ -5,14 +5,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { sandbox, REPO, NODE } = require('./e2e.cjs');
+const { sandbox, REPO } = require('./e2e.cjs');
 const { captureSession, frameText, seedClaudeProfile } = require('./e2e-pty.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
 const { buildProduct } = require('./built-binary.cjs');
 const { RENDERER } = require('./stated-renderer.cjs');
 const { liveRenderSkipReason } = require('./live-render-helper.cjs');
 
-const DOCTOR_PARITY = path.join(REPO, 'test', 'doctor-parity.cjs');
 
 // Type "/doctor" (held until it is in the prompt), then Enter (held until the report's footer
 // is on screen, or until the step's cap: without a login the report never opens, and the
@@ -120,10 +119,4 @@ test('clode /doctor matches native except for allowlisted deviations', (t) => {
   // comparison would red on pure noise, so skip it. The comparator logic itself stays
   // covered by test/doctor-parity.test.cjs against the golden fixtures.
   t.skip('strict /doctor parity allowlist WIP — see BACKLOG hermetic-testing');
-  return;   // t.skip() only marks the test: without this the comparison ran wherever a native did, and failed
-  const nf = path.join(SBX.dir, 'native.txt'), cf = path.join(SBX.dir, 'clode.txt');
-  fs.writeFileSync(nf, NATIVE); fs.writeFileSync(cf, CLODE);
-  const r = spawnSync(NODE, [DOCTOR_PARITY, nf, cf], { encoding: 'utf8' });
-  if (r.status !== 0) console.error(r.stdout, r.stderr);
-  assert.strictEqual(r.status, 0);
 });

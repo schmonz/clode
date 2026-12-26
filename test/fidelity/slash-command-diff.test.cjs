@@ -3,7 +3,8 @@
 // command is parsed and handled LOCALLY (no model call), so `-p '/status'`
 // prints a deterministic client message ("/status isn't available in this
 // environment"). Run it under both engines and assert the (ANSI-stripped)
-// output matches — the slash parser/dispatch path is fidelity-clean.
+// output and exit status match — the slash parser/dispatch path is fidelity-clean. That is RECIPE H2 and no more: what
+// /status itself shows is not run here, so the row slash:/status is not reported.
 const test = require('node:test');
 const { spawnCollect } = require('../spawn-collect.cjs');
 const { throwawayHome } = require('../throwaway-home.cjs');
@@ -52,17 +53,19 @@ test('slash-command dispatch (/status in -p) is identical under naude and quaude
   const naude = await run(process.execPath, (cli) => [cli]);
   const quaude = await run(tjsPath(), (cli) => ['run', LOADER, cli]);
   const nl = line(naude.out), ql = line(quaude.out);
-  // THE MATRIX CELLS (test/fidelity/matrix/differential.cjs): /status's slash row and RECIPE H2, judged by exactly the
-  // assertions below, naude the reference that ran.
-  judgeCells({ rows: ['slash:/status', 'recipe:H2'], reference: 'naude', referenceOutput: nl,
+  // THE MATRIX CELL (test/fidelity/matrix/differential.cjs): RECIPE H2, judged by exactly the assertions below, naude
+  // the reference that ran.
+  judgeCells({ rows: ['recipe:H2'], reference: 'naude', referenceOutput: nl,
     referenceTimedOut: naude.timedOut, subjectTimedOut: quaude.timedOut }, {
     reference: () => {
       assert.ok(!naude.timedOut, `naude -p /status did not finish (signal ${naude.signal}); it printed:\n${naude.out.slice(-400)}`);
+      assert.strictEqual(naude.signal, null, `naude -p /status died of ${naude.signal}`);
       assert.ok(nl.length > 0, `naude produced no /status line:\n${naude.out.slice(-400)}`);
     },
     subject: () => {
       assert.ok(!quaude.timedOut, `quaude -p /status did not finish (signal ${quaude.signal}); it printed:\n${quaude.out.slice(-400)}`);
       assert.strictEqual(ql, nl, `quaude slash-command output must match naude\n  naude:  ${nl}\n  quaude: ${ql}`);
+      assert.deepStrictEqual([quaude.status, quaude.signal], [naude.status, naude.signal], 'quaude -p /status must exit as naude does [status, signal]');
       assertDebugLogClean({ label: 'quaude (-p /status)', quaude: quaude.debugLog, reference: naude.debugLog });
     },
   });
