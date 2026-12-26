@@ -34,6 +34,12 @@ const INTERPRETERS = (() => {
   }
   return [...seen.values()];
 })();
+// A busybox built to prefer its own applets (Ubuntu's; not Alpine's or Debian's) runs its own sh for `sh`, whatever is
+// on PATH, so the stand-in named sh is never asked. That is right for a user, and nothing here can record it.
+const OWN_SH = (sh) => (sh.length > 1 && spawnSync(sh[0], ['sh', '-c', 'command -v sh'],
+  { encoding: 'utf8', env: { PATH: '/bin:/usr/bin', HOME: '/nonexistent' } }).stdout.trim() === 'sh'
+  ? 'this busybox runs its own sh, not the one on PATH' : false);
+const NO_MODES = process.platform === 'win32' ? 'no POSIX modes; baude on Windows is plan 3' : false;
 function which(name) {
   for (const d of (process.env.PATH || '').split(':')) if (d && isExe(path.join(d, name))) return path.join(d, name);
   return null;
@@ -82,7 +88,7 @@ const REST = '{ \\builtin shopt -u extglob 2>/dev/null || true; } && eval \'grep
 const HOOK = 'echo hook-ran "$PPID" >> /tmp/hook.out';
 const MCP = "/bin/echo 'mcp hi' x";
 
-test('the written script is the one clode carries, mode 0755, in a 0700 baude-shell/ of the data dir', () => {
+test('the written script is the one clode carries, mode 0755, in a 0700 baude-shell/ of the data dir', { skip: NO_MODES }, () => {
   const s = setup();
   assert.strictEqual(s.script, path.join(s.root, 'share', 'clode', 'baude-shell', 'baude-shell-prefix'));
   assert.strictEqual(fs.readFileSync(s.script, 'utf8'), BAUDE_SHELL_PREFIX);
@@ -93,6 +99,7 @@ test('the written script is the one clode carries, mode 0755, in a 0700 baude-sh
 
 for (const sh of INTERPRETERS) {
   const name = sh.join(' ');
+  const ownSh = OWN_SH(sh);
   test(`${name}: a bash snapshot command gets the unalias/unset group after its first || true &&, the rest as it was`,
     () => {
       const s = setup();
@@ -126,7 +133,7 @@ for (const sh of INTERPRETERS) {
     }
   });
 
-  test(`${name}: a hook's or an MCP server's command is run unchanged and silently`, () => {
+  test(`${name}: a hook's or an MCP server's command is run unchanged and silently`, { skip: ownSh }, () => {
     const s = setup();
     for (const cmd of [HOOK, MCP, '', 'jq .x; exit 2']) {
       const r = run(s, sh, cmd);
@@ -149,7 +156,7 @@ for (const sh of INTERPRETERS) {
     assert.strictEqual(run(s, sh, cmd, { SHELL: path.join(other, 'bashful') }).who, fk(s, 'bash'));
   });
 
-  test(`${name}: a hook's or MCP server's command runs under sh (on PATH, else /bin/sh), as hooks do`, () => {
+  test(`${name}: a hook's or MCP server's command runs under sh (on PATH, else /bin/sh), as hooks do`, { skip: ownSh }, () => {
     const s = setup();
     const other = path.join(s.root, 'other');
     standIns(other, ['bash', 'zsh', 'sh']);
@@ -175,7 +182,7 @@ for (const sh of INTERPRETERS) {
   });
 
   test(`${name}: a Bash tool command without the snapshot: CLAUDE_CODE_SHELL or SHELL if bash or zsh, else bash, `
-    + 'zsh, sh',
+    + 'zsh, sh', { skip: ownSh },
     () => {
       const s = setup();
       const other = path.join(s.root, 'other');
@@ -251,7 +258,7 @@ for (const shell of ['bash', 'zsh']) {
     });
 }
 
-test('baudeShellPrefix: written once; rewritten through a rename when its bytes or mode differ; no temp left', () => {
+test('baudeShellPrefix: written once; rewritten through a rename when its bytes or mode differ; no temp left', { skip: NO_MODES }, () => {
   const root = tmp();
   const env = { CLODE_STATE_ROOT: root };
   const p = baudeShellPrefix(env).path;
@@ -269,7 +276,7 @@ test('baudeShellPrefix: written once; rewritten through a rename when its bytes 
   assert.deepStrictEqual(fs.readdirSync(path.dirname(p)), ['baude-shell-prefix']);
 });
 
-test('baudeShellPrefix: refusals, each naming the path; a refused file is left alone', () => {
+test('baudeShellPrefix: refusals, each naming the path; a refused file is left alone', { skip: NO_MODES }, () => {
   const root = tmp();
   const env = { CLODE_STATE_ROOT: root };
   const p = baudeShellPrefix(env).path;

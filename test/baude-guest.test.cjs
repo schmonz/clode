@@ -36,7 +36,7 @@ test('compileGuest uses BAUDE_GUESTS when no cross compiler exists', () => {
       name: 'hello-static', arch: 'arm64', spawn: ENOENT, env: { BAUDE_GUESTS: path.join(d, 'guests') },
     });
     assert.strictEqual(fs.readFileSync(out, 'utf8'), 'prebuilt');
-    assert.ok(fs.statSync(out).mode & 0o100, 'the copy is executable');
+    if (process.platform !== 'win32') assert.ok(fs.statSync(out).mode & 0o100, 'the copy is executable');
     assert.strictEqual(r.status, 0);
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
