@@ -32,7 +32,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { builtQuaude } = require('../built-binary.cjs');
+const { builtQuaude, naudeBeside } = require('../built-binary.cjs');
 const { providerBin, skipReason } = require('../provider-resolve.cjs');
 const { throwawayHome } = require('../throwaway-home.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE, cannedMessage } = require('../mock-anthropic-helper.cjs');
@@ -279,6 +279,16 @@ function runTurn(bin, cwd, env, timeoutMs, extra = []) {
     { cwd, env }, { timeoutMs }).then(({ status, signal, stderr, timedOut }) => ({ status, signal, stderr, timedOut }));
 }
 
+// NAUDE, against native's own run of the same turn: opt-in with it, as without it there is no reference (the literals are
+// another box's measurement of native, and a cell is a comparison that ran here).
+const NAUDE_SKIP = 'opt-in: CLODE_E2E_NATIVE=1 runs native, the reference naude is judged against';
+let naudeUnderTest = null;
+function naudeHere() {
+  const bin = providerBin(process.env);
+  const n = bin ? naudeBeside(bin) : { skip: skipReason(process.env) };
+  if (n.path) naudeUnderTest = n.path;
+  return n;
+}
 // One turn of SCRIPT by `bin` on `mode`'s PATH (and in `perm`, a permission mode's flags: PERMISSION_TURNS); every
 // check judged. -> { findings, measured }.
 async function judge(bin, mode, perm = null) {
@@ -308,7 +318,7 @@ async function judge(bin, mode, perm = null) {
       const debugFile = path.join(t.base, 'turn-debug.log');
       const r = await runTurn(bin, t.work, env, 240000 * SCALE, [...(perm ? PERMISSION_TURNS[perm] : []), ...debugFileArgs(debugFile)]);   // CLODE_TIMEOUT_SCALE
       if (perm) mode = `${mode}, ${perm}`;
-      const label = bin === providerBin(process.env) ? 'native' : 'quaude';
+      const label = bin === providerBin(process.env) ? 'native' : bin === naudeUnderTest ? 'naude' : 'quaude';
       const turnFindings = turnFindingsOf({ label, mode, ...r,
         keychain: fs.existsSync(kc.log) ? fs.readFileSync(kc.log, 'utf8').split('\n').filter(Boolean) : [],
         debugLog: label === 'quaude' ? readLog(debugFile) : null });
@@ -421,6 +431,17 @@ test('native answers this script as NATIVE records (CLODE_E2E_NATIVE=1)', { skip
   assert.deepStrictEqual(findings, [], `native moved:\n${findings.join('\n')}`);
 });
 
+test('Grep, Glob and the Bash tool\'s rg in a built naude: every tool_result equals native\'s, with no rg and with a tripwire rg on PATH (CLODE_E2E_NATIVE=1)', { skip: SKIP || (process.env.CLODE_E2E_NATIVE !== '1' && NAUDE_SKIP) }, async (t) => {
+  const n = naudeHere();
+  if (n.skip) { t.skip(n.skip); return; }
+  const quaudeSkip = 'quaude is judged by its own test';   // naude alone (see the native twin)
+  t.diagnostic(quaudeSkip);
+  controls();
+  const findings = [];
+  for (const mode of PATH_MODES) findings.push(...(await judge(n.path, mode)).findings);
+  assert.deepStrictEqual(findings, [], `${findings.length} tool_result(s) differ from native's:\n${findings.join('\n')}`);
+});
+
 for (const perm of Object.keys(PERMISSION_TURNS)) {
   test(`Grep, Glob and the Bash tool's rg in a built quaude in ${perm}: every tool_result equals native's`, { skip: SKIP }, async (t) => {
     const q = builtQuaude();
@@ -440,5 +461,15 @@ for (const perm of Object.keys(PERMISSION_TURNS)) {
     const r = await judge(bin, PATH_MODES[0], perm);
     if (r.findings.length) t.diagnostic(`measured:\n${JSON.stringify(r.measured, null, 1)}`);
     assert.deepStrictEqual(r.findings, [], `native moved:\n${r.findings.join('\n')}`);
+  });
+  test(`Grep, Glob and the Bash tool's rg in a built naude in ${perm}: every tool_result equals native's (CLODE_E2E_NATIVE=1)`, { skip: SKIP || (process.env.CLODE_E2E_NATIVE !== '1' && NAUDE_SKIP) }, async (t) => {
+    const n = naudeHere();
+    if (n.skip) { t.skip(n.skip); return; }
+    const quaudeSkip = 'quaude is judged by its own test';   // naude alone (see the print test's native twin)
+    t.diagnostic(quaudeSkip);
+    controls();
+    modeControls();
+    const { findings } = await judge(n.path, PATH_MODES[0], perm);
+    assert.deepStrictEqual(findings, [], `${findings.length} tool_result(s) differ from native's:\n${findings.join('\n')}`);
   });
 }

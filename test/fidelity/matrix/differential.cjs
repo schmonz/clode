@@ -1,9 +1,10 @@
 'use strict';
 // differential.cjs — how a fidelity DIFFERENTIAL reports its matrix cells (fidelity-matrix Task 7b).
 //
-// A differential runs a REFERENCE (upstream's native, or naude) and the SUBJECT (quaude) on one scenario in one test,
-// and judges the subject against what the reference did. Its cell is that judgment, so it is reported where the test
-// already decides it, from the same checks the test asserts, never from a second reading of the outputs: a cell must
+// A differential runs a REFERENCE (upstream's native, or naude) and the SUBJECT (quaude, or naude where spec.subject says
+// so) on one scenario, and judges the subject against what the reference did. Each subject is judged by its own test and
+// its own call, against the one run of the reference, so neither's failure reaches the other's cell. Its cell is that
+// judgment, so it is reported where the test already decides it, from the same checks the test asserts, never from a second reading of the outputs: a cell must
 // never read match while its test fails (controller ruling, Task 7a review). Two shapes, one rule set:
 //
 //   judgeCells(spec, { reference, subject })  for a test that asserts inline. The two arguments are the test's own
@@ -12,7 +13,7 @@
 //       test fails exactly as it did, and the cell is reported first:
 //         - the reference's checks failed, or its run was cut by the harness's timeout: NOTHING (the reference never
 //           gave an answer to judge against; the test is red on its own);
-//         - the subject's run was cut by the timeout while the reference's finished: diverge, "quaude hung" (a hang
+//         - the subject's run was cut by the timeout while the reference's finished: diverge, "<subject> hung" (a hang
 //           the reference did not have; controller ruling 2026-12-25);
 //         - the subject's checks failed: diverge, the detail the failed assertion's message;
 //         - the subject's checks passed and RETURNED { diverges: detail }: diverge, that detail, and the test passes. Only
@@ -59,17 +60,18 @@ function namedEntries() {
 }
 
 const clip = (x) => (x.length > 600 ? `${x.slice(0, 600)}...` : x);
-const HUNG = 'quaude hung: its run did not finish within the harness\'s budget, which the reference\'s finished within';
-const UNNAMEABLE = 'quaude FAILED this differential\'s check; the failure\'s own words read like a named divergence of '
+const hung = (subject) => `${subject} hung: its run did not finish within the harness's budget, which the reference's finished within`;
+const unnameable = (subject) => `${subject} FAILED this differential's check; the failure's own words read like a named divergence of `
   + 'this row, so they are withheld from the record (a failure is never named): see the test\'s failure for them';
+const HUNG = hung('quaude'), UNNAMEABLE = unnameable('quaude');
 
 // The named.json entries that would read a record of `row` (the row's own, and any per-cell key under it).
 function namedFor(named, row) {
   return [...named()].filter(([k]) => k === row || k.startsWith(`${row}|`)).map(([, e]) => e.matches);
 }
-// A failure's detail for `row`, made unreadable as named: UNNAMEABLE when any of the row's entries would read it.
+// A failure's detail for `row`, made unreadable as named: unnameable's words when any of the row's entries would read it.
 function failureDetail(s, row, detail) {
-  return namedFor(s.named, row).some((re) => re.test(detail)) ? UNNAMEABLE : detail;
+  return namedFor(s.named, row).some((re) => re.test(detail)) ? unnameable(s.subject) : detail;
 }
 
 function validRows(rows, known) {
@@ -125,7 +127,7 @@ function judgeCells(spec, { reference: refCheck = () => {}, subject: subjCheck =
   if (said !== undefined && !expected) throw new Error('differential: a subject check returns nothing, or { diverges: <detail> } for a divergence its test expects');
   if (s.enabled() && !refErr && !s.referenceTimedOut) {
     checkPin(s.reference, s.referenceVersion, s.pin);
-    if (s.subjectTimedOut) emit(s, 'diverge', HUNG, s.referenceOutput, true);
+    if (s.subjectTimedOut) emit(s, 'diverge', hung(s.subject), s.referenceOutput, true);
     else if (subjErr) emit(s, 'diverge', String(subjErr && subjErr.message || subjErr), s.referenceOutput, true);
     else if (expected) emit(s, 'diverge', expected, s.referenceOutput);
     else emit(s, 'match', undefined, s.referenceOutput);
@@ -160,4 +162,4 @@ function reportVerdict(spec, { verdict, detail, failed = false }) {
   emit(s, verdict, detail, s.referenceOutput, failed);
 }
 
-module.exports = { judgeCells, guardCells, reportVerdict, HUNG, UNNAMEABLE };
+module.exports = { judgeCells, guardCells, reportVerdict, hung, unnameable, HUNG, UNNAMEABLE };

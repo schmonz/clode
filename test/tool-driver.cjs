@@ -9,7 +9,8 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 // the target's exit status; and the tool_result read through scripts/lib/tool-result.cjs, by the call's id. Then the
 // same turn by native Claude Code, over the same tree, compared (the fidelity doctrine). Each file wrote that by hand.
 //
-// driveTool(opts) -> Promise<{ base, quaude: SIDE | { skipped } | { absent }, native: SIDE | { skipped } | { absent } }>
+// driveTool(opts) -> Promise<{ base, quaude: SIDE | { skipped } | { absent }, native: SIDE | { skipped } | { absent },
+//                             naude: SIDE | { absent } | undefined }>
 //
 // THE VERDICT is the caller's controlled check on the request log: `assert.ok(check(r.quaude.raw))`, the same `check`
 // it handed assertFailsOnMissingOutput. SIDE.text is for diagnostics and for comparing quaude with native, never the
@@ -73,6 +74,10 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 //   opts.native      the native binary; default the pinned provider WHEN IT RUNS here (test/provider-resolve.cjs
 //                    rgOracle: CI's suite rows hold a minimised carve that cannot run; never a `claude` from PATH).
 //                    One that is not there, or does not run, is { absent: <why> }.
+//   opts.naude       a naude binary (test/built-binary.cjs naudeBeside()) to run the turn on too; without it no naude runs
+//                    and there is no `naude` side. A naude turn is judged by a test of its own, on a turn of its own
+//                    (quaudeSkip, nativeSkip), so a quaude that fails takes nothing from it: noteToolCells pairs it
+//                    with the native turn the file already ran.
 //   opts.nativeSkip  a one-line reason native CANNOT run this turn (a credential-bound path): native is
 //                    { skipped: reason } and is not run. The fidelity doctrine asks for the reason, so '' is refused.
 //   TWO FIELDS ON PURPOSE: `skipped` is the caller's decision, `absent` is this box's. A driver that compares with
@@ -83,7 +88,9 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 //          debugLog }
 //   debugLog         the side's --debug-file, as text (null when it wrote none). EVERY side runs with one, and driveTool
 //                    holds quaude's to native's (test/debug-log-gate.cjs) and REJECTS with the offending lines on a
-//                    finding; the judgement is out.debugLog.
+//                    finding; the judgement is out.debugLog. The rejection carries the sides that ran (`sides`), so a
+//                    test that also judges naude against this native turn still has it. A naude's log is not judged:
+//                    the gate's rules are about the shim quaude runs on.
 //   turn             what the turn ran: { bin, args, allowedTools, scripted, interactive, switches, env (its keys), settings
 //                    (files setup wrote that are settings), shell (opts.env.SHELL, or null) }; modeTurnFinding judges it
 //                    against MODE_TURNS, noteToolCells reads its modes from it.
@@ -283,6 +290,9 @@ function nativeOf(opts) {
   return bin ? { bin } : { absent: rgOracleSkip(process.env) };
 }
 
+// A naude is the caller's: only a file that judges one builds one.
+const naudeOf = (opts) => (fs.existsSync(String(opts.naude)) ? { bin: opts.naude } : { absent: `naude ${opts.naude} does not exist` });
+
 async function runSide(side, bin, rules, opts, base) {
   const work = path.join(base, 'work');
   fs.rmSync(work, { recursive: true, force: true });
@@ -446,13 +456,14 @@ function filesUnder(dir) {
   return out;
 }
 // -> null when SIDE ran exactly MODE_TURNS[mode] on the binary the cell names, else a finding naming every difference.
-// The binary (M2): quaude's is the one built from this tree (builtQuaude, memoized), native's the pinned provider that
-// runs here (rgOracle); any other (a stale build, a `claude` from PATH) proves nothing about either.
+// The binary (M2): quaude's is the one built from this tree (builtQuaude, memoized), naude's likewise (builtNaude),
+// native's the pinned provider that runs here (rgOracle); any other (a stale build, a `claude` from PATH) proves nothing about any of them.
 function modeTurnFinding(label, side, mode) {
   let bin;
   if (label === 'quaude') { const q = require('./built-binary.cjs').builtQuaude(); bin = q.skip ? null : q.path; }
   else if (label === 'native') bin = require('./provider-resolve.cjs').rgOracle(process.env) || null;
-  else return `${label}: a mode turn is quaude's or native's, never ${JSON.stringify(label)}`;
+  else if (label === 'naude') { const n = require('./built-binary.cjs').builtNaude(); bin = n.skip ? null : n.path; }
+  else return `${label}: a mode turn is quaude's, naude's or native's, never ${JSON.stringify(label)}`;
   return modeTurnFindingFor(label, side, mode, bin);
 }
 // The same judgement against a binary the caller names: test/tool-driver.test.cjs's fakes. The coverage gate counts a
@@ -504,7 +515,8 @@ function driveTool(opts = {}) {
     const base = own ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tool-driver-'))) : opts.base;
     try {
       const out = { base };
-      for (const [side, which] of [['quaude', quaudeOf(opts)], ['native', nativeOf(opts)]]) {
+      const sides = [['quaude', quaudeOf(opts)], ['native', nativeOf(opts)], ...(opts.naude === undefined ? [] : [['naude', naudeOf(opts)]])];
+      for (const [side, which] of sides) {
         out[side] = which.bin === undefined ? (which.absent !== undefined ? { absent: which.absent } : { skipped: which.skipped })
           : await runSide(side, which.bin, rules, opts, base);
       }
@@ -513,8 +525,10 @@ function driveTool(opts = {}) {
       // quaude's --debug log, READ (test/debug-log-gate.cjs): held to native's when native ran this turn, else to the
       // absolute rules. A finding fails the driver's test here, with the lines, whatever its own check says.
       if (out.quaude.debugLog !== undefined) {
-        out.debugLog = assertDebugLogClean({ label: 'driveTool: quaude', quaude: out.quaude.debugLog,
-          reference: out.native.debugLog });
+        try {
+          out.debugLog = assertDebugLogClean({ label: 'driveTool: quaude', quaude: out.quaude.debugLog,
+            reference: out.native.debugLog });
+        } catch (e) { throw Object.assign(e, { sides: out }); }
       }
       return out;
     } finally { if (own) fs.rmSync(base, { recursive: true, force: true }); }
@@ -540,10 +554,13 @@ function ptyHarnessMissing() {
 // native twin test holds native to those same literals wherever a native runs. So "quaude does what upstream does" is
 // shown for a call only when BOTH halves ran in this process, on the same scenario: quaude's check passed (its answer
 // is the recorded one) and native's check passed (the recorded one is still upstream's, here). noteToolCells is that
-// pairing. A driver's findings call it once per side, with the per-call verdicts against NATIVE's answer
+// pairing. NAUDE, a second subject, is judged the same way by a third test, against the SAME native turn, and each
+// subject's cell is its own: whatever one did, or did not do, never reaches the other's. A driver's findings call it once
+// per side, with the per-call verdicts against NATIVE's answer
 // ([[USE, same], ...]; a named divergence's quaude pin is not one) and the turn's own findings (its exit, what it left
-// on disk, a process that survived), and the cell is reported (test/fidelity/matrix/report-cell.cjs) when the second
-// half arrives, in either order.
+// on disk, a process that survived), and a subject's cell is reported (test/fidelity/matrix/report-cell.cjs) once both it
+// and native are in, in any order. A finding that is ONE CALL's own (the run a Workflow launch left) belongs in that
+// call's verdict, not the turn's, or every other call of the turn would read as diverging for it.
 //   - REFERENCE 'upstream', and only that. The native that ran must be the PINNED provider (its --version is
 //     UPSTREAM_PIN), else this throws: a cell judged against another version is the instrument judging the wrong
 //     reference. A native half that FAILED its own check reports nothing for quaude: the recording is not upstream's
@@ -556,8 +573,8 @@ function ptyHarnessMissing() {
 //     test/build-gates/tool-coverage-gates.test.cjs findDrivers reads at each assertFailsOnMissingOutput, so a static
 //     read of the driver file names every row it can report). The row must be one of that carve's tool rows
 //     (rows/tools.cjs toolRows, the matrix's own reader), else this throws.
-//   - VERDICT: match when quaude's check passed and its turn had no finding of its own; diverge otherwise, the detail
-//     naming quaude's answer and native's, and which whole-turn problem it was (the turn's findings, or a hang).
+//   - VERDICT: match when the subject's check passed and its turn had no finding of its own; diverge otherwise, the detail
+//     naming the subject's answer and native's, and which whole-turn problem it was (the turn's findings, or a hang).
 //   - A TURN THE HARNESS'S OWN TIMEOUT CUT (SIDE.timedOut) is not a fidelity observation by itself (user ruling via the
 //     controller, 2026-12-25): a native turn that timed out reports nothing, whatever its check said (the reference
 //     never finished). A quaude turn that timed out where native's FINISHED within the same budget is a hang native did
@@ -632,11 +649,13 @@ function makeToolCellLedger({
   declaredOf = (id) => require('../scripts/lib/tool-result.cjs').declaredModes(id),
   enabled = () => !!process.env.CLODE_MATRIX_OUT,
 } = {}) {
-  const pending = new Map();
+  const pending = new Map(), natives = new Map();
+  const { SUBJECTS } = require('./fidelity/matrix/model.cjs');
   const brief = (r) => (r ? { text: r.text, isError: r.isError } : null);
   const clip = (x) => (x.length > 400 ? `${x.slice(0, 400)}...` : x);
-  function settle(e) {
-    const { quaude, native } = e;
+  function settle(e, subject) {
+    const { native } = e;
+    const side = e[subject];
     const version = versionOf(native.bin);
     const want = pin();
     if (version !== want) {
@@ -649,24 +668,24 @@ function makeToolCellLedger({
     if (!tool) throw new Error(`noteToolCells: ${e.use.name} (${e.use.id}) is not a tool the carve of ${native.bin} registers`);
     const row = `tool:${tool}:${e.mode}`;
     if (!cat.rows.has(row)) throw new Error(`noteToolCells: ${row} (${e.use.id}) is not one of the carve's tool rows`);
-    const ok = quaude.same && !quaude.timedOut;
-    const why = quaude.timedOut ? '; quaude hung: its turn did not finish within the harness\'s budget, which native\'s finished within'
-      : quaude.turnFindings.length ? `; the turn: ${quaude.turnFindings.join('; ')}` : '';
-    const detail = ok ? undefined : clip(`${e.use.id}: quaude answered ${JSON.stringify(brief(quaude.result))}, native `
+    const ok = side.same && !side.timedOut;
+    const why = side.timedOut ? `; ${subject} hung: its turn did not finish within the harness's budget, which native's finished within`
+      : side.turnFindings.length ? `; the turn: ${side.turnFindings.join('; ')}` : '';
+    const detail = ok ? undefined : clip(`${e.use.id}: ${subject} answered ${JSON.stringify(brief(side.result))}, native `
       + `${JSON.stringify(brief(native.result))}${why}`);
-    report({ row, subject: 'quaude', verdict: ok ? 'match' : 'diverge', reference: 'upstream',
+    report({ row, subject, verdict: ok ? 'match' : 'diverge', reference: 'upstream',
       referenceOutput: brief(native.result), driverFiles: [e.file], ...(detail === undefined ? {} : { detail }) });
   }
   function note(label, side, verdicts, turnFindings = []) {
     if (!enabled()) return;
-    if (label !== 'quaude' && label !== 'native') throw new Error(`noteToolCells: a side is quaude's or native's, not ${JSON.stringify(label)}`);
+    if (!SUBJECTS.includes(label) && label !== 'native') throw new Error(`noteToolCells: a side is quaude's, naude's or native's, not ${JSON.stringify(label)}`);
     if (!side || !side.turn || !side.raw) throw new Error('noteToolCells: give the SIDE driveTool returned (this one records no turn)');
     if (!Array.isArray(verdicts) || !verdicts.every((v) => Array.isArray(v) && isToolUse(v[0]) && typeof v[1] === 'boolean')) {
       throw new Error('noteToolCells: verdicts are [[USE, same], ...], each USE a tool_use and same a boolean');
     }
     const file = require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
     const t = side.turn;
-    // the scenario: everything the turn ran but the binary, so a quaude turn pairs only with native's run of the same one
+    // the scenario: everything the turn ran but the binary, so a subject's turn pairs only with native's run of the same one
     // (t.scenario: what else tells two turns of one driver apart, for a driver that runs its turns without driveTool)
     const scenario = JSON.stringify([file, Object.keys(side.results || {}), t.args, t.allowedTools, t.interactive, t.after || [],
       t.switches, t.env, t.settings, t.shell, t.scenario || null]);
@@ -676,14 +695,18 @@ function makeToolCellLedger({
       const result = require('../scripts/lib/tool-result.cjs').toolResult(side.raw, USE.id);
       for (const mode of modes.filter((m) => declared.has(m))) {
         const key = `${scenario}\0${USE.id}\0${mode}`;
-        const e = pending.get(key) || { file, use: USE, mode };
-        e[label] = { same: same && !turnFindings.length, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
-        pending.set(key, e);
-        if (e.quaude && e.native) { pending.delete(key); settle(e); }
+        const half = { same: same && !turnFindings.length, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
+        // native's half is kept for the subject still to come; a subject's waits only until native's is here
+        if (label === 'native') natives.set(key, half);
+        else pending.set(key, { ...pending.get(key), file, use: USE, mode, [label]: half });
+        const native = natives.get(key), waiting = pending.get(key);
+        if (!native || !waiting) continue;
+        pending.delete(key);
+        for (const subject of SUBJECTS) if (waiting[subject]) settle({ ...waiting, native }, subject);
       }
     }
   }
-  return { note, pending };
+  return { note, pending, natives };
 }
 const toolCells = makeToolCellLedger();
 // noteToolCells(label, side, verdicts, turnFindings): the drivers' one call (see above).

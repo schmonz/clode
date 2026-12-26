@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { builtQuaude, buildQuaude, buildProduct, exeName } = require('./built-binary.cjs');
+const { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, buildQuaude, buildProduct, exeName } = require('./built-binary.cjs');
 const { stripComments } = require('./strip-comments.cjs');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
@@ -51,6 +51,48 @@ test('without an engine or a provider it is a skip that says so, and nothing is 
   const run = () => { throw new Error('built'); };
   assert.match(buildQuaude({ ...HERE, engine: null, run }).skip, /no tjs engine/);
   assert.ok('skip' in buildQuaude({ ...HERE, provider: null, run }));
+});
+
+// ONE NAUDE PER SUITE RUN (fidelity-matrix Task 8d), shared between the processes test/run.mjs runs the files in.
+test('oncePerRun: the first process builds, every other one gets that answer, a failure included; a dead maker says so', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'once-per-run-'));
+  try {
+    let made = 0;
+    const mk = () => { made += 1; const p = path.join(root, 'product'); fs.writeFileSync(p, 'x'); return { path: p }; };
+    const a = oncePerRun(path.join(root, 'ok'), mk), b = oncePerRun(path.join(root, 'ok'), mk);
+    assert.deepStrictEqual([made, a, fs.readFileSync(a.path, 'utf8')], [1, b, 'x']);
+    assert.notStrictEqual(a.path, path.join(root, 'product'), 'the maker removes its own copy at exit: the shared one is another');
+    assert.deepStrictEqual(oncePerRun(path.join(root, 'skip'), () => ({ skip: 'why' })), { skip: 'why' });
+    let tried = 0;
+    const fail = () => { tried += 1; throw new Error('the build said no'); };
+    for (let i = 0; i < 2; i++) assert.throws(() => oncePerRun(path.join(root, 'bad'), fail), /the build said no/);
+    assert.strictEqual(tried, 1, 'a failed build fails everyone, and is not tried again');
+    fs.mkdirSync(path.join(root, 'dead'));
+    const gone = require('node:child_process').spawnSync(process.execPath, ['-e', '']).pid;
+    fs.writeFileSync(path.join(root, 'dead', 'maker'), String(gone));
+    assert.throws(() => oncePerRun(path.join(root, 'dead'), mk), /died before it finished/);
+    fs.mkdirSync(path.join(root, 'slow'));
+    assert.throws(() => oncePerRun(path.join(root, 'slow'), mk, { limitMs: 1 }), /was not built within 1 ms/);
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('naudeBeside: no naude without a native that runs, and one of another version THROWS', () => {
+  const prev = process.env.CLODE_NAUDE;
+  process.env.CLODE_NAUDE = process.execPath;   // it runs, and is not Claude Code's version
+  try {
+    if (naudeNotHere()) { assert.deepStrictEqual(naudeBeside('/any/native'), { skip: naudeNotHere() }); return; }
+    assert.deepStrictEqual(naudeBeside(null, 'no native here'), { skip: 'no native here' });
+    assert.throws(() => naudeBeside('/no/such/native'), /the naude .* says .*, and native \/no\/such\/native/);
+    process.env.CLODE_NAUDE = '/no/such/naude';
+    assert.deepStrictEqual(naudeBeside('/any/native'), { skip: 'CLODE_NAUDE=/no/such/naude does not exist' });
+  } finally { if (prev === undefined) delete process.env.CLODE_NAUDE; else process.env.CLODE_NAUDE = prev; }
+});
+
+test('naudeNotHere is the matrix\'s own answer for this platform', () => {
+  const { naudeOn, pinnedEngine } = require('./fidelity/matrix/applicability.cjs');
+  const { hostPlatform } = require('./fidelity/matrix/report-cell.cjs');
+  assert.strictEqual(!!naudeNotHere(), naudeOn(hostPlatform(), pinnedEngine(process.env)).runs === false || /musl/.test(naudeNotHere() || ''));
+  if (naudeNotHere()) assert.strictEqual(typeof builtNaude().skip, 'string', 'and nothing is built there');
 });
 
 test('buildProduct names the file as this host spawns it, and exeName adds .exe on Windows only, once', () => {

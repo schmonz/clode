@@ -73,11 +73,17 @@ function parse(argv) {
 // written to its ~/.claude/settings.json. The capture is ASYNCHRONOUS: the mock lives
 // in this process, and a synchronous capture froze it for the whole run, so a typed
 // turn spun forever without the mock ever seeing a request (measured 2026-09-25).
+//
+// A SECOND SUBJECT is captured alone, against the reference the first one was (o.ref left out: `ref` is null and that is
+// not a failure): o.subject 'naude' runs with a debug log like any side, and it is not judged, because the gate's rules
+// are about the shim quaude runs on. A quaude whose log is refused REJECTS with the shots that were taken (`captured`),
+// so a caller that has another subject to judge still has its reference.
 async function captureFrames(o) {
   const script = o.script || [{ label: 'boot settled', wait: 1 }];
   const opts = { script, settleMs: o.settleMs, maxSettleMs: o.maxSettleMs, bootSettleMs: o.bootSettleMs,
     bootMaxMs: o.bootMaxMs, rows: o.rows, cols: o.cols };
   const meta = new WeakMap();   // frame -> whether its session reached and settled its last step
+  const settledOf = (r) => ({ ref: !!(r.ref && meta.get(r.ref)), sub: !!(r.sub && meta.get(r.sub)) });
   const r = await inScene(o, async (sbx, env, cmd) => {
     const s = await captureSession(sbx, { ...opts, env, cmd });
     const last = s.frames[s.frames.length - 1];
@@ -85,9 +91,11 @@ async function captureFrames(o) {
     // a side that died before its last step has fewer frames than steps + boot: not settled
     meta.set(last.frame, last.settled && s.frames.length === script.length + 1);
     return last.frame;
+  }).catch((e) => {
+    if (e.captured) e.captured.settled = settledOf(e.captured);
+    throw e;
   });
-  const settled = { ref: !!(r.ref && meta.get(r.ref)), sub: !!(r.sub && meta.get(r.sub)) };
-  return { ref: r.ref, sub: r.sub, settled, debugLog: r.debugLog };
+  return { ref: r.ref, sub: r.sub, settled: settledOf(r), debugLog: r.debugLog };
 }
 
 // The same two-sided capture for a SCRIPTED SESSION (tui-screen.cjs --script): a frame
@@ -161,11 +169,13 @@ async function inScene(o, capture) {
     }
   };
   try {
-    const ref = await shoot('ref', o.ref);
+    const ref = o.ref ? await shoot('ref', o.ref) : null;
     const sub = await shoot('sub', o.sub);
     // a side that produced no frame is the caller's finding already; its log is judged only when it painted
-    const debugLog = sub ? assertDebugLogClean({ label: `frame-oracle: subject ${o.sub}`, quaude: logs.sub, reference: ref ? logs.ref : null }) : null;
-    return { ref, sub, debugLog };
+    try {
+      const debugLog = sub && o.subject !== 'naude' ? assertDebugLogClean({ label: `frame-oracle: subject ${o.sub}`, quaude: logs.sub, reference: ref ? logs.ref : null }) : null;
+      return { ref, sub, debugLog };
+    } catch (e) { throw Object.assign(e, { captured: { ref, sub } }); }
   } finally {
     await mock.close();
   }

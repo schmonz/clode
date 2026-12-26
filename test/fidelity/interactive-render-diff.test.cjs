@@ -17,7 +17,7 @@ const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('../e2e.cjs');
 const { captureBoot, seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
-const { buildProduct } = require('../built-binary.cjs');
+const { buildProduct, naudeBeside } = require('../built-binary.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
 const { RENDERER, rendererFinding, rendererConditions } = require('../stated-renderer.cjs');
@@ -42,7 +42,8 @@ function textLines(screen) {
   return seen;
 }
 
-let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, SBX2 = null, DIR = null, NVER = null, QUAUDE_ERR = null;
+let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, SBX2 = null, SBX3 = null, DIR = null, NVER = null, QUAUDE_ERR = null, QUAUDE_BROKEN = null;
+const NAUDE = { skip: null, broken: null, err: null, text: '' };   // no naude here, its build failed, its capture failed, its screen
 const FRAMES = {};   // each side's judged frame, for what the cell may say of the renderer
 before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
@@ -56,10 +57,18 @@ before(async () => {
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-render-'));
-  const quaude = buildProduct({ dir: DIR, provider: native, engine: tjsPath() });
-  // Built from this very native, so another version, or none, is the build's failure, never a skip.
-  const qver = version([quaude], cleanEnv());
-  if (nver !== qver) throw new Error(`the quaude built from native ${nver} says ${JSON.stringify(qver)}`);
+  // Built from this very native, so another version, or none, is the build's failure, never a skip: thrown by every
+  // quaude test below, and kept here so that naude is judged all the same.
+  let quaude = null;
+  try {
+    quaude = buildProduct({ dir: DIR, provider: native, engine: tjsPath() });
+    const qver = version([quaude], cleanEnv());
+    if (nver !== qver) throw new Error(`the quaude built from native ${nver} says ${JSON.stringify(qver)}`);
+  } catch (e) { QUAUDE_BROKEN = e; }
+  // NAUDE, a second subject against the same native frame (test/built-binary.cjs naudeBeside); its build failing, like
+  // quaude's, fails its own tests and nobody else's
+  let naude = null;
+  try { const n = naudeBeside(native); if (n.skip) NAUDE.skip = n.skip; else naude = n.path; } catch (e) { NAUDE.broken = e; }
   // A FRESH, identically seeded sandbox per side, as test/frame-oracle.cjs gives its captures.
   // One shared HOME let the first run's config writes decide what the second one painted:
   // 2.1.283 shows "Auto mode is now Claude Code's default permission mode" once and records
@@ -83,41 +92,55 @@ before(async () => {
   NATIVE = await shoot(SBX, [native], 'native');
   // quaude's capture failing (never settled, after native's did) is quaude's finding, not the harness's: kept, and thrown
   // by the tests below, so the matrix cell can say diverge where a before() that threw would report nothing.
-  try { QUAUDE = await shoot(SBX2, [quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
+  if (!QUAUDE_BROKEN) try { QUAUDE = await shoot(SBX2, [quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
+  if (naude) {
+    SBX3 = sandbox();
+    seedClaudeProfile(SBX3.home, { cwd: REPO });
+    try { NAUDE.text = await shoot(SBX3, [naude], 'naude'); } catch (e) { NAUDE.err = e; }
+  }
 });
-function assertQuaudeCaptured() { if (QUAUDE_ERR) throw QUAUDE_ERR; }
 after(() => {
-  for (const sbx of [SBX, SBX2]) {
+  for (const sbx of [SBX, SBX2, SBX3]) {
     if (sbx) { try { fs.rmSync(sbx.dir, { recursive: true, force: true }); } catch { /* */ } }
   }
   if (DIR) { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* */ } }
 });
 
-function paintsClean() {
-  assertQuaudeCaptured();
-  assert.ok(QUAUDE.length > 200, `quaude render too small:\n${QUAUDE.slice(0, 300)}`);
+function paintsClean(who, text, err) {
+  if (err) throw err;
+  assert.ok(text.length > 200, `${who} render too small:\n${text.slice(0, 300)}`);
   const bad = /�|not implemented|not a function|TypeError|undefined is not|node-shim:/;
-  assert.doesNotMatch(QUAUDE.replace(STRIP, ''), bad, 'quaude render shows a corruption/shim-error marker');
+  assert.doesNotMatch(text.replace(STRIP, ''), bad, `${who} render shows a corruption/shim-error marker`);
 }
 
 test('quaude initial TUI paints (welcome + prompt) without corruption', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  paintsClean();
+  if (QUAUDE_BROKEN) throw QUAUDE_BROKEN;
+  paintsClean('quaude', QUAUDE, QUAUDE_ERR);
 });
 
 // THE MATRIX CELL (test/fidelity/matrix/differential.cjs): RECIPE F6, against the pinned native, judged by this test's
 // assertions and the paint check above (a corrupt paint is no match, whichever test reports it).
-test('quaude initial TUI meaningful text lines match native Claude Code', (t) => {
-  if (SKIP) { t.skip(SKIP); return; }
-  const nat = textLines(NATIVE), qua = textLines(QUAUDE);
-  judgeCells({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: [...nat],
-    conditions: () => rendererConditions(FRAMES.native, FRAMES.quaude) }, {
+function judgeLines(subject, text, err) {
+  const nat = textLines(NATIVE), ours = textLines(text);
+  judgeCells({ subject, rows: ['recipe:F6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: [...nat],
+    conditions: () => rendererConditions(FRAMES.native, FRAMES[subject], subject) }, {
     reference: () => assert.ok(nat.size > 3, `native render captured too little (${nat.size} lines)`),
     subject: () => {
-      paintsClean();
-      // Every meaningful native line must also appear in quaude (fidelity of the paint).
-      const missing = [...nat].filter((l) => !qua.has(l));
-      assert.deepStrictEqual(missing, [], `quaude is missing native render lines:\n${missing.join('\n')}`);
+      paintsClean(subject, text, err);
+      // Every meaningful native line must also appear in the subject's (fidelity of the paint).
+      const missing = [...nat].filter((l) => !ours.has(l));
+      assert.deepStrictEqual(missing, [], `${subject} is missing native render lines:\n${missing.join('\n')}`);
     },
   });
+}
+test('quaude initial TUI meaningful text lines match native Claude Code', (t) => {
+  if (SKIP) { t.skip(SKIP); return; }
+  if (QUAUDE_BROKEN) throw QUAUDE_BROKEN;
+  judgeLines('quaude', QUAUDE, QUAUDE_ERR);
+});
+test('naude initial TUI paints without corruption, and its meaningful text lines match native Claude Code', (t) => {
+  if (SKIP || NAUDE.skip) { t.skip(SKIP || NAUDE.skip); return; }
+  if (NAUDE.broken) throw NAUDE.broken;
+  judgeLines('naude', NAUDE.text, NAUDE.err);
 });

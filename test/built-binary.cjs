@@ -171,13 +171,57 @@ function build({ cache = STABLE_CACHE, naude = false, provider = providerBin(pro
 }
 
 // builtNaude() -> { path } | { skip: reason }: the same, for a naude (`clode build naude`: Claude Code baked into a
-// Node SEA; ~33 s here). CLODE_NAUDE wins the same way CLODE_QUAUDE does.
-const naudeOnce = once(() => build({ naude: true }));
+// Node SEA; ~33 s here). CLODE_NAUDE wins the same way CLODE_QUAUDE does. Under test/run.mjs it is built ONCE PER SUITE
+// RUN, not once per file: some ten files drive one, and a naude costs three times a quaude.
+const naudeOnce = once(() => (process.env.CLODE_TEST_RUN_TMP
+  ? oncePerRun(path.join(process.env.CLODE_TEST_RUN_TMP, 'shared-naude'), () => build({ naude: true })) : build({ naude: true })));
+
+// oncePerRun(dir, make): make() -> { path } | { skip }, made by the first process to ask and shared through `dir` (in
+// the run's temp root, which test/run.mjs removes). Everyone else waits for its answer, a failure included: a failed
+// build fails every test that asked, and is not tried again. The maker's own copy goes with it (registerCleanup), so the
+// shared one is a copy. A maker that died without answering is found by its pid and says so, rather than being waited for.
+const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+function oncePerRun(dir, make, { limitMs = 900000 } = {}) {
+  const answer = path.join(dir, 'answer.json'), maker = path.join(dir, 'maker');
+  const publish = (a) => { fs.writeFileSync(`${answer}.part`, JSON.stringify(a)); fs.renameSync(`${answer}.part`, answer); };
+  const read = () => {
+    const a = JSON.parse(fs.readFileSync(answer, 'utf8'));
+    if (a.error) throw new Error(a.error);
+    return a;
+  };
+  let mine = true;
+  try { fs.mkdirSync(dir); } catch (e) { if (e.code !== 'EEXIST') throw e; mine = false; }
+  if (mine) {
+    fs.writeFileSync(maker, String(process.pid));
+    try {
+      const r = make();
+      if (r.path) {
+        const shared = path.join(dir, path.basename(r.path));
+        fs.copyFileSync(r.path, shared);
+        fs.chmodSync(shared, 0o755);
+        publish({ path: shared });
+      } else publish(r);
+    } catch (e) { publish({ error: e.message }); }
+    return read();
+  }
+  for (const until = Date.now() + limitMs; !fs.existsSync(answer); nap(200)) {
+    const pid = fs.existsSync(maker) ? Number(fs.readFileSync(maker, 'utf8')) : 0;
+    if (pid && !alive(pid) && !fs.existsSync(answer)) throw new Error(`the process building this run's shared binary in ${dir} (pid ${pid}) died before it finished`);
+    if (Date.now() >= until) throw new Error(`the shared binary in ${dir} was not built within ${limitMs} ms`);
+  }
+  return read();
+}
 const quaudeOnce = once(() => build());
-// Why no naude can run here, or null. naude embeds nodejs.org's Node, whose Linux builds ask for glibc's loader, so on
-// a musl Linux it does not run: not a target (test/fidelity/matrix/applicability.cjs derives the same from the binary).
+// Why no naude can run here, or null: the matrix's own answer (test/fidelity/matrix/applicability.cjs naudeOn: the pin
+// carries no Node for this OS, or that Node asks for another libc or a newer macOS). It reads the pinned Node's own
+// binary, so where that is not on the box yet it is undecided, and only musl is settled here without it: naude embeds
+// nodejs.org's Node, whose Linux builds ask for glibc's loader.
 function naudeNotHere() {
-  return process.platform === 'linux' && isMuslRuntime() ? 'naude does not run on musl: the Node it embeds is a glibc build' : null;
+  if (process.platform === 'linux' && isMuslRuntime()) return 'naude does not run on musl: the Node it embeds is a glibc build';
+  const { naudeOn, pinnedEngine } = require('./fidelity/matrix/applicability.cjs');
+  const here = require('./fidelity/matrix/report-cell.cjs').hostPlatform();
+  return naudeOn(here, pinnedEngine(process.env)).runs === false ? `naude does not run on ${here}` : null;
 }
 function builtNaude() {
   if (process.env.CLODE_NAUDE) {
@@ -186,6 +230,21 @@ function builtNaude() {
   }
   if (naudeNotHere()) return { skip: naudeNotHere() };
   return naudeOnce();
+}
+
+// naudeBeside(native) -> { path } | { skip }: the naude a fidelity test judges against `native`, the native it judges
+// quaude against. Only where naude is a target AND that native runs (null: it does not), or nothing here is judged and
+// nothing is built: with no reference there is no cell, and that keeps it off a box neither runs on (Mavericks). A naude
+// of another version is the build's failure, never a skip: it is built from this very provider.
+function naudeBeside(native, nativeSkip = 'no native runs here to judge naude against') {
+  if (naudeNotHere()) return { skip: naudeNotHere() };
+  if (!native) return { skip: nativeSkip };
+  const b = builtNaude();
+  if (b.skip) return b;
+  const { nativeVersion } = require('../scripts/lib/native-oracle.cjs');
+  const want = nativeVersion(native), have = nativeVersion(b.path);
+  if (!have || have !== want) throw new Error(`the naude ${b.path} says ${JSON.stringify(have)}, and native ${native} ${JSON.stringify(want)}`);
+  return b;
 }
 
 function builtQuaude() {
@@ -198,4 +257,4 @@ function builtQuaude() {
   return quaudeOnce();
 }
 
-module.exports = { builtQuaude, builtNaude, naudeNotHere, buildQuaude: build, buildProduct, STABLE_CACHE, exeName };
+module.exports = { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, buildQuaude: build, buildProduct, STABLE_CACHE, exeName };

@@ -32,7 +32,7 @@ const path = require('node:path');
 const https = require('node:https');
 const { selfSignedCert } = require('../self-signed-cert.cjs');
 const { driveTool, noteToolCells } = require('../tool-driver.cjs');
-const { builtQuaude } = require('../built-binary.cjs');
+const { builtQuaude, naudeBeside } = require('../built-binary.cjs');
 const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 
@@ -130,4 +130,14 @@ test('native fetches the same page and answers as recorded', { skip: SKIP }, asy
   controls();
   const got = findings('native', await turn('native', { native, quaudeSkip: 'quaude is judged by the test above' }));
   assert.deepStrictEqual(got, [], `native moved:\n${got.join('\n')}`);
+});
+
+// NAUDE, the same turn, against that native answer: a subject of its own, on a turn of its own, whatever quaude did.
+test('WebFetch in a built naude fetches the same page and answers as native does', { skip: SKIP }, async (t) => {
+  const n = naudeBeside(rgOracle(process.env), rgOracleSkip(process.env));
+  if (n.skip) { t.skip(n.skip); return; }
+  controls();
+  const got = findings('naude', await turn('naude', { naude: n.path,
+    nativeSkip: 'native is judged by the test above', quaudeSkip: 'quaude is judged by its own test' }));
+  assert.deepStrictEqual(got, [], got.join('\n'));
 });

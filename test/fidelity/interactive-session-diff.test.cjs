@@ -58,9 +58,11 @@
 const { before, test } = require('node:test');
 const assert = require('node:assert');
 const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
+const { naudeBeside } = require('../built-binary.cjs');
+const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
 const { captureSessions } = require('../frame-oracle.cjs');
 const { judgeSessions, syntheticSession, cloneFrame } = require('../frame-diff.cjs');
-const { defineGuard, guardTests } = require('../guard.cjs');
+const { defineGuard, guardTests, checkGate } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
 const { rendererConditions } = require('../stated-renderer.cjs');
 const { SCRIPT_DEFAULTS } = require('../tui-screen.cjs');
@@ -68,30 +70,44 @@ const { SESSIONS } = require('./sessions.cjs');
 
 const FLOOR = 1000;
 const GUARDED = []; // the sessions sessionGuard() below gave a guard, in order
-const SIDES = [{ who: 'native', native: true }, { who: 'quaude' }];
 
-let SKIP = null, WHAT = '', VERSION = null;
-const CAPS = {};
+// Each subject's state: { skip }, { broken } (its build failed: its tests fail, and only its) or { bin }. CAPS holds per
+// session { ref, sub, refused }: `refused` is quaude's debug log refused by the capture, which fails quaude's gate and
+// leaves native's session to naude. NAUDE_CAPS is naude's resize session, the only one a cell is judged by.
+let Q = {}, N = {}, VERSION = null;
+const CAPS = {}, NAUDE_CAPS = {};
+const stateOf = (ask, bin) => { try { const r = ask(); return r.skip ? { skip: r.skip } : { bin: bin(r) }; } catch (e) { return { broken: e }; } };
 before(async () => {
   const gate = liveFrameGate({ session: true });
-  if (gate.skip) { SKIP = gate.skip; return; }
-  const q = quaudeBesideNative(gate.native);
-  if (q.skip) { SKIP = q.skip; return; }
-  VERSION = (/^(\d+\.\d+\.\d+)/.exec(q.version) || [])[1] || q.version;
-  WHAT = `native ${gate.native} vs quaude ${q.quaude} (${q.version}), settle defaults ${JSON.stringify(SCRIPT_DEFAULTS)}`;
+  if (gate.skip) { Q = N = { skip: gate.skip }; return; }
+  const ref = gate.native;
+  Q = stateOf(() => quaudeBesideNative(ref), (r) => r.quaude);
+  N = stateOf(() => naudeBeside(ref), (r) => r.path);
+  if (!Q.bin && !N.bin) return;
+  const said = nativeVersion(ref);
+  VERSION = (/^(\d+\.\d+\.\d+)/.exec(said) || [])[1] || said;
+  const what = (subject, bin) => `native ${ref} vs ${subject} ${bin} (${said}), settle defaults ${JSON.stringify(SCRIPT_DEFAULTS)}`;
+  Q.what = what('quaude', Q.bin);
+  N.what = what('naude', N.bin);
   // Every session in sessions.cjs, as session-determinism captures them; the test below
   // holds each to its guard. (Not GUARDED: node:test runs this hook before the guards
   // further down have registered.)
   for (const name of Object.keys(SESSIONS)) {
+    if (!Q.bin) break;
     // The whole entry, exactly as session-determinism passes it.
-    CAPS[name] = await captureSessions({ ...SESSIONS[name], ref: gate.native, sub: q.quaude });
+    CAPS[name] = await captureSessions({ ...SESSIONS[name], ref, sub: Q.bin })
+      .catch((e) => { if (!e.captured) throw e; return { ...e.captured, refused: e }; });
   }
+  if (!N.bin) return;
+  const had = CAPS.resize && CAPS.resize.ref;   // native's session, unless no quaude ran beside it
+  const c = await captureSessions({ ...SESSIONS.resize, ref: had ? undefined : ref, sub: N.bin, subject: 'naude' });
+  Object.assign(NAUDE_CAPS, { ref: had || c.ref, sub: c.sub });
 });
 
 // Pure: one session, native against quaude, by the judgement every session gate shares.
-function scanSession({ name, ref, sub, mustShow, what }) {
-  const j = judgeSessions({ session: name, a: ref, b: sub, sides: SIDES, mustShow,
-    differs: 'quaude painted the session differently from native' });
+function scanSession({ name, ref, sub, mustShow, what, subject = 'quaude' }) {
+  const j = judgeSessions({ session: name, a: ref, b: sub, sides: [{ who: 'native', native: true }, { who: subject }], mustShow,
+    differs: `${subject} painted the session differently from native` });
   return { ...j, note: what };
 }
 
@@ -113,9 +129,11 @@ function sessionGuard(name) {
     name: `session-${name}`,
     floor: FLOOR,
     read() {
-      if (SKIP) return { skip: SKIP };
+      if (Q.skip) return { skip: Q.skip };
+      if (Q.broken) throw Q.broken;
+      if (CAPS[name].refused) throw CAPS[name].refused;
       return { name, ref: CAPS[name].ref, sub: CAPS[name].sub, mustShow: SESSIONS[name].mustShow,
-        what: `${WHAT}, session ${name}` };
+        what: `${Q.what}, session ${name}` };
     },
     scan: scanSession,
     control: staleCellControl,
@@ -127,11 +145,23 @@ function sessionGuard(name) {
 // (it exited, never settled: a hang native did not have) is a diverge. No row names the other three sessions.
 const lastFrame = (s) => (s && s.frames.length ? s.frames[s.frames.length - 1].frame : null);
 const NATIVE_FINDING = /: native (?:exited|painted a BLANK|never painted)|: native at step .* painted the \w+ screen|never settled on native|a capture produced no session|hyperlinks were NOT observable/;
+const D6 = (subject, caps) => ({ subject, rows: ['recipe:D6'], reference: 'upstream', referenceVersion: () => VERSION, referenceFinding: NATIVE_FINDING,
+  conditions: () => { const { ref, sub } = caps.resize || caps; return rendererConditions(lastFrame(ref), lastFrame(sub), subject); } });
 guardTests(defineGuard(sessionGuard('type-edit')));
-guardTests(defineGuard(sessionGuard('resize')), undefined, { onGate: guardCells({ rows: ['recipe:D6'], reference: 'upstream',
-  referenceVersion: () => VERSION, referenceFinding: NATIVE_FINDING, conditions: () => rendererConditions(lastFrame(CAPS.resize.ref), lastFrame(CAPS.resize.sub)) }) });
+guardTests(defineGuard(sessionGuard('resize')), undefined, { onGate: guardCells(D6('quaude', CAPS)) });
 guardTests(defineGuard(sessionGuard('scroll')));
 guardTests(defineGuard(sessionGuard('slash-menu')));
+
+// NAUDE, the resize session, by the same scan over the same native session: a plain test, as the guard above and its
+// control are what prove the scan bites.
+test('naude repaints the resize session as native does, frame by frame', (t) => {
+  if (N.skip) { t.skip(N.skip); return; }
+  if (N.broken) throw N.broken;
+  const r = checkGate({ name: 'naude-session-resize', floor: FLOOR, scan: scanSession,
+    read: () => ({ name: 'resize', ...NAUDE_CAPS, mustShow: SESSIONS.resize.mustShow, subject: 'naude', what: `${N.what}, session resize` }) });
+  guardCells(D6('naude', NAUDE_CAPS))(r);
+  assert.strictEqual(r.verdict, 'OK', r.message);
+});
 
 // A session added to sessions.cjs is captured above, and without its guard here it would be
 // judged by nothing.

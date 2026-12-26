@@ -81,9 +81,11 @@
 const { before, test } = require('node:test');
 const assert = require('node:assert');
 const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
+const { naudeBeside } = require('../built-binary.cjs');
+const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
 const { captureFrames } = require('../frame-oracle.cjs');
 const { corrupt, cloneFrame, settleScene, scanScene, SCENE_REFERENCE_FINDING } = require('../frame-diff.cjs');
-const { defineGuard, guardTests } = require('../guard.cjs');
+const { defineGuard, guardTests, checkGate } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
 const { rendererConditions } = require('../stated-renderer.cjs');
 
@@ -128,31 +130,54 @@ const WRAP_REPLY = [
 const WRAP_SHOWN = 'and more italic done';
 const WRAP_SCENE = { mockText: WRAP_REPLY, settings: { showTurnDuration: false }, script: turn(WRAP_SHOWN) };
 
-let SKIP = null, FRAMES = null, TYPED_FRAMES = null, LINK_FRAMES = null, WRAP_FRAMES = null;
-let WHAT = '', TYPED_WHAT = '', LINK_WHAT = '', WRAP_WHAT = '', VERSION = null;
+// EACH SUBJECT'S STATE: { skip }, { broken } (its build failed: its tests fail, and only its) or { bin }. SCENES holds per
+// scene { what, quaude, refused, naude }: each subject's settled scene (settleScene) against the ONE native frame, and
+// `refused`, quaude's debug log refused by the capture, which fails quaude's gate and leaves native's frame to naude.
+let Q = {}, N = {}, VERSION = null;
+const SCENES = {};
+const stateOf = (ask, bin) => { try { const r = ask(); return r.skip ? { skip: r.skip } : { bin: bin(r) }; } catch (e) { return { broken: e }; } };
 before(async () => {
   const gate = liveFrameGate();
-  if (gate.skip) { SKIP = gate.skip; return; }
+  if (gate.skip) { Q = N = { skip: gate.skip }; return; }
   const ref = gate.native;
-  // The quaude, only when it is the native's version (test/live-frame-gate.cjs).
-  const q = quaudeBesideNative(ref);
-  if (q.skip) { SKIP = q.skip; return; }
-  const sub = q.quaude;
-  VERSION = (/^(\d+\.\d+\.\d+)/.exec(q.version) || [])[1] || q.version;
-  WHAT = `native ${ref} (${q.version}) vs quaude ${sub}, ${COLS}x${ROWS}, each frame settled`;
+  // The quaude, only when it is the native's version (test/live-frame-gate.cjs), and the naude beside it.
+  Q = stateOf(() => quaudeBesideNative(ref), (r) => r.quaude);
+  N = stateOf(() => naudeBeside(ref), (r) => r.path);
+  if (!Q.bin && !N.bin) return;
+  const said = nativeVersion(ref);
+  VERSION = (/^(\d+\.\d+\.\d+)/.exec(said) || [])[1] || said;
   // A capture that produced no frame, or a frame taken at its step's cap rather than settled, is a failure, and it must
   // SAY so rather than skip quietly: the whole point is that this runs. The REFERENCE's throws here (the gates judge
-  // nothing); QUAUDE's is kept for each scene's scan to report as quaude's finding (frame-diff.cjs settleScene), so the
-  // F6 cell reads red, not unmeasured, and the later scenes still run.
-  const shoot = async (what, scene) => settleScene(await captureFrames({ ref, sub, rows: ROWS, cols: COLS, ...scene }), what);
-  FRAMES = await shoot(WHAT, {});
-  TYPED_WHAT = `${WHAT}, prompt typed once boot settled`;
-  TYPED_FRAMES = await shoot(TYPED_WHAT, TYPED_SCENE);
-  LINK_WHAT = `${WHAT}, a turn answered with two links, FORCE_HYPERLINK=1`;
-  LINK_FRAMES = await shoot(LINK_WHAT, LINK_SCENE);
-  WRAP_WHAT = `${WHAT}, a turn answered with a table the wrap helper breaks`;
-  WRAP_FRAMES = await shoot(WRAP_WHAT, WRAP_SCENE);
+  // nothing); A SUBJECT's is kept for each scene's scan to report as that subject's finding (frame-diff.cjs
+  // settleScene), so the F6 cell reads red, not unmeasured, and the later scenes still run.
+  const whatOf = (subject, how) => `native ${ref} (${said}) vs ${subject} ${subject === 'naude' ? N.bin : Q.bin}, ${COLS}x${ROWS}, ${how}`;
+  const shoot = async (name, how, scene, { cell = false } = {}) => {
+    const s = SCENES[name] = {};
+    const o = { rows: ROWS, cols: COLS, ...scene };
+    if (Q.bin) {
+      s.what = whatOf('quaude', how);
+      const f = await captureFrames({ ref, sub: Q.bin, ...o }).catch((e) => { if (!e.captured) throw e; s.refused = e; return e.captured; });
+      s.quaude = settleScene(f, s.what);
+    }
+    // naude: only the scenes a cell is judged by; alone, unless no quaude ran beside native
+    if (!cell || !N.bin) return;
+    s.naudeWhat = whatOf('naude', how);
+    const f = await captureFrames({ ref: s.quaude ? undefined : ref, sub: N.bin, subject: 'naude', ...o });
+    s.naude = settleScene(s.quaude ? { ref: s.quaude.ref, sub: f.sub, settled: { ref: true, sub: f.settled.sub } } : f, s.naudeWhat, 'naude');
+  };
+  await shoot('initial', 'each frame settled', {}, { cell: true });
+  await shoot('typed', 'each frame settled, prompt typed once boot settled', TYPED_SCENE, { cell: true });
+  await shoot('link', 'each frame settled, a turn answered with two links, FORCE_HYPERLINK=1', LINK_SCENE);
+  await shoot('wrap', 'each frame settled, a turn answered with a table the wrap helper breaks', WRAP_SCENE);
 });
+// What quaude's gate over a scene reads: its skip, its two frames, or the failure that left it none, thrown.
+function quaudeScene(name, extra = {}) {
+  if (Q.skip) return { skip: Q.skip };
+  if (Q.broken) throw Q.broken;
+  const s = SCENES[name];
+  if (s.refused) throw s.refused;
+  return { ref: s.quaude.ref, sub: s.quaude.sub, subjectFailed: s.quaude.subjectFailed, what: s.what, ...extra };
+}
 
 // Every guard judges the same way (frame-diff.cjs scanScene): exact equality, cell for cell, and no claim about
 // hyperlinks from a capture that could not see them. `mustShow` (the typed and link scenes) is text the REFERENCE must
@@ -163,8 +188,8 @@ before(async () => {
 // welcome box, the prompt, wide and combining glyphs) are RECIPE F6, against the pinned native whose version the quaude
 // reports. A finding about the reference (it never painted what the scene is for; links unobservable) judges nothing.
 // The link and wrap scenes report no cell: no row names them.
-const F6 = (frames) => ({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: () => VERSION,
-  referenceFinding: SCENE_REFERENCE_FINDING, conditions: () => rendererConditions(frames().ref, frames().sub) });
+const F6 = (name, subject) => ({ subject, rows: ['recipe:F6'], reference: 'upstream', referenceVersion: () => VERSION,
+  referenceFinding: SCENE_REFERENCE_FINDING, conditions: () => rendererConditions(SCENES[name][subject].ref, SCENES[name][subject].sub, subject) });
 const scanFrames = scanScene;
 
 // A synthetic control that is a real-shaped frame: FLOOR+50 painted cells, so
@@ -188,8 +213,7 @@ guardTests(defineGuard({
   name: 'tui-initial-frame-cells',
   floor: FLOOR,
   read() {
-    if (SKIP) return { skip: SKIP };
-    return { ref: FRAMES.ref, sub: FRAMES.sub, quaudeFailed: FRAMES.quaudeFailed, what: WHAT };
+    return quaudeScene('initial');
   },
   scan: scanFrames,
   // The real regression, spelled as a frame: one glyph in the middle of painted
@@ -199,7 +223,7 @@ guardTests(defineGuard({
     const ref = controlFrame();
     return { ref, sub: corrupt(cloneFrame(ref), 'glyph', { y: 1, x: 10 }), what: 'synthetic control' };
   },
-}), undefined, { onGate: guardCells(F6(() => FRAMES)) });
+}), undefined, { onGate: guardCells(F6('initial', 'quaude')) });
 
 // The typed scene: the prompt row carries wide CJK, emoji sequences, a flag and a
 // combining mark (see the header). Same shape as the gate above; the reference must also
@@ -209,8 +233,7 @@ guardTests(defineGuard({
   name: 'tui-prompt-wide-glyphs',
   floor: FLOOR,
   read() {
-    if (SKIP) return { skip: SKIP };
-    return { ref: TYPED_FRAMES.ref, sub: TYPED_FRAMES.sub, quaudeFailed: TYPED_FRAMES.quaudeFailed, what: TYPED_WHAT, mustShow: TYPED_SHOWN };
+    return quaudeScene('typed', { mustShow: TYPED_SHOWN });
   },
   scan: scanFrames,
   control() {
@@ -224,7 +247,7 @@ guardTests(defineGuard({
     sub.cells[2][1] = { ...sub.cells[2][2], w: 1 };
     return { ref, sub, what: 'synthetic control', mustShow: String.fromCodePoint(0x4e2d) };
   },
-}), undefined, { onGate: guardCells(F6(() => TYPED_FRAMES)) });
+}), undefined, { onGate: guardCells(F6('typed', 'quaude')) });
 
 // The link scene: a turn answered with a markdown link and a bare URL (see the header). The
 // reference must show the reply and paint both links. The control is the phase-4 regression
@@ -233,8 +256,7 @@ guardTests(defineGuard({
   name: 'tui-reply-hyperlinks',
   floor: FLOOR,
   read() {
-    if (SKIP) return { skip: SKIP };
-    return { ref: LINK_FRAMES.ref, sub: LINK_FRAMES.sub, quaudeFailed: LINK_FRAMES.quaudeFailed, what: LINK_WHAT, mustShow: LINK_SHOWN, mustLink: LINKS };
+    return quaudeScene('link', { mustShow: LINK_SHOWN, mustLink: LINKS });
   },
   scan: scanFrames,
   control() {
@@ -253,8 +275,7 @@ guardTests(defineGuard({
   name: 'tui-reply-wraps',
   floor: FLOOR,
   read() {
-    if (SKIP) return { skip: SKIP };
-    return { ref: WRAP_FRAMES.ref, sub: WRAP_FRAMES.sub, quaudeFailed: WRAP_FRAMES.quaudeFailed, what: WRAP_WHAT, mustShow: WRAP_SHOWN };
+    return quaudeScene('wrap', { mustShow: WRAP_SHOWN });
   },
   scan: scanFrames,
   control() {
@@ -263,6 +284,20 @@ guardTests(defineGuard({
     return { ref, sub, what: 'synthetic control', mustShow: null };
   },
 }));
+
+// NAUDE, the two scenes that are RECIPE F6, by the same scan over the same native frame. Plain tests, not guards of their
+// own: the gates above, with their controls, are what prove the scan bites, and a naude that is no target here is no gate.
+for (const [scene, title, extra] of [['initial', 'the welcome screen', {}], ['typed', 'wide glyphs, emoji and combining marks typed into the prompt', { mustShow: TYPED_SHOWN }]]) {
+  test(`naude paints ${title} as native does, cell for cell`, (t) => {
+    if (N.skip) { t.skip(N.skip); return; }
+    if (N.broken) throw N.broken;
+    const s = SCENES[scene];
+    const r = checkGate({ name: `naude-${scene}-frame`, floor: FLOOR, scan: scanFrames,
+      read: () => ({ ref: s.naude.ref, sub: s.naude.sub, subjectFailed: s.naude.subjectFailed, subject: 'naude', what: s.naudeWhat, ...extra }) });
+    guardCells(F6(scene, 'naude'))(r);
+    assert.strictEqual(r.verdict, 'OK', r.message);
+  });
+}
 
 // The scene's own precondition, without a capture: a reference that paints none of the links
 // the scene exists for (upstream stopped honouring FORCE_HYPERLINK, say) is a finding, never

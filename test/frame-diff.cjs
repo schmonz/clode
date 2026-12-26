@@ -348,19 +348,19 @@ function judgeSessions({ session, a, b, sides, mustShow, differs }) {
 // ONE SCENE, ONE SETTLED FRAME PER SIDE (test/fidelity/interactive-frame-diff.test.cjs). frame-oracle's captureFrames
 // answers { ref, sub, settled: { ref, sub } }. settleScene splits a failed capture by SIDE (fidelity matrix, Task 7b
 // review): the REFERENCE producing no frame, or none settled, is a harness failure and THROWS, so the gate judges
-// nothing; QUAUDE producing none, or none settled, where the reference did, is quaude's failure: kept as `quaudeFailed`
+// nothing; QUAUDE producing none, or none settled, where the reference did, is quaude's failure: kept as `subjectFailed`
 // for scanScene to report as a finding (VIOLATION; the matrix's cell red: a quaude-only hang is red, controller ruling
 // 2026-12-25), never thrown from a before() that would leave every scene, and its cell, unjudged.
-function settleScene(f, what) {
+function settleScene(f, what, subject = 'quaude') {
   if (!f.ref) throw new Error(`frame capture failed (${what}): the reference produced no frame; see stderr`);
   if (!f.settled.ref) throw new Error(`a frame never settled (${what}): the reference's was taken at its step's cap`);
-  let quaudeFailed = null;
-  if (!f.sub) quaudeFailed = `quaude's capture produced no frame (${what}) where the reference's settled; see stderr`;
+  let subjectFailed = null;
+  if (!f.sub) subjectFailed = `${subject}'s capture produced no frame (${what}) where the reference's settled; see stderr`;
   else if (!f.settled.sub) {
-    quaudeFailed = `quaude's frame never settled (${what}) where the reference's did: it was taken at its step's cap -- `
-      + 'quaude kept painting past the cap: find why, never widen the cap';
+    subjectFailed = `${subject}'s frame never settled (${what}) where the reference's did: it was taken at its step's cap -- `
+      + `${subject} kept painting past the cap: find why, never widen the cap`;
   }
-  return { ...f, quaudeFailed };
+  return { ...f, subjectFailed };
 }
 
 // A finding scanScene makes about the REFERENCE (it never painted what the scene is for; another renderer; links unobservable): such a
@@ -370,11 +370,11 @@ const SCENE_REFERENCE_FINDING = /^the reference |^hyperlinks were NOT observable
 // A scene's judgment: exact equality, cell for cell, and no claim about hyperlinks from a capture that could not see
 // them. `mustShow` is text the REFERENCE must paint on some row, `mustLink` targets it must paint at least one cell
 // linked to, or the scene compared two frames that never had what it exists for -- a finding, never a pass.
-// `quaudeFailed` (settleScene) is quaude's capture failure: the one finding, as there is no quaude frame to compare.
-function scanScene({ ref, sub, what, mustShow, mustLink, quaudeFailed }) {
-  if (quaudeFailed) return { examined: nonBlank(ref), findings: [quaudeFailed], note: what };
+// `subjectFailed` (settleScene) is quaude's capture failure: the one finding, as there is no quaude frame to compare.
+function scanScene({ ref, sub, what, mustShow, mustLink, subjectFailed, subject = 'quaude' }) {
+  if (subjectFailed) return { examined: nonBlank(ref), findings: [subjectFailed], note: what };
   const d = diff(ref, sub, { maxDetail: 30 });
-  const findings = [rendererFinding(ref, 'the reference'), rendererFinding(sub, 'quaude')].filter(Boolean);
+  const findings = [rendererFinding(ref, 'the reference'), rendererFinding(sub, subject)].filter(Boolean);
   if (mustShow && !frameShows(ref, mustShow)) {
     findings.push(`the reference never painted the typed text ${JSON.stringify(mustShow)}, so this scene judged nothing wide`);
   }

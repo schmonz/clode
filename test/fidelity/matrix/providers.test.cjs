@@ -22,6 +22,9 @@ const { makeToolCellLedger, turnModes, canonNames } = require('../../tool-driver
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 const { readResults, hostPlatform } = require('./report-cell.cjs');
 
+const { judgeCells, guardCells, hung, unnameable, HUNG, UNNAMEABLE } = require('./differential.cjs');
+const { builtNaude, naudeNotHere } = require('../../built-binary.cjs');
+
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-providers-'));
 
@@ -115,6 +118,60 @@ test('a turn the harness timeout cut: native\'s reports nothing; quaude\'s, wher
   assert.doesNotMatch(hang.records[0].detail, /the turn: /, 'the detail names the hang, not a turn finding');
 });
 
+// NAUDE BESIDE QUAUDE (Task 8d): two subjects, one native turn, two cells, and neither's fate in the other's.
+const halves = (l) => l.records.map((r) => [r.row, r.subject, r.verdict]).sort();
+test('naude and quaude are each judged against the ONE native half, whatever order the three were noted in', () => {
+  for (const order of [['quaude', 'native', 'naude'], ['naude', 'quaude', 'native'], ['native', 'naude', 'quaude']]) {
+    const l = ledger();
+    for (const label of order) l.note(label, side(`/bin/${label}`, READ, 'one'), [[READ, true]]);
+    assert.deepEqual(halves(l), [['tool:Read:print', 'naude', 'match'], ['tool:Read:print', 'quaude', 'match']], order.join(', '));
+    for (const r of l.records) assert.deepEqual([r.reference, r.referenceOutput], ['upstream', { text: 'one', isError: false }]);
+  }
+});
+
+test('one subject that diverges, hangs or never ran leaves the other\'s cell as it was', () => {
+  for (const [bad, good] of [['naude', 'quaude'], ['quaude', 'naude']]) {
+    const diverges = ledger();
+    diverges.note(good, side('/bin/g', READ, 'one'), [[READ, true]]);
+    diverges.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
+    diverges.note(bad, side('/bin/b', READ, 'two'), [[READ, false]]);
+    assert.deepEqual(halves(diverges), [['tool:Read:print', 'naude', bad === 'naude' ? 'diverge' : 'match'],
+      ['tool:Read:print', 'quaude', bad === 'quaude' ? 'diverge' : 'match']]);
+    assert.match(diverges.records.find((r) => r.subject === bad).detail, new RegExp(`^.*${bad} answered \\{"text":"two".*native \\{"text":"one"`));
+    const hangs = ledger();
+    hangs.note(bad, { ...side('/bin/b', READ, ''), timedOut: true }, [[READ, false]], [`${bad}: the turn exited 1`]);
+    hangs.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
+    hangs.note(good, side('/bin/g', READ, 'one'), [[READ, true]]);
+    assert.equal(hangs.records.find((r) => r.subject === good).verdict, 'match');
+    assert.match(hangs.records.find((r) => r.subject === bad).detail, new RegExp(`${bad} hung: its turn did not finish within the harness's budget`));
+    const alone = ledger();   // the other was skipped, its build failed, or it is no target here
+    alone.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
+    alone.note(good, side('/bin/g', READ, 'one'), [[READ, true]]);
+    assert.deepEqual(halves(alone), [['tool:Read:print', good, 'match']]);
+  }
+  const none = ledger();
+  for (const label of ['quaude', 'naude']) none.note(label, side(`/bin/${label}`, READ, 'one'), [[READ, true]]);
+  assert.deepEqual(none.records, [], 'no native half: neither has a reference');
+});
+
+test('judgeCells and guardCells name naude as the subject, in its hang and its withheld words too', () => {
+  const m = diff({ subject: 'naude', rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
+  judgeCells(m.spec, {});
+  assert.deepEqual(m.records.map((r) => [r.subject, r.verdict]), [['naude', 'match']]);
+  const h = diff({ subject: 'naude', rows: ['recipe:D6'], reference: 'upstream', referenceVersion: PIN, subjectTimedOut: true });
+  assert.throws(() => judgeCells(h.spec, { subject: failWith('late') }), /late/);
+  assert.deepEqual(h.records.map((r) => [r.subject, r.verdict, r.detail]), [['naude', 'diverge', hung('naude')]]);
+  const w = diff({ subject: 'naude', rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
+  assert.throws(() => judgeCells(w.spec, { subject: failWith('naude ran the host rg') }));
+  assert.equal(w.records[0].detail, unnameable('naude'));
+  const { compileNamed } = require('./gate.cjs');
+  for (const [k, e] of compileNamed(require('./named.json')).named) for (const d of [hung('naude'), unnameable('naude')]) assert.ok(!e.matches.test(d), `${k} reads ${JSON.stringify(d)}`);
+  const g = [];
+  guardCells({ subject: 'naude', rows: ['recipe:D6'], reference: 'upstream', referenceVersion: () => PIN, report: (x) => g.push(x),
+    enabled: () => true, pin: () => PIN, callerFile: () => 'test/fidelity/y.test.cjs' })({ verdict: 'VIOLATION', examined: 9, findings: ['naude\'s frame never settled (x)'] });
+  assert.deepEqual(g.map((r) => [r.subject, r.verdict]), [['naude', 'diverge']]);
+});
+
 test('NOTHING is reported without a native half, when native moved, or for a mode the controls never declared', () => {
   const l = ledger();
   l.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
@@ -141,11 +198,12 @@ test('NOTHING is reported without a native half, when native moved, or for a mod
   declared.add('print');
   late.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
   assert.equal(late.records.length, 0, 'quaude noted before its control declared print');
-  assert.equal(late.pending.size, 1, 'native\'s half stays pending');
+  assert.equal(late.pending.size, 0, 'no quaude half waits');
+  assert.equal(late.natives.size, 1, 'native\'s half is kept, for a subject that is noted later');
   const off = ledger({ enabled: () => false });
   off.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
   off.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
-  assert.equal(off.records.length + off.pending.size, 0, 'CLODE_MATRIX_OUT unset: nothing kept, nothing reported');
+  assert.equal(off.records.length + off.pending.size + off.natives.size, 0, 'CLODE_MATRIX_OUT unset: nothing kept, nothing reported');
 });
 
 test('a native that is not the pinned provider, or a row the carve does not have, THROWS', () => {
@@ -157,7 +215,7 @@ test('a native that is not the pinned provider, or a row the carve does not have
   assert.throws(() => noRow.note('native', side('/bin/n', READ, 'one', { allowedTools: null }), [[READ, true]]),
     /tool:Read:unlisted .* is not one of the carve's tool rows/);
   assert.throws(() => ledger().note('quaude', { raw: {} }, [[READ, true]]), /give the SIDE driveTool returned/);
-  assert.throws(() => ledger().note('naude', side('/bin/q', READ, 'one'), [[READ, true]]), /quaude's or native's/);
+  assert.throws(() => ledger().note('claude', side('/bin/q', READ, 'one'), [[READ, true]]), /quaude's, naude's or native's/);
 });
 
 test('the default reporter writes the record through reportCell, bound to the driver file', () => {
@@ -198,27 +256,32 @@ function runDriver(file, env) {
 }
 const QUAUDE_TEST = /^ok \d+ - WebFetch in a built quaude[^\n]*/m;
 
-test('a tool driver run with CLODE_MATRIX_OUT reports its cell; with quaude skipped it writes nothing, though native ran', async (t) => {
+test('a tool driver run with CLODE_MATRIX_OUT reports a cell per subject; with quaude skipped it writes none of quaude\'s, though native and naude ran', async (t) => {
   const why = liveSkip();
   if (why) { t.skip(why); return; }
   const file = path.join('test', 'fidelity', 'webfetch.test.cjs');
+  // the children judge the naude built here; where naude is no target, or none can be built, they report nothing of it
+  const n = naudeNotHere() ? {} : builtNaude();
+  const naudeEnv = n.path ? { CLODE_NAUDE: n.path } : {};
+  const naudeCells = n.path ? [['tool:WebFetch:print', 'naude', hostPlatform(), 'match', 'upstream']] : [];
   const ran = tmp();
-  const r = runDriver(file, { CLODE_MATRIX_OUT: ran });
+  const r = runDriver(file, { CLODE_MATRIX_OUT: ran, ...naudeEnv });
   assert.equal(r.status, 0, r.out.slice(-3000));
   const q = QUAUDE_TEST.exec(r.out);
   assert.ok(q, `the child ran no quaude test:\n${r.out.slice(-3000)}`);
   if (/# SKIP/.test(q[0])) { t.skip(`the child's quaude test skipped: ${q[0]}`); return; }
   const recs = readResults(ran);
   assert.deepEqual(recs.map((x) => [x.row, x.subject, x.platform, x.verdict, x.reference]),
-    [['tool:WebFetch:print', 'quaude', hostPlatform(), 'match', 'upstream']], JSON.stringify(recs, null, 1));
+    [['tool:WebFetch:print', 'quaude', hostPlatform(), 'match', 'upstream'], ...naudeCells], JSON.stringify(recs, null, 1));
   assert.deepEqual(recs[0].driverFiles, ['test/fidelity/webfetch.test.cjs']);
 
   const skipped = tmp();
-  const s = runDriver(file, { CLODE_MATRIX_OUT: skipped, CLODE_QUAUDE: path.join(skipped, 'no-such-quaude') });
+  const s = runDriver(file, { CLODE_MATRIX_OUT: skipped, ...naudeEnv, CLODE_QUAUDE: path.join(skipped, 'no-such-quaude') });
   assert.equal(s.status, 0, s.out.slice(-3000));
   assert.match(s.out, /# SKIP .*no-such-quaude/, 'the quaude test skipped');
   assert.match(s.out, /^ok \d+ - native fetches the same page/m, 'the native twin ran');
-  assert.deepEqual(readResults(skipped), [], 'a skipped quaude half reports nothing');
+  assert.deepEqual(readResults(skipped).map((x) => [x.row, x.subject, x.platform, x.verdict, x.reference]), naudeCells,
+    'a skipped quaude half reports nothing, and takes nothing from naude\'s');
   for (const d of [ran, skipped]) fs.rmSync(d, { recursive: true, force: true });
 });
 
@@ -228,7 +291,6 @@ test('a tool driver run with CLODE_MATRIX_OUT reports its cell; with quaude skip
 // and guardCells (a guard's gate). Proven on synthetic inputs with the reporter injected, then live on
 // slash-command-diff (naude the reference).
 // ==========================================================================
-const { judgeCells, guardCells, HUNG, UNNAMEABLE } = require('./differential.cjs');
 function diff(o = {}) {
   const records = [];
   const spec = { rows: ['slash:/status', 'recipe:H2'], reference: 'naude', referenceOutput: 'ref', report: (r) => records.push(r),

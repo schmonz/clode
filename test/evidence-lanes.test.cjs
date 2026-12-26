@@ -2,7 +2,7 @@
 // The netbsd-arm64 local VM run's lanes (scripts/netbsd-arm64-evidence.mjs LANES, the layout the emulated CI job used)
 // pick tests by name pattern, so a pattern that matches nothing is a DARK gate (a driver that never runs: its cells go
 // red in the driven-local evidence as "not run") and one that matches twice is a wasted turn. This lists the real test
-// names of the files the runs name (a plain run with no quaude: every test is reported, skipped or not), applies node's
+// names of the files the runs name (a plain run with no quaude and no naude: every test is reported, skipped or not), applies node's
 // pattern semantics, and requires EVERY test to be selected by exactly one run, and every run to select something.
 // test/file-watchdog.cjs limits each FILE per process, so one run = one file process.
 const test = require('node:test');
@@ -26,7 +26,7 @@ function laneRuns() {
 // it runs once, before the tests, and read() takes its answer.
 const LIST_BOUND = { cpuBudgetMs: 300 * 1000, stallMs: 120 * 1000, wallMs: 1800 * 1000, pollMs: 5000 };
 async function listTests(files) {
-  const env = { ...process.env, CLODE_QUAUDE: '/nonexistent/quaude-for-listing' };
+  const env = { ...process.env, CLODE_QUAUDE: '/nonexistent/quaude-for-listing', CLODE_NAUDE: '/nonexistent/naude-for-listing' };
   delete env.NODE_TEST_CONTEXT; // a nested runner inside a test process would report to its parent, not to stdout
   const r = await require('./cpu-bound-run.cjs').runCpuBounded(process.execPath,
     ['--test', '--test-concurrency=1', '--test-reporter=./test/cell-reporter.mjs', ...files], { cwd: REPO, env }, LIST_BOUND);

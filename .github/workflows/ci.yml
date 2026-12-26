@@ -1442,12 +1442,31 @@ jobs:
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/pty-node-shim.jsonl" \
             test/node-shim-tty-execve.test.cjs
+      # NAUDE, the matrix's second subject (test/built-binary.cjs naudeBeside): the tests below judge a built naude against the
+      # same native observation they judge quaude against, each subject in tests of its own. Built ONCE here and named by
+      # CLODE_NAUDE, which builtNaude() takes instead of building: outside test/run.mjs each file would build its own (~35 s).
+      # From this checkout and the pin, as CI builds one elsewhere (naude-cross.yml), postject from deps/clode and the pinned
+      # Node fetched. A build that fails is red HERE; CLODE_NAUDE is then unset, so the tests build their own and are red too.
+      - name: Build the naude the differentials below judge (CLODE_NAUDE)
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        env:
+          CLODE_TJS: ${{ runner.temp }}/tjs/tjs
+        run: |
+          set -euo pipefail
+          npm ci --prefix deps/clode 2>&1 | tail -3
+          node scripts/build-clode-main.mjs
+          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          mkdir -p "$RUNNER_TEMP/naude"
+          CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" node scripts/stage0.mjs build naude --out "$RUNNER_TEMP/naude/naude"
+          "$RUNNER_TEMP/naude/naude" --version
+          echo "CLODE_NAUDE=$RUNNER_TEMP/naude/naude" >> "$GITHUB_ENV"
       - name: quaude-build + e2e-tui-tjs + e2e-ctrlz-tui + interactive-render/frame/resize-diff
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.harness.outcome == 'success' }}
         # Named explicitly rather than a glob, so a future reader can tell what
         # is covered without running it. Each of these files builds its OWN
         # throwaway quaude internally — no shared state between them, hence no
-        # single combined `clode build` step above for this group.
+        # single combined `clode build` step above for this group. The naude three
+        # of them also judge is the one built above.
         env:
           CLODE_TJS: ${{ runner.temp }}/tjs/tjs
         run: |
@@ -1657,7 +1676,7 @@ jobs:
       #                       ugrep 5.0.0 and the musl engine: 43 tests, 43 pass, 0 skipped. That count is history: the step
       #                       has since grown (tools-local, webfetch), and what holds it now is the by-name skip rule below.
       # postject into deps/clode because the gate builds a naude (test/built-binary.cjs builtNaude), which also
-      # fetches the pinned Node. The gate's named normalizations (compareRg: walk order, --json elapsed times, and
+      # fetches the pinned Node, where the naude step above left none (CLODE_NAUDE). The gate's named normalizations (compareRg: walk order, --json elapsed times, and
       # on THIS x86_64 runner the CPU-read simd(runtime) line of `rg --version`) are the only differences forgiven.
       # Skips are judged BY NAME, not counted (test/ci-gates.cjs FILES; test/ci-skips-by-name.test.cjs): the one this
       # job accepts is rg-differential's macOS row, onlyOn('darwin'). This step counted skips and matched that row's
@@ -1981,13 +2000,30 @@ jobs:
           set -euo pipefail
           npm install --prefix test
           node test/harness-preflight.cjs
+      # NAUDE, the matrix's second subject (test/built-binary.cjs naudeBeside): the tests below judge a built naude against the
+      # same native observation they judge quaude against, each subject in tests of its own. Built ONCE here and named by
+      # CLODE_NAUDE, which builtNaude() takes instead of building: outside test/run.mjs each file would build its own (~35 s).
+      # From this checkout and the pin, as CI builds one elsewhere (naude-cross.yml), postject from deps/clode and the pinned
+      # Node fetched. A build that fails is red HERE; CLODE_NAUDE is then unset, so the tests build their own and are red too.
+      - name: Build the naude the differentials below judge (CLODE_NAUDE)
+        if: ${{ !cancelled() }}
+        env:
+          CLODE_TJS: ${{ runner.temp }}/tjs/tjs
+        run: |
+          set -euo pipefail
+          node scripts/build-clode-main.mjs
+          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          mkdir -p "$RUNNER_TEMP/naude"
+          CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" node scripts/stage0.mjs build naude --out "$RUNNER_TEMP/naude/naude"
+          "$RUNNER_TEMP/naude/naude" --version
+          echo "CLODE_NAUDE=$RUNNER_TEMP/naude/naude" >> "$GITHUB_ENV"
       # THE LOCAL TOOLS ON DARWIN (every-tool Tasks 2-5: all 18 Phase A tools, Read through ListAgents, and Agent):
       # test/fidelity/tools-local.test.cjs against a quaude built from this tree (judged against native's recorded
       # answers) and against native itself, in print, interactive, unlisted and every permission mode; and
       # test/fidelity/agentic-grep-glob.test.cjs (Grep, Glob and the Bash tool's rg, in print and every permission mode),
       # with CLODE_E2E_NATIVE=1 so its native instrument runs too; and test/fidelity/webfetch.test.cjs (WebFetch, print); and test/tjs-tls-trust.test.cjs (the engine's TLS trust, in a built quaude too). The staged provider above is a minimised carve that cannot run, so this step installs UPSTREAM_PIN's
       # darwin-arm64 platform package on its own, as linux-x64-pty's rg step does for linux: a native that RUNS, which
-      # the quaude is also built from. Both tests must pass; no skip is accepted (test/ci-gates.cjs FILES).
+      # the quaude is also built from. Every test, quaude's, native's and naude's, must pass; no skip is accepted (test/ci-gates.cjs FILES).
       - name: Local tools end to end — tools-local and agentic-grep-glob against a built quaude and native
         if: ${{ !cancelled() }}
         env:

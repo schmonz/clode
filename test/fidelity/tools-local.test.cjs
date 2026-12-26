@@ -28,7 +28,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { driveTool, MODE_TURNS, modeTurnFinding, SCALE, noteToolCells } = require('../tool-driver.cjs');
-const { builtQuaude } = require('../built-binary.cjs');
+const { builtQuaude, naudeBeside } = require('../built-binary.cjs');
 const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 const { toolResult, toolResultText, toolFollowUpText, assertFailsOnMissingOutput, answeredLog, assertNotRegistered } = require('../../scripts/lib/tool-result.cjs');
 
@@ -159,6 +159,16 @@ test('native answers this script as NATIVE records', { skip: SKIP }, async (t) =
     t.diagnostic(`measured:\n${JSON.stringify(measured, null, 1)}`);
   }
   assert.deepStrictEqual(got, [], `native moved:\n${got.join('\n')}`);
+});
+
+test('Read, Write and NotebookEdit in a built naude: every tool_result, and the tree left, equal native\'s', { skip: SKIP }, async (t) => {
+  const n = naudeBeside(rgOracle(process.env), rgOracleSkip(process.env));
+  if (n.skip) { t.skip(n.skip); return; }
+  controls();
+  const r = await driveTool({ script: SCRIPT, base: BASE, setup: layTree, inspect: readTree, naude: n.path,
+    nativeSkip: 'native is judged by its own test', quaudeSkip: 'quaude is judged by its own test' });
+  const got = findings('naude', r.naude);
+  assert.deepStrictEqual(got, [], `${got.length} finding(s) against native's answers:\n${got.join('\n')}`);
 });
 
 // ==========================================================================
@@ -334,6 +344,17 @@ test('native answers the task script as TASK_NATIVE records', { skip: SKIP }, as
   assert.deepStrictEqual(got, [], `native moved:\n${got.join('\n')}`);
 });
 
+test('TaskCreate, TaskGet, TaskUpdate, TaskList and TaskStop in a built naude: every tool_result equals native\'s', { skip: SKIP }, async (t) => {
+  const n = naudeBeside(rgOracle(process.env), rgOracleSkip(process.env));
+  if (n.skip) { t.skip(n.skip); return; }
+  taskControls();
+  const r = await driveTool({ script: TASK_SCRIPT, naude: n.path,
+    nativeSkip: 'native is judged by its own test', quaudeSkip: 'quaude is judged by its own test' });
+  const survived = await sleepSurvivors('naude');
+  const got = taskFindings('naude', r.naude, survived ? [survived] : []);
+  assert.deepStrictEqual(got, [], `${got.length} finding(s) against native's answers:\n${got.join('\n')}`);
+});
+
 // ==========================================================================
 // BASH UNDER zsh (USER RULING 2026-11-20: the shell:zsh cells are driven now)
 // ==========================================================================
@@ -381,6 +402,19 @@ test('native answers the zsh Bash turn as ZSH_DONE records', { skip: SKIP }, asy
   noteToolCells('native', r.native, [[Z_ECHO, zEcho(r.native.raw)]], r.native.status === 0 ? [] : [`native exited ${r.native.status}`]);
   assert.strictEqual(r.native.status, 0, r.native.stderr.slice(0, 800));
   assert.ok(zEcho(r.native.raw), `native moved: ${JSON.stringify(toolResult(r.native.raw, Z_ECHO.id))}`);
+});
+
+test('Bash with SHELL=zsh in a built naude: the command runs under zsh, as native\'s does', { skip: SKIP }, async (t) => {
+  const zsh = zshPath();
+  if (!zsh) { t.skip('no zsh on PATH here'); return; }
+  const n = naudeBeside(rgOracle(process.env), rgOracleSkip(process.env));
+  if (n.skip) { t.skip(n.skip); return; }
+  zshControls();
+  const r = await driveTool({ tool: Z_ECHO, naude: n.path, env: { SHELL: zsh },
+    nativeSkip: 'native is judged by its own test', quaudeSkip: 'quaude is judged by its own test' });
+  noteToolCells('naude', r.naude, [[Z_ECHO, zEcho(r.naude.raw)]], r.naude.status === 0 ? [] : [`naude exited ${r.naude.status}`]);
+  assert.strictEqual(r.naude.status, 0, r.naude.stderr.slice(0, 800));
+  assert.ok(zEcho(r.naude.raw), `naude under zsh answered ${JSON.stringify(toolResult(r.naude.raw, Z_ECHO.id))}, native's ${JSON.stringify(ZSH_DONE)}`);
 });
 
 // ==========================================================================
@@ -568,6 +602,16 @@ test('native answers the session script as SESSION_NATIVE records', { skip: SKIP
   assert.deepStrictEqual(got, [], `native moved:\n${got.join('\n')}`);
 });
 
+test('Skill, the worktree tools, the cron tools and ScheduleWakeup in a built naude: every tool_result, and the repository left, equal native\'s', { skip: SKIP }, async (t) => {
+  const n = naudeBeside(rgOracle(process.env), rgOracleSkip(process.env));
+  if (n.skip) { t.skip(n.skip); return; }
+  sessionControls();
+  const r = await driveTool({ script: SESSION_SCRIPT, base: S_BASE, setup: layRepo, inspect: readRepo, naude: n.path,
+    nativeSkip: 'native is judged by its own test', quaudeSkip: 'quaude is judged by its own test' });
+  const got = sessionFindings('naude', r.naude);
+  assert.deepStrictEqual(got, [], `${got.length} finding(s) against native's answers:\n${got.join('\n')}`);
+});
+
 // ==========================================================================
 // ReportFindings, Workflow AND ListAgents (every-tool Task 5)
 // ==========================================================================
@@ -630,6 +674,13 @@ const F_RUN_SHAPE = new RegExp('^' + [
   '',
   'You will be notified when it completes\\. Use /workflows to watch live progress\\.',
 ].join('\\n') + '$');
+// NAUDE CANNOT RUN A WORKFLOW (measured 2026-12-25, 2.1.337, darwin-arm64): its answer to the inline script, pinned as
+// quaude's ListAgents answer is, so that a naude that gains (or changes) it turns this red. Its CELL is judged against
+// native's answer and is a diverge. The bundle hardens the vm context a script runs in and refuses the engine when a
+// sloppy function there still has `arguments` or `caller` (`(f => 'arguments' in f || 'caller' in f)(function () {})`).
+// In V8 those are the function's own properties, which no hardening of the prototype removes, so node:vm never passes.
+const F_RUN_NAUDE = { text: "Workflow script has a syntax error and was not launched:\nSyntaxError: Can't run scripts on this JavaScript engine. "
+  + 'Update Claude Code.\nLoad the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.', isError: true };
 // ListAgents: native names the session (work-<id> [<6 hex>]); quaude, with no messaging server, does not (above).
 const A_NATIVE_SHAPE = new RegExp(`^This session is work-[0-9a-z]+ \\[[0-9a-f]{6}\\] ${EM} the name other sessions use to message it \\(it is not listed below; a message to it would be a message to yourself\\)\\.\\n\\nNo reachable agents ${EM} no other Claude session is running on this machine right now \\(peer messaging itself is available; a session appears here once it is started\\)\\.$`);
 const A_QUAUDE = { text: 'No reachable agents.', isError: false };
@@ -656,11 +707,12 @@ const rBad = (m) => t5Same(toolResult(m, R_BAD.id), T5_NATIVE[R_BAD.id]);
 const fNone = (m) => t5Same(toolResult(m, F_NONE.id), T5_NATIVE[F_NONE.id]);
 const fName = (m) => t5Same(toolResult(m, F_NAME.id), T5_NATIVE[F_NAME.id]);
 const fRun = (m) => { const r = toolResult(m, F_RUN.id); return !!r && !r.isError && F_RUN_SHAPE.test(r.text); };
+const fRunNaude = (m) => t5Same(toolResult(m, F_RUN.id), F_RUN_NAUDE);
 const aListNative = (m) => { const r = toolResult(m, A_LIST.id); return !!r && !r.isError && A_NATIVE_SHAPE.test(r.text); };
 const aListQuaude = (m) => t5Same(toolResult(m, A_LIST.id), A_QUAUDE);
 const aAgent = (m) => { const r = toolResult(m, A_AGENT.id); return !!r && !r.isError && AGENT_HANDED.test(r.text); };
 const t5Verdicts = (m, side) => [[R_NONE, rNone(m)], [R_ONE, rOne(m)], [R_BAD, rBad(m)], [F_NONE, fNone(m)], [F_NAME, fName(m)],
-  [F_RUN, fRun(m)], [A_LIST, side === 'native' ? aListNative(m) : aListQuaude(m)], [A_AGENT, aAgent(m)]];
+  [F_RUN, side === 'naude' ? fRunNaude(m) : fRun(m)], [A_LIST, side === 'quaude' ? aListQuaude(m) : aListNative(m)], [A_AGENT, aAgent(m)]];
 
 function t5Controls() {
   assertFailsOnMissingOutput(rNone, R_NONE);
@@ -669,6 +721,7 @@ function t5Controls() {
   assertFailsOnMissingOutput(fNone, F_NONE);
   assertFailsOnMissingOutput(fName, F_NAME);
   assertFailsOnMissingOutput(fRun, F_RUN);
+  assertFailsOnMissingOutput(fRunNaude, F_RUN);
   assertFailsOnMissingOutput(aListNative, A_LIST);
   assertFailsOnMissingOutput(aListQuaude, A_LIST);
   assertFailsOnMissingOutput(aAgent, A_AGENT);
@@ -679,6 +732,8 @@ function t5Controls() {
   const nativeAnswer = `This session is work-01 [744172] ${EM} the name other sessions use to message it (it is not listed below; a message to it would be a message to yourself).\n\nNo reachable agents ${EM} no other Claude session is running on this machine right now (peer messaging itself is available; a session appears here once it is started).`;
   assert.ok(aListNative(answeredLog(A_LIST, nativeAnswer)) && !aListQuaude(answeredLog(A_LIST, nativeAnswer)));
   assert.ok(aListQuaude(answeredLog(A_LIST, A_QUAUDE.text)) && !aListNative(answeredLog(A_LIST, A_QUAUDE.text)));
+  // nor naude's Workflow refusal a launch
+  assert.ok(fRunNaude(answeredLog(F_RUN, F_RUN_NAUDE.text, [], true)) && !fRun(answeredLog(F_RUN, F_RUN_NAUDE.text, [], true)));
   // the run's CONTROL: launched but never completed, completed with another result, or no record, each fails
   assert.ok(workflowRan(WORKFLOW_LEFT));
   for (const records of [[{ ...WORKFLOW_LEFT.records[0], status: 'running', result: undefined }], [{ ...WORKFLOW_LEFT.records[0], result: { answer: 41 } }], []]) {
@@ -707,7 +762,13 @@ const readWorkflow = (work, base) => {
 const WORKFLOW_LEFT = { scripts: [WF_SCRIPT], journal: ['{"type":"launched"}'],
   records: [{ status: 'completed', result: { answer: 42 }, agentCount: 0, workflowName: 'noop' }] };
 // The run's judgment, and its control: a launch whose script never completed (or returned anything but 42) is a finding.
-const workflowRan = (inspected) => { try { assert.deepStrictEqual(inspected, WORKFLOW_LEFT); return true; } catch { return false; } };
+const workflowLeft = (left, inspected) => { try { assert.deepStrictEqual(inspected, left); return true; } catch { return false; } };
+const workflowRan = (inspected) => workflowLeft(WORKFLOW_LEFT, inspected);
+const NO_WORKFLOW = { scripts: [], journal: [], records: [] };   // unlisted, nothing is launched; naude never launches one
+// THE MATRIX'S VERDICTS OF A TURN THAT LAUNCHES A WORKFLOW: `v` against native's answers, with what the launch left on
+// disk judged as F_RUN's own. It is that call's evidence and no other's, so a run that never happened makes Workflow's
+// cell diverge and leaves the turn's other calls to theirs.
+const withRunLeft = (v, left, inspected) => v.map(([USE, same]) => [USE, USE === F_RUN ? same && workflowLeft(left, inspected) : same]);
 
 function t5Findings(label, side) {
   const out = [], turn = [];
@@ -716,10 +777,10 @@ function t5Findings(label, side) {
   for (const [USE, same] of t5Verdicts(side.raw, label)) {
     if (!same) out.push(`${label}: ${USE.id} ${USE.name} sent ${JSON.stringify(side.sent[USE.id])}\n    got: ${JSON.stringify(toolResult(side.raw, USE.id))}`);
   }
-  if (!workflowRan(side.inspected)) own(`${label}: the workflow left ${JSON.stringify(side.inspected)}, native's ${JSON.stringify(WORKFLOW_LEFT)}`);
-  // the matrix's cells are judged against NATIVE's answer on both sides: quaude's ListAgents pin is the named
-  // divergence, so its cell is a diverge (red until the matrix names it), never a match
-  noteToolCells(label, side, t5Verdicts(side.raw, 'native'), turn);
+  if (!workflowLeft(label === 'naude' ? NO_WORKFLOW : WORKFLOW_LEFT, side.inspected)) out.push(`${label}: the workflow left ${JSON.stringify(side.inspected)}, native's ${JSON.stringify(WORKFLOW_LEFT)}`);
+  // the matrix's cells are judged against NATIVE's answer on every side: quaude's ListAgents pin and naude's
+  // Workflow pin are divergences, so their cells are a diverge (red until the matrix names them), never a match
+  noteToolCells(label, side, withRunLeft(t5Verdicts(side.raw, 'native'), WORKFLOW_LEFT, side.inspected), turn);
   return out;
 }
 
@@ -746,6 +807,16 @@ test('native answers the Task 5 script as T5_NATIVE records', { skip: SKIP }, as
   const uds = String(r.native.debugLog || '').split('\n').filter((l) => /uds-messaging|ListAgents/i.test(l));
   assert.deepStrictEqual(got, [], `native moved:\n${got.join('\n')}\nnative's debug log, uds-messaging/ListAgents lines `
     + `(${uds.length}):\n${uds.slice(0, 20).join('\n') || '(none — native logged nothing about its messaging server)'}`);
+});
+
+test('ReportFindings, Workflow and ListAgents in a built naude: every tool_result equals native\'s (Workflow: the pinned divergence)', { skip: SKIP }, async (t) => {
+  const n = naudeBeside(rgOracle(process.env), rgOracleSkip(process.env));
+  if (n.skip) { t.skip(n.skip); return; }
+  t5Controls();
+  const r = await driveTool({ script: T5_SCRIPT, inspect: readWorkflow, naude: n.path,
+    nativeSkip: 'native is judged by its own test', quaudeSkip: 'quaude is judged by its own test' });
+  const got = t5Findings('naude', r.naude);
+  assert.deepStrictEqual(got, [], `${got.length} finding(s) against native's answers:\n${got.join('\n')}`);
 });
 
 // ==========================================================================
@@ -884,7 +955,7 @@ const LAID = { 'a.txt': TREE['a.txt'], 'b.txt': TREE['b.txt'], 'n.ipynb': TREE['
 const modeLeft = (mode) => {
   const edited = { ...DISK, 'a.txt': TREE['a.txt'].replace('two', 'TWO') };
   const tree = mode === 'permission:plan' || mode === 'unlisted' ? LAID : edited;
-  return { tree, gitState: REPO_NATIVE, workflow: mode === 'unlisted' ? { scripts: [], journal: [], records: [] } : WORKFLOW_LEFT };
+  return { tree, gitState: REPO_NATIVE, workflow: mode === 'unlisted' ? NO_WORKFLOW : WORKFLOW_LEFT };
 };
 // What each changed call answers in print (the controls' negative side: a mode's check must fail on it).
 const printAnswer = (USE) => (USE === E_EDIT ? EDIT_DONE : USE === A_AGENT ? { text: agentSample(AGENT_FRAME), isError: false }
@@ -917,6 +988,7 @@ function modeControls() {
   assertFailsOnMissingOutput(wSched, W_SCHED, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(rOne, R_ONE, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(fName, F_NAME, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
+  assertFailsOnMissingOutput(fRunNaude, F_RUN, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan']);
   assertFailsOnMissingOutput(aListNative, A_LIST, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(aListQuaude, A_LIST, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(tBg, T_BG, ['permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
@@ -968,11 +1040,14 @@ function modeFindings(label, side, mode, after = []) {
   for (const [USE, same] of modeVerdicts(side.raw, mode, label)) {
     if (!same) out.push(`${label} ${mode}: ${USE.id} ${USE.name} sent ${JSON.stringify(side.sent[USE.id])}\n    got: ${JSON.stringify(toolResult(side.raw, USE.id))}`);
   }
-  const left = modeLeft(mode);
-  try { assert.deepStrictEqual(side.inspected, left); } catch { own(`${label} ${mode}: it left ${JSON.stringify(side.inspected)}\n    native's ${JSON.stringify(left)}`); }
+  // the tree and the repository are the turn's; what the Workflow launch left is that call's (withRunLeft)
+  const { workflow, ...left } = modeLeft(mode);
+  const { workflow: ran, ...inspected } = side.inspected;
+  try { assert.deepStrictEqual(inspected, left); } catch { own(`${label} ${mode}: it left ${JSON.stringify(inspected)}\n    native's ${JSON.stringify(left)}`); }
+  if (!workflowLeft(label === 'naude' ? NO_WORKFLOW : workflow, ran)) out.push(`${label} ${mode}: the workflow left ${JSON.stringify(ran)}, native's ${JSON.stringify(workflow)}`);
   for (const f of after) own(f);
-  // the matrix's cells, against NATIVE's answer on both sides (ListAgents: t5Findings)
-  noteToolCells(label, side, modeVerdicts(side.raw, mode, 'native'), turn);
+  // the matrix's cells, against NATIVE's answer on every side (ListAgents, Workflow: t5Findings)
+  noteToolCells(label, side, withRunLeft(modeVerdicts(side.raw, mode, 'native'), workflow, ran), turn);
   return out;
 }
 
@@ -996,5 +1071,15 @@ for (const mode of Object.keys(MODE_ARGS)) {
     const survived = await sleepSurvivors('native');
     const got = modeFindings('native', r.native, mode, survived ? [survived] : []);
     assert.deepStrictEqual(got, [], `native moved:\n${got.join('\n')}`);
+  });
+  test(`every Phase A call in a built naude in ${mode}: each tool_result, and what the turn left, equal native's`, { skip: SKIP }, async (t) => {
+    const n = naudeBeside(rgOracle(process.env), rgOracleSkip(process.env));
+    if (n.skip) { t.skip(n.skip); return; }
+    modeControls();
+    const r = await driveTool({ script: modeScript(mode), base: BASE, naude: n.path, setup: layBoth, inspect: readBoth, autoModeSeverity: 10, ...MODE_ARGS[mode],
+      nativeSkip: 'native is judged by its own test', quaudeSkip: 'quaude is judged by its own test' });
+    const survived = await sleepSurvivors('naude');
+    const got = modeFindings('naude', r.naude, mode, survived ? [survived] : []);
+    assert.deepStrictEqual(got, [], `${got.length} finding(s) against native's answers:\n${got.join('\n')}`);
   });
 }

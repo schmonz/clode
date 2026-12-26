@@ -47,7 +47,7 @@ const WF = 'test/fidelity/webfetch.test.cjs';
 export const FILES = [AG, TL, WF];
 // agentic-grep-glob's heavy turn for one mode: print is the unnamed one, a permission mode names itself
 const agentic = (id, mode) => ({ id, file: AG, names: [`rg in a built quaude${mode}: every`] });
-const modes = (id, ms) => ({ id, file: TL, names: [`Phase A call in (a built quaude in )?(${ms})[: ]`] });
+const modes = (id, ms) => ({ id, file: TL, names: [`Phase A call in (a built [qn]u?aude in )?(${ms})[: ]`] });
 export const LANES = [
   [{ id: 'rest-tools', file: TL, skips: ['Phase A call in'] }, { id: 'rest-agentic', file: AG, skips: ['rg in a built quaude'] },
     agentic('rest-plan', ' in permission:plan'), { id: 'webfetch', file: WF }],

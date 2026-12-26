@@ -18,7 +18,7 @@ const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('../e2e.cjs');
 const { captureSession, frameText, seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
-const { buildProduct } = require('../built-binary.cjs');
+const { buildProduct, naudeBeside } = require('../built-binary.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
 const { RENDERER, rendererFinding, rendererConditions } = require('../stated-renderer.cjs');
@@ -40,7 +40,8 @@ function lineWidths(screen) {
 }
 const NARROW = 60;
 
-let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, DIR = null, NVER = null, QUAUDE_ERR = null;
+let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, DIR = null, NVER = null, QUAUDE_ERR = null, QUAUDE_BROKEN = null;
+const NAUDE = { skip: null, broken: null, err: null, text: '' };   // no naude here, its build failed, its capture failed, its screen
 const FRAMES = {};   // each side's judged frame, for what the cell may say of the renderer
 before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
@@ -54,10 +55,18 @@ before(async () => {
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-resize-'));
-  const quaude = buildProduct({ dir: DIR, provider: native, engine: tjsPath() });
-  // Built from this very native, so another version, or none, is the build's failure, never a skip.
-  const qver = version([quaude], cleanEnv());
-  if (nver !== qver) throw new Error(`the quaude built from native ${nver} says ${JSON.stringify(qver)}`);
+  // Built from this very native, so another version, or none, is the build's failure, never a skip: thrown by every
+  // quaude test below, and kept here so that naude is judged all the same.
+  let quaude = null;
+  try {
+    quaude = buildProduct({ dir: DIR, provider: native, engine: tjsPath() });
+    const qver = version([quaude], cleanEnv());
+    if (nver !== qver) throw new Error(`the quaude built from native ${nver} says ${JSON.stringify(qver)}`);
+  } catch (e) { QUAUDE_BROKEN = e; }
+  // NAUDE, a second subject against the same native frame (test/built-binary.cjs naudeBeside); its build failing, like
+  // quaude's, fails its own tests and nobody else's
+  let naude = null;
+  try { const n = naudeBeside(native); if (n.skip) NAUDE.skip = n.skip; else naude = n.path; } catch (e) { NAUDE.broken = e; }
   // Start wide (100); once boot has settled, resize down to 60 cols; take the frame once the
   // reflow the resize causes has been painted and has settled. It used to resize at a fixed 5 s
   // and read the screen at 9 s, a guess a loaded box outruns (test/fixed-window-captures.test.cjs).
@@ -77,9 +86,9 @@ before(async () => {
   NATIVE = await shoot([native], 'native');
   // quaude's capture failing (never settled, after native's did) is quaude's finding, not the harness's: kept, and thrown
   // by the tests below, so the matrix cell can say diverge where a before() that threw would report nothing.
-  try { QUAUDE = await shoot([quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
+  if (!QUAUDE_BROKEN) try { QUAUDE = await shoot([quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
+  if (naude) try { NAUDE.text = await shoot([naude], 'naude'); } catch (e) { NAUDE.err = e; }
 });
-function assertQuaudeCaptured() { if (QUAUDE_ERR) throw QUAUDE_ERR; }
 after(() => {
   if (SBX) { try { fs.rmSync(SBX.dir, { recursive: true, force: true }); } catch { /* */ } }
   if (DIR) { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* */ } }
@@ -99,26 +108,35 @@ test('native reflows to the narrower width on SIGWINCH (harness sanity)', (t) =>
   nativeReflowed();
 });
 
-function quaudeReflowed() {
-  assertQuaudeCaptured();
-  const q = QUAUDE.replace(STRIP, '');
-  assert.doesNotMatch(q, /�|not implemented|not a function|TypeError|undefined is not|node-shim:/, 'quaude render shows a corruption/shim-error marker');
-  const qw = lineWidths(QUAUDE);
-  assert.ok(qw.length > 3, `quaude render captured too little:\n${QUAUDE.slice(-400)}`);
+function reflowed(who, text, err) {
+  if (err) throw err;
+  const q = text.replace(STRIP, '');
+  assert.doesNotMatch(q, /�|not implemented|not a function|TypeError|undefined is not|node-shim:/, `${who} render shows a corruption/shim-error marker`);
+  const qw = lineWidths(text);
+  assert.ok(qw.length > 3, `${who} render captured too little:\n${text.slice(-400)}`);
   // SIGWINCH delivered + columns updated: no line stayed at the original 100-col
   // width (a broken signal/columns path leaves the wide frame).
   const staleWide = qw.filter((n) => n > NARROW + 5);
-  assert.deepStrictEqual(staleWide, [], `quaude left stale wide lines after resize (SIGWINCH/columns not honored): ${staleWide.join(',')}\n${QUAUDE.slice(-500)}`);
+  assert.deepStrictEqual(staleWide, [], `${who} left stale wide lines after resize (SIGWINCH/columns not honored): ${staleWide.join(',')}\n${text.slice(-500)}`);
   // And it reflows to the same max width as native (fidelity of the reflow).
   assert.strictEqual(Math.max(...qw), Math.max(...lineWidths(NATIVE)),
-    `quaude reflow width != native\n  native: ${Math.max(...lineWidths(NATIVE))}\n  quaude: ${Math.max(...qw)}`);
+    `${who} reflow width != native\n  native: ${Math.max(...lineWidths(NATIVE))}\n  ${who}: ${Math.max(...qw)}`);
 }
 
 // THE MATRIX CELL (test/fidelity/matrix/differential.cjs): RECIPE D6, against the pinned native. Native's own reflow
 // (the harness sanity above) is the reference's check: a native that did not reflow judges nothing.
+function judgeReflow(subject, text, err) {
+  judgeCells({ subject, rows: ['recipe:D6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lineWidths(NATIVE),
+    conditions: () => rendererConditions(FRAMES.native, FRAMES[subject], subject) },
+    { reference: nativeReflowed, subject: () => reflowed(subject, text, err) });
+}
 test('quaude reflows to the same width as native on SIGWINCH (no stale wide frame)', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  judgeCells({ rows: ['recipe:D6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lineWidths(NATIVE),
-    conditions: () => rendererConditions(FRAMES.native, FRAMES.quaude) },
-    { reference: nativeReflowed, subject: quaudeReflowed });
+  if (QUAUDE_BROKEN) throw QUAUDE_BROKEN;
+  judgeReflow('quaude', QUAUDE, QUAUDE_ERR);
+});
+test('naude reflows to the same width as native on SIGWINCH (no stale wide frame)', (t) => {
+  if (SKIP || NAUDE.skip) { t.skip(SKIP || NAUDE.skip); return; }
+  if (NAUDE.broken) throw NAUDE.broken;
+  judgeReflow('naude', NAUDE.text, NAUDE.err);
 });

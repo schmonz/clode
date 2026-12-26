@@ -131,4 +131,4 @@ function buildNotTarget({ union, env = process.env, engineFor = pinnedEngine(env
   return notTarget;
 }
 
-module.exports = { buildNotTarget, providerOf, upstreamCarveOf };
+module.exports = { buildNotTarget, naudeOn, pinnedEngine, providerOf, upstreamCarveOf };

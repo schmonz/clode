@@ -27,8 +27,8 @@ const RENDERER = Object.freeze({
 
 // What a cell says about it, from the two sides' frames: that both painted it only where both screens were seen. On
 // Windows ConPTY hides which screen a program is on (tui-screen.cjs screenOf), so there it says what was asked for.
-function rendererConditions(ref, sub) {
-  const unseen = [['the reference', ref], ['quaude', sub]].filter(([, f]) => !f || !f.screen).map(([who]) => who);
+function rendererConditions(ref, sub, subject = 'quaude') {
+  const unseen = [['the reference', ref], [subject, sub]].filter(([, f]) => !f || !f.screen).map(([who]) => who);
   if (!unseen.length) return `renderer: ${RENDERER.name} on both sides (CLAUDE_CODE_NO_FLICKER=1)`;
   return `renderer: ${RENDERER.name} asked of both sides (CLAUDE_CODE_NO_FLICKER=1), not observed on ${unseen.join(' or ')}`;
 }

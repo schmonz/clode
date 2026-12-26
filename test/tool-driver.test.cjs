@@ -310,7 +310,7 @@ test('modeTurnFinding: only a turn that ran exactly its MODE_TURNS entry is the 
     }
     assert.match(modeTurnFindingFor('quaude', {}, 'unlisted', f.quaude), /records no turn/);
     assert.match(modeTurnFindingFor('quaude', {}, 'permission:yolo', f.quaude), /is not a mode turn/);
-    assert.match(modeTurnFinding('fake', {}, 'unlisted'), /a mode turn is quaude's or native's/);
+    assert.match(modeTurnFinding('fake', {}, 'unlisted'), /a mode turn is quaude's, naude's or native's/);
     // the default judge names the real binaries (native's: the pinned provider, or none here): a fake is never native's
     const r = await run('unlisted');
     assert.match(modeTurnFinding('native', r.quaude, 'unlisted'), /binary ".*quaude", not /);
