@@ -71,11 +71,13 @@ const KNOWN = Object.freeze([
 // says nothing about that host. One slow flush there failed 20 tool rows whose every answer equalled native's (Mavericks
 // rig, 2026-12-26; musl, 2026-12-25). So a flush that timed out ALONE is a note. Beside any other timeout it is a finding:
 // a quaude whose requests hang (the Writable _final bug) times out on every host, and its other lines say so.
+// A timeout the reference logged too does not count as another: that is the network failing both sides.
 const FLUSH_TIMEOUT = /Failed to flush logs to Datadog: \S*Error: timeout of (?:\d+|N)ms exceeded$/;
-function excuseLoneFlush(f, label, notes) {
+function excuseLoneFlush(f, label, out) {
   const flushes = f.timeouts.filter((l) => FLUSH_TIMEOUT.test(l));
   if (!flushes.length || flushes.length !== f.timeouts.length) return f;
-  notes.push(`${label}: ${flushes.length} log flush(es) to Datadog timed out and no other request did, so they were NOT judged`);
+  out.excused.push(`${label}: ${flushes.length} log flush(es) to Datadog timed out and no other request did, so they were NOT judged`);
+  out.notes.push(...out.excused);
   return { ...f, timeouts: [], newErrors: f.newErrors.filter((s) => !FLUSH_TIMEOUT.test(s)) };
 }
 const isKnown = (line, known) => known.some((k) => k.match.test(line) || k.match.test(shape(line)));
@@ -114,7 +116,7 @@ function apiReachable(env = process.env, now = Date.now(), probe = probeHttps) {
 //   quaude     the subject's log text (null: it wrote none, itself a finding: the debug file was not honoured)
 //   reference  the reference side's log text of the same scenario, or null/undefined when none ran
 function judgeDebugLog({ label = 'quaude', quaude, reference, known = KNOWN, reachable } = {}) {
-  const out = { findings: [], notes: [], mode: null };
+  const out = { findings: [], notes: [], excused: [], mode: null };
   if (quaude == null) {
     out.findings.push(`${label} wrote no debug log (--debug-file not honoured, or it died first), so nothing it logged could be judged`);
     return out;
@@ -125,7 +127,7 @@ function judgeDebugLog({ label = 'quaude', quaude, reference, known = KNOWN, rea
   }
   if (reference != null && DEBUG_LINE.test(reference)) {
     out.mode = 'differential';
-    const f = excuseLoneFlush(findings({ quaude, naude: reference }), label, out.notes);
+    const f = excuseLoneFlush(findings({ quaude, naude: reference }), label, out);
     for (const l of f.shimFaults) if (!isKnown(l, known)) out.findings.push(`shim fault: ${l}`);
     for (const l of f.timeouts) if (!isKnown(l, known)) out.findings.push(`timeout the reference does not log: ${l}`);
     for (const s of f.newErrors) if (!isKnown(s, known)) out.findings.push(`[ERROR] shape the reference does not log (KNOWN does not name it): ${s}`);
@@ -133,7 +135,7 @@ function judgeDebugLog({ label = 'quaude', quaude, reference, known = KNOWN, rea
   }
   out.mode = 'absolute';
   out.notes.push(`${label}: no reference log for this scenario, so the absolute rules alone (shim faults, timeouts; KNOWN)`);
-  const f = excuseLoneFlush(findings({ quaude, naude: '' }), label, out.notes);
+  const f = excuseLoneFlush(findings({ quaude, naude: '' }), label, out);
   for (const l of f.shimFaults) if (!isKnown(l, known)) out.findings.push(`shim fault: ${l}`);
   const net = reachable === undefined ? apiReachable() : reachable;
   if (net) {
@@ -154,6 +156,7 @@ function assertDebugLogClean(args) {
       + '(test/debug-log-gate.cjs; the class: a shim failure the visible turn hides):\n  '
       + j.findings.join('\n  ') + (j.notes.length ? `\n${j.notes.join('\n')}` : ''));
   }
+  for (const e of j.excused) console.error(`debug-log-gate: ${e}`);   // said on a pass too: nothing else prints it
   return j;
 }
 

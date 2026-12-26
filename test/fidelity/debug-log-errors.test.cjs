@@ -103,6 +103,14 @@ test('a Datadog flush that timed out alone is a note; beside any other timeout, 
     assert.match(both, /\[Bootstrap\]/, mode);
     assert.strictEqual(judge([DATADOG.replace('AxiosError: timeout of 5000ms exceeded', 'TypeError: not a function')], reference).findings.length > 0, true, mode);
   }
+  // the reference timed out on the other host too: the network's, so quaude's flush is still excused
+  assert.deepStrictEqual(judge([RED.axiosTimeout, DATADOG], `${NAUDE}\n${RED.axiosTimeout}`).findings, []);
+  // a PASS prints the excuse: a note only a returned object holds is a silent one
+  const said = [];
+  const real = console.error;
+  console.error = (m) => said.push(m);
+  try { assertDebugLogClean({ label: 'x', quaude: `${quiet}\n${DATADOG}`, reachable: true }); } finally { console.error = real; }
+  assert.match(said.join('\n'), /debug-log-gate: x: 1 log flush[\s\S]*NOT judged/);
   assert.match(judge([DATADOG.replace('AxiosError: timeout of 5000ms exceeded', 'AxiosError: socket hang up')], NAUDE).findings.join(), /Datadog/);
 });
 
