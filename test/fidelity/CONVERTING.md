@@ -19,7 +19,9 @@ skipped with a `// FAILS:` note rather than fudged.
 
 After adding or mapping a test, update the row's `test` cell in `RECIPE.md`
 and confirm `node test/fidelity/audit.mjs` still reports the row as guarded
-(for `→` rows only; `?` rows are not audited).
+(for `→` rows only; `?` rows are not audited). If the test reports the row to the
+fidelity matrix (`rows: ['recipe:X1']` in its `judgeCells` or `guardCells` spec), take the row out of
+`UNREPORTED` in `test/fidelity/audit.test.cjs`; until some test does, the row is unmeasured everywhere.
 
 ---
 

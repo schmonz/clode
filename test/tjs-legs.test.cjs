@@ -29,8 +29,8 @@ const legsFor = (tier, only) => JSON.parse(
 // strategy.matrix.include) — deliberately stripped of the non-scalar ledger
 // fields. `legsDirect` is the manifest itself; ledger assertions must read it,
 // not the matrix JSON.
-const { runTargetsFor, publishedRunTargets, DARWIN_SLICES, fidelityFor, floorCoverage,
-  FLOOR_ROWS, parseResultsRows, legsFor: legsDirect } = require('../scripts/tjs-legs.mjs');
+const { runTargetsFor, publishedRunTargets, DARWIN_SLICES,
+  legsFor: legsDirect } = require('../scripts/tjs-legs.mjs');
 const { assetName } = require('../scripts/canonical-name.cjs');
 
 // The published asset name is the ONLY name a downloader ever sees, and nothing fetches
@@ -815,50 +815,6 @@ test('runTargetsFor defaults to the leg name and honours an explicit list', () =
   assert.deepStrictEqual(runTargetsFor({ leg: 'x', runTargets: ['a', 'b'] }), ['a', 'b']);
 });
 
-// A run-target's fidelity is a RECORDING of what has actually been driven, not an
-// aspiration — see test/fidelity/RESULTS.md (the evidence) and RECIPE.md (the rows).
-// tier 0 is the honest default and a legitimate answer; silence is not.
-test('every published run-target declares a fidelity tier', () => {
-  for (const rt of publishedRunTargets()) {
-    const f = fidelityFor(rt);
-    assert.ok(f, `${rt}: no fidelity declaration. tier 0 is a fine answer; silence is not.`);
-    assert.ok([0, 1, 2].includes(f.tier), `${rt}: tier must be 0, 1 or 2 (got ${f.tier})`);
-  }
-});
-
-test('a tier>=1 claim carries its provenance', () => {
-  for (const rt of publishedRunTargets()) {
-    const f = fidelityFor(rt);
-    if (f.tier >= 1) {
-      assert.ok(f.date, `${rt}: tier ${f.tier} needs a date`);
-      assert.ok(f.bundle, `${rt}: tier ${f.tier} needs the bundle it was driven against`);
-      assert.ok(f.how, `${rt}: tier ${f.tier} needs a rig id from PLATFORMS.md (or "ci")`);
-    }
-  }
-});
-
-// MAINTAINER RULING 2026-08-04: tier 1 keeps its STRICT meaning -- all six
-// FLOOR_ROWS (A1,B1,B4,C1,D1,G7) green, no partial credit for a 4/6 or 1/6
-// platform. floorCoverage() DERIVES this from test/fidelity/RESULTS.md (not a
-// second hand-maintained list -- doctrine: derived, not declared), so this
-// invariant makes tier inflation impossible: a tier can only rise once
-// RESULTS.md actually carries all six pass rows for that run-target. Hand-editing
-// a tier upward without adding the rows fails this test.
-test('tier claims are consistent with derived floor coverage (tier>=1 iff all six floor rows are green)', () => {
-  for (const rt of publishedRunTargets()) {
-    const f = fidelityFor(rt);
-    const { green, missing } = floorCoverage(rt);
-    if (missing.length === 0) {
-      assert.ok(f.tier >= 1,
-        `${rt}: floor fully covered (${FLOOR_ROWS.join(',')}) but declared tier is ${f.tier}`);
-    } else {
-      assert.strictEqual(f.tier, 0,
-        `${rt}: floor coverage incomplete (green: ${green.join(',') || 'none'}; `
-        + `missing: ${missing.join(',')}) so tier must be 0, but declared tier is ${f.tier}`);
-    }
-  }
-});
-
 test('cosmo declares its run-targets explicitly — one .com, many hosts', () => {
   const cosmo = legsDirect('release').find((l) => l.leg === 'cosmo');
   assert.ok(cosmo.runTargets && cosmo.runTargets.length > 1,
@@ -869,129 +825,11 @@ test('cosmo declares its run-targets explicitly — one .com, many hosts', () =>
   }
 });
 
-// Mirrors the existing golden published-leg list: a tier change must be a
-// deliberate, reviewable edit and never silent drift. Generated with:
-//   node --input-type=module -e "import {publishedRunTargets, fidelityFor} \
-//     from './scripts/tjs-legs.mjs'; const m={}; for(const rt of \
-//     publishedRunTargets()) m[rt]=fidelityFor(rt).tier; \
-//     console.log(JSON.stringify(m,null,4));"
-// As of 2026-08-04 every one of the 47 published run-targets is tier 0 (Tier
-// 1 is now STRICT -- all six FLOOR_ROWS green -- and no run-target clears
-// that bar yet). That is the true state, not a placeholder.
-test('golden ledger: the full run-target -> tier map', () => {
-  const ledger = Object.fromEntries(publishedRunTargets().map((rt) => [rt, fidelityFor(rt).tier]));
-  assert.deepStrictEqual(ledger, {
-    'cosmo-freebsd-x86-64': 0,
-    'cosmo-linux-aarch64': 0,
-    'cosmo-linux-x86-64': 0,
-    'cosmo-macos-aarch64': 0,
-    'cosmo-macos-x86-64': 0,
-    'cosmo-netbsd-x86-64': 0,
-    'cosmo-openbsd-x86-64': 0,
-    'cosmo-windows-x86-64': 0,
-    // The first run-target ever to clear all six FLOOR_ROWS (2026-08-09).
-    'darwin-arm64': 1,
-    'darwin-ppc': 0,
-    'darwin-x64': 0,
-    'darwin-x86': 0,
-    'dragonflybsd-amd64': 0,
-    'freebsd-amd64': 0,
-    'freebsd-arm64': 0,
-    // haiku-x64 came back 2026-08-27 with the leg, exactly as the removal note said:
-    // "comes back here when the leg does". 0 is its honest floor coverage — the
-    // demotion withdrew its fidelity rows in RESULTS.md and nothing has re-driven them
-    // on the vmactions/beta6 backend yet. A number here would be a claim we have not
-    // earned; 0 says "shipping, not yet measured", which is true.
-    'haiku-x64': 0,
-    'linux-arm64-musl': 0,
-    'linux-armv7-musl': 0,
-    'linux-loongarch64-musl': 0,
-    'linux-ppc64le-musl': 0,
-    'linux-riscv64-musl': 0,
-    'linux-s390x-musl': 0,
-    'linux-x64-musl': 0,
-    'linux-x86-musl': 0,
-    'midnightbsd-amd64': 0,
-    'netbsd-alpha': 0,
-    'netbsd-amd64': 0,
-    // Cleared all six FLOOR_ROWS 2026-08-21, after its engine was rebuilt from
-    // current sources (the 2026-08-09 0/5 was a stale-engine artifact).
-    'netbsd-arm64': 1,
-    'netbsd-earmv7hf': 0,
-    'netbsd-hppa': 0,
-    'netbsd-i386': 0,
-    'netbsd-m68k': 0,
-    'netbsd-macppc': 0,
-    'netbsd-mips64eb': 0,
-    'netbsd-pmax': 0,
-    'netbsd-riscv64': 0,
-    'netbsd-sgimips': 0,
-    'netbsd-sh3el': 0,
-    'netbsd-sparc': 0,
-    'netbsd-sparc64': 0,
-    'omnios-amd64': 0,
-    'openbsd-amd64': 0,
-    'openbsd-arm64': 0,
-    'openindiana-amd64': 0,
-    'solaris-amd64': 0,
-    'windows-arm64': 0,
-    // Cleared all six FLOOR_ROWS on REAL Windows, 2026-08-09.
-    'windows-amd64': 1,
-  });
-});
-
-// The ledger's own completeness. Without this, a new published artifact could
-// ship with no declaration and no test would notice -- which is the silence
-// this whole phase exists to end. DARWIN_SLICES are publish:false legs whose
-// run-targets ship inside darwin-universal, so they are declared but never
-// individually "published" by legsFor('release') -- carve them out rather
-// than requiring published.has(rt) for them.
-test('every declared run-target is actually published, and vice versa', () => {
-  const declared = new Set();
-  for (const l of legsDirect('release')) {
-    if (!l.fidelity) continue;
-    for (const rt of runTargetsFor(l)) declared.add(rt);
-    // ...and the KEYS of a per-run-target fidelity map, not just the
-    // run-targets the leg claims. Iterating runTargetsFor() alone let a
-    // fidelity entry for a run-target this leg does not produce (a typo, a
-    // renamed target, a copy-paste from another leg) sit in the manifest
-    // forever: fidelityFor() would never return it and no test would look at
-    // it. A flat declaration is `{tier, ...}`; a per-run-target map has
-    // no `tier` of its own and its keys ARE run-target names.
-    if (l.fidelity.tier !== undefined) continue;
-    const claimed = new Set(runTargetsFor(l));
-    for (const rt of Object.keys(l.fidelity)) {
-      assert.ok(claimed.has(rt),
-        `${l.leg}: fidelity declares '${rt}', which is not one of its run-targets `
-        + `(${[...claimed].join(', ')}) — a bogus key is dead metadata nothing reads`);
-      declared.add(rt);
-    }
-  }
-  const published = new Set(publishedRunTargets());
-  for (const rt of published) {
-    assert.ok(declared.has(rt), `${rt} is published but undeclared`);
-  }
-  for (const rt of declared) {
-    if (!published.has(rt)) {
-      // A DEMOTED leg also declares without publishing: it still builds (and so
-      // still has fidelity history worth keeping) but ships no artifact. That is
-      // the deliberate escape hatch from tjs-legs.mjs — "demote a chronically-flaky
-      // publisher explicitly (drop publish), never silently" — and it must not read
-      // as a stale declaration. Derived from the legs themselves, so a leg that is
-      // re-promoted needs no edit here.
-      const demoted = new Set(
-        legsFor('release').filter((l) => l.publish === false).flatMap((l) => runTargetsFor(l)));
-      assert.ok(DARWIN_SLICES.includes(rt) || demoted.has(rt),
-        `${rt} is declared but not published — stale declaration?`);
-    }
-  }
-});
-
 // The emitted JSON IS strategy.matrix.include, and tjs-legs.yml's `leg` job has
 // no `name:` — GHA builds each job's display name out of the matrix values, and
 // those names are what branch protection matches. A serialized object/array in
-// there would rename required checks on every ledger edit. fidelity/runTargets
-// are ledger metadata; they must never leave cli().
+// there would rename required checks on every ledger edit. runTargets
+// is no build input; it must never leave cli().
 // fast-smoke is ci.yml's tjs-fast-smoke matrix: exactly the fast legs, each on its own runner, plus one copy per
 // smokeOn entry on that runner, named by the run-target it executes as. A smokeOn host must be one the leg claims, and
 // the copies must stay scalar (their display names are check names) and distinct from the original.
@@ -1017,10 +855,9 @@ test('fast-smoke is the fast legs plus each smokeOn host, a run-target the leg c
   }
 });
 
-test('the emitted matrix carries only scalars — no fidelity, no runTargets', () => {
+test('the emitted matrix carries only scalars — no runTargets', () => {
   for (const tier of ['release', 'ci']) {
     for (const l of legsFor(tier)) {
-      assert.ok(!('fidelity' in l), `${l.leg} (${tier}): 'fidelity' leaked into the emitted matrix`);
       assert.ok(!('runTargets' in l), `${l.leg} (${tier}): 'runTargets' leaked into the emitted matrix`);
       for (const [k, v] of Object.entries(l)) {
         assert.ok(v === null || typeof v !== 'object',
@@ -1032,68 +869,7 @@ test('the emitted matrix carries only scalars — no fidelity, no runTargets', (
   // The ledger fields are still THERE in the manifest — stripped from the
   // matrix, not deleted from the source of truth.
   const cosmo = legsDirect('release').find((l) => l.leg === 'cosmo');
-  assert.ok(cosmo.runTargets && cosmo.fidelity, 'the manifest must still carry the ledger fields');
-});
-
-// A `how` names the rig the run was driven on. If that id does not appear in
-// PLATFORMS.md, the citation is unfollowable — the reader cannot find out what
-// the box was, what it could run, or how to re-drive the row there. `ci` is the
-// one literal allowed without a section id lookup, and PLATFORMS.md documents
-// it as a rig too.
-test('every fidelity `how` names a rig that exists in PLATFORMS.md', () => {
-  const platforms = fs.readFileSync(path.join(REPO, 'test/fidelity/PLATFORMS.md'), 'utf8');
-  const ids = new Set([...platforms.matchAll(/\*\*Rig id:\*\*\s*`([a-z0-9-]+)`/g)].map((m) => m[1]));
-  assert.ok(ids.size >= 5, `PLATFORMS.md must label its rig sections with ids (found ${ids.size})`);
-  for (const rt of publishedRunTargets()) {
-    const f = fidelityFor(rt);
-    if (!f.how) continue;
-    assert.ok(f.how === 'ci' || ids.has(f.how),
-      `${rt}: how='${f.how}' is not a rig id in test/fidelity/PLATFORMS.md `
-      + `(known: ${[...ids].sort().join(', ')})`);
-  }
-});
-
-// RESULTS.md quarantines a contaminated darwin-arm64 run under `## Attempted,
-// not evidence`. Those rows are REAL recorded outcomes and are deliberately
-// written down — but they are not evidence, and one of them (B4 fail, dated
-// AFTER the B4 pass) would, if counted, revoke coverage the ledger legitimately
-// holds. Section-blind parsing plus latest-wins is exactly how a disqualified
-// run would come back to grade the ledger.
-test('the parser reads the results table only — quarantined rows are not evidence', () => {
-  const text = fs.readFileSync(path.join(REPO, 'test/fidelity/RESULTS.md'), 'utf8');
-  const quarantineStart = text.indexOf('## Attempted, not evidence');
-  assert.ok(quarantineStart > 0, 'the quarantine section must exist');
-  const quarantine = text.slice(quarantineStart);
-  assert.match(quarantine, /^\| 2\d{3}-\d{2}-\d{2} \| darwin-arm64 \| B4 \|.*\| fail \|/m,
-    'this test needs a dated table row inside the quarantine section to be meaningful');
-
-  const parsed = parseResultsRows(text);
-  assert.ok(parsed.length > 0, 'the results table must parse');
-  for (const r of parsed) {
-    assert.ok(!(r.rt === 'darwin-arm64' && r.row === 'B4' && r.verdict === 'fail'),
-      'a row from the quarantine section was parsed as evidence');
-  }
-  // ...and end to end: darwin-arm64 keeps B4 despite the later quarantined fail.
-  assert.ok(floorCoverage('darwin-arm64').green.includes('B4'),
-    'the quarantined B4 fail must not revoke the recorded B4 pass');
-
-  // Synthetic proof of the two rules in isolation: a later fail revokes, and a
-  // row after a `##` heading is invisible.
-  const synthetic = [
-    '| date | run-target | row | engine | bundle | verdict | note |',
-    '| --- | --- | --- | --- | --- | --- | --- |',
-    '| 2026-01-01 | fake-target | B1 | quaude | 1.0.0 | pass | first |',
-    '| 2026-02-01 | fake-target | B1 | quaude | 1.0.0 | fail | regressed |',
-    '| 2026-01-01 | other-target | C1 | quaude | 1.0.0 | pass | kept |',
-    '',
-    '## Attempted, not evidence',
-    '',
-    '| 2026-03-01 | other-target | C1 | quaude | 1.0.0 | fail | contaminated |',
-  ].join('\n');
-  const rows = parseResultsRows(synthetic);
-  assert.deepStrictEqual(rows.map((r) => `${r.rt}/${r.row}/${r.verdict}`),
-    ['fake-target/B1/pass', 'fake-target/B1/fail', 'other-target/C1/pass'],
-    'rows after the first ## heading must not be parsed');
+  assert.ok(cosmo.runTargets, 'the manifest must still carry the run-targets');
 });
 
 // EVERY IN-GUEST LEG HAS TO HAVE A ZSTD, and has to have said WHY it has one.

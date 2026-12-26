@@ -1,78 +1,42 @@
 #!/usr/bin/env node
-// The fidelity ledger, as a REPORT. Deliberately never fails: the right response
-// to stale or missing evidence is usually to re-drive it, and a hard gate would
-// punish shipping unrelated changes. Ambient redness is how a real P0 goes
-// unnoticed (memory: silently-gated-tests-hide-p0s), so this stays a report by
-// design — see Step 4 below and process.exit(0) at the bottom.
+// The fidelity ledger, as a REPORT: which published run-targets clear the floor, computed from the fidelity matrix
+// (test/fidelity/matrix/floor.cjs says what the floor is, and why nothing here is typed by hand).
 //
-// MAINTAINER RULING 2026-08-04 changed what this report must show: tier 1 is
-// now STRICT (all six FLOOR_ROWS green, no partial credit), and as of this
-// writing every one of the 47 published run-targets is tier 0. A flat
-// tier-grouped dump would print one 47-long list of identical tier-0 rows and
-// convey nothing. The gradient that actually exists lives in PARTIAL floor
-// coverage (derived from test/fidelity/RESULTS.md via floorCoverage()), so
-// this report surfaces that within each tier: covered run-targets sorted by
-// coverage descending with their provenance, and the (currently large) group
-// of zero-coverage run-targets summarized as a count instead of one row each.
-import { publishedRunTargets, fidelityFor, floorCoverage, FLOOR_ROWS } from './tjs-legs.mjs';
+//   [CLODE_MATRIX_RESULTS=<dir>] node scripts/fidelity-ledger.mjs
+//
+// The directory holds the cells CI's jobs recorded (the matrix-results-* artifacts of a run); without it only the rigs'
+// committed records are read.
+//
+// It ALWAYS EXITS 0: the right response to stale or missing evidence is usually to drive it again, and a hard failure
+// would punish shipping unrelated changes. The matrix's own gate is what fails.
+//
+// Tier 1 is strict, so tiers alone would print one long list of tier 0. The gradient is in PARTIAL coverage: run-targets
+// with any floor row green are listed, most covered first, and the rest are counted.
+import { createRequire } from 'node:module';
 
-const NAMES = { 0: 'built', 1: 'floor', 2: 'daily' };
+const require = createRequire(import.meta.url);
+const { FLOOR_ROWS, ledgerInputs, ledger } = require('../test/fidelity/matrix/floor.cjs');
 
-const rows = publishedRunTargets().map((rt) => {
-  const fidelity = fidelityFor(rt); // never null — invariant in test/tjs-legs.test.cjs
-  const { green, missing } = floorCoverage(rt);
-  return { rt, ...fidelity, green, missing };
-});
+const ids = (rows) => rows.map((r) => r.replace(/^recipe:/, '')).join(',');
+const inputs = ledgerInputs();
+const rows = ledger(inputs);
 
-const byTier = { 0: [], 1: [], 2: [] };
-for (const r of rows) byTier[r.tier].push(r);
-
-for (const tier of [2, 1, 0]) {
-  const list = byTier[tier];
-  console.log(`\ntier ${tier} (${NAMES[tier]}) — ${list.length}`);
-
-  const covered = list
-    .filter((r) => r.green.length > 0)
-    .sort((a, b) => b.green.length - a.green.length || a.rt.localeCompare(b.rt));
-  const uncovered = list.filter((r) => r.green.length === 0).sort((a, b) => a.rt.localeCompare(b.rt));
-
-  for (const r of covered) {
-    // bundle is optional: the CI rows install the provider unpinned, so there
-    // is no version to name (RESULTS.md records `unpinned`). Print what exists
-    // rather than "bundle undefined".
-    const prov = r.date ? `  ${r.date}${r.bundle ? `  bundle ${r.bundle}` : ''}  via ${r.how}` : '';
-    console.log(
-      `  ${r.rt.padEnd(22)}floor ${r.green.length}/${FLOOR_ROWS.length} (${r.green.join(',')})  `
-      + `missing ${r.missing.join(',')}${prov}`,
-    );
-    if (r.note) console.log(`      note: ${r.note}`);
+console.log(`from ${inputs.results.length} record(s): the rigs' committed ones${inputs.resultsDir ? ` and ${inputs.resultsDir}`
+  : "; CI's are not here (set CLODE_MATRIX_RESULTS to a run's downloaded matrix-results-*)"}`);
+for (const [tier, name] of [[1, 'floor'], [0, 'built']]) {
+  const list = rows.filter((r) => r.tier === tier);
+  console.log(`\ntier ${tier} (${name}) — ${list.length}`);
+  const some = list.filter((r) => r.green.length || r.red.length).sort((a, b) => b.green.length - a.green.length || a.runTarget.localeCompare(b.runTarget));
+  for (const r of some) {
+    console.log(`  ${r.runTarget.padEnd(22)}floor ${r.green.length}/${FLOOR_ROWS.length} (${ids(r.green) || 'none'})`
+      + `${r.missing.length ? `  missing ${ids(r.missing)}` : ''}${r.red.length ? `  red ${ids(r.red)}` : ''}`);
   }
-  if (uncovered.length) {
-    console.log(`  ${uncovered.length} with zero floor coverage: ${uncovered.map((r) => r.rt).join(', ')}`);
-  }
+  const none = list.filter((r) => !some.includes(r));
+  if (none.length) console.log(`  ${none.length} with no floor row measured: ${none.map((r) => r.runTarget).join(', ')}`);
 }
 
-const tier1plus = rows.filter((r) => r.tier >= 1);
-const anyCoverage = rows.filter((r) => r.green.length > 0);
-
-console.log(`\n${tier1plus.length} of ${rows.length} run-targets are tier 1 or better.`);
-console.log(
-  `${anyCoverage.length} of ${rows.length} run-targets have ANY floor coverage `
-  + `(at least one of ${FLOOR_ROWS.join(',')} green) — that is the leading edge, not the bar.`,
-);
-
-if (anyCoverage.length) {
-  const missingEverywhere = FLOOR_ROWS.filter((row) => anyCoverage.every((r) => r.missing.includes(row)));
-  if (missingEverywhere.length) {
-    console.log(
-      `Missing on EVERY run-target that has any coverage: ${missingEverywhere.join(', ')} — `
-      + `the gap between our best-covered platform and a defensible tier-1 claim.`,
-    );
-  }
-}
-
-// Always exit 0: staleness and gaps are surfaced here, never gated. A hard
-// failure would punish shipping unrelated changes, and this repo has already
-// learned (memory: ci-job-is-to-tell-the-truth, silently-gated-tests-hide-p0s)
-// that ambient redness — not an honest report — is how a real P0 hides.
-process.exit(0);
+const covered = rows.filter((r) => r.green.length);
+console.log(`\n${rows.filter((r) => r.tier >= 1).length} of ${rows.length} run-targets are tier 1 or better.`);
+console.log(`${covered.length} of ${rows.length} run-targets have any floor row green (${ids(FLOOR_ROWS)}).`);
+const nowhere = FLOOR_ROWS.filter((row) => rows.every((r) => r.missing.includes(row)));
+if (nowhere.length) console.log(`Green on no run-target: ${ids(nowhere)}.`);

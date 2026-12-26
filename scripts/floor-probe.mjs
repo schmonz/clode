@@ -1,11 +1,9 @@
 #!/usr/bin/env node
-// Floor probe — drive a BUILT quaude/naude on THIS box and emit RESULTS.md rows.
+// Floor probe — drive a BUILT quaude/naude on THIS box and print how each floor row did.
 //
-// Why this exists: of the six FLOOR_ROWS (A1,B1,B4,C1,D1,G7) only G7 is produced
-// mechanically today, by clode build's own smokeTarget. Every other row's cited
-// evidence is a node:test file, so it can only ever run where node runs — which
-// is why A1 and D1 are missing on ALL 47 run-targets and no run-target is tier-1
-// eligible. This probe drives the BLOBULATED BINARY instead (the same thing
+// Why this exists: of the six floor rows (A1,B1,B4,C1,D1,G7) only G7 is produced
+// mechanically, by clode build's own smokeTarget. Every other row's cited
+// evidence is a node:test file, so it can only ever run where node runs. This probe drives the BLOBULATED BINARY instead (the same thing
 // smokeTarget does to earn G7), so the same evidence becomes reachable on any box
 // that can execute the artifact.
 //
@@ -20,9 +18,9 @@
 // qemu user-mode networking the host is 10.0.2.2, verified reachable from all
 // three guests).
 //
-// It prints rows in test/fidelity/RESULTS.md's table shape. It does NOT edit the
-// ledger: floorCoverage() reads committed rows, and a probe that could write its
-// own passing evidence would be marking its own homework. Paste what it prints.
+// It prints a table for a person to read, and records nothing: it judges quaude alone,
+// with no reference beside it, so it is not evidence the fidelity matrix takes. (Its rows
+// used to be pasted into test/fidelity/RESULTS.md, frozen 2026-12-26.)
 //
 // HERMETIC and OFFLINE: a fresh HOME + workspace per check and a local canned
 // mock. No credentials, no network, no API.
@@ -468,16 +466,15 @@ const BUNDLE = flag('--bundle', (() => {
 
   if (AS_JSON) { console.log(JSON.stringify({ runTarget: RUN_TARGET, date: today, results }, null, 2)); return; }
 
-  // RESULTS.md's parser reads exactly these seven columns, in this order.
-  console.log('\n# paste into test/fidelity/RESULTS.md (newest rows win per row+run-target)\n');
+  console.log('\n| date | run-target | row | engine | bundle | verdict | how |\n| --- | --- | --- | --- | --- | --- | --- |');
   for (const r of results) {
     console.log(`| ${today} | ${RUN_TARGET} | ${r.row} | ${ENGINE} | ${BUNDLE} | ${r.verdict} | floor-probe: ${r.how} |`);
   }
   // A VOID row is not a failure of the TARGET — it is a failure of this probe to
-  // measure. It must never be pasted into the ledger, so exit nonzero and say so.
+  // measure, so exit nonzero and say so.
   const voided = results.filter((r) => r.verdict === 'void');
   if (voided.length) {
-    console.error(`\nfloor-probe: ${voided.length} row(s) VOID — the harness could not measure. Do NOT file these rows.`);
+    console.error(`\nfloor-probe: ${voided.length} row(s) VOID — the harness could not measure.`);
   }
   const failed = results.filter((r) => r.verdict === 'fail' || r.verdict === 'void');
   console.error(`\nfloor-probe: ${results.length - failed.length}/${results.length} pass on ${RUN_TARGET}`);

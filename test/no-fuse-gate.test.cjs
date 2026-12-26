@@ -107,10 +107,6 @@
 //   - scripts/build-naude.mjs's `sentinelFuse` / `NODE_SEA_FUSE_<hash>` — upstream's own
 //     identifier. Forcing a rename here would not fix anything; postject would not recognise
 //     the result.
-//   - test/fidelity/ci-claim-check.mjs and test/fidelity/fidelity-notes.test.cjs each quote a
-//     specific piece of historical wording verbatim, in quotes, as a worked example (the exact
-//     RESULTS.md phrase for what a `how: ci` claim asserts, and a specific note string that
-//     once drifted). Paraphrasing either stops being the thing being quoted.
 //   - libexec/quaude-blobulate.js's own header (the canonical definition — see the top of
 //     that file) names `sentinelFuse`/`NODE_SEA_FUSE_<hash>` to explain why "fuse" was
 //     retired — the same reasoning this gate applies to itself (see SELF below): explaining a
@@ -224,14 +220,6 @@ const ALLOWED = [
   { file: 'scripts/build-naude.mjs', pattern: /sentinelFuse|NODE_SEA_FUSE_[0-9a-f]{32}/,
     because: "postject's own API parameter name and Node's own sentinel constant — "
       + 'upstream\'s vocabulary, not ours; a gate that forbade it would force a wrong fix.' },
-  { file: 'test/fidelity/ci-claim-check.mjs', pattern: /fuses and runs a quaude/i,
-    because: "verbatim quotation of RESULTS.md's own historical wording, quoted to explain "
-      + 'why a `how: ci` claim needs a liveness check; paraphrasing it would no longer be '
-      + 'the text being quoted.' },
-  { file: 'test/fidelity/fidelity-notes.test.cjs', pattern: /fuses and\b/i,
-    because: 'verbatim quotation of a specific note string that once drifted (the haiku-x64 '
-      + 'example two lines below); the point of the example is exactly what was written at '
-      + "the time, not today's vocabulary." },
   { file: 'libexec/quaude-blobulate.js',
     pattern: /WHY NOT "fuse"|`fuse` is Node SEA|sentinelFuse: 'NODE_SEA_FUSE_<hash>'/,
     because: "this file's own header is the canonical definition of \"blobulate\" (the task "

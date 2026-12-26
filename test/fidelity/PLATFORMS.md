@@ -29,7 +29,7 @@ serve as the on-box reference on an exotic rig such as NetBSD/sparc.)
 **Engines available:** Claude (upstream), naude (Node SEA), quaude (tjs)
 **Test scope:** Full recipe (all rows A–J)
 **Applets:** Check `command -v rg bfs ugrep` first, then exercise both the present and absent case for the `applets`-tagged rows (see `test/fidelity/applet-config.mjs` for the present/absent config helper).
-**Result recording:** Record pass/fail for each engine in `test/fidelity/RECIPE.md` or `test/fidelity/RECIPE-RESULTS.md` (TBD by operator)
+**Result recording:** `CLODE_MATRIX_OUT=<dir>` on the test that drives the row (see Result recording, below)
 
 This is the canonical reference run. The operator executes the full recipe here in one sitting, producing a pass/fail matrix per engine. Any divergence between naude/quaude and Claude is localized here, and platform-sensitive failures are cross-checked on exotics below.
 
@@ -73,7 +73,7 @@ also makes A1 pass for the wrong reason. Set USERPROFILE/HOMEDRIVE/HOMEPATH too.
 lands at `C:\c\Users\...`. Translate tool inputs with `cygpath -w`; keep the `/c` form for shell checks.
 **Mock reachability:** the guest reaches this mac at its tailnet address (100.95.16.24), NOT the
 qemu gateway 10.0.2.2 — passing the wrong `--mock-host` looks exactly like a hang.
-**Result recording:** paste the probe's emitted rows into `test/fidelity/RESULTS.md`.
+**Result recording:** none: the probe judges quaude alone, so its table is for the reader (see Result recording, below).
 
 **Rig id:** `netbsd-arm64-ssh-vm`
 
@@ -209,9 +209,9 @@ and every release.
 **Engines available:** quaude only (the leg blobulates one and throws it away; naude and
 upstream Claude are not present in a leg job).
 **Reference engine:** None on the leg. Same darwin-baseline model as the other exotic rigs.
-**Test scope:** Exactly ONE recipe row, **G7**, and only on legs that actually EXECUTE the
+**Test scope:** Exactly ONE recipe row, **G7**, not reported to the fidelity matrix, and only on legs that actually EXECUTE the
 blobulated quaude on the run-target's own platform — see "What earns a row" in
-`test/fidelity/RESULTS.md`, which is the authority. In shape:
+`test/fidelity/RESULTS.md` (frozen). In shape:
 
 - **Earns G7:** guest-VM legs (`exec=guest`: netbsd/freebsd/openbsd/dragonflybsd/
   midnightbsd/omnios/solaris/openindiana/haiku) blobulate and smoke INSIDE a guest of the
@@ -229,22 +229,8 @@ blobulated quaude on the run-target's own platform — see "What earns a row" in
   carried the same dead claim in a comment on the s390x leg.)
 
 **Applets:** None installed; the leg exercises the applet-absent configuration only.
-**Result recording:** `how: ci` in `scripts/tjs-legs.mjs`, and a row in `RESULTS.md`
-citing the workflow run id. The provider is installed unpinned
-(`npm i -g @anthropic-ai/claude-code`), so those rows record `unpinned` as the bundle.
-
-The run id is not decoration. A `how: ci` row claims a RECURRING process ("on every
-build"), so unlike a hand-driven row it can go false with no commit — and did, for
-three weeks, on haiku-x64. Two checks keep it honest, and they catch different things:
-
-- `test/fidelity/fidelity-notes.test.cjs` (offline, in `npm test`) — every fidelity
-  note must state exactly the coverage `floorCoverage()` derives from `RESULTS.md`.
-- `test/fidelity/ci-claim-check.mjs` (needs `gh`, NOT in `npm test`) — asks GitHub
-  whether each CI-claiming leg's smoke still reaches its PONG, and fails on any leg
-  still recorded green that has stopped delivering. Note it keys on the smoke's
-  success line, **not** the job's conclusion: windows-arm64 has been red for 11 runs
-  while its PONG passes fine (it dies later, in an SSE probe), and treating "leg red"
-  as "G7 dead" would have libelled a working row.
+**Result recording:** none. The smoke fails its leg when the turn does not answer, but it compares quaude with
+nothing, so the fidelity matrix has no cell from it and G7 is unmeasured on these platforms.
 
 ---
 
@@ -344,29 +330,9 @@ node scripts/fidelity-matrix-record.mjs --reference
 
 ## Result recording
 
-Results are appended to `test/fidelity/RESULTS.md`. Each record includes:
-- Row id (e.g., A1, C2)
-- Engine (Claude, naude, quaude)
-- Platform tag (darwin-tui, netbsd-arm64, darwin-ppc, haiku-x64, netbsd-sparc)
-- Pass / fail / blocked
-- Divergence note (if any — which engine(s) differ, and the symptom)
+A result is a cell of the fidelity matrix, and a test writes it: run the test with `CLODE_MATRIX_OUT=<dir>` and it
+records what it judged, against which reference, on which engine, quaude and driver. CI's jobs upload theirs; a rig CI
+cannot reach commits its own with `node scripts/fidelity-matrix-record.mjs` (test/fidelity/matrix/results/). `node
+scripts/fidelity-matrix.mjs` prints the matrix, `npm run fidelity:ledger` which run-targets clear the floor.
 
-Format (TBD by operator, but suggested):
-```
-| A1 | claude: pass | naude: pass | quaude: fail | darwin-tui | config not persisted after relaunch |
-| A1 | naude: pass  | quaude: pass | - | netbsd-arm64 | - |
-```
-
-Rows that pass on all three engines are recorded once and marked green. Rows that diverge are recorded per engine with a divergence note.
-
----
-
-## Validation checklist
-
-Before shipping fidelity results:
-- [ ] All platform-sensitive rows have been run on at least the primary darwin and one exotic (recommended: NetBSD/arm64 for remote-exec proof, Haiku for the historical >64 KB deadlock).
-- [ ] F4 (trust-prompt iTerm2 freeze) and J6 (interactive `/remote-control` "is active") were both run interactively on the iTerm2 rig.
-- [ ] All three engines (Claude, naude, quaude) were tested on darwin; exotic rigs (NetBSD/arm64, Tiger PPC, Haiku, sparc) compared quaude against the darwin baseline, since naude cannot run there.
-- [ ] Any divergence between engines is localized per `RECIPE.md`'s localization rule: diverges at quaude but not naude ⇒ the tjs engine/node-shim; diverges at naude too ⇒ our SEA/build/shim-shared-with-naude; all three agree ⇒ fidelity holds. Claude is the reference baseline, never the blamed party.
-- [ ] Per-rig applet availability (`rg`/`bfs`/`ugrep`) was checked and both present/absent configs exercised where the `applets` axis applies.
-- [ ] sparc results were recorded even though no local reference engine was available (deterministic oracle + crash-safety as proxy).
+`test/fidelity/RESULTS.md` holds the rows written by hand until 2026-12-26. It is frozen: add nothing to it.
