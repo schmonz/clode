@@ -174,15 +174,26 @@ function build({ cache = STABLE_CACHE, naude = false, provider = providerBin(pro
 // Node SEA; ~33 s here). CLODE_NAUDE wins the same way CLODE_QUAUDE does. Under test/run.mjs it is built ONCE PER SUITE
 // RUN, not once per file: some ten files drive one, and a naude costs three times a quaude.
 const naudeOnce = once(() => (process.env.CLODE_TEST_RUN_TMP
-  ? oncePerRun(path.join(process.env.CLODE_TEST_RUN_TMP, 'shared-naude'), () => build({ naude: true })) : build({ naude: true })));
+  ? oncePerRun(path.join(process.env.CLODE_TEST_RUN_TMP, 'shared-naude'), () => build({ naude: true }), { ready: firstRun }) : build({ naude: true })));
+
+// firstRun(bin): { version }, or {} (and why, on stderr) when it did not answer: then each file asks for itself, and its own
+// test says so. Run by the maker, on the file everyone will use, so that no test's time pays for it, and the version it
+// gave is handed out with the path, so that ten files do not each start a naude to ask again. A start is not cheap: V8
+// compiles naude's 94.5 MB cli.cjs, which took 5 s and 7.7-10 GB of resident memory at its peak on an idle 16 GB Mac
+// (2026-12-26), 7-9 s the first time a new copy runs, and over 60 s once in CI (51905880864).
+function firstRun(bin, say = (m) => console.error(`built-binary: ${m}`)) {
+  const { nativeVersion } = require('../scripts/lib/native-oracle.cjs');
+  try { return { version: nativeVersion(bin) }; } catch (e) { say(e.message); return {}; }
+}
 
 // oncePerRun(dir, make): make() -> { path } | { skip }, made by the first process to ask and shared through `dir` (in
 // the run's temp root, which test/run.mjs removes). Everyone else waits for its answer, a failure included: a failed
 // build fails every test that asked, and is not tried again. The maker's own copy goes with it (registerCleanup), so the
-// shared one is a copy. A maker that died without answering is found by its pid and says so, rather than being waited for.
+// shared one is a copy, and `ready(copy)` runs on it before it is published; what it returns is published too. A maker
+// that died without answering is found by its pid and says so, rather than being waited for.
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
-function oncePerRun(dir, make, { limitMs = 900000 } = {}) {
+function oncePerRun(dir, make, { limitMs = 900000, ready = () => ({}) } = {}) {
   const answer = path.join(dir, 'answer.json'), maker = path.join(dir, 'maker');
   const publish = (a) => { fs.writeFileSync(`${answer}.part`, JSON.stringify(a)); fs.renameSync(`${answer}.part`, answer); };
   const read = () => {
@@ -200,7 +211,7 @@ function oncePerRun(dir, make, { limitMs = 900000 } = {}) {
         const shared = path.join(dir, path.basename(r.path));
         fs.copyFileSync(r.path, shared);
         fs.chmodSync(shared, 0o755);
-        publish({ path: shared });
+        publish({ ...ready(shared), path: shared });
       } else publish(r);
     } catch (e) { publish({ error: e.message }); }
     return read();
@@ -242,8 +253,8 @@ function naudeBeside(native, nativeSkip = 'no native runs here to judge naude ag
   const b = builtNaude();
   if (b.skip) return b;
   const { nativeVersion } = require('../scripts/lib/native-oracle.cjs');
-  const want = nativeVersion(native), have = nativeVersion(b.path);
-  if (!have || have !== want) throw new Error(`the naude ${b.path} says ${JSON.stringify(have)}, and native ${native} ${JSON.stringify(want)}`);
+  const want = nativeVersion(native), have = b.version || nativeVersion(b.path);
+  if (have !== want) throw new Error(`the naude ${b.path} says ${JSON.stringify(have)}, and native ${native} ${JSON.stringify(want)}`);
   return b;
 }
 
@@ -257,4 +268,4 @@ function builtQuaude() {
   return quaudeOnce();
 }
 
-module.exports = { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, buildQuaude: build, buildProduct, STABLE_CACHE, exeName };
+module.exports = { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, firstRun, buildQuaude: build, buildProduct, STABLE_CACHE, exeName };

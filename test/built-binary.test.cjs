@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, buildQuaude, buildProduct, exeName } = require('./built-binary.cjs');
+const { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, firstRun, buildQuaude, buildProduct, exeName } = require('./built-binary.cjs');
 const { stripComments } = require('./strip-comments.cjs');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
@@ -76,13 +76,42 @@ test('oncePerRun: the first process builds, every other one gets that answer, a 
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// The shared binary is run once by its maker, before anyone else may have it: macOS checks a file it has not run before, and
+// a naude's start is slow (built-binary.cjs firstRun), so no test's own time pays for either.
+test('oncePerRun: `ready` runs on the shared copy before it is published, and what it learned goes to everyone', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'once-ready-'));
+  try {
+    const dir = path.join(root, 'shared'), made = path.join(root, 'product');
+    const seen = [];
+    const ready = (p) => { seen.push([p, fs.existsSync(path.join(dir, 'answer.json'))]); return { version: 'v1' }; };
+    const ask = () => oncePerRun(dir, () => { fs.writeFileSync(made, 'x'); return { path: made }; }, { ready });
+    const a = ask();
+    assert.deepStrictEqual(ask(), a);
+    assert.strictEqual(a.version, 'v1');
+    assert.deepStrictEqual(seen, [[a.path, false]], 'once, on the shared copy, with nothing published yet');
+    assert.deepStrictEqual(oncePerRun(path.join(root, 'skip'), () => ({ skip: 'why' }), { ready }), { skip: 'why' });
+    assert.strictEqual(seen.length, 1, 'a skip has nothing to run');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+test('firstRun: the version a binary answers, or nothing (and a word on stderr) when it does not answer', () => {
+  assert.deepStrictEqual(firstRun(process.execPath), { version: process.version });
+  const said = [];
+  assert.deepStrictEqual(firstRun('/no/such/naude', (m) => said.push(m)), {});
+  assert.match(said.join(), /\/no\/such\/naude could not be started/);
+});
+
 test('naudeBeside: no naude without a native that runs, and one of another version THROWS', () => {
   const prev = process.env.CLODE_NAUDE;
   process.env.CLODE_NAUDE = process.execPath;   // it runs, and is not Claude Code's version
   try {
     if (naudeNotHere()) { assert.deepStrictEqual(naudeBeside('/any/native'), { skip: naudeNotHere() }); return; }
     assert.deepStrictEqual(naudeBeside(null, 'no native here'), { skip: 'no native here' });
-    assert.throws(() => naudeBeside('/no/such/native'), /the naude .* says .*, and native \/no\/such\/native/);
+    assert.throws(() => naudeBeside('/no/such/native'), /\/no\/such\/native could not be started/);
+    if (process.platform !== 'win32') {
+      const native = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'another-version-')), 'native');
+      fs.writeFileSync(native, "#!/bin/sh\necho '9.8.7 (Claude Code)'\n", { mode: 0o755 });
+      try { assert.throws(() => naudeBeside(native), /the naude .* says "v\d.*, and native .* "9\.8\.7 \(Claude Code\)"/); } finally { fs.rmSync(path.dirname(native), { recursive: true }); }
+    }
     process.env.CLODE_NAUDE = '/no/such/naude';
     assert.deepStrictEqual(naudeBeside('/any/native'), { skip: 'CLODE_NAUDE=/no/such/naude does not exist' });
   } finally { if (prev === undefined) delete process.env.CLODE_NAUDE; else process.env.CLODE_NAUDE = prev; }

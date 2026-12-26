@@ -45,11 +45,13 @@ class NativeOracleRefusal extends Error {
 }
 
 // A candidate RUNS when `--version` answers a version (a minimised carve, or another platform's binary, does not).
-// Asked once per path.
-const runsMemo = new Map();
-function runsHere(bin) {
-  if (!runsMemo.has(bin)) runsMemo.set(bin, /^\d+\.\d+\.\d+/.test(nativeVersion(bin)));
-  return runsMemo.get(bin);
+// One that ran into the time limit is not known to be either, and "no" would turn every native test into a skip: that
+// error passes through. Asked once per binary, by nativeVersion's own memo, which keeps no failure.
+function runsHere(bin, opts) {
+  try { return /^\d+\.\d+\.\d+/.test(nativeVersion(bin, opts)); } catch (e) {
+    if (e.timedOut) throw e;
+    return false;
+  }
 }
 
 // CLODE_NATIVE_CLAUDE, else the pinned provider that runs here (CLODE_PROVIDER_BIN, then
@@ -76,25 +78,39 @@ function resolveNativeOracle(env = process.env, opts = {}) {
   return resolveNativeClaude(env, opts);
 }
 
-// The first line `bin --version` prints. Asked once per binary: memoized on its path AND identity (size, mtime), so a
-// binary rewritten in place (an updater, a test's stand-in) is asked again; resolveNativeClaude asks it at every load
-// of every file that resolves a native. The HOME it runs under is its own and is removed after (it leaked one temp dir
-// per call before, fidelity-matrix Task 7b review).
+// The first line `bin --version` prints. An answer is asked for once per binary: memoized on its path AND identity (size,
+// mtime), so a binary rewritten in place (an updater, a test's stand-in) is asked again; resolveNativeClaude asks it at
+// every load of every file that resolves a native. The HOME it runs under is its own and is removed after (it leaked one
+// temp dir per call before, fidelity-matrix Task 7b review).
+//
+// NO ANSWER THROWS, SAYING WHY, AND NO FAILURE IS KEPT. In CI 51905880864 one naude ran into the 60 s limit; "" came back
+// and was kept, and thirteen tests failed on it, none of them saying that anything had timed out. The load and the free
+// memory are named because a naude's start needs gigabytes (test/built-binary.cjs firstRun).
 const versionMemo = new Map();
-function nativeVersion(bin) {
+const GB = 2 ** 30;
+function nativeVersion(bin, { timeoutMs = 60000 } = {}) {
   let key = null;
   try { const st = fs.statSync(bin); key = `${bin}\0${st.size}\0${st.mtimeMs}`; } catch { /* absent: ask, and let it say so */ }
   if (key && versionMemo.has(key)) return versionMemo.get(key);
   // a home of its own, never the developer's (test/bundle-home-hermetic.test.cjs, ruling G32)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'native-version-home-'));
-  let v;
+  const t0 = Date.now();
+  let r;
   try {
     const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), DISABLE_AUTOUPDATER: '1' };
     delete env.NODE_PATH;
-    const r = spawnSync(bin, ['--version'], { encoding: 'utf8', env, timeout: 60000 });
-    v = ((r.stdout || '') + (r.stderr || '')).split('\n')[0].trim();
+    r = spawnSync(bin, ['--version'], { encoding: 'utf8', env, timeout: timeoutMs });
   } finally { fs.rmSync(home, { recursive: true, force: true }); }
-  if (key) versionMemo.set(key, v);
+  const ms = Date.now() - t0;
+  const v = ((r.stdout || '') + (r.stderr || '')).split('\n')[0].trim();
+  if (r.error && r.error.code === 'ETIMEDOUT') {
+    throw Object.assign(new NativeOracleRefusal(`${bin} did not answer --version within ${timeoutMs} ms (stopped after ${ms} ms; load average `
+      + `${os.loadavg()[0].toFixed(1)}, ${(os.freemem() / GB).toFixed(1)} of ${(os.totalmem() / GB).toFixed(1)} GB of memory free)`), { timedOut: true });
+  }
+  if (r.error) throw new NativeOracleRefusal(`${bin} could not be started: ${r.error.message}`);
+  if (r.signal) throw new NativeOracleRefusal(`${bin} --version was killed by ${r.signal} after ${ms} ms${v ? `, having said ${JSON.stringify(v)}` : ''}`);
+  if (!v) throw new NativeOracleRefusal(`${bin} printed nothing for --version (exit ${r.status})`);
+  if (key && r.status === 0) versionMemo.set(key, v);
   return v;
 }
 
@@ -158,4 +174,4 @@ function runInNative(bin, programSource, opts = {}) {
   }
 }
 
-module.exports = { resolveNativeClaude, resolveNativeOracle, nativeVersion, runInNative, preloadEnv, preloadOption, NativeOracleRefusal };
+module.exports = { resolveNativeClaude, resolveNativeOracle, nativeVersion, runsHere, runInNative, preloadEnv, preloadOption, NativeOracleRefusal };

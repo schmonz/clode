@@ -6,7 +6,7 @@
 // wrong answer from a right one when native is present.
 const test = require('node:test');
 const assert = require('node:assert');
-const { resolveNativeClaude, resolveNativeOracle, nativeVersion, runInNative, preloadOption } =
+const { resolveNativeClaude, resolveNativeOracle, nativeVersion, runsHere, runInNative, preloadOption } =
   require('../scripts/lib/native-oracle.cjs');
 
 test('refuses a binary that does not exist', () => {
@@ -77,6 +77,49 @@ test('nativeVersion leaves no temp HOME behind, and asks a binary once', () => {
   assert.ok(made.length <= 1, `asked ${made.length} times`);
   assert.deepStrictEqual(made.filter((d) => fs.existsSync(d)), [], 'the temp HOME is removed');
 });
+
+// ONE BAD ANSWER MUST NOT OUTLIVE ITS ASK. CI 51905880864: tools-local's first `naude --version` ran into the 60 s limit,
+// its "" was kept for that binary, and the file's twelve other naude tests failed on it in under 1 ms each, all of them
+// saying only that naude says "". Each stand-in here fails the first time it is asked and answers the second time; its
+// own size and mtime, which the memo is keyed on, do not change.
+const FAILS_ONCE = {
+  'prints nothing': ['exit 0', /printed nothing for --version \(exit 0\)/],
+  'is killed': ['kill -9 $$', /was killed by SIGKILL/],
+  'runs into the limit': ['exec sleep 30', /did not answer --version within 1500 ms \(stopped after \d+ ms; load average [\d.]+, [\d.]+ of [\d.]+ GB of memory free\)/],
+};
+const UNIX_ONLY = { skip: process.platform === 'win32' && 'the stand-ins are #!/bin/sh scripts' };
+function standIns(fn) {
+  const fs = require('node:fs'), path = require('node:path');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'fails-once-'));
+  const standIn = (name, body) => {
+    const bin = path.join(root, name);
+    fs.writeFileSync(bin, `#!/bin/sh\nif [ ! -f '${bin}.asked' ]; then : >'${bin}.asked'; ${body}; fi\necho '9.8.7 (Claude Code)'\n`, { mode: 0o755 });
+    return bin;
+  };
+  try { fn(standIn); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+}
+test('a --version that failed says how, and is asked again: no failure is kept', UNIX_ONLY, () => standIns((standIn) => {
+  for (const [what, [body, said]] of Object.entries(FAILS_ONCE)) {
+    const bin = standIn(what.replace(/ /g, '-'), body);
+    assert.throws(() => nativeVersion(bin, { timeoutMs: 1500 }), said, what);
+    assert.strictEqual(nativeVersion(bin), '9.8.7 (Claude Code)', `${what}: the failure was kept`);
+  }
+  const bin = standIn('fails-with-words', 'echo "cannot open the bundle" >&2; exit 3');
+  assert.strictEqual(nativeVersion(bin), 'cannot open the bundle', 'the words of a failure are still its answer');
+  assert.strictEqual(nativeVersion(bin), '9.8.7 (Claude Code)', 'and are not kept either');
+  assert.throws(() => nativeVersion('/no/such/native'), /\/no\/such\/native could not be started: .*ENOENT/);
+}));
+// The resolver's own memo: "this candidate does not run here" turns every native test in the file into a skip.
+test('a candidate that failed once is asked again; one that ran into the limit is an error, never "does not run here"', UNIX_ONLY, () => standIns((standIn) => {
+  for (const what of ['prints nothing', 'is killed']) {
+    const bin = standIn(what.replace(/ /g, '-'), FAILS_ONCE[what][0]);
+    assert.deepStrictEqual([runsHere(bin), runsHere(bin)], [false, true], what);
+  }
+  const slow = standIn('slow', 'exec sleep 30');
+  const o = { runs: (b) => runsHere(b, { timeoutMs: 1500 }) };
+  assert.throws(() => resolveNativeClaude({ CLODE_PROVIDER_BIN: slow }, o), /did not answer --version within 1500 ms/);
+  assert.strictEqual(resolveNativeClaude({ CLODE_PROVIDER_BIN: slow }, o), slow);
+}));
 
 // THE PRELOAD PATH, AS BUN READS IT. Bun splits BUN_OPTIONS itself (src/bun_core/util.rs append_options_env, read at tag
 // bun-v1.4.3): a word that is not an option loses a backslash from each `\x`, ends at whitespace, and has its quotes taken
