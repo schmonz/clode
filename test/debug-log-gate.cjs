@@ -67,6 +67,17 @@ const KNOWN = Object.freeze([
       + 'entry: "a race on either runtime"). Not a shim divergence',
     example: '2026-12-06T23:08:10.962Z [ERROR] [Bootstrap] fetch failed: AxiosError: Request failed with status code 401' },
 ]);
+// THE ONE EXCUSE FOR ANOTHER HOST: the bundle also ships its own logs to Datadog, with the same 5 s timeout, and apiReachable
+// says nothing about that host. One slow flush there failed 20 tool rows whose every answer equalled native's (Mavericks
+// rig, 2026-12-26; musl, 2026-12-25). So a flush that timed out ALONE is a note. Beside any other timeout it is a finding:
+// a quaude whose requests hang (the Writable _final bug) times out on every host, and its other lines say so.
+const FLUSH_TIMEOUT = /Failed to flush logs to Datadog: \S*Error: timeout of (?:\d+|N)ms exceeded$/;
+function excuseLoneFlush(f, label, notes) {
+  const flushes = f.timeouts.filter((l) => FLUSH_TIMEOUT.test(l));
+  if (!flushes.length || flushes.length !== f.timeouts.length) return f;
+  notes.push(`${label}: ${flushes.length} log flush(es) to Datadog timed out and no other request did, so they were NOT judged`);
+  return { ...f, timeouts: [], newErrors: f.newErrors.filter((s) => !FLUSH_TIMEOUT.test(s)) };
+}
 const isKnown = (line, known) => known.some((k) => k.match.test(line) || k.match.test(shape(line)));
 
 const DEBUG_LINE = /^\S+ \[(DEBUG|INFO|WARN|ERROR)\] /m;
@@ -114,7 +125,7 @@ function judgeDebugLog({ label = 'quaude', quaude, reference, known = KNOWN, rea
   }
   if (reference != null && DEBUG_LINE.test(reference)) {
     out.mode = 'differential';
-    const f = findings({ quaude, naude: reference });
+    const f = excuseLoneFlush(findings({ quaude, naude: reference }), label, out.notes);
     for (const l of f.shimFaults) if (!isKnown(l, known)) out.findings.push(`shim fault: ${l}`);
     for (const l of f.timeouts) if (!isKnown(l, known)) out.findings.push(`timeout the reference does not log: ${l}`);
     for (const s of f.newErrors) if (!isKnown(s, known)) out.findings.push(`[ERROR] shape the reference does not log (KNOWN does not name it): ${s}`);
@@ -122,7 +133,7 @@ function judgeDebugLog({ label = 'quaude', quaude, reference, known = KNOWN, rea
   }
   out.mode = 'absolute';
   out.notes.push(`${label}: no reference log for this scenario, so the absolute rules alone (shim faults, timeouts; KNOWN)`);
-  const f = findings({ quaude, naude: '' });
+  const f = excuseLoneFlush(findings({ quaude, naude: '' }), label, out.notes);
   for (const l of f.shimFaults) if (!isKnown(l, known)) out.findings.push(`shim fault: ${l}`);
   const net = reachable === undefined ? apiReachable() : reachable;
   if (net) {

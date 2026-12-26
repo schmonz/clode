@@ -87,6 +87,25 @@ test('the debug-log scan finds every red line, and nothing in what naude also lo
   assert.deepStrictEqual(findings({ quaude: RED.axiosTimeout, naude: RED.axiosTimeout.replace('5000', '5000') }).timeouts, []);
 });
 
+// The Mavericks rig, 2026-12-26: 20 tool rows went red for this one line, every answer of theirs equal to native's.
+const DATADOG = '2026-12-26T19:53:27.215Z [ERROR] Failed to flush logs to Datadog: AxiosError: timeout of 5000ms exceeded';
+test('a Datadog flush that timed out alone is a note; beside any other timeout, or failing any other way, it is a finding', () => {
+  const quiet = '2026-12-26T19:53:20.000Z [DEBUG] start';
+  const judge = (lines, reference) => judgeDebugLog({ quaude: [quiet, ...lines].join('\n'), reference, reachable: true });
+  for (const reference of [undefined, NAUDE]) {
+    const mode = reference ? 'differential' : 'absolute';
+    const alone = judge([DATADOG], reference);
+    assert.deepStrictEqual(alone.findings, [], mode);
+    assert.match(alone.notes.join('\n'), /Datadog[\s\S]*NOT judged/, `${mode}: the excuse is said, never silent`);
+    // requests that hang are quaude's fault however many hosts they reach: both lines are findings then
+    const both = judge([DATADOG, RED.axiosTimeout], reference).findings.join('\n');
+    assert.match(both, /Datadog/, mode);
+    assert.match(both, /\[Bootstrap\]/, mode);
+    assert.strictEqual(judge([DATADOG.replace('AxiosError: timeout of 5000ms exceeded', 'TypeError: not a function')], reference).findings.length > 0, true, mode);
+  }
+  assert.match(judge([DATADOG.replace('AxiosError: timeout of 5000ms exceeded', 'AxiosError: socket hang up')], NAUDE).findings.join(), /Datadog/);
+});
+
 function run(cmd, args, dir, env, timeoutMs) {
   if (wantsTrampoline(process.platform, isApeFile(cmd))) { args = ['-c', '"$@"', 'sh', cmd, ...args]; cmd = '/bin/sh'; }
   return spawnCollect(cmd, args, { cwd: dir, env }, { timeoutMs });
