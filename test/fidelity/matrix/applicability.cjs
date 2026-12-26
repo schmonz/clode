@@ -8,7 +8,7 @@
 //      Node is the one `clode build naude` embeds: canonical-name's targetToNode admits the platform's
 //      OS/arch, clode-node's pinnedNodeRefusal says the pin carries that build, and the binary itself
 //      (clode-node's nodeBinPath, where `clode fetch node --target` / ensurePinnedNode put it) says
-//      what it needs from the box, read from its header by binary-requirements.cjs:
+//      what it needs from the box, read from its header by scripts/lib/binary-requirements.cjs:
 //        - a platform id naming a macOS version (darwin-x64-10.9, Mavericks): the Mach-O's minos;
 //        - a platform id naming a libc (linux-x64-musl, linux-x64-glibc): the ELF's PT_INTERP loader
 //          (the pinned official Node asks for glibc's /lib64/ld-linux-x86-64.so.2, absent on musl).
@@ -36,7 +36,7 @@ const { providerFor, upstreamCarvesOs } = require('../../../libexec/provider-pol
 const fs = require('node:fs');
 const { pinnedNodeRefusal, nodeBinPath } = require('../../../libexec/clode-node.cjs');
 const { compareVersions } = require('../../../libexec/version-compare.cjs');
-const { macosMinOfFile, elfInterpreterOfFile } = require('./binary-requirements.cjs');
+const { macosMinOfFile, elfInterpreterOfFile } = require('../../../scripts/lib/binary-requirements.cjs');
 
 // Family -> the subjects whose own engine IS that family's reference (derivation 3).
 const OWN_ENGINE = { node: ['naude'] };

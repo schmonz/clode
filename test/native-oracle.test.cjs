@@ -89,6 +89,8 @@ const FAILS_ONCE = {
   'says something else': ['echo "starting up"; exit 0', /answered --version with "starting up", which is not a version/],
   'runs into the limit': ['exec sleep 30', /did not answer --version within 1500 ms \(stopped after \d+ ms; load average [\d.]+, [\d.]+ of [\d.]+ GB of memory free\)/],
 };
+// the short limit is for the stand-in that never answers: on a loaded box another's own failure takes longer than that
+const limitFor = (what) => (what === 'runs into the limit' ? { timeoutMs: 1500 } : {});
 const UNIX_ONLY = { skip: process.platform === 'win32' && 'the stand-ins are #!/bin/sh scripts' };
 function standIns(fn) {
   const fs = require('node:fs'), path = require('node:path');
@@ -103,7 +105,7 @@ function standIns(fn) {
 test('a --version that failed says how, and is asked again: no failure is kept', UNIX_ONLY, () => standIns((standIn) => {
   for (const [what, [body, said]] of Object.entries(FAILS_ONCE)) {
     const bin = standIn(what.replace(/ /g, '-'), body);
-    assert.throws(() => nativeVersion(bin, { timeoutMs: 1500 }), said, what);
+    assert.throws(() => nativeVersion(bin, limitFor(what)), said, what);
     assert.strictEqual(nativeVersion(bin), '9.8.7 (Claude Code)', `${what}: the failure was kept`);
   }
   assert.throws(() => nativeVersion('/no/such/native'), /\/no\/such\/native could not be started: .*ENOENT/);
@@ -111,37 +113,41 @@ test('a --version that failed says how, and is asked again: no failure is kept',
 // "This candidate does not run here" turns every native test in the file into a skip, so it is said only of a file this
 // host cannot run: another OS's or processor's, another libc's, or one that is no program (a minimised carve).
 test('a candidate that started and failed is an error, asked again the next time, never "does not run here"', UNIX_ONLY, () => standIns((standIn) => {
-  const o = { runs: (b) => runsHere(b, { timeoutMs: 1500 }) };
   for (const [what, [body, said]] of Object.entries(FAILS_ONCE)) {
+    const o = { runs: (b) => runsHere(b, limitFor(what)) };
     const bin = standIn(what.replace(/ /g, '-'), body);
     assert.throws(() => resolveNativeClaude({ CLODE_PROVIDER_BIN: bin }, o), said, what);
-    assert.strictEqual(resolveNativeClaude({ CLODE_PROVIDER_BIN: bin }, o), bin, what);
+    assert.strictEqual(resolveNativeClaude({ CLODE_PROVIDER_BIN: bin }), bin, what);
   }
 }));
-test('a file this host cannot run "does not run here": a skip, not an error', UNIX_ONLY, () => standIns((standIn, root) => {
+// Said from the file's header, before anything runs it: exec's refusal reads differently on each system (glibc and NetBSD
+// hand the file to /bin/sh: exit 127 or 2, and no error). test/fidelity/matrix/binary-requirements.test.cjs has every shape;
+// these are real files, on whichever host this is.
+test('a file this host cannot run "does not run here": a skip, not an error, and it is not run', UNIX_ONLY, () => standIns((standIn, root) => {
   const fs = require('node:fs'), path = require('node:path');
-  const put = (name, bytes, mode) => { const f = path.join(root, name); fs.writeFileSync(f, bytes, { mode }); return f; };
+  const { macho, elf, pe, BUILD } = require('./fidelity/matrix/binary-fixtures.cjs');
+  const put = (name, bytes, mode = 0o755) => { const f = path.join(root, name); fs.writeFileSync(f, bytes, { mode }); return f; };
+  const mac = process.platform === 'darwin', arm = process.arch === 'arm64';
   const cannot = {
-    'a minimised carve, not executable (EACCES)': put('carve', 'x', 0o644),
-    // a header of another system's kind: ENOEXEC here
-    'another system\'s binary': put('foreign', process.platform === 'darwin' ? Buffer.concat([Buffer.from('7f454c46020101', 'hex'), Buffer.alloc(200)])
-      : Buffer.concat([Buffer.from('cffaedfe', 'hex'), Buffer.alloc(200)]), 0o755),
-    // a glibc binary on musl: the file is there and its loader is not, which is ENOENT, as for a missing `#!`
-    'a loader this system has not got': put('no-loader', '#!/no/such/loader\n', 0o755),
-    // the loaders' own words, each then dying as that system's does
-    'a Mach-O too new for this macOS (Mavericks)': standIn('dyld', 'echo "dyld: unknown required load command 0x80000034" >&2; kill -TRAP $$'),
-    'the same, macOS 12 on': standIn('dyld12', 'echo "dyld[812]: Symbol not found: _x" >&2; kill -ABRT $$'),
-    'a glibc too old': standIn('glibc', 'echo "$0: /lib/libc.so.6: version \\`GLIBC_2.38\' not found (required by $0)" >&2; exit 1'),
-    'a musl binary short of a library': standIn('musl', 'echo "Error loading shared library libstdc++.so.6: No such file or directory (needed by $0)" >&2; exit 127'),
+    'a minimised carve, not executable': put('carve', 'x', 0o644),
+    'a Windows program': put('pe', pe(arm ? 0xaa64 : 0x8664)),
+    'a Mach-O of another system, or one too new for this macOS': put('macho', macho({ cpu: arm ? 0x0100000c : 0x01000007, cmds: [BUILD(99, 0)] })),
+    'an ELF for another processor': put('elf-other', elf([[1]], { machine: arm ? 62 : 183 })),
+    'an ELF for this one, whose loader is not here': put('elf-no-loader', elf([[3, '/no/such/ld-linux.so.1']], { machine: arm ? 183 : 62 })),
+    'a script whose interpreter is not here': put('no-interpreter', '#!/no/such/sh\n'),
   };
   for (const [what, bin] of Object.entries(cannot)) {
     assert.strictEqual(runsHere(bin), false, what);
-    if (!/^(a Mach|the same|a glibc|a musl)/.test(what)) assert.strictEqual(resolveNativeClaude({ CLODE_PROVIDER_BIN: bin }), null, what);
+    assert.strictEqual(resolveNativeClaude({ CLODE_PROVIDER_BIN: bin }), null, what);
+    assert.throws(() => nativeVersion(bin), (e) => e.cannotRun === true && /cannot run on this host: it (is|asks|needs)/.test(e.message), what);
   }
-  const short = standIn('short', 'echo "$0: error while loading shared libraries: libc.so.6: failed to map segment from shared object: Cannot allocate memory" >&2; exit 127');
-  assert.throws(() => runsHere(short), /exited 127/, 'a host out of memory is not a wrong libc');
+  // no guess: a header that does not say is an error
+  assert.throws(() => runsHere(put('unknown', 'no program at all')), /was not run, for its header does not say whether this host can: it begins with 6e6f2070/);
+  // the header says it runs here, so what its loader or shell then says is a failure
+  const lib = standIn('lib', 'echo "$0: error while loading shared libraries: libx.so: cannot open shared object file" >&2; exit 127');
+  assert.throws(() => runsHere(lib), /exited 127, having said/);
+  if (mac) assert.match(require('../scripts/lib/binary-requirements.cjs').runsOnFile(cannot['a Mach-O of another system, or one too new for this macOS']).why, /needs macOS 99\.0/);
 }));
-
 // THE PRELOAD PATH, AS BUN READS IT. Bun splits BUN_OPTIONS itself (src/bun_core/util.rs append_options_env, read at tag
 // bun-v1.4.3): a word that is not an option loses a backslash from each `\x`, ends at whitespace, and has its quotes taken
 // off. A Windows path given bare lost every separator: `preload not found "D:a_tempclode-run-..."`, nine tests, CI 51849239267,

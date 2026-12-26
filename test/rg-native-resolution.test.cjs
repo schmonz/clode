@@ -95,10 +95,12 @@ test('a native that started and failed is an error, and is asked again; one this
       exit: ['echo "out of memory" >&2; exit 3', /exited 3, having said "out of memory"/],
     };
     for (const [what, [first, said]] of Object.entries(fails)) {
+      // the short limit only where it is the point: on a loaded box the others can take longer than that to fail
+      const limit = what === 'timeout' ? { timeoutMs: 1500 } : {};
       const n = put(`native-${what}`, first, '9.8.7 (Claude Code)'), g = put(`rg-${what}`, first, RG);
-      assert.throws(() => pr.runnableNative(n, { timeoutMs: 1500 }), said, `native: ${what}`);
+      assert.throws(() => pr.runnableNative(n, limit), said, `native: ${what}`);
       assert.strictEqual(pr.runnableNative(n), n.CLODE_PROVIDER_BIN, `native: the ${what} was kept`);
-      assert.throws(() => pr.rgOracle(g, { timeoutMs: 1500 }), said, `rg: ${what}`);
+      assert.throws(() => pr.rgOracle(g, limit), said, `rg: ${what}`);
       assert.deepStrictEqual(pr.rgNative(g), { bin: g.CLODE_PROVIDER_BIN, version: RG }, `rg: the ${what} was kept`);
     }
     const carve = put('carve', ':', RG, 0o644);   // a minimised carve is not executable

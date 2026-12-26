@@ -44,8 +44,8 @@ class NativeOracleRefusal extends Error {
   constructor(msg) { super(msg); this.name = 'NativeOracleRefusal'; }
 }
 
-// A candidate RUNS when `--version` answers a version. It does not run HERE only when this host cannot run it (cannotRun,
-// below); then every native test is a skip. A native that started and failed is no such thing: its error passes through.
+// A candidate RUNS when `--version` answers a version. It does not run HERE only when its own header says that this host
+// cannot run it (askVersion's cannotRun); then every native test is a skip. A native that started and failed is no such thing: its error passes through.
 function runsHere(bin, opts) {
   try { return /^\d+\.\d+\.\d+/.test(nativeVersion(bin, opts)); } catch (e) {
     if (e.cannotRun) return false;
@@ -77,28 +77,6 @@ function resolveNativeOracle(env = process.env, opts = {}) {
   return resolveNativeClaude(env, opts);
 }
 
-// THIS HOST CANNOT RUN IT: another system's or processor's binary, another libc's, or a file that is no program (a
-// minimised carve is not executable). Said by exec, or by the loader before the program's own code starts. Measured
-// 2026-12-26 with the pinned natives on macOS arm64: linux-amd64 and windows-amd64 give ENOEXEC. ENOENT for a file that is
-// there is a loader that is not (a glibc binary on musl); errno 86 is macOS's "bad CPU type". Windows has a code of its own
-// for a bad .exe, or none.
-const CANNOT_EXEC = new Set(['ENOEXEC', 'EACCES', 'EFTYPE', 'EBADARCH', 'Unknown system error -86', ...(process.platform === 'win32' ? ['UNKNOWN'] : [])]);
-const LOADER_REFUSES = /^(?:dyld(?:\[\d+\])?: |.*: error while loading shared libraries: |.*: version `GLIBC\w*_[\w.]+' not found|Error loading shared library |Error relocating )/m;
-const SHORT_OF_MEMORY = /Cannot allocate memory|failed to map segment|Too many open files/;
-// illumos and Solaris kill a Linux binary whose loader they have not got, and say so on the terminal alone.
-function wantsLinuxLoader(bin) {
-  if (process.platform === 'linux') return false;
-  const head = Buffer.alloc(4096);
-  const fd = fs.openSync(bin, 'r');
-  try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
-  return head.toString('latin1', 0, 4) === '\x7fELF' && /\/ld-(?:linux|musl)/.test(head.toString('latin1'));
-}
-function cannotRun(bin, r) {
-  if (r.error) return CANNOT_EXEC.has(r.error.code) || (r.error.code === 'ENOENT' && fs.existsSync(bin));
-  const said = String(r.stderr || '');
-  return (LOADER_REFUSES.test(said) && !SHORT_OF_MEMORY.test(said)) || (!!r.signal && wantsLinuxLoader(bin));
-}
-
 // askVersion(bin, { argv0, withEnv, reads, a }) -> what `bin --version` printed: exit 0, and `reads` matches it (`a` names
 // what that is). `withEnv(ask)` calls ask(env) with the environment to ask under. Kept per binary: by its path, the name it
 // is run under, AND its identity (size, mtime), so a binary rewritten in place (an updater, a test's stand-in) is asked
@@ -106,14 +84,21 @@ function cannotRun(bin, r) {
 //
 // ANYTHING ELSE THROWS, SAYING WHY, AND NO FAILURE IS KEPT. In CI 51905880864 one naude ran into the 60 s limit; "" came
 // back and was kept, and thirteen tests failed on it, none of them saying that anything had timed out. The load and the
-// free memory are named because a naude's start needs gigabytes (test/built-binary.cjs firstRun). The error's `cannotRun`
-// is true for a file this host cannot run, the one failure that a caller may take for "no native here".
+// free memory are named because a naude's start needs gigabytes (test/built-binary.cjs firstRun). 
+//
+// WHETHER THIS HOST CAN RUN THE FILE AT ALL is read from the file's header before it is run (binary-requirements.cjs
+// runsOnFile). One that cannot is not run, and its error has `cannotRun`: the one failure a caller may take for "no native
+// here". One whose header says it can, and which then fails, has failed. A header that says neither is an error that says so.
 const versionMemo = new Map();
 const GB = 2 ** 30;
 function askVersion(bin, { argv0, withEnv, reads, a, timeoutMs = 60000 }) {
   let key = null;
   try { const st = fs.statSync(bin); key = `${bin}\0${argv0 || ''}\0${st.size}\0${st.mtimeMs}`; } catch { /* absent: ask, and let it say so */ }
   if (key && versionMemo.has(key)) return versionMemo.get(key);
+  // an absent file is asked, and spawn says so
+  const here = key ? require('./binary-requirements.cjs').runsOnFile(bin) : { runs: true };
+  if (here.runs === false) throw Object.assign(new NativeOracleRefusal(`${bin} cannot run on this host: it ${here.why}`), { cannotRun: true });
+  if (here.undecided) throw new NativeOracleRefusal(`${bin} was not run, for its header does not say whether this host can: ${here.undecided}`);
   const t0 = Date.now();
   const r = withEnv((env) => spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: timeoutMs, ...(argv0 ? { argv0 } : {}), env }));
   const ms = Date.now() - t0;
@@ -126,7 +111,7 @@ function askVersion(bin, { argv0, withEnv, reads, a, timeoutMs = 60000 }) {
         : !v ? `printed nothing for --version (exit ${r.status})`
           : r.status !== 0 ? `--version exited ${r.status}${having}`
             : !reads.test(out) ? `answered --version with ${JSON.stringify(v)}, which is not ${a}` : null;
-  if (how) throw Object.assign(new NativeOracleRefusal(`${bin}${argv0 ? ` (run as ${argv0})` : ''} ${how}`), { cannotRun: cannotRun(bin, r) });
+  if (how) throw new NativeOracleRefusal(`${bin}${argv0 ? ` (run as ${argv0})` : ''} ${how}`);
   if (key) versionMemo.set(key, out);
   return out;
 }
