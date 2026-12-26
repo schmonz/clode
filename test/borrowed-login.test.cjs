@@ -83,19 +83,26 @@ test('a denial, an expiry, an unavailable or unanswered Keychain is the lender\'
   is([[lent], []], false, null);   // the turn ended while the client was reading once more
   mixed([{ read: 1, asked: true }, { read: 2, asked: true }, { read: 2, lent: true }, { read: 1, ...denied }], true, /^denied$/);
 });
+const turnOver = (l, body) => {
+  fs.writeFileSync(l.security, `#!/bin/sh\n${body}\n`);
+  const b = borrowLogin({ dir: fs.mkdtempSync(path.join(l.dir, 'turn-')), realHome: l.realHome, security: l.security });
+  return { b, args: ['security', ['find-generic-password', '-w', '-s', ITEM], { env: b.env({ PATH: '/usr/bin:/bin' }), stdio: 'ignore' }] };
+};
 test('the turn\'s `security` says how the real one failed, and whose failure that is', { skip: SKIP }, (t) => {
   const l = lender(t);
-  const turn = (body) => {
-    fs.writeFileSync(l.security, `#!/bin/sh\n${body}\n`);
-    const b = borrowLogin({ dir: fs.mkdtempSync(path.join(l.dir, 'turn-')), realHome: l.realHome, security: l.security });
-    return { b, args: ['security', ['find-generic-password', '-w', '-s', ITEM], { env: b.env({ PATH: '/usr/bin:/bin' }), stdio: 'ignore' }] };
-  };
-  const go = (body) => { const { b, args } = turn(body); spawnSync(...args); return b.outcome(); };
+  const go = (body) => { const { b, args } = turnOver(l, body); spawnSync(...args); return b.outcome(); };
   for (const code of [128, 51, 53, 37, 36, 29, 24]) assert.equal(go(`exit ${code}`).lenderRefused, true, String(code));
   for (const code of [2, 44, 1, 50]) { const r = go(`exit ${code}`); assert.equal(r.lenderRefused, false, String(code)); assert.match(r.problem, new RegExp(`exited ${code}\\)`)); }
+});
+// WHOSE PROCESS IT IS, ONLY A MAC'S `ps` CAN SAY. macOS keeps the time a process started. Linux's ps works it out from the time of the
+// boot, cut to whole seconds, so it is up to a second early: 107 of 120 processes just started looked older than their own start
+// (node:24-trixie, 2026-12-26; macOS 0 of 600), and what is in doubt is not stopped. A turn needs a Keychain, so it runs only there.
+const PS = 'whether a process is ours is read from ps, whose start times are exact on macOS alone';
+test('a Keychain prompt nobody answers is the lender\'s, and goes when the turn does', { skip: onlyOn('darwin', PS) }, (t) => {
+  const l = lender(t);
   // a prompt nobody answers, in a client that gives up on it once it has been up a while, and in one still waiting at the end
   for (const givesUp of [true, false]) {
-    const { b, args } = turn(PROMPTS);
+    const { b, args } = turnOver(l, PROMPTS);
     const c = spawn(...args);
     t.after(() => c.kill('SIGKILL'));
     const log = path.join(path.dirname(b.home), 'login.log');
@@ -114,7 +121,7 @@ const alive = (pid) => { const r = spawnSync('/bin/ps', ['-o', 'stat=', '-p', St
 const until = (yes, ms = 60000) => { for (const end = Date.now() + ms; Date.now() < end; spawnSync('sleep', ['0.1'])) if (yes()) return true; return yes(); };
 
 // Review N12: a pid whose process ended belongs to whoever gets it next.
-test('the end of a turn stops only the `security` it started and that is still open, never the pid\'s next owner', { skip: SKIP }, (t) => {
+test('the end of a turn stops only the `security` it started and that is still open, never the pid\'s next owner', { skip: onlyOn('darwin', PS) }, (t) => {
   const l = lender(t);
   fs.writeFileSync(l.security, `#!/bin/sh\n${PROMPTS}\n`);
   const argv = ['find-generic-password', '-w', '-s', ITEM];
@@ -138,7 +145,15 @@ test('the end of a turn stops only the `security` it started and that is still o
   assert.equal(ends({ ...read, parent: process.pid + 1 }, waiting), false, 'another parent');
   assert.equal(ends({ read: 'a', asked: true, pid: c.pid }, waiting), false, 'nothing known of it but its pid');
   assert.equal(ends(read, waiting), true, 'the read\'s own process, still open');
-  for (const line of ['', undefined, 'garbage', `${process.pid} not a date ${read.command}`]) assert.equal(ours(read, line), false, String(line));
+});
+test('a process is a read\'s own only by its parent, its start and its whole command', () => {
+  const at = new Date(2026, 11, 26, 9, 5, 7).getTime(), started = (s) => `Sat Dec 26 09:05:${s} 2026`;
+  const read = { pid: 9, parent: 70, from: at + 300, by: at + 450, command: '/x/security find -s A B' };
+  const is = (line, r = read) => ours(r, line);
+  for (const line of [`   70 ${started('07')}     ${read.command}\n`, `1 ${started('07')} ${read.command}`, `70 ${started('07')} /bin/sh ${read.command}`]) assert.equal(is(line), true, line);
+  for (const line of ['', undefined, 'garbage', `70 not a date ${read.command}`, `71 ${started('07')} ${read.command}`, `70 ${started('06')} ${read.command}`, `70 ${started('08')} ${read.command}`,
+    `70 ${started('07')} ${read.command} C`, `70 ${started('07')} vi ${read.command}`, `70 ${started('07')} /x/security`]) assert.equal(is(line), false, String(line));
+  for (const k of ['parent', 'from', 'by', 'command']) assert.equal(is(`1 ${started('07')} ${read.command}`, { ...read, [k]: undefined }), false, `without its ${k}`);
 });
 
 test('no turn starts on a login that is denied, absent, or too short for two turns', { skip: SKIP }, (t) => {

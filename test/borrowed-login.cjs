@@ -99,7 +99,8 @@ function outcome(events) {
 
 // IS THIS PROCESS THE `security` WE STARTED FOR THIS READ? A pid is used again once its process is gone, and the next owner is one of the
 // developer's own (review N12). `line` is what `ps` says of the pid now: its parent (our stand-in, or launchd once that is gone),
-// its start (`ps` gives whole seconds) and its command must all be that read's. Anything missing or unreadable is a no.
+// its start (`ps` gives whole seconds) and its command must all be that read's. Anything missing or unreadable is a no. macOS keeps the
+// start as the clock read then, so its own always fits; Linux's ps can be a second early, and there an own process may be left alone.
 function ours(read, line) {
   const m = /^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d\d:\d\d:\d\d\s+\d{4})\s+(.*?)\s*$/.exec(line || '');
   if (!m || !read.command || !read.parent) return false;
