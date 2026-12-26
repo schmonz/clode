@@ -132,7 +132,8 @@ const WRAP_SCENE = { mockText: WRAP_REPLY, settings: { showTurnDuration: false }
 
 // EACH SUBJECT'S STATE: { skip }, { broken } (its build failed: its tests fail, and only its) or { bin }. SCENES holds per
 // scene { what, quaude, refused, naude }: each subject's settled scene (settleScene) against the ONE native frame, and
-// `refused`, quaude's debug log refused by the capture, which fails quaude's gate and leaves native's frame to naude.
+// `refused`, quaude's debug log refused by the capture, which fails quaude's gate and leaves native's frame to naude;
+// `naudeFault`, the harness's own fault in naude's capture, which fails naude's test and nobody else's.
 let Q = {}, N = {}, VERSION = null;
 const SCENES = {};
 const stateOf = (ask, bin) => { try { const r = ask(); return r.skip ? { skip: r.skip } : { bin: bin(r) }; } catch (e) { return { broken: e }; } };
@@ -162,8 +163,11 @@ before(async () => {
     // naude: only the scenes a cell is judged by; alone, unless no quaude ran beside native
     if (!cell || !N.bin) return;
     s.naudeWhat = whatOf('naude', how);
-    const f = await captureFrames({ ref: s.quaude ? undefined : ref, sub: N.bin, subject: 'naude', ...o });
-    s.naude = settleScene(s.quaude ? { ref: s.quaude.ref, sub: f.sub, settled: { ref: true, sub: f.settled.sub } } : f, s.naudeWhat, 'naude');
+    // a harness fault here (the mock did not start) is thrown by naude's own test: from this hook it would fail quaude's gates
+    try {
+      const f = await captureFrames({ ref: s.quaude ? undefined : ref, sub: N.bin, subject: 'naude', ...o });
+      s.naude = settleScene(s.quaude ? { ref: s.quaude.ref, sub: f.sub, settled: { ref: true, sub: f.settled.sub } } : f, s.naudeWhat, 'naude');
+    } catch (e) { s.naudeFault = e; }
   };
   await shoot('initial', 'each frame settled', {}, { cell: true });
   await shoot('typed', 'each frame settled, prompt typed once boot settled', TYPED_SCENE, { cell: true });
@@ -292,6 +296,7 @@ for (const [scene, title, extra] of [['initial', 'the welcome screen', {}], ['ty
     if (N.skip) { t.skip(N.skip); return; }
     if (N.broken) throw N.broken;
     const s = SCENES[scene];
+    if (s.naudeFault) throw s.naudeFault;
     const r = checkGate({ name: `naude-${scene}-frame`, floor: FLOOR, scan: scanFrames,
       read: () => ({ ref: s.naude.ref, sub: s.naude.sub, subjectFailed: s.naude.subjectFailed, subject: 'naude', what: s.naudeWhat, ...extra }) });
     guardCells(F6(scene, 'naude'))(r);

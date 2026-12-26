@@ -470,6 +470,44 @@ test('guardTests hands the live gate\'s result to onGate, never the control\'s a
   assert.deepEqual(seen, ['OK']);
 });
 
+// A FAULT IN NAUDE'S CAPTURE IS NAUDE'S (Task 8d fix round 1): the two files that capture both subjects in one before(),
+// run whole over stand-in captures (stand-in-captures.cjs: no pty, no binary).
+function standIn(file, naude) {
+  const out = tmp();
+  const r = runDriver(path.join('test', 'fidelity', file), { CLODE_MATRIX_OUT: out, STAND_IN_NAUDE: naude,
+    NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${JSON.stringify(path.join(__dirname, 'stand-in-captures.cjs').replace(/\\/g, '/'))}` });
+  const line = (re) => (r.out.split('\n').find((l) => /^(not )?ok /.test(l) && re.test(l)) || 'no such test');
+  const recs = readResults(out).map((x) => [x.row, x.subject, x.verdict, x.detail]);
+  fs.rmSync(out, { recursive: true, force: true });
+  return { ...r, line, recs };
+}
+const FRAMES_FILE = 'interactive-frame-diff.test.cjs', SESSIONS_FILE = 'interactive-session-diff.test.cjs';
+const GATES = { [FRAMES_FILE]: ['tui-initial-frame-cells', 'tui-prompt-wide-glyphs', 'tui-reply-hyperlinks', 'tui-reply-wraps'],
+  [SESSIONS_FILE]: ['session-type-edit', 'session-resize', 'session-scroll', 'session-slash-menu'] };
+
+test('a harness fault in naude\'s capture fails naude\'s own tests, by its own words, and no gate of quaude\'s', () => {
+  for (const [file, gates] of Object.entries(GATES)) {
+    const well = standIn(file, 'paints');
+    assert.equal(well.status, 0, `the stand-ins pass:\n${well.out.slice(-3000)}`);
+    assert.deepEqual(new Set(well.recs.map((x) => `${x[1]} ${x[2]}`)), new Set(['quaude match', 'naude match']), file);
+    const r = standIn(file, 'fault');
+    for (const g of gates) assert.match(r.line(new RegExp(`guard gate: ${g}$`)), /^ok /, `${file}: ${g}\n${r.out.slice(-3000)}`);
+    for (const l of r.out.split('\n').filter((x) => /^(not )?ok .* - naude /.test(x))) assert.match(l, /^not ok /, 'failed, never skipped');
+    assert.match(r.out, /^not ok .* - naude /m);
+    assert.match(r.out, /the stand-in mock failed to start/);
+    assert.deepEqual(new Set(r.recs.map((x) => `${x[1]} ${x[2]}`)), new Set(['quaude match']), 'naude was not judged: no cell');
+  }
+});
+
+test('a naude that produced no session where native did is a D6 diverge, not a missing reference', () => {
+  const r = standIn(SESSIONS_FILE, 'none');
+  assert.match(r.line(/guard gate: session-resize$/), /^ok /);
+  assert.match(r.line(/ - naude repaints/), /^not ok /);
+  const mine = r.recs.filter((x) => x[1] === 'naude');
+  assert.deepEqual(mine.map((x) => x.slice(0, 3)), [['recipe:D6', 'naude', 'diverge']], r.out.slice(-3000));
+  assert.match(mine[0][3], /a capture produced no session \(native: true, naude: false\)/);
+});
+
 // slash-command-diff, live: naude and quaude each run `-p /status` from the staged pinned provider (~1 min). Needs tjs
 // and CLODE_PROVIDER_BIN; a child whose test skipped skips this, naming why.
 test('slash-command-diff run with CLODE_MATRIX_OUT reports slash:/status and recipe:H2 against naude', async (t) => {

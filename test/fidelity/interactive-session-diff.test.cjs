@@ -71,7 +71,8 @@ const { SESSIONS } = require('./sessions.cjs');
 const FLOOR = 1000;
 const GUARDED = []; // the sessions sessionGuard() below gave a guard, in order
 
-// Each subject's state: { skip }, { broken } (its build failed: its tests fail, and only its) or { bin }. CAPS holds per
+// Each subject's state: { skip }, { broken } (its build failed, or the harness did
+// in naude's capture: its tests fail, and only its) or { bin }. CAPS holds per
 // session { ref, sub, refused }: `refused` is quaude's debug log refused by the capture, which fails quaude's gate and
 // leaves native's session to naude. NAUDE_CAPS is naude's resize session, the only one a cell is judged by.
 let Q = {}, N = {}, VERSION = null;
@@ -100,8 +101,11 @@ before(async () => {
   }
   if (!N.bin) return;
   const had = CAPS.resize && CAPS.resize.ref;   // native's session, unless no quaude ran beside it
-  const c = await captureSessions({ ...SESSIONS.resize, ref: had ? undefined : ref, sub: N.bin, subject: 'naude' });
-  Object.assign(NAUDE_CAPS, { ref: had || c.ref, sub: c.sub });
+  // a harness fault here (the mock did not start) is thrown by naude's own test: from this hook it would fail quaude's gates
+  try {
+    const c = await captureSessions({ ...SESSIONS.resize, ref: had ? undefined : ref, sub: N.bin, subject: 'naude' });
+    Object.assign(NAUDE_CAPS, { ref: had || c.ref, sub: c.sub });
+  } catch (e) { N.broken = e; }
 });
 
 // Pure: one session, native against quaude, by the judgement every session gate shares.
@@ -141,10 +145,10 @@ function sessionGuard(name) {
 }
 // THE MATRIX CELL (test/fidelity/matrix/differential.cjs guardCells): the resize session is RECIPE D6 (SIGWINCH
 // reflows the TUI), against the pinned native whose version the quaude reports. A finding about native (it exited, never
-// settled, painted blank or not what the session is for; no capture; links unobservable) judges nothing; quaude's own
-// (it exited, never settled: a hang native did not have) is a diverge. No row names the other three sessions.
+// settled, painted blank or not what the session is for; no capture; links unobservable) judges nothing; the subject's
+// own (it exited, never settled: a hang native did not have; no session where native has one) is a diverge. No row names the other three sessions.
 const lastFrame = (s) => (s && s.frames.length ? s.frames[s.frames.length - 1].frame : null);
-const NATIVE_FINDING = /: native (?:exited|painted a BLANK|never painted)|: native at step .* painted the \w+ screen|never settled on native|a capture produced no session|hyperlinks were NOT observable/;
+const NATIVE_FINDING = /: native (?:exited|painted a BLANK|never painted)|: native at step .* painted the \w+ screen|never settled on native|a capture produced no session \(native: false|hyperlinks were NOT observable/;
 const D6 = (subject, caps) => ({ subject, rows: ['recipe:D6'], reference: 'upstream', referenceVersion: () => VERSION, referenceFinding: NATIVE_FINDING,
   conditions: () => { const { ref, sub } = caps.resize || caps; return rendererConditions(lastFrame(ref), lastFrame(sub), subject); } });
 guardTests(defineGuard(sessionGuard('type-edit')));
@@ -199,7 +203,7 @@ test('a quaude that exited or never settled, a blank native frame, a failed capt
   ]);
 
   assert.deepStrictEqual(scanSession({ name: 'type-edit', ref: a, sub: null, mustShow: null, what: 'x' }), {
-    examined: 0, note: 'x',
+    examined: 3 * 300, note: 'x',
     findings: ['type-edit: a capture produced no session (native: true, quaude: false); the reason is on stderr'],
   });
 });

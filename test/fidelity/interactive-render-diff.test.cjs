@@ -93,9 +93,8 @@ before(async () => {
   // quaude's capture failing (never settled, after native's did) is quaude's finding, not the harness's: kept, and thrown
   // by the tests below, so the matrix cell can say diverge where a before() that threw would report nothing.
   if (!QUAUDE_BROKEN) try { QUAUDE = await shoot(SBX2, [quaude], 'quaude'); } catch (e) { QUAUDE_ERR = e; }
-  if (naude) {
-    SBX3 = sandbox();
-    seedClaudeProfile(SBX3.home, { cwd: REPO });
+  if (naude) try { SBX3 = sandbox(); seedClaudeProfile(SBX3.home, { cwd: REPO }); } catch (e) { NAUDE.broken = e; }   // the harness's fault: naude's test fails, no cell
+  if (naude && !NAUDE.broken) {
     try { NAUDE.text = await shoot(SBX3, [naude], 'naude'); } catch (e) { NAUDE.err = e; }
   }
 });

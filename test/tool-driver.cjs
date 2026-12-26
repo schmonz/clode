@@ -560,7 +560,8 @@ function ptyHarnessMissing() {
 // ([[USE, same], ...]; a named divergence's quaude pin is not one) and the turn's own findings (its exit, what it left
 // on disk, a process that survived), and a subject's cell is reported (test/fidelity/matrix/report-cell.cjs) once both it
 // and native are in, in any order. A finding that is ONE CALL's own (the run a Workflow launch left) belongs in that
-// call's verdict, not the turn's, or every other call of the turn would read as diverging for it.
+// call's verdict, not the turn's, or every other call of the turn would read as diverging for it: [USE, false, finding],
+// where the answers agree and only the finding says what differs, so the cell's detail is the finding.
 //   - REFERENCE 'upstream', and only that. The native that ran must be the PINNED provider (its --version is
 //     UPSTREAM_PIN), else this throws: a cell judged against another version is the instrument judging the wrong
 //     reference. A native half that FAILED its own check reports nothing for quaude: the recording is not upstream's
@@ -671,8 +672,9 @@ function makeToolCellLedger({
     const ok = side.same && !side.timedOut;
     const why = side.timedOut ? `; ${subject} hung: its turn did not finish within the harness's budget, which native's finished within`
       : side.turnFindings.length ? `; the turn: ${side.turnFindings.join('; ')}` : '';
-    const detail = ok ? undefined : clip(`${e.use.id}: ${subject} answered ${JSON.stringify(brief(side.result))}, native `
-      + `${JSON.stringify(brief(native.result))}${why}`);
+    const differs = side.finding ? `${subject}: ${side.finding}`
+      : `${subject} answered ${JSON.stringify(brief(side.result))}, native ${JSON.stringify(brief(native.result))}`;
+    const detail = ok ? undefined : clip(`${e.use.id}: ${differs}${why}`);
     report({ row, subject, verdict: ok ? 'match' : 'diverge', reference: 'upstream',
       referenceOutput: brief(native.result), driverFiles: [e.file], ...(detail === undefined ? {} : { detail }) });
   }
@@ -680,8 +682,9 @@ function makeToolCellLedger({
     if (!enabled()) return;
     if (!SUBJECTS.includes(label) && label !== 'native') throw new Error(`noteToolCells: a side is quaude's, naude's or native's, not ${JSON.stringify(label)}`);
     if (!side || !side.turn || !side.raw) throw new Error('noteToolCells: give the SIDE driveTool returned (this one records no turn)');
-    if (!Array.isArray(verdicts) || !verdicts.every((v) => Array.isArray(v) && isToolUse(v[0]) && typeof v[1] === 'boolean')) {
-      throw new Error('noteToolCells: verdicts are [[USE, same], ...], each USE a tool_use and same a boolean');
+    if (!Array.isArray(verdicts) || !verdicts.every((v) => Array.isArray(v) && isToolUse(v[0]) && typeof v[1] === 'boolean'
+      && (v[2] === undefined || (v[1] === false && typeof v[2] === 'string' && v[2])))) {
+      throw new Error('noteToolCells: verdicts are [[USE, same, finding?], ...], each USE a tool_use, same a boolean, and finding only where same is false');
     }
     const file = require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
     const t = side.turn;
@@ -690,12 +693,12 @@ function makeToolCellLedger({
     const scenario = JSON.stringify([file, Object.keys(side.results || {}), t.args, t.allowedTools, t.interactive, t.after || [],
       t.switches, t.env, t.settings, t.shell, t.scenario || null]);
     const modes = turnModes(t);
-    for (const [USE, same] of verdicts) {
+    for (const [USE, same, finding] of verdicts) {
       const declared = declaredOf(USE.id);
       const result = require('../scripts/lib/tool-result.cjs').toolResult(side.raw, USE.id);
       for (const mode of modes.filter((m) => declared.has(m))) {
         const key = `${scenario}\0${USE.id}\0${mode}`;
-        const half = { same: same && !turnFindings.length, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
+        const half = { same: same && !turnFindings.length, finding, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
         // native's half is kept for the subject still to come; a subject's waits only until native's is here
         if (label === 'native') natives.set(key, half);
         else pending.set(key, { ...pending.get(key), file, use: USE, mode, [label]: half });

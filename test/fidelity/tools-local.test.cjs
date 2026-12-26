@@ -27,7 +27,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { driveTool, MODE_TURNS, modeTurnFinding, SCALE, noteToolCells } = require('../tool-driver.cjs');
+const { driveTool, MODE_TURNS, modeTurnFinding, SCALE, noteToolCells, makeToolCellLedger } = require('../tool-driver.cjs');
 const { builtQuaude, naudeBeside } = require('../built-binary.cjs');
 const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 const { toolResult, toolResultText, toolFollowUpText, assertFailsOnMissingOutput, answeredLog, assertNotRegistered } = require('../../scripts/lib/tool-result.cjs');
@@ -767,8 +767,10 @@ const workflowRan = (inspected) => workflowLeft(WORKFLOW_LEFT, inspected);
 const NO_WORKFLOW = { scripts: [], journal: [], records: [] };   // unlisted, nothing is launched; naude never launches one
 // THE MATRIX'S VERDICTS OF A TURN THAT LAUNCHES A WORKFLOW: `v` against native's answers, with what the launch left on
 // disk judged as F_RUN's own. It is that call's evidence and no other's, so a run that never happened makes Workflow's
-// cell diverge and leaves the turn's other calls to theirs.
-const withRunLeft = (v, left, inspected) => v.map(([USE, same]) => [USE, USE === F_RUN ? same && workflowLeft(left, inspected) : same]);
+// cell diverge and leaves the turn's other calls to theirs. Where the call's answer passed and only the leftover
+// differs, the verdict carries what it left (noteToolCells' third element): the answers would show no difference.
+const withRunLeft = (v, left, inspected) => v.map(([USE, same]) => (USE === F_RUN && same && !workflowLeft(left, inspected)
+  ? [USE, false, `the workflow left ${JSON.stringify(inspected)}, native's ${JSON.stringify(left)}`] : [USE, same]));
 
 function t5Findings(label, side) {
   const out = [], turn = [];
@@ -988,7 +990,7 @@ function modeControls() {
   assertFailsOnMissingOutput(wSched, W_SCHED, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(rOne, R_ONE, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(fName, F_NAME, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
-  assertFailsOnMissingOutput(fRunNaude, F_RUN, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan']);
+  assertFailsOnMissingOutput(fRun, F_RUN, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan']);
   assertFailsOnMissingOutput(aListNative, A_LIST, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(aListQuaude, A_LIST, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(tBg, T_BG, ['permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
@@ -1051,6 +1053,29 @@ function modeFindings(label, side, mode, after = []) {
   return out;
 }
 
+// THE ATTRIBUTION, through the ledger's own rules and THIS file's declarations (no turn, no binary): a run that launched as
+// native's and left nothing is Workflow's divergence in every mode, and no other call's. Only fRun
+// declares F_RUN in these modes: naude's pin is a print control (t5Controls), so it can go without taking a cell with it.
+test('a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow\'s row', () => {
+  modeControls();
+  const { args, ...rest } = { args: [], allowedTools: 'Read,Workflow', scripted: 'Read,Workflow', after: [], switches: {}, env: [], settings: [], shell: null };
+  const raw = answeredLog(F_RUN, 'launched');
+  for (const mode of ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan']) {
+    const records = [];
+    const l = makeToolCellLedger({ report: (r) => records.push(r), enabled: () => true, versionOf: () => 'p', pin: () => 'p',
+      catalogOf: () => ({ canon: new Map([['Read', 'Read'], ['Workflow', 'Workflow']]), rows: new Set([`tool:Read:${mode}`, `tool:Workflow:${mode}`]) }) });
+    const side = (bin) => ({ raw, results: {}, turn: { bin, ...rest, interactive: mode === 'interactive',
+      args: mode === 'interactive' ? args : ['--permission-mode', mode.slice('permission:'.length)] } });
+    const v = [[READ, true], [F_NAME, true], [F_RUN, true]];
+    l.note('native', side('/n'), withRunLeft(v, WORKFLOW_LEFT, WORKFLOW_LEFT));
+    l.note('quaude', side('/q'), withRunLeft(v, WORKFLOW_LEFT, NO_WORKFLOW));
+    assert.deepStrictEqual(records.map((r) => [r.row, r.verdict]),
+      [[`tool:Read:${mode}`, 'match'], [`tool:Workflow:${mode}`, 'match'], [`tool:Workflow:${mode}`, 'diverge']], mode);
+    assert.match(records[2].detail, /^toolu_\w+: quaude: the workflow left \{"scripts":\[\],"journal":\[\],"records":\[\]\}, native's \{/);
+    assert.doesNotMatch(records[2].detail, /answered/, 'the answers do not differ, so the detail does not set them side by side');
+  }
+});
+
 for (const mode of Object.keys(MODE_ARGS)) {
   test(`every Phase A call in a built quaude in ${mode}: each tool_result, and what the turn left, equal native's`, { skip: SKIP }, async (t) => {
     const q = builtQuaude();
@@ -1076,6 +1101,7 @@ for (const mode of Object.keys(MODE_ARGS)) {
     const n = naudeBeside(rgOracle(process.env), rgOracleSkip(process.env));
     if (n.skip) { t.skip(n.skip); return; }
     modeControls();
+    t5Controls();   // naude's Workflow pin is proven there; only fRun declares F_RUN's modes (modeControls)
     const r = await driveTool({ script: modeScript(mode), base: BASE, naude: n.path, setup: layBoth, inspect: readBoth, autoModeSeverity: 10, ...MODE_ARGS[mode],
       nativeSkip: 'native is judged by its own test', quaudeSkip: 'quaude is judged by its own test' });
     const survived = await sleepSurvivors('naude');

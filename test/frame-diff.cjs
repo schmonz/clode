@@ -306,12 +306,11 @@ function describeSessions(a, b, ds) {
 // and the run.
 function judgeSessions({ session, a, b, sides, mustShow, differs }) {
   const name = (s) => s.run || s.who;
-  if (!a || !b) {
-    return { examined: 0, findings: [`${session}: a capture produced no session (${name(sides[0])}: ${!!a}, `
-      + `${name(sides[1])}: ${!!b}); the reason is on stderr`] };
-  }
+  const missing = `${session}: a capture produced no session (${name(sides[0])}: ${!!a}, ${name(sides[1])}: ${!!b}); the reason is on stderr`;
+  if (!a) return { examined: 0, findings: [missing] };
   const findings = [];
   for (const [side, s] of [[sides[0], a], [sides[1], b]]) {
+    if (!s) continue;
     const on = side.run ? ` on ${side.run}` : '';
     const inRun = side.run ? ` (${side.run})` : '';
     if (s.exit) findings.push(`${session}: ${side.who} exited during step "${s.exit.during}"${on} (code ${s.exit.code}, signal ${s.exit.signal})`);
@@ -338,11 +337,14 @@ function judgeSessions({ session, a, b, sides, mustShow, differs }) {
     findings.push(`${session}: ${sides[0].who} never painted ${JSON.stringify(mustShow)} by its last step `
       + `("${last.label}"), so this session judged nothing it exists for`);
   }
+  const examined = a.frames.reduce((n, f) => n + nonBlank(f.frame), 0);
+  // the second side's failure, over a first side that was captured and judged above: a finding, not a blind gate
+  if (!b) return { examined, findings: [...findings, missing] };
   const d = diffSessions(a, b, { maxDetail: 30 });
   if (!d.linksJudged) findings.push(`${session}: hyperlinks were NOT observable in a frame, so identity cannot be claimed`);
   if (!d.equal) findings.push(`${session}: ${differs}: ${describeSessions(a, b, d)}`);
   const letThrough = d.steps.filter((s) => s.d && s.d.mergedBlanks).map((s) => `${session}: step "${s.label}": ${mergedNote(s.d)}`);
-  return { examined: a.frames.reduce((n, f) => n + nonBlank(f.frame), 0), findings, letThrough };
+  return { examined, findings, letThrough };
 }
 
 // ONE SCENE, ONE SETTLED FRAME PER SIDE (test/fidelity/interactive-frame-diff.test.cjs). frame-oracle's captureFrames
