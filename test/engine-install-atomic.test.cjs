@@ -149,9 +149,12 @@ test('replacing a RUNNING executable: a rename leaves the old process and the ne
     } else {
       const damage = [a.old.survived ? null : `the running process died (${a.old.signal || a.old.code})`,
         a.next.ran ? null : `the new file does not run while the old process does (${a.next.how})`].filter(Boolean);
-      t.diagnostic(damage.length ? `${host}: rewriting a running executable in place breaks it: ${damage.join('; ')}`
-        : `${host}: rewriting a running executable in place did no harm, so this host proves only the rename half`);
-      if (damageMeasuredHere()) {
+      const asserted = damageMeasuredHere();
+      t.diagnostic(`${host}: rewriting a running executable in place ${damage.length ? `breaks it: ${damage.join('; ')}`
+        : 'did no harm, so this host proves only the rename half'}. ${asserted ? 'ASSERTED here, and only on Apple Silicon outside '
+          + 'a virtual machine' : 'OBSERVED, NOT ASSERTED: that is asserted only on Apple Silicon outside a virtual machine'}, `
+        + 'which no CI job is');
+      if (asserted) {
         assert.ok(damage.length, 'an in-place rewrite of a running executable did no harm on Apple Silicon hardware, where the '
           + 'next exec of the path was SIGKILLed every time (macOS 27.3): investigate what changed rather than relaxing this');
       }

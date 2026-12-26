@@ -38,13 +38,14 @@ CLODE_CLAUDE_BIN="$NATIVE" CLODE_CACHE="$WORK/cache" CLODE_TJS="$CLODE_TJS" \
 # close") has painted and settled: a scripted session (test/e2e-pty.cjs captureSession), not a
 # screen read at a fixed 16 s with the keys at 4 s and 6 s, a guess a loaded box outruns
 # (test/fixed-window-captures.test.cjs). Your own environment, as before: a login is what opens
-# the report. The text is the same rows-joined screen the fixed capture printed.
+# the report. Both sides in the one stated renderer, as the parity test runs them. The text is the same rows-joined screen the fixed capture printed.
 CAP() { # $1=out, $2...=cmd
   out=$1; shift
   DISABLE_AUTOUPDATER=1 "$CLODE_NODE" -e '
     const { captureSession, frameText } = require("./test/e2e-pty.cjs");
+    const { RENDERER } = require("./test/stated-renderer.cjs");
     const [out, ...cmd] = process.argv.slice(1);
-    captureSession({ env: process.env }, { rows: 120, cols: 100, cmd, script: [
+    captureSession({ env: process.env }, { rows: 120, cols: 100, cmd, env: { ...RENDERER.env }, script: [
       { label: "type", send: "2f646f63746f72", until: "/doctor" },
       { label: "enter", send: "0d", until: "Enter to close" },
     ] }).then((s) => {
