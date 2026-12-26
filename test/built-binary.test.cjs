@@ -100,6 +100,23 @@ test('firstRun: the version a binary answers, or nothing (and a word on stderr) 
   assert.match(said.join(), /\/no\/such\/naude could not be started/);
 });
 
+// The run's one naude, failing its first start with words and exit 3 (Task 8g review): those words were published as its
+// version, and every naude test of the run would have failed on them.
+test('oncePerRun with firstRun: a first start that fails publishes no version, and says why', { skip: process.platform === 'win32' && 'a #!/bin/sh stand-in' }, () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'first-run-fails-'));
+  const err = console.error, said = [];
+  console.error = (m) => said.push(m);
+  try {
+    const made = path.join(root, 'naude');
+    fs.writeFileSync(made, `#!/bin/sh\nif [ ! -f '${root}/asked' ]; then : >'${root}/asked'; echo "cannot open the bundle" >&2; exit 3; fi\necho '9.8.7 (Claude Code)'\n`, { mode: 0o755 });
+    const ask = () => oncePerRun(path.join(root, 'shared'), () => ({ path: made }), { ready: firstRun });
+    const a = ask();
+    assert.deepStrictEqual([a, ask()], [{ path: a.path }, { path: a.path }], 'no version in the answer anyone gets');
+    assert.match(said.join(), /exited 3, having said "cannot open the bundle"/);
+    assert.deepStrictEqual(firstRun(a.path), { version: '9.8.7 (Claude Code)' }, 'the next to ask gets its version');
+  } finally { console.error = err; fs.rmSync(root, { recursive: true, force: true }); }
+});
+
 test('naudeBeside: no naude without a native that runs, and one of another version THROWS', () => {
   const prev = process.env.CLODE_NAUDE;
   process.env.CLODE_NAUDE = process.execPath;   // it runs, and is not Claude Code's version

@@ -44,13 +44,12 @@ class NativeOracleRefusal extends Error {
   constructor(msg) { super(msg); this.name = 'NativeOracleRefusal'; }
 }
 
-// A candidate RUNS when `--version` answers a version (a minimised carve, or another platform's binary, does not).
-// One that ran into the time limit is not known to be either, and "no" would turn every native test into a skip: that
-// error passes through. Asked once per binary, by nativeVersion's own memo, which keeps no failure.
+// A candidate RUNS when `--version` answers a version. It does not run HERE only when this host cannot run it (cannotRun,
+// below); then every native test is a skip. A native that started and failed is no such thing: its error passes through.
 function runsHere(bin, opts) {
   try { return /^\d+\.\d+\.\d+/.test(nativeVersion(bin, opts)); } catch (e) {
-    if (e.timedOut) throw e;
-    return false;
+    if (e.cannotRun) return false;
+    throw e;
   }
 }
 
@@ -78,40 +77,72 @@ function resolveNativeOracle(env = process.env, opts = {}) {
   return resolveNativeClaude(env, opts);
 }
 
-// The first line `bin --version` prints. An answer is asked for once per binary: memoized on its path AND identity (size,
-// mtime), so a binary rewritten in place (an updater, a test's stand-in) is asked again; resolveNativeClaude asks it at
-// every load of every file that resolves a native. The HOME it runs under is its own and is removed after (it leaked one
-// temp dir per call before, fidelity-matrix Task 7b review).
+// THIS HOST CANNOT RUN IT: another system's or processor's binary, another libc's, or a file that is no program (a
+// minimised carve is not executable). Said by exec, or by the loader before the program's own code starts. Measured
+// 2026-12-26 with the pinned natives on macOS arm64: linux-amd64 and windows-amd64 give ENOEXEC. ENOENT for a file that is
+// there is a loader that is not (a glibc binary on musl); errno 86 is macOS's "bad CPU type". Windows has a code of its own
+// for a bad .exe, or none.
+const CANNOT_EXEC = new Set(['ENOEXEC', 'EACCES', 'EFTYPE', 'EBADARCH', 'Unknown system error -86', ...(process.platform === 'win32' ? ['UNKNOWN'] : [])]);
+const LOADER_REFUSES = /^(?:dyld(?:\[\d+\])?: |.*: error while loading shared libraries: |.*: version `GLIBC\w*_[\w.]+' not found|Error loading shared library |Error relocating )/m;
+const SHORT_OF_MEMORY = /Cannot allocate memory|failed to map segment|Too many open files/;
+// illumos and Solaris kill a Linux binary whose loader they have not got, and say so on the terminal alone.
+function wantsLinuxLoader(bin) {
+  if (process.platform === 'linux') return false;
+  const head = Buffer.alloc(4096);
+  const fd = fs.openSync(bin, 'r');
+  try { fs.readSync(fd, head, 0, head.length, 0); } finally { fs.closeSync(fd); }
+  return head.toString('latin1', 0, 4) === '\x7fELF' && /\/ld-(?:linux|musl)/.test(head.toString('latin1'));
+}
+function cannotRun(bin, r) {
+  if (r.error) return CANNOT_EXEC.has(r.error.code) || (r.error.code === 'ENOENT' && fs.existsSync(bin));
+  const said = String(r.stderr || '');
+  return (LOADER_REFUSES.test(said) && !SHORT_OF_MEMORY.test(said)) || (!!r.signal && wantsLinuxLoader(bin));
+}
+
+// askVersion(bin, { argv0, withEnv, reads, a }) -> what `bin --version` printed: exit 0, and `reads` matches it (`a` names
+// what that is). `withEnv(ask)` calls ask(env) with the environment to ask under. Kept per binary: by its path, the name it
+// is run under, AND its identity (size, mtime), so a binary rewritten in place (an updater, a test's stand-in) is asked
+// again.
 //
-// NO ANSWER THROWS, SAYING WHY, AND NO FAILURE IS KEPT. In CI 51905880864 one naude ran into the 60 s limit; "" came back
-// and was kept, and thirteen tests failed on it, none of them saying that anything had timed out. The load and the free
-// memory are named because a naude's start needs gigabytes (test/built-binary.cjs firstRun).
+// ANYTHING ELSE THROWS, SAYING WHY, AND NO FAILURE IS KEPT. In CI 51905880864 one naude ran into the 60 s limit; "" came
+// back and was kept, and thirteen tests failed on it, none of them saying that anything had timed out. The load and the
+// free memory are named because a naude's start needs gigabytes (test/built-binary.cjs firstRun). The error's `cannotRun`
+// is true for a file this host cannot run, the one failure that a caller may take for "no native here".
 const versionMemo = new Map();
 const GB = 2 ** 30;
-function nativeVersion(bin, { timeoutMs = 60000 } = {}) {
+function askVersion(bin, { argv0, withEnv, reads, a, timeoutMs = 60000 }) {
   let key = null;
-  try { const st = fs.statSync(bin); key = `${bin}\0${st.size}\0${st.mtimeMs}`; } catch { /* absent: ask, and let it say so */ }
+  try { const st = fs.statSync(bin); key = `${bin}\0${argv0 || ''}\0${st.size}\0${st.mtimeMs}`; } catch { /* absent: ask, and let it say so */ }
   if (key && versionMemo.has(key)) return versionMemo.get(key);
-  // a home of its own, never the developer's (test/bundle-home-hermetic.test.cjs, ruling G32)
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'native-version-home-'));
   const t0 = Date.now();
-  let r;
-  try {
-    const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), DISABLE_AUTOUPDATER: '1' };
-    delete env.NODE_PATH;
-    r = spawnSync(bin, ['--version'], { encoding: 'utf8', env, timeout: timeoutMs });
-  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  const r = withEnv((env) => spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: timeoutMs, ...(argv0 ? { argv0 } : {}), env }));
   const ms = Date.now() - t0;
-  const v = ((r.stdout || '') + (r.stderr || '')).split('\n')[0].trim();
-  if (r.error && r.error.code === 'ETIMEDOUT') {
-    throw Object.assign(new NativeOracleRefusal(`${bin} did not answer --version within ${timeoutMs} ms (stopped after ${ms} ms; load average `
-      + `${os.loadavg()[0].toFixed(1)}, ${(os.freemem() / GB).toFixed(1)} of ${(os.totalmem() / GB).toFixed(1)} GB of memory free)`), { timedOut: true });
-  }
-  if (r.error) throw new NativeOracleRefusal(`${bin} could not be started: ${r.error.message}`);
-  if (r.signal) throw new NativeOracleRefusal(`${bin} --version was killed by ${r.signal} after ${ms} ms${v ? `, having said ${JSON.stringify(v)}` : ''}`);
-  if (!v) throw new NativeOracleRefusal(`${bin} printed nothing for --version (exit ${r.status})`);
-  if (key && r.status === 0) versionMemo.set(key, v);
-  return v;
+  const out = (r.stdout || '').trim() || (r.stderr || '').trim(), v = out.split('\n')[0].trim();
+  const having = v ? `, having said ${JSON.stringify(v)}` : '';
+  const how = r.error && r.error.code === 'ETIMEDOUT' ? `did not answer --version within ${timeoutMs} ms (stopped after ${ms} ms; load average `
+      + `${os.loadavg()[0].toFixed(1)}, ${(os.freemem() / GB).toFixed(1)} of ${(os.totalmem() / GB).toFixed(1)} GB of memory free)`
+    : r.error ? `could not be started: ${r.error.message}`
+      : r.signal ? `--version was killed by ${r.signal} after ${ms} ms${having}`
+        : !v ? `printed nothing for --version (exit ${r.status})`
+          : r.status !== 0 ? `--version exited ${r.status}${having}`
+            : !reads.test(out) ? `answered --version with ${JSON.stringify(v)}, which is not ${a}` : null;
+  if (how) throw Object.assign(new NativeOracleRefusal(`${bin}${argv0 ? ` (run as ${argv0})` : ''} ${how}`), { cannotRun: cannotRun(bin, r) });
+  if (key) versionMemo.set(key, out);
+  return out;
+}
+
+// The first line `bin --version` prints ("2.1.337 (Claude Code)"; node's has a leading v), or a throw (askVersion). The HOME
+// it runs under is its own and is removed after (it leaked one temp dir per call before, fidelity-matrix Task 7b review).
+function nativeVersion(bin, { timeoutMs } = {}) {
+  return askVersion(bin, { timeoutMs, reads: /^v?\d+\.\d+\.\d+/, a: 'a version', withEnv: (ask) => {
+    // a home of its own, never the developer's (test/bundle-home-hermetic.test.cjs, ruling G32)
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'native-version-home-'));
+    try {
+      const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), DISABLE_AUTOUPDATER: '1' };
+      delete env.NODE_PATH;
+      return ask(env);
+    } finally { fs.rmSync(home, { recursive: true, force: true }); }
+  } }).split('\n')[0].trim();
 }
 
 // `--preload <path>` as BUN_OPTIONS must spell it. Bun splits that variable itself (src/bun_core/util.rs append_options_env):
@@ -174,4 +205,4 @@ function runInNative(bin, programSource, opts = {}) {
   }
 }
 
-module.exports = { resolveNativeClaude, resolveNativeOracle, nativeVersion, runsHere, runInNative, preloadEnv, preloadOption, NativeOracleRefusal };
+module.exports = { resolveNativeClaude, resolveNativeOracle, nativeVersion, askVersion, runsHere, runInNative, preloadEnv, preloadOption, NativeOracleRefusal };

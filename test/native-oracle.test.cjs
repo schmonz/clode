@@ -85,6 +85,8 @@ test('nativeVersion leaves no temp HOME behind, and asks a binary once', () => {
 const FAILS_ONCE = {
   'prints nothing': ['exit 0', /printed nothing for --version \(exit 0\)/],
   'is killed': ['kill -9 $$', /was killed by SIGKILL/],
+  'fails with words': ['echo "cannot open the bundle" >&2; exit 3', /--version exited 3, having said "cannot open the bundle"/],
+  'says something else': ['echo "starting up"; exit 0', /answered --version with "starting up", which is not a version/],
   'runs into the limit': ['exec sleep 30', /did not answer --version within 1500 ms \(stopped after \d+ ms; load average [\d.]+, [\d.]+ of [\d.]+ GB of memory free\)/],
 };
 const UNIX_ONLY = { skip: process.platform === 'win32' && 'the stand-ins are #!/bin/sh scripts' };
@@ -96,7 +98,7 @@ function standIns(fn) {
     fs.writeFileSync(bin, `#!/bin/sh\nif [ ! -f '${bin}.asked' ]; then : >'${bin}.asked'; ${body}; fi\necho '9.8.7 (Claude Code)'\n`, { mode: 0o755 });
     return bin;
   };
-  try { fn(standIn); } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  try { fn(standIn, root); } finally { fs.rmSync(root, { recursive: true, force: true }); }
 }
 test('a --version that failed says how, and is asked again: no failure is kept', UNIX_ONLY, () => standIns((standIn) => {
   for (const [what, [body, said]] of Object.entries(FAILS_ONCE)) {
@@ -104,21 +106,40 @@ test('a --version that failed says how, and is asked again: no failure is kept',
     assert.throws(() => nativeVersion(bin, { timeoutMs: 1500 }), said, what);
     assert.strictEqual(nativeVersion(bin), '9.8.7 (Claude Code)', `${what}: the failure was kept`);
   }
-  const bin = standIn('fails-with-words', 'echo "cannot open the bundle" >&2; exit 3');
-  assert.strictEqual(nativeVersion(bin), 'cannot open the bundle', 'the words of a failure are still its answer');
-  assert.strictEqual(nativeVersion(bin), '9.8.7 (Claude Code)', 'and are not kept either');
   assert.throws(() => nativeVersion('/no/such/native'), /\/no\/such\/native could not be started: .*ENOENT/);
 }));
-// The resolver's own memo: "this candidate does not run here" turns every native test in the file into a skip.
-test('a candidate that failed once is asked again; one that ran into the limit is an error, never "does not run here"', UNIX_ONLY, () => standIns((standIn) => {
-  for (const what of ['prints nothing', 'is killed']) {
-    const bin = standIn(what.replace(/ /g, '-'), FAILS_ONCE[what][0]);
-    assert.deepStrictEqual([runsHere(bin), runsHere(bin)], [false, true], what);
-  }
-  const slow = standIn('slow', 'exec sleep 30');
+// "This candidate does not run here" turns every native test in the file into a skip, so it is said only of a file this
+// host cannot run: another OS's or processor's, another libc's, or one that is no program (a minimised carve).
+test('a candidate that started and failed is an error, asked again the next time, never "does not run here"', UNIX_ONLY, () => standIns((standIn) => {
   const o = { runs: (b) => runsHere(b, { timeoutMs: 1500 }) };
-  assert.throws(() => resolveNativeClaude({ CLODE_PROVIDER_BIN: slow }, o), /did not answer --version within 1500 ms/);
-  assert.strictEqual(resolveNativeClaude({ CLODE_PROVIDER_BIN: slow }, o), slow);
+  for (const [what, [body, said]] of Object.entries(FAILS_ONCE)) {
+    const bin = standIn(what.replace(/ /g, '-'), body);
+    assert.throws(() => resolveNativeClaude({ CLODE_PROVIDER_BIN: bin }, o), said, what);
+    assert.strictEqual(resolveNativeClaude({ CLODE_PROVIDER_BIN: bin }, o), bin, what);
+  }
+}));
+test('a file this host cannot run "does not run here": a skip, not an error', UNIX_ONLY, () => standIns((standIn, root) => {
+  const fs = require('node:fs'), path = require('node:path');
+  const put = (name, bytes, mode) => { const f = path.join(root, name); fs.writeFileSync(f, bytes, { mode }); return f; };
+  const cannot = {
+    'a minimised carve, not executable (EACCES)': put('carve', 'x', 0o644),
+    // a header of another system's kind: ENOEXEC here
+    'another system\'s binary': put('foreign', process.platform === 'darwin' ? Buffer.concat([Buffer.from('7f454c46020101', 'hex'), Buffer.alloc(200)])
+      : Buffer.concat([Buffer.from('cffaedfe', 'hex'), Buffer.alloc(200)]), 0o755),
+    // a glibc binary on musl: the file is there and its loader is not, which is ENOENT, as for a missing `#!`
+    'a loader this system has not got': put('no-loader', '#!/no/such/loader\n', 0o755),
+    // the loaders' own words, each then dying as that system's does
+    'a Mach-O too new for this macOS (Mavericks)': standIn('dyld', 'echo "dyld: unknown required load command 0x80000034" >&2; kill -TRAP $$'),
+    'the same, macOS 12 on': standIn('dyld12', 'echo "dyld[812]: Symbol not found: _x" >&2; kill -ABRT $$'),
+    'a glibc too old': standIn('glibc', 'echo "$0: /lib/libc.so.6: version \\`GLIBC_2.38\' not found (required by $0)" >&2; exit 1'),
+    'a musl binary short of a library': standIn('musl', 'echo "Error loading shared library libstdc++.so.6: No such file or directory (needed by $0)" >&2; exit 127'),
+  };
+  for (const [what, bin] of Object.entries(cannot)) {
+    assert.strictEqual(runsHere(bin), false, what);
+    if (!/^(a Mach|the same|a glibc|a musl)/.test(what)) assert.strictEqual(resolveNativeClaude({ CLODE_PROVIDER_BIN: bin }), null, what);
+  }
+  const short = standIn('short', 'echo "$0: error while loading shared libraries: libc.so.6: failed to map segment from shared object: Cannot allocate memory" >&2; exit 127');
+  assert.throws(() => runsHere(short), /exited 127/, 'a host out of memory is not a wrong libc');
 }));
 
 // THE PRELOAD PATH, AS BUN READS IT. Bun splits BUN_OPTIONS itself (src/bun_core/util.rs append_options_env, read at tag
