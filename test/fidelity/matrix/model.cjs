@@ -4,16 +4,17 @@
 // WHY A SEPARATE, PURE MODEL. Every provider writes the same Result record
 //   { row, subject, platform, verdict: 'match'|'diverge',
 //     reference: 'upstream'|'naude'|'node'|'engine-report'|'recorded:darwin-arm64',
-//     identity: { engine, quaude, drivers }, driverFiles, date, source, detail? }
-// and this file alone decides what those records MEAN. No I/O, no clocks: the same
-// records plus the same identityNow always give the same matrix, so the gate (aggregate)
-// can be proven on synthetic data.
+//     identity: { engine, <subject>, drivers, node?, reference? }, driverFiles, date, source, detail?, failed? }
+// and this file alone decides what those records MEAN. No clocks, and no I/O but secondRing's
+// load of the leg manifest: the same records plus the same identityNow always give the same
+// matrix, so the gate (aggregate) can be proven on synthetic data.
 //
 // STATES. green = fresh match; red = fresh diverge (a fresh red beats a fresh green);
 // unmeasured = no fresh record (staleness is identity-only, never time-based);
 // named = a fresh divergence that IS a known one: a named entry { because, matches } and every fresh diverge's
 //   detail matching `matches` (a divergence the entry does not describe stays red; a named cell with no fresh
-//   diverge is judged as any other, so a named entry never counts a cell nobody measured);
+//   diverge is judged as any other, so a named entry never counts a cell nobody measured). A record that says `failed`
+//   is a failure of the test that wrote it and is never named, whatever its words;
 // not-a-target = the subject cannot run there / carve says the row does not apply.
 // 100% = (green + named) / (all cells - not-a-target), FIRST RING ONLY.
 const STATES = ['green', 'red', 'unmeasured', 'named', 'not-a-target'];
@@ -38,23 +39,33 @@ function cellKey({ row, subject, platform }) {
 
 // identityNow is the tree's identity, or a function of the record giving it: a record's `drivers` hash is of the
 // test that wrote it (its driverFiles), so the gate recomputes each record's identity on the tree it judges.
+// An empty identityNow would find nothing stale at all, so it is refused.
 function isStale(record, identityNow) {
   const id = record.identity || {};
   const now = typeof identityNow === 'function' ? identityNow(record) : identityNow;
+  if (!now || !Object.keys(now).length) throw new Error(`model: no identity to hold the record of ${record.row} to, so nothing could be stale`);
   return Object.keys(now).some((k) => id[k] !== now[k]);
 }
 
-// ONE cell's records -> state. Never returns named / not-a-target (aggregate's business).
-function judge(results, identityNow) {
-  const fresh = results.filter((r) => !isStale(r, identityNow));
-  return judgeFresh(fresh);
+// ONE cell's records -> its state (never not-a-target: that is aggregate's to know).
+function judge(results, identityNow, entry) {
+  return judgeFresh(results.filter((r) => !isStale(r, identityNow)), entry);
 }
-function judgeFresh(fresh) {
+// `entry`: the cell's named entry, if it has one. NAMED ONLY WHEN THE DIVERGENCE IS THE NAMED ONE: every fresh diverge's
+// detail matches the entry, and none is a failure. Any other divergence on the cell stays red, carrying the entry's
+// reason so the reader sees both.
+function judgeFresh(fresh, entry) {
   const sources = [...new Set(fresh.map((r) => r.source))];
-  if (fresh.some((r) => r.verdict === 'diverge')) return { state: 'red', sources };
+  const diverges = fresh.filter((r) => r.verdict === 'diverge');
+  if (diverges.length) {
+    if (!entry) return { state: 'red', sources };
+    return diverges.every((r) => !r.failed && entry.matches.test(r.detail === undefined ? '' : String(r.detail)))
+      ? { state: 'named', sources, reason: entry.because } : { state: 'red', sources, named: entry.because };
+  }
   if (fresh.some((r) => r.verdict === 'match')) return { state: 'green', sources };
   return { state: 'unmeasured', sources: [] };
 }
+const entryFor = (named, { row, subject, platform }) => named.get(cellKey({ row, subject, platform })) || named.get(row);
 
 function aggregate({ rows, platforms, subjects, results, identityNow, named, notTarget }) {
   const byCell = new Map();
@@ -72,20 +83,9 @@ function aggregate({ rows, platforms, subjects, results, identityNow, named, not
     for (const subject of subjects) {
       for (const platform of platforms) {
         const k = cellKey({ row, subject, platform });
-        const fresh = (byCell.get(k) || []).filter((r) => !isStale(r, identityNow));
-        const j = judgeFresh(fresh);
-        let cell;
         const nt = notTarget(row, subject, platform);
-        const entry = named.has(k) ? named.get(k) : named.get(row);
-        if (nt) cell = { state: 'not-a-target', sources: j.sources, reason: nt };
-        else if (entry && j.state === 'red') {
-          // NAMED ONLY WHEN THE DIVERGENCE IS THE NAMED ONE: every fresh diverge's detail matches the entry. Any
-          // other divergence on the cell stays red, carrying the entry's reason so the reader sees both.
-          const diverges = fresh.filter((r) => r.verdict === 'diverge');
-          cell = diverges.every((r) => entry.matches.test(r.detail === undefined ? '' : String(r.detail)))
-            ? { state: 'named', sources: j.sources, reason: entry.because }
-            : { ...j, named: entry.because };
-        } else cell = j;
+        const j = judge(byCell.get(k) || [], identityNow, entryFor(named, { row, subject, platform }));
+        const cell = nt ? { state: 'not-a-target', sources: j.sources, reason: nt } : j;
         cells.set(k, cell);
         counts[cell.state]++;
         if (first.has(platform) && cell.state !== 'not-a-target') {
@@ -98,4 +98,4 @@ function aggregate({ rows, platforms, subjects, results, identityNow, named, not
   return { cells, counts, percent: den === 0 ? 0 : (num / den) * 100 };
 }
 
-module.exports = { STATES, SUBJECTS, FIRST_RING, secondRing, cellKey, isStale, judge, aggregate };
+module.exports = { STATES, SUBJECTS, FIRST_RING, secondRing, cellKey, isStale, judge, entryFor, aggregate };

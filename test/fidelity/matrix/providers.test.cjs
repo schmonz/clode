@@ -18,11 +18,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { makeToolCellLedger, turnModes, canonNames } = require('../../tool-driver.cjs');
+const { makeToolCellLedger, PINNED, turnModes, canonNames } = require('../../tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 const { readResults, hostPlatform } = require('./report-cell.cjs');
 
-const { judgeCells, guardCells, hung, unnameable, HUNG, UNNAMEABLE } = require('./differential.cjs');
+const { judgeCells, guardCells, hung, HUNG } = require('./differential.cjs');
+const { judge } = require('./model.cjs');
 const { builtNaude, naudeNotHere } = require('../../built-binary.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
@@ -100,6 +101,19 @@ test('quaude that fails its check, or whose turn has a finding of its own, diver
   assert.match(l.records[1].detail, /the turn: quaude: the turn exited 1/);
 });
 
+// M8: a tool cell's diverge is the failure of the driver's own test, unless the driver pins that answer.
+test('a tool diverge is never named, whatever its words, except an answer the driver pins', () => {
+  const half = (l, ...v) => { l.note('quaude', side('/bin/q', READ, 'two'), [[READ, false, ...v]]); l.note('native', side('/bin/n', READ, 'one'), [[READ, true]]); return l.records[0]; };
+  const entry = { because: 'known', matches: /answered/ };
+  const [plain, pinned] = [half(ledger()), half(ledger(), PINNED)];
+  assert.deepEqual([plain, pinned].map((r) => [r.verdict, r.failed, stateOf(r, entry)]), [['diverge', true, 'red'], ['diverge', undefined, 'named']]);
+  const cut = ledger();
+  cut.note('quaude', { ...side('/bin/q', READ, 'two'), timedOut: true }, [[READ, false, PINNED]]);
+  cut.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
+  assert.equal(cut.records[0].failed, true, 'a hang is a failure even where the answer is pinned');
+  assert.throws(() => ledger().note('quaude', side('/bin/q', READ, 'one'), [[READ, true, PINNED]]), /only where same is false/);
+});
+
 test('a turn the harness timeout cut: native\'s reports nothing; quaude\'s, where native finished, is a hang (red)', () => {
   const cut = (x) => ({ ...x, timedOut: true });
   const both = ledger();
@@ -154,18 +168,13 @@ test('one subject that diverges, hangs or never ran leaves the other\'s cell as 
   assert.deepEqual(none.records, [], 'no native half: neither has a reference');
 });
 
-test('judgeCells and guardCells name naude as the subject, in its hang and its withheld words too', () => {
+test('judgeCells and guardCells name naude as the subject, in its hang too', () => {
   const m = diff({ subject: 'naude', rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
   judgeCells(m.spec, {});
   assert.deepEqual(m.records.map((r) => [r.subject, r.verdict]), [['naude', 'match']]);
   const h = diff({ subject: 'naude', rows: ['recipe:D6'], reference: 'upstream', referenceVersion: PIN, subjectTimedOut: true });
   assert.throws(() => judgeCells(h.spec, { subject: failWith('late') }), /late/);
   assert.deepEqual(h.records.map((r) => [r.subject, r.verdict, r.detail]), [['naude', 'diverge', hung('naude')]]);
-  const w = diff({ subject: 'naude', rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
-  assert.throws(() => judgeCells(w.spec, { subject: failWith('naude ran the host rg') }));
-  assert.equal(w.records[0].detail, unnameable('naude'));
-  const { compileNamed } = require('./gate.cjs');
-  for (const [k, e] of compileNamed(require('./named.json')).named) for (const d of [hung('naude'), unnameable('naude')]) assert.ok(!e.matches.test(d), `${k} reads ${JSON.stringify(d)}`);
   const g = [];
   guardCells({ subject: 'naude', rows: ['recipe:D6'], reference: 'upstream', referenceVersion: () => PIN, report: (x) => g.push(x),
     enabled: () => true, pin: () => PIN, callerFile: () => 'test/fidelity/y.test.cjs' })({ verdict: 'VIOLATION', examined: 9, findings: ['naude\'s frame never settled (x)'] });
@@ -333,38 +342,33 @@ test('judgeCells: quaude cut by the timeout where the reference finished is a ha
 // A FAILURE IS NEVER NAMED (Task 7b review): the gate reads a diverge whose detail a named.json `matches` reads as
 // that named divergence. A failed subject check, a hang, or a guard VIOLATION worded in the divergence's own words
 // ("quaude ran the host rg": the very regression rg-differential guards) would read named while its test is red.
-test('a failure is never named: no subject failure, hang or VIOLATION detail is read by the row\'s named.json entry', () => {
-  const { compileNamed } = require('./gate.cjs');
-  const named = compileNamed(require('./named.json')).named;
-  const readsNamed = (row, detail) => [...named].some(([k, e]) => (k === row || k.startsWith(`${row}|`)) && e.matches.test(detail));
-  // the fixed failure words themselves are read by NO entry
-  for (const [k, e] of named) for (const d of [HUNG, UNNAMEABLE]) assert.ok(!e.matches.test(d), `${k} reads ${JSON.stringify(d)}`);
+// Its record says `failed`, and the model names no such record: the provider never asks named.json, so an entry written
+// after the cell was recorded names the divergence it describes and still no failure.
+const RG_ENTRY = () => require('./gate.cjs').compileNamed(JSON.parse(fs.readFileSync(path.join(__dirname, 'named.json'), 'utf8'))).named.get('env:USE_BUILTIN_RIPGREP');
+const stateOf = (r, entry = RG_ENTRY()) => judge([{ ...r, identity: { drivers: 'd' }, source: 's' }], { drivers: 'd' }, entry).state;
+test('a failure is never named: a subject failure, a hang and a VIOLATION in the entry\'s own words stay red', () => {
   const row = 'env:USE_BUILTIN_RIPGREP';
   const a = diff({ rows: [row], reference: 'upstream', referenceVersion: PIN });
   assert.throws(() => judgeCells(a.spec, { subject: failWith('quaude ran the host rg: it must answer every rg itself') }), /ran the host rg/,
     'the test still fails with its own words');
-  assert.deepEqual(a.records.map((r) => [r.verdict, r.detail]), [['diverge', UNNAMEABLE]]);
+  assert.deepEqual(a.records.map((r) => [r.verdict, r.failed, r.detail]), [['diverge', true, 'quaude ran the host rg: it must answer every rg itself']], 'the record keeps the failure\'s words');
   const b = diff({ rows: [row], reference: 'upstream', referenceVersion: PIN, subjectTimedOut: true });
   assert.throws(() => judgeCells(b.spec, { subject: failWith('quaude ran the host rg') }));
   const g = [];
   guardCells({ rows: [row], reference: 'upstream', referenceVersion: () => PIN, report: (x) => g.push(x), enabled: () => true,
     pin: () => PIN, callerFile: () => 'test/fidelity/y.test.cjs' })({ verdict: 'VIOLATION', examined: 9, findings: ['quaude ran the host rg'] });
-  for (const r of [...a.records, ...b.records, ...g]) {
-    assert.equal(r.verdict, 'diverge');
-    assert.ok(!readsNamed(r.row, r.detail), `a failure reads named: ${r.detail}`);
-  }
-  // a failure in words no entry reads keeps them; the { diverges } a test exists to observe stays readable
+  for (const r of [...a.records, ...b.records, ...g]) assert.deepEqual([r.verdict, stateOf(r), stateOf(r, { because: 'a later entry', matches: /./ })], ['diverge', 'red', 'red'], r.detail);
+  // the { diverges } a test exists to observe is named, by an entry written before it or after
   const c = diff({ rows: [row], reference: 'upstream', referenceVersion: PIN });
-  assert.throws(() => judgeCells(c.spec, { subject: failWith('quaude invoked the PATH rg (the tripwire fired)') }));
-  assert.equal(c.records[0].detail, 'quaude invoked the PATH rg (the tripwire fired)');
+  judgeCells(c.spec, { subject: () => ({ diverges: 'native ran the host rg; quaude ran its own' }) });
+  assert.deepEqual([stateOf(c.records[0]), stateOf(c.records[0], undefined), stateOf(c.records[0], { because: 'x', matches: /quaude ran its own/ })], ['named', 'named', 'named']);
 });
 
 test('judgeCells: a divergence the test exists to observe is reported with its detail, and the test passes', () => {
   const { records, spec } = diff({ rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
   judgeCells(spec, { subject: () => ({ diverges: 'native ran the host rg; quaude ran its own' }) });
   assert.deepEqual(cells(records), [['env:USE_BUILTIN_RIPGREP', 'diverge', 'upstream', 'native ran the host rg; quaude ran its own']]);
-  const named = require('./named.json')['env:USE_BUILTIN_RIPGREP'];
-  assert.match(records[0].detail, new RegExp(named.matches), 'the wording named.json\'s entry reads');
+  assert.equal(stateOf(records[0]), 'named', 'the wording named.json\'s entry reads');
   assert.throws(() => judgeCells(diff().spec, { subject: () => 'diverges' }), /returns nothing, or \{ diverges/);
 });
 
@@ -394,14 +398,14 @@ test('guardCells: OK is match, VIOLATION diverge; BROKEN, SKIP or a finding abou
   assert.throws(() => run({ verdict: 'OK', examined: 2000, findings: [] }, { referenceVersion: () => '2.1.358' }), /not the pinned/);
 });
 
-test('conditions open the detail of every record, a match\'s included, and a failure stays unnameable', () => {
+test('conditions open the detail of every record, a match\'s included, and a failure\'s', () => {
   const conditions = 'renderer: fullscreen on both sides';
   const a = diff({ conditions });
   judgeCells(a.spec, {});
   assert.deepEqual(a.records.map((r) => [r.verdict, r.detail]), [['match', conditions], ['match', conditions]]);
   const b = diff({ conditions, rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
   assert.throws(() => judgeCells(b.spec, { subject: failWith('quaude ran the host rg') }));
-  assert.deepEqual(b.records.map((r) => [r.verdict, r.detail]), [['diverge', `${conditions}; ${UNNAMEABLE}`]]);
+  assert.deepEqual(b.records.map((r) => [r.verdict, r.detail, stateOf(r)]), [['diverge', `${conditions}; quaude ran the host rg`, 'red']]);
   const c = diff({ conditions: () => conditions });
   judgeCells(c.spec, {});
   assert.equal(c.records[0].detail, conditions, 'a function is asked when the record is made');
@@ -671,7 +675,7 @@ test('node rows: a member node-shim lacks is a diverge, and presence is never a 
 });
 
 // shim-surface is red for a gap its golden does not list, so that cell is a FAILURE's: never to be read as named.
-test('node rows: a missing member the golden does not list is a failure, and its detail never reads as named', () => {
+test('node rows: a missing member the golden does not list is a failure, and never reads as named', () => {
   const gap = (api) => ({ api, calls: 1, reads: 0 });
   const cells = missingMemberCells([gap('fs.exists'), gap('fs.fchown')], { golden: ['fs.exists'], walled: [gap('http2.connect')] });
   assert.deepEqual(Object.entries(cells).map(([api, c]) => [api, c.verdict, c.failed]),
@@ -679,12 +683,11 @@ test('node rows: a missing member the golden does not list is a failure, and its
     'listed: known, the gate is green for it; not listed: the gate is red; walled: no golden judges it');
   assert.equal(missingMemberCells([gap('fs.exists')])['fs.exists'].failed, true, 'no golden given: nothing is known');
   const { reportVerdict } = require('./differential.cjs');
-  const named = new Map(['node:fs.exists', 'node:fs.fchown'].map((r) => [r, { because: 'x', matches: /missing from node-shim/ }]));
+  const entry = { because: 'x', matches: /missing from node-shim/ };
   const written = {};
   reportNodeApiCells(cells, { driver: path.join(REPO, 'test', 'shim-surface.test.cjs'), version: NODE_VERSION,
-    report: (spec, v) => reportVerdict({ ...spec, enabled: () => true, named: () => named, report: (rec) => { written[rec.row] = rec.detail; } }, v) });
-  assert.match(written['node:fs.exists'], /missing from node-shim/);
-  assert.equal(written['node:fs.fchown'], UNNAMEABLE);
+    report: (spec, v) => reportVerdict({ ...spec, enabled: () => true, report: (rec) => { written[rec.row] = rec; } }, v) });
+  assert.deepEqual(['node:fs.exists', 'node:fs.fchown'].map((r) => [written[r].detail.includes('missing from node-shim'), stateOf(written[r], entry)]), [[true, 'named'], [true, 'red']]);
 });
 
 test('node rows: an API with no row reports nothing and is named; judged + not judged is the whole family', () => {

@@ -53,7 +53,7 @@ const require = createRequire(import.meta.url);
 const R = require('../test/fidelity/matrix/recorded-reference.cjs');
 const { hostPlatform, readResults, readJsonl, RIG_RESULTS } = require('../test/fidelity/matrix/report-cell.cjs');
 const { identityOfRecord, compileNamed, NAMED } = require('../test/fidelity/matrix/gate.cjs');
-const { cellKey, isStale } = require('../test/fidelity/matrix/model.cjs');
+const { cellKey, judge, entryFor } = require('../test/fidelity/matrix/model.cjs');
 const { NODE_API_PROVIDERS } = require('../test/fidelity/matrix/rows/node-api.cjs');
 
 const LIVE = ['test/fidelity/interactive-live-turn.test.cjs'];
@@ -206,7 +206,7 @@ export function identityProblems(records, inputsOf = identityOfRecord()) {
   const bad = new Set();
   for (const r of records) {
     const k = r.driverFiles.join(' ');
-    const m = `${k}\0${r.recording ? R.callKey(r.recording) : ''}`;
+    const m = [k, r.subject, r.reference, r.recording ? R.callKey(r.recording) : ''].join('\0');
     if (!memo.has(m)) memo.set(m, inputsOf(r));
     for (const [name, now] of Object.entries(memo.get(m))) if (r.identity[name] !== now) bad.add(`${k}: its ${name} is not this tree's`);
   }
@@ -218,10 +218,8 @@ export function cellStates(records, { identityNow = identityOfRecord(), named = 
   const by = new Map();
   for (const r of records) { const k = cellKey(r); by.set(k, [...(by.get(k) || []), r]); }
   return new Map([...by].map(([k, rs]) => {
-    const fresh = rs.filter((r) => !isStale(r, identityNow));
-    const red = fresh.filter((r) => r.verdict === 'diverge');
-    const entry = named.get(k) || named.get(rs[0].row);
-    return [k, !fresh.length ? 'stale' : !red.length ? 'green' : entry && red.every((r) => entry.matches.test(String(r.detail || ''))) ? 'named' : 'red'];
+    const { state } = judge(rs, identityNow, entryFor(named, rs[0]));   // the gate's own rule
+    return [k, state === 'unmeasured' ? 'stale' : state];
   }));
 }
 const tally = (states) => ['green', 'red', 'named', 'stale'].map((s) => `${[...states.values()].filter((x) => x === s).length} ${s}`).join(', ');

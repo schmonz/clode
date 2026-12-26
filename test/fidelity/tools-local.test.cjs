@@ -27,7 +27,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { driveTool, MODE_TURNS, modeTurnFinding, SCALE, noteToolCells, makeToolCellLedger } = require('../tool-driver.cjs');
+const { driveTool, MODE_TURNS, modeTurnFinding, SCALE, noteToolCells, PINNED, makeToolCellLedger } = require('../tool-driver.cjs');
 const { builtQuaude, naudeBeside } = require('../built-binary.cjs');
 const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 const { toolResult, toolResultText, toolFollowUpText, assertFailsOnMissingOutput, answeredLog, assertNotRegistered } = require('../../scripts/lib/tool-result.cjs');
@@ -772,6 +772,10 @@ const NO_WORKFLOW = { scripts: [], journal: [], records: [] };   // unlisted, no
 const withRunLeft = (v, left, inspected) => v.map(([USE, same]) => (USE === F_RUN && same && !workflowLeft(left, inspected)
   ? [USE, false, `the workflow left ${JSON.stringify(inspected)}, native's ${JSON.stringify(left)}`] : [USE, same]));
 
+// `v` against native's answers, `own` the same calls against what this file holds this side to: where only native's is
+// missed, the divergence is one this file pins (quaude's ListAgents, naude's Workflow) and its test passes with it.
+const withPins = (v, own) => v.map((x, i) => (!x[1] && x[2] === undefined && own[i][1] ? [x[0], false, PINNED] : x));
+
 function t5Findings(label, side) {
   const out = [], turn = [];
   const own = (f) => { out.push(f); turn.push(f); };
@@ -782,7 +786,8 @@ function t5Findings(label, side) {
   if (!workflowLeft(label === 'naude' ? NO_WORKFLOW : WORKFLOW_LEFT, side.inspected)) out.push(`${label}: the workflow left ${JSON.stringify(side.inspected)}, native's ${JSON.stringify(WORKFLOW_LEFT)}`);
   // the matrix's cells are judged against NATIVE's answer on every side: quaude's ListAgents pin and naude's
   // Workflow pin are divergences, so their cells are a diverge (red until the matrix names them), never a match
-  noteToolCells(label, side, withRunLeft(t5Verdicts(side.raw, 'native'), WORKFLOW_LEFT, side.inspected), turn);
+  noteToolCells(label, side, withPins(withRunLeft(t5Verdicts(side.raw, 'native'), WORKFLOW_LEFT, side.inspected),
+    withRunLeft(t5Verdicts(side.raw, label), label === 'naude' ? NO_WORKFLOW : WORKFLOW_LEFT, side.inspected)), turn);
   return out;
 }
 
@@ -1049,7 +1054,8 @@ function modeFindings(label, side, mode, after = []) {
   if (!workflowLeft(label === 'naude' ? NO_WORKFLOW : workflow, ran)) out.push(`${label} ${mode}: the workflow left ${JSON.stringify(ran)}, native's ${JSON.stringify(workflow)}`);
   for (const f of after) own(f);
   // the matrix's cells, against NATIVE's answer on every side (ListAgents, Workflow: t5Findings)
-  noteToolCells(label, side, withRunLeft(modeVerdicts(side.raw, mode, 'native'), workflow, ran), turn);
+  noteToolCells(label, side, withPins(withRunLeft(modeVerdicts(side.raw, mode, 'native'), workflow, ran),
+    withRunLeft(modeVerdicts(side.raw, mode, label), label === 'naude' ? NO_WORKFLOW : workflow, ran)), turn);
   return out;
 }
 
@@ -1072,8 +1078,17 @@ test('a Workflow launch that left the wrong thing diverges in every mode, and on
     assert.deepStrictEqual(records.map((r) => [r.row, r.verdict]),
       [[`tool:Read:${mode}`, 'match'], [`tool:Workflow:${mode}`, 'match'], [`tool:Workflow:${mode}`, 'diverge']], mode);
     assert.match(records[2].detail, /^toolu_\w+: quaude: the workflow left \{"scripts":\[\],"journal":\[\],"records":\[\]\}, native's \{/);
+    assert.strictEqual(records[2].failed, true, 'its test fails for it');
     assert.doesNotMatch(records[2].detail, /answered/, 'the answers do not differ, so the detail does not set them side by side');
   }
+});
+
+test('an answer this file pins for one side diverges and is no failure; any other wrong answer is one', () => {
+  const say = (text) => ({ requests: answeredLog(A_LIST, text).requests });
+  const judged = (label, text) => withPins(t5Verdicts(say(text), 'native'), t5Verdicts(say(text), label)).find(([u]) => u === A_LIST).slice(1);
+  assert.deepStrictEqual(judged('quaude', A_QUAUDE.text), [false, PINNED]);
+  assert.deepStrictEqual(judged('quaude', 'something else'), [false]);
+  assert.deepStrictEqual(judged('naude', A_QUAUDE.text), [false], 'the pin is quaude\'s alone');
 });
 
 for (const mode of Object.keys(MODE_ARGS)) {

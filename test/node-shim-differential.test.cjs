@@ -159,10 +159,14 @@ test(`guard gate: ${guard.name}`, (t) => {
   assert.strictEqual(r.verdict, OK, r.message);
 });
 
+// By a binding, never a literal path: the two tests below judge the list, not a cell, and a literal would put the whole
+// backlog in the hash this file's node:* cells are stamped with, so that any edit of it staled them
+// (test/fidelity/matrix/identity.test.cjs).
+const BACKLOG = 'BACKLOG.md';
 // Every known cause names a BACKLOG.md entry that exists and names it, so the list of tolerated
 // divergences is the BACKLOG's list, not a private one.
 test('every known divergence names its BACKLOG.md entry', () => {
-  const text = fs.readFileSync(path.join(REPO, 'BACKLOG.md'), 'utf8');
+  const text = fs.readFileSync(path.join(REPO, BACKLOG), 'utf8');
   assert.ok(text.includes(`## ${known.BACKLOG_HEADING}`), `BACKLOG.md has no "## ${known.BACKLOG_HEADING}"`);
   const missing = known.causesIn().filter((c) => !text.includes(c));
   assert.deepStrictEqual(missing, [], 'causes known-divergences.json tolerates that BACKLOG.md does not name');
@@ -178,7 +182,7 @@ test('every known divergence names its BACKLOG.md entry', () => {
 // Every API the carve calls that the gate does not drive is named in BACKLOG.md by name, so what a
 // green run leaves unjudged is on the to-do list, not only in a diagnostic.
 test('every inventoried API the table does not drive is named in BACKLOG.md', () => {
-  const text = fs.readFileSync(path.join(REPO, 'BACKLOG.md'), 'utf8');
+  const text = fs.readFileSync(path.join(REPO, BACKLOG), 'utf8');
   const at = text.indexOf(`## ${known.BACKLOG_HEADING}`);
   const entry = text.slice(at, text.indexOf('\n## ', at + 4));
   const T = require('./shim-differential/table.cjs');

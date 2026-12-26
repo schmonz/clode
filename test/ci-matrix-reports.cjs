@@ -6,6 +6,26 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { jobBlocks, CI, SUITE } = require('./ci-gates.cjs');
 
+const REPO = path.join(__dirname, '..');
+const MATRIX_DIR = 'test/fidelity/matrix/';   // the matrix's own tests, which report nothing about a subject
+const REPORTS = /\b(?:judgeCells|guardCells|noteToolCells|reportCell|reportVerdict)\s*\(/;
+
+// Every tracked-shaped test file under test/ (no node_modules), repo-relative.
+function testFiles(dir) {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
+    if (e.name === 'node_modules' || e.name.startsWith('.')) return [];
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) return testFiles(p);
+    return e.name.endsWith('.test.cjs') ? [path.relative(REPO, p).split(path.sep).join('/')] : [];
+  });
+}
+// THE CELL PROVIDERS: every test that reports cells, read from the tree.
+function providerFiles() {
+  const { NODE_API_PROVIDERS } = require('./fidelity/matrix/rows/node-api.cjs');
+  return testFiles(path.join(REPO, 'test')).filter((f) => !f.startsWith(MATRIX_DIR)
+    && (NODE_API_PROVIDERS.includes(f) || REPORTS.test(fs.readFileSync(path.join(REPO, f), 'utf8'))));
+}
+
 const stepsOf = (block) => block.split(/^ {6}- /m).slice(1);
 const workflowTexts = () => Object.fromEntries([CI, SUITE].map((f) => [f, fs.readFileSync(path.join(__dirname, '..', f), 'utf8')]));
 
@@ -44,4 +64,4 @@ function expectedArtifacts(texts = workflowTexts()) {
   return [...out].sort();
 }
 
-module.exports = { stepsOf, expectedArtifacts };
+module.exports = { stepsOf, expectedArtifacts, providerFiles, MATRIX_DIR };

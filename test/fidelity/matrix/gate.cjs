@@ -30,6 +30,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { FIRST_RING, SUBJECTS, STATES, secondRing, cellKey, isStale, aggregate } = require('./model.cjs');
 const { readResults, readRigResults } = require('./report-cell.cjs');
+const { GOLDEN, BASELINE, NAMED, RECIPE, pinnedNode } = require('./ledger-files.cjs');
 const { unionRows } = require('./rows/index.cjs');
 const { recipeRows } = require('./rows/recipe.cjs');
 const { buildNotTarget, upstreamCarveOf } = require('./applicability.cjs');
@@ -40,11 +41,6 @@ const { execFileSync } = require('node:child_process');
 const { upstreamPin } = require('../../../libexec/upstream-pin.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
-const GOLDEN = path.join(__dirname, 'rows-golden.json');
-const BASELINE = path.join(__dirname, 'baseline.json');
-const NAMED = path.join(__dirname, 'named.json');
-const RECIPE = path.join(__dirname, '..', 'RECIPE.md');
-const TOOL_VERSIONS = path.join(REPO, '.tool-versions');
 
 // KNOWN GAPS: behaviours the generators do not make rows of YET. Their cells are absent from the denominator, so the
 // report names each one on every run; never invisible, never prose scattered in code. A gap closes when its
@@ -60,13 +56,6 @@ const reasoned = (r) => typeof r === 'string' && r.trim().length > 0;
 const platforms = () => [...FIRST_RING, ...secondRing()];
 const readJson = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
 const splitKey = (k) => { const [row, subject, platform] = k.split('|'); return { row, subject, platform }; };
-
-// The suite's pinned node (.tool-versions): the node:* family is enumerated under the running node, so a node bump
-// moves those rows, and the golden diff must say so.
-function pinnedNode(file = TOOL_VERSIONS) {
-  const m = /^nodejs\s+(\S+)/m.exec(fs.readFileSync(file, 'utf8'));
-  return m ? m[1] : null;
-}
 
 // The upstream carves the union needs: one per first-ring platform's own carve (deduplicated).
 function firstRingCarves() {
@@ -119,24 +108,30 @@ function liveRows(bins, recipeText = fs.readFileSync(RECIPE, 'utf8')) {
 
 // Each record judged against ITS identity on this tree: the drivers hash is of the files the record names
 // (report-cell's driverFiles). A record naming none, or a driver file that is gone, cannot be fresh.
-// The tree's engine and quaude hashes are the same for every record: computed once (evidenceInputs with no drivers),
-// and only the drivers hash per set of files, exactly as evidenceInputs composes it.
-function identityOfRecord(repo = REPO) {
-  const memo = new Map();
-  let tree;
+// The tree's engine and product hashes are the same for every record of a subject: computed once per subject
+// (evidenceInputs with no drivers), and only the drivers hash per set of files, exactly as evidenceInputs composes it.
+function identityOfRecord(repo = REPO, { node = pinnedNode } = {}) {
+  const drivers = new Map(), trees = new Map();
+  const treeOf = (subject) => {
+    if (!trees.has(subject)) {
+      let id;
+      try { id = evidenceInputs(repo, [], subject); } catch (e) { id = { [subject]: e.message }; }
+      trees.set(subject, id);
+    }
+    return trees.get(subject);
+  };
   return (rec) => {
     const files = Array.isArray(rec.driverFiles) ? rec.driverFiles : [];
     const k = files.join('\0');
-    if (!memo.has(k)) {
-      if (!tree) { const { engine, quaude } = evidenceInputs(repo, []); tree = { engine, quaude }; }
-      let id;
-      try { id = files.length ? { ...tree, drivers: treeHash(repo, requireClosure(repo, files)) } : { drivers: 'the record names no driver files' }; }
-      catch (e) { id = { drivers: `its driver files are unreadable: ${e.message}` }; }
-      memo.set(k, id);
+    if (!drivers.has(k)) {
+      let hash = 'the record names no driver files';
+      if (files.length) try { hash = treeHash(repo, requireClosure(repo, files)); } catch (e) { hash = `its driver files are unreadable: ${e.message}`; }
+      drivers.set(k, hash);
     }
-    if (!rec.recording) return memo.get(k);
-    // judged against upstream's recorded answer: what the recording says of that call now is part of what it stands on
-    return { ...memo.get(k), reference: require('./recorded-reference.cjs').answerNow(rec.recording) };
+    return { ...treeOf(rec.subject || 'quaude'), drivers: drivers.get(k),
+      ...(rec.reference === 'node' ? { node: node() } : {}),
+      // judged against upstream's recorded answer: what the recording says of that call now is part of what it stands on
+      ...(rec.recording ? { reference: require('./recorded-reference.cjs').answerNow(rec.recording) } : {}) };
   };
 }
 

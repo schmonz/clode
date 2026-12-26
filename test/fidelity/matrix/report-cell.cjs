@@ -21,6 +21,9 @@
 // gate judges them beside whatever CI collected, by the same rule: a record whose identity is not this tree's is stale.
 // They are kept apart from readResults(dir) so that a CI download that fetched nothing still reads as nothing.
 //
+// A FAILURE SAYS SO. `failed`: the test that judged the cell failed for it, so this is no divergence the test exists to
+// observe, whatever its words. model.cjs never reads such a record as a named one.
+//
 // A RECORDED REFERENCE NAMES ITS RECORDING. `recorded:darwin-arm64` is for a box no reference runs on, and only with the
 // observation it was judged against (recorded-reference.cjs): `recording`, its upstream version and date, or it is refused.
 const fs = require('node:fs');
@@ -28,6 +31,7 @@ const path = require('node:path');
 const nodeOs = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
+const { pinnedNode } = require('./ledger-files.cjs');
 
 const VERDICTS = ['match', 'diverge'];
 const REFERENCES = ['upstream', 'naude', 'node', 'engine-report', 'recorded:darwin-arm64'];
@@ -71,9 +75,9 @@ function callerFile(skip = []) {
 }
 
 const identityMemo = new Map();
-function identityFor(driverFiles) {
-  const key = driverFiles.join('\0');
-  if (!identityMemo.has(key)) identityMemo.set(key, evidenceInputs(REPO, driverFiles));
+function identityFor(driverFiles, subject = 'quaude') {
+  const key = [subject, ...driverFiles].join('\0');
+  if (!identityMemo.has(key)) identityMemo.set(key, evidenceInputs(REPO, driverFiles, subject));
   return identityMemo.get(key);
 }
 
@@ -91,12 +95,13 @@ function source() {
   return `rig:${nodeOs.hostname()}:${commit()}`;
 }
 
-function reportCell({ row, subject, platform, verdict, reference, referenceOutput, detail, driverFiles, recording }) {
+function reportCell({ row, subject, platform, verdict, reference, referenceOutput, detail, driverFiles, recording, failed }) {
   if (referenceOutput === undefined) {
     throw new Error(`reportCell: row ${row} (${subject}) has no reference output; the reference never ran, so there is nothing to compare`);
   }
   if (!VERDICTS.includes(verdict)) throw new Error(`reportCell: row ${row} (${subject}) has verdict ${JSON.stringify(verdict)}; expected one of ${VERDICTS.join(', ')}`);
   if (!REFERENCES.includes(reference)) throw new Error(`reportCell: row ${row} (${subject}) has reference ${JSON.stringify(reference)}; expected one of ${REFERENCES.join(', ')}`);
+  if (failed && verdict !== 'diverge') throw new Error(`reportCell: row ${row} (${subject}) cannot match while its test fails`);
   if (reference.startsWith('recorded:')) {
     if (!recording || !recording.upstream || !recording.date) {
       throw new Error(`reportCell: row ${row} (${subject}) names ${reference} without the recorded observation it was judged against (recording: { upstream, date })`);
@@ -108,7 +113,12 @@ function reportCell({ row, subject, platform, verdict, reference, referenceOutpu
   const drivers = driverFiles || [callerFile()];
   // driverFiles rides along: the drivers hash is per test, so a judge recomputes it from exactly these files.
   const rec = { row, subject, platform: platform || hostPlatform(), verdict, reference,
-    identity: identityFor(drivers), driverFiles: drivers, date: new Date().toISOString(), source: source() };
+    identity: identityFor(drivers, subject), driverFiles: drivers, date: new Date().toISOString(), source: source() };
+  if (failed) rec.failed = true;
+  if (reference === 'node') {   // node itself is the reference: the version this tree asks for, and the one that ran
+    rec.identity = { ...rec.identity, node: pinnedNode() };
+    rec.node = process.version;
+  }
   if (recording) {
     rec.recording = recording;
     if (recording.answer) rec.identity = { ...rec.identity, reference: recording.answer };   // stale once the recording answers otherwise

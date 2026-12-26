@@ -63,6 +63,26 @@ test('a named entry counts nothing unmeasured, and a fresh match is plain green'
   assert.equal(agg({ named, results: [rec()] }).cells.get('r1|quaude|darwin-arm64').state, 'green');
 });
 
+test('a failure is never named, and a cell keeps its named entry\'s reason beside the red', () => {
+  const k = 'r1|quaude|darwin-arm64';
+  const named = new Map([[k, entry('why', /host rg/)]]);
+  const said = { verdict: 'diverge', detail: 'ran the host rg' };
+  assert.equal(agg({ named, results: [rec(said)] }).cells.get(k).state, 'named');
+  assert.deepEqual(agg({ named, results: [rec({ ...said, failed: true })] }).cells.get(k), { state: 'red', sources: ['s1'], named: 'why' });
+  assert.equal(agg({ named, results: [rec(said), rec({ ...said, failed: true })] }).cells.get(k).state, 'red', 'one failure among named ones');
+});
+
+test('not-a-target comes before named: a cell that is no target is never counted, whatever is named on it', () => {
+  const k = 'r1|quaude|darwin-arm64';
+  const a = agg({ results: [rec({ verdict: 'diverge', detail: 'x' })], named: new Map([[k, entry('why', /x/)]]), notTarget: () => 'cannot run' });
+  assert.deepEqual([a.cells.get(k).state, a.counts.named, a.percent], ['not-a-target', 0, 0]);
+});
+
+test('a record with no identity is stale, and an identity that could stale nothing is refused', () => {
+  assert.equal(m.judge([rec({ identity: undefined })], NOW).state, 'unmeasured');
+  for (const now of [{}, null, () => ({})]) assert.throws(() => m.judge([rec()], now), /no identity to hold the record of r1 to/);
+});
+
 test('notTarget reason -> not-a-target, excluded from percent', () => {
   const a = agg({ results: [rec()], notTarget: () => 'cannot run' });
   const c = a.cells.get('r1|quaude|darwin-arm64');

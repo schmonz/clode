@@ -38,41 +38,21 @@
 //
 // A FAILURE IS NEVER NAMED. The gate reads a fresh diverge whose detail a named.json entry's `matches` reads as that
 // named divergence, which counts toward 100%. Only a { diverges } return (the divergence the test exists to observe)
-// may be read that way. A failed subject check, a hang (HUNG) and a guard VIOLATION are failures: should their detail
-// happen to use the named entry's words (a quaude regression described in the divergence's own vocabulary, e.g.
-// "quaude ran the host rg"), the cell would read named while its test is red. So such a detail is withheld from the
-// record: the cell keeps diverge with UNNAMEABLE's words instead, and the test's own failure carries the message.
-const fs = require('node:fs');
-const path = require('node:path');
+// may be read that way. A failed subject check, a hang (HUNG) and a guard VIOLATION are failures, whatever words they
+// use (a quaude regression described in the divergence's own vocabulary, "quaude ran the host rg"): their record says
+// `failed`, and model.cjs names no such record. The provider itself never reads named.json, so an entry added or changed
+// later takes effect on the cells already recorded, and stales none.
+const { goldenRows: readGolden } = require('./ledger-files.cjs');
 
-const GOLDEN = path.join(__dirname, 'rows-golden.json');
 let goldenMemo;
 function goldenRows() {
-  if (!goldenMemo) goldenMemo = new Set(JSON.parse(fs.readFileSync(GOLDEN, 'utf8')).rows);
+  if (!goldenMemo) goldenMemo = new Set(readGolden());
   return goldenMemo;
-}
-
-const NAMED = path.join(__dirname, 'named.json');
-let namedMemo;
-function namedEntries() {
-  if (!namedMemo) namedMemo = require('./gate.cjs').compileNamed(JSON.parse(fs.readFileSync(NAMED, 'utf8'))).named;
-  return namedMemo;
 }
 
 const clip = (x) => (x.length > 600 ? `${x.slice(0, 600)}...` : x);
 const hung = (subject) => `${subject} hung: its run did not finish within the harness's budget, which the reference's finished within`;
-const unnameable = (subject) => `${subject} FAILED this differential's check; the failure's own words read like a named divergence of `
-  + 'this row, so they are withheld from the record (a failure is never named): see the test\'s failure for them';
-const HUNG = hung('quaude'), UNNAMEABLE = unnameable('quaude');
-
-// The named.json entries that would read a record of `row` (the row's own, and any per-cell key under it).
-function namedFor(named, row) {
-  return [...named()].filter(([k]) => k === row || k.startsWith(`${row}|`)).map(([, e]) => e.matches);
-}
-// A failure's detail for `row`, made unreadable as named: unnameable's words when any of the row's entries would read it.
-function failureDetail(s, row, detail) {
-  return namedFor(s.named, row).some((re) => re.test(detail)) ? unnameable(s.subject) : detail;
-}
+const HUNG = hung('quaude');
 
 function validRows(rows, known) {
   if (!Array.isArray(rows) || !rows.length || !rows.every((r) => typeof r === 'string' && r)) {
@@ -97,7 +77,6 @@ function defaults(o) {
     subject: 'quaude', platform: undefined, driverFiles: undefined,
     report: (rec) => rc().reportCell(rec),
     known: (r) => goldenRows().has(r),
-    named: () => namedEntries(),
     pin: () => require('../../provider-resolve.cjs').pinnedVersion(),
     enabled: () => !!process.env.CLODE_MATRIX_OUT,
     callerFile: () => rc().callerFile([__filename]),
@@ -105,15 +84,14 @@ function defaults(o) {
   };
 }
 
-// failed: the detail is a FAILURE's (subject check, hang, guard VIOLATION), never to be read as named.
+// failed: a FAILURE's record (subject check, hang, guard VIOLATION), never to be read as named.
 function emit(s, verdict, detail, referenceOutput, failed = false) {
   const driverFiles = s.driverFiles || [s.callerFile()];
   for (const row of s.rows) {
-    const said = detail === undefined ? undefined : failed ? failureDetail(s, row, detail) : detail;
-    const d = [typeof s.conditions === 'function' ? s.conditions() : s.conditions, said].filter((x) => x !== undefined).map(String).join('; ');
+    const d = [typeof s.conditions === 'function' ? s.conditions() : s.conditions, detail].filter((x) => x !== undefined).map(String).join('; ');
     s.report({ row, subject: s.subject, platform: s.platform, verdict, reference: s.reference,
       referenceOutput: referenceOutput === undefined ? null : referenceOutput, driverFiles,
-      ...(d === '' ? {} : { detail: clip(d) }) });
+      ...(d === '' ? {} : { detail: clip(d) }), ...(failed ? { failed: true } : {}) });
   }
 }
 
@@ -162,4 +140,4 @@ function reportVerdict(spec, { verdict, detail, failed = false }) {
   emit(s, verdict, detail, s.referenceOutput, failed);
 }
 
-module.exports = { judgeCells, guardCells, reportVerdict, hung, unnameable, HUNG, UNNAMEABLE };
+module.exports = { judgeCells, guardCells, reportVerdict, hung, HUNG };

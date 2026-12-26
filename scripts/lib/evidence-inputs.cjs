@@ -3,8 +3,12 @@
 // is made of, hashed cheaply, so committed VM evidence can be held to the tree it ran on. Two hashes:
 //   engine  scripts/engine-recipe.cjs's recipe, the ONE identity of the engine's sources (the tjs cache key's set);
 //   quaude  every file under libexec/ (the builder and everything it puts in a quaude: bun-shim, node-shim, the rg and
-//           unicode replacements, the bootstrap) plus scripts/stage0.mjs (the build's entry) and UPSTREAM_PIN (the
-//           provider it carves).
+//           unicode replacements, the bootstrap) plus scripts/stage0.mjs (the build's entry), scripts/merge-step.mjs (its
+//           cyclic-module merge) and UPSTREAM_PIN (the provider it carves), and the dependencies: deps/claude's manifest
+//           and lock (the packages embedded in every quaude) and deps/clode's (the esbuild that compiles it). They bump
+//           by themselves, on green CI, which never runs on the boxes whose cells are recorded.
+//           ANOTHER SUBJECT HAS ITS OWN (SUBJECT_INPUTS): the hash is keyed by the subject's name, so a change to what
+//           only one of them is built from stales that one's cells alone. A subject that declares none is refused.
 //   drivers the claimed driver files and their LOCAL require closure (every relative require literal, followed file to
 //           file: test/tool-driver.cjs, the mock helper, scripts/lib/tool-result.cjs, ...), derived from the source,
 //           never hand-listed. A tightened assertion or a harness edit is a check the evidence never ran, so it asks
@@ -19,7 +23,13 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 
 const REPO = path.resolve(__dirname, '..', '..');
-const QUAUDE_INPUTS = ['libexec', 'scripts/stage0.mjs', 'UPSTREAM_PIN'];
+const QUAUDE_INPUTS = ['libexec', 'scripts/stage0.mjs', 'scripts/merge-step.mjs', 'UPSTREAM_PIN',
+  'deps/claude/package.json', 'deps/claude/package-lock.json', 'deps/clode/package.json', 'deps/clode/package-lock.json'];
+const SUBJECT_INPUTS = {
+  quaude: QUAUDE_INPUTS,
+  // its entry (libexec/naude-entry.cjs, bundled by build-clode-main), its assembler and what that runs, and the Node inside it
+  naude: [...QUAUDE_INPUTS, 'scripts/build-clode-main.mjs', 'scripts/build-naude.mjs', 'scripts/sea-sign.cjs', 'deps/clode/node-pin.json'],
+};
 const sha256 = (b) => crypto.createHash('sha256').update(b).digest('hex');
 
 function walk(root, rel, out) {
@@ -87,12 +97,13 @@ function requireClosure(root, files) {
   return [...seen].sort();
 }
 
-// -> { engine, quaude, drivers }: hex sha256s of the tree at `root` (the repository by default); `drivers` covers the
+// -> { engine, <subject>, drivers }: hex sha256s of the tree at `root` (the repository by default); `drivers` covers the
 // require closure of `driverFiles` (a local run's claimed files).
-function evidenceInputs(root = REPO, driverFiles = []) {
+function evidenceInputs(root = REPO, driverFiles = [], subject = 'quaude') {
+  if (!Object.hasOwn(SUBJECT_INPUTS, subject)) throw new Error(`evidence-inputs: no inputs are declared for the subject ${subject} (SUBJECT_INPUTS): what is it built from?`);
   const { recipe, worktreeSource } = require(path.join(REPO, 'scripts', 'engine-recipe.cjs'));
-  return { engine: recipe(worktreeSource(root)), quaude: treeHash(root, QUAUDE_INPUTS),
+  return { engine: recipe(worktreeSource(root)), [subject]: treeHash(root, SUBJECT_INPUTS[subject]),
     drivers: treeHash(root, requireClosure(root, driverFiles)) };
 }
 
-module.exports = { evidenceInputs, treeHash, requireClosure, QUAUDE_INPUTS, EVIDENCE_UNHASHED };
+module.exports = { evidenceInputs, treeHash, requireClosure, SUBJECT_INPUTS, EVIDENCE_UNHASHED };

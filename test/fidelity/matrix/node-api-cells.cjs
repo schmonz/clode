@@ -25,10 +25,11 @@ const path = require('node:path');
 const { reportVerdict } = require('./differential.cjs');
 const { pinnedVersion } = require('../../provider-resolve.cjs');
 const { rowOfApi, NODE_API_PROVIDERS } = require('./rows/node-api.cjs');
+const { goldenRows } = require('./ledger-files.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const { finishedJudging } = require('./report-cell.cjs');
-const goldenNodeRows = () => require('./rows-golden.json').rows.filter((r) => r.startsWith('node:'));
+const goldenNodeRows = () => goldenRows().filter((r) => r.startsWith('node:'));
 
 function byModule(rows) {
   const m = new Map();

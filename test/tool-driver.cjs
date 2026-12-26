@@ -561,7 +561,9 @@ function ptyHarnessMissing() {
 // on disk, a process that survived), and a subject's cell is reported (test/fidelity/matrix/report-cell.cjs) once both it
 // and native are in, in any order. A finding that is ONE CALL's own (the run a Workflow launch left) belongs in that
 // call's verdict, not the turn's, or every other call of the turn would read as diverging for it: [USE, false, finding],
-// where the answers agree and only the finding says what differs, so the cell's detail is the finding.
+// where the answers agree and only the finding says what differs, so the cell's detail is the finding. An answer the driver
+// pins for that side ([USE, false, PINNED]) is a divergence its test observes and passes on; every other diverge is a
+// failure of the test, says so on its record (`failed`), and can never be read as a named one (matrix/model.cjs).
 //   - REFERENCE 'upstream', and only that. The native that ran must be the PINNED provider (its --version is
 //     UPSTREAM_PIN), else this throws: a cell judged against another version is the instrument judging the wrong
 //     reference. A native half that FAILED its own check reports nothing for quaude: the recording is not upstream's
@@ -641,6 +643,9 @@ function nativeVersion(bin, { timeoutMs = 60000 * SCALE } = {}) {
   return m ? m[1] : `unknown (${JSON.stringify(said)})`;
 }
 
+// A verdict's third element for an answer that is not native's and that the driver PINS for this side (quaude's ListAgents):
+// its test passes, so the cell's diverge is a divergence the test observes, not a failure of it.
+const PINNED = Object.freeze({ pinned: true });
 // The pairing, its collaborators injectable (test/fidelity/matrix/providers.test.cjs drives it with synthetic sides).
 function makeToolCellLedger({
   report = (rec) => require('./fidelity/matrix/report-cell.cjs').reportCell(rec),
@@ -685,8 +690,10 @@ function makeToolCellLedger({
     const differs = side.finding ? `${subject}: ${side.finding}`
       : `${subject} answered ${JSON.stringify(brief(side.result))}, native ${JSON.stringify(answer)}`;
     const detail = ok ? undefined : clip(`${e.use.id}: ${differs}${why}`);
-    report({ row, subject, verdict: ok ? 'match' : 'diverge', reference,
-      referenceOutput: answer, driverFiles: [e.file], ...(recording ? { recording } : {}), ...(detail === undefined ? {} : { detail }) });
+    // a failure of the test is never a named divergence (model.cjs); an answer the driver pins is no failure
+    const failed = !ok && !(side.pinned && !side.timedOut && !side.turnFindings.length);
+    report({ row, subject, verdict: ok ? 'match' : 'diverge', reference, referenceOutput: answer, driverFiles: [e.file],
+      ...(recording ? { recording } : {}), ...(detail === undefined ? {} : { detail }), ...(failed ? { failed } : {}) });
   }
   function note(label, side, verdicts, turnFindings = []) {
     const observing = !!recorded && label === 'native' && recorded.observing();
@@ -694,8 +701,8 @@ function makeToolCellLedger({
     if (!SUBJECTS.includes(label) && label !== 'native') throw new Error(`noteToolCells: a side is quaude's, naude's or native's, not ${JSON.stringify(label)}`);
     if (!side || !side.turn || !side.raw) throw new Error('noteToolCells: give the SIDE driveTool returned (this one records no turn)');
     if (!Array.isArray(verdicts) || !verdicts.every((v) => Array.isArray(v) && isToolUse(v[0]) && typeof v[1] === 'boolean'
-      && (v[2] === undefined || (v[1] === false && typeof v[2] === 'string' && v[2])))) {
-      throw new Error('noteToolCells: verdicts are [[USE, same, finding?], ...], each USE a tool_use, same a boolean, and finding only where same is false');
+      && (v[2] === undefined || (v[1] === false && ((typeof v[2] === 'string' && v[2]) || v[2] === PINNED))))) {
+      throw new Error('noteToolCells: verdicts are [[USE, same, finding or PINNED], ...], each USE a tool_use, same a boolean, and the third only where same is false');
     }
     const file = require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
     const t = side.turn;
@@ -709,7 +716,8 @@ function makeToolCellLedger({
     if (fromRecording && label === 'native') {
       throw new Error(`noteToolCells: a native ran here (${t.bin}) while the caller says none does (CLODE_MATRIX_REFERENCE): it is the reference, not the recording`);
     }
-    for (const [USE, same, finding] of verdicts) {
+    for (const [USE, same, third] of verdicts) {
+      const pinned = third === PINNED, finding = pinned ? undefined : third;
       const declared = declaredOf(USE.id);
       const result = require('../scripts/lib/tool-result.cjs').toolResult(side.raw, USE.id);
       for (const mode of modes) {
@@ -718,7 +726,7 @@ function makeToolCellLedger({
         const r = fromRecording ? recorded.lookup({ file, call: USE.id, mode, scenario: portable }) : null;
         if (!declared.has(mode) && !(r && !r.none)) continue;
         const key = `${scenario}\0${USE.id}\0${mode}`;
-        const half = { same: same && !turnFindings.length, finding, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
+        const half = { same: same && !turnFindings.length, finding, pinned, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
         if (observing) {
           recorded.observe({ row: rowOf(t.bin, USE, mode), call: USE.id, mode, file, scenario: portable, same: half.same, finding,
             turnFindings: half.turnFindings, timedOut: half.timedOut, answer: brief(result), upstream: pinnedNative(t.bin) });
@@ -755,4 +763,4 @@ function shellPath(p) {
   return `'${String(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
 }
 
-module.exports = { noteToolCells, makeToolCellLedger, nativeVersion, turnModes, canonNames, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };
+module.exports = { noteToolCells, PINNED, makeToolCellLedger, nativeVersion, turnModes, canonNames, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };

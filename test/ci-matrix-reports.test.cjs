@@ -18,26 +18,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { jobBlocks, names, CI, SUITE } = require('./ci-gates.cjs');
-const { NODE_API_PROVIDERS } = require('./fidelity/matrix/rows/node-api.cjs');
-const { stepsOf, expectedArtifacts } = require('./ci-matrix-reports.cjs');
+const { stepsOf, expectedArtifacts, providerFiles, MATRIX_DIR } = require('./ci-matrix-reports.cjs');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
 const REPO = path.join(__dirname, '..');
 const WORKFLOWS = '.github/workflows';
 const MATRIX_JOB = 'fidelity-matrix';
-const MATRIX_DIR = 'test/fidelity/matrix/';   // the matrix's own tests, which report nothing about a subject
-const REPORTS = /\b(?:judgeCells|guardCells|noteToolCells|reportCell|reportVerdict)\s*\(/;
-
-// Every tracked-shaped test file under test/ (no node_modules), repo-relative.
-function testFiles(dir = path.join(REPO, 'test')) {
-  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((e) => {
-    if (e.name === 'node_modules' || e.name.startsWith('.')) return [];
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) return testFiles(p);
-    return e.name.endsWith('.test.cjs') ? [path.relative(REPO, p).split(path.sep).join('/')] : [];
-  });
-}
-const isProvider = (file, text) => !file.startsWith(MATRIX_DIR) && (NODE_API_PROVIDERS.includes(file) || REPORTS.test(text));
 
 const SUITE_STEP = /\bnpm test\b|\btest\/run\.mjs\b/;   // the suite runs every file
 // The runner makes $GITHUB_STEP_SUMMARY anew for every step, writable by its own user alone, and a test that annotates
@@ -104,8 +90,7 @@ function check({ texts, providers }) {
     note: `${providers.length} cell providers; run by ${reporting.map((r) => r.job).join(', ')}` };
 }
 
-const ALL = testFiles();
-const PROVIDERS = ALL.filter((f) => isProvider(f, fs.readFileSync(path.join(REPO, f), 'utf8')));
+const PROVIDERS = providerFiles();
 
 // One job reporting as it should, to break one line at a time; and the job that judges it.
 const P = 'test/fidelity/rows.test.cjs';
