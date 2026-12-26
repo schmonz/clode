@@ -1,6 +1,10 @@
 'use strict';
-// RATCHET 0c (grep-native plan, Task 3): EVERY TOOL THE PINNED CARVE CAN REGISTER IS DRIVEN END
-// TO END, OR EXEMPTED BY NAME.
+// RATCHET 0c (grep-native plan, Task 3): WHICH OF THE CARVE'S TOOLS ARE DRIVEN END TO END, AND THAT NONE STOPS BEING.
+//
+// A VIEW OF THE FIDELITY MATRIX (its Task 10, 2026-12-26). The cells here are the matrix's `tool:*` rows
+// (test/fidelity/matrix/rows/tools.cjs, one reader), and a cell nobody drives is what the matrix calls it: unmeasured,
+// counted and listed, not failed. The table of dated exemptions that used to excuse those cells is gone with its
+// deadlines; the matrix's percentage is the pressure now. What this gate still fails for is said under THE VERDICT.
 //
 // WHAT HAPPENED. The Grep and Glob tools were broken in every clode release (2.1.185..2.1.283):
 // files and count mode said "No files found" where native found files, content mode and Glob said
@@ -8,8 +12,7 @@
 // upstream registers them only when Grep or Glob is named in --tools/--allowedTools
 // (searchToolsOptIn), under CLAUDE_CODE_ENTRYPOINT=local-agent, or with no Bash (Windows without
 // Git Bash), and no live check ever asked for them. This gate makes the undriven tools a list
-// someone has to read: every tool the carve can register has a driver, or an entry in EXEMPTIONS
-// that says why not and until when.
+// someone can read, and a tool that arrives, or a cell that stops being driven, a failure.
 //
 // THE REGISTRY, by structure, never by minified names (read from the CLODE_PROVIDER_BIN carve):
 //   ANCHOR. The one object `{getAllBaseTools:F,getTools:G,assembleToolPool:H}` in the carve: the
@@ -79,8 +82,8 @@
 //     Bash tool only: the sandbox wraps the Bash tool's commands and the shell is its
 //     interpreter; no other tool runs either.
 //   ENGINES: the three shipping engines, darwin-arm64, linux-x64-musl and netbsd-arm64 (each must
-//   be one of scripts/tjs-legs.mjs's publishedRunTargets()). Every other published run-target is
-//   one dated exemption (OTHER_ENGINES_EXEMPTION), outside the matrix.
+//   be one of scripts/tjs-legs.mjs's publishedRunTargets()). The matrix has the other published engines' cells; no
+//   job here drives a tool on them.
 //   DRIVEN, per cell: a driver (below) declares the tool and the mode, and a CI JOB in CELL_JOBS
 //   runs the driver's file on the cell's engine. Where a test merely exists drives nothing. A job
 //   counts only when .github/workflows/ci.yml has it, downloads the engine's tjs artifact
@@ -99,16 +102,15 @@
 //   verdict and never read as CI proof (see DRIVEN-LOCAL below).
 //   A DECLARED MODE must be spelled in the driver's file (MODE_EVIDENCE: the permission flag, a
 //   sandbox settings literal, SHELL), or it is a finding and drives nothing.
-//   EXEMPTIONS are per cell: { tool, reason, date, until }, optionally narrowed by `modes` and
-//   `engines`; a cell both driven and exempted is a finding, as is one neither driven nor
-//   exempted. The dates are the every-tool plan's phases (UNTIL_PHASE_B/C; UNTIL_PHASE_A retired 2026-11-20, Phase A complete), carried as set.
+//   DRIVEN_CELLS names the cells that are driven, and it is exact: one of them that no job or evidence drives any more is
+//   a finding (nothing drops back to unmeasured unseen), and so is a driven cell it lacks (add it).
 //   NOT APPLICABLE (ruling E10, 2026-11-20): a tool x mode where the tool is NOT REGISTERED (the Task
 //   list tools when unlisted). NOT_APPLICABLE names it { tool, modes, reason, date }, and a CI job
 //   must PROVE it: a claimed `assertNotRegistered(check, USE, MODES, { absent, registered })` control
 //   (scripts/lib/tool-result.cjs) whose check passes only on the harness's "No such tool available"
 //   answer. Its cells, on every engine (registration is the carve's, not the engine's), are neither
-//   driven nor exempted, carry no deadline, and are counted in the verdict; one that is also driven or
-//   exempted, an entry no job proves, or a proof with no entry, is a finding. A target that does
+//   driven nor unmeasured, and are counted in the verdict; one that is also driven, an entry no job proves, or a
+//   proof with no entry, is a finding. A target that does
 //   register the tool fails the check, so the proving job, and the cell, go red.
 //
 // A DRIVER (test/**/*.cjs|mjs and scripts/**/*.cjs|mjs|js; two files skipped by name,
@@ -135,13 +137,13 @@
 //   end to end's drivers as FIRM").
 //
 // THE VERDICT, per cell (examined = the cells; floor = CELL_FLOOR):
-//   - driven by a claimed driver in a valid job: OK; also exempted: a finding (narrow the
-//     exemption);
-//   - neither driven nor exempted: a finding, one per tool x mode, naming its engines;
-//   - EXEMPTIONS: { tool, reason, date, until } plus optional `modes`/`engines` arrays; a
-//     non-empty reason; YYYY-MM-DD dates, date <= until; past `until` (UTC date) it is a finding
-//     naming its phase; a tool the carve does not register, an alias, a mode or engine that is not
-//     one of the tool's cells, or two entries covering one cell, is a finding;
+//   - driven by a claimed driver in a valid job, or by fresh local evidence: OK, and it must be in DRIVEN_CELLS;
+//   - driven by neither: unmeasured, counted and listed; a finding, one per tool x mode naming its engines, where
+//     DRIVEN_CELLS says it was driven;
+//   - a tool x mode with no row in test/fidelity/matrix/rows-golden.json: a finding (a tool or a mode arrived: the row
+//     is added with the matrix's --add-new-rows, and is then unmeasured where everyone can see it);
+//   - a DRIVEN_CELLS entry naming a tool the carve does not register, an alias, a mode or engine that is not one of its
+//     cells, or a cell twice, is a finding;
 //   - a declared mode that is not a cell of the tool, a claimed driver with no test, a job
 //     CELL_JOBS names that ci.yml does not run as above, or a claimed file with no driver.
 //
@@ -157,8 +159,8 @@
 //   - a tool registered by a path none of the three above reaches: a plain object literal returned
 //     by a function (the MCP authentication stubs and the unknown-tool placeholder, whose names
 //     are computed per server or call), or a tool whose builder takes no object literal;
-//   - isEnabled(): a registered tool may be off at run time; the exemption reasons record the
-//     gates read from the 2.1.283 carve, and nothing re-reads them;
+//   - isEnabled(): a registered tool may be off at run time; nothing here reads that, so an
+//     unmeasured cell may be of a tool that is off;
 //   - a skip( spelled another way (a `return` that skips the asserts, a skip in a helper the test
 //     calls after the control).
 const { test } = require('node:test');
@@ -184,7 +186,7 @@ const posixRel = (f) => path.relative(REPO, f).split(path.sep).join('/');
 // test/fidelity/matrix/rows/tools.cjs (moved verbatim, 2026-12-24), so the fidelity matrix's tool rows
 // and this gate's cells are read by ONE reader.
 // ==========================================================================
-const { masked, esc, endOf, closeOf, splitTop, objectParts, extractRegistry, extractModes, modeAxis, modesOf, carveTextFor }
+const { masked, esc, endOf, closeOf, splitTop, objectParts, extractRegistry, extractModes, modeAxis, modesOf, carveTextFor, toolRows }
   = require('../fidelity/matrix/rows/tools.cjs');
 
 // ==========================================================================
@@ -530,43 +532,11 @@ function checkJobs({ workflow, jobs, sources, engines }) {
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const isIsoDate = (s) => typeof s === 'string' && ISO_DATE.test(s) && !Number.isNaN(Date.parse(`${s}T00:00:00Z`))
   && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
-const EXEMPTION_KEYS = ['tool', 'modes', 'engines', 'reason', 'date', 'until'];
-const PHASE_OF = (until) => PHASES.get(until) || null;
 const cellsTag = (e) => `${e.modes ? ` x ${e.modes.join('/')}` : ''}${e.engines ? ` @ ${e.engines.join('/')}` : ''}`;
-
-// The table's own shape, dates and expiry; needs no carve.
-function checkExemptionTable(exemptions, today, { keys = EXEMPTION_KEYS, who: whoOf = (e) => e.tool } = {}) {
-  const out = [];
-  const count = new Map();
-  exemptions.forEach((e, k) => {
-    const name = whoOf(e);
-    const who = typeof name === 'string' && name ? `${name}${cellsTag(e)}` : `exemption #${k + 1}`;
-    const extra = Object.keys(e).filter((key) => !keys.includes(key));
-    if (extra.length) out.push(`${who}: unknown key(s) ${extra.join(', ')}; an exemption is { ${keys.join(', ')} }`);
-    for (const key of ['modes', 'engines']) {
-      if (key in e && !(Array.isArray(e[key]) && e[key].length && e[key].every((v) => typeof v === 'string' && v))) {
-        out.push(`${who}: ${key} must be a non-empty array of names (leave it out for all of them)`);
-      }
-    }
-    if (typeof e.reason !== 'string' || !e.reason.trim()) out.push(`${who}: no reason; an exemption says why the cells are not driven`);
-    const dOk = isIsoDate(e.date), uOk = isIsoDate(e.until);
-    if (!dOk) out.push(`${who}: date "${e.date}" is not a YYYY-MM-DD date`);
-    if (!uOk) out.push(`${who}: until "${e.until}" is not a YYYY-MM-DD date`);
-    if (dOk && uOk && e.until < e.date) out.push(`${who}: until ${e.until} is before its date ${e.date}`);
-    else if (uOk && today > e.until) {
-      const phase = PHASE_OF(e.until);
-      out.push(`${who}: its exemption expired on ${e.until}${phase ? ` (${phase}'s deadline)` : ''} (recorded ${e.date}: `
-        + `"${e.reason}"); drive the cells, or renew the exemption with a new reason, date and until`);
-    }
-    count.set(who, (count.get(who) || 0) + 1);
-  });
-  for (const [who, n] of count) if (n > 1) out.push(`${who}: exempted ${n} times; one entry per set of cells`);
-  return out;
-}
 
 const cellKey = (tool, mode, engine) => `${tool}|${mode}|${engine}`;
 
-function scanCoverage({ carve, what, sources, exemptions, notApplicable = [], divergences = [], today, workflow, jobs, engines, published, enginesExemption,
+function scanCoverage({ carve, what, sources, mustDrive, rows: matrixRows, notApplicable = [], divergences = [], today, workflow, jobs, engines, published,
   localRuns = [], evidence = {}, inputs = {}, ancestry = {}, release = false, recorded = {} }) {
   const reg = extractRegistry(carve);
   const md = extractModes(carve);
@@ -575,10 +545,8 @@ function scanCoverage({ carve, what, sources, exemptions, notApplicable = [], di
   const byAlias = new Map();
   for (const [name, t] of tools) for (const a of t.aliases) if (a) byAlias.set(a, name);
 
-  // The engines: the shipping three are published run-targets; every other one is exempted.
+  // The engines: the shipping three are published run-targets.
   for (const e of engines) if (!published.includes(e)) findings.push(`${e}: a shipping engine that scripts/tjs-legs.mjs does not publish`);
-  findings.push(...checkExemptionTable([enginesExemption], today, { keys: ['engines', 'reason', 'date', 'until'],
-    who: () => 'every other published engine' }).map((f) => f.replace(/ @ [^:]*:/, ':')));
   const others = published.filter((e) => !engines.includes(e));
 
   // The cells.
@@ -682,33 +650,28 @@ function scanCoverage({ carve, what, sources, exemptions, notApplicable = [], di
     into.get(k).push(c.run);
   }
 
-  // The exemptions, per cell.
-  findings.push(...checkExemptionTable(exemptions, today));
-  const exempt = new Map();                      // cellKey -> entry
-  for (const e of exemptions) {
-    if (typeof e.tool !== 'string') continue;
-    if (!tools.has(e.tool)) {
-      if (byAlias.has(e.tool)) findings.push(`${e.tool}: exempted, but ${e.tool} is an alias of ${byAlias.get(e.tool)}; exempt the tool by its name`);
-      else if (tools.size) findings.push(`${e.tool}: exempted, but the carve does not register a tool of that name (${what}); remove the exemption`);
-      continue;
-    }
-    const own = modesByTool.get(e.tool);
-    const ms = Array.isArray(e.modes) ? e.modes : own;
-    const es = Array.isArray(e.engines) ? e.engines : engines;
-    const badM = ms.filter((mo) => !own.includes(mo)), badE = es.filter((en) => !engines.includes(en));
-    if (badM.length || badE.length) {
-      findings.push(`${e.tool}${cellsTag(e)}: exempts ${[...badM, ...badE].join(', ')}, not among its cells (modes ${own.join(', ')}; `
-        + `engines ${engines.join(', ')})`);
-    }
-    for (const mo of ms) {
-      for (const en of es) {
-        if (!own.includes(mo) || !engines.includes(en)) continue;
-        const k = cellKey(e.tool, mo, en);
-        if (exempt.has(k)) findings.push(`${e.tool} x ${mo} @ ${en}: exempted by two entries; one entry per cell`);
-        else exempt.set(k, e);
+  // The cells that are driven, as DRIVEN_CELLS says (exact: held both ways in the verdict below).
+  const must = new Set();
+  for (const e of mustDrive) {
+    for (const tool of e.tools) {
+      const own = modesByTool.get(tool);
+      if (!own) {
+        if (byAlias.has(tool)) findings.push(`DRIVEN_CELLS ${tool}: an alias of ${byAlias.get(tool)}; name the tool`);
+        else if (tools.size) findings.push(`DRIVEN_CELLS ${tool}: the carve does not register a tool of that name (${what})`);
+        continue;
+      }
+      for (const mo of e.modes) {
+        for (const en of e.engines || engines) {
+          const k = cellKey(tool, mo, en);
+          if (!own.includes(mo) || !engines.includes(en)) findings.push(`DRIVEN_CELLS ${tool} x ${mo} @ ${en}: not among its cells (modes ${own.join(', ')}; engines ${engines.join(', ')})`);
+          else if (must.has(k)) findings.push(`DRIVEN_CELLS ${tool} x ${mo} @ ${en}: named twice`);
+          else must.add(k);
+        }
       }
     }
   }
+  // The matrix's rows: every cell here is one of them.
+  const inMatrix = new Set(matrixRows);
 
   // The not-applicable tool x modes (ruling E10): each proven by a claimed not-registered control.
   const na = new Map();                          // `tool|mode` -> entry
@@ -748,73 +711,72 @@ function scanCoverage({ carve, what, sources, exemptions, notApplicable = [], di
       + 'but NOT_APPLICABLE has no entry for it; add one, or drive the cell');
   }
 
-  // The verdict, cell by cell; undriven, unexempted cells reported one line per tool x mode.
+  // The verdict, cell by cell; cells that stopped being driven are reported one line per tool x mode.
   const where = (xs) => [...new Set(xs.map((x) => `${x.job}: ${x.driver.file}:${x.driver.line}`))].sort().join(', ');
-  let nDriven = 0, nExempt = 0, nNone = 0, nNa = 0, nLocal = 0, nPinnedLocal = 0, nStale = 0;
+  let nDriven = 0, nNone = 0, nNa = 0, nLocal = 0, nPinnedLocal = 0, nStale = 0;
   const matrix = [];
   for (const name of [...tools.keys()].sort()) {
     const rows = [];
     for (const mo of modesByTool.get(name)) {
-      const none = [], states = [];
+      const lost = [], unlisted = [], states = [];
+      if (!inMatrix.has(`tool:${name}:${mo}`)) {
+        findings.push(`${name} x ${mo}: a tool or a mode arrived with no row in the fidelity matrix (tool:${name}:${mo}); add it with node scripts/fidelity-matrix.mjs --add-new-rows, and drive it`);
+      }
       for (const en of engines) {
         const k = cellKey(name, mo, en);
-        const dv = driven.get(k), lv = local.get(k), sv = staleLocal.get(k), e = exempt.get(k), n = na.get(`${name}|${mo}`);
+        const dv = driven.get(k), lv = local.get(k), sv = staleLocal.get(k), n = na.get(`${name}|${mo}`);
         if (n) {
           nNa++;
           const pj = [...new Set((proofs.get(`${name}|${mo}|${en}`) || []).map((p) => p.job))];
           states.push(`${en} n/a (${pj.length ? `claimed by ${pj.map(jobTag).join(', ')}` : 'UNPROVEN'})`);
           if (dv) findings.push(`${name} x ${mo} @ ${en}: not applicable (${n.reason}) but driven by ${where(dv)}; a registered tool is not n/a`);
           if (lv) findings.push(`${name} x ${mo} @ ${en}: not applicable (${n.reason}) but driven-local by ${lv.join(', ')}; a registered tool is not n/a`);
-          if (e) findings.push(`${name} x ${mo} @ ${en}: not applicable (${n.reason}) and exempted (${e.date}, until ${e.until}); remove the exemption`);
         } else if (dv) {
           nDriven++;
           if (dv.every((x) => placedJobs.has(x.job))) nPlaced++;
+          if (!must.has(k)) unlisted.push(en);
           states.push(`${en} CLAIMED (${[...new Set(dv.map((x) => x.job))].map(jobTag).join(', ')})`);
           if (pinned.has(name)) nPinned++;
-          if (e) findings.push(`${name} x ${mo} @ ${en}: exempted (${e.date}, until ${e.until}) but driven by ${where(dv)}; narrow the exemption`);
         } else if (lv) {
           nLocal++;
+          if (!must.has(k)) unlisted.push(en);
           states.push(`${en} DRIVEN-LOCAL (${[...new Set(lv)].map(jobTag).join(', ')})`);
           if (pinned.has(name)) nPinnedLocal++;   // M1: a pinned divergence held driven-local is no more equal to native
-          if (e) findings.push(`${name} x ${mo} @ ${en}: exempted (${e.date}, until ${e.until}) but driven-local by ${lv.join(', ')}; narrow the exemption`);
         } else if (sv) {
           // STALE driven-local: a warning (checkLocalRuns'), counted apart, never as driven-local; a release refuses it
           nStale++;
           states.push(`${en} STALE DRIVEN-LOCAL (${[...new Set(sv)].map(jobTag).join(', ')})`);
           if (pinned.has(name)) nPinnedLocal++;
-        } else if (e) {
-          nExempt++;
-          states.push(`${en} ${today > e.until ? 'EXPIRED' : 'exempt'} until ${e.until}`);
         } else {
           nNone++;
-          none.push(en);
-          states.push(`${en} NONE`);
+          if (must.has(k)) lost.push(en);
+          states.push(`${en} unmeasured`);
         }
       }
-      if (none.length) {
-        findings.push(`${name} x ${mo}: on ${none.join(', ')} no CI job drives it (CELL_JOBS) and no exemption covers it`);
+      if (lost.length) {
+        findings.push(`${name} x ${mo}: on ${lost.join(', ')} no CI job (CELL_JOBS) or fresh local evidence drives it any more, and DRIVEN_CELLS says it was driven`);
       }
+      if (unlisted.length) findings.push(`${name} x ${mo}: driven on ${unlisted.join(', ')}, and DRIVEN_CELLS does not name it; add it, so it cannot stop being driven unseen`);
       rows.push({ mode: mo, states });
     }
-    const whole = rows.every((r) => r.states.every((s) => / exempt(?:ed)? until | EXPIRED until /.test(s)))
-      && new Set(rows.flatMap((r) => r.states.map((s) => s.replace(/^\S+ /, '')))).size === 1;
-    if (whole && !declared.has(name)) matrix.push(`${name}: every cell ${rows[0].states[0].replace(/^\S+ /, '')}`);
+    const whole = rows.every((r) => r.states.every((st) => st.endsWith(' unmeasured')));
+    if (whole && !declared.has(name)) matrix.push(`${name}: every cell unmeasured`);
     else for (const r of rows) matrix.push(`${name} x ${r.mode}: ${r.states.join('; ')}`);
   }
   const files = new Set(d.drivers.map((x) => x.file)).size;
   const claimedOf = [...(placedJobs.size ? [`${nPlaced} of them only by ${[...placedJobs].join(', ')}, placed: not yet run`] : []),
     ...(pinned.size ? [`${nPinned} hold a pinned divergence: ${[...pinned.keys()].join(', ')}`] : [])];
   return { findings, warnings: lc.warnings, examined: cells, tools, drivers: d, declared, driven, foreign, matrix, jobs: jb.valid, notRegistered,
-    counts: { driven: nDriven, exempted: nExempt, notApplicable: nNa, neither: nNone, ...(placedJobs.size ? { placed: nPlaced } : {}),
+    counts: { driven: nDriven, notApplicable: nNa, unmeasured: nNone, ...(placedJobs.size ? { placed: nPlaced } : {}),
       ...(localRuns.length ? { drivenLocal: nLocal, drivenLocalStale: nStale } : {}), ...(localRuns.length && pinned.size ? { pinnedLocal: nPinnedLocal } : {}),
       ...(pinned.size ? { pinned: nPinned } : {}) },
     note: `${what}: ${reg.note}; ${md.note}; ${cells} cell(s) over ${engines.join(', ')} (${others.length} other published `
-      + `engine(s) exempted as one): ${nDriven} claimed by a CI job${claimedOf.length ? ` (${claimedOf.join('; ')})` : ''}, `
+      + `engine(s) have theirs in the fidelity matrix alone): ${nDriven} claimed by a CI job${claimedOf.length ? ` (${claimedOf.join('; ')})` : ''}, `
       + `${localRuns.length ? `${nLocal} driven-local (committed VM evidence, NOT CI: ${lc.runs.map((r) => `${r.run} ${r.date} @ ${r.commit.slice(0, 7)}, ${attemptText(r)}`).join(', ') || 'none fresh'}`
         + `${lc.staleRuns.length ? `; plus ${nStale} STALE driven-local, not counted as driven-local: ${lc.warnings.join('; ')}` : ''}`
         + `${pinned.size ? `; ${nPinnedLocal} hold a pinned divergence: ${[...pinned.keys()].join(', ')}` : ''}`
         + `${lc.unchecked.length ? `; NOT CHECKED: ${lc.unchecked.join('; ')}` : ''}), ` : ''}`
-      + `${nExempt} exempted, ${nNa} not applicable, ${nNone} neither; ${jb.valid.length} CI job(s) `
+      + `${nNa} not applicable, ${nNone} unmeasured; ${jb.valid.length} CI job(s) `
       + `report cells (CLAIMED is this static scan's word: only cells-ran-in-ci-job, gathered by gates-ran-in-ci on a green CI `
       + `run, shows a cell ran); ${d.drivers.length} driver(s) in ${files} file(s), ${d.scanned + d.skipped} file(s) scanned, `
       + `${d.skipped} of them skipped by name` };
@@ -907,8 +869,8 @@ function checkJobRan({ job, jobs, sources, records: records_, host }) {
 //     every lane it records exited 0 (a lane that failed outside any cell fails the evidence);
 //   - at least one claimed driver's own test of that cell PASSED in it, and none of that cell's tests failed or is
 //     missing. A skip is not a pass: a cell whose tests only skipped counts nowhere.
-// Anything else is a finding naming the run's re-run command, and a cell it does not credit falls back to an
-// exemption or to NONE, as any undriven cell does. EXCEPT STALENESS, which is red ONLY AT RELEASE (USER RULING
+// Anything else is a finding naming the run's re-run command, and a cell it does not credit falls back to
+// unmeasured, as any undriven cell does. EXCEPT STALENESS, which is red ONLY AT RELEASE (USER RULING
 // 2026-11-21): in CI and the local suite a merely stale record (too old, or another tree's inputs) is a WARNING printed
 // every run ("NetBSD/arm64 VM record stale since ..."), and its passed cells a separate STALE driven-local count;
 // release.yml's gates-ran-in-release (CLODE_EVIDENCE_RELEASE=1) refuses it.
@@ -1107,7 +1069,7 @@ function fillEvidence(draft, sources, runs = LOCAL_CELL_RUNS) {
 }
 
 // ==========================================================================
-// THE EXEMPTIONS: the undriven cells, as a dated to-do list
+// THE CELLS, THE JOBS THAT DRIVE THEM, AND WHICH ARE DRIVEN
 // ==========================================================================
 // Measured 2026-09-28 on the 2.1.283 carves (darwin-arm64 and linux-amd64 register the same 90
 // tools): 87 in getAllBaseTools, none added by getTools, and 3 registered outside it
@@ -1118,35 +1080,6 @@ function fillEvidence(draft, sources, runs = LOCAL_CELL_RUNS) {
 const CELL_FLOOR = 2166;
 // The engines a release claims (observability plan Task 1): each a cell column.
 const SHIPPING_ENGINES = ['darwin-arm64', 'linux-x64-musl', 'netbsd-arm64'];
-// Each gate below is read from the tool's registry element or its isEnabled() in that carve.
-// THE DEADLINES are the every-tool plan's phases (.superpowers/sdd/2026-09-28-every-tool-driven,
-// design "Phases and deadlines"; its ledger's ruling E1 set Phase A's), carried here as set, never
-// re-dated by this file except by the user's ruling: Phase A (the 18 local tools, before the
-// release) 2026-10-15, MOVED to 2026-12-15 by USER RULING 2026-11-18 (it lapsed unmet; the ruling
-// also gives the 117 cells that were neither driven nor exempted when this gate first counted cells
-// a Phase A exemption to the same date, PHASE_A_CELLS below: every-tool Phase A drives them), Phase B
-// (24 tools with their own needs; 23 are listed by name there, and they are these) 2026-11-30, MOVED to
-// 2027-01-15 by USER RULING 2026-11-19 (it fell before Phase A's moved date, though Phase B follows the release),
-// Phase C (claude.ai, remote, MCP, and WebSearch) 2026-12-31, MOVED to 2027-02-15 by USER RULING 2026-11-19. The 13 tools the plan puts in no
-// phase (9 runner operators, 4 relay stubs) keep the quarterly re-decision UNTIL_REVIEW they had.
-// A lapsed phase is a finding by name, and the user re-dates it. (Grep and Glob were exempted here
-// until the grep-native plan's Task 11 drove them, 2026-10-05: test/fidelity/agentic-grep-glob.test.cjs,
-// every output mode against native, and agentic-tools' Grep rows, which no longer skip.)
-const RECORDED = '2026-09-28';
-// UNTIL_PHASE_A ('2026-12-15', moved from 2026-10-15 by USER RULING 2026-11-18) is RETIRED 2026-11-20: Phase A is
-// complete at cell level (PHASE_A_CELLS below), pending the green CI run.
-const UNTIL_PHASE_B = '2027-01-15';          // was 2026-11-30; USER RULING 2026-11-19
-const UNTIL_PHASE_C = '2027-02-15';          // was 2026-12-31; USER RULING 2026-11-19
-// The quarterly re-decision: NOT Phase C (it shared Phase C's date until that ruling, and stays where it was).
-const UNTIL_REVIEW = '2027-02-01';           // was 2026-12-31; USER RULING 2026-12-24: re-dated to the fidelity-matrix merge milestone; the matrix replaces this gate (Task 10)
-const PHASES = new Map([[UNTIL_PHASE_B, 'every-tool Phase B'],
-  [UNTIL_PHASE_C, 'every-tool Phase C'], [UNTIL_REVIEW, 'the quarterly review']]);
-// Every published engine but the three: one entry, outside the matrix (no cell is counted for
-// them, and a job run on one is not a cell job). Recorded with this gate; its until is the
-// quarterly re-decision the table already uses.
-const OTHER_ENGINES_EXEMPTION = { engines: ['*'], reason: 'not a shipping engine: the release claims darwin-arm64, '
-  + 'linux-x64-musl and netbsd-arm64 (observability plan Task 1); the others are build legs whose fidelity tier '
-  + 'scripts/tjs-legs.mjs records, and no job here drives a tool on them as a cell', date: '2026-11-18', until: UNTIL_REVIEW };
 // THE JOBS that drive cells: each runs its files' tests under test/cell-reporter.mjs on its engine,
 // then this file with CLODE_CELL_JOB=<job> (checkJobRan). Measured before claiming: each file's
 // drivers pass, never skip, in that job (its own skip-count assertion, or its step's comment).
@@ -1170,69 +1103,24 @@ const LOCAL_CELL_RUNS = [
     'test/fidelity/agentic-grep-glob.test.cjs', 'test/fidelity/webfetch.test.cjs'],
     evidence: 'test/fidelity/evidence/netbsd-arm64.json', command: 'node scripts/netbsd-arm64-evidence.mjs' },
 ];
-const LOCAL = 'deferred, no plan yet: it runs on this machine, so a canned-mock turn could drive it, and no live check '
-  + 'judges its tool_result';
-// The tools 2.1.330 added (USER REVIEW: their phase follows their peers' here; BACKLOG, the 2.1.330 entry).
-const PIN_330 = '2026-11-21';
-// The tools 2.1.332 added, reviewed the same way (their phase follows McpTaskResumePolling's, their MCP peer).
-const PIN_332 = '2026-11-25';
-const PIN_337 = '2026-12-06';   // the pin moved to 2.1.337
-const GOAL = (what) => `deferred, no plan yet: ${what}; off in every non-interactive (-p) session and in a remote `
-  + 'workspace, and behind the GrowthBook flag tengu_propose_goal (default off)';
-const INTERACTIVE = 'deferred, no plan yet: disabled in a non-interactive (-p) session without a permission-prompt tool, '
-  + 'which is how every live check runs, so a driver needs a pty turn (test/e2e-pty.cjs)';
-const FLAG_OFF = (flag, what) => `deferred, no plan yet: ${what}, enabled only by the GrowthBook flag ${flag} (default off), `
-  + 'which a canned mock does not serve';
-const CLAUDE_AI = (what) => `deferred, no plan yet: ${what}; a claude.ai feature, gated on account, organisation-policy or `
-  + 'session state that no live check reproduces under a canned mock';
-const REMOTE = (what) => `deferred, no plan yet: ${what}; enabled only in a remote or bridged session (CLAUDE_CODE_REMOTE, `
-  + 'a REPL bridge, a remote environment), which a local mock turn is not';
-const MCP = (what) => `deferred, no plan yet: ${what}; needs a connected MCP server, and the one MCP live check `
-  + '(test/fidelity/agentic-mcp-ws.test.cjs) is skipped (MCP_WS_DEFERRED)';
-const RUNNER = 'deferred, no plan yet: a self-hosted runner operator tool, registered only with the '
-  + 'wizardOperatorToolsEnabled launch option';
-const RELAY = (what) => `deferred, no plan yet: a relay stub that asks the user to enable ${what}; enabled only with a `
-  + 'device relay, which no live check sets up';
-// The cells of the driven tools that no job drives yet (USER RULING 2026-11-18, above): every cell of
-// `tool` in `modes` but the `driven` ones (`mode@engine`), as per-cell Phase A exemptions, recorded
-// the day of the ruling. The modes are the 2.1.283 carve's (THE MODES); a mode the carve drops, or a
-// cell a job starts driving, is a finding here, so this list narrows as Phase A lands.
 const COMMON_MODES = ['print', 'interactive', 'unlisted', 'permission:acceptEdits', 'permission:auto',
   'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan'];
-const SEARCH_MODES = COMMON_MODES.filter((mo) => mo !== 'unlisted');
-const BASH_MODES = [...COMMON_MODES, 'sandbox:on', 'sandbox:required', 'shell:bash', 'shell:zsh'];
-// EVERY-TOOL PHASE A IS COMPLETE AT CELL LEVEL (2026-11-20): every Phase A cell is claimed by a CI job, and
-// UNTIL_PHASE_A, which dated the undriven ones, is retired (plan Task 5 step 3). PHASE_A_CELLS still names, per tool,
-// the cells its drivers claim: a cell outside them becomes an exemption with NO date, which checkExemptionTable
-// reports by name, so a Phase A cell can never quietly drop back to undriven.
-const PHASE_A_CLOSED = 'every-tool Phase A is complete (UNTIL_PHASE_A retired 2026-11-20): this cell is not claimed by '
-  + 'any job and has no date; drive it, or have the user rule on it';
-const PHASE_A_CELLS = (tool, modes, driven) => modes.flatMap((mode) => {
-  const engines = SHIPPING_ENGINES.filter((en) => !driven.includes(`${mode}@${en}`));
-  if (!engines.length) return [];
-  return [{ tool, modes: [mode], ...(engines.length < SHIPPING_ENGINES.length ? { engines } : {}), reason: PHASE_A_CLOSED,
-    date: '2026-11-20' }];
-});
-// The sandbox cells (USER RULING 2026-11-20: needs net.createServer (BACKLOG)): moved to Phase B. sandbox:on is claimed
-// on linux-x64-musl (agentic-sandbox-fail-closed); sandbox:required on every engine needs a failIfUnavailable turn added
-// to that file, sandbox:on@darwin-arm64 a run of it in node-shim-oracle-darwin (Seatbelt), and sandbox:on@netbsd-arm64
-// the fail-closed answer on a host upstream cannot sandbox. The sandbox's network proxies under quaude need a real
-// net.createServer, planned before Phase B's SendMessage.
-const SANDBOX_CELLS = 'every-tool Phase B (cells): USER RULING 2026-11-20: needs net.createServer (BACKLOG). The sandbox '
-  + 'under quaude runs its network proxies on net.createServer, the shim\'s named throwing stub; sandbox:required (every '
-  + 'engine) then needs a failIfUnavailable turn in test/fidelity/agentic-sandbox-fail-closed.test.cjs, sandbox:on@darwin-arm64 '
-  + 'a run of that file in node-shim-oracle-darwin (Seatbelt), sandbox:on@netbsd-arm64 the fail-closed answer on a host '
-  + 'upstream cannot sandbox';
-const LOCAL_CELLS = 'every-tool Phase A (cells): driven in print, interactive (a typed pty turn), unlisted and every '
-  + 'permission mode on every shipping engine (test/fidelity/tools-local.test.cjs, in linux-x64-pty, node-shim-oracle-darwin '
-  + 'and the netbsd-arm64-vm local run); an exemption left here is a mode its call does not answer as in print, judged nowhere yet';
-// The driven cells of a tool driven in every turn tools-local runs (print, interactive, unlisted, the permission modes).
-const LOCAL_DRIVEN = ['print', 'interactive', 'unlisted', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions',
-  'permission:dontAsk', 'permission:plan'].flatMap((mo) => [`${mo}@linux-x64-musl`, `${mo}@darwin-arm64`, `${mo}@netbsd-arm64`]);
-// Grep and Glob: agentic-grep-glob in print and every permission mode, and tools-local's interactive turn (final-review
-// I4), in linux-x64-pty, node-shim-oracle-darwin and (driven-local) the netbsd-arm64-vm run.
-const SEARCH_DRIVEN = ['print', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions',
-  'permission:dontAsk', 'permission:plan', 'interactive'].flatMap((mo) => [`${mo}@linux-x64-musl`, `${mo}@darwin-arm64`, `${mo}@netbsd-arm64`]);
+const REGISTERED_UNLISTED = COMMON_MODES.filter((mo) => mo !== 'unlisted');
+// THE DRIVEN CELLS, exactly: { tools, modes, engines }, engines all of SHIPPING_ENGINES when absent. Every other cell of
+// the carve is unmeasured. It is a ratchet, not a claim: the scan finds the drivers, and a cell here that they no longer
+// drive, or one they drive that is not here, fails. (It was the complement of the EXEMPTIONS table, whose reasons for the
+// undriven cells were all "deferred" or "not yet": none named a difference from upstream, so none is in named.json.)
+const DRIVEN_CELLS = [
+  // tools-local.test.cjs in every mode: print, a typed pty turn, unlisted and each permission mode.
+  { tools: ['Agent', 'Bash', 'Edit', 'Read', 'Write', 'NotebookEdit', 'TaskStop', 'Skill', 'EnterWorktree', 'ExitWorktree',
+    'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup', 'ReportFindings', 'Workflow', 'ListAgents'], modes: COMMON_MODES },
+  // The Task list tools are not registered when unlisted (NOT_APPLICABLE); Grep and Glob have no such cell (agentic-grep-glob).
+  { tools: ['TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList', 'Grep', 'Glob'], modes: REGISTERED_UNLISTED },
+  { tools: ['Bash'], modes: ['shell:bash', 'shell:zsh'] },
+  // The other sandbox cells need a real net.createServer under quaude (BACKLOG): nobody has compared them.
+  { tools: ['Bash'], modes: ['sandbox:on'], engines: ['linux-x64-musl'] },
+  { tools: ['WebFetch'], modes: ['print'] },
+];
 // THE PINNED DIVERGENCES (final-review M1): tools whose claimed cells hold quaude to a NAMED difference from native's
 // answer, each in a driver file that names it. Counted apart in the verdict.
 const PINNED_DIVERGENCES = [
@@ -1247,184 +1135,6 @@ const PINNED_DIVERGENCES = [
 const NOT_APPLICABLE = ['TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList'].map((tool) => ({ tool, modes: ['unlisted'],
   reason: 'not registered when unlisted: the Task list tools are opt-in, and with no --allowedTools the session has none '
     + '(test/fidelity/tools-local.test.cjs, assertNotRegistered, in linux-x64-pty and node-shim-oracle-darwin)', date: '2026-11-20' }));
-const EXEMPTIONS = [
-  // The undriven cells of the five driven tools (USER RULING 2026-11-18).
-  // Agent: one synchronous call in tools-local's T5 turn and every mode turn (fix round 2), its subagent answered by the mock.
-  ...PHASE_A_CELLS('Agent', COMMON_MODES, LOCAL_DRIVEN, LOCAL_CELLS),
-  ...PHASE_A_CELLS('Bash', BASH_MODES.filter((mo) => !mo.startsWith('sandbox:')), [...LOCAL_DRIVEN,
-    'shell:bash@linux-x64-musl', 'shell:bash@darwin-arm64', 'shell:bash@netbsd-arm64',
-    // tools-local's SHELL=zsh turn (USER RULING 2026-11-20)
-    'shell:zsh@linux-x64-musl', 'shell:zsh@darwin-arm64', 'shell:zsh@netbsd-arm64']),
-  ...PHASE_A_CELLS('Bash', ['sandbox:on'], ['sandbox:on@linux-x64-musl']).map((e) => ({ ...e, reason: SANDBOX_CELLS, until: UNTIL_PHASE_B })),
-  { tool: 'Bash', modes: ['sandbox:required'], reason: SANDBOX_CELLS, date: '2026-11-20', until: UNTIL_PHASE_B },
-  ...PHASE_A_CELLS('Edit', COMMON_MODES, LOCAL_DRIVEN),
-  ...PHASE_A_CELLS('Glob', SEARCH_MODES, SEARCH_DRIVEN),
-  ...PHASE_A_CELLS('Grep', SEARCH_MODES, SEARCH_DRIVEN),
-  // Read, Write and NotebookEdit (and the Task tools below): driven in a -p turn on linux-x64-musl and darwin-arm64 (test/fidelity/tools-local.test.cjs,
-  // every-tool Task 2, in linux-x64-pty and node-shim-oracle-darwin, each with a built quaude and a native that runs).
-  // Their other cells are the Phase A remainder, as for the five above.
-  ...PHASE_A_CELLS('Read', COMMON_MODES, LOCAL_DRIVEN, LOCAL_CELLS),
-  ...PHASE_A_CELLS('Write', COMMON_MODES, LOCAL_DRIVEN, LOCAL_CELLS),
-  ...PHASE_A_CELLS('NotebookEdit', COMMON_MODES, LOCAL_DRIVEN, LOCAL_CELLS),
-  // The task list and TaskStop (every-tool Task 3): the same file, the same jobs, the same cells.
-  // The four list tools are not registered when unlisted (NOT_APPLICABLE), so that mode is no exemption of theirs.
-  ...['TaskCreate', 'TaskGet', 'TaskUpdate', 'TaskList'].flatMap((tool) =>
-    PHASE_A_CELLS(tool, COMMON_MODES.filter((mo) => mo !== 'unlisted'), LOCAL_DRIVEN, LOCAL_CELLS)),
-  ...PHASE_A_CELLS('TaskStop', COMMON_MODES, LOCAL_DRIVEN, LOCAL_CELLS),
-  // Skill, the worktree tools, the cron tools and ScheduleWakeup (every-tool Task 4): the same file, jobs and cells.
-  ...['Skill', 'EnterWorktree', 'ExitWorktree', 'CronCreate', 'CronDelete', 'CronList', 'ScheduleWakeup'].flatMap((tool) =>
-    PHASE_A_CELLS(tool, COMMON_MODES, LOCAL_DRIVEN, LOCAL_CELLS)),
-  // ReportFindings, Workflow and ListAgents (every-tool Task 5): the same file, jobs and cells. ListAgents' quaude
-  // answer is held as a NAMED divergence (no UDS messaging server: net.createServer is the shim's throwing stub).
-  ...['ReportFindings', 'Workflow', 'ListAgents'].flatMap((tool) =>
-    PHASE_A_CELLS(tool, COMMON_MODES, LOCAL_DRIVEN, LOCAL_CELLS)),
-  // Local tools a canned mock could drive today: the to-do list proper.
-  { tool: 'TodoWrite', reason: 'deferred, no plan yet: a local tool, but enabled only when the Task* tools are off '
-    + '(CLAUDE_CODE_ENABLE_TASKS=false), and no live check turns them off', date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'SendMessage', reason: 'deferred, no plan yet: agent teams; a driver needs a teammate session to address',
-    date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'SubagentHandback', reason: 'deferred, no plan yet: registered outside getAllBaseTools, for a subagent to '
-    + 'report back with; agentic-subagent-diff drives Agent, but its subagent answers in text and never calls this tool',
-    date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'ObserverReport', reason: 'deferred, no plan yet: registered outside getAllBaseTools, for an observer agent only',
-    date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'LSP', reason: "deferred, no plan yet: code intelligence through a configured language server (a plugin's LSP), "
-    + 'which no live check sets up', date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'PowerShell', reason: 'deferred, no plan yet: registered on Windows (without Git Bash, or by the GrowthBook flag '
-    + 'tengu_cobalt_ridge) or by CLAUDE_CODE_USE_POWERSHELL_TOOL, and needs PowerShell; no live check runs on the Windows '
-    + 'legs', date: RECORDED, until: UNTIL_PHASE_B },
-  // WebFetch: its print cell is driven on every shipping engine (test/fidelity/webfetch.test.cjs, in linux-x64-pty,
-  // node-shim-oracle-darwin and, driven-local, netbsd-arm64-vm: a local TLS 1.2 rsa_pss_rsae_sha256 target and a mock that answers the page's second
-  // request, 2026-11-20, after WebFetch answered "Network Error" on a NetBSD release candidate).
-  { tool: 'WebFetch', modes: COMMON_MODES.filter((mo) => mo !== 'print'), reason: 'deferred: only the print cell is driven '
-    + '(test/fidelity/webfetch.test.cjs); the other modes need that turn with the mode\'s flag', date: '2026-11-20', until: UNTIL_PHASE_B },
-  { tool: 'WebSearch', reason: "deferred, no plan yet: the search runs server-side (the API's web_search tool, for "
-    + 'first-party and some cloud providers), so a canned mock would have to answer as that server tool',
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ToolSearch', reason: 'deferred, no plan yet: registered only in tool-search mode (ENABLE_TOOL_SEARCH, or a '
-    + 'first-party endpoint that defers tools)', date: RECORDED, until: UNTIL_PHASE_B },
-  // Off in every -p turn.
-  { tool: 'AskUserQuestion', reason: INTERACTIVE, date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'ExitPlanMode', reason: INTERACTIVE, date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'EnterPlanMode', reason: `${INTERACTIVE} (its isEnabled is ExitPlanMode's)`, date: RECORDED, until: UNTIL_PHASE_B },
-  // 2.1.330 renamed ProposeGoal to SetGoal (ProposeGoal is its alias now) and added GetGoal and PauseGoal, all three
-  // enabled by the same Sgt(): undefined in a non-interactive or remote session, and unless tengu_propose_goal is on.
-  { tool: 'SetGoal', reason: GOAL('its name since 2.1.330; it was ProposeGoal, now its alias'), date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'GetGoal', reason: GOAL('new in 2.1.330: it reads the session goal'), date: PIN_330, until: UNTIL_PHASE_B },
-  { tool: 'PauseGoal', reason: GOAL('new in 2.1.330: it pauses the session goal when blocked'), date: PIN_330, until: UNTIL_PHASE_B },
-  // New in 2.1.330, each read from its isEnabled in the darwin-arm64 carve.
-  { tool: 'WrapUp', reason: 'deferred, no plan yet: offers the user a next step when a turn ends; enabled only when the host '
-    + 'launch option wrapUpOffered() is set (and its GrowthBook gates), which no live check sets', date: PIN_330, until: UNTIL_PHASE_B },
-  { tool: 'Yield', reason: 'deferred, no plan yet: waits for the session\'s background work; enabled by a session condition '
-    + '(its isEnabled G0n: a background-work description present, not in code mode) not decoded here', date: PIN_330, until: UNTIL_PHASE_B },
-  { tool: 'REPL', reason: 'deferred, no plan yet: runs JavaScript with programmatic tool access; enabled only in REPL mode '
-    + '(isEnabled Oa(), which also filters the other tools), which no live check turns on', date: PIN_330, until: UNTIL_PHASE_B },
-  { tool: 'OfferChromeSetup', reason: `${INTERACTIVE}; it offers Claude in Chrome setup, and only under the chromeSetupOffer `
-    + 'GrowthBook arm', date: PIN_330, until: UNTIL_PHASE_B },
-  { tool: 'PublishPlugin', reason: CLAUDE_AI("publishing a plugin to the organisation's claude.ai library (allow_plugin_publish)"),
-    date: PIN_330, until: UNTIL_PHASE_C },
-  { tool: 'SendToProject', reason: CLAUDE_AI('/send-to-project, a session sent to a Claude Project'), date: PIN_330, until: UNTIL_PHASE_C },
-  { tool: 'SendToProjectContext', reason: CLAUDE_AI('/send-to-project\'s folder context (SendToProject\'s isEnabled)'),
-    date: PIN_330, until: UNTIL_PHASE_C },
-  { tool: 'ReadWidgetContext', reason: MCP('it reads the state an MCP App view shared'), date: PIN_330, until: UNTIL_PHASE_C },
-  { tool: 'McpTaskResumePolling', reason: MCP('it resumes tracking a background MCP task (allow_mcp_task_worker_wake)'),
-    date: PIN_330, until: UNTIL_PHASE_C },
-  { tool: 'McpTaskCheck', reason: MCP('it checks on a background MCP task; isEnabled is behind the GrowthBook flag '
-    + 'tengu_fuzzy_teapot (default off)'), date: PIN_332, until: UNTIL_PHASE_C },
-  { tool: 'McpTaskShowQuestion', reason: MCP("it shows the user a background MCP task's question; isEnabled is behind the "
-    + 'GrowthBook flag tengu_quirky_goblet (default off) and off in a remote workspace'), date: PIN_332, until: UNTIL_PHASE_C },
-  // New in 2.1.337, each read from its isEnabled in the darwin-arm64 carve.
-  { tool: 'GitStatusCheck', reason: 'deferred, no plan yet: auto mode\'s server asks for the git state and Claude Code '
-    + 'runs it (its own prompt tells the model not to); enabled only when auto mode\'s server config sets '
-    + 'gitStatusToolCall, or by CLAUDE_CODE_AUTO_MODE_GIT_STATUS_TOOL_CALL, which no live check sets', date: PIN_337,
-    until: UNTIL_PHASE_B },
-  { tool: 'ReadCloudSession', reason: CLAUDE_AI("reading one of the user's own claude.ai cloud sessions (GrowthBook flag "
-    + 'tengu_mossy_brook, default off)'), date: PIN_337, until: UNTIL_PHASE_C },
-  // Off by default behind a GrowthBook flag.
-  { tool: 'GetTask', reason: FLAG_OFF('tengu_violin_rosin', 'a local tool (it checks on a background shell)'),
-    date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'Monitor', reason: FLAG_OFF('tengu_amber_sentinel', "a local tool (it streams a process's output)"),
-    date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'PushNotification', reason: FLAG_OFF('tengu_kairos_push_notifications', "a notification to the user's "
-    + 'terminal or phone'), date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'SendFile', reason: FLAG_OFF('tengu_send_file', 'files to another Claude Code session (agent teams)'),
-    date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'EndConversation', reason: 'deferred, no plan yet: enabled only for the models and entrypoints a GrowthBook '
-    + 'config lists (default off)', date: RECORDED, until: UNTIL_PHASE_B },
-  // claude.ai features.
-  { tool: 'Projects', reason: CLAUDE_AI("the session's claude.ai project (allow_projects_tool, CLAUDE_PROJECT_UUID)"),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'DesignSync', reason: CLAUDE_AI('claude.ai/design sync (allow_design_sync)'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ClaudeDesign', reason: CLAUDE_AI('claude.ai/design projects (allow_design_sync, and a GrowthBook flag, default off)'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'Artifact', reason: CLAUDE_AI('claude.ai-hosted artifact pages'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ArtifactComments', reason: CLAUDE_AI('an artifact add-on'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ArtifactData', reason: CLAUDE_AI('an artifact add-on'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ArtifactCheck', reason: CLAUDE_AI('an artifact add-on'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'AppifactRepl', reason: CLAUDE_AI('appifact SDK against an artifact, remote_cowork entrypoint only'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'RemoteTrigger', reason: CLAUDE_AI('scheduled cloud agent routines (claude.ai OAuth scopes, allow_remote_sessions)'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'SearchPlugins', reason: CLAUDE_AI('the plugin and skill directory'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'SearchSkills', reason: CLAUDE_AI('the plugin and skill directory'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'SuggestPluginInstall', reason: CLAUDE_AI('the plugin and skill directory'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'SuggestSkills', reason: CLAUDE_AI('the plugin and skill directory'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ListPlugins', reason: CLAUDE_AI('the plugin and skill directory'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ListSkills', reason: CLAUDE_AI('the plugin and skill directory'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ShareOnboardingGuide', reason: CLAUDE_AI('team onboarding share links (allow_team_onboarding, and the '
-    + 'GrowthBook flag tengu_flint_harbor_share, default off)'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'memory_list', reason: 'deferred, no plan yet: memory stores, enabled only in the "tools" memory mode',
-    date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'memory_read', reason: 'deferred, no plan yet: memory stores, enabled only in the "tools" memory mode',
-    date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'memory_write', reason: 'deferred, no plan yet: memory stores, enabled only in the "tools" memory mode',
-    date: RECORDED, until: UNTIL_PHASE_B },
-  // Remote and bridged sessions.
-  { tool: 'SearchMcpRegistry', reason: REMOTE('MCP connectors (CLAUDE_CODE_REMOTE with a first-party endpoint)'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'SuggestConnectors', reason: REMOTE('MCP connectors (CLAUDE_CODE_REMOTE with a first-party endpoint)'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ListConnectors', reason: REMOTE('MCP connectors (CLAUDE_CODE_REMOTE with a first-party endpoint)'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ShowOnboardingRolePicker', reason: REMOTE('the Cowork onboarding role picker (CLAUDE_CODE_REMOTE)'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ReadNotifications', reason: REMOTE('queued external notifications (CLAUDE_CODE_REMOTE, or a session condition '
-    + 'not decoded here)'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'FetchInboxMessage', reason: REMOTE('relayed inbox messages (a REPL or supervised bridge)'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'propose_skills', reason: REMOTE('skill proposals (CLAUDE_CODE_REMOTE_ENVIRONMENT_TYPE)'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'SendUserFile', reason: REMOTE('files to the user (first-party, allow_send_file)'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'SendUserMessage', reason: 'deferred, no plan yet: the brief channel to the user (alias Brief), enabled by '
-    + 'pewter_owl_tool (an env var or a flag) or a brief or bridge mode', date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'Poll', reason: 'deferred, no plan yet: waits for queued harness events; enabled by session conditions not '
-    + 'decoded here', date: RECORDED, until: UNTIL_PHASE_B },
-  { tool: 'SendFeedback', reason: 'deferred, no plan yet: drafts a feedback report; enabled by a feedback setting not '
-    + 'decoded here', date: RECORDED, until: UNTIL_PHASE_B },
-  // MCP.
-  { tool: 'ListMcpResourcesTool', reason: MCP("it lists an MCP server's resources (alias ListMcpResources)"),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ReadMcpResourceTool', reason: MCP('it reads one MCP resource (alias ReadMcpResource)'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'ReadMcpResourceDirTool', reason: MCP('it lists an MCP directory resource (alias ReadMcpResourceDir)'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'RefreshMcpTools', reason: MCP('it re-syncs MCP tool lists (and CLAUDE_CODE_ENABLE_REFRESH_MCP_TOOLS)'),
-    date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'WaitForMcpServers', reason: MCP('it waits for MCP servers still connecting'), date: RECORDED, until: UNTIL_PHASE_C },
-  { tool: 'mcp', reason: MCP('the template every MCP server tool is copied from under its own mcp__server__tool name; '
-    + 'the name "mcp" itself never reaches the model'), date: RECORDED, until: UNTIL_PHASE_C },
-  // Self-hosted runner operators, and relay stubs.
-  { tool: 'self_hosted_runner_get_pool', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'self_hosted_runner_list_runners', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'self_hosted_runner_list_sessions', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'self_hosted_runner_list_secrets', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'self_hosted_runner_spawn_local', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'self_hosted_runner_read_health', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'self_hosted_runner_read_metrics', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'self_hosted_runner_tail_log', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'self_hosted_runner_requeue_session', reason: RUNNER, date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'enable__mcp__claude-in-chrome', reason: RELAY('Claude in Chrome'), date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'enable__mcp__remote-devices__Claude_Browser', reason: RELAY('a remote browser'), date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'enable__mcp__remote-devices__computer', reason: RELAY('remote computer use'), date: RECORDED, until: UNTIL_REVIEW },
-  { tool: 'request_computer', reason: RELAY('this computer'), date: RECORDED, until: UNTIL_REVIEW },
-];
 
 // ==========================================================================
 // READING THE REAL INPUTS
@@ -1502,13 +1212,14 @@ function readRecorded(runs, evidence, ancestry) {
 const readLocal = () => { const evidence = readEvidence(); const ancestry = readAncestry(LOCAL_CELL_RUNS, evidence);
   return { localRuns: LOCAL_CELL_RUNS, evidence, inputs: readEvidenceInputs(), ancestry, release: RELEASE(),
     recorded: readRecorded(LOCAL_CELL_RUNS, evidence, ancestry) }; };
+const readMatrixRows = () => JSON.parse(fs.readFileSync(path.join(REPO, 'test', 'fidelity', 'matrix', 'rows-golden.json'), 'utf8')).rows;
 let INPUTS = null;
 function readInputs() {
   if (!INPUTS) {
     const c = readCarve();
-    INPUTS = 'skip' in c ? c : { carve: c.text, what: c.what, sources: readSources(), exemptions: EXEMPTIONS, notApplicable: NOT_APPLICABLE, divergences: PINNED_DIVERGENCES,
+    INPUTS = 'skip' in c ? c : { carve: c.text, what: c.what, sources: readSources(), mustDrive: DRIVEN_CELLS, rows: readMatrixRows(), notApplicable: NOT_APPLICABLE, divergences: PINNED_DIVERGENCES,
       today: new Date().toISOString().slice(0, 10), workflow: readWorkflow(), jobs: CELL_JOBS, engines: SHIPPING_ENGINES,
-      published: readPublished(), enginesExemption: OTHER_ENGINES_EXEMPTION, ...readLocal() };
+      published: readPublished(), ...readLocal() };
   }
   return INPUTS;
 }
@@ -1732,33 +1443,15 @@ const fxWorkflow = ({ check = `CLODE_CELL_JOB=${FX_JOB}`, files = 'test/syntheti
   `      - run: node --test --test-reporter=./test/cell-reporter.mjs --test-reporter-destination=x.jsonl ${files}`,
   `      - run: ${check} node --test test/build-gates/tool-coverage-gates.test.cjs`,
 );
-// Every cell of `tool` but the ones `keep` names (`mode@engine`), as exemption entries.
-function exemptAllBut(tool, keep, reason = 'deferred: not driven in the fixture', until = '2026-12-31') {
-  const out = [];
-  const kept = new Set(keep);
-  for (const mode of miniModes(tool)) {
-    const engines = SHIPPING_ENGINES.filter((e) => !kept.has(`${mode}@${e}`));
-    if (engines.length) out.push({ tool, modes: [mode], ...(engines.length < SHIPPING_ENGINES.length ? { engines } : {}), reason, date: '2026-09-28', until });
-  }
-  return out;
-}
-const PLAN_REASON = 'deferred: the Grep and Glob = native plan (fixture)';
 // The fixture job drives, on linux-x64-musl: Agent (as Task), Bash print, sandbox:on and
 // shell:bash, Grep and Read print.
-const FIXTURE_EXEMPTIONS = [
-  { tool: 'Glob', reason: PLAN_REASON, date: '2026-09-28', until: '2026-10-12' },
-  ...exemptAllBut('Grep', [`print@${FX_ENGINE}`], PLAN_REASON, '2026-10-12'),
-  { tool: 'Monitor', reason: 'deferred: gated off by default (fixture)', date: '2026-09-28', until: '2026-12-31' },
-  { tool: 'SubagentHandback', reason: 'deferred: subagents only (fixture)', date: '2026-09-28', until: '2026-12-31' },
-  ...exemptAllBut('Agent', [`print@${FX_ENGINE}`]),
-  ...exemptAllBut('Bash', [`print@${FX_ENGINE}`, `sandbox:on@${FX_ENGINE}`, `shell:bash@${FX_ENGINE}`]),
-  ...exemptAllBut('Read', [`print@${FX_ENGINE}`]),
-];
-const FX_ENGINES_EXEMPTION = { engines: ['*'], reason: 'not shipping (fixture)', date: '2026-09-28', until: '2026-12-31' };
+const FX_DRIVEN = (engines = [FX_ENGINE]) => [{ tools: ['Agent', 'Bash', 'Grep', 'Read'], modes: ['print'], engines },
+  { tools: ['Bash'], modes: ['sandbox:on', 'shell:bash'], engines }];
+const FX_ROWS = toolRows(miniCarve()).rows;
 const fixtureInputs = (over = {}) => ({ carve: miniCarve(), what: 'the synthetic carve',
-  sources: [...DRIVER_SOURCES, ...NEAR_MISS_SOURCES], exemptions: FIXTURE_EXEMPTIONS, today: '2026-09-28',
+  sources: [...DRIVER_SOURCES, ...NEAR_MISS_SOURCES], mustDrive: FX_DRIVEN(), rows: FX_ROWS, today: '2026-09-28',
   workflow: fxWorkflow(), jobs: FX_JOBS, engines: SHIPPING_ENGINES, published: [...SHIPPING_ENGINES, 'haiku-x64'],
-  enginesExemption: FX_ENGINES_EXEMPTION, ...over });
+  ...over });
 // A run of the fixture job: each test of drivers.test.cjs, as test/cell-reporter.mjs records it.
 const FX_TESTS = [11, 19, 27, 32, 47];          // the test(...) lines of drivers.test.cjs's drivers
 const fxRecords = (over = {}) => FX_TESTS.map((line) => ({ type: 'test:pass', file: 'test/synthetic/drivers.test.cjs', line,
@@ -1984,22 +1677,28 @@ test('findDrivers names the tests that run each control, by the line node:test r
 // ==========================================================================
 // THE VERDICT
 // ==========================================================================
-test('scanCoverage: the fixture carve, its job and its exemptions cover every cell', () => {
+test('scanCoverage: the fixture carve\'s cells are driven by its job, or unmeasured', () => {
   const r = scanCoverage(fixtureInputs());
   assert.deepStrictEqual(r.findings, []);
   assert.strictEqual(r.examined, MINI_CELLS);
+  assert.deepStrictEqual(r.counts, { driven: 6, notApplicable: 0, unmeasured: MINI_CELLS - 6 });
+  assert.ok(r.matrix.includes('Glob: every cell unmeasured'), r.matrix.join('\n'));
   assert.deepStrictEqual([...r.driven.keys()].sort(), [
     `Agent|print|${FX_ENGINE}`, `Bash|print|${FX_ENGINE}`, `Bash|sandbox:on|${FX_ENGINE}`, `Bash|shell:bash|${FX_ENGINE}`,
     `Grep|print|${FX_ENGINE}`, `Read|print|${FX_ENGINE}`]);
 });
 
-test('step 3 (a): a carve with one more tool, and no driver or exemption, is a finding per mode, naming every engine', () => {
+test('step 3 (a): a carve with one more tool is a finding per mode until the matrix has its rows; then it is unmeasured', () => {
   const r = scanCoverage(fixtureInputs({ carve: miniCarve(ZEBRA) }));
   assert.strictEqual(r.findings.length, MINI_MODES.length, r.findings.join('\n'));
   for (const [k, f] of r.findings.entries()) {
-    assert.strictEqual(f, `Zebra x ${MINI_MODES[k]}: on ${SHIPPING_ENGINES.join(', ')} no CI job drives it (CELL_JOBS) and no exemption covers it`);
+    assert.ok(f.startsWith(`Zebra x ${MINI_MODES[k]}: a tool or a mode arrived with no row in the fidelity matrix (tool:Zebra:${MINI_MODES[k]}); `), f);
   }
   assert.strictEqual(r.examined, MINI_CELLS + MINI_MODES.length * SHIPPING_ENGINES.length);
+  const added = scanCoverage(fixtureInputs({ carve: miniCarve(ZEBRA), rows: toolRows(miniCarve(ZEBRA)).rows }));
+  assert.deepStrictEqual(added.findings, []);
+  assert.strictEqual(added.counts.unmeasured, MINI_CELLS - 6 + MINI_MODES.length * SHIPPING_ENGINES.length);
+  assert.ok(added.matrix.includes('Zebra: every cell unmeasured'));
 });
 
 // RED FIRST, in the fixture's terms: the two escapes the observability plan names. Bash with the
@@ -2008,11 +1707,11 @@ test('step 3 (a): a carve with one more tool, and no driver or exemption, is a f
 test('the escapes: Bash x sandbox:on with only a print driver, and Grep with no job on its engine, are uncovered cells', () => {
   const noSandbox = DRIVER_SOURCES.map((s) => ({ ...s, text: s.text.replace("['sandbox:on', 'shell:bash']", "'shell:bash'") }));
   const r = scanCoverage(fixtureInputs({ sources: noSandbox }));
-  assert.deepStrictEqual(r.findings, [`Bash x sandbox:on: on ${FX_ENGINE} no CI job drives it (CELL_JOBS) and no exemption covers it`]);
+  assert.deepStrictEqual(r.findings, [`Bash x sandbox:on: on ${FX_ENGINE} no CI job (CELL_JOBS) or fresh local evidence drives it any more, and DRIVEN_CELLS says it was driven`]);
   const darwinOnly = [{ ...FX_JOBS[0], engine: 'darwin-arm64' }];
   const g = scanCoverage(fixtureInputs({ jobs: darwinOnly, workflow: fxWorkflow().replace(`tjs-${FX_ENGINE}`, 'tjs-darwin-arm64') }));
-  assert.match(g.findings.join('\n'), new RegExp(`^Grep x print: on ${FX_ENGINE} no CI job drives it`, 'm'));
-  assert.match(g.findings.join('\n'), /^Grep x print @ darwin-arm64: exempted .* but driven by fixture-job/m);
+  assert.match(g.findings.join('\n'), new RegExp(`^Grep x print: on ${FX_ENGINE} no CI job `, 'm'));
+  assert.match(g.findings.join('\n'), /^Grep x print: driven on darwin-arm64, and DRIVEN_CELLS does not name it/m);
 });
 
 test('a job not yet run (`placed`) claims its cells, and the verdict counts them as placed (C1), with the pinned divergences apart (M1)', () => {
@@ -2094,49 +1793,51 @@ test('a declared mode is measured: a file that never spells its flag, settings o
   const src = DRIVER_SOURCES[0];
   const stripped = { ...src, text: src.text.replace('const SETTINGS =', '// const SETTINGS =').replace('const ENV =', '// const ENV =') };
   const r = scanCoverage(fixtureInputs({ sources: [stripped, ...DRIVER_SOURCES.slice(1), ...NEAR_MISS_SOURCES] }));
-  assert.deepStrictEqual(r.findings.map((f) => f.replace(/ \(CELL_JOBS\).*/, '')), [
+  assert.deepStrictEqual(r.findings.map((f) => f.replace(/ no CI job .*/, '')), [
     'test/synthetic/drivers.test.cjs:45: declares sandbox:on for Bash, but the file never spells a sandbox settings literal with enabled: true (outside a comment); that cell is not driven by it',
     'test/synthetic/drivers.test.cjs:45: declares shell:bash for Bash, but the file never spells SHELL set to bash (outside a comment); that cell is not driven by it',
-    'Bash x sandbox:on: on linux-x64-musl no CI job drives it',
-    'Bash x shell:bash: on linux-x64-musl no CI job drives it',
+    'Bash x sandbox:on: on linux-x64-musl',
+    'Bash x shell:bash: on linux-x64-musl',
   ]);
 });
 
-test('step 3 (b): an exemption past its `until` date is a finding naming its phase', () => {
-  const r = scanCoverage(fixtureInputs({ today: '2026-10-12' }));
-  assert.deepStrictEqual(r.findings, [], 'on its until date the exemption still holds');
-  const late = scanCoverage(fixtureInputs({ today: '2026-10-13' }));
-  // Glob's one entry, and each of Grep's per-cell entries (every Grep cell but print @ linux-x64-musl): exactly those.
-  assert.deepStrictEqual(late.findings.map((f) => f.slice(0, f.indexOf(': '))), ['Glob',
-    'Grep x print @ darwin-arm64/netbsd-arm64', 'Grep x interactive', 'Grep x permission:acceptEdits',
-    'Grep x permission:bypassPermissions', 'Grep x permission:plan'], late.findings.join('\n'));
-  assert.match(late.findings[0], /^Glob: its exemption expired on 2026-10-12 \(recorded 2026-09-28: "deferred: the Grep and Glob/);
-  for (const f of late.findings.slice(1)) assert.match(f, /^Grep x [^ ]+(?: @ [^ ]+)?: its exemption expired on 2026-10-12 \(recorded 2026-09-28/);
-  // PLANTED: Phase A is closed, so a Phase A cell no driver claims is an exemption with no date: a finding, by name
-  const dropped = PHASE_A_CELLS('Read', ['print', 'unlisted'], ['print@darwin-arm64', 'print@linux-x64-musl', 'print@netbsd-arm64']);
-  assert.deepStrictEqual(dropped.map((e) => [e.tool, e.modes, e.until]), [['Read', ['unlisted'], undefined]]);
-  assert.ok(checkExemptionTable(dropped, '2026-11-20').some((f) => /^Read x unlisted: /.test(f)), checkExemptionTable(dropped, '2026-11-20').join('\n'));
-  const phase = checkExemptionTable([{ tool: 'Read', reason: 'x', date: '2026-09-28', until: UNTIL_PHASE_B }], '2027-01-16');
-  assert.match(phase[0], /^Read: its exemption expired on 2027-01-15 \(every-tool Phase B's deadline\)/);
+test('DRIVEN_CELLS names registered tools, their own modes and shipping engines, each cell once', () => {
+  const f = (e) => scanCoverage(fixtureInputs({ mustDrive: [...FX_DRIVEN(), { modes: ['print'], engines: ['darwin-arm64'], ...e }] })).findings;
+  const has = (e, re) => assert.ok(f(e).some((x) => re.test(x)), `${re}: ${f(e).join('\n')}`);
+  has({ tools: ['Zebra'] }, /^DRIVEN_CELLS Zebra: the carve does not register a tool of that name/);
+  has({ tools: ['Task'] }, /^DRIVEN_CELLS Task: an alias of Agent; name the tool/);
+  has({ tools: ['Read'], modes: ['shell:zsh'] }, /^DRIVEN_CELLS Read x shell:zsh @ darwin-arm64: not among its cells/);
+  has({ tools: ['Read'], engines: ['haiku-x64'] }, /^DRIVEN_CELLS Read x print @ haiku-x64: not among its cells/);
+  has({ tools: ['Read'], engines: [FX_ENGINE] }, /^DRIVEN_CELLS Read x print @ linux-x64-musl: named twice/);
+  has({ tools: ['Read'] }, /^Read x print: on darwin-arm64 no CI job \(CELL_JOBS\) or fresh local evidence drives it any more/);
 });
 
-test('an exemption must not cover a driven cell, may only name a registered tool, and one entry per cell', () => {
-  const bash = { tool: 'Bash', reason: 'deferred: no reason at all', date: '2026-09-28', until: '2026-12-31' };
-  const r = scanCoverage(fixtureInputs({ exemptions: [...FIXTURE_EXEMPTIONS.filter((e) => e.tool !== 'Bash'), bash] }));
-  assert.deepStrictEqual(r.findings.map((f) => f.replace(/ \(.*/, '')), [
-    `Bash x print @ ${FX_ENGINE}: exempted`, `Bash x sandbox:on @ ${FX_ENGINE}: exempted`, `Bash x shell:bash @ ${FX_ENGINE}: exempted`]);
-  assert.match(r.findings[0], /but driven by fixture-job: test\/synthetic\/drivers\.test\.cjs:15; narrow the exemption$/);
-  const gone = { ...bash, tool: 'Zebra' };
-  const g = scanCoverage(fixtureInputs({ exemptions: [...FIXTURE_EXEMPTIONS, gone] }));
-  assert.strictEqual(g.findings.length, 1, g.findings.join('\n'));
-  assert.match(g.findings[0], /^Zebra: exempted, but the carve does not register a tool of that name/);
-  const alias = { ...bash, tool: 'Task' };
-  const a = scanCoverage(fixtureInputs({ exemptions: [...FIXTURE_EXEMPTIONS, alias] }));
-  assert.match(a.findings.join('\n'), /^Task: exempted, but Task is an alias of Agent/m);
-  const twice = scanCoverage(fixtureInputs({ exemptions: [...FIXTURE_EXEMPTIONS, { ...bash, tool: 'Monitor', modes: ['print'] }] }));
-  assert.match(twice.findings.join('\n'), /^Monitor x print @ darwin-arm64: exempted by two entries/m);
-  const odd = scanCoverage(fixtureInputs({ exemptions: [...FIXTURE_EXEMPTIONS, { ...bash, tool: 'Read', modes: ['shell:zsh'], engines: ['haiku-x64'] }] }));
-  assert.match(odd.findings.join('\n'), /^Read x shell:zsh @ haiku-x64: exempts shell:zsh, haiku-x64, not among its cells/m);
+test('the cells here are the matrix\'s tool rows for the same carve', () => {
+  const r = scanCoverage(fixtureInputs({ mustDrive: [], jobs: [], notApplicable: [] }));
+  assert.strictEqual(r.examined, FX_ROWS.length * SHIPPING_ENGINES.length);
+  const named = r.matrix.flatMap((l) => { const [, tool] = /^(.+): every cell unmeasured$/.exec(l) || []; const [, t, mo] = /^(\S+) x (\S+): /.exec(l) || [];
+    return tool ? miniModes(tool).map((m) => `tool:${tool}:${m}`) : [`tool:${t}:${mo}`]; });
+  assert.deepStrictEqual(named.sort(), FX_ROWS);
+});
+
+// The one engine whose records are committed: what this gate calls driven there is what the matrix has a record of.
+// Two files, one run each (scripts/netbsd-arm64-evidence.mjs, scripts/fidelity-matrix-record.mjs): when they are of
+// different trees they may differ, and that is said, not judged.
+test('netbsd-arm64: the cells the local evidence drives are the tool rows the matrix has records of', (t) => {
+  const inputs = readInputs();
+  if ('skip' in inputs) { t.skip(inputs.skip); return; }
+  const recorded = fs.readFileSync(path.join(REPO, 'test', 'fidelity', 'matrix', 'results', 'netbsd-arm64.jsonl'), 'utf8').split('\n')
+    .filter(Boolean).map((l) => JSON.parse(l)).filter((x) => x.subject === 'quaude' && x.row.startsWith('tool:'));
+  const id = Object.values(inputs.evidence)[0].inputs;
+  if (recorded.some((x) => x.identity.engine !== id.engine || x.identity.quaude !== id.quaude)) {
+    t.diagnostic('the evidence and the matrix\'s records are of different trees: not compared');
+    return;
+  }
+  // Told apart from the CI claims by claiming no job at all.
+  const r = scanCoverage({ ...inputs, jobs: [], mustDrive: [], notApplicable: [] });
+  const local = r.matrix.flatMap((l) => { const m = /^(\S+) x (\S+): .*netbsd-arm64 (?:STALE )?DRIVEN-LOCAL/.exec(l); return m ? [`tool:${m[1]}:${m[2]}`] : []; });
+  assert.ok(local.length >= 181, `${local.length} cells driven by the evidence`);
+  assert.deepStrictEqual(local.sort(), [...new Set(recorded.map((x) => x.row))].sort());
 });
 
 // NOT APPLICABLE (ruling E10): Read x unlisted, in the fixture, is proven not registered by a claimed
@@ -2167,13 +1868,12 @@ const naJobBlock = (en) => lines(
 const naInputs = (over = {}, others = NA_OTHER) => {
   const files = [...FX_JOBS[0].files, NA_SOURCE.file];
   return fixtureInputs({ sources: [...DRIVER_SOURCES, ...NEAR_MISS_SOURCES, NA_SOURCE], jobs: [{ ...FX_JOBS[0], files }, ...others.map(naJob)],
-    workflow: [fxWorkflow({ files: files.join(' ') }), ...others.map(naJobBlock)].join('\n'), notApplicable: [NA_READ],
-    exemptions: FIXTURE_EXEMPTIONS.filter((e) => !(e.tool === 'Read' && e.modes && e.modes[0] === 'unlisted')), ...over });
+    workflow: [fxWorkflow({ files: files.join(' ') }), ...others.map(naJobBlock)].join('\n'), notApplicable: [NA_READ], ...over });
 };
-test('not applicable: a tool x mode proven not registered is counted apart, neither driven nor exempted', () => {
+test('not applicable: a tool x mode proven not registered is counted apart, neither driven nor unmeasured', () => {
   const r = scanCoverage(naInputs());
   assert.deepStrictEqual(r.findings, []);
-  assert.deepStrictEqual(r.counts, { driven: 6, exempted: MINI_CELLS - 6 - 3, notApplicable: 3, neither: 0 });
+  assert.deepStrictEqual(r.counts, { driven: 6, notApplicable: 3, unmeasured: MINI_CELLS - 6 - 3 });
   assert.ok(r.matrix.includes(`Read x unlisted: ${SHIPPING_ENGINES.map((e) => `${e} n/a (claimed by ${e === FX_ENGINE ? FX_JOB : `na-${e}`})`).join('; ')}`), r.matrix.join('\n'));
   // PLANTED (I2): proven only by the linux-x64-musl job, the other engines' cells are unproven, by name
   const one = scanCoverage(naInputs({}, []));
@@ -2200,14 +1900,12 @@ test('not applicable: a proof in a file that never judges its turn with modeTurn
   const r = scanCoverage(naInputs({ sources: [...DRIVER_SOURCES, ...NEAR_MISS_SOURCES, naUnjudged('', NA_SOURCE.file)] }));
   assert.match(r.findings.join('\n'), /^Read x unlisted: declared not applicable .*, but no CI job/m);
 });
-test('not applicable: unproven, proven with no entry, also exempted, or also driven, is a finding', () => {
+test('not applicable: unproven, proven with no entry, or also driven, is a finding', () => {
   const unproven = scanCoverage(naInputs({ jobs: FX_JOBS, workflow: fxWorkflow() }));
   assert.match(unproven.findings.join('\n'), /^Read x unlisted: declared not applicable \(not registered when unlisted \(fixture\)\), but no CI job/m);
   assert.ok(unproven.matrix.some((l) => /n\/a \(UNPROVEN\)/.test(l)));
   const noEntry = scanCoverage(naInputs({ notApplicable: [] }));
   assert.match(noEntry.findings.join('\n'), /^Read x unlisted: test\/synthetic\/not-registered\.test\.cjs:5 proves it not registered, but NOT_APPLICABLE has no entry/m);
-  const exempted = scanCoverage(naInputs({ exemptions: FIXTURE_EXEMPTIONS }));
-  assert.strictEqual(exempted.findings.filter((f) => /: not applicable .* and exempted .*; remove the exemption$/.test(f)).length, 3, exempted.findings.join('\n'));
   const driven = scanCoverage(naInputs({ notApplicable: [{ ...NA_READ, modes: ['print'] }] }));
   assert.match(driven.findings.join('\n'), new RegExp(`^Read x print @ ${FX_ENGINE}: not applicable .* but driven by .*; a registered tool is not n/a$`, 'm'));
   const odd = scanCoverage(naInputs({ notApplicable: [{ ...NA_READ, modes: ['shell:zsh'], until: '2027-01-01' }, { tool: 'Zebra', modes: ['print'], reason: 'x', date: 'soon' }] }));
@@ -2225,40 +1923,9 @@ test('not applicable: the proving test failing in its job (the target registered
   assert.match(run('test:fail').findings.join('\n'), /not-registered\.test\.cjs:5 \(Read x unlisted @ linux-x64-musl\): test "read is not registered when unlisted" \(line 4\) failed/);
 });
 
-test('checkExemptionTable refuses a malformed, doubled or expired entry', () => {
-  const ok = { tool: 'X', reason: 'deferred: a real reason', date: '2026-09-28', until: '2026-12-31' };
-  assert.deepStrictEqual(checkExemptionTable([ok], '2026-09-28'), []);
-  const bad = checkExemptionTable([
-    { ...ok, reason: '' },
-    { ...ok, tool: 'Y', date: '2026-9-28' },
-    { ...ok, tool: 'Z', until: '2026-02-30' },
-    { ...ok, tool: 'W', date: '2026-12-31', until: '2026-10-01' },
-    { ...ok, tool: 'V', extra: 1 },
-    ok,
-    { ...ok, tool: 'U', modes: [] },
-  ], '2026-09-28');
-  assert.deepStrictEqual(bad.map((f) => f.replace(/:.*/, '')), ['X', 'Y', 'Z', 'W', 'V', 'U x ', 'X']);
-  assert.match(bad[0], /no reason/);
-  assert.match(bad[1], /date "2026-9-28" is not a YYYY-MM-DD date/);
-  assert.match(bad[2], /until "2026-02-30" is not a YYYY-MM-DD date/);
-  assert.match(bad[3], /until 2026-10-01 is before its date 2026-12-31/);
-  assert.match(bad[4], /unknown key\(s\) extra/);
-  assert.match(bad[5], /modes must be a non-empty array/);
-  assert.match(bad[6], /exempted 2 times/);
-});
-
-test('the other engines are one dated exemption, and a shipping engine must be published', () => {
-  const late = scanCoverage(fixtureInputs({ enginesExemption: { ...FX_ENGINES_EXEMPTION, date: '2026-09-01', until: '2026-09-27' } }));
-  assert.match(late.findings.join('\n'), /^every other published engine: its exemption expired on 2026-09-27/m);
+test('a shipping engine must be published', () => {
   const unpublished = scanCoverage(fixtureInputs({ published: ['darwin-arm64', 'linux-x64-musl'] }));
   assert.match(unpublished.findings.join('\n'), /^netbsd-arm64: a shipping engine that scripts\/tjs-legs\.mjs does not publish/m);
-});
-
-// LAPSED DEADLINES ARE TRUE RED. On 2026-11-18 every-tool Phase A's 2026-10-15 has passed, so
-// this is red until the user re-dates Phase A or its 18 tools are driven (observability Task 1's
-// ruling: carry the dates as set, never re-date them here).
-test('the EXEMPTIONS table is well-formed and unexpired, with or without a carve', () => {
-  assert.deepStrictEqual(checkExemptionTable(EXEMPTIONS, new Date().toISOString().slice(0, 10)), []);
 });
 
 test('every CELL_JOBS entry is a cell job in ci.yml, with or without a carve', () => {
@@ -2513,7 +2180,7 @@ test('driven-local: a record green on a later attempt SHOWS its prior failures, 
   assert.deepStrictEqual(r.findings, []);
   assert.match(r.note, /6 of 6 cell\(s\) passed, attempt 2, after 1 PRIOR FAILURE\(S\) at the same engine and quaude: 2026-09-20T10:00:00Z @ aaaaaaa: lane\(s\) drivers \(exit 1\), failed test\(s\) "read, through a helper, judged by the id it was given" \(quaude SIGSEGV mid-turn\)/);
   const lfx = lfxLocal(ev);
-  const v = scanCoverage(fixtureInputs({ exemptions: lfxExemptions(), localRuns: lfx.runs, evidence: lfx.evidence, inputs: lfx.inputs,
+  const v = scanCoverage(fixtureInputs({ mustDrive: FX_DRIVEN([FX_ENGINE, 'netbsd-arm64']), localRuns: lfx.runs, evidence: lfx.evidence, inputs: lfx.inputs,
     ancestry: lfx.ancestry, recorded: lfx.recorded }));
   assert.match(v.note, /NOT CI: fx-vm 2026-09-20 @ aaaaaaa, attempt 2, after 1 PRIOR FAILURE\(S\) .*"read, through a helper, judged by the id it was given"/);
   // a first-attempt green says so, and nothing more
@@ -2548,29 +2215,16 @@ test('driven-local: at a release, a record whose inputs are not its own commit\'
   assert.deepStrictEqual(checkLocalRuns(lfxLocal(pasted, { recorded: atItsCommit })).findings, []);
 });
 
-// The fixture's exemptions with the local run's cells left out on netbsd-arm64 too.
-const lfxExemptions = () => {
-  const both = (...ms) => ms.flatMap((mo) => [`${mo}@${FX_ENGINE}`, `${mo}@netbsd-arm64`]);
-  return [
-    { tool: 'Glob', reason: PLAN_REASON, date: '2026-09-28', until: '2026-10-12' },
-    ...exemptAllBut('Grep', both('print'), PLAN_REASON, '2026-10-12'),
-    { tool: 'Monitor', reason: 'deferred: gated off by default (fixture)', date: '2026-09-28', until: '2026-12-31' },
-    { tool: 'SubagentHandback', reason: 'deferred: subagents only (fixture)', date: '2026-09-28', until: '2026-12-31' },
-    ...exemptAllBut('Agent', both('print')),
-    ...exemptAllBut('Bash', both('print', 'sandbox:on', 'shell:bash')),
-    ...exemptAllBut('Read', both('print')),
-  ];
-};
 test('driven-local in the verdict: its cells are their own state and count, never folded into the CI-claimed ones', () => {
   const lfx = lfxLocal();
-  const inputs = fixtureInputs({ exemptions: lfxExemptions(), localRuns: lfx.runs, evidence: lfx.evidence, inputs: lfx.inputs, ancestry: lfx.ancestry,
+  const inputs = fixtureInputs({ mustDrive: FX_DRIVEN([FX_ENGINE, 'netbsd-arm64']), localRuns: lfx.runs, evidence: lfx.evidence, inputs: lfx.inputs, ancestry: lfx.ancestry,
     recorded: lfx.recorded });
   const r = scanCoverage(inputs);
   assert.deepStrictEqual(r.findings, []);
   assert.strictEqual(r.counts.driven, 6);
   assert.strictEqual(r.counts.drivenLocal, 6);
   assert.match(r.note, / 6 claimed by a CI job, 6 driven-local \(committed VM evidence, NOT CI: fx-vm 2026-09-20 @ aaaaaaa, attempt 1\), /);
-  assert.ok(r.matrix.includes(`Read x print: darwin-arm64 exempt until 2026-12-31; linux-x64-musl CLAIMED (${FX_JOB}); netbsd-arm64 `
+  assert.ok(r.matrix.includes(`Read x print: darwin-arm64 unmeasured; linux-x64-musl CLAIMED (${FX_JOB}); netbsd-arm64 `
     + 'DRIVEN-LOCAL (fx-vm, local VM evidence 2026-09-20 @ aaaaaaa)'), r.matrix.join('\n'));
   // M1: a pinned divergence held driven-local is counted apart too, never read as equal to native
   const named = DRIVER_SOURCES.map((x) => (x.file === 'test/synthetic/drivers.test.cjs' ? { ...x, text: `${x.text}\n// NAMED DIVERGENCE: Read` } : x));
@@ -2579,7 +2233,7 @@ test('driven-local in the verdict: its cells are their own state and count, neve
   assert.strictEqual(pin.counts.pinned, 1);
   assert.strictEqual(pin.counts.pinnedLocal, 1);
   assert.match(pin.note, / 6 driven-local \(committed VM evidence, NOT CI: fx-vm 2026-09-20 @ aaaaaaa, attempt 1; 1 hold a pinned divergence: Read\), /);
-  // stale: a warning and a separate STALE count, no finding; at a release, red, and the cells fall back to NONE
+  // stale: a warning and a separate STALE count, no finding; at a release, red, and the cells fall back to unmeasured
   const staleInputs = { ...inputs, inputs: { [LFX_RUN.run]: { ...LFX_INPUTS, drivers: '2'.repeat(64) } } };
   const stale = scanCoverage(staleInputs);
   assert.deepStrictEqual(stale.findings, []);
@@ -2589,12 +2243,12 @@ test('driven-local in the verdict: its cells are their own state and count, neve
   assert.ok(stale.matrix.some((l) => /^Read x print: .*netbsd-arm64 STALE DRIVEN-LOCAL \(fx-vm, STALE local VM evidence 2026-09-20 @ aaaaaaa: drivers changed\)$/.test(l)), stale.matrix.join('\n'));
   const rel = scanCoverage({ ...staleInputs, release: true });
   assert.match(rel.findings[0], /^driven-local fx-vm \(netbsd-arm64\): STALE, and a release refuses a stale record: the driver inputs/);
-  assert.ok(rel.findings.includes('Read x print: on netbsd-arm64 no CI job drives it (CELL_JOBS) and no exemption covers it'), rel.findings.join('\n'));
+  assert.ok(rel.findings.includes('Read x print: on netbsd-arm64 no CI job (CELL_JOBS) or fresh local evidence drives it any more, and DRIVEN_CELLS says it was driven'), rel.findings.join('\n'));
   assert.deepStrictEqual([rel.counts.drivenLocal, rel.counts.drivenLocalStale], [0, 0]);
   assert.deepStrictEqual(scanCoverage({ ...inputs, release: true }).findings, [], 'fresh evidence passes a release');
-  // exempted and driven-local at once: narrow the exemption
-  const both = scanCoverage({ ...inputs, exemptions: FIXTURE_EXEMPTIONS });
-  assert.match(both.findings.join('\n'), /^Read x print @ netbsd-arm64: exempted \(2026-09-28, until 2026-12-31\) but driven-local by fx-vm; narrow the exemption$/m);
+  // driven-local and not named: add it
+  const both = scanCoverage({ ...inputs, mustDrive: FX_DRIVEN() });
+  assert.match(both.findings.join('\n'), /^Read x print: driven on netbsd-arm64, and DRIVEN_CELLS does not name it; add it/m);
   // without local runs the verdict is as before: no drivenLocal count, no driven-local clause
   const plain = scanCoverage(fixtureInputs());
   assert.strictEqual(plain.counts.drivenLocal, undefined);
