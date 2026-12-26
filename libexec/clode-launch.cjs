@@ -192,6 +192,187 @@ async function prepare(versionPath, route, env = process.env, opts = {}) {
 // The script unaliases and unsets the three right after the snapshot's source (a host without rg answers rc 127),
 // runs every other command unchanged, and runs each command through the user's own prefix (CLODE_BAUDE_USER_PREFIX,
 // kept by launchEnv, split as upstream splits it) or else a shell. POSIX sh: the host's /bin/sh runs it.
+//
+// pkill AND pgrep CANNOT REACH THE SESSION OR THE COMMAND'S OWN SHELL (drop netbsd/gi/design-pkill-guard.md, Revision
+// 1). MEASURED, NetBSD 11 arm64, 2026-12-24: a Bash tool `pkill -f '<the session's own unpack path>'` killed that
+// Claude Code session (report-pks-nb-arm64.txt: no tool result, the next step never ran); NetBSD's pkill -f kills its
+// own `sh -c` and the caller's ancestors (rc 143), and its pgrep -f lists them (report-pkp-nb-arm64.txt). Under baude
+// CLAUDE_PID is the host's blink, an ancestor of the Bash tool's shell, and no /proc/<pid>/comm there turns the
+// snapshot's own pkill guard off. Two parts:
+//   1. A Bash tool command (with the snapshot or without) is not in its shell's argv. The shell runs a fixed `-c`
+//      script, and the command travels in
+//      CLODE_BAUDE_COMMAND, which that script unsets before it evals the command, so the command's own processes do
+//      not inherit it. Then `pkill -f <a word of the command>` matches no shell of the command, however it is run
+//      (xargs pkill, /usr/bin/pkill, timeout pkill), and no concurrent Bash tool shell or background task. MEASURED
+//      (review-pkill-guard-design.md, Mac zsh): with the command in argv `pgrep -af tag | grep -cx $$` gave 1, with it
+//      in the environment 0. Hooks and MCP servers are NOT carried so: they run `exec "$sh" -c "$c"` as before.
+//      MEASURED (this Mac, 2026-12-24): bash 3.2/5.3, zsh 5.0/5.9 and ksh run the last command of a plain `-c` in place
+//      of themselves, and do not under eval, so carried that way an MCP server would run as a child of its sh, and
+//      Claude Code's SIGTERM would reach the sh (dash, Debian's /bin/sh, did not either way). A Bash tool command is
+//      a compound command, which no shell runs in its own place. A syntax error is rc 1 under bash 3.2's eval, where
+//      its `-c` gave 2. The user's own prefix is OUT OF SCOPE: it gets the command as its argument, as upstream hands
+//      it one, since what it does with it is its own.
+//   2. BAUDE_PKILL_GUARD, spliced in after the snapshot's source (and the grep/rg/find group) for a bash or zsh
+//      snapshot: refuse-only pkill and pgrep functions, on every host (Linux too, in place of the snapshot's).
+//      Protected: the process running the function (`$(exec sh -c 'echo $PPID')`; in a pipeline or a subshell that is
+//      not $$), its ancestors from ONE `ps -A -o pid= -o ppid=` table (busybox has no `ps -p`), walked at most 64 steps
+//      and stopping at pid 1 or a repeat, $$ and its ancestors, and CLAUDE_PID. pkill first asks `command pgrep` with
+//      its arguments less a FIRST argument that is a signal (BSD pkill reads one only there, MEASURED by the review),
+//      `--signal X`/`--signal=X`, `-e`/`--echo`, and -n and -o (newest, oldest: the probe must see EVERY match, or
+//      `pkill -n bash` could pass on the probe's own transient shell and then signal this command's shell), all
+//      before any `--`. A cluster holding n or o loses them only when its other letters are all flags (aAfiIlLvwx);
+//      any other (it may hold an option's value) is refused, as -c, -d and -q are, whose answers are not one pid per
+//      line. So is a long option not in PKILL_LONG_OPTS by its full name: procps takes an abbreviation (--new for
+//      --newest, --coun for --count), which the probe could not strip or refuse by name (re-review N1). It refuses,
+//      signalling nothing, rc 1, when the probe fails, lists a protected pid, or answers in another shape, printing
+//      none of the probe's answer (it can hold the session's pid, re-review N2). A probe that finds nothing returns 1
+//      without running the host's pkill (ruling, fix round 1): the host's pkill, selecting as pgrep does, would find
+//      nothing either, and not running it closes the window in which a process started since the probe (this
+//      command's own, say) could be signalled unchecked. Else it runs
+//      `command pkill "$@"` UNCHANGED, so the host's own options (-n, -o, -l, -I, -a) choose what is signalled.
+//      pgrep drops protected lines from a one-pid-per-line answer (rc 1 if none are left); -c and -d answers, and any
+//      other shape, pass as they are, and so does everything when ps or awk fails (pgrep only reads: hiding every
+//      process would mislead more than showing the session). The refusal names no pid (a model told the session's
+//      pid may kill it by hand). Defined through eval after pkill and pgrep are unaliased (an alias of either breaks
+//      `pkill() {` in bash, MEASURED), with `function NAME {`, \builtin and \command, and every `local` value quoted
+//      (through \builtin, local is an ordinary command, whose arguments split under zsh's SH_WORD_SPLIT and in bash);
+//      a definition that fails (a readonly function, a disabled `function`) is said on stderr. Not covered (recorded
+//      in the design): killall, kill with hand-written pids, pkill in a child shell or by path, a Bash tool command
+//      with no snapshot (it gets no guard, only the env carriage), and hooks and MCP servers (they have no snapshot).
+const SIGNAL_NAMES = ['HUP', 'INT', 'QUIT', 'ILL', 'TRAP', 'ABRT', 'IOT', 'EMT', 'FPE', 'KILL', 'BUS', 'SEGV', 'SYS',
+  'PIPE', 'ALRM', 'TERM', 'URG', 'STOP', 'TSTP', 'CONT', 'CHLD', 'CLD', 'TTIN', 'TTOU', 'IO', 'POLL', 'XCPU', 'XFSZ',
+  'VTALRM', 'PROF', 'WINCH', 'INFO', 'USR1', 'USR2', 'PWR', 'STKFLT', 'LOST', 'THR', 'LIBRT', 'RTMIN', 'RTMAX'];
+// A case pattern for a signal name in any case (the hosts' pkill take -term and -TERM alike, or refuse it).
+const anyCase = (w) => w.replace(/[A-Z]/g, (ch) => `[${ch}${ch.toLowerCase()}]`);
+const SIG_CASE = ['[0-9]', '[0-9][0-9]', '[0-9][0-9][0-9]', ...SIGNAL_NAMES.map(anyCase)].join(' | ');
+// The long options of procps pkill (MEASURED: `pkill --help` of procps-ng 4.0.4, 2026-12-24, lists these plus the
+// handled ones below; list-name, list-full, inverse, lightweight and env are pgrep's, kept harmlessly) that the probe passes on as
+// they are, each by its full name, alone or with =VALUE. --signal, --echo, --newest and --oldest are dropped from the
+// probe and --count, --quiet and --delimiter refused before this list is consulted; any other --NAME is refused.
+const PKILL_LONG_OPTS = ['list-name', 'list-full', 'inverse', 'lightweight', 'ignore-case', 'older', 'parent', 'pgroup',
+  'group', 'session', 'terminal', 'euid', 'uid', 'exact', 'full', 'pidfile', 'logpidfile', 'runstates', 'ns', 'nslist',
+  'cgroup', 'env', 'require-handler', 'queue', 'ignore-ancestors', 'help', 'version'];
+const LONG_CASE = PKILL_LONG_OPTS.map((o) => `--${o} | --${o}=*`).join(' | ');
+const REFUSED = 'pkill: clode refused this pkill: ';
+const BAD_OPTS = `${REFUSED}with -c, -d or -q, with -n or -o next to the value of an option, or with a long option it `
+  + 'does not know by its full name, it cannot check that the pattern spares the Claude Code session and the shell '
+  + 'running this command, so nothing was signalled. Drop them, or spell long options in full.';
+const FAILED = `${REFUSED}pgrep could not check these arguments (it said why, above), so nothing was signalled.`;
+const NO_PROT = `${REFUSED}it could not list the processes of this host (ps -A -o pid= -o ppid=, or awk, failed), so `
+  + 'nothing was signalled.';
+const SHAPE = `${REFUSED}pgrep did not answer one process per line for these arguments, so nothing was signalled.`;
+const EMPTY = `${REFUSED}pgrep reported a match for these arguments but named no process, so nothing was signalled.`;
+const MATCHED = 'pkill: clode refused this pkill: the pattern also matches the Claude Code session or the shell running '
+  + 'this command, so nothing was signalled. Narrow the pattern, or signal your own background jobs: pkill -P \\$\\$';
+// The functions, as eval's argument: no single quote in them.
+const PKILL_GUARD_DEFS = [
+  'function __clode_baude_protected {',
+  '  \\builtin local __cb_me= __cb_t=',
+  '  __cb_me=$(exec sh -c "echo \\$PPID") || __cb_me=',
+  '  __cb_t=$(\\command ps -A -o pid= -o ppid=) || \\builtin return 2',
+  '  \\builtin printf "%s\\n" "$__cb_t" | \\command awk -v me="$__cb_me" -v top="$$" -v cp="${CLAUDE_PID-}" -v sp=" " "',
+  '    { pp[\\$1] = \\$2 }',
+  '    END { s = sp; if (length(cp)) s = s cp sp',
+  '      for (k = 0; k < 2; k++) { p = k ? top : me',
+  '        for (i = 0; i < 64 && length(p); i++) { if (p + 0 <= 1 || (p in seen)) break',
+  '          seen[p] = 1; s = s p sp; if (!(p in pp)) break; p = pp[p] } }',
+  '      print s }"',
+  '} &&',
+  'function __clode_baude_probe {',
+  '  \\builtin local __cb_n="$#" __cb_i=0 __cb_a= __cb_end= __cb_skip= __cb_s="${1-}" __cb_t= __cb_o= __cb_ch=',
+  '  case $__cb_s in',
+  '    -?*) __cb_s=${__cb_s#-}; __cb_s=${__cb_s#[Ss][Ii][Gg]}',
+  `      case $__cb_s in ${SIG_CASE}) \\builtin shift; __cb_n=$# ;; esac ;;`,
+  '  esac',
+  '  while [ "$__cb_i" -lt "$__cb_n" ]; do',
+  '    __cb_a=$1; \\builtin shift; __cb_i=$((__cb_i + 1))',
+  '    if [ -n "$__cb_end" ]; then \\builtin set -- "$@" "$__cb_a"; continue; fi',
+  '    if [ -n "$__cb_skip" ]; then __cb_skip=; continue; fi',
+  '    case $__cb_a in',
+  '      --) __cb_end=1; \\builtin set -- "$@" "$__cb_a" ;;',
+  '      --signal) __cb_skip=1 ;;',
+  '      --signal=* | -e | --echo) ;;',
+  '      --count | --quiet | --delimiter | --delimiter=*) \\builtin return 97 ;;',
+  '      --newest | --oldest) ;;',
+  `      ${LONG_CASE}) \\builtin set -- "$@" "$__cb_a" ;;`,
+  '      --*) \\builtin return 97 ;;',
+  '      -*[cdq]*) \\builtin return 97 ;;',
+  '      -*[no]*)',
+  '        case $__cb_a in -*[!aAfiIlLnovwx]*) \\builtin return 97 ;; esac',
+  '        __cb_t="${__cb_a#-}"; __cb_o=-',
+  '        while [ -n "$__cb_t" ]; do',
+  '          __cb_ch="${__cb_t%"${__cb_t#?}"}"; __cb_t="${__cb_t#?}"',
+  '          case $__cb_ch in n | o) ;; *) __cb_o="$__cb_o$__cb_ch" ;; esac',
+  '        done',
+  '        if [ "$__cb_o" != - ]; then \\builtin set -- "$@" "$__cb_o"; fi ;;',
+  '      *) \\builtin set -- "$@" "$__cb_a" ;;',
+  '    esac',
+  '  done',
+  '  \\command pgrep "$@"',
+  '} &&',
+  'function pkill {',
+  '  \\builtin local __cb_out= __cb_rc=0 __cb_prot= __cb_r= __cb_l= __cb_p= __cb_why= __cb_nl="',
+  '"',
+  '  __cb_out=$(__clode_baude_probe "$@") || __cb_rc=$?',
+  '  if [ "$__cb_rc" -eq 97 ]; then __cb_why=opts',
+  '  elif [ "$__cb_rc" -ge 2 ]; then __cb_why=failed',
+  '  elif [ "$__cb_rc" -eq 1 ]; then \\builtin return 1',
+  '  elif [ "$__cb_rc" -eq 0 ]; then',
+  '    if [ -z "$__cb_out" ]; then __cb_why=empty',
+  '    elif __cb_prot=$(__clode_baude_protected); then',
+  '      __cb_r=$__cb_out$__cb_nl',
+  '      while [ -n "$__cb_r" ]; do',
+  '        __cb_l=${__cb_r%%"$__cb_nl"*}; __cb_r=${__cb_r#*"$__cb_nl"}; __cb_p=${__cb_l%% *}',
+  '        case $__cb_p in "" | *[!0-9]*) __cb_why=shape; break ;; esac',
+  '        case $__cb_prot in *" $__cb_p "*) __cb_why=matched ;; esac',
+  '      done',
+  '    else __cb_why=noprot',
+  '    fi',
+  '  fi',
+  '  case $__cb_why in',
+  `    matched) \\builtin printf "%s\\n" "${MATCHED}" >&2; \\builtin return 1 ;;`,
+  `    opts) \\builtin printf "%s\\n" "${BAD_OPTS}" >&2; \\builtin return 1 ;;`,
+  `    noprot) \\builtin printf "%s\\n" "${NO_PROT}" >&2; \\builtin return 1 ;;`,
+  `    failed) \\builtin printf "%s\\n" "${FAILED}" >&2; \\builtin return 1 ;;`,
+  `    shape) \\builtin printf "%s\\n" "${SHAPE}" >&2; \\builtin return 1 ;;`,
+  `    empty) \\builtin printf "%s\\n" "${EMPTY}" >&2; \\builtin return 1 ;;`,
+  '  esac',
+  '  \\command pkill "$@"',
+  '} &&',
+  'function pgrep {',
+  '  \\builtin local __cb_out= __cb_rc=0 __cb_prot= __cb_r= __cb_l= __cb_p= __cb_keep= __cb_a= __cb_bad= __cb_nl="',
+  '"',
+  '  __cb_out=$(\\command pgrep "$@") || __cb_rc=$?',
+  '  if [ -z "$__cb_out" ]; then \\builtin return "$__cb_rc"; fi',
+  '  for __cb_a in "$@"; do',
+  '    case $__cb_a in',
+  '      --) break ;;',
+  '      --count | --delimiter | --delimiter=*) __cb_bad=1; break ;;',
+  '      --*) ;;',
+  '      -*[cd]*) __cb_bad=1; break ;;',
+  '    esac',
+  '  done',
+  '  if [ -z "$__cb_bad" ] && __cb_prot=$(__clode_baude_protected); then',
+  '    __cb_r=$__cb_out$__cb_nl',
+  '    while [ -n "$__cb_r" ]; do',
+  '      __cb_l=${__cb_r%%"$__cb_nl"*}; __cb_r=${__cb_r#*"$__cb_nl"}; __cb_p=${__cb_l%% *}',
+  '      case $__cb_p in "" | *[!0-9]*) __cb_bad=1; break ;; esac',
+  '      case $__cb_prot in *" $__cb_p "*) ;; *) __cb_keep=$__cb_keep$__cb_l$__cb_nl ;; esac',
+  '    done',
+  '    if [ -z "$__cb_bad" ]; then',
+  '      if [ -z "$__cb_keep" ]; then \\builtin return 1; fi',
+  '      \\builtin printf "%s" "$__cb_keep"; \\builtin return "$__cb_rc"',
+  '    fi',
+  '  fi',
+  '  \\builtin printf "%s\\n" "$__cb_out"; \\builtin return "$__cb_rc"',
+  '}',
+].join('\n');
+if (PKILL_GUARD_DEFS.includes("'")) throw new Error('clode: PKILL_GUARD_DEFS must hold no single quote (it is eval\'s argument)');
+// What the script splices in after the snapshot's source and the grep/rg/find group: one and-or element, like that one.
+const BAUDE_PKILL_GUARD = "{ { \\builtin unalias pkill; \\builtin unalias pgrep; } >/dev/null 2>&1; \\builtin eval '"
+  + PKILL_GUARD_DEFS + "' || \\builtin printf '%s\\n' \"clode: the pkill/pgrep guard could not be defined; pkill and pgrep "
+  + "are not guarded and can reach the Claude Code session\" >&2; } || true && ";
+const shQuote = (t) => `'${t.replace(/'/g, "'\\''")}'`;
 const BAUDE_SHELL_PREFIX = [
   "#!/bin/sh",
   "# clode's baude shell prefix: Claude Code's CLAUDE_CODE_SHELL_PREFIX on the baude route. Written by clode",
@@ -199,11 +380,18 @@ const BAUDE_SHELL_PREFIX = [
   "# Claude Code runs its Bash tool's commands, its hooks and its stdio MCP servers as `<this file> <command>`.",
   "# A Bash tool command first sources Claude Code's shell snapshot, whose grep, rg and find run the x86-64 claude,",
   "# which this host's shell cannot exec. So they are unaliased and unset right after the snapshot is sourced, and",
-  "# grep, rg and find are the host's own. Every other command is run unchanged.",
+  "# grep, rg and find are the host's own. After them, a bash or zsh snapshot's command gets pkill and pgrep functions",
+  "# that refuse to signal (or list) the Claude Code session or the shell running the command (clode-launch.cjs,",
+  "# BAUDE_PKILL_GUARD, says how). Every other command is run unchanged. A shell gets the command in",
+  "# CLODE_BAUDE_COMMAND, not in its argv, so pkill -f and pgrep -f cannot match the command's own shell; a hook",
+  "# or an MCP server's command is its shell's -c argument, as before.",
   "c=${1-}",
   "m=' 2>/dev/null || true && '",
   "u='{ \\builtin unalias grep; \\builtin unalias rg; \\builtin unalias find; \\builtin unset -f grep rg find; }'",
   "u=\"$u >/dev/null 2>&1 || true && \"",
+  `g=${shQuote(BAUDE_PKILL_GUARD)}`,
+  "head=",
+  "rest=",
   "want=",
   "ok=",
   "case $c in",
@@ -215,7 +403,8 @@ const BAUDE_SHELL_PREFIX = [
   "          zsh-*) want=zsh ;;",
   "          bash-*) want=bash ;;",
   "        esac",
-  "        c=$head$m$u${c#*\"$m\"}",
+  "        rest=${c#*\"$m\"}",
+  "        c=$head$m$u$rest",
   "        ok=1 ;;",
   "    esac ;;",
   "esac",
@@ -235,9 +424,14 @@ const BAUDE_SHELL_PREFIX = [
   "case $p in",
   "  ?*\" -\"*) o=-${p##* -}; p=${p% -*} ;;",
   "esac",
+  "# It gets the command as its argument, as upstream hands it one (and the guard, when the snapshot is bash's or",
+  "# zsh's: the command's text is that shell's). Keeping the command out of argv there is out of scope: the user's",
+  "# program decides what it does with it.",
   "case $p in",
   "  '' | \"$0\") ;;",
-  "  *) eval \"exec \\\"\\$p\\\" $o \\\"\\$c\\\"\" ;;",
+  "  *)",
+  "    if [ -n \"$want\" ]; then c=$head$m$u$g$rest; fi",
+  "    eval \"exec \\\"\\$p\\\" $o \\\"\\$c\\\"\" ;;",
   "esac",
   "# The shell: a Bash tool command that sources the snapshot runs under the snapshot's shell (bash or zsh),",
   "# as CLAUDE_CODE_SHELL or SHELL name it, else on PATH. A Bash tool command without the source (its text is",
@@ -264,7 +458,14 @@ const BAUDE_SHELL_PREFIX = [
   "if [ -z \"$sh\" ]; then",
   "  if command -v sh >/dev/null 2>&1; then sh=sh; else sh=/bin/sh; fi",
   "fi",
-  "exec \"$sh\" -c \"$c\"",
+  "# The guard only where the snapshot's own shell runs it (its text is bash's and zsh's).",
+  "if [ -n \"$want\" ] && is \"$sh\" \"$want\"; then c=$head$m$u$g$rest; fi",
+  "# A hook's or an MCP server's command: the shell's argument, so the shell may run its last command in its place.",
+  "if [ -z \"$ok\" ] && [ -z \"$bt\" ]; then exec \"$sh\" -c \"$c\"; fi",
+  "# A Bash tool command travels in the environment; the shell's fixed script unsets it before it runs the command.",
+  "CLODE_BAUDE_COMMAND=$c",
+  "export CLODE_BAUDE_COMMAND",
+  "exec \"$sh\" -c 'eval \"unset CLODE_BAUDE_COMMAND; $CLODE_BAUDE_COMMAND\"'",
 ].join('\n') + '\n';
 const SHELL_PREFIX_NAME = 'baude-shell-prefix';
 const SHELL_PREFIX_DIR = 'baude-shell';
@@ -665,5 +866,5 @@ function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {})
 }
 
 module.exports = { versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
-  baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX, updateModeFor, isVersion,
+  baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX, BAUDE_PKILL_GUARD, updateModeFor, isVersion,
   sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL, baudeInputProblem, baudeUnpackDir, runningProcs, psScan };
