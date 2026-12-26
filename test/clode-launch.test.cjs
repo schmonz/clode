@@ -9,7 +9,7 @@ const { spawnSync } = require('node:child_process');
 const { versionsDir, selectVersion, prepare, launchEnv, pruneVersions, updateModeFor, baudeUnpackDir, sweepDeadPartials,
   FETCH_PARTIAL, psScan, runningProcs } = require('../libexec/clode-launch.cjs');
 const { readTrailer, blobulateBaude, hostTag } = require('../libexec/baude-blobulate.cjs');
-const { sleepBinary } = require('./sleep-copy.cjs');
+const { sleepCopy } = require('./sleep-copy.cjs');
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'clode-launch-')); }
 function mk(dir, name, mode = 0o755, body = 'x') {
@@ -445,7 +445,7 @@ test('prune default inUse: a running old version survives (real /proc scan)', { 
   const { spawn } = require('node:child_process');
   const d = tmp();
   for (const n of ['2.1.345', '2.1.350', '2.1.353']) mk(d, n);
-  fs.copyFileSync(sleepBinary(), path.join(d, '2.1.340'));
+  sleepCopy(path.join(d, '2.1.340'));
   fs.chmodSync(path.join(d, '2.1.340'), 0o755);
   const child = spawn(path.join(d, '2.1.340'), ['60'], { stdio: 'ignore' });
   try {
@@ -460,7 +460,7 @@ test('prune default inUse: after the process exits the old version is removable'
   const { spawn } = require('node:child_process');
   const d = tmp();
   for (const n of ['2.1.345', '2.1.350', '2.1.353']) mk(d, n);
-  fs.copyFileSync(sleepBinary(), path.join(d, '2.1.340'));
+  sleepCopy(path.join(d, '2.1.340'));
   fs.chmodSync(path.join(d, '2.1.340'), 0o755);
   const child = spawn(path.join(d, '2.1.340'), ['60'], { stdio: 'ignore' });
   await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
@@ -710,7 +710,7 @@ const NO_ARGV_FREE_VIEW = process.platform === 'win32' ? 'no ps'
 test('prune-unpack-cache: an old baude run by ./name, bare name or symlink keeps its file and payload (real scan)', { skip: NO_ARGV_FREE_VIEW }, async () => {
   const { spawn } = require('node:child_process');
   const s = await unpackScene(['2.1.350', '2.1.353']);
-  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync(sleepBinary(), blink);
+  const blink = path.join(tmp(), 'sleep'); sleepCopy(blink);
   const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.340');
   const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
   const out = path.join(s.bd, '2.1.340');
@@ -741,7 +741,7 @@ test('runningProcs with the real ps and fstat sees a copy of sleep started as ./
   const { spawn } = require('node:child_process');
   const d = tmp();
   const exe = path.join(d, '2.1.340');
-  fs.copyFileSync(sleepBinary(), exe);
+  sleepCopy(exe);
   fs.chmodSync(exe, 0o755);
   for (const [file, opts] of [['./2.1.340', { cwd: d }], ['2.1.340', { env: { ...process.env, PATH: `${d}:${process.env.PATH}` } }]]) {
     const child = spawn(file, ['60'], { stdio: 'ignore', ...opts });
@@ -760,7 +760,7 @@ test('runningProcs with the real ps sees a running copy of sleep by its path', {
   const d = path.join(tmp(), 'with space');
   fs.mkdirSync(d);
   const exe = path.join(d, '2.1.340');
-  fs.copyFileSync(sleepBinary(), exe);
+  sleepCopy(exe);
   fs.chmodSync(exe, 0o755);
   const child = spawn(exe, ['60'], { stdio: 'ignore' });
   try {
@@ -813,7 +813,7 @@ test('prune-unpack-cache: a payload a running process carries is kept although i
 test('prune-unpack-cache: a running baude deleted by hand keeps its payload (real /proc scan)', { skip: LINUX ? false : 'needs /proc (Linux)' }, async () => {
   const { spawn } = require('node:child_process');
   const s = await unpackScene(['2.1.353']);
-  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync(sleepBinary(), blink);
+  const blink = path.join(tmp(), 'sleep'); sleepCopy(blink);
   const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.350');
   const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
   const out = path.join(s.bd, '2.1.350');
@@ -836,7 +836,7 @@ test('prune-unpack-cache: a running baude deleted by hand keeps its payload (rea
 test('prune-unpack-cache: a running baude moved out of the baude dir keeps its payload (real /proc scan)', { skip: LINUX ? false : 'needs /proc (Linux)' }, async () => {
   const { spawn } = require('node:child_process');
   const s = await unpackScene(['2.1.353']);
-  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync(sleepBinary(), blink);
+  const blink = path.join(tmp(), 'sleep'); sleepCopy(blink);
   const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.350');
   const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
   const out = path.join(s.bd, '2.1.350');
