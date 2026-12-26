@@ -10,5 +10,17 @@
   "env:CLAUDE_CODE_NO_FLICKER|quaude|darwin-arm64": {
     "because": "A known difference, not accepted, and no test compares the classic renderer. With CLAUDE_CODE_NO_FLICKER=0 (the classic, main-screen renderer) native and quaude boot to frames that differ in the foreground of 4 footer blanks (cols 28, 31, 38, 40: native writes them grey, quaude leaves them unwritten), 3 of 3 runs at 2.1.337 on darwin-arm64, 2026-12-25. Native writes the footer in two updates, quaude, whose first paint is later, in one. Every two-screen comparison states the fullscreen renderer instead (test/stated-renderer.cjs), so nothing measures this row; PENDING until a classic boot scene reports it as a diverge.",
     "pending": true
+  },
+  "tool:Bash:sandbox:on|quaude|darwin-arm64": {
+    "because": "A known difference, not parity. Native sandboxes the turn and runs every Bash call; quaude has no sandbox (node-shim has no net.createServer) and by ruling (2026-10-05) fails closed: it refuses every Bash call. Seen on darwin-arm64 at 2.1.337, 2026-12-26: test/fidelity/agentic-sandbox-fail-closed.test.cjs passes (every call refused, nothing written, from every settings source), and the same three-call turn given to native ran all three, refusing only the write outside the working directory. BACKLOG.md \"`net.createServer` is a named throwing stub\". PENDING until a provider reports this row as a diverge.",
+    "pending": true
+  },
+  "tool:Bash:sandbox:required|quaude|darwin-arm64": {
+    "because": "A known difference, not parity: the refusal of tool:Bash:sandbox:on, reached the same way. quaude's bootstrap always hands the bundle sandbox.failIfUnavailable, so its sandbox:on turn is a sandbox:required turn; native given failIfUnavailable: true sandboxes the turn and runs every call. Seen on darwin-arm64 at 2.1.337, 2026-12-26: test/fidelity/agentic-sandbox-fail-closed.test.cjs passes (every call refused, nothing written, from every settings source), and the same three-call turn given to native ran all three, refusing only the write outside the working directory. BACKLOG.md \"`net.createServer` is a named throwing stub\". PENDING until a provider reports this row as a diverge.",
+    "pending": true
+  },
+  "recipe:H5|quaude|darwin-arm64": {
+    "because": "A known difference, not parity. With the same config, arguments and mock, the bundle under node (naude's staging) connects to an MCP server over WebSocket and gets its tool's answer; under quaude's engine and node-shim it never connects. Seen on darwin-arm64 at 2.1.337, 2026-12-26, with test/fidelity/agentic-mcp-ws.test.cjs run without its skip: under node it passes; under the engine the MCP connection fails with ERR_SHIM_HTTP_UNSUPPORTED_OPTION (http.request option 'createConnection'). BACKLOG.md \"MCP-over-WebSocket: quaude never connects\". PENDING until that test runs again and reports this row.",
+    "pending": true
   }
 }
