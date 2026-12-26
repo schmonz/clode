@@ -9,6 +9,7 @@ const { spawnSync } = require('node:child_process');
 const { versionsDir, selectVersion, prepare, launchEnv, pruneVersions, updateModeFor, baudeUnpackDir, sweepDeadPartials,
   FETCH_PARTIAL, psScan, runningProcs } = require('../libexec/clode-launch.cjs');
 const { readTrailer, blobulateBaude, hostTag } = require('../libexec/baude-blobulate.cjs');
+const { sleepBinary } = require('./sleep-copy.cjs');
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'clode-launch-')); }
 function mk(dir, name, mode = 0o755, body = 'x') {
@@ -17,16 +18,19 @@ function mk(dir, name, mode = 0o755, body = 'x') {
   fs.chmodSync(path.join(dir, name), mode);
 }
 
+// The baude route's files are checked by POSIX mode and owner, and Windows has neither (nor a baude route yet).
+const NO_MODES = process.platform === 'win32' ? 'no POSIX modes; baude on Windows is plan 3' : false;
+
 test('versionsDir: honors XDG_DATA_HOME, else $HOME/.local/share', () => {
-  assert.strictEqual(versionsDir({ XDG_DATA_HOME: '/x' }), '/x/claude/versions');
-  assert.strictEqual(versionsDir({ HOME: '/h' }), '/h/.local/share/claude/versions');
+  assert.strictEqual(versionsDir({ XDG_DATA_HOME: '/x' }), path.join('/x', 'claude', 'versions'));
+  assert.strictEqual(versionsDir({ HOME: '/h' }), path.join('/h', '.local', 'share', 'claude', 'versions'));
 });
 
 test('selectVersion: newest wins, .tmp and non-executable files ignored', () => {
   const d = tmp();
   for (const n of ['2.1.340', '2.1.353']) mk(d, n);
   mk(d, '2.1.360.tmp');
-  mk(d, '2.1.370', 0o644);
+  if (!NO_MODES) mk(d, '2.1.370', 0o644);  // Windows has no execute bit to go by
   const got = selectVersion(d);
   assert.deepStrictEqual(got, { version: '2.1.353', path: path.join(d, '2.1.353') });
   assert.strictEqual(selectVersion(path.join(d, 'missing')), null);
@@ -207,7 +211,7 @@ test('launchEnv: wrapper on linux not win32; DISABLE_UPDATES only in mode A (the
   assert.strictEqual(updateModeFor('upstream'), 'B');
 });
 
-test('launchEnv: the baude route sets CLAUDE_CODE_SHELL_PREFIX to the written script and keeps a user\'s own', () => {
+test('launchEnv: the baude route sets CLAUDE_CODE_SHELL_PREFIX to the written script and keeps a user\'s own', { skip: NO_MODES }, () => {
   const root = tmp();
   const base = { CLODE_STATE_ROOT: root };
   const script = path.join(root, 'share', 'clode', 'baude-shell', 'baude-shell-prefix');
@@ -296,7 +300,7 @@ test('launchEnv: a refused shell prefix is one stderr line; a user\'s prefix sta
     + 'inherited /d/baude-shell-prefix; grep, rg and find in the Bash tool may fail under baude\n']);
 });
 
-test('launchEnv: a user\'s prefix that is one file with " -" in its path is refused; the user\'s prefix stays', () => {
+test('launchEnv: a user\'s prefix that is one file with " -" in its path is refused; the user\'s prefix stays', { skip: NO_MODES }, () => {
   const lines = [];
   const d = path.join(tmp(), 'a -b');
   mk(d, 'audit');
@@ -346,8 +350,8 @@ test('prune: keep list protects; the newest is never removed; a kept version is 
 
 // ------------------------------------------------------------- the baude unpack cache ----
 test('baudeUnpackDir: XDG_CACHE_HOME if absolute, else $HOME/.cache; none without either (as patch 0005)', () => {
-  assert.strictEqual(baudeUnpackDir({ XDG_CACHE_HOME: '/c', HOME: '/h' }), '/c/clode/baude');
-  assert.strictEqual(baudeUnpackDir({ XDG_CACHE_HOME: 'rel', HOME: '/h' }), '/h/.cache/clode/baude');
+  assert.strictEqual(baudeUnpackDir({ XDG_CACHE_HOME: '/c', HOME: '/h' }), path.join('/c', 'clode', 'baude'));
+  assert.strictEqual(baudeUnpackDir({ XDG_CACHE_HOME: 'rel', HOME: '/h' }), path.join('/h', '.cache', 'clode', 'baude'));
   assert.strictEqual(baudeUnpackDir({ HOME: 'rel' }), null);
   assert.strictEqual(baudeUnpackDir({}), null);
 });
@@ -441,7 +445,7 @@ test('prune default inUse: a running old version survives (real /proc scan)', { 
   const { spawn } = require('node:child_process');
   const d = tmp();
   for (const n of ['2.1.345', '2.1.350', '2.1.353']) mk(d, n);
-  fs.copyFileSync('/bin/sleep', path.join(d, '2.1.340'));
+  fs.copyFileSync(sleepBinary(), path.join(d, '2.1.340'));
   fs.chmodSync(path.join(d, '2.1.340'), 0o755);
   const child = spawn(path.join(d, '2.1.340'), ['60'], { stdio: 'ignore' });
   try {
@@ -456,7 +460,7 @@ test('prune default inUse: after the process exits the old version is removable'
   const { spawn } = require('node:child_process');
   const d = tmp();
   for (const n of ['2.1.345', '2.1.350', '2.1.353']) mk(d, n);
-  fs.copyFileSync('/bin/sleep', path.join(d, '2.1.340'));
+  fs.copyFileSync(sleepBinary(), path.join(d, '2.1.340'));
   fs.chmodSync(path.join(d, '2.1.340'), 0o755);
   const child = spawn(path.join(d, '2.1.340'), ['60'], { stdio: 'ignore' });
   await new Promise((res, rej) => { child.once('spawn', res); child.once('error', rej); });
@@ -706,7 +710,7 @@ const NO_ARGV_FREE_VIEW = process.platform === 'win32' ? 'no ps'
 test('prune-unpack-cache: an old baude run by ./name, bare name or symlink keeps its file and payload (real scan)', { skip: NO_ARGV_FREE_VIEW }, async () => {
   const { spawn } = require('node:child_process');
   const s = await unpackScene(['2.1.350', '2.1.353']);
-  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync('/bin/sleep', blink);
+  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync(sleepBinary(), blink);
   const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.340');
   const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
   const out = path.join(s.bd, '2.1.340');
@@ -737,7 +741,7 @@ test('runningProcs with the real ps and fstat sees a copy of sleep started as ./
   const { spawn } = require('node:child_process');
   const d = tmp();
   const exe = path.join(d, '2.1.340');
-  fs.copyFileSync('/bin/sleep', exe);
+  fs.copyFileSync(sleepBinary(), exe);
   fs.chmodSync(exe, 0o755);
   for (const [file, opts] of [['./2.1.340', { cwd: d }], ['2.1.340', { env: { ...process.env, PATH: `${d}:${process.env.PATH}` } }]]) {
     const child = spawn(file, ['60'], { stdio: 'ignore', ...opts });
@@ -756,7 +760,7 @@ test('runningProcs with the real ps sees a running copy of sleep by its path', {
   const d = path.join(tmp(), 'with space');
   fs.mkdirSync(d);
   const exe = path.join(d, '2.1.340');
-  fs.copyFileSync('/bin/sleep', exe);
+  fs.copyFileSync(sleepBinary(), exe);
   fs.chmodSync(exe, 0o755);
   const child = spawn(exe, ['60'], { stdio: 'ignore' });
   try {
@@ -809,7 +813,7 @@ test('prune-unpack-cache: a payload a running process carries is kept although i
 test('prune-unpack-cache: a running baude deleted by hand keeps its payload (real /proc scan)', { skip: LINUX ? false : 'needs /proc (Linux)' }, async () => {
   const { spawn } = require('node:child_process');
   const s = await unpackScene(['2.1.353']);
-  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync('/bin/sleep', blink);
+  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync(sleepBinary(), blink);
   const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.350');
   const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
   const out = path.join(s.bd, '2.1.350');
@@ -832,7 +836,7 @@ test('prune-unpack-cache: a running baude deleted by hand keeps its payload (rea
 test('prune-unpack-cache: a running baude moved out of the baude dir keeps its payload (real /proc scan)', { skip: LINUX ? false : 'needs /proc (Linux)' }, async () => {
   const { spawn } = require('node:child_process');
   const s = await unpackScene(['2.1.353']);
-  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync('/bin/sleep', blink);
+  const blink = path.join(tmp(), 'sleep'); fs.copyFileSync(sleepBinary(), blink);
   const claude = path.join(tmp(), 'claude'); fs.writeFileSync(claude, 'CLAUDE 2.1.350');
   const loader = path.join(tmp(), 'ld'); fs.writeFileSync(loader, 'LOADER');
   const out = path.join(s.bd, '2.1.350');

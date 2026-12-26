@@ -45,7 +45,7 @@ test('trailer-golden', async (t) => {
   assert.strictEqual(bytes.subarray(-96).toString('hex'), GOLDEN);
   assert.strictEqual(r.sha256, GOLDEN_SHA);
   assert.strictEqual(r.out, out);
-  assert.strictEqual(fs.statSync(out).mode & 0o777, 0o755);
+  if (process.platform !== 'win32') assert.strictEqual(fs.statSync(out).mode & 0o777, 0o755);
 });
 
 test('trailer-roundtrip', async (t) => {
