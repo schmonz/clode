@@ -28,7 +28,7 @@ function callSite() {
 }
 
 // A guest: a checkout with the meter and a stub ./build.sh, a build dir with an object file, and stub tools first on PATH.
-function guest({ build, tools = {}, every = 1, dumps = '600', sh = '/bin/sh' }) {
+function guest({ build, tools = {}, every = 1, dumps = '600', sh = '/bin/sh', limit = '', before = '' }) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'compile-meter-')));
   const exe = (f, body) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); };
   exe(path.join(dir, 'build.sh'), build);
@@ -40,18 +40,34 @@ function guest({ build, tools = {}, every = 1, dumps = '600', sh = '/bin/sh' }) 
   fs.writeFileSync(path.join(objects, 'old.c.o'), '');
   fs.utimesSync(path.join(objects, 'old.c.o'), 1e9, 1e9);
   fs.writeFileSync(path.join(objects, 'new.c.o'), '');
-  fs.writeFileSync(path.join(dir, 'guest.sh'), `set -e\n${callSite()}\necho REACHED_THE_BLOBULATE\n`);
-  return { dir, cmd: [sh, [path.join(dir, 'guest.sh')], {
-    cwd: dir, encoding: 'utf8', timeout: 40000,
-    env: { PATH: `${path.join(dir, 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: dir, TMPDIR: path.join(dir, 'tmp'), CLODE_METER_SECONDS: String(every), CLODE_METER_DUMPS: dumps },
+  // On stdin, as cross-platform-actions and vmactions hand a guest its script. The path is only an argument, for left().
+  const script = `set -e\n${before}\n${callSite()}\necho REACHED_THE_BLOBULATE\n`;
+  return { dir, script, cmd: [sh, ['-e', '-s', path.join(dir, 'guest.sh')], {
+    cwd: dir, timeout: 40000,
+    env: { PATH: `${path.join(dir, 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: dir, TMPDIR: path.join(dir, 'tmp'), CLODE_METER_SECONDS: String(every), CLODE_METER_DUMPS: dumps, CLODE_METER_TOOL_SECONDS: limit },
   }] };
 }
-function run(opts) {
-  const g = guest(opts);
+// Runs a guest to the end of its output (`close`: like ssh, it waits for every holder of stdout). With `until`, writes
+// $HOME/seen, which that guest's compile waits for, once the log matches.
+async function run(g, until = null) {
   const t0 = Date.now();
-  const r = spawnSync(...g.cmd);
-  return { ...r, ms: Date.now() - t0, dir: g.dir };
+  const child = spawn(...g.cmd);
+  child.stdin.on('error', () => {});   // a guest that stops early leaves the rest of its script unread
+  child.stdin.end(g.script);
+  let out = '';
+  for (const s of [child.stdout, child.stderr]) {
+    s.setEncoding('utf8');
+    s.on('data', (d) => { out += d; if (until && until.test(out)) fs.writeFileSync(path.join(g.dir, 'seen'), ''); });
+  }
+  const code = await new Promise((resolve) => { child.on('close', resolve); });
+  const t1 = Date.now();
+  return { code, out, t1, ms: t1 - t0, dir: g.dir };
 }
+// for a stub ./build.sh: wait for a file, 25 s at most, then fail with 9
+const waitFor = (name) => `n=0; while [ ! -f "$HOME/${name}" ]; do n=$((n + 1)); [ $n -lt 25 ] || exit 9; sleep 1; done`;
+const HANG = 'trap "" TERM; : >"$HOME/hanging"; sleep 30';
+// the meter is killed outright 5 s after the compile ends (guest_compile_ended); the rest is a loaded runner's margin
+const HELD_MS = 10000;
 // processes still running for this guest: the meter is a subshell of the script, so its command line names it
 const left = (dir) => spawnSync('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'args='], { encoding: 'utf8' }).stdout
   .split('\n').filter((l) => l.includes(path.join(dir, 'guest.sh')));
@@ -64,50 +80,91 @@ const SHELLS = ['/bin/sh', '/bin/dash', '/bin/ksh', '/bin/bash', '/bin/mksh', '/
 // uname says SunOS, so the illumos branch runs, with stubs for its tools
 const ILLUMOS = {
   uname: 'if [ "$1" = -s ]; then echo SunOS; else echo SunOS guest 5.11; fi',
+  // the box's own processes, less those whose parent is 1: on a Mac that is the whole desktop
+  ps: '/bin/ps "$@" | awk \'NR == 1 || $2 != 1\'',
   pkg: 'echo "pkg://omnios/developer/gcc14@14.3.0-151058.1 i--"',
   ptree: 'echo "TREE of $1"', prstat: 'echo PRSTAT', pstack: 'echo "STACK of $1"', pflags: 'echo "FLAGS of $1"', pfiles: 'echo "FILES of $1"',
 };
 
-for (const sh of UNIX_ONLY.skip ? [] : SHELLS) {
-  test(`${sh}: the compile's exit status is the script's, and the script goes on only after a pass`, () => {
+// One shell at a time, its cases side by side: most of each is waiting.
+for (const sh of UNIX_ONLY.skip ? [] : SHELLS) test(`${sh}: the compile meter`, { concurrency: true }, async (t) => {
+  const cases = [];
+  const it = (name, fn) => cases.push(t.test(`${sh}: ${name}`, fn));
+  it('the exit status of the compile is that of the script, and the script goes on only after a pass', async () => {
     for (const code of [0, 7, 137]) {
-      const r = run({ sh, build: `echo COMPILED; exit ${code}` });
-      assert.strictEqual(r.status, code, r.stdout + r.stderr);
-      assert.match(r.stdout, new RegExp(`guest: engine\\.compile ended \\(exit ${code}\\) after \\d+ s`));
-      assert.strictEqual(r.stdout.includes('REACHED_THE_BLOBULATE'), code === 0);
+      const r = await run(guest({ sh, build: `echo COMPILED; exit ${code}` }));
+      assert.strictEqual(r.code, code, r.out);
+      assert.match(r.out, new RegExp(`guest: engine\\.compile ended \\(exit ${code}\\) after \\d+ s`));
+      assert.strictEqual(r.out.includes('REACHED_THE_BLOBULATE'), code === 0);
     }
   });
 
-  test(`${sh}: the meter ends with the compile, pass or fail, and holds nothing open`, async () => {
+  it('the meter ends with the compile, pass or fail, and holds nothing open', async () => {
     for (const code of [0, 7]) {
       // a 60 s sleep is in progress when the compile ends
-      const r = run({ sh, every: 60, build: `sleep 1; exit ${code}` });
-      assert.strictEqual(r.status, code, r.stdout + r.stderr);
+      const r = await run(guest({ sh, every: 60, build: `sleep 1; exit ${code}` }));
+      assert.strictEqual(r.code, code, r.out);
       assert.ok(r.ms < 15000, `the meter held the step open for ${r.ms} ms`);
       assert.deepStrictEqual(await noneLeft(r.dir), [], 'the meter outlived the compile');
     }
   });
 
-  test(`${sh}: a diagnostic tool that hangs when the compile ends does not hold the job`, async () => {
-    const hang = 'trap "" TERM; : >"$HOME/hanging"; sleep 20';
-    const r = run({ sh, dumps: '1', tools: { ...ILLUMOS, pstack: hang },
-      build: 'n=0; while [ ! -f "$HOME/hanging" ]; do n=$((n + 1)); [ $n -lt 25 ] || exit 9; sleep 1; done; exit 5' });
-    assert.strictEqual(r.status, 5, r.stdout + r.stderr);
-    assert.ok(r.ms < 15000, `a hung pstack held the step open for ${r.ms} ms`);
-    assert.deepStrictEqual(await noneLeft(r.dir), [], 'the meter outlived the compile');
+  // uptime and find are the once-a-minute line's own: they hung the meter itself, unlimited, until review round 1.
+  for (const tool of ['pstack', 'uptime', 'find']) {
+    it(`a ${tool} that hangs when the compile ends does not hold the job`, async () => {
+      for (const code of [0, 5]) {
+        const r = await run(guest({ sh, dumps: '1', tools: { ...ILLUMOS, [tool]: HANG },
+          build: `${waitFor('hanging')}; : >"$HOME/compiled"; exit ${code}` }));
+        assert.strictEqual(r.code, code, r.out);
+        const held = r.t1 - fs.statSync(path.join(r.dir, 'compiled')).mtimeMs;
+        assert.ok(held < HELD_MS, `a hung ${tool} held the step open for ${Math.round(held)} ms after the compile`);
+        assert.deepStrictEqual(await noneLeft(r.dir), [], 'the meter outlived the compile');
+      }
+    });
+  }
+
+  // The compile ends once a dump is complete, so a tool that stops the dump makes the stub fail with 9. `unkillable`: the
+  // tool survives even kill -9, as one waiting in the kernel on a wedged filesystem does.
+  const unkillable = 'kill() { if [ "$1" = -9 ] && [ "$2" = "$(cat "$gcm_dir/tool" 2>/dev/null)" ]; then return 0; fi; command kill "$@"; }';
+  for (const [tool, before, how] of [['uptime', '', ''], ['find', '', ''], ['find', unkillable, ' and cannot be killed']]) {
+    it(`the dump is printed though ${tool} hangs${how}`, async () => {
+      const g = guest({ sh, before, dumps: '1', limit: '1', tools: { ...ILLUMOS, [tool]: HANG }, build: `${waitFor('seen')}; exit 5` });
+      const r = await run(g, /^guest: end of the dump at/m);
+      assert.strictEqual(r.code, 5, r.out);
+      assert.match(r.out, /engine\.compile still running after/);
+      assert.match(r.out, new RegExp(`${tool} did not finish`));
+      // (what cannot be killed is left behind, with the shell waiting for it; the step ended all the same: `close`)
+      if (!before) assert.deepStrictEqual(await noneLeft(g.dir), [], 'the meter outlived the compile');
+    });
+  }
+
+  // cmake changed on omnios just before its compile began to stall
+  it(`a cmake --version that hangs says so, and the compile still starts`, async () => {
+    const r = await run(guest({ sh, limit: '1', tools: { ...ILLUMOS, cmake: HANG, node: 'echo v22.24.0' }, build: 'echo COMPILED' }));
+    assert.strictEqual(r.code, 0, r.out);
+    assert.match(r.out, /cmake \(\S+\/bin\/cmake\): --version did not finish in 1 s/);
+    assert.match(r.out, /node \(\S+\/bin\/node\): v22\.24\.0/);
+    assert.match(r.out, /COMPILED[\s\S]*REACHED_THE_BLOBULATE/);
+    assert.ok(r.ms < 20000, `a hung cmake held the step for ${r.ms} ms`);
+  });
+
+  // A child whose parent is gone, with its arguments cut before they name the build (illumos ps, 80 characters)
+  it(`an orphan of the script's user is examined though its arguments do not name the build`, async () => {
+    // answers the columns it is asked for, in the order asked
+    const row = (pid, ppid, uid) => `for o in $cols; do case $o in pid) printf '%s ' ${pid} ;; ppid) printf '%s ' ${ppid} ;; uid) printf '%s ' ${uid} ;; *) printf '%s ' x ;; esac; done; echo`;
+    const ps = `cols=; while [ $# -gt 0 ]; do [ "$1" != -o ] || { cols="$cols $2"; shift; }; shift; done; echo HEADER\n`
+      + `${row(4242, 1, process.getuid())}\n${row(4243, 1, 99999)}\n${row(4244, 4242, process.getuid())}`;
+    const g = guest({ sh, dumps: '1', tools: { ...ILLUMOS, ps }, build: waitFor('seen') });
+    const r = await run(g, /^guest: end of the dump at/m);
+    assert.strictEqual(r.code, 0, r.out);
+    assert.deepStrictEqual([...r.out.matchAll(/STACK of (\d+)/g)].map((m) => m[1]), ['4242', '4244'], r.out);
   });
 
   // The compile ends only once the test has READ the dump, so a dump kept until the end never arrives and the stub fails.
-  test(`${sh}: the progress line and both dumps are in the log while the compile is still running`, async () => {
+  it(`the progress line and both dumps are in the log while the compile is still running`, async () => {
     const g = guest({ sh, dumps: '1 2', tools: ILLUMOS,
-      build: 'echo $$ >"$HOME/compile-pid"; n=0; while [ ! -f "$HOME/seen" ]; do n=$((n + 1)); [ $n -lt 25 ] || exit 9; sleep 1; done' });
-    const child = spawn(...g.cmd);
-    let out = '';
-    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => {
-      out += d;
-      if ((out.match(/guest: end of the dump at/g) || []).length === 2) fs.writeFileSync(path.join(g.dir, 'seen'), '');
-    });
-    const code = await new Promise((r) => { child.on('close', r); });
+      build: 'echo $$ >"$HOME/compile-pid"; ' + waitFor('seen') });
+    const { code, out } = await run(g, /^guest: end of the dump at[\s\S]*^guest: end of the dump at/m);
     assert.strictEqual(code, 0, out);
     assert.match(out, /pkg:\/\/omnios\/developer\/gcc14@14\.3\.0-151058\.1/);
     assert.ok(out.indexOf('developer/gcc14') < out.indexOf('still running'), 'the package versions come first');
@@ -120,13 +177,14 @@ for (const sh of UNIX_ONLY.skip ? [] : SHELLS) {
     assert.match(out, new RegExp(`^ *${pid} .*\\./build\\.sh --only engine\\.compile`, 'm'));
     assert.match(out, new RegExp(`STACK of ${pid}\\n`));
   });
-}
+  await Promise.all(cases);
+});
 
-test('a guest with none of the tools still compiles, and the dump names what is missing', UNIX_ONLY, () => {
-  const r = run({ dumps: '1', tools: { uname: ILLUMOS.uname }, build: 'sleep 4' });
-  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /\[process tree\] this guest has no ptree/);
-  assert.match(r.stdout, /REACHED_THE_BLOBULATE/);
+test('a guest with none of the tools still compiles, and the dump names what is missing', UNIX_ONLY, async () => {
+  const r = await run(guest({ dumps: '1', tools: { uname: ILLUMOS.uname, ps: ILLUMOS.ps }, build: 'sleep 4' }));
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /\[process tree\] this guest has no ptree/);
+  assert.match(r.out, /REACHED_THE_BLOBULATE/);
 });
 
 // The meter counts object files where build-tjs.cjs puts them: both spell the same three-step default.

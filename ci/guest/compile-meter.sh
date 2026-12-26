@@ -14,28 +14,57 @@
 #                            nothing afterwards.
 # guest_compile_ended RC     stops the meter and says how the compile ended. The meter's EXIT trap calls it on a failure.
 #
-# It only observes. A tool this guest lacks is named and passed over; a tool that hangs is killed after a time limit; and
-# nothing the meter starts keeps the step's stdout, because ssh waits for every process that holds it.
+# It only observes. A tool this guest lacks is named and passed over. A tool that hangs is killed at a time limit, and given
+# up on a second later if even that does not end it (one waiting in the kernel, on a wedged filesystem). Nothing the meter
+# starts holds the step's stdout, because ssh waits for every process that does; the meter's own shell does, and it is
+# killed outright if it has not ended 5 s after the compile.
 # POSIX sh, for a dozen guests: no `local`, no awk -v (Solaris), no mktemp.
 
 guest_compile_now() { # seconds; empty where date(1) has no %s
   case "$(date +%s 2>/dev/null)" in ''|*[!0-9]*) ;; *) date +%s ;; esac
 }
 
-# LIMIT-SECONDS LABEL COMMAND...: the command's output (its first 2000 lines), once it has ended or been killed.
-guest_compile_run() {
-  gcm_limit=$1; gcm_label=$2; shift 2
-  if ! command -v "$1" >/dev/null 2>&1; then echo "guest: [$gcm_label] this guest has no $1"; return 0; fi
-  "$@" >"$gcm_dir/out" 2>&1 </dev/null &
+# LIMIT-SECONDS COMMAND...: runs it with its output in $gcm_out and its status in $gcm_tool_rc, 137 when it did not finish.
+# What is waited for is a shell around the tool, never the tool: that shell can always be killed.
+guest_compile_bounded() {
+  gcm_limit=${CLODE_METER_TOOL_SECONDS:-$1}; shift    # the third test knob
+  # a file of its own each time: a tool that was given up on may still write to its old one
+  gcm_n=$((${gcm_n:-0} + 1)); gcm_out="$gcm_dir/out.$gcm_n"
+  (
+    exec >"$gcm_out" 2>&1 </dev/null
+    "$@" &
+    echo "$!" >"$gcm_dir/tool"
+    wait "$!" 2>/dev/null
+  ) &
   gcm_kid=$!
-  ( exec >/dev/null 2>&1; sleep "$gcm_limit"; kill -9 "$gcm_kid" ) &
+  (
+    exec >/dev/null 2>&1
+    trap 'kill "$gcm_nap"; exit 0' TERM
+    sleep "$gcm_limit" & gcm_nap=$!
+    wait "$gcm_nap"
+    read -r gcm_tool_pid <"$gcm_dir/tool"
+    : >"$gcm_out.hung"    # not told from the status: ksh93, which is Solaris's sh, has its own for a killed process
+    kill -9 "$gcm_tool_pid"
+    sleep 1
+    kill -9 "$gcm_kid"
+  ) &
   gcm_killer=$!
   gcm_tool_rc=0
   wait "$gcm_kid" 2>/dev/null || gcm_tool_rc=$?
   kill "$gcm_killer" 2>/dev/null || :
   wait "$gcm_killer" 2>/dev/null || :   # reaped here, or bash reports it as "Terminated"
+  # finished: their numbers may be another process's by the time the meter is told to stop
+  gcm_kid=''; gcm_killer=''; rm -f "$gcm_dir/tool"
+  [ ! -f "$gcm_out.hung" ] || gcm_tool_rc=137
+}
+
+# LIMIT-SECONDS LABEL COMMAND...: the command's output (its first 2000 lines), once it has ended or been given up on.
+guest_compile_run() {
+  gcm_most=$1; gcm_label=$2; shift 2
+  if ! command -v "$1" >/dev/null 2>&1; then echo "guest: [$gcm_label] this guest has no $1"; return 0; fi
+  guest_compile_bounded "$gcm_most" "$@"
   echo "guest: [$gcm_label] exit $gcm_tool_rc$([ "$gcm_tool_rc" -ne 137 ] || echo " (killed after $gcm_limit s)")"
-  sed -n '1,2000p' "$gcm_dir/out"
+  sed -n '1,2000p' "$gcm_out"
 }
 
 guest_compile_package_list() {
@@ -56,34 +85,46 @@ guest_compile_versions() {
   uname -a
   for gcm_tool in cc gcc cmake gmake make node git; do
     command -v "$gcm_tool" >/dev/null 2>&1 || continue
-    echo "$gcm_tool ($(command -v "$gcm_tool")): $("$gcm_tool" --version 2>&1 </dev/null | sed -n 1p)"
+    guest_compile_bounded 10 "$gcm_tool" --version
+    if [ "$gcm_tool_rc" -eq 137 ]; then gcm_v="--version did not finish in $gcm_limit s"; else gcm_v=$(sed -n 1p "$gcm_out"); fi
+    echo "$gcm_tool ($(command -v "$gcm_tool")): $gcm_v"
   done
   # whole, not only what the leg asked for: libc and the linker are packages too on some of these
   guest_compile_run 60 'installed packages' guest_compile_package_list
   echo "::endgroup::"
 }
 
-guest_compile_ps() { # pid and ppid first; the kernel's wait channel where ps has one
+guest_compile_ps() { # pid, ppid and uid first; the kernel's wait channel where ps has one
   case "$(uname -s)" in
-    SunOS) ps -A -o pid -o ppid -o s -o etime -o time -o wchan -o args ;;
-    *) ps -A -ww -o pid -o ppid -o state -o etime -o time -o wchan -o command 2>/dev/null || ps -ef 2>/dev/null || ps ;;
+    SunOS) ps -A -o pid -o ppid -o uid -o s -o etime -o time -o wchan -o args ;;
+    *) ps -A -ww -o pid -o ppid -o uid -o state -o etime -o time -o wchan -o command 2>/dev/null || ps -ef 2>/dev/null || ps ;;
   esac
 }
 
-# The compile's processes: every descendant of the guest script, and every process whose arguments name the build or the
-# checkout (a child left behind by its parent is no descendant any more, and can still hold a pipe open). Not the meter's.
+# The compile's processes, most certain first: every descendant of the guest script; every process whose arguments name the
+# build or the checkout; and then every process of the script's user whose parent is 1. The last two are for a child left
+# behind by its parent, which is no descendant any more and can still hold a pipe open; illumos ps cuts arguments at 80
+# characters, so they may not get as far as the build. (A guest whose script runs as root adds its daemons, at the end,
+# under the dump's limit.) Not the meter's own.
 guest_compile_pids() {
   gcm_meter=$(cat "$gcm_dir/meter" 2>/dev/null || :)
-  gcm_pids=" $$ "; gcm_more=1
-  while [ "$gcm_more" = 1 ]; do
-    gcm_more=0
-    while read -r gcm_pid gcm_ppid gcm_rest; do
-      case "$gcm_pid$gcm_ppid" in ''|*[!0-9]*) continue ;; esac
-      [ "$gcm_pid" != "$gcm_meter" ] && [ "$gcm_ppid" != "$gcm_meter" ] || continue
-      case "$gcm_pids" in *" $gcm_pid "*) continue ;; esac
-      case "$gcm_pids" in *" $gcm_ppid "*) gcm_pids="$gcm_pids$gcm_pid "; gcm_more=1; continue ;; esac
-      case "$gcm_rest" in *"$gcm_build"*|*"$PWD"*) gcm_pids="$gcm_pids$gcm_pid "; gcm_more=1 ;; esac
-    done <"$gcm_dir/ps"
+  gcm_uid=$(id -u 2>/dev/null || :)
+  gcm_pids=" $$ "
+  for gcm_orphans in no yes; do
+    gcm_more=1
+    while [ "$gcm_more" = 1 ]; do
+      gcm_more=0
+      while read -r gcm_pid gcm_ppid gcm_owner gcm_rest; do
+        case "$gcm_pid$gcm_ppid" in ''|*[!0-9]*) continue ;; esac
+        [ "$gcm_pid" != "$gcm_meter" ] && [ "$gcm_ppid" != "$gcm_meter" ] || continue
+        case "$gcm_pids" in *" $gcm_pid "*) continue ;; esac
+        case "$gcm_pids" in *" $gcm_ppid "*) gcm_pids="$gcm_pids$gcm_pid "; gcm_more=1; continue ;; esac
+        case "$gcm_rest" in *"$gcm_build"*|*"$PWD"*) gcm_pids="$gcm_pids$gcm_pid "; gcm_more=1; continue ;; esac
+        if [ "$gcm_orphans" = yes ] && [ "$gcm_ppid" = 1 ] && [ "$gcm_owner" = "$gcm_uid" ]; then
+          gcm_pids="$gcm_pids$gcm_pid "; gcm_more=1
+        fi
+      done <"$gcm_dir/ps"
+    done
   done
   echo "$gcm_pids"
 }
@@ -94,7 +135,7 @@ guest_compile_dump() {
   echo "guest: engine.compile has not finished after $1: what it is doing"
   gcm_dump_t0=$(guest_compile_now)
   guest_compile_run 20 'processes' guest_compile_ps
-  cp "$gcm_dir/out" "$gcm_dir/ps" 2>/dev/null || :
+  cp "$gcm_out" "$gcm_dir/ps" 2>/dev/null || :
   guest_compile_run 20 "newest files in $gcm_build" guest_compile_newest_files
   if [ "$(uname -s)" = SunOS ]; then
     guest_compile_run 20 'process tree' ptree "$$"
@@ -121,31 +162,53 @@ guest_compile_dump() {
   echo "guest: end of the dump at $1"
 }
 
-guest_compile_line() {
-  find "$gcm_build" -type f -name '*.o' >"$gcm_dir/objects" 2>/dev/null </dev/null || :
+guest_compile_newest_object() { # COUNT NEWEST, of the paths in $gcm_objects
   gcm_newest=''; gcm_count=0
   while read -r gcm_o; do
     gcm_count=$((gcm_count + 1))
     if [ -z "$gcm_newest" ] || [ "$gcm_o" -nt "$gcm_newest" ]; then gcm_newest=$gcm_o; fi
-  done <"$gcm_dir/objects"
-  gcm_load=$(uptime 2>/dev/null </dev/null | sed -n 's/.*load average[s]*: *//p')
-  echo "guest: engine.compile still running after $1; load ${gcm_load:-not reported}; $gcm_count object files (+$((gcm_count - gcm_last)) since the last report), newest: ${gcm_newest:-none yet in $gcm_build}"
-  gcm_last=$gcm_count
+  done <"$gcm_objects"
+  echo "$gcm_count ${gcm_newest:-none yet in $gcm_build}"
+}
+
+# Everything here that asks the system something is bounded: this line comes before the dump, and must not cost it.
+guest_compile_line() {
+  guest_compile_bounded 10 find "$gcm_build" -type f -name '*.o'
+  gcm_objects=$gcm_out
+  # find's other failures are files that a running compile removed under it
+  [ "$gcm_tool_rc" -eq 137 ] || guest_compile_bounded 10 guest_compile_newest_object
+  if [ "$gcm_tool_rc" -eq 137 ]; then
+    gcm_line="object files not counted (find did not finish in $gcm_limit s)"
+  else
+    read -r gcm_count gcm_newest <"$gcm_out"
+    gcm_line="$gcm_count object files (+$((gcm_count - gcm_last)) since the last report), newest: $gcm_newest"
+    gcm_last=$gcm_count
+  fi
+  guest_compile_bounded 10 uptime
+  if [ "$gcm_tool_rc" -eq 137 ]; then gcm_load="not reported (uptime did not finish in $gcm_limit s)"; else
+    gcm_load=$(sed -n 's/.*load average[s]*: *//p' "$gcm_out")
+  fi
+  echo "guest: engine.compile still running after $1; load ${gcm_load:-not reported}; $gcm_line"
 }
 
 guest_compile_meter() {
   set +e
   gcm_kid=''; gcm_killer=''; gcm_last=0; gcm_ticks=0
   trap - EXIT
-  trap 'kill $gcm_kid $gcm_killer 2>/dev/null; exit 0' TERM
+  # removing `meter` says that it has ended (guest_compile_ended)
+  trap 'exec 2>/dev/null
+    if [ -f "$gcm_dir/tool" ]; then read -r gcm_tool_pid <"$gcm_dir/tool"; kill -9 "$gcm_tool_pid"; fi
+    kill $gcm_kid $gcm_killer; rm -f "$gcm_dir/meter"; exit 0' TERM
   # `kill -0 $$`: with the guest script gone there is nothing to report on
   while kill -0 "$$" 2>/dev/null; do
     sleep "$gcm_every" >/dev/null 2>&1 </dev/null &
     gcm_kid=$!
     wait "$gcm_kid"
+    gcm_kid=''
     gcm_ticks=$((gcm_ticks + 1))
     gcm_now=$(guest_compile_now)
     if [ -n "$gcm_now" ] && [ -n "$gcm_t0" ]; then gcm_s=$((gcm_now - gcm_t0)); else gcm_s=$((gcm_ticks * gcm_every)); fi
+    rm -f "$gcm_dir"/out.*
     guest_compile_line "$((gcm_s / 60))m$((gcm_s % 60))s"
     # shellcheck disable=SC2086 # a list
     set -- $gcm_dumps
@@ -157,7 +220,7 @@ guest_compile_meter() {
 }
 
 guest_compile_meter_start() {
-  gcm_every=${CLODE_METER_SECONDS:-60}          # the two test knobs
+  gcm_every=${CLODE_METER_SECONDS:-60}          # two of the test knobs
   gcm_dumps=${CLODE_METER_DUMPS:-480 960}
   # scripts/build-tjs.cjs buildRoot
   gcm_build="${CLODE_TJS_BUILD:-${CLODE_TJS_LOCAL_ROOT:-${TMPDIR:-/tmp}}/clode-tjs-build}"
@@ -174,9 +237,16 @@ guest_compile_meter_start() {
 guest_compile_ended() {
   trap - EXIT
   [ -n "${gcm_meter:-}" ] || return 0
-  # not waited for: a meter that will not go must not hold the job
   kill "$gcm_meter" 2>/dev/null || :
+  # Not waited for. It ends at once, unless something it runs itself is stuck; after 5 s it is killed outright, so that is
+  # the longest it can hold the step's stdout. This watcher holds none of it.
+  (
+    exec >/dev/null 2>&1 </dev/null
+    trap - EXIT
+    for gcm_nap in 1 2 3 4 5; do [ -f "$gcm_dir/meter" ] || break; sleep 1; done
+    [ ! -f "$gcm_dir/meter" ] || kill -9 "$gcm_meter"
+    rm -rf "$gcm_dir"
+  ) &
   gcm_now=$(guest_compile_now)
   echo "guest: engine.compile ended (exit $1) after $((${gcm_now:-0} - ${gcm_t0:-0})) s"
-  rm -rf "$gcm_dir" 2>/dev/null || :
 }
