@@ -68,6 +68,10 @@ const waitFor = (name) => `n=0; while [ ! -f "$HOME/${name}" ]; do n=$((n + 1));
 const HANG = 'trap "" TERM; : >"$HOME/hanging"; sleep 30';
 // the meter is killed outright 5 s after the compile ends (guest_compile_ended); the rest is a loaded runner's margin
 const HELD_MS = 10000;
+// How long the step went on after its guest wrote $HOME/<name>. Never the whole run: before the compile the guest asks
+// every tool for its version, and on a loaded runner that alone took a step to 15.0 s with nothing held (CI 51905880864,
+// the first shell of the file; the other three took 3.5-4 s).
+const sinceWrote = (r, name) => Math.round(r.t1 - fs.statSync(path.join(r.dir, name)).mtimeMs);
 // processes still running for this guest: the meter is a subshell of the script, so its command line names it
 const left = (dir) => spawnSync('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'args='], { encoding: 'utf8' }).stdout
   .split('\n').filter((l) => l.includes(path.join(dir, 'guest.sh')));
@@ -111,9 +115,10 @@ for (const sh of UNIX_ONLY.skip ? [] : SHELLS) test(`${sh}: the compile meter`, 
   it('the meter ends with the compile, pass or fail, and holds nothing open', async () => {
     for (const code of [0, 7]) {
       // a 60 s sleep is in progress when the compile ends
-      const r = await run(guest({ sh, every: 60, build: `sleep 1; exit ${code}` }));
+      const r = await run(guest({ sh, every: 60, build: `sleep 1; : >"$HOME/compiled"; exit ${code}` }));
       assert.strictEqual(r.code, code, r.out);
-      assert.ok(r.ms < 15000, `the meter held the step open for ${r.ms} ms`);
+      const held = sinceWrote(r, 'compiled');
+      assert.ok(held < HELD_MS, `the meter held the step open for ${held} ms after the compile (the whole step: ${r.ms} ms)\n${r.out}`);
       assert.deepStrictEqual(await noneLeft(r.dir), [], 'the meter outlived the compile');
     }
   });
@@ -125,8 +130,8 @@ for (const sh of UNIX_ONLY.skip ? [] : SHELLS) test(`${sh}: the compile meter`, 
         const r = await run(guest({ sh, dumps: '1', tools: { ...ILLUMOS, [tool]: HANG },
           build: `${waitFor('hanging')}; : >"$HOME/compiled"; exit ${code}` }));
         assert.strictEqual(r.code, code, r.out);
-        const held = r.t1 - fs.statSync(path.join(r.dir, 'compiled')).mtimeMs;
-        assert.ok(held < HELD_MS, `a hung ${tool} held the step open for ${Math.round(held)} ms after the compile`);
+        const held = sinceWrote(r, 'compiled');
+        assert.ok(held < HELD_MS, `a hung ${tool} held the step open for ${held} ms after the compile`);
         assert.deepStrictEqual(await noneLeft(r.dir), [], 'the meter outlived the compile');
       }
     });
@@ -154,7 +159,8 @@ for (const sh of UNIX_ONLY.skip ? [] : SHELLS) test(`${sh}: the compile meter`, 
     assert.match(r.out, /cmake \(\S+\/bin\/cmake\): --version did not finish in 1 s/);
     assert.match(r.out, /node \(\S+\/bin\/node\): v22\.24\.0/);
     assert.match(r.out, /COMPILED[\s\S]*REACHED_THE_BLOBULATE/);
-    assert.ok(r.ms < 20000, `a hung cmake held the step for ${r.ms} ms`);
+    const held = sinceWrote(r, 'hanging');
+    assert.ok(held < 20000, `a hung cmake held the step for ${held} ms`);   // it sleeps 30 s
   });
 
   // A child whose parent is gone, with its arguments cut before they name the build (illumos ps, 80 characters)
