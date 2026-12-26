@@ -118,6 +118,15 @@ function reportCell({ row, subject, platform, verdict, reference, referenceOutpu
   fs.appendFileSync(path.join(out, `results-${process.pid}.jsonl`), `${JSON.stringify(rec)}\n`);
 }
 
+// A provider whose cells depend on what it found (shim-surface reports only gaps) says that it finished: with no such line, a
+// run that was killed reads the same as one that found nothing (scripts/fidelity-matrix-record.mjs). Never a .jsonl.
+function finishedJudging(driverFile) {
+  const out = process.env.CLODE_MATRIX_OUT;
+  if (!out) return;
+  fs.mkdirSync(out, { recursive: true });
+  fs.appendFileSync(path.join(out, `finished-${process.pid}.log`), `${driverFile}\n`);
+}
+
 function readJsonl(file) {
   return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l));
 }
@@ -141,4 +150,4 @@ function readRigResults(dir = RIG_RESULTS) {
     .map((n) => ({ platform: n.slice(0, -'.jsonl'.length), records: readJsonl(path.join(dir, n)) }));
 }
 
-module.exports = { reportCell, hostPlatform, readResults, readRigResults, readJsonl, RIG_RESULTS, identityFor, callerFile };
+module.exports = { reportCell, finishedJudging, hostPlatform, readResults, readRigResults, readJsonl, RIG_RESULTS, identityFor, callerFile };

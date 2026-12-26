@@ -40,10 +40,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { REPO } = require('../e2e.cjs');
-const { apeCmd } = require('../e2e-pty.cjs');
-const { borrowedTurn } = require('../borrowed-login.cjs');
+const { quaudeVersion } = require('../live-frame-gate.cjs');
+const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
+const { borrowedTurn, loginProblem } = require('../borrowed-login.cjs');
 const { unjudged } = require('./matrix/recorded-reference.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { buildProduct } = require('../built-binary.cjs');
@@ -60,12 +60,6 @@ const ECHO = /6 times 7|Reply with/;
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
 // that runs here), never `claude` from PATH: that is the operator's own install, at whatever version its updater chose.
 function nativeClaude() { return require('../../scripts/lib/native-oracle.cjs').resolveNativeClaude(); }
-function version(cmd, env) {
-  const w = apeCmd(cmd.concat('--version'));
-  const r = spawnSync(w[0], w.slice(1), { encoding: 'utf8', env });
-  return ((r.stdout || '') + (r.stderr || '')).split('\n')[0].trim();
-}
-function cleanEnv(extra) { const e = { ...process.env, ...extra }; delete e.NODE_PATH; return e; }
 const STRIP = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[=>P]|\x1b\][^\x1b]*/g;
 function lines(screen) { return screen.replace(STRIP, '').split(/\r?\n/).map((l) => l.replace(/\s+$/, '')); }
 // The model's answer rendered as output — on a line that is not the input echo.
@@ -74,10 +68,11 @@ function renderedAnswer(screen) { return lines(screen).some((l) => ANSWER.test(l
 // Drive one real turn under a PTY, as the developer's login lent to a HOME of its own (test/borrowed-login.cjs). The real
 // home (test/suite-home.cjs; exempt by name in test/suite-home-hermetic.test.cjs) is named only so that `security`
 // finds their Keychain: nothing in it is written, and no setting, hook or MCP server of theirs is loaded.
+const lender = () => (realHome() || { HOME: os.homedir() }).HOME;
 async function liveTurn(cmd) {
-  const real = realHome() || { HOME: os.homedir() };
-  const r = await borrowedTurn({ cmd, dir: fs.mkdtempSync(path.join(DIR, 'turn-')), realHome: real.HOME, prompt: PROMPT, echo: '6 times 7', answer: '42', env: RENDERER.env });
-  if (r.problem) LOGIN_PROBLEM = r.problem;
+  const r = await borrowedTurn({ cmd, dir: fs.mkdtempSync(path.join(DIR, 'turn-')), realHome: lender(), prompt: PROMPT, echo: '6 times 7', answer: '42', env: RENDERER.env });
+  // a turn that rendered the answer was logged in, whatever was refused on the way
+  if (r.problem && !renderedAnswer(r.text)) LOGIN_PROBLEM = r.problem;
   return r;
 }
 
@@ -88,10 +83,11 @@ async function liveTurn(cmd) {
 // logged in, and shows no shim-error markers. Its answer check (renderedAnswer) is
 // native-independent, so no comparison reference is needed. NO_REFERENCE_SKIP is
 // the strict subset of NATIVE_SKIP that means a reference COULD have been
-// established (the pinned native resolved) but wasn't (didn't run / version drift /
-// couldn't complete a live turn) — that subset gates the quaude test too, so a
+// established (the pinned native resolved) but wasn't (version drift / couldn't
+// complete a live turn), or that the login was refused on either side's turn — that subset gates the quaude test too, so a
 // missing login reads as a skip everywhere, never as a hard failure.
 let LOGIN_PROBLEM = null;
+const VERSION_MS = Number(process.env.CLODE_VERSION_TIMEOUT_MS) || 60000;   // how long a --version may take
 let SKIP = null, NATIVE_SKIP = null, NO_REFERENCE_SKIP = null, NATIVE = '', QUAUDE = '', DIR = null, NVER = null, NATIVE_FRAME = null, QUAUDE_FRAME = null;
 before(async () => {
   if (process.env.CLODE_LIVE_ONLINE !== '1') { SKIP = 'live ONLINE opt-in only (set CLODE_LIVE_ONLINE=1; uses your real credentials and spends real tokens)'; return; }
@@ -105,10 +101,9 @@ before(async () => {
   if (!provider) { SKIP = 'no pinned native claude and no CLODE_PROVIDER_BIN / CLODE_CLAUDE_BIN provider to build from'; return; }
   let nver = null;
   if (native) {
-    nver = version([native], cleanEnv({ DISABLE_AUTOUPDATER: '1' }));
-    // NO_REFERENCE_SKIP too: native exists but did not even run, so there is no
-    // confirmed-good reference to judge quaude's login state against.
-    if (!nver) { NATIVE_SKIP = 'native claude did not run here'; NO_REFERENCE_SKIP = NATIVE_SKIP; }
+    // This throws when native hangs, crashes or says no version, and quaudeVersion does below: a failure of both
+    // tests, never a skip that reads as "another version" (Task 9 fix round 2).
+    nver = nativeVersion(native, { timeoutMs: VERSION_MS });
   } else {
     // NOT a NO_REFERENCE_SKIP: no native binary exists on this platform BY
     // DESIGN (NetBSD, the BSDs, ... — quaude's whole reason to exist), so the
@@ -117,8 +112,12 @@ before(async () => {
   }
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-liveturn-'));
   const quaude = buildProduct({ dir: DIR, provider, engine: tjsPath(), timeout: 400000 });
-  if (native && nver && !NATIVE_SKIP) {
-    if (nver !== version([quaude], cleanEnv())) { NATIVE_SKIP = 'version mismatch native vs quaude'; NO_REFERENCE_SKIP = NATIVE_SKIP; }
+  const said = quaudeVersion(quaude, { timeoutMs: VERSION_MS });
+  // Both turns or neither: a token that ran out between them would read as quaude's divergence.
+  LOGIN_PROBLEM = loginProblem({ realHome: lender() });
+  if (LOGIN_PROBLEM) { NO_REFERENCE_SKIP = `no turn was started: ${LOGIN_PROBLEM}`; NATIVE_SKIP = NO_REFERENCE_SKIP; return; }
+  if (native) {
+    if (nver !== said) { NATIVE_SKIP = 'version mismatch native vs quaude'; NO_REFERENCE_SKIP = NATIVE_SKIP; }
     else {
       NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
       ({ text: NATIVE, frame: NATIVE_FRAME } = await liveTurn([native]));
@@ -132,7 +131,10 @@ before(async () => {
       if (!renderedAnswer(NATIVE)) { NATIVE_SKIP = `native could not complete a live turn (${LOGIN_PROBLEM || 'logged out/offline/model non-compliant'}):\n${lines(NATIVE).filter((l) => l.trim()).slice(-6).join('\n')}`; NO_REFERENCE_SKIP = NATIVE_SKIP; }
     }
   }
+  if (NO_REFERENCE_SKIP) return;   // nothing would be judged, and the turn spends real tokens
   ({ text: QUAUDE, frame: QUAUDE_FRAME } = await liveTurn([quaude]));
+  // A login refused on quaude's turn is no more a divergence than one refused on native's.
+  if (LOGIN_PROBLEM) NO_REFERENCE_SKIP = `the login was refused on quaude's turn: ${LOGIN_PROBLEM}`;
 });
 after(() => { if (DIR) { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* */ } } });
 
@@ -156,7 +158,7 @@ function quaudeRendered() {
 test('quaude renders the live streamed model response in the TUI (a real human turn)', (t) => {
   if (SKIP || NO_REFERENCE_SKIP) {
     // for the recorder (scripts/fidelity-matrix-record.mjs), without the screen the skip quotes: it can name an account
-    unjudged(`quaude: recipe:G2: ${SKIP || LOGIN_PROBLEM || NO_REFERENCE_SKIP.split('\n')[0]}`);
+    unjudged(`quaude: recipe:G2: ${SKIP || NO_REFERENCE_SKIP.split('\n')[0]}`);
     t.skip(SKIP || NO_REFERENCE_SKIP);
     return;
   }

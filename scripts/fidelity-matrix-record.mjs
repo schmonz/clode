@@ -30,8 +30,9 @@
 // WHEN A CELL IS WRITTEN. Only by reportCell, so only against a reference that ran on the box (node, for node:*) or
 // upstream's recorded observation of the same call of the same scenario. A test that passed with neither records nothing
 // and is listed here as unjudged. EVERY CALL THE RECORDING HOLDS IS LOOKED FOR: one that the run never judged (its lane was
-// killed, its test died first) is named, and its row gets no match, whatever the row's other calls said. The exit status
-// is 0 only when every run was green and no call was missing; the file is written either way, and says what was judged.
+// killed, its test died first) is named, and its row gets no match, whatever the row's other calls said. So is a node:* test that
+// never finished, and then no node:* row gets a match. The exit status is 0 only when every run was green and nothing was
+// missing. The file is written either way: the cells of the tests that ran are replaced, by nothing when nothing was judged.
 // A build that fails writes nothing at all. A stale file is never red in CI: its cells are
 // unmeasured and the gate names this command.
 //
@@ -137,16 +138,25 @@ export function engineProblem(commit, { at = (rev) => recipe(gitSource(rev, REPO
   return theirs === now() ? null : `the engine sources of ${commit} are not this tree's, so an engine built there is another engine`;
 }
 
-// EVERY CALL OF THE RECORDING IN THE FILES THAT RAN, against the calls judged. A call with no record was never judged, and
-// its row keeps no match: the calls that did match are not the whole row. A diverge stands. -> { records, missing }
-export function coverage(records, files, observations = R.readObservations()) {
+// WHAT THE RUN DID NOT GET TO. missing: every call of the recording in the files that ran, with no record. unfinished: every
+// node:* test that ran and never said it had finished judging (report-cell.cjs finishedJudging): killed, crashed or skipped.
+export function coverage(records, files, { observations = R.readObservations(), finished = [] } = {}) {
   const judged = new Set(records.filter((r) => r.recording).map((r) => R.callKey(r.recording)));
-  const missing = observations.filter((o) => files.includes(o.file) && !judged.has(R.callKey(o)));
+  return { missing: observations.filter((o) => files.includes(o.file) && !judged.has(R.callKey(o))),
+    unfinished: files.filter((f) => NODE_API_PROVIDERS.includes(f) && !finished.includes(f)) };
+}
+// No match stands for a row that such a run also judges, whichever test or earlier run it is from: the calls that did
+// match are not the whole row. An unfinished node:* test may have been about to report any row of that family
+// (shim-surface looks at all of it, and says only what is missing). A diverge stands.
+export function withoutUnproven(records, { missing, unfinished }) {
   const rows = new Set(missing.map((o) => o.row));
-  return { records: records.filter((r) => !(r.recording && r.verdict === 'match' && rows.has(r.row))), missing };
+  return records.filter((r) => r.verdict !== 'match' || !((r.recording && rows.has(r.row)) || (unfinished.length && r.row.startsWith('node:'))));
 }
 // A run is green when its process exited 0 by itself.
 export const notGreen = (runs) => runs.filter((r) => r.status !== 0 || r.signal);
+
+// On every record of the live turn: what a match there does not say (test/borrowed-login.cjs).
+export const LENT = 'The login was lent through a stand-in `security`, without its refresh token: a client\'s own Keychain read, refresh and write-back were not tested.';
 
 // The box's records as they are committed: the platform they claim, the commit, no host name, each verdict once.
 export function normalizeRecords(records, { platform, commit, engineCommit = null, withhold = false }) {
@@ -155,7 +165,7 @@ export function normalizeRecords(records, { platform, commit, engineCommit = nul
   for (const r of records) {
     if (r.platform !== platform) throw new Error(`a record says it is of ${r.platform}, and this run is ${platform}: ${r.row}`);
     const rec = { ...r, source: `rig:${platform}:${commit.slice(0, 12)}`, ...(engineCommit ? { engineFrom: engineCommit } : {}) };
-    if (withhold && rec.detail !== undefined) rec.detail = '(withheld: a live turn\'s screen can name an account)';
+    if (withhold) rec.detail = `${LENT}${rec.detail === undefined ? '' : ' (withheld: a live turn\'s screen can name an account)'}`;
     const k = JSON.stringify({ ...rec, date: null });
     if (seen.has(k)) continue;
     seen.add(k);
@@ -170,6 +180,17 @@ export function mergeRecords(previous, fresh, files) {
   const kept = previous.filter((r) => !(r.driverFiles || []).some((f) => files.includes(f)));
   const key = (r) => [r.row, r.subject, r.verdict, (r.driverFiles || []).join(' '), r.detail || ''].join('\0');
   return [...kept, ...fresh].map((r) => [key(r), r]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, r]) => r);
+}
+
+// What a run that judged nothing leaves in the file, in words, or null: the greens of an earlier run of the same tests.
+export function leftStanding(before, files, states = cellStates) {
+  const n = [...states(before.filter((r) => (r.driverFiles || []).some((f) => files.includes(f)))).values()].filter((s) => s === 'green').length;
+  return n ? `unchanged, and still holds ${n} green cell(s) from an earlier run of these tests, which this run did NOT check` : null;
+}
+function saveRecords(file, records) {
+  if (!records.length) { fs.rmSync(file, { force: true }); return; }
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, records.map((r) => `${JSON.stringify(r)}\n`).join(''));
 }
 
 // Each record ran the tree this machine holds, or the box built something else.
@@ -245,10 +266,10 @@ async function inBox({ inBox: dir, platform, files, realToken, esbuild, engine }
   const names = [dir, os.homedir()];
   const clean = (s) => R.withoutHostPaths(s, names).split(os.hostname()).join('<HOST>');
   const records = readResults(out).map((r) => (r.detail === undefined ? r : { ...r, detail: clean(r.detail) }));
-  const unjudged = !fs.existsSync(out) ? [] : fs.readdirSync(out).filter((n) => /^unjudged-.*\.log$/.test(n))
-    .flatMap((n) => fs.readFileSync(path.join(out, n), 'utf8').split('\n').filter(Boolean));
+  const said = (kind) => (!fs.existsSync(out) ? [] : [...new Set(fs.readdirSync(out).filter((n) => n.startsWith(`${kind}-`) && n.endsWith('.log'))
+    .flatMap((n) => fs.readFileSync(path.join(out, n), 'utf8').split('\n').filter(Boolean)))].sort());
   fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({ node: process.version, os: `${os.type()} ${os.release()}`, runs, seconds: box.seconds(),
-    records, unjudged: [...new Set(unjudged)].sort() }));
+    records, unjudged: said('unjudged'), finished: said('finished') }));
   say(`done after ${box.el()}: ${records.length} record(s)`);
 }
 
@@ -272,7 +293,8 @@ async function recordRig(a) {
   }
   const box = commander({ host: a.host, port: a.port });
   const { local, tgz, files } = packTree(REPO, 'clode-matrix-');
-  let dir = null, ok = false, short = 0;
+  const before = fs.existsSync(file) ? readJsonl(file) : [];
+  let dir = null, ok = false, short = 0, judged = false;
   try {
     say(`${files.length} tracked files at ${commit.slice(0, 12)}, to ${box.where}`);
     dir = openBox(box, 'clode-matrix');
@@ -289,26 +311,32 @@ async function recordRig(a) {
     const red = notGreen(result.runs);
     for (const r of red) say(`NOT GREEN: ${r.id} exited ${r.status}${r.signal ? ` (${r.signal})` : ''} after ${r.seconds}s (its log: lane-${r.id}.log)`);
     for (const w of result.unjudged) say(`unjudged: ${w}`);
-    const { records, missing } = coverage(normalizeRecords(result.records, { platform: a.platform, commit, engineCommit: a.engineCommit, withhold: a.realToken }), a.files);
-    for (const o of missing) say(`NEVER JUDGED, so ${o.row} gets no match: ${o.call} (${o.mode}) of ${o.file}, turn ${o.scenario}`);
-    if (!records.length) throw new Error('no cell was judged, so nothing was recorded (each test\'s reason is in the box logs)');
+    const records = normalizeRecords(result.records, { platform: a.platform, commit, engineCommit: a.engineCommit, withhold: a.realToken });
     const wrong = identityProblems(records);
     if (wrong.length) throw new Error(`the box did not run this tree:\n  ${wrong.join('\n  ')}`);
-    const before = fs.existsSync(file) ? readJsonl(file) : [];
-    const after = mergeRecords(before, records, a.files);
-    fs.mkdirSync(RIG_RESULTS, { recursive: true });
-    fs.writeFileSync(file, after.map((r) => `${JSON.stringify(r)}\n`).join(''));
-    say(`wrote ${rel}: ${after.length} record(s), ${result.os}, node ${result.node}, ${result.seconds}s; commit it`);
+    const gaps = coverage(records, a.files, { finished: result.finished });
+    for (const o of gaps.missing) say(`NEVER JUDGED, so ${o.row} gets no match: ${o.call} (${o.mode}) of ${o.file}, turn ${o.scenario}`);
+    for (const f of gaps.unfinished) say(`NEVER FINISHED, so no node:* row gets a match: ${f}`);
+    const after = withoutUnproven(mergeRecords(before, records, a.files), gaps);
+    // Written even when this run judged nothing: what the file held for these tests was replaced by no answer, not confirmed.
+    saveRecords(file, after);
+    judged = true;
+    say(`${after.length ? `wrote ${rel}: ${after.length} record(s); commit it` : before.length ? `removed ${rel}: no record is left for it; commit that` : `no record, so no ${rel}`}`
+      + ` (${result.os}, node ${result.node}, ${result.seconds}s)`);
     for (const l of deltaLines(cellStates(before), cellStates(after))) say(l);
-    short = red.length + missing.length;
+    if (!records.length) say('NO CELL WAS JUDGED (each test\'s reason is above, or in the box logs)');
+    short = red.length + gaps.missing.length + gaps.unfinished.length + (records.length ? 0 : 1);
     ok = !short;
   } finally {
+    // it failed before it could judge anything: the file is as it was, and says nothing about this run
+    const left = judged ? null : leftStanding(before, a.files);
+    if (left) say(`${rel}: ${left}`);
     if (dir && a.keep) say(`kept ${dir} on ${box.where} (--keep)`);
     else if (dir) removeBox(box, dir);
     if (ok && !a.keep) fs.rmSync(local, { recursive: true, force: true });
     else say(`kept ${local} (${a.keep ? '--keep' : 'the run was not clean: the box logs are there'})`);
   }
-  if (short) throw new Error('recorded what was judged, but not every run was green, or a call was never judged (both named above)');
+  if (short) throw new Error('recorded what was judged, but not every run was green, or something was never judged (named above)');
 }
 
 // Upstream's own half of every tool call, on this Mac. Each native test judges its answer by the check the box's quaude

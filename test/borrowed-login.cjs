@@ -11,6 +11,10 @@
 //   - any other read is "not found", and every write is swallowed: it would land in the developer's Keychain.
 // An access token that has expired is not lent: the turn is then not logged in, and `problem()` says what to do.
 //
+// SO A TURN HERE DOES NOT TEST a client's own read of the real Keychain, a refresh, or the write-back after one
+// (scripts/fidelity-matrix-record.mjs says so on the record it keeps). A LOGIN REFUSED IS NOBODY'S DIVERGENCE: denied, expired,
+// or answered 401, the turn's `problem` says which, and its caller judges nothing.
+//
 // Nothing here prints or stores the credential: it goes from the real `security` to the client that asked, over a pipe.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -20,12 +24,17 @@ const ITEM = 'Claude Code-credentials';
 const NOT_FOUND = 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n';
 
 // What is lent of a stored login: { text } without its refresh token, or { why }.
-function lendable(stored, now = Date.now()) {
+// `needMs`: how long it must still be good for. Five minutes is where Claude Code itself would refresh.
+const TURN_MS = 5 * 60 * 1000;
+function lendable(stored, now = Date.now(), needMs = TURN_MS) {
   let c;
   try { c = JSON.parse(stored); } catch { return { why: 'the stored login is not JSON' }; }
   const o = c && c.claudeAiOauth;
   if (!o || !o.accessToken) return { why: 'the stored login holds no claude.ai access token' };
-  if (o.expiresAt && o.expiresAt <= now + 5 * 60 * 1000) return { why: 'the stored access token has expired: run `claude` once, say anything, and try again' };
+  if (o.expiresAt && o.expiresAt <= now + needMs) {
+    const left = Math.floor((o.expiresAt - now) / 60000);
+    return { why: `the stored access token ${left < 0 ? 'has expired' : `has ${left} minute(s) left, and this needs ${needMs / 60000}`}: run \`claude\` once, say anything, and try again` };
+  }
   return { text: JSON.stringify({ claudeAiOauth: { ...o, refreshToken: null } }) };
 }
 
@@ -45,6 +54,18 @@ function answer(argv, real, note) {
   if (argv[0] === '-i' || argv[0] === 'add-generic-password' || argv[0] === 'delete-generic-password') return { status: 0, out: '' };
   return { status: 1, err: '' };
 }
+
+// Why no two turns can start on the stored login, or null: asked before the first, so that a token does not run out between
+// them. Reads the item as Claude Code does, by its account name; the answer goes nowhere.
+const PAIR_MS = 15 * 60 * 1000;
+function loginProblem({ realHome, security = '/usr/bin/security', user = process.env.USER || require('node:os').userInfo().username, needMs = PAIR_MS }) {
+  const r = require('node:child_process').spawnSync(security, ['find-generic-password', '-a', user, '-w', '-s', ITEM],
+    { encoding: 'utf8', env: { ...process.env, HOME: realHome }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, killSignal: 'SIGKILL' });
+  if (r.error || r.status !== 0) return `the Keychain gave no login (security ${r.error ? r.error.code : `exited ${r.status}`})`;
+  return lendable(r.stdout.trim(), Date.now(), needMs).why || null;
+}
+// What the screen of a turn whose token the API refused says. Never the screen itself: it can name an account.
+const REFUSED = /API Error: 401|Please run \/login|OAuth (?:access )?token (?:has )?(?:expired|been revoked|revoked)/i;
 
 // -> { home, env(base), problem() }. `dir` is the caller's to remove; `cwd` is where the turn runs.
 function borrowLogin({ dir, realHome, cwd = process.cwd(), security = '/usr/bin/security' }) {
@@ -75,7 +96,9 @@ async function borrowedTurn({ cmd, dir, realHome, security, prompt, echo, answer
     script: [{ label: 'type', send: Buffer.from(prompt, 'utf8').toString('hex'), until: echo }, { label: 'turn', send: '0d', until: answer }],
   });
   const last = s.frames[s.frames.length - 1];
-  return { text: last ? frameText(last.frame) : '', frame: last ? last.frame : null, frames: s.frames, problem: login.problem() };
+  const text = last ? frameText(last.frame) : '';
+  return { text, frame: last ? last.frame : null, frames: s.frames,
+    problem: login.problem() || (REFUSED.test(text) ? 'the API refused the login (401)' : null) };
 }
 
 if (require.main === module) {
@@ -87,4 +110,4 @@ if (require.main === module) {
   process.exitCode = r.status;
 }
 
-module.exports = { borrowLogin, borrowedTurn, lendable, ITEM };
+module.exports = { borrowLogin, borrowedTurn, lendable, loginProblem, REFUSED, ITEM };

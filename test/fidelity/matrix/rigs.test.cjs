@@ -126,13 +126,57 @@ test('a rig judges every call the recording holds, whichever controls its proces
 test('a call the run never judged leaves its row no match, and is named; a diverge stands', () => {
   const second = observation({ call: 'toolu_rig_other' });
   const judged = (verdict, o = observation()) => record({ row: 'tool:Read:print', verdict, driverFiles: [HERE], recording: R.recordingOf(o) });
-  const all = REC.coverage([judged('match'), judged('match', second)], [HERE], [observation(), second]);
-  assert.deepEqual([all.records.length, all.missing], [2, []]);
-  const killed = REC.coverage([judged('match'), record()], [HERE], [observation(), second]);
-  assert.deepEqual(killed.missing.map((o) => o.call), ['toolu_rig_other']);
-  assert.deepEqual(killed.records.map((r) => r.row), [ROW], 'the row whose other call was lost reads nothing; another row is untouched');
-  assert.deepEqual(REC.coverage([judged('diverge')], [HERE], [observation(), second]).records.map((r) => r.verdict), ['diverge']);
-  assert.deepEqual(REC.coverage([], [DRIVER], [observation()]).missing, [], 'only the files that ran owe calls');
+  const both = { observations: [observation(), second] };
+  const run = (records, files = [HERE], o = both) => { const gaps = REC.coverage(records, files, o); return { missing: gaps.missing.map((x) => x.call), rows: REC.withoutUnproven(records, gaps).map((r) => `${r.row} ${r.verdict}`) }; };
+  assert.deepEqual(run([judged('match'), judged('match', second)]), { missing: [], rows: ['tool:Read:print match', 'tool:Read:print match'] });
+  assert.deepEqual(run([judged('match'), record()]), { missing: ['toolu_rig_other'], rows: [`${ROW} match`] }, 'the row whose other call was lost reads nothing; another row is untouched');
+  assert.deepEqual(run([judged('diverge')]).rows, ['tool:Read:print diverge']);
+  assert.deepEqual(run([], [DRIVER]).missing, [], 'only the files that ran owe calls');
+});
+
+// Review N3: shim-surface reports only what is missing, so when it was killed nothing contradicted the other test's match.
+test('a node:* test that never finished leaves no node:* row a match, from this run or an earlier one', () => {
+  const [differential, surface] = require('./rows/node-api.cjs').NODE_API_PROVIDERS;
+  const node = (o) => record({ row: 'node:fs.stat', reference: 'node', recording: undefined, driverFiles: [differential], ...o });
+  const gaps = (files, finished) => REC.coverage([], files, { observations: [], finished });
+  const records = [node(), node({ row: 'node:fs.glob', verdict: 'diverge' }), record()];
+  const kept = (g) => REC.withoutUnproven(records, g).map((r) => `${r.row} ${r.verdict}`);
+  assert.deepEqual(gaps([differential, surface], [differential]).unfinished, [surface]);
+  assert.deepEqual(kept(gaps([differential, surface], [differential])), ['node:fs.glob diverge', `${ROW} match`]);
+  assert.deepEqual(kept(gaps([surface], [])), ['node:fs.glob diverge', `${ROW} match`], 'the match is of an earlier run');
+  assert.equal(kept(gaps([differential, surface], [differential, surface])).length, 3);
+  assert.equal(kept(gaps([DRIVER], [])).length, 3, 'a run of no node:* test owes that family nothing');
+});
+
+test('a node:* provider says it finished once it has judged, with cells or none, and not when it judged nothing', () => {
+  const { reportNodeApiCells } = require('./node-api-cells.cjs');
+  const said = [];
+  const report = (carveVersion) => reportNodeApiCells({}, { driver: path.join(REPO, 'test', 'shim-surface.test.cjs'), carveVersion, pin: () => '1.0.0', rows: [], report() {}, finished: (f) => said.push(f) });
+  report('2.0.0');
+  assert.deepEqual(said, [], 'a carve of another version: nothing was judged');
+  report('1.0.0');
+  assert.deepEqual(said, ['test/shim-surface.test.cjs']);
+});
+
+// Review N4: the recorder stopped before writing when it had no record, and the file went on saying green.
+test('a run that judged nothing takes the earlier greens of its tests with it, and says so; one that never got to judge says what it left', () => {
+  const old = [record(), record({ row: 'tool:Read:print', driverFiles: [HERE] })];
+  const after = REC.withoutUnproven(REC.mergeRecords(old, [], [DRIVER]), { missing: [], unfinished: [] });
+  assert.deepEqual(after.map((r) => r.row), ['tool:Read:print']);
+  const st = (rs) => new Map(rs.map((r) => [r.row, 'green']));
+  assert.ok(REC.deltaLines(st(old), st(after)).includes(`  ${ROW}: green -> unmeasured`));
+  assert.match(REC.leftStanding(old, [DRIVER], st), /still holds 1 green cell\(s\) from an earlier run.*NOT check/);
+  assert.equal(REC.leftStanding(old, ['test/other.test.cjs'], st), null);
+  assert.equal(REC.leftStanding(old, [DRIVER], () => new Map([[ROW, 'stale']])), null, 'a stale one claims nothing');
+});
+
+// Review N1.
+test('a live turn\'s record says the login was lent, whether or not it had a detail, and never what the screen said', () => {
+  const live = (o) => REC.normalizeRecords([record(o)], { platform: 'netbsd-arm64', commit: 'a'.repeat(40), withhold: true })[0].detail;
+  for (const d of [live({}), live({ detail: 'someone@example.com' })]) {
+    assert.match(d, /lent through a stand-in `security`.*Keychain read, refresh and write-back were not tested/);
+    assert.doesNotMatch(d, /example/);
+  }
 });
 
 test('a run that failed, or a lane that was killed, is not green', () => {

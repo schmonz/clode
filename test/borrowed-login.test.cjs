@@ -10,8 +10,10 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { borrowLogin, borrowedTurn, lendable, ITEM } = require('./borrowed-login.cjs');
+const { borrowLogin, borrowedTurn, lendable, loginProblem, ITEM } = require('./borrowed-login.cjs');
 const { startMockAnthropic, cannedSSE } = require('./mock-anthropic-helper.cjs');
+const { tjsPath } = require('./node-shim-helper.cjs');
+const { resolveNativeClaude } = require('../scripts/lib/native-oracle.cjs');
 const { runScanned, runReference } = require('./debug-log-gate.cjs');
 
 const SKIP = process.platform === 'win32' ? 'the Keychain is macOS\'s, and the stand-ins are shell scripts' : false;
@@ -39,6 +41,18 @@ test('what is lent has no refresh token, and an expired login is not lent', () =
   assert.match(lendable(JSON.stringify(login({ expiresAt: Date.now() - 1 }))).why, /expired: run `claude` once/);
   assert.match(lendable('{}').why, /no claude\.ai access token/);
   assert.match(lendable('not json').why, /not JSON/);
+});
+
+test('no turn starts on a login that is denied, absent, or too short for two turns', { skip: SKIP }, (t) => {
+  const minutes = (n) => lender(t, login({ expiresAt: Date.now() + n * 60000 }));
+  const ask = (l) => loginProblem({ realHome: l.realHome, security: l.security, user: 'me' });
+  assert.equal(ask(minutes(20)), null);
+  assert.match(ask(minutes(10)), /has 9 minute\(s\) left, and this needs 15: run `claude` once/);
+  assert.equal(lendable(JSON.stringify(login({ expiresAt: Date.now() + 10 * 60000 }))).why, undefined, 'enough for the one turn already under way');
+  assert.match(ask(minutes(-1)), /has expired/);
+  const denied = lender(t);
+  fs.writeFileSync(denied.security, '#!/bin/sh\necho secret >&2\nexit 128\n');
+  assert.equal(ask(denied), 'the Keychain gave no login (security exited 128)');
 });
 
 test('the turn\'s `security` reads one item, under the lender\'s home, and no write reaches the real one', { skip: SKIP }, (t) => {
@@ -70,6 +84,21 @@ test('a login that cannot be lent says why, and never what it was', { skip: SKIP
 
 // THE COMMAND'S OWN TURN (review I2: it stopped at the workspace trust question and measured nothing): the function
 // fidelity/interactive-live-turn.test.cjs calls, on the clients it calls it with, from a directory just made.
+test('a turn the API answers 401 says the login was refused', async (t) => {
+  const native = !live() && resolveNativeClaude();
+  if (!native) { t.skip(live() || 'no pinned native runs here (CLODE_PROVIDER_BIN)'); return; }
+  const q = require('./built-binary.cjs').builtQuaude();
+  if (q.skip) t.diagnostic(`quaude not driven: ${q.skip}`);
+  for (const bin of [native, ...(q.skip ? [] : [q.path])]) {
+    const l = lender(t);
+    const mock = await refusing();
+    try {
+      const r = await borrowedTurn({ cmd: [bin], dir: path.join(l.dir, 'turn'), realHome: l.realHome, security: l.security, prompt: 'Reply with 6 times 7', echo: '6 times 7', answer: '42', maxSettleMs: 20000, env: { ANTHROPIC_BASE_URL: mock.url } });
+      assert.equal(r.problem, 'the API refused the login (401)', `${bin}\n${r.text}`);
+    } finally { await mock.close(); }
+  }
+});
+
 async function completes(t, bin, extraArgs) {
   const l = lender(t);
   const before = l.tree();
@@ -93,9 +122,15 @@ async function completes(t, bin, extraArgs) {
 }
 const logFile = (t, name) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'borrowed-login-log-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return path.join(d, name); };
 let nativeLog;   // the quaude turn's debug log is judged beside native's
+// An API that refuses every login, as api.anthropic.com words it.
+async function refusing() {
+  const s = require('node:http').createServer((q, r) => { q.resume(); r.writeHead(401, { 'content-type': 'application/json' }); r.end(JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'Invalid authentication credentials' } })); });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  return { url: `http://127.0.0.1:${s.address().port}`, close: () => new Promise((ok) => { s.close(ok); s.closeAllConnections(); }) };
+}
 const live = () => (process.platform !== 'darwin' ? 'the login is in the macOS Keychain' : require('./live-render-helper.cjs').liveRenderSkipReason());
 test('native completes a turn on a lent login, from a directory never trusted', async (t) => {
-  const native = !live() && require('../scripts/lib/native-oracle.cjs').resolveNativeClaude();
+  const native = !live() && resolveNativeClaude();
   if (!native) { t.skip(live() || 'no pinned native runs here (CLODE_PROVIDER_BIN)'); return; }
   nativeLog = (await runReference(logFile(t, 'native.log'), (args) => completes(t, native, args))).debugLog;
 });
@@ -104,4 +139,80 @@ test('a built quaude completes a turn on a lent login, from a directory never tr
   const q = require('./built-binary.cjs').builtQuaude();
   if (q.skip) { t.skip(q.skip); return; }
   await runScanned(logFile(t, 'quaude.log'), (args) => completes(t, q.path, args), { label: 'quaude, a lent login', reference: nativeLog });
+});
+
+// THE MATRIX TEST ITSELF (fidelity/interactive-live-turn.test.cjs), run as the recorder runs it, with the lender, the API and
+// the built quaude replaced from outside by a --require. `quaude` is a script here: what is under test is which cell is
+// written, and whether anything is.
+function driver(t, { stored, security, quaude, answers = ['42', '42'] }) {
+  const l = lender(t, stored);
+  if (security) fs.writeFileSync(l.security, security(l));
+  const q = path.join(l.dir, 'quaude'), out = path.join(l.dir, 'matrix'), pre = path.join(l.dir, 'pre.cjs');
+  fs.writeFileSync(q, quaude, { mode: 0o755 });
+  const at = (f) => JSON.stringify(path.join(__dirname, f));
+  fs.writeFileSync(pre, `
+    if (process.argv[1] && process.argv[1].endsWith('interactive-live-turn.test.cjs')) {
+      const b = require(${at('borrowed-login.cjs')}), built = require(${at('built-binary.cjs')});
+      const { startMockAnthropic, cannedSSE } = require(${at('mock-anthropic-helper.cjs')});
+      const fake = { realHome: ${JSON.stringify(l.realHome)}, security: ${JSON.stringify(l.security)} };
+      const answers = ${JSON.stringify(answers)};
+      const { borrowedTurn, loginProblem } = b;
+      let turn = 0;
+      b.loginProblem = loginProblem && ((o) => loginProblem({ ...o, ...fake }));
+      b.borrowedTurn = async (o) => {
+        const say = answers[turn++], mock = say === 401 ? null : await startMockAnthropic({ respond: () => cannedSSE(say) });
+        const no = require('node:http').createServer((q, r) => { q.resume(); r.writeHead(401, { 'content-type': 'application/json' }); r.end('{"type":"error","error":{"type":"authentication_error","message":"Invalid authentication credentials"}}'); });
+        if (!mock) await new Promise((ok) => no.listen(0, '127.0.0.1', ok));
+        try { return await borrowedTurn({ ...o, ...fake, maxSettleMs: 15000, env: { ...o.env, ANTHROPIC_BASE_URL: mock ? mock.url : 'http://127.0.0.1:' + no.address().port } }); }
+        finally { require('node:fs').appendFileSync(${JSON.stringify(path.join(l.dir, 'turns'))}, 'x'); if (mock) await mock.close(); else { no.close(); no.closeAllConnections(); } }
+      };
+      built.buildProduct = () => ${JSON.stringify(q)};
+    }`);
+  const env = { ...process.env, CLODE_LIVE_ONLINE: '1', CLODE_LIVE_RENDER: '1', CLODE_MATRIX_OUT: out, CLODE_VERSION_TIMEOUT_MS: '3000' };
+  delete env.NODE_TEST_CONTEXT; delete env.CLAUDE_CODE_CHILD_SESSION;
+  const r = spawnSync(process.execPath, ['--require', pre, '--test', '--test-reporter=tap', path.join(__dirname, 'fidelity', 'interactive-live-turn.test.cjs')], { env, encoding: 'utf8', timeout: 240000 });
+  const read = (kind) => (fs.existsSync(out) ? fs.readdirSync(out).filter((n) => n.startsWith(kind)).map((n) => fs.readFileSync(path.join(out, n), 'utf8')).join('') : '');
+  return { status: r.status, tap: r.stdout + r.stderr, cells: read('results-').split('\n').filter(Boolean).map((x) => JSON.parse(x)), unjudged: read('unjudged-').trim(),
+    turns: fs.existsSync(path.join(l.dir, 'turns')) ? fs.readFileSync(path.join(l.dir, 'turns'), 'utf8').length : 0 };
+}
+const asNative = (native) => `#!/bin/sh\nexec '${native}' "$@"\n`;
+const needs = (t) => {
+  const engine = !live() && tjsPath();
+  const native = engine && resolveNativeClaude();
+  if (!native) t.skip(live() || 'needs an engine and the pinned native (CLODE_TJS, CLODE_PROVIDER_BIN)');
+  return native;
+};
+test('the live turn: both sides answer, and the cell is written', async (t) => {
+  const native = needs(t); if (!native) return;
+  const r = driver(t, { quaude: asNative(native) });
+  assert.deepEqual([r.status, r.cells.map((c) => `${c.row} ${c.verdict}`), r.unjudged, r.turns], [0, ['recipe:G2 match'], '', 2], r.tap);
+});
+test('the live turn: a login refused on quaude\'s turn alone, by the API or the Keychain, is no cell, and says so', async (t) => {
+  const native = needs(t); if (!native) return;
+  const api = driver(t, { quaude: asNative(native), answers: ['42', 401] });
+  assert.deepEqual([api.cells, api.unjudged], [[], 'quaude: recipe:G2: the login was refused on quaude\'s turn: the API refused the login (401)'], api.tap);
+  // the reader answers the prompts of the first turn, and denies the next one
+  const denied = driver(t, { quaude: asNative(native), security: (l) => `#!/bin/sh\n[ -e ${l.dir}/turns ] && exit 128\ncat ${l.dir}/stored\n` });
+  assert.deepEqual([denied.cells, denied.unjudged], [[], 'quaude: recipe:G2: the login was refused on quaude\'s turn: the Keychain gave no login (security exited 128)'], denied.tap);
+});
+test('the live turn: a token without time for both turns starts neither', async (t) => {
+  const native = needs(t); if (!native) return;
+  const r = driver(t, { quaude: asNative(native), stored: login({ expiresAt: Date.now() + 10 * 60000 }) });
+  assert.equal(r.turns, 0, r.tap);
+  assert.deepEqual(r.cells, []);
+  assert.match(r.unjudged, /no turn was started: the stored access token has \d minute\(s\) left/);
+});
+test('the live turn: a real divergence of quaude\'s is still one', async (t) => {
+  const native = needs(t); if (!native) return;
+  const r = driver(t, { quaude: asNative(native), answers: ['42', 'forty-one'] });
+  assert.deepEqual([r.status, r.cells.map((c) => c.verdict)], [1, ['diverge']], r.tap);
+});
+test('the live turn: a quaude that says nothing to --version, or hangs, fails; it is not "another version"', async (t) => {
+  const native = needs(t); if (!native) return;
+  for (const [body, why] of [['exit 0', /printed nothing for --version/], ['exec sleep 60', /did not answer --version within 3000 ms/]]) {
+    const r = driver(t, { quaude: `#!/bin/sh\n${body}\n` });
+    assert.deepEqual([r.status, r.turns, r.cells], [1, 0, []], r.tap);
+    assert.match(r.tap, why);
+    assert.doesNotMatch(r.tap, /version mismatch/);
+  }
 });

@@ -27,6 +27,7 @@ const { pinnedVersion } = require('../../provider-resolve.cjs');
 const { rowOfApi, NODE_API_PROVIDERS } = require('./rows/node-api.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
+const { finishedJudging } = require('./report-cell.cjs');
 const goldenNodeRows = () => require('./rows-golden.json').rows.filter((r) => r.startsWith('node:'));
 
 function byModule(rows) {
@@ -40,7 +41,8 @@ function byModule(rows) {
   return [...m].map(([mod, members]) => `${mod} {${members.join(', ')}}`).join(', ');
 }
 
-function reportNodeApiCells(cells, { silent = {}, shapeOnly = [], driver, nameUnjudged = true, carveVersion = null, pin = pinnedVersion, rows = goldenNodeRows(), report = reportVerdict, version = process.version }) {
+function reportNodeApiCells(cells, { silent = {}, shapeOnly = [], driver, nameUnjudged = true, carveVersion = null, pin = pinnedVersion, rows = goldenNodeRows(), report = reportVerdict,
+  finished = report === reportVerdict ? finishedJudging : () => {}, version = process.version }) {
   const driverFile = path.relative(REPO, driver).split(path.sep).join('/');
   if (!NODE_API_PROVIDERS.includes(driverFile)) {
     throw new Error(`node-api-cells: ${driverFile} reports node:* cells but is not in NODE_API_PROVIDERS (test/fidelity/matrix/rows/node-api.cjs)`);
@@ -60,6 +62,7 @@ function reportNodeApiCells(cells, { silent = {}, shapeOnly = [], driver, nameUn
     reported.push(row);
     if (c.verdict === 'diverge') diverging++;
   }
+  finished(driverFile);   // even with no cell: that this file found no gap is an answer, and that it never got here is not
   const done = new Set(reported);
   const shape = shapeOnly.map(rowOfApi).filter((r) => r && family.has(r) && !done.has(r));
   const unjudged = rows.filter((r) => !done.has(r) && !shape.includes(r));
