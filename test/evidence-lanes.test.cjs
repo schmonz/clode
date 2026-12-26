@@ -60,15 +60,16 @@ const lanesGuard = defineGuard({
   name: 'evidence-lanes: the netbsd-arm64 VM run selects every test of its files exactly once',
   read() {
     const runs = laneRuns();
-    return { runs, tests: listing(), runner: fs.readFileSync(path.join(REPO, 'scripts', 'netbsd-arm64-evidence.mjs'), 'utf8') };
+    return { runs, tests: listing(), runner: ['netbsd-arm64-evidence.mjs', 'lib/rig-run.mjs'].map((f) => fs.readFileSync(path.join(REPO, 'scripts', f), 'utf8')).join('\n') };
   },
   scan({ runs, tests, runner }) {
     const findings = [];
     // the lanes proven here are the lanes the guest runs: each lane's runs in order, every lane at once, each run's
     // patterns from runArgs (a second list in the guest would make this proof about nothing)
-    if (!/LANES\.map\(async \(lane, i\) => \{ for \(const r of lane\) await runOne\(i \+ 1, r\); \}\)/.test(runner || '')
+    if (!/runLanes\(box, LANES, /.test(runner || '')
+      || !/lanes\.map\(async \(lane, i\) => \{ for \(const r of lane\) await runOne\(i \+ 1, r\); \}\)/.test(runner || '')
       || !/\.\.\.runArgs\(r\)\]/.test(runner || '')) {
-      findings.push('scripts/netbsd-arm64-evidence.mjs no longer runs LANES through runOne/runArgs: the guest runs some other list');
+      findings.push('scripts/netbsd-arm64-evidence.mjs (or scripts/lib/rig-run.mjs) no longer runs LANES through runLanes/runOne/runArgs: the guest runs some other list');
     }
     if (runs.length < 8) findings.push(`found only ${runs.length} runs: the reader is blind`);
     const files = [...new Set(runs.flatMap((r) => r.files))].sort();

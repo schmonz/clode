@@ -1,6 +1,6 @@
 'use strict';
-// THE EVIDENCE TARBALL CARRIES NO SECRET (memory rule: no secrets in off-box tarballs). scripts/netbsd-arm64-evidence.mjs
-// ships the tree to the NetBSD/arm64 VM as a tarball of `git ls-files` only, and refuses one that holds a secret's
+// THE EVIDENCE TARBALL CARRIES NO SECRET (memory rule: no secrets in off-box tarballs). scripts/lib/rig-run.mjs
+// ships the tree to a box CI cannot drive (the NetBSD VM, a Mavericks machine) as a tarball of `git ls-files` only, and refuses one that holds a secret's
 // name or anything git does not track (tarballFindings). This holds that rule to the real tree's tracked files, and
 // shows it red on a planted gitignored token and an untracked extra.
 const { test } = require('node:test');
@@ -9,7 +9,7 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { tarballFindings, SECRET } = require('../../scripts/netbsd-arm64-evidence.mjs');
+const { tarballFindings, SECRET } = require('../../scripts/lib/rig-run.mjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 
@@ -51,3 +51,17 @@ test('evidence tarball: an untracked extra, a missing file and every secret name
     assert.ok(!SECRET.test(s), s);
   }
 });
+
+// THE RULE IS IN ONE PLACE, so every recorder that ships the tree to such a box ships it through that place: packTree, which
+// refuses on a finding above. A tar, scp or rsync of its own would be a tarball nobody checked.
+const RECORDERS = { 'scripts/netbsd-arm64-evidence.mjs': require('../../scripts/netbsd-arm64-evidence.mjs'),
+  'scripts/fidelity-matrix-record.mjs': require('../../scripts/fidelity-matrix-record.mjs') };
+guardTests(defineGuard({
+  name: 'rig-tree-ships-through-packTree',
+  floor: 2,
+  read: () => Object.keys(RECORDERS).map((rel) => ({ rel, src: fs.readFileSync(path.join(REPO, rel), 'utf8') })),
+  scan: (files) => ({ examined: files.length, findings: files.flatMap(({ rel, src }) => [
+    ...(/\bpackTree\(REPO,/.test(src) ? [] : [`${rel} does not pack the tree with packTree`]),
+    ...(/['"`](?:tar|scp|rsync|sftp)['"` ]/.test(src) ? [`${rel} moves files with a command of its own`] : [])]) }),
+  control: () => [{ rel: 'a', src: "spawnSync('tar', ['-czf', out, REPO])" }, { rel: 'b', src: 'packTree(REPO, x)' }],
+}));

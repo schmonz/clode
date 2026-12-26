@@ -98,4 +98,4 @@ function aggregate({ rows, platforms, subjects, results, identityNow, named, not
   return { cells, counts, percent: den === 0 ? 0 : (num / den) * 100 };
 }
 
-module.exports = { STATES, SUBJECTS, FIRST_RING, secondRing, cellKey, judge, aggregate };
+module.exports = { STATES, SUBJECTS, FIRST_RING, secondRing, cellKey, isStale, judge, aggregate };

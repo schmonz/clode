@@ -1,0 +1,317 @@
+#!/usr/bin/env node
+// fidelity-matrix-record.mjs — record the fidelity-matrix cells of a machine CI cannot drive, into the repository.
+//
+//   node scripts/fidelity-matrix-record.mjs --platform netbsd-arm64 [test files...]
+//   node scripts/fidelity-matrix-record.mjs --platform darwin-x64-10.9 --host <ssh host> [test files...]
+//   node scripts/fidelity-matrix-record.mjs --platform darwin-arm64 --real-token
+//   node scripts/fidelity-matrix-record.mjs --reference [--provider <native binary>]
+//
+//   --platform <id>   the box: one of RIGS below. It is driven over ssh when --host names it (netbsd-arm64 defaults to
+//                     the local VM, localhost:2230), here when this machine is that platform.
+//   test files        which provider tests (default: every one that has a reference on that box). Their cells replace
+//                     what the file held for them; other files' cells stay.
+//   --real-token      the live turn, on the reader's own Mac: their login (the Keychain) and a few real tokens. Nothing
+//                     else here uses either.
+//   --reference       re-record upstream's own answers on macOS arm64, which boxes with no reference are judged against
+//                     (test/fidelity/matrix/recorded-reference.cjs). Mock APIs, a temp HOME, no Keychain, no token.
+//   --port N, --node PATH, --queue 'CMD', --keep
+//                     the ssh port; the box's node; a command to put before the box's own work (a shared box's job queue); keep
+//                     the box's directory.
+//
+// WHAT IT DOES. Ships `git ls-files` to a throwaway directory on the box (scripts/lib/rig-run.mjs), builds the engine and a
+// quaude THERE from that tree, runs the tests with CLODE_MATRIX_OUT set, and brings the cells back into
+// test/fidelity/matrix/results/<platform>.jsonl, which the gate reads beside CI's. Then it prints what changed. Commit
+// the file. naude is built on none of these boxes: it cannot run on the first two, and the live turn does not judge it.
+//
+// WHEN A CELL IS WRITTEN. Only by reportCell, so only against a reference that ran on the box (node, for node:*) or
+// upstream's recorded observation of the same call of the same scenario. A test that passed with neither records nothing
+// and is listed here as unjudged. A build that fails writes nothing at all. A stale file is never red in CI: its cells are
+// unmeasured and the gate names this command.
+//
+// ON THE RECORDS. `source` is the platform and the commit, never a host name, and a detail's text loses the box's
+// directories, home and host name; the live turn's details are withheld whole, since a screen can name an account.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import url, { pathToFileURL } from 'node:url';
+import { MIN, TIMEOUT_SCALE, FILES, LANES, layOutBox, fetchedProvider, buildEngineAndFetch, buildQuaude, installHarness, runLanes, gitIn, dirtyBut,
+  packTree, commander, openBox, unpackInBox, fetchLogs, removeBox } from './lib/rig-run.mjs';
+
+const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const require = createRequire(import.meta.url);
+const R = require('../test/fidelity/matrix/recorded-reference.cjs');
+const { hostPlatform, readResults, readJsonl, RIG_RESULTS } = require('../test/fidelity/matrix/report-cell.cjs');
+const { identityOfRecord, compileNamed, NAMED } = require('../test/fidelity/matrix/gate.cjs');
+const { cellKey, isStale } = require('../test/fidelity/matrix/model.cjs');
+const { NODE_API_PROVIDERS } = require('../test/fidelity/matrix/rows/node-api.cjs');
+const { evidenceInputs } = require('./lib/evidence-inputs.cjs');
+
+const LIVE = ['test/fidelity/interactive-live-turn.test.cjs'];
+const SELF = 'scripts/fidelity-matrix-record.mjs';
+const SYSTEM_BIN = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
+// The boxes. `files`: the provider tests that have a reference there: the tool drivers against upstream's recording, and
+// node-shim's against the box's own node.
+export const RIGS = {
+  'netbsd-arm64': { host: 'localhost', port: '2230', node: '/opt/pkg/bin/node', bin: ['/opt/pkg/bin', ...SYSTEM_BIN], files: [...FILES, ...NODE_API_PROVIDERS] },
+  'darwin-x64-10.9': { host: null, port: null, node: '/usr/local/mavergreen/node24/bin/node',
+    bin: ['/usr/local/mavergreen/cmake/bin', '/usr/local/bin', '/opt/pkg/bin', ...SYSTEM_BIN], files: [...FILES, ...NODE_API_PROVIDERS] },
+  // CI drives this one; only what needs a person's login is recorded by hand
+  'darwin-arm64': { host: null, port: null, node: process.execPath, bin: ['/opt/homebrew/bin', '/opt/pkg/bin', '/usr/local/bin', ...SYSTEM_BIN], files: LIVE, realToken: true },
+};
+
+const say = (msg) => process.stdout.write(`fidelity-matrix-record: ${msg}\n`);
+const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
+
+export function parseArgs(argv, { here = hostPlatform } = {}) {
+  const a = { platform: null, files: [], realToken: false, reference: false, keep: false, provider: null, inBox: null };
+  const valued = { '--platform': 'platform', '--host': 'host', '--port': 'port', '--node': 'node', '--queue': 'queue', '--provider': 'provider', '--in-box': 'inBox' };
+  for (let i = 0; i < argv.length; i++) {
+    const x = argv[i];
+    if (valued[x]) {
+      const v = argv[++i];
+      if (v === undefined || v.startsWith('--')) throw new Error(`${x} needs a value`);
+      a[valued[x]] = v;
+    } else if (x === '--real-token') a.realToken = true;
+    else if (x === '--reference') a.reference = true;
+    else if (x === '--keep') a.keep = true;
+    else if (x.startsWith('--')) throw new Error(`unknown argument ${x}`);
+    else a.files.push(x.split(path.sep).join('/').replace(/^\.\//, ''));
+  }
+  if (a.reference) {
+    if (a.platform || a.realToken || a.files.length) throw new Error('--reference records upstream alone: it takes no --platform, --real-token or test files');
+    if (here() !== R.PLATFORM) throw new Error(`--reference runs on ${R.PLATFORM}, and this is ${here()}`);
+    return a;
+  }
+  if (a.provider) throw new Error('--provider is for --reference: a box fetches the pinned provider itself');
+  const rig = RIGS[a.platform];
+  if (!rig) throw new Error(`--platform ${a.platform || '(missing)'} is not a box this records; it is one of ${Object.keys(RIGS).join(', ')} (CI drives the others)`);
+  if (!!rig.realToken !== a.realToken) {
+    throw new Error(a.realToken ? `--real-token runs on the reader's own Mac (darwin-arm64), not ${a.platform}`
+      : `CI records ${a.platform}; only its live turn is recorded by hand, with --real-token (the reader's own login, and a few tokens)`);
+  }
+  for (const f of a.files) if (!rig.files.includes(f)) throw new Error(`${f} has no reference on ${a.platform}, so it can record no cell there; these do: ${rig.files.join(', ')}`);
+  a.files = a.files.length ? [...new Set(a.files)] : [...rig.files];
+  a.host = a.host || (here() === a.platform ? null : rig.host);
+  a.port = a.port || (a.host === rig.host ? rig.port : null);
+  a.node = a.node || rig.node;
+  if (a.realToken && a.host) throw new Error('--real-token runs here, never over ssh');
+  if (!a.host && here() !== a.platform) throw new Error(`this machine is ${here()}, not ${a.platform}: name the box with --host`);
+  return a;
+}
+
+// Why the committed recording cannot judge these tool files on this tree. [] = it can.
+export function recordingProblems(files, { observations = R.readObservations(), staleness = R.staleness } = {}) {
+  return files.filter((f) => FILES.includes(f)).flatMap((f) => {
+    const mine = observations.filter((o) => o.file === f);
+    if (!mine.length) return [`${f}: upstream's answers were never recorded`];
+    const why = mine.map((o) => staleness(o)).find(Boolean);
+    return why ? [`${f}: ${why}`] : [];
+  });
+}
+
+// The box's records as they are committed: the platform they claim, the commit, no host name, each verdict once.
+export function normalizeRecords(records, { platform, commit, withhold = false }) {
+  const seen = new Set();
+  const out = [];
+  for (const r of records) {
+    if (r.platform !== platform) throw new Error(`a record says it is of ${r.platform}, and this run is ${platform}: ${r.row}`);
+    const rec = { ...r, source: `rig:${platform}:${commit.slice(0, 12)}` };
+    if (withhold && rec.detail !== undefined) rec.detail = '(withheld: a live turn\'s screen can name an account)';
+    const k = JSON.stringify({ ...rec, date: null });
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(rec);
+  }
+  return out;
+}
+
+// The files that ran own their cells: what the file held for them goes, even where this run judged nothing (a cell this
+// tree could not measure must not stand on an old answer). The rest stay. Sorted, so a diff shows only what changed.
+export function mergeRecords(previous, fresh, files) {
+  const kept = previous.filter((r) => !(r.driverFiles || []).some((f) => files.includes(f)));
+  const key = (r) => [r.row, r.subject, r.verdict, (r.driverFiles || []).join(' '), r.detail || ''].join('\0');
+  return [...kept, ...fresh].map((r) => [key(r), r]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, r]) => r);
+}
+
+// Each record ran the tree this machine holds, or the box built something else.
+export function identityProblems(records, inputsOf = (files) => evidenceInputs(REPO, files)) {
+  const memo = new Map();
+  const bad = new Set();
+  for (const r of records) {
+    const k = r.driverFiles.join(' ');
+    if (!memo.has(k)) memo.set(k, inputsOf(r.driverFiles));
+    for (const [name, now] of Object.entries(memo.get(k))) if (r.identity[name] !== now) bad.add(`${k}: its ${name} is not this tree's`);
+  }
+  return [...bad];
+}
+
+// cell -> green | red | named | stale
+export function cellStates(records, { identityNow = identityOfRecord(), named = compileNamed(JSON.parse(fs.readFileSync(NAMED, 'utf8'))).named } = {}) {
+  const by = new Map();
+  for (const r of records) { const k = cellKey(r); by.set(k, [...(by.get(k) || []), r]); }
+  return new Map([...by].map(([k, rs]) => {
+    const fresh = rs.filter((r) => !isStale(r, identityNow));
+    const red = fresh.filter((r) => r.verdict === 'diverge');
+    const entry = named.get(k) || named.get(rs[0].row);
+    return [k, !fresh.length ? 'stale' : !red.length ? 'green' : entry && red.every((r) => entry.matches.test(String(r.detail || ''))) ? 'named' : 'red'];
+  }));
+}
+const tally = (states) => ['green', 'red', 'named', 'stale'].map((s) => `${[...states.values()].filter((x) => x === s).length} ${s}`).join(', ');
+export function deltaLines(before, after) {
+  const lines = [`before: ${tally(before)}`, `after:  ${tally(after)}`];
+  for (const k of [...new Set([...before.keys(), ...after.keys()])].sort()) {
+    const [was, is] = [before.get(k) || 'unmeasured', after.get(k) || 'unmeasured'];
+    if (was !== is && !(was === 'unmeasured' && is === 'green')) lines.push(`  ${k}: ${was} -> ${is}`);
+  }
+  const fresh = [...after].filter(([k, s]) => s === 'green' && !before.has(k)).length;
+  if (fresh) lines.push(`  newly green: ${fresh}`);
+  return lines;
+}
+
+// ==========================================================================
+// IN THE BOX
+// ==========================================================================
+async function inBox({ inBox: dir, platform, files, realToken }) {
+  if (hostPlatform() !== platform) throw new Error(`this box is ${hostPlatform()}, not ${platform}`);
+  const box = layOutBox(dir, { bin: [path.dirname(process.execPath), ...RIGS[platform].bin].join(':'), say });
+  const built = buildEngineAndFetch(box);
+  const out = path.join(dir, 'matrix');
+  const env = { ...box.base, CLODE_TJS: built.tjs, CLODE_TIMEOUT_SCALE: String(TIMEOUT_SCALE), CLODE_MATRIX_OUT: out,
+    CLODE_TEST_PROVIDER_STORE: path.join(dir, 'no-providers') };
+  const runs = [];
+  const tools = files.filter((f) => FILES.includes(f));
+  const apis = files.filter((f) => NODE_API_PROVIDERS.includes(f));
+  const asRuns = (fs_) => [fs_.map((f) => ({ id: path.basename(f, '.test.cjs'), file: f }))];
+  if (tools.length) {
+    const quaude = buildQuaude(box, built);
+    installHarness(box);
+    const lanes = LANES.map((l) => l.filter((r) => tools.includes(r.file))).filter((l) => l.length);
+    runs.push(...await runLanes(box, lanes, { env: { ...env, CLODE_QUAUDE: quaude, CLODE_MATRIX_REFERENCE: R.REFERENCE } }));
+  }
+  if (apis.length) {
+    // the shim's dependency closure, which the live differential loads
+    for (const d of ['deps/claude', 'deps/clode']) box.step(`npm-${path.basename(d)}`, 'npm', ['ci', '--prefix', d, '--no-audit', '--no-fund'], { timeout: 30 * MIN });
+    runs.push(...await runLanes(box, asRuns(apis), { env: { ...env, CLODE_PROVIDER_BIN: built.prov } }));
+  }
+  if (realToken) {
+    installHarness(box);
+    // THE READER'S OWN HOME AND KEYCHAIN, for this one file (test/suite-home.cjs hands it the home). An empty stub
+    // directory says the suite's `security` stub is already in place, so the real one answers.
+    const stub = path.join(dir, 'no-security-stub');
+    fs.mkdirSync(stub);
+    const real = { HOME: os.homedir(), USER: os.userInfo().username, LOGNAME: os.userInfo().username, CLODE_TEST_SECURITY_STUB_DIR: stub,
+      CLODE_PROVIDER_BIN: built.prov, CLODE_LIVE_ONLINE: '1', CLODE_LIVE_RENDER: '1', ...(process.env.CLAUDE_CONFIG_DIR ? { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR } : {}) };
+    const mine = Object.fromEntries(Object.entries({ ...env, ...real }).filter(([k]) => !k.startsWith('XDG_')));
+    runs.push(...await runLanes(box, asRuns(files), { env: mine }));
+  }
+  const names = [dir, os.homedir()];
+  const clean = (s) => R.withoutHostPaths(s, names).split(os.hostname()).join('<HOST>');
+  const records = readResults(out).map((r) => (r.detail === undefined ? r : { ...r, detail: clean(r.detail) }));
+  const unjudged = !fs.existsSync(out) ? [] : fs.readdirSync(out).filter((n) => /^unjudged-.*\.log$/.test(n))
+    .flatMap((n) => fs.readFileSync(path.join(out, n), 'utf8').split('\n').filter(Boolean));
+  fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({ node: process.version, os: `${os.type()} ${os.release()}`, runs, seconds: box.seconds(),
+    records, unjudged: [...new Set(unjudged)].sort() }));
+  say(`done after ${box.el()}: ${records.length} record(s)`);
+}
+
+// ==========================================================================
+// ON THE MACHINE THAT DRIVES IT
+// ==========================================================================
+const git = gitIn(REPO);
+
+async function recordRig(a) {
+  const rel = `${path.relative(REPO, RIG_RESULTS).split(path.sep).join('/')}/${a.platform}.jsonl`;
+  const file = path.join(RIG_RESULTS, `${a.platform}.jsonl`);
+  const dirty = dirtyBut(git, rel);
+  if (dirty) throw new Error(`the tree has uncommitted tracked changes, and the records name the commit they ran; commit first:\n${dirty}`);
+  const problems = recordingProblems(a.files);
+  if (problems.length) throw new Error(`upstream's recorded answers cannot judge this tree, so the run would record nothing:\n  ${problems.join('\n  ')}\nre-record them on a macOS arm64 machine and commit them: node ${SELF} --reference`);
+  const commit = git(['rev-parse', 'HEAD']).trim();
+  const box = commander({ host: a.host, port: a.port });
+  const { local, tgz, files } = packTree(REPO, 'clode-matrix-');
+  let dir = null, ok = false;
+  try {
+    say(`${files.length} tracked files at ${commit.slice(0, 12)}, to ${box.where}`);
+    dir = openBox(box, 'clode-matrix');
+    say(`box directory ${dir}`);
+    unpackInBox(box, dir, tgz);
+    const cmd = [quote(a.node), SELF, '--in-box', dir, '--platform', a.platform, ...(a.realToken ? ['--real-token'] : []), ...a.files].join(' ');
+    const g = box.run(`cd ${dir}/repo && ${a.queue ? `${a.queue} ` : ''}${cmd}`, { timeout: 300 * MIN, inherit: true });
+    const logs = fetchLogs(box, dir, local);
+    if (logs) say(`box logs: ${logs}`);
+    if (g.status !== 0) throw new Error(`the box run exited ${g.status}; nothing was recorded`);
+    const result = JSON.parse(box.must(`cat ${dir}/result.json`, { timeout: 5 * MIN }));
+    for (const r of result.runs.filter((x) => x.status !== 0)) say(`NOT GREEN: ${r.id} exited ${r.status}${r.signal ? ` (${r.signal})` : ''} after ${r.seconds}s (its log: lane-${r.id}.log)`);
+    for (const w of result.unjudged) say(`unjudged: ${w}`);
+    const records = normalizeRecords(result.records, { platform: a.platform, commit, withhold: a.realToken });
+    if (!records.length) throw new Error('no cell was judged, so nothing was recorded (each test\'s reason is in the box logs)');
+    const wrong = identityProblems(records);
+    if (wrong.length) throw new Error(`the box did not run this tree:\n  ${wrong.join('\n  ')}`);
+    const before = fs.existsSync(file) ? readJsonl(file) : [];
+    const after = mergeRecords(before, records, a.files);
+    fs.mkdirSync(RIG_RESULTS, { recursive: true });
+    fs.writeFileSync(file, after.map((r) => `${JSON.stringify(r)}\n`).join(''));
+    say(`wrote ${rel}: ${after.length} record(s), ${result.os}, node ${result.node}, ${result.seconds}s; commit it`);
+    for (const l of deltaLines(cellStates(before), cellStates(after))) say(l);
+    ok = result.runs.every((r) => r.status === 0);
+  } finally {
+    if (dir && a.keep) say(`kept ${dir} on ${box.where} (--keep)`);
+    else if (dir) removeBox(box, dir);
+    if (ok && !a.keep) fs.rmSync(local, { recursive: true, force: true });
+    else say(`kept ${local} (${a.keep ? '--keep' : 'not every run was green: the box logs are there'})`);
+  }
+}
+
+// Upstream's own half of every tool call, on this Mac. Each native test judges its answer by the check the box's quaude
+// is judged by, so one failing means there is no reference to record.
+export function recordingOf(observations) {
+  const by = new Map();
+  for (const o of observations) {
+    if (!o.same || o.timedOut || o.turnFindings.length) throw new Error(`upstream's own turn did not pass its check: ${o.file} ${o.call} (${o.mode}): ${o.finding || o.turnFindings.join('; ') || 'timed out, or another answer'}`);
+    const k = [o.file, o.row, o.call, o.mode, o.scenario].join('\0');
+    if (!by.has(k)) by.set(k, o);
+  }
+  return [...by].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, o]) => o);
+}
+function recordReference(a) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-reference-'));
+  try {
+    // nothing of this shell's Claude or clode setup reaches the turns; test/suite-home.cjs gives them a HOME of their
+    // own and a `security` that is not the Keychain's
+    const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|CLODE_)/.test(k)));
+    Object.assign(env, { CLODE_CACHE: path.join(dir, 'cache'), CLODE_DEPS: path.join(dir, 'deps'), CLODE_STATE_ROOT: path.join(dir, 'state') });
+    let provider = a.provider && path.resolve(a.provider);
+    if (!provider) {
+      const pin = require('../libexec/upstream-pin.cjs').upstreamPin(REPO);
+      say(`fetching the pinned provider ${pin}`);
+      const r = spawnSync(process.execPath, ['scripts/stage0.mjs', 'fetch', 'claude', pin], { cwd: REPO, env, stdio: 'inherit', timeout: 30 * MIN });
+      if (r.status !== 0) throw new Error(`fetching the provider exited ${r.status}`);
+      provider = fetchedProvider(path.join(dir, 'state'), pin);
+    }
+    const out = path.join(dir, 'reference');
+    const r = spawnSync(process.execPath, ['--require', './test/file-watchdog-preload.cjs', '--test', '--test-concurrency=3', '--test-name-pattern=^native ', ...FILES],
+      { cwd: REPO, stdio: 'inherit', timeout: 120 * MIN, killSignal: 'SIGKILL',
+        env: { ...env, CLODE_PROVIDER_BIN: provider, CLODE_E2E_NATIVE: '1', CLODE_TIMEOUT_SCALE: String(TIMEOUT_SCALE), CLODE_MATRIX_REFERENCE_OUT: out,
+          CLODE_TEST_PROVIDER_STORE: path.join(dir, 'no-providers') } });
+    if (r.status !== 0) throw new Error(`upstream's own tests exited ${r.status}${r.signal ? ` (${r.signal})` : ''}: there is no reference to record`);
+    const observations = recordingOf(readResults(out));
+    for (const f of FILES) if (!observations.some((o) => o.file === f)) throw new Error(`${f} recorded no answer of upstream's (its native tests skipped?)`);
+    const file = R.recordingFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, observations.map((o) => `${JSON.stringify(o)}\n`).join(''));
+    say(`wrote ${path.relative(REPO, file)}: ${observations.length} observation(s) of upstream ${observations[0].upstream}, ${new Set(observations.map((o) => o.row)).size} row(s); commit it`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+async function main(argv) {
+  const a = parseArgs(argv);
+  await (a.inBox ? inBox(a) : a.reference ? recordReference(a) : recordRig(a));
+}
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main(process.argv.slice(2)).catch((e) => {
+    process.stderr.write(`fidelity-matrix-record: ${process.argv.includes('--in-box') ? e.stack || e : e.message || e}\n`);
+    process.exitCode = 1;
+  });
+}

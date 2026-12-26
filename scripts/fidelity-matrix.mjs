@@ -5,7 +5,8 @@
 //
 //   node scripts/fidelity-matrix.mjs [--results <dir>] [--json] [--verbose] [--summary <file>] [--bless] [--add-new-rows]
 //
-//   --results <dir>  reportCell records to judge (default: $CLODE_MATRIX_RESULTS; none: every cell is unmeasured)
+//   --results <dir>  reportCell records to judge (default: $CLODE_MATRIX_RESULTS), beside the rigs' committed ones
+//                    (test/fidelity/matrix/results/)
 //   --json           the report as JSON
 //   --verbose        list every stale cell (by default they are counted by family, subject and platform)
 //   --summary <file> also APPEND the report as markdown to <file> (CI's $GITHUB_STEP_SUMMARY), with how many records
@@ -64,7 +65,8 @@ if (args.summary) {
   const { readResults } = require('../test/fidelity/matrix/report-cell.cjs');
   const jobs = args.results && fs.existsSync(args.results)
     ? fs.readdirSync(args.results, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : [];
-  const sources = jobs.map((name) => ({ name, records: readResults(path.join(args.results, name)).length }));
+  const sources = [...jobs.map((name) => ({ name, records: readResults(path.join(args.results, name)).length })),
+    ...inputs.rigs.map((r) => ({ name: `${r.platform} (committed by its rig)`, records: r.records.length }))];
   // What fidelity-matrix-only-grows compared with: its note on a pass is otherwise in the gate step's log alone.
   let onlyGrows;
   try {

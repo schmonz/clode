@@ -29,7 +29,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
-import { tarballFindings } from './netbsd-arm64-evidence.mjs';
+import { tarballFindings } from './lib/rig-run.mjs';
 
 const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);

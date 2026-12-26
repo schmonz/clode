@@ -744,6 +744,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/build-graph.cjs',
     'scripts/build-runner.cjs',
     'scripts/carve-probe.mjs',
+    'scripts/fidelity-matrix-record.mjs',  // ADDED 2026-12-26: the rigs' matrix recorder ships the tree only through the checked tarball (born controlled by evidence-tarball-gates)
     'scripts/gen-rg-regex-data.cjs',
     'scripts/gen-rg-types.cjs',
     'scripts/guest-packages-check.mjs',  // ADDED 2026-11-24: the guest-package catalog check (a missing guest package fails before a VM boots; new gate, born controlled)
@@ -752,6 +753,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/lib/paint-probe.cjs',
     'scripts/lib/reset-patch.cjs',
     'scripts/lib/rg-probe.cjs',
+    'scripts/lib/rig-run.mjs',  // ADDED 2026-12-26: the tarball rule, moved here from netbsd-arm64-evidence.mjs with what the matrix recorder shares
     'scripts/lib/text-probe.cjs',
     'scripts/lib/tool-result.cjs',
     'scripts/macho-floor.cjs',  // ADDED 2026-11-20: the build-leg macOS floor gate's verdict (new gate, born controlled)

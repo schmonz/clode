@@ -32,7 +32,7 @@ const REPO = path.resolve(__dirname, '..', '..');
 // ssh; neither is on any clode build path, and the box they ship to has its own tar.
 const EXCLUDED = {
   'scripts/first-run.mjs': 'dev harness: packs the checkout to drive a first run on a remote box',
-  'scripts/netbsd-arm64-evidence.mjs': 'dev harness: ships `git ls-files` to the local NetBSD VM',
+  'scripts/lib/rig-run.mjs': 'dev harness: ships `git ls-files` to a box CI cannot drive (the NetBSD VM, a Mavericks machine)',
 };
 
 const TOOLS = 'tar|gtar|bsdtar|gzip|gunzip|zcat|pigz|unzip';

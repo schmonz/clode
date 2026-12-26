@@ -248,6 +248,68 @@ three weeks, on haiku-x64. Two checks keep it honest, and they catch different t
 
 ---
 
+## Recording matrix cells
+
+The fidelity matrix (`node scripts/fidelity-matrix.mjs`) has first-ring platforms CI cannot drive. One command records
+their cells into `test/fidelity/matrix/results/<platform>.jsonl`; commit that file. It ships the committed tree
+(`git ls-files`) to a throwaway directory on the box, builds the engine and a quaude there, runs the provider tests, and
+prints what changed. It refuses a tree with uncommitted changes. naude is not a target on NetBSD or 10.9.
+
+The cells it records:
+
+| tests | rows | judged against |
+|---|---|---|
+| `tools-local`, `agentic-grep-glob`, `webfetch` | `tool:*` | upstream's recorded answers, `test/fidelity/matrix/reference/darwin-arm64.jsonl` |
+| `node-shim-differential`, `shim-surface` | `node:*` | the box's own node |
+
+Everything else on these boxes stays unmeasured: a test that passed with no reference is not a match.
+
+A record is stale once the engine, `libexec/`, the pin or its test changes. Stale cells count as unmeasured, and the gate
+annotates them with the command to run. They never turn CI red.
+
+### NetBSD/arm64 (the local VM)
+
+Boot it with `nb boot netbsd 10 arm64`, then, on the Mac that hosts it:
+
+```
+~/Documents/shared-trees/mavergreen-shipyard/.superpowers/tools/big-job --cpus 4 --minutes 60 --name "quaude: matrix rig netbsd" -- \
+  node scripts/fidelity-matrix-record.mjs --platform netbsd-arm64
+```
+
+### Mavericks (`darwin-x64-10.9`)
+
+The box needs Mavergreen's node 24 (`/usr/local/mavergreen/node24/bin/node`; `--node` names another), cmake, and a C
+compiler. Run it from any checkout that can ssh to the box without a password. `--queue` puts the box's own job queue in
+front of the work there:
+
+```
+node scripts/fidelity-matrix-record.mjs --platform darwin-x64-10.9 --host ultimate-hat \
+  --queue '~/Documents/code/trees/mavergreen-shipyard/.superpowers/tools/big-job --cpus 4 --minutes 180 --name matrix-rig --'
+```
+
+On the box itself, leave out `--host` and `--queue` and run the whole command through its big-job.
+
+### Your own Mac, with your login (`darwin-arm64 --real-token`)
+
+CI records darwin-arm64. This adds the live turn (`recipe:G2`), which needs a logged-in Claude Code: it reads your
+Keychain and home, and spends one small turn each on native and quaude. The records keep no screen text.
+
+```
+~/Documents/shared-trees/mavergreen-shipyard/.superpowers/tools/big-job --cpus 4 --minutes 60 --name "quaude: matrix live turn" -- \
+  node scripts/fidelity-matrix-record.mjs --platform darwin-arm64 --real-token
+```
+
+### Upstream's recorded answers
+
+Re-record them on a macOS arm64 machine when the pin or one of the three tool tests changes, and commit them before
+recording a box. Mock APIs, a temporary home, no login and no tokens:
+
+```
+node scripts/fidelity-matrix-record.mjs --reference
+```
+
+---
+
 ## Result recording
 
 Results are appended to `test/fidelity/RESULTS.md`. Each record includes:

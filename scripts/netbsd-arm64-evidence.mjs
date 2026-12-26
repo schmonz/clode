@@ -21,48 +21,24 @@
 // Every remote command has a timeout; the guest work stays inside its throwaway directory (its own HOME, state root,
 // caches and stores), which is removed afterwards unless --keep; nothing is searched for on the guest, and nothing on
 // this machine outside the repository and a temp directory is written. No API is called: the drivers use mock APIs.
-import { spawn, spawnSync } from 'node:child_process';
-import crypto from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
-import os from 'node:os';
 import path from 'node:path';
 import url, { pathToFileURL } from 'node:url';
+import { MIN, TIMEOUT_SCALE, FILES, LANES, SECRET, tarballFindings, sha256File, layOutBox, buildEngineAndFetch, buildQuaude, installHarness,
+  runLanes, readTestRecords, gitIn, dirtyBut, packTree, commander, openBox, unpackInBox, fetchLogs, removeBox } from './lib/rig-run.mjs';
+
+// The lanes, the tarball's rule and how the guest is driven are scripts/lib/rig-run.mjs's, shared with the matrix's
+// recorder (scripts/fidelity-matrix-record.mjs); what this record holds, and how it is judged, is this file's.
+export { TIMEOUT_SCALE, FILES, LANES, SECRET, tarballFindings };
 
 const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 export const RUN = 'netbsd-arm64-vm';
 export const ENGINE = 'netbsd-arm64';
 export const EVIDENCE = 'test/fidelity/evidence/netbsd-arm64.json';
 export const COMMAND = 'node scripts/netbsd-arm64-evidence.mjs';
-// Every wait in the drivers is multiplied by this (CLODE_TIMEOUT_SCALE, test/tool-driver.cjs): HVF runs near native,
-// but four lanes share the guest's four vCPUs.
-export const TIMEOUT_SCALE = 3;
 
-// THE LANES: disjoint sets of tests by name, their records unioned. The unit is one `run`: a node --test process whose
-// file test/file-watchdog.cjs limits to 1800 s. Every heavy turn is its own run (agentic-grep-glob's six took 2750 s
-// serially under TCG, CI 44782406152). test/evidence-lanes.test.cjs proves every test of FILES runs exactly once.
-const TL = 'test/fidelity/tools-local.test.cjs';
-const AG = 'test/fidelity/agentic-grep-glob.test.cjs';
-const WF = 'test/fidelity/webfetch.test.cjs';
-export const FILES = [AG, TL, WF];
-// agentic-grep-glob's heavy turn for one mode: print is the unnamed one, a permission mode names itself
-const agentic = (id, mode) => ({ id, file: AG, names: [`rg in a built quaude${mode}: every`] });
-const modes = (id, ms) => ({ id, file: TL, names: [`Phase A call in (a built [qn]u?aude in )?(${ms})[: ]`] });
-export const LANES = [
-  [{ id: 'rest-tools', file: TL, skips: ['Phase A call in'] }, { id: 'rest-agentic', file: AG, skips: ['rg in a built quaude'] },
-    agentic('rest-plan', ' in permission:plan'), { id: 'webfetch', file: WF }],
-  [modes('modes1-tools', 'print|permission:acceptEdits|permission:auto'), agentic('modes1-print', '')],
-  [modes('modes2-tools', 'permission:bypassPermissions|permission:dontAsk|permission:plan'),
-    agentic('modes2-acceptEdits', ' in permission:acceptEdits'), agentic('modes2-auto', ' in permission:auto')],
-  [modes('modes3-tools', 'unlisted|interactive'), agentic('modes3-bypassPermissions', ' in permission:bypassPermissions'),
-    agentic('modes3-dontAsk', ' in permission:dontAsk')],
-];
-const runArgs = (r) => [...(r.names || []).map((p) => `--test-name-pattern=${p}`), ...(r.skips || []).map((p) => `--test-skip-pattern=${p}`), r.file];
-
-// THE TARBALL'S RULE (no secrets in off-box tarballs): tracked files only, and never one of these names even if it is
-// tracked by mistake. `files`: what `git ls-files` lists; `listed`: what the archive holds. test/build-gates/
-// evidence-tarball-gates.test.cjs holds it to the real tree and to a planted secret.
-export const SECRET = /(^|\/)(clode_gh_token|\.env(\..*)?|\.?credentials\.json|\.netrc|id_(rsa|ed25519|ecdsa))$/;
 // A RE-RUN UNTIL GREEN IS VISIBLE. The record already in the tree (committed, or a red run's left uncommitted) at the
 // same engine and quaude (the product under test; a driver edit does not reset it) hands on its attempts and failures:
 // this run is attempt N+1, and a red previous record joins priorFailures as { when, commit, failedLanes, failedTests }.
@@ -82,131 +58,39 @@ function readPrevious() {
   try { return JSON.parse(fs.readFileSync(path.join(REPO, ...EVIDENCE.split('/')), 'utf8')); } catch { return null; }
 }
 
-export function tarballFindings({ files, listed }) {
-  const findings = files.filter((f) => SECRET.test(f)).map((f) => `${f}: a secret's name; it must never leave this machine`);
-  const want = new Set(files);
-  const got = new Set(listed);
-  for (const f of listed) if (!want.has(f)) findings.push(`${f}: in the archive, but not a tracked file (git ls-files)`);
-  for (const f of files) if (!got.has(f)) findings.push(`${f}: tracked, but missing from the archive`);
-  return { findings, examined: listed.length };
-}
-
-// An executable's name on this host (the guest is NetBSD today; nothing here assumes it).
-const EXE = process.platform === 'win32' ? '.exe' : '';
-// clode's canonical storage name for a fetched provider (libexec/clode-update.cjs binaryFor): carved, never executed.
-const PROVIDER_FILE = 'claude';
-const sha256File = (f) => crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
 const die = (msg) => { process.stderr.write(`netbsd-arm64-evidence: ${msg}\n`); process.exit(1); };
 // inside the guest-directory try: a failure must still reach the cleanup in its finally, so it throws
 const fail = (msg) => { throw new Error(msg); };
 const say = (msg) => process.stdout.write(`netbsd-arm64-evidence: ${msg}\n`);
-const MIN = 60 * 1000;
 
 // ==========================================================================
 // IN THE GUEST
 // ==========================================================================
 async function inGuest(dir) {
-  const t0 = Date.now();
-  const el = () => `${Math.round((Date.now() - t0) / 1000)}s`;
-  const repo = path.join(dir, 'repo');
-  for (const d of ['home', 'cache', 'deps', 'state', 'fetch-state', 'build-state', 'no-providers', 'cells', 'logs', 'npm-cache', 'tmp']) {
-    fs.mkdirSync(path.join(dir, d), { recursive: true });
-  }
-  // EVERYTHING under the throwaway directory: HOME, XDG, clode's state/cache/deps, npm's cache, TMPDIR.
-  const base = { PATH: '/opt/pkg/bin:/usr/bin:/bin:/usr/sbin:/sbin', HOME: path.join(dir, 'home'), LANG: 'C.UTF-8', TERM: 'xterm-256color',
-    TMPDIR: path.join(dir, 'tmp'), XDG_CACHE_HOME: path.join(dir, 'home', '.cache'), XDG_CONFIG_HOME: path.join(dir, 'home', '.config'),
-    XDG_DATA_HOME: path.join(dir, 'home', '.local', 'share'), npm_config_cache: path.join(dir, 'npm-cache'),
-    CLODE_CACHE: path.join(dir, 'cache'), CLODE_DEPS: path.join(dir, 'deps'), CLODE_STATE_ROOT: path.join(dir, 'state') };
-  const steps = [];
-  const step = (name, cmd, args, { env = {}, timeout }) => {
-    const log = path.join(dir, 'logs', `${name}.log`);
-    const s = Date.now();
-    const fd = fs.openSync(log, 'w');
-    const r = spawnSync(cmd, args, { cwd: repo, env: { ...base, ...env }, stdio: ['ignore', fd, fd], timeout, killSignal: 'SIGKILL' });
-    fs.closeSync(fd);
-    const rec = { name, seconds: Math.round((Date.now() - s) / 1000), status: r.status, signal: r.signal };
-    steps.push(rec);
-    say(`${name}: ${r.status === 0 ? 'ok' : `FAILED (status ${r.status}${r.signal ? `, ${r.signal}` : ''}${r.error ? `, ${r.error.code}` : ''})`} after ${el()}`);
-    if (r.status !== 0) {
-      const tail = fs.readFileSync(log, 'utf8').split('\n').slice(-40).join('\n');
-      throw new Error(`${name} failed (log ${log}):\n${tail}`);
-    }
-    return log;
-  };
-  const node = process.execPath;
-  // 1. the engine, from this tree's sources
-  step('engine', node, ['scripts/build-tjs.cjs'], { timeout: 60 * MIN, env: { CLODE_TJS_VENDOR: path.join(dir, 'vendor'),
-    CLODE_TJS_OUT: path.join(dir, 'eng'), CLODE_TJS_BUILD: path.join(dir, 'engbuild') } });
-  const tjs = path.join(dir, 'eng', `tjs${EXE}`);
-  if (!fs.existsSync(tjs)) throw new Error(`the engine build left no ${tjs}`);
-  // 2. the pinned provider, into its own store (the lanes' store stays empty, so native resolves nowhere and skips)
-  const pin = createRequire(import.meta.url)(path.join(repo, 'libexec', 'upstream-pin.cjs')).upstreamPin(repo);
-  step('provider', node, ['scripts/stage0.mjs', 'fetch', 'claude', pin], { timeout: 30 * MIN, env: { CLODE_STATE_ROOT: path.join(dir, 'fetch-state') } });
-  const provRoot = path.join(dir, 'fetch-state', 'share', 'clode', 'providers', pin);
-  const prov = fs.existsSync(provRoot) ? fs.readdirSync(provRoot).map((p) => path.join(provRoot, p, PROVIDER_FILE)).find((f) => fs.existsSync(f)) : null;
-  if (!prov) throw new Error(`clode fetch claude ${pin} left no provider under ${provRoot}`);
-  // 3. the quaude
-  const quaude = path.join(dir, `quaude${EXE}`);
-  step('quaude', node, ['scripts/stage0.mjs', 'build', '--out', quaude], { timeout: 60 * MIN,
-    env: { CLODE_CLAUDE_BIN: prov, CLODE_TJS: tjs, CLODE_STATE_ROOT: path.join(dir, 'build-state') } });
-  // 4. the PTY harness for the interactive turns: node-pty has no netbsd-arm64 prebuild, and its source build misses
-  // three headers and libutil there (measured 2026-11-20 on this guest)
-  const py = ['/opt/pkg/bin/python3.13', '/opt/pkg/bin/python3'].find((p) => fs.existsSync(p)) || 'python3';
-  step('harness', 'npm', ['install', '--prefix', 'test', '--no-audit', '--no-fund'], { timeout: 30 * MIN,
-    env: { PYTHON: py, CXXFLAGS: '-include termios.h -include sys/ioctl.h -include util.h', LDFLAGS: '-lutil' } });
-  step('harness-preflight', node, ['test/harness-preflight.cjs'], { timeout: 5 * MIN });
-  // 5. the lanes, in parallel; each run is one node --test process with its own timeout
-  const laneEnv = { ...base, CLODE_TJS: tjs, CLODE_QUAUDE: quaude, CLODE_TIMEOUT_SCALE: String(TIMEOUT_SCALE),
-    CLODE_TEST_PROVIDER_STORE: path.join(dir, 'no-providers') };
-  const runs = [];
-  const runOne = (lane, r) => new Promise((resolve) => {
-    const s = Date.now();
-    const args = ['--require', './test/file-watchdog-preload.cjs', '--test', '--test-concurrency=1',
-      '--test-reporter=spec', `--test-reporter-destination=${path.join(dir, 'logs', `lane-${r.id}.log`)}`,
-      '--test-reporter=./test/cell-reporter.mjs', `--test-reporter-destination=${path.join(dir, 'cells', `${r.id}.jsonl`)}`, ...runArgs(r)];
-    const c = spawn(node, args, { cwd: repo, env: laneEnv, stdio: 'ignore' });
-    const kill = setTimeout(() => c.kill('SIGKILL'), 40 * MIN); // spawn-watchdog: the run line prints the SIGKILL and its seconds
-    c.on('close', (status, signal) => {
-      clearTimeout(kill);
-      const rec = { lane, id: r.id, status, signal, seconds: Math.round((Date.now() - s) / 1000) };
-      runs.push(rec);
-      say(`run ${r.id} (lane ${lane}): ${status === 0 ? 'every test passed or skipped' : `exited ${status}${signal ? ` (${signal})` : ''}`} after ${el()}`);
-      resolve();
-    });
-  });
-  await Promise.all(LANES.map(async (lane, i) => { for (const r of lane) await runOne(i + 1, r); }));
-  // 6. what ran
-  const records = [];
-  for (const f of fs.readdirSync(path.join(dir, 'cells')).filter((n) => n.endsWith('.jsonl')).sort()) {
-    for (const l of fs.readFileSync(path.join(dir, 'cells', f), 'utf8').split('\n')) {
-      if (!l.trim()) continue;
-      const r = JSON.parse(l);
-      const abs = String(r.file || '').startsWith('file:') ? url.fileURLToPath(r.file) : String(r.file || '');
-      records.push({ ...r, file: path.isAbsolute(abs) ? path.relative(repo, abs).split(path.sep).join('/') : abs });
-    }
-  }
+  const box = layOutBox(dir, { bin: '/opt/pkg/bin:/usr/bin:/bin:/usr/sbin:/sbin', say });
+  const { tjs, prov, pin } = buildEngineAndFetch(box);
+  const quaude = buildQuaude(box, { tjs, prov });
+  installHarness(box);
+  const runs = await runLanes(box, LANES, { env: { ...box.base, CLODE_TJS: tjs, CLODE_QUAUDE: quaude, CLODE_TIMEOUT_SCALE: String(TIMEOUT_SCALE),
+    CLODE_TEST_PROVIDER_STORE: path.join(dir, 'no-providers') } });
+  const records = readTestRecords(box);
   const ver = (bin) => {
-    const r = spawnSync(bin, ['--version'], { env: base, encoding: 'utf8', timeout: 2 * MIN, killSignal: 'SIGKILL' });
+    const r = spawnSync(bin, ['--version'], { env: box.base, encoding: 'utf8', timeout: 2 * MIN, killSignal: 'SIGKILL' });
     return r.status === 0 ? r.stdout.trim() : `(--version exited ${r.status}${r.signal ? `, ${r.signal}` : ''})`;
   };
   const uname = spawnSync('uname', ['-srm'], { encoding: 'utf8', timeout: MIN }).stdout.trim();
   const result = { host: { platform: process.platform, arch: process.arch, os: uname, node: process.version },
     quaude: { sha256: sha256File(quaude), bytes: fs.statSync(quaude).size, version: ver(quaude), provider: pin,
       engine: { sha256: sha256File(tjs), bytes: fs.statSync(tjs).size } },
-    steps, runs: runs.sort((a, b) => a.lane - b.lane || a.id.localeCompare(b.id)), seconds: Math.round((Date.now() - t0) / 1000),
-    records };
+    steps: box.steps, runs, seconds: box.seconds(), records };
   fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify(result));
-  say(`done after ${el()}: ${records.length} test record(s)`);
+  say(`done after ${box.el()}: ${records.length} test record(s)`);
 }
 
 // ==========================================================================
 // ON THE DEVELOPER'S MACHINE
 // ==========================================================================
-function git(args) {
-  const r = spawnSync('git', args, { cwd: REPO, encoding: 'utf8', maxBuffer: 64 << 20 });
-  if (r.status !== 0) die(`git ${args.join(' ')} failed: ${r.stderr}`);
-  return r.stdout;
-}
+const git = gitIn(REPO);
 
 async function main(argv) {
   const opt = (k, d) => { const i = argv.indexOf(k); return i >= 0 ? argv[i + 1] : d; };
@@ -214,7 +98,7 @@ async function main(argv) {
   const host = opt('--host', 'localhost');
   const keep = argv.includes('--keep');
   // the evidence file itself may be dirty: a red run leaves its record there, for the next run to carry (below)
-  const dirty = git(['status', '--porcelain', '--untracked-files=no']).split('\n').filter((l) => l.trim() && l.slice(3) !== EVIDENCE).join('\n');
+  const dirty = dirtyBut(git, EVIDENCE);
   if (dirty) die(`the tree has uncommitted tracked changes, and the evidence names the commit it ran; commit first:\n${dirty}`);
   const commit = git(['rev-parse', 'HEAD']).trim();
   const date = new Date().toISOString().slice(0, 10);
@@ -222,50 +106,26 @@ async function main(argv) {
   const inputs = require(path.join(REPO, 'scripts', 'lib', 'evidence-inputs.cjs')).evidenceInputs(REPO, FILES);
   const { attempts, priorFailures } = carryAttempts(readPrevious(), inputs);
   if (priorFailures.length) say(`attempt ${attempts} at this engine and quaude, after ${priorFailures.length} prior failure(s); they ride in the record`);
-  const ssh = (cmd, { timeout, input, inherit } = {}) => {
-    const r = spawnSync('ssh', ['-p', port, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=30',
-      '-o', 'ServerAliveCountMax=10', host, cmd], { input, timeout, killSignal: 'SIGKILL', maxBuffer: 1 << 30,
-      stdio: inherit ? ['ignore', 'inherit', 'inherit'] : ['pipe', 'pipe', 'pipe'] });
-    if (r.error) fail(`ssh ${host}:${port} \`${cmd.slice(0, 120)}\`: ${r.error.code === 'ETIMEDOUT' ? `timed out after ${timeout / 1000}s` : r.error.message}`);
-    return r;
-  };
-  const must = (cmd, o) => {
-    const r = ssh(cmd, o);
-    if (r.status !== 0) fail(`on the guest, \`${cmd.slice(0, 160)}\` exited ${r.status}: ${String(r.stderr || '').slice(0, 2000)}`);
-    return String(r.stdout || '');
-  };
+  const guest = commander({ host, port });
 
-  // THE TARBALL: tracked files only, listed by git, checked before it moves.
-  const local = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-evidence-'));
-  const files = git(['ls-files', '-z']).split('\0').filter(Boolean).filter((f) => fs.existsSync(path.join(REPO, f)));
-  fs.writeFileSync(path.join(local, 'files'), `${files.join('\0')}\0`);
-  const tgz = path.join(local, 'src.tgz');
-  const tar = spawnSync('tar', ['-czf', tgz, '-C', REPO, '--null', '-T', path.join(local, 'files')],
-    { env: { ...process.env, COPYFILE_DISABLE: '1' }, encoding: 'utf8', timeout: 10 * MIN });
-  if (tar.status !== 0) die(`tar failed: ${tar.stderr}`);
-  const listed = spawnSync('tar', ['-tzf', tgz], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 5 * MIN }).stdout.split('\n').filter(Boolean)
-    .filter((f) => !f.endsWith('/'));
-  const bad = tarballFindings({ files, listed }).findings;
-  if (bad.length) die(`refusing to ship the tarball:\n  ${bad.slice(0, 20).join('\n  ')}`);
+  const { local, tgz, files } = packTree(REPO, 'clode-evidence-');
   say(`tarball: ${files.length} tracked files at ${commit.slice(0, 12)} (${fs.statSync(tgz).size} bytes)`);
 
   // THE GUEST: a throwaway directory, and nothing outside it.
-  const uname = must('uname -sm', { timeout: 30000 }).trim();
-  if (uname !== 'NetBSD evbarm' && !/^NetBSD (evbarm|aarch64)/.test(uname)) die(`${host}:${port} is ${uname}, not a NetBSD/arm64 guest (boot it: nb boot netbsd 10 arm64)`);
-  const dir = must('mktemp -d /tmp/clode-evidence.XXXXXX', { timeout: 30000 }).trim();
-  if (!/^\/tmp\/clode-evidence\.[A-Za-z0-9]+$/.test(dir)) die(`mktemp answered ${JSON.stringify(dir)}`);
+  const uname = guest.must('uname -sm', { timeout: 30000 }).trim();
+  if (uname !== 'NetBSD evbarm' && !/^NetBSD (evbarm|aarch64)/.test(uname)) die(`${guest.where} is ${uname}, not a NetBSD/arm64 guest (boot it: nb boot netbsd 10 arm64)`);
+  const dir = openBox(guest, 'clode-evidence');
   say(`guest directory ${dir}`);
   let ok = false;
   try {
-    must(`cat > ${dir}/src.tgz`, { timeout: 10 * MIN, input: fs.readFileSync(tgz) });
-    must(`mkdir ${dir}/repo && tar -xzf ${dir}/src.tgz -C ${dir}/repo`, { timeout: 10 * MIN });
+    unpackInBox(guest, dir, tgz);
     say('building and driving in the guest (about 6 min measured; the timeouts allow far more)');
-    const g = ssh(`cd ${dir}/repo && /opt/pkg/bin/node scripts/netbsd-arm64-evidence.mjs --in-guest ${dir}`, { timeout: 180 * MIN, inherit: true });
+    const g = guest.run(`cd ${dir}/repo && /opt/pkg/bin/node scripts/netbsd-arm64-evidence.mjs --in-guest ${dir}`, { timeout: 180 * MIN, inherit: true });
     // the logs, for whoever reads a red result
-    const logs = ssh(`cd ${dir} && tar -czf - logs`, { timeout: 5 * MIN });
-    if (logs.status === 0) { fs.writeFileSync(path.join(local, 'logs.tgz'), logs.stdout); say(`guest logs: ${path.join(local, 'logs.tgz')}`); }
+    const logs = fetchLogs(guest, dir, local);
+    if (logs) say(`guest logs: ${logs}`);
     if (g.status !== 0) fail(`the guest run exited ${g.status}; its logs are in ${path.join(local, 'logs.tgz')}`);
-    const result = JSON.parse(must(`cat ${dir}/result.json`, { timeout: 5 * MIN }));
+    const result = JSON.parse(guest.must(`cat ${dir}/result.json`, { timeout: 5 * MIN }));
     const draft = { run: RUN, engine: ENGINE, commit, date, when: new Date().toISOString(), attempts, priorFailures, host: result.host, quaude: result.quaude, inputs, command: COMMAND,
       timeoutScale: TIMEOUT_SCALE, seconds: result.seconds, steps: result.steps,
       lanes: LANES.map((lane, i) => lane.map((r) => ({ lane: i + 1, id: r.id, file: r.file, ...(r.names ? { names: r.names } : {}),
@@ -293,7 +153,7 @@ async function main(argv) {
     if (!ok) say(`the red record stays in ${EVIDENCE} (do not commit it): the next run carries it as a prior failure`);
   } finally {
     if (keep) say(`kept ${dir} on the guest (--keep)`);
-    else ssh(`rm -rf ${dir}`, { timeout: 15 * MIN });
+    else removeBox(guest, dir);
     // the local directory too, unless a red run's logs are in it (or --keep)
     if (ok && !keep) fs.rmSync(local, { recursive: true, force: true });
     else say(`kept ${local} (${keep ? '--keep' : 'the run was not green: its guest logs are there'})`);

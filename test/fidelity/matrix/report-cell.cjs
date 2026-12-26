@@ -15,6 +15,14 @@
 // at any depth (CI's fidelity-matrix job downloads one directory per reporting job, whose
 // per-pid names can repeat), tolerating CRLF line endings so records written on Windows read
 // identically elsewhere.
+//
+// COMMITTED RESULTS. A box CI cannot drive (the NetBSD VM, the Mavericks machine, the user's own Mac) records its cells
+// with scripts/fidelity-matrix-record.mjs into results/<platform>.jsonl, committed. readRigResults() reads them, and the
+// gate judges them beside whatever CI collected, by the same rule: a record whose identity is not this tree's is stale.
+// They are kept apart from readResults(dir) so that a CI download that fetched nothing still reads as nothing.
+//
+// A RECORDED REFERENCE NAMES ITS RECORDING. `recorded:darwin-arm64` is for a box no reference runs on, and only with the
+// observation it was judged against (recorded-reference.cjs): `recording`, its upstream version and date, or it is refused.
 const fs = require('node:fs');
 const path = require('node:path');
 const nodeOs = require('node:os');
@@ -24,6 +32,7 @@ const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
 const VERDICTS = ['match', 'diverge'];
 const REFERENCES = ['upstream', 'naude', 'node', 'engine-report', 'recorded:darwin-arm64'];
 const REPO = path.resolve(__dirname, '..', '..', '..');
+const RIG_RESULTS = path.join(__dirname, 'results');
 
 function hostPlatform({ os = nodeOs, process: proc = process, fs: fsx = fs } = {}) {
   const platform = os.platform();
@@ -82,21 +91,32 @@ function source() {
   return `rig:${nodeOs.hostname()}:${commit()}`;
 }
 
-function reportCell({ row, subject, platform, verdict, reference, referenceOutput, detail, driverFiles }) {
+function reportCell({ row, subject, platform, verdict, reference, referenceOutput, detail, driverFiles, recording }) {
   if (referenceOutput === undefined) {
     throw new Error(`reportCell: row ${row} (${subject}) has no reference output; the reference never ran, so there is nothing to compare`);
   }
   if (!VERDICTS.includes(verdict)) throw new Error(`reportCell: row ${row} (${subject}) has verdict ${JSON.stringify(verdict)}; expected one of ${VERDICTS.join(', ')}`);
   if (!REFERENCES.includes(reference)) throw new Error(`reportCell: row ${row} (${subject}) has reference ${JSON.stringify(reference)}; expected one of ${REFERENCES.join(', ')}`);
+  if (reference.startsWith('recorded:')) {
+    if (!recording || !recording.upstream || !recording.date) {
+      throw new Error(`reportCell: row ${row} (${subject}) names ${reference} without the recorded observation it was judged against (recording: { upstream, date })`);
+    }
+    if (reference === `recorded:${platform || hostPlatform()}`) throw new Error(`reportCell: row ${row} (${subject}) was judged on the recording's own platform, where the reference itself runs`);
+  }
   const out = process.env.CLODE_MATRIX_OUT;
   if (!out) return;
   const drivers = driverFiles || [callerFile()];
   // driverFiles rides along: the drivers hash is per test, so a judge recomputes it from exactly these files.
   const rec = { row, subject, platform: platform || hostPlatform(), verdict, reference,
     identity: identityFor(drivers), driverFiles: drivers, date: new Date().toISOString(), source: source() };
+  if (recording) rec.recording = { upstream: recording.upstream, date: recording.date };
   if (detail !== undefined) rec.detail = detail;
   fs.mkdirSync(out, { recursive: true });
   fs.appendFileSync(path.join(out, `results-${process.pid}.jsonl`), `${JSON.stringify(rec)}\n`);
+}
+
+function readJsonl(file) {
+  return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter((l) => l.trim()).map((l) => JSON.parse(l));
 }
 
 function readResults(dir) {
@@ -106,11 +126,16 @@ function readResults(dir) {
     const p = path.join(dir, e.name);
     if (e.isDirectory()) { out.push(...readResults(p)); continue; }
     if (!e.name.endsWith('.jsonl')) continue;
-    for (const line of fs.readFileSync(p, 'utf8').split(/\r?\n/)) {
-      if (line.trim()) out.push(JSON.parse(line));
-    }
+    out.push(...readJsonl(p));
   }
   return out;
 }
 
-module.exports = { reportCell, hostPlatform, readResults, callerFile };
+// The committed rig results: [{ platform, records }], one per results/<platform>.jsonl.
+function readRigResults(dir = RIG_RESULTS) {
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl') && !n.startsWith('._')).sort()
+    .map((n) => ({ platform: n.slice(0, -'.jsonl'.length), records: readJsonl(path.join(dir, n)) }));
+}
+
+module.exports = { reportCell, hostPlatform, readResults, readRigResults, readJsonl, RIG_RESULTS, identityFor, callerFile };

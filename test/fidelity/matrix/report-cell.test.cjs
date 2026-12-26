@@ -126,8 +126,15 @@ test('reportCell validates verdict and reference', () => {
   assert.throws(() => reportCell(cell({ row: 'row-v', verdict: 'green' })), /row-v.*verdict/);
   assert.throws(() => reportCell(cell({ row: 'row-r', reference: 'claude' })), /row-r.*reference/);
   const d = tmp();
-  withOut(d, () => { for (const reference of ['upstream', 'naude', 'node', 'engine-report', 'recorded:darwin-arm64']) reportCell(cell({ reference })); });
-  assert.equal(readResults(d).length, 5);
+  withOut(d, () => { for (const reference of ['upstream', 'naude', 'node', 'engine-report']) reportCell(cell({ reference })); });
+  assert.equal(readResults(d).length, 4);
+  // a recorded reference is one only with the observation it was, and never on the platform it was recorded on
+  const recorded = { reference: 'recorded:darwin-arm64', platform: 'netbsd-arm64' };
+  assert.throws(() => reportCell(cell(recorded)), /without the recorded observation/);
+  const recording = { upstream: '2.1.337', date: 'then' };
+  assert.throws(() => reportCell(cell({ ...recorded, platform: 'darwin-arm64', recording })), /recording's own platform/);
+  withOut(d, () => reportCell(cell({ ...recorded, recording })));
+  assert.deepEqual(readResults(d).filter((r) => r.recording).map((r) => r.recording), [recording]);
 });
 
 // The record carries the driver files its identity hashed, so a later judge can recompute THAT identity on the tree it

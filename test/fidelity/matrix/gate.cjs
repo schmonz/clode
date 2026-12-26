@@ -28,8 +28,8 @@
 //                     divergence no provider yet reports a detail for: it counts for nothing and is listed in the report.
 const fs = require('node:fs');
 const path = require('node:path');
-const { FIRST_RING, SUBJECTS, STATES, secondRing, cellKey, aggregate } = require('./model.cjs');
-const { readResults } = require('./report-cell.cjs');
+const { FIRST_RING, SUBJECTS, STATES, secondRing, cellKey, isStale, aggregate } = require('./model.cjs');
+const { readResults, readRigResults } = require('./report-cell.cjs');
 const { unionRows } = require('./rows/index.cjs');
 const { recipeRows } = require('./rows/recipe.cjs');
 const { buildNotTarget, upstreamCarveOf } = require('./applicability.cjs');
@@ -147,8 +147,29 @@ function missingArtifacts(resultsDir, expected = require('../../ci-matrix-report
 }
 const missingLine = (names) => `MISSING: ${names.length} reporting job(s) uploaded no cells, so theirs are unmeasured: ${names.join(', ')}`;
 
+// The results to judge: what CI collected in `resultsDir`, and what the rigs committed (results/<platform>.jsonl). -> {
+// results, collected, resultsDir, rigs }. `collected` is resultsDir's own count: rig records must not make a download that
+// fetched nothing look like one that did. With no resultsDir the rigs' records are judged alone (none: null, rows only).
+function resultInputs(resultsDir, rigs = readRigResults()) {
+  const fromRigs = rigs.flatMap((r) => r.records);
+  const collected = resultsDir ? readResults(resultsDir) : null;
+  return { results: collected ? [...collected, ...fromRigs] : fromRigs.length ? fromRigs : null,
+    collected: collected ? collected.length : null, resultsDir, rigs };
+}
+
+// A rig whose committed cells the tree has moved past: unmeasured, and said on every run, with the command that records
+// them again. Never a finding: CI cannot drive the rig, so a red here is one nobody pushing could clear.
+function staleRigs(i) {
+  return (i.rigs || []).map(({ platform, records }) => {
+    const cells = new Set(records.map(cellKey));
+    const fresh = new Set(records.filter((r) => !isStale(r, i.identityNow)).map(cellKey));
+    const stale = cells.size - fresh.size;
+    return stale ? `rig ${platform}: ${stale} of ${cells.size} recorded cell(s) stale, so unmeasured: node scripts/fidelity-matrix-record.mjs --platform ${platform}` : null;
+  }).filter(Boolean);
+}
+
 // Everything the gate and the report judge, from the tree and the environment. -> { skip } | inputs.
-//   resultsDir  where reportCell records were collected (CLODE_MATRIX_RESULTS); null = judge rows only.
+//   resultsDir  where reportCell records were collected (CLODE_MATRIX_RESULTS); null = judge rows, and the rigs' cells.
 function loadInputs({ env = process.env, resultsDir = env.CLODE_MATRIX_RESULTS || null } = {}) {
   const { bins, missing, pin } = providerBins(env);
   if (missing.length) {
@@ -170,8 +191,7 @@ function loadInputs({ env = process.env, resultsDir = env.CLODE_MATRIX_RESULTS |
     named: readJson(NAMED),
     baseline: readJson(BASELINE),
     generated: { rows: live.rows, broken: live.broken },
-    results: resultsDir ? readResults(resultsDir) : null,
-    resultsDir,
+    ...resultInputs(resultsDir),
     missingArtifacts: resultsDir && env.CLODE_MATRIX_COLLECTED ? missingArtifacts(resultsDir) : [],
     identityNow: identityOfRecord(),
     notTarget,
@@ -229,6 +249,10 @@ function staleKeys(i, cells) {
   return [...recorded].filter((k) => cells.has(k) && cells.get(k).state === 'unmeasured').sort();
 }
 
+// Where the results judged came from, in words.
+const sourceOf = (i) => [i.resultsDir, (i.rigs || []).length ? `the committed rig results (${i.rigs.map((r) => `${r.platform} ${r.records.length}`).join(', ')})` : null]
+  .filter(Boolean).join(' and ');
+
 // THE RATCHET (the guard's scan): PURE over loadInputs' shape. -> { findings, examined, note, annotations }.
 //   1. every golden row is still generated, or retired with a reason;
 //   2. every generated row is in the golden;
@@ -244,7 +268,7 @@ function checkRatchet(i) {
   const nb = compileNamed(i.named).broken;
   if (nb.length) return { findings: nb, examined: 0 };
   // Results asked for and none there (a download that fetched nothing) judged nothing: blind, not clean.
-  if (i.results && i.results.length === 0) {
+  if (i.results && (i.resultsDir && typeof i.collected === 'number' ? i.collected : i.results.length) === 0) {
     return { findings: [`CLODE_MATRIX_RESULTS names ${i.resultsDir}, which holds no reportCell records`,
       ...((i.missingArtifacts || []).length ? [missingLine(i.missingArtifacts)] : [])], examined: 0 };
   }
@@ -286,10 +310,12 @@ function checkRatchet(i) {
       const c = cells.get(k);
       if (!c) continue;
       if (c.state === 'red') findings.push(`baseline cell ${k} is fresh red (it was green when blessed); sources: ${c.sources.join(', ')}`);
+      else if (i.rigs && !i.resultsDir && !c.sources.length && !stale.has(k)) continue;   // nothing CI collected is here, and no rig recorded it
       else if (c.state === 'unmeasured') annotations.push(`baseline cell ${k} is ${stale.has(k) ? 'stale (its results ran on another tree): re-run its provider' : 'unmeasured (no result)'}`);
       else if (c.state === 'not-a-target') annotations.push(`baseline cell ${k} is now not-a-target: ${c.reason}`);
     }
-    note += `, judged against ${i.results.length} result(s) from ${i.resultsDir}`;
+    annotations.push(...staleRigs(i));
+    note += `, judged against ${i.results.length} result(s) from ${sourceOf(i)}`;
   } else {
     note += '; no CLODE_MATRIX_RESULTS, so baseline cells were not judged (rows only)';
   }
@@ -372,7 +398,7 @@ function buildReport(i) {
   const named = compileNamed(i.named);
   return {
     pin: i.pin, carves: i.carves, carveMs: i.carveMs, rows: i.generated.rows.length, broken: i.generated.broken,
-    results: i.results ? i.results.length : null, resultsDir: i.resultsDir,
+    results: i.results ? i.results.length : null, resultsDir: sourceOf(i),
     counts: partial ? null : counts,
     byFamily: partial ? null : byFamily,
     percent: partial ? null : percent,
@@ -564,6 +590,6 @@ function addNewRows(generated, file = GOLDEN) {
 
 module.exports = {
   KNOWN_GAPS, GOLDEN, BASELINE, NAMED,
-  firstRingCarves, providerBins, liveRows, identityOfRecord, loadInputs, pinnedNode,
+  firstRingCarves, providerBins, liveRows, identityOfRecord, resultInputs, loadInputs, pinnedNode,
   goldenDiff, compileNamed, checkRatchet, missingArtifacts, predecessorRef, readOnlyGrowsInputs, checkOnlyGrows, buildReport, formatReport, bless, addNewRows,
 };

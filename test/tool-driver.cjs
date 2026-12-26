@@ -566,8 +566,12 @@ function ptyHarnessMissing() {
 //     UPSTREAM_PIN), else this throws: a cell judged against another version is the instrument judging the wrong
 //     reference. A native half that FAILED its own check reports nothing for quaude: the recording is not upstream's
 //     answer here, and the native twin is already red saying so.
-//   - NO NATIVE HALF (native absent, skipped, or not run in this process) reports nothing: the reference never ran. A
-//     box where upstream cannot run (netbsd-arm64, Mavericks) needs the recorded:darwin-arm64 path, which this is not.
+//   - NO NATIVE HALF (native absent, skipped, or not run in this process) reports nothing: the reference never ran.
+//   - A RECORDED NATIVE HALF, only where the caller says no reference runs on this box (CLODE_MATRIX_REFERENCE, set by
+//     scripts/fidelity-matrix-record.mjs for the NetBSD and Mavericks rigs): native's half of the same call of the same
+//     scenario, observed on macOS arm64 (test/fidelity/matrix/recorded-reference.cjs), stands in, reference
+//     'recorded:darwin-arm64'. No observation, or a stale one, reports nothing and says why. A native that does run
+//     there THROWS: the live one is the reference. With CLODE_MATRIX_REFERENCE_OUT, native's halves are what is recorded.
 //   - THE ROW, `tool:<tool>:<mode>`: <tool> is the call's name as the carve of the native that ran registers it (an
 //     alias reports as its tool: KillShell as TaskStop, Task as Agent); <mode> is what the turn RAN (turnModes), kept
 //     only where the call's own controls DECLARED it (scripts/lib/tool-result.cjs declaredModes: the string literals
@@ -649,37 +653,49 @@ function makeToolCellLedger({
   pin = () => require('./provider-resolve.cjs').pinnedVersion(),
   declaredOf = (id) => require('../scripts/lib/tool-result.cjs').declaredModes(id),
   enabled = () => !!process.env.CLODE_MATRIX_OUT,
+  recorded = null,   // the rig's mode is read by the process's own ledger alone (toolCells): a test's pairs what it is given
 } = {}) {
   const pending = new Map(), natives = new Map();
   const { SUBJECTS } = require('./fidelity/matrix/model.cjs');
   const brief = (r) => (r ? { text: r.text, isError: r.isError } : null);
   const clip = (x) => (x.length > 400 ? `${x.slice(0, 400)}...` : x);
-  function settle(e, subject) {
-    const { native } = e;
-    const side = e[subject];
-    const version = versionOf(native.bin);
+  function pinnedNative(bin) {
+    const version = versionOf(bin);
     const want = pin();
     if (version !== want) {
-      throw new Error(`noteToolCells: the native that ran (${native.bin}) is ${version}, not the pinned ${want}: a cell judged `
+      throw new Error(`noteToolCells: the native that ran (${bin}) is ${version}, not the pinned ${want}: a cell judged `
         + 'against it is not upstream\'s; point CLODE_PROVIDER_BIN at the pinned provider');
     }
-    if (native.timedOut || !native.same) return;
-    const cat = catalogOf(native.bin);
-    const tool = cat.canon.get(e.use.name);
-    if (!tool) throw new Error(`noteToolCells: ${e.use.name} (${e.use.id}) is not a tool the carve of ${native.bin} registers`);
-    const row = `tool:${tool}:${e.mode}`;
-    if (!cat.rows.has(row)) throw new Error(`noteToolCells: ${row} (${e.use.id}) is not one of the carve's tool rows`);
+    return version;
+  }
+  function rowOf(bin, use, mode) {
+    const cat = catalogOf(bin);
+    const tool = cat.canon.get(use.name);
+    if (!tool) throw new Error(`noteToolCells: ${use.name} (${use.id}) is not a tool the carve of ${bin} registers`);
+    const row = `tool:${tool}:${mode}`;
+    if (!cat.rows.has(row)) throw new Error(`noteToolCells: ${row} (${use.id}) is not one of the carve's tool rows`);
+    return row;
+  }
+  function settle(e, subject) {
+    pinnedNative(e.native.bin);
+    if (e.native.timedOut || !e.native.same) return;
+    judgeHalf(e, subject, { row: rowOf(e.native.bin, e.use, e.mode), reference: 'upstream', answer: brief(e.native.result) });
+  }
+  // One subject's half against the reference's answer, live or recorded: the one place a tool cell's verdict is made.
+  function judgeHalf(e, subject, { row, reference, answer, recording }) {
+    const side = e[subject];
     const ok = side.same && !side.timedOut;
     const why = side.timedOut ? `; ${subject} hung: its turn did not finish within the harness's budget, which native's finished within`
       : side.turnFindings.length ? `; the turn: ${side.turnFindings.join('; ')}` : '';
     const differs = side.finding ? `${subject}: ${side.finding}`
-      : `${subject} answered ${JSON.stringify(brief(side.result))}, native ${JSON.stringify(brief(native.result))}`;
+      : `${subject} answered ${JSON.stringify(brief(side.result))}, native ${JSON.stringify(answer)}`;
     const detail = ok ? undefined : clip(`${e.use.id}: ${differs}${why}`);
-    report({ row, subject, verdict: ok ? 'match' : 'diverge', reference: 'upstream',
-      referenceOutput: brief(native.result), driverFiles: [e.file], ...(detail === undefined ? {} : { detail }) });
+    report({ row, subject, verdict: ok ? 'match' : 'diverge', reference,
+      referenceOutput: answer, driverFiles: [e.file], ...(recording ? { recording } : {}), ...(detail === undefined ? {} : { detail }) });
   }
   function note(label, side, verdicts, turnFindings = []) {
-    if (!enabled()) return;
+    const observing = !!recorded && label === 'native' && recorded.observing();
+    if (!enabled() && !observing) return;
     if (!SUBJECTS.includes(label) && label !== 'native') throw new Error(`noteToolCells: a side is quaude's, naude's or native's, not ${JSON.stringify(label)}`);
     if (!side || !side.turn || !side.raw) throw new Error('noteToolCells: give the SIDE driveTool returned (this one records no turn)');
     if (!Array.isArray(verdicts) || !verdicts.every((v) => Array.isArray(v) && isToolUse(v[0]) && typeof v[1] === 'boolean'
@@ -693,12 +709,29 @@ function makeToolCellLedger({
     const scenario = JSON.stringify([file, Object.keys(side.results || {}), t.args, t.allowedTools, t.interactive, t.after || [],
       t.switches, t.env, t.settings, t.shell, t.scenario || null]);
     const modes = turnModes(t);
+    const portable = recorded && recorded.scenarioOf({ file, calls: Object.keys(side.results || {}), turn: t });
+    const fromRecording = !!recorded && enabled() && recorded.usingRecorded();
+    if (fromRecording && label === 'native') {
+      throw new Error(`noteToolCells: a native ran here (${t.bin}) while the caller says none does (CLODE_MATRIX_REFERENCE): it is the reference, not the recording`);
+    }
     for (const [USE, same, finding] of verdicts) {
       const declared = declaredOf(USE.id);
       const result = require('../scripts/lib/tool-result.cjs').toolResult(side.raw, USE.id);
       for (const mode of modes.filter((m) => declared.has(m))) {
         const key = `${scenario}\0${USE.id}\0${mode}`;
         const half = { same: same && !turnFindings.length, finding, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
+        if (observing) {
+          recorded.observe({ row: rowOf(t.bin, USE, mode), call: USE.id, mode, file, scenario: portable, same: half.same, finding,
+            turnFindings: half.turnFindings, timedOut: half.timedOut, answer: brief(result), upstream: pinnedNative(t.bin) });
+        }
+        if (fromRecording) {
+          const r = recorded.lookup({ file, call: USE.id, mode, scenario: portable });
+          if (r.why) { recorded.unjudged(`${label}: ${r.why}`); continue; }
+          const o = r.observation;
+          judgeHalf({ file, use: USE, [label]: half }, label, { row: o.row, reference: recorded.REFERENCE, answer: o.answer,
+            recording: { upstream: o.upstream, date: o.date } });
+          continue;
+        }
         // native's half is kept for the subject still to come; a subject's waits only until native's is here
         if (label === 'native') natives.set(key, half);
         else pending.set(key, { ...pending.get(key), file, use: USE, mode, [label]: half });
@@ -711,7 +744,7 @@ function makeToolCellLedger({
   }
   return { note, pending, natives };
 }
-const toolCells = makeToolCellLedger();
+const toolCells = makeToolCellLedger({ recorded: require('./fidelity/matrix/recorded-reference.cjs') });
 // noteToolCells(label, side, verdicts, turnFindings): the drivers' one call (see above).
 const noteToolCells = (...a) => toolCells.note(...a);
 
