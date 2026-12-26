@@ -1,0 +1,190 @@
+blink patch 0034: a handler run inside a call that swapped in its own signal mask saves the mask from before the call
+in its frame, as Linux does
+
+Bug: rt_sigsuspend, ppoll, pselect6 and epoll_pwait (and epoll_pwait2) swap the guest's mask for the call's own
+(m->sigmask "push") and put the old one back on the way out ("pop"). A handler Blink runs inside such a call
+(DeliverSignalRecursively) got a signal frame whose uc_sigmask was the call's mask, so the handler read a uc_sigmask
+Linux would not give it, and its rt_sigreturn restored the call's mask, which only the call's pop then undid. Linux
+saves the mask from before the call (saved_sigmask, TIF_RESTORE_SIGMASK) in the frame of the handler the call is
+ended by; the handler itself runs under the call's mask plus its sa_mask and signal. Not new with 0032 or 0033, but
+it is what made 0033's bug leave the call's mask behind for good, and a handler that does not end the usual way (one
+that edits uc_sigmask, or an early unwind like 0033's) still depends on it.
+
+Fix: each of those calls keeps the mask from before it (m->savedsigmask, m->restoresigmask) from its push to its pop,
+and DeliverSignal() writes that mask into the frame of the first handler delivered meanwhile, and stops keeping it, so
+a handler nested in that one saves its own mask, as Linux's does. The call's pop is unchanged. General code, no #ifdef.
+
+Not changed: the call's pop still sets the pre-call mask after the handler returns, so a handler that edits its
+frame's uc_sigmask has that edit undone when the call returns (Linux keeps it). Measured by the 0033 review (its
+xtra.c ucedit-call: a handler adds SIGUSR1 to uc_sigmask inside sigsuspend({HUP})): natively SIGUSR1 is blocked after
+the call; Blink 0001-0031 to 0001-0034, -m and -j, it is not; with no call (ucedit-plain) every build keeps it.
+Re-measured in fix round 2 (-m): the same at 0001-0034 and 0001-0035. It predates this patch, which neither fixes it
+nor makes it worse.
+
+Repro: test/fixtures/blink/signest.c, the uc_sigmask cases (test/blink-build.test.cjs "patch 0034"): mask {WINCH};
+sigsuspend, epoll_pwait, ppoll and pselect6 with mask {HUP} are ended by SIGALRM, whose SA_SIGINFO handler reads its
+frame's uc_sigmask and its own mask. Linux: uc_sigmask {WINCH}, the handler's mask {HUP,ALRM}, after the call {WINCH}.
+  gcc -static -O1 -pthread -o signest signest.c && OUT/blink -m signest && OUT/blink -j signest
+
+Evidence (linux-x64: pet-power-plant, kernel 7.3.9, in rootless podman baude-dev, gcc 13; 2026-12-24):
+- natively: every uc_sigmask case ok, 3 of 3 runs.
+- Blink 0001-0031, 0001-0032 and 0001-0033, -m and -j: each of the four "FAIL the handler's uc_sigmask is {HUP},
+  want {WINCH}"; the handler's own mask and the mask after the call were right.
+- Blink 0001-0034, -m and -j: every signest and handmask case ok.
+Tiers: measured on linux-x64 only. Host-independent code (syscall.c, signal.c, machine.h), including the kqueue
+hosts' epoll_pwait; the BSD and arm64 hosts need the re-gate with 0032's.
+
+diff --git a/blink/machine.h b/blink/machine.h
+index 326f6f1..b410516 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -456,6 +456,7 @@ struct Machine {               //
+   struct JitPath path;                   // under construction jit route
+   _Atomicish(u64) signals;               // [attention] pending delivery
+   _Atomicish(u64) sigmask;               // signals that've been blocked
++  u64 savedsigmask;                      // the mask before a call's own
+   i64 bofram[2];                         // helps debug bootloading code
+   i64 faultaddr;                         // used for tui error reporting
+   struct System *system;                 //
+@@ -476,6 +477,7 @@ struct Machine {               //
+   bool metal;                            //
+   bool interrupted;                      //
+   bool issigsuspend;                     //
++  bool restoresigmask;                   // savedsigmask is in use
+   bool traprdtsc;                        //
+   bool trapcpuid;                        //
+   bool boop;                             //
+diff --git a/blink/signal.c b/blink/signal.c
+index 6010413..3e35ef8 100644
+--- a/blink/signal.c
++++ b/blink/signal.c
+@@ -120,7 +120,15 @@ void DeliverSignal(struct Machine *m, int sig, int code) {
+       Write64(sf.uc.trapno, m->trapno);
+     }
+   }
+-  Write64(sf.uc.sigmask, m->sigmask);
++  // inside a call that swapped in its own mask, the frame saves the mask from
++  // before the call, as Linux's does: the handler's rt_sigreturn() restores
++  // that one, and a handler reads it in uc_sigmask (patch 0034)
++  if (m->restoresigmask) {
++    Write64(sf.uc.sigmask, m->savedsigmask);
++    m->restoresigmask = false;
++  } else {
++    Write64(sf.uc.sigmask, m->sigmask);
++  }
+   memcpy(sf.uc.r8, m->r8, 8);
+   memcpy(sf.uc.r9, m->r9, 8);
+   memcpy(sf.uc.r10, m->r10, 8);
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 6c9dae8..02322da 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -5096,11 +5096,20 @@ TryAgain:
+   return rc;
+ }
+ 
++// A call that swaps in the guest's own mask for its duration (rt_sigsuspend, ppoll, pselect6, epoll_pwait) keeps
++// the mask from before it here until it puts that mask back: a handler run inside the call saves this one in its
++// signal frame, not the call's, as Linux does, and its rt_sigreturn() restores it (patch 0034)
++static void KeepSigmask(struct Machine *m, u64 mask) {
++  m->savedsigmask = mask;
++  m->restoresigmask = true;
++}
++
+ static int SigsuspendActual(struct Machine *m, u64 mask) {
+   int rc;
+   u64 oldmask;
+   sigset_t block_host, oldmask_host;
+   oldmask = m->sigmask;
++  KeepSigmask(m, oldmask);
+   unassert(!sigfillset(&block_host));
+   unassert(!pthread_sigmask(SIG_BLOCK, &block_host, &oldmask_host));
+   m->sigmask = mask;
+@@ -5109,6 +5118,7 @@ static int SigsuspendActual(struct Machine *m, u64 mask) {
+   NORESTART(rc, sigsuspend(&oldmask_host));
+   m->issigsuspend = false;
+   unassert(!pthread_sigmask(SIG_SETMASK, &oldmask_host, 0));
++  m->restoresigmask = false;
+   m->sigmask = oldmask;
+   SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
+   return rc;
+@@ -5119,6 +5129,7 @@ static int SigsuspendPolyfill(struct Machine *m, u64 mask) {
+   u64 oldmask;
+   struct timespec ts;
+   oldmask = m->sigmask;
++  KeepSigmask(m, oldmask);
+   m->sigmask = mask;
+   nanos = 1;
+   while (!CheckInterrupt(m, false)) {
+@@ -5139,6 +5150,7 @@ static int SigsuspendPolyfill(struct Machine *m, u64 mask) {
+       nanos <<= 1;
+     }
+   }
++  m->restoresigmask = false;
+   m->sigmask = oldmask;
+   return -1;
+ }
+@@ -5569,6 +5581,7 @@ static i32 Select(struct Machine *m,          //
+   FD_ZERO(&readyexceptfds);
+   if (sigmaskp_guest) {
+     oldmask_guest = m->sigmask;
++    KeepSigmask(m, oldmask_guest);
+     m->sigmask = *sigmaskp_guest;
+     SIG_LOGF("sigmask push %" PRIx64, m->sigmask);
+   }
+@@ -5649,6 +5662,7 @@ static i32 Select(struct Machine *m,          //
+     nanosleep(&wait, 0);
+   }
+   if (sigmaskp_guest) {
++    m->restoresigmask = false;
+     m->sigmask = oldmask_guest;
+     SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
+     // a signal the pushed mask held is delivered now, as Linux does on the way out (patch 0020)
+@@ -5915,6 +5929,7 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+     if ((sm = (const struct sigset_linux *)SchlepR(m, sigmaskaddr,
+                                                    sizeof(*sm)))) {
+       oldmask = m->sigmask;
++      KeepSigmask(m, oldmask);
+       m->sigmask = Read64(sm->sigmask);
+       SIG_LOGF("sigmask push %" PRIx64, m->sigmask);
+     } else {
+@@ -5941,6 +5956,7 @@ static int SysPpoll(struct Machine *m, i64 fdsaddr, u64 nfds, i64 timeoutaddr,
+     rc = -1;
+   }
+   if (sigmaskaddr) {
++    m->restoresigmask = false;
+     m->sigmask = oldmask;
+     SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
+     // a signal the pushed mask held is delivered now, as Linux does on the way out (patch 0020)
+@@ -6602,6 +6618,7 @@ static i32 EpollPwait(struct Machine *m, i32 epfd, i64 eventsaddr,
+   unassert(!pthread_sigmask(SIG_BLOCK, &block, &oldmask));
+   if (sigmaskp_guest) {
+     oldmask_guest = m->sigmask;
++    KeepSigmask(m, oldmask_guest);
+     m->sigmask = Read64(sigmaskp_guest->sigmask);
+     SIG_LOGF("sigmask push %" PRIx64, m->sigmask);
+   }
+@@ -6631,6 +6648,7 @@ static i32 EpollPwait(struct Machine *m, i32 epfd, i64 eventsaddr,
+     rc = -1;
+   }
+   if (sigmaskp_guest) {
++    m->restoresigmask = false;
+     m->sigmask = oldmask_guest;
+     SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
+     // a signal the pushed mask held is delivered now, as Linux does on the way out (patch 0016)
+@@ -6754,6 +6772,7 @@ static i32 EpollPwait(struct Machine *m, i32 epfd, i64 eventsaddr,
+     return ebadf();
+   if (sigmaskp_guest) {
+     oldmask_guest = m->sigmask;
++    KeepSigmask(m, oldmask_guest);
+     m->sigmask = Read64(sigmaskp_guest->sigmask);
+     SIG_LOGF("sigmask push %" PRIx64, m->sigmask);
+   }
+@@ -6778,6 +6797,7 @@ static i32 EpollPwait(struct Machine *m, i32 epfd, i64 eventsaddr,
+       break;
+   }
+   if (sigmaskp_guest) {
++    m->restoresigmask = false;
+     m->sigmask = oldmask_guest;
+     SIG_LOGF("sigmask pop %" PRIx64, m->sigmask);
+     // a signal the pushed mask held is delivered now, as Linux does on the way out

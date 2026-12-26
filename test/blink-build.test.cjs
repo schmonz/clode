@@ -17,7 +17,11 @@
 // /proc/self/fd/N without a host /proc (patch 0028), take preadv2's and pwritev2's flags from their sixth argument and
 // answer flags it cannot honor with EOPNOTSUPP (patch 0029), take a path /proc/self/fd/N/REST as REST under fd N's
 // directory where the host's /proc does not (patch 0030), end uname's release with the real host's name (patch 0031),
-// and its build log must show what patch 0001 lets through.
+// run a signal handler that a blocking call took under the thread's own host mask, so it can wait for a signal (patch
+// 0032), end such a handler at its own rt_sigreturn, not at that of a handler nested in it, or as soon as the guest
+// jumps out of it (patch 0033), save the mask from before such a call in the handler's frame (patch 0034), nest an
+// SA_ONSTACK handler below one already on the alternate stack (patch 0035), and its build log must show what patch
+// 0001 lets through.
 // The tests of a quarter-size JIT build a second Blink, or take BLINK_BUILT_QUARTER (see setupQuarter); the test of a
 // 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT; the test of the eventfd emulation forced on (patch 0024)
 // builds a fourth, or takes BLINK_BUILT_EVENTFD_EMU.
@@ -602,6 +606,16 @@ test('patch 0024: a build with the eventfd emulation forced on passes the eventf
   const ep = ev && buildStatic(t, c, 'epoll');
   if (!ep) return;
   runEventfdFixture(e, ev);
+  // A 16-byte write: the emulation refuses only a write under 8 bytes, so it moves 8, kernel 5.15's answer, whatever
+  // the host kernel gives (the fixture's sizes case takes either; this pins which). Not asserted on the hosts whose
+  // default build is the emulation (OpenBSD; this test skips there), where guests get this answer. MEASURED
+  // 2026-12-24 on pet, kernel 7.3.9: "write16: EINVAL" natively and under the default build, "write16: 8" under this
+  // one, -m and -j.
+  for (const flag of ['-m', '-j']) {
+    const r = spawnSync(path.join(e.out, 'blink'), [flag, ev, 'write16'],
+      { ...blinkOpts(e, 30000), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, 'write16: 8\n', `${flag}: exited ${r.status} (signal ${r.signal}): ${r.stderr}`);
+  }
   const want = ['pipe-in', 'socket-out', 'rdhup-hup', 'mod-in-to-out', 'del', 'errnos', 'oneshot', 'edge-triggered',
     'timeouts', 'fd-reuse', 'signal', 'maxevents', 'fork', 'pipe-reader-gone', 'socket-error', 'exclusive-mod',
     'dev-null', 'many-fds', 'eventfd'].map((w) => `${w}: ok\n`).join('') + 'epoll: all ok\n';
@@ -665,6 +679,144 @@ test('patch 0020: ppoll, pselect6 and rt_sigsuspend restore the signal mask as L
       `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
   }
+});
+
+// Patch 0032: Blink runs a guest signal handler inside the host call it interrupted (DeliverSignalRecursively), and
+// epoll_wait/epoll_pwait and rt_sigsuspend block every host signal around their wait, so the handler ran with every
+// host signal blocked. A handler that then waits for a signal (sigsuspend) never got the SIGSYS that Blink's tkill()
+// kicks a thread with, and waited for good: in Claude Code under Blink, JavaScriptCore's suspend/resume handshake on
+// the main thread, which hung the event loop (the "stall": stall-report.md). handmask.c's cases are Linux's answers.
+// MEASURED 2026-12-24 on linux-x64 (pet, kernel 7.3.9): natively every case ok; Blink 0001-0031, -m and -j:
+// "epoll_wait: FAIL the handler's sigsuspend was not woken by SIGUSR2 in 3 s", and run one case at a time,
+// epoll_wait, epoll_pwait and sigsuspend fail so, the others pass; 0001-0032 every case ok under -m and -j. (A check
+// of the thread's mask after each call was added in review and dropped in fix round 2: it failed on no build, as
+// handmask's second signal always nests synchronously; signest.c checks the mask after the call.) The all-blocked mask
+// also hung a handler that siglongjmps out of epoll_wait, and a thread created inside one: signest.c's "longjmp" and
+// "thread-in-handler", MEASURED the same day: natively ok; 0001-0031 -m and -j "longjmp: FAIL hung: killed after 10 s"
+// and "thread-in-handler: FAIL the thread H1 created was not woken by SIGUSR2 in 3 s"; 0001-0032 both ok.
+test('patch 0032: a signal handler run inside a blocking call can wait for a signal', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'handmask');
+  const nest = bin && buildStatic(t, c, 'signest');
+  if (!nest) return;
+  const want = ['epoll_wait', 'epoll_pwait', 'ppoll', 'poll', 'pselect6', 'select', 'nanosleep', 'read', 'sigsuspend']
+    .map((k) => `${k}: ok\n`).join('') + 'handmask: all ok\n';
+  for (const args of [['-m', bin], ['-j', bin]]) {
+    const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 60000), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, want,
+      `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+  runSignest(c, nest, ['longjmp', 'thread-in-handler']);
+});
+
+// Runs signest.c's `cases` under -m and -j: each must print "<case>: ok", then "signest: all ok". A case that hangs is
+// killed by the fixture after 10 s and reported, so the run takes at most about 10 s a case.
+function runSignest(c, bin, cases) {
+  const want = cases.map((k) => `${k}: ok\n`).join('') + 'signest: all ok\n';
+  for (const flag of ['-m', '-j']) {
+    const r = spawnSync(path.join(c.out, 'blink'), [flag, bin, ...cases],
+      { ...blinkOpts(c, 30000 + 12000 * cases.length), killSignal: 'SIGKILL' });
+    assert.strictEqual(r.stdout, want, `${flag}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    assert.strictEqual(r.status, 0, `${flag}: exited ${r.status} (signal ${r.signal})`);
+  }
+}
+
+// Patch 0033: SignalActor() ran the handler Blink took inside a call until the first rt_sigreturn, any handler's, so a
+// second handler, delivered while the first ran, ended the first one's run on its return: the call popped its mask
+// and returned with the first handler half done, whose own rt_sigreturn then left the call's mask as the thread's.
+// 0032 made this reachable from any signal the host delivers; a tgkill from another thread reached it before.
+// signest.c's nested cases are Linux's answers (the review's rev.c modes 1, 2, 3, 6). MEASURED 2026-12-24 on
+// linux-x64 (pet, kernel 7.3.9): natively every case ok; 0001-0031 -m and -j tgkill-nested "FAIL H1's mask at its end
+// is {WINCH}, want {HUP,ALRM}" and "the thread's mask after the call is {HUP}, want {WINCH}" (the other three "the
+// SIGUSR2 handler did not run while H1 ran", 0032's); 0001-0032 the same two lines for sigsuspend-nested,
+// epoll_pwait-nested and tgkill-nested, epoll_wait-nested ok; 0001-0031 plus 0033 alone, tgkill-nested ok; 0001-0033
+// every case ok under -m and -j.
+// Fix round 2: a handler that siglongjmps out of the call left the thread running inside SignalActor, one
+// instruction at a time without the JIT and a signal depth deeper, for good; 0033 now ends that at the first
+// instruction outside the handler. MEASURED 2026-12-24 (pet): with the frame check alone (0001-0034 as first
+// committed), -m and -j, "longjmp-depth: FAIL the handler's mask is {WINCH}, want {HUP,ALRM}" (Blink stopped running
+// handlers inside calls at kMaxSigDepth), and -Z -m counted interps 15013876-15013977 for longjmp-loop and
+// longjmp-altstack-loop in the case's process (the 3-million-step loop interpreted, in every run); now every case ok
+// and the largest interps 13547-14179.
+// Fix round 3: the interps count is judged against loop-control, the same loop with no handler, so a host whose JIT
+// runs but does not compile the loop (both then about 15M) does not fail it; MEASURED under -j on pet, which
+// interprets everything: loop-control 15166319, longjmp-loop 15166557. And the jump-out test now asks that sp land on
+// the interrupted stack's own mapping: before, a SA_RESTART handler that switched to a coroutine on a mapping above
+// the stack was taken as gone and its read returned EINTR (coroutine-above, MEASURED: 0001-0035 of round 2, -m and
+// -j, "read returned -1 (errno 4), want 1"; now ok, as natively). Where no mapping above the stack can be had, the
+// case says so and passes.
+// Fix round 4: coroutine-above's mapping now goes 1 MiB above the next 16 MiB boundary over the stack, so a gap, not
+// the 64 MiB cap, keeps it apart (before, the first hint landed about 65 MiB up and the cap alone decided:
+// review-r3 Mn2); a farther fallback is reported as a diagnostic. And the ratio check skips, saying so, when
+// loop-control itself was interpreted (1M or more interps), where it would pass without testing anything.
+test('patch 0033: a handler nested in one Blink runs inside a call does not end it early', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'signest');
+  if (!bin) return;
+  runSignest(c, bin, ['sigsuspend-nested', 'epoll_pwait-nested', 'epoll_wait-nested', 'tgkill-nested',
+    'longjmp-depth', 'longjmp-loop', 'longjmp-altstack-loop', 'loop-control']);
+  for (const flag of ['-m', '-j']) {
+    const r = spawnSync(path.join(c.out, 'blink'), [flag, bin, 'coroutine-above'],
+      { ...blinkOpts(c, 60000), killSignal: 'SIGKILL' });
+    assert.match(r.stdout, /^coroutine-above: ok( \(no mapping above the stack\))?\nsignest: all ok\n$/,
+      `${flag}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
+    const note = /^coroutine-above: note: .*$/m.exec(r.stderr);
+    if (note || /no mapping/.test(r.stdout)) {
+      t.diagnostic(`${flag}: ${note ? note[0] : 'no mapping above the stack'}: only the 64 MiB cap was tested`);
+    }
+  }
+  // blink -Z prints its counters for each process: the case's own, the fixture's parent, a case's child
+  const interps = (name) => {
+    const r = runGuest(c, ['-Z', '-m', bin, name]);
+    assert.strictEqual(r.status, 0, `-Z -m ${name}: exited ${r.status}: ${r.stdout}${r.stderr.slice(0, 2000)}`);
+    const n = [...r.stderr.matchAll(/^interps\s+=\s+(\d+)$/mg)].map((m) => Number(m[1]));
+    return n.length ? Math.max(...n) : null;
+  };
+  const control = interps('loop-control');
+  if (control === null) return t.skip('blink -Z prints no interps counter here');
+  // a JIT that compiled the loop leaves about 14k; about 15M means it was interpreted, and stuck and fixed look alike
+  if (control >= 1000000) {
+    return t.skip(`-Z -m loop-control: interps ${control}: the JIT did not compile the loop, so the jump-out check ` +
+      'cannot tell stuck from fixed here');
+  }
+  for (const name of ['longjmp-loop', 'longjmp-altstack-loop']) {
+    const n = interps(name);
+    assert.ok(n < 10 * control,
+      `-Z -m ${name}: interps ${n}, loop-control ${control}: the thread ran on without its JIT after the jump`);
+  }
+});
+
+// Patch 0034: a handler Blink ran inside rt_sigsuspend, ppoll, pselect6 or epoll_pwait saved the call's mask in its
+// frame's uc_sigmask; Linux saves the mask from before the call. MEASURED 2026-12-24 on linux-x64 (pet, kernel
+// 7.3.9): natively every uc_sigmask case ok; 0001-0031, 0001-0032 and 0001-0033, -m and -j, each "FAIL the handler's
+// uc_sigmask is {HUP}, want {WINCH}"; 0001-0034 every case ok.
+test('patch 0034: a handler run inside a call with its own mask saves the mask from before the call', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'signest');
+  if (!bin) return;
+  runSignest(c, bin, ['uc_sigmask-sigsuspend', 'uc_sigmask-epoll_pwait', 'uc_sigmask-ppoll', 'uc_sigmask-pselect6']);
+});
+
+// Patch 0035: DeliverSignal() put an SA_ONSTACK handler's frame at the top of the alternate stack even when the thread
+// was already running on it, over the running handler's frame. MEASURED 2026-12-24 on linux-x64 (pet): natively both
+// cases ok; 0001-0034, -m and -j, both "FAIL hung: killed after 10 s" (the 0033 review saw glibc's "stack smashing
+// detected" with its own fixture); 0001-0035 both ok. Fix round 3: a nested frame that does not fit on the alternate
+// stack kills the process with SIGSEGV, as Linux's get_sigframe() and force_sigsegv() do (altstack-overflow, MEASURED:
+// natively ok; 0001-0035 of round 2, -m and -j, "H2 ran: its frame was put below the alternate stack"; now ok).
+test('patch 0035: an SA_ONSTACK handler nested in one on the alternate stack goes below it', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'signest');
+  if (!bin) return;
+  runSignest(c, bin, ['altstack-nested', 'altstack-nested-epoll_wait', 'altstack-overflow']);
 });
 
 // Patch 0021: without linear memory (-m, and always on NetBSD) a guest file or shared mapping is "mug" pages, and Blink

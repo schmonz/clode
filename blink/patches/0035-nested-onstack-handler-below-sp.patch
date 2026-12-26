@@ -1,0 +1,98 @@
+blink patch 0035: an SA_ONSTACK handler for a signal that comes while the thread already runs on the alternate stack
+nests its frame below the current sp, as Linux does, not over the running handler's frame
+
+Bug: DeliverSignal() put an SA_ONSTACK handler's frame at the top of the alternate stack whenever one was set up (not
+SS_DISABLE), without asking whether the thread was already running on it. A second SA_ONSTACK signal that came while
+an SA_ONSTACK handler H1 ran got its frame at the same address as H1's: H1's frame and the top of the stack it was
+running on were overwritten. Linux's get_sigframe() takes the top only when sp, less the 128-byte red zone, is not
+already on that stack (on_sig_stack()), and otherwise nests below sp (read from the kernel source; the fixture's
+native run below is the measurement). The 0033 review measured the result with its xtra.c alt-plain and alt-incall:
+the guest died with glibc's "*** stack smashing detected ***", and Blink then hung. At 0001-0031 that happened in
+plain code; inside a call (epoll_wait) 0001-0031 held the second signal (its host mask was all-blocked), and from 0032
+on, which runs the handler under the thread's own host mask, it happens there too.
+
+Fix: DeliverSignal() takes the top of the alternate stack only when sp less the red zone is not on it
+(IsOnSigaltstack(), from patch 0033); otherwise the frame goes below the current sp, minus the red zone, as for a
+handler without SA_ONSTACK. And as get_sigframe() does, a frame that is put on the alternate stack, or nested on it
+(sp was on it), and does not fit there is not written below it: SIGSEGV's handler is reset to the default and the
+process is terminated with SIGSEGV (TerminateSignal), as force_sigsegv() ends a SIGSEGV that does not fit. General
+code, no #ifdef. Before (fix round 2) Blink wrote that frame below the alternate stack, into whatever was mapped there:
+the r2 review measured 440 bytes of the page under a 16 KiB alternate stack overwritten, where Linux kills.
+
+Not changed: for a signal other than SIGSEGV, Linux's force_sigsegv() sends a SIGSEGV (force_sig()), and a program's
+own SIGSEGV handler might catch that; Blink terminates the process in every case. In the nested case Linux is fatal
+too, because the SIGSEGV frame faces the same sp and overflows the same way. Measured (fix round 4, 2026-12-25, pet):
+the altstack-overflow setup with no SIGSEGV handler, with one without SA_ONSTACK, and with one with SA_ONSTACK dies of
+signal 11 in all three cases, natively and under Blink 0001-0035, -m and -j (the r3 review's segvcatch0/1/2). Only a
+frame that does not fit an empty alternate stack, with a SIGSEGV handler that is not SA_ONSTACK, might differ: not
+measured, UNVERIFIED whether Linux's sigaltstack size check or Blink's frame size (about 1.3 KB, below MINSIGSTKSZ)
+leaves that case reachable at all. Blink's SS_AUTODISARM handling (it clears the flag at
+the first on-stack delivery, where Linux disarms the stack for the handler and restores it at sigreturn) is as
+before: read from the code, not measured.
+
+Repro: test/fixtures/blink/signest.c altstack-nested and altstack-nested-epoll_wait (test/blink-build.test.cjs "patch
+0035"): a 64 KiB alternate stack; SIGALRM's H1 and SIGUSR2's H2 are both SA_ONSTACK; H1 fills 256 bytes of locals,
+tells a child it runs and spins until H2 has run, then checks its locals; the child kill()s SIGUSR2 at the process.
+H1 runs in plain code, or inside epoll_wait. Linux: H2 runs inside H1 and H1's locals are untouched. And
+altstack-overflow: a 16 KiB alternate stack over a mapped page; H1 uses all but 768 bytes of it, then H2 comes, whose
+frame does not fit. Linux: the process dies of SIGSEGV.
+  gcc -static -O1 -pthread -o signest signest.c && OUT/blink -m signest && OUT/blink -j signest
+
+Evidence (linux-x64: pet-power-plant, kernel 7.3.9, in rootless podman baude-dev, gcc 13; 2026-12-24):
+- natively: both cases ok.
+- Blink 0001-0034, and fix round 2's 0001-0033 and 0001-0034 (without this patch), -m and -j: both cases "FAIL hung:
+  killed after 10 s" (the case's process never finished; the fixture killed it). xtra.c alt-plain and alt-incall
+  under 0001-0034 -m: killed by the timeout.
+- Blink 0001-0035, -m and -j: both ok, 5 of 5 runs each (fix-0032-report.md, Round 2); xtra.c alt-plain and
+  alt-incall ok (-m), "h1n=1 h2_in_h1=1".
+- altstack-overflow (fix round 3, 2026-12-25): natively ok (the process dies of SIGSEGV), 3 of 3; round 2's 0001-0035,
+  -m and -j, "FAIL H2 ran: its frame was put below the alternate stack, want death by SIGSEGV"; now ok, 5 of 5 under
+  -m and -j (Blink logs "terminating due to SIGSEGV").
+Tiers: measured on linux-x64 only. Host-independent (signal.c); the BSD and arm64 hosts need the re-gate with
+0032's. Whether Bun/JavaScriptCore ever nests SA_ONSTACK handlers is UNVERIFIED.
+
+diff --git a/blink/signal.c b/blink/signal.c
+index 3e35ef8..8616757 100644
+--- a/blink/signal.c
++++ b/blink/signal.c
+@@ -89,6 +89,7 @@ bool IsSignalSerious(int sig) {
+ 
+ void DeliverSignal(struct Machine *m, int sig, int code) {
+   u64 sp;
++  bool altstack;
+   struct SignalFrame sf;
+   UnmuteJit(g_machine);
+   if (IsMakingPath(g_machine))
+@@ -186,8 +187,14 @@ void DeliverSignal(struct Machine *m, int sig, int code) {
+   // SA_ONSTACK then use that alternative stack for signal handling
+   // otherwise use the current stack, and do not touch the red zone
+   // because gcc assumes that it owns the 128 bytes underneath rsp.
++  // a thread already on that stack (in a handler there that this
++  // signal interrupts) nests below its sp, as linux does, and not at
++  // the top, where the running handler's own frame is (patch 0035)
++  altstack = IsOnSigaltstack(m, Read64(m->sp));
+   if ((Read64(m->system->hands[sig - 1].flags) & SA_ONSTACK_LINUX) &&
+-      !(Read32(m->sigaltstack.flags) & SS_DISABLE_LINUX)) {
++      !(Read32(m->sigaltstack.flags) & SS_DISABLE_LINUX) &&
++      !IsOnSigaltstack(m, Read64(m->sp) - kRedzoneSize)) {
++    altstack = true;
+     sp = Read64(m->sigaltstack.sp) + Read64(m->sigaltstack.size);
+     if (Read32(m->sigaltstack.flags) & SS_AUTODISARM_LINUX) {
+       Write32(m->sigaltstack.flags,
+@@ -206,6 +213,16 @@ void DeliverSignal(struct Machine *m, int sig, int code) {
+   sp = ROUNDDOWN(sp, 16);
+   sp -= sizeof(sf);
+   unassert((sp & 15) == 8);
++  // a frame put on the alternate stack, or nested on it, that would run off
++  // its bottom is not written there: linux's get_sigframe() refuses it, and
++  // force_sigsegv() kills the process with SIGSEGV, its handler reset to the
++  // default first (patch 0035)
++  if (altstack && !IsOnSigaltstack(m, sp)) {
++    LOGF("signal frame for %s would overflow the alternate stack",
++         DescribeSignal(sig));
++    Write64(m->system->hands[SIGSEGV_LINUX - 1].handler, SIG_DFL_LINUX);
++    TerminateSignal(m, SIGSEGV_LINUX, SI_KERNEL_LINUX);
++  }
+   SIG_LOGF("restorer is %" PRIx64, Read64(m->system->hands[sig - 1].restorer));
+   memcpy(sf.ret, m->system->hands[sig - 1].restorer, 8);
+   Write64(sf.uc.fpstate, sp + offsetof(struct SignalFrame, fp));

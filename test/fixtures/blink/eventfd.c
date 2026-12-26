@@ -12,6 +12,8 @@
 // The blocking cases order their threads by sleeps (200 ms; 100 ms for block-restart's signal). Under load, a side that
 // has not blocked yet when the other acts still gives the same answer (the read or write then just does not block, or
 // the handler runs first), so those cases cannot fail or pass wrongly from it; they only test less.
+// `eventfd-static write16` instead prints which of Linux's two answers a 16-byte write gets (see sizes): "write16: 8"
+// (kernel 5.15) or "write16: EINVAL" (kernel 7.3), and exits 0: a measurement, not a case.
 // `eventfd-static reuse` runs two other cases: a read blocked on an eventfd whose fd number another thread closes and
 // reuses, or dup2()s a pipe onto, goes on with the eventfd it started on (Linux's answer; patch 0024). Where the host's
 // own eventfd serves the guest these ask the host kernel, not Blink, so they are not in the main list.
@@ -143,7 +145,9 @@ static void semaphore(void) {
   ok();
 }
 
-// A buffer under 8 bytes: EINVAL both ways. Over 8: 8 bytes moved, rc 8.
+// A buffer under 8 bytes: EINVAL both ways. A read of over 8: 8 bytes moved, rc 8. A write of over 8 is Linux's
+// either way: kernel 5.15 moves 8 bytes (rc 8), kernel 7.3 refuses it (-1 EINVAL) and the counter is unchanged
+// (MEASURED natively: kernel 5.15 in patch 0024's Evidence; pet, kernel 7.3.9, 2026-12-24).
 static void sizes(void) {
   int fd = efd(0, EFD_NONBLOCK);
   uint64_t big[2] = {6, 99};
@@ -151,7 +155,12 @@ static void sizes(void) {
   ssize_t rc = write(fd, small, 4);
   if (rc != -1 || errno != EINVAL) fail("write of 4 bytes: rc=%zd errno %d, want -1 EINVAL", rc, errno);
   rc = write(fd, big, 16);
-  if (rc != 8) fail("write of 16 bytes: rc=%zd (errno %d), want 8", rc, errno);
+  if (rc == -1 && errno == EINVAL) {
+    want_eagain_read(fd, "after a refused write of 16 bytes");
+    put(fd, 6);
+  } else if (rc != 8) {
+    fail("write of 16 bytes: rc=%zd (errno %d), want 8 or -1 EINVAL", rc, errno);
+  }
   rc = read(fd, small, 4);
   if (rc != -1 || errno != EINVAL) fail("read of 4 bytes: rc=%zd errno %d, want -1 EINVAL", rc, errno);
   big[0] = big[1] = 0;
@@ -603,6 +612,15 @@ static void maxpoll(void) {
          POLLOUT);
 }
 
+static void write16(void) {
+  int fd = efd(0, EFD_NONBLOCK);
+  uint64_t big[2] = {6, 99};
+  ssize_t rc = write(fd, big, 16);
+  if (rc == -1 && errno == EINVAL) printf("write16: EINVAL\n");
+  else if (rc == -1) printf("write16: -1 errno %d\n", errno);
+  else printf("write16: %zd\n", rc);
+}
+
 int main(int argc, char *argv[]) {
   static const struct { const char *name; void (*fn)(void); } cases[] = {
     {"create", create}, {"counter", counter}, {"semaphore", semaphore}, {"sizes", sizes}, {"limits", limits},
@@ -615,6 +633,8 @@ int main(int argc, char *argv[]) {
   if (argc == 4 && !strcmp(argv[1], "exec-child")) return exec_child(atoi(argv[2]), atoi(argv[3]));
   g_case = "maxpoll";
   if (argc > 1 && !strcmp(argv[1], "maxpoll")) return maxpoll(), 0;
+  g_case = "write16";
+  if (argc > 1 && !strcmp(argv[1], "write16")) return write16(), 0;
   if (argc > 1 && !strcmp(argv[1], "reuse")) {
     g_case = "reuse-close";
     reuse(0);

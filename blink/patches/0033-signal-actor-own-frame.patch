@@ -1,0 +1,347 @@
+blink patch 0033: the handler Blink runs inside an interrupted call ends at its own rt_sigreturn, not at the first
+rt_sigreturn of any handler
+
+Bug: Blink runs a guest signal handler H1 that a blocking call took inside that call (CheckInterrupt ->
+DeliverSignalRecursively -> SignalActor), until "the handler returns": SignalActor() stopped at the first
+rt_sigreturn, any handler's (SigRestore() sets m->restored for each). A second signal that comes while H1 runs is
+delivered at an instruction boundary inside that same loop (CheckForSignals -> DeliverSignal), and its handler H2's
+rt_sigreturn, which returns into H1's code, ended the loop: the call unwound with H1 half done. The call then popped
+its mask (rt_sigsuspend, epoll_pwait, ppoll, pselect6) and returned, the guest went on in the middle of H1 under the
+pre-call mask (H1's own signal and sa_mask unblocked, so SA_NODEFER's absence no longer held), and H1's own
+rt_sigreturn later restored its frame's mask, which was the call's: the call's mask stayed the thread's for good. For a
+rt_sigsuspend, that is usually "everything but X", so the thread then blocked almost every guest signal.
+Before patch 0032 only a signal another guest thread sends (Blink's tkill enqueues it and raises attention itself)
+could come during such a handler, because the call's all-blocked host mask held the rest; 0032 runs the handler under
+the thread's own host mask, so a signal the host delivers (SIGCHLD, SIGALRM, SIGWINCH, a kill() from another process)
+can now come too. Measured below: the tgkill path fails at 0001-0031, and the kill() path fails at 0001-0032 only.
+
+Fix: DeliverSignalRecursively() takes the address of the signal frame DeliverSignal() has just built (sp), SigRestore()
+records the address of the frame it restored, and SignalActor() stops only when that is its own frame; another
+handler's rt_sigreturn clears m->restored and the loop goes on. General code, no #ifdef.
+
+A handler that never returns: one that siglongjmps (or setcontexts) out of the call. Before this patch the thread ran
+on inside SignalActor, one instruction at a time without the JIT and one signal depth deeper, until whichever handler
+next returned ended that loop and unwound the abandoned call under the guest's feet (its mask pop over the mask
+siglongjmp set, its result into ax). The frame check alone made that worse: only a sigreturn at exactly the abandoned
+frame's address, a coincidence of stack depth, ended the loop, so the thread mostly stayed JIT-less for good, and
+each such jump left the depth one higher (at kMaxSigDepth, 8, Blink stops running handlers inside calls, and then a
+handler runs under the pre-call mask, not the call's mask plus its own signal). So SignalActor() also watches for the
+guest leaving the handler (IsHandlerAbandoned). A jump out lands on the stack the handler interrupted, at or above
+the sp its frame saved (`intsp`: a sigsetjmp context is an ancestor of the interrupted call). So the guest has left
+when sp is at or above `intsp` and every page from `intsp` up to sp is mapped (IsOneStack: one stack mapping, not a
+second one beyond a gap, and at most 64 MiB), or when the handler interrupted code on the alternate stack
+(IsOnSigaltstack, Linux's on_sig_stack()) and sp is off it; with sp on the alternate stack, only when the frame is
+there too and sp is above it. A handler running sits below its frame, which is below `intsp` (a handler nested in it
+too, or on the alternate stack if it is SA_ONSTACK), and between its `ret` and its rt_sigreturn sp is 8 bytes above
+the frame's start, inside it. A handler that switches to a coroutine on a stack of its own is not taken as gone, even
+when that mapping lies above the thread's stack; the page of an sp judged so is remembered, so a coroutine running
+there does not walk the pages at each instruction. At the first instruction out, SignalActor() returns; the call ends
+at once without restarting (CheckInterrupt, SysSigprocmask's delivery loop), and OpSyscall() leaves ax alone and puts
+back the mask the guest had when it left (m->abandoned, m->abandonedmask), so the call's pop does not stick; the host
+mask, sigdepth and the JIT come back as for a handler that returned. The call's own write-backs (ppoll's remaining
+timeout, say) still happen, before the guest runs a single instruction at its jump target, as Linux writes them
+before it runs the handler. Since the loop ends at the first instruction outside the handler, no later frame can be
+built at a still-watched handler's address (a new frame goes below an sp that is already above the old frame), so the
+coincidence above no longer ends anything; with patch 0035, neither can a nested SA_ONSTACK frame (below).
+
+Not changed: Blink's DeliverSignal() put an SA_ONSTACK handler's frame at the top of the alternate stack even when the
+thread already ran on it, so a nested SA_ONSTACK handler's frame landed on the running one's, overwriting the outer
+handler's frame and stack. Measured by the 0033 review (its xtra.c alt-*: glibc's "*** stack smashing detected ***",
+then Blink hung) and by signest.c's altstack-nested cases (the case never finished), at 0001-0031 already in plain
+code and, from 0032 on, inside epoll_wait too. Fixed separately, by patch 0035.
+A handler's own edit of its frame's uc_sigmask is still undone by the call's pop (patch 0034's header).
+
+Repro: test/fixtures/blink/signest.c (test/blink-build.test.cjs "patch 0033"): mask {WINCH}; sigsuspend({HUP}) or
+epoll_pwait(..., {HUP}) or epoll_wait; SIGALRM's handler H1 tells a child it runs and spins until SIGUSR2's handler has
+run; the child kill()s SIGUSR2 at the process. And the sigsuspend case in a second thread with both signals tgkill'd
+at it. Linux: SIGUSR2's handler runs inside H1, H1's tail runs under {HUP,ALRM} ({WINCH,ALRM} for epoll_wait), the call
+ends -1 EINTR, and the mask after it is {WINCH}. (These are the review's rev.c modes 1, 2, 3 and 6.) And for a handler
+that jumps out: longjmp-depth (H1 siglongjmps out of epoll_wait 10 times, then a handler run inside epoll_pwait({HUP})
+must run under {HUP,ALRM}), longjmp-loop and longjmp-altstack-loop (H1, on the thread's stack or SA_ONSTACK, jumps out
+of epoll_wait, then a loop of 3 million steps runs; the test counts the instructions Blink interpreted one at a time,
+blink -Z's interps: a thread stuck in SignalActor interprets every step).
+  gcc -static -O1 -pthread -o signest signest.c && OUT/blink -m signest && OUT/blink -j signest
+
+Evidence (linux-x64: pet-power-plant, kernel 7.3.9, in rootless podman baude-dev, gcc 13; 2026-12-24), the four cases:
+- natively: every case ok, 3 of 3 runs.
+- Blink 0001-0031, -m and -j: sigsuspend-, epoll_pwait- and epoll_wait-nested "FAIL the SIGUSR2 handler did not run
+  while H1 ran" (the all-blocked host mask held it; 0032's), tgkill-nested "FAIL H1's mask at its end is {WINCH}, want
+  {HUP,ALRM}" and "FAIL the thread's mask after the call is {HUP}, want {WINCH}".
+- Blink 0001-0032, -m and -j: sigsuspend- and epoll_pwait-nested and tgkill-nested fail with those two lines,
+  epoll_wait-nested ok (no call mask to leak, and H1's tail still has ALRM).
+- Blink 0001-0031 plus this patch (applied with fuzz, a measurement only), -m and -j: tgkill-nested ok, the three
+  kill() cases as at 0001-0031. So the bug predates 0032, and this patch fixes it on its own.
+- Blink 0001-0033, -m and -j: every case ok; handmask every case ok.
+The jump-out cases (fix round 2, the same host, 2026-12-24):
+- natively: ok.
+- Blink 0001-0034 with this patch's first version (the frame check alone), -m and -j: longjmp-depth "FAIL the
+  handler's mask is {WINCH}, want {HUP,ALRM}"; longjmp-loop and longjmp-altstack-loop print ok, but blink -Z -m counts
+  interps 15013969 and 15013977 in the case's process (13458-17528 in the others).
+- Blink 0001-0033 as here (without 0034), -m and -j: longjmp-depth gets past the depth (its remaining failure is
+  0034's uc_sigmask); longjmp-loop's interps (-Z -m) 13547.
+- Blink 0001-0035, -m and -j: every signest case ok, 5 of 5 runs each; longjmp-loop's and longjmp-altstack-loop's
+  largest interps 13767-14179 over 5 runs each, against 15013876 and 15013956 (every run) at 0001-0034 as first
+  committed (fix-0032-report.md, Round 2).
+- The review's xtra.c under -m (loop time after the jump over the time before it; native 1.4, 0.8, 0.8): jit 28.0
+  then 1.9 after a returning handler with the first version, 1.4 then 1.1 now; jit2 (the returning handler's kill() from
+  a deeper frame) 66.0 then, 3.0 now; nodefer, three and exec ok on both.
+- A SA_RESTART handler that siglongjmps out of a read() of an idle pipe, 12 times: "restart-longjmp: ok" natively and
+  under both versions, -m and -j (the read does not restart and block).
+Fix round 3 (the same host, 2026-12-25): the round-2 test (sp above the frame, on any mapping) took a coroutine switch
+to a stack mapped above the frame as a jump out; the call then ended at once, and a SA_RESTART read returned EINTR
+where Linux restarts it. Measured by the r2 review (its r2.c coro-restart-high, -m) and by signest.c coroutine-above
+(SA_RESTART H1 inside read() swapcontext()s to a coroutine on a 1 MiB mapping above the stack, which spins 300 ms and
+swaps back; a child writes a byte at 600 ms): natively ok, 3 of 3; round 2's 0001-0035, -m and -j, "read returned -1
+(errno 4), want 1"; now ok, 5 of 5 under -m and -j. The jump-out cases (longjmp, longjmp-depth, longjmp-loop,
+longjmp-altstack-loop) stay ok; loop-control (the loop alone) gives the interps baseline: 13804-13858 under -Z -m,
+longjmp-loop 13980, and 15166319 against 15166557 under -j, which interprets every instruction.
+Fix round 4 (the same host, 2026-12-25; tests and this text only, no code change): that coroutine-above mapping landed
+about 65 MiB above the stack, so the 64 MiB cap decided, not the gap check (the r3 review). Its mapping now goes 1 MiB
+above the next 16 MiB boundary over the stack (under Blink -m, 0x500000100000, with a gap below it). With IsOneStack
+reduced to the distance test alone, the new case FAILs, 5 of 5 under -m and -j ("read returned -1 (errno 4)"), where
+round 3's case passed, 3 of 3; with this patch it is ok, 5 of 5. A false negative, measured as the r3 review did
+(its probe tosched-heap, -Z -m, 2 runs): main sigsetjmp()s and swapcontext()s into a coroutine on a malloc'd stack,
+which blocks in epoll_wait; H1, run inside that call, siglongjmp()s back to main, which then runs a 3-million-step
+loop. Natively the loop takes 0.039 s. Round 2's build counts interps 13362-13438. This patch counts 15014569-15014581
+(the loop takes 1.48-1.72 s against 0.05-0.16 s): main's stack is a mapping apart from the coroutine's, where the
+interrupted sp was, so the jump is not taken as gone, and the thread runs on inside SignalActor without its JIT and one
+signal depth deeper, for good. The jump goes to the scheduler's own stack, not to an ancestor of the interrupted call,
+and at the moment of the switch it looks the same as a coroutine switch that will come back. Not fixed; UNVERIFIED
+that any program in Claude Code's guest does this (the r3 review reads Bun/JavaScriptCore as running no guest
+coroutines; not measured).
+Tiers: measured on linux-x64 only. The change is host-independent (syscall.c, signal.c, signal.h, machine.h); the BSD
+and arm64 hosts need the re-gate with 0032's. Still taken as gone (not measured; UNVERIFIED that any program does
+this): a coroutine switch from a handler that interrupted code on the alternate stack, to a stack off it; and one to a
+stack in the same mapping as the interrupted one, above `intsp` (an array in an outer function's frame, say). The call
+then ends early, and the handler's later rt_sigreturn restores its frame outside it, as a handler run after the call
+does; for a SA_RESTART call that turns the restart into EINTR. Not taken as gone (the false negative above): a jump
+from a handler that interrupted a call on a coroutine's stack to a context on another mapping, such as the
+scheduler's, or lower than `intsp` in the same one; and one to an ancestor more than 64 MiB above `intsp` (not
+measured).
+
+diff --git a/blink/machine.h b/blink/machine.h
+index e53b05e..326f6f1 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -465,6 +465,9 @@ struct Machine {               //
+   _Atomic(bool) invalidated;             // the tlb must be flushed
+   _Atomic(u64) jitepoch;                 // nonzero while running jit code
+   bool restored;                         // [attention] rt_sigreturn()'d
++  i64 restoredframe;                     // the frame rt_sigreturn() restored
++  u64 abandonedmask;                     // the guest's mask when it left
++  bool abandoned;                        // a handler in this call never returned
+   bool selfmodifying;                    // [attention] need usmc restore
+   bool reserving;                        //
+   bool insyscall;                        //
+@@ -507,7 +510,7 @@ extern const nexgen32e_f kSax[3];
+ 
+ struct System *NewSystem(struct XedMachineMode);
+ void FreeSystem(struct System *);
+-void SignalActor(struct Machine *);
++bool SignalActor(struct Machine *, i64);
+ void SetMachineMode(struct Machine *, struct XedMachineMode);
+ struct Machine *NewMachine(struct System *, struct Machine *);
+ i64 AreAllPagesUnlocked(struct System *) nosideeffect;
+diff --git a/blink/signal.c b/blink/signal.c
+index d8766c9..6010413 100644
+--- a/blink/signal.c
++++ b/blink/signal.c
+@@ -227,7 +227,15 @@ void DeliverSignal(struct Machine *m, int sig, int code) {
+   }
+ }
+ 
++// Whether `sp` is on the thread's alternate signal stack, as Linux's on_sig_stack() decides it (patch 0033).
++bool IsOnSigaltstack(struct Machine *m, u64 sp) {
++  u64 base = Read64(m->sigaltstack.sp), size = Read64(m->sigaltstack.size);
++  return !(Read32(m->sigaltstack.flags) & SS_DISABLE_LINUX) && size &&
++         sp > base && sp - base <= size;
++}
++
+ void SigRestore(struct Machine *m) {
++  i64 frame;
+   struct SignalFrame sf;
+   // when the guest returns from the signal handler, it'll call a
+   // pointer to the sa_restorer trampoline which is assumed to be
+@@ -238,8 +246,9 @@ void SigRestore(struct Machine *m) {
+   //
+   // which doesn't change SP, thus we can restore the SignalFrame
+   // and load any change that the guest made to the machine state
+-  SYS_LOGF("rt_sigreturn(%#" PRIx64 ")", Read64(m->sp) - 8);
+-  unassert(!CopyFromUserRead(m, &sf, Read64(m->sp) - 8, sizeof(sf)));
++  frame = Read64(m->sp) - 8;
++  SYS_LOGF("rt_sigreturn(%#" PRIx64 ")", frame);
++  unassert(!CopyFromUserRead(m, &sf, frame, sizeof(sf)));
+   m->ip = Read64(sf.uc.rip);
+   m->flags = Read64(sf.uc.eflags);
+   m->sigmask = Read64(sf.uc.sigmask);
+@@ -283,6 +292,7 @@ void SigRestore(struct Machine *m) {
+     memset(m->ymmh, 0, sizeof(m->ymmh));
+   }
+   m->restored = true;
++  m->restoredframe = frame;
+   atomic_store_explicit(&m->attention, true, memory_order_release);
+ }
+ 
+diff --git a/blink/signal.h b/blink/signal.h
+index 676d127..18147e0 100644
+--- a/blink/signal.h
++++ b/blink/signal.h
+@@ -19,6 +19,7 @@ struct SignalFrame {
+ bool IsSignalSerious(int);
+ bool IsSignalQueueable(int);
+ void SigRestore(struct Machine *);
++bool IsOnSigaltstack(struct Machine *, u64);
+ bool IsSignalIgnoredByDefault(int);
+ bool IsSignalDefaultEmulated(int);
+ void SetHostSignalDefault(int);
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 17cea62..6c9dae8 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -227,20 +227,73 @@ const char *GetDirFildesPath(struct System *s, int fildes) {
+   return 0;
+ }
+ 
+-void SignalActor(struct Machine *m) {
++// Whether the pages from `lo` up to `hi` are all mapped: one stack, not two mappings with a gap between them. More
++// than 64 MiB apart is taken as two. Looks only, as a fault would not: no errno or segvcode left behind.
++static bool IsOneStack(struct Machine *m, u64 lo, u64 hi) {
++  bool ok;
++  int err = errno;
++  i8 segvcode = m->segvcode;
++  ok = hi - lo <= 64 * 1024 * 1024 && IsValidMemory(m, lo, hi - lo + 1, PROT_READ);
++  m->segvcode = segvcode;
++  errno = err;
++  return ok;
++}
++
++// Whether the guest has left the handler whose signal frame is at `frame` for good (a siglongjmp or setcontext out of
++// it). `intsp` is the sp the handler interrupted, which its frame saved. A jump out lands at or above `intsp` on the
++// same stack, the interrupted code's (a sigsetjmp context is an ancestor of the interrupted call), so: sp is at or
++// above `intsp` with every page between mapped, or the handler was interrupted on the alternate stack and sp has left
++// it. While the handler runs, sp is below its frame, which is below `intsp`, or on the alternate stack in a handler
++// nested in it; between its `ret` and its rt_sigreturn, sp is just above the frame's start. A handler that switches
++// to a coroutine's stack, a mapping of its own, is not taken as gone, even if that mapping lies above `intsp`.
++// `*other` caches the page of an sp so judged, so that a coroutine running there does not walk the pages again at
++// each instruction (patch 0033).
++static bool IsHandlerAbandoned(struct Machine *m, i64 frame, u64 intsp,
++                               u64 *other) {
++  u64 sp = Read64(m->sp);
++  if (IsOnSigaltstack(m, sp))
++    return IsOnSigaltstack(m, frame) &&
++           sp > (u64)frame + sizeof(struct SignalFrame);
++  if (IsOnSigaltstack(m, intsp))
++    return true;
++  if (sp < intsp || (sp & -4096) == *other)
++    return false;
++  if (IsOneStack(m, intsp, sp))
++    return true;
++  *other = sp & -4096;
++  return false;
++}
++
++// Runs the guest's handler whose signal frame is at `frame` until it returns, that is until rt_sigreturn() restores
++// that frame. Another handler can run in here too: one for a signal that came while this one ran, delivered at an
++// instruction boundary (CheckForSignals), returns into this handler's code, and this handler goes on. Returns true
++// if the guest left the handler without returning from it (IsHandlerAbandoned), at the first instruction it is out,
++// so that the thread does not run on in here, without the JIT and a signal depth deeper (patch 0033).
++bool SignalActor(struct Machine *m, i64 frame) {
++  u8 w[8];
++  u64 intsp, other = -1;
++  unassert(!CopyFromUserRead(m, w, frame + offsetof(struct SignalFrame, uc.rsp), 8));
++  intsp = Read64(w);
+   for (;;) {
+     STATISTIC(++interps);
+     JitlessDispatch(DISPATCH_NOTHING);
++    if (atomic_load_explicit(&m->attention, memory_order_acquire) &&
++        m->restored) {
++      if (m->restoredframe == frame)
++        return false;
++      m->restored = false;
++    }
++    if (IsHandlerAbandoned(m, frame, intsp, &other))
++      return true;
+     if (atomic_load_explicit(&m->attention, memory_order_acquire)) {
+-      if (m->restored)
+-        break;
+       CheckForSignals(m);
+     }
+   }
+ }
+ 
+ bool DeliverSignalRecursively(struct Machine *m, int sig) {
+-  bool issigsuspend;
++  i64 frame;
++  bool issigsuspend, abandoned;
+   sigset_t oldmask;
+   SYS_LOGF("recursing %s", DescribeSignal(sig));
+   if (m->sigdepth >= kMaxSigDepth) {
+@@ -261,12 +314,22 @@ bool DeliverSignalRecursively(struct Machine *m, int sig) {
+   // mask a handler that waits for a signal (sigsuspend, say) never gets the
+   // SIGSYS that tkill() kicks it with, and waits for good (patch 0032)
+   unassert(!pthread_sigmask(SIG_SETMASK, &m->run_sigmask, &oldmask));
++  // DeliverSignal() has just put sp at the handler's signal frame
++  frame = Read64(m->sp);
+   m->restored = false;
+   m->insyscall = false;
+-  SignalActor(m);
++  abandoned = SignalActor(m, frame);
+   m->insyscall = true;
+   m->restored = false;
+   unassert(!pthread_sigmask(SIG_SETMASK, &oldmask, 0));
++  if (abandoned) {
++    // the guest is elsewhere now, under the mask its siglongjmp set: the call
++    // this handler interrupted ends at once, without restarting, and its pop
++    // of the guest's mask and its result are undone in OpSyscall (patch 0033)
++    m->abandoned = true;
++    m->abandonedmask = m->sigmask;
++    atomic_store_explicit(&m->attention, true, memory_order_release);
++  }
+   if (issigsuspend) {
+     m->issigsuspend = true;
+   }
+@@ -295,7 +358,7 @@ HandleSomeMoreInterrupts:
+   }
+   if (delivered) {
+     if (DeliverSignalRecursively(m, delivered)) {
+-      if (restart && restartable) {
++      if (restart && restartable && !m->abandoned) {
+         // try to consume some more signals while we're here
+         goto HandleSomeMoreInterrupts;
+       } else {
+@@ -860,7 +923,7 @@ static int SysFutexWait(struct Machine *m,  //
+         --f->pending;  // every waiter left has a token already: this one was for the waiter that leaves
+     } else {
+       --f->pending;
+-      if (m->interrupted)
++      if (m->interrupted && !m->abandoned)
+         Put64(m->ax, 0);
+       rc = 0;
+     }
+@@ -5942,7 +6005,8 @@ static int SysSigprocmask(struct Machine *m, int how, i64 setaddr,
+     if ((sig = ConsumeSignal(m, &delivered, 0))) {
+       TerminateSignal(m, sig, 0);
+     }
+-  } while (delivered && DeliverSignalRecursively(m, delivered));
++  } while (delivered && DeliverSignalRecursively(m, delivered) &&
++           !m->abandoned);
+   return 0;
+ }
+ 
+@@ -7063,7 +7127,15 @@ void OpSyscall(P) {
+       ax = enosys();
+       break;
+   }
+-  if (!m->interrupted) {
++  if (m->abandoned) {
++    // a handler run inside this call never returned (DeliverSignalRecursively):
++    // the guest keeps the registers and mask it has now (patch 0033)
++    m->abandoned = false;
++    m->sigmask = m->abandonedmask;
++    if (m->signals & ~m->sigmask) {
++      atomic_store_explicit(&m->attention, true, memory_order_release);
++    }
++  } else if (!m->interrupted) {
+     Put64(m->ax, ax != -1 ? ax : -(XlatErrno(errno) & 0xfff));
+   }
+   unassert(--m->sysdepth >= 0);
