@@ -137,20 +137,49 @@ test('runs a program inside native Bun and returns its value', { skip: skipNoNat
   assert.deepStrictEqual(v, { bun: 'string', sum: 5 });
 });
 
-// The reading above, asked of Bun itself: off Windows a file name may hold a backslash, so the same escapes are proven there
-// on the same parser. (On Windows a name can hold neither a backslash nor a double quote; its own temp dir has separators.)
-test('native Bun preloads from a directory whose name has spaces, a quote and a backslash', { skip: skipNoNative }, () => {
+// The reading above, asked of Bun itself, in a directory of a given name.
+function preloadsFrom(name) {
   const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), process.platform === 'win32' ? "it's a test-" : 'it\'s a "t\\est"-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), name));
   const saved = {};
   for (const k of ['TMPDIR', 'TEMP', 'TMP']) { saved[k] = process.env[k]; process.env[k] = dir; }
   try {
     assert.strictEqual(os.tmpdir(), dir);
-    assert.strictEqual(runInNative(NATIVE, 'return input + 1;', { input: 41 }), 42);
+    return runInNative(NATIVE, 'return input + 1;', { input: 41 });
   } finally {
     for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
     fs.rmSync(dir, { recursive: true, force: true });
   }
+}
+// (A Windows name can hold neither a double quote nor a backslash; its own temp dir has separators.)
+test('native Bun preloads from a directory whose name has spaces and quotes', { skip: skipNoNative }, () => {
+  assert.strictEqual(preloadsFrom(process.platform === 'win32' ? "it's a test-" : 'it\'s a "test"-'), 42);
+});
+
+// A BACKSLASH IN A NAME DEPENDS ON THE NATIVE, NOT ON THE PLATFORM. Up to 2.1.331 Bun turns it into a slash after reading
+// BUN_OPTIONS, then finds no such file. CI 51876838248 failed only in linux-x64-pty because only that job hands this file
+// the text oracle (2.1.330) and not the pin. Measured 2026-12-25 with the same escapes: 2.1.330 fails alike on linux-x64
+// and darwin-arm64, 2.1.331 (Bun 1.4.6 86e031449) fails, 2.1.332 (Bun 1.4.6 358d8293c) to 2.1.337 preload (337 on both).
+// The escape is not at fault: the module Bun looks for has every other character, and a slash exactly where the
+// backslash was; an escape misread would have dropped it.
+const lastToRewriteBackslash = [2, 1, 331];
+function rewritesBackslash(version) {
+  const v = version.match(/^(\d+)\.(\d+)\.(\d+)/).slice(1).map(Number);
+  const i = v.findIndex((n, k) => n !== lastToRewriteBackslash[k]);
+  return i < 0 || v[i] < lastToRewriteBackslash[i];
+}
+test('native Bun preloads from a directory whose name has a backslash, from 2.1.332; before, it reads a slash', {
+  skip: skipNoNative || (process.platform === 'win32' && 'a Windows file name cannot hold a backslash'),
+}, () => {
+  if (rewritesBackslash(nativeVersion(NATIVE))) {
+    assert.throws(() => preloadsFrom('it\'s a "t\\est"-'),
+      (e) => e.name === 'NativeOracleRefusal' && /Cannot find module '[^\n]*\/it's a "t\/est"-[^\n]*\/prog\.js'/.test(e.message));
+  } else assert.strictEqual(preloadsFrom('it\'s a "t\\est"-'), 42);
+});
+
+test('the native versions that rewrite a backslash end at 2.1.331', () => {
+  assert.deepStrictEqual(['2.0.999', '2.1.330 (Claude Code)', '2.1.331', '2.1.332', '2.1.337', '2.2.0', '3.0.0'].map(rewritesBackslash),
+    [true, true, true, false, false, false, false]);
 });
 
 test('refuses when the program itself throws', { skip: skipNoNative }, () => {
