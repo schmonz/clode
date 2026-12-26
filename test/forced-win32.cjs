@@ -231,8 +231,6 @@ const PRODUCTION_SPAWN_EXCLUDED = {
   'test/extract-hooks.test.cjs': 'out only through extract-claude-js.cjs -> bun-graph.cjs (a host zstd spawn its tests never reach and never inject)',
   // 2026-11-27: its live differential asks native Bun.stripANSI through scripts/lib/native-oracle.cjs, which spawns the
   // native claude. That spawn IS the oracle, so it is real on purpose and cannot be injected; its other tests are pure.
-  // 2026-12-07: native Bun's Bun.version/Bun.revision, asked inside native through scripts/lib/native-oracle.cjs.
-  'test/node-shim-bun-version.test.cjs': 'its one test asks native Bun for its own version through native-oracle.cjs (a real spawn, on purpose)',
   'test/text-strip-ansi.test.cjs': 'out only through scripts/lib/native-oracle.cjs (the native claude its live differential spawns on purpose)',
   // 2026-12-19: test/upstream-format.test.cjs builds ELF/Mach-O/PE bytes in memory; only its online test requires clode-net.cjs,
   // whose production closure spawns, and that test downloads for real (skipped offline), so nothing is injected.

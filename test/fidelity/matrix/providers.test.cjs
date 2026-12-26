@@ -521,7 +521,8 @@ test('a quaude whose debug log driveTool refuses has its half noted as failed fi
   const { assertFailsOnMissingOutput, toolResultText } = require('../../../scripts/lib/tool-result.cjs');
   const { readMarks } = require('./report-cell.cjs');
   const USE = { name: 'Read', input: { file_path: '/w/refused.txt' }, id: 'toolu_prov_refused' };
-  assertFailsOnMissingOutput((m) => toolResultText(m, USE.id).includes('one'), USE);
+  const readOne = (m) => toolResultText(m, USE.id).includes('one');
+  assertFailsOnMissingOutput(readOne, USE);
   const [dir, out] = [tmp(), tmp()];
   const quaude = path.join(dir, 'quaude');
   fs.writeFileSync(quaude, '#!/bin/sh\nwhile [ "$1" != --debug-file ]; do shift; done\n'
@@ -531,7 +532,8 @@ test('a quaude whose debug log driveTool refuses has its half noted as failed fi
   try {
     await assert.rejects(driveTool({ tool: USE, quaude, nativeSkip: 'its half is noted below' }), /shim fault/);
     assert.deepEqual(readMarks(out).owed.filter((o) => !o.whole).map((o) => [o.subject, o.row, o.call]), [['quaude', 'tool:Read:print', USE.id]], 'owed until native is in');
-    noteToolCells('native', { ...side(native, USE, 'one'), results: { [USE.id]: null } }, [[USE, true]]);
+    const its = side(native, USE, 'one');
+    noteToolCells('native', its, [[USE, readOne(its.raw)]]);
     assert.deepEqual(readMarks(out).owed.filter((o) => !o.whole), []);
   } finally { if (prev === undefined) delete process.env.CLODE_MATRIX_OUT; else process.env.CLODE_MATRIX_OUT = prev; }
   const [rec, ...more] = readResults(out);

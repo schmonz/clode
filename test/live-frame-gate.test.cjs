@@ -37,7 +37,7 @@ test('liveFrameGate: with every precondition met, a missing native is its own na
   const pre = ptyHarnessSkipReason() || require('./provider-resolve.cjs').skipReason(process.env);
   if (pre) { t.skip(`this host lacks a precondition before the native check: ${pre}`); return; }
   const r = liveFrameGate({ env: { ...process.env, CLODE_NATIVE_CLAUDE: '/nonexistent/claude' }, platform: 'linux' });
-  assert.deepStrictEqual(r, { skip: 'no native claude (set CLODE_NATIVE_CLAUDE, or point the suite at the pinned provider)' });
+  assert.deepStrictEqual(r, { skip: 'CLODE_NATIVE_CLAUDE=/nonexistent/claude does not run here as native: it does not exist' });
 });
 
 // The wiring, measured where it matters: a file the full suite runs sees the declaration.

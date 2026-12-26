@@ -283,7 +283,10 @@ function runnableNative(env = process.env, opts) {
   return nativeCandidates(env).find((bin) => runsHere(bin, opts)) || null;
 }
 // Why runnableNative found none, in NATIVE_ABSENT_SKIP's shape (so gates-ran-in-ci reports a job that HAD one).
+// A native named by hand that is not there is what is missing (native-oracle.cjs never falls through to the provider).
 function runnableNativeSkip(env = process.env) {
+  const named = ['CLODE_NATIVE_ORACLE', 'CLODE_NATIVE_CLAUDE'].find((k) => env[k] && !fs.existsSync(env[k]));
+  if (named) return `${named}=${env[named]} does not run here as native: it does not exist`;
   const c = nativeCandidates(env);
   return c.length ? `the pinned provider ${c.join(' nor ')} does not run here as native (a minimised carve, or another platform's binary)`
     : `no provider binary resolved: ${skipReason(env)}`;
