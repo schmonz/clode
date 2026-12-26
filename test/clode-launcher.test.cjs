@@ -220,17 +220,25 @@ test('invoked-as-claude: the basename claude is the same as run, with no clode a
   assert.deepStrictEqual(lines(r.stdout, 'wrapper'), [fs.realpathSync(entry)]);
 });
 
+const { routeMachineCode } = require('../libexec/machine-code-policy.cjs');
+function routeHere() {
+  try { return routeMachineCode(process.platform, process.arch, ['linux-x64-musl']).route; } catch { return null; }
+}
+const BAUDE_HERE = POSIX && routeHere() === 'baude';
 test('invoked-as-claude through the real entry: scripts/stage0.mjs symlinked as claude launches, not a usage error', { skip: NO_POSIX }, () => {
   const home = tmp();
   const bin = path.join(home, 'bin');
   fs.mkdirSync(bin);
   fs.symlinkSync(ENTRY, path.join(bin, 'claude'));
   // versions/ is empty and the release root does not exist: the launch gets as far as resolving a version.
+  // A baude host refuses to launch without the opt-in (baudeRefusal), so give it there, and only there: anywhere else it
+  // would change the route.
+  const optIn = BAUDE_HERE ? { CLODE_FORCE_ROUTE: 'baude' } : {};
   const r = run(path.join(bin, 'claude'), ['--version'],
-    { ...baseEnv(home), CLODE_RELEASES_URL: 'file://' + path.join(home, 'no-releases') });
+    { ...baseEnv(home), ...optIn, CLODE_RELEASES_URL: 'file://' + path.join(home, 'no-releases') });
   assert.strictEqual(r.status, 1, r.stderr);
-  // Where this host runs upstream (or baude, opted in) that is "couldn't resolve"; an old macOS (the compat route,
-  // not in this release) is refused before any fetch, by name.
+  // Where this host runs upstream that is "couldn't resolve", and on a baude host too, opted in below; an old macOS (the
+  // compat route, not in this release) is refused before any fetch, by name.
   assert.match(r.stderr, /couldn't resolve a version|the compat route is not in the first release/);
   assert.doesNotMatch(r.stderr, /unknown command/);
 });
@@ -238,10 +246,7 @@ test('invoked-as-claude through the real entry: scripts/stage0.mjs symlinked as 
 // The real checkout entry, end to end, where this host runs upstream as-is (Linux, newer macOS): the wrapper is
 // stage0.mjs's realpath, never process.execPath. The stub is not a real upstream, so its format verdict is seeded
 // in the per-version cache the launcher keeps (clode-launcher.cjs knownFormat).
-const { routeMachineCode } = require('../libexec/machine-code-policy.cjs');
-const UPSTREAM_HERE = POSIX && (() => {
-  try { return routeMachineCode(process.platform, process.arch, ['linux-x64-musl']).route === 'upstream'; } catch { return false; }
-})();
+const UPSTREAM_HERE = POSIX && routeHere() === 'upstream';
 test('run through scripts/stage0.mjs: CLAUDE_CODE_PROCESS_WRAPPER is the entry script, not node',
   { skip: UPSTREAM_HERE ? false : 'needs a host that runs upstream as-is' }, () => {
   const home = tmp();
