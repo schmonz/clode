@@ -69,7 +69,7 @@ const HANG = 'trap "" TERM; : >"$HOME/hanging"; sleep 30';
 // the meter is killed outright 5 s after the compile ends (guest_compile_ended); the rest is a loaded runner's margin
 const HELD_MS = 10000;
 // How long the step went on after its guest wrote $HOME/<name>. Never the whole run: before the compile the guest asks
-// every tool for its version, and on a loaded runner that alone took a step to 15.0 s with nothing held (CI 51905880864,
+// every tool for its version, and on a loaded runner that alone is most likely what took a step to 15.0 s (CI 51905880864,
 // the first shell of the file; the other three took 3.5-4 s).
 const sinceWrote = (r, name) => Math.round(r.t1 - fs.statSync(path.join(r.dir, name)).mtimeMs);
 // processes still running for this guest: the meter is a subshell of the script, so its command line names it
