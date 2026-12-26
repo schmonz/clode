@@ -320,7 +320,8 @@ claude.ai connectors do not run. The records keep no screen text.
 The record says what this does not test: a client's own Keychain read, a refresh, and the write-back after one.
 
 The access token must be good for 15 more minutes when the turns start, or neither starts. If it is not, run `claude`
-once, say anything, and try again. A login that is denied, expired or refused records no cell, and the output says which.
+once, say anything, and try again. A login that is denied, expired or refused, or a prompt
+left unanswered, records no cell, and the output says which.
 If the API refuses only quaude, native's turn runs once more: if native is answered, quaude diverged, and that is
 recorded. It does not find a login made
 under `CLAUDE_CONFIG_DIR`, or one kept in a credentials file.

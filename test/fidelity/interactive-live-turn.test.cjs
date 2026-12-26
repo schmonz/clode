@@ -46,7 +46,7 @@ const path = require('node:path');
 const { REPO } = require('../e2e.cjs');
 const { quaudeVersion } = require('../live-frame-gate.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
-const { borrowedTurn, loginProblem, replied } = require('../borrowed-login.cjs');
+const { borrowedTurn, loginProblem, replies, replied } = require('../borrowed-login.cjs');
 const { unjudged } = require('./matrix/recorded-reference.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { buildProduct } = require('../built-binary.cjs');
@@ -172,7 +172,7 @@ test('quaude renders the live streamed model response in the TUI (a real human t
     return;
   }
   if (NATIVE_SKIP) { quaudeRendered(); return; }
-  judgeCells({ rows: ['recipe:G2'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lines(NATIVE).filter((l) => replied(l, ANSWER)),
+  judgeCells({ rows: ['recipe:G2'], reference: 'upstream', referenceVersion: NVER, referenceOutput: replies(lines(NATIVE).join('\n')),
     conditions: () => rendererConditions(NATIVE_FRAME, QUAUDE_FRAME) }, {
     reference: () => assert.strictEqual(rendererFinding(NATIVE_FRAME, 'native'), null),
     // a refused login first: it is the cause of whatever else that screen lacks

@@ -275,21 +275,6 @@ const FILES = {
     'RG-MMAP-EVERYWHERE: macOS native in a tree with a quote and a non-ASCII letter prints its record as inTree spells it (native, macOS)':
       'macOS only: it judges the macOS native\'s own record of the RG-MMAP-EVERYWHERE divergence (node-shim-oracle-darwin runs it)',
   } } },
-  // Its live turns are opt-in on a Mac (CLODE_LIVE_RENDER) and need a native that runs beside a built quaude; that job's step
-  // sets neither up. The rest of the file, which needs only a fake `security`, runs there.
-  'test/borrowed-login.test.cjs': { jobs: ['node-shim-oracle-darwin'], jobSkips: { 'node-shim-oracle-darwin': Object.fromEntries([
-    'a turn the API answers 401 says the login was refused',
-    'native completes a turn on a lent login, from a directory never trusted',
-    'a built quaude completes a turn on a lent login, from a directory never trusted',
-    'the live turn: both sides answer, and the cell is written',
-    'the live turn: the API refuses quaude, and native again: the login is gone, no cell',
-    'the live turn: the API refuses quaude, and answers native again: quaude diverged',
-    'the live turn: a login the Keychain does not hand to quaude\'s turn is no cell, and native is not asked again',
-    'the live turn: a quaude that never reads the login diverged; so did one that asks for it by another name',
-    'the live turn: a token without time for both turns starts neither',
-    'the live turn: a real divergence of quaude\'s is still one',
-    'the live turn: a quaude that says nothing to --version, or hangs, fails; it is not "another version"',
-  ].map((name) => [name, 'live-render is opt-in on darwin, and the step has no native that runs: run by hand with CLODE_LIVE_RENDER=1'])) } },
   // (every onlyOn('darwin') file is node-shim-oracle-darwin's, derived below FILES; this entry adds its accepted skips)
   'test/rg-native.test.cjs': { jobs: ['node-shim-oracle-darwin'], jobSkips: { 'node-shim-oracle-darwin': {
     'RG-SPAWN-CWD: rg spawned with cwd /proc/self/fd/N searches that directory, as the 2.1.283 bundle on Linux spawns it (both twins)':

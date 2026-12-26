@@ -14,11 +14,11 @@
 // SO A TURN HERE DOES NOT TEST a client's own read of the real Keychain, a refresh, or the write-back after one
 // (scripts/fidelity-matrix-record.mjs says so on the record it keeps).
 //
-// A TURN THAT WAS REFUSED says so in `problem`. `lenderRefused`: the client asked for the login and this file did not hand it over
-// (denied at the Keychain's prompt, expired), which is nobody's divergence. Otherwise the refusal came after the login was
-// handed over (a 401), or for a login the client asked for wrongly (not found), and either can be the client's own fault:
-// the caller finds out by asking another client. A CLIENT THAT NEVER ASKED ("Not logged in", nothing in the log) was refused
-// nothing: `problem` is null, and that screen is its own.
+// A TURN THAT WAS REFUSED says so in `problem`. `lenderRefused`: the client asked for the login as it should and could not have it:
+// denied at the Keychain's prompt, the prompt left unanswered, the Keychain unavailable, the token expired. That is nobody's
+// divergence. ANY OTHER REFUSAL CAN BE THE CLIENT'S OWN FAULT: a 401 on the login it was handed, a wrong name, arguments
+// `security` rejects. The caller finds out by asking another client. A CLIENT THAT NEVER ASKED ("Not logged in", nothing in
+// the log) was refused nothing: `problem` is null, and that screen is its own.
 //
 // Nothing here prints or stores the credential: it goes from the real `security` to the client that asked, over a pipe.
 const fs = require('node:fs');
@@ -26,7 +26,13 @@ const path = require('node:path');
 const { seedClaudeProfile, captureSession, frameText } = require('./e2e-pty.cjs');
 
 const ITEM = 'Claude Code-credentials';
-const NO_SUCH_LOGIN = 'the Keychain found no login by the name it was asked for (security exited 44)';
+// How `security` exits when the login cannot be had however it is asked for: the low byte of the OSStatus (`security error N` names
+// each). Every other status is left to the caller, who asks another client.
+const LENDER_EXITS = { 128: 'the Keychain prompt was denied', 51: 'the Keychain password was wrong', 53: 'no Keychain is available', 37: 'there is no default Keychain',
+  36: 'the Keychain may not ask here', 29: 'the Keychain may not ask here', 24: 'the Keychain cannot ask while the Mac is asleep' };
+const failed = (status) => `${LENDER_EXITS[status] || (status === 44 ? 'the Keychain found no login by the name it was asked for' : 'the Keychain gave no login')} (security exited ${status})`;
+const UNANSWERED = 'a Keychain prompt was left unanswered';
+const WAITING_MS = 2000;   // `security` answers in milliseconds unless it is asking a person
 const NOT_FOUND = 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n';
 
 // What is lent of a stored login: { text } without its refresh token, or { why }.
@@ -45,36 +51,55 @@ function lendable(stored, now = Date.now(), needMs = TURN_MS) {
 }
 
 // The `security` the turn finds first. `real`: { security, home }, the real tool and the HOME it reads the Keychain under.
-function answer(argv, real, note) {
+// log({ ... }) keeps what became of each read of the login: { asked, pid }, { waiting } once it is asking a person, { lent }, or
+// { why, lender } when there was none. A client may give up and kill this process, so `asked` is written first.
+async function answer(argv, real, log) {
   const at = argv.indexOf('-s');
   if (argv[0] === 'find-generic-password' && at > 0 && argv[at + 1] === ITEM) {
-    const { spawnSync } = require('node:child_process');
-    const r = spawnSync(real.security, argv, { encoding: 'utf8', env: { ...process.env, HOME: real.home }, stdio: ['ignore', 'pipe', 'pipe'] });
-    if (r.status !== 0) { note(r.status === 44 ? NO_SUCH_LOGIN : `the Keychain gave no login (security exited ${r.status})`); return { status: r.status || 44, err: NOT_FOUND }; }
-    if (!argv.includes('-w')) return { status: 0, out: '' };   // "is there one?", asked without the secret
-    const l = lendable(r.stdout.trim());
-    if (l.why) { note(l.why); return { status: 44, err: NOT_FOUND }; }
+    const c = require('node:child_process').spawn(real.security, argv, { env: { ...process.env, HOME: real.home }, stdio: ['ignore', 'pipe', 'ignore'] });
+    log({ asked: true, pid: c.pid });
+    const waiting = setTimeout(() => log({ waiting: true }), WAITING_MS);
+    let out = '';
+    c.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
+    const status = await new Promise((ok) => { c.on('error', () => ok(127)); c.on('close', (code) => ok(code === null ? 1 : code)); });
+    clearTimeout(waiting);
+    if (status !== 0) { log({ why: failed(status), lender: status in LENDER_EXITS }); return { status, err: NOT_FOUND }; }
+    if (!argv.includes('-w')) { log({ there: true }); return { status: 0, out: '' }; }   // "is there one?", asked without the secret
+    const l = lendable(out.trim());
+    if (l.why) { log({ why: l.why, lender: true }); return { status: 44, err: NOT_FOUND }; }
+    log({ lent: true });
     return { status: 0, out: `${l.text}\n` };
   }
   if (argv[0] === 'find-generic-password') return { status: 44, err: NOT_FOUND };
   if (argv[0] === '-i' || argv[0] === 'add-generic-password' || argv[0] === 'delete-generic-password') return { status: 0, out: '' };
   return { status: 1, err: '' };
 }
+// What the reads of one turn came to -> { problem, lenderRefused }. Once the login was handed over, no earlier read matters.
+function outcome(events) {
+  if (events.some((e) => e.lent)) return { problem: null, lenderRefused: false };
+  const whys = events.filter((e) => e.why);
+  const count = (k) => events.filter((e) => e[k]).length;
+  const open = count('asked') > whys.length + count('there');
+  // a read that was asking a person is the lender's; one the client dropped before that is not
+  if (open) whys.push(count('waiting') ? { why: UNANSWERED, lender: true } : { why: 'the client stopped asking before the Keychain answered', lender: false });
+  return { problem: [...new Set(whys.map((e) => e.why))].join('; ') || null, lenderRefused: whys.some((e) => e.lender) };
+}
 
 // Why no two turns can start on the stored login, or null: asked before the first, so that a token does not run out between
 // them. Reads the item as Claude Code does, by its account name; the answer goes nowhere.
 const PAIR_MS = 15 * 60 * 1000;
-function loginProblem({ realHome, security = '/usr/bin/security', user = process.env.USER || require('node:os').userInfo().username, needMs = PAIR_MS }) {
+function loginProblem({ realHome, security = '/usr/bin/security', user = process.env.USER || require('node:os').userInfo().username, needMs = PAIR_MS, timeoutMs = 120000 }) {
   const r = require('node:child_process').spawnSync(security, ['find-generic-password', '-a', user, '-w', '-s', ITEM],
-    { encoding: 'utf8', env: { ...process.env, HOME: realHome }, stdio: ['ignore', 'pipe', 'pipe'], timeout: 120000, killSignal: 'SIGKILL' });
-  if (r.error || r.status !== 0) return `the Keychain gave no login (security ${r.error ? r.error.code : `exited ${r.status}`})`;
+    { encoding: 'utf8', env: { ...process.env, HOME: realHome }, stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL' });
+  if (r.error) return r.error.code === 'ETIMEDOUT' ? UNANSWERED : `the Keychain gave no login (security ${r.error.code})`;
+  if (r.status !== 0) return failed(r.status);
   return lendable(r.stdout.trim(), Date.now(), needMs).why || null;
 }
 // What the screen of a turn whose token the API refused says. Never the screen itself: it can name an account.
 // Not "Please run /login": a client that never looked for a login paints that too (review I3).
 const REFUSED = /API Error: 401|OAuth (?:access )?token (?:has )?(?:been )?(?:expired|revoked)|Login expired/i;
 
-// -> { home, env(base), problem() }. `dir` is the caller's to remove; `cwd` is where the turn runs.
+// -> { home, env(base), outcome() }. `dir` is the caller's to remove; `cwd` is where the turn runs.
 function borrowLogin({ dir, realHome, cwd = process.cwd(), security = '/usr/bin/security' }) {
   const home = path.join(dir, 'home'), bin = path.join(dir, 'bin'), tmp = path.join(dir, 'claude-tmp'), log = path.join(dir, 'login.log');
   seedClaudeProfile(home, { cwd });
@@ -89,13 +114,27 @@ function borrowLogin({ dir, realHome, cwd = process.cwd(), security = '/usr/bin/
       // the login would bring the account's claude.ai connectors with it: other people's servers, not part of the turn
       return { ...env, CLAUDE_CODE_TMPDIR: tmp, ENABLE_CLAUDEAI_MCP_SERVERS: 'false', DISABLE_AUTOUPDATER: '1' };
     },
-    problems: () => (fs.existsSync(log) ? [...new Set(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean))] : []),
-    problem() { return this.problems().join('; ') || null; } };
+    outcome() {
+      const events = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
+      const r = outcome(events);
+      // a prompt nobody answered is still on the screen: the turn is over, so it goes too
+      if (r.problem && r.problem.includes(UNANSWERED)) for (const { pid } of events.filter((e) => e.pid)) { try { process.kill(pid); } catch { /* gone */ } }
+      return r;
+    } };
 }
 
-// Does the screen show `answer` as the model's reply: on a line that opens with the reply's own bullet. Anywhere else it is not
+// The model's replies on a screen, each whole: from its bullet, over the indented lines below it. Nothing else on the screen is
 // one: the footer's "done 7:42 AM" read as the answer 42 for a minute of every hour, whatever the model said (2026-12-26).
-const replied = (text, answer) => text.split(/\r?\n/).some((l) => /^\s*[⏺●]\s/.test(l) && new RegExp(`\\b${answer}\\b`).test(l));
+function replies(text) {
+  const out = [];
+  let open = false;
+  for (const l of text.split(/\r?\n/)) {
+    if (/^[⏺●](\s|$)/.test(l)) { out.push(l.slice(1)); open = true; } else if (open && /^(\s{2}|\s*$)/.test(l)) out[out.length - 1] += `\n${l}`; else open = false;
+  }
+  return out.map((r) => r.trim().replace(/\s+/g, ' '));
+}
+// Is one of them `answer` and nothing more (a full stop aside).
+const replied = (text, answer) => replies(text).some((r) => r === answer || r === `${answer}.`);
 
 // ONE TURN AS THAT LOGIN, under a PTY. EACH STEP WAITS FOR ITS ANSWER, NOT A CLOCK (test/fixed-window-captures.test.cjs):
 // the prompt once boot has settled, held until it is in the input; Enter, held until `answer` is on screen and output has
@@ -109,18 +148,19 @@ async function borrowedTurn({ cmd, dir, realHome, security, prompt, echo, answer
   });
   const last = s.frames[s.frames.length - 1];
   const text = last ? frameText(last.frame) : '';
-  const said = REFUSED.exec(text);
-  return { text, frame: last ? last.frame : null, frames: s.frames, lenderRefused: login.problems().some((p) => p !== NO_SUCH_LOGIN),
-    problem: login.problem() || (!said ? null : /401/.test(said[0]) ? 'the API refused the login (401)' : 'the API said the login was expired or revoked') };
+  const said = REFUSED.exec(text), lent = login.outcome();
+  return { text, frame: last ? last.frame : null, frames: s.frames, lenderRefused: lent.lenderRefused,
+    problem: lent.problem || (!said ? null : /401/.test(said[0]) ? 'the API refused the login (401)' : 'the API said the login was expired or revoked') };
 }
 
 if (require.main === module) {
   const [log, security, home, ...argv] = process.argv.slice(2);
   if (argv[0] === '-i') fs.readFileSync(0);
-  const r = answer(argv, { security, home }, (why) => fs.appendFileSync(log, `${why}\n`));
-  if (r.out) process.stdout.write(r.out);
-  if (r.err) process.stderr.write(r.err);
-  process.exitCode = r.status;
+  answer(argv, { security, home }, (e) => fs.appendFileSync(log, `${JSON.stringify(e)}\n`)).then((r) => {
+    if (r.out) process.stdout.write(r.out);
+    if (r.err) process.stderr.write(r.err);
+    process.exitCode = r.status;
+  });
 }
 
-module.exports = { borrowLogin, borrowedTurn, lendable, loginProblem, replied, REFUSED, ITEM };
+module.exports = { borrowLogin, borrowedTurn, lendable, loginProblem, outcome, replies, replied, REFUSED, ITEM };

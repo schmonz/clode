@@ -1853,7 +1853,8 @@ jobs:
     # must not silently skip this too).
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: macos-latest
-    timeout-minutes: 45
+    # 23 to 32 minutes in its last four runs (2026-12-26), before the live turn's step, about 7 more on an M1
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -1970,6 +1971,9 @@ jobs:
           # test/platform-only.test.cjs refuses a darwin gate written any other way). This is the one darwin job; before
           # 2026-12-07 eleven such rows ran in no job at all. credential-store-attempted is one of them.
           FILES="$FILES $(node test/platform-only.cjs darwin)"
+          # but for test/borrowed-login.test.cjs, which has a step of its own below: it needs a native that runs, and
+          # CLODE_LIVE_RENDER, which nothing else in this job may have
+          FILES=$(printf '%s\n' $FILES | grep -vx 'test/borrowed-login.test.cjs')
           mkdir -p "$RUNNER_TEMP/cells"
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/node-shim-oracle-darwin.jsonl" \
@@ -2045,6 +2049,24 @@ jobs:
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/darwin-tools-local.jsonl" \
               test/fidelity/tools-local.test.cjs test/fidelity/agentic-grep-glob.test.cjs test/fidelity/webfetch.test.cjs \
               test/fidelity/debug-log-interactive.test.cjs test/tjs-tls-trust.test.cjs
+      # THE LIVE TURN'S RULES (test/borrowed-login.test.cjs): who is to blame when a turn has no login, on real turns of the
+      # native installed above and a built quaude. CLODE_LIVE_RENDER IS SET FOR THIS ONE FILE, never for the job: it lets a
+      # real client start on a Mac, where other tests' clients would ask the Keychain. This file's cannot: the `security` they
+      # find is a stand-in over a fake one, in a home of their own, against a mock API. No skip is accepted (test/ci-gates.cjs FILES).
+      - name: The live turn's rules — a lent login, on fakes (test/borrowed-login.test.cjs)
+        if: ${{ !cancelled() }}
+        env:
+          CLODE_TJS: ${{ runner.temp }}/tjs/tjs
+        run: |
+          set -euo pipefail
+          NATIVE="$RUNNER_TEMP/native-darwin/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude"
+          test -x "$NATIVE" || { echo "ERROR: no native claude at $NATIVE: the step above installs it" >&2; exit 1; }
+          mkdir -p "$RUNNER_TEMP/cells"
+          CLODE_LIVE_RENDER=1 CLODE_PROVIDER_BIN="$NATIVE" CLODE_CLAUDE_BIN="$NATIVE" \
+            node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
+              --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/darwin-borrowed-login.jsonl" \
+              test/borrowed-login.test.cjs
       # THE CELLS this job drives (test/build-gates/tool-coverage-gates.test.cjs, CELL_JOBS): every test that runs a
       # claimed driver's control PASSED above, on this engine, as test/cell-reporter.mjs recorded it. A skip, a failure or
       # a test that never ran means the tool x mode cell ran nowhere, and this step names it (observability plan Task 1).

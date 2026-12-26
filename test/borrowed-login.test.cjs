@@ -5,12 +5,13 @@
 const suiteHome = require('./suite-home.cjs');
 suiteHome.applySuiteHome();
 const test = require('node:test');
+const { describe } = test;
 const assert = require('node:assert/strict');
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { borrowLogin, borrowedTurn, lendable, loginProblem, replied, REFUSED, ITEM } = require('./borrowed-login.cjs');
+const { borrowLogin, borrowedTurn, lendable, loginProblem, outcome, replies, replied, REFUSED, ITEM } = require('./borrowed-login.cjs');
 const { onlyOn } = require('./platform-only.cjs');
 const { startMockAnthropic, cannedSSE } = require('./mock-anthropic-helper.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
@@ -49,11 +50,42 @@ test('a refusal is what the API says of the login, never a client that has none 
   for (const x of ['Not logged in · Please run /login', 'Please run /login', 'API Error: 500', '42']) assert.doesNotMatch(x, REFUSED);
 });
 
-test('the answer is the reply\'s, never the clock\'s, a duration\'s or the prompt\'s', () => {
-  const screen = (reply, footer) => `❯ Reply with 6 times 7, not 42\n\n${reply}\n\n✻ Brewed for ${footer}\n`;
-  assert.equal(replied(screen('⏺ forty-one', '0s · done 7:42 AM'), '42'), false);
-  assert.equal(replied(screen('⏺ 142', '42s · done 7:43 AM'), '42'), false);
-  for (const reply of ['⏺ 42', '● 42', '  ⏺ The result is 42.']) assert.equal(replied(screen(reply, '0s · done 7:43 AM'), '42'), true, reply);
+test('the answer is a whole reply, never part of one, nor the clock, a duration or the prompt (review N9)', () => {
+  const screen = (reply, footer = '0s · done 7:43 AM') => `❯ Reply with 6 times 7, not 42\n\n${reply}\n\n✻ Brewed for ${footer}\n\n───\n❯\n───\n  ⏵⏵ auto mode on\n`;
+  assert.deepEqual(replies(screen('⏺ one\n\n  two\n⏺ three')), ['one two', 'three']);
+  for (const reply of ['⏺ 42', '● 42', '⏺ 42.', '⏺\n  42', '⏺ Bash(ls)\n  ⎿ x\n\n⏺ 42']) assert.equal(replied(screen(reply), '42'), true, reply);
+  for (const reply of ['⏺ forty-one', '⏺ 142', '⏺ 42.5', '⏺ -42', '⏺ 4.42', '⏺ not 42', '⏺ The answer is\n  42', '⏺ 42\n\n  or 43', '42']) assert.equal(replied(screen(reply, '42s · done 7:42 AM'), '42'), false, reply);
+});
+
+// Reviews N7 and N8: whose fault it is that the turn had no login.
+test('a denial, an expiry, an unavailable or unanswered Keychain is the lender\'s; a read the client got wrong is not', () => {
+  const asked = { asked: true, pid: 1 };
+  const is = (events, lenderRefused, problem) => { const r = outcome(events); assert.equal(r.lenderRefused, lenderRefused, JSON.stringify(r)); if (problem === null) assert.equal(r.problem, null); else assert.match(r.problem, problem); };
+  is([], false, null);
+  is([asked, { lent: true }], false, null);
+  is([asked, { why: 'usage', lender: false }], false, /usage/);
+  is([asked, { why: 'usage', lender: false }, asked, { why: 'denied', lender: true }], true, /usage; denied/);
+  is([asked, { why: 'denied', lender: true }, asked, { lent: true }], false, null);
+  is([asked, { waiting: true }], true, /left unanswered/);
+  is([asked], false, /the client stopped asking before/);
+  is([asked, { there: true }], false, null);
+});
+test('the turn\'s `security` says how the real one failed, and whose failure that is', { skip: SKIP }, (t) => {
+  const l = lender(t);
+  const go = (body, timeout = 20000) => {
+    fs.writeFileSync(l.security, `#!/bin/sh\n${body}\n`);
+    const b = borrowLogin({ dir: fs.mkdtempSync(path.join(l.dir, 'turn-')), realHome: l.realHome, security: l.security });
+    spawnSync('security', ['find-generic-password', '-w', '-s', ITEM], { env: b.env({ PATH: '/usr/bin:/bin' }), timeout, killSignal: 'SIGKILL' });
+    return b.outcome();
+  };
+  for (const code of [128, 51, 53, 37, 36, 29, 24]) assert.equal(go(`exit ${code}`).lenderRefused, true, String(code));
+  for (const code of [2, 44, 1, 50]) { const r = go(`exit ${code}`); assert.equal(r.lenderRefused, false, String(code)); assert.match(r.problem, new RegExp(`exited ${code}\\)`)); }
+  const pid = path.join(l.dir, 'pid');
+  const hung = go(`echo $$ > ${pid}; exec sleep 60`, 5000);
+  assert.deepEqual(hung, { problem: 'a Keychain prompt was left unanswered', lenderRefused: true });
+  const alive = () => { try { process.kill(Number(fs.readFileSync(pid, 'utf8')), 0); return true; } catch { return false; } };
+  for (let i = 0; i < 50 && alive(); i++) spawnSync('sleep', ['0.1']);
+  assert.equal(alive(), false, 'its prompt went with the turn');
 });
 
 test('no turn starts on a login that is denied, absent, or too short for two turns', { skip: SKIP }, (t) => {
@@ -65,7 +97,9 @@ test('no turn starts on a login that is denied, absent, or too short for two tur
   assert.match(ask(minutes(-1)), /has expired/);
   const denied = lender(t);
   fs.writeFileSync(denied.security, '#!/bin/sh\necho secret >&2\nexit 128\n');
-  assert.equal(ask(denied), 'the Keychain gave no login (security exited 128)');
+  assert.equal(ask(denied), 'the Keychain prompt was denied (security exited 128)');
+  fs.writeFileSync(denied.security, '#!/bin/sh\nexec sleep 30\n');
+  assert.equal(loginProblem({ realHome: denied.realHome, security: denied.security, user: 'me', timeoutMs: 300 }), 'a Keychain prompt was left unanswered');
 });
 
 test('the turn\'s `security` reads one item, under the lender\'s home, and no write reaches the real one', { skip: SKIP }, (t) => {
@@ -83,7 +117,7 @@ test('the turn\'s `security` reads one item, under the lender\'s home, and no wr
   assert.equal(ask(['add-generic-password', '-U', '-a', 'me', '-s', ITEM, '-w', 'x']).status, 0);
   assert.equal(ask(['delete-generic-password', '-s', ITEM]).status, 0);
   assert.deepEqual(l.asked(), [`${l.realHome}|find-generic-password -a me -w -s ${ITEM}`], 'the one read, and nothing else');
-  assert.equal(b.problem(), null);
+  assert.deepEqual(b.outcome(), { problem: null, lenderRefused: false });
 });
 
 test('a login that cannot be lent says why, and never what it was', { skip: SKIP }, (t) => {
@@ -91,8 +125,9 @@ test('a login that cannot be lent says why, and never what it was', { skip: SKIP
   const b = borrowLogin({ dir: path.join(l.dir, 'turn'), realHome: l.realHome, security: l.security });
   const r = spawnSync('security', ['find-generic-password', '-w', '-s', ITEM], { env: b.env({ PATH: '/usr/bin:/bin' }), encoding: 'utf8' });
   assert.deepEqual([r.status, r.stdout], [44, '']);
-  assert.match(b.problem(), /expired/);
-  assert.ok(!b.problem().includes('fake'));
+  assert.match(b.outcome().problem, /expired/);
+  assert.equal(b.outcome().lenderRefused, true);
+  assert.ok(!fs.readFileSync(path.join(l.dir, 'turn', 'login.log'), 'utf8').includes('fake'));
 });
 
 // THE COMMAND'S OWN TURN (review I2: it stopped at the workspace trust question and measured nothing): the function
@@ -157,7 +192,7 @@ test('a built quaude completes a turn on a lent login, from a directory never tr
 // THE MATRIX TEST ITSELF (fidelity/interactive-live-turn.test.cjs), run as the recorder runs it, with the lender, the API and
 // the built quaude replaced from outside by a --require. `quaude` is a script here: what is under test is which cell is
 // written, and whether anything is.
-function driver(t, { stored, security, quaude, answers = ['42', '42'] }) {
+async function driver(t, { stored, security, quaude, answers = ['42', '42'] }) {
   const l = lender(t, stored);
   if (security) fs.writeFileSync(l.security, security(l));
   const q = path.join(l.dir, 'quaude'), out = path.join(l.dir, 'matrix'), pre = path.join(l.dir, 'pre.cjs');
@@ -183,9 +218,14 @@ function driver(t, { stored, security, quaude, answers = ['42', '42'] }) {
     }`);
   const env = { ...process.env, CLODE_LIVE_ONLINE: '1', CLODE_LIVE_RENDER: '1', CLODE_MATRIX_OUT: out, CLODE_VERSION_TIMEOUT_MS: '3000' };
   delete env.NODE_TEST_CONTEXT; delete env.CLAUDE_CODE_CHILD_SESSION;
-  const r = spawnSync(process.execPath, ['--require', pre, '--test', '--test-reporter=tap', path.join(__dirname, 'fidelity', 'interactive-live-turn.test.cjs')], { env, encoding: 'utf8', timeout: 240000 });
+  const r = await new Promise((ok) => {
+    const c = spawn(process.execPath, ['--require', pre, '--test', '--test-reporter=tap', path.join(__dirname, 'fidelity', 'interactive-live-turn.test.cjs')], { env, stdio: ['ignore', 'pipe', 'pipe'], timeout: 400000, killSignal: 'SIGKILL' });
+    let said = '';
+    for (const o of [c.stdout, c.stderr]) o.setEncoding('utf8').on('data', (d) => { said += d; });
+    c.on('close', (status) => ok({ status, said }));
+  });
   const read = (kind) => (fs.existsSync(out) ? fs.readdirSync(out).filter((n) => n.startsWith(kind)).map((n) => fs.readFileSync(path.join(out, n), 'utf8')).join('') : '');
-  return { status: r.status, tap: r.stdout + r.stderr, cells: read('results-').split('\n').filter(Boolean).map((x) => JSON.parse(x)), unjudged: read('unjudged-').trim(),
+  return { status: r.status, tap: r.said, cells: read('results-').split('\n').filter(Boolean).map((x) => JSON.parse(x)), unjudged: read('unjudged-').trim(),
     turns: fs.existsSync(path.join(l.dir, 'turns')) ? fs.readFileSync(path.join(l.dir, 'turns'), 'utf8').length : 0 };
 }
 const asNative = (native) => `#!/bin/sh\nexec '${native}' "$@"\n`;
@@ -195,28 +235,44 @@ const needs = (t) => {
   if (!native) t.skip(live() || 'needs an engine and the pinned native (CLODE_TJS, CLODE_PROVIDER_BIN)');
   return native;
 };
+// Three at a time: each case is two or three whole turns, and one after another they are nine minutes of a CI job.
+describe('the live turn', { concurrency: 3 }, () => {
 test('the live turn: both sides answer, and the cell is written', async (t) => {
   const native = needs(t); if (!native) return;
-  const r = driver(t, { quaude: asNative(native) });
+  const r = await driver(t, { quaude: asNative(native) });
   assert.deepEqual([r.status, r.cells.map((c) => `${c.row} ${c.verdict}`), r.unjudged, r.turns], [0, ['recipe:G2 match'], '', 2], r.tap);
 });
 test('the live turn: the API refuses quaude, and native again: the login is gone, no cell', async (t) => {
   const native = needs(t); if (!native) return;
-  const r = driver(t, { quaude: asNative(native), answers: ['42', 401, 401] });
+  const r = await driver(t, { quaude: asNative(native), answers: ['42', 401, 401] });
   assert.deepEqual([r.cells, r.turns, r.unjudged], [[], 3, 'quaude: recipe:G2: the login was refused on quaude\'s turn: the API refused the login (401); '
     + 'native, asked again, was refused too: the API refused the login (401)'], r.tap);
 });
 test('the live turn: the API refuses quaude, and answers native again: quaude diverged', async (t) => {
   const native = needs(t); if (!native) return;
-  const r = driver(t, { quaude: asNative(native), answers: ['42', 401, '42'] });
+  const r = await driver(t, { quaude: asNative(native), answers: ['42', 401, '42'] });
   assert.deepEqual([r.status, r.turns, r.unjudged, r.cells.map((c) => c.verdict)], [1, 3, '', ['diverge']], r.tap);
   assert.match(r.cells[0].detail, /quaude alone was refused: the API refused the login \(401\); native, asked again right after with the same login, was answered/);
 });
 test('the live turn: a login the Keychain does not hand to quaude\'s turn is no cell, and native is not asked again', async (t) => {
   const native = needs(t); if (!native) return;
   // the reader answers the prompts of the first turn, and denies the next one
-  const r = driver(t, { quaude: asNative(native), security: (l) => `#!/bin/sh\n[ -e ${l.dir}/turns ] && exit 128\ncat ${l.dir}/stored\n` });
-  assert.deepEqual([r.cells, r.turns, r.unjudged], [[], 2, 'quaude: recipe:G2: the login was refused on quaude\'s turn: the Keychain gave no login (security exited 128)'], r.tap);
+  const r = await driver(t, { quaude: asNative(native), security: (l) => `#!/bin/sh\n[ -e ${l.dir}/turns ] && exit 128\ncat ${l.dir}/stored\n` });
+  assert.deepEqual([r.cells, r.turns, r.unjudged], [[], 2, 'quaude: recipe:G2: the login was refused on quaude\'s turn: the Keychain prompt was denied (security exited 128)'], r.tap);
+});
+// Review N7: `security` prints its usage and exits 2.
+test('the live turn: a quaude that calls `security` with arguments it rejects diverged', async (t) => {
+  const native = needs(t); if (!native) return;
+  const r = await driver(t, { quaude: `#!/bin/sh\nUSER=bad-arguments exec '${native}' "$@"\n`,
+    security: (l) => `#!/bin/sh\ncase "$*" in *bad-arguments*) exit 2;; esac\ncat ${l.dir}/stored\n`, answers: ['42', '42', '42'] });
+  assert.deepEqual([r.status, r.turns, r.unjudged, r.cells.map((c) => c.verdict)], [1, 3, '', ['diverge']], r.tap);
+  assert.match(r.cells[0].detail, /quaude alone was refused: the Keychain gave no login \(security exited 2\)/);
+});
+// Review N8.
+test('the live turn: a Keychain prompt nobody answers during quaude\'s turn is no cell, and says so', async (t) => {
+  const native = needs(t); if (!native) return;
+  const r = await driver(t, { quaude: asNative(native), security: (l) => `#!/bin/sh\n[ -e ${l.dir}/turns ] && exec sleep 300\ncat ${l.dir}/stored\n` });
+  assert.deepEqual([r.cells, r.turns, r.unjudged], [[], 2, 'quaude: recipe:G2: the login was refused on quaude\'s turn: a Keychain prompt was left unanswered'], r.tap);
 });
 // Review I3: it paints "Not logged in · Please run /login", which read as a login refused.
 test('the live turn: a quaude that never reads the login diverged; so did one that asks for it by another name', async (t) => {
@@ -224,32 +280,33 @@ test('the live turn: a quaude that never reads the login diverged; so did one th
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'borrowed-login-own-'));
   t.after(() => fs.rmSync(own, { recursive: true, force: true }));
   fs.writeFileSync(path.join(own, 'security'), '#!/bin/sh\nexit 44\n', { mode: 0o755 });
-  const never = driver(t, { quaude: `#!/bin/sh\nPATH='${own}':"$PATH" exec '${native}' "$@"\n` });
+  const never = await driver(t, { quaude: `#!/bin/sh\nPATH='${own}':"$PATH" exec '${native}' "$@"\n` });
   assert.deepEqual([never.status, never.turns, never.unjudged, never.cells.map((c) => c.verdict)], [1, 2, '', ['diverge']], never.tap);
   assert.match(never.cells[0].detail, /could not authenticate/);
-  const wrong = driver(t, { quaude: `#!/bin/sh\nUSER=somebody-else exec '${native}' "$@"\n`,
+  const wrong = await driver(t, { quaude: `#!/bin/sh\nUSER=somebody-else exec '${native}' "$@"\n`,
     security: (l) => `#!/bin/sh\ncase "$*" in *somebody-else*) exit 44;; esac\ncat ${l.dir}/stored\n`, answers: ['42', '42', '42'] });
   assert.deepEqual([wrong.status, wrong.turns, wrong.unjudged, wrong.cells.map((c) => c.verdict)], [1, 3, '', ['diverge']], wrong.tap);
   assert.match(wrong.cells[0].detail, /quaude alone was refused: the Keychain found no login by the name it was asked for/);
 });
 test('the live turn: a token without time for both turns starts neither', async (t) => {
   const native = needs(t); if (!native) return;
-  const r = driver(t, { quaude: asNative(native), stored: login({ expiresAt: Date.now() + 10 * 60000 }) });
+  const r = await driver(t, { quaude: asNative(native), stored: login({ expiresAt: Date.now() + 10 * 60000 }) });
   assert.equal(r.turns, 0, r.tap);
   assert.deepEqual(r.cells, []);
   assert.match(r.unjudged, /no turn was started: the stored access token has \d minute\(s\) left/);
 });
 test('the live turn: a real divergence of quaude\'s is still one', async (t) => {
   const native = needs(t); if (!native) return;
-  const r = driver(t, { quaude: asNative(native), answers: ['42', 'forty-one'] });
+  const r = await driver(t, { quaude: asNative(native), answers: ['42', 'forty-one'] });
   assert.deepEqual([r.status, r.cells.map((c) => c.verdict)], [1, ['diverge']], r.tap);
 });
 test('the live turn: a quaude that says nothing to --version, or hangs, fails; it is not "another version"', async (t) => {
   const native = needs(t); if (!native) return;
   for (const [body, why] of [['exit 0', /printed nothing for --version/], ['exec sleep 60', /did not answer --version within 3000 ms/]]) {
-    const r = driver(t, { quaude: `#!/bin/sh\n${body}\n` });
+    const r = await driver(t, { quaude: `#!/bin/sh\n${body}\n` });
     assert.deepEqual([r.status, r.turns, r.cells], [1, 0, []], r.tap);
     assert.match(r.tap, why);
     assert.doesNotMatch(r.tap, /version mismatch/);
   }
+});
 });
