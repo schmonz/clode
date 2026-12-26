@@ -1,0 +1,149 @@
+'use strict';
+// ci/guest/compile-meter.sh: what a guest leg says while its engine compile runs. omnios-amd64's compile was silent for 26
+// minutes and then cancelled (CI 51849239267, 51876838248), and nothing in the log said where it was. These run the REAL
+// lines of .github/actions/build-leg/action.yml around a stub ./build.sh, under every sh this box has, and hold the meter
+// to: the compile's exit status is the script's; the meter ends when the compile ends; and nothing of it keeps the step's
+// stdout open, not even a diagnostic tool that hangs (cpa's ssh, like spawn here, waits for every holder).
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { spawn, spawnSync } = require('node:child_process');
+const { defineGuard, guardTests } = require('./guard.cjs');
+
+const REPO = path.join(__dirname, '..');
+const ACTION = path.join(REPO, '.github/actions/build-leg/action.yml');
+const METER = path.join(REPO, 'ci/guest/compile-meter.sh');
+const UNIX_ONLY = { skip: process.platform === 'win32' && 'the guest script runs only in Unix guests; this harness needs /bin/sh and #!/bin/sh stubs' };
+
+function callSite() {
+  const lines = fs.readFileSync(ACTION, 'utf8').split('\n');
+  const from = lines.findIndex((l) => l.trim() === '. ./ci/guest/compile-meter.sh');
+  const to = lines.findIndex((l, i) => i > from && l.trim() === 'guest_compile_ended 0 || true');
+  assert.ok(from > 0 && to > from, 'the metered call site moved: this extractor is blind');
+  const block = lines.slice(from, to + 1).map((l) => l.trim());
+  assert.ok(block.includes('./build.sh --only engine.compile --needs assume'), 'the metered block no longer runs the compile');
+  return block.join('\n');
+}
+
+// A guest: a checkout with the meter and a stub ./build.sh, a build dir with an object file, and stub tools first on PATH.
+function guest({ build, tools = {}, every = 1, dumps = '600', sh = '/bin/sh' }) {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'compile-meter-')));
+  const exe = (f, body) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); };
+  exe(path.join(dir, 'build.sh'), build);
+  for (const [name, body] of Object.entries(tools)) exe(path.join(dir, 'bin', name), body);
+  fs.mkdirSync(path.join(dir, 'ci/guest'), { recursive: true });
+  fs.copyFileSync(METER, path.join(dir, 'ci/guest/compile-meter.sh'));
+  const objects = path.join(dir, 'tmp/clode-tjs-build/tjs-out-0/build');
+  fs.mkdirSync(objects, { recursive: true });
+  fs.writeFileSync(path.join(objects, 'old.c.o'), '');
+  fs.utimesSync(path.join(objects, 'old.c.o'), 1e9, 1e9);
+  fs.writeFileSync(path.join(objects, 'new.c.o'), '');
+  fs.writeFileSync(path.join(dir, 'guest.sh'), `set -e\n${callSite()}\necho REACHED_THE_BLOBULATE\n`);
+  return { dir, cmd: [sh, [path.join(dir, 'guest.sh')], {
+    cwd: dir, encoding: 'utf8', timeout: 40000,
+    env: { PATH: `${path.join(dir, 'bin')}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: dir, TMPDIR: path.join(dir, 'tmp'), CLODE_METER_SECONDS: String(every), CLODE_METER_DUMPS: dumps },
+  }] };
+}
+function run(opts) {
+  const g = guest(opts);
+  const t0 = Date.now();
+  const r = spawnSync(...g.cmd);
+  return { ...r, ms: Date.now() - t0, dir: g.dir };
+}
+// processes still running for this guest: the meter is a subshell of the script, so its command line names it
+const left = (dir) => spawnSync('ps', ['-A', '-ww', '-o', 'pid=', '-o', 'args='], { encoding: 'utf8' }).stdout
+  .split('\n').filter((l) => l.includes(path.join(dir, 'guest.sh')));
+async function noneLeft(dir) {
+  for (let i = 0; i < 30 && left(dir).length; i += 1) await new Promise((r) => { setTimeout(r, 100); });
+  return left(dir);
+}
+
+const SHELLS = ['/bin/sh', '/bin/dash', '/bin/ksh', '/bin/bash', '/bin/mksh', '/opt/pkg/bin/mksh'].filter((s) => fs.existsSync(s));
+// uname says SunOS, so the illumos branch runs, with stubs for its tools
+const ILLUMOS = {
+  uname: 'if [ "$1" = -s ]; then echo SunOS; else echo SunOS guest 5.11; fi',
+  pkg: 'echo "pkg://omnios/developer/gcc14@14.3.0-151058.1 i--"',
+  ptree: 'echo "TREE of $1"', prstat: 'echo PRSTAT', pstack: 'echo "STACK of $1"', pflags: 'echo "FLAGS of $1"', pfiles: 'echo "FILES of $1"',
+};
+
+for (const sh of UNIX_ONLY.skip ? [] : SHELLS) {
+  test(`${sh}: the compile's exit status is the script's, and the script goes on only after a pass`, () => {
+    for (const code of [0, 7, 137]) {
+      const r = run({ sh, build: `echo COMPILED; exit ${code}` });
+      assert.strictEqual(r.status, code, r.stdout + r.stderr);
+      assert.match(r.stdout, new RegExp(`guest: engine\\.compile ended \\(exit ${code}\\) after \\d+ s`));
+      assert.strictEqual(r.stdout.includes('REACHED_THE_BLOBULATE'), code === 0);
+    }
+  });
+
+  test(`${sh}: the meter ends with the compile, pass or fail, and holds nothing open`, async () => {
+    for (const code of [0, 7]) {
+      // a 60 s sleep is in progress when the compile ends
+      const r = run({ sh, every: 60, build: `sleep 1; exit ${code}` });
+      assert.strictEqual(r.status, code, r.stdout + r.stderr);
+      assert.ok(r.ms < 15000, `the meter held the step open for ${r.ms} ms`);
+      assert.deepStrictEqual(await noneLeft(r.dir), [], 'the meter outlived the compile');
+    }
+  });
+
+  test(`${sh}: a diagnostic tool that hangs when the compile ends does not hold the job`, async () => {
+    const hang = 'trap "" TERM; : >"$HOME/hanging"; sleep 20';
+    const r = run({ sh, dumps: '1', tools: { ...ILLUMOS, pstack: hang },
+      build: 'n=0; while [ ! -f "$HOME/hanging" ]; do n=$((n + 1)); [ $n -lt 25 ] || exit 9; sleep 1; done; exit 5' });
+    assert.strictEqual(r.status, 5, r.stdout + r.stderr);
+    assert.ok(r.ms < 15000, `a hung pstack held the step open for ${r.ms} ms`);
+    assert.deepStrictEqual(await noneLeft(r.dir), [], 'the meter outlived the compile');
+  });
+
+  // The compile ends only once the test has READ the dump, so a dump kept until the end never arrives and the stub fails.
+  test(`${sh}: the progress line and both dumps are in the log while the compile is still running`, async () => {
+    const g = guest({ sh, dumps: '1 2', tools: ILLUMOS,
+      build: 'echo $$ >"$HOME/compile-pid"; n=0; while [ ! -f "$HOME/seen" ]; do n=$((n + 1)); [ $n -lt 25 ] || exit 9; sleep 1; done' });
+    const child = spawn(...g.cmd);
+    let out = '';
+    for (const s of [child.stdout, child.stderr]) s.on('data', (d) => {
+      out += d;
+      if ((out.match(/guest: end of the dump at/g) || []).length === 2) fs.writeFileSync(path.join(g.dir, 'seen'), '');
+    });
+    const code = await new Promise((r) => { child.on('close', r); });
+    assert.strictEqual(code, 0, out);
+    assert.match(out, /pkg:\/\/omnios\/developer\/gcc14@14\.3\.0-151058\.1/);
+    assert.ok(out.indexOf('developer/gcc14') < out.indexOf('still running'), 'the package versions come first');
+    assert.match(out, /engine\.compile still running after 0m\d+s; load [^;]+; 2 object files \(\+2 since the last report\), newest: \S+\/new\.c\.o/);
+    assert.match(out, /object files \(\+0 since the last report\)/);
+    assert.match(out, /TREE of \d+[\s\S]*PRSTAT[\s\S]*STACK of \d+[\s\S]*FLAGS of \d+[\s\S]*FILES of \d+/);
+    assert.match(out, /\[newest files in [^\]]+\] exit 0\n[^\n]*new\.c\.o/);
+    // the stacks are the compile's: build.sh's own pid is among them, and ps showed it
+    const pid = fs.readFileSync(path.join(g.dir, 'compile-pid'), 'utf8').trim();
+    assert.match(out, new RegExp(`^ *${pid} .*\\./build\\.sh --only engine\\.compile`, 'm'));
+    assert.match(out, new RegExp(`STACK of ${pid}\\n`));
+  });
+}
+
+test('a guest with none of the tools still compiles, and the dump names what is missing', UNIX_ONLY, () => {
+  const r = run({ dumps: '1', tools: { uname: ILLUMOS.uname }, build: 'sleep 4' });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /\[process tree\] this guest has no ptree/);
+  assert.match(r.stdout, /REACHED_THE_BLOBULATE/);
+});
+
+// The meter counts object files where build-tjs.cjs puts them: both spell the same three-step default.
+guardTests(defineGuard({
+  name: 'guest-compile-meter-build-dir',
+  floor: 3,
+  read: () => ({
+    build: fs.readFileSync(path.join(REPO, 'scripts/build-tjs.cjs'), 'utf8'),
+    meter: fs.readFileSync(METER, 'utf8'),
+  }),
+  scan: ({ build, meter }) => {
+    const checks = [
+      [/const buildRoot = process\.env\.CLODE_TJS_BUILD \|\| path\.join\(localScratchRoot\(\), 'clode-tjs-build'\);/.test(build), 'build-tjs.cjs buildRoot changed: move gcm_build with it'],
+      [/return process\.env\.CLODE_TJS_LOCAL_ROOT \|\| process\.env\.TMPDIR \|\| os\.tmpdir\(\);/.test(build), 'build-tjs.cjs localScratchRoot changed: move gcm_build with it'],
+      [meter.includes('gcm_build="${CLODE_TJS_BUILD:-${CLODE_TJS_LOCAL_ROOT:-${TMPDIR:-/tmp}}/clode-tjs-build}"'), 'the meter no longer looks in build-tjs.cjs\'s build root'],
+    ];
+    return { findings: checks.filter(([ok]) => !ok).map(([, why]) => why), examined: checks.length };
+  },
+  control: () => ({ build: "const buildRoot = path.join(os.tmpdir(), 'elsewhere');", meter: 'gcm_build=/tmp' }),
+}));

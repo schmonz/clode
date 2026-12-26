@@ -1588,7 +1588,16 @@ runs:
             # the runner and came in that way, and this machine could not run a source
             # phase even if it were asked to. The compile's declared inputs are still
             # checked here, so a tree the rsync truncated is a refusal naming the path.
+            #
+            # METERED: its output reaches this log only when it ends, so one that never ends
+            # was 26 silent minutes and a cancel (omnios-amd64, CI 51876838248). The meter
+            # prints from this shell meanwhile, and only observes: `|| true` keeps a failure
+            # of its own from failing the leg; the compile's status is still the script's.
+            . ./ci/guest/compile-meter.sh
+            guest_compile_versions || true
+            guest_compile_meter_start || true
             ./build.sh --only engine.compile --needs assume
+            guest_compile_ended 0 || true
           else
             echo "tjs cache hit: skipping the in-guest build"
           fi
