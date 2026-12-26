@@ -41,23 +41,24 @@ const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE, noteTool
 const { debugFileArgs, readLog, judgeDebugLog } = require('../debug-log-gate.cjs');
 
 // THE TREE: <B>/work is the working directory, <B>/outside is added with --add-dir. Every file gets its own mtime
-// (T0 + dt): files_with_matches and Glob list newest first, and a tie would leave the order to the walk.
+// (T0 + dt): files_with_matches and Glob list newest first, and a tie would leave the order to the walk. WHOLE seconds:
+// HFS+ (Mac OS X 10.9) keeps no fraction, and 4.2 and 4.5 were a tie there.
 const T0 = 1700000000;
 const TREE = [
-  ['work/src/app.js', "const alpha = 1;\nfunction findNeedle() {\n  return 'needle one';\n}\n// NEEDLE in caps\nconst beta = 2;\n", 9],
-  ['work/src/util.py', 'def needle():\n    return 2\n', 8],
-  ['work/docs/notes.md', '# Notes\nthe needle is here\nend\n', 7],
-  ['work/docs/guide.md', '# Guide\nno match here\n', 6],
-  ['work/data/blob.bin', 'a needle line\n\0\0binary\nneedle again\n', 5],
-  ['work/data/plain.txt', 'needle in plain text\n', 4.5],
+  ['work/src/app.js', "const alpha = 1;\nfunction findNeedle() {\n  return 'needle one';\n}\n// NEEDLE in caps\nconst beta = 2;\n", 90],
+  ['work/src/util.py', 'def needle():\n    return 2\n', 80],
+  ['work/docs/notes.md', '# Notes\nthe needle is here\nend\n', 70],
+  ['work/docs/guide.md', '# Guide\nno match here\n', 60],
+  ['work/data/blob.bin', 'a needle line\n\0\0binary\nneedle again\n', 50],
+  ['work/data/plain.txt', 'needle in plain text\n', 45],
   // a NUL past rg's first 64 KiB read of a walked file: what came before it is searched, then rg stops (RG-BINARY-QUIT)
   // and its JSON carries the binary_offset the Grep tool turns into its "binary file matches" note
-  ['work/data/late.bin', `needle before the nul\n${`${'x'.repeat(99)}\n`.repeat(700)}\0\nneedle after the nul\n`, 4.2],
-  ['work/multi.txt', 'start\nfoo bar\nbaz qux\nend\n', 4],
-  ['work/.hidden.txt', 'needle hidden\n', 3],
-  ['work/lines.txt', 'needle 1\nneedle 2\nother\nneedle 3\nneedle 4\nneedle 5\n', 2],
-  ['outside/far.txt', 'far needle\n', 1],
-  ['outside/deep/x.js', 'needle x\n', 0.5],
+  ['work/data/late.bin', `needle before the nul\n${`${'x'.repeat(99)}\n`.repeat(700)}\0\nneedle after the nul\n`, 42],
+  ['work/multi.txt', 'start\nfoo bar\nbaz qux\nend\n', 40],
+  ['work/.hidden.txt', 'needle hidden\n', 30],
+  ['work/lines.txt', 'needle 1\nneedle 2\nother\nneedle 3\nneedle 4\nneedle 5\n', 20],
+  ['outside/far.txt', 'far needle\n', 10],
+  ['outside/deep/x.js', 'needle x\n', 5],
 ];
 function makeTree(base) {
   for (const [rel, text, dt] of TREE) {

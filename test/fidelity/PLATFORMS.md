@@ -264,7 +264,11 @@ The cells it records:
 
 Everything else on these boxes stays unmeasured: a test that passed with no reference is not a match.
 
-A record is stale once the engine, `libexec/`, the pin or its test changes. Stale cells count as unmeasured, and the gate
+The command exits 0 only when every run was green and every recorded upstream answer was compared. Otherwise it still
+writes what it judged, names each failed run (`NOT GREEN`) and each call it never compared (`NEVER JUDGED`), and exits 1.
+A row with such a call gets no match.
+
+A record is stale once the engine, `libexec/`, the pin, its test or the upstream answer it was compared with changes. Stale cells count as unmeasured, and the gate
 annotates them with the command to run. They never turn CI red.
 
 ### NetBSD/arm64 (the local VM)
@@ -278,21 +282,40 @@ Boot it with `nb boot netbsd 10 arm64`, then, on the Mac that hosts it:
 
 ### Mavericks (`darwin-x64-10.9`)
 
-The box needs Mavergreen's node 24 (`/usr/local/mavergreen/node24/bin/node`; `--node` names another), cmake, and a C
-compiler. Run it from any checkout that can ssh to the box without a password. `--queue` puts the box's own job queue in
-front of the work there:
+The box needs these from Mavergreen, under `/usr/local/mavergreen`: `node24` (`--node` names another), `cmake`, `clang22`,
+`sdk113`, `go126` and `python315`. Apple's own compiler cannot build the engine, and npm's esbuild does not run on 10.9, so
+the run builds an esbuild with Go first. Run it from any checkout that can ssh to the box without a password. `--queue`
+puts the box's own job queue in front of the work there:
 
 ```
 node scripts/fidelity-matrix-record.mjs --platform darwin-x64-10.9 --host ultimate-hat \
   --queue '~/Documents/code/trees/mavergreen-shipyard/.superpowers/tools/big-job --cpus 4 --minutes 180 --name matrix-rig --'
 ```
 
+To hand the box files built elsewhere:
+
+- `--esbuild FILE`: an esbuild of the version `scripts/build-tjs.cjs` pins, instead of building one.
+- `--engine FILE --engine-commit SHA`: a `tjs` that runs on the box, instead of building one. SHA is the commit it was
+  built from. The command refuses it unless that commit's engine sources are the same as this tree's.
+
 On the box itself, leave out `--host` and `--queue` and run the whole command through its big-job.
 
 ### Your own Mac, with your login (`darwin-arm64 --real-token`)
 
-CI records darwin-arm64. This adds the live turn (`recipe:G2`), which needs a logged-in Claude Code: it reads your
-Keychain and home, and spends one small turn each on native and quaude. The records keep no screen text.
+CI records darwin-arm64. This adds the live turn (`recipe:G2`), which needs a logged-in Claude Code.
+
+What it touches of yours:
+
+- **Your Keychain, read only.** It reads the item `Claude Code-credentials` with `security`. macOS may ask you to allow
+  that. The clients get the access token without the refresh token, so they cannot refresh or replace your login.
+- **Your usage.** One small turn each on native and quaude.
+
+Both clients run in a temporary home that already trusts its own working directory. Your `~/.claude`, `~/.claude.json`,
+settings, trusted folders, transcripts and prompt history are neither used nor changed, and your hooks, MCP servers and
+claude.ai connectors do not run. The records keep no screen text.
+
+If it says the access token has expired, run `claude` once, say anything, and try again. It does not find a login made
+under `CLAUDE_CONFIG_DIR`, or one kept in a credentials file.
 
 ```
 ~/Documents/shared-trees/mavergreen-shipyard/.superpowers/tools/big-job --cpus 4 --minutes 60 --name "quaude: matrix live turn" -- \

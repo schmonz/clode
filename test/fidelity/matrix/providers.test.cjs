@@ -723,3 +723,14 @@ test('node rows: the default reporter writes the record; a failure cannot be a m
     [['node:os.type', 'quaude', hostPlatform(), 'match', 'node', `node ${process.version}: 1 case(s) equal`, [NODE_API_PROVIDERS[0]]]]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a native that did not answer --version throws, and the failure is not kept (task 8g)', { skip: process.platform === 'win32' ? 'a shell-script stand-in' : false }, (t) => {
+  const { nativeVersion } = require('../../tool-driver.cjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-driver-version-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const bin = path.join(dir, 'native');
+  fs.writeFileSync(bin, `#!/bin/sh\n[ -e ${dir}/ok ] || exec sleep 30\necho "2.1.337 (Claude Code)"\n`, { mode: 0o755 });
+  assert.throws(() => nativeVersion(bin, { timeoutMs: 300 }), /did not answer --version within 300 ms/);
+  fs.writeFileSync(path.join(dir, 'ok'), '');
+  assert.equal(nativeVersion(bin), '2.1.337');
+});

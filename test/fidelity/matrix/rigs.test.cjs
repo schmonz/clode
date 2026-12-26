@@ -17,13 +17,17 @@ const { defineGuard, guardTests } = require('../../guard.cjs');
 const { makeToolCellLedger } = require('../../tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 
+const REC = require('../../../scripts/fidelity-matrix-record.mjs');
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const DRIVER = 'test/fidelity/webfetch.test.cjs';
 const ROW = 'tool:WebFetch:print';
 const CELL = `${ROW}|quaude|netbsd-arm64`;
 const tmp = (t) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-rigs-')); t.after(() => fs.rmSync(d, { recursive: true, force: true })); return d; };
+// a call upstream's recording holds, so a record can stand on its answer
+const RECORDED = R.recordingOf(R.readObservations().find((x) => x.file === DRIVER && x.mode === 'print'));
+const ID = { ...evidenceInputs(REPO, [DRIVER]), reference: RECORDED.answer };
 const record = (o = {}) => ({ row: ROW, subject: 'quaude', platform: 'netbsd-arm64', verdict: 'match', reference: 'recorded:darwin-arm64',
-  recording: { upstream: '2.1.337', date: '2026-12-26T00:00:00.000Z' }, identity: evidenceInputs(REPO, [DRIVER]), driverFiles: [DRIVER],
+  recording: RECORDED, identity: ID, driverFiles: [DRIVER],
   date: '2026-12-26T00:00:00.000Z', source: 'rig:netbsd-arm64:abc', ...o });
 const write = (dir, platform, records) => { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, `${platform}.jsonl`), records.map((r) => `${JSON.stringify(r)}\n`).join('')); };
 const inputs = (o) => ({ golden: { rows: [ROW] }, named: {}, baseline: { green: [CELL] }, generated: { rows: [ROW], broken: [] },
@@ -36,8 +40,7 @@ test('recorded results from the committed directory are judged stale when libexe
   assert.deepEqual(G.buildReport(fresh).greens, [CELL], 'the tree it ran on: green');
   assert.deepEqual(G.checkRatchet(fresh).annotations, []);
 
-  const id = evidenceInputs(REPO, [DRIVER]);
-  write(dir, 'netbsd-arm64', [record({ identity: { ...id, quaude: '0'.repeat(64) } })]);
+  write(dir, 'netbsd-arm64', [record({ identity: { ...ID, quaude: '0'.repeat(64) } })]);
   const stale = inputs(G.resultInputs(null, readRigResults(dir)));
   const r = G.buildReport(stale);
   assert.deepEqual([r.greens, r.stale], [[], [CELL]], 'another libexec: stale, so unmeasured');
@@ -80,7 +83,7 @@ test('a rig\'s half is judged against upstream\'s recorded half, and says which 
   l.note('quaude', side('/q', 'one'), [[READ, true]]);
   l.note('quaude', side('/q', 'two'), [[READ, false]]);
   assert.deepEqual(l.records.map((r) => [r.row, r.verdict, r.reference, r.recording]),
-    [['tool:Read:print', 'match', R.REFERENCE, { upstream: 'p', date: 'then' }], ['tool:Read:print', 'diverge', R.REFERENCE, { upstream: 'p', date: 'then' }]]);
+    [['tool:Read:print', 'match', R.REFERENCE, R.recordingOf(observation())], ['tool:Read:print', 'diverge', R.REFERENCE, R.recordingOf(observation())]]);
   assert.match(l.records[1].detail, /quaude answered \{"text":"two".*native \{"text":"one"/);
 });
 
@@ -106,6 +109,78 @@ test('no observation, a stale one, another scenario, or an upstream that failed 
     assert.equal(l.silent.length, 1);
     assert.match(l.silent[0], why);
   }
+});
+
+// Review I1 (2026-12-26): the VM's combined print turn judged one of its 44 calls and said nothing of the rest, since its
+// process had run only one call's controls.
+test('a rig judges every call the recording holds, whichever controls its process ran; one it does not hold needs them', () => {
+  const undeclared = { declaredOf: () => new Set() };
+  const l = rig([observation()], undeclared);
+  l.note('quaude', side('/q', 'two'), [[READ, false]]);
+  assert.deepEqual([l.records.map((r) => r.verdict), l.silent], [['diverge'], []]);
+  const none = rig([], undeclared);
+  none.note('quaude', side('/q', 'one'), [[READ, true]]);
+  assert.deepEqual([none.records, none.silent], [[], []], 'a mode no control claimed and upstream was never asked: no cell to miss');
+});
+
+test('a call the run never judged leaves its row no match, and is named; a diverge stands', () => {
+  const second = observation({ call: 'toolu_rig_other' });
+  const judged = (verdict, o = observation()) => record({ row: 'tool:Read:print', verdict, driverFiles: [HERE], recording: R.recordingOf(o) });
+  const all = REC.coverage([judged('match'), judged('match', second)], [HERE], [observation(), second]);
+  assert.deepEqual([all.records.length, all.missing], [2, []]);
+  const killed = REC.coverage([judged('match'), record()], [HERE], [observation(), second]);
+  assert.deepEqual(killed.missing.map((o) => o.call), ['toolu_rig_other']);
+  assert.deepEqual(killed.records.map((r) => r.row), [ROW], 'the row whose other call was lost reads nothing; another row is untouched');
+  assert.deepEqual(REC.coverage([judged('diverge')], [HERE], [observation(), second]).records.map((r) => r.verdict), ['diverge']);
+  assert.deepEqual(REC.coverage([], [DRIVER], [observation()]).missing, [], 'only the files that ran owe calls');
+});
+
+test('a run that failed, or a lane that was killed, is not green', () => {
+  assert.deepEqual(REC.notGreen([{ id: 'a', status: 0, signal: null }, { id: 'b', status: 1, signal: null }, { id: 'c', status: null, signal: 'SIGKILL' }]).map((r) => r.id), ['b', 'c']);
+});
+
+// Review M6: a record stands on what upstream answered.
+test('a rig record goes stale when the reference is re-recorded with another answer, and only then', () => {
+  const o = R.readObservations().find((x) => x.file === DRIVER && x.mode === 'print');
+  const rec = record({ recording: R.recordingOf(o) });
+  rec.identity = { ...rec.identity, reference: rec.recording.answer };
+  const { isStale } = require('./model.cjs');
+  assert.equal(isStale(rec, G.identityOfRecord()), false);
+  assert.equal(isStale({ ...rec, identity: { ...rec.identity, reference: 'other' } }, G.identityOfRecord()), true, 'judged against an answer the recording no longer gives');
+  const same = { ...o, date: 'later', answer: { ...o.answer, text: o.answer.text.replace(/WF-PAGE-[0-9a-f]{12}/, 'WF-PAGE-0123456789ab') } };
+  assert.equal(R.answerNow(rec.recording, [same]), rec.recording.answer, 'the same answer around another random word');
+  assert.notEqual(R.answerNow(rec.recording, [{ ...o, answer: { ...o.answer, text: 'the page says nothing' } }]), rec.recording.answer);
+  assert.notEqual(R.answerNow(rec.recording, [{ ...o, answer: { ...o.answer, isError: true } }]), rec.recording.answer);
+  assert.equal(R.answerNow(rec.recording, []), null, 'a call no longer recorded');
+});
+
+test('an engine handed over must be of this tree\'s engine sources', () => {
+  assert.equal(REC.engineProblem('c', { at: () => 'x', now: () => 'x' }), null);
+  assert.match(REC.engineProblem('c', { at: () => 'x', now: () => 'y' }), /not this tree's/);
+  assert.match(REC.engineProblem('no-such-commit'), /cannot be read here/);
+  const p = (args) => REC.parseArgs(args.split(' '), at('darwin-arm64'));
+  assert.throws(() => p('--platform netbsd-arm64 --engine /e'), /go together/);
+  assert.equal(p('--platform netbsd-arm64 --engine /e --engine-commit abc').engineCommit, 'abc');
+  assert.equal(REC.normalizeRecords([record()], { platform: 'netbsd-arm64', commit: 'a'.repeat(40), engineCommit: 'e' })[0].engineFrom, 'e', 'and the record says so');
+});
+
+test('an esbuild handed over reaches the engine build, and a wrong one is refused before it', { skip: process.platform === 'win32' ? 'the stand-ins are shell scripts, and no box is Windows' : false }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-rigs-'));
+  try {
+    const L = require('../../../scripts/lib/rig-run.mjs');
+    const pin = L.esbuildPin(REPO);
+    const es = path.join(dir, 'es');
+    fs.writeFileSync(es, `#!/bin/sh\necho ${pin}\n`, { mode: 0o755 });
+    const steps = [];
+    const box = { dir, repo: REPO, node: 'node', base: { PATH: '/usr/bin:/bin' }, step: (name, cmd, args, o) => { steps.push([name, o.env]); throw new Error('stop'); } };
+    assert.throws(() => L.buildEngineAndFetch(box, { esbuild: es, env: { CC: 'cc22' } }), /stop/);
+    assert.deepEqual([steps[0][0], steps[0][1].ESBUILD_BINARY_PATH, steps[0][1].CC], ['engine', es, 'cc22']);
+    fs.writeFileSync(es, '#!/bin/sh\necho 0.0.1\n');
+    assert.throws(() => L.buildEngineAndFetch(box, { esbuild: es }), /is "0\.0\.1", not/);
+    fs.writeFileSync(es, '#!/bin/sh\necho v1\n');
+    assert.throws(() => L.buildEngineAndFetch(box, { engine: es }), /stop/);
+    assert.equal(steps[1][0], 'provider', 'an engine handed over: nothing is compiled');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('a native that runs on a box said to have none is refused, not ignored', () => {
@@ -185,7 +260,6 @@ test('which upstream observations are stale is said', (t) => {
 });
 
 // THE RECORDER (scripts/fidelity-matrix-record.mjs), without a box.
-const REC = require('../../../scripts/fidelity-matrix-record.mjs');
 const { FILES } = require('../../../scripts/lib/rig-run.mjs');
 const at = (platform) => ({ here: () => platform });
 

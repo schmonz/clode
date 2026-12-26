@@ -109,7 +109,10 @@ function reportCell({ row, subject, platform, verdict, reference, referenceOutpu
   // driverFiles rides along: the drivers hash is per test, so a judge recomputes it from exactly these files.
   const rec = { row, subject, platform: platform || hostPlatform(), verdict, reference,
     identity: identityFor(drivers), driverFiles: drivers, date: new Date().toISOString(), source: source() };
-  if (recording) rec.recording = { upstream: recording.upstream, date: recording.date };
+  if (recording) {
+    rec.recording = recording;
+    if (recording.answer) rec.identity = { ...rec.identity, reference: recording.answer };   // stale once the recording answers otherwise
+  }
   if (detail !== undefined) rec.detail = detail;
   fs.mkdirSync(out, { recursive: true });
   fs.appendFileSync(path.join(out, `results-${process.pid}.jsonl`), `${JSON.stringify(rec)}\n`);

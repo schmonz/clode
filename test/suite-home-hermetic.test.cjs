@@ -35,7 +35,7 @@ const LIB_DIR = path.join(REPO, 'scripts', 'lib');
 const READERS = new Map([
   ['suite-home.cjs', 'keeps the real values under CLODE_TEST_REAL_HOME and hands out explicit paths'],
   ['run.mjs', 'watches the REAL home\'s dirs for writes (the hermetic guard), so it must know where they are'],
-  ['fidelity/interactive-live-turn.test.cjs', 'the opt-in (CLODE_LIVE_ONLINE) turn with the developer\'s REAL credentials and config'],
+  ['fidelity/interactive-live-turn.test.cjs', 'the opt-in (CLODE_LIVE_ONLINE) turn as the developer\'s login: it names their home so that `security` finds their Keychain'],
   ['suite-home-cleanup.test.cjs', 'SETS CLODE_TEST_REAL_HOME, to a SENTINEL, to prove the cleanup never removes the real home'],
 ]);
 const LAUNCH_HELPERS = ['provider-resolve.cjs', 'oracle-models.cjs', 'node-shim-helper.cjs', 'e2e.cjs'];

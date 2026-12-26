@@ -52,6 +52,34 @@ function withoutHostPaths(text, dirs = [os.tmpdir(), os.homedir()]) {
     .reduce((s, d) => s.split(d).join('<HOST>'), String(text));
 }
 
+// What an answer says, without what every run draws anew: temp-directory suffixes, session, task, agent and cron ids, a
+// duration, the driver's own random words, and the scheduler's jitter. ONLY for asking whether a re-recording answered
+// something else (answerKey): no verdict is made through it. A pattern missing here costs a re-run, never a wrong cell.
+function stable(text) {
+  let t = String(text);
+  const drawn = [/<HOST>\/[^/\s"\\]*-([A-Za-z0-9]{6})(?=[/\\"'\s,]|$)/g, /(?:\bID: |\btask: |task_id\\?":\s?\\?")([a-z0-9]{9})\b/g];
+  for (const re of drawn) for (const [, id] of [...t.matchAll(re)]) t = t.split(id).join('<ID>');
+  return t.replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/g, '<ID>')
+    .replace(/\bwf_[0-9a-f]{8}-[0-9a-f]{3}\b/g, 'wf_<ID>').replace(/\ba[0-9a-f]{16}\b/g, '<ID>').replace(/\b[0-9a-f]{8}\b/g, '<ID>')
+    .replace(/\bwork-[0-9a-f]{2} \[[0-9a-f]{6}\]/g, 'work-<ID>').replace(/\bWF-PAGE-[0-9a-f]{12}\b/g, 'WF-PAGE-<ID>')
+    .replace(/\bsleep 37\.\d+/g, 'sleep 37.<N>').replace(/\bduration_ms: \d+/g, 'duration_ms: <N>')
+    .replace(/\bfor \d\d:\d\d:\d\d \(in \d+s\)/g, 'for <TIME>').replace(/\bJan 1 \d+:\d\d[ap]m/g, 'Jan 1 <TIME>');
+}
+const answerKey = (o) => crypto.createHash('sha256').update(JSON.stringify(o.answer && [stable(o.answer.text), o.answer.isError])).digest('hex').slice(0, 16);
+
+// One call of one turn of one driver, in one mode.
+const callKey = (o) => [o.file, o.call, o.mode, o.scenario].join('\0');
+// Which observation a record was judged against, and what it said: carried on the record (reportCell's `recording`).
+const recordingOf = (o) => ({ upstream: o.upstream, date: o.date, file: o.file, call: o.call, mode: o.mode, scenario: o.scenario, answer: answerKey(o) });
+// The answer the committed recording gives now for the call a record was judged on, or null when it holds none: part of
+// the record's identity (gate.cjs identityOfRecord), so a reference re-recorded with another answer makes it stale.
+let answersMemo;
+function answerNow(recording, observations) {
+  const all = observations ? new Map(observations.map((o) => [callKey(o), answerKey(o)]))
+    : (answersMemo = answersMemo || new Map(readObservations().map((o) => [callKey(o), answerKey(o)])));
+  return all.get(callKey(recording)) || null;
+}
+
 const observing = () => !!process.env.CLODE_MATRIX_REFERENCE_OUT;
 function observe({ row, call, mode, file, scenario, same, finding, turnFindings = [], timedOut = false, answer, upstream },
   { platform = reportCellModule.hostPlatform(), dir = process.env.CLODE_MATRIX_REFERENCE_OUT } = {}) {
@@ -82,13 +110,13 @@ const usingRecorded = () => {
 };
 
 let memo;
-// -> { observation } | { why }
+// -> { observation } | { why, none? }: `none`, there is no observation at all (rather than one that cannot be used)
 function lookup({ file, call, mode, scenario }, { observations, pin, drivers } = {}) {
   const all = observations || (memo = memo || readObservations());
   const named = all.filter((o) => o.file === file && o.call === call && o.mode === mode);
-  if (!named.length) return { why: `no recorded ${PLATFORM} observation of ${call} (${mode})` };
+  if (!named.length) return { none: true, why: `no recorded ${PLATFORM} observation of ${call} (${mode})` };
   const o = named.find((x) => x.scenario === scenario);
-  if (!o) return { why: `${call} (${mode}) was recorded on ${PLATFORM} in another scenario than this turn's` };
+  if (!o) return { none: true, why: `${call} (${mode}) was recorded on ${PLATFORM} in another scenario than this turn's` };
   const stale = staleness(o, { ...(pin ? { pin } : {}), ...(drivers ? { drivers } : {}) });
   if (stale) return { why: `the recorded ${PLATFORM} observation of ${call} (${mode}) is stale: ${stale}` };
   if (o.timedOut || !o.same || o.turnFindings.length) return { why: `upstream's own recorded turn did not pass its check for ${call} (${mode}), so it is no reference` };
@@ -103,4 +131,4 @@ function unjudged(why, dir = process.env.CLODE_MATRIX_OUT) {
 }
 
 module.exports = { PLATFORM, REFERENCE, REFERENCE_DIR, recordingFile, scenarioOf, withoutHostPaths, observing, observe,
-  readObservations, staleness, usingRecorded, lookup, unjudged };
+  readObservations, answerKey, callKey, recordingOf, answerNow, staleness, usingRecorded, lookup, unjudged };

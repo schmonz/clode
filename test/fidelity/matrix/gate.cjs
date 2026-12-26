@@ -134,7 +134,9 @@ function identityOfRecord(repo = REPO) {
       catch (e) { id = { drivers: `its driver files are unreadable: ${e.message}` }; }
       memo.set(k, id);
     }
-    return memo.get(k);
+    if (!rec.recording) return memo.get(k);
+    // judged against upstream's recorded answer: what the recording says of that call now is part of what it stands on
+    return { ...memo.get(k), reference: require('./recorded-reference.cjs').answerNow(rec.recording) };
   };
 }
 

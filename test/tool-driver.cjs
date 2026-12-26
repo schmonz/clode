@@ -633,17 +633,12 @@ function canonNames(tools, where = 'the carve') {
   for (const [name, t] of tools) for (const al of t.aliases || []) if (al) set(al, name);
   return canon;
 }
-// A native's version, from its --version ("2.1.337 (Claude Code)"), or its first line when it says something else.
-const versionMemo = new Map();
-function nativeVersion(bin) {
-  if (!versionMemo.has(bin)) {
-    const r = require('node:child_process').spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 60000 * SCALE,
-      env: updaterOff(baseEnv()) });
-    const out = String(r.stdout || '').trim();
-    const m = /^(\d+\.\d+\.\d+)\b/.exec(out);
-    versionMemo.set(bin, m ? m[1] : `unknown (${JSON.stringify(out.split('\n')[0] || String(r.stderr || '').trim().split('\n')[0])})`);
-  }
-  return versionMemo.get(bin);
+// A native's version, from its --version ("2.1.337 (Claude Code)"), or its first line when it says something else. Asked
+// and kept by scripts/lib/native-oracle.cjs: a native that gave no answer throws, saying why, and that is never kept.
+function nativeVersion(bin, { timeoutMs = 60000 * SCALE } = {}) {
+  const said = require('../scripts/lib/native-oracle.cjs').nativeVersion(bin, { timeoutMs });
+  const m = /^(\d+\.\d+\.\d+)\b/.exec(said);
+  return m ? m[1] : `unknown (${JSON.stringify(said)})`;
 }
 
 // The pairing, its collaborators injectable (test/fidelity/matrix/providers.test.cjs drives it with synthetic sides).
@@ -717,7 +712,11 @@ function makeToolCellLedger({
     for (const [USE, same, finding] of verdicts) {
       const declared = declaredOf(USE.id);
       const result = require('../scripts/lib/tool-result.cjs').toolResult(side.raw, USE.id);
-      for (const mode of modes.filter((m) => declared.has(m))) {
+      for (const mode of modes) {
+        // Which modes a call claims is what the controls of THIS process declared; a rig runs a file's tests in several, so
+        // there the recording says it too: an observation is a call that did claim the mode (the same driver, by its stamp).
+        const r = fromRecording ? recorded.lookup({ file, call: USE.id, mode, scenario: portable }) : null;
+        if (!declared.has(mode) && !(r && !r.none)) continue;
         const key = `${scenario}\0${USE.id}\0${mode}`;
         const half = { same: same && !turnFindings.length, finding, result, bin: t.bin, turnFindings: [...turnFindings], timedOut: !!side.timedOut };
         if (observing) {
@@ -725,11 +724,10 @@ function makeToolCellLedger({
             turnFindings: half.turnFindings, timedOut: half.timedOut, answer: brief(result), upstream: pinnedNative(t.bin) });
         }
         if (fromRecording) {
-          const r = recorded.lookup({ file, call: USE.id, mode, scenario: portable });
           if (r.why) { recorded.unjudged(`${label}: ${r.why}`); continue; }
           const o = r.observation;
           judgeHalf({ file, use: USE, [label]: half }, label, { row: o.row, reference: recorded.REFERENCE, answer: o.answer,
-            recording: { upstream: o.upstream, date: o.date } });
+            recording: recorded.recordingOf(o) });
           continue;
         }
         // native's half is kept for the subject still to come; a subject's waits only until native's is here
@@ -757,4 +755,4 @@ function shellPath(p) {
   return `'${String(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
 }
 
-module.exports = { noteToolCells, makeToolCellLedger, turnModes, canonNames, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };
+module.exports = { noteToolCells, makeToolCellLedger, nativeVersion, turnModes, canonNames, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };

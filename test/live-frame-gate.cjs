@@ -76,12 +76,18 @@ function liveFrameGate({ session = false, env = process.env, platform = process.
 // QUAUDE's and apeCmd-aware (a cosmo/APE quaude cannot be exec'd directly); nativeVersion()
 // is a plain spawnSync for the native side only (controller ruling R2, phase-3 task 1).
 // Required lazily: test/run.mjs loads this file for FULL_SUITE_ENV alone.
-function quaudeVersion(bin) {
+// A quaude that gives no answer (timed out, killed, not started, nothing said, a failed exit) THROWS, saying which: read as
+// "another version" it skipped the gate, so a quaude that hung at start looked like one there was nothing to compare with.
+function quaudeVersion(bin, { timeoutMs = 60000 } = {}) {
   const { apeCmd } = require('./e2e-pty.cjs');
   const w = apeCmd([bin, '--version']);
   const env = { ...process.env, DISABLE_AUTOUPDATER: '1' }; delete env.NODE_PATH;
-  const r = spawnSync(w[0], w.slice(1), { encoding: 'utf8', env, timeout: 60000 });
-  return ((r.stdout || '') + (r.stderr || '')).split('\n')[0].trim();
+  const r = spawnSync(w[0], w.slice(1), { encoding: 'utf8', env, timeout: timeoutMs });
+  const said = ((r.stdout || '') + (r.stderr || '')).split('\n')[0].trim();
+  const how = r.error ? (r.error.code === 'ETIMEDOUT' ? `did not answer --version within ${timeoutMs} ms` : `could not be started: ${r.error.message}`)
+    : r.signal ? `--version was killed by ${r.signal}` : r.status !== 0 ? `--version exited ${r.status}` : !said ? 'printed nothing for --version' : null;
+  if (how) throw new Error(`the quaude under test, ${bin}, ${how}${said ? `, having said ${JSON.stringify(said)}` : ''}`);
+  return said;
 }
 
 function quaudeBesideNative(native) {

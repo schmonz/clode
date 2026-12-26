@@ -256,6 +256,12 @@ function discoverTestFiles(dir) {
 // convention for `skip` reasons, which this mirrors).
 const GUARD_EXCLUSIONS = [
   {
+    file: 'borrowed-login.test.cjs',
+    because: 'behavioural tests of test/borrowed-login.cjs over a fake `security`, a fake home and a mock API it makes itself: '
+      + 'READS_ARTIFACT fires on the pinned native it RUNS a turn on, and the regular expressions check that turn\'s screen '
+      + 'and the helper\'s own answers. It searches the repo for no class of finding.',
+  },
+  {
     file: 'native-oracle.test.cjs',
     because: 'behavioural tests of scripts/lib/native-oracle.cjs: its resolvers over a synthetic env and an injected '
       + 'exists/runs (READS_ARTIFACT fires on that env naming CLODE_PROVIDER_BIN, a key, never a binary it reads), and '

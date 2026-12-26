@@ -10,10 +10,14 @@
 //                     the local VM, localhost:2230), here when this machine is that platform.
 //   test files        which provider tests (default: every one that has a reference on that box). Their cells replace
 //                     what the file held for them; other files' cells stay.
-//   --real-token      the live turn, on the reader's own Mac: their login (the Keychain) and a few real tokens. Nothing
-//                     else here uses either.
+//   --real-token      the live turn, on the reader's own Mac: one read of their login in the Keychain, and a few real
+//                     tokens. Nothing else here uses either, and nothing of theirs is written (test/borrowed-login.cjs).
 //   --reference       re-record upstream's own answers on macOS arm64, which boxes with no reference are judged against
 //                     (test/fidelity/matrix/recorded-reference.cjs). Mock APIs, a temp HOME, no Keychain, no token.
+//   --esbuild FILE    for a box npm's esbuild does not run on: this one, of the pinned version, is handed over instead.
+//   --engine FILE --engine-commit SHA
+//                     a tjs for the box, built elsewhere (CI's tjs-<leg> artifact) from that commit, handed over instead of
+//                     building one there. Refused unless that commit's engine sources are this tree's.
 //   --port N, --node PATH, --queue 'CMD', --keep
 //                     the ssh port; the box's node; a command to put before the box's own work (a shared box's job queue); keep
 //                     the box's directory.
@@ -25,7 +29,10 @@
 //
 // WHEN A CELL IS WRITTEN. Only by reportCell, so only against a reference that ran on the box (node, for node:*) or
 // upstream's recorded observation of the same call of the same scenario. A test that passed with neither records nothing
-// and is listed here as unjudged. A build that fails writes nothing at all. A stale file is never red in CI: its cells are
+// and is listed here as unjudged. EVERY CALL THE RECORDING HOLDS IS LOOKED FOR: one that the run never judged (its lane was
+// killed, its test died first) is named, and its row gets no match, whatever the row's other calls said. The exit status
+// is 0 only when every run was green and no call was missing; the file is written either way, and says what was judged.
+// A build that fails writes nothing at all. A stale file is never red in CI: its cells are
 // unmeasured and the gate names this command.
 //
 // ON THE RECORDS. `source` is the platform and the commit, never a host name, and a detail's text loses the box's
@@ -36,8 +43,9 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import url, { pathToFileURL } from 'node:url';
+import { recipe, gitSource, worktreeSource } from './engine-recipe.cjs';
 import { MIN, TIMEOUT_SCALE, FILES, LANES, layOutBox, fetchedProvider, buildEngineAndFetch, buildQuaude, installHarness, runLanes, gitIn, dirtyBut,
-  packTree, commander, openBox, unpackInBox, fetchLogs, removeBox } from './lib/rig-run.mjs';
+  packTree, commander, openBox, unpackInBox, putInBox, fetchLogs, removeBox } from './lib/rig-run.mjs';
 
 const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
@@ -46,17 +54,26 @@ const { hostPlatform, readResults, readJsonl, RIG_RESULTS } = require('../test/f
 const { identityOfRecord, compileNamed, NAMED } = require('../test/fidelity/matrix/gate.cjs');
 const { cellKey, isStale } = require('../test/fidelity/matrix/model.cjs');
 const { NODE_API_PROVIDERS } = require('../test/fidelity/matrix/rows/node-api.cjs');
-const { evidenceInputs } = require('./lib/evidence-inputs.cjs');
 
 const LIVE = ['test/fidelity/interactive-live-turn.test.cjs'];
 const SELF = 'scripts/fidelity-matrix-record.mjs';
 const SYSTEM_BIN = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 // The boxes. `files`: the provider tests that have a reference there: the tool drivers against upstream's recording, and
 // node-shim's against the box's own node.
+const SDK = '-isysroot /usr/local/mavergreen/sdk113/SDKs/MacOSX11.3.sdk';
+const MAVERICKS_CC = { CC: 'clang', CXX: 'clang++', CFLAGS: SDK, CXXFLAGS: SDK, LDFLAGS: '-isysroot /usr/local/mavergreen/clang22/SDKs/MacOSX10.9.sdk' };
 export const RIGS = {
   'netbsd-arm64': { host: 'localhost', port: '2230', node: '/opt/pkg/bin/node', bin: ['/opt/pkg/bin', ...SYSTEM_BIN], files: [...FILES, ...NODE_API_PROVIDERS] },
+  // Mavericks builds the engine with Mavergreen's clang 22 (measured 2026-12-26: Apple's clang 6 has no stdatomic.h),
+  // compiled against its 11.3 SDK, since the 10.9 one lacks the task_vm_info fields libuv reads, and LINKED against the 10.9
+  // one, since the 11.3 one names clock_gettime and pthread_fchdir_np, which 10.9 has not: linked there, that compiler's own
+  // stand-ins for them (recaulk) are never taken, and the engine dies on its first call. Its knobs are those of the
+  // darwin-x64 leg (scripts/tjs-legs.mjs), and an esbuild of its own (npm's needs clock_gettime, 10.12).
   'darwin-x64-10.9': { host: null, port: null, node: '/usr/local/mavergreen/node24/bin/node',
-    bin: ['/usr/local/mavergreen/cmake/bin', '/usr/local/bin', '/opt/pkg/bin', ...SYSTEM_BIN], files: [...FILES, ...NODE_API_PROVIDERS] },
+    bin: ['/usr/local/mavergreen/cmake/bin', '/usr/local/mavergreen/clang22/bin', '/usr/local/bin', '/opt/pkg/bin', ...SYSTEM_BIN], files: [...FILES, ...NODE_API_PROVIDERS],
+    go: '/usr/local/mavergreen/go126/bin/go',
+    engineEnv: { ...MAVERICKS_CC, CLODE_TJS_WASM: 'off', CLODE_TJS_MIMALLOC: 'off', CLODE_TJS_FFI: 'off' },
+    harnessEnv: { ...MAVERICKS_CC, PYTHON: '/usr/local/mavergreen/python315/bin/python3' } },
   // CI drives this one; only what needs a person's login is recorded by hand
   'darwin-arm64': { host: null, port: null, node: process.execPath, bin: ['/opt/homebrew/bin', '/opt/pkg/bin', '/usr/local/bin', ...SYSTEM_BIN], files: LIVE, realToken: true },
 };
@@ -66,7 +83,8 @@ const quote = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 
 export function parseArgs(argv, { here = hostPlatform } = {}) {
   const a = { platform: null, files: [], realToken: false, reference: false, keep: false, provider: null, inBox: null };
-  const valued = { '--platform': 'platform', '--host': 'host', '--port': 'port', '--node': 'node', '--queue': 'queue', '--provider': 'provider', '--in-box': 'inBox' };
+  const valued = { '--platform': 'platform', '--host': 'host', '--port': 'port', '--node': 'node', '--queue': 'queue', '--provider': 'provider', '--in-box': 'inBox',
+    '--esbuild': 'esbuild', '--engine': 'engine', '--engine-commit': 'engineCommit' };
   for (let i = 0; i < argv.length; i++) {
     const x = argv[i];
     if (valued[x]) {
@@ -79,6 +97,7 @@ export function parseArgs(argv, { here = hostPlatform } = {}) {
     else if (x.startsWith('--')) throw new Error(`unknown argument ${x}`);
     else a.files.push(x.split(path.sep).join('/').replace(/^\.\//, ''));
   }
+  if (!!a.engine !== !!a.engineCommit) throw new Error('--engine and --engine-commit go together: an engine is only as good as the sources it was built from');
   if (a.reference) {
     if (a.platform || a.realToken || a.files.length) throw new Error('--reference records upstream alone: it takes no --platform, --real-token or test files');
     if (here() !== R.PLATFORM) throw new Error(`--reference runs on ${R.PLATFORM}, and this is ${here()}`);
@@ -111,13 +130,31 @@ export function recordingProblems(files, { observations = R.readObservations(), 
   });
 }
 
+// Why an engine built at `commit` is not this tree's, or null.
+export function engineProblem(commit, { at = (rev) => recipe(gitSource(rev, REPO)), now = () => recipe(worktreeSource(REPO)) } = {}) {
+  let theirs;
+  try { theirs = at(commit); } catch (e) { return `the engine sources of ${commit} cannot be read here (git fetch it?): ${String(e.message).split('\n')[0]}`; }
+  return theirs === now() ? null : `the engine sources of ${commit} are not this tree's, so an engine built there is another engine`;
+}
+
+// EVERY CALL OF THE RECORDING IN THE FILES THAT RAN, against the calls judged. A call with no record was never judged, and
+// its row keeps no match: the calls that did match are not the whole row. A diverge stands. -> { records, missing }
+export function coverage(records, files, observations = R.readObservations()) {
+  const judged = new Set(records.filter((r) => r.recording).map((r) => R.callKey(r.recording)));
+  const missing = observations.filter((o) => files.includes(o.file) && !judged.has(R.callKey(o)));
+  const rows = new Set(missing.map((o) => o.row));
+  return { records: records.filter((r) => !(r.recording && r.verdict === 'match' && rows.has(r.row))), missing };
+}
+// A run is green when its process exited 0 by itself.
+export const notGreen = (runs) => runs.filter((r) => r.status !== 0 || r.signal);
+
 // The box's records as they are committed: the platform they claim, the commit, no host name, each verdict once.
-export function normalizeRecords(records, { platform, commit, withhold = false }) {
+export function normalizeRecords(records, { platform, commit, engineCommit = null, withhold = false }) {
   const seen = new Set();
   const out = [];
   for (const r of records) {
     if (r.platform !== platform) throw new Error(`a record says it is of ${r.platform}, and this run is ${platform}: ${r.row}`);
-    const rec = { ...r, source: `rig:${platform}:${commit.slice(0, 12)}` };
+    const rec = { ...r, source: `rig:${platform}:${commit.slice(0, 12)}`, ...(engineCommit ? { engineFrom: engineCommit } : {}) };
     if (withhold && rec.detail !== undefined) rec.detail = '(withheld: a live turn\'s screen can name an account)';
     const k = JSON.stringify({ ...rec, date: null });
     if (seen.has(k)) continue;
@@ -136,13 +173,14 @@ export function mergeRecords(previous, fresh, files) {
 }
 
 // Each record ran the tree this machine holds, or the box built something else.
-export function identityProblems(records, inputsOf = (files) => evidenceInputs(REPO, files)) {
+export function identityProblems(records, inputsOf = identityOfRecord()) {
   const memo = new Map();
   const bad = new Set();
   for (const r of records) {
     const k = r.driverFiles.join(' ');
-    if (!memo.has(k)) memo.set(k, inputsOf(r.driverFiles));
-    for (const [name, now] of Object.entries(memo.get(k))) if (r.identity[name] !== now) bad.add(`${k}: its ${name} is not this tree's`);
+    const m = `${k}\0${r.recording ? R.callKey(r.recording) : ''}`;
+    if (!memo.has(m)) memo.set(m, inputsOf(r));
+    for (const [name, now] of Object.entries(memo.get(m))) if (r.identity[name] !== now) bad.add(`${k}: its ${name} is not this tree's`);
   }
   return [...bad];
 }
@@ -173,10 +211,11 @@ export function deltaLines(before, after) {
 // ==========================================================================
 // IN THE BOX
 // ==========================================================================
-async function inBox({ inBox: dir, platform, files, realToken }) {
+async function inBox({ inBox: dir, platform, files, realToken, esbuild, engine }) {
   if (hostPlatform() !== platform) throw new Error(`this box is ${hostPlatform()}, not ${platform}`);
-  const box = layOutBox(dir, { bin: [path.dirname(process.execPath), ...RIGS[platform].bin].join(':'), say });
-  const built = buildEngineAndFetch(box);
+  const rig = RIGS[platform];
+  const box = layOutBox(dir, { bin: [path.dirname(process.execPath), ...rig.bin].join(':'), say });
+  const built = buildEngineAndFetch(box, { esbuild, engine, go: rig.go, env: rig.engineEnv });
   const out = path.join(dir, 'matrix');
   const env = { ...box.base, CLODE_TJS: built.tjs, CLODE_TIMEOUT_SCALE: String(TIMEOUT_SCALE), CLODE_MATRIX_OUT: out,
     CLODE_TEST_PROVIDER_STORE: path.join(dir, 'no-providers') };
@@ -186,25 +225,22 @@ async function inBox({ inBox: dir, platform, files, realToken }) {
   const asRuns = (fs_) => [fs_.map((f) => ({ id: path.basename(f, '.test.cjs'), file: f }))];
   if (tools.length) {
     const quaude = buildQuaude(box, built);
-    installHarness(box);
+    installHarness(box, { env: rig.harnessEnv });
     const lanes = LANES.map((l) => l.filter((r) => tools.includes(r.file))).filter((l) => l.length);
     runs.push(...await runLanes(box, lanes, { env: { ...env, CLODE_QUAUDE: quaude, CLODE_MATRIX_REFERENCE: R.REFERENCE } }));
   }
   if (apis.length) {
-    // the shim's dependency closure, which the live differential loads
-    for (const d of ['deps/claude', 'deps/clode']) box.step(`npm-${path.basename(d)}`, 'npm', ['ci', '--prefix', d, '--no-audit', '--no-fund'], { timeout: 30 * MIN });
+    // the shim's dependency closure, which the live differential loads. Its one install script is esbuild's, which only
+    // checks a binary these tests never run, and which 10.9 cannot run.
+    for (const d of ['deps/claude', 'deps/clode']) box.step(`npm-${path.basename(d)}`, 'npm', ['ci', '--prefix', d, '--no-audit', '--no-fund', '--ignore-scripts'], { timeout: 30 * MIN });
     runs.push(...await runLanes(box, asRuns(apis), { env: { ...env, CLODE_PROVIDER_BIN: built.prov } }));
   }
   if (realToken) {
-    installHarness(box);
-    // THE READER'S OWN HOME AND KEYCHAIN, for this one file (test/suite-home.cjs hands it the home). An empty stub
-    // directory says the suite's `security` stub is already in place, so the real one answers.
-    const stub = path.join(dir, 'no-security-stub');
-    fs.mkdirSync(stub);
-    const real = { HOME: os.homedir(), USER: os.userInfo().username, LOGNAME: os.userInfo().username, CLODE_TEST_SECURITY_STUB_DIR: stub,
-      CLODE_PROVIDER_BIN: built.prov, CLODE_LIVE_ONLINE: '1', CLODE_LIVE_RENDER: '1', ...(process.env.CLAUDE_CONFIG_DIR ? { CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR } : {}) };
-    const mine = Object.fromEntries(Object.entries({ ...env, ...real }).filter(([k]) => !k.startsWith('XDG_')));
-    runs.push(...await runLanes(box, asRuns(files), { env: mine }));
+    installHarness(box, { env: rig.harnessEnv });
+    // The reader's home is named for one file, which lends the turn their login and nothing else (test/borrowed-login.cjs).
+    // test/suite-home.cjs still puts its own HOME and `security` in front of everything else the file runs.
+    runs.push(...await runLanes(box, asRuns(files), { env: { ...env, HOME: os.homedir(), USER: os.userInfo().username, LOGNAME: os.userInfo().username,
+      CLODE_PROVIDER_BIN: built.prov, CLODE_LIVE_ONLINE: '1', CLODE_LIVE_RENDER: '1' } }));
   }
   const names = [dir, os.homedir()];
   const clean = (s) => R.withoutHostPaths(s, names).split(os.hostname()).join('<HOST>');
@@ -229,23 +265,32 @@ async function recordRig(a) {
   const problems = recordingProblems(a.files);
   if (problems.length) throw new Error(`upstream's recorded answers cannot judge this tree, so the run would record nothing:\n  ${problems.join('\n  ')}\nre-record them on a macOS arm64 machine and commit them: node ${SELF} --reference`);
   const commit = git(['rev-parse', 'HEAD']).trim();
+  if (a.engine) {
+    a.engineCommit = git(['rev-parse', '--verify', `${a.engineCommit}^{commit}`]).trim();
+    const why = engineProblem(a.engineCommit);
+    if (why) throw new Error(why);
+  }
   const box = commander({ host: a.host, port: a.port });
   const { local, tgz, files } = packTree(REPO, 'clode-matrix-');
-  let dir = null, ok = false;
+  let dir = null, ok = false, short = 0;
   try {
     say(`${files.length} tracked files at ${commit.slice(0, 12)}, to ${box.where}`);
     dir = openBox(box, 'clode-matrix');
     say(`box directory ${dir}`);
     unpackInBox(box, dir, tgz);
-    const cmd = [quote(a.node), SELF, '--in-box', dir, '--platform', a.platform, ...(a.realToken ? ['--real-token'] : []), ...a.files].join(' ');
+    const given = [...(a.esbuild ? ['--esbuild', putInBox(box, dir, a.esbuild, 'esbuild')] : []),
+      ...(a.engine ? ['--engine', putInBox(box, dir, a.engine, 'tjs'), '--engine-commit', a.engineCommit] : [])];
+    const cmd = [quote(a.node), SELF, '--in-box', dir, '--platform', a.platform, ...given, ...(a.realToken ? ['--real-token'] : []), ...a.files].join(' ');
     const g = box.run(`cd ${dir}/repo && ${a.queue ? `${a.queue} ` : ''}${cmd}`, { timeout: 300 * MIN, inherit: true });
     const logs = fetchLogs(box, dir, local);
     if (logs) say(`box logs: ${logs}`);
     if (g.status !== 0) throw new Error(`the box run exited ${g.status}; nothing was recorded`);
     const result = JSON.parse(box.must(`cat ${dir}/result.json`, { timeout: 5 * MIN }));
-    for (const r of result.runs.filter((x) => x.status !== 0)) say(`NOT GREEN: ${r.id} exited ${r.status}${r.signal ? ` (${r.signal})` : ''} after ${r.seconds}s (its log: lane-${r.id}.log)`);
+    const red = notGreen(result.runs);
+    for (const r of red) say(`NOT GREEN: ${r.id} exited ${r.status}${r.signal ? ` (${r.signal})` : ''} after ${r.seconds}s (its log: lane-${r.id}.log)`);
     for (const w of result.unjudged) say(`unjudged: ${w}`);
-    const records = normalizeRecords(result.records, { platform: a.platform, commit, withhold: a.realToken });
+    const { records, missing } = coverage(normalizeRecords(result.records, { platform: a.platform, commit, engineCommit: a.engineCommit, withhold: a.realToken }), a.files);
+    for (const o of missing) say(`NEVER JUDGED, so ${o.row} gets no match: ${o.call} (${o.mode}) of ${o.file}, turn ${o.scenario}`);
     if (!records.length) throw new Error('no cell was judged, so nothing was recorded (each test\'s reason is in the box logs)');
     const wrong = identityProblems(records);
     if (wrong.length) throw new Error(`the box did not run this tree:\n  ${wrong.join('\n  ')}`);
@@ -255,13 +300,15 @@ async function recordRig(a) {
     fs.writeFileSync(file, after.map((r) => `${JSON.stringify(r)}\n`).join(''));
     say(`wrote ${rel}: ${after.length} record(s), ${result.os}, node ${result.node}, ${result.seconds}s; commit it`);
     for (const l of deltaLines(cellStates(before), cellStates(after))) say(l);
-    ok = result.runs.every((r) => r.status === 0);
+    short = red.length + missing.length;
+    ok = !short;
   } finally {
     if (dir && a.keep) say(`kept ${dir} on ${box.where} (--keep)`);
     else if (dir) removeBox(box, dir);
     if (ok && !a.keep) fs.rmSync(local, { recursive: true, force: true });
-    else say(`kept ${local} (${a.keep ? '--keep' : 'not every run was green: the box logs are there'})`);
+    else say(`kept ${local} (${a.keep ? '--keep' : 'the run was not clean: the box logs are there'})`);
   }
+  if (short) throw new Error('recorded what was judged, but not every run was green, or a call was never judged (both named above)');
 }
 
 // Upstream's own half of every tool call, on this Mac. Each native test judges its answer by the check the box's quaude

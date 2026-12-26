@@ -70,6 +70,16 @@ test('quaudeBesideNative: a missing CLODE_QUAUDE, a version mismatch and a match
     fs.chmodSync(p, 0o755);
     return p;
   };
+  // a quaude with no answer is a failure, never "another version" (task 8g's finding): hung, dead, silent
+  const { quaudeVersion } = require('./live-frame-gate.cjs');
+  const script = (name, body) => { const p = path.join(dir, name); fs.writeFileSync(p, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return p; };
+  assert.throws(() => quaudeVersion(script('hung', 'exec sleep 30'), { timeoutMs: 300 }), /did not answer --version within 300 ms/);
+  assert.throws(() => quaudeVersion(script('dead', 'kill -9 $$')), /killed by SIGKILL/);
+  assert.throws(() => quaudeVersion(script('silent', 'exit 0')), /printed nothing/);
+  assert.throws(() => quaudeVersion(script('failed', 'echo oops; exit 3')), /exited 3, having said "oops"/);
+  process.env.CLODE_QUAUDE = path.join(dir, 'silent');
+  assert.throws(() => quaudeBesideNative(stand('n0', '2.1.278')), /printed nothing/, 'the gate fails, it does not skip');
+
   const native = stand('native', '2.1.278'), same = stand('same', '2.1.278'), older = stand('older', '2.1.251');
 
   process.env.CLODE_QUAUDE = path.join(dir, 'absent');

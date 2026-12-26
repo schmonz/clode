@@ -107,14 +107,45 @@ export function layOutBox(dir, { bin, say }) {
   return { dir, repo, base, steps, step, el, say, node: process.execPath, seconds: () => Math.round((Date.now() - t0) / 1000) };
 }
 
+// The esbuild the engine's source phase pins (scripts/build-tjs.cjs ensureEsbuild), read from there.
+export function esbuildPin(repo) {
+  const m = /const pin = 'esbuild@(\d+\.\d+\.\d+)'/.exec(fs.readFileSync(path.join(repo, 'scripts', 'build-tjs.cjs'), 'utf8'));
+  if (!m) throw new Error('scripts/build-tjs.cjs no longer names its esbuild pin where esbuildPin reads it');
+  return m[1];
+}
+
 // The engine from this tree's sources, and the pinned provider into its own store (the lanes' store stays empty, so
-// native resolves nowhere and skips). -> { tjs, prov, pin }
-export function buildEngineAndFetch(box) {
+// native resolves nowhere and skips). -> { tjs, prov, pin }. For a box the plain build cannot serve:
+//   esbuild  an esbuild of the pinned version, already in the box. npm still installs the package (its install brings
+//            txiki's own JS dependencies with it, which CLODE_ESBUILD would skip), and esbuild's own ESBUILD_BINARY_PATH
+//            makes it run this one.
+//   go       a Go that targets this box: build that esbuild with it (npm's needs a newer macOS than 10.9).
+//   env      the compiler and the knobs the engine is built with there.
+//   engine   an engine built elsewhere from this tree's engine sources (the caller has checked that): nothing is compiled.
+export function buildEngineAndFetch(box, { esbuild = null, go = null, env = {}, engine = null } = {}) {
   const { dir, repo, node, step } = box;
-  step('engine', node, ['scripts/build-tjs.cjs'], { timeout: 60 * MIN, env: { CLODE_TJS_VENDOR: path.join(dir, 'vendor'),
-    CLODE_TJS_OUT: path.join(dir, 'eng'), CLODE_TJS_BUILD: path.join(dir, 'engbuild') } });
-  const tjs = path.join(dir, 'eng', `tjs${EXE}`);
-  if (!fs.existsSync(tjs)) throw new Error(`the engine build left no ${tjs}`);
+  const pinned = esbuildPin(repo);
+  const answers = (what, file, args, want) => {
+    const r = spawnSync(file, args, { env: box.base, encoding: 'utf8', timeout: 2 * MIN, killSignal: 'SIGKILL' });
+    const said = String(r.stdout || '').trim();
+    if (r.status !== 0 || (want && said !== want)) {
+      throw new Error(`${what} ${file} ${r.status === 0 ? `is ${JSON.stringify(said)}, not ${want}` : `does not run here: ${r.error ? r.error.message : r.signal || `exit ${r.status}`} ${String(r.stderr || '').trim().slice(0, 300)}`}`);
+    }
+  };
+  let es = esbuild;
+  if (!es && go) {
+    step('esbuild', go, ['install', `github.com/evanw/esbuild/cmd/esbuild@v${pinned}`], { timeout: 20 * MIN, env: { GOPATH: path.join(dir, 'go'),
+      GOCACHE: path.join(dir, 'go-cache'), GOBIN: path.join(dir, 'esbuild'), GOTOOLCHAIN: 'local', GOFLAGS: '-modcacherw', CGO_ENABLED: '0' } });
+    es = path.join(dir, 'esbuild', `esbuild${EXE}`);
+  }
+  if (es) answers('the esbuild handed to this box', es, ['--version'], pinned);
+  let tjs = engine;
+  if (!tjs) {
+    step('engine', node, ['scripts/build-tjs.cjs'], { timeout: 60 * MIN, env: { ...env, ...(es ? { ESBUILD_BINARY_PATH: es } : {}), CLODE_TJS_VENDOR: path.join(dir, 'vendor'),
+      CLODE_TJS_OUT: path.join(dir, 'eng'), CLODE_TJS_BUILD: path.join(dir, 'engbuild') } });
+    tjs = path.join(dir, 'eng', `tjs${EXE}`);
+    if (!fs.existsSync(tjs)) throw new Error(`the engine build left no ${tjs}`);
+  } else answers('the engine handed to this box', tjs, ['--version']);
   const pin = createRequire(import.meta.url)(path.join(repo, 'libexec', 'upstream-pin.cjs')).upstreamPin(repo);
   step('provider', node, ['scripts/stage0.mjs', 'fetch', 'claude', pin], { timeout: 30 * MIN, env: { CLODE_STATE_ROOT: path.join(dir, 'fetch-state') } });
   const prov = fetchedProvider(path.join(dir, 'fetch-state'), pin);
@@ -129,8 +160,8 @@ export function buildQuaude(box, { tjs, prov }) {
 
 // The PTY harness for the interactive turns. node-pty has no netbsd-arm64 prebuild, and its source build misses three
 // headers and libutil there (measured 2026-11-20 on that guest); elsewhere it needs nothing said.
-export function installHarness(box) {
-  const env = {};
+export function installHarness(box, { env: extra = {} } = {}) {
+  const env = { ...extra };
   if (process.platform === 'netbsd') {
     env.PYTHON = ['/opt/pkg/bin/python3.13', '/opt/pkg/bin/python3'].find((p) => fs.existsSync(p)) || 'python3';
     env.CXXFLAGS = '-include termios.h -include sys/ioctl.h -include util.h';
@@ -192,14 +223,15 @@ export function gitIn(repo) {
 export const dirtyBut = (git, except) => git(['status', '--porcelain', '--untracked-files=no']).split('\n')
   .filter((l) => l.trim() && l.slice(3) !== except).join('\n');
 
-// The tarball: tracked files only, listed by git, checked before it moves. -> { local, tgz, files }
+// The tarball: tracked files only, listed by git, checked before it moves. -> { local, tgz, files }. ustar, which carries no
+// extended attributes: Mac OS X 10.9's tar exits 1 on the ones today's macOS writes ("malformed pax extended attribute").
 export function packTree(repo, prefix) {
   const git = gitIn(repo);
   const local = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
   const files = git(['ls-files', '-z']).split('\0').filter(Boolean).filter((f) => fs.existsSync(path.join(repo, f)));
   fs.writeFileSync(path.join(local, 'files'), `${files.join('\0')}\0`);
   const tgz = path.join(local, 'src.tgz');
-  const tar = spawnSync('tar', ['-czf', tgz, '-C', repo, '--null', '-T', path.join(local, 'files')],
+  const tar = spawnSync('tar', ['--format', 'ustar', '-czf', tgz, '-C', repo, '--null', '-T', path.join(local, 'files')],
     { env: { ...process.env, COPYFILE_DISABLE: '1' }, encoding: 'utf8', timeout: 10 * MIN });
   if (tar.status !== 0) throw new Error(`tar failed: ${tar.stderr}`);
   const listed = spawnSync('tar', ['-tzf', tgz], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 5 * MIN }).stdout.split('\n').filter(Boolean)
@@ -238,6 +270,11 @@ export function openBox({ must }, name) {
 export function unpackInBox({ must }, dir, tgz) {
   must(`cat > ${dir}/src.tgz`, { timeout: 10 * MIN, input: fs.readFileSync(tgz) });
   must(`mkdir ${dir}/repo && tar -xzf ${dir}/src.tgz -C ${dir}/repo`, { timeout: 10 * MIN });
+}
+// One file of this machine's, into the box and executable there. -> its path in the box
+export function putInBox({ must }, dir, file, name) {
+  must(`mkdir -p ${dir}/given && cat > ${dir}/given/${name} && chmod 755 ${dir}/given/${name}`, { timeout: 10 * MIN, input: fs.readFileSync(file) });
+  return `${dir}/given/${name}`;
 }
 export function fetchLogs({ run }, dir, local) {
   const logs = run(`cd ${dir} && tar -czf - logs`, { timeout: 5 * MIN });
