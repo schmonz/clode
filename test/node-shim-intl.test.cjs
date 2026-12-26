@@ -116,12 +116,54 @@ test('Date and Number toLocale*String under tjs answer as native Bun does, row f
   assert.deepStrictEqual(diffs, [], `${diffs.length} row(s) differ from native:\n${diffs.join('\n')}`);
 });
 
-test('native Bun still answers the toLocale*String cases as recorded', (t) => {
+// WINDOWS: native Bun ignores TZ there. CI 51876838248 (2.1.337): 15 rows differed, and they are exactly the 15 the same
+// cases give with the process in UTC, the runner's own zone ("timeZone":"UTC" read 2:59 AM where the record says 7:59 AM).
+// So on Windows the TZ run is held to the rows no zone can move, and every row is held to the record by the run that names
+// its zone in each call, which every platform also answers.
+const NATIVE_HONOURS_TZ = process.platform !== 'win32';
+const ROWS_PER_DATE = 19;
+// The first three dates are built from local wall-clock fields, so only a row that names UTC depends on the zone; the
+// fourth is an instant, so every row of it does.
+const zoneMovesRow = (row, i) => /"timeZone":"UTC"/.test(row) || (i >= 3 * ROWS_PER_DATE && i < 4 * ROWS_PER_DATE);
+const RE_RECORD = `native moved: re-record test/fixtures/${LOCALE_RECORD} and review each row`;
+function nativeForLocale(t) {
   const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / the pinned CLODE_PROVIDER_BIN)'); return; }
-  const got = runInNative(bin, `return (${LOCALE_CASES.toString()})();`, { tz: LOCALE_TZ });
-  assert.deepStrictEqual(got, LOCALE_NATIVE, `native moved: re-record test/fixtures/${LOCALE_RECORD} and review each row`);
+  if (!bin) { t.skip('no native claude (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE / the pinned CLODE_PROVIDER_BIN)'); return null; }
+  return (program, opts) => runInNative(bin, program, opts);
+}
+
+test('native Bun still answers the toLocale*String cases as recorded', (t) => {
+  const native = nativeForLocale(t);
+  if (!native) return;
+  const comparable = (rows) => (NATIVE_HONOURS_TZ ? rows : rows.filter((_, i) => !zoneMovesRow(LOCALE_NATIVE[i], i)));
+  const got = native(`return (${LOCALE_CASES.toString()})();`, { tz: LOCALE_TZ });
+  assert.strictEqual(got.length, LOCALE_NATIVE.length, 'one answer per recorded row');
+  assert.deepStrictEqual(comparable(got), comparable(LOCALE_NATIVE), RE_RECORD);
+});
+
+test('native Bun answers every recorded row when each call names the zone, whatever the process zone', (t) => {
+  const native = nativeForLocale(t);
+  if (!native) return;
+  const got = native(`return (${LOCALE_CASES.toString()})(${JSON.stringify(LOCALE_TZ)});`, { tz: 'UTC' });
+  assert.deepStrictEqual(got, LOCALE_NATIVE, RE_RECORD);
+});
+
+test('native Bun reads its zone from TZ, except on Windows', (t) => {
+  const native = nativeForLocale(t);
+  if (!native) return;
+  // two zones, so that the machine's own zone being one of them cannot pass for an answer
+  const offset = (tz) => native('return new Date(Date.UTC(2027, 0, 1)).getTimezoneOffset();', { tz });
+  const got = [offset('America/New_York'), offset('Asia/Tokyo')];
+  if (NATIVE_HONOURS_TZ) assert.deepStrictEqual(got, [300, -540]);
+  else assert.strictEqual(got[0], got[1], 'native now honours TZ on Windows: drop NATIVE_HONOURS_TZ and compare every row there too');
+});
+
+test('the rows held out of the Windows TZ run are the ones a zone moves', () => {
+  const moved = LOCALE_NATIVE.map((row, i) => [row, i]).filter(([row, i]) => zoneMovesRow(row, i));
+  assert.strictEqual(moved.length, 3 * 3 + ROWS_PER_DATE);
+  assert.ok(moved.slice(-ROWS_PER_DATE).every(([row], i) => row.split(' => ')[0] === LOCALE_NATIVE[i].split(' => ')[0]),
+    'the fourth date no longer has the same rows as the first: ROWS_PER_DATE is stale');
 });
 
 test('Intl.DateTimeFormat under tjs formats the h23 timestamp shape the bundle uses', (t) => {

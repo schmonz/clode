@@ -2,8 +2,14 @@
 // The date, number and list formatting shapes the 2.1.330 bundle uses, one string per row. Self-contained, so
 // test/node-shim-intl.test.cjs runs its SOURCE (cases.toString()) under tjs+loader and inside native Bun
 // (scripts/lib/native-oracle.cjs), both at TZ=America/New_York; intl-locale-native.json is native's answer.
-module.exports = function cases() {
-  const D = [new Date(2027, 0, 1, 2, 59, 7), new Date(2026, 10, 21, 13, 5, 0), new Date(2026, 10, 21, 0, 0, 9), new Date(Date.UTC(2026, 6, 4, 23, 30))];
+// cases('America/New_York') asks for the same rows WITHOUT depending on the process's zone: the same instants, and the
+// zone named in every call that names none. ECMA-402 gives the same text either way (a timeZone option changes no
+// default). It is for native Bun on Windows, which ignores TZ.
+module.exports = function cases(namedZone) {
+  // New York wall-clock times, all in winter: UTC-5
+  const at = (y, mo, d, h, mi, s) => (namedZone ? new Date(Date.UTC(y, mo, d, h + 5, mi, s)) : new Date(y, mo, d, h, mi, s));
+  const zoned = (o) => (namedZone ? { ...o, timeZone: o?.timeZone ?? namedZone } : o);
+  const D = [at(2027, 0, 1, 2, 59, 7), at(2026, 10, 21, 13, 5, 0), at(2026, 10, 21, 0, 0, 9), new Date(Date.UTC(2026, 6, 4, 23, 30))];
   const C = [
     ['toLocaleString', 'en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }],
     ['toLocaleString', 'en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }],
@@ -26,19 +32,19 @@ module.exports = function cases() {
     ['toLocaleDateString', undefined, undefined],
   ];
   const out = [];
-  for (const d of D) for (const [m, l, o] of C) out.push(`${m} ${l} ${JSON.stringify(o)} => ${d[m](l, o)}`);
+  for (const d of D) for (const [m, l, o] of C) out.push(`${m} ${l} ${JSON.stringify(o)} => ${d[m](l, zoned(o))}`);
   const d = D[0];
   // the bundle's own CronCreate/CronList formatter (chunk Pet, 2.1.330), verbatim but for the zone
-  const pet = (e, r) => e.toLocaleString('en-US', { month: 'short', day: 'numeric', ...r?.includeYear && { year: 'numeric' }, hour: 'numeric', minute: '2-digit', timeZone: undefined })
+  const pet = (e, r) => e.toLocaleString('en-US', { month: 'short', day: 'numeric', ...r?.includeYear && { year: 'numeric' }, hour: 'numeric', minute: '2-digit', timeZone: namedZone })
     .replace(/,? at |, (?=\d{1,2}:)/, ' ').replace(/[  ]([AP]M)/i, (o, t) => t.toLowerCase());
   out.push(`Pet => ${pet(d)} | ${pet(d, { includeYear: true })}`);
   for (const [l, o] of [['en-US', undefined], ['en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }],
     ['sv-SE', { dateStyle: 'short', timeStyle: 'medium' }], ['en-US', { dateStyle: 'short', timeStyle: 'short' }],
     ['en-US', { hourCycle: 'h23', hour12: false, year: 'numeric', month: 'numeric', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }]]) {
-    out.push(`DateTimeFormat ${l} ${JSON.stringify(o)} => ${new Intl.DateTimeFormat(l, o).format(d)}`);
+    out.push(`DateTimeFormat ${l} ${JSON.stringify(o)} => ${new Intl.DateTimeFormat(l, zoned(o)).format(d)}`);
   }
-  out.push(`formatToParts => ${JSON.stringify(new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d))}`);
-  out.push(`formatToParts => ${JSON.stringify(new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).formatToParts(d))}`);
+  out.push(`formatToParts => ${JSON.stringify(new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: namedZone }).formatToParts(d))}`);
+  out.push(`formatToParts => ${JSON.stringify(new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit', timeZone: namedZone }).formatToParts(d))}`);
   out.push(`invalid => ${new Date(NaN).toLocaleString('en-US')}`);
   for (const n of [0, 1234.5, 1234567.891, 0.5, -12]) {
     for (const o of [undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }, { minimumFractionDigits: 1 }]) out.push(`${n}.toLocaleString ${JSON.stringify(o)} => ${n.toLocaleString('en-US', o)}`);
