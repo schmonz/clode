@@ -51,13 +51,15 @@ function lendable(stored, now = Date.now(), needMs = TURN_MS) {
 }
 
 // The `security` the turn finds first. `real`: { security, home }, the real tool and the HOME it reads the Keychain under.
-// log({ ... }) keeps what became of each read of the login: { asked, pid }, { waiting } once it is asking a person, { lent }, or
-// { why, lender } when there was none. A client may give up and kill this process, so `asked` is written first.
+// log({ ... }) keeps what became of each read of the login: { asked, and what ours() needs }, { waiting } once it is asking a person,
+// then its end: { lent }, { there }, or { why, lender } when there was none. A client may give up and kill this process, so `asked`
+// is written first, and a read may have no end.
 async function answer(argv, real, log) {
   const at = argv.indexOf('-s');
   if (argv[0] === 'find-generic-password' && at > 0 && argv[at + 1] === ITEM) {
+    const from = Date.now();
     const c = require('node:child_process').spawn(real.security, argv, { env: { ...process.env, HOME: real.home }, stdio: ['ignore', 'pipe', 'ignore'] });
-    log({ asked: true, pid: c.pid });
+    log({ asked: true, pid: c.pid, parent: process.pid, from, by: Date.now(), command: [real.security, ...argv].join(' ') });
     const waiting = setTimeout(() => log({ waiting: true }), WAITING_MS);
     let out = '';
     c.stdout.setEncoding('utf8').on('data', (d) => { out += d; });
@@ -74,15 +76,45 @@ async function answer(argv, real, log) {
   if (argv[0] === '-i' || argv[0] === 'add-generic-password' || argv[0] === 'delete-generic-password') return { status: 0, out: '' };
   return { status: 1, err: '' };
 }
-// What the reads of one turn came to -> { problem, lenderRefused }. Once the login was handed over, no earlier read matters.
+// The reads of one turn, in the order they were asked: each one's events in one object, `last` the place of its latest, `open` until
+// its end is logged.
+function readsOf(events) {
+  const reads = new Map();
+  events.forEach((e, i) => { const was = reads.get(e.read) || { open: true }; reads.set(e.read, { ...was, ...e, last: i, open: was.open && !(e.lent || e.there || e.why) }); });
+  return [...reads.values()];
+}
+// What they came to -> { problem, lenderRefused }. A client reads the login several times a turn. Handing it over settles the
+// refusals before it, not one after it: that client is logged out again (review N11).
 function outcome(events) {
-  if (events.some((e) => e.lent)) return { problem: null, lenderRefused: false };
-  const whys = events.filter((e) => e.why);
-  const count = (k) => events.filter((e) => e[k]).length;
-  const open = count('asked') > whys.length + count('there');
-  // a read that was asking a person is the lender's; one the client dropped before that is not
-  if (open) whys.push(count('waiting') ? { why: UNANSWERED, lender: true } : { why: 'the client stopped asking before the Keychain answered', lender: false });
+  const reads = readsOf(events);
+  const lentAt = Math.max(-1, ...reads.filter((r) => r.lent).map((r) => r.last));
+  const whys = reads.filter((r) => r.why && r.last > lentAt);
+  const open = reads.filter((r) => r.open);
+  // a read that was asking a person is the lender's; one the client dropped before that is not, and says something only of a client
+  // that never got the login and was not kept waiting (it asks again after a prompt nobody answered, as the turn ends)
+  if (open.some((r) => r.waiting && r.last > lentAt)) whys.push({ why: UNANSWERED, lender: true });
+  else if (open.length && lentAt < 0) whys.push({ why: 'the client stopped asking before the Keychain answered', lender: false });
   return { problem: [...new Set(whys.map((e) => e.why))].join('; ') || null, lenderRefused: whys.some((e) => e.lender) };
+}
+
+// IS THIS PROCESS THE `security` WE STARTED FOR THIS READ? A pid is used again once its process is gone, and the next owner is one of the
+// developer's own (review N12). `line` is what `ps` says of the pid now: its parent (our stand-in, or launchd once that is gone),
+// its start (`ps` gives whole seconds) and its command must all be that read's. Anything missing or unreadable is a no.
+function ours(read, line) {
+  const m = /^\s*(\d+)\s+(\w{3}\s+\w{3}\s+\d+\s+\d\d:\d\d:\d\d\s+\d{4})\s+(.*?)\s*$/.exec(line || '');
+  if (!m || !read.command || !read.parent) return false;
+  const started = Date.parse(m[2]);
+  return (Number(m[1]) === read.parent || m[1] === '1') && started >= Math.floor(read.from / 1000) * 1000 && started <= read.by
+    && (m[3] === read.command || m[3] === `/bin/sh ${read.command}`);   // the tests' `security` is a script
+}
+// The turn is over: a prompt still on the screen goes with it. Only a read without an end, and only its own process.
+function endOpenReads(events) {
+  for (const r of readsOf(events)) {
+    if (!r.open || !(r.pid > 1)) continue;
+    const ps = require('node:child_process').spawnSync('/bin/ps', ['-ww', '-o', 'ppid=', '-o', 'lstart=', '-o', 'command=', '-p', String(r.pid)],
+      { encoding: 'utf8', env: { ...process.env, LC_ALL: 'C' }, timeout: 10000 });
+    if (ps.status === 0 && ours(r, ps.stdout)) { try { process.kill(r.pid); } catch { /* gone */ } }
+  }
 }
 
 // Why no two turns can start on the stored login, or null: asked before the first, so that a token does not run out between
@@ -116,10 +148,8 @@ function borrowLogin({ dir, realHome, cwd = process.cwd(), security = '/usr/bin/
     },
     outcome() {
       const events = fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [];
-      const r = outcome(events);
-      // a prompt nobody answered is still on the screen: the turn is over, so it goes too
-      if (r.problem && r.problem.includes(UNANSWERED)) for (const { pid } of events.filter((e) => e.pid)) { try { process.kill(pid); } catch { /* gone */ } }
-      return r;
+      endOpenReads(events);
+      return outcome(events);
     } };
 }
 
@@ -156,11 +186,12 @@ async function borrowedTurn({ cmd, dir, realHome, security, prompt, echo, answer
 if (require.main === module) {
   const [log, security, home, ...argv] = process.argv.slice(2);
   if (argv[0] === '-i') fs.readFileSync(0);
-  answer(argv, { security, home }, (e) => fs.appendFileSync(log, `${JSON.stringify(e)}\n`)).then((r) => {
+  const read = `${process.pid}@${performance.timeOrigin}`;   // one process, one read
+  answer(argv, { security, home }, (e) => fs.appendFileSync(log, `${JSON.stringify({ read, ...e })}\n`)).then((r) => {
     if (r.out) process.stdout.write(r.out);
     if (r.err) process.stderr.write(r.err);
     process.exitCode = r.status;
   });
 }
 
-module.exports = { borrowLogin, borrowedTurn, lendable, loginProblem, outcome, replies, replied, REFUSED, ITEM };
+module.exports = { borrowLogin, borrowedTurn, lendable, loginProblem, outcome, ours, replies, replied, REFUSED, ITEM };
