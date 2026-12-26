@@ -650,11 +650,23 @@ jobs:
     # After the engine legs: suite.yml downloads the engine they built (tjs-<leg>) for its quaude rows. Runs whatever
     # they concluded. A missing engine is a row's quaude tests skipping, and what turns CI red then is the leg that failed
     # to build it, not those skips.
-    # tjs-macos builds the macOS row's engine. A reusable workflow is one job to its caller, so every row waits for that
-    # leg; it is not the slowest thing this job already waits for.
-    needs: [changes, tjs, tjs-macos]
+    # Called twice: a reusable workflow is one job to its caller, so in one call every row waited for the macOS row's engine,
+    # and so for a macOS runner (scripts/suite-rows.cjs).
+    needs: [changes, tjs]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/suite.yml
+    with:
+      only: notmacos
+    permissions:
+      contents: read
+
+  # The macOS row, whose engine tjs-macos builds.
+  test-macos:
+    needs: [changes, tjs-macos]
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/suite.yml
+    with:
+      only: macos
     permissions:
       contents: read
 
@@ -2192,7 +2204,7 @@ jobs:
   # Runs once every reporting job FINISHES, whatever its conclusion, so a dead leg's cells show as unmeasured and the
   # matrix is still judged. Not in release.yml: the legs there upload their cells, and the push already judged them.
   fidelity-matrix:
-    needs: [changes, test, node-shim-oracle, node-shim-oracle-darwin, linux-x64-pty]
+    needs: [changes, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, linux-x64-pty]
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -2281,7 +2293,7 @@ jobs:
   # suite since 2.1.243 and passed in node-shim-oracle only as one of an anonymous "skipped 2"). Runs once every job it
   # judges FINISHES, whatever its conclusion: a red job's list still says what ran, and a missing list is the finding.
   gates-ran-in-ci:
-    needs: [changes, tjs, tjs-macos, tjs-slow, test, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
+    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45

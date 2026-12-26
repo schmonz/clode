@@ -1,7 +1,9 @@
 'use strict';
 // WHY A TEST MAY BE SKIPPED IN EVERY CI JOB THAT RUNS IT. test/ci-gates.cjs's checkSkippedEverywhere reads every CI
 // job's records (test/cell-reporter.mjs) and finds each test that no job ran: CI has never judged it, and its green
-// says nothing about it. Each such test's skip reason must match a class here, or the gates-ran-in-ci job is red.
+// says nothing about it. Each such test's skip reason must match a class here, or that check, skipped-everywhere, fails.
+// NO CI JOB RUNS THAT CHECK YET: the gates-ran-in-ci job's step names the gates-ran-in-ci guard alone, so a violation here
+// turns nothing red, until someone wires it in or runs it by hand over a run's gate lists (CLODE_GATES_RAN).
 //
 // The class this exists for (2026-12-06): inspect.test.cjs's strict gate was skipped from 2026-09-02 on by a constant
 // ("31 unreviewed Bun APIs") for three months after --strict went clean, and the host-module invariant beside it went

@@ -1189,6 +1189,18 @@ function controlledProductionModules() {
 // false positive has somewhere honest to go — without it the only escape would be RAISING
 // the baseline, which the ratchet exists to forbid.
 const PRODUCTION_GATE_EXCLUSIONS = [
+  // MEASURED 2026-12-26, both halves: the verdict half is a regexp that sorts a row by its runner's name (`/^macos/`)
+  // and one that reads `only:` out of a caller's YAML; the refuse half is the throw on a subset name that is not one of
+  // three. It is the suite's matrix as data; what holds it is test/ci-artifact-needs.test.cjs.
+  { file: 'scripts/suite-rows.cjs',
+    because: 'the suite job\'s matrix rows as data, with a throw on an unknown subset name: it inspects no artifact and '
+      + 'gates no build, and test/ci-artifact-needs.test.cjs holds its rows and that throw' },
+  // MEASURED 2026-12-26, both halves: the verdict half is the scan of a file's literal requires (requireClosure); the
+  // refuse half is the throw on a subject SUBJECT_INPUTS does not declare, a programmer's error. It hashes a tree to stamp
+  // a test record, and stops no build.
+  { file: 'scripts/lib/evidence-inputs.cjs',
+    because: 'hashes what a fidelity record was made from; its throw is on an undeclared subject name, and it gates no '
+      + 'build (test/fidelity/matrix/model.test.cjs and identity.test.cjs hold what it covers)' },
   // MEASURED 2026-12-14, both halves: the verdict half is reading a version out of a pin file and a sha out of the
   // publisher's SHASUMS256.txt / .sha256 sidecar; the refuse half is a throw when the publisher lists no file for a
   // platform the pin carries. It is a developer's command run on a Renovate branch; it stops no build. What stops a

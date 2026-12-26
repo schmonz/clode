@@ -177,7 +177,8 @@ test('expectedArtifacts: every artifact a ci.yml run uploads, one per suite row'
   assert.strictEqual(by['node-shim-oracle'], 'node-shim-oracle linux-x64-musl', 'its container is alpine');
   assert.strictEqual(by['linux-x64-pty'], 'linux-x64-pty linux-x64-glibc');
   assert.strictEqual(by['node-shim-oracle-darwin'], 'node-shim-oracle-darwin darwin-arm64');
-  assert.match(by['ubuntu-latest-linux-x64-musl'], /^test\S* linux-x64-musl$/);
+  assert.strictEqual(by['ubuntu-latest-linux-x64-musl'], 'test linux-x64-musl');
+  assert.strictEqual(by['macos-latest-darwin-arm64'], 'test-macos darwin-arm64', 'each call uploads its own rows');
   assert.throws(() => expectedReports({ [CI]: good.replace('ubuntu-latest', 'freebsd-latest') }), /cannot tell which matrix platform/);
 });
 

@@ -6,7 +6,7 @@
 //
 //   .tool-versions                                  the node this repo builds with
 //   .github/workflows/ci.yml   container image:     the node the musl oracles run in
-//   .github/workflows/suite.yml  the alpine row's image: the node the suite runs on, on musl
+//   scripts/suite-rows.cjs  the suite's alpine row's image: the node the suite runs on, on musl
 //   spike/.../Dockerfile.xfuse FROM node:           the node the xfuse docker loop uses
 //   deps/clode/node-pin.json                        the node NAUDE EMBEDS — a separate
 //                                                   dependency; NOT part of the equality
@@ -33,7 +33,7 @@ const DOCKERFILE = 'spike/quickjs/qemu/docker-loop/Dockerfile.xfuse';
 // PURE: parses the pins out of already-read text and derives findings. A
 // pattern that fails to match is itself a finding (a parse break), not a thrown
 // error — the guard must say so rather than going silently blind.
-function scanNodePins({ toolVersions, ciYml, suiteYml, dockerfile, nodePin }) {
+function scanNodePins({ toolVersions, ciYml, suiteRows, dockerfile, nodePin }) {
   const findings = [];
   let examined = 0;
   const pins = {};
@@ -49,9 +49,9 @@ function scanNodePins({ toolVersions, ciYml, suiteYml, dockerfile, nodePin }) {
   else pins['ci.yml container'] = ci[1];
 
   examined++;
-  const su = suiteYml.match(/image:\s*node:(\S+?)-alpine/);
-  if (!su) findings.push('suite.yml has no `image: node:<version>-alpine` matrix row');
-  else pins['suite.yml alpine row'] = su[1];
+  const su = suiteRows.match(/image:\s*'node:(\S+?)-alpine'/);
+  if (!su) findings.push('scripts/suite-rows.cjs has no row whose image is `node:<version>-alpine`');
+  else pins['suite-rows.cjs alpine row'] = su[1];
 
   examined++;
   const xf = dockerfile.match(/^FROM\s+node:(\S+?)-/m);
@@ -86,7 +86,7 @@ const guard = defineGuard({
   read: () => ({
     toolVersions: read('.tool-versions'),
     ciYml: read('.github/workflows/ci.yml'),
-    suiteYml: read('.github/workflows/suite.yml'),
+    suiteRows: read('scripts/suite-rows.cjs'),
     dockerfile: read(DOCKERFILE),
     nodePin: JSON.parse(read('deps/clode/node-pin.json')),
   }),
@@ -99,7 +99,7 @@ const guard = defineGuard({
   control: () => ({
     toolVersions: 'nodejs 24.20.0\n',
     ciYml: 'image: node:24.19.0-alpine\n',
-    suiteYml: 'image: node:24.20.0-alpine\n',
+    suiteRows: "image: 'node:24.20.0-alpine'\n",
     dockerfile: 'FROM node:24.19.0-bookworm-slim\n',
     nodePin: { version: '24.1.0' },
   }),

@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { jobBlocks, CI, SUITE } = require('./ci-gates.cjs');
 
+const { rowsOfCall } = require('../scripts/suite-rows.cjs');
+
 const REPO = path.join(__dirname, '..');
 const MATRIX_DIR = 'test/fidelity/matrix/';   // the matrix's own tests, which report nothing about a subject
 const REPORTS = /\b(?:judgeCells|guardCells|noteToolCells|reportCell|reportVerdict)\s*\(/;
@@ -29,21 +31,6 @@ function providerFiles() {
 const stepsOf = (block) => block.split(/^ {6}- /m).slice(1);
 const workflowTexts = () => Object.fromEntries([CI, SUITE].map((f) => [f, fs.readFileSync(path.join(__dirname, '..', f), 'utf8')]));
 
-// A job's `matrix: include:` rows, their one-line values: [{ os, engine, row, ... }].
-function matrixRows(block) {
-  const rows = [];
-  let at = null;   // the indentation of the current row's keys
-  for (const line of block.split('\n')) {
-    const first = /^( {10})- ([\w-]+):\s*(\S+)\s*$/.exec(line);
-    if (first) { rows.push({ [first[2]]: first[3] }); at = `${first[1]}  `; continue; }
-    const key = /^( +)([\w-]+):\s*(\S+)\s*$/.exec(line);
-    if (at !== null && /^ {0,9}\S/.test(line)) at = null;
-    else if (at !== null && key && key[1] === at) rows[rows.length - 1][key[2]] = key[3];
-  }
-  return rows;
-}
-const rowsOf = (block) => { const r = matrixRows(block); return r.length ? r : [{}]; };
-
 // The matrix platform a job judges: its row's engine, else what it runs on (a musl container over the runner's own libc).
 const RUNNERS = { ubuntu: 'linux-x64-glibc', macos: 'darwin-arm64', windows: 'windows-amd64' };
 function platformOf(block, row) {
@@ -60,13 +47,13 @@ function platformOf(block, row) {
 // -> [{ artifact, job, platform }], by artifact
 function expectedReports(texts = workflowTexts()) {
   const blocks = [...jobBlocks(texts[CI])].flatMap(([job, b]) => (
-    b.includes(`uses: ./${SUITE}`) ? [...jobBlocks(texts[SUITE]).values()].map((block) => ({ job, block })) : [{ job, block: b }]));
+    b.includes(`uses: ./${SUITE}`) ? [...jobBlocks(texts[SUITE]).values()].map((block) => ({ job, block, rows: rowsOfCall(b) })) : [{ job, block: b, rows: [{}] }]));
   const out = new Map();
-  for (const { job, block } of blocks) {
+  for (const { job, block, rows } of blocks) {
     for (const step of stepsOf(block)) {
       const m = /actions\/upload-artifact@/.test(step) && /\bname:\s*(matrix-results-[^\n]*?)\s*$/m.exec(step);
       if (!m) continue;
-      for (const row of /\$\{\{/.test(m[1]) ? rowsOf(block) : [{}]) {
+      for (const row of /\$\{\{/.test(m[1]) ? rows : [{}]) {
         const name = m[1].replace(/\$\{\{\s*matrix\.([\w-]+)\s*\}\}/g, (all, k) => row[k] || all);
         if (/\$\{\{/.test(name)) throw new Error(`cannot spell out the artifact name ${name} for the row ${JSON.stringify(row)}`);
         out.set(name, { artifact: name, job, platform: platformOf(block, row) });

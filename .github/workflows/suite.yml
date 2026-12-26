@@ -14,13 +14,26 @@ name: suite
 #
 # Callers: ci.yml (every push to main / PR) and release.yml (every tag, gating
 # `release`). Both get byte-identical steps; there is no tier knob because there
-# is no legitimate reason for a tag to run a weaker suite than main does.
+# is no legitimate reason for a tag to run a weaker suite than main does. `only`
+# picks rows, never steps: ci.yml's two calls add up to every row
+# (test/ci-artifact-needs.test.cjs holds that), and release.yml's one is every row.
+#
+# ONE ROW DOES LESS AT A TAG: no release leg builds linux-x64-glibc (it is ciOnly in
+# scripts/tjs-legs.mjs: the published Linux engine is the static musl one), so the
+# ubuntu row has no engine there and its quaude tests skip. The alpine row runs them,
+# on the engine that ships.
 #
 # Permissions are NOT declared here: a called workflow can only downgrade the
 # caller's grant, so each caller passes what it needs (both need contents: read).
 
 on:
-  workflow_call: {}
+  workflow_call:
+    inputs:
+      only:
+        description: "row subset (scripts/suite-rows.cjs): 'macos', 'notmacos' (ci.yml calls once for each, so that no other row waits for a macOS runner), or empty (every row)"
+        type: string
+        required: false
+        default: ""
 
 # NO CLAUDE CODE IN THIS WORKFLOW UPDATES ITS OWN INSTALL (test/updater-off.cjs): the outermost ambient default, so
 # every process every job starts inherits it, scripts outside the test runner included. A test that exercises the
@@ -29,38 +42,33 @@ env:
   DISABLE_AUTOUPDATER: '1'
 
 jobs:
+  # Which rows this call runs, from scripts/suite-rows.cjs (its header says why the matrix is not written here).
+  plan:
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      rows: ${{ steps.rows.outputs.rows }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - id: rows
+        run: |
+          set -euo pipefail
+          rows=$(node scripts/suite-rows.cjs '${{ inputs.only }}')
+          echo "$rows"
+          echo "rows=$rows" >> "$GITHUB_OUTPUT"
+
   suite:
+    needs: plan
+    # Whatever the caller's legs concluded: a missing engine is this job's tests skipping, and that leg's own red.
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     strategy:
       fail-fast: false
       matrix:
-        # row: this row's name, in its artifacts (test/ci-gates.cjs JOBS `test-<row>`); two rows can share an os.
-        include:
-          # EACH ROW'S ENGINE IS ITS HOST NODE'S LIBC (test/ci-artifact-needs.test.cjs holds it). The suite judges the
-          # shim against the host node, and a musl engine answers musl's tables (SIGUNUSED, no RTLD_DEEPBIND, no glibc
-          # in process.report) against glibc node's (ci 47978115857: rows red for being musl, not for being wrong). So
-          # the ubuntu runner itself judges the glibc engine, and musl has its own row, in an Alpine container.
-          - os: ubuntu-latest    # linux-x64
-            engine: linux-x64-glibc
-            row: ubuntu-latest
-          - os: windows-latest   # windows-amd64
-            engine: windows-amd64
-            row: windows-latest
-          # darwin-arm64: the platform the fidelity matrix records its fallback reference on, and the one macOS suite run.
-          - os: macos-latest
-            engine: darwin-arm64
-            row: macos-latest
-          # linux-x64-musl. Until 2026-12-25 musl was judged only by node-shim-oracle (ci.yml): this suite had no musl
-          # node to judge it against, since setup-node serves glibc builds only. The container brings one: the image IS
-          # this row's node, held to .tool-versions below and by test/node-pins-agree.test.cjs. naude is not judged here:
-          # it embeds nodejs.org's glibc Node, which does not run on musl (not a target, test/fidelity/matrix).
-          # ::1 is off in a container unless asked for, and the connect-family rows need both loopbacks. --init: the
-          # container's own first process reaps nothing, so every orphan a test kills would stay, as a zombie, "alive".
-          - os: ubuntu-latest
-            engine: linux-x64-musl
-            row: alpine
-            container:
-              image: node:26.15.0-alpine
-              options: --init --sysctl net.ipv6.conf.all.disable_ipv6=0
+        include: ${{ fromJSON(needs.plan.outputs.rows) }}
     name: suite (${{ matrix.row }}, ${{ matrix.engine }})
     runs-on: ${{ matrix.os }}
     container: ${{ matrix.container }}   # unset (every row but alpine): the runner itself

@@ -125,13 +125,13 @@
       "datasourceTemplate": "node-version"
     },
     {
-      "description": "the toolchain node again: suite.yml's alpine row names its container image in the job matrix, where the github-actions manager does not look. Same depName and datasource as ci.yml's container, so the toolchain group moves both.",
+      "description": "the toolchain node again: the suite's alpine row names its container image in scripts/suite-rows.cjs, where the github-actions manager does not look. Same depName and datasource as ci.yml's container, so the toolchain group moves both.",
       "customType": "regex",
       "fileMatch": [
-        "^\\.github/workflows/suite\\.yml$"
+        "^scripts/suite-rows\\.cjs$"
       ],
       "matchStrings": [
-        "image: (?<depName>node):(?<currentValue>[0-9][^\\s]*-alpine)"
+        "image: '(?<depName>node):(?<currentValue>[0-9][^\\s']*-alpine)'"
       ],
       "datasourceTemplate": "docker"
     },

@@ -21,7 +21,7 @@
 // gate FILES below, whose every test the job accounts for (the files linux-x64-pty and its siblings
 // used to account for by skip count).
 //
-// THE DEFAULT IS THE SUITE. test/run.mjs runs every test file, so every suite row (suite.yml's `row:` values: ubuntu,
+// THE DEFAULT IS THE SUITE. test/run.mjs runs every test file, so every suite row (scripts/suite-rows.cjs: ubuntu,
 // windows, macOS, and musl in an Alpine container) must run, and pass, EVERY registered gate, except:
 //   PLACED  a gate a suite row cannot run, and the job(s) that must run it instead (with why);
 //   EXEMPT  a gate no CI job runs, by name, with the measured reason (or the BACKLOG entry).
@@ -40,7 +40,7 @@ const REPO = path.resolve(__dirname, '..');
 // ==========================================================================
 // THE JOBS that run gates. `id` is the artifact suffix (`gates-ran-<id>`); `workflow` and `job`
 // locate the text that runs the job (job null: the whole file, a composite action); `carries` are
-// strings that text must hold beyond the upload (a suite row's matrix entry).
+// strings that text must hold beyond the upload (for a suite row, that its matrix is scripts/suite-rows.cjs's).
 // ==========================================================================
 const CI = '.github/workflows/ci.yml';
 const RELEASE = '.github/workflows/release.yml';
@@ -53,11 +53,10 @@ const LEG = '.github/actions/build-leg/action.yml';
 const TJS_LEGS = require('../scripts/tjs-legs.mjs');
 const judgedLegs = (tier) => TJS_LEGS.legsFor(tier).filter((l) => !l['soft-fail']).map((l) => l.leg);
 const legJob = (leg) => ({ id: `leg-${leg}`, workflow: LEG, job: null, leg });
+const { suiteRows } = require('../scripts/suite-rows.cjs');
+const MACOS_ROWS = new Set(suiteRows('macos').map((r) => `test-${r.row}`));
 const JOBS = [
-  { id: 'test-ubuntu-latest', workflow: SUITE, job: 'suite', carries: ['row: ubuntu-latest'], suite: true },
-  { id: 'test-windows-latest', workflow: SUITE, job: 'suite', carries: ['row: windows-latest'], suite: true },
-  { id: 'test-macos-latest', workflow: SUITE, job: 'suite', carries: ['row: macos-latest'], suite: true },
-  { id: 'test-alpine', workflow: SUITE, job: 'suite', carries: ['row: alpine'], suite: true },
+  ...suiteRows().map((r) => ({ id: `test-${r.row}`, workflow: SUITE, job: 'suite', carries: ['fromJSON(needs.plan.outputs.rows)'], suite: true })),
   { id: 'node-shim-oracle', workflow: CI, job: 'node-shim-oracle' },
   { id: 'node-shim-oracle-darwin', workflow: CI, job: 'node-shim-oracle-darwin' },
   { id: 'native-builder-oracle', workflow: CI, job: 'native-builder-oracle' },
@@ -72,10 +71,10 @@ const JOBS = [
 ];
 // The job that judges the others: it downloads every gates-ran-* artifact and runs gates-ran-in-ci.
 const AGGREGATOR = { workflow: CI, job: 'gates-ran-in-ci' };
-// ci.yml's `needs` key for a job: a suite row is `test` (which calls suite.yml); an engine leg is `tjs`, `tjs-macos` or
+// ci.yml's `needs` key for a job: a suite row is `test` or, on macOS, `test-macos` (which both call suite.yml); an engine leg is `tjs`, `tjs-macos` or
 // `tjs-slow`, split by scripts/tjs-legs.mjs's own ciLegJob exactly as those jobs' `only:` are; a job is itself.
 const CI_LEGS = new Map(TJS_LEGS.legsFor('ci').map((l) => [l.leg, l]));
-const ciNeed = (j) => (j.suite ? 'test' : j.leg ? TJS_LEGS.ciLegJob(CI_LEGS.get(j.leg)) : j.job);
+const ciNeed = (j) => (j.suite ? (MACOS_ROWS.has(j.id) ? 'test-macos' : 'test') : j.leg ? TJS_LEGS.ciLegJob(CI_LEGS.get(j.leg)) : j.job);
 const SUITE_ROWS = JOBS.filter((j) => j.suite).map((j) => j.id);
 
 // ==========================================================================
@@ -179,8 +178,8 @@ const EXEMPT = {
   // The verdict of the gates-ran-in-ci job itself: its own record would be judged by nobody.
   'gates-ran-in-ci': 'it IS the aggregator job\'s verdict (gates-ran-in-ci in ci.yml); a record of it could only be '
     + 'judged by itself, and that job\'s own success is what reports it',
-  // Its sibling verdict in the same job: which tests no job ran (test/skip-classes.cjs).
-  'skipped-everywhere': 'the gates-ran-in-ci job\'s second verdict, over the same lists; a record of it could only be '
+  // Its sibling, over the same lists: which tests no job ran (test/skip-classes.cjs). No CI job runs it yet.
+  'skipped-everywhere': 'a second check over the lists only the gates-ran-in-ci job has, and that job\'s step does not run it yet; a record of it could only be '
     + 'judged by that job itself',
 };
 
@@ -593,7 +592,7 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
 // records: Map(job id -> [record] | null); registry: [{ name }] (may be empty: the suite rows'
 // records are the registry as CI loaded it, since test/run.mjs loads every test file).
 // ==========================================================================
-// The aggregator's `needs` key for a job: a suite row is ci.yml's `test` (which calls suite.yml), an engine
+// The aggregator's `needs` key for a job: MANIFEST's own (ciNeed); by default a suite row is `test`, an engine
 // leg is `tjs` (which calls the leg workflow), a ci.yml job is itself.
 function needKey(j, manifest = MANIFEST) {
   return manifest.need ? manifest.need(j) : j.suite ? 'test' : j.job;
@@ -606,8 +605,8 @@ function needKey(j, manifest = MANIFEST) {
 //   DARK        everything else: a gate that REPORTED skipped or failed (it was reached, whatever the job's
 //               result), or anything absent from a job that succeeded (or whose result is unknown). The gate is
 //               hidden, which is the failure this guard exists for.
-// One evidence limit: every suite row is ci.yml's one `test` job (a matrix inside suite.yml), and needs.test.result
-// is the matrix's combined result, so one red row makes the OTHER row's absences UNOBSERVED too. Per-row results are
+// One evidence limit: every suite row but the macOS one is ci.yml's one `test` job (a matrix inside suite.yml), and
+// needs.test.result is the matrix's combined result, so one red row makes the OTHER rows' absences UNOBSERVED too. Per-row results are
 // not in `needs`; a row's own list, when it exists, is the per-row evidence, and its reported skips stay DARK.
 function checkRan({ manifest, records, registry = [], needs = null }) {
   const { jobs, placed, exempt, files: gateFiles } = manifest;
