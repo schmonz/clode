@@ -269,7 +269,7 @@ writes what it judged, names each failed run (`NOT GREEN`) and each call it neve
 A row with such a call gets no match. If a `node:*` test never finished (`NEVER FINISHED`), no `node:*` row gets one.
 
 A run replaces the cells of the tests it ran, even when it judged nothing: earlier greens then go, and the output lists
-them. A run that fails earlier (a build, the connection) leaves the file alone and says how many greens it did not check.
+them. So it does not start while that platform's results file has uncommitted changes. A run that fails earlier (a build, the connection) leaves the file alone and says how many greens it did not check.
 
 A record is stale once the engine, `libexec/`, the pin, its test or the upstream answer it was compared with changes. Stale cells count as unmeasured, and the gate
 annotates them with the command to run. They never turn CI red.
@@ -311,7 +311,7 @@ What it touches of yours:
 
 - **Your Keychain, read only.** It reads the item `Claude Code-credentials` with `security`, once before the turns and again
   in each. macOS may ask you to allow that. The clients get the access token without the refresh token, so they cannot refresh or replace your login.
-- **Your usage.** One small turn each on native and quaude.
+- **Your usage.** One small turn each on native and quaude, and a third on native if only quaude is refused.
 
 Both clients run in a temporary home that already trusts its own working directory. Your `~/.claude`, `~/.claude.json`,
 settings, trusted folders, transcripts and prompt history are neither used nor changed, and your hooks, MCP servers and
@@ -320,8 +320,9 @@ claude.ai connectors do not run. The records keep no screen text.
 The record says what this does not test: a client's own Keychain read, a refresh, and the write-back after one.
 
 The access token must be good for 15 more minutes when the turns start, or neither starts. If it is not, run `claude`
-once, say anything, and try again. A login refused on either turn (denied, expired, or a 401) records no cell, and the
-output says which. It does not find a login made
+once, say anything, and try again. A login that is denied, expired or refused records no cell, and the output says which.
+If the API refuses only quaude, native's turn runs once more: if native is answered, quaude diverged, and that is
+recorded. It does not find a login made
 under `CLAUDE_CONFIG_DIR`, or one kept in a credentials file.
 
 ```

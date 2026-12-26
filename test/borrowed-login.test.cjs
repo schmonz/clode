@@ -10,7 +10,8 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { borrowLogin, borrowedTurn, lendable, loginProblem, ITEM } = require('./borrowed-login.cjs');
+const { borrowLogin, borrowedTurn, lendable, loginProblem, replied, REFUSED, ITEM } = require('./borrowed-login.cjs');
+const { onlyOn } = require('./platform-only.cjs');
 const { startMockAnthropic, cannedSSE } = require('./mock-anthropic-helper.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
 const { resolveNativeClaude } = require('../scripts/lib/native-oracle.cjs');
@@ -41,6 +42,18 @@ test('what is lent has no refresh token, and an expired login is not lent', () =
   assert.match(lendable(JSON.stringify(login({ expiresAt: Date.now() - 1 }))).why, /expired: run `claude` once/);
   assert.match(lendable('{}').why, /no claude\.ai access token/);
   assert.match(lendable('not json').why, /not JSON/);
+});
+
+test('a refusal is what the API says of the login, never a client that has none (review I3)', () => {
+  for (const x of ['Please run /login · API Error: 401 Invalid authentication credentials', 'OAuth token revoked · Please run /login', 'OAuth token has expired', 'OAuth access token has been revoked', 'Login expired · Please run /login']) assert.match(x, REFUSED);
+  for (const x of ['Not logged in · Please run /login', 'Please run /login', 'API Error: 500', '42']) assert.doesNotMatch(x, REFUSED);
+});
+
+test('the answer is the reply\'s, never the clock\'s, a duration\'s or the prompt\'s', () => {
+  const screen = (reply, footer) => `❯ Reply with 6 times 7, not 42\n\n${reply}\n\n✻ Brewed for ${footer}\n`;
+  assert.equal(replied(screen('⏺ forty-one', '0s · done 7:42 AM'), '42'), false);
+  assert.equal(replied(screen('⏺ 142', '42s · done 7:43 AM'), '42'), false);
+  for (const reply of ['⏺ 42', '● 42', '  ⏺ The result is 42.']) assert.equal(replied(screen(reply, '0s · done 7:43 AM'), '42'), true, reply);
 });
 
 test('no turn starts on a login that is denied, absent, or too short for two turns', { skip: SKIP }, (t) => {
@@ -113,7 +126,7 @@ async function completes(t, bin, extraArgs) {
     turn = r;
     assert.equal(r.problem, null);
     assert.doesNotMatch(r.text, /Not logged in|trust this folder|No, exit/);
-    assert.ok(r.text.split('\n').some((x) => /\b42\b/.test(x) && !/6 times 7/.test(x)), `the turn did not complete:\n${r.text}`);
+    assert.ok(replied(r.text, '42'), `the turn did not complete:\n${r.text}`);
   } finally { process.chdir(cwd); await mock.close(); }
   assert.ok(l.asked().length && l.asked().every((x) => x.startsWith(`${l.realHome}|find-generic-password `)), l.asked().join('\n'));
   assert.equal(l.tree(), before, 'the lender\'s home is as it was');
@@ -128,7 +141,7 @@ async function refusing() {
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   return { url: `http://127.0.0.1:${s.address().port}`, close: () => new Promise((ok) => { s.close(ok); s.closeAllConnections(); }) };
 }
-const live = () => (process.platform !== 'darwin' ? 'the login is in the macOS Keychain' : require('./live-render-helper.cjs').liveRenderSkipReason());
+const live = () => onlyOn('darwin', 'the login is in the macOS Keychain') || require('./live-render-helper.cjs').liveRenderSkipReason();
 test('native completes a turn on a lent login, from a directory never trusted', async (t) => {
   const native = !live() && resolveNativeClaude();
   if (!native) { t.skip(live() || 'no pinned native runs here (CLODE_PROVIDER_BIN)'); return; }
@@ -187,13 +200,37 @@ test('the live turn: both sides answer, and the cell is written', async (t) => {
   const r = driver(t, { quaude: asNative(native) });
   assert.deepEqual([r.status, r.cells.map((c) => `${c.row} ${c.verdict}`), r.unjudged, r.turns], [0, ['recipe:G2 match'], '', 2], r.tap);
 });
-test('the live turn: a login refused on quaude\'s turn alone, by the API or the Keychain, is no cell, and says so', async (t) => {
+test('the live turn: the API refuses quaude, and native again: the login is gone, no cell', async (t) => {
   const native = needs(t); if (!native) return;
-  const api = driver(t, { quaude: asNative(native), answers: ['42', 401] });
-  assert.deepEqual([api.cells, api.unjudged], [[], 'quaude: recipe:G2: the login was refused on quaude\'s turn: the API refused the login (401)'], api.tap);
+  const r = driver(t, { quaude: asNative(native), answers: ['42', 401, 401] });
+  assert.deepEqual([r.cells, r.turns, r.unjudged], [[], 3, 'quaude: recipe:G2: the login was refused on quaude\'s turn: the API refused the login (401); '
+    + 'native, asked again, was refused too: the API refused the login (401)'], r.tap);
+});
+test('the live turn: the API refuses quaude, and answers native again: quaude diverged', async (t) => {
+  const native = needs(t); if (!native) return;
+  const r = driver(t, { quaude: asNative(native), answers: ['42', 401, '42'] });
+  assert.deepEqual([r.status, r.turns, r.unjudged, r.cells.map((c) => c.verdict)], [1, 3, '', ['diverge']], r.tap);
+  assert.match(r.cells[0].detail, /quaude alone was refused: the API refused the login \(401\); native, asked again right after with the same login, was answered/);
+});
+test('the live turn: a login the Keychain does not hand to quaude\'s turn is no cell, and native is not asked again', async (t) => {
+  const native = needs(t); if (!native) return;
   // the reader answers the prompts of the first turn, and denies the next one
-  const denied = driver(t, { quaude: asNative(native), security: (l) => `#!/bin/sh\n[ -e ${l.dir}/turns ] && exit 128\ncat ${l.dir}/stored\n` });
-  assert.deepEqual([denied.cells, denied.unjudged], [[], 'quaude: recipe:G2: the login was refused on quaude\'s turn: the Keychain gave no login (security exited 128)'], denied.tap);
+  const r = driver(t, { quaude: asNative(native), security: (l) => `#!/bin/sh\n[ -e ${l.dir}/turns ] && exit 128\ncat ${l.dir}/stored\n` });
+  assert.deepEqual([r.cells, r.turns, r.unjudged], [[], 2, 'quaude: recipe:G2: the login was refused on quaude\'s turn: the Keychain gave no login (security exited 128)'], r.tap);
+});
+// Review I3: it paints "Not logged in · Please run /login", which read as a login refused.
+test('the live turn: a quaude that never reads the login diverged; so did one that asks for it by another name', async (t) => {
+  const native = needs(t); if (!native) return;
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'borrowed-login-own-'));
+  t.after(() => fs.rmSync(own, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(own, 'security'), '#!/bin/sh\nexit 44\n', { mode: 0o755 });
+  const never = driver(t, { quaude: `#!/bin/sh\nPATH='${own}':"$PATH" exec '${native}' "$@"\n` });
+  assert.deepEqual([never.status, never.turns, never.unjudged, never.cells.map((c) => c.verdict)], [1, 2, '', ['diverge']], never.tap);
+  assert.match(never.cells[0].detail, /could not authenticate/);
+  const wrong = driver(t, { quaude: `#!/bin/sh\nUSER=somebody-else exec '${native}' "$@"\n`,
+    security: (l) => `#!/bin/sh\ncase "$*" in *somebody-else*) exit 44;; esac\ncat ${l.dir}/stored\n`, answers: ['42', '42', '42'] });
+  assert.deepEqual([wrong.status, wrong.turns, wrong.unjudged, wrong.cells.map((c) => c.verdict)], [1, 3, '', ['diverge']], wrong.tap);
+  assert.match(wrong.cells[0].detail, /quaude alone was refused: the Keychain found no login by the name it was asked for/);
 });
 test('the live turn: a token without time for both turns starts neither', async (t) => {
   const native = needs(t); if (!native) return;

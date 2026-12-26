@@ -12,8 +12,13 @@
 // An access token that has expired is not lent: the turn is then not logged in, and `problem()` says what to do.
 //
 // SO A TURN HERE DOES NOT TEST a client's own read of the real Keychain, a refresh, or the write-back after one
-// (scripts/fidelity-matrix-record.mjs says so on the record it keeps). A LOGIN REFUSED IS NOBODY'S DIVERGENCE: denied, expired,
-// or answered 401, the turn's `problem` says which, and its caller judges nothing.
+// (scripts/fidelity-matrix-record.mjs says so on the record it keeps).
+//
+// A TURN THAT WAS REFUSED says so in `problem`. `lenderRefused`: the client asked for the login and this file did not hand it over
+// (denied at the Keychain's prompt, expired), which is nobody's divergence. Otherwise the refusal came after the login was
+// handed over (a 401), or for a login the client asked for wrongly (not found), and either can be the client's own fault:
+// the caller finds out by asking another client. A CLIENT THAT NEVER ASKED ("Not logged in", nothing in the log) was refused
+// nothing: `problem` is null, and that screen is its own.
 //
 // Nothing here prints or stores the credential: it goes from the real `security` to the client that asked, over a pipe.
 const fs = require('node:fs');
@@ -21,6 +26,7 @@ const path = require('node:path');
 const { seedClaudeProfile, captureSession, frameText } = require('./e2e-pty.cjs');
 
 const ITEM = 'Claude Code-credentials';
+const NO_SUCH_LOGIN = 'the Keychain found no login by the name it was asked for (security exited 44)';
 const NOT_FOUND = 'security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain.\n';
 
 // What is lent of a stored login: { text } without its refresh token, or { why }.
@@ -44,7 +50,7 @@ function answer(argv, real, note) {
   if (argv[0] === 'find-generic-password' && at > 0 && argv[at + 1] === ITEM) {
     const { spawnSync } = require('node:child_process');
     const r = spawnSync(real.security, argv, { encoding: 'utf8', env: { ...process.env, HOME: real.home }, stdio: ['ignore', 'pipe', 'pipe'] });
-    if (r.status !== 0) { note(`the Keychain gave no login (security exited ${r.status})`); return { status: r.status || 44, err: NOT_FOUND }; }
+    if (r.status !== 0) { note(r.status === 44 ? NO_SUCH_LOGIN : `the Keychain gave no login (security exited ${r.status})`); return { status: r.status || 44, err: NOT_FOUND }; }
     if (!argv.includes('-w')) return { status: 0, out: '' };   // "is there one?", asked without the secret
     const l = lendable(r.stdout.trim());
     if (l.why) { note(l.why); return { status: 44, err: NOT_FOUND }; }
@@ -65,7 +71,8 @@ function loginProblem({ realHome, security = '/usr/bin/security', user = process
   return lendable(r.stdout.trim(), Date.now(), needMs).why || null;
 }
 // What the screen of a turn whose token the API refused says. Never the screen itself: it can name an account.
-const REFUSED = /API Error: 401|Please run \/login|OAuth (?:access )?token (?:has )?(?:expired|been revoked|revoked)/i;
+// Not "Please run /login": a client that never looked for a login paints that too (review I3).
+const REFUSED = /API Error: 401|OAuth (?:access )?token (?:has )?(?:been )?(?:expired|revoked)|Login expired/i;
 
 // -> { home, env(base), problem() }. `dir` is the caller's to remove; `cwd` is where the turn runs.
 function borrowLogin({ dir, realHome, cwd = process.cwd(), security = '/usr/bin/security' }) {
@@ -82,13 +89,18 @@ function borrowLogin({ dir, realHome, cwd = process.cwd(), security = '/usr/bin/
       // the login would bring the account's claude.ai connectors with it: other people's servers, not part of the turn
       return { ...env, CLAUDE_CODE_TMPDIR: tmp, ENABLE_CLAUDEAI_MCP_SERVERS: 'false', DISABLE_AUTOUPDATER: '1' };
     },
-    problem: () => (fs.existsSync(log) ? [...new Set(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean))].join('; ') : null) };
+    problems: () => (fs.existsSync(log) ? [...new Set(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean))] : []),
+    problem() { return this.problems().join('; ') || null; } };
 }
+
+// Does the screen show `answer` as the model's reply: on a line that opens with the reply's own bullet. Anywhere else it is not
+// one: the footer's "done 7:42 AM" read as the answer 42 for a minute of every hour, whatever the model said (2026-12-26).
+const replied = (text, answer) => text.split(/\r?\n/).some((l) => /^\s*[⏺●]\s/.test(l) && new RegExp(`\\b${answer}\\b`).test(l));
 
 // ONE TURN AS THAT LOGIN, under a PTY. EACH STEP WAITS FOR ITS ANSWER, NOT A CLOCK (test/fixed-window-captures.test.cjs):
 // the prompt once boot has settled, held until it is in the input; Enter, held until `answer` is on screen and output has
 // then settled, for up to 40 s (a side that is logged out or offline never paints it, and the frame at the cap says so).
-// `env`: what this run adds (the stated renderer; a test's mock API). -> { text, frame, problem, frames }
+// `env`: what this run adds (the stated renderer; a test's mock API). -> { text, frame, problem, lenderRefused, frames }
 async function borrowedTurn({ cmd, dir, realHome, security, prompt, echo, answer, env = {}, maxSettleMs = 40000 }) {
   const login = borrowLogin({ dir, realHome, security });
   const s = await captureSession({ env: login.env(process.env), home: login.home }, {
@@ -97,8 +109,9 @@ async function borrowedTurn({ cmd, dir, realHome, security, prompt, echo, answer
   });
   const last = s.frames[s.frames.length - 1];
   const text = last ? frameText(last.frame) : '';
-  return { text, frame: last ? last.frame : null, frames: s.frames,
-    problem: login.problem() || (REFUSED.test(text) ? 'the API refused the login (401)' : null) };
+  const said = REFUSED.exec(text);
+  return { text, frame: last ? last.frame : null, frames: s.frames, lenderRefused: login.problems().some((p) => p !== NO_SUCH_LOGIN),
+    problem: login.problem() || (!said ? null : /401/.test(said[0]) ? 'the API refused the login (401)' : 'the API said the login was expired or revoked') };
 }
 
 if (require.main === module) {
@@ -110,4 +123,4 @@ if (require.main === module) {
   process.exitCode = r.status;
 }
 
-module.exports = { borrowLogin, borrowedTurn, lendable, loginProblem, REFUSED, ITEM };
+module.exports = { borrowLogin, borrowedTurn, lendable, loginProblem, replied, REFUSED, ITEM };

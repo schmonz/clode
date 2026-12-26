@@ -17,10 +17,12 @@
 // merits. It ALSO needs the render gate (CLODE_LIVE_RENDER, darwin-only —
 // see live-render-helper.cjs) since spawning the real bundle probes the
 // macOS Keychain there. It runs in a HOME of its own, as the developer's
-// login lent for the turn (test/borrowed-login.cjs): one read of the Keychain,
-// nothing written anywhere of theirs. (CORRECTED 2026-12-26: it used to run in the
+// login lent for the turn (test/borrowed-login.cjs): the Keychain is only read,
+// nothing is written anywhere of theirs. THE LOGIN COMES FROM THAT KEYCHAIN AND
+// NOWHERE ELSE, so off macOS no turn is started and both tests skip, saying so. (CORRECTED 2026-12-26: it used to run in the
 // real HOME, on the belief that a sandbox HOME is "Not logged in" whatever the
-// Keychain says. It is not, given a `security` that reads the real one.) If native cannot complete the turn (logged out,
+// Keychain says. It is not, given a `security` that reads the real one.)
+// If native cannot complete the turn (logged out,
 // offline, model non-compliant) BOTH tests skip rather than fail: that is an
 // environment signal, not a quaude divergence.
 //
@@ -29,11 +31,12 @@
 // means "no confirmed logged-in reference to compare against" (native didn't
 // run, its version didn't match quaude's, or it could not complete the live
 // turn) — as opposed to "no native binary exists on this platform at all",
-// which is NOT a precondition failure: NetBSD/BSD/etc. have no native Claude
-// Code by design, and quaude's own turn is still judged standalone there (see
-// the comment above the second test). Only NO_REFERENCE_SKIP now also skips
-// the quaude test — so a red there still means quaude diverged from a
-// confirmed-good reference, never "nobody was logged in here".
+// which is NOT a precondition failure: a Mac that the pinned native does not
+// run on still judges quaude's own turn standalone. (CORRECTED 2026-12-26: this
+// said so of NetBSD and the BSDs, where the lent login has no Keychain to come
+// from.) Only NO_REFERENCE_SKIP now also skips the quaude test — so a red there
+// still means quaude diverged from a confirmed-good reference, never "nobody
+// was logged in here".
 const { test, before, after } = require('node:test');
 const { realHome } = require('../suite-home.cjs');
 const assert = require('node:assert');
@@ -43,7 +46,7 @@ const path = require('node:path');
 const { REPO } = require('../e2e.cjs');
 const { quaudeVersion } = require('../live-frame-gate.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
-const { borrowedTurn, loginProblem } = require('../borrowed-login.cjs');
+const { borrowedTurn, loginProblem, replied } = require('../borrowed-login.cjs');
 const { unjudged } = require('./matrix/recorded-reference.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
 const { buildProduct } = require('../built-binary.cjs');
@@ -54,39 +57,38 @@ const { RENDERER, rendererFinding, rendererConditions } = require('../stated-ren
 // The answer must not appear in the prompt, so a rendered match cannot be the
 // echoed input line.
 const PROMPT = 'Reply with only the numeric result of 6 times 7, nothing else.';
-const ANSWER = /\b42\b/;
-const ECHO = /6 times 7|Reply with/;
+const ANSWER = '42';
 
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
 // that runs here), never `claude` from PATH: that is the operator's own install, at whatever version its updater chose.
 function nativeClaude() { return require('../../scripts/lib/native-oracle.cjs').resolveNativeClaude(); }
 const STRIP = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[=>P]|\x1b\][^\x1b]*/g;
 function lines(screen) { return screen.replace(STRIP, '').split(/\r?\n/).map((l) => l.replace(/\s+$/, '')); }
-// The model's answer rendered as output — on a line that is not the input echo.
-function renderedAnswer(screen) { return lines(screen).some((l) => ANSWER.test(l) && !ECHO.test(l)); }
+// The model's answer rendered as its reply, never the input's echo or a clock (test/borrowed-login.cjs replied).
+function renderedAnswer(screen) { return replied(lines(screen).join('\n'), ANSWER); }
 
 // Drive one real turn under a PTY, as the developer's login lent to a HOME of its own (test/borrowed-login.cjs). The real
 // home (test/suite-home.cjs; exempt by name in test/suite-home-hermetic.test.cjs) is named only so that `security`
 // finds their Keychain: nothing in it is written, and no setting, hook or MCP server of theirs is loaded.
 const lender = () => (realHome() || { HOME: os.homedir() }).HOME;
 async function liveTurn(cmd) {
-  const r = await borrowedTurn({ cmd, dir: fs.mkdtempSync(path.join(DIR, 'turn-')), realHome: lender(), prompt: PROMPT, echo: '6 times 7', answer: '42', env: RENDERER.env });
+  const r = await borrowedTurn({ cmd, dir: fs.mkdtempSync(path.join(DIR, 'turn-')), realHome: lender(), prompt: PROMPT, echo: '6 times 7', answer: ANSWER, env: RENDERER.env });
   // a turn that rendered the answer was logged in, whatever was refused on the way
-  if (r.problem && !renderedAnswer(r.text)) LOGIN_PROBLEM = r.problem;
-  return r;
+  return { ...r, refused: renderedAnswer(r.text) ? null : r.problem };
 }
 
 // SKIP gates BOTH tests (no creds/tjs/build). NATIVE_SKIP gates only the native
-// comparison, which needs a runnable native Claude Code — absent by design on the
-// platforms that are quaude's whole reason to exist (NetBSD, the BSDs, …). There,
+// comparison, which needs a native Claude Code that runs here. On a Mac without one
 // the quaude turn still runs and is judged on its OWN merits: it renders 42, is
-// logged in, and shows no shim-error markers. Its answer check (renderedAnswer) is
+// logged in, and shows no shim-error markers. (Off macOS there is no login to lend,
+// and neither turn starts.) Its answer check (renderedAnswer) is
 // native-independent, so no comparison reference is needed. NO_REFERENCE_SKIP is
 // the strict subset of NATIVE_SKIP that means a reference COULD have been
 // established (the pinned native resolved) but wasn't (version drift / couldn't
-// complete a live turn), or that the login was refused on either side's turn — that subset gates the quaude test too, so a
-// missing login reads as a skip everywhere, never as a hard failure.
-let LOGIN_PROBLEM = null;
+// complete a live turn), or that the login was gone by quaude's turn — that subset gates the quaude test too, so a
+// missing login reads as a skip everywhere, never as a hard failure. QUAUDE_ALONE is the opposite finding: quaude was
+// refused on a login that native, asked again right after, was still answered on.
+let QUAUDE_ALONE = null;
 const VERSION_MS = Number(process.env.CLODE_VERSION_TIMEOUT_MS) || 60000;   // how long a --version may take
 let SKIP = null, NATIVE_SKIP = null, NO_REFERENCE_SKIP = null, NATIVE = '', QUAUDE = '', DIR = null, NVER = null, NATIVE_FRAME = null, QUAUDE_FRAME = null;
 before(async () => {
@@ -105,22 +107,23 @@ before(async () => {
     // tests, never a skip that reads as "another version" (Task 9 fix round 2).
     nver = nativeVersion(native, { timeoutMs: VERSION_MS });
   } else {
-    // NOT a NO_REFERENCE_SKIP: no native binary exists on this platform BY
-    // DESIGN (NetBSD, the BSDs, ... — quaude's whole reason to exist), so the
-    // quaude test below still runs and is judged on its own merits.
-    NATIVE_SKIP = 'no runnable native Claude Code on this platform (expected off Linux/macOS — quaude is the point)';
+    // NOT a NO_REFERENCE_SKIP: where a login can be lent (macOS), the quaude test
+    // below still runs and is judged on its own merits. Elsewhere loginProblem
+    // stops both turns a few lines down.
+    NATIVE_SKIP = 'no pinned native Claude Code runs here';
   }
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-liveturn-'));
   const quaude = buildProduct({ dir: DIR, provider, engine: tjsPath(), timeout: 400000 });
   const said = quaudeVersion(quaude, { timeoutMs: VERSION_MS });
   // Both turns or neither: a token that ran out between them would read as quaude's divergence.
-  LOGIN_PROBLEM = loginProblem({ realHome: lender() });
-  if (LOGIN_PROBLEM) { NO_REFERENCE_SKIP = `no turn was started: ${LOGIN_PROBLEM}`; NATIVE_SKIP = NO_REFERENCE_SKIP; return; }
+  const cannotStart = loginProblem({ realHome: lender() });
+  if (cannotStart) { NO_REFERENCE_SKIP = `no turn was started: ${cannotStart}`; NATIVE_SKIP = NO_REFERENCE_SKIP; return; }
   if (native) {
     if (nver !== said) { NATIVE_SKIP = 'version mismatch native vs quaude'; NO_REFERENCE_SKIP = NATIVE_SKIP; }
     else {
       NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
-      ({ text: NATIVE, frame: NATIVE_FRAME } = await liveTurn([native]));
+      const n = await liveTurn([native]);
+      ({ text: NATIVE, frame: NATIVE_FRAME } = n);
       // Native is the comparison probe; logged out/offline means only the
       // comparison is unjudgeable — the quaude turn still stands on its own.
       // But it is ALSO a NO_REFERENCE_SKIP: without a confirmed logged-in
@@ -128,13 +131,19 @@ before(async () => {
       // apart from "nobody is logged in here" — the exact ambiguity this
       // fix exists to remove (BACKLOG history, "Two defects found while wiring
       // the Linux PTY CI job").
-      if (!renderedAnswer(NATIVE)) { NATIVE_SKIP = `native could not complete a live turn (${LOGIN_PROBLEM || 'logged out/offline/model non-compliant'}):\n${lines(NATIVE).filter((l) => l.trim()).slice(-6).join('\n')}`; NO_REFERENCE_SKIP = NATIVE_SKIP; }
+      if (!renderedAnswer(NATIVE)) { NATIVE_SKIP = `native could not complete a live turn (${n.refused || 'logged out/offline/model non-compliant'}):\n${lines(NATIVE).filter((l) => l.trim()).slice(-6).join('\n')}`; NO_REFERENCE_SKIP = NATIVE_SKIP; }
     }
   }
   if (NO_REFERENCE_SKIP) return;   // nothing would be judged, and the turn spends real tokens
-  ({ text: QUAUDE, frame: QUAUDE_FRAME } = await liveTurn([quaude]));
-  // A login refused on quaude's turn is no more a divergence than one refused on native's.
-  if (LOGIN_PROBLEM) NO_REFERENCE_SKIP = `the login was refused on quaude's turn: ${LOGIN_PROBLEM}`;
+  const q = await liveTurn([quaude]);
+  ({ text: QUAUDE, frame: QUAUDE_FRAME } = q);
+  if (!q.refused) return;
+  // REFUSED ON QUAUDE'S TURN, AFTER NATIVE WAS ANSWERED. Either the login went away in between, or quaude used it wrongly:
+  // the same login under native once more tells. Not when the lender itself did not hand it over: that is known already.
+  if (!native || q.lenderRefused) { NO_REFERENCE_SKIP = `the login was refused on quaude's turn: ${q.refused}`; return; }
+  const again = await liveTurn([native]);
+  if (renderedAnswer(again.text)) QUAUDE_ALONE = `quaude alone was refused: ${q.refused}; native, asked again right after with the same login, was answered`;
+  else NO_REFERENCE_SKIP = `the login was refused on quaude's turn: ${q.refused}; native, asked again, ${again.refused ? `was refused too: ${again.refused}` : 'did not answer either'}`;
 });
 after(() => { if (DIR) { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* */ } } });
 
@@ -153,8 +162,8 @@ function quaudeRendered() {
 }
 
 // THE MATRIX CELL (test/fidelity/matrix/differential.cjs): RECIPE G2, only where the pinned native rendered the same
-// live turn in this run (no NATIVE_SKIP). Where no native exists (NetBSD, the BSDs) the quaude turn is judged on its own
-// merits and no cell is reported here: there is no reference that ran (Task 9's recorded reference is another path).
+// live turn in this run (no NATIVE_SKIP). On a Mac where the pinned native does not run, the quaude turn is judged on its own
+// merits and no cell is reported here: there is no reference that ran. No other platform has a login to lend.
 test('quaude renders the live streamed model response in the TUI (a real human turn)', (t) => {
   if (SKIP || NO_REFERENCE_SKIP) {
     // for the recorder (scripts/fidelity-matrix-record.mjs), without the screen the skip quotes: it can name an account
@@ -163,9 +172,10 @@ test('quaude renders the live streamed model response in the TUI (a real human t
     return;
   }
   if (NATIVE_SKIP) { quaudeRendered(); return; }
-  judgeCells({ rows: ['recipe:G2'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lines(NATIVE).filter((l) => ANSWER.test(l)),
+  judgeCells({ rows: ['recipe:G2'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lines(NATIVE).filter((l) => replied(l, ANSWER)),
     conditions: () => rendererConditions(NATIVE_FRAME, QUAUDE_FRAME) }, {
     reference: () => assert.strictEqual(rendererFinding(NATIVE_FRAME, 'native'), null),
-    subject: () => { assert.strictEqual(rendererFinding(QUAUDE_FRAME, 'quaude'), null); quaudeRendered(); },
+    // a refused login first: it is the cause of whatever else that screen lacks
+    subject: () => { assert.strictEqual(QUAUDE_ALONE, null, QUAUDE_ALONE || ''); assert.strictEqual(rendererFinding(QUAUDE_FRAME, 'quaude'), null); quaudeRendered(); },
   });
 });

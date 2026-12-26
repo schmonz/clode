@@ -170,6 +170,23 @@ test('a run that judged nothing takes the earlier greens of its tests with it, a
   assert.equal(REC.leftStanding(old, [DRIVER], () => new Map([[ROW, 'stale']])), null, 'a stale one claims nothing');
 });
 
+// Review N5: a run may replace cells with nothing, and git can bring back only what was committed.
+test('a run does not start on results that are not committed, changed or new', async (t) => {
+  const dir = tmp(t);
+  const { gitIn } = require('../../../scripts/lib/rig-run.mjs');
+  const git = gitIn(dir), rel = 'results/netbsd-arm64.jsonl', file = path.join(dir, rel);
+  git(['init', '-q']);
+  assert.equal(REC.resultsProblem(git, rel), null, 'none yet');
+  write(path.join(dir, 'results'), 'netbsd-arm64', [record()]);
+  write(path.join(dir, 'results'), 'other', [record()]);
+  assert.match(REC.resultsProblem(git, rel), /results\/netbsd-arm64\.jsonl holds cells that are not committed/, 'a first recording is untracked');
+  git(['add', rel]);
+  git(['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'x']);
+  assert.equal(REC.resultsProblem(git, rel), null, 'another platform\'s file is not its concern');
+  fs.appendFileSync(file, '\n');
+  assert.match(REC.resultsProblem(git, rel), /not committed/);
+});
+
 // Review N1.
 test('a live turn\'s record says the login was lent, whether or not it had a detail, and never what the screen said', () => {
   const live = (o) => REC.normalizeRecords([record(o)], { platform: 'netbsd-arm64', commit: 'a'.repeat(40), withhold: true })[0].detail;

@@ -182,6 +182,13 @@ export function mergeRecords(previous, fresh, files) {
   return [...kept, ...fresh].map((r) => [key(r), r]).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([, r]) => r);
 }
 
+// A run replaces the cells of the tests it ran, even by nothing, so cells recorded and not yet committed could be lost for good:
+// why it may not start, or null. Untracked counts: a platform's first recording is.
+export function resultsProblem(run, rel) {
+  return run(['status', '--porcelain', '--untracked-files=all', '--', rel]).trim()
+    ? `${rel} holds cells that are not committed, and this run could replace them with nothing. Commit it, or move it away, and run again` : null;
+}
+
 // What a run that judged nothing leaves in the file, in words, or null: the greens of an earlier run of the same tests.
 export function leftStanding(before, files, states = cellStates) {
   const n = [...states(before.filter((r) => (r.driverFiles || []).some((f) => files.includes(f)))).values()].filter((s) => s === 'green').length;
@@ -283,6 +290,8 @@ async function recordRig(a) {
   const file = path.join(RIG_RESULTS, `${a.platform}.jsonl`);
   const dirty = dirtyBut(git, rel);
   if (dirty) throw new Error(`the tree has uncommitted tracked changes, and the records name the commit they ran; commit first:\n${dirty}`);
+  const unsaved = resultsProblem(git, rel);
+  if (unsaved) throw new Error(unsaved);
   const problems = recordingProblems(a.files);
   if (problems.length) throw new Error(`upstream's recorded answers cannot judge this tree, so the run would record nothing:\n  ${problems.join('\n  ')}\nre-record them on a macOS arm64 machine and commit them: node ${SELF} --reference`);
   const commit = git(['rev-parse', 'HEAD']).trim();
