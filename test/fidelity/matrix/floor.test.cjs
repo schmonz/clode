@@ -98,9 +98,6 @@ test('the report prints what the ledger computed, from the matrix\'s results, an
 // or read it: a row typed there would be a result the matrix does not have. (A `'<path>': <n>` table that counts a word
 // in tracked files reads no result.)
 const FROZEN_BODY = 'c3aae1057915e8709c203b50a294221e7bd9f836233b77ab92a0a5b7a79b8c43';
-const MAY_NAME_IT = {
-  'scripts/tjs-legs.mjs': 'the old ledger functions, which nothing calls',
-};
 guardTests(defineGuard({
   name: 'results-md-is-frozen',
   floor: 500,
@@ -117,7 +114,7 @@ guardTests(defineGuard({
       findings.push('RESULTS.md changed below its header: it is frozen. A result is a cell a test reports (test/fidelity/PLATFORMS.md, Result recording)');
     }
     for (const s of sources) {
-      if (s.file !== SELF && !MAY_NAME_IT[s.file] && /['"`][^'"`\n]*\bRESULTS\.md['"`](?!: \d)/.test(s.text)) findings.push(`${s.file} names RESULTS.md as a path: it is frozen, read the matrix (test/fidelity/matrix/floor.cjs)`);
+      if (s.file !== SELF && /['"`][^'"`\n]*\bRESULTS\.md['"`](?!: \d)/.test(s.text)) findings.push(`${s.file} names RESULTS.md as a path: it is frozen, read the matrix (test/fidelity/matrix/floor.cjs)`);
     }
     return { findings, examined: sources.length };
   },

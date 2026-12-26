@@ -97,8 +97,7 @@ export function guestTimeout(leg) {
 // scripts/check-guest-versions.mjs sweep backstops implicit pins, floor
 // existence, and runner labels.
 
-import { readFileSync } from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { pathToFileURL } from 'node:url';
 
 // NetBSD src for every build.sh leg: a COMMIT, never a branch. The toolchain cache is keyed on this text, so a
 // branch name was pinned only while the cache held; the first miss built the branch's tip. Run 48241385343 is what
@@ -145,26 +144,7 @@ const LEGS = [
   // arch builders are redundant with the universal (which contains their slices)
   // — darwin ships exactly ONE artifact, clode-<ver>-macos (user pref
   // 2026-07-15). i386/ppc were never standalone (no-exec) — universal-only.
-  { leg: 'darwin-arm64', os: 'macos-15', 'ci-os': 'macos-26', publish: false, pack: true, ci: true, floor: '11.0', 'macos-min': '11.0',
-    // MAINTAINER RULING 2026-08-04: tier 1 keeps its STRICT meaning — all six
-    // FLOOR_ROWS (A1,B1,B4,C1,D1,G7) green, no partial credit. Not one
-    // run-target in the whole ledger clears that bar today, this one
-    // included, so tier 0 is correct even though its coverage is the best in
-    // the ledger. floorCoverage('darwin-arm64') derives this from
-    // test/fidelity/RESULTS.md (do not hand-edit the tier without adding the
-    // missing rows there first — test/tjs-legs.test.cjs enforces the two stay
-    // consistent). Evidence behind the green rows: spike/quickjs/results/
-    // cosmo-fidelity-run.md sec.3 (2026-07-29, native-tjs CONTROL, bundle
-    // 2.1.218, 7/7 scenarios) + BACKLOG.md's 2026-07-30 "at parity with
-    // native tjs" entry (adds Edit). tier 2 stays unclaimed regardless: F3/F4
-    // remain open per this leg's long-running daily-drive notes, so even a
-    // clean floor wouldn't back the full recipe.
-    // RE-DRIVEN 2026-09-22 at the PINNED bundle against a freshly built quaude: same
-    // 6/6. The 2.1.278 candidate clears the five headless rows and FAILS D1 (the TUI
-    // enters the alternate screen and paints nothing), which is the reason the pin
-    // still has not moved — RESULTS.md carries the measurement and the localization.
-    fidelity: { tier: 1, date: '2026-09-22', bundle: '2.1.251', how: 'primary-darwin',
-                note: 'floor 6/6 GREEN (A1,B1,B4,C1,D1,G7) — the first run-target to clear the floor, re-driven 2026-09-22 at the pinned bundle. A1/B1/B4/C1/G7 from scripts/floor-probe.mjs against a freshly built quaude; D1 from a real node-pty session (TUI booted, mock turn answered, /quit exited code 0 in 1424ms). Tier 2 stays unclaimed, but for a different reason than before: F3 is unrunnable as written (its /doctor repro no longer exists upstream) and F4 has now passed on another run-target — see RESULTS.md. The 2.1.278 candidate FAILS D1 here' } },
+  { leg: 'darwin-arm64', os: 'macos-15', 'ci-os': 'macos-26', publish: false, pack: true, ci: true, floor: '11.0', 'macos-min': '11.0' },
   // glibc Linux: a CI-only CANARY (ciOnly:true → built in CI, filtered OUT of the
   // release tier; NB `smoke` is a different, taken field — the qemu-user smoke
   // MODE on the musl legs). The published Linux artifacts are musl-static
@@ -182,25 +162,20 @@ const LEGS = [
   // ---- T1.5 Alpine musl-static (the published Linux artifacts)
   { leg: 'linux-x64-musl', os: 'ubuntu-latest', 'guest-platform': 'alpine', 'guest-arch': 'x86_64',
     static: true, publish: true, ci: true,   // ci: per-push twin of THE published Linux artifact
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run on the ubuntu runner (static musl, same kernel+arch)); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'linux-arm64-musl', os: 'ubuntu-24.04-arm', 'guest-platform': 'alpine', 'guest-arch': 'aarch64',
     static: true, publish: true,              // alpine container on the arm runner
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run on the ubuntu-24.04-arm runner (static musl)); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'linux-s390x-musl', os: 'ubuntu-latest', 'guest-platform': 'alpine', 'guest-arch': 's390x',
     static: true, wasm: 'off',                // WAMR's MAP_32BIT is x86/ARM-only; undefined on s390x
     // CORRECTED 2026-08-24: this said "PONG-class smoke lives in the be-oracle
     // job", which was never true — the PONG row SELF-SKIPPED there, and
     // be-oracle has since been deleted outright (release.yml now says so in as
-    // many words). The comment also contradicted this leg's own fidelity block
-    // three lines down, which has always correctly read `tier: 0, zero floor
-    // coverage`. No PONG-class smoke runs on s390x anywhere: `smoke: 'version'`
+    // many words). No PONG-class smoke runs on s390x anywhere: `smoke: 'version'`
     // is the whole story, and a --version answer is not a turn.
     publish: true, smoke: 'version',
     timeout: 300, 'soft-fail': true,          // slow qemu-user BE leg — non-blocking (plan T1.5)
-    fidelity: { tier: 0,
-                note: 'zero floor coverage: this leg smokes --version only (smoke: \'version\'), so the build-pipeline PONG turn NEVER runs on s390x — see RESULTS.md "What earns a row"' } },
+  },
   // ---- Phase-2 legs (plan Q2 PHASE-2 PICKUP). New legs start soft-fail and
   // EARN hard status by smoking green (house rule) — dispatches #5-#13
   // hardened everything except the slow qemu-user TCG class (non-blocking by
@@ -240,20 +215,9 @@ const LEGS = [
     // ON-BOX (bundle 2.1.179), PONG + attest green, quaude answers --version.
     // `PONG` in libexec/clode-build.cjs is exactly RECIPE G7 (`-p 'say PONG'`
     // against a mock, exit 0 + response matched + POST verified) — real, not
-    // asserted, evidence. That equivalence is now WRITTEN DOWN and applied to
-    // every leg that executes the smoke on its own target (RESULTS.md, "What
-    // earns a row" #2): it was being counted here and silently discounted on
-    // ~19 other legs running the identical smoke. This leg is `no-exec` in CI,
-    // so its G7 comes from the on-box Mavericks run, not from a leg job.
-    // MAINTAINER RULING 2026-08-04: tier 1 requires all
-    // six FLOOR_ROWS green (no partial credit); only G7 is covered here (no
-    // A1/B1/B4/C1/D1 evidence for this run-target — the leg is no-exec off
-    // the darwin-universal path, so the Mavericks box, not the ubuntu
-    // cross-builder, is what ran). tier 0 is correct; the G7 evidence is real
-    // and recorded, not discarded. floorCoverage('darwin-x64') derives this
-    // from test/fidelity/RESULTS.md.
-    fidelity: { tier: 0, date: '2026-07-11', bundle: '2.1.179', how: 'mavericks-vm',
-                note: 'floor 1/6 green (G7); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+    // asserted, evidence. This leg is `no-exec` in CI, so that turn is the on-box
+    // Mavericks run, not a leg job.
+  },
   // darwin-x86 Tiger walk (spec 2026-07-11-darwin-x86-tiger-walk): the
   // i386 slice at floor 10.4 — second slice of the 4-way fat binary.
   // ENGINE-ONLY (no-exec): no GitHub runner can execute i386 (mac
@@ -295,7 +259,7 @@ const LEGS = [
     // No-exec cross-build: engine-only proof (real Mavericks i386 spawn/shim
     // smoke, memory darwin-x86-tiger-walk), never driven as a standalone
     // run-target — the box that proved it ran x64/i386, not the ubuntu builder.
-    fidelity: { tier: 0 } },
+  },
   // darwin-ppc Tiger walk (spec 2026-07-11-darwin-ppc-walk): the ppc/BE32
   // slice at floor 10.4 — third slice of the fat binary, first BE slice.
   // CROSS-BUILT on ubuntu inside the digest-pinned VariantXYZ image (gcc
@@ -322,15 +286,7 @@ const LEGS = [
     'darwin-poll': true,
     // HARD (not soft-fail): four arches or not release-ready (see darwin-x86).
     // Cross-build via a digest-pinned image — deterministic, no flake to tolerate.
-    'no-exec': true, wasm: 'off', mimalloc: 'off', ffi: 'off',
-    // Driven on real Tiger PPC hardware (RESULTS.md: B1, C1, G7 pass); G6
-    // (credentialed startup stall) is RECIPE-OPEN, not swept under the rug.
-    // MAINTAINER RULING 2026-08-04: tier 1 requires all six FLOOR_ROWS green
-    // (no partial credit); A1/B4/D1 have no rows here, so tier 0 is correct
-    // even though this is real hardware evidence, not an unmeasured guess.
-    // floorCoverage('darwin-ppc') derives this from test/fidelity/RESULTS.md.
-    fidelity: { tier: 0, date: '2026-07-31', bundle: '2.1.218', how: 'tiger-ppc-vm',
-                note: 'floor 3/6 green (B1,C1,G7); A1,B4,D1 not driven; RECIPE G6 credentialed startup stall also OPEN — see RESULTS.md' } },
+    'no-exec': true, wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // windows-amd64 (native engine leg): compiles tjs.exe ON windows-latest with
   // MSVC cl.exe (CLODE_TJS_WIN_MSVC — the Activate-MSVC-dev-env step +
   // ilammy/msvc-dev-cmd), so build-leg's exec=host machinery does build +
@@ -343,9 +299,7 @@ const LEGS = [
   // windows-amd64-msvc leg, then flipped in as the canonical compiler and that
   // leg deleted — mingw is retired.)
   { leg: 'windows-amd64', os: 'windows-latest', msvc: true, publish: true, ci: true,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 1, date: '2026-08-09', bundle: '2.1.218', how: 'cmbx-windows',
-                note: 'floor 6/6 GREEN (A1,B1,B4,C1,D1,G7) — driven 2026-08-09 on REAL Windows (cmbx-windows) against a quaude cross-blobulated here from the cached PE32+ engine. A1/B1/B4/C1/G7 by scripts/floor-probe.mjs over ssh under real profile isolation (USERPROFILE, not just HOME) with the sandbox-sentinel and tmpdir guards armed; D1 by an ssh -tt pty session (/quit exited code 0 in 2398ms). Supersedes earlier same-day rows that ran against the operator profile' } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // windows-arm64 (the Windows finale): native MSVC ARM64 on the windows-11-arm
   // runner (msvc-arch:arm64 → the dev-env's cl targets ARM64), exec=host build +
   // blobulate + PONG like windows-amd64. PUBLISHES clode-<ver>-windows-arm64 — the asset
@@ -353,33 +307,26 @@ const LEGS = [
   // green first try (cl.exe de-risked the build), now a HARD publisher like
   // windows-amd64. Finer signals run in ci.yml's windows-arm64-tests job.
   { leg: 'windows-arm64', os: 'windows-11-arm', msvc: true, 'msvc-arch': 'arm64',
-    publish: true, ci: true, wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run natively on the windows-11-arm runner); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+    publish: true, ci: true, wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // ---- T1.5 extra musl arches. x86 execs natively on the x64 kernel (full
   // smoke); the rest are qemu-user with version-smoke like s390x. wasm off:
   // MAP_32BIT is x86_64/aarch64-only in musl headers — and 32-bit WAMR is
   // worthless to us anyway.
   { leg: 'linux-x86-musl', os: 'ubuntu-latest', 'guest-platform': 'alpine', 'guest-arch': 'x86',
     static: true, wasm: 'off', publish: true,  // 32-bit LE
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run natively by the x86_64 runner kernel (static musl)); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'linux-armv7-musl', os: 'ubuntu-latest', 'guest-platform': 'alpine', 'guest-arch': 'armv7',
     static: true, wasm: 'off', publish: true, smoke: 'version', timeout: 300, 'soft-fail': true,  // qemu-user (Cobalt runners lack aarch32 EL0)
-    fidelity: { tier: 0,
-                note: 'zero floor coverage: this leg smokes --version only (smoke: \'version\'), so the build-pipeline PONG turn NEVER runs on armv7 — see RESULTS.md "What earns a row"' } },
+  },
   { leg: 'linux-ppc64le-musl', os: 'ubuntu-latest', 'guest-platform': 'alpine', 'guest-arch': 'ppc64le',
     static: true, wasm: 'off', publish: true, smoke: 'version', timeout: 300, 'soft-fail': true,  // qemu-user
-    fidelity: { tier: 0,
-                note: 'zero floor coverage: this leg smokes --version only (smoke: \'version\'), so the build-pipeline PONG turn NEVER runs on ppc64le — see RESULTS.md "What earns a row"' } },
+  },
   { leg: 'linux-riscv64-musl', os: 'ubuntu-latest', 'guest-platform': 'alpine', 'guest-arch': 'riscv64',
     static: true, wasm: 'off', publish: true, smoke: 'version', timeout: 300, 'soft-fail': true,  // qemu-user
-    fidelity: { tier: 0,
-                note: 'zero floor coverage: this leg smokes --version only (smoke: \'version\'), so the build-pipeline PONG turn NEVER runs on riscv64 — see RESULTS.md "What earns a row"' } },
+  },
   { leg: 'linux-loongarch64-musl', os: 'ubuntu-latest', 'guest-platform': 'alpine', 'guest-arch': 'loongarch64',
     static: true, wasm: 'off', publish: true, smoke: 'version', timeout: 300, 'soft-fail': true,  // qemu-user (alpine >= 3.21)
-    fidelity: { tier: 0,
-                note: 'zero floor coverage: this leg smokes --version only (smoke: \'version\'), so the build-pipeline PONG turn NEVER runs on loongarch64 — see RESULTS.md "What earns a row"' } },
+  },
   // ---- T2 VM legs: blobulate + smoke run INSIDE the guest (exec=guest —
   // BSD/illumos binaries have no binfmt escape on a Linux host). Config:
   // wasm off (WAMR "linux"-platform mremap wall on every non-Linux POSIX),
@@ -407,22 +354,7 @@ const LEGS = [
     // is the suspected common cause — see the package-pinning item in BACKLOG.
     timeout: guestTimeout('netbsd-amd64'),   // derived: see GUEST_JOB_MINUTES
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, ci: true,  // cpa, KVM
-    // DEMOTED to tier 0 (2026-08-04 audit): the amd64 rung was explicitly
-    // ABANDONED for local fidelity work on 2026-07-06 in favor of aarch64
-    // (spike/quickjs/results/gate3-netbsd-aarch64.md: "This target replaced
-    // the planned NetBSD/amd64 rung ... the abandoned amd64/TCG rung needed
-    // ~25 minutes just to install and never got through pkg_add"). No hand
-    // drive, no spike scorecard exists for netbsd-amd64.
-    // What it DOES have (2026-08-04, "what earns a row" ruling): G7, from the
-    // build-pipeline PONG smoke that blobulates and runs a quaude inside the NetBSD
-    // 10.1/amd64 guest on every build. That earlier "no evidence beyond
-    // ordinary green CI build+smoke" note was the inconsistency the ruling
-    // fixed — the identical smoke was being counted for darwin-x64 and
-    // discounted here. It is one row, not a tier: A1/B1/B4/C1/D1 remain undriven.
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest); '
-                      + 'A1,B1,B4,C1,D1 not driven; the hand-driven amd64 rung was abandoned '
-                      + '2026-07-06 in favor of arm64 — see RESULTS.md' } },
+  },
   { leg: 'freebsd-amd64', os: 'ubuntu-latest', 'guest-platform': 'freebsd',
     // PROVEN floor (probe run 29157832721, honest in-guest build): 14.0 is
     // the oldest whose pkg repos still exist — 12.x/13.x died with their
@@ -443,8 +375,7 @@ const LEGS = [
     // is the suspected common cause — see the package-pinning item in BACKLOG.
     timeout: guestTimeout('freebsd-amd64'),   // derived: see GUEST_JOB_MINUTES
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, ci: true,  // cpa, KVM
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   // OpenBSD is EXEMPT from publish-oldest: ld.so refuses on libc.so major
   // mismatch and majors bump nearly every release, in BOTH directions
   // (probe evidence: the 7.9-built tjs died on 7.6 with "can't load library
@@ -463,8 +394,7 @@ const LEGS = [
     // is the suspected common cause — see the package-pinning item in BACKLOG.
     timeout: guestTimeout('openbsd-amd64'),   // derived: see GUEST_JOB_MINUTES
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, ci: true,  // cpa, KVM
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'dragonflybsd-amd64', os: 'ubuntu-latest', 'guest-platform': 'dragonflybsd', 'guest-version': '6.4.2',
     'guest-packages': 'cmake gmake node git bash', floor: '6.4.2',
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, ci: true,  // cpa, KVM
@@ -478,8 +408,7 @@ const LEGS = [
     // postpones the report by 84 minutes. See BACKLOG: this leg hangs talking to the
     // Avalon package repo, and the durable fix is pinning what we install.
     timeout: guestTimeout('dragonflybsd-amd64'),   // derived: see GUEST_JOB_MINUTES
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'omnios-amd64', os: 'ubuntu-latest', 'guest-platform': 'omnios',
     'guest-version': 'r151056',        // PROVEN floor (probe run 29154489454, 2026-07-11) — oldest in cpa catalog
     // renovate: datasource=custom.cpa-omnios-x86-64 depName=omnios-x86-64-guest versioning=loose
@@ -496,8 +425,7 @@ const LEGS = [
     timeout: guestTimeout('omnios-amd64'),   // derived: see GUEST_JOB_MINUTES
     floor: 'r151056',
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, ci: true,  // cpa, KVM (illumos rung)
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'solaris-amd64', os: 'ubuntu-latest', 'guest-platform': 'solaris',
     'guest-version': '11.4-gcc',       // CBE image with gcc/g++ preinstalled
     // renovate: datasource=custom.vmactions-solaris depName=solaris-guest versioning=loose
@@ -506,8 +434,7 @@ const LEGS = [
     floor: '11.4',
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, ci: true,
     timeout: 120,                 // vmactions boot is slower than cpa
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   // ---- Sweep 2 (2026-07-10): the remaining easy adds on proven machinery.
   // BSD arm64 = cpa's other architecture (TCG on GitHub runners — no
   // /dev/kvm — hence the long timeouts); MidnightBSD + Haiku = cpa's
@@ -517,56 +444,15 @@ const LEGS = [
   { leg: 'netbsd-arm64', os: 'ubuntu-latest', 'guest-platform': 'netbsd', 'guest-arch': 'arm64',
     'guest-version': '10.1', 'guest-packages': 'cmake gmake nodejs git-base bash', floor: '10.1',
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, timeout: 300, 'soft-fail': true,  // cpa, TCG
-    // CORRECTED 2026-08-04 audit: date/bundle were wrong (2.1.218 did not exist
-    // on 2026-07-25 as originally claimed — first appears 2026-07-23, 4db0a21).
-    // Real dated evidence is the phase-3 NetBSD/evbarm-aarch64 qemu+HVF spike,
-    // 2026-07-09, bundle 2.1.204 exactly (commit b625bdb/1b6881c;
-    // spike/quickjs/results/phase3-netbsd-aarch64-scorecard.md): mock PONG -p
-    // round-trip PASS + agentic Bash tool round-trip PASS (tool_result stdout
-    // inline, is_error false, after a real portability wall — Bash tool shell
-    // discovery needs bash/zsh by name, fixed with pkgsrc bash). 'how' points at
-    // its own PLATFORMS.md rig (netbsd-aarch64-spike-vm, added 2026-08-04) rather
-    // than borrowing the persistent SSH-VM rig's id — this run predates that
-    // runbook and used a different, ephemeral qemu+HVF guest.
-    // RESOLVED 2026-08-21: 6/6, honestly this time. The 2026-08-09 confusion was
-    // an engine problem, not a platform one — rows briefly showed 6/6 against a
-    // binary whose engine predated 906af8b (no uid/gid from FSS.stat) and passed
-    // only because /tmp/claude-1000 did not exist yet; once our own runs created
-    // it, a freshly built quaude scored 0/5 at the tmpdir-ownership guard. The
-    // engine was then rebuilt ON the guest from current sources (--source-only
-    // here, --build-only there: the guest has cmake/gmake/node but no outbound
-    // DNS, so it cannot clone) and every row re-driven with the tmpdir guard
-    // armed. floorCoverage('netbsd-arm64') derives the 6/6 from
-    // test/fidelity/RESULTS.md; the superseded MAINTAINER-RULING-2026-08-04
-    // paragraph that used to sit here (and the "floor 2/6 green (B1,G7)" note
-    // below it) had been spliced together mid-sentence and contradicted both the
-    // tier-1 claim on this line and the ledger. Corrected 2026-08-24; the new
-    // note is now GATED against the ledger by test/fidelity/fidelity-notes.test.cjs.
-    // RE-DRIVEN 2026-09-22 on the live NetBSD 11.0_RC2 guest, engine rebuilt there
-    // again (the 2026-08-21 engine is now REFUSED by `clode build` — it predates the
-    // constants ABI). Same 6/6 at the PINNED bundle. The candidate bundle 2.1.278
-    // clears the five headless rows here and FAILS D1; that is a finding about
-    // upstream's new TUI, recorded in RESULTS.md, and it is why the pin has not moved.
-    // RE-DRIVEN 2026-09-27 at the new pin with the CORRECTED floor-probe (b4ff3f2): the
-    // 2026-09-22 B1/B4 were judged by a check that could not fail on missing output.
-    fidelity: { tier: 1, date: '2026-09-27', bundle: '2.1.283', how: 'netbsd-aarch64-spike-vm',
-                note: 'floor 6/6 GREEN (A1,B1,B4,C1,D1,G7) — re-driven 2026-09-27 at the pinned '
-                      + 'bundle 2.1.283 with the corrected floor-probe (b4ff3f2: every Bash and '
-                      + 'grep step judged on its tool_result), under zsh and bash, from a quaude '
-                      + 'carrying the NetBSD-spike fixes (b4ff3f2, 7a9dc77, 6e34eae), onto the engine compiled on the guest by the '
-                      + '2026-09-26 spike. F4 PASSED here on 2026-09-22 (real keystrokes over a pty '
-                      + 'advance the trust prompt), so the iTerm2-scoped F4 is not this leg '
-                      + 'tier-2 blocker; F3 is unrunnable as written — see RESULTS.md' } },
+  },
   { leg: 'freebsd-arm64', os: 'ubuntu-latest', 'guest-platform': 'freebsd', 'guest-arch': 'arm64',
     'guest-version': '14.4', 'guest-packages': 'cmake-core gmake node git bash', floor: '14.4',
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, timeout: 300, 'soft-fail': true,  // cpa, TCG
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest under TCG); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'openbsd-arm64', os: 'ubuntu-latest', 'guest-platform': 'openbsd', 'guest-arch': 'arm64',
     'guest-version': '7.9', 'guest-packages': 'cmake gmake node git bash', floor: '7.9',
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, timeout: 300, 'soft-fail': true,  // cpa, TCG
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest under TCG); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'midnightbsd-amd64', os: 'ubuntu-latest', 'guest-platform': 'midnightbsd', 'guest-version': '4.0.4',
     // no git: the 4.0.4 mport tree's git dep chain is broken (p5-Digest-HMAC
     // wants perl >= 5.40.3, image ships 5.38.5 — dispatch #14); every cmake
@@ -581,8 +467,7 @@ const LEGS = [
     // is the suspected common cause — see the package-pinning item in BACKLOG.
     timeout: guestTimeout('midnightbsd-amd64'),   // derived: see GUEST_JOB_MINUTES
     wasm: 'off', mimalloc: 'off', ffi: 'off', publish: true, 'soft-fail': true, ci: true,  // cpa, KVM (mport packages)
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   { leg: 'haiku-x64', os: 'ubuntu-latest', 'guest-platform': 'haiku', 'guest-version': 'r1beta6',
     // HaikuPorts ships exactly ONE node: nodejs20 (user-verified, 2026-07-10)
     // — named explicitly; v20 clears the build floor (lowered to 20 for
@@ -675,17 +560,7 @@ const LEGS = [
     // the maintainer ON PURPOSE: dropping `publish` removes haiku-x64 from
     // publishedRunTargets(), which requires matching edits to the golden lists
     // in test/tjs-legs.test.cjs and test/asset-name-parity.test.cjs.
-    //
-    // The fidelity row below WAS 'floor 1/6 green (G7 ... on every build)'. That
-    // sentence had been false for ~3 weeks: G7 cannot be running in-guest on a
-    // leg that dies at package install. RESULTS.md now carries the dated
-    // withdrawal row, so floorCoverage() derives 0/6 here on its own.
-    fidelity: { tier: 0, date: '2026-08-24', how: 'ci',
-                note: 'zero floor coverage: the build-pipeline PONG smoke has not run since '
-                      + '~2026-08-02 — the leg dies at guest package install (HaikuPorts r1beta5 '
-                      + 'deleted upstream), so the G7 it used to earn is WITHDRAWN rather than '
-                      + 'merely stale. The other five floor rows have never been driven on Haiku '
-                      + 'at all — see RESULTS.md' } },
+  },
   { leg: 'openindiana-amd64', os: 'ubuntu-latest', 'guest-platform': 'openindiana',
     // PROVEN floor (probe run 29154489921, 2026-07-11) — oldest vmactions
     // conf; build-essential image. Release-only leg (illumos distro twin):
@@ -705,8 +580,7 @@ const LEGS = [
     //
     // soft-fail was inert (both tiers strip it from publishers) but would have become
     // real the moment `publish` came off — the same latent softening removed from haiku.
-    fidelity: { tier: 0, date: '2026-08-02', how: 'ci',
-                note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run in-guest); A1,B1,B4,C1,D1 not driven — see RESULTS.md' } },
+  },
   // netbsd-sparc (the first truly-weird platform; cross-blobulate A+B1+C): the sparc
   // tjs ENGINE is built once via the source-hash tjs-cache (TCG bake on miss);
   // per-run cross-blobulates the bootstrap builder on the x64 runner (Layer A,
@@ -717,21 +591,7 @@ const LEGS = [
   // guest backend.
   { leg: 'netbsd-sparc', os: 'ubuntu-latest', 'guest-platform': 'qemu-netbsd-sparc', 'guest-arch': 'sparc',
     floor: '10.1', 'guest-version': '10.1', publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    // CORRECTED 2026-08-04 audit: bundle was wrong (2.1.218 did not exist on
-    // 2026-07-09 as originally claimed — first appears 2026-07-23, 4db0a21;
-    // also the original note claimed "canonical-LE bytecode proof", but
-    // canonical-LE didn't land until 2026-07-11/12, AFTER this run — this
-    // evidence predates it and used a different bytecode-checksum workaround
-    // (host-esbuild + in-guest native tjsc regen). Real dated evidence: commit
-    // 75bbf1c "S2/S4/S5 ALL GREEN" — bundle 2.1.204 exactly, mock PONG -p
-    // round-trip (real POST /v1/messages + literal PONG on the sun4m guest
-    // console, 66s e2e under TCG). See test/fidelity/RESULTS.md row G7.
-    // MAINTAINER RULING 2026-08-04: tier 1 requires all six FLOOR_ROWS green
-    // (no partial credit); A1/B1/B4/C1/D1 have no rows here, so tier 0 is
-    // correct. floorCoverage('netbsd-sparc') derives this from RESULTS.md.
-    fidelity: { tier: 0, date: '2026-07-09', bundle: '2.1.204', how: 'sparc-vm',
-                note: 'floor 1/6 green (G7); A1,B1,B4,C1,D1 not driven; predates canonical-LE — see RESULTS.md' } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // ---- cross-toolchain tier-2 (2026-07-14): cross-compiled on the x64 runner
   // inside a stock Debian image (cross-apt names the gcc-<triple>), then the
   // shared cross-blobulate (tier2:true) emits a clode BUILDER against the foreign
@@ -787,8 +647,7 @@ const LEGS = [
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // ---- NetBSD arch fleet (v0.1.4). The build.sh cross path proven generic:
   // scripts/netbsd.toolchain.cmake DISCOVERS the cross triple from the build.sh
   // tooldir, so a fleet arch is just {netbsd-machine (a port), guest-arch,
@@ -808,8 +667,7 @@ const LEGS = [
     // arch-gated in CI, non-blocking) and flip to publish:true only once CI-green
     // — a new build.sh arch must not gate a release before it is proven.
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // ---- Fleet batch 2 (2026-07-15): the next 5 build.sh cross arches, all
   // ONBOARDING (publish:false + soft-fail — built + arch-gated in CI, non-blocking,
   // no-exec since NetBSD has no qemu-user). Each is just {netbsd-machine (a port),
@@ -823,8 +681,7 @@ const LEGS = [
     'atomic-shim': false, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // netbsd-hppa (32-bit BE PA-RISC): weak atomics (ldcw only) — shim on.
   { leg: 'netbsd-hppa', os: 'ubuntu-latest', 'guest-arch': 'hppa',
     'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'hppa',
@@ -832,8 +689,7 @@ const LEGS = [
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // netbsd-macppc (32-bit BE PowerPC): 32-bit lwarx/stwcx — 8-byte needs shim.
   { leg: 'netbsd-macppc', os: 'ubuntu-latest', 'guest-arch': 'powerpc',
     'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'macppc',
@@ -841,8 +697,7 @@ const LEGS = [
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // netbsd-pmax (32-bit LE MIPS, DECstation): MIPS32 ll/sc is 32-bit — shim on.
   { leg: 'netbsd-pmax', os: 'ubuntu-latest', 'guest-arch': 'mipsel',
     'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'pmax',
@@ -850,8 +705,7 @@ const LEGS = [
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // netbsd-sgimips (32-bit BE MIPS, SGI): the mipseb twin of pmax — shim on.
   { leg: 'netbsd-sgimips', os: 'ubuntu-latest', 'guest-arch': 'mipseb',
     'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'sgimips',
@@ -859,8 +713,7 @@ const LEGS = [
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // ---- Fleet batch 3 (v0.1.4): 5 more build.sh cross arches, extending the fleet
   // toward the ~20-24 buildable of NetBSD's 43 MACHINE_ARCH. Pattern:
   // {netbsd-machine (a PORT), guest-arch (drives the file(1) gate), atomic-shim}.
@@ -901,8 +754,7 @@ const LEGS = [
     // clode-<ver>-netbsd10.1-i386. soft-fail stripped from publishers on the
     // release tier; stays soft on the CI on-ramp. no-exec: green = it built.
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // netbsd-earmv7hf (ARM32 LE hardfloat): evbarm's default arch; ARMv7 ldrexd
   // inlines 8-byte atomics → no shim.
   { leg: 'netbsd-earmv7hf', os: 'ubuntu-latest', 'guest-arch': 'earmv7hf',
@@ -911,8 +763,7 @@ const LEGS = [
     'atomic-shim': false, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // netbsd-riscv64 (RV64 LE): the riscv port's 64-bit default; 64-bit inlines atomics.
   { leg: 'netbsd-riscv64', os: 'ubuntu-latest', 'guest-arch': 'riscv64',
     'netbsd-src': NETBSD_SRC, 'netbsd-machine': 'riscv',
@@ -928,8 +779,7 @@ const LEGS = [
     // release tier (so the release requires it green); it stays soft on the CI
     // on-ramp. no-exec: a green cross leg means it compiled + linked.
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // netbsd-mips64eb (MIPS64 BIG-endian): the sbmips port; 64-bit inlines atomics,
   // no shim. canonical-LE bytecode proof on a 3rd 64-bit-BE target.
   { leg: 'netbsd-mips64eb', os: 'ubuntu-latest', 'guest-arch': 'mips64eb',
@@ -952,8 +802,7 @@ const LEGS = [
     // clode-<ver>-netbsd10.1-mips64eb; soft-fail is stripped from publishers on the
     // release tier (release requires it green), stays soft on the CI on-ramp.
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // NOTE: netbsd-vax was dropped 2026-07-18 — a confirmed ENGINE wall, not just a
   // toolchain risk: build.sh produces a working vax toolchain but quickjs fails to
   // compile (deps/quickjs/dtoa.c, VAX's non-IEEE-754 float format). Not worth a
@@ -965,8 +814,7 @@ const LEGS = [
     'atomic-shim': true, tier2: true, verify: 'none', 'no-exec': true,
     floor: '10.1', 'guest-version': '10.1',
     publish: true, ci: true, 'soft-fail': true, timeout: 3600,
-    wasm: 'off', mimalloc: 'off', ffi: 'off',
-    fidelity: { tier: 0 } },
+    wasm: 'off', mimalloc: 'off', ffi: 'off' },
   // ---- Cosmopolitan APE leg (Task 4b, spike/quickjs/results/cosmo-fidelity-run.md):
   // ONE fat (x86-64 + aarch64) Actually Portable Executable that runs native on
   // Linux/macOS/Windows/BSD — ADDED beside the tjs legs, never a replacement.
@@ -1011,41 +859,7 @@ const LEGS = [
       'cosmo-macos-x86-64', 'cosmo-macos-aarch64',
       'cosmo-windows-x86-64',
       'cosmo-freebsd-x86-64', 'cosmo-openbsd-x86-64', 'cosmo-netbsd-x86-64',
-    ],
-    // Per-run-target map (fidelityFor reads l.fidelity[runTarget]): the leg
-    // BUILDS on ubuntu-latest, but the only place the .com has actually been
-    // DRIVEN is darwin-arm64 -- tier 0 everywhere else, including
-    // cosmo-linux-x86-64, the build host itself. "Likely works off-mac" is not
-    // evidence.
-    fidelity: {
-      // MAINTAINER RULING 2026-08-04: tier 1 requires all six FLOOR_ROWS
-      // green (no partial credit), so tier 0 is correct at 4/6.
-      // CORRECTED 2026-08-04 (understated): the cited source
-      // (spike/quickjs/results/cosmo-fidelity-run.md sec.3) has TWO arms, and
-      // only the native CONTROL arm had been mined — for darwin-arm64's rows.
-      // The cosmo SUBJECT arm passed the SAME 7/7 scenarios (Write, Grep,
-      // Bash-inline, 2-tool loop, PreToolUse hook, --continue, Workflow), plus
-      // a Bash round-trip against the actual blobulated quaude.com. Reading a
-      // document's control arm and ignoring its subject arm understated the
-      // very platform the run was ABOUT. B1/C1/G7 backfilled from it (B4 was
-      // already recorded), so the floor now reads 4/6 — identical to
-      // darwin-arm64, from the same run, as it should be.
-      // floorCoverage('cosmo-macos-aarch64') derives this from RESULTS.md.
-      'cosmo-macos-aarch64': { tier: 0, date: '2026-07-30', bundle: '2.1.218', how: 'primary-darwin',
-                               note: 'floor 4/6 green (B1,B4,C1,G7); A1,D1 not driven; H1/H3/H4/H7 + F6/D6/G2 also pass (not floor rows) — see RESULTS.md' },
-      // Was: "BUILD host. Never driven." — false under the 2026-08-04 ruling.
-      // The build host is the ONE place the .com is actually executed: the leg
-      // blobulates it and runs the PONG smoke there. That earns G7 here and nowhere
-      // else in this map — the other seven hosts inherit nothing.
-      'cosmo-linux-x86-64':  { tier: 0, date: '2026-08-02', how: 'ci',
-                               note: 'floor 1/6 green (G7 — the build-pipeline PONG smoke, run on the ubuntu build host); A1,B1,B4,C1,D1 not driven — see RESULTS.md' },
-      'cosmo-linux-aarch64':  { tier: 0 },
-      'cosmo-macos-x86-64':   { tier: 0 },
-      'cosmo-windows-x86-64': { tier: 0 },
-      'cosmo-freebsd-x86-64': { tier: 0 },
-      'cosmo-openbsd-x86-64': { tier: 0 },
-      'cosmo-netbsd-x86-64':  { tier: 0 },
-    } },
+    ] },
 ];
 
 export function legsFor(tier) {
@@ -1147,179 +961,6 @@ export function publishedRunTargets() {
   return [...out].sort();
 }
 
-// A run-target's fidelity lives on the leg that PRODUCES it. Darwin slices are
-// publish:false legs whose run-targets ship inside darwin-universal, so they
-// declare here like any other. This is a RECORDING of what has actually been
-// driven (test/fidelity/RESULTS.md is the evidence) -- tier 0 is the honest
-// default and a legitimate answer; a leg with no `fidelity` at all is silence,
-// not a claim, and returns null (the tests below treat that as a defect).
-export function fidelityFor(runTarget) {
-  for (const l of legsFor('release')) {
-    if (!l.fidelity) continue;
-    if (runTargetsFor(l).includes(runTarget)) {
-      return l.fidelity[runTarget] || (l.fidelity.tier !== undefined ? l.fidelity : null);
-    }
-  }
-  return null;
-}
-
-// The floor: the six RECIPE rows a run-target must clear GREEN, ALL SIX, to
-// earn fidelity tier 1 (maintainer ruling 2026-08-04: tier 1 keeps its strict
-// meaning, no partial credit). Defined in exactly one place; floorCoverage
-// below and the fidelity notes both read from here, not a second declared list.
-export const FLOOR_ROWS = ['A1', 'B1', 'B4', 'C1', 'D1', 'G7'];
-
-// SECTION-AWARE parse of test/fidelity/RESULTS.md. Rows are read ONLY from the
-// results table: collection starts at that table's `| --- |` separator and
-// STOPS at the next `##` heading. RESULTS.md has an `## Attempted, not
-// evidence` section (a quarantined, contaminated run), and a "starts with | 2"
-// test would have silently counted any table row parked there — the ledger
-// would grade itself on evidence it had already disqualified. Exported so a
-// test can feed it synthetic text; floorCoverage() below is its only caller in
-// this file.
-export function parseResultsRows(text) {
-  const rows = [];
-  let started = false;
-  for (const line of text.split('\n')) {
-    if (/^\s*##/.test(line)) {
-      if (started) break;    // the results table ended at this heading
-      continue;
-    }
-    const t = line.trim();
-    if (!t.startsWith('|')) continue;
-    const cells = t.split('|').slice(1, -1).map((c) => c.trim());
-    if (cells.length !== 7) continue;
-    if (cells.every((c) => /^-+$/.test(c))) { started = true; continue; } // the separator opens the table
-    if (!started) continue;                                               // header (or stray prose pipe)
-    const [date, rt, row, engine, bundle, verdict, note] = cells;
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-    rows.push({ date, rt, row, engine, bundle, verdict, note, idx: rows.length });
-  }
-  return rows;
-}
-
-// Derived, not declared (repo doctrine — memory: "dep closure: derived, not
-// declared"): floor coverage for a run-target is computed by reading
-// test/fidelity/RESULTS.md directly, not by a second hand-maintained list in
-// this file that could drift from the evidence.
-//
-// LATEST WINS. For a given (run-target, floor row) the row with the newest
-// DATE decides (file order breaks a tie), and it counts as green only on an
-// exact `pass`. The old "any pass anywhere wins" rule made a recorded
-// REGRESSION inert: append a `fail` for a row that once passed and coverage
-// would not budge, so the ledger could only ever look better than reality. A
-// later fail now takes the coverage away, which is the whole point of writing
-// failures down.
-export function floorCoverage(runTarget) {
-  const resultsPath = fileURLToPath(new URL('../test/fidelity/RESULTS.md', import.meta.url));
-  const latest = new Map();
-  for (const r of parseResultsRows(readFileSync(resultsPath, 'utf8'))) {
-    if (r.rt !== runTarget || !FLOOR_ROWS.includes(r.row)) continue;
-    const prev = latest.get(r.row);
-    if (!prev || r.date > prev.date || (r.date === prev.date && r.idx > prev.idx)) latest.set(r.row, r);
-  }
-  const green = new Set([...latest.values()].filter((r) => r.verdict === 'pass').map((r) => r.row));
-  return {
-    green: FLOOR_ROWS.filter((r) => green.has(r)),
-    missing: FLOOR_ROWS.filter((r) => !green.has(r)),
-  };
-}
-
-// ---------------------------------------------------------------------------
-// KEEPING THE HAND-WRITTEN NOTES HONEST
-//
-// floorCoverage() above is derived. The `note` strings in the LEGS entries are
-// not — they are prose a human types, summarizing the very thing the derivation
-// already knows. That is a standing invitation to drift, and it has drifted
-// twice that we know of: netbsd-arm64 still said "floor 2/6 green (B1,G7)"
-// after it had been re-driven to a clean 6/6, and haiku-x64 asserted a G7 the
-// leg had stopped delivering three weeks earlier.
-//
-// The fix is not "write better notes", it is to make a drifted note FAIL A
-// TEST. Every note must state exactly the coverage floorCoverage() derives;
-// test/fidelity/fidelity-notes.test.cjs enforces it, and coverageSentence()
-// below emits the canonical prefix so a maintainer can paste the right answer
-// instead of guessing at it. The prose after the coverage prefix stays free —
-// that is where the evidence actually gets described — but the CLAIM part is
-// now checked against the ledger on every `npm test`.
-export function coverageSentence(runTarget) {
-  const { green } = floorCoverage(runTarget);
-  if (!green.length) return 'zero floor coverage';
-  const all = green.length === FLOOR_ROWS.length;
-  return `floor ${green.length}/${FLOOR_ROWS.length} ${all ? 'GREEN' : 'green'} (${green.join(',')})`;
-}
-
-// The inverse: pull the machine-checkable assertions back out of a note.
-// Returns null for a note that makes no coverage claim at all (silence is
-// allowed — a bare `{ tier: 0 }` says nothing and is not a lie).
-//   { rows }    — the rows the note claims are green ([] for "zero floor coverage")
-//   { count }   — the N in "N/6", so a miscounted note is caught too
-//   { missing } — the "A1,B1 not driven" list, when the note bothers to give one
-export function coverageClaim(note) {
-  if (typeof note !== 'string' || !note) return null;
-  const ROWS = '[A-Z][0-9]';
-  if (/zero floor coverage/i.test(note)) {
-    return { rows: [], count: 0, missing: parseRowList(note, /\b((?:[A-Z][0-9])(?:\s*,\s*[A-Z][0-9])*)\s+(?:never|not)\s+driven/) };
-  }
-  const m = note.match(new RegExp(`floor\\s+(\\d+)\\/(\\d+)\\s+(?:green|GREEN)\\s*\\((${ROWS}(?:\\s*,\\s*${ROWS})*)`));
-  if (!m) return null;
-  return {
-    count: Number(m[1]),
-    rows: m[3].split(',').map((s) => s.trim()),
-    missing: parseRowList(note, /\b((?:[A-Z][0-9])(?:\s*,\s*[A-Z][0-9])*)\s+(?:never|not)\s+driven/),
-  };
-}
-
-function parseRowList(note, re) {
-  const m = note.match(re);
-  return m ? m[1].split(',').map((s) => s.trim()) : null;
-}
-
-// ---------------------------------------------------------------------------
-// CI-RECURRENCE CLAIMS
-//
-// A `how: 'ci'` fidelity block is the only kind whose truth can change with no
-// commit: it asserts a RECURRING process ("the smoke runs on every build"), not
-// a dated historical fact. See test/fidelity/RESULTS.md, "A `how: ci` row is a
-// claim about the PRESENT, and decays". Such a row must cite the workflow run
-// that produced it, so the claim can be re-checked against the leg's real
-// current state instead of being taken on trust.
-export const CI_RUN_CITATION = /\brun\s+(\d{6,})\b/;
-
-export function ciClaimingRunTargets() {
-  return publishedRunTargets().filter((rt) => (fidelityFor(rt) || {}).how === 'ci');
-}
-
-// run-target -> the build leg whose CI job would produce it. Only differs from
-// the identity for the multi-run-target artifacts (cosmo, the darwin slices).
-export function legNameForRunTarget(runTarget) {
-  for (const l of legsFor('release')) {
-    if (runTargetsFor(l).includes(runTarget)) return l.leg;
-  }
-  return null;
-}
-
-// The CI-run ids this run-target's floor coverage actually rests on, newest
-// first — i.e. the runs a checker should look up to see whether the recurring
-// claim still holds. Only rows that are BOTH currently-green-and-decisive
-// (latest wins, per floorCoverage) and CI-cited are returned.
-export function ciEvidenceRuns(runTarget) {
-  const resultsPath = fileURLToPath(new URL('../test/fidelity/RESULTS.md', import.meta.url));
-  const latest = new Map();
-  for (const r of parseResultsRows(readFileSync(resultsPath, 'utf8'))) {
-    if (r.rt !== runTarget || !FLOOR_ROWS.includes(r.row)) continue;
-    const prev = latest.get(r.row);
-    if (!prev || r.date > prev.date || (r.date === prev.date && r.idx > prev.idx)) latest.set(r.row, r);
-  }
-  const out = [];
-  for (const r of latest.values()) {
-    if (r.verdict !== 'pass') continue;
-    const m = r.note.match(CI_RUN_CITATION);
-    if (m) out.push({ row: r.row, date: r.date, runId: m[1] });
-  }
-  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
-}
-
 export function cli(tier, only, versionOverride, macosMinOverride) {
   let legs = legsFor(tier);
   if (only === 'darwin') {
@@ -1347,16 +988,12 @@ export function cli(tier, only, versionOverride, macosMinOverride) {
   if (versionOverride) legs = legs.map((l) => ({ ...l, 'guest-version': versionOverride }));
   if (macosMinOverride) legs = legs.map((l) => ({ ...l, 'macos-min': macosMinOverride }));
   // The emitted JSON goes straight to strategy.matrix.include, and every field
-  // name IS a matrix key. `fidelity` (an object) and `runTargets` (an array)
-  // are the first NON-SCALAR values in the manifest, and tjs-legs.yml's `leg`
-  // job has no `name:` — so GHA composes each job's display name from the
-  // matrix values, and those display names are exactly what branch-protection
-  // rules match. A serialized object landing in a required check's name would
-  // rename the check (and break the protection rule) on every ledger edit.
-  // Both fields are LEDGER metadata, not build inputs: strip them here, the
-  // same way legsFor() strips ci-os / ci-guest-version. fidelityFor() and the
-  // tests read them via a direct import, never from this JSON.
-  return legs.map(({ fidelity, runTargets, smokeOn, ...leg }) => leg);
+  // name IS a matrix key. `runTargets` (an array) and `smokeOn` are not scalars,
+  // and tjs-legs.yml's `leg` job has no `name:`, so GHA composes each job's display
+  // name from the matrix values, and those names are exactly what branch-protection
+  // rules match: a serialized object there would rename a required check. Neither is
+  // a build input; the tests and the fidelity matrix read them by a direct import.
+  return legs.map(({ runTargets, smokeOn, ...leg }) => leg);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
