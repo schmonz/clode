@@ -187,16 +187,17 @@ export function parseOpenbsdIndex(text) {
 // IPS catalog.base.C: { _FEATURE, <publisher>: { <name>: [{ version }] }, _SIGNATURE }. A version is
 // `1.51.0,5.11-151058.0:20260411T104443Z`: the release, the OS it was built for, the branch, the time.
 export function parseIpsCatalog(text) {
-  const names = new Set(), versions = new Map();
+  const names = new Set(), versions = new Map(), builds = new Map();
   const j = JSON.parse(text);
   for (const [pub, pk] of Object.entries(j)) {
     if (pub.startsWith('_') || !pk || typeof pk !== 'object' || Array.isArray(pk)) continue;
     for (const [n, all] of Object.entries(pk)) {
       names.add(n);
-      versions.set(n, all.map((v) => String(v.version ?? '').split(',')[0]));
+      builds.set(n, all.map((v) => String(v.version ?? '')));
+      versions.set(n, builds.get(n).map((v) => v.split(',')[0]));
     }
   }
-  return { names, versions };
+  return { names, versions, builds };
 }
 
 export const PARSERS = {
@@ -209,13 +210,14 @@ export const PARSERS = {
 // ---------------------------------------------------------------- resolving (pure)
 
 export function merge(catalogs) {
-  const names = new Set(), origins = new Set(), versions = new Map();
+  const names = new Set(), origins = new Set(), versions = new Map(), builds = new Map();
   for (const c of catalogs) {
     for (const n of c.names) names.add(n);
     for (const o of c.origins ?? []) origins.add(o);
     for (const [n, v] of c.versions ?? []) versions.set(n, [...versions.get(n) ?? [], ...v]);
+    for (const [n, v] of c.builds ?? []) builds.set(n, [...builds.get(n) ?? [], ...v]);
   }
-  return { names, origins, versions };
+  return { names, origins, versions, builds };
 }
 
 // How `name` resolves under `style`; returns the matching catalog name, or null.
@@ -255,8 +257,10 @@ export function checkPackages({ leg, tiers, style, label, catalog, packages, hol
     const via = resolve(style, catalog, name);
     const hold = via && holds[name];
     if (hold) {
-      const newer = [...new Set(catalog.versions.get(via.split('@')[0]))]
-        .filter((v) => [name.split('@')[1], ...hold.bad].every((known) => compareVersions(v, known) > 0));
+      // newer than the held version and than every bad one, or a bad version in a build nobody has judged (a repaired one)
+      const release = (v) => v.split(',')[0], bad = hold.bad.map(release);
+      const newer = [...new Set(catalog.builds.get(via.split('@')[0]))].filter((v) => !hold.bad.includes(v)
+        && (bad.includes(release(v)) || [name.split('@')[1], ...bad].every((known) => compareVersions(release(v), known) > 0)));
       if (newer.length) return { status: 'hold-due', leg, tiers, label, name, via, newer, lift: hold.lift };
     }
     return via
@@ -325,7 +329,8 @@ export function report({ findings, unchecked, none, failed }, log = console.log)
   }
   for (const [k, fs] of by) {
     const bad = fs.filter((f) => f.status === 'missing');
-    log(`${bad.length ? 'MISSING' : 'ok     '} ${k}: ${fs.map((f) => f.name).join(' ')}`);
+    const word = bad.length ? 'MISSING' : fs.some((f) => f.status === 'hold-due') ? 'HELD   ' : 'ok     ';
+    log(`${word} ${k}: ${fs.map((f) => f.name).join(' ')}`);
     for (const f of bad) {
       log(`    '${f.name}' is not installable here`
         + (f.suggestions.length ? `; the catalog has: ${f.suggestions.join(', ')}` : ' (and nothing similar)'));
@@ -340,7 +345,7 @@ export function report({ findings, unchecked, none, failed }, log = console.log)
   for (const u of unchecked) log(`UNCHECKED ${u.leg} [${u.tiers.join('+')}]: ${u.reason}`);
   for (const n of none) log(`(no packages) ${n.leg} [${n.tiers.join('+')}]: ${n.reason}`);
   const miss = findings.filter((f) => f.status === 'missing').length;
-  log(`guest-packages: ${findings.length - miss} resolved, ${miss} missing, ${due.length} holds due, ${failed.length} fetch-failed, ${unchecked.length} UNCHECKED`);
+  log(`guest-packages: ${findings.length - miss - due.length} resolved, ${miss} missing, ${due.length} holds due, ${failed.length} fetch-failed, ${unchecked.length} UNCHECKED`);
   return failed.length ? 2 : miss || due.length ? 1 : 0;
 }
 

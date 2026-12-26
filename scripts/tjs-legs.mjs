@@ -107,9 +107,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 // netbsd-10 commit before that pull-up (ticket #1437, 2026-12-08T19:57:50Z). Bump it on purpose, as a pin.
 export const NETBSD_SRC = '69ab42292f4815d2b8cbb3e43501eba81b7e0c09';
 
-// GUEST PACKAGES HELD AT ONE VERSION, `name@version` in a leg's guest-packages. `bad` is every newer version known not to
-// work; `lift` is what ends the hold. scripts/guest-packages-check.mjs (weekly, upstream-drift.yml) goes red when the
-// catalog offers a version newer than all of `bad`, and when it no longer offers the held one.
+// GUEST PACKAGES HELD AT ONE VERSION, `name@version` in a leg's guest-packages. `bad` is every newer build known not to
+// work, spelled whole as the catalog does (release, OS, branch, time); `lift` is what ends the hold.
+// scripts/guest-packages-check.mjs (daily, upstream-drift.yml) goes red when the catalog offers a version newer than all of
+// `bad`, or another build of a bad one (a repair under the same number), and when it no longer offers the held one.
 //
 // ooce/library/libuv 1.51.0 (2026-12-26): OmniOS published 1.53.0 on 2026-12-19, the first libuv to use posix_spawn off
 // Apple. From then on a link step of cmake's never returned: `cmake -E cmake_link_script`, over 15 minutes on a whole CPU
@@ -117,8 +118,8 @@ export const NETBSD_SRC = '69ab42292f4815d2b8cbb3e43501eba81b7e0c09';
 // it picked for the child's fds and changes the parent's fds of those numbers; libuv ae3860b7 stops that. Why the fcntl never ends is not known, so a new version has to be SEEN to compile here. cmake 4.5.1 asks for
 // libuv 1.51.0 or newer and node-22 for none (pkg.omnios.org manifests), so neither is held.
 export const GUEST_HOLDS = {
-  'ooce/library/libuv@1.51.0': { bad: ['1.53.0'],
-    lift: 'OmniOS packages a libuv release that contains libuv ae3860b7 (after 1.53.0), and omnios-amd64 compiles with it; if the new release lacks it, add it to `bad`' },
+  'ooce/library/libuv@1.51.0': { bad: ['1.53.0,5.11-151058.0:20261219T104109Z'],
+    lift: 'OmniOS packages a libuv that contains libuv ae3860b7 (a release after 1.53.0, or 1.53.0 rebuilt with it), and omnios-amd64 compiles with it; if the new build lacks it, add it to `bad`' },
 };
 
 const LEGS = [
