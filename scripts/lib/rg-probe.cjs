@@ -811,14 +811,17 @@ function runNativeRg(bin, argv, cwd, { env, input } = {}) {
   return { argv, status: r.status, signal: r.signal || null, stdout: r.stdout, stderr: r.stderr };
 }
 
-// The embedded rg's own --version, or null when this binary does not answer as rg here (a carve
-// for another platform, or not a Claude Code binary at all). Refusing on that is the point: a
-// native that did not run as rg looks exactly like "native found nothing".
-function nativeRgVersion(bin) {
-  const r = spawnSync(bin, ['--version'], { argv0: 'rg', encoding: 'utf8', timeout: 60000,
-    env: { HOME: require('node:os').tmpdir() } });   // --version needs nothing from PATH
-  const out = (r.stdout || '').trim();
-  return !r.error && r.status === 0 && out.startsWith('ripgrep ') ? out : null;
+// The embedded rg's own --version, or null when this host cannot run the binary (a carve, or another platform's). A binary
+// that ran and did not answer as rg THROWS, saying how (native-oracle.cjs askVersion): a native that did not run as rg
+// looks exactly like "native found nothing", and one that ran into the limit exactly like "no native here".
+function nativeRgVersion(bin, { timeoutMs } = {}) {
+  try {
+    return require('./native-oracle.cjs').askVersion(bin, { argv0: 'rg', timeoutMs, reads: /^ripgrep /, a: 'rg\'s',
+      withEnv: (ask) => ask({ HOME: require('node:os').tmpdir() }) });   // --version needs nothing from PATH
+  } catch (e) {
+    if (e.cannotRun) return null;
+    throw e;
+  }
 }
 
 // OURS: under tjs with bun-shim loaded, through the SAME interception the bundle hits — the

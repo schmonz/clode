@@ -483,8 +483,10 @@ function nativeForPicker() {
   const onPath = require('../libexec/path-lookup.cjs').lookPath('claude', { env: process.env });
   const tried = [];
   for (const c of [providerBin(), onPath].filter(Boolean)) {
-    const v = versionOf(c);
-    tried.push(`${c}: ${v || 'did not run'}`);
+    // "did not run" is a file this host cannot run; a claude that started and failed says how, and is no skip below
+    let v = null, why = 'did not run';
+    try { v = require('../scripts/lib/native-oracle.cjs').nativeVersion(c); } catch (e) { if (!e.cannotRun) why = e.message; }
+    tried.push(`${c}: ${v || why}`);
     if (v && v === want) return (NATIVE_FOR_PICKER = c);
   }
   // The Windows runner's provider is a stub that does not run (ci b17dada1: "provider-min: did not run") and no claude

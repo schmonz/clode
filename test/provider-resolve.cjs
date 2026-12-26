@@ -238,7 +238,9 @@ const { compareVersions: cmpVersion } = require('../libexec/version-compare.cjs'
 // THE rg ORACLE: providerBin's provider when it RUNS as rg (native's embedded rg answers `--version` under argv0
 // rg), else null. CI's suite hands the tests a MINIMISED carve (scripts/stage-provider.mjs: only clode reads it,
 // it cannot run), and a provider for another platform cannot run here either: a test judging against native rg
-// skips on null, naming rgOracleSkip, where it used to spawn the carve and fail (EACCES). Asked once per path.
+// skips on null, naming rgOracleSkip, where it used to spawn the carve and fail (EACCES). A native that can run here and
+// failed THROWS instead, and is asked again the next time; only an answer is kept (scripts/lib/native-oracle.cjs
+// askVersion). Both answers used to be kept here: one start over the 60 s limit skipped the rest of the file (Task 8g).
 //
 // THE INSTALLED NATIVE: a CI job that stages a minimised carve installed the full pinned native first (`npm i -g`), and
 // scripts/record-provider.mjs recorded its path as CLODE_PROVIDER_RECORDED_PATH. Every native-runs row skipped in the
@@ -247,13 +249,17 @@ const { compareVersions: cmpVersion } = require('../libexec/version-compare.cjs'
 function nativeCandidates(env = process.env) {
   return [...new Set([providerBin(env), env.CLODE_PROVIDER_RECORDED_PATH].filter((b) => b && fs.existsSync(b)))];
 }
-const rgOracleMemo = new Map();
-function rgOracle(env = process.env) {
+function rgNativeOf(env, opts) {
+  const { nativeRgVersion } = require('../scripts/lib/rg-probe.cjs');
   for (const bin of nativeCandidates(env)) {
-    if (!rgOracleMemo.has(bin)) rgOracleMemo.set(bin, require('../scripts/lib/rg-probe.cjs').nativeRgVersion(bin) || null);
-    if (rgOracleMemo.get(bin)) return bin;
+    const version = nativeRgVersion(bin, opts);
+    if (version) return { bin, version };
   }
   return null;
+}
+function rgOracle(env = process.env, opts) {
+  const n = rgNativeOf(env, opts);
+  return n && n.bin;
 }
 function rgOracleSkip(env = process.env) {
   const c = nativeCandidates(env);
@@ -265,27 +271,17 @@ function rgOracleSkip(env = process.env) {
 // recorded native sat installed; the darwin oracle gated on rgOracle and then ran providerBin's minimised carve, EACCES).
 // test/rg-native-resolution.test.cjs holds every rg test to it.
 function rgNative(env = process.env) {
-  const bin = rgOracle(env);
-  return bin ? { bin, version: rgOracleMemo.get(bin) } : { skip: rgOracleSkip(env) };
+  return rgNativeOf(env) || { skip: rgOracleSkip(env) };
 }
 // The skip reasons that say "no runnable native here". test/cell-reporter.mjs stamps such a skip with the native this
 // job DID have (runnableNative), and gates-ran-in-ci reports one that had it: the test resolved a native its own way
 // and missed the installed one (2026-12-07: four tests did, in every suite row). Keep the reasons in this shape.
 const NATIVE_ABSENT_SKIP = /does not run (as rg here|here as native)|^no native `claude` on PATH|^no provider binary resolved/;
-// The first candidate that RUNS as native here (`--version` answers), else null.
-const runnableMemo = new Map();
-function runnableNative(env = process.env) {
-  for (const bin of nativeCandidates(env)) {
-    if (!runnableMemo.has(bin)) {
-      const r = require('node:child_process').spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 60000,
-        env: { ...process.env, DISABLE_AUTOUPDATER: '1' } });
-      runnableMemo.set(bin, r.status === 0 && /\d+\.\d+\.\d+/.test(String(r.stdout)));
-    }
-    if (runnableMemo.get(bin)) return bin;
-  }
-  return null;
+// The first candidate that RUNS as native here (`--version` answers), else null; one that can run and failed throws.
+function runnableNative(env = process.env, opts) {
+  const { runsHere } = require('../scripts/lib/native-oracle.cjs');
+  return nativeCandidates(env).find((bin) => runsHere(bin, opts)) || null;
 }
-
 // Why runnableNative found none, in NATIVE_ABSENT_SKIP's shape (so gates-ran-in-ci reports a job that HAD one).
 function runnableNativeSkip(env = process.env) {
   const c = nativeCandidates(env);

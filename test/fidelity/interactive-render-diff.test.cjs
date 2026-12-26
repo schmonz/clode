@@ -51,8 +51,8 @@ before(async () => {
   if (!tjsPath()) { SKIP = 'no tjs binary'; return; }
   const native = nativeClaude();
   if (!native) { SKIP = 'no pinned native claude (set CLODE_PROVIDER_BIN to the pinned provider, or CLODE_NATIVE_CLAUDE)'; return; }
-  const nver = version([native], cleanEnv({ DISABLE_AUTOUPDATER: '1' }));
-  if (!nver) { SKIP = 'native claude did not run here'; return; }
+  // it runs here, so one that gives no version now is a failure, thrown, and no skip of the whole file
+  const nver = require('../../scripts/lib/native-oracle.cjs').nativeVersion(native);
   NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });

@@ -58,8 +58,8 @@ before(async () => {
   if (!tjsPath()) { SKIP = 'no tjs binary (CLODE_TJS or build/tjs/tjs)'; return; }
   const native = nativeClaude();
   if (!native) { SKIP = require('./provider-resolve.cjs').runnableNativeSkip(); return; }
-  const nver = version([native], cleanEnv({ ...freshHome('doctor-parity-ver-'), DISABLE_AUTOUPDATER: '1' }));
-  if (!nver) { SKIP = 'native claude did not run here'; return; }
+  // it runs here, so one that gives no version now is a failure, thrown, and no skip of the whole file
+  const nver = require('../scripts/lib/native-oracle.cjs').nativeVersion(native);
   SBX = sandbox();
   // Past-onboarding + trusted profile keyed by the capture cwd (REPO), so the
   // capture reaches the interactive prompt where /doctor works.

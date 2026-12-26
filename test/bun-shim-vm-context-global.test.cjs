@@ -35,12 +35,13 @@ test('under quaude\'s engine, bun-shim answers isVmContextGlobal as native does'
 });
 
 test('native still answers as recorded (live, when the provider is a native binary for this host)', (t) => {
-  // the handed provider when it runs, else the full native the job installed (test/provider-resolve.cjs)
+  // the provider handed over (CLODE_PROVIDER_BIN) when it runs, else the full native the job installed (test/provider-resolve.cjs)
   const pr = require('./provider-resolve.cjs');
-  const bin = pr.runnableNative() || pr.nativeCandidates()[0];
-  if (!bin) { t.skip('no CLODE_PROVIDER_BIN'); return; }
+  const bin = pr.runnableNative();
+  if (!bin) { t.skip(`the provider does not run here as native: ${pr.runnableNativeSkip()}`); return; }
   const r = spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 60000,
     env: { ...process.env, BUN_OPTIONS: preloadOption(PROBE), DISABLE_AUTOUPDATER: '1' } });
-  if (r.error || !/CTXGLOBAL /.test(String(r.stdout))) { t.skip(`the provider does not run here as native: ${r.error ? r.error.message : 'no probe output'}`); return; }
+  // it answered --version just now, so a probe that says nothing is a failure
+  assert.ok(!r.error && /CTXGLOBAL /.test(String(r.stdout)), `${bin} ran no probe: ${r.error ? r.error.message : `exit ${r.status}, signal ${r.signal}: ${r.stdout}${r.stderr}`}`);
   assert.deepStrictEqual(parse(r.stdout), NATIVE_2_1_330);
 });
