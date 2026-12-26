@@ -17,6 +17,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { compareVersions } = require('../../libexec/version-compare.cjs');
+const { isExecutableFile } = require('../../libexec/path-lookup.cjs');
 
 const LC_VERSION_MIN_MACOSX = 0x24;
 const LC_BUILD_VERSION = 0x32;
@@ -219,13 +220,13 @@ function thisHost() {
 }
 // The same of a file on this host, its execute permission first: a minimised carve has none (Windows has none to read).
 function runsOnFile(file, host = thisHost()) {
-  if (host.platform !== 'win32') {
-    try { fs.accessSync(file, fs.constants.X_OK); } catch (e) {
-      if (e.code === 'EACCES') return cannot('is not executable');
-      return undecided(`it cannot be read: ${e.message}`);
-    }
+  try {
+    fs.statSync(file);
+    if (!isExecutableFile(file)) return cannot('is not executable');
+    return withFile(file, (read) => runsOn(read, host, path.basename(file)));
+  } catch (e) {
+    return undecided(`it cannot be read: ${e.message}`);
   }
-  try { return withFile(file, (read) => runsOn(read, host, path.basename(file))); } catch (e) { return undecided(`it cannot be read: ${e.message}`); }
 }
 
 module.exports = {

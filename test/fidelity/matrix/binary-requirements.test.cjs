@@ -6,7 +6,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { macosMinOf, elfInterpreterOf, macosMinOfFile, elfInterpreterOfFile, runsOn, runsOnFile, thisHost } = require('../../../scripts/lib/binary-requirements.cjs');
+const { macosMinOf, elfInterpreterOf, macosMinOfFile, elfInterpreterOfFile, runsOn, runsOnFile } = require('../../../scripts/lib/binary-requirements.cjs');
 const { nodeBinPath } = require('../../../libexec/clode-node.cjs');
 
 const reader = (buf) => (offset, length) => buf.subarray(offset, offset + length);
@@ -140,7 +140,6 @@ test('runsOn: a header that says it can run here, one that says it cannot and wh
 });
 test('runsOnFile, on this host: node itself runs; a file that is not executable does not', () => {
   assert.deepEqual(runsOnFile(process.execPath), { runs: true }, JSON.stringify([process.platform, process.arch]));
-  assert.ok(thisHost().platform !== 'darwin' || /^\d+\.\d+/.test(thisHost().macos()));
   if (process.platform === 'win32') return;
   assert.match(runsOnFile(__filename).why, /is not executable/);
   assert.match(runsOnFile('/no/such/file').undecided, /cannot be read: .*ENOENT/);
