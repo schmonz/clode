@@ -1,9 +1,9 @@
 {
   "run": "netbsd-arm64-vm",
   "engine": "netbsd-arm64",
-  "commit": "a33256ef9362730356a47af0cc19da9209f0402b",
-  "date": "2026-11-25",
-  "when": "2026-11-25T09:01:22.432Z",
+  "commit": "f81a0a655487e809eae2e2d0f32a670012dea335",
+  "date": "2026-12-26",
+  "when": "2026-12-26T07:26:22.404Z",
   "attempts": 1,
   "priorFailures": [],
   "host": {
@@ -13,45 +13,45 @@
     "node": "v24.18.0"
   },
   "quaude": {
-    "sha256": "e00502fbfdd4a9f33b4b23cfc975958f04496cb62ade384efb5dca34948fb678",
-    "bytes": 110276129,
-    "version": "2.1.330 (Claude Code)",
-    "provider": "2.1.330",
+    "sha256": "fcb01ee6217b04627afe52f75ae2d470c90d9469c8e24f177b479845a2e94e6a",
+    "bytes": 122835915,
+    "version": "2.1.337 (Claude Code)",
+    "provider": "2.1.337",
     "engine": {
-      "sha256": "0ab74925464dbd8662b85a887c31d22ba6fbf3ee07fde9553026feb6075a1bc1",
-      "bytes": 6940480
+      "sha256": "2f3efbc0bc289fb892fcabe616e5309bb5c74de9e1baadcc7ccfe251671e0254",
+      "bytes": 7566944
     }
   },
   "inputs": {
-    "engine": "f8ec641c54b90156f5e91c318e934b6739f53626d89ee40573793cd11179df8f",
-    "quaude": "9a72d702ae4ea9c30bc2056bb079e63f7fc0e1d93aa37e66c6f2e4b2fe1991dd",
-    "drivers": "25da6e5e35799681a998f6f5119516dca8773cc6ae39316bebc7ebf8794b6842"
+    "engine": "d1dab62f5aa446c0fe9cc92797c1d295fca31a9af9e3d6049be9e4e2f41b5a1c",
+    "quaude": "3c213e96b2136b4da91b3cde102a0b558189b01aa12ce0ce82facfc6555a2161",
+    "drivers": "c40f05cb5d8f21fa106fac695cbfb916dc0df99920dd83290caaf0007c72ecfd"
   },
   "command": "node scripts/netbsd-arm64-evidence.mjs",
   "timeoutScale": 3,
-  "seconds": 334,
+  "seconds": 375,
   "steps": [
     {
       "name": "engine",
-      "seconds": 140,
+      "seconds": 204,
       "status": 0,
       "signal": null
     },
     {
       "name": "provider",
-      "seconds": 23,
+      "seconds": 27,
       "status": 0,
       "signal": null
     },
     {
       "name": "quaude",
-      "seconds": 48,
+      "seconds": 54,
       "status": 0,
       "signal": null
     },
     {
       "name": "harness",
-      "seconds": 8,
+      "seconds": 9,
       "status": 0,
       "signal": null
     },
@@ -72,7 +72,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 39
+      "seconds": 28
     },
     {
       "lane": 1,
@@ -94,7 +94,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 17
+      "seconds": 12
     },
     {
       "lane": 1,
@@ -109,11 +109,11 @@
       "id": "modes1-tools",
       "file": "test/fidelity/tools-local.test.cjs",
       "names": [
-        "Phase A call in (a built quaude in )?(print|permission:acceptEdits|permission:auto)[: ]"
+        "Phase A call in (a built [qn]u?aude in )?(print|permission:acceptEdits|permission:auto)[: ]"
       ],
       "status": 0,
       "signal": null,
-      "seconds": 69
+      "seconds": 43
     },
     {
       "lane": 2,
@@ -124,18 +124,18 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 25
+      "seconds": 17
     },
     {
       "lane": 3,
       "id": "modes2-tools",
       "file": "test/fidelity/tools-local.test.cjs",
       "names": [
-        "Phase A call in (a built quaude in )?(permission:bypassPermissions|permission:dontAsk|permission:plan)[: ]"
+        "Phase A call in (a built [qn]u?aude in )?(permission:bypassPermissions|permission:dontAsk|permission:plan)[: ]"
       ],
       "status": 0,
       "signal": null,
-      "seconds": 68
+      "seconds": 44
     },
     {
       "lane": 3,
@@ -146,7 +146,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 13
+      "seconds": 9
     },
     {
       "lane": 3,
@@ -157,18 +157,18 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 14
+      "seconds": 10
     },
     {
       "lane": 4,
       "id": "modes3-tools",
       "file": "test/fidelity/tools-local.test.cjs",
       "names": [
-        "Phase A call in (a built quaude in )?(unlisted|interactive)[: ]"
+        "Phase A call in (a built [qn]u?aude in )?(unlisted|interactive)[: ]"
       ],
       "status": 0,
       "signal": null,
-      "seconds": 90
+      "seconds": 65
     },
     {
       "lane": 4,
@@ -179,7 +179,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 14
+      "seconds": 8
     },
     {
       "lane": 4,
@@ -190,56 +190,111 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 9
+      "seconds": 6
     }
   ],
   "tests": [
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 378,
+      "line": 465,
+      "name": "Grep, Glob and the Bash tool's rg in a built naude in permission:acceptEdits: every tool_result equals native's (CLODE_E2E_NATIVE=1)",
+      "nesting": 0,
+      "skip": "opt-in: CLODE_E2E_NATIVE=1 runs native, the reference naude is judged against"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/agentic-grep-glob.test.cjs",
+      "line": 465,
+      "name": "Grep, Glob and the Bash tool's rg in a built naude in permission:auto: every tool_result equals native's (CLODE_E2E_NATIVE=1)",
+      "nesting": 0,
+      "skip": "opt-in: CLODE_E2E_NATIVE=1 runs native, the reference naude is judged against"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/agentic-grep-glob.test.cjs",
+      "line": 465,
+      "name": "Grep, Glob and the Bash tool's rg in a built naude in permission:bypassPermissions: every tool_result equals native's (CLODE_E2E_NATIVE=1)",
+      "nesting": 0,
+      "skip": "opt-in: CLODE_E2E_NATIVE=1 runs native, the reference naude is judged against"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/agentic-grep-glob.test.cjs",
+      "line": 465,
+      "name": "Grep, Glob and the Bash tool's rg in a built naude in permission:dontAsk: every tool_result equals native's (CLODE_E2E_NATIVE=1)",
+      "nesting": 0,
+      "skip": "opt-in: CLODE_E2E_NATIVE=1 runs native, the reference naude is judged against"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/agentic-grep-glob.test.cjs",
+      "line": 465,
+      "name": "Grep, Glob and the Bash tool's rg in a built naude in permission:plan: every tool_result equals native's (CLODE_E2E_NATIVE=1)",
+      "nesting": 0,
+      "skip": "opt-in: CLODE_E2E_NATIVE=1 runs native, the reference naude is judged against"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/agentic-grep-glob.test.cjs",
+      "line": 434,
+      "name": "Grep, Glob and the Bash tool's rg in a built naude: every tool_result equals native's, with no rg and with a tripwire rg on PATH (CLODE_E2E_NATIVE=1)",
+      "nesting": 0,
+      "skip": "opt-in: CLODE_E2E_NATIVE=1 runs native, the reference naude is judged against"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/agentic-grep-glob.test.cjs",
+      "line": 446,
       "name": "Grep, Glob and the Bash tool's rg in a built quaude in permission:acceptEdits: every tool_result equals native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 378,
+      "line": 446,
       "name": "Grep, Glob and the Bash tool's rg in a built quaude in permission:auto: every tool_result equals native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 378,
+      "line": 446,
       "name": "Grep, Glob and the Bash tool's rg in a built quaude in permission:bypassPermissions: every tool_result equals native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 378,
+      "line": 446,
       "name": "Grep, Glob and the Bash tool's rg in a built quaude in permission:dontAsk: every tool_result equals native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 378,
+      "line": 446,
       "name": "Grep, Glob and the Bash tool's rg in a built quaude in permission:plan: every tool_result equals native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 347,
+      "line": 404,
       "name": "Grep, Glob and the Bash tool's rg in a built quaude: every tool_result equals native's, with no rg and with a tripwire rg on PATH",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 358,
+      "line": 360,
+      "name": "a turn's own findings (a native off the Keychain stub, the exit, quaude's debug log) are the matrix's turn findings",
+      "nesting": 0
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/agentic-grep-glob.test.cjs",
+      "line": 415,
       "name": "native answers this script as NATIVE records (CLODE_E2E_NATIVE=1)",
       "nesting": 0,
       "skip": "opt-in: CLODE_E2E_NATIVE=1 re-measures native"
@@ -247,7 +302,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 386,
+      "line": 454,
       "name": "native answers this script in permission:acceptEdits as NATIVE records (CLODE_E2E_NATIVE=1)",
       "nesting": 0,
       "skip": "opt-in: CLODE_E2E_NATIVE=1 re-measures native"
@@ -255,7 +310,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 386,
+      "line": 454,
       "name": "native answers this script in permission:auto as NATIVE records (CLODE_E2E_NATIVE=1)",
       "nesting": 0,
       "skip": "opt-in: CLODE_E2E_NATIVE=1 re-measures native"
@@ -263,7 +318,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 386,
+      "line": 454,
       "name": "native answers this script in permission:bypassPermissions as NATIVE records (CLODE_E2E_NATIVE=1)",
       "nesting": 0,
       "skip": "opt-in: CLODE_E2E_NATIVE=1 re-measures native"
@@ -271,7 +326,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 386,
+      "line": 454,
       "name": "native answers this script in permission:dontAsk as NATIVE records (CLODE_E2E_NATIVE=1)",
       "nesting": 0,
       "skip": "opt-in: CLODE_E2E_NATIVE=1 re-measures native"
@@ -279,7 +334,7 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 386,
+      "line": 454,
       "name": "native answers this script in permission:plan as NATIVE records (CLODE_E2E_NATIVE=1)",
       "nesting": 0,
       "skip": "opt-in: CLODE_E2E_NATIVE=1 re-measures native"
@@ -287,219 +342,338 @@
     {
       "type": "test:pass",
       "file": "test/fidelity/agentic-grep-glob.test.cjs",
-      "line": 330,
+      "line": 387,
       "name": "pathWithoutRg hides only rg: a tool beside it still resolves (review M2)",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 354,
+      "line": 407,
+      "name": "Bash with SHELL=zsh in a built naude: the command runs under zsh, as native's does",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 382,
       "name": "Bash with SHELL=zsh in a built quaude: the command runs under zsh, as native's does",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 133,
+      "line": 164,
+      "name": "Read, Write and NotebookEdit in a built naude: every tool_result, and the tree left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 137,
       "name": "Read, Write and NotebookEdit in a built quaude: every tool_result, and the tree left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 708,
+      "line": 814,
+      "name": "ReportFindings, Workflow and ListAgents in a built naude: every tool_result equals native's (Workflow: the pinned divergence)",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 789,
       "name": "ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native's (ListAgents: the named divergence)",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 538,
+      "line": 605,
+      "name": "Skill, the worktree tools, the cron tools and ScheduleWakeup in a built naude: every tool_result, and the repository left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 584,
       "name": "Skill, the worktree tools, the cron tools and ScheduleWakeup in a built quaude: every tool_result, and the repository left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 306,
+      "line": 347,
+      "name": "TaskCreate, TaskGet, TaskUpdate, TaskList and TaskStop in a built naude: every tool_result equals native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 325,
       "name": "TaskCreate, TaskGet, TaskUpdate, TaskList and TaskStop in a built quaude: every tool_result equals native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 957,
+      "line": 1059,
+      "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+      "nesting": 0
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1100,
+      "name": "every Phase A call in a built naude in interactive: each tool_result, and what the turn left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1100,
+      "name": "every Phase A call in a built naude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1100,
+      "name": "every Phase A call in a built naude in permission:auto: each tool_result, and what the turn left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1100,
+      "name": "every Phase A call in a built naude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1100,
+      "name": "every Phase A call in a built naude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1100,
+      "name": "every Phase A call in a built naude in permission:plan: each tool_result, and what the turn left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1100,
+      "name": "every Phase A call in a built naude in print: each tool_result, and what the turn left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1100,
+      "name": "every Phase A call in a built naude in unlisted: each tool_result, and what the turn left, equal native's",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/tools-local.test.cjs",
+      "line": 1080,
       "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 957,
+      "line": 1080,
       "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 957,
+      "line": 1080,
       "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 957,
+      "line": 1080,
       "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 957,
+      "line": 1080,
       "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 957,
+      "line": 1080,
       "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 957,
+      "line": 1080,
       "name": "every Phase A call in a built quaude in print: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 957,
+      "line": 1080,
       "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 968,
+      "line": 1090,
       "name": "native answers every Phase A call in interactive as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 968,
+      "line": 1090,
       "name": "native answers every Phase A call in permission:acceptEdits as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 968,
+      "line": 1090,
       "name": "native answers every Phase A call in permission:auto as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 968,
+      "line": 1090,
       "name": "native answers every Phase A call in permission:bypassPermissions as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 968,
+      "line": 1090,
       "name": "native answers every Phase A call in permission:dontAsk as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 968,
+      "line": 1090,
       "name": "native answers every Phase A call in permission:plan as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 968,
+      "line": 1090,
       "name": "native answers every Phase A call in print as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 968,
+      "line": 1090,
       "name": "native answers every Phase A call in unlisted as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 718,
+      "line": 799,
       "name": "native answers the Task 5 script as T5_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 548,
+      "line": 594,
       "name": "native answers the session script as SESSION_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 318,
+      "line": 336,
       "name": "native answers the task script as TASK_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 366,
+      "line": 395,
       "name": "native answers the zsh Bash turn as ZSH_DONE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/tools-local.test.cjs",
-      "line": 145,
+      "line": 149,
       "name": "native answers this script as NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/webfetch.test.cjs",
-      "line": 116,
+      "line": 136,
+      "name": "WebFetch in a built naude fetches the same page and answers as native does",
+      "nesting": 0,
+      "skip": "naude does not run on netbsd-arm64"
+    },
+    {
+      "type": "test:pass",
+      "file": "test/fidelity/webfetch.test.cjs",
+      "line": 117,
       "name": "WebFetch in a built quaude fetches a TLS 1.2, rsa_pss_rsae_sha256 page as native does",
       "nesting": 0
     },
     {
       "type": "test:pass",
       "file": "test/fidelity/webfetch.test.cjs",
-      "line": 126,
+      "line": 127,
       "name": "native fetches the same page and answers as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.330) under /tmp/clode-evidence.01s1dV/no-providers/2.1.330/ and /tmp/clode-evidence.01s1dV/state/share/clode/providers/2.1.330/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.av4Vci/no-providers/2.1.337/ and /tmp/clode-evidence.av4Vci/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     }
   ],
   "cells": [
@@ -510,6 +684,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -525,6 +704,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -538,6 +722,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -553,6 +742,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -567,6 +761,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -580,6 +779,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -609,6 +813,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -622,6 +831,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -637,6 +851,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -650,6 +869,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -665,6 +889,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -679,6 +908,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -692,6 +926,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -799,6 +1038,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -812,6 +1056,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -827,6 +1076,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -840,6 +1094,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -855,6 +1114,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -869,6 +1133,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -882,6 +1151,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -911,6 +1185,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -924,6 +1203,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -939,6 +1223,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -952,6 +1241,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -967,6 +1261,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -981,6 +1280,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -994,6 +1298,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1023,6 +1332,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1036,6 +1350,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1051,6 +1370,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1064,6 +1388,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1079,6 +1408,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1093,6 +1427,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1106,6 +1445,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1135,6 +1479,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1148,6 +1497,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1163,6 +1517,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1176,6 +1535,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1191,6 +1555,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1204,6 +1573,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1219,6 +1593,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1232,6 +1611,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in print: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1247,6 +1631,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1260,6 +1649,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1275,6 +1669,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1288,6 +1687,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1303,6 +1707,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1317,6 +1726,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1330,6 +1744,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1359,6 +1778,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1372,6 +1796,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1387,6 +1816,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1400,6 +1834,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1415,6 +1854,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1429,6 +1873,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1442,6 +1891,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1470,6 +1924,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1484,6 +1943,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1608,6 +2072,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1731,6 +2200,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1744,6 +2218,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1759,6 +2238,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1772,6 +2256,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1787,6 +2276,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1800,6 +2294,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1829,6 +2328,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1842,6 +2346,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1857,6 +2366,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1870,6 +2384,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1885,6 +2404,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1899,6 +2423,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1912,6 +2441,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1941,6 +2475,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1954,6 +2493,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1969,6 +2513,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -1982,6 +2531,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -1997,6 +2551,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2011,6 +2570,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2024,6 +2588,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2053,6 +2622,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2066,6 +2640,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2081,6 +2660,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2094,6 +2678,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2109,6 +2698,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2123,6 +2717,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2136,6 +2735,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2165,6 +2769,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2178,6 +2787,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2193,6 +2807,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2206,6 +2825,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2221,6 +2845,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2235,6 +2864,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2248,6 +2882,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2277,6 +2916,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2290,6 +2934,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2305,6 +2954,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2318,6 +2972,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2333,6 +2992,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2347,6 +3011,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2360,6 +3029,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2389,6 +3063,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2402,6 +3081,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2417,6 +3101,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2430,6 +3119,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2445,6 +3139,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2459,6 +3158,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2472,6 +3176,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2501,6 +3210,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2514,6 +3228,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2529,6 +3248,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2542,6 +3266,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2557,6 +3286,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2571,6 +3305,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2584,6 +3323,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2613,6 +3357,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2626,6 +3375,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2641,6 +3395,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2654,6 +3413,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2669,6 +3433,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2683,6 +3452,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2696,6 +3470,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2725,6 +3504,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2738,6 +3522,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2753,6 +3542,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2766,6 +3560,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2781,6 +3580,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2795,6 +3599,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2808,6 +3617,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2837,6 +3651,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2850,6 +3669,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2865,6 +3689,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2878,6 +3707,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2893,6 +3727,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2907,6 +3746,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2920,6 +3764,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2949,6 +3798,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2962,6 +3816,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -2977,6 +3836,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -2990,6 +3854,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3005,6 +3874,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3019,6 +3893,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3032,6 +3911,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3060,6 +3944,11 @@
       "na": true,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3089,6 +3978,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3102,6 +3996,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3117,6 +4016,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3130,6 +4034,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3145,6 +4054,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3158,6 +4072,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3187,6 +4106,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3200,6 +4124,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in interactive: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3215,6 +4144,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:acceptEdits: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3228,6 +4162,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:auto: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3243,6 +4182,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:bypassPermissions: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3257,6 +4201,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in permission:dontAsk: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3270,6 +4219,11 @@
       "na": false,
       "passed": true,
       "tests": [
+        {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
         {
           "name": "every Phase A call in a built quaude in permission:plan: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
@@ -3299,6 +4253,11 @@
       "passed": true,
       "tests": [
         {
+          "name": "a Workflow launch that left the wrong thing diverges in every mode, and only in Workflow's row",
+          "file": "test/fidelity/tools-local.test.cjs",
+          "outcome": "passed"
+        },
+        {
           "name": "every Phase A call in a built quaude in unlisted: each tool_result, and what the turn left, equal native's",
           "file": "test/fidelity/tools-local.test.cjs",
           "outcome": "passed"
@@ -3312,9 +4271,9 @@
     "failed": 0,
     "skipped": 0,
     "tests": {
-      "passed": 21,
+      "passed": 23,
       "failed": 0,
-      "skipped": 20
+      "skipped": 40
     }
   }
 }
