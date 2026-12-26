@@ -37,7 +37,7 @@ const { providerBin, skipReason } = require('../provider-resolve.cjs');
 const { throwawayHome } = require('../throwaway-home.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE, cannedMessage } = require('../mock-anthropic-helper.cjs');
 const { toolResult, assertFailsOnMissingOutput, answeredLog } = require('../../scripts/lib/tool-result.cjs');
-const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE, noteToolCells, makeToolCellLedger } = require('../tool-driver.cjs');
+const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE, noteToolCells, oweToolCells, makeToolCellLedger } = require('../tool-driver.cjs');
 const { debugFileArgs, readLog, judgeDebugLog } = require('../debug-log-gate.cjs');
 
 // THE TREE: <B>/work is the working directory, <B>/outside is added with --add-dir. Every file gets its own mtime
@@ -317,9 +317,12 @@ async function judge(bin, mode, perm = null) {
         ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'sk-ant-mock' };
       // every turn writes a debug log (test/debug-log-gate.cjs); quaude's is judged below, native's is not a subject
       const debugFile = path.join(t.base, 'turn-debug.log');
+      const label = bin === providerBin(process.env) ? 'native' : bin === naudeUnderTest ? 'naude' : 'quaude';
+      const turn = { args: ['--add-dir', '../outside', ...(perm ? PERMISSION_TURNS[perm] : [])], allowedTools: 'Grep,Glob,Bash', interactive: false,
+        after: [], switches: {}, env: [], settings: [], shell: bash };
+      if (process.env.CLODE_E2E_NATIVE === '1') oweToolCells(label, SCRIPT.map((s) => s.use), turn);   // its native half runs too
       const r = await runTurn(bin, t.work, env, 240000 * SCALE, [...(perm ? PERMISSION_TURNS[perm] : []), ...debugFileArgs(debugFile)]);   // CLODE_TIMEOUT_SCALE
       if (perm) mode = `${mode}, ${perm}`;
-      const label = bin === providerBin(process.env) ? 'native' : bin === naudeUnderTest ? 'naude' : 'quaude';
       const turnFindings = turnFindingsOf({ label, mode, ...r,
         keychain: fs.existsSync(kc.log) ? fs.readFileSync(kc.log, 'utf8').split('\n').filter(Boolean) : [],
         debugLog: label === 'quaude' ? readLog(debugFile) : null });
@@ -336,9 +339,7 @@ async function judge(bin, mode, perm = null) {
       // with native's run of the same PATH and permission mode (the scenario). Native's half runs only with
       // CLODE_E2E_NATIVE=1, so a plain run reports nothing: its reference never ran. The turn's own findings are the test's
       // (turnFindingsOf): a turn the test fails never reports a match, and a native that broke hermeticity is no reference.
-      noteToolCells(label, { raw: mock, timedOut: r.timedOut, turn: { bin, args: ['--add-dir', '../outside', ...(perm ? PERMISSION_TURNS[perm] : [])],
-        allowedTools: 'Grep,Glob,Bash', interactive: false, after: [], switches: {}, env: [], settings: [], shell: bash,
-        scenario: judged.mode } }, v, turnFindings);
+      noteToolCells(label, { raw: mock, timedOut: r.timedOut, turn: { bin, ...turn, scenario: judged.mode } }, v, turnFindings);
       return { findings, measured };
     } finally { await mock.close(); }
   } finally { fs.rmSync(t.base, { recursive: true, force: true }); }

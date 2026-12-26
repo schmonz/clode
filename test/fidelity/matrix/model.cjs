@@ -47,6 +47,30 @@ function isStale(record, identityNow) {
   return Object.keys(now).some((k) => id[k] !== now[k]);
 }
 
+// WHAT A MATCH STANDS ON. A row's match speaks only for the calls that were judged, so a match is held back while something
+// of the same row, subject and platform was owed a judgement and never got one (`owed`: report-cell.cjs readMarks, and
+// what a rig finds missing). One rule for CI and the rigs. A diverge is never held back: it was observed.
+//   an owed entry { platform, file, subject?, row | family | whole, call?, mode? }: `row` one call of it; `family` a provider
+//   that says only what is missing, so any row of the family; `whole` a process that never ended by itself, so any match
+//   its file gave.
+// -> { kept, held: [{ record, because }] }
+function owes(o, r) {
+  if (o.platform !== r.platform || (o.subject && o.subject !== r.subject)) return false;
+  if (o.row) return o.row === r.row;
+  if (o.family) return r.row.startsWith(o.family);
+  return !!o.whole && (r.driverFiles || []).includes(o.file);
+}
+const oweText = (o) => (o.row ? `${o.call}${o.mode ? ` (${o.mode})` : ''} of ${o.file} was never judged`
+  : `${o.file} never finished${o.family ? ` judging the ${o.family}* rows` : ''}`);
+function standing(results, owed) {
+  const kept = [], held = [];
+  for (const record of results) {
+    const o = record.verdict === 'match' ? owed.find((x) => owes(x, record)) : undefined;
+    if (o) held.push({ record, because: oweText(o) }); else kept.push(record);
+  }
+  return { kept, held };
+}
+
 // ONE cell's records -> its state (never not-a-target: that is aggregate's to know).
 function judge(results, identityNow, entry) {
   return judgeFresh(results.filter((r) => !isStale(r, identityNow)), entry);
@@ -98,4 +122,4 @@ function aggregate({ rows, platforms, subjects, results, identityNow, named, not
   return { cells, counts, percent: den === 0 ? 0 : (num / den) * 100 };
 }
 
-module.exports = { STATES, SUBJECTS, FIRST_RING, secondRing, cellKey, isStale, judge, entryFor, aggregate };
+module.exports = { STATES, SUBJECTS, FIRST_RING, secondRing, cellKey, isStale, standing, oweText, judge, entryFor, aggregate };

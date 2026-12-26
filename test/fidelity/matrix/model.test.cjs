@@ -29,6 +29,21 @@ test('fresh red beats fresh green, sources has both', () => {
   assert.deepEqual([...j.sources].sort(), ['a', 'b']);
 });
 
+test('a call that was never judged holds back its row\'s match, on that subject and platform alone; never a diverge', () => {
+  const O = { platform: 'darwin-arm64', file: 'test/d.test.cjs' };
+  const kept = (records, owed) => m.standing(records, owed).kept.length;
+  const [green, red] = [rec({ driverFiles: ['test/other.test.cjs'] }), rec({ verdict: 'diverge' })];
+  assert.equal(kept([green, red], []), 2);
+  assert.deepEqual(m.standing([green, red], [{ ...O, subject: 'quaude', row: 'r1', call: 'c2', mode: 'print' }]),
+    { kept: [red], held: [{ record: green, because: 'c2 (print) of test/d.test.cjs was never judged' }] });
+  for (const other of [{ subject: 'naude' }, { row: 'r2' }, { platform: 'netbsd-arm64' }]) {
+    assert.equal(kept([green], [{ ...O, subject: 'quaude', row: 'r1', call: 'c2', mode: 'print', ...other }]), 1, JSON.stringify(other));
+  }
+  const node = rec({ row: 'node:fs.stat', subject: 'quaude' });
+  assert.equal(kept([node, green], [{ ...O, family: 'node:' }]), 1, 'a node:* provider that never finished holds that family');
+  assert.equal(kept([node, rec({ driverFiles: [O.file] })], [{ ...O, whole: true }]), 1, 'a process that was killed holds what its file matched');
+});
+
 const agg = (o) => m.aggregate({
   rows: ['r1'], platforms: ['darwin-arm64'], subjects: ['quaude'], results: [], identityNow: NOW,
   named: new Map(), notTarget: () => null, ...o,

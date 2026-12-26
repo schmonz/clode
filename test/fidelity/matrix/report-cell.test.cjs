@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { reportCell, hostPlatform, readResults } = require('./report-cell.cjs');
+const { reportCell, owe, settled, startedJudging, finishedJudging, readMarks, hostPlatform, readResults } = require('./report-cell.cjs');
 const { cellKey } = require('./model.cjs');
 const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
 const REPO = path.resolve(__dirname, '..', '..', '..');
@@ -31,7 +31,7 @@ test('no-op without CLODE_MATRIX_OUT', () => {
 test('writes one parseable line with identity, date, source', () => {
   const d = path.join(tmp(), 'nested');
   withOut(d, () => reportCell(cell({ detail: 'why' })));
-  const files = fs.readdirSync(d);
+  const files = fs.readdirSync(d).filter((n) => n.endsWith('.jsonl'));
   assert.deepEqual(files, [`results-${process.pid}.jsonl`]);
   const lines = fs.readFileSync(path.join(d, files[0]), 'utf8').split('\n').filter(Boolean);
   assert.equal(lines.length, 1);
@@ -42,6 +42,44 @@ test('writes one parseable line with identity, date, source', () => {
   for (const k of ['engine', 'quaude', 'drivers']) assert.match(r.identity[k], /^[0-9a-f]{64}$/);
   assert.ok(!Number.isNaN(Date.parse(r.date)));
   assert.match(r.source, /^(ci:.+:.*|rig:.+:.+)$/);
+});
+
+// What a process was about to judge and never did (model.cjs standing holds back its row's match).
+test('a call is owed until it is judged, once per time it was owed; the file until its process ends by itself', () => {
+  const d = tmp();
+  const FILE = 'test/fidelity/matrix/report-cell.test.cjs';
+  const A = { file: FILE, subject: 'quaude', row: 'tool:Read:print', call: 'a', mode: 'print' };
+  const P = hostPlatform();
+  const calls = () => readMarks(d).owed.filter((o) => !o.whole);
+  withOut(d, () => { owe(A); owe(A); owe({ ...A, call: 'b' }); settled(A); });
+  assert.deepEqual(calls(), [{ ...A, platform: P }, { ...A, platform: P, call: 'b' }].map((o) => ({ ...o })));
+  withOut(d, () => { settled(A); settled(A); settled({ ...A, call: 'b' }); });
+  assert.deepEqual(calls(), []);
+  assert.deepEqual(readMarks(d).owed, [{ file: FILE, platform: P, whole: true }], 'this process has not ended');
+  withOut(d, () => startedJudging(FILE));
+  assert.deepEqual([calls(), readMarks(d).finished], [[{ file: FILE, platform: P, family: 'node:' }], []]);
+  withOut(d, () => finishedJudging(FILE));
+  assert.deepEqual([calls(), readMarks(d).finished], [[], [FILE]]);
+  withOut(undefined, () => owe(A));
+  assert.deepEqual(readMarks(path.join(d, 'none')), { owed: [], finished: [] });
+  // another process's judgement of the same call pays nothing, and a line cut by a kill is no judgement
+  fs.mkdirSync(path.join(d, 'job'));
+  fs.writeFileSync(path.join(d, 'job', 'judging-1.log'), `${JSON.stringify({ owed: { ...A, platform: P } })}\n{"judged":{"fi`);
+  assert.deepEqual(calls(), [{ ...A, platform: P }]);
+});
+
+test('a process that ends by itself owes nothing for its file; one killed after its first match does', () => {
+  const child = (last) => {
+    const d = tmp();
+    const r = require('node:child_process').spawnSync(process.execPath, ['-e', `
+      const { reportCell } = require(${JSON.stringify(path.join(__dirname, 'report-cell.cjs'))});
+      reportCell(${JSON.stringify(cell())}); ${last}`], { env: { ...process.env, CLODE_MATRIX_OUT: d }, encoding: 'utf8' });
+    return { r, owed: readMarks(d).owed, records: readResults(d).length };
+  };
+  const ended = child('');
+  assert.deepEqual([ended.r.status, ended.records, ended.owed], [0, 1, []], ended.r.stderr);
+  const killed = child("process.kill(process.pid, 'SIGKILL'); setInterval(() => {}, 1000);");
+  assert.deepEqual([killed.records, killed.owed], [1, [{ file: 'test/fidelity/matrix/report-cell.test.cjs', platform: 'darwin-arm64', whole: true }]]);
 });
 
 test('source is ci:<run>:<job> under GitHub Actions', () => {

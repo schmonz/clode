@@ -28,8 +28,8 @@
 //                     divergence no provider yet reports a detail for: it counts for nothing and is listed in the report.
 const fs = require('node:fs');
 const path = require('node:path');
-const { FIRST_RING, SUBJECTS, STATES, secondRing, cellKey, isStale, aggregate } = require('./model.cjs');
-const { readResults, readRigResults } = require('./report-cell.cjs');
+const { FIRST_RING, SUBJECTS, STATES, secondRing, cellKey, isStale, standing, aggregate } = require('./model.cjs');
+const { readResults, readRigResults, readMarks } = require('./report-cell.cjs');
 const { GOLDEN, BASELINE, NAMED, RECIPE, pinnedNode } = require('./ledger-files.cjs');
 const { unionRows } = require('./rows/index.cjs');
 const { recipeRows } = require('./rows/recipe.cjs');
@@ -144,13 +144,15 @@ function missingArtifacts(resultsDir, expected = require('../../ci-matrix-report
 }
 const missingLine = (names) => `MISSING: ${names.length} reporting job(s) uploaded no cells, so theirs are unmeasured: ${names.join(', ')}`;
 
-// The results to judge: what CI collected in `resultsDir`, and what the rigs committed (results/<platform>.jsonl). -> {
-// results, collected, resultsDir, rigs }. `collected` is resultsDir's own count: rig records must not make a download that
+// The results to judge: what CI collected in `resultsDir`, and what the rigs committed (results/<platform>.jsonl), less
+// the matches held back by a call that was never judged (model.cjs standing), named in `held`. -> {
+// results, held, collected, resultsDir, rigs }. `collected` is resultsDir's own count: rig records must not make a download that
 // fetched nothing look like one that did. With no resultsDir the rigs' records are judged alone (none: null, rows only).
 function resultInputs(resultsDir, rigs = readRigResults()) {
   const fromRigs = rigs.flatMap((r) => r.records);
   const collected = resultsDir ? readResults(resultsDir) : null;
-  return { results: collected ? [...collected, ...fromRigs] : fromRigs.length ? fromRigs : null,
+  const { kept, held } = standing([...(collected || []), ...fromRigs], resultsDir ? readMarks(resultsDir).owed : []);
+  return { results: collected || fromRigs.length ? kept : null, held,
     collected: collected ? collected.length : null, resultsDir, rigs };
 }
 

@@ -61,7 +61,7 @@ const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
 const { naudeBeside } = require('../built-binary.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
 const { captureSessions } = require('../frame-oracle.cjs');
-const { judgeSessions, syntheticSession, cloneFrame } = require('../frame-diff.cjs');
+const { judgeSessions, syntheticSession, cloneFrame, refusal } = require('../frame-diff.cjs');
 const { defineGuard, guardTests, checkGate } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
 const { rendererConditions } = require('../stated-renderer.cjs');
@@ -109,10 +109,11 @@ before(async () => {
 });
 
 // Pure: one session, native against quaude, by the judgement every session gate shares.
-function scanSession({ name, ref, sub, mustShow, what, subject = 'quaude' }) {
+// `refused`: the subject's debug log refused by its capture, a finding beside the rest.
+function scanSession({ name, ref, sub, mustShow, what, refused, subject = 'quaude' }) {
   const j = judgeSessions({ session: name, a: ref, b: sub, sides: [{ who: 'native', native: true }, { who: subject }], mustShow,
     differs: `${subject} painted the session differently from native` });
-  return { ...j, note: what };
+  return { ...j, findings: [...refusal(subject, refused), ...j.findings], note: what };
 }
 
 // The control: a stale cell in frame N+1 only, the shape a repaint that missed a cell
@@ -135,8 +136,7 @@ function sessionGuard(name) {
     read() {
       if (Q.skip) return { skip: Q.skip };
       if (Q.broken) throw Q.broken;
-      if (CAPS[name].refused) throw CAPS[name].refused;
-      return { name, ref: CAPS[name].ref, sub: CAPS[name].sub, mustShow: SESSIONS[name].mustShow,
+      return { name, ref: CAPS[name].ref, sub: CAPS[name].sub, refused: CAPS[name].refused, mustShow: SESSIONS[name].mustShow,
         what: `${Q.what}, session ${name}` };
     },
     scan: scanSession,

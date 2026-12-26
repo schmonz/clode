@@ -51,9 +51,9 @@ import { MIN, TIMEOUT_SCALE, FILES, LANES, layOutBox, fetchedProvider, buildEngi
 const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const R = require('../test/fidelity/matrix/recorded-reference.cjs');
-const { hostPlatform, readResults, readJsonl, RIG_RESULTS } = require('../test/fidelity/matrix/report-cell.cjs');
+const { hostPlatform, readResults, readMarks, readJsonl, RIG_RESULTS } = require('../test/fidelity/matrix/report-cell.cjs');
 const { identityOfRecord, compileNamed, NAMED } = require('../test/fidelity/matrix/gate.cjs');
-const { cellKey, judge, entryFor } = require('../test/fidelity/matrix/model.cjs');
+const { cellKey, judge, entryFor, standing, oweText } = require('../test/fidelity/matrix/model.cjs');
 const { NODE_API_PROVIDERS } = require('../test/fidelity/matrix/rows/node-api.cjs');
 
 const LIVE = ['test/fidelity/interactive-live-turn.test.cjs'];
@@ -140,17 +140,19 @@ export function engineProblem(commit, { at = (rev) => recipe(gitSource(rev, REPO
 
 // WHAT THE RUN DID NOT GET TO. missing: every call of the recording in the files that ran, with no record. unfinished: every
 // node:* test that ran and never said it had finished judging (report-cell.cjs finishedJudging): killed, crashed or skipped.
-export function coverage(records, files, { observations = R.readObservations(), finished = [] } = {}) {
+// owed: what the tests themselves said they would judge and did not (report-cell.cjs readMarks).
+export function coverage(records, files, { observations = R.readObservations(), finished = [], owed = [] } = {}) {
   const judged = new Set(records.filter((r) => r.recording).map((r) => R.callKey(r.recording)));
   return { missing: observations.filter((o) => files.includes(o.file) && !judged.has(R.callKey(o))),
-    unfinished: files.filter((f) => NODE_API_PROVIDERS.includes(f) && !finished.includes(f)) };
+    unfinished: files.filter((f) => NODE_API_PROVIDERS.includes(f) && !finished.includes(f)), owed };
 }
-// No match stands for a row that such a run also judges, whichever test or earlier run it is from: the calls that did
-// match are not the whole row. An unfinished node:* test may have been about to report any row of that family
-// (shim-surface looks at all of it, and says only what is missing). A diverge stands.
-export function withoutUnproven(records, { missing, unfinished }) {
-  const rows = new Set(missing.map((o) => o.row));
-  return records.filter((r) => r.verdict !== 'match' || !((r.recording && rows.has(r.row)) || (unfinished.length && r.row.startsWith('node:'))));
+// No match stands for a row that such a run also judges, whichever test or earlier run it is from: the gate's own rule
+// (model.cjs standing), over what the run did not get to. An unfinished node:* test may have been about to report any row
+// of that family (shim-surface looks at all of it, and says only what is missing).
+export function withoutUnproven(records, { missing, unfinished, owed = [] }) {
+  const { platform } = records[0] || {};   // a rig's file is one platform's
+  return standing(records, [...missing.map((o) => ({ platform, file: o.file, row: o.row, call: o.call, mode: o.mode })),
+    ...unfinished.map((file) => ({ platform, file, family: 'node:' })), ...owed]).kept;
 }
 // A run is green when its process exited 0 by itself.
 export const notGreen = (runs) => runs.filter((r) => r.status !== 0 || r.signal);
@@ -273,8 +275,9 @@ async function inBox({ inBox: dir, platform, files, realToken, esbuild, engine }
   const records = readResults(out).map((r) => (r.detail === undefined ? r : { ...r, detail: clean(r.detail) }));
   const said = (kind) => (!fs.existsSync(out) ? [] : [...new Set(fs.readdirSync(out).filter((n) => n.startsWith(`${kind}-`) && n.endsWith('.log'))
     .flatMap((n) => fs.readFileSync(path.join(out, n), 'utf8').split('\n').filter(Boolean)))].sort());
+  const marks = readMarks(out);
   fs.writeFileSync(path.join(dir, 'result.json'), JSON.stringify({ node: process.version, os: `${os.type()} ${os.release()}`, runs, seconds: box.seconds(),
-    records, unjudged: said('unjudged'), finished: said('finished') }));
+    records, unjudged: said('unjudged'), ...marks }));
   say(`done after ${box.el()}: ${records.length} record(s)`);
 }
 
@@ -321,9 +324,10 @@ async function recordRig(a) {
     const records = normalizeRecords(result.records, { platform: a.platform, commit, engineCommit: a.engineCommit, withhold: a.realToken });
     const wrong = identityProblems(records);
     if (wrong.length) throw new Error(`the box did not run this tree:\n  ${wrong.join('\n  ')}`);
-    const gaps = coverage(records, a.files, { finished: result.finished });
+    const gaps = coverage(records, a.files, { finished: result.finished, owed: result.owed });
     for (const o of gaps.missing) say(`NEVER JUDGED, so ${o.row} gets no match: ${o.call} (${o.mode}) of ${o.file}, turn ${o.scenario}`);
     for (const f of gaps.unfinished) say(`NEVER FINISHED, so no node:* row gets a match: ${f}`);
+    for (const o of gaps.owed) say(`NEVER JUDGED, so its matches do not stand: ${oweText(o)}`);
     const after = withoutUnproven(mergeRecords(before, records, a.files), gaps);
     // Written even when this run judged nothing: what the file held for these tests was replaced by no answer, not confirmed.
     saveRecords(file, after);
@@ -332,7 +336,7 @@ async function recordRig(a) {
       + ` (${result.os}, node ${result.node}, ${result.seconds}s)`);
     for (const l of deltaLines(cellStates(before), cellStates(after))) say(l);
     if (!records.length) say('NO CELL WAS JUDGED (each test\'s reason is above, or in the box logs)');
-    short = red.length + gaps.missing.length + gaps.unfinished.length + (records.length ? 0 : 1);
+    short = red.length + gaps.missing.length + gaps.unfinished.length + gaps.owed.length + (records.length ? 0 : 1);
     ok = !short;
   } finally {
     // it failed before it could judge anything: the file is as it was, and says nothing about this run

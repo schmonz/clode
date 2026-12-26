@@ -369,14 +369,19 @@ function settleScene(f, what, subject = 'quaude') {
 // finding judges nothing about quaude (differential.cjs guardCells' referenceFinding).
 const SCENE_REFERENCE_FINDING = /^the reference |^hyperlinks were NOT observable/;
 
+// A subject whose --debug log its capture refused, as findings: a refusal thrown before the judgement would fail the gate and
+// leave its matrix cell to whichever other test matched.
+const refusal = (subject, e) => (e ? [`${subject}'s debug log was refused: ${String(e.message || e)}`] : []);
+
 // A scene's judgment: exact equality, cell for cell, and no claim about hyperlinks from a capture that could not see
 // them. `mustShow` is text the REFERENCE must paint on some row, `mustLink` targets it must paint at least one cell
 // linked to, or the scene compared two frames that never had what it exists for -- a finding, never a pass.
 // `subjectFailed` (settleScene) is quaude's capture failure: the one finding, as there is no quaude frame to compare.
-function scanScene({ ref, sub, what, mustShow, mustLink, subjectFailed, subject = 'quaude' }) {
-  if (subjectFailed) return { examined: nonBlank(ref), findings: [subjectFailed], note: what };
+// `refused` is its debug log refused by the capture (test/frame-oracle.cjs): a finding beside whatever its frame shows.
+function scanScene({ ref, sub, what, mustShow, mustLink, subjectFailed, refused, subject = 'quaude' }) {
+  if (subjectFailed) return { examined: nonBlank(ref), findings: [subjectFailed, ...refusal(subject, refused)], note: what };
   const d = diff(ref, sub, { maxDetail: 30 });
-  const findings = [rendererFinding(ref, 'the reference'), rendererFinding(sub, subject)].filter(Boolean);
+  const findings = [...refusal(subject, refused), rendererFinding(ref, 'the reference'), rendererFinding(sub, subject)].filter(Boolean);
   if (mustShow && !frameShows(ref, mustShow)) {
     findings.push(`the reference never painted the typed text ${JSON.stringify(mustShow)}, so this scene judged nothing wide`);
   }
@@ -392,7 +397,7 @@ function scanScene({ ref, sub, what, mustShow, mustLink, subjectFailed, subject 
 
 module.exports = { diff, describe, assertFramesEqual, rowText, corrupt, cloneFrame, classifyCell, CLASSES,
   nonBlank, frameShows, syntheticSession, diffSessions, describeSessions, judgeSessions,
-  settleScene, scanScene, SCENE_REFERENCE_FINDING };
+  settleScene, refusal, scanScene, SCENE_REFERENCE_FINDING };
 
 // CLI: frame-diff.cjs A.json B.json — exits 0 when identical, 1 when they differ.
 if (require.main === module) {

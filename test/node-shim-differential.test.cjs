@@ -54,6 +54,7 @@ const { compareRuns } = require('./shim-differential/compare.cjs');
 const { judge, apiCells } = require('./shim-differential/judge.cjs');
 const known = require('./shim-differential/known.cjs');
 const nodeApi = require('./fidelity/matrix/node-api-cells.cjs');
+const { startedJudging } = require('./fidelity/matrix/report-cell.cjs');
 
 const REPO = path.resolve(__dirname, '..');
 // The modules the brief names, plus zlib (the bundle gzips its event batches with it).
@@ -90,6 +91,7 @@ function measure() {
   try { staged = models.stageProviderCli({ env: process.env }); } catch (e) { staged = { error: e.message }; }
   const skip = models.providerSkipReason(staged, 'no staged provider bundle (CLODE_PROVIDER_BIN): no carve to take the inventory from');
   if (skip) return (measured = { skip });
+  startedJudging('test/node-shim-differential.test.cjs');   // killed from here on, no node:* row keeps a match
   const graph = path.join(staged.cacheDir, 'cli.cjs');
   const cli = fs.existsSync(graph) ? graph : staged.cli;
   const { inventory, values } = inventoryOf(cli);

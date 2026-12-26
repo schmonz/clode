@@ -717,7 +717,8 @@ async function rgHostTurn(which) {
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 }
 // `side` judged against native's turn N, and its cell reported: the same checks whichever subject it is.
-function judgeRgHost(subject, side, N, native) {
+// `refused`: driveTool's refusal of the subject's debug log, a failure of the subject whatever else its turn did.
+function judgeRgHost(subject, side, N, native, refused = null) {
   const nv = nativeVersion(native), nver = (/^(\d+\.\d+\.\d+)/.exec(nv) || [])[1] || nv;
   judgeCells({ subject, rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: nver,
     referenceOutput: { ranHostRg: N.inspected, result: N.text }, referenceTimedOut: N.timedOut, subjectTimedOut: side.timedOut }, {
@@ -726,6 +727,7 @@ function judgeRgHost(subject, side, N, native) {
       assert.ok(N.inspected, 'native did NOT run the host rg with USE_BUILTIN_RIPGREP=0: the named divergence env:USE_BUILTIN_RIPGREP no longer holds; review it');
     },
     subject: () => {
+      if (refused) throw refused;
       assert.ok(!side.timedOut && side.status === 0, `${subject}'s turn did not finish cleanly (exit ${side.status}, timed out ${side.timedOut}): ${String(side.stderr).slice(-400)}`);
       assert.ok(!side.inspected, `${subject} invoked the PATH rg (the tripwire fired): it must answer every rg itself`);
       assert.ok(rgHostFound(side.raw), `${subject}'s Grep did not find a.txt: ${JSON.stringify(side.text)}`);
@@ -747,7 +749,12 @@ test('USE_BUILTIN_RIPGREP=0 with a host rg first on PATH: native runs the host r
     assertFailsOnMissingOutput(rgHostFound, RG_HOST_USE);
     let r;
     // a quaude whose debug log driveTool refuses fails HERE, and native's turn, which ran, is still naude's reference
-    try { r = await rgHostTurn({ native, quaude: q.path }); } catch (e) { rgHostNative = (e.sides || {}).native || null; throw e; }
+    try { r = await rgHostTurn({ native, quaude: q.path }); } catch (e) {
+      if (!e.sides) throw e;
+      rgHostNative = e.sides.native;
+      judgeRgHost('quaude', e.sides.quaude, rgHostNative, native, e);   // the cell reads diverge, and this throws
+      throw e;
+    }
     rgHostNative = r.native;
     judgeRgHost('quaude', r.quaude, r.native, native);
   });

@@ -24,6 +24,14 @@
 // A FAILURE SAYS SO. `failed`: the test that judged the cell failed for it, so this is no divergence the test exists to
 // observe, whatever its words. model.cjs never reads such a record as a named one.
 //
+// A CALL THAT WAS NOT JUDGED SAYS SO TOO. A row's cell can rest on many calls, and a match speaks for the ones that were
+// judged. So what a test is about to judge is written down BEFORE it runs, in $CLODE_MATRIX_OUT/judging-<pid>.log (never a
+// .jsonl), and again once it is judged. What was owed and never judged (the reference failed or was skipped, the test
+// died, the process was killed) holds back that row's match: model.cjs `standing`, the one rule, for CI and the rigs.
+//   owe({ file, subject, platform, row, call, mode }), settled(the same)   one call of one tool driver (test/tool-driver.cjs)
+//   startedJudging(file), finishedJudging(file)   a node:* provider: any row of that family may be the one it never reached
+//   the whole file: owed at its process's first mark or record, settled as the process exits by itself.
+//
 // A RECORDED REFERENCE NAMES ITS RECORDING. `recorded:darwin-arm64` is for a box no reference runs on, and only with the
 // observation it was judged against (recorded-reference.cjs): `recording`, its upstream version and date, or it is refused.
 const fs = require('node:fs');
@@ -124,17 +132,64 @@ function reportCell({ row, subject, platform, verdict, reference, referenceOutpu
     if (recording.answer) rec.identity = { ...rec.identity, reference: recording.answer };   // stale once the recording answers otherwise
   }
   if (detail !== undefined) rec.detail = detail;
+  for (const file of drivers) oweWholeFile(out, file, rec.platform);
   fs.mkdirSync(out, { recursive: true });
   fs.appendFileSync(path.join(out, `results-${process.pid}.jsonl`), `${JSON.stringify(rec)}\n`);
 }
 
-// A provider whose cells depend on what it found (shim-surface reports only gaps) says that it finished: with no such line, a
-// run that was killed reads the same as one that found nothing (scripts/fidelity-matrix-record.mjs). Never a .jsonl.
-function finishedJudging(driverFile) {
+const MARK_KEYS = ['file', 'platform', 'subject', 'row', 'family', 'whole', 'call', 'mode'];
+const markLog = (out) => path.join(out, `judging-${process.pid}.log`);
+function mark(out, kind, what) {
+  const m = Object.fromEntries(MARK_KEYS.filter((k) => what[k] !== undefined).map((k) => [k, what[k]]));
+  fs.mkdirSync(out, { recursive: true });
+  fs.appendFileSync(markLog(out), `${JSON.stringify({ [kind]: m })}\n`);
+}
+const wholeFiles = new Set();
+function oweWholeFile(out, file, platform) {
+  const key = [out, file, platform].join('\0');
+  if (wholeFiles.has(key)) return;
+  wholeFiles.add(key);
+  mark(out, 'owed', { file, platform, whole: true });
+  process.once('exit', () => { if (fs.existsSync(markLog(out))) mark(out, 'judged', { file, platform, whole: true }); });
+}
+function owe(what) {
   const out = process.env.CLODE_MATRIX_OUT;
   if (!out) return;
-  fs.mkdirSync(out, { recursive: true });
-  fs.appendFileSync(path.join(out, `finished-${process.pid}.log`), `${driverFile}\n`);
+  const m = { platform: hostPlatform(), ...what };
+  oweWholeFile(out, m.file, m.platform);
+  mark(out, 'owed', m);
+}
+function settled(what) {
+  const out = process.env.CLODE_MATRIX_OUT;
+  if (out) mark(out, 'judged', { platform: hostPlatform(), ...what });
+}
+const startedJudging = (file) => owe({ file, family: 'node:' });
+const finishedJudging = (file) => settled({ file, family: 'node:' });
+
+// Every process's marks under `dir`, at any depth. -> { owed: what was owed and never judged, finished: the node:* providers
+// that finished }. A process's debts are its own: another's judgement of the same call pays none of them. A line that does
+// not parse is the last one of a process killed while writing it.
+function readMarks(dir) {
+  const owed = [], finished = new Set();
+  const logs = (d) => (!fs.existsSync(d) ? [] : fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => {
+    const p = path.join(d, e.name);
+    return e.isDirectory() ? logs(p) : /^judging-.*\.log$/.test(e.name) ? [p] : [];
+  }));
+  for (const file of logs(dir).sort()) {
+    const open = new Map();
+    for (const line of fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean)) {
+      let said;
+      try { said = JSON.parse(line); } catch { continue; }
+      const m = said.owed || said.judged;
+      const k = JSON.stringify(MARK_KEYS.map((x) => m[x]));
+      const at = open.get(k) || { m, n: 0 };
+      at.n = Math.max(0, at.n + (said.owed ? 1 : -1));
+      open.set(k, at);
+      if (said.judged && m.family) finished.add(m.file);
+    }
+    for (const { m, n } of open.values()) if (n) owed.push(m);
+  }
+  return { owed, finished: [...finished].sort() };
 }
 
 function readJsonl(file) {
@@ -160,4 +215,4 @@ function readRigResults(dir = RIG_RESULTS) {
     .map((n) => ({ platform: n.slice(0, -'.jsonl'.length), records: readJsonl(path.join(dir, n)) }));
 }
 
-module.exports = { reportCell, finishedJudging, hostPlatform, readResults, readRigResults, readJsonl, RIG_RESULTS, identityFor, callerFile };
+module.exports = { reportCell, owe, settled, startedJudging, finishedJudging, readMarks, hostPlatform, readResults, readRigResults, readJsonl, RIG_RESULTS, identityFor, callerFile };

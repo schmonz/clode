@@ -27,18 +27,20 @@ test('quaude\'s --debug log of an interactive session (boot, a turn, /tui, /quit
     const use = { ...IREAD, input: { file_path: file } };
     const answered = (m) => toolResultText(m, use.id).includes('DEBUGLOG-NOTE-7');
     assertFailsOnMissingOutput(answered, use, 'interactive');
+    // the fidelity matrix's Read cell (interactive), when native ran this same session (test/tool-driver.cjs noteToolCells)
+    const noteCell = (label, side) => {
+      if (side && side.turn) noteToolCells(label, side, [[use, answered(side.raw)]], side.status === 0 ? [] : [`${label}: the session did not run to /quit`]);
+    };
     const r = await driveTool({ tool: use, base, interactive: true, prompt: 'read the note',
       setup: (work) => fs.writeFileSync(path.join(work, 'note.txt'), 'DEBUGLOG-NOTE-7\n'),
       after: [{ label: 'tui', send: '/tui fullscreen' }, { label: 'tui-enter', send: '\r' },
         // until the menu offers /exit (quit): /tui fullscreen restarts and resumes the session, and an Enter typed before
         // the prompt has taken /quit was lost (p82: still restarting; p86, 2026-12-08: the menu not yet settled)
-        { label: 'quit', send: '/quit', until: '/exit (quit)' }, { label: 'quit-enter', send: '\r', exits: true }] });
+        { label: 'quit', send: '/quit', until: '/exit (quit)' }, { label: 'quit-enter', send: '\r', exits: true }] })
+      // a refused debug log: driveTool noted quaude's half as that failure, and native's, which ran, makes it a cell
+      .catch((e) => { noteCell('native', e.sides && e.sides.native); throw e; });
     if (r.quaude.absent) { t.skip(r.quaude.absent); return; }
-    // the fidelity matrix's Read cell (interactive), when native ran this same session (test/tool-driver.cjs noteToolCells)
-    for (const label of ['quaude', 'native']) {
-      const side = r[label];
-      if (side.turn) noteToolCells(label, side, [[use, answered(side.raw)]], side.status === 0 ? [] : [`${label}: the session did not run to /quit`]);
-    }
+    for (const label of ['quaude', 'native']) noteCell(label, r[label]);
     assert.strictEqual(r.quaude.status, 0, `the session did not run to /quit: ${r.quaude.stderr}\n${r.quaude.stdout.slice(-800)}`);
     assert.ok(answered(r.quaude.raw), `the turn's Read did not answer: ${JSON.stringify(toolResultText(r.quaude.raw, use.id))}`);
     // driveTool already rejected on a finding; this says which judgement it was, and that one happened

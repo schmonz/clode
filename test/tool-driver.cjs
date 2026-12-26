@@ -89,7 +89,9 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 //   debugLog         the side's --debug-file, as text (null when it wrote none). EVERY side runs with one, and driveTool
 //                    holds quaude's to native's (test/debug-log-gate.cjs) and REJECTS with the offending lines on a
 //                    finding; the judgement is out.debugLog. The rejection carries the sides that ran (`sides`), so a
-//                    test that also judges naude against this native turn still has it. A naude's log is not judged:
+//                    test that also judges naude against this native turn still has it.
+//                    A file that notes its matrix cells has quaude's half noted as failed first, so a test whose driveTool ran
+//                    native too notes native's half from `sides`. A naude's log is not judged:
 //                    the gate's rules are about the shim quaude runs on.
 //   turn             what the turn ran: { bin, args, allowedTools, scripted, interactive, switches, env (its keys), settings
 //                    (files setup wrote that are settings), shell (opts.env.SHELL, or null) }; modeTurnFinding judges it
@@ -293,6 +295,14 @@ function nativeOf(opts) {
 // A naude is the caller's: only a file that judges one builds one.
 const naudeOf = (opts) => (fs.existsSync(String(opts.naude)) ? { bin: opts.naude } : { absent: `naude ${opts.naude} does not exist` });
 
+// What a turn of these options runs, as SIDE.turn says it (all but the binary and the settings its fixture wrote).
+function plannedTurn(opts, rules) {
+  const scripted = [...new Set(rules.map((r) => r.tool.name))].join(',');
+  return { args: [...(opts.args || [])], allowedTools: opts.allowedTools === undefined ? scripted : opts.allowedTools, scripted, interactive: !!opts.interactive,
+    after: afterSteps(opts).map((st) => st.label), switches: { ...(opts.switches || {}) }, env: Object.keys(opts.env || {}).sort(),
+    shell: (opts.env && opts.env.SHELL) || null };
+}
+
 async function runSide(side, bin, rules, opts, base) {
   const work = path.join(base, 'work');
   fs.rmSync(work, { recursive: true, force: true });
@@ -327,8 +337,7 @@ async function runSide(side, bin, rules, opts, base) {
     },
   });
   try {
-    const names = [...new Set(rules.map((r) => r.tool.name))];
-    const allowed = opts.allowedTools === undefined ? names.join(',') : opts.allowedTools;
+    const { scripted, allowedTools: allowed } = plannedTurn(opts, rules);
     const flags = [...(allowed === null ? [] : ['--allowedTools', allowed]), ...(opts.args || [])];
     // The debug log is not in SIDE.turn.args: it is the harness's, not the turn's, so no mode cell differs by it.
     const runFlags = [...flags, ...debugFileArgs(debugFile)];
@@ -351,10 +360,7 @@ async function runSide(side, bin, rules, opts, base) {
       exit: r.exit,
       keychain: fs.existsSync(kc.log) ? fs.readFileSync(kc.log, 'utf8').split('\n').filter(Boolean) : [],
       debugLog: readLog(debugFile),
-      turn: { bin, args: [...(opts.args || [])], allowedTools: allowed, scripted: names.join(','), interactive: !!opts.interactive,
-        after: afterSteps(opts).map((st) => st.label),
-        switches: { ...(opts.switches || {}) }, env: Object.keys(opts.env || {}).sort(), settings,
-        shell: (opts.env && opts.env.SHELL) || null },
+      turn: { bin, ...plannedTurn(opts, rules), scripted, settings },
       inspected: opts.inspect ? opts.inspect(work, base) : undefined,
     };
   } finally { await mock.close(); }
@@ -510,6 +516,8 @@ function driveTool(opts = {}) {
   if (opts.base !== undefined && !(typeof opts.base === 'string' && path.isAbsolute(opts.base))) {
     throw new Error(`driveTool: base must be an absolute temp dir, got ${JSON.stringify(opts.base)}`);
   }
+  // THE FIDELITY MATRIX: a file that notes its tool cells owes each call it is about to drive a judgement (oweToolCells).
+  const judging = process.env.CLODE_MATRIX_OUT ? notingFile() : null;
   return (async () => {
     const own = opts.base === undefined;
     const base = own ? fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tool-driver-'))) : opts.base;
@@ -517,6 +525,7 @@ function driveTool(opts = {}) {
       const out = { base };
       const sides = [['quaude', quaudeOf(opts)], ['native', nativeOf(opts)], ...(opts.naude === undefined ? [] : [['naude', naudeOf(opts)]])];
       for (const [side, which] of sides) {
+        if (judging && which.bin !== undefined) toolCells.owe(side, rules.map((r) => r.tool), plannedTurn(opts, rules), judging);
         out[side] = which.bin === undefined ? (which.absent !== undefined ? { absent: which.absent } : { skipped: which.skipped })
           : await runSide(side, which.bin, rules, opts, base);
       }
@@ -528,7 +537,12 @@ function driveTool(opts = {}) {
         try {
           out.debugLog = assertDebugLogClean({ label: 'driveTool: quaude', quaude: out.quaude.debugLog,
             reference: out.native.debugLog });
-        } catch (e) { throw Object.assign(e, { sides: out }); }
+        } catch (e) {
+          // refused before the caller could judge: quaude's half of every call is this failure, so its rows read diverge once
+          // native's half is in, never another provider's match
+          if (judging) toolCells.note('quaude', out.quaude, rules.map((r) => [r.tool, false]), [e.message], judging);
+          throw Object.assign(e, { sides: out });
+        }
       }
       return out;
     } finally { if (own) fs.rmSync(base, { recursive: true, force: true }); }
@@ -586,6 +600,9 @@ function ptyHarnessMissing() {
 //     controller, 2026-12-25): a native turn that timed out reports nothing, whatever its check said (the reference
 //     never finished). A quaude turn that timed out where native's FINISHED within the same budget is a hang native did
 //     not have: diverge, the detail saying so. The test itself still fails either way, so it stays visible.
+//   - A CALL OWES ITS JUDGEMENT FROM BEFORE ITS TURN RUNS (oweToolCells, which driveTool calls for a file that calls
+//     noteToolCells): one that never gets it, because native's half failed or never ran, the test died first or the process
+//     was killed, holds back its row's match (report-cell.cjs owe, model.cjs standing).
 // A no-op unless CLODE_MATRIX_OUT is set: pairing reads the native's carve (seconds), which a plain suite run never pays.
 
 // The modes a turn RAN, from SIDE.turn: interactive, --permission-mode <m>, unlisted (no --allowedTools), else print;
@@ -653,6 +670,8 @@ function makeToolCellLedger({
   pin = () => require('./provider-resolve.cjs').pinnedVersion(),
   declaredOf = (id) => require('../scripts/lib/tool-result.cjs').declaredModes(id),
   enabled = () => !!process.env.CLODE_MATRIX_OUT,
+  marks = null,   // where owed and judged calls are written: the process's own ledger's alone too
+  referenceBin = () => require('./provider-resolve.cjs').rgOracle(process.env),   // the native that would judge, when one runs here
   recorded = null,   // the rig's mode is read by the process's own ledger alone (toolCells): a test's pairs what it is given
 } = {}) {
   const pending = new Map(), natives = new Map();
@@ -679,7 +698,20 @@ function makeToolCellLedger({
   function settle(e, subject) {
     pinnedNative(e.native.bin);
     if (e.native.timedOut || !e.native.same) return;
-    judgeHalf(e, subject, { row: rowOf(e.native.bin, e.use, e.mode), reference: 'upstream', answer: brief(e.native.result) });
+    const row = rowOf(e.native.bin, e.use, e.mode);
+    judgeHalf(e, subject, { row, reference: 'upstream', answer: brief(e.native.result) });
+    if (marks) marks.settled({ file: e.file, subject, row, call: e.use.id, mode: e.mode });
+  }
+  // A subject is about to run a turn holding these calls: each is owed a judgement in every mode it claims, where a reference is
+  // meant to run. With recorded answers the recording itself names every call (scripts/fidelity-matrix-record.mjs coverage).
+  function owe(label, uses, turn, file) {
+    if (!marks || !enabled() || !SUBJECTS.includes(label) || (recorded && recorded.usingRecorded())) return;
+    const bin = referenceBin();
+    if (!bin) return;
+    for (const use of uses) {
+      const declared = declaredOf(use.id);
+      for (const mode of turnModes(turn)) if (declared.has(mode)) marks.owe({ file, subject: label, row: rowOf(bin, use, mode), call: use.id, mode });
+    }
   }
   // One subject's half against the reference's answer, live or recorded: the one place a tool cell's verdict is made.
   function judgeHalf(e, subject, { row, reference, answer, recording }) {
@@ -695,7 +727,7 @@ function makeToolCellLedger({
     report({ row, subject, verdict: ok ? 'match' : 'diverge', reference, referenceOutput: answer, driverFiles: [e.file],
       ...(recording ? { recording } : {}), ...(detail === undefined ? {} : { detail }), ...(failed ? { failed } : {}) });
   }
-  function note(label, side, verdicts, turnFindings = []) {
+  function note(label, side, verdicts, turnFindings = [], from = null) {
     const observing = !!recorded && label === 'native' && recorded.observing();
     if (!enabled() && !observing) return;
     if (!SUBJECTS.includes(label) && label !== 'native') throw new Error(`noteToolCells: a side is quaude's, naude's or native's, not ${JSON.stringify(label)}`);
@@ -704,7 +736,7 @@ function makeToolCellLedger({
       && (v[2] === undefined || (v[1] === false && ((typeof v[2] === 'string' && v[2]) || v[2] === PINNED))))) {
       throw new Error('noteToolCells: verdicts are [[USE, same, finding or PINNED], ...], each USE a tool_use, same a boolean, and the third only where same is false');
     }
-    const file = require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
+    const file = from || require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
     const t = side.turn;
     // the scenario: everything the turn ran but the binary, so a subject's turn pairs only with native's run of the same one
     // (t.scenario: what else tells two turns of one driver apart, for a driver that runs its turns without driveTool)
@@ -748,9 +780,19 @@ function makeToolCellLedger({
       }
     }
   }
-  return { note, pending, natives };
+  return { note, owe, pending, natives };
 }
-const toolCells = makeToolCellLedger({ recorded: require('./fidelity/matrix/recorded-reference.cjs') });
+const toolCells = makeToolCellLedger({ recorded: require('./fidelity/matrix/recorded-reference.cjs'),
+  marks: { owe: (m) => require('./fidelity/matrix/report-cell.cjs').owe(m), settled: (m) => require('./fidelity/matrix/report-cell.cjs').settled(m) } });
+const thisCaller = () => require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
+// The file driving this turn, when it notes tool cells; one that judges its turn another way (rg-differential) owes none here.
+function notingFile() {
+  const file = thisCaller();
+  return /\bnoteToolCells\(/.test(fs.readFileSync(path.join(__dirname, '..', file), 'utf8')) ? file : null;
+}
+// oweToolCells(label, uses, turn): for a driver that runs its turns without driveTool, called right before one, where its
+// native half is meant to run too.
+const oweToolCells = (label, uses, turn) => toolCells.owe(label, uses, turn, process.env.CLODE_MATRIX_OUT ? thisCaller() : null);
 // noteToolCells(label, side, verdicts, turnFindings): the drivers' one call (see above).
 const noteToolCells = (...a) => toolCells.note(...a);
 
@@ -763,4 +805,4 @@ function shellPath(p) {
   return `'${String(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;
 }
 
-module.exports = { noteToolCells, PINNED, makeToolCellLedger, nativeVersion, turnModes, canonNames, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };
+module.exports = { noteToolCells, oweToolCells, PINNED, makeToolCellLedger, nativeVersion, turnModes, canonNames, shellPath, waitForLog, WAIT_FOR_LOG_MS, driveTool, sideEnv, DONE, TOOL_SWITCHES, MODE_TURNS, modeTurnFinding, modeTurnFindingFor, shadowKeychain, keychainShadowFinding, CLASSIFIER_STOP, classifierAnswer, ptyHarnessMissing, SCALE, interactiveLimits };

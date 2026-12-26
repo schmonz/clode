@@ -174,13 +174,12 @@ before(async () => {
   await shoot('link', 'each frame settled, a turn answered with two links, FORCE_HYPERLINK=1', LINK_SCENE);
   await shoot('wrap', 'each frame settled, a turn answered with a table the wrap helper breaks', WRAP_SCENE);
 });
-// What quaude's gate over a scene reads: its skip, its two frames, or the failure that left it none, thrown.
+// What quaude's gate over a scene reads: its skip, its two frames, or the build failure that left it none, thrown.
 function quaudeScene(name, extra = {}) {
   if (Q.skip) return { skip: Q.skip };
   if (Q.broken) throw Q.broken;
   const s = SCENES[name];
-  if (s.refused) throw s.refused;
-  return { ref: s.quaude.ref, sub: s.quaude.sub, subjectFailed: s.quaude.subjectFailed, what: s.what, ...extra };
+  return { ref: s.quaude.ref, sub: s.quaude.sub, subjectFailed: s.quaude.subjectFailed, refused: s.refused, what: s.what, ...extra };
 }
 
 // Every guard judges the same way (frame-diff.cjs scanScene): exact equality, cell for cell, and no claim about

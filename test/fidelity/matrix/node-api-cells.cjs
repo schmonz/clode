@@ -63,7 +63,7 @@ function reportNodeApiCells(cells, { silent = {}, shapeOnly = [], driver, nameUn
     reported.push(row);
     if (c.verdict === 'diverge') diverging++;
   }
-  finished(driverFile);   // even with no cell: that this file found no gap is an answer, and that it never got here is not
+  finished(driverFile);   // even with no cell: that this file found no gap is an answer, and that it never got here is not (startedJudging)
   const done = new Set(reported);
   const shape = shapeOnly.map(rowOfApi).filter((r) => r && family.has(r) && !done.has(r));
   const unjudged = rows.filter((r) => !done.has(r) && !shape.includes(r));

@@ -43,6 +43,7 @@ const collect = require('./shim-surface/collect.cjs');
 const { bundleVersionOf } = refs;
 const { defineGuard, guardTests, BROKEN } = require('./guard.cjs');
 const nodeApi = require('./fidelity/matrix/node-api-cells.cjs');
+const { startedJudging } = require('./fidelity/matrix/report-cell.cjs');
 
 const GOLDEN_PATH = path.join(__dirname, 'shim-surface', 'golden.json');
 
@@ -235,6 +236,7 @@ const shimSurfaceGuard = defineGuard({
     if (process.env.UPDATE_GOLDEN === '1') return { skip: 'UPDATE_GOLDEN=1: this run regenerates the golden map, it does not judge it' };
     const inp = inputs();
     if (inp.skip) return { skip: inp.skip };
+    startedJudging('test/shim-surface.test.cjs');   // killed from here on, no node:* row keeps a match
     if (!fs.existsSync(GOLDEN_PATH)) throw new Error(`missing ${GOLDEN_PATH}; regenerate with UPDATE_GOLDEN=1`);
     const m = measure(inp.cli);
     const { golden, bundleVersion } = goldenOf(inp.cli);

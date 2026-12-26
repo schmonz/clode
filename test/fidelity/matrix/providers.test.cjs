@@ -23,7 +23,7 @@ const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 const { readResults, hostPlatform } = require('./report-cell.cjs');
 
 const { judgeCells, guardCells, hung, HUNG } = require('./differential.cjs');
-const { judge } = require('./model.cjs');
+const { judge, standing } = require('./model.cjs');
 const { builtNaude, naudeNotHere } = require('../../built-binary.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
@@ -71,6 +71,41 @@ test('a quaude half and a native half of one scenario report one cell, against u
       referenceOutput: { text: 'one', isError: false }, driverFiles: ['test/fidelity/matrix/providers.test.cjs'] });
     assert.equal(l.pending.size, 0);
   }
+});
+
+// Final review I7: call A matched; native timed out on call B, which quaude got wrong; the cell was green.
+test('a declared call that was never judged holds back its row, whatever the row\'s other calls said', () => {
+  const B = { name: 'Read', input: { file_path: '/w/b.txt' }, id: 'toolu_prov_read_b' };
+  const owes = [];
+  const key = (m) => JSON.stringify([m.file, m.subject, m.row, m.call, m.mode]);
+  const marks = { owe: (m) => owes.push(m), settled: (m) => { const at = owes.findIndex((o) => key(o) === key(m)); assert.notEqual(at, -1, 'judged what was never owed'); owes.splice(at, 1); } };
+  const run = (nativeOfB) => {
+    owes.length = 0;
+    const l = ledger({ marks, referenceBin: () => '/bin/n' });
+    const FILE = 'test/fidelity/matrix/providers.test.cjs';
+    l.owe('native', [READ], TURN, FILE);
+    assert.deepEqual(owes, [], 'native is the reference, no subject');
+    l.owe('quaude', [READ], TURN, FILE);
+    l.owe('quaude', [B], { ...TURN, env: ['X'] }, FILE);
+    assert.deepEqual(owes.map((o) => [o.row, o.call, o.mode]), [['tool:Read:print', READ.id, 'print'], ['tool:Read:print', B.id, 'print']]);
+    l.note('quaude', side('/bin/q', READ, 'one'), [[READ, true]]);
+    l.note('native', side('/bin/n', READ, 'one'), [[READ, true]]);
+    l.note('quaude', side('/bin/q', B, 'wrong', { env: ['X'] }), [[B, false]]);
+    if (nativeOfB) l.note('native', { ...side('/bin/n', B, 'two', { env: ['X'] }), ...nativeOfB.side }, [[B, nativeOfB.same]]);
+    const records = l.records.map((r) => ({ ...r, platform: 'p' }));
+    return standing(records, owes.map((o) => ({ ...o, platform: 'p' })));
+  };
+  for (const cut of [{ side: { timedOut: true }, same: true }, { side: {}, same: false }, null]) {
+    const s = run(cut);
+    assert.deepEqual([s.kept, s.held.map((h) => h.because)], [[], ['toolu_prov_read_b (print) of test/fidelity/matrix/providers.test.cjs was never judged']], JSON.stringify(cut));
+  }
+  const judged = run({ side: {}, same: true });
+  assert.deepEqual([judged.kept.map((r) => r.verdict), owes], [['match', 'diverge'], []]);
+  // nothing is owed where no reference is meant to run, nor by a call whose controls claimed no mode of the turn
+  const none = ledger({ marks, referenceBin: () => null });
+  none.owe('quaude', [READ], TURN, 'f');
+  ledger({ marks, referenceBin: () => '/bin/n', declaredOf: () => new Set(['interactive']) }).owe('quaude', [READ], TURN, 'f');
+  assert.deepEqual(owes, []);
 });
 
 test('an alias reports as the tool the carve registers it under (KillShell is TaskStop)', () => {
@@ -436,6 +471,62 @@ test('a frame scene where quaude never settled reports F6 diverge; the reference
   assert.match(judge({ ref: frame(), sub: null, settled: { ref: true, sub: false } })[0][2], /^quaude's capture produced no frame/);
   assert.throws(() => judge({ ref: frame(), sub: frame(), settled: { ref: false, sub: true } }), /the reference's was taken at its step's cap/);
   assert.throws(() => judge({ ref: null, sub: frame(), settled: { ref: false, sub: true } }), /the reference produced no frame/);
+});
+
+// Final review C-I2: a refused debug log was thrown from the guard's read(), so the gate failed, its hook was never called, and
+// the row's other provider kept it green.
+test('a scene whose quaude had its debug log refused reports F6 diverge, so the row is red although another provider matched', () => {
+  const FD = require('../../frame-diff.cjs');
+  const G = require('../../guard.cjs');
+  const frame = () => ({ format: 1, cols: 80, rows: 4, links: true, cells: Array.from({ length: 4 }, () => Array.from({ length: 80 },
+    (_, x) => ({ c: String.fromCharCode(0x41 + (x % 26)), w: 1, f: '0:-1', b: '0:-1', a: 0, l: null }))) });
+  const records = [];
+  const cellsOf = (file) => guardCells({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: () => PIN, referenceFinding: FD.SCENE_REFERENCE_FINDING,
+    report: (x) => records.push(x), enabled: () => true, pin: () => PIN, callerFile: () => file });
+  const gate = (o) => G.checkGate({ name: 'prov-frame-refused', floor: 200, read: () => ({ ref: frame(), sub: frame(), what: 'scene', ...o }), scan: FD.scanScene });
+  cellsOf('test/fidelity/interactive-render-diff.test.cjs')(gate({}));
+  const refused = gate({ refused: new Error('says what it must not: shim fault: zlib.gzipSync not implemented') });
+  cellsOf('test/fidelity/interactive-frame-diff.test.cjs')(refused);
+  assert.equal(refused.verdict, 'VIOLATION');
+  assert.deepEqual(records.map((r) => r.verdict), ['match', 'diverge']);
+  assert.match(records[1].detail, /^quaude's debug log was refused: .*zlib\.gzipSync/);
+  assert.equal(judge(records.map((r) => ({ ...r, identity: { e: 1 } })), { e: 1 }).state, 'red');
+});
+// the two gates read their captures that way: neither throws the refusal out of its read()
+test('the frame and session gates hand a refused debug log to their scan', () => {
+  for (const f of ['interactive-frame-diff', 'interactive-session-diff']) {
+    const src = fs.readFileSync(path.join(__dirname, '..', `${f}.test.cjs`), 'utf8');
+    assert.doesNotMatch(src, /throw \S*\.refused/, f);
+    assert.match(src, /refused: (?:s|CAPS\[name\])\.refused/, f);
+  }
+});
+
+// driveTool rejects on quaude's debug log before its caller can note the turn's cells.
+test('a quaude whose debug log driveTool refuses has its half noted as failed first: its row diverges once native\'s is in', async (t) => {
+  const { rgOracle, rgOracleSkip } = require('../../provider-resolve.cjs');
+  const native = rgOracle(process.env);
+  if (process.platform === 'win32' || !native) { t.skip(native ? 'the fake quaude is a shell script' : rgOracleSkip(process.env)); return; }
+  const { driveTool, noteToolCells } = require('../../tool-driver.cjs');
+  const { assertFailsOnMissingOutput, toolResultText } = require('../../../scripts/lib/tool-result.cjs');
+  const { readMarks } = require('./report-cell.cjs');
+  const USE = { name: 'Read', input: { file_path: '/w/refused.txt' }, id: 'toolu_prov_refused' };
+  assertFailsOnMissingOutput((m) => toolResultText(m, USE.id).includes('one'), USE);
+  const [dir, out] = [tmp(), tmp()];
+  const quaude = path.join(dir, 'quaude');
+  fs.writeFileSync(quaude, '#!/bin/sh\nwhile [ "$1" != --debug-file ]; do shift; done\n'
+    + 'printf "%s\\n" "2026-11-23T13:25:21.281Z [DEBUG] started" "2026-11-23T13:25:21.281Z [ERROR] Error: node-shim: zlib.gzipSync not implemented" > "$2"\n', { mode: 0o755 });
+  const prev = process.env.CLODE_MATRIX_OUT;
+  process.env.CLODE_MATRIX_OUT = out;
+  try {
+    await assert.rejects(driveTool({ tool: USE, quaude, nativeSkip: 'its half is noted below' }), /shim fault/);
+    assert.deepEqual(readMarks(out).owed.filter((o) => !o.whole).map((o) => [o.subject, o.row, o.call]), [['quaude', 'tool:Read:print', USE.id]], 'owed until native is in');
+    noteToolCells('native', { ...side(native, USE, 'one'), results: { [USE.id]: null } }, [[USE, true]]);
+    assert.deepEqual(readMarks(out).owed.filter((o) => !o.whole), []);
+  } finally { if (prev === undefined) delete process.env.CLODE_MATRIX_OUT; else process.env.CLODE_MATRIX_OUT = prev; }
+  const [rec, ...more] = readResults(out);
+  assert.deepEqual([rec.row, rec.subject, rec.verdict, rec.failed, more], ['tool:Read:print', 'quaude', 'diverge', true, []]);
+  assert.match(rec.detail, /shim fault: .*zlib\.gzipSync/);
+  for (const d of [dir, out]) fs.rmSync(d, { recursive: true, force: true });
 });
 
 // THE CONPTY RULE IS NEVER SILENT (Task 8c review): a match that rests on it says so in the cell, where and on how many.
