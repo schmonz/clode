@@ -23,7 +23,8 @@
 //       verdict. SKIP never reaches it; BROKEN (the guard was blind) and any finding `referenceFinding` matches report
 //       NOTHING; otherwise VIOLATION is diverge (the findings) and OK is match.
 //   spec.conditions  what both sides were run under, when it is part of what the cell says (test/stated-renderer.cjs):
-//       it opens the detail of every record, match included.
+//       it opens the detail of every record, match included. A function is asked when the record is made.
+//   What a passing guard saw differ and did not count (test/guard.cjs `letThrough`) closes a match's detail.
 //   reportVerdict(spec, { verdict, detail, failed })  for a test that has already judged many rows at once
 //       (node-api-cells.cjs, the node:* family).
 //
@@ -107,7 +108,7 @@ function emit(s, verdict, detail, referenceOutput, failed = false) {
   const driverFiles = s.driverFiles || [s.callerFile()];
   for (const row of s.rows) {
     const said = detail === undefined ? undefined : failed ? failureDetail(s, row, detail) : detail;
-    const d = [s.conditions, said].filter((x) => x !== undefined).map(String).join('; ');
+    const d = [typeof s.conditions === 'function' ? s.conditions() : s.conditions, said].filter((x) => x !== undefined).map(String).join('; ');
     s.report({ row, subject: s.subject, platform: s.platform, verdict, reference: s.reference,
       referenceOutput: referenceOutput === undefined ? null : referenceOutput, driverFiles,
       ...(d === '' ? {} : { detail: clip(d) }) });
@@ -144,7 +145,7 @@ function guardCells(spec) {
     if (r.findings.some(isRef)) return;
     checkPin(s.reference, typeof s.referenceVersion === 'function' ? s.referenceVersion() : s.referenceVersion, s.pin);
     const out = { examined: r.examined };
-    if (r.verdict === 'OK') emit(s, 'match', undefined, out);
+    if (r.verdict === 'OK') emit(s, 'match', (r.letThrough || []).join('; ') || undefined, out);
     else emit(s, 'diverge', s.detail ? s.detail(r) : r.findings.join('; '), out, true);
   };
 }

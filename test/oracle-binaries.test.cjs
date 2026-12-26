@@ -21,8 +21,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { tjsPath } = require('./node-shim-helper.cjs');
+const { buildProduct } = require('./built-binary.cjs');
 const { startMockAnthropic } = require('./mock-anthropic-helper.cjs');
-const { REPO, stageProviderCli, providerSkipReason, runBinaryAsync } = require('./oracle-models.cjs');
+const { REPO, stageProviderCli, providerSkipReason, resolveProviderBin, runBinaryAsync } = require('./oracle-models.cjs');
 const { seaBin } = require('../scripts/platform-tag.cjs');
 
 const BUILD_TIMEOUT = 15 * 60 * 1000;
@@ -42,10 +43,7 @@ function buildNaude(cli) {
 }
 
 function buildQuaude(outDir) {
-  const out = path.join(outDir, 'quaude');
-  execFileSync(path.join(REPO, 'scripts', 'stage0.mjs'), ['build', '--out', out],
-    { stdio: 'pipe', timeout: BUILD_TIMEOUT, cwd: REPO });
-  return out;
+  return buildProduct({ dir: outDir, provider: resolveProviderBin(process.env), engine: tjsPath(), timeout: BUILD_TIMEOUT });
 }
 
 test('naude and quaude binaries agree on the same baked Claude Code', async (t) => {

@@ -85,7 +85,7 @@ const { captureFrames } = require('../frame-oracle.cjs');
 const { corrupt, cloneFrame, settleScene, scanScene, SCENE_REFERENCE_FINDING } = require('../frame-diff.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
-const { RENDERER } = require('../stated-renderer.cjs');
+const { rendererConditions } = require('../stated-renderer.cjs');
 
 const ROWS = 40, COLS = 100;
 // EVERY FRAME IS A SETTLED ONE, NOT ONE READ AT A CLOCK TIME (2026-11-24). Each scene is a
@@ -163,8 +163,8 @@ before(async () => {
 // welcome box, the prompt, wide and combining glyphs) are RECIPE F6, against the pinned native whose version the quaude
 // reports. A finding about the reference (it never painted what the scene is for; links unobservable) judges nothing.
 // The link and wrap scenes report no cell: no row names them.
-const F6 = { reference: 'upstream', referenceVersion: () => VERSION, referenceFinding: SCENE_REFERENCE_FINDING,
-  conditions: RENDERER.conditions };
+const F6 = (frames) => ({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: () => VERSION,
+  referenceFinding: SCENE_REFERENCE_FINDING, conditions: () => rendererConditions(frames().ref, frames().sub) });
 const scanFrames = scanScene;
 
 // A synthetic control that is a real-shaped frame: FLOOR+50 painted cells, so
@@ -199,7 +199,7 @@ guardTests(defineGuard({
     const ref = controlFrame();
     return { ref, sub: corrupt(cloneFrame(ref), 'glyph', { y: 1, x: 10 }), what: 'synthetic control' };
   },
-}), undefined, { onGate: guardCells({ rows: ['recipe:F6'], ...F6 }) });
+}), undefined, { onGate: guardCells(F6(() => FRAMES)) });
 
 // The typed scene: the prompt row carries wide CJK, emoji sequences, a flag and a
 // combining mark (see the header). Same shape as the gate above; the reference must also
@@ -224,7 +224,7 @@ guardTests(defineGuard({
     sub.cells[2][1] = { ...sub.cells[2][2], w: 1 };
     return { ref, sub, what: 'synthetic control', mustShow: String.fromCodePoint(0x4e2d) };
   },
-}), undefined, { onGate: guardCells({ rows: ['recipe:F6'], ...F6 }) });
+}), undefined, { onGate: guardCells(F6(() => TYPED_FRAMES)) });
 
 // The link scene: a turn answered with a markdown link and a bare URL (see the header). The
 // reference must show the reply and paint both links. The control is the phase-4 regression

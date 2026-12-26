@@ -158,11 +158,11 @@ test('read() returning undefined is refused with a named error', () => {
 function mockHarness() {
   const results = [];
   const test = (name, fn) => {
-    const skips = [];
-    const t = { skip: (msg) => skips.push(msg) };
+    const skips = [], diagnostics = [];
+    const t = { skip: (msg) => skips.push(msg), diagnostic: (msg) => diagnostics.push(msg) };
     let error = null;
     try { fn(t); } catch (e) { error = e; }
-    results.push({ name, error, skips });
+    results.push({ name, error, skips, diagnostics });
   };
   return { test, assert, results };
 }
@@ -208,4 +208,22 @@ test('guardTests: a SKIP gate routes through t.skip without failing the subtest'
   assert.strictEqual(h.results[1].error, null, 'a SKIP gate must not fail the subtest');
   assert.strictEqual(h.results[1].skips.length, 1);
   assert.match(h.results[1].skips[0], /no provider staged/);
+});
+
+// What a scan saw differ and did not count changes no verdict, and is never silent: a green gate prints it too.
+test('letThrough is printed by a passing and by a failing gate, under the guard\'s name, and changes neither verdict', () => {
+  for (const [text, verdict] of [['clean', G.OK], [null, G.VIOLATION]]) {
+    const name = `gt-let-${Math.random().toString(36).slice(2)}`;
+    const g = G.defineGuard({ name, read: () => ({ text }), control: () => ({ text: null }),
+      scan: (i) => ({ examined: 1, findings: i.text === null ? ['bad'] : [], letThrough: ['one blank'] }) });
+    let seen = null;
+    const h = mockHarness();
+    G.guardTests(g, h, { onGate: (r) => { seen = r; } });
+    assert.strictEqual(seen.verdict, verdict);
+    assert.deepStrictEqual(h.results[1].diagnostics, [`${name}: one blank`]);
+    assert.strictEqual(h.results[1].error === null, verdict === G.OK);
+  }
+  const bad = G.defineGuard({ name: `gt-let-${Math.random().toString(36).slice(2)}`, read: () => ({}), control: () => ({}),
+    scan: () => ({ examined: 1, findings: [], letThrough: [''] }) });
+  assert.throws(() => G.checkGate(bad), /letThrough/);
 });

@@ -18,11 +18,11 @@ const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('../e2e.cjs');
 const { captureSession, frameText, seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
+const { buildProduct } = require('../built-binary.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
-const { RENDERER, rendererFinding } = require('../stated-renderer.cjs');
+const { RENDERER, rendererFinding, rendererConditions } = require('../stated-renderer.cjs');
 
-const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
 // that runs here), never `claude` from PATH: that is the operator's own install, at whatever version its updater chose.
 function nativeClaude() { return require('../../scripts/lib/native-oracle.cjs').resolveNativeClaude(); }
@@ -41,6 +41,7 @@ function lineWidths(screen) {
 const NARROW = 60;
 
 let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, DIR = null, NVER = null, QUAUDE_ERR = null;
+const FRAMES = {};   // each side's judged frame, for what the cell may say of the renderer
 before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
@@ -53,13 +54,10 @@ before(async () => {
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-resize-'));
-  const quaude = path.join(DIR, 'quaude');
-  const build = spawnSync(process.execPath, [ENTRY, 'build', '--out', quaude], {
-    encoding: 'utf8', timeout: 300000,
-    env: { ...process.env, CLODE_CLAUDE_BIN: native, CLODE_CACHE: path.join(DIR, 'cache'), CLODE_TJS: tjsPath(), DYLD_INSERT_LIBRARIES: '' },
-  });
-  if (build.status !== 0) { SKIP = `clode build failed:\n${build.stdout}\n${build.stderr}`; return; }
-  if (nver !== version([quaude], cleanEnv())) { SKIP = 'version mismatch native vs quaude'; return; }
+  const quaude = buildProduct({ dir: DIR, provider: native, engine: tjsPath() });
+  // Built from this very native, so another version, or none, is the build's failure, never a skip.
+  const qver = version([quaude], cleanEnv());
+  if (nver !== qver) throw new Error(`the quaude built from native ${nver} says ${JSON.stringify(qver)}`);
   // Start wide (100); once boot has settled, resize down to 60 cols; take the frame once the
   // reflow the resize causes has been painted and has settled. It used to resize at a fixed 5 s
   // and read the screen at 9 s, a guess a loaded box outruns (test/fixed-window-captures.test.cjs).
@@ -71,6 +69,7 @@ before(async () => {
       const last = s.frames[s.frames.length - 1];
       throw new Error(`${who} never repainted and settled after the resize (${JSON.stringify(s.frames.map((f) => [f.label, f.settled, f.ms]))}):\n${last ? frameText(last.frame) : ''}`);
     }
+    FRAMES[who] = narrow.frame;
     const odd = rendererFinding(narrow.frame, who);
     if (odd) throw new Error(odd);
     return frameText(narrow.frame);
@@ -120,6 +119,6 @@ function quaudeReflowed() {
 test('quaude reflows to the same width as native on SIGWINCH (no stale wide frame)', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
   judgeCells({ rows: ['recipe:D6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lineWidths(NATIVE),
-    conditions: RENDERER.conditions },
+    conditions: () => rendererConditions(FRAMES.native, FRAMES.quaude) },
     { reference: nativeReflowed, subject: quaudeReflowed });
 });

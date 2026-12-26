@@ -251,7 +251,7 @@ test('the committed files parse and have the documented shapes', () => {
   assert.deepEqual(G.compileNamed(named).broken, []);
   for (const [k, e] of Object.entries(named)) {
     assert.ok(new Set(golden.rows).has(k.split('|')[0]), `${k} names a golden row`);
-    assert.match(e.because, /(BACKLOG\.md|memory|libexec\/)/, `${k} cites where the divergence is recorded`);
+    assert.match(e.because, /(BACKLOG\.md|memory|libexec\/|test\/[\w-]+\.cjs)/, `${k} cites where the divergence is recorded`);
   }
 });
 

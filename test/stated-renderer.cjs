@@ -6,7 +6,9 @@
 // load and network decide, for each side separately. A test that left it open compared native with quaude in one renderer
 // or the other at random, and could compare two different ones. The two are not interchangeable: in the classic renderer
 // native and quaude boot to frames that differ in the colour of four blanks (2.1.337, darwin-arm64, 3 runs in 3), because
-// the bytes it writes depend on how many repaints the footer took, which is each side's own startup speed.
+// the bytes it writes depend on how many repaints the footer took, which is each side's own startup speed. That is a known
+// difference, not an accepted one, and nothing compares the classic renderer: named.json's pending
+// `env:CLAUDE_CODE_NO_FLICKER|quaude|darwin-arm64`.
 //
 // So every such test gives BOTH sides RENDERER.env and holds each frame to it (rendererFinding), and the matrix cell's
 // detail says which it was. Fullscreen, because it is what the flag serves today.
@@ -21,14 +23,21 @@ const RENDERER = Object.freeze({
   name: 'fullscreen',
   screen: 'alternate',
   env: Object.freeze({ CLAUDE_CODE_NO_FLICKER: '1' }),
-  conditions: 'renderer: fullscreen on both sides (CLAUDE_CODE_NO_FLICKER=1)',
 });
+
+// What a cell says about it, from the two sides' frames: that both painted it only where both screens were seen. On
+// Windows ConPTY hides which screen a program is on (tui-screen.cjs screenOf), so there it says what was asked for.
+function rendererConditions(ref, sub) {
+  const unseen = [['the reference', ref], ['quaude', sub]].filter(([, f]) => !f || !f.screen).map(([who]) => who);
+  if (!unseen.length) return `renderer: ${RENDERER.name} on both sides (CLAUDE_CODE_NO_FLICKER=1)`;
+  return `renderer: ${RENDERER.name} asked of both sides (CLAUDE_CODE_NO_FLICKER=1), not observed on ${unseen.join(' or ')}`;
+}
 
 // null when the frame is of the stated renderer's screen, or its screen could not be observed (tui-screen.cjs screenOf:
 // Windows; a synthetic frame), else the finding.
 function rendererFinding(frame, who) {
   if (!frame || !frame.screen || frame.screen === RENDERER.screen) return null;
-  return `${who} painted the ${frame.screen} screen, not the ${RENDERER.screen} one of the stated renderer (${RENDERER.conditions})`;
+  return `${who} painted the ${frame.screen} screen, not the ${RENDERER.screen} one of the stated renderer (${RENDERER.name}, CLAUDE_CODE_NO_FLICKER=1)`;
 }
 
-module.exports = { RENDERER, rendererFinding };
+module.exports = { RENDERER, rendererFinding, rendererConditions };

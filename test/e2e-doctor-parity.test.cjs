@@ -8,11 +8,10 @@ const { spawnSync } = require('node:child_process');
 const { sandbox, REPO, NODE } = require('./e2e.cjs');
 const { captureSession, frameText, seedClaudeProfile } = require('./e2e-pty.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
-const { stateRoot } = require('./state-root-helper.cjs');
+const { buildProduct } = require('./built-binary.cjs');
 const { RENDERER } = require('./stated-renderer.cjs');
 const { liveRenderSkipReason } = require('./live-render-helper.cjs');
 
-const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 const DOCTOR_PARITY = path.join(REPO, 'test', 'doctor-parity.cjs');
 
 // Type "/doctor" (held until it is in the prompt), then Enter (held until the report's footer
@@ -66,28 +65,13 @@ before(async () => {
   // capture reaches the interactive prompt where /doctor works.
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-doctor-parity-'));
-  const quaude = path.join(DIR, 'quaude');
   // clode must build FROM the SAME provider bundle as native (the constructed-clean PATH
   // has no provider); otherwise version-match and the comparison are meaningless. A blobulated
   // quaude carries its deps (incl. a real `ws`) as members — no world/fake-ws needed.
-  const build = spawnSync(process.execPath, [ENTRY, 'build', '--out', quaude], {
-    encoding: 'utf8',
-    timeout: 300000,
-    env: {
-      ...process.env,
-      CLODE_CLAUDE_BIN: native,
-      CLODE_CACHE: path.join(DIR, 'cache'),   // hermetic: never the real cache
-      // stateRoot(DIR): respects test/run.mjs's central CLODE_STATE_ROOT when
-      // present, else falls back to this file's own private DIR -- needed
-      // for a standalone `node --test` run (run.mjs never executes).
-      CLODE_STATE_ROOT: stateRoot(DIR),
-      CLODE_TJS: tjsPath(),
-      DYLD_INSERT_LIBRARIES: '',
-    },
-  });
-  if (build.status !== 0) { SKIP = `clode build failed:\n${build.stdout}\n${build.stderr}`; return; }
+  const quaude = buildProduct({ dir: DIR, provider: native, engine: tjsPath() });
   const cver = version([quaude], cleanEnv(freshHome('doctor-parity-ver-')));
-  if (nver !== cver) { SKIP = `version mismatch: native='${nver}' clode='${cver}'`; return; }
+  // Built from this very native, so another version, or none, is the build's failure, never a skip.
+  if (nver !== cver) throw new Error(`the quaude built from native ${nver} says ${JSON.stringify(cver)}`);
   NATIVE = await doctorScreen([native]);
   CLODE  = await doctorScreen([quaude]);
 });

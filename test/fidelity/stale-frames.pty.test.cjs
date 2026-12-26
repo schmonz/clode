@@ -50,13 +50,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('../e2e.cjs');
 const { seedClaudeProfile, captureSession, frameText } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
+const { buildProduct } = require('../built-binary.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
-
-const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 
 // The PINNED provider (test/provider-resolve.cjs), never the operator's own `claude` (clode-resolve ends at PATH and
 // ~/.local/bin/claude, whatever version its updater last installed): a quaude built from it is not the pin's.
@@ -95,19 +93,7 @@ before(async () => {
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'fidelity-stale-frames-'));
-  const quaude = path.join(DIR, 'quaude');
-  const build = spawnSync(process.execPath, [ENTRY, 'build', '--out', quaude], {
-    encoding: 'utf8',
-    timeout: 300000,
-    env: {
-      ...process.env,
-      CLODE_CLAUDE_BIN: provider,
-      CLODE_CACHE: path.join(DIR, 'cache'),   // hermetic: never the real cache
-      CLODE_TJS: tjsPath(),
-      DYLD_INSERT_LIBRARIES: '',
-    },
-  });
-  if (build.status !== 0) { SKIP = `clode build failed:\n${build.stdout}\n${build.stderr}`; return; }
+  const quaude = buildProduct({ dir: DIR, provider, engine: tjsPath() });
   const s = await captureSession(SBX, { script: SCRIPT, rows: 120, cols: 100, cmd: [quaude] });
   const frame = (label) => s.frames.find((f) => f.label === label);
   OPEN_SCREEN = frame('open') ? frameText(frame('open').frame) : '';

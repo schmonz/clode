@@ -17,11 +17,11 @@ const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('../e2e.cjs');
 const { captureBoot, seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
+const { buildProduct } = require('../built-binary.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
-const { RENDERER, rendererFinding } = require('../stated-renderer.cjs');
+const { RENDERER, rendererFinding, rendererConditions } = require('../stated-renderer.cjs');
 
-const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
 // that runs here), never `claude` from PATH: that is the operator's own install, at whatever version its updater chose.
 function nativeClaude() { return require('../../scripts/lib/native-oracle.cjs').resolveNativeClaude(); }
@@ -43,6 +43,7 @@ function textLines(screen) {
 }
 
 let SKIP = null, NATIVE = '', QUAUDE = '', SBX = null, SBX2 = null, DIR = null, NVER = null, QUAUDE_ERR = null;
+const FRAMES = {};   // each side's judged frame, for what the cell may say of the renderer
 before(async () => {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
@@ -55,13 +56,10 @@ before(async () => {
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-render-'));
-  const quaude = path.join(DIR, 'quaude');
-  const build = spawnSync(process.execPath, [ENTRY, 'build', '--out', quaude], {
-    encoding: 'utf8', timeout: 300000,
-    env: { ...process.env, CLODE_CLAUDE_BIN: native, CLODE_CACHE: path.join(DIR, 'cache'), CLODE_TJS: tjsPath(), DYLD_INSERT_LIBRARIES: '' },
-  });
-  if (build.status !== 0) { SKIP = `clode build failed:\n${build.stdout}\n${build.stderr}`; return; }
-  if (nver !== version([quaude], cleanEnv())) { SKIP = 'version mismatch native vs quaude'; return; }
+  const quaude = buildProduct({ dir: DIR, provider: native, engine: tjsPath() });
+  // Built from this very native, so another version, or none, is the build's failure, never a skip.
+  const qver = version([quaude], cleanEnv());
+  if (nver !== qver) throw new Error(`the quaude built from native ${nver} says ${JSON.stringify(qver)}`);
   // A FRESH, identically seeded sandbox per side, as test/frame-oracle.cjs gives its captures.
   // One shared HOME let the first run's config writes decide what the second one painted:
   // 2.1.283 shows "Auto mode is now Claude Code's default permission mode" once and records
@@ -77,6 +75,7 @@ before(async () => {
   const shoot = async (sbx, cmd, who) => {
     const boot = await captureBoot(sbx, { ...opts, cmd });
     if (!boot.settled) throw new Error(`${who}'s boot frame never painted and settled (${boot.ms} ms):\n${boot.text}`);
+    FRAMES[who] = boot.frame;
     const odd = rendererFinding(boot.frame, who);
     if (odd) throw new Error(odd);
     return boot.text;
@@ -112,7 +111,7 @@ test('quaude initial TUI meaningful text lines match native Claude Code', (t) =>
   if (SKIP) { t.skip(SKIP); return; }
   const nat = textLines(NATIVE), qua = textLines(QUAUDE);
   judgeCells({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: NVER, referenceOutput: [...nat],
-    conditions: RENDERER.conditions }, {
+    conditions: () => rendererConditions(FRAMES.native, FRAMES.quaude) }, {
     reference: () => assert.ok(nat.size > 3, `native render captured too little (${nat.size} lines)`),
     subject: () => {
       paintsClean();

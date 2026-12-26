@@ -43,11 +43,11 @@ const { spawnSync } = require('node:child_process');
 const { REPO } = require('../e2e.cjs');
 const { captureSession, frameText, apeCmd } = require('../e2e-pty.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
+const { buildProduct } = require('../built-binary.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
-const { RENDERER } = require('../stated-renderer.cjs');
+const { RENDERER, rendererFinding, rendererConditions } = require('../stated-renderer.cjs');
 
-const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // The answer must not appear in the prompt, so a rendered match cannot be the
 // echoed input line.
 const PROMPT = 'Reply with only the numeric result of 6 times 7, nothing else.';
@@ -90,7 +90,7 @@ async function liveTurn(cmd) {
     env: { DISABLE_AUTOUPDATER: '1', ...RENDERER.env }, cmd,
   });
   const last = s.frames[s.frames.length - 1];
-  return last ? frameText(last.frame) : '';
+  return { text: last ? frameText(last.frame) : '', frame: last ? last.frame : null };
 }
 
 // SKIP gates BOTH tests (no creds/tjs/build). NATIVE_SKIP gates only the native
@@ -103,7 +103,7 @@ async function liveTurn(cmd) {
 // established (the pinned native resolved) but wasn't (didn't run / version drift /
 // couldn't complete a live turn) — that subset gates the quaude test too, so a
 // missing login reads as a skip everywhere, never as a hard failure.
-let SKIP = null, NATIVE_SKIP = null, NO_REFERENCE_SKIP = null, NATIVE = '', QUAUDE = '', DIR = null, NVER = null;
+let SKIP = null, NATIVE_SKIP = null, NO_REFERENCE_SKIP = null, NATIVE = '', QUAUDE = '', DIR = null, NVER = null, NATIVE_FRAME = null, QUAUDE_FRAME = null;
 before(async () => {
   if (process.env.CLODE_LIVE_ONLINE !== '1') { SKIP = 'live ONLINE opt-in only (set CLODE_LIVE_ONLINE=1; uses your real credentials and spends real tokens)'; return; }
   const liveRenderSkip = liveRenderSkipReason();
@@ -127,17 +127,12 @@ before(async () => {
     NATIVE_SKIP = 'no runnable native Claude Code on this platform (expected off Linux/macOS — quaude is the point)';
   }
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-liveturn-'));
-  const quaude = path.join(DIR, 'quaude');
-  const build = spawnSync(process.execPath, [ENTRY, 'build', '--out', quaude], {
-    encoding: 'utf8', timeout: 400000,
-    env: { ...process.env, CLODE_CLAUDE_BIN: provider, CLODE_CACHE: path.join(DIR, 'cache'), CLODE_TJS: tjsPath(), DYLD_INSERT_LIBRARIES: '' },
-  });
-  if (build.status !== 0) { SKIP = `clode build failed:\n${build.stdout}\n${build.stderr}`; return; }
+  const quaude = buildProduct({ dir: DIR, provider, engine: tjsPath(), timeout: 400000 });
   if (native && nver && !NATIVE_SKIP) {
     if (nver !== version([quaude], cleanEnv())) { NATIVE_SKIP = 'version mismatch native vs quaude'; NO_REFERENCE_SKIP = NATIVE_SKIP; }
     else {
       NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
-      NATIVE = await liveTurn([native]);
+      ({ text: NATIVE, frame: NATIVE_FRAME } = await liveTurn([native]));
       // Native is the comparison probe; logged out/offline means only the
       // comparison is unjudgeable — the quaude turn still stands on its own.
       // But it is ALSO a NO_REFERENCE_SKIP: without a confirmed logged-in
@@ -148,7 +143,7 @@ before(async () => {
       if (!renderedAnswer(NATIVE)) { NATIVE_SKIP = `native could not complete a live turn (logged out/offline/model non-compliant):\n${lines(NATIVE).filter((l) => l.trim()).slice(-6).join('\n')}`; NO_REFERENCE_SKIP = NATIVE_SKIP; }
     }
   }
-  QUAUDE = await liveTurn([quaude]);
+  ({ text: QUAUDE, frame: QUAUDE_FRAME } = await liveTurn([quaude]));
 });
 after(() => { if (DIR) { try { fs.rmSync(DIR, { recursive: true, force: true }); } catch { /* */ } } });
 
@@ -173,6 +168,8 @@ test('quaude renders the live streamed model response in the TUI (a real human t
   if (SKIP || NO_REFERENCE_SKIP) { t.skip(SKIP || NO_REFERENCE_SKIP); return; }
   if (NATIVE_SKIP) { quaudeRendered(); return; }
   judgeCells({ rows: ['recipe:G2'], reference: 'upstream', referenceVersion: NVER, referenceOutput: lines(NATIVE).filter((l) => ANSWER.test(l)),
-    conditions: RENDERER.conditions },
-    { subject: quaudeRendered });
+    conditions: () => rendererConditions(NATIVE_FRAME, QUAUDE_FRAME) }, {
+    reference: () => assert.strictEqual(rendererFinding(NATIVE_FRAME, 'native'), null),
+    subject: () => { assert.strictEqual(rendererFinding(QUAUDE_FRAME, 'quaude'), null); quaudeRendered(); },
+  });
 });

@@ -167,9 +167,9 @@ const { sandbox, REPO } = require('../e2e.cjs');           // or './e2e.cjs' out
 const { seedClaudeProfile, captureSession, frameText } = require('../e2e-pty.cjs');
 const { resolveClaudeBin } = require('../../libexec/clode-resolve.cjs');
 const { tjsPath } = require('../node-shim-helper.cjs');
+const { buildProduct } = require('../built-binary.cjs');
 const { liveRenderSkipReason } = require('../live-render-helper.cjs');   // or './live-render-helper.cjs' outside fidelity/
 
-const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 function realProvider() {
   try { const p = resolveClaudeBin({ env: process.env }); if (p && fs.existsSync(p)) return p; } catch { /* */ }
   return null;
@@ -187,12 +187,7 @@ before(async () => {
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'fidelity-<row>-'));
-  const quaude = path.join(DIR, 'quaude');
-  const build = spawnSync(process.execPath, [ENTRY, 'build', '--out', quaude], {
-    encoding: 'utf8', timeout: 300000,
-    env: { ...process.env, CLODE_CLAUDE_BIN: provider, CLODE_CACHE: path.join(DIR, 'cache'), CLODE_TJS: tjsPath(), DYLD_INSERT_LIBRARIES: '' },
-  });
-  if (build.status !== 0) { SKIP = `clode build failed:\n${build.stdout}\n${build.stderr}`; return; }
+  const quaude = buildProduct({ dir: DIR, provider, engine: tjsPath() });
   const s = await captureSession(SBX, { rows: 120, cols: 100, cmd: [quaude], script: [
     { label: 'type', send: '<hex>', until: '<text the keystrokes put on screen>' },
     { label: 'enter', send: '0d', until: '<text the answer paints>' },

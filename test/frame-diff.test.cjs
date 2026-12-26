@@ -445,7 +445,7 @@ test('a side that painted the other renderer\'s screen is a finding, even when b
   const judged = (a, b) => judgeSessions({ session: 's', a: session(a), b: session(b), sides: SIDES, mustShow: null, differs: 'x' }).findings;
   assert.deepStrictEqual(judged('alternate', 'alternate'), []);
   assert.deepStrictEqual(judged('alternate', 'normal'),
-    [`s: quaude at step "boot" painted the normal screen, not the alternate one of the stated renderer (${RENDERER.conditions})`]);
+    [`s: quaude at step "boot" painted the normal screen, not the alternate one of the stated renderer (${RENDERER.name}, CLAUDE_CODE_NO_FLICKER=1)`]);
   assert.strictEqual(judged('normal', 'normal').length, 2, 'two classic frames agree with each other, not with what the cell says');
   const scene = (a, b) => scanScene({ ref: session(a).frames[0].frame, sub: session(b).frames[0].frame, what: 'x' }).findings;
   assert.deepStrictEqual(scene('alternate', 'alternate'), []);
@@ -469,13 +469,21 @@ const STATUS = {
 test('through ConPTY, a blank that took the colour of the text to its left is not a difference, and is counted', () => {
   const d = diff(rowFrame(STATUS.native), rowFrame(STATUS.quaude));
   assert.deepStrictEqual([d.equal, d.counts.sgr, d.mergedBlanks], [true, 0, 1]);
-  assert.match(describeDiff(rowFrame(STATUS.native), rowFrame(STATUS.quaude), d), /1 blank\(s\) differ only in the foreground/);
+  assert.match(describeDiff(rowFrame(STATUS.native), rowFrame(STATUS.quaude), d), /1 blank\(s\) differ only in foreground, not counted: consistent with ConPTY .*\(row 0 col 17\)/);
   // the link scene's rows 2 and 3: two blanks after the orange logo, written orange on one side, never written on the other
   const logo = diff(rowFrame([['#####  ', ORANGE], ['Opus', GREY]]), rowFrame([['#####', ORANGE], ['~~', DEFAULT], ['Opus', GREY]]));
   assert.deepStrictEqual([logo.equal, logo.mergedBlanks], [true, 2]);
   const scene = scanScene({ ref: rowFrame(STATUS.native), sub: rowFrame(STATUS.quaude), what: 'x' });
   assert.deepStrictEqual(scene.findings, []);
-  assert.match(scene.note, /^x; 1 blank\(s\)/);
+  assert.strictEqual(scene.note, 'x');
+  assert.match(scene.letThrough.join(), /^1 blank\(s\) .*\(row 0 col 17\)$/);
+  assert.deepStrictEqual(scanScene({ ref: rowFrame(STATUS.native), sub: rowFrame(STATUS.native), what: 'x' }).letThrough, []);
+  // a session names the step too, and keeps the count when nothing else differs
+  const session = (o) => ({ exit: null, frames: ['boot', 'reply'].map((label) => ({ label, settled: true, ms: 0, frame: rowFrame(o) })) });
+  const j = judgeSessions({ session: 's', a: session(STATUS.native), b: session(STATUS.quaude), sides: [{ who: 'native', native: true }, { who: 'quaude' }],
+    mustShow: null, differs: 'x' });
+  assert.deepStrictEqual(j.findings, []);
+  assert.deepStrictEqual(j.letThrough.map((l) => l.replace(/ blank.*\(/, ' (')), ['s: step "boot": 1 (row 0 col 17)', 's: step "reply": 1 (row 0 col 17)']);
 });
 
 test('through ConPTY, every difference a terminal shows, or that merging cannot make, is still one', () => {

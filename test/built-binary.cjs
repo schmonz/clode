@@ -1,5 +1,11 @@
 'use strict';
-// builtQuaude() -> { path } | { skip: reason }
+// builtQuaude() -> { path } | { skip: reason }, and it THROWS when the build fails
+//
+// A SKIP IS A MISSING PRECONDITION, NEVER A FAILED BUILD (fidelity-matrix Task 8c, 2026-12-25). With an engine and a
+// provider here, `clode build` failing is the product failing, so buildProduct throws and the test that asked is red.
+// It used to be a skip, and eight Windows tests were green for weeks saying "clode build failed" (CI 51849239267):
+// each named its output `quaude`, a file Windows cannot spawn, so the build's own smoke died. Every test that builds a
+// quaude or a naude to drive goes through buildProduct, which names it; test/built-binary.test.cjs holds them to both.
 //
 // The umbrella's phase 3 rule: the suite drives the BUILT product, not the source
 // tree. This is the ONE seam every gated-on-a-built-quaude test calls through.
@@ -56,7 +62,15 @@ const { tjsPath } = require('./node-shim-helper.cjs');
 const { stateRoot } = require('./state-root-helper.cjs');
 const { isMuslRuntime } = require('../libexec/provider-policy.cjs');
 
-let memo = null; // { path } | { skip } — set at most once per process, by build()
+// One build per process, its failure included: a failed one is thrown again, never built again.
+function once(f) {
+  let r = null;
+  return () => {
+    if (!r) { try { r = { value: f() }; } catch (error) { r = { error }; } }
+    if (r.error) throw r.error;
+    return r.value;
+  };
+}
 
 // The STABLE extraction cache every build here shares (see CLODE_CACHE in build() below).
 // Kept in the ORIGINAL temp dir under test/run.mjs (its per-run root is removed at exit; test/run-tmp.cjs STABLE), so a
@@ -75,17 +89,45 @@ function registerCleanup() {
   });
 }
 
-// build({ cache }) -> { path } | { skip }. `cache` is the CLODE_CACHE the build stages the
+// The file name a built binary has on this host. `clode build` on Windows writes an explicit --out exactly as given
+// (libexec/clode-build.cjs resolveBuildOut; only --target windows-* gains .exe there), and Windows cannot spawn a file
+// with no extension, so the .exe is the caller's to say (ci 47978115857: ~20 Windows rows, spawn ... ENOENT).
+const exeName = (name, platform = process.platform) => (platform === 'win32' && !/\.exe$/i.test(name) ? `${name}.exe` : name);
+
+// buildProduct({ dir, provider, engine, cache }) -> the path of the quaude (or naude) built into `dir`; THROWS, with
+// the build's own output, when it fails. The caller has established its provider and engine (or skipped for want of them).
+function buildProduct({ dir, provider, engine, cache = path.join(dir, 'cache'), naude = false, timeout = 300000, run = spawnSync }) {
+  const name = naude ? 'naude' : 'quaude';
+  const out = path.join(dir, exeName(name));
+  const r = run(process.execPath, [ENTRY, 'build', ...(naude ? ['naude'] : []), '--out', out], {
+    encoding: 'utf8',
+    timeout,
+    env: {
+      ...process.env,
+      CLODE_CLAUDE_BIN: provider,
+      CLODE_TJS: engine,
+      CLODE_CACHE: cache,
+      // Never the real ~/.local/share/clode: run.mjs's central CLODE_STATE_ROOT when the suite set one, else `dir`.
+      CLODE_STATE_ROOT: stateRoot(dir),
+      DYLD_INSERT_LIBRARIES: '',
+    },
+  });
+  if (!r.error && r.status === 0 && fs.existsSync(out)) return out;
+  const how = r.error ? `could not run to its end: ${r.error.message}`
+    : r.status === null ? `was killed by ${r.signal} (its timeout is ${timeout} ms)`
+      : r.status !== 0 ? `failed (status ${r.status})` : `exited 0 and wrote no ${out}`;
+  throw new Error(`clode build ${name} ${how}. An engine and a provider are here, so this is a failure, not a skip:\n${r.stdout || ''}\n${r.stderr || ''}`);
+}
+
+// build({ cache }) -> { path } | { skip }, or throws (buildProduct). `cache` is the CLODE_CACHE the build stages the
 // provider in: STABLE_CACHE unless a caller hands it a scratch copy it has changed (the
 // reset-invisibility gate builds from a carve whose reset thresholds it lowered, and must never
 // write that carve where an ordinary build would pick it up).
-function build({ cache = STABLE_CACHE, naude = false } = {}) {
-  const provider = providerBin(process.env);
+function build({ cache = STABLE_CACHE, naude = false, provider = providerBin(process.env), engine = tjsPath(), run = spawnSync } = {}) {
   if (!provider) {
     return { skip: providerSkipReason(process.env) };
   }
 
-  const engine = tjsPath();
   if (!engine) {
     return { skip: 'no tjs engine binary (CLODE_TJS, or build one with scripts/build-tjs.cjs) to build a quaude with' };
   }
@@ -99,53 +141,29 @@ function build({ cache = STABLE_CACHE, naude = false } = {}) {
     const preexisted = fs.existsSync(buildDir);
     const pre = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'build-clode-main.mjs')], { cwd: REPO, encoding: 'utf8', timeout: 300000 });
     if (!preexisted) process.on('exit', () => { try { fs.rmSync(buildDir, { recursive: true, force: true }); } catch { /* best effort */ } });
-    if (pre.status !== 0) return { skip: `scripts/build-clode-main.mjs could not rebuild the naude entry bundle: ${(pre.stderr || pre.error || '').toString().slice(0, 400)}` };
+    if (pre.status !== 0) throw new Error(`scripts/build-clode-main.mjs could not rebuild the naude entry bundle: ${(pre.stderr || pre.error || '').toString().slice(0, 400)}`);
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'built-binary-'));
-  const name = naude ? 'naude' : 'quaude';
-  const out = path.join(dir, process.platform === 'win32' ? `${name}.exe` : name);
-  const result = spawnSync(process.execPath, [ENTRY, 'build', ...(naude ? ['naude'] : []), '--out', out], {
-    encoding: 'utf8',
-    timeout: 300000,
-    env: {
-      ...process.env,
-      CLODE_CLAUDE_BIN: provider,
-      CLODE_TJS: engine,
-      // `cache` (STABLE_CACHE unless the caller passed its own, see above). The default is
-      // A STABLE, shared-across-processes cache dir, off-tree and off the real
-      // operator store (~/.cache/clode is never touched) -- same shape as
-      // oracle-models.cjs's CLODE_ORACLE_STAGE_ROOT and node-shim-helper.cjs's
-      // tjsPath() scratch dir, both of which already persist under TMPDIR across
-      // test processes on purpose. This is NOT a second content key: the cache
-      // it warms (libexec/clode-extract.cjs, keyed by clode-resolve.cjs's own
-      // cacheKey(providerBin)) already exists and is already keyed correctly by
-      // the PROVIDER's own version/signature, not by anything this file
-      // computes. Pointing CLODE_CACHE at a stable path only lets that
-      // pre-existing cache survive across the separate OS processes each
-      // `node --test` file runs in -- measured 2026-09-13: ~30s cold, ~9s once
-      // this directory is warm (see task-3-report.md). It cannot go stale
-      // against a change to clode's OWN build code: the merge/blobulate steps
-      // read the current template and extractor fresh every call regardless;
-      // only the upstream-provider extraction is skipped when unchanged.
-      CLODE_CACHE: cache,
-      // Private per-build state root: never the real ~/.local/share/clode, and
-      // never a shared one another test's run left behind (stateRoot(dir) falls
-      // back to run.mjs's central CLODE_STATE_ROOT when the whole suite already
-      // set one, which is the correct thing to share here too).
-      CLODE_STATE_ROOT: stateRoot(dir),
-      DYLD_INSERT_LIBRARIES: '',
-    },
-  });
-  if (result.error || result.status !== 0 || !fs.existsSync(out)) {
-    let why;
-    if (result.error) why = `clode build could not even be spawned: ${result.error.message}`;
-    else if (result.status === null && result.signal) {
-      why = `clode build was killed by ${result.signal} (likely the 300000ms timeout) before finishing`;
-    } else {
-      why = `clode build failed (status ${result.status}) building a quaude to drive:\n${result.stdout}\n${result.stderr}`;
-    }
+  // `cache` (STABLE_CACHE unless the caller passed its own, see above). The default is
+  // A STABLE, shared-across-processes cache dir, off-tree and off the real
+  // operator store (~/.cache/clode is never touched) -- same shape as
+  // oracle-models.cjs's CLODE_ORACLE_STAGE_ROOT and node-shim-helper.cjs's
+  // tjsPath() scratch dir, both of which already persist under TMPDIR across
+  // test processes on purpose. This is NOT a second content key: the cache
+  // it warms (libexec/clode-extract.cjs, keyed by clode-resolve.cjs's own
+  // cacheKey(providerBin)) already exists and is already keyed correctly by
+  // the PROVIDER's own version/signature, not by anything this file
+  // computes. Pointing CLODE_CACHE at a stable path only lets that
+  // pre-existing cache survive across the separate OS processes each
+  // `node --test` file runs in -- measured 2026-09-13: ~30s cold, ~9s once
+  // this directory is warm (see task-3-report.md). It cannot go stale
+  // against a change to clode's OWN build code: the merge/blobulate steps
+  // read the current template and extractor fresh every call regardless;
+  // only the upstream-provider extraction is skipped when unchanged.
+  let out;
+  try { out = buildProduct({ dir, provider, engine, cache, naude, run }); } catch (e) {
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ }
-    return { skip: why };
+    throw e;
   }
   builtDirs.push(dir);
   registerCleanup();
@@ -154,7 +172,8 @@ function build({ cache = STABLE_CACHE, naude = false } = {}) {
 
 // builtNaude() -> { path } | { skip: reason }: the same, for a naude (`clode build naude`: Claude Code baked into a
 // Node SEA; ~33 s here). CLODE_NAUDE wins the same way CLODE_QUAUDE does.
-let naudeMemo = null;
+const naudeOnce = once(() => build({ naude: true }));
+const quaudeOnce = once(() => build());
 // Why no naude can run here, or null. naude embeds nodejs.org's Node, whose Linux builds ask for glibc's loader, so on
 // a musl Linux it does not run: not a target (test/fidelity/matrix/applicability.cjs derives the same from the binary).
 function naudeNotHere() {
@@ -166,9 +185,7 @@ function builtNaude() {
     return { path: process.env.CLODE_NAUDE };
   }
   if (naudeNotHere()) return { skip: naudeNotHere() };
-  if (naudeMemo) return naudeMemo;
-  naudeMemo = build({ naude: true });
-  return naudeMemo;
+  return naudeOnce();
 }
 
 function builtQuaude() {
@@ -178,13 +195,7 @@ function builtQuaude() {
     }
     return { path: process.env.CLODE_QUAUDE };
   }
-  if (memo) return memo;
-  memo = build();
-  return memo;
+  return quaudeOnce();
 }
 
-// The file name a built binary has on this host: `clode build` gives an --out .exe on Windows (resolveBuildOut), and
-// a test that then reads or spawns the bare name finds nothing (ci 47978115857: ~20 Windows rows, spawn ... ENOENT).
-const exeName = (name) => (process.platform === 'win32' && !/\.exe$/i.test(name) ? `${name}.exe` : name);
-
-module.exports = { builtQuaude, builtNaude, naudeNotHere, buildQuaude: build, STABLE_CACHE, exeName };
+module.exports = { builtQuaude, builtNaude, naudeNotHere, buildQuaude: build, buildProduct, STABLE_CACHE, exeName };

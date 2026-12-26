@@ -72,15 +72,16 @@ before(async () => {
 // describeSessions) the row, column and class of the first differing cell.
 const RUNS_AS = [{ who: 'native', run: 'run 1', native: true }, { who: 'native', run: 'run 2', native: true }];
 function scanSessions({ runs, what }) {
-  const findings = [];
+  const findings = [], letThrough = [];
   let examined = 0;
   for (const [name, r] of Object.entries(runs)) {
     const j = judgeSessions({ session: name, a: r.a, b: r.b, sides: RUNS_AS, mustShow: r.mustShow,
       differs: 'native painted the session differently the second time' });
     examined += j.examined;
     findings.push(...j.findings);
+    letThrough.push(...(j.letThrough || []));
   }
-  return { examined, findings, note: what };
+  return { examined, findings, note: what, letThrough };
 }
 
 guardTests(defineGuard({

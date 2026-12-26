@@ -11,15 +11,13 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnSync } = require('node:child_process');
 const { sandbox, REPO } = require('./e2e.cjs');
 const { seedClaudeProfile, captureBoot } = require('./e2e-pty.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
-const { stateRoot } = require('./state-root-helper.cjs');
+const { buildProduct } = require('./built-binary.cjs');
 const { liveRenderSkipReason } = require('./live-render-helper.cjs');
 const { removeNamingRefusals } = require('./suite-home.cjs');
 
-const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 // THE PINNED PROVIDER (test/provider-resolve.cjs providerBin), never clode-resolve's resolveClaudeBin, which ends at PATH,
 // nor the operator's ~/.local/bin/claude launcher (fidelity-matrix Task 7b): both are whatever version the operator's
 // updater last fetched, an ahead-of-time build from 2.1.339 on that clode cannot build a quaude from.
@@ -37,30 +35,7 @@ before(async () => {
   SBX = sandbox();
   seedClaudeProfile(SBX.home, { cwd: REPO });
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-tui-tjs-'));
-  // `.exe` on win32 (written reason for the per-platform name): a native build
-  // honours an explicit --out VERBATIM (libexec/clode-build.cjs resolveBuildOut),
-  // and libuv cannot spawn an extensionless file on Windows. With bare `quaude`
-  // the windows-amd64-tui job built, died in SMOKE with `spawn …\quaude ENOENT`,
-  // and SKIPPED this file's only render test — green while asserting nothing
-  // (CI runs 35727111476, 35692420157). Same spelling as test/built-binary.cjs.
-  const quaude = path.join(DIR, process.platform === 'win32' ? 'quaude.exe' : 'quaude');
-  const build = spawnSync(process.execPath, [ENTRY, 'build', '--out', quaude], {
-    encoding: 'utf8',
-    timeout: 300000,
-    env: {
-      ...process.env,
-      CLODE_CLAUDE_BIN: provider,
-      CLODE_CACHE: path.join(DIR, 'cache'),   // hermetic: never the real cache
-      // stateRoot(DIR): respects test/run.mjs's central CLODE_STATE_ROOT when
-      // present, else falls back to this file's own private DIR -- needed
-      // for a standalone `node --test` run and for CI, which invokes this
-      // file directly (.github/workflows/ci.yml runs e2e-tui-tjs.test.cjs).
-      CLODE_STATE_ROOT: stateRoot(DIR),
-      CLODE_TJS: tjsPath(),
-      DYLD_INSERT_LIBRARIES: '',
-    },
-  });
-  if (build.status !== 0) { SKIP = `clode build failed:\n${build.stdout}\n${build.stderr}`; return; }
+  const quaude = buildProduct({ dir: DIR, provider, engine: tjsPath() });
   // The boot frame once its paint has settled (captureBoot), not the screen at a fixed 12 s: a fixed
   // window is outrun on a loaded box (test/fixed-window-captures.test.cjs). The capture THROWS when the
   // driver reports quaude outlived its stop (exit 4, tui-screen.cjs stopChild) or produced no frame

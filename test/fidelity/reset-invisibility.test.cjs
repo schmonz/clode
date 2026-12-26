@@ -349,17 +349,18 @@ function tallyFindings(name, t) {
 function scanInvisible(i) {
   if (i.broken) return { examined: 0, findings: [i.broken], note: `${i.broken}` };
   const findings = [];
-  const fired = [];
+  const fired = [], letThrough = [];
   let examined = 0;
   for (const [name, s] of Object.entries(i.sessions)) {
     const j = judgeSessions({ session: name, a: s.ref, b: s.sub, sides: SIDES, mustShow: s.mustShow, differs: DIFFERS });
     examined += j.examined;
     findings.push(...j.findings, ...tallyFindings(name, s.tally));
+    letThrough.push(...(j.letThrough || []));
     const frames = s.ref ? `${s.ref.frames.length} frames ${j.examined} cells` : 'no capture';
     fired.push(`${name} ${frames}, ` + (s.tally ? `${s.tally.fresh} of ${s.tally.segments} segment() calls on a freshly `
       + `reset segmenter (${s.tally.constructed} built, ${s.tally.retries} retries, ${s.tally.stale} stale)` : 'no tally'));
   }
-  return { examined, findings, note: `${i.what}; ${fired.join('; ')}` };
+  return { examined, findings, note: `${i.what}; ${fired.join('; ')}`, letThrough };
 }
 
 const TALLY_OK = { processes: 1, constructed: 5, segments: 4, fresh: 4, retries: 0, stale: 0 };

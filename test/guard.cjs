@@ -88,7 +88,14 @@ function normalize(name, result) {
     }
     note = r.note;
   }
-  return { findings: r.findings, examined: r.examined, note };
+  // `letThrough` is OPTIONAL: what the scan saw differ and did NOT count, a sentence each (test/frame-diff.cjs's ConPTY
+  // rule). It changes no verdict, and it is never silent: guardTests prints each one, passing or not, and a matrix
+  // cell's detail carries it.
+  const letThrough = r.letThrough === undefined ? [] : r.letThrough;
+  if (!Array.isArray(letThrough) || !letThrough.every((x) => typeof x === 'string' && x)) {
+    throw new Error(`guard ${name}: scan() returned a \`letThrough\` that is not an array of non-empty strings`);
+  }
+  return { findings: r.findings, examined: r.examined, note, letThrough: letThrough.map((x) => `${name}: ${x}`) };
 }
 
 // Append a scan's `note` to a verdict message, so every verdict says what it looked at.
@@ -143,7 +150,7 @@ function checkGate(g) {
   }
   const r = normalize(g.name, g.scan(inputs));
   if (r.examined < g.floor) {
-    return { verdict: BROKEN, examined: r.examined, findings: r.findings,
+    return { verdict: BROKEN, examined: r.examined, findings: r.findings, letThrough: r.letThrough,
       message: withNote(`${g.name}: BROKEN — examined ${r.examined}, floor is ${g.floor}. This is NOT `
         + `a clean result: the guard inspected less than it must for its verdict to mean `
         + `anything. Something it reads moved, emptied, or changed shape.`
@@ -151,11 +158,11 @@ function checkGate(g) {
         + (r.findings.length ? `\n${r.findings.map((f) => `    ${f}`).join('\n')}` : ''), r.note) };
   }
   if (r.findings.length > 0) {
-    return { verdict: VIOLATION, examined: r.examined, findings: r.findings,
+    return { verdict: VIOLATION, examined: r.examined, findings: r.findings, letThrough: r.letThrough,
       message: withNote(`${g.name}: VIOLATION — examined ${r.examined}, ${r.findings.length} finding(s):\n`
         + r.findings.map((f) => `    ${f}`).join('\n'), r.note) };
   }
-  return { verdict: OK, examined: r.examined, findings: [],
+  return { verdict: OK, examined: r.examined, findings: [], letThrough: r.letThrough,
     message: withNote(`${g.name}: OK — examined ${r.examined}, no findings`, r.note) };
 }
 
@@ -173,6 +180,7 @@ function guardTests(g, deps, { onGate } = {}) {
   test(`guard gate: ${g.name}`, (t) => {
     const r = checkGate(g);
     if (r.verdict === SKIP) { t.skip(r.message); return; }
+    for (const line of r.letThrough) t.diagnostic(line);
     if (onGate) onGate(r, t);
     assert.strictEqual(r.verdict, OK, r.message);
   });

@@ -340,6 +340,9 @@ test('conditions open the detail of every record, a match\'s included, and a fai
   const b = diff({ conditions, rows: ['env:USE_BUILTIN_RIPGREP'], reference: 'upstream', referenceVersion: PIN });
   assert.throws(() => judgeCells(b.spec, { subject: failWith('quaude ran the host rg') }));
   assert.deepEqual(b.records.map((r) => [r.verdict, r.detail]), [['diverge', `${conditions}; ${UNNAMEABLE}`]]);
+  const c = diff({ conditions: () => conditions });
+  judgeCells(c.spec, {});
+  assert.equal(c.records[0].detail, conditions, 'a function is asked when the record is made');
 });
 
 // interactive-frame-diff (Task 7b review): a quaude frame that never settled, or never came, where the reference's
@@ -367,6 +370,31 @@ test('a frame scene where quaude never settled reports F6 diverge; the reference
   assert.match(judge({ ref: frame(), sub: null, settled: { ref: true, sub: false } })[0][2], /^quaude's capture produced no frame/);
   assert.throws(() => judge({ ref: frame(), sub: frame(), settled: { ref: false, sub: true } }), /the reference's was taken at its step's cap/);
   assert.throws(() => judge({ ref: null, sub: frame(), settled: { ref: false, sub: true } }), /the reference produced no frame/);
+});
+
+// THE CONPTY RULE IS NEVER SILENT (Task 8c review): a match that rests on it says so in the cell, where and on how many.
+test('a scene that matched only because a merged blank was let through says so in the F6 match, which names what was observed', () => {
+  const FD = require('../../frame-diff.cjs');
+  const G = require('../../guard.cjs');
+  const { rendererConditions } = require('../../stated-renderer.cjs');
+  const frame = (blank, screen) => ({ format: 'clode-frame-v1', cols: 40, rows: 6, links: true, conpty: true, screen,
+    cells: Array.from({ length: 6 }, () => Array.from({ length: 40 }, (_, x) => ({ c: x === 9 ? ' ' : 'a', w: 1,
+      f: x < 9 ? 'yellow' : x === 9 ? blank : 'grey', b: '0:-1', a: 0, l: null }))) });
+  const detailOf = (ref, sub) => {
+    const records = [];
+    const r = G.checkGate({ name: 'the-scene', floor: 200, read: () => ({ ref, sub, what: 'x' }), scan: FD.scanScene });
+    guardCells({ rows: ['recipe:F6'], reference: 'upstream', referenceVersion: () => PIN, referenceFinding: FD.SCENE_REFERENCE_FINDING,
+      conditions: () => rendererConditions(ref, sub), report: (x) => records.push(x), enabled: () => true, pin: () => PIN,
+      callerFile: () => 'test/fidelity/interactive-frame-diff.test.cjs' })(r);
+    assert.deepEqual(records.map((x) => x.verdict), ['match']);
+    return records[0].detail;
+  };
+  const merged = frame('yellow', null);
+  for (let y = 1; y < 6; y++) merged.cells[y][9].f = 'grey';
+  assert.equal(detailOf(frame('grey', null), merged),
+    'renderer: fullscreen asked of both sides (CLAUDE_CODE_NO_FLICKER=1), not observed on the reference or quaude; the-scene: '
+    + '1 blank(s) differ only in foreground, not counted: consistent with ConPTY merging a colour run over them (row 0 col 9)');
+  assert.equal(detailOf(frame('grey', 'alternate'), frame('grey', 'alternate')), 'renderer: fullscreen on both sides (CLAUDE_CODE_NO_FLICKER=1)');
 });
 
 test('guardTests hands the live gate\'s result to onGate, never the control\'s and never a skip\'s', () => {

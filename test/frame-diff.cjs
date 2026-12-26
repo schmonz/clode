@@ -67,7 +67,8 @@ function visibleGlyph(c) { return (c.c === '' && c.w === 1) ? ' ' : c.c; }
 // side's colour is exactly the one that merging gives it: the colour of the nearest text to its left, carried by every
 // blank between. Everything the console host itself tells apart still counts: any other foreground, the background, an
 // underline, strikethrough, overline or inverse, a link, a glyph. No other platform's frame is touched. diff() counts the
-// cells it let through (`mergedBlanks`), and describe() and scanScene's note say so.
+// cells it let through (`mergedBlanks`, and where: `mergedAt`), and scanScene and judgeSessions return them as `letThrough`,
+// which the gate prints and the matrix cell's detail carries, a pass included (test/guard.cjs).
 const SHOWS_ON_BLANK = 8 | 32 | 128 | 256;   // underline, inverse, strikethrough, overline (tui-screen.cjs dumpCells)
 function blank(c) { return c.w === 1 && visibleGlyph(c) === ' '; }
 function hasColourOfTextToItsLeft(frame, y, x) {
@@ -108,6 +109,7 @@ function diff(a, b, opts = {}) {
   const counts = { geometry: 0, glyph: 0, width: 0, sgr: 0, link: 0 };
   const detail = [];
   let mergedBlanks = 0;
+  const mergedAt = [];
 
   if (a.cols !== b.cols || a.rows !== b.rows) {
     counts.geometry = 1;
@@ -121,17 +123,19 @@ function diff(a, b, opts = {}) {
       const ca = cellAt(a, y, x); const cb = cellAt(b, y, x);
       const classes = classifyCell(ca, cb, { links: linksJudged });
       if (classes.length === 0) continue;
-      if (mergedBlank(a, b, y, x)) { mergedBlanks++; continue; }
+      if (mergedBlank(a, b, y, x)) { mergedBlanks++; if (mergedAt.length < 20) mergedAt.push([y, x]); continue; }
       for (const k of classes) counts[k]++;
       if (detail.length < maxDetail) detail.push({ class: classes.join('+'), y, x, a: ca, b: cb });
     }
   }
 
   const total = CLASSES.reduce((n, k) => n + counts[k], 0) + counts.geometry;
-  return { equal: total === 0, total, counts, detail, linksJudged, maxDetail, mergedBlanks };
+  return { equal: total === 0, total, counts, detail, linksJudged, maxDetail, mergedBlanks, mergedAt };
 }
 function mergedNote(d) {
-  return `${d.mergedBlanks} blank(s) differ only in the foreground ConPTY's repaint gave them: not counted`;
+  const more = d.mergedBlanks - d.mergedAt.length;
+  return `${d.mergedBlanks} blank(s) differ only in foreground, not counted: consistent with ConPTY merging a colour run over them (`
+    + `${d.mergedAt.map(([y, x]) => `row ${y} col ${x}`).join(', ')}${more ? `, and ${more} more` : ''})`;
 }
 
 // Plain text of a frame row, for human-readable diff output. Width-0 cells are
@@ -283,7 +287,7 @@ function describeSessions(a, b, ds) {
 
 // THE JUDGEMENT OF A PAIR OF CAPTURED SESSIONS, stated once for every session gate: native
 // against itself (session-determinism), native against quaude (interactive-session-diff),
-// and each later one. Pure: { examined, findings }, every finding naming the session.
+// and each later one. Pure: { examined, findings, letThrough }, every line naming the session.
 //
 //   sides     how a finding names each capture, and whether it is native:
 //             [{ who: 'native', run: 'run 1', native: true }, { who: 'quaude' }]
@@ -337,7 +341,8 @@ function judgeSessions({ session, a, b, sides, mustShow, differs }) {
   const d = diffSessions(a, b, { maxDetail: 30 });
   if (!d.linksJudged) findings.push(`${session}: hyperlinks were NOT observable in a frame, so identity cannot be claimed`);
   if (!d.equal) findings.push(`${session}: ${differs}: ${describeSessions(a, b, d)}`);
-  return { examined: a.frames.reduce((n, f) => n + nonBlank(f.frame), 0), findings };
+  const letThrough = d.steps.filter((s) => s.d && s.d.mergedBlanks).map((s) => `${session}: step "${s.label}": ${mergedNote(s.d)}`);
+  return { examined: a.frames.reduce((n, f) => n + nonBlank(f.frame), 0), findings, letThrough };
 }
 
 // ONE SCENE, ONE SETTLED FRAME PER SIDE (test/fidelity/interactive-frame-diff.test.cjs). frame-oracle's captureFrames
@@ -380,7 +385,7 @@ function scanScene({ ref, sub, what, mustShow, mustLink, quaudeFailed }) {
   }
   if (!d.linksJudged) findings.push('hyperlinks were NOT observable in one of the frames, so equality cannot be claimed');
   if (!d.equal) findings.push(describe(ref, sub, d));
-  return { examined: nonBlank(ref), findings, note: d.mergedBlanks ? `${what}; ${mergedNote(d)}` : what };
+  return { examined: nonBlank(ref), findings, note: what, letThrough: d.mergedBlanks ? [mergedNote(d)] : [] };
 }
 
 module.exports = { diff, describe, assertFramesEqual, rowText, corrupt, cloneFrame, classifyCell, CLASSES,
