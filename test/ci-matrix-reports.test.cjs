@@ -18,7 +18,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { jobBlocks, names, CI, SUITE } = require('./ci-gates.cjs');
-const { stepsOf, expectedArtifacts, providerFiles, MATRIX_DIR } = require('./ci-matrix-reports.cjs');
+const { stepsOf, expectedReports, expectedArtifacts, providerFiles, MATRIX_DIR } = require('./ci-matrix-reports.cjs');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
 const REPO = path.join(__dirname, '..');
@@ -79,6 +79,7 @@ function check({ texts, providers }) {
     if (!/actions\/download-artifact@/.test(matrix) || !/\bpattern:\s*matrix-results-\*/.test(matrix)) findings.push(`${MATRIX_JOB} does not download matrix-results-*`);
     if (!/CLODE_MATRIX_RESULTS:/.test(matrix) || !matrix.includes(`${MATRIX_DIR}gate.test.cjs`)) findings.push(`${MATRIX_JOB} never runs gate.test.cjs over CLODE_MATRIX_RESULTS`);
     if (!/^\s+CLODE_MATRIX_COLLECTED: '1'/m.test(matrix)) findings.push(`${MATRIX_JOB} does not set CLODE_MATRIX_COLLECTED, so an artifact that never arrived is not named`);
+    if (!/^\s+CLODE_MATRIX_NEEDS: \$\{\{ toJSON\(needs\) \}\}/m.test(matrix)) findings.push(`${MATRIX_JOB} does not set CLODE_MATRIX_NEEDS to toJSON(needs), so a cell nobody judged cannot be told from one whose job failed`);
     if (!/^ {4}if:.*!\s*cancelled\(\)/m.test(matrix)) findings.push(`${MATRIX_JOB} is skipped when a job it needs fails: a dead leg must show as unmeasured, not as no matrix`);
     const needs = needsOf(matrix);
     // suite.yml's job runs under the ci.yml jobs that call it.
@@ -116,6 +117,7 @@ const good = `jobs:
       - env:
           CLODE_MATRIX_RESULTS: x
           CLODE_MATRIX_COLLECTED: '1'
+          CLODE_MATRIX_NEEDS: \${{ toJSON(needs) }}
         run: node --test test/fidelity/matrix/gate.test.cjs
 `;
 const fixture = (from, to) => {
@@ -155,6 +157,7 @@ test('ci-matrix-reports: each way a job can fail to report is its own finding', 
     ['pattern: matrix-results-*', 'pattern: gates-ran-*', /does not download/],
     ['CLODE_MATRIX_RESULTS: x', 'X: x', /never runs gate\.test\.cjs over/],
     ["CLODE_MATRIX_COLLECTED: '1'", 'X: x', /an artifact that never arrived is not named/],
+    ['CLODE_MATRIX_NEEDS:', 'X:', /cannot be told from one whose job failed/],
     ['  fidelity-matrix:', '  other:', /has no fidelity-matrix job/],
   ]) assert.match(fixture(from, to).findings.join('\n'), want, `${from} -> ${to}`);
   const late = good.replace(/( {6}- run: echo[^\n]*\n)( {6}- run: node[^\n]*\n)/, '$2$1');
@@ -170,6 +173,12 @@ test('expectedArtifacts: every artifact a ci.yml run uploads, one per suite row'
   assert.deepStrictEqual(expectedArtifacts({ [CI]: good }), ['matrix-results-pty']);
   const odd = good.replace('matrix-results-pty', 'matrix-results-${{ github.job }}');
   assert.throws(() => expectedArtifacts({ [CI]: odd }), /cannot spell out/);
+  const by = Object.fromEntries(expectedReports().map((r) => [r.artifact.slice('matrix-results-'.length), `${r.job} ${r.platform}`]));
+  assert.strictEqual(by['node-shim-oracle'], 'node-shim-oracle linux-x64-musl', 'its container is alpine');
+  assert.strictEqual(by['linux-x64-pty'], 'linux-x64-pty linux-x64-glibc');
+  assert.strictEqual(by['node-shim-oracle-darwin'], 'node-shim-oracle-darwin darwin-arm64');
+  assert.match(by['ubuntu-latest-linux-x64-musl'], /^test\S* linux-x64-musl$/);
+  assert.throws(() => expectedReports({ [CI]: good.replace('ubuntu-latest', 'freebsd-latest') }), /cannot tell which matrix platform/);
 });
 
 test('ci-matrix-reports: a step that runs tests as another user opens its own step summary first', () => {

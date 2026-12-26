@@ -40,6 +40,7 @@ const nodeOs = require('node:os');
 const { execFileSync } = require('node:child_process');
 const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
 const { pinnedNode } = require('./ledger-files.cjs');
+const canon = require('../../../scripts/canonical-name.cjs');
 
 const VERDICTS = ['match', 'diverge'];
 const REFERENCES = ['upstream', 'naude', 'node', 'engine-report', 'recorded:darwin-arm64'];
@@ -64,7 +65,7 @@ function hostPlatform({ os = nodeOs, process: proc = process, fs: fsx = fs } = {
   }
   if (platform === 'win32' && arch === 'x64') return 'windows-amd64';
   if (platform === 'netbsd' && arch === 'arm64') return 'netbsd-arm64';
-  return `${platform}-${arch}`;
+  return canon.targetFromNode(platform, arch);   // the second ring's own ids (canonical-name.cjs): windows-arm64, freebsd-amd64
 }
 
 // The first stack frame outside this file (and outside `skip`, absolute paths of other helpers a test reports through,

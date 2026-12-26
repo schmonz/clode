@@ -44,24 +44,37 @@ function matrixRows(block) {
 }
 const rowsOf = (block) => { const r = matrixRows(block); return r.length ? r : [{}]; };
 
-// Every matrix-results-* artifact one ci.yml run should upload, a matrix job's name spelled out per row. Throws on a name
-// it cannot spell out: a list that silently lacked one would hide exactly the job that did not report.
-function expectedArtifacts(texts = workflowTexts()) {
-  const ci = jobBlocks(texts[CI]);
-  const blocks = [...ci.values()].map((b) => (b.includes(`uses: ./${SUITE}`) ? [...jobBlocks(texts[SUITE]).values()] : [b])).flat();
-  const out = new Set();
-  for (const block of blocks) {
+// The matrix platform a job judges: its row's engine, else what it runs on (a musl container over the runner's own libc).
+const RUNNERS = { ubuntu: 'linux-x64-glibc', macos: 'darwin-arm64', windows: 'windows-amd64' };
+function platformOf(block, row) {
+  if (row.engine) return row.engine;
+  if (/^ +image:\s*node:\S*-alpine/m.test(block)) return 'linux-x64-musl';
+  const p = RUNNERS[(/^ {4}runs-on:\s*([a-z]+)-/m.exec(block) || [])[1]];
+  if (!p) throw new Error(`cannot tell which matrix platform a job judges from its runs-on: ${block.split('\n').slice(0, 4).join(' ')}`);
+  return p;
+}
+
+// Every matrix-results-* artifact one ci.yml run should upload, a matrix job's name spelled out per row, with the ci.yml
+// job it comes from (whose result says whether it could) and the platform its cells are about. Throws on what it cannot
+// spell out: a list that silently lacked one would hide exactly the job that did not report.
+// -> [{ artifact, job, platform }], by artifact
+function expectedReports(texts = workflowTexts()) {
+  const blocks = [...jobBlocks(texts[CI])].flatMap(([job, b]) => (
+    b.includes(`uses: ./${SUITE}`) ? [...jobBlocks(texts[SUITE]).values()].map((block) => ({ job, block })) : [{ job, block: b }]));
+  const out = new Map();
+  for (const { job, block } of blocks) {
     for (const step of stepsOf(block)) {
       const m = /actions\/upload-artifact@/.test(step) && /\bname:\s*(matrix-results-[^\n]*?)\s*$/m.exec(step);
       if (!m) continue;
       for (const row of /\$\{\{/.test(m[1]) ? rowsOf(block) : [{}]) {
         const name = m[1].replace(/\$\{\{\s*matrix\.([\w-]+)\s*\}\}/g, (all, k) => row[k] || all);
         if (/\$\{\{/.test(name)) throw new Error(`cannot spell out the artifact name ${name} for the row ${JSON.stringify(row)}`);
-        out.add(name);
+        out.set(name, { artifact: name, job, platform: platformOf(block, row) });
       }
     }
   }
-  return [...out].sort();
+  return [...out.values()].sort((a, b) => (a.artifact < b.artifact ? -1 : 1));
 }
+const expectedArtifacts = (texts) => expectedReports(texts).map((r) => r.artifact);
 
-module.exports = { stepsOf, expectedArtifacts, providerFiles, MATRIX_DIR };
+module.exports = { stepsOf, expectedReports, expectedArtifacts, providerFiles, MATRIX_DIR };

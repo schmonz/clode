@@ -145,7 +145,9 @@ test('hostPlatform maps darwin/x64/release 13 to darwin-x64-10.9', () => {
   assert.equal(h('linux', 'x64', '6.1.0', { report: { getReport: () => ({ header: { glibcVersionRuntime: '2.39' } }) } }), 'linux-x64-glibc');
   assert.equal(h('win32', 'x64', '10.0'), 'windows-amd64');
   assert.equal(h('netbsd', 'arm64', '10.0'), 'netbsd-arm64');
-  assert.equal(h('freebsd', 'x64', '14'), 'freebsd-x64');
+  // the second ring by its own ids (scripts/canonical-name.cjs), or its records would match no cell
+  assert.equal(h('freebsd', 'x64', '14'), 'freebsd-amd64');
+  assert.equal(h('win32', 'arm64', '10.0'), 'windows-arm64');
 });
 
 test('hostPlatform on linux x64 uses two signals and never guesses musl', () => {

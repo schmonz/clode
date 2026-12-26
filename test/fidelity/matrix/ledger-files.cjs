@@ -14,9 +14,10 @@ const under = (...parts) => path.join(__dirname, ...parts);
 const GOLDEN = under('rows-golden.json');
 const BASELINE = under('baseline.json');
 const NAMED = under('named.json');
+const ABSENCES = under('carve-absences.json');
 const RECIPE = under('..', 'RECIPE.md');
 const TOOL_VERSIONS = under('..', '..', '..', '.tool-versions');
-const LEDGER_FILES = [GOLDEN, BASELINE, NAMED, RECIPE, TOOL_VERSIONS];
+const LEDGER_FILES = [GOLDEN, BASELINE, NAMED, ABSENCES, RECIPE, TOOL_VERSIONS];
 
 // The suite's pinned node: the node:* family is enumerated under it, and judged against it.
 function pinnedNode(file = TOOL_VERSIONS) {
@@ -26,4 +27,4 @@ function pinnedNode(file = TOOL_VERSIONS) {
 
 const goldenRows = () => JSON.parse(fs.readFileSync(GOLDEN, 'utf8')).rows;
 
-module.exports = { GOLDEN, BASELINE, NAMED, RECIPE, TOOL_VERSIONS, LEDGER_FILES, pinnedNode, goldenRows };
+module.exports = { GOLDEN, BASELINE, NAMED, ABSENCES, RECIPE, TOOL_VERSIONS, LEDGER_FILES, pinnedNode, goldenRows };

@@ -61,10 +61,10 @@
 //                it is a variable the registry answers that this scan could not name.
 //     2.1.337: 9 modules use the helper, 1467 calls: 1464 named getters, 2 fromEntries lists, 1 ad hoc parse.
 //
-// 2.1.337 TOTAL: 1834 rows = 1464 from the registry + 370 only ever read another way; 189 computed reads
-// excluded (counted). Of the 400 names a plain `process.env.X` regex finds over the whole text, all but 3 are
-// rows: BUN_ENV, NODE_ENV and USER_TYPE appear only inside strings (a bundler `define` table and a plugin's
-// define check), never as code.
+// 2.1.337 TOTAL, the darwin-arm64 carve: 1834 rows = 1464 from the registry + 370 only ever read another way; 189
+// computed reads excluded (counted). The union over the first-ring carves, which is what the golden holds, is 1837. Of the
+// 400 names a plain `process.env.X` regex finds over that carve's text, all but BUN_ENV are rows: it appears only inside a
+// string (a bundler `define` table), never as code.
 //
 // envRows(carveText) -> { rows, broken, excluded }. Any finding -> rows: [] (a reader that cannot see the
 // whole family must never shrink the denominator by quietly listing part of it).

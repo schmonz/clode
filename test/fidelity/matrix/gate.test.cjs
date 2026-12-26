@@ -180,7 +180,7 @@ test('a diverge whose detail matches the named entry is named', () => {
 test('a diverge on the same cell that the entry does not describe stays red, with the entry\'s reason beside it', () => {
   const r = G.buildReport(inputs({ named: MUSL, results: [DIV('printed 3 matches where native printed 4', 'rig:x:1')], pin: 'p', carves: [] }));
   assert.equal(r.counts.named, 0);
-  assert.deepEqual(r.red, [{ cell: KEY, sources: ['rig:x:1'], named: 'musl wording (BACKLOG.md)' }]);
+  assert.deepEqual(r.red, [{ cell: KEY, sources: ['rig:x:1'], detail: 'printed 3 matches where native printed 4', named: 'musl wording (BACKLOG.md)' }]);
   assert.match(G.formatReport(r), /a named divergence is on this cell, but this result is not it: musl wording/);
   const blessed = G.checkRatchet(inputs({ named: MUSL, baseline: { green: [KEY] }, results: [DIV('printed 3 matches')] }));
   assert.match(blessed.findings.join('\n'), /baseline cell .* is fresh red/, 'and a blessed cell so red fails the gate');
@@ -206,8 +206,9 @@ test('a pending named entry is listed, and counts for nothing', () => {
   assert.deepEqual(G.checkRatchet(inputs({ named: pending })).findings, [], 'a pending entry is valid without `matches`');
 });
 
-test('the known gaps are the three the controller named, as one data list', () => {
-  assert.deepEqual(G.KNOWN_GAPS.map((g) => g.split(' ')[0]), ['flag', 'env-policy', 'slash']);
+test('the known gaps, as one data list: what the matrix does not judge, and the env reads it cannot name', () => {
+  assert.deepEqual(G.KNOWN_GAPS.map((g) => g.split(' ')[0]), ['flag', 'env-policy', 'env', 'slash']);
+  assert.match(G.KNOWN_GAPS.join('\n'), /env reads whose name is computed \(189 /);
 });
 
 test('--bless only grows the baseline; --add-new-rows only grows the golden and refuses a BROKEN generation', () => {
@@ -277,8 +278,12 @@ test('only grows: a golden row or baseline cell present in the predecessor and a
   assert.match(dropped.findings.join('\n'), /baseline cell tool:A:print\|quaude\|darwin-arm64 .*deleted from baseline\.json/);
   const reasoned = G.checkOnlyGrows({ before: before(), now: { golden: { rows: ['env:X'], retired: { 'tool:A:print': 'gone in 2.1.338' } }, baseline: { green: [] }, named: {} } });
   assert.deepEqual(reasoned.findings, [], 'a retired row takes its cells with it');
-  const named = G.checkOnlyGrows({ before: before(), now: { ...before(), baseline: { green: [] }, named: { [KEY]: { because: 'musl wording', pending: true } } } });
+  const named = G.checkOnlyGrows({ before: before(), now: { ...before(), baseline: { green: [] }, named: { [KEY]: { because: 'musl wording', matches: 'loop' } } } });
   assert.deepEqual(named.findings, [], 'a cell leaves the baseline with a reason in named.json');
+  const pending = G.checkOnlyGrows({ before: before(), now: { ...before(), baseline: { green: [] }, named: { [KEY]: { because: 'musl wording', pending: true } } } });
+  assert.match(pending.findings.join('\n'), /deleted from baseline\.json .*not pending/, 'a pending entry names no divergence, so it excuses nothing');
+  const gone = (carve) => G.checkOnlyGrows({ before: before(), now: { ...before(), baseline: { green: [] }, named: {}, absences: { [carve]: ['tool:A:print'] } } }).findings.length;
+  assert.deepEqual([gone('darwin-arm64'), gone('linux-x64')], [0, 1], "... or by its row being absent from ITS platform's carve");
   const rowNamed = G.checkOnlyGrows({ before: before(), now: { ...before(), baseline: { green: [] }, named: { 'tool:A:print': { because: 'x', matches: 'y' } } } });
   assert.deepEqual(rowNamed.findings, []);
 });
@@ -329,6 +334,7 @@ test('only grows: the verdict says which commit it compared with, and why, for a
     if (a === 'merge-base HEAD main') return M;
     if (a === `rev-parse --verify ${O}^{commit}`) return O;
     if (args[0] === 'ls-tree') return '';
+    if (args[0] === 'log') return '';
     throw new Error(`fatal: ${a}`);
   };
   const note = (b) => G.checkOnlyGrows(G.readOnlyGrowsInputs({ git, before: b })).note;
@@ -337,11 +343,31 @@ test('only grows: the verdict says which commit it compared with, and why, for a
   assert.match(note('d'.repeat(40)), /^cccccccccccc \(the merge base with main, because CLODE_MATRIX_BEFORE d{40} is not a commit in this checkout \(a force push\?\)\) /);
 });
 
+// The drop and the next push: comparing with one predecessor alone, the second is held to the already smaller file.
+test('only grows: what any version in the predecessor\'s history held is held to, not its last one alone', () => {
+  const version = { p: [], q: [KEY] };
+  const git = (args) => {
+    const [cmd] = args;
+    if (cmd === 'rev-parse') return 'h';
+    if (cmd === 'merge-base') return 'p';
+    if (cmd === 'ls-tree') return 'test/fidelity/matrix/rows-golden.json\ntest/fidelity/matrix/baseline.json';
+    if (cmd === 'log') return 'p\nq\n';
+    if (cmd === 'show') { const [ref, f] = args[1].split(':'); return f.endsWith('baseline.json') ? JSON.stringify({ green: version[ref] }) : '{"rows":[],"retired":{}}'; }
+    throw new Error(`fatal: ${args.join(' ')}`);
+  };
+  const r = G.checkOnlyGrows({ ...G.readOnlyGrowsInputs({ git, before: '' }), now: { golden: { rows: [], retired: {} }, baseline: { green: [] }, named: {} } });
+  assert.match(r.findings.join('\n'), /baseline cell tool:A:print\|quaude\|darwin-arm64 .*deleted/);
+  assert.match(r.note, /every version before it/);
+});
+
 test('a reporting job whose artifact never arrived is named by the gate, and is no finding', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-missing-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   fs.mkdirSync(path.join(dir, 'matrix-results-a'));
-  assert.deepEqual(G.missingArtifacts(dir, ['matrix-results-a', 'matrix-results-dead']), ['matrix-results-dead']);
+  const expected = ['a', 'dead'].map((job) => ({ artifact: `matrix-results-${job}`, job, platform: 'darwin-arm64' }));
+  const reports = G.collectedReports(dir, { expected, needs: { a: { result: 'success' } } });
+  assert.deepEqual(reports.map((r) => [r.job, r.arrived, r.result]), [['a', true, 'success'], ['dead', false, null]]);
+  assert.deepEqual(G.missingArtifacts(reports), ['matrix-results-dead']);
   const all = G.checkRatchet(inputs());
   const r = G.checkRatchet(inputs({ missingArtifacts: ['matrix-results-dead'] }));
   assert.deepEqual(r.findings, all.findings);
@@ -355,6 +381,7 @@ test('only grows: a predecessor from before the files existed passes, saying so;
     if (cmd === 'rev-parse') return 'h';
     if (cmd === 'merge-base') return 'b'.repeat(40);
     if (cmd === 'ls-tree') return files.join('\n');
+    if (cmd === 'log') return '';
     const f = args[1].split(':')[1];
     if (cmd === 'show' && show[f] !== undefined) return show[f];
     throw new Error(`fatal: ${args.join(' ')}`);
@@ -414,6 +441,109 @@ test('M6: identityOfRecord hashes the tree once, the drivers per set, and agrees
   const files = ['test/fidelity/matrix/model.test.cjs'];
   const repo = path.resolve(__dirname, '..', '..', '..');
   assert.deepEqual(G.identityOfRecord()({ driverFiles: files }), evidenceInputs(repo, files));
+});
+
+// ---- what must not vanish: a blessed cell nobody judged, a result nothing counts, a row a carve stopped having ----
+
+const REPORT = (o = {}) => ({ artifact: 'matrix-results-a', job: 'a', platform: 'darwin-arm64', arrived: true, result: 'success', ...o });
+const other = rec({ row: 'env:X' });   // so the results are not empty
+test('a blessed cell with no record is a finding where every job that reports its platform succeeded; else it says why not', () => {
+  const run = (reports, o = {}) => G.checkRatchet(inputs({ baseline: { green: [KEY] }, results: [other], resultsDir: '/r', reports, ...o }));
+  const lost = run([REPORT(), REPORT({ job: 'b' }), REPORT({ platform: 'linux-x64-musl', result: 'failure' })]);
+  assert.equal(lost.findings.length, 1, 'another platform\'s dead job excuses nothing here');
+  assert.match(lost.findings[0], /baseline cell tool:A:print\|quaude\|darwin-arm64 is unmeasured \(no result\), though every CI job that reports darwin-arm64 succeeded and sent its cells \(a, b\)/);
+  for (const [reports, why] of [
+    [[REPORT(), REPORT({ job: 'b', result: 'failure' })], /b concluded failure/],
+    [[REPORT({ result: 'cancelled', arrived: false })], /a concluded cancelled/],
+    [[REPORT({ result: 'skipped', arrived: false })], /a concluded skipped/],
+    [[REPORT({ arrived: false })], /a sent no matrix-results-a/],
+    [[REPORT({ platform: 'linux-x64-musl' })], /no CI job reports darwin-arm64/],   // a rig's platform
+    [[], /unmeasured \(no result\)$/],                                           // a developer's --results
+  ]) {
+    const r = run(reports);
+    assert.deepEqual(r.findings, [], String(why));
+    assert.match(r.annotations.join('\n'), why);
+  }
+  const stale = run([REPORT()], { results: [other, rec({ identity: { ...NOW, quaude: 'old' } })] });
+  assert.deepEqual(stale.findings, [], 'stale is re-run me, not lost');
+  assert.match(stale.annotations[0], /is stale/);
+  const held = run([REPORT()], { held: [{ record: rec(), because: 'a call of Bash was never judged' }] });
+  assert.match(held.findings.join('\n'), /is held back \(a call of Bash was never judged\), though every CI job/);
+  assert.match(held.note, /1 cell\(s\) had a match held back/);
+});
+
+test('a fresh result for a cell that is not a target is a finding, a blessed cell that stopped being one too, and so is a CI result for no cell', () => {
+  const nt = notTarget({ [KEY]: 'the native has no such tool there' });
+  const r = G.checkRatchet(inputs({ results: [rec()], notTarget: nt }));
+  assert.match(r.findings.join('\n'), /a fresh result is reported for tool:A:print\|quaude\|darwin-arm64, which is not a target \(the native has no such tool there\).*ci:1:suite/);
+  const old = G.checkRatchet(inputs({ results: [rec({ identity: { ...NOW, quaude: 'old' } })], notTarget: nt }));
+  assert.deepEqual(old.findings, [], 'a stale one is no claim about this tree');
+  const blessed = G.checkRatchet(inputs({ baseline: { green: [KEY] }, results: [other], notTarget: nt }));
+  assert.match(blessed.findings.join('\n'), /baseline cell tool:A:print\|quaude\|darwin-arm64 is not a target any more.*no such tool/);
+  const none = G.checkRatchet(inputs({ results: [rec()], collectedKeys: [KEY, 'env:GONE|quaude|darwin-arm64', 'env:X|quaude|darwin-x64'] }));
+  assert.equal(none.findings.length, 2);
+  assert.match(none.findings.join('\n'), /CI collected a result for env:GONE\|quaude\|darwin-arm64, which is no cell[\s\S]*env:X\|quaude\|darwin-x64, which is no cell/);
+});
+
+test('what each carve lacks is held to carve-absences.json, both ways; a broken family claims nothing', () => {
+  const union = { rows: ['env:X', 'node:a', 'tool:A:print'], byPlatform: { 'darwin-arm64': new Set(['env:X', 'node:a', 'tool:A:print']), 'win32-x64': new Set(['env:X']) },
+    brokenByPlatform: { 'darwin-arm64': new Set(), 'win32-x64': new Set(['tool']) } };
+  const live = G.absencesOf(union);
+  assert.deepEqual(live, { 'darwin-arm64': [], 'win32-x64': ['node:a'] });
+  const run = (committed) => G.checkRatchet(inputs({ absences: { committed, live } })).findings;
+  assert.deepEqual(run(live), []);
+  assert.match(run({ 'darwin-arm64': [], 'win32-x64': [] }).join('\n'), /row node:a is absent from the win32-x64 carve, and carve-absences\.json does not say so.*--record-absences/);
+  assert.match(run({ ...live, 'darwin-arm64': ['env:X'] }).join('\n'), /says env:X is absent from the darwin-arm64 carve, and it is not/);
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-absences-'));
+  try {
+    const f = path.join(d, 'carve-absences.json');
+    fs.writeFileSync(f, '{}');
+    assert.equal(G.recordAbsences(inputs({ absences: { committed: {}, live } }), f), 1);
+    assert.deepEqual(JSON.parse(fs.readFileSync(f, 'utf8')), live);
+    assert.throws(() => G.recordAbsences(inputs({ absences: { committed: {}, live }, generated: { rows: [], broken: ['x'] } }), f), /BROKEN/);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('an empty baseline says it protects nothing, in the gate and the report; one cell in it and neither does', () => {
+  const said = /the baseline is EMPTY, so NO GREEN IS PROTECTED/;
+  const text = (o) => G.formatReport(G.buildReport(inputs({ pin: 'p', carves: [], results: [rec()], ...o })));
+  assert.match(G.checkRatchet(inputs()).note, said);
+  assert.match(text(), said);
+  assert.doesNotMatch(G.checkRatchet(inputs({ baseline: { green: [KEY] } })).note, said);
+  assert.doesNotMatch(text({ baseline: { green: [KEY] } }), said);
+});
+
+test('100.0% only when no cell is missing: the percent rounds down', () => {
+  const rows = Array.from({ length: 1000 }, (_, k) => `env:X${k}`);
+  const one = (n) => G.formatReport(G.buildReport(inputs({ pin: 'p', carves: [], golden: { rows, retired: {} }, generated: { rows, broken: [] }, subjects: ['quaude'], platforms: ['darwin-arm64'],
+    results: rows.slice(0, n).map((row) => rec({ row })) })));
+  assert.match(one(1000), /first ring: 100\.0%/);
+  assert.match(one(999), /first ring: 99\.9%/);
+  const many = G.formatReport(G.buildReport(inputs({ pin: 'p', carves: [], golden: { rows: [...rows, ...rows.map((r) => `${r}b`)], retired: {} }, generated: { rows: [...rows, ...rows.map((r) => `${r}b`)], broken: [] },
+    subjects: ['quaude'], platforms: ['darwin-arm64'], results: [...rows, ...rows.map((r) => `${r}b`)].slice(1).map((row) => rec({ row })) })));
+  assert.match(many, /first ring: 99\.9% /, '1999 of 2000 is not 100.0%');
+});
+
+test('the report lists what the percent counts but does not show: named cells with why, held-back matches, and what a red differed in', () => {
+  const r = G.buildReport(inputs({ pin: 'p', carves: [], named: MUSL, held: [{ record: rec({ row: 'env:X' }), because: 'half was never judged' }],
+    results: [DIV('rg: Symbolic link loop'), rec({ row: 'env:X', subject: 'naude', verdict: 'diverge', detail: `a  ${'b'.repeat(400)}` })] }));
+  assert.deepEqual(r.named, [{ cell: KEY, because: 'musl wording (BACKLOG.md)' }]);
+  const text = G.formatReport(r);
+  assert.match(text, /named cells .*: 1\n {2}tool:A:print\|quaude\|darwin-arm64: musl wording/);
+  assert.match(text, /matches held back .*: 1\n {2}env:X\|quaude\|darwin-arm64: half was never judged/);
+  assert.match(text, /env:X\|naude\|darwin-arm64 .*\n {4}a b{238}\.\.\.\n/);
+});
+
+test('--bless, --add-new-rows and --record-absences without the carves write nothing and exit 2; a plain report exits 0', () => {
+  const { spawnSync } = require('node:child_process');
+  const script = path.resolve(__dirname, '..', '..', '..', 'scripts', 'fidelity-matrix.mjs');
+  const run = (...argv) => spawnSync(process.execPath, [script, ...argv], { encoding: 'utf8', env: { ...process.env, CLODE_MATRIX_PROVIDER_HOME: '', CLODE_MATRIX_PROVIDER_HOME_MUSL: '' } });
+  assert.equal(run().status, 0);
+  for (const flag of ['--bless', '--add-new-rows', '--record-absences']) {
+    const r = run(flag);
+    assert.equal(r.status, 2, flag);
+    assert.match(r.stderr, /nothing was written/);
+  }
 });
 
 const gate = defineGuard({

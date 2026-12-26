@@ -66,10 +66,10 @@ test('a diverge the named entry does not describe stays red, carrying the entry\
   const k = 'r1|quaude|darwin-arm64';
   const named = new Map([[k, entry('musl wording', /Symbolic link loop/)]]);
   const other = agg({ results: [rec({ verdict: 'diverge', detail: 'printed 3 matches, native 4' })], named });
-  assert.deepEqual(other.cells.get(k), { state: 'red', sources: ['s1'], named: 'musl wording' });
+  assert.deepEqual(other.cells.get(k), { state: 'red', sources: ['s1'], detail: 'printed 3 matches, native 4', named: 'musl wording' });
   const mixed = agg({ named, results: [rec({ verdict: 'diverge', detail: 'Symbolic link loop', source: 'a' }),
     rec({ verdict: 'diverge', source: 'b' })] });
-  assert.equal(mixed.cells.get(k).state, 'red', 'one undescribed divergence (no detail) is enough');
+  assert.deepEqual(mixed.cells.get(k), { state: 'red', sources: ['a', 'b'], named: 'musl wording' }, 'one undescribed divergence (no detail) is enough, and the described one is not given as its detail');
 });
 
 test('a named entry counts nothing unmeasured, and a fresh match is plain green', () => {
@@ -83,7 +83,7 @@ test('a failure is never named, and a cell keeps its named entry\'s reason besid
   const named = new Map([[k, entry('why', /host rg/)]]);
   const said = { verdict: 'diverge', detail: 'ran the host rg' };
   assert.equal(agg({ named, results: [rec(said)] }).cells.get(k).state, 'named');
-  assert.deepEqual(agg({ named, results: [rec({ ...said, failed: true })] }).cells.get(k), { state: 'red', sources: ['s1'], named: 'why' });
+  assert.deepEqual(agg({ named, results: [rec({ ...said, failed: true })] }).cells.get(k), { state: 'red', sources: ['s1'], detail: 'ran the host rg', named: 'why' });
   assert.equal(agg({ named, results: [rec(said), rec({ ...said, failed: true })] }).cells.get(k).state, 'red', 'one failure among named ones');
 });
 

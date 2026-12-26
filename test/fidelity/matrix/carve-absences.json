@@ -1,0 +1,29 @@
+{
+  "darwin-arm64": [
+    "env:COMPUTER_USE_SWIFT_NODE_PATH",
+    "env:TERMINUS_SUBLIME",
+    "env:comspec",
+    "node:process.report"
+  ],
+  "darwin-x64": [
+    "env:COMPUTER_USE_SWIFT_NODE_PATH",
+    "env:TERMINUS_SUBLIME",
+    "env:comspec",
+    "node:process.report"
+  ],
+  "linux-x64": [
+    "env:TERMINUS_SUBLIME",
+    "env:WINDIR",
+    "env:comspec"
+  ],
+  "linux-x64-musl": [
+    "env:TERMINUS_SUBLIME",
+    "env:WINDIR",
+    "env:comspec"
+  ],
+  "win32-x64": [
+    "env:OSTYPE",
+    "env:WINDIR",
+    "node:process.report"
+  ]
+}

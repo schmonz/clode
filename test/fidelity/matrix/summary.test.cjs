@@ -31,6 +31,24 @@ test('the percent per subject and platform, counts, reds with their sources, and
   assert.match(formatSummary(report({ results: null }), { sources: [], missing: ['matrix-results-dead'] }), /No job uploaded results[\s\S]*matrix-results-dead \| \*\*MISSING/);
 });
 
+test('what the percent does not say: an empty baseline, named, pending and held cells, what a red differed in, the known gaps; and it rounds down', () => {
+  const K = 'tool:A:print|quaude|darwin-arm64';
+  const s = formatSummary(report({ results: [rec({ verdict: 'diverge', detail: 'a loop' }), rec({ row: 'env:X', verdict: 'diverge', detail: 'one | two' })],
+    named: { [K]: { because: 'musl wording', matches: 'loop' }, 'env:X|naude|darwin-arm64': { because: 'soon', pending: true } },
+    held: [{ record: rec({ subject: 'naude' }), because: 'half was never judged' }] }));
+  assert.match(s, /\*\*the baseline is EMPTY, so NO GREEN IS PROTECTED/);
+  assert.match(s, /### Named divergences .*: 1\n\n- `tool:A:print\|quaude\|darwin-arm64`: musl wording/);
+  assert.match(s, /### Named, pending .*: 1\n\n- `env:X\|naude\|darwin-arm64`: soon/);
+  assert.match(s, /### Matches held back .*: 1\n\n- `tool:A:print\|naude\|darwin-arm64`: half was never judged/);
+  assert.match(s, /- `env:X\|quaude\|darwin-arm64` ci:1:suite: one \\\| two/);
+  for (const g of G.KNOWN_GAPS) assert.ok(s.includes(g), g);
+  assert.doesNotMatch(formatSummary(report({ baseline: { green: [K] } })), /EMPTY/);
+  const rows = Array.from({ length: 1000 }, (_, i) => `env:X${i}`);
+  const all = rows.flatMap((row) => FIRST_RING.flatMap((platform) => ['quaude', 'naude'].map((subject) => rec({ row, platform, subject }))));
+  const pct = (results) => /First ring: ([\d.]+)%/.exec(formatSummary(report({ golden: { rows, retired: {} }, generated: { rows, broken: [] }, results, notTarget: Object.assign(() => null, { undecided: () => null }) })))[1];
+  assert.deepEqual([pct(all), pct(all.slice(1))], ['100.0', '99.9']);
+});
+
 test('BROKEN is shown as BROKEN, with no percent anywhere', () => {
   const generation = formatSummary(report({ generated: { rows: ['tool:A:print'], broken: ['win32-x64: cannot carve'] } }));
   const named = formatSummary(report({ named: { 'env:X': { because: 'why' } } }));

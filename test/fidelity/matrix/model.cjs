@@ -82,9 +82,10 @@ function judgeFresh(fresh, entry) {
   const sources = [...new Set(fresh.map((r) => r.source))];
   const diverges = fresh.filter((r) => r.verdict === 'diverge');
   if (diverges.length) {
-    if (!entry) return { state: 'red', sources };
-    return diverges.every((r) => !r.failed && entry.matches.test(r.detail === undefined ? '' : String(r.detail)))
-      ? { state: 'named', sources, reason: entry.because } : { state: 'red', sources, named: entry.because };
+    const undescribed = entry ? diverges.filter((r) => r.failed || !entry.matches.test(r.detail === undefined ? '' : String(r.detail))) : diverges;
+    if (!undescribed.length) return { state: 'named', sources, reason: entry.because };
+    const said = undescribed.find((r) => r.detail !== undefined);   // what makes it red, not what the entry explains
+    return { state: 'red', sources, ...(said ? { detail: String(said.detail) } : {}), ...(entry ? { named: entry.because } : {}) };
   }
   if (fresh.some((r) => r.verdict === 'match')) return { state: 'green', sources };
   return { state: 'unmeasured', sources: [] };
@@ -119,7 +120,10 @@ function aggregate({ rows, platforms, subjects, results, identityNow, named, not
       }
     }
   }
-  return { cells, counts, percent: den === 0 ? 0 : (num / den) * 100 };
+  return { cells, counts, num, den, percent: den === 0 ? 0 : (num / den) * 100 };
 }
 
-module.exports = { STATES, SUBJECTS, FIRST_RING, secondRing, cellKey, isStale, standing, oweText, judge, entryFor, aggregate };
+// The percent in words, one decimal, rounded DOWN: 100.0 only when not one cell is missing.
+const percentText = (num, den) => `${(den === 0 ? 0 : Math.floor((num * 1000) / den) / 10).toFixed(1)}%`;
+
+module.exports = { STATES, SUBJECTS, FIRST_RING, secondRing, cellKey, isStale, standing, oweText, judge, entryFor, aggregate, percentText };

@@ -61,7 +61,7 @@ test('no provider\'s driver closure holds the matrix\'s own ledger, so blessing 
   assert.ok(files.length >= 14, files.join(', '));
   const ledger = LEDGER_FILES.map((p) => path.relative(REPO, p).split(path.sep).join('/'));
   assert.deepEqual([...ledger].sort(), ['.tool-versions', 'test/fidelity/RECIPE.md', 'test/fidelity/matrix/baseline.json',
-    'test/fidelity/matrix/named.json', 'test/fidelity/matrix/rows-golden.json']);
+    'test/fidelity/matrix/carve-absences.json', 'test/fidelity/matrix/named.json', 'test/fidelity/matrix/rows-golden.json']);
   ledger.push('BACKLOG.md');   // edited daily, and it decides no cell
   for (const f of ledger) assert.ok(fs.existsSync(path.join(REPO, f)), f);
   const held = files.flatMap((f) => E.requireClosure(REPO, [f]).filter((x) => ledger.includes(x)).map((x) => `${f} holds ${x}`));

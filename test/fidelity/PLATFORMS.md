@@ -335,4 +335,31 @@ records what it judged, against which reference, on which engine, quaude and dri
 cannot reach commits its own with `node scripts/fidelity-matrix-record.mjs` (test/fidelity/matrix/results/). `node
 scripts/fidelity-matrix.mjs` prints the matrix, `npm run fidelity:ledger` which run-targets clear the floor.
 
+### Blessing
+
+`test/fidelity/matrix/baseline.json` lists the cells that may never stop being green without a reason. Until a green is
+blessed into it, nothing protects that green: the gate passes when it goes red, and says "NO GREEN IS PROTECTED" while the
+list is empty.
+
+- **Who:** a maintainer, by hand, in a commit of its own that someone reads. No job blesses.
+- **When:** after a push to `main` whose results are the ones you want to keep, and again when a provider or a rig adds
+  greens. Bless only from a run whose reporting jobs were all green: a cell that is green in a run where another job died
+  may be red in that job.
+- **From what:** that run's `matrix-results-*` artifacts and the rigs' committed records. Check out the commit the run
+  tested: a result from another tree is stale, and is not blessed.
+
+```
+gh run download <run id> --pattern 'matrix-results-*' --dir <dir>
+export CLODE_MATRIX_PROVIDER_HOME=<home> CLODE_MATRIX_PROVIDER_HOME_MUSL=<home for musl>
+node scripts/fidelity-matrix.mjs --results <dir>          # read it first
+node scripts/fidelity-matrix.mjs --results <dir> --bless
+git diff test/fidelity/matrix/baseline.json && git commit test/fidelity/matrix/baseline.json
+```
+
+The two homes hold the first-ring natives and Nodes; the `fidelity-matrix` job in `ci.yml` has the commands that fill
+them. Without them `--bless` writes nothing and exits 2.
+
+A blessed cell leaves the list only by a named divergence (`named.json`, not a pending one), by its row being retired, or by
+its row being recorded as absent from that platform's native (`carve-absences.json`).
+
 `test/fidelity/RESULTS.md` holds the rows written by hand until 2026-12-26. It is frozen: add nothing to it.

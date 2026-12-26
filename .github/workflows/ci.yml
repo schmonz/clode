@@ -2182,8 +2182,11 @@ jobs:
   # THE FIDELITY MATRIX, JUDGED (test/fidelity/matrix/gate.cjs): is quaude, and naude, the same as native, per feature and
   # per first-ring platform. Every job above that runs a cell provider records what it judged (CLODE_MATRIX_OUT) and
   # uploads it as matrix-results-<job>; this one downloads them all, computes the rows from the five first-ring carves of
-  # UPSTREAM_PIN, and holds the result to baseline.json: a cell that was green and is not any more is red here, as is a
-  # row generator that broke. A red or unmeasured cell that was never green is a number in the summary, not a failure.
+  # UPSTREAM_PIN, and holds the result to baseline.json: a cell someone BLESSED into it that is red now, or that no job
+  # judged although every one that should have succeeded, is red here, as is a row generator that broke. A green that was
+  # never blessed is protected by nothing: when it goes red, that is a number in the summary, like any other red or
+  # unmeasured cell. While baseline.json is empty that is every green (the gate and the summary say so; how to bless:
+  # test/fidelity/PLATFORMS.md, "Blessing").
   # Runs once every reporting job FINISHES, whatever its conclusion, so a dead leg's cells show as unmeasured and the
   # matrix is still judged. Not in release.yml: the legs there upload their cells, and the push already judged them.
   fidelity-matrix:
@@ -2194,6 +2197,9 @@ jobs:
     env:
       # The results directory holds one directory per collected artifact, so a job whose artifact never came is named.
       CLODE_MATRIX_COLLECTED: '1'
+      # Each reporting job's result: a blessed cell with no record is a finding unless a job that reports its platform
+      # failed or was skipped, or sent nothing.
+      CLODE_MATRIX_NEEDS: ${{ toJSON(needs) }}
       # The commit main was at before this PUSH, and only a push's: a pull request's own `before` is its last head, which
       # would forgive a loss the first push of the branch made. Empty means the merge base with main. gate.cjs's
       # predecessorRef falls back or fails; the gate's log and the summary both say which commit it used, and why.
@@ -2216,7 +2222,8 @@ jobs:
           path: ${{ runner.temp }}/matrix-results
       # THE FIVE CARVES the rows are computed from: a job that judged only its own platform's would lose every row the
       # others add. `clode fetch claude` verifies each download's sha256 and stores it; the store keys linux-x64 and
-      # linux-x64-musl alike, so musl's lives under a second HOME. They are read, never run, so nothing is recorded with
+      # linux-x64-musl alike, so musl's lives under a second HOME. The rows only read them, and binary-requirements.test.cjs
+      # runs the one this machine can, once, before anything else could have changed it, so none is recorded with
       # scripts/record-provider.mjs. Two Nodes too: what naude embeds decides where naude can run at all.
       # Not cached: 2 GB per pin would push out the engine caches the legs live on, to save a few minutes here.
       - name: Fetch every first-ring provider at the pin, and the Nodes naude embeds
