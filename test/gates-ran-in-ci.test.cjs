@@ -336,8 +336,12 @@ test('NO_ENGINE_SKIP is what the tests that need an engine say, read from their 
     assert.ok(m, `${file} no longer gives its engine-absent reason in the shape NO_ENGINE_SKIP keys on`);
     assert.match(m[1].replace(/\\'/g, "'"), G.NO_ENGINE_SKIP, file);
   }
-  assert.match('some-gate: skipped — no tjs engine (CLODE_TJS)', G.NO_ENGINE_SKIP);
+  // the rest of what a suite row with no engine said (test-macos-latest, ci 52085926940)
+  for (const real of ['some-gate: skipped — no tjs engine (CLODE_TJS)', 'no real tjs (CLODE_TJS or a local build) to stand the stale engine on',
+    'no CLODE_TJS engine — the compile stage cannot be exercised without one', 'node-shim-differential: skipped — no tjs binary (CLODE_TJS or the scratch build): nothing to judge',
+    'no locally built engine (CLODE_TJS or tjsBin(REPO)) — CI\'s host-exec smoke covers it']) assert.match(real, G.NO_ENGINE_SKIP);
   for (const other of ['CLODE_DEPSCAN_ENGINE is unset — no built engine to inspect', 'POSIX-only: a synthesized PATH — not a missing engine',
+    'no tjsc: neither CLODE_TJSC nor a built tjsc', 'no vendor checkout at /x/tjs-vendor/txiki.js', 'no Windows leg builds on a stale (bootstrap) engine',
     'no template cache at /x — this oracle only runs on a box that has fetched engines']) assert.doesNotMatch(other, G.NO_ENGINE_SKIP);
 });
 
