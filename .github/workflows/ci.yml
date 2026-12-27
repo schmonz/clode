@@ -2292,6 +2292,10 @@ jobs:
   # finding, so a gate that stops running anywhere turns CI red instead of going dark (shim-surface was dark in the
   # suite since 2.1.243 and passed in node-shim-oracle only as one of an anonymous "skipped 2"). Runs once every job it
   # judges FINISHES, whatever its conclusion: a red job's list still says what ran, and a missing list is the finding.
+  #
+  # The same lists answer a second question, skipped-everywhere: which tests did NO job run? Each must be skipped for a
+  # reason test/skip-classes.cjs registers, held to a date. A job that was cancelled or never got a runner may have run
+  # them: then the check says it cannot judge, which is red too, and names the job to re-run.
   gates-ran-in-ci:
     needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
     if: needs.changes.outputs.code != 'false' && !cancelled()
@@ -2311,7 +2315,7 @@ jobs:
         with:
           pattern: gates-ran-*
           path: ${{ runner.temp }}/gates-ran
-      - name: Gates — every gate each CI job must run, it ran (test/ci-gates.cjs)
+      - name: Gates — every gate each CI job must run, it ran (test/ci-gates.cjs), and no test is skipped everywhere unexplained (test/skip-classes.cjs)
         if: ${{ !cancelled() }}
         env:
           # Each judged job's result: a list missing because its job was cancelled, skipped or failed is named
@@ -2321,4 +2325,4 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gates-ran"
           ls "$RUNNER_TEMP/gates-ran"
           CLODE_GATES_RAN="$RUNNER_TEMP/gates-ran" node --require ./test/file-watchdog-preload.cjs --test \
-            --test-name-pattern=gates-ran-in-ci test/gates-ran-in-ci.test.cjs
+            --test-name-pattern=gates-ran-in-ci --test-name-pattern=skipped-everywhere test/gates-ran-in-ci.test.cjs

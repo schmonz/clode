@@ -2,15 +2,17 @@
 // A GATE THAT DOES NOT RUN IN CI TURNS CI RED (observability plan Task 5; user doctrine 2026-10-05:
 // "Job 0 is always to be able to observe our current state more accurately than yesterday").
 //
-// test/ci-gates.cjs is the manifest (which job must run which gate) and holds the two checks; this
+// test/ci-gates.cjs is the manifest (which job must run which gate) and holds the three checks; this
 // file registers them as guards:
 //   ci-gate-placement  every suite run: the manifest agrees with the gate registry (loaded, not
 //                      parsed: test/ci-gates.cjs's loadRegistry), the tree and the workflows.
+//   skipped-everywhere the same job, over the same lists: every test that NO job ran is skipped for a reason
+//                      test/skip-classes.cjs registers.
 //   gates-ran-in-ci    CI's gates-ran-in-ci job only (CLODE_GATES_RAN=<dir of gates-ran-* artifacts>):
 //                      every gate each job must run passed there, by name. A skip, a failure, a gate
 //                      that never appeared, or a job that uploaded no gate list, is a finding.
-// The second one skips everywhere else (it has nothing to read), and is itself EXEMPT in the manifest:
-// it is the aggregator job's own verdict.
+// The last two skip everywhere else (they have nothing to read), and are themselves EXEMPT in the manifest:
+// they are the aggregator job's own verdict.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -170,7 +172,8 @@ guardTests(defineGuard({
     manifest: { jobs: [...fxManifest().jobs, { id: 'silent', workflow: G.CI, job: 'oracle' }] } }),
 }));
 
-// Which tests NO job ran (test/skip-classes.cjs): each must be skipped for a registered reason, held to its date.
+// Which tests NO job ran (test/skip-classes.cjs): each must be skipped for a registered reason, held to its date. The same
+// CI step runs it (ci-gate-placement holds the step's name pattern to that); a job that left no list is UNOBSERVED.
 const FX_CLASSES = [
   { name: 'no-engine', kind: 'gap', match: /^no engine$/, why: 'fixture gap', until: '2026-12-31' },
   { name: 'opt-in', kind: 'by-design', match: /^opt-in/, why: 'fixture opt-in', until: '2027-03-31' },
@@ -271,6 +274,46 @@ test('skipped-everywhere: a class past its date is a finding, and so is a class 
   assert.ok(!G.checkSkippedEverywhere({ ...fxSkips(recs), today: '2026-12-31' }).findings.some((f) => /due for review/.test(f)));
 });
 
+// A JOB THAT WAS CANCELLED, OR NEVER GOT A RUNNER, IS NOT A JOB THAT SKIPPED (GitHub often has no Mac: ci 52069146320 has no
+// macOS suite row at all). The lists that exist cannot say what the missing one would have: "skipped everywhere" would be false.
+const fxUnseen = (records, results, over = {}) => ({ ...fxSkips(records), needs: results && Object.fromEntries(Object.entries(results).map(([k, result]) => [k, { result }])),
+  manifest: { jobs: Object.keys(records).map((id) => ({ id, job: id })) }, ...over });
+const CLASSED = [rec('x', { skip: 'no engine' }), rec('y', { skip: 'opt-in' })];
+
+test('skipped-everywhere: a test skipped in every list there is, while a job left no list, is not judged, and says which job', () => {
+  for (const [missing, result, said] of [[null, 'cancelled', 'cancelled'], [[], 'failure', 'failure'], [null, 'success', 'success'], [null, null, 'result unknown']]) {
+    const r = G.checkSkippedEverywhere(fxUnseen({ a: [rec('t', { skip: 'ONLY darwin' }), ...CLASSED], mac: missing }, result && { a: 'success', mac: result }));
+    assert.deepStrictEqual(r.findings, [`UNOBSERVED: cannot judge 1 test(s) skipped in every list there is, because mac (${said}, no gate list) may have run them: `
+      + 'test/a.test.cjs: test "t". Re-run mac.']);
+  }
+  // CONTROL: the same records with the job there, and skipping it too, are the violation
+  const seen = G.checkSkippedEverywhere(fxUnseen({ a: [rec('t', { skip: 'ONLY darwin' }), ...CLASSED], mac: [rec('t', { skip: 'ONLY darwin' })] }, { a: 'success', mac: 'success' }));
+  assert.strictEqual(seen.findings.length, 2);
+  assert.ok(seen.findings.every((f) => f.startsWith('DARK: test/a.test.cjs: test "t"')), seen.findings.join('\n'));
+});
+
+test('skipped-everywhere: a job that stopped part way is unobserved for what it did not reach, and judged on what it did', () => {
+  const stopped = (own) => G.checkSkippedEverywhere(fxUnseen({ a: [rec('t', { skip: 'whatever' }), ...CLASSED], b: own }, { a: 'success', b: 'failure' })).findings;
+  assert.match(stopped([rec('other')]).join('\n'), /^UNOBSERVED: cannot judge 1 test\(s\) .* because b \(failure, 1 test\(s\) reported\) may have run them/);
+  // it reached t and skipped it: nothing is unobserved about t
+  assert.ok(stopped([rec('t', { skip: 'whatever' })]).every((f) => f.startsWith('DARK')));
+  // a job that SUCCEEDED ran all it runs: a test it never reported is one it does not have
+  const done = G.checkSkippedEverywhere(fxUnseen({ a: [rec('t', { skip: 'whatever' }), ...CLASSED], b: [rec('other')] }, { a: 'success', b: 'success' }));
+  assert.deepStrictEqual(done.findings.map((f) => f.slice(0, 5)), ['DARK:']);
+});
+
+test('skipped-everywhere: with a job unobserved, no class is called unused or overdue, and the note says so', () => {
+  const recs = { a: [rec('t', { skip: 'no engine' })], mac: null };
+  const r = G.checkSkippedEverywhere(fxUnseen(recs, { a: 'success', mac: 'cancelled' }, { today: '2027-01-01' }));
+  assert.deepStrictEqual(r.findings, []);
+  assert.match(r.note, /not observed: mac \(cancelled, no gate list\), so no skip class was judged/);
+  // CONTROL: every job observed, the same date and records are two findings (opt-in unused, no-engine overdue)
+  assert.strictEqual(G.checkSkippedEverywhere(fxUnseen({ a: recs.a }, { a: 'success' }, { today: '2027-01-01' })).findings.length, 2);
+  // what a list does say stands: a skip with no reason is a finding whoever else is missing
+  const bare = G.checkSkippedEverywhere(fxUnseen({ a: [rec('t', { skip: '' }), rec('t')], mac: null }, { a: 'success', mac: 'cancelled' }));
+  assert.match(bare.findings.join('\n'), /^REASONLESS: /);
+});
+
 test('skipped-everywhere: every class is well formed, gaps are due before by-design decisions, and names are unique', () => {
   const { SKIP_CLASSES } = require('./skip-classes.cjs');
   assert.ok(SKIP_CLASSES.length > 0);
@@ -312,6 +355,8 @@ test('ci-gate-placement: each way the manifest can disagree with the tree is nam
     [{ texts: { [G.CI]: FX_CI.replace('needs: [test, oracle]', 'needs: [test]') } }, /the aggregator does not wait for oracle/],
     [{ texts: { [G.CI]: FX_CI.replace('  gates-ran-in-ci:', '  other:') } }, /the aggregator: .* has no job gates-ran-in-ci/],
     [{ texts: { [G.CI]: FX_CI.replace('NEEDS: ${{ toJSON(needs) }}', 'X: y') } }, /the aggregator never passes NEEDS/],
+    [{ manifest: { aggregator: { workflow: G.CI, job: 'gates-ran-in-ci', guards: ['a', 'b'] } }, texts: { [G.CI]: FX_CI.replace('--test test/gates', '--test --test-name-pattern=other --test-name-pattern=:.a test/gates') } },
+      /^the aggregator's --test-name-pattern \(other, :\.a\) never selects "guard gate: b", so that check runs in no job/],
     [{ texts: { [G.CI]: FX_CI.replace('gates-ran-oracle, overwrite: true', 'gates-ran-oracle') } }, /job oracle uploads gates-ran-oracle without overwrite: true/],
     [{ texts: { [G.CI]: FX_CI.replace("        with: { name: gates-ran-oracle, overwrite: true }", "        with:\n          name: gates-ran-oracle\n          overwrite: true\n          path: |\n            a\n            b") } },
       /job oracle uploads gates-ran-oracle from a multi-line path/],

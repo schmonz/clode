@@ -136,9 +136,8 @@ jobs:
       # THE ENGINE THE LEGS BUILT IN THIS RUN (2026-12-07). Without one every quaude row of the suite skipped "no tjs
       # binary": measured over CI run 47773762552, ~200 tests ran in NO job at all. The callers order this job
       # after the legs (ci.yml `needs: tjs`, release.yml `needs: leg`). A leg that failed leaves no artifact: the
-      # download says so and the suite still runs, its quaude rows skip, and the red is the leg's own. Nothing in CI
-      # judges those skips: the skipped-everywhere guard (test/gates-ran-in-ci.test.cjs) would, but no job runs it
-      # (ci.yml's gates-ran-in-ci step filters by name).
+      # download says so and the suite still runs, its quaude rows skip, and the red is the leg's own. Those
+      # that no other row runs either are red in ci.yml's gates-ran-in-ci job too (its skipped-everywhere check).
       - name: Download this run's engine (tjs-${{ matrix.engine }})
         id: engine
         continue-on-error: true

@@ -15,6 +15,8 @@
 //                                          every gate a job must run PASSED there, by name; a skip,
 //                                          a failure, a gate that never appeared, or a job that
 //                                          uploaded no gate list at all, is a finding.
+//   skipped-everywhere (the same job and lists) every test that NO job ran is skipped for a reason registered in
+//                                          test/skip-classes.cjs.
 //
 // A GATE is a guard registered through test/guard.cjs's defineGuard (its node:test case is
 // `guard gate: <name>`), the registry being the source of truth for the universe; plus the named
@@ -69,8 +71,9 @@ const JOBS = [
   // check through the build-leg action, and each uploads its own list (gates-ran-<github.job>-<leg>).
   ...judgedLegs('ci').map(legJob),
 ];
-// The job that judges the others: it downloads every gates-ran-* artifact and runs gates-ran-in-ci.
-const AGGREGATOR = { workflow: CI, job: 'gates-ran-in-ci' };
+// The job that judges the others: it downloads every gates-ran-* artifact and runs the checks over them (`guards`, both
+// in test/gates-ran-in-ci.test.cjs), which its step must select by name.
+const AGGREGATOR = { workflow: CI, job: 'gates-ran-in-ci', guards: ['gates-ran-in-ci', 'skipped-everywhere'] };
 // ci.yml's `needs` key for a job: a suite row is `test` or, on macOS, `test-macos` (which both call suite.yml); an engine leg is `tjs`, `tjs-macos` or
 // `tjs-slow`, split by scripts/tjs-legs.mjs's own ciLegJob exactly as those jobs' `only:` are; a job is itself.
 const CI_LEGS = new Map(TJS_LEGS.legsFor('ci').map((l) => [l.leg, l]));
@@ -178,9 +181,9 @@ const EXEMPT = {
   // The verdict of the gates-ran-in-ci job itself: its own record would be judged by nobody.
   'gates-ran-in-ci': 'it IS the aggregator job\'s verdict (gates-ran-in-ci in ci.yml); a record of it could only be '
     + 'judged by itself, and that job\'s own success is what reports it',
-  // Its sibling, over the same lists: which tests no job ran (test/skip-classes.cjs). No CI job runs it yet.
-  'skipped-everywhere': 'a second check over the lists only the gates-ran-in-ci job has, and that job\'s step does not run it yet; a record of it could only be '
-    + 'judged by that job itself',
+  // Its sibling, over the same lists: which tests no job ran (test/skip-classes.cjs).
+  'skipped-everywhere': 'the gates-ran-in-ci job\'s second verdict, over the lists only that job has; a record of it could only be judged by '
+    + 'that job itself, whose own success is what reports it',
 };
 
 // ==========================================================================
@@ -513,6 +516,15 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
         findings.push('the aggregator never passes NEEDS: ${{ toJSON(needs) }}, so a list missing because its job was '
           + 'cancelled reads exactly like a job hiding its gates');
       }
+      // Each check over the lists is one test of that file: a name pattern that leaves one out turns it off in silence
+      // (skipped-everywhere, from the day it was written, 2026-12-07, to 2026-12-27).
+      const patterns = [...block.matchAll(/--test-name-pattern=(\S+)/g)].map((m) => m[1]);
+      for (const g of patterns.length ? aggregator.guards || [] : []) {
+        const name = `${GATE_PREFIX}${g}`;
+        if (!patterns.some((p) => new RegExp(p).test(name))) {
+          findings.push(`the aggregator's --test-name-pattern (${patterns.join(', ')}) never selects "${name}", so that check runs in no job`);
+        }
+      }
       const needs = (/needs:\s*\[([^\]]*)\]/.exec(block) || [, ''])[1].split(',').map((s) => s.trim());
       // A judge that gates something (release.yml's `release`): that job must wait for the verdict.
       if (manifest.gates) {
@@ -692,8 +704,20 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
 // SKIPPED IN EVERY JOB THAT RAN IT (test/skip-classes.cjs says why this exists): a test no CI job ran has never been
 // judged by CI. Each such test's skip reason, in every job that reported it, must match a class; a class past its
 // `until` date, or matching nothing, is a finding too, so the registry only shrinks by being true.
-// records: Map(job id -> [record] | null). -> { findings, examined, note }
-function checkSkippedEverywhere({ records, classes = require('./skip-classes.cjs').SKIP_CLASSES, today = new Date().toISOString().slice(0, 10) }) {
+// A JOB THAT IS NOT THERE HAS NOT SKIPPED ANYTHING. A job cancelled, or never given a runner (GitHub often has no Mac),
+// leaves no list, and one that stopped part way leaves a short one: either may have run what every other job skips, so
+// such a test is UNOBSERVED ("cannot judge"), never "skipped everywhere", and no class is called unused or overdue on
+// those lists. Still red, as checkRan's UNOBSERVED is: re-run the job. A job that concluded success ran all it runs.
+// records: Map(job id -> [record] | null); manifest and needs as checkRan's. -> { findings, examined, note }
+function checkSkippedEverywhere({ records, manifest = null, needs = null, classes = require('./skip-classes.cjs').SKIP_CLASSES, today = new Date().toISOString().slice(0, 10) }) {
+  const jobOf = new Map(((manifest && manifest.jobs) || []).map((j) => [j.id, j]));
+  const unseen = new Map();   // job id -> why its silence about a test says nothing
+  for (const [job, rs] of records) {
+    const need = jobOf.has(job) && needs && needs[needKey(jobOf.get(job), manifest)];
+    const result = (need && need.result) || null;
+    if (!rs || !rs.length) unseen.set(job, `${result || 'result unknown'}, no gate list`);
+    else if (result && result !== 'success') unseen.set(job, `${result}, ${rs.length} test(s) reported`);
+  }
   const tests = new Map();
   for (const [job, rs] of records) {
     for (const r of rs || []) {
@@ -724,17 +748,32 @@ function checkSkippedEverywhere({ records, classes = require('./skip-classes.cjs
   }
   const hits = new Map(classes.map((c) => [c.name, 0]));
   let everywhere = 0;
+  const cannotJudge = { tests: [], jobs: new Set() };
   for (const t of tests.values()) {
     if (t.ran) continue;
     everywhere++;
+    const classOf = (reason) => classes.find((k) => k.match.test(String(reason)));
+    const mayHaveRun = [...unseen.keys()].filter((job) => !t.skips.has(job));
+    if (mayHaveRun.length && ![...t.skips.values()].every(classOf)) {
+      cannotJudge.tests.push(`${t.file}: test "${t.name}"`);
+      for (const job of mayHaveRun) cannotJudge.jobs.add(job);
+      continue;
+    }
     for (const [job, reason] of t.skips) {
-      const c = classes.find((k) => k.match.test(String(reason)));
+      const c = classOf(reason);
       if (c) { hits.set(c.name, hits.get(c.name) + 1); continue; }
       findings.push(`DARK: ${t.file}: test "${t.name}" is skipped in every job that ran it (${[...t.skips.keys()].join(', ')}), `
         + `and ${job}'s reason matches no class in test/skip-classes.cjs: ${JSON.stringify(String(reason).slice(0, 200))}`);
     }
   }
-  for (const c of classes) {
+  if (cannotJudge.tests.length) {
+    const jobs = [...cannotJudge.jobs];
+    const shown = cannotJudge.tests.slice(0, 20);
+    findings.push(`UNOBSERVED: cannot judge ${cannotJudge.tests.length} test(s) skipped in every list there is, because `
+      + `${jobs.map((j) => `${j} (${unseen.get(j)})`).join(', ')} may have run them: ${shown.join('; ')}`
+      + `${cannotJudge.tests.length > shown.length ? `; and ${cannotJudge.tests.length - shown.length} more` : ''}. Re-run ${jobs.join(', ')}.`);
+  }
+  for (const c of unseen.size ? [] : classes) {
     if (hits.get(c.name) === 0) findings.push(`skip class ${c.name} matches no test skipped everywhere: its gap is closed, delete it`);
     else if (c.until < today) {
       findings.push(`skip class ${c.name} (${c.kind}, ${hits.get(c.name)} skip(s)) was due for review on ${c.until}: `
@@ -743,7 +782,8 @@ function checkSkippedEverywhere({ records, classes = require('./skip-classes.cjs
   }
   const byClass = classes.map((c) => `${c.name}=${hits.get(c.name)}`).join(' ');
   return { findings, examined: tests.size, note: `${tests.size} test(s) across ${records.size} job(s); ${everywhere} skipped in `
-    + `every job that ran them. By class: ${byClass}` };
+    + `every job that ran them. By class: ${byClass}`
+    + `${unseen.size ? `; not observed: ${[...unseen].map(([j, why]) => `${j} (${why})`).join(', ')}, so no skip class was judged unused or overdue` : ''}` };
 }
 
 // Read every job's gate list from `root` (one dir per artifact, gates-ran-<id>, *.jsonl at any
@@ -840,7 +880,8 @@ for (const [file, f] of Object.entries(FILES)) {
   if (here.length) RELEASE_FILES[file] = { ...f, jobs: here };
 }
 RELEASE_FILES['test/depscan-guard.test.cjs'] = { jobs: RELEASE_JOBS.filter((j) => j.leg).map((j) => j.id) };
-const RELEASE_AGGREGATOR = { workflow: RELEASE, job: 'gates-ran-in-release' };
+// (not skipped-everywhere: the release jobs run a few files each, so which tests no job ran is ci.yml's question)
+const RELEASE_AGGREGATOR = { workflow: RELEASE, job: 'gates-ran-in-release', guards: ['gates-ran-in-ci'] };
 const releaseNeed = (j) => (j.suite ? 'suite' : j.leg ? (TJS_LEGS.DARWIN_SLICES.includes(j.leg) ? 'darwin-slices' : 'leg') : j.job);
 const RELEASE_MANIFEST = Object.freeze({ name: 'release', jobs: RELEASE_JOBS, placed: RELEASE_PLACED, exempt: RELEASE_EXEMPT,
   files: RELEASE_FILES, aggregator: RELEASE_AGGREGATOR, need: releaseNeed, gates: 'release' });
