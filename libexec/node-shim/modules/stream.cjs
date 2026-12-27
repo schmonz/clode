@@ -693,6 +693,15 @@ class Stream extends EventEmitter {}
 // ES5 subclasses call these (`Writable.call(this, opts)`), as node lets them: internal/callable.cjs
 Readable = callable(Readable); Writable = callable(Writable); PassThrough = callable(PassThrough);
 Transform = callable(Transform); Duplex = callable(Duplex); Stream = callable(Stream);
+// A net.Socket is a Duplex to node, so `socket instanceof Duplex` (Readable, Writable) is true and a caller handed
+// either tells streams from the rest by it. Here it is a class of its own (modules/net.cjs), so these three answer for
+// it; a subclass asked about a socket answers for itself.
+const SOCKET = Symbol.for('clode.net.socket');
+for (const C of [Readable, Writable, Duplex]) {
+  Object.defineProperty(C, Symbol.hasInstance, { value(x) {
+    return Function.prototype[Symbol.hasInstance].call(this, x) || (this === C && x !== null && typeof x === 'object' && x[SOCKET] === true);
+  } });
+}
 Stream.Readable = Readable;
 Stream.Writable = Writable;
 Stream.PassThrough = PassThrough;

@@ -105,7 +105,9 @@ function normFamily(family, sample) {
 // code, errno, syscall, address and port, then 'close' (true).
 //
 // DIVERGENCES, by name:
-//   - it is an EventEmitter with a stream's methods, not an instance of this shim's stream.Duplex.
+//   - it is an EventEmitter with a stream's methods, not a subclass of this shim's stream.Duplex; `instanceof Duplex`,
+//     Readable and Writable are true all the same (modules/stream.cjs).
+//   - resetAndDestroy() is absent: the engine closes a connection, it cannot reset one.
 //   - no unix-domain socket (`path`), no local address or port, no TCP keep-alive on request: refused by name
 //     (internal/options.cjs 'net.connect'). setKeepAlive() after the fact does nothing: the engine takes it only when
 //     it dials. Every connection is TCP_NODELAY, so setNoDelay() has nothing to change.
@@ -239,7 +241,7 @@ class Socket extends EventEmitter {
   }
   _connectWith(opts, cb, event = 'connect') {
     this._refuse(opts);
-    if (opts.path !== undefined && opts.path !== null) throw optionError('net.connect', 'path', 'the engine dials TCP only (no unix-domain socket)');
+    if (opts.path) throw optionError('net.connect', 'path', 'the engine dials TCP only (no unix-domain socket)');
     if (opts.port === undefined) throw coded(TypeError, 'The "options" or "port" or "path" argument must be specified', 'ERR_MISSING_ARGS');
     const port = typeof opts.port === 'string' && opts.port.trim() === '' ? NaN : typeof opts.port === 'number' || typeof opts.port === 'string' ? Number(opts.port) : NaN;
     if (!(Number.isInteger(port) && port >= 0 && port < 65536)) {
@@ -602,6 +604,7 @@ class Socket extends EventEmitter {
   get writableNeedDrain() { return this._writableState.needDrain; }
   get writableHighWaterMark() { return this._writableState.highWaterMark; }
 }
+Object.defineProperty(Socket.prototype, Symbol.for('clode.net.socket'), { value: true });
 // ---- net.Server over TCP (the engine's TCPServerSocket) ----
 // REAL for TCP on an IP literal, so Bun.listen (bun-shim, which builds on `new net.Server`) answers its port at once,
 // as every 2.1.337 caller reads it. listen() binds on the next tick and emits 'listening', as node's does after its

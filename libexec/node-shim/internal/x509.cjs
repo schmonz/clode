@@ -218,4 +218,4 @@ for (const name of ['checkHost', 'checkEmail', 'checkIP', 'checkIssued', 'checkP
   Object.defineProperty(X509Certificate.prototype, name, { value: wall(`${name}()`), writable: true, configurable: true, enumerable: false });
 }
 
-module.exports = { X509Certificate };
+module.exports = { X509Certificate, tlv, expect };

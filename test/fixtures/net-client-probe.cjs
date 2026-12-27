@@ -9,7 +9,7 @@ const http = require('node:http');
 const https = require('node:https');
 const net = require('node:net');
 const tls = require('node:tls');
-const { Writable } = require('node:stream');
+const { Duplex, Readable, Transform, Writable } = require('node:stream');
 
 const PORTS = JSON.parse(process.env.PROBE_PORTS);
 const CA = fs.readFileSync(process.env.PROBE_CA);
@@ -218,6 +218,32 @@ const NET = {
     await new Promise((r) => { p.pipe(slow).on('finish', r); });
     return { text: w.text(), types, piped: h.digest('hex') };
   },
+  // options set to the values that ask for nothing
+  async askingNothing() {
+    const s = net.connect({ port: PORTS.tcp, host: '127.0.0.1', noDelay: false, keepAlive: false, path: '', hints: 0 });
+    const w = watch(s);
+    s.write('bye\n');
+    return w.answer();
+  },
+  async isAStream() {
+    const s = net.connect(PORTS.tcp, '127.0.0.1');
+    class Mine extends Duplex {}
+    const is = [Duplex, Readable, Writable, Transform, Mine].map((C) => s instanceof C);
+    s.destroy();
+    return { is, own: [new Duplex() instanceof Duplex, new Mine() instanceof Mine, new Writable() instanceof Duplex, {} instanceof Duplex, null instanceof Readable] };
+  },
+  // nobody reads: the socket stops at about a high-water mark, however much the peer has for it, and loses none of it
+  async unreadStopsAtTheLimit() {
+    const s = net.connect(PORTS.tcp, '127.0.0.1');
+    s.write('big 20000000\n');
+    await wait(700);
+    const held = [s.bytesRead > 0, s.bytesRead < 1000000, s.readableLength < 1000000];
+    const h = crypto.createHash('sha1');
+    let n = 0;
+    s.on('data', (d) => { n += d.length; h.update(d); });
+    await new Promise((r) => { s.on('close', r); });
+    return { held, n, sha: h.digest('hex') };
+  },
   async readable() {
     const s = net.connect(PORTS.tcp, '127.0.0.1');
     s.write('two\n');
@@ -278,10 +304,10 @@ const TLS = {
   },
   // a server that hangs up, and one that speaks no TLS: failures of the handshake, never of a certificate
   async noHandshake() {
-    const answer = async (onData) => {
+    const answer = async (onData, host) => {
       const srv = new net.Server((c) => { c.on('error', () => {}); c.once('data', () => onData(c)); });
       srv._listen2('127.0.0.1', 0, 4, 511);
-      const s = tls.connect({ port: srv.address().port, ...TLS_BASE });
+      const s = tls.connect({ port: srv.address().port, ...TLS_BASE, ...(host ? { host } : {}) });
       let message;
       s.on('error', (e) => { message = e.message; });
       const { seen } = await watch(s, ['secureConnect', 'error', 'close']).answer();
@@ -291,7 +317,8 @@ const TLS = {
     const plain = await answer((c) => c.end('HTTP/1.1 400 Bad Request\r\n\r\n'));
     // the codes differ by design: node's is OpenSSL's, the shim's its own
     const code = plain.seen[0][1];
-    return { hungUp: await answer((c) => c.end()), plain: [/^(ERR_SSL_|ERR_SHIM_TLS_HANDSHAKE$)/.test(code) || code, plain.seen.slice(1)] };
+    // by name, where the other address (::1) refuses: the one that hung up is the answer
+    return { hungUp: await answer((c) => c.end()), hungUpByName: await answer((c) => c.end(), 'localhost'), plain: [/^(ERR_SSL_|ERR_SHIM_TLS_HANDSHAKE$)/.test(code) || code, plain.seen.slice(1)] };
   },
   async highWaterMark() {
     const s = tls.connect({ port: PORTS.tls, ...TLS_BASE, highWaterMark: 10 });

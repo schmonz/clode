@@ -63,7 +63,8 @@ function makeConnectMultiple(deps) {
     const signal = opts.signal;
     const given = () => { if (signal && signal.aborted) throw signal.reason; };
     given();
-    const engineOpts = transport === 'tls' ? { ...opts, sni: opts.sni ?? host } : { ...opts };
+    // the TLS name goes without a name's final dot ("localhost." is localhost, which is what a certificate says)
+    const engineOpts = transport === 'tls' ? { ...opts, sni: String(opts.sni ?? host).replace(/\.$/, '') } : { ...opts };
     if (ipFamily(host)) return connect(transport, host, port, engineOpts);
     const family = Number(policy.family) === 4 || Number(policy.family) === 6 ? Number(policy.family) : 0;
     const auto = policy.autoSelectFamily === undefined ? state.autoSelectFamily : !!policy.autoSelectFamily;
@@ -105,7 +106,8 @@ function makeConnectMultiple(deps) {
     // route, 2026-11-23, caught by test/fidelity/debug-log-errors.test.cjs). Racing keeps node's ORDER and its
     // fallback (a dead first address still costs one attempt timeout) and never loses a connection node keeps.
     const errors = new Array(targets.length);
-    // A FAILED HANDSHAKE ENDS IT, as in node. An error carrying mbedtlsCode means the TCP connection WAS made and the
+    // A FAILED HANDSHAKE ENDS IT, as in node. An error carrying mbedtlsCode, or an EOF (the peer hung up during it),
+    // means the TCP connection WAS made and the
     // handshake (certificate verification, say) failed; node's attempt is the TCP connect, so node has already chosen
     // that address and fails with that error. Trying (or waiting for) another address would hide a verification
     // failure behind an AggregateError of unrelated attempts, or worse, let a different address answer instead.
@@ -145,7 +147,7 @@ function makeConnectMultiple(deps) {
         }, (e) => {
           live.delete(i);
           if (won !== null) return;
-          if (e && e.mbedtlsCode !== undefined) { fatal = e; won = -1; loseAll(-1); finish(null); return; }
+          if (e && (e.mbedtlsCode !== undefined || (transport === 'tls' && e.code === 'EOF'))) { fatal = e; won = -1; loseAll(-1); finish(null); return; }
           if (!errors[i] || errors[i].code === 'ETIMEDOUT') errors[i] = e;
           settled++;
           if (settled === targets.length) finish(null);

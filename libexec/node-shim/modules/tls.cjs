@@ -286,6 +286,10 @@ function createSecureContext(options) {
 // DIVERGENCES, by name:
 //   - TLS over a socket the caller already has (`tls.connect({ socket })`, `new TLSSocket(socket)`) is refused: the
 //     engine makes its own connection and has no way to start TLS on another (a CONNECT tunnel needs that).
+//   - an address is checked as mbedtls checks a name: one that appears only in the certificate's CN or as a DNS altname
+//     passes, where node asks for an IP altname; and it is sent as the server name (SNI), where node sends none. The
+//     engine has one option for both and hands no certificate back on success, so neither can be put right from here.
+//   - NODE_TLS_REJECT_UNAUTHORIZED=0 has no effect: the certificate is still verified.
 //   - with rejectUnauthorized: false the engine does not say how the certificate would have been judged, so
 //     `authorized` is false even for a good one, never true for one nobody checked.
 //   - what the engine does not hand back is refused by name, not faked: getPeerCertificate, getPeerX509Certificate,

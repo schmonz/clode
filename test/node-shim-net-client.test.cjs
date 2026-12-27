@@ -59,7 +59,7 @@ function skip(t) {
 
 test('net.connect under tjs + node-shim answers every row as host node does', async (t) => {
   if (skip(t)) return;
-  await compare('net', 19);
+  await compare('net', 22);
 });
 
 test('tls.connect under tjs + node-shim answers every row as host node does', async (t) => {

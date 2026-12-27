@@ -41,6 +41,7 @@ function opensslEnv(dir) {
 //   leafInter     the same names, signed by inter (serve it with inter.cert appended: a two-certificate chain)
 //   selfLeaf      the same names, self-signed and NOT a CA
 //   client        a client-auth certificate signed by ca (mTLS)
+//   ecClient      a self-signed client-auth certificate with an EC (P-256) key; ecClient2 another
 //   expired       like leaf but valid only in 2020; null when this openssl lacks -not_before/-not_after (< 3.4)
 function testPki(dir) {
   const config = path.join(dir, 'pki-openssl.cnf');
@@ -66,13 +67,17 @@ function testPki(dir) {
   csr('client', 'test client'); sign('client', 'ca', 'client');
   ossl('req', '-config', config, '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', p('selfLeaf-key.pem'), '-out', p('selfLeaf.pem'),
     '-days', '2', '-subj', '/CN=localhost', '-extensions', 'leaf');
+  for (const n of ['ecClient', 'ecClient2']) {
+    ossl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', p(`${n}-key.pem`));
+    ossl('req', '-config', config, '-x509', '-key', p(`${n}-key.pem`), '-out', p(`${n}.pem`), '-days', '2', '-subj', '/CN=ec client', '-extensions', 'client');
+  }
   let expired = null;
   try {
     csr('expired', 'localhost'); sign('expired', 'ca', 'leaf', '-not_before', '20200101000000Z', '-not_after', '20200102000000Z');
     expired = made('expired');
   } catch { /* openssl < 3.4: no -not_before; the caller skips that row, loudly */ }
   return { ca: made('ca'), ca2: made('ca2'), inter: made('inter'), leaf: made('leaf'), leafInter: made('leafInter'),
-    selfLeaf: made('selfLeaf'), client: made('client'), expired };
+    selfLeaf: made('selfLeaf'), client: made('client'), ecClient: made('ecClient'), ecClient2: made('ecClient2'), expired };
 }
 
 module.exports = { selfSignedCert, opensslEnv, testPki };

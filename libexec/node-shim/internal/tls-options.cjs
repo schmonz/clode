@@ -2,6 +2,7 @@
 // THE TLS CLIENT'S OPTIONS AND ERRORS, for every node-shim entry point that opens a TLS connection: https.request
 // (modules/http.cjs) and tls.connect (modules/tls.cjs). One copy, so the two cannot disagree about what is refused.
 const { ipFamily } = require('./connect-multiple.cjs');
+const { trustAnchors, keyMismatch } = require('./tls-certs.cjs');
 
 function shimError(message, code) {
   return Object.assign(new Error(message), { code });
@@ -64,6 +65,8 @@ function checkClientIdentity(cert, key) {
     if (!/-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----/.test(key)) {
       throw shimError('error:1E08010C:DECODER routines::unsupported', 'ERR_OSSL_UNSUPPORTED');
     }
+    const wrong = cert !== undefined && keyMismatch(cert, key);
+    if (wrong) throw wrong;
   }
 }
 
@@ -94,6 +97,7 @@ function tlsVerifyError(e, host) {
   else if (f & (X509.KEY_USAGE | X509.EXT_KEY_USAGE | X509.NS_CERT_TYPE)) [code, message] = ['INVALID_PURPOSE', 'unsupported certificate purpose'];
   else if (f & X509.CN_MISMATCH) {
     // node also lists the certificate's altnames, which the engine does not hand back: the reason ends at the host.
+    host = String(host).replace(/\.$/, '');
     const reason = ipFamily(host) ? `IP: ${host} is not in the cert's list` : `Host: ${host}. is not in the cert's altnames`;
     const err = shimError(`Hostname/IP does not match certificate's altnames: ${reason}`, 'ERR_TLS_CERT_ALTNAME_INVALID');
     err.reason = reason;
@@ -111,7 +115,7 @@ function refuseTlsOptions(get) {
 function tlsEngineOptions(get) {
   const o = {};
   const ca = get('ca');
-  if (ca !== undefined && ca !== null) o.ca = tlsPemText(ca, 'ca');
+  if (ca !== undefined && ca !== null) o.ca = trustAnchors(tlsPemText(ca, 'ca'));
   const cert = get('cert'); if (cert !== undefined && cert !== null) o.cert = tlsPemText(cert, 'cert');
   const key = get('key'); if (key !== undefined && key !== null) o.key = tlsPemText(key, 'key');
   checkClientIdentity(o.cert, o.key);

@@ -30,7 +30,7 @@
 // The values of a refused key that ask for nothing, so passing them is not refused (node's own defaults).
 const INERT = {
   serialization: ['json'], detached: [false], allowHalfOpen: [false], insecureHTTPParser: [false],
-  joinDuplicateHeaders: [false], setDefaultHeaders: [true], keepAlive: [false], noDelay: [true],
+  joinDuplicateHeaders: [false], setDefaultHeaders: [true], keepAlive: [false], noDelay: [true, false], hints: [0], path: [''],
   autoClose: [true], autoDestroy: [true], flush: [false], info: [false], rejectGarbageAfterEnd: [false],
   manualStart: [false], pauseOnCreate: [false], readable: [false], objectMode: [false], readableObjectMode: [false],
   writableObjectMode: [false], maxCachedSessions: [0], memLevel: [8], strategy: [0],

@@ -51,6 +51,19 @@ async function main() {
   await row('chainWithUntrustedRoot', { port: ports.withRoot, ca: CA2 });
   await row('chainViaIntermediate', { port: ports.viaInter, ca: CA });
   await row('chainIntermediateNoRoot', { port: ports.viaInter, ca: CA2 });
+  // an intermediate in `ca` is no trust anchor: alone it trusts nothing, beside its root it completes the chain
+  const INTER = pem(pki.inter.cert);
+  await row('interAlone', { port: ports.viaInter, ca: INTER });
+  await row('interAloneLeafOnly', { port: ports.interMissing, ca: INTER });
+  await row('interBesideAnotherRoot', { port: ports.viaInter, ca: [CA2, INTER] });
+  await row('interAndRoot', { port: ports.interMissing, ca: [INTER, CA] });
+  await row('interAndRootOneText', { port: ports.interMissing, ca: CA + INTER });
+  await row('leafAsCa', { ...leaf, ca: pem(pki.leaf.cert) });
+  await row('selfSignedAsCa', { port: ports.selfSigned, ca: pem(pki.selfLeaf.cert) });
+  await row('interAloneUnchecked', { port: ports.viaInter, ca: INTER, rejectUnauthorized: false });
+  // a name written with its final dot is the same name
+  await row('finalDot', { ...leaf, ca: CA, servername: 'localhost.' });
+  await row('finalDotWrongName', { ...leaf, ca: CA, servername: 'other.example.' });
   await row('selfSigned', { port: ports.selfSigned, ca: CA });
   if (ports.expired) await row('expired', { port: ports.expired, ca: CA });
   // mTLS: the client certificate is presented, in every shape node takes it
@@ -62,6 +75,13 @@ async function main() {
   await row('mtlsKeyObject', { port: ports.mtls, ca: CA, cert, key: [{ pem: key }] });
   // a certificate or key that cannot be used is refused before any connection, as node's createSecureContext does
   await row('garbageCert', { port: ports.mtls, ca: CA, cert: 'not a certificate', key });
+  // a certificate and a key that are not a pair, both ways an RSA and an EC one can fail to be, and pairs that are
+  const other = pem(pki.leaf.key);
+  const ec = { cert: pem(pki.ecClient.cert), key: pem(pki.ecClient.key) };
+  await row('keyOfAnother', { port: ports.mtls, ca: CA, cert, key: other });
+  await row('keyOfAnotherType', { port: ports.leaf, ca: CA, cert, key: ec.key });
+  await row('ecKeyOfAnother', { port: ports.mtls, ca: CA, cert: ec.cert, key: pem(pki.ecClient2.key) });
+  await row('ecPair', { port: ports.leaf, ca: CA, ...ec });
   await row('garbageKey', { port: ports.mtls, ca: CA, cert, key: 'not a key' });
   console.log(JSON.stringify(out, null, 1));
 }

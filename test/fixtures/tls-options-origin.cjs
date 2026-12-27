@@ -17,6 +17,7 @@ const shapes = {
   leaf: { cert: read(pki.leaf.cert), key: read(pki.leaf.key) },                                       // leaf only
   withRoot: { cert: read(pki.leaf.cert) + read(pki.ca.cert), key: read(pki.leaf.key) },               // leaf + its root
   viaInter: { cert: read(pki.leafInter.cert) + read(pki.inter.cert), key: read(pki.leafInter.key) },  // leaf + intermediate
+  interMissing: { cert: read(pki.leafInter.cert), key: read(pki.leafInter.key) },                       // the leaf without it
   selfSigned: { cert: read(pki.selfLeaf.cert), key: read(pki.selfLeaf.key) },
   mtls: { cert: read(pki.leaf.cert), key: read(pki.leaf.key), ca: read(pki.ca.cert), requestCert: true, rejectUnauthorized: true },
 };
