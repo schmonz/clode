@@ -255,16 +255,16 @@ const VERDICTS = [
   // ---- scripts/platform-tag.cjs to compute the SAME engine-vendor cache dir ----
   // ---- build-tjs.cjs itself uses, measured to bring the cluster to exactly 21 ----
   // ---- (BACKLOG.md's own count, +1 for phase 4c3 task 1's CLODE_TJS_CCACHE, ----
-  // ---- +1 for CLODE_ESBUILD — the npm escape hatch in ensureEsbuild, ----
+  // ---- +1 for CLODE_ESBUILD — a bundler of the operator's own, ----
   // ---- +1 for CLODE_TJS_AR_DETERMINISM — the deterministic-archive probe, ----
   // ---- +1 for CLODE_TJS_FILE_PREFIX_MAP — the build-path mapping probe). ----
   { name: 'CLODE_COSMOCC', verdict: 'phase4-engine', because: 'scripts/build-tjs.cjs '
     + 'compile-option cluster; see the file header for the phase-4/cmake reason.' },
   { name: 'CLODE_ESBUILD', verdict: 'phase4-engine',
     because: 'scripts/build-tjs.cjs ensureEsbuild: hands the SOURCE phase a pinned-0.28.1 '
-      + 'esbuild so it never shells to npm. It exists because npm is a Node program and '
-      + 'every other phase of the engine build is now proven to run with no Node on PATH; '
-      + 'same compile-option cluster as the rest of this list, for the same phase-4 reason.' },
+      + 'esbuild instead of the published binary it otherwise fetches, for a box that one '
+      + 'does not run on (macOS 10.9); same compile-option cluster as the rest of this list, '
+      + 'for the same phase-4 reason.' },
   { name: 'CLODE_TJS_AR_DETERMINISM', verdict: 'phase4-engine',
     because: 'read by scripts/ar-determinism.cjs (required from scripts/build-tjs.cjs) as the '
       + '=0 opt-out for the deterministic-archive probe — the one that decides whether cmake '
@@ -381,7 +381,7 @@ const VERDICTS = [
       + 'checks are the same bytes either way.' },
   { name: 'CLODE_OFFLINE', verdict: 'env-only',
     because: 'declares that this run may not reach the network, and is READ (not just set) '
-      + 'by the bundle-input provisioning path: scripts/build-tjs.cjs skips provisioning and '
+      + 'by the bundle-input provisioning path: scripts/provision-bundle-inputs.cjs skips provisioning and '
       + 'lets scripts/bundle-inputs-gate.cjs refuse by name instead, and '
       + 'scripts/provision-bundle-inputs.sh refuses a cache miss rather than fetching; '
       + 'scripts/gen-unicode-data.cjs (CellSegmenter phase 3) likewise refuses a UCD cache '

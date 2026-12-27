@@ -207,29 +207,12 @@ test('the BUILD phase produces a working engine with Node absent from PATH', (t)
   assert.ok(fs.existsSync(engine), `--build-only printed its marker but left no engine at ${engine}`);
 });
 
-// ---- the one place the source phase still needs Node ------------------------
-// ensureEsbuild shells to `npm install --no-save esbuild@0.28.1` into the txiki
-// checkout. npm is a Node program, so on a node-free host it cannot run — which
-// makes `--source-only` Node-free only by ACCIDENT, on a checkout that already
-// has node_modules/.bin/esbuild. The row at the top of this file copies exactly
-// such a warm checkout, so its `existsSync` short-circuits and the gap never
-// shows: the recon (.superpowers/sdd/node-removal-recon.md, "Gaps" 2) called
-// this out as a gate that cannot fail. This row defeats the short-circuit by
-// deleting node_modules from its copy.
-//
-// MEASURED (this box, 2026-09-19): before CLODE_ESBUILD existed, that run died
-// with `Error: spawnSync npm ENOENT` — a message that names neither esbuild,
-// nor the pin, nor anything a reader could act on. It now refuses by name and
-// offers the seam, and the seam WORKS: given an esbuild binary, the whole
-// source phase completes with no Node anywhere.
-//
-// SCOPE, so this is not mistaken for the fix, and the scope is narrower than
-// the first draft of this comment claimed. CLODE_ESBUILD is the seam, not the
-// provisioning, and it covers only the BUNDLER. The same `npm install` also
-// populates txiki's own JS dependency tree, which esbuild bundles — see the
-// fixture below. So a cold checkout on a node-free host needs BOTH a bundler
-// and that tree; this seam supplies the first. Where a node-free leg gets
-// either is still open — .superpowers/sdd/node-removal-phase1.md.
+// ---- the bundler, missing ----------------------------------------------------
+// The row at the top of this file copies a checkout that already has node_modules/.bin/esbuild, so it
+// cannot say what happens without one. Until CLODE_ESBUILD existed that was `Error: spawnSync npm
+// ENOENT`, which names neither esbuild, nor the pin, nor anything a reader could act on (2026-09-19).
+// Now the published binary is fetched, and where it may not be, the refusal names the pin and the
+// override. Given that override, the whole source phase completes with no Node anywhere.
 test('the source phase names its esbuild need instead of ENOENTing on npm', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'build-tjs-esbuild-'));
   t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* best effort */ } });
@@ -246,11 +229,9 @@ test('the source phase names its esbuild need instead of ENOENTing on npm', (t) 
   }
 
   // ONLY the esbuild packages, NOT all of node_modules — and the difference is
-  // a finding, not a nicety. `npm install --no-save esbuild@0.28.1` runs inside
-  // a checkout whose OWN package.json declares web-streams-polyfill,
-  // urlpattern-polyfill, ipaddr.js, uuid, getopts, @jsr/std__tar and
-  // @jridgewell/trace-mapping, so it materializes all of those too — and
-  // esbuild BUNDLES them (src/js/polyfills/index.js literally
+  // a finding, not a nicety. node_modules also holds txiki's own
+  // web-streams-polyfill, urlpattern-polyfill, ipaddr.js, uuid, getopts,
+  // @jsr/std__tar and @jridgewell/trace-mapping, and esbuild BUNDLES them (src/js/polyfills/index.js literally
   // `import 'web-streams-polyfill/polyfill'`). Deleting node_modules wholesale,
   // as the first cut did, therefore deletes real BUILD INPUTS and the run dies
   // with `Could not resolve "web-streams-polyfill/polyfill"` — a fixture
@@ -311,7 +292,7 @@ test('the source phase names its esbuild need instead of ENOENTing on npm', (t) 
 // dep tree present". Nothing defeated the OTHER half.
 //
 // This row does: it deletes node_modules OUTRIGHT, which is what a cache MISS leaves behind
-// (node_modules is not in git; only `npm install` inside the checkout puts it there). On a
+// (node_modules is not in git). On a
 // node-free host that tree can satisfy neither input, and BOTH of the ways it used to fail
 // were measured on this box, 2026-09-20, before the gate existed:
 //

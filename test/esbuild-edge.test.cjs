@@ -421,9 +421,7 @@ test('build-tjs: the esbuild-input currency check is actually CALLED from --buil
 // Everything above is about esbuild: that it runs, that what it read is recorded, that a
 // later phase can prove the recording still matches. None of it notices that esbuild also
 // needs SOMETHING TO BUNDLE — txiki's own JS dependency tree (web-streams-polyfill, uuid,
-// getopts and the rest), which nothing in this build installs on purpose; the single
-// `npm install --no-save esbuild@0.28.1` in ensureEsbuild materializes it as a side effect
-// of running inside a checkout whose package.json declares it. scripts/bundle-inputs-gate.cjs
+// getopts and the rest). scripts/bundle-inputs-gate.cjs
 // is the refusal that names both inputs, and test/bundle-inputs-gate.test.cjs proves it
 // against fixtures. These two rows prove the parts a fixture cannot: that the real source
 // phase CALLS it, in the right place, and that the pin is one pin and not two.
@@ -446,7 +444,7 @@ test('the esbuild pin is spelled the same in ensureEsbuild and in the input gate
     + 'it moved, move this check with it rather than deleting it');
   const end = fnSrc.indexOf("'", at + marker.length);
   assert.strictEqual(fnSrc.slice(at + marker.length, end), ESBUILD_PIN,
-    'ensureEsbuild installs one esbuild and the input gate tells operators to supply '
+    'ensureEsbuild expects one esbuild and the input gate tells operators to supply '
     + 'another — one of the two refusals is now a lie');
 });
 
@@ -491,7 +489,7 @@ test('build-tjs: the bundle-input gate is CALLED in the source phase, before the
 // two rows up from being the end of the story on a node-free host.
 
 test('build-tjs CALLS the provisioner, in the source branch, immediately before the gate', () => {
-  const callIdx = buildTjsSrc.indexOf('\n  provisionBundleInputs(tjsDir);');
+  const callIdx = buildTjsSrc.indexOf('\n  provisionBundleInputs({');
   assert.ok(callIdx > -1, 'nothing calls provisionBundleInputs — a cold checkout would be '
     + 'refused instead of provisioned, with every row above still green');
 
@@ -521,10 +519,9 @@ test('build-tjs CALLS the provisioner, in the source branch, immediately before 
   assert.ok(callIdx < openerIdx,
     'provisionBundleInputs is called above the async continuation, so it must stay '
     + 'synchronous — see its header');
-  const body = buildTjsSrc.slice(buildTjsSrc.indexOf('function provisionBundleInputs(dir) {'),
-    buildTjsSrc.indexOf('\n}\n', buildTjsSrc.indexOf('function provisionBundleInputs(dir) {')));
-  assert.ok(body.indexOf('await ') === -1,
-    'provisionBundleInputs must not await: it runs above the one async continuation this '
+  const { provisionBundleInputs } = require('../scripts/provision-bundle-inputs.cjs');
+  assert.ok(provisionBundleInputs.constructor.name === 'Function',
+    'provisionBundleInputs must not be async: it runs above the one async continuation this '
     + 'file has, and introducing an await here moves the boundary that '
     + 'test/build-tjs-continuation-scope.test.cjs exists to protect');
 });

@@ -27,8 +27,10 @@
 // an `npm install` in the checkout sees no lockfile and resolves the transitive packages
 // afresh: a dev box's node_modules held sourcemap-codec 1.6.0 where the lockfile pins 1.5.5
 // (2026-12-27), and a comparison with that would blame the half that is right. So npm is
-// asked for the exact versions the script's own --plan names. It is a second installer, with
-// its own download, digest check and unpacking, and its versions are the lockfile's.
+// asked for the exact versions the script's own --plan names, by the very code that does it
+// for the Windows engines (scripts/provision-bundle-inputs.cjs provisionWithNpm). It is a second
+// installer, with its own download, digest check and unpacking, and its versions are the
+// lockfile's. So this row also says that the two routes give the same bundles.
 //
 // ONLINE, and therefore opt-in: CLODE_BUNDLE_INPUTS_ONLINE=1, which suite.yml sets on its
 // Ubuntu row (the one with a vendor checkout). It outranks the suite's CLODE_OFFLINE=1
@@ -42,7 +44,8 @@ const { npmCliPath } = require('../scripts/lib/npm-cli.cjs');
 const { spawnSync } = require('node:child_process');
 const { engineSpawn, LOADER, REPO } = require('./node-shim-helper.cjs');
 const { copyCheckout, nodeFreePreflight, sha256OfSync } = require('./engine-build-harness.cjs');
-const { requiredPackages, ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
+const { requiredPackages } = require('../scripts/bundle-inputs-gate.cjs');
+const { provisionWithNpm } = require('../scripts/provision-bundle-inputs.cjs');
 
 function why() {
   if (process.env.CLODE_BUNDLE_INPUTS_ONLINE !== '1') {
@@ -88,7 +91,7 @@ test('a COLD checkout builds the same bundles as a warm one, with no npm and no 
     const checkout = path.join(parent, 'txiki.js');
     copyCheckout(pre.srcCheckout, checkout);
     // COLD IS COLD: the whole tree, not the esbuild packages alone. node_modules is not in
-    // git — only `npm install` inside the checkout puts it there — so this is exactly what
+    // git, so this is exactly what
     // a cache MISS leaves behind, and it is what defeats the existsSync short-circuit
     // every warm row inherits.
     if (cold) fs.rmSync(path.join(checkout, 'node_modules'), { recursive: true, force: true });
@@ -129,13 +132,15 @@ test('a COLD checkout builds the same bundles as a warm one, with no npm and no 
     assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
     return r.stdout.trim().split('\n').map((l) => l.split(' ').slice(1, 3));
   };
-  const npmInstall = () => {
-    const r = spawnSync(process.execPath, [npmCliPath(), 'install', '--no-save', '--no-audit', '--no-fund', '--no-package-lock',
-      ESBUILD_PIN, ...plan().map((p) => p.join('@'))], { cwd: warm.checkout, encoding: 'utf8', timeout: 600000,
+  // a warm copy may hold packages at any version; npm's route has to put them right
+  provisionWithNpm({
+    dir: warm.checkout, env: { ...process.env, CLODE_ESBUILD: '', CLODE_OFFLINE: '' }, sh: '/bin/sh',
+    npm: (args, { cwd }) => {
+      const r = spawnSync(process.execPath, [npmCliPath(), ...args], { cwd, encoding: 'utf8', timeout: 600000,
         env: { ...process.env, PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}` } });   // its postinstalls run `node`
-    assert.strictEqual(r.status, 0, `npm could not install the lockfile's versions:\n${r.stdout}${r.stderr}`);
-  };
-  npmInstall();
+      if (r.status !== 0) throw Object.assign(new Error(`npm: ${r.error || r.signal || `exit ${r.status}`}`), { stderr: r.stderr });
+    },
+  });
   const pinned = plan();
   const installed = pinned.map(([n]) => [n, JSON.parse(fs.readFileSync(
     path.join(warm.checkout, 'node_modules', n, 'package.json'), 'utf8')).version]);

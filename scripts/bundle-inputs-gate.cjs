@@ -4,17 +4,17 @@
 //
 // WHAT THE STEP NEEDS
 //   1. THE BUNDLER — esbuild, at the pin below. `ensureEsbuild` (scripts/build-tjs.cjs)
-//      resolves it from CLODE_ESBUILD or the checkout's node_modules, and otherwise shells
-//      to `npm install`. npm is a Node program, so a node-free host has none.
+//      resolves it from CLODE_ESBUILD or the checkout's node_modules.
 //   2. TXIKI'S OWN JS DEPENDENCY TREE — web-streams-polyfill, uuid, getopts and the rest.
 //      esbuild BUNDLES these into the engine (src/js/polyfills/index.js literally
 //      `import 'web-streams-polyfill/polyfill'`), so they are build INPUTS, as much as any
-//      .c file. Nothing in this build installs them deliberately: the one
-//      `npm install --no-save esbuild@0.28.1` in ensureEsbuild materializes them as a SIDE
-//      EFFECT of running inside a checkout whose own package.json declares them.
+//      .c file.
 //
-// WHY A GATE AND NOT A FIX. Provisioning both halves offline, above build-tjs.cjs's async
-// boundary, is a spec-sized job. What this file ends is the half-measure being SILENT: on
+// Both are put there by scripts/provision-bundle-inputs.cjs, just before this is asked. It throws
+// when it fails, so what reaches this refusal is a host it could do nothing for: CLODE_OFFLINE=1,
+// or a platform esbuild publishes no binary for.
+//
+// WHY A GATE AS WELL. What this file ends is the half-measure being SILENT: on
 // a warm checkout (every dev box, every cache-HIT leg) both inputs are satisfied by
 // accident and nothing about them is visible, and on a cold one the build used to fail
 // deep inside the bundle step — with `spawnSync npm ENOENT` before CLODE_ESBUILD existed,
@@ -155,14 +155,11 @@ function esbuildStatus(dir, env) {
 
 // null when the source phase can build its bundles; otherwise the whole refusal, as text.
 //
-// THE ONE CASE THAT IS NOT A REFUSAL, and it is the reason this takes `hasNpm`: no bundler
-// AND npm on PATH. ensureEsbuild then runs `npm install --no-save <pin>` inside the
-// checkout, which brings the pin AND (side effect, see the header) the dep tree. Refusing
-// there would break every host that has Node — which is every host that works today.
-// Note what that does NOT cover: a bundler supplied via CLODE_ESBUILD makes ensureEsbuild
-// return early, so npm's presence repairs nothing, and a missing dep tree is a refusal even
-// on a host with Node.
-function bundleInputsRefusal({ dir, env = process.env, hasNpm }) {
+// npm on PATH is no excuse. It was one until 2026-12-27, when ensureEsbuild still ran
+// `npm install <pin>` for a tree with no bundler: that installs txiki's dependency tree at versions
+// the lockfile does not pin, so this returning null there is how a failed provision ended in an
+// engine built from them.
+function bundleInputsRefusal({ dir, env = process.env }) {
   if (!fs.existsSync(path.join(dir, BUNDLE_SOURCE_ROOT))) {
     return `the source phase cannot find ${BUNDLE_SOURCE_ROOT} in ${dir}, so it cannot tell `
       + 'what the JS bundle step needs.\n'
@@ -172,14 +169,13 @@ function bundleInputsRefusal({ dir, env = process.env, hasNpm }) {
   }
   const esbuild = esbuildStatus(dir, env);
   const { missing } = requiredPackages(dir);
-  if (!esbuild.bin && hasNpm) return null;      // ensureEsbuild's npm install supplies both
   if (esbuild.bin && missing.length === 0) return null;
 
   const halves = [];
   if (!esbuild.bin) {
     halves.push(`the BUNDLER: no ${ESBUILD_PIN}, looked in ${esbuild.lookedIn} (${esbuild.from}).\n`
-      + `      FIX: set CLODE_ESBUILD to an ${ESBUILD_PIN} executable, or run this phase on a `
-      + 'host with Node so npm can install one. An esbuild found on PATH is deliberately NOT '
+      + `      FIX: set CLODE_ESBUILD to an ${ESBUILD_PIN} executable, or let this phase `
+      + 'fetch the published one (not with CLODE_OFFLINE=1, nor where esbuild publishes none). An esbuild found on PATH is deliberately NOT '
       + 'accepted: the pin is load-bearing, because a different minifier changes the bundles '
       + 'and therefore the bytecode arrays the engine ships.');
   }
@@ -187,11 +183,9 @@ function bundleInputsRefusal({ dir, env = process.env, hasNpm }) {
     const named = missing.map((m) => `        ${m.pkg} (${m.why})`).join('\n');
     halves.push("txiki's OWN JS dependency tree, which esbuild bundles INTO the engine: "
       + `${missing.length} missing.\n${named}\n`
-      + `      FIX: \`npm install\` inside ${dir} (needs Node), or restore a vendor checkout `
-      + 'whose node_modules already carries them. Nothing else installs these — the '
-      + `\`npm install --no-save ${ESBUILD_PIN}\` the bundler half runs only materializes `
-      + 'them as a side effect of running inside this checkout, so supplying CLODE_ESBUILD '
-      + 'alone does not.');
+      + '      FIX: run this phase where it may fetch them (without CLODE_OFFLINE=1), or restore a '
+      + 'vendor checkout whose node_modules already carries them. Not `npm install`: it cannot read '
+      + 'the lockfile that pins them, and what it put there would be replaced.');
   }
   const body = halves.map((h, i) => `  [${i + 1}/${halves.length}] ${h}`).join('\n');
   return 'the source phase cannot build the txiki JS bundles from this checkout.\n'

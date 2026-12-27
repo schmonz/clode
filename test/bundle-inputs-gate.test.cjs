@@ -3,12 +3,10 @@
 // of them was ever named out loud.
 //
 //   1. the BUNDLER — a pinned esbuild@0.28.1. CLODE_ESBUILD is the seam that supplies it
-//      without npm; without either, `ensureEsbuild` used to die with `spawnSync npm ENOENT`.
+//      without fetching; without either, `ensureEsbuild` used to die with `spawnSync npm ENOENT`.
 //   2. txiki's OWN JS dependency tree — web-streams-polyfill, uuid, getopts and friends —
 //      which esbuild BUNDLES INTO THE ENGINE (src/js/polyfills/index.js literally
-//      `import 'web-streams-polyfill/polyfill'`). Nothing in the build installs these on
-//      purpose: the very same `npm install --no-save esbuild@0.28.1` materializes them as a
-//      SIDE EFFECT of running inside the checkout. Hand an operator a bundler and delete
+//      `import 'web-streams-polyfill/polyfill'`). Hand an operator a bundler and delete
 //      node_modules and the run dies with esbuild's own `Could not resolve` — a message
 //      about a path, not about a missing provisioning step.
 //
@@ -67,7 +65,7 @@ function checkoutBundlerName() {
   try {
     fs.mkdirSync(path.join(dir, 'src/js'), { recursive: true });
     fs.writeFileSync(path.join(dir, 'src/js/probe.js'), 'export const probe = 1;\n');
-    const why = bundleInputsRefusal({ dir, env: {}, hasNpm: false });
+    const why = bundleInputsRefusal({ dir, env: {} });
     const m = /looked in (.+?) \(the checkout\)/.exec(why || '');
     assert.ok(m, 'the gate must name the path it looked for a bundler in — this fixture reads '
       + `the filename back out of it:\n${why}`);
@@ -146,7 +144,7 @@ test('the needed set closes over each installed package\'s own declared dependen
 
 test('a complete tree with a bundler produces NO refusal (the warm path is untouched)', (t) => {
   const dir = completeTree(t);
-  assert.strictEqual(bundleInputsRefusal({ dir, env: {}, hasNpm: false }), null);
+  assert.strictEqual(bundleInputsRefusal({ dir, env: {} }), null);
 });
 
 // And the name the fixture just derived is LOAD-BEARING: the gate accepts one exact filename
@@ -157,7 +155,7 @@ test('a bundler under any other filename is not the bundler the gate looks for',
   const dir = completeTree(t);
   const bin = path.join(dir, 'node_modules', '.bin');
   fs.renameSync(path.join(bin, checkoutBundlerName()), path.join(bin, 'esbuild-ish'));
-  const why = bundleInputsRefusal({ dir, env: {}, hasNpm: false });
+  const why = bundleInputsRefusal({ dir, env: {} });
   assert.ok(why, 'a differently-named executable must not satisfy the bundler half');
   assert.match(why, /no esbuild@0\.28\.1/, `and the refusal names the half that is missing:\n${why}`);
   assert.match(why, new RegExp(checkoutBundlerName().replace('.', '\\.')),
@@ -167,7 +165,7 @@ test('a bundler under any other filename is not the bundler the gate looks for',
 test('a COLD checkout with no npm refuses, naming BOTH halves and every missing package', (t) => {
   const dir = completeTree(t);
   fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
-  const why = bundleInputsRefusal({ dir, env: {}, hasNpm: false });
+  const why = bundleInputsRefusal({ dir, env: {} });
   assert.ok(why, 'a cold checkout with no npm cannot build the bundles and must say so');
   // half one: the bundler, by pin and by seam.
   assert.match(why, /esbuild@0\.28\.1/, `the refusal must name the pin:\n${why}`);
@@ -179,12 +177,12 @@ test('a COLD checkout with no npm refuses, naming BOTH halves and every missing 
     `the refusal must point at the import that needs it:\n${why}`);
 });
 
-test('npm on PATH with no bundler is NOT a refusal: that install materializes both halves', (t) => {
+// Until 2026-12-27 it was not: ensureEsbuild then ran `npm install`, which cannot read txiki's lockfile and put three
+// packages into the engine at versions nobody had pinned.
+test('npm on PATH does not excuse a cold checkout', (t) => {
   const dir = completeTree(t);
   fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
-  assert.strictEqual(bundleInputsRefusal({ dir, env: {}, hasNpm: true }), null,
-    'ensureEsbuild will `npm install` inside the checkout, which brings the dep tree with '
-    + 'it — refusing here would break every host that HAS Node');
+  assert.match(bundleInputsRefusal({ dir, env: {}, hasNpm: true }) || '', /widget-polyfill/);
 });
 
 test('THE HALF NO RECON FOUND: a bundler in hand but no dep tree still refuses', (t) => {
@@ -192,10 +190,7 @@ test('THE HALF NO RECON FOUND: a bundler in hand but no dep tree still refuses',
   fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
   const bundler = path.join(dir, 'esbuild');
   fs.writeFileSync(bundler, '#!/bin/sh\nexit 0\n');
-  // npm PRESENT on purpose: ensureEsbuild short-circuits on the override and never
-  // installs, so npm's presence repairs nothing here. This is the state a future
-  // provisioning step lands in if it supplies only the bundler.
-  const why = bundleInputsRefusal({ dir, env: { CLODE_ESBUILD: bundler }, hasNpm: true });
+  const why = bundleInputsRefusal({ dir, env: { CLODE_ESBUILD: bundler } });
   assert.ok(why, 'an esbuild with nothing to bundle is not a satisfied source phase');
   assert.match(why, /widget-polyfill/, `name the tree that is missing:\n${why}`);
   assert.doesNotMatch(why, /no esbuild/,
@@ -204,14 +199,14 @@ test('THE HALF NO RECON FOUND: a bundler in hand but no dep tree still refuses',
 
 test('a CLODE_ESBUILD that points at nothing is a named refusal, not a silent miss', (t) => {
   const dir = completeTree(t);
-  const why = bundleInputsRefusal({ dir, env: { CLODE_ESBUILD: path.join(dir, 'nope') }, hasNpm: false });
+  const why = bundleInputsRefusal({ dir, env: { CLODE_ESBUILD: path.join(dir, 'nope') } });
   assert.ok(why, 'an override pointing at a nonexistent path must not fall through to "fine"');
   assert.match(why, /nope/, `the refusal must quote the path it was handed:\n${why}`);
 });
 
 test('a checkout with no src/js at all refuses instead of reporting zero inputs needed', (t) => {
   const dir = fixture(t, { 'CMakeLists.txt': '# not a txiki tree\n' });
-  const why = bundleInputsRefusal({ dir, env: {}, hasNpm: true });
+  const why = bundleInputsRefusal({ dir, env: {} });
   assert.ok(why, 'an empty derivation is evidence the scan is broken, not evidence of health');
   assert.match(why, new RegExp(BUNDLE_SOURCE_ROOT.replace('/', '\\/')));
 });

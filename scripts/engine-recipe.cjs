@@ -146,6 +146,9 @@ const FILES = [
   // hand-add. Recorded here rather than silently, because "the derivation found it" is the
   // property that makes the rest of this list trustworthy and this line does not have it.
   'scripts/provision-bundle-inputs.sh',
+  // ADDED 2026-12-27: its caller, split out of build-tjs.cjs. It decides what is asked for, that
+  // nothing else installs them, and, on Windows, what npm is told and what is accepted from it.
+  'scripts/provision-bundle-inputs.cjs',
   // ADDED 2026-09-20. scripts/file-prefix-map.cjs decides whether the absolute path a
   // build ran from is REWRITTEN OUT of the objects (-ffile-prefix-map, or the older
   // -fdebug-prefix-map/-fmacro-prefix-map pair, or nothing on a compiler that takes

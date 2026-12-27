@@ -26,7 +26,7 @@ const SH = path.join(REPO, 'scripts', 'provision-bundle-inputs.sh');
 
 // Same wall as test/bootstrap-engine.test.cjs: spawnSync('/bin/sh', ...) on win32 resolves
 // to <drive>:\bin\sh and ENOENTs, and no Windows path reaches this script anyway (see the
-// scope note in build-tjs.cjs's provisionBundleInputs).
+// note on Windows in scripts/provision-bundle-inputs.cjs).
 const WIN = process.platform === 'win32';
 
 function sh(args, env = {}) {

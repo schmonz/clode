@@ -538,8 +538,7 @@ function hostPlatform(ctx) {
 // runs the build UNDER it through HEAD's node-shim loader, printing one greppable
 // `build-tjs-engine: engine=<tjs|node|none>` verdict. Windows is the one call site that
 // stays on node, for build-leg's two recorded reasons: nothing has ever run that wrapper on
-// win32, and provisionBundleInputs returns immediately there because it has no POSIX sh to
-// spawn by an absolute path.
+// win32, and the bundle inputs are installed by npm there (provision-bundle-inputs.cjs).
 function runBuildTjs(ctx, site, flags) {
   if (hostPlatform(ctx) === 'win32') {
     return sh(ctx, 'node', ['scripts/build-tjs.cjs'].concat(flags));
@@ -933,8 +932,8 @@ const STEPS = [
     // Checkout at the PINS.md tag+sha, reset to pristine, the patch stack applied in its
     // documented order, the upstream source fixups, and the txiki JS bundles esbuilt --
     // the last of which needs esbuild and txiki's own dependency closure on disk, which
-    // scripts/provision-bundle-inputs.sh puts there with no npm and no node, and which
-    // scripts/bundle-inputs-gate.cjs refuses the phase without. Both of those are already
+    // scripts/provision-bundle-inputs.cjs puts there (with no npm and no node on POSIX), and which
+    // scripts/bundle-inputs-gate.cjs refuses the phase without. All of those are already
     // engine sources (they are in engine-recipe.cjs's FILES), so recipeFiles() covers them.
     id: 'engine.source',
     phase: 'engine',

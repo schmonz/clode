@@ -273,10 +273,9 @@ const SPLIT_BY_PLATFORM = {
     + 'path (test/build-tjs-cold-provision.test.cjs). `--source-only` under the shim with '
     + 'no Node on PATH is the first row of test/build-tjs-no-node.test.cjs. Windows stays '
     + 'on node for TWO reasons, not one: the wrapper has never run on win32 (see the entry '
-    + 'below), AND provisionBundleInputs returns immediately on win32 because there is no '
-    + 'POSIX sh it can spawn by an absolute path — so a flipped Windows half would reach '
-    + 'the gate\'s refusal, not a build. It costs nothing: --source-only runs once per '
-    + 'matrix and the Windows runners have npm.',
+    + 'below), AND on win32 the bundle inputs are installed by npm, a Node program, at the '
+    + 'versions the lockfile pins (scripts/provision-bundle-inputs.cjs provisionWithNpm): the '
+    + 'script that does without npm fetches no Windows esbuild.',
   'Build tjs (native)':
     'step 4, POSIX ONLY. Flipped for ubuntu and macOS (`--build-only` under tjs is proven '
     + 'by test/build-tjs-no-node.test.cjs and measured at 68s in phase 1). The two MSVC '

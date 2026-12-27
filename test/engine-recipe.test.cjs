@@ -70,6 +70,9 @@ const EXPECTED_SET = [
   // this comment: a shell script is SPAWNED, not required, so the require-graph ratchet is
   // structurally blind to it. This is the one hand-add on the list, recorded as such.
   'scripts/provision-bundle-inputs.sh',
+  // ADDED 2026-12-27: its caller, split out of build-tjs.cjs: what is asked for, and on Windows
+  // what npm is told to install and what is accepted from it.
+  'scripts/provision-bundle-inputs.cjs',
   // ADDED 2026-09-20: the build-path mapping decision -- whether -ffile-prefix-map (or the
   // older -fdebug-prefix-map/-fmacro-prefix-map pair, or nothing) rewrites the absolute
   // path a build ran from OUT of every object. Those are compile flags: edit this file and
@@ -246,6 +249,7 @@ const BASE = {
   'scripts/ar-determinism.cjs': 'ardet',
   'scripts/bundle-inputs-gate.cjs': 'bundleinputs',
   'scripts/provision-bundle-inputs.sh': 'provision',
+  'scripts/provision-bundle-inputs.cjs': 'provisioncaller',
   'scripts/file-prefix-map.cjs': 'fileprefixmap',
   'scripts/cosmocc-pin.cjs': 'cosmoccpin',
   'libexec/version-compare.cjs': 'versioncompare',
@@ -295,17 +299,17 @@ test('a changed byte in a repo-root cosmo patch moves the recipe', async () => {
 // the tjs cache could restore an engine built from a differently-reset checkout
 // with no signal at all. ccache-launcher.cjs is the same hazard one level down:
 // it decides what compiler invocation the engine is built with.
-test('a changed byte in any of the ten split-out orchestration files moves the recipe', async () => {
+test('a changed byte in any of the split-out orchestration files moves the recipe', async () => {
   const { recipe } = await load();
   const before = recipe(fakeSource(BASE));
   for (const p of ['scripts/tjs-source-reset.cjs', 'scripts/engine-api-floor.cjs',
     'scripts/build-depscan.cjs', 'scripts/depscan-verdict.cjs',
     'scripts/ccache-launcher.cjs', 'scripts/platform-tag.cjs',
     'scripts/ar-determinism.cjs', 'scripts/bundle-inputs-gate.cjs',
-    // The tenth is not a module: scripts/provision-bundle-inputs.sh is SPAWNED, and it
+    // One is not a module: scripts/provision-bundle-inputs.sh is SPAWNED, and it
     // decides what the JS bundle step is built against. Covered here for the same reason
-    // as the nine above and because the require-graph ratchet cannot see it.
-    'scripts/provision-bundle-inputs.sh',
+    // as the others and because the require-graph ratchet cannot see it.
+    'scripts/provision-bundle-inputs.sh', 'scripts/provision-bundle-inputs.cjs',
     'scripts/file-prefix-map.cjs',
     // Outside scripts/: build-tjs.cjs's cmake-3.23 comparator since fc4025e9.
     'libexec/version-compare.cjs',
