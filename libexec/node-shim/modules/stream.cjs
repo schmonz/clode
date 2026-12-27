@@ -264,6 +264,13 @@ Readable.from = function from(iterable) {
 // bundle's axios adapter sends every redirect-following request through `class Dt extends Writable` whose only
 // call to the real ClientRequest's end() is in _final, and whose abort is in _destroy. Without them every such
 // request (bootstrap, settings, fast-mode status, /login's follow-ups) sat unsent until axios's timeout fired.
+//
+// ONE WRITE AT A TIME, as node's: a chunk written while _write still owes the last one's callback waits its turn, end()
+// waits for them all before _final and 'finish', and write() answers false past the high-water mark with 'drain' after.
+// _write was called at once whatever was pending, and 'finish' did not wait: npm ws's Receiver is a Writable whose
+// _write answers late (it inflates, or yields between messages), so its frames would have been read out of order.
+// _writableState is node's object by its name, because ws reads it: length, needDrain, finished, errorEmitted.
+// (test/node-shim-writable-final.test.cjs, test/node-shim-ws-client.test.cjs)
 class Writable extends EventEmitter {
   constructor(opts = {}) {
     super(); this._ended = false; this.destroyed = false; this.writableEnded = false;
@@ -273,13 +280,20 @@ class Writable extends EventEmitter {
     // node: a string chunk is turned into bytes in its encoding (the write's, else defaultEncoding), unless
     // decodeStrings is false, when _write gets the string and that encoding
     writableOpts(this, opts);
+    this._writableState = { length: 0, highWaterMark: Number.isInteger(opts && opts.highWaterMark) && opts.highWaterMark >= 0 ? opts.highWaterMark : 65536,
+      needDrain: false, ending: false, ended: false, finished: false, errored: null, errorEmitted: false,
+      writing: false, waiting: [], whenIdle: null };
   }
+  get writableLength() { return this._writableState.length; }
+  get writableHighWaterMark() { return this._writableState.highWaterMark; }
+  get writableNeedDrain() { return this._writableState.needDrain; }
+  get writableFinished() { return this._writableState.finished; }
   _write(chunk, enc, cb) { cb(); }
   // Node: destroy(err) runs _destroy(err, cb); cb's error (if any) is emitted, then 'close'.
   destroy(err) {
     if (this.destroyed) return this;
     this.destroyed = true;
-    const done = (e) => queueMicrotask(() => { if (e) this.emit('error', e); this.emit('close'); });
+    const done = (e) => queueMicrotask(() => { if (e) { this._writableState.errorEmitted = true; this.emit('error', e); } this.emit('close'); });
     if (typeof this._destroy === 'function') {
       let called = false;
       try { this._destroy(err ?? null, (e) => { if (!called) { called = true; done(e); } }); } catch (e) { if (!called) { called = true; done(e); } }
@@ -289,8 +303,46 @@ class Writable extends EventEmitter {
   write(chunk, enc, cb) {
     if (typeof enc === 'function') { cb = enc; enc = undefined; }
     const [b, e] = writtenChunk(this, chunk, enc);
-    this._write(b, e, (err) => { if (err) this.emit('error', err); if (cb) cb(err); });
-    return true;
+    const ws = this._writableState;
+    if (ws.errored) { if (cb) queueMicrotask(() => cb(ws.errored)); return false; }   // a failed stream writes no more
+    ws.length += b.length;
+    const room = ws.length < ws.highWaterMark;
+    if (!room) ws.needDrain = true;
+    ws.waiting.push({ b, e, cb });
+    this._writeNext();
+    return room;
+  }
+  _writeNext() {
+    const ws = this._writableState;
+    while (!ws.writing && ws.waiting.length && !ws.errored) {
+      const { b, e, cb } = ws.waiting.shift();
+      let sync = true;
+      let called = false;
+      ws.writing = true;
+      this._write(b, e, (err) => {
+        if (called) return;
+        called = true;
+        ws.writing = false;
+        ws.length -= b.length;
+        if (err) {
+          ws.errored = err;
+          ws.errorEmitted = true;
+          this.emit('error', err);
+          if (cb) cb(err);
+          // node: what was still waiting, and end()'s callback, hear of it too, and none of it is written
+          for (const w of ws.waiting.splice(0)) if (w.cb) w.cb(err);
+          if (ws.whenIdle) { const f = ws.whenIdle; ws.whenIdle = null; f(err); }
+          return;
+        }
+        // node: 'drain' before the write's own callback, and never from inside write() itself
+        const drain = () => { if (ws.needDrain && ws.length === 0 && !ws.ending && !this.destroyed) { ws.needDrain = false; this.emit('drain'); } };
+        if (sync) queueMicrotask(drain); else drain();
+        if (cb) cb(err);
+        if (!sync) this._writeNext();
+      });
+      sync = false;
+    }
+    if (!ws.writing && !ws.waiting.length && !ws.errored && ws.whenIdle) { const f = ws.whenIdle; ws.whenIdle = null; f(); }
   }
   end(chunk, enc, cb) {
     // Normalize function-first: .end(cb) / .end(chunk, cb) / .end(chunk, enc, cb).
@@ -314,19 +366,24 @@ class Writable extends EventEmitter {
       return this;
     }
     if (chunk != null) this.write(chunk, enc);
-    this._ended = true;
+    const ws = this._writableState;
+    this._ended = ws.ending = ws.ended = true;
     this.writableEnded = true;
-    // Host node order: _final (synchronously, once every write has run — _write here is synchronous), then the
+    // Host node order: _final (synchronously when every write has run, else once the last one has), then the
     // end-callback, then 'finish'. A _final error is emitted as 'error' and 'finish' never fires.
     const finish = (err) => {
-      if (err) { queueMicrotask(() => { this.emit('error', err); if (cb) cb(err); }); return; }
-      queueMicrotask(() => { if (cb) cb(); this.emit('finish'); });
+      if (err) { queueMicrotask(() => { ws.errored = err; ws.errorEmitted = true; this.emit('error', err); if (cb) cb(err); }); return; }
+      queueMicrotask(() => { ws.finished = true; if (cb) cb(); this.emit('finish'); });
     };
+    ws.whenIdle = (failed) => { if (failed) { if (cb) cb(failed); return; } this._runFinal(finish); };
+    if (ws.errored) { ws.whenIdle = null; if (cb) queueMicrotask(() => cb(ws.errored)); } else this._writeNext();
+    return this;
+  }
+  _runFinal(finish) {
     if (typeof this._final === 'function') {
       let called = false;
       try { this._final((err) => { if (!called) { called = true; finish(err); } }); } catch (e) { if (!called) { called = true; finish(e); } }
     } else finish();
-    return this;
   }
 }
 

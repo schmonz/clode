@@ -1,16 +1,15 @@
 'use strict';
 // A mock MCP server that speaks JSON-RPC 2.0 over a WebSocket — the transport the
-// bundle uses (`new WebSocket(url, {protocols:["mcp"]})`, Phase-2 native WS under
-// quaude). Answers the MCP handshake (initialize / tools/list) and one tool
+// bundle uses (npm ws under naude and quaude alike). Answers the MCP handshake (initialize / tools/list) and one tool
 // (tools/call -> a text marker), and records which methods it saw. Needs the npm
-// `ws` package as a SERVER (not in repo node_modules — resolved from the clode
-// store); returns null if unavailable so the caller skips.
+// `ws` package as a SERVER (not in repo node_modules: deps/claude's, which CI
+// installs, or the clode store's); returns null if unavailable so the caller skips.
 const os = require('node:os');
 const path = require('node:path');
 
 function loadWs() {
   try { return require('ws'); } catch (_) { /* not in repo */ }
-  const stores = [path.join(os.homedir(), '.local/share/clode/node_modules/ws')];
+  const stores = [path.join(__dirname, '../../deps/claude/node_modules/ws'), path.join(os.homedir(), '.local/share/clode/node_modules/ws')];
   if (process.env.NODE_PATH) for (const d of process.env.NODE_PATH.split(path.delimiter)) stores.push(path.join(d, 'ws'));
   for (const p of stores) { try { return require(p); } catch (_) { /* keep trying */ } }
   return null;

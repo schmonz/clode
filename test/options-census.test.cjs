@@ -235,6 +235,7 @@ test('options census (node): every refused option throws its code before any sid
   fs.writeFileSync(f, `
 const { TABLES, INERT } = require(${JSON.stringify(OPTIONS)});
 const cp = require('child_process'); const fs = require('fs'); const http = require('http'); const https = require('https');
+const net = require('net'); const tls = require('tls');
 const zlib = require('zlib'); const path = require('path');
 const dir = process.argv[2];
 const sample = (k) => { const inert = INERT[k] || []; return inert.includes(1) ? 2 : 1; };
@@ -249,6 +250,8 @@ const CALL = {
   'child_process.exec': (o, n) => cp.exec('touch ' + mark(n), o, () => {}),
   'http.request': (o) => http.request({ host: '127.0.0.1', port: 9, path: '/', ...o }).on('error', () => {}),
   'https.request': (o) => https.request({ host: '127.0.0.1', port: 9, path: '/', ...o }).on('error', () => {}),
+  'net.connect': (o) => net.connect({ host: '127.0.0.1', port: 9, ...o }).on('error', () => {}),
+  'tls.connect': (o) => tls.connect({ host: '127.0.0.1', port: 9, ...o }).on('error', () => {}),
   'http.Agent': (o) => new http.Agent(o),
   'https.Agent': (o) => new https.Agent(o),
   'fs.readFileSync': (o, n) => fs.readFileSync(mark(n), o),
@@ -310,16 +313,13 @@ test('options census (node): every entry the tables call absent is absent or a w
   fs.writeFileSync(f, `
 const out = {};
 out.fork = typeof require('child_process').fork;
-for (const [m, fn] of [['net', 'connect'], ['tls', 'connect']]) {
-  try { require(m)[fn]({ host: '127.0.0.1', port: 9 }); out[m] = 'connected'; } catch (e) { out[m] = /node-shim/.test(e.message) ? 'wall' : e.message; }
-}
 out.brotli = typeof require('zlib').createBrotliDecompress;
 console.log(JSON.stringify(out));
 `);
   try {
     const r = runLoader(f);
     assert.strictEqual(r.status, 0, r.stderr);
-    assert.deepStrictEqual(lastJson(r.stdout), { fork: 'undefined', net: 'wall', tls: 'wall', brotli: 'undefined' });
+    assert.deepStrictEqual(lastJson(r.stdout), { fork: 'undefined', brotli: 'undefined' });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

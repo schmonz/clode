@@ -36,11 +36,9 @@ test('every → row in the real RECIPE.md cites a live guarding test (gaps: 0)',
 // from the rows the providers spell). A row no test reports is unmeasured on every platform, and the audit says so.
 
 // The → rows no test reports: their cited test exists (the check above, kept for them because the matrix says nothing
-// here), but it compares the subject with no reference in a form the matrix takes. H5 is the exception, and not for want
-// of a comparison: its test is skipped because the two DIFFER. With the same config and mock, the bundle under node (naude)
-// connects to an MCP server over WebSocket and calls its tool; under quaude's engine it never connects (BACKLOG.md
-// "MCP-over-WebSocket"; seen again on darwin-arm64 at 2.1.337, 2026-12-26). Exact: a row that gains a provider
-// leaves this list, and a row that loses its last one fails, so the list only shrinks by work and never grows unseen.
+// here), but it compares the subject with no reference in a form the matrix takes. Exact: a row
+// that gains a provider leaves this list, and a row that loses its last one fails, so the list only shrinks by work and
+// never grows unseen.
 const UNREPORTED = ['A1', 'B1', 'B4', 'B5', 'C1', 'C2', 'C5', 'C6', 'D1', 'D2', 'D3', 'D4', 'E1', 'E2', 'F1', 'F2', 'G1',
   'H1', 'H3', 'H4', 'H5', 'H7', 'I1', 'I2', 'J1', 'J2', 'J3', 'J4', 'J5'];
 

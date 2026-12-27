@@ -24,7 +24,7 @@
 //                              checks the entry exists. A short list, read by a human, never a place to park a key.
 //   absent:   why              the shim does not provide the entry point at all, or provides it only as a function that
 //                              throws: a call fails loud whatever its options, so there is nothing to census.
-//   tls:      true             the https TLS keys are node-shim's https TLS tables' (http.cjs TLS_OPTIONS_HONOURED /
+//   tls:      true             the https TLS keys are node-shim's https TLS tables' (tls-options.cjs TLS_OPTIONS_HONOURED /
 //                              UNSUPPORTED_TLS_OPTIONS, the TLS census in test/node-shim-tls-options.test.cjs).
 
 // The values of a refused key that ask for nothing, so passing them is not refused (node's own defaults).
@@ -109,11 +109,18 @@ const EXECFILE = {
 
 // ---- http / https -------------------------------------------------------------------------------------------------
 const NO_SOCKET_OPTION = 'every connection is the engine\'s own tjs.connect, which takes no such socket option';
+// The rows of test/node-shim-net-client.test.cjs, by the title of the test that runs them.
+const NET_CLIENT = {
+  net: 'net.connect under tjs + node-shim answers every row as host node does',
+  tls: 'tls.connect under tjs + node-shim answers every row as host node does',
+  http: 'http.request createConnection under tjs + node-shim answers every row as host node does',
+};
 const HTTP_REQUEST = {
   code: 'ERR_SHIM_HTTP_UNSUPPORTED_OPTION',   // the code this client's refusals carried before the census
   honoured: {
     agent: row('http.request.agent'), auth: row('http.request.auth'), autoSelectFamily: T('node-shim-connect-multiple.test.cjs', 'family 4/6 and autoSelectFamily:false make ONE attempt'),
     autoSelectFamilyAttemptTimeout: T('node-shim-connect-multiple.test.cjs', 'an attempt that hangs past the attempt timeout'),
+    createConnection: T('node-shim-net-client.test.cjs', NET_CLIENT.http),
     defaultPort: row('http.request.defaultPort'), family: T('node-shim-connect-multiple.test.cjs', 'family 4/6 and autoSelectFamily:false make ONE attempt'),
     headers: row('http.request.headers'), host: row('http.request.host'), hostname: row('http.request.hostname'),
     lookup: row('http.request.lookup'),
@@ -122,7 +129,6 @@ const HTTP_REQUEST = {
     timeout: row('http.request.timeout'),
   },
   refused: {
-    createConnection: 'this client always connects with tjs.connect; net.connect/createConnection are unimplemented',
     socketPath: 'tjs.connect dials TCP only (no unix-domain socket)',
     localAddress: NO_SOCKET_OPTION, localPort: NO_SOCKET_OPTION, hints: 'the engine resolves names itself (no getaddrinfo hints)',
     blockList: NO_SOCKET_OPTION, fd: NO_SOCKET_OPTION, handle: NO_SOCKET_OPTION, onread: NO_SOCKET_OPTION,
@@ -143,6 +149,23 @@ const HTTPS_REQUEST = {
   tls: true,
   honoured: { ...HTTP_REQUEST.honoured },
   refused: { ...HTTP_REQUEST.refused, socket: 'tjs.connect(\'tls\') always makes its own connection; it cannot start TLS over a socket' },
+};
+// net.connect, and tls.connect, which takes the same keys and its own.
+const NET_CONNECT = {
+  honoured: Object.fromEntries(['allowHalfOpen', 'autoSelectFamily', 'autoSelectFamilyAttemptTimeout', 'family', 'host',
+    'lookup', 'port', 'signal', 'timeout'].map((k) => [k, T('node-shim-net-client.test.cjs', NET_CLIENT.net)])),
+  refused: {
+    ...Object.fromEntries(['blockList', 'fd', 'handle', 'hints', 'keepAliveInitialDelay', 'localAddress', 'localPort',
+      'manualStart', 'onread', 'pauseOnCreate', 'readable', 'typeOfService'].map((k) => [k, HTTP_REQUEST.refused[k]])),
+    keepAlive: NO_SOCKET_OPTION, noDelay: HTTP_REQUEST.refused.noDelay,
+    objectMode: 'a socket is a byte stream', readableObjectMode: 'a socket is a byte stream', writableObjectMode: 'a socket is a byte stream',
+  },
+};
+const TLS_CONNECT = {
+  tls: true,
+  honoured: { ...Object.fromEntries(Object.keys(NET_CONNECT.honoured).map((k) => [k, T('node-shim-net-client.test.cjs', NET_CLIENT.tls)])),
+    highWaterMark: T('node-shim-net-client.test.cjs', NET_CLIENT.tls) },
+  refused: { ...NET_CONNECT.refused, path: 'the engine dials TCP only (no unix-domain socket)', socket: HTTPS_REQUEST.refused.socket },
 };
 const POOLING = 'BACKLOG.md "node-shim http has no connection pool": every request is its own connection (Connection: close); '
   + 'refusing would break the agents the bundle builds by default (keepAlive: true, maxSockets: 50/1), and a pool is not cheap';
@@ -243,8 +266,8 @@ const TABLES = {
   'https.request': HTTPS_REQUEST,
   'http.Agent': HTTP_AGENT,
   'https.Agent': HTTPS_AGENT,
-  'net.connect': { absent: 'net.connect/createConnection throw a branded wall (libexec/node-shim/modules/net.cjs)' },
-  'tls.connect': { absent: 'tls.connect throws a branded wall (libexec/node-shim/modules/tls.cjs SOCKET_API)' },
+  'net.connect': NET_CONNECT,
+  'tls.connect': TLS_CONNECT,
 
   'fs.readFileSync': READ_FILE,
   'fs.readFile': READ_FILE_CB,

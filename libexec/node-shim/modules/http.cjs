@@ -62,7 +62,8 @@ const { callable } = require('../internal/callable.cjs');
 //   - res.write() buffers; bytes go out on end() (no incremental streaming).
 const { EventEmitter } = require('node:events');
 const { Readable } = require('node:stream');
-const { connectHost } = require('../internal/connect-multiple.cjs');
+const net = require('node:net');
+const { TLS_OPTIONS_HONOURED, UNSUPPORTED_TLS_OPTIONS, refuseTlsOptions, tlsEngineOptions, tlsVerifyError } = require('../internal/tls-options.cjs');
 
 // The keys node reads here are honoured, refused by name, or (the pool's, which this client does not have) exempt:
 // libexec/node-shim/internal/options.cjs, held to node's own list by test/options-census.test.cjs.
@@ -403,7 +404,7 @@ async function serveConnection(server, sock) {
   try {
     const { readable, writable, remoteAddress, remotePort, localAddress, localPort } = await sock.opened;
     // req.socket, as node's: the peer's address (Bun.serve's requestIP reads it), destroy() drops the connection.
-    const netSocket = new (require('./net.cjs').Socket)();
+    const netSocket = new net.Socket();
     Object.assign(netSocket, {
       remoteAddress, remotePort, remoteFamily: String(remoteAddress).includes(':') ? 'IPv6' : 'IPv4', localAddress, localPort,
       destroy() { this.destroyed = true; try { sock.close(); } catch { /* already closed */ } return this; },
@@ -500,7 +501,7 @@ class Server extends EventEmitter {
   // address() answers at once (bun-shim's Bun.serve reads its port so); a bind failure is an 'error' event on the next
   // tick, as node's. Over the engine's TCPServerSocket (txiki-direct-sockets-sync-bind.patch).
   _listen2(address, port) {
-    require('./net.cjs')._engineServerFloor();
+    net._engineServerFloor();
     let tcp;
     try {
       tcp = new TCPServerSocket(address, { localPort: port });
@@ -579,6 +580,13 @@ function createServer(options, handler) {
  *     client certs; with no CA given, the engine's own embedded Mozilla bundle
  *     is used — the same bytes tls.rootCertificates exposes
  *
+ *   - `createConnection` (2026-12-27; npm ws sets it on every connection): the
+ *     caller's socket carries the request, on node's terms. It counts only when
+ *     the request names no agent (an agent makes its own sockets), and then no
+ *     agent, so no environment proxy, is involved. The options it is given are a
+ *     copy with `path` cleared; it answers with a socket, through its callback,
+ *     or both; what it throws is the request's 'error' event.
+ *
  * WHAT IS DELIBERATELY NOT COVERED — every one of these THROWS a named,
  * greppable error rather than quietly doing something approximate. A
  * half-present client is worse than an absent one: the bundle's loud "not a
@@ -586,12 +594,10 @@ function createServer(options, handler) {
  * codebase has been bitten by repeatedly (MessageEvent handing back the init
  * dict; CustomEvent.detail coerced to a boolean; a throwing module left in the
  * require cache and reported as loaded).
- *   - `socketPath` / `createConnection` / `lookup` / `localAddress`:
+ *   - `socketPath` / `localAddress` and the other socket options:
  *     ERR_SHIM_HTTP_UNSUPPORTED_OPTION. These decide WHERE or HOW the
  *     connection is made; ignoring one sends bytes somewhere the caller did not
- *     ask for. (npm `ws` always sets createConnection — see the note in
- *     libexec/bun-shim.cjs — so ws still does not connect through this client,
- *     by design, and says so by name.)
+ *     ask for.
  *   - every TLS option node reads that tjs.connect cannot apply per connection
  *     (pfx, passphrase, secureContext, ciphers, min/maxVersion,
  *     checkServerIdentity, crl, session, ...: UNSUPPORTED_TLS_OPTIONS below):
@@ -615,12 +621,8 @@ function createServer(options, handler) {
  *     no-op, because tjs sets that at connect time only. This is a throughput
  *     difference, not a semantic one — and it is why `req.reusedSocket` is
  *     always false.
- *   - `socket.cork()/uncork()` are no-ops (writes are already issued in order;
- *     cork only batches).
- *   - `socket.end()` closes the connection rather than half-closing it (tjs has
- *     no shutdown(SHUT_WR)).
- *   - the socket surface is the slice node's HTTP client hands out, not all of
- *     net.Socket. net.connect/net.Server remain the wall they always were.
+ *   - the socket is net.cjs's net.Socket, for an https request too (no
+ *     TLSSocket), with that class's own divergences.
  */
 
 const NO_DEFAULT_BODY = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
@@ -643,100 +645,6 @@ function mapConnectError(e, host, port, servername) {
   err.address = host;
   err.port = port;
   return err;
-}
-
-/* ---- TLS options and verification errors ------------------------------------
- * EVERY TLS option node reads is either HONOURED (handed to tjs.connect('tls'), which applies it per connection) or
- * REFUSED by name before a byte is sent. None is ignored: an ignored `crl` trusts a revoked certificate, an ignored
- * `checkServerIdentity` skips the caller's own pinning, an ignored `minVersion` negotiates what the caller forbade.
- * The list of what node reads is node's, not ours: test/node-shim-tls-options.test.cjs derives it from the host
- * node's own source (tls.connect, tls.createSecureContext, configSecureContext) and goes red on any name that is in
- * neither list below. Measured 2026-11-23 (node v24.21.0): 33 names.
- *
- * Honoured: ca (REPLACES the default roots for this connection, as node's does), cert + key (the mTLS client
- * identity; a certificate or key the engine cannot read is an error, txiki-tls-verify-detail.patch, never a handshake
- * without it), servername (SNI and the name the certificate is checked against), ALPNProtocols, rejectUnauthorized.
- * A key given as { pem, passphrase } or an encrypted PEM needs a passphrase, which the engine cannot take: refused.
- * The boolean flags node defaults to false are refused only when set true (false asks for nothing). */
-const TLS_OPTIONS_HONOURED = ['ca', 'cert', 'key', 'servername', 'ALPNProtocols', 'rejectUnauthorized'];
-const UNSUPPORTED_TLS_OPTIONS = [
-  'allowPartialTrustChain', 'certificateCompression', 'checkServerIdentity', 'ciphers', 'clientCertEngine', 'crl',
-  'dhparam', 'ecdhCurve', 'enableTrace', 'honorCipherOrder', 'maxVersion', 'minDHSize', 'minVersion', 'passphrase',
-  'pfx', 'privateKeyEngine', 'privateKeyIdentifier', 'pskCallback', 'requestOCSP', 'secureContext', 'secureOptions',
-  'secureProtocol', 'session', 'sessionIdContext', 'sessionTimeout', 'sigalgs', 'ticketKeys'];
-const TLS_FALSE_IS_UNSET = new Set(['allowPartialTrustChain', 'enableTrace', 'honorCipherOrder', 'requestOCSP']);
-
-function tlsOptionSet(name, v) {
-  return v !== undefined && v !== null && !(v === false && TLS_FALSE_IS_UNSET.has(name));
-}
-function refuseTlsOption(name, why) {
-  return shimError(`node-shim: TLS option '${name}' is not supported by this client (${why || 'tjs.connect takes only '
-    + 'ca/cert/key/servername/ALPNProtocols/rejectUnauthorized'}); refusing the request rather than ignoring it`,
-  'ERR_SHIM_HTTPS_UNSUPPORTED_TLS_OPTION');
-}
-
-// node's ca/cert/key value: a string, a Buffer/TypedArray/DataView, or an array of them (key also { pem, passphrase }),
-// as PEM text for the engine. Each array element is its own PEM, so they are joined by a newline: String() of an array
-// joined them with ',' and corrupted every certificate after the first.
-function tlsPemText(v, name) {
-  if (typeof v === 'string') return v;
-  if (ArrayBuffer.isView(v)) return Buffer.from(v.buffer, v.byteOffset, v.byteLength).toString('latin1');
-  if (Array.isArray(v)) return v.map((x) => tlsPemText(x, name)).join('\n');
-  if (name === 'key' && v && typeof v === 'object' && 'pem' in v) {
-    if (v.passphrase !== undefined && v.passphrase !== null) throw refuseTlsOption('passphrase', 'the engine cannot decrypt a key');
-    return tlsPemText(v.pem, name);
-  }
-  throw require('../internal/node-errors.cjs').invalidArgType(
-    `The "options.${name}" property must be of type string or an instance of Buffer, TypedArray, or DataView`, v);
-}
-// The checks node's createSecureContext makes before a byte is sent, in node's words, so a certificate or key that
-// cannot be used never becomes a handshake without it. (The engine refuses what IT cannot read too: see the patch.)
-function checkClientIdentity(cert, key) {
-  if (cert !== undefined && !/-----BEGIN (?:X509 |TRUSTED )?CERTIFICATE-----/.test(cert)) {
-    throw shimError('error:0480006C:PEM routines::no start line', 'ERR_OSSL_PEM_NO_START_LINE');
-  }
-  if (key !== undefined) {
-    if (/-----BEGIN ENCRYPTED PRIVATE KEY-----|Proc-Type:\s*4,\s*ENCRYPTED/.test(key)) {
-      throw refuseTlsOption('passphrase', 'the key is encrypted and the engine cannot decrypt it');
-    }
-    if (!/-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----/.test(key)) {
-      throw shimError('error:1E08010C:DECODER routines::unsupported', 'ERR_OSSL_UNSUPPORTED');
-    }
-  }
-}
-
-// A failed verification as node reports it. The engine's handshake error carries mbedtls's verify flags and the chain
-// it verified, depth 0 (the server's own certificate) first (txiki-tls-verify-detail.patch); node's code follows
-// OpenSSL's choice: a chain fault before a name fault, and among chain faults the shape of what the server sent.
-// Measured against host node with a local server per shape (test/node-shim-tls-options.test.cjs). null: not a
-// verification failure (or an engine that does not say), which the caller reports as before.
-const X509 = { EXPIRED: 0x01, REVOKED: 0x02, CN_MISMATCH: 0x04, NOT_TRUSTED: 0x08, MISSING: 0x40, FUTURE: 0x0200,
-  KEY_USAGE: 0x0800, EXT_KEY_USAGE: 0x1000, NS_CERT_TYPE: 0x2000 };
-function tlsVerifyError(e, host) {
-  if (!e || typeof e.verifyFlags !== 'number' || !e.verifyFlags) return null;
-  const f = e.verifyFlags;
-  const chain = Array.isArray(e.verifyChain) ? e.verifyChain : [];
-  const top = chain[chain.length - 1];
-  let code; let message;
-  if (f & (X509.NOT_TRUSTED | X509.MISSING)) {
-    if (chain.length <= 1 && top && top.selfIssued) [code, message] = ['DEPTH_ZERO_SELF_SIGNED_CERT', 'self-signed certificate'];
-    else if (top && top.selfIssued) [code, message] = ['SELF_SIGNED_CERT_IN_CHAIN', 'self-signed certificate in certificate chain'];
-    else if (chain.length <= 1) [code, message] = ['UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'unable to verify the first certificate'];
-    else [code, message] = ['UNABLE_TO_GET_ISSUER_CERT_LOCALLY', 'unable to get local issuer certificate'];
-  } else if (f & X509.EXPIRED) [code, message] = ['CERT_HAS_EXPIRED', 'certificate has expired'];
-  else if (f & X509.FUTURE) [code, message] = ['CERT_NOT_YET_VALID', 'certificate is not yet valid'];
-  else if (f & X509.REVOKED) [code, message] = ['CERT_REVOKED', 'certificate revoked'];
-  else if (f & (X509.KEY_USAGE | X509.EXT_KEY_USAGE | X509.NS_CERT_TYPE)) [code, message] = ['INVALID_PURPOSE', 'unsupported certificate purpose'];
-  else if (f & X509.CN_MISMATCH) {
-    // node also lists the certificate's altnames, which the engine does not hand back: the reason ends at the host.
-    const { ipFamily } = require('../internal/connect-multiple.cjs');
-    const reason = ipFamily(host) ? `IP: ${host} is not in the cert's list` : `Host: ${host}. is not in the cert's altnames`;
-    const err = shimError(`Hostname/IP does not match certificate's altnames: ${reason}`, 'ERR_TLS_CERT_ALTNAME_INVALID');
-    err.reason = reason;
-    err.host = host;
-    return err;
-  } else return null;
-  return shimError(message, code);
 }
 
 /* ---- proxy (HTTP(S)_PROXY / NO_PROXY) --------------------------------------
@@ -965,167 +873,6 @@ function toBytes(chunk, enc) {
   return new Uint8Array(b.buffer, b.byteOffset, b.byteLength);
 }
 
-// The largest TLS write an engine without txiki-tls-write-all.patch sends whole: well under one record (16 KiB, less
-// the bytes mbedtls keeps for itself; 16383 measured whole, 16384 not), and we never negotiate a smaller fragment.
-const TLS_SAFE_WRITE = 8192;
-
-// The slice of net.Socket that node's HTTP client actually hands to callers:
-// the `req.socket` smithy pokes at (connecting/setKeepAlive/setTimeout), and
-// the raw duplex an 'upgrade'/'connect' listener takes over. NOT a general
-// net.Socket — net.connect is still the wall it always was, on purpose.
-class ClientSocket extends EventEmitter {
-  constructor() {
-    super();
-    this.connecting = true;
-    this.destroyed = false;
-    this.readable = true;
-    this.writable = true;
-    this.remoteAddress = undefined;
-    this.remotePort = undefined;
-    this.localAddress = undefined;
-    this.localPort = undefined;
-    this.bytesRead = 0;
-    this.bytesWritten = 0;
-    this.timeout = 0;
-    this._sock = null;
-    this._writer = null;
-    this._writeChain = Promise.resolve();
-    this._paused = false;
-    this._buf = [];
-    this._ended = false;
-    this._timer = null;
-  }
-
-  // Every address, in node's order (autoSelectFamily): libexec/node-shim/internal/connect-multiple.cjs says why.
-  async _open(transport, host, port, opts, policy) {
-    const sock = await connectHost(transport, host, port, opts, policy);
-    const info = await sock.opened;
-    this._sock = sock;
-    this._writer = info.writable.getWriter();
-    this._cutTls = transport === 'tls' && globalThis.__tjs_tls_write_all !== true;
-    this.connecting = false;
-    this.remoteAddress = info.remoteAddress;
-    this.remotePort = info.remotePort;
-    this.localAddress = info.localAddress;
-    this.localPort = info.localPort;
-    this.emit('connect');
-    this._pump(info.readable.getReader());
-    return this;
-  }
-
-  async _pump(reader) {
-    try {
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done || !value) break;
-        this.bytesRead += value.length;
-        this._touch();
-        this._deliver(value);
-      }
-    } catch (e) {
-      if (!this.destroyed) this.emit('error', shimError(`node-shim: socket read failed: ${(e && e.message) || e}`, (e && e.code) || 'ECONNRESET'));
-      return;
-    }
-    this._ended = true;
-    this.readable = false;
-    this._flush();                 // deliver anything buffered before 'end'
-    if (!this._buf.length) this._finishRead();
-  }
-
-  _finishRead() {
-    if (this._endEmitted) return;
-    this._endEmitted = true;
-    this.emit('end');
-    this._clearTimer();
-    if (!this.destroyed) { this.destroyed = true; this.emit('close', false); }
-  }
-
-  // Hold bytes when nobody is listening or the socket is paused, so the
-  // 'upgrade' hand-off (request stops reading, the new owner attaches on a
-  // later tick) cannot lose the first frame.
-  _deliver(bytes) {
-    this._buf.push(Buffer.from(bytes));
-    this._flush();
-  }
-  _flush() {
-    if (this._paused) return;
-    while (this._buf.length && this.listenerCount('data') > 0 && !this._paused) {
-      this.emit('data', this._buf.shift());
-    }
-    if (this._ended && !this._buf.length) this._finishRead();
-  }
-  on(name, fn) { super.on(name, fn); if (name === 'data') this._flush(); return this; }
-  once(name, fn) { super.once(name, fn); if (name === 'data') this._flush(); return this; }
-
-  pause() { this._paused = true; return this; }
-  resume() { this._paused = false; this._flush(); return this; }
-  isPaused() { return this._paused; }
-  unshift(chunk) { if (chunk && chunk.length) this._buf.unshift(Buffer.from(chunk)); return this; }
-
-  write(chunk, enc, cb) {
-    if (typeof enc === 'function') { cb = enc; enc = undefined; }
-    const bytes = toBytes(chunk, enc);
-    this.bytesWritten += bytes.length;
-    this._touch();
-    this._writeChain = this._writeChain.then(async () => {
-      if (this.destroyed) return;
-      if (!this._writer) throw shimError('node-shim: socket write before connect', 'ERR_SOCKET_CLOSED');
-      // An engine without txiki-tls-write-all.patch takes ONE TLS record per write and drops the rest in silence
-      // (an https POST of 16 KiB or more never finished: 2.1.330's Datadog flush timed out). On such an engine, cut
-      // the write into pieces every record holds, and say so in CLODE_ENGINE_FLOOR_LOG (scripts/engine-api-floor.cjs).
-      if (this._cutTls && bytes.length > TLS_SAFE_WRITE) {
-        require('../internal/engine-floor-log.cjs').engineFloorLog(
-          `node-shim: this engine has no __tjs_tls_write_all (txiki-tls-write-all.patch); a ${bytes.length}-byte TLS write is cut into ${TLS_SAFE_WRITE}-byte pieces`);
-        for (let o = 0; o < bytes.length; o += TLS_SAFE_WRITE) await this._writer.write(bytes.subarray(o, o + TLS_SAFE_WRITE));
-        return;
-      }
-      await this._writer.write(bytes);
-    }).then(() => { if (cb) cb(); }, (e) => {
-      const err = shimError(`node-shim: socket write failed: ${(e && e.message) || e}`, (e && e.code) || 'EPIPE');
-      if (cb) cb(err); else this.emit('error', err);
-    });
-    return true;
-  }
-  // DIVERGENCE: a full close, not a half-close — tjs exposes no shutdown(SHUT_WR).
-  end(chunk, enc, cb) {
-    if (typeof chunk === 'function') { cb = chunk; chunk = undefined; }
-    if (chunk != null) this.write(chunk, enc);
-    this.writable = false;
-    this._writeChain = this._writeChain.then(() => { this.destroy(); if (cb) cb(); });
-    return this;
-  }
-  destroy(err) {
-    if (this.destroyed) return this;
-    this.destroyed = true;
-    this.readable = this.writable = false;
-    this._clearTimer();
-    try { if (this._sock) this._sock.close(); } catch { /* already gone */ }
-    queueMicrotask(() => { if (err) this.emit('error', err); this.emit('close', !!err); });
-    return this;
-  }
-
-  // Inactivity timer. Node emits 'timeout' and does NOT destroy the socket.
-  setTimeout(ms, cb) {
-    this.timeout = ms || 0;
-    if (cb) this.once('timeout', cb);
-    this._clearTimer();
-    if (ms > 0) this._arm();
-    return this;
-  }
-  _arm() { this._timer = setTimeout(() => { this._timer = null; this.emit('timeout'); }, this.timeout); }
-  _touch() { if (this.timeout > 0) { this._clearTimer(); this._arm(); } }
-  _clearTimer() { if (this._timer) { clearTimeout(this._timer); this._timer = null; } }
-
-  // Connect-time knobs in tjs; see the divergence list in this section's header.
-  setNoDelay() { return this; }
-  setKeepAlive() { return this; }
-  cork() { return this; }
-  uncork() { return this; }
-  ref() { return this; }
-  unref() { return this; }
-  address() { return { address: this.localAddress, family: String(this.localAddress || '').includes(':') ? 'IPv6' : 'IPv4', port: this.localPort }; }
-}
-
 // `family` is honoured (connect-multiple.cjs), as are autoSelectFamily and autoSelectFamilyAttemptTimeout; the
 // request options this client cannot apply are refused by name (internal/options.cjs, 'http.request').
 
@@ -1165,9 +912,8 @@ class ClientRequest extends EventEmitter {
     super();
     refuseOptions(options.protocol === 'https:' ? 'https.request' : 'http.request', options);
     const agentOpts = (options.agent && typeof options.agent === 'object' && options.agent.options) || {};
-    for (const k of UNSUPPORTED_TLS_OPTIONS) {
-      if (tlsOptionSet(k, options[k]) || tlsOptionSet(k, agentOpts[k])) throw refuseTlsOption(k);
-    }
+    refuseTlsOptions((k) => options[k]);
+    refuseTlsOptions((k) => agentOpts[k]);
 
     this._opts = options;
     this.protocol = options.protocol || 'http:';
@@ -1215,7 +961,11 @@ class ClientRequest extends EventEmitter {
     // Proxy decision BEFORE the socket exists: it changes where we connect and
     // what the request line says. A proxied https origin cannot be tunnelled by
     // this engine, and we refuse rather than leak a direct connection past it.
-    this._proxy = resolveProxy(options, this.protocol, this.host, this.port);
+    // node: a request that names no agent and brings its own createConnection uses no agent at all, so the environment's
+    // proxy (the global agent's) does not apply: the caller decides where its socket goes.
+    this._createConnection = (options.agent === undefined || options.agent === null)
+      && typeof options.createConnection === 'function' ? options.createConnection : null;
+    this._proxy = this._createConnection ? null : resolveProxy(options, this.protocol, this.host, this.port);
     if (this._proxy && this._tls) {
       throw shimError(
         `node-shim: https://${this._authority} is configured to go through the proxy ${this._proxy.href}, `
@@ -1295,16 +1045,16 @@ class ClientRequest extends EventEmitter {
 
   /* -- connection -- */
   _connect() {
-    const sock = new ClientSocket();
+    if (this._createConnection) { this._connectOwn(); return; }
+    const sock = new net.Socket();
+    sock.connecting = true;   // from the start: a 'socket' listener asks
     (async () => {
       try {
         // queueMicrotask so a listener attached right after request() still
         // sees 'socket' — node assigns the socket asynchronously too.
         await Promise.resolve();
         if (this.destroyed) { sock.destroy(); return; }
-        this.socket = this.connection = sock;
-        sock.on('timeout', () => this.emit('timeout'));
-        sock.on('error', (e) => this._fail(e));
+        this._own(sock);
         this.emit('socket', sock);
         // With a proxy, the socket goes to the PROXY (TLS when the proxy URL is
         // https://); the origin is named in the request line instead. A proxied
@@ -1331,6 +1081,38 @@ class ClientRequest extends EventEmitter {
       }
     })();
   }
+  // The socket's events are this request's until its response is done, or an 'upgrade'/'connect' listener takes it.
+  _own(sock) {
+    this.socket = this.connection = sock;
+    const on = { timeout: () => this.emit('timeout'), error: (e) => this._fail(e) };
+    for (const [name, fn] of Object.entries(on)) sock.on(name, fn);
+    this._disown = () => { for (const [name, fn] of Object.entries(on)) sock.removeListener(name, fn); };
+  }
+  // node's ClientRequest with the caller's createConnection (lib/_http_client.js): called now, with a copy of the
+  // options; its socket, given back or handed to its callback (the first one counts), is taken on the next tick.
+  _connectOwn() {
+    let answered = false;
+    const oncreate = (err, sock) => {
+      if (answered) return;
+      answered = true;
+      process.nextTick(() => {
+        if (err) { this.emit('error', err); return; }   // and no 'close': node emits none for a socket it never had
+        if (this.destroyed) { sock.destroy(); return; }
+        this._own(sock);
+        this._readResponse(sock);
+        this.emit('socket', sock);
+        this._drain();
+      });
+    };
+    const { signal, ...opts } = this._opts;
+    opts.host = this.host;
+    opts.port = this.port;
+    opts.path = undefined;
+    try {
+      const sock = this._createConnection.call(opts, opts, oncreate);
+      if (sock) oncreate(null, sock);
+    } catch (e) { oncreate(e); }
+  }
   // node's family / autoSelectFamily / autoSelectFamilyAttemptTimeout, from the request or its agent's options.
   _familyPolicy() {
     const agent = this._opts.agent;
@@ -1351,22 +1133,13 @@ class ClientRequest extends EventEmitter {
     // way to trust a private one here; see the proxy section's CA note).
     if (!this._tls && !(this._proxy && this._proxy.protocol === 'https:')) return o;
     const pick = (k) => fromAgentOrRequest(this._opts, ag, k);
-    const ca = pick('ca');
-    if (ca !== undefined && ca !== null) o.ca = tlsPemText(ca, 'ca');
-    const cert = pick('cert'); if (cert !== undefined && cert !== null) o.cert = tlsPemText(cert, 'cert');
-    const key = pick('key'); if (key !== undefined && key !== null) o.key = tlsPemText(key, 'key');
-    checkClientIdentity(o.cert, o.key);
-    const servername = pick('servername'); if (servername) o.sni = String(servername);
-    const alpn = pick('ALPNProtocols'); if (alpn) o.alpn = [].concat(alpn).map(String);
-    const ru = pick('rejectUnauthorized');
-    if (ru !== undefined) o.verifyPeer = !!ru;
-    return o;
+    return { ...o, ...tlsEngineOptions(pick) };
   }
 
   /* -- outgoing body -- */
   _push(bytes) { this._queue.push(bytes); this._drain(); }
   _drain() {
-    if (!this.socket || this.socket.connecting || this.socket.destroyed) return;
+    if (!this.socket || this.socket.destroyed) return;   // one still connecting keeps what it is given
     while (this._queue.length) this.socket.write(this._queue.shift());
   }
   _sendHead(contentLength) {
@@ -1484,7 +1257,9 @@ class ClientRequest extends EventEmitter {
           if (isUpgrade || isConnect) {
             // Hand the raw socket over. The buffered `rest` becomes the head
             // bytes node passes as the third argument.
-            sock.removeListener('data', onData);
+            for (const [name, fn] of Object.entries(on)) sock.removeListener(name, fn);
+            this._disown();
+            sock._flowing = null;   // as node leaves it: held until the new owner listens
             stage = 'done';
             const evt = isUpgrade ? 'upgrade' : 'connect';
             res.complete = true;
@@ -1507,17 +1282,19 @@ class ClientRequest extends EventEmitter {
       } catch (e) { this._fail(e); }
     };
 
-    sock.on('data', onData);
-    sock.on('end', () => {
-      if (stage === 'done') return;
+    // A socket that ends, or closes without an end, before the response did.
+    const onEnd = () => {
+      if (stage === 'done' || this._closed) return;
       if (stage === 'body') {
         const e = dec.eof();
-        if (e) { if (res) { res.aborted = true; res.emit('error', e); } else this._fail(e); return; }
+        if (e) { stage = 'done'; if (res) { res.aborted = true; res.emit('error', e); } else this._fail(e); return; }
         finishBody();
         return;
       }
       this._fail(shimError('socket hang up', 'ECONNRESET'));
-    });
+    };
+    const on = { data: onData, end: onEnd, close: onEnd };
+    for (const [name, fn] of Object.entries(on)) sock.on(name, fn);
   }
 
   /* -- teardown -- */

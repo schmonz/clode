@@ -92,7 +92,7 @@ test('https client differential: TLS handshake, CA, SNI, rejectUnauthorized', as
 // The client's UNSUPPORTED options must throw a NAMED, greppable error rather
 // than being ignored. This is deliberately NOT differential: host node accepts
 // all of these, so the point is to pin the shim's loud refusal — a silently
-// ignored socketPath/createConnection would send bytes somewhere the caller
+// ignored socketPath would send bytes somewhere the caller
 // never asked for, which is exactly the "plausible-looking wrong value" class
 // of bug this codebase keeps getting bitten by.
 test('http client: unsupported options throw named errors, never silently ignored', (t) => {
@@ -108,7 +108,6 @@ const probe = (label, fn) => {
   catch (e) { out[label] = { code: e.code, named: /node-shim:/.test(e.message) }; }
 };
 probe('socketPath', () => http.request({ socketPath: '/tmp/x', path: '/' }));
-probe('createConnection', () => http.request({ host: 'h', createConnection: () => {}, path: '/' }));
 probe('localAddress', () => http.request({ host: 'h', localAddress: '10.0.0.1', path: '/' }));
 probe('pfx', () => https.request({ host: 'h', pfx: 'x', path: '/' }));
 probe('ciphers', () => https.request({ host: 'h', ciphers: 'HIGH', path: '/' }));
@@ -134,7 +133,6 @@ req.end();
       assert.ok(v.named, `option '${k}' threw an unbranded error: ${JSON.stringify(v)}`);
     }
     assert.strictEqual(got.socketPath.code, 'ERR_SHIM_HTTP_UNSUPPORTED_OPTION');
-    assert.strictEqual(got.createConnection.code, 'ERR_SHIM_HTTP_UNSUPPORTED_OPTION');
     assert.strictEqual(got.pfx.code, 'ERR_SHIM_HTTPS_UNSUPPORTED_TLS_OPTION');
     assert.strictEqual(got.checkServerIdentity.code, 'ERR_SHIM_HTTPS_UNSUPPORTED_TLS_OPTION');
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }

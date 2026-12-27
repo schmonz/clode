@@ -7,8 +7,8 @@
 // to START a connection, so a fetch to localhost (::1 first on darwin) of a server listening on 127.0.0.1 only failed
 // ECONNREFUSED; and WebSocket left the name to lws's own resolver, which asked for A records only, so a WebSocket to
 // localhost never reached a server on ::1, and reached a server on both families by IPv4 where native reaches ::1.
-// node-shim's http/https already connected as node does (internal/connect-multiple.cjs); its net.connect and
-// tls.connect are throwing stubs, so they have no rows.
+// node-shim's http/https already connected as node does (internal/connect-multiple.cjs), and its net.connect and
+// tls.connect (2026-12-27) dial through the same connector: their rows are test/node-shim-net-client.test.cjs's.
 //
 // NOW: the engine resolves fetch's and WebSocket's names with the system resolver and tries each address in turn while
 // connect() fails (engine/patches/txiki-connect-next-address.patch, scripts/build-tjs.cjs

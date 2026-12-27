@@ -18,9 +18,5 @@
   "tool:Bash:sandbox:required|quaude|darwin-arm64": {
     "because": "A known difference, not parity: the refusal of tool:Bash:sandbox:on, reached the same way. quaude's bootstrap always hands the bundle sandbox.failIfUnavailable, so its sandbox:on turn is a sandbox:required turn; native given failIfUnavailable: true sandboxes the turn and runs every call. Seen on darwin-arm64 at 2.1.337, 2026-12-26: test/fidelity/agentic-sandbox-fail-closed.test.cjs passes (every call refused, nothing written, from every settings source), and the same three-call turn given to native ran all three, refusing only the write outside the working directory. BACKLOG.md \"`net.createServer` is a named throwing stub\". PENDING until a provider reports this row as a diverge.",
     "pending": true
-  },
-  "recipe:H5|quaude|darwin-arm64": {
-    "because": "A known difference, not parity. With the same config, arguments and mock, the bundle under node (naude's staging) connects to an MCP server over WebSocket and gets its tool's answer; under quaude's engine and node-shim it never connects. Seen on darwin-arm64 at 2.1.337, 2026-12-26, with test/fidelity/agentic-mcp-ws.test.cjs run without its skip: under node it passes; under the engine the MCP connection fails with ERR_SHIM_HTTP_UNSUPPORTED_OPTION (http.request option 'createConnection'). BACKLOG.md \"MCP-over-WebSocket: quaude never connects\". PENDING until that test runs again and reports this row.",
-    "pending": true
   }
 }

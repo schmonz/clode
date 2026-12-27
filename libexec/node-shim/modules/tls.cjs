@@ -28,9 +28,8 @@ const { Root, callable } = require('../internal/callable.cjs');
 // setDefaultCACertificates replaces it (see "the CA set the engine's clients
 // trust by default" below).
 //
-// Socket surface (connect/createServer/TLSSocket/createSecureContext) is NOT
-// implemented — the transport is native fetch — and throws a branded wall if
-// actually used (never on the -p path).
+// The client's sockets (connect, TLSSocket) are real, over the engine's own TLS: see them below. The server side
+// (createServer, Server) and checkServerIdentity are NOT implemented and throw a branded wall if used.
 const FSS = globalThis.__tjs_fs_sync;
 
 // Read the sibling PEM asset, blobulated-or-not. Mirrors loader.cjs's own
@@ -174,7 +173,7 @@ function getCACertificates(type) {
 function unimplemented(name) {
   return function () { throw new Error(`node-shim: tls.${name} not implemented (fetch is the -p transport; the mock path is plain http)`); };
 }
-const SOCKET_API = ['connect', 'createServer', 'TLSSocket', 'Server', 'checkServerIdentity'];
+const SOCKET_API = ['createServer', 'Server', 'checkServerIdentity'];
 
 // createSecureContext({ ca }), as NATIVE answers it (measured in 2.1.330's Bun with the BUN_OPTIONS preload
 // oracle; recorded rows: test/fixtures/tls-secure-context-native.json). Node accepts any string or bytes here
@@ -278,7 +277,104 @@ function createSecureContext(options) {
   return new SecureContext();
 }
 
+// ---- TLSSocket and tls.connect: the client, over the engine's own TLS --------------------------------------------
+// REAL since 2026-12-27 (npm ws connects a wss: URL with tls.connect). A TLSSocket is net.cjs's Socket, dialled with
+// the engine's 'tls' transport: the options node reads are honoured or refused by name exactly as https.request's are
+// (internal/tls-options.cjs), a failed verification is node's own error, and 'connect' then 'secureConnect' follow a
+// handshake. Compared with node by test/node-shim-net-client.test.cjs.
+//
+// DIVERGENCES, by name:
+//   - TLS over a socket the caller already has (`tls.connect({ socket })`, `new TLSSocket(socket)`) is refused: the
+//     engine makes its own connection and has no way to start TLS on another (a CONNECT tunnel needs that).
+//   - with rejectUnauthorized: false the engine does not say how the certificate would have been judged, so
+//     `authorized` is false even for a good one, never true for one nobody checked.
+//   - what the engine does not hand back is refused by name, not faked: getPeerCertificate, getPeerX509Certificate,
+//     getCipher, getProtocol, getSession. A caller reads these from its 'secureConnect' listener (2.1.337 reads a
+//     server's chain that way after a certificate error), where a throw would end the process, so there the refusal
+//     becomes the socket's 'error' and the connection is dropped.
+const net = require('node:net');
+const { refuseOptions, optionError } = require('../internal/options.cjs');
+const { refuseTlsOptions, tlsEngineOptions, tlsVerifyError } = require('../internal/tls-options.cjs');
+const NOT_HANDED_BACK = 'ERR_SHIM_TLS_NOT_HANDED_BACK';
+const NO_TLS_OVER_SOCKET = 'the engine makes its own connection; it cannot start TLS over a socket';
+
+// A handshake that failed before a certificate was judged. A peer that hung up is node's own error; anything else node
+// names from OpenSSL (ERR_SSL_WRONG_VERSION_NUMBER for a server that speaks no TLS), and the engine from mbedtls.
+const PEER_GONE = new Set([-0x7280, -0x7880, -0x0050]);   // SSL_CONN_EOF, SSL_PEER_CLOSE_NOTIFY, NET_CONN_RESET
+// Whether the connection was made and the handshake is what failed (EOF: the peer closed during it).
+const handshakeFailed = (e) => !!e && (typeof e.mbedtlsCode === 'number' || e.code === 'EOF');
+function handshakeError(e, host, port) {
+  if (!handshakeFailed(e)) return null;
+  const gone = e.code === 'EOF' || PEER_GONE.has(e.mbedtlsCode);
+  const err = Object.assign(new Error(gone ? 'Client network socket disconnected before secure TLS connection was established'
+    : `node-shim: the TLS handshake with ${host}:${port} failed: ${e.message}`), { code: gone ? 'ECONNRESET' : 'ERR_SHIM_TLS_HANDSHAKE' });
+  if (gone) Object.assign(err, { path: null, host, port, localAddress: undefined });
+  return err;
+}
+
+class TLSSocket extends net.Socket {
+  constructor(socket, opts) {
+    if (socket !== undefined && socket !== null) throw optionError('tls.connect', 'socket', NO_TLS_OVER_SOCKET);
+    super(opts);
+    this.encrypted = true;
+    this.authorized = false;
+    this.authorizationError = null;
+    this.alpnProtocol = null;
+    this.servername = null;
+  }
+  _refuse(opts) {
+    refuseOptions('tls.connect', opts);
+    refuseTlsOptions((k) => opts[k]);
+  }
+  _connectWith(opts, cb) {
+    // read and checked now: a certificate node would refuse is refused from the call, as node's createSecureContext does
+    this._tlsOpts = tlsEngineOptions((k) => opts[k]);
+    if (opts.servername && net.isIP(opts.servername)) {
+      throw Object.assign(new TypeError(`The property 'options.servername' is invalid. Setting the TLS ServerName to an IP `
+        + `address is not permitted. Received '${opts.servername}'`), { code: 'ERR_INVALID_ARG_VALUE' });
+    }
+    return super._connectWith(opts, cb, 'secureConnect');
+  }
+  _dial(host, port, policy) {
+    const o = { noDelay: true, ...this._tlsOpts };
+    this._opening(this._open('tls', host, port, o, policy), (e) => {
+      // a handshake that failed had connected: node says so first
+      if (handshakeFailed(e) && !this.destroyed) { this.emit('connect'); this.emit('ready'); }
+      return tlsVerifyError(e, o.sni || host) || handshakeError(e, host, port) || net._internals.connectError(e, host, port);
+    });
+  }
+  _connected(info) {
+    this.authorized = this._tlsOpts.verifyPeer !== false;
+    if (!this.authorized) this.authorizationError = 'ERR_SHIM_TLS_NOT_VERIFIED';
+    this.servername = this._tlsOpts.sni || false;
+    this.alpnProtocol = info.alpn || false;
+    super._connected(info);
+    if (this.destroyed) return;
+    try { this.emit('secureConnect'); } catch (e) {
+      if (e && e.code === NOT_HANDED_BACK) this.destroy(e);
+      else process.nextTick(() => { throw e; });
+    }
+  }
+}
+for (const name of ['getPeerCertificate', 'getPeerX509Certificate', 'getCipher', 'getProtocol', 'getSession']) {
+  Object.defineProperty(TLSSocket.prototype, name, { configurable: true, writable: true, value() {
+    throw Object.assign(new Error(`node-shim: TLSSocket#${name} is not supported: the engine does not hand it back`), { code: NOT_HANDED_BACK });
+  } });
+}
+TLSSocket = callable(TLSSocket);   // ES5 subclasses call it, as node lets them: internal/callable.cjs
+
+// tls.connect(options[, cb]) | (port[, host][, options][, cb]): an options object given after the port fills the rest in
+function connect(...args) {
+  const [opts, cb] = net._internals.connectArgs(args);
+  for (const extra of args.slice(1, 3)) if (extra !== null && typeof extra === 'object') { Object.assign(opts, extra); break; }
+  const socket = new TLSSocket(undefined, opts);
+  if (opts.timeout) socket.setTimeout(opts.timeout);
+  return socket._connectWith(opts, cb);
+}
+
 const tls = {
+  connect,
+  TLSSocket,
   getCACertificates,
   setDefaultCACertificates,
   createSecureContext,

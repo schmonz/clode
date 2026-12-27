@@ -63,15 +63,6 @@ const SKIP_CLASSES = [
       + 'alike, so no host can run it. Fix: drive it against a screen that still exists, or drop the row',
     until: GAP_REVIEW,
   },
-  {
-    name: 'mcp-websocket',
-    kind: 'gap',
-    match: /^DEFERRED \(BACKLOG\.md, "MCP-over-WebSocket: /,
-    why: 'quaude cannot reach an MCP server over WebSocket: node-shim refuses http.request\'s createConnection option, which '
-      + 'the bundle\'s client passes. Fix it there, and take the skip out of agentic-mcp-ws.test.cjs. (Another deferred test '
-      + 'needs a class of its own: "DEFERRED" alone is the shape this registry exists to catch)',
-    until: GAP_REVIEW,
-  },
 
   // ---- by design --------------------------------------------------------------------------------------------------
   {

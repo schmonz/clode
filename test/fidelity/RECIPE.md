@@ -146,7 +146,7 @@ Claude), so it needs no pin. See row A2.
 | H2 | → slash-command dispatch is identical under naude and quaude (`/status` in -p, two-engine differential) | slash commands parse/dispatch correctly | - | test/fidelity/slash-command-diff.test.cjs |
 | H3 | → `--continue` restores a prior session's context (token replayed to the model on the next turn) | session restores | - | test/fidelity/agentic-tools.test.cjs |
 | H4 | → a PreToolUse hook fires (dogfood: the `claude update` guard denies) | hook fires and denies | - | test/fidelity/agentic-tools.test.cjs |
-| H5 | → an MCP server connects over WebSocket and a tool from it is callable (Phase-2 native WS transport, end-to-end) | MCP tool callable over ws | - | test/fidelity/agentic-mcp-ws.test.cjs |
+| H5 | → an MCP server connects over WebSocket and a tool from it is callable (npm ws over node-shim's http and net, end-to-end) | MCP tool callable over ws | - | test/fidelity/agentic-mcp-ws.test.cjs |
 | H6 | → subagent / Task dispatch is identical under naude and quaude (two-engine differential) | quaude Task result == naude | - | test/fidelity/agentic-subagent-diff.test.cjs |
 | H7 | → a Workflow runs to COMPLETION under quaude (real vm context isolation — the Date.now/Math.random determinism guard stays in the child context) | wf_<id>.json status:completed, result ok, marker logged | - | test/fidelity/agentic-workflow-complete.test.cjs |
 

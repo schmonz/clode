@@ -1,8 +1,7 @@
 'use strict';
-// H5 — MCP-over-WebSocket, end-to-end, validating the Phase-2 native WS transport
-// inside the real bundle under quaude: a ws-configured MCP server, the bundle
-// connects (`new WebSocket(url,{protocols:["mcp"]})` -> the shim's native-WS
-// delegation), does the MCP handshake, the model calls the ws MCP tool, and the
+// H5 — MCP-over-WebSocket, end-to-end, inside the real bundle under quaude: a
+// ws-configured MCP server, the bundle connects (npm ws, over node-shim's http and
+// net), does the MCP handshake, the model calls the ws MCP tool, and the
 // tool's result marshals back into the Anthropic tool_result.
 const test = require('node:test');
 const { spawnCollect } = require('../spawn-collect.cjs');
@@ -40,38 +39,10 @@ function bootP(cli, dir, args, env, timeoutMs) {
 }
 const MCP_MARKER = 'MCP-WS-NEEDLE-8842';
 
-// DEFERRED, not silently: undarking this suite (2026-09-02) fixed the residual
-// chunk-resolve staging bug that used to abort this test before it ever reached the
-// network — but with that fixed, `mcp.seen` stays `[]`: the ws server never gets so
-// much as a TCP connection. Eliminated with evidence (see BACKLOG.md, "MCP-over-
-// WebSocket: quaude never connects on native (non-cosmo) darwin-arm64 tjs"): not a
-// race with the mock's instant reply (proven with an artificial 3s reply delay), not
-// a permission gate (--dangerously-skip-permissions made no difference), not the mcp
-// config shape (verbatim-matches the staged bundle's own `t.type==="ws"` branch), not
-// upstream in general (the IDENTICAL mcp.json/argv/mock run under naude — plain node,
-// no shim/engine — gets all four MCP events: initialize, notifications/initialized,
-// tools/list, tools/call), not a dev-box config leak (reproduces with a fresh HOME +
-// CLAUDE_CONFIG_DIR). Isolates to quaude's own native-WS delegation on this engine
-// build; `--debug mcp` shows no log line even though the staged bundle plainly logs
-// one on this path, which is the same SILENT-native-failure shape as the cosmo
-// libwebsockets SHA-1 bug this file already tracks (BACKLOG.md, "MCP-over-WebSocket
-// client never connects — FIXED (2026-07-30)") — but that fix was cosmo-gated, and
-// this engine is native (non-cosmo) Mach-O arm64, so it needs its own root-cause pass
-// with --strace/--ftrace-equivalent tooling. Reproduction is in BACKLOG.md.
-//
-// RE-MEASURED 2026-12-27 (2.1.337, engine v26.11.0, darwin arm64, this file with its skip removed, 3 runs of 3): the
-// failure is no longer silent, and it is not in the engine's WebSocket. The bundle's MCP client reaches http.request
-// with a createConnection option, which node-shim refuses by name, so nothing connects:
-//   MCP server "mymock": Connection failed after 3ms (ERR_SHIM_HTTP_UNSUPPORTED_OPTION): node-shim: http.request option
-//   'createConnection' cannot be applied by this engine (... net.connect/createConnection are unimplemented)
-const MCP_WS_DEFERRED = 'DEFERRED (BACKLOG.md, "MCP-over-WebSocket: quaude never '
-  + 'connects on native (non-cosmo) darwin-arm64 tjs"): the ws MCP server never '
-  + 'receives a connection under quaude (naude gets all 4 MCP events with the '
-  + 'identical config/mock): node-shim refuses http.request\'s createConnection option '
-  + '(ERR_SHIM_HTTP_UNSUPPORTED_OPTION), which the bundle\'s MCP client passes';
-
-test('MCP-over-WebSocket under tjs: connect + handshake + tool call over the native WS transport',
-  { skip: MCP_WS_DEFERRED }, async (t) => {
+// Skipped from 2026-09-02 to 2026-12-27: the server never got a connection under quaude while naude's got all four MCP
+// events. The bundle's client is npm ws, which hands http.request a createConnection of its own, and node-shim refused
+// it (net.connect and tls.connect behind it were walls too). They are real now: test/node-shim-ws-client.test.cjs.
+test('MCP-over-WebSocket under tjs: connect + handshake + tool call', async (t) => {
   if (skipUnlessTjs(t)) return;
   const bin = providerBin(); if (!bin) { t.skip('no CLODE_PROVIDER_BIN'); return; }
   const mcp = await startMockMcpWs({ marker: MCP_MARKER, toolName: 'echo_needle' });

@@ -430,7 +430,7 @@ const REPO = path.resolve(__dirname, '..');
 // that apply to this alternative and the namespace one equally.
 const WALLS = [
   {
-    api: 'net.connect / net.createConnection',
+    api: 'net.connect / net.createConnection (a unix-domain socket)',
     pattern: /require\(\s*["'](?:node:)?net["']\s*\)\s*\.(?:connect|createConnection)\s*\(|import\s*(?:[\w$]+\s*,\s*)?\{[^}]*\b(?:connect|createConnection)\b[^}]*\}\s*from\s*["'](?:node:)?net["']|import\s*\*\s*as\s+([\w$]+)\s*from\s*["'](?:node:)?net["'][\s\S]*?\b\1\.(?:connect|createConnection)\s*\(|import\s+([\w$]+)\s*from\s*["'](?:node:)?net["'][\s\S]*?\b\2\.(?:connect|createConnection)\s*\(/,
     // MEASURED 2026-09-04 against ~/.cache/clode/2.1.251/graph.json, EXCLUDING clode's
     // own scc-merge output (see deriveOwnModulePrefix() below) — 10 modules import
@@ -473,15 +473,15 @@ const WALLS = [
     //     (`[control/status port=... listening=...]`, allowed ports only) and its early
     //     dial, whose `.catch` warns "[session tunnel] the dial during the start
     //     failed, so the server will dial once it has bound".
+    //
+    // NARROWED 2026-12-27: net.connect is real over TCP (test/node-shim-net-client.test.cjs). What still throws is a
+    // unix-domain socket (`{ path }`), and about half these modules dial one (the peer-message socket, the daemon pipe,
+    // the control socket, bg-spare's ptySock, the sandbox proxies). An import says nothing about which kind it dials,
+    // so the pattern and the count stay as they were: a new importer is still a module to read.
     baseline: 16,
-    why: '"the actual socket surface (net.connect / createConnection / real '
-      + 'Socket I/O / net.Server) is NOT implemented — the -p transport is '
-      + 'txiki\'s native fetch, which never routes through node:net ... '
-      + 'connect/createConnection throw a branded wall." Thrown message: '
-      + '\'node-shim: net.connect/createConnection not implemented (fetch is the '
-      + '-p transport)\'. (libexec/node-shim/modules/net.cjs)',
-    backlogRef: 'no dedicated BACKLOG.md bullet yet — see '
-      + 'libexec/node-shim/modules/net.cjs:8-13,150',
+    why: 'over TCP it is real; on a unix-domain socket (`path`) it throws ERR_SHIM_UNSUPPORTED_OPTION from the call, '
+      + 'because the engine\'s connector dials TCP only (libexec/node-shim/modules/net.cjs)',
+    backlogRef: 'no dedicated BACKLOG.md bullet yet: see DIVERGENCES in libexec/node-shim/modules/net.cjs',
   },
   {
     api: 'fs.watch',

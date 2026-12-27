@@ -7,12 +7,11 @@ const { callable } = require('../internal/callable.cjs');
 // like host node's or the boot's local-address logic would diverge. isIP/BlockList
 // are REAL (pure IP math). Characterized by test/node-shim-net.test.cjs.
 //
-// DIVERGENCE (loud, deferred): the actual socket surface (net.connect /
-// createConnection / real Socket I/O / net.Server) is NOT implemented — the
-// -p transport is txiki's native fetch, which never routes through node:net.
-// Socket is a minimal EventEmitter subclass so class-refs / instanceof / subclass
-// definitions at load resolve; connect/createConnection throw a branded wall, createServer one naming the sandbox.
+// The sockets are real too: net.connect/createConnection and net.Socket (below), and net.Server over TCP. createServer
+// alone throws, naming the sandbox.
 const { EventEmitter } = require('node:events');
+const { refuseOptions, optionError } = require('../internal/options.cjs');
+const { connectHost } = require('../internal/connect-multiple.cjs');
 
 // ---- isIP family: node's own (internal/ip.cjs, the shim's one IP-literal test) ----
 const { isIPv4, isIPv6, isIP } = require('../internal/ip.cjs');
@@ -90,84 +89,508 @@ function normFamily(family, sample) {
   return isIPv6(sample) ? 'ipv6' : 'ipv4';
 }
 
-// ---- Socket / Server (minimal class refs; real I/O is a deferred divergence) ----
+// ---- net.Socket: a TCP connection, dialled (net.connect) or accepted (net.Server below) --------------------------
+// REAL since 2026-12-27, over the engine's own sockets. It was a wall until npm ws made it reachable: ws's client
+// always hands http.request a `createConnection` built on net.connect or tls.connect, so with the wall up no WebSocket
+// connected under quaude, an MCP server over ws: among them (test/fidelity/agentic-mcp-ws.test.cjs). ONE class serves
+// everyone: net.connect, tls.connect (modules/tls.cjs's TLSSocket extends it), an accepted connection, and the socket
+// http's own client dials (modules/http.cjs), so a socket behaves one way wherever a caller got it.
+// Compared with node by test/node-shim-net-client.test.cjs and test/node-shim-ws-client.test.cjs.
+//
+// WHAT IT DOES AS NODE DOES: connect() returns at once and 'connect'/'ready' follow; writes and end() before the
+// connection are kept and sent after it; write() answers false past the high-water mark and 'drain' follows; bytes
+// nobody reads are held (at most a high-water mark of them, then the socket stops reading), so a new owner that takes
+// the socket on a later tick (an 'upgrade' listener) loses none; end() closes the write side only, and the socket
+// closes when both sides have ended (allowHalfOpen: true leaves the other side to the caller); errors carry node's
+// code, errno, syscall, address and port, then 'close' (true).
+//
+// DIVERGENCES, by name:
+//   - it is an EventEmitter with a stream's methods, not an instance of this shim's stream.Duplex.
+//   - no unix-domain socket (`path`), no local address or port, no TCP keep-alive on request: refused by name
+//     (internal/options.cjs 'net.connect'). setKeepAlive() after the fact does nothing: the engine takes it only when
+//     it dials. Every connection is TCP_NODELAY, so setNoDelay() has nothing to change.
+//   - cork()/uncork() do nothing (writes already go out in order; corking only batches them).
+//   - connectionAttempt* and 'lookup' events are not emitted: the engine's connector (internal/connect-multiple.cjs)
+//     tries the addresses.
+const SOCKET_HWM = 65536;   // node's default for a socket
+// The largest TLS write an engine without txiki-tls-write-all.patch sends whole: well under one record (16 KiB, less
+// the bytes mbedtls keeps for itself; 16383 measured whole, 16384 not), and we never negotiate a smaller fragment.
+const TLS_SAFE_WRITE = 8192;
+
+const coded = (Type, message, code) => Object.assign(new Type(message), { code });
+
+// A listener that throws must reach the process as an uncaught exception, as it does from node's socket callbacks,
+// and never end this socket's own read or write loop.
+function emitTo(sock, name, ...args) {
+  try { sock.emit(name, ...args); } catch (e) { process.nextTick(() => { throw e; }); }
+}
+
+function bytesOf(chunk, enc) {
+  if (typeof chunk === 'string') chunk = Buffer.from(chunk, enc || 'utf8');
+  if (ArrayBuffer.isView(chunk)) return new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+  throw require('../internal/node-errors.cjs').invalidArgType(
+    'The "chunk" argument must be of type string or an instance of Buffer, TypedArray, or DataView', chunk);
+}
+
+// node's system-call error: "<syscall> <CODE>[ <address>:<port>]", errno negative.
+function systemError(e, syscall, address, port) {
+  const code = (e && typeof e.code === 'string' && e.code) || (syscall === 'connect' ? 'ECONNFAILED' : 'ECONNRESET');
+  const errno = require('node:os').constants.errno[code];
+  const err = coded(Error, `${syscall} ${code}${address !== undefined ? ` ${address}:${port}` : ''}`, code);
+  if (typeof errno === 'number') err.errno = -errno;
+  err.syscall = syscall;
+  if (address !== undefined) { err.address = address; err.port = port; }
+  if (e && e.message && !(e && typeof e.code === 'string')) err.cause = e;
+  return err;
+}
+// What a failed dial of host:port is under node.
+function connectError(e, host, port) {
+  // the caller's own `lookup` answered with an error of its own: node hands it over as it is
+  if (e && e._shimLookup) return e._shimLookup;
+  if (e && (e.code === 'EAI_NONAME' || e.code === 'ENOTFOUND')) {
+    return Object.assign(coded(Error, `getaddrinfo ENOTFOUND ${host}`, 'ENOTFOUND'),
+      { errno: -3008, syscall: 'getaddrinfo', hostname: host });
+  }
+  if (e instanceof AggregateError) {
+    const errors = e.errors.map((x) => (x && x.address !== undefined && x.syscall ? x : systemError(x, 'connect', (x && x.address) || host, port)));
+    const agg = new AggregateError(errors);
+    agg.code = errors[0] && errors[0].code;
+    return agg;
+  }
+  return systemError(e, 'connect', host, port);
+}
+
+// node's connect arguments: (options[, cb]), (port[, host][, cb]), (path[, cb])
+function connectArgs(args) {
+  const a = Array.isArray(args[0]) && args.length === 1 ? args[0] : args;
+  const cb = typeof a[a.length - 1] === 'function' ? a[a.length - 1] : undefined;
+  if (typeof a[0] === 'object' && a[0] !== null) return [{ ...a[0] }, cb];
+  if (typeof a[0] === 'string' && !(Number(a[0]) >= 0)) return [{ path: a[0] }, cb];
+  const opts = { port: a[0] };
+  if (a.length > 1 && typeof a[1] === 'string') opts.host = a[1];
+  return [opts, cb];
+}
+
 class Socket extends EventEmitter {
-  constructor(opts = {}) { super(); this._opts = opts; this.connecting = false; this.destroyed = false; }
-  connect() { throw new Error('node-shim: net.Socket#connect not implemented (fetch is the -p transport)'); }
-  // An ACCEPTED connection (net.Server above) is real; a socket nobody connected keeps the old refusals.
-  _attach(tcp, server) {
-    this._tcp = tcp; this._server = server;
-    this._paused = false; this._wake = null; this._writes = Promise.resolve(); this._ended = false; this._closed = false;
-    this.readable = true; this.writable = true; this.bytesWritten = 0;
-    server._conns.add(this);
-    tcp.opened.then(({ readable, writable, remoteAddress, remotePort, localAddress, localPort }) => {
-      this.remoteAddress = remoteAddress; this.remotePort = remotePort;
-      this.remoteFamily = String(remoteAddress).includes(':') ? 'IPv6' : 'IPv4';
-      this.localAddress = localAddress; this.localPort = localPort;
-      this._writer = writable.getWriter();
-      server.emit('connection', this);
-      this._pump(readable.getReader());
-    }, (e) => this._finish(e));
-  }
-  async _pump(reader) {
-    try {
-      for (;;) {
-        if (this._paused) await new Promise((r) => { this._wake = r; });
-        if (this._closed) return;
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (value && value.length) this.emit('data', Buffer.from(value.buffer, value.byteOffset, value.byteLength));
+  constructor(opts) {
+    super();
+    if (typeof opts === 'number') opts = { fd: opts };
+    opts = opts || {};
+    this._refuse(opts);
+    this._opts = opts;
+    this.allowHalfOpen = !!opts.allowHalfOpen;
+    const hwm = Number.isInteger(opts.highWaterMark) && opts.highWaterMark >= 0 ? opts.highWaterMark : SOCKET_HWM;
+    this._readableHwm = this._writableHwm = hwm;
+    this._server = null;
+    this._refed = true;
+    this.timeout = 0;
+    this._timer = null;
+    this._fresh();
+    const signal = opts.signal;
+    if (signal !== undefined && signal !== null) {
+      if (typeof signal !== 'object' || typeof signal.aborted !== 'boolean') {
+        throw coded(TypeError, 'The "options.signal" property must be an instance of AbortSignal', 'ERR_INVALID_ARG_TYPE');
       }
-      this.readable = false;
-      this.emit('end');
-      // allowHalfOpen false (node's default): the write side follows the read side
-      if (this._ended) this._writes.then(() => this._finish());
-      else if (!this._server._opts.allowHalfOpen) this.end();
-    } catch (e) { this._finish(e); }
+      const onAbort = () => {
+        const e = new Error('The operation was aborted', signal.reason !== undefined ? { cause: signal.reason } : undefined);
+        e.name = 'AbortError'; e.code = 'ABORT_ERR';
+        this.destroy(e);
+      };
+      if (signal.aborted) process.nextTick(onAbort);
+      else {
+        signal.addEventListener('abort', onAbort, { once: true });
+        this.once('close', () => signal.removeEventListener('abort', onAbort));
+      }
+    }
   }
-  write(data, enc, cb) {
-    if (!this._tcp) throw new Error('node-shim: net.Socket#write not implemented (fetch is the -p transport)');
-    if (typeof enc === 'function') { cb = enc; enc = undefined; }
-    const b = typeof data === 'string' ? Buffer.from(data, enc || 'utf8') : Buffer.from(data.buffer ? new Uint8Array(data.buffer, data.byteOffset, data.byteLength) : data);
-    this.bytesWritten += b.length;
-    this._writes = this._writes.then(() => (this._closed ? undefined : this._writer.write(new Uint8Array(b))))
-      .then(() => { if (cb) cb(); }, (e) => { if (cb) cb(e); this._finish(e); });
-    return true;
+  _refuse(opts) { refuseOptions('net.connect', opts); }
+  // The state of one connection: a socket destroyed and connected again starts over, as node's does.
+  _fresh() {
+    this.connecting = false;
+    this.destroyed = false;
+    this.readable = true;
+    this.writable = true;
+    this.bytesRead = 0;
+    this.bytesWritten = 0;
+    this._sock = null;      // the engine's socket, once connected
+    this._writer = null;
+    this._chunks = [];      // read, not yet handed to anyone
+    // node's readableFlowing: null (nobody asked yet), true, false (paused); listeners outlive a connection
+    this._flowing = this.listenerCount('data') > 0 ? true : null;
+    this._wantsReadable = this.listenerCount('readable') > 0;
+    this._flowQueued = false;
+    this._wake = null;      // the read loop's, while it waits for room or for resume()
+    this._eof = false;
+    this._jobs = [];        // writes not yet handed to the engine: { bytes, cb }
+    this._sending = false;
+    this._shutting = false;
+    this._endedByPeer = false;
+    this._endCbs = [];
+    // The two views npm ws reads (bufferedAmount, the bytes left when the socket closes, whether 'end' came).
+    this._readableState = { length: 0, ended: false, endEmitted: false, highWaterMark: this._readableHwm };
+    this._writableState = { length: 0, needDrain: false, ending: false, ended: false, finished: false, errorEmitted: false,
+      highWaterMark: this._writableHwm };
   }
-  end(data, enc, cb) {
-    if (!this._tcp) { this.destroyed = true; return this; }
-    if (typeof data === 'function') { cb = data; data = undefined; }
-    if (data !== undefined && data !== null) this.write(data, enc);
-    if (this._ended) return this;
-    this._ended = true; this.writable = false;
-    this._writes = this._writes.then(() => (this._closed ? undefined : this._writer.close())).catch(() => {})
-      .then(() => { if (cb) cb(); if (!this.readable) this._finish(); });
+
+  /* -- connecting -- */
+  connect(...args) {
+    const [opts, cb] = connectArgs(args);
+    return this._connectWith(opts, cb);
+  }
+  _connectWith(opts, cb, event = 'connect') {
+    this._refuse(opts);
+    if (opts.path !== undefined && opts.path !== null) throw optionError('net.connect', 'path', 'the engine dials TCP only (no unix-domain socket)');
+    if (opts.port === undefined) throw coded(TypeError, 'The "options" or "port" or "path" argument must be specified', 'ERR_MISSING_ARGS');
+    const port = typeof opts.port === 'string' && opts.port.trim() === '' ? NaN : typeof opts.port === 'number' || typeof opts.port === 'string' ? Number(opts.port) : NaN;
+    if (!(Number.isInteger(port) && port >= 0 && port < 65536)) {
+      throw coded(RangeError, `Port should be >= 0 and < 65536. Received ${typeof opts.port} (${String(opts.port)}).`, 'ERR_SOCKET_BAD_PORT');
+    }
+    if (opts.lookup !== undefined && opts.lookup !== null && typeof opts.lookup !== 'function') {
+      throw coded(TypeError, 'The "options.lookup" property must be of type function', 'ERR_INVALID_ARG_TYPE');
+    }
+    if (this.destroyed) this._fresh();
+    if (cb) this.once(event, cb);
+    this.connecting = true;
+    const host = opts.host || 'localhost';
+    const lookup = typeof opts.lookup === 'function' ? (h, o, done) => opts.lookup(h, o, (err, ...r) => {
+      done(err ? Object.assign(new Error('lookup failed'), { _shimLookup: err }) : null, ...r);
+    }) : undefined;
+    this._dial(host, port, { family: opts.family, autoSelectFamily: opts.autoSelectFamily,
+      autoSelectFamilyAttemptTimeout: opts.autoSelectFamilyAttemptTimeout, lookup }, opts);
     return this;
   }
-  destroy(err) {
-    if (!this._tcp) { this.destroyed = true; return this; }
-    this._finish(err);
+  _dial(host, port, policy) {
+    this._opening(this._open('tcp', host, port, { noDelay: true }, policy), (e) => connectError(e, host, port));
+  }
+  _opening(opening, shaped) {
+    const dial = this._dialled;
+    opening.catch((e) => { if (this._dialled === dial) this.destroy(shaped(e)); });
+  }
+  // Dials every address in node's order (internal/connect-multiple.cjs says why) and takes the connection; rejects with
+  // the connector's error. A socket destroyed meanwhile drops the connection instead.
+  async _open(transport, host, port, opts, policy) {
+    this.connecting = true;
+    const dial = this._dialled = {};   // a socket destroyed and connected again has another one
+    const sock = await connectHost(transport, host, port, opts, policy);
+    const info = await sock.opened;
+    if (this.destroyed || this._dialled !== dial) { try { sock.close(); } catch { /* already closed */ } return; }
+    this._cutTls = transport === 'tls' && globalThis.__tjs_tls_write_all !== true;
+    this._take(sock, info);
+    this._connected(info);
+    this._startReading(info.readable.getReader());
+    this._send();
+  }
+  _connected() { emitTo(this, 'connect'); emitTo(this, 'ready'); }
+  // An accepted connection.
+  _attach(tcp, server) {
+    this._server = server;
+    this.allowHalfOpen = !!server._opts.allowHalfOpen;
+    server._conns.add(this);
+    tcp.opened.then((info) => {
+      if (this.destroyed) { try { tcp.close(); } catch { /* already closed */ } return; }
+      this._take(tcp, info);
+      emitTo(server, 'connection', this);
+      this._startReading(info.readable.getReader());
+      this._send();
+    }, (e) => this.destroy(e));
+  }
+  _take(sock, info) {
+    this._sock = sock;
+    this._writer = info.writable.getWriter();
+    this.connecting = false;
+    this.remoteAddress = info.remoteAddress;
+    this.remotePort = info.remotePort;
+    this.remoteFamily = String(info.remoteAddress).includes(':') ? 'IPv6' : 'IPv4';
+    this.localAddress = info.localAddress;
+    this.localPort = info.localPort;
+    this.localFamily = String(info.localAddress).includes(':') ? 'IPv6' : 'IPv4';
+    if (!this._refed) sock.unref();
+    this._touch();
+  }
+
+  /* -- reading -- */
+  async _startReading(reader) {
+    const rs = this._readableState;
+    const sock = this._sock;
+    const over = () => this.destroyed || this._sock !== sock;   // closed, or closed and connected again since
+    for (;;) {
+      // nobody has room for more: stop reading, so the peer's writes wait too, as they do on node
+      while (!over() && ((this._flowing === false && !this._wantsReadable) || rs.length >= rs.highWaterMark)) {
+        await new Promise((r) => { this._wake = r; });
+      }
+      if (over()) return;
+      let r;
+      try { r = await reader.read(); } catch (e) {
+        if (!over()) this.destroy(systemError(e, 'read'));
+        return;
+      }
+      if (over()) return;
+      if (r.done) break;
+      if (!r.value || !r.value.length) continue;
+      this.bytesRead += r.value.length;
+      this._touch();
+      this._hold(Buffer.from(r.value.buffer, r.value.byteOffset, r.value.byteLength));
+    }
+    this._eof = true;
+    rs.ended = true;
+    if (this._decoder) { const rest = this._decoder.end(); if (rest) this._hold(rest, true); }
+    if (this._wantsReadable) this._queueFlow();
+    this._maybeEnd();
+  }
+  _hold(chunk, decoded) {
+    if (this._decoder && !decoded) { chunk = this._decoder.write(chunk); if (!chunk) return; }
+    this._chunks.push(chunk);
+    this._readableState.length += chunk.length;
+    if (this._flowing === true && !this._wantsReadable) this._flow();
+    else if (this._wantsReadable) this._queueFlow();
+  }
+  // Delivery that a listener's arrival or resume() starts waits a tick, as node's does: an owner taking over the socket
+  // attaches everything it listens for before a byte reaches it (ws emits 'open' before the first message this way).
+  _queueFlow() {
+    if (this._flowQueued) return;
+    this._flowQueued = true;
+    process.nextTick(() => { this._flowQueued = false; this._flow(); });
+  }
+  _flow() {
+    if (this._wantsReadable) {
+      if (!this.destroyed && !this._readableState.endEmitted && (this._chunks.length || this._eof)) emitTo(this, 'readable');
+      return;
+    }
+    while (this._flowing === true && !this.destroyed && this._chunks.length) {
+      const c = this._chunks.shift();
+      this._readableState.length -= c.length;
+      emitTo(this, 'data', c);
+    }
+    this._more();
+    this._maybeEnd();
+  }
+  _more() { if (this._wake) { const w = this._wake; this._wake = null; w(); } }
+  _maybeEnd() {
+    const rs = this._readableState;
+    if (!this._eof || rs.length || rs.endEmitted || this.destroyed) return;
+    rs.endEmitted = true;
+    this.readable = false;
+    emitTo(this, 'end');
+    if (this.destroyed) return;
+    if (this._writableState.finished) this.destroy();
+    else if (!this.allowHalfOpen) { this._endedByPeer = !this._writableState.ending; this.end(); }
+  }
+  _listening(name) {
+    if (name === 'data') {
+      if (this._flowing !== false) { this._flowing = true; this._queueFlow(); }
+    } else if (name === 'readable') {
+      this._wantsReadable = true;
+      this._more();
+      if (this._chunks.length || this._eof) this._queueFlow();
+    }
+  }
+  on(name, fn) { super.on(name, fn); this._listening(name); return this; }
+  once(name, fn) { super.once(name, fn); this._listening(name); return this; }
+  addListener(name, fn) { return this.on(name, fn); }
+  removeListener(name, fn) {
+    super.removeListener(name, fn);
+    if (name === 'readable' && this.listenerCount('readable') === 0) this._wantsReadable = false;
     return this;
   }
-  _finish(err) {
-    if (this._closed) return;
-    this._closed = true; this.destroyed = true; this.readable = false; this.writable = false;
-    try { this._tcp.close(); } catch { /* already closed */ }
-    if (this._wake) { const w = this._wake; this._wake = null; w(); }
-    this._server._conns.delete(this);
-    process.nextTick(() => {
-      if (err) this.emit('error', err);
-      this.emit('close', !!err);
-      if (this._server._closeWhenIdle) this._server._closeWhenIdle();
+  off(name, fn) { return this.removeListener(name, fn); }
+  pause() { this._flowing = false; return this; }
+  resume() { this._flowing = true; this._more(); this._queueFlow(); return this; }
+  isPaused() { return this._flowing === false; }
+  read(n) {
+    const rs = this._readableState;
+    if (n === 0 || !this._chunks.length) return null;
+    if (n === undefined || n >= rs.length) {
+      if (n > rs.length && !this._eof) return null;
+      n = rs.length;
+    }
+    let all = this._chunks.length === 1 ? this._chunks[0]
+      : typeof this._chunks[0] === 'string' ? this._chunks.join('') : Buffer.concat(this._chunks);
+    const rest = all.slice(n);
+    all = all.slice(0, n);
+    this._chunks = rest.length ? [rest] : [];
+    rs.length = rest.length;
+    this._more();
+    if (this._eof && !rest.length) process.nextTick(() => this._maybeEnd());
+    return all;
+  }
+  unshift(chunk, enc) {
+    if (chunk === null || chunk === undefined || !chunk.length) return;
+    const c = this._decoder ? (typeof chunk === 'string' ? chunk : this._decoder.write(Buffer.from(chunk))) : Buffer.from(chunk, enc);
+    this._chunks.unshift(c);
+    this._readableState.length += c.length;
+    if (this._flowing === true || this._wantsReadable) this._queueFlow();
+  }
+  setEncoding(enc) {
+    const { StringDecoder } = require('string_decoder');
+    this._decoder = new StringDecoder(enc);
+    this.readableEncoding = enc;
+    const held = this._chunks;
+    this._chunks = []; this._readableState.length = 0;
+    for (const c of held) this._hold(c);
+    return this;
+  }
+  pipe(dest, opts) {
+    this.on('data', (d) => {
+      if (dest.write(d) === false) { this.pause(); dest.once('drain', () => this.resume()); }
     });
+    if (!opts || opts.end !== false) this.on('end', () => dest.end());
+    return dest;
   }
-  pause() { if (this._tcp) this._paused = true; return this; }
-  resume() { if (this._tcp) { this._paused = false; if (this._wake) { const w = this._wake; this._wake = null; w(); } } return this; }
-  setTimeout() { return this; }
+  [Symbol.asyncIterator]() { return require('node:stream').Readable.prototype[Symbol.asyncIterator].call(this); }
+
+  /* -- writing -- */
+  write(chunk, enc, cb) {
+    if (typeof enc === 'function') { cb = enc; enc = undefined; }
+    const ws = this._writableState;
+    const bytes = bytesOf(chunk, enc);
+    let err = null;
+    if (ws.ending) {
+      err = this._endedByPeer ? coded(Error, 'This socket has been ended by the other party', 'EPIPE')
+        : coded(Error, 'write after end', 'ERR_STREAM_WRITE_AFTER_END');
+    } else if (this.destroyed) {
+      // node: only the write's own callback hears of a write to a destroyed socket
+      if (cb) process.nextTick(cb, coded(Error, 'Cannot call write after a stream was destroyed', 'ERR_STREAM_DESTROYED'));
+      return false;
+    } else if (!this._sock && !this.connecting && !this._server) err = coded(Error, 'Socket is closed', 'ERR_SOCKET_CLOSED');
+    if (err) {
+      if (cb) process.nextTick(cb, err);
+      this.destroy(err);
+      return false;
+    }
+    ws.length += bytes.length;
+    this.bytesWritten += bytes.length;
+    this._touch();
+    this._jobs.push({ bytes, cb });
+    const room = ws.length < ws.highWaterMark;
+    if (!room) ws.needDrain = true;
+    this._send();
+    return room;
+  }
+  async _send() {
+    if (this._sending || !this._writer || this.destroyed) return;
+    this._sending = true;
+    const ws = this._writableState;
+    const sock = this._sock;
+    const over = () => this.destroyed || this._sock !== sock;
+    while (!over() && this._jobs.length) {
+      const job = this._jobs[0];
+      try { await this._sendBytes(job.bytes); } catch (e) {
+        if (over()) return;
+        this._sending = false;
+        this.destroy(systemError(e, 'write'));
+        return;
+      }
+      if (over()) return;
+      this._jobs.shift();
+      ws.length -= job.bytes.length;
+      this._touch();
+      if (job.cb) { try { job.cb(); } catch (e) { process.nextTick(() => { throw e; }); } }
+      if (!ws.length && ws.needDrain && !ws.ending) { ws.needDrain = false; emitTo(this, 'drain'); }
+    }
+    if (over()) return;
+    this._sending = false;
+    if (!ws.ending || ws.finished || this._shutting) return;
+    // both sides are told: end() closes the write side alone (the engine's writer close is a shutdown), so what the
+    // peer sends after it is still read
+    this._shutting = true;
+    try { await this._writer.close(); } catch { /* the peer closed first */ }
+    if (over()) return;
+    ws.finished = true;
+    emitTo(this, 'finish');
+    for (const f of this._endCbs.splice(0)) f();
+    if (this._readableState.endEmitted) this.destroy();
+  }
+  async _sendBytes(bytes) {
+    // An engine without txiki-tls-write-all.patch takes ONE TLS record per write and drops the rest in silence
+    // (an https POST of 16 KiB or more never finished: 2.1.330's Datadog flush timed out). On such an engine, cut
+    // the write into pieces every record holds, and say so in CLODE_ENGINE_FLOOR_LOG (scripts/engine-api-floor.cjs).
+    if (this._cutTls && bytes.length > TLS_SAFE_WRITE) {
+      require('../internal/engine-floor-log.cjs').engineFloorLog(
+        `node-shim: this engine has no __tjs_tls_write_all (txiki-tls-write-all.patch); a ${bytes.length}-byte TLS write is cut into ${TLS_SAFE_WRITE}-byte pieces`);
+      for (let o = 0; o < bytes.length; o += TLS_SAFE_WRITE) await this._writer.write(bytes.subarray(o, o + TLS_SAFE_WRITE));
+      return;
+    }
+    if (bytes.length) await this._writer.write(bytes);
+  }
+  end(chunk, enc, cb) {
+    if (typeof chunk === 'function') { cb = chunk; chunk = undefined; } else if (typeof enc === 'function') { cb = enc; enc = undefined; }
+    const ws = this._writableState;
+    if (chunk !== undefined && chunk !== null) this.write(chunk, enc);
+    if (cb) {
+      if (ws.finished) process.nextTick(cb, coded(Error, 'Cannot call end after a stream was finished', 'ERR_STREAM_ALREADY_FINISHED'));
+      else if (this.destroyed) process.nextTick(cb, coded(Error, 'Cannot call end after a stream was destroyed', 'ERR_STREAM_DESTROYED'));
+      else this._endCbs.push(cb);
+    }
+    if (ws.ending || this.destroyed) return this;
+    ws.ending = ws.ended = true;
+    this.writable = false;
+    if (!this._sock && !this.connecting && !this._server) this.destroyed = true;   // never connected: nothing to close
+    else this._send();
+    return this;
+  }
+  destroySoon() {
+    if (!this._writableState.ending) this.end();
+    if (this._writableState.finished) this.destroy(); else this.once('finish', () => this.destroy());
+  }
+  cork() { return undefined; }
+  uncork() { return undefined; }
+
+  /* -- closing -- */
+  destroy(err) {
+    if (this.destroyed) return this;
+    this.destroyed = true;
+    this.connecting = false;
+    this.readable = this.writable = false;
+    this._clearTimer();
+    if (this._sock) { try { this._sock.close(); } catch { /* already closed */ } }
+    this._more();
+    const lost = this._jobs.splice(0).map((j) => j.cb).filter(Boolean).concat(this._endCbs.splice(0));
+    const server = this._server;
+    if (server) server._conns.delete(this);
+    process.nextTick(() => {
+      const why = err || coded(Error, 'Cannot call write after a stream was destroyed', 'ERR_STREAM_DESTROYED');
+      for (const cb of lost) { try { cb(why); } catch (e) { process.nextTick(() => { throw e; }); } }
+      if (err) { this._writableState.errorEmitted = true; emitTo(this, 'error', err); }
+      emitTo(this, 'close', !!err);
+      if (server && server._closeWhenIdle) server._closeWhenIdle();
+    });
+    return this;
+  }
+
+  // The inactivity timer: 'timeout' is emitted and the socket is NOT destroyed, as on node. Unref'd, as node's.
+  setTimeout(ms, cb) {
+    this.timeout = ms || 0;
+    this._clearTimer();
+    if (this.timeout > 0) { if (cb) this.once('timeout', cb); this._arm(); } else if (cb) this.removeListener('timeout', cb);
+    return this;
+  }
+  _arm() {
+    this._timer = setTimeout(() => { this._timer = null; emitTo(this, 'timeout'); }, this.timeout);
+    if (this._timer && typeof this._timer.unref === 'function') this._timer.unref();
+  }
+  _touch() { if (this.timeout > 0) { this._clearTimer(); this._arm(); } }
+  _clearTimer() { if (this._timer) { clearTimeout(this._timer); this._timer = null; } }
+
   setNoDelay() { return this; }
   setKeepAlive() { return this; }
-  ref() { if (this._tcp) this._tcp.ref(); return this; }
-  unref() { if (this._tcp) this._tcp.unref(); return this; }
+  ref() { this._refed = true; if (this._sock) this._sock.ref(); return this; }
+  unref() { this._refed = false; if (this._sock) this._sock.unref(); return this; }
+  address() { return this._sock ? { address: this.localAddress, family: this.localFamily, port: this.localPort } : {}; }
+  get pending() { return !this._sock || this.connecting; }
+  get readyState() {
+    if (this.connecting) return 'opening';
+    if (this.readable && this.writable) return 'open';
+    return this.readable ? 'readOnly' : this.writable ? 'writeOnly' : 'closed';
+  }
+  get readableFlowing() { return this._flowing; }
+  get readableLength() { return this._readableState.length; }
+  get readableEnded() { return this._readableState.endEmitted; }
+  get readableHighWaterMark() { return this._readableState.highWaterMark; }
+  get writableLength() { return this._writableState.length; }
+  get writableEnded() { return this._writableState.ending; }
+  get writableFinished() { return this._writableState.finished; }
+  get writableNeedDrain() { return this._writableState.needDrain; }
+  get writableHighWaterMark() { return this._writableState.highWaterMark; }
 }
 // ---- net.Server over TCP (the engine's TCPServerSocket) ----
 // REAL for TCP on an IP literal, so Bun.listen (bun-shim, which builds on `new net.Server`) answers its port at once,
@@ -176,8 +599,7 @@ class Socket extends EventEmitter {
 // bound, or an 'error' event queued for the next tick, exactly node's shape. A unix-socket path and a host name are
 // refused by name. net.createServer keeps the sandbox's refusal below: the sandbox is the caller that reaches it, and
 // it is not supported yet (test/node-shim-net.test.cjs).
-// Accepted connections are net.Socket instances: 'data' Buffers (pause/resume stop and restart the reads), 'end',
-// 'close', 'error', 'drain'; write() queues in order and answers true; end() closes the write side; destroy() closes.
+// Accepted connections are the net.Socket above.
 function engineServerFloor() {
   if (typeof TCPServerSocket === 'function' && Object.getOwnPropertyDescriptor(TCPServerSocket.prototype, 'boundAddress')
     && typeof TCPServerSocket.prototype.unref === 'function') return;
@@ -265,7 +687,12 @@ class Server extends EventEmitter {
   ref() { this._refed = true; if (this._tcp) this._tcp.ref(); return this; }
   unref() { this._refed = false; if (this._tcp) this._tcp.unref(); return this; }
 }
-function connectUnimpl() { throw new Error('node-shim: net.connect/createConnection not implemented (fetch is the -p transport)'); }
+function connect(...args) {
+  const [opts, cb] = connectArgs(args);
+  const socket = new Socket(opts);
+  if (opts.timeout) socket.setTimeout(opts.timeout);
+  return socket.connect(opts, cb);
+}
 // An honest THROWING stub (grep-native sandbox round 3, USER ruling M1: name the gap), never a fake server. Claude
 // Code's sandbox initialization calls this for its proxies; absent, the bundle's refusal read "...failed to
 // initialize: not a function". Now it names what is missing: "Sandbox is required but failed to initialize: quaude
@@ -285,8 +712,10 @@ module.exports = {
   isIP, isIPv4, isIPv6, BlockList, Socket, Server, Stream: Socket,
   setDefaultAutoSelectFamily, getDefaultAutoSelectFamily,
   setDefaultAutoSelectFamilyAttemptTimeout, getDefaultAutoSelectFamilyAttemptTimeout,
-  connect: connectUnimpl, createConnection: connectUnimpl, createServer: createServerUnsupported,
+  connect, createConnection: connect, createServer: createServerUnsupported,
 };
+// tls.connect reads its arguments and shapes its errors as net.connect does (modules/tls.cjs).
+Object.defineProperty(module.exports, '_internals', { value: { connectError, connectArgs }, enumerable: false });
 // http.Server's _listen2 shares the floor check (not a node export: underscore, non-enumerable).
 Object.defineProperty(module.exports, '_engineServerFloor', { value: engineServerFloor, enumerable: false });
 module.exports.default = module.exports;

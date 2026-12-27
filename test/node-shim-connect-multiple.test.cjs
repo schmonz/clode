@@ -163,10 +163,14 @@ function scanDirectDials(files) {
   for (const { rel, src } of files) {
     examined++;
     if (rel === OWNER) continue;
+    // node:tls has a TLSSocket class of its own (modules/tls.cjs), which dials through connectHost: there the name is
+    // that class, not the engine's global
+    const engine = /^class TLSSocket /m.test(src) ? 'TCPSocket' : 'TCPSocket|TLSSocket';
+    const dials = new RegExp(`\\btjs\\.connect\\s*\\(|\\btjs\\.lookup\\s*\\(|\\bnew\\s+(${engine})\\b`);
     src.split('\n').forEach((line, i) => {
       const code = codeOnly(line);
       if (/^\s*\*/.test(code)) return;
-      if (/\btjs\.connect\s*\(|\btjs\.lookup\s*\(|\bnew\s+(TCPSocket|TLSSocket)\b/.test(code)) {
+      if (dials.test(code)) {
         findings.push(`libexec/node-shim/${rel}:${i + 1} dials the engine directly (${code.trim()}) — go through internal/connect-multiple.cjs's connectHost`);
       }
     });

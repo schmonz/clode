@@ -90,3 +90,45 @@ test('Writable: _final before finish, options.final, a failing _final, _destroy,
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), want);
 });
+
+// A _write that answers later: one chunk at a time, in order; write() answers false past the high-water mark and 'drain'
+// follows; end() waits for every chunk before _final; and a chunk that fails takes the ones behind it with it. npm ws's
+// Receiver is such a Writable (test/node-shim-ws-client.test.cjs), and this shim called _write at once for every chunk.
+const ASYNC = `
+const { Writable } = require('stream');
+const log = [];
+const view = (s) => [s.writableLength, s.writableNeedDrain, s._writableState.finished, s._writableState.errorEmitted];
+const w = new Writable({ highWaterMark: 4, write(c, e, cb) { log.push('write:' + c); setTimeout(() => { log.push('done:' + c); cb(); }, 5); },
+  final(cb) { log.push('final'); cb(); } });
+log.push([w.write('ab'), w.write('cdef', () => log.push('cb:cdef')), view(w)]);
+w.once('drain', () => {
+  log.push(['drain', view(w)]);
+  w.write('x');
+  w.end('y', () => log.push('endcb'));
+  log.push('ended');
+});
+w.on('finish', () => {
+  log.push(['finish', view(w)]);
+  const bad = new Writable({ write(c, e, cb) { log.push('try:' + c); setTimeout(() => cb(new Error('no ' + c)), 5); } });
+  bad.on('error', (e) => log.push('error:' + e.message));
+  bad.on('finish', () => log.push('finish of a failed stream'));
+  bad.write('1', (e) => log.push('cb1:' + !!e));
+  bad.write('2', (e) => log.push('cb2:' + !!e));
+  bad.end();
+  setTimeout(() => { log.push(view(bad)[3]); console.log(JSON.stringify(log)); }, 60);
+});
+`;
+test('Writable: an asynchronous _write gets one chunk at a time, and end() waits for them (vs host node)', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const f = path.join(path.dirname(script()), 'async.cjs');
+  fs.writeFileSync(f, ASYNC);
+  const n = spawnSync(process.execPath, [f], { encoding: 'utf8', timeout: 30000 });
+  assert.strictEqual(n.status, 0, n.stderr);
+  const want = JSON.parse(n.stdout.trim());
+  assert.ok(want.includes('try:1') && !want.includes('try:2') && want.includes('endcb'), n.stdout);
+  const r = runLoader(f);
+  assert.strictEqual(r.status, 0, r.stderr);
+  // which of a failed chunk's callback and the 'error' event comes first is not compared: this shim emits the event first
+  const order = (l) => l.filter((x) => !/^(error:|cb\d:)/.test(x)).concat(l.filter((x) => /^(error:|cb\d:)/.test(x)).sort());
+  assert.deepStrictEqual(order(JSON.parse(r.stdout.trim())), order(want));
+});

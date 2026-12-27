@@ -10,8 +10,9 @@ const { callable } = require('../internal/callable.cjs');
 // their create* forms), over the engine's own inflate; see "DECOMPRESSION STREAMS" below. And
 // the one-shot helpers, sync and callback (gzipSync/deflateSync/deflateRawSync, their inflating
 // siblings, unzipSync, crc32), over the engine's miniz through __tjs_zlib_sync; see "ONE-SHOT".
-// WHAT IS A WALL (loud, deferred): the compressing streams (createGzip/createDeflate/
-// createDeflateRaw and their classes). They are present so feature-detection matches host node,
+// And DeflateRaw, the one compressing stream anything here needs (npm ws's permessage-deflate); see "DEFLATERAW".
+// WHAT IS A WALL (loud, deferred): the other compressing streams (createGzip/createDeflate
+// and their classes). They are present so feature-detection matches host node,
 // but INVOKING one throws a branded error rather than silently mis-behaving.
 // WHAT IS ABSENT: brotli, on purpose (see "NO BROTLI" below), and zstd.
 const constants = {"BROTLI_DECODE":8,"BROTLI_DECODER_ERROR_ALLOC_BLOCK_TYPE_TREES":-30,"BROTLI_DECODER_ERROR_ALLOC_CONTEXT_MAP":-25,"BROTLI_DECODER_ERROR_ALLOC_CONTEXT_MODES":-21,"BROTLI_DECODER_ERROR_ALLOC_RING_BUFFER_1":-26,"BROTLI_DECODER_ERROR_ALLOC_RING_BUFFER_2":-27,"BROTLI_DECODER_ERROR_ALLOC_TREE_GROUPS":-22,"BROTLI_DECODER_ERROR_COMPOUND_DICTIONARY":-18,"BROTLI_DECODER_ERROR_DICTIONARY_NOT_SET":-19,"BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_1":-9,"BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_2":-10,"BROTLI_DECODER_ERROR_FORMAT_BLOCK_SWITCH":-17,"BROTLI_DECODER_ERROR_FORMAT_CL_SPACE":-6,"BROTLI_DECODER_ERROR_FORMAT_CONTEXT_MAP_REPEAT":-8,"BROTLI_DECODER_ERROR_FORMAT_DICTIONARY":-12,"BROTLI_DECODER_ERROR_FORMAT_DISTANCE":-16,"BROTLI_DECODER_ERROR_FORMAT_EXUBERANT_META_NIBBLE":-3,"BROTLI_DECODER_ERROR_FORMAT_EXUBERANT_NIBBLE":-1,"BROTLI_DECODER_ERROR_FORMAT_HUFFMAN_SPACE":-7,"BROTLI_DECODER_ERROR_FORMAT_PADDING_1":-14,"BROTLI_DECODER_ERROR_FORMAT_PADDING_2":-15,"BROTLI_DECODER_ERROR_FORMAT_RESERVED":-2,"BROTLI_DECODER_ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET":-4,"BROTLI_DECODER_ERROR_FORMAT_SIMPLE_HUFFMAN_SAME":-5,"BROTLI_DECODER_ERROR_FORMAT_TRANSFORM":-11,"BROTLI_DECODER_ERROR_FORMAT_WINDOW_BITS":-13,"BROTLI_DECODER_ERROR_INVALID_ARGUMENTS":-20,"BROTLI_DECODER_ERROR_UNREACHABLE":-31,"BROTLI_DECODER_NEEDS_MORE_INPUT":2,"BROTLI_DECODER_NEEDS_MORE_OUTPUT":3,"BROTLI_DECODER_NO_ERROR":0,"BROTLI_DECODER_PARAM_DISABLE_RING_BUFFER_REALLOCATION":0,"BROTLI_DECODER_PARAM_LARGE_WINDOW":1,"BROTLI_DECODER_RESULT_ERROR":0,"BROTLI_DECODER_RESULT_NEEDS_MORE_INPUT":2,"BROTLI_DECODER_RESULT_NEEDS_MORE_OUTPUT":3,"BROTLI_DECODER_RESULT_SUCCESS":1,"BROTLI_DECODER_SUCCESS":1,"BROTLI_DEFAULT_MODE":0,"BROTLI_DEFAULT_QUALITY":11,"BROTLI_DEFAULT_WINDOW":22,"BROTLI_ENCODE":9,"BROTLI_LARGE_MAX_WINDOW_BITS":30,"BROTLI_MAX_INPUT_BLOCK_BITS":24,"BROTLI_MAX_QUALITY":11,"BROTLI_MAX_WINDOW_BITS":24,"BROTLI_MIN_INPUT_BLOCK_BITS":16,"BROTLI_MIN_QUALITY":0,"BROTLI_MIN_WINDOW_BITS":10,"BROTLI_MODE_FONT":2,"BROTLI_MODE_GENERIC":0,"BROTLI_MODE_TEXT":1,"BROTLI_OPERATION_EMIT_METADATA":3,"BROTLI_OPERATION_FINISH":2,"BROTLI_OPERATION_FLUSH":1,"BROTLI_OPERATION_PROCESS":0,"BROTLI_PARAM_DISABLE_LITERAL_CONTEXT_MODELING":4,"BROTLI_PARAM_LARGE_WINDOW":6,"BROTLI_PARAM_LGBLOCK":3,"BROTLI_PARAM_LGWIN":2,"BROTLI_PARAM_MODE":0,"BROTLI_PARAM_NDIRECT":8,"BROTLI_PARAM_NPOSTFIX":7,"BROTLI_PARAM_QUALITY":1,"BROTLI_PARAM_SIZE_HINT":5,"DEFLATE":1,"DEFLATERAW":5,"GUNZIP":4,"GZIP":3,"INFLATE":2,"INFLATERAW":6,"UNZIP":7,"ZLIB_VERNUM":4880,"ZSTD_CLEVEL_DEFAULT":3,"ZSTD_COMPRESS":10,"ZSTD_DECOMPRESS":11,"ZSTD_btlazy2":6,"ZSTD_btopt":7,"ZSTD_btultra":8,"ZSTD_btultra2":9,"ZSTD_c_chainLog":103,"ZSTD_c_checksumFlag":201,"ZSTD_c_compressionLevel":100,"ZSTD_c_contentSizeFlag":200,"ZSTD_c_dictIDFlag":202,"ZSTD_c_enableLongDistanceMatching":160,"ZSTD_c_hashLog":102,"ZSTD_c_jobSize":401,"ZSTD_c_ldmBucketSizeLog":163,"ZSTD_c_ldmHashLog":161,"ZSTD_c_ldmHashRateLog":164,"ZSTD_c_ldmMinMatch":162,"ZSTD_c_minMatch":105,"ZSTD_c_nbWorkers":400,"ZSTD_c_overlapLog":402,"ZSTD_c_searchLog":104,"ZSTD_c_strategy":107,"ZSTD_c_targetLength":106,"ZSTD_c_windowLog":101,"ZSTD_d_windowLogMax":100,"ZSTD_dfast":2,"ZSTD_e_continue":0,"ZSTD_e_end":2,"ZSTD_e_flush":1,"ZSTD_error_GENERIC":1,"ZSTD_error_checksum_wrong":22,"ZSTD_error_corruption_detected":20,"ZSTD_error_dictionaryCreation_failed":34,"ZSTD_error_dictionary_corrupted":30,"ZSTD_error_dictionary_wrong":32,"ZSTD_error_dstBuffer_null":74,"ZSTD_error_dstSize_tooSmall":70,"ZSTD_error_frameParameter_unsupported":14,"ZSTD_error_frameParameter_windowTooLarge":16,"ZSTD_error_init_missing":62,"ZSTD_error_literals_headerWrong":24,"ZSTD_error_maxSymbolValue_tooLarge":46,"ZSTD_error_maxSymbolValue_tooSmall":48,"ZSTD_error_memory_allocation":64,"ZSTD_error_noForwardProgress_destFull":80,"ZSTD_error_noForwardProgress_inputEmpty":82,"ZSTD_error_no_error":0,"ZSTD_error_parameter_combination_unsupported":41,"ZSTD_error_parameter_outOfBound":42,"ZSTD_error_parameter_unsupported":40,"ZSTD_error_prefix_unknown":10,"ZSTD_error_srcSize_wrong":72,"ZSTD_error_stabilityCondition_notRespected":50,"ZSTD_error_stage_wrong":60,"ZSTD_error_tableLog_tooLarge":44,"ZSTD_error_version_unsupported":12,"ZSTD_error_workSpace_tooSmall":66,"ZSTD_fast":1,"ZSTD_greedy":3,"ZSTD_lazy":4,"ZSTD_lazy2":5,"Z_BEST_COMPRESSION":9,"Z_BEST_SPEED":1,"Z_BLOCK":5,"Z_BUF_ERROR":-5,"Z_DATA_ERROR":-3,"Z_DEFAULT_CHUNK":16384,"Z_DEFAULT_COMPRESSION":-1,"Z_DEFAULT_LEVEL":-1,"Z_DEFAULT_MEMLEVEL":8,"Z_DEFAULT_STRATEGY":0,"Z_DEFAULT_WINDOWBITS":15,"Z_ERRNO":-1,"Z_FILTERED":1,"Z_FINISH":4,"Z_FIXED":4,"Z_FULL_FLUSH":3,"Z_HUFFMAN_ONLY":2,"Z_MAX_CHUNK":null,"Z_MAX_LEVEL":9,"Z_MAX_MEMLEVEL":9,"Z_MAX_WINDOWBITS":15,"Z_MEM_ERROR":-4,"Z_MIN_CHUNK":64,"Z_MIN_LEVEL":-1,"Z_MIN_MEMLEVEL":1,"Z_MIN_WINDOWBITS":8,"Z_NEED_DICT":2,"Z_NO_COMPRESSION":0,"Z_NO_FLUSH":0,"Z_OK":0,"Z_PARTIAL_FLUSH":1,"Z_RLE":3,"Z_STREAM_END":1,"Z_STREAM_ERROR":-2,"Z_SYNC_FLUSH":2,"Z_VERSION_ERROR":-6};
@@ -43,10 +44,17 @@ constants.Z_MAX_CHUNK = Infinity;
 //     axios passes it) it is not an error, as in node. The engine's inflater does not report a truncation, so
 //     under Z_FINISH the stream keeps its compressed input and, at the end, reads it once through the one-shot
 //     inflater (which does): a second pass, which the Z_SYNC_FLUSH path the bundle takes never pays.
-//   - flush: output is delivered as each write decodes it, which is what every flush mode gives an inflater.
+//   - flush: output is delivered as each write decodes it, which is what every flush mode gives an inflater; flush()
+//     calls back once everything written so far has been. A stream that is flushed lives on (npm ws keeps one per
+//     connection, a message at a time), so from then on it stops keeping its input, and a truncation at its end is
+//     no longer an error.
+//   - the raw streams (InflateRaw, DeflateRaw) take windowBits 8 to 15, which is how npm ws passes on a server's
+//     max_window_bits. An inflater here always has the whole 32 KB window, so a stream that reaches further back than
+//     the size agreed is decoded where zlib calls it corrupt. Every other format refuses windowBits as before.
 // The options node reads here are honoured or refused by name (internal/options.cjs, 'zlib.zlib').
 const { Transform } = require('stream');
 const { refuseOptions } = require('../internal/options.cjs');
+const { invalidArgType } = require('../internal/node-errors.cjs');
 
 // node's chunkSize: a number of at least Z_MIN_CHUNK (64); the size no 'data' chunk of a stream exceeds
 function chunkSizeOpt(opts) {
@@ -84,6 +92,19 @@ function flushOpt(opts, key, dflt) {
   return v;
 }
 
+// A raw stream's windowBits: node's check. Answers the size and the options without it (the table refuses it elsewhere).
+function rawWindow(opts) {
+  if (!opts || opts.windowBits === undefined || opts.windowBits === null) return { bits: 15, opts };
+  const v = opts.windowBits;
+  if (typeof v !== 'number' || Number.isNaN(v)) throw invalidArgType('The "options.windowBits" property must be of type number', v);
+  if (!Number.isInteger(v) || v < constants.Z_MIN_WINDOWBITS || v > constants.Z_MAX_WINDOWBITS) {
+    throw Object.assign(new RangeError(`The value of "options.windowBits" is out of range. It must be >= ${constants.Z_MIN_WINDOWBITS} and <= ${constants.Z_MAX_WINDOWBITS}. Received ${v}`),
+      { code: 'ERR_OUT_OF_RANGE' });
+  }
+  const { windowBits, ...rest } = opts;
+  return { bits: v, opts: rest };
+}
+
 function zlibError(e) {
   if (e && typeof e.code === 'string' && e.code.startsWith('Z_')) return e;
   const err = new Error(e && e.message ? e.message : String(e));
@@ -96,6 +117,7 @@ function zlibError(e) {
 // as node's Unzip decides it: gzip magic 1f 8b, else zlib).
 class Decompressor extends Transform {
   constructor(format, opts) {
+    if (format === 'deflate-raw') opts = rawWindow(opts).opts;
     refuseOptions('zlib.zlib', opts);
     const flush = flushOpt(opts, 'flush', constants.Z_NO_FLUSH);
     const finishFlush = flushOpt(opts, 'finishFlush', constants.Z_FINISH);
@@ -112,6 +134,8 @@ class Decompressor extends Transform {
     // Z_FINISH: truncated input is an error, so keep the compressed input for the end-of-stream check
     this._kept = finishFlush === constants.Z_FINISH ? [] : null;
     this._format = format;
+    // raw only: the input since the last flush, and the output a match can still reach back to (_finishedAtFlush)
+    this._raw = format === 'deflate-raw' ? { input: [], base: Buffer.alloc(0), window: Buffer.alloc(0) } : null;
     this._head = null;     // unzip only: bytes held until the header can be read
     this._writer = null;
     this._drained = null;  // resolves when the engine stream's readable side has ended
@@ -121,16 +145,17 @@ class Decompressor extends Transform {
   }
   _open(format) {
     const ds = new DecompressionStream(format);
-    this._writer = ds.writable.getWriter();
+    const writer = this._writer = ds.writable.getWriter();
     const reader = ds.readable.getReader();
     this._drained = (async () => {
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) return;
+        if (done || this._writer !== writer) return;   // ended, or reset() since: this output is the old stream's
         // no chunk larger than chunkSize, as node's; nothing is held back waiting to fill one (a stream's reader
         // must see each piece as it is decoded)
         if (value && value.byteLength) {
           const b = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
+          if (this._raw) this._raw.window = Buffer.concat([this._raw.window, b]).subarray(-32768);
           for (let i = 0; i < b.length; i += this._chunkSize) this.push(b.subarray(i, Math.min(b.length, i + this._chunkSize)));
         }
       }
@@ -162,6 +187,7 @@ class Decompressor extends Transform {
   _transform(chunk, enc, cb) {
     this.bytesWritten += chunk.length;
     if (this._kept) this._kept.push(Buffer.from(chunk));
+    if (this._raw) this._raw.input.push(Buffer.from(chunk));
     this._step(() => this._feed(chunk), cb);
   }
   _flush(cb) {
@@ -174,6 +200,39 @@ class Decompressor extends Transform {
       if (this._kept) this._checkComplete(Buffer.concat(this._kept));
     }, cb);
   }
+  // node's flush([kind, ]cb): cb runs once the output of every write before it has been delivered. The engine's stream
+  // hands output over on promises, all settled by the next turn of the loop.
+  flush(kind, cb) {
+    if (typeof kind === 'function') cb = kind;
+    this._kept = null;
+    this._step(async () => {
+      await new Promise((r) => { setImmediate(r); });
+      if (this._raw && this._finishedAtFlush()) { this.push(null); await new Promise((r) => { setImmediate(r); }); }
+    }, () => { if (cb) cb(); });
+  }
+  // node's reset(): the next write starts a new stream.
+  reset() {
+    const old = this._writer;
+    this._writer = this._head = this._failed = null;
+    if (this._kept) this._kept = [];
+    if (this._raw) this._raw = { input: [], base: Buffer.alloc(0), window: Buffer.alloc(0) };
+    if (old) Promise.resolve().then(() => old.abort()).catch(() => {});
+  }
+  // Whether what came since the last flush finished the raw stream (its final block was in it). A peer may make every
+  // message a finished stream (RFC 7692, 7.2.3.4), and npm ws starts a new inflater when it learns that one has ended;
+  // the engine's stream does not say, and takes what follows for nothing: the next message would read as empty. So
+  // the input since the flush is decoded once more, alone, behind a stored block of what it can refer back to.
+  _finishedAtFlush() {
+    const { input, base, window } = this._raw;
+    this._raw.input = [];
+    this._raw.base = window;
+    if (!input.length || this._ended || typeof globalThis.__tjs_zlib_sync !== 'function') return false;
+    const head = base.length ? [storedBlock(base)] : [];
+    const all = Buffer.concat([...head, ...input]);
+    try { return !!globalThis.__tjs_zlib_sync('inflate', new Uint8Array(all.buffer, all.byteOffset, all.length), -15).ended; } catch (_) { return false; }
+  }
+  // npm ws asks whether the stream it flushed has ended
+  get _readableState() { return { endEmitted: this._endEmitted, ended: this._ended, length: 0 }; }
   // Under Z_FINISH, the one-shot inflater reads the whole input once more: a truncation it reports is node's
   // "unexpected end of file". (No input at all is node's truncation too.)
   _checkComplete(input) {
@@ -188,6 +247,12 @@ class Decompressor extends Transform {
     try { fn(u8); } catch (e) { if (e && e.code === 'Z_BUF_ERROR') throw e; }
   }
   close(cb) { if (cb) queueMicrotask(cb); this.destroy(); }
+}
+
+// At most 65535 bytes as one uncompressed deflate block, not the final one.
+function storedBlock(b) {
+  const n = b.length;
+  return Buffer.concat([Buffer.from([0x00, n & 255, n >> 8, ~n & 255, (~n >> 8) & 255]), b]);
 }
 
 const DECOMPRESSORS = { Gunzip: 'gzip', Inflate: 'deflate', InflateRaw: 'deflate-raw', Unzip: 'unzip' };
@@ -224,7 +289,6 @@ function engineZlib(caller) {
   return globalThis.__tjs_zlib_sync;
 }
 
-const { invalidArgType } = require('../internal/node-errors.cjs');
 const asBuffer = (u8) => Buffer.from(u8.buffer, u8.byteOffset, u8.byteLength);
 
 // node's zlibBufferSync input check: a string (utf8), or Buffer/TypedArray/DataView/ArrayBuffer bytes.
@@ -353,6 +417,71 @@ function runOneShot(fn, buffer, opts) {
   return out;
 }
 
+// ---- DEFLATERAW: a compressing stream made of one-shot pieces ----------------------------------------------------
+// npm ws offers permessage-deflate on every connection, and a server that takes it (Python's websockets does by
+// default) then expects messages compressed as raw deflate, each cut off at a sync flush. The engine compresses one
+// buffer at a time, so each piece of input is compressed alone and made part of a stream: its final-block bit is
+// cleared and an empty stored block follows, which is what zlib's Z_SYNC_FLUSH writes (00 00 ff ff at a byte boundary).
+// The piece ends mid-byte, and where depends on bits only a decoder knows, so the two places the empty block's header
+// can fall are each tried and the one that inflates back to the input is sent; a piece that fits neither goes stored.
+// No piece is larger than the window (windowBits), so no match reaches further back than the peer agreed to.
+//
+// DIVERGENCES, by name: pieces are compressed apart, so the output is larger than zlib's; it is delivered on each write
+// rather than held until a flush; and flush(Z_FINISH) is refused (end() finishes the stream).
+const SYNC_END = [0x00, 0x00, 0xff, 0xff];
+const FINAL_EMPTY = [0x03, 0x00];   // an empty fixed-code block, final
+function syncPiece(piece, level) {
+  const z = engineZlib('zlib.DeflateRaw');
+  const body = z('deflate', piece, -15, level);
+  for (const pad of [[], [0x00]]) {
+    const n = body.length + pad.length + SYNC_END.length;
+    const probe = new Uint8Array(n + FINAL_EMPTY.length);
+    probe.set(body);
+    probe[0] &= 0xfe;
+    probe.set([...pad, ...SYNC_END, ...FINAL_EMPTY], body.length);
+    let r = null;
+    try { r = z('inflate', probe, -15); } catch (_) { /* not there */ }
+    if (r && r.ended && r.consumed === probe.length && asBuffer(r.output).equals(asBuffer(piece))) return asBuffer(probe.subarray(0, n));
+  }
+  return Buffer.concat([storedBlock(asBuffer(piece)), Buffer.from([0x00, ...SYNC_END])]);
+}
+class DeflateRaw extends Transform {
+  constructor(opts) {
+    const w = rawWindow(opts);
+    refuseOptions('zlib.zlib', w.opts);
+    flushOpt(w.opts, 'flush', constants.Z_NO_FLUSH);
+    flushOpt(w.opts, 'finishFlush', constants.Z_FINISH);
+    chunkSizeOpt(w.opts);
+    super({});
+    this._level = levelOf(w.opts);
+    this._piece = Math.min(1 << w.bits, 16384);
+    this._flushed = false;   // whether the last byte out is a flush's
+    this.bytesWritten = 0;
+  }
+  _transform(chunk, enc, cb) {
+    this.bytesWritten += chunk.length;
+    try {
+      for (let i = 0; i < chunk.length; i += this._piece) {
+        const end = Math.min(chunk.length, i + this._piece);
+        this.push(syncPiece(new Uint8Array(chunk.buffer, chunk.byteOffset + i, end - i), this._level));
+        this._flushed = true;
+      }
+    } catch (e) { cb(e); return; }
+    cb();
+  }
+  flush(kind, cb) {
+    if (typeof kind === 'function') { cb = kind; kind = undefined; }
+    if (kind === constants.Z_FINISH) throw new Error('node-shim: zlib.DeflateRaw flush(Z_FINISH) not implemented (end() finishes the stream)');
+    if (!this._flushed) this.push(Buffer.from([0x00, ...SYNC_END]));
+    this._flushed = false;
+    if (cb) queueMicrotask(cb);   // after the 'data' events of what was pushed, which are queued the same way
+  }
+  reset() { this._flushed = false; }   // no piece refers to an earlier one
+  _flush(cb) { cb(null, Buffer.from(FINAL_EMPTY)); }
+  close(cb) { if (cb) queueMicrotask(cb); this.destroy(); }
+  get _readableState() { return { endEmitted: this._endEmitted, ended: this._ended, length: 0 }; }
+}
+
 function oneShot() {
   const api = {};
   for (const [name, fn] of Object.entries(ONE_SHOT)) {
@@ -385,7 +514,7 @@ function crc32(data, value = 0) {
 // the response is lost. Absent, axios asks for gzip and gets a body this module can decode. The same
 // shape as zlib.createZstdDecompress; both are recorded in test/shim-surface/golden.json.
 const zlib = { constants, crc32, ...oneShot() };
-for (const name of ['createGzip', 'createDeflate', 'createDeflateRaw']) {
+for (const name of ['createGzip', 'createDeflate']) {
   zlib[name] = () => { throw new Error(`node-shim: zlib.${name} not implemented (a compressing STREAM; the one-shot helpers are real)`); };
 }
 for (const [cls, format] of Object.entries(DECOMPRESSORS)) {
@@ -402,7 +531,9 @@ for (const [k, v] of Object.entries(constants)) { if (!k.startsWith('BROTLI_') &
 // The compressing stream classes exist on host zlib; expose throw-on-construct constructors
 // so `typeof zlib.Deflate === 'function'` feature-detection matches, while an
 // actual instantiation fails loud (no compressor yet — same contract as create*).
-for (const cls of ['Gzip', 'Deflate', 'DeflateRaw']) {
+zlib.DeflateRaw = callable(DeflateRaw);
+zlib.createDeflateRaw = (opts) => new zlib.DeflateRaw(opts);
+for (const cls of ['Gzip', 'Deflate']) {
   zlib[cls] = callable(class { constructor() { throw new Error(`node-shim: zlib.${cls} not implemented (a compressing STREAM; the one-shot helpers are real)`); } });
   Object.defineProperty(zlib[cls], 'name', { value: cls });
 }
