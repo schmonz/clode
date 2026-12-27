@@ -1,0 +1,1191 @@
+blink patch 0047: a locked instruction that faults, or whose process dies, doesn't keep the bus lock, and a process
+shares the bus lock with its forked children on every host
+
+Bug: some locked instructions run under a lock of Blink's, one of 256 mutexes in memory shared with forked children.
+- With linear memory nothing checks the operand first, so the fault comes in the middle. Blink longjmps out of its
+  SIGSEGV handler and the mutex stays locked. The next instruction that needs it, in the guest's own handler perhaps,
+  waits for ever.
+- A process that is killed, or calls exit_group while another of its threads is in one, leaves it locked for its
+  parent and its children, whatever the mode.
+- They were locked by the operand's first byte, so two operands that overlap over a boundary of 128 bytes had
+  different locks.
+- Where the host has no PTHREAD_PROCESS_SHARED (NetBSD), the memory was private and a child made a bus of its own. So
+  processes that share memory excluded each other from nothing, and lost each other's updates.
+
+Fix:
+- Each thread notes which locks it holds. AbandonOp() (0046) lets go of them.
+- LockBus() takes an operand's first and last byte, and locks the one or two regions they are in, lower number first.
+- LoadFarPointer() let go only after SetSegment(), which may throw and on a 32-bit host takes a bus lock itself.
+- The locks are words that hold the number of the process that has them. A waiter takes a lock over only if that
+  process is dead, and then at once. It never does because of the time that has passed: a holder that is stopped, or
+  gets no CPU, keeps its lock.
+- Being plain atomics they need nothing of pthreads. They are in struct BusLocks, in memory that is MAP_SHARED on
+  every host, and a child keeps it. struct Bus has only the futexes left, shared or not as before;
+  0057 gives each process its own.
+
+How it knows: before its first fork a process makes a file, unlinks it, and takes an fcntl() lock on the byte with its
+number. Each child takes a new number, never used before in that family, and locks that byte. F_GETLK tells a waiter
+if somebody has it. The kernel lets go of it when the process dies, before anyone has waited for it, so a zombie
+counts as dead; and as numbers aren't process ids they aren't used twice. Robust mutexes would do the same, but macOS
+and OpenBSD have none. kill(pid, 0) succeeds for a zombie.
+- The file is in /tmp, /var/tmp, $TMPDIR or /dev/shm, the first that works. Its descriptor is at kMinBlinkFd or above
+  and close-on-exec, which close_range() and loops over close() leave alone. A waiter compares st_dev and st_ino
+  before it believes what F_GETLK says.
+- A dup2() onto it moves it first, and for a moment the process has no fcntl() lock. It doesn't wait until nobody
+  holds a bus lock, which could be for ever if one who does is stopped. It counts, in shared memory, when it begins
+  and when it has its lock back, and a waiter doesn't believe F_GETLK if a move was going on. If the lock doesn't come
+  back, or the process is killed in that moment, nobody in the family is taken for dead any more: the waiters wait. A
+  fork() waits until no other thread is moving it, or the child would have a second descriptor and not know.
+- That a process has no file, or no lock, is decided once, at the first fork. If there is no descriptor left then, or
+  no directory to write to, the processes' numbers are marked, a line goes to the log, and nobody takes a lock from
+  them. The same goes for a child whose copy of the file is gone when its fork() is done. So a waiter waits for a
+  killed holder for ever.
+- The numbers end after 2^31 processes in one family. Those that come later are marked too. No process has the number
+  0, which means "free".
+- After 10 s of waiting for one that lives, a line in the log, once per instruction.
+
+kill() with a stop signal, to another process or process group, takes all 256 locks first and then waits, up to 2 ms,
+for the child to have stopped before it lets go. Without that a parent could stop its child in the middle of a locked
+instruction and then need the lock itself, before the SIGCONT that it alone would send: x86 has no such deadlock, and
+giving up on the stopped one would lose an update.
+- A lock that isn't free after 50 ms is left out, and the log says so: whoever has it may be stopped already. But not
+  if the target of the kill() has it, or if nobody can tell who does. F_GETLK gives the holder's pid. The target is
+  given half a second, for it's probably only waiting for a CPU, and stopping it with that lock is the deadlock. If
+  it's stopped already, the signal changes nothing.
+- Those who do this take turns, with one more such lock. Without that, two at once each took the other for a third
+  process that may be stopped, and left out what it held. After half a second without its turn one goes on anyway.
+- While kill() waits it sleeps for a millisecond and tries all the time for the next one, by turns. NetBSD makes 10 or
+  20 ms of the sleep, and a few tries that far apart can all find a lock taken that its holder lets go of many times
+  in between.
+
+What can still go wrong:
+- A process stopped some other way in the middle of such an instruction (^Z, a stop signal from outside, to its own
+  process group, or to itself while other threads of it run, a debugger) keeps the lock until it goes on. So does one
+  stopped by a kill() whose target had the lock and got no CPU for half a second, or took one that was left out
+  because a third process had it for 50 ms, stopped or not. One that is itself stopped inside such a kill() keeps up
+  to 255 of them, and so does one that is killed there if the family has no file. If the one who'd continue it needs
+  the same lock of the 256, both hang, as they did before this patch. On x86-64 and arm64 hosts only misaligned locked
+  instructions, and 16-byte ones that fail to be atomic, use these locks. On a 32-bit host every 8-byte load and store
+  does, in private memory too, so there a shell could hang after ^Z.
+- kill() with a stop signal can take 1.3 s at the very worst: half a second for its turn, half a second for a lock that
+  the target has, and a millisecond for every other one that's taken. No signal interrupts that.
+- Processes that share a mapping of a file but aren't related by fork, and a program after its execve, have different
+  buses, as before.
+- A guest that finds the file's descriptor in /proc/self/fd, and opens and closes that, lets go of its process's
+  fcntl() lock.
+- Memory that two processes map at different addresses has different locks in each, as before.
+- A FUTEX_WAKE doesn't reach a waiter in another process where there's no PTHREAD_PROCESS_SHARED, as before, and since
+  0057 on no host. That one looks at the word itself, every 50 ms.
+
+Repro: lockfault.c, cases "held" and "killed", and lockholder.c (test/blink-build.test.cjs "patch 0047").
+Evidence (2026-12-26, linux-x64, gcc), all four modes (-m and linear, with and without -j):
+- held: a lock inc and a lock cmpxchg8b at an odd address on a page with no access, then the same after mprotect.
+  Before, linear memory with and without -j: hangs. After: right. (-m: right before and after.)
+- killed: children that do lock inc at an odd address on shared memory are killed with SIGKILL, up to 40 of them.
+  Before: the parent hangs in all four modes. After: it goes on; the longest wait was 0.001 s.
+- lockholder: an earlier version took the lock after a second. With that, a child its parent stops, one stopped by its
+  own group under a 10 kHz timer, and one that has closed and reused every descriptor lost updates in 9 of 12 runs (2
+  more took over 100 s), and a killed child, sibling or grandchild was waited for for 1.05 to 1.07 s. After: no update
+  lost, and waits of 0.000 to 0.003 s.
+- its case "bystander": one child is stopped in a locked instruction from outside, and the parent stops another child
+  and moves the file with dup2(). With no limit on either wait: 0.67 to 0.69 s, until the first goes on, in 3 of 4
+  runs. After: 0.05 s.
+- a host without PTHREAD_PROCESS_SHARED: NetBSD 11.0_RC2 arm64 on an Apple M1, with a bus per process: "stopped",
+  "group" and "fds" lost updates in 11 of 12 runs and no waiter ever waited. The same on linux-x64 with that define
+  taken out of config.h: 6 of 6. After, no update lost on either in any case that ran: on linux-x64 all, in all four
+  modes; on NetBSD all that ran. On NetBSD fcntl() tells
+  the dead from the living: 45 locks were taken from dead holders, and a killed one was waited for for 0.001 s.
+- kill(): an earlier version let go of everything after 50 ms, whoever had the lock, and slept between tries. On that
+  NetBSD host "stopped" hung in one of 4 runs. On linux-x64, 300 kills a run: with every sleep made 15 ms, on one or
+  two CPUs with 0 to 8 busy loops, 9 of 30 runs hung (on four idle CPUs none of 20); with sleeps as they are, on one
+  CPU with 8 busy loops, 6 of 7. Each hang had one kill() that gave up though nobody was stopped, and none hung
+  without one. After: 50 runs with long sleeps and 50 without, the same mixture: no hang, and no kill() gave up. With
+  the lock held by a third process that's stopped, kill() took 0.05 s. On that NetBSD host "stopped" was right in 14
+  of 14 runs in the four modes, and no kill() in 4200 gave up; before the turns, and with a sleep while it waited for
+  the stop, in 26 of 26 and 7800. "group", "bystander", "fds" and "grandchild" are right there too, the last two last
+  run before the turns.
+- turns: two processes stop children of their own, over and over, while a third is stopped with a lock (240 kills a
+  run). Without turns, linux-x64: in 3 of 6 runs 20 of the kills left out 76 to 126 locks. With them, in 29 of 30 runs
+  on linux-x64 and OS X 10.9 each kill left out that one lock or none, but took up to 0.55 s, since the second waits
+  for the first. In the other one took its turn again so often that the other's half second passed: 153 kills left out
+  408 locks, and the longest took 1.04 s. No update was lost and nothing hung in any.
+- fork() while another thread moves the file all the time (OS X 10.9): 11 of 1201 children had two descriptors of it.
+  After: none of 2402.
+- a locked instruction waits without a limit, and sleeps between tries after the first millisecond. Against 1 and 3
+  processes that do nothing but misaligned lock inc on the same word, its longest wait in 8 s was 1 and 26 ms on four
+  CPUs, 9 and 24 ms on one; with every sleep made 15 ms, 18 and 319, 63 and 98 ms. So it's slow there at worst, not
+  stuck.
+- OS X 10.9, before kill() changed: the same results. On a machine with 12 busy loops the waits were 6 to 9 s while a
+  waiter called sched_yield() up to 900 times before it asked; it now asks after a millisecond, and they are 0.004 to
+  0.011 s.
+Cost (perf's user instructions per guest instruction, linux-x64, gcc, with 0041-0055, against the version that went by
+time): aligned `lock add` 379 against 374 with -m and 262 against 256 with linear memory; misaligned, which takes a
+bus lock, 486 against 480 and 370 against 363. fork(), with a child that exits at once, 12 runs of 300 at a load of 3:
+median 627 us against 646 with -m, 517 against 519 with linear memory, so nothing to see; the first one, which makes
+the file, 733 against 693 at best with -m. A process that never forks makes no file.
+kill() with a stop signal, once there has been a fork: 0.02 to 0.2 ms for a child; 2 ms for a grandchild, a process
+that isn't a descendant, or a group, since only a child can be seen to have stopped and the others get the whole wait.
+It yields all that time and doesn't sleep: with a sleep it was 2.3 ms on linux-x64 and OS X, and on that NetBSD host,
+which rounds up to ticks, 44 ms, and 0.7 ms for a child. There it's 2.0 ms and 0.03 ms now; with 4 busy loops of the
+guest's 2.0 ms with -m, and 5.4 ms with linear memory, where one of 50 took 170 ms. On linux-x64 on one CPU with 0, 1
+and 4 busy loops: 2.0, 3.1 and 11.4 ms, with the sleep 2.3, 3.1 and 13.0. The target had stopped every time, either
+way, on both. Other signals cost what they did.
+Thread exit: a thread ends between instructions only (m->killed), so it holds nothing. fork: the child has its own
+list and number, and the lock belongs to the parent, which goes on. execve: the same as thread exit for the other
+threads; the new program has a bus of its own.
+Tiers: general code. With DISABLE_THREADS there are no bus locks, as before.
+
+diff --git a/blink/alu1.c b/blink/alu1.c
+index 90fd4d5..a1eb04e 100644
+--- a/blink/alu1.c
++++ b/blink/alu1.c
+@@ -87,9 +87,9 @@ static void AluEvqp(P, const aluop_f ops[4]) {
+     if (!Lock(rde)) {
+       Store64(p, f(m, Load64(p), 0));
+     } else {
+-      LockBus(p);
++      LockBus(p, p + 7);
+       Store64Unlocked(p, f(m, Load64Unlocked(p), 0));
+-      UnlockBus(p);
++      UnlockBus();
+     }
+   } else if (!Osz(rde)) {
+     u32 x, z;
+@@ -104,10 +104,10 @@ static void AluEvqp(P, const aluop_f ops[4]) {
+       LockFence();
+     } else {
+       if (Lock(rde))
+-        LockBus(p);
++        LockBus(p, p + 3);
+       Store32(p, f(m, Load32(p), 0));
+       if (Lock(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+     if (IsModrmRegister(rde)) {
+       Put32(p + 4, 0);
+@@ -125,10 +125,10 @@ static void AluEvqp(P, const aluop_f ops[4]) {
+       LockFence();
+     } else {
+       if (Lock(rde))
+-        LockBus(p);
++        LockBus(p, p + 1);
+       Store16(p, f(m, Load16(p), 0));
+       if (Lock(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+   }
+ }
+diff --git a/blink/alu2.c b/blink/alu2.c
+index 7aec760..053ce3a 100644
+--- a/blink/alu2.c
++++ b/blink/alu2.c
+@@ -115,12 +115,12 @@ void OpAluw(P) {
+     /* The integrity of a bus lock is not affected by the alignment of
+        the memory field. ──Intel V.3 §8.1.2.2 */
+     if (Lock(rde)) {
+-      LockBus(p);
++      LockBus(p, p + 7);
+       x = Load64Unlocked(p);
+       y = Get64(q);
+       z = f(m, x, y);
+       Store64Unlocked(p, z);
+-      UnlockBus(p);
++      UnlockBus();
+     } else {
+       x = Load64(p);
+       y = Get64(q);
+@@ -145,13 +145,13 @@ void OpAluw(P) {
+       LockFence();
+     } else {
+       if (Lock(rde))
+-        LockBus(p);
++        LockBus(p, p + 3);
+       x = Load32(p);
+       y = Get32(q);
+       z = f(m, x, y);
+       Store32(p, z);
+       if (Lock(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+   } else {
+     u16 x, y, z;
+@@ -168,13 +168,13 @@ void OpAluw(P) {
+       LockFence();
+     } else {
+       if (Lock(rde))
+-        LockBus(p);
++        LockBus(p, p + 1);
+       x = Load16(p);
+       y = Get16(q);
+       z = f(m, x, y);
+       Store16(p, z);
+       if (Lock(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+   }
+   if (IsMakingPath(m) && !Lock(rde)) {
+diff --git a/blink/alui.c b/blink/alui.c
+index cefeeed..2e7dfd0 100644
+--- a/blink/alui.c
++++ b/blink/alui.c
+@@ -109,9 +109,9 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+         return;
+       }
+ #endif
+-      LockBus(p);
++      LockBus(p, p + 7);
+       Store64Unlocked(p, op(m, Load64Unlocked(p), uimm0));
+-      UnlockBus(p);
++      UnlockBus();
+       break;
+     case 2:
+       if (!((uintptr_t)p & 3)) {
+@@ -125,9 +125,9 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+         LockFence();
+         return;
+       }
+-      LockBus(p);
++      LockBus(p, p + 3);
+       Store32(p, op(m, Load32(p), uimm0));
+-      UnlockBus(p);
++      UnlockBus();
+       break;
+     case 1:
+       if (!((uintptr_t)p & 1)) {
+@@ -141,9 +141,9 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+         LockFence();
+         return;
+       }
+-      LockBus(p);
++      LockBus(p, p + 1);
+       Store16(p, op(m, Load16(p), uimm0));
+-      UnlockBus(p);
++      UnlockBus();
+       break;
+     case 0: {
+       u8 x, z;
+diff --git a/blink/bit.c b/blink/bit.c
+index 6159f89..a5ec7e4 100644
+--- a/blink/bit.c
++++ b/blink/bit.c
+@@ -60,7 +60,7 @@ void OpBit(P) {
+     p = ReserveAddress(m, v, 1 << w, op != 4);
+   }
+   if (Lock(rde))
+-    LockBus(p);
++    LockBus(p, p + (1 << w) - 1);
+   y = 1;
+   y <<= bit;
+   if (Lock(rde)) {
+@@ -86,5 +86,5 @@ void OpBit(P) {
+   }
+   WriteRegisterOrMemory(rde, p, z);
+   if (Lock(rde))
+-    UnlockBus(p);
++    UnlockBus();
+ }
+diff --git a/blink/bus.c b/blink/bus.c
+index e10929e..4a2b4a9 100644
+--- a/blink/bus.c
++++ b/blink/bus.c
+@@ -17,19 +17,29 @@
+ │ PERFORMANCE OF THIS SOFTWARE.                                                │
+ ╚─────────────────────────────────────────────────────────────────────────────*/
+ #include "bus.h"
+-#include <limits.h>
++#include <fcntl.h>
++#include <sched.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/stat.h>
++#include <time.h>
++#include <unistd.h>
+ #include "assert.h"
+ #include "atomic.h"
+ #include "builtin.h"
+ #include "dll.h"
+ #include "endian.h"
++#include "log.h"
+ #include "machine.h"
+ #include "macros.h"
+ #include "map.h"
+ #include "rde.h"
+ #include "swap.h"
+ #include "thread.h"
++#include "timespec.h"
+ #include "tsan.h"
++#include "util.h"
+ 
+ #ifdef HAVE_PTHREAD_PROCESS_SHARED
+ #define BUS_MEMORY MAP_SHARED
+@@ -38,6 +48,32 @@
+ #endif
+ 
+ struct Bus *g_bus;
++struct BusLocks *g_buslocks;
++
++#ifdef HAVE_THREADS
++
++// Which locks this thread holds, and the number it locked them with.
++_Thread_local static struct HeldBus {
++  u8 n;
++  u8 i[2];
++  u32 id;
++} g_held;
++
++// A lock is taken from a process only if that process is dead, for a live one,
++// however slow, or stopped, is in the middle of an instruction and will go on
++// with it. Dead has to include one that was killed and that nobody has waited
++// for, whose pid still answers, and exclude another that got its pid. So each
++// process has a number of its own that's never used again, puts it in the locks
++// it takes, and holds an fcntl() lock on the byte with that number of a file it
++// has in common with those it shares g_buslocks with. The kernel lets go of that
++// when the process ends, however it ends, and tells who asks.
++#define kBusUnknown 0x80000000u  // in the number of a process that has no such
++                                 // lock: nobody can tell if it's dead
++static _Atomic(u32) g_busid;     // this process's number, never zero
++static int g_busfd = -1;         // the file
++static pthread_mutex_t g_busfd_lock = PTHREAD_MUTEX_INITIALIZER;
++
++#endif /* HAVE_THREADS */
+ 
+ void InitBus(void) {
+   unsigned i;
+@@ -55,13 +91,6 @@ void InitBus(void) {
+ #ifdef HAVE_PTHREAD_PROCESS_SHARED
+   unassert(!pthread_condattr_setpshared(&cattr, PTHREAD_PROCESS_SHARED));
+   unassert(!pthread_mutexattr_setpshared(&mattr, PTHREAD_PROCESS_SHARED));
+-#endif
+-#ifdef HAVE_THREADS
+-  for (i = 0; i < kBusCount; ++i)
+-    // g_bus is shared with forked children, so these must be pshared
+-    // too, otherwise a waiter in one process may never be woken by an
+-    // unlock in another (e.g. macOS keys psynch waits per process).
+-    unassert(!pthread_mutex_init(&g_bus->lock[i], &mattr));
+ #endif
+   unassert(!pthread_mutex_init(&g_bus->futexes.lock, &mattr));
+   for (i = 0; i < kFutexMax; ++i) {
+@@ -72,29 +101,358 @@ void InitBus(void) {
+   }
+   unassert(!pthread_mutexattr_destroy(&mattr));
+   unassert(!pthread_condattr_destroy(&cattr));
++  // a child gets here too if its futexes are its own. its locks never are
++  if (!g_buslocks) {
++    unassert(g_buslocks = (struct BusLocks *)AllocateBig(
++                 sizeof(*g_buslocks), PROT_READ | PROT_WRITE,
++                 MAP_SHARED | MAP_ANONYMOUS_, -1, 0));
++#ifdef HAVE_THREADS
++    atomic_store_explicit(&g_busid, 1 | kBusUnknown, memory_order_relaxed);
++    atomic_store_explicit(&g_buslocks->ids, 2, memory_order_relaxed);
++#endif
++  }
++}
++
++#ifdef HAVE_THREADS
++
++static u32 GetBusId(void) {
++  return atomic_load_explicit(&g_busid, memory_order_relaxed);
++}
++
++// Makes a number for a process. When there are none left it's kBusUnknown from
++// then on, so that it's never one that was used before, or zero.
++static u32 NewBusId(void) {
++  u32 id = atomic_load_explicit(&g_buslocks->ids, memory_order_relaxed);
++  while (id < kBusUnknown &&
++         !atomic_compare_exchange_weak_explicit(&g_buslocks->ids, &id, id + 1,
++                                                memory_order_relaxed,
++                                                memory_order_relaxed)) {
++  }
++  return id;
++}
++
++// Tells if g_busfd is still the file, which nothing else may be taken for.
++static bool IsBusFile(void) {
++  struct stat st;
++  return g_busfd != -1 && !fstat(g_busfd, &st) && st.st_dev == g_buslocks->dev &&
++         st.st_ino == g_buslocks->ino;
++}
++
++static bool LockBusFile(u32 id) {
++  struct flock lk;
++  memset(&lk, 0, sizeof(lk));
++  lk.l_type = F_WRLCK;
++  lk.l_whence = SEEK_SET;
++  lk.l_start = id;
++  lk.l_len = 1;
++  return IsBusFile() && !fcntl(g_busfd, F_SETLK, &lk);
++}
++
++static int OpenBusFile(void) {
++  int i, fd, fd2;
++  char path[PATH_MAX];
++  const char *dirs[] = {"/tmp", "/var/tmp", getenv("TMPDIR"), "/dev/shm"};
++  for (i = 0; i < (int)ARRAYLEN(dirs); ++i) {
++    if (!dirs[i] || (size_t)snprintf(path, sizeof(path), "%s/blinkbus.XXXXXX",
++                                     dirs[i]) >= sizeof(path))
++      continue;
++    if ((fd = mkstemp(path)) == -1)
++      continue;
++    unlink(path);
++    // out of the way of the guest's, as Blink's other ones
++    fd2 = fcntl(fd, F_DUPFD_CLOEXEC, kMinBlinkFd);
++    close(fd);
++    return fd2;
++  }
++  return -1;
++}
++
++// Finds the process that has number id: its pid, 0 if it's dead for certain, or
++// -1 if that can't be told.
++static int FindBusHolder(u32 id) {
++  int pid = -1;
++  u32 moved;
++  struct flock lk;
++  if (id & kBusUnknown)
++    return -1;
++  if (id == GetBusId())
++    return getpid();
++  // whoever has this may be waiting for a lock this thread holds
++  if (pthread_mutex_trylock(&g_busfd_lock))
++    return -1;
++  memset(&lk, 0, sizeof(lk));
++  lk.l_type = F_WRLCK;
++  lk.l_whence = SEEK_SET;
++  lk.l_start = id;
++  lk.l_len = 1;
++  // a live one is without its lock for a moment while it moves the file. so
++  // there may have been no such moment between here and the answer
++  moved = atomic_load_explicit(&g_buslocks->moved, memory_order_seq_cst);
++  if (IsBusFile() && !fcntl(g_busfd, F_GETLK, &lk)) {
++    if (lk.l_type != F_UNLCK) {
++      // zero is one that isn't in this process's pid namespace
++      pid = lk.l_pid > 0 ? lk.l_pid : -1;
++    } else if (atomic_load_explicit(&g_buslocks->moves, memory_order_seq_cst) ==
++               moved) {
++      pid = 0;
++    }
++  }
++  unassert(!pthread_mutex_unlock(&g_busfd_lock));
++  return pid;
++}
++
++// Takes one lock of the bus. The instruction that holds it needs it for a
++// handful of loads and stores, but it may be waiting for its turn on a CPU.
++// Gives up at the time limit, if there is one, and returns false.
++static bool LockBusSlot(_Atomic(u32) *lock, u32 id,
++                        const struct timespec *limit) {
++  u32 seen;
++  int spins = 0;
++  bool warned = false;
++  struct timespec now, start, waited, first, ms = {0, 1000000};
++  for (;;) {
++    seen = 0;
++    if (atomic_compare_exchange_weak_explicit(
++            lock, &seen, id, memory_order_acquire, memory_order_relaxed)) {
++      return true;
++    }
++    if (!seen)
++      continue;
++    if (spins < 100) {
++      if (++spins == 100)
++        first = start = GetMonotonic();
++      continue;
++    }
++    // each of these can take a time slice on a busy host
++    now = GetMonotonic();
++    waited = SubtractTime(now, start);
++    if (CompareTime(waited, ms) < 0) {
++      sched_yield();
++      continue;
++    }
++    // only the dead don't change their lock, so there's nobody to race with
++    // but others who found out the same
++    if (!FindBusHolder(seen) &&
++        atomic_compare_exchange_strong_explicit(lock, &seen, id,
++                                                memory_order_acquire,
++                                                memory_order_relaxed)) {
++      LOGF("took a bus lock whose holder is dead");
++      return true;
++    }
++    if (limit && CompareTime(now, *limit) >= 0)
++      return false;
++    if (!warned &&
++        CompareTime(SubtractTime(now, first), FromSeconds(10)) >= 0) {
++      warned = true;
++      LOGF("have waited 10 seconds for a bus lock whose holder is alive");
++    }
++    nanosleep(&ms, 0);
++    // a host may make 10 or 20 ms of that. a few looks that far apart can all
++    // find a lock taken that's free half of the time, so if there's a limit then
++    // look all the time for the next millisecond, as for the first
++    if (limit)
++      start = GetMonotonic();
++  }
++}
++
++// Tells if kill(target) could stop the process that has this lock.
++static bool IsBusHolderTarget(_Atomic(u32) *lock, int target) {
++  int pid;
++  u32 id = atomic_load_explicit(lock, memory_order_relaxed);
++  if (!id)
++    return true;  // not any more, but this one had it a moment ago
++  if ((pid = FindBusHolder(id)) <= 0)
++    return true;
++  return target > 0 ? pid == target : getpgid(pid) == -target;
++}
++
++#endif /* HAVE_THREADS */
++
++// Takes the locks of the bus, so that nobody is in the middle of a locked
++// instruction that needs one, and says in held which. The caller may not touch
++// guest memory. If target isn't zero it's what the caller will kill(), and some
++// other process may be stopped with a lock. So one that isn't free after 50 ms
++// is left out, unless it's the target who has it: that one is waited for longer,
++// since it's probably only waiting for a CPU, and mustn't be stopped with it. If
++// it's stopped already then there's nothing left to lose after half a second.
++// Returns how many were left out.
++//
++// Two who do this at once would each take the other for such a stopped process,
++// so they take turns, which the last one of held is for. If the turn doesn't come
++// in half a second then whoever has it may be stopped, and it goes without.
++int HoldBus(int target, bool held[kBusCount + 1]) {
++  int left = 0;
++#ifdef HAVE_THREADS
++  int i;
++  u32 id;
++  struct timespec soon, late;
++  unassert(!g_held.n);
++  id = GetBusId();
++  late = AddTime(GetMonotonic(), FromMilliseconds(500));
++  held[kBusCount] = target && LockBusSlot(&g_buslocks->turn, id, &late);
++  soon = AddTime(GetMonotonic(), FromMilliseconds(50));
++  late = AddTime(soon, FromMilliseconds(450));
++  for (i = 0; i < kBusCount; ++i) {
++    held[i] = LockBusSlot(&g_buslocks->lock[i], id, target ? &soon : 0) ||
++              (IsBusHolderTarget(&g_buslocks->lock[i], target) &&
++               LockBusSlot(&g_buslocks->lock[i], id, &late));
++    left += !held[i];
++  }
++#endif
++  return left;
+ }
+ 
+-void LockBus(const u8 *locality) {
++void ReleaseBus(const bool held[kBusCount + 1]) {
++#ifdef HAVE_THREADS
++  int i;
++  for (i = 0; i < kBusCount; ++i) {
++    if (held[i])
++      atomic_store_explicit(&g_buslocks->lock[i], 0, memory_order_release);
++  }
++  if (held[kBusCount])
++    atomic_store_explicit(&g_buslocks->turn, 0, memory_order_release);
++#endif
++}
++
++#ifdef HAVE_THREADS
++
++// Called before fork(), without any of Blink's locks. Until the first one there
++// is nobody to tell anything, so this costs a program that doesn't fork nothing.
++void PrepareBusForFork(void) {
++  u32 id;
++  struct stat st;
++  bool held[kBusCount + 1];
++  unassert(!pthread_mutex_lock(&g_busfd_lock));
++  // once: all who share the bus must have the same file or none
++  if (!atomic_exchange_explicit(&g_buslocks->shared, true, memory_order_acq_rel)) {
++    if ((g_busfd = OpenBusFile()) != -1 && !fstat(g_busfd, &st)) {
++      g_buslocks->dev = st.st_dev;
++      g_buslocks->ino = st.st_ino;
++      id = NewBusId();
++      if (LockBusFile(id)) {
++        // no lock has the old number afterwards. nobody but this process's own
++        // threads can have one now, since it has never forked
++        atomic_store_explicit(&g_busid, id, memory_order_seq_cst);
++        HoldBus(0, held);
++        ReleaseBus(held);
++      }
++    }
++    if (GetBusId() & kBusUnknown)
++      LOGF("can't tell others that this process is alive: %s",
++           DescribeHostErrno(errno));
++  }
++  unassert(!pthread_mutex_unlock(&g_busfd_lock));
++}
++
++// Called right before fork(), as a leaf lock, and after it in the parent. If the
++// file were moving just then, the child would have a second descriptor of it and
++// not know, and lose its fcntl() lock when the guest closes that one.
++void LockBusMoves(void) {
++  unassert(!pthread_mutex_lock(&g_busfd_lock));
++}
++
++void UnlockBusMoves(void) {
++  unassert(!pthread_mutex_unlock(&g_busfd_lock));
++}
++
++// Called in the child, before it runs anything of the guest's.
++void FixBusAfterFork(void) {
++  u32 id;
++  // the parent's thread that forked has it, and others may have waited for it
++  unassert(!pthread_mutex_init(&g_busfd_lock, 0));
++  id = NewBusId();
++  if ((id & kBusUnknown) || !LockBusFile(id))
++    id |= kBusUnknown;
++  atomic_store_explicit(&g_busid, id, memory_order_relaxed);
++}
++
++// Called when the guest is about to dup2() something to fd. If the file is there
++// it has to move, and closing it anywhere lets go of this process's fcntl() lock,
++// though its other threads may be holding the bus. Waiting until they don't could
++// take for ever, for they may wait in turn for a process that's stopped. Instead
++// nobody is taken for dead until the lock is back. If it doesn't come back, or
++// this process is killed right here, that's never again, which is safe: whoever
++// waits for a dead one then waits on.
++void MoveBusFile(int fd) {
++  u32 id;
++  if (fd < kMinBlinkFd)
++    return;
++  unassert(!pthread_mutex_lock(&g_busfd_lock));
++  if (fd == g_busfd) {
++    id = GetBusId();
++    atomic_fetch_add_explicit(&g_buslocks->moves, 1, memory_order_seq_cst);
++    g_busfd = fcntl(fd, F_DUPFD_CLOEXEC, kMinBlinkFd);
++    close(fd);
++    if ((id & kBusUnknown) || LockBusFile(id)) {
++      atomic_fetch_add_explicit(&g_buslocks->moved, 1, memory_order_seq_cst);
++    } else {
++      LOGF("can't tell others that this process is alive: %s",
++           DescribeHostErrno(errno));
++    }
++  }
++  unassert(!pthread_mutex_unlock(&g_busfd_lock));
++}
++
++#else
++
++void PrepareBusForFork(void) {
++}
++void FixBusAfterFork(void) {
++}
++void LockBusMoves(void) {
++}
++void UnlockBusMoves(void) {
++}
++void MoveBusFile(int fd) {
++}
++
++#endif
++
++// Locks an operand, given its first and last bytes, against every other user of
++// the bus lock whose operand has a byte in common with it. That's one lock, or
++// two if it straddles regions, which are taken in an order that all agree on.
++void LockBus(const u8 *p, const u8 *q) {
+ #ifdef HAVE_THREADS
+   /* A locked instruction is guaranteed to lock only the area of memory
+      defined by the destination operand, but may be interpreted by the
+      system as a lock for a larger memory area. ──Intel V.3 §8.1.2.2 */
++  u8 a, b;
+   _Static_assert(IS2POW(kBusCount), "virtual bus count must be two-power");
++  _Static_assert(kBusCount <= 256, "struct HeldBus has a byte for it");
+   _Static_assert(IS2POW(kBusRegion), "virtual bus region must be two-power");
+   _Static_assert(kBusRegion >= 16, "virtual bus region must be at least 16");
++  unassert(!g_held.n);
++  a = (uintptr_t)p / kBusRegion % kBusCount;
++  b = (uintptr_t)q / kBusRegion % kBusCount;
+   LockFence();
+-  LOCK(&g_bus->lock[(uintptr_t)locality / kBusRegion % kBusCount]);
++  g_held.id = GetBusId();
++  g_held.i[0] = MIN(a, b);
++  g_held.i[1] = MAX(a, b);
++  LockBusSlot(&g_buslocks->lock[g_held.i[0]], g_held.id, 0);
++  g_held.n = 1;
++  if (a != b) {
++    LockBusSlot(&g_buslocks->lock[g_held.i[1]], g_held.id, 0);
++    g_held.n = 2;
++  }
+ #endif
+ }
+ 
+-void UnlockBus(const u8 *locality) {
+-#ifdef HAVE_THREADS
+-  UNLOCK(&g_bus->lock[(uintptr_t)locality / kBusRegion % kBusCount]);
+-#endif
++void UnlockBus(void) {
++  AbandonBus();
+   // on every host: the unlock may be a plain store, as may the guest's
+   atomic_thread_fence(memory_order_seq_cst);
+ }
+ 
++// Lets go of the bus if this thread has it. An instruction that faults has.
++void AbandonBus(void) {
++#ifdef HAVE_THREADS
++  while (g_held.n) {
++    atomic_store_explicit(&g_buslocks->lock[g_held.i[--g_held.n]], 0,
++                          memory_order_release);
++  }
++#endif
++}
++
+ i64 Load8(const u8 p[1]) {
+   return atomic_load_explicit((_Atomic(u8) *)p, memory_order_acquire);
+ }
+@@ -146,9 +504,9 @@ i64 Load64(const u8 p[8]) {
+   }
+ #endif
+ #else
+-  LockBus(p);
++  LockBus(p, p + 7);
+   z = Read64(p);
+-  UnlockBus(p);
++  UnlockBus();
+ #endif
+   return z;
+ }
+@@ -209,9 +567,9 @@ void Store64(u8 p[8], u64 x) {
+   }
+ #endif
+ #else
+-  LockBus(p);
++  LockBus(p, p + 7);
+   Write64(p, x);
+-  UnlockBus(p);
++  UnlockBus();
+ #endif
+ }
+ 
+diff --git a/blink/bus.h b/blink/bus.h
+index 43e7819..7e5aad1 100644
+--- a/blink/bus.h
++++ b/blink/bus.h
+@@ -3,6 +3,7 @@
+ #include <limits.h>
+ #include <stdbool.h>
+ #include <string.h>
++#include <sys/types.h>
+ #include "assert.h"
+ #include "atomic.h"
+ #include "builtin.h"
+@@ -33,16 +34,37 @@ struct Futexes {
+   struct Futex mem[kFutexMax];
+ };
+ 
++// What processes that share memory have in common, on every host.
++struct BusLocks {
++  _Atomic(u32) lock[kBusCount];  // 0, or the number of the process that has it
++  _Atomic(u32) turn;             // the same, for HoldBus() with a target
++  _Atomic(u32) ids;              // the next process's number
++  _Atomic(u32) moves;            // how often MoveBusFile() has begun
++  _Atomic(u32) moved;            // and how often it has ended
++  _Atomic(bool) shared;          // there has been a fork()
++  dev_t dev;                     // the file that tells who's alive
++  ino_t ino;
++};
++
++// This too, but only if the host has mutexes that processes can share.
+ struct Bus {
+-  pthread_mutex_t_ lock[kBusCount];
+   struct Futexes futexes;
+ };
+ 
+ extern struct Bus *g_bus;
++extern struct BusLocks *g_buslocks;
+ 
+ void InitBus(void);
+-void LockBus(const u8 *);
+-void UnlockBus(const u8 *);
++void LockBus(const u8 *, const u8 *);
++void UnlockBus(void);
++void AbandonBus(void);
++int HoldBus(int, bool *);
++void ReleaseBus(const bool *);
++void PrepareBusForFork(void);
++void FixBusAfterFork(void);
++void LockBusMoves(void);
++void UnlockBusMoves(void);
++void MoveBusFile(int);
+ 
+ i64 Load8(const u8[1]) nosideeffect;
+ i64 Load16(const u8[2]) nosideeffect;
+diff --git a/blink/cmpxchg.c b/blink/cmpxchg.c
+index 2aed2a7..0bca287 100644
+--- a/blink/cmpxchg.c
++++ b/blink/cmpxchg.c
+@@ -63,7 +63,7 @@ static void LockCmpxchgMem32(struct Machine *m, u64 rde, u8 *p) {
+     if (!didit)
+       Put64(m->ax, Little32(x));
+   } else {
+-    LockBus(p);
++    LockBus(p, p + 3);
+     x = Load32(p);
+     Sub32(m, Get32(m->ax), x);
+     if ((didit = x == Get32(m->ax))) {
+@@ -71,7 +71,7 @@ static void LockCmpxchgMem32(struct Machine *m, u64 rde, u8 *p) {
+     } else {
+       Put64(m->ax, x);
+     }
+-    UnlockBus(p);
++    UnlockBus();
+   }
+ }
+ 
+@@ -96,7 +96,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+     }
+ #endif
+     if (Lock(rde)) {
+-      LockBus(p);
++      LockBus(p, p + 7);
+       x = Load64Unlocked(p);
+       Sub64(m, Get64(m->ax), x);
+       if ((didit = x == Get64(m->ax))) {
+@@ -104,7 +104,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+       } else {
+         Put64(m->ax, x);
+       }
+-      UnlockBus(p);
++      UnlockBus();
+     } else {
+       x = Load64(p);
+       Sub64(m, Get64(m->ax), x);
+@@ -129,7 +129,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+         Put64(m->ax, Little32(ax));
+     } else {
+       if (Lock(rde))
+-        LockBus(p);
++        LockBus(p, p + 3);
+       u32 x = Load32(p);
+       Sub32(m, Get32(m->ax), x);
+       if ((didit = x == Get32(m->ax))) {
+@@ -138,7 +138,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+         Put64(m->ax, x);
+       }
+       if (Lock(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+     if (IsModrmRegister(rde)) {
+       Put32(p + 4, 0);
+@@ -157,7 +157,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+       atomic_store_explicit((_Atomic(u16) *)m->ax, ax, memory_order_relaxed);
+     } else {
+       if (Lock(rde))
+-        LockBus(p);
++        LockBus(p, p + 1);
+       u16 x = Load16(p);
+       Sub16(m, Get16(m->ax), x);
+       if ((didit = x == Get16(m->ax))) {
+@@ -166,7 +166,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+         Put16(m->ax, x);
+       }
+       if (Lock(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+   }
+ }
+diff --git a/blink/machine.c b/blink/machine.c
+index eb5a901..185cce1 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -242,7 +242,7 @@ static void OpCmpxchg8b(P) {
+   uint32_t d, a;
+   p = ComputeReserveAddressRead(A, 8);
+   if (Lock(rde))
+-    LockBus(p);
++    LockBus(p, p + 7);
+   a = Read32(p + 0);
+   d = Read32(p + 4);
+   if (a == Read32(m->ax) && d == Read32(m->dx)) {
+@@ -255,7 +255,7 @@ static void OpCmpxchg8b(P) {
+     Write32(m->dx, d);
+   }
+   if (Lock(rde))
+-    UnlockBus(p);
++    UnlockBus();
+ }
+ 
+ static void OpCmpxchg16b(P) {
+@@ -263,7 +263,7 @@ static void OpCmpxchg16b(P) {
+   uint64_t d, a;
+   p = ComputeReserveAddressRead(A, 16);
+   if (Lock(rde))
+-    LockBus(p);
++    LockBus(p, p + 15);
+   a = Read64(p + 0);
+   d = Read64(p + 8);
+   if (a == Read64(m->ax) && d == Read64(m->dx)) {
+@@ -276,7 +276,7 @@ static void OpCmpxchg16b(P) {
+     Write64(m->dx, d);
+   }
+   if (Lock(rde))
+-    UnlockBus(p);
++    UnlockBus();
+ }
+ 
+ static void Op1c7(P) {
+@@ -2280,6 +2280,7 @@ void UnmuteJit(struct Machine *m) {
+ void AbandonOp(struct Machine *m) {
+   // it stored nothing. this isn't left for the next instruction to commit
+   m->stashaddr = 0;
++  AbandonBus();
+ }
+ 
+ // returns true if op is `call *Ev` or `jmp *Ev` in 64-bit mode, which
+diff --git a/blink/metal.c b/blink/metal.c
+index cd24259..ecdfc33 100644
+--- a/blink/metal.c
++++ b/blink/metal.c
+@@ -193,17 +193,18 @@ static relegated void LoadFarPointer(P, unsigned sr, bool jumping) {
+     case XED_MODE_REAL:
+       n = 1 << WordLog2(rde);
+       p = ComputeReserveAddressRead(A, n + 2);
+-      LockBus(p);
++      LockBus(p, p + n + 1);
+       fp = Load32(p);
+-      if (n >= 4) {
++      if (n >= 4)
+         fp |= (u64)Load16(p + 4) << 32;
++      UnlockBus();
++      if (n >= 4) {
+         SetSegment(A, sr, fp >> 32 & 0x0000ffff, jumping);
+         fp &= 0xffffffff;
+       } else {
+         SetSegment(A, sr, fp >> 16 & 0x0000ffff, jumping);
+         fp &= 0x0000ffff;
+       }
+-      UnlockBus(p);
+       if (!jumping) {
+         WriteRegister(rde, RegRexrReg(m, rde), fp);  // offset portion
+       } else {
+diff --git a/blink/signal.c b/blink/signal.c
+index 8616757..2bd1468 100644
+--- a/blink/signal.c
++++ b/blink/signal.c
+@@ -42,7 +42,7 @@ bool IsSignalIgnoredByDefault(int sig) {
+          sig == SIGWINCH_LINUX;
+ }
+ 
+-static bool IsSignalStopByDefault(int sig) {
++bool IsSignalStopByDefault(int sig) {
+   return sig == SIGTSTP_LINUX ||  //
+          sig == SIGTTIN_LINUX ||  //
+          sig == SIGTTOU_LINUX ||  //
+diff --git a/blink/signal.h b/blink/signal.h
+index 18147e0..dfcf72b 100644
+--- a/blink/signal.h
++++ b/blink/signal.h
+@@ -21,6 +21,7 @@ bool IsSignalQueueable(int);
+ void SigRestore(struct Machine *);
+ bool IsOnSigaltstack(struct Machine *, u64);
+ bool IsSignalIgnoredByDefault(int);
++bool IsSignalStopByDefault(int);
+ bool IsSignalDefaultEmulated(int);
+ void SetHostSignalDefault(int);
+ void OnSignal(int, siginfo_t *, void *);
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 02322da..6398eac 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -509,6 +509,7 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+   int pid, newpid = 0;
+   _Atomic(int) *ctid_ptr;
+   unassert(!m->path.jb);
++  PrepareBusForFork();
+   // NOTES ON THE LOCKING TOPOLOGY
+   // exec_lock must come before sig_lock (see dup3)
+   // exec_lock must come before fds.lock (see dup3)
+@@ -541,6 +542,7 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+ #ifdef HAVE_EVENTFD_EMU
+     LockEventfdEmu();
+ #endif
++    LockBusMoves();
+   }
+   pid = fork();
+ #ifdef __HAIKU__
+@@ -550,6 +552,8 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     g_machine = m;
+ #endif
+   if (m->threaded) {
++    if (pid)
++      UnlockBusMoves();  // the child's is made anew
+ #ifdef HAVE_EVENTFD_EMU
+     UnlockEventfdEmu();
+ #endif
+@@ -589,6 +593,9 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+ #ifdef HAVE_EPOLL_KQUEUE
+     EpollKqAfterFork();
+ #endif
++    // after EpollKqAfterFork(), which closes a descriptor. if the guest has taken
++    // that number from Blink then it may be the bus's file by now
++    FixBusAfterFork();
+ #ifdef HAVE_JIT
+     FixJitWriteProtection();
+ #endif
+@@ -1634,6 +1641,7 @@ static int Dup2(struct Machine *m, int fildes, int newfildes) {
+   // POSIX.1-2007 lists dup2() as raising EINTR which seems impossible
+   // so it'd be wonderful to learn what kernel(s) actually return this
+   // noting Linux reproduces that in both its dup(2) and dup(3) manual
++  MoveBusFile(newfildes);
+   RESTARTABLE(rc = VfsDup2(fildes, newfildes));
+   return rc;
+ }
+@@ -1642,6 +1650,7 @@ static int Dup2(struct Machine *m, int fildes, int newfildes) {
+ static int Dup3(struct Machine *m, int fildes, int newfildes, int flags) {
+   int rc;
+   // The Linux Programmer's Manual also lists this as interruptible.
++  MoveBusFile(newfildes);
+   RESTARTABLE(rc = VfsDup3(fildes, newfildes, flags));
+   return rc;
+ }
+@@ -6032,7 +6041,41 @@ static int SysSigpending(struct Machine *m, i64 setaddr) {
+   return CopyToUserWrite(m, setaddr, word, 8);
+ }
+ 
++// Waits a little until the processes that got a stop signal have stopped. They run
++// nothing of the guest's once the signal has reached them, so this is only for
++// one that's on another CPU right now.
++static void AwaitStop(int pid) {
++  struct timespec end = AddTime(GetMonotonic(), FromMilliseconds(2));
++  do {
++#ifdef WNOWAIT
++    siginfo_t si;
++    memset(&si, 0, sizeof(si));
++    if (pid > 0 && !waitid(P_PID, pid, &si, WSTOPPED | WNOHANG | WNOWAIT) &&
++        si.si_pid == pid)
++      return;
++#endif
++    // no sleep, for a host may make 10 or 20 ms of the shortest one
++    sched_yield();
++  } while (CompareTime(GetMonotonic(), end) < 0);
++}
++
+ static int SysKill(struct Machine *m, int pid, int sig) {
++  int rc, left;
++  bool held[kBusCount + 1];
++  // a process that's stopped in the middle of a locked instruction keeps what
++  // it has of the bus, and if the one who stopped it, and is to start it again,
++  // needs that then neither goes on. so stop others only when they aren't in one.
++  // this process can't do that to itself, since it would stop with all of it
++  if (IsSignalStopByDefault(sig) && pid != -1 && pid != 0 && pid != getpid() &&
++      pid != -getpgrp() &&
++      atomic_load_explicit(&g_buslocks->shared, memory_order_relaxed)) {
++    if ((left = HoldBus(pid, held)))
++      LOGF("kill(%d) doesn't wait for %d of the bus locks any longer", pid, left);
++    if (!(rc = kill(pid, XlatSignal(sig))))
++      AwaitStop(pid);
++    ReleaseBus(held);
++    return rc;
++  }
+   return kill(pid, sig ? XlatSignal(sig) : 0);
+ }
+ 
+diff --git a/blink/xadd.c b/blink/xadd.c
+index f6cd441..8c5f0ae 100644
+--- a/blink/xadd.c
++++ b/blink/xadd.c
+@@ -74,13 +74,13 @@ void OpXaddEvqpGvqp(P) {
+     }
+ #endif
+     if (Lock(rde)) {
+-      LockBus(p);
++      LockBus(p, p + 7);
+       x = Load64Unlocked(p);
+       y = Get64(q);
+       z = Add64(m, x, y);
+       Put64(q, x);
+       Store64Unlocked(p, z);
+-      UnlockBus(p);
++      UnlockBus();
+     } else {
+       x = Load64(p);
+       y = Get64(q);
+@@ -103,14 +103,14 @@ void OpXaddEvqpGvqp(P) {
+       LockFence();
+     } else {
+       if (Lock(rde))
+-        LockBus(p);
++        LockBus(p, p + 3);
+       x = Load32(p);
+       y = Get32(q);
+       z = Add32(m, x, y);
+       Put32(q, x);
+       Store32(p, z);
+       if (Lock(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+     Put32(q + 4, 0);
+     if (IsModrmRegister(rde)) {
+@@ -131,14 +131,14 @@ void OpXaddEvqpGvqp(P) {
+       LockFence();
+     } else {
+       if (Lock(rde))
+-        LockBus(p);
++        LockBus(p, p + 1);
+       x = Load16(p);
+       y = Get16(q);
+       z = Add16(m, x, y);
+       Put16(q, x);
+       Store16(p, z);
+       if (Lock(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+   }
+ }
+diff --git a/blink/xchg.c b/blink/xchg.c
+index 938bd90..b3685f1 100644
+--- a/blink/xchg.c
++++ b/blink/xchg.c
+@@ -69,12 +69,12 @@ void OpXchgGvqpEvqp(P) {
+       Put64(q, y);
+       Put64(p, x);
+     } else {
+-      LockBus(p);
++      LockBus(p, p + 7);
+       y = Load64Unlocked(p);
+       x = Get64(q);
+       Put64(q, y);
+       Store64Unlocked(p, x);
+-      UnlockBus(p);
++      UnlockBus();
+     }
+   } else if (!Osz(rde)) {
+     if (!IsModrmRegister(rde) && !((uintptr_t)p & 3)) {
+@@ -89,13 +89,13 @@ void OpXchgGvqpEvqp(P) {
+     } else {
+       u32 x, y;
+       if (!IsModrmRegister(rde))
+-        LockBus(p);
++        LockBus(p, p + 3);
+       y = Load32(p);
+       x = Read32(q);
+       Write32(q, y);
+       Store32(p, x);
+       if (!IsModrmRegister(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+     Write32(q + 4, 0);
+     if (IsModrmRegister(rde)) {
+@@ -114,13 +114,13 @@ void OpXchgGvqpEvqp(P) {
+     } else {
+       u16 x, y;
+       if (!IsModrmRegister(rde))
+-        LockBus(p);
++        LockBus(p, p + 1);
+       y = Load16(p);
+       x = Read16(q);
+       Write16(q, y);
+       Store16(p, x);
+       if (!IsModrmRegister(rde))
+-        UnlockBus(p);
++        UnlockBus();
+     }
+   }
+ }

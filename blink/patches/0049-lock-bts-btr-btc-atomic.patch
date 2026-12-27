@@ -1,0 +1,101 @@
+blink patch 0049: lock bts, btr and btc are atomic against the other locked instructions
+
+Bug: Blink does `lock add`, `lock or`, xchg, xadd and cmpxchg on an aligned word with the host's atomics, but did lock
+bts/btr/btc with a plain load and store under its bus lock, which those atomics know nothing about. So a `lock add` on
+the same word that came in between was lost, on every host, x86-64 too. gcc and clang make a `lock bts` of
+`fetch_or(x, 1 << n) & (1 << n)`, so one variable can well see both. And `lock bt`, which x86 refuses, left the bus
+lock locked for good.
+
+Fix: where BeginAtomic() (0048) says so, a compare-and-swap of the one byte that holds the bit, which is the same byte
+whatever the operand's size and the host's byte order. Else the bus lock, as every other instruction on that operand
+does. (An earlier version of this patch used the byte's compare-and-swap always, and lost updates on misaligned
+operands: "line btc" below.) A lock prefix on bt, or on a register operand, is an invalid opcode, found before the
+operand is looked at, as on x86. On a 32-bit host a 64-bit lock bts under the bus lock stored with Store64(), which
+takes the bus lock again; it uses Store64Unlocked() now.
+
+Repro: test/fixtures/blink/lockatomic.c, the lines btc and bts-btr, and lockfault.c, case "lockbt".
+Evidence (linux-x64, 2026-12-26; -m and linear memory, with and without -j), rounds of 5 that lost something:
+- natively: 0 for each.
+- before, 0001-0031 and 0041-0044: "word" btc 5, bts-btr 5; the control (lock xor) 0.
+- the earlier version: "line btc" 1 to 3. With this one: 0 everywhere.
+- lock bt on a page with no access: the earlier version SIGSEGV under -m; now SIGILL, as natively.
+- ops.c (see 0045): the flags and memory after lock and plain bts, btr and btc of 16, 32 and 64 bits, register and
+  immediate bit numbers, negative ones too, aligned, misaligned and across a page: as natively, before and after.
+Claude Code 2.1.353 (linux-x64-musl) has about 750 of these in its code (a byte search, 2026-12-26).
+Tiers: general code, no #ifdef.
+
+diff --git a/blink/bit.c b/blink/bit.c
+index bb78939..6385bf3 100644
+--- a/blink/bit.c
++++ b/blink/bit.c
+@@ -16,6 +16,7 @@
+ │ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR             │
+ │ PERFORMANCE OF THIS SOFTWARE.                                                │
+ ╚─────────────────────────────────────────────────────────────────────────────*/
++#include "atomic.h"
+ #include "bus.h"
+ #include "flags.h"
+ #include "lockop.h"
+@@ -35,6 +36,19 @@ static u64 Btc(u64 x, u64 y) {
+   return (x & ~y) | (~x & y);
+ }
+ 
++// Changes a bit of memory in one step, and returns what it was. The bit's own
++// byte is enough for that, and one size of atomic does for every operand size.
++static bool LockedBit(u8 *p, unsigned bit, int op) {
++  u8 x, y, z;
++  y = 1u << bit;
++  x = atomic_load_explicit((_Atomic(u8) *)p, memory_order_acquire);
++  do {
++    z = op == 5 ? Bts(x, y) : op == 6 ? Btr(x, y) : Btc(x, y);
++  } while (!atomic_compare_exchange_weak_explicit(
++      (_Atomic(u8) *)p, &x, z, memory_order_release, memory_order_relaxed));
++  return !!(x & y);
++}
++
+ void OpBit(P) {
+   u8 *p;
+   int op;
+@@ -54,14 +68,24 @@ void OpBit(P) {
+     bitdisp &= -(8 << w);
+     bitdisp >>= 3;
+   }
++  // only the instructions that write memory may be locked
++  if (Lock(rde) && (op < 5 || IsModrmRegister(rde)))
++    OpUdImpl(m);
+   if (IsModrmRegister(rde)) {
+     p = RegRexbRm(m, rde);
+   } else {
+     v = MaskAddress(Eamode(rde), ComputeAddress(A) + bitdisp);
+     p = ReserveAddress(m, v, 1 << w, op != 4);
+   }
+-  if (Lock(rde))
++  if (Lock(rde)) {
++    if (BeginAtomic(m, p, 1 << w)) {
++      x = LockedBit(p + bit / 8, bit % 8, op);
++      EndAtomic();
++      m->flags = SetFlag(m->flags, FLAGS_CF, x);
++      return;
++    }
+     LockOperand(m, p, 1 << w);
++  }
+   y = 1;
+   y <<= bit;
+   if (Lock(rde)) {
+@@ -85,7 +109,14 @@ void OpBit(P) {
+     default:
+       OpUdImpl(m);
+   }
+-  WriteRegisterOrMemory(rde, p, z);
+-  if (Lock(rde))
++  if (Lock(rde)) {
++    if (Rexw(rde)) {
++      Store64Unlocked(p, z);
++    } else {
++      WriteMemory(rde, p, z);
++    }
+     UnlockOperand(m);
++  } else {
++    WriteRegisterOrMemory(rde, p, z);
++  }
+ }

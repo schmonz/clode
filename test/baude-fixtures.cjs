@@ -47,6 +47,15 @@ const FIXTURES = {
   'jitretire-static': { src: 'jitretire.c', args: [...C, '-pthread'] },
   'minsd-static': { src: 'minsd.c', args: C },
   'addcf-static': { src: 'addcf.c', args: C },
+  'denormal-static': { src: 'denormal.c', args: C }, // patch 0043: denormals, whatever the host started Blink with
+  'popmem-static': { src: 'popmem.c', args: C }, // patch 0044: pop to an operand addressed by rsp
+  'x87env-static': { src: 'x87env.c', args: C }, // patch 0045: fnstenv and fnsave across the end of a page
+  'lockatomic-static': { src: 'lockatomic.c', args: [...C, '-pthread'] }, // patches 0047 to 0051: lock btc, cmpxchg8b...
+  'lockfault-static': { src: 'lockfault.c', args: C }, // patches 0044, 0046, 0047, 0049, 0050, 0052: faults leave nothing
+  'lockholder-static': { src: 'lockholder.c', args: [...C, '-pthread'] }, // patch 0047: a holder that's stopped, one that's dead
+  'rostore-static': { src: 'rostore.c', args: [...C, '-mno-red-zone', '-msse4.1'] }, // patch 0054: stores to a read-only page
+  'onepiece-static': { src: 'onepiece.c', args: [...C, '-pthread', '-msse4.1'] }, // patch 0055: aligned accesses are seen whole
+  'strops-static': { src: 'strops.c', args: C }, // patch 0052: scas flags, lodsl, maskmovdqu
   'bench-static': { src: 'bench.c', args: ['-static', '-O2'] },
   'jitstage-static': { src: 'jitstage.c', args: [...C, '-pthread', '-mno-red-zone'] },
   'hello-musl': { src: 'hello.S', musl: true },

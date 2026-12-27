@@ -1,0 +1,210 @@
+blink patch 0050: lock cmpxchg8b and cmpxchg16b are atomic against the other locked instructions
+
+Bug: as 0049: both ran under the bus lock, which the host atomics that do `lock add` and the rest know nothing about.
+A `lock add` to a counter that is one half of a cmpxchg16b pair could be lost, or undone, on every host. Two more: a
+cmpxchg8b that fails left the upper halves of rax and rdx as they were, where x86 clears them; and both reserved their
+operand for reading, so a cmpxchg8b that crossed a page under -m lost what it stored (read in the code).
+
+Fix:
+- cmpxchg8b on an aligned operand: the host's 64-bit compare-and-swap, with the barriers 0041 gives cmpxchg.
+- cmpxchg16b on an aligned operand: cmpxchg16b itself on x86-64 hosts whose cpuid has it, and ldaxp/stlxp on arm64,
+  between two barriers. Written as asm, since gcc calls a library for a 16-byte atomic, which may use locks.
+- BeginAtomic() knows which hosts have which. The bus lock stays for what is left: a misaligned operand, 16 bytes on
+  another kind of host, and 8 bytes on a 32-bit one. For those two see 0051.
+- Both reserve their operand for writing, as x86 does. It takes 0046 for that to be right when it faults.
+
+Repro: lockatomic.c, the lines cmpxchg8b, cmpxchg16b and "cmpxchg8b that fails"; lockfault.c, case "stale".
+Evidence (linux-x64, 2026-12-26; -m, with and without -j):
+- natively 0 of 5 rounds lost something, "rax=1 rdx=2". Blink with 0001-0031 and 0041-0044: "word" cmpxchg8b 5 of 5,
+  cmpxchg16b 5 of 5, "rax=ffffffff00000001 rdx=ffffffff00000002". After: as natively.
+- ops.c (see 0045): results of cmpxchg8b, across pages too, and cmpxchg16b, that succeed and fail, with and without
+  lock: as natively on linux-x64 and on linux-arm64 under qemu; before, cmpxchg8b's differed.
+Not covered: a cmpxchg16b on a misaligned operand is #GP on x86, a SIGSEGV; Blink carries it out, before this patch
+and after.
+Not covered either: an x86-64 host without cmpxchg16b (the first AMD ones) has it under the bus lock, not atomic
+against the rest.
+
+diff --git a/blink/lockop.h b/blink/lockop.h
+index 56428bb..6c5f0c7 100644
+--- a/blink/lockop.h
++++ b/blink/lockop.h
+@@ -4,6 +4,14 @@
+ #include "bus.h"
+ #include "machine.h"
+ 
++// Hosts where HostCmpxchg16b() has an instruction for it.
++#if (defined(__x86_64__) || defined(__aarch64__)) && defined(__GNUC__) && \
++    !defined(__FILC__)
++#define CAN_CMPXCHG16B 1
++#else
++#define CAN_CMPXCHG16B 0
++#endif
++
+ // Every instruction with a lock prefix, and xchg with memory, does its load and
+ // store in one of two ways: with one of the host's atomics, or with plain ones
+ // under the bus lock. The first knows nothing of the second, so all that work
+@@ -22,7 +30,8 @@
+ // one that crosses a page, unless memory is linear, for then p is this thread's
+ // own copy, which CommitStash() stores.
+ static inline bool BeginAtomic(struct Machine *m, const u8 *p, size_t n) {
+-  return !((uintptr_t)p & (n - 1)) && !m->stashaddr && (n < 8 || CAN_64BIT);
++  return !((uintptr_t)p & (n - 1)) && !m->stashaddr &&
++         (n < 8 || CAN_64BIT) && (n < 16 || CAN_CMPXCHG16B);
+ }
+ 
+ static inline void EndAtomic(void) {
+diff --git a/blink/machine.c b/blink/machine.c
+index e01d29c..4e71a11 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -238,46 +238,120 @@ static void OpXchgZvqp(P) {
+   WriteRegister(rde, RegRexbSrm(m, rde), x);
+ }
+ 
++// Compares and exchanges 16 aligned bytes in one step, for hosts whose
++// compiler can be asked for that without a library. Returns false if the
++// host can't, otherwise old has what memory had.
++static bool HostCmpxchg16b(u8 *p, u64 old[2], const u64 new_[2]) {
++#if CAN_CMPXCHG16B && defined(__x86_64__)
++  static _Atomic(int) can;
++  int have;
++  if (!(have = atomic_load_explicit(&can, memory_order_relaxed))) {
++    unsigned ax = 1, bx, cx = 0, dx;
++    asm("cpuid" : "+a"(ax), "=b"(bx), "+c"(cx), "=d"(dx));
++    have = cx & (1u << 13) ? 1 : -1;  // the first amd64 cpus lack it
++    atomic_store_explicit(&can, have, memory_order_relaxed);
++  }
++  if (have < 0)
++    return false;
++  asm volatile("lock cmpxchg16b\t%1"
++               : "+a"(old[0]), "+m"(*(u8(*)[16])p), "+d"(old[1])
++               : "b"(new_[0]), "c"(new_[1])
++               : "cc", "memory");
++  return true;
++#elif CAN_CMPXCHG16B
++  u32 failed;
++  u64 lo, hi, wlo, whi;
++  LockFence();
++  // what a mismatch read is one value only if it can be stored back
++  asm volatile("1:\tldaxp\t%0,%1,%5\n\t"
++               "cmp\t%0,%6\n\t"
++               "ccmp\t%1,%7,#0,eq\n\t"
++               "csel\t%2,%8,%0,eq\n\t"
++               "csel\t%3,%9,%1,eq\n\t"
++               "stlxp\t%w4,%2,%3,%5\n\t"
++               "cbnz\t%w4,1b"
++               : "=&r"(lo), "=&r"(hi), "=&r"(wlo), "=&r"(whi), "=&r"(failed),
++                 "+Q"(*(u8(*)[16])p)
++               : "r"(old[0]), "r"(old[1]), "r"(new_[0]), "r"(new_[1])
++               : "cc", "memory");
++  old[0] = lo;
++  old[1] = hi;
++  return true;
++#else
++  return false;
++#endif
++}
++
+ static void OpCmpxchg8b(P) {
+-  uint8_t *p;
+-  uint32_t d, a;
+-  p = ComputeReserveAddressRead(A, 8);
+-  if (Lock(rde))
+-    LockOperand(m, p, 8);
+-  a = Read32(p + 0);
+-  d = Read32(p + 4);
+-  if (a == Read32(m->ax) && d == Read32(m->dx)) {
+-    m->flags = SetFlag(m->flags, FLAGS_ZF, true);
+-    memcpy(p + 0, m->bx, 4);
+-    memcpy(p + 4, m->cx, 4);
+-  } else {
+-    m->flags = SetFlag(m->flags, FLAGS_ZF, false);
+-    Write32(m->ax, a);
+-    Write32(m->dx, d);
++  u8 *p;
++  u64 x, old, new_;
++  p = ComputeReserveAddressWrite(A, 8);
++  old = (u64)Read32(m->dx) << 32 | Read32(m->ax);
++  new_ = (u64)Read32(m->cx) << 32 | Read32(m->bx);
++#if CAN_64BIT
++  if (Lock(rde) && BeginAtomic(m, p, 8)) {
++    x = Little64(old);
++    LockFence();
++    atomic_compare_exchange_strong_explicit((_Atomic(u64) *)p, &x,
++                                            Little64(new_), memory_order_acq_rel,
++                                            memory_order_acquire);
++    EndAtomic();
++    x = Little64(x);
++  } else
++#endif
++  {
++    if (Lock(rde))
++      LockOperand(m, p, 8);
++    x = Load64Unlocked(p);
++    if (x == old)
++      Store64Unlocked(p, new_);
++    if (Lock(rde))
++      UnlockOperand(m);
++  }
++  m->flags = SetFlag(m->flags, FLAGS_ZF, x == old);
++  if (x != old) {
++    Write64(m->ax, x & 0xffffffff);
++    Write64(m->dx, x >> 32);
+   }
+-  if (Lock(rde))
+-    UnlockOperand(m);
+ }
+ 
+ static void OpCmpxchg16b(P) {
+-  uint8_t *p;
+-  uint64_t d, a;
+-  p = ComputeReserveAddressRead(A, 16);
++  u8 *p;
++  bool didit;
++  u64 x[2], old[2], new_[2];
++  p = ComputeReserveAddressWrite(A, 16);
++  old[0] = Read64(m->ax);
++  old[1] = Read64(m->dx);
++  new_[0] = Read64(m->bx);
++  new_[1] = Read64(m->cx);
++  if (Lock(rde) && BeginAtomic(m, p, 16)) {
++    u64 h[2] = {Little64(new_[0]), Little64(new_[1])};
++    x[0] = Little64(old[0]);
++    x[1] = Little64(old[1]);
++    if (HostCmpxchg16b(p, x, h)) {
++      x[0] = Little64(x[0]);
++      x[1] = Little64(x[1]);
++      didit = x[0] == old[0] && x[1] == old[1];
++      EndAtomic();
++      goto Finished;
++    }
++  }
+   if (Lock(rde))
+     LockOperand(m, p, 16);
+-  a = Read64(p + 0);
+-  d = Read64(p + 8);
+-  if (a == Read64(m->ax) && d == Read64(m->dx)) {
+-    m->flags = SetFlag(m->flags, FLAGS_ZF, true);
+-    memcpy(p + 0, m->bx, 8);
+-    memcpy(p + 8, m->cx, 8);
+-  } else {
+-    m->flags = SetFlag(m->flags, FLAGS_ZF, false);
+-    Write64(m->ax, a);
+-    Write64(m->dx, d);
++  x[0] = Load64Unlocked(p + 0);
++  x[1] = Load64Unlocked(p + 8);
++  if ((didit = x[0] == old[0] && x[1] == old[1])) {
++    Store64Unlocked(p + 0, new_[0]);
++    Store64Unlocked(p + 8, new_[1]);
+   }
+   if (Lock(rde))
+     UnlockOperand(m);
++Finished:
++  m->flags = SetFlag(m->flags, FLAGS_ZF, didit);
++  if (!didit) {
++    Write64(m->ax, x[0]);
++    Write64(m->dx, x[1]);
++  }
+ }
+ 
+ static void Op1c7(P) {

@@ -1,0 +1,59 @@
+blink patch 0044: pop to memory computes its address after the pop, and pops nothing if it faults
+
+Bug: the operand of `pop 8(%rsp)` uses the value rsp has after the pop. OpPopEvq() called Pop() and computed the address
+in two arguments of one call, and C doesn't say which is done first. gcc on x86-64 did the pop first; clang for arm64,
+and by the result the NetBSD arm64 VM's compiler, computed the address first, so the value went 8 bytes too low, over
+whatever was there.
+
+Fix: pop first, then compute the address, then put rsp back until the store is done: x86 leaves rsp alone if the store
+faults, and so did the old code under -m wherever the compiler computed the address first. General code.
+
+Repro: test/fixtures/blink/popmem.c (test/blink-build.test.cjs "patch 0044"): stores 0x1111, 0x66 and 0x77 in three
+stack slots, pushes 0x2222 and pops it into the second.
+
+Evidence (2026-12-26), what the three slots hold:
+- natively: 1111 2222 77.
+- Blink for linux-arm64 (zig cc 0.14.1, under qemu 10.2.1), -m, with and without -j: before, "2222 66 77",
+  rc 1; after, "1111 2222 77".
+- linux-x64 with gcc: right before and after. NetBSD arm64 VM: a test of code with null checks, which does such a pop,
+  was wrong before and is right after.
+- a pop to a page with no access (lockfault.c, case "pop"), linux-x64: rsp in the signal's frame was 8 too high, -m
+  and linear memory; after, as natively.
+Not changed: pop to a register and ret still move rsp before an access that faults (upstream's). push and call: 0054.
+
+diff --git a/blink/stack.c b/blink/stack.c
+index 951dbbd..eb5a53b 100644
+--- a/blink/stack.c
++++ b/blink/stack.c
+@@ -16,6 +16,8 @@
+ │ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR             │
+ │ PERFORMANCE OF THIS SOFTWARE.                                                │
+ ╚─────────────────────────────────────────────────────────────────────────────*/
++#include <string.h>
++
+ #include "builtin.h"
+ #include "bus.h"
+ #include "endian.h"
+@@ -306,6 +308,21 @@ void OpPushEvq(P) {
+ }
+ 
+ void OpPopEvq(P) {
++  i64 v;
++  u64 x, sp;
++  u8 old[8];
+   unsigned osz = kStackOsz[Osz(rde)][Mode(rde)];
+-  WriteMemWord(GetModrmRegisterWordPointerWrite(A, osz), rde, osz, Pop(A, 0));
++  memcpy(old, m->sp, 8);
++  // Pop first: an address with rsp in it uses the value after the pop
++  x = Pop(A, 0);
++  if (IsModrmRegister(rde)) {
++    WriteMemWord(GetModrmRegisterWordPointerWrite(A, osz), rde, osz, x);
++    return;
++  }
++  v = ComputeAddress(A);
++  // but if the store faults, then nothing's been popped
++  sp = Get64(m->sp);
++  memcpy(m->sp, old, 8);
++  WriteMemWord(ReserveAddress(m, v, osz, true), rde, osz, x);
++  Put64(m->sp, sp);
+ }

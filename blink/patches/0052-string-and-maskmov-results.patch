@@ -1,0 +1,96 @@
+blink patch 0052: the flags of scas, lodsl into rax, and maskmovdqu across the end of a page
+
+Bug, on every host, found by comparing 0045's instructions with a native run:
+- scas set the flags of (%rdi) - al, not of al - (%rdi) as x86 does: ZF was right, CF, SF and OF were not.
+- lodsl left the upper half of rax as it was, where x86 clears it, as for any 32-bit destination.
+- maskmovdqu and maskmovq across the end of a page got a buffer for their operand and stored all of it, with whatever
+  the buffer held for the bytes the mask leaves out. With linear memory they stored to the first page before a fault
+  on the second.
+
+Fix: the operands the right way round; a 64-bit write for lodsl; maskmovdqu finds every selected byte's address first,
+and with linear memory tries the second page with a compare-and-swap of what's there, then stores byte by byte. (Not
+with an atomic or of 0: clang makes a plain load of that.)
+
+Repro: test/fixtures/blink/strops.c, and lockfault.c, case "maskmov" (test/blink-build.test.cjs "patch 0052").
+Evidence (2026-12-26, linux-x64, and linux-arm64 under qemu 10.2.1; -m, with and without -j): natively four lines ending
+in 1; before, four in 0, rc 1; after, four in 1.
+  lockfault maskmov, linux-x64: before, 0 with an earlier version of this patch in all four modes; after, 1.
+  ops.c (see 0045): 29 of its 131 checksums differed from native before, none after.
+The other string and vector stores, and a page that may be read but not written under -m: 0054.
+Not needed by 0041-0051; whether anything in Claude Code depends on it is UNVERIFIED (none of its workloads failed for
+it).
+
+diff --git a/blink/ssemov.c b/blink/ssemov.c
+index 69b0ce2..2e99aba 100644
+--- a/blink/ssemov.c
++++ b/blink/ssemov.c
+@@ -17,6 +17,7 @@
+ │ PERFORMANCE OF THIS SOFTWARE.                                                │
+ ╚─────────────────────────────────────────────────────────────────────────────*/
+ #include <string.h>
++#include "atomic.h"
+ #include "biosrom.h"
+ #include "builtin.h"
+ #include "bus.h"
+@@ -635,18 +636,31 @@ void OpPmovmskbGdqpNqUdq(P) {
+ }
+ 
+ void OpMaskMovDiXmmRegXmmRm(P) {
+-  void *p[2];
+   u64 v;
++  void *p[2];
+   unsigned i, n;
+-  u8 *mem, b[16];
++  u8 x, b[1], *q[16];
+   v = AddressDi(A);
+   n = Osz(rde) ? 16 : 8;
+-  mem = BeginStore(m, v, n, p, b);
+-  StoreFence();
++  // byte by byte, since the bytes that aren't selected must stay as they are
++  // when the operand overlaps a page too, where BeginStore() returns a copy.
++  // a page that isn't there has to be found before anything's been stored
+   for (i = 0; i < n; ++i) {
++    q[i] = 0;
+     if (XmmRexbRm(m, rde)[i] & 0x80) {
+-      mem[i] = XmmRexrReg(m, rde)[i];
++      q[i] = BeginStore(m, v + i, 1, p, b);
++      if (((v + i) ^ v) & -4096) {
++        // linear memory isn't checked above. only a store finds out
++        x = atomic_load_explicit((_Atomic(u8) *)q[i], memory_order_relaxed);
++        atomic_compare_exchange_strong_explicit((_Atomic(u8) *)q[i], &x, x,
++                                                memory_order_acq_rel,
++                                                memory_order_relaxed);
++      }
+     }
+   }
+-  EndStore(m, v, n, p, b);
++  StoreFence();
++  for (i = 0; i < n; ++i) {
++    if (q[i])
++      *q[i] = XmmRexrReg(m, rde)[i];
++  }
+ }
+diff --git a/blink/string.c b/blink/string.c
+index fb15b4e..b43c047 100644
+--- a/blink/string.c
++++ b/blink/string.c
+@@ -177,14 +177,15 @@ static void StringOp(P, int op) {
+         EndStore(m, v, n, p, s[0]);
+         break;
+       case STRING_LODS:
+-        WriteInt(m->ax, LoadInt(m, AddressSi(A), n, s[1], RegLog2(rde)),
+-                 RegLog2(rde));
++        x = LoadInt(m, AddressSi(A), n, s[1], RegLog2(rde));
++        // as for any 32-bit destination, lodsd clears the upper half of rax
++        WriteInt(m->ax, x, n == 4 ? 3 : RegLog2(rde));
+         AddSi(A, sgn * n);
+         break;
+       case STRING_SCAS:
+         kAlu[ALU_SUB][RegLog2(rde)](
+-            m, LoadInt(m, AddressDi(A), n, s[1], RegLog2(rde)),
+-            ReadInt(m->ax, RegLog2(rde)));
++            m, ReadInt(m->ax, RegLog2(rde)),
++            LoadInt(m, AddressDi(A), n, s[1], RegLog2(rde)));
+         AddDi(A, sgn * n);
+         stop = (Rep(rde) == 2 && GetFlag(m->flags, FLAGS_ZF)) ||
+                (Rep(rde) == 3 && !GetFlag(m->flags, FLAGS_ZF));

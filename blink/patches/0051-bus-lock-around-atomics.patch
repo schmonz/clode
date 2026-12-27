@@ -1,0 +1,140 @@
+blink patch 0051: on hosts without a big enough atomic, the smaller locked instructions honor the bus lock too
+
+Bug: a host other than x86-64 and arm64 has no 16-byte compare-and-swap that Blink uses, and a 32-bit one maybe no
+8-byte one (CAN_64BIT). There cmpxchg16b (and `lock cmpxchg8b`, `lock addq`) work with plain loads and stores under
+the bus lock. A `lock add` to one half of the same 16 bytes used the host's atomic, which doesn't look at that lock,
+and was lost.
+
+Fix: on such hosts only, BeginAtomic() takes the bus lock around the host's atomic as well, for 1 to 8 bytes. So
+cmpxchg16b is atomic against itself and against every other locked instruction on those 16 bytes. The atomic itself
+stays, for ordinary aligned stores.
+
+What can still go wrong there:
+- an ordinary store by another thread between cmpxchg16b's load and its store is lost, if the comparison succeeds. x86
+  never loses it. The same for 8 bytes on a 32-bit host.
+- an ordinary 16-byte load can see half of what cmpxchg16b stores (x86 promises more only on CPUs with AVX).
+An atomic that ordinary stores respect needs lr/sc pairs or Zacas, which riscv64 Linux hosts don't have to have.
+
+Repro: lockatomic.c, line "word cmpxchg16b": one thread does `lock add` on a half, the other cmpxchg16b on both.
+Evidence (2026-12-26, zig cc for riscv64-linux-musl, under qemu-riscv64, -m), rounds of 5 that lost something: with
+the first version of 0050, without this, 5 of 5; with this 0. The 32-bit builds (x86 on its own, arm under qemu): 0 on
+every line.
+These hosts take the bus lock for every locked instruction, so 0047's rule for a holder that doesn't let go matters
+most here: with an earlier version, which took the lock after a second whether the holder lived or not, an ordinary
+`lock add` could be lost.
+Cost: a bus lock per locked instruction on those hosts. On x86-64 and arm64 the compiler drops the test: both are
+constants there.
+Claude Code 2.1.353 (linux-x64-musl) has no cmpxchg16b in its executable segments; there it only matters for other
+guests.
+
+diff --git a/blink/alu1.c b/blink/alu1.c
+index e7911f4..c471ccb 100644
+--- a/blink/alu1.c
++++ b/blink/alu1.c
+@@ -34,6 +34,7 @@
+ static void AluEb(P, aluop_f op) {
+   u8 x, z, *p = GetModrmRegisterBytePointerWrite1(A);
+   if (Lock(rde)) {
++    BeginAtomic(m, p, 1);
+     x = atomic_load_explicit((_Atomic(u8) *)p, memory_order_acquire);
+     do {
+       z = Little8(op(m, Little8(x), 0));
+diff --git a/blink/alu2.c b/blink/alu2.c
+index 2e1bbb6..5d3d108 100644
+--- a/blink/alu2.c
++++ b/blink/alu2.c
+@@ -72,6 +72,7 @@ void OpAlub(P) {
+   p = GetModrmRegisterBytePointerWrite1(A);
+   q = ByteRexrReg(m, rde);
+   if (Lock(rde)) {
++    BeginAtomic(m, p, 1);
+     x = atomic_load_explicit((_Atomic(u8) *)p, memory_order_acquire);
+     y = atomic_load_explicit((_Atomic(u8) *)q, memory_order_relaxed);
+     y = Little8(y);
+diff --git a/blink/alui.c b/blink/alui.c
+index 87ba697..f78870f 100644
+--- a/blink/alui.c
++++ b/blink/alui.c
+@@ -148,6 +148,7 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+       break;
+     case 0: {
+       u8 x, z;
++      BeginAtomic(m, p, 1);
+       x = atomic_load_explicit((_Atomic(u8) *)p, memory_order_acquire);
+       do {
+         z = Little8(op(m, Little8(x), uimm0));
+diff --git a/blink/cmpxchg.c b/blink/cmpxchg.c
+index 74dcf5b..95af01a 100644
+--- a/blink/cmpxchg.c
++++ b/blink/cmpxchg.c
+@@ -32,8 +32,10 @@ void OpCmpxchgEbAlGb(P) {
+   u8 *p = GetModrmRegisterBytePointerWrite1(A);
+   u8 *q = ByteRexrReg(m, rde);
+   u8 ax = atomic_load_explicit((_Atomic(u8) *)m->ax, memory_order_relaxed);
+-  if (Lock(rde))
++  if (Lock(rde)) {
++    BeginAtomic(m, p, 1);
+     LockFence();
++  }
+   atomic_compare_exchange_strong_explicit(
+       (_Atomic(u8) *)p, &ax,
+       atomic_load_explicit((_Atomic(u8) *)q, memory_order_relaxed),
+diff --git a/blink/lockop.h b/blink/lockop.h
+index 6c5f0c7..df33f81 100644
+--- a/blink/lockop.h
++++ b/blink/lockop.h
+@@ -29,13 +29,27 @@
+ // An operand that isn't aligned can't be done with the host's atomics. Nor can
+ // one that crosses a page, unless memory is linear, for then p is this thread's
+ // own copy, which CommitStash() stores.
++//
++// A host that lacks an atomic as big as the guest's biggest does that one under
++// the bus lock, and then the smaller ones on parts of the same operand have to
++// honor it too. There they take the bus lock as well, around the atomic, which
++// is still needed: ordinary stores are atomic against locked instructions.
+ static inline bool BeginAtomic(struct Machine *m, const u8 *p, size_t n) {
+-  return !((uintptr_t)p & (n - 1)) && !m->stashaddr &&
+-         (n < 8 || CAN_64BIT) && (n < 16 || CAN_CMPXCHG16B);
++  if (((uintptr_t)p & (n - 1)) || m->stashaddr || (n >= 8 && !CAN_64BIT) ||
++      (n >= 16 && !CAN_CMPXCHG16B)) {
++    return false;
++  }
++  if (!CAN_64BIT || !CAN_CMPXCHG16B)
++    LockBus(p, p + n - 1);
++  return true;
+ }
+ 
+ static inline void EndAtomic(void) {
+-  LockFence();
++  if (!CAN_64BIT || !CAN_CMPXCHG16B) {
++    UnlockBus();
++  } else {
++    LockFence();
++  }
+ }
+ 
+ void LockOperand(struct Machine *, u8 *, size_t);
+diff --git a/blink/xadd.c b/blink/xadd.c
+index 831d542..5b83673 100644
+--- a/blink/xadd.c
++++ b/blink/xadd.c
+@@ -35,6 +35,7 @@ void OpXaddEbGb(P) {
+   p = GetModrmRegisterBytePointerWrite1(A);
+   q = ByteRexrReg(m, rde);
+   if (Lock(rde)) {
++    BeginAtomic(m, p, 1);
+     x = atomic_load_explicit((_Atomic(u8) *)p, memory_order_acquire);
+     y = atomic_load_explicit((_Atomic(u8) *)q, memory_order_relaxed);
+     y = Little8(y);
+diff --git a/blink/xchg.c b/blink/xchg.c
+index 827caf4..816a71c 100644
+--- a/blink/xchg.c
++++ b/blink/xchg.c
+@@ -35,6 +35,7 @@ void OpXchgGbEb(P) {
+      §7.3.1.2 */
+   if (!IsModrmRegister(rde)) {
+     p = ComputeReserveAddressWrite1(A);
++    BeginAtomic(m, p, 1);
+     *q = atomic_exchange_explicit((_Atomic(u8) *)p, *q, memory_order_acq_rel);
+     EndAtomic();
+   } else {

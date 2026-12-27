@@ -1,0 +1,47 @@
+blink patch 0043: a guest thread starts with the host's default floating point environment
+
+Bug: Blink leaves the host's floating point control register as it finds it, and does the guest's SSE arithmetic under
+it. On NetBSD 11.0_RC2 arm64 in a VMware Fusion guest on an Apple M1 every process starts with FPCR 03000000:
+denormals flushed to zero, and default NaNs (measured). So minpd, comparisons and additions of denormals gave other
+results than x86's. Such a kernel derives a process's first FPCR from MVFR1_EL1, which reads as zero in that VM
+(NetBSD's sys/arch/aarch64/aarch64/fpu.c and its commit message, read; it starts with FPCR 0 since 2026-09-16, on the
+netbsd-11 branch since 2026-09-18). Whatever else starts a process with an unusual environment does the same.
+
+Fix: SetMxcsr(), which each guest thread calls on its host thread, first does fesetenv(FE_DFL_ENV). General code, no
+#ifdef. It costs a register write per guest thread start, signal and ldmxcsr.
+
+Repro: test/fixtures/blink/denormal.c (test/blink-build.test.cjs "patch 0043"), with test/fixtures/blink/dazshim.c
+LD_PRELOADed into Blink, which sets the bits before main() on a Linux host.
+
+Evidence (2026-12-26):
+- linux-x64 (pet-power-plant, gcc), shim loaded, -m, with and without -j: before, all 5 lines 0 ("5e-324 > 0: 0"), rc
+  1; after, all 1, rc 0.
+- NetBSD arm64 VM: of a test of SSE and AVX instructions, 27 lines differed from x86's, and 1 does with 0043 (that
+  one, adcx's flags under the JIT, differs on x86-64 too).
+- linux-arm64 under qemu 10.2.1, FPCR.FZ set in a constructor linked into Blink: the same 27 and 1.
+Not changed: the guest's own FTZ and DAZ bits are still not honored.
+
+diff --git a/blink/mxcsr.c b/blink/mxcsr.c
+index 4906896..37b9bde 100644
+--- a/blink/mxcsr.c
++++ b/blink/mxcsr.c
+@@ -31,11 +31,19 @@
+ // One caveat is x87 arithmetic, which will round the same way as SSE,
+ // rather than consulting the rounding control of its own control word.
+ //
++// The host thread starts from the C library's default environment: a program
++// can find itself started with denormals flushed to zero, which makes
++// even a compare or a minpd wrong. The guest's own FTZ and DAZ bits are
++// kept in m->mxcsr but aren't passed along.
++//
+ // This also clears the exception flags of the host thread, since they
+ // are reported to the guest by GetMxcsr().
+ void SetMxcsr(struct Machine *m, u32 mxcsr) {
+   int mode;
+   m->mxcsr = mxcsr;
++#ifdef FE_DFL_ENV
++  fesetenv(FE_DFL_ENV);
++#endif
+   feclearexcept(FE_ALL_EXCEPT);
+   switch ((mxcsr & kMxcsrRc) >> 13) {
+ #ifdef FE_DOWNWARD

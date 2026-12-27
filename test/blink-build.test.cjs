@@ -1428,6 +1428,120 @@ test('patch 0012: CF is right after a JIT\'d add/adc with a negative immediate (
   }
 });
 
+// Runs fixture `name` with `args` under -m and without it, with the JIT and with the interpreter alone, and wants its exit
+// status 0 and `out`.
+function fixtureRight(t, name, out, args = []) {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, name);
+  if (!bin) return;
+  for (const mode of [['-m'], [], ['-m', '-j'], ['-j']]) {
+    // SIGKILL: a Blink that waits for its bus lock doesn't get to SIGTERM
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, bin, ...args], { ...blinkOpts(c), killSignal: 'SIGKILL' });
+    const what = `${[...mode, bin, ...args].join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`;
+    assert.strictEqual(r.status, 0, what);
+    assert.match(r.stdout, out, what);
+  }
+}
+
+// Patch 0043: NetBSD 11.0_RC2 arm64 in a VM starts every process with FPCR.FZ set, so Blink's guests took denormals
+// for zero. test/fixtures/blink/dazshim.c, LD_PRELOADed into Blink, starts it so on a Linux host. A static Blink never
+// loads it, and there this test can say nothing, so it skips rather than pass.
+test('patch 0043: the guest sees denormals though the host process started with them flushed to zero', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  if (process.platform !== 'linux' || !['x64', 'arm64'].includes(process.arch)) {
+    return t.skip('LD_PRELOAD of a constructor: linux-x64 and linux-arm64 hosts only');
+  }
+  const c = setup();
+  const bin = buildStatic(t, c, 'denormal');
+  if (!bin) return;
+  const so = path.join(c.tmp, 'dazshim.so');
+  const cc = spawnSync('cc', ['-shared', '-fPIC', '-O1', '-o', so, path.join(__dirname, 'fixtures', 'blink', 'dazshim.c')],
+    { encoding: 'utf8' });
+  if (cc.error) return t.skip(`no host cc to build dazshim: ${cc.error.message}`);
+  assert.strictEqual(cc.status, 0, `cc dazshim.c: ${cc.stderr}`);
+  for (const preload of [undefined, so]) {
+    for (const mode of [['-m'], [], ['-m', '-j'], ['-j']]) {
+      const loaded = path.join(c.tmp, 'dazshim.loaded');
+      fs.rmSync(loaded, { force: true });
+      const opts = blinkOpts(c);
+      if (preload) opts.env = { ...opts.env, LD_PRELOAD: preload, DAZSHIM_LOADED: loaded };
+      const r = spawnSync(path.join(c.out, 'blink'), [...mode, bin], opts);
+      if (preload && !fs.existsSync(loaded)) {
+        return t.skip('this Blink did not load the LD_PRELOADed shim (a static one, or another libc): nothing was tested');
+      }
+      assert.strictEqual(r.status, 0, `${mode.join(' ')}, shim ${!!preload}: exited ${r.status} (signal ${r.signal}): `
+        + `${r.stdout}${r.stderr.slice(0, 2000)}`);
+    }
+  }
+});
+
+test('patch 0044: pop to memory makes the address from rsp after the pop, and pops nothing if it faults', (t) => {
+  fixtureRight(t, 'popmem', /^1111 2222 77\n$/);
+  fixtureRight(t, 'lockfault', /^pop to memory that faults pops nothing: 1$/m, ['pop']);
+});
+
+// The order that 0045 is about shows on a weakly ordered CPU only; see its header. This is the bug it found on the way.
+test('patch 0045: fnstenv and fnsave across the end of a page', (t) => {
+  fixtureRight(t, 'x87env', /^fnstenv: 0 of 29 places wrong\nfnsave: 0 of 109 places wrong\n$/);
+});
+
+test('patch 0046: an instruction that faults half way over a page boundary has stored nothing', (t) => {
+  fixtureRight(t, 'lockfault', /^mov that faults stores nothing: 1$/m, ['stale']);
+});
+
+// Without the patch these hang, and the runner's timeout ends them.
+test('patch 0047: a locked instruction that faults, or whose process is killed, leaves no lock behind', (t) => {
+  fixtureRight(t, 'lockfault', /^locked instructions that fault let go: 1$/m, ['held']);
+  fixtureRight(t, 'lockfault', /^a process killed in a locked instruction doesn't stop the others: 1$/m, ['killed']);
+});
+
+// An earlier version took a lock from its holder after a second. With that all of these fail, but for `group` now and then.
+// On a host without PTHREAD_PROCESS_SHARED (NetBSD) a child had a bus of its own, and the ones that count updates failed.
+test('patch 0047: a bus lock is taken from a dead process at once, and from one that lives never', (t) => {
+  for (const [name, line] of [
+    ['stopped', 'a stopped process loses no update'],
+    ['group', 'a process stopped for long loses no update'],
+    ['child', 'a killed child is waited for by nobody'],
+    ['sibling', 'a killed sibling is waited for by nobody'],
+    ['grandchild', 'a killed grandchild is waited for by nobody'],
+    ['bystander', 'a stopped process holds up nobody who needs nothing of it'],
+    ['fds', 'a killed process that reused all descriptors is waited for by nobody'],
+  ]) fixtureRight(t, 'lockholder', new RegExp(`^${line}: 1$`, 'm'), [name]);
+});
+
+// Fails without the patches on any host with two CPUs; with one CPU it can hardly fail. The lines are the fixture's:
+// where the operand is, and what runs against `lock add`.
+test('patches 0048 to 0051: locked instructions lose none of each other\'s updates, on aligned words, across cache lines and across pages', (t) => {
+  const names = ['xor', 'inc-dec', 'xadd', 'btc', 'bts-btr', 'cmpxchg', 'cmpxchg8b'];
+  const lines = [...[...names, 'cmpxchg16b'].map((n) => `word ${n}`), ...names.map((n) => `line ${n}`), ...names.map((n) => `page ${n}`)];
+  fixtureRight(t, 'lockatomic', new RegExp(`^${lines.map((l) => `${l}: 0 of 5 rounds lost something\n`).join('')}cmpxchg8b that fails: rax=1 rdx=2\n$`));
+});
+
+test('patch 0049: lock bt is an invalid instruction, on memory that is not there too', (t) => {
+  fixtureRight(t, 'lockfault', /^lock bt is invalid: 1\nlock bt is invalid on memory that isn't there: 1\n$/, ['lockbt']);
+});
+
+test('patch 0052: the flags of scas, lodsl into rax, and maskmovdqu across the end of a page', (t) => {
+  fixtureRight(t, 'strops', /^maskmovdqu across a page: 1$/m);
+  fixtureRight(t, 'lockfault', /^maskmovdqu that faults stores nothing: 1$/m, ['maskmov']);
+});
+
+// rostore.txt is what the fixture prints on x86-64 Linux without Blink.
+test('patch 0054: stores to a read-only page fault as on x86, and change nothing', (t) => {
+  const want = fs.readFileSync(path.join(__dirname, 'fixtures', 'blink', 'rostore.txt'), 'utf8');
+  fixtureRight(t, 'rostore', new RegExp(`^${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+});
+
+// Right before the patch too on x86-64 and arm64 hosts, whose compilers make one access of a small memcpy(), but for the
+// last kind, a rep movsq onto itself, if clang compiled Blink.
+test('patch 0055: an aligned load or store of up to 8 bytes is seen whole', (t) => {
+  if (['arm', 'ia32', 'mips', 'mipsel', 'ppc'].includes(process.arch)) return t.skip('a 32-bit host moves 8 bytes as two times 4');
+  fixtureRight(t, 'onepiece', /^(?:[a-z0-9 ]+: whole\n){24}$/);
+});
+
 // Patches 0013 and 0014: the JIT on NetBSD. Upstream (fd4e51a, "Fix some NetBSD build errors / See #24") left HAVE_JIT
 // undefined on NetBSD, because PaX MPROTECT refused its mprotect() calls (jart/blink#24), and its configure takes the
 // host arch from `uname -m`, which is "evbarm" on NetBSD/arm64, so it never sets JIT_POSSIBLE (and the compiler flags
