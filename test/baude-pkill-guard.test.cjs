@@ -64,6 +64,9 @@ const pglog = (dir) => readLog(path.join(dir, 'pgrep.log'));
 // fork of the shell, not $$ and not an ancestor of $$.
 const HERE_PID = '$(exec sh -c "echo \\$PPID")';
 
+// Windows has neither where this looks, and baude does not run there: said as a skip, since a file with no test is an error.
+if (!SHELLS.length) test('the pkill and pgrep guard, under each bash and zsh here', { skip: `no bash or zsh on this host (${process.platform})` }, () => {});
+
 for (const sh of SHELLS) {
   const name = `${path.basename(sh)} (${sh})`;
 
