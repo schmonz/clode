@@ -732,6 +732,13 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
       tests.set(key, t);
     }
   }
+  // A suite row runs every file; any other declared job runs the files FILES (or UNJUDGED) lists for it, which
+  // ci-gate-placement holds to the workflows' text. A guard's records name test/guard.cjs, not its own file: any job.
+  const runsFile = (job, file) => {
+    const j = jobOf.get(job);
+    if (!j || j.suite || !manifest.files || file === 'test/guard.cjs') return true;
+    return ((manifest.files[file] || {}).jobs || []).includes(job) || !!((manifest.unjudged || {})[file] || {})[job];
+  };
   const findings = [];
   // A skip that states no reason (`skip: true`, or a boolean precondition) is a finding in ANY job, not only where it
   // skips everywhere: the job's log says "# SKIP" and nothing else, so nobody reading it can tell an absent tool from a
@@ -755,7 +762,7 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
     if (t.ran) continue;
     everywhere++;
     const classOf = (reason) => classes.find((k) => k.match.test(String(reason)));
-    const mayHaveRun = [...unseen.keys()].filter((job) => !t.skips.has(job));
+    const mayHaveRun = [...unseen.keys()].filter((job) => !t.skips.has(job) && runsFile(job, t.file));
     if (mayHaveRun.length && ![...t.skips.values()].every(classOf)) {
       cannotJudge.tests.push(`${t.file}: test "${t.name}"`);
       for (const job of mayHaveRun) cannotJudge.jobs.add(job);

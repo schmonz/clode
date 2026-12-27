@@ -302,6 +302,17 @@ test('skipped-everywhere: a job that stopped part way is unobserved for what it 
   assert.deepStrictEqual(done.findings.map((f) => f.slice(0, 5)), ['DARK:']);
 });
 
+test('skipped-everywhere: a missing job that does not run the file cannot have run the test: an engine leg hides nothing', () => {
+  const recs = { suite: [rec('t', { skip: 'whatever' }), ...CLASSED], leg: null };
+  const jobs = [{ id: 'suite', job: 'suite', suite: true }, { id: 'leg', job: 'leg' }];
+  const by = (files) => G.checkSkippedEverywhere(fxUnseen(recs, { test: 'success', leg: 'cancelled' }, { manifest: { jobs, files } })).findings;
+  assert.match(by({ 'test/other.test.cjs': { jobs: ['leg'] } }).join('\n'), /^DARK: test\/a\.test\.cjs: test "t"/);
+  assert.match(by({ 'test/a.test.cjs': { jobs: ['leg'] } }).join('\n'), /^UNOBSERVED: .* because leg \(cancelled, no gate list\)/);
+  // a suite row runs every file there is
+  const noRow = G.checkSkippedEverywhere(fxUnseen({ suite: null, leg: recs.suite }, { test: 'cancelled', leg: 'success' }, { manifest: { jobs, files: {} } })).findings;
+  assert.match(noRow.join('\n'), /^UNOBSERVED: .* because suite \(cancelled, no gate list\)/);
+});
+
 test('skipped-everywhere: with a job unobserved, no class is called unused or overdue, and the note says so', () => {
   const recs = { a: [rec('t', { skip: 'no engine' })], mac: null };
   const r = G.checkSkippedEverywhere(fxUnseen(recs, { a: 'success', mac: 'cancelled' }, { today: '2027-01-01' }));
