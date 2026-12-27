@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 // tui-screen.cjs SECONDS [--send-hex HEX] [--then-hex HEX@DELAY] [--signal NAME@DELAY] [--rows R --cols C] -- cmd [args...]
-// tui-screen.cjs 0 --script FILE [--settle-ms N] [--max-settle-ms M] [--boot-settle-ms Q]
+// tui-screen.cjs 0 --script FILE [--stop-on quota] [--settle-ms N] [--max-settle-ms M] [--boot-settle-ms Q]
 //                [--boot-max-ms B] [--rows R --cols C] -- cmd [args...]
 //
 // JS port of tui_screen.py. Drives a TUI command under a real pseudo-terminal
@@ -180,11 +180,15 @@ function parseArgs(argv) {
     }
   }
   const LIMITS = { '--settle-ms': 'settleMs', '--max-settle-ms': 'maxSettleMs', '--boot-settle-ms': 'bootSettleMs', '--boot-max-ms': 'bootMaxMs' };
-  const FLAGS = ['--send-hex', '--then-hex', '--signal', '--rows', '--cols', '--resize', '--script', '--harness', ...Object.keys(LIMITS)];
+  const FLAGS = ['--send-hex', '--then-hex', '--signal', '--rows', '--cols', '--resize', '--script', '--stop-on', '--harness', ...Object.keys(LIMITS)];
   let harness = null;
   while (argv.length >= 2 && FLAGS.includes(argv[1])) {
     const v = argv[2];
     if (argv[1] === '--script') script = v;
+    else if (argv[1] === '--stop-on') {
+      if (v !== 'quota') throw new Error('--stop-on expects quota');
+      limits.stopOnQuota = true;
+    }
     else if (argv[1] === '--harness') harness = v;
     else if (LIMITS[argv[1]]) {
       // Refused, not defaulted: a NaN limit makes every settle comparison false, so the
@@ -220,12 +224,13 @@ function parseArgs(argv) {
   sends.sort((a, b) => a[0] - b[0]);
   if (argv.length < 3 || argv[1] !== '--') {
     process.stderr.write('usage: tui-screen.cjs SECONDS [--cells] [--send-hex HEX] [--then-hex HEX@DELAY] [--signal NAME@DELAY] [--resize COLSxROWS@DELAY] [--rows R --cols C] -- cmd ...\n'
-      + '       tui-screen.cjs 0 --script FILE [--settle-ms N] [--max-settle-ms M] [--boot-settle-ms Q] [--boot-max-ms B] [--rows R --cols C] -- cmd ...\n');
+      + '       tui-screen.cjs 0 --script FILE [--stop-on quota] [--settle-ms N] [--max-settle-ms M] [--boot-settle-ms Q] [--boot-max-ms B] [--rows R --cols C] -- cmd ...\n');
     process.exit(2);
   }
   // A script's output is a sequence of CELL frames: there is no text form of it. SECONDS is
   // not consulted with --script; every wait is bounded by the settle caps instead.
   if (script !== null) cells = true;
+  else if (limits.stopOnQuota) throw new Error('--stop-on requires a script');
   return { secs: parseFloat(argv[0]), cmd: argv.slice(2), sends, resizes, signals, rows, cols, cells, script, chunkLog, harness, ...limits };
 }
 
@@ -384,6 +389,14 @@ async function main() {
 // frame is marked unsettled and no frame is invented for a step it never saw.
 async function runScript({ steps, child, term, state, spawnedAt, opts }) {
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const quota = opts.stopOnQuota && require('./borrowed-login.cjs').quotaProblem;
+  // A prompt or Enter could select a menu item. Save the frame as soon as the menu
+  // appears, even when the expected echo will never arrive.
+  let stoppedFrame;
+  const stop = () => {
+    if (quota && !stoppedFrame && quota(screenText(term))) stoppedFrame = dumpCells(term);
+    return stoppedFrame;
+  };
   const onScreen = (text) => {
     for (let y = 0; y < term.rows; y++) {
       const line = visibleLine(term, y);
@@ -395,7 +408,7 @@ async function runScript({ steps, child, term, state, spawnedAt, opts }) {
     for (;;) {
       await sleep(50);
       const now = Date.now();
-      if (state.exited) return { settled: false, ms: now - since };
+      if (state.exited || stop()) return { settled: false, ms: now - since };
       const shown = until === undefined || onScreen(until);
       const v = settleVerdict({ now, since, lastOut: state.lastOut, quietMs, maxMs, needOutput, shown });
       if (v !== 'wait') return { settled: v === 'settled', ms: now - since };
@@ -406,12 +419,13 @@ async function runScript({ steps, child, term, state, spawnedAt, opts }) {
     // xterm parses writes asynchronously: an empty write's callback runs once everything
     // written before it is on the screen, so the frame can never miss the last paint.
     await new Promise((r) => term.write('', r));
-    frames.push({ label, settled: s.settled, ms: s.ms, frame: dumpCells(term) });
+    // Also check the flushed frame immediately before handing off to the next step.
+    frames.push({ label, settled: s.settled, ms: s.ms, frame: stop() || dumpCells(term) });
     if (process.env.TUI_DEBUG) process.stderr.write(`frame ${JSON.stringify(label)} settled=${s.settled} ms=${s.ms}\n`);
   };
   await snap('boot', await settle(spawnedAt, opts.bootSettleMs, opts.bootMaxMs, true));
   for (const st of steps) {
-    if (state.exited) break;
+    if (state.exited || stoppedFrame) break;
     state.current = st.label;
     let since = Date.now();
     if (st.send !== undefined) {

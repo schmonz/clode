@@ -97,6 +97,7 @@ function driveArgs(sbx, opts) {
   const args = [String(opts.seconds)];
   if (opts.cells) args.push('--cells');
   if (opts.scriptFile) args.push('--script', opts.scriptFile);
+  if (opts.stopOnQuota) args.push('--stop-on', 'quota');
   for (const [k, flag] of [['settleMs', '--settle-ms'], ['maxSettleMs', '--max-settle-ms'],
     ['bootSettleMs', '--boot-settle-ms'], ['bootMaxMs', '--boot-max-ms']]) {
     if (opts[k] != null) args.push(flag, String(opts[k]));

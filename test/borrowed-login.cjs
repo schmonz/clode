@@ -190,7 +190,7 @@ async function borrowedTurn({ cmd, dir, realHome, security, prompt, echo, answer
   const { captureSession, frameText } = require('./e2e-pty.cjs');
   const login = borrowLogin({ dir, realHome, security });
   const s = await captureSession({ env: login.env(process.env), home: login.home }, {
-    rows: 40, cols: 100, maxSettleMs, env, cmd,
+    rows: 40, cols: 100, maxSettleMs, env, cmd, stopOnQuota: true,
     script: [{ label: 'type', send: Buffer.from(prompt, 'utf8').toString('hex'), until: echo }, { label: 'turn', send: '0d', until: answer }],
   });
   const last = s.frames[s.frames.length - 1];

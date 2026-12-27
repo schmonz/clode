@@ -53,6 +53,36 @@ test('only the limit menu identifies quota, and only a recognized reset time lea
   assert.equal(quotaProblem('I hit a limit and may switch to usage credits'), null);
 });
 
+// Exercise the actual scripted sends. This fake TUI logs every byte, and Enter dismisses
+// the menu, so a driver that checks only the final screen cannot pass.
+describe('borrowed turn input', { concurrency: 3 }, () => {
+  for (const stage of ['boot', 'type', 'answer']) {
+    test(`borrowed turn stops at the ${stage} screen`, { skip: SKIP || require('./live-frame-gate.cjs').ptyHarnessSkipReason() || false }, async (t) => {
+      const l = lender(t);
+      const file = path.join(l.dir, 'input');
+      const prompt = '6 times 7';
+      const fake = `
+        const fs = require('node:fs'), stage = ${JSON.stringify(stage)}, menu = ${JSON.stringify(menu)};
+        const paint = (s) => process.stdout.write('\\x1b[2J\\x1b[H' + s);
+        process.stdin.setRawMode(true);
+        process.stdin.on('data', (bytes) => {
+          fs.appendFileSync(${JSON.stringify(file)}, bytes);
+          if (bytes.includes(13)) paint('● 42');
+          else paint(stage === 'type' ? menu : bytes.toString());
+        });
+        paint(stage === 'boot' ? menu : 'Ready');
+      `;
+      const turn = await borrowedTurn({ cmd: [process.execPath, '-e', fake], dir: path.join(l.dir, 'turn'),
+        realHome: l.realHome, security: l.security, prompt, echo: prompt, answer: '42', maxSettleMs: 3000 });
+      const typed = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+      assert.equal(typed, stage === 'boot' ? '' : stage === 'type' ? prompt : prompt + '\r');
+      assert.equal(turn.frames.at(-1).label, stage === 'answer' ? 'turn' : stage);
+      if (stage === 'answer') assert.ok(replied(turn.text, '42'));
+      else assert.equal(quotaProblem(turn.text), quotaProblem(menu));
+    });
+  }
+});
+
 test('only a validated local live recorder checks login, before staging anything', async () => {
   const { main } = await import('../scripts/fidelity-matrix-record.mjs');
   const calls = [];
