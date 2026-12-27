@@ -149,7 +149,7 @@ function connectError(e, host, port) {
   if (e && e._shimLookup) return e._shimLookup;
   if (e && (e.code === 'EAI_NONAME' || e.code === 'ENOTFOUND')) {
     return Object.assign(coded(Error, `getaddrinfo ENOTFOUND ${host}`, 'ENOTFOUND'),
-      { errno: -3008, syscall: 'getaddrinfo', hostname: host });
+      { errno: (require('../internal/uv-errors.cjs').uvErrorByName('ENOTFOUND') || {}).errno, syscall: 'getaddrinfo', hostname: host });
   }
   if (e instanceof AggregateError) {
     const errors = e.errors.map((x) => (x && x.address !== undefined && x.syscall ? x : systemError(x, 'connect', (x && x.address) || host, port)));
