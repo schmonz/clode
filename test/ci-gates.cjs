@@ -718,12 +718,15 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
 // such a test is UNOBSERVED ("cannot judge"), never "skipped everywhere", and no class is called unused or overdue on
 // those lists. Still red, as checkRan's UNOBSERVED is: re-run the job. A job that concluded success ran all it runs; so did
 // a suite row whose list holds run:end (test/run-end.cjs), whatever needs.test says of its neighbours.
+// NOR HAS A FILE THAT DIED: node --test stands in for a file whose process ended early (or that registered no test) with
+// one record under the file's own name, and goes on. That job is unseen for that file, whatever its result or run:end say.
 // NOR HAS A JOB THAT HAD NO ENGINE: when the leg that builds it did not succeed, a skip for want of it is that leg's
 // silence (ci 52085926940: tjs-macos cancelled, node-shim-oracle-darwin ran on and skipped 59 tests), whatever the job's result.
 const NO_ENGINE_SKIP = /(?:^|: skipped — )(?:no (?:\w+ ){0,3}(?:engine|tjs)\b|needs an engine and )|need the engine's own report/;
 // records: Map(job id -> [record] | null); manifest and needs as checkRan's. -> { findings, examined, note }
-function checkSkippedEverywhere({ records, manifest = null, needs = null, classes = require('./skip-classes.cjs').SKIP_CLASSES, today = new Date().toISOString().slice(0, 10) }) {
+function checkSkippedEverywhere({ records, manifest = null, needs = null, registry = [], classes = require('./skip-classes.cjs').SKIP_CLASSES, today = new Date().toISOString().slice(0, 10) }) {
   const jobOf = new Map(((manifest && manifest.jobs) || []).map((j) => [j.id, j]));
+  const guardOf = (name) => String(name).replace(/^guard (gate|control): | can fail$/g, '');
   const unseen = new Map();   // job id -> why its silence about a test says nothing
   for (const [job, rs] of records) {
     const need = jobOf.has(job) && needs && needs[needKey(jobOf.get(job), manifest)];
@@ -732,9 +735,11 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
     else if (result && result !== 'success' && !(jobOf.has(job) && jobOf.get(job).suite && rs.some((r) => r.type === 'run:end'))) unseen.set(job, `${result}, ${rs.length} test(s) reported`);
   }
   const tests = new Map();
+  const died = new Map();   // job id -> the files node stood in for there
   for (const [job, rs] of records) {
     for (const r of rs || []) {
       if (r.type !== 'test:pass' && r.type !== 'test:fail') continue;
+      if (repoFile(r.file) && repoFile(r.name) === repoFile(r.file)) { died.set(job, (died.get(job) || new Set()).add(repoFile(r.file))); continue; }
       const key = `${repoFile(r.file) || r.file}\u0000${r.name}`;
       const t = tests.get(key) || { file: repoFile(r.file) || r.file, name: r.name, ran: false, skips: new Map() };
       if (r.type === 'test:pass' && r.skip === undefined && r.todo === undefined) t.ran = true;
@@ -750,10 +755,17 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
     const j = jobOf.get(job);
     if (!j || j.suite || !manifest.files) return true;
     if (file === 'test/guard.cjs') {
-      const at = (manifest.placed || {})[String(name).replace(/^guard (gate|control): | can fail$/g, '')];
+      const at = (manifest.placed || {})[guardOf(name)];
       return !j.leg || !!(at && at.jobs.includes(job));
     }
     return ((manifest.files[file] || {}).jobs || []).includes(job) || !!((manifest.unjudged || {})[file] || {})[job];
+  };
+  // Did the file that holds T die in JOB? A guard's file is the registry's word; one it does not know may be any that died.
+  const guardFile = new Map(registry.map((g) => [g.name, g.file]));
+  const diedIn = (job, t) => {
+    if (!died.has(job)) return false;
+    const file = t.file === 'test/guard.cjs' ? guardFile.get(guardOf(t.name)) : t.file;
+    return !file || died.get(job).has(file);
   };
   // The unseen leg whose engine JOB lacked, if that is why it skipped.
   const legMissing = (job, reason) => {
@@ -785,11 +797,15 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
     const classOf = (reason) => classes.find((k) => k.match.test(String(reason)));
     const mayHaveRun = [...unseen.keys()].filter((job) => !t.skips.has(job) && runsFile(job, t.file, t.name));
     const noEngine = [...t.skips].map(([job, reason]) => [job, legMissing(job, reason)]).filter(([, leg]) => leg);
-    if ((mayHaveRun.length || noEngine.length) && ![...t.skips.values()].every(classOf)) {
+    const dead = [...died.keys()].filter((job) => !unseen.has(job) && !t.skips.has(job) && diedIn(job, t));
+    if ((mayHaveRun.length || noEngine.length || dead.length) && ![...t.skips.values()].every(classOf)) {
       cannotJudge.tests.push(`${t.file}: test "${t.name}"`);
       for (const [job, leg] of noEngine) {
         cannotJudge.jobs.set(job, `it had no engine: ${leg} ${unseen.get(leg)}`);
         cannotJudge.rerun.add(leg);
+      }
+      for (const job of dead) {
+        if (!cannotJudge.jobs.has(job)) cannotJudge.jobs.set(job, `${died.get(job).size} file(s) ended there before reporting every test: ${[...died.get(job)].join(', ')}`);
       }
       for (const job of mayHaveRun) if (!cannotJudge.jobs.has(job)) cannotJudge.jobs.set(job, unseen.get(job));
       continue;
@@ -808,7 +824,7 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
       + `${[...cannotJudge.jobs].map(([j, why]) => `${j} (${why})`).join(', ')} may have run them: ${shown.join('; ')}`
       + `${cannotJudge.tests.length > shown.length ? `; and ${cannotJudge.tests.length - shown.length} more` : ''}. Re-run ${rerun.join(', ')}.`);
   }
-  for (const c of unseen.size ? [] : classes) {
+  for (const c of unseen.size || died.size ? [] : classes) {
     if (hits.get(c.name) === 0) findings.push(`skip class ${c.name} matches no test skipped everywhere: its gap is closed, delete it`);
     else if (c.until < today) {
       findings.push(`skip class ${c.name} (${c.kind}, ${hits.get(c.name)} skip(s)) was due for review on ${c.until}: `
@@ -818,7 +834,8 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
   const byClass = classes.map((c) => `${c.name}=${hits.get(c.name)}`).join(' ');
   return { findings, examined: tests.size, note: `${tests.size} test(s) across ${records.size} job(s); ${everywhere} skipped in `
     + `every job that ran them. By class: ${byClass}`
-    + `${unseen.size ? `; not observed: ${[...unseen].map(([j, why]) => `${j} (${why})`).join(', ')}, so no skip class was judged unused or overdue` : ''}` };
+    + `${unseen.size ? `; not observed: ${[...unseen].map(([j, why]) => `${j} (${why})`).join(', ')}, so no skip class was judged unused or overdue` : ''}`
+    + `${died.size ? `; ended before reporting every test: ${[...died].map(([j, fsOf]) => `${j}: ${[...fsOf].join(', ')}`).join('; ')}` : ''}` };
 }
 
 // Read every job's gate list from `root` (one dir per artifact, gates-ran-<id>, *.jsonl at any

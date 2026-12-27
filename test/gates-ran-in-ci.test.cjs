@@ -371,6 +371,70 @@ test('skipped-everywhere: a suite row whose list says it ran to its end is seen,
   assert.match(run([END], null).join('\n'), /^UNOBSERVED: .* because ubuntu \(failure, no gate list\)/);
 });
 
+// run:end says the runner ended, not that every file did: `node --test` reports a file whose process died under the FILE'S
+// OWN NAME and goes on to its summary. What that file had left to say is unknown, whatever run:end or the result says.
+const standIn = (file, type = 'test:fail') => ({ type, file: `/w/${file}`, name: file });
+test('skipped-everywhere: a job is unseen for a file that died in it, and seen for every other', () => {
+  const END = { type: 'run:end' };
+  const manifest = { jobs: [{ id: 'win', job: 'suite', suite: true }, { id: 'ubuntu', job: 'suite', suite: true }], files: {} };
+  const at = (file, name) => ({ ...rec(name, { skip: 'whatever' }), file: `/w/${file}` });
+  const run = (ubuntu, { win = [], result = 'failure', registry } = {}) => G.checkSkippedEverywhere(fxUnseen(
+    { win: [...CLASSED, at('test/b.test.cjs', 'b1'), at('test/b.test.cjs', 'b2'), at('test/c.test.cjs', 'c1'), at('test/c.test.cjs', 'c2'), ...win, END], ubuntu },
+    { test: result }, { manifest, registry })).findings;
+  const both = 'UNOBSERVED: cannot judge 4 test(s) skipped in every list there is, because ubuntu (2 file(s) ended there before reporting every test: test/b.test.cjs, test/c.test.cjs) may have run them: '
+    + 'test/b.test.cjs: test "b1"; test/b.test.cjs: test "b2"; test/c.test.cjs: test "c1"; test/c.test.cjs: test "c2". Re-run ubuntu.';
+  for (const result of ['failure', 'success']) {
+    assert.deepStrictEqual(run([standIn('test/b.test.cjs'), standIn('test/c.test.cjs'), END], { result }), [both]);
+  }
+  // Windows' separators; and a file node calls passing though it reported nothing (it registered no test) is one too
+  assert.deepStrictEqual(run([{ type: 'test:fail', file: 'D:\\a\\clode\\test\\b.test.cjs', name: 'test\\b.test.cjs' }, standIn('test/c.test.cjs', 'test:pass'), END]), [both]);
+  // it died part way: judged on what it said, unknown for the rest
+  const part = run([at('test/b.test.cjs', 'b1'), standIn('test/b.test.cjs'), at('test/c.test.cjs', 'c1'), at('test/c.test.cjs', 'c2'), END]);
+  assert.strictEqual(part.filter((f) => f.startsWith('DARK')).length, 6, part.join('\n'));   // b1, c1, c2, in both jobs
+  assert.match(part.filter((f) => !f.startsWith('DARK')).join('\n'), /^UNOBSERVED: cannot judge 1 test\(s\) .*test\/b\.test\.cjs: test "b2"\. Re-run ubuntu\.$/);
+  // CONTROL: nothing died, so silence is absence
+  assert.strictEqual(run([END]).length, 4);
+  // a guard's record names test/guard.cjs: the registry says which file it is in
+  const guard = { ...rec('guard gate: g', { skip: 'whatever' }), file: '/w/test/guard.cjs' };
+  const g = (file) => run([standIn('test/b.test.cjs'), END], { win: [guard], registry: [{ name: 'g', file }] }).filter((f) => /guard gate: g/.test(f)).map((f) => f.split(':')[0]);
+  assert.deepStrictEqual(g('test/b.test.cjs'), ['UNOBSERVED']);
+  assert.deepStrictEqual(g('test/other.test.cjs'), ['DARK']);
+});
+
+test('skipped-everywhere: a real file that kills itself, through the reporting test/run.mjs uses, is unseen there', (t) => {
+  const { gatesReportArgs, writeRunEnd } = require('./run-end.cjs');
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clode-dead-file-')));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(root, 'test'));
+  const src = {
+    'test/dead.test.cjs': "process.kill(process.pid, 'SIGKILL');",
+    'test/part.test.cjs': "const { test } = require('node:test'); test('p1', { skip: 'whatever' }, () => {}); test('p2', () => new Promise((r) => { setTimeout(() => process.kill(process.pid, 'SIGKILL'), 500); })); test('p3', { skip: 'whatever' }, () => {});",
+    'test/fine.test.cjs': "require('node:test').test('f1', { skip: 'whatever' }, () => {});",
+  };
+  for (const [f, text] of Object.entries(src)) fs.writeFileSync(path.join(root, f), text);
+  const lists = path.join(root, 'lists');
+  const report = path.join(lists, 'gates-ran-ubuntu');
+  const env = { ...process.env };
+  for (const k of Object.keys(env)) if (k.startsWith('NODE_TEST_')) delete env[k];   // a runner of its own, not this one's child
+  delete env.NODE_OPTIONS;
+  const res = require('node:child_process').spawnSync(process.execPath,
+    ['--test', '--test-reporter', 'tap', '--test-reporter-destination', 'stdout', ...gatesReportArgs(report), ...Object.keys(src).map((f) => path.normalize(f))],
+    { cwd: root, encoding: 'utf8', env, timeout: 60000 });
+  writeRunEnd(report, res, /^# tests \d+/m.test(res.stdout));
+  const jobs = [{ id: 'win', job: 'suite', suite: true }, { id: 'ubuntu', job: 'suite', suite: true }];
+  const records = G.readRecords(lists, jobs);
+  assert.ok(records.get('ubuntu').some((r) => r.type === 'run:end'), `the runner ended by itself: ${res.status} ${res.signal}\n${res.stderr}`);
+  const at = (file, name) => ({ ...rec(name, { skip: 'whatever' }), file: `D:\\a\\clode\\clode\\${file.replace('/', '\\')}` });
+  records.set('win', [at('test/dead.test.cjs', 'd1'), at('test/part.test.cjs', 'p3'), at('test/fine.test.cjs', 'f1'), { type: 'run:end' }]);
+  const r = G.checkSkippedEverywhere({ records, manifest: { jobs, files: {} }, needs: { test: { result: 'failure' } }, classes: [], today: '2026-12-07' });
+  const said = (w) => r.findings.filter((f) => f.startsWith(w)).join('\n');
+  assert.match(said('UNOBSERVED'), /because ubuntu \(2 file\(s\) ended there before reporting every test: test\/dead\.test\.cjs, test\/part\.test\.cjs\) may have run them: .*test "d1"/);
+  assert.match(said('UNOBSERVED'), /test "p3"/);
+  assert.match(said('DARK'), /test "f1"/);
+  assert.doesNotMatch(said('DARK'), /"d1"|"p3"/);
+  assert.match(fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8'), /const gatesReport = gatesReportArgs\(process\.env\.CLODE_GATES_REPORT\);/);
+});
+
 test('run-end: written when node --test ended by itself with a summary, and never else; test/run.mjs writes it', (t) => {
   const { writeRunEnd } = require('./run-end.cjs');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clode-run-end-'));

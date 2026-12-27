@@ -7,7 +7,7 @@
 // nonzero on any test failure or hermeticity violation.
 import { spawnSync, execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -723,13 +723,8 @@ const keepCrashEvidence = (tap, since) => {
 // (test/cell-reporter.mjs) writes one JSON line per finished test to <dir>/suite.jsonl. CI's suite
 // job uploads that dir, and test/gates-ran-in-ci.test.cjs holds the job to the gates
 // test/ci-gates.cjs says it must run: a gate that skipped here is then named, not counted.
-const gatesReport = process.env.CLODE_GATES_REPORT
-  ? (fs.mkdirSync(process.env.CLODE_GATES_REPORT, { recursive: true }),
-  // A file URL, not a path: node imports a custom reporter, and a Windows path (D:\...) is not an
-  // import specifier.
-  ['--test-reporter', pathToFileURL(path.join(HERE, 'cell-reporter.mjs')).href,
-    '--test-reporter-destination', path.join(process.env.CLODE_GATES_REPORT, 'suite.jsonl')])
-  : [];
+const { gatesReportArgs, writeRunEnd } = require('./run-end.cjs');
+const gatesReport = gatesReportArgs(process.env.CLODE_GATES_REPORT);
 const mainSince = Date.now();
 // GitHub Actions annotations a test raised (test/gha-annotate.cjs): the TAP reporter would bury them behind "# ", so
 // they are collected here and printed raw after the run, where GitHub reads them.
@@ -756,7 +751,7 @@ try { tapText = fs.readFileSync(tapCopy, 'utf8'); } catch { /* runner never wrot
 finally { try { fs.unlinkSync(tapCopy); } catch { /* best-effort cleanup */ } }
 if (tapText && keepCrashEvidence(tapText, mainSince)) fails = 1;
 const testsRan = tapText ? tapText.match(/^# tests (\d+)/m) : null;
-require('./run-end.cjs').writeRunEnd(process.env.CLODE_GATES_REPORT, res, !!testsRan);
+writeRunEnd(process.env.CLODE_GATES_REPORT, res, !!testsRan);
 if (!testsRan) {
   console.error('run: could not read a test-run summary at all (no "# tests N" from node:test) — '
     + 'the runner may not have executed ANYTHING. Treating this as a hard failure, not a pass.');
