@@ -136,7 +136,7 @@ text (`frameText(frame)`) — never model prose. Real exports:
 `seedClaudeProfile(home, opts)`, `captureSession(sbx, opts)`,
 `captureBoot(sbx, opts)`, `frameText(frame)`, where `sbx` is a `sandbox()` from
 `test/e2e.cjs` (`{dir, home, stateRoot, env}`). Live examples:
-`test/e2e-tui-tjs.test.cjs`, `test/e2e-doctor-parity.test.cjs`, and this task's
+`test/e2e-tui-tjs.test.cjs` and this task's
 `test/fidelity/stale-frames.pty.test.cjs`.
 
 **Never a fixed window.** A session is a script of steps (`send` a hex
@@ -209,10 +209,9 @@ test('<row: a rendered-frame marker appears/disappears as expected>', (t) => {
 original plan for this template imagined driving *both* naude and quaude
 under one call (`makeWsWorlds()`/`worlds.naude`/`worlds.quaude`) — those
 names never existed in `test/e2e-pty.cjs`. The closest real two-sided PTY
-capture is `test/e2e-doctor-parity.test.cjs`, which captures the **native**
-provider binary and quaude side by side and diffs them with
-`test/doctor-parity.cjs` — but that diff is itself still `t.skip`'d pending an
-allowlist (see that file's comment), and there's no equivalent that captures
+capture is `test/fidelity/interactive-session-diff.test.cjs`, which runs the
+**native** provider binary and quaude through the same scripted session and
+compares every frame cell by cell — but there's no equivalent that captures
 a **naude** SEA build's live render (naude is packaged, not just staged, so
 driving one under a PTY needs its own `clode build naude`, not yet wired
 into this harness). If a row genuinely needs a naude-vs-quaude *render* diff
@@ -299,5 +298,5 @@ test('<row: a full turn produces the expected side effect>', async (t) => {
 |---|---|---|---|
 | deterministic engine behavior (fs/signals/spawn/env) | (a1) | `node-shim-helper.cjs` | `test/node-shim-large-output.test.cjs`, `test/node-shim-cloexec.test.cjs` |
 | deterministic behavior needing the full bundled CLI | (a2) | `oracle-models.cjs` | `test/node-shim-roundtrip-oracle.test.cjs` |
-| interactive TUI / render | (b) | `e2e-pty.cjs` + `tui-screen.cjs`, gated `CLODE_LIVE_RENDER` | `test/e2e-tui-tjs.test.cjs`, `test/e2e-doctor-parity.test.cjs`, `test/fidelity/stale-frames.pty.test.cjs` |
+| interactive TUI / render | (b) | `e2e-pty.cjs` + `tui-screen.cjs`, gated `CLODE_LIVE_RENDER` | `test/e2e-tui-tjs.test.cjs`, `test/fidelity/stale-frames.pty.test.cjs` |
 | model-nondeterministic (turns, tools, MCP, subagents) | (c) | `mock-anthropic-helper.cjs` + `oracle-models.cjs` | `test/node-shim-agentic.test.cjs` |

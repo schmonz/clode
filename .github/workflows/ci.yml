@@ -1315,29 +1315,16 @@ jobs:
   # interactive-render-diff 2/2, interactive-resize-diff 2/2, update-notify.pty
   # 3/3 (11 CLODE_LIVE_RENDER tests + 3 update-notify = 14 running here).
   #
-  # NOT included, out of the 13 — two fail the "must be able to fail
-  # MEANINGFULLY" bar for a reason specific to THIS environment, not the
-  # platform gate, both discovered by actually running them here:
-  #   e2e-doctor-parity.test.cjs (2)    needs a LOGGED-IN provider profile for
-  #                                      /doctor to open its full-screen report
-  #                                      — without one it hard-FAILS (no
-  #                                      precondition-skip guard the way
-  #                                      stale-frames.pty has one): "both
-  #                                      /doctor renders were captured" and the
-  #                                      parity assertion both threw here. That
-  #                                      would make this job permanently red
-  #                                      for an environmental gap, not a
-  #                                      regression — a gate that CANNOT pass
-  #                                      is not a signal. Needs a seeded
-  #                                      logged-in fixture before it can join.
-  #   fidelity/stale-frames.pty.test.cjs (2)  same missing-login precondition,
-  #                                      but this file guards it correctly
-  #                                      (t.skip, not a thrown assertion) —
-  #                                      verified 2/2 skip cleanly here. Left
-  #                                      out anyway: with no logged-in fixture
-  #                                      it would skip on every run forever,
-  #                                      asserting nothing for its share of
-  #                                      the job's runtime.
+  # NOT included, out of the 13 — one fails the "must be able to fail
+  # MEANINGFULLY" bar (a second, e2e-doctor-parity.test.cjs, was deleted
+  # 2026-12-27: test/doctor-cli-parity.test.cjs covers doctor parity):
+  #   fidelity/stale-frames.pty.test.cjs (2)  it waits for /doctor's full-screen
+  #                                      report, which upstream stopped drawing
+  #                                      by 2.1.251 (a login does not bring it
+  #                                      back: test/fidelity/RESULTS.md, F3), so
+  #                                      it would skip on every run, asserting
+  #                                      nothing for its share of the job's
+  #                                      runtime.
   # (interactive-live-turn.test.cjs's 2 are also CLODE_LIVE_RENDER-gated but
   # counted separately by BACKLOG — CLODE_LIVE_ONLINE, real API calls/tokens,
   # a different axis entirely, out of scope here on its own merits.)

@@ -1,7 +1,8 @@
 'use strict';
 // `claude doctor` vs `quaude doctor` — the STRUCTURED, non-interactive doctor.
 //
-// WHY THIS EXISTS, AND WHY IT IS NOT test/e2e-doctor-parity.test.cjs. That file drives
+// WHY THIS EXISTS, AND WHY IT IS NOT test/e2e-doctor-parity.test.cjs (deleted 2026-12-27; this file is
+// what covers doctor parity). That file drove
 // the IN-SESSION `/doctor`, which as of 2.1.260 is an agent turn: a model runs shell
 // commands and writes prose about them. Two runs of the SAME binary do not match, so a
 // parity assertion over it is void (see BACKLOG.md). The CLI subcommand `claude doctor`

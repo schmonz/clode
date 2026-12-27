@@ -7,16 +7,16 @@
 # the "clode" side of this comparison has to be a BUILT quaude, not bare `./scripts/stage0.mjs`
 # (which is clode's own dispatch surface: it prints usage + exits 2 with no /doctor
 # to capture). This script builds one the same way test/e2e-doctor-parity.test.cjs
-# does (same-provider-bundle discipline, hermetic CLODE_CACHE) and drives that.
+# (deleted 2026-12-27) did (same-provider-bundle discipline, hermetic CLODE_CACHE) and drives that.
 #
 # SIDE EFFECTS: spawns the REAL native `claude` and a built quaude, which render the
 # /doctor screen. On macOS this probes the login Keychain and may pop system dialogs,
-# and may touch the network — the same reason the live e2e-doctor-parity test is
+# and may touch the network — the same reason the live PTY tests are
 # opt-in (CLODE_LIVE_RENDER=1). Run this only when you intend to.
 #
-# REFRESH POLICY: regenerate when bumping the pinned bundle version, or when a dev with
-# both native `claude` and clode installed sees the live parity test (e2e-doctor-parity,
-# run with CLODE_LIVE_RENDER=1) flag a new INTENDED deviation. Requires a native `claude`
+# REFRESH POLICY: regenerate when bumping the pinned bundle version, but only against an
+# upstream whose /doctor still draws the full-screen report: since 2.1.251 it is a model turn, and
+# this capture fails (test/fidelity/RESULTS.md). Requires a native `claude`
 # on PATH, a built tjs template (CLODE_TJS, or run scripts/build-tjs.cjs first), and the
 # node-pty harness installed.
 set -eu

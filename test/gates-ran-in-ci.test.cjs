@@ -249,7 +249,7 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
     assert.match(m[0].replace(/^[`']/, '').replace(/\$\{[^}]+\}/, '/p'), pr.NATIVE_ABSENT_SKIP, file);
   }
   // the tests that take no native from PATH (test/native-not-from-path.test.cjs) give runnableNativeSkip's reason
-  for (const file of ['doctor-cli-parity.test.cjs', 'e2e-doctor-parity.test.cjs', 'live-frame-gate.cjs', 'fidelity/interactive-render-diff.test.cjs',
+  for (const file of ['doctor-cli-parity.test.cjs', 'live-frame-gate.cjs', 'fidelity/interactive-render-diff.test.cjs',
     'fidelity/interactive-resize-diff.test.cjs', 'node-shim-buffer-isascii.test.cjs', 'node-shim-tls-secure-context.test.cjs',
     'node-shim-bun-version.test.cjs', 'node-shim-intl.test.cjs']) {
     assert.match(read(file), /runnableNativeSkip\((?:env)?\)/, `${file} no longer gives runnableNativeSkip's native-absent reason`);
