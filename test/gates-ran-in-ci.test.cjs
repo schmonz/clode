@@ -295,11 +295,65 @@ test('skipped-everywhere: a test skipped in every list there is, while a job lef
 test('skipped-everywhere: a job that stopped part way is unobserved for what it did not reach, and judged on what it did', () => {
   const stopped = (own) => G.checkSkippedEverywhere(fxUnseen({ a: [rec('t', { skip: 'whatever' }), ...CLASSED], b: own }, { a: 'success', b: 'failure' })).findings;
   assert.match(stopped([rec('other')]).join('\n'), /^UNOBSERVED: cannot judge 1 test\(s\) .* because b \(failure, 1 test\(s\) reported\) may have run them/);
-  // it reached t and skipped it: nothing is unobserved about t
+  // it reached t and skipped it, for a reason of its own (its engine is another matter: the next test)
   assert.ok(stopped([rec('t', { skip: 'whatever' })]).every((f) => f.startsWith('DARK')));
   // a job that SUCCEEDED ran all it runs: a test it never reported is one it does not have
   const done = G.checkSkippedEverywhere(fxUnseen({ a: [rec('t', { skip: 'whatever' }), ...CLASSED], b: [rec('other')] }, { a: 'success', b: 'success' }));
   assert.deepStrictEqual(done.findings.map((f) => f.slice(0, 5)), ['DARK:']);
+});
+
+// ci 52085926940: tjs-macos was cancelled, and node-shim-oracle-darwin ran on without an engine and reported 59 skips for
+// want of one. It skipped them, but it would have run them: "skipped in every job" says nothing true about those tests.
+test('skipped-everywhere: a skip for want of an engine, in a job whose engine leg did not succeed, is unobserved', () => {
+  const jobs = [{ id: 'suite', job: 'suite', suite: true }, { id: 'oracle', job: 'oracle', engine: 'mac' }, { id: 'leg-mac', job: 'leg', leg: 'mac' }];
+  const NEED = 'needs an engine and the pinned native (CLODE_TJS, CLODE_PROVIDER_BIN)';
+  const run = (why, legRecs, legResult, oracle = 'failure') => G.checkSkippedEverywhere(fxUnseen(
+    { suite: [rec('t', { skip: 'ONLY darwin' }), ...CLASSED], oracle: [rec('t', { skip: why }), rec('u')], 'leg-mac': legRecs },
+    { test: 'success', oracle, leg: legResult }, { manifest: { jobs, files: { 'test/a.test.cjs': { jobs: ['oracle'] } } } })).findings;
+  for (const oracle of ['failure', 'success']) {
+    assert.deepStrictEqual(run(NEED, null, 'cancelled', oracle), ['UNOBSERVED: cannot judge 1 test(s) skipped in every list there is, because '
+      + 'oracle (it had no engine: leg-mac cancelled, no gate list) may have run them: test/a.test.cjs: test "t". Re-run leg-mac, oracle.']);
+  }
+  // CONTROLS: the leg succeeded, so the job's missing engine is its own fault; or the skip is not for want of an engine
+  assert.ok(run(NEED, [rec('h')], 'success').every((f) => f.startsWith('DARK')));
+  assert.strictEqual(run(NEED, [rec('h')], 'success').length, 2);
+  assert.ok(run('whatever', null, 'cancelled').every((f) => f.startsWith('DARK')));
+});
+
+test('NO_ENGINE_SKIP is what the tests that need an engine say, read from their sources', () => {
+  const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+  for (const [file, re] of [
+    ['node-shim-helper.cjs', /`(no tjs binary \(CLODE_TJS or )/],
+    ['built-binary.cjs', /skip: '(no tjs engine binary [^']+)'/],
+    ['engine-build-harness.cjs', /`(no engine \(CLODE_TJS or )/],
+    ['borrowed-login.test.cjs', /'(needs an engine and [^']+)'/],
+    ['tjs-tls-trust.test.cjs', /'(no tjs engine \([^']+)'/],
+    ['rg-entry.test.cjs', /'(no tjs engine)'/],
+    ['graph-runner.test.cjs', /'(no engine: neither [^']+)'/],
+    ['../libexec/clode-extract.cjs', /'(need the engine\\'s own report[^']*)/],
+  ]) {
+    const m = re.exec(read(file));
+    assert.ok(m, `${file} no longer gives its engine-absent reason in the shape NO_ENGINE_SKIP keys on`);
+    assert.match(m[1].replace(/\\'/g, "'"), G.NO_ENGINE_SKIP, file);
+  }
+  assert.match('some-gate: skipped — no tjs engine (CLODE_TJS)', G.NO_ENGINE_SKIP);
+  for (const other of ['CLODE_DEPSCAN_ENGINE is unset — no built engine to inspect', 'POSIX-only: a synthesized PATH — not a missing engine',
+    'no template cache at /x — this oracle only runs on a box that has fetched engines']) assert.doesNotMatch(other, G.NO_ENGINE_SKIP);
+});
+
+test('every job that downloads an engine declares its leg, and the text agrees', () => {
+  assert.strictEqual(G.JOBS.find((j) => j.id === 'node-shim-oracle-darwin').engine, 'darwin-arm64');
+  assert.ok(G.JOBS.filter((j) => j.suite).every((j) => j.engine));
+  const at = (engine, text) => {
+    const m = fxPlacement({ manifest: {}, texts: { [G.CI]: FX_CI.replace('  gates-ran-in-ci:', () => `${text}  gates-ran-in-ci:`) } });
+    m.manifest.jobs = m.manifest.jobs.map((j) => (j.id === 'oracle' && engine ? { ...j, engine } : j));
+    return G.checkPlacement(m).findings.filter((f) => /engine/.test(f));
+  };
+  const dl = '      - uses: actions/download-artifact@v8.0.2\n        with:\n          name: tjs-mac   # bare engine\n';
+  assert.deepStrictEqual(at('mac', dl), []);
+  assert.deepStrictEqual(at(null, dl), ['job oracle downloads the engine of mac and declares no `engine`, so a skip for want of it would read as the job\'s own']);
+  assert.deepStrictEqual(at('win', dl), ['job oracle declares the engine of win, but downloads mac']);
+  assert.deepStrictEqual(at('mac', ''), ['job oracle declares the engine of mac, but downloads none']);
 });
 
 test('skipped-everywhere: a missing job that does not run the file cannot have run the test: an engine leg hides nothing', () => {
@@ -308,6 +362,15 @@ test('skipped-everywhere: a missing job that does not run the file cannot have r
   const by = (files) => G.checkSkippedEverywhere(fxUnseen(recs, { test: 'success', leg: 'cancelled' }, { manifest: { jobs, files } })).findings;
   assert.match(by({ 'test/other.test.cjs': { jobs: ['leg'] } }).join('\n'), /^DARK: test\/a\.test\.cjs: test "t"/);
   assert.match(by({ 'test/a.test.cjs': { jobs: ['leg'] } }).join('\n'), /^UNOBSERVED: .* because leg \(cancelled, no gate list\)/);
+  // a guard's records name test/guard.cjs, whichever file defined it: any job may have run one
+  const guard = { suite: [{ ...rec('guard gate: g', { skip: 'whatever' }), file: '/w/test/guard.cjs' }, ...CLASSED], leg: null };
+  assert.match(G.checkSkippedEverywhere(fxUnseen(guard, { test: 'success', leg: 'cancelled' }, { manifest: { jobs, files: { 'test/other.test.cjs': { jobs: ['leg'] } } } }))
+    .findings.join('\n'), /^UNOBSERVED: .* because leg \(cancelled, no gate list\).*test\/guard\.cjs: test "guard gate: g"/);
+  // ...but an engine leg, which runs one file: only the guards placed in it
+  const inLeg = (placed) => G.checkSkippedEverywhere(fxUnseen(guard, { test: 'success', leg: 'cancelled' },
+    { manifest: { jobs: [jobs[0], { ...jobs[1], leg: 'x' }], placed, files: { 'test/other.test.cjs': { jobs: ['leg'] } } } })).findings.join('\n');
+  assert.match(inLeg({}), /^DARK: test\/guard\.cjs: test "guard gate: g"/);
+  assert.match(inLeg({ g: { jobs: ['leg'] } }), /^UNOBSERVED: .* because leg /);
   // a suite row runs every file there is
   const noRow = G.checkSkippedEverywhere(fxUnseen({ suite: null, leg: recs.suite }, { test: 'cancelled', leg: 'success' }, { manifest: { jobs, files: {} } })).findings;
   assert.match(noRow.join('\n'), /^UNOBSERVED: .* because suite \(cancelled, no gate list\)/);

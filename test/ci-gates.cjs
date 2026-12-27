@@ -42,7 +42,8 @@ const REPO = path.resolve(__dirname, '..');
 // ==========================================================================
 // THE JOBS that run gates. `id` is the artifact suffix (`gates-ran-<id>`); `workflow` and `job`
 // locate the text that runs the job (job null: the whole file, a composite action); `carries` are
-// strings that text must hold beyond the upload (for a suite row, that its matrix is scripts/suite-rows.cjs's).
+// strings that text must hold beyond the upload (for a suite row, that its matrix is scripts/suite-rows.cjs's). `engine` is
+// the leg whose engine the job downloads (tjs-<leg>) and runs: without it, the job's skips for want of one are that leg's.
 // ==========================================================================
 const CI = '.github/workflows/ci.yml';
 const RELEASE = '.github/workflows/release.yml';
@@ -58,14 +59,14 @@ const legJob = (leg) => ({ id: `leg-${leg}`, workflow: LEG, job: null, leg });
 const { suiteRows } = require('../scripts/suite-rows.cjs');
 const MACOS_ROWS = new Set(suiteRows('macos').map((r) => `test-${r.row}`));
 const JOBS = [
-  ...suiteRows().map((r) => ({ id: `test-${r.row}`, workflow: SUITE, job: 'suite', carries: ['fromJSON(needs.plan.outputs.rows)'], suite: true })),
-  { id: 'node-shim-oracle', workflow: CI, job: 'node-shim-oracle' },
-  { id: 'node-shim-oracle-darwin', workflow: CI, job: 'node-shim-oracle-darwin' },
-  { id: 'native-builder-oracle', workflow: CI, job: 'native-builder-oracle' },
-  { id: 'linux-x64-pty', workflow: CI, job: 'linux-x64-pty' },
-  { id: 'windows-amd64-tests', workflow: CI, job: 'windows-amd64-tests' },
-  { id: 'windows-arm64-tests', workflow: CI, job: 'windows-arm64-tests' },
-  { id: 'windows-amd64-tui', workflow: CI, job: 'windows-amd64-tui' },
+  ...suiteRows().map((r) => ({ id: `test-${r.row}`, workflow: SUITE, job: 'suite', carries: ['fromJSON(needs.plan.outputs.rows)'], suite: true, engine: r.engine })),
+  { id: 'node-shim-oracle', workflow: CI, job: 'node-shim-oracle', engine: 'linux-x64-musl' },
+  { id: 'node-shim-oracle-darwin', workflow: CI, job: 'node-shim-oracle-darwin', engine: 'darwin-arm64' },
+  { id: 'native-builder-oracle', workflow: CI, job: 'native-builder-oracle', engine: 'linux-x64-musl' },
+  { id: 'linux-x64-pty', workflow: CI, job: 'linux-x64-pty', engine: 'linux-x64-musl' },
+  { id: 'windows-amd64-tests', workflow: CI, job: 'windows-amd64-tests', engine: 'windows-amd64' },
+  { id: 'windows-arm64-tests', workflow: CI, job: 'windows-arm64-tests', engine: 'windows-arm64' },
+  { id: 'windows-amd64-tui', workflow: CI, job: 'windows-amd64-tui', engine: 'windows-amd64' },
   { id: 'fidelity-matrix', workflow: CI, job: 'fidelity-matrix' },
   // The engine legs (tjs-legs.yml's `leg`, which every tier calls) run the suite-side hermeticity
   // check through the build-leg action, and each uploads its own list (gates-ran-<github.job>-<leg>).
@@ -459,6 +460,12 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
       why.push(j.suite ? 'never sets CLODE_GATES_REPORT for test/run.mjs' : 'runs no test under test/cell-reporter.mjs');
     }
     for (const c of j.carries || []) if (!block.includes(c)) why.push(`does not carry "${c}"`);
+    // The engine it runs (a suite row's is its matrix row's, scripts/suite-rows.cjs; a second download may be bytes only).
+    if (!j.suite && !j.leg) {
+      const got = [...block.matchAll(/\bname:\s*tjs-([\w-]+)/g)].map((m) => m[1]);
+      if (got.length && !j.engine) findings.push(`job ${j.id} downloads the engine of ${got.join(', ')} and declares no \`engine\`, so a skip for want of it would read as the job's own`);
+      else if (j.engine && !got.includes(j.engine)) findings.push(`job ${j.id} declares the engine of ${j.engine}, but downloads ${got.join(', ') || 'none'}`);
+    }
     if (why.length) findings.push(`job ${j.id} (${j.workflow}${j.job ? ` ${j.job}` : ''}) cannot report its gates: ${why.join('; ')}`);
   }
   // RE-RUNS AND COLLISIONS. v4 artifacts are run-scoped and immutable: every gates-ran-* upload overwrites, so a
@@ -710,6 +717,9 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
 // leaves no list, and one that stopped part way leaves a short one: either may have run what every other job skips, so
 // such a test is UNOBSERVED ("cannot judge"), never "skipped everywhere", and no class is called unused or overdue on
 // those lists. Still red, as checkRan's UNOBSERVED is: re-run the job. A job that concluded success ran all it runs.
+// NOR HAS A JOB THAT HAD NO ENGINE: when the leg that builds it did not succeed, a skip for want of it is that leg's
+// silence (ci 52085926940: tjs-macos cancelled, node-shim-oracle-darwin ran on and skipped 59 tests), whatever the job's result.
+const NO_ENGINE_SKIP = /(?:^|: skipped — )(?:no (?:tjs )?engine\b|no tjs binary \(CLODE_TJS|needs an engine and )|need the engine's own report/;
 // records: Map(job id -> [record] | null); manifest and needs as checkRan's. -> { findings, examined, note }
 function checkSkippedEverywhere({ records, manifest = null, needs = null, classes = require('./skip-classes.cjs').SKIP_CLASSES, today = new Date().toISOString().slice(0, 10) }) {
   const jobOf = new Map(((manifest && manifest.jobs) || []).map((j) => [j.id, j]));
@@ -733,11 +743,21 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
     }
   }
   // A suite row runs every file; any other declared job runs the files FILES (or UNJUDGED) lists for it, which
-  // ci-gate-placement holds to the workflows' text. A guard's records name test/guard.cjs, not its own file: any job.
-  const runsFile = (job, file) => {
+  // ci-gate-placement holds to the workflows' text. A guard's records name test/guard.cjs, not its own file: any job may
+  // have run one, but an engine leg, which runs one file, only the guards placed in it.
+  const runsFile = (job, file, name) => {
     const j = jobOf.get(job);
-    if (!j || j.suite || !manifest.files || file === 'test/guard.cjs') return true;
+    if (!j || j.suite || !manifest.files) return true;
+    if (file === 'test/guard.cjs') {
+      const at = (manifest.placed || {})[String(name).replace(/^guard (gate|control): | can fail$/g, '')];
+      return !j.leg || !!(at && at.jobs.includes(job));
+    }
     return ((manifest.files[file] || {}).jobs || []).includes(job) || !!((manifest.unjudged || {})[file] || {})[job];
+  };
+  // The unseen leg whose engine JOB lacked, if that is why it skipped.
+  const legMissing = (job, reason) => {
+    const leg = jobOf.has(job) && jobOf.get(job).engine && `leg-${jobOf.get(job).engine}`;
+    return leg && unseen.has(leg) && NO_ENGINE_SKIP.test(String(reason)) ? leg : null;
   };
   const findings = [];
   // A skip that states no reason (`skip: true`, or a boolean precondition) is a finding in ANY job, not only where it
@@ -757,15 +777,20 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
   }
   const hits = new Map(classes.map((c) => [c.name, 0]));
   let everywhere = 0;
-  const cannotJudge = { tests: [], jobs: new Set() };
+  const cannotJudge = { tests: [], jobs: new Map(), rerun: new Set() };   // jobs: id -> why it may have run them
   for (const t of tests.values()) {
     if (t.ran) continue;
     everywhere++;
     const classOf = (reason) => classes.find((k) => k.match.test(String(reason)));
-    const mayHaveRun = [...unseen.keys()].filter((job) => !t.skips.has(job) && runsFile(job, t.file));
-    if (mayHaveRun.length && ![...t.skips.values()].every(classOf)) {
+    const mayHaveRun = [...unseen.keys()].filter((job) => !t.skips.has(job) && runsFile(job, t.file, t.name));
+    const noEngine = [...t.skips].map(([job, reason]) => [job, legMissing(job, reason)]).filter(([, leg]) => leg);
+    if ((mayHaveRun.length || noEngine.length) && ![...t.skips.values()].every(classOf)) {
       cannotJudge.tests.push(`${t.file}: test "${t.name}"`);
-      for (const job of mayHaveRun) cannotJudge.jobs.add(job);
+      for (const [job, leg] of noEngine) {
+        cannotJudge.jobs.set(job, `it had no engine: ${leg} ${unseen.get(leg)}`);
+        cannotJudge.rerun.add(leg);
+      }
+      for (const job of mayHaveRun) if (!cannotJudge.jobs.has(job)) cannotJudge.jobs.set(job, unseen.get(job));
       continue;
     }
     for (const [job, reason] of t.skips) {
@@ -776,11 +801,11 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
     }
   }
   if (cannotJudge.tests.length) {
-    const jobs = [...cannotJudge.jobs];
+    const rerun = [...new Set([...cannotJudge.rerun, ...cannotJudge.jobs.keys()])];
     const shown = cannotJudge.tests.slice(0, 20);
     findings.push(`UNOBSERVED: cannot judge ${cannotJudge.tests.length} test(s) skipped in every list there is, because `
-      + `${jobs.map((j) => `${j} (${unseen.get(j)})`).join(', ')} may have run them: ${shown.join('; ')}`
-      + `${cannotJudge.tests.length > shown.length ? `; and ${cannotJudge.tests.length - shown.length} more` : ''}. Re-run ${jobs.join(', ')}.`);
+      + `${[...cannotJudge.jobs].map(([j, why]) => `${j} (${why})`).join(', ')} may have run them: ${shown.join('; ')}`
+      + `${cannotJudge.tests.length > shown.length ? `; and ${cannotJudge.tests.length - shown.length} more` : ''}. Re-run ${rerun.join(', ')}.`);
   }
   for (const c of unseen.size ? [] : classes) {
     if (hits.get(c.name) === 0) findings.push(`skip class ${c.name} matches no test skipped everywhere: its gap is closed, delete it`);
@@ -868,7 +893,7 @@ const MANIFEST = Object.freeze({ name: 'ci', jobs: JOBS, placed: PLACED, exempt:
 const BE_ORACLE = 'be-bytecode-oracle';
 const RELEASE_JOBS = [
   ...JOBS.filter((j) => j.suite),
-  { id: BE_ORACLE, workflow: RELEASE, job: BE_ORACLE },
+  { id: BE_ORACLE, workflow: RELEASE, job: BE_ORACLE, engine: 'linux-s390x-musl' },
   ...judgedLegs('release').map(legJob),
 ];
 const RELEASE_IDS = new Set(RELEASE_JOBS.map((j) => j.id));
@@ -899,6 +924,6 @@ const MANIFESTS = { ci: MANIFEST, release: RELEASE_MANIFEST };
 module.exports = {
   needKey, gateUploads, legCallersIn,
   MANIFEST, RELEASE_MANIFEST, MANIFESTS, RELEASE, JOBS, PLACED, EXEMPT, FILES, AGGREGATOR, SUITE_ROWS, CI, SUITE, LEG,
-  declaredGates, outcomeOf, repoFile, gateOf, names, jobBlocks,
+  NO_ENGINE_SKIP, declaredGates, outcomeOf, repoFile, gateOf, names, jobBlocks,
   checkPlacement, checkRan, checkSkippedEverywhere, readRecords, loadRegistry,
 };

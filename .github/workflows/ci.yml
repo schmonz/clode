@@ -648,8 +648,8 @@ jobs:
 
   test:
     # After the engine legs: suite.yml downloads the engine they built (tjs-<leg>) for its quaude rows. Runs whatever
-    # they concluded. A missing engine is a row's quaude tests skipping, and what turns CI red then is the leg that failed
-    # to build it, not those skips.
+    # they concluded. A missing engine is a row's quaude tests skipping; the leg that failed to build it is red, and so is
+    # gates-ran-in-ci: every test no other job ran is one it cannot judge (skipped-everywhere), and it names that leg.
     # Called twice: a reusable workflow is one job to its caller, so in one call every row waited for the macOS row's engine,
     # and so for a macOS runner (scripts/suite-rows.cjs).
     needs: [changes, tjs]
