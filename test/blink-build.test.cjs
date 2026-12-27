@@ -1542,6 +1542,13 @@ test('patch 0055: an aligned load or store of up to 8 bytes is seen whole', (t) 
   fixtureRight(t, 'onepiece', /^(?:[a-z0-9 ]+: whole\n){24}$/);
 });
 
+// Without the patch a child hangs on OS X 10.9, whose mutexes remember who waited for them at the fork. This file skips on
+// macOS (hostWhy()), so that was measured with the skip taken out. On linux-x64 it passes without the patch too: there it
+// checks that fork and posix_spawn work beside threads.
+test('patch 0056: a child of a program with threads runs and ends, whatever the threads were doing at the fork', (t) => {
+  fixtureRight(t, 'fkmt', /^(?:(?:fork|posix_spawn) while threads (?:sleep and wake|map memory): 1\n){4}$/);
+});
+
 // Patches 0013 and 0014: the JIT on NetBSD. Upstream (fd4e51a, "Fix some NetBSD build errors / See #24") left HAVE_JIT
 // undefined on NetBSD, because PaX MPROTECT refused its mprotect() calls (jart/blink#24), and its configure takes the
 // host arch from `uname -m`, which is "evbarm" on NetBSD/arm64, so it never sets JIT_POSSIBLE (and the compiler flags
