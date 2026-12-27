@@ -12,7 +12,7 @@ const path = require('node:path');
 const G = require('./gate.cjs');
 const R = require('./recorded-reference.cjs');
 const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
-const { readRigResults } = require('./report-cell.cjs');
+const { readJsonl, readRigResults } = require('./report-cell.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
 const { makeToolCellLedger } = require('../../tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
@@ -168,6 +168,75 @@ test('a run that judged nothing takes the earlier greens of its tests with it, a
   assert.match(REC.leftStanding(old, [DRIVER], st), /still holds 1 green cell\(s\) from an earlier run.*NOT check/);
   assert.equal(REC.leftStanding(old, ['test/other.test.cjs'], st), null);
   assert.equal(REC.leftStanding(old, [DRIVER], () => new Map([[ROW, 'stale']])), null, 'a stale one claims nothing');
+});
+
+const LIVE_DRIVER = 'test/fidelity/interactive-live-turn.test.cjs';
+const LIVE_PLATFORM = 'darwin-arm64';
+const ACCOUNT_SENTINEL = 'synthetic-account@example.invalid';
+const liveRecord = (o) => record({ row: 'recipe:G2', platform: LIVE_PLATFORM, reference: 'upstream',
+  recording: undefined, identity: evidenceInputs(REPO, [LIVE_DRIVER]), driverFiles: [LIVE_DRIVER],
+  source: `rig:${LIVE_PLATFORM}:abc`, ...o });
+const fileBytes = (file) => fs.existsSync(file) ? fs.readFileSync(file) : null;
+const recordResult = (file, a, records, extra) => {
+  const lines = [];
+  const status = REC.recordResult({ runs: [], unjudged: [], records, os: 'synthetic', node: 'synthetic', seconds: 0, ...extra }, a, {
+    file, rel: path.basename(file), commit: 'a'.repeat(40),
+    before: fs.existsSync(file) ? readJsonl(file) : [], print: (line) => lines.push(line),
+  });
+  return { status, output: lines.join('\n') };
+};
+const liveArgs = { platform: LIVE_PLATFORM, realToken: true, files: [LIVE_DRIVER] };
+
+for (const [prior, old] of [['absent', null], ['stale', liveRecord({ identity: {} })], ['green', liveRecord()]]) {
+  test(`a live attempt that judged nothing preserves the result file (prior state: ${prior})`, (t) => {
+    const dir = tmp(t);
+    const file = path.join(dir, `${LIVE_PLATFORM}.jsonl`);
+    if (old) fs.writeFileSync(file, ` ${JSON.stringify(old)}\n\n`);
+    const readBefore = fileBytes(file);
+
+    const { status, output } = recordResult(file, liveArgs, []);
+    const readAfter = fileBytes(file);
+    assert.deepEqual(readAfter, readBefore);
+    assert.notEqual(status, 0);
+    assert.match(output, /no new live measurement.*historical/i);
+    assert.equal(/still holds 1 green cell.*NOT check/.test(output), prior === 'green');
+  });
+}
+
+test('a measured live red replaces the earlier green and withholds the screen detail', (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, `${LIVE_PLATFORM}.jsonl`);
+  write(dir, LIVE_PLATFORM, [liveRecord()]);
+  const fresh = liveRecord({ verdict: 'diverge', date: '2026-12-27T00:00:00.000Z', detail: ACCOUNT_SENTINEL });
+  const { status, output } = recordResult(file, liveArgs, [fresh], { runs: [{ id: 'live', status: 1, seconds: 0 }] });
+  const saved = fs.readFileSync(file, 'utf8');
+  const measured = JSON.parse(saved);
+  assert.notEqual(status, 0);
+  assert.match(output, /green -> red/);
+  assert.equal(measured.verdict, 'diverge');
+  assert.equal(measured.date, fresh.date);
+  assert.deepEqual(measured.identity, fresh.identity);
+  assert.match(measured.detail, /withheld/);
+  assert.ok(!saved.includes(ACCOUNT_SENTINEL));
+  assert.ok(!output.includes(ACCOUNT_SENTINEL));
+});
+
+test('an ordinary rig still removes a match it did not prove', (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, 'netbsd-arm64.jsonl');
+  write(dir, 'netbsd-arm64', [record()]);
+  const { status, output } = recordResult(file, { platform: 'netbsd-arm64', files: [DRIVER] }, []);
+  assert.notEqual(status, 0);
+  assert.equal(fileBytes(file), null);
+  assert.match(output, /NEVER JUDGED/);
+  assert.match(output, /green -> unmeasured/);
+});
+
+test('a rejected live preflight says that earlier results are historical', async () => {
+  await assert.rejects(REC.main(['--platform', LIVE_PLATFORM, '--real-token'], {
+    here: () => LIVE_PLATFORM, login: () => 'synthetic preflight rejection',
+    record: () => assert.fail('must stop before launching the rig'),
+  }), /synthetic preflight rejection.*no new live measurement.*historical/i);
 });
 
 // Review N5: a run may replace cells with nothing, and git can bring back only what was committed.
