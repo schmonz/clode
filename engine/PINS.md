@@ -140,6 +140,11 @@ quickjs-ng-js_exepath-netbsd patch 2026-07-06
 #   mbedtls, quickjs-ng, txiki). Proven locally 2026-07-11: full x86_64 10.6-floor tjs
 #   (wasm/mimalloc/ffi off), LC_VERSION_MIN_MACOSX 10.6, no LC_BUILD_VERSION, smoke
 #   green under Rosetta on the arm64 dev box.
+#   UPDATE 2026-12-27: txiki.js v26.11.0 broke all three old-darwin legs from 2026-12-15 on,
+#   with no per-push job to say so. Three more fixups: libuv open-cloexec (418f0720 removed
+#   its FD_CLOEXEC fallbacks; restored, never O_CLOEXEC=0) and rss (071d26c8 asks TASK_VM_INFO;
+#   TASK_BASIC_INFO below 10.11), txiki mod_tls.c static_assert. test/old-darwin-engine-fixups.test.cjs
+#   runs them on the upstream text. x64 and i386 engines run on Mavericks 10.9.5; ppc built, not run.
 # txiki-no-origin-header.patch: httpclient.c tjs_httpclient_connect() no longer sets
 #   cci.origin (was = uri->host), 2026-07-07. libwebsockets turned that into a real
 #   `Origin:` header on EVERY fetch(), which CORS-guarded APIs reject (api.anthropic.com
