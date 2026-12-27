@@ -267,13 +267,22 @@ class Socket extends EventEmitter {
     opening.catch((e) => { if (this._dialled === dial) this.destroy(shaped(e)); });
   }
   // Dials every address in node's order (internal/connect-multiple.cjs says why) and takes the connection; rejects with
-  // the connector's error. A socket destroyed meanwhile drops the connection instead.
+  // the connector's error. A socket destroyed meanwhile gives the dial up (destroy() aborts it): an attempt nobody wants
+  // would otherwise keep the process alive until it was answered or the system gave up on it.
   async _open(transport, host, port, opts, policy) {
+    if (this.destroyed) return;
     this.connecting = true;
-    const dial = this._dialled = {};   // a socket destroyed and connected again has another one
-    const sock = await connectHost(transport, host, port, opts, policy);
-    const info = await sock.opened;
-    if (this.destroyed || this._dialled !== dial) { try { sock.close(); } catch { /* already closed */ } return; }
+    const dial = this._dialled = new AbortController();   // a socket destroyed and connected again has another one
+    const over = () => this.destroyed || this._dialled !== dial;
+    let sock, info;
+    try {
+      sock = await connectHost(transport, host, port, { ...opts, signal: dial.signal }, policy);
+      info = await sock.opened;
+    } catch (e) {
+      if (over()) return;
+      throw e;
+    }
+    if (over()) { try { sock.close(); } catch { /* already closed */ } return; }
     this._cutTls = transport === 'tls' && globalThis.__tjs_tls_write_all !== true;
     this._take(sock, info);
     this._connected(info);
@@ -542,6 +551,7 @@ class Socket extends EventEmitter {
     this.connecting = false;
     this.readable = this.writable = false;
     this._clearTimer();
+    if (this._dialled && !this._sock) this._dialled.abort();
     if (this._sock) { try { this._sock.close(); } catch { /* already closed */ } }
     this._more();
     const lost = this._jobs.splice(0).map((j) => j.cb).filter(Boolean).concat(this._endCbs.splice(0));

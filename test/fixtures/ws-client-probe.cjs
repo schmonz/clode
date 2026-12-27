@@ -116,6 +116,6 @@ const ROWS = {
     out[name] = await Promise.race([row().catch((e) => `ROW THREW ${e && e.stack}`), late]);
     clearTimeout(t);
   }
+  // no process.exit: every row's connection is over, so the process must end by itself, as it does under node
   console.log(JSON.stringify(out));
-  process.exit(0);
 })();

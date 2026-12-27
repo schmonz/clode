@@ -56,8 +56,13 @@ function makeConnectMultiple(deps) {
   const setT = deps.setTimeout || setTimeout;
   const clearT = deps.clearTimeout || clearTimeout;
 
-  // opts: the engine connect options (sni etc.); policy: { family, autoSelectFamily, autoSelectFamilyAttemptTimeout }
+  // opts: the engine connect options (sni etc.; `signal` gives the whole dial up); policy: { family, autoSelectFamily,
+  // autoSelectFamilyAttemptTimeout, lookup }. An abort closes every attempt, whichever path made it, and rejects with
+  // the signal's reason. A name being looked up is not interrupted (nor is node's), but nothing is dialled after it.
   async function connectHost(transport, host, port, opts = {}, policy = {}) {
+    const signal = opts.signal;
+    const given = () => { if (signal && signal.aborted) throw signal.reason; };
+    given();
     const engineOpts = transport === 'tls' ? { ...opts, sni: opts.sni ?? host } : { ...opts };
     if (ipFamily(host)) return connect(transport, host, port, engineOpts);
     const family = Number(policy.family) === 4 || Number(policy.family) === 6 ? Number(policy.family) : 0;
@@ -82,6 +87,7 @@ function makeConnectMultiple(deps) {
     } else {
       targets = attemptOrder(await resolve(host, { family: 0, all: true }));
     }
+    given();
     if (!targets.length) {
       const e = new Error(`getaddrinfo ENOTFOUND ${host}`);
       e.code = 'ENOTFOUND'; e.hostname = host;
@@ -112,7 +118,9 @@ function makeConnectMultiple(deps) {
     };
     const winner = await new Promise((resolve) => {
       let next = 0, settled = 0, timer = null;
-      const finish = (v) => { clearT(timer); resolve(v); };
+      const onAbort = () => { fatal = signal.reason; won = -1; loseAll(-1); finish(null); };
+      const finish = (v) => { clearT(timer); if (signal) signal.removeEventListener('abort', onAbort); resolve(v); };
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
       const start = () => {
         if (won !== null || next >= targets.length) return;
         const i = next++;

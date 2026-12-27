@@ -194,3 +194,43 @@ const guard = defineGuard({
   control: () => [{ rel: path.join('modules', 'http.cjs'), src: 'const sock = await tjs.connect(transport, host, port, opts);' }],
 });
 guardTests(guard);
+
+// destroy() of a connecting socket aborts its dial (net.cjs): every path through the connector must give up with the
+// signal's own reason, close what it had started, and start nothing more.
+for (const [what, host, answers, policy, running] of [
+  ['an IP literal', '127.0.0.1', null, {}, 1],
+  ['one address', 'one.example', [V4], {}, 1],
+  ['one family asked for', 'dual.example', [V4], { family: 4 }, 1],
+  ['attempts racing', 'dual.example', [V6, V4], { autoSelectFamilyAttemptTimeout: 10 }, 2],
+]) {
+  test(`an abort gives up ${what}`, async () => {
+    const signals = [];
+    const hang = (transport, ip, port, o) => {
+      signals.push(o.signal);
+      return new Promise((r, rej) => { o.signal.addEventListener('abort', () => rej(o.signal.reason)); });
+    };
+    const { connectHost } = cm.makeConnectMultiple({ lookup: async (h, o) => (o.all ? answers : answers[0]), connect: hang });
+    const ac = new AbortController();
+    const got = connectHost('tcp', host, 80, { signal: ac.signal }, policy).then(() => 'connected', (e) => e);
+    await new Promise((r) => { setTimeout(r, 60); });
+    assert.strictEqual(signals.length, running);
+    const why = new Error('given up');
+    ac.abort(why);
+    assert.strictEqual(await got, why);
+    assert.deepStrictEqual(signals.map((s) => s.aborted), signals.map(() => true));
+    await new Promise((r) => { setTimeout(r, 30); });
+    assert.strictEqual(signals.length, running, 'an attempt began after the abort');
+  });
+}
+
+test('an abort while the name is looked up dials nothing', async () => {
+  let dialled = 0;
+  const { connectHost } = cm.makeConnectMultiple({
+    lookup: () => new Promise((r) => { setTimeout(() => r([V6, V4]), 30); }), connect: async () => { dialled++; return {}; } });
+  const ac = new AbortController();
+  const got = connectHost('tcp', 'dual.example', 80, { signal: ac.signal }).then(() => 'connected', (e) => e);
+  const why = new Error('given up');
+  ac.abort(why);
+  assert.strictEqual(await got, why);
+  assert.strictEqual(dialled, 0);
+});

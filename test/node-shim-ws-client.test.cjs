@@ -75,7 +75,7 @@ test('a WebSocket that names a proxy goes to the proxy under quaude, never aroun
     const f = path.join(dir, 'p.cjs');
     fs.writeFileSync(f, `require(${JSON.stringify(path.join(REPO, 'libexec/bun-shim.cjs'))});
       const go = (opts) => new Promise((r) => { const w = new WebSocket('ws://${to}/x', opts); w.addEventListener('error', () => {}); w.addEventListener('close', () => r(typeof w.ping)); });
-      (async () => { const out = [await go({ proxy: 'http://127.0.0.1:${proxy.address().port}' }), await go({ headers: {} })]; console.log(JSON.stringify(out)); process.exit(0); })();`);
+      (async () => { const out = [await go({ proxy: 'http://127.0.0.1:${proxy.address().port}' }), await go({ headers: {} })]; console.log(JSON.stringify(out)); })();`);
     const [cmd, argv] = engineSpawn(['run', LOADER, f]);
     const r = await spawnCollect(cmd, argv, { env: { ...process.env, NODE_PATH: path.dirname(WS_DIR), no_proxy: '', NO_PROXY: '' } }, { timeoutMs: 30000 });
     assert.strictEqual(r.status, 0, r.stderr);

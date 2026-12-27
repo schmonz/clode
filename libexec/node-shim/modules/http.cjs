@@ -1064,6 +1064,8 @@ class ClientRequest extends EventEmitter {
           : { transport: this._tls ? 'tls' : 'tcp', host: this.host, port: this.port };
         await sock._open(target.transport, target.host, target.port, this._connOpts, this._familyPolicy());
         if (this.destroyed) { sock.destroy(); return; }
+        // the caller destroyed the socket while it was connecting: node says the same as for one lost later
+        if (sock.destroyed) { this._fail(shimError('socket hang up', 'ECONNRESET')); return; }
         this._readResponse(sock);
         this._drain();
       } catch (e) {
@@ -1314,10 +1316,13 @@ class ClientRequest extends EventEmitter {
     this.destroyed = true;
     this.aborted = true;
     if (this.socket) this.socket.destroy();
+    // node: a request given up before its response says 'error' too (a caller that destroys it on 'timeout' and waits for
+    // 'error' would wait for ever); only an abort() before it had a socket goes quietly
+    if (!err && !this._resStarted && !(this._aborting && !this.socket)) err = shimError('socket hang up', 'ECONNRESET');
     if (err) this._fail(err); else this._close();
     return this;
   }
-  abort() { return this.destroy(); }
+  abort() { this._aborting = true; return this.destroy(); }
   setTimeout(ms, cb) {
     if (cb) this.once('timeout', cb);
     if (this.socket) this.socket.setTimeout(ms);
