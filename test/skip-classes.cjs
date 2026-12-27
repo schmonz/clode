@@ -2,8 +2,9 @@
 // WHY A TEST MAY BE SKIPPED IN EVERY CI JOB THAT RUNS IT. test/ci-gates.cjs's checkSkippedEverywhere reads every CI
 // job's records (test/cell-reporter.mjs) and finds each test that no job ran: CI has never judged it, and its green
 // says nothing about it. Each such test's skip reason must match a class here, or that check, skipped-everywhere, fails.
-// NO CI JOB RUNS THAT CHECK YET: the gates-ran-in-ci job's step names the gates-ran-in-ci guard alone, so a violation here
-// turns nothing red, until someone wires it in or runs it by hand over a run's gate lists (CLODE_GATES_RAN).
+// ci.yml's gates-ran-in-ci job runs it on every push (since 2026-12-27: written 2026-12-07, it ran in no job for three
+// weeks, because the job's step selected its sibling by name). A job that left no list may have run the test: then the
+// check says it cannot judge, and no class is held to its date or its use.
 //
 // The class this exists for (2026-12-06): inspect.test.cjs's strict gate was skipped from 2026-09-02 on by a constant
 // ("31 unreviewed Bun APIs") for three months after --strict went clean, and the host-module invariant beside it went
@@ -20,40 +21,53 @@
 //
 // `match` is tested against the skip reason node:test reported (paths in it differ per runner, so match the words).
 
-const GAP_REVIEW = '2026-12-31';
+const GAP_REVIEW = '2027-01-31';
 const DESIGN_REVIEW = '2027-03-31';
 
 const SKIP_CLASSES = [
   // ---- gaps -----------------------------------------------------------------------------------------------------
   {
-    name: 'no-engine-in-suite',
+    name: 'baude-has-no-ci-job',
     kind: 'gap',
-    match: /no tjs (binary|engine)|^no engine\b|^no CLODE_TJS engine|^no real tjs|^no tjsc\b|No tjs engine is reachable|^no locally built engine|^the pinned bootstrap engine .* is not in the resolver's cache/,
-    why: 'the test/suite rows (ubuntu, windows) run without an engine, so every quaude row in the suite skips there; the '
-      + 'tjs legs build that engine in the same run. Fix: the suite rows take the leg\'s engine (CLODE_TJS)',
+    match: new RegExp([
+      /^CLODE_OFFLINE=1 — the build fetches Blink and the musl apk;/,
+      /^CLODE_OFFLINE=1: run with `node test\/run\.mjs --online` \(fetches ~190 MB of upstream and builds Blink\)$/,
+      /^CLODE_OFFLINE=1: fetches ~4 MB from Alpine$/,
+      /^needs a Linux x64 or arm64 host, or NetBSD x64 or arm64, or OpenBSD x64 \(this is /,   // the macOS and windows rows
+      /^POSIX sh scripts; Windows is plan 3$/,
+    ].map((r) => r.source).join('|')),
+    why: 'baude (Blink running machine-code upstream) is tested online, on a Linux or BSD host, and no workflow builds '
+      + 'Blink: its CI legs are the baude track\'s plan 3, not built yet. Fix: a Linux job that runs scripts/build-blink.sh '
+      + 'once and these files with BLINK_BUILT',
     until: GAP_REVIEW,
   },
   {
-    name: 'provider-not-native-in-suite',
+    name: 'bsd-host-only',
     kind: 'gap',
-    match: /does not run (as rg here|here as native)|^no provider binary resolved|^no CLODE_QUAUDE_EXE/, // NATIVE_ABSENT_SKIP's reasons, plus a built windows quaude
-    why: 'the suite rows stage a MINIMISED provider (or none), which cannot run as rg or as native Bun; these rows need '
-      + 'the full pinned provider of the runner\'s own platform',
+    match: /^OpenBSD only: fstat text rows$|^NetBSD x64 and OpenBSD x64 only$/,
+    why: 'judged only on a BSD host, and the BSD legs build and smoke an engine in their VM without running node:test '
+      + 'there. Measured by hand on the BSD boxes; the baude track\'s plan 3 is where a BSD CI host would come from',
     until: GAP_REVIEW,
   },
   {
-    name: 'host-tool-missing-in-suite',
+    name: 'npm-free-provisioning',
     kind: 'gap',
-    match: /^zsh is not installed on this host|^no ugrep on this host|^mandoc not available/,
-    why: 'a host tool the row needs is not installed on that runner (zsh on ubuntu, ugrep on windows, mandoc)',
+    match: new RegExp([
+      /^DEFERRED: the pinned txiki checkout has a pnpm-lock\.yaml and no package-lock\.json/,        // ubuntu
+      /^no vendor checkout at \S+ — run `node scripts\/build-tjs\.cjs --source-only` once$/,      // macOS, alpine
+      /^POSIX sh$/,                                                                              // windows
+    ].map((r) => r.source).join('|')),
+    why: 'BROKEN since the engine moved to txiki.js v26.11.0 (2026-12-15), which locks with pnpm: '
+      + 'scripts/provision-bundle-inputs.sh reads package-lock.json alone, so provisioning without npm fails and every '
+      + 'build falls back to npm. Fix: read pnpm-lock.yaml (it is an engine source: every engine is rebuilt)',
     until: GAP_REVIEW,
   },
   {
-    name: 'windows-unmeasured',
+    name: 'doctor-screen-gone',
     kind: 'gap',
-    match: /unmeasured|POSIX-shaped|^POSIX sh$|is POSIX sh and|^POSIX-only|drives a POSIX `#!\/bin\/sh`|^the stdin kinds and the trees here are POSIX|^the Bash tool needs bash|N\/A on Windows ConPTY|a POSIX path$|^the fake targets are #!\/bin\/sh wrappers|POSIX-shell sourcing has no Windows analog/,
-    why: 'skipped on windows as unmeasured or POSIX-only, AND skipped on every POSIX job for another reason (usually no '
-      + 'engine), so no job runs it',
+    match: /^\/doctor drew no full-screen report|^live-render opt-in only on darwin/,
+    why: 'the stale-frames row (RECIPE F3) waits for a screen upstream stopped drawing by 2.1.251, native and quaude '
+      + 'alike, so no host can run it. Fix: drive it against a screen that still exists, or drop the row',
     until: GAP_REVIEW,
   },
   {
@@ -80,6 +94,22 @@ const SKIP_CLASSES = [
     until: DESIGN_REVIEW,
   },
   {
+    name: 'upstream-archive-download',
+    kind: 'by-design',
+    match: /^CLODE_OFFLINE=1: run with `node test\/run\.mjs --online` \(fetches ~1\.1 GB\)$/,
+    why: 'downloads four whole upstream releases (~1.1 GB) that never change, to re-check the format detector on them; '
+      + 'the same file judges it on synthetic binaries of both kinds everywhere',
+    until: DESIGN_REVIEW,
+  },
+  {
+    name: 'cross-built-product',
+    kind: 'by-design',
+    match: /^no CLODE_QUAUDE_EXE$/,
+    why: 'judges a quaude.exe assembled on another OS, and no Windows job can be handed one: a built quaude holds '
+      + 'upstream\'s bytes and is never uploaded. The windows suite row builds its own and judges that (quaude-build.test.cjs)',
+    until: DESIGN_REVIEW,
+  },
+  {
     name: 'aggregator-only',
     kind: 'by-design',
     match: /not the gates-ran-in-ci job \(CLODE_GATES_RAN unset\)/,
@@ -89,8 +119,9 @@ const SKIP_CLASSES = [
   {
     name: 'local-oracle',
     kind: 'by-design',
-    match: /^not writing evidence \(CLODE_LOCAL_EVIDENCE_WRITE unset\)|^need two carves of ONE version|^no provider binary for 2\.1\.\d+ \(fetch with/,
-    why: 'a local oracle: writes evidence for a VM run, or compares carves/old providers a box keeps and CI does not',
+    match: /^not writing evidence \(CLODE_LOCAL_EVIDENCE_WRITE unset\)|^need two carves of ONE version|^no provider binary for 2\.1\.\d+ \(fetch with|^no template cache at /,
+    why: 'a local oracle: writes evidence for a VM run, or reads old providers, carves or fetched engine templates that a '
+      + 'dev box keeps and CI does not (every engine leg runs depscan on the engine it built: depscan-guard.test.cjs)',
     until: DESIGN_REVIEW,
   },
 ];
