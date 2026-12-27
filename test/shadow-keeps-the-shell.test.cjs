@@ -123,12 +123,16 @@ function which(name) {
   const r = cp.spawnSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
   return r.status === 0 ? r.stdout.trim() : '';
 }
-const SHELLS = process.platform === 'win32' ? [] : [
-  { name: 'bash', bin: which('bash'), args: ['-c'] },
+const WIN = process.platform === 'win32';
+const SHELLS = [
+  { name: 'bash', args: ['-c'] },
   // -f: no startup files, so a developer's ~/.zshenv cannot change what is measured.
-  { name: 'zsh', bin: which('zsh'), args: ['-f', '-c'] },
-];
-const WIN_SKIP = 'the snapshot is sourced by bash/zsh; POSIX-shell sourcing has no Windows analog';
+  { name: 'zsh', args: ['-f', '-c'] },
+].map((s) => ({ ...s, bin: WIN ? '' : which(s.name) }));
+// Every row is registered on every host, and skipped by name where it cannot run: a stand-in test that only Windows
+// registered, and always skipped, was one that no CI job ever ran (test/skip-classes.cjs).
+const skipOf = (shell) => (WIN ? 'the snapshot is sourced by bash/zsh; POSIX-shell sourcing has no Windows analog'
+  : shell.bin ? false : `${shell.name} is not installed on this host`);
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shadow-shell-'));
 const applet = path.join(dir, 'applet');
@@ -149,9 +153,8 @@ function runIn(shell, shape, cmd) {
   return cp.spawnSync(shell.bin, [...shell.args, script], { cwd: dir, env, encoding: 'utf8' });
 }
 
-if (SHELLS.length === 0) test('a search shadow never replaces the calling shell', { skip: WIN_SKIP }, () => {});
 for (const shell of SHELLS) {
-  const skip = shell.bin ? false : `${shell.name} is not installed on this host`;
+  const skip = skipOf(shell);
   for (const row of ROWS) {
     test(`${shell.name}: ${row.name}`, { skip }, () => {
       for (const shape of Object.keys(SHAPES)) {
@@ -171,7 +174,7 @@ for (const shell of SHELLS) {
 // call, so a row can never pass because the shell fell through to the system grep,
 // find or rg. The stand-in answers NEEDLE with "match-1"; no real tool does.
 for (const shell of SHELLS) {
-  test(`${shell.name}: the rows exercise the shadows, not the system tools`, { skip: shell.bin ? false : `${shell.name} is not installed on this host` }, () => {
+  test(`${shell.name}: the rows exercise the shadows, not the system tools`, { skip: skipOf(shell) }, () => {
     for (const shape of Object.keys(SHAPES)) {
       for (const tool of ['grep', 'find', 'rg']) {
         const r = runIn(shell, shape, `${tool} NEEDLE f`);
@@ -207,7 +210,7 @@ fs.writeFileSync(path.join(HOST_RG, 'rg'), '#!/bin/sh\necho HOST-RG "$@"\n', { m
 const NORMAL_FILE = path.join(dir, 'snap-normal.sh');
 fs.writeFileSync(NORMAL_FILE, rewriteSnapshot(NORMAL));
 for (const shell of SHELLS) {
-  const skip = shell.bin ? false : `${shell.name} is not installed on this host`;
+  const skip = skipOf(shell);
   test(`${shell.name}: with only the rg block (searchToolsOptIn), rg reaches quaude's rg shadow, not a missing file`, { skip }, () => {
     const r = runSnap(shell, OPTIN, 'rg NEEDLE f; echo rc=$?');
     assert.strictEqual(r.stdout, 'match-1\nmatch-2\nrc=0\n', r.stderr);
@@ -244,7 +247,7 @@ test('rewriteSnapshot replaces only quaude\'s own rg alias line, in the file and
 // The generator itself, through the real interception: the bundle hands child_process a shell command that writes
 // the snapshot; with only the rg block in it (no ARGV0 shadow), bun-shim must still rewrite it.
 for (const shell of SHELLS) {
-  const skip = shell.bin ? false : `${shell.name} is not installed on this host`;
+  const skip = skipOf(shell);
   test(`${shell.name}: the snapshot GENERATOR with only the rg block is rewritten as it is spawned`, { skip }, () => {
     const out = path.join(dir, `gen-${shell.name}.sh`);
     const gen = [`SNAPSHOT_FILE='${out}'`, ': > "$SNAPSHOT_FILE"', `echo '${EXPAND.trim()}' >> "$SNAPSHOT_FILE"`,
