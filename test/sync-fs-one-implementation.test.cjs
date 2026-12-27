@@ -54,7 +54,8 @@ const EXPECT_CALL = {
   js_fss_stat: 'uv_fs_stat', js_fss_lstat: 'uv_fs_lstat', js_fss_fstat: 'uv_fs_fstat',
   js_fss_realpath: 'uv_fs_realpath', js_fss_readlink: 'uv_fs_readlink', js_fss_readdir: 'uv_fs_scandir',
   js_fss_mkdir: 'uv_fs_mkdir', js_fss_rmdir: 'uv_fs_rmdir', js_fss_unlink: 'uv_fs_unlink', js_fss_rename: 'uv_fs_rename',
-  js_fss_access: 'uv_fs_access', js_fss_symlink: 'uv_fs_symlink', js_fss_chmod: 'uv_fs_chmod',
+  js_fss_access: 'uv_fs_access', js_fss_access_bytes: 'uv_fs_access',
+  js_fss_symlink: 'uv_fs_symlink', js_fss_chmod: 'uv_fs_chmod',
   js_fss_utime: 'uv_fs_utime', js_fss_lutime: 'uv_fs_lutime', js_fss_futime: 'uv_fs_futime',
   js_fss_chown: 'uv_fs_chown', js_fss_lchown: 'uv_fs_lchown', js_fss_fchown: 'uv_fs_fchown',
   js_fss_link: 'uv_fs_link', js_fss_statfs: 'uv_fs_statfs',
@@ -171,12 +172,12 @@ function scan({ source }) {
 
 guardTests(defineGuard({
   name: 'sync-fs-one-implementation',
-  // the tables, 37 exported functions and 9 helpers (throw_errno_as, throw_uv, fss_stat_result, fss_uv_done,
-  // fss_readdir_dir_order, fss_uv_error, fss_async_cb, fss_async_start, fss_async_new) each scanned, 36 of them with an
+  // the tables, 38 exported functions and 9 helpers (throw_errno_as, throw_uv, fss_stat_result, fss_uv_done,
+  // fss_readdir_dir_order, fss_uv_error, fss_async_cb, fss_async_start, fss_async_new) each scanned, 37 of them with an
   // EXPECT_CALL (2026-12-08: copyfile and mkdtemp joined, txiki-sync-copyfile-mkdtemp.patch, then ftruncate, fchmod,
   // fsync and fdatasync, txiki-sync-fd-ops.patch, then their async twins and futime's, txiki-async-fd-ops.patch); a
   // function dropped from the table lowers this and must be lowered here on purpose
-  floor: 1 + 46 + 36,
+  floor: 1 + 47 + 37,
   read: () => ({ source: finalSource().source }),
   scan,
   // mod_fs_sync.c's CRT calls as txiki-sync-fs.patch and txiki-sync-open-excl.patch left them (abridged), the ones
@@ -267,12 +268,14 @@ static const JSCFunctionListEntry fss_funcs[] = {
 
 const test = require('node:test');
 const assert = require('node:assert');
-test('the rebuild of mod_fs_sync.c starts at txiki-sync-fs.patch, moves the rest to libuv, and ends with copyfile/mkdtemp and the fd calls', () => {
+test('the rebuild of mod_fs_sync.c starts at txiki-sync-fs.patch and ends with byte-path access', () => {
   const { patches } = finalSource();
   assert.strictEqual(patches[0], 'txiki-sync-fs.patch', 'the patch that creates the file comes first');
   assert.ok(patches.includes('txiki-sync-links.patch'), 'txiki-sync-links.patch (realpath, readlink, symlink) touches the file');
-  assert.deepStrictEqual(patches.slice(-4), ['txiki-sync-fs-libuv.patch', 'txiki-sync-copyfile-mkdtemp.patch', 'txiki-sync-fd-ops.patch', 'txiki-async-fd-ops.patch'],
-    'txiki-sync-fs-libuv.patch moves the rest to libuv; copyfile/mkdtemp, the fd calls, then their async twins are the last to touch it');
+  assert.deepStrictEqual(patches.slice(-5), [
+    'txiki-sync-fs-libuv.patch', 'txiki-sync-copyfile-mkdtemp.patch', 'txiki-sync-fd-ops.patch',
+    'txiki-async-fd-ops.patch', 'txiki-sync-access-bytes.patch',
+  ]);
 });
 
 test('a macro instantiation is scanned with its call substituted, so a CRT call passed as a macro argument is caught', () => {

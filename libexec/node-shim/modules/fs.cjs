@@ -1913,17 +1913,33 @@ fsMod.mkstemp = (...args) => {
   try { r = mkstempSync(args[0]); } catch (e) { err = e; }
   queueMicrotask(() => (err ? cb(err) : cb(null, r)));
 };
+function accessForExists(p) {
+  if (typeof p === 'string') {
+    FSS.access(p, constants.F_OK);
+  } else if (typeof FSS.accessBytes === 'function') {
+    _refuseProcFdOffLinux('access', Buffer.from(p).toString('latin1'));
+    FSS.accessBytes(p, constants.F_OK);
+  } else {
+    // An older engine can look up a byte path only if the string preserves every byte.
+    const bytes = Buffer.from(p);
+    const text = bytes.toString();
+    if (!bytes.equals(Buffer.from(text))) return false;
+    FSS.access(text, constants.F_OK);
+  }
+  return true;
+}
 fsMod.exists = function exists(p, cb) {
   needCb(cb);
   // Node's access-based exists calls back inline when path validation throws.
+  let hasNull;
   try {
     validatePathArg(p);
-    if (p instanceof Uint8Array) p = Buffer.from(p).toString();
-    else if (typeof p !== 'string') p = require('node:url').fileURLToPath(p);
+    if (typeof p !== 'string' && !(p instanceof Uint8Array)) p = require('node:url').fileURLToPath(p);
+    hasNull = typeof p === 'string' ? p.includes('\0') : Uint8Array.prototype.includes.call(p, 0);
   } catch { return cb(false); }
-  if (p.includes('\0')) return cb(false);
-  let found = true;
-  try { FSS.access(p, constants.F_OK); } catch { found = false; }
+  if (hasNull) return cb(false);
+  let found = false;
+  try { found = accessForExists(p); } catch { /* An inaccessible path answers false. */ }
   queueMicrotask(() => cb(found));
 };
 // node's callback descriptor calls (fchmod, ftruncate, fsync, fdatasync; measured, node 24.22.3): the arguments, the

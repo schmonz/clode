@@ -1,0 +1,43 @@
+# SYNC-ACCESS-BYTES: __tjs_fs_sync.accessBytes(Uint8Array, mode) uses libuv's
+# uv_fs_access on the original path bytes. Decoding a Node Buffer pathname
+# can turn a name containing 0xff into a different name containing U+FFFD.
+# test/node-shim-fs-extra.test.cjs compares the two requests against Node.
+diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
+--- a/src/mod_fs_sync.c
++++ b/src/mod_fs_sync.c
+@@ -560,6 +560,27 @@
+ FSS_UV_PATH_INT(mkdir, uv_fs_mkdir)
+ FSS_UV_PATH_INT(access, uv_fs_access)
+ FSS_UV_PATH_INT(chmod, uv_fs_chmod)
++
++/* Buffer paths use the bytes of the view, with a NUL terminator for libuv.
++ * JS_ToCString would either stringify the view or lose undecodable bytes. */
++static JSValue js_fss_access_bytes(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
++    int32_t mode;
++    if (JS_ToInt32(ctx, &mode, argv[1])) return JS_EXCEPTION;
++    size_t len;
++    const uint8_t *bytes = JS_GetUint8Array(ctx, &len, argv[0]);
++    if (!bytes) return JS_EXCEPTION;
++    if (memchr(bytes, 0, len)) return JS_ThrowTypeError(ctx, "path contains a null byte");
++    if (len == SIZE_MAX) return JS_ThrowOutOfMemory(ctx);
++    char *path = js_malloc(ctx, len + 1);
++    if (!path) return JS_EXCEPTION;
++    memcpy(path, bytes, len);
++    path[len] = 0;
++    uv_fs_t req;
++    int r = uv_fs_access(tjs_get_loop(ctx), &req, path, mode, NULL);
++    JSValue ret = fss_uv_done(ctx, &req, r, "access", NULL);
++    js_free(ctx, path);
++    return ret;
++}
+ 
+ /* rename(old, new): the error names the old path, as before; node-shim adds the new one as node writes it. */
+ static JSValue js_fss_rename(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) {
+@@ -719,6 +740,7 @@
+     JS_CFUNC_DEF("unlink", 1, js_fss_unlink),
+     JS_CFUNC_DEF("rename", 2, js_fss_rename),
+     JS_CFUNC_DEF("access", 2, js_fss_access),
++    JS_CFUNC_DEF("accessBytes", 2, js_fss_access_bytes),
+     JS_CFUNC_DEF("symlink", 3, js_fss_symlink),
+     JS_CFUNC_DEF("chmod", 2, js_fss_chmod),
+     JS_CFUNC_DEF("strerror", 1, js_fss_strerror),

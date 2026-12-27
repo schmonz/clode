@@ -121,6 +121,11 @@ test('fs.exists invokes one boolean callback with host Node timing and path form
         try { fs.exists(file, cb); }
         catch (e) { errors.push({ code: e.code, message: e.message }); }
       }
+      let invalidCalls = 0;
+      const sentinel = new Error('callback error');
+      let propagated = false;
+      try { fs.exists(Buffer.from(file + '\\0extra'), () => { invalidCalls++; throw sentinel; }); }
+      catch (e) { propagated = e === sentinel; }
       console.log('@@FSX@@' + JSON.stringify({
         existing: events,
         missing: await exists(path.resolve('missing')),
@@ -128,6 +133,8 @@ test('fs.exists invokes one boolean callback with host Node timing and path form
         url: await exists(pathToFileURL(file)),
         invalid: await exists(undefined),
         nullByte: await exists(file + '\\0extra'),
+        invalidCalls,
+        propagated,
         errors,
       }));
     })().catch((e) => { console.error(e); process.exitCode = 1; });
@@ -138,8 +145,50 @@ test('fs.exists invokes one boolean callback with host Node timing and path form
     assert.deepStrictEqual(want.url, ['returned', true]);
     assert.deepStrictEqual(want.invalid, [false, 'returned']);
     assert.deepStrictEqual(want.nullByte, [false, 'returned']);
+    assert.strictEqual(want.invalidCalls, 1);
+    assert.strictEqual(want.propagated, true);
     assert.deepStrictEqual(want.errors.map(({ code }) => code), ['ERR_INVALID_ARG_TYPE', 'ERR_INVALID_ARG_TYPE']);
   });
+});
+
+test('fs.exists distinguishes a raw Buffer pathname from the UTF-8 replacement name', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-exists-bytes-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const replacementOnly = path.join(root, 'replacement-only');
+  const both = path.join(root, 'both');
+  for (const stem of [replacementOnly, both]) fs.writeFileSync(stem + '\uFFFD', 'replacement');
+  const raw = Buffer.concat([Buffer.from(both), Buffer.from([0xff])]);
+  let supportsRaw = false;
+  try {
+    fs.writeFileSync(raw, 'raw bytes', { flag: 'wx' });
+    supportsRaw = true;
+  } catch (e) {
+    // Filesystems that require UTF-8 (including APFS) can refuse the raw name.
+    if (!['ECHARSET', 'EILSEQ', 'EINVAL', 'ENOENT', 'EPERM'].includes(e.code)) throw e;
+    t.diagnostic(`filesystem refused creating the raw-byte filename (${e.code}); checked the replacement-only pair`);
+  }
+
+  const entry = path.join(root, 'fixture.cjs');
+  fs.writeFileSync(entry, `
+    const fs = require('node:fs');
+    const exists = (p) => new Promise((resolve) => fs.exists(p, resolve));
+    (async () => {
+      const out = [];
+      for (const stem of process.argv.slice(2)) {
+        // The extra bytes check that access respects the view's offset and length.
+        const bytes = Buffer.concat([Buffer.from('!' + stem), Buffer.from([0xff, 0x21])]);
+        const replacement = Buffer.from('!' + stem + '\uFFFD!');
+        out.push([await exists(bytes.subarray(1, -1)), await exists(replacement.subarray(1, -1))]);
+      }
+      console.log('@@FSX@@' + JSON.stringify(out));
+    })().catch((e) => { console.error(e); process.exitCode = 1; });
+  `);
+  const args = supportsRaw ? [replacementOnly, both] : [replacementOnly];
+  const want = runFixture(root, '@@FSX@@', process.execPath, [entry, ...args]);
+  assert.deepStrictEqual(want, supportsRaw ? [[false, true], [true, true]] : [[false, true]]);
+  const [cmd, argv] = engineSpawn(['run', LOADER, entry, ...args]);
+  assert.deepStrictEqual(runFixture(root, '@@FSX@@', cmd, argv), want);
 });
 
 test('fs.rmSync only ignores ENOTDIR with recursive force and preserves the file parent', (t) => {

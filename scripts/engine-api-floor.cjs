@@ -170,6 +170,16 @@ const ENGINE_API_FLOOR = [
       + 'path that ever reaches it',
   },
   {
+    name: '__tjs_fs_sync.accessBytes',
+    expr: 'globalThis.__tjs_fs_sync.accessBytes',
+    kind: 'function',
+    from: 'txiki-sync-access-bytes.patch',
+    why: 'node-shim fs.exists(Buffer, cb) passes byte pathnames unchanged to libuv',
+    buildHost: false,
+    notForBuildHost: 'only the callback form of fs.exists uses this. An older engine can still look up paths '
+      + 'that round-trip through UTF-8. For any other Buffer path, the callback receives false without a lookup',
+  },
+  {
     name: '__tjs_fs_sync.link',
     expr: 'globalThis.__tjs_fs_sync.link',
     kind: 'function',
