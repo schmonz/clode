@@ -57,6 +57,7 @@ const FIXTURES = {
   'onepiece-static': { src: 'onepiece.c', args: [...C, '-pthread', '-msse4.1'] }, // patch 0055: aligned accesses are seen whole
   'strops-static': { src: 'strops.c', args: C }, // patch 0052: scas flags, lodsl, maskmovdqu
   'fkmt-static': { src: 'fkmt.c', args: [...C, '-pthread'] }, // patch 0056: children of a program with threads
+  'futexkill-static': { src: 'futexkill.c', args: [...C, '-pthread'] }, // patch 0057: futexes and killed children
   'bench-static': { src: 'bench.c', args: ['-static', '-O2'] },
   'jitstage-static': { src: 'jitstage.c', args: [...C, '-pthread', '-mno-red-zone'] },
   'hello-musl': { src: 'hello.S', musl: true },

@@ -1550,6 +1550,12 @@ test('patch 0056: a child of a program with threads runs and ends, whatever the 
   fixtureRight(t, 'fkmt', /^(?:(?:fork|posix_spawn) while threads (?:sleep and wake|map memory): 1\n){4}$/);
 });
 
+// Without the patch a mode fails at its first line, where the parent's wake counts a waiter of the child, and most hang in
+// one of the last two.
+test('patch 0057: a process killed in a futex call leaves the futexes of its family as they were', (t) => {
+  fixtureRight(t, 'futexkill', /^(?:[a-zA-Z0-9_, ]+: 1\n){10}$/);
+});
+
 // Patches 0013 and 0014: the JIT on NetBSD. Upstream (fd4e51a, "Fix some NetBSD build errors / See #24") left HAVE_JIT
 // undefined on NetBSD, because PaX MPROTECT refused its mprotect() calls (jart/blink#24), and its configure takes the
 // host arch from `uname -m`, which is "evbarm" on NetBSD/arm64, so it never sets JIT_POSSIBLE (and the compiler flags
