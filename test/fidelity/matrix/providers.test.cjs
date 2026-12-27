@@ -306,7 +306,9 @@ test('a tool driver run with CLODE_MATRIX_OUT reports a cell per subject; with q
   const file = path.join('test', 'fidelity', 'webfetch.test.cjs');
   // the children judge the naude built here; where naude is no target, or none can be built, they report nothing of it
   const n = naudeNotHere() ? {} : builtNaude();
-  const naudeEnv = n.path ? { CLODE_NAUDE: n.path } : {};
+  // Under test/run.mjs a child finds the run's shared naude itself, WITH the version it gave once. Handed only the path, each child
+  // started one more cold naude to ask again: gigabytes, and over 60 s on a 7 GB runner (CI 52048460188).
+  const naudeEnv = n.path && !process.env.CLODE_TEST_RUN_TMP ? { CLODE_NAUDE: n.path } : {};
   const naudeCells = n.path ? [['tool:WebFetch:print', 'naude', hostPlatform(), 'match', 'upstream']] : [];
   const ran = tmp();
   const r = runDriver(file, { CLODE_MATRIX_OUT: ran, ...naudeEnv });

@@ -98,6 +98,10 @@ const ROWS = 40, COLS = 100;
 // frame that way in a full-suite run at 91e96b5 (test/fixed-window-captures.test.cjs). The boot
 // window also outlasts the late "● high · /effort" status row, which at a fixed 12 s was
 // sometimes absent from one side (measured 2026-09-22: 16 phantom glyph+sgr differences).
+// THE SAME HOLDS AFTER A KEYSTROKE. That row ("medium · /effort") is a notice the bundle takes down after 10 s (timeoutMs:1e4)
+// and may put up late on a loaded box: with a step's usual 0.8 s of quiet, naude's typed frame had it and native's had lost it
+// (Windows, CI 52048460188). So a step here is settled only by a quiet longer than the notice lives.
+const STEP_SETTLE = { settleMs: 12000, maxSettleMs: 60000 };
 const FLOOR = 200;
 const hex = (text) => Buffer.from(text, 'utf8').toString('hex');
 // The typed scene, built from CODE POINTS (an editor normalises a typed `e U+0301` into
@@ -154,7 +158,7 @@ before(async () => {
   const whatOf = (subject, how) => `native ${ref} (${said}) vs ${subject} ${subject === 'naude' ? N.bin : Q.bin}, ${COLS}x${ROWS}, ${how}`;
   const shoot = async (name, how, scene, { cell = false } = {}) => {
     const s = SCENES[name] = {};
-    const o = { rows: ROWS, cols: COLS, ...scene };
+    const o = { rows: ROWS, cols: COLS, ...STEP_SETTLE, ...scene };
     if (Q.bin) {
       s.what = whatOf('quaude', how);
       const f = await captureFrames({ ref, sub: Q.bin, ...o }).catch((e) => { if (!e.captured) throw e; s.refused = e; return e.captured; });
