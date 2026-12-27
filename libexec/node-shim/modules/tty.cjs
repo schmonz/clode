@@ -117,6 +117,110 @@ function _chunkText(chunk) {
   return typeof chunk === 'string' ? chunk : (Buffer.isBuffer(chunk) || chunk instanceof Uint8Array) ? Buffer.from(chunk).toString('utf8') : String(chunk);
 }
 
+// Color capability detection follows Node v26.15.0's lib/internal/tty.js.
+// This describes the public TTY API. The SGR rewriter above has its own
+// terminal rules for drawing on older displays.
+//
+// MIT License
+// Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
+//
+// Permission is hereby granted, free of charge, to any person obtaining a copy
+// of this software and associated documentation files (the "Software"), to deal
+// in the Software without restriction, including without limitation the rights
+// to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+// copies of the Software, and to permit persons to whom the Software is
+// furnished to do so, subject to the following conditions:
+//
+// The above copyright notice and this permission notice shall be included in
+// all copies or substantial portions of the Software.
+//
+// THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+// IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+// FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+// AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+// LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+// OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+// THE SOFTWARE.
+
+// Some terminal entries come from dircolors.
+// Copyright (C) 1996-2016 Free Software Foundation, Inc. Copying and
+// distribution of this file, with or without modification, are permitted
+// provided the copyright notice and this notice are preserved.
+const basicColorTerms = new Set([
+  'eterm', 'cons25', 'console', 'cygwin', 'dtterm', 'gnome', 'hurd',
+  'jfbterm', 'konsole', 'kterm', 'mlterm', 'putty', 'st',
+]);
+const trueColorTerms = new Set(['mosh', 'rxvt-unicode-24bit', 'terminator', 'xterm-kitty']);
+const basicColorPattern = /ansi|color|linux|direct|^con[0-9]*x[0-9]|^rxvt|^screen|^xterm|^vt100|^vt220/;
+const ciColorDepths = [
+  ['APPVEYOR', 8], ['BUILDKITE', 8], ['CIRCLECI', 24], ['DRONE', 8],
+  ['GITEA_ACTIONS', 24], ['GITHUB_ACTIONS', 24], ['GITLAB_CI', 8], ['TRAVIS', 8],
+];
+const colorIsDisabled = (value) => value !== undefined && value !== '';
+let windowsRelease;
+let warnedColorOverride = false;
+
+function getColorDepth(env = process.env) {
+  if (env.FORCE_COLOR !== undefined) {
+    let depth;
+    switch (env.FORCE_COLOR) {
+      case '':
+      case 'true':
+      case '1': depth = 4; break;
+      case '2': depth = 8; break;
+      case '3': depth = 24; break;
+      default: return 1;
+    }
+    if (!warnedColorOverride) {
+      const disabled = ['NODE_DISABLE_COLORS', 'NO_COLOR'].filter((name) => colorIsDisabled(env[name]));
+      if (disabled.length) {
+        process.emitWarning(`The '${disabled.join("' and '")}' env is ignored due to the 'FORCE_COLOR' env being set.`, 'Warning');
+        warnedColorOverride = true;
+      }
+    }
+    return depth;
+  }
+  if (colorIsDisabled(env.NODE_DISABLE_COLORS) || colorIsDisabled(env.NO_COLOR) || env.TERM === 'dumb') return 1;
+
+  if (process.platform === 'win32') {
+    windowsRelease ??= require('node:os').release().split('.', 3);
+    const [major, , build] = windowsRelease;
+    if (+major >= 10 && +build >= 14931) return 24;
+    if (+major >= 10 && +build >= 10586) return 8;
+    return 4;
+  }
+
+  if (env.TMUX) return 24;
+  if (Object.hasOwn(env, 'TF_BUILD') && Object.hasOwn(env, 'AGENT_NAME')) return 4;
+  if (Object.hasOwn(env, 'CI')) {
+    for (const [name, depth] of ciColorDepths) {
+      if (Object.hasOwn(env, name)) return depth;
+    }
+    return env.CI_NAME === 'codeship' ? 8 : 1;
+  }
+  if ('TEAMCITY_VERSION' in env) return /^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/.test(env.TEAMCITY_VERSION) ? 4 : 1;
+
+  switch (env.TERM_PROGRAM) {
+    case 'iTerm.app':
+      return !env.TERM_PROGRAM_VERSION || /^[0-2]\./.test(env.TERM_PROGRAM_VERSION) ? 8 : 24;
+    case 'HyperTerm':
+    case 'MacTerm':
+      return 24;
+    case 'Apple_Terminal':
+      return 8;
+  }
+
+  if (env.COLORTERM === 'truecolor' || env.COLORTERM === '24bit') return 24;
+  if (env.TERM) {
+    if (/truecolor/.test(env.TERM)) return 24;
+    if (/^xterm-256/.test(env.TERM)) return 8;
+    const term = String.prototype.toLowerCase.call(env.TERM);
+    if (trueColorTerms.has(term)) return 24;
+    if (basicColorTerms.has(term) || basicColorPattern.test(term)) return 4;
+  }
+  return env.COLORTERM ? 4 : 1;
+}
+
 class ReadStream extends Readable {
   constructor(fd) {
     super();
@@ -278,8 +382,25 @@ class WriteStream extends EventEmitter {
   destroy() { try { tjs.removeSignalListener('SIGWINCH', this._onWinch); } catch { /* */ } return this; }
   setDefaultEncoding() { return this; }
   getWindowSize() { return [this.columns, this.rows]; }
-  getColorDepth() { return 24; }   // xterm-256color / truecolor; matches the bundle's assumption
-  hasColors(count) { return (count || 16) <= (1 << this.getColorDepth()); }
+  getColorDepth(env = process.env) { return getColorDepth(env); }
+  hasColors(count, env) {
+    if (env === undefined && (count === undefined || (typeof count === 'object' && count !== null))) {
+      env = count;
+      count = 16;
+    } else {
+      if (typeof count !== 'number') {
+        const { invalidArgType } = require('../internal/node-errors.cjs');
+        throw invalidArgType('The "count" argument must be of type number', count);
+      }
+      if (!Number.isSafeInteger(count) || count < 2) {
+        const range = Number.isInteger(count) ? `>= 2 && <= ${Number.MAX_SAFE_INTEGER}` : 'an integer';
+        throw Object.assign(new RangeError(`The value of "count" is out of range. It must be ${range}. Received ${count}`), {
+          code: 'ERR_OUT_OF_RANGE',
+        });
+      }
+    }
+    return count <= 2 ** getColorDepth(env);
+  }
   // Cursor / erase methods node exposes on tty.WriteStream (via readline). Ink
   // and its deps call process.stdout.cursorTo/clearLine during rendering; absent
   // here they'd be `not a function` and reject the render. Emit the ANSI directly

@@ -48,6 +48,105 @@ test('process.stdout columns/rows/isTTY under an 80x24 PTY match host node', asy
   assert.strictEqual(tjsOut.rows, 24);
 });
 
+test('process.stdout color depth and count validation match host node under a PTY', async (t) => {
+  if (skipUnlessTjs(t)) return;
+  const f = fixture(`
+    const stream = process.stdout;
+    const xterm = { TERM: 'xterm-256color' };
+    const truecolor = { COLORTERM: 'truecolor' };
+    if (process.argv[2] === 'host' && process.platform === 'darwin') {
+      const assert = require('node:assert/strict');
+      assert.equal(stream.getColorDepth({ TERM: 'dumb' }), 1);
+      assert.equal(stream.hasColors({ NO_COLOR: '1' }), false);
+      assert.equal(stream.getColorDepth({ NO_COLOR: '1', FORCE_COLOR: '2' }), 8);
+      assert.equal(stream.hasColors(257, { TERM: 'xterm-256color' }), false);
+      assert.throws(() => stream.hasColors(1), { code: 'ERR_OUT_OF_RANGE' });
+    }
+
+    const cases = {
+      'inherited depth': () => stream.getColorDepth(),
+      'inherited default count': () => stream.hasColors(),
+      'explicit empty env': () => stream.getColorDepth({}),
+      'empty env alone': () => stream.hasColors({}),
+      'TERM=dumb': () => stream.getColorDepth({ TERM: 'dumb', ...truecolor }),
+      'TERM=xterm-256color': () => stream.getColorDepth(xterm),
+      'COLORTERM=truecolor': () => stream.getColorDepth(truecolor),
+      'COLORTERM=24bit': () => stream.getColorDepth({ COLORTERM: '24bit' }),
+      'TERM containing truecolor': () => stream.getColorDepth({ TERM: 'xterm-truecolor' }),
+      'TERM with basic colors': () => stream.getColorDepth({ TERM: 'screen-256color' }),
+      'TERM with known truecolor': () => stream.getColorDepth({ TERM: 'xterm-kitty' }),
+      'known TERM is case-insensitive': () => stream.getColorDepth({ TERM: 'XTERM-KITTY' }),
+      'generic COLORTERM': () => stream.getColorDepth({ COLORTERM: 'yes' }),
+      'Apple Terminal': () => stream.getColorDepth({ TERM_PROGRAM: 'Apple_Terminal' }),
+      'iTerm 2': () => stream.getColorDepth({ TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '2.9' }),
+      'iTerm 3': () => stream.getColorDepth({ TERM_PROGRAM: 'iTerm.app', TERM_PROGRAM_VERSION: '3.0' }),
+      'tmux': () => stream.getColorDepth({ TMUX: '1' }),
+      'CI takes priority over TERM': () => stream.getColorDepth({ CI: '', ...xterm }),
+      'GitHub Actions': () => stream.getColorDepth({ CI: '', GITHUB_ACTIONS: '' }),
+      'GitLab CI': () => stream.getColorDepth({ CI: '1', GITLAB_CI: '1' }),
+      'Azure Pipelines': () => stream.getColorDepth({ CI: '1', TF_BUILD: '', AGENT_NAME: '' }),
+      'TeamCity 9.0': () => stream.getColorDepth({ TEAMCITY_VERSION: '9.0.1' }),
+      'TeamCity 9.1': () => stream.getColorDepth({ TEAMCITY_VERSION: '9.1.0' }),
+      'NO_COLOR=1': () => stream.getColorDepth({ NO_COLOR: '1', ...xterm }),
+      'NO_COLOR=0': () => stream.getColorDepth({ NO_COLOR: '0', ...xterm }),
+      'NODE_DISABLE_COLORS': () => stream.getColorDepth({ NODE_DISABLE_COLORS: '1', ...truecolor }),
+      'empty disable flags': () => stream.getColorDepth({ NO_COLOR: '', NODE_DISABLE_COLORS: '', ...xterm }),
+      'FORCE_COLOR=0': () => stream.getColorDepth({ FORCE_COLOR: '0', ...truecolor }),
+      'FORCE_COLOR=1': () => stream.getColorDepth({ FORCE_COLOR: '1', ...truecolor }),
+      'FORCE_COLOR=2': () => stream.getColorDepth({ FORCE_COLOR: '2', ...truecolor }),
+      'FORCE_COLOR=3': () => stream.getColorDepth({ FORCE_COLOR: '3', TERM: 'dumb' }),
+      'FORCE_COLOR empty': () => stream.getColorDepth({ FORCE_COLOR: '' }),
+      'FORCE_COLOR true': () => stream.getColorDepth({ FORCE_COLOR: 'true' }),
+      'FORCE_COLOR invalid': () => stream.getColorDepth({ FORCE_COLOR: '4', ...truecolor }),
+      'FORCE_COLOR overrides disable flags': () =>
+        stream.getColorDepth({ NO_COLOR: '1', NODE_DISABLE_COLORS: '1', FORCE_COLOR: '2' }),
+      'disabled env alone': () => stream.hasColors({ NO_COLOR: '1' }),
+      '256-color env alone': () => stream.hasColors(xterm),
+      'minimum count': () => stream.hasColors(2, { NO_COLOR: '1' }),
+      'above disabled depth': () => stream.hasColors(3, { NO_COLOR: '1' }),
+      '16 exact': () => stream.hasColors(16, { FORCE_COLOR: '1' }),
+      'above 16': () => stream.hasColors(17, { FORCE_COLOR: '1' }),
+      '256 exact': () => stream.hasColors(256, xterm),
+      'above 256': () => stream.hasColors(257, xterm),
+      '24-bit exact': () => stream.hasColors(2 ** 24, truecolor),
+      'above 24-bit': () => stream.hasColors(2 ** 24 + 1, truecolor),
+      'maximum safe count': () => stream.hasColors(Number.MAX_SAFE_INTEGER),
+      'unsafe count': () => stream.hasColors(Number.MAX_SAFE_INTEGER + 1),
+      'count 1': () => stream.hasColors(1),
+      'count 0': () => stream.hasColors(0),
+      'fractional count': () => stream.hasColors(16.5),
+      'NaN count': () => stream.hasColors(NaN),
+      'infinite count': () => stream.hasColors(Infinity),
+      'string count': () => stream.hasColors('16'),
+      'null count': () => stream.hasColors(null),
+      'undefined count with explicit env': () => stream.hasColors(undefined, xterm),
+      'object count with explicit env': () => stream.hasColors({}, xterm),
+      'inherited flags after explicit calls': () => [process.env.NO_COLOR, process.env.FORCE_COLOR, process.env.TERM],
+    };
+    const results = {};
+    for (const [name, check] of Object.entries(cases)) {
+      try {
+        results[name] = check();
+      } catch (error) {
+        results[name] = [error.name, error.code ?? null];
+      }
+    }
+    console.log('@@TTY@@' + JSON.stringify(results));
+  `);
+  t.after(() => fs.rmSync(path.dirname(f), { recursive: true, force: true }));
+  const opts = { env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '3' } };
+  const nodeRun = await runNodePty(f, { ...opts, args: [f, 'host'] });
+  const shimRun = await runLoaderPty(f, opts);
+  assert.strictEqual(nodeRun.code, 0, nodeRun.out);
+  assert.strictEqual(shimRun.code, 0, shimRun.out);
+  const nodeOut = extractMark(nodeRun.out);
+  const tjsOut = extractMark(shimRun.out);
+  assert.ok(nodeOut, nodeRun.out);
+  assert.ok(tjsOut, shimRun.out);
+  assert.strictEqual(nodeOut['inherited depth'], 24);
+  assert.deepStrictEqual(tjsOut, nodeOut);
+});
+
 test('process.stdout emits resize with updated columns on SIGWINCH', async (t) => {
   if (skipUnlessTjs(t)) return;
   // SIGWINCH is not a Windows signal, and node itself emits no stdout 'resize'
