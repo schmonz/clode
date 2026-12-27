@@ -1359,6 +1359,117 @@ function fixupLibuvSpawnCloexecOldDarwin(dir) {
   console.log('fixup libuv-spawn-cloexec-old-darwin: applied');
 }
 
+function fixupLibuvOpenCloexecOldDarwin(dir) {
+  // libuv 418f0720 (in since the txiki v26.11.0 bump, 2026-12-15) removed the
+  // O_CLOEXEC fallbacks from uv__open_cloexec and uv__fs_mkstemp; O_CLOEXEC
+  // is 10.7+, so neither compiles against the 10.6 or 10.4u SDK.
+  // Restore the form libuv itself used to carry, and still carries in
+  // uv__fs_open: open, then uv__cloexec (FD_CLOEXEC). NEVER define O_CLOEXEC
+  // as 0 instead: that compiles, and hands every such descriptor to every
+  // child. A kernel older than the flag ignores it silently too, so its
+  // modern value is no better. mkostemp is only ever a way to pass the flag,
+  // so without the flag uv__fs_mkstemp takes its own mkstemp + uv__cloexec
+  // path. Guarded on the macro's presence: where O_CLOEXEC exists the
+  // preprocessed code is upstream's. libuv upstream candidate.
+  const core = path.join(dir, 'deps/libuv/src/unix/core.c');
+  const fsC = path.join(dir, 'deps/libuv/src/unix/fs.c');
+  const coreSrc = fs.readFileSync(core, 'utf8');
+  const fsSrc = fs.readFileSync(fsC, 'utf8');
+  const openOld = '  fd = open(path, flags | O_CLOEXEC);\n  if (fd == -1)\n    return UV__ERR(errno);\n\n  return fd;\n';
+  const openNew = '#if defined(O_CLOEXEC)\n'
+    + openOld
+    + '#else  /* O_CLOEXEC */\n'
+    + '  int err;\n\n'
+    + '  /* pre-10.7 darwin: no O_CLOEXEC; mark the descriptor after the open. */\n'
+    + '  fd = open(path, flags);\n'
+    + '  if (fd == -1)\n'
+    + '    return UV__ERR(errno);\n\n'
+    + '  err = uv__cloexec(fd, 1);\n'
+    + '  if (err) {\n'
+    + '    uv__close(fd);\n'
+    + '    return err;\n'
+    + '  }\n\n'
+    + '  return fd;\n'
+    + '#endif  /* O_CLOEXEC */\n';
+  const tempOld = '  if (uv__mkostemp != NULL) {\n    r = uv__mkostemp(path, O_CLOEXEC);\n    goto out;\n  }\n';
+  const tempNew = '#if defined(O_CLOEXEC)  /* else: mkstemp + uv__cloexec, below */\n' + tempOld + '#endif\n';
+  if (coreSrc.includes(openNew) && fsSrc.includes(tempNew)) {
+    console.log('fixup libuv-open-cloexec-old-darwin: already applied');
+    return;
+  }
+  if (!coreSrc.includes(openOld) || !fsSrc.includes(tempOld)) {
+    throw new Error('fixup libuv-open-cloexec-old-darwin: anchor not found (libuv changed under the pin — re-derive the fixup)');
+  }
+  fs.writeFileSync(core, coreSrc.replace(openOld, openNew));
+  fs.writeFileSync(fsC, fsSrc.replace(tempOld, tempNew));
+  console.log('fixup libuv-open-cloexec-old-darwin: applied');
+}
+
+function fixupLibuvRssOldDarwin(dir) {
+  // uv_resident_set_memory reads phys_footprint through TASK_VM_INFO, whose
+  // REV1 layout is 10.11+; the old SDKs declare none of it (libuv before
+  // 071d26c8 asked TASK_BASIC_INFO for resident_size on every macOS).
+  // Same two axes as the hrtime fixup: an SDK without the REV1 count cannot
+  // compile the call, and a floor below 10.11 may run on a kernel that
+  // refuses it, where libuv's own assert on the result would abort. There, the old
+  // resident_size. Its known flaw, which the new call fixes, stays on those
+  // builds: pages freed with MADV_FREE_REUSABLE keep counting. libuv
+  // upstream candidate.
+  const f = path.join(dir, 'deps/libuv/src/unix/darwin.c');
+  const src = fs.readFileSync(f, 'utf8');
+  const cond = '#if !defined(TASK_VM_INFO_REV1_COUNT) || \\\n'
+    + '    (defined(__ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__) && \\\n'
+    + '     __ENVIRONMENT_MAC_OS_X_VERSION_MIN_REQUIRED__ < 101100)\n';
+  const edits = [
+    ['  task_vm_info_data_t info;\n',
+      cond + '  /* TASK_VM_INFO with phys_footprint is 10.11+. */\n  task_basic_info_data_t info;\n'
+      + '#else\n  task_vm_info_data_t info;\n#endif\n'],
+    ['  count = TASK_VM_INFO_REV1_COUNT;\n  err = task_info(mach_task_self(),\n                  TASK_VM_INFO,\n',
+      cond + '  count = TASK_BASIC_INFO_COUNT;\n  err = task_info(mach_task_self(),\n                  TASK_BASIC_INFO,\n'
+      + '#else\n  count = TASK_VM_INFO_REV1_COUNT;\n  err = task_info(mach_task_self(),\n                  TASK_VM_INFO,\n#endif\n'],
+    ['  *rss = info.phys_footprint;\n',
+      cond + '  *rss = info.resident_size;\n#else\n  *rss = info.phys_footprint;\n#endif\n'],
+  ];
+  if (src.includes('task_basic_info_data_t info;')) {
+    console.log('fixup libuv-rss-old-darwin: already applied');
+    return;
+  }
+  let out = src;
+  for (const [from, to] of edits) {
+    if (out.split(from).length !== 2) {
+      throw new Error('fixup libuv-rss-old-darwin: anchor not found (libuv changed under the pin — re-derive the fixup)');
+    }
+    out = out.replace(from, () => to);
+  }
+  fs.writeFileSync(f, out);
+  console.log('fixup libuv-rss-old-darwin: applied');
+}
+
+function fixupTjsStaticAssertOldDarwin(dir) {
+  // mod_tls.c (new with txiki v26.11.0) spells a compile-time check
+  // static_assert, the C11 <assert.h> macro; old Apple SDKs' <assert.h>
+  // predates it, so the line parses as a declaration and errors. The
+  // _Static_assert keyword is the compiler's own, whatever the SDK, so the
+  // check is kept, not dropped. Apple only, and only where the header left the
+  // macro out. txiki upstream candidate.
+  const f = path.join(dir, 'src/mod_tls.c');
+  const src = fs.readFileSync(f, 'utf8');
+  const anchor = '#include <mbedtls/x509_crt.h>\n#include <string.h>\n';
+  const guard = '\n#if defined(__APPLE__) && !defined(static_assert)\n'
+    + '/* pre-C11 SDK <assert.h>: the keyword is the compiler\'s own. */\n'
+    + '#define static_assert _Static_assert\n'
+    + '#endif\n';
+  if (src.includes('#define static_assert _Static_assert')) {
+    console.log('fixup tjs-static-assert-old-darwin: already applied');
+    return;
+  }
+  if (!src.includes(anchor) || !src.includes('#include <assert.h>\n')) {
+    throw new Error('fixup tjs-static-assert-old-darwin: anchor not found (mod_tls.c changed under the pin — re-derive the fixup)');
+  }
+  fs.writeFileSync(f, src.replace(anchor, anchor + guard));
+  console.log('fixup tjs-static-assert-old-darwin: applied');
+}
+
 function fixupMbedtlsMsTimeOldDarwin(dir) {
   // mbedtls' mbedtls_ms_time (platform_util.c) calls clock_gettime(
   // CLOCK_MONOTONIC) bare — macOS 10.12+, hard error against the 10.6 SDK
@@ -3856,6 +3967,9 @@ if (buildOnly) {
   fixupLibuvClockGettimeOldDarwin(tjsDir);
   fixupLibuvFsTimesOldDarwin(tjsDir);
   fixupLibuvSpawnCloexecOldDarwin(tjsDir);
+  fixupLibuvOpenCloexecOldDarwin(tjsDir);
+  fixupLibuvRssOldDarwin(tjsDir);
+  fixupTjsStaticAssertOldDarwin(tjsDir);
   fixupLibuvUdpSsmOldDarwin(tjsDir);
   fixupLibuvMsgXOldDarwin(tjsDir);
   fixupLibuvKqueueExceptOldDarwin(tjsDir);
