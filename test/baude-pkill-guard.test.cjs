@@ -29,12 +29,19 @@ const SHELLS = { bash: WIN ? [] : shellsOf('bash'), zsh: WIN ? [] : shellsOf('zs
 // so CI's rows agree on which test it is, and no stand-in exists that every job skips (test/skip-classes.cjs).
 const skipOf = (kind) => (WIN ? 'the guard is bash and zsh text for baude, which does not run on Windows'
   : SHELLS[kind].length ? false : `no ${kind} on this host`);
+// Every shell is tried, and one new error names each that failed: the spec reporter prints an error's stack and the TAP
+// one its message, and only an error made with the names in its message holds them in both.
+async function underEach(shells, fn) {
+  const failed = [];
+  for (const sh of shells) {
+    try { await fn(sh); } catch (e) { failed.push(`${sh}: ${(e && e.stack) || e}`); }
+  }
+  if (failed.length) throw new Error(`failed under ${failed.length} of ${shells.length} shell(s)\n${failed.join('\n')}`);
+}
 function each(title, fn, kinds = ['bash', 'zsh']) {
   for (const kind of kinds) {
     test(`${kind}: ${title}`, { skip: skipOf(kind) }, async () => {
-      for (const sh of SHELLS[kind]) {
-        try { await fn(sh); } catch (e) { e.message = `${sh}: ${e.message}`; throw e; }
-      }
+      await underEach(SHELLS[kind], fn);
     });
   }
 }
@@ -78,6 +85,19 @@ const pglog = (dir) => readLog(path.join(dir, 'pgrep.log'));
 // The pid of the process that runs the next command here: inside a pipeline's side, a ( ) or a & job that is a
 // fork of the shell, not $$ and not an ancestor of $$.
 const HERE_PID = '$(exec sh -c "echo \\$PPID")';
+
+test('a row tries every shell, and its failure names each one that failed, in the message and the stack', async () => {
+  const tried = [];
+  const e = await underEach(['/x/bash', '/y/bash', '/z/bash'], (sh) => { tried.push(sh); if (sh !== '/y/bash') assert.fail('off'); })
+    .then(() => null, (err) => err);
+  assert.deepStrictEqual(tried, ['/x/bash', '/y/bash', '/z/bash']);
+  for (const text of [e.message, e.stack]) {
+    assert.match(text, /failed under 2 of 3 shell\(s\)\n\/x\/bash: AssertionError.*off/);
+    assert.match(text, /\n\/z\/bash: AssertionError.*off/);
+    assert.doesNotMatch(text, /\/y\/bash/);
+  }
+  await underEach(['/x/bash'], () => {});
+});
 
 each('the guard defines pkill and pgrep as functions', (sh) => {
   const dir = tmp(); stubs(dir);
