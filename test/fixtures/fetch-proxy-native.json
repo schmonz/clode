@@ -1,5 +1,5 @@
 {
- "_recorded": "2026-11-24, native 2.1.330 (Claude Code), darwin-arm64, preload of test/fixtures/fetch-proxy-rows.cjs (host node v24.21.0)",
+ "_recorded": "2026-12-27, native 2.1.337 (Claude Code), darwin-arm64, preload of test/fixtures/fetch-proxy-rows.cjs (host node v26.15.0)",
  "http.string": {
   "status": 200,
   "origin": {
@@ -236,6 +236,42 @@
    "message": "ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
   },
   "arrivals": []
+ },
+ "http.urlObject": {
+  "status": 200,
+  "origin": {
+   "method": "GET",
+   "url": "/echo?q=1"
+  },
+  "arrivals": [
+   {
+    "line": "GET http://127.0.0.1:<http>/echo?q=1 HTTP/1.1",
+    "host": [
+     "Host: 127.0.0.1:<http>"
+    ],
+    "proxy": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "http.objectUrlObject": {
+  "status": 200,
+  "origin": {
+   "method": "GET",
+   "url": "/echo?q=1"
+  },
+  "arrivals": [
+   {
+    "line": "GET http://127.0.0.1:<http>/echo?q=1 HTTP/1.1",
+    "host": [
+     "Host: 127.0.0.1:<http>"
+    ],
+    "proxy": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
  },
  "http.redirect": {
   "status": 200,
@@ -482,6 +518,50 @@
   ]
  },
  "https.noProxyLowerCaseWins": {
+  "status": 200,
+  "origin": {
+   "method": "GET",
+   "url": "/x"
+  },
+  "arrivals": [
+   {
+    "line": "CONNECT 127.0.0.1:<https> HTTP/1.1",
+    "host": [
+     "Host: 127.0.0.1:<https>"
+    ],
+    "proxy": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "http.noProxyRange": {
+  "status": 200,
+  "origin": {
+   "method": "GET",
+   "url": "/echo?q=1"
+  },
+  "arrivals": []
+ },
+ "http.noProxyNotRespected": {
+  "status": 200,
+  "origin": {
+   "method": "GET",
+   "url": "/echo?q=1"
+  },
+  "arrivals": [
+   {
+    "line": "GET http://127.0.0.1:<http>/echo?q=1 HTTP/1.1",
+    "host": [
+     "Host: 127.0.0.1:<http>"
+    ],
+    "proxy": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "https.noProxyNotRespected": {
   "status": 200,
   "origin": {
    "method": "GET",

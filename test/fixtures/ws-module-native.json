@@ -1,0 +1,3586 @@
+{
+ "_recorded": "2026-12-27, native 2.1.337 (Claude Code), darwin-arm64, preload of test/fixtures/ws-module-rows.cjs",
+ "_module": {
+  "same": true,
+  "constants": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "server": "function",
+  "isFunction": "function"
+ },
+ "monitor.ws.proxy": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.proxy": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.proxyObject": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.proxyUserinfo": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.proxy407": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'wss://127.0.0.1:<wss>/x' failed: Proxy authentication required: 407 Proxy Authentication Required"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "monitor.wss.proxyDead": {
+  "events": [
+   [
+    "error",
+    true,
+    "ECONNREFUSED",
+    "connect ECONNREFUSED 127.0.0.1:<dead>"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": []
+ },
+ "monitor.wss.noProxy": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.envIgnored": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.direct": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.otherCa": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   }
+  ]
+ },
+ "monitor.wss.proxyOtherCa": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   }
+  ]
+ },
+ "monitor.wss.clientCert": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "mtls",
+    "direct": true
+   },
+   {
+    "to": "mtls",
+    "line": "GET /x",
+    "host": "127.0.0.1:<mtls>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.proxyClientCert": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   },
+   {
+    "to": "mtls",
+    "line": "GET /x",
+    "host": "127.0.0.1:<mtls>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "monitor.wss.proxySecure": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "secure",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.ws.proxy": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.proxy": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.proxyObject": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.proxyUserinfo": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.proxy407": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'wss://127.0.0.1:<wss>/x' failed: Proxy authentication required: 407 Proxy Authentication Required"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "voice.wss.proxyDead": {
+  "events": [
+   [
+    "error",
+    true,
+    "ECONNREFUSED",
+    "connect ECONNREFUSED 127.0.0.1:<dead>"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": []
+ },
+ "voice.wss.noProxy": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.envIgnored": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.direct": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.otherCa": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   }
+  ]
+ },
+ "voice.wss.proxyOtherCa": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   }
+  ]
+ },
+ "voice.wss.clientCert": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "mtls",
+    "direct": true
+   },
+   {
+    "to": "mtls",
+    "line": "GET /x",
+    "host": "127.0.0.1:<mtls>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.proxyClientCert": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   },
+   {
+    "to": "mtls",
+    "line": "GET /x",
+    "host": "127.0.0.1:<mtls>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "voice.wss.proxySecure": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "secure",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "chrome.ws.proxy": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.proxy": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.proxyObject": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.proxyUserinfo": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.proxy407": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'wss://127.0.0.1:<wss>/x' failed: Proxy authentication required: 407 Proxy Authentication Required"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "chrome.wss.proxyDead": {
+  "events": [
+   [
+    "error",
+    true,
+    "ECONNREFUSED",
+    "connect ECONNREFUSED 127.0.0.1:<dead>"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": []
+ },
+ "chrome.wss.noProxy": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.envIgnored": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.direct": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.otherCa": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   }
+  ]
+ },
+ "chrome.wss.proxyOtherCa": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   }
+  ]
+ },
+ "chrome.wss.clientCert": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "mtls",
+    "direct": true
+   },
+   {
+    "to": "mtls",
+    "line": "GET /x",
+    "host": "127.0.0.1:<mtls>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.proxyClientCert": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   },
+   {
+    "to": "mtls",
+    "line": "GET /x",
+    "host": "127.0.0.1:<mtls>",
+    "auth": null
+   }
+  ]
+ },
+ "chrome.wss.proxySecure": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "secure",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": null
+   }
+  ]
+ },
+ "ws.proxy407": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'ws://127.0.0.1:<ws>/x' failed: Proxy authentication required: 407 Proxy Authentication Required"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "auth",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "ws.proxyDead": {
+  "events": [
+   [
+    "error",
+    true,
+    "ECONNREFUSED",
+    "connect ECONNREFUSED 127.0.0.1:<dead>"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": []
+ },
+ "ws.proxyFalse": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "ws",
+    "direct": true
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyEmpty": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "ws",
+    "direct": true
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyURL": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyObjectURL": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyObjectNoUrl": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "ws",
+    "direct": true
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyNumber": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "ws",
+    "direct": true
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxySocks": {
+  "events": [
+   {
+    "threw": {
+     "name": "SyntaxError",
+     "code": null,
+     "option": null,
+     "message": "Unsupported proxy protocol \"socks5\" (expected \"http\" or \"https\")"
+    }
+   }
+  ],
+  "arrivals": []
+ },
+ "ws.proxyNoScheme": {
+  "events": [
+   {
+    "threw": {
+     "name": "SyntaxError",
+     "code": null,
+     "option": null,
+     "message": "Invalid proxy URL: 127.0.0.1:<open>"
+    }
+   }
+  ],
+  "arrivals": []
+ },
+ "ws.proxyByName": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT no.such.host.invalid:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "no.such.host.invalid:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.noProxyIgnored": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "ws",
+    "direct": true
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.noProxyRange": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "ws",
+    "direct": true
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.noProxyMatcher": {
+  "127.0.0.0/8": "ws",
+  "127.0.0.1/32": "ws",
+  "127.0.0.2/32": "open",
+  "10.0.0.0/8": "open",
+  "0.0.0.0/0": "ws",
+  "127.0.0.0/33": "open",
+  "127.0.0.0/": "open",
+  "127.0.0.0/x": "open",
+  "127.*": "open",
+  "127.0.0.0/8:1": "open",
+  "::ffff:127.0.0.0/104": "ws",
+  ".0.0.1": "open",
+  "localhost": "open",
+  "::/0": "open",
+  "::ffff:127.0.0.1": "ws"
+ },
+ "ws.noProxyMatcher6": {
+  "::1": "direct, and refused",
+  "[::1]": "direct, and refused",
+  "::/0": "direct, and refused",
+  "::1/128": "direct, and refused",
+  "fe80::/10": "open",
+  "127.0.0.0/8": "open",
+  "0.0.0.0/0": "open"
+ },
+ "ws.proxyRefused": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'ws://127.0.0.1:<ws>/x' failed: Proxy connection failed: 403 Forbidden"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "refuse",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "wss.proxyRefused": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'wss://127.0.0.1:<wss>/x' failed: Proxy connection failed: 403 Forbidden"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "refuse",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "ws.proxyHangsUp": {
+  "events": [
+   [
+    "error",
+    true,
+    "ECONNRESET",
+    "socket hang up"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "hangup",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "ws.proxySilent": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "Opening handshake has timed out"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "mute",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   }
+  ]
+ },
+ "ws.proxySecure": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "secure",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxySecureOwnTls": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "secure",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.proxySecureOtherCa": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "secure",
+    "line": "a TLS handshake that failed"
+   }
+  ]
+ },
+ "wss.proxySecureOwnTls": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "secure",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   }
+  ]
+ },
+ "wss.proxySecureOwnOtherTls": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "secure",
+    "line": "a TLS handshake that failed"
+   }
+  ]
+ },
+ "ws.proxyNameNoScheme": {
+  "events": [
+   {
+    "threw": {
+     "name": "SyntaxError",
+     "code": null,
+     "option": null,
+     "message": "Unsupported proxy protocol \"localhost\" (expected \"http\" or \"https\")"
+    }
+   }
+  ],
+  "arrivals": []
+ },
+ "ws.noProxyOtherPort": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.agentProxy": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyRejected": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "Unexpected server response: 403"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /reject",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyRejectedHeard": {
+  "events": [
+   [
+    "unexpected-response",
+    403,
+    "challenge"
+   ],
+   [
+    "error",
+    true,
+    null,
+    "WebSocket was closed before the connection was established"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /reject",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.proxyRejectedHeard": {
+  "events": [
+   [
+    "unexpected-response",
+    403,
+    "challenge"
+   ],
+   [
+    "error",
+    true,
+    null,
+    "WebSocket was closed before the connection was established"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /reject",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.rejectedHeard": {
+  "events": [
+   [
+    "unexpected-response",
+    403,
+    "challenge"
+   ],
+   [
+    "error",
+    true,
+    null,
+    "WebSocket was closed before the connection was established"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "ws",
+    "direct": true
+   },
+   {
+    "to": "ws",
+    "line": "GET /reject",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyPing": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "ping",
+    "there?"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/ping\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /ping",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyRedirect": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/landed\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /go",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   },
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /landed",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.redirectNotFollowed": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "Unexpected server response: 302"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /go",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.redirectNotFollowed": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "Unexpected server response: 302"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /go",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.proxyTimeout": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "Opening handshake has timed out"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /silent",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.proxyClosedEarly": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket was closed before the connection was established"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<wss>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "wss",
+    "direct": false
+   },
+   {
+    "to": "wss",
+    "line": "GET /silent",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyTimeout": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "Opening handshake has timed out"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /silent",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyClosedEarly": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket was closed before the connection was established"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /silent",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.proxyTerminated": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket was closed before the connection was established"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "open",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ]
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /silent",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "ws.tlsIgnored": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "ws",
+    "direct": true
+   },
+   {
+    "to": "ws",
+    "line": "GET /x",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.unverified": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.serverName": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.serverNameWrong": {
+  "events": [
+   [
+    "error",
+    true,
+    "ERR_TLS_CERT_ALTNAME_INVALID",
+    "Hostname/IP does not match certificate's altnames"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   }
+  ]
+ },
+ "wss.nodeCa": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.nodeCaOther": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   }
+  ]
+ },
+ "wss.tlsWinsOverNode": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/x\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   },
+   {
+    "to": "wss",
+    "line": "GET /x",
+    "host": "127.0.0.1:<wss>",
+    "auth": "Bearer SECRET"
+   }
+  ]
+ },
+ "wss.tlsRefusesDespiteNode": {
+  "events": [
+   [
+    "error",
+    true,
+    "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+    "unable to verify the first certificate"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "wss",
+    "direct": true
+   }
+  ]
+ }
+}

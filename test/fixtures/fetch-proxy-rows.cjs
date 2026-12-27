@@ -100,6 +100,8 @@ const ROWS = {
   'https.407': () => fetchRow(S, { proxy: PA, ...TLS }),
   'http.deadProxy': () => fetchRow(H, { proxy: DEAD }),
   'https.deadProxy': () => fetchRow(S, { proxy: DEAD, ...TLS }),
+  'http.urlObject': () => fetchRow(H, { proxy: new URL(PX) }),
+  'http.objectUrlObject': () => fetchRow(H, { proxy: { url: new URL(PX) } }),
   'http.redirect': () => fetchRow(`http://127.0.0.1:${P.http}/redirect?n=1`, { proxy: PX }),
   'http.invalidUrl': () => fetchRow(H, { proxy: `127.0.0.1:${P.open}` }),
   'http.socks': () => fetchRow(H, { proxy: `socks5://127.0.0.1:${P.open}` }),
@@ -121,6 +123,10 @@ const ROWS = {
   'https.noProxyEnv': () => fetchRow(S, TLS, { HTTPS_PROXY: PX, NO_PROXY: `127.0.0.1:${P.https}` }),
   'https.noProxyOtherPort': () => fetchRow(S, TLS, { HTTPS_PROXY: PX, NO_PROXY: '127.0.0.1:1' }),
   'https.noProxyLowerCaseWins': () => fetchRow(S, TLS, { HTTPS_PROXY: PX, NO_PROXY: '127.0.0.1', no_proxy: 'nothing' }),
+  'http.noProxyRange': () => fetchRow(H, { proxy: PX }, { NO_PROXY: '127.0.0.0/8' }),
+  // the bundle's agent proxy says respectNoProxy: false; ignored, its bearer would go to the server directly
+  'http.noProxyNotRespected': () => fetchRow(H, { proxy: { url: PX, respectNoProxy: false } }, { NO_PROXY: '127.0.0.1' }),
+  'https.noProxyNotRespected': () => fetchRow(S, { proxy: { url: PX, respectNoProxy: false }, ...TLS }, { NO_PROXY: '*' }),
   'noProxy.matcher': async () => {
     const out = {};
     for (const np of ['example.invalid', '.example.invalid', '*.example.invalid', 'invalid', 'sub.example.invalid', 'ample.invalid',

@@ -2434,10 +2434,12 @@ function _checkBunTls(tlsOpts, url, where = 'fetch') {
 const BUN_TLS_NODE_SPELLING = { serverName: 'servername' };
 const BUN_TLS_BUN_ONLY = ['caFile', 'certFile', 'keyFile', 'dhParamsFile', 'lowMemoryMode', 'clientRenegotiationLimit',
   'clientRenegotiationWindow', 'requestCert'];
+const _BUN_TLS_KEYS = new Set([...BUN_TLS_HONOURED, ...BUN_TLS_FALSE_IS_UNSET, ...BUN_TLS_REFUSED, 'pfx']);
 function _bunTlsForNode(tlsOpts) {
   const out = {};
   for (const [k, v] of Object.entries(tlsOpts)) {
-    if (v === undefined || v === null) continue;
+    // a key Bun does not read (the Chrome bridge's `tls` holds its proxy too) is nobody's TLS option
+    if (v === undefined || v === null || !_BUN_TLS_KEYS.has(k)) continue;
     if (BUN_TLS_BUN_ONLY.includes(k)) {
       if (v === false) continue;
       throw _tlsRefusal(k, "node's tls.connect has no such option", 'WebSocket');
@@ -2477,18 +2479,21 @@ function _wsArgs(url, opts){
 // Since 2026-12-27 npm ws itself connects under tjs (node-shim's net.connect, tls.connect and http.request's
 // createConnection are real; see test/node-shim-ws-client.test.cjs), and it is what carries a WebSocket wherever it can be
 // loaded, on naude and quaude alike. This surface is for the connections left to the engine's WebSocket: one through a
-// proxy, which ws cannot make (BunWebSocket below), and all of them where ws is not installed.
+// proxy (BunWebSocket below), and all of them where ws is not installed.
 // The engine's WebSocket connection errors -> native Bun's error-event messages (measured, 2026-11-23): a proxy's
 // refused CONNECT and a connection that could not be made. Registered first, so every listener sees the message.
+// native's words for a proxy that answered a CONNECT with anything but 200 (measured, 2.1.337)
+const _wsProxyRefusal = (url, status) => `WebSocket connection to '${String(url)}' failed: `
+  + `${status.startsWith('407') ? 'Proxy authentication required' : 'Proxy connection failed'}: ${status}`;
 function _wsProxyErrors(ws, url) {
   if (!ws || typeof ws.addEventListener !== 'function') return ws;
   ws.addEventListener('error', (e) => {
     const m = e && typeof e.message === 'string' ? e.message : '';
     const r = /http_proxy -> (\d{3}[^\n]*)/.exec(m);
     let msg = null;
-    if (r) msg = r[1].startsWith('407') ? `Proxy authentication required: ${r[1].trim()}` : `Proxy refused to open a tunnel: ${r[1].trim()}`;
-    else if (/conn fail/.test(m)) msg = 'Failed to connect';
-    if (msg) { try { Object.defineProperty(e, 'message', { value: `WebSocket connection to '${String(url)}' failed: ${msg}`, configurable: true }); } catch (_) { /* frozen */ } }
+    if (r) msg = _wsProxyRefusal(url, r[1].trim());
+    else if (/conn fail/.test(m)) msg = `WebSocket connection to '${String(url)}' failed: Failed to connect`;
+    if (msg) { try { Object.defineProperty(e, 'message', { value: msg, configurable: true }); } catch (_) { /* frozen */ } }
   });
   return ws;
 }
@@ -2557,13 +2562,18 @@ function _wsShape(ws) {
 function BunWebSocket(url, opts){
   const isOpts = opts && typeof opts === 'object' && !Array.isArray(opts);
   if (isOpts) _bunRefuse('WebSocket', opts);
-  // proxy: routed by the engine where it can (_bunProxyPolicy), refused by name where it cannot (npm ws, older engines)
+  const real = _realWS();
+  // under node, npm ws carries every connection, through a proxy too (_wsClient below)
+  if (real && !UNDER_TJS) {
+    const [u, p, o] = _wsArgs(url, opts);
+    return _wsClient(real, u, p, isOpts ? { ...o, proxy: opts.proxy } : o, real);
+  }
+  // proxy: routed by the engine where it can (_bunProxyPolicy), refused by name where it cannot (older engines)
   const policy = isOpts ? _bunProxyPolicy('WebSocket', opts.proxy, String(url)) : undefined;
   // npm ws dials the server itself and knows no proxy, so a connection the policy routes is the engine's to make:
   // handed to ws it would go around the proxy the caller named, in silence.
   const routed = !!policy && policy(String(url)) !== null;
-  const WS = routed ? null : _realWS();
-  if (WS) { const [u, p, o] = _wsArgs(url, opts); return new WS(u, p, o); }   // npm ws, on node and under tjs
+  if (real && !routed) { const [u, p, o] = _wsArgs(url, opts); return new real(u, p, o); }
   if (UNDER_TJS && typeof _nativeWS === 'function') {                          // native tjs WS (header-capable)
     if (isOpts) _checkBunTls(opts.tls, url, 'WebSocket');                      // lws: default trust only
     const o = _nativeWsOptions(opts);
@@ -2609,7 +2619,10 @@ globalThis.__clodeWsUnavailable = !_wsTransportAvailable();
 //     a scheme other than http/https TypeError code UnsupportedProxyProtocol;
 //   - WebSocket takes only an explicit `proxy` (never the environment), tunnels ws:// and wss:// alike with CONNECT,
 //     honours no_proxy, throws SyntaxError on a scheme other than http/https, and reports a refusal as its error
-//     event's message ("Proxy authentication required: 407 ..." for a 407, "Failed to connect" for a dead proxy).
+//     event's message ("Proxy authentication required: 407 ..." for a 407, "Failed to connect" for a dead proxy);
+//   - measured since, in 2.1.337 (Bun 1.4.6, 2026-12-27): `proxy` (and its `url`) may be a URL object; no_proxy takes
+//     address ranges (10.0.0.0/8, fe80::/10; an IPv4-mapped IPv6 address is the IPv4 one); and fetch's
+//     { url, respectNoProxy: false } ignores no_proxy, which WebSocket's does not.
 // Here the engine routes each connection as told (txiki-fetch-proxy.patch + lws-proxy-connect.patch, announced by
 // globalThis.__tjs_proxy_routes), and this decides the route, per redirect hop, in Bun's terms. NOT reproduced, and
 // refused by name: an https:// proxy URL (TLS to the proxy itself; the engine speaks plain HTTP to a proxy). On an
@@ -2622,12 +2635,35 @@ function _bunEnvProxy(scheme) {
   return null;
 }
 const _IPV4 = /^\d{1,3}(\.\d{1,3}){3}$/;
+// An address as { bits, v } (an IPv4-mapped IPv6 one as the IPv4 it holds), or null
+function _ipBits(s) {
+  const kind = require('net').isIP(s);
+  if (kind === 4) return { bits: 32, v: s.split('.').reduce((a, b) => (a << 8n) | BigInt(b), 0n) };
+  if (kind !== 6) return null;
+  const words = s.split('%')[0].split('::').map((half) => half.split(':').filter(Boolean).flatMap((w) => {
+    if (!w.includes('.')) return [BigInt(`0x${w}`)];
+    const v4 = _ipBits(w).v;
+    return [v4 >> 16n, v4 & 0xffffn];
+  }));
+  const all = words.length === 1 ? words[0] : [...words[0], ...new Array(8 - words[0].length - words[1].length).fill(0n), ...words[1]];
+  const v = all.reduce((a, w) => (a << 16n) | w, 0n);
+  return v >> 32n === 0xffffn ? { bits: 32, v: v & 0xffffffffn, mapped: true } : { bits: 128, v };
+}
+// Whether the address `ip` (_ipBits) is in the range `e`, "<address>/<length>"
+function _inRange(e, ip) {
+  const m = /^(.*)\/(\d{1,3})$/.exec(e);
+  const net = m && _ipBits(m[1].replace(/^\[|\]$/g, ''));
+  if (!net || net.bits !== ip.bits) return false;
+  const len = Number(m[2]) - (net.mapped ? 96 : 0);
+  return len >= 0 && len <= net.bits && net.v >> BigInt(net.bits - len) === ip.v >> BigInt(net.bits - len);
+}
 function _bunNoProxy(u) {
   const list = _proxyEnv('no_proxy') ?? _proxyEnv('NO_PROXY');
   if (!list) return false;
   const host = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
   const port = Number(u.port || (u.protocol === 'https:' || u.protocol === 'wss:' ? 443 : 80));
   const isIp = _IPV4.test(host) || host.includes(':');
+  const ip = isIp ? _ipBits(host) : null;
   for (let e of list.split(',')) {
     e = e.trim().toLowerCase();
     if (!e) continue;
@@ -2636,6 +2672,8 @@ function _bunNoProxy(u) {
     if (m && !m[1].includes(':')) { if (Number(m[2]) !== port) continue; e = m[1]; }
     e = e.replace(/^\*?\./, '').replace(/^\[|\]$/g, '');
     if (!e) continue;
+    const same = ip && _ipBits(e);
+    if (ip && (_inRange(e, ip) || (same && same.bits === ip.bits && same.v === ip.v))) return true;
     if (host === e || (!isIp && host.endsWith(`.${e}`))) return true;
   }
   return false;
@@ -2658,12 +2696,13 @@ function _headerEntries(h) {
 }
 // A proxy URL and the caller's proxy headers -> the engine's route { host, port, headers } through that proxy. Throws
 // what native throws for a proxy URL it cannot use; `target` is the request's URL, for the message.
-function _bunProxyRoute(entry, raw, callerHeaders, fromEnv, target) {
+// `tunnels`: the caller opens the tunnel itself (_wsTunnel below) and can speak TLS to the proxy; the engine cannot.
+function _bunProxyRoute(entry, raw, callerHeaders, fromEnv, target, tunnels) {
   let s = String(raw);
   if (fromEnv && !/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) s = `http://${s}`;
   let u;
   try { u = new URL(s); } catch (_) {
-    if (entry === 'WebSocket') throw new SyntaxError(`Unsupported proxy protocol "${s.split(':')[0]}" (expected "http" or "https")`);
+    if (entry === 'WebSocket') throw new SyntaxError(`Invalid proxy URL: ${s}`);
     throw Object.assign(new TypeError('fetch() proxy URL is invalid'), { code: 'ERR_INVALID_ARG_VALUE' });
   }
   if (u.protocol !== 'http:' && u.protocol !== 'https:') {
@@ -2671,7 +2710,8 @@ function _bunProxyRoute(entry, raw, callerHeaders, fromEnv, target) {
     throw Object.assign(new TypeError(`UnsupportedProxyProtocol fetching "${target}". For more information, pass \`verbose: true\` `
       + 'in the second argument to fetch()'), { code: 'UnsupportedProxyProtocol' });
   }
-  if (u.protocol === 'https:') {
+  const secure = u.protocol === 'https:';
+  if (secure && !tunnels) {
     throw _bunOptionError(entry, 'proxy', `${fromEnv ? 'the environment\'s proxy is' : 'it is'} an https:// proxy, and the engine `
       + 'speaks plain HTTP to a proxy (no TLS to the proxy itself); sending the request any other way would bypass it');
   }
@@ -2681,7 +2721,8 @@ function _bunProxyRoute(entry, raw, callerHeaders, fromEnv, target) {
     const cred = `${decodeURIComponent(u.username)}:${decodeURIComponent(u.password)}`;
     entries.push(['Proxy-Authorization', `Basic ${Buffer.from(cred, 'utf8').toString('base64')}`]);
   }
-  return { host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port || 80), headers: _proxyHeaderLines([...entries, ...own]) };
+  return { host: u.hostname.replace(/^\[|\]$/g, ''), port: Number(u.port || (secure ? 443 : 80)),
+    headers: _proxyHeaderLines([...entries, ...own]), ...(secure && { secure }) };
 }
 // A redirect hop whose proxy cannot be used (a scheme-dependent environment proxy that is bad for that hop's scheme)
 // must not go direct: it is routed to the discard port on loopback, so the hop fails instead.
@@ -2689,10 +2730,12 @@ const _PROXY_FAIL_CLOSED = Object.freeze({ host: '127.0.0.1', port: 9, headers: 
 // Bun's `proxy` option -> a function of each hop's URL answering null (no proxy) or the route. It is asked about the
 // first URL at once, so a proxy that cannot be used is refused before anything is sent. undefined: leave the engine
 // to its own environment handling (an engine without the routes, and no explicit proxy).
-function _bunProxyPolicy(entry, opt, target) {
-  const explicit = typeof opt === 'string' ? (opt !== '' ? { url: opt, headers: undefined } : null)
-    : opt && typeof opt === 'object' && typeof opt.url === 'string' && opt.url !== '' ? { url: opt.url, headers: opt.headers } : null;
-  if (!_PROXY_ROUTES()) {
+const _proxyUrl = (v) => (typeof v === 'string' ? v : v instanceof URL ? v.href : '');
+function _bunProxyPolicy(entry, opt, target, tunnels = false) {
+  const url = _proxyUrl(opt) || (opt && typeof opt === 'object' ? _proxyUrl(opt.url) : '');
+  const explicit = url === '' ? null : { url, headers: typeof opt === 'object' && !(opt instanceof URL) ? opt.headers : undefined,
+    always: entry === 'fetch' && opt.respectNoProxy === false };
+  if (!tunnels && !_PROXY_ROUTES()) {
     if (explicit) {
       throw _bunOptionError(entry, 'proxy', 'this engine predates txiki-fetch-proxy.patch and cannot route a request through '
         + 'the caller\'s proxy; sending it direct would bypass the proxy');
@@ -2704,8 +2747,8 @@ function _bunProxyPolicy(entry, opt, target) {
   const policy = (url) => {
     let u; try { u = new URL(String(url)); } catch (_) { return null; }
     const raw = explicit ? explicit.url : _bunEnvProxy(u.protocol);
-    if (!raw || _bunNoProxy(u)) return null;
-    return _bunProxyRoute(entry, raw, explicit ? explicit.headers : undefined, !explicit, u.href);
+    if (!raw || (!(explicit && explicit.always) && _bunNoProxy(u))) return null;
+    return _bunProxyRoute(entry, raw, explicit ? explicit.headers : undefined, !explicit, u.href, tunnels);
   };
   policy(target);
   return (url) => { try { return policy(url); } catch (_) { return _PROXY_FAIL_CLOSED; } };
@@ -2805,6 +2848,283 @@ if (typeof globalThis.fetch === 'function' && !globalThis.fetch.__clodeTlsChecke
 // that never generates a snapshot, is unaffected.
 globalThis.__clodeAwaitSkewProbe = awaitSkewProbe;
 
+// --- require('ws'): npm ws, taking Bun's `proxy` and `tls` --------------------------------------------------------
+// Native's `ws` module is Bun's own, and 2.1.337 passes it Bun's options from three places (the Monitor tool, voice,
+// whose headers hold the OAuth bearer, and the Chrome bridge). npm ws reads neither `proxy` nor `tls`: until 2026-12-27
+// the bundle got npm ws as it is, so under naude always, and under quaude once net.connect was real, those connections
+// went DIRECT past a configured proxy, a `tls.ca` was not applied and a client certificate was never sent, all in
+// silence. This is native's reading of the two (Bun 1.4.6's thirdparty/ws, and test/fixtures/ws-module-rows.cjs
+// recorded in it; test/ws-module-proxy.test.cjs compares):
+//   - `proxy` as WebSocket's (_bunProxyPolicy above: explicit only, no_proxy honoured, a bad URL throws at once), or the
+//     proxy of an `agent` that names one; asked again for every redirect hop;
+//   - an object `tls` REPLACES node's TLS options beside it; without one those count, as on npm ws;
+//   - a proxy reached over TLS is checked with proxy.tls, else with the connection's own TLS options.
+// HOW: npm ws dials through a createConnection of ours, which opens the CONNECT tunnel and, for wss:, starts TLS in it.
+// quaude's engine cannot start TLS on a socket it has (engine work: TLSTcp makes its own connection), so there a wss:
+// connection through a proxy is the engine's own WebSocket (_EngineWs), and what that cannot do is refused by name.
+const _WS_NODE_TLS = ['rejectUnauthorized', 'ca', 'cert', 'key', 'pfx', 'passphrase', 'servername', 'checkServerIdentity',
+  'ciphers', 'secureOptions', 'minVersion', 'maxVersion', 'crl', 'sigalgs', 'ecdhCurve', 'allowPartialTrustChain'];
+const _pickSet = (o, keys) => { const out = {}; for (const k of keys) if (o[k] !== undefined && o[k] !== null) out[k] = o[k]; return out; };
+// The proxy an agent carries, as native's extractAgentOptions finds it (https-proxy-agent's shape), or undefined
+function _agentProxy(agent) {
+  if (!agent || typeof agent !== 'object') return undefined;
+  const opts = agent.connectOpts || agent.proxyRequestOptions || agent.options;
+  const p = (opts && opts.proxy) || agent.proxy;
+  const url = (p && p.href) || p;
+  if (typeof url !== 'string' || !/^https?:/.test(url)) return undefined;
+  const h = agent.proxyHeaders;
+  return { url, headers: typeof h === 'function' ? h.call(agent) : h };
+}
+const _wsTunnelError = (message, code) => Object.assign(new Error(message), code ? { code } : {});
+// Opens the tunnel `route` names to host:port, then cb(null, socket), the socket reading nothing yet, or cb(error).
+// Answers a function that gives the attempt up.
+function _wsTunnel(route, proxyTls, host, port, url, timeout, cb) {
+  const net = require('net');
+  const sock = route.secure
+    ? require('tls').connect({ ...proxyTls, host: route.host, port: route.port, servername: proxyTls.servername || (net.isIP(route.host) ? '' : route.host) })
+    : net.connect({ host: route.host, port: route.port });
+  let head = Buffer.alloc(0);
+  let timer = null;
+  const settle = (err, s) => {
+    if (cb === null) return;
+    const done = cb;
+    cb = null;
+    clearTimeout(timer);
+    sock.removeListener('readable', onReadable);
+    if (err) sock.destroy();
+    done(err, s);
+  };
+  const hungUp = () => settle(_wsTunnelError('socket hang up', 'ECONNRESET'));
+  function onReadable() {
+    for (let d; cb !== null && (d = sock.read()) !== null;) {
+      head = Buffer.concat([head, d]);
+      const end = head.indexOf('\r\n\r\n');
+      if (end < 0) {
+        if (head.length > 65536) settle(_wsTunnelError(`WebSocket connection to '${url}' failed: the proxy's answer to CONNECT has no end`));
+        continue;
+      }
+      const status = /^HTTP\/1\.[01] (\d{3}.*)/.exec(head.toString('latin1', 0, head.indexOf('\r\n')));
+      if (!status || !status[1].startsWith('200')) {
+        settle(_wsTunnelError(status ? _wsProxyRefusal(url, status[1].trim()) : `WebSocket connection to '${url}' failed: Invalid response from the proxy`));
+        return;
+      }
+      const rest = head.subarray(end + 4);
+      if (rest.length) sock.unshift(rest);
+      settle(null, sock);
+    }
+  }
+  sock.on('error', (e) => settle(e));   // stays, so a socket between owners never throws
+  sock.on('end', hungUp);
+  sock.on('close', hungUp);
+  sock.on('readable', onReadable);
+  const authority = `${net.isIP(host) === 6 ? `[${host}]` : host}:${port}`;
+  sock.on(route.secure ? 'secureConnect' : 'connect', () => sock.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${route.headers}\r\n`));
+  if (timeout > 0) timer = setTimeout(() => settle(_wsTunnelError('Opening handshake has timed out')), timeout);
+  return () => settle(_wsTunnelError('socket hang up', 'ECONNRESET'));
+}
+// new ws(url, protocols, options), or ws(url, options), in Bun's terms. `real` is npm ws's class (null where it is not
+// installed, under tjs), `newTarget` what `new` was applied to.
+function _wsClient(real, url, protocols, options, newTarget) {
+  if (protocols && typeof protocols === 'object' && !Array.isArray(protocols)) { options = protocols; protocols = options.protocols; }
+  const given = options || {};
+  const agentProxy = given.proxy ? undefined : _agentProxy(given.agent);
+  const proxy = given.proxy || agentProxy;
+  let u = null;
+  try { u = new URL(String(url)); } catch (_) { /* ws says so itself */ }
+  const secure = !!u && (u.protocol === 'wss:' || u.protocol === 'https:');
+  const { proxy: _p, tls: bunTls, ...opts } = given;
+  if (bunTls) {
+    if (typeof bunTls !== 'object') throw _tlsRefusal('(object)', 'tls is not an object', 'WebSocket');
+    for (const k of [..._WS_NODE_TLS, 'ALPNProtocols', 'secureContext', 'secureProtocol']) delete opts[k];
+    // Bun applies tls to a wss: connection only; a redirect may still lead to one
+    if (secure || opts.followRedirects) Object.assign(opts, _bunTlsForNode(bunTls));
+  }
+  let policy = null;
+  if (proxy && u) {
+    const engine = UNDER_TJS && (secure || !real);
+    if (/\+unix:$/.test(u.protocol)) throw _bunOptionError('WebSocket', 'proxy', 'a connection to a unix socket goes through no proxy');
+    const ask = _bunProxyPolicy('WebSocket', proxy, u.href, !engine);
+    if (ask(u.href)) {
+      if (engine) return new _EngineWs(u, protocols, opts, bunTls, ask);
+      policy = ask;
+    } else if (agentProxy || opts.followRedirects) policy = ask;
+    // native ignores these beside a proxy, no_proxy or not: the connection is its own to make
+    if (policy) for (const k of ['agent', 'createConnection', 'lookup', 'family', 'localAddress', 'localPort']) delete opts[k];
+  }
+  if (!real) {
+    if (typeof _nativeWS !== 'function') _wsFatal();
+    return new _EngineWs(u || new URL(String(url)), protocols, opts, bunTls, () => null);
+  }
+  if (!policy) return Reflect.construct(real, [url, protocols, opts], newTarget);
+  const proxyTls = _bunTlsForNode((typeof proxy === 'object' && proxy.tls) || (({ servername, ...own }) => own)(_pickSet(opts, _WS_NODE_TLS)));
+  delete opts.defaultPort;   // ws's own, which says which scheme a hop has
+  let giveUp = null;
+  const finish = opts.finishRequest;
+  return Reflect.construct(real, [url, protocols, { ...opts,
+    createConnection(o, cb) {
+      const net = require('net'); const tls = require('tls');
+      const hopSecure = o.defaultPort === 443;
+      const connect = (socket) => (hopSecure
+        ? tls.connect({ ...o, ...(socket && { socket }), path: undefined, servername: o.servername || (net.isIP(o.host) ? '' : o.host) })
+        : socket || net.connect({ ...o, path: undefined }));
+      const hop = `${hopSecure ? 'wss' : 'ws'}://${o.host.includes(':') ? `[${o.host}]` : o.host}:${o.port}${o.path === undefined ? '' : o.path}`;
+      const route = policy(hop);
+      if (!route) return connect(null);
+      if (hopSecure && UNDER_TJS) throw _bunOptionError('WebSocket', 'proxy', 'a redirect led to a wss: address, and this engine cannot start TLS inside a proxy\'s tunnel');
+      const shown = giveUp === null ? u.href : hop;
+      giveUp = _wsTunnel(route, proxyTls, o.host, o.port, shown, o.handshakeTimeout, (err, sock) => {
+        if (err) { cb(err); return; }
+        const carrier = connect(sock);
+        if (o.timeout) carrier.setTimeout(o.timeout);   // ws's handshakeTimeout, which node sets where it connects
+        cb(null, carrier);
+      });
+      return undefined;
+    },
+    // ws hands each hop's request here before it is sent: one that ends first takes its tunnel with it
+    finishRequest(req, ws) {
+      const stop = giveUp;
+      if (stop) { req.once('abort', stop); req.once('close', stop); }
+      if (finish) finish(req, ws); else req.end();
+    },
+  }], newTarget);
+}
+// ws's client over the engine's WebSocket: what the bundle asks of one (events, send, close, terminate, readyState),
+// for the wss:-through-a-proxy connections npm ws cannot make under tjs.
+//
+// DIVERGENCES, by name: an upgrade the server refuses is ws's error without the status, and no 'unexpected-response'
+// (the engine reports neither); 'ping' and 'pong' events do not come and ping(), pong(), pause() are refused (the
+// engine answers pings itself); terminate() is a close; close() with no code or one of 1001-1014 sends 1000.
+const _WS_ENGINE_REFUSED = { followRedirects: [false], maxPayload: [], protocolVersion: [13], finishRequest: [], signal: [],
+  autoPong: [true], secureContext: [], secureProtocol: [], generateMask: [] };
+class _EngineWs extends require('events') {
+  constructor(u, protocols, opts, bunTls, policy) {
+    super();
+    for (const [k, inert] of Object.entries(_WS_ENGINE_REFUSED)) {
+      const v = opts[k];
+      if (v !== undefined && v !== null && !inert.includes(v)) throw _bunOptionError('WebSocket', k, 'a wss: connection through a proxy is the engine\'s own WebSocket, which has no setting for it');
+    }
+    if (protocols === undefined) protocols = opts.protocols;
+    const list = protocols === undefined || protocols === null ? [] : [].concat(protocols);
+    const target = new URL(u.href);
+    if (target.protocol === 'https:' || target.protocol === 'http:') target.protocol = target.protocol.replace('http', 'ws');
+    if (target.hash) throw new SyntaxError('The URL contains a fragment identifier');
+    _checkBunTls(bunTls || _pickSet(opts, [..._WS_NODE_TLS, 'ALPNProtocols']), target.href, 'WebSocket');
+    const headers = {};
+    for (const [k, v] of Object.entries(opts.headers || {})) if (v !== undefined) headers[k] = Array.isArray(v) ? v.join(', ') : String(v);
+    if (opts.origin) headers.Origin = opts.origin;
+    this.url = target.href;
+    if (target.username || target.password) {
+      if (!Object.keys(headers).some((k) => k.toLowerCase() === 'authorization')) {
+        headers.Authorization = `Basic ${Buffer.from(`${decodeURIComponent(target.username)}:${decodeURIComponent(target.password)}`).toString('base64')}`;
+      }
+      target.username = target.password = '';
+    }
+    this.readyState = 0;
+    this.binaryType = 'nodebuffer';
+    this._timer = null;
+    const ws = this._ws = new _nativeWS(target.href, { headers, protocols: list, proxy: policy });
+    ws.binaryType = 'arraybuffer';
+    ws.addEventListener('open', () => {
+      if (this.readyState !== 0) return;
+      clearTimeout(this._timer);
+      this.readyState = 1;
+      this.emit('open');
+    });
+    ws.addEventListener('message', (e) => {
+      if (this.readyState === 0 || this.readyState === 3) return;
+      const binary = typeof e.data !== 'string';
+      const b = Buffer.from(e.data);
+      this.emit('message', !binary || this.binaryType === 'nodebuffer' ? b : this.binaryType === 'fragments' ? [b] : e.data, binary);
+    });
+    ws.addEventListener('error', (e) => {
+      if (this.readyState === 3) return;
+      const m = String((e && e.message) || 'WebSocket error');
+      const refusal = /http_proxy -> (\d{3}[^\n]*)/.exec(m);
+      const dial = /conn fail: (E[A-Z0-9]+)/.exec(m);
+      const route = policy(target.href) || { host: target.hostname, port: target.port || 443 };
+      this._fail(refusal ? new Error(_wsProxyRefusal(target.href, refusal[1].trim()))
+        : dial ? Object.assign(new Error(`connect ${dial[1]} ${route.host}:${route.port}`), { code: dial[1], syscall: 'connect', address: route.host, port: Number(route.port) })
+          : new Error(/upgrade response not 101/.test(m) ? 'Unexpected server response (this engine does not say which)' : m));
+    });
+    ws.addEventListener('close', (e) => this._over((e && e.code) ?? 1006, String((e && e.reason) || '')));
+    if (opts.handshakeTimeout > 0) this._timer = setTimeout(() => this._abandon('Opening handshake has timed out'), opts.handshakeTimeout);
+  }
+  _fail(err) { if (this.readyState !== 1) this.readyState = 2; this.emit('error', err); }
+  _over(code, why) {
+    if (this.readyState === 3) return;
+    clearTimeout(this._timer);
+    this.readyState = 3;
+    this.emit('close', code, Buffer.from(why));
+  }
+  // as ws gives up a handshake: the error, then the close, on the next tick
+  _abandon(message) {
+    if (this.readyState !== 0) return;
+    this.readyState = 2;
+    clearTimeout(this._timer);
+    process.nextTick(() => { if (this.readyState === 3) return; try { this.emit('error', new Error(message)); } finally { this._over(1006, ''); } });
+    try { this._ws.close(); } catch (_) { /* never opened */ }
+  }
+  get protocol() { return this._ws.protocol; }
+  get extensions() { return ''; }
+  get bufferedAmount() { return this._ws.bufferedAmount; }
+  get isPaused() { return false; }
+  send(data, options, cb) {
+    if (this.readyState === 0) throw new Error('WebSocket is not open: readyState 0 (CONNECTING)');
+    if (typeof options === 'function') { cb = options; options = undefined; }
+    const o = options || {};
+    if (o.fin === false) throw _bunOptionError('WebSocket', 'fin', 'the engine sends whole messages');
+    if (this.readyState !== 1) {
+      if (cb) process.nextTick(cb, new Error(`WebSocket is not open: readyState ${this.readyState} (${this.readyState === 2 ? 'CLOSING' : 'CLOSED'})`));
+      return;
+    }
+    if (typeof data === 'number') data = String(data);
+    const text = o.binary === undefined ? typeof data === 'string' : !o.binary;
+    const bytes = () => (Array.isArray(data) ? Buffer.concat(data) : Buffer.isBuffer(data) ? data : ArrayBuffer.isView(data) ? Buffer.from(data.buffer, data.byteOffset, data.byteLength) : Buffer.from(data || ''));
+    this._ws.send(text ? (typeof data === 'string' ? data : bytes().toString('utf8')) : bytes());
+    if (cb) process.nextTick(cb);
+  }
+  close(code, reason) {
+    if (this.readyState === 0) { this._abandon('WebSocket was closed before the connection was established'); return; }
+    if (this.readyState !== 1) return;
+    this.readyState = 2;
+    this._ws.close(code >= 3000 && code <= 4999 ? code : 1000, reason === undefined ? '' : String(reason));
+  }
+  terminate() {
+    if (this.readyState === 0) { this._abandon('WebSocket was closed before the connection was established'); return; }
+    if (this.readyState === 3) return;
+    try { this._ws.close(); } catch (_) { /* already closing */ }
+    process.nextTick(() => this._over(1006, ''));
+  }
+  // the WHATWG face ws has as well
+  addEventListener(type, fn, o) {
+    const h = typeof fn === 'function' ? fn : fn && fn.handleEvent.bind(fn);
+    const wrapped = { open: () => h({ type, target: this }), close: (code, why) => h({ type, target: this, code, reason: String(why), wasClean: code !== 1006 }),
+      error: (e) => h({ type, target: this, error: e, message: e.message }),
+      message: (d, binary) => h({ type, target: this, data: binary ? d : String(d) }) }[type];
+    if (!h || !wrapped) return;
+    wrapped.listener = fn;
+    if (o && o.once) this.once(type, wrapped); else this.on(type, wrapped);
+  }
+  removeEventListener(type, fn) { for (const l of this.listeners(type)) if (l === fn || l.listener === fn) this.removeListener(type, l); }
+}
+for (const name of ['ping', 'pong', 'pause', 'resume']) {
+  _EngineWs.prototype[name] = function () { throw _bunOptionError('WebSocket', name, 'a wss: connection through a proxy is the engine\'s own WebSocket, which has no such call'); };
+}
+for (const [i, name] of ['CONNECTING', 'OPEN', 'CLOSING', 'CLOSED'].entries()) {
+  Object.defineProperty(_EngineWs.prototype, name, { value: i });
+}
+
+// What require('ws') answers: npm ws in every respect but how a client is made.
+let _wsFace = null;
+function _wsModule() {
+  if (_wsFace) return _wsFace;
+  _wsFace = new Proxy(_ws, {
+    construct: (target, args, newTarget) => _wsClient(target, args[0], args[1], args[2], newTarget === _wsFace ? target : newTarget),
+    get: (target, k, self) => (k === 'WebSocket' || k === 'default' ? (target[k] === undefined ? undefined : _wsFace) : Reflect.get(target, k, self)),
+  });
+  return _wsFace;
+}
+
 // A ws-shaped module for the TJS BRING-UP PATH ONLY, when the real `ws` isn't
 // loadable (where it is, it loads and connects under node-shim, test/node-shim-ws-client.test.cjs). The -p path merely
 // CAPTURES ws at module-load time (`P(require("ws"))`) and never opens a socket, so the capture defers, and only
@@ -2816,9 +3136,9 @@ globalThis.__clodeAwaitSkewProbe = awaitSkewProbe;
 // locked by test/websocket.test.cjs; the tjs deferral by
 // test/node-shim-bunshim.test.cjs.
 function _wsServerFatal() { _wsFatal(); }
-const _wsLazyModule = Object.assign(BunWebSocket, {
-  WebSocket: BunWebSocket,
-  default: BunWebSocket,
+function _wsLazy(url, protocols, options) { return _wsClient(null, url, protocols, options, null); }
+const _wsLazyModule = Object.assign(_wsLazy, {
+  WebSocket: _wsLazy, default: _wsLazy, CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3,
   WebSocketServer: _wsServerFatal,
   Server: _wsServerFatal,
   createWebSocketStream: _wsServerFatal,
@@ -2851,7 +3171,7 @@ Module._load = function (request, parent, isMain) {
   // AT REQUIRE (no silent no-connect stub — see the WebSocket adapter above).
   // Only the tjs bring-up path defers to first USE via the lazy module.
   if (request === 'ws') {
-    if (_ws) return _ws;
+    if (_ws) return _wsModule();
     if (UNDER_TJS) return _wsLazyModule;
     _wsFatal();
   }

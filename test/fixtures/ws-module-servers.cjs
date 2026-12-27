@@ -1,0 +1,83 @@
+'use strict';
+// The servers test/ws-module-proxy.test.cjs's rows talk to, run by HOST node with npm ws (WS_DIR): three WebSocket
+// origins and three proxies, every arrival of which goes to one log (LOG), so a row can say where its connection went.
+//   node ws-module-servers.cjs <log> <leaf cert> <leaf key> <ca cert>     prints `PORTS {...}` once listening
+// Origins: ws, wss (the leaf), mtls (the leaf, and asks for a client certificate). Each one's first message is the JSON
+// of what it was sent: { path, auth, client }. /reject answers 403 with a header; /silent never answers; /ping pings
+// first; /go answers 302 to /landed.
+// Proxies (CONNECT and nothing else): open, auth (Basic u:p, else 407), secure (open, reached over TLS with the leaf),
+// refuse (403), hangup (closes at the CONNECT), mute (never answers one).
+// The log, one JSON line each: { to: <origin>, from: <the client's port> } for a connection, { to: <origin>, line, host,
+// auth } for its request, { to: <proxy>, line, headers: [every Proxy-* and X-Proxy-* header] }, and { made: <port> } for
+// a connection a proxy made, from which a reader tells a direct one (either end may log first).
+const fs = require('node:fs');
+const http = require('node:http');
+const https = require('node:https');
+const net = require('node:net');
+const { WebSocketServer } = require(process.env.WS_DIR);
+
+const [log, certFile, keyFile, caFile] = process.argv.slice(2);
+const tls = { cert: fs.readFileSync(certFile), key: fs.readFileSync(keyFile) };
+const note = (o) => fs.appendFileSync(log, `${JSON.stringify(o)}\n`);
+const wss = new WebSocketServer({ noServer: true, handleProtocols: (p) => [...p][0] || false });
+
+function origin(name, server) {
+  server.on(name === 'ws' ? 'connection' : 'secureConnection', (c) => c.on('error', () => {}));
+  // a connection is noted when it is made, whether or not a request ever follows
+  server.on('connection', (c) => { c.on('error', () => {}); note({ to: name, from: c.remotePort }); });
+  server.on('tlsClientError', () => {});
+  server.on('upgrade', (req, sock, head) => {
+    note({ to: name, line: `${req.method} ${req.url}`, host: req.headers.host, auth: req.headers.authorization || null });
+    if (req.url === '/reject') { sock.end('HTTP/1.1 403 Forbidden\r\ncf-mitigated: challenge\r\nContent-Length: 2\r\n\r\nno'); return; }
+    if (req.url === '/go') { sock.end('HTTP/1.1 302 Found\r\nLocation: /landed\r\nContent-Length: 0\r\n\r\n'); return; }
+    if (req.url === '/silent') return;
+    wss.handleUpgrade(req, sock, head, (ws) => {
+      ws.on('error', () => {});
+      if (req.url === '/ping') ws.ping('there?');
+      const peer = req.socket.getPeerCertificate ? req.socket.getPeerCertificate() : null;
+      ws.send(JSON.stringify({ path: req.url, auth: req.headers.authorization || null, client: (peer && peer.subject && peer.subject.CN) || null }));
+      ws.on('message', (d, binary) => ws.send(d, { binary }));
+    });
+  });
+  return server;
+}
+function proxy(name, server, auth, instead) {
+  const about = (req) => { const out = []; for (let i = 0; i < req.rawHeaders.length; i += 2) if (/^(proxy-|x-proxy-)/i.test(req.rawHeaders[i])) out.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`); return out; };
+  server.on('request', (req, res) => { note({ to: name, line: `${req.method} ${req.url}`, headers: about(req) }); res.writeHead(400); res.end(); });
+  server.on('tlsClientError', () => note({ to: name, line: 'a TLS handshake that failed' }));
+  server.on('connect', (req, sock, head) => {
+    sock.on('error', () => {});
+    note({ to: name, line: `CONNECT ${req.url}`, headers: about(req) });
+    if (instead) { instead(sock); return; }
+    if (auth && req.headers['proxy-authorization'] !== auth) {
+      sock.end('HTTP/1.1 407 Proxy Authentication Required\r\nProxy-Authenticate: Basic realm="p"\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
+    const i = req.url.lastIndexOf(':');
+    const up = net.connect({ port: Number(req.url.slice(i + 1)), host: '127.0.0.1' });   // names a proxy alone can resolve too
+    up.on('connect', () => {
+      note({ made: up.localPort });
+      sock.write('HTTP/1.1 200 Connection Established\r\n\r\n');
+      if (head.length) up.write(head);
+      up.pipe(sock); sock.pipe(up);
+    });
+    up.on('error', () => sock.destroy());
+    sock.on('close', () => up.destroy());
+  });
+  return server;
+}
+(async () => {
+  const servers = {
+    ws: origin('ws', http.createServer()), wss: origin('wss', https.createServer(tls)),
+    mtls: origin('mtls', https.createServer({ ...tls, ca: fs.readFileSync(caFile), requestCert: true, rejectUnauthorized: false })),
+    open: proxy('open', http.createServer()), auth: proxy('auth', http.createServer(), `Basic ${Buffer.from('u:p').toString('base64')}`),
+    secure: proxy('secure', https.createServer(tls)),
+    refuse: proxy('refuse', http.createServer(), null, (s) => s.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n')),
+    hangup: proxy('hangup', http.createServer(), null, (s) => s.destroy()), mute: proxy('mute', http.createServer(), null, () => {}),
+  };
+  const ports = {};
+  for (const [name, s] of Object.entries(servers)) { await new Promise((r) => { s.listen(0, '127.0.0.1', r); }); ports[name] = s.address().port; }
+  // a port nothing listens on
+  const s = net.createServer(); await new Promise((r) => { s.listen(0, '127.0.0.1', r); }); ports.dead = s.address().port; s.close();
+  process.stdout.write(`PORTS ${JSON.stringify(ports)}\n`);
+})();

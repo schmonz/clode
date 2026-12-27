@@ -919,8 +919,8 @@ class ClientRequest extends EventEmitter {
     this.protocol = options.protocol || 'http:';
     this._tls = this.protocol === 'https:';
     const rawHost = options.hostname || options.host || 'localhost';
-    // `host` may carry a port ("example.com:8080"); node's hostname wins.
-    this.host = String(rawHost).replace(/:\d+$/, '');
+    // `host` may carry a port ("example.com:8080"); node's hostname wins. An IPv6 address ends in no port ("::1").
+    this.host = net.isIP(String(rawHost)) ? String(rawHost) : String(rawHost).replace(/:\d+$/, '');
     if (this.host.startsWith('[') && this.host.endsWith(']')) this.host = this.host.slice(1, -1);
     const viaAgent = options.agent && typeof options.agent === 'object' ? options.agent : null;
     // node: a request whose protocol is not its agent's is refused (the agent's protocol is the option it was built with)

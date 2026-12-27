@@ -30,6 +30,9 @@ const { testPki } = require('./self-signed-cert.cjs');
 const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
 const { preloadOption } = require('../scripts/lib/native-oracle.cjs');
 
+// The shell's own proxy settings are not these tests': a NO_PROXY naming 127.0.0.1 sent every row past its proxy.
+for (const k of Object.keys(process.env)) if (/^(https?|all|no)_proxy$/i.test(k)) delete process.env[k];
+
 const FIX = path.join(__dirname, 'fixtures');
 const ROWS = path.join(FIX, 'fetch-proxy-rows.cjs');
 const NATIVE = path.join(FIX, 'fetch-proxy-native.json');
