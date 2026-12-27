@@ -51,7 +51,12 @@ constants.Z_MAX_CHUNK = Infinity;
 //   - the raw streams (InflateRaw, DeflateRaw) take windowBits 8 to 15, which is how npm ws passes on a server's
 //     max_window_bits. An inflater here always has the whole 32 KB window, so a stream that reaches further back than
 //     the size agreed is decoded where zlib calls it corrupt. Every other format refuses windowBits as before.
+//   - memory: the engine inflates all it is given at once and deflate can grow input a thousandfold, so the input goes
+//     to it INFLATE_SLICE bytes at a time, and a stream destroyed, closed or reset by what it has read so far takes no
+//     more. npm ws relies on that: maxPayload is a reset() from its 'data' listener, and a server's 300 KB message of
+//     300 MB of zeros grew this process to 743 MB before the listener was asked (node: 66 MB).
 // The options node reads here are honoured or refused by name (internal/options.cjs, 'zlib.zlib').
+const INFLATE_SLICE = 4096;   // at most 4 MB of output (deflate's limit is 1032 to 1)
 const { Transform } = require('stream');
 const { refuseOptions } = require('../internal/options.cjs');
 const { invalidArgType } = require('../internal/node-errors.cjs');
@@ -155,33 +160,41 @@ class Decompressor extends Transform {
         // must see each piece as it is decoded)
         if (value && value.byteLength) {
           const b = Buffer.from(value.buffer, value.byteOffset, value.byteLength);
-          if (this._raw) this._raw.window = Buffer.concat([this._raw.window, b]).subarray(-32768);
+          // a copy: a view would hold on to the whole of what it was cut from
+          if (this._raw) this._raw.window = b.length >= 32768 ? Buffer.from(b.subarray(-32768)) : Buffer.from(Buffer.concat([this._raw.window, b]).subarray(-32768));
           for (let i = 0; i < b.length; i += this._chunkSize) this.push(b.subarray(i, Math.min(b.length, i + this._chunkSize)));
         }
       }
     })();
     this._drained.catch(() => {});  // its error surfaces through the write that caused it
   }
-  _feed(chunk) {
+  async _feed(chunk) {
     if (!this._writer) {
       if (this._format === 'unzip') {
         const head = this._head ? Buffer.concat([this._head, chunk]) : chunk;
-        if (head.length < 2) { this._head = head; return Promise.resolve(); }
+        if (head.length < 2) { this._head = head; return; }
         this._head = null;
         chunk = head;
         this._open(head[0] === 0x1f && head[1] === 0x8b ? 'gzip' : 'deflate');
       } else this._open(this._format);
     }
-    return this._writer.write(chunk);
+    const writer = this._writer;
+    for (let i = 0; i < chunk.length && this._writer === writer; i += INFLATE_SLICE) {
+      try { await writer.write(chunk.subarray(i, i + INFLATE_SLICE)); } catch (e) { if (this._writer === writer) throw e; }   // else reset() took it
+      await this._delivered();
+    }
   }
+  // The engine's stream hands its output over on promises, and a 'data' listener is called a microtask after that: all
+  // settled by the next turn of the loop.
+  _delivered() { return new Promise((r) => { setImmediate(r); }); }
   // Runs fn after every earlier step. The first failure is reported once, through that step's callback
   // (the Transform turns it into 'error'); later steps of a failed stream do nothing, as node's errored
   // stream accepts no more work.
   _step(fn, cb) {
     this._chain = this._chain.then(async () => {
-      if (this._failed) return;
-      try { await fn(); } catch (e) { this._failed = zlibError(e); cb(this._failed); return; }
-      cb();
+      if (this._failed || this.destroyed) return;
+      try { await fn(); } catch (e) { if (this.destroyed) return; this._failed = zlibError(e); cb(this._failed); return; }
+      if (!this.destroyed) cb();
     });
   }
   _transform(chunk, enc, cb) {
@@ -200,20 +213,28 @@ class Decompressor extends Transform {
       if (this._kept) this._checkComplete(Buffer.concat(this._kept));
     }, cb);
   }
-  // node's flush([kind, ]cb): cb runs once the output of every write before it has been delivered. The engine's stream
-  // hands output over on promises, all settled by the next turn of the loop.
+  // node's flush([kind, ]cb): cb runs once the output of every write before it has been delivered.
   flush(kind, cb) {
     if (typeof kind === 'function') cb = kind;
     this._kept = null;
     this._step(async () => {
-      await new Promise((r) => { setImmediate(r); });
-      if (this._raw && this._finishedAtFlush()) { this.push(null); await new Promise((r) => { setImmediate(r); }); }
+      await this._delivered();
+      if (this._raw && this._finishedAtFlush()) { this.push(null); await this._delivered(); }
     }, () => { if (cb) cb(); });
   }
   // node's reset(): the next write starts a new stream.
   reset() {
+    this._failed = null;
+    this._drop();
+  }
+  destroy(err) {
+    if (!this.destroyed) this._drop();
+    return super.destroy(err);
+  }
+  // The engine's stream and everything kept for it go; a write it is in the middle of stops there (_feed).
+  _drop() {
     const old = this._writer;
-    this._writer = this._head = this._failed = null;
+    this._writer = this._head = null;
     if (this._kept) this._kept = [];
     if (this._raw) this._raw = { input: [], base: Buffer.alloc(0), window: Buffer.alloc(0) };
     if (old) Promise.resolve().then(() => old.abort()).catch(() => {});
