@@ -435,7 +435,8 @@ test('skipped-everywhere: a job is unseen for a file that died in it, and seen f
     assert.deepStrictEqual(run([standIn('test/b.test.cjs'), standIn('test/c.test.cjs'), END], { result }), [both]);
   }
   // Windows' separators; and a file node calls passing though it reported nothing (it registered no test) is one too
-  assert.deepStrictEqual(run([{ type: 'test:fail', file: 'D:\\a\\clode\\test\\b.test.cjs', name: 'test\\b.test.cjs' }, standIn('test/c.test.cjs', 'test:pass'), END]), [both]);
+  assert.deepStrictEqual(run([{ type: 'test:fail', file: 'D:\\a\\clode\\test\\b.test.cjs', name: 'test\\b.test.cjs' }, standIn('test/c.test.cjs', 'test:pass'), END]), [
+    'EMPTY: test/c.test.cjs reported no test of its own in ubuntu, and node calls that a pass: it registered none there, or exited early. Register its tests, skipped with a reason', both]);
   // it died part way: judged on what it said, unknown for the rest
   const part = run([at('test/b.test.cjs', 'b1'), standIn('test/b.test.cjs'), at('test/c.test.cjs', 'c1'), at('test/c.test.cjs', 'c2'), END]);
   assert.strictEqual(part.filter((f) => f.startsWith('DARK')).length, 6, part.join('\n'));   // b1, c1, c2, in both jobs
@@ -447,6 +448,15 @@ test('skipped-everywhere: a job is unseen for a file that died in it, and seen f
   const g = (file) => run([standIn('test/b.test.cjs'), END], { win: [guard], registry: [{ name: 'g', file }] }).filter((f) => /guard gate: g/.test(f)).map((f) => f.split(':')[0]);
   assert.deepStrictEqual(g('test/b.test.cjs'), ['UNOBSERVED']);
   assert.deepStrictEqual(g('test/other.test.cjs'), ['DARK']);
+});
+
+test('skipped-everywhere: a file that passes having registered no test is a finding, in any job', () => {
+  // no suite row, and nothing else wrong: node-shim-oracle's list with one such record changed no finding
+  const run = (type) => G.checkSkippedEverywhere(fxUnseen({ a: [rec('t'), ...CLASSED], oracle: [rec('u'), ...(type ? [standIn('test/d.test.cjs', type)] : [])] }, { a: 'success', oracle: 'success' })).findings;
+  assert.deepStrictEqual(run('test:pass').map((f) => f.slice(0, 63)), ['EMPTY: test/d.test.cjs reported no test of its own in oracle, a']);
+  // CONTROLS: a failing one is already red in its job; and no such record, no finding
+  assert.deepStrictEqual(run('test:fail'), []);
+  assert.deepStrictEqual(run(null), []);
 });
 
 test('skipped-everywhere: a real file that kills itself, through the reporting test/run.mjs uses, is unseen there', (t) => {

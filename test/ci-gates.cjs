@@ -736,10 +736,16 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, regist
   }
   const tests = new Map();
   const died = new Map();   // job id -> the files node stood in for there
+  const findings = [];
   for (const [job, rs] of records) {
     for (const r of rs || []) {
       if (r.type !== 'test:pass' && r.type !== 'test:fail') continue;
-      if (repoFile(r.file) && repoFile(r.name) === repoFile(r.file)) { died.set(job, (died.get(job) || new Set()).add(repoFile(r.file))); continue; }
+      if (repoFile(r.file) && repoFile(r.name) === repoFile(r.file)) {
+        died.set(job, (died.get(job) || new Set()).add(repoFile(r.file)));
+        // A failing one is red in its job. A passing one is red nowhere but in a suite row (test/run.mjs's silentFiles).
+        if (r.type === 'test:pass') findings.push(`EMPTY: ${repoFile(r.file)} reported no test of its own in ${job}, and node calls that a pass: it registered none there, or exited early. Register its tests, skipped with a reason`);
+        continue;
+      }
       const key = `${repoFile(r.file) || r.file}\u0000${r.name}`;
       const t = tests.get(key) || { file: repoFile(r.file) || r.file, name: r.name, ran: false, skips: new Map() };
       if (r.type === 'test:pass' && r.skip === undefined && r.todo === undefined) t.ran = true;
@@ -772,7 +778,6 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, regist
     const leg = jobOf.has(job) && jobOf.get(job).engine && `leg-${jobOf.get(job).engine}`;
     return leg && unseen.has(leg) && NO_ENGINE_SKIP.test(String(reason)) ? leg : null;
   };
-  const findings = [];
   // A skip that states no reason (`skip: true`, or a boolean precondition) is a finding in ANY job, not only where it
   // skips everywhere: the job's log says "# SKIP" and nothing else, so nobody reading it can tell an absent tool from a
   // forgotten decision (test/ccache-ci.test.cjs's seven and clode-hosttools' two on windows, until 2026-12-07). Pass the reason as a string.
