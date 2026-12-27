@@ -132,3 +132,23 @@ test('Writable: an asynchronous _write gets one chunk at a time, and end() waits
   const order = (l) => l.filter((x) => !/^(error:|cb\d:)/.test(x)).concat(l.filter((x) => /^(error:|cb\d:)/.test(x)).sort());
   assert.deepStrictEqual(order(JSON.parse(r.stdout.trim())), order(want));
 });
+
+// destroy() stops a stream: node writes nothing that was waiting, runs no _final and says no 'finish', and the callbacks
+// hear ERR_STREAM_DESTROYED. The shim went on: write a, _destroy, close, write b, write c, _final, finish. _final is where
+// the bundle's redirect-follower sends its request (case 6 above), so an upload its caller had aborted still went out.
+// Transform and Duplex keep their own, looser order here (no _destroy, the end callback after 'close'), so what they do
+// is compared without it; and what they had begun before the destroy (they do not queue) is not compared at all.
+test('Writable, Transform, Duplex: destroy() stops the stream, and its callbacks hear why (vs host node)', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const f = path.join(__dirname, 'fixtures/destroyed-stream-probe.cjs');
+  const loose = (log) => Object.fromEntries(Object.entries(log).filter(([k]) => k.startsWith('writable') || !/with writes waiting/.test(k))
+    .map(([k, v]) => [k, k.startsWith('writable') ? v : v.filter((x) => !String(x).startsWith('_destroy')).map(String).sort()]));
+  const n = spawnSync(process.execPath, [f], { encoding: 'utf8', timeout: 30000 });
+  assert.strictEqual(n.status, 0, n.stderr);
+  const want = loose(JSON.parse(n.stdout.trim()));
+  assert.strictEqual(Object.keys(want).length, 16);
+  assert.ok(!JSON.stringify(want).includes('finish'), n.stdout);
+  const r = runLoader(f);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(loose(JSON.parse(r.stdout.trim())), want);
+});

@@ -33,6 +33,10 @@ function writtenChunk(stream, chunk, enc) {
   return [b, 'buffer'];
 }
 
+// What a caller of write() or end() hears once the stream is destroyed. A DESTROYED STREAM DOES NOTHING MORE, as on node:
+// no later chunk, no _final or _flush, no 'finish', no second 'error'; only those callbacks.
+const afterDestroy = (what) => Object.assign(new Error(`Cannot call ${what} after a stream was destroyed`), { code: 'ERR_STREAM_DESTROYED' });
+
 class Readable extends EventEmitter {
   constructor(opts = {}) {
     super();
@@ -270,6 +274,10 @@ Readable.from = function from(iterable) {
 // _write was called at once whatever was pending, and 'finish' did not wait: npm ws's Receiver is a Writable whose
 // _write answers late (it inflates, or yields between messages), so its frames would have been read out of order.
 // _writableState is node's object by its name, because ws reads it: length, needDrain, finished, errorEmitted.
+//
+// destroy() STOPS IT: what waits is not written and its callbacks fail (once the write under way answers), and neither
+// _final nor 'finish' follows. The redirect-follower above sends its request from _final, so an upload its caller had
+// aborted would still have gone out.
 // (test/node-shim-writable-final.test.cjs, test/node-shim-ws-client.test.cjs)
 class Writable extends EventEmitter {
   constructor(opts = {}) {
@@ -282,17 +290,20 @@ class Writable extends EventEmitter {
     writableOpts(this, opts);
     this._writableState = { length: 0, highWaterMark: Number.isInteger(opts && opts.highWaterMark) && opts.highWaterMark >= 0 ? opts.highWaterMark : 65536,
       needDrain: false, ending: false, ended: false, finished: false, errored: null, errorEmitted: false,
-      writing: false, waiting: [], whenIdle: null };
+      writing: false, waiting: [], whenIdle: null, endCb: null };
   }
   get writableLength() { return this._writableState.length; }
   get writableHighWaterMark() { return this._writableState.highWaterMark; }
-  get writableNeedDrain() { return this._writableState.needDrain; }
+  get writableNeedDrain() { return this._writableState.needDrain && !this.destroyed; }
   get writableFinished() { return this._writableState.finished; }
   _write(chunk, enc, cb) { cb(); }
   // Node: destroy(err) runs _destroy(err, cb); cb's error (if any) is emitted, then 'close'.
   destroy(err) {
     if (this.destroyed) return this;
     this.destroyed = true;
+    const ws = this._writableState;
+    if (err) ws.errored = err;
+    if (ws.waiting.length || ws.endCb) queueMicrotask(() => this._dropWaiting());
     const done = (e) => queueMicrotask(() => { if (e) { this._writableState.errorEmitted = true; this.emit('error', e); } this.emit('close'); });
     if (typeof this._destroy === 'function') {
       let called = false;
@@ -300,10 +311,19 @@ class Writable extends EventEmitter {
     } else done(err);
     return this;
   }
+  // Everyone still waiting on a destroyed or failed stream hears why; with a write under way, once that has answered.
+  _dropWaiting() {
+    const ws = this._writableState;
+    if (ws.writing) return;
+    for (const w of ws.waiting.splice(0)) { ws.length -= w.b.length; if (w.cb) w.cb(ws.errored || afterDestroy('write')); }
+    ws.whenIdle = null;
+    if (ws.endCb) { const f = ws.endCb; ws.endCb = null; f(ws.errored || afterDestroy('end')); }
+  }
   write(chunk, enc, cb) {
     if (typeof enc === 'function') { cb = enc; enc = undefined; }
     const [b, e] = writtenChunk(this, chunk, enc);
     const ws = this._writableState;
+    if (this.destroyed) { if (cb) queueMicrotask(() => cb(afterDestroy('write'))); return false; }
     if (ws.errored) { if (cb) queueMicrotask(() => cb(ws.errored)); return false; }   // a failed stream writes no more
     ws.length += b.length;
     const room = ws.length < ws.highWaterMark;
@@ -313,8 +333,13 @@ class Writable extends EventEmitter {
     return room;
   }
   _writeNext() {
+    this._writeWaiting();
     const ws = this._writableState;
-    while (!ws.writing && ws.waiting.length && !ws.errored) {
+    if (!ws.writing && !ws.waiting.length && !ws.errored && !this.destroyed && ws.whenIdle) { const f = ws.whenIdle; ws.whenIdle = null; f(); }
+  }
+  _writeWaiting() {
+    const ws = this._writableState;
+    while (!ws.writing && ws.waiting.length && !ws.errored && !this.destroyed) {
       const { b, e, cb } = ws.waiting.shift();
       let sync = true;
       let called = false;
@@ -325,24 +350,24 @@ class Writable extends EventEmitter {
         ws.writing = false;
         ws.length -= b.length;
         if (err) {
-          ws.errored = err;
-          ws.errorEmitted = true;
-          this.emit('error', err);
+          if (!ws.errored) ws.errored = err;
+          if (!this.destroyed) { ws.errorEmitted = true; this.emit('error', err); }
           if (cb) cb(err);
           // node: what was still waiting, and end()'s callback, hear of it too, and none of it is written
-          for (const w of ws.waiting.splice(0)) if (w.cb) w.cb(err);
-          if (ws.whenIdle) { const f = ws.whenIdle; ws.whenIdle = null; f(err); }
+          this._dropWaiting();
           return;
         }
-        // node: 'drain' before the write's own callback, and never from inside write() itself
+        // node hands over the next chunk before it says this one is written; 'drain' comes before the write's own
+        // callback, and never from inside write() itself
+        if (!sync) this._writeWaiting();
         const drain = () => { if (ws.needDrain && ws.length === 0 && !ws.ending && !this.destroyed) { ws.needDrain = false; this.emit('drain'); } };
         if (sync) queueMicrotask(drain); else drain();
         if (cb) cb(err);
-        if (!sync) this._writeNext();
+        if (this.destroyed) this._dropWaiting();
+        else if (!sync) this._writeNext();
       });
       sync = false;
     }
-    if (!ws.writing && !ws.waiting.length && !ws.errored && ws.whenIdle) { const f = ws.whenIdle; ws.whenIdle = null; f(); }
   }
   end(chunk, enc, cb) {
     // Normalize function-first: .end(cb) / .end(chunk, cb) / .end(chunk, enc, cb).
@@ -365,18 +390,30 @@ class Writable extends EventEmitter {
       }
       return this;
     }
-    if (chunk != null) this.write(chunk, enc);
     const ws = this._writableState;
+    if (this.destroyed) {
+      // node: a chunk given here is refused like any other write and the callback hears that; without one the first
+      // end() of a destroyed stream only marks it ended, and its callback is never called
+      this._ended = ws.ending = ws.ended = this.writableEnded = true;
+      if (cb && chunk != null) queueMicrotask(() => cb(afterDestroy('write')));
+      return this;
+    }
+    if (chunk != null) this.write(chunk, enc);
     this._ended = ws.ending = ws.ended = true;
     this.writableEnded = true;
     // Host node order: _final (synchronously when every write has run, else once the last one has), then the
     // end-callback, then 'finish'. A _final error is emitted as 'error' and 'finish' never fires.
-    const finish = (err) => {
-      if (err) { queueMicrotask(() => { ws.errored = err; ws.errorEmitted = true; this.emit('error', err); if (cb) cb(err); }); return; }
-      queueMicrotask(() => { ws.finished = true; if (cb) cb(); this.emit('finish'); });
-    };
-    ws.whenIdle = (failed) => { if (failed) { if (cb) cb(failed); return; } this._runFinal(finish); };
-    if (ws.errored) { ws.whenIdle = null; if (cb) queueMicrotask(() => cb(ws.errored)); } else this._writeNext();
+    ws.endCb = cb || null;
+    const answer = (err) => { const f = ws.endCb; ws.endCb = null; if (f) f(err); };
+    const finish = (err) => queueMicrotask(() => {
+      if (this.destroyed) return;   // destroy() has answered the callback
+      if (err) { ws.errored = err; ws.errorEmitted = true; this.emit('error', err); answer(err); return; }
+      ws.finished = true;
+      answer();
+      this.emit('finish');
+    });
+    ws.whenIdle = () => this._runFinal(finish);
+    if (ws.errored || this.destroyed) queueMicrotask(() => this._dropWaiting()); else this._writeNext();
     return this;
   }
   _runFinal(finish) {
@@ -427,10 +464,11 @@ class Transform extends Readable {
   _flush(cb) { cb(); }
   write(chunk, enc, cb) {
     if (typeof enc === 'function') { cb = enc; enc = undefined; }
+    if (this.destroyed) { if (cb) queueMicrotask(() => cb(afterDestroy('write'))); return false; }
     const [b, e] = writtenChunk(this, chunk, enc);
     this._transform(b, e, (err, out) => {
-      if (err) { this.emit('error', err); if (cb) cb(err); return; }
-      if (out != null) this.push(out);
+      if (err) { if (!this.destroyed) this.emit('error', err); if (cb) cb(err); return; }
+      if (out != null && !this.destroyed) this.push(out);
       if (cb) cb();
     });
     return true;
@@ -438,13 +476,17 @@ class Transform extends Readable {
   end(chunk, enc, cb) {
     if (typeof chunk === 'function') { cb = chunk; chunk = enc = undefined; }
     else if (typeof enc === 'function') { cb = enc; enc = undefined; }
-    const finish = () => {
+    if (this.destroyed) { if (cb && chunk != null) queueMicrotask(() => cb(afterDestroy('write'))); return this; }
+    const lost = (err) => { if (this.destroyed && cb) cb(err || afterDestroy('end')); return this.destroyed; };
+    const finish = (failed) => {
+      if (lost(failed)) return;
       this._flush((err, out) => {
+        if (lost(err)) return;
         if (err) { this.emit('error', err); if (cb) cb(err); return; }
         if (out != null) this.push(out);
         this.push(null);                       // schedules 'end' (readable side)
-        if (cb) queueMicrotask(cb);
-        queueMicrotask(() => this.emit('finish'));
+        queueMicrotask(() => { if (!lost() && cb) cb(); });
+        queueMicrotask(() => { if (!this.destroyed) this.emit('finish'); });
       });
     };
     if (chunk != null) this.write(chunk, enc, finish);
@@ -500,9 +542,10 @@ class Duplex extends Readable {
       else queueMicrotask(() => this.emit('error', err));
       return false;
     }
+    if (this.destroyed) { if (cb) queueMicrotask(() => cb(afterDestroy('write'))); return false; }
     const [b, e] = writtenChunk(this, chunk, enc);
     this._write(b, e, (err) => {
-      if (err) { this.emit('error', err); if (cb) cb(err); return; }
+      if (err) { if (!this.destroyed) this.emit('error', err); if (cb) cb(err); return; }
       if (cb) cb();
     });
     return true;
@@ -520,12 +563,16 @@ class Duplex extends Readable {
     }
     this._ending = true;
     this.writable = false;
+    if (this.destroyed) { if (cb && chunk != null) queueMicrotask(() => cb(afterDestroy('write'))); return this; }
+    const lost = (err) => { if (this.destroyed && cb) cb(err || afterDestroy('end')); return this.destroyed; };
     const finish = () => {
+      if (lost()) return;
       this._final((err) => {
+        if (lost(err)) return;
         if (err) { this.emit('error', err); if (cb) cb(err); return; }
         this.writableEnded = true;
-        if (cb) queueMicrotask(cb);
-        queueMicrotask(() => this.emit('finish'));
+        queueMicrotask(() => { if (!lost() && cb) cb(); });
+        queueMicrotask(() => { if (!this.destroyed) this.emit('finish'); });
       });
     };
     // The end-supplied chunk (if any) is written via _write DIRECTLY, not
@@ -536,6 +583,7 @@ class Duplex extends Readable {
     if (chunk != null) {
       const [b, e] = writtenChunk(this, chunk, enc);
       this._write(b, e, (err) => {
+        if (lost(err)) return;
         if (err) { this.emit('error', err); if (cb) cb(err); return; }
         finish();
       });
