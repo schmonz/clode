@@ -235,7 +235,7 @@ test('an esbuild handed over reaches the engine build, and a wrong one is refuse
     const steps = [];
     const box = { dir, repo: REPO, node: 'node', base: { PATH: '/usr/bin:/bin' }, step: (name, cmd, args, o) => { steps.push([name, o.env]); throw new Error('stop'); } };
     assert.throws(() => L.buildEngineAndFetch(box, { esbuild: es, env: { CC: 'cc22' } }), /stop/);
-    assert.deepEqual([steps[0][0], steps[0][1].ESBUILD_BINARY_PATH, steps[0][1].CC], ['engine', es, 'cc22']);
+    assert.deepEqual([steps[0][0], steps[0][1].CLODE_ESBUILD, steps[0][1].CC], ['engine', es, 'cc22']);
     fs.writeFileSync(es, '#!/bin/sh\necho 0.0.1\n');
     assert.throws(() => L.buildEngineAndFetch(box, { esbuild: es }), /is "0\.0\.1", not/);
     fs.writeFileSync(es, '#!/bin/sh\necho v1\n');

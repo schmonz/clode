@@ -116,10 +116,9 @@ export function esbuildPin(repo) {
 
 // The engine from this tree's sources, and the pinned provider into its own store (the lanes' store stays empty, so
 // native resolves nowhere and skips). -> { tjs, prov, pin }. For a box the plain build cannot serve:
-//   esbuild  an esbuild of the pinned version, already in the box. npm still installs the package (its install brings
-//            txiki's own JS dependencies with it, which CLODE_ESBUILD would skip), and esbuild's own ESBUILD_BINARY_PATH
-//            makes it run this one.
-//   go       a Go that targets this box: build that esbuild with it (npm's needs a newer macOS than 10.9).
+//   esbuild  an esbuild of the pinned version, already in the box: the source phase uses it (CLODE_ESBUILD) and fetches
+//            only txiki's own JS dependencies.
+//   go       a Go that targets this box: build that esbuild with it (the published one needs a newer macOS than 10.9).
 //   env      the compiler and the knobs the engine is built with there.
 //   engine   an engine built elsewhere from this tree's engine sources (the caller has checked that): nothing is compiled.
 export function buildEngineAndFetch(box, { esbuild = null, go = null, env = {}, engine = null } = {}) {
@@ -141,7 +140,7 @@ export function buildEngineAndFetch(box, { esbuild = null, go = null, env = {}, 
   if (es) answers('the esbuild handed to this box', es, ['--version'], pinned);
   let tjs = engine;
   if (!tjs) {
-    step('engine', node, ['scripts/build-tjs.cjs'], { timeout: 60 * MIN, env: { ...env, ...(es ? { ESBUILD_BINARY_PATH: es } : {}), CLODE_TJS_VENDOR: path.join(dir, 'vendor'),
+    step('engine', node, ['scripts/build-tjs.cjs'], { timeout: 60 * MIN, env: { ...env, ...(es ? { CLODE_ESBUILD: es } : {}), CLODE_TJS_VENDOR: path.join(dir, 'vendor'),
       CLODE_TJS_OUT: path.join(dir, 'eng'), CLODE_TJS_BUILD: path.join(dir, 'engbuild') } });
     tjs = path.join(dir, 'eng', `tjs${EXE}`);
     if (!fs.existsSync(tjs)) throw new Error(`the engine build left no ${tjs}`);
