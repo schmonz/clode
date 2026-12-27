@@ -268,7 +268,7 @@ const SPLIT_BY_PLATFORM = {
   'Construct the patched tjs tree from pins (host, native speed)':
     'step 6, POSIX ONLY. The blocker is gone: scripts/provision-bundle-inputs.sh fetches '
     + 'esbuild and txiki\'s runtime dep closure with no npm and no node, reading every '
-    + 'version/URL/sha512 out of the pinned checkout\'s own package-lock.json, and a cold '
+    + 'version/URL/sha512 out of the pinned checkout\'s own pnpm-lock.yaml, and a cold '
     + 'checkout produces all 17 files under src/bundles/js/** byte-identical to the warm '
     + 'path (test/build-tjs-cold-provision.test.cjs). `--source-only` under the shim with '
     + 'no Node on PATH is the first row of test/build-tjs-no-node.test.cjs. Windows stays '

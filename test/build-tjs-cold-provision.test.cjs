@@ -1,6 +1,7 @@
 'use strict';
 // THE ACCEPTANCE: a genuinely COLD vendor checkout completes `--source-only` with no npm
-// and no node anywhere on PATH, and produces BYTE-IDENTICAL bundles to a warm one.
+// and no node anywhere on PATH, and produces BYTE-IDENTICAL bundles to a warm one, whose
+// packages npm itself installed at the versions the checkout's lockfile pins.
 //
 // WHY THIS FILE AND NOT A ROW IN build-tjs-no-node.test.cjs. Every row there copies a WARM
 // checkout — node_modules present, esbuild inside it — so `existsSync` short-circuits and
@@ -22,28 +23,32 @@
 //      ensureEsbuild refuses an esbuild found on PATH. This half is what proves the
 //      provisioned bundler and dep tree are the SAME inputs npm would have installed.
 //
-// ONLINE, and therefore opt-in. test/run.mjs forces CLODE_OFFLINE=1 (test/run.mjs:23), so
-// this needs CLODE_BUNDLE_INPUTS_ONLINE=1 — same shape as CLODE_BOOTSTRAP_ONLINE and
-// CLODE_CCACHE_ENGINE_E2E. The fetch is ~6MB and ~2s; the two source phases either side of
-// it are ~13s each.
+// THE WARM TREE IS MADE HERE, not taken as found. Since txiki locks with pnpm (v26.11.0),
+// an `npm install` in the checkout sees no lockfile and resolves the transitive packages
+// afresh: a dev box's node_modules held sourcemap-codec 1.6.0 where the lockfile pins 1.5.5
+// (2026-12-27), and a comparison with that would blame the half that is right. So npm is
+// asked for the exact versions the script's own --plan names. It is a second installer, with
+// its own download, digest check and unpacking, and its versions are the lockfile's.
+//
+// ONLINE, and therefore opt-in: CLODE_BUNDLE_INPUTS_ONLINE=1, which suite.yml sets on its
+// Ubuntu row (the one with a vendor checkout). It outranks the suite's CLODE_OFFLINE=1
+// (test/run.mjs), which the runs below never see: their environment is built up here.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { npmCliPath } = require('../scripts/lib/npm-cli.cjs');
 const { spawnSync } = require('node:child_process');
 const { engineSpawn, LOADER, REPO } = require('./node-shim-helper.cjs');
 const { copyCheckout, nodeFreePreflight, sha256OfSync } = require('./engine-build-harness.cjs');
+const { requiredPackages, ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
 
 function why() {
   if (process.env.CLODE_BUNDLE_INPUTS_ONLINE !== '1') {
     return 'opt-in: set CLODE_BUNDLE_INPUTS_ONLINE=1 (fetches ~6MB of pinned npm tarballs '
       + 'and runs two real source phases, ~30s) — this is the gate that answers "can a cold '
       + 'checkout build the bundles with no npm?"';
-  }
-  if (process.env.CLODE_OFFLINE === '1') {
-    return 'CLODE_OFFLINE=1 — run the suite with `node test/run.mjs --online`, or this file '
-      + 'directly, to let it reach the network it exists to reach';
   }
   return null;
 }
@@ -115,6 +120,26 @@ test('a COLD checkout builds the same bundles as a warm one, with no npm and no 
   const cold = mk('cold', true);
   assert.ok(!fs.existsSync(path.join(cold.checkout, 'node_modules')),
     'the cold tree still has a node_modules — this row would then prove nothing');
+
+  // What the lockfile pins, as the script reads it, and npm's own install of exactly that.
+  const plan = () => {
+    const names = [...requiredPackages(warm.checkout).needed.keys()];
+    const r = spawnSync('/bin/sh', [path.join(REPO, 'scripts/provision-bundle-inputs.sh'), '--plan', warm.checkout, ...names],
+      { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+    return r.stdout.trim().split('\n').map((l) => l.split(' ').slice(1, 3));
+  };
+  const npmInstall = () => {
+    const r = spawnSync(process.execPath, [npmCliPath(), 'install', '--no-save', '--no-audit', '--no-fund', '--no-package-lock',
+      ESBUILD_PIN, ...plan().map((p) => p.join('@'))], { cwd: warm.checkout, encoding: 'utf8', timeout: 600000,
+        env: { ...process.env, PATH: `${path.dirname(process.execPath)}${path.delimiter}${process.env.PATH}` } });   // its postinstalls run `node`
+    assert.strictEqual(r.status, 0, `npm could not install the lockfile's versions:\n${r.stdout}${r.stderr}`);
+  };
+  npmInstall();
+  const pinned = plan();
+  const installed = pinned.map(([n]) => [n, JSON.parse(fs.readFileSync(
+    path.join(warm.checkout, 'node_modules', n, 'package.json'), 'utf8')).version]);
+  assert.deepStrictEqual(installed, pinned, 'npm did not leave the lockfile\'s versions, so the warm tree is no reference');
 
   const wr = sourceOnly(warm.parent);
   assert.strictEqual(wr.status, 0, `the WARM baseline failed:\n${wr.stdout}\n${wr.stderr}`);

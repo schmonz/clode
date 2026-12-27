@@ -10,13 +10,20 @@
 #
 # WHERE THE PINS COME FROM — DERIVED, AND THIS IS THE WHOLE DESIGN.
 # Not a table in this repo. The pinned txiki checkout carries its own
-# `package-lock.json`, and ensureCheckout (scripts/build-tjs.cjs) has already verified
+# `pnpm-lock.yaml`, and ensureCheckout (scripts/build-tjs.cjs) has already verified
 # that checkout's HEAD against engine/PINS.md before anything calls us. So for
 # every package the gate names we read, out of that lockfile:
 #
-#   version    what the pinned txiki commit resolved to
-#   resolved   the exact tarball URL (registry.npmjs.org, or npm.jsr.io for @jsr/*)
-#   integrity  sha512-<base64>, npm's own published digest
+#   version    what the pinned txiki commit resolved to, for txiki itself: the lockfile covers
+#              its website too, which has some of the same packages at other versions
+#   tarball    the exact URL, which pnpm records only when it is not the npm registry's usual
+#              one (it is for @jsr/*, at npm.jsr.io); the usual one is derived from name+version
+#   integrity  sha512-<base64>, the registry's own published digest
+#
+# (It read `package-lock.json` until txiki v26.11.0 moved to pnpm. Then this refused every
+# checkout for two weeks and the builds fell back to `npm install`, which knows no pnpm
+# lockfile and so resolved the transitive packages afresh. ONE format is read, the one the
+# pinned checkout ships: an npm lockfile found beside it would be somebody's leftover.)
 #
 # A hand-written digest table here would be the fifteenth list in this tree that can go
 # stale, and it would have to move every time the txiki pin moves. The lockfile cannot
@@ -68,7 +75,7 @@ if [ $# -lt 2 ]; then
 fi
 DIR=$1
 shift
-LOCK=$DIR/package-lock.json
+LOCK=$DIR/pnpm-lock.yaml
 
 note() { printf '%s\n' "$*" >&2; }
 die() { printf '%s\n' "$*" >&2; exit 1; }
@@ -95,28 +102,81 @@ cache_root() {
 CACHE=$(cache_root)/bundle-inputs
 
 # --- the lockfile, read with awk --------------------------------------------
-# A targeted reader, not a JSON parser, for the same reason bootstrap-engine.sh's is: this
-# runs where jq does not exist. Depth-tracked so a nested object inside an entry (every
-# entry with `"dependencies": {`) cannot end it early, and fields are only accepted at
-# depth 1 so a `"version"` nested inside `"bin"` can never be mistaken for the package's.
-lock_field() {  # name field
-  awk -v k="node_modules/$1" -v f="$2" '
-    { line=$0; gsub(/^[ \t]+|[ \t]+$/, "", line)
-      if (!inside) {
-        if (line == "\"" k "\": {" || line == "\"" k "\":{") { inside=1; depth=1 }
-        next
+# A targeted reader, not a YAML parser, for the same reason bootstrap-engine.sh's is no JSON
+# parser: this runs where neither jq nor yq exists. It leans on the layout pnpm writes (two
+# spaces a level, one key a line, `resolution` as a one-line map), so the format is checked by
+# its version number first: another one is refused, not misread.
+#
+# lock_entry NAME prints one tab-separated line:
+#   ok       <version> <integrity> [<tarball>]
+#   many     <version> <version>...   txiki reaches it at several versions: nothing here can
+#                                     tell which one node_modules/NAME should be
+#   patched  <version>                pnpm would patch it, which this does not do
+#   none                              txiki does not use it
+# The version is the root importer's own when txiki depends on NAME directly, else the one
+# reached by following `snapshots` from the root's dependencies.
+lock_format() {
+  awk '/^lockfileVersion:/ { v=$2; gsub(/[^0-9.]/, "", v); print v; exit }' "$LOCK"
+}
+case "$(lock_format)" in
+  9.*) : ;;
+  *) die "provision-bundle-inputs: $LOCK has lockfileVersion '$(lock_format)', and this reads 9.x.
+  The layout may differ, and a misread pin is worse than none: teach lock_entry the new one." ;;
+esac
+
+lock_entry() {  # name
+  awk -v want="$1" -v q="'" '
+    function unq(s) {
+      if (substr(s, 1, 1) == q) s = substr(s, 2, length(s) - 2)
+      return s
+    }
+    # "name: value" -> NAME, VALUE. A package name holds no colon.
+    function pair(s,   i) { i = index(s, ":"); NAME = unq(substr(s, 1, i - 1)); VALUE = unq(substr(s, i + 2)) }
+    # A dependency is recorded as its version, or, when it is an alias, as the whole key it stands for.
+    function keyof(name, v) { return v ~ /^[0-9]/ ? name "@" v : v }
+    function push(key) { if (!(key in seen)) { seen[key] = 1; queue[++n] = key } }
+    { sub(/[ \t\r]+$/, "") }
+    /^[^ ]/ { section = $0; sub(/:.*/, "", section); entry = group = ""; next }
+    /^  [^ ]/ { entry = substr($0, 3); sub(/:( \{\})?$/, "", entry); entry = unq(entry); group = ""; next }
+    /^    [^ ]/ {
+      group = substr($0, 5); sub(/:.*/, "", group)
+      if (section == "packages" && group == "resolution") {
+        if (match($0, /integrity: [^,}]*/)) integrity[entry] = substr($0, RSTART + 11, RLENGTH - 11)
+        if (match($0, /tarball: [^,}]*/)) tarball[entry] = substr($0, RSTART + 9, RLENGTH - 9)
       }
-      if (depth == 1 && index(line, "\"" f "\":") == 1) {
-        v=line; sub(/^"[^"]*"[ \t]*:[ \t]*/, "", v); sub(/,$/, "", v)
-        gsub(/^"|"$/, "", v); print v; exit
+      next
+    }
+    group !~ /^(dependencies|optionalDependencies|devDependencies)$/ { next }
+    section == "importers" && entry == "." && /^      [^ ]/ { pair(substr($0, 7)); dep = NAME; next }
+    section == "importers" && entry == "." && /^        version: / {
+      pair(substr($0, 9)); direct[dep] = VALUE; roots[++r] = keyof(dep, VALUE); next
+    }
+    section == "snapshots" && /^      [^ ]/ {
+      pair(substr($0, 7)); edges[entry] = edges[entry] NAME "\t" VALUE "\n"
+    }
+    END {
+      if (want in direct) found[1] = direct[want]
+      else {
+        for (i = 1; i <= r; i++) push(roots[i])
+        for (i = 1; i <= n; i++) {
+          m = split(edges[queue[i]], e, "\n")
+          for (j = 1; j < m; j++) {
+            split(e[j], d, "\t")
+            if (d[1] == want) { v = d[2]; if (v !~ /patch_hash=/) sub(/\(.*/, "", v); if (!(v in had)) { had[v] = 1; found[++f] = v } }
+            push(keyof(d[1], d[2]))
+          }
+        }
       }
-      o = gsub(/\{/, "{", line); c = gsub(/\}/, "}", line)
-      depth += o - c
-      if (depth <= 0) exit
+      if (f > 1) { s = "many\t" found[1]; for (i = 2; i <= f; i++) s = s " " found[i]; print s; exit }
+      if (!(1 in found)) { print "none"; exit }
+      v = found[1]
+      if (v ~ /patch_hash=/) { print "patched\t" v; exit }
+      sub(/\(.*/, "", v)
+      print "ok\t" v "\t" integrity[want "@" v] "\t" tarball[want "@" v]
     }' "$LOCK"
 }
 
-# --- sha512: base64 (what npm records) vs hex (what hashers print) ----------
+# --- sha512: base64 (what the lockfile records) vs hex (what hashers print) ----------
 # A base64 decoder in awk, because the expected digest arrives base64 and every portable
 # sha512 tool prints hex. `base64 -d` is not portable (-D on older macOS, absent in some
 # minimal guests) and `openssl base64 -d` would make openssl mandatory; 20 lines of awk
@@ -257,12 +317,26 @@ esbuild_platform() {
 provision_one() {  # lockname dest
   po_name=$1
   po_dest=$2
-  po_ver=$(lock_field "$po_name" version)
-  po_url=$(lock_field "$po_name" resolved)
-  po_int=$(lock_field "$po_name" integrity)
+  po_entry=$(lock_entry "$po_name")
+  po_got=$(printf '%s\n' "$po_entry" | cut -f1)
+  po_ver=$(printf '%s\n' "$po_entry" | cut -s -f2)
+  po_int=$(printf '%s\n' "$po_entry" | cut -s -f3)
+  po_url=$(printf '%s\n' "$po_entry" | cut -s -f4)
+  case "$po_got" in
+    many) die "provision-bundle-inputs: $po_name is in $LOCK at more than one version
+  that txiki itself uses ($po_ver), and one node_modules/$po_name cannot be all of them.
+  Refusing rather than picking one: the choice changes the bytes bundled into the engine." ;;
+    patched) die "provision-bundle-inputs: $LOCK pins $po_name at $po_ver, with a pnpm patch
+  over the published package. This only unpacks published ones, so what it put on disk
+  would not be what the lockfile pins." ;;
+  esac
+  # pnpm omits the URL when it is the npm registry's usual one for this name and version.
+  if [ -n "$po_ver" ] && [ -z "$po_url" ]; then
+    po_url=https://registry.npmjs.org/$po_name/-/${po_name##*/}-$po_ver.tgz
+  fi
   if [ -z "$po_ver" ] || [ -z "$po_url" ] || [ -z "$po_int" ]; then
     die "provision-bundle-inputs: $LOCK has no complete entry for $po_name
-  (version='$po_ver' resolved='$po_url' integrity='$po_int').
+  (version='$po_ver' tarball='$po_url' integrity='$po_int').
   The gate derived this name from an import under src/js/**, so the pinned txiki
   checkout is expected to declare it. A name the lockfile does not carry cannot be
   pinned, and an unpinned fetch is not something this script will do."

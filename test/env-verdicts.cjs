@@ -388,7 +388,7 @@ const VERDICTS = [
       + 'miss with exit 3 instead of fetching, which test/unicode-data-fresh.test.cjs reports '
       + 'as a skip naming the file. It '
       + 'changes how the build is PLUMBED, never what it produces: the inputs provisioning '
-      + 'supplies are pinned by the txiki checkout\'s own package-lock.json, so an online '
+      + 'supplies are pinned by the txiki checkout\'s own pnpm-lock.yaml, so an online '
       + 'run and a warm offline run build from identical bytes (proved byte-for-byte by '
       + 'test/build-tjs-cold-provision.test.cjs). The suite\'s single source of truth for '
       + 'it is test/run.mjs:22-23, which is why it is a gate name in '

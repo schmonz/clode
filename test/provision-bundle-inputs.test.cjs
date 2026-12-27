@@ -5,7 +5,7 @@
 // against fixtures, which is the derivation, the refusals, and the two known-answer tests.
 //
 // WHAT IS WORTH TESTING HERE, and it is not "it downloads". It is:
-//   * that every pin is READ FROM THE PINNED CHECKOUT'S OWN package-lock.json, so no
+//   * that every pin is READ FROM THE PINNED CHECKOUT'S OWN pnpm-lock.yaml, so no
 //     version, URL or digest is written down in this repo where it could go stale. That
 //     is the entire design, and a fixture with invented packages proves it: a script with
 //     a hard-coded table cannot satisfy this file.
@@ -39,33 +39,101 @@ const mkdtemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clode-provision-'))
 // A checkout that is nothing but a lockfile, with INVENTED package names. A script
 // carrying its own table of the real seven passes every other row in this file and fails
 // this one, which is the point.
-function fixture(entries) {
+//
+// Written in the shape pnpm 11 writes (lockfileVersion 9.0): `importers` says which version
+// each project asked for, `packages` carries the integrity (and a tarball URL only when it is
+// not the registry's usual one), `snapshots` carries each version's own dependencies.
+//   entries: { '<name>@<version>': { integrity, tarball?, deps?: { name: version } } }
+//   direct:  { name: version } for the root importer; default, every entry
+//   website: the same for a second importer, which must never answer for the root's
+function fixture(entries, { direct, website = {}, lockfileVersion = '9.0' } = {}) {
   const dir = mkdtemp();
-  const packages = { '': { name: 'fixture' } };
-  for (const [name, e] of Object.entries(entries)) packages[`node_modules/${name}`] = e;
-  fs.writeFileSync(path.join(dir, 'package-lock.json'),
-    `${JSON.stringify({ name: 'fixture', lockfileVersion: 3, packages }, null, 2)}\n`);
+  const q = (k) => (k.startsWith('@') ? `'${k}'` : k);
+  const split = (k) => [k.slice(0, k.lastIndexOf('@')), k.slice(k.lastIndexOf('@') + 1)];
+  const want = direct || Object.fromEntries(Object.keys(entries).map(split));
+  const importer = (name, deps) => [`  ${name}:`, '    dependencies:',
+    ...Object.entries(deps).flatMap(([n, v]) => [`      ${q(n)}:`, `        specifier: ${v}`, `        version: ${v}`]), ''];
+  const lines = [`lockfileVersion: '${lockfileVersion}'`, '', 'importers:', '',
+    ...importer('.', want), ...importer('website', website), 'packages:', ''];
+  for (const [k, e] of Object.entries(entries)) {
+    lines.push(`  ${q(k)}:`, `    resolution: {integrity: ${e.integrity}${e.tarball ? `, tarball: ${e.tarball}` : ''}}`,
+      "    engines: {node: '>=6'}", '');
+  }
+  lines.push('snapshots:', '');
+  for (const [k, e] of Object.entries(entries)) {
+    if (!e.deps) { lines.push(`  ${q(k)}: {}`, ''); continue; }
+    lines.push(`  ${q(k)}:`, '    dependencies:', ...Object.entries(e.deps).map(([n, v]) => `      ${q(n)}: ${v}`), '');
+  }
+  fs.writeFileSync(path.join(dir, 'pnpm-lock.yaml'), `${lines.join('\n')}\n`);
   return dir;
 }
+
+const planOf = (dir, ...names) => {
+  const r = sh(['--plan', dir, ...names]);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  return r.stdout.trim().split('\n');
+};
 
 test('every pin is read from the checkout lockfile, not from a table in this repo', (t) => {
   if (WIN) return t.skip('POSIX sh');
   const dir = fixture({
-    'not-a-real-package': {
-      version: '9.9.9',
-      resolved: 'https://example.invalid/not-a-real-package-9.9.9.tgz',
-      integrity: 'sha512-AAAA',
-      // A nested object, because every real entry has one and a naive reader ends the
-      // entry at its closing brace — which would silently drop `integrity` for exactly
-      // the packages that have dependencies (@jridgewell/trace-mapping, @jsr/std__tar).
-      dependencies: { 'also-invented': '^1.0.0' },
-    },
-  });
+    'not-a-real-package@9.9.9': { integrity: 'sha512-AAAA', deps: { 'also-invented': '1.2.0' } },
+    'also-invented@1.2.0': { integrity: 'sha512-BBBB' },
+    '@invented/scoped@2.0.0': { integrity: 'sha512-CCCC' },
+    '@elsewhere/pkg@0.1.0': { integrity: 'sha512-DDDD', tarball: 'https://example.invalid/~/11/@elsewhere/pkg/0.1.0.tgz' },
+  }, { direct: { 'not-a-real-package': '9.9.9', '@invented/scoped': '2.0.0', '@elsewhere/pkg': '0.1.0' } });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const r = sh(['--plan', dir, 'not-a-real-package']);
-  assert.strictEqual(r.status, 0, r.stderr);
-  assert.strictEqual(r.stdout.trim(),
-    'plan not-a-real-package 9.9.9 https://example.invalid/not-a-real-package-9.9.9.tgz sha512-AAAA');
+  // pnpm leaves the URL out when it is the npm registry's usual one, which is <name>/-/<name without its scope>-<version>.tgz
+  assert.deepStrictEqual(planOf(dir, 'not-a-real-package', 'also-invented', '@invented/scoped', '@elsewhere/pkg'), [
+    'plan not-a-real-package 9.9.9 https://registry.npmjs.org/not-a-real-package/-/not-a-real-package-9.9.9.tgz sha512-AAAA',
+    'plan also-invented 1.2.0 https://registry.npmjs.org/also-invented/-/also-invented-1.2.0.tgz sha512-BBBB',
+    'plan @invented/scoped 2.0.0 https://registry.npmjs.org/@invented/scoped/-/scoped-2.0.0.tgz sha512-CCCC',
+    'plan @elsewhere/pkg 0.1.0 https://example.invalid/~/11/@elsewhere/pkg/0.1.0.tgz sha512-DDDD',
+  ]);
+});
+
+// One lockfile covers txiki AND its website, so a name can be there at several versions (the real one has uuid at 11.1.1,
+// the website's, and 14.0.0, which is bundled into the engine). The root project's own is the only right answer.
+test('a package locked at several versions is pinned at the one the root project uses, not the first listed', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const dir = fixture({
+    'twice@1.0.0': { integrity: 'sha512-OLD0' },
+    'twice@2.0.0': { integrity: 'sha512-NEW0' },
+    'deep@1.0.0': { integrity: 'sha512-OLD1' },
+    'deep@2.0.0': { integrity: 'sha512-NEW1' },
+    'parent@1.0.0': { integrity: 'sha512-PPPP', deps: { deep: '2.0.0' } },
+    'sitelib@1.0.0': { integrity: 'sha512-SSSS', deps: { deep: '1.0.0' } },
+  }, { direct: { twice: '2.0.0', parent: '1.0.0' }, website: { twice: '1.0.0', sitelib: '1.0.0' } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.deepStrictEqual(planOf(dir, 'twice', 'deep').map((l) => l.split(' ').slice(1, 3).join('@')),
+    ['twice@2.0.0', 'deep@2.0.0']);
+  // reachable only from the website: not the root's, so not pinned for it
+  const r = sh(['--plan', dir, 'sitelib']);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /no complete entry for sitelib/);
+});
+
+test('a package the root project reaches at two versions is refused, never one of them picked', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const dir = fixture({
+    'a@1.0.0': { integrity: 'sha512-AAAA', deps: { deep: '1.0.0' } },
+    'b@1.0.0': { integrity: 'sha512-BBBB', deps: { deep: '2.0.0' } },
+    'deep@1.0.0': { integrity: 'sha512-OLD1' },
+    'deep@2.0.0': { integrity: 'sha512-NEW1' },
+  }, { direct: { a: '1.0.0', b: '1.0.0' } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const r = sh(['--plan', dir, 'deep']);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /deep .*more than one version.*1\.0\.0 2\.0\.0/s);
+});
+
+test('a lockfile of a format it was not written for is refused by name', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const dir = fixture({ 'x@1.0.0': { integrity: 'sha512-AAAA' } }, { lockfileVersion: '12.0' });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const r = sh(['--plan', dir, 'x']);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /lockfileVersion '12\.0'/);
 });
 
 test('a name the lockfile does not carry is refused, never fetched unpinned', (t) => {
@@ -81,7 +149,7 @@ test('a name the lockfile does not carry is refused, never fetched unpinned', (t
 test('an integrity that is not sha512-<base64> is refused, not skipped', (t) => {
   if (WIN) return t.skip('POSIX sh');
   const dir = fixture({
-    legacy: { version: '1.0.0', resolved: 'https://example.invalid/x.tgz', integrity: 'sha1-abcdef' },
+    'legacy@1.0.0': { integrity: 'sha1-abcdef' },
   });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const r = sh([dir, 'legacy']);
@@ -96,7 +164,7 @@ test('an integrity that is not sha512-<base64> is refused, not skipped', (t) => 
 test('a sha512 tool that fails its known-answer test is not used to verify anything', (t) => {
   if (WIN) return t.skip('POSIX sh');
   const dir = fixture({
-    x: { version: '1.0.0', resolved: 'https://example.invalid/x.tgz', integrity: `sha512-${'A'.repeat(86)}==` },
+    'x@1.0.0': { integrity: `sha512-${'A'.repeat(86)}==` },
   });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const liar = path.join(dir, 'liar');
@@ -115,11 +183,7 @@ test('a sha512 tool that fails its known-answer test is not used to verify anyth
 test('a cached tarball whose digest does not match the lockfile is discarded, not used', (t) => {
   if (WIN) return t.skip('POSIX sh');
   const dir = fixture({
-    bogus: {
-      version: '1.0.0',
-      resolved: 'https://example.invalid/bogus-1.0.0.tgz',
-      integrity: `sha512-${'A'.repeat(86)}==`,
-    },
+    'bogus@1.0.0': { integrity: `sha512-${'A'.repeat(86)}==` },
   });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const cache = path.join(dir, 'cache');
@@ -159,14 +223,7 @@ test('the real pinned checkout can pin every package the gate derives from it', 
   const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
   const { requiredPackages, ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
   const checkout = path.join(tjsVendorParentDir(), 'txiki.js');
-  // KNOWN BROKEN since the engine moved to txiki.js v26.11.0 (2026-12-15): upstream took up pnpm there, so the checkout
-  // carries pnpm-lock.yaml and no package-lock.json, and the script, whose every version and digest comes out of the
-  // latter, refuses. The build falls back to npm, so nothing else is red. This row said "no vendor checkout" and hid it.
-  if (!fs.existsSync(path.join(checkout, 'package-lock.json')) && fs.existsSync(path.join(checkout, 'pnpm-lock.yaml'))) {
-    return t.skip('DEFERRED: the pinned txiki checkout has a pnpm-lock.yaml and no package-lock.json, which is all '
-      + 'scripts/provision-bundle-inputs.sh reads: npm-free provisioning of the bundle inputs fails, and the build uses npm');
-  }
-  if (!fs.existsSync(path.join(checkout, 'package-lock.json'))) {
+  if (!fs.existsSync(path.join(checkout, 'pnpm-lock.yaml'))) {
     return t.skip(`no vendor checkout at ${checkout}, whose lockfile this row reads — run \`node scripts/build-tjs.cjs --source-only\` once`);
   }
   const names = [...requiredPackages(checkout).needed.keys()];
@@ -198,12 +255,14 @@ test('it behaves identically under dash', (t) => {
   const bin = dash.stdout.trim();
   if (!bin) return t.skip('no dash on this host — the strictest shell available is /bin/sh');
   const dir = fixture({
-    solo: { version: '2.0.0', resolved: 'https://example.invalid/solo-2.0.0.tgz', integrity: 'sha512-ZZZZ' },
+    'solo@2.0.0': { integrity: 'sha512-ZZZZ' },
   });
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const underDash = spawnSync(bin, [SH, '--plan', dir, 'solo'], { encoding: 'utf8', env: process.env });
   const underSh = sh(['--plan', dir, 'solo']);
-  assert.strictEqual(underDash.status, underSh.status, underDash.stderr);
+  // 0, not merely equal: two refusals agree too, and this row passed for two weeks on a script that refused everything
+  assert.strictEqual(underSh.status, 0, underSh.stderr);
+  assert.strictEqual(underDash.status, 0, underDash.stderr);
   assert.strictEqual(underDash.stdout, underSh.stdout,
     `dash and /bin/sh disagree about the same checkout:\n${underDash.stdout}\n${underSh.stdout}`);
 });

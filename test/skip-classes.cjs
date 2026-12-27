@@ -56,22 +56,6 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
-    name: 'npm-free-provisioning',
-    kind: 'gap',
-    match: new RegExp([
-      /^DEFERRED: the pinned txiki checkout has a pnpm-lock\.yaml and no package-lock\.json/,        // ubuntu
-      /^no vendor checkout at \S+, whose lockfile this row reads/,                                 // macOS, alpine
-      /^POSIX sh: scripts\/provision-bundle-inputs\.sh pins the bundle inputs/,                    // windows
-      // the cold provision itself (build-tjs-cold-provision.test.cjs): opt-in, and it cannot pass until this is fixed
-      /^opt-in: set CLODE_BUNDLE_INPUTS_ONLINE=1/,
-    ].map((r) => r.source).join('|')),
-    why: 'BROKEN since the engine moved to txiki.js v26.11.0 (2026-12-15), which locks with pnpm: '
-      + 'scripts/provision-bundle-inputs.sh reads package-lock.json alone, so provisioning without npm fails and every '
-      + 'build falls back to npm. Fix: read pnpm-lock.yaml (it is an engine source: every engine is rebuilt), then run the '
-      + 'cold-provision test in CI (~6 MB, ~30 s)',
-    until: GAP_REVIEW,
-  },
-  {
     name: 'doctor-screen-gone',
     kind: 'gap',
     match: /^\/doctor drew no full-screen report|^live-render opt-in only on darwin/,

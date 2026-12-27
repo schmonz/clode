@@ -513,7 +513,7 @@ runs:
       # own runtime dep closure — used to arrive only as a side effect of `npm install`.
       # scripts/provision-bundle-inputs.sh now fetches them with no npm and no node,
       # reading every version, URL and sha512 out of the pinned checkout's OWN
-      # package-lock.json, and a cold checkout produces all 17 files under
+      # pnpm-lock.yaml, and a cold checkout produces all 17 files under
       # src/bundles/js/** byte-identical to the warm path
       # (test/build-tjs-cold-provision.test.cjs). The gate itself is unchanged and still
       # runs, after provisioning. `--source-only` under the shim with no Node anywhere on
