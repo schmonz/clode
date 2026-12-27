@@ -80,9 +80,10 @@ function setup() {
 // Every Blink run here logs to blink.log in the temp dir and starts there: without BLINK_LOG_FILENAME (or -L) Blink
 // writes blink.log into its cwd. MEASURED 2026-12-20 on NetBSD (report-t18): a run from a scratch dir left a blink.log
 // there, logging the hello and cpuid runs (one "missing syscall 0x122").
+// BLINK_TEST_SLOW: on a slow host, how many times longer a run may take before it counts as hung (default 1).
 function blinkOpts(c, timeout = 60000) {
   const env = { ...process.env, BLINK_LOG_FILENAME: path.join(c.tmp, 'blink.log') };
-  return { encoding: 'utf8', timeout, cwd: c.tmp, env };
+  return { encoding: 'utf8', timeout: timeout * Number(process.env.BLINK_TEST_SLOW || 1), cwd: c.tmp, env };
 }
 
 function run(c, args) {
