@@ -320,26 +320,61 @@ test('skipped-everywhere: a skip for want of an engine, in a job whose engine le
   assert.ok(run('whatever', null, 'cancelled').every((f) => f.startsWith('DARK')));
 });
 
-test('NO_ENGINE_SKIP is what the tests that need an engine say, read from their sources', () => {
+// EVERY REASON THE TREE GIVES FOR A MISSING ENGINE, read from test/'s own text, so that a new wording fails here and not in
+// a run whose engine leg was cancelled. Two shapes: the string a branch on "no engine" gives (`!tjsPath()`, or the negation
+// of a name that file set from it), and a reason that quotes another one (`no quaude (${q.skip})`), tried with a real one
+// inside. It is a text scan: a reason that reaches t.skip by another road is in the hand-kept list below.
+function engineAbsentReasons(files) {
+  const out = [];
+  const STR = /'((?:[^'\\\n]|\\.)*)'|`((?:[^`\\]|\\.)*)`/;
+  const unquote = (m) => (m[1] ?? m[2]).replace(/\\(.)/g, '$1');
+  for (const [file, text] of files) {
+    const src = text.replace(/^\s*\/\/.*$/gm, '');
+    const names = [...src.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:[\w.]+\.|require\([^)]*\)\.)?tjsPath\(\)\s*[;,]/g)].map((m) => m[1]);
+    const absent = new RegExp(`!\\s*(?:(?:[\\w.]+\\.|require\\([^)]*\\)\\.)?tjsPath\\(\\)${names.map((n) => `|${n}\\b(?![.(\\[])`).join('')})(?=\\s*(?:[)?]|\\|\\|))`, 'g');
+    for (const m of src.matchAll(absent)) {
+      const after = src.slice(m.index + m[0].length, m.index + m[0].length + 300);
+      const str = STR.exec(after);
+      // up to its string the branch gives a reason: not a throw, not an assertion, not another statement's string
+      if (!str || /\bthrow\b|\bassert\b|\bconsole\b|;[^;]*;/.test(after.slice(0, str.index))) continue;
+      if (/^\)\s*(?:return(?: null| false)?\s*;)/.test(after)) continue;
+      out.push({ file, reason: unquote(str) });
+    }
+    for (const m of src.matchAll(/[^!\w.]\s*(?:[\w.]+\.)?tjsPath\(\)\s*\?[^:'"`;]*:\s*'((?:[^'\\\n]|\\.)*)'/g)) out.push({ file, reason: m[1] });
+    for (const m of src.matchAll(/`((?:[^`\\]|\\.)*\$\{(?:\w+\.)?skip\}(?:[^`\\]|\\.)*)`/g)) {
+      out.push({ file, reason: m[1].replace(/\$\{(?:\w+\.)?skip\}/g, 'no tjs engine (set CLODE_TJS)'), quotes: true });
+    }
+  }
+  return out;
+}
+test('NO_ENGINE_SKIP is what the tests that need an engine say, read from the tree', () => {
+  // these two files' own words, and a TAP printer's "# skip" line
+  const NOT_REASONS = ['test/ci-gates.cjs', 'test/gates-ran-in-ci.test.cjs', 'test/engine/harness.cjs'];
   const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+  const tree = [...trackedFiles()].filter((f) => /^test\/.*\.cjs$/.test(f) && !NOT_REASONS.includes(f))
+    .map((f) => [f, read(path.relative('test', f))]);
+  const said = engineAbsentReasons(tree);
+  // measured 2026-12-27; fewer means the scan went blind
+  assert.ok(said.filter((r) => !r.quotes).length >= 55, `${said.filter((r) => !r.quotes).length} branches read`);
+  assert.ok(said.filter((r) => r.quotes).length >= 10, `${said.filter((r) => r.quotes).length} quoting reasons read`);
+  assert.deepStrictEqual(said.filter((r) => !G.NO_ENGINE_SKIP.test(r.reason)), [], 'a missing engine said in words NO_ENGINE_SKIP (test/ci-gates.cjs) does not know');
+  // CONTROLS: a new wording in each shape is seen, and does not match
+  const fresh = engineAbsentReasons([['test/new.test.cjs', "const e = tjsPath();\nif (!e) { t.skip('nothing to run it on'); return; }\nif (!tjsPath()) return { skip: `bring a runtime` };\n"
+    + "const s = !helper.tjsPath() ? 'runtime, please' : false;\nif (b.skip) t.skip(`cannot: ${b.skip}`);\n"]]);
+  assert.deepStrictEqual(fresh.map((r) => r.reason), ['nothing to run it on', 'bring a runtime', 'runtime, please', 'cannot: no tjs engine (set CLODE_TJS)']);
+  assert.deepStrictEqual(fresh.map((r) => G.NO_ENGINE_SKIP.test(r.reason)), [false, false, false, true]);
+  // the ones no branch on tjsPath() gives
   for (const [file, re] of [
-    ['node-shim-helper.cjs', /`(no tjs binary \(CLODE_TJS or )/],
-    ['built-binary.cjs', /skip: '(no tjs engine binary [^']+)'/],
-    ['engine-build-harness.cjs', /`(no engine \(CLODE_TJS or )/],
     ['borrowed-login.test.cjs', /'(needs an engine and [^']+)'/],
-    ['tjs-tls-trust.test.cjs', /'(no tjs engine \([^']+)'/],
-    ['rg-entry.test.cjs', /'(no tjs engine)'/],
+    ['built-binary.cjs', /skip: '(no tjs engine binary [^']+)'/],
     ['graph-runner.test.cjs', /'(no engine: neither [^']+)'/],
     ['../libexec/clode-extract.cjs', /'(need the engine\\'s own report[^']*)/],
+    ['guard-subcommands-gate.test.cjs', /'(no tjs engine [^']+)'/],
   ]) {
     const m = re.exec(read(file));
     assert.ok(m, `${file} no longer gives its engine-absent reason in the shape NO_ENGINE_SKIP keys on`);
     assert.match(m[1].replace(/\\'/g, "'"), G.NO_ENGINE_SKIP, file);
   }
-  // the rest of what a suite row with no engine said (test-macos-latest, ci 52085926940)
-  for (const real of ['some-gate: skipped — no tjs engine (CLODE_TJS)', 'no real tjs (CLODE_TJS or a local build) to stand the stale engine on',
-    'no CLODE_TJS engine — the compile stage cannot be exercised without one', 'node-shim-differential: skipped — no tjs binary (CLODE_TJS or the scratch build): nothing to judge',
-    'no locally built engine (CLODE_TJS or tjsBin(REPO)) — CI\'s host-exec smoke covers it']) assert.match(real, G.NO_ENGINE_SKIP);
   for (const other of ['CLODE_DEPSCAN_ENGINE is unset — no built engine to inspect', 'POSIX-only: a synthesized PATH — not a missing engine',
     'no tjsc: neither CLODE_TJSC nor a built tjsc', 'no vendor checkout at /x/tjs-vendor/txiki.js', 'no Windows leg builds on a stale (bootstrap) engine',
     'no template cache at /x — this oracle only runs on a box that has fetched engines']) assert.doesNotMatch(other, G.NO_ENGINE_SKIP);

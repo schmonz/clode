@@ -722,7 +722,7 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
 // one record under the file's own name, and goes on. That job is unseen for that file, whatever its result or run:end say.
 // NOR HAS A JOB THAT HAD NO ENGINE: when the leg that builds it did not succeed, a skip for want of it is that leg's
 // silence (ci 52085926940: tjs-macos cancelled, node-shim-oracle-darwin ran on and skipped 59 tests), whatever the job's result.
-const NO_ENGINE_SKIP = /(?:^|: skipped — )(?:no (?:\w+ ){0,3}(?:engine|tjs)\b|needs an engine and )|need the engine's own report/;
+const NO_ENGINE_SKIP = /(?:^|: (?:skipped — )?|\()(?:no (?:\w+ ){0,3}(?:engine|tjs)\b|needs an engine and )|need the engine's own report/;
 // records: Map(job id -> [record] | null); manifest and needs as checkRan's. -> { findings, examined, note }
 function checkSkippedEverywhere({ records, manifest = null, needs = null, registry = [], classes = require('./skip-classes.cjs').SKIP_CLASSES, today = new Date().toISOString().slice(0, 10) }) {
   const jobOf = new Map(((manifest && manifest.jobs) || []).map((j) => [j.id, j]));

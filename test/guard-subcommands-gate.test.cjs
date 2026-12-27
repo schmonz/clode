@@ -51,6 +51,7 @@ const path = require('node:path');
 const { SUBCOMMANDS } = require('../libexec/update-guard.cjs');
 const { pinnedVersion } = require('./provider-resolve.cjs');
 const { defineGuard, guardTests } = require('./guard.cjs');
+const { tjsPath } = require('./node-shim-helper.cjs');
 
 // The CACHED carve for the version UPSTREAM_PIN names — never "highest cached"
 // (see the dated note above) and never mtime. Returns { carveFile, split, version }
@@ -78,7 +79,9 @@ function pinnedCarve() {
   // it is the pin, so the gate runs wherever the suite does, and never on a carve of another version.
   const staged = stagedPinnedCarve(pin);
   if (staged) return staged;
-  return { skip: `UPSTREAM_PIN names ${pin}; cache under ~/.cache/clode/ holds `
+  // The staged provider needs an engine to merge its graph: without one that, and not the cache, is what is missing.
+  const noEngine = process.env.CLODE_PROVIDER_BIN && !tjsPath() ? 'no tjs engine (CLODE_TJS) to stage the pinned provider with; ' : '';
+  return { skip: `${noEngine}UPSTREAM_PIN names ${pin}; cache under ~/.cache/clode/ holds `
     + `${have.length ? have.sort().join(', ') : '(nothing usable)'}. Build or fetch ${pin} `
     + '(e.g. `clode build`, or run this suite\'s node-shim-oracle CI seed step) — never '
     + 'substituted with a different cached version.' };
