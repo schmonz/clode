@@ -198,6 +198,46 @@ test('a cached tarball whose digest does not match the lockfile is discarded, no
   assert.match(r.stderr, /CLODE_OFFLINE=1 and bogus@1\.0\.0 is not in the\n\s*cache/);
 });
 
+// A PATH whose first `curl` is ours: the network, played offline. `body` is what the fake does with
+// the output file it is asked to write ($out) and the URL ($url).
+function fakeCurl(dir, body) {
+  const bin = path.join(dir, 'fakebin');
+  fs.mkdirSync(bin, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'curl'), `#!/bin/sh
+while [ $# -gt 0 ]; do case "$1" in -o) out=$2; shift 2 ;; --retry) shift 2 ;; -*) shift ;; *) url=$1; shift ;; esac; done
+echo "$url" >> '${dir}/fetched'
+${body}
+`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH}`, CLODE_CACHE: path.join(dir, 'cache'), CLODE_OFFLINE: '' };
+}
+const fetched = (dir) => { try { return fs.readFileSync(path.join(dir, 'fetched'), 'utf8').trim().split('\n'); } catch { return []; } };
+
+// One published package, as the registry would serve it: the tarball's path and its integrity.
+function published(dir, name, version, extra = {}) {
+  const at = path.join(dir, 'published', `${name}-${version}`);
+  fs.mkdirSync(path.join(at, 'package'), { recursive: true });
+  fs.writeFileSync(path.join(at, 'package', 'package.json'), JSON.stringify({ name, version, ...extra }));
+  const tgz = `${at}.tgz`;
+  const r = spawnSync('sh', ['-c', 'cd "$1" && tar -cf - package | gzip -c > "$2"', 'sh', at, tgz], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return { tgz, integrity: `sha512-${require('node:crypto').createHash('sha512').update(fs.readFileSync(tgz)).digest('base64')}` };
+}
+
+// The check on a FRESH download, which the cached-tarball row above cannot reach.
+test('a download whose digest does not match the lockfile is neither installed nor cached', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const dir = fixture({ 'bogus@1.0.0': { integrity: `sha512-${'A'.repeat(86)}==` } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // a REAL tarball, so that without the digest check everything after it succeeds
+  const { tgz } = published(dir, 'bogus', '1.0.0');
+  const r = sh([dir, 'bogus'], fakeCurl(dir, `cp '${tgz}' "$out"`));
+  assert.deepStrictEqual(fetched(dir), ['https://registry.npmjs.org/bogus/-/bogus-1.0.0.tgz'], 'the fake curl was never asked');
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /bogus-1\.0\.0\.tgz does not match the sha512/);
+  assert.ok(!fs.existsSync(path.join(dir, 'node_modules', 'bogus')), 'the unverified bytes were installed');
+  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'cache', 'bundle-inputs')), [], 'the unverified bytes were cached');
+});
+
 // The one thing about this script that is not derived from the lockfile: which
 // @esbuild/<os>-<arch> package THIS host wants. A wrong answer must be loud, never a
 // silently-different platform's binary.
