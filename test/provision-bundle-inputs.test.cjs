@@ -25,8 +25,8 @@ const REPO = path.join(__dirname, '..');
 const SH = path.join(REPO, 'scripts', 'provision-bundle-inputs.sh');
 
 // Same wall as test/bootstrap-engine.test.cjs: spawnSync('/bin/sh', ...) on win32 resolves
-// to <drive>:\bin\sh and ENOENTs, and no Windows path reaches this script anyway (see the
-// note on Windows in scripts/provision-bundle-inputs.cjs).
+// to <drive>:\bin\sh and ENOENTs. Windows uses only this script's `--plan`, by the sh that comes
+// with Git, and test/provision-bundle-inputs-npm.test.cjs drives that there too.
 const WIN = process.platform === 'win32';
 
 function sh(args, env = {}) {
