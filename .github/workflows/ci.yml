@@ -971,6 +971,21 @@ jobs:
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/bootstrap-online.jsonl" \
             test/bootstrap-engine-online.test.cjs 2>&1 | tee bootstrap-online.out
+      # AND THE BUILD'S OWN UNPACKER RUNS ON IT. test/unpack-build-host.test.cjs takes the released engine from the
+      # resolver's cache, which no job had: its real-engine row was skipped in every one of them (skipped-everywhere,
+      # 2026-12-27), leaving only the stand-in's. A CLODE_NODE that is not there keeps the resolver from finding another.
+      - name: The build's archive extraction runs on the pinned release's engine
+        if: ${{ !cancelled() }}
+        env:
+          CLODE_TJS: ${{ runner.temp }}/tjs/tjs
+        run: |
+          set -euo pipefail
+          CLODE_TJS='' CLODE_NODE=/nonexistent sh scripts/bootstrap-engine.sh
+          mkdir -p "$RUNNER_TEMP/cells"
+          node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/unpack-build-host.jsonl" \
+            test/unpack-build-host.test.cjs
       # THE CELLS this job drives (test/build-gates/tool-coverage-gates.test.cjs, CELL_JOBS): every test that runs a
       # claimed driver's control PASSED above, on this engine, as test/cell-reporter.mjs recorded it. A skip, a failure or
       # a test that never ran means the tool x mode cell ran nowhere, and this step names it (observability plan Task 1).

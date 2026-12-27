@@ -324,6 +324,8 @@ FILES['test/node-shim-os-priority.test.cjs'].skips['os.getPriority/setPriority u
   'Windows only: the POSIX nice(1) row in the same file judges the oracles\' platforms';
 // node-shim-oracle's online step (it runs under the reporter for exactly this).
 FILES['test/bootstrap-engine-online.test.cjs'] = { jobs: ['node-shim-oracle'] };
+// ...and the step after it, which puts that same released engine in the cache this file reads it from.
+FILES['test/unpack-build-host.test.cjs'] = { jobs: ['node-shim-oracle'] };
 // Every cell job runs this file under --test-name-pattern=cells-ran-in-ci-job: only that guard's rows are reported.
 FILES['test/build-gates/tool-coverage-gates.test.cjs'] = { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin', 'native-builder-oracle', 'linux-x64-pty'] };
 

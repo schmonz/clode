@@ -15,7 +15,8 @@
 //     node-shim loader to node's tree with an EMPTY CLODE_ENGINE_FLOOR_LOG (the log build-leg gates every engine phase
 //     on, so any binding the extraction reaches past the floor is a failure here, not only zlib's);
 //   * the stand-in for it (test/stale-build-host.cjs: a current tjs with the bindings the last release lacks taken
-//     away, __tjs_zlib_sync among them), which needs no download, so it runs wherever a tjs does, CI included.
+//     away, __tjs_zlib_sync among them), which needs no download, so it runs wherever a tjs does.
+// In CI node-shim-oracle fetches the real one first and is judged on both (test/ci-gates.cjs FILES).
 // CONTROL, on each engine: the same extraction with unpack forced onto node:zlib (the 30bc91b8 shape) must fail with
 // node-shim's __tjs_zlib_sync refusal and a non-empty floor log. A row that cannot see that failure proves nothing.
 const { test } = require('node:test');
