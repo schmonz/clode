@@ -716,7 +716,8 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
 // A JOB THAT IS NOT THERE HAS NOT SKIPPED ANYTHING. A job cancelled, or never given a runner (GitHub often has no Mac),
 // leaves no list, and one that stopped part way leaves a short one: either may have run what every other job skips, so
 // such a test is UNOBSERVED ("cannot judge"), never "skipped everywhere", and no class is called unused or overdue on
-// those lists. Still red, as checkRan's UNOBSERVED is: re-run the job. A job that concluded success ran all it runs.
+// those lists. Still red, as checkRan's UNOBSERVED is: re-run the job. A job that concluded success ran all it runs; so did
+// a suite row whose list holds run:end (test/run-end.cjs), whatever needs.test says of its neighbours.
 // NOR HAS A JOB THAT HAD NO ENGINE: when the leg that builds it did not succeed, a skip for want of it is that leg's
 // silence (ci 52085926940: tjs-macos cancelled, node-shim-oracle-darwin ran on and skipped 59 tests), whatever the job's result.
 const NO_ENGINE_SKIP = /(?:^|: skipped — )(?:no (?:tjs )?engine\b|no tjs binary \(CLODE_TJS|needs an engine and )|need the engine's own report/;
@@ -728,7 +729,7 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, classe
     const need = jobOf.has(job) && needs && needs[needKey(jobOf.get(job), manifest)];
     const result = (need && need.result) || null;
     if (!rs || !rs.length) unseen.set(job, `${result || 'result unknown'}, no gate list`);
-    else if (result && result !== 'success') unseen.set(job, `${result}, ${rs.length} test(s) reported`);
+    else if (result && result !== 'success' && !(jobOf.has(job) && jobOf.get(job).suite && rs.some((r) => r.type === 'run:end'))) unseen.set(job, `${result}, ${rs.length} test(s) reported`);
   }
   const tests = new Map();
   for (const [job, rs] of records) {

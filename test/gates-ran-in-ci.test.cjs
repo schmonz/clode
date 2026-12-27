@@ -356,6 +356,37 @@ test('every job that downloads an engine declares its leg, and the text agrees',
   assert.deepStrictEqual(at('mac', ''), ['job oracle declares the engine of mac, but downloads none']);
 });
 
+// needs.test is ONE result for the three rows ci.yml calls together: a red Ubuntu row made the finished Windows row
+// "failure" too. The row's own list says it ran to its end (test/run-end.cjs), and then its silence means something.
+test('skipped-everywhere: a suite row whose list says it ran to its end is seen, whatever its neighbours did', () => {
+  const END = { type: 'run:end' };
+  const manifest = { jobs: [{ id: 'win', job: 'suite', suite: true }, { id: 'ubuntu', job: 'suite', suite: true }], files: {} };
+  const run = (win, ubuntu) => G.checkSkippedEverywhere(fxUnseen({ win: [rec('t', { skip: 'whatever' }), ...CLASSED, ...win], ubuntu }, { test: 'failure' }, { manifest })).findings;
+  assert.deepStrictEqual(run([END], [rec('other'), END]).map((f) => f.slice(0, 5)), ['DARK:']);
+  assert.match(run([END], [rec('other')]).join('\n'), /^UNOBSERVED: .* because ubuntu \(failure, 1 test\(s\) reported\) may have run them.*Re-run ubuntu\.$/);
+  assert.match(run([END], null).join('\n'), /^UNOBSERVED: .* because ubuntu \(failure, no gate list\)/);
+});
+
+test('run-end: written when node --test ended by itself with a summary, and never else; test/run.mjs writes it', (t) => {
+  const { writeRunEnd } = require('./run-end.cjs');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clode-run-end-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const there = () => fs.readdirSync(dir).length;
+  for (const [res, summary] of [[{ status: null, signal: 'SIGKILL' }, true], [{ status: 137, signal: null }, true], [{ status: 1, signal: null }, false]]) {
+    writeRunEnd(dir, res, summary);
+    assert.strictEqual(there(), 0, JSON.stringify(res));
+  }
+  writeRunEnd('', { status: 0, signal: null }, true);   // CLODE_GATES_REPORT unset
+  writeRunEnd(dir, { status: 1, signal: null }, true);   // failing tests are an end too
+  const [id] = ['gates-ran-row'];
+  const root = path.join(dir, 'root');
+  fs.mkdirSync(root);
+  fs.renameSync(path.join(dir, 'run-end.jsonl'), path.join(root, 'run-end.jsonl'));
+  fs.renameSync(root, path.join(dir, id));
+  assert.deepStrictEqual(G.readRecords(dir, [{ id: 'row' }]).get('row'), [{ type: 'run:end' }]);
+  assert.match(fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8'), /writeRunEnd\(process\.env\.CLODE_GATES_REPORT, res, !!testsRan\)/);
+});
+
 test('skipped-everywhere: a missing job that does not run the file cannot have run the test: an engine leg hides nothing', () => {
   const recs = { suite: [rec('t', { skip: 'whatever' }), ...CLASSED], leg: null };
   const jobs = [{ id: 'suite', job: 'suite', suite: true }, { id: 'leg', job: 'leg' }];

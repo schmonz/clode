@@ -756,6 +756,7 @@ try { tapText = fs.readFileSync(tapCopy, 'utf8'); } catch { /* runner never wrot
 finally { try { fs.unlinkSync(tapCopy); } catch { /* best-effort cleanup */ } }
 if (tapText && keepCrashEvidence(tapText, mainSince)) fails = 1;
 const testsRan = tapText ? tapText.match(/^# tests (\d+)/m) : null;
+require('./run-end.cjs').writeRunEnd(process.env.CLODE_GATES_REPORT, res, !!testsRan);
 if (!testsRan) {
   console.error('run: could not read a test-run summary at all (no "# tests N" from node:test) — '
     + 'the runner may not have executed ANYTHING. Treating this as a hard failure, not a pass.');
