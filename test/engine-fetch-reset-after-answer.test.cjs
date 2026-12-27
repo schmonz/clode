@@ -83,15 +83,31 @@ async function drive(t, runtime) {
 const outcome = (r) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, v.startsWith('THREW:') ? 'THREW' : v]));
 const ANSWERED = { get: `200:${ANSWER}`, post: `200:${ANSWER}` };
 
-test('node\'s fetch (the oracle) answers both rows the same way: the answer, or (Windows) a throw', async (t) => {
-  const node = outcome(await drive(t, 'node'));
-  assert.ok([JSON.stringify(ANSWERED), JSON.stringify({ get: 'THREW', post: 'THREW' })].includes(JSON.stringify(node)),
-    `node answered neither way: ${JSON.stringify(node)}`);
+// The rows the engine got wrong. Where node has the answer, the engine must have it. Where node threw (Windows drops
+// what is queued when the reset arrives), whether a client reads before that is a matter of timing, so the engine may
+// throw or deliver the whole answer: ci run 52136577472 (windows) had node throw and the engine deliver the GET's 200.
+const lostAnswers = (engine, node) => Object.keys(ANSWERED).filter((row) =>
+  engine[row] !== ANSWERED[row] && !(engine[row] === 'THREW' && node[row] === 'THREW'));
+
+test('the rule: a lost or wrong answer is named; an answer delivered where node threw is not', () => {
+  const threw = { get: 'THREW', post: 'THREW' };
+  assert.deepStrictEqual(lostAnswers(ANSWERED, ANSWERED), []);
+  assert.deepStrictEqual(lostAnswers(threw, threw), []);
+  assert.deepStrictEqual(lostAnswers({ ...ANSWERED, post: 'THREW' }, threw), []);
+  assert.deepStrictEqual(lostAnswers({ ...ANSWERED, post: 'THREW' }, ANSWERED), ['post']);
+  assert.deepStrictEqual(lostAnswers({ ...threw, get: '200:{"ok"' }, threw), ['get']);
+  assert.deepStrictEqual(lostAnswers({ post: 'THREW' }, threw), ['get']);
 });
 
-test('the engine\'s fetch answers a connection reset after its answer as node\'s does on this OS', async (t) => {
+test('node\'s fetch (the oracle) gives each row the whole answer, or (Windows) a throw', async (t) => {
+  const node = outcome(await drive(t, 'node'));
+  // row by row: on Windows the same timing decides each one
+  assert.deepStrictEqual(lostAnswers(node, { get: 'THREW', post: 'THREW' }), [], `node answered neither way: ${JSON.stringify(node)}`);
+});
+
+test('the engine\'s fetch keeps an answer the connection was reset after wherever node\'s does on this OS', async (t) => {
   if (helper.skipUnlessTjs(t)) return;
   const node = await drive(t, 'node');
   const engine = await drive(t, 'tjs');
-  assert.deepStrictEqual(outcome(engine), outcome(node), `node: ${JSON.stringify(node)}; engine: ${JSON.stringify(engine)}`);
+  assert.deepStrictEqual(lostAnswers(outcome(engine), outcome(node)), [], `node: ${JSON.stringify(node)}; engine: ${JSON.stringify(engine)}`);
 });
