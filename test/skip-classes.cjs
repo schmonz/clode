@@ -32,9 +32,7 @@ const SKIP_CLASSES = [
     match: new RegExp([
       /^CLODE_OFFLINE=1 — the build fetches Blink and the musl apk;/,
       /^CLODE_OFFLINE=1: run with `node test\/run\.mjs --online` \(fetches ~190 MB of upstream and builds Blink\)$/,
-      /^CLODE_OFFLINE=1: fetches ~4 MB from Alpine$/,
       /^needs a Linux x64 or arm64 host, or NetBSD x64 or arm64, or OpenBSD x64 \(this is /,   // the macOS and windows rows
-      /^POSIX sh scripts; Windows is plan 3$/,
     ].map((r) => r.source).join('|')),
     why: 'baude (Blink running machine-code upstream) is tested online, on a Linux or BSD host, and no workflow builds '
       + 'Blink: its CI legs are the baude track\'s plan 3, not built yet. Fix: a Linux job that runs scripts/build-blink.sh '
@@ -50,16 +48,27 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
+    name: 'musl-loader-download',
+    kind: 'gap',
+    match: /^CLODE_OFFLINE=1: fetches ~4 MB from Alpine$|^POSIX sh scripts; Windows is plan 3$/,
+    why: 'the real PIN\'s fallback sources for the musl loader (build-blink-script.test.cjs): needs no Blink, only ~4 MB from '
+      + 'Alpine\'s mirrors, and the suite rows are offline. Fix: an online step, as node-shim-oracle\'s for the bootstrap engine',
+    until: GAP_REVIEW,
+  },
+  {
     name: 'npm-free-provisioning',
     kind: 'gap',
     match: new RegExp([
       /^DEFERRED: the pinned txiki checkout has a pnpm-lock\.yaml and no package-lock\.json/,        // ubuntu
-      /^no vendor checkout at \S+ — run `node scripts\/build-tjs\.cjs --source-only` once$/,      // macOS, alpine
-      /^POSIX sh$/,                                                                              // windows
+      /^no vendor checkout at \S+, whose lockfile this row reads/,                                 // macOS, alpine
+      /^POSIX sh: scripts\/provision-bundle-inputs\.sh pins the bundle inputs/,                    // windows
+      // the cold provision itself (build-tjs-cold-provision.test.cjs): opt-in, and it cannot pass until this is fixed
+      /^opt-in: set CLODE_BUNDLE_INPUTS_ONLINE=1/,
     ].map((r) => r.source).join('|')),
     why: 'BROKEN since the engine moved to txiki.js v26.11.0 (2026-12-15), which locks with pnpm: '
       + 'scripts/provision-bundle-inputs.sh reads package-lock.json alone, so provisioning without npm fails and every '
-      + 'build falls back to npm. Fix: read pnpm-lock.yaml (it is an engine source: every engine is rebuilt)',
+      + 'build falls back to npm. Fix: read pnpm-lock.yaml (it is an engine source: every engine is rebuilt), then run the '
+      + 'cold-provision test in CI (~6 MB, ~30 s)',
     until: GAP_REVIEW,
   },
   {
@@ -71,10 +80,12 @@ const SKIP_CLASSES = [
     until: GAP_REVIEW,
   },
   {
-    name: 'deferred',
+    name: 'mcp-websocket',
     kind: 'gap',
-    match: /^DEFERRED\b/,
-    why: 'a decision, not an environment: exactly the shape this registry exists for. Each one names its BACKLOG entry',
+    match: /^DEFERRED \(BACKLOG\.md, "MCP-over-WebSocket: /,
+    why: 'quaude cannot reach an MCP server over WebSocket: node-shim refuses http.request\'s createConnection option, which '
+      + 'the bundle\'s client passes. Fix it there, and take the skip out of agentic-mcp-ws.test.cjs. (Another deferred test '
+      + 'needs a class of its own: "DEFERRED" alone is the shape this registry exists to catch)',
     until: GAP_REVIEW,
   },
 
@@ -89,8 +100,17 @@ const SKIP_CLASSES = [
   {
     name: 'heavy-opt-in',
     kind: 'by-design',
-    match: /^opt-in(:| only:)|^live cross-build opt-in only/,
-    why: 'a real engine build or network provision of minutes; the engine legs build for real on every push',
+    match: /^opt-in: set CLODE_(TJS_BUILD_GATE|CCACHE_ENGINE_E2E)=1|^live cross-build opt-in only \(set CLODE_CROSS_BUILD=1\)/,
+    why: 'a real engine build, or a cross-built naude booted under Rosetta: minutes each; the engine legs build for real on '
+      + 'every push, and native-builder-oracle builds and boots a naude for its own platform',
+    until: DESIGN_REVIEW,
+  },
+  {
+    name: 'naude-smoke-cost',
+    kind: 'by-design',
+    match: /^opt-in only: set CLODE_NAUDE_SMOKE=1 /,
+    why: 'only cost keeps it out: it builds a whole naude (minutes). native-builder-oracle builds and boots one on every push '
+      + '(oracle-binaries.test.cjs); the tampered-asset row (--clode-attest must fail) is judged only by hand',
     until: DESIGN_REVIEW,
   },
   {

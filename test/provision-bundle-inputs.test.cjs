@@ -155,7 +155,7 @@ test('an unmapped host platform is named and refused, never guessed', (t) => {
 // pinned txiki commit ever stopped declaring one of the packages the gate derives from its
 // own src/js/**, which is the one way this whole scheme can quietly stop working.
 test('the real pinned checkout can pin every package the gate derives from it', (t) => {
-  if (WIN) return t.skip('POSIX sh');
+  if (WIN) return t.skip('POSIX sh: scripts/provision-bundle-inputs.sh pins the bundle inputs, and no Windows leg runs it');
   const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
   const { requiredPackages, ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
   const checkout = path.join(tjsVendorParentDir(), 'txiki.js');
@@ -167,7 +167,7 @@ test('the real pinned checkout can pin every package the gate derives from it', 
       + 'scripts/provision-bundle-inputs.sh reads: npm-free provisioning of the bundle inputs fails, and the build uses npm');
   }
   if (!fs.existsSync(path.join(checkout, 'package-lock.json'))) {
-    return t.skip(`no vendor checkout at ${checkout} — run \`node scripts/build-tjs.cjs --source-only\` once`);
+    return t.skip(`no vendor checkout at ${checkout}, whose lockfile this row reads — run \`node scripts/build-tjs.cjs --source-only\` once`);
   }
   const names = [...requiredPackages(checkout).needed.keys()];
   assert.ok(names.length >= 7, `the derivation found only ${names.length} packages`);

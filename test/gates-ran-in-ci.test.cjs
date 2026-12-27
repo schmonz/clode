@@ -432,6 +432,21 @@ test('skipped-everywhere: every class is well formed, gaps are due before by-des
   }
 });
 
+test('skip-classes: no class swallows a new skip that only looks like its own', () => {
+  const { SKIP_CLASSES } = require('./skip-classes.cjs');
+  const classOf = (r) => SKIP_CLASSES.filter((c) => c.match.test(r)).map((c) => c.name);
+  for (const r of ['DEFERRED: 31 unreviewed Bun APIs', 'DEFERRED (BACKLOG.md, "something else"): x', 'POSIX sh', 'opt-in: set CLODE_SOMETHING_NEW=1',
+    // tjs-reproducible-engine's, and the Ubuntu row has the checkout
+    'no vendor checkout at /home/runner/.cache/clode/tjs-vendor/txiki.js — run `node scripts/build-tjs.cjs --source-only` once',
+    'no tjs engine (CLODE_TJS)']) assert.deepStrictEqual(classOf(r), [], r);
+  // what the sources say, each in one class
+  const why = (f, re) => { const m = re.exec(fs.readFileSync(path.join(__dirname, f), 'utf8')); assert.ok(m, `${f}: ${re}`); return m[1]; };
+  assert.deepStrictEqual(classOf(why('build-tjs-cold-provision.test.cjs', /'(opt-in: set CLODE_BUNDLE_INPUTS_ONLINE=1[^']*)'/)), ['npm-free-provisioning']);
+  assert.deepStrictEqual(classOf(why('naude-smoke.test.cjs', /'(opt-in only: set CLODE_NAUDE_SMOKE=1[^']*)'/)), ['naude-smoke-cost']);
+  assert.deepStrictEqual(classOf(why('build-blink-script.test.cjs', /'(CLODE_OFFLINE=1: fetches ~4 MB from Alpine)'/)), ['musl-loader-download']);
+  assert.deepStrictEqual(classOf(why('fidelity/agentic-mcp-ws.test.cjs', /'(DEFERRED \(BACKLOG\.md, "MCP-over-WebSocket: )/)), ['mcp-websocket']);
+});
+
 test('gates-ran-in-ci: what each CI job ran, listed', (t) => {
   const inputs = readRan();
   if ('skip' in inputs) { t.skip(inputs.skip); return; }
