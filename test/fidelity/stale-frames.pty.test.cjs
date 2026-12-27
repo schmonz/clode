@@ -2,9 +2,13 @@
 // SUPERSEDED AT CELL LEVEL by the slash-menu session in
 // test/fidelity/interactive-session-diff.test.cjs: a menu opened and closed, every frame
 // compared cell for cell against native, under a mock-API-key profile, so CI can run it
-// (this file needs a login CI does not have: see ci.yml). Kept for its logged-in-profile
-// path: /doctor opens its full-screen report only when logged in, which no session
-// reaches, and this file still exercises it wherever a login exists.
+// (this file cannot: see ci.yml). Kept as the F3 row's only driver until that row is re-expressed against a
+// screen upstream still draws, or dropped.
+//
+// IT CANNOT RUN TODAY, LOGIN OR NOT. Upstream's /doctor stopped being a full-screen report by 2.1.251: it is a turn
+// the model answers, native's and quaude's alike (test/fidelity/RESULTS.md, "F3 is unrunnable as written"), and the
+// footer this file waits for, "Enter to close", occurs 0 times in the pinned 2.1.337 bundle (measured 2026-12-27).
+// Its skips used to say "provider not logged in here", which sent a reader after a login that would not have helped.
 //
 // Worked example: capture-a-live-render-bug -> test, for RECIPE row F3
 // (`test/fidelity/RECIPE.md`, category F, OPEN):
@@ -13,8 +17,8 @@
 //   does not erase prior lines | repaint erases prior lines | - | NEW
 //
 // This drives a REAL built quaude under a real PTY (test/e2e-pty.cjs +
-// test/tui-screen.cjs, the same harness test/e2e-tui-tjs.test.cjs and
-// test/e2e-doctor-parity.test.cjs use): open /doctor (a full-screen report
+// test/tui-screen.cjs, the same harness test/e2e-tui-tjs.test.cjs
+// uses): open /doctor (a full-screen report
 // ending in the literal footer "Enter to close"), send a second Enter to
 // close it, let the TUI repaint, and assert the FINAL rendered screen no
 // longer shows the report's footer or its leading full-width rule
@@ -29,7 +33,7 @@
 // "world" is `sandbox()` from test/e2e.cjs (a single {dir, home, stateRoot,
 // env}), not a pair. There is also no ready-made "run naude and quaude side
 // by side" helper for a full interactive render -- test/e2e-doctor-parity.
-// test.cjs is the closest existing two-sided PTY capture, and it compares
+// test.cjs (deleted 2026-12-27) was the closest existing two-sided PTY capture, and it compares
 // the NATIVE provider binary against quaude (not naude), with the strict
 // comparison itself left `t.skip`'d pending an allowlist. Per the brief's
 // fallback instruction, this worked example is therefore SINGLE-ENGINE
@@ -41,7 +45,7 @@
 // Spawns a real `clode build` against a real provider bundle, then drives the
 // built quaude under a real PTY. On darwin this is GATED behind
 // CLODE_LIVE_RENDER=1 (touches the Keychain -- same boundary as
-// e2e-tui-tjs.test.cjs and e2e-doctor-parity.test.cjs); elsewhere it runs by
+// e2e-tui-tjs.test.cjs); elsewhere it runs by
 // default -- see live-render-helper.cjs. Without the flag, on darwin, this
 // file must SKIP cleanly (exit 0, no error) -- verified by running
 // `node --test test/fidelity/stale-frames.pty.test.cjs` with no env set.
@@ -61,7 +65,7 @@ const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 function realProvider() { return require('../provider-resolve.cjs').providerBin(); }
 
 // "/doctor" then CR (open), then a second CR (close), as ONE session -- same
-// bytes e2e-doctor-parity.test.cjs sends. The `open` frame is the report
+// bytes /doctor and Enter are typed as. The `open` frame is the report
 // (held until its footer is on screen, to confirm it actually opened); the
 // `close` frame is taken once the repaint that follows the second CR has
 // settled. These used to be two runs read at fixed times (10 s and 15 s, the
@@ -81,6 +85,9 @@ const SCRIPT = [
 // long dash lines, so a bare rule-regex false-positives on ordinary UI chrome
 // that has nothing to do with a stale /doctor frame -- see task-6-report.md.)
 const FOOTER = /Enter to close/;
+
+// What a capture without the report says; test/skip-classes.cjs classes it by these words.
+const NO_REPORT = '/doctor drew no full-screen report (footer "Enter to close") for F3 to close';
 
 let SKIP = null, REPORT_OK = false, OPEN_SCREEN = '', CLOSE_SCREEN = '', CLOSE_SETTLED = false, SBX = null, DIR = null;
 
@@ -109,14 +116,9 @@ after(() => {
 test('the capture actually reached a /doctor report (precondition)', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
   if (!REPORT_OK) {
-    // Environmental gap, not the thing F3 is about: without a logged-in
-    // provider profile, quaude's /doctor answers inline ("Not logged in ·
-    // Please run /login") and never opens the full-screen report at all, so
-    // there is nothing whose repaint-erasure F3 could even be tested against
-    // here. Confirmed live 2026-07-23 on this box's cached provider. A rig
-    // with a logged-in profile (e.g. the iTerm2 autonomous rig) is needed to
-    // actually exercise F3 -- see CONVERTING.md.
-    t.skip(`provider not logged in here; /doctor never opens the full report to test F3 against:\n${OPEN_SCREEN}`);
+    // Not the thing F3 is about: no full-screen report opened, so there is nothing whose repaint-erasure could be
+    // tested. Why it does not open any more is in this file's header.
+    t.skip(`${NO_REPORT}:\n${OPEN_SCREEN}`);
     return;
   }
   assert.match(OPEN_SCREEN, FOOTER, `never saw the /doctor report footer -- capture too short or /doctor didn't open:\n${OPEN_SCREEN}`);
@@ -131,7 +133,7 @@ test('the capture actually reached a /doctor report (precondition)', (t) => {
 // being forced green.
 test('quaude erases a completed /doctor frame on repaint, like the rule requires', (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  if (!REPORT_OK) { t.skip('precondition test already explains why (provider not logged in here)'); return; }
+  if (!REPORT_OK) { t.skip(NO_REPORT); return; }
   // Not held to `settled`: a close that repaints nothing at all (the lingering frame F3 names)
   // never answers the keystroke, and that is this assertion's red, not a harness one.
   assert.doesNotMatch(CLOSE_SCREEN, FOOTER,

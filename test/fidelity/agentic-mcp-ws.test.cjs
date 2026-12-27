@@ -58,11 +58,17 @@ const MCP_MARKER = 'MCP-WS-NEEDLE-8842';
 // client never connects — FIXED (2026-07-30)") — but that fix was cosmo-gated, and
 // this engine is native (non-cosmo) Mach-O arm64, so it needs its own root-cause pass
 // with --strace/--ftrace-equivalent tooling. Reproduction is in BACKLOG.md.
+//
+// RE-MEASURED 2026-12-27 (2.1.337, engine v26.11.0, darwin arm64, this file with its skip removed, 3 runs of 3): the
+// failure is no longer silent, and it is not in the engine's WebSocket. The bundle's MCP client reaches http.request
+// with a createConnection option, which node-shim refuses by name, so nothing connects:
+//   MCP server "mymock": Connection failed after 3ms (ERR_SHIM_HTTP_UNSUPPORTED_OPTION): node-shim: http.request option
+//   'createConnection' cannot be applied by this engine (... net.connect/createConnection are unimplemented)
 const MCP_WS_DEFERRED = 'DEFERRED (BACKLOG.md, "MCP-over-WebSocket: quaude never '
   + 'connects on native (non-cosmo) darwin-arm64 tjs"): the ws MCP server never '
-  + 'receives a connection under quaude (naude reference gets all 4 MCP events with '
-  + 'the identical config/mock) — isolates to native-WS delegation, not staging, not '
-  + 'timing, not permissions, not config shape; needs engine-level debugging.';
+  + 'receives a connection under quaude (naude gets all 4 MCP events with the '
+  + 'identical config/mock): node-shim refuses http.request\'s createConnection option '
+  + '(ERR_SHIM_HTTP_UNSUPPORTED_OPTION), which the bundle\'s MCP client passes';
 
 test('MCP-over-WebSocket under tjs: connect + handshake + tool call over the native WS transport',
   { skip: MCP_WS_DEFERRED }, async (t) => {

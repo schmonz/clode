@@ -159,6 +159,13 @@ test('the real pinned checkout can pin every package the gate derives from it', 
   const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
   const { requiredPackages, ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
   const checkout = path.join(tjsVendorParentDir(), 'txiki.js');
+  // KNOWN BROKEN since the engine moved to txiki.js v26.11.0 (2026-12-15): upstream took up pnpm there, so the checkout
+  // carries pnpm-lock.yaml and no package-lock.json, and the script, whose every version and digest comes out of the
+  // latter, refuses. The build falls back to npm, so nothing else is red. This row said "no vendor checkout" and hid it.
+  if (!fs.existsSync(path.join(checkout, 'package-lock.json')) && fs.existsSync(path.join(checkout, 'pnpm-lock.yaml'))) {
+    return t.skip('DEFERRED: the pinned txiki checkout has a pnpm-lock.yaml and no package-lock.json, which is all '
+      + 'scripts/provision-bundle-inputs.sh reads: npm-free provisioning of the bundle inputs fails, and the build uses npm');
+  }
   if (!fs.existsSync(path.join(checkout, 'package-lock.json'))) {
     return t.skip(`no vendor checkout at ${checkout} — run \`node scripts/build-tjs.cjs --source-only\` once`);
   }
