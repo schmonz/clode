@@ -574,6 +574,25 @@ test('skip-classes: no class swallows a new skip that only looks like its own', 
   assert.deepStrictEqual(classOf(why('fidelity/agentic-mcp-ws.test.cjs', /'(DEFERRED \(BACKLOG\.md, "MCP-over-WebSocket: )/)), ['mcp-websocket']);
 });
 
+// Only the Ubuntu row fetches a vendor checkout, so a gate that skips without one is DARK in every other row until it is
+// PLACED there, and that showed only after a whole CI run (bundle-inputs-as-pinned, 2026-12-27). Asked of the gates
+// themselves: which of them say so when the checkout is not there.
+test('ci-gate-placement: a gate that needs the vendor checkout is placed where there is one', { timeout: 300000 }, (t) => {
+  const { spawnSync } = require('node:child_process');
+  const os = require('node:os');
+  const none = fs.mkdtempSync(path.join(os.tmpdir(), 'no-vendor-'));
+  t.after(() => fs.rmSync(none, { recursive: true, force: true }));
+  const files = [...new Set(G.loadRegistry().map((g) => g.file))]
+    .filter((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').includes('tjsVendorParentDir'));
+  const env = { ...process.env, CLODE_TJS_VENDOR: none };
+  delete env.NODE_TEST_CONTEXT;   // or the child reports to this run's runner instead of printing
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=^guard gate: ', ...files.map((f) => path.join(__dirname, '..', f))],
+    { encoding: 'utf8', env, timeout: 240000, maxBuffer: 1 << 26 });
+  const need = [...new Set([...r.stdout.matchAll(/^\s*ok \d+ - guard gate: (\S+) # SKIP .*no vendor checkout/gm)].map((m) => m[1]))].sort();
+  assert.ok(need.includes('bundle-inputs-as-pinned'), `the gates did not answer:\n${r.stdout}${r.stderr}`);
+  assert.deepStrictEqual(need.filter((g) => (G.PLACED[g] || { jobs: [] }).jobs.join() !== 'test-ubuntu-latest'), []);
+});
+
 test('gates-ran-in-ci: what each CI job ran, listed', (t) => {
   const inputs = readRan();
   if ('skip' in inputs) { t.skip(inputs.skip); return; }

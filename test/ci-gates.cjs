@@ -173,6 +173,9 @@ const PLACED = {
   // It reads libuv's linux.c and txiki's sources from the same vendor checkout (ci 49043372161 skipped it on Windows).
   'cosmo-libuv-coverage': { jobs: ['test-ubuntu-latest'],
     why: 'suite.yml fetches the vendor checkout on Linux only: "no vendor checkout at ...tjs-vendor\\\\txiki.js"' },
+  // It judges the packages a source phase left in the vendor checkout (2026-12-27).
+  'bundle-inputs-as-pinned': { jobs: ['test-ubuntu-latest'],
+    why: 'suite.yml fetches the vendor checkout on Linux only: "no vendor checkout at ...tjs-vendor/txiki.js"' },
 };
 
 // ==========================================================================
