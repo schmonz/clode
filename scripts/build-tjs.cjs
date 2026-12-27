@@ -1411,10 +1411,11 @@ function fixupLibuvRssOldDarwin(dir) {
   // 071d26c8 asked TASK_BASIC_INFO for resident_size on every macOS).
   // Same two axes as the hrtime fixup: an SDK without the REV1 count cannot
   // compile the call, and a floor below 10.11 may run on a kernel that
-  // refuses it, where libuv's own assert on the result would abort. There, the old
-  // resident_size. Its known flaw, which the new call fixes, stays on those
-  // builds: pages freed with MADV_FREE_REUSABLE keep counting. libuv
-  // upstream candidate.
+  // refuses it. libuv checks the result only with an assert, which a release
+  // build compiles out, so a refused call would return uninitialised stack as
+  // the figure. There, the old resident_size. Its known flaw, which the new
+  // call fixes, stays on those builds: pages freed with MADV_FREE_REUSABLE
+  // keep counting. libuv upstream candidate.
   const f = path.join(dir, 'deps/libuv/src/unix/darwin.c');
   const src = fs.readFileSync(f, 'utf8');
   const cond = '#if !defined(TASK_VM_INFO_REV1_COUNT) || \\\n'

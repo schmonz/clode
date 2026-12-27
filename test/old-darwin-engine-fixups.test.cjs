@@ -27,7 +27,11 @@ const CC = ['cc', 'clang', 'gcc'].find((c) => spawnSync(c, ['--version'], { stdi
 const ccSkip = CC ? false : 'no C compiler on PATH';
 const posixCcSkip = process.platform === 'win32' ? 'FD_CLOEXEC is POSIX' : ccSkip;
 
-// The upstream text each fixup rewrites, as txiki.js v26.11.0 pins it.
+// The upstream text each fixup rewrites, from the sources txiki.js v26.11.0 pins. OPEN_CLOEXEC is the whole function;
+// the others are ABRIDGED BY HAND around the lines their fixup anchors on: MKSTEMP drops the template check, the
+// cloexec_lock and the close path, RSS its comments, MOD_TLS nearly all of the file. So these rows cannot see upstream
+// move an anchor: after a bump they stay green, and only a source phase (scripts/build-tjs.cjs --source-only), which
+// runs the fixups on the real tree, refuses.
 const OPEN_CLOEXEC = `int uv__open_cloexec(const char* path, int flags) {
   int fd;
 
@@ -175,7 +179,7 @@ test('where the SDK and floor have the modern API, the code compiled is upstream
 
 test('resident set: an SDK without TASK_VM_INFO, or a floor below 10.11, asks TASK_BASIC_INFO', { skip: ccSkip }, (t) => {
   const text = patched(t, 'fixupLibuvRssOldDarwin')[DARWIN_C];
-  for (const flags of [['-UTASK_VM_INFO_REV1_COUNT', ...MIN(1060)], [VM_INFO, ...MIN(1090)]]) {
+  for (const flags of [['-UTASK_VM_INFO_REV1_COUNT', ...MIN(1060)], [VM_INFO, ...MIN(1090)], [VM_INFO, ...MIN(101000)]]) {
     const out = tokens(t, text, flags);
     assert.match(out, /task_basic_info_data_t info;.*count = TASK_BASIC_INFO_COUNT;.* TASK_BASIC_INFO, .*\*rss = info\.resident_size;/);
     assert.doesNotMatch(out, /TASK_VM_INFO|task_vm_info|phys_footprint/);
@@ -195,7 +199,13 @@ function cloexecOf(t, fn, call) {
 #define UV_ONCE_INIT 0
 typedef int uv_once_t;
 typedef struct { const char* path; } uv_fs_t;
-int uv__cloexec(int fd, int set) { return fcntl(fd, F_SETFD, set ? FD_CLOEXEC : 0) ? -errno : 0; }
+/* argv[2], when given, is the errno the F_SETFD fails with; marked is the descriptor it was asked to mark. */
+int fcntl_errno, marked = -1;
+int uv__cloexec(int fd, int set) {
+  marked = fd;
+  if (fcntl_errno) return -fcntl_errno;
+  return fcntl(fd, F_SETFD, set ? FD_CLOEXEC : 0) ? -errno : 0;
+}
 int uv__close(int fd) { return close(fd); }
 /* A C library with mkostemp under an SDK without O_CLOEXEC (the 10.6 build on a current macOS): there is no flag to
  * hand it, so calling it is the leak. */
@@ -206,8 +216,9 @@ void uv_once(uv_once_t* o, void (*cb)(void)) { (void) o; cb(); }
 ${fn}
 int main(int argc, char** argv) {
   int fd;
-  (void) argc;
+  if (argc > 2) fcntl_errno = atoi(argv[2]);
   fd = ${call};
+  if (fcntl_errno) { printf("returned %d, descriptor %s", fd, fcntl(marked, F_GETFD) == -1 ? "closed" : "LEFT OPEN"); return 0; }
   if (fd < 0) { printf("open failed %d", fd); return 0; }
   printf("%s", fcntl(fd, F_GETFD) & FD_CLOEXEC ? "cloexec" : "INHERITED");
   return 0;
@@ -217,13 +228,16 @@ int main(int argc, char** argv) {
   const exe = path.join(dir, 'x');
   const cc = spawnSync(CC, ['-o', exe, path.join(dir, 'x.c')], { encoding: 'utf8' });
   assert.strictEqual(cc.status, 0, cc.stderr);
-  return (arg) => spawnSync(exe, [arg], { encoding: 'utf8' }).stdout;
+  return (...args) => spawnSync(exe, args.map(String), { encoding: 'utf8' }).stdout;
 }
 
 test('without O_CLOEXEC, uv__open_cloexec still returns a close-on-exec descriptor', { skip: posixCcSkip }, (t) => {
   const run = cloexecOf(t, patched(t, 'fixupLibuvOpenCloexecOldDarwin')[CORE_C], 'uv__open_cloexec(argv[1], O_RDONLY)');
   assert.strictEqual(run(__filename), 'cloexec');
   assert.strictEqual(run(path.join(__dirname, 'no-such-file')), `open failed -${os.constants.errno.ENOENT}`);
+  // The mark refused: its errno, never 0 (a caller would take fd 0 for the file), and no descriptor left behind.
+  const { EPERM } = os.constants.errno;
+  assert.strictEqual(run(__filename, EPERM), `returned -${EPERM}, descriptor closed`);
 });
 
 test('without O_CLOEXEC, uv__fs_mkstemp still returns a close-on-exec descriptor', { skip: posixCcSkip }, (t) => {
