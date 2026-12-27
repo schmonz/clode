@@ -243,7 +243,7 @@ for (const sh of INTERPRETERS) {
 for (const shell of ['bash', 'zsh']) {
   const real = which(shell);
   test(`end to end under a real ${shell}: after the snapshot, grep, find and an aliased rg are not the shadows`,
-    { skip: !real }, () => {
+    { skip: real ? false : `no ${shell} on this host` }, () => {
       const s = setup();
       const snapDir = path.join(s.root, 'home', '.claude', 'shell-snapshots');
       fs.mkdirSync(snapDir, { recursive: true });

@@ -237,7 +237,7 @@ test('launchEnv: the baude route sets CLAUDE_CODE_SHELL_PREFIX to the written sc
 });
 
 test('launchEnv: a nested clode with another data dir keeps the outer user prefix; the outer script is not chained',
-  { skip: process.platform === 'win32' }, () => {
+  { skip: process.platform === 'win32' ? 'it runs the prefix, a POSIX sh script; windows has no /bin/sh' : false }, () => {
     const parentRoot = tmp();
     const childRoot = tmp();
     const opts = { self: 'c', platform: process.platform, updateMode: 'A', route: 'baude' };
