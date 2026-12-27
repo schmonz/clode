@@ -290,7 +290,7 @@ function tjscTouchedPaths(cmakeOutput) {
   return [...cmakeOutput.matchAll(/tjsc (\S+\.c)$/gm)].map((m) => m[1]);
 }
 
-test('a src/js/** edit changes its compiled src/bundles/c/** bytecode, via real cmake, with NO flag set', (t) => {
+test('a src/js/** edit changes its compiled src/bundles/c/** bytecode, via real cmake, with NO flag set', async (t) => {
   // The minimal harness below assumes a single-config generator (Unix Makefiles/Ninja),
   // where `cmake --build <dir> --target tjsc` deposits the binary directly at <dir>/tjsc.
   // THIS harness passes no -G at all, so on win32 it would get cmake's DEFAULT generator
@@ -398,6 +398,27 @@ test('a src/js/** edit changes its compiled src/bundles/c/** bytecode, via real 
 
   const hostBuildDir = path.join(dir, 'build-host-tjsc');
   const tjsc = buildHostTjsc(tjsDir, hostBuildDir, 'test/tjs-bytecode-e2e.test.cjs proving the DEPENDS edge');
+
+  // THE TOOL ITSELF, against the model of it that build-tjs.cjs asserts every regenerated array with. Here because this
+  // is the one place a suite run has a tjsc; a reference that waits for someone's leftover build ran in no CI job.
+  await t.test('build-tjs: real tjsc agrees — a backslash path breaks the symbol, a relative one does not', () => {
+    const symbolBase = new Function(`${extractFunction(buildTjsSrc, 'bytecodeSymbolBase')}; return bytecodeSymbolBase;`)();
+    const d = fs.mkdtempSync(path.join(dir, 'tjsc-sym-'));
+    fs.mkdirSync(path.join(d, 'src/js/internal'), { recursive: true });
+    const rel = 'src/js/internal/path.js';
+    fs.writeFileSync(path.join(d, rel), 'export const x = 1;\n');
+    const winName = 'D:\\a\\_temp\\tjs-vendor\\txiki.js\\src\\js\\internal\\path.js';
+    fs.writeFileSync(path.join(d, winName), 'export const x = 1;\n');
+    const gen = (inArg, out) => {
+      const r = spawnSync(tjsc, ['-m', '-s', '-o', out, '-n', 'tjs:internal/path', '-p', 'tjs__internal_', inArg], { cwd: d, encoding: 'utf8' });
+      assert.strictEqual(r.status, 0, `tjsc failed: ${r.stderr}`);
+      // The declaration only: the byte count is the bytecode payload's size, which is not what this is about.
+      return fs.readFileSync(path.join(d, out), 'utf8').split('\n')[4].replace(/ = \d+;$/, '');
+    };
+    assert.strictEqual(gen(rel, 'good.c'), 'const uint32_t tjs__internal_path_size', 'a repo-relative input must yield the plain symbol');
+    // And the model predicts the broken one exactly, so the regen-time assertion can name the real problem.
+    assert.strictEqual(gen(winName, 'bad.c'), `const uint32_t tjs__internal_${symbolBase(winName)}_size`);
+  });
 
   // A SECOND configure of the SAME build dir buildHostTjsc just produced -- not a fresh
   // -B -- so this is the identical if(CLODE_HOST_TJSC)-guarded mechanism a real

@@ -541,64 +541,8 @@ test('build-tjs: tjsc is handed the repo-relative inJs, never the absolute inAbs
     'the regen loop must assert the emitted symbol, so this fails where the file is produced');
 });
 
-// The REAL reference, when one is reachable: run tjsc itself and confirm the
-// identifier derivation above is not merely our model of it. Set CLODE_TJSC to
-// a built tjsc to enable. Asserting against a model of the tool is how the
-// model drifts from the tool.
-// Resolved, not merely read from the environment. CLODE_TJSC wins if set; otherwise
-// look where scripts/build-tjs.cjs actually puts tjsc — CLODE_TJS_BUILD, else
-// <local scratch>/clode-tjs-build/<target-token>/build/tjsc (build-tjs.cjs:3220 and
-// its header). Reading the env var alone meant this reference test skipped on every
-// box that had built an engine but had not exported a variable nobody documents
-// outside this file: dark, while saying "set CLODE_TJSC" as though the tool were
-// absent. Same defect as test/graph-runner.test.cjs's engine gate, fixed the same day.
-function findTjsc() {
-  const explicit = process.env.CLODE_TJSC;
-  if (explicit) return fs.existsSync(explicit) ? explicit : null;
-  let root;
-  try {
-    root = process.env.CLODE_TJS_BUILD
-      || path.join(require('../scripts/build-scratch.cjs').scratchRoot(), 'clode-tjs-build');
-  } catch { return null; }
-  if (!fs.existsSync(root)) return null;
-  for (const d of fs.readdirSync(root)) {
-    const cand = path.join(root, d, 'build', 'tjsc');
-    if (fs.existsSync(cand)) return cand;
-  }
-  return null;
-}
-const TJSC = findTjsc();
-
-test('build-tjs: real tjsc agrees — a backslash path breaks the symbol, a relative one does not',
-  { skip: TJSC ? false : 'no tjsc: neither CLODE_TJSC nor a built tjsc under '
-    + "build-tjs.cjs's build root (CLODE_TJS_BUILD, else <scratch>/clode-tjs-build/*/build/tjsc). "
-    + 'Build an engine with `node scripts/build-tjs.cjs`, or set CLODE_TJSC=<path>.' }, () => {
-    const { spawnSync } = require('node:child_process');
-    const fn = new Function(`${extractFunction(buildTjsSrc, 'bytecodeSymbolBase')}; return bytecodeSymbolBase;`)();
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tjsc-sym-'));
-    fs.mkdirSync(path.join(dir, 'src/js/internal'), { recursive: true });
-    const rel = 'src/js/internal/path.js';
-    fs.writeFileSync(path.join(dir, rel), 'export const x = 1;\n');
-    const winName = 'D:\\a\\_temp\\tjs-vendor\\txiki.js\\src\\js\\internal\\path.js';
-    fs.writeFileSync(path.join(dir, winName), 'export const x = 1;\n');
-
-    const gen = (inArg, out) => {
-      const r = spawnSync(TJSC, ['-m', '-s', '-o', out, '-n', 'tjs:internal/path', '-p', 'tjs__internal_', inArg],
-        { cwd: dir, encoding: 'utf8' });
-      assert.strictEqual(r.status, 0, `tjsc failed: ${r.stderr}`);
-      // The declaration only — the byte count is the bytecode payload's size and
-      // is not what this is about.
-      const decl = fs.readFileSync(path.join(dir, out), 'utf8').split('\n')[4];
-      return decl.replace(/ = \d+;$/, '');
-    };
-
-    assert.strictEqual(gen(rel, 'good.c'), 'const uint32_t tjs__internal_path_size',
-      'a repo-relative input must yield the plain symbol');
-    // And the model predicts the broken one exactly, which is what lets the
-    // regen-time assertion name the real problem instead of guessing.
-    assert.strictEqual(gen(winName, 'bad.c'), `const uint32_t tjs__internal_${fn(winName)}_size`);
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
+// The REAL reference, tjsc itself against bytecodeSymbolBase's model of it, is in test/tjs-bytecode-e2e.test.cjs, which
+// builds a tjsc. It was here until 2026-12-27, looking for one an engine build had left behind, and no CI job has that.
 
 // ---- the provenance stamp: its PRODUCER was ungated, only its consumer -----
 //
