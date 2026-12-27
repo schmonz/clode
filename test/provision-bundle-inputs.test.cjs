@@ -257,6 +257,58 @@ test('a registry that cannot be reached is reported as an outage, not as a pin p
   assert.doesNotMatch(gone.stderr, /OUTAGE/);
 });
 
+// Without curl. GNU wget says nothing at all under -q, not even the status, so a withdrawn package read as an outage.
+test('wget: a 404 is about the pin, and anything else is an outage', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const dir = fixture({ 'x@1.0.0': { integrity: `sha512-${'A'.repeat(86)}==` } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // a PATH with everything the script runs, and no curl
+  const bin = path.join(dir, 'nocurl');
+  fs.mkdirSync(bin);
+  const { findTool } = require('../libexec/clode-hosttools.cjs');
+  for (const tool of ['sh', 'awk', 'cat', 'cut', 'cmp', 'dirname', 'grep', 'gzip', 'head', 'mkdir', 'mktemp', 'mv', 'perl', 'rm', 'tar', 'tr', 'uname',
+    'sha512sum', 'shasum', 'openssl']) {
+    const at = findTool(tool);
+    if (at) fs.symlinkSync(at, path.join(bin, tool));
+  }
+  const wget = (quiet, body) => {
+    fs.writeFileSync(path.join(bin, 'wget'), `#!/bin/sh\nq=\nfor a in "$@"; do [ "$a" != -q ] || q=1; done\n${quiet ? '[ -z "$q" ] || exit 8\n' : ''}${body}\n`, { mode: 0o755 });
+    return sh([dir, 'x'], { PATH: bin, CLODE_CACHE: path.join(dir, 'cache'), CLODE_OFFLINE: '' });
+  };
+  const gnu = (status) => `echo 'HTTP request sent, awaiting response... ${status}' >&2; echo '2026-12-27 12:00:00 ERROR ${status}.' >&2; exit 8`;
+  for (const [quiet, body, code] of [
+    [true, gnu('404: Not Found'), 1],
+    [true, gnu('410: Gone'), 1],
+    [true, gnu('503: Service Unavailable'), 4],
+    [true, "echo 'Length: 404 [text/html]' >&2; echo 'Read error at byte 404 (Connection reset by peer).' >&2; exit 4", 4],
+    [false, "echo 'wget: server returned error: HTTP/1.1 404 Not Found' >&2; exit 1", 1],   // busybox
+    [false, "echo \"wget: bad address 'registry.npmjs.org'\" >&2; exit 1", 4],
+  ]) {
+    const r = wget(quiet, body);
+    assert.strictEqual(r.status, code, `${body}\n${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, code === 1 ? /the registry does not have/ : /REGISTRY OUTAGE/);
+  }
+});
+
+// busybox awk before 1.34 reads `v (` as a call to a function named v, and stops. No other awk minds, so nothing here
+// would notice one coming back.
+test('no awk program here has a variable followed by a space and a parenthesis', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const lines = fs.readFileSync(SH, 'utf8').split('\n');
+  const KEYWORDS = new Set(['if', 'for', 'while', 'in', 'return', 'print', 'else']);
+  let inside = false;
+  let programs = 0;
+  const found = [];
+  for (const [i, line] of lines.entries()) {
+    if (!inside) { if (/\bawk\b.*'$/.test(line) && !line.trim().startsWith('#')) { inside = true; programs++; } continue; }
+    if (/^\s*\}?'/.test(line)) { inside = false; continue; }
+    const code = line.replace(/"(\\.|[^"\\])*"/g, '""').replace(/#.*/, '');
+    for (const m of code.matchAll(/([A-Za-z_]\w*) \(/g)) if (!KEYWORDS.has(m[1])) found.push(`${i + 1}: ${line.trim()}`);
+  }
+  assert.ok(programs >= 3, `found only ${programs} awk programs: this row no longer reads the script`);
+  assert.deepStrictEqual(found, []);
+});
+
 // node_modules keeps one copy of a package at the top, so a bundled parent that needs another
 // version than txiki's own would be bundled with the wrong one.
 test('a direct package that a bundled parent needs at another version is refused by name', (t) => {
@@ -370,6 +422,56 @@ test('an unmapped host platform is named and refused, never guessed', (t) => {
   assert.strictEqual(r.status, 3, `${r.stdout}${r.stderr}`);
   assert.match(r.stderr, /no esbuild platform package for Plan9/);
   assert.match(r.stderr, /set CLODE_ESBUILD/);
+});
+
+// `uname -m` is the machine, which is not everywhere the processor: NetBSD/arm64 says evbarm, illumos and Solaris say
+// i86pc, and a 32-bit Linux on a 64-bit ARM says armv8l. What each host answers, and the package that runs there.
+// ("evbarm" stopped every engine build on NetBSD/arm64 on 2026-12-27.)
+test('each host gets the esbuild for its processor, by whatever name its uname has for it', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const PUBLISHED = ['darwin-arm64', 'darwin-x64', 'freebsd-arm64', 'freebsd-x64', 'linux-arm', 'linux-arm64', 'linux-ia32', 'linux-loong64',
+    'linux-mips64el', 'linux-ppc64', 'linux-riscv64', 'linux-s390x', 'linux-x64', 'netbsd-arm64', 'netbsd-x64', 'openbsd-arm64', 'openbsd-x64', 'sunos-x64'];
+  const dir = fixture(Object.fromEntries(PUBLISHED.map((p) => [`@esbuild/${p}@1.0.0`, { integrity: 'sha512-AAAA' }])));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const fakebin = path.join(dir, 'bin');
+  fs.mkdirSync(fakebin);
+  // [uname -s, uname -m, uname -p, isainfo -k, the package or null]
+  const hosts = [
+    ['NetBSD', 'evbarm', 'aarch64', '', 'netbsd-arm64'],
+    ['NetBSD', 'evbarm', 'aarch64eb', '', null],     // big-endian: not the same processor to a binary
+    ['NetBSD', 'evbarm', 'earmv7hf', '', null],      // esbuild publishes no netbsd-arm
+    ['NetBSD', 'amd64', 'x86_64', '', 'netbsd-x64'],
+    ['NetBSD', 'i386', 'i386', '', null],            // nor any 32-bit x86 but Linux's
+    ['FreeBSD', 'arm64', 'aarch64', '', 'freebsd-arm64'],
+    ['FreeBSD', 'amd64', 'amd64', '', 'freebsd-x64'],
+    ['OpenBSD', 'arm64', 'aarch64', '', 'openbsd-arm64'],
+    ['OpenBSD', 'amd64', 'amd64', '', 'openbsd-x64'],
+    ['SunOS', 'i86pc', 'i386', 'amd64', 'sunos-x64'],
+    ['SunOS', 'i86pc', 'i386', 'i386', null],
+    ['SunOS', 'sun4v', 'sparc', 'sparcv9', null],
+    ['Darwin', 'arm64', 'arm', '', 'darwin-arm64'],
+    ['Darwin', 'x86_64', 'i386', '', 'darwin-x64'],
+    ['Darwin', 'Power Macintosh', 'powerpc', '', null],
+    ['Linux', 'x86_64', 'unknown', '', 'linux-x64'],
+    ['Linux', 'i686', 'unknown', '', 'linux-ia32'],
+    ['Linux', 'aarch64', 'unknown', '', 'linux-arm64'],
+    ['Linux', 'armv7l', 'unknown', '', 'linux-arm'],
+    ['Linux', 'armv8l', 'unknown', '', 'linux-arm'],
+    ['Linux', 'ppc64le', 'unknown', '', 'linux-ppc64'],
+    ['Linux', 'ppc64', 'unknown', '', null],
+    ['Linux', 'riscv64', 'unknown', '', 'linux-riscv64'],
+    ['Linux', 's390x', 'unknown', '', 'linux-s390x'],
+    ['Linux', 'loongarch64', 'unknown', '', 'linux-loong64'],
+    ['Linux', 'mips64', 'unknown', '', null],        // said by both byte orders, and esbuild has one
+  ];
+  const got = hosts.map(([s, m, p, k]) => {
+    fs.writeFileSync(path.join(fakebin, 'uname'), `#!/bin/sh\ncase "$1" in -s) echo '${s}' ;; -m) echo '${m}' ;; -p) echo '${p}' ;; esac\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(fakebin, 'isainfo'), `#!/bin/sh\n[ "$1" = -k ] && echo '${k}'\n`, { mode: 0o755 });
+    const r = sh(['--plan', dir, 'esbuild'], { PATH: `${fakebin}${path.delimiter}${process.env.PATH}` });
+    const plan = /^plan @esbuild\/(\S+) /.exec(r.stdout);
+    return [s, m, p, k, plan ? plan[1] : r.status === 3 ? null : `exit ${r.status}: ${r.stderr}`];
+  });
+  assert.deepStrictEqual(got, hosts);
 });
 
 // The REAL checkout, planned but not fetched: this is the row that would go red if the

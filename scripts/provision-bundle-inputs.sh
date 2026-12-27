@@ -173,13 +173,15 @@ lock_entry() {  # name
       for (i = 1; i <= r; i++) push(roots[i])
       for (i = 1; i <= n; i++) {
         parent = nameof(queue[i])
+        # built here, because busybox awk before 1.34 reads a name, a space and a parenthesis as a call
+        suffix = (want in direct) ? " (for " parent ")" : ""
         m = split(edges[queue[i]], e, "\n")
         for (j = 1; j < m; j++) {
           split(e[j], d, "\t")
           push(keyof(d[1], d[2]))
           if (d[1] != want || ((want in direct) && !(parent in bundled))) continue
           v = plain(d[2])
-          if (!(v in had)) { had[v] = 1; found[++f] = v ((want in direct) ? " (for " parent ")" : "") }
+          if (!(v in had)) { had[v] = 1; found[++f] = v suffix }
         }
       }
       if (f > 1) { s = "many\t" found[1]; for (i = 2; i <= f; i++) s = s " " found[i]; print s; exit }
@@ -294,17 +296,19 @@ fetch() {  # url out
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL --retry 3 -o "$2" "$1" 2> "$TMP/fetch-err" && return 0
   elif command -v wget >/dev/null 2>&1; then
-    wget -q -O "$2" "$1" 2> "$TMP/fetch-err" && return 0
+    # not -q, under which GNU wget does not say what the server answered; LC_ALL, since it translates it
+    LC_ALL=C wget -O "$2" "$1" 2> "$TMP/fetch-err" && return 0
   else
     die "provision-bundle-inputs: neither curl nor wget is on this host, so the pinned
   build inputs cannot be fetched. Install one."
   fi
   fe_said=$(cat "$TMP/fetch-err")
-  case "$fe_said" in
-    *' 404'*|*' 410'*) die "provision-bundle-inputs: the registry does not have $1
+  # curl: "returned error: 404"; GNU wget: "ERROR 404: Not Found."; busybox wget: "error: HTTP/1.1 404 Not Found"
+  if grep -Ei 'error:? (HTTP/[0-9.]+ )?(404|410)' "$TMP/fetch-err" >/dev/null; then
+    die "provision-bundle-inputs: the registry does not have $1
   ${fe_said}
-  $LOCK pins it, so either it was withdrawn or this script derives the URL wrongly." ;;
-  esac
+  $LOCK pins it, so either it was withdrawn or this script derives the URL wrongly."
+  fi
   note "provision-bundle-inputs: REGISTRY OUTAGE, or no network here: could not download $1
   ${fe_said:-(the downloader gave no reason)}
   Nothing was compared with the lockfile, so this says nothing about the pin. Run it again
@@ -371,18 +375,26 @@ esbuild_platform() {
     sunos) ep_os=sunos ;;
     *) return 1 ;;
   esac
+  # The machine is not everywhere the processor. NetBSD's ARM ports all call themselves evbarm, and
+  # illumos and Solaris say i86pc on 32-bit and 64-bit x86 alike.
   ep_arch=$(uname -m 2>/dev/null)
+  case "$ep_os/$ep_arch" in
+    netbsd/evbarm) ep_arch=$(uname -p 2>/dev/null) ;;
+    sunos/i86pc) ep_arch=$(isainfo -k 2>/dev/null) ;;
+  esac
   case "$ep_arch" in
     x86_64|amd64) ep_arch=x64 ;;
     aarch64|arm64) ep_arch=arm64 ;;
     i386|i486|i586|i686) ep_arch=ia32 ;;
-    armv7*|earmv7*|armv6*) ep_arch=arm ;;
+    armv7*|earmv7*|armv6*|armv8l) ep_arch=arm ;;
     ppc64le|powerpc64le) ep_arch=ppc64 ;;
     riscv64) ep_arch=riscv64 ;;
     s390x) ep_arch=s390x ;;
     loongarch64) ep_arch=loong64 ;;
     *) return 1 ;;
   esac
+  # The lockfile lists every platform esbuild publishes for, and freebsd-ia32, say, is none of them.
+  [ "$(lock_entry "@esbuild/$ep_os-$ep_arch")" != none ] || return 1
   printf '%s-%s\n' "$ep_os" "$ep_arch"
 }
 
@@ -476,7 +488,7 @@ for want in "$@"; do
     esbuild)
       tok=$(esbuild_platform || :)
       if [ -z "$tok" ]; then
-        note "provision-bundle-inputs: no esbuild platform package for $(uname -s 2>/dev/null)/$(uname -m 2>/dev/null)."
+        note "provision-bundle-inputs: no esbuild platform package for $(uname -s 2>/dev/null)/$(uname -m 2>/dev/null) (processor $(uname -p 2>/dev/null || :))."
         note "provision-bundle-inputs: esbuild publishes one prebuilt binary per platform and this host is not one of them; set CLODE_ESBUILD, or build the bundles on a host that is."
         RC=3
         continue
