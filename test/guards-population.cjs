@@ -370,6 +370,12 @@ const GUARD_EXCLUSIONS = [
       + 'recording; the pattern matches are over what THOSE RUNS printed.',
   },
   {
+    file: 'ws-module-proxy.test.cjs',
+    because: 'a behavioural differential like fetch-proxy: it runs bun-shim with npm ws against temporary origins '
+      + 'and proxies. It reads ws-module-native.json for the events and arrivals measured inside native Bun. '
+      + 'Its patterns check the observed CONNECT requests and errors, not the source of the modules it loads.',
+  },
+  {
     file: 'fetch-proxy.test.cjs',
     because: 'a behavioural differential, not a scan: one rows program (test/fixtures/fetch-proxy-rows.cjs) runs '
       + 'under the tjs loader through a recording proxy it starts, and its rows are compared with the SAME rows '
