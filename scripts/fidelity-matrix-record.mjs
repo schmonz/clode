@@ -10,7 +10,7 @@
 //                     the local VM, localhost:2230), here when this machine is that platform.
 //   test files        which provider tests (default: every one that has a reference on that box). Their cells replace
 //                     what the file held for them; other files' cells stay.
-//   --real-token      the live turn, on the reader's own Mac: one read of their login in the Keychain, and a few real
+//   --real-token      the live turn, on the reader's own Mac: reads of their login in the Keychain, and a few real
 //                     tokens. Nothing else here uses either, and nothing of theirs is written (test/borrowed-login.cjs).
 //   --reference       re-record upstream's own answers on macOS arm64, which boxes with no reference are judged against
 //                     (test/fidelity/matrix/recorded-reference.cjs). Mock APIs, a temp HOME, no Keychain, no token.
@@ -391,9 +391,15 @@ function recordReference(a) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-async function main(argv) {
-  const a = parseArgs(argv);
-  await (a.inBox ? inBox(a) : a.reference ? recordReference(a) : recordRig(a));
+export async function main(argv, { here, login, runBox = inBox, record = recordRig } = {}) {
+  const a = parseArgs(argv, { here });
+  if (a.realToken) {
+    // Check before packing the tree and again before the staged copy builds or fetches.
+    const check = login || require('../test/borrowed-login.cjs').loginProblem;
+    const why = check({ realHome: os.homedir() });
+    if (why) throw new Error(`no live turn was started: ${why}`);
+  }
+  await (a.inBox ? runBox(a) : a.reference ? recordReference(a) : record(a));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2)).catch((e) => {

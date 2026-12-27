@@ -11,7 +11,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { borrowLogin, borrowedTurn, lendable, loginProblem, outcome, ours, replies, replied, REFUSED, ITEM } = require('./borrowed-login.cjs');
+const { borrowLogin, borrowedTurn, lendable, loginProblem, quotaProblem, outcome, ours, replies, replied, REFUSED, ITEM } = require('./borrowed-login.cjs');
 const { onlyOn } = require('./platform-only.cjs');
 const { startMockAnthropic, cannedSSE } = require('./mock-anthropic-helper.cjs');
 const { tjsPath } = require('./node-shim-helper.cjs');
@@ -36,6 +36,37 @@ function lender(t, stored = login()) {
   const tree = () => spawnSync('sh', ['-c', 'find . -type f -exec cksum {} + | sort'], { cwd: realHome, encoding: 'utf8' }).stdout;
   return { dir, realHome, security, tree, asked: () => (fs.existsSync(path.join(dir, 'asked')) ? fs.readFileSync(path.join(dir, 'asked'), 'utf8').trim().split('\n') : []) };
 }
+
+const menu = `private@example.org
+What do you want to do?
+❯ 1. Stop and wait for limit to reset
+  2. Wait here, then continue automatically at Jan 2, 2027 at 7am
+  3. Switch to usage credits
+Enter to confirm · Esc to cancel`;
+
+test('only the limit menu identifies quota, and only a recognized reset time leaves it', () => {
+  assert.match(quotaProblem(menu), /weekly limit.*Jan 2, 2027 at 7am/i);
+  assert.doesNotMatch(quotaProblem(menu), /private@example/);
+  assert.equal(quotaProblem(menu.replace('limit', '\x1b[31mlimit\x1b[0m').replace('continue ', 'continue\n   ').replace('2027 ', '2027\n')), quotaProblem(menu));
+  assert.match(quotaProblem(menu.replace('Jan 2, 2027 at 7am', 'private@example.org')), /weekly limit.*unknown/i);
+  assert.equal(quotaProblem('Switch to usage credits'), null);
+  assert.equal(quotaProblem('I hit a limit and may switch to usage credits'), null);
+});
+
+test('only a validated local live recorder checks login, before staging anything', async () => {
+  const { main } = await import('../scripts/fidelity-matrix-record.mjs');
+  const calls = [];
+  const ops = { here: () => 'darwin-arm64', login: () => { calls.push('login'); return 'missing login'; },
+    record: () => calls.push('record'), runBox: () => calls.push('box') };
+  const args = ['--platform', 'darwin-arm64', '--real-token'];
+  await assert.rejects(main([...args, '--host', 'remote'], ops), /never over ssh/);
+  await assert.rejects(main(args.slice(0, 2), ops), /--real-token/);
+  await main(['--platform', 'netbsd-arm64'], ops);
+  assert.deepEqual(calls, ['record']);
+  await assert.rejects(main(args, ops), /missing login/);
+  await assert.rejects(main([...args, '--in-box', 'box'], ops), /missing login/);
+  assert.deepEqual(calls, ['record', 'login', 'login']);
+});
 
 test('what is lent has no refresh token, and an expired login is not lent', () => {
   assert.deepEqual(JSON.parse(lendable(JSON.stringify(login())).text).claudeAiOauth.refreshToken, null);
@@ -267,7 +298,7 @@ test('a built quaude completes a turn on a lent login, from a directory never tr
 // `shows`: what each turn's screen ends on, where it is not the model's answer. `slowMs`: how long the model takes. `quaudeVersionMs`: the
 // limit on quaude's --version, for the test of that limit alone; native always has the usual minute.
 const LOGGED_OUT = 'Not logged in';
-async function driver(t, { stored, security, quaude, answers = ['42', '42'], shows = [], slowMs = 0, quaudeVersionMs }) {
+async function driver(t, { stored, security, quaude = '', screens, version, answers = ['42', '42'], shows = [], slowMs = 0, quaudeVersionMs }) {
   const l = lender(t, stored);
   if (security) fs.writeFileSync(l.security, security(l));
   const q = path.join(l.dir, 'quaude'), out = path.join(l.dir, 'matrix'), pre = path.join(l.dir, 'pre.cjs');
@@ -285,13 +316,29 @@ async function driver(t, { stored, security, quaude, answers = ['42', '42'], sho
       let turn = 0;
       b.loginProblem = loginProblem && ((o) => loginProblem({ ...o, ...fake }));
       b.borrowedTurn = async (o) => {
+        if (turn === 1) require('node:fs').writeFileSync(${JSON.stringify(path.join(l.dir, 'quaude-started'))}, '');
         const show = shows[turn], say = answers[turn++], mock = say === 401 ? null : await startMockAnthropic({ respond: () => new Promise((ok) => setTimeout(ok, ${slowMs}, cannedSSE(say))) });
         const no = require('node:http').createServer((q, r) => { q.resume(); r.writeHead(401, { 'content-type': 'application/json' }); r.end('{"type":"error","error":{"type":"authentication_error","message":"Invalid authentication credentials"}}'); });
         if (!mock) await new Promise((ok) => no.listen(0, '127.0.0.1', ok));
         try { return await borrowedTurn({ ...o, ...fake, answer: show || (mock ? say : 'API Error: 401'), maxSettleMs: ${PATIENCE_MS}, env: { ...o.env, ANTHROPIC_BASE_URL: mock ? mock.url : 'http://127.0.0.1:' + no.address().port } }); }
         finally { require('node:fs').appendFileSync(${JSON.stringify(path.join(l.dir, 'turns'))}, 'x'); if (mock) await mock.close(); else { no.close(); no.closeAllConnections(); } }
       };
-      built.buildProduct = () => ${JSON.stringify(q)};
+      const count = (what) => require('node:fs').appendFileSync(${JSON.stringify(path.join(l.dir, 'calls'))}, what);
+      built.buildProduct = () => { count('b'); return ${JSON.stringify(q)}; };
+      const screens = ${JSON.stringify(screens)};
+      if (screens) {
+        const pin = require(${at('provider-resolve.cjs')}).pinnedVersion();
+        oracle.resolveNativeClaude = () => 'native';
+        oracle.nativeVersion = () => ${JSON.stringify(version)} || pin;
+        require(${at('live-frame-gate.cjs')}).quaudeVersion = () => pin;
+        require(${at('node-shim-helper.cjs')}).tjsPath = () => 'engine';
+        b.borrowedTurn = async ({ cmd }) => {
+          count(cmd[0] === 'native' ? 'n' : 'q');
+          const text = screens.shift();
+          if (text === null) throw new Error('driver failed: private@example.org');
+          return { text, problem: b.REFUSED.test(text) ? '401' : null };
+        };
+      }
     }`);
   const env = { ...process.env, CLODE_LIVE_ONLINE: '1', CLODE_LIVE_RENDER: '1', CLODE_MATRIX_OUT: out };
   delete env.CLODE_VERSION_TIMEOUT_MS;
@@ -304,9 +351,43 @@ async function driver(t, { stored, security, quaude, answers = ['42', '42'], sho
     c.on('close', (status) => ok({ status, said }));
   });
   const read = (kind) => (fs.existsSync(out) ? fs.readdirSync(out).filter((n) => n.startsWith(kind)).map((n) => fs.readFileSync(path.join(out, n), 'utf8')).join('') : '');
-  return { status: r.status, tap: r.said, cells: read('results-').split('\n').filter(Boolean).map((x) => JSON.parse(x)), unjudged: read('unjudged-').trim(),
+  const file = path.join(l.dir, 'calls');
+  const calls = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  return { calls, status: r.status, tap: r.said, cells: read('results-').split('\n').filter(Boolean).map((x) => JSON.parse(x)), unjudged: read('unjudged-').trim(),
     turns: fs.existsSync(path.join(l.dir, 'turns')) ? fs.readFileSync(path.join(l.dir, 'turns'), 'utf8').length : 0 };
 }
+test('live comparison needs a login and pinned answer before building, and never retries quota', { skip: onlyOn('darwin', 'live turns require macOS') }, async (t) => {
+  const run = async (screens, extra) => {
+    const r = await driver(t, { screens, ...extra });
+    assert.doesNotMatch(JSON.stringify(r), /private@example/);
+    return r;
+  };
+  const missingLogin = await run([], { stored: {} });
+  assert.equal(missingLogin.calls, '');
+  assert.match(missingLogin.unjudged, /no claude.ai access token/);
+  const drift = await run([], { version: '0.0.0' });
+  assert.equal(drift.calls, '');
+  assert.match(drift.unjudged, /upstream pin/);
+  const expired = await run(['● 42'], { security: (l) => `#!/bin/sh
+if [ -e ${l.dir}/calls ]; then echo '${JSON.stringify(login({ expiresAt: 1 }))}'; else cat ${l.dir}/stored; fi
+` });
+  assert.equal(expired.calls, 'nb');
+  assert.match(expired.unjudged, /has expired/);
+  const failed = await run([null]);
+  assert.equal(failed.status, 1);
+  assert.match(failed.tap, /capture failed/);
+  const ambiguous = await run(['private@example.org offline']);
+  assert.equal(ambiguous.calls, 'n');
+  assert.doesNotMatch(ambiguous.unjudged, /weekly limit/);
+  for (const [screens, expected] of [[[menu], 'n'], [['● 42', menu + '\nAPI Error: 401'], 'nbq'], [['● 42', 'API Error: 401', menu], 'nbqn']]) {
+    const r = await run(screens);
+    assert.deepEqual([r.status, r.calls, r.cells], [0, expected, []], r.tap);
+    assert.match(r.unjudged, /weekly limit.*Jan 2, 2027 at 7am/i);
+  }
+  const wrong = await run(['● 42', 'private@example.org Not logged in']);
+  assert.deepEqual([wrong.status, wrong.cells.map((c) => c.verdict)], [1, ['diverge']], wrong.tap);
+});
+
 const asNative = (native) => `#!/bin/sh\nexec '${native}' "$@"\n`;
 const needs = (t) => {
   const engine = !live() && tjsPath();
@@ -337,7 +418,7 @@ test('the live turn: the API refuses quaude, and answers native again: quaude di
 test('the live turn: a login the Keychain does not hand to quaude\'s turn is no cell, and native is not asked again', async (t) => {
   const native = needs(t); if (!native) return;
   // the reader answers the prompts of the first turn, and denies the next one
-  const r = await driver(t, { quaude: asNative(native), shows: ['42', LOGGED_OUT], security: (l) => `#!/bin/sh\n[ -e ${l.dir}/turns ] && exit 128\ncat ${l.dir}/stored\n` });
+  const r = await driver(t, { quaude: asNative(native), shows: ['42', LOGGED_OUT], security: (l) => `#!/bin/sh\n[ -e ${l.dir}/quaude-started ] && exit 128\ncat ${l.dir}/stored\n` });
   assert.deepEqual([r.cells, r.turns, r.unjudged], [[], 2, 'quaude: recipe:G2: the login was refused on quaude\'s turn: the Keychain prompt was denied (security exited 128)'], r.tap);
 });
 // Review N11: a client reads the login several times a turn, and the reader can deny any of them.
@@ -346,10 +427,10 @@ test('the live turn: a login handed over once and then denied is the lender\'s, 
   // `good` reads are answered, then all are denied; quaude's turn counts its own
   const denies = (good, from) => (l) => `#!/bin/sh\n${from(l)}for n in ${good}; do mkdir ${l.dir}/read-$n 2>/dev/null && exec cat ${l.dir}/stored; done\nexit 128\n`;
   const denied = 'the Keychain prompt was denied (security exited 128)';
-  const q = await driver(t, { quaude: asNative(native), shows: ['42', LOGGED_OUT], security: denies('1', (l) => `[ -e ${l.dir}/turns ] || exec cat ${l.dir}/stored\n`) });
+  const q = await driver(t, { quaude: asNative(native), shows: ['42', LOGGED_OUT], security: denies('1', (l) => `[ -e ${l.dir}/quaude-started ] || exec cat ${l.dir}/stored\n`) });
   assert.deepEqual([q.cells, q.turns, q.unjudged], [[], 2, `quaude: recipe:G2: the login was refused on quaude's turn: ${denied}`], q.tap);
   const n = await driver(t, { quaude: asNative(native), shows: [LOGGED_OUT], security: denies('1 2', () => '') });   // the first is loginProblem's
-  assert.deepEqual([n.cells, n.turns, n.unjudged], [[], 1, `quaude: recipe:G2: native could not complete a live turn (${denied}):`], n.tap);
+  assert.deepEqual([n.cells, n.turns, n.unjudged], [[], 1, `quaude: recipe:G2: native could not complete a live turn (${denied})`], n.tap);
 });
 // Review N7: `security` prints its usage and exits 2.
 test('the live turn: a quaude that calls `security` with arguments it rejects diverged', async (t) => {
@@ -362,7 +443,7 @@ test('the live turn: a quaude that calls `security` with arguments it rejects di
 // Review N8.
 test('the live turn: a Keychain prompt nobody answers during quaude\'s turn is no cell, and says so', async (t) => {
   const native = needs(t); if (!native) return;
-  const r = await driver(t, { quaude: asNative(native), shows: ['42', LOGGED_OUT], security: (l) => `#!/bin/sh\n[ -e ${l.dir}/turns ] || exec cat ${l.dir}/stored\n${PROMPTS}\n` });
+  const r = await driver(t, { quaude: asNative(native), shows: ['42', LOGGED_OUT], security: (l) => `#!/bin/sh\n[ -e ${l.dir}/quaude-started ] || exec cat ${l.dir}/stored\n${PROMPTS}\n` });
   assert.deepEqual([r.cells, r.turns, r.unjudged], [[], 2, 'quaude: recipe:G2: the login was refused on quaude\'s turn: a Keychain prompt was left unanswered'], r.tap);
 });
 // Review I3: it paints "Not logged in · Please run /login", which read as a login refused.
@@ -395,7 +476,7 @@ test('the live turn: a quaude that says nothing to --version, or hangs, fails; i
   const native = needs(t); if (!native) return;
   for (const [body, why, quaudeVersionMs] of [['exit 0', /the quaude under test, \S+, printed nothing for --version/], ['exec sleep 600', /the quaude under test, \S+, did not answer --version within 3000 ms/, 3000]]) {
     const r = await driver(t, { quaude: `#!/bin/sh\n${body}\n`, quaudeVersionMs });
-    assert.deepEqual([r.status, r.turns, r.cells], [1, 0, []], r.tap);
+    assert.deepEqual([r.status, r.turns, r.cells], [1, 1, []], r.tap);
     assert.match(r.tap, why);
     assert.doesNotMatch(r.tap, /version mismatch/);
   }
