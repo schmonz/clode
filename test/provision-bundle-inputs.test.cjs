@@ -238,6 +238,123 @@ test('a download whose digest does not match the lockfile is neither installed n
   assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'cache', 'bundle-inputs')), [], 'the unverified bytes were cached');
 });
 
+test('a registry that cannot be reached is reported as an outage, not as a pin problem', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const dir = fixture({ 'x@1.0.0': { integrity: `sha512-${'A'.repeat(86)}==` } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [said, code] of [['curl: (6) Could not resolve host: registry.npmjs.org', 6],
+    ['curl: (22) The requested URL returned error: 503', 22]]) {
+    const r = sh([dir, 'x'], fakeCurl(dir, `echo '${said}' >&2; exit ${code}`));
+    assert.strictEqual(r.status, 4, `${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /REGISTRY OUTAGE.*registry\.npmjs\.org\/x\/-\/x-1\.0\.0\.tgz/);
+    assert.ok(r.stderr.includes(said), `curl's own reason is part of it:\n${r.stderr}`);
+    assert.doesNotMatch(r.stderr, /does not match/);
+  }
+  // "there is no such version" is an answer, and it IS about the pin
+  const gone = sh([dir, 'x'], fakeCurl(dir, "echo 'curl: (22) The requested URL returned error: 404' >&2; exit 22"));
+  assert.strictEqual(gone.status, 1, `${gone.stdout}${gone.stderr}`);
+  assert.match(gone.stderr, /the registry does not have/);
+  assert.doesNotMatch(gone.stderr, /OUTAGE/);
+});
+
+// node_modules keeps one copy of a package at the top, so a bundled parent that needs another
+// version than txiki's own would be bundled with the wrong one.
+test('a direct package that a bundled parent needs at another version is refused by name', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const dir = fixture({
+    'par@1.0.0': { integrity: 'sha512-PPPP', deps: { deep: '2.0.0' } },
+    'tool@1.0.0': { integrity: 'sha512-TTTT', deps: { other: '2.0.0' } },
+    'deep@1.0.0': { integrity: 'sha512-OLD1' },
+    'deep@2.0.0': { integrity: 'sha512-NEW1' },
+    'other@1.0.0': { integrity: 'sha512-OLD2' },
+    'other@2.0.0': { integrity: 'sha512-NEW2' },
+  }, { direct: { par: '1.0.0', tool: '1.0.0', deep: '1.0.0', other: '1.0.0' } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const r = sh(['--plan', dir, 'deep', 'par']);
+  assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /deep .*more than one version.*1\.0\.0 2\.0\.0 \(for par\)/s);
+  // `tool` is txiki's but nobody asked for it, so it is not bundled and what it needs is its own affair (eslint's, really)
+  assert.deepStrictEqual(planOf(dir, 'other', 'par').map((l) => l.split(' ').slice(1, 3).join('@')), ['other@1.0.0', 'par@1.0.0']);
+});
+
+// A checkout npm filled while txiki's lockfile was unreadable to it held three packages at versions
+// nobody pinned, and every later build took them as they were.
+test('a package on disk at another version than the lockfile\'s is replaced; the right one is left alone', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const scratch = mkdtemp();
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const good = published(scratch, 'pkg', '1.5.5');
+  const dir = fixture({ 'pkg@1.5.5': { integrity: good.integrity } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const at = path.join(dir, 'node_modules', 'pkg');
+  const lay = (json) => {
+    fs.rmSync(path.join(dir, 'node_modules'), { recursive: true, force: true });
+    fs.rmSync(path.join(dir, 'fetched'), { force: true });
+    fs.mkdirSync(at, { recursive: true });
+    fs.writeFileSync(path.join(at, 'package.json'), json);
+    fs.writeFileSync(path.join(at, 'was-here'), '');
+  };
+  const env = fakeCurl(dir, `cp '${good.tgz}' "$out"`);
+  // the version is the manifest's own, wherever it stands and whatever else is called "version" in there
+  const manifests = [
+    ['{"name":"pkg","version":"1.6.0"}', true],
+    ['{\n  "engines": { "version": "1.5.5" },\n  "description": "\\"version\\": \\"1.5.5\\" {",\n  "version": "1.6.0"\n}\n', true],
+    ['{"name":"pkg"}', true],
+    ['', true],
+    ['{"name":"pkg","version":"1.5.5"}', false],
+    ['{\n  "config": { "version": "1.6.0" },\n  "files": ["version", "1.6.0"],\n  "version" : "1.5.5"\n}\n', false],
+  ];
+  for (const [json, replaced] of manifests) {
+    lay(json);
+    const r = sh([dir, 'pkg'], env);
+    assert.strictEqual(r.status, 0, `${json}\n${r.stdout}${r.stderr}`);
+    assert.strictEqual(fs.existsSync(path.join(at, 'was-here')), !replaced, `${json}\n${r.stdout}${r.stderr}`);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(at, 'package.json'), 'utf8')).version, '1.5.5');
+    if (!replaced) assert.strictEqual(`${r.stdout}${r.stderr}`, '', 'nothing to do is silent');
+  }
+  // a package that brought its own copies along (npm nests one when versions clash) would bundle those
+  lay('{"name":"pkg","version":"1.5.5"}');
+  fs.mkdirSync(path.join(at, 'node_modules', 'dep'), { recursive: true });
+  assert.strictEqual(sh([dir, 'pkg'], env).status, 0);
+  assert.ok(!fs.existsSync(path.join(at, 'node_modules')), 'a nested copy survived');
+  // offline with nothing cached: refused, and the wrong one is not taken for right
+  lay('{"name":"pkg","version":"1.6.0"}');
+  const off = sh([dir, 'pkg'], { CLODE_CACHE: path.join(dir, 'empty'), CLODE_OFFLINE: '1' });
+  assert.strictEqual(off.status, 1, `${off.stdout}${off.stderr}`);
+  assert.match(off.stderr, /1\.6\.0.*1\.5\.5/s);
+});
+
+test('a bundler on disk at another version than the lockfile\'s is replaced, and .bin/esbuild with it', (t) => {
+  if (WIN) return t.skip('POSIX sh');
+  const scratch = mkdtemp();
+  t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const at = path.join(scratch, 'pub');
+  fs.mkdirSync(path.join(at, 'package', 'bin'), { recursive: true });
+  fs.writeFileSync(path.join(at, 'package', 'package.json'), '{"name":"@esbuild/linux-x64","version":"2.0.0"}');
+  fs.writeFileSync(path.join(at, 'package', 'bin', 'esbuild'), '#!/bin/sh\necho 2.0.0\n', { mode: 0o755 });
+  const tgz = path.join(scratch, 'e.tgz');
+  assert.strictEqual(spawnSync('sh', ['-c', 'cd "$1" && tar -cf - package | gzip -c > "$2"', 'sh', at, tgz]).status, 0);
+  const integrity = `sha512-${require('node:crypto').createHash('sha512').update(fs.readFileSync(tgz)).digest('base64')}`;
+  const dir = fixture({ '@esbuild/linux-x64@2.0.0': { integrity } });
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = fakeCurl(dir, `cp '${tgz}' "$out"`);
+  fs.writeFileSync(path.join(dir, 'fakebin', 'uname'), '#!/bin/sh\ncase "$1" in -m) echo x86_64 ;; *) echo Linux ;; esac\n', { mode: 0o755 });
+  // npm's layout: the platform package, and .bin/esbuild leading to a copy inside the esbuild package
+  const nm = path.join(dir, 'node_modules');
+  for (const p of ['@esbuild/linux-x64/bin', 'esbuild/bin', '.bin']) fs.mkdirSync(path.join(nm, p), { recursive: true });
+  fs.writeFileSync(path.join(nm, '@esbuild/linux-x64/package.json'), '{"version":"1.0.0"}');
+  for (const p of ['@esbuild/linux-x64/bin/esbuild', 'esbuild/bin/esbuild']) fs.writeFileSync(path.join(nm, p), '#!/bin/sh\necho 1.0.0\n', { mode: 0o755 });
+  fs.symlinkSync('../esbuild/bin/esbuild', path.join(nm, '.bin/esbuild'));
+  const answers = () => spawnSync(path.join(nm, '.bin/esbuild'), ['--version'], { encoding: 'utf8' }).stdout.trim();
+  assert.strictEqual(answers(), '1.0.0');
+  const r = sh([dir, 'esbuild'], env);
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(answers(), '2.0.0');
+  // and again: nothing to do, nothing said, nothing fetched
+  const again = sh([dir, 'esbuild'], env);
+  assert.deepStrictEqual([again.status, `${again.stdout}${again.stderr}`, fetched(dir).length], [0, '', 1]);
+});
+
 // The one thing about this script that is not derived from the lockfile: which
 // @esbuild/<os>-<arch> package THIS host wants. A wrong answer must be loud, never a
 // silently-different platform's binary.

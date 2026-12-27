@@ -49,10 +49,14 @@
 # watched reproduce a digest we already know. A digest mismatch DELETES the file and
 # refuses; it never falls back to "well, it downloaded".
 #
-# NOT A GATE, AND IT MUST NOT BECOME ONE. It provisions or it explains why it could not.
-# bundle-inputs-gate.cjs is still the thing that refuses, and it re-derives the answer from
-# the tree afterwards — so a half-done provision is caught by the gate naming what is
-# still missing, not by trusting this script's exit code.
+# WHAT IS ALREADY ON DISK is held to the lockfile too: a package there at another version is
+# replaced, and so is one that brought nested copies along. Being present proves nothing.
+# Until 2026-12-27 it was taken as proof, and checkouts that `npm install` had filled kept
+# three packages at versions nobody had pinned.
+#
+# WHO REFUSES. When this fails, the source phase stops (scripts/provision-bundle-inputs.cjs):
+# there is no other installer behind it. When it succeeds, bundle-inputs-gate.cjs still
+# re-derives from the tree what is missing, so a half-done provision is caught there.
 #
 # POSIX sh, deliberately: same audience as scripts/bootstrap-engine.sh (alpine containers,
 # minimal VM guests). No bashisms, no arrays, no `local`, no `tar --strip-components`.
@@ -64,7 +68,8 @@
 #             "this host's @esbuild/<os>-<arch> platform binary", not the JS wrapper.
 # EXIT
 #   0  everything named is on disk      1  refused / could not, loudly and specifically
-#   2  usage                            3  nothing to do (offline, or an unmapped platform)
+#   2  usage                            3  esbuild publishes no binary for this platform;
+#   4  a registry could not be reached     every package named beside it is on disk
 set -eu
 
 PLAN=
@@ -75,6 +80,7 @@ if [ $# -lt 2 ]; then
 fi
 DIR=$1
 shift
+NAMES=$*
 LOCK=$DIR/pnpm-lock.yaml
 
 note() { printf '%s\n' "$*" >&2; }
@@ -110,7 +116,10 @@ CACHE=$(cache_root)/bundle-inputs
 # lock_entry NAME prints one tab-separated line:
 #   ok       <version> <integrity> [<tarball>]
 #   many     <version> <version>...   txiki reaches it at several versions: nothing here can
-#                                     tell which one node_modules/NAME should be
+#                                     tell which one node_modules/NAME should be. When txiki
+#                                     depends on NAME directly, only the packages being
+#                                     provisioned with it count as reaching it: those are the
+#                                     ones bundled, and eslint may need what it likes
 #   patched  <version>                pnpm would patch it, which this does not do
 #   none                              txiki does not use it
 # The version is the root importer's own when txiki depends on NAME directly, else the one
@@ -125,7 +134,7 @@ case "$(lock_format)" in
 esac
 
 lock_entry() {  # name
-  awk -v want="$1" -v q="'" '
+  awk -v want="$1" -v names="$NAMES" -v q="'" '
     function unq(s) {
       if (substr(s, 1, 1) == q) s = substr(s, 2, length(s) - 2)
       return s
@@ -134,6 +143,9 @@ lock_entry() {  # name
     function pair(s,   i) { i = index(s, ":"); NAME = unq(substr(s, 1, i - 1)); VALUE = unq(substr(s, i + 2)) }
     # A dependency is recorded as its version, or, when it is an alias, as the whole key it stands for.
     function keyof(name, v) { return v ~ /^[0-9]/ ? name "@" v : v }
+    # "@scope/name@1.0.0(peer@2.0.0)" -> "@scope/name"
+    function nameof(key) { return substr(key, 1, index(substr(key, 2), "@")) }
+    function plain(v) { if (v !~ /patch_hash=/) sub(/\(.*/, "", v); return v }
     function push(key) { if (!(key in seen)) { seen[key] = 1; queue[++n] = key } }
     { sub(/[ \t\r]+$/, "") }
     /^[^ ]/ { section = $0; sub(/:.*/, "", section); entry = group = ""; next }
@@ -155,23 +167,25 @@ lock_entry() {  # name
       pair(substr($0, 7)); edges[entry] = edges[entry] NAME "\t" VALUE "\n"
     }
     END {
-      if (want in direct) found[1] = direct[want]
-      else {
-        for (i = 1; i <= r; i++) push(roots[i])
-        for (i = 1; i <= n; i++) {
-          m = split(edges[queue[i]], e, "\n")
-          for (j = 1; j < m; j++) {
-            split(e[j], d, "\t")
-            if (d[1] == want) { v = d[2]; if (v !~ /patch_hash=/) sub(/\(.*/, "", v); if (!(v in had)) { had[v] = 1; found[++f] = v } }
-            push(keyof(d[1], d[2]))
-          }
+      m = split(names, e, " ")
+      for (i = 1; i <= m; i++) bundled[e[i]] = 1
+      if (want in direct) { v = plain(direct[want]); had[v] = 1; found[++f] = v }
+      for (i = 1; i <= r; i++) push(roots[i])
+      for (i = 1; i <= n; i++) {
+        parent = nameof(queue[i])
+        m = split(edges[queue[i]], e, "\n")
+        for (j = 1; j < m; j++) {
+          split(e[j], d, "\t")
+          push(keyof(d[1], d[2]))
+          if (d[1] != want || ((want in direct) && !(parent in bundled))) continue
+          v = plain(d[2])
+          if (!(v in had)) { had[v] = 1; found[++f] = v ((want in direct) ? " (for " parent ")" : "") }
         }
       }
       if (f > 1) { s = "many\t" found[1]; for (i = 2; i <= f; i++) s = s " " found[i]; print s; exit }
       if (!(1 in found)) { print "none"; exit }
       v = found[1]
       if (v ~ /patch_hash=/) { print "patched\t" v; exit }
-      sub(/\(.*/, "", v)
       print "ok\t" v "\t" integrity[want "@" v] "\t" tarball[want "@" v]
     }' "$LOCK"
 }
@@ -262,8 +276,8 @@ require_hasher() {
   die "provision-bundle-inputs: nothing on this host can verify a sha512, so a downloaded
   build input will not be trusted.$KAT_TRIED
   sha512 of '$KAT_INPUT' must be $KAT_HEX.
-  Install one (sha512sum / shasum / openssl / cksum -a sha512 / digest -a sha512), point
-  CLODE_SHA512 at one, or run this phase on a host with Node so npm can install these."
+  Install one (sha512sum / shasum / openssl / cksum -a sha512 / digest -a sha512), or point
+  CLODE_SHA512 at one."
 }
 
 verify() {  # file integrity-field
@@ -273,11 +287,72 @@ verify() {  # file integrity-field
 }
 
 # --- the network -------------------------------------------------------------
+# A download that fails is one of two different things. The registry answering "there is no
+# such file" is about the pin. Anything else is about the network or the registry, and it says
+# so first, because in a red CI job the first line is the one that gets read.
 fetch() {  # url out
-  if command -v curl >/dev/null 2>&1; then curl -fsSL --retry 3 -o "$2" "$1"; return $?; fi
-  if command -v wget >/dev/null 2>&1; then wget -q -O "$2" "$1"; return $?; fi
-  die "provision-bundle-inputs: neither curl nor wget is on this host, so the pinned
-  build inputs cannot be fetched. Install one, or run this phase on a host with Node."
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsSL --retry 3 -o "$2" "$1" 2> "$TMP/fetch-err" && return 0
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -O "$2" "$1" 2> "$TMP/fetch-err" && return 0
+  else
+    die "provision-bundle-inputs: neither curl nor wget is on this host, so the pinned
+  build inputs cannot be fetched. Install one."
+  fi
+  fe_said=$(cat "$TMP/fetch-err")
+  case "$fe_said" in
+    *' 404'*|*' 410'*) die "provision-bundle-inputs: the registry does not have $1
+  ${fe_said}
+  $LOCK pins it, so either it was withdrawn or this script derives the URL wrongly." ;;
+  esac
+  note "provision-bundle-inputs: REGISTRY OUTAGE, or no network here: could not download $1
+  ${fe_said:-(the downloader gave no reason)}
+  Nothing was compared with the lockfile, so this says nothing about the pin. Run it again
+  when the registry answers."
+  exit 4
+}
+
+# --- what is on disk ---------------------------------------------------------
+# The top-level "version" of a package.json, or nothing. Read a character at a time because
+# the word turns up in nested objects and in strings, and the file may be a single line.
+manifest_version() {  # file
+  awk '
+    { s = s $0 "\n" }
+    END {
+      n = length(s)
+      for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1)
+        if (c == "\"") {
+          str = ""
+          for (i++; i <= n; i++) {
+            c = substr(s, i, 1)
+            if (c == "\\") { str = str c substr(s, ++i, 1); continue }
+            if (c == "\"") break
+            str = str c
+          }
+          if (depth == 1 && value) { if (key == "version") { print str; exit } }
+          else key = str
+        }
+        else if (c == "{" || c == "[") depth++
+        else if (c == "}" || c == "]") depth--
+        else if (c == ":" && depth == 1) value = 1
+        else if (c == "," && depth == 1) value = 0
+      }
+    }' "$1" 2>/dev/null
+}
+
+# Is node_modules/NAME the version the lockfile pins, with no copies of its own inside?
+on_disk() {  # dest version
+  [ -f "$1/package.json" ] || return 1
+  od_ver=$(manifest_version "$1/package.json" || :)
+  if [ "$od_ver" != "$2" ]; then
+    note "provision-bundle-inputs: $1 is version '$od_ver' and $LOCK pins $2: replacing it."
+    return 1
+  fi
+  if [ -d "$1/node_modules" ]; then
+    note "provision-bundle-inputs: $1 has packages of its own nested in it, which would be bundled instead of the pinned ones: replacing it."
+    return 1
+  fi
 }
 
 # --- this host's esbuild platform package ------------------------------------
@@ -314,7 +389,7 @@ esbuild_platform() {
 # --- one package -------------------------------------------------------------
 # dest is where the package's own package.json must end up, i.e. what both esbuild's
 # resolver and bundle-inputs-gate.cjs look for.
-provision_one() {  # lockname dest
+provision_one() {  # lockname dest [a file it must have and may execute]
   po_name=$1
   po_dest=$2
   po_entry=$(lock_entry "$po_name")
@@ -353,6 +428,8 @@ provision_one() {  # lockname dest
     return 0
   fi
 
+  if on_disk "$po_dest" "$po_ver" && { [ -z "${3:-}" ] || [ -x "$po_dest/$3" ]; }; then return 0; fi
+
   require_hasher
   if [ -f "$po_tgz" ] && ! verify "$po_tgz" "$po_int"; then
     note "provision-bundle-inputs: cached $po_tgz does not match the sha512 $LOCK records — discarding and re-fetching."
@@ -366,7 +443,7 @@ provision_one() {  # lockname dest
     fi
     mkdir -p "$CACHE"
     note "provision-bundle-inputs: fetching $po_name@$po_ver"
-    fetch "$po_url" "$TMP/dl.tgz" || die "provision-bundle-inputs: could not fetch $po_url"
+    fetch "$po_url" "$TMP/dl.tgz"
     if ! verify "$TMP/dl.tgz" "$po_int"; then
       die "provision-bundle-inputs: $po_url does not match the sha512 $LOCK records for
   $po_name@$po_ver.
@@ -405,11 +482,10 @@ for want in "$@"; do
         continue
       fi
       dest=$DIR/node_modules/@esbuild/$tok
-      if [ -n "$PLAN" ]; then
-        provision_one "@esbuild/$tok" "$dest"
-        continue
-      fi
-      [ -x "$dest/bin/esbuild" ] || provision_one "@esbuild/$tok" "$dest"
+      provision_one "@esbuild/$tok" "$dest" bin/esbuild
+      [ -z "$PLAN" ] || continue
+      # what npm left there may lead to a copy inside its `esbuild` package, of any version
+      if cmp -s "$dest/bin/esbuild" "$DIR/node_modules/.bin/esbuild"; then continue; fi
       chmod +x "$dest/bin/esbuild" 2>/dev/null || :
       # The end state a warm `npm install` leaves behind: .bin/esbuild IS the native
       # binary (esbuild's postinstall overwrites its JS wrapper with it), never a
@@ -423,9 +499,7 @@ for want in "$@"; do
       printf 'provisioned the bundler -> %s/node_modules/.bin/esbuild\n' "$DIR"
       ;;
     *)
-      dest=$DIR/node_modules/$want
-      if [ -n "$PLAN" ]; then provision_one "$want" "$dest"; continue; fi
-      [ -f "$dest/package.json" ] || provision_one "$want" "$dest"
+      provision_one "$want" "$DIR/node_modules/$want"
       ;;
   esac
 done
