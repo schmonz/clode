@@ -68,6 +68,7 @@ function proxy(name, server, auth, instead) {
 }
 (async () => {
   const servers = {
+    stall: net.createServer((s) => { s.on("error", () => {}); s.resume(); }), // read ClientHello, never answer
     ws: origin('ws', http.createServer()), wss: origin('wss', https.createServer(tls)),
     mtls: origin('mtls', https.createServer({ ...tls, ca: fs.readFileSync(caFile), requestCert: true, rejectUnauthorized: false })),
     open: proxy('open', http.createServer()), auth: proxy('auth', http.createServer(), `Basic ${Buffer.from('u:p').toString('base64')}`),

@@ -1,0 +1,229 @@
+# FETCH-REDIRECT: fetch (and XMLHttpRequest and EventSource, the same client) treats a redirect as whatwg fetch does.
+#
+# WHY. http-client.js sent every header the caller gave to every hop, so a redirect to another origin carried Authorization,
+# Proxy-Authorization and Cookie there. It also turned PUT and DELETE into GET at a 301 or 302, kept Content-Type on the
+# bodiless GET, took any 3xx with a Location for a redirect, failed one without a Location (a bare 304 was a network
+# error), and never said Response.redirected. node (undici) and native Bun agree with each other on all of it, method by
+# method and status by status (measured 2026-12-27: test/fetch-redirect.test.cjs).
+#
+# WHAT. http-client.js: only 301, 302, 303, 307 and 308 with a Location redirect, anything else is delivered; crossing
+# origins drops the four credential headers for good (they do not come back with the first origin); 301/302 change POST to
+# GET, 303 every method but HEAD, and the body's headers go with it. fetch.js/response.js: Response.redirected.
+#
+diff --git a/src/js/polyfills/fetch/fetch.js b/src/js/polyfills/fetch/fetch.js
+index 2d6a8c1..3046a75 100644
+--- a/src/js/polyfills/fetch/fetch.js
++++ b/src/js/polyfills/fetch/fetch.js
+@@ -149,12 +149,16 @@ function sendRequest(request, init, opts) {
+             responseResolved = true;
+ 
+             setTimeout(function() {
+-                resolve(new Response(responseBody, {
++                const response = new Response(responseBody, {
+                     status: responseStatus,
+                     statusText: '',
+                     headers: responseHeaders,
+                     url: responseUrl
+-                }));
++                });
++
++                // CLODE (fetch-redirect)
++                response.redirected = client.redirectCount > 0;
++                resolve(response);
+             }, 0);
+         };
+ 
+diff --git a/src/js/polyfills/fetch/response.js b/src/js/polyfills/fetch/response.js
+index c29eef2..e7ca0c2 100644
+--- a/src/js/polyfills/fetch/response.js
++++ b/src/js/polyfills/fetch/response.js
+@@ -17,6 +17,7 @@ export class Response {
+         this.statusText = options.statusText === undefined ? '' : '' + options.statusText;
+         this.headers = new Headers(options.headers);
+         this.url = options.url || '';
++        this.redirected = false;
+ 
+         initBody(this, bodyInit);
+     }
+@@ -54,12 +55,16 @@ export class Response {
+     }
+ 
+     clone() {
+-        return new Response(cloneBody(this), {
++        const copy = new Response(cloneBody(this), {
+             status: this.status,
+             statusText: this.statusText,
+             headers: new Headers(this.headers),
+             url: this.url
+         });
++
++        copy.redirected = this.redirected;
++
++        return copy;
+     }
+ }
+ 
+diff --git a/src/js/polyfills/http-client.js b/src/js/polyfills/http-client.js
+index 66cf7d5..6969df0 100644
+--- a/src/js/polyfills/http-client.js
++++ b/src/js/polyfills/http-client.js
+@@ -3,6 +3,14 @@ const NativeHttpClient = core.HttpClient;
+ 
+ const kMaxRedirects = 20;
+ 
++// CLODE (fetch-redirect): what fetch does at a redirect (whatwg fetch, HTTP-redirect fetch), as node and Bun do it.
++// Only these statuses are redirects, and only with a Location: any other 3xx is an answer.
++const kRedirectStatuses = [ 301, 302, 303, 307, 308 ];
++// Never sent to another origin than the one the caller gave them for.
++const kOriginHeaders = [ 'authorization', 'proxy-authorization', 'cookie', 'host' ];
++// Describe a body, so they go when it does.
++const kBodyHeaders = [ 'content-encoding', 'content-language', 'content-location', 'content-type', 'content-length' ];
++
+ class HttpClient {
+     #redirectMode = 'follow';
+     #redirectCount = 0;
+@@ -95,6 +103,10 @@ class HttpClient {
+         }
+     }
+ 
++    get redirectCount() {
++        return this.#redirectCount;
++    }
++
+     get redirectMode() {
+         return this.#redirectMode;
+     }
+@@ -189,7 +201,7 @@ class HttpClient {
+ 
+         client.onstatus = status => {
+             // Check for redirect.
+-            if (status >= 300 && status < 400) {
++            if (kRedirectStatuses.includes(status)) {
+                 if (this.#redirectMode === 'error') {
+                     client.onstatus = null;
+                     client.onheader = null;
+@@ -204,32 +216,34 @@ class HttpClient {
+                 }
+ 
+                 if (this.#redirectMode === 'follow') {
+-                    this.#redirectCount++;
+-
+-                    if (this.#redirectCount > kMaxRedirects) {
+-                        client.onstatus = null;
+-                        client.onheader = null;
+-                        client.onheadersend = null;
+-                        client.ondata = null;
+-
+-                        client.oncomplete = () => {
+-                            this._oncomplete?.('TOO_MANY_REDIRECTS');
+-                        };
+-
+-                        return;
+-                    }
+-
+-                    // Collect the Location header from the redirect response.
++                    // Collect the redirect response's headers, its Location among them.
+                     let location = null;
++                    const headers = [];
+ 
+                     client.onheader = (name, value) => {
++                        headers.push([ name, value ]);
++
+                         if (name.toLowerCase() === 'location') {
+                             location = value;
+                         }
+                     };
+ 
+                     client.onheadersend = () => {
+-                        // Swallow the redirect response headers.
++                        if (location !== null) {
++                            this.#redirectCount++;
++
++                            return;
++                        }
++
++                        // It leads nowhere: it is the answer.
++                        this.#passThrough(client);
++                        this._onstatus?.(status);
++
++                        for (const [ name, value ] of headers) {
++                            this._onheader?.(name, value);
++                        }
++
++                        this._onheadersend?.();
+                     };
+ 
+                     client.ondata = () => {
+@@ -243,9 +257,8 @@ class HttpClient {
+                             return;
+                         }
+ 
+-                        if (!location) {
+-                            // No Location header, shouldn't happen but treat as error.
+-                            this._oncomplete?.('REDIRECT_FAILED');
++                        if (this.#redirectCount > kMaxRedirects) {
++                            this._oncomplete?.('TOO_MANY_REDIRECTS');
+ 
+                             return;
+                         }
+@@ -259,17 +272,24 @@ class HttpClient {
+                             return;
+                         }
+ 
+-                        this.#url = location;
++                        const drop = new Set();
+ 
+-                        // 301/302/303: change method to GET, drop body.
+-                        if (status === 301 || status === 302 || status === 303) {
+-                            if (this.#method !== 'GET' && this.#method !== 'HEAD') {
+-                                this.#method = 'GET';
+-                            }
++                        if (new URL(location).origin !== new URL(this.#url).origin) {
++                            kOriginHeaders.forEach(name => drop.add(name));
++                        }
++
++                        this.#url = location;
+ 
++                        // 303 turns every method but HEAD into a GET without a body, 301 and 302 a POST alone.
++                        if (status === 303 ? this.#method !== 'GET' && this.#method !== 'HEAD'
++                            : status < 303 && this.#method === 'POST') {
++                            this.#method = 'GET';
+                             this.#body = null;
++                            kBodyHeaders.forEach(name => drop.add(name));
+                         }
+ 
++                        this.#headers = this.#headers.filter(([ name ]) => !drop.has(String(name).toLowerCase()));
++
+                         // Reconnect to the new URL.
+                         this.#connect();
+                     };
+@@ -283,6 +303,16 @@ class HttpClient {
+             this._onstatus?.(status);
+         };
+ 
++        this.#passThrough(client);
++
++        client.ondrain = () => {
++            this._ondrain?.();
++        };
++
++        client.open(this.#method, this.#url, this.#body);
++    }
++
++    #passThrough(client) {
+         client.onurl = url => {
+             this._onurl?.(url);
+         };
+@@ -302,12 +332,6 @@ class HttpClient {
+         client.oncomplete = (error, reason) => {
+             this._oncomplete?.(error, reason);
+         };
+-
+-        client.ondrain = () => {
+-            this._ondrain?.();
+-        };
+-
+-        client.open(this.#method, this.#url, this.#body);
+     }
+ }
+ 

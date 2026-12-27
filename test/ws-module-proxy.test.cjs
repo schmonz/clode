@@ -69,8 +69,7 @@ const rowsApart = (want, got) => Object.keys({ ...want, ...got }).filter((k) => 
 
 // quaude, a wss: connection through a proxy: the engine's own WebSocket. What it cannot do natively is one of:
 //   refuses(option)  the constructor throws, naming the option, and no server hears anything
-//   says(message)    the engine reports no status for an upgrade the server refused, so the error is this one
-//   follows          libwebsockets follows a redirect whatever it is told (through the same proxy)
+//   says(message)    the engine has no unexpected-response event, so the client gets the error directly
 const refuses = (option) => (row, got) => {
   assert.strictEqual(got.events.length, 1);
   const { threw } = got.events[0];
@@ -83,15 +82,11 @@ const says = (message) => (row, got, want) => {
   assert.deepStrictEqual(got.events, [['error', true, null, message], ['close', 1006, true, '', true]], row);
   assert.deepStrictEqual(got.arrivals, want.arrivals, row);
 };
-const follows = (row, got) => {
-  assert.deepStrictEqual(got.arrivals.map((a) => a.line || a.direct), ['CONNECT 127.0.0.1:<wss>', false, 'GET /go', 'CONNECT 127.0.0.1:<wss>', false, 'GET /landed'], row);
-};
-const NO_STATUS = 'Unexpected server response (this engine does not say which)';
 const ENGINE = {
   ...Object.fromEntries(['monitor', 'voice', 'chrome'].flatMap((s) => [[`${s}.wss.proxyOtherCa`, refuses('ca')],
     [`${s}.wss.proxyClientCert`, refuses('cert')], [`${s}.wss.proxySecure`, refuses('proxy')]])),
   'wss.proxySecureOtherCa': refuses('proxy'), 'wss.proxySecureOwnTls': refuses('proxy'), 'wss.proxySecureOwnOtherTls': refuses('proxy'),
-  'wss.proxyRejectedHeard': says(NO_STATUS), 'wss.redirectNotFollowed': follows,
+  'wss.proxyRejectedHeard': says('Unexpected server response: 403'),
 };
 // and that engine leaves the port out of a wss: request's Host (127.0.0.1 where native says 127.0.0.1:8443)
 const withoutHostPort = (row) => ({ ...row, arrivals: row.arrivals.map((a) => (a.host ? { ...a, host: a.host.replace(/:<\w+>$/, '') } : a)) });
@@ -132,7 +127,7 @@ test('require("ws") under quaude goes where native\'s goes, or refuses by name b
     const got = await under('quaude', s, ROWS);
     for (const [row, judge] of Object.entries(ENGINE)) judge(row, withoutHostPort(got[row]), withoutHostPort(want[row]));
     const rest = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !ENGINE[k])
-      .map(([k, v]) => [k, /^(\w+\.)?wss\.proxy/.test(k) ? withoutHostPort(v) : v]));
+      .map(([k, v]) => [k, /^(\w+\.)?wss\.(proxy|redirect)/.test(k) ? withoutHostPort(v) : v]));
     assert.deepStrictEqual(rowsApart(rest(want), rest(got)), [], 'rows where quaude does not do what native does');
   } finally { s.stop(); }
 });
@@ -178,5 +173,47 @@ test('globalThis.WebSocket under naude goes through the proxy it names, over ws:
         const log = require('fs').readFileSync(R.log, 'utf8').split('\\n').filter(Boolean).map((l) => JSON.parse(l)); const made = new Set(log.map((e) => e.made));
         console.log(JSON.stringify({ out, direct: log.filter((e) => e.from && !made.has(e.from)).length, through: log.filter((e) => e.to === 'auth').length })); process.exit(0); })();`);
     assert.deepStrictEqual(await under('naude', s, f), { out: [['open mcp', 'message'], ['open mcp', 'message']], direct: 0, through: 2 });
+  } finally { s.stop(); }
+});
+
+test('naude owns the proxy tunnel through secureConnect, timeout and cancellation', async (t) => {
+  if (skip(t)) return;
+  const s = await servers();
+  try {
+    const f = path.join(s.dir, 'handshake.cjs');
+    fs.writeFileSync(f, `
+      const { ports, ca } = JSON.parse(process.env.WS_ROWS);
+      const W = require('ws'), tls = require('tls');
+      const connect = tls.connect;
+      let mode, ws, socket;
+      tls.connect = function (opts) {
+        socket = connect(opts);
+        if (mode === 'busy') {
+          // Hold the event loop while the separate server sends its ServerHello.
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+        } else if (mode === 'cancel') setImmediate(() => ws.terminate());
+        return socket;
+      };
+      async function attempt(kind) {
+        mode = kind;
+        socket = null;
+        const events = [];
+        await new Promise(resolve => {
+          ws = new W('wss://127.0.0.1:' + (kind === 'busy' ? ports.wss : ports.stall), {
+            proxy: 'http://127.0.0.1:' + ports.open, tls: { ca: require('fs').readFileSync(ca) },
+            handshakeTimeout: kind === 'timeout' ? 1000 : 5000,
+          });
+          ws.on('open', () => { events.push('open'); ws.close(); });
+          ws.on('error', e => events.push(e.message));
+          ws.on('close', resolve);
+        });
+        return [events, socket && socket.destroyed];
+      }
+      (async () => console.log(JSON.stringify([await attempt('busy'), await attempt('timeout'), await attempt('cancel')])))();
+    `);
+    const [busy, timeout, cancel] = await under('naude', s, f);
+    assert.deepStrictEqual(busy[0], ['open']);
+    assert.deepStrictEqual(timeout, [['Opening handshake has timed out'], true]);
+    assert.deepStrictEqual(cancel, [['WebSocket was closed before the connection was established'], true]);
   } finally { s.stop(); }
 });

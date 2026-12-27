@@ -9,7 +9,7 @@ const pki = JSON.parse(process.argv[2]);
 const read = (p) => fs.readFileSync(p, 'utf8');
 const handler = (req, res) => {
   const peer = req.socket.getPeerCertificate && req.socket.getPeerCertificate();
-  const body = JSON.stringify({ url: req.url, client: (peer && peer.subject && peer.subject.CN) || null });
+  const body = JSON.stringify({ ...(req.url === '/trustedByIp' && { sni: req.socket.servername || null }), url: req.url, client: (peer && peer.subject && peer.subject.CN) || null });
   res.writeHead(200, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) });
   res.end(body);
 };
@@ -21,6 +21,9 @@ const shapes = {
   selfSigned: { cert: read(pki.selfLeaf.cert), key: read(pki.selfLeaf.key) },
   mtls: { cert: read(pki.leaf.cert), key: read(pki.leaf.key), ca: read(pki.ca.cert), requestCert: true, rejectUnauthorized: true },
 };
+for (const name of ['ipCN', 'ipDNS']) {
+  if (pki[name]) shapes[name] = { cert: read(pki[name].cert), key: read(pki[name].key) };
+}
 if (pki.expired) shapes.expired = { cert: read(pki.expired.cert), key: read(pki.expired.key) };
 
 const ports = {};

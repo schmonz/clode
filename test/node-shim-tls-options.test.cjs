@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { testPki } = require('./self-signed-cert.cjs');
+const { testPki, selfSignedCert } = require('./self-signed-cert.cjs');
 const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
@@ -42,6 +42,8 @@ function haveOpenssl(t) {
 async function startOrigins() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tls-options-'));
   const pki = testPki(dir);
+  pki.ipCN = selfSignedCert(dir, { name: 'ipCN', san: null });
+  pki.ipDNS = selfSignedCert(dir, { name: 'ipDNS', san: 'DNS:127.0.0.1' });
   const proc = spawn(process.execPath, [path.join(FIXTURES, 'tls-options-origin.cjs'), JSON.stringify(pki)], { stdio: ['ignore', 'pipe', 'pipe'] });
   let stderr = '';
   proc.stderr.on('data', (d) => { stderr += d; });

@@ -2972,11 +2972,37 @@ function _wsClient(real, url, protocols, options, newTarget) {
       if (!route) return connect(null);
       if (hopSecure && UNDER_TJS) throw _bunOptionError('WebSocket', 'proxy', 'a redirect led to a wss: address, and this engine cannot start TLS inside a proxy\'s tunnel');
       const shown = giveUp === null ? u.href : hop;
-      giveUp = _wsTunnel(route, proxyTls, o.host, o.port, shown, o.handshakeTimeout, (err, sock) => {
+      // finishRequest captures this hop's cancellation before CONNECT completes.
+      let cancel;
+      giveUp = () => cancel();
+      cancel = _wsTunnel(route, proxyTls, o.host, o.port, shown, o.handshakeTimeout, (err, sock) => {
         if (err) { cb(err); return; }
-        const carrier = connect(sock);
-        if (o.timeout) carrier.setTimeout(o.timeout);   // ws's handshakeTimeout, which node sets where it connects
-        cb(null, carrier);
+        if (!hopSecure) {
+          if (o.timeout) sock.setTimeout(o.timeout);
+          cb(null, sock);
+          return;
+        }
+        // Node rejects a newly assigned socket with pending reads. During the handshake those
+        // bytes can be the ServerHello, so keep ownership through secureConnect.
+        let carrier;
+        try { carrier = connect(sock); } catch (e) { sock.destroy(); cb(e); return; }
+        const timer = o.timeout > 0 ? setTimeout(() => finishTls(_wsTunnelError('Opening handshake has timed out')), o.timeout) : null;
+        const ready = () => finishTls(null);
+        const closed = () => finishTls(_wsTunnelError('socket hang up', 'ECONNRESET'));
+        function finishTls(error) {
+          cancel = () => {};
+          clearTimeout(timer);
+          carrier.removeListener('error', finishTls);
+          carrier.removeListener('close', closed);
+          carrier.removeListener('secureConnect', ready);
+          if (error) { carrier.destroy(); cb(error); return; }
+          if (o.timeout) carrier.setTimeout(o.timeout);
+          cb(null, carrier);
+        }
+        cancel = closed;
+        carrier.once('error', finishTls);
+        carrier.once('close', closed);
+        carrier.once('secureConnect', ready);
       });
       return undefined;
     },
@@ -2991,8 +3017,8 @@ function _wsClient(real, url, protocols, options, newTarget) {
 // ws's client over the engine's WebSocket: what the bundle asks of one (events, send, close, terminate, readyState),
 // for the wss:-through-a-proxy connections npm ws cannot make under tjs.
 //
-// DIVERGENCES, by name: an upgrade the server refuses is ws's error without the status, and no 'unexpected-response'
-// (the engine reports neither); 'ping' and 'pong' events do not come and ping(), pong(), pause() are refused (the
+// DIVERGENCES, by name: an upgrade the server refuses gives ws's error, without 'unexpected-response'
+// (the engine has no response object); 'ping' and 'pong' events do not come and ping(), pong(), pause() are refused (the
 // engine answers pings itself); terminate() is a close; close() with no code or one of 1001-1014 sends 1000.
 const _WS_ENGINE_REFUSED = { followRedirects: [false], maxPayload: [], protocolVersion: [13], finishRequest: [], signal: [],
   autoPong: [true], secureContext: [], secureProtocol: [], generateMask: [] };
@@ -3040,10 +3066,12 @@ class _EngineWs extends require('events') {
       if (this.readyState === 3) return;
       const m = String((e && e.message) || 'WebSocket error');
       const refusal = /http_proxy -> (\d{3}[^\n]*)/.exec(m);
+      const upgrade = /upgrade response not 101: (\d{3})/.exec(m);
       const dial = /conn fail: (E[A-Z0-9]+)/.exec(m);
       const route = policy(target.href) || { host: target.hostname, port: target.port || 443 };
       this._fail(refusal ? new Error(_wsProxyRefusal(target.href, refusal[1].trim()))
         : dial ? Object.assign(new Error(`connect ${dial[1]} ${route.host}:${route.port}`), { code: dial[1], syscall: 'connect', address: route.host, port: Number(route.port) })
+          : upgrade ? new Error(`Unexpected server response: ${upgrade[1]}`)
           : new Error(/upgrade response not 101/.test(m) ? 'Unexpected server response (this engine does not say which)' : m));
     });
     ws.addEventListener('close', (e) => this._over((e && e.code) ?? 1006, String((e && e.reason) || '')));

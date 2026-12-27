@@ -1,0 +1,80 @@
+# TLS-IP-NAME: tjs.connect('tls') to an IP address matches it against the certificate's IP altnames and nothing else, and
+# sends no server name for it.
+#
+# WHY. mod_tls gave mbedtls the address as the host name, and mbedtls_x509_crt_verify compares that with the CN and the DNS
+# altnames too: a certificate from a trusted CA whose CN or DNS altname merely READS "127.0.0.1" was accepted, where node
+# answers ERR_TLS_CERT_ALTNAME_INVALID (RFC 9110 4.3.4 asks for an iPAddress altname). And the address went out as SNI,
+# which RFC 6066 3 forbids and a strict server refuses; node sends none (2026-12-27, review of the shim's sockets).
+#
+# WHAT. An `sni` that is an address (uv_inet_pton, so every platform reads one alike) is kept as its bytes and mbedtls is
+# given no name (mbedtls_ssl_set_hostname(NULL): no SNI, no name check of its own); the verify callback of
+# tls-verify-detail.patch then compares the peer's certificate itself and raises mbedtls's own CN_MISMATCH flag, so the
+# handshake fails as for any wrong name. A name is checked by mbedtls as before; verifyPeer: false still checks nothing.
+# fetch and WebSocket are lws's TLS, not this file. test/node-shim-tls-options.test.cjs holds it against node.
+#
+diff --git a/src/mod_tls.c b/src/mod_tls.c
+index af49d80..959fbe6 100644
+--- a/src/mod_tls.c
++++ b/src/mod_tls.c
+@@ -184,6 +184,10 @@ typedef struct TJSTlsStream {
+     int vfy_depths; /* entries recorded: deepest depth + 1 */
+     uint32_t vfy_flags[TJS_TLS_VFY_MAX_DEPTH];
+     bool vfy_self_issued[TJS_TLS_VFY_MAX_DEPTH];
++
++    /* CLODE (tls-ip-name): the peer's IP address when it is named by one: 4 or 16 bytes, else 0. */
++    unsigned char peer_ip[16];
++    size_t peer_ip_len;
+ } TJSTlsStream;
+ 
+ static TJSTlsStream *tjs_tls_get(JSContext *ctx, JSValue obj) {
+@@ -673,8 +677,25 @@ static void tjs_tls_complete_accept(TJSTlsStream *client, JSValue error) {
+  *                 "self-signed certificate", "self-signed certificate in certificate chain" and "unable to get local
+  *                 issuer certificate". selfIssued: subject and issuer names are the same bytes.
+  * The mapping to node's codes is the node-shim's (libexec/node-shim/modules/http.cjs tlsVerifyError). */
++/* CLODE (tls-ip-name): an IP address is matched against the certificate's IP altnames and nothing else, as node and
++ * RFC 9110 4.3.4 have it. mbedtls's own check also took one written in the CN or in a DNS altname. */
++static bool tjs_tls_has_ip_altname(const mbedtls_x509_crt *crt, const unsigned char *ip, size_t len) {
++    const mbedtls_x509_sequence *san;
++    /* a certificate without altnames has one zeroed entry, whose tag is no address's */
++    for (san = &crt->subject_alt_names; san != NULL; san = san->next) {
++        if ((san->buf.tag & MBEDTLS_ASN1_TAG_VALUE_MASK) == MBEDTLS_X509_SAN_IP_ADDRESS && san->buf.len == len &&
++            memcmp(san->buf.p, ip, len) == 0) {
++            return true;
++        }
++    }
++    return false;
++}
++
+ static int tjs_tls_verify_record(void *opaque, mbedtls_x509_crt *crt, int depth, uint32_t *flags) {
+     TJSTlsStream *s = opaque;
++    if (depth == 0 && s->peer_ip_len > 0 && !tjs_tls_has_ip_altname(crt, s->peer_ip, s->peer_ip_len)) {
++        *flags |= MBEDTLS_X509_BADCERT_CN_MISMATCH;
++    }
+     if (depth >= 0 && depth < TJS_TLS_VFY_MAX_DEPTH) {
+         s->vfy_flags[depth] = *flags;
+         s->vfy_self_issued[depth] = crt->subject_raw.len == crt->issuer_raw.len &&
+@@ -683,7 +704,7 @@ static int tjs_tls_verify_record(void *opaque, mbedtls_x509_crt *crt, int depth,
+             s->vfy_depths = depth + 1;
+         }
+     }
+-    return 0; /* record only: the verdict stays mbedtls's */
++    return 0; /* the verdict stays mbedtls's, from *flags: only an IP address's name is judged here */
+ }
+ 
+ static JSValue tjs_tls_handshake_error(TJSTlsStream *s, int ret) {
+@@ -1427,7 +1448,14 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
+         if (JS_IsString(sni_val)) {
+             const char *sni = JS_ToCString(ctx, sni_val);
+             if (sni) {
+-                mbedtls_ssl_set_hostname(&s->ssl, sni);
++                /* CLODE (tls-ip-name): an address is no server name (RFC 6066 3): node sends none for it. NULL means
++                 * that, and that mbedtls checks no name: tjs_tls_verify_record does. */
++                if (uv_inet_pton(AF_INET, sni, s->peer_ip) == 0) {
++                    s->peer_ip_len = 4;
++                } else if (uv_inet_pton(AF_INET6, sni, s->peer_ip) == 0) {
++                    s->peer_ip_len = 16;
++                }
++                mbedtls_ssl_set_hostname(&s->ssl, s->peer_ip_len > 0 ? NULL : sni);
+                 JS_FreeCString(ctx, sni);
+             }
+         }

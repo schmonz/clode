@@ -34,6 +34,7 @@ async function main() {
   // trust: the caller's ca REPLACES the default roots
   await row('trusted', { ...leaf, ca: CA, servername: 'localhost' });
   await row('trustedByIp', { ...leaf, ca: CA });
+  for (const name of ['ipCN', 'ipDNS']) await row(name, { port: ports[name], ca: pem(pki[name].cert) });
   await row('trustedCaArray', { ...leaf, ca: [CA2, CA] });
   await row('trustedCaBuffer', { ...leaf, ca: Buffer.from(CA) });
   await row('notInCa', { ...leaf, ca: CA2 });
