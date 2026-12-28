@@ -2975,15 +2975,19 @@ function _wsClient(real, url, protocols, options, newTarget, globalOptions = nul
   if (!policy) return Reflect.construct(real, [url, protocols, opts], newTarget);
   const proxyTls = _bunTlsForNode(proxy.tls ?? _pickSet(bunTls || opts, ['ca']));
   delete opts.defaultPort;   // ws's own, which says which scheme a hop has
+  const originalHost = u.hostname.replace(/^\[|\]$/g, '');
+  const originalPort = Number(u.port || (secure ? 443 : 80));
   let giveUp;
+  let stripCredentials = false;
   const finish = opts.finishRequest;
   return Reflect.construct(real, [url, protocols, { ...opts,
     createConnection(o, cb) {
       const net = require('net'); const tls = require('tls');
       const hopSecure = o.defaultPort === 443;
-      // ws strips Authorization on a change of authority, but copies TLS options across redirects.
+      const changedAuthority = o.host !== originalHost || Number(o.port) !== originalPort;
+      stripCredentials = giveUp !== undefined && (changedAuthority || (secure && !hopSecure));
       // Keep the CA list and protocol constraints. Never send a client key's proof to a different peer.
-      if (giveUp !== undefined && hopSecure && (!secure || o.host !== u.hostname.replace(/^\[|\]$/g, '') || Number(o.port) !== Number(u.port || 443))) {
+      if (giveUp !== undefined && hopSecure && (changedAuthority || !secure)) {
         o = { ...o, rejectUnauthorized: true };
         for (const key of ['cert', 'key', 'passphrase', 'pfx', 'secureContext', 'session', 'servername', 'checkServerIdentity', 'pskCallback']) delete o[key];
       }
@@ -3032,6 +3036,19 @@ function _wsClient(real, url, protocols, options, newTarget, globalOptions = nul
           if (opts.signal.aborted) abort();
           else opts.signal.addEventListener('abort', abort, { once: true });
         }
+      }
+      // npm ws omits its own credential check when anyone listens for 'redirect', even a passive observer.
+      // Apply the same boundary before ending the request or handing it to the caller's finishRequest.
+      if (stripCredentials && (req.hasHeader('authorization') || req.hasHeader('cookie'))) {
+        // An early flush can already have serialized the headers. Discard the queued request before
+        // the asynchronous connection callback can supply a socket.
+        if (req.headersSent) {
+          req.destroy(_wsTunnelError('Cannot forward credentials on a WebSocket redirect'));
+          if (stop) stop();
+          return;
+        }
+        req.removeHeader('authorization');
+        req.removeHeader('cookie');
       }
       if (finish) finish(req, ws); else req.end();
     },

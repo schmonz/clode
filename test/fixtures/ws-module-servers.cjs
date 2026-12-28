@@ -29,11 +29,12 @@ function origin(name, server) {
   server.on('tlsClientError', () => {});
   server.on('upgrade', (req, sock, head) => {
     note({ to: name, line: `${req.method} ${req.url}`, host: req.headers.host, auth: req.headers.authorization || null,
-      proxyAuthorization: req.headers['proxy-authorization'], proxyExtra: req.headers['x-proxy-extra'],
+      cookie: req.headers.cookie, proxyAuthorization: req.headers['proxy-authorization'], proxyExtra: req.headers['x-proxy-extra'],
       ...(req.url === '/split' && { sni: sock.servername || null }) });
     if (req.url === '/reject') { sock.end('HTTP/1.1 403 Forbidden\r\ncf-mitigated: challenge\r\nContent-Length: 2\r\n\r\nno'); return; }
     if (req.url === '/go') { sock.end('HTTP/1.1 302 Found\r\nLocation: /landed\r\nContent-Length: 0\r\n\r\n'); return; }
     if (req.url === '/move') { sock.end(`HTTP/1.1 302 Found\r\nLocation: wss://127.0.0.1:${ports.mtls}/landed\r\nContent-Length: 0\r\n\r\n`); return; }
+    if (req.url === '/downgrade') { sock.end(`HTTP/1.1 302 Found\r\nLocation: ws://127.0.0.1:${ports.both}/landed\r\nContent-Length: 0\r\n\r\n`); return; }
     if (req.url === '/silent') return;
     wss.handleUpgrade(req, sock, head, (ws) => {
       ws.on('error', () => {});
@@ -51,7 +52,7 @@ function proxy(name, server, auth, instead) {
   server.on('tlsClientError', () => note({ to: name, line: 'a TLS handshake that failed' }));
   server.on('connect', (req, sock, head) => {
     sock.on('error', () => {});
-    note({ to: name, line: `CONNECT ${req.url}`, headers: about(req), auth: req.headers.authorization,
+    note({ to: name, line: `CONNECT ${req.url}`, headers: about(req), auth: req.headers.authorization, cookie: req.headers.cookie,
       ...((name === 'split' || name === 'ask') && { sni: sock.servername || null, client: sock.getPeerCertificate()?.subject?.CN || null, authorized: sock.authorized }) });
     if (instead) { instead(sock); return; }
     if (auth && req.headers['proxy-authorization'] !== auth) {
@@ -75,6 +76,16 @@ function proxy(name, server, auth, instead) {
   const servers = {
     stall: net.createServer((s) => { s.on("error", () => {}); s.resume(); }), // read ClientHello, never answer
     ws: origin('ws', http.createServer()), wss: origin('wss', https.createServer(tls)),
+    // Keep the authority identical across a wss -> ws redirect. Route the first TLS record or GET to its parser.
+    both: net.createServer((c) => {
+      c.on('error', () => {});
+      c.once('data', (d) => {
+        c.pause();
+        c.unshift(d);
+        (d[0] === 22 ? servers.wss : servers.ws).emit('connection', c);
+        if (d[0] !== 22) c.resume();
+      });
+    }),
     mtls: origin('mtls', https.createServer({ ...tls, ca: fs.readFileSync(caFile), requestCert: true, rejectUnauthorized: false })),
     open: proxy('open', http.createServer()), auth: proxy('auth', http.createServer(), `Basic ${Buffer.from('u:p').toString('base64')}`),
     secure: proxy('secure', https.createServer(tls)),

@@ -277,9 +277,9 @@ test('HTTPS proxies receive only their own client identity and verification sett
   } finally { s.stop(); }
 });
 
-test('an explicit redirect rechecks the route and leaves origin credentials behind on a change of authority', async (t) => {
+for (const who of ['naude', 'quaude']) test(`${who} scopes credentials on explicit redirects with and without a redirect observer`, async (t) => {
   if (process.env.WS_MODULE_RECORD) { t.skip('recording'); return; }
-  if (skipUnlessTjs(t) || skip(t)) return;
+  if ((who === 'quaude' && skipUnlessTjs(t)) || skip(t)) return;
   const s = await servers();
   try {
     const f = path.join(s.dir, 'redirect.cjs');
@@ -289,19 +289,34 @@ test('an explicit redirect rechecks the route and leaves origin credentials behi
       const W = require('ws');
       const tls = { ca: pem(R.ca), cert: pem(R.client.cert), key: pem(R.client.key) };
       const proxy = 'http://u:p@127.0.0.1:' + R.ports.auth;
-      const w = new W('wss://127.0.0.1:' + R.ports.wss + '/move', {
-        proxy, tls, followRedirects: true, headers: { Authorization: 'Bearer FIRST' }, handshakeTimeout: 5000
+      const go = (path, observe) => new Promise(resolve => {
+        const port = path === 'downgrade' ? R.ports.both : R.ports.wss;
+        const w = new W('wss://127.0.0.1:' + port + '/' + path, {
+          proxy, tls, followRedirects: true, headers: { Authorization: 'Bearer FIRST', Cookie: 'token=FIRST' }, handshakeTimeout: 5000
+        });
+        let redirects = 0, reply;
+        if (observe) w.on('redirect', () => { redirects++; });
+        w.on('message', d => { reply = JSON.parse(String(d)); w.close(); });
+        w.on('close', () => resolve({ redirects, reply }));
       });
-      w.on('message', d => { console.log(String(d)); w.close(); });
+      (async () => {
+        const out = [];
+        for (const observe of [false, true]) for (const path of ['move', 'downgrade', 'go']) out.push(await go(path, observe));
+        console.log(JSON.stringify(out));
+      })();
     `);
-    for (const who of ['naude', 'quaude']) {
-      fs.writeFileSync(s.rows.log, '');
-      assert.deepStrictEqual(await under(who, s, f), { path: '/landed', auth: null, client: null }, who);
-      const log = fs.readFileSync(s.rows.log, 'utf8').trim().split('\n').map(l => JSON.parse(l));
-      assert.deepStrictEqual(log.filter(e => e.line).map(e => [e.to, e.auth, e.proxyAuthorization]), [
-        ['auth', undefined, undefined], ['wss', 'Bearer FIRST', undefined],
-        ['auth', undefined, undefined], ['mtls', null, undefined],
-      ], who);
+    const replies = await under(who, s, f);
+    const log = fs.readFileSync(s.rows.log, 'utf8').trim().split('\n').map(l => JSON.parse(l)).filter(e => e.line);
+    const expected = [];
+    const requests = [];
+    for (const observed of [false, true]) for (const target of ['mtls', 'ws', 'wss']) {
+      const same = target === 'wss';
+      const auth = same ? 'Bearer FIRST' : null;
+      expected.push({ redirects: Number(observed), reply: { path: '/landed', auth, client: null } });
+      requests.push(['auth', undefined, undefined, undefined], ['wss', 'Bearer FIRST', 'token=FIRST', undefined],
+        ['auth', undefined, undefined, undefined], [target, auth, same ? 'token=FIRST' : undefined, undefined]);
     }
+    assert.deepStrictEqual(log.map(e => [e.to, e.auth, e.cookie, e.proxyAuthorization]), requests, who);
+    assert.deepStrictEqual(replies, expected, who);
   } finally { s.stop(); }
 });
