@@ -311,11 +311,10 @@ Unmeasured. Whether (a) is reached by anything but the hosted-project-folder upl
 
 test/node-shim-differential.test.cjs replays every call the pinned carve makes to fs, fs/promises, os, path, child_process, net, stream, events, buffer, util, tty, process and zlib under host node and under tjs + node-shim and judges every field against node's. What it tolerates is the exact (case, field) pairs of test/shim-differential/known-divergences.json, each under one cause named below (test/shim-differential/freeze.cjs regenerates the list from a measured run, as a reviewed diff). The gate (test/node-shim-differential.test.cjs) requires this heading, every cause in the json, and every UNCOVERED API below in backticks.
 
-Causes still listed:
-- DIFF-RM: `rmSync` with force through a regular file throws ENOTDIR where node succeeds (8 pairs on each of darwin and linux).
-- DIFF-MISSING-MEMBERS: `fs.promises` lacks chown, constants, glob, lchmod, lchown, mkdtempDisposable; `fs/promises.constants` is absent; `util.types` has 2 of node's predicates; `path.matchesGlob` refuses by name.
+The list contains 29 pairs across six causes.
+- DIFF-MISSING-MEMBERS covers the differences in `fs.promises` keys (only node exports lchmod, mkdtempDisposable and watch, only the shim exports fdatasync, fstat, fsync and futimes) and the value of `zlib.constants.ZLIB_VERNUM`.
 - DIFF-STDIO-CLASS: `process.stdout`/`stderr` are EventEmitters (node's a pipe here is a Socket); `process.env` is a plain object; `process.stdin` from /dev/null is a Readable where node's is an fs.ReadStream. Route: node's getStdout/getStdin, the class following uv_guess_handle's kind.
-- DIFF-ZLIB: a corrupt deflate block (`inflateRawSync("data\n")`) says "invalid compressed data" where node names zlib's (miniz gives no reason); `zlib.constants.ZLIB_VERNUM` is not node's.
+- DIFF-ZLIB covers the message for a corrupt deflate block (`inflateRawSync("data\n")`). The shim says "invalid compressed data" where node names zlib's error (miniz gives no reason).
 - DIFF-NET-SERVER: `net.createServer` throws (the named stub; see "`net.createServer` is a named throwing stub").
 - DIFF-UTIL-FORMAT: `util.inspect` is a home-grown approximation (an object node breaks past breakLength prints on one line). Route: port node's lib/internal/util/inspect.js and hold it to host node with a corpus.
 - DIFF-BUFFER-ENGINE-LIMITS: `buffer.constants.MAX_LENGTH`/`MAX_STRING_LENGTH` are QuickJS-ng's limits, on purpose.
@@ -323,7 +322,7 @@ Also open, not in the json: `readFileSync(p, {encoding:"ascii"})` answers a Buff
 
 NOT JUDGED (UNCOVERED in test/shim-differential/table.cjs, each with its reason there): `child_process.exec`, `child_process.execFile`, `child_process.execFileSync`, `child_process.execSync`, `child_process.spawn`, `child_process.spawnSync`, `events.once`, `events.setMaxListeners`, `fs.watch`, `fs.watchFile`, `fs.unwatchFile`, `net.connect`, `net.createConnection`, `os.setPriority`, `stream.finished`, `stream.PassThrough`, `stream.pipeline`, `stream.Readable`, `stream.Transform`, `stream.Writable`, `tty.ReadStream`, `util.deprecate`, `util.inherits`, `util.promisify`, `zlib.createBrotliDecompress`, `zlib.createGunzip`, `zlib.createGzip`, `zlib.createInflate`, `zlib.createInflateRaw`, `zlib.createUnzip`, `zlib.createZstdDecompress`.
 
-Measured: test/node-shim-differential.test.cjs at 2.1.330: darwin-arm64 with a fresh engine, 2092 calls judged, OK; node:24.22.0-alpine on ultimate-hat's docker (linux-x64, musl), 2089 judged, OK (2026-11-21). Not measured on NetBSD (no job has an engine, a provider and a node at once) or Windows (the jobs run named files only).
+On 2026-12-27 test/node-shim-differential.test.cjs judged 2259 calls at 2.1.337 on darwin-arm64 against node 26.15.0. Thirteen cases differed in the 29 listed fields. The earlier linux-x64 musl run judged 2089 calls at 2.1.330 on node:24.22.0-alpine (2026-11-21). NetBSD and Windows remain unmeasured here.
 
 #### /heapdump is broken on BOTH targets, and the presence gate cannot see it (2026-08-23)
 
