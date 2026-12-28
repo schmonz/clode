@@ -40,6 +40,7 @@ static int say(const char *what, int right) {
 }
 // waits for a child for up to 10 s, and tells if it ended with 0
 static int ended(int pid) {
+  if (pid <= 0) return 0;
   int st = 0, got = 0;
   double start = now();
   while (!(got = waitpid(pid, &st, WNOHANG)) && now() - start < 10) usleep(200);
@@ -81,10 +82,12 @@ static int killbusy(void) {
       for (long k = 0; k < 4; k++) pthread_create(&th, 0, taketurns, (void *)k);
       nap();
     }
+    if (pid < 0) return say(what, 0);
     usleep(3000 + i * 37 % 2000);
     kill(pid, SIGKILL);
     waitpid(pid, 0, 0);
     if (!(pid = fork())) _exit(0);
+    if (pid < 0) return say(what, 0);
     if (!ended(pid)) {
       fprintf(stderr, "a child hung after %d kills\n", i + 1);
       hung(what);
@@ -104,6 +107,7 @@ static int killwaiting(void) {
       for (k = 0; k < WAITERS; k++) pthread_create(&th, 0, waiter, &words[1 + i * WAITERS + k]);
       nap();
     }
+    if (pid < 0) return say("children killed while 120 threads wait, and a wait times out", 0);
     start = now();
     while (__atomic_load_n(&shared->ready, __ATOMIC_SEQ_CST) < WAITERS && now() - start < 10) usleep(1000);
     usleep(50000);
@@ -123,6 +127,7 @@ static int wakeother(void) {
     shared->ready = 1;
     _exit(futex(&words[0], FUTEX_WAIT_PRIVATE, 0, &most) != -1);
   }
+  if (pid < 0) return say("a wake of private memory wakes nobody in a child", 0);
   while (!__atomic_load_n(&shared->ready, __ATOMIC_SEQ_CST)) usleep(1000);
   usleep(100000);
   woke = futex(&words[0], FUTEX_WAKE_PRIVATE, 1, 0);
@@ -145,6 +150,7 @@ static int changed(const char *what, int op, int limit) {
         if (futex(&shared->word, op, 0, limit ? &t : 0) == -1 && errno != EAGAIN && errno != EINTR) _exit(1);
       _exit(0);
     }
+    if (pid < 0) return say(what, 0);
     while (!__atomic_load_n(&shared->ready, __ATOMIC_SEQ_CST)) usleep(1000);
     usleep(20000 + i * 17000);
     __atomic_store_n(&shared->word, 1, __ATOMIC_SEQ_CST);
@@ -171,6 +177,10 @@ static int together(const char *what, int sem) {
         sem ? sem_post(&shared->sem) : pthread_mutex_unlock(&shared->mu);
       }
       _exit(0);
+    }
+    if (pid[k] < 0) {
+      for (int j = 0; j < k; j++) ended(pid[j]);
+      return say(what, 0);
     }
   }
   for (k = 0; k < 2; k++) right &= ended(pid[k]);

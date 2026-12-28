@@ -31,11 +31,11 @@ static void *mapper(void *arg) {
 }
 static void toolong(int sig) {
   hung = 1;
-  kill(child, SIGKILL);  // it doesn't get to any other signal
+  if (child > 0) kill(child, SIGKILL);  // it doesn't get to any other signal
 }
 // up to FORKS children one after the other, or as many as a slow host makes in half a second, until one takes over 10 s
 static int test(const char *what, void *thread(void *), int spawn) {
-  int i, st;
+  int i, st, failed = 0;
   double start;
   pthread_t th[THREADS];
   quit = 0;
@@ -46,25 +46,35 @@ static int test(const char *what, void *thread(void *), int spawn) {
     int pid;
     if (spawn) {
       char *args[] = {self, "child", 0};
-      if (posix_spawn(&pid, self, 0, 0, args, environ)) return printf("%s: posix_spawn failed\n", what), 0;
+      if (posix_spawn(&pid, self, 0, 0, args, environ)) {
+        printf("%s: posix_spawn failed\n", what);
+        failed = 1;
+        break;
+      }
     } else if (!(pid = fork())) {
       calls();
       _exit(7);
+    }
+    if (pid < 0) {
+      printf("%s: fork failed\n", what);
+      failed = 1;
+      break;
     }
     child = pid;
     alarm(10);
     while (waitpid(pid, &st, 0) == -1) {
     }
     alarm(0);
+    child = 0;
     if (!hung && !(WIFEXITED(st) && WEXITSTATUS(st) == 7)) return printf("%s: child %d ended with %#x\n", what, i + 1, st), 0;
   }
   fprintf(stderr, "%s: %d children, %.3f s%s\n", what, i, now() - start, hung ? ", the last one hung" : "");
   quit = 1;
-  printf("%s: %d\n", what, !hung);
+  printf("%s: %d\n", what, !hung && !failed);
   fflush(stdout);
   if (hung) _exit(1);
   for (i = 0; i < THREADS; i++) pthread_join(th[i], 0);
-  return 1;
+  return !hung && !failed;
 }
 int main(int argc, char **argv) {
   if (argc > 1) return calls(), 7;
