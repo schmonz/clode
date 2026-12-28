@@ -2291,7 +2291,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code != 'false'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # The full soak has a 220-minute file watchdog. Reserve another 40 minutes for
+    # setup and four builds, 60 for the other serial tests and 10 for the report.
+    timeout-minutes: 330
     defaults:
       run:
         shell: bash

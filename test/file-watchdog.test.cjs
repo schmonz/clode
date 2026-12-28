@@ -111,6 +111,21 @@ test('limitFor: the default, or a file named in OVERRIDES', () => {
   assert.strictEqual(W.limitFor(path.join(W.REPO, 'test', 'unicode-data-fresh.test.cjs')), W.OVERRIDES['test/unicode-data-fresh.test.cjs'].ms);
 });
 
+const soakLimit = W.limitFor(path.join(W.REPO, 'test', 'baude-soak.online.test.cjs'));
+test('the baude soak watchdog allows all 100 runs and provisioning the guest', () => {
+  const harness = 100 * 120000;  // spawnSync timeout in baude-soak.online.test.cjs
+  assert.ok(soakLimit >= harness + 20 * 60000, 'allow 20 minutes for download and assembly before the harness starts');
+  assert.strictEqual(W.limitFor(path.join(W.REPO, 'test', 'blink-claude.online.test.cjs')), W.DEFAULT_LIMIT_MS);
+});
+
+test('the Linux Blink job leaves time for serial builds, other tests and upload around the full soak', () => {
+  const ci = fs.readFileSync(path.join(W.REPO, CI), 'utf8');
+  const blink = require('./ci-gates.cjs').jobBlocks(ci).get('linux-x64-blink');
+  assert.doesNotMatch(blink, /BAUDE_SOAK_N/, 'keep the default 100 runs');
+  const minutes = Number(/^    timeout-minutes: (\d+)$/m.exec(blink)?.[1]);
+  assert.ok(minutes >= soakLimit / 60000 + 110, 'budget 110 minutes beyond the soak watchdog');
+});
+
 // The wiring, read from source, so a guard: both of run.mjs's node --test passes carry the preload; so does EVERY
 // `node ... --test` a workflow or action runs directly (a hang there would burn the job's whole 6h timeout); and every
 // override names a test file that exists, with a reason, above the default (an override below it is a typo).
