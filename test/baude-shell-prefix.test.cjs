@@ -49,16 +49,17 @@ function which(name) {
   return null;
 }
 
-// A dir of recording stand-ins: each writes its own path to $OUT.who, its arguments to $OUT.args (each followed by
+// A dir of recording stand-ins: use printf's path because OpenBSD sh has no printf builtin and PATH is only this dir.
+// Each writes its own path to $OUT.who, its arguments to $OUT.args (each followed by
 // \001), and the command to $OUT: CLODE_BAUDE_COMMAND when it is set (a shell's), else its last argument (a user's
 // prefix's); $OUT.env says which ("set" or "unset").
 function standIns(dir, names) {
   fs.mkdirSync(dir, { recursive: true });
   for (const n of names) {
-    fs.writeFileSync(path.join(dir, n), '#!/bin/sh\nprintf %s "$0" >"$OUT.who"; : >"$OUT.args"\n'
-      + 'for a; do printf \'%s\\001\' "$a" >>"$OUT.args"; last=$a; done\n'
-      + 'if [ -n "${CLODE_BAUDE_COMMAND+x}" ]; then printf %s "$CLODE_BAUDE_COMMAND" >"$OUT"; printf set >"$OUT.env"\n'
-      + 'else printf %s "$last" >"$OUT"; printf unset >"$OUT.env"; fi\n', { mode: 0o755 });
+    fs.writeFileSync(path.join(dir, n), '#!/bin/sh\n/usr/bin/printf %s "$0" >"$OUT.who"; : >"$OUT.args"\n'
+      + 'for a; do /usr/bin/printf \'%s\\001\' "$a" >>"$OUT.args"; last=$a; done\n'
+      + 'if [ -n "${CLODE_BAUDE_COMMAND+x}" ]; then /usr/bin/printf %s "$CLODE_BAUDE_COMMAND" >"$OUT"; /usr/bin/printf set >"$OUT.env"\n'
+      + 'else /usr/bin/printf %s "$last" >"$OUT"; /usr/bin/printf unset >"$OUT.env"; fi\n', { mode: 0o755 });
   }
 }
 
