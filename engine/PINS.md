@@ -5,6 +5,12 @@ txiki.js v26.11.0 5133e8a48d57d0634705915537247c8abcc4d6de 2026-11-01
 #   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j$(getconf _NPROCESSORS_ONLN)
 # caveat: on AppleDouble-writing mounts, delete `._*` sidecars first (find . -name '._*' -delete)
 #   or wamr's source globs pick up `._foo.c` files and the build fails.
+c-ares v1.34.9 bc91829cce983a35ec01f5dbc05465858a3df469 2026-12-27
+# c-ares: https://github.com/c-ares/c-ares.git, Node 26.15.0's resolver version.
+# Source phase checks the tag's commit, exports it under txiki.js/deps/c-ares
+# (including LICENSE.md) for offline guests. Static C library, configured by
+# the target CMake toolchain on Windows and Unix. libuv owns socket readiness
+# and timers, so no c-ares worker thread or system c-ares package is required.
 anita 2.18 gson.org-tarball 2026-07-06
 # anita: PyPI "anita" is an unrelated proof-assistant; install http://www.gson.org/netbsd/anita/download/anita-2.18.tar.gz
 netbsd 10.1 cdn 2026-07-06

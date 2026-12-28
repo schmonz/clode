@@ -543,8 +543,8 @@ function checkoutIsIntact(dir) {
   return fs.existsSync(path.join(dir, '.git')) && fs.existsSync(path.join(dir, 'CMakeLists.txt'));
 }
 
-function ensureCheckout(name, url) {
-  const dir = path.join(vendor, name);
+function ensureCheckout(name, url, parent = vendor) {
+  const dir = path.join(parent, name);
   if (fs.existsSync(dir) && !checkoutIsIntact(dir)) {
     // Remove the husk rather than cloning over it: git refuses a non-empty target,
     // and a partial tree is worth nothing anyway.
@@ -552,7 +552,7 @@ function ensureCheckout(name, url) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
   if (!fs.existsSync(dir)) {
-    fs.mkdirSync(vendor, { recursive: true });
+    fs.mkdirSync(parent, { recursive: true });
     run('git', ['clone', '--recurse-submodules', '--depth', '1', '--branch', pin(name), url, dir]);
   }
   // The tag must still mean what PINS.md recorded (a moved tag or a stale
@@ -3824,6 +3824,14 @@ if (buildOnly) {
   }
 } else {
   tjsDir = ensureCheckout('txiki.js', 'https://github.com/saghul/txiki.js.git');
+  // A warm checkout can be copied and rebuilt offline. Keep the verified
+  // checkout with txiki's other git metadata, outside the guest source tar.
+  // Export only pinned files to deps, with no .git or host build products.
+  const cares = ensureCheckout('c-ares', 'https://github.com/c-ares/c-ares.git',
+    path.join(tjsDir, '.git', 'clode-vendor'));
+  const caresDest = path.join(tjsDir, 'deps/c-ares');
+  fs.mkdirSync(caresDest);
+  run('git', ['-C', cares, '--work-tree=' + caresDest, 'checkout', 'HEAD', '--', '.']);
   applyPatches(tjsDir, 'txiki-');
   // quickjs-ng patches apply to the submodule checkout (paths are relative
   // to deps/quickjs, matching their a/quickjs.c form). Wired into the
