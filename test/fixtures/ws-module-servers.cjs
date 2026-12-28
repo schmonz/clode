@@ -21,6 +21,7 @@ const tls = { cert: fs.readFileSync(certFile), key: fs.readFileSync(keyFile) };
 const note = (o) => fs.appendFileSync(log, `${JSON.stringify(o)}\n`);
 const ports = {};
 const wss = new WebSocketServer({ noServer: true, handleProtocols: (p) => [...p][0] || false });
+const compressed = new WebSocketServer({ noServer: true, perMessageDeflate: true });
 
 function origin(name, server) {
   server.on(name === 'ws' ? 'connection' : 'secureConnection', (c) => c.on('error', () => {}));
@@ -34,8 +35,16 @@ function origin(name, server) {
     if (req.url === '/reject') { sock.end('HTTP/1.1 403 Forbidden\r\ncf-mitigated: challenge\r\nContent-Length: 2\r\n\r\nno'); return; }
     if (req.url === '/go') { sock.end('HTTP/1.1 302 Found\r\nLocation: /landed\r\nContent-Length: 0\r\n\r\n'); return; }
     if (req.url === '/move') { sock.end(`HTTP/1.1 302 Found\r\nLocation: wss://127.0.0.1:${ports.mtls}/landed\r\nContent-Length: 0\r\n\r\n`); return; }
+    if (req.url === '/other') { sock.end(`HTTP/1.1 302 Found\r\nLocation: wss://localhost:${ports.mtls}/landed\r\nContent-Length: 0\r\n\r\n`); return; }
     if (req.url === '/downgrade') { sock.end(`HTTP/1.1 302 Found\r\nLocation: ws://127.0.0.1:${ports.both}/landed\r\nContent-Length: 0\r\n\r\n`); return; }
-    if (req.url === '/silent') return;
+    if (req.url === '/silent') { sock.resume(); return; }
+    if (req.url === '/large') {
+      compressed.handleUpgrade(req, sock, head, (ws) => {
+        ws.on('error', () => {});
+        ws.send(Buffer.alloc(8 * 1024 * 1024));
+      });
+      return;
+    }
     wss.handleUpgrade(req, sock, head, (ws) => {
       ws.on('error', () => {});
       if (req.url === '/ping') ws.ping('there?');
@@ -68,13 +77,26 @@ function proxy(name, server, auth, instead) {
       up.pipe(sock); sock.pipe(up);
     });
     up.on('error', () => sock.destroy());
+    up.on('close', () => sock.resume());
     sock.on('close', () => up.destroy());
   });
   return server;
 }
 (async () => {
   const servers = {
-    stall: net.createServer((s) => { s.on("error", () => {}); s.resume(); }), // read ClientHello, never answer
+    stall: net.createServer((s) => {
+      s.on('error', () => {});
+      s.once('data', (d) => note({ to: 'stall', record: d[0] })); // read ClientHello, never answer
+      s.resume();
+    }),
+    delayed: net.createServer((s) => {
+      s.on('error', () => {});
+      s.once('data', (d) => {
+        s.pause();
+        s.unshift(d);
+        setTimeout(() => { if (!s.destroyed) servers.wss.emit('connection', s); }, 150);
+      });
+    }),
     ws: origin('ws', http.createServer()), wss: origin('wss', https.createServer(tls)),
     // Keep the authority identical across a wss -> ws redirect. Route the first TLS record or GET to its parser.
     both: net.createServer((c) => {
@@ -89,13 +111,22 @@ function proxy(name, server, auth, instead) {
     mtls: origin('mtls', https.createServer({ ...tls, ca: fs.readFileSync(caFile), requestCert: true, rejectUnauthorized: false })),
     open: proxy('open', http.createServer()), auth: proxy('auth', http.createServer(), `Basic ${Buffer.from('u:p').toString('base64')}`),
     secure: proxy('secure', https.createServer(tls)),
+    quiet: proxy('quiet', https.createServer(tls), null, (s) => s.resume()),
     ask: proxy('ask', https.createServer({ ...tls, ca: fs.readFileSync(caFile), requestCert: true, rejectUnauthorized: false })),
     split: proxy('split', https.createServer({ cert: fs.readFileSync(proxyCert), key: fs.readFileSync(proxyKey),
       ca: fs.readFileSync(proxyCa), requestCert: true, rejectUnauthorized: false }), `Basic ${Buffer.from('u:p').toString('base64')}`),
     refuse: proxy('refuse', http.createServer(), null, (s) => s.end('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n')),
-    hangup: proxy('hangup', http.createServer(), null, (s) => s.destroy()), mute: proxy('mute', http.createServer(), null, () => {}),
+    hangup: proxy('hangup', http.createServer(), null, (s) => s.destroy()), mute: proxy('mute', http.createServer(), null, (s) => s.resume()),
   };
-  for (const [name, s] of Object.entries(servers)) { await new Promise((r) => { s.listen(0, '127.0.0.1', r); }); ports[name] = s.address().port; }
+  for (const [name, s] of Object.entries(servers)) {
+    // Separate from the native rows. Observe the TCP peers, including TLS connections that never finish.
+    if (process.env.WS_PEERS) s.on('connection', (c) => {
+      fs.appendFileSync(process.env.WS_PEERS, '+');
+      c.once('close', () => fs.appendFileSync(process.env.WS_PEERS, '-'));
+    });
+    await new Promise((r) => { s.listen(0, '127.0.0.1', r); });
+    ports[name] = s.address().port;
+  }
   // a port nothing listens on
   const s = net.createServer(); await new Promise((r) => { s.listen(0, '127.0.0.1', r); }); ports.dead = s.address().port; s.close();
   process.stdout.write(`PORTS ${JSON.stringify(ports)}\n`);

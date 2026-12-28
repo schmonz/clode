@@ -2402,6 +2402,7 @@ function _checkBunTls(tlsOpts, url, where = 'fetch') {
   try { scheme = new URL(String(url && url.url !== undefined ? url.url : url)).protocol; } catch (_) { /* unparsed: checked */ }
   if (scheme !== null && scheme !== 'https:' && scheme !== 'wss:') return;
   if (typeof tlsOpts !== 'object') throw _tlsRefusal('(object)', 'tls is not an object', where);
+  if (where === 'WebSocket' && tlsOpts.pfx != null) throw _tlsRefusal('pfx', 'no per-connection setting for it', where);
   for (const k of BUN_TLS_REFUSED) {
     if (tlsOpts[k] !== undefined && tlsOpts[k] !== null) throw _tlsRefusal(k, 'no per-connection setting for it', where);
   }
@@ -2572,7 +2573,7 @@ function BunWebSocket(url, opts){
 }
 function _nativeWsClient(url, opts, policy) {
   if (UNDER_TJS && typeof _nativeWS === 'function') {                          // native tjs WS (header-capable)
-    if (opts) _checkBunTls(opts.tls, url, 'WebSocket');                        // lws: default trust only
+    if (opts) _checkEngineWsOptions(opts, opts.tls, url, true);
     const o = _nativeWsOptions(opts);
     if (policy) o.proxy = policy;
     return _wsShape(_wsProxyErrors(new _nativeWS(url, o), url));               // + the ws surface the bundle uses
@@ -3062,19 +3063,24 @@ function _wsClient(real, url, protocols, options, newTarget, globalOptions = nul
 // engine answers pings itself); terminate() is a close; close() with no code or one of 1001-1014 sends 1000.
 const _WS_ENGINE_REFUSED = { followRedirects: [false], maxPayload: [], protocolVersion: [13], finishRequest: [], signal: [],
   autoPong: [true], secureContext: [], secureProtocol: [], generateMask: [] };
+function _checkEngineWsOptions(opts, tls, url, native) {
+  for (const [k, inert] of Object.entries(_WS_ENGINE_REFUSED)) {
+    const v = opts[k];
+    if (v !== undefined && v !== null && !inert.includes(v)) throw _bunOptionError('WebSocket', k, 'the native WebSocket has no setting for it');
+  }
+  // Only the ws-shaped adapter below implements its own handshake timer.
+  if (native && opts.handshakeTimeout > 0) throw _bunOptionError('WebSocket', 'handshakeTimeout', 'the native WebSocket has no handshake timer');
+  _checkBunTls(tls, url, 'WebSocket');
+}
 class _EngineWs extends require('events') {
   constructor(u, protocols, opts, bunTls, policy) {
     super();
-    for (const [k, inert] of Object.entries(_WS_ENGINE_REFUSED)) {
-      const v = opts[k];
-      if (v !== undefined && v !== null && !inert.includes(v)) throw _bunOptionError('WebSocket', k, 'a wss: connection through a proxy is the engine\'s own WebSocket, which has no setting for it');
-    }
     if (protocols === undefined) protocols = opts.protocols;
     const list = protocols === undefined || protocols === null ? [] : [].concat(protocols);
     const target = new URL(u.href);
     if (target.protocol === 'https:' || target.protocol === 'http:') target.protocol = target.protocol.replace('http', 'ws');
     if (target.hash) throw new SyntaxError('The URL contains a fragment identifier');
-    _checkBunTls(bunTls || _pickSet(opts, [..._WS_NODE_TLS, 'ALPNProtocols']), target.href, 'WebSocket');
+    _checkEngineWsOptions(opts, bunTls || _pickSet(opts, [..._WS_NODE_TLS, 'ALPNProtocols']), target.href, false);
     const headers = {};
     for (const [k, v] of Object.entries(opts.headers || {})) if (v !== undefined) headers[k] = Array.isArray(v) ? v.join(', ') : String(v);
     if (opts.origin) headers.Origin = opts.origin;
