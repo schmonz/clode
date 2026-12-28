@@ -165,8 +165,9 @@ const NET_CONNECT = {
 const TLS_CONNECT = {
   tls: true,
   honoured: { ...Object.fromEntries(Object.keys(NET_CONNECT.honoured).map((k) => [k, T('node-shim-net-client.test.cjs', NET_CLIENT.tls)])),
-    highWaterMark: T('node-shim-net-client.test.cjs', NET_CLIENT.tls) },
-  refused: { ...NET_CONNECT.refused, path: 'the engine dials TCP only (no unix-domain socket)', socket: HTTPS_REQUEST.refused.socket },
+    highWaterMark: T('node-shim-net-client.test.cjs', NET_CLIENT.tls),
+    socket: T('node-shim-tls-options.test.cjs', 'tls.connect wraps connected TCP and TLS sockets with independent verification') },
+  refused: { ...NET_CONNECT.refused, path: 'the engine dials TCP only (no unix-domain socket)' },
 };
 const POOLING = 'BACKLOG.md "node-shim http has no connection pool": every request is its own connection (Connection: close); '
   + 'refusing would break the agents the bundle builds by default (keepAlive: true, maxSockets: 50/1), and a pool is not cheap';

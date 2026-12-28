@@ -1,0 +1,305 @@
+diff --git a/src/mod_tls.c b/src/mod_tls.c
+index e62cf354..cf87858b 100644
+--- a/src/mod_tls.c
++++ b/src/mod_tls.c
+@@ -169,4 +169,5 @@ typedef struct TJSTlsStream {
+     int tls_state;
+     bool is_server;
++    bool session; /* handle-free client */
+
+     /* ALPN protocols (kept alive for mbedtls which stores pointers, not copies) */
+@@ -286,4 +287,8 @@ static int tjs_tls_bio_recv(void *opaque, unsigned char *buf, size_t len) {
+ static int tjs_tls_bio_send(void *opaque, const unsigned char *buf, size_t len) {
+     TJSTlsStream *s = opaque;
++    /* Drain after each session operation. Bound even an unusually large mTLS flight. */
++    if (s->session && len > TLS_BUF_RETAIN_MAX - s->bio_out.len) {
++        return MBEDTLS_ERR_SSL_BUFFER_TOO_SMALL;
++    }
+     if (tjs_tlsbuf_write(&s->bio_out, buf, len)) {
+         return MBEDTLS_ERR_SSL_ALLOC_FAILED;
+@@ -1249,21 +1254,5 @@ static JSValue tjs_tls_cb_set(JSContext *ctx, JSValue this_val, JSValue value, i
+ }
+
+-static void tjs_tls_finalizer(JSRuntime *rt, JSValue val) {
+-    TJSTlsStream *s = JS_GetOpaque(val, tjs__class_id_rt(rt, TJS_CLASS_TLS));
+-    if (!s) {
+-        return;
+-    }
+-
+-    for (int i = 0; i < TLS_CB_MAX; i++) {
+-        JS_FreeValueRT(rt, s->callbacks[i]);
+-    }
+-
+-    /* A pinned stream holds a ref to itself, so it can't be finalized until the
+-     * pin is released (on stop/close, accept completion, or at teardown).
+-     * Likewise the request pin, until its last in-flight request completes. */
+-    CHECK(JS_IsUndefined(s->pin.obj));
+-    CHECK(JS_IsUndefined(s->req_pin.pin.obj));
+-    JS_FreeValueRT(rt, s->server);
+-
++static void tjs_tls_free_context(TJSTlsStream *s) {
+     mbedtls_ssl_free(&s->ssl);
+     mbedtls_ssl_config_free(&s->conf);
+@@ -1286,5 +1275,24 @@ static void tjs_tls_finalizer(JSRuntime *rt, JSValue val) {
+     tjs__free(s->cert_pem);
+     tjs__free(s->key_pem);
++}
+
++static void tjs_tls_finalizer(JSRuntime *rt, JSValue val) {
++    TJSTlsStream *s = JS_GetOpaque(val, tjs__class_id_rt(rt, TJS_CLASS_TLS));
++    if (!s) {
++        return;
++    }
++
++    for (int i = 0; i < TLS_CB_MAX; i++) {
++        JS_FreeValueRT(rt, s->callbacks[i]);
++    }
++
++    /* A pinned stream holds a ref to itself, so it can't be finalized until the
++     * pin is released (on stop/close, accept completion, or at teardown).
++     * Likewise the request pin, until its last in-flight request completes. */
++    CHECK(JS_IsUndefined(s->pin.obj));
++    CHECK(JS_IsUndefined(s->req_pin.pin.obj));
++    JS_FreeValueRT(rt, s->server);
++
++    tjs_tls_free_context(s);
+     s->finalized = 1;
+     if (s->closed) {
+@@ -1380,4 +1388,10 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
+                 pret = MBEDTLS_ERR_X509_CERT_UNKNOWN_FORMAT;
+             }
++            if (pret == 0 && s->session) {
++                pret = mbedtls_pk_check_pair(&s->own_cert.pk, &s->own_key, tjs__entropy_uv, NULL);
++            }
++            if (pret == 0) {
++                pret = mbedtls_ssl_conf_own_cert(&s->conf, &s->own_cert, &s->own_key);
++            }
+             if (pret != 0) {
+                 JS_FreeCString(ctx, cert_pem);
+@@ -1387,5 +1401,4 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
+                 return pret;
+             }
+-            mbedtls_ssl_conf_own_cert(&s->conf, &s->own_cert, &s->own_key);
+
+             /* Cache PEM for server so accepted connections can re-parse directly. */
+@@ -1433,11 +1446,22 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
+                     }
+                     JS_FreeValue(ctx, item);
++                    if (!s->alpn_protocols[i]) {
++                        ret = MBEDTLS_ERR_SSL_ALLOC_FAILED;
++                        break;
++                    }
+                 }
+                 s->alpn_protocols[len] = NULL;
+-                mbedtls_ssl_conf_alpn_protocols(&s->conf, (const char **) s->alpn_protocols);
++                if (ret == 0) {
++                    ret = mbedtls_ssl_conf_alpn_protocols(&s->conf, (const char **) s->alpn_protocols);
++                }
++            } else {
++                ret = MBEDTLS_ERR_SSL_ALLOC_FAILED;
+             }
+         }
+     }
+     JS_FreeValue(ctx, alpn_val);
++    if (s->session && ret != 0) {
++        return ret;
++    }
+
+     /* Finalize SSL setup */
+@@ -1451,4 +1475,5 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
+     if (!s->is_server) {
+         JSValue sni_val = JS_GetPropertyStr(ctx, options, "sni");
++        ret = MBEDTLS_ERR_SSL_BAD_INPUT_DATA;
+         if (JS_IsString(sni_val)) {
+             const char *sni = JS_ToCString(ctx, sni_val);
+@@ -1461,9 +1486,12 @@ static int tjs_tls_configure(JSContext *ctx, TJSTlsStream *s, JSValue options) {
+                     s->peer_ip_len = 16;
+                 }
+-                mbedtls_ssl_set_hostname(&s->ssl, s->peer_ip_len > 0 ? NULL : sni);
++                ret = mbedtls_ssl_set_hostname(&s->ssl, s->peer_ip_len > 0 ? NULL : sni);
+                 JS_FreeCString(ctx, sni);
+             }
+         }
+         JS_FreeValue(ctx, sni_val);
++        if (s->session && ret != 0) {
++            return ret;
++        }
+     }
+
+@@ -1659,4 +1687,152 @@ static const JSCFunctionListEntry tjs_tls_proto_funcs[] = {
+ /* clang-format on */
+
++/* CLODE: TLS over an already connected byte stream. A separate class means no
++ * TCP handle, no libuv callbacks/pins, and no way to invoke TLSTcp methods on
++ * an uninitialized handle. No JS references survive a call. */
++static void tls_session_free(JSRuntime *rt, JSValue val) {
++    TJSTlsStream *s = JS_GetOpaque(val, tjs__class_id_rt(rt, TJS_CLASS_TLS_SESSION));
++    if (s) {
++        tjs_tls_free_context(s);
++        tjs__free(s);
++    }
++}
++
++static JSClassDef tls_session_class = {
++    "TLSSession",
++    .finalizer = tls_session_free,
++};
++
++static JSValue tls_session_new(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
++    if (!JS_IsObject(argv[0])) {
++        return JS_ThrowTypeError(ctx, "TLS options required");
++    }
++    JSValue obj = JS_NewObjectClass(ctx, tjs__class_id(ctx, TJS_CLASS_TLS_SESSION));
++    if (JS_IsException(obj)) {
++        return obj;
++    }
++    TJSTlsStream *s = tjs__mallocz(sizeof(*s));
++    if (!s) {
++        JS_FreeValue(ctx, obj);
++        return JS_ThrowOutOfMemory(ctx);
++    }
++    JS_SetOpaque(obj, s);
++    s->ctx = ctx;
++    s->session = true;
++    int ret = tjs_tls_configure(ctx, s, argv[0]);
++    if (ret != 0 || JS_HasException(ctx)) {
++        JS_FreeValue(ctx, obj);
++        if (JS_HasException(ctx)) {
++            return JS_EXCEPTION;
++        }
++        char why[128];
++        mbedtls_strerror(ret, why, sizeof(why));
++        return JS_ThrowPlainError(ctx, "TLS configuration failed: %s", why);
++    }
++    s->tls_state = TLS_STATE_HANDSHAKING;
++    return obj;
++}
++
++enum { SESSION_FEED, SESSION_OUTPUT, SESSION_HANDSHAKE, SESSION_ALPN, SESSION_READ, SESSION_WRITE, SESSION_NOTIFY };
++
++static JSValue tls_session_step(JSContext *ctx, JSValue self, int argc, JSValue *argv, int op) {
++    TJSTlsStream *s = JS_GetOpaque2(ctx, self, tjs__class_id(ctx, TJS_CLASS_TLS_SESSION));
++    if (!s) {
++        return JS_EXCEPTION;
++    }
++    if (op == SESSION_OUTPUT) {
++        if (!s->bio_out.len) {
++            return JS_NULL;
++        }
++        JSValue data = JS_NewUint8ArrayCopy(ctx, s->bio_out.data, s->bio_out.len);
++        s->bio_out.len = 0;
++        return data;
++    }
++    if (s->tls_state == TLS_STATE_ERROR || s->bio_out.len) {
++        return JS_ThrowPlainError(ctx, "TLS failed or output not drained");
++    }
++    size_t len;
++    uint8_t *data;
++    if (op == SESSION_FEED) {
++        data = JS_GetUint8Array(ctx, &len, argv[0]);
++        if (!data) {
++            return JS_EXCEPTION;
++        }
++        /* The caller only feeds on WANT_READ, one transport read at a time. */
++        if (s->bio_in.len || len > sizeof(s->read_buf)) {
++            return JS_ThrowRangeError(ctx, "TLS input buffer full");
++        }
++        if (tjs_tlsbuf_write(&s->bio_in, data, len)) {
++            return JS_ThrowOutOfMemory(ctx);
++        }
++        return JS_UNDEFINED;
++    }
++    int ret;
++    size_t pending;
++    if (op == SESSION_HANDSHAKE) {
++        if (s->tls_state != TLS_STATE_HANDSHAKING) {
++            return JS_ThrowPlainError(ctx, "TLS already established");
++        }
++        do {
++            pending = s->bio_in.len;
++            ret = mbedtls_ssl_handshake(&s->ssl);
++        } while (ret == MBEDTLS_ERR_SSL_WANT_READ && s->bio_in.len && s->bio_in.len < pending);
++        if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
++            return JS_FALSE;
++        }
++        if (ret == 0) {
++            s->tls_state = TLS_STATE_ESTABLISHED;
++            return JS_TRUE;
++        }
++    } else if (s->tls_state != TLS_STATE_ESTABLISHED && !(op == SESSION_READ && s->tls_state == TLS_STATE_CLOSING)) {
++        return JS_ThrowPlainError(ctx, "TLS not open");
++    } else if (op == SESSION_ALPN) {
++        const char *alpn = mbedtls_ssl_get_alpn_protocol(&s->ssl);
++        return alpn ? JS_NewString(ctx, alpn) : JS_NULL;
++    } else if (op == SESSION_READ) {
++        do {
++            pending = s->bio_in.len;
++            ret = mbedtls_ssl_read(&s->ssl, s->read_buf, 16384);
++            /* A non-fatal alert can also yield WANT_READ before consuming all input. */
++        } while (ret == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET ||
++                 (ret == MBEDTLS_ERR_SSL_WANT_READ && s->bio_in.len && s->bio_in.len < pending));
++        if (ret == MBEDTLS_ERR_SSL_WANT_READ) {
++            return JS_UNDEFINED;
++        }
++        if (ret == 0 || ret == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY) {
++            return JS_NULL;
++        }
++        if (ret > 0) {
++            return JS_NewUint8ArrayCopy(ctx, s->read_buf, ret);
++        }
++    } else if (op == SESSION_WRITE) {
++        data = JS_GetUint8Array(ctx, &len, argv[0]);
++        if (!data) {
++            return JS_EXCEPTION;
++        }
++        ret = mbedtls_ssl_write(&s->ssl, data, len > 16384 ? 16384 : len);
++        if (ret > 0) {
++            return JS_NewInt32(ctx, ret);
++        }
++    } else {
++        ret = mbedtls_ssl_close_notify(&s->ssl);
++        if (ret == 0) {
++            s->tls_state = TLS_STATE_CLOSING;
++            return JS_UNDEFINED;
++        }
++    }
++    s->tls_state = TLS_STATE_ERROR;
++    return JS_Throw(ctx, tjs_tls_handshake_error(s, ret));
++}
++
++static const JSCFunctionListEntry tls_session_funcs[] = {
++    JS_CFUNC_MAGIC_DEF("feed", 1, tls_session_step, SESSION_FEED),
++    JS_CFUNC_MAGIC_DEF("output", 0, tls_session_step, SESSION_OUTPUT),
++    JS_CFUNC_MAGIC_DEF("handshake", 0, tls_session_step, SESSION_HANDSHAKE),
++    JS_CFUNC_MAGIC_DEF("alpn", 0, tls_session_step, SESSION_ALPN),
++    JS_CFUNC_MAGIC_DEF("read", 0, tls_session_step, SESSION_READ),
++    JS_CFUNC_MAGIC_DEF("write", 1, tls_session_step, SESSION_WRITE),
++    JS_CFUNC_MAGIC_DEF("closeNotify", 0, tls_session_step, SESSION_NOTIFY),
++};
++
+ void tjs__mod_tls_init(JSContext *ctx, JSValue ns) {
+     JSValue proto, obj;
+@@ -1669,4 +1845,13 @@ void tjs__mod_tls_init(JSContext *ctx, JSValue ns) {
+     obj = JS_NewCFunction2(ctx, tjs_tls_constructor, "TLSTcp", 1, JS_CFUNC_constructor, 0);
+     JS_DefinePropertyValueStr(ctx, ns, "TLSTcp", obj, JS_PROP_C_W_E);
++
++    CHECK_EQ(tjs__class_register(ctx, TJS_CLASS_TLS_SESSION, &tls_session_class), 0);
++    proto = JS_NewObject(ctx);
++    JS_SetPropertyFunctionList(ctx, proto, tls_session_funcs, countof(tls_session_funcs));
++    JS_SetClassProto(ctx, tjs__class_id(ctx, TJS_CLASS_TLS_SESSION), proto);
++    JSValue global = JS_GetGlobalObject(ctx);
++    obj = JS_NewCFunction(ctx, tls_session_new, "__tjs_tls_session", 1);
++    JS_DefinePropertyValueStr(ctx, global, "__tjs_tls_session", obj, JS_PROP_C_W_E);
++    JS_FreeValue(ctx, global);
+ }
+
+diff --git a/src/private.h b/src/private.h
+index 424398df..05537640 100644
+--- a/src/private.h
++++ b/src/private.h
+@@ -127,4 +127,5 @@ typedef enum {
+     TJS_CLASS_PIPE,
+     TJS_CLASS_TLS,
++    TJS_CLASS_TLS_SESSION,
+     TJS_CLASS_UDP,
+     TJS_CLASS_SIGNAL_HANDLER,

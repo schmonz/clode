@@ -43,17 +43,18 @@ function opensslEnv(dir) {
 //   client        a client-auth certificate signed by ca (mTLS)
 //   ecClient      a self-signed client-auth certificate with an EC (P-256) key; ecClient2 another
 //   expired       like leaf but valid only in 2020; null when this openssl lacks -not_before/-not_after (< 3.4)
-function testPki(dir) {
+function testPki(dir, { proxy = false } = {}) {
   const config = path.join(dir, 'pki-openssl.cnf');
   fs.writeFileSync(config, ['[ req ]', 'distinguished_name = dn', 'prompt = no', '[ dn ]', 'CN = x',
     '[ v3_ca ]', 'basicConstraints = critical,CA:TRUE', 'keyUsage = critical,keyCertSign,cRLSign', 'subjectKeyIdentifier = hash',
     '[ leaf ]', 'basicConstraints = CA:FALSE', 'subjectAltName = DNS:localhost,IP:127.0.0.1', 'extendedKeyUsage = serverAuth',
+    '[ proxy ]', 'basicConstraints = CA:FALSE', 'subjectAltName = DNS:proxy.test', 'extendedKeyUsage = serverAuth',
     '[ client ]', 'basicConstraints = CA:FALSE', 'extendedKeyUsage = clientAuth', ''].join('\n'));
   const env = { ...process.env, OPENSSL_CONF: config };
   const ossl = (...a) => execFileSync('openssl', a, { env, stdio: 'pipe' });
   const p = (n) => path.join(dir, n);
   // one fixed serial per certificate name: unique within this PKI, which is all a verifier asks of an issuer
-  const serial = (n) => 1000 + ['inter', 'leaf', 'leafInter', 'client', 'expired'].indexOf(n);
+  const serial = (n) => 1000 + ['inter', 'leaf', 'leafInter', 'client', 'expired', 'proxy', 'proxyClient'].indexOf(n);
   const made = (n) => ({ cert: p(`${n}.pem`), key: p(`${n}-key.pem`) });
   const root = (n, cn) => ossl('req', '-config', config, '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', p(`${n}-key.pem`),
     '-out', p(`${n}.pem`), '-days', '2', '-subj', `/CN=${cn}`, '-extensions', 'v3_ca');
@@ -71,12 +72,18 @@ function testPki(dir) {
     ossl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', p(`${n}-key.pem`));
     ossl('req', '-config', config, '-x509', '-key', p(`${n}-key.pem`), '-out', p(`${n}.pem`), '-days', '2', '-subj', '/CN=ec client', '-extensions', 'client');
   }
+  // Only the transport tests need two mutually authenticated TLS sessions.
+  if (proxy) {
+    csr('proxy', 'proxy.test'); sign('proxy', 'ca2', 'proxy');
+    csr('proxyClient', 'proxy client'); sign('proxyClient', 'ca2', 'client');
+  }
   let expired = null;
   try {
     csr('expired', 'localhost'); sign('expired', 'ca', 'leaf', '-not_before', '20200101000000Z', '-not_after', '20200102000000Z');
     expired = made('expired');
   } catch { /* openssl < 3.4: no -not_before; the caller skips that row, loudly */ }
-  return { ca: made('ca'), ca2: made('ca2'), inter: made('inter'), leaf: made('leaf'), leafInter: made('leafInter'),
+  return { ...(proxy ? { proxy: made('proxy'), proxyClient: made('proxyClient') } : {}),
+    ca: made('ca'), ca2: made('ca2'), inter: made('inter'), leaf: made('leaf'), leafInter: made('leafInter'),
     selfLeaf: made('selfLeaf'), client: made('client'), ecClient: made('ecClient'), ecClient2: made('ecClient2'), expired };
 }
 

@@ -1,6 +1,9 @@
 quickjs-ng v0.17.0-33-g7b5f588 7b5f588e0f9b643e2996f291bfc861abeaceddc2 2026-10-30
 # QuickJS-ng: txiki.js v26.11.0's deps/quickjs submodule (v0.17.0 plus 33 commits); moves with txiki, not on its own
 txiki.js v26.11.0 5133e8a48d57d0634705915537247c8abcc4d6de 2026-11-01
+# patches/txiki-tls-transport.patch adds __tjs_tls_session to this pin. It shares
+# mod_tls.c's mbedTLS client configuration, verification and trust. The caller
+# owns the byte stream, feeds at most 64 KiB and drains after each operation.
 # txiki.js build: git clone --recurse-submodules --depth 1 --branch v26.11.0; then
 #   cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j$(getconf _NPROCESSORS_ONLN)
 # caveat: on AppleDouble-writing mounts, delete `._*` sidecars first (find . -name '._*' -delete)

@@ -305,9 +305,9 @@ class Socket extends EventEmitter {
       this._send();
     }, (e) => this.destroy(e));
   }
-  _take(sock, info) {
+  _take(sock, info, writer = info.writable.getWriter()) {
     this._sock = sock;
-    this._writer = info.writable.getWriter();
+    this._writer = writer;
     this.connecting = false;
     this.remoteAddress = info.remoteAddress;
     this.remotePort = info.remotePort;
@@ -326,7 +326,7 @@ class Socket extends EventEmitter {
     const over = () => this.destroyed || this._sock !== sock;   // closed, or closed and connected again since
     for (;;) {
       // nobody has room for more: stop reading, so the peer's writes wait too, as they do on node
-      while (!over() && ((this._flowing === false && !this._wantsReadable) || rs.length >= rs.highWaterMark)) {
+      while (!over() && ((this._flowing === false && !this._wantsReadable) || rs.length >= Math.max(1, rs.highWaterMark))) {
         await new Promise((r) => { this._wake = r; });
       }
       if (over()) return;

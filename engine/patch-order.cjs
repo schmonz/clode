@@ -90,6 +90,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-ws-no-redirect.patch',               // the engine's WebSocket does not follow a redirect (lws did, to any host, with every header: Authorization, Cookie), and its error says the status the server answered. ws.c; after connect-next-address, whose dialer it edits: LAST
   'txiki-fetch-redirect.patch',               // fetch's redirects are whatwg fetch's, as node's and Bun's: no Authorization/Cookie/Proxy-Authorization/Host to another origin, 301/302 change a POST alone, body headers go with the body, a 3xx that leads nowhere is the answer, Response.redirected. http-client.js/fetch.js/response.js; after fetch-proxy, fetch-abort-reason and fetch-url-input: LAST
   'txiki-dns-resolver.patch',                 // DNS bindings in mod_dns.c, after netbsd-portability
+  'txiki-tls-transport.patch',                // handle-free mbedTLS client sessions over existing streams, after tls-ip-name (mod_tls.c)
 ];
 
 function orderedPatches(prefix, dir = PATCHES) {

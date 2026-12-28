@@ -284,11 +284,8 @@ function createSecureContext(options) {
 // handshake. Compared with node by test/node-shim-net-client.test.cjs.
 //
 // DIVERGENCES, by name:
-//   - TLS over a socket the caller already has (`tls.connect({ socket })`, `new TLSSocket(socket)`) is refused: the
-//     engine makes its own connection and has no way to start TLS on another (a CONNECT tunnel needs that).
-//   - an address is checked as mbedtls checks a name: one that appears only in the certificate's CN or as a DNS altname
-//     passes, where node asks for an IP altname; and it is sent as the server name (SNI), where node sends none. The
-//     engine has one option for both and hands no certificate back on success, so neither can be put right from here.
+//   - tls.connect({ socket }) takes a connected, binary shim socket. The bare
+//     TLSSocket constructor still refuses a supplied stream.
 //   - NODE_TLS_REJECT_UNAUTHORIZED=0 has no effect: the certificate is still verified.
 //   - with rejectUnauthorized: false the engine does not say how the certificate would have been judged, so
 //     `authorized` is false even for a good one, never true for one nobody checked.
@@ -298,9 +295,9 @@ function createSecureContext(options) {
 //     becomes the socket's 'error' and the connection is dropped.
 const net = require('node:net');
 const { refuseOptions, optionError } = require('../internal/options.cjs');
-const { refuseTlsOptions, tlsEngineOptions, tlsVerifyError } = require('../internal/tls-options.cjs');
+const { refuseTlsOptions, tlsEngineOptions, tlsSessionOptions, tlsVerifyError } = require('../internal/tls-options.cjs');
 const NOT_HANDED_BACK = 'ERR_SHIM_TLS_NOT_HANDED_BACK';
-const NO_TLS_OVER_SOCKET = 'the engine makes its own connection; it cannot start TLS over a socket';
+const SOCKET_REQUIRED = 'tls.connect requires a connected binary shim socket';
 
 // A handshake that failed before a certificate was judged. A peer that hung up is node's own error; anything else node
 // names from OpenSSL (ERR_SSL_WRONG_VERSION_NUMBER for a server that speaks no TLS), and the engine from mbedtls.
@@ -316,9 +313,89 @@ function handshakeError(e, host, port) {
   return err;
 }
 
+// One session owns one connected socket, including any bytes the tunnel parser
+// put back with unshift(). Reads pull only on WANT_READ. The socket's own high
+// water mark limits read-ahead when the consumer pauses. A write callback waits
+// for the underlying writer even when write() returned false.
+const wrapped = new WeakSet();
+class TlsTransport {
+  constructor(owner, socket, session) {
+    this.socket = socket;
+    this.session = session;
+    this.owner = owner;
+    this.wake = () => {
+      const resolve = this.waiting;
+      this.waiting = null;
+      if (resolve) resolve();
+    };
+    this.error = (err) => owner.destroy(err);
+    this.closed = () => {
+      this.wake();
+      if (!socket.readableEnded && this.session) owner.destroy(Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }));
+    };
+    wrapped.add(socket);
+    socket.pause();
+    socket.on('readable', this.wake).on('end', this.wake).on('error', this.error).on('close', this.closed);
+  }
+  ref() { this.socket.ref(); }
+  unref() { this.socket.unref(); }
+  close() {
+    this.session = null;
+    this.wake();
+    this.socket.off('readable', this.wake).off('end', this.wake).off('error', this.error).off('close', this.closed);
+    wrapped.delete(this.socket);
+    this.socket.destroy();
+  }
+  async input() {
+    const socket = this.socket;
+    while (this.session && !socket.readableLength && !socket.readableEnded && !socket.destroyed) {
+      await new Promise((resolve) => { this.waiting = resolve; });
+    }
+    if (!this.session || !socket.readableLength) return false;
+    this.session.feed(socket.read(Math.min(socket.readableLength, 65536)));
+    this.owner._touch();
+    return true;
+  }
+  async flush() {
+    const bytes = this.session.output();
+    if (bytes) await new Promise((resolve, reject) => {
+      this.socket.write(bytes, (err) => err ? reject(err) : resolve());
+    });
+  }
+  async handshake() {
+    while (this.session) {
+      const ready = this.session.handshake();
+      await this.flush();
+      if (ready) return;
+      if (!await this.input()) throw Object.assign(new Error('TLS handshake EOF'), { code: 'EOF' });
+    }
+  }
+  async read() {
+    while (this.session) {
+      const value = this.session.read();
+      await this.flush();
+      if (value === null) break; // close_notify
+      if (value !== undefined) return { value, done: false };
+      if (!await this.input()) break;
+    }
+    return { done: true };
+  }
+  async write(bytes) {
+    for (let offset = 0; this.session && offset < bytes.length;) {
+      offset += this.session.write(bytes.subarray(offset));
+      await this.flush();
+    }
+  }
+  async shutdown() {
+    this.session.closeNotify();
+    await this.flush();
+    if (this.session) this.socket.end();
+  }
+}
+
 class TLSSocket extends net.Socket {
   constructor(socket, opts) {
-    if (socket !== undefined && socket !== null) throw optionError('tls.connect', 'socket', NO_TLS_OVER_SOCKET);
+    if (socket !== undefined && socket !== null) throw optionError('tls.connect', 'socket', 'use tls.connect({ socket }) to start TLS');
     super(opts);
     this.encrypted = true;
     this.authorized = false;
@@ -329,6 +406,18 @@ class TLSSocket extends net.Socket {
   _refuse(opts) {
     refuseOptions('tls.connect', opts);
     refuseTlsOptions((k) => opts[k]);
+    const socket = opts.socket;
+    if (socket != null) {
+      if (!(socket instanceof net.Socket) || socket.pending || !socket.readable || !socket.writable ||
+          socket.readableEncoding || wrapped.has(socket)) {
+        throw optionError('tls.connect', 'socket', SOCKET_REQUIRED);
+      }
+      if (typeof globalThis.__tjs_tls_session !== 'function') {
+        const err = optionError('tls.connect', 'socket', 'the engine lacks txiki-tls-transport.patch', 'ERR_CLODE_ENGINE_FLOOR');
+        require('../internal/engine-floor-log.cjs').engineFloorLog(err.message);
+        throw err;
+      }
+    }
   }
   _connectWith(opts, cb) {
     // read and checked now: a certificate node would refuse is refused from the call, as node's createSecureContext does
@@ -336,6 +425,30 @@ class TLSSocket extends net.Socket {
     if (opts.servername && net.isIP(opts.servername)) {
       throw Object.assign(new TypeError(`The property 'options.servername' is invalid. Setting the TLS ServerName to an IP `
         + `address is not permitted. Received '${opts.servername}'`), { code: 'ERR_INVALID_ARG_VALUE' });
+    }
+    if (opts.socket != null) {
+      this._refuse(opts);
+      const socket = opts.socket;
+      const host = opts.host || (!socket.encrypted && socket._opts.host) || 'localhost';
+      const config = tlsSessionOptions(this._tlsOpts, host);
+      const session = globalThis.__tjs_tls_session(config);
+      const transport = this._sock = new TlsTransport(this, socket, session);
+      this.connecting = true;
+      if (cb) this.once('secureConnect', cb);
+      // Give an already-aborted signal the first turn, before sending ClientHello.
+      if (opts.signal && opts.signal.aborted) return this;
+      transport.handshake().then(() => {
+        if (this.destroyed || this._sock !== transport) return;
+        this._take(transport, socket, { write: (bytes) => transport.write(bytes), close: () => transport.shutdown() });
+        this._connected({ alpn: session.alpn() });
+        this._startReading(transport);
+        this._send();
+      }).catch((e) => {
+        if (!this.destroyed && this._sock === transport) {
+          this.destroy(tlsVerifyError(e, config.sni) || handshakeError(e, host, opts.port || socket.remotePort) || e);
+        }
+      });
+      return this;
     }
     return super._connectWith(opts, cb, 'secureConnect');
   }
@@ -373,7 +486,14 @@ function connect(...args) {
   for (const extra of args.slice(1, 3)) if (extra !== null && typeof extra === 'object') { Object.assign(opts, extra); break; }
   const socket = new TLSSocket(undefined, opts);
   if (opts.timeout) socket.setTimeout(opts.timeout);
-  return socket._connectWith(opts, cb);
+  try {
+    return socket._connectWith(opts, cb);
+  } catch (e) {
+    // Configuration failed before ownership transferred. Drop our signal
+    // listener and timeout, leaving the caller's transport untouched.
+    socket.destroy();
+    throw e;
+  }
 }
 
 const tls = {
