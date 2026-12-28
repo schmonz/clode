@@ -13,6 +13,7 @@ const G = require('./gate.cjs');
 const R = require('./recorded-reference.cjs');
 const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
 const { readJsonl, readRigResults } = require('./report-cell.cjs');
+const { NODE_API_PROVIDERS } = require('./rows/node-api.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
 const { makeToolCellLedger } = require('../../tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
@@ -136,7 +137,8 @@ test('a call the run never judged leaves its row no match, and is named; a diver
 
 // Review N3: shim-surface reports only what is missing, so when it was killed nothing contradicted the other test's match.
 test('a node:* test that never finished leaves no node:* row a match, from this run or an earlier one', () => {
-  const [differential, surface] = require('./rows/node-api.cjs').NODE_API_PROVIDERS;
+  const differential = 'test/node-shim-differential.test.cjs';
+  const surface = 'test/shim-surface.test.cjs';
   const node = (o) => record({ row: 'node:fs.stat', reference: 'node', recording: undefined, driverFiles: [differential], ...o });
   const gaps = (files, finished) => REC.coverage([], files, { observations: [], finished });
   const records = [node(), node({ row: 'node:fs.glob', verdict: 'diverge' }), record()];
@@ -396,7 +398,7 @@ const at = (platform) => ({ here: () => platform });
 test('the recorder takes a box that CI cannot drive, and says why not otherwise', () => {
   const p = (args, platform = 'darwin-arm64') => REC.parseArgs(args.split(' '), at(platform));
   const vm = p('--platform netbsd-arm64');
-  assert.deepEqual([vm.host, vm.port, vm.files.length], ['localhost', '2230', FILES.length + 2]);
+  assert.deepEqual([vm.host, vm.port, vm.files], ['localhost', '2230', [...FILES, ...NODE_API_PROVIDERS]]);
   const mav = p(`--platform darwin-x64-10.9 --host box ${DRIVER}`);
   assert.deepEqual([mav.host, mav.port, mav.files], ['box', null, [DRIVER]], 'the reader\'s ssh config has the port');
   assert.equal(p('--platform darwin-x64-10.9', 'darwin-x64-10.9').host, null, 'on the box itself: no ssh');
