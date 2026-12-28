@@ -33,7 +33,7 @@ No open claim: this index is generated from the entries below it; each entry car
 
 #### TLS options: what the honour-or-refuse work (2026-11-23) left open
 
-Every TLS option is honoured or refused by name (test/node-shim-tls-options.test.cjs). Remaining differences: a fetch/WebSocket client certificate is REFUSED (ERR_CLODE_UNSUPPORTED_TLS_OPTION), so quaude cannot do mTLS (CLAUDE_CODE_CLIENT_CERT/KEY); honouring it is an engine patch giving lws's client vhost a per-request identity (as txiki-default-ca.patch did for the CA set). A fetch `tls.ca` other than the default trust is refused. A server demanding a client certificate fails ECONNRESET "socket hang up" through node-shim https where node says ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED. Verification messages lack node 24's `--use-system-ca` hint and altnames list; the engine's fetch TLS errors carry no node/Bun code.
+Engine fetch and fallback WebSockets refuse a client identity. Fetch also refuses a custom CA set different from the default. The npm `ws` route supports separate proxy and origin identities (see the proxy entry). The node-shim HTTPS client can still report ECONNRESET when Node reports ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED. Compare verification diagnostics including Node 24's system CA hint and alternative names. Engine fetch errors lack a Node/Bun code.
 
 Unmeasured. Whether the bundle's per-host CA list ever differs from its default (an MCP server over https with a custom CA would show it); an mTLS turn against a real gateway.
 
@@ -127,11 +127,13 @@ Synthetic corpora match across engines byte for byte, but real files (`clode-mai
 
 Measured: `grep -c differs test/fixtures/bc-le-baseline.json`: 3 (2026-12-13).
 
-#### MCP-over-WebSocket: quaude never connects on native (non-cosmo) darwin-arm64 tjs (2026-09-02)
+#### MCP-over-WebSocket beyond the direct loopback call (2026-12-27)
 
-`test/fidelity/agentic-mcp-ws.test.cjs` is skipped (DEFERRED, naming this heading) because a quaude never opens the TCP connection to a `type:"ws"` MCP server: the mock sees nothing, the bundle answers "No such tool available", exit 0. The identical mcp.json, argv and mock under naude (plain node) gets initialize, initialized, tools/list and tools/call, so upstream is fine and the fault is in quaude's native WebSocket delegation (`libexec/bun-shim.cjs` to the engine's WebSocket). Eliminated: mock reply race, permission gate, config shape, dev-box config leak. Hypotheses left: a regression since provider 2.1.218 passed at parity (RESULTS.md 2026-07-30), or a non-cosmo instance of the cosmo libwebsockets SHA-1 bug (`Sec-WebSocket-Accept` miscomputed, handshake fails with no JS-visible error). Finding it needs `--strace` or an engine built from current main. Closing it: fix, then delete the DEFERRED skip.
+The 2026-09-02 connection failure recurred on 2.1.283 on 2026-11-18. The server saw no initialize and quaude reported no such tool. The current H5 test stages 2.1.337 and checks the server's initialize and tools/call plus the marker in the matching tool_result.
 
-Measured: test/fidelity/agentic-mcp-ws.test.cjs with its DEFERRED skip removed (a scratch copy), staged 2.1.283 darwin-arm64 under the suite's tjs: fails, "MCP server never got initialize ... seen=[]" (2026-11-18).
+Measured: test/fidelity/agentic-mcp-ws.test.cjs passed on darwin-arm64 with tjs and a mock model (2026-12-27).
+
+Unmeasured. Drive the same staged tool call through an authenticating proxy and on other hosts.
 
 ### Later
 
@@ -277,27 +279,92 @@ The 23 constructors the shim does not provide are listed in test/node-shim-calla
 
 Measured: test/node-shim-callable.test.cjs, whose fixture run under the shim reports `absent` as exactly those 23 (2026-11-25).
 
-#### 2.1.332 reaches for two node APIs the shim lacks: `fs/promises.glob` and `dns/promises.Resolver` (2026-11-25)
+#### 2.1.332 reaches for two node APIs now in the shim (2026-12-27)
 
-Both are noted in test/shim-surface/golden.json. `fs/promises.glob`: the SDK agent toolset's glob tool binds it and runs `for await (... of Kt(pattern, {cwd, withFileTypes:true, exclude}))`; under quaude it is undefined, so that tool's every call fails (reached only through an SDK AgentToolContext, not the CLI's Glob tool). To close: node's async-iterator glob over the shim's own walk, held to host node by a differential, or refuse by name. `dns/promises.Resolver`: the Datadog sender's offline check constructs it inside try/catch; absent, the check reads ONLINE (what native does when online), harmless until a box is offline. To close: a Resolver over dns.lookup (resolve4 as node's ENOTFOUND/ETIMEOUT), or leave it and say so.
+The 2026-11-25 audit found the SDK agent glob iterator and Datadog's offline check. Tests now exercise the underlying glob and Resolver APIs. The SDK path is separate from the CLI Glob tool. Actual SDK and offline telemetry turns remain unmeasured.
 
-Measured: test/shim-surface.test.cjs against the 2.1.332 darwin-arm64 carve, and both call sites read in its decoded graph (2026-11-25); neither path was driven in a turn.
+**Node inventory at bf7170ae.** Count each diverging row key once, including known differences. [Mavericks](test/fidelity/matrix/results/darwin-x64-10.9.jsonl) had 45 and [NetBSD arm64](test/fidelity/matrix/results/netbsd-arm64.jsonl) had 50. The first eight and ranks 1–37 diverged on both. Ranks 38–42 matched on Mavericks and belong to NetBSD investigation. The recorded Node oracles were 24.24.0 and 24.18.0 respectively, despite toolchain identity 26.15.0.
+
+The table describes baseline failures. Use counts are static calls / reads or imports from both reports, with † for counts from a local 2.1.337 graph where the reports give replay cases. They estimate reachability. The Node follow-ups prioritize blocked calls and their likely impact.
+
+| Priority | Row | Use | Failure | Risk | Affected behavior |
+| --- | --- | ---: | --- | --- | --- |
+| First pass | `node:fs.exists` | 0/4 | Absent | Medium | Boolean callback |
+| First pass | `node:fs.fchown` | 0/1 | Absent | Medium | Descriptor ownership |
+| First pass | `node:fs.rmSync` | 8/9† | Result | High | Forced recursive removal under a file |
+| First pass | `node:fs/promises.glob` | 0/1 | Absent | High | SDK glob iterator |
+| First pass | `node:fs.promises` | 0/15† | Keys | High | Extra mkstemp on Mavericks, missing glob on NetBSD |
+| First pass | `node:dns.ADDRCONFIG` | 0/1 | Absent | Medium | Address selection |
+| First pass | `node:dns/promises.Resolver` | 0/1 | Absent | Medium | Datadog offline check |
+| First pass | `node:http.maxHeaderSize` | 0/1 | Absent | Medium | HTTP header overflow |
+| 1 | `node:net.createServer` | 2/10† | Unsupported | High | Sandbox and peer messaging |
+| 2 | `node:http2.connect` | 2/0 | Unsupported | High | HTTP/2 sessions |
+| 3 | `node:zlib.createBrotliDecompress` | 2/2 | Absent | High | Brotli responses |
+| 4 | `node:crypto.createSign` | 3/0 | Absent | High | Signing |
+| 5 | `node:crypto.createVerify` | 3/0 | Absent | High | Signature checks |
+| 6 | `node:crypto.createPrivateKey` | 2/6 | Absent | High | Key import |
+| 7 | `node:crypto.pbkdf2` | 2/1 | Absent | High | Async derivation |
+| 8 | `node:crypto.pbkdf2Sync` | 2/3 | Absent | High | Sync derivation |
+| 9 | `node:process.dlopen` | 1/0 | Absent | High | Native addons |
+| 10 | `node:zlib.createZstdDecompress` | 1/3 | Absent | Medium | Updater streams |
+| 11 | `node:http2.constants` | 0/2 | Unsupported | Medium | HTTP/2 sessions |
+| 12 | `node:process._getActiveHandles` | 1/0 | Absent | Medium | Heap dump diagnostics |
+| 13 | `node:process._getActiveRequests` | 1/0 | Absent | Medium | Heap dump diagnostics |
+| 14 | `node:process.stdout` | 0/378† | Result | Medium | Pipe class |
+| 15 | `node:process.stderr` | 0/436† | Result | Medium | Pipe class |
+| 16 | `node:crypto.createPublicKey` | 0/8 | Absent | Medium | Key import |
+| 17 | `node:crypto.verify` | 0/5 | Absent | Medium | Signature checks |
+| 18 | `node:crypto.sign` | 0/4 | Absent | Medium | Signing |
+| 19 | `node:crypto.scryptSync` | 0/1 | Absent | Medium | Background credentials |
+| 20 | `node:crypto.scrypt` | 0/1 | Absent | Medium | Background credentials |
+| 21 | `node:crypto.createCipheriv` | 0/2 | Absent | Medium | MCP cache writes |
+| 22 | `node:crypto.createDecipheriv` | 0/2 | Absent | Medium | MCP cache reads |
+| 23 | `node:crypto.generateKeyPairSync` | 0/2 | Absent | Medium | Key generation |
+| 24 | `node:crypto.KeyObject` | 0/1 | Absent | Medium | Key handling |
+| 25 | `node:worker_threads.workerData` | 0/1 | Unsupported | Medium | Worker startup |
+| 26 | `node:process.getgroups` | 0/1 | Absent | Medium | Supplementary groups |
+| 27 | `node:inspector.Session` | 0/2 | Unsupported | Medium | Debugger sessions |
+| 28 | `node:v8.getHeapStatistics` | 0/1 | Absent | Medium | Heap diagnostics |
+| 29 | `node:v8.getHeapSpaceStatistics` | 0/1 | Absent | Medium | Heap diagnostics |
+| 30 | `node:perf_hooks.monitorEventLoopDelay` | 0/1 | Absent | Medium | Loop delay telemetry |
+| 31 | `node:zlib.zstdDecompress` | 0/1 | Absent | Medium | Async decompression |
+| 32 | `node:zlib.inflateRawSync` | 0/3† | Result | Low | Corrupt input message |
+| 33 | `node:util.inspect` | 2/7† | Result | Low | Line wrapping |
+| 34 | `node:process.threadCpuUsage` | 0/1 | Absent | Low | Per-thread accounting |
+| 35 | `node:buffer.constants` | 0/2† | Result | Low | Allocation limits |
+| 36 | `node:zlib.constants` | 0/4† | Result | Low | Version and decoder keys |
+| 37 | `node:process.env` | 0/1088† | Result | Low | Constructor metadata |
+| 38 | `node:fs/promises.lstat` | 8/311† | Result | Medium | Missing result for /proc/self/fd |
+| 39 | `node:fs/promises.readdir` | 8/219† | Result | Medium | Missing result for /proc/self/fd |
+| 40 | `node:fs.lstatSync` | 19/50† | Result | Medium | Missing result for /proc/self/fd |
+| 41 | `node:fs.constants` | 0/219† | Result | Low | Extra UV_FS_O_RANDOM |
+| 42 | `node:fs/promises.constants` | 0/5† | Result | Low | Extra UV_FS_O_RANDOM |
+
+Measured: test/node-shim-member-behavior.test.cjs matched Node 26.15.0 and 24.22.3 on darwin-arm64 for the six absent exports in the first pass (2026-12-27). test/node-shim-differential.test.cjs matched the forced recursive removal case and the glob key on Node 26. The promise namespace still differs as listed below. Node 24.18.0 also saw extra mkstemp.
+
+Unmeasured. Rerun both baseline hosts. Check malformed byte names on a filesystem that accepts them and blocking I/O behind deferred callbacks. Follow up on glob extglobs, POSIX classes, nested escapes and version-specific symlink behavior, scoped IPv6 nameservers and the partial HTTP/1 parser. See test/node-shim-fs-glob.test.cjs, test/node-shim-dns-resolver.test.cjs and test/node-shim-http.test.cjs.
 
 #### Options census: what is exempt or left open after "honoured or refused by name" (2026-11-23)
 
-Every option key node or native Bun reads at a shim entry point is honoured or refused by name; the ratchet is test/options-census.test.cjs (tables: libexec/node-shim/internal/options.cjs, BUN_OPTION_TABLES in libexec/bun-shim.cjs). Exempt, neither honoured nor refused: node-shim http has no connection pool (every request is its own connection; agents' keepAlive/maxSockets and fetch `keepalive` are no-ops); fs.watch options (fs.watch is a never-firing stub); node-shim fs's `flush` does not fsync (fsyncSync is real since txiki-sync-fd-ops.patch, `flush` is not wired to it; the bundle writes with `flush: true` at 17 sites); WebSocket perMessageDeflate is never offered. Divergences that are not options: read-and-append opens (`a+`) are paired write-only/read-only descriptors (an `a+` base in mod_fs_sync.c's open would retire the pairing); the engine's fetch has no idle timeout (Bun's default is not reproduced), and its Response has no `redirected`. Limits: the Bun reference was recorded on darwin-arm64 (`windowsHide`, `windowsVerbatimArguments`, `cgroup` are hand-listed); a stream's own options (highWaterMark, ...) are not censused.
+Every option key node or native Bun reads at a shim entry point is honoured or refused by name; the ratchet is test/options-census.test.cjs (tables: libexec/node-shim/internal/options.cjs, BUN_OPTION_TABLES in libexec/bun-shim.cjs). Exempt, neither honoured nor refused: node-shim http has no connection pool (every request is its own connection; agents' keepAlive/maxSockets and fetch `keepalive` are no-ops); fs.watch options (fs.watch is a never-firing stub); node-shim fs's `flush` does not fsync (fsyncSync is real since txiki-sync-fd-ops.patch, `flush` is not wired to it; the bundle writes with `flush: true` at 17 sites). Divergences that are not options: read-and-append opens (`a+`) are paired write-only/read-only descriptors (an `a+` base in mod_fs_sync.c's open would retire the pairing); the engine's fetch has no idle timeout (Bun's default is not reproduced), and its Response has no `redirected`. Limits: the Bun reference was recorded on darwin-arm64 (`windowsHide`, `windowsVerbatimArguments`, `cgroup` are hand-listed); a stream's own options (highWaterMark, ...) are not censused.
+
+The census exemption “WebSocket perMessageDeflate is never offered” describes the engine fallback. npm `ws` can negotiate compression. Keep checking inflated payload limits with test/node-shim-ws-client.test.cjs.
 
 Measured: test/options-census.test.cjs under node 24.21.0, native 2.1.330 (Bun 1.4.4), darwin-arm64 (2026-11-23)
 
 #### fetch and WebSocket `proxy`: what is still not native (2026-11-23)
 
-Bun's fetch/WebSocket `proxy` and proxy environment are honoured as native Bun 1.4.4 does (libexec/bun-shim.cjs `_bunProxyPolicy`, txiki-fetch-proxy.patch, lws-proxy-connect.patch; test/fetch-proxy.test.cjs, 43 recorded rows). Still not native: an `https://` proxy URL is refused by name (native does TLS to the proxy, lws cannot); a redirect hop whose proxy cannot be used goes to the discard port on loopback instead of native's error; a `Headers` instance's header case is lowercased by the engine; a non-407 refusal of a WebSocket CONNECT uses our wording (native's unmeasured).
+With npm `ws`, the module and global clients support explicit HTTP and HTTPS proxies for WS and WSS. WSS needs TLS over a connected socket. Set `proxy.tls` for independent proxy trust. Omitting it shares the CA shorthand only. CONNECT carries proxy authorization. Redirects to a different authority drop Authorization, Cookie, origin TLS identity and verification overrides. Test early header flushes with a redirect listener.
 
-Unmeasured. A real `-p` or TUI turn behind an authenticating proxy (and with proxyAuthHelper), linux and win32 rows, and a proxy reached by a name with several addresses.
+Engine fetch and fallback WebSockets refuse HTTPS proxies. Without npm `ws`, or for proxied WSS on an older engine without the TLS session adapter, check named refusals before relying on custom TLS, redirects, abort or payload options. Engine fetch can route unusable redirect proxies to loopback discard and lowercases Headers keys. Compare non-407 fallback diagnostics with native.
+
+Measured: test/ws-module-proxy.test.cjs compares 111 native observations on darwin-arm64 at 2.1.337. Monitor, voice and Chrome use constructor shapes. Ten local runs with test/node-shim-ws-client.test.cjs, test/fetch-proxy.test.cjs and test/node-shim-http-proxy.test.cjs passed 350/350 (2026-12-27).
+
+Unmeasured. Live sessions, a real turn with proxyAuthHelper, multi-address proxy names and Linux and Windows reruns remain open. CI 52165717699 reported “wsaerrno 0” on three Windows WSS proxyDead rows. Check ECONNREFUSED on the new socket route.
 
 #### A name's addresses: what is still open after connecting as native Bun and node do (2026-11-24)
 
-Done: fetch, WebSocket and node-shim http/https try the resolver's addresses in order (txiki-connect-next-address.patch; test/connect-family.test.cjs). Open: an address that never answers (node gives each address but the last 250 ms; the engine waits out lws's connect timeout; native Bun's behaviour unmeasured, since a blackholed pair needs /etc/hosts edits the oracle must not make); WebSocket through an ENVIRONMENT proxy still lets lws resolve the proxy name, A records only; WebSocket `close()` before connect and DNS-failure wording are ours (native's unmeasured); node-shim net.connect / tls.connect are throwing stubs; Linux and Windows rows are unrecorded (the Linux refused-connect wording is pinned by test/connect-refusal-wording.test.cjs, rows await CI).
+The engine can wait out the libwebsockets timeout on an unresponsive address. Compare native Bun on a blackholed pair and recheck fallback proxy DNS, early close and DNS failure wording. The Node client has family selection and per-attempt timeouts (test/node-shim-connect-multiple.test.cjs). Linux and Windows family rows still need verification, including test/connect-refusal-wording.test.cjs.
 
 Measured: test/connect-family.test.cjs, 18 rows against test/fixtures/connect-family-native.json, darwin-arm64 (2026-11-24).
 
@@ -322,7 +389,7 @@ Also open, not in the json: `readFileSync(p, {encoding:"ascii"})` answers a Buff
 
 NOT JUDGED (UNCOVERED in test/shim-differential/table.cjs, each with its reason there): `child_process.exec`, `child_process.execFile`, `child_process.execFileSync`, `child_process.execSync`, `child_process.spawn`, `child_process.spawnSync`, `events.once`, `events.setMaxListeners`, `fs.watch`, `fs.watchFile`, `fs.unwatchFile`, `net.connect`, `net.createConnection`, `os.setPriority`, `stream.finished`, `stream.PassThrough`, `stream.pipeline`, `stream.Readable`, `stream.Transform`, `stream.Writable`, `tty.ReadStream`, `util.deprecate`, `util.inherits`, `util.promisify`, `zlib.createBrotliDecompress`, `zlib.createGunzip`, `zlib.createGzip`, `zlib.createInflate`, `zlib.createInflateRaw`, `zlib.createUnzip`, `zlib.createZstdDecompress`.
 
-On 2026-12-27 test/node-shim-differential.test.cjs judged 2259 calls at 2.1.337 on darwin-arm64 against node 26.15.0. Thirteen cases differed in the 29 listed fields. The earlier linux-x64 musl run judged 2089 calls at 2.1.330 on node:24.22.0-alpine (2026-11-21). NetBSD and Windows remain unmeasured here.
+Measured: test/node-shim-differential.test.cjs judged 2259 calls at 2.1.337 on darwin-arm64 against Node 26.15.0 (2026-12-27). Thirteen cases differed in the 29 listed fields. The earlier linux-x64 musl run judged 2089 calls at 2.1.330 on node:24.22.0-alpine (2026-11-21). Fresh NetBSD and Windows runs remain pending.
 
 #### /heapdump is broken on BOTH targets, and the presence gate cannot see it (2026-08-23)
 
@@ -418,6 +485,8 @@ User on Tiger after the 16-colour fix: "I thought I was selecting yes trust the 
 
 Measured: the trust dialog's raw pty bytes, quaude from main against native 2.1.337, under Tiger's TERM and TERM_PROGRAM on darwin-arm64 (2026-12-06); not yet on Tiger's own Terminal.app.
 
+Measured: test/node-shim-tty.test.cjs and test/term-colors.test.cjs passed on darwin-arm64 including NO_COLOR and explicit environment checks against Node 26.15.0 (2026-12-27). The shim suppresses the FORCE_COLOR conflict warning. Check Windows release thresholds separately.
+
 #### Known quaude runtime bugs (2026-07-15)
 
 Open, none re-driven since 2026-07-15: (1) the credentials half of config persistence (NetBSD/arm64 at least): confirm
@@ -425,7 +494,7 @@ Open, none re-driven since 2026-07-15: (1) the credentials half of config persis
 config-write half (`fs.writeFileSync` with an fd) is fixed; a darwin quaude persists `~/.claude/.claude.json`. (2) The login
 browser opener does not open a browser on macOS/arm64: the opener's `spawn("open", [url], {detached:true})` mechanism works at
 every testable layer and `detached` is now threaded to the engine, so it needs an interactive real OAuth login on a fresh
-quaude; workaround is the printed URL. (3) The TUI leaves stale frames (a finished `/login` stays, `/doctor` shows "queued"
+quaude. The printed URL is a workaround. (3) The July report described stale frames (a finished `/login` stays, `/doctor` shows "queued"
 after running): the repaint may not be erasing prior lines under the tjs tty shim, or Ink's diff-render redundantly repaints
 (related to M3 render parity, tjs about 1.2 MB versus node about 8 KB per turn). (4) On Tiger the printed OAuth URL cannot be
 copied out of the login screen.
@@ -492,11 +561,13 @@ The review is docs/superpowers/findings/2026-11-27-build-process-review.md (untr
 
 Measured: three builds of 25b1727f in scratch clones; the `clode-native` byte diff was only `builtAt` and its sha; cold build 2m20s, no-op rebuild 19s (2026-11-27).
 
-#### Node-free engine build: esbuild and txiki's deps still need provisioning (2026-09-19)
+#### Node-free engine build on Windows (2026-12-27)
 
-`build-tjs.cjs --source-only`, `--build-only` and `--regen-only` run under tjs with node off PATH (build gate opt-in via `CLODE_TJS_BUILD_GATE=1`), and `scripts/bundle-inputs-gate.cjs` refuses a cold checkout that cannot bundle, naming the pinned esbuild (`CLODE_ESBUILD`, 0.28.1; a different minifier changes the bytecode) and every missing txiki dep (derived from bare imports under `src/js/**`). User decision 2026-09-20: a cached vendor checkout is not a contract; Node-free only when the cache is warm is a half-measure. Still open: the provisioning itself (`provisionEsbuild` in the `provisionCosmocc` shape: `downloadFile` + pinned sha256 + `provision('tar')` against the prebuilt `@esbuild/<plat>-<arch>` tarball, plus a fetch of txiki's seven runtime deps), and flipping the six `build-leg/action.yml` call sites (three host sites provable given a bootstrap engine on the runner, three guest/container sites need that engine inside the guest, one still needs npm on a cache miss). Flipping all six would not remove `actions/setup-node`: other Node/npm call sites remain, several `.mjs` entries the shim cannot host. Snags: `esbuildBundles` runs at module top level above the async continuation opener, so an `await` moves the boundary `test/build-tjs-continuation-scope.test.cjs` guards; `test/run.mjs` forces `CLODE_OFFLINE=1`, so no gate may reach the network. It wants a spec.
+The cold checkout requirement from 2026-09-20 now has a synchronous installer. scripts/build-tjs.cjs calls scripts/provision-bundle-inputs.cjs before the bundle input gate. POSIX uses the shell installer with txiki's pnpm lockfile and SHA-512 checks. Windows uses npm with exact planned versions and verifies the result. The esbuild pin is 0.28.1. The source phase separately checks the c-ares 1.34.9 commit in [engine pins](engine/PINS.md) and exports its sources for guest builds.
 
-Unmeasured. The node-free engine build was not re-run; `env -i PATH=/usr/bin:/bin` plus scripts/build-tjs.cjs under tjs would measure it.
+The [build graph](docs/build.md) lists remaining Node steps. Windows still runs the engine script with Node. Prove that build under a bootstrap engine with Node absent from PATH and check cold provisioning in the same environment. Keep the split covered by test/build-tjs-boot.test.cjs and the installer by test/provision-bundle-inputs.test.cjs and test/provision-bundle-inputs-npm.test.cjs.
+
+Unmeasured. A cold Windows build without Node and cross-target builds with the new resolver remain open.
 
 #### naude and quaude should behave identically, unless there is a written reason (user, 2026-08-30)
 
@@ -711,11 +782,22 @@ Unmeasured. A crafted input timed under node and tjs would measure the cost.
 
 ### Now
 
-#### Tests no CI job runs: the suite rows have no engine (2026-12-07, release-blocking)
+#### Tests skipped everywhere and missing CI reports (2026-12-27, release-blocking)
 
-The ratchet is test/ci-gates.cjs checkSkippedEverywhere (guard `skipped-everywhere`, run by gates-ran-in-ci): every test no ci.yml job ran must be skipped in every job for a reason matching a class in test/skip-classes.cjs. Five `gap` classes remain, all due 2026-12-31 (GAP_REVIEW; red after that, or until re-argued): no-engine-in-suite (the test/suite ubuntu and windows rows run without an engine, so quaude rows skip; the fix is those rows taking the tjs leg's engine via CLODE_TJS), provider-not-native-in-suite (they stage a minimised provider that cannot run as rg or native Bun; they need the full pinned provider of the runner's platform), host-tool-missing-in-suite (zsh on ubuntu, ugrep on windows, mandoc), windows-unmeasured, deferred. Fixing a gap means deleting its class.
+CI 47773762552 had 252 of 4524 tests skipped everywhere on 2026-12-07, roughly 200 for a missing engine. The four suites in CI 52165717699 show a different set. [Skip classes](test/skip-classes.cjs) assigns four gaps through **2027-01-31**.
 
-Measured: CI run 47773762552 (the last green run), 4524 tests, 252 skipped in every job that ran them, ~200 of them no-engine-in-suite (2026-12-07).
+| Gap | Required job and evidence | Prior skips |
+| --- | --- | ---: |
+| baude-has-no-ci-job | linux-x64-blink runs builds, unpack, upstream with positive interpreter counts and soak | 83 |
+| musl-loader-download | linux-x64-blink verifies real Alpine loader fallback | 1 |
+| bsd-host-only | netbsd-x64-blink and openbsd-x64-blink run native host tools, OpenBSD also runs real ps/fstat | 2 |
+| doctor-screen-gone | linux-x64-pty opens and dismisses the slash menu in a serial PTY | 2 |
+
+The [CI gate](test/ci-gates.cjs) checks reports and outcomes through gates-ran-in-ci, including the skipped-everywhere check. Missing lists leave coverage unobserved. Retire each class after seeing its required passes on the named hosts. Track the twelve borrowed-login skips separately from F3.
+
+Measured: test/gates-ran-in-ci.test.cjs and local report mutations on darwin-arm64 exercised missing, skipped and failed evidence (2026-12-27).
+
+Unmeasured. Actual Linux and BSD job results, guest identities and report uploads await CI.
 
 ### Next
 
@@ -838,7 +920,7 @@ Measured: `grep -o "Organization policy"` over the pinned 2.1.283 darwin-arm64 g
 
 #### tools-local's native ListAgents answers without naming its session, in one batch of files (2026-12-07)
 
-`native answers the Task 5 script as T5_NATIVE records` (test/fidelity/tools-local.test.cjs) failed twice under test/run.mjs beside the provider-resolve consumers: native answered ListAgents with the bare "No reachable agents." where the bundle prints the self line only when `de()` has a session name as well as a socket. What nulls the name was not found; it did not reproduce from a clean worktree. Candidate cause: native's socket directory /tmp/cc-socks-<uid> is shared with every Claude session this uid runs and the test's throwaway HOME does not cover it. Next: when it recurs, list /tmp/cc-socks-<uid> in the failure message, and give the driven native its own TMPDIR.
+`native answers the Task 5 script as T5_NATIVE records` (test/fidelity/tools-local.test.cjs) failed twice under test/run.mjs beside the provider-resolve consumers: native answered ListAgents with the bare "No reachable agents." where the bundle prints the self line only when `de()` has a session name as well as a socket. What nulls the name was not found; it did not reproduce from a clean worktree. Candidate cause: native's socket directory /tmp/cc-socks-<uid> is shared with every Claude session this uid runs and the test's throwaway HOME does not cover it. The script now waits for a UDS listening or failure log and includes diagnostic lines on failure. Check those lines on recurrence. Quaude still has no messaging server and its separate “No reachable agents.” expectation stands.
 
 Measured: two failures in that batch, both attempts, then no repro from a clean worktree (2026-12-07)
 
@@ -985,9 +1067,11 @@ Unmeasured. The 2026-09-04 mutation table (two leaf members blind) was not re-ru
 
 #### Live-turn gate has no control-free variant for platforms with no native reference (2026-09-04)
 
-`test/fidelity/interactive-live-turn.test.cjs` skips cleanly when a native reference cannot complete the turn, and on platforms where native cannot run at all (NetBSD, Mavericks, Haiku, illumos, sparc) quaude's turn is judged on its own: renders 42, is logged in, no shim-error markers. That is answer-shaped judgement inside one file, not a general mechanism, and those are the platforms where a rendering regression is likeliest to hide. Closing it is a design problem: reliably assert the target rendered an answer provably absent from the prompt with no reference host to diff, which belongs with the phase-6 differential.
+The [live comparison](test/fidelity/interactive-live-turn.test.cjs) requires macOS, a lendable login and a completed pinned native answer before building quaude. A quota menu on either turn leaves the comparison inconclusive. An empty live recording exits unsuccessfully and preserves prior evidence as historical. A measured failure replaces the prior result. Hosts without native still need an independent rendering check.
 
-Unmeasured. Not re-checked since 2026-09-04; the gate needs credentials.
+Measured: test/borrowed-login.test.cjs with synthetic credentials and loopback PTYs and test/fidelity/matrix/rigs.test.cjs with temporary records on darwin-arm64 (2026-12-27).
+
+Unmeasured. Real login, quota and fresh live comparison remain pending.
 
 #### Guard migration is proven per-file, not per-claim (2026-09-05)
 
@@ -1164,14 +1248,8 @@ Still open from this list:
   ktrace-confirmed on ppc only, no i386 box exists, and the poll backend costs the leg `uv_fs_event`. When a 10.4/10.5 i386
   target is reachable, build it both ways and run the agentic differential; dropping the knob would show whether the Darwin 8
   defect is kernel-wide or ppc-specific.
-- npm `ws` cannot connect under the shim: it sets `createConnection` to `net.connect`/`tls.connect` before `request()`, and
-  those are walls (the client refuses `createConnection` by name). quaude's WebSocket transport is the engine's native
-  `WebSocket`, so nothing needs it today; a real `net.Socket` would unblock it.
-- An https origin through an HTTP(S)_PROXY throws `ERR_SHIM_HTTPS_PROXY_UNSUPPORTED` (loud, never a direct bypass): the
-  engine has no TLS-over-existing-socket entry point, so closing it needs an engine patch (startTls, or a `proxy:` option
-  on the TLS connect doing CONNECT in C). SOCKS proxy URLs are ignored with one stderr note, as node ignores them.
-- The shim's http/https client deliberately throws by name for `socketPath`, `createConnection`, `lookup`, `localAddress`,
-  `family`, the TLS options with no `tjs.connect` equivalent, and non-chunked Transfer-Encoding. No connection pooling.
+- `net.connect`, `net.createConnection`, `tls.connect` and HTTP(S) `createConnection` work for client sockets. A custom connector with an omitted or null agent owns the route, including proxy selection. See test/node-shim-net-client.test.cjs. The session adapter supports TLS over connected TCP or TLS sockets (test/node-shim-tls-options.test.cjs). Older engines lack that adapter.
+- The Node HTTP client accepts `lookup` and `family`. It still refuses `socketPath`, `localAddress`, unsupported TLS options and non-chunked Transfer-Encoding. It has no pool. A proxied HTTPS origin through its built-in proxy path still throws `ERR_SHIM_HTTPS_PROXY_UNSUPPORTED` (test/node-shim-http-proxy.test.cjs). SOCKS environment URLs are ignored with a warning.
 - HardenedBSD, ReactOS, Tribblix and Hurd are the only vmactions platforms worth wanting (hardenedbsd first: a hostile
   exec/memory policy against our extract-and-exec of a template); none before the package-pinning work lands.
 
@@ -1234,20 +1312,21 @@ The version is one fact in four places (`VERSION`, `package.json`, `package-lock
 
 Measured: `cat VERSION; grep version package.json package-lock.json`: the version appears in VERSION, package.json and twice in package-lock.json, four places (2026-12-13).
 
-#### Release acceptance: the checks only a human with credentials can run (2026-09-04)
+#### Release acceptance with credentials and the naude build smoke (2026-12-27)
 
 Decision (user, 2026-09-04): login-gated tests are not CI tests; a human runs them locally on a logged-in machine before tagging. CI proves the build, a human proves the product. Run:
 
-    CLODE_LIVE_ONLINE=1 node --test test/fidelity/interactive-live-turn.test.cjs
+    CLODE_LIVE_RENDER=1 CLODE_LIVE_ONLINE=1 node --test test/fidelity/interactive-live-turn.test.cjs
     CLODE_LIVE_ONLINE=1 node --test test/e2e-print.test.cjs test/e2e-tools.test.cjs test/e2e-assets.test.cjs
-    CLODE_LIVE_RENDER=1 node --test test/fidelity/stale-frames.pty.test.cjs
     CLODE_NAUDE_SMOKE=1 node --test test/naude-smoke.test.cjs
 
-They prove, in order: a live streamed model response renders in the TUI (the standing live-TUI-turn gate); the `-p` path, Bash round trip and embedded-asset shim work on a real turn; a finished full-screen frame is erased on repaint; a real naude SEA builds and boots.
+Check the live TUI, print and tool turns, then the separate naude SEA build and boot. Check skips before accepting a result.
 
-Still open: `/doctor` in a session is now a model-authored agent turn, so `test/e2e-doctor-parity.test.cjs` diffs two non-deterministic turns and cannot be made to pass; retire it. Re-express the stale-frames property against a command that still draws a stable full-screen footer. If doctor parity is wanted, diff `claude doctor` against `quaude doctor` non-interactively (that is `test/doctor-cli-parity.test.cjs`).
+F3 uses a mock session. It checks opening, filtering and erasing slash-menu rows in both clients. Interactive `/doctor` became a model turn and the old parity test is gone. Use [CLI doctor parity](test/doctor-cli-parity.test.cjs) for the noninteractive check.
 
-Unmeasured. The four commands need real credentials or a SEA build and were not run; whether `e2e-doctor-parity.test.cjs` was retired is answered by the file still existing.
+Measured: test/fidelity/stale-frames.pty.test.cjs and test/fidelity/interactive-session-diff.test.cjs passed 17/17 in serial PTYs on darwin-arm64 at 2.1.337 (2026-12-27).
+
+Unmeasured. The historical login and doctor repaint symptoms, Linux F3 execution and release checks above remain open.
 
 ### Later
 
