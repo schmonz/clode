@@ -560,3 +560,61 @@ test('quaude bounds inflated bytes through an HTTPS proxy for ws and global WebS
     }
   } finally { s.stop(); }
 });
+
+// An HTTP request that never acquired a socket emits no close. Its signal must still let go of it.
+test('quaude releases a reused abort signal after every failed proxy handshake', async (t) => {
+  if (skipUnlessTjs(t) || skip(t)) return;
+  const s = await servers(true);
+  try {
+    const f = path.join(s.dir, 'retries.cjs');
+    fs.writeFileSync(f, `
+      const fs = require('fs'), R = JSON.parse(process.env.WS_ROWS), P = R.ports;
+      const ca = fs.readFileSync(R.ca, 'utf8'), wrong = fs.readFileSync(R.ca2, 'utf8');
+      const W = require('ws');
+      const controller = new AbortController(), { signal } = controller;
+      const live = new Set();
+      const add = signal.addEventListener, remove = signal.removeEventListener;
+      let added = 0, removed = 0;
+      signal.addEventListener = function(type, fn, opts) {
+        if (type === 'abort') { added++; live.add(fn); }
+        return add.call(this, type, fn, opts);
+      };
+      signal.removeEventListener = function(type, fn, opts) {
+        if (type === 'abort' && live.delete(fn)) removed++;
+        return remove.call(this, type, fn, opts);
+      };
+      ${waitForPeers}
+      const results = [];
+      async function retry(proxy, root) {
+        const events = [];
+        await new Promise(resolve => {
+          const w = new W('wss://127.0.0.1:' + P.wss + '/x', { proxy, tls: { ca: root }, signal });
+          w.on('open', () => { events.push('open'); w.close(); });
+          w.on('error', e => events.push(e.code || (/Proxy authentication required: 407/.test(e.message) ? '407' : e.message)));
+          w.on('close', () => { events.push('close'); resolve(); });
+        });
+        results.push({ events, retained: live.size });
+      }
+      (async () => {
+        const url = 'https://127.0.0.1:' + P.secure;
+        for (let i = 0; i < 3; i++) {
+          await retry('http://127.0.0.1:' + P.auth, ca);
+          await retry({ url, tls: { ca: wrong } }, ca);
+          await retry({ url, tls: { ca } }, wrong);
+        }
+        const pendingSockets = await pending();
+        const counts = { added, removed };
+        controller.abort();
+        await new Promise(resolve => setImmediate(resolve));
+        console.log(JSON.stringify({ results, counts, pendingSockets }));
+      })();
+    `);
+    const { results, counts, pendingSockets } = await under('quaude', s, f);
+    assert.equal(pendingSockets, 0);
+    const failures = ['407', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE', 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'];
+    assert.deepStrictEqual(results.map(r => r.events), Array(3).fill(failures).flat().map(code => [code, 'close']));
+    assert.deepStrictEqual(results.map(r => r.retained), Array(9).fill(0));
+    assert.ok(counts.added >= results.length);
+    assert.equal(counts.added, counts.removed);
+  } finally { s.stop(); }
+});

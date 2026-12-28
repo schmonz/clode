@@ -1073,7 +1073,12 @@ class ClientRequest extends EventEmitter {
       if (signal.aborted) queueMicrotask(onAbort);
       else {
         signal.addEventListener('abort', onAbort, { once: true });
-        this.once('close', () => signal.removeEventListener('abort', onAbort));
+        this._detachAbort = () => {
+          signal.removeEventListener('abort', onAbort);
+          this.removeListener('close', this._detachAbort);
+          this._detachAbort = null;
+        };
+        this.once('close', this._detachAbort);
       }
     }
     this._connect();
@@ -1153,8 +1158,10 @@ class ClientRequest extends EventEmitter {
     const oncreate = (err, sock) => {
       if (answered) return;
       answered = true;
+      // With no socket, node emits only 'error'. Release the signal here since 'close' will never run.
+      if (err) this._detachAbort?.();
       process.nextTick(() => {
-        if (err) { this.emit('error', err); return; }   // and no 'close': node emits none for a socket it never had
+        if (err) { this.emit('error', err); return; }
         if (this.destroyed) { sock.destroy(); return; }
         this._own(sock);
         this._readResponse(sock);
