@@ -311,6 +311,9 @@ const FILES = {
   'test/fidelity/update-notify.pty.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/session-determinism.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/interactive-session-diff.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/fidelity/stale-frames.pty.test.cjs': { jobs: ['linux-x64-pty'], required: {
+    'linux-x64-pty': ['F3 erases the slash menu on Esc like native, including after filtering'],
+  } },
   'test/fidelity/reset-invisibility.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/native-oracle.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/unicode-data-fresh.test.cjs': { jobs: ['linux-x64-pty'] },

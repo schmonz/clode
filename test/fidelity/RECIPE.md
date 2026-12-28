@@ -121,10 +121,14 @@ Claude), so it needs no pin. See row A2.
 |---|---|---|---|---|
 | F1 | → the welcome box + prompt paint (the `v`-flag `\p{}` regexp bug) | welcome box + prompt paint correctly | - | test/node-shim-vflag-regex.test.cjs |
 | F2 | → a full human turn stays coherent (Intl polyfill; setEncoding; child.stdin) | turn renders coherently | - | test/node-shim-agentic.test.cjs |
-| F3 | ? OPEN: stale frames — a finished `/login`/`/doctor` lingers; repaint does not erase prior lines | repaint erases prior lines | - | NEW |
+| F3 | ? Type `/he` to filter the slash menu, press Esc, clear the prompt, then open `/` and press Esc again | each menu opens and its rows clear on Esc, with the typed text still in the prompt | - | test/fidelity/stale-frames.pty.test.cjs |
 | F4 | ? OPEN: trust-prompt freeze under iTerm2 — keystrokes reach the read pump but the input handler does not advance the prompt | trust prompt advances on keystroke | platform: iTerm2 | NEW |
 | F5 | ? wide / emoji / combining chars; bracketed paste; scrollback | renders correctly | - | NEW |
 | F6 | → initial TUI render (welcome box + prompt + wide/unicode banner glyphs) matches native Claude Code, no corruption (PTY differential) | quaude paint == native | platform | test/fidelity/interactive-render-diff.test.cjs |
+
+F3 probes the repaint under a mock profile. The historical report of a
+lingering `/login` screen remains unverified. The pinned `/doctor` runs a
+model turn and no longer opens the full-screen report.
 
 ## G. Network / fetch / auth
 

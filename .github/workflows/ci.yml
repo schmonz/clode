@@ -1315,16 +1315,8 @@ jobs:
   # interactive-render-diff 2/2, interactive-resize-diff 2/2, update-notify.pty
   # 3/3 (11 CLODE_LIVE_RENDER tests + 3 update-notify = 14 running here).
   #
-  # NOT included, out of the 13 — one fails the "must be able to fail
-  # MEANINGFULLY" bar (a second, e2e-doctor-parity.test.cjs, was deleted
-  # 2026-12-27: test/doctor-cli-parity.test.cjs covers doctor parity):
-  #   fidelity/stale-frames.pty.test.cjs (2)  it waits for /doctor's full-screen
-  #                                      report, which upstream stopped drawing
-  #                                      by 2.1.251 (a login does not bring it
-  #                                      back: test/fidelity/RESULTS.md, F3), so
-  #                                      it would skip on every run, asserting
-  #                                      nothing for its share of the job's
-  #                                      runtime.
+  # F3 now runs with the session gates below. The slash menu replaced
+  # /doctor's retired full-screen report as the surface to dismiss.
   # (interactive-live-turn.test.cjs's 2 are also CLODE_LIVE_RENDER-gated but
   # counted separately by BACKLOG — CLODE_LIVE_ONLINE, real API calls/tokens,
   # a different axis entirely, out of scope here on its own merits.)
@@ -1526,7 +1518,7 @@ jobs:
             test/fidelity/update-notify.pty.test.cjs
       # THE SESSION GATES (CellSegmenter phase 5): four scripted multi-frame sessions
       # (test/fidelity/sessions.cjs: type-edit, resize, scroll, slash-menu), a frame per step
-      # taken once output settles, compared cell for cell. Three `node --test` runs, one file
+      # taken once output settles, compared cell for cell. Four `node --test` runs, one file
       # each, in THIS order -- node --test sorts the files it is given, so one run would take
       # session-determinism last:
       #   1. session-determinism       native repaints every session identically twice. The
@@ -1541,7 +1533,9 @@ jobs:
       #   3. reset-invisibility        a quaude whose CellSegmenter pool resets fire before every
       #                                segment() call vs the unpatched one, and the check that the
       #                                patch landed.
-      # THE PIN'S BUNDLE PAINTS WITH CellSegmenter (since 2.1.283; the pin is 2.1.330), so all three RUN
+      #   4. stale-frames.pty          F3 requires positive menu selections and clean rows after
+      #                                both dismissals, even if native and quaude agree.
+      # THE PIN'S BUNDLE PAINTS WITH CellSegmenter (since 2.1.283), so all four RUN
       # and this step accepts NO skip: a session gate that skipped (a missing harness, native,
       # engine or quaude; the full-suite marker CLODE_TEST_FULL_SUITE, which only test/run.mjs
       # sets; or the reset guards' no-consumer reason, scripts/lib/reset-patch.cjs's NO_CONSUMER,
@@ -1565,7 +1559,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cells"
           for f in test/fidelity/session-determinism.test.cjs \
                    test/fidelity/interactive-session-diff.test.cjs \
-                   test/fidelity/reset-invisibility.test.cjs; do
+                   test/fidelity/reset-invisibility.test.cjs \
+                   test/fidelity/stale-frames.pty.test.cjs; do
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/pty-session-$(basename "$f" .test.cjs).jsonl" \

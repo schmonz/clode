@@ -8,6 +8,10 @@
 > the six floor rows to the matrix yet, so there they are unmeasured until one does. The text and the tools it describes
 > below are as they were.
 
+For the current F3 slash-menu probe, see [RECIPE](RECIPE.md) and
+[CONVERTING](CONVERTING.md). The archived F3 discussion covers the former
+`/doctor` report.
+
 Dated rows from `RECIPE.md`, driven on the rigs in `PLATFORMS.md`. A tier claim in
 `scripts/tjs-legs.mjs` must be able to point at rows here.
 

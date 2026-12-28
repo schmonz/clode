@@ -840,6 +840,29 @@ test('the online Linux job must report each Blink, unpack and loader test by nam
   assert.strictEqual(gaps('2027-02-01', online).length, 2);
 });
 
+test('F3 requires the real menu comparison even if its controls ran and a Darwin login test skipped', () => {
+  const id = 'linux-x64-pty', file = 'test/fidelity/stale-frames.pty.test.cjs';
+  const live = rec('F3 erases the slash menu on Esc like native, including after filtering', { file });
+  const control = rec('F3 accepts a settled menu that closes cleanly twice', { file });
+  assert.ok(G.FILES[file], file);
+  const manifest = { ...G.MANIFEST, jobs: G.JOBS.filter(j => j.id === id), placed: {}, exempt: {},
+    files: { [file]: G.FILES[file] } };
+  const classes = require('./skip-classes.cjs').SKIP_CLASSES.filter(c => c.name === 'doctor-screen-gone');
+  const input = rows => ({ manifest, records: new Map([[id, rows]]), classes, today: '2027-01-31' });
+  const good = input([control, live]);
+  assert.deepStrictEqual(G.checkRan(good).findings, []);
+  assert.deepStrictEqual(G.checkSkippedEverywhere(good).findings, []);
+  assert.match(G.checkSkippedEverywhere({ ...good, today: '2027-02-01' }).findings.join('\n'), /doctor-screen-gone/);
+  for (const change of [null, { skip: 'no PTY' }, { type: 'test:fail' }]) {
+    const bad = input(change ? [control, { ...live, ...change }] : [control]);
+    assert.ok(G.checkRan(bad).findings.some(f => f.includes(live.name)));
+    assert.match(G.checkSkippedEverywhere(bad).findings.join('\n'), /doctor-screen-gone/);
+  }
+  good.records.set('test-macos-latest', [rec('lent login', { file: 'test/borrowed-login.test.cjs',
+    skip: 'live-render opt-in only on darwin' })]);
+  assert.match(G.checkSkippedEverywhere(good).findings.join('\n'), /DARK: test\/borrowed-login/);
+});
+
 test('gates-ran-in-ci: a gate file is accounted test by test, skips only by name', () => {
   const files = { 'test/a.test.cjs': { jobs: ['oracle'], skips: { 'opt-in row': 'opt-in' } } };
   const ok = G.checkRan(fxRan({ manifest: { files }, records: { oracle: [rec('guard gate: b'), rec('opt-in row', { skip: 'opt-in' })] } }));

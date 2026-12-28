@@ -62,9 +62,9 @@ const SKIP_CLASSES = [
   {
     name: 'doctor-screen-gone',
     kind: 'gap',
-    match: /^\/doctor drew no full-screen report|^live-render opt-in only on darwin/,
-    why: 'the stale-frames row (RECIPE F3) waits for a screen upstream stopped drawing by 2.1.251, native and quaude '
-      + 'alike, so no host can run it. Fix: drive it against a screen that still exists, or drop the row',
+    match: /^\/doctor drew no full-screen report/,
+    coveredBy: [{ job: 'linux-x64-pty', file: 'test/fidelity/stale-frames.pty.test.cjs' }],
+    why: 'remove after observing the Linux PTY job open and dismiss the slash menu for F3',
     until: GAP_REVIEW,
   },
 
