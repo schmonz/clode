@@ -328,21 +328,24 @@ class TlsTransport {
       this.waiting = null;
       if (resolve) resolve();
     };
-    this.error = (err) => owner.destroy(err);
+    // A shared AbortSignal can destroy both sockets before the transport
+    // emits its queued error. Keep listening through close, forwarding once.
+    this.error = (err) => { if (this.session) owner.destroy(err); };
     this.closed = () => {
+      socket.off('error', this.error);
       this.wake();
       if (!socket.readableEnded && this.session) owner.destroy(Object.assign(new Error('socket closed'), { code: 'ECONNRESET' }));
     };
     wrapped.add(socket);
     socket.pause();
-    socket.on('readable', this.wake).on('end', this.wake).on('error', this.error).on('close', this.closed);
+    socket.on('readable', this.wake).on('end', this.wake).on('error', this.error).once('close', this.closed);
   }
   ref() { this.socket.ref(); }
   unref() { this.socket.unref(); }
   close() {
     this.session = null;
     this.wake();
-    this.socket.off('readable', this.wake).off('end', this.wake).off('error', this.error).off('close', this.closed);
+    this.socket.off('readable', this.wake).off('end', this.wake);
     wrapped.delete(this.socket);
     this.socket.destroy();
   }
@@ -429,7 +432,12 @@ class TLSSocket extends net.Socket {
     if (opts.socket != null) {
       this._refuse(opts);
       const socket = opts.socket;
-      const host = opts.host || (!socket.encrypted && socket._opts.host) || 'localhost';
+      // Only a plain socket's current dial can supply a missing identity.
+      // An outer TLS session identifies a different peer.
+      const host = opts.host || this._tlsOpts.sni || (!socket.encrypted && socket._host);
+      if (typeof host !== 'string' || !host) {
+        throw optionError('tls.connect', 'host', 'supply a peer host or servername for this transport');
+      }
       const config = tlsSessionOptions(this._tlsOpts, host);
       const session = globalThis.__tjs_tls_session(config);
       const transport = this._sock = new TlsTransport(this, socket, session);

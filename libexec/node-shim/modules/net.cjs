@@ -214,6 +214,7 @@ class Socket extends EventEmitter {
     this.writable = true;
     this.bytesRead = 0;
     this.bytesWritten = 0;
+    this._host = null;      // the current dial's name, before address resolution
     this._sock = null;      // the engine's socket, once connected
     this._writer = null;
     this._chunks = [];      // read, not yet handed to anyone
@@ -253,7 +254,7 @@ class Socket extends EventEmitter {
     if (this.destroyed) this._fresh();
     if (cb) this.once(event, cb);
     this.connecting = true;
-    const host = opts.host || 'localhost';
+    const host = this._host = opts.host || 'localhost';
     const lookup = typeof opts.lookup === 'function' ? (h, o, done) => opts.lookup(h, o, (err, ...r) => {
       done(err ? Object.assign(new Error('lookup failed'), { _shimLookup: err }) : null, ...r);
     }) : undefined;
