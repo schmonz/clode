@@ -131,7 +131,7 @@ Measured: `grep -c differs test/fixtures/bc-le-baseline.json`: 3 (2026-12-13).
 
 The 2026-09-02 connection failure recurred on 2.1.283 on 2026-11-18. The server saw no initialize and quaude reported no such tool. The current H5 test stages 2.1.337 and checks the server's initialize and tools/call plus the marker in the matching tool_result.
 
-Measured: test/fidelity/agentic-mcp-ws.test.cjs passed on darwin-arm64 with tjs and a mock model (2026-12-27).
+Measured: test/fidelity/agentic-mcp-ws.test.cjs passed on darwin-arm64 with tjs and a mock model (2026-12-27). A separate staged MCP tool call over WSS through a loopback HTTPS proxy also passed. Only the origin authenticated the client.
 
 Unmeasured. Drive the same staged tool call through an authenticating proxy and on other hosts.
 
@@ -342,7 +342,11 @@ The table describes baseline failures. Use counts are static calls / reads or im
 
 Measured: test/node-shim-member-behavior.test.cjs matched Node 26.15.0 and 24.22.3 on darwin-arm64 for the six absent exports in the first pass (2026-12-27). test/node-shim-differential.test.cjs matched the forced recursive removal case and the glob key on Node 26. The promise namespace still differs as listed below. Node 24.18.0 also saw extra mkstemp.
 
-Unmeasured. Rerun both baseline hosts. Check malformed byte names on a filesystem that accepts them and blocking I/O behind deferred callbacks. Follow up on glob extglobs, POSIX classes, nested escapes and version-specific symlink behavior, scoped IPv6 nameservers and the partial HTTP/1 parser. See test/node-shim-fs-glob.test.cjs, test/node-shim-dns-resolver.test.cjs and test/node-shim-http.test.cjs.
+Measured: local fidelity matrix reruns at 870b344a (2026-12-27) moved Mavericks from 290 matches and 53 divergences to 297 and 46, and NetBSD arm64 from 286 and 58 to 293 and 51. Both retained every record and gained seven matches with no new divergences. Only `node:fs.promises` still differs in the first pass. All ranked differences remain on their baseline hosts, along with eight ListAgents cells on each.
+
+The shim performs synchronous I/O for `fs.exists` and `fs.fchown` and defers their callbacks. Make both operations nonblocking.
+
+Unmeasured. Check malformed byte names on a filesystem that accepts them. Follow up on glob extglobs, POSIX classes, nested escapes and version-specific symlink behavior, scoped IPv6 nameservers and the partial HTTP/1 parser. See test/node-shim-fs-glob.test.cjs, test/node-shim-dns-resolver.test.cjs and test/node-shim-http.test.cjs.
 
 #### Options census: what is exempt or left open after "honoured or refused by name" (2026-11-23)
 
@@ -370,7 +374,9 @@ Measured: test/connect-family.test.cjs, 18 rows against test/fixtures/connect-fa
 
 #### 2.1.330 pin absorbed; what it left open (2026-11-21)
 
-The 39 failures at 2.1.330 are fixed. Still open: (a) `Bun.Archive` (`new Bun.Archive(files,{compress:"gzip"}).bytes()` builds a .tgz) is accepted-absent in libexec/inspect-claude-bundle.cjs: it needs a tar writer (the gzip half exists); (b) without /usr/share/zoneinfo quaude's local time is UTC where native's is not (musl reads TZ through libc; native carries ICU zone data); ci.yml's node-shim-oracle installs tzdata to avoid it, the divergence itself needs an engine-side zone database or reading TZ through the ICU-shaped polyfill; (c) NetBSD/arm64 VM evidence (test/fidelity/evidence/netbsd-arm64.json) is stale until `node scripts/netbsd-arm64-evidence.mjs` is re-run.
+The 39 failures at 2.1.330 are fixed. Still open: (a) `Bun.Archive` (`new Bun.Archive(files,{compress:"gzip"}).bytes()` builds a .tgz) is accepted-absent in libexec/inspect-claude-bundle.cjs: it needs a tar writer (the gzip half exists); (b) without /usr/share/zoneinfo quaude's local time is UTC where native's is not (musl reads TZ through libc; native carries ICU zone data); ci.yml's node-shim-oracle installs tzdata to avoid it, the divergence itself needs an engine-side zone database or reading TZ through the ICU-shaped polyfill.
+
+Measured: `node scripts/netbsd-arm64-evidence.mjs` passed all 193 NetBSD arm64 VM cells (2026-12-27).
 
 Unmeasured. Whether (a) is reached by anything but the hosted-project-folder upload, and whether any bundle path reads a local zone on a zoneinfo-less box.
 
@@ -389,7 +395,7 @@ Also open, not in the json: `readFileSync(p, {encoding:"ascii"})` answers a Buff
 
 NOT JUDGED (UNCOVERED in test/shim-differential/table.cjs, each with its reason there): `child_process.exec`, `child_process.execFile`, `child_process.execFileSync`, `child_process.execSync`, `child_process.spawn`, `child_process.spawnSync`, `events.once`, `events.setMaxListeners`, `fs.watch`, `fs.watchFile`, `fs.unwatchFile`, `net.connect`, `net.createConnection`, `os.setPriority`, `stream.finished`, `stream.PassThrough`, `stream.pipeline`, `stream.Readable`, `stream.Transform`, `stream.Writable`, `tty.ReadStream`, `util.deprecate`, `util.inherits`, `util.promisify`, `zlib.createBrotliDecompress`, `zlib.createGunzip`, `zlib.createGzip`, `zlib.createInflate`, `zlib.createInflateRaw`, `zlib.createUnzip`, `zlib.createZstdDecompress`.
 
-Measured: test/node-shim-differential.test.cjs judged 2259 calls at 2.1.337 on darwin-arm64 against Node 26.15.0 (2026-12-27). Thirteen cases differed in the 29 listed fields. The earlier linux-x64 musl run judged 2089 calls at 2.1.330 on node:24.22.0-alpine (2026-11-21). Fresh NetBSD and Windows runs remain pending.
+Measured: test/node-shim-differential.test.cjs judged 2259 calls at 2.1.337 on darwin-arm64 against Node 26.15.0 (2026-12-27). Thirteen cases differed in the 29 listed fields. The earlier linux-x64 musl run judged 2089 calls at 2.1.330 on node:24.22.0-alpine (2026-11-21). The 2026-12-27 matrix reruns at 870b344a both returned nonzero on existing differential failures. NetBSD judged 2,268 planned cases with 18 divergences. Neither host records a cell for Node 24’s `buffer.SlowBuffer`, which Node 26 dropped from the inventory. A fresh Windows run remains pending.
 
 #### /heapdump is broken on BOTH targets, and the presence gate cannot see it (2026-08-23)
 
@@ -1249,7 +1255,7 @@ Still open from this list:
   target is reachable, build it both ways and run the agentic differential; dropping the knob would show whether the Darwin 8
   defect is kernel-wide or ppc-specific.
 - `net.connect`, `net.createConnection`, `tls.connect` and HTTP(S) `createConnection` work for client sockets. A custom connector with an omitted or null agent owns the route, including proxy selection. See test/node-shim-net-client.test.cjs. The session adapter supports TLS over connected TCP or TLS sockets (test/node-shim-tls-options.test.cjs). Older engines lack that adapter.
-- The Node HTTP client accepts `lookup` and `family`. It still refuses `socketPath`, `localAddress`, unsupported TLS options and non-chunked Transfer-Encoding. It has no pool. A proxied HTTPS origin through its built-in proxy path still throws `ERR_SHIM_HTTPS_PROXY_UNSUPPORTED` (test/node-shim-http-proxy.test.cjs). SOCKS environment URLs are ignored with a warning.
+- The Node HTTP client accepts `lookup` and `family`. It still refuses `socketPath`, `localAddress`, unsupported TLS options and non-chunked Transfer-Encoding. It has no pool. A proxied HTTPS origin through its built-in proxy path still throws `ERR_SHIM_HTTPS_PROXY_UNSUPPORTED` (test/node-shim-http-proxy.test.cjs). The built-in client still needs to use the engine’s TLS adapter on the CONNECT tunnel, as the WebSocket client does. SOCKS environment URLs are ignored with a warning.
 - HardenedBSD, ReactOS, Tribblix and Hurd are the only vmactions platforms worth wanting (hardenedbsd first: a hostile
   exec/memory policy against our extract-and-exec of a template); none before the package-pinning work lands.
 
