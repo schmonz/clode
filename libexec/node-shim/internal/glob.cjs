@@ -15,7 +15,7 @@ function expand(pattern) {
     if (!m) { result.push(s); continue; }
     const range = /^(-?\d+|[a-zA-Z])\.\.(-?\d+|[a-zA-Z])(?:\.\.(-?\d+))?$/.exec(m[1]);
     let choices = m[1].split(',');
-    if (range) {
+    if (range && isNaN(range[1]) === isNaN(range[2])) {
       const alpha = isNaN(range[1]);
       const value = x => alpha ? x.charCodeAt(0) : Number(x);
       const start = value(range[1]), end = value(range[2]);
@@ -134,10 +134,11 @@ async function* glob(pattern, options = {}) {
   const ignores = Array.isArray(exclude) ? validate(exclude, 'options.exclude') : [];
   const fs = require('node:fs');
   const emitted = new Set();
+  const parentSteps = new Map();
   const stack = [];
-  function queue(pending, name, parts, entry) {
-    if (!pending.has(name)) pending.set(name, { name, patterns: new Set(), entry });
-    pending.get(name).patterns.add(parts);
+  function queue(pending, name, parts, entry, ancestors, visits) {
+    if (!pending.has(name)) pending.set(name, { name, patterns: new Map(), entry, ancestors });
+    pending.get(name).patterns.set(parts, visits);
   }
   const roots = new Map();
   for (const { root, parts } of validate(pattern, 'patterns')) {
@@ -164,7 +165,11 @@ async function* glob(pattern, options = {}) {
     }
     const pending = new Map();
     let listing;
-    for (const parts of patterns) {
+    for (const [parts, visits] of patterns) {
+      // A later branch can queue an earlier parent again. Mark it when
+      // popped so the deepest branch runs its suffix first, as Node does.
+      if (visits?.has(name)) continue;
+      visits?.add(name);
       const recursive = parts[0] === '**';
       const part = parts[recursive ? 1 : 0];
       if (!part || part.literal === '') {
@@ -191,6 +196,7 @@ async function* glob(pattern, options = {}) {
         }
         entries = listing;
       }
+      let parentQueued = false;
       for (const d of entries) {
         const child = path.join(name, d.name);
         const match = direct || part?.test(d.name);
@@ -210,13 +216,32 @@ async function* glob(pattern, options = {}) {
           const relative = withFileTypes ? await lookup(path.join(dir, d.name), name) : child;
           if (!relative || filter(relative)) continue;
         }
+        // '..' is never a readdir entry. Once there is a traversable
+        // child, **/.. can cancel that child or step above this directory.
+        // Restore the ancestor chain at each target before continuing.
+        if (recursive && part?.literal === '..' && !parentQueued) {
+          parentQueued = true;
+          if (!parentSteps.has(part)) parentSteps.set(part, new Set());
+          for (const target of [name, path.join(name, '..')]) {
+            if (excluded(ignores, target)) continue;
+            if (parts.length > consumed) {
+              queue(pending, target, parts.slice(consumed), undefined,
+                target === name ? ancestors : ancestors.slice(0, -1), parentSteps.get(part));
+            } else if (!emitted.has(target)) {
+              const result = withFileTypes ? await lookup(path.resolve(cwd, target)) : target;
+              if (!result) continue;
+              emitted.add(target);
+              yield result;
+            }
+          }
+        }
         if (recursive) queue(pending, child, parts, d);
         if (match && parts.length > consumed) queue(pending, child, parts.slice(consumed), d);
       }
     }
     // Node drains immediate matches in pattern order and then pops children
     // from a stack, so later siblings precede earlier ones.
-    for (const frame of pending.values()) stack.push({ ...frame, ancestors: parents });
+    for (const frame of pending.values()) stack.push({ ...frame, ancestors: frame.ancestors ?? parents });
   }
 }
 

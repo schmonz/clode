@@ -28,10 +28,13 @@ async function probe(cwd, links) {
     out.explicit = await collect('alias/*.txt');
     out.recursive = await collect('**/*');
     out.follow = await collect('**/*', { followSymlinks: true });
+    out.parent = await collect('**/../root.txt', { followSymlinks: true });
     return out;
   }
   for (const p of ['*', '.*', '**', '**/*', '**/', '**/.*', '**/*.txt', './a/*', '*/', '**/sub/**',
+    '**/..', '**/../root.txt', '**/../*.txt', '**/../a/x1.js', '**/../sub/inner.txt', 'b/**/../root.txt',
     '{a,b}/[a-z]?.{js,txt}', 'a/{x,y}1.js', 'a/[!b]*', 'a/{1..3}.txt',
+    'a/{a..z}1.js', 'a/{z..9}1.js', 'a/{9..z}1.js',
     ['**/*.txt', '**/*.js', 'a/*.js'], [], '', '.', 'missing/**', '[bad', '[z-a]', 'a\0b']) {
     out[JSON.stringify(p)] = await collect(p);
   }
@@ -64,7 +67,7 @@ function fixture(t) {
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
   const cwd = path.join(base, 'tree');
   for (const name of ['.hidden', '.dir/h.txt', 'root.txt', 'a/x1.js', 'a/1.txt', 'a/3.txt',
-    'a/.secret', 'a/sub/inner.txt', 'b/y1.txt', 'b/pruned.js']) {
+    'a/.secret', 'a/sub/inner.txt', 'a/{9..z}1.js', 'b/y1.txt', 'b/pruned.js']) {
     fs.mkdirSync(path.dirname(path.join(cwd, name)), { recursive: true });
     fs.writeFileSync(path.join(cwd, name), '');
   }
@@ -109,6 +112,7 @@ test('promise glob handles an explicit symlink, a directory alias and an ancesto
   assert.ok(!out.recursive.includes(path.join('alias', '1.txt')));
   assert.ok(out.follow.includes(path.join('alias', '1.txt')));
   assert.ok(!out.follow.includes(path.join('a', 'up', 'root.txt')));
+  assert.deepEqual(out.parent, ['root.txt']);
 });
 
 test('promise glob prunes excluded directories and return stops further reads', t => {
