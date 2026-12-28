@@ -1917,13 +1917,12 @@ function accessForExists(p) {
   if (typeof p === 'string') {
     FSS.access(p, constants.F_OK);
   } else if (typeof FSS.accessBytes === 'function') {
-    _refuseProcFdOffLinux('access', Buffer.from(p).toString('latin1'));
+    _refuseProcFdOffLinux('access', p.toString('latin1'));
     FSS.accessBytes(p, constants.F_OK);
   } else {
     // An older engine can look up a byte path only if the string preserves every byte.
-    const bytes = Buffer.from(p);
-    const text = bytes.toString();
-    if (!bytes.equals(Buffer.from(text))) return false;
+    const text = p.toString();
+    if (!p.equals(Buffer.from(text))) return false;
     FSS.access(text, constants.F_OK);
   }
   return true;
@@ -1934,7 +1933,14 @@ fsMod.exists = function exists(p, cb) {
   let hasNull;
   try {
     validatePathArg(p);
-    if (typeof p !== 'string' && !(p instanceof Uint8Array)) p = require('node:url').fileURLToPath(p);
+    if (p instanceof Uint8Array) {
+      // Both checks and the lookup use one private copy, even for views backed by shared memory.
+      const bytes = Buffer.alloc(p.byteLength);
+      Uint8Array.prototype.set.call(bytes, p);
+      p = bytes;
+    } else if (typeof p !== 'string') {
+      p = require('node:url').fileURLToPath(p);
+    }
     hasNull = typeof p === 'string' ? p.includes('\0') : Uint8Array.prototype.includes.call(p, 0);
   } catch { return cb(false); }
   if (hasNull) return cb(false);

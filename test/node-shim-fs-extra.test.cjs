@@ -102,6 +102,12 @@ test('fs.exists invokes one boolean callback with host Node timing and path form
     const { pathToFileURL } = require('node:url');
     const file = path.resolve('a # b.txt');
     fs.writeFileSync(file, 'contents');
+    function sharedPath(value) {
+      const source = Buffer.from(value);
+      const view = new Uint8Array(new SharedArrayBuffer(source.length + 2), 1, source.length);
+      view.set(source);
+      return view;
+    }
     function exists(p) {
       return new Promise((resolve) => {
         const events = [];
@@ -130,6 +136,8 @@ test('fs.exists invokes one boolean callback with host Node timing and path form
         existing: events,
         missing: await exists(path.resolve('missing')),
         buffer: await exists(Buffer.from(file)),
+        shared: await exists(sharedPath(file)),
+        sharedNull: await exists(sharedPath(file + '\\0extra')),
         url: await exists(pathToFileURL(file)),
         invalid: await exists(undefined),
         nullByte: await exists(file + '\\0extra'),
@@ -142,6 +150,8 @@ test('fs.exists invokes one boolean callback with host Node timing and path form
     assert.deepStrictEqual(want.existing, ['returned', true]);
     assert.deepStrictEqual(want.missing, ['returned', false]);
     assert.deepStrictEqual(want.buffer, ['returned', true]);
+    assert.deepStrictEqual(want.shared, ['returned', true]);
+    assert.deepStrictEqual(want.sharedNull, [false, 'returned']);
     assert.deepStrictEqual(want.url, ['returned', true]);
     assert.deepStrictEqual(want.invalid, [false, 'returned']);
     assert.deepStrictEqual(want.nullByte, [false, 'returned']);
@@ -149,6 +159,29 @@ test('fs.exists invokes one boolean callback with host Node timing and path form
     assert.strictEqual(want.propagated, true);
     assert.deepStrictEqual(want.errors.map(({ code }) => code), ['ERR_INVALID_ARG_TYPE', 'ERR_INVALID_ARG_TYPE']);
   });
+});
+
+test('native byte access accepts a shared subview and rejects an embedded NUL', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-fsx-native-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const file = path.join(root, 'a.txt');
+  fs.writeFileSync(file, 'contents');
+  const entry = path.join(root, 'fixture.cjs');
+  fs.writeFileSync(entry, `
+    const assert = require('node:assert');
+    const { constants } = require('node:fs');
+    const { accessBytes } = globalThis.__tjs_fs_sync;
+    const bytes = Buffer.from(process.argv[2]);
+    const view = new Uint8Array(new SharedArrayBuffer(bytes.length + 2));
+    view.set(bytes, 1);
+    accessBytes(view.subarray(1, -1), constants.F_OK);
+    assert.throws(() => accessBytes(view.subarray(1), constants.F_OK), TypeError);
+    console.log('native byte access checked');
+  `);
+  const r = runLoader(entry, [file]);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout.trim(), 'native byte access checked');
 });
 
 test('fs.exists distinguishes a raw Buffer pathname from the UTF-8 replacement name', (t) => {
