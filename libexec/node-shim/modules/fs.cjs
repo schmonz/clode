@@ -1778,6 +1778,7 @@ function makeFileHandle(fd, p) {
 }
 
 const promises = {
+  async *glob(pattern, options) { yield* require('../internal/glob.cjs').glob(pattern, options); },
   readFile: async (p, opts, entry = 'fs.promises.readFile') => {
     refuseOptions(entry, opts);
     const enc = typeof opts === 'string' ? opts : opts?.encoding;
