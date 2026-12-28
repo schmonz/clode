@@ -98,3 +98,100 @@ async function probe(face, maxHeaderSize, delta) {
   assert.deepStrictEqual(shim.answers, host.answers);
   assert.deepStrictEqual(shim.invalid, host.invalid);
 });
+
+test('http.maxHeaderSize ignores a fragmented status prefix just like an unsplit one', async t => {
+  if (skipUnlessTjs(t)) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'http-fragment-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'client.cjs');
+  const peer = require('node:net').createServer(socket => {
+    let request = '';
+    socket.setEncoding('ascii');
+    socket.on('data', function receive(chunk) {
+      request += chunk;
+      if (!request.includes('\r\n\r\n')) return;
+      socket.removeListener('data', receive);
+      const reply = 'HTTP/1.1 204 OK\r\n\r\n';
+      if (request.startsWith('GET /whole ')) return socket.end(reply);
+      // Wait for the client to read the prefix. A timed write could coalesce.
+      socket.write(reply.slice(0, 8));
+      socket.once('data', () => socket.end(reply.slice(8)));
+    });
+  });
+  await new Promise(resolve => peer.listen(0, '127.0.0.1', resolve));
+  t.after(() => peer.close());
+  fs.writeFileSync(file, `
+const http = require('node:http');
+function get(path) {
+  return new Promise(resolve => {
+    const request = http.get({host: '127.0.0.1', port: ${peer.address().port}, path, maxHeaderSize: 8}, res => {
+      res.resume();
+      resolve([res.statusCode, res.statusMessage]);
+    });
+    if (path === '/split') request.on('socket', socket => {
+      let received = 0;
+      socket.on('data', chunk => {
+        received += chunk.length;
+        if (received === 8) socket.write('ack');
+      });
+    });
+    request.on('error', e => resolve(e.code));
+  });
+}
+Promise.all([get('/whole'), get('/split')]).then(answers => console.log(JSON.stringify(answers)));
+`);
+  const run = require('node:util').promisify(require('node:child_process').execFile);
+  const { engineSpawn, LOADER } = require('./node-shim-helper.cjs');
+  const host = await run(process.execPath, [file], { timeout: 10000 });
+  const shim = await run(...engineSpawn(['run', LOADER, file]), { timeout: 10000 });
+  assert.deepStrictEqual(JSON.parse(host.stdout), [[204, 'OK'], [204, 'OK']]);
+  assert.deepStrictEqual(JSON.parse(shim.stdout), JSON.parse(host.stdout));
+});
+
+test('http clientError listener owns the overflowing connection through response and EOF', t => {
+  if (skipUnlessTjs(t)) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'http-overflow-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, 'server.cjs');
+  fs.writeFileSync(file, String.raw`
+const http = require('node:http');
+const net = require('node:net');
+async function probe(mode) {
+  const host = '127.0.0.1';
+  const server = http.createServer({maxHeaderSize: 8});
+  let code;
+  server.on('clientError', (err, socket) => {
+    code = err.code;
+    if (mode === 'destroy') return socket.destroy();
+    if (mode === 'empty') return socket.end();
+    const response = 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n';
+    if (mode === 'end') return socket.end(response + 'custom');
+    socket.write(response);
+    socket.end('custom');
+  });
+  await new Promise(resolve => server.listen(0, host, resolve));
+  const answer = await new Promise((resolve, reject) => {
+    let body = '';
+    const client = net.connect({ host, port: server.address().port }, () => {
+      client.write('GET / HTTP/1.1\r\nHost: localhost\r\n\r\n');
+    });
+    client.on('error', reject);
+    client.on('data', chunk => { body += chunk.toString(); });
+    client.on('end', () => resolve([code, body]));
+  });
+  server.close();
+  return answer;
+}
+(async () => {
+  const results = [];
+  for (const mode of ['end', 'write', 'empty', 'destroy']) results.push(await probe(mode));
+  console.log(JSON.stringify(results));
+})().catch(e => { console.error(e); process.exit(1); });
+`);
+  const host = JSON.parse(require('node:child_process').execFileSync(process.execPath, [file], { timeout: 10000 }));
+  const shim = runLoader(file, [], { timeout: 10000 });
+  assert.strictEqual(shim.status, 0, shim.stderr || String(shim.error));
+  const custom = 'HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\ncustom';
+  assert.deepStrictEqual(host, [custom, custom, '', ''].map(body => ['HPE_HEADER_OVERFLOW', body]));
+  assert.deepStrictEqual(JSON.parse(shim.stdout), host);
+});

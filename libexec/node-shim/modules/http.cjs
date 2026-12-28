@@ -168,7 +168,9 @@ function checkedHeadEnd(buf, limit, response) {
   limit ||= maxHeaderSize;
   if (length < limit) return end;
   const { startLine, headerLines } = splitHead(latin1(buf.subarray(0, length)).replace(/\r$/, ''));
-  let size = response ? startLine.replace(/^\S+ +\d{3} ?/, '').length : (startLine.split(' ')[1] || '').length;
+  // A partial status prefix (e.g. just HTTP/1.1) contains no reason bytes.
+  const charged = response ? /^\S+ +\d{3} (.*)$/.exec(startLine)?.[1] : startLine.split(' ')[1];
+  let size = charged?.length || 0;
   for (const line of headerLines) {
     const colon = line.indexOf(':');
     size += colon < 0 ? line.length : colon + line.slice(colon + 1).replace(/^[ \t]+/, '').length;
@@ -432,16 +434,11 @@ class ServerResponse extends EventEmitter {
 // one is how the two faces would have drifted).
 async function serveConnection(server, sock) {
   const enc = new TextEncoder();
-  let netSocket;
+  let info, reader;
   try {
-    const { readable, writable, remoteAddress, remotePort, localAddress, localPort } = await sock.opened;
-    // req.socket, as node's: the peer's address (Bun.serve's requestIP reads it), destroy() drops the connection.
-    netSocket = new net.Socket();
-    Object.assign(netSocket, {
-      remoteAddress, remotePort, remoteFamily: String(remoteAddress).includes(':') ? 'IPv6' : 'IPv4', localAddress, localPort,
-      destroy() { this.destroyed = true; try { sock.close(); } catch { /* already closed */ } return this; },
-    });
-    const reader = readable.getReader();
+    info = await sock.opened;
+    const { readable, writable, remoteAddress, remotePort, localAddress, localPort } = info;
+    reader = readable.getReader();
     let head = new Uint8Array(0);
     // Reads until the head block is complete; `head` then holds head + any body
     // bytes that arrived with it.
@@ -455,6 +452,12 @@ async function serveConnection(server, sock) {
     const [method, url, proto] = startLine.split(' ');
     const { headers, rawHeaders } = parseHeaderLines(headerLines);
 
+    // req.socket, as node's: the peer's address (Bun.serve's requestIP reads it), destroy() drops the connection.
+    const netSocket = new net.Socket();
+    Object.assign(netSocket, {
+      remoteAddress, remotePort, remoteFamily: String(remoteAddress).includes(':') ? 'IPv6' : 'IPv4', localAddress, localPort,
+      destroy() { this.destroyed = true; try { sock.close(); } catch { /* already closed */ } return this; },
+    });
     const req = new IncomingMessage({
       method, url, headers, rawHeaders, socket: netSocket,
       httpVersion: (proto || 'HTTP/1.1').replace(/^HTTP\//, ''),
@@ -489,10 +492,17 @@ async function serveConnection(server, sock) {
     }, 0);
   } catch (e) {
     if (e.code === 'HPE_HEADER_OVERFLOW') {
-      if (server.emit('clientError', e, netSocket)) return;
+      if (server.listenerCount('clientError')) {
+        // The HTTP parser is finished. Transfer its locked reader and the
+        // untouched write side to the listener's socket, including shutdown.
+        const socket = new net.Socket();
+        socket._take(sock, info);
+        socket._startReading(reader);
+        server.emit('clientError', e, socket);
+        return;
+      }
       try {
-        const { writable } = await sock.opened;
-        const writer = writable.getWriter();
+        const writer = info.writable.getWriter();
         await writer.write(enc.encode('HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n'));
         writer.releaseLock();
       } catch { /* peer closed */ }
