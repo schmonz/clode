@@ -1,0 +1,12 @@
+# Expose AI_ADDRCONFIG from the same headers as the engine resolver.
+diff --git a/src/mod_dns.c b/src/mod_dns.c
+index 8372ea3..cba2c0b 100644
+--- a/src/mod_dns.c
++++ b/src/mod_dns.c
+@@ -125,3 +125,6 @@ static const JSCFunctionListEntry tjs_dns_funcs[] = {
+ void tjs__mod_dns_init(JSContext *ctx, JSValue ns) {
++    JSValue global = JS_GetGlobalObject(ctx);
++    JS_DefinePropertyValueStr(ctx, global, "__tjs_addrconfig", JS_NewInt32(ctx, AI_ADDRCONFIG), JS_PROP_C_W_E);
++    JS_FreeValue(ctx, global);
+     JS_SetPropertyFunctionList(ctx, ns, tjs_dns_funcs, countof(tjs_dns_funcs));
+ }

@@ -89,6 +89,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-tls-ip-name.patch',                  // tjs.connect('tls') to an IP address matches the certificate's IP altnames only and sends no server name, as node does (mbedtls's name check also took an address in the CN or a DNS altname). mod_tls.c; after tls-verify-detail, whose callback it extends: generated against the fully patched tree, so LAST
   'txiki-ws-no-redirect.patch',               // the engine's WebSocket does not follow a redirect (lws did, to any host, with every header: Authorization, Cookie), and its error says the status the server answered. ws.c; after connect-next-address, whose dialer it edits: LAST
   'txiki-fetch-redirect.patch',               // fetch's redirects are whatwg fetch's, as node's and Bun's: no Authorization/Cookie/Proxy-Authorization/Host to another origin, 301/302 change a POST alone, body headers go with the body, a 3xx that leads nowhere is the answer, Response.redirected. http-client.js/fetch.js/response.js; after fetch-proxy, fetch-abort-reason and fetch-url-input: LAST
+  'txiki-dns-resolver.patch',                 // DNS bindings in mod_dns.c, after netbsd-portability
 ];
 
 function orderedPatches(prefix, dir = PATCHES) {

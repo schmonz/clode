@@ -123,6 +123,7 @@ const STATUS_CODES = {
   200: 'OK', 201: 'Created', 204: 'No Content', 301: 'Moved Permanently',
   302: 'Found', 304: 'Not Modified', 400: 'Bad Request', 401: 'Unauthorized',
   403: 'Forbidden', 404: 'Not Found', 429: 'Too Many Requests',
+  431: 'Request Header Fields Too Large',
   500: 'Internal Server Error', 502: 'Bad Gateway', 503: 'Service Unavailable',
 };
 const METHODS = ['GET', 'POST', 'PUT', 'DELETE', 'HEAD', 'OPTIONS', 'PATCH', 'CONNECT', 'TRACE'];
@@ -144,6 +145,36 @@ function headEndIndex(buf, from = 0) {
     if (buf[i] === 13 && buf[i + 1] === 10 && buf[i + 2] === 13 && buf[i + 3] === 10) return i;
   }
   return -1;
+}
+
+const maxHeaderSize = 16 * 1024;
+function validateHeaderLimit(n) {
+  if (n === undefined) return;
+  if (typeof n !== 'number') {
+    throw require('../internal/node-errors.cjs').invalidArgType('The "maxHeaderSize" argument must be of type number', n);
+  }
+  if (!Number.isSafeInteger(n) || n < 0) {
+    const range = Number.isInteger(n) ? '>= 0 && <= 9007199254740991' : 'an integer';
+    throw Object.assign(new RangeError(`The value of "maxHeaderSize" is out of range. It must be ${range}. Received ${n}`),
+      { code: 'ERR_OUT_OF_RANGE' });
+  }
+}
+
+// Node charges the URL or reason phrase and each field name and value.
+// Check even an unfinished head. A body in the same read costs nothing.
+function checkedHeadEnd(buf, limit, response) {
+  const end = headEndIndex(buf);
+  const length = end < 0 ? buf.length : end;
+  limit ||= maxHeaderSize;
+  if (length < limit) return end;
+  const { startLine, headerLines } = splitHead(latin1(buf.subarray(0, length)).replace(/\r$/, ''));
+  let size = response ? startLine.replace(/^\S+ +\d{3} ?/, '').length : (startLine.split(' ')[1] || '').length;
+  for (const line of headerLines) {
+    const colon = line.indexOf(':');
+    size += colon < 0 ? line.length : colon + line.slice(colon + 1).replace(/^[ \t]+/, '').length;
+  }
+  if (size >= limit) throw shimError('Parse Error: Header overflow', 'HPE_HEADER_OVERFLOW');
+  return end;
 }
 
 // Header lines -> node's two views: `headers` (lower-cased keys, duplicates
@@ -401,10 +432,11 @@ class ServerResponse extends EventEmitter {
 // one is how the two faces would have drifted).
 async function serveConnection(server, sock) {
   const enc = new TextEncoder();
+  let netSocket;
   try {
     const { readable, writable, remoteAddress, remotePort, localAddress, localPort } = await sock.opened;
     // req.socket, as node's: the peer's address (Bun.serve's requestIP reads it), destroy() drops the connection.
-    const netSocket = new net.Socket();
+    netSocket = new net.Socket();
     Object.assign(netSocket, {
       remoteAddress, remotePort, remoteFamily: String(remoteAddress).includes(':') ? 'IPv6' : 'IPv4', localAddress, localPort,
       destroy() { this.destroyed = true; try { sock.close(); } catch { /* already closed */ } return this; },
@@ -413,13 +445,12 @@ async function serveConnection(server, sock) {
     let head = new Uint8Array(0);
     // Reads until the head block is complete; `head` then holds head + any body
     // bytes that arrived with it.
-    for (;;) {
-      if (headEndIndex(head) !== -1) break;
+    let he;
+    while ((he = checkedHeadEnd(head, server.maxHeaderSize, false)) < 0) {
       const { value, done } = await reader.read();
       if (done || !value) { sock.close(); return; }
       head = concatBytes(head, value);
     }
-    const he = headEndIndex(head);
     const { startLine, headerLines } = splitHead(latin1(head.subarray(0, he)));
     const [method, url, proto] = startLine.split(' ');
     const { headers, rawHeaders } = parseHeaderLines(headerLines);
@@ -457,6 +488,17 @@ async function serveConnection(server, sock) {
       } catch (e) { req.emit('error', e); }
     }, 0);
   } catch (e) {
+    if (e.code === 'HPE_HEADER_OVERFLOW') {
+      if (server.emit('clientError', e, netSocket)) return;
+      try {
+        const { writable } = await sock.opened;
+        const writer = writable.getWriter();
+        await writer.write(enc.encode('HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n'));
+        writer.releaseLock();
+      } catch { /* peer closed */ }
+      sock.close();
+      return;
+    }
     try { sock.close(); } catch { /* already gone */ }
     server.emit('clientError', e);
   }
@@ -464,8 +506,11 @@ async function serveConnection(server, sock) {
 
 function emitListenErrorNT(server, err) { server.emit('error', err); }
 class Server extends EventEmitter {
-  constructor(handler) {
+  constructor(options, handler) {
     super();
+    if (typeof options === 'function') { handler = options; options = undefined; }
+    this.maxHeaderSize = options?.maxHeaderSize;
+    validateHeaderLimit(this.maxHeaderSize);
     if (handler) this.on('request', handler);
     this._listener = null;
     this._addr = null;
@@ -546,8 +591,7 @@ class Server extends EventEmitter {
 }
 
 function createServer(options, handler) {
-  if (typeof options === 'function') { handler = options; options = undefined; }
-  return new Server(handler);
+  return new Server(options, handler);
 }
 
 
@@ -915,6 +959,8 @@ class ClientRequest extends EventEmitter {
     refuseTlsOptions((k) => options[k]);
     refuseTlsOptions((k) => agentOpts[k]);
 
+    this.maxHeaderSize = options.maxHeaderSize;
+    validateHeaderLimit(this.maxHeaderSize);
     this._opts = options;
     this.protocol = options.protocol || 'http:';
     this._tls = this.protocol === 'https:';
@@ -1234,7 +1280,7 @@ class ClientRequest extends EventEmitter {
         }
         buf = concatBytes(buf, new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
         for (;;) {
-          const he = headEndIndex(buf);
+          const he = checkedHeadEnd(buf, this.maxHeaderSize, true);
           if (he === -1) return;
           const { startLine, headerLines } = splitHead(latin1(buf.subarray(0, he)));
           const m = /^HTTP\/(\d(?:\.\d)?)\s+(\d{3})\s*(.*)$/.exec(startLine);
@@ -1360,7 +1406,7 @@ function get(url, options, cb) {
 Agent = callable(Agent); IncomingMessage = callable(IncomingMessage); ServerResponse = callable(ServerResponse);
 Server = callable(Server); ClientRequest = callable(ClientRequest);
 module.exports = {
-  Agent, globalAgent, STATUS_CODES, METHODS,
+  Agent, globalAgent, STATUS_CODES, METHODS, maxHeaderSize,
   Server, IncomingMessage, ServerResponse, createServer,
   ClientRequest, request, get,
 };

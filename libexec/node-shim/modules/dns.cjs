@@ -50,7 +50,7 @@ const RESOLVERS = ['resolve', 'resolve4', 'resolve6', 'resolveMx', 'resolveTxt',
 const promises = { lookup: pLookup };
 for (const n of RESOLVERS) promises[n] = unimplemented(n);
 
-const dns = { lookup, promises };
+const dns = { ADDRCONFIG: globalThis.__tjs_addrconfig, lookup, promises };
 for (const n of RESOLVERS) dns[n] = unimplemented(n);
 dns.default = dns;
 module.exports = dns;
