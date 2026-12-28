@@ -8,7 +8,7 @@
 //   node --test --test-reporter=spec --test-reporter-destination=stdout \
 //     --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$CELLS/<step>.jsonl" FILES
 //
-// One line per finished test: { type: 'test:pass' | 'test:fail', file, line, name, nesting,
+// One line per finished test: { type: 'test:pass' | 'test:fail', file, line, name, nesting, platform, arch,
 // skip?, todo? }. `line` is the line of the test(...) call, which is how the gate names a test;
 // `skip`/`todo` carry the reason (node:test reports a skipped test as test:pass).
 // A skip saying "no runnable native" carries `nativeAt`: the native this job could in fact run (provider-resolve's
@@ -26,7 +26,8 @@ export default async function* cellReporter(source) {
   for await (const event of source) {
     if (event.type !== 'test:pass' && event.type !== 'test:fail') continue;
     const d = event.data || {};
-    const rec = { type: event.type, file: d.file, line: d.line, name: d.name, nesting: d.nesting };
+    const rec = { type: event.type, file: d.file, line: d.line, name: d.name, nesting: d.nesting,
+      platform: process.platform, arch: process.arch };
     if (d.skip !== undefined) rec.skip = d.skip === true ? '' : String(d.skip);
     if (d.todo !== undefined) rec.todo = d.todo === true ? '' : String(d.todo);
     if (rec.skip && require('./provider-resolve.cjs').NATIVE_ABSENT_SKIP.test(rec.skip)) rec.nativeAt = nativeHere();

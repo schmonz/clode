@@ -35,7 +35,7 @@ const SKIP_CLASSES = [
       /^CLODE_OFFLINE=1: run with `node test\/run\.mjs --online` \(fetches ~190 MB of upstream and builds Blink\)$/,
       /^needs a Linux x64 or arm64 host, or NetBSD x64 or arm64, or OpenBSD x64 \(this is /,   // the macOS and windows rows
     ].map((r) => r.source).join('|')),
-    coveredBy: { job: 'linux-x64-blink', file: 'test/blink-claude.online.test.cjs' },
+    coveredBy: [{ job: 'linux-x64-blink', file: 'test/blink-claude.online.test.cjs' }],
     why: 'the suite is offline. Remove after observing the Linux job run the Blink, unpack and upstream tests online',
     until: GAP_REVIEW,
   },
@@ -43,15 +43,19 @@ const SKIP_CLASSES = [
     name: 'bsd-host-only',
     kind: 'gap',
     match: /^OpenBSD only: fstat text rows$|^NetBSD x64 and OpenBSD x64 only$/,
-    why: 'judged only on a BSD host, and the BSD legs build and smoke an engine in their VM without running node:test '
-      + 'there. Measured by hand on the BSD boxes; the baude track\'s plan 3 is where a BSD CI host would come from',
+    coveredBy: [
+      { job: 'netbsd-x64-blink', file: 'test/blink-build.test.cjs' },
+      { job: 'openbsd-x64-blink', file: 'test/blink-build.test.cjs' },
+      { job: 'openbsd-x64-blink', file: 'test/clode-launch.test.cjs' },
+    ],
+    why: 'remove after observing native host tools on both BSDs and real fstat on OpenBSD',
     until: GAP_REVIEW,
   },
   {
     name: 'musl-loader-download',
     kind: 'gap',
     match: /^CLODE_OFFLINE=1: fetches ~4 MB from Alpine$|^POSIX sh scripts; Windows is plan 3$/,
-    coveredBy: { job: 'linux-x64-blink', file: 'test/build-blink-script.test.cjs' },
+    coveredBy: [{ job: 'linux-x64-blink', file: 'test/build-blink-script.test.cjs' }],
     why: 'the suite is offline. Remove after observing the Linux job download and verify the real PIN\'s musl loader fallbacks',
     until: GAP_REVIEW,
   },

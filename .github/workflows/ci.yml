@@ -2351,6 +2351,89 @@ jobs:
           if-no-files-found: warn
           overwrite: true
 
+  # Use the engine matrix's CI images and guest action, independently of its builds.
+  bsd-x64-blink:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: netbsd
+            version: '11.1'
+            packages: gmake nodejs git-base bash curl
+          - platform: openbsd
+            version: '7.9'
+            packages: gmake node git bash curl
+            fstat: test/clode-launch.test.cjs
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - name: Compile the x86-64 Linux guest fixtures before syncing the workspace
+        id: fixtures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential
+          loader="$RUNNER_TEMP/ld-musl-x86_64.so.1"
+          sh scripts/fetch-musl-loader.sh "$loader"
+          node test/build-guests.cjs --loader "$loader" build/bsd-fixtures
+          node -p "require('./test/ci-gates.cjs').BSD_BLINK_EXCLUDE.source" > build/bsd-blink-exclude
+          node -p "require('./test/ci-gates.cjs').OPENBSD_FSTAT.source" > build/openbsd-fstat
+      - name: Build and test Blink under the guest kernel
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        uses: ./.github/actions/guest
+        with:
+          platform: ${{ matrix.platform }}
+          arch: x86_64
+          version: ${{ matrix.version }}
+          packages: ${{ matrix.packages }}
+          script: |
+            set -eu
+            node - '${{ matrix.platform }}' <<'NODE'
+            const assert = require('node:assert/strict');
+            const { platform: guestPlatform, arch: guestArch } = process;
+            assert.equal(guestPlatform, process.argv[2]);
+            assert.equal(guestArch, 'x64');
+            NODE
+            for tool in cc patch ktrace kdump; do command -v "$tool"; done
+            # Keep executables off /tmp (possibly noexec) and outside the synced tree.
+            TMPDIR=$(mktemp -d "$HOME/blink.XXXXXX")
+            export TMPDIR BLINK_BUILT="$TMPDIR/out" BAUDE_GUESTS="$PWD/build/bsd-fixtures"
+            mkdir -p build/bsd-gates
+            rc=0
+            if [ -n "${{ matrix.fstat }}" ]; then
+              test -x /usr/bin/fstat
+              test -x /usr/local/bin/node
+              node --require ./test/file-watchdog-preload.cjs --test \
+                --test-name-pattern="$(cat build/openbsd-fstat)" \
+                --test-reporter=spec --test-reporter-destination=stdout \
+                --test-reporter=./test/cell-reporter.mjs --test-reporter-destination=build/bsd-gates/fstat.jsonl \
+                "${{ matrix.fstat }}" || rc=$?
+            else
+              test -x /usr/pkg/bin/node
+            fi
+            sh scripts/build-blink.sh "$BLINK_BUILT"
+            node --require ./test/file-watchdog-preload.cjs --test \
+              --test-skip-pattern="$(cat build/bsd-blink-exclude)" \
+              --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=./test/cell-reporter.mjs --test-reporter-destination=build/bsd-gates/blink.jsonl \
+              test/blink-build.test.cjs || rc=$?
+            exit "$rc"
+      - name: Upload only the guest test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gates-ran-${{ matrix.platform }}-x64-blink
+          path: build/bsd-gates/*.jsonl
+          if-no-files-found: error
+          overwrite: true
+
   # THE GATE LISTS, JUDGED (observability plan Task 5; user doctrine 2026-10-05: "Job 0 is always to be able to observe
   # our current state more accurately than yesterday"). Every job above that runs a gate uploads what
   # test/cell-reporter.mjs recorded (gates-ran-<job>; the suite rows from test/run.mjs, the engine legs from the
@@ -2364,7 +2447,7 @@ jobs:
   # reason test/skip-classes.cjs registers, held to a date. A job that was cancelled or never got a runner may have run
   # them: then the check says it cannot judge, which is red too, and names the job to re-run.
   gates-ran-in-ci:
-    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, linux-x64-blink, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
+    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, linux-x64-blink, bsd-x64-blink, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45
