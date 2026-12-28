@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { engineSpawn, LOADER, runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { spawnCollect } = require('./spawn-collect.cjs');
 
 function fixture(t, source) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dns-'));
@@ -23,16 +24,12 @@ test('dns.ADDRCONFIG matches host headers', t => {
   assert.equal(shim.ADDRCONFIG, host.ADDRCONFIG);
 });
 
-const { execFile } = require('node:child_process');
-const { promisify } = require('node:util');
-const { engineSpawn, LOADER } = require('./node-shim-helper.cjs');
-const run = promisify(execFile);
-
 async function compare(t, source, observe = () => {}) {
   const file = fixture(t, source);
   const answers = [];
   for (const [cmd, args] of [[process.execPath, [file]], engineSpawn(['run', LOADER, file])]) {
-    const { stdout } = await run(cmd, args, { timeout: 10000 });
+    const { status, stdout, stderr } = await spawnCollect(cmd, args, {}, { timeoutMs: 10000 });
+    assert.equal(status, 0, stderr);
     const answer = JSON.parse(stdout);
     observe(answer);
     answers.push(answer);

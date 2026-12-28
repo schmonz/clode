@@ -7,8 +7,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { promisify } = require('node:util');
-const run = promisify(require('node:child_process').execFile);
+const { spawnCollect } = require('./spawn-collect.cjs');
 const { engineSpawn, LOADER, skipUnlessTjs } = require('./node-shim-helper.cjs');
 const { reportNodeApiCells } = require('./fidelity/matrix/node-api-cells.cjs');
 const { startedJudging, callerFile } = require('./fidelity/matrix/report-cell.cjs');
@@ -121,7 +120,8 @@ test('node members outside the carve differential agree with host node', async t
       value => console.log(JSON.stringify(value)), err => { console.error(err); process.exit(1); });`);
     async function observe([cmd, args]) {
       const before = dns?.count();
-      const { stdout } = await run(cmd, args, { cwd, timeout: 10000 });
+      const { status, stdout, stderr } = await spawnCollect(cmd, args, { cwd }, { timeoutMs: 10000 });
+      assert.equal(status, 0, stderr);
       if (dns) assert.ok(dns.count() > before, 'no A request reached the loopback nameserver');
       return JSON.parse(stdout);
     }

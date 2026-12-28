@@ -140,12 +140,16 @@ function get(path) {
 }
 Promise.all([get('/whole'), get('/split')]).then(answers => console.log(JSON.stringify(answers)));
 `);
-  const run = require('node:util').promisify(require('node:child_process').execFile);
+  const { spawnCollect } = require('./spawn-collect.cjs');
   const { engineSpawn, LOADER } = require('./node-shim-helper.cjs');
-  const host = await run(process.execPath, [file], { timeout: 10000 });
-  const shim = await run(...engineSpawn(['run', LOADER, file]), { timeout: 10000 });
-  assert.deepStrictEqual(JSON.parse(host.stdout), [[204, 'OK'], [204, 'OK']]);
-  assert.deepStrictEqual(JSON.parse(shim.stdout), JSON.parse(host.stdout));
+  async function observe(cmd, args) {
+    const { status, stdout, stderr } = await spawnCollect(cmd, args, {}, { timeoutMs: 10000 });
+    assert.strictEqual(status, 0, stderr);
+    return JSON.parse(stdout);
+  }
+  const host = await observe(process.execPath, [file]);
+  assert.deepStrictEqual(host, [[204, 'OK'], [204, 'OK']]);
+  assert.deepStrictEqual(await observe(...engineSpawn(['run', LOADER, file])), host);
 });
 
 test('http clientError listener owns the overflowing connection through response and EOF', t => {
