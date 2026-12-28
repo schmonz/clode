@@ -17,7 +17,8 @@
 //   kind 'gap'        CI SHOULD run it and does not (a missing engine, tool or platform). `until` is near: past it
 //                     the job is red until the gap is fixed (and the class deleted) or the class is re-argued.
 // Every class is held to its date, and a class that matches no test skipped everywhere is itself a finding (the gap
-// was fixed: delete the class), so the list only shrinks by being true.
+// was fixed: delete the class). During rollout, coveredBy identifies the job and required file rows
+// whose positive evidence can close the gap in that run, only through its existing review date.
 //
 // `match` is tested against the skip reason node:test reported (paths in it differ per runner, so match the words).
 
@@ -34,9 +35,8 @@ const SKIP_CLASSES = [
       /^CLODE_OFFLINE=1: run with `node test\/run\.mjs --online` \(fetches ~190 MB of upstream and builds Blink\)$/,
       /^needs a Linux x64 or arm64 host, or NetBSD x64 or arm64, or OpenBSD x64 \(this is /,   // the macOS and windows rows
     ].map((r) => r.source).join('|')),
-    why: 'baude (Blink running machine-code upstream) is tested online, on a Linux or BSD host, and no workflow builds '
-      + 'Blink: its CI legs are the baude track\'s plan 3, not built yet. Fix: a Linux job that runs scripts/build-blink.sh '
-      + 'once and these files with BLINK_BUILT',
+    coveredBy: { job: 'linux-x64-blink', file: 'test/blink-claude.online.test.cjs' },
+    why: 'the suite is offline. Remove after observing the Linux job run the Blink, unpack and upstream tests online',
     until: GAP_REVIEW,
   },
   {
@@ -51,8 +51,8 @@ const SKIP_CLASSES = [
     name: 'musl-loader-download',
     kind: 'gap',
     match: /^CLODE_OFFLINE=1: fetches ~4 MB from Alpine$|^POSIX sh scripts; Windows is plan 3$/,
-    why: 'the real PIN\'s fallback sources for the musl loader (build-blink-script.test.cjs): needs no Blink, only ~4 MB from '
-      + 'Alpine\'s mirrors, and the suite rows are offline. Fix: an online step, as node-shim-oracle\'s for the bootstrap engine',
+    coveredBy: { job: 'linux-x64-blink', file: 'test/build-blink-script.test.cjs' },
+    why: 'the suite is offline. Remove after observing the Linux job download and verify the real PIN\'s musl loader fallbacks',
     until: GAP_REVIEW,
   },
   {

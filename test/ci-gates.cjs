@@ -64,6 +64,7 @@ const JOBS = [
   { id: 'node-shim-oracle-darwin', workflow: CI, job: 'node-shim-oracle-darwin', engine: 'darwin-arm64' },
   { id: 'native-builder-oracle', workflow: CI, job: 'native-builder-oracle', engine: 'linux-x64-musl' },
   { id: 'linux-x64-pty', workflow: CI, job: 'linux-x64-pty', engine: 'linux-x64-musl' },
+  { id: 'linux-x64-blink', workflow: CI, job: 'linux-x64-blink', allSuiteNames: true },
   { id: 'windows-amd64-tests', workflow: CI, job: 'windows-amd64-tests', engine: 'windows-amd64' },
   { id: 'windows-arm64-tests', workflow: CI, job: 'windows-arm64-tests', engine: 'windows-arm64' },
   { id: 'windows-amd64-tui', workflow: CI, job: 'windows-amd64-tui', engine: 'windows-amd64' },
@@ -191,13 +192,27 @@ const EXEMPT = {
 };
 
 // ==========================================================================
-// FILES: named gate files a job accounts for test by test. Every test of the file must be reported
-// in that job and pass; a skip is accepted only by its exact test name, with why: in every job that runs the file
+// FILES: named gate files a job accounts for test by test. A job must report every test in required[job]
+// plus, with allSuiteNames, every name the suite registered for the file. Every reported test must pass.
+// A skip is accepted only by its exact test name, with why: in every job that runs the file
 // (`skips`), or in one job alone (`jobSkips: { <job id>: { <test name>: why } }`), for a skip that is a fact of that
 // job's host and must stay red everywhere else. (NetBSD's native tests, which skipped in the emulated netbsd-arm64-cells
 // job, now skip only in the local VM run, judged by test/build-gates/tool-coverage-gates.test.cjs: USER RULING 2026-11-21.)
 // ==========================================================================
 const FILES = {
+  // The suite registers these offline. Linux runs every one online, including the three special
+  // Blink builds and the unpack tests that need chroot. The existing BSD-only probe stays on BSD.
+  'test/blink-build.test.cjs': { jobs: ['linux-x64-blink'], jobSkips: { 'linux-x64-blink': {
+    'patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)': 'requires a BSD kernel and its native tools',
+  } } },
+  'test/baude-unpack.test.cjs': { jobs: ['linux-x64-blink'] },
+  'test/baude-soak.online.test.cjs': { jobs: ['linux-x64-blink'], required: { 'linux-x64-blink': ['baude-soak-p-hello'] } },
+  'test/blink-claude.online.test.cjs': { jobs: ['linux-x64-blink'], required: {
+    'linux-x64-blink': ['blink -m runs machine-code Claude Code: --version and --help', 'baude-runs-claude', 'baude-state-on-host'],
+  } },
+  'test/build-blink-script.test.cjs': { jobs: ['linux-x64-blink'], required: {
+    'linux-x64-blink': ['the real PIN: every fallback musl-loader source yields the pinned loader'],
+  } },
   // node-shim-oracle: added there (task-8, observability Task 5) because the suite cannot run them.
   'test/shim-surface.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/guard-subcommands-gate.test.cjs': { jobs: ['node-shim-oracle'] },
@@ -576,6 +591,12 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
     for (const [t, why] of Object.entries(f.skips || {})) {
       if (typeof why !== 'string' || !why.trim()) findings.push(`FILES ${file}: the accepted skip "${t}" gives no why`);
     }
+    for (const [id, required] of Object.entries(f.required || {})) {
+      if (!(f.jobs || []).includes(id)) findings.push(`FILES ${file}: required names ${id}, which is not among its jobs`);
+      for (const name of required) {
+        if (f.skips?.[name] || f.jobSkips?.[id]?.[name]) findings.push(`FILES ${file}: "${name}" is required and may skip in ${id}`);
+      }
+    }
     for (const [id, sk] of Object.entries(f.jobSkips || {})) {
       if (!(f.jobs || []).includes(id)) findings.push(`FILES ${file}: jobSkips names ${id}, which is not among its jobs`);
       for (const [t, why] of Object.entries(sk || {})) {
@@ -650,13 +671,25 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
   const universe = new Set([...registry.map((g) => g.name), ...Object.keys(placed), ...Object.keys(exempt)]);
   for (const rs of records.values()) for (const r of rs || []) { const g = gateOf(r.name); if (g) universe.add(g); }
   const declared = declaredGates(universe, manifest);
+  // Some jobs run whole files which the suite also registers. A filtered or truncated report
+  // must not earn a pass just because another test of the file ran. Use each suite's real names.
+  const suiteNames = new Map();
+  for (const j of jobs.filter((job) => job.suite)) {
+    for (const r of records.get(j.id) || []) {
+      const file = fileOf(r);
+      if (!gateFiles[file] || repoFile(r.name) === file) continue;
+      if (!suiteNames.has(file)) suiteNames.set(file, new Set());
+      suiteNames.get(file).add(r.name);
+    }
+  }
   let examined = 0;
   const passedIn = new Map();
   for (const j of jobs) {
     const rs = records.get(j.id);
     if (!rs || !rs.length) {
-      findings.push(`${j.id} uploaded no gate list (artifact gates-ran-${j.id}): a job that never reported its gates proves `
-        + `none of the ${declared.get(j.id).size} gate(s) it must run ran`, j, true);
+      const files = Object.values(gateFiles).filter((f) => f.jobs?.includes(j.id));
+      findings.push(`${j.id} uploaded no gate list (artifact gates-ran-${j.id}): no evidence for `
+        + `${declared.get(j.id).size} gate(s) and ${files.length} gate file(s)`, j, true);
       continue;
     }
     const byGate = new Map();
@@ -684,6 +717,11 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
       if (!reps.length) { findings.push(`${j.id}: no test of ${file} reported; ${j.id} must run it`, j, true); continue; }
       const tests = new Map();
       for (const r of reps) tests.set(r.name, [...(tests.get(r.name) || []), r]);
+      const required = new Set((f.required || {})[j.id]);
+      if (j.allSuiteNames) for (const name of suiteNames.get(file) || []) required.add(name);
+      for (const name of required) {
+        if (!tests.has(name)) findings.push(`${j.id}: ${file}: test "${name}" never reported`, j, true);
+      }
       for (const [t, trs] of tests) {
         const o = outcomeOf(trs);
         if (o === 'passed') continue;
@@ -832,7 +870,19 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, regist
       + `${[...cannotJudge.jobs].map(([j, why]) => `${j} (${why})`).join(', ')} may have run them: ${shown.join('; ')}`
       + `${cannotJudge.tests.length > shown.length ? `; and ${cannotJudge.tests.length - shown.length} more` : ''}. Re-run ${rerun.join(', ')}.`);
   }
+  // Keep a gap until the first observed online run. Zero hits alone is still a stale class:
+  // the named job must actually pass the rows (also required by checkRan), before review is due.
+  const covered = [];
   for (const c of unseen.size || died.size ? [] : classes) {
+    if (!hits.get(c.name) && c.coveredBy && today <= c.until) {
+      const { job, file } = c.coveredBy;
+      const names = manifest?.files?.[file]?.required?.[job];
+      const rows = records.get(job) || [];
+      if (names?.length && names.every((name) => outcomeOf(rows.filter((r) => repoFile(r.file) === file && r.name === name)) === 'passed')) {
+        covered.push(c.name);
+        continue;
+      }
+    }
     if (hits.get(c.name) === 0) findings.push(`skip class ${c.name} matches no test skipped everywhere: its gap is closed, delete it`);
     else if (c.until < today) {
       findings.push(`skip class ${c.name} (${c.kind}, ${hits.get(c.name)} skip(s)) was due for review on ${c.until}: `
@@ -842,6 +892,7 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, regist
   const byClass = classes.map((c) => `${c.name}=${hits.get(c.name)}`).join(' ');
   return { findings, examined: tests.size, note: `${tests.size} test(s) across ${records.size} job(s); ${everywhere} skipped in `
     + `every job that ran them. By class: ${byClass}`
+    + (covered.length ? `; coverage observed, remove the temporary classes: ${covered.join(', ')}` : '')
     + `${unseen.size ? `; not observed: ${[...unseen].map(([j, why]) => `${j} (${why})`).join(', ')}, so no skip class was judged unused or overdue` : ''}`
     + `${died.size ? `; ended before reporting every test: ${[...died].map(([j, fsOf]) => `${j}: ${[...fsOf].join(', ')}`).join('; ')}` : ''}` };
 }

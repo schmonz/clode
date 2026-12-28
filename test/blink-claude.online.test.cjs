@@ -16,6 +16,30 @@ const { spawnSync } = require('node:child_process');
 const { baudePin } = require('../libexec/machine-code-policy.cjs');
 const { RELEASES, why, fetchClaude, blinkOut, baudeFile, claudeEnv } = require('./baude-online.cjs');
 
+// A native linux-x64 run could print exactly the same version and help. Ask the emulator how
+// many instructions it interpreted, as blink-build's signest control does.
+function assertEmulated(stderr) {
+  assert.match(stderr, /^interps\s+=\s+[1-9]\d*$/m, 'Blink -Z must report positive interps for the linux-x64-musl guest');
+}
+
+function runGuest(out, dir, claude, arg) {
+  const r = spawnSync(path.join(out, 'blink'),
+    ['-Z', '-m', '-C', path.join(out, 'musl') + ':', claude, arg],
+    { encoding: 'utf8', timeout: 240000, cwd: dir });  // blink drops blink.log in its cwd
+  if (r.error) throw r.error;
+  assert.strictEqual(r.status, 0, arg + ' failed: ' + r.stderr);
+  assertEmulated(r.stderr);
+  return r.stdout;
+}
+
+test('a missing Blink cannot fall back to the host, and native output alone is not evidence', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-no-blink-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  assert.throws(() => runGuest(dir, dir, process.execPath, '--version'), { code: 'ENOENT' });
+  for (const stderr of ['', 'interps = 0\n']) assert.throws(() => assertEmulated(stderr), /interps/);
+  assertEmulated('interps               = 1729\n');
+});
+
 test('blink -m runs machine-code Claude Code: --version and --help', async (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
@@ -26,16 +50,10 @@ test('blink -m runs machine-code Claude Code: --version and --help', async (t) =
     const claude = path.join(dir, 'claude');
     await fetchClaude(RELEASES(), pin, claude);
     fs.chmodSync(claude, 0o755);
-    const run = (args) => spawnSync(path.join(out, 'blink'),
-      ['-m', '-C', `${path.join(out, 'musl')}:`, claude, ...args], { encoding: 'utf8', timeout: 240000, cwd: dir });  // blink drops blink.log in its cwd
-
-    const v = run(['--version']);
-    assert.strictEqual(v.status, 0, `--version exited ${v.status}: ${v.stdout}${v.stderr}`);
-    assert.match(v.stdout, new RegExp(`^${pin.replace(/\./g, '\\.')} \\(Claude Code\\)`));
-
-    const h = run(['--help']);
-    assert.strictEqual(h.status, 0, `--help exited ${h.status}: ${h.stderr}`);
-    assert.ok(h.stdout.includes('Usage:'), `--help stdout lacks "Usage:": ${h.stdout.slice(0, 300)}`);
+    const v = runGuest(out, dir, claude, '--version');
+    assert.match(v, new RegExp(`^${pin.replace(/\./g, '\\.')} \\(Claude Code\\)`));
+    const h = runGuest(out, dir, claude, '--help');
+    assert.ok(h.includes('Usage:'), '--help stdout lacks "Usage:": ' + h.slice(0, 300));
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 

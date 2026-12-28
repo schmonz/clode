@@ -25,7 +25,17 @@ const REPO = path.join(__dirname, '..');
 const WORKFLOWS = '.github/workflows';
 const MATRIX_JOB = 'fidelity-matrix';
 
-const SUITE_STEP = /\bnpm test\b|\btest\/run\.mjs\b/;   // the suite runs every file
+// Only a literal, nonempty file list bounds what test/run.mjs runs. For that form the
+// provider checks below use the same file names as for node --test. Err towards all for
+// shell expressions, mixed commands and any options we cannot parse.
+function runsSuite(text) {
+  if (/\bnpm test\b/.test(text)) return true;
+  for (const [, args] of text.replace(/[ \t]\\\r?\n/g, ' ').matchAll(/\btest\/run\.mjs\b([^\n]*)/g)) {
+    const { files } = require('./run-args.cjs').parseRunArgs(args.trim().split(/\s+/));
+    if (!files?.length || !files.every((f) => /^test\/(?:[\w-]+\/)*[\w.-]+\.test\.cjs$/.test(f))) return true;
+  }
+  return false;
+}
 // The runner makes $GITHUB_STEP_SUMMARY anew for every step, writable by its own user alone, and a test that annotates
 // (test/gha-annotate.cjs) appends to it. So a step that runs tests as someone else opens it, in that step, before it does.
 const OTHER_USER = /(?:^|[\s;&|(])(?:su|sudo\s+(?:-\S+\s+)*?(?:-u|--user)|runuser|setpriv|gosu|su-exec)[\s=]/m;
@@ -46,7 +56,7 @@ function check({ texts, providers }) {
     for (const [job, block] of jobBlocks(yaml)) {
       const steps = stepsOf(block);
       // Files are looked for in the whole job (a run line's glob and its EXCLUDE stand apart), the first step in each.
-      const ran = SUITE_STEP.test(block) ? ['the whole suite'] : providers.filter((f) => names(block, f));
+      const ran = runsSuite(block) ? ['the whole suite'] : providers.filter((f) => names(block, f));
       for (const s of steps.filter(closedSummary)) {
         findings.push(`${wf} ${job}: "${(/^name:\s*(.+)$/m.exec(s) || [, '?'])[1]}" runs tests as another user without first opening $GITHUB_STEP_SUMMARY to it (chmod a+w), so a test that annotates dies of EACCES`);
       }
@@ -54,7 +64,7 @@ function check({ texts, providers }) {
       const at = `${wf} ${job}`;
       const list = `${ran.slice(0, 3).join(', ')}${ran.length > 3 ? `, and ${ran.length - 3} more` : ''}`;
       reporting.push({ wf, job });
-      const first = steps.findIndex((s) => SUITE_STEP.test(s) || providers.some((f) => names(s, f)));
+      const first = steps.findIndex((s) => runsSuite(s) || providers.some((f) => names(s, f)));
       const set = steps.findIndex((s) => /CLODE_MATRIX_OUT=\S[^\n]*>>\s*"?\$GITHUB_ENV/.test(s));
       if (set < 0) findings.push(`${at} runs ${list} without CLODE_MATRIX_OUT, so the cells it judges are never recorded`);
       else if (first >= 0 && set > first) findings.push(`${at} sets CLODE_MATRIX_OUT only after a step that already ran a cell provider`);
@@ -66,7 +76,7 @@ function check({ texts, providers }) {
         if (!/\boverwrite:\s*true\b/.test(s)) findings.push(`${at} uploads ${name} without overwrite: true, so a re-run collides with its own earlier cells`);
         if (!/^\s*if:.*(?:!\s*cancelled\(\)|\balways\(\))/m.test(s)) findings.push(`${at} uploads ${name} only when nothing failed: a red cell is the one to report`);
         if (!/\bpath:\s*\$\{\{\s*runner\.temp\s*\}\}\/matrix\s*$/m.test(s)) findings.push(`${at} uploads ${name} from somewhere other than $RUNNER_TEMP/matrix, where CLODE_MATRIX_OUT writes`);
-        if (steps.some((t, n) => n > k && (SUITE_STEP.test(t) || providers.some((f) => names(t, f))))) findings.push(`${at} uploads ${name} before its last cell provider has run`);
+        if (steps.some((t, n) => n > k && (runsSuite(t) || providers.some((f) => names(t, f))))) findings.push(`${at} uploads ${name} before its last cell provider has run`);
         if (/^ {4}strategy:/m.test(block) && !/\$\{\{\s*matrix\./.test(name)) findings.push(`${at} is a matrix, and every row uploads ${name}: the last one replaces the others`);
       }
     }
@@ -139,6 +149,16 @@ test('ci-matrix-reports: the providers it derives are the ones in the tree', () 
     assert.ok(PROVIDERS.includes(f), `${f}: ${PROVIDERS.join(', ')}`);
   }
   assert.ok(!PROVIDERS.some((f) => f.startsWith(MATRIX_DIR)));
+});
+
+test('ci-matrix-reports: only an explicit list of non-provider files can run without a matrix report', () => {
+  const reports = (command) => fixture(`node --test ${P}`, command).examined;
+  const focused = 'node test/run.mjs --online --test-concurrency=1 test/a.test.cjs';
+  assert.strictEqual(reports(focused), 0);
+  assert.strictEqual(reports(focused + ' \\\n            test/x/b.test.cjs'), 0);
+  for (const run of ['node test/run.mjs', 'node test/run.mjs --offline', 'node test/run.mjs $FILES',
+    focused + ' "$OTHER"', focused + ' && npm test', focused + '\n          node test/run.mjs',
+    focused + ' \\\n            ' + P]) assert.strictEqual(reports(run), 1, run);
 });
 
 test('ci-matrix-reports: each way a job can fail to report is its own finding', () => {

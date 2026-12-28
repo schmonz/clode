@@ -2286,6 +2286,69 @@ jobs:
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
 
+  # Independent of every tjs build. Only the reporter's JSON lines leave this runner.
+  linux-x64-blink:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - name: Build Blink once plus each dedicated test configuration
+        id: blink
+        run: |
+          node -e "require('node:assert/strict').equal(process.platform + '-' + process.arch, 'linux-x64')"
+          sudo apt-get update
+          sudo apt-get install -y build-essential strace
+          sh scripts/build-blink.sh "$RUNNER_TEMP/blink"
+          BLINK_JIT_MEMORY_SIZE=8126464 sh scripts/build-blink.sh "$RUNNER_TEMP/quarter"
+          BLINK_JIT_MEMORY_SIZE=4294967296 sh scripts/build-blink.sh "$RUNNER_TEMP/hugejit"
+          BLINK_EVENTFD_EMULATED=1 sh scripts/build-blink.sh "$RUNNER_TEMP/eventfd"
+      - name: Unpack tests including cache ownership and execution without procfs
+        env:
+          BLINK_BUILT: ${{ runner.temp }}/blink
+        run: |
+          mkdir -p "$RUNNER_TEMP/gates"
+          # Only these synthetic fixtures need chown or chroot. Run all other guests as the runner.
+          root_tests='^(refuses a cache dir another user owns|argv0-(relative|path-search|symlink|wrong-file-refuses)|argv0 naming a copy of this same Blink build runs as that copy \(the limit without /proc\))$'
+          rc=0
+          sudo env BLINK_BUILT="$BLINK_BUILT" "$(command -v node)" --require ./test/file-watchdog-preload.cjs --test \
+            --test-name-pattern="$root_tests" --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/chroot.jsonl" \
+            test/baude-unpack.test.cjs || rc=$?
+          node --require ./test/file-watchdog-preload.cjs --test \
+            --test-skip-pattern="$root_tests" --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/unpack.jsonl" \
+            test/baude-unpack.test.cjs
+          exit "$rc"
+      - name: Blink, musl loader fallbacks and the pinned linux-x64-musl guest
+        if: ${{ !cancelled() && steps.blink.outcome == 'success' }}
+        env:
+          BLINK_BUILT: ${{ runner.temp }}/blink
+          BLINK_BUILT_QUARTER: ${{ runner.temp }}/quarter
+          BLINK_BUILT_HUGEJIT: ${{ runner.temp }}/hugejit
+          BLINK_BUILT_EVENTFD_EMU: ${{ runner.temp }}/eventfd
+          CLODE_GATES_REPORT: ${{ runner.temp }}/gates
+        run: |
+          node test/run.mjs --online --test-concurrency=1 test/blink-build.test.cjs test/build-blink-script.test.cjs \
+            test/blink-claude.online.test.cjs test/baude-soak.online.test.cjs
+      - name: Upload this job's gate list (judged by gates-ran-in-ci)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gates-ran-linux-x64-blink
+          path: ${{ runner.temp }}/gates/*.jsonl
+          if-no-files-found: warn
+          overwrite: true
+
   # THE GATE LISTS, JUDGED (observability plan Task 5; user doctrine 2026-10-05: "Job 0 is always to be able to observe
   # our current state more accurately than yesterday"). Every job above that runs a gate uploads what
   # test/cell-reporter.mjs recorded (gates-ran-<job>; the suite rows from test/run.mjs, the engine legs from the
@@ -2299,7 +2362,7 @@ jobs:
   # reason test/skip-classes.cjs registers, held to a date. A job that was cancelled or never got a runner may have run
   # them: then the check says it cannot judge, which is red too, and names the job to re-run.
   gates-ran-in-ci:
-    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
+    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, linux-x64-blink, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45

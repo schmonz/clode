@@ -705,6 +705,58 @@ test('gates-ran-in-ci: what is ABSENT from a job that did not succeed is UNOBSER
   assert.match(r.note, /\n  UNOBSERVED: 1 finding\(s\)/);
 });
 
+test('the online Linux job must report each Blink, unpack and loader test by name', () => {
+  const id = 'linux-x64-blink';
+  const job = G.JOBS.find((j) => j.id === id);
+  assert.ok(job);
+  const suite = G.JOBS.find((j) => j.id === 'test-ubuntu-latest');
+  const manifest = { ...G.MANIFEST, jobs: [suite, job], placed: {}, exempt: {} };
+  const bsd = rec('patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)', {
+    file: 'test/blink-build.test.cjs', skip: 'NetBSD x64 and OpenBSD x64 only',
+  });
+  const online = [
+    rec('blink-builds-and-runs', { file: bsd.file }),
+    rec('baude-soak-p-hello', { file: 'test/baude-soak.online.test.cjs' }),
+    rec('argv0-relative', { file: 'test/baude-unpack.test.cjs' }),
+    rec('creates-land-on-host', { file: 'test/baude-unpack.test.cjs' }),
+    rec('blink -m runs machine-code Claude Code: --version and --help', { file: 'test/blink-claude.online.test.cjs' }),
+    rec('baude-runs-claude', { file: 'test/blink-claude.online.test.cjs' }),
+    rec('baude-state-on-host', { file: 'test/blink-claude.online.test.cjs' }),
+    rec('the real PIN: every fallback musl-loader source yields the pinned loader', { file: 'test/build-blink-script.test.cjs' }),
+  ];
+  const offline = online.map((r) => ({ ...r, skip: r.file === 'test/build-blink-script.test.cjs'
+    ? 'CLODE_OFFLINE=1: fetches ~4 MB from Alpine' : 'CLODE_OFFLINE=1 — the build fetches Blink and the musl apk;' }));
+  const input = (rows, result = 'success') => ({ manifest, records: new Map([[suite.id, offline], [id, rows]]),
+    needs: { [id]: { result } } });
+  const good = [...online, bsd];
+  const judge = (...args) => G.checkRan(input(...args)).findings;
+  assert.deepStrictEqual(judge(good), []);
+  for (const result of ['skipped', 'cancelled', 'failure']) {
+    assert.match(judge(null, result).join('\n'), /^UNOBSERVED .*linux-x64-blink uploaded no gate list.*5 gate file/);
+  }
+  assert.match(judge(null).join('\n'), /^DARK: linux-x64-blink uploaded no gate list/);
+  for (const row of online) {
+    const others = good.filter((r) => r !== row);
+    assert.ok(judge(others).some((f) => f.includes(row.file)), row.name);
+    for (const change of [{ skip: bsd.skip }, { type: 'test:fail' }]) {
+      const findings = judge([...others, { ...row, ...change }], 'failure');
+      assert.ok(findings.some((f) => f.startsWith('DARK:') && f.includes(row.name)), row.name);
+    }
+  }
+  // A passing neighbour in the same file cannot replace the real guest, even if the
+  // guest row disappeared from the entire tree, including the offline suite.
+  const guest = online.find((r) => r.name.startsWith('blink -m '));
+  const withoutGuest = input(good.filter((r) => r !== guest));
+  withoutGuest.records.set(suite.id, offline.filter((r) => r.name !== guest.name));
+  assert.match(G.checkRan(withoutGuest).findings.join('\n'), /blink -m .* never reported/);
+  // A first complete report closes these gaps in that run. Keep the original review deadline.
+  const classes = require('./skip-classes.cjs').SKIP_CLASSES.filter((c) => ['baude-has-no-ci-job', 'musl-loader-download'].includes(c.name));
+  const gaps = (today, rows) => G.checkSkippedEverywhere({ ...input(rows), classes, today }).findings;
+  assert.deepStrictEqual(gaps('2027-01-31', online), []);
+  assert.match(gaps('2027-01-31', online.map((r) => r === guest ? { ...r, type: 'test:fail' } : r)).join('\n'), /baude-has-no-ci-job/);
+  assert.strictEqual(gaps('2027-02-01', online).length, 2);
+});
+
 test('gates-ran-in-ci: a gate file is accounted test by test, skips only by name', () => {
   const files = { 'test/a.test.cjs': { jobs: ['oracle'], skips: { 'opt-in row': 'opt-in' } } };
   const ok = G.checkRan(fxRan({ manifest: { files }, records: { oracle: [rec('guard gate: b'), rec('opt-in row', { skip: 'opt-in' })] } }));
