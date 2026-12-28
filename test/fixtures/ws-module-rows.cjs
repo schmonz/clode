@@ -10,7 +10,7 @@
 // (ws-module-servers.cjs logs them; `direct` is false for a connection one of the proxies made). Recorded inside native's
 // Bun as a preload (ws-module-native.json) and run here under host node and under tjs + node-shim, with bun-shim loaded.
 //
-// WS_ROWS (env): { log, ports, ca, ca2, client: { cert, key } }.   argv/WS_ONLY: a comma-separated list of rows.
+// WS_ROWS (env): { log, ports, ca, ca2, client, proxyClient }.   WS_ONLY: a comma-separated list of rows.
 const fs = require('fs');
 
 const R = JSON.parse(process.env.WS_ROWS);
@@ -19,6 +19,7 @@ const pem = (f) => fs.readFileSync(f, 'utf8');
 const CA = pem(R.ca);
 const OTHER = pem(R.ca2);
 const ID = { cert: pem(R.client.cert), key: pem(R.client.key) };
+const PROXY_ID = { cert: pem(R.proxyClient.cert), key: pem(R.proxyClient.key) };
 // the default trust is the test CA, as the bundle makes it the list it also passes in tls.ca
 require('tls').setDefaultCACertificates([CA]);
 const W = require('ws');
@@ -41,7 +42,7 @@ const SHAPES = {
   chrome: (url, { proxy, tls }) => { const c = { ...tls, ...(proxy && { proxy }) }; return new W(url, { ...c, tls: c }); },
 };
 // Drives one client until it closes; `after` runs on the first message instead of the usual echo and close.
-function drive(make, vars, { listen = {}, act } = {}) {
+function drive(make, vars, { listen = {}, act, global } = {}) {
   env(vars);
   return new Promise((resolve) => {
     const events = [];
@@ -50,6 +51,13 @@ function drive(make, vars, { listen = {}, act } = {}) {
     let w;
     try { w = make(); } catch (e) { events.push({ threw: { name: e.name, code: e.code || null, option: e.option || null, message: e.message } }); done(); return; }
     timer = setTimeout(() => { events.push('NEVER CLOSED'); try { w.terminate(); } catch { /* */ } done(); }, 6000);
+    if (global) {
+      w.addEventListener('open', () => events.push(['open', w.readyState === W.OPEN, w.protocol]));
+      w.addEventListener('message', (e) => { events.push(['message', String(e.data)]); w.close(1000, 'done'); });
+      w.addEventListener('error', (e) => events.push(['error', e.message]));
+      w.addEventListener('close', (e) => { events.push(['close', e.code, e.reason, w.readyState === W.CLOSED]); done(); });
+      return;
+    }
     let n = 0;
     w.on('open', () => events.push(['open', w.readyState === W.OPEN, w.protocol]));
     w.on('message', (d, binary) => {
@@ -92,6 +100,18 @@ for (const [name, make] of Object.entries(SHAPES)) {
     [`${name}.wss.proxyClientCert`]: () => drive(() => make(MTLS, { proxy: PX, tls: { ...T, ...ID } })),
     [`${name}.wss.proxySecure`]: () => drive(() => make(WSS, { proxy: `https://127.0.0.1:${P.secure}`, tls: T })),
   });
+}
+const outer = { ca: [OTHER], serverName: 'proxy.test', ...PROXY_ID };
+const inner = { ...T, serverName: 'localhost', ...ID };
+const split = { url: `https://127.0.0.1:${P.split}`, tls: outer, headers: { 'Proxy-Authorization': BASIC, 'X-Proxy-Extra': 'e' } };
+const globalClient = (url, opts) => new WebSocket(url, { ...opts, protocols: ['p1'], headers: { ...BEARER } });
+for (const [name, make] of Object.entries({ ...SHAPES, global: globalClient })) {
+  const attempt = (url, proxy, tls) => () => drive(() => make(url.replace('/x', '/split'), { proxy, tls }), {}, { global: name === 'global' });
+  ROWS[`${name}.ws.split`] = attempt(WS, split);
+  ROWS[`${name}.wss.split`] = attempt(MTLS, split, inner);
+  ROWS[`${name}.wss.splitBadProxy`] = attempt(MTLS, { ...split, tls: { ...outer, ca: [CA] } }, inner);
+  ROWS[`${name}.wss.splitBadOrigin`] = attempt(MTLS, split, { ...inner, ca: [OTHER] });
+  ROWS[`${name}.wss.splitRefused`] = attempt(MTLS, { ...split, headers: {} }, inner);
 }
 Object.assign(ROWS, {
   'ws.proxy407': () => drive(() => SHAPES.voice(WS, { proxy: PA })),

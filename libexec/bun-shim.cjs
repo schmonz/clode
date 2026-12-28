@@ -2478,8 +2478,7 @@ function _wsArgs(url, opts){
 //
 // Since 2026-12-27 npm ws itself connects under tjs (node-shim's net.connect, tls.connect and http.request's
 // createConnection are real; see test/node-shim-ws-client.test.cjs), and it is what carries a WebSocket wherever it can be
-// loaded, on naude and quaude alike. This surface is for the connections left to the engine's WebSocket: one through a
-// proxy (BunWebSocket below), and all of them where ws is not installed.
+// loaded, on naude and quaude alike. This surface is for the engine fallback.
 // The engine's WebSocket connection errors -> native Bun's error-event messages (measured, 2026-11-23): a proxy's
 // refused CONNECT and a connection that could not be made. Registered first, so every listener sees the message.
 // native's words for a proxy that answered a CONNECT with anything but 200 (measured, 2.1.337)
@@ -2563,19 +2562,17 @@ function BunWebSocket(url, opts){
   const isOpts = opts && typeof opts === 'object' && !Array.isArray(opts);
   if (isOpts) _bunRefuse('WebSocket', opts);
   const real = _realWS();
-  // under node, npm ws carries every connection, through a proxy too (_wsClient below)
-  if (real && !UNDER_TJS) {
+  if (real) {
     const [u, p, o] = _wsArgs(url, opts);
-    return _wsClient(real, u, p, isOpts ? { ...o, proxy: opts.proxy } : o, real);
+    const options = isOpts ? { ...o, proxy: opts.proxy, ..._pickSet(opts, ['handshakeTimeout', 'signal', 'followRedirects', 'maxPayload']) } : o;
+    return _wsClient(real, u, p, options, real, isOpts ? opts : null);
   }
-  // proxy: routed by the engine where it can (_bunProxyPolicy), refused by name where it cannot (older engines)
   const policy = isOpts ? _bunProxyPolicy('WebSocket', opts.proxy, String(url)) : undefined;
-  // npm ws dials the server itself and knows no proxy, so a connection the policy routes is the engine's to make:
-  // handed to ws it would go around the proxy the caller named, in silence.
-  const routed = !!policy && policy(String(url)) !== null;
-  if (real && !routed) { const [u, p, o] = _wsArgs(url, opts); return new real(u, p, o); }
+  return _nativeWsClient(url, opts, policy);
+}
+function _nativeWsClient(url, opts, policy) {
   if (UNDER_TJS && typeof _nativeWS === 'function') {                          // native tjs WS (header-capable)
-    if (isOpts) _checkBunTls(opts.tls, url, 'WebSocket');                      // lws: default trust only
+    if (opts) _checkBunTls(opts.tls, url, 'WebSocket');                        // lws: default trust only
     const o = _nativeWsOptions(opts);
     if (policy) o.proxy = policy;
     return _wsShape(_wsProxyErrors(new _nativeWS(url, o), url));               // + the ws surface the bundle uses
@@ -2585,8 +2582,7 @@ function BunWebSocket(url, opts){
 BunWebSocket.CONNECTING = 0; BunWebSocket.OPEN = 1; BunWebSocket.CLOSING = 2; BunWebSocket.CLOSED = 3;
 // Override the global so the bundle's `new globalThis.WebSocket(url,{headers})`
 // sites get header support; Node's native one would silently drop the auth header.
-// Under tjs, BunWebSocket now delegates to the captured native WS (_nativeWS), which
-// IS header-capable — see _nativeWsOptions above.
+// The native tjs fallback is also header-capable (see _nativeWsOptions).
 globalThis.WebSocket = BunWebSocket;
 
 // Single source of truth for "this engine has no working WebSocket transport":
@@ -2858,10 +2854,10 @@ globalThis.__clodeAwaitSkewProbe = awaitSkewProbe;
 //   - `proxy` as WebSocket's (_bunProxyPolicy above: explicit only, no_proxy honoured, a bad URL throws at once), or the
 //     proxy of an `agent` that names one; asked again for every redirect hop;
 //   - an object `tls` REPLACES node's TLS options beside it; without one those count, as on npm ws;
-//   - a proxy reached over TLS is checked with proxy.tls, else with the connection's own TLS options.
-// HOW: npm ws dials through a createConnection of ours, which opens the CONNECT tunnel and, for wss:, starts TLS in it.
-// quaude's engine cannot start TLS on a socket it has (engine work: TLSTcp makes its own connection), so there a wss:
-// connection through a proxy is the engine's own WebSocket (_EngineWs), and what that cannot do is refused by name.
+//   - proxy.tls sets the HTTPS proxy's trust. Without it Bun accepts a shared CA list. Share only the CA in that
+//     shorthand, never the origin's identity, SNI, callbacks or verification overrides.
+// Both clients use npm ws's createConnection hook. Older engines without TLS over an established socket retain the
+// libwebsockets fallback for wss through HTTP, with explicit refusals for settings it cannot apply.
 const _WS_NODE_TLS = ['rejectUnauthorized', 'ca', 'cert', 'key', 'pfx', 'passphrase', 'servername', 'checkServerIdentity',
   'ciphers', 'secureOptions', 'minVersion', 'maxVersion', 'crl', 'sigalgs', 'ecdhCurve', 'allowPartialTrustChain'];
 const _pickSet = (o, keys) => { const out = {}; for (const k of keys) if (o[k] !== undefined && o[k] !== null) out[k] = o[k]; return out; };
@@ -2876,55 +2872,75 @@ function _agentProxy(agent) {
   return { url, headers: typeof h === 'function' ? h.call(agent) : h };
 }
 const _wsTunnelError = (message, code) => Object.assign(new Error(message), code ? { code } : {});
-// Opens the tunnel `route` names to host:port, then cb(null, socket), the socket reading nothing yet, or cb(error).
-// Answers a function that gives the attempt up.
-function _wsTunnel(route, proxyTls, host, port, url, timeout, cb) {
+// One owner until a successful CONNECT and (for wss) the inner secureConnect. On synchronous TLS refusal the
+// caller still owns the transport. Once tls.connect returns, destroying its result takes both layers down.
+function _wsTunnel(route, proxyTls, host, port, url, wrap, cb) {
   const net = require('net');
   const sock = route.secure
     ? require('tls').connect({ ...proxyTls, host: route.host, port: route.port, servername: proxyTls.servername || (net.isIP(route.host) ? '' : route.host) })
     : net.connect({ host: route.host, port: route.port });
+  let owner = sock;
   let head = Buffer.alloc(0);
-  let timer = null;
-  const settle = (err, s) => {
-    if (cb === null) return;
+  function finish(error) {
+    if (!cb) return;
     const done = cb;
     cb = null;
-    clearTimeout(timer);
     sock.removeListener('readable', onReadable);
-    if (err) sock.destroy();
-    done(err, s);
-  };
-  const hungUp = () => settle(_wsTunnelError('socket hang up', 'ECONNRESET'));
+    sock.removeListener('end', hungUp);
+    owner.removeListener('close', hungUp);
+    owner.removeListener('secureConnect', ready);
+    if (error) owner.destroy();
+    done(error, error ? undefined : owner);
+    if (!error) process.nextTick(() => owner.removeListener('error', finish));
+  }
+  const ready = () => finish(null);
+  const hungUp = () => finish(_wsTunnelError('socket hang up', 'ECONNRESET'));
   function onReadable() {
-    for (let d; cb !== null && (d = sock.read()) !== null;) {
+    for (let d; cb && (d = sock.read()) !== null;) {
       head = Buffer.concat([head, d]);
       const end = head.indexOf('\r\n\r\n');
-      if (end < 0) {
-        if (head.length > 65536) settle(_wsTunnelError(`WebSocket connection to '${url}' failed: the proxy's answer to CONNECT has no end`));
-        continue;
-      }
-      const status = /^HTTP\/1\.[01] (\d{3}.*)/.exec(head.toString('latin1', 0, head.indexOf('\r\n')));
-      if (!status || !status[1].startsWith('200')) {
-        settle(_wsTunnelError(status ? _wsProxyRefusal(url, status[1].trim()) : `WebSocket connection to '${url}' failed: Invalid response from the proxy`));
+      if (end < 0 ? head.length > 65536 : end + 4 > 65536) {
+        finish(_wsTunnelError(`WebSocket connection to '${url}' failed: the proxy's answer to CONNECT has no end`));
         return;
       }
+      if (end < 0) continue;
+      const status = /^HTTP\/1\.[01] (\d{3}(?: .*)?)$/.exec(head.toString('latin1', 0, head.indexOf('\r\n')));
+      if (!status || !status[1].startsWith('200')) {
+        finish(_wsTunnelError(status ? _wsProxyRefusal(url, status[1].trim()) : `WebSocket connection to '${url}' failed: Invalid response from the proxy`));
+        return;
+      }
+      sock.removeListener('readable', onReadable);
+      if (wrap) sock.pause();
       const rest = head.subarray(end + 4);
       if (rest.length) sock.unshift(rest);
-      settle(null, sock);
+      if (!wrap) { ready(); return; }
+      // Never give HTTP a socket with a pending ServerHello.
+      try { owner = wrap(sock); } catch (e) { finish(e); return; }
+      sock.removeListener('end', hungUp);
+      sock.removeListener('close', hungUp);
+      sock.removeListener('error', finish);
+      owner.once('error', finish);
+      owner.once('close', hungUp);
+      owner.once('secureConnect', ready);
+      return;
     }
   }
-  sock.on('error', (e) => settle(e));   // stays, so a socket between owners never throws
-  sock.on('end', hungUp);
-  sock.on('close', hungUp);
+  sock.once('error', finish); // keep a listener during handoff to HTTP
+  sock.once('end', hungUp);
+  sock.once('close', hungUp);
   sock.on('readable', onReadable);
   const authority = `${net.isIP(host) === 6 ? `[${host}]` : host}:${port}`;
-  sock.on(route.secure ? 'secureConnect' : 'connect', () => sock.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${route.headers}\r\n`));
-  if (timeout > 0) timer = setTimeout(() => settle(_wsTunnelError('Opening handshake has timed out')), timeout);
-  return () => settle(_wsTunnelError('socket hang up', 'ECONNRESET'));
+  sock.once(route.secure ? 'secureConnect' : 'connect', () => {
+    if (cb) sock.write(`CONNECT ${authority} HTTP/1.1\r\nHost: ${authority}\r\n${route.headers}\r\n`);
+  });
+  return (err) => err ? finish(err) : hungUp();
+}
+function _wsAbort(signal) {
+  return Object.assign(_wsTunnelError('The operation was aborted', 'ABORT_ERR'), { name: 'AbortError', cause: signal.reason });
 }
 // new ws(url, protocols, options), or ws(url, options), in Bun's terms. `real` is npm ws's class (null where it is not
 // installed, under tjs), `newTarget` what `new` was applied to.
-function _wsClient(real, url, protocols, options, newTarget) {
+function _wsClient(real, url, protocols, options, newTarget, globalOptions = null) {
   if (protocols && typeof protocols === 'object' && !Array.isArray(protocols)) { options = protocols; protocols = options.protocols; }
   const given = options || {};
   const agentProxy = given.proxy ? undefined : _agentProxy(given.agent);
@@ -2941,10 +2957,11 @@ function _wsClient(real, url, protocols, options, newTarget) {
   }
   let policy = null;
   if (proxy && u) {
-    const engine = UNDER_TJS && (secure || !real);
+    const engine = UNDER_TJS && (!real || (secure && typeof globalThis.__tjs_tls_session !== 'function'));
     if (/\+unix:$/.test(u.protocol)) throw _bunOptionError('WebSocket', 'proxy', 'a connection to a unix socket goes through no proxy');
     const ask = _bunProxyPolicy('WebSocket', proxy, u.href, !engine);
     if (ask(u.href)) {
+      if (engine && globalOptions) return _nativeWsClient(url, globalOptions, ask);
       if (engine) return new _EngineWs(u, protocols, opts, bunTls, ask);
       policy = ask;
     } else if (agentProxy || opts.followRedirects) policy = ask;
@@ -2956,66 +2973,72 @@ function _wsClient(real, url, protocols, options, newTarget) {
     return new _EngineWs(u || new URL(String(url)), protocols, opts, bunTls, () => null);
   }
   if (!policy) return Reflect.construct(real, [url, protocols, opts], newTarget);
-  const proxyTls = _bunTlsForNode((typeof proxy === 'object' && proxy.tls) || (({ servername, ...own }) => own)(_pickSet(opts, _WS_NODE_TLS)));
+  const proxyTls = _bunTlsForNode(proxy.tls ?? _pickSet(bunTls || opts, ['ca']));
   delete opts.defaultPort;   // ws's own, which says which scheme a hop has
-  let giveUp = null;
+  let giveUp;
   const finish = opts.finishRequest;
   return Reflect.construct(real, [url, protocols, { ...opts,
     createConnection(o, cb) {
       const net = require('net'); const tls = require('tls');
       const hopSecure = o.defaultPort === 443;
+      // ws strips Authorization on a change of authority, but copies TLS options across redirects.
+      // Keep the CA list and protocol constraints. Never send a client key's proof to a different peer.
+      if (giveUp !== undefined && hopSecure && (!secure || o.host !== u.hostname.replace(/^\[|\]$/g, '') || Number(o.port) !== Number(u.port || 443))) {
+        o = { ...o, rejectUnauthorized: true };
+        for (const key of ['cert', 'key', 'passphrase', 'pfx', 'secureContext', 'session', 'servername', 'checkServerIdentity', 'pskCallback']) delete o[key];
+      }
       const connect = (socket) => (hopSecure
         ? tls.connect({ ...o, ...(socket && { socket }), path: undefined, servername: o.servername || (net.isIP(o.host) ? '' : o.host) })
         : socket || net.connect({ ...o, path: undefined }));
       const hop = `${hopSecure ? 'wss' : 'ws'}://${o.host.includes(':') ? `[${o.host}]` : o.host}:${o.port}${o.path === undefined ? '' : o.path}`;
       const route = policy(hop);
+      const shown = giveUp === undefined ? u.href : hop;
+      giveUp = null;
       if (!route) return connect(null);
-      if (hopSecure && UNDER_TJS) throw _bunOptionError('WebSocket', 'proxy', 'a redirect led to a wss: address, and this engine cannot start TLS inside a proxy\'s tunnel');
-      const shown = giveUp === null ? u.href : hop;
-      // finishRequest captures this hop's cancellation before CONNECT completes.
-      let cancel;
-      giveUp = () => cancel();
-      cancel = _wsTunnel(route, proxyTls, o.host, o.port, shown, o.handshakeTimeout, (err, sock) => {
-        if (err) { cb(err); return; }
-        if (!hopSecure) {
-          if (o.timeout) sock.setTimeout(o.timeout);
-          cb(null, sock);
-          return;
+      if (opts.signal?.aborted) { process.nextTick(() => cb(_wsAbort(opts.signal))); return undefined; }
+      if (hopSecure && UNDER_TJS && typeof globalThis.__tjs_tls_session !== 'function') {
+        throw _bunOptionError('WebSocket', 'proxy', 'this engine cannot start TLS inside the redirected tunnel');
+      }
+      giveUp = _wsTunnel(route, proxyTls, o.host, o.port, shown, hopSecure ? connect : null, (err, socket) => {
+        if (err) {
+          // Bun and Node spell this verdict differently. The WHATWG constructor also prefixes transport errors.
+          if (err.code === 'SELF_SIGNED_CERT_IN_CHAIN') err.message = 'self signed certificate in certificate chain';
+          if (globalOptions) {
+            const prefix = `WebSocket connection to '${shown}' failed: `;
+            if (err.syscall === 'connect' || err.code === 'ECONNREFUSED') err.message = prefix + 'Failed to connect';
+            else if (/CERT|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(err.code)) err.message = prefix + 'TLS handshake failed: ' + err.message;
+          }
         }
-        // Node rejects a newly assigned socket with pending reads. During the handshake those
-        // bytes can be the ServerHello, so keep ownership through secureConnect.
-        let carrier;
-        try { carrier = connect(sock); } catch (e) { sock.destroy(); cb(e); return; }
-        const timer = o.timeout > 0 ? setTimeout(() => finishTls(_wsTunnelError('Opening handshake has timed out')), o.timeout) : null;
-        const ready = () => finishTls(null);
-        const closed = () => finishTls(_wsTunnelError('socket hang up', 'ECONNRESET'));
-        function finishTls(error) {
-          cancel = () => {};
-          clearTimeout(timer);
-          carrier.removeListener('error', finishTls);
-          carrier.removeListener('close', closed);
-          carrier.removeListener('secureConnect', ready);
-          if (error) { carrier.destroy(); cb(error); return; }
-          if (o.timeout) carrier.setTimeout(o.timeout);
-          cb(null, carrier);
-        }
-        cancel = closed;
-        carrier.once('error', finishTls);
-        carrier.once('close', closed);
-        carrier.once('secureConnect', ready);
+        cb(err, socket);
       });
       return undefined;
     },
-    // ws hands each hop's request here before it is sent: one that ends first takes its tunnel with it
+    // One deadline across the proxy dial, CONNECT, TLS and upgrade. Each redirect owns its own cancellation.
     finishRequest(req, ws) {
       const stop = giveUp;
-      if (stop) { req.once('abort', stop); req.once('close', stop); }
+      if (stop) {
+        const timer = opts.handshakeTimeout > 0 ? setTimeout(() => req.emit('timeout'), opts.handshakeTimeout) : null;
+        const abort = () => stop(_wsAbort(opts.signal));
+        const cleanup = () => {
+          clearTimeout(timer);
+          if (opts.signal) opts.signal.removeEventListener('abort', abort);
+          stop();
+        };
+        req.once('abort', cleanup);
+        req.once('error', cleanup);
+        req.once('close', cleanup);
+        req.once('upgrade', cleanup);
+        if (opts.signal) {
+          if (opts.signal.aborted) abort();
+          else opts.signal.addEventListener('abort', abort, { once: true });
+        }
+      }
       if (finish) finish(req, ws); else req.end();
     },
   }], newTarget);
 }
 // ws's client over the engine's WebSocket: what the bundle asks of one (events, send, close, terminate, readyState),
-// for the wss:-through-a-proxy connections npm ws cannot make under tjs.
+// used without npm ws and on older engines without TLS over a supplied transport.
 //
 // DIVERGENCES, by name: an upgrade the server refuses gives ws's error, without 'unexpected-response'
 // (the engine has no response object); 'ping' and 'pong' events do not come and ping(), pong(), pause() are refused (the

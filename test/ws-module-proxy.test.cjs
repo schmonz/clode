@@ -8,8 +8,7 @@
 //
 // THE RATCHET: fixtures/ws-module-rows.cjs, recorded inside native's own Bun (ws-module-native.json) and run here under
 // host node (naude) and under tjs + node-shim (quaude), compared row by row: the events the caller got AND what arrived
-// at every server, so "went direct" is seen from the other end. What quaude's engine cannot do is ENGINE below, by row:
-// a refusal by name, with nothing sent anywhere, or a named difference. Re-record with
+// at every server, so "went direct" is seen from the other end. Re-record with
 //   WS_MODULE_RECORD=<native claude binary> node test/run.mjs test/ws-module-proxy.test.cjs
 const test = require('node:test');
 const assert = require('node:assert');
@@ -34,17 +33,18 @@ async function servers() {
   let proc = null;
   const stop = () => { if (proc) proc.kill(); fs.rmSync(dir, { recursive: true, force: true }); };
   try {
-    const pki = testPki(dir);
+    const pki = testPki(dir, { proxy: true });
     const log = path.join(dir, 'log');
     fs.writeFileSync(log, '');
-    proc = spawn(process.execPath, [path.join(FIX, 'ws-module-servers.cjs'), log, pki.leaf.cert, pki.leaf.key, pki.ca.cert],
+    proc = spawn(process.execPath, [path.join(FIX, 'ws-module-servers.cjs'), log, pki.leaf.cert, pki.leaf.key, pki.ca.cert,
+      pki.proxy.cert, pki.proxy.key, pki.ca2.cert],
       { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, WS_DIR } });
     const ports = await new Promise((resolve, reject) => {
       let buf = '';
       proc.stdout.on('data', (d) => { buf += d; const m = /PORTS (.*)\n/.exec(buf); if (m) resolve(JSON.parse(m[1])); });
       proc.on('close', (code) => reject(new Error(`the servers exited (${code})`)));
     });
-    return { dir, stop, rows: { log, ports, ca: pki.ca.cert, ca2: pki.ca2.cert, client: pki.client } };
+    return { dir, stop, rows: { log, ports, ca: pki.ca.cert, ca2: pki.ca2.cert, client: pki.client, proxyClient: pki.proxyClient } };
   } catch (e) { stop(); throw e; }
 }
 function skip(t) {
@@ -67,29 +67,44 @@ const native = () => { const { _recorded, ...rows } = JSON.parse(fs.readFileSync
 const rowsApart = (want, got) => Object.keys({ ...want, ...got }).filter((k) => JSON.stringify(want[k]) !== JSON.stringify(got[k]))
   .map((row) => ({ row, want: want[row], got: got[row] }));
 
-// quaude, a wss: connection through a proxy: the engine's own WebSocket. What it cannot do natively is one of:
-//   refuses(option)  the constructor throws, naming the option, and no server hears anything
-//   says(message)    the engine has no unexpected-response event, so the client gets the error directly
-const refuses = (option) => (row, got) => {
-  assert.strictEqual(got.events.length, 1);
-  const { threw } = got.events[0];
-  assert.ok(threw, `${row}: not refused: ${JSON.stringify(got)}`);
-  assert.match(String(threw.code), /^ERR_CLODE_UNSUPPORTED_(TLS_)?OPTION$/, row);
-  assert.strictEqual(threw.option, option, row);
-  assert.deepStrictEqual(got.arrivals, [], `${row}: refused, and yet something was sent`);
-};
-const says = (message) => (row, got, want) => {
-  assert.deepStrictEqual(got.events, [['error', true, null, message], ['close', 1006, true, '', true]], row);
-  assert.deepStrictEqual(got.arrivals, want.arrivals, row);
-};
-const ENGINE = {
-  ...Object.fromEntries(['monitor', 'voice', 'chrome'].flatMap((s) => [[`${s}.wss.proxyOtherCa`, refuses('ca')],
-    [`${s}.wss.proxyClientCert`, refuses('cert')], [`${s}.wss.proxySecure`, refuses('proxy')]])),
-  'wss.proxySecureOtherCa': refuses('proxy'), 'wss.proxySecureOwnTls': refuses('proxy'), 'wss.proxySecureOwnOtherTls': refuses('proxy'),
-  'wss.proxyRejectedHeard': says('Unexpected server response: 403'),
-};
-// and that engine leaves the port out of a wss: request's Host (127.0.0.1 where native says 127.0.0.1:8443)
-const withoutHostPort = (row) => ({ ...row, arrivals: row.arrivals.map((a) => (a.host ? { ...a, host: a.host.replace(/:<\w+>$/, '') } : a)) });
+// Assert the wire observations separately. A recording with two wrong endpoints cannot turn the test green.
+function checkHops(rows) {
+  for (const client of ['monitor', 'voice', 'chrome', 'global']) {
+    for (const kind of ['ws.split', 'wss.split', 'wss.splitRefused', 'wss.splitBadProxy', 'wss.splitBadOrigin']) {
+      const key = `${client}.${kind}`;
+      const { events, arrivals } = rows[key];
+      const directConnections = arrivals.filter((a) => a.direct).length;
+      assert.equal(directConnections, 0, key);
+      const [proxy, connection, origin] = arrivals;
+      assert.equal(proxy?.to, 'split', key);
+      assert.equal(proxy.auth, undefined, key);
+      const proxyAuthorizationAtOrigin = origin?.proxyAuthorization;
+      assert.equal(proxyAuthorizationAtOrigin, undefined, key);
+      assert.equal(origin?.proxyExtra, undefined, key);
+      if (kind.endsWith('BadProxy')) {
+        assert.equal(proxy.line, 'a TLS handshake that failed', key);
+      } else {
+        assert.match(proxy.line, /^CONNECT /, key);
+        assert.equal(proxy.client, 'proxy client', key);
+        assert.equal(proxy.authorized, true, key);
+        assert.equal(proxy.sni, 'proxy.test', key);
+      }
+      if (kind.endsWith('split')) {
+        assert.equal(connection.direct, false, key);
+        assert.equal(origin.auth, client === 'chrome' ? null : 'Bearer SECRET', key);
+        assert.equal(events[0][0], 'open', key);
+        if (kind === 'wss.split') {
+          assert.equal(origin.sni, 'localhost', key);
+          assert.equal(JSON.parse(events[1].at(-1)).client, 'test client', key);
+        }
+      } else {
+        assert.equal(events[0][0], 'error', key);
+        assert.equal(origin, undefined, key);
+        assert.equal(arrivals.length, kind.endsWith('BadOrigin') ? 2 : 1, key);
+      }
+    }
+  }
+}
 
 test('require("ws") under naude goes where native\'s goes, for every option the bundle passes', async (t) => {
   if (skip(t)) return;
@@ -104,37 +119,39 @@ test('require("ws") under naude goes where native\'s goes, for every option the 
       const r = spawnSync(record, ['--version'], { encoding: 'utf8', timeout: 180000, env: { ...env, WS_ROWS: JSON.stringify(s.rows), OUTF: out, BUN_OPTIONS: preloadOption(ROWS) } });
       assert.ok(fs.existsSync(out) && fs.statSync(out).size > 2, `the native preload wrote nothing: ${r.stderr}`);
       const version = String(spawnSync(record, ['--version'], { encoding: 'utf8', timeout: 60000, env }).stdout).trim();
-      fs.writeFileSync(NATIVE, `${JSON.stringify({ _recorded: `${new Date().toISOString().slice(0, 10)}, native ${version}, ${process.platform}-${process.arch}, preload of test/fixtures/ws-module-rows.cjs`,
-        ...JSON.parse(fs.readFileSync(out, 'utf8')) }, null, 1)}\n`);
+      const rows = JSON.parse(fs.readFileSync(out, 'utf8'));
+      checkHops(rows);
+      const _recorded = `${new Date().toISOString().slice(0, 10)}, native ${version}, ${process.platform}-${process.arch}, preload of test/fixtures/ws-module-rows.cjs`;
+      const recording = `${JSON.stringify({ _recorded, ...rows }, null, 1)}\n`;
+      if (!fs.existsSync(NATIVE) || fs.readFileSync(NATIVE, 'utf8') !== recording) fs.writeFileSync(NATIVE, recording);
       t.diagnostic(`re-recorded ${NATIVE}`);
       return;
     }
     const want = native();
-    assert.ok(Object.keys(want).length > 80, `only ${Object.keys(want).length} rows recorded`);
+    assert.ok(Object.keys(want).length >= 111, `only ${Object.keys(want).length} rows recorded`);
     // what the recording itself must show, or the comparison proves nothing: a proxied row reached a proxy and never
     // the server directly
     for (const [k, v] of Object.entries(want)) if (/^\w+\.wss?\.proxy(Object|Userinfo|ClientCert)?$/.test(k)) assert.ok(/^CONNECT /.test(v.arrivals[0].line) && !v.arrivals.some((a) => a.direct), k);
-    assert.deepStrictEqual(rowsApart(want, await under('naude', s, ROWS)), [], 'rows where naude does not do what native does');
+    checkHops(want);
+    const got = await under('naude', s, ROWS);
+    checkHops(got);
+    assert.deepStrictEqual(rowsApart(want, got), [], 'rows where naude does not do what native does');
   } finally { s.stop(); }
 });
 
-test('require("ws") under quaude goes where native\'s goes, or refuses by name before it dials', async (t) => {
+test('require("ws") under quaude goes where native\'s goes, including TLS over TLS', async (t) => {
   if (process.env.WS_MODULE_RECORD) { t.skip('recording'); return; }
   if (skipUnlessTjs(t) || skip(t)) return;
   const s = await servers();
   try {
     const want = native();
     const got = await under('quaude', s, ROWS);
-    for (const [row, judge] of Object.entries(ENGINE)) judge(row, withoutHostPort(got[row]), withoutHostPort(want[row]));
-    const rest = (o) => Object.fromEntries(Object.entries(o).filter(([k]) => !ENGINE[k])
-      .map(([k, v]) => [k, /^(\w+\.)?wss\.(proxy|redirect)/.test(k) ? withoutHostPort(v) : v]));
-    assert.deepStrictEqual(rowsApart(rest(want), rest(got)), [], 'rows where quaude does not do what native does');
+    checkHops(got);
+    assert.deepStrictEqual(rowsApart(want, got), [], 'rows where quaude does not do what native does');
   } finally { s.stop(); }
 });
 
-// The engine's WebSocket refuses the ws options it has no setting for; where ws is not installed at all, the same
-// client carries every connection. And globalThis.WebSocket under naude, which used to refuse a proxy.
-test('what the engine\'s client cannot honour is refused by name, with or without npm ws', async (t) => {
+test('what the engine\'s client cannot honour is refused by name in the fallback without npm ws', async (t) => {
   if (process.env.WS_MODULE_RECORD) { t.skip('recording'); return; }
   if (skipUnlessTjs(t) || skip(t)) return;
   const s = await servers();
@@ -154,8 +171,6 @@ test('what the engine\'s client cannot honour is refused by name, with or withou
     const no = (option) => ['ERR_CLODE_UNSUPPORTED_OPTION', option];
     const want = { followRedirects: no('followRedirects'), maxPayload: no('maxPayload'), protocolVersion: no('protocolVersion'), signal: no('signal'),
       finishRequest: no('finishRequest'), autoPong: no('autoPong'), unix: no('proxy'), arrived: '', log: ['CONNECT 127.0.0.1:P', 'GET /x'] };
-    assert.deepStrictEqual(await under('quaude', s, f), want);
-    fs.writeFileSync(s.rows.log, '');
     assert.deepStrictEqual(await under('quaude', s, f, { NODE_PATH: '' }), want, 'without npm ws');
   } finally { s.stop(); }
 });
@@ -176,7 +191,8 @@ test('globalThis.WebSocket under naude goes through the proxy it names, over ws:
   } finally { s.stop(); }
 });
 
-test('naude owns the proxy tunnel through secureConnect, timeout and cancellation', async (t) => {
+for (const who of ['naude', 'quaude']) test(`${who} owns the proxy tunnel through secureConnect, timeout and cancellation`, async (t) => {
+  if (who === 'quaude' && skipUnlessTjs(t)) return;
   if (skip(t)) return;
   const s = await servers();
   try {
@@ -185,35 +201,107 @@ test('naude owns the proxy tunnel through secureConnect, timeout and cancellatio
       const { ports, ca } = JSON.parse(process.env.WS_ROWS);
       const W = require('ws'), tls = require('tls');
       const connect = tls.connect;
-      let mode, ws, socket;
+      let mode, ws, socket, controller;
       tls.connect = function (opts) {
         socket = connect(opts);
         if (mode === 'busy') {
           // Hold the event loop while the separate server sends its ServerHello.
-          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+          const until = Date.now() + 50;
+          while (Date.now() < until) { /* tjs disallows Atomics.wait on its main thread */ }
         } else if (mode === 'cancel') setImmediate(() => ws.terminate());
+        else if (mode === 'abort') setImmediate(() => controller.abort());
         return socket;
       };
       async function attempt(kind) {
+        controller = new AbortController();
         mode = kind;
         socket = null;
         const events = [];
         await new Promise(resolve => {
           ws = new W('wss://127.0.0.1:' + (kind === 'busy' ? ports.wss : ports.stall), {
             proxy: 'http://127.0.0.1:' + ports.open, tls: { ca: require('fs').readFileSync(ca) },
-            handshakeTimeout: kind === 'timeout' ? 1000 : 5000,
+            handshakeTimeout: kind === 'timeout' ? 1000 : 5000, signal: controller.signal,
           });
           ws.on('open', () => { events.push('open'); ws.close(); });
-          ws.on('error', e => events.push(e.message));
+          ws.on('error', e => events.push(kind === 'abort' ? e.code : e.message));
           ws.on('close', resolve);
         });
         return [events, socket && socket.destroyed];
       }
-      (async () => console.log(JSON.stringify([await attempt('busy'), await attempt('timeout'), await attempt('cancel')])))();
+      (async () => console.log(JSON.stringify([await attempt('busy'), await attempt('timeout'), await attempt('cancel'), await attempt('abort')])))();
     `);
-    const [busy, timeout, cancel] = await under('naude', s, f);
+    const [busy, timeout, cancel, abort] = await under(who, s, f);
     assert.deepStrictEqual(busy[0], ['open']);
     assert.deepStrictEqual(timeout, [['Opening handshake has timed out'], true]);
+    assert.deepStrictEqual(abort, [['ABORT_ERR'], true]);
     assert.deepStrictEqual(cancel, [['WebSocket was closed before the connection was established'], true]);
+  } finally { s.stop(); }
+});
+
+// A separate Node transport check. Bun's shared CA shorthand must never forward the origin's identity.
+test('HTTPS proxies receive only their own client identity and verification settings', async (t) => {
+  if (process.env.WS_MODULE_RECORD) { t.skip('recording'); return; }
+  if (skipUnlessTjs(t) || skip(t)) return;
+  const s = await servers();
+  try {
+    const f = path.join(s.dir, 'isolate.cjs');
+    fs.writeFileSync(f, `
+      const R = JSON.parse(process.env.WS_ROWS);
+      const pem = file => require('fs').readFileSync(file, 'utf8');
+      const W = require('ws');
+      const ca = pem(R.ca);
+      const tls = { ca, cert: pem(R.client.cert), key: pem(R.client.key), serverName: 'localhost' };
+      require('tls').setDefaultCACertificates([pem(R.ca2)]);
+      const url = 'https://127.0.0.1:' + R.ports.ask;
+      const go = (proxy, originTls = tls) => new Promise(resolve => {
+        const w = new W('wss://127.0.0.1:' + R.ports.mtls + '/x', { proxy, tls: originTls });
+        let outcome;
+        w.on('message', d => { outcome = JSON.parse(String(d)).client; w.close(); });
+        w.on('error', e => { outcome = e.code; });
+        w.on('close', () => resolve(outcome));
+      });
+      (async () => {
+        const results = [await go(url), await go({ url, tls: { ca } }), await go({ url, tls: { serverName: 'localhost' } }),
+          await go({ url, tls: { ca: pem(R.ca2) } }, { ...tls, rejectUnauthorized: false })];
+        console.log(JSON.stringify(results));
+      })();
+    `);
+    for (const who of ['naude', 'quaude']) {
+      fs.writeFileSync(s.rows.log, '');
+      assert.deepStrictEqual(await under(who, s, f), ['test client', 'test client', 'SELF_SIGNED_CERT_IN_CHAIN', 'SELF_SIGNED_CERT_IN_CHAIN'], who);
+      const log = fs.readFileSync(s.rows.log, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+      const connected = log.filter(e => e.line?.startsWith('CONNECT '));
+      assert.deepStrictEqual(connected.map(e => [e.to, e.client, e.sni]), [['ask', null, null], ['ask', null, null]], who);
+      assert.equal(log.filter(e => e.to === 'mtls' && e.from).length, 2, who);
+    }
+  } finally { s.stop(); }
+});
+
+test('an explicit redirect rechecks the route and leaves origin credentials behind on a change of authority', async (t) => {
+  if (process.env.WS_MODULE_RECORD) { t.skip('recording'); return; }
+  if (skipUnlessTjs(t) || skip(t)) return;
+  const s = await servers();
+  try {
+    const f = path.join(s.dir, 'redirect.cjs');
+    fs.writeFileSync(f, `
+      const R = JSON.parse(process.env.WS_ROWS);
+      const pem = file => require('fs').readFileSync(file, 'utf8');
+      const W = require('ws');
+      const tls = { ca: pem(R.ca), cert: pem(R.client.cert), key: pem(R.client.key) };
+      const proxy = 'http://u:p@127.0.0.1:' + R.ports.auth;
+      const w = new W('wss://127.0.0.1:' + R.ports.wss + '/move', {
+        proxy, tls, followRedirects: true, headers: { Authorization: 'Bearer FIRST' }, handshakeTimeout: 5000
+      });
+      w.on('message', d => { console.log(String(d)); w.close(); });
+    `);
+    for (const who of ['naude', 'quaude']) {
+      fs.writeFileSync(s.rows.log, '');
+      assert.deepStrictEqual(await under(who, s, f), { path: '/landed', auth: null, client: null }, who);
+      const log = fs.readFileSync(s.rows.log, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+      assert.deepStrictEqual(log.filter(e => e.line).map(e => [e.to, e.auth, e.proxyAuthorization]), [
+        ['auth', undefined, undefined], ['wss', 'Bearer FIRST', undefined],
+        ['auth', undefined, undefined], ['mtls', null, undefined],
+      ], who);
+    }
   } finally { s.stop(); }
 });
