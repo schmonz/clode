@@ -2565,7 +2565,7 @@ function BunWebSocket(url, opts){
   const real = _realWS();
   if (real) {
     const [u, p, o] = _wsArgs(url, opts);
-    const options = isOpts ? { ...o, proxy: opts.proxy, ..._pickSet(opts, ['handshakeTimeout', 'signal', 'followRedirects', 'maxPayload']) } : o;
+    const options = isOpts ? { ...o, proxy: opts.proxy, ..._pickSet(opts, ['handshakeTimeout', 'signal', 'followRedirects', 'maxPayload', 'perMessageDeflate']) } : o;
     return _wsClient(real, u, p, options, real, isOpts ? opts : null);
   }
   const policy = isOpts ? _bunProxyPolicy('WebSocket', opts.proxy, String(url)) : undefined;

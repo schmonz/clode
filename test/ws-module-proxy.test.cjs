@@ -503,6 +503,38 @@ for (const who of ['naude', 'quaude']) test(`${who} settles once when terminated
   } finally { s.stop(); }
 });
 
+for (const who of ['naude', 'quaude']) test(`${who} global WebSocket honours perMessageDeflate through an HTTPS proxy`, async (t) => {
+  if ((who === 'quaude' && skipUnlessTjs(t)) || skip(t)) return;
+  const s = await servers();
+  try {
+    const f = path.join(s.dir, 'compression.cjs');
+    fs.writeFileSync(f, `
+      const R = JSON.parse(process.env.WS_ROWS), P = R.ports;
+      const ca = require('fs').readFileSync(R.ca, 'utf8');
+      function connect(perMessageDeflate) {
+        return new Promise((resolve, reject) => {
+          const w = new WebSocket('wss://127.0.0.1:' + P.wss + '/compression', {
+            proxy: { url: 'https://127.0.0.1:' + P.secure, tls: { ca } }, tls: { ca }, perMessageDeflate,
+          });
+          w.on('error', reject);
+          w.on('message', data => {
+            resolve({ ...JSON.parse(data.toString()), client: w.extensions });
+            w.close();
+          });
+        });
+      }
+      (async () => console.log(JSON.stringify([await connect(true), await connect(false)])))();
+    `);
+    const [enabled, disabled] = await under(who, s, f);
+    const arrivals = fs.readFileSync(s.rows.log, 'utf8').trim().split('\n').map(line => JSON.parse(line));
+    assert.strictEqual(arrivals.filter(a => a.to === 'secure' && a.line.startsWith('CONNECT ')).length, 2);
+    assert.match(enabled.offer, /^permessage-deflate\b/);
+    assert.strictEqual(enabled.negotiated, 'permessage-deflate');
+    assert.strictEqual(enabled.client, 'permessage-deflate');
+    assert.deepStrictEqual(disabled, { offer: null, negotiated: '', client: '' });
+  } finally { s.stop(); }
+});
+
 test('quaude bounds inflated bytes through an HTTPS proxy for ws and global WebSocket', async (t) => {
   if (skipUnlessTjs(t) || skip(t)) return;
   const s = await servers(true);

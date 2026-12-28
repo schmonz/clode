@@ -38,10 +38,11 @@ function origin(name, server) {
     if (req.url === '/other') { sock.end(`HTTP/1.1 302 Found\r\nLocation: wss://localhost:${ports.mtls}/landed\r\nContent-Length: 0\r\n\r\n`); return; }
     if (req.url === '/downgrade') { sock.end(`HTTP/1.1 302 Found\r\nLocation: ws://127.0.0.1:${ports.both}/landed\r\nContent-Length: 0\r\n\r\n`); return; }
     if (req.url === '/silent') { sock.resume(); return; }
-    if (req.url === '/large') {
+    if (req.url === '/large' || req.url === '/compression') {
       compressed.handleUpgrade(req, sock, head, (ws) => {
         ws.on('error', () => {});
-        ws.send(Buffer.alloc(8 * 1024 * 1024));
+        if (req.url === '/large') ws.send(Buffer.alloc(8 * 1024 * 1024));
+        else ws.send(JSON.stringify({ offer: req.headers['sec-websocket-extensions'] ?? null, negotiated: ws.extensions }));
       });
       return;
     }

@@ -403,13 +403,27 @@ function recordReference(a) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-export async function main(argv, { here, login, runBox = inBox, record = recordRig } = {}) {
+// Only the outer CLI owns the results. A damaged file must not mask the login problem
+// or leak any of its contents in a JSON parse error.
+function preflightHistory(a, resultsDir) {
+  if (a.inBox) return '';
+  const name = `${a.platform}.jsonl`;
+  const file = path.join(resultsDir, name);
+  try {
+    const left = fs.existsSync(file) && leftStanding(readJsonl(file), a.files);
+    return left ? `\n${name}: ${left}` : '';
+  } catch {
+    return `\nCould not check earlier results in ${name}.`;
+  }
+}
+
+export async function main(argv, { here, login, runBox = inBox, record = recordRig, resultsDir = RIG_RESULTS } = {}) {
   const a = parseArgs(argv, { here });
   if (a.realToken) {
     // Check before packing the tree and again before the staged copy builds or fetches.
     const check = login || require('../test/borrowed-login.cjs').loginProblem;
     const why = check({ realHome: os.homedir() });
-    if (why) throw new Error(`no live turn was started: ${why}. ${NO_LIVE_MEASUREMENT}`);
+    if (why) throw new Error(`no live turn was started: ${why}. ${NO_LIVE_MEASUREMENT}${preflightHistory(a, resultsDir)}`);
   }
   await (a.inBox ? runBox(a) : a.reference ? recordReference(a) : record(a));
 }

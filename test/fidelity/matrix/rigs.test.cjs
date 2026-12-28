@@ -234,11 +234,31 @@ test('an ordinary rig still removes a match it did not prove', (t) => {
   assert.match(output, /green -> unmeasured/);
 });
 
-test('a rejected live preflight says that earlier results are historical', async () => {
-  await assert.rejects(REC.main(['--platform', LIVE_PLATFORM, '--real-token'], {
-    here: () => LIVE_PLATFORM, login: () => 'synthetic preflight rejection',
+test('a rejected live preflight identifies earlier greens without changing or exposing them', async (t) => {
+  const resultsDir = tmp(t);
+  const file = path.join(resultsDir, `${LIVE_PLATFORM}.jsonl`);
+  const attempt = () => REC.main(['--platform', LIVE_PLATFORM, '--real-token'], {
+    resultsDir, here: () => LIVE_PLATFORM, login: () => 'synthetic preflight rejection',
     record: () => assert.fail('must stop before launching the rig'),
-  }), /synthetic preflight rejection.*no new live measurement.*historical/i);
+  });
+  const historical = /synthetic preflight rejection.*no new live measurement.*historical/i;
+  await assert.rejects(attempt(), historical);
+  assert.equal(fileBytes(file), null);
+  write(resultsDir, LIVE_PLATFORM, [liveRecord({ detail: ACCOUNT_SENTINEL })]);
+  const before = fileBytes(file);
+  await assert.rejects(attempt(), err => {
+    assert.match(err.message, historical);
+    assert.match(err.message, /darwin-arm64\.jsonl.*still holds 1 green cell.*NOT check/);
+    assert.ok(!err.message.includes(ACCOUNT_SENTINEL));
+    return true;
+  });
+  assert.deepEqual(fileBytes(file), before);
+  fs.writeFileSync(file, ACCOUNT_SENTINEL);
+  await assert.rejects(attempt(), err => {
+    assert.match(err.message, historical);
+    assert.ok(!err.message.includes(ACCOUNT_SENTINEL));
+    return true;
+  });
 });
 
 // Review N5: a run may replace cells with nothing, and git can bring back only what was committed.

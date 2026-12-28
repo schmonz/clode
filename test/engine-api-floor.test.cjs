@@ -140,6 +140,7 @@ test('every floor entry declares its build-host role, and every build-host exemp
   // __tjs_fs_sync.chown/lchown/fchown/link/statfs (2026-12-07): no caller in scripts/, libexec/ outside node-shim, or
   // build.sh, but bun-graph's free-space note for a failed decode, which asks for statfsSync only on an engine that has it.
   // __tjs_fs_sync.accessBytes: only fs.exists(Buffer, cb) uses the method, and the build uses existsSync.
+  // Only the runtime uses dns.ADDRCONFIG, explicit Resolver instances and TLS over an existing transport.
   // TCPServerSocket.boundAddress (2026-12-07): the build serves nothing synchronously; its mock listens through
   // http.Server.listen, which keeps the lookup-then-bind path.
   // __tjs_connect_next_address (2026-11-24): the build opens no WebSocket and its fetches go to public hosts; without it
@@ -151,7 +152,8 @@ test('every floor entry declares its build-host role, and every build-host exemp
       '__tjs_fs_sync.chown', '__tjs_fs_sync.lchown', '__tjs_fs_sync.fchown', '__tjs_fs_sync.accessBytes',
       '__tjs_fs_sync.link', '__tjs_fs_sync.statfs', 'TCPServerSocket.boundAddress', '__tjs_fs_sync.openFlags', '__tjs_uname', '__tjs_set_default_ca', '__tjs_getrusage',
       '__tjs_priority', '__tjs_ids', '__tjs_memory_usage', '__tjs_guess_handle', '__tjs_memory', '__tjs_libc', '__tjs_zlib_sync', '__tjs_execve', '__tjs_spawn_sync.stdio', '__tjs_spawn_options', '__tjs_spawn_sync.options', '__tjs_proxy_routes', '__tjs_timer_setref',
-      '__tjs_tls_write_all', '__tjs_getenv', '__tjs_connect_next_address', 'Uint8Array base64/hex']);
+      '__tjs_tls_write_all', '__tjs_addrconfig', '__tjs_dns_resolver', '__tjs_tls_session',
+      '__tjs_getenv', '__tjs_connect_next_address', 'Uint8Array base64/hex']);
   // DecompressionStream (2026-11-27): libexec/unpack.cjs's stream codec, how the build host extracts the cosmocc zip
   // without __tjs_zlib_sync (CI run 46018235655); test/unpack-build-host.test.cjs runs it on the bootstrap engine.
   assert.deepStrictEqual(floorFor('build-host').map((b) => b.name), ['__tjs_fs_sync', 'DecompressionStream', '__tjs_spawn_sync', 'tjs.engine.moduleMeta']);
@@ -195,6 +197,19 @@ test('the generated check reports OK, and on a miss names the binding AND exits 
   assert.match(r.out, /MISSING-ENGINE-API: nope \(function\)/);
   assert.notStrictEqual(r.code, 0, 'a missing binding must be a nonzero exit, not just a printed line');
   assert.strictEqual(runNode(ok).code, 0);
+});
+
+test('the runtime floor rejects an incomplete DNS or TLS patch by binding name', async () => {
+  const { floorFor, engineFloorCheckJs } = await load();
+  const { runInNewContext } = require('node:vm');
+  const bindings = { __tjs_addrconfig: 32, __tjs_dns_resolver() {}, __tjs_tls_session() {} };
+  const check = engineFloorCheckJs(floorFor().filter(b => Object.hasOwn(bindings, b.name)));
+  runInNewContext(check, bindings);
+  for (const name of Object.keys(bindings)) {
+    for (const value of [undefined, true]) {
+      assert.throws(() => runInNewContext(check, { ...bindings, [name]: value }), new RegExp(name));
+    }
+  }
 });
 
 test('the real floor passes on a locally built engine (skipped if none)', async (t) => {
