@@ -1,0 +1,51 @@
+blink patch 0038: guest zero and fault details work in direct memory on NetBSD
+
+The NetBSD 11 arm64 step 5b round 1 reported a failed fixed mapping at host zero, wrong protection-fault codes, and an unmapped address outside guest space. The 2026-12-28 targeted NetBSD run with patches 0036-0038 reported linmap exit 0 in all four modes (report-lift1-task1-nb-arm64.rqh9xK). Linux x86-64's four-mode linmap test also reported 1 pass, 0 fail.
+
+--- a/blink/blink.c	2026-12-25 12:47:22.000000000 -0500
++++ b/blink/blink.c	2026-12-25 12:47:22.000000000 -0500
+@@ -194,7 +194,12 @@
+   struct Machine *m = g_machine;
+ #ifdef __APPLE__
+   sig = FixXnuSignal(m, sig, si);
+-#elif defined(__powerpc__) && CAN_64BIT
++#elif (defined(__powerpc__) && CAN_64BIT) || defined(__NetBSD__) || \
++    defined(FAULTS_ARE_ALL_MAPERR)
++  // patch 0038: netbsd's uvm_fault() returns EFAULT for a protection fault
++  // too, so arm64 reports SEGV_MAPERR for it, and writes to a page that's
++  // read-only on the host to notice self modifying code were taken for real
++  // segfaults. blink's page table knows better
+   sig = FixPpcSignal(m, sig, si);
+ #endif
+   SIG_LOGF("OnFatalSystemSignal(%s, %p)", DescribeSignal(UnXlatSignal(sig)),
+--- a/blink/memorymalloc.c	2026-12-25 12:47:22.000000000 -0500
++++ b/blink/memorymalloc.c	2026-12-25 12:47:22.000000000 -0500
+@@ -1074,7 +1074,10 @@
+     // the solution is most likely to rebuild with -Wl,-Ttext-segment=
+     // please note we need to take off the seatbelt after an execve().
+     errno = 0;
+-    want = virt ? ToHost(virt) : 0;
++    // patch 0038: a fixed mapping at guest address 0 is a real address, e.g.
++    // javascriptcore's null page guard where /proc/sys/vm/mmap_min_addr is
++    // missing. the host's own page 0 is a different one, and often refused
++    want = virt || fixedmap ? ToHost(virt) : 0;
+     if ((got = Mmap(want, size, sysprot,                    //
+                     (method |                               //
+                      (fd == -1 ? MAP_ANONYMOUS_ : 0) |      //
+@@ -1801,6 +1804,7 @@
+           }
+           virt = e - 4096;
+         } else if (pagesize == 4096) {
++          LOG_ONCE(LOGF("MADV_DONTNEED of a private file page in linear mode"));
+           // a writable and executable page may be read-only on the host, to
+           // notice self modifying code; the helper needs to write to it
+           int prot = GetProtection(pt);
+@@ -1997,6 +2001,8 @@
+   base = (uintptr_t)ha & -4096;
+   if ((g48 = FindGuestAddr(s, base, s->cr3, 1, out_pte)) != -1) {
+     return ((i64)((u64)g48 << 16) >> 16) | ((uintptr_t)ha & 4095);
++  } else if (HasLinearMapping()) {
++    return ToGuest(ha);  // patch 0038: not mapped, but it's still guest space
+   } else {
+     return (uintptr_t)ha;
+   }

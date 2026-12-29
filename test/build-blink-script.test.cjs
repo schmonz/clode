@@ -342,6 +342,60 @@ test('BLINK_EVENTFD_EMULATED=1 reaches the compiles as a define, and only 1 is t
   assert.deepStrictEqual(s.leftovers(), []);
 });
 
+// BLINK_DONTNEED_KEEPS=1 (tests only, patch 0037's knob) reaches make as a define in TARGET_ARCH, alone or beside
+// BLINK_JIT_MEMORY_SIZE's in the one argument, and leaves a marker; any other value fails before anything is fetched.
+test('BLINK_DONTNEED_KEEPS=1 reaches the compiles as a define, and only 1 is taken', { skip: NO_POSIX }, (t) => {
+  const s = scene(t);
+  const a = s.tgz('a.apk', 'lib/ld-musl-x86_64.so.1');
+  s.pin([
+    'blink 0 0000000000000000000000000000000000000000 2026-12-19',
+    `musl-loader alpine first ${a} https://example.invalid/a/a.apk lib/ld-musl-x86_64.so.1`,
+    `musl-loader-file ld-musl-x86_64.so.1 ${sha(s.loader)}`,
+  ]);
+  const src = path.join(s.d, 'src');
+  fs.mkdirSync(src);
+  fs.writeFileSync(path.join(src, 'configure'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(s.bin, 'patch'), '#!/bin/sh\ncat >/dev/null\n', { mode: 0o755 });
+  // A make that writes each argument on its own line, bracketed, so one TARGET_ARCH argument shows as one.
+  fs.writeFileSync(path.join(s.bin, 'make'), [
+    '#!/bin/sh',
+    '[ "$1" = --version ] && { echo "GNU Make 4.3"; exit 0; }',
+    'for a; do echo "[$a]"; done >>"$FAKE_CURL_DIR/../make-built"',
+    'mkdir -p o/blink && printf "#!/bin/sh\\n" >o/blink/blink && chmod 755 o/blink/blink', '',
+  ].join('\n'), { mode: 0o755 });
+  const built = path.join(s.d, 'make-built');
+  const out = path.join(s.d, 'out');
+  const build = (env) => spawnSync('/bin/sh', [BUILD, out], { encoding: 'utf8', env: { ...s.env, BLINK_SRC: src, ...env } });
+  let r = build({ BLINK_DONTNEED_KEEPS: '1' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^build-blink: TEST BUILD: DONTNEED keeps writes \(patch 0037\)$/m);
+  assert.strictEqual(fs.readFileSync(path.join(out, 'dontneed-keeps'), 'utf8'), '1\n');
+  assert.match(fs.readFileSync(built, 'utf8'), /^\[-j\d+\]\n\[TARGET_ARCH=-DHAVE_DONTNEED_KEEPS_WRITES\]\n\[o\/\/blink\/blink\]\n$/);
+  fs.rmSync(out, { recursive: true });
+  fs.rmSync(built);
+  // Both knobs: one TARGET_ARCH argument carrying both defines.
+  r = build({ BLINK_DONTNEED_KEEPS: '1', BLINK_JIT_MEMORY_SIZE: '8126464' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(built, 'utf8'),
+    /^\[-j\d+\]\n\[TARGET_ARCH=-DBLINK_JIT_MEMORY_SIZE=8126464 -DHAVE_DONTNEED_KEEPS_WRITES\]\n\[o\/\/blink\/blink\]\n$/);
+  fs.rmSync(out, { recursive: true });
+  fs.rmSync(built);
+  r = build({ BLINK_DONTNEED_KEEPS: '' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(fs.readFileSync(built, 'utf8'), /^\[-j\d+\]\n\[o\/\/blink\/blink\]\n$/);
+  assert.ok(!fs.existsSync(path.join(out, 'dontneed-keeps')), 'no marker without the knob');
+  fs.rmSync(built);
+  const asked = s.asked().length;
+  for (const bad of ['0', 'yes', '11', ' 1']) {
+    r = build({ BLINK_DONTNEED_KEEPS: bad });
+    assert.notStrictEqual(r.status, 0, bad);
+    assert.match(r.stderr, /^build-blink: BLINK_DONTNEED_KEEPS must be 1 or unset, not /m, bad);
+    assert.strictEqual(s.asked().length, asked, `${bad}: it fails before fetching anything`);
+    assert.ok(!fs.existsSync(built), 'make never ran');
+  }
+  assert.deepStrictEqual(s.leftovers(), []);
+});
+
 // Online: the real PIN's later sources, each alone, still give the pinned loader. The first (main/ apk) is the one
 // expected to go away; this proves what replaces it works today.
 test('the real PIN: every fallback musl-loader source yields the pinned loader', { skip: NO_POSIX }, (t) => {

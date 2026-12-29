@@ -295,7 +295,7 @@ test('patch 0007: madvise(MADV_DONTNEED) zeroes private anonymous pages and relo
   if (!bin) return;
   const want = ['anon-private-advised', 'anon-private-before', 'anon-private-after', 'anon-shared', 'file-private']
     .map((w) => `${w}: ok\n`).join('');
-  for (const args of [['-m', bin], [bin]]) {
+  for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stdout}${r.stderr}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
@@ -318,7 +318,7 @@ test('patch 0007: madvise(MADV_DONTNEED) follows the guest page table in linear 
   const bin = buildStatic(t, c, 'dnlinear');
   if (!bin) return;
   const want = 'jit-reset: ok\nhole: rc=-1 errno=ENOMEM first=0 last=0\nunmapped: rc=-1 errno=ENOMEM\nalive\n';
-  for (const args of [['-m', bin], [bin]]) {
+  for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.stdout, want, args.join(' '));
@@ -358,7 +358,7 @@ test('patch 0018: madvise(MADV_DONTNEED) after a fork drops private pages in par
   const c = setup();
   const bin = buildStatic(t, c, 'dnfork');
   if (!bin) return;
-  for (const args of [['-m', bin], [bin]]) {
+  for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const r = runGuest(c, args);
     // The lines of a parent and its child interleave, so compare them as a set.
     const got = r.stdout.split('\n').filter(Boolean).sort();
@@ -381,7 +381,7 @@ test('patch 0018: madvise(MADV_DONTNEED) works with more than 10000 file mapping
   const c = setup();
   const bin = buildStatic(t, c, 'dnmany');
   if (!bin) return;
-  for (const args of [['-m', bin, '12000'], [bin, '12000']]) {
+  for (const args of [['-m', bin, '12000'], ['-m', '-j', bin, '12000'], [bin, '12000'], ['-j', bin, '12000']]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.status, 0,
       `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
@@ -415,7 +415,7 @@ test('patch 0018: madvise(MADV_DONTNEED) of a private file page past a truncated
   const past = netbsd ? 'past eof read 0, want SIGBUS' : 'past eof SIGBUS';
   const want = ['read-write', 'read-only'].map((w) => `${w}: madvise rc=0 errno=0\n${w}: below eof ok\n${w}: ${past}\n`)
     .join('') + 'alive\n';
-  for (const args of [['-m', bin], [bin]]) {
+  for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const r = spawnSync(path.join(c.out, 'blink'), args, { ...blinkOpts(c, 30000), killSignal: 'SIGKILL' });
     assert.strictEqual(r.stdout, want,
       `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stderr.slice(0, 2000)}`);
@@ -449,7 +449,7 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
   const all = 'rc=0 errno=0 first=zeroed file=file last=zeroed';
   // only 0018's own discard needs a host fd (patch 0027: where configure's probe chose it)
   const nofds = keeps ? 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept' : all;
-  for (const args of [['-m', bin], [bin]]) {
+  for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout,
       `free-fds: ${all}\nno-fds: ${nofds}\n`, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
@@ -479,7 +479,7 @@ test('patch 0018: madvise(MADV_DONTNEED) drops written private file pages after 
   if (!bin) return;
   const want = [...['2m', '64k'].flatMap((z) => ['rw', 'ro', 'relro', 'hole'].map((k) => `${z}-${k}`)),
     ...['ro', 'relro', 'hole'].map((k) => `2m-rofirst-${k}`)].map((w) => `${w}: ok\n`).join('');
-  for (const args of [['-m', bin], [bin]]) {
+  for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
@@ -1288,7 +1288,7 @@ test('patch 0031: uname\'s release starts as before and names the real host', (t
   const old = oldRelease(c);
   // os.type() is uname(3)'s sysname (libuv), the same the patch reads; os.release() its release.
   const host = `${os.type()} ${os.release()} `;
-  for (const args of [['-m', bin], [bin]]) {
+  for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const what = args.join(' ');
     const r = runGuest(c, args);
     assert.strictEqual(r.status, 0, `${what}: exited ${r.status} (signal ${r.signal}): ${r.stderr}`);
@@ -1420,7 +1420,7 @@ test('patch 0012: CF is right after a JIT\'d add/adc with a negative immediate (
   const c = setup();
   const bin = buildStatic(t, c, 'addcf');
   if (!bin) return;
-  for (const args of [['-m', bin], [bin]]) {
+  for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal}): ${r.stdout}${r.stderr.slice(0, 2000)}`);
     for (const name of ['loop32', 'add32', 'add32b', 'add16', 'add8', 'adc32']) {
@@ -1445,6 +1445,32 @@ function fixtureRight(t, name, out, args = []) {
     assert.match(r.stdout, out, what);
   }
 }
+
+test('patches 0036, 0038: direct memory maps, faults and execs as Linux does', (t) => {
+  fixtureRight(t, 'linmap', /^reserve: ok\nbss-tail: ok\nnull-guard: ok\nprot-fault: ok\nunmapped-fault: ok\nexec-xstack: ok\n$/);
+});
+
+test('patch 0037: the forced DONTNEED path restores private anonymous pages', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  let out = process.env.BLINK_BUILT_DONTNEED_KEEPS;
+  if (!out && process.env.BLINK_BUILT) return t.skip('set BLINK_BUILT_DONTNEED_KEEPS to test the forced build');
+  if (!out) {
+    out = path.join(c.tmp, 'bkeeps');
+    const r = spawnSync('/bin/sh', [SCRIPT, out], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+      env: { ...process.env, BLINK_DONTNEED_KEEPS: '1' } });
+    assert.strictEqual(r.status, 0, r.stderr);
+  }
+  assert.strictEqual(fs.readFileSync(path.join(out, 'dontneed-keeps'), 'utf8'), '1\n');
+  const bin = buildStatic(t, c, 'dnanon');
+  if (!bin) return;
+  for (const mode of [['-m'], ['-m', '-j'], [], ['-j']]) {
+    const r = spawnSync(path.join(out, 'blink'), [...mode, bin], blinkOpts(c));
+    assert.strictEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.stdout, 'anon-private: ok\n');
+  }
+});
 
 // Patch 0043: NetBSD 11.0_RC2 arm64 in a VM starts every process with FPCR.FZ set, so Blink's guests took denormals
 // for zero. test/fixtures/blink/dazshim.c, LD_PRELOADed into Blink, starts it so on a Linux host. A static Blink never

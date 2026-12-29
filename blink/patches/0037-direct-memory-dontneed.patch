@@ -1,0 +1,107 @@
+blink patch 0037: restore private anonymous pages after DONTNEED on hosts that keep writes
+
+Blink's configure probe finds that NetBSD and OpenBSD keep private writes after madvise(MADV_DONTNEED). Linux discards them. A private anonymous page in direct memory must read zero after advice on either host. The NetBSD 11 arm64 targeted run on 2026-12-28 reported dontneed, dnlinear, dnfork, dnmany and dnstop exit 0 in all four modes (report-lift1-task1-nb-arm64.rqh9xK). After moving PAGE_LANON to bit 48, the forced Linux build's anonymous-page runtime test reported 1 pass, 0 fail. The later six-fixture NetBSD run with bit 48 is UNVERIFIED. The forced Linux build does not simulate NetBSD's host madvise behavior for file pages.
+
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -105,6 +105,9 @@
+ #define PAGE_LOCK  0x0080000000000000  // a bit used to increment lock counts
+ #define PAGE_LOCKS 0x7f80000000000000  // a page can be locked by 255 threads
+ #define PAGE_XD    0x8000000000000000  // disable executing memory if bit set
++// patch 0037: a private anonymous page of a linear mapping, which
++// madvise(MADV_DONTNEED) replaces with a fresh one
++#define PAGE_LANON 0x0001000000000000
+ #ifdef HAVE_DONTNEED_KEEPS_WRITES
+ // patches 0018, 0027: bit 51, between PAGE_TA and PAGE_GROW: the page is part
+ // of a MAP_SHARED mug mapping, so madvise(MADV_DONTNEED) must keep its bytes
+@@ -126,12 +129,10 @@
+ #define FILEMAP_CONTAINER(e)  DLL_CONTAINER(struct FileMap, elem, e)
+ #define HOSTPAGE_CONTAINER(e) DLL_CONTAINER(struct HostPage, elem, e)
+ 
+-// patch 0027: where the host's madvise(MADV_DONTNEED) keeps written private
+-// pages (configure's dontneed_keeps_writes probe), only mug pages can be made
+-// to read as linux's do (patch 0018), so there is no linear memory either
++// patch 0037: patch 0027 also excluded hosts whose madvise(MADV_DONTNEED) keeps
++// written private pages; AdviseDontNeedVirtual() now handles linear pages there
+ #if defined(NOLINEAR) || defined(__SANITIZE_THREAD__) || \
+-    defined(__CYGWIN__) || defined(__NetBSD__) || defined(__FILC__) || \
+-    defined(HAVE_DONTNEED_KEEPS_WRITES)
++    defined(__CYGWIN__) || defined(__FILC__)
+ #define CanHaveLinearMemory() false
+ #else
+ #define CanHaveLinearMemory() CAN_64BIT
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -1101,6 +1101,12 @@
+     }
+     s->memstat.committed += pages;
+     flags |= PAGE_HOST | PAGE_MAP;
++    if (fd == -1 && !shared)
++      flags |= PAGE_LANON;
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
++    if (shared)
++      flags |= PAGE_SHR;
++#endif
+     vss_delta += pages;
+     rss_delta += pages;
+   } else if (fd != -1 || shared) {
+@@ -1762,7 +1768,59 @@
+ #endif
+       } else if (HasLinearMapping() && key == (PAGE_HOST | PAGE_MAP)) {
+         // the guest's own linear mapping, made with the guest's flags
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
++        // patch 0037: the host's madvise() would keep the bytes. a shared page
++        // keeps them on linux too. a private anonymous one gets a fresh page
++        // mapped over it, which mmap() does atomically. a private file page
++        // goes patch 0018's way; if its host map entry was split after it was
++        // written, that keeps the bytes (dnsplit.c shows it)
++        if (pt & PAGE_SHR) {
++          key = 0;
++        } else if ((pt & PAGE_LANON) && pagesize == 4096) {
++          i64 e = virt + 4096;
++          int prot = GetProtection(pt);
++          int sysprot = DetermineHostProtection(prot);
++          // rwx pages are kept read-only on the host, see ProtectRwxMemory()
++          if (prot == (PROT_READ | PROT_WRITE | PROT_EXEC) &&
++              !IsJitDisabled(&s->jit))
++            sysprot = PROT_READ;
++          // take in the pages after it in this page table, if they're alike
++          if (pt & PAGE_XD) {
++            for (u8 *q = pp + 8; e < end && (e & 0x1fffff); q += 8, e += 4096) {
++              if ((pt ^ LoadPte(q)) & ~(PAGE_TA | PAGE_FILE | PAGE_LOCKS))
++                break;
++            }
++          }
++          if (Mmap(ToHost(virt), e - virt, sysprot,
++                   MAP_PRIVATE | MAP_ANONYMOUS_ | MAP_FIXED, -1, 0,
++                   "dontneed") != ToHost(virt)) {
++            // the old pages may be gone, so there's no going on
++            ERRF("mmap(%p, %#" PRIx64 ") for MADV_DONTNEED failed: %s",
++                 ToHost(virt), e - virt, DescribeHostErrno(errno));
++            PanicDueToMmap();
++          }
++          virt = e - 4096;
++        } else if (pagesize == 4096) {
++          // a writable and executable page may be read-only on the host, to
++          // notice self modifying code; the helper needs to write to it
++          int prot = GetProtection(pt);
++          bool smc = prot == (PROT_READ | PROT_WRITE | PROT_EXEC) &&
++                     !IsJitDisabled(&s->jit);
++          int rc2 = smc ? Mprotect(ToHost(virt), 4096, PROT_READ | PROT_WRITE,
++                                   "dontneed")
++                        : 0;
++          if (!rc2)
++            rc2 = DontNeedPrivateMug(pt, FindHostPage(pt), fds);
++          if (smc)
++            Mprotect(ToHost(virt), 4096, PROT_READ, "dontneed");
++          if (rc2) {
++            err = EINVAL;
++            break;
++          }
++        }
++#else
+         AddPageToRanges(&ranges, virt, end);
++#endif
+       } else {
+         // untouched (PAGE_RSRV) pages still read as zeros or the file
+         key = 0;

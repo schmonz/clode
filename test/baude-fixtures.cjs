@@ -57,6 +57,8 @@ const FIXTURES = {
   'onepiece-static': { src: 'onepiece.c', args: [...C, '-pthread', '-msse4.1'] }, // patch 0055: aligned accesses are seen whole
   'strops-static': { src: 'strops.c', args: C }, // patch 0052: scas flags, lodsl, maskmovdqu
   'fkmt-static': { src: 'fkmt.c', args: [...C, '-pthread'] }, // patch 0056: children of a program with threads
+  'linmap-static': { src: 'linmap.c', args: [...C, '-z', 'execstack'] }, // patches 0036 and 0038: direct-memory mappings
+  'dnanon-static': { src: 'dnanon.c', args: C }, // patch 0037: direct-memory anonymous DONTNEED
   'futexkill-static': { src: 'futexkill.c', args: [...C, '-pthread'] }, // patch 0057: futexes and killed children
   'bench-static': { src: 'bench.c', args: ['-static', '-O2'] },
   'jitstage-static': { src: 'jitstage.c', args: [...C, '-pthread', '-mno-red-zone'] },

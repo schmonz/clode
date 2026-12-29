@@ -1,0 +1,46 @@
+blink patch 0036: direct memory handles reservations, fixed tails and executable stacks
+
+Linux x86-64, 2026-12-28: cc -static -O1 -z execstack linmap.c gave six ok lines. Before this patch, Blink -m gave the same lines; direct mode exited 250 at a fixed guest-zero map. With patches 0036-0038, BLINK_BUILT=/work/b node --test --test-name-pattern="patches 0036, 0038" test/blink-build.test.cjs reported 1 pass, 0 fail across four modes. This patch handles the 32 GB reservation, a fixed partial-page tail, and an executable stack during exec.
+
+--- a/blink/memorymalloc.c	2026-12-25 16:19:42.499608514 +0000
++++ b/blink/memorymalloc.c	2026-12-25 16:19:42.501608556 +0000
+@@ -229,6 +229,12 @@
+ }
+ 
+ long GetMaxRss(struct System *s) {
++  // in linear mode the host backs guest pages, and rss counts every page that
++  // was mapped, touched or not. so a big PROT_NONE reservation, e.g. the 32gb
++  // that javascriptcore makes, would use up the limit. the host enforces its
++  // own limit on real memory, and GetMaxVss() still bounds what gets mapped
++  if (HasLinearMapping())
++    return LONG_MAX;
+   return MIN(kMaxResident, Read64(s->rlim[RLIMIT_AS_LINUX].cur)) / 4096;
+ }
+ 
+@@ -1001,8 +1007,11 @@
+     // musl mallocng puts a guard page at the start of the heap, but it'll
+     // tolerate failure, whereas clobbering makes the next write SIGBUS.
+     // it's fine to clobber PROT_NONE pages, e.g. qemu's reserved memory
+-    if (virt && (size & (pagesize - 1)) &&
+-        IsAnyAccessible(s, virt + size, ROUNDUP(size, pagesize) - size)) {
++    // the rest of the guest's own last 4096-byte page isn't a neighbor: it
++    // is being replaced, as when ld.so maps .bss over a library's tail
++    if (virt && (ROUNDUP(size, 4096) & (pagesize - 1)) &&
++        IsAnyAccessible(s, virt + ROUNDUP(size, 4096),
++                        ROUNDUP(size, pagesize) - ROUNDUP(size, 4096))) {
+       LOGF("mmap(%#" PRIx64 ", %#" PRIx64 ") would clobber neighboring "
+            "pages, since host page size is %ld",
+            virt, size, pagesize);
+--- a/blink/syscall.c	2026-12-25 16:19:42.500608535 +0000
++++ b/blink/syscall.c	2026-12-25 16:19:42.502608577 +0000
+@@ -4468,6 +4468,10 @@
+     // and the same could apply to calling close() on our cloexec fds
+     execfn = prog;
+     sigfillset(&block);
++    // in linear mode an executable stack is write-protected to notice self
++    // modifying code, so loading the new program faults on purpose. the
++    // kernel kills a process whose sigsegv is blocked when that happens
++    sigdelset(&block, SIGSEGV);
+     unassert(!pthread_sigmask(SIG_BLOCK, &block, &m->system->exec_sigmask));
+     if (CanEmulateExecutable(m, &prog, &argv)) {
+       // point of no return

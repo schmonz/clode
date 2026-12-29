@@ -11,6 +11,8 @@
 #                 32505856, makes Blink retire its JIT blocks about 4 times as often. Never set for a build that ships.
 #      BLINK_EVENTFD_EMULATED  tests only: 1 builds patch 0024's eventfd emulation even where the host has eventfd(),
 #                 so the emulation can be tested on Linux. Never set for a build that ships.
+#      BLINK_DONTNEED_KEEPS  tests only: 1 builds patch 0037's path for hosts whose DONTNEED keeps writes.
+#                 Never set for a build that ships.
 # The build happens in a temp dir, never in the repo. Every mismatch (commit, apk sha256, a patch that
 # does not apply) is fatal. Patches in blink/patches/*.patch apply in name order, so a new one extends the series.
 set -eu
@@ -57,6 +59,14 @@ case ${BLINK_EVENTFD_EMULATED:-} in
     TARGET_DEFS="${TARGET_DEFS:+$TARGET_DEFS }-DBLINK_EVENTFD_EMULATED"
     ;;
   *) die "BLINK_EVENTFD_EMULATED must be 1 or unset, not $BLINK_EVENTFD_EMULATED" ;;
+esac
+case ${BLINK_DONTNEED_KEEPS:-} in
+  '') ;;
+  1)
+    echo "build-blink: TEST BUILD: DONTNEED keeps writes (patch 0037)" >&2
+    TARGET_DEFS="${TARGET_DEFS:+$TARGET_DEFS }-DHAVE_DONTNEED_KEEPS_WRITES"
+    ;;
+  *) die "BLINK_DONTNEED_KEEPS must be 1 or unset, not $BLINK_DONTNEED_KEEPS" ;;
 esac
 
 # PIN lines are "name field field ..."; comment lines start with #.
@@ -120,6 +130,7 @@ cp "$WORK/configure.log" "$OUT/configure.log"
 # A test build can be told apart afterwards.
 if [ -n "${BLINK_JIT_MEMORY_SIZE:-}" ]; then echo "$BLINK_JIT_MEMORY_SIZE" > "$OUT/jit-memory-size"; fi
 if [ -n "${BLINK_EVENTFD_EMULATED:-}" ]; then echo 1 > "$OUT/eventfd-emulated"; fi
+if [ -n "${BLINK_DONTNEED_KEEPS:-}" ]; then echo 1 > "$OUT/dontneed-keeps"; fi
 cp "$HERE/blink/LICENSE.musl" "$OUT/musl/LICENSE.musl"
 chmod 755 "$OUT/blink" "$OUT/musl/lib/ld-musl-x86_64.so.1"
 echo "build-blink: ok $OUT/blink"
