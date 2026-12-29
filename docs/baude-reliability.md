@@ -1543,6 +1543,33 @@ grep and find, an ordinary pkill, a refused one, five Bash calls in a row, Esc d
 passed. The first start took over a minute with the Mac at a load of about 125; the second, on a quiet Mac, was much faster
 (not timed).
 
+### Blink patches 0041-0058 re-gate (5a5b497f, 2026-12-28)
+
+The full suite on pet reported 4068 pass, 0 fail, 1030 skip. The five-host kit is
+`baude-arm64-drop/pkg-regate-0056/`; its final report and per-host logs are
+`report-0056-<host>.txt` and `sig/<host>/`. The kit applied 53 Blink patches.
+
+| host | test files pass / fail / skip | soak | seconds min / median / max | pk-session3 |
+|---|---:|---:|---:|---:|
+| linux-x64 | 266 / 0 / 9 | 100/100 | 14 / 18 / 21 | 5/5 |
+| NetBSD 11.1 amd64 | 281 / 0 / 16 | 100/100 | 21 / 24 / 27 | 5/5 |
+| OpenBSD 8.0 amd64 | 282 / 0 / 15 | 100/100 | 27 / 31.5 / 35 | 5/5 |
+| NetBSD 11 arm64 | 287 / 0 / 18 | 100/100 | 8 / 9 / 14 | 5/5 |
+| Ubuntu 24 arm64 | 287 / 0 / 12 | 100/100 | 8 / 9 / 11 | 5/5 |
+
+All five reports ended with `SIG-EXIT=0`, no leftover gate processes, and removed
+scratch directories. The earlier 7c0fc9e9 gate had one NetBSD amd64 failure in
+the multithreaded `posix_spawn` fixture and 16 OpenBSD shell-prefix test failures.
+Patch 0058 closes a source-level page-lock race that could explain the former;
+the cause of that single failure remains UNVERIFIED. The OpenBSD test stand-ins
+now use `/usr/bin/printf`, since the restricted PATH left its shell unable to
+find `printf`. The final gate passed both tests.
+
+Patch 0057's shared-memory futex limitation remains. A wake from another process
+can be missed when the shared word has not changed, and its return count can be
+zero. The patch header records the measured affected programs and timing. The
+five-host gate does not establish compatibility with every such program.
+
 ## Not a failure class, but noted
 
 - Blink's log in every run also has:
