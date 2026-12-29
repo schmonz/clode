@@ -196,6 +196,7 @@ function makeStub(bin, name, version) {
     '#!/bin/sh',
     `[ "$1" = --version ] && { echo "${version}"; exit 0; }`,
     `echo "$*" >>"$FAKE_CURL_DIR/../${name}-built"`,
+    'mkdir -p blink && printf "fake lift ABI\\n" >blink/liftabi.h',
     'mkdir -p o/blink && printf "#!/bin/sh\\n" >o/blink/blink && chmod 755 o/blink/blink', '',
   ].join('\n'), { mode: 0o755 });
 }
@@ -221,6 +222,7 @@ test('picks gmake when make is not GNU', { skip: NO_POSIX }, (t) => {
   assert.match(built('gmake'), /^-j\d+ o\/\/blink\/blink\n$/, 'gmake built Blink');
   assert.strictEqual(built('make'), '', 'BSD make was not asked to build');
   assert.ok(fs.statSync(path.join(out, 'blink')).isFile());
+  assert.strictEqual(fs.readFileSync(path.join(out, 'liftabi.h'), 'utf8'), 'fake lift ABI\n');
   assert.deepStrictEqual(s.leftovers(), []);
 });
 
@@ -301,6 +303,8 @@ test('BLINK_EVENTFD_EMULATED=1 reaches the compiles as a define, and only 1 is t
   const src = path.join(s.d, 'src');
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, 'configure'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.mkdirSync(path.join(src, 'blink'));
+  fs.writeFileSync(path.join(src, 'blink', 'liftabi.h'), 'fake lift ABI\n');
   fs.writeFileSync(path.join(s.bin, 'patch'), '#!/bin/sh\ncat >/dev/null\n', { mode: 0o755 });
   // A make that writes each argument on its own line, bracketed, so one TARGET_ARCH argument shows as one.
   fs.writeFileSync(path.join(s.bin, 'make'), [
@@ -355,6 +359,8 @@ test('BLINK_DONTNEED_KEEPS=1 reaches the compiles as a define, and only 1 is tak
   const src = path.join(s.d, 'src');
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, 'configure'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.mkdirSync(path.join(src, 'blink'));
+  fs.writeFileSync(path.join(src, 'blink', 'liftabi.h'), 'fake lift ABI\n');
   fs.writeFileSync(path.join(s.bin, 'patch'), '#!/bin/sh\ncat >/dev/null\n', { mode: 0o755 });
   // A make that writes each argument on its own line, bracketed, so one TARGET_ARCH argument shows as one.
   fs.writeFileSync(path.join(s.bin, 'make'), [

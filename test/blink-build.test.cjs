@@ -389,9 +389,20 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
   const keeps = dontneedKeepsWrites(c) ?? process.platform === 'netbsd';
   const all = 'rc=0 errno=0 first=zeroed file=file last=zeroed';
   // only 0018's own discard needs a host fd (patch 0027: where configure's probe chose it)
-  const nofds = keeps ? 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept' : all;
+  const stopped = 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept';
   for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
-    const r = runGuest(c, args);
+    const table = args.includes('-m');
+    // In direct memory, patch 0039 restores the private file page
+    // from its retained source, so no new host pipe is needed. The Task 4
+    // Node run measured EINVAL with EMFILE in -m and -m -j at cap 256, but
+    // rc=0 in direct mode at the same cap.
+    const nofds = keeps && table ? stopped : all;
+    // The guest's setrlimit does not change Blink's host limit. Require a
+    // cap that the NetBSD shell can set; a request for 4096 failed EPERM.
+    const r = keeps && process.platform === 'netbsd' && table
+      ? spawnSync('/bin/sh', ['-c', 'ulimit -n 256 || exit 111; exec "$@"',
+        'sh', path.join(c.out, 'blink'), ...args], blinkOpts(c))
+      : runGuest(c, args);
     assert.strictEqual(r.stdout,
       `free-fds: ${all}\nno-fds: ${nofds}\n`, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);

@@ -1,0 +1,782 @@
+Blink 0059: load a checked translated library for the matching guest.
+
+A library named by BLINK_LIFT is optional. Blink reads its complete ELF64 file,
+checks its bounds, symbols and relative relocations, then maps a private
+copy and checks its build id against the loaded guest. A refusal leaves the
+guest on plain Blink. The library format is published as liftabi.h.
+
+Measured 2026-12-28 on pet-power-plant, Linux x86-64: before this patch,
+BLINK_LIFT=/home/schmonz/lift-green/bench/no-library.so
+BLINK_LOG_FILENAME=/home/schmonz/lift-green/bench/pre-lift.log
+/home/schmonz/lift-green/b0040r/blink
+/home/schmonz/lift-green/task4-guests/liftguest-static add
+printed "add: 7", rc=0; grep -c 'lift:' pre-lift.log printed 0.
+The test library built with cc -shared -nostdlib -ffreestanding -fPIC;
+readelf -h /home/schmonz/lift-green/bench/weakcheck/lifthost.so reported
+ELF64, DYN, x86-64; readelf -r on the same file reported three
+R_X86_64_RELATIVE entries. With this patch's earlier anonymous-map revision,
+the big-job command BLINK_BUILT=/home/schmonz/lift-green/b0059t
+node --test --test-concurrency=1 test/blink-build.test.cjs
+test/blink-lift.test.cjs ended with 83 pass, 0 fail, 6 skip;
+the lift test alone had 22 pass, 0 fail.
+
+Measured 2026-12-28 on NetBSD 11 arm64: the first Task 4 gate built 59/59
+patches but its good library logged "lift: not used: cannot map library";
+68 tests passed, 10 failed, 10 skipped. A native diagnostic via big-job
+reported anonymous RW mmap rc=0, RW-to-RX mprotect rc=-1 errno=13,
+file-backed RX mmap rc=0, and fixed file-backed RX mmap rc=0. The exact
+ExecBacking sequence in /tmp (mkstemp, fchmod 0700, write 4096 bytes,
+close, reopen RO, unlink, MAP_FIXED RX) returned rc0 and all bytes matched
+(report execbacking-nb-arm64.rvgffK, cksum 3513589870 1503). The next
+gate with this revision built 59/59 and all 20 lift subtests passed; the
+only failure of 88 tests was the older dnstop descriptor-limit fixture
+(report results-task4-nb-arm64.7VBCBz, cksum 1617996859 5432). After
+correcting that fixture's mode-specific expectation, the exact NetBSD Node
+subset `node --test --test-name-pattern="patch 0018: madvise"
+test/blink-build.test.cjs` passed 5/5 with BLINK_BUILT set to the patched
+build (report dnstop-tree5-nb-arm64.Y1on2T, cksum 3751130474 3226).
+On Linux x86-64, the final loader build b0059v passed the 22 targeted lift
+tests with BLINK_BUILT=/home/schmonz/lift-green/b0059v
+node --test --test-concurrency=1 test/blink-lift.test.cjs.
+On macOS 10.9 x86-64, the final Blink build4 accepted the Linux-built ELF
+library in direct mode ("add: 7", rc0, one "lift: using" line) and refused it
+in -m mode (same stdout and rc, one "needs memory kind 1" line).
+
+---
+diff --git a/blink/blink.c b/blink/blink.c
+index c5c907b..6aa098e 100644
+--- a/blink/blink.c
++++ b/blink/blink.c
+@@ -40,6 +40,7 @@
+ #include "jit.h"
+ #include "loader.h"
+ #include "log.h"
++#include "lift.h"
+ #include "machine.h"
+ #include "macros.h"
+ #include "map.h"
+@@ -254,6 +255,7 @@ static int Exec(char *execfn, char *prog, char **argv, char **envp) {
+     // this is the first time a program is being loaded
+     unassert(!pthread_sigmask(SIG_SETMASK, 0, &m->run_sigmask));
+     LoadProgram(m, execfn, prog, argv, envp, NULL);
++    LiftLoad(m);
+     SetupCod(m);
+     for (i = 0; i < 10; ++i) {
+       AddStdFd(&m->system->fds, i);
+@@ -276,6 +278,7 @@ static int Exec(char *execfn, char *prog, char **argv, char **envp) {
+     m->sigmask = old->sigmask;
+     m->signals = old->signals;
+     LoadProgram(m, execfn, prog, argv, envp, NULL);
++    LiftLoad(m);
+     m->system->fds.list = old->system->fds.list;
+     old->system->fds.list = 0;
+     // releasing the execve() lock must come after unlocking fds
+@@ -429,8 +432,9 @@ int main(int argc, char *argv[]) {
+ #endif
+   g_blink_path = argc > 0 ? argv[0] : 0;
+   WriteErrorInit();
+-  InitMap();
+   GetOpts(argc, argv);
++  LiftOpen();
++  InitMap();
+   BaudeChooseMemory();
+   if (optind_ == argc) {
+     PrintUsage(argc, argv, 48, 2);
+diff --git a/blink/lift.c b/blink/lift.c
+new file mode 100644
+index 0000000..30e8d9c
+--- /dev/null
++++ b/blink/lift.c
+@@ -0,0 +1,496 @@
++// A small ELF64 loader for libraries whose only relocations are relative.
++// The entire file is read and checked before any executable mapping is made.
++#include "lift.h"
++#include <errno.h>
++#include <fcntl.h>
++#include <inttypes.h>
++#include <limits.h>
++#include <stdarg.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++#include "elf.h"
++#include "log.h"
++#include "machine.h"
++#include "map.h"
++#include "tunables.h"
++
++#define LIFT_MAX_FILE (512u * 1024u * 1024u)
++#define LIFT_MAX_IMAGE (512u * 1024u * 1024u)
++#if defined(__aarch64__)
++#define LIFT_HOST_MACHINE EM_AARCH64_
++#define LIFT_RELATIVE 1027
++#elif defined(__x86_64__)
++#define LIFT_HOST_MACHINE EM_NEXGEN32E_
++#define LIFT_RELATIVE 8
++#else
++#define LIFT_HOST_MACHINE 0
++#define LIFT_RELATIVE 0
++#endif
++
++static const char *g_path;
++static uint8_t *g_image;
++static size_t g_size;
++static uint64_t g_low;
++static const struct LiftLib *g_lib;
++
++static uint16_t R16(const void *p) {
++  const uint8_t *x = p;
++  return (uint16_t)x[0] | (uint16_t)x[1] << 8;
++}
++static uint32_t R32(const void *p) {
++  const uint8_t *x = p;
++  return (uint32_t)R16(x) | (uint32_t)R16(x + 2) << 16;
++}
++static uint64_t R64(const void *p) {
++  const uint8_t *x = p;
++  return (uint64_t)R32(x) | (uint64_t)R32(x + 4) << 32;
++}
++static bool Fits(uint64_t off, uint64_t len, uint64_t size) {
++  return off <= size && len <= size - off;
++}
++static bool RoundUp(uint64_t n, uint64_t page, uint64_t *out) {
++  if (n > UINT64_MAX - (page - 1)) return false;
++  *out = (n + page - 1) & -page;
++  return true;
++}
++static void Refuse(const char *fmt, ...) {
++  char reason[512];
++  va_list va;
++  va_start(va, fmt);
++  vsnprintf(reason, sizeof reason, fmt, va);
++  va_end(va);
++  LOGF("lift: not used: %s", reason);
++  g_lib = 0;
++}
++static void Drop(void) {
++  if (g_image) munmap(g_image, g_size);
++  g_image = 0;
++  g_size = 0;
++  g_lib = 0;
++}
++
++// File and image ranges are separate: the latter uses the PT_LOAD addresses.
++static bool Covered(const Elf64_Phdr_ *ph, unsigned n, uint64_t addr,
++                    uint64_t len, uint32_t needflags) {
++  unsigned i;
++  for (i = 0; i < n; ++i) {
++    uint64_t va, size;
++    if (R32(ph[i].type) != PT_LOAD_) continue;
++    va = R64(ph[i].vaddr);
++    size = R64(ph[i].memsz);
++    if (addr >= va && Fits(addr - va, len, size) &&
++        (R32(ph[i].flags) & needflags) == needflags) return true;
++  }
++  return false;
++}
++static bool FileAddress(const Elf64_Phdr_ *ph, unsigned n, uint64_t addr,
++                        uint64_t len, uint64_t *out) {
++  unsigned i;
++  for (i = 0; i < n; ++i) {
++    uint64_t va, filesz;
++    if (R32(ph[i].type) != PT_LOAD_) continue;
++    va = R64(ph[i].vaddr);
++    filesz = R64(ph[i].filesz);
++    if (addr >= va && Fits(addr - va, len, filesz)) {
++      *out = R64(ph[i].offset) + addr - va;
++      return true;
++    }
++  }
++  return false;
++}
++
++static void *At(uint64_t va, uint64_t len) {
++  if (va < g_low || !Fits(va - g_low, len, g_size)) return 0;
++  return g_image + va - g_low;
++}
++static bool PointerCovered(const Elf64_Phdr_ *ph, unsigned n,
++                           const void *ptr, uint64_t len) {
++  uintptr_t p = (uintptr_t)ptr;
++  uintptr_t base = (uintptr_t)g_image;
++  if (p < base || !Fits(p - base, len, g_size)) return false;
++  return Covered(ph, n, g_low + p - base, len, PF_R_);
++}
++
++// PaX/W^X hosts cannot turn a page that was writable into executable code.
++// Write the finished executable pages into a private temporary file, reopen
++// it read-only, and unlink it before mapping. No path remains by which another
++// process can truncate a mapped page after the loader accepts the library.
++static int ExecBacking(const uint8_t *prot, size_t page) {
++  char path[PATH_MAX];
++  const char *dir = getenv("TMPDIR");
++  uint64_t off = 0;
++  size_t i, j;
++  int fd, ro = -1, saved;
++  if (!dir || !*dir) dir = "/tmp";
++  if (snprintf(path, sizeof path, "%s/blink-lift.XXXXXX", dir) >= sizeof path) {
++    errno = ENAMETOOLONG;
++    return -1;
++  }
++  if ((fd = mkstemp(path)) == -1) return -1;
++  if (fchmod(fd, 0700)) goto fail;
++  for (i = 0; i < g_size / page; i = j) {
++    size_t done = 0, bytes;
++    for (j = i + 1; j < g_size / page && prot[j] == prot[i]; ++j) {}
++    if (!(prot[i] & PROT_EXEC)) continue;
++    if (prot[i] & PROT_WRITE) { errno = EACCES; goto fail; }
++    bytes = (j - i) * page;
++    while (done < bytes) {
++      ssize_t n = pwrite(fd, g_image + i * page + done, bytes - done, off + done);
++      if (n < 0 && errno == EINTR) continue;
++      if (n <= 0) { if (!n) errno = EIO; goto fail; }
++      done += n;
++    }
++    off += bytes;
++  }
++  if (close(fd)) { fd = -1; goto fail; }
++  fd = -1;
++  ro = open(path, O_RDONLY | O_CLOEXEC);
++  saved = errno;
++  if (unlink(path)) {
++    saved = errno;
++    if (ro != -1) close(ro);
++    errno = saved;
++    return -1;
++  }
++  errno = saved;
++  return ro;
++fail:
++  saved = errno;
++  if (fd != -1) close(fd);
++  unlink(path);
++  errno = saved;
++  return -1;
++}
++
++static const char *LoadImage(const uint8_t *file, size_t filelen) {
++  const Elf64_Ehdr_ *e;
++  const Elf64_Phdr_ *ph;
++  const Elf64_Shdr_ *sh;
++  const Elf64_Shdr_ *dynsym = 0;
++  const Elf64_Shdr_ *dynstr = 0;
++  uint64_t phoff, shoff, low = UINT64_MAX, high = 0, page, end;
++  uint64_t dynrela = 0, dynrelasz = 0, dynrelaent = 0;
++  uint64_t libaddr = 0;
++  uint8_t *prot = 0;
++  int execfd = -1;
++  uint64_t execoff = 0;
++  unsigned nph, nsh, i, j;
++  const char *problem = 0;
++  if (filelen < sizeof *e) return "file is cut short";
++  e = (const Elf64_Ehdr_ *)file;
++  if (memcmp(e->ident, ELFMAG_, 4) || e->ident[EI_CLASS_] != ELFCLASS64_ ||
++      e->ident[EI_DATA_] != ELFDATA2LSB_ || R16(e->type) != ET_DYN_ ||
++      R16(e->machine) != LIFT_HOST_MACHINE)
++    return "not a library for this machine";
++  phoff = R64(e->phoff);
++  shoff = R64(e->shoff);
++  nph = R16(e->phnum);
++  nsh = R16(e->shnum);
++  if (R16(e->phentsize) != sizeof *ph || !nph ||
++      !Fits(phoff, (uint64_t)nph * sizeof *ph, filelen)) return "file is cut short";
++  if (R16(e->shentsize) != sizeof *sh || !nsh ||
++      !Fits(shoff, (uint64_t)nsh * sizeof *sh, filelen)) return "file is cut short";
++  ph = (const Elf64_Phdr_ *)(file + phoff);
++  sh = (const Elf64_Shdr_ *)(file + shoff);
++  page = (uint64_t)sysconf(_SC_PAGESIZE);
++  if (!page || (page & (page - 1))) return "offset does not fit";
++  for (i = 0; i < nph; ++i) {
++    uint64_t va = R64(ph[i].vaddr), off = R64(ph[i].offset);
++    uint64_t filesz = R64(ph[i].filesz), memsz = R64(ph[i].memsz);
++    if (!Fits(off, filesz, filelen)) return "file is cut short";
++    if (R32(ph[i].type) != PT_LOAD_ && R32(ph[i].type) != PT_DYNAMIC_) continue;
++    if (filesz > memsz) return "file is cut short";
++    if (R32(ph[i].type) == PT_DYNAMIC_) {
++      if (filesz % sizeof(Elf64_Dyn_)) return "needs something from outside";
++      for (j = 0; j < filesz / sizeof(Elf64_Dyn_); ++j) {
++        const Elf64_Dyn_ *d = (const Elf64_Dyn_ *)(file + off + j * sizeof *d);
++        uint64_t tag = R64(d->tag);
++        if (tag == 7) dynrela = R64(d->val);
++        if (tag == 8) dynrelasz = R64(d->val);
++        if (tag == 9) dynrelaent = R64(d->val);
++        if (tag == 1 || tag == 17 || tag == 18 || tag == 23 ||
++            tag == 35 || tag == 36 || tag == 37 ||
++            (tag == 2 && R64(d->val))) return "needs something from outside";
++      }
++    } else if (memsz) {
++      if (va > UINT64_MAX - memsz) return "offset does not fit";
++      if ((va & (page - 1)) != (off & (page - 1))) return "not a library for this machine";
++      if ((va & -page) < low) low = va & -page;
++      if (va + memsz > high) high = va + memsz;
++    }
++  }
++  if (low == UINT64_MAX || !RoundUp(high, page, &end) || end <= low ||
++      end - low > LIFT_MAX_IMAGE) return "offset does not fit";
++  if (dynrelasz && (dynrelaent != sizeof(Elf64_Rela_) ||
++      !Covered(ph, nph, dynrela, dynrelasz, PF_R_)))
++    return "needs something from outside";
++  {
++    bool found = false;
++    for (i = 0; i < nsh; ++i) {
++      uint64_t mapped_off;
++      if (R32(sh[i].type) != SHT_RELA_ ||
++          !(R64(sh[i].flags) & 2) || !R64(sh[i].size)) continue;
++      if (R64(sh[i].addr) != dynrela || R64(sh[i].size) != dynrelasz)
++        return "needs something from outside";
++      if (!FileAddress(ph, nph, dynrela, dynrelasz, &mapped_off) ||
++          R64(sh[i].offset) != mapped_off)
++        return "needs something from outside";
++      found = true;
++    }
++    if (dynrelasz && !found) return "needs something from outside";
++  }
++  for (i = 0; i < nsh; ++i) {
++    uint64_t off = R64(sh[i].offset), size = R64(sh[i].size);
++    uint32_t type = R32(sh[i].type);
++    if (type != SHT_DYNSYM_ && type != SHT_RELA_ && type != 9) continue;
++    if (!Fits(off, size, filelen)) return "file is cut short";
++    if (type == 9) return "needs something from outside";
++    if (type == SHT_DYNSYM_) dynsym = sh + i;
++  }
++  if (!dynsym || R64(dynsym->entsize) != sizeof(Elf64_Sym_) ||
++      R32(dynsym->link) >= nsh) return "no lift_lib";
++  dynstr = sh + R32(dynsym->link);
++  if (!Fits(R64(dynstr->offset), R64(dynstr->size), filelen)) return "file is cut short";
++  for (i = 0; i < R64(dynsym->size) / sizeof(Elf64_Sym_); ++i) {
++    const Elf64_Sym_ *s = (const Elf64_Sym_ *)(file + R64(dynsym->offset) + i * sizeof *s);
++    uint32_t name = R32(s->name);
++    const char *str;
++    if (i && !R16(s->shndx))
++      return "needs something from outside";
++    if (name >= R64(dynstr->size)) continue;
++    str = (const char *)file + R64(dynstr->offset) + name;
++    if (!memchr(str, 0, R64(dynstr->size) - name)) continue;
++    if (!strcmp(str, "lift_lib") && R16(s->shndx) &&
++        Covered(ph, nph, R64(s->value), sizeof(struct LiftLib), PF_R_))
++      libaddr = R64(s->value);
++  }
++  if (!libaddr) return "no lift_lib";
++  g_low = low;
++  g_size = end - low;
++  g_image = mmap(0, g_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
++  if (g_image == MAP_FAILED) {
++    g_image = 0;
++    return "cannot map library";
++  }
++  for (i = 0; i < nph; ++i) {
++    uint64_t va, off, size;
++    if (R32(ph[i].type) != PT_LOAD_) continue;
++    va = R64(ph[i].vaddr);
++    off = R64(ph[i].offset);
++    size = R64(ph[i].filesz);
++    if (size) memcpy(At(va, size), file + off, size);
++  }
++  for (i = 0; i < nsh; ++i) {
++    const Elf64_Rela_ *r;
++    uint64_t off, size;
++    if (R32(sh[i].type) != SHT_RELA_ || !(R64(sh[i].flags) & 2)) continue;
++    off = R64(sh[i].offset);
++    size = R64(sh[i].size);
++    if (size % sizeof *r || R64(sh[i].entsize) != sizeof *r) {
++      problem = "needs something from outside";
++      goto fail;
++    }
++    r = (const Elf64_Rela_ *)(file + off);
++    for (j = 0; j < size / sizeof *r; ++j) {
++      uint64_t target = R64(r[j].offset);
++      uint64_t info = R64(r[j].info);
++      int64_t addend = (int64_t)R64(r[j].addend);
++      if ((uint32_t)info != LIFT_RELATIVE || info >> 32 ||
++          !Covered(ph, nph, target, 8, 0)) {
++        problem = "needs something from outside";
++        goto fail;
++      }
++      *(uint64_t *)At(target, 8) = (uintptr_t)g_image - g_low + addend;
++    }
++  }
++  g_lib = At(libaddr, sizeof *g_lib);
++  if (!g_lib || g_lib->magic != LIFT_MAGIC) {
++    problem = "no lift_lib";
++    goto fail;
++  }
++  if (g_lib->abi != LIFT_ABI) {
++    static char abi_reason[96];
++    snprintf(abi_reason, sizeof abi_reason, "made for another Blink (abi %u, want %u)",
++             g_lib->abi, LIFT_ABI);
++    problem = abi_reason;
++    goto fail;
++  }
++  if (!g_lib->bits || g_lib->bits > 24 || g_lib->nranges > 65536 ||
++      !g_lib->idsize || g_lib->idsize > 64 ||
++      !PointerCovered(ph, nph, g_lib->id, g_lib->idsize) ||
++      !PointerCovered(ph, nph, g_lib->table,
++          (uint64_t)(1u << g_lib->bits) * sizeof(struct LiftEnt)) ||
++      !PointerCovered(ph, nph, g_lib->ranges,
++          (uint64_t)g_lib->nranges * sizeof(struct LiftRange))) {
++    problem = "no lift_lib";
++    goto fail;
++  }
++  for (i = 0; i < (1u << g_lib->bits); ++i) {
++    const struct LiftEnt *slot = g_lib->table + i;
++    intptr_t target;
++    bool guest_pc = false;
++    if (!slot->pc) continue;
++    for (j = 0; j < g_lib->nranges; ++j) {
++      if (slot->pc >= g_lib->ranges[j].lo &&
++          slot->pc < g_lib->ranges[j].hi) guest_pc = true;
++    }
++    target = (intptr_t)g_lib->table + slot->off;
++    if (!guest_pc || target < (intptr_t)g_image ||
++        !Fits(target - (intptr_t)g_image, 1, g_size) ||
++        !Covered(ph, nph, g_low + target - (intptr_t)g_image, 1, PF_X_)) {
++      problem = "no lift_lib";
++      goto fail;
++    }
++  }
++  prot = calloc(g_size / page, 1);
++  if (!prot) { problem = "cannot map library"; goto fail; }
++  for (i = 0; i < nph; ++i) {
++    uint64_t va, memsz, first, last;
++    uint8_t flags = 0;
++    if (R32(ph[i].type) != PT_LOAD_) continue;
++    va = R64(ph[i].vaddr);
++    memsz = R64(ph[i].memsz);
++    if (!memsz) continue;
++    first = ((va & -page) - g_low) / page;
++    if (!RoundUp(va + memsz, page, &last)) { problem = "offset does not fit"; goto fail; }
++    last = (last - g_low) / page;
++    if (R32(ph[i].flags) & PF_R_) flags |= PROT_READ;
++    if (R32(ph[i].flags) & PF_W_) flags |= PROT_WRITE;
++    if (R32(ph[i].flags) & PF_X_) flags |= PROT_EXEC;
++    for (j = first; j < last; ++j) prot[j] |= flags;
++  }
++  for (i = 0; i < g_size / page; ++i) {
++    if (prot[i] & PROT_EXEC) {
++      execfd = ExecBacking(prot, page);
++      if (execfd == -1) { problem = "cannot map library"; goto fail; }
++      break;
++    }
++  }
++  for (i = 0; i < g_size / page;) {
++    uint8_t flags = prot[i];
++    for (j = i + 1; j < g_size / page && prot[j] == flags; ++j) {}
++    if (flags & PROT_EXEC) {
++      if (mmap(g_image + (size_t)i * page, (size_t)(j - i) * page,
++               flags, MAP_PRIVATE | MAP_FIXED, execfd, execoff) == MAP_FAILED) {
++        problem = "cannot map library";
++        goto fail;
++      }
++      execoff += (size_t)(j - i) * page;
++    } else if (mprotect(g_image + (size_t)i * page, (size_t)(j - i) * page, flags)) {
++      problem = "cannot map library";
++      goto fail;
++    }
++    i = j;
++  }
++  if (execfd != -1) close(execfd);
++  free(prot);
++  return 0;
++fail:
++  if (execfd != -1) close(execfd);
++  free(prot);
++  Drop();
++  return problem;
++}
++
++void LiftOpen(void) {
++  struct stat st;
++  uint8_t *file;
++  size_t done;
++  int fd, read_error = 0;
++  const char *problem;
++  if ((problem = getenv("CLODE_LIFT")) && !strcmp(problem, "0")) return;
++  g_path = getenv("BLINK_LIFT");
++  if (!g_path || !*g_path) return;
++  if ((fd = open(g_path, O_RDONLY | O_CLOEXEC)) < 0) {
++    Refuse("cannot open %s: %s", g_path, strerror(errno));
++    return;
++  }
++  if (fstat(fd, &st)) {
++    Refuse("cannot open %s: %s", g_path, strerror(errno));
++    close(fd);
++    return;
++  }
++  if (st.st_size <= 0) {
++    Refuse("file is cut short");
++    close(fd);
++    return;
++  }
++  if (st.st_size > LIFT_MAX_FILE) {
++    Refuse("cannot open %s: %s", g_path, strerror(EFBIG));
++    close(fd);
++    return;
++  }
++  file = malloc(st.st_size);
++  if (!file) {
++    Refuse("cannot open %s: %s", g_path, strerror(ENOMEM));
++    close(fd);
++    return;
++  }
++  for (done = 0; done < st.st_size;) {
++    ssize_t got = read(fd, file + done, st.st_size - done);
++    if (got < 0 && errno == EINTR) continue;
++    if (got < 0) read_error = errno;
++    if (got <= 0) break;
++    done += got;
++  }
++  close(fd);
++  if (read_error) {
++    Refuse("cannot open %s: %s", g_path, strerror(read_error));
++  } else if (done != st.st_size) {
++    Refuse("file is cut short");
++  } else if ((problem = LoadImage(file, done))) {
++    Refuse("%s", problem);
++  }
++  free(file);
++}
++
++bool LiftMapSkew(uint64_t top, uint64_t guest) {
++  const char *asked;
++  int64_t skew;
++  if (!g_lib) return false;
++  skew = g_lib->skew;
++  asked = getenv("BLINK_SKEW");
++  if (skew != LIFT_SKEW || skew < kSkewMinimum ||
++      skew > kSkewMaximum || skew % kSkewAlign ||
++      top < guest || (uint64_t)skew > top - guest ||
++      (asked && *asked && strtoll(asked, 0, 0) != skew)) {
++    Refuse("offset does not fit");
++    Drop();
++    return false;
++  }
++#ifdef HAVE_SKEW
++  g_skew = skew;
++#else
++  Refuse("offset does not fit");
++  Drop();
++  return false;
++#endif
++  return true;
++}
++
++void LiftLoad(struct Machine *m) {
++  uint64_t addr;
++  uint8_t actual[64];
++  m->system->lift = 0;
++  if (!g_lib) return;
++  if (g_lib->memory != LIFT_MEMORY_DIRECT || !HasLinearMapping()) {
++    Refuse("needs memory kind %u", g_lib->memory);
++    return;
++  }
++  addr = g_lib->idaddr;
++  if (addr > UINT64_MAX - g_lib->idsize) {
++    Refuse("made from another program");
++    return;
++  }
++  if (CopyFromUser(m, actual, addr, g_lib->idsize) ||
++      memcmp(actual, g_lib->id, g_lib->idsize)) {
++    Refuse("made from another program");
++    return;
++  }
++  m->system->lift = g_lib;
++  LOGF("lift: using %s", g_path);
++}
+diff --git a/blink/lift.h b/blink/lift.h
+new file mode 100644
+index 0000000..ffff5a7
+--- /dev/null
++++ b/blink/lift.h
+@@ -0,0 +1,25 @@
++#ifndef BLINK_LIFT_H_
++#define BLINK_LIFT_H_
++#include <stdbool.h>
++#include "liftabi.h"
++#include "types.h"
++struct Machine;
++
++void LiftOpen(void);
++bool LiftMapSkew(u64 top, u64 guest);
++void LiftLoad(struct Machine *);
++
++// The table is bounded even when a malformed library fills every slot.
++static inline lift_fn LiftLookup(const struct LiftLib *lib, uint64_t pc) {
++  uint32_t slots, h, i;
++  if (!lib || !pc || pc >> 32 || !lib->table || !lib->bits || lib->bits > 24) return 0;
++  slots = 1u << lib->bits;
++  h = (uint32_t)pc * 0x9e3779b1u >> (32 - lib->bits);
++  for (i = 0; i < slots; ++i, h = (h + 1) & (slots - 1)) {
++    if (lib->table[h].pc == pc)
++      return (lift_fn)((const char *)lib->table + lib->table[h].off);
++    if (!lib->table[h].pc) return 0;
++  }
++  return 0;
++}
++#endif
+diff --git a/blink/liftabi.h b/blink/liftabi.h
+new file mode 100644
+index 0000000..0d9d7c3
+--- /dev/null
++++ b/blink/liftabi.h
+@@ -0,0 +1,33 @@
++#ifndef BLINK_LIFTABI_H_
++#define BLINK_LIFTABI_H_
++#include <stdint.h>
++
++#define LIFT_MAGIC 0x3154464cu
++#define LIFT_ABI 1
++#define LIFT_MEMORY_DIRECT 1
++#define LIFT_SKEW 0x20000000000ll
++#define LIFT_DEPTH 1500
++
++typedef void *(*lift_fn)(void *machine, uint64_t pc, void *depth);
++struct LiftEnt { uint32_t pc; int32_t off; };
++struct LiftRange { uint64_t lo, hi; };
++struct LiftLib {
++  uint32_t magic, abi, memory, bits, nranges, idsize;
++  int64_t skew;
++  uint64_t idaddr;
++  const uint8_t *id;
++  const struct LiftEnt *table;
++  const struct LiftRange *ranges;
++};
++
++// Byte offsets into Blink's Machine, checked by machine.h on every host.
++enum {
++  LIFT_OFF_ATTENTION = 11,
++  LIFT_OFF_ARM = 12,
++  LIFT_OFF_REGS = 32,
++  LIFT_OFF_XMM = 160,
++  LIFT_OFF_FLAGS = 672,
++  LIFT_OFF_FSBASE = 792,
++  LIFT_OFF_MXCSR = 1016,
++};
++#endif
+diff --git a/blink/machine.h b/blink/machine.h
+index 0425f19..d3c83df 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -16,6 +16,7 @@
+ #include "elf.h"
+ #include "fds.h"
+ #include "jit.h"
++#include "liftabi.h"
+ #include "linux.h"
+ #include "log.h"
+ #include "thread.h"
+@@ -292,6 +293,8 @@ struct OpCache {
+   u64 icache[512][kInstructionBytes / 8];
+ };
+ 
++struct LiftLib;
++
+ struct System {
+   struct XedMachineMode mode;
+   bool dlab;
+@@ -331,6 +334,7 @@ struct System {
+   struct MachineMemstat memstat;
+   struct Dll *machines;
+   uintptr_t ender;
++  const struct LiftLib *lift;
+   struct Jit jit;
+   struct Fds fds;
+   struct Elf elf;
+@@ -383,6 +387,7 @@ struct Machine {               //
+   struct XedMachineMode mode;  // [dup] XED_MACHINE_MODE_REAL etc.
+   bool threaded;               // must use synchronization
+   _Atomic(bool) attention;     // signals main interpreter loop
++  _Atomic(bool) liftarm;        // translated poll page is protected
+   u32 flags;                   // x86 eflags register
+   i64 stashaddr;               // it's our page overlap buffer
+   union {                      // GENERAL REGISTER FILE
+@@ -434,6 +439,7 @@ struct Machine {               //
+   };  //
+   _Alignas(16) u8 xmm[16][16];      // 128-BIT VECTOR REGISTER FILE
+   _Alignas(16) u8 ymmh[16][16];     // upper halves of 256-bit ymm regs
++  u8 lf[6];                          // CF PF AF ZF SF OF for translated code
+   struct XedDecodedInst *xedd;      // ->opcache->icache if non-jit
+   i64 readaddr;                     // so tui can show memory reads
+   i64 writeaddr;                    // so tui can show memory write
+@@ -502,6 +508,16 @@ struct Machine {               //
+   struct OpCache opcache[1];             //
+ };  //
+ 
++#if CAN_64BIT
++_Static_assert(offsetof(struct Machine, attention) == LIFT_OFF_ATTENTION, "lift attention offset");
++_Static_assert(offsetof(struct Machine, liftarm) == LIFT_OFF_ARM, "lift arm offset");
++_Static_assert(offsetof(struct Machine, beg) == LIFT_OFF_REGS, "lift register offset");
++_Static_assert(offsetof(struct Machine, xmm) == LIFT_OFF_XMM, "lift XMM offset");
++_Static_assert(offsetof(struct Machine, lf) == LIFT_OFF_FLAGS, "lift flags offset");
++_Static_assert(offsetof(struct Machine, fs.base) == LIFT_OFF_FSBASE, "lift FS base offset");
++_Static_assert(offsetof(struct Machine, mxcsr) == LIFT_OFF_MXCSR, "lift MXCSR offset");
++#endif
++
+ extern struct HostPages g_hostpages;
+ extern pthread_mutex_t_ g_hostpages_lock;
+ void LockHostPages(void);
+diff --git a/blink/map.c b/blink/map.c
+index 106d129..a500639 100644
+--- a/blink/map.c
++++ b/blink/map.c
+@@ -29,6 +29,7 @@
+ #include "bus.h"
+ #include "debug.h"
+ #include "log.h"
++#include "lift.h"
+ #include "macros.h"
+ #include "machine.h"
+ #include "random.h"
+@@ -165,16 +166,17 @@ int64_t g_skew = kSkewDefault;
+ static void InitSkew(void) {
+   char *s;
+   u64 top, max, guest, rand = 0;
+-  if ((s = getenv("BLINK_SKEW")) && *s) {
+-    g_skew = strtoll(s, 0, 0);
+-    return;
+-  }
+   top = FLAG_vaspace + 1;
+   if (top >= kSkewMinimum + kSkewGuestMax) {
+     guest = kSkewGuestMax;
+   } else {
+     guest = kSkewGuestMin;
+   }
++  if (LiftMapSkew(top, guest)) return;
++  if ((s = getenv("BLINK_SKEW")) && *s) {
++    g_skew = strtoll(s, 0, 0);
++    return;
++  }
+   if (top < kSkewMinimum + guest) {
+     // the host address space is too small, e.g. a raspberry pi with 39
+     // bits, so we have no choice but to use the traditional layout
+diff --git a/blink/overlays.c b/blink/overlays.c
+index 2239ba5..43740e7 100644
+--- a/blink/overlays.c
++++ b/blink/overlays.c
+@@ -380,6 +380,25 @@ int OverlaysOpen(int dirfd, const char *path, int flags, int mode) {
+     return efault();
+   if (!*path)
+     return enoent();
++  // A translated library needs the guest's fixed code addresses. Bun reads
++  // this proc file before deciding whether to move its compiled code.
++  if (g_machine && g_machine->system->lift &&
++      !strcmp(path, "/proc/self/personality") &&
++      !(flags & O_ACCMODE)) {
++    FILE *f = tmpfile();
++    if (!f) return -1;
++    fd = -1;
++    if (fwrite("00040000\n", 1, 9, f) != 9 || fflush(f) ||
++        (fd = dup(fileno(f))) == -1 || lseek(fd, 0, SEEK_SET) == -1) {
++      int saved = errno;
++      if (fd != -1) close(fd);
++      fclose(f);
++      errno = saved;
++      return -1;
++    }
++    fclose(f);
++    return fd;
++  }
+   if ((fd = ProcSelfFdPath(&dirfd, &path)) == -1)
+     return -1;  // patch 0030; for 1, path is now relative to dirfd
+   if (fd == 1) {

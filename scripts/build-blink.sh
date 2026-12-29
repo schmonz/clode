@@ -1,7 +1,7 @@
 #!/bin/sh
 # Build the pinned, patched Blink and extract the pinned musl loader.
 #   sh scripts/build-blink.sh OUTDIR
-# Produces OUTDIR/blink, OUTDIR/LICENSE.blink, OUTDIR/musl/lib/ld-musl-x86_64.so.1, OUTDIR/musl/LICENSE.musl, and
+# Produces OUTDIR/blink, OUTDIR/liftabi.h, OUTDIR/LICENSE.blink, OUTDIR/musl/lib/ld-musl-x86_64.so.1, OUTDIR/musl/LICENSE.musl, and
 # OUTDIR/make.log (the build's log: test/blink-build.test.cjs reads it for what patch 0001 lets through), and
 # OUTDIR/configure.log (what configure found: the tests read which way patch 0027's probe went).
 # Env: BLINK_SRC  an existing Blink checkout to use instead of fetching (it is copied, never modified;
@@ -123,6 +123,7 @@ JOBS=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 2)
 # 4. Install, licenses beside what they cover.
 mkdir -p "$OUT/musl/lib"
 cp "$SRC/o//blink/blink" "$OUT/blink"
+cp "$SRC/blink/liftabi.h" "$OUT/liftabi.h"
 cp "$HERE/blink/LICENSE.blink" "$OUT/LICENSE.blink"
 cp "$WORK/ld-musl-x86_64.so.1" "$OUT/musl/lib/ld-musl-x86_64.so.1"
 cp "$WORK/make.log" "$OUT/make.log"
