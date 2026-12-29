@@ -2,6 +2,17 @@ blink patch 0037: restore private anonymous pages after DONTNEED on hosts that k
 
 Blink's configure probe finds that NetBSD and OpenBSD keep private writes after madvise(MADV_DONTNEED). Linux discards them. A private anonymous page in direct memory must read zero after advice on either host. The NetBSD 11 arm64 targeted run on 2026-12-28 reported dontneed, dnlinear, dnfork, dnmany and dnstop exit 0 in all four modes (report-lift1-task1-nb-arm64.rqh9xK). After moving PAGE_LANON to bit 48, the forced Linux build's anonymous-page runtime test reported 1 pass, 0 fail. The later six-fixture NetBSD run with bit 48 is UNVERIFIED. The forced Linux build does not simulate NetBSD's host madvise behavior for file pages.
 
+
+NetBSD 11 amd64 is excluded from direct memory. In the 2026-12-29 gate
+at clode 6fcf71bf, plain Blink's fixed guest map returned another host
+address and exited 250 with `mmap() crisis`; blink-build had 41 failures,
+blink-lift 40, and X had 10 wrong of 20. On that VM,
+`printf '#include <sys/mman.h>\n' | cc -dM -E - | grep -E
+'MAP_(FIXED_NOREPLACE|EXCL)'` printed nothing; Blink's MAP_DEMAND is 0.
+Only NetBSD amd64 is excluded here; NetBSD arm64's direct gate passed
+at 315842ca (334/0/20, soak 100/100). The corrected amd64 gate and a
+new arm64 gate after this change are UNVERIFIED.
+
 --- a/blink/machine.h
 +++ b/blink/machine.h
 @@ -105,6 +105,9 @@
@@ -26,7 +37,7 @@ Blink's configure probe finds that NetBSD and OpenBSD keep private writes after 
  #if defined(NOLINEAR) || defined(__SANITIZE_THREAD__) || \
 -    defined(__CYGWIN__) || defined(__NetBSD__) || defined(__FILC__) || \
 -    defined(HAVE_DONTNEED_KEEPS_WRITES)
-+    defined(__CYGWIN__) || defined(__FILC__)
++    defined(__CYGWIN__) || defined(__FILC__) || (defined(__NetBSD__) && defined(__x86_64__))
  #define CanHaveLinearMemory() false
  #else
  #define CanHaveLinearMemory() CAN_64BIT

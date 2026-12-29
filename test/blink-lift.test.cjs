@@ -131,6 +131,12 @@ function makeLibrary(c, t) {
 }
 
 const modes = [[], ['-j'], ['-m'], ['-m', '-j']];
+const noDirectNetbsdAmd64 = process.platform === 'netbsd' && process.arch === 'x64';
+const noDirectReason = 'NetBSD amd64 cannot place a direct guest map at its fixed host address';
+
+function directWhy() {
+  return why() || (noDirectNetbsdAmd64 ? noDirectReason : null);
+}
 function seenFiles(prefix) {
   return fs.readdirSync(path.dirname(prefix))
     .filter(name => name.startsWith(path.basename(prefix) + '.'))
@@ -165,7 +171,7 @@ function checkRun(c, fixture, mode, file, expected, extra = {}, output = 'add: 4
 }
 
 test('lift: runs the library function', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -180,7 +186,7 @@ test('lift: runs the library function', t => {
 });
 
 test('lift: an instruction left to Blink', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -195,7 +201,7 @@ test('lift: an instruction left to Blink', t => {
 });
 
 test('lift: a signal reaches a translated loop', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -218,7 +224,7 @@ test('lift: a signal reaches a translated loop', t => {
 });
 
 test('lift: a protected poll page stops a loop with exact registers', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -234,7 +240,7 @@ test('lift: a protected poll page stops a loop with exact registers', t => {
 });
 
 test('lift: overlapping and larger poll protections keep guest registers', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -251,7 +257,7 @@ test('lift: overlapping and larger poll protections keep guest registers', t => 
 });
 
 test('lift: changing translated code drops the library', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -277,7 +283,7 @@ test('lift: changing translated code drops the library', t => {
 });
 
 test('lift: a thread leaves a translation when its code changes', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -303,7 +309,7 @@ test('lift: a thread leaves a translation when its code changes', t => {
 });
 
 test('lift: eight threads run 100000 calls each', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -319,7 +325,7 @@ test('lift: eight threads run 100000 calls each', t => {
 });
 
 test('lift: fork retains the library, exec of another program refuses it', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -345,7 +351,7 @@ test('lift: fork retains the library, exec of another program refuses it', t => 
 });
 
 test('lift: exec of the same program accepts the library again', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -360,7 +366,7 @@ test('lift: exec of the same program accepts the library again', t => {
 });
 
 test('lift: unexpected fault reports guest address and uncertain registers', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -380,7 +386,7 @@ test('lift: unexpected fault reports guest address and uncertain registers', t =
 });
 
 test('lift: deep recursion finishes after translation depth runs out', t => {
-  const skip = why();
+  const skip = directWhy();
   if (skip) return t.skip(skip);
   const c = setup();
   const f = makeLibrary(c, t);
@@ -654,7 +660,7 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
   });
   await t.test('a good library is accepted only with direct memory', () => {
     for (const mode of modes) {
-      const table = mode.includes('-m');
+      const table = mode.includes('-m') || noDirectNetbsdAmd64;
       checkRun(c, f, mode, f.lib,
         table ? 'lift: not used: needs memory kind 1' : `lift: using ${f.lib}`,
         {}, table ? 'add: 42\n' : 'add: 1042\n');
@@ -664,7 +670,8 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
     for (const mode of modes) checkRun(c, f, mode, f.lib,
       'lift: not used: offset does not fit', { BLINK_SKEW: '0x30000000000' });
   });
-  await t.test('the matching guest reads the fixed-address personality', () => {
+  await t.test('the matching guest reads the fixed-address personality', st => {
+    if (noDirectNetbsdAmd64) return st.skip(noDirectReason);
     for (const mode of [[], ['-j']]) {
       fs.writeFileSync(path.join(c.tmp, 'blink.log'), '');
       const opts = blinkOpts(c);
@@ -680,7 +687,10 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
     }
   });
   for (const [i, [reason, change, reported = reason]] of variants.entries()) {
-    await t.test(reason, () => {
+    await t.test(reason, st => {
+      if (noDirectNetbsdAmd64 && reason === 'made from another program') {
+        return st.skip('the build-id check requires direct memory');
+      }
       const b = Buffer.from(f.data);
       const result = change(b);
       const file = path.join(c.tmp, `bad-${i}.so`);

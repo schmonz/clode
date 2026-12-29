@@ -391,7 +391,8 @@ test('patch 0018: madvise(MADV_DONTNEED) stops at a private file page it cannot 
   // only 0018's own discard needs a host fd (patch 0027: where configure's probe chose it)
   const stopped = 'rc=-1 errno=EINVAL first=zeroed file=kept last=kept';
   for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
-    const table = args.includes('-m');
+    const table = args.includes('-m') ||
+      (process.platform === 'netbsd' && process.arch === 'x64');
     // In direct memory, patch 0039 restores the private file page
     // from its retained source, so no new host pipe is needed. The Task 4
     // Node run measured EINVAL with EMFILE in -m and -m -j at cap 256, but
@@ -1412,6 +1413,9 @@ function fixtureRight(t, name, out, args = []) {
 }
 
 test('patches 0036, 0038: direct memory maps, faults and execs as Linux does', (t) => {
+  if (process.platform === 'netbsd' && process.arch === 'x64') {
+    return t.skip('NetBSD amd64 cannot place a direct guest map at its fixed host address');
+  }
   fixtureRight(t, 'linmap', /^reserve: ok\nbss-tail: ok\nnull-guard: ok\nprot-fault: ok\nunmapped-fault: ok\nexec-xstack: ok\n$/);
 });
 
@@ -1453,10 +1457,11 @@ test('patches 0037, 0039: the forced DONTNEED path restores private pages', (t) 
     const r = spawnSync(path.join(out, 'blink'), [...mode, cap], blinkOpts(c));
     assert.strictEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
     assert.strictEqual(r.stdout, 'source: ok\nfallback: ok\nreplaced: ok\n');
-    if (!mode.includes('-m')) {
-      const entries = fs.readFileSync(log, 'utf8').match(/original private file is unavailable/g) || [];
-      assert.strictEqual(entries.length, 1, `${mode}: identity refusal must be logged once`);
-    }
+    const entries = fs.readFileSync(log, 'utf8').match(/original private file is unavailable/g) || [];
+    const direct = !mode.includes('-m') &&
+      !(process.platform === 'netbsd' && process.arch === 'x64');
+    assert.strictEqual(entries.length, direct ? 1 : 0,
+      `${mode}: identity refusal must be logged once only in direct memory`);
   }
   if (process.platform === 'linux') {
     const trunc = buildStatic(t, c, 'dntrunc');
