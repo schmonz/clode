@@ -2,7 +2,7 @@
 // baude-unpack.test.cjs — the C half of the one-file baude (blink/patches/0005-baude-payload.patch, blink/baude.c):
 // a Blink that finds a valid trailer at the end of its own executable unpacks the payload once into
 // ${XDG_CACHE_HOME}/clode/baude/<sha256>/ (claude and lib/ld-musl-x86_64.so.1: layout 2), verifies it, gives the
-// cached claude a PT_INTERP naming that loader, and runs `blink -m -L <dir>/blink.log -C / <dir>/claude ARGS`: no
+// cached claude a PT_INTERP naming that loader, and runs `blink -L <dir>/blink.log -C / <dir>/claude ARGS`: no
 // overlay, so whatever the guest creates lands on the host.
 // The file under test is written by libexec/baude-blobulate.cjs, so this also proves the two sides agree on the
 // trailer. "claude" here is assembled at test time (test/fixtures/blink/hello.S unless a test says otherwise) and
@@ -147,6 +147,77 @@ test('unpacks-and-runs', async (t) => {
   assert.strictEqual(fs.statSync(path.join(s.cache, 'clode')).mode & 0o777, 0o700);
   assert.strictEqual(fs.statSync(path.join(s.cache, 'clode', 'baude')).mode & 0o777, 0o700);
   assert.deepStrictEqual(fs.readdirSync(path.join(s.cache, 'clode', 'baude')), [s.sha256]);
+});
+
+function memoryLog(s) {
+  const log = fs.readFileSync(path.join(s.dir, 'blink.log'), 'utf8');
+  const lines = log.split('\n').filter((line) => /memory: (direct|page table)/.test(line));
+  assert.strictEqual(lines.length, 1, `wanted one memory choice: ${log.slice(0, 2000)}`);
+  return lines[0];
+}
+
+test('baude: BAUDE_MEMORY=table runs with a page table and says so', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t, 'logs-musl');
+  const r = s.run([], { BAUDE_MEMORY: 'table' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout, 'logged\n');
+  assert.match(memoryLog(s), /memory: page table \(asked for\)/);
+});
+
+test('baude: BAUDE_MEMORY=direct runs with direct memory', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const r = s.run([], { BAUDE_MEMORY: 'direct' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout, 'hello\n');
+  const line = memoryLog(s);
+  if (/memory: page table \((not possible|host pages are|.*mmap)/.test(line)) return t.skip(line);
+  assert.match(line, /memory: direct$/);
+});
+
+test('baude: BAUDE_MEMORY=nonsense is refused', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const r = s.run([], { BAUDE_MEMORY: 'nonsense' });
+  assert.notStrictEqual(r.status, 0);
+  assert.match(r.stderr, /BAUDE_MEMORY/);
+  assert.match(r.stderr, /direct/);
+  assert.match(r.stderr, /table/);
+});
+
+test('baude: a memory limit too small for direct memory falls back', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  if (process.platform !== 'linux') return t.skip('ulimit -v check uses Linux /bin/sh');
+  const s = await setup(t);
+  const r = spawnSync('/bin/sh', ['-c', 'ulimit -v 20000000; exec "$1"', 'sh', s.baude], {
+    encoding: 'utf8', timeout: 60000, cwd: s.work,
+    env: { ...process.env, XDG_CACHE_HOME: s.cache, BAUDE_MEMORY: 'direct' },
+  });
+  assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
+  assert.strictEqual(r.stdout, 'hello\n');
+  assert.match(memoryLog(s), /memory: page table \(.*mmap/);
+});
+
+test('baude: the default is direct only on a proven host', async (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const s = await setup(t);
+  const r = s.run();
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout, 'hello\n');
+  const line = memoryLog(s);
+  const proven = (process.platform === 'linux' && process.arch === 'x64') ||
+    (process.platform === 'netbsd' && process.arch === 'arm64');
+  if (proven && !/memory: page table \((not possible|host pages are|.*mmap)/.test(line)) {
+    assert.match(line, /memory: direct$/);
+  } else {
+    assert.match(line, /memory: page table \(/);
+  }
 });
 
 test('second-run-uses-cache', async (t) => {

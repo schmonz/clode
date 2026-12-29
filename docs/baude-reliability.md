@@ -1586,8 +1586,36 @@ five-host gate does not establish compatibility with every such program.
   same): `blink exec-static hello-x64-static` printed "Segmentation fault (core dumped)", rc 139, after the log's
   "LoadProgram" and its three PT_LOAD lines; `blink -m exec-static hello-x64-static` printed hello, rc 0. Without `-m`,
   exec-static of /bin/echo gave "error while loading shared libraries: libc.so.6: cannot map zero-fill pages", rc 127.
-  Cause UNVERIFIED. baude always runs `blink -m`, so Claude Code does not take this path; patch 0022's tests run only
-  `-m` and `-m -j`.
+  Cause UNVERIFIED. At the time of this measurement, baude always ran `blink -m`, so Claude Code did not take this
+  path; patch 0022's tests ran only `-m` and `-m -j`. Patch 0036 later fixed the direct-memory exec fixture on
+  linux-x64. A real Claude Code run with direct memory remains UNVERIFIED.
+
+## baude memory choice (lifted plan 1, Task 3)
+
+Patch 0040 lets a baude choose direct memory after Blink initializes its host address layout. It uses the page table
+when requested, when direct memory is unavailable or the host page is not 4096 bytes, when the address-space trial
+fails, or when the host has not been proven. The trial maps and unmaps 37 GB of reserved address space, 5 GB of
+private writable address space, and one page at the translated guest address. The default proven hosts are Linux
+x86-64 and NetBSD aarch64; `BAUDE_MEMORY=direct` overrides the proven-host check after the trial, and
+`BAUDE_MEMORY=table` selects the page table. Plain Blink keeps its prior option behavior: on pet Linux x64,
+`BAUDE_MEMORY=nonsense b0040r/blink /tmp/baude-lift-hello-static` printed `hello` and exited 0.
+
+Measured 2026-12-28 on pet Linux x64 with `BLINK_BUILT=b0040r node --test --test-name-pattern='^baude:'
+test/baude-unpack.test.cjs`: all five memory-choice tests passed. Under `ulimit -v 20000000`, the log said
+`memory: page table (mmap 37 GB: Cannot allocate memory)` and the hello guest exited 0. The combined
+`baude-unpack.test.cjs` and `blink-build.test.cjs` run via big-job reported 91 passes, 0 failures, 12 skips. The
+The NetBSD 11 arm64 targeted check (report results-task3-nb-arm64.XT9WAO/report.txt, cksum 2293062247 2244) built
+Blink with GNU Make 4.4.1, then ran
+`BLINK_BUILT=b BAUDE_GUESTS=guest node --test --test-name-pattern='^baude:' test/baude-unpack.test.cjs`:
+4 pass, 0 fail, 1 Linux-only skip. Manual blobulated hello runs logged direct by default and when requested, page
+table when requested, and page table under a 20000000 KiB soft virtual-memory limit; each exited 0. Invalid
+`BAUDE_MEMORY` refused with rc 1. A scratch build that timed only the successful
+`DirectMemoryWorks` call with `clock_gettime` over 50 baude starts (`python3
+/home/schmonz/lift-green/bench/trial50.py`, script and scratch patch in lift1-task3) reported min 0.011 ms,
+median 0.012 ms, max 0.045 ms on pet Linux x64. A separate
+`XDG_CACHE_HOME=/home/schmonz/lift-green/bench/cache BAUDE_MEMORY=direct strace -T -e trace=mmap,munmap -o
+/home/schmonz/lift-green/bench/strace.log /home/schmonz/lift-green/bench/baude` run showed the three trial mmaps and their unmaps; the
+large mappings were 37 GB and 5 GB, and the fixed page was at the translated guest address.
 
 ## linux-arm64 (plan 2a Task 5)
 

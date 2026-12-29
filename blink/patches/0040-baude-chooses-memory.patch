@@ -1,0 +1,192 @@
+blink patch 0040: choose direct memory for baude after an address-space trial
+
+Before this patch baude always passes -m. On Linux x64, five new baude-unpack tests against the previous build failed: no memory-choice log and no override behavior (BLINK_BUILT=b0039normal node --test --test-name-pattern='^baude:' test/baude-unpack.test.cjs, 2026-12-28). With 0040 on pet Linux x64, all five passed, including `ulimit -v 20000000`, where the log said `memory: page table (mmap 37 GB: Cannot allocate memory)` and the guest ran. The full blink-build and baude-unpack files reported 91 pass, 0 fail, 12 skip (`BLINK_BUILT=b0040r node --test test/baude-unpack.test.cjs test/blink-build.test.cjs`). In a scratch build using 0040a-trial-measure.patch to put clock_gettime around DirectMemoryWorks, `python3 /home/schmonz/lift-green/bench/trial50.py` printed `n=50 DirectMemoryWorks successful trial ms: min=0.011 median=0.012 max=0.045 mean=0.013` (2026-12-28; script and patch in lift1-task3). MEASURED 2026-12-28 on NetBSD 11 arm64 with `BLINK_BUILT=b BAUDE_GUESTS=guest node --test --test-name-pattern='^baude:' test/baude-unpack.test.cjs`: 4 pass, 0 fail, 1 Linux-only skip; report results-task3-nb-arm64.XT9WAO/report.txt (cksum 2293062247 2244). Manual blobulated hello runs logged direct by default and when requested, page table when requested, and page table under a 20000000 KiB soft virtual-memory limit; all four exited 0. An invalid BAUDE_MEMORY refused with rc1. The trial measures whether the process can reserve the direct address ranges before loading the guest. It falls back to a page table on failure.
+
+--- a/blink/baude.c
++++ b/blink/baude.c
+@@ -45,7 +45,7 @@
+ // With a trailer, core dumps are turned off (RLIMIT_CORE 0), the payload is unpacked once into <base>/clode/baude/
+ // <sha256-hex>/, where <base> is the real path of ${XDG_CACHE_HOME:-$HOME/.cache} (lib/ld-musl-x86_64.so.1 and
+ // claude: cache layout 2), and the arguments become
+-//   argv[0] -m -L <dir>/blink.log -C / <dir>/claude argv[1..]
++//   argv[0] -L <dir>/blink.log -C / <dir>/claude argv[1..]
+ // so the rest of main runs it as if invoked that way. Blink's log goes to <dir>/blink.log (-L), not to Blink's
+ // default, blink.log in the start directory: that is the user's project, and Claude makes Blink log at once.
+ // BLINK_LOG_FILENAME, when set, still wins (no -L is added then).
+@@ -100,6 +100,9 @@
+ #include <unistd.h>
+ 
+ #include "sha256.h"
++#include "flag.h"
++#include "log.h"
++#include "map.h"
+ 
+ #define BAUDE_TRAILER_SIZE 96
+ #define BAUDE_CHUNK (1024 * 1024)
+@@ -109,6 +112,7 @@
+ #define BAUDE_LAYOUT 2  // <sha256>/{claude,lib/ld-musl...}, claude's PT_INTERP edited; plan 1's was root/ (layout 1)
+ 
+ static const char kBaudeMagic[8] = "BAUDE01";  // the eighth byte is the NUL
++static int g_baude_payload;
+ 
+ struct BaudeTrailer {
+   uint64_t offset, loaderlen, claudelen;
+@@ -733,6 +737,7 @@
+     close(exe);
+     return;
+   }
++  g_baude_payload = true;
+   // No core files, from Blink or the guest it runs (one process, so this covers both, and the hard limit keeps the
+   // guest from raising it): a crashing claude's core holds upstream's bytes and lands in the user's project
+   // (MEASURED on NetBSD 11 aarch64, plan 2b spike: each abort of `claude -p` left an ~80 MB core in the cwd).
+@@ -801,11 +806,10 @@
+   }
+   BaudeCheckOwned(final);
+   close(exe);
+-  // argv[0] -m [-L <final>/blink.log] -C / <final>/claude argv[1..] NULL
+-  if (!(av = malloc(sizeof(*av) * ((size_t)*argc + 7)))) BaudeDie("out of memory", 0, 0);
++  // argv[0] [-L <final>/blink.log] -C / <final>/claude argv[1..] NULL
++  if (!(av = malloc(sizeof(*av) * ((size_t)*argc + 6)))) BaudeDie("out of memory", 0, 0);
+   n = 0;
+   av[n++] = *argc > 0 ? (*argv)[0] : "baude";
+-  av[n++] = "-m";
+   if (!getenv("BLINK_LOG_FILENAME")) {
+     av[n++] = "-L";
+     av[n++] = BaudeDup(final, "/blink.log");
+@@ -818,3 +822,36 @@
+   *argc = n;
+   *argv = av;
+ }
++
++void BaudeChooseMemory(void) {
++  const char *request;
++  char why[160];
++  int direct;
++  if (!g_baude_payload)
++    return;
++  request = getenv("BAUDE_MEMORY");
++  if (request && strcmp(request, "direct") && strcmp(request, "table"))
++    BaudeDie("BAUDE_MEMORY must be direct or table", 0, 0);
++  if (request && !strcmp(request, "table")) {
++    snprintf(why, sizeof(why), "asked for");
++    direct = false;
++  } else if (!DirectMemoryWorks(why, sizeof(why))) {
++    direct = false;
++  } else if (request && !strcmp(request, "direct")) {
++    direct = true;
++#if (defined(__linux__) && defined(__x86_64__)) || \
++    (defined(__NetBSD__) && defined(__aarch64__))
++  } else {
++    direct = true;
++#else
++  } else {
++    snprintf(why, sizeof(why), "not tested on this host yet");
++    direct = false;
++#endif
++  }
++  FLAG_nolinear = !direct;
++  if (direct)
++    LOGF("memory: direct");
++  else
++    LOGF("memory: page table (%s)", why);
++}
+--- a/blink/baude.h
++++ b/blink/baude.h
+@@ -3,7 +3,8 @@
+ 
+ // When this executable ends in a baude trailer, unpack its payload (once, into a verified cache, claude's
+ // PT_INTERP naming the cached loader) and rewrite *argc/*argv to run it as
+-// `blink -m -L <dir>/blink.log -C / <dir>/claude ARGS...`. Otherwise leave them alone.
++// `blink -L <dir>/blink.log -C / <dir>/claude ARGS...`. Otherwise leave them alone.
+ void BaudeArgs(int *, char ***);
++void BaudeChooseMemory(void);
+ 
+ #endif /* BLINK_BAUDE_H_ */
+--- a/blink/blink.c
++++ b/blink/blink.c
+@@ -431,6 +431,7 @@
+   WriteErrorInit();
+   InitMap();
+   GetOpts(argc, argv);
++  BaudeChooseMemory();
+   if (optind_ == argc) {
+     PrintUsage(argc, argv, 48, 2);
+   }
+--- a/blink/map.c
++++ b/blink/map.c
+@@ -20,6 +20,7 @@
+ #include <errno.h>
+ #include <inttypes.h>
+ #include <limits.h>
++#include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
+@@ -29,6 +30,7 @@
+ #include "debug.h"
+ #include "log.h"
+ #include "macros.h"
++#include "machine.h"
+ #include "random.h"
+ #include "tunables.h"
+ #include "types.h"
+@@ -204,6 +206,49 @@
+   FLAG_stacktop = ScaleAddress(kStackTop);
+ }
+ 
++// Check the address-space commitments direct memory needs before the guest
++// loads. No bytes are touched; all successful trial mappings are removed.
++bool DirectMemoryWorks(char *why, size_t n) {
++  const size_t wide = (size_t)(37ULL << 30);
++  const size_t writable = (size_t)(5ULL << 30);
++  const int flags = MAP_PRIVATE | MAP_ANONYMOUS_ | MAP_NORESERVE;
++  void *a, *b, *fixed;
++  void *target = (void *)(uintptr_t)(kSkew + 0x400000);
++  int err;
++  if (!CanHaveLinearMemory()) {
++    snprintf(why, n, "not possible on this host");
++    return false;
++  }
++  if (FLAG_pagesize != 4096) {
++    snprintf(why, n, "host pages are %ld bytes", FLAG_pagesize);
++    return false;
++  }
++  if ((a = Mmap(0, wide, PROT_NONE, flags, -1, 0, "memory trial")) == MAP_FAILED) {
++    err = errno;
++    snprintf(why, n, "mmap 37 GB: %s", strerror(err));
++    return false;
++  }
++  if ((b = Mmap(0, writable, PROT_READ | PROT_WRITE, flags, -1, 0,
++                "memory trial")) == MAP_FAILED) {
++    err = errno;
++    Munmap(a, wide);
++    snprintf(why, n, "mmap 5 GB: %s", strerror(err));
++    return false;
++  }
++  fixed = Mmap(target, 4096, PROT_NONE, flags | MAP_DEMAND, -1, 0,
++               "memory trial");
++  if (fixed != MAP_FAILED)
++    Munmap(fixed, 4096);
++  err = fixed == MAP_FAILED ? errno : EADDRINUSE;
++  Munmap(b, writable);
++  Munmap(a, wide);
++  if (fixed != target) {
++    snprintf(why, n, "mmap fixed guest page: %s", strerror(err));
++    return false;
++  }
++  return true;
++}
++
+ void *Mmap(void *addr,     //
+            size_t length,  //
+            int prot,       //
+--- a/blink/map.h
++++ b/blink/map.h
+@@ -51,6 +51,7 @@
+ #define _COMM_PAGE_APRR_WRITE_DISABLE (_COMM_PAGE_START_ADDRESS + 0x118)
+ 
+ void InitMap(void);
++bool DirectMemoryWorks(char *, size_t);
+ int Munmap(void *, size_t);
+ int Msync(void *, size_t, int, const char *);
+ void *Mmap(void *, size_t, int, int, int, off_t, const char *);
