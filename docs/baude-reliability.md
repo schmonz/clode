@@ -2299,3 +2299,89 @@ eagerly, though a local `--manifest` with a stamped recipe fetches nothing. Fixe
 by resolving it lazily (a report label only on that path); regression test in
 test/templates-drift.test.cjs. After the fix both files pass (31/31) on the Mac
 and in the container.
+
+## Lifted code, plan 1 (2026-12-29)
+
+**Translated release is blocked.** Keep the PIE baude build. The plan 1
+translated-library run is a measurement, not a release candidate: its direct
+memory can collide with Blink's own host address space. The ordinary build
+without a library remains the gate target. Translation needs a collision-safe
+memory path before release; a startup mapping probe cannot prove that later
+mappings will fit.
+
+On pet's linux-x64 container, `pet-lib-soak.sh` ran
+`scripts/baude-soak.sh -n 100 -t 90 -e 1 -m 'Not logged in'` with the translated
+library. Its `run.AvS9x9/soak.out` says `N=100 ok=99 crash=1 hang=0 wrong=0`;
+row 53 of `soak.tsv` is `crash 250`, and `logs/53.log` records an `mmap()`
+crisis: the requested guest fixed mapping overlapped Blink's image or system
+memory. `file` and `readelf -h` identified this baude as ELF DYN PIE. A
+scratch ET_EXEC build linked at `0x23000000` passed 100/100 with the library
+accepted (`low-image-soak/run.NI6XKh`), but gives up PIE address
+randomization and does not establish that other host mappings cannot collide.
+It is not shipped. Evidence lives under pet `~/lift-green/plan1/`; the source
+script is `baude-arm64-drop/remill-spike/step5c-netbsd-lifted/round2/src/plan1/pet-lib-soak.sh`.
+
+The ordinary no-library gate at `d7ed6a35` uses `lift1-gate/relay` and the
+host scripts `sig-*.sh`: four Blink builds, Node test files, direct fixture
+checks for skipped host cases, 100 `claude -p hello` runs, five session guard
+runs, and checks for leftover processes and scratch. Its NetBSD 11.1 amd64
+report is `baude-arm64-drop/lift1-gate/report-lift1-nb-amd64.txt` (cksum
+`3856000529 27660`, Mac and VM matched). This host cannot place the direct
+guest map reliably, so plain Blink chooses page tables; the report contains
+one `memory: page table (not possible on this host)` line. The 14 translation
+subtests requiring direct memory skipped, while loader refusal and recording
+checks ran.
+
+| host | test pass / fail / skip | fixtures | soak | session guard | leftovers |
+|---|---:|---:|---:|---:|---|
+| Linux x64 | 315 / 0 / 32 | 16 / 16 | 100 / 100, 8 / 11 / 13 s | 5 / 5 | none |
+| NetBSD 11.1 amd64 | 312 / 0 / 34 | 24 / 24 | 100 / 100, 22 / 26 / 31 s min / median / max | 5 / 5 | none |
+| NetBSD 11 arm64 | 334 / 0 / 20 | 20 / 20 | 100 / 100, 6 / 7 / 14 s | 5 / 5 | none |
+| OpenBSD 8.0 amd64 | 328 / 0 / 18 | 20 / 20 | 100 / 100, 29 / 35 / 39 s | 5 / 5 | none |
+| Ubuntu 24 arm64 | 336 / 0 / 35 | 16 / 16 | 100 / 100, 8 / 9 / 19 s | 5 / 5 | none |
+
+The full suite on the same code commit, run by `mac/suite-pet.sh d7ed6a35`
+through `big-job` in a fresh pet container, exited 0: 4,473 pass, 0 fail,
+1,146 skipped. Its log is `baude-arm64-drop/lift1-gate/suite/suite-d7ed6a35.log`.
+
+The NetBSD arm64 row is from the M1 relay's ordinary gate on `d7ed6a35`,
+`baude-arm64-drop/lift1-gate/report-lift1-nb-arm64.txt` (cksum
+`2933149113 26105`, matched on Mac and VM). It had exactly one `memory:
+direct` line, `GATE-EXIT=0`, `SIG-EXIT=0`, and no scratch left after the run.
+
+The Ubuntu arm64 row is from the shared ordinary gate report at
+`baude-arm64-drop/lift1-gate/report-lift1-ubuntu-arm64.txt` (local cksum
+`785172059 26766`). It has one page-table memory line, `GATE-EXIT=0`,
+`SIG-EXIT=0`, and records scratch removal and 27 copied logs. The relay lost
+authentication after the gate started, so its separate VM/Mac report checksum
+comparison is UNVERIFIED.
+
+The OpenBSD amd64 row is from
+`baude-arm64-drop/lift1-gate/report-lift1-ob-amd64.txt` (cksum
+`3556968076 25145`, matched on Mac and VM with 27 logs). It chose page
+tables, exited the gate with `GATE-EXIT=0` and `SIG-EXIT=0`, and left no
+process or scratch. The temporary VM was removed after the verified pull.
+
+The final-commit Linux x64 row is from
+`baude-arm64-drop/lift1-gate/report-lift1-linux-x64.txt` (cksum
+`3834028994 29716`, matched on Mac and pet with 27 logs). It had exactly
+one `memory: direct` line and `GATE-EXIT=0`, `SIG-EXIT=0`. Its fresh test
+container was removed after the verified pull.
+
+The separate direct-memory trial on NetBSD amd64 at `6fcf71bf` failed before
+its soak: `BAUDE_MEMORY=direct` exited 250 with `mmap() crisis` while its
+fixed guest map could not be placed (report `report-direct-nb-amd64.txt`,
+cksum `1307918973 3320`). The ordinary gate after the host restriction
+measured a page-table choice; an explicit direct request after that change is
+UNVERIFIED. The separate Ubuntu arm64 direct-memory trial was not run after
+the relay lost authentication; the ordinary gate measured its page-table
+default. Neither host joins the proven-direct list.
+
+Plan scratch cleanup: after the ordinary gates,
+`find ~/lift-green/plan1 -type f -name '*.so'` on pet found none. The seven
+translated libraries made there (`hard`, `vec`, `litmus`, both Claude targets,
+and the arm64 `hard` and `litmus`) were removed by explicit path. A search
+under the shared `baude-arm64-drop` tree found no copies of those Claude or
+arm64 fixture libraries. The M1 VMs' private scratch was not independently
+searched after the relay lost authentication; their ordinary gate reports
+record scratch removal.
