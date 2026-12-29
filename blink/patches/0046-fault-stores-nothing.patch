@@ -1,0 +1,78 @@
+blink patch 0046: an instruction that faults half way over a page boundary has stored nothing
+
+Bug: under -m an operand that crosses a page is a copy in m->opcache->stash. ReserveAddress() sets m->stashaddr before
+it has looked up both pages, the dispatcher stores the copy back after the instruction if stashaddr is set, and
+nothing cleared it when the lookup threw. So the instruction after the fault, the signal handler's first, stored
+whatever an earlier instruction had left in the buffer over the end of the first page. The same went for an
+instruction that had its operand and then threw for another reason.
+
+Fix: AbandonOp(), called where Blink() and blinkenlights land after an exception, next to UnmuteJit(), which does the
+same for the JIT. It clears stashaddr.
+
+Repro: test/fixtures/blink/lockfault.c, case "stale" (test/blink-build.test.cjs "patch 0046"): a store across two
+pages, then a store to the last 4 bytes of a page that has no page after it. The page must stay as it was.
+Evidence (2026-12-26, linux-x64, -m, with and without -j): natively four lines ending in 1. Before, "mov that faults
+stores nothing: 0", and the same for lock add. After, 1. (The two cmpxchg8b lines are right without this patch until
+0050, which gives it an operand to write.) Linear memory: right before and after, but it hangs on them without 0047.
+Covers: operands that come from ReserveAddress(), which are those of instructions that read and write memory, or store
+it with a mov. Stores that go another way (stos, movs, x87, most of SSE and AVX) are 0054's.
+Tiers: general code.
+
+diff --git a/blink/blinkenlights.c b/blink/blinkenlights.c
+index 419c23d..4e6d8ee 100644
+--- a/blink/blinkenlights.c
++++ b/blink/blinkenlights.c
+@@ -3486,6 +3486,7 @@ static void Exec(void) {
+     }
+   } else {
+     UnmuteJit(m);
++    AbandonOp(m);
+     if (IsMakingPath(m)) {
+       AbandonPath(m);
+     }
+@@ -3664,6 +3665,7 @@ static void Tui(void) {
+     } while (tuimode);
+   } else {
+     UnmuteJit(m);
++    AbandonOp(m);
+     if (IsMakingPath(m)) {
+       AbandonPath(m);
+     }
+diff --git a/blink/machine.c b/blink/machine.c
+index 251fd7c..eb5a901 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -2275,6 +2275,13 @@ void UnmuteJit(struct Machine *m) {
+   }
+ }
+ 
++// lets go of what an instruction held when it was cut short by a fault or
++// some other exception, which longjmp'd out of it
++void AbandonOp(struct Machine *m) {
++  // it stored nothing. this isn't left for the next instruction to commit
++  m->stashaddr = 0;
++}
++
+ // returns true if op is `call *Ev` or `jmp *Ev` in 64-bit mode, which
+ // means m->ip is the hash key of any jit path at the branch target
+ static bool IsIndirectBranchToIp(P) {
+@@ -2529,6 +2536,7 @@ void Blink(struct Machine *m) {
+     CollectPageLocks(m);
+     CollectGarbage(m, 0);
+     UnmuteJit(m);
++    AbandonOp(m);
+     if (IsMakingPath(m)) {
+       AbandonPath(m);
+     }
+diff --git a/blink/machine.h b/blink/machine.h
+index a3138fc..a4990c2 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -721,6 +721,7 @@ void OpVex(P);
+ bool IsVexNonVector(u64);
+ nexgen32e_f GetOpForRde(u64);
+ void UnmuteJit(struct Machine *);
++void AbandonOp(struct Machine *);
+ void SetMxcsr(struct Machine *, u32);
+ u32 GetMxcsr(struct Machine *);
+ 

@@ -1,0 +1,63 @@
+mov             -0   signal 11 code 2, 0 bytes changed, address in the page
+stosb           -0   signal 11 code 2, 0 bytes changed, address in the page, rdi 4096
+stosw           -0   signal 11 code 2, 0 bytes changed, address in the page, rdi 4096
+stosl           -0   signal 11 code 2, 0 bytes changed, address in the page, rdi 4096
+stosq           -0   signal 11 code 2, 0 bytes changed, address in the page, rdi 4096
+movsq           -0   signal 11 code 2, 0 bytes changed, address in the page, rdi 4096
+fstpl           -0   signal 11 code 2, 0 bytes changed, address in the page
+fstpt           -0   signal 11 code 2, 0 bytes changed, address in the page
+fistpq          -0   signal 11 code 2, 0 bytes changed, address in the page
+fnstcw          -0   signal 11 code 2, 0 bytes changed, address in the page
+fnstenv         -0   signal 11 code 2, 0 bytes changed, address in the page
+maskmovdqu      -0   signal 11 code 2, 0 bytes changed, address in the page
+push            -0   signal 11 code 2, 0 bytes changed, address in the page, rsp 4104
+call            -0   signal 11 code 2, 0 bytes changed, address in the page, rsp 4104
+movabs          -0   signal 11 code 2, 0 bytes changed, address in the page
+movdqu          -0   signal 11 code 2, 0 bytes changed, address in the page
+pextrq          -0   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchg8b       -0   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchgb        -0   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchgl        -0   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchgq        -0   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchgw   -0   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchgl   -0   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchgq   -0   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchg8b  -0   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchgq        -0   signal 11 code 2, 0 bytes changed, address in the page, zf 0
+cmpxchg16b      -0   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchg16b -0   signal 11 code 2, 0 bytes changed, address in the page
+mov             -4   signal 11 code 2, 0 bytes changed, address in the page
+stosb           -4   signal 11 code 2, 0 bytes changed, address in the page, rdi 4096
+stosw           -1   signal 11 code 2, 0 bytes changed, address in the page, rdi 4095
+stosl           -2   signal 11 code 2, 0 bytes changed, address in the page, rdi 4094
+stosq           -4   signal 11 code 2, 0 bytes changed, address in the page, rdi 4092
+movsq           -4   signal 11 code 2, 0 bytes changed, address in the page, rdi 4092
+fstpl           -4   signal 11 code 2, 0 bytes changed, address in the page
+fstpt           -4   signal 11 code 2, 0 bytes changed, address in the page
+fistpq          -4   signal 11 code 2, 0 bytes changed, address in the page
+fnstcw          -1   signal 11 code 2, 0 bytes changed, address in the page
+fnstenv         -16  signal 11 code 2, 0 bytes changed, address in the page
+maskmovdqu      -8   signal 11 code 2, 0 bytes changed, address in the page
+push            -4   signal 11 code 2, 0 bytes changed, address in the page, rsp 4100
+call            -4   signal 11 code 2, 0 bytes changed, address in the page, rsp 4100
+movabs          -4   signal 11 code 2, 0 bytes changed, address in the page
+movdqu          -8   signal 11 code 2, 0 bytes changed, address in the page
+pextrq          -4   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchg8b       -4   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchgb        -0   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchgl        -2   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchgq        -4   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchgw   -1   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchgl   -2   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchgq   -4   signal 11 code 2, 0 bytes changed, address in the page
+lock cmpxchg8b  -4   signal 11 code 2, 0 bytes changed, address in the page
+cmpxchgq        -4   signal 11 code 2, 0 bytes changed, address in the page, zf 0
+rep stosb       -16  signal 11 code 2, 16 bytes changed, address in the page, rdi 4096, rcx 48
+rep stosq       -16  signal 11 code 2, 16 bytes changed, address in the page, rdi 4096, rcx 2
+rep movsb       -16  signal 11 code 2, 16 bytes changed, address in the page, rdi 4096, rcx 48
+rep movsq       -16  signal 11 code 2, 16 bytes changed, address in the page, rdi 4096, rcx 2
+rep stosq       -12  signal 11 code 2, 8 bytes changed, address in the page, rdi 4092, rcx 3
+fxsave          -0   signal 11 code 2, 0 bytes changed, address in the page
+fxsave          -256 signal 11 code 2, 0 bytes changed, address in the page
+xsave           -640 signal 11 code 2, 0 bytes changed, address in the page
+code written over itself: 0 wrong

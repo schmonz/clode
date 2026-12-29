@@ -73,6 +73,8 @@ test('baude-soak-p-hello', async (t) => {
   if (skip) return t.skip(skip);
   const n = Number(process.env.BAUDE_SOAK_N || 100);
   assert.ok(Number.isInteger(n) && n > 0, `BAUDE_SOAK_N must be a positive integer, not ${process.env.BAUDE_SOAK_N}`);
+  const limit = Number(process.env.BAUDE_SOAK_LIMIT || 90); // seconds a run may take; a slow host needs more
+  assert.ok(Number.isInteger(limit) && limit > 0, `BAUDE_SOAK_LIMIT must be a positive integer, not ${process.env.BAUDE_SOAK_LIMIT}`);
   const { baude } = await baudeFile();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-soak-'));
   try {
@@ -83,9 +85,9 @@ test('baude-soak-p-hello', async (t) => {
     const runner = path.join(dir, 'run-padded.sh');
     fs.writeFileSync(runner, RUNNER);
     const tsv = path.join(dir, 'soak.tsv');
-    const r = spawnSync('/bin/sh', [SOAK, '-n', String(n), '-t', '90', '-e', '1', '-m', 'Not logged in', '-o', tsv,
+    const r = spawnSync('/bin/sh', [SOAK, '-n', String(n), '-t', String(limit), '-e', '1', '-m', 'Not logged in', '-o', tsv,
       '--', '/bin/sh', runner, dir, baude, '-p', 'hello'],
-    { encoding: 'utf8', cwd: proj, env: claudeEnv(dir), timeout: n * 120000, killSignal: 'SIGKILL' });
+    { encoding: 'utf8', cwd: proj, env: claudeEnv(dir), timeout: n * (limit + 30) * 1000, killSignal: 'SIGKILL' });
     const m = /soak: N=(\d+) ok=(\d+) crash=(\d+) hang=(\d+) wrong=(\d+)/.exec(r.stdout);
     assert.ok(m, `baude-soak.sh printed no summary (exit ${r.status}, signal ${r.signal}): ${r.stdout}${r.stderr}`);
     t.diagnostic(m[0]);

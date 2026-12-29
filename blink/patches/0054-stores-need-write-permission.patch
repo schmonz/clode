@@ -1,0 +1,635 @@
+blink patch 0054: a store asks for permission to write, and one that faults has changed nothing
+
+Bug, on every host:
+- Under -m a page the guest may read but not write was protected from mov and the like only. stos, movs, x87 stores,
+  maskmovdqu, SSE and AVX stores, push, call, fxsave, xsave and mov to an absolute address went through BeginStore()
+  or ResolveAddress(), which look up the page but not whether it may be written. They stored there and raised nothing.
+- With linear memory the host's own protection caught those, but across a page boundary the first page had been
+  written by then.
+- push and call moved rsp before a store that then faulted. x86 leaves it, and a program that grows its stack in a
+  handler counts on that.
+- cmpxchg, cmpxchg8b and cmpxchg16b want permission to write on x86 even if they compare, differ and store nothing.
+  With linear memory Blink's plain versions, and the host's compare-and-swap where that's a loop of two instructions,
+  didn't ask.
+
+Fix:
+- ResolveStoreAddress() is ResolveAddress() for stores: the page table entry must have PAGE_U and PAGE_RW at Cpl 3.
+  BeginStore() uses it, for both pages before anything is stored.
+- With linear memory, a store over a page boundary first tries both pages with a compare-and-swap of a byte with
+  itself, which changes nothing and faults where a store would. So do compares that differ: one that's equal stores,
+  and that asks by itself, so the plain cmpxchg stores before it changes a flag. (ReserveAddress() does it too: x86
+  CPUs store all or nothing by themselves, but qemu's arm64 stored half of a movdqu.)
+- StoreToUser(): all of it or a fault, for fxsave and vmaskmov. xsave, which stores three parts, asks for all of them
+  first (CheckStore()).
+- rep stos and rep movs ask for each page as they get there, so what they stored before the fault stays, with rdi, rsi
+  and rcx where they got to, as on x86.
+- push, call and their fast versions change rsp after the store.
+
+System calls that store to guest memory have checks of their own and are as they were. pop and ret that fault: 0044.
+A mov that the JIT compiles to the host's own store is still one plain store in linear memory. Arm's architecture lets
+a CPU write the part of it that's on the good page before the fault; whether one does is UNVERIFIED (qemu doesn't for
+8 bytes).
+Self-modifying code: a page that holds translated code is write protected on the host only, not in the guest's page
+table, so a store there still comes through as it did, and still throws the code away. rostore.c's last line writes a
+function 200 times, with rep movsb, stosq, movsq, push and fistp, every other time across a page, and runs each 300
+times.
+
+Repro: test/fixtures/blink/rostore.c (test/blink-build.test.cjs "patch 0054"): 34 kinds of store at the start of a
+read-only page or across into one, 63 lines in all. It prints the signal, its code, whether the address is in that
+page, what changed in memory, and rdi, rcx, rsp and ZF where they matter. The test compares that with what Linux on
+x86-64 prints natively.
+Evidence (2026-12-26, linux-x64):
+- before: 37 of the 63 lines differ with -m, 36 with -m -j, 29 with linear memory, with the JIT and without.
+- after: none, in all four modes, gcc and clang, and on arm64, riscv64 and 32-bit arm hosts under qemu-user. "code
+  written over itself: 0 wrong" everywhere.
+- NetBSD 11.0_RC2 arm64 on an Apple M1, before the last three lines were added: none of 60 in all four modes; without
+  0041-0055, 45 with -m.
+- OS X 10.9, -m, with and without -j: none. (Linear memory has SIGBUS there, see 0053; otherwise the same, but for the
+  last line with the JIT.)
+Cost (perf's user instructions per guest instruction or pair, linux-x64, gcc, with 0041-0055, against 0041-0053): with
+-m push and pop 467 against 450, call and ret 802 against 785, stosq 310 against 303, a mov store 209 against 204, rep
+movsq of 64 bytes 432 against 436, fld and fstpl 934 against 960. Linear memory: push, pop, call, ret, mov and movdqu
+the same; `lock add` across a page 426 against 394. cmpxchg with linear memory, with the mov ahead of it: without lock
+150 against 149 if it finds what it expects, 163 against 149 if not; with lock the same 144, and 154 against 149. So
+the price is one more compare-and-swap, of a byte with itself, when the comparison fails: nothing cheaper asks for
+permission to write without writing. On the M1 an earlier version, which asked before every cmpxchg without lock, took
+11.7 ns for one that fails against 5.6 without 0054 and 0055, and 13.2 against 10.4 for a `lock cmpxchg` that fails,
+which there is a loop of two instructions and by itself asks no more than a load does. This version there, linear
+memory, with 0055: without lock 7.4 ns if it finds what it expects and 12.2 if not, with lock 8.2 and 13.1.
+Tiers: general code.
+
+diff --git a/blink/avx.c b/blink/avx.c
+index 0344093..1acacc4 100644
+--- a/blink/avx.c
++++ b/blink/avx.c
+@@ -680,6 +680,7 @@ static void OpVblendv(P, int size) {
+ // only elements that are selected by the mask may fault
+ static void OpVmaskmov(P, int size, bool store) {
+   i64 v;
++  u64 need;
+   int i, n;
+   u8 x[32], k[32];
+   if (!Osz(rde) || IsModrmRegister(rde))
+@@ -689,13 +690,19 @@ static void OpVmaskmov(P, int size, bool store) {
+   GetYmm(m, Vreg(rde), k);
+   if (store) {
+     GetYmm(m, RexrReg(rde), x);
++    // it may cross one page, and must store nothing if it can't store it all
+     for (i = 0; i < n; i += size) {
+-      if (k[i + size - 1] & 0x80) {
+-        if (CopyToUserWrite(m, v + i, x + i, size) == -1) {
+-          ThrowSegmentationFault(m, v + i);
+-        }
++      if ((k[i + size - 1] & 0x80) && ((v + i + size - 1) & -4096) != (v & -4096)) {
++        need = Cpl(m) == 3 ? PAGE_U | PAGE_RW : 0;
++        if (!LookupAddress2(m, v + i + size - 1, need, need))
++          ThrowSegmentationFault(m, (v + i + size - 1) & -4096);
++        break;
+       }
+     }
++    for (i = 0; i < n; i += size) {
++      if (k[i + size - 1] & 0x80)
++        StoreToUser(m, v + i, x + i, size);
++    }
+   } else {
+     memset(x, 0, sizeof(x));
+     for (i = 0; i < n; i += size) {
+diff --git a/blink/cmpxchg.c b/blink/cmpxchg.c
+index 95af01a..a1e2589 100644
+--- a/blink/cmpxchg.c
++++ b/blink/cmpxchg.c
+@@ -36,10 +36,11 @@ void OpCmpxchgEbAlGb(P) {
+     BeginAtomic(m, p, 1);
+     LockFence();
+   }
+-  atomic_compare_exchange_strong_explicit(
+-      (_Atomic(u8) *)p, &ax,
+-      atomic_load_explicit((_Atomic(u8) *)q, memory_order_relaxed),
+-      memory_order_acq_rel, memory_order_acquire);
++  if (!atomic_compare_exchange_strong_explicit(
++          (_Atomic(u8) *)p, &ax,
++          atomic_load_explicit((_Atomic(u8) *)q, memory_order_relaxed),
++          memory_order_acq_rel, memory_order_acquire))
++    ProbeFailedCas(p, 1);
+   if (Lock(rde))
+     EndAtomic();
+   Sub8(m, Get8(m->ax), Little8(ax));
+@@ -59,6 +60,8 @@ static void LockCmpxchgMem32(struct Machine *m, u64 rde, u8 *p) {
+         (_Atomic(u32) *)p, &x,
+         atomic_load_explicit((_Atomic(u32) *)q, memory_order_relaxed),
+         memory_order_acq_rel, memory_order_acquire);
++    if (!didit)
++      ProbeFailedCas(p, 4);
+     EndAtomic();
+     z = Get32(m->ax) - Little32(x);
+     c = Get32(m->ax) < z;
+@@ -68,12 +71,14 @@ static void LockCmpxchgMem32(struct Machine *m, u64 rde, u8 *p) {
+   } else {
+     LockOperand(m, p, 4);
+     x = Load32(p);
+-    Sub32(m, Get32(m->ax), x);
+-    if ((didit = x == Get32(m->ax))) {
++    u32 ax = Get32(m->ax);
++    if ((didit = x == ax)) {
+       Store32(p, Get32(q));
+     } else {
++      ProbeStore(p, 4);
+       Put64(m->ax, x);
+     }
++    Sub32(m, ax, x);
+     UnlockOperand(m);
+   }
+ }
+@@ -88,10 +93,11 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+     if (Lock(rde) && BeginAtomic(m, p, 8)) {
+       x = atomic_load_explicit((_Atomic(u64) *)m->ax, memory_order_relaxed);
+       LockFence();
+-      atomic_compare_exchange_strong_explicit(
+-          (_Atomic(u64) *)p, &x,
+-          atomic_load_explicit((_Atomic(u64) *)q, memory_order_relaxed),
+-          memory_order_acq_rel, memory_order_acquire);
++      if (!atomic_compare_exchange_strong_explicit(
++              (_Atomic(u64) *)p, &x,
++              atomic_load_explicit((_Atomic(u64) *)q, memory_order_relaxed),
++              memory_order_acq_rel, memory_order_acquire))
++        ProbeFailedCas(p, 8);
+       EndAtomic();
+       Sub64(m, Get64(m->ax), Little64(x));
+       atomic_store_explicit((_Atomic(u64) *)m->ax, x, memory_order_relaxed);
+@@ -101,21 +107,25 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+     if (Lock(rde)) {
+       LockOperand(m, p, 8);
+       x = Load64Unlocked(p);
+-      Sub64(m, Get64(m->ax), x);
+-      if ((didit = x == Get64(m->ax))) {
++      u64 ax = Get64(m->ax);
++      if ((didit = x == ax)) {
+         Store64Unlocked(p, Get64(q));
+       } else {
++        ProbeStore(p, 8);
+         Put64(m->ax, x);
+       }
++      Sub64(m, ax, x);
+       UnlockOperand(m);
+     } else {
+       x = Load64(p);
+-      Sub64(m, Get64(m->ax), x);
+-      if ((didit = x == Get64(m->ax))) {
++      u64 ax = Get64(m->ax);
++      if ((didit = x == ax)) {
+         Store64(p, Get64(q));
+       } else {
++        ProbeStore(p, 8);
+         Put64(m->ax, x);
+       }
++      Sub64(m, ax, x);
+     }
+   } else if (!Osz(rde)) {
+     if (Lock(rde) && BeginAtomic(m, p, 4)) {
+@@ -126,6 +136,8 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+           (_Atomic(u32) *)p, &ax,
+           atomic_load_explicit((_Atomic(u32) *)q, memory_order_relaxed),
+           memory_order_acq_rel, memory_order_acquire);
++      if (!didit)
++        ProbeFailedCas(p, 4);
+       EndAtomic();
+       Sub32(m, Get32(m->ax), Little32(ax));
+       if (!didit)
+@@ -134,12 +146,14 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+       if (Lock(rde))
+         LockOperand(m, p, 4);
+       u32 x = Load32(p);
+-      Sub32(m, Get32(m->ax), x);
+-      if ((didit = x == Get32(m->ax))) {
++      u32 ax = Get32(m->ax);
++      if ((didit = x == ax)) {
+         Store32(p, Get32(q));
+       } else {
++        ProbeStore(p, 4);
+         Put64(m->ax, x);
+       }
++      Sub32(m, ax, x);
+       if (Lock(rde))
+         UnlockOperand(m);
+     }
+@@ -151,10 +165,11 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+       u16 ax =
+           atomic_load_explicit((_Atomic(u16) *)m->ax, memory_order_relaxed);
+       LockFence();
+-      atomic_compare_exchange_strong_explicit(
+-          (_Atomic(u16) *)p, &ax,
+-          atomic_load_explicit((_Atomic(u16) *)q, memory_order_relaxed),
+-          memory_order_acq_rel, memory_order_acquire);
++      if (!atomic_compare_exchange_strong_explicit(
++              (_Atomic(u16) *)p, &ax,
++              atomic_load_explicit((_Atomic(u16) *)q, memory_order_relaxed),
++              memory_order_acq_rel, memory_order_acquire))
++        ProbeFailedCas(p, 2);
+       EndAtomic();
+       Sub16(m, Get16(m->ax), Little16(ax));
+       atomic_store_explicit((_Atomic(u16) *)m->ax, ax, memory_order_relaxed);
+@@ -162,12 +177,14 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+       if (Lock(rde))
+         LockOperand(m, p, 2);
+       u16 x = Load16(p);
+-      Sub16(m, Get16(m->ax), x);
+-      if ((didit = x == Get16(m->ax))) {
++      u16 ax = Get16(m->ax);
++      if ((didit = x == ax)) {
+         Store16(p, Get16(q));
+       } else {
++        ProbeStore(p, 2);
+         Put16(m->ax, x);
+       }
++      Sub16(m, ax, x);
+       if (Lock(rde))
+         UnlockOperand(m);
+     }
+diff --git a/blink/machine.c b/blink/machine.c
+index 4e71a11..de36e38 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -292,9 +292,10 @@ static void OpCmpxchg8b(P) {
+   if (Lock(rde) && BeginAtomic(m, p, 8)) {
+     x = Little64(old);
+     LockFence();
+-    atomic_compare_exchange_strong_explicit((_Atomic(u64) *)p, &x,
+-                                            Little64(new_), memory_order_acq_rel,
+-                                            memory_order_acquire);
++    if (!atomic_compare_exchange_strong_explicit(
++            (_Atomic(u64) *)p, &x, Little64(new_), memory_order_acq_rel,
++            memory_order_acquire))
++      ProbeFailedCas(p, 8);
+     EndAtomic();
+     x = Little64(x);
+   } else
+@@ -303,8 +304,11 @@ static void OpCmpxchg8b(P) {
+     if (Lock(rde))
+       LockOperand(m, p, 8);
+     x = Load64Unlocked(p);
+-    if (x == old)
++    if (x == old) {
+       Store64Unlocked(p, new_);
++    } else {
++      ProbeStore(p, 8);
++    }
+     if (Lock(rde))
+       UnlockOperand(m);
+   }
+@@ -343,6 +347,8 @@ static void OpCmpxchg16b(P) {
+   if ((didit = x[0] == old[0] && x[1] == old[1])) {
+     Store64Unlocked(p + 0, new_[0]);
+     Store64Unlocked(p + 8, new_[1]);
++  } else {
++    ProbeStore(p, 16);
+   }
+   if (Lock(rde))
+     UnlockOperand(m);
+@@ -422,26 +428,25 @@ static void OpBswapZvqp(P) {
+ 
+ static void OpMovAlOb(P) {
+   i64 addr = AddressOb(A);
+-  SetWriteAddr(m, addr, 1);
+-  Put8(m->ax, Load8(ResolveAddress(m, addr)));
++  Put8(m->ax, Load8(ReserveAddress(m, addr, 1, false)));
+ }
+ 
+ static void OpMovObAl(P) {
+   i64 addr = AddressOb(A);
+-  SetReadAddr(m, addr, 1);
+-  Store8(ResolveAddress(m, addr), Get8(m->ax));
++  Store8(ReserveAddress(m, addr, 1, true), Get8(m->ax));
+ }
+ 
+ static void OpMovRaxOvqp(P) {
+   i64 v = DataSegment(A, disp);
+-  SetReadAddr(m, v, 1 << RegLog2(rde));
+-  WriteRegister(rde, m->ax, ReadMemory(rde, ResolveAddress(m, v)));
++  WriteRegister(
++      rde, m->ax,
++      ReadMemory(rde, ReserveAddress(m, v, 1 << RegLog2(rde), false)));
+ }
+ 
+ static void OpMovOvqpRax(P) {
+   i64 v = DataSegment(A, disp);
+-  SetWriteAddr(m, v, 1 << RegLog2(rde));
+-  WriteMemory(rde, ResolveAddress(m, v), Get64(m->ax));
++  WriteMemory(rde, ReserveAddress(m, v, 1 << RegLog2(rde), true),
++              Get64(m->ax));
+ }
+ 
+ static void OpMovEbGb(P) {
+@@ -1320,8 +1325,8 @@ static void OpDoubleShift(P) {
+ 
+ static void OpFxsave(P) {
+   i64 v;
+-  u8 buf[160];
+-  memset(buf, 0, sizeof(buf));
++  u8 buf[416];
++  memset(buf, 0, 160);
+   Write16(buf + 0, m->fpu.cw);
+ #ifndef DISABLE_X87
+   Write16(buf + 2, m->fpu.sw);
+@@ -1344,9 +1349,8 @@ static void OpFxsave(P) {
+   Write32(buf + 24, GetMxcsr(m));
+   Write32(buf + 28, 0xffff);  // mxcsr_mask
+   v = ComputeAddress(A);
+-  CopyToUser(m, v + 0, buf, sizeof(buf));
+-  CopyToUser(m, v + 160, m->xmm, 256);
+-  SetWriteAddr(m, v, 416);
++  memcpy(buf + 160, m->xmm, 256);
++  StoreToUser(m, v, buf, 416);
+ }
+ 
+ static void OpFxrstor(P) {
+@@ -1396,19 +1400,24 @@ static void OpXsave(P) {
+   if (v & 63)
+     ThrowProtectionFault(m);
+   rfbm = GetXsaveMask(m);
++  // all of it or nothing, though it's stored in three parts
++  if (rfbm & 3)
++    CheckStore(m, v, 416);
++  if (rfbm & 4)
++    CheckStore(m, v + 576, 256);
++  CheckStore(m, v + 512, 8);
+   if (rfbm & 3) {
+     OpFxsave(A);
+   }
+   if (rfbm & 4) {
+-    CopyToUser(m, v + 576, m->ymmh, 256);
++    StoreToUser(m, v + 576, m->ymmh, 256);
+   }
+   if (CopyFromUserRead(m, hdr, v + 512, 8) == -1) {
+     ThrowSegmentationFault(m, v + 512);
+   }
+   bv = (Load64(hdr) & ~rfbm) | rfbm;
+   Write64(hdr, bv);
+-  CopyToUser(m, v + 512, hdr, 8);
+-  SetWriteAddr(m, v, 832);
++  StoreToUser(m, v + 512, hdr, 8);
+ }
+ 
+ static void OpXrstor(P) {
+diff --git a/blink/machine.h b/blink/machine.h
+index a4990c2..579bd8a 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -574,6 +574,8 @@ u8 *GetHostAddress(struct Machine *, u64, long);
+ u8 *AccessRam(struct Machine *, i64, size_t, void *[2], u8 *, bool);
+ u8 *BeginLoadStore(struct Machine *, i64, size_t, void *[2], u8 *);
+ u8 *BeginStore(struct Machine *, i64, size_t, void *[2], u8 *);
++void ProbeStore(u8 *, size_t);
++void ProbeFailedCas(u8 *, size_t);
+ u8 *BeginStoreNp(struct Machine *, i64, size_t, void *[2], u8 *);
+ int GetFileDescriptorLimit(struct System *);
+ bool HasPageLock(const struct Machine *, i64) nosideeffect;
+@@ -587,6 +589,9 @@ u8 *RealAddress(struct Machine *, i64);
+ u8 *ReserveAddress(struct Machine *, i64, size_t, bool);
+ u8 *ResolveAddress(struct Machine *, i64);
+ u8 *GetAddress(struct Machine *, i64);
++u8 *ResolveStoreAddress(struct Machine *, i64);
++void CheckStore(struct Machine *, i64, u64);
++void StoreToUser(struct Machine *, i64, void *, u64);
+ void CommitStash(struct Machine *);
+ int CopyFromUser(struct Machine *, void *, i64, u64);
+ int CopyFromUserRead(struct Machine *, void *, i64, u64);
+diff --git a/blink/memory.c b/blink/memory.c
+index 596b687..69c563c 100644
+--- a/blink/memory.c
++++ b/blink/memory.c
+@@ -22,6 +22,7 @@
+ #include <string.h>
+ #include <sys/mman.h>
+ #include "assert.h"
++#include "atomic.h"
+ #include "biosrom.h"
+ #include "builtin.h"
+ #include "bus.h"
+@@ -352,6 +353,47 @@ u8 *ResolveAddress(struct Machine *m, i64 v) {
+   ThrowSegmentationFault(m, v);
+ }
+ 
++// Like ResolveAddress(), for an instruction that's going to store there. With
++// linear memory the store itself finds out if it may.
++flattencalls u8 *ResolveStoreAddress(struct Machine *m, i64 v) {
++  u8 *r;
++  u64 need;
++  if (HasLinearMapping())
++    return ToHost(v);
++  need = Cpl(m) == 3 ? PAGE_U | PAGE_RW : 0;
++  if ((r = LookupAddress2(m, v, need, need)))
++    return r;
++  ThrowSegmentationFault(m, v);
++}
++
++// Faults if p can't be stored to, which only a store tells for linear memory.
++// This one changes nothing, whatever other threads do. It's a compare and swap
++// since compilers make a load of a fetch_or() of zero.
++static void ProbeByte(u8 *p) {
++  u8 x = atomic_load_explicit((_Atomic(u8) *)p, memory_order_relaxed);
++  atomic_compare_exchange_strong_explicit((_Atomic(u8) *)p, &x, x,
++                                          memory_order_relaxed,
++                                          memory_order_relaxed);
++}
++
++// Faults if an instruction that has read p and leaves it alone, which x86 wants
++// write permission for all the same, isn't allowed to write there.
++void ProbeStore(u8 *p, size_t n) {
++  if (HasLinearMapping()) {
++    ProbeByte(p);
++    if (((uintptr_t)p & 4095) + n > 4096)
++      ProbeByte((u8 *)ROUNDUP((uintptr_t)p, 4096));
++  }
++}
++
++// The same after a compare-and-swap that didn't swap. On x86 hosts that has asked
++// for permission to write, but where it's a loop of two instructions it hasn't.
++void ProbeFailedCas(u8 *p, size_t n) {
++#if !defined(__x86_64__) && !defined(__i386__)
++  ProbeStore(p, n);
++#endif
++}
++
+ bool IsValidMemory(struct Machine *m, i64 virt, i64 size, int prot) {
+   i64 p, pe;
+   u64 pte, mask, need;
+@@ -432,6 +474,23 @@ int CopyToUserWrite(struct Machine *m, i64 addr, void *src, u64 n) {
+   return 0;
+ }
+ 
++// Faults if an instruction may not store n bytes at v.
++void CheckStore(struct Machine *m, i64 v, u64 n) {
++  i64 p;
++  u64 need = Cpl(m) == 3 ? PAGE_U | PAGE_RW : 0;
++  for (p = v; p < v + (i64)n; p = (p & -4096) + 4096) {
++    if (!LookupAddress2(m, p, need, need))
++      ThrowSegmentationFault(m, p);
++  }
++}
++
++// Stores n bytes for an instruction: all of them, or none and a fault.
++void StoreToUser(struct Machine *m, i64 v, void *src, u64 n) {
++  CheckStore(m, v, n);
++  if (CopyToUserWrite(m, v, src, n) == -1)
++    ThrowSegmentationFault(m, v);
++}
++
+ void CommitStash(struct Machine *m) {
+   unassert(m->stashaddr);
+   if (m->opcache->writable) {
+@@ -450,7 +509,11 @@ u8 *ReserveAddress(struct Machine *m, i64 v, size_t n, bool writable) {
+     SetReadAddr(m, v, n);
+   }
+   if (HasLinearMapping()) {
+-    return ToHost(v);
++    res = ToHost(v);
++    // not every host's CPU leaves the first page alone if the second faults
++    if (writable && (v & 4095) + n > 4096)
++      ProbeStore(res, n);
++    return res;
+   }
+   m->reserving = true;
+   if (Cpl(m) == 3) {
+@@ -513,7 +576,7 @@ static u8 *AccessRam2(struct Machine *m, i64 v, size_t n, void *p[2], u8 *tmp,
+   unsigned k;
+   unassert(n <= 4096);
+   if ((v & 4095) + n <= 4096) {
+-    a = ResolveAddress(m, v);
++    a = protect_rom ? ResolveStoreAddress(m, v) : ResolveAddress(m, v);
+     if (!protect_rom || !IsRomAddress(m, a))
+       return a;
+     if (copy) {
+@@ -526,8 +589,18 @@ static u8 *AccessRam2(struct Machine *m, i64 v, size_t n, void *p[2], u8 *tmp,
+   k = 4096;
+   k -= v & 4095;
+   unassert(k <= 4096);
+-  a = ResolveAddress(m, v);
+-  b = ResolveAddress(m, v + k);
++  if (protect_rom) {
++    a = ResolveStoreAddress(m, v);
++    b = ResolveStoreAddress(m, v + k);
++    // a store to linear memory would fault after it changed the first page
++    if (HasLinearMapping()) {
++      ProbeByte(a);
++      ProbeByte(b);
++    }
++  } else {
++    a = ResolveAddress(m, v);
++    b = ResolveAddress(m, v + k);
++  }
+   if (copy) {
+     memcpy(tmp, a, k);
+     memcpy(tmp + k, b, n - k);
+diff --git a/blink/stack.c b/blink/stack.c
+index eb5a53b..eb1be30 100644
+--- a/blink/stack.c
++++ b/blink/stack.c
+@@ -82,30 +82,33 @@ static u64 ReadMemWord(u8 *p, u32 osz) {
+ 
+ static void PushN(P, u64 x, unsigned mode, unsigned osz) {
+   u8 *w;
+-  u64 v;
++  u64 v, sp;
+   u8 b[8];
+   void *p[2];
+   switch (mode) {
+     case XED_MODE_REAL:
+-      v = (Get32(m->sp) - osz) & 0xffff;
+-      Put16(m->sp, v);
+-      v += m->ss.base;
++      sp = (Get32(m->sp) - osz) & 0xffff;
++      v = sp + m->ss.base;
+       break;
+     case XED_MODE_LEGACY:
+-      v = (Get32(m->sp) - osz) & 0xffffffff;
+-      Put64(m->sp, v);
+-      v += m->ss.base;
++      sp = (Get32(m->sp) - osz) & 0xffffffff;
++      v = sp + m->ss.base;
+       break;
+     case XED_MODE_LONG:
+-      v = (Get64(m->sp) - osz) & 0xffffffffffffffff;
+-      Put64(m->sp, v);
++      v = sp = (Get64(m->sp) - osz) & 0xffffffffffffffff;
+       break;
+     default:
+       __builtin_unreachable();
+   }
++  // a push that faults leaves the stack pointer as it was
+   w = AccessRam(m, v, osz, p, b, false);
+   WriteStackWord(w, rde, osz, x);
+   EndStore(m, v, osz, p, b);
++  if (mode == XED_MODE_REAL) {
++    Put16(m->sp, sp);
++  } else {
++    Put64(m->sp, sp);
++  }
+ }
+ 
+ void Push(P, u64 x) {
+diff --git a/blink/string.c b/blink/string.c
+index b43c047..b4421c1 100644
+--- a/blink/string.c
++++ b/blink/string.c
+@@ -274,7 +274,7 @@ static void RepMovsForward(P) {
+       StringOne(A, STRING_MOVS);
+     } else {
+       k = MIN(cx, (u64)k);
+-      direal = ResolveAddress(m, diactual);
++      direal = ResolveStoreAddress(m, diactual);
+       sireal = ResolveAddress(m, siactual);
+       if (!IsRomAddress(m, direal)) {
+         CopyForward(direal, sireal, k, n);
+@@ -302,7 +302,7 @@ static void RepMovsbBackward(P) {
+     IGNORE_RACES_START();
+     StoreFence();
+     do {
+-      direal = ResolveAddress(m, diactual);
++      direal = ResolveStoreAddress(m, diactual);
+       sireal = ResolveAddress(m, siactual);
+       dilow = Get16(m->di);
+       silow = Get16(m->si);
+@@ -347,7 +347,7 @@ static void RepStosForward(P) {
+       StringOne(A, STRING_STOS);
+     } else {
+       k = MIN(cx, (u64)k);
+-      direal = ResolveAddress(m, diactual);
++      direal = ResolveStoreAddress(m, diactual);
+       if (!IsRomAddress(m, direal)) {
+         switch (n) {
+           case 1:
+diff --git a/blink/uop.c b/blink/uop.c
+index b7e592d..1a93ba6 100644
+--- a/blink/uop.c
++++ b/blink/uop.c
+@@ -1441,8 +1441,9 @@ const aluop_f kFastDec[4] = {
+ 
+ MICRO_OP void FastPush(struct Machine *m, long rexbsrm) {
+   u64 v, x = Get64(m->weg[rexbsrm]);
+-  Put64(m->sp, (v = Get64(m->sp) - 8));
++  v = Get64(m->sp) - 8;
+   Write64(ToHostM(m, v), x);
++  Put64(m->sp, v);
+ }
+ 
+ MICRO_OP void FastPop(struct Machine *m, long rexbsrm) {
+@@ -1453,15 +1454,17 @@ MICRO_OP void FastPop(struct Machine *m, long rexbsrm) {
+ 
+ MICRO_OP void FastCall(struct Machine *m, u64 disp) {
+   u64 v, x = m->ip + disp;
+-  Put64(m->sp, (v = Get64(m->sp) - 8));
++  v = Get64(m->sp) - 8;
+   Write64(ToHostM(m, v), m->ip);
++  Put64(m->sp, v);
+   m->ip = x;
+ }
+ 
+ MICRO_OP void FastCallAbs(u64 x, struct Machine *m) {
+   u64 v;
+-  Put64(m->sp, (v = Get64(m->sp) - 8));
++  v = Get64(m->sp) - 8;
+   Write64(ToHostM(m, v), m->ip);
++  Put64(m->sp, v);
+   m->ip = x;
+ }
+ 

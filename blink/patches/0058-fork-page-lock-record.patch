@@ -1,0 +1,78 @@
+blink patch 0058: fork sees a page lock and its owner together
+
+A NetBSD amd64 gate of 7c0fc9e9 on 2026-12-28 found one guest posix_spawn
+that did not finish after 30 children. The exact cause is UNVERIFIED.
+
+In pinned Blink, FindPageTableEntry increments PAGE_LOCK before it records the
+page in the machine's pagelocks list. Fork holds pagelocks_lock while copying
+both. It can therefore copy a page count without the record that would let its
+child release that count. When the child replaces its address space, FreeVirtual
+waits for the count to reach zero. Hold pagelocks_lock over both updates, as
+Fork already does over its copy. Fork takes it after fds.lock and machines_lock
+because guest memory access can occur while either of those is held. This closes the observed source-level race.
+
+Evidence: report-0056-nb-amd64.txt (test files 280 pass, 1 fail, 16 skip;
+fkmt posix_spawn while threads sleep and wake took 10.341 s and failed after
+30 children). The change has not yet been tested on any host.
+Tiers: general code.
+
+--- a/blink/memory.c
++++ b/blink/memory.c
+@@ -240,6 +240,10 @@
+   // system calls lock the pages they access
+   // this prevents race conditions w/ munmap
+   if (m->insyscall && !m->nofault && !HasPageLock(m, page)) {
++    // Fork holds this lock while it copies the page table and machine list.
++    // It must see either both the PTE count and this machine's record, or
++    // neither. Otherwise the child inherits a count nobody can release.
++    LOCK(&m->system->pagelocks_lock);
+     if ((entry & PAGE_LOCKS) < PAGE_LOCKS) {
+       if (CasPte(pslot, entry, entry + PAGE_LOCK)) {
+         unassert(LoadPte(pslot) & PAGE_LOCKS);
+@@ -247,18 +251,22 @@
+           entry += PAGE_LOCK;
+         } else {
+           ReleasePageLock(pslot);
++          UNLOCK(&m->system->pagelocks_lock);
+           m->segvcode = SEGV_MAPERR_LINUX;
+           return 0;
+         }
+       } else {
++        UNLOCK(&m->system->pagelocks_lock);
+         goto TryAgain;
+       }
+     } else {
++      UNLOCK(&m->system->pagelocks_lock);
+       LOGF("too many threads locked page %#" PRIx64, page);
+       m->segvcode = SEGV_MAPERR_LINUX;
+       errno = EAGAIN;
+       return 0;
+     }
++    UNLOCK(&m->system->pagelocks_lock);
+   }
+   m->tlb[tlbkey].page = page;
+   m->tlb[tlbkey].entry = entry;
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -520,9 +520,9 @@
+     LOCK(&m->system->exec_lock);
+     LOCK(&m->system->sig_lock);
+     LOCK(&m->system->mmap_lock);
+-    LOCK(&m->system->pagelocks_lock);
+     LOCK(&m->system->fds.lock);
+     LOCK(&m->system->machines_lock);
++    LOCK(&m->system->pagelocks_lock);
+ #ifdef HAVE_JIT
+     LOCK(&m->system->jit.lock);
+ #endif
+@@ -564,9 +564,9 @@
+     UnlockJitGlobals(pid);
+     UnlockForked(&m->system->jit.lock, pid);
+ #endif
++    UnlockForked(&m->system->pagelocks_lock, pid);
+     UnlockForked(&m->system->machines_lock, pid);
+     UnlockForked(&m->system->fds.lock, pid);
+-    UnlockForked(&m->system->pagelocks_lock, pid);
+     UnlockForked(&m->system->mmap_lock, pid);
+     UnlockForked(&m->system->sig_lock, pid);
+     UnlockForked(&m->system->exec_lock, pid);

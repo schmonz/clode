@@ -1,0 +1,307 @@
+blink patch 0057: each process has its own futexes, so that one that's killed doesn't hang its whole family
+
+Bug, in Blink since before our patches: the table of futexes, 100 of them, with a lock for the table and one for each
+futex, was in memory that all processes made by fork() from one Blink shared (on a host with PTHREAD_PROCESS_SHARED:
+Linux and macOS, not NetBSD). Futex calls go through it even when they concern the process alone, and so does the end
+of a process.
+- One that's killed with SIGKILL while it has one of these locks leaves it locked. Every other process of the family
+  then hangs at its next futex call, or when it exits. A child with a few threads that use a mutex and a condition
+  variable is enough.
+- One that's killed while it waits leaves its futex in the table. After about 100 of those at different addresses each
+  futex wait in the family fails with ENOMEM, which glibc answers with "The futex facility returned an unexpected
+  error code." and abort().
+- A futex is found by its guest address, and in a child the same address is often other memory, private to it. So a
+  wake could be counted for a waiter in another process, and the one it was meant for wasn't woken.
+
+Fix: what NetBSD had already. The table is private memory, and the child of a fork() makes a new one (InitBus()) in
+place of its copy. fork() needn't lock the table for that. Nothing shared by processes has a pthread mutex now, so
+HAVE_PTHREAD_PROCESS_SHARED goes, with its check in configure. The bus locks are shared as before (0047).
+
+What changes for processes that share memory: a FUTEX_WAKE doesn't reach a waiter in another process, on any host, and
+returns 0 for it. The waiter looks at the word every 50 ms (kPollingMs), in FUTEX_WAIT and FUTEX_WAIT_BITSET, with a
+time limit or without, and returns 0 if it has changed. Those two are the only ones that wait.
+- So such a wake takes up to 50 ms. Programs whose processes take turns by a shared semaphore, mutex or condition
+  variable get slow (numbers below). One without a waiter, or within a process, costs what it did.
+- Still wrong, and on Linux and OS X worse than before: if a program wakes without changing the word, or the word has
+  its old value again when the waiter looks, the waiter sleeps on, for good if nothing changes the word later. On Linux
+  the wake would have ended the wait. And a program that counts whom it woke gets 0. The Linux Test Project's
+  checkpoints do both, and 15 of its programs that got through with the shared table don't now (below).
+- That wasn't seen with what pthreads and semaphores do: there the word only goes back when somebody else has taken
+  the lock or the token, and will change it again.
+- The poll goes by the realtime clock. If that's set back while a waiter sleeps, it looks again that much later, and
+  no wake from another process shortens that. By reasoning, UNVERIFIED.
+- FUTEX_REQUEUE, FUTEX_CMP_REQUEUE, FUTEX_WAKE_OP and the PI operations are EINVAL, and robust lists do nothing, as
+  before.
+
+Repro: futexkill.c (test/blink-build.test.cjs "patch 0057"): children with 4 threads in futex calls are killed, up to
+100, and after each a new child must end; two children are killed with 60 threads waiting in each, then a wait must
+time out; a wake of private memory must count nobody in a child; and a child waits for a shared word with each kind of
+wait, and two add to a count under a shared mutex and a shared semaphore.
+Evidence (2026-12-27; linux-x64, gcc, and OS X 10.9.5, x86-64, clang), all four modes (-m and linear memory, with and
+without the JIT):
+- before: futexkill.c is wrong or hangs in each. The killed children with busy threads alone, linux-x64: a new child
+  hung after 1 to 63 kills in 9 of 12 runs, and 3 got through 100. After: right in 40 of 40 runs on linux-x64, in 12
+  of 12 on OS X, and with -m and -j on aarch64 under qemu; 400 kills of children with busy threads and 300 with ones
+  that sleep in between, in each mode, and 150 children killed at an address of their own: nothing hung, no wait
+  failed.
+- programs that kill four processes in the middle of such calls, one set after the other, on linux-x64 with -j,
+  before: from the third set on nobody got anywhere. After: right.
+- 4 processes for 20 s each on a mutex, a condition variable by broadcast and by signal, a barrier, a rwlock and a
+  ring of semaphores, all shared, with glibc and with musl, -m and -j, linux-x64: none stood still for more than 0.11 s.
+- a word that goes from 0 to 1 and back to 0 before the wake, another process waiting, OS X 10.9: 0 of 20 waiters were
+  left asleep before, 20 of 20 after.
+- Blink's own tests, linux-x64: 30 programs fail, 29 before. The new one is futex_wait02, whose wake comes from another
+  process. 14 of the 29 (fcntl15, fcntl15_64, flock03, pause01, pipe02, pipe13, waitpid06 to waitpid13) passed all of
+  their checks before and failed for a warning about something else; now "tst_checkpoint_wait(0, 10000) failed:
+  ETIMEDOUT" or the like ends them early.
+- a chain of 200 forks, linux-x64: the last process has as many mappings and as much memory as the first.
+Cost of a wake by another process, OS X 10.9, -m and -j, medians of 100 (load 9 to 13): from the unlock of a shared
+mutex to the lock in the waiter 0.03 to 0.04 ms before, 48 ms after; there and back between two processes with
+semaphores 0.03 to 0.06 ms before, 50 ms after. On linux-x64, from futexkill.c, at most 5 ms before and
+49 ms after. A fork() with a child that exits at once, OS X, medians of two runs: 1.2 and 1.5 ms before, 1.5 and 1.5
+after with -m, 0.7 and 0.8 before, 0.6 and 1.5 after with -j, so nothing that can be told from the load.
+Tiers: general code.
+
+diff --git a/blink/bus.c b/blink/bus.c
+index eda44c9..75f7807 100644
+--- a/blink/bus.c
++++ b/blink/bus.c
+@@ -42,12 +42,6 @@
+ #include "tsan.h"
+ #include "util.h"
+ 
+-#ifdef HAVE_PTHREAD_PROCESS_SHARED
+-#define BUS_MEMORY MAP_SHARED
+-#else
+-#define BUS_MEMORY MAP_PRIVATE
+-#endif
+-
+ struct Bus *g_bus;
+ struct BusLocks *g_buslocks;
+ 
+@@ -76,33 +70,24 @@ static pthread_mutex_t g_busfd_lock = PTHREAD_MUTEX_INITIALIZER;
+ 
+ #endif /* HAVE_THREADS */
+ 
++// Also called by the child of a fork(). It has none of the threads that wait in
++// its copy of the futexes, and mustn't share them: a process that's killed while
++// it has a lock in there, or waits, would leave that so for the others.
+ void InitBus(void) {
+   unsigned i;
+-  pthread_condattr_t_ cattr;
+-  pthread_mutexattr_t_ mattr;
+-#ifndef HAVE_PTHREAD_PROCESS_SHARED
+   if (g_bus)
+     FreeBig(g_bus, sizeof(*g_bus));
+-#endif
+   unassert(g_bus =
+                (struct Bus *)AllocateBig(sizeof(*g_bus), PROT_READ | PROT_WRITE,
+-                                         BUS_MEMORY | MAP_ANONYMOUS_, -1, 0));
+-  unassert(!pthread_condattr_init(&cattr));
+-  unassert(!pthread_mutexattr_init(&mattr));
+-#ifdef HAVE_PTHREAD_PROCESS_SHARED
+-  unassert(!pthread_condattr_setpshared(&cattr, PTHREAD_PROCESS_SHARED));
+-  unassert(!pthread_mutexattr_setpshared(&mattr, PTHREAD_PROCESS_SHARED));
+-#endif
+-  unassert(!pthread_mutex_init(&g_bus->futexes.lock, &mattr));
++                                         MAP_PRIVATE | MAP_ANONYMOUS_, -1, 0));
++  unassert(!pthread_mutex_init(&g_bus->futexes.lock, 0));
+   for (i = 0; i < kFutexMax; ++i) {
+-    unassert(!pthread_cond_init(&g_bus->futexes.mem[i].cond, &cattr));
+-    unassert(!pthread_mutex_init(&g_bus->futexes.mem[i].lock, &mattr));
++    unassert(!pthread_cond_init(&g_bus->futexes.mem[i].cond, 0));
++    unassert(!pthread_mutex_init(&g_bus->futexes.mem[i].lock, 0));
+     dll_init(&g_bus->futexes.mem[i].elem);
+     dll_make_last(&g_bus->futexes.free, &g_bus->futexes.mem[i].elem);
+   }
+-  unassert(!pthread_mutexattr_destroy(&mattr));
+-  unassert(!pthread_condattr_destroy(&cattr));
+-  // a child gets here too if its futexes are its own. its locks never are
++  // a child keeps the locks, which it shares with its parent
+   if (!g_buslocks) {
+     unassert(g_buslocks = (struct BusLocks *)AllocateBig(
+                  sizeof(*g_buslocks), PROT_READ | PROT_WRITE,
+diff --git a/blink/bus.h b/blink/bus.h
+index 55ca3d1..b828119 100644
+--- a/blink/bus.h
++++ b/blink/bus.h
+@@ -46,7 +46,8 @@ struct BusLocks {
+   ino_t ino;
+ };
+ 
+-// This too, but only if the host has mutexes that processes can share.
++// Each process has its own. A wake doesn't reach a waiter in another process,
++// which looks at the futex itself every kPollingMs.
+ struct Bus {
+   struct Futexes futexes;
+ };
+diff --git a/blink/syscall.c b/blink/syscall.c
+index a0b8708..4d4f7c1 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -523,9 +523,6 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     LOCK(&m->system->pagelocks_lock);
+     LOCK(&m->system->fds.lock);
+     LOCK(&m->system->machines_lock);
+-#ifndef HAVE_PTHREAD_PROCESS_SHARED
+-    LOCK(&g_bus->futexes.lock);
+-#endif
+ #ifdef HAVE_JIT
+     LOCK(&m->system->jit.lock);
+ #endif
+@@ -566,9 +563,6 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+ #ifdef HAVE_JIT
+     UnlockJitGlobals(pid);
+     UnlockForked(&m->system->jit.lock, pid);
+-#endif
+-#ifndef HAVE_PTHREAD_PROCESS_SHARED
+-    UnlockForked(&g_bus->futexes.lock, pid);
+ #endif
+     UnlockForked(&m->system->machines_lock, pid);
+     UnlockForked(&m->system->fds.lock, pid);
+@@ -587,9 +581,7 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     if (stack) {
+       Put64(m->sp, stack);
+     }
+-#ifndef HAVE_PTHREAD_PROCESS_SHARED
+     InitBus();
+-#endif
+     THR_LOGF("pid=%d tid=%d SysFork -> pid=%d tid=%d",  //
+              m->system->pid, m->tid, newpid, newpid);
+     m->tid = m->system->pid = newpid;
+@@ -901,7 +893,8 @@ static int SysFutexWait(struct Machine *m,  //
+       rc = 0;
+     } else if (Load32(mem) != expect) {
+       // No wake came, but the word changed: return 0 (a spurious wakeup to Linux, which callers must handle). Kept
+-      // from Blink a46517e, whose waiters ended this way at their next poll.
++      // from Blink a46517e, whose waiters ended this way at their next poll. It's also how a wake by another process
++      // is noticed, since each has futexes of its own (patch 0057).
+       rc = 0;
+     } else {
+       tick = AddTime(GetTime(), FromMilliseconds(kPollingMs));
+diff --git a/blink/thread.h b/blink/thread.h
+index 724f513..00ce1f2 100644
+--- a/blink/thread.h
++++ b/blink/thread.h
+@@ -63,8 +63,6 @@ static inline int MutexInitDebug_(pthread_mutex_t *m,
+ #define pthread_once_t_      pthread_once_t
+ #define pthread_cond_t_      pthread_cond_t
+ #define pthread_mutex_t_     pthread_mutex_t
+-#define pthread_condattr_t_  pthread_condattr_t
+-#define pthread_mutexattr_t_ pthread_mutexattr_t
+ 
+ // Lets go of a mutex that was locked for a fork(), whose result is pid. In the
+ // child nobody can be waiting for it, but if another thread was then the mutex
+@@ -97,8 +95,6 @@ static inline void UnlockForked(pthread_mutex_t *lock, int pid) {
+ #define pthread_once_t_      char
+ #define pthread_cond_t_      char
+ #define pthread_mutex_t_     char
+-#define pthread_condattr_t_  char
+-#define pthread_mutexattr_t_ char
+ 
+ #define pthread_self()                     0
+ #define pthread_sigmask(x, y, z)           sigprocmask(x, y, z)
+@@ -111,13 +107,6 @@ static inline void UnlockForked(pthread_mutex_t *lock, int pid) {
+ #define pthread_cond_broadcast(x)          0
+ #define pthread_cond_timedwait(x, y, z)    ((void)(z), 0)
+ #define pthread_cond_destroy(x)            0
+-#define pthread_condattr_init(x)           0
+-#define pthread_condattr_setpshared(x, y)  0
+-#define pthread_condattr_destroy(x)        0
+-#define pthread_mutexattr_init(x)          0
+-#define pthread_mutexattr_setpshared(x, y) 0
+-#define pthread_mutexattr_destroy(x)       0
+-#define pthread_mutexattr_settype(x, y)    0
+ #define pthread_atfork(a, b, c)            0
+ #define pthread_create(a, b, c, d)         0
+ #define pthread_join(a, b)                 0
+diff --git a/config.h.in b/config.h.in
+index cfaecbf..44dcca5 100644
+--- a/config.h.in
++++ b/config.h.in
+@@ -65,7 +65,6 @@
+ // #define HAVE_SCM_CREDENTIALS
+ // #define HAVE_STRUCT_TIMEZONE
+ // #define HAVE_SCHED_GETAFFINITY
+-// #define HAVE_PTHREAD_PROCESS_SHARED
+ // #define HAVE_SYS_MOUNT_H
+ // #define HAVE_PTHREAD_SETCANCELSTATE
+ // #define HAVE_SOCKATMARK
+diff --git a/configure b/configure
+index 5bfff0f..df44897 100755
+--- a/configure
++++ b/configure
+@@ -733,7 +733,6 @@ wait
+ ( config sched_yield "checking for sched_yield()... " uncomment "#define HAVE_SCHED_YIELD" ) &
+ ( config clock_settime "checking for clock_settime()... " uncomment "#define HAVE_CLOCK_SETTIME" ) &
+ ( config sched_h "checking for sched.h... " uncomment "#define HAVE_SCHED_H" ) &
+-( config pthread_process_shared "checking for PTHREAD_PROCESS_SHARED... " uncomment "#define HAVE_PTHREAD_PROCESS_SHARED" ) &
+ ( config pthread_setcancelstate "checking for pthread_setcancelstate()... " uncomment "#define HAVE_PTHREAD_SETCANCELSTATE" ) &
+ ( config sockatmark "checking for sockatmark()... " uncomment "#define HAVE_SOCKATMARK" ) &
+ 
+diff --git a/tool/config/pthread_process_shared.c a/tool/config/pthread_process_shared.c
+deleted file mode 100644
+index 20e0782..0000000
+--- a/tool/config/pthread_process_shared.c
++++ /dev/null
+@@ -1,60 +0,0 @@
+-// test for interprocess mutexes and condition variables
+-// clang-format off
+-#include <stdio.h>
+-#include <unistd.h>
+-#include <pthread.h>
+-#include <sys/mman.h>
+-#include <sys/wait.h>
+-#include <stdatomic.h>
+-
+-int main(int argc, char *argv[]) {
+-  int ws;
+-  FILE *f;
+-  pid_t pid;
+-  pthread_condattr_t ca;
+-  pthread_mutexattr_t ma;
+-  struct Shared {
+-    atomic_int state;
+-    pthread_cond_t cond;
+-    pthread_mutex_t lock;
+-  } *s;
+-  if (!(f = tmpfile())) return 0;
+-  if (ftruncate(fileno(f), 4096)) return 1;
+-  if ((s = (struct Shared *)mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0)) == MAP_FAILED) return 2;
+-  if (pthread_condattr_init(&ca)) return 3;
+-  if (pthread_mutexattr_init(&ma)) return 4;
+-  if (pthread_condattr_setpshared(&ca, PTHREAD_PROCESS_SHARED)) return 5;
+-  if (pthread_mutexattr_setpshared(&ma, PTHREAD_PROCESS_SHARED)) return 6;
+-  if (pthread_cond_init(&s->cond, &ca)) return 7;
+-  if (pthread_mutex_init(&s->lock, &ma)) return 8;
+-  if (pthread_mutexattr_destroy(&ma)) return 9;
+-  if (pthread_condattr_destroy(&ca)) return 10;
+-  if ((pid = fork()) == -1) return 11;
+-  if (!pid) {
+-    alarm(2);
+-    if (pthread_mutex_lock(&s->lock)) return 12;
+-    s->state = 1;
+-    if (pthread_cond_wait(&s->cond, &s->lock)) return 13;
+-    if (pthread_mutex_unlock(&s->lock)) return 14;
+-    while (s->state != 2);
+-    if (pthread_mutex_lock(&s->lock)) return 15;
+-    if (pthread_cond_signal(&s->cond)) return 16;
+-    if (pthread_mutex_unlock(&s->lock)) return 17;
+-    _exit(0);
+-  }
+-  alarm(2);
+-  while (s->state != 1);
+-  if (pthread_mutex_lock(&s->lock)) return 18;
+-  if (pthread_cond_signal(&s->cond)) return 19;
+-  if (pthread_mutex_unlock(&s->lock)) return 20;
+-  if (pthread_mutex_lock(&s->lock)) return 21;
+-  s->state = 2;
+-  if (pthread_cond_wait(&s->cond, &s->lock)) return 22;
+-  if (pthread_mutex_unlock(&s->lock)) return 23;
+-  if (wait(&ws) != pid) return 24;
+-  if (!WIFEXITED(ws)) return 25;
+-  if (WEXITSTATUS(ws)) return 26;
+-  if (pthread_mutex_destroy(&s->lock)) return 27;
+-  if (pthread_cond_destroy(&s->cond)) return 28;
+-  return 0;
+-}

@@ -1,0 +1,437 @@
+blink patch 0042: SSE and MMX moves, and misaligned integer accesses, keep x86's order on weakly ordered hosts
+
+Bug: x86 does a thread's loads in order and its stores in order. Blink's integer loads and stores keep that (acquire and
+release atomics in bus.c, fences in the JIT's micro-ops), but in a46517e its SSE and MMX moves are plain copies, except
+the JIT's own 128-bit ones, and so are integer accesses that aren't aligned, outside the JIT. A flag stored or loaded
+with movsd could be seen before the data stored ahead of it.
+
+Fix: LoadFence(), an acquire fence, after each such load, and StoreFence(), a release fence, before each such store:
+in ssemov.c, bus.c, and the micro-ops for storing movsd and for 128-bit moves. And in memory.c, for an access that
+crosses a page under -m, where the instruction works on a copy: after ReserveAddress() and AccessRam() (pop, ret) have
+made it, and before EndStore() (push, call) writes it back. CommitStash()'s fence is 0045's. On x86 hosts they emit no
+instruction. SSE arithmetic with a memory operand, x87 and the string instructions are 0045's.
+
+Repro: a message-passing litmus test on an arm64 CPU: one
+thread stores data, then a flag; the other loads the flag, then the data; a new flag with old data is forbidden. qemu on
+an x86 host can't show it, so there is no test in test/blink-build.test.cjs.
+
+Evidence (Apple M1, NetBSD 11.0_RC2 arm64 VM, 2026-12-25), forbidden outcomes without it, -m and linear memory:
+tight-mp-movsd 11 and 476, tight-mp-mixed2 2 and 128, mp-movss 3 and 32, mp-movq 1 and 111, mp-double 0 and 18. With
+it: 0 in all of them, in both modes. Cost: see 0041; the two were measured together. Accesses across a page, the same
+VM, 2026-12-26, -m: with pushes 1 forbidden outcome in 0.6 million rounds without 0041-0053, and 0 in 0.5 million with
+them. With mov, movss and movups 0 without them too, so that shows nothing about those.
+Tiers: measured on NetBSD arm64 only. Other arm64 hosts have the same rules; UNVERIFIED there.
+
+diff --git a/blink/bus.c b/blink/bus.c
+index 5aecd99..e10929e 100644
+--- a/blink/bus.c
++++ b/blink/bus.c
+@@ -109,6 +109,7 @@ i64 Load16(const u8 p[2]) {
+     z = Little16(atomic_load_explicit((_Atomic(u16) *)p, memory_order_acquire));
+   } else {
+     z = Read16(p);
++    LoadFence();
+   }
+ #endif
+   return z;
+@@ -124,6 +125,7 @@ i64 Load32(const u8 p[4]) {
+     z = Little32(atomic_load_explicit((_Atomic(u32) *)p, memory_order_acquire));
+   } else {
+     z = Read32(p);
++    LoadFence();
+   }
+ #endif
+   return z;
+@@ -140,6 +142,7 @@ i64 Load64(const u8 p[8]) {
+     z = Little64(atomic_load_explicit((_Atomic(u64) *)p, memory_order_acquire));
+   } else {
+     z = Read64(p);
++    LoadFence();
+   }
+ #endif
+ #else
+@@ -172,6 +175,7 @@ void Store16(u8 p[2], u64 x) {
+   if (!((uintptr_t)p & 1)) {
+     atomic_store_explicit((_Atomic(u16) *)p, Little16(x), memory_order_release);
+   } else {
++    StoreFence();
+     Write16(p, x);
+   }
+ #endif
+@@ -185,6 +189,7 @@ void Store32(u8 p[4], u64 x) {
+   if (!((uintptr_t)p & 3)) {
+     atomic_store_explicit((_Atomic(u32) *)p, Little32(x), memory_order_release);
+   } else {
++    StoreFence();
+     Write32(p, x);
+   }
+ #endif
+@@ -199,6 +204,7 @@ void Store64(u8 p[8], u64 x) {
+   if (!((uintptr_t)p & 7)) {
+     atomic_store_explicit((_Atomic(u64) *)p, Little64(x), memory_order_release);
+   } else {
++    StoreFence();
+     Write64(p, x);
+   }
+ #endif
+diff --git a/blink/bus.h b/blink/bus.h
+index 3413ff4..21e206e 100644
+--- a/blink/bus.h
++++ b/blink/bus.h
+@@ -97,6 +97,16 @@ static inline void LockFence(void) {
+ #endif
+ }
+ 
++// x86 keeps the loads of a thread in order, and its stores. An access that's
++// done with a plain copy gets that from one of these on weakly ordered
++// hosts: the first after a load, the second ahead of a store.
++static inline void LoadFence(void) {
++  atomic_thread_fence(memory_order_acquire);
++}
++static inline void StoreFence(void) {
++  atomic_thread_fence(memory_order_release);
++}
++
+ static inline void StorePte(u8 *pte, u64 val) {
+ #if CAN_64BIT
+   atomic_store_explicit((_Atomic(u64) *)pte, Little64(val),
+diff --git a/blink/memory.c b/blink/memory.c
+index 5b6ab74..02fba57 100644
+--- a/blink/memory.c
++++ b/blink/memory.c
+@@ -474,6 +474,7 @@ u8 *ReserveAddress(struct Machine *m, i64 v, size_t n, bool writable) {
+       res = m->opcache->stash;
+       IGNORE_RACES_START();
+       memcpy(res, p1, n);
++      LoadFence();
+       IGNORE_RACES_END();
+       return res;
+     } else {
+@@ -492,6 +493,8 @@ u8 *ReserveAddress(struct Machine *m, i64 v, size_t n, bool writable) {
+       IGNORE_RACES_START();
+       memcpy(res, p1, k);
+       memcpy(res + k, p2, n - k);
++      // the instruction loads from the copy, which orders nothing
++      LoadFence();
+       IGNORE_RACES_END();
+       return res;
+     } else {
+@@ -511,8 +514,10 @@ static u8 *AccessRam2(struct Machine *m, i64 v, size_t n, void *p[2], u8 *tmp,
+     a = ResolveAddress(m, v);
+     if (!protect_rom || !IsRomAddress(m, a))
+       return a;
+-    if (copy)
++    if (copy) {
+       memcpy(tmp, a, n);
++      LoadFence();
++    }
+     return tmp;
+   }
+   STATISTIC(++page_overlaps);
+@@ -524,6 +529,7 @@ static u8 *AccessRam2(struct Machine *m, i64 v, size_t n, void *p[2], u8 *tmp,
+   if (copy) {
+     memcpy(tmp, a, k);
+     memcpy(tmp + k, b, n - k);
++    LoadFence();
+   }
+   if (protect_rom) {
+     if (IsRomAddress(m, a))
+@@ -572,6 +578,7 @@ void EndStore(struct Machine *m, i64 v, size_t n, void *p[2], u8 *b) {
+   k = 4096;
+   k -= v & 4095;
+   unassert(n > k);
++  StoreFence();
+ #ifdef DISABLE_ROM
+   unassert(p[0]);
+   unassert(p[1]);
+diff --git a/blink/ssemov.c b/blink/ssemov.c
+index 1d0c0d4..3cd514f 100644
+--- a/blink/ssemov.c
++++ b/blink/ssemov.c
+@@ -19,6 +19,7 @@
+ #include <string.h>
+ #include "biosrom.h"
+ #include "builtin.h"
++#include "bus.h"
+ #include "endian.h"
+ #include "intrin.h"
+ #include "machine.h"
+@@ -42,6 +43,7 @@ static u32 pmovmskb(const u8 p[16]) {
+ static void MovdquVdqWdq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), GetModrmRegisterXmmPointerRead16(A), 16);
++  LoadFence();
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+     Jitter(A, "z4B"    // 128-bit GetRegOrMem
+@@ -51,6 +53,7 @@ static void MovdquVdqWdq(P) {
+ 
+ static void MovdquWdqVdq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(GetModrmRegisterXmmPointerWrite16(A), XmmRexrReg(m, rde), 16);
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+@@ -81,6 +84,7 @@ void OpLddquVdqMdq(P) {
+ 
+ void OpMovntiMdqpGdqp(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   if (Rexw(rde)) {
+     memcpy(ComputeReserveAddressWrite8(A), RegRexrReg(m, rde), 8);
+   } else {
+@@ -96,6 +100,7 @@ void OpMovntiMdqpGdqp(P) {
+ static void MovdqaVdqWdq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), GetXmmAddress(A), 16);
++  LoadFence();
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+     Jitter(A, "z4B"    // 128-bit GetRegOrMem
+@@ -106,6 +111,7 @@ static void MovdqaVdqWdq(P) {
+ static void MovdqaWdqVdq(P) {
+   u8 *dst;
+   IGNORE_RACES_START();
++  StoreFence();
+   if (IsVex(rde) && !IsModrmRegister(rde)) {
+     dst = ComputeReserveAddressWrite(A, 16);
+   } else {
+@@ -140,11 +146,13 @@ void OpMovntdqaVdqMdq(P) {
+ static void MovqPqQq(P) {
+   IGNORE_RACES_START();
+   memcpy(MmReg(m, rde), GetModrmRegisterMmPointerRead8(A), 8);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovqQqPq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(GetModrmRegisterMmPointerWrite8(A), MmReg(m, rde), 8);
+   IGNORE_RACES_END();
+ }
+@@ -152,6 +160,7 @@ static void MovqQqPq(P) {
+ static void MovqVdqEqp(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), GetModrmRegisterWordPointerRead8(A), 8);
++  LoadFence();
+   IGNORE_RACES_END();
+   memset(XmmRexrReg(m, rde) + 8, 0, 8);
+   if (IsMakingPath(m)) {
+@@ -167,18 +176,21 @@ static void MovdVdqEd(P) {
+   memset(XmmRexrReg(m, rde), 0, 16);
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), GetModrmRegisterWordPointerRead4(A), 4);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovqPqEqp(P) {
+   IGNORE_RACES_START();
+   memcpy(MmReg(m, rde), GetModrmRegisterWordPointerRead8(A), 8);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovdPqEd(P) {
+   IGNORE_RACES_START();
+   memcpy(MmReg(m, rde), GetModrmRegisterWordPointerRead4(A), 4);
++  LoadFence();
+   IGNORE_RACES_END();
+   memset(MmReg(m, rde) + 4, 0, 4);
+ }
+@@ -188,6 +200,7 @@ static void MovdEdVdq(P) {
+     Put64(RegRexbRm(m, rde), Read32(XmmRexrReg(m, rde)));
+   } else {
+     IGNORE_RACES_START();
++    StoreFence();
+     memcpy(ComputeReserveAddressWrite4(A), XmmRexrReg(m, rde), 4);
+     IGNORE_RACES_END();
+   }
+@@ -195,6 +208,7 @@ static void MovdEdVdq(P) {
+ 
+ static void MovqEqpVdq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(GetModrmRegisterWordPointerWrite8(A), XmmRexrReg(m, rde), 8);
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+@@ -208,6 +222,7 @@ static void MovdEdPq(P) {
+     Put64(RegRexbRm(m, rde), Read32(MmReg(m, rde)));
+   } else {
+     IGNORE_RACES_START();
++    StoreFence();
+     memcpy(ComputeReserveAddressWrite4(A), MmReg(m, rde), 4);
+     IGNORE_RACES_END();
+   }
+@@ -215,12 +230,14 @@ static void MovdEdPq(P) {
+ 
+ static void MovqEqpPq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(GetModrmRegisterWordPointerWrite8(A), MmReg(m, rde), 8);
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovntqMqPq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(ComputeReserveAddressWrite8(A), MmReg(m, rde), 8);
+   IGNORE_RACES_END();
+ }
+@@ -228,6 +245,7 @@ static void MovntqMqPq(P) {
+ static void MovqVqWq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), GetModrmRegisterXmmPointerRead8(A), 8);
++  LoadFence();
+   IGNORE_RACES_END();
+   memset(XmmRexrReg(m, rde) + 8, 0, 8);
+ }
+@@ -238,6 +256,7 @@ static void MovssVpsWps(P) {
+   } else {
+     IGNORE_RACES_START();
+     memcpy(XmmRexrReg(m, rde), ComputeReserveAddressRead4(A), 4);
++    LoadFence();
+     IGNORE_RACES_END();
+     memset(XmmRexrReg(m, rde) + 4, 0, 12);
+   }
+@@ -245,6 +264,7 @@ static void MovssVpsWps(P) {
+ 
+ static void MovssWpsVps(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(GetModrmRegisterXmmPointerWrite4(A), XmmRexrReg(m, rde), 4);
+   IGNORE_RACES_END();
+ }
+@@ -255,6 +275,7 @@ static void MovsdVpsWps(P) {
+   } else {
+     IGNORE_RACES_START();
+     memcpy(XmmRexrReg(m, rde), ComputeReserveAddressRead8(A), 8);
++    LoadFence();
+     IGNORE_RACES_END();
+     memset(XmmRexrReg(m, rde) + 8, 0, 8);
+     if (IsMakingPath(m)) {
+@@ -269,6 +290,7 @@ static void MovsdVpsWps(P) {
+ 
+ static void MovsdWpsVps(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(GetModrmRegisterXmmPointerWrite8(A), XmmRexrReg(m, rde), 8);
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+@@ -289,12 +311,14 @@ static void MovhlpsVqUq(P) {
+ static void MovlpsVqMq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), ComputeReserveAddressRead8(A), 8);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovlpdVqMq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), ComputeReserveAddressRead8(A), 8);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+@@ -303,6 +327,7 @@ static void MovddupVqWq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde) + 0, src, 8);
+   memcpy(XmmRexrReg(m, rde) + 8, src, 8);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+@@ -315,17 +340,20 @@ static void MovsldupVqWq(P) {
+   memcpy(dst + 0 + 4, src + 0, 4);
+   memcpy(dst + 8 + 0, src + 8, 4);
+   memcpy(dst + 8 + 4, src + 8, 4);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovlpsMqVq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(ComputeReserveAddressWrite8(A), XmmRexrReg(m, rde), 8);
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovlpdMqVq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(ComputeReserveAddressWrite8(A), XmmRexrReg(m, rde), 8);
+   IGNORE_RACES_END();
+ }
+@@ -337,12 +365,14 @@ static void MovlhpsVqUq(P) {
+ static void MovhpsVqMq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde) + 8, ComputeReserveAddressRead8(A), 8);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovhpdVqMq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde) + 8, ComputeReserveAddressRead8(A), 8);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+@@ -355,17 +385,20 @@ static void MovshdupVqWq(P) {
+   memcpy(dst + 0 + 4, src + 04, 4);
+   memcpy(dst + 8 + 0, src + 12, 4);
+   memcpy(dst + 8 + 4, src + 12, 4);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovhpsMqVq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(ComputeReserveAddressWrite8(A), XmmRexrReg(m, rde) + 8, 8);
+   IGNORE_RACES_END();
+ }
+ 
+ static void MovhpdMqVq(P) {
+   IGNORE_RACES_START();
++  StoreFence();
+   memcpy(ComputeReserveAddressWrite8(A), XmmRexrReg(m, rde) + 8, 8);
+   IGNORE_RACES_END();
+ }
+@@ -376,6 +409,7 @@ static void MovqWqVq(P) {
+     memset(XmmRexbRm(m, rde) + 8, 0, 8);
+   } else {
+     IGNORE_RACES_START();
++    StoreFence();
+     memcpy(ComputeReserveAddressWrite8(A), XmmRexrReg(m, rde), 8);
+     IGNORE_RACES_END();
+   }
+diff --git a/blink/uop.c b/blink/uop.c
+index f9ffaf5..84c3106 100644
+--- a/blink/uop.c
++++ b/blink/uop.c
+@@ -813,6 +813,7 @@ MICRO_OP static u8 *GetWegPtr(struct Machine *m, long i) {
+ }
+ 
+ MICRO_OP void MovsdWpsVpsOp(u8 *p, struct Machine *m, long reg) {
++  atomic_thread_fence(memory_order_release);
+   Write64(p, Read64(m->xmm[reg]));
+ }
+ 
+@@ -886,10 +887,14 @@ static const store_f kStore[] = {
+ #define LOADSTORE "c"
+ 
+ MICRO_OP static XMM_TYPE Load128(u8 *p) {
+-  RETURN_XMM(Read64(p), Read64(p + 8));
++  u64 x = Read64(p);
++  u64 y = Read64(p + 8);
++  LoadFence();
++  RETURN_XMM(x, y);
+ }
+ 
+ MICRO_OP static void Store128(u8 *p, u64 x, u64 y) {
++  StoreFence();
+   Write64(p, x);
+   Write64(p + 8, y);
+ }

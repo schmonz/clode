@@ -1,0 +1,271 @@
+blink patch 0056: a child of a program with threads doesn't wait for ever for a lock that nobody has (OS X 10.9)
+
+Bug, in Blink since before our patches: fork() in a guest with threads takes Blink's own locks first, so that they are
+in order in the child, which then unlocks them. If another thread was waiting for one of them just then, OS X 10.9's
+mutex says so in the child too, where that thread doesn't exist. Unlocking hands the mutex to it, and the next one to
+lock it waits for ever: the child itself, before it is back from fork() (in AbandonJit()), or at its next system call.
+
+Who can meet it: any guest with a second thread that makes system calls, also if that one only sleeps and wakes, and
+also with posix_spawn() and vfork(), which are a fork() here. So a program that starts others from a process with
+threads, as Claude Code does.
+
+Fix: UnlockForked(). The parent unlocks as before. The child, which is the only thread and has all of them, makes new
+mutexes instead, and new condition variables for the two that go with them (machines_cond, pagelocks_cond): those too
+may say that somebody waits. A mutex that fork() doesn't take is as it was.
+
+Repro: fkmt.c (test/blink-build.test.cjs "patch 0056"): four threads that sleep for 1 ms, over and over, or that
+mmap() and munmap(), while another forks, or calls posix_spawn(), up to 100 times; each child makes a system call and
+exits.
+Evidence (2026-12-26, OS X 10.9.5, x86-64, clang):
+- before, in all four modes (-m and linear memory, with and without the JIT): the sleepers alone hang a child after 6
+  to 99 forks with 0001-0035 (and 0053, without which Blink doesn't build here), after 1 to 19 with 0041-0055. An
+  earlier version of fkmt.c, which went on after a hang: posix_spawn() hung 3 children of the first 11 to 25, and the
+  ones that mmap() the first 3 of 3.
+- after: 100 children by fork() and 26 to 54 by posix_spawn(), with either kind of thread, in all four modes, twice:
+  no hang. The earlier version, 100 to 200 children a case: none.
+- without Blink: a mutex that two threads fight over is locked, then fork(), unlocked in the child, and locked again
+  there. OS X 10.9.5: 21 of the first 21 children hung; with a new mutex in the child none of 200. Linux: none, either
+  way. macOS 27.3 on arm64: none, either way, so no sign of the bug there. Which release changed it isn't known, and
+  Blink itself wasn't run on that one.
+- linux-x64: right before and after. The BSDs: UNVERIFIED.
+- the condition variables, without Blink: one that threads wait for at the fork is used again in the child, 1000
+  children. With musl 3 hung, and none with a new one. glibc and OS X 10.9.5: none, either way. In Blink nothing hung
+  for want of this.
+- a build with --disable-threads --disable-jit works, and has none of this. (With the JIT that build fails in Blink's
+  own jitdump.c.)
+Tiers: general code.
+
+diff --git a/blink/bus.h b/blink/bus.h
+index 94f3363..55ca3d1 100644
+--- a/blink/bus.h
++++ b/blink/bus.h
+@@ -95,7 +95,7 @@ i64 ReadRegisterOrMemoryBW(u64, u8[8]);
+ void WriteRegisterOrMemoryBW(u64, u8[8], u64);
+ u64 LoadPte32_(const u8 *) nosideeffect;
+ void LockPte32(void);
+-void UnlockPte32(void);
++void UnlockPte32(int);
+ bool CasPte32_(u8 *, u64, u64);
+ void StorePte32_(u8 *, u64);
+ 
+diff --git a/blink/epoll_kq.c b/blink/epoll_kq.c
+index b3116a2..c0c1fde 100644
+--- a/blink/epoll_kq.c
++++ b/blink/epoll_kq.c
+@@ -65,8 +65,8 @@ void LockEpollKq(void) {
+   LOCK(&g_epollkq_lock);
+ }
+ 
+-void UnlockEpollKq(void) {
+-  UNLOCK(&g_epollkq_lock);
++void UnlockEpollKq(int pid) {
++  UnlockForked(&g_epollkq_lock, pid);
+ }
+ 
+ static struct EpollKq *FindEpoll(int kq) {
+diff --git a/blink/epoll_kq.h b/blink/epoll_kq.h
+index 5ad12f8..c8c87f3 100644
+--- a/blink/epoll_kq.h
++++ b/blink/epoll_kq.h
+@@ -23,7 +23,7 @@ void *EpollKqNewBuffer(int);
+ int EpollKqWait(int, struct EpollKqEvent *, void *, int, struct timespec);
+ void EpollKqForget(int);
+ void LockEpollKq(void);
+-void UnlockEpollKq(void);
++void UnlockEpollKq(int);
+ void EpollKqAfterFork(void);
+ void EpollKqInit(void);
+ 
+diff --git a/blink/eventfd_emu.c b/blink/eventfd_emu.c
+index 1a82e98..568ba42 100644
+--- a/blink/eventfd_emu.c
++++ b/blink/eventfd_emu.c
+@@ -57,8 +57,8 @@ void LockEventfdEmu(void) {
+   LOCK(&g_eventfd_lock);
+ }
+ 
+-void UnlockEventfdEmu(void) {
+-  UNLOCK(&g_eventfd_lock);
++void UnlockEventfdEmu(int pid) {
++  UnlockForked(&g_eventfd_lock, pid);
+ }
+ 
+ static struct EventfdEmu *Lookup(int fd) {
+diff --git a/blink/eventfd_emu.h b/blink/eventfd_emu.h
+index 04040b1..eb65411 100644
+--- a/blink/eventfd_emu.h
++++ b/blink/eventfd_emu.h
+@@ -19,7 +19,7 @@ void EventfdEmuDup(int, int);
+ void EventfdEmuForget(int);
+ int EventfdEmuClose(int);
+ void LockEventfdEmu(void);
+-void UnlockEventfdEmu(void);
++void UnlockEventfdEmu(int);
+ 
+ #endif
+ 
+diff --git a/blink/jit.c b/blink/jit.c
+index 81bb102..e24bbaf 100644
+--- a/blink/jit.c
++++ b/blink/jit.c
+@@ -159,8 +159,8 @@ void LockJitGlobals(void) {
+   LOCK(&g_jit.lock);
+ }
+ 
+-void UnlockJitGlobals(void) {
+-  UNLOCK(&g_jit.lock);
++void UnlockJitGlobals(int pid) {
++  UnlockForked(&g_jit.lock, pid);
+ }
+ 
+ static inline u64 RoundupTwoPow(u64 x) {
+diff --git a/blink/machine.h b/blink/machine.h
+index 579bd8a..a6d0aaf 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -501,11 +501,11 @@ struct Machine {               //
+ extern struct HostPages g_hostpages;
+ extern pthread_mutex_t_ g_hostpages_lock;
+ void LockHostPages(void);
+-void UnlockHostPages(void);
++void UnlockHostPages(int);
+ void LockRdrand(void);
+-void UnlockRdrand(void);
++void UnlockRdrand(int);
+ void LockJitGlobals(void);
+-void UnlockJitGlobals(void);
++void UnlockJitGlobals(int);
+ extern _Thread_local siginfo_t g_siginfo;
+ extern _Thread_local struct Machine *g_machine;
+ extern const nexgen32e_f kConvert[3];
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index 68a0263..beb3728 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -62,9 +62,9 @@ void LockHostPages(void) {
+   LOCK(&g_hostpages_lock);
+ }
+ 
+-void UnlockHostPages(void) {
+-  UNLOCK(&g_hostpages_lock);
+-  UNLOCK(&g_allocator.lock);
++void UnlockHostPages(int pid) {
++  UnlockForked(&g_hostpages_lock, pid);
++  UnlockForked(&g_allocator.lock, pid);
+ }
+ 
+ static void FillPage(void *p, int c) {
+diff --git a/blink/pte32.c b/blink/pte32.c
+index f51a784..e2b247d 100644
+--- a/blink/pte32.c
++++ b/blink/pte32.c
+@@ -32,8 +32,8 @@ void LockPte32(void) {
+   LOCK(&g_ptelock);
+ }
+ 
+-void UnlockPte32(void) {
+-  UNLOCK(&g_ptelock);
++void UnlockPte32(int pid) {
++  UnlockForked(&g_ptelock, pid);
+ }
+ 
+ u64 LoadPte32_(const u8 *pte) {
+diff --git a/blink/rdrand.c b/blink/rdrand.c
+index 535f7a8..bb6a29e 100644
+--- a/blink/rdrand.c
++++ b/blink/rdrand.c
+@@ -41,8 +41,8 @@ void LockRdrand(void) {
+   LOCK(&g_rdrand.lock);
+ }
+ 
+-void UnlockRdrand(void) {
+-  UNLOCK(&g_rdrand.lock);
++void UnlockRdrand(int pid) {
++  UnlockForked(&g_rdrand.lock, pid);
+ }
+ 
+ static void OpRand(P, u64 x) {
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 6398eac..a0b8708 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -555,27 +555,32 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     if (pid)
+       UnlockBusMoves();  // the child's is made anew
+ #ifdef HAVE_EVENTFD_EMU
+-    UnlockEventfdEmu();
++    UnlockEventfdEmu(pid);
+ #endif
+ #ifdef HAVE_EPOLL_KQUEUE
+-    UnlockEpollKq();
++    UnlockEpollKq(pid);
+ #endif
+-    UnlockPte32();
+-    UnlockRdrand();
+-    UnlockHostPages();
++    UnlockPte32(pid);
++    UnlockRdrand(pid);
++    UnlockHostPages(pid);
+ #ifdef HAVE_JIT
+-    UnlockJitGlobals();
+-    UNLOCK(&m->system->jit.lock);
++    UnlockJitGlobals(pid);
++    UnlockForked(&m->system->jit.lock, pid);
+ #endif
+ #ifndef HAVE_PTHREAD_PROCESS_SHARED
+-    UNLOCK(&g_bus->futexes.lock);
+-#endif
+-    UNLOCK(&m->system->machines_lock);
+-    UNLOCK(&m->system->fds.lock);
+-    UNLOCK(&m->system->pagelocks_lock);
+-    UNLOCK(&m->system->mmap_lock);
+-    UNLOCK(&m->system->sig_lock);
+-    UNLOCK(&m->system->exec_lock);
++    UnlockForked(&g_bus->futexes.lock, pid);
++#endif
++    UnlockForked(&m->system->machines_lock, pid);
++    UnlockForked(&m->system->fds.lock, pid);
++    UnlockForked(&m->system->pagelocks_lock, pid);
++    UnlockForked(&m->system->mmap_lock, pid);
++    UnlockForked(&m->system->sig_lock, pid);
++    UnlockForked(&m->system->exec_lock, pid);
++    if (!pid) {
++      // the same goes for these: they may say that threads wait for them
++      unassert(!pthread_cond_init(&m->system->machines_cond, 0));
++      unassert(!pthread_cond_init(&m->system->pagelocks_cond, 0));
++    }
+   }
+   if (!pid) {
+     newpid = getpid();
+diff --git a/blink/thread.h b/blink/thread.h
+index a7e37fa..724f513 100644
+--- a/blink/thread.h
++++ b/blink/thread.h
+@@ -66,6 +66,18 @@ static inline int MutexInitDebug_(pthread_mutex_t *m,
+ #define pthread_condattr_t_  pthread_condattr_t
+ #define pthread_mutexattr_t_ pthread_mutexattr_t
+ 
++// Lets go of a mutex that was locked for a fork(), whose result is pid. In the
++// child nobody can be waiting for it, but if another thread was then the mutex
++// may still say so. On macOS the child would hand it to that thread and never get
++// it again. So the child makes a new one.
++static inline void UnlockForked(pthread_mutex_t *lock, int pid) {
++  if (pid) {
++    UNLOCK(lock);
++  } else {
++    unassert(!pthread_mutex_init(lock, 0));
++  }
++}
++
+ #else /* HAVE_THREADS */
+ #include <signal.h>
+ 
+@@ -77,6 +89,8 @@ static inline int MutexInitDebug_(pthread_mutex_t *m,
+ #define LOCK(x)   (void)0
+ #define UNLOCK(x) (void)0
+ 
++#define UnlockForked(x, pid) (void)(pid)
++
+ #define PTHREAD_ONCE_INIT_         0
+ #define PTHREAD_MUTEX_INITIALIZER_ 0
+ 

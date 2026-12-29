@@ -1,0 +1,865 @@
+blink patch 0048: locked instructions decide in one place how to be atomic, and under -m on a page boundary they are
+
+Bug: each locked instruction works with the host's atomics if its operand is aligned, else with plain loads and stores
+under the bus lock, and each had its own test for that. With -m an operand that crosses a page is this thread's copy.
+The copy is aligned, so the test said "atomic", on memory nobody else sees; and for those that did take the bus lock,
+the lock went by the address of the copy, another one in each thread, and the store to memory came after the unlock
+and the barrier. So such an instruction was neither atomic nor a barrier.
+
+Fix: lockop.h. BeginAtomic() says whether the host's atomics can do it, for every locked instruction alike. If not,
+LockOperand() locks the bus by the memory's own address, both pages', and copies the operand again now that it's
+locked; UnlockOperand() stores the copy, unlocks, and then has the barrier.
+
+Repro: test/fixtures/blink/lockatomic.c (test/blink-build.test.cjs "patches 0048 to 0051"), its "page" lines: one
+thread adds 2 to a quadword 50000 times with `lock add`, the other changes its lowest bit with the instruction named,
+an even number of times.
+Evidence (2026-12-26, linux-x64), rounds of 5 that lost something, with -m, with and without -j:
+- natively: 0 for each.
+- before (the same instructions in their first versions, without this patch): 5 of 5 for xor, inc-dec, xadd, btc,
+  bts-btr, cmpxchg and cmpxchg8b. After, with 0049 and 0050: 0. Linear memory: 0 before but for btc, see 0049.
+On an Apple M1 (NetBSD 11.0_RC2 arm64 VM, 2026-12-26, -m): `lock add` across a page against xor lost something in 172
+of 712000 rounds and against btc in 163 of 667000 without 0041-0055; 0 of 286000 and 0 of 303000 with them.
+The barrier: store-buffering tests (see 0041) with lock add, xchg and a store across a page or a cache line saw
+nothing forbidden there, but nor did they without these patches, so they show no harm and no more.
+If either page is gone by the time the bus is locked, because another thread unmapped it, the instruction faults (by
+reading; no test).
+Still not atomic against each other: a locked instruction that takes the bus lock, and one on an aligned part of its
+operand or around it, which doesn't. x86 does that, at great cost. Measured with a scratch fixture: `lock addl` or
+`lock addb` on part of a misaligned `lock xorq`, and an aligned `lock addq` against a misaligned `lock xorl` inside
+it, lose something in 5 of 5 rounds on linux-x64 in all four modes and on arm64 under qemu, with this patch as
+without; 0 of 5 on the hosts of 0051. Plain stores to part of a misaligned operand can get lost the same way, if they
+come in the middle. No compiler is expected to make any of these.
+Cost (perf's user instructions per guest instruction, linux-x64, gcc, with 0041-0052 against versions of them without
+this one rule): aligned `lock add`, xchg, cmpxchg and bts 1 to 3 more, of 143 to 385. Misaligned, 21 more. Across a
+page under -m 1419 against 799. Others unchanged.
+
+diff --git a/blink/alu1.c b/blink/alu1.c
+index a1eb04e..e7911f4 100644
+--- a/blink/alu1.c
++++ b/blink/alu1.c
+@@ -24,6 +24,7 @@
+ #include "bus.h"
+ #include "endian.h"
+ #include "flags.h"
++#include "lockop.h"
+ #include "modrm.h"
+ #include "rde.h"
+ #include "stats.h"
+@@ -38,7 +39,7 @@ static void AluEb(P, aluop_f op) {
+       z = Little8(op(m, Little8(x), 0));
+     } while (!atomic_compare_exchange_weak_explicit(
+         (_Atomic(u8) *)p, &x, z, memory_order_release, memory_order_relaxed));
+-    LockFence();
++    EndAtomic();
+   } else {
+     Store8(p, op(m, Load8(p), 0));
+   }
+@@ -72,7 +73,7 @@ static void AluEvqp(P, const aluop_f ops[4]) {
+   if (Rexw(rde)) {
+     p = GetModrmRegisterWordPointerWrite8(A);
+ #if CAN_64BIT
+-    if (Lock(rde) && !((uintptr_t)p & 7)) {
++    if (Lock(rde) && BeginAtomic(m, p, 8)) {
+       u64 x, z;
+       x = atomic_load_explicit((_Atomic(u64) *)p, memory_order_acquire);
+       do {
+@@ -80,41 +81,41 @@ static void AluEvqp(P, const aluop_f ops[4]) {
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u64) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_relaxed));
+-      LockFence();
++      EndAtomic();
+       return;
+     }
+ #endif
+     if (!Lock(rde)) {
+       Store64(p, f(m, Load64(p), 0));
+     } else {
+-      LockBus(p, p + 7);
++      LockOperand(m, p, 8);
+       Store64Unlocked(p, f(m, Load64Unlocked(p), 0));
+-      UnlockBus();
++      UnlockOperand(m);
+     }
+   } else if (!Osz(rde)) {
+     u32 x, z;
+     p = GetModrmRegisterWordPointerWrite4(A);
+-    if (Lock(rde) && !((uintptr_t)p & 3)) {
++    if (Lock(rde) && BeginAtomic(m, p, 4)) {
+       x = atomic_load_explicit((_Atomic(u32) *)p, memory_order_acquire);
+       do {
+         z = Little32(f(m, Little32(x), 0));
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u32) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_relaxed));
+-      LockFence();
++      EndAtomic();
+     } else {
+       if (Lock(rde))
+-        LockBus(p, p + 3);
++        LockOperand(m, p, 4);
+       Store32(p, f(m, Load32(p), 0));
+       if (Lock(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+     if (IsModrmRegister(rde)) {
+       Put32(p + 4, 0);
+     }
+   } else {
+     p = GetModrmRegisterWordPointerWrite2(A);
+-    if (Lock(rde) && !((uintptr_t)p & 1)) {
++    if (Lock(rde) && BeginAtomic(m, p, 2)) {
+       u16 x, z;
+       x = atomic_load_explicit((_Atomic(u16) *)p, memory_order_acquire);
+       do {
+@@ -122,13 +123,13 @@ static void AluEvqp(P, const aluop_f ops[4]) {
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u16) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_relaxed));
+-      LockFence();
++      EndAtomic();
+     } else {
+       if (Lock(rde))
+-        LockBus(p, p + 1);
++        LockOperand(m, p, 2);
+       Store16(p, f(m, Load16(p), 0));
+       if (Lock(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+   }
+ }
+diff --git a/blink/alu2.c b/blink/alu2.c
+index 053ce3a..2e1bbb6 100644
+--- a/blink/alu2.c
++++ b/blink/alu2.c
+@@ -24,6 +24,7 @@
+ #include "bus.h"
+ #include "endian.h"
+ #include "flags.h"
++#include "lockop.h"
+ #include "log.h"
+ #include "machine.h"
+ #include "modrm.h"
+@@ -78,7 +79,7 @@ void OpAlub(P) {
+       z = Little8(f(m, Little8(x), y));
+     } while (!atomic_compare_exchange_weak_explicit(
+         (_Atomic(u8) *)p, &x, z, memory_order_release, memory_order_relaxed));
+-    LockFence();
++    EndAtomic();
+   } else {
+     x = Load8(p);
+     y = Get8(q);
+@@ -97,7 +98,7 @@ void OpAluw(P) {
+   if (Rexw(rde)) {
+     p = GetModrmRegisterWordPointerWrite8(A);
+ #if CAN_64BIT
+-    if (Lock(rde) && !((uintptr_t)p & 7)) {
++    if (Lock(rde) && BeginAtomic(m, p, 8)) {
+       u64 x, y, z;
+       x = atomic_load_explicit((_Atomic(u64) *)p, memory_order_acquire);
+       y = atomic_load_explicit((_Atomic(u64) *)q, memory_order_relaxed);
+@@ -107,7 +108,7 @@ void OpAluw(P) {
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u64) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_relaxed));
+-      LockFence();
++      EndAtomic();
+       return;
+     }
+ #endif
+@@ -115,12 +116,12 @@ void OpAluw(P) {
+     /* The integrity of a bus lock is not affected by the alignment of
+        the memory field. ──Intel V.3 §8.1.2.2 */
+     if (Lock(rde)) {
+-      LockBus(p, p + 7);
++      LockOperand(m, p, 8);
+       x = Load64Unlocked(p);
+       y = Get64(q);
+       z = f(m, x, y);
+       Store64Unlocked(p, z);
+-      UnlockBus();
++      UnlockOperand(m);
+     } else {
+       x = Load64(p);
+       y = Get64(q);
+@@ -133,7 +134,7 @@ void OpAluw(P) {
+     if (IsModrmRegister(rde)) {
+       Put32(p + 4, 0);
+     }
+-    if (Lock(rde) && !((uintptr_t)p & 3)) {
++    if (Lock(rde) && BeginAtomic(m, p, 4)) {
+       x = atomic_load_explicit((_Atomic(u32) *)p, memory_order_acquire);
+       y = atomic_load_explicit((_Atomic(u32) *)q, memory_order_relaxed);
+       y = Little32(y);
+@@ -142,21 +143,21 @@ void OpAluw(P) {
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u32) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_relaxed));
+-      LockFence();
++      EndAtomic();
+     } else {
+       if (Lock(rde))
+-        LockBus(p, p + 3);
++        LockOperand(m, p, 4);
+       x = Load32(p);
+       y = Get32(q);
+       z = f(m, x, y);
+       Store32(p, z);
+       if (Lock(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+   } else {
+     u16 x, y, z;
+     p = GetModrmRegisterWordPointerWrite2(A);
+-    if (Lock(rde) && !((uintptr_t)p & 1)) {
++    if (Lock(rde) && BeginAtomic(m, p, 2)) {
+       x = atomic_load_explicit((_Atomic(u16) *)p, memory_order_acquire);
+       y = atomic_load_explicit((_Atomic(u16) *)q, memory_order_relaxed);
+       y = Little16(y);
+@@ -165,16 +166,16 @@ void OpAluw(P) {
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u16) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_relaxed));
+-      LockFence();
++      EndAtomic();
+     } else {
+       if (Lock(rde))
+-        LockBus(p, p + 1);
++        LockOperand(m, p, 2);
+       x = Load16(p);
+       y = Get16(q);
+       z = f(m, x, y);
+       Store16(p, z);
+       if (Lock(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+   }
+   if (IsMakingPath(m) && !Lock(rde)) {
+diff --git a/blink/alui.c b/blink/alui.c
+index 2e7dfd0..87ba697 100644
+--- a/blink/alui.c
++++ b/blink/alui.c
+@@ -20,6 +20,7 @@
+ #include "builtin.h"
+ #include "bus.h"
+ #include "flags.h"
++#include "lockop.h"
+ #include "machine.h"
+ #include "modrm.h"
+ #include "rde.h"
+@@ -97,7 +98,7 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+   switch (RegLog2(rde)) {
+     case 3:
+ #if CAN_64BIT
+-      if (!((uintptr_t)p & 7)) {
++      if (BeginAtomic(m, p, 8)) {
+         u64 x, z;
+         x = atomic_load_explicit((_Atomic(u64) *)p, memory_order_acquire);
+         do {
+@@ -105,16 +106,16 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+         } while (!atomic_compare_exchange_weak_explicit((_Atomic(u64) *)p, &x,
+                                                         z, memory_order_release,
+                                                         memory_order_relaxed));
+-        LockFence();
++        EndAtomic();
+         return;
+       }
+ #endif
+-      LockBus(p, p + 7);
++      LockOperand(m, p, 8);
+       Store64Unlocked(p, op(m, Load64Unlocked(p), uimm0));
+-      UnlockBus();
++      UnlockOperand(m);
+       break;
+     case 2:
+-      if (!((uintptr_t)p & 3)) {
++      if (BeginAtomic(m, p, 4)) {
+         u32 x, z;
+         x = atomic_load_explicit((_Atomic(u32) *)p, memory_order_acquire);
+         do {
+@@ -122,15 +123,15 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+         } while (!atomic_compare_exchange_weak_explicit((_Atomic(u32) *)p, &x,
+                                                         z, memory_order_release,
+                                                         memory_order_relaxed));
+-        LockFence();
++        EndAtomic();
+         return;
+       }
+-      LockBus(p, p + 3);
++      LockOperand(m, p, 4);
+       Store32(p, op(m, Load32(p), uimm0));
+-      UnlockBus();
++      UnlockOperand(m);
+       break;
+     case 1:
+-      if (!((uintptr_t)p & 1)) {
++      if (BeginAtomic(m, p, 2)) {
+         u16 x, z;
+         x = atomic_load_explicit((_Atomic(u16) *)p, memory_order_acquire);
+         do {
+@@ -138,12 +139,12 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+         } while (!atomic_compare_exchange_weak_explicit((_Atomic(u16) *)p, &x,
+                                                         z, memory_order_release,
+                                                         memory_order_relaxed));
+-        LockFence();
++        EndAtomic();
+         return;
+       }
+-      LockBus(p, p + 1);
++      LockOperand(m, p, 2);
+       Store16(p, op(m, Load16(p), uimm0));
+-      UnlockBus();
++      UnlockOperand(m);
+       break;
+     case 0: {
+       u8 x, z;
+@@ -152,7 +153,7 @@ static void AluiLocked(P, u8 *p, aluop_f op) {
+         z = Little8(op(m, Little8(x), uimm0));
+       } while (!atomic_compare_exchange_weak_explicit(
+           (_Atomic(u8) *)p, &x, z, memory_order_release, memory_order_relaxed));
+-      LockFence();
++      EndAtomic();
+       break;
+     }
+     default:
+diff --git a/blink/bit.c b/blink/bit.c
+index a5ec7e4..bb78939 100644
+--- a/blink/bit.c
++++ b/blink/bit.c
+@@ -18,6 +18,7 @@
+ ╚─────────────────────────────────────────────────────────────────────────────*/
+ #include "bus.h"
+ #include "flags.h"
++#include "lockop.h"
+ #include "machine.h"
+ #include "modrm.h"
+ #include "rde.h"
+@@ -60,7 +61,7 @@ void OpBit(P) {
+     p = ReserveAddress(m, v, 1 << w, op != 4);
+   }
+   if (Lock(rde))
+-    LockBus(p, p + (1 << w) - 1);
++    LockOperand(m, p, 1 << w);
+   y = 1;
+   y <<= bit;
+   if (Lock(rde)) {
+@@ -86,5 +87,5 @@ void OpBit(P) {
+   }
+   WriteRegisterOrMemory(rde, p, z);
+   if (Lock(rde))
+-    UnlockBus();
++    UnlockOperand(m);
+ }
+diff --git a/blink/bus.c b/blink/bus.c
+index 4a2b4a9..eda44c9 100644
+--- a/blink/bus.c
++++ b/blink/bus.c
+@@ -30,6 +30,7 @@
+ #include "builtin.h"
+ #include "dll.h"
+ #include "endian.h"
++#include "lockop.h"
+ #include "log.h"
+ #include "machine.h"
+ #include "macros.h"
+@@ -453,6 +454,33 @@ void AbandonBus(void) {
+ #endif
+ }
+ 
++// Begins a locked instruction that can't be atomic. See BeginAtomic().
++void LockOperand(struct Machine *m, u8 *p, size_t n) {
++  i64 v;
++  u8 *a, *b;
++  if (!(v = m->stashaddr)) {
++    LockBus(p, p + n - 1);
++    return;
++  }
++  // p is a copy that ReserveAddress() made. what everyone who uses this memory
++  // has in common is the memory, so lock that, and then copy it again
++  // (which another thread may have unmapped by now. a fault lets go of the bus)
++  if (!(a = LookupAddress(m, v)))
++    ThrowSegmentationFault(m, v);
++  if (!(b = LookupAddress(m, v + n - 1)))
++    ThrowSegmentationFault(m, v + n - 1);
++  LockBus(a, b);
++  if (CopyFromUser(m, p, v, n) == -1)
++    ThrowSegmentationFault(m, v);
++}
++
++void UnlockOperand(struct Machine *m) {
++  // before others may use the memory, and before the barrier
++  if (m->stashaddr)
++    CommitStash(m);
++  UnlockBus();
++}
++
+ i64 Load8(const u8 p[1]) {
+   return atomic_load_explicit((_Atomic(u8) *)p, memory_order_acquire);
+ }
+diff --git a/blink/cmpxchg.c b/blink/cmpxchg.c
+index 0bca287..74dcf5b 100644
+--- a/blink/cmpxchg.c
++++ b/blink/cmpxchg.c
+@@ -22,6 +22,7 @@
+ #include "bus.h"
+ #include "endian.h"
+ #include "flags.h"
++#include "lockop.h"
+ #include "log.h"
+ #include "machine.h"
+ #include "modrm.h"
+@@ -38,7 +39,7 @@ void OpCmpxchgEbAlGb(P) {
+       atomic_load_explicit((_Atomic(u8) *)q, memory_order_relaxed),
+       memory_order_acq_rel, memory_order_acquire);
+   if (Lock(rde))
+-    LockFence();
++    EndAtomic();
+   Sub8(m, Get8(m->ax), Little8(ax));
+   atomic_store_explicit((_Atomic(u8) *)m->ax, ax, memory_order_relaxed);
+ }
+@@ -49,21 +50,21 @@ static void LockCmpxchgMem32(struct Machine *m, u64 rde, u8 *p) {
+   u32 x, z;
+   bool didit;
+   q = RegRexrReg(m, rde);
+-  if (!((uintptr_t)p & 3)) {
++  if (BeginAtomic(m, p, 4)) {
+     x = atomic_load_explicit((_Atomic(u32) *)m->ax, memory_order_relaxed);
+     LockFence();
+     didit = atomic_compare_exchange_strong_explicit(
+         (_Atomic(u32) *)p, &x,
+         atomic_load_explicit((_Atomic(u32) *)q, memory_order_relaxed),
+         memory_order_acq_rel, memory_order_acquire);
+-    LockFence();
++    EndAtomic();
+     z = Get32(m->ax) - Little32(x);
+     c = Get32(m->ax) < z;
+     m->flags = (m->flags & ~(CF | ZF)) | c << FLAGS_CF | !z << FLAGS_ZF;
+     if (!didit)
+       Put64(m->ax, Little32(x));
+   } else {
+-    LockBus(p, p + 3);
++    LockOperand(m, p, 4);
+     x = Load32(p);
+     Sub32(m, Get32(m->ax), x);
+     if ((didit = x == Get32(m->ax))) {
+@@ -71,7 +72,7 @@ static void LockCmpxchgMem32(struct Machine *m, u64 rde, u8 *p) {
+     } else {
+       Put64(m->ax, x);
+     }
+-    UnlockBus();
++    UnlockOperand(m);
+   }
+ }
+ 
+@@ -82,21 +83,21 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+   if (Rexw(rde)) {
+     u64 x;
+ #if CAN_64BIT
+-    if (Lock(rde) && !((uintptr_t)p & 7)) {
++    if (Lock(rde) && BeginAtomic(m, p, 8)) {
+       x = atomic_load_explicit((_Atomic(u64) *)m->ax, memory_order_relaxed);
+       LockFence();
+       atomic_compare_exchange_strong_explicit(
+           (_Atomic(u64) *)p, &x,
+           atomic_load_explicit((_Atomic(u64) *)q, memory_order_relaxed),
+           memory_order_acq_rel, memory_order_acquire);
+-      LockFence();
++      EndAtomic();
+       Sub64(m, Get64(m->ax), Little64(x));
+       atomic_store_explicit((_Atomic(u64) *)m->ax, x, memory_order_relaxed);
+       return;
+     }
+ #endif
+     if (Lock(rde)) {
+-      LockBus(p, p + 7);
++      LockOperand(m, p, 8);
+       x = Load64Unlocked(p);
+       Sub64(m, Get64(m->ax), x);
+       if ((didit = x == Get64(m->ax))) {
+@@ -104,7 +105,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+       } else {
+         Put64(m->ax, x);
+       }
+-      UnlockBus();
++      UnlockOperand(m);
+     } else {
+       x = Load64(p);
+       Sub64(m, Get64(m->ax), x);
+@@ -115,7 +116,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+       }
+     }
+   } else if (!Osz(rde)) {
+-    if (Lock(rde) && !((uintptr_t)p & 3)) {
++    if (Lock(rde) && BeginAtomic(m, p, 4)) {
+       u32 ax =
+           atomic_load_explicit((_Atomic(u32) *)m->ax, memory_order_relaxed);
+       LockFence();
+@@ -123,13 +124,13 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+           (_Atomic(u32) *)p, &ax,
+           atomic_load_explicit((_Atomic(u32) *)q, memory_order_relaxed),
+           memory_order_acq_rel, memory_order_acquire);
+-      LockFence();
++      EndAtomic();
+       Sub32(m, Get32(m->ax), Little32(ax));
+       if (!didit)
+         Put64(m->ax, Little32(ax));
+     } else {
+       if (Lock(rde))
+-        LockBus(p, p + 3);
++        LockOperand(m, p, 4);
+       u32 x = Load32(p);
+       Sub32(m, Get32(m->ax), x);
+       if ((didit = x == Get32(m->ax))) {
+@@ -138,13 +139,13 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+         Put64(m->ax, x);
+       }
+       if (Lock(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+     if (IsModrmRegister(rde)) {
+       Put32(p + 4, 0);
+     }
+   } else {
+-    if (Lock(rde) && !((uintptr_t)p & 1)) {
++    if (Lock(rde) && BeginAtomic(m, p, 2)) {
+       u16 ax =
+           atomic_load_explicit((_Atomic(u16) *)m->ax, memory_order_relaxed);
+       LockFence();
+@@ -152,12 +153,12 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+           (_Atomic(u16) *)p, &ax,
+           atomic_load_explicit((_Atomic(u16) *)q, memory_order_relaxed),
+           memory_order_acq_rel, memory_order_acquire);
+-      LockFence();
++      EndAtomic();
+       Sub16(m, Get16(m->ax), Little16(ax));
+       atomic_store_explicit((_Atomic(u16) *)m->ax, ax, memory_order_relaxed);
+     } else {
+       if (Lock(rde))
+-        LockBus(p, p + 1);
++        LockOperand(m, p, 2);
+       u16 x = Load16(p);
+       Sub16(m, Get16(m->ax), x);
+       if ((didit = x == Get16(m->ax))) {
+@@ -166,7 +167,7 @@ static void Cmpxchg(struct Machine *m, u64 rde, u8 *p) {
+         Put16(m->ax, x);
+       }
+       if (Lock(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+   }
+ }
+diff --git b/blink/lockop.h b/blink/lockop.h
+new file mode 100644
+index 0000000..56428bb
+--- /dev/null
++++ b/blink/lockop.h
+@@ -0,0 +1,35 @@
++#ifndef BLINK_LOCKOP_H_
++#define BLINK_LOCKOP_H_
++#include "builtin.h"
++#include "bus.h"
++#include "machine.h"
++
++// Every instruction with a lock prefix, and xchg with memory, does its load and
++// store in one of two ways: with one of the host's atomics, or with plain ones
++// under the bus lock. The first knows nothing of the second, so all that work
++// on the same operand have to go the same way. They ask here which it is.
++//
++//   if (BeginAtomic(m, p, n)) {
++//     // atomic operation on the n bytes at p
++//     EndAtomic();
++//   } else {
++//     LockOperand(m, p, n);
++//     // loads and stores of the n bytes at p
++//     UnlockOperand(m);
++//   }
++//
++// An operand that isn't aligned can't be done with the host's atomics. Nor can
++// one that crosses a page, unless memory is linear, for then p is this thread's
++// own copy, which CommitStash() stores.
++static inline bool BeginAtomic(struct Machine *m, const u8 *p, size_t n) {
++  return !((uintptr_t)p & (n - 1)) && !m->stashaddr && (n < 8 || CAN_64BIT);
++}
++
++static inline void EndAtomic(void) {
++  LockFence();
++}
++
++void LockOperand(struct Machine *, u8 *, size_t);
++void UnlockOperand(struct Machine *);
++
++#endif /* BLINK_LOCKOP_H_ */
+diff --git a/blink/machine.c b/blink/machine.c
+index 185cce1..e01d29c 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -37,6 +37,7 @@
+ #include "fpu.h"
+ #include "jit.h"
+ #include "likely.h"
++#include "lockop.h"
+ #include "log.h"
+ #include "macros.h"
+ #include "map.h"
+@@ -242,7 +243,7 @@ static void OpCmpxchg8b(P) {
+   uint32_t d, a;
+   p = ComputeReserveAddressRead(A, 8);
+   if (Lock(rde))
+-    LockBus(p, p + 7);
++    LockOperand(m, p, 8);
+   a = Read32(p + 0);
+   d = Read32(p + 4);
+   if (a == Read32(m->ax) && d == Read32(m->dx)) {
+@@ -255,7 +256,7 @@ static void OpCmpxchg8b(P) {
+     Write32(m->dx, d);
+   }
+   if (Lock(rde))
+-    UnlockBus();
++    UnlockOperand(m);
+ }
+ 
+ static void OpCmpxchg16b(P) {
+@@ -263,7 +264,7 @@ static void OpCmpxchg16b(P) {
+   uint64_t d, a;
+   p = ComputeReserveAddressRead(A, 16);
+   if (Lock(rde))
+-    LockBus(p, p + 15);
++    LockOperand(m, p, 16);
+   a = Read64(p + 0);
+   d = Read64(p + 8);
+   if (a == Read64(m->ax) && d == Read64(m->dx)) {
+@@ -276,7 +277,7 @@ static void OpCmpxchg16b(P) {
+     Write64(m->dx, d);
+   }
+   if (Lock(rde))
+-    UnlockBus();
++    UnlockOperand(m);
+ }
+ 
+ static void Op1c7(P) {
+diff --git a/blink/xadd.c b/blink/xadd.c
+index 8c5f0ae..831d542 100644
+--- a/blink/xadd.c
++++ b/blink/xadd.c
+@@ -23,6 +23,7 @@
+ #include "builtin.h"
+ #include "bus.h"
+ #include "endian.h"
++#include "lockop.h"
+ #include "log.h"
+ #include "machine.h"
+ #include "modrm.h"
+@@ -42,7 +43,7 @@ void OpXaddEbGb(P) {
+       z = Little8(Add8(m, Little8(x), y));
+     } while (!atomic_compare_exchange_weak_explicit(
+         (_Atomic(u8) *)p, &x, z, memory_order_release, memory_order_acquire));
+-    LockFence();
++    EndAtomic();
+   } else {
+     x = Load8(p);
+     y = Get8(q);
+@@ -59,7 +60,7 @@ void OpXaddEvqpGvqp(P) {
+   if (Rexw(rde)) {
+     u64 x, y, z;
+ #if CAN_64BIT
+-    if (Lock(rde) && !((uintptr_t)p & 7)) {
++    if (Lock(rde) && BeginAtomic(m, p, 8)) {
+       x = atomic_load_explicit((_Atomic(u64) *)p, memory_order_acquire);
+       y = atomic_load_explicit((_Atomic(u64) *)q, memory_order_relaxed);
+       y = Little64(y);
+@@ -69,18 +70,18 @@ void OpXaddEvqpGvqp(P) {
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u64) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_acquire));
+-      LockFence();
++      EndAtomic();
+       return;
+     }
+ #endif
+     if (Lock(rde)) {
+-      LockBus(p, p + 7);
++      LockOperand(m, p, 8);
+       x = Load64Unlocked(p);
+       y = Get64(q);
+       z = Add64(m, x, y);
+       Put64(q, x);
+       Store64Unlocked(p, z);
+-      UnlockBus();
++      UnlockOperand(m);
+     } else {
+       x = Load64(p);
+       y = Get64(q);
+@@ -90,7 +91,7 @@ void OpXaddEvqpGvqp(P) {
+     }
+   } else if (!Osz(rde)) {
+     u32 x, y, z;
+-    if (Lock(rde) && !((uintptr_t)p & 3)) {
++    if (Lock(rde) && BeginAtomic(m, p, 4)) {
+       x = atomic_load_explicit((_Atomic(u32) *)p, memory_order_acquire);
+       y = atomic_load_explicit((_Atomic(u32) *)q, memory_order_relaxed);
+       y = Little32(y);
+@@ -100,17 +101,17 @@ void OpXaddEvqpGvqp(P) {
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u32) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_acquire));
+-      LockFence();
++      EndAtomic();
+     } else {
+       if (Lock(rde))
+-        LockBus(p, p + 3);
++        LockOperand(m, p, 4);
+       x = Load32(p);
+       y = Get32(q);
+       z = Add32(m, x, y);
+       Put32(q, x);
+       Store32(p, z);
+       if (Lock(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+     Put32(q + 4, 0);
+     if (IsModrmRegister(rde)) {
+@@ -118,7 +119,7 @@ void OpXaddEvqpGvqp(P) {
+     }
+   } else {
+     u16 x, y, z;
+-    if (Lock(rde) && !((uintptr_t)p & 1)) {
++    if (Lock(rde) && BeginAtomic(m, p, 2)) {
+       x = atomic_load_explicit((_Atomic(u16) *)p, memory_order_acquire);
+       y = atomic_load_explicit((_Atomic(u16) *)q, memory_order_relaxed);
+       y = Little16(y);
+@@ -128,17 +129,17 @@ void OpXaddEvqpGvqp(P) {
+       } while (!atomic_compare_exchange_weak_explicit((_Atomic(u16) *)p, &x, z,
+                                                       memory_order_release,
+                                                       memory_order_acquire));
+-      LockFence();
++      EndAtomic();
+     } else {
+       if (Lock(rde))
+-        LockBus(p, p + 1);
++        LockOperand(m, p, 2);
+       x = Load16(p);
+       y = Get16(q);
+       z = Add16(m, x, y);
+       Put16(q, x);
+       Store16(p, z);
+       if (Lock(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+   }
+ }
+diff --git a/blink/xchg.c b/blink/xchg.c
+index b3685f1..827caf4 100644
+--- a/blink/xchg.c
++++ b/blink/xchg.c
+@@ -22,6 +22,7 @@
+ #include "builtin.h"
+ #include "bus.h"
+ #include "endian.h"
++#include "lockop.h"
+ #include "machine.h"
+ #include "modrm.h"
+ #include "thread.h"
+@@ -35,7 +36,7 @@ void OpXchgGbEb(P) {
+   if (!IsModrmRegister(rde)) {
+     p = ComputeReserveAddressWrite1(A);
+     *q = atomic_exchange_explicit((_Atomic(u8) *)p, *q, memory_order_acq_rel);
+-    LockFence();
++    EndAtomic();
+   } else {
+     p = ByteRexbRm(m, rde);
+     x = Get8(q);
+@@ -50,7 +51,7 @@ void OpXchgGvqpEvqp(P) {
+   u8 *p = GetModrmRegisterWordPointerWriteOszRexw(A);
+   if (Rexw(rde)) {
+ #if CAN_64BIT
+-    if (!IsModrmRegister(rde) && !((uintptr_t)p & 7)) {
++    if (!IsModrmRegister(rde) && BeginAtomic(m, p, 8)) {
+       atomic_store_explicit(
+           (_Atomic(u64) *)q,
+           atomic_exchange_explicit(
+@@ -58,7 +59,7 @@ void OpXchgGvqpEvqp(P) {
+               atomic_load_explicit((_Atomic(u64) *)q, memory_order_relaxed),
+               memory_order_acq_rel),
+           memory_order_relaxed);
+-      LockFence();
++      EndAtomic();
+       return;
+     }
+ #endif
+@@ -69,15 +70,15 @@ void OpXchgGvqpEvqp(P) {
+       Put64(q, y);
+       Put64(p, x);
+     } else {
+-      LockBus(p, p + 7);
++      LockOperand(m, p, 8);
+       y = Load64Unlocked(p);
+       x = Get64(q);
+       Put64(q, y);
+       Store64Unlocked(p, x);
+-      UnlockBus();
++      UnlockOperand(m);
+     }
+   } else if (!Osz(rde)) {
+-    if (!IsModrmRegister(rde) && !((uintptr_t)p & 3)) {
++    if (!IsModrmRegister(rde) && BeginAtomic(m, p, 4)) {
+       atomic_store_explicit(
+           (_Atomic(u32) *)q,
+           atomic_exchange_explicit(
+@@ -85,24 +86,24 @@ void OpXchgGvqpEvqp(P) {
+               atomic_load_explicit((_Atomic(u32) *)q, memory_order_relaxed),
+               memory_order_acq_rel),
+           memory_order_relaxed);
+-      LockFence();
++      EndAtomic();
+     } else {
+       u32 x, y;
+       if (!IsModrmRegister(rde))
+-        LockBus(p, p + 3);
++        LockOperand(m, p, 4);
+       y = Load32(p);
+       x = Read32(q);
+       Write32(q, y);
+       Store32(p, x);
+       if (!IsModrmRegister(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+     Write32(q + 4, 0);
+     if (IsModrmRegister(rde)) {
+       Write32(p + 4, 0);
+     }
+   } else {
+-    if (!IsModrmRegister(rde) && !((uintptr_t)p & 1)) {
++    if (!IsModrmRegister(rde) && BeginAtomic(m, p, 2)) {
+       atomic_store_explicit(
+           (_Atomic(u16) *)q,
+           atomic_exchange_explicit(
+@@ -110,17 +111,17 @@ void OpXchgGvqpEvqp(P) {
+               atomic_load_explicit((_Atomic(u16) *)q, memory_order_relaxed),
+               memory_order_acq_rel),
+           memory_order_relaxed);
+-      LockFence();
++      EndAtomic();
+     } else {
+       u16 x, y;
+       if (!IsModrmRegister(rde))
+-        LockBus(p, p + 1);
++        LockOperand(m, p, 2);
+       y = Load16(p);
+       x = Read16(q);
+       Write16(q, y);
+       Store16(p, x);
+       if (!IsModrmRegister(rde))
+-        UnlockBus();
++        UnlockOperand(m);
+     }
+   }
+ }

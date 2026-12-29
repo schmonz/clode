@@ -1,0 +1,842 @@
+blink patch 0045: every other memory operand keeps x86's order on weakly ordered hosts: SSE and AVX arithmetic, x87, and
+the string instructions
+
+Bug: 0042 ordered the moves. An instruction that computes with a vector memory operand (paddq (%rsi),%xmm0) still loaded
+it with plain loads, through a pointer that a getter in modrm.c hands out, so a later load could pass it. So did
+cvtsi2sd, pinsr, x87 loads, and AVX's own loads; x87 stores, pextr, maskmovdqu and a few AVX stores had nothing ahead of
+them. The string instructions had their fences the wrong way round: an acquire fence before the first load and a release
+fence after the last store. That does not keep an earlier store ahead of theirs, nor one element in order with the next.
+
+Fix:
+- Loads through a pointer, in one place. FetchOperand() (bus.h) loads the operand into a buffer of the thread's, then
+  does LoadFence(), and the instruction reads the buffer. The getters for read-only vector operands use it
+  (GetXmmAddress, GetMmxAddress, GetModrmRegister{Xmm,Mm}PointerRead*, and GetLoadOperand for sse41.c and avx.c), and
+  x87's FpuLoad(). On x86 hosts it returns the pointer as it was, and nothing is emitted. ssemov.c's own fences after
+  such a getter go.
+- The JIT's code for such instructions gives their kernel a pointer to guest memory. Jitter()'s new 'R' puts a `dmb
+  ishld` after the kernel has run, on arm64 and for memory operands only.
+- cmpxchg8b and cmpxchg16b, which write through their operand, take it from ComputeReserveAddressRead() as it was;
+  movdqa's store has GetXmmStoreAddress().
+- StoreFence() ahead of x87 stores (one place, FpuStore()), pextr, extractps, maskmovdqu, vextractf128 and vcvtps2ph.
+- String instructions: each element's load is followed by LoadFence(), each store has StoreFence() ahead. For rep movs
+  and rep stos with the direction flag clear, and rep movsb with it set, the whole instruction is ordered against what
+  comes before and after, not its elements among themselves: Blink copies with memmove(), whose order is the C
+  library's. For the stores x86 allows that (Intel SDM vol. 3, "Fast-String Operation and Out-of-Order Stores", from
+  memory). It does not for the loads of a rep movs, nor for rep movsb backward, which isn't a fast one. So a program
+  that polls memory with a forward rep movs, and relies on the order of its elements, may see them out of order. Left
+  so on purpose: one element at a time would cost every large copy its memmove().
+- CopyFromUser() and CopyToUser() (fxsave, xsave, vmaskmov, gathers, system calls): a fence after, and one ahead.
+- fnstenv went through FpuStore()'s buffer of 10 bytes with its 28 when it crossed a page: Blink wrote past the end of a
+  buffer on its own stack. The buffer now fits fnsave's 108, which uses it too.
+
+Not changed: push, pop, call, ret, enter and leave have no fence. A thread's stack is ordered against its other
+accesses only as far as those have fences: what it pushed is seen before a flag it stores later, and what it pops is
+loaded after a flag it loaded before. Only a push that is itself the flag, or a pop that loads it, would not be.
+Fencing them would add a barrier to every call and return. Measured on the M1 (2026-12-26): a push as the flag was
+seen too early 854 times in 471000 rounds with linear memory, 7 in 671000 with -m. Nor is a load of more than 8 bytes
+promised to be seen in one piece, which x86 doesn't promise either.
+
+Cost on arm64: a barrier per memory operand of these instructions. Measured on the M1 VM: a load 0.108 ns, a load with
+`dmb ishld` 0.635; a store 0.164, with `dmb ish` 0.661. So about 0.5 ns on instructions that take Blink tens of ns
+through a C function, and a few ns in JIT code. The copy is a load and a store more. PREDICTION: not seen in Claude
+Code's timings. A scan of single elements (repne scasb) gets it per byte.
+
+Repro: message-passing litmus tests (see 0042) with each kind of operand, on an arm64 CPU; qemu on an x86 host can't
+show them. For fnstenv: test/fixtures/blink/x87env.c (test/blink-build.test.cjs "patch 0045").
+
+Evidence:
+- Apple M1, NetBSD 11.0_RC2 arm64 VM, with 0041-0044 and without this (2026-12-25), forbidden outcomes with -m and
+  with linear memory: 113 and 126 for a paddq (%rsi),%xmm0 of the flag in one set of tests, 0 and 6 in another.
+- The same VM with 0041-0053 (2026-12-26): 0 in all 81 tests of x86's order, 43.1 million rounds with -m and 37.0
+  million with linear memory; without them 755 in 27.0 million and 154333 in 42.3 million. 27 and 33 of the tests can
+  see a violation there; the others show nothing.
+  Cost there, with an earlier version: every kind of instruction within 10% of what it took without these patches.
+- x87env.c, 2026-12-26, linux-arm64 under qemu 10.2.1, -m, with and without -j: before, Blink itself died of SIGSEGV
+  (rc 139); after, "0 of 29 places wrong", "0 of 109", rc 0. On linux-x64 the overflow did no visible harm: right
+  before and after.
+- a scratch fixture (ops.c, not committed: 131 checksums over the results of the instructions touched, at page ends
+  too), linux-x64 and linux-arm64 under qemu, -m, linear memory, and -m -j: the same as natively but for what 0052
+  fixes. With 0052 all 131.
+- Not enough on a host whose compiler may not assume that misaligned loads work, such as zig cc's plain riscv64: there
+  Blink's memcpy()s of 8 bytes are 8 loads of one byte, here and in the moves of 0042, and always were. An aligned
+  movsd, stos or x87 load can then see half of another thread's store, which x86 doesn't allow. The litmus tests under
+  qemu-riscv64, -m, 2026-12-26: 3 and 4 of the tests it got to (69 and 79 of 81) saw one; built with
+  -mcpu=baseline_rv64+unaligned_scalar_mem, none of 81, three times. 0055 fixes that.
+Tiers: the order is for arm64 (and any other weakly ordered host). x86-64 hosts run the same code as before but for the
+string instructions, which move elements with one load and one store instead of memmove().
+
+diff --git a/blink/avx.c b/blink/avx.c
+index a950a13..0344093 100644
+--- a/blink/avx.c
++++ b/blink/avx.c
+@@ -21,6 +21,7 @@
+ #include <math.h>
+ #include <string.h>
+ #include "bitscan.h"
++#include "bus.h"
+ #include "endian.h"
+ #include "flags.h"
+ #include "fpu.h"
+@@ -225,7 +226,7 @@ static void GetRm(P, u8 y[32], int n) {
+   if (IsModrmRegister(rde)) {
+     GetYmm(m, RexbRm(rde), y);
+   } else {
+-    memcpy(y, ComputeReserveAddressRead(A, n), n);
++    memcpy(y, GetLoadOperand(A, n), n);
+   }
+ }
+ 
+@@ -419,7 +420,7 @@ static void OpVfma(P) {
+   if (IsModrmRegister(rde)) {
+     p = m->xmm[RexbRm(rde)];
+   } else {
+-    p = ComputeReserveAddressRead(A, GetVexFmaSize(rde));
++    p = GetLoadOperand(A, GetVexFmaSize(rde));
+   }
+   k(p, m->xmm[Vreg(rde)], m->xmm[RexrReg(rde)], GetVexHi(rde));
+ }
+@@ -518,7 +519,7 @@ static void OpVbroadcast(P, int size, bool ymmonly) {
+   if (IsModrmRegister(rde)) {
+     memcpy(y, m->xmm[RexbRm(rde)], size);
+   } else {
+-    memcpy(y, ComputeReserveAddressRead(A, size), size);
++    memcpy(y, GetLoadOperand(A, size), size);
+   }
+   n = Lanes(rde);
+   for (i = 0; i < n; i += size) {
+@@ -535,7 +536,7 @@ static void OpVinsertf128(P) {
+   if (IsModrmRegister(rde)) {
+     memcpy(x + (uimm0 & 1) * 16, m->xmm[RexbRm(rde)], 16);
+   } else {
+-    memcpy(x + (uimm0 & 1) * 16, ComputeReserveAddressRead(A, 16), 16);
++    memcpy(x + (uimm0 & 1) * 16, GetLoadOperand(A, 16), 16);
+   }
+   PutYmm(m, RexrReg(rde), x, 32);
+ }
+@@ -548,6 +549,7 @@ static void OpVextractf128(P) {
+   if (IsModrmRegister(rde)) {
+     PutYmm(m, RexbRm(rde), x + (uimm0 & 1) * 16, 16);
+   } else {
++    StoreFence();
+     memcpy(ComputeReserveAddressWrite(A, 16), x + (uimm0 & 1) * 16, 16);
+   }
+ }
+@@ -1198,6 +1200,7 @@ static void OpVcvtps2ph(P) {
+   if (IsModrmRegister(rde)) {
+     PutYmm(m, RexbRm(rde), r, n * 2);
+   } else {
++    StoreFence();
+     memcpy(ComputeReserveAddressWrite(A, n * 2), r, n * 2);
+   }
+ }
+diff --git a/blink/avxjit.c b/blink/avxjit.c
+index cc6e2eb..aa9a09d 100644
+--- a/blink/avxjit.c
++++ b/blink/avxjit.c
+@@ -1915,6 +1915,9 @@ bool JitVex(P) {
+   } else {
+     Jitter(A, "c", k);  // call function
+   }
++  if (!(flags & kVexMachineOnly)) {
++    Jitter(A, "R");  // order the loads it did
++  }
+   return true;
+ }
+ 
+diff --git a/blink/bus.h b/blink/bus.h
+index 21e206e..43e7819 100644
+--- a/blink/bus.h
++++ b/blink/bus.h
+@@ -2,6 +2,7 @@
+ #define BLINK_MOP_H_
+ #include <limits.h>
+ #include <stdbool.h>
++#include <string.h>
+ #include "assert.h"
+ #include "atomic.h"
+ #include "builtin.h"
+@@ -107,6 +108,39 @@ static inline void StoreFence(void) {
+   atomic_thread_fence(memory_order_release);
+ }
+ 
++// Loads the n byte operand at p of an instruction whose code reads it with
++// plain loads, through a pointer. A barrier has to come after those loads,
++// which the one who hands out the pointer can't do. So weakly ordered hosts
++// load it here, into b, and nothing's left to do for the code that reads b.
++// The sizes are spelled out so each is a single load. x86 hosts use p.
++static inline u8 *FetchOperand(u8 *p, size_t n, u8 *b) {
++#if !defined(__x86_64__) && !defined(__i386__)
++  if (p != b) {
++    switch (n) {
++      case 2:
++        memcpy(b, p, 2);
++        break;
++      case 4:
++        memcpy(b, p, 4);
++        break;
++      case 8:
++        memcpy(b, p, 8);
++        break;
++      case 16:
++        memcpy(b, p, 16);
++        break;
++      default:
++        memcpy(b, p, n);
++        break;
++    }
++  }
++  LoadFence();
++  return b;
++#else
++  return p;
++#endif
++}
++
+ static inline void StorePte(u8 *pte, u64 val) {
+ #if CAN_64BIT
+   atomic_store_explicit((_Atomic(u64) *)pte, Little64(val),
+diff --git a/blink/cvt.c b/blink/cvt.c
+index 5340574..c7beafb 100644
+--- a/blink/cvt.c
++++ b/blink/cvt.c
+@@ -113,7 +113,7 @@ static void OpGdqpWsdCvtsd2si(P) {
+ static void OpVssEdqpCvtsi2ss(P) {
+   union FloatPun f;
+   if (Rexw(rde)) {
+-    i64 n = Read64(GetModrmRegisterWordPointerRead8(A));
++    i64 n = Load64(GetModrmRegisterWordPointerRead8(A));
+     f.f = n;
+     Put32(XmmRexrReg(m, rde), f.i);
+     if (IsMakingPath(m)) {
+@@ -126,7 +126,7 @@ static void OpVssEdqpCvtsi2ss(P) {
+              RexrReg(rde), Int64ToFloat);
+     }
+   } else {
+-    i32 n = Read32(GetModrmRegisterWordPointerRead4(A));
++    i32 n = Load32(GetModrmRegisterWordPointerRead4(A));
+     f.f = n;
+     Put32(XmmRexrReg(m, rde), f.i);
+     if (IsMakingPath(m)) {
+@@ -144,7 +144,7 @@ static void OpVssEdqpCvtsi2ss(P) {
+ static void OpVsdEdqpCvtsi2sd(P) {
+   union DoublePun d;
+   if (Rexw(rde)) {
+-    d.f = (i64)Read64(GetModrmRegisterWordPointerRead8(A));
++    d.f = (i64)Load64(GetModrmRegisterWordPointerRead8(A));
+     Put64(XmmRexrReg(m, rde), d.i);
+     if (IsMakingPath(m)) {
+       Jitter(A,
+@@ -156,7 +156,7 @@ static void OpVsdEdqpCvtsi2sd(P) {
+              RexrReg(rde), Int64ToDouble);
+     }
+   } else {
+-    d.f = (i32)Read32(GetModrmRegisterWordPointerRead4(A));
++    d.f = (i32)Load32(GetModrmRegisterWordPointerRead4(A));
+     Put64(XmmRexrReg(m, rde), d.i);
+     if (IsMakingPath(m)) {
+       Jitter(A,
+diff --git a/blink/fpu.c b/blink/fpu.c
+index 758ccee..9be9608 100644
+--- a/blink/fpu.c
++++ b/blink/fpu.c
+@@ -19,6 +19,7 @@
+ #include "fpu.h"
+ #include <string.h>
+ #include "builtin.h"
++#include "bus.h"
+ #include "case.h"
+ #include "endian.h"
+ #include "flags.h"
+@@ -43,16 +44,29 @@
+ 
+ #define DISP(x, y, z) ((7 & (x)) << 4 | (y) << 3 | (u32)(z))
+ 
++// every x87 load and store of memory is done by these two, which keep them
++// in order with the thread's other ones
++static u8 *FpuLoad(struct Machine *m, size_t n, u8 *b) {
++  return FetchOperand(Load(m, m->fpu.dp, n, b), n, b);
++}
++
++static void FpuStore(struct Machine *m, const void *x, size_t n) {
++  void *p[2];
++  u8 b[108];
++  StoreFence();
++  memcpy(BeginStore(m, m->fpu.dp, n, p, b), x, n);
++  EndStore(m, m->fpu.dp, n, p, b);
++}
++
+ static i16 FpuGetMemoryShort(struct Machine *m) {
+   u8 b[2];
+-  return Read16(Load(m, m->fpu.dp, 2, b));
++  return Read16(FpuLoad(m, 2, b));
+ }
+ 
+ static void FpuSetMemoryShort(struct Machine *m, i16 i) {
+-  void *p[2];
+   u8 b[2];
+-  Write16(BeginStore(m, m->fpu.dp, 2, p, b), i);
+-  EndStore(m, m->fpu.dp, 2, p, b);
++  Write16(b, i);
++  FpuStore(m, b, 2);
+ }
+ 
+ static void OpFstcw(struct Machine *m) {
+@@ -250,17 +264,6 @@ static void SetC2(struct Machine *m, bool x) {
+ ////////////////////////////////////////////////////////////////////////////////
+ // MEMORY OPERANDS
+ 
+-static u8 *FpuLoad(struct Machine *m, size_t n, u8 *b) {
+-  return Load(m, m->fpu.dp, n, b);
+-}
+-
+-static void FpuStore(struct Machine *m, const void *x, size_t n) {
+-  void *p[2];
+-  u8 b[10];
+-  memcpy(BeginStore(m, m->fpu.dp, n, p, b), x, n);
+-  EndStore(m, m->fpu.dp, n, p, b);
+-}
+-
+ static struct X87 LoadF32(struct Machine *m, struct X87Env *env) {
+   u8 b[4];
+   return X87FromF32(env, Read32(FpuLoad(m, 4, b)));
+@@ -1016,26 +1019,24 @@ static void OpFstenv(struct Machine *m) {
+ 
+ static void OpFldenv(struct Machine *m) {
+   u8 b[28];
+-  GetFpuEnv(m, (u8 *)Load(m, m->fpu.dp, sizeof(b), b));
++  GetFpuEnv(m, FpuLoad(m, sizeof(b), b));
+ }
+ 
+ static void OpFsave(struct Machine *m) {
+   int i;
+   u8 b[108];
+-  void *p[2];
+   SetFpuEnv(m, b);
+   for (i = 0; i < 8; ++i) {
+     X87Store(b + 28 + i * 10, *FpuSt(m, i));
+   }
+-  memcpy(BeginStore(m, m->fpu.dp, sizeof(b), p, b), b, sizeof(b));
+-  EndStore(m, m->fpu.dp, sizeof(b), p, b);
++  FpuStore(m, b, sizeof(b));
+   OpFinit(m);
+ }
+ 
+ static void OpFrstor(struct Machine *m) {
+   int i;
+   u8 *a, b[108];
+-  a = (u8 *)Load(m, m->fpu.dp, sizeof(b), b);
++  a = FpuLoad(m, sizeof(b), b);
+   GetFpuEnv(m, a);
+   for (i = 0; i < 8; ++i) {
+     *FpuSt(m, i) = X87Load(a + 28 + i * 10);
+diff --git a/blink/machine.c b/blink/machine.c
+index f09640d..251fd7c 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -240,7 +240,7 @@ static void OpXchgZvqp(P) {
+ static void OpCmpxchg8b(P) {
+   uint8_t *p;
+   uint32_t d, a;
+-  p = GetModrmRegisterXmmPointerRead8(A);
++  p = ComputeReserveAddressRead(A, 8);
+   if (Lock(rde))
+     LockBus(p);
+   a = Read32(p + 0);
+@@ -261,7 +261,7 @@ static void OpCmpxchg8b(P) {
+ static void OpCmpxchg16b(P) {
+   uint8_t *p;
+   uint64_t d, a;
+-  p = GetModrmRegisterXmmPointerRead16(A);
++  p = ComputeReserveAddressRead(A, 16);
+   if (Lock(rde))
+     LockBus(p);
+   a = Read64(p + 0);
+diff --git a/blink/machine.h b/blink/machine.h
+index b410516..a3138fc 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -453,6 +453,7 @@ struct Machine {               //
+   bool hasthread;                        // [machines_lock] thread is valid
+   struct FreeList freelist;              // to make system calls simpler
+   struct PageLocks pagelocks;            // track page table entry locks
++  _Alignas(16) u8 operand[32];           // see GetLoadOperand()
+   struct JitPath path;                   // under construction jit route
+   _Atomicish(u64) signals;               // [attention] pending delivery
+   _Atomicish(u64) sigmask;               // signals that've been blocked
+diff --git a/blink/memory.c b/blink/memory.c
+index 02fba57..596b687 100644
+--- a/blink/memory.c
++++ b/blink/memory.c
+@@ -397,7 +397,9 @@ int VirtualCopy(struct Machine *m, i64 v, char *r, u64 n, bool d) {
+       return -1;
+     if (d) {
+       memcpy(r, p, k);
++      LoadFence();
+     } else if (!IsRomAddress(m, p)) {
++      StoreFence();
+       memcpy(p, r, k);
+     }
+     n -= k;
+diff --git a/blink/modrm.c b/blink/modrm.c
+index c3bca7a..052780f 100644
+--- a/blink/modrm.c
++++ b/blink/modrm.c
+@@ -19,6 +19,7 @@
+ #include "modrm.h"
+ #include "assert.h"
+ #include "builtin.h"
++#include "bus.h"
+ #include "endian.h"
+ #include "machine.h"
+ #include "x86.h"
+@@ -136,11 +137,17 @@ u8 *ComputeReserveAddressWrite8(P) {
+   return ComputeReserveAddressWrite(A, 8);
+ }
+ 
++// Returns pointer to vector memory operand that's only read. It has been
++// loaded already on weakly ordered hosts, in the order x86 promises.
++u8 *GetLoadOperand(P, size_t n) {
++  return FetchOperand(ComputeReserveAddressRead(A, n), n, m->operand);
++}
++
+ u8 *GetModrmRegisterMmPointerRead(P, size_t n) {
+   if (IsModrmRegister(rde)) {
+     return MmRm(m, rde);
+   } else {
+-    return ComputeReserveAddressRead(A, n);
++    return GetLoadOperand(A, n);
+   }
+ }
+ 
+@@ -256,7 +263,7 @@ static u8 *GetModrmRegisterXmmPointerRead(P, size_t n) {
+   if (IsModrmRegister(rde)) {
+     return XmmRexbRm(m, rde);
+   } else {
+-    return ComputeReserveAddressRead(A, n);
++    return GetLoadOperand(A, n);
+   }
+ }
+ 
+@@ -310,11 +317,21 @@ static u8 *GetVectorAddress(P, size_t n) {
+   return p;
+ }
+ 
++static u8 *GetVectorOperand(P, size_t n) {
++  u8 *p = GetVectorAddress(A, n);
++  return IsModrmRegister(rde) ? p : FetchOperand(p, n, m->operand);
++}
++
+ u8 *GetMmxAddress(P) {
+-  return GetVectorAddress(A, 8);
++  return GetVectorOperand(A, 8);
+ }
+ 
+ u8 *GetXmmAddress(P) {
++  return GetVectorOperand(A, 16);
++}
++
++// the same for an operand that's written
++u8 *GetXmmStoreAddress(P) {
+   return GetVectorAddress(A, 16);
+ }
+ 
+diff --git a/blink/modrm.h b/blink/modrm.h
+index 8c3836f..623b927 100644
+--- a/blink/modrm.h
++++ b/blink/modrm.h
+@@ -85,6 +85,8 @@ u8 *GetModrmRegisterXmmPointerWrite16(P);
+ u8 *GetModrmRegisterXmmPointerWrite4(P);
+ u8 *GetModrmRegisterXmmPointerWrite8(P);
+ u8 *GetXmmAddress(P) returnsaligned((16));
++u8 *GetXmmStoreAddress(P) returnsaligned((16));
++u8 *GetLoadOperand(P, size_t);
+ u8 *GetMmxAddress(P) returnsaligned((8));
+ 
+ #endif /* BLINK_MODRM_H_ */
+diff --git a/blink/sse.c b/blink/sse.c
+index 9ebe3e7..3bae706 100644
+--- a/blink/sse.c
++++ b/blink/sse.c
+@@ -1526,12 +1526,14 @@ void OpSse(P, void MmxKernel(u8[8], const u8[8]),
+                       "s1a1="   // arg1 = sav1
+                       "t"       // arg0 = res0
+                       "c"       // call function
++                      "R"       // order the loads it did
+                     : "z4n3P"   // the same, with an 8-byte mmx memory operand
+                       "r0s1="
+                       "z4Q"
+                       "s1a1="
+                       "t"
+-                      "c",
++                      "c"
++                      "R",
+            Osz(rde) ? SseKernel : MmxKernel);
+   }
+ }
+diff --git a/blink/sse41.c b/blink/sse41.c
+index ae4f047..7558005 100644
+--- a/blink/sse41.c
++++ b/blink/sse41.c
+@@ -18,6 +18,7 @@
+ ╚─────────────────────────────────────────────────────────────────────────────*/
+ #include <math.h>
+ #include <string.h>
++#include "bus.h"
+ #include "endian.h"
+ #include "flags.h"
+ #include "machine.h"
+@@ -41,7 +42,7 @@ static u8 *GetXmmSrc(P, size_t n) {
+   if (IsModrmRegister(rde)) {
+     return XmmRexbRm(m, rde);
+   } else {
+-    return ComputeReserveAddressRead(A, n);
++    return GetLoadOperand(A, n);
+   }
+ }
+ 
+@@ -389,6 +390,7 @@ static void OpPextr(P, int size, int index) {
+     Put64(RegRexbRm(m, rde), v);  // zero extends
+   } else {
+     u8 *p = ComputeReserveAddressWrite(A, size);
++    StoreFence();
+     switch (size) {
+       case 1:
+         *p = v;
+@@ -433,7 +435,7 @@ static void OpPinsr(P, int size, int index) {
+   if (IsModrmRegister(rde)) {
+     v = Get64(RegRexbRm(m, rde));
+   } else {
+-    p = ComputeReserveAddressRead(A, size);
++    p = GetLoadOperand(A, size);
+     switch (size) {
+       case 1:
+         v = *p;
+@@ -480,7 +482,7 @@ void OpSseInsertps(P) {
+   if (IsModrmRegister(rde)) {
+     v = Get32(XmmRexbRm(m, rde) + ((uimm0 >> 6) & 3) * 4);
+   } else {
+-    v = Get32(ComputeReserveAddressRead(A, 4));
++    v = Get32(GetLoadOperand(A, 4));
+   }
+   x = XmmRexrReg(m, rde);
+   Put32(x + ((uimm0 >> 4) & 3) * 4, v);
+diff --git a/blink/ssefloat.c b/blink/ssefloat.c
+index 4fb5454..118d558 100644
+--- a/blink/ssefloat.c
++++ b/blink/ssefloat.c
+@@ -19,6 +19,7 @@
+ #include <math.h>
+ #include <string.h>
+ #include "builtin.h"
++#include "bus.h"
+ #include "endian.h"
+ #include "flags.h"
+ #include "fpu.h"
+@@ -130,7 +131,7 @@ void OpPinsrwVdqEwIb(P) {
+   i &= Osz(rde) ? 7 : 3;
+   IGNORE_RACES_START();
+   Put16(XmmRexrReg(m, rde) + i * 2,
+-        Read16(GetModrmRegisterWordPointerRead2(A)));
++        Load16(GetModrmRegisterWordPointerRead2(A)));
+   IGNORE_RACES_END();
+ }
+ 
+@@ -172,7 +173,8 @@ void OpShuffle(P) {
+            "a2i"    // arg2 = uimm0
+            "s1a1="  // arg1 = sav1
+            "t"      // arg0 = res0
+-           "c",     // call function
++           "c"      // call function
++           "R",     // order the loads it did
+            uimm0, kernel);
+   }
+ }
+@@ -423,7 +425,8 @@ void OpComissVsWs(P) {
+              "s0a2="  // arg2 = sav0 (machine)
+              "s1a1="  // arg1 = sav1
+              "t"      // arg0 = res0
+-             "c",     // call function
++             "c"      // call function
++             "R",     // order the load it did
+              ComissKernel);
+     }
+   }
+@@ -456,7 +459,8 @@ static void OpPsd(P, float fs(float x, float y), double fd(double x, double y),
+              "a2i"    // arg2 = RexrReg(rde)
+              "s0a1="  // arg1 = machine
+              "t"      // arg0 = res0
+-             "m",     // call function (d1)
++             "m"      // call function (d1)
++             "R",     // order the load it did
+              RexrReg(rde), d1);
+     }
+   } else if (Rep(rde) == 3) {
+@@ -471,7 +475,8 @@ static void OpPsd(P, float fs(float x, float y), double fd(double x, double y),
+              "a2i"    // arg2 = RexrReg(rde)
+              "s0a1="  // arg1 = machine
+              "t"      // arg0 = res0
+-             "m",     // call function (d1)
++             "m"      // call function (d1)
++             "R",     // order the load it did
+              RexrReg(rde), s1);
+     }
+   } else if (Osz(rde)) {
+diff --git a/blink/ssemov.c b/blink/ssemov.c
+index 3cd514f..69b0ce2 100644
+--- a/blink/ssemov.c
++++ b/blink/ssemov.c
+@@ -43,7 +43,6 @@ static u32 pmovmskb(const u8 p[16]) {
+ static void MovdquVdqWdq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), GetModrmRegisterXmmPointerRead16(A), 16);
+-  LoadFence();
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+     Jitter(A, "z4B"    // 128-bit GetRegOrMem
+@@ -100,7 +99,6 @@ void OpMovntiMdqpGdqp(P) {
+ static void MovdqaVdqWdq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), GetXmmAddress(A), 16);
+-  LoadFence();
+   IGNORE_RACES_END();
+   if (IsMakingPath(m)) {
+     Jitter(A, "z4B"    // 128-bit GetRegOrMem
+@@ -115,7 +113,7 @@ static void MovdqaWdqVdq(P) {
+   if (IsVex(rde) && !IsModrmRegister(rde)) {
+     dst = ComputeReserveAddressWrite(A, 16);
+   } else {
+-    dst = GetXmmAddress(A);
++    dst = GetXmmStoreAddress(A);
+   }
+   if (!IsRomAddress(m, dst)) {
+     memcpy(dst, XmmRexrReg(m, rde), 16);
+@@ -146,7 +144,6 @@ void OpMovntdqaVdqMdq(P) {
+ static void MovqPqQq(P) {
+   IGNORE_RACES_START();
+   memcpy(MmReg(m, rde), GetModrmRegisterMmPointerRead8(A), 8);
+-  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+@@ -245,7 +242,6 @@ static void MovntqMqPq(P) {
+ static void MovqVqWq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde), GetModrmRegisterXmmPointerRead8(A), 8);
+-  LoadFence();
+   IGNORE_RACES_END();
+   memset(XmmRexrReg(m, rde) + 8, 0, 8);
+ }
+@@ -327,7 +323,6 @@ static void MovddupVqWq(P) {
+   IGNORE_RACES_START();
+   memcpy(XmmRexrReg(m, rde) + 0, src, 8);
+   memcpy(XmmRexrReg(m, rde) + 8, src, 8);
+-  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+@@ -340,7 +335,6 @@ static void MovsldupVqWq(P) {
+   memcpy(dst + 0 + 4, src + 0, 4);
+   memcpy(dst + 8 + 0, src + 8, 4);
+   memcpy(dst + 8 + 4, src + 8, 4);
+-  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+@@ -385,7 +379,6 @@ static void MovshdupVqWq(P) {
+   memcpy(dst + 0 + 4, src + 04, 4);
+   memcpy(dst + 8 + 0, src + 12, 4);
+   memcpy(dst + 8 + 4, src + 12, 4);
+-  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+@@ -649,6 +642,7 @@ void OpMaskMovDiXmmRegXmmRm(P) {
+   v = AddressDi(A);
+   n = Osz(rde) ? 16 : 8;
+   mem = BeginStore(m, v, n, p, b);
++  StoreFence();
+   for (i = 0; i < n; ++i) {
+     if (XmmRexbRm(m, rde)[i] & 0x80) {
+       mem[i] = XmmRexrReg(m, rde)[i];
+diff --git a/blink/string.c b/blink/string.c
+index 5911447..fb15b4e 100644
+--- a/blink/string.c
++++ b/blink/string.c
+@@ -68,6 +68,15 @@ static void WriteInt(u8 p[8], u64 x, unsigned long w) {
+   }
+ }
+ 
++// loads an element. x86 orders it before every later access, and that has
++// the next element among them
++static u64 LoadInt(struct Machine *m, i64 v, unsigned n, u8 b[8],
++                   unsigned long w) {
++  u64 x = ReadInt(Load(m, v, n, b), w);
++  LoadFence();
++  return x;
++}
++
+ static void AddDi(P, u64 x) {
+   switch (Eamode(rde)) {
+     case XED_MODE_LONG:
+@@ -130,6 +139,7 @@ static u64 SubtractCx(P, u64 x) {
+ static void StringOp(P, int op) {
+   bool stop;
+   unsigned n;
++  u64 x;
+   i64 sgn, v;
+   void *p[2];
+   u8 s[3][8];
+@@ -137,39 +147,43 @@ static void StringOp(P, int op) {
+   n = 1 << RegLog2(rde);
+   sgn = GetFlag(m->flags, FLAGS_DF) ? -1 : 1;
+   IGNORE_RACES_START();
+-  atomic_thread_fence(memory_order_acquire);
+   do {
+     if (Rep(rde) && !ReadCx(A))
+       break;
+     switch (op) {
+       case STRING_CMPS:
++        x = LoadInt(m, AddressSi(A), n, s[2], RegLog2(rde));
+         kAlu[ALU_SUB][RegLog2(rde)](
+-            m, ReadInt(Load(m, AddressSi(A), n, s[2]), RegLog2(rde)),
+-            ReadInt(Load(m, AddressDi(A), n, s[1]), RegLog2(rde)));
++            m, x, LoadInt(m, AddressDi(A), n, s[1], RegLog2(rde)));
+         AddDi(A, sgn * n);
+         AddSi(A, sgn * n);
+         stop = (Rep(rde) == 2 && GetFlag(m->flags, FLAGS_ZF)) ||
+                (Rep(rde) == 3 && !GetFlag(m->flags, FLAGS_ZF));
+         break;
+       case STRING_MOVS:
+-        memmove(BeginStore(m, (v = AddressDi(A)), n, p, s[0]),
+-                Load(m, AddressSi(A), n, s[1]), n);
++        x = LoadInt(m, AddressSi(A), n, s[1], RegLog2(rde));
++        StoreFence();
++        WriteInt(BeginStore(m, (v = AddressDi(A)), n, p, s[0]), x,
++                 RegLog2(rde));
+         AddDi(A, sgn * n);
+         AddSi(A, sgn * n);
+         EndStore(m, v, n, p, s[0]);
+         break;
+       case STRING_STOS:
+-        memmove(BeginStore(m, (v = AddressDi(A)), n, p, s[0]), m->ax, n);
++        StoreFence();
++        WriteInt(BeginStore(m, (v = AddressDi(A)), n, p, s[0]),
++                 ReadInt(m->ax, RegLog2(rde)), RegLog2(rde));
+         AddDi(A, sgn * n);
+         EndStore(m, v, n, p, s[0]);
+         break;
+       case STRING_LODS:
+-        memmove(m->ax, Load(m, AddressSi(A), n, s[1]), n);
++        WriteInt(m->ax, LoadInt(m, AddressSi(A), n, s[1], RegLog2(rde)),
++                 RegLog2(rde));
+         AddSi(A, sgn * n);
+         break;
+       case STRING_SCAS:
+         kAlu[ALU_SUB][RegLog2(rde)](
+-            m, ReadInt(Load(m, AddressDi(A), n, s[1]), RegLog2(rde)),
++            m, LoadInt(m, AddressDi(A), n, s[1], RegLog2(rde)),
+             ReadInt(m->ax, RegLog2(rde)));
+         AddDi(A, sgn * n);
+         stop = (Rep(rde) == 2 && GetFlag(m->flags, FLAGS_ZF)) ||
+@@ -178,10 +192,11 @@ static void StringOp(P, int op) {
+ #ifndef DISABLE_METAL
+       case STRING_OUTS:
+         OpOut(m, Get16(m->dx),
+-              ReadInt(Load(m, AddressSi(A), n, s[1]), RegLog2(rde)));
++              LoadInt(m, AddressSi(A), n, s[1], RegLog2(rde)));
+         AddSi(A, sgn * n);
+         break;
+       case STRING_INS:
++        StoreFence();
+         WriteInt((u8 *)BeginStore(m, (v = AddressDi(A)), n, p, s[0]),
+                  OpIn(m, Get16(m->dx)), RegLog2(rde));
+         AddDi(A, sgn * n);
+@@ -197,7 +212,6 @@ static void StringOp(P, int op) {
+       break;
+     }
+   } while (!stop);
+-  atomic_thread_fence(memory_order_release);
+   IGNORE_RACES_END();
+ }
+ 
+@@ -238,6 +252,8 @@ static void CopyForward(u8 *d, const u8 *s, long k, long n) {
+ }
+ 
+ // rep movs{b,w,d,q} with the direction flag clear
++// x86 orders the instruction with the accesses before and after it, but not
++// the stores of a rep movs or rep stos among themselves
+ static void RepMovsForward(P) {
+   u8 *direal, *sireal;
+   u64 diactual, siactual, cx;
+@@ -248,7 +264,7 @@ static void RepMovsForward(P) {
+   SetWriteAddr(m, AddressDi(A), cx * n);
+   SetReadAddr(m, AddressSi(A), cx * n);
+   IGNORE_RACES_START();
+-  atomic_thread_fence(memory_order_acquire);
++  StoreFence();
+   do {
+     diactual = AddressDi(A);
+     siactual = AddressSi(A);
+@@ -267,7 +283,7 @@ static void RepMovsForward(P) {
+       SubtractCx(A, k);
+     }
+   } while ((cx = ReadCx(A)));
+-  atomic_thread_fence(memory_order_release);
++  LoadFence();
+   IGNORE_RACES_END();
+ }
+ 
+@@ -283,7 +299,7 @@ static void RepMovsbBackward(P) {
+     SetWriteAddr(m, diactual - cx + 1, cx);
+     SetReadAddr(m, siactual - cx + 1, cx);
+     IGNORE_RACES_START();
+-    atomic_thread_fence(memory_order_acquire);
++    StoreFence();
+     do {
+       direal = ResolveAddress(m, diactual);
+       sireal = ResolveAddress(m, siactual);
+@@ -307,7 +323,7 @@ static void RepMovsbBackward(P) {
+         siactual = AddressSi(A);
+       }
+     } while (cx);
+-    atomic_thread_fence(memory_order_release);
++    LoadFence();
+     IGNORE_RACES_END();
+   }
+ }
+@@ -323,6 +339,7 @@ static void RepStosForward(P) {
+     return;
+   SetWriteAddr(m, AddressDi(A), cx * n);
+   IGNORE_RACES_START();
++  StoreFence();
+   do {
+     diactual = AddressDi(A);
+     if (!(k = GetRoom(A, diactual, m->di) / n)) {
+@@ -353,7 +370,6 @@ static void RepStosForward(P) {
+       SubtractCx(A, k);
+     }
+   } while ((cx = ReadCx(A)));
+-  atomic_thread_fence(memory_order_release);
+   IGNORE_RACES_END();
+ }
+ 
+diff --git a/blink/uop.c b/blink/uop.c
+index 84c3106..b7e592d 100644
+--- a/blink/uop.c
++++ b/blink/uop.c
+@@ -2124,6 +2124,15 @@ static unsigned JitterImpl(P, const char *fmt, va_list va, unsigned k,
+         memlog2 = CheckBelow(fmt[k++] - '0', 5);
+         continue;
+ 
++      case 'R':  // LoadFence(), for code that was given a P and has read it
++#ifdef __aarch64__
++        if (!IsModrmRegister(rde)) {
++          u32 dmbishld = 0xd50339bf;
++          AppendJit(m->path.jb, &dmbishld, sizeof(dmbishld));
++        }
++#endif
++        break;
++
+       case 'W':  // res0 = GetRegOrMemPointer(RexbRm), to be written
+       case 'P':  // res0 = GetRegOrMemPointer(RexbRm)
+         if (IsModrmRegister(rde) && log2sz == 4) {

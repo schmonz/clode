@@ -1,0 +1,182 @@
+blink patch 0053: Blink builds on macOS again: its own image is found with dyld there
+
+Bug: jit.c (0025) and baude.c (0005) include <link.h> and call dl_iterate_phdr(), which macOS doesn't have. Nothing
+noticed, for no CI job builds Blink on macOS: baude's tests run on Linux, NetBSD and OpenBSD hosts (hostWhy() in
+test/baude-guest.cjs), and the suite's runners are ubuntu and windows.
+
+Fix: on __APPLE__,
+- FindJitImage() walks the LC_SEGMENT_64s of the image that holds Blink's code, but for __PAGEZERO.
+- BaudeIsSelf() compares the executable's Mach-O header and load commands, which have every segment and the build's
+  UUID, with the start of the file. A universal file doesn't match; baude is built for one architecture.
+Other hosts compile what they did.
+And configure: where HAVE_MKFIFO was found it uncommented HAVE_MKFIFOAT as well, whose name starts the same, so a
+macOS without mkfifoat (before 13) didn't link. It now matches the whole name.
+
+Repro: CC=clang ./configure && make o//blink/blink on macOS, with a current clang (22.1.8 here). OS X 10.9's own cc
+still fails, on something else: "unknown type name 'clockid_t'" in blink/xlat.h.
+Evidence (2026-12-26, OS X 10.9.5 x86-64, clang 22): before, "fatal error: 'link.h' file not found" for jit.c, and for
+baude.c. After, it builds, and finds its image for the JIT. The fixtures give the CPU's results in -m, with and
+without -j, and ops.c in all four modes. In linear memory a guest's access to a PROT_NONE page raises SIGBUS there,
+not SIGSEGV: macOS's own signal for it, which Blink passes on. FixXnuSignal() is there to change it, but looks for
+si_code BUS_ADRALN, and 10.9 says BUS_ADRERR. So a program that writes to its own code stops with SIGBUS in linear
+memory with the JIT too (rostore.c of 0054). Not changed here; -m has neither.
+Not tested: BaudeIsSelf() on a macOS baude (none is built), Apple Silicon, newer macOS.
+
+diff --git a/blink/baude.c b/blink/baude.c
+index e263eed..15990bf 100644
+--- a/blink/baude.c
++++ b/blink/baude.c
+@@ -89,7 +89,12 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <limits.h>
++#ifndef __APPLE__
+ #include <link.h>
++#else
++#include <mach-o/dyld.h>
++#include <mach-o/loader.h>
++#endif
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+@@ -609,6 +614,7 @@ static char *BaudeDup(const char *a, const char *b) {
+ // hold this very function: the executable). The table names every segment's offset, address and sizes, so a file with
+ // another segment layout does not match; one with the same layout does, whatever its bytes: a copy of this build (baude
+ // is this build plus what is appended), or another build or program laid out alike: the limit up top.
++#ifndef __APPLE__
+ struct BaudeImage {
+   uintptr_t addr;
+   const void *phdr;
+@@ -658,6 +664,28 @@ static int BaudeIsSelf(int fd) {
+   free(table);
+   return same;
+ }
++#else
++// A Mach-O file: its header and load commands, which are the first thing in the file, and which the kernel maps with the
++// first segment. They name every segment and have the build's UUID. A universal file does not match: baude is built for
++// one architecture.
++static int BaudeIsSelf(int fd) {
++  const struct mach_header_64 *mh;
++  unsigned char *table;
++  size_t len;
++  uint32_t i;
++  int same;
++  for (i = 0; i < _dyld_image_count(); ++i) {
++    mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
++    if (!mh || mh->magic != MH_MAGIC_64 || mh->filetype != MH_EXECUTE) continue;
++    len = sizeof(*mh) + mh->sizeofcmds;
++    if (!(table = malloc(len))) BaudeDie("out of memory", 0, 0);
++    same = !BaudePreadFull(fd, table, len, 0) && !memcmp(table, mh, len);
++    free(table);
++    return same;
++  }
++  return 0;
++}
++#endif
+ 
+ // A bare name, searched on PATH as execvp(3) searches it: each entry in order, the first regular file there that this
+ // user may execute (a non-executable one is skipped, as execvp skips it). An empty entry is the start directory
+diff --git a/blink/jit.c b/blink/jit.c
+index ab7b8cd..81bb102 100644
+--- a/blink/jit.c
++++ b/blink/jit.c
+@@ -19,7 +19,12 @@
+ #include "jit.h"
+ #include <errno.h>
+ #include <limits.h>
++#ifndef __APPLE__
+ #include <link.h>
++#else
++#include <mach-o/dyld.h>
++#include <mach-o/loader.h>
++#endif
+ #include <stdint.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -819,8 +824,9 @@ struct JitImage {
+   uintptr_t self, lo, hi;
+ };
+ 
++#ifndef __APPLE__
+ // finds the span of every PT_LOAD of the object holding image->self
+-static int FindJitImage(struct dl_phdr_info *info, size_t size, void *arg) {
++static int FindJitImageElf(struct dl_phdr_info *info, size_t size, void *arg) {
+   int i, mine;
+   uintptr_t a, b, lo, hi;
+   struct JitImage *im = (struct JitImage *)arg;
+@@ -842,6 +848,51 @@ static int FindJitImage(struct dl_phdr_info *info, size_t size, void *arg) {
+   return 1;
+ }
+ 
++static bool FindJitImage(struct JitImage *im) {
++  return dl_iterate_phdr(FindJitImageElf, im) && im->hi;
++}
++#else
++// finds the span of every segment of the Mach-O image holding image->self,
++// but for __PAGEZERO, which has no access and nothing to be reached in it
++static bool FindJitImage(struct JitImage *im) {
++  int mine;
++  u32 i, j;
++  uintptr_t a, b, lo, hi;
++  const struct load_command *lc;
++  const struct segment_command_64 *seg;
++  const struct mach_header_64 *mh;
++  for (i = 0; i < _dyld_image_count(); ++i) {
++    mh = (const struct mach_header_64 *)_dyld_get_image_header(i);
++    if (!mh || mh->magic != MH_MAGIC_64)
++      continue;
++    lo = UINTPTR_MAX;
++    hi = 0;
++    mine = 0;
++    lc = (const struct load_command *)(mh + 1);
++    for (j = 0; j < mh->ncmds; ++j) {
++      if (lc->cmd == LC_SEGMENT_64) {
++        seg = (const struct segment_command_64 *)lc;
++        if (seg->maxprot) {
++          a = (uintptr_t)seg->vmaddr + _dyld_get_image_vmaddr_slide(i);
++          b = a + (uintptr_t)seg->vmsize;
++          lo = MIN(lo, a);
++          hi = MAX(hi, b);
++          if (im->self - a < b - a)
++            mine = 1;
++        }
++      }
++      lc = (const struct load_command *)((const char *)lc + lc->cmdsize);
++    }
++    if (mine) {
++      im->lo = lo;
++      im->hi = hi;
++      return true;
++    }
++  }
++  return false;
++}
++#endif
++
+ // the farthest any byte of [a,a+n) is from any byte of [lo,hi)
+ static uintptr_t GetJitArenaReach(uintptr_t a, size_t n, uintptr_t lo,
+                                   uintptr_t hi) {
+@@ -865,8 +916,8 @@ static void ReserveJitMemory(void) {
+   // leak the first, whose blocks were already carved onto the free list.
+   unassert(!g_code);
+   n = kJitMemorySize;
+-  if (!dl_iterate_phdr(FindJitImage, &im) || !im.hi) {
+-    LOGF("jit: cannot find blink's own image (dl_iterate_phdr)");
++  if (!FindJitImage(&im)) {
++    LOGF("jit: cannot find blink's own image");
+     g_jit.noarena = ENOEXEC;
+     return;
+   }
+diff --git a/configure b/configure
+index e9fdbab..5bfff0f 100755
+--- a/configure
++++ b/configure
+@@ -701,7 +701,7 @@ if [ -z "${POSIX}" ]; then
+   ( config setgroups "checking for setgroups()... " uncomment "#define HAVE_SETGROUPS" ) &
+   ( config vasprintf "checking for vasprintf()... " uncomment "#define HAVE_VASPRINTF" ) &
+   ( config strchrnul "checking for strchrnul()... " uncomment "#define HAVE_STRCHRNUL" ) &
+-  ( config mkfifo "checking for mkfifo()... " uncomment "#define HAVE_MKFIFO" ) &
++  ( config mkfifo "checking for mkfifo()... " replace '// #define HAVE_MKFIFO$' "#define HAVE_MKFIFO" ) &
+   ( config mkfifoat "checking for mkfifoat()... " uncomment "#define HAVE_MKFIFOAT" ) &
+   ( config preadv "checking for preadv() and pwritev()... " uncomment "#define HAVE_PREADV" ) &
+   ( config wait4 "checking for wait4()... " uncomment "#define HAVE_WAIT4" ) &
