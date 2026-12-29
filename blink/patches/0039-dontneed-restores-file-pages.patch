@@ -1,0 +1,302 @@
+blink patch 0039: restore private file pages after MADV_DONTNEED in direct memory
+
+Linux returns the mapped file's bytes after MADV_DONTNEED, even if its path has been unlinked or replaced. NetBSD's MADV_DONTNEED retains private writes, and the earlier direct-memory targeted run on NetBSD 11 arm64 reported dnsplit 2m-rofirst-hole page 0 byte 0 = 0x58 instead of 0x46 (report-lift1-task1-nb-arm64.rqh9xK, 2026-12-28). Native Linux x64 compiled dnsplit.c with cc -O1 and reported all 12 cases ok, including 2m-replaced, on 2026-12-28. In a forced Linux build, before guarding a zero-byte pread, dntrunc printed "read-write: madvise raised signal 7" and hung; after the guard, it printed madvise rc=0, past eof SIGBUS, alive, and exited 0 (timeout 6, 2026-12-28). MEASURED 2026-12-28 on NetBSD 11 arm64 with tree-final.tgz, report results-task2-final-nb-arm64.QaAVqV/report.txt (cksum 785111952 4470): ordinary and forced builds rc0; dnanon, dontneed, dnlinear, dnfork, dnmany 12000, dnstop, dnsplit, dncap each exit 0 in -m, -m -j, direct, -j; dntrunc has native NetBSD's past-EOF zero read and exits 1 in all modes with no hang. dnsplit's 12 cases and dncap's 3 cases pass; each direct dncap run logs one identity refusal.
+
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -217,6 +217,8 @@
+   u64 pages;        // population count of present
+   i64 offset;       // file offset (-1 if descriptive)
+   char *path;       // duplicated (owned) pointer to filename
++  struct FileMapSource *source;  // held file for private direct mapping
++  u64 device, inode;  // identity checked before pathname fallback
+   u64 *present;     // bitset of present pages in [virt,virt+size)
+   struct Dll elem;  // see System::filemaps
+ };
+@@ -325,6 +327,7 @@
+   _Atomic(long) vss;
+   struct Dis *dis;
+   struct Dll *filemaps;
++  struct FileMapSource *filemap_sources[64];
+   struct MachineMemstat memstat;
+   struct Dll *machines;
+   uintptr_t ender;
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -20,6 +20,7 @@
+ #include <string.h>
+ #include <sys/mman.h>
+ #include <unistd.h>
++#include <sys/stat.h>
+ #include "assert.h"
+ #include "atomic.h"
+ #include "bitscan.h"
+@@ -56,6 +57,12 @@
+ struct HostPages g_hostpages;
+ pthread_mutex_t_ g_hostpages_lock = PTHREAD_MUTEX_INITIALIZER_;
+ 
++struct FileMapSource {
++  int fd;
++  u64 device, inode;
++  unsigned refs;
++};
++
+ // acquires leaf locks of host memory allocator before fork()
+ void LockHostPages(void) {
+   LOCK(&g_allocator.lock);
+@@ -124,8 +131,17 @@
+   return ROUNDUP(n, z);
+ }
+ 
+-static void FreeFileMap(struct FileMap *fm) {
++static void FreeFileMap(struct System *s, struct FileMap *fm) {
+   if (fm) {
++    if (fm->source && !--fm->source->refs) {
++      for (int i = 0; i < 64; ++i)
++        if (s->filemap_sources[i] == fm->source) {
++          s->filemap_sources[i] = 0;
++          break;
++        }
++      close(fm->source->fd);
++      free(fm->source);
++    }
+     free(fm->present);
+     free(fm->path);
+     free(fm);
+@@ -200,7 +216,7 @@
+   struct Dll *e;
+   while ((e = dll_first(s->filemaps))) {
+     dll_remove(&s->filemaps, e);
+-    FreeFileMap(FILEMAP_CONTAINER(e));
++    FreeFileMap(s, FILEMAP_CONTAINER(e));
+   }
+ }
+ 
+@@ -642,21 +658,76 @@
+       return fm;
+     }
+   }
+-  FreeFileMap(fm);
++  FreeFileMap(s, fm);
+   return 0;
+ }
+ 
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
++static struct FileMapSource *HoldFileMapSource(struct System *s, int hostfd,
++                                                u64 device, u64 inode) {
++  int slot = -1;
++  struct FileMapSource *source;
++  for (int i = 0; i < 64; ++i) {
++    source = s->filemap_sources[i];
++    if (source && source->device == device && source->inode == inode) {
++      ++source->refs;
++      return source;
++    }
++    if (!source && slot == -1)
++      slot = i;
++  }
++  if (slot == -1)
++    return 0;
++  if (!(source = calloc(1, sizeof(*source))))
++    return 0;
++  if ((source->fd = fcntl(hostfd, F_DUPFD_CLOEXEC, kMinBlinkFd)) == -1) {
++    free(source);
++    return 0;
++  }
++  source->device = device;
++  source->inode = inode;
++  source->refs = 1;
++  s->filemap_sources[slot] = source;
++  return source;
++}
++#endif
++
+ static void AddFileMapViaMap(struct System *s, i64 virt, i64 size, int fildes,
+-                             u64 offset) {
++                             u64 offset, bool shared) {
+   char *path;
+   struct Fd *fd;
+   struct FileMap *fm;
++  struct stat st;
++  bool identified = false;
++  struct FileMapSource *source = 0;
+   LOCK(&s->fds.lock);
+   // fd->path is null for some files, e.g. ones made with O_TMPFILE
+   path = (fd = GetFd(&s->fds, fildes)) && fd->path ? strdup(fd->path) : 0;
++  if (fd && !fstat(fd->fildes, &st)) {
++    identified = true;
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
++    if (HasLinearMapping() && !shared)
++      source = HoldFileMapSource(s, fd->fildes, st.st_dev, st.st_ino);
++#endif
++  }
+   UNLOCK(&s->fds.lock);
+-  fm = AddFileMap(s, virt, size, path, offset);
++  fm = AddFileMap(s, virt, size, path ? path : "", offset);
+   free(path);
++  if (fm) {
++    fm->source = source;
++    if (identified) {
++      fm->device = st.st_dev;
++      fm->inode = st.st_ino;
++    }
++  } else if (source && !--source->refs) {
++    for (int i = 0; i < 64; ++i)
++      if (s->filemap_sources[i] == source) {
++        s->filemap_sources[i] = 0;
++        break;
++      }
++    close(source->fd);
++    free(source);
++  }
+   if (fm && s->dis && s->onfilemap) {
+     s->onfilemap(s, fm);
+   }
+@@ -695,7 +766,7 @@
+         fm->present[i / 64] &= ~((u64)1 << (i % 64));
+         if (!--fm->pages) {
+           dll_remove(&s->filemaps, e);
+-          FreeFileMap(fm);
++          FreeFileMap(s, fm);
+         } else if (lru) {
+           dll_remove(&s->filemaps, e);
+           dll_make_first(&s->filemaps, e);
+@@ -1132,7 +1203,7 @@
+   // create a filemap object
+   if (fd != -1 && !(flags & PAGE_FILE)) {
+     flags |= PAGE_FILE;
+-    AddFileMapViaMap(s, virt, size, fd, offset);
++    AddFileMapViaMap(s, virt, size, fd, offset, shared);
+   }
+ 
+   // SPIKE: back large mug mappings with ONE host mmap instead of one per page
+@@ -1708,6 +1779,75 @@
+ }
+ #endif
+ 
++#ifdef HAVE_DONTNEED_KEEPS_WRITES
++// A direct private mapping can outlive its pathname. Prefer the descriptor
++// retained when it was mapped; the checked pathname is only a bounded fallback.
++static bool RestoreFilePage(struct System *s, i64 virt, u8 *page, int sysprot,
++                            struct FileMap **last, int *fd) {
++  struct FileMap *fm = GetFileMap(s, virt);
++  struct stat st;
++  u8 buf[4096];
++  ssize_t n;
++  int readfd;
++  if (!fm || fm->offset < 0)
++    goto Lost;
++  if (fm->source) {
++    readfd = fm->source->fd;
++  } else {
++    if (!fm->path || !*fm->path || (!fm->device && !fm->inode))
++      goto Lost;
++    if (*last != fm) {
++      if (*fd != -1)
++        close(*fd);
++      *fd = -1;
++      *last = fm;
++    }
++    if (*fd == -1) {
++      int low;
++      LOCK(&s->fds.lock);
++      low = open(fm->path, O_RDONLY | O_CLOEXEC);
++      if (low != -1) {
++        *fd = fcntl(low, F_DUPFD_CLOEXEC, kMinBlinkFd);
++        close(low);
++      }
++      UNLOCK(&s->fds.lock);
++      if (*fd == -1)
++        goto Lost;
++      if (fstat(*fd, &st) || (u64)st.st_dev != fm->device ||
++          (u64)st.st_ino != fm->inode) {
++        close(*fd);
++        *fd = -1;
++        goto Lost;
++      }
++    }
++    readfd = *fd;
++  }
++  n = pread(readfd, buf, sizeof(buf),
++            ROUNDDOWN(fm->offset, 4096) + virt - fm->virt);
++  if (n < 0)
++    goto Lost;
++  // A truncated mapping may fault even on a host read in this process.
++  // Leave its page to the kernel-assisted discard path below.
++  if (!n)
++    return false;
++  memset(buf + n, 0, sizeof(buf) - n);
++  if ((sysprot & PROT_READ) && !memcmp(page, buf, sizeof(buf)))
++    return true;
++  if (!(sysprot & PROT_WRITE) || !(sysprot & PROT_READ))
++    if (Mprotect(page, 4096, PROT_READ | PROT_WRITE, "dontneed"))
++      goto Lost;
++  memcpy(page, buf, sizeof(buf));
++  if ((sysprot & (PROT_READ | PROT_WRITE)) !=
++      (PROT_READ | PROT_WRITE))
++    if (Mprotect(page, 4096, sysprot, "dontneed"))
++      goto Lost;
++  return true;
++Lost:
++  LOG_ONCE(LOGF("MADV_DONTNEED: original private file is unavailable; page at %#" PRIx64 " may retain old bytes", virt));
++  return false;
++}
++#endif
++
+ // madvise(MADV_DONTNEED). Linux discards the pages: the next read of a private anonymous page sees zeros, of a
+ // private file page the file's bytes again, and a shared page keeps its contents. Guest allocators depend on the
+ // zeros (they hand the purged memory out again as zeroed), so this cannot be a no-op. The caller holds mmap_lock.
+@@ -1721,6 +1861,8 @@
+   struct ContiguousMemoryRanges ranges;
+ #ifdef HAVE_DONTNEED_KEEPS_WRITES
+   int err = 0, fds[2] = {-1, -1};
++  int filefd = -1;
++  struct FileMap *lastfm = 0;
+ #endif
+   if (virt & 4095)
+     return einval();
+@@ -1804,22 +1946,24 @@
+           }
+           virt = e - 4096;
+         } else if (pagesize == 4096) {
+-          LOG_ONCE(LOGF("MADV_DONTNEED of a private file page in linear mode"));
+           // a writable and executable page may be read-only on the host, to
+           // notice self modifying code; the helper needs to write to it
+           int prot = GetProtection(pt);
+           bool smc = prot == (PROT_READ | PROT_WRITE | PROT_EXEC) &&
+                      !IsJitDisabled(&s->jit);
+-          int rc2 = smc ? Mprotect(ToHost(virt), 4096, PROT_READ | PROT_WRITE,
+-                                   "dontneed")
+-                        : 0;
+-          if (!rc2)
+-            rc2 = DontNeedPrivateMug(pt, FindHostPage(pt), fds);
+-          if (smc)
+-            Mprotect(ToHost(virt), 4096, PROT_READ, "dontneed");
+-          if (rc2) {
+-            err = EINVAL;
+-            break;
++          if (!RestoreFilePage(s, virt, FindHostPage(pt),
++                               smc ? PROT_READ : DetermineHostProtection(prot),
++                               &lastfm, &filefd)) {
++            int rc2 = smc ? Mprotect(ToHost(virt), 4096,
++                                     PROT_READ | PROT_WRITE, "dontneed") : 0;
++            if (!rc2)
++              rc2 = DontNeedPrivateMug(pt, FindHostPage(pt), fds);
++            if (smc)
++              Mprotect(ToHost(virt), 4096, PROT_READ, "dontneed");
++            if (rc2) {
++              err = EINVAL;
++              break;
++            }
+           }
+         }
+ #else
+@@ -1860,6 +2004,8 @@
+     InvalidateSystem(s, false, true);
+ #ifdef HAVE_DONTNEED_KEEPS_WRITES
+   CloseDontNeedPipe(fds);
++  if (filefd != -1)
++    close(filefd);
+   if (err) {
+     errno = err;
+     return -1;

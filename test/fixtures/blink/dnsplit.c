@@ -18,6 +18,7 @@
 #include <sys/mman.h>
 #include <unistd.h>
 static int fd, bad;
+static char path[] = "/tmp/dnsplit.XXXXXX";
 static int entries(void) {
   static char buf[1 << 20];
   int f = open("/proc/self/map", O_RDONLY), c = 0;
@@ -36,6 +37,16 @@ static void one(const char *size, long len, const char *kind, int rofirst) {
   int w = len / 4096 < 32 ? len / 4096 : 32, n = w;
   memset(p, 'X', w * 4096L);
   int before = entries();
+  if (!strcmp(kind, "replaced")) {
+    char other[] = "/tmp/dnsplit-new.XXXXXX";
+    int newfd = mkstemp(other);
+    if (newfd == -1) { perror("mkstemp replacement"); exit(2); }
+    char page[4096];
+    memset(page, 'N', sizeof(page));
+    if (write(newfd, page, sizeof(page)) != sizeof(page) || close(newfd) || rename(other, path)) {
+      perror("rename replacement"); exit(2);
+    }
+  }
   if (!strcmp(kind, "ro") && mprotect(p, len, PROT_READ)) { perror("mprotect"); exit(2); }
   if (!strcmp(kind, "relro") && mprotect(p + w / 4 * 4096L, w / 4 * 4096L, PROT_READ)) { perror("mprotect"); exit(2); }
   if (!strcmp(kind, "hole")) {
@@ -60,7 +71,7 @@ static void one(const char *size, long len, const char *kind, int rofirst) {
   munmap(p, len);
 }
 int main(void) {
-  char path[] = "/tmp/dnsplit.XXXXXX", page[4096];
+  char page[4096];
   if ((fd = mkstemp(path)) == -1) { perror("mkstemp"); return 2; }
   unlink(path);
   memset(page, 'F', sizeof(page));
@@ -70,5 +81,14 @@ int main(void) {
   for (int k = 0; k < 4; ++k) one("2m", 2L << 20, kinds[k], 0);
   for (int k = 0; k < 4; ++k) one("64k", 64L << 10, kinds[k], 0);
   for (int k = 1; k < 4; ++k) one("2m", 2L << 20, kinds[k], 1);
+  close(fd);
+  strcpy(path, "/tmp/dnsplit.XXXXXX");
+  if ((fd = mkstemp(path)) == -1) { perror("mkstemp replacement case"); return 2; }
+  memset(page, 'F', sizeof(page));
+  for (int i = 0; i < 512; ++i)
+    if (write(fd, page, sizeof(page)) != sizeof(page)) { perror("write replacement case"); return 2; }
+  one("2m", 2L << 20, "replaced", 0);
+  close(fd);
+  unlink(path);
   return bad;
 }

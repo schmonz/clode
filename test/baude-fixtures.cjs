@@ -32,6 +32,7 @@ const FIXTURES = {
   'dntrunc-static': { src: 'dntrunc.c', args: C },
   'dnstop-static': { src: 'dnstop.c', args: C },
   'dnsplit-static': { src: 'dnsplit.c', args: C },
+  'dncap-static': { src: 'dncap.c', args: C }, // patch 0039: held-file limit and checked pathname fallback
   'mugrun-static': { src: 'mugrun.c', args: C },
   'epoll-static': { src: 'epoll.c', args: C },
   'procfd-static': { src: 'procfd.c', args: C }, // patch 0028: readlink of the guest's own /proc/self/fd/N

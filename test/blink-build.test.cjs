@@ -478,11 +478,24 @@ test('patch 0018: madvise(MADV_DONTNEED) drops written private file pages after 
   const bin = buildStatic(t, c, 'dnsplit');
   if (!bin) return;
   const want = [...['2m', '64k'].flatMap((z) => ['rw', 'ro', 'relro', 'hole'].map((k) => `${z}-${k}`)),
-    ...['ro', 'relro', 'hole'].map((k) => `2m-rofirst-${k}`)].map((w) => `${w}: ok\n`).join('');
+    ...['ro', 'relro', 'hole'].map((k) => `2m-rofirst-${k}`), '2m-replaced'].map((w) => `${w}: ok\n`).join('');
   for (const args of [['-m', bin], ['-m', '-j', bin], [bin], ['-j', bin]]) {
     const r = runGuest(c, args);
     assert.strictEqual(r.stdout, want, `${args.join(' ')}: ${r.stderr.slice(0, 2000)}`);
     assert.strictEqual(r.status, 0, `${args.join(' ')}: exited ${r.status} (signal ${r.signal})`);
+  }
+});
+
+test('patch 0039: DONTNEED keeps the mapped file after unlink and rejects a replaced path', (t) => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = buildStatic(t, c, 'dncap');
+  if (!bin) return;
+  for (const mode of [['-m'], ['-m', '-j'], [], ['-j']]) {
+    const r = runGuest(c, [...mode, bin]);
+    assert.strictEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.stdout, 'source: ok\nfallback: ok\nreplaced: ok\n');
   }
 });
 
@@ -1450,7 +1463,7 @@ test('patches 0036, 0038: direct memory maps, faults and execs as Linux does', (
   fixtureRight(t, 'linmap', /^reserve: ok\nbss-tail: ok\nnull-guard: ok\nprot-fault: ok\nunmapped-fault: ok\nexec-xstack: ok\n$/);
 });
 
-test('patch 0037: the forced DONTNEED path restores private anonymous pages', (t) => {
+test('patches 0037, 0039: the forced DONTNEED path restores private pages', (t) => {
   const skip = why();
   if (skip) return t.skip(skip);
   const c = setup();
@@ -1469,6 +1482,41 @@ test('patch 0037: the forced DONTNEED path restores private anonymous pages', (t
     const r = spawnSync(path.join(out, 'blink'), [...mode, bin], blinkOpts(c));
     assert.strictEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
     assert.strictEqual(r.stdout, 'anon-private: ok\n');
+  }
+  const split = buildStatic(t, c, 'dnsplit');
+  if (!split) return;
+  // Linux's ordinary DONTNEED does not behave like the BSD hosts in -m,
+  // where the forced compile path uses MADV_FREE. Direct mode uses 0039.
+  const modes = process.platform === 'linux' ? [[], ['-j']] : [['-m'], ['-m', '-j'], [], ['-j']];
+  for (const mode of modes) {
+    const r = spawnSync(path.join(out, 'blink'), [...mode, split], blinkOpts(c));
+    assert.strictEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stdout, /^2m-replaced: ok$/m);
+  }
+  const cap = buildStatic(t, c, 'dncap');
+  if (!cap) return;
+  for (const mode of modes) {
+    const log = path.join(c.tmp, 'blink.log');
+    fs.rmSync(log, { force: true });
+    const r = spawnSync(path.join(out, 'blink'), [...mode, cap], blinkOpts(c));
+    assert.strictEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
+    assert.strictEqual(r.stdout, 'source: ok\nfallback: ok\nreplaced: ok\n');
+    if (!mode.includes('-m')) {
+      const entries = fs.readFileSync(log, 'utf8').match(/original private file is unavailable/g) || [];
+      assert.strictEqual(entries.length, 1, `${mode}: identity refusal must be logged once`);
+    }
+  }
+  if (process.platform === 'linux') {
+    const trunc = buildStatic(t, c, 'dntrunc');
+    if (!trunc) return;
+    for (const mode of [[], ['-j']]) {
+      const r = spawnSync(path.join(out, 'blink'), [...mode, trunc],
+        { ...blinkOpts(c, 5000), killSignal: 'SIGKILL' });
+      assert.notStrictEqual(r.signal, 'SIGKILL', `${mode}: truncated mapping hung`);
+      assert.strictEqual(r.status, 0, `${mode}: ${r.stdout}${r.stderr}`);
+      assert.strictEqual(r.stdout, ['read-write', 'read-only'].map((w) =>
+        `${w}: madvise rc=0 errno=0\n${w}: below eof ok\n${w}: past eof SIGBUS\n`).join('') + 'alive\n');
+    }
   }
 });
 
