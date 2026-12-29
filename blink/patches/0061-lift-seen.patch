@@ -1,0 +1,352 @@
+Blink 0061: record executed guest addresses per program and process.
+
+Before this patch BLINK_LIFT_SEEN is ignored. On pet-power-plant Linux x86-64,
+2026-12-29, BLINK_BUILT=b0060j node --test --test-name-pattern="lift: records called"
+test/blink-lift.test.cjs failed 0 pass/1 fail: expected one recording file, found
+zero. The recorder bounds its bitmap from executable ELF program headers,
+includes the mapped GNU build id, and writes PREFIX.PID with one bit per guest
+address. Each forked child opens its own file. A write failure ends the run
+with an error naming the path; magic is committed last so a partial file is
+not mistaken for a completed recording.
+
+A blocked-syscall signal-handler test was RED on b0061b: tick's entry bit was
+clear. SignalActor now records guest handler instructions. With both recording
+and a matching library, Blink declines translation so no executed instruction
+is hidden inside a translated function; b0061b instead printed 1042 where the
+combined-env test expected plain 42.
+
+Measured on pet-power-plant Linux x86-64, 2026-12-29, build b0061c:
+BLINK_BUILT=b0061c node --test --test-name-pattern="lift: records|lift: recording|lift: a forked child|lift: forked child" test/blink-lift.test.cjs
+7 pass, 0 fail, 0 skip (3.9 s). The full `node --test test/blink-lift.test.cjs`
+passed 41/41 in 23.4 s. A fresh reviewer rechecked signal, fork/thread,
+header completion and library precedence, with no remaining concrete finding.
+
+---
+diff --git a/blink/blink.c b/blink/blink.c
+index 6aa098e..bacc839 100644
+--- a/blink/blink.c
++++ b/blink/blink.c
+@@ -255,6 +255,7 @@ static int Exec(char *execfn, char *prog, char **argv, char **envp) {
+     // this is the first time a program is being loaded
+     unassert(!pthread_sigmask(SIG_SETMASK, 0, &m->run_sigmask));
+     LoadProgram(m, execfn, prog, argv, envp, NULL);
++    LiftSeenStart(m);
+     LiftLoad(m);
+     SetupCod(m);
+     for (i = 0; i < 10; ++i) {
+@@ -278,12 +279,14 @@ static int Exec(char *execfn, char *prog, char **argv, char **envp) {
+     m->sigmask = old->sigmask;
+     m->signals = old->signals;
+     LoadProgram(m, execfn, prog, argv, envp, NULL);
++    LiftSeenStart(m);
+     LiftLoad(m);
+     m->system->fds.list = old->system->fds.list;
+     old->system->fds.list = 0;
+     // releasing the execve() lock must come after unlocking fds
+     memcpy(&oldmask, &old->system->exec_sigmask, sizeof(oldmask));
+     UNLOCK(&old->system->exec_lock);
++    LiftSeenDiscard(old->system);  // PREFIX.PID names the latest exec image
+     // freeing the last machine in a system will free its system too
+     FreeMachine(old);
+     // restore the signal mask we had before execve() was called
+diff --git a/blink/lift.c b/blink/lift.c
+index 330d47d..7f3f9b4 100644
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -488,6 +488,10 @@ void LiftLoad(struct Machine *m) {
+   uint8_t actual[64];
+   m->system->lift = 0;
+   if (!g_lib) return;
++  if (m->system->seenbits) {
++    Refuse("recording instructions");
++    return;
++  }
+   if (g_lib->memory != LIFT_MEMORY_DIRECT || !HasLinearMapping()) {
+     Refuse("needs memory kind %u", g_lib->memory);
+     return;
+@@ -586,3 +590,171 @@ void LiftFault(struct Machine *m) {
+   if (atomic_exchange_explicit(&m->inlift, false, memory_order_acq_rel))
+     LOGF("lift: fault in translated code, registers may be stale");
+ }
++
++static _Noreturn void SeenDie(const char *path, const char *why) {
++  fprintf(stderr, "lift: recording %s: %s\n", path, why);
++  fflush(stderr);
++  _Exit(1);
++}
++
++static _Noreturn void SeenWriteDie(const char *path, const char *why) {
++  unlink(path);
++  SeenDie(path, why);
++}
++
++static void SeenOpen(struct System *s) {
++  char path[PATH_MAX];
++  int pid = getpid();
++  int n = snprintf(path, sizeof path, "%s.%d", s->seenprefix, pid);
++  if (n < 0 || n >= sizeof path) SeenDie(s->seenprefix, "path too long");
++  s->seenfd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
++  if (s->seenfd == -1) SeenDie(path, strerror(errno));
++  s->seenpid = pid;
++  if (s->seenbytes > INT64_MAX - sizeof(struct LiftSeen)) {
++    SeenWriteDie(path, "recording is too large");
++  }
++  if (ftruncate(s->seenfd, sizeof(struct LiftSeen) + s->seenbytes))
++    SeenWriteDie(path, strerror(errno));
++}
++
++static void SeenId(struct Machine *m) {
++  struct System *s = m->system;
++  Elf64_Phdr_ ph;
++  uint64_t nph = s->elf.at_phnum;
++  for (uint64_t i = 0; i < nph; ++i) {
++    uint64_t size, va;
++    uint8_t *note;
++    if (CopyFromUser(m, &ph, s->elf.at_phdr + i * s->elf.at_phent,
++                     sizeof ph)) break;
++    if (R32(ph.type) != PT_NOTE_) continue;
++    size = R64(ph.filesz);
++    va = R64(ph.vaddr);
++    if (size > SIZE_MAX || va > UINT64_MAX - s->elf.aslr) continue;
++    if (!(note = malloc(size))) SeenDie(s->seenprefix, "out of memory");
++    if (!CopyFromUser(m, note, va + s->elf.aslr, size)) {
++      for (size_t at = 0; at + 12 <= size;) {
++        uint32_t namesz = R32(note + at), descsz = R32(note + at + 4);
++        uint32_t type = R32(note + at + 8);
++        uint64_t name = at + 12, data, next;
++        if (namesz > size - name || namesz > UINT32_MAX - 3 ||
++            descsz > UINT32_MAX - 3) break;
++        data = name + ((namesz + 3u) & ~3u);
++        if (data > size || descsz > size - data) break;
++        next = data + ((descsz + 3u) & ~3u);
++        if (next > size) break;
++        if (namesz == 4 && !memcmp(note + name, "GNU\0", 4) && type == 3) {
++          if (!descsz || descsz > sizeof s->seenheader.id)
++            SeenDie(s->seenprefix, "GNU build id does not fit");
++          s->seenheader.idsize = descsz;
++          memcpy(s->seenheader.id, note + data, descsz);
++          free(note);
++          return;
++        }
++        at = next;
++      }
++    }
++    free(note);
++  }
++  SeenDie(s->seenprefix, "no mapped GNU build id");
++}
++
++void LiftSeenStart(struct Machine *m) {
++  struct System *s = m->system;
++  const char *prefix = getenv("BLINK_LIFT_SEEN");
++  Elf64_Phdr_ ph;
++  uint64_t lo = UINT64_MAX, hi = 0;
++  uint64_t nph = s->elf.at_phnum;
++  if (!prefix || !*prefix) return;
++  if (!(s->seenprefix = strdup(prefix))) SeenDie(prefix, "out of memory");
++  if (!s->elf.at_phdr || s->elf.at_phent != sizeof ph || nph > 1024)
++    SeenDie(prefix, "cannot read program headers");
++  for (uint64_t i = 0; i < nph; ++i) {
++    uint64_t va, size;
++    if (CopyFromUser(m, &ph, s->elf.at_phdr + i * s->elf.at_phent,
++                     sizeof ph)) SeenDie(prefix, "cannot read program headers");
++    if (R32(ph.type) != PT_LOAD_ || !(R32(ph.flags) & PF_X_)) continue;
++    va = R64(ph.vaddr);
++    size = R64(ph.memsz);
++    if (va > UINT64_MAX - s->elf.aslr ||
++        size > UINT64_MAX - va - s->elf.aslr)
++      SeenDie(prefix, "executable address overflow");
++    va += s->elf.aslr;
++    if (size) {
++      if (va < lo) lo = va;
++      if (va + size > hi) hi = va + size;
++    }
++  }
++  if (lo == UINT64_MAX || hi <= lo || hi - lo > SIZE_MAX - 7)
++    SeenDie(prefix, "cannot size executable recording");
++  s->seenheader.magic = 0x314e534c;  // LSN1
++  s->seenheader.abi = 1;
++  s->seenheader.lo = lo;
++  s->seenheader.hi = hi;
++  SeenId(m);
++  s->seenbytes = (hi - lo + 7) / 8;
++  if (!(s->seenbits = calloc(s->seenbytes, 1)))
++    SeenDie(prefix, "out of memory");
++  SeenOpen(s);
++#ifdef HAVE_JIT
++  DisableJit(&s->jit);  // every guest instruction must visit Actor
++#endif
++}
++
++void LiftSeenRecord(struct Machine *m) {
++  struct System *s = m->system;
++  uint64_t pc = m->ip, lo = s->seenheader.lo;
++  uint64_t n;
++  if (!s->seenbits) return;
++  if (pc < lo || pc >= s->seenheader.hi) return;
++  n = pc - lo;
++  atomic_fetch_or_explicit(s->seenbits + (n >> 3), 1u << (n & 7),
++                           memory_order_relaxed);
++}
++
++void LiftSeenAfterFork(struct System *s) {
++  if (!s->seenbits) return;
++  close(s->seenfd);  // the child's heap bitmap is already copy-on-write
++  SeenOpen(s);
++}
++
++void LiftSeenFinish(struct System *s) {
++  char path[PATH_MAX];
++  const uint8_t *bytes;
++  size_t done;
++  if (!s->seenbits) return;
++  snprintf(path, sizeof path, "%s.%d", s->seenprefix, s->seenpid);
++  bytes = (const uint8_t *)s->seenbits;
++  for (done = 0; done < s->seenbytes;) {
++    ssize_t n = pwrite(s->seenfd, bytes + done, s->seenbytes - done,
++                       sizeof s->seenheader + done);
++    if (n < 0 && errno == EINTR) continue;
++    if (n <= 0) SeenWriteDie(path, n ? strerror(errno) : "short write");
++    done += n;
++  }
++  bytes = (const uint8_t *)&s->seenheader;
++  // Keep magic zero until both the bitmap and the rest of the header are durable.
++  for (done = sizeof s->seenheader.magic; done < sizeof s->seenheader;) {
++    ssize_t n = pwrite(s->seenfd, bytes + done, sizeof s->seenheader - done, done);
++    if (n < 0 && errno == EINTR) continue;
++    if (n <= 0) SeenWriteDie(path, n ? strerror(errno) : "short write");
++    done += n;
++  }
++  if (fsync(s->seenfd)) SeenWriteDie(path, strerror(errno));
++  for (done = 0; done < sizeof s->seenheader.magic;) {
++    ssize_t n = pwrite(s->seenfd, bytes + done, sizeof s->seenheader.magic - done, done);
++    if (n < 0 && errno == EINTR) continue;
++    if (n <= 0) SeenWriteDie(path, n ? strerror(errno) : "short write");
++    done += n;
++  }
++  if (fsync(s->seenfd)) SeenWriteDie(path, strerror(errno));
++  LiftSeenDiscard(s);
++}
++
++void LiftSeenDiscard(struct System *s) {
++  if (!s->seenbits) return;
++  close(s->seenfd);
++  free(s->seenbits);
++  free(s->seenprefix);
++  s->seenbits = 0;
++  s->seenprefix = 0;
++}
+diff --git a/blink/lift.h b/blink/lift.h
+index 8e28f77..f9b0b63 100644
+--- a/blink/lift.h
++++ b/blink/lift.h
+@@ -12,6 +12,11 @@ void LiftLoad(struct Machine *);
+ bool LiftRun(struct Machine *);
+ void LiftFault(struct Machine *);
+ void LiftChange(struct System *, i64, u64, int);
++void LiftSeenStart(struct Machine *);
++void LiftSeenRecord(struct Machine *);
++void LiftSeenAfterFork(struct System *);
++void LiftSeenFinish(struct System *);
++void LiftSeenDiscard(struct System *);
+ 
+ // The table is bounded even when a malformed library fills every slot.
+ static inline lift_fn LiftLookup(const struct LiftLib *lib, uint64_t pc) {
+diff --git a/blink/liftabi.h b/blink/liftabi.h
+index daae8e9..4e46b4a 100644
+--- a/blink/liftabi.h
++++ b/blink/liftabi.h
+@@ -27,6 +27,15 @@ struct LiftLib {
+   const struct LiftRange *ranges;
+ };
+ 
++// One completed PREFIX.PID recording. Bits after the header correspond to
++// guest byte addresses [lo, hi), with the low bit representing lo.
++struct LiftSeen {
++  uint32_t magic;  // "LSN1" in little-endian bytes
++  uint32_t abi;
++  uint64_t lo, hi;
++  uint8_t idsize, id[31];
++};
++
+ // Byte offsets into Blink's Machine, checked by machine.h on every host.
+ enum {
+   LIFT_OFF_ATTENTION = 11,
+diff --git a/blink/machine.c b/blink/machine.c
+index 9fa6495..cf9a659 100644
+--- a/blink/machine.c
++++ b/blink/machine.c
+@@ -2600,6 +2600,7 @@ void Actor(struct Machine *mm) {
+     STATISTIC(++interps);
+ #endif
+     if (!atomic_load_explicit(&m->attention, memory_order_acquire)) {
++      LiftSeenRecord(m);
+       if (atomic_load_explicit(&m->system->lift, memory_order_acquire) && LiftRun(m)) continue;
+       liftmiss = m->liftmisspc == m->ip;
+       ExecuteInstruction(m);
+diff --git a/blink/machine.h b/blink/machine.h
+index 45e688f..e2003dd 100644
+--- a/blink/machine.h
++++ b/blink/machine.h
+@@ -335,6 +335,12 @@ struct System {
+   struct Dll *machines;
+   uintptr_t ender;
+   _Atomic(const struct LiftLib *) lift;
++  struct LiftSeen seenheader;
++  _Atomic(u8) *seenbits;
++  size_t seenbytes;
++  char *seenprefix;
++  int seenfd;
++  int seenpid;
+   struct Jit jit;
+   struct Fds fds;
+   struct Elf elf;
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+index 99e4765..745b658 100644
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -30,6 +30,7 @@
+ #include "errno.h"
+ #include "fds.h"
+ #include "jit.h"
++#include "lift.h"
+ #include "linux.h"
+ #include "log.h"
+ #include "machine.h"
+@@ -459,6 +460,7 @@ void RemoveOtherThreads(struct System *s) {
+ void FreeSystem(struct System *s) {
+   THR_LOGF("pid=%d FreeSystem", s->pid);
+   unassert(dll_is_empty(s->machines));  // Use KillOtherThreads & FreeMachine
++  LiftSeenFinish(s);
+   FreeHostPages(s);
+   unassert(!pthread_mutex_destroy(&s->machines_lock));
+   unassert(!pthread_cond_destroy(&s->machines_cond));
+diff --git a/blink/syscall.c b/blink/syscall.c
+index 7914ef2..918784e 100644
+--- a/blink/syscall.c
++++ b/blink/syscall.c
+@@ -277,6 +277,7 @@ bool SignalActor(struct Machine *m, i64 frame) {
+   intsp = Read64(w);
+   for (;;) {
+     STATISTIC(++interps);
++    LiftSeenRecord(m);
+     JitlessDispatch(DISPATCH_NOTHING);
+     if (atomic_load_explicit(&m->attention, memory_order_acquire) &&
+         m->restored) {
+@@ -455,6 +456,8 @@ _Noreturn void SysExitGroup(struct Machine *m, int rc) {
+   THR_LOGF("pid=%d tid=%d SysExitGroup", m->system->pid, m->tid);
+   ClearChildTid(m);
+   if (m->system->isfork) {
++    KillOtherThreadsForExit(m->system, rc & 255);
++    LiftSeenFinish(m->system);
+ #ifndef NDEBUG
+     if (FLAG_statistics) {
+       PrintStats();
+@@ -588,6 +591,7 @@ static int Fork(struct Machine *m, u64 flags, u64 stack, u64 ctid) {
+     m->tid = m->system->pid = newpid;
+     m->system->isfork = true;
+     RemoveOtherThreads(m->system);
++    LiftSeenAfterFork(m->system);
+ #ifdef HAVE_EPOLL_KQUEUE
+     EpollKqAfterFork();
+ #endif

@@ -131,6 +131,26 @@ function makeLibrary(c, t) {
 }
 
 const modes = [[], ['-j'], ['-m'], ['-m', '-j']];
+function seenFiles(prefix) {
+  return fs.readdirSync(path.dirname(prefix))
+    .filter(name => name.startsWith(path.basename(prefix) + '.'))
+    .map(name => path.join(path.dirname(prefix), name));
+}
+function readSeen(file) {
+  const b = fs.readFileSync(file);
+  assert.ok(b.length >= 56, `short seen file ${file}`);
+  assert.equal(b.toString('ascii', 0, 4), 'LSN1');
+  assert.equal(b.readUInt32LE(4), 1);
+  const lo = Number(b.readBigUInt64LE(8));
+  const hi = Number(b.readBigUInt64LE(16));
+  assert.ok(Number.isSafeInteger(lo) && Number.isSafeInteger(hi) && hi > lo);
+  assert.equal(b.length, 56 + Math.ceil((hi - lo) / 8));
+  return { lo, hi, b, has(pc) {
+    assert.ok(pc >= lo && pc < hi, `PC ${pc.toString(16)} outside recording`);
+    const n = pc - lo;
+    return !!(b[56 + (n >>> 3)] & (1 << (n & 7)));
+  } };
+}
 function checkRun(c, fixture, mode, file, expected, extra = {}, output = 'add: 42\n', which = 'add') {
   fs.writeFileSync(path.join(c.tmp, 'blink.log'), '');
   const opts = blinkOpts(c);
@@ -375,6 +395,152 @@ test('lift: deep recursion finishes after translation depth runs out', t => {
     assert.ok(match, r.stdout);
     assert.equal(Number(match[1]), 1000000);
     assert.equal(Number(match[2]) > 0, !mode.includes('-m'));
+  }
+});
+
+test('lift: records called instructions and omits an uncalled function', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = path.join(c.tmp, 'liftguest');
+  guest('liftguest-static', bin);
+  const info = elf(fs.readFileSync(bin));
+  for (const [index, mode] of modes.entries()) {
+    const prefix = path.join(c.tmp, `seen-basic-${index}`);
+    const opts = blinkOpts(c);
+    opts.env = { ...opts.env, BLINK_LIFT_SEEN: prefix };
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, bin, 'add'], opts);
+    assert.equal(r.status, 0, `mode ${mode.join(' ')}: ${r.stderr}`);
+    assert.equal(r.stdout, 'add: 42\n');
+    const files = seenFiles(prefix);
+    assert.equal(files.length, 1, files.join(', '));
+    const recording = readSeen(files[0]);
+    const id = info.buildId().bytes;
+    assert.equal(recording.b[24], id.length);
+    assert.deepEqual(recording.b.subarray(25, 25 + id.length), id);
+    assert.equal(recording.has(info.symbol('L_add')), true);
+    assert.equal(recording.has(info.symbol('L_partial')), false);
+  }
+});
+
+test('lift: records code above the old address limit', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = path.join(c.tmp, 'liftguest-high');
+  guest('liftguest-high-static', bin);
+  const add = elf(fs.readFileSync(bin)).symbol('L_add');
+  assert.ok(add >= 0x30000000);
+  for (const [index, mode] of modes.entries()) {
+    const prefix = path.join(c.tmp, `seen-high-${index}`);
+    const opts = blinkOpts(c);
+    opts.env = { ...opts.env, BLINK_LIFT_SEEN: prefix };
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, bin, 'add'], opts);
+    assert.equal(r.status, 0, `mode ${mode.join(' ')}: ${r.stderr}`);
+    assert.equal(r.stdout, 'add: 42\n');
+    const files = seenFiles(prefix);
+    assert.equal(files.length, 1, files.join(', '));
+    assert.equal(readSeen(files[0]).has(add), true);
+  }
+});
+
+test('lift: recording write failure stops the run', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = path.join(c.tmp, 'liftguest');
+  guest('liftguest-static', bin);
+  const prefix = path.join(c.tmp, 'missing', 'seen');
+  for (const mode of modes) {
+    const opts = blinkOpts(c);
+    opts.env = { ...opts.env, BLINK_LIFT_SEEN: prefix };
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, bin, 'add'], opts);
+    assert.notEqual(r.status, 0, `mode ${mode.join(' ')} silently lost recording`);
+    assert.match(r.stderr, /missing\/seen/);
+  }
+});
+
+test('lift: a forked child writes its own recording', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = path.join(c.tmp, 'liftguest');
+  guest('liftguest-static', bin);
+  const add = elf(fs.readFileSync(bin)).symbol('L_add');
+  for (const [index, mode] of modes.entries()) {
+    const prefix = path.join(c.tmp, `seen-fork-${index}`);
+    const opts = blinkOpts(c);
+    opts.env = { ...opts.env, BLINK_LIFT_SEEN: prefix };
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, bin, 'fork'], opts);
+    assert.equal(r.status, 0, `mode ${mode.join(' ')}: ${r.stderr}`);
+    assert.equal(r.stdout, 'fork-child: 42\n');
+    const files = seenFiles(prefix);
+    assert.equal(files.length, 2, files.join(', '));
+    assert.deepEqual(files.map(file => readSeen(file).has(add)).sort(), [false, true]);
+  }
+});
+
+test('lift: recording includes guest signal-handler instructions', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = path.join(c.tmp, 'liftguest');
+  guest('liftguest-static', bin);
+  const tick = elf(fs.readFileSync(bin)).symbol('tick');
+  for (const [index, mode] of modes.entries()) {
+    const prefix = path.join(c.tmp, `seen-signal-${index}`);
+    const opts = blinkOpts(c, 20000);
+    opts.env = { ...opts.env, BLINK_LIFT_SEEN: prefix };
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, bin, 'signal-blocked'], opts);
+    assert.equal(r.status, 0, `mode ${mode.join(' ')}: ${r.stderr}`);
+    assert.equal(r.stdout, 'signal-blocked: ticks=1\n');
+    const files = seenFiles(prefix);
+    assert.equal(files.length, 1, files.join(', '));
+    assert.equal(readSeen(files[0]).has(tick), true);
+  }
+});
+
+test('lift: recording takes precedence over an accepted library', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t);
+  if (!f) return;
+  const add = elf(fs.readFileSync(f.bin)).symbol('L_add');
+  for (const [index, mode] of modes.entries()) {
+    const prefix = path.join(c.tmp, `seen-with-library-${index}`);
+    fs.writeFileSync(path.join(c.tmp, 'blink.log'), '');
+    const opts = blinkOpts(c);
+    opts.env = { ...opts.env, BLINK_LIFT: f.lib, BLINK_LIFT_SEEN: prefix };
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, f.bin, 'add'], opts);
+    assert.equal(r.status, 0, `mode ${mode.join(' ')}: ${r.stderr}`);
+    assert.equal(r.stdout, 'add: 42\n');
+    const files = seenFiles(prefix);
+    assert.equal(files.length, 1, files.join(', '));
+    assert.equal(readSeen(files[0]).has(add), true);
+    assert.match(fs.readFileSync(path.join(c.tmp, 'blink.log'), 'utf8'),
+      /lift: not used: recording instructions/);
+  }
+});
+
+test('lift: forked child with a running thread finishes its recording', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const bin = path.join(c.tmp, 'liftguest');
+  guest('liftguest-static', bin);
+  const add = elf(fs.readFileSync(bin)).symbol('L_add');
+  for (const [index, mode] of modes.entries()) {
+    const prefix = path.join(c.tmp, `seen-fork-thread-${index}`);
+    const opts = blinkOpts(c, 20000);
+    opts.env = { ...opts.env, BLINK_LIFT_SEEN: prefix };
+    const r = spawnSync(path.join(c.out, 'blink'), [...mode, bin, 'fork-thread'], opts);
+    assert.equal(r.status, 0,
+      `mode ${mode.join(' ')}, signal=${r.signal}, stdout=${r.stdout}, stderr=${r.stderr}`);
+    assert.equal(r.stdout, 'fork-thread: ok\n');
+    const files = seenFiles(prefix);
+    assert.equal(files.length, 2, files.join(', '));
+    assert.deepEqual(files.map(file => readSeen(file).has(add)).sort(), [false, true]);
   }
 });
 

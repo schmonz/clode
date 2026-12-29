@@ -156,6 +156,20 @@ static int signals(void) {
   return 0;
 }
 
+static int signal_blocked(void) {
+  struct sigaction sa = {0};
+  struct itimerval timer = {0};
+  struct timespec pause = {.tv_sec = 1};
+  sa.sa_handler = tick;
+  sigemptyset(&sa.sa_mask);
+  if (sigaction(SIGALRM, &sa, 0)) return 3;
+  timer.it_value.tv_usec = 10000;
+  if (setitimer(ITIMER_REAL, &timer, 0)) return 3;
+  nanosleep(&pause, 0);
+  printf("signal-blocked: ticks=%d\n", (int)ticks);
+  return ticks == 1 ? 0 : 7;
+}
+
 static unsigned char *poll_page;
 static volatile sig_atomic_t poll_faults;
 static _Atomic int poll_phase;
@@ -315,6 +329,28 @@ static int forked(void) {
     return 3;
   return 0;
 }
+static _Atomic int fork_thread_started;
+static volatile long fork_thread_sum;
+static void *fork_thread_worker(void *ignored) {
+  (void)ignored;
+  atomic_store(&fork_thread_started, 1);
+  for (;;) fork_thread_sum += L_add(40, 2);
+}
+static int fork_threaded(void) {
+  pid_t child = fork();
+  int status;
+  if (child < 0) return 3;
+  if (!child) {
+    pthread_t thread;
+    if (pthread_create(&thread, 0, fork_thread_worker, 0)) _exit(3);
+    while (!atomic_load(&fork_thread_started)) sched_yield();
+    _exit(0);
+  }
+  if (waitpid(child, &status, 0) != child || !WIFEXITED(status) || WEXITSTATUS(status))
+    return 3;
+  puts("fork-thread: ok");
+  return 0;
+}
 
 static void bad_fault(int sig, siginfo_t *si, void *context) {
   ucontext_t *uc = context;
@@ -379,12 +415,14 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (!strcmp(argv[1], "signal")) return signals();
+  if (!strcmp(argv[1], "signal-blocked")) return signal_blocked();
   if (!strcmp(argv[1], "poll")) return polls();
   if (!strcmp(argv[1], "poll-overlap")) return poll_overlap();
   if (!strncmp(argv[1], "change-", 7)) return change_code(argv[1]);
   if (!strcmp(argv[1], "drop-inside")) return drop_inside();
   if (!strcmp(argv[1], "threads")) return threads();
   if (!strcmp(argv[1], "fork")) return forked();
+  if (!strcmp(argv[1], "fork-thread")) return fork_threaded();
   if (!strcmp(argv[1], "bad")) return bad_load();
   if (!strcmp(argv[1], "recursive")) return deep_recursion();
   if (strcmp(argv[1], "add")) return 2;

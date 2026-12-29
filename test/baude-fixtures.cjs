@@ -60,6 +60,7 @@ const FIXTURES = {
   'fkmt-static': { src: 'fkmt.c', args: [...C, '-pthread'] }, // patch 0056: children of a program with threads
   'linmap-static': { src: 'linmap.c', args: [...C, '-z', 'execstack'] }, // patches 0036 and 0038: direct-memory mappings
   'liftguest-static': { src: 'liftguest.c', args: [...C, '-pthread', '-no-pie', '-Wl,--build-id=sha1', '-Wl,-Ttext-segment=0x400000', '-Wl,--section-start=.liftchange=0x700000'] },
+  'liftguest-high-static': { src: 'liftguest.c', args: [...C, '-pthread', '-no-pie', '-Wl,--build-id=sha1', '-Wl,-Ttext-segment=0x30000000', '-Wl,--section-start=.liftchange=0x30300000'] },
   'dnanon-static': { src: 'dnanon.c', args: C }, // patch 0037: direct-memory anonymous DONTNEED
   'futexkill-static': { src: 'futexkill.c', args: [...C, '-pthread'] }, // patch 0057: futexes and killed children
   'bench-static': { src: 'bench.c', args: ['-static', '-O2'] },
