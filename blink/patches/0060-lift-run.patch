@@ -23,6 +23,21 @@ before=1042 after=1042 instead of after=42; it is GREEN on b0060j.
 The independent review rechecked page rounding, alignment and thread wake
 and found no remaining concrete defect.
 
+Task 7 later exposed a translation retirement race on Ubuntu arm64,
+2026-12-29: in a targeted run, direct returned result=42 and rc=0, but
+`-j` returned result=1042 and rc=7 after the code-change log. The
+revised protocol marks each Machine's translated entry, retires the
+library before changing code, and waits for admitted translations to
+leave. A 10-second drain timeout refuses the memory change with EBUSY.
+On pet Linux x86-64, the revised source passed all 41 lift tests and
+20 repeated thread/code-change tests under big-job. On Ubuntu arm64,
+the targeted case passed 101/101 runs and the full lift file passed
+41/41. The relay completed the run before its response was blocked;
+its report and 1,942 checksum-verified files are under
+lift1-gate/diagnostics/quiesce-0060-ubuntu-arm64.uN2jXY (report.txt
+cksum 2214220898 6198). An independent review found no concrete
+protocol or portability blocker in this revision.
+
 No-library bench on pet Linux x86-64: bench.c, 200,000,000 iterations,
 15 alternating pairs pinned to CPU 0 under big-job --quiet. b0059v median
 1.647308 s, b0060j median 1.648908 s (ratio 1.000972). An unpinned run
@@ -34,17 +49,18 @@ diff --git a/blink/lift.c b/blink/lift.c
 index 30e8d9c..330d47d 100644
 --- a/blink/lift.c
 +++ b/blink/lift.c
-@@ -13,6 +13,9 @@
+@@ -13,6 +13,10 @@
  #include <sys/stat.h>
  #include <unistd.h>
  #include "elf.h"
 +#include "flag.h"
 +#include "flags.h"
 +#include "jit.h"
++#include "timespec.h"
  #include "log.h"
  #include "machine.h"
  #include "map.h"
-@@ -299,14 +302,20 @@ static const char *LoadImage(const uint8_t *file, size_t filelen) {
+@@ -299,14 +303,20 @@ static const char *LoadImage(const uint8_t *file, size_t filelen) {
        uint64_t target = R64(r[j].offset);
        uint64_t info = R64(r[j].info);
        int64_t addend = (int64_t)R64(r[j].addend);
@@ -66,7 +82,7 @@ index 30e8d9c..330d47d 100644
    g_lib = At(libaddr, sizeof *g_lib);
    if (!g_lib || g_lib->magic != LIFT_MAGIC) {
      problem = "no lift_lib";
-@@ -321,6 +330,8 @@ static const char *LoadImage(const uint8_t *file, size_t filelen) {
+@@ -321,6 +331,8 @@ static const char *LoadImage(const uint8_t *file, size_t filelen) {
    }
    if (!g_lib->bits || g_lib->bits > 24 || g_lib->nranges > 65536 ||
        !g_lib->idsize || g_lib->idsize > 64 ||
@@ -75,7 +91,7 @@ index 30e8d9c..330d47d 100644
        !PointerCovered(ph, nph, g_lib->id, g_lib->idsize) ||
        !PointerCovered(ph, nph, g_lib->table,
            (uint64_t)(1u << g_lib->bits) * sizeof(struct LiftEnt)) ||
-@@ -492,5 +503,86 @@ void LiftLoad(struct Machine *m) {
+@@ -492,5 +504,114 @@ void LiftLoad(struct Machine *m) {
      return;
    }
    m->system->lift = g_lib;
@@ -86,36 +102,58 @@ index 30e8d9c..330d47d 100644
    LOGF("lift: using %s", g_path);
  }
 +
-+void LiftChange(struct System *s, i64 addr, u64 size, int prot) {
-+  const struct LiftLib *lib = atomic_load_explicit(&s->lift, memory_order_acquire);
++static bool LiftDrain(struct System *s) {
++#ifdef HAVE_THREADS
++  struct Dll *e;
++  struct timespec deadline = AddTime(GetMonotonic(), FromSeconds(10));
++  LOCK(&s->machines_lock);
++  for (e = dll_first(s->machines); e; e = dll_next(s->machines, e))
++    atomic_store_explicit(&MACHINE_CONTAINER(e)->attention, true,
++                          memory_order_release);
++  for (;;) {
++    bool active = false;
++    for (e = dll_first(s->machines); e; e = dll_next(s->machines, e))
++      active |= atomic_load_explicit(&MACHINE_CONTAINER(e)->inlift,
++                                     memory_order_seq_cst);
++    if (!active) break;
++    if (CompareTime(GetMonotonic(), deadline) >= 0) {
++      UNLOCK(&s->machines_lock);
++      errno = EBUSY;
++      return false;
++    }
++    SleepTime(FromMilliseconds(1));
++  }
++  UNLOCK(&s->machines_lock);
++#else
++  if (g_machine && g_machine->system == s)
++    atomic_store_explicit(&g_machine->attention, true,
++                          memory_order_release);
++#endif
++  atomic_store_explicit(&s->liftretired, false, memory_order_seq_cst);
++  return true;
++}
++
++bool LiftChange(struct System *s, i64 addr, u64 size, int prot) {
++  const struct LiftLib *lib = atomic_load_explicit(&s->lift, memory_order_seq_cst);
 +  uint64_t lo = (uint64_t)addr, hi;
 +  uint64_t pad = FLAG_pagesize - 1;
-+  if (!lib || !size || addr < 0 || size > UINT64_MAX - pad ||
++  if (!size || addr < 0 || size > UINT64_MAX - pad ||
 +      lo > UINT64_MAX - size - pad)
-+    return;
++    return true;
++  if (!lib)
++    return !atomic_load_explicit(&s->liftretired, memory_order_seq_cst) || LiftDrain(s);
 +  hi = (lo + size + pad) & ~pad;
 +  lo &= ~pad;
 +  for (unsigned i = 0; i < lib->nranges; ++i) {
 +    if (lo < lib->ranges[i].hi && lib->ranges[i].lo < hi) {
-+      if (atomic_exchange_explicit(&s->lift, 0, memory_order_acq_rel)) {
-+#ifdef HAVE_THREADS
-+        struct Dll *e;
-+        LOCK(&s->machines_lock);
-+        for (e = dll_first(s->machines); e; e = dll_next(s->machines, e))
-+          atomic_store_explicit(&MACHINE_CONTAINER(e)->attention, true,
-+                                memory_order_release);
-+        UNLOCK(&s->machines_lock);
-+#else
-+        if (g_machine && g_machine->system == s)
-+          atomic_store_explicit(&g_machine->attention, true,
-+                                memory_order_release);
-+#endif
++      atomic_store_explicit(&s->liftretired, true, memory_order_seq_cst);
++      if (atomic_exchange_explicit(&s->lift, 0, memory_order_seq_cst))
 +        LOGF("lift: dropped: code changed");
-+      }
-+      return;
++      return LiftDrain(s);
 +    }
 +  }
 +  (void)prot;
++  return true;
 +}
 +
 +static void LiftUnpackFlags(struct Machine *m) {
@@ -149,9 +187,15 @@ index 30e8d9c..330d47d 100644
 +#endif
 +  LiftUnpackFlags(m);
 +  pc = m->ip;
-+  atomic_store_explicit(&m->inlift, true, memory_order_release);
++  // Admission precedes the final pointer check. Retirement scans every admitted
++  // machine before allowing a code mapping to change.
++  atomic_store_explicit(&m->inlift, true, memory_order_seq_cst);
++  if (atomic_load_explicit(&m->system->lift, memory_order_seq_cst) != lib) {
++    atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
++    return false;
++  }
 +  next = (uintptr_t)fn(m, pc, (void *)(uintptr_t)LIFT_DEPTH);
-+  atomic_store_explicit(&m->inlift, false, memory_order_release);
++  atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
 +  LiftPackFlags(m);
 +  m->ip = next;
 +  if (next == pc) m->liftmisspc = pc;
@@ -159,7 +203,7 @@ index 30e8d9c..330d47d 100644
 +}
 +
 +void LiftFault(struct Machine *m) {
-+  if (atomic_exchange_explicit(&m->inlift, false, memory_order_acq_rel))
++  if (atomic_exchange_explicit(&m->inlift, false, memory_order_seq_cst))
 +    LOGF("lift: fault in translated code, registers may be stale");
 +}
 diff --git a/blink/lift.h b/blink/lift.h
@@ -177,7 +221,7 @@ index ffff5a7..8e28f77 100644
  void LiftLoad(struct Machine *);
 +bool LiftRun(struct Machine *);
 +void LiftFault(struct Machine *);
-+void LiftChange(struct System *, i64, u64, int);
++bool LiftChange(struct System *, i64, u64, int);
  
  // The table is bounded even when a malformed library fills every slot.
  static inline lift_fn LiftLookup(const struct LiftLib *lib, uint64_t pc) {
@@ -200,7 +244,6 @@ index 0d9d7c3..daae8e9 100644
  struct LiftRange { uint64_t lo, hi; };
  struct LiftLib {
 diff --git a/blink/machine.c b/blink/machine.c
-index de36e38..9fa6495 100644
 --- a/blink/machine.c
 +++ b/blink/machine.c
 @@ -36,6 +36,7 @@
@@ -211,7 +254,7 @@ index de36e38..9fa6495 100644
  #include "likely.h"
  #include "lockop.h"
  #include "log.h"
-@@ -2593,12 +2594,16 @@ void Actor(struct Machine *mm) {
+@@ -2593,12 +2594,16 @@
  #else
    struct Machine *m;
  #endif
@@ -228,28 +271,32 @@ index de36e38..9fa6495 100644
      } else {
        CheckForSignals(m);
      }
-@@ -2634,6 +2639,7 @@ void Blink(struct Machine *m) {
- void HandleFatalSystemSignal(struct Machine *m, const siginfo_t *si) {
-   int sig;
-   u64 pte;
-+  LiftFault(m);
-   RestoreIp(m);
-   m->faultaddr = ConvertHostToGuestAddress(m->system, si->si_addr, &pte);
-   // blink never executes guest memory natively, and the host page is
+@@ -2612,6 +2617,10 @@
+       m->canhalt = true;
+       Actor(m);
+     }
++    if (rc == kMachineFatalSystemSignal)
++      LiftFault(m);
++    else
++      atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
+     m->sysdepth = 0;
+     m->sigdepth = 0;
+     m->canhalt = false;
 diff --git a/blink/machine.h b/blink/machine.h
 index d3c83df..45e688f 100644
 --- a/blink/machine.h
 +++ b/blink/machine.h
-@@ -334,7 +334,7 @@ struct System {
+@@ -334,7 +334,8 @@ struct System {
    struct MachineMemstat memstat;
    struct Dll *machines;
    uintptr_t ender;
 -  const struct LiftLib *lift;
 +  _Atomic(const struct LiftLib *) lift;
++  _Atomic(bool) liftretired;
    struct Jit jit;
    struct Fds fds;
    struct Elf elf;
-@@ -387,7 +387,7 @@ struct Machine {               //
+@@ -387,7 +388,7 @@ struct Machine {               //
    struct XedMachineMode mode;  // [dup] XED_MACHINE_MODE_REAL etc.
    bool threaded;               // must use synchronization
    _Atomic(bool) attention;     // signals main interpreter loop
@@ -258,7 +305,7 @@ index d3c83df..45e688f 100644
    u32 flags;                   // x86 eflags register
    i64 stashaddr;               // it's our page overlap buffer
    union {                      // GENERAL REGISTER FILE
-@@ -471,6 +471,8 @@ struct Machine {               //
+@@ -471,6 +472,8 @@ struct Machine {               //
    i64 bofram[2];                         // helps debug bootloading code
    i64 faultaddr;                         // used for tui error reporting
    struct System *system;                 //
@@ -267,41 +314,44 @@ index d3c83df..45e688f 100644
    int sigdepth;                          //
    int sysdepth;                          //
    _Atomic(bool) killed;                  // [attention] slay this thread
+diff --git a/blink/memorymalloc.c b/blink/memorymalloc.c
+--- a/blink/memorymalloc.c
++++ b/blink/memorymalloc.c
+@@ -493,6 +493,7 @@
+   LOCK(&system->machines_lock);
+   if (parent) {
+     memcpy(m, parent, sizeof(*m));
++    atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
+     memset(&m->path, 0, sizeof(m->path));
+     memset(&m->freelist, 0, sizeof(m->freelist));
+     memset(&m->pagelocks, 0, sizeof(m->pagelocks));
 diff --git a/blink/syscall.c b/blink/syscall.c
-index decdc68..7914ef2 100644
 --- a/blink/syscall.c
 +++ b/blink/syscall.c
-@@ -62,6 +62,7 @@
- #include "limits.h"
+@@ -63,4 +63,5 @@
  #include "linux.h"
  #include "loader.h"
 +#include "lift.h"
  #include "log.h"
  #include "machine.h"
- #include "macros.h"
-@@ -1312,6 +1313,9 @@ static int SysMprotect(struct Machine *m, i64 addr, u64 size, int prot) {
+@@ -1311,4 +1312,7 @@
+     return einval();
    }
++  // Retire translated code before taking mmap_lock: a worker may need that
++  // lock while leaving a translation.
++  if (!LiftChange(m->system, addr, size, prot)) return -1;
    BEGIN_NO_PAGE_FAULTS;
    LOCK(&m->system->mmap_lock);
-+  // Drop before changing permissions so another thread cannot start stale code.
-+  // A failed mprotect may conservatively drop the library too.
-+  LiftChange(m->system, addr, size, prot);
-   rc = ProtectVirtual(m->system, addr, size, prot, false);
-   unassert(CheckMemoryInvariants(m->system));
-   UNLOCK(&m->system->mmap_lock);
-@@ -1405,6 +1409,7 @@ static int SysMunmap(struct Machine *m, i64 virt, u64 size) {
+@@ -1404,4 +1408,5 @@
+ static int SysMunmap(struct Machine *m, i64 virt, u64 size) {
    int rc;
++  if (!LiftChange(m->system, virt, size, -1)) return -1;
    BEGIN_NO_PAGE_FAULTS;
    LOCK(&m->system->mmap_lock);
-+  LiftChange(m->system, virt, size, -1);
-   rc = FreeVirtual(m->system, virt, size);
-   unassert(CheckMemoryInvariants(m->system));
-   UNLOCK(&m->system->mmap_lock);
-@@ -1507,6 +1512,7 @@ static i64 SysMmapImpl(struct Machine *m, i64 virt, i64 size, int prot,
-   fixedmap = false;
-   if (flags & MAP_FIXED_LINUX) {
-     fixedmap = true;
-+    LiftChange(m->system, virt, size, -1);
-     goto CreateTheMap;
-   }
-   if (flags & MAP_FIXED_NOREPLACE_LINUX) {
+@@ -1553,4 +1558,6 @@
+                    int fildes, i64 offset) {
+   i64 res;
++  if ((flags & MAP_FIXED_LINUX) && !LiftChange(m->system, virt, size, -1))
++    return -1;
+   BEGIN_NO_PAGE_FAULTS;
+   LOCK(&m->system->mmap_lock);

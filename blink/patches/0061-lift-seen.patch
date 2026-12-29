@@ -65,7 +65,7 @@ index 330d47d..7f3f9b4 100644
      Refuse("needs memory kind %u", g_lib->memory);
      return;
 @@ -586,3 +590,171 @@ void LiftFault(struct Machine *m) {
-   if (atomic_exchange_explicit(&m->inlift, false, memory_order_acq_rel))
+   if (atomic_exchange_explicit(&m->inlift, false, memory_order_seq_cst))
      LOGF("lift: fault in translated code, registers may be stale");
  }
 +
@@ -243,7 +243,7 @@ index 8e28f77..f9b0b63 100644
 @@ -12,6 +12,11 @@ void LiftLoad(struct Machine *);
  bool LiftRun(struct Machine *);
  void LiftFault(struct Machine *);
- void LiftChange(struct System *, i64, u64, int);
+ bool LiftChange(struct System *, i64, u64, int);
 +void LiftSeenStart(struct Machine *);
 +void LiftSeenRecord(struct Machine *);
 +void LiftSeenAfterFork(struct System *);
@@ -285,13 +285,12 @@ index 9fa6495..cf9a659 100644
        liftmiss = m->liftmisspc == m->ip;
        ExecuteInstruction(m);
 diff --git a/blink/machine.h b/blink/machine.h
-index 45e688f..e2003dd 100644
 --- a/blink/machine.h
 +++ b/blink/machine.h
-@@ -335,6 +335,12 @@ struct System {
-   struct Dll *machines;
+@@ -336,6 +336,12 @@
    uintptr_t ender;
    _Atomic(const struct LiftLib *) lift;
+   _Atomic(bool) liftretired;
 +  struct LiftSeen seenheader;
 +  _Atomic(u8) *seenbits;
 +  size_t seenbytes;
