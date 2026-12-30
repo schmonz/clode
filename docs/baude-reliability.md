@@ -3506,3 +3506,40 @@ passed 4,509 with zero failures and 1,166 skips. The forced-win32
 prefilter also passed 578 tests across 54 files. This run used Node
 26.15.0 and the suite log had cksum 2448037312 1504990. Online
 workloads and actual Windows execution require separate checks.
+
+### Linux x64 startup with the JIT and register translations
+
+One paired measurement per build on pet, from 8596fb53, using PIE,
+page tables and the same private library. Both temporary builds
+logged the first advance of the guest PC in LiftRun and the first
+return from a rechecked JIT hook in CallJitPath. The trial allowed
+the JIT with an identified library and kept condition flags live
+while a library was active. The control kept the usual JIT policy.
+Both passed the generated execution case of
+`node --test --test-name-pattern='generated blocks run' test/lift-tool.test.cjs`.
+
+After fetchClaude checked the 2.1.353 guest against the manifest,
+`node tools/lift/candidates.cjs` and `node tools/lift/record.cjs` with
+the control produced a map with 8,833 functions. The relocated
+`lift-tool guest reached.map linux-x64 library.so` took 242,192 ms
+on one worker and built 8,691 partial functions with 249,092 entries
+and 359,593 translated instructions. It reported 142 skipped, three
+undecoded tails and three oversized functions. Remill logged that
+VMOVQ_XMMdq_GPR64q required amd64_avx. The subsequent `--verify` passed.
+
+With the two first-event checks added to a temporary copy of
+`node tools/lift/check.cjs BUILD GUEST SHA256 VERSION MAP MANIFEST LIBRARY`,
+each translated run logged an advance. The four plain runs and the
+two translated trial runs logged a JIT return. The translated control
+runs logged none. Output and selection checks passed.
+
+| build | version plain ms | version translated ms | logged-out prompt plain ms | logged-out prompt translated ms |
+| --- | ---: | ---: | ---: | ---: |
+| trial | 3507 | 5342 | 19092 | 26000 |
+| control | 2109 | 5662 | 18936 | 68129 |
+
+The trial ran first. Both translated prompts were slower than their
+plain counterparts. This comparison cannot isolate flag handling
+from JIT effects, establish reliability or measure an interactive
+login. The scratch builds and private inputs were removed. The
+measurement log had cksum 1214574401 3437. No JIT change landed.
