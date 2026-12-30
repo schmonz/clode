@@ -497,7 +497,7 @@ function defaultContext(overrides) {
   // nothing about it and the artifacts view drew a picture that implied it was not there.
   // It has a scar too: this directory being reaped by com.apple.bsd.dirhelper surfaced
   // from inside esbuild rather than as a refused step. Named from platform-tag.cjs's own
-  // toolchainDir, the function the emitter calls, never a second spelling of $TMPDIR.
+  // toolchainDir, the function the emitter calls, never a second spelling of the scratch path.
   //
   // IT IS ALSO THE FIELD THAT COST TWO CI LEGS (see this function's header): it is keyed by
   // platformTag(), which needs the host's compatibility floor, and until it was made lazy
@@ -1037,8 +1037,7 @@ const STEPS = [
   },
   {
     // esbuild clode's own entry points. Platform-INDEPENDENT pure JS, so it needs no
-    // engine and shares no edge with the engine phase -- the two halves of the build run
-    // side by side and only meet at the blobulate.
+    // engine. The runner visits these independent branches serially before assembly.
     id: 'bundle.clode-main',
     phase: 'bundle',
     runsOn: 'host',

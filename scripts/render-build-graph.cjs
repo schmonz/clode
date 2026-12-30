@@ -16,7 +16,7 @@
 // THE PAGE MUST BE IDENTICAL ON EVERY MACHINE. That is the one hard constraint a generated,
 // COMMITTED artifact adds over a generated one. The graph answers with absolute paths
 // resolved against a context, and on a developer's box those are `~/.cache/clode/...` and
-// `$TMPDIR/tjs/<tag>/tjs` — so rendering the graph's live answers would commit this box's
+// `<scratch>/tjs/<tag>/tjs` — so rendering the graph's live answers would commit this box's
 // home directory and make the gate permanently red for everyone else. Instead the views are
 // rendered against a context whose out-of-repo roots are SYMBOLIC (renderContext below), and
 // displayPath REFUSES any path it cannot name against one of them. A silent pass-through
@@ -54,7 +54,7 @@ const TIER = 'release';
 //
 // THREE of the graph's roots live OUTSIDE the repo and differ per machine: the patched
 // txiki.js checkout (under the platform-tag vendor dir), the engine this build produces
-// (under $TMPDIR, keyed by an OS-version tag), and the build-only toolchain the bundle
+// (in build scratch, keyed by an OS-version tag), and the build-only toolchain the bundle
 // step provisions for itself. They are given names here instead of values, so the page says
 // what a path IS rather than where it happened to land on the box that generated it. They
 // are absolute so that every path.join/path.resolve in the graph keeps working unchanged;
@@ -67,8 +67,8 @@ const TIER = 'release';
 const CHECKOUT_ROOT = '/engine-checkout';
 const ENGINE_PATH = '/engine';
 // The THIRD out-of-repo root, named for the same reason: the build-only toolchain directory
-// (esbuild) `bundle.clode-main` provisions for itself. On this box it is
-// `$TMPDIR/toolchain/<os>-<arch>-node<major>`, which is three machine-specific facts in one
+// (esbuild and postject) `bundle.clode-main` provisions for itself. Its path is
+// `<scratch>/toolchain/<os>-<arch>-node<major>`, which is three machine-specific facts in one
 // path, so the page says what it IS.
 const TOOLCHAIN_ROOT = '/toolchain';
 
@@ -177,8 +177,8 @@ function q(text) {
 // ---- view 1: the pipeline — what runs, and in what order ------------------------------------
 //
 // The `needs` DAG, with the steps collapsed into their `phase`. The phase grouping is what
-// makes the shape legible: the engine half and the bundle half share no edge and run side by
-// side, and they meet exactly once, at the blobulate. That is a real property of the graph
+// makes the shape legible: the engine half and the bundle half share no edge and the runner visits
+// them serially. They meet exactly once, at the blobulate. That is a real property of the graph
 // (`bundle.clode-main` declares `needs: []`), not a layout choice.
 function renderPipeline(list) {
   const steps = G.topoOrder(list);
@@ -443,31 +443,20 @@ function nodeSection(list, ctx, out) {
   if (!rows.length) {
     l.push('No declared step runs `node`: the whole graph runs under the engine it builds.', '');
   } else {
-    l.push(`\`./${G.ENTRY_REL}\` is NOT node-free yet. ${rows.length} of the ${list.length} `
-        + 'declared steps shell out to `node`:',
+    l.push(`${rows.length} of the ${list.length} declared steps invoke \`node\` directly.`,
       '',
       '| step | shells out to |',
       '| --- | --- |');
     for (const r of rows) l.push(`| \`${r.id}\` | \`node ${r.entries.join(' ')}\` |`);
     l.push('',
-      'The reason is the entry points, not the work they do: they are ESM, and the CJS',
-      'node-shim loader the engine boots cannot host a module — neither one parses in the',
-      'CommonJS goal at all.');
+      'These entry points use ES modules, which the engine’s CommonJS loader cannot parse.');
     if (earlyParse.length) {
-      l.push(`${code(earlyParse)} is the harder conversion: \`import.meta\` outside a module is`,
-        'an EARLY parse error, so that file cannot load far enough to report its own failure —',
-        'a node-free run of it dies without saying why.');
+      l.push(`${code(earlyParse)} uses \`import.meta\`, a syntax error in CommonJS.`);
     }
-    l.push(`Converting ${code(entries)}`,
-      'to CommonJS is what would take node off this list, and this section shrinks by itself',
-      'when that lands.',
-      '',
-      'Everything else already runs under the engine, including the runner\'s own planning. So',
-      `on a machine with no node, \`./${G.ENTRY_REL}\` plans the graph and builds the engine, and`,
-      `then fails at \`${rows[0].id}\`.`,
-      '');
+    l.push('Native planning can run under tjs. Full builds can also use Node to check',
+      'cached inputs and outputs before the steps run.', '');
     if (G.engineNodeOnWindows()) {
-      l.push('On Windows the engine phase needs node as well: `scripts/build-tjs-boot.sh` is',
+      l.push('On Windows the engine phase needs Node as well. `scripts/build-tjs-boot.sh` is',
         'POSIX sh, so the engine steps fall back to `node scripts/build-tjs.cjs` there.',
         '');
     }
@@ -485,19 +474,13 @@ function nodeSection(list, ctx, out) {
           if (!into.includes(d)) into.push(d);
         }
       }
-      l.push(`It needs \`npm\` too, and on a cold machine the network: ${code(npmEntries)}`,
-        'provisions its own build-only toolchain (esbuild) by running `npm`'
-          + (into.length ? ` into ${code(into)},` : ','),
-        'whenever esbuild does not already load from there. That is the one step of this',
-        'build that fetches anything: a warm toolchain directory skips it, and a clean',
-        'machine with no network does not get past it.',
+      l.push(`It needs \`npm\` too, and on a cold machine the network. ${code(npmEntries)}`,
+        'uses npm to install or repair esbuild and postject'
+          + (into.length ? ` in ${code(into)}.` : '.'),
         '');
     }
   }
-  l.push('`npm test` needs node for a different reason, and will still need it after those',
-    'entry points are converted: the suite is `node:test`, which the shim does not provide.',
-    'Getting the suite off `node:test` is separate work, tracked in `BACKLOG.md`.',
-    '');
+  l.push('`npm test` runs the `node:test` suite, which the shim does not provide.', '');
 
   // The two commands side by side, with their comments aligned on a column derived from the
   // longer of the two. The entry point's name comes from the graph, so padding counted by
@@ -537,8 +520,7 @@ function provisionSection(list, ctx) {
   if (!rows.length) return [];
   const named = rows.map((r) => `\`${r.id}\` (${r.paths.map((x) => `\`${x}\``).join(', ')})`);
   return [
-    'A DASHED edge is an artifact the step provisions for itself and then reads:',
-    `${named.join(', ')}.`,
+    `A dashed edge shows what a step provisions and then reads, here ${named.join(', ')}.`,
     'The runner does not assert those — they are absent on a clean machine by construction,',
     'and the step fills them. They are drawn because an input nothing declares is an input',
     'nothing can notice going missing.',
@@ -586,20 +568,116 @@ function renderAll(opts) {
     '',
     `\`./${G.ENTRY_REL}\` turns a clean clone into a working \`${out}\` — the builder this `
       + 'repo ships.',
-    'It is the only command a developer needs, and everything below is drawn from the one',
-    `place that declares what it does: \`${GRAPH_REL}\`.`,
+    `The steps and diagrams below come from \`${GRAPH_REL}\`.`,
     '');
   if (!here) {
     p(`> \`./${G.ENTRY_REL}\` is not in this checkout yet. Until it lands, the same run is`,
       `> \`node ${RUNNER_REL}\`, which is what \`./${G.ENTRY_REL}\` will exec.`,
       '');
   }
-  p(`The engine — a patched [txiki.js](https://github.com/saghul/txiki.js) — is an INTERIOR`,
-    'node of this graph, not something a developer builds by hand. `quaude` is what the',
-    `resulting \`${out}\` goes on to build; it is not part of this page.`,
+  p(`On Windows the same run produces \`${winOut}\`.`,
     '',
-    `On Windows the same run produces \`${winOut}\`.`,
-    '');
+    '## Native build from a clean clone',
+    '',
+    'On macOS, install the Xcode Command Line Tools (Git, C/C++ compiler, make and SDK),',
+    'CMake and the Node version in `.tool-versions` with npm. Keep a POSIX shell, curl,',
+    'tar, gzip and SHA-256 and SHA-512 tools such as shasum on PATH.',
+    'Run these commands from the repository root.',
+    '',
+    '```sh',
+    `./${G.ENTRY_REL}`,
+    `./${out} --version`,
+    '```',
+    '',
+    'This produces a single native builder. Building the builder requires neither a Claude',
+    'Code provider nor a separate Node distribution for naude.',
+    '',
+    '### What a cold build downloads',
+    '',
+    '1. Even for `--help` and `--plan`, the launcher resolves and probes a host interpreter.',
+    '   Set `CLODE_TJS` to a trusted executable or let it check `CLODE_TJS_OUT`, then',
+    '   the default engine path if Node is available. Next it looks for a',
+    '   cached slice under `bootstrap/<tag>/<target>` in the clode cache. It can request a',
+    '   byte range from the pinned GitHub release and check SHA-256 against',
+    '   `scripts/bootstrap-engine.manifest.json`. Only resolver status 3 (no slice)',
+    '   falls back to Node. Digest and API floor failures can stop the build.',
+    '   A full native run uses the newly compiled engine for assembly.',
+    '2. Git clones txiki.js with its submodules and a separate c-ares checkout under',
+    '   `txiki.js/.git/clode-vendor`. Keep Git metadata when seeding these trees.',
+    '   The source step checks the commits against `engine/PINS.md`, resets the vendor',
+    '   trees and applies patches. Use a dedicated writable directory for each concurrent build.',
+    '3. On POSIX, txiki.js bundle generation uses SHA-512 checked npm and JSR tarballs',
+    '   from the pnpm lockfile, including a platform esbuild from npm. The cache holds',
+    '   them under `bundle-inputs/`. Set `CLODE_ESBUILD` to supply the pinned executable.',
+    '   Windows uses Git’s shell and npm. Keep this esbuild pin separate from clode’s.',
+    '4. For WASM builds using SIMDe, CMake uses sources from a GitHub archive cached as',
+    '   `simde/simde-<commit>.tar.gz`. Seed the compressed bytes matching the SHA-256',
+    '   in `engine/PINS.md`. Replace a corrupt archive before retrying.',
+    '5. npm provisions clode’s build tools from `deps/clode` and the runtime packages',
+    '   from `deps/claude` if needed. Keep npm available even with warm stores.',
+    '',
+    'For an offline rebuild, seed all applicable inputs above, including the host engine,',
+    'and reuse the same toolchain and dependency stores. `CLODE_OFFLINE=1` guards',
+    'bundle inputs and SIMDe. Bootstrap, Git and npm can still use the network.',
+    'Set `npm_config_offline=true` for npm and enforce isolation separately.',
+    '',
+    '### Where the build writes',
+    '',
+    'The cache defaults to `${XDG_CACHE_HOME:-$HOME/.cache}/clode` and data to',
+    '`${XDG_DATA_HOME:-$HOME/.local/share}/clode`. `CLODE_STATE_ROOT` places these',
+    'under `cache/clode` and `share/clode` respectively. Specific overrides take priority.',
+    '',
+    '| Override | Purpose and default |',
+    '| --- | --- |',
+    '| `CLODE_CACHE` | Cache root for downloads and extracted bundles |',
+    '| `CLODE_TJS_VENDOR` | Disposable sources under `${XDG_CACHE_HOME:-$HOME/.cache}/clode/tjs-vendor`, independent of the cache and state overrides |',
+    '| `CLODE_BUILD_SCRATCH` | Executable scratch space under `scratch/` in the cache, with temporary directory fallback. Holds `toolchain/<platform-tag>` and per-checkout `graph-<hash>/receipt.json` |',
+    '| `CLODE_TJS_BUILD` | CMake root under `clode-tjs-build/` in scratch |',
+    '| `CLODE_TJS_OUT` | Engine output directory under `tjs/<os-token>-<arch>/` in scratch |',
+    '| `CLODE_DEPS` | Runtime dependency store at the data root |',
+    '| `CLODE_TRACE_LOG` | Best-effort append to `build-trace.jsonl` in the data directory, including partial timings on failure. Plans skip this write |',
+    '',
+    '`CLODE_TJS_LOCAL_ROOT` supplies alternate parents for `clode-tjs-vendor` and',
+    '`clode-tjs-build` when their individual overrides are unset. The checkout holds',
+    '`build/bundle/` and the builder. Use `--out` to change the builder path.',
+    'For a handoff, copy the complete bundle directory including postject and',
+    '`bundle-inputs.json` alongside matching sources. `CLODE_MAIN_BUNDLE` selects an',
+    'explicit bundle. Legacy overrides without a receipt rely on timestamps.',
+    '',
+    'Full native POSIX runs can report `reused=true` after checking inputs and outputs.',
+    'Partial runs, Windows and cross toolchains bypass this optimization. Final assembly',
+    'reuse also needs a matching build epoch from `SOURCE_DATE_EPOCH` or Git.',
+    'Each engine cache miss on this path creates another `graph-*` CMake directory.',
+    'These accumulate without automatic pruning. Reclaim space by removing obsolete',
+    'build directories when builds are idle.',
+    '',
+    '### Products and cross builds',
+    '',
+    'To build a product, supply a compatible upstream Claude Code binary via',
+    '`CLODE_CLAUDE_BIN` or use `./clode-native fetch claude` to populate the',
+    '`providers/` data store (`CLODE_PROVIDERS`). Then run `./clode-native build quaude`',
+    'or `./clode-native build naude`. The builder includes the native quaude template.',
+    'Naude downloads and verifies Node from nodejs.org against `deps/clode/node-pin.json`.',
+    'Use `./clode-native fetch node` to seed `nodes/` under the data root (`CLODE_NODES`).',
+    'A naude cross-build needs both the host Node for blob generation and the target',
+    'Node for embedding. Seed the latter with `fetch node --target <target>`.',
+    'Signing macOS output off Mac can also require a pinned rcodesign download.',
+    '',
+    'An explicit `--target` on the build script needs Node to read fleet metadata even when',
+    'planning under tjs. It selects step placement and output naming. The runner',
+    'executes locally. Arrange the actual environment and tools separately, including',
+    'a host bytecode compiler, target SDK and cross compiler with a CMake toolchain',
+    'file (`CLODE_TJS_CROSS_FILE`) where appropriate. For cross assembly via',
+    '`--only clode.blobulate --needs assume`, supply a runnable host `CLODE_TJS`',
+    'and the foreign engine as `CLODE_TARGET_TEMPLATE`. For product builds,',
+    '`build quaude --target` uses a published engine template or `CLODE_TARGET_TEMPLATE`.',
+    '',
+    'The macOS release uses osxcross for Intel and a PowerPC cross toolchain with',
+    'legacy SDKs. The `darwin-universal` job in `.github/workflows/release.yml` uses',
+    '`lipo` to combine arm64, x86_64, i386 and ppc engines, then appends one shared',
+    'builder payload. A native run alone cannot reproduce that four-slice asset.',
+    '',
+  );
   p(...nodeSection(list, ctx, out));
   p('## The steps',
     '');
@@ -615,9 +693,8 @@ function renderAll(opts) {
     '',
     '## What runs, and in what order',
     '',
-    'The `needs` edges, grouped by phase. The two halves of the build share no edge: the',
-    'engine is compiled while `clode`\'s own entry points are bundled, and they meet exactly',
-    `once, at \`${G.ROOT_ID}\`.`,
+    'The runner visits steps serially in the order above. The arrows show dependencies.',
+    `Both the engine and the bundles must be ready for \`${G.ROOT_ID}\`.`,
     '',
     '```mermaid');
   p(renderPipeline(list));
@@ -626,10 +703,10 @@ function renderAll(opts) {
     '## What each step consumes and produces',
     '',
     'The same graph projected onto `inputs` and `outputs` instead of `needs`. Rounded nodes',
-    'are artifacts on disk; `engine-checkout` is the patched txiki.js tree and `engine` is the',
+    'are artifacts on disk. `engine-checkout` is the patched txiki.js tree and `engine` is the',
     'engine binary this build produces — both live outside the repo, at paths that differ per',
     'machine, so they are named rather than spelled. Groups of files are named by their',
-    'directory and counted.',
+    'directory.',
     '',
     'Two artifact nodes that share a path prefix are the same tree at different depths — a',
     'step can consume a subtree of another step\'s output — and the ordering between the steps',

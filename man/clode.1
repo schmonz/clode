@@ -1,4 +1,4 @@
-.Dd September 13, 2026
+.Dd December 30, 2026
 .Dt CLODE 1
 .Os
 .Sh NAME
@@ -58,16 +58,9 @@ because tjs is portable,
 .Nm
 can build a quaude on a machine that has never had Node installed.
 .Nm Cm build Cm naude
-instead bakes the bundle into a Node SEA
-(single executable application), called
-.Dq naude :
-a copy of the build machine's own Node binary with the bundle embedded, so
-a built naude is just as self-contained at run time as a quaude.
-Building one needs a real Node
-.Ar >= 24
-to copy from, so naude can only be built where Node already exists; it
-serves as quaude's higher-fidelity twin \(en real Node built-ins, and the
-reference side of the shim's Node-parity checks.
+embeds the bundle in a pinned Node distribution as a single executable
+application (SEA).
+The resulting naude runs without a separate Node installation.
 Building reads the upstream binary only as the source of the bundle;
 .Nm
 never redistributes it.
@@ -354,20 +347,25 @@ was carved for \(em and exits nonzero if anything fails to verify.
 The same flag, output format and verdict line apply to a
 .Dq naude
 .Pq below .
-The template runtime comes from
-.Ev CLODE_TJS
-(default
-.Pa build/tjs/tjs
-under the clode root).
+For a native build, the host engine comes from
+.Ev CLODE_TJS ,
+the builder's embedded template or the platform-specific engine in build
+scratch space, in that order.
 .Pp
 .Nm Cm build Cm naude
+.Op Fl -target Ar platform-arch
 .Op Fl -out Ar path
-bundles Claude Code as a Node SEA instead of a quaude: the extracted bundle is
-baked into a self-contained binary built from the host Node, and runs with no
-Node installed, exactly like a quaude.
-Build machines only \(em the SEA build pipeline requires Node
-.Ar >= 24
-on the build machine, not on the machine that runs the result.
+uses a pinned Node for the host to generate the SEA blob and embeds the
+target's Node in the result.
+A native build uses one distribution for both roles.
+Missing distributions are downloaded and checked against pinned SHA-256
+digests.
+For offline use, run
+.Nm Cm fetch Cm node
+for the host and again with
+.Fl -target
+for a different target while online.
+Signing macOS output on another OS may also require downloading rcodesign.
 Like a quaude, a naude carries Anthropic's code and is derived work: it is
 built locally and never distributed.
 .Pp
@@ -413,11 +411,23 @@ and
 .Fl -out
 as a product build, and defaults its output to
 .Pa ./clode-native .
-The esbuilt clode-main bundle it embeds comes from
-.Ev CLODE_MAIN_BUNDLE
-.Pq default: the newest Pa build/*/clode-main.bundle.cjs ,
-built by
-.Li "node scripts/build-clode-main.mjs" .
+For a native builder from a clean clone, run
+.Li ./build.sh
+with the tools listed in
+.Pa docs/build.md .
+The script resolves a host engine even for
+.Fl -help
+and
+.Fl -plan ,
+which may download a pinned release slice.
+An explicit
+.Fl -target
+on that script needs Node for fleet metadata.
+Cross compilation also requires a separately configured toolchain.
+On macOS a native build produces one architecture.
+The release combines four engine slices with
+.Cm lipo
+before assembly.
 .Pp
 The
 .Nm
@@ -440,11 +450,6 @@ An ES5-safe prologue prints a friendly
 .Dq node too old
 message on an outdated node; a truly missing node yields
 .Li "env: node: not found" .
-Either shape,
-.Nm Cm build Cm naude
-needs Node
-.Ar >= 24
-on the host, because a Node SEA is built from a real Node.
 .Sh ENVIRONMENT
 .Bl -tag -width CLODE_CHANGELOG_URL
 .It Ev CLODE_VERBOSE
@@ -492,24 +497,40 @@ Directory for watcher state (throttle + notice); default
 .Pa ${XDG_CACHE_HOME:-$HOME/.cache}/clode .
 .It Ev CLODE_CHANGELOG_URL
 Release-notes source the watcher scans for repackaging-impacting signals.
+.It Ev CLODE_STATE_ROOT
+Place cache and data under
+.Pa cache/clode
+and
+.Pa share/clode
+relative to this root, unless overridden individually.
 .It Ev CLODE_CACHE
 Cache root (default
 .Pa ${XDG_CACHE_HOME:-$HOME/.cache}/clode ) .
 .It Ev CLODE_LIBEXEC
 Directory holding the extractor and Bun shim.
 .It Ev CLODE_TJS
-The txiki.js template binary
-.Nm Cm build
-builds from (default
-.Pa build/tjs/tjs
-under the clode root).
+Path to a trusted host txiki.js executable for bootstrap resolution or
+product assembly.
+A full native source build assembles the builder with its newly compiled engine.
+.It Ev CLODE_BUILD_SCRATCH
+Writable, executable directory for build tools, engines and receipts.
+Defaults to
+.Pa scratch/
+under the cache, with temporary directory fallback.
 .It Ev CLODE_NODE
 Host node (absolute path).
+.It Ev CLODE_NODES
+Store for pinned Node distributions, default
+.Pa ${XDG_DATA_HOME:-$HOME/.local/share}/clode/nodes .
+.It Ev CLODE_TRACE_LOG
+Build timing log, default
+.Pa ${XDG_DATA_HOME:-$HOME/.local/share}/clode/build-trace.jsonl .
 .It Ev CLODE_MAIN_BUNDLE
-The esbuilt clode-main bundle
-.Cm bootstrap
-embeds (default: the newest
-.Pa build/*/clode-main.bundle.cjs ) .
+Override the clode-main bundle for source bootstrap.
+The default
+.Pa build/bundle/clode-main.bundle.cjs
+is checked against
+.Pa build/bundle/bundle-inputs.json .
 .It Ev CLODE_TARGET_TEMPLATE
 An operator-built engine to cross-build onto, used INSTEAD of the published
 template for

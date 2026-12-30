@@ -260,3 +260,22 @@ test('the steps table carries no count column', () => {
   assert.strictEqual(rows[0], '| step | phase | runs on | needs |');
   for (const r of rows.slice(2)) assert.strictEqual(r.split('|').length - 2, 4, r);
 });
+
+test('the build guide covers cold inputs, persistent writes and target selection', () => {
+  const page = R.renderAll();
+  for (const term of ['serially', 'Git', 'CMake', '.tool-versions', 'submodules', 'c-ares',
+    'tarballs', 'simde-', 'CLODE_TJS_VENDOR', 'CLODE_TJS_BUILD', 'CLODE_TJS_OUT',
+    'CLODE_BUILD_SCRATCH', 'CLODE_TRACE_LOG', 'CLODE_OFFLINE', 'CLODE_NODES',
+    'CLODE_CLAUDE_BIN', 'CLODE_TJS_CROSS_FILE', 'lipo']) {
+    assert.ok(page.includes(term), `missing ${term}`);
+  }
+  assert.match(page, /--target`[^.]*Node[^.]*metadata/i);
+  assert.doesNotMatch(page, /one step of this\s+build that fetches|compiled while/);
+});
+
+test('the manual names the current bootstrap bundle and pinned Node store', () => {
+  const man = fs.readFileSync(path.join(repo, 'man', 'clode.1'), 'utf8');
+  assert.match(man, /build\/bundle\/clode-main\.bundle\.cjs/);
+  assert.match(man, /CLODE_NODES/);
+  assert.doesNotMatch(man, /build\/tjs\/tjs|newest Pa build|built from the host Node/);
+});
