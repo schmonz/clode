@@ -344,3 +344,19 @@ The recorder packages the verified bytes, uses page tables and an
 empty home for each command, and removes temporary files on return.
 Check exit 0 before using the output. These two workloads cover startup
 without a login. No automatic update or publication uses this map.
+
+For an optional local comparison while two checked guests are available,
+supply their original candidates and workload maps in release order.
+
+```sh
+node tools/lift/carry.cjs OLD SHA_OLD RANGES_OLD MAP_OLD NEW SHA_NEW RANGES_NEW MAP_NEW > combined.map
+```
+
+Every current row keeps its measured weight and has priority for
+inclusion. Remaining space goes to previous rows with the largest
+reach counts, provided the complete range has the same bytes and kind
+and appears exactly once in each candidate list. Such rows receive
+weight 1. At translation time they tie with one-hit observed functions
+and lower addresses go first. These hints never supply code or bound
+addresses to a later translation. Changed bytes require a fresh
+observation even if normalized object reuse would be possible.

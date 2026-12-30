@@ -65,6 +65,22 @@ function verifiedImage(guest, expected) {
   return { ...image(guest), digest };
 }
 
+function* rangesOf(code, candidates) {
+  const lo = code[0].va;
+  requireMap(candidates.length <= 32 * MiB && candidates.endsWith('\n'), 'invalid candidate list');
+  let last = lo, segment = 0;
+  for (const line of candidates.slice(0, -1).split('\n')) {
+    const m = /^(rt|aot|stub|re) ([1-9a-f][0-9a-f]{0,7}) ([1-9][0-9]{0,9})$/.exec(line);
+    requireMap(m, 'invalid candidate');
+    const pc = parseInt(m[2], 16), end = pc + Number(m[3]);
+    while (segment < code.length && code[segment].end <= pc) ++segment;
+    const p = code[segment];
+    requireMap(pc >= last && p && p.va <= pc && end <= p.va + p.size, 'invalid candidate range');
+    last = end;
+    yield { kind: m[1], pc, end, offset: p.off + pc - p.va };
+  }
+}
+
 function makeMap(guest, expected, candidates, recordings) {
   const { code, lo, hi, id, digest } = verifiedImage(guest, expected);
   const length = Math.ceil((hi - lo) / 8);
@@ -82,17 +98,8 @@ function makeMap(guest, expected, candidates, recordings) {
     else for (let i = 0; i < length; ++i) bits[i] |= record[56 + i];
   }
   requireMap(bits, 'no recordings');
-  requireMap(candidates.length <= 32 * MiB && candidates.endsWith('\n'), 'invalid candidate list');
-  let last = lo, segment = 0;
   const rows = [];
-  for (const line of candidates.slice(0, -1).split('\n')) {
-    const m = /^(?:rt|aot|stub|re) ([1-9a-f][0-9a-f]{0,7}) ([1-9][0-9]{0,9})$/.exec(line);
-    requireMap(m, 'invalid candidate');
-    const pc = parseInt(m[1], 16), end = pc + Number(m[2]);
-    while (segment < code.length && code[segment].end <= pc) ++segment;
-    const p = code[segment];
-    requireMap(pc >= last && p && p.va <= pc && end <= p.va + p.size, 'invalid candidate range');
-    last = end;
+  for (const { pc, end } of rangesOf(code, candidates)) {
     let weight = 0;
     for (let i = pc - lo; i < end - lo;) {
       const index = i >>> 3;
@@ -111,7 +118,7 @@ function makeMap(guest, expected, candidates, recordings) {
   return digest + '\nfunctions-v1\n' + rows.join('\n') + '\n';
 }
 
-module.exports = { makeMap, verifiedImage };
+module.exports = { makeMap, verifiedImage, rangesOf };
 if (require.main === module) {
   try {
     const [guest, digest, candidates, ...names] = process.argv.slice(2);

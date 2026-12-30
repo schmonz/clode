@@ -2907,3 +2907,18 @@ translator both counted 109, 9 and 489 eligible instructions for hard,
 vec and litmus. `BLINK=/tmp/tr69/blink node "$FIX/generated.cjs"` on
 pet passed all three in both modes. Short traces completed 10/86,
 9/9 and 10/374 entries respectively. ARM execution remains UNVERIFIED.
+
+### Comparing two releases locally
+
+On the Intel Mac, `node tools/lift/candidates.cjs` yielded 430,966 and
+434,521 ranges for the manifest-checked 2.1.353 and 2.1.354 guests.
+For a static sample take the first 10,000 old ranges and the first new
+range with unit weights. `/usr/bin/time -l node tools/lift/carry.cjs`
+with those inputs produced 9,816 rows in 9.25 s, maximum resident set
+size 1,006,211,072 bytes. This sample says nothing about hot-set reuse.
+`lift-tool GUEST MAP linux-x64 DIR --cache CACHE --batch 8 --max-new 8`
+reported 9,812 eligible functions, four skipped, 37 undecoded tails,
+eight built and 9,804 pending. Remill logged AVX decoder diagnostics.
+The private checkpoint and inputs were removed. With LIFT_RUNTIME set,
+`node --test test/lift-map.test.cjs` passed 10/10, including the full
+65,536-row limit.

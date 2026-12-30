@@ -177,3 +177,45 @@ test('local recordings require both complete workloads and remove their private 
   }
   for (const home of homes) assert.ok(!fs.existsSync(home));
 });
+
+test('carry only uniquely matched functions, preferring newly recorded weights', () => {
+  const { carry } = require('../tools/lift/carry.cjs');
+  const input = (bytes, kind = 'rt', rows = [[0, 3, 2]]) => {
+    const g = Buffer.from(guest);
+    g.write(bytes, 384, 'hex');
+    const hash = sha(g);
+    const ranges = [0, 4, 8, 12].map(x => kind + ' ' + (base + x).toString(16) + ' 3\n').join('');
+    const map = hash + '\nfunctions-v1\n' + rows.map(([a, b, w]) =>
+      [base + a, base + b, w].join(' ') + '\n').join('');
+    return { guest: g, hash, ranges, map };
+  };
+  const prev = input('010203000405060007080900070809', 'rt', [[0, 3, 3], [4, 7, 2], [8, 11, 1]]);
+  const now = input('040506000708090001020300ffffff');
+  assert.equal(carry(prev, now), now.map + (base + 8) + ' ' + (base + 11) + ' 1\n');
+  const tie = input('010203000000000000000000ffffff', 'rt', [[12, 15, 1]]);
+  assert.equal(carry(prev, tie), tie.map.replace('functions-v1\n',
+    'functions-v1\n' + base + ' ' + (base + 3) + ' 1\n'));
+  const duplicate = input('040506000102030001020300ffffff');
+  const changed = input('040506000708090001020400ffffff');
+  const different = input('040506000708090001020300ffffff', 'aot');
+  for (const next of [duplicate, changed, different]) assert.equal(carry(prev, next), next.map);
+  for (const bad of [{ hash: digest }, { map: prev.map }, { ranges: now.ranges.slice(0, -1) },
+    { map: now.map.replace('805306371', '805306370') }, { map: now.map + now.map.slice(78) },
+    { map: now.map.replace(' 2\n', ' 0\n') }])
+    assert.throws(() => carry(prev, { ...now, ...bad }));
+});
+
+test('a full current map retains every observation before adding historical rows', () => {
+  const { carry } = require('../tools/lift/carry.cjs');
+  const g = Buffer.alloc(384 + 65537);
+  guest.copy(g);
+  g[384] = 1;
+  for (const at of [32, 40]) g.writeBigUInt64LE(65537n, 64 + 2 * 56 + at);
+  const hash = sha(g);
+  const header = hash + '\nfunctions-v1\n';
+  const ranges = Array.from({ length: 65537 }, (_, i) => 'rt ' + (base + i).toString(16) + ' 1\n').join('');
+  const row = i => [base + i, base + i + 1, 1].join(' ') + '\n';
+  const old = { guest: g, hash, ranges, map: header + row(0) };
+  const now = { ...old, map: header + Array.from({ length: 65536 }, (_, i) => row(i + 1)).join('') };
+  assert.equal(carry(old, now), now.map);
+});
