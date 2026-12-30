@@ -67,10 +67,53 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     assert.match(r.stderr, /lift-tool:/);
     assert.ok(!fs.existsSync(out));
   }
+  const cache = path.join(dir, 'cache');
+  fs.mkdirSync(cache, { mode: 0o700 });
+  const changed = Buffer.from(guest);
+  const load = Array.from({ length: count }, (_, i) => phoff + 56 * i).find(off => {
+    const start = Number(guest.readBigUInt64LE(off + 16));
+    return guest.readUInt32LE(off) === 1 && start <= prefix &&
+      access <= start + Number(guest.readBigUInt64LE(off + 32));
+  });
+  assert.ok(load);
+  const pos = prefix - Number(guest.readBigUInt64LE(load + 16)) + Number(guest.readBigUInt64LE(load + 8));
+  assert.equal(changed[pos], 0xb8);
+  changed[pos + 1] ^= 0x80;
+  const other = path.join(dir, 'other');
+  fs.writeFileSync(other, changed);
+  const otherMap = digest(changed) + text.slice(64);
+  function cached(data, target, hits, built, input = LIFT_GUEST) {
+    fs.writeFileSync(map, data);
+    const r = run(LIFT_TOOL, [input, map, target, out, '--cache', cache]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(r.stderr.includes(`hits=${hits} built=${built}`), r.stderr);
+    const library = fs.readFileSync(out);
+    fs.unlinkSync(out);
+    return library;
+  }
   for (const [target, machine] of [['linux-x64', 62], ['netbsd-arm64', 183]]) {
     const r = build(text, target);
     assert.equal(r.status, 0, r.stderr);
     const library = fs.readFileSync(out);
+    assert.equal(build(text, target).status, 1, 'existing output is preserved');
+    fs.unlinkSync(out);
+    cached(text.slice(0, text.lastIndexOf('\n', text.length - 2) + 1), target, 0, 1);
+    assert.deepEqual(cached(text, target, 1, 1), library);
+    assert.deepEqual(cached(text, target, 2, 0), library);
+    const warm = cached(otherMap, target, 1, 1, other);
+    assert.equal(build(otherMap, target, other).status, 0);
+    assert.deepEqual(warm, fs.readFileSync(out));
+    fs.unlinkSync(out);
+    const names = fs.readdirSync(cache);
+    const records = names.map(name => fs.readFileSync(path.join(cache, name)));
+    names.forEach((name, i) => fs.writeFileSync(path.join(cache, name), records[(i + 1) % names.length]));
+    assert.deepEqual(cached(text, target, 0, 2), library);
+    for (const name of fs.readdirSync(cache)) {
+      const record = path.join(cache, name);
+      assert.equal(fs.statSync(record).mode & 0o077, 0);
+      fs.writeFileSync(record, 'broken');
+    }
+    assert.deepEqual(cached(text, target, 0, 2), library);
     assert.equal(library.readUInt16LE(16), 3);
     assert.equal(library.readUInt16LE(18), machine);
     if (process.env.LIFT_EXPORT) {
@@ -81,7 +124,6 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
       fs.writeFileSync(path.join(d, 'map'), text);
       fs.copyFileSync(path.join(path.dirname(LIFT_TOOL), 'translator.manifest'), path.join(d, 'translator.manifest'));
     }
-    fs.unlinkSync(out);
   }
 });
 

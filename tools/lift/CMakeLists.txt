@@ -7,8 +7,13 @@ if(NOT EXISTS "${BLINK_BUILT}/liftabi.h")
   message(FATAL_ERROR "Set BLINK_BUILT to the directory containing Blink's liftabi.h")
 endif()
 set(inputs main.cc registers.cc table.cc lift.h CMakeLists.txt "${BLINK_BUILT}/liftabi.h")
+get_filename_component(remill_root "${remill_DIR}/../../.." ABSOLUTE)
+list(APPEND inputs "${LIFT_LD}" "${remill_root}/lib/libxed.a"
+  "${remill_root}/lib/libremill_arch_x86.a"
+  "${remill_root}/lib/libremill_arch.a" "${remill_root}/lib/libremill_bc.a"
+  "${remill_root}/share/remill/${LLVM_VERSION_MAJOR}/semantics/amd64.bc")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${inputs})
-set(manifest "lift-tool 1\nLLVM ${LLVM_PACKAGE_VERSION}\n")
+set(manifest "lift-tool 2\nLLVM ${LLVM_PACKAGE_VERSION}\ncompiler ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}\n")
 foreach(f IN LISTS inputs)
   if(NOT IS_ABSOLUTE "${f}")
     set(f "${CMAKE_CURRENT_SOURCE_DIR}/${f}")

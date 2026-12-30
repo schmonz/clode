@@ -107,7 +107,65 @@ static Image parse(StringRef file, StringRef map) {
   return image;
 }
 
-static void translate(const Image &image, StringRef target, std::string output) {
+static std::string compile(Module &m, TargetMachine &tm) {
+  if (verifyModule(m, &errs())) fail("invalid IR");
+  SmallVector<char, 4096> obj;
+  raw_svector_ostream stream(obj);
+  legacy::PassManager pm;
+  if (tm.addPassesToEmitFile(pm, stream, nullptr, CodeGenFileType::ObjectFile))
+    fail("cannot emit object");
+  pm.run(m);
+  return {obj.data(), obj.size()};
+}
+
+static void writeFile(StringRef path, StringRef data) {
+  std::error_code ec;
+  raw_fd_ostream f(path, ec);
+  if (ec) fail(ec.message());
+  f.write(data.data(), data.size());
+  f.close();
+  if (f.has_error()) {
+    f.clear_error();
+    fail("cannot write object");
+  }
+}
+
+static std::string keyFor(const Block &b, StringRef target) {
+  // LIFT_BUILD covers the ABI header and emission options in this source.
+  return digest(std::string(LIFT_BUILD) + ":" + target.str() +
+                ":generic:pic:registers:skew0:" + std::to_string(b.pc) +
+                ":" + b.bytes.str());
+}
+
+static std::string lookup(const std::string &path, const std::string &key) {
+  struct stat st;
+  if (lstat(path.c_str(), &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+      (st.st_mode & 077) || st.st_size <= 64 || st.st_size > (1 << 20)) return {};
+  auto file = MemoryBuffer::getFile(path, false, false, true);
+  if (!file) return {};
+  auto data = (*file)->getBuffer();
+  if (data.size() <= 64) return {};
+  auto object = data.drop_front(64).str();
+  return data.take_front(64) == digest(key + object) ? object : std::string();
+}
+
+static void install(const std::string &path, const std::string &key,
+                    const std::string &obj) {
+  std::string tmp = path + ".XXXXXX";
+  int fd = mkstemp(tmp.data());
+  if (fd < 0) fail("cannot create cache record");
+  auto cleanup = scope_exit([&] { unlink(tmp.c_str()); });
+  raw_fd_ostream out(fd, true);
+  out << digest(key + obj) << obj;
+  out.close();
+  if (out.has_error()) {
+    out.clear_error();
+    fail("cannot write cache record");
+  }
+  if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
+}
+
+static void translate(const Image &image, StringRef target, std::string output, std::string cache) {
   bool arm = target == "netbsd-arm64";
   if (!arm && target != "linux-x64") fail("unsupported target");
   Triple triple(arm ? "aarch64-unknown-netbsd" : "x86_64-unknown-linux");
@@ -123,50 +181,74 @@ static void translate(const Image &image, StringRef target, std::string output) 
       triple, "generic", "", TargetOptions(), Reloc::PIC_));
   if (!tm) fail("target unavailable");
   LLVMContext ctx;
-  Module m("registers", ctx);
-  m.setTargetTriple(triple);
-  m.setDataLayout(tm->createDataLayout());
-  emitRegisters(m, image);
-  emitTable(m, image);
-  if (verifyModule(m, &errs())) fail("invalid IR");
-  SmallVector<char, 4096> obj;
-  raw_svector_ostream stream(obj);
-  legacy::PassManager pm;
-  if (tm->addPassesToEmitFile(pm, stream, nullptr, CodeGenFileType::ObjectFile))
-    fail("cannot emit object");
-  pm.run(m);
-
-  std::string dir = output + ".tmp.XXXXXX";
-  if (!mkdtemp(dir.data())) fail("cannot create temporary directory");
-  auto input = dir + "/blocks.o", library = dir + "/library.so";
-  auto cleanup = scope_exit([&] {
-    unlink(input.c_str());
-    unlink(library.c_str());
-    rmdir(dir.c_str());
-  });
-  std::error_code ec;
-  raw_fd_ostream f(input, ec);
-  if (ec) fail(ec.message());
-  f.write(obj.data(), obj.size());
-  f.close();
-  if (f.has_error()) {
-    f.clear_error();
-    fail("cannot write object");
+  if (!cache.empty()) {
+    struct stat st;
+    if (lstat(cache.c_str(), &st) || !S_ISDIR(st.st_mode) ||
+        st.st_uid != geteuid() || (st.st_mode & 077))
+      fail("expected private cache directory");
   }
+  SmallString<256> absolute(output);
+  if (sys::fs::make_absolute(absolute)) fail("invalid output path");
+  std::string dir = absolute.str().str() + ".tmp.XXXXXX";
+  if (!mkdtemp(dir.data())) fail("cannot create temporary directory");
+  auto cleanup = scope_exit([&] { sys::fs::remove_directories(dir); });
+  auto library = dir + "/library.so", response = dir + "/objects.rsp";
+  std::string files;
+  auto add = [&](std::string name, StringRef data) {
+    auto file = dir + "/" + name + ".o";
+    writeFile(file, data);
+    files += '"';
+    for (char c : file) {
+      if (c == '"' || c == '\\') files += '\\';
+      files += c;
+    }
+    files += "\"\n";
+  };
+  auto configure = [&](Module &m) {
+    m.setTargetTriple(triple);
+    m.setDataLayout(tm->createDataLayout());
+  };
+  Emitter emit;
+  size_t hits = 0, built = 0;
+  for (auto &b : image.blocks) {
+    auto key = keyFor(b, target);
+    auto path = cache + "/" + key;
+    std::string obj;
+    if (!cache.empty()) obj = lookup(path, key);
+    if (obj.empty()) {
+      if (!emit) emit = registerEmitter(ctx);
+      Module m("registers", ctx);
+      configure(m);
+      emit(m, b);
+      obj = compile(m, *tm);
+      if (!cache.empty()) install(path, key, obj);
+      ++built;
+    } else {
+      ++hits;
+    }
+    add(std::to_string(b.pc), obj);
+  }
+  Module table("table", ctx);
+  configure(table);
+  emitTable(table, image);
+  add("table", compile(table, *tm));
+  writeFile(response, files);
+  errs() << "hits=" << hits << " built=" << built << "\n";
   if (sys::ExecuteAndWait(LIFT_LD, {LIFT_LD, "-shared", "-Bsymbolic", "--hash-style=both",
       "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
-      "--no-undefined", "--build-id=none", "-o", library, input})) fail("link failed");
+      "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
   if (chmod(library.c_str(), 0600) || link(library.c_str(), output.c_str()))
     fail("cannot publish library at new path");
 }
 
 int main(int argc, char **argv) {
   try {
-    if (argc != 5) fail("usage: lift-tool GUEST MAP TARGET NEW_LIBRARY");
+    if (argc != 5 && !(argc == 7 && StringRef(argv[5]) == "--cache" && *argv[6]))
+      fail("usage: lift-tool GUEST MAP TARGET NEW_LIBRARY [--cache DIR]");
     auto guest = readInput(argv[1], 1ull << 30);
     auto map = readInput(argv[2], 2u << 20);
     auto image = parse(guest->getBuffer(), map->getBuffer());
-    translate(image, argv[3], argv[4]);
+    translate(image, argv[3], argv[4], argc == 7 ? argv[6] : "");
     return 0;
   } catch (const std::exception &e) {
     errs() << "lift-tool: " << e.what() << "\n";

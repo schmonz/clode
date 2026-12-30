@@ -2,8 +2,8 @@
 
 This experimental tool turns a small numeric map and a static x86-64 ELF
 guest into an ABI 2 library. It exercises the page-table handoff in Blink.
-Keep the resulting library and input guest local. This first slice has no
-cache, automatic map builder, packaging or release integration.
+Keep the resulting library and input guest local. Automatic map building,
+packaging and release integration remain outstanding.
 
 ## Build
 
@@ -22,9 +22,23 @@ cmake --build build/lift -j2
 ```
 
 Use big-job for the build on shared hosts. Keep translator.manifest beside
-lift-tool. The manifest identifies this source, ABI header and LLVM version.
-It does not pin every build dependency. A production cache needs a more
-complete key.
+lift-tool. The manifest records the source, ABI header, LLVM and compiler versions,
+linker, decoder archives and amd64 semantics. The build assumes the
+Mavergreen archive layout and a consistent local toolchain.
+
+## Reuse exact blocks
+
+Append `--cache DIR` to the translation command. Create DIR first with
+mode 0700. Keep it private and trusted. Each record holds the checksum
+of its key and object followed by the object bytes. The checksum detects
+damage and swapped records. Anyone able to rewrite the cache could also
+rewrite those checksums.
+
+The key includes the manifest digest, target, backend, PC and exact bytes.
+The tool prints hit and build counts on stderr and always rebuilds the
+dispatch table and identity from the current inputs. A new map can reuse
+unchanged code. Moving an instruction or changing its immediate currently
+requires a fresh object. Each completed record survives a later failure.
 
 ## Translate and run the fixture
 

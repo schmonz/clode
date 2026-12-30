@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 #include <llvm/ADT/StringRef.h>
@@ -17,5 +18,6 @@ struct Image {
   std::vector<Block> blocks;
 };
 [[noreturn]] void fail(const llvm::Twine &message);
-void emitRegisters(llvm::Module &, const Image &);
+using Emitter = std::function<void(llvm::Module &, const Block &)>;
+Emitter registerEmitter(llvm::LLVMContext &);
 void emitTable(llvm::Module &, const Image &);

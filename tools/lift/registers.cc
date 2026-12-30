@@ -10,20 +10,23 @@ using namespace llvm;
 // The first two forms have no flags, implicit memory effects or exceptional
 // exits. Admit one whole decoded instruction per entry, without prefixes.
 // Build IR here so the only pointers are constant offsets into Machine.
-void emitRegisters(Module &m, const Image &image) {
-  auto &ctx = m.getContext();
+Emitter registerEmitter(LLVMContext &ctx) {
   remill::SetShareDirectory(REMILL_SHARE_DIR);
   auto arch = remill::Arch::Get(ctx, "linux", "amd64");
   if (!arch) fail("missing amd64 decoder");
   auto semantics = remill::LoadArchSemantics(arch.get());
   if (!semantics) fail("missing amd64 semantics");
-  IRBuilder<> b(ctx);
-  auto ptr = b.getPtrTy();
-  auto type = FunctionType::get(ptr, {ptr, b.getInt64Ty(), ptr}, false);
-  for (const auto &block : image.blocks) {
+  std::shared_ptr<Module> keep = std::move(semantics);
+  std::shared_ptr<const remill::Arch> owner = std::move(arch);
+  return [decoder = std::move(owner), keep](
+             Module &m, const Block &block) {
+    auto &ctx = m.getContext();
+    IRBuilder<> b(ctx);
+    auto ptr = b.getPtrTy();
+    auto type = FunctionType::get(ptr, {ptr, b.getInt64Ty(), ptr}, false);
     auto bytes = block.bytes;
     remill::Instruction inst;
-    if (!arch->DecodeInstruction(block.pc, bytes.str(), inst, arch->CreateInitialContext()) ||
+    if (!decoder->DecodeInstruction(block.pc, bytes.str(), inst, decoder->CreateInitialContext()) ||
         inst.bytes.size() != bytes.size())
       fail("expected exactly one complete instruction");
     bool mov = bytes.size() == 5 && bytes[0] == char(0xb8);
@@ -55,5 +58,5 @@ void emitRegisters(Module &m, const Image &image) {
     }
     b.CreateStore(b.CreateZExt(value, b.getInt64Ty()), rax);
     b.CreateRet(b.CreateIntToPtr(b.getInt64(block.end), ptr));
-  }
+  };
 }
