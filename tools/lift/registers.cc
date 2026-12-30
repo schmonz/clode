@@ -94,7 +94,7 @@ void auditRegisters(Function &fn, const Binding &op) {
   }
   // The emitter reads both vector operands even if they alias.
   bool alias = op.vector() && op.src == op.dst;
-  unsigned expected = (op.form == Form::MovImm32 || op.relative()) ? 0 : alias ? 2 : 1;
+  unsigned expected = (op.immediate() || op.relative()) ? 0 : alias ? 2 : 1;
   if (!poll || stores != 1 || slots != unsigned(op.hasSlot()) ||
       sources != expected || destinations != unsigned(op.vector() && !alias))
     fail("incomplete register block");

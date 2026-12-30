@@ -63,7 +63,8 @@ for (const name of ['hard', 'vec', 'litmus']) {
     const end = pc + hex.length / 2;
     assert.ok(Number.isInteger(end) && end <= fn.end, fn.symbol);
     let kind;
-    if (/^b8[0-9a-f]{8}$/.test(hex)) kind = 'mov-imm';
+    if (/^(4[0-7])?b[89a-f][0-9a-f]{8}$/.test(hex) ||
+        /^4[89a-f]b[89a-f][0-9a-f]{16}$/.test(hex)) kind = 'mov-imm';
     if (/^(4[0-9a-f])?8d[0-9a-f]{10}$/.test(hex) &&
         /\tlea\s+.*\(%rip\),%/.test(line)) kind = 'lea-rip';
     if (/^8d40[0-9a-f]{2}$/.test(hex)) kind = 'lea';

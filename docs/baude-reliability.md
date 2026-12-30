@@ -2892,3 +2892,18 @@ bytes). These were fresh recordings. The earlier 8,524 functions came
 from replaying two saved recordings. Both private run directories
 contained only the supplied inputs and output after return and were
 then removed. The map tests passed 8/8 with LIFT_RUNTIME set.
+
+### MOV immediate slots
+
+The Intel Mac generator test in `node --test test/lift-tool.test.cjs`
+initially reported no eligible register operations for the new two-row
+map. With translator 1b884493 all four targets passed. Changing only
+the destination rebuilt one function, while changing the two values
+reused both and produced bytes identical to a fresh translation.
+The Linux x64 execution test matched the native XOR result in both
+modes. `lift-audit-test` accepted the two valid cases and refused seven
+mutations. With the same translator, `node "$FIX/maps.cjs"` and the
+translator both counted 109, 9 and 489 eligible instructions for hard,
+vec and litmus. `BLINK=/tmp/tr69/blink node "$FIX/generated.cjs"` on
+pet passed all three in both modes. Short traces completed 10/86,
+9/9 and 10/374 entries respectively. ARM execution remains UNVERIFIED.

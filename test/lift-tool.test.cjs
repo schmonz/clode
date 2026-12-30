@@ -89,7 +89,7 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
   changed.writeUInt32LE(1007, pos + 1);
   changed.writeInt8(-128, pos + (resume - prefix) + 2);
   const other = path.join(dir, 'other');
-  for (const hex of ['6689c0', '488b00', '660f384000', 'f389c0', '488b0500000000', '488d042500000000', '67488d0500000000']) {
+  for (const hex of ['66b8ffff', '48b800000000', '41b90000000000', '6689c0', '488b00', '660f384000', 'f389c0', '488b0500000000', '488d042500000000', '67488d0500000000']) {
     const invalid = Buffer.from(guest);
     invalid.write(hex, pos, 'hex');
     fs.writeFileSync(other, invalid);
@@ -465,9 +465,34 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const narrowMap = digest(narrow) + relMap.slice(64);
     fs.writeFileSync(relGuest, narrow);
     const narrowLibrary = cached(narrowMap, target, 0, 2, relGuest);
+    const immediate = Buffer.from(guest);
+    const immStart = pos + pair - prefix;
+    // mov r9d, imm32 followed by movabs rax, imm64 and xor rax, r9.
+    immediate.write('41b90000000048b800000000000000004c31c8c3', immStart, 'hex');
+    const immGuest = path.join(dir, 'immediate');
+    const immRows = '\nfunctions-v1\n' + pair + ' ' + (pair + 6) + '\n' +
+      (pair + 6) + ' ' + (pair + 16) + '\n';
+    fs.writeFileSync(immGuest, immediate);
+    cached(digest(immediate) + immRows, target, 0, 2, immGuest);
+    const newDest = Buffer.from(immediate);
+    newDest[immStart + 1] = 0xba; // r10d instead of r9d
+    fs.writeFileSync(immGuest, newDest);
+    cached(digest(newDest) + immRows, target, 1, 1, immGuest);
+    immediate.writeUInt32LE(0x80000001, immStart + 2);
+    immediate.writeBigUInt64LE(0xfedcba9876543210n, immStart + 8);
+    fs.writeFileSync(immGuest, immediate);
+    const immMap = digest(immediate) + immRows;
+    const immLibrary = cached(immMap, target, 2, 0, immGuest);
+    const immFresh = build(immMap, target, immGuest);
+    assert.equal(immFresh.status, 0, immFresh.stderr);
+    assert.deepEqual(fs.readFileSync(out), immLibrary);
+    fs.unlinkSync(out);
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, 'immediate'), immediate, { mode: 0o700 });
+      fs.writeFileSync(path.join(d, 'immediate.map'), immMap);
+      fs.writeFileSync(path.join(d, 'immediate.so'), immLibrary, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'narrow'), narrow, { mode: 0o700 });
       fs.writeFileSync(path.join(d, 'narrow.map'), narrowMap);
       fs.writeFileSync(path.join(d, 'narrow.so'), narrowLibrary, { mode: 0o600 });
@@ -546,14 +571,15 @@ test('generated blocks run around the protected increment', t => {
     assert.equal(r.stdout, 'registers ok\n');
     assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g), registerTrace);
   }
-  for (const name of ['relative', 'narrow']) {
+  for (const name of ['relative', 'narrow', 'immediate']) {
     const relMap = fs.readFileSync(file(name + '.map'), 'utf8');
     const [relHash, , ...relRows] = relMap.trim().split('\n');
     assert.equal(relHash, digest(fs.readFileSync(file(name))));
     const relTrace = relRows.map(row => 'lift-trace: ' + row.split(' ').map(n => Number(n).toString(16)).join(' '));
     const low = Number(relRows[1].split(' ')[1]) - 2147483648;
     const high = Number(relRows[0].split(' ')[1]) + 2147483647;
-    const result = (BigInt(high) << 32n) ^ BigInt.asUintN(name === 'relative' ? 64 : 32, BigInt(low));
+    const result = name === 'immediate' ? 0xfedcba98f6543211n :
+      (BigInt(high) << 32n) ^ BigInt.asUintN(name === 'relative' ? 64 : 32, BigInt(low));
     const relOutput = 'pair=' + result.toString(16).padStart(16, '0') + '\n';
     if (process.platform === 'linux' && process.arch === 'x64') {
       const native = run(file(name), ['bindings']);

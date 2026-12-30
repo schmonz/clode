@@ -9,8 +9,6 @@ using namespace llvm;
 // looking up a template. Only slot values may depend on PC.
 std::optional<Binding> recognize(const Block &b) {
   auto bytes = b.bytes;
-  if (bytes.size() == 5 && bytes[0] == char(0xb8))
-    return Binding{Form::MovImm32, support::endian::read32le(bytes.data() + 1)};
   if (bytes.size() == 3 && bytes[0] == char(0x8d) && bytes[1] == 0x40)
     return Binding{Form::LeaDisp8, uint32_t(int8_t(bytes[2]))};
   bool simd = bytes.consume_front("\x66");
@@ -18,6 +16,15 @@ std::optional<Binding> recognize(const Block &b) {
   if (!bytes.empty() && (bytes.front() & 0xf0) == 0x40) {
     rex = uint8_t(bytes.front());
     bytes = bytes.drop_front();
+  }
+  // REX.W selects imm64. REX.B extends the destination register.
+  if (!simd && !bytes.empty() && (uint8_t(bytes.front()) & 0xf8) == 0xb8) {
+    const unsigned dst = (bytes.front() & 7) | ((rex & 1) << 3);
+    if ((rex & 8) && bytes.size() == 9)
+      return Binding{Form::MovImm64, support::endian::read64le(bytes.data() + 1), dst};
+    if (!(rex & 8) && bytes.size() == 5)
+      return Binding{Form::MovImm32, support::endian::read32le(bytes.data() + 1), dst};
+    return std::nullopt;
   }
   // mod=00 r/m=101 uses the following guest PC, including with REX.B.
   if (!simd && bytes.size() == 6 && uint8_t(bytes[0]) == 0x8d &&
