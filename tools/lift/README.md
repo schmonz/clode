@@ -478,3 +478,24 @@ both die abruptly, confirm neither is queued or running before moving a
 stale marker aside. If the receipt check fails, move the reported damaged
 directory aside to allow rebuilding. Keep the stage, toolchain and
 workspace private and immutable during use.
+
+### Private map delivery
+
+On the Linux x64 producer, run one watcher cycle with
+
+```sh
+node tools/lift/deliver.cjs "$BLINK_BUILT" "$BUILD" "$PRIVATE_STAGE" "$PRIVATE_MIRROR" latest
+```
+
+Use separate, dedicated private directories. Only the tested numeric
+map and its SHA-256 file go into the mirror. The checksum goes last.
+On a checkout with background translation enabled, set CLODE_LIFT_MAPS
+to a trusted file URL for the mirror or a trusted HTTPS directory URL
+without credentials, query, fragment or redirects. Use only directories
+and servers you control. The checksum comes from the same source and
+checks consistency. Trust in the map depends on that source.
+
+When the local stage lacks a map, the worker checks the downloaded data
+against the guest digest and numeric format before translation. The
+launcher does no network work for this lookup. A missing map leaves the
+previous selection in place. No public mirror or schedule is configured.

@@ -2,8 +2,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { randomUUID } = require('node:crypto');
+const { randomUUID, createHash } = require('node:crypto');
 const { describe, completed, finish, choose, config } = require('./switch.cjs');
+
+const { guestHash, privateDir } = require('./local.cjs');
+const { receive, sourceURL } = require('./deliver.cjs');
 
 function marker(dir) { return dir + '.pending'; }
 
@@ -21,9 +24,20 @@ function schedule(v, opts, start = spawn) {
   v = { version: v.version, path: path.resolve(v.path) };
   let info;
   try { info = describe(v, opts); }
-  catch (e) { if (e.code === 'ENOENT') return false; throw e; }
-  if (completed(info)) return false;
-  const { dir } = info;
+  catch (e) {
+    if (e.code !== 'ENOENT') throw e;
+    if (!opts.source) return false;
+    const digest = guestHash(v.path);
+    const root = privateDir(path.resolve(opts.work));
+    if (fs.existsSync(path.join(opts.stage, v.version + '-' + digest + '.map')) ||
+        !fs.existsSync(path.join(opts.build, 'translator.manifest'))) return false;
+    sourceURL(opts.source);
+    info = { root, fetchDigest: digest };
+  }
+  if (!info.fetchDigest && completed(info)) return false;
+  // The same request owns the slot before and after the map arrives.
+  const id = createHash('sha256').update('job:' + v.version + ':' + opts.target).digest('hex');
+  const dir = path.join(info.root, id);
   const nonce = randomUUID();
   const temp = dir + '.' + nonce;
   const fd = fs.openSync(temp, 'wx', 0o600);
@@ -42,9 +56,13 @@ function schedule(v, opts, start = spawn) {
   try {
     log = fs.openSync(dir + '.log', fs.constants.O_WRONLY | fs.constants.O_APPEND |
       fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
-    const request = JSON.stringify({ v, opts, dir, nonce });
+    const { source, ...settings } = opts;
+    const env = { ...process.env };
+    if (info.fetchDigest) env.CLODE_LIFT_MAPS = source;
+    else delete env.CLODE_LIFT_MAPS;
+    const request = JSON.stringify({ v, opts: settings, dir, nonce, expected: info.dir, fetchDigest: info.fetchDigest });
     const child = start(process.execPath, [__filename, '--supervise', request], {
-      detached: true, cwd: info.root, stdio: ['ignore', log, log],
+      env, detached: true, cwd: info.root, stdio: ['ignore', log, log],
     });
     child.once('error', e => {
       try { release(dir, nonce); } catch (err) { opts.warn?.(err.message); }
@@ -61,11 +79,11 @@ function schedule(v, opts, start = spawn) {
 }
 
 function unpack(request) {
-  const { v, opts, dir, nonce } = JSON.parse(request);
+  const { v, opts, dir, nonce, expected, fetchDigest } = JSON.parse(request);
   if (path.dirname(dir) !== path.resolve(opts.work) || !/^[a-f0-9]{64}$/.test(path.basename(dir)) ||
       typeof nonce !== 'string' || fs.readFileSync(marker(dir), 'utf8') !== nonce)
     throw new Error('invalid translation request');
-  return { v, opts, dir, nonce };
+  return { v, opts, dir, nonce, expected, fetchDigest };
 }
 
 function supervise(request, run = spawnSync) {
@@ -82,13 +100,19 @@ function supervise(request, run = spawnSync) {
   }
 }
 
-function worker(request, make) {
-  const { v, opts, dir, nonce } = unpack(request);
+async function worker(request, make, source = process.env.CLODE_LIFT_MAPS) {
+  const { v, opts, dir, nonce, expected, fetchDigest } = unpack(request);
   try {
+    if (fetchDigest) {
+      if (guestHash(v.path) !== fetchDigest) throw new Error('translation inputs changed');
+      await receive(source, opts.stage, v.version, fetchDigest);
+      if (guestHash(v.path) !== fetchDigest) throw new Error('translation inputs changed');
+      return finish(v, opts, make);
+    }
     let current;
     try { current = describe(v, opts); }
     catch (e) { throw new Error('translation inputs changed: ' + e.message); }
-    if (current.dir !== dir) throw new Error('translation inputs changed');
+    if (current.dir !== expected) throw new Error('translation inputs changed');
     return finish(v, opts, make);
   } finally {
     release(dir, nonce);
@@ -104,6 +128,7 @@ function launchChoice(versions, env) {
         if (!path.isAbsolute(env.CLODE_LIFT_SCHEDULER)) throw new Error('expected an absolute scheduler path');
         opts.scheduler = env.CLODE_LIFT_SCHEDULER;
       }
+      opts.source = env.CLODE_LIFT_MAPS;
       schedule(versions[0], opts);
     } catch (e) { opts.warn(e.message); }
   }
@@ -113,5 +138,8 @@ function launchChoice(versions, env) {
 module.exports = { schedule, worker, supervise, launchChoice };
 if (require.main === module) {
   if (process.argv[2] === '--supervise') supervise(process.argv[3]);
-  else worker(process.argv[2]);
+  else worker(process.argv[2]).catch(e => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
 }

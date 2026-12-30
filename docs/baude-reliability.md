@@ -3013,3 +3013,13 @@ and a fresh workspace returned true then false. The worker log showed
 export. A third request returned false. The same seven Linux test files
 passed 144 with one skip, including a simulated pre-start scheduler exit
 75 followed by a successful requeue.
+
+### Private map delivery
+
+On the Intel Mac, `mirror` followed by two `schedule` calls with a fresh
+local stage and file URL produced one job. The copy returned by `choose`
+matched the foreground export byte for byte. HTTPS tests used injected
+responses. Live HTTPS delivery is UNVERIFIED. On Linux x64,
+`node --test test/{build-clode-main,cli-surface,clode-main,lift-local,lift-switch,lift-deliver,lift-stage,lift-prepare,clode-launcher,clode-launch}.test.cjs`
+passed 148 with one skip. This includes a duplicate request during the
+handoff from fetching a map to compiling it.

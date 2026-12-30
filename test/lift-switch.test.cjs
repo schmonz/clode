@@ -50,7 +50,7 @@ test('only a completed matching translation switches the selected version', t =>
   assert.equal(select().selected, old);
 });
 
-test('checkout schedules a missing translation without waiting or sharing its terminal', t => {
+test('checkout schedules a missing translation without waiting or sharing its terminal', async t => {
   const { schedule, worker, supervise } = require('../tools/lift/background.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'bg-test-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -85,12 +85,12 @@ test('checkout schedules a missing translation without waiting or sharing its te
   }), /75/);
   assert.equal(schedule(v, opts, spawn), true);
   fs.writeFileSync(v.path, 'changed');
-  assert.throws(() => worker(request), /changed/);
+  await assert.rejects(worker(request), /changed/);
   fs.writeFileSync(v.path, 'guest');
   assert.equal(schedule(v, opts, spawn), true);
-  assert.throws(() => worker(request, () => { throw new Error('failed'); }), /failed/);
+  await assert.rejects(worker(request, () => { throw new Error('failed'); }), /failed/);
   assert.equal(schedule(v, opts, spawn), true);
-  worker(request, flags => fs.writeFileSync(flags['--out'], 'done'));
+  await worker(request, flags => fs.writeFileSync(flags['--out'], 'done'));
   assert.equal(schedule(v, opts, spawn), false);
   assert.equal(calls, 4);
 });
