@@ -637,8 +637,10 @@ uses a local file mirror. HTTPS under this engine is UNVERIFIED.
 Set CLODE_LIFT_BACKGROUND=1 for native Linux x64 background
 preparation. The same scheduler instructions and marker recovery above
 apply. Keep the builder at a stable absolute path until work finishes.
-Use a local file mirror or staged numeric maps. Native generation of
-missing maps on this path remains UNVERIFIED. Remove the temporary bundle after bootstrap.
+Use a local file mirror or staged numeric maps. With no mirror, set CLODE_LIFT_LOCAL_BLINK to
+an absolute Linux x64 Blink build directory to generate missing maps
+in the worker. This has passed with a synthetic guest and a local
+manifest. Full guest validation in the native worker is UNVERIFIED. Remove the temporary bundle after bootstrap.
 
 For a movable Linux x64 install, use your own trusted private builder
 and the matching CMake installation. Choose a new directory under a
@@ -655,3 +657,19 @@ CLODE_LIFT_BUILD unset for launch and update. Explicit overrides remain
 available. Only the named native programs, runtime libraries, manifest
 and Remill semantics go into the directory. Store guests, generated
 libraries and caches separately.
+
+With CLODE_LIFT_WORK and CLODE_LIFT_STAGE set to absolute private
+directories and a tested map staged for the newest installed baude
+input, the private builder can select the files for you.
+
+```sh
+"$NEW_DIRECTORY/clode" lift
+"$NEW_DIRECTORY/clode" lift --for netbsd-arm64
+```
+
+Each prints the completed library path on stdout and the transfer
+digest on stderr. Copy the library if needed and keep the cache in
+place. Use the independent transfer check above on the receiving host.
+This command requires a matching map for the newest installed input,
+even when the launcher still uses an older translation. To choose
+files explicitly, supply --guest, --map, --work and --out together.

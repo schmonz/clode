@@ -314,6 +314,12 @@ async function main(argv, opts = {}) {
       if (!path.isAbsolute(opts.liftBuild)) return usage('lift requires an absolute CLODE_LIFT_BUILD');
       cmd.flags['--build'] = opts.liftBuild;
     }
+    if (kind === 'private-lift' && opts.liftInstalled &&
+        !['--guest', '--map', '--work', '--out'].some(flag => flag in cmd.flags)) {
+      const library = await opts.liftInstalled(cmd.flags);
+      process.stdout.write(library + '\n');
+      return;
+    }
     for (const flag of ['--guest', '--map', '--build', '--work', '--out']) {
       if (!cmd.flags[flag]) return usage('lift requires ' + flag);
     }

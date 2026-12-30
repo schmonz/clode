@@ -3286,3 +3286,16 @@ with 0 and 8192 bytes captured respectively. Both outcomes fail the
 workload check. On the Intel Mac the six lift stage, map, deliver,
 prepare, switch and local test files passed 27 with one skip, including
 a delayed comparison failure before cleanup.
+
+### Translating the newest installed input
+
+On Linux x64, with LIFT_CHECKOUT_BUILD, BLINK_BUILT, LIFT_PRIVATE_CLODE
+and LIFT_ADJACENT=1, `node --test test/lift-checkout.test.cjs` passed
+2/2 (46.37 and 6.52 seconds). In the relocated private builder,
+`clode lift` returned the completed host library for the newer guest
+and the same transfer digest as the explicit export. With
+`--for netbsd-arm64` it produced an AArch64 file and the expected
+target-specific digest. A damaged newest receipt gave status 1 with
+empty stdout and no transfer digest. Execution of this cross-built
+file on NetBSD is UNVERIFIED. The Intel Mac ran the cli-surface,
+lift-switch and lift-local test files with 22 passing.

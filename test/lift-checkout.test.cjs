@@ -179,6 +179,36 @@ exit 75
   assert.ok(token, result.stderr);
   if (process.env.LIFT_PRIVATE_CLODE) {
     const defaults = launchEnv(process.env.LIFT_PRIVATE_CLODE);
+    const lift = (args, overrides) => spawnSync(process.env.LIFT_PRIVATE_CLODE, ['lift', ...args],
+      { env: { ...defaults, ...overrides }, timeout: 30000, encoding: 'utf8' });
+    const cached = lift([]);
+    assert.equal(cached.status, 0, cached.stderr);
+    assert.equal(cached.stdout.trim(), choose([next], opts).env.BLINK_LIFT);
+    assert.ok(cached.stderr.includes(token[0]));
+    const cross = lift(['--for', 'netbsd-arm64']);
+    assert.equal(cross.status, 0, cross.stderr);
+    assert.equal(cross.stdout.trim(), choose([next], { ...opts, target: 'netbsd-arm64' }).env.BLINK_LIFT);
+    assert.equal(fs.readFileSync(cross.stdout.trim()).readUInt16LE(18), 183);
+    const { transferDigest } = require('../tools/lift/local.cjs');
+    const prefix = path.basename(path.dirname(cross.stdout.trim()));
+    const crossToken = transferDigest(prefix, cross.stdout.trim());
+    assert.ok(cross.stderr.split('\n').includes('transfer-sha256=' + crossToken));
+    assert.ok(!cross.stderr.includes(token[0]));
+    const receipt = path.join(path.dirname(cached.stdout.trim()), 'receipt');
+    const validReceipt = fs.readFileSync(receipt);
+    fs.writeFileSync(receipt, 'damaged');
+    try {
+      const broken = lift([]);
+      assert.equal(broken.status, 1);
+      assert.equal(broken.stdout, '');
+      assert.match(broken.stderr, /invalid translation receipt/);
+      assert.doesNotMatch(broken.stderr, /transfer-sha256/);
+    } finally { fs.writeFileSync(receipt, validReceipt); }
+    assert.equal(lift(['--map', map]).status, 2);
+    assert.notEqual(lift([], { CLODE_LIFT: '0' }).status, 0);
+    fs.renameSync(map, map + '.saved');
+    try { assert.notEqual(lift([]).status, 0); }
+    finally { fs.renameSync(map + '.saved', map); }
     for (const [build, extra] of [[defaults.CLODE_LIFT_BUILD, []], [opts.build, []],
       ['relative', ['--build', opts.build]]]) {
       const out = path.join(root, 'private-export.so');

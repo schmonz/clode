@@ -205,3 +205,12 @@ test('the private entry parses its first argument when run from source', () => {
   assert.strictEqual(r.status, 2);
   assert.match(r.stderr, /lift requires --guest/);
 });
+
+test('private lift accepts the configured workspace without explicit files', () => {
+  const r = require('node:child_process').spawnSync(process.execPath, [
+    require.resolve('../tools/lift/private-main.cjs'), 'lift', '--for', 'netbsd-arm64',
+  ], { encoding: 'utf8', env: { CLODE_NO_WATCH: '1', CLODE_LIFT: '0',
+    CLODE_LIFT_WORK: __dirname, CLODE_LIFT_STAGE: __dirname, CLODE_LIFT_BUILD: __dirname } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /translation disabled/);
+});

@@ -423,6 +423,7 @@ function surfaceFor(kind) {
     const surface = surfaceFor('shipped');
     const lift = surface.elsewhere.lift;
     surface.verbs.lift = { ...lift, invocation: 'clode', env: [],
+      summary: 'translate the newest installed baude input with CLODE_LIFT_WORK and CLODE_LIFT_STAGE, or supply explicit files',
       flags: { ...lift.flags, '--build': 'override the adjacent translator directory' } };
     delete surface.elsewhere.lift;
     return surface;

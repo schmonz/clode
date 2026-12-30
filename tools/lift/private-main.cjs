@@ -1,9 +1,9 @@
 'use strict';
 // Private builder. Use local snapshots only when the workspace is explicit.
 const { main, selfRunShape, formatError } = require('../../libexec/clode-main.cjs');
-const { local } = require('./local.cjs');
+const { local, transferDigest } = require('./local.cjs');
 const { spawn } = require('node:child_process');
-const { config } = require('./switch.cjs');
+const { config, finish } = require('./switch.cjs');
 const { ensureMap, launchChoice, schedule, supervise, worker } = require('./background.cjs');
 const { self, args, invokedAs } = selfRunShape(undefined, __filename);
 // The shim waits for child handles even after unref. Give it a short-lived
@@ -36,7 +36,19 @@ async function run() {
   const liftBuild = process.env.CLODE_LIFT_BUILD || (entry.length === 0 && process.platform === 'linux'
     ? path.join(path.dirname(process.execPath), 'translator') : undefined);
   const settings = env => ({ ...env, CLODE_LIFT_BUILD: liftBuild });
+  const report = digest => process.stderr.write('transfer-sha256=' + digest + '\n');
   return main(args, {
+    liftInstalled: process.env.CLODE_LIFT_WORK && (flags => {
+      const opts = config({ ...process.env, CLODE_LIFT_BUILD: flags['--build'] });
+      if (opts.disabled) throw new Error('translation disabled');
+      if (flags['--for']) opts.target = flags['--for'];
+      const { selectVersion, baudeInputsDir } = require('../../libexec/clode-launch.cjs');
+      const version = selectVersion(baudeInputsDir(process.env));
+      if (!version) throw new Error('no installed baude input');
+      const library = finish(version, opts).BLINK_LIFT;
+      report(transferDigest(path.basename(path.dirname(library)), library));
+      return library;
+    }),
     liftBuild,
     self, invokedAs, kind: 'private-lift',
     launch: process.env.CLODE_LIFT_WORK ? {
@@ -44,7 +56,7 @@ async function run() {
       chooseLift(versions, env) { return launchChoice(versions, env, config(settings(env)), enqueue); },
     } : {},
     lift(flags) {
-      return local(flags, undefined, false, digest => process.stderr.write('transfer-sha256=' + digest + '\n'));
+      return local(flags, undefined, false, report);
     },
   });
 }
