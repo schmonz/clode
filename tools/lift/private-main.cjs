@@ -22,11 +22,16 @@ async function run() {
       return supervise(args[1], undefined, [...entry, '--lift-worker']);
     if (args[0] === '--lift-worker') return worker(args[1]);
   }
+  const path = require('node:path');
+  const liftBuild = process.env.CLODE_LIFT_BUILD || (entry.length === 0 && process.platform === 'linux'
+    ? path.join(path.dirname(process.execPath), 'translator') : undefined);
+  const settings = env => ({ ...env, CLODE_LIFT_BUILD: liftBuild });
   return main(args, {
+    liftBuild,
     self, invokedAs, kind: 'private-lift',
     launch: process.env.CLODE_LIFT_WORK ? {
-      ensureLiftMap: ensureMap,
-      chooseLift(versions, env) { return launchChoice(versions, env, config(env), enqueue); },
+      ensureLiftMap(version, digest, env) { return ensureMap(version, digest, settings(env)); },
+      chooseLift(versions, env) { return launchChoice(versions, env, config(settings(env)), enqueue); },
     } : {},
     lift(flags) {
       return local(flags, undefined, false, digest => process.stderr.write('transfer-sha256=' + digest + '\n'));

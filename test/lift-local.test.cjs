@@ -107,3 +107,42 @@ test('a trusted export digest binds the target, guest, map, translator and exact
   assert.throws(() => acceptTransfer(v, opts, out, '0'.repeat(64)), /transfer/);
   assert.deepEqual(completed(describe(v, opts)), selected);
 });
+
+test('a private install copies only tool inputs and requires a new directory', t => {
+  const { install } = require('../tools/lift/install-private.cjs');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-install-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const exe = path.join(dir, 'private-builder');
+  const dest = path.join(dir, 'private install');
+  fs.writeFileSync(exe, 'builder');
+  fs.writeFileSync(path.join(dir, 'guest'), 'excluded');
+  assert.throws(() => install(exe, dir, dest), /ENOENT/);
+  assert.ok(!fs.existsSync(dest));
+  const files = ['lift-tool', 'lift-runtime', 'translator.manifest', 'ld.lld', 'lib/libLLVM.so.22.1',
+    'lib/libc++.so.1', 'lib/libc++abi.so.1', 'share/remill/22/semantics/amd64.bc'];
+  for (const name of files) {
+    const p = path.join(dir, name);
+    fs.mkdirSync(path.dirname(p), { recursive: true });
+    fs.writeFileSync(p, name);
+  }
+  install(exe, dir, dest);
+  assert.deepEqual(fs.readdirSync(dest).sort(), ['clode', 'translator']);
+  assert.equal(fs.readFileSync(path.join(dest, 'clode'), 'utf8'), 'builder');
+  assert.ok(!fs.existsSync(path.join(dest, 'translator', 'guest')));
+  for (const name of files)
+    assert.equal(fs.readFileSync(path.join(dest, 'translator', name), 'utf8'), name);
+  assert.throws(() => install(exe, dir, dest), /EEXIST/);
+  assert.equal(fs.readFileSync(path.join(dest, 'clode'), 'utf8'), 'builder');
+});
+
+test('private export requires an absolute environment override and prefers --build', t => {
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-override-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const run = (build, ...args) => spawnSync(process.execPath, [
+    require.resolve('../tools/lift/private-main.cjs'), 'lift', '--guest', 'missing-guest',
+    '--map', 'map', '--work', 'work', '--out', 'out', ...args,
+  ], { encoding: 'utf8', cwd: tmp, env: { ...process.env, CLODE_LIFT_BUILD: build } });
+  assert.match(run('relative').stderr, /absolute CLODE_LIFT_BUILD/);
+  assert.match(run(tmp).stderr, /missing-guest/);
+  assert.match(run('relative', '--build', tmp).stderr, /missing-guest/);
+});

@@ -46,10 +46,16 @@ test('checkout baude runs generated blocks for the selected packaged input', asy
     if (process.env.LIFT_PRIVATE_CLODE && !env.CLODE_LIFT_BACKGROUND)
       run(process.env.LIFT_PRIVATE_CLODE, ['run'], translated, disabled, expected);
   }
+  function launchEnv(command) {
+    const vars = { ...env };
+    if (command === process.env.LIFT_PRIVATE_CLODE && process.env.LIFT_ADJACENT === '1' &&
+        vars.CLODE_LIFT_BUILD === path.resolve(LIFT_CHECKOUT_BUILD)) delete vars.CLODE_LIFT_BUILD;
+    return vars;
+  }
   function run(command, args, translated, disabled, expected) {
     fs.rmSync(log, { force: true });
     const r = spawnSync(command, args, {
-      env: { ...env, CLODE_LIFT: disabled ? '0' : '1' }, encoding: 'utf8', timeout: 30000,
+      env: { ...launchEnv(command), CLODE_LIFT: disabled ? '0' : '1' }, encoding: 'utf8', timeout: 30000,
     });
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout, expected);
@@ -105,7 +111,7 @@ test('checkout baude runs generated blocks for the selected packaged input', asy
     fs.writeFileSync(path.join(dest, 'manifest.json'),
       JSON.stringify({ platforms: { [provider]: { checksum: nextHash } } }));
     const update = source => spawnSync(process.env.LIFT_PRIVATE_CLODE, ['update'], {
-      env: { ...env, CLODE_RELEASES_URL: 'file://' + rel, CLODE_LIFT_MAPS: source },
+      env: { ...launchEnv(process.env.LIFT_PRIVATE_CLODE), CLODE_RELEASES_URL: 'file://' + rel, CLODE_LIFT_MAPS: source },
       encoding: 'utf8', timeout: 30000,
     });
     const blocked = update('');
@@ -171,6 +177,20 @@ exit 75
   assert.equal(result.status, 0, result.stderr);
   const token = result.stderr.match(/^transfer-sha256=([a-f0-9]{64})$/m);
   assert.ok(token, result.stderr);
+  if (process.env.LIFT_PRIVATE_CLODE) {
+    const defaults = launchEnv(process.env.LIFT_PRIVATE_CLODE);
+    for (const [build, extra] of [[defaults.CLODE_LIFT_BUILD, []], [opts.build, []],
+      ['relative', ['--build', opts.build]]]) {
+      const out = path.join(root, 'private-export.so');
+      const r = spawnSync(process.env.LIFT_PRIVATE_CLODE, ['lift', '--for', opts.target,
+        '--guest', next.path, '--map', map, '--work', opts.work, '--out', out, ...extra],
+        { env: { ...env, CLODE_LIFT_BUILD: build }, timeout: 30000, encoding: 'utf8' });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(sha256Of(out), sha256Of(exported));
+      assert.ok(r.stderr.includes(token[0]));
+      fs.unlinkSync(out);
+    }
+  }
   env.CLODE_LIFT_WORK = path.join(root, 'receiver');
   env.CLODE_LIFT_BUILD = path.join(root, 'manifest-only');
   fs.mkdirSync(env.CLODE_LIFT_BUILD, { mode: 0o700 });

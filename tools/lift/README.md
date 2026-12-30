@@ -639,3 +639,19 @@ preparation. The same scheduler instructions and marker recovery above
 apply. Keep the builder at a stable absolute path until work finishes.
 Use a local file mirror or staged numeric maps. Native generation of
 missing maps on this path remains UNVERIFIED. Remove the temporary bundle after bootstrap.
+
+For a movable Linux x64 install, use your own trusted private builder
+and the matching CMake installation. Choose a new directory under a
+private parent. Never publish this experimental install.
+
+```sh
+node tools/lift/install-private.cjs "$DEST" "$CMAKE_INSTALL" "$NEW_DIRECTORY"
+"$NEW_DIRECTORY/clode" --help
+```
+
+Move the directory as a unit while idle. The native executable uses its
+adjacent translator by default. Omit --build for export and leave
+CLODE_LIFT_BUILD unset for launch and update. Explicit overrides remain
+available. Only the named native programs, runtime libraries, manifest
+and Remill semantics go into the directory. Store guests, generated
+libraries and caches separately.

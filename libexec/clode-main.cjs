@@ -310,6 +310,10 @@ async function main(argv, opts = {}) {
   }
 
   if (cmd.verb === 'lift') {
+    if (kind === 'private-lift' && !cmd.flags['--build'] && opts.liftBuild) {
+      if (!path.isAbsolute(opts.liftBuild)) return usage('lift requires an absolute CLODE_LIFT_BUILD');
+      cmd.flags['--build'] = opts.liftBuild;
+    }
     for (const flag of ['--guest', '--map', '--build', '--work', '--out']) {
       if (!cmd.flags[flag]) return usage('lift requires ' + flag);
     }

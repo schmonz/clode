@@ -3229,3 +3229,22 @@ allow translation. The launcher returned the old result before that
 permission. The next native launch ran the newly translated fixture.
 `node --test test/lift-switch.test.cjs test/cli-surface.test.cjs`
 passed 16 tests on the Intel Mac. No public bundle changed.
+
+### Movable Linux x64 builder
+
+In the Linux container, `node tools/lift/install-private.cjs` with the
+private executable, relocated CMake prefix and a new directory followed
+by `mv` into a name containing a space yielded 306M (`du -sh`).
+Through a symlink outside that directory, `clode lift --for linux-amd64`
+without --build matched the explicit Node export (`cmp` exit 0).
+With LIFT_ADJACENT=1 and LIFT_PRIVATE_CLODE set to the symlink,
+`node --test test/lift-checkout.test.cjs` passed 1/1 in 25.59 seconds.
+The fixture omitted CLODE_LIFT_BUILD on the native launches and updates
+except for the separate manifest-only receiver.
+
+After review, the same test passed again in 35.25 seconds with explicit
+byte and transfer-digest comparisons for three native exports. It used
+the adjacent directory, an absolute environment setting and an explicit
+flag over a relative environment setting. The relative environment
+setting alone fails. `node --test test/lift-local.test.cjs test/cli-surface.test.cjs`
+passed 18/18 on the Intel Mac.

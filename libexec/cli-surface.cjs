@@ -421,7 +421,9 @@ const CHECKOUT_ONLY_VERBS = {
 function surfaceFor(kind) {
   if (kind === 'private-lift') {
     const surface = surfaceFor('shipped');
-    surface.verbs.lift = { ...surface.elsewhere.lift, invocation: 'clode', env: [] };
+    const lift = surface.elsewhere.lift;
+    surface.verbs.lift = { ...lift, invocation: 'clode', env: [],
+      flags: { ...lift.flags, '--build': 'override the adjacent translator directory' } };
     delete surface.elsewhere.lift;
     return surface;
   }
