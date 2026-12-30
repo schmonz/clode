@@ -88,10 +88,10 @@ function unpack(request) {
   return { v, opts, dir, nonce, expected, fetchDigest };
 }
 
-function supervise(request, run = spawnSync) {
+function supervise(request, run = spawnSync, entry = [__filename]) {
   const { v, opts, dir, nonce } = unpack(request);
   try {
-    const command = [process.execPath, __filename, request];
+    const command = [process.execPath, ...entry, request];
     if (opts.scheduler) command.unshift(opts.scheduler, '--cpus', '2', '--minutes', '30',
       '--name', 'clode: translate ' + v.version, '--');
     const r = run(command[0], command.slice(1), { stdio: 'inherit' });

@@ -474,7 +474,8 @@ previous selection. A subsequent launch can use the finished copy.
 Look under CLODE_LIFT_WORK for the matching `.log`. The `.pending` file
 prevents duplicate requests. A scheduler refusal or normal worker failure
 allows another attempt on the next launch. If the supervisor and worker
-both die abruptly, confirm neither is queued or running before moving a
+both die abruptly, or the private shell cannot start the supervisor,
+confirm neither is queued or running before moving a
 stale marker aside. If the receipt check fails, move the reported damaged
 directory aside to allow rebuilding. Keep the stage, toolchain and
 workspace private and immutable during use.
@@ -633,4 +634,8 @@ Run the checkout export command with `"$DEST"` in place of
 and CLODE_LIFT_BUILD as for checkout selection to enable prepared
 libraries. This also gates upgrades on a matching map. The Linux test
 uses a local file mirror. HTTPS under this engine is UNVERIFIED.
-Background preparation still requires the checkout. Remove the temporary bundle after bootstrap.
+Set CLODE_LIFT_BACKGROUND=1 for native Linux x64 background
+preparation. The same scheduler instructions and marker recovery above
+apply. Keep the builder at a stable absolute path until work finishes.
+Use a local file mirror or staged numeric maps. Native generation of
+missing maps on this path remains UNVERIFIED. Remove the temporary bundle after bootstrap.

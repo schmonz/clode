@@ -120,13 +120,34 @@ test('checkout baude runs generated blocks for the selected packaged input', asy
   }
   env.CLODE_LIFT_BACKGROUND = '1';
   env.CLODE_LIFT_MAPS = require('node:url').pathToFileURL(mirror).href;
-  if (process.env.LIFT_PRIVATE_CLODE) {
-    run(process.env.LIFT_PRIVATE_CLODE, ['run'], true, false, '42\n');
-    assert.ok(!fs.existsSync(map));
-    assert.ok(!fs.readdirSync(opts.work).some(name => /\.(log|pending)$/.test(name)));
-  }
-  launch(true);
   const pending = () => fs.readdirSync(opts.work).some(name => name.endsWith('.pending'));
+  if (process.env.LIFT_PRIVATE_CLODE) {
+    const scheduler = path.join(root, 'wait for parent');
+    fs.writeFileSync(scheduler, `#!/bin/sh
+set -eu
+while test "$1" != --; do shift; done
+shift
+touch "$HOME/scheduler-ready"
+for i in $(seq 1 15); do
+  if test -f "$HOME/go"; then exec "$@"; fi
+  sleep 1
+done
+exit 75
+`, { mode: 0o700 });
+    env.CLODE_LIFT_SCHEDULER = scheduler;
+    run(process.env.LIFT_PRIVATE_CLODE, ['run'], true, false, '42\n');
+    const ready = path.join(root, 'scheduler-ready');
+    const until = Date.now() + 10000;
+    while (!fs.existsSync(ready) && pending() && Date.now() < until)
+      await new Promise(resolve => setTimeout(resolve, 50));
+    assert.ok(fs.existsSync(ready), 'scheduler did not start');
+    assert.ok(pending(), 'expected native background job waiting for parent');
+    assert.ok(!fs.existsSync(map));
+    fs.writeFileSync(path.join(root, 'go'), '');
+    delete env.CLODE_LIFT_SCHEDULER;
+  } else {
+    launch(true);
+  }
   const deadline = Date.now() + 60000;
   while (pending() && Date.now() < deadline) await new Promise(r => setTimeout(r, 100));
   assert.ok(!pending(), 'background job still pending');
@@ -137,6 +158,8 @@ test('checkout baude runs generated blocks for the selected packaged input', asy
   const before = readLog();
   assert.equal(choose([next, v], opts)?.selected, next, before);
   assert.match(before, /pending=0/);
+  if (process.env.LIFT_PRIVATE_CLODE)
+    run(process.env.LIFT_PRIVATE_CLODE, ['run'], true, false, '43\n');
   launch(true, false, '43\n');
   assert.equal(readLog(), before);
   assert.ok(!pending());

@@ -3211,3 +3211,21 @@ gave medians of 31.38, 160.49 and 134.12 ms with -m for plain Blink,
 eight entries and one entry. With -m -j they were 142.78, 158.54
 and 137.64 ms. Grouping helped here. Ordinary JIT execution was fastest.
 These times exclude map creation and translation.
+
+### Native background preparation
+
+Repeating the detached child measurement with
+`/bin/sh -c '"$@" </dev/null &' clode-lift` and the command passed
+as separate arguments returned before the marker under both runtimes
+(0 and 1 elapsed whole seconds). Both logs contained start and finish.
+An executable missing after the shell starts can still leave a stale
+marker. The recovery procedure is in tools/lift/README.md.
+
+With the Linux x64 standalone builder, `node --test test/lift-checkout.test.cjs`
+initially failed the pending-job assertion. It passed with the separate
+supervisor, and passed again in 27.93 seconds with a scheduler-ready check.
+The test scheduler signaled admission and waited for the parent test to
+allow translation. The launcher returned the old result before that
+permission. The next native launch ran the newly translated fixture.
+`node --test test/lift-switch.test.cjs test/cli-surface.test.cjs`
+passed 16 tests on the Intel Mac. No public bundle changed.
