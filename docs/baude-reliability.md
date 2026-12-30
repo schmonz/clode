@@ -3265,3 +3265,24 @@ than plain. The cap explains the small trace counts and can penalize
 unrelated entries sharing a bucket across programs. Keeping all flags
 live also limits JIT optimization. This experiment cannot separate the
 costs or measure how often JIT paths would skip dispatch on their own.
+
+### Local startup map in the installed Linux x64 worker
+
+With LIFT_CHECKOUT_BUILD, BLINK_BUILT and LIFT_PRIVATE_CLODE set,
+`node --test --test-name-pattern='local startup' test/lift-checkout.test.cjs`
+first failed with `unknown command '/quaude/candidates.cjs'`. The installed
+worker now calls the same three functions internally. With a synthetic
+musl guest, a local manifest and an explicit translator directory, the
+worker test passed in 8.53 seconds. It generated one reached range and
+a complete selectable library. The test invokes the private worker
+directly. Memory use with a full upstream guest in this engine remains
+UNVERIFIED.
+
+With `tjs run libexec/node-shim/loader.cjs probe.cjs`, spawnSync of
+`/bin/sh -c 'echo $$'` returned pid 78129 matching stdout. With a
+250 ms timeout, SIGKILL and an 8192-byte maximum, both `exec sleep 2`
+and `head -c 20000 /dev/zero` returned ETIMEDOUT and a null status,
+with 0 and 8192 bytes captured respectively. Both outcomes fail the
+workload check. On the Intel Mac the six lift stage, map, deliver,
+prepare, switch and local test files passed 27 with one skip, including
+a delayed comparison failure before cleanup.

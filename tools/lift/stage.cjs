@@ -43,7 +43,7 @@ async function stage(blink, build, root, channel = 'latest', env = process.env, 
     if (installed) fs.copyFileSync(installed.path, guest, fs.constants.COPYFILE_EXCL);
     else await downloadFile(url + '/' + platform + '/claude', guest);
     if (sha256Of(guest) !== digest) throw new Error('guest checksum mismatch');
-    const text = produce(blink, build, guest, digest, version);
+    const text = await produce(blink, build, guest, digest, version);
     parseMap(digest, text);
     if (installed && sha256Of(installed.path) !== digest) throw new Error('guest checksum changed');
     const tmp = path.join(root, '.' + randomUUID());

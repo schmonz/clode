@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 
-test('the local map producer returns only validated numeric rows and cleans every stage', t => {
+test('the local map producer returns only validated numeric rows and cleans every stage', async t => {
   const { prepare } = require('../tools/lift/prepare.cjs');
   const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'prepare-test-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
@@ -17,11 +17,11 @@ test('the local map producer returns only validated numeric rows and cleans ever
   const good = header + '10 12 2\n20 24 1\n';
   const options = [top, top, guest, hash, '1.2.353'];
   const order = ['candidates.cjs', 'record.cjs', 'lift-tool', 'lift-tool', 'check.cjs'];
-  function trial(stop, map = good) {
+  async function trial(stop, map = good) {
     const calls = [];
     let scratch;
     try {
-      const result = prepare(...options, (command, args, opts) => {
+      const result = await prepare(...options, (command, args, opts) => {
         const stage = path.basename(command === process.execPath ? args[0] : command);
         assert.equal(stage, order[calls.length]);
         if (!scratch) scratch = opts.cwd;
@@ -42,11 +42,23 @@ test('the local map producer returns only validated numeric rows and cleans ever
       if (scratch) assert.ok(!fs.existsSync(scratch));
     }
   }
-  assert.equal(trial(), good);
-  for (let i = 1; i <= 5; ++i) assert.throws(() => trial(i), /failed/);
+  let pending;
+  await assert.rejects(prepare(...options, () => ({ status: 0 }), {
+    candidates: () => 'rt 10 2',
+    record: async () => good,
+    async check(build, file, digest, version, map) {
+      pending = path.dirname(map);
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(fs.readFileSync(map, 'utf8'), good);
+      throw new Error('comparison rejected');
+    },
+  }), /comparison rejected/);
+  assert.ok(pending && !fs.existsSync(pending));
+  assert.equal(await trial(), good);
+  for (let i = 1; i <= 5; ++i) await assert.rejects(trial(i), /failed/);
   for (const invalid of [header, good + 'program bytes\n', good + '23 25 1\n', good.replace('12 2', '12 3'),
     good.replace('10', '010'), good.replace(/^./, 'z'), good.slice(0, -1), good + '0'.repeat(3145728)])
-    assert.throws(() => trial(null, invalid), /invalid map/);
+    await assert.rejects(trial(null, invalid), /invalid map/);
 });
 
 test('a translated soak requires the same library and distinct logged IDs', () => {

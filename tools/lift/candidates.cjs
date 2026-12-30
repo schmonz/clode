@@ -111,20 +111,24 @@ function aot(guest, images, rx) {
   return rows.join('');
 }
 
-module.exports = { runtime, aot };
+function candidates(file, digest, helper) {
+  const stat = fs.statSync(file);
+  if (!stat.isFile() || stat.size > 1024 * MiB) throw new Error('invalid guest');
+  const guest = fs.readFileSync(file);
+  const { code, images } = verifiedImage(guest, digest);
+  const tail = aot(guest, images, code.pop());
+  const result = runtime(guest, code, helper) + tail;
+  if (result.length > 32 * MiB) throw new Error('too many candidates');
+  return result;
+}
+
+module.exports = { runtime, aot, candidates };
 if (require.main === module) {
   try {
     const [file, digest, helper] = process.argv.slice(2);
     if (!helper || process.argv.length !== 5)
       throw new Error('usage: node candidates.cjs GUEST SHA256 LIFT_RUNTIME');
-    const stat = fs.statSync(file);
-    if (!stat.isFile() || stat.size > 1024 * MiB) throw new Error('invalid guest');
-    const guest = fs.readFileSync(file);
-    const { code, images } = verifiedImage(guest, digest);
-    const tail = aot(guest, images, code.pop());
-    const result = runtime(guest, code, helper) + tail;
-    if (result.length > 32 * MiB) throw new Error('too many candidates');
-    process.stdout.write(result);
+    process.stdout.write(candidates(file, digest, helper));
   } catch (e) {
     console.error(e.message);
     process.exitCode = 1;

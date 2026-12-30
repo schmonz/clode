@@ -16,11 +16,21 @@ function enqueue(v, opts) {
       exe, ...entry, '--lift-supervise', argv.at(-1)], options));
 }
 
+// The installed worker has no checkout scripts. Keep the three stages
+// internal to the worker, including the comparison after verification.
+function produce(...args) {
+  return require('./prepare.cjs').prepare(...args, undefined, {
+    candidates: require('./candidates.cjs').candidates,
+    record: require('./record.cjs').record,
+    check: require('./check.cjs').compare,
+  });
+}
+
 async function run() {
   if (process.env.CLODE_LIFT_WORK && args.length === 2 && process.env.CLODE_LIFT_BACKGROUND === '1') {
     if (args[0] === '--lift-supervise')
       return supervise(args[1], undefined, [...entry, '--lift-worker']);
-    if (args[0] === '--lift-worker') return worker(args[1]);
+    if (args[0] === '--lift-worker') return worker(args[1], undefined, undefined, process.env, produce);
   }
   const path = require('node:path');
   const liftBuild = process.env.CLODE_LIFT_BUILD || (entry.length === 0 && process.platform === 'linux'

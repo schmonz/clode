@@ -204,3 +204,104 @@ exit 75
   fs.unlinkSync(exported);
   launch(true, false, '43\n');
 });
+
+test('private worker builds a local startup map without checkout scripts', async t => {
+  const { LIFT_CHECKOUT_BUILD, BLINK_BUILT, LIFT_PRIVATE_CLODE } = process.env;
+  if (!LIFT_PRIVATE_CLODE || !BLINK_BUILT || !LIFT_CHECKOUT_BUILD ||
+      process.platform !== 'linux' || process.arch !== 'x64') return t.skip('requires private Linux x64 builder');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'startup-lift-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const version = '2.1.353';
+  const guest = path.join(root, 'guest');
+  // A tiny musl program with a v6 image and just one cold AOT entry.
+  fs.writeFileSync(path.join(root, 'guest.S'), `
+    .text
+    .global _start
+    _start:
+      mov $1,%edi
+      mov $1,%eax
+      cmpq $2,(%rsp)
+      jne prompt
+      mov $banner,%esi
+      mov $(end-banner),%edx
+      syscall
+      xor %edi,%edi
+      jmp done
+    prompt:
+      mov $error,%esi
+      mov $(banner-error),%edx
+      syscall
+    done:
+      mov $60,%eax
+      syscall
+    .section .rodata
+    error: .ascii "Not logged in\\n"
+    banner: .ascii "2.1.353 (Claude Code)\\n"
+    end:
+    .section .bun_aot,"a"
+    image:
+      .ascii "BUNAOT01"
+      .org 32
+      .quad 4097,4096,1,image,1
+      .long 6
+      .org 120
+      .long 384,8
+      .org 336
+      .long 1,0,1
+      .org 372
+      .long 1,1,0,0,0
+      .org 4096
+    .section .cold,"ax"
+      ret
+  `);
+  fs.writeFileSync(path.join(root, 'layout'), `
+    ENTRY(_start)
+    PHDRS {
+      interp PT_INTERP FLAGS(4);
+      data PT_LOAD FILEHDR PHDRS FLAGS(4);
+      id PT_NOTE FLAGS(4);
+      dynamic PT_DYNAMIC FLAGS(6);
+      runtime PT_LOAD FLAGS(5);
+      metadata PT_LOAD FLAGS(4);
+      image 0x6fb00002 FLAGS(4);
+      cold PT_LOAD FLAGS(5);
+      writable PT_LOAD FLAGS(6);
+    }
+    SECTIONS {
+      . = 0x400000 + SIZEOF_HEADERS;
+      .interp : { *(.interp) } :data :interp
+      .note.gnu.build-id : { *(.note.gnu.build-id) } :data :id
+      .rodata : { *(.rodata) } :data
+      .text ALIGN(4096) : { *(.text) } :runtime
+      .bun_aot ALIGN(4096) : { *(.bun_aot) } :metadata :image
+      .cold : { *(.cold) } :cold :image
+      .dynamic ALIGN(4096) : { *(.dynamic) } :writable :dynamic
+    }
+  `);
+  execFileSync('as', ['-o', 'guest.o', 'guest.S'], { cwd: root });
+  execFileSync('ld', ['--build-id=sha1', '-T', 'layout', 'guest.o', '-o', guest,
+    '--dynamic-linker', '/lib/' + LOADER_NAME, '--no-as-needed', path.resolve(BLINK_BUILT, 'musl/lib', LOADER_NAME)], { cwd: root });
+  const digest = sha256Of(guest);
+  fs.mkdirSync(path.join(root, version));
+  fs.writeFileSync(path.join(root, version, 'manifest.json'),
+    JSON.stringify({ platforms: { 'linux-x64-musl': { checksum: digest } } }));
+  const opts = { build: path.resolve(LIFT_CHECKOUT_BUILD), work: path.join(root, 'work'),
+    stage: root, blink: path.resolve(BLINK_BUILT), target: 'linux-amd64' };
+  const v = { path: guest, version };
+  const { schedule } = require('../tools/lift/background.cjs');
+  let ran = false;
+  assert.ok(schedule(v, opts, (_, args) => {
+    const r = spawnSync(LIFT_PRIVATE_CLODE, ['--lift-worker', args.at(-1)], {
+      env: { HOME: root, PATH: process.env.PATH, TMPDIR: root, CLODE_LIFT_WORK: opts.work,
+        CLODE_LIFT_BACKGROUND: '1', CLODE_RELEASES_URL: 'file://' + root },
+      cwd: root, encoding: 'utf8', timeout: 30000,
+    });
+    assert.equal(r.status, 0, r.stderr || String(r.error));
+    ran = true;
+    return { once() {}, unref() {} };
+  }));
+  assert.ok(ran);
+  const map = fs.readFileSync(path.join(root, version + '-' + digest + '.map'), 'utf8');
+  assert.match(map, new RegExp('^' + digest + '\\nfunctions-v1\\n4198400 [0-9]+ [1-9][0-9]*\\n$'));
+  assert.ok(choose([v], opts)?.env.BLINK_LIFT);
+});

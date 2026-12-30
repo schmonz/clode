@@ -7,7 +7,7 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { parseMap } = require('./carry.cjs');
 
-function prepare(blink, build, guest, digest, version, run = spawnSync) {
+async function prepare(blink, build, guest, digest, version, run = spawnSync, stages) {
   if (process.platform !== 'linux' || process.arch !== 'x64') {
     if (run === spawnSync) throw new Error('startup validation requires Linux x64');
   }
@@ -23,14 +23,15 @@ function prepare(blink, build, guest, digest, version, run = spawnSync) {
     return r.stdout;
   }
   function script(name, args) {
+    if (stages) return stages[name](...args);
     return invoke(name, process.execPath, [path.join(__dirname, name + '.cjs'), ...args]);
   }
   try {
     const file = path.resolve(guest);
     const ranges = path.join(root, 'candidates');
-    fs.writeFileSync(ranges, script('candidates', [file, digest, path.resolve(build, 'lift-runtime')]));
+    fs.writeFileSync(ranges, await script('candidates', [file, digest, path.resolve(build, 'lift-runtime')]));
     const inputs = [path.resolve(blink), file, digest, version];
-    const text = script('record', [...inputs, ranges]).toString('utf8');
+    const text = (await script('record', [...inputs, ranges])).toString('utf8');
     parseMap(digest, text);
     const map = path.join(root, 'startup.map');
     fs.writeFileSync(map, text);
@@ -38,7 +39,7 @@ function prepare(blink, build, guest, digest, version, run = spawnSync) {
     const args = [file, map, 'linux-x64', library];
     invoke('translation', tool, args);
     invoke('verification', tool, [...args, '--verify']);
-    script('check', [...inputs, map, path.resolve(build, 'translator.manifest'), library]);
+    await script('check', [...inputs, map, path.resolve(build, 'translator.manifest'), library]);
     return text;
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
@@ -47,12 +48,12 @@ function prepare(blink, build, guest, digest, version, run = spawnSync) {
 
 module.exports = { prepare };
 if (require.main === module) {
-  try {
-    const args = process.argv.slice(2);
-    if (args.length !== 5) throw new Error('usage: node prepare.cjs BLINK_BUILT BUILD GUEST SHA256 VERSION');
-    process.stdout.write(prepare(...args));
-  } catch (e) {
+  const args = process.argv.slice(2);
+  if (args.length !== 5) {
+    console.error('usage: node prepare.cjs BLINK_BUILT BUILD GUEST SHA256 VERSION');
+    process.exitCode = 1;
+  } else prepare(...args).then(text => process.stdout.write(text)).catch(e => {
     console.error(e.message);
     process.exitCode = 1;
-  }
+  });
 }
