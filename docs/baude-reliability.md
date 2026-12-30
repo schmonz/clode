@@ -2802,3 +2802,36 @@ At 1e59b201, `BLINK_BUILT=/tmp/tr69 LIFT_BUNDLE=/tmp/out41/linux-x64
 node --test test/lift-tool.test.cjs test/blink-lift.test.cjs
 test/baude-unpack.test.cjs test/blink-build.test.cjs` gave 153 passes,
 zero failures and eight skips (plan2h.tests, cksum 3837026786 14864).
+
+### Keeping Blink's JIT in an experimental build
+
+On pet the private mixed1 build kept JIT available only for ABI 2
+register libraries on request. It treated flags as live during JIT path
+construction with a library. It retained the existing path completion
+before translated entry and continued to honor `-j`. The build was
+temporary. The shipped behavior is unchanged.
+
+With BLINK_LIFT_MIXED=1, BLINK_BUILT=/tmp/mixed1 and
+LIFT_BUNDLE=/tmp/out41/linux-x64, `node --test test/lift-tool.test.cjs
+test/blink-lift.test.cjs` reported 55 passes, no failures and one skip.
+With the group library, tracing on and its three expected digests,
+`blink -m -Z ./guest registers-bench` logged 100,000 translations,
+1,080 paths and sum 429496773700000. `node test/fixtures/lift/handoff.cjs`
+reported the following 15-sample medians in ms.
+
+| Mode | Plain | Eight entries | One entry |
+|---|---:|---:|---:|
+| -m | 40.75 | 83.90 | 58.52 |
+| -m -j | 193.50 | 203.40 | 178.86 |
+
+After the suite finished, one comparison per command with fresh homes
+and the same private libraries returned the expected output and status.
+Each library run logged acceptance with no retirement message.
+
+| Command | Plain | With JIT and library | With library alone |
+|---|---:|---:|---:|
+| baude --version | 2.228 s | 3.456 s | 4.171 s |
+| baude -p hello (logged out) | 12.615 s | 18.638 s | 44.367 s |
+
+Keeping the JIT helped in this sample. Neither variant beat plain
+Blink. The three-second interactive prompt goal remains unverified.
