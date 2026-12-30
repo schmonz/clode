@@ -32,7 +32,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { exeName, naudeNotHere } = require('./built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
-const { createRequire } = require('node:module');
+const { esbuildLoads } = require('../scripts/lib/esbuild-loads.cjs');
 const { tjsPath, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../scripts/lib/tool-result.cjs');
@@ -45,14 +45,16 @@ function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && f
 
 // A fresh (or newest available) esbuilt clode-main bundle, written OUTSIDE the
 // repo. Returns null when neither a toolchain nor a prebuilt bundle exists.
-function stageMainBundle(dir) {
-  const buildDir = path.join(REPO, 'build');
+function stageMainBundle(dir, toolchain = toolchainDir(REPO), buildDir = path.join(REPO, 'build')) {
   // Fresh esbuild: THIS host's own toolchain install, at its fixed
   // platform+node-major-keyed location (toolchainDir) — not a scan, since
   // there is exactly one toolchain dir for this host.
-  const tool = path.join(toolchainDir(REPO), 'package.json');
-  try {
-    const esbuild = createRequire(tool)('esbuild');
+  // Only unavailable tools permit fallback. Once esbuild works, propagate
+  // build errors and postject verification failures with their original paths.
+  const modules = path.join(toolchain, 'node_modules');
+  const esbuildDir = path.join(modules, 'esbuild');
+  if (fs.existsSync(esbuildDir) && esbuildLoads(toolchain).ok) {
+    const esbuild = require(esbuildDir);
     const out = path.join(dir, 'clode-main.bundle.cjs');
     esbuild.buildSync({
       entryPoints: [path.join(REPO, 'libexec', 'clode-main.cjs')],
@@ -69,9 +71,9 @@ function stageMainBundle(dir) {
       outfile: path.join(dir, 'naude-entry.bundle.cjs'),
     });
     require('../libexec/clode-blobulate.cjs').stagePostject(
-      path.join(path.dirname(tool), 'node_modules', 'postject'), path.join(dir, 'postject'));
+      path.join(modules, 'postject'), path.join(dir, 'postject'));
     return out;
-  } catch { /* toolchain not installed on this host */ }
+  }
   // Fallback: newest already-esbuilt build/*/clode-main.bundle.cjs (generic
   // scan — same rationale as clode-build.cjs's CLODE_MAIN_BUNDLE default).
   // Its sibling naude-entry.bundle.cjs lives in the same tag dir (both are
@@ -85,6 +87,26 @@ function stageMainBundle(dir) {
   }
   return newest && newest.c;
 }
+
+test('native fixture falls back for absent tools but reports corrupt postject', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'native-fixture-'));
+  try {
+    const build = path.join(dir, 'build');
+    const fallback = path.join(build, 'bundle', 'clode-main.bundle.cjs');
+    fs.mkdirSync(path.dirname(fallback), { recursive: true });
+    fs.writeFileSync(fallback, '// prebuilt');
+    assert.strictEqual(stageMainBundle(dir, path.join(dir, 'absent'), build), fallback);
+
+    const modules = path.join(dir, 'node_modules');
+    fs.mkdirSync(path.join(modules, 'esbuild'), { recursive: true });
+    fs.writeFileSync(path.join(modules, 'esbuild', 'index.js'), 'exports.transformSync = exports.buildSync = () => {};');
+    fs.mkdirSync(path.join(modules, 'postject'));
+    const bad = path.join(modules, 'postject', 'package.json');
+    fs.writeFileSync(bad, '{}');
+    assert.throws(() => stageMainBundle(dir, dir, build),
+      e => e.message.includes('SHA-256 mismatch') && e.message.includes(bad));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 
 // Claude Code 2.1.251+ embeds its text assets as zstd frames (host-provision.cjs's
 // `zstd` requirement, [[upstream-deps-become-our-deps]]); a carve now genuinely
