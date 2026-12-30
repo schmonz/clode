@@ -37,9 +37,14 @@ rewrite those checksums.
 The key includes the manifest digest, target, backend and exact instruction
 form. For immediate MOV and displacement LEA, the emitter leaves a named 32-bit
 constant in read-only library data. The linker binds each occurrence to
-its own slot. MOV takes the full immediate and LEA takes a sign-extended
+its own slot. MOV takes the full immediate and the base-register LEA takes a sign-extended
 8-bit displacement. The continuation uses the incoming PC and instruction
 length. Changing the PC or constant can reuse the same object.
+RIP-relative LEA uses the signed disp32 and the guest PC immediately
+after the instruction. The linker binds the resulting guest address in a
+slot of the destination width. The address is a guest integer. The
+instruction never dereferences it. The key retains register and width
+bits and omits the displacement.
 Register copies and packed multiplies use the exact encoding as the key,
 including operand width and register numbers. They need no constant slots.
 
@@ -79,8 +84,8 @@ line with LF. Sort the ranges in increasing order without overlap. Each
 range must cover one complete supported instruction in executable code.
 
 Remill checks decoding and length. The emitter constructs LLVM IR for
-unprefixed `mov eax, imm32` and `lea eax, [rax+disp8]`, 32-bit and 64-bit
-register MOV (89 or 8B), and legacy register PMULLD, PMIN and PMAX
+unprefixed `mov eax, imm32` and `lea eax, [rax+disp8]`, RIP-relative LEA into a 32-bit or
+64-bit register, register MOV of either width (89 or 8B), and legacy register PMULLD, PMIN and PMAX
 (signed byte, signed dword, unsigned word and unsigned dword). The per-instruction IR audit
 checks fixed Machine offsets and operand widths and rejects helper calls. It checks
 attention and returns to Blink at the next PC. Guest loads, stores, branches
@@ -112,7 +117,8 @@ These are provisional. The real workload still needs a scaling check.
 On the target, set LIFT_BUNDLE to the private directory for that target
 containing guest, library.so, partial.so, map, weighted.map, hot.so,
 weighted.so, pair.map, pair.so, registers.map, registers.so, functions.map,
-functions.so, checkpoint.so, group.map, group.so, rebound, rebound.map, rebound.so and
+functions.so, checkpoint.so, group.map, group.so, relative, relative.map,
+relative.so, narrow, narrow.map, narrow.so, rebound, rebound.map, rebound.so and
 translator.manifest. Use absolute paths and a target-native BLINK_BUILT.
 
 ```sh

@@ -50,7 +50,7 @@ void auditRegisters(Function &fn, const Binding &op) {
       auto type = load ? load->getType() : store->getValueOperand()->getType();
       if (auto global = dyn_cast<GlobalVariable>(addr)) {
         if (!load || !global->isConstant() || global->getName() != "value_0000000000" ||
-            !type->isIntegerTy(32)) fail("unexpected register slot");
+            !type->isIntegerTy(8 * op.slotSize())) fail("unexpected register slot");
         if (&bb != run || stores) fail("unguarded register slot");
         operands.insert(load);
         ++slots;
@@ -94,7 +94,7 @@ void auditRegisters(Function &fn, const Binding &op) {
   }
   // The emitter reads both vector operands even if they alias.
   bool alias = op.vector() && op.src == op.dst;
-  unsigned expected = op.form == Form::MovImm32 ? 0 : alias ? 2 : 1;
+  unsigned expected = (op.form == Form::MovImm32 || op.relative()) ? 0 : alias ? 2 : 1;
   if (!poll || stores != 1 || slots != unsigned(op.hasSlot()) ||
       sources != expected || destinations != unsigned(op.vector() && !alias))
     fail("incomplete register block");
@@ -252,15 +252,15 @@ Emitter registerEmitter(LLVMContext &ctx) {
         auto value = b.CreateLoad(width, reg(op.src));
         b.CreateStore(b.CreateZExtOrTrunc(value, b.getInt64Ty()), reg(op.dst));
       } else if (op.hasSlot()) {
-        auto rax = b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_REGS);
-        auto slot = new GlobalVariable(m, b.getInt32Ty(), true, GlobalValue::ExternalLinkage,
+        auto slotType = b.getIntNTy(op.slotSize() * 8);
+        auto slot = new GlobalVariable(m, slotType, true, GlobalValue::ExternalLinkage,
                                        nullptr, "value_0000000000");
         slot->setVisibility(GlobalValue::HiddenVisibility);
         slot->setDSOLocal(true);
-        Value *value = b.CreateLoad(b.getInt32Ty(), slot);
+        Value *value = b.CreateLoad(slotType, slot);
         if (op.form == Form::LeaDisp8)
-          value = b.CreateAdd(b.CreateLoad(b.getInt32Ty(), rax), value);
-        b.CreateStore(b.CreateZExt(value, b.getInt64Ty()), rax);
+          value = b.CreateAdd(b.CreateLoad(b.getInt32Ty(), reg(op.src)), value);
+        b.CreateStore(b.CreateZExtOrTrunc(value, b.getInt64Ty()), reg(op.dst));
       } else {
         fail("missing register emitter");
       }

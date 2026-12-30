@@ -2707,3 +2707,18 @@ checked 65,537 entry and return PCs in order in each mode. Five separate
 untraced runs gave median elapsed times of 20.62 ms with `-m` and
 21.50 ms with `-m -j`. These include process startup, library admission
 and execution. Isolated admission cost remains unmeasured.
+
+For d27840ca the same Linux test command with /tmp/out34/linux-x64
+gave 151 passes, no failures and eight skips (plan2e.tests, 1785074180 14681).
+
+### RIP-relative address slots (December 30)
+
+The two-function fixture first reported `eligible=0 skipped=2`. After
+adding RIP-relative LEA, the generation half of `node --test test/lift-tool.test.cjs`
+on the Intel Mac passed for linux-x64 and netbsd-arm64. Two locations
+used one compiled object. On pet with BLINK_BUILT=/tmp/tr68b and
+LIFT_BUNDLE=/tmp/out38/linux-x64 the execution half passed against
+native Linux in both page-table modes. The test checks both displacement
+extremes, the extended destination and the two traced entries. The
+verifier refused wrong slot data, width and an extra slot.
+NetBSD execution of this change remains UNVERIFIED.

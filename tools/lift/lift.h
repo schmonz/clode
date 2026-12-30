@@ -34,15 +34,17 @@ Emitter registerEmitter(llvm::LLVMContext &);
 void emitTable(llvm::Module &, const Image &);
 void verifyLibrary(llvm::StringRef, bool, const Image &);
 
-enum class Form { MovImm32, LeaDisp8, Mov32, Mov64, Pmulld, PackedMin, PackedMax };
+enum class Form { MovImm32, LeaDisp8, LeaRip32, LeaRip64, Mov32, Mov64, Pmulld, PackedMin, PackedMax };
 struct Binding {
   Form form;
-  uint32_t value;
+  uint64_t value;
   unsigned dst = 0, src = 0;
   unsigned laneBits = 0;
   bool signedLanes = false;
   bool vector() const { return form == Form::Pmulld || form == Form::PackedMin || form == Form::PackedMax; }
-  bool hasSlot() const { return form == Form::MovImm32 || form == Form::LeaDisp8; }
+  bool relative() const { return form == Form::LeaRip32 || form == Form::LeaRip64; }
+  bool hasSlot() const { return form == Form::MovImm32 || form == Form::LeaDisp8 || relative(); }
+  unsigned slotSize() const { return form == Form::LeaRip64 ? 8 : 4; }
 };
 void auditRegisters(llvm::Function &, const Binding &);
 std::optional<Binding> recognize(const Block &);

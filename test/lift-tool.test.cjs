@@ -89,7 +89,7 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
   changed.writeUInt32LE(1007, pos + 1);
   changed.writeInt8(-128, pos + (resume - prefix) + 2);
   const other = path.join(dir, 'other');
-  for (const hex of ['6689c0', '488b00', '660f384000', 'f389c0']) {
+  for (const hex of ['6689c0', '488b00', '660f384000', 'f389c0', '488b0500000000', '488d042500000000', '67488d0500000000']) {
     const invalid = Buffer.from(guest);
     invalid.write(hex, pos, 'hex');
     fs.writeFileSync(other, invalid);
@@ -369,9 +369,88 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const completeHot = hotPartFile.replace('00002.so', '00004.so');
     assert.equal(run(LIFT_TOOL, [LIFT_GUEST, map, target, completeHot, '--verify']).status, 0);
     fs.writeFileSync(map, functionMap);
+    // Two identical templates at different PCs must get distinct guest addresses.
+    const relative = Buffer.from(guest);
+    const relGuest = path.join(dir, 'relative');
+    for (const pc of [pair, second]) {
+      const offset = pos + pc - prefix;
+      relative.write('488d050000000090', offset, 'hex');
+      relative.writeInt32LE(pc === pair ? 2147483647 : -2147483648, offset + 3);
+    }
+    // Combine both results with XOR so the high bits of a negative
+    // second address cannot hide a wrong first address.
+    const combine = pos + second - prefix + 12;
+    assert.equal(relative.subarray(combine, combine + 3).toString('hex'), '4809c8');
+    relative[combine + 1] = 0x31;
+    fs.writeFileSync(relGuest, relative);
+    const relMap = digest(relative) + '\nfunctions-v1\n' +
+      [pair, second].map(pc => pc + ' ' + (pc + 7) + '\n').join('');
+    const relLibrary = cached(relMap, target, 1, 1, relGuest);
+    assert.deepEqual(cached(relMap, target, 2, 0, relGuest), relLibrary);
+    const freshRel = build(relMap, target, relGuest);
+    assert.equal(freshRel.status, 0, freshRel.stderr);
+    assert.deepEqual(fs.readFileSync(out), relLibrary);
+    fs.unlinkSync(out);
+    const slot = Buffer.alloc(8);
+    slot.writeBigInt64LE(BigInt(second + 7 - 2147483648));
+    const slotOffset = relLibrary.indexOf(slot);
+    assert.ok(slotOffset > 0);
+    const badAddress = Buffer.from(relLibrary);
+    badAddress[slotOffset + 7] ^= 1;
+    fs.writeFileSync(out, badAddress);
+    assert.equal(run(LIFT_TOOL, [relGuest, map, target, out, '--verify']).status, 1);
+    fs.unlinkSync(out);
+    const sectionBase = Number(relLibrary.readBigUInt64LE(40));
+    const symtab = Array.from({ length: relLibrary.readUInt16LE(60) }, (_, i) => sectionBase + 64 * i)
+      .find(i => relLibrary.readUInt32LE(i + 4) === 2);
+    assert.ok(symtab);
+    const symBase = Number(relLibrary.readBigUInt64LE(symtab + 24));
+    const strSection = sectionBase + relLibrary.readUInt32LE(symtab + 40) * 64;
+    const strBase = Number(relLibrary.readBigUInt64LE(strSection + 24));
+    const valueSymbol = Array.from({ length: Number(relLibrary.readBigUInt64LE(symtab + 32)) / 24 },
+      (_, i) => symBase + 24 * i).find(i => {
+      const off = strBase + relLibrary.readUInt32LE(i);
+      return relLibrary.toString('ascii', off, off + 6) === 'value_';
+    });
+    assert.ok(valueSymbol);
+    const wrongWidth = Buffer.from(relLibrary);
+    wrongWidth.writeBigUInt64LE(4n, valueSymbol + 16);
+    fs.writeFileSync(out, wrongWidth);
+    assert.equal(run(LIFT_TOOL, [relGuest, map, target, out, '--verify']).status, 1);
+    fs.unlinkSync(out);
+    const extraSlot = Buffer.from(relLibrary);
+    const symEnd = symBase + Number(relLibrary.readBigUInt64LE(symtab + 32));
+    const dynamicName = extraSlot.indexOf(Buffer.from('_DYNAMIC\0'), strBase);
+    assert.ok(dynamicName >= strBase);
+    let extraSymbol;
+    for (let i = symBase; i < symEnd; i += 24) {
+      if (extraSlot.readUInt32LE(i) === dynamicName - strBase) extraSymbol = i;
+    }
+    assert.ok(extraSymbol);
+    extraSlot.write('value_99', dynamicName, 'ascii');
+    relLibrary.copy(extraSlot, extraSymbol + 4, valueSymbol + 4, valueSymbol + 24);
+    fs.writeFileSync(out, extraSlot);
+    const extraCheck = run(LIFT_TOOL, [relGuest, map, target, out, '--verify']);
+    assert.equal(extraCheck.status, 1);
+    assert.match(extraCheck.stderr, /unexpected instance binding/);
+    fs.unlinkSync(out);
+    // Replace the first result copy with mov %r9d,%ecx. REX.B must
+    // leave RIP-relative addressing intact for both destinations.
+    const narrow = Buffer.from(relative);
+    narrow.write('458d0dffffff7f4489c9', pos + pair - prefix, 'hex');
+    narrow.write('418d05', pos + second - prefix, 'hex');
+    const narrowMap = digest(narrow) + relMap.slice(64);
+    fs.writeFileSync(relGuest, narrow);
+    const narrowLibrary = cached(narrowMap, target, 0, 2, relGuest);
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, 'narrow'), narrow, { mode: 0o700 });
+      fs.writeFileSync(path.join(d, 'narrow.map'), narrowMap);
+      fs.writeFileSync(path.join(d, 'narrow.so'), narrowLibrary, { mode: 0o600 });
+      fs.writeFileSync(path.join(d, 'relative'), relative, { mode: 0o700 });
+      fs.writeFileSync(path.join(d, 'relative.map'), relMap);
+      fs.writeFileSync(path.join(d, 'relative.so'), relLibrary, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'group.map'), groupMap);
       fs.writeFileSync(path.join(d, 'group.so'), groupLibrary, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'functions.map'), functionMap);
@@ -443,6 +522,31 @@ test('generated blocks run around the protected increment', t => {
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout, 'registers ok\n');
     assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g), registerTrace);
+  }
+  for (const name of ['relative', 'narrow']) {
+    const relMap = fs.readFileSync(file(name + '.map'), 'utf8');
+    const [relHash, , ...relRows] = relMap.trim().split('\n');
+    assert.equal(relHash, digest(fs.readFileSync(file(name))));
+    const relTrace = relRows.map(row => 'lift-trace: ' + row.split(' ').map(n => Number(n).toString(16)).join(' '));
+    const low = Number(relRows[1].split(' ')[1]) - 2147483648;
+    const high = Number(relRows[0].split(' ')[1]) + 2147483647;
+    const result = (BigInt(high) << 32n) ^ BigInt.asUintN(name === 'relative' ? 64 : 32, BigInt(low));
+    const relOutput = 'pair=' + result.toString(16).padStart(16, '0') + '\n';
+    if (process.platform === 'linux' && process.arch === 'x64') {
+      const native = run(file(name), ['bindings']);
+      assert.equal(native.status, 0, native.stderr);
+      assert.equal(native.stdout, relOutput);
+    }
+    for (const flags of [['-m'], ['-m', '-j']]) {
+      fs.writeFileSync(log, '');
+      const r = run(path.resolve(BLINK_BUILT, 'blink'), [...flags, file(name), 'bindings'], {
+        BLINK_LIFT: file(name + '.so'), BLINK_LIFT_EXPECTED: [relHash, digest(relMap), hashes[2]].join(':'),
+        BLINK_LIFT_TRACE: '1', BLINK_LOG_FILENAME: log,
+      });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, relOutput);
+      assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g), relTrace);
+    }
   }
   const pairMap = fs.readFileSync(file('pair.map'), 'utf8');
   const pairIdentity = [hashes[0], digest(pairMap), hashes[2]];

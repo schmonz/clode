@@ -44,10 +44,12 @@ void emitTable(Module &m, const Image &image) {
   out << ".balign 4\n";
   for (auto &b : image.blocks) {
     if (!binding(b).hasSlot()) continue;
+    auto op = binding(b);
+    if (op.slotSize() == 8) out << ".balign 8\n";
     auto slot = "value_" + instance(b.pc);
     out << ".globl " << slot << "\n.hidden " << slot << "\n.type " << slot
-        << ",%object\n" << slot << ":\n.long " << binding(b).value
-        << "\n.size " << slot << ",4\n";
+        << ",%object\n" << slot << (op.slotSize() == 8 ? ":\n.quad " : ":\n.long ") << op.value
+        << "\n.size " << slot << "," << op.slotSize() << "\n";
   }
   out << ".section .data.rel.ro,\"aw\"\n.balign 8\n.globl lift_lib\n"
          ".type lift_lib,%object\nlift_lib:\n.long "

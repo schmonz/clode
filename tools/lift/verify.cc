@@ -74,7 +74,9 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
 
   uint64_t base = 0;
   std::map<uint64_t, uint64_t> relocs;
-  std::map<std::string, uint64_t> functions, values;
+  std::map<std::string, uint64_t> functions;
+  struct Slot { uint64_t address, size; };
+  std::map<std::string, Slot> values;
   for (auto &s : checked(elf.sections())) {
     if (s.sh_type == ELF::SHT_REL || s.sh_type == ELF::SHT_RELR)
       fail("unexpected relocation format");
@@ -101,8 +103,8 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
         base = sym.st_value;
       }
       if (s.sh_type == ELF::SHT_SYMTAB && name.starts_with("value_") &&
-          (sym.getType() != ELF::STT_OBJECT || sym.st_size != 4 ||
-           !values.emplace(name.str(), sym.st_value).second))
+          (sym.getType() != ELF::STT_OBJECT || (sym.st_size != 4 && sym.st_size != 8) ||
+           !values.emplace(name.str(), Slot{sym.st_value, sym.st_size}).second))
         fail("invalid value symbol");
       if (s.sh_type == ELF::SHT_SYMTAB && sym.getType() == ELF::STT_FUNC &&
           name.starts_with("block_") && !functions.emplace(name.str(), sym.st_value).second)
@@ -155,9 +157,12 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
     auto value = values.find("value_" + instance(b.pc));
     auto op = binding(b);
     if (op.hasSlot()) {
-      if (value == values.end() || value->second % 4 ||
-          read32le(view(value->second, 4, ELF::PF_R).data()) != op.value)
+      if (value == values.end() || value->second.size != op.slotSize() ||
+          value->second.address % op.slotSize()) fail("wrong instance binding");
+      auto data = view(value->second.address, op.slotSize(), ELF::PF_R).data();
+      if ((op.slotSize() == 8 ? read64le(data) : read32le(data)) != op.value)
         fail("wrong instance binding");
+      values.erase(value);
     } else if (value != values.end()) {
       fail("unexpected instance binding");
     }
@@ -172,4 +177,5 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
     if (fn == functions.end() || table + delta != fn->second) fail("wrong block target");
     view(fn->second, 1, ELF::PF_R | ELF::PF_X);
   }
+  if (!values.empty()) fail("unexpected instance binding");
 }

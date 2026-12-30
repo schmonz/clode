@@ -6,7 +6,7 @@
 using namespace llvm;
 
 // A cache hit skips decoding, so recognize the entire encoding before
-// looking up a template. These forms are independent of PC.
+// looking up a template. Only slot values may depend on PC.
 std::optional<Binding> recognize(const Block &b) {
   auto bytes = b.bytes;
   if (bytes.size() == 5 && bytes[0] == char(0xb8))
@@ -18,6 +18,15 @@ std::optional<Binding> recognize(const Block &b) {
   if (!bytes.empty() && (bytes.front() & 0xf0) == 0x40) {
     rex = uint8_t(bytes.front());
     bytes = bytes.drop_front();
+  }
+  // mod=00 r/m=101 uses the following guest PC, including with REX.B.
+  if (!simd && bytes.size() == 6 && uint8_t(bytes[0]) == 0x8d &&
+      (bytes[1] & 0xc7) == 5) {
+    unsigned dst = ((uint8_t(bytes[1]) >> 3) & 7) | ((rex & 4) << 1);
+    auto disp = int32_t(support::endian::read32le(bytes.data() + 2));
+    uint64_t address = int64_t(b.end) + disp;
+    if (rex & 8) return Binding{Form::LeaRip64, address, dst};
+    return Binding{Form::LeaRip32, uint32_t(address), dst};
   }
   if (bytes.size() >= 2 && (bytes.back() & 0xc0) == 0xc0) {
     unsigned modrm = uint8_t(bytes.back());

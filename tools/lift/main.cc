@@ -209,7 +209,7 @@ static std::string keyFor(const Block &region, ArrayRef<Block> blocks, StringRef
     key += std::to_string(b.pc - region.pc) + (b.entry ? "+" : "-") +
            std::to_string(unsigned(op.form)) + ";";
     if (op.hasSlot()) {
-      unsigned width = op.form == Form::MovImm32 ? 4 : 1;
+      unsigned width = op.form == Form::LeaDisp8 ? 1 : 4;
       size_t end = b.end - region.pc;
       body.update(region.bytes.slice(cursor, end - width));
       body.update(StringRef("\0\0\0\0", width));
