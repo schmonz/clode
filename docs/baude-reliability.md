@@ -3441,3 +3441,35 @@ passed all three guests under -m and -m -j, with 14/100, 9/9 and
 10/370 distinct entries completed in the separate short traces.
 The arithmetic forms access registers only. Actual memory operations
 remain with Blink. ARM execution of this revision is UNVERIFIED.
+
+### Linux x64 translated startup soak, December 30
+
+**Failed.** On pet at e9f04d11, 95/100 logged-out prompts passed.
+The gate requires 99. Five reached the 120-second limit. There were
+no crashes or wrong outputs. The minimum, median and maximum elapsed
+times including timeouts were 64, 90 and 120 seconds.
+
+For 2.1.353, the manifest and sha256sum agreed. The candidate and
+record commands above gave a startup map of 8,824 functions.
+`lift-tool guest reached.map linux-x64 library.so` built 8,682
+functions, all partial, with 213,586 entries and 298,593 translated
+instructions. It reported 142 skipped functions, three undecoded
+tails and two oversized functions. The build took 258,477 ms and
+`--verify` passed.
+
+With a temporary home, pinned local release directory, BLINK_BUILT,
+LIFT_SOAK_LIBRARY and LIFT_SOAK_EXPECTED set, I ran
+`BAUDE_SOAK_LIMIT=120 BAUDE_SOAK_N=100 node --test test/baude-soak.online.test.cjs`.
+The original TAP reported run 2 selection mismatch and the aggregate
+above (cksum 721654122 813). Replaying checkSelection from 3c58e948
+on all 100 saved logs in soak.tsv order passed. There were 91 additional
+acceptance events. That verifies selection only. The five timeouts
+still fail the gate. The source and translation scratch was removed.
+
+The timeout rows in soak.tsv (cksum 3951307514 1139) were 9–13.
+Inspecting runs/N.pad and checking runs/N.out for `Not logged in`
+showed no such message on 9–11 and the expected text on 12–13.
+The same pad lengths 8–12 finished in 103, 113, 93, 90 and 99 seconds
+on 57–61. This does not establish a cause or demonstrate an interactive
+prompt within three seconds. A full rerun on the newer translator is
+outstanding. Keep PIE and the translated release hold.
