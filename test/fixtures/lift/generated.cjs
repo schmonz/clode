@@ -61,6 +61,10 @@ for (const name of ['vec', 'litmus', 'hard']) {
         reached.add(pc);
       }
       assert.ok(reached.size, log);
+      if (name === 'vec') {
+        assert.ok(entries.size >= 9, 'expected multiplication and eight packed min/max operations');
+        assert.deepEqual(reached, new Set(entries.keys()));
+      }
       console.log(name, args, 'completed distinct entries', reached.size, 'of', entries.size,
         'in map', [...reached].join(' '));
     } else console.log(name, mode, 'passed');

@@ -46,6 +46,7 @@ for (const name of ['hard', 'vec', 'litmus']) {
   }
   const entries = [];
   const counts = new Map();
+  const packed = new Set();
   let total = 0;
   for (const line of fs.readFileSync(name + '.dis', 'utf8').split('\n')) {
     const m = /^\s*([0-9a-f]+):\t([0-9a-f ]+)\t/.exec(line);
@@ -60,6 +61,8 @@ for (const name of ['hard', 'vec', 'litmus']) {
     let kind;
     if (/^(4[0-9a-f])?(89|8b)[c-f][0-9a-f]$/.test(hex)) kind = 'mov';
     if (/^66(4[0-9a-f])?0f3840[c-f][0-9a-f]$/.test(hex)) kind = 'pmulld';
+    if (/^66(4[0-9a-f])?0f383[89a-f][c-f][0-9a-f]$/.test(hex)) kind = 'packed min/max';
+    if (kind === 'packed min/max' || kind === 'pmulld') packed.add(hex.slice(-4, -2));
     if (reached && reached(pc)) {
       ++visited;
       if (kind) ++selected;
@@ -73,6 +76,9 @@ for (const name of ['hard', 'vec', 'litmus']) {
     counts.set(kind, (counts.get(kind) || 0) + 1);
   }
   assert.ok(entries.length, name);
+  if (name === 'vec') {
+    assert.deepEqual(packed, new Set(['38', '39', '3a', '3b', '3c', '3d', '3e', '3f', '40']));
+  }
   console.log(name, 'functions', ranges.length, 'instructions', total,
     'selected', entries.length, 'left to Blink', total - entries.length, Object.fromEntries(counts));
   if (reached) {

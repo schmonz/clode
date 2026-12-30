@@ -78,7 +78,8 @@ range must cover one complete supported instruction in executable code.
 
 Remill checks decoding and length. The emitter constructs LLVM IR for
 unprefixed `mov eax, imm32` and `lea eax, [rax+disp8]`, 32-bit and 64-bit
-register MOV (89 or 8B), and legacy register PMULLD. The final IR audit
+register MOV (89 or 8B), and legacy register PMULLD, PMIN and PMAX
+(signed byte, signed dword, unsigned word and unsigned dword). The final IR audit
 checks fixed Machine offsets and operand widths and rejects helper calls. It checks
 attention and returns to Blink at the next PC. Guest loads, stores, branches
 and returns stay in Blink. Supplying one as a block is an error.

@@ -2612,3 +2612,14 @@ passed 151, failed zero and skipped eight in 138 seconds (plan2c.tests
 cksum 2022756823 14681). The register test checked eight completed entries
 in order for each mode. The host-side translator test passed separately
 for both targets with the same guest and checked cache separation and reuse.
+
+For the next vec map, `node test/fixtures/lift/maps.cjs fx68/run1/seen`
+found nine mapped and reached PCs, including all eight packed integer
+min/max encodings 0F 38 38 through 0F 38 3F. Before adding those forms,
+`lift-tool vec vec.map linux-x64 before-minmax.so` reported "unsupported
+register instruction". The same translation with a fresh cache shared
+with hard built nine objects in 651 ms on the Intel Mac for linux-x64
+and 702 ms for netbsd-arm64 (manifest prefix e07c2b56378efb0c).
+On pet the generated.cjs run matched all 94 native vec lines under both
+page-table modes and traced all nine mapped PCs in the interpreter run.
+The min/max samples use XMM9 as source and XMM1 as destination.

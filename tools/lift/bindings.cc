@@ -24,7 +24,16 @@ Binding binding(const Block &b) {
     unsigned rm = (modrm & 7) | ((rex & 1) << 3);
     auto opcode = bytes.drop_back();
     if (simd && opcode == "\x0f\x38\x40")
-      return {Form::Pmulld, 0, reg, rm};
+      return {Form::Pmulld, 0, reg, rm, 32};
+    if (simd && opcode.size() == 3 && opcode.take_front(2) == "\x0f\x38" &&
+        (opcode[2] & 0xf8) == 0x38) {
+      // 38..3b are minima, 3c..3f maxima. Each group uses signed
+      // bytes, signed dwords, unsigned words, unsigned dwords in order.
+      constexpr unsigned widths[] = {8, 32, 16, 32};
+      unsigned kind = opcode[2] & 3;
+      Form form = opcode[2] & 4 ? Form::PackedMax : Form::PackedMin;
+      return {form, 0, reg, rm, widths[kind], kind < 2};
+    }
     Form mov = (rex & 8) ? Form::Mov64 : Form::Mov32;
     if (!simd && opcode == "\x89") return {mov, 0, rm, reg};
     if (!simd && opcode == "\x8b") return {mov, 0, reg, rm};

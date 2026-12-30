@@ -7,6 +7,10 @@
 
 using namespace llvm;
 
+static FixedVectorType *laneType(LLVMContext &ctx, const Binding &op) {
+  return FixedVectorType::get(IntegerType::get(ctx, op.laneBits), 128 / op.laneBits);
+}
+
 // Audit the final IR before target code generation. Register-only blocks
 // may touch Machine at fixed ABI offsets and read their own constant slot.
 // Never treat a pointer calculated from a guest register as host storage.
@@ -41,12 +45,12 @@ static void auditRegisters(Function &fn, const Binding &op) {
         ++polls;
         continue;
       }
-      bool simd = op.form == Form::Pmulld;
+      bool simd = op.vector();
       auto base = simd ? LIFT_OFF_XMM : LIFT_OFF_REGS;
       unsigned stride = simd ? 16 : 8;
       auto dst = base + stride * op.dst;
       auto src = base + stride * op.src;
-      if (simd ? type != FixedVectorType::get(Type::getInt32Ty(fn.getContext()), 4)
+      if (simd ? type != laneType(fn.getContext(), op)
                : !type->isIntegerTy(load && op.form != Form::Mov64 ? 32 : 64))
         fail("unexpected register width");
       if (store) {
@@ -101,14 +105,22 @@ Emitter registerEmitter(LLVMContext &ctx) {
     auto reg = [&](unsigned i) {
       return b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_REGS + 8 * i);
     };
-    if (op.form == Form::Pmulld) {
+    if (op.vector()) {
       auto xmm = [&](unsigned i) {
         return b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_XMM + 16 * i);
       };
-      auto lanes = FixedVectorType::get(b.getInt32Ty(), 4);
+      auto lanes = laneType(ctx, op);
       auto lhs = b.CreateAlignedLoad(lanes, xmm(op.dst), Align(1));
       auto rhs = b.CreateAlignedLoad(lanes, xmm(op.src), Align(1));
-      b.CreateAlignedStore(b.CreateMul(lhs, rhs), xmm(op.dst), Align(1));
+      Value *result;
+      if (op.form == Form::Pmulld) {
+        result = b.CreateMul(lhs, rhs);
+      } else {
+        auto less = op.signedLanes ? b.CreateICmpSLT(lhs, rhs) : b.CreateICmpULT(lhs, rhs);
+        result = op.form == Form::PackedMin ? b.CreateSelect(less, lhs, rhs)
+                                            : b.CreateSelect(less, rhs, lhs);
+      }
+      b.CreateAlignedStore(result, xmm(op.dst), Align(1));
     } else if (op.form == Form::Mov32 || op.form == Form::Mov64) {
       auto width = op.form == Form::Mov32 ? b.getInt32Ty() : b.getInt64Ty();
       auto value = b.CreateLoad(width, reg(op.src));
