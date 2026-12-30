@@ -1,0 +1,67 @@
+Blink 0070: check dispatch PCs by binary search for disjoint ordered ranges.
+
+On the Intel Mac after LIFT_SPLIT_RANGES=1 node scale.cjs,
+BLINK=... node scale-run.cjs measured whole-process -m medians of
+374 ms then 40 ms for 65,537 entries in 8,193 ranges (5 samples each,
+variable host load). Keep the linear test for unsorted or overlapping
+legacy inputs.
+
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -195,6 +195,35 @@
+   return 0;
+ }
+
++// Generated ranges are disjoint and increasing. Older libraries may
++// list them in any order, including overlaps.
++static bool LiftRangesOrdered(const struct LiftLib *lib) {
++  for (unsigned i = 0; i < lib->nranges; ++i) {
++    if (lib->ranges[i].lo >= lib->ranges[i].hi ||
++        (i && lib->ranges[i - 1].hi > lib->ranges[i].lo))
++      return false;
++  }
++  return true;
++}
++
++static bool LiftContainsPc(const struct LiftLib *lib, bool ordered, uint32_t pc) {
++  unsigned lo = 0, hi = lib->nranges;
++  if (!ordered) {
++    for (unsigned i = 0; i < hi; ++i)
++      if (lib->ranges[i].lo <= pc && pc < lib->ranges[i].hi) return true;
++    return false;
++  }
++  // Find the first range whose exclusive end is above pc.
++  while (lo < hi) {
++    unsigned mid = lo + (hi - lo) / 2;
++    if (lib->ranges[mid].hi <= pc)
++      lo = mid + 1;
++    else
++      hi = mid;
++  }
++  return lo < lib->nranges && lib->ranges[lo].lo <= pc;
++}
++
+ static const char *LoadImage(const uint8_t *file, size_t filelen) {
+   const Elf64_Ehdr_ *e;
+   const Elf64_Phdr_ *ph;
+@@ -388,17 +417,14 @@
+     problem = "no lift_lib";
+     goto fail;
+   }
++  bool ordered = LiftRangesOrdered(g_lib);
+   for (i = 0; i < (1u << g_lib->bits); ++i) {
+     const struct LiftEnt *slot = g_lib->table + i;
+     intptr_t target;
+-    bool guest_pc = false;
+     if (!slot->pc) continue;
+-    for (j = 0; j < g_lib->nranges; ++j) {
+-      if (slot->pc >= g_lib->ranges[j].lo &&
+-          slot->pc < g_lib->ranges[j].hi) guest_pc = true;
+-    }
+     target = (intptr_t)g_lib->table + slot->off;
+-    if (!guest_pc || target < (intptr_t)g_image ||
++    if (!LiftContainsPc(g_lib, ordered, slot->pc) ||
++        target < (intptr_t)g_image ||
+         !Fits(target - (intptr_t)g_image, 1, g_size) ||
+         !Covered(ph, nph, g_low + target - (intptr_t)g_image, 1, PF_X_)) {
+       problem = "no lift_lib";

@@ -909,7 +909,39 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
   assert.ok(fs.existsSync(path.join(c.out, 'liftabi.h')), 'Blink build must install liftabi.h');
   const f = makeLibrary(c, t);
   if (!f) return;
+  // Give each occupied entry its own one-byte range. The table is
+  // hashed, so sort by PC independently of slot order.
+  function narrow(data, change) {
+    const info = elf(data);
+    const start = info.fileOffset(info.symbol('ranges'));
+    const entries = info.fileOffset(info.symbol('entries'));
+    const rows = Array.from({ length: 8 }, (_, i) => data.readUInt32LE(entries + i * 8))
+      .sort((a, b) => a - b).map(pc => [pc, pc + 1]);
+    assert.ok(rows[0][0] > 1);
+    change(rows);
+    rows.forEach(([lo, hi], i) => {
+      data.writeBigUInt64LE(BigInt(lo), start + 16 * i);
+      data.writeBigUInt64LE(BigInt(hi), start + 16 * i + 8);
+    });
+  }
   const variants = [
+    ['entry at an exclusive range end', b => narrow(b, rows => {
+      const pc = rows[7][0];
+      rows[7] = [pc - 1, pc];
+    }), 'no lift_lib'],
+    ['entry missing from reversed ranges', b => narrow(b, rows => {
+      rows.reverse();
+      const pc = rows[4][0];
+      rows[4] = [pc - 1, pc];
+    }), 'no lift_lib'],
+    ['entry before the first range', b => narrow(b, rows => {
+      const pc = rows[0][0];
+      rows[0] = [pc + 1, pc + 2];
+    }), 'no lift_lib'],
+    ['entry in a gap', b => narrow(b, rows => {
+      const pc = rows[3][0];
+      rows[3] = [pc - 1, pc];
+    }), 'no lift_lib'],
     ['not a library for this machine', b => b.writeUInt16LE(0, 18)],
     ['file is cut short', b => {
       const end = Math.max(...elf(b).ph.filter(p => p.type === 1).map(p => p.off + p.size));
@@ -1021,6 +1053,25 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
         {}, table ? 'add: 42\n' : 'add: 1042\n');
     }
   });
+  for (const order of ['ascending', 'reverse', 'nested']) {
+    await t.test('valid ranges: ' + order, () => {
+      const b = Buffer.from(f.data);
+      narrow(b, rows => {
+        if (order === 'reverse') rows.reverse();
+        if (order === 'nested') {
+          // Cover the third entry only in the first range. Spanning
+          // distant text sections can include unrelated writable pages.
+          const end = rows[2][1];
+          rows[0][1] = end;
+          rows[2] = [end, end + 1];
+        }
+      });
+      const file = path.join(c.tmp, 'ranges-' + order + '.so');
+      fs.writeFileSync(file, b);
+      checkRun(c, f, ['-m'], file, 'lift: not used: needs memory kind 1');
+      if (!noDirectNetbsdAmd64) checkRun(c, f, [], file, 'lift: using ' + file, {}, 'add: 1042\n');
+    });
+  }
   await t.test('BLINK_SKEW disagrees with the library', () => {
     for (const mode of modes) checkRun(c, f, mode, f.lib,
       'lift: not used: offset does not fit', { BLINK_SKEW: '0x30000000000' });

@@ -281,6 +281,9 @@ per function. Stage memory checks are estimates.
 3. Put scale, scale.map, scale.so and translator.manifest in a private
    Linux x64 directory. Run `BLINK=/absolute/path/to/blink node /path/to/test/fixtures/lift/scale-run.cjs`
    there. The test checks every traced PC before timing five runs per mode.
+4. Repeat in a new directory with LIFT_SPLIT_RANGES=1 at step 2.
+   This keeps the same executed PCs and varies the number of ranges
+   from 1 to 8,193. Each gap covers padding or a return handled by Blink.
 
 A function with more than 4,096 eligible instructions stays entirely
 in Blink and increments both skipped and oversized. Unsupported counts

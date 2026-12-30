@@ -3299,3 +3299,32 @@ target-specific digest. A damaged newest receipt gave status 1 with
 empty stdout and no transfer digest. Execution of this cross-built
 file on NetBSD is UNVERIFIED. The Intel Mac ran the cli-surface,
 lift-switch and lift-local test files with 22 passing.
+
+### Dispatch checks with separated code ranges (0070)
+
+On the Intel Mac, `LIFT_SPLIT_RANGES=1 LIFT_TOOL=... node scale.cjs`
+produced 8,193 ranges for the same 65,537 entries as the one-range
+fixture. Warm translation reused all 8,193 objects and gave identical
+bytes. `BLINK=... node scale-run.cjs` traced every expected PC and
+continuation in both table modes for both layouts. The first five-run
+whole-process median with -m and 8,193 ranges went from 373.76 ms to
+39.63 ms. A later run with the patch took 142.40 ms.
+
+For a separate measurement I timed LiftOpen with GetMonotonic in two
+scratch builds and alternated `blink -m ./scale` eleven times per build.
+The fragmented median went from 564.38 to 143.38 ms. With one range
+the medians were 111.90 and 161.88 ms with wide, overlapping ranges
+(84–205 and 85–211 ms). These are noisy wall times. The algorithm
+checks the ordering once and searches disjoint ranges in logarithmic
+time per occupied entry. It retains a linear scan for unordered,
+empty or overlapping ranges. The test measures library startup only
+in this second comparison. It gives no upstream prompt timing.
+
+On Linux x64, `node --test --test-name-pattern='lift: accept' test/blink-lift.test.cjs`
+passed 31/31 with BLINK_BUILT set to each build. An earlier nested test
+spanned distant sections and both builds logged acceptance then
+`lift: dropped: code changed`. The revised nested fixture spans the
+first three entries and leaves the third covered by the first range alone.
+
+With patch 0070, BLINK_BUILT and LIFT_BUNDLE set, `node --test --test-concurrency=1 test/blink-lift.test.cjs test/lift-tool.test.cjs`
+passed 62 with one generation skip. The generated execution test ran.
