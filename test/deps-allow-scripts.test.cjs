@@ -1,4 +1,5 @@
 'use strict';
+// forced-win32: spawn-injected: only tjsVendorParentDir is called, which reads paths from env and never calls build-scratch's exec probe.
 // Every install script our committed lockfiles carry is APPROVED in the manifest beside them.
 //
 // npm 11.x blocks dependency install scripts unless package.json's allowScripts names the
@@ -72,3 +73,65 @@ test('deps-install-scripts-approved: a bare-name approval also covers it', () =>
   }]);
   if (r.findings.length || r.examined !== 1) throw new Error(JSON.stringify(r));
 });
+
+// Two independently pinned minifiers. Updating one needs a review of the
+// resulting bundles before either side can follow the other.
+const { ESBUILD_PIN } = require('../scripts/bundle-inputs-gate.cjs');
+const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
+
+guardTests(defineGuard({
+  name: 'clode-esbuild-pin',
+  read: () => ({
+    manifest: require('../deps/clode/package.json'),
+    lock: require('../deps/clode/package-lock.json'),
+  }),
+  scan({ manifest, lock }) {
+    const pins = {
+      manifest: manifest.devDependencies?.esbuild,
+      'lock root': lock.packages['']?.devDependencies?.esbuild,
+      ...Object.fromEntries(Object.entries(lock.packages)
+        .filter(([k]) => /^node_modules\/(esbuild|@esbuild\/.+)$/.test(k))
+        .map(([k, pkg]) => [k, pkg.version])),
+    };
+    const findings = Object.keys(pins).filter((k) => pins[k] !== '0.28.2')
+      .map((k) => `${k} expected esbuild 0.28.2, found ${pins[k]}`);
+    if (!pins['node_modules/esbuild']) findings.push('esbuild missing from package-lock.json');
+    return { examined: Object.keys(pins).length, findings };
+  },
+  floor: 4,
+  control: () => ({
+    manifest: { devDependencies: { esbuild: '0.28.2' } },
+    lock: { packages: {
+      '': { devDependencies: { esbuild: '0.28.2' } },
+      'node_modules/esbuild': { version: '0.28.1' },
+      'node_modules/@esbuild/linux-x64': { version: '0.28.2' },
+    } },
+  }),
+}));
+
+guardTests(defineGuard({
+  name: 'txiki-esbuild-pin',
+  read() {
+    const file = path.join(tjsVendorParentDir(), 'txiki.js', 'pnpm-lock.yaml');
+    if (!fs.existsSync(file)) return { skip: `no txiki lock at ${file}, run the engine source phase` };
+    return { lock: fs.readFileSync(file, 'utf8') };
+  },
+  scan({ lock }) {
+    // The wrapper and platform packages in packages: are what npm and
+    // the POSIX provisioner respectively install. Check the importer too.
+    const importer = /^      esbuild:\r?\n        specifier: (\S+)\r?\n        version: (\S+)/m.exec(lock);
+    const entries = [...lock.split(/^snapshots:/m)[0]
+      .matchAll(/^  '?(esbuild|@esbuild\/[^@]+)@([^':\s]+)'?:/gm)];
+    const findings = [];
+    if (ESBUILD_PIN !== 'esbuild@0.28.1' || importer?.[1] !== '0.28.1' || importer?.[2] !== '0.28.1')
+      findings.push(`expected esbuild@0.28.1, gate ${ESBUILD_PIN}, importer ${importer?.[0]}`);
+    if (!entries.some(([, pkg]) => pkg === 'esbuild')) findings.push('missing esbuild wrapper');
+    for (const [, pkg, version] of entries) {
+      if (version !== '0.28.1') findings.push(`${pkg}@${version} disagrees with esbuild@0.28.1`);
+    }
+    return { examined: entries.length, findings };
+  },
+  floor: 2,
+  control: () => ({ lock: "      esbuild:\n        specifier: 0.28.1\n        version: 0.28.1\n"
+    + "  esbuild@0.28.1:\n  '@esbuild/linux-x64@0.28.2':\n" }),
+}));

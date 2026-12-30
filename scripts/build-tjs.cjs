@@ -340,6 +340,60 @@ function pinFields(component) {
 const pin = (component) => pinFields(component)[1];
 const pinSha = (component) => pinFields(component)[2];
 
+// WAMR's default FetchContent declaration clones SIMDe by tag. Give it
+// verified headers instead. Cache only the original tarball, so a warm
+// build can check it against the same pin before using any extracted file.
+async function provisionSimde(buildDir) {
+  const { downloadFile, sha256Of } = require(path.join(repo, 'libexec/clode-net.cjs'));
+  const { clodeCacheDir } = require(path.join(repo, 'libexec/clode-paths.cjs'));
+  const [, , commit, , expected] = pinFields('simde');
+  if (!/^[a-f0-9]{40}$/.test(commit) || !/^[a-f0-9]{64}$/.test(expected))
+    throw new Error('simde: expected a commit and archive SHA-256 in engine/PINS.md');
+  const root = `simde-${commit}`;
+  const archive = path.resolve(clodeCacheDir(), 'simde', root + '.tar.gz');
+  const verify = (file) => {
+    const got = sha256Of(file);
+    if (got !== expected)
+      throw new Error(`simde: sha256 mismatch for ${file} (expected ${expected}, got ${got})`);
+  };
+  if (fs.existsSync(archive)) {
+    verify(archive);
+  } else {
+    if (process.env.CLODE_OFFLINE === '1')
+      throw new Error(`simde: CLODE_OFFLINE=1, seed ${archive} (sha256 ${expected})`);
+    const url = `https://codeload.github.com/simd-everywhere/simde/tar.gz/${commit}`;
+    console.log(`simde: downloading ${url}`);
+    fs.mkdirSync(path.dirname(archive), { recursive: true });
+    const tmp = fs.mkdtempSync(archive + '.tmp-');
+    try {
+      const part = path.join(tmp, 'download');
+      await downloadFile(url, part);
+      verify(part);
+      fs.renameSync(part, archive);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  }
+
+  // Keep the old FetchContent Git checkout (_deps/simde-src) untouched.
+  // Only replace our generated headers, never overlay a partial extraction.
+  const deps = path.resolve(buildDir, '_deps', 'clode-simde');
+  const dest = path.join(deps, commit);
+  fs.mkdirSync(deps, { recursive: true });
+  const tmp = fs.mkdtempSync(path.join(deps, 'simde-'));
+  try {
+    run('cmake', ['-E', 'tar', 'xzf', archive], { cwd: tmp });
+    const src = path.join(tmp, root);
+    if (!fs.existsSync(path.join(src, 'simde', 'simde-common.h')))
+      throw new Error(`simde: expected ${root}/simde/simde-common.h in ${archive}`);
+    fs.rmSync(dest, { recursive: true, force: true });
+    fs.renameSync(src, dest);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+  return dest;
+}
+
 // ---- cosmocc toolchain provisioning (CLODE_TJS_TARGET=cosmo) --------------
 // The cosmo APE is built with cosmocc, a single self-contained toolchain zip.
 // Provision it the SAME shape clode-node.cjs fetches the pinned Node: download →
@@ -4224,8 +4278,7 @@ const jobs = String(Math.max(1, cpus().length));
 const buildRoot = process.env.CLODE_TJS_BUILD || path.join(localScratchRoot(), 'clode-tjs-build');
 
 // ---- everything below runs inside an async continuation ---------------------
-// ONE await survives the ESM->CJS conversion: provisionCosmocc() fetches the
-// 441MB cosmocc zip over the network, and clode-net's downloadFile is genuinely
+// SIMDe and the cosmocc toolchain use clode-net's downloadFile, which is
 // async (built-in fetch; there is no sync seam and curl/wget are deliberately
 // gone). CommonJS has no top-level await, and the node-shim's loader.cjs hosts
 // CommonJS only — which is the whole reason this file stopped being ESM — so the
@@ -4257,8 +4310,7 @@ const buildRoot = process.env.CLODE_TJS_BUILD || path.join(localScratchRoot(), '
 // the only hits are parameter names that shadow, e.g. dropStaleCmakeCache's
 // `buildDir`).
 //
-// For a non-cosmo build — every shipping leg — the arrow runs to completion
-// synchronously in this same tick, exactly as the top-level statements did.
+// Source-only and regen-only exit before either network operation.
 (async () => {
 // --regen-only: the whole point of the mode, and — since phase 4c-2 — the ONLY
 // caller of regenBytecodeArrays left. Every other build path reaches `cmake
@@ -4291,9 +4343,8 @@ const cmakeArgs = ['-DCMAKE_BUILD_TYPE=Release', '-DTJS_USE_ADA=OFF'];
 if (wantStatic) {
   cmakeArgs.push('-DBUILD_WITH_FFI=OFF', '-DCMAKE_EXE_LINKER_FLAGS=-static');
 }
-if (!wantWasm) {
-  cmakeArgs.push('-DBUILD_WITH_WASM=OFF');
-}
+// A reused CMake cache can carry OFF from a previous lean build.
+cmakeArgs.push(wantWasm ? '-DBUILD_WITH_WASM=ON' : '-DBUILD_WITH_WASM=OFF');
 if (!wantMimalloc) {
   cmakeArgs.push('-DBUILD_WITH_MIMALLOC=OFF');
 }
@@ -4603,6 +4654,12 @@ console.error(describeOsoPrefixDecision(osoPrefix));
 applyOsoPrefixDecision(cmakeArgs, osoPrefix);
 
 dropStaleCmakeCache(buildDir, tjsDir);
+// WAMR skips SIMDe on Windows. The separate host tjsc configure below
+// always disables WASM, even when the cross target needs these headers.
+if (wantWasm && !winMsvc && !winMingw) {
+  const simde = await provisionSimde(buildDir);
+  cmakeArgs.push(`-DFETCHCONTENT_SOURCE_DIR_SIMDE=${toCmakeCachePath(simde)}`);
+}
 cmakeConfigure(['-S', tjsDir, '-B', buildDir, ...cmakeArgs]);
 
 // The same assumption-check the archiver decision gets, for the same reason: on a native

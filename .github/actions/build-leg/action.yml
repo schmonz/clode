@@ -1214,12 +1214,11 @@ runs:
         # just built (ONE list, scripts/engine-api-floor.cjs — not a fourth
         # hand-written `typeof __tjs_fs_sync` copy).
         node scripts/engine-api-floor.cjs --emit-check > .matrix/qemu-bake/engine-api-floor.js
-        # simde (txiki v26.6.0 pins v0.8.2 — the guest build is offline, so stage
-        # it; repackage so it extracts to simde-src/ as the bake recipe expects).
-        curl -fsSL https://github.com/simd-everywhere/simde/archive/refs/tags/v0.8.2.tar.gz -o "$RUNNER_TEMP/simde.tgz"
-        rm -rf "$RUNNER_TEMP/simde-src"; mkdir -p "$RUNNER_TEMP/simde-src"
-        tar xzf "$RUNNER_TEMP/simde.tgz" -C "$RUNNER_TEMP/simde-src" --strip-components=1
-        tar czf .matrix/qemu-bake/simde-v0.8.2.tar.gz -C "$RUNNER_TEMP" simde-src
+        # Stage SIMDe unchanged so the guest can check the same SHA-256.
+        read -r tag commit digest < <(awk '$1=="simde" {print $2, $3, $5}' engine/PINS.md)
+        archive=".matrix/qemu-bake/simde-$tag.tar.gz"
+        curl -fsSL "https://codeload.github.com/simd-everywhere/simde/tar.gz/$commit" -o "$archive"
+        printf '%s  %s\n' "$digest" "$archive" | sha256sum -c -
 
     - name: Load the sparc bake recipe (single committed source)
       id: bake-recipe

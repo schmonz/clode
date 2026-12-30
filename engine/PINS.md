@@ -21,9 +21,11 @@ netbsd 10.1 cdn 2026-07-06
 netbsd-evbarm-aarch64 10.1 cdn 2026-07-06
 # evbarm-aarch64: pre-installed image binary/gzimg/arm64.img.gz + netbsd-GENERIC64 kernel, HVF accel;
 #   guest PKG_PATH .../NetBSD/aarch64/10.1/All redirects to .../aarch64/10.0_2026Q1/All
-simde v0.8.2 wamr-fetchcontent 2026-07-06
-# simde: header-only, wamr simde.cmake FetchContent git-clones it at configure time;
-#   guests get it pre-seeded via vendor/dist/simde-v0.8.2.tar.gz + FETCHCONTENT_SOURCE_DIR_SIMDE
+simde v0.8.2 71fd833d9666141edcd1d3c109a80e228303d8d7 2026-12-30 72b2c14a487560b7eb203795f2c2fead5c7499662e639944cca2a9bb19f09029
+# SIMDe is header-only. The final field is SHA-256 of the unmodified archive
+# from https://codeload.github.com/simd-everywhere/simde/tar.gz/<commit>.
+# For offline WASM builds seed $CLODE_CACHE/simde/simde-<commit>.tar.gz.
+# The QEMU bake verifies the same bytes independently in ci/guest/ci-guest-bake.sh.
 netbsd-mac68k 10.1 cdn 2026-07-06
 # mac68k: North-Star BE32 rung; anita has ZERO mac68k support -> manual qemu-system-m68k
 #   -M q800 (max RAM 1024 MiB) bring-up. Install kernel netbsd-INSTALL.gz (embedded sysinst

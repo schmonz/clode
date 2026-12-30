@@ -42,7 +42,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { npmCliPath } = require('../scripts/lib/npm-cli.cjs');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, LOADER, REPO } = require('./node-shim-helper.cjs');
+const { engineSpawn, LOADER, REPO, tjsPath } = require('./node-shim-helper.cjs');
 const { copyCheckout, nodeFreePreflight, sha256OfSync } = require('./engine-build-harness.cjs');
 const { requiredPackages } = require('../scripts/bundle-inputs-gate.cjs');
 const { provisionWithNpm } = require('../scripts/provision-bundle-inputs.cjs');
@@ -194,4 +194,138 @@ test('a COLD checkout builds the same bundles as a warm one, with no npm and no 
     'provisioned inputs produced DIFFERENT bundles than npm-installed ones. These bytes '
     + 'become the bytecode arrays the engine ships, so this is a silent correctness bug, '
     + `not a cosmetic diff:\n${differing.map((k) => `  ${k}: warm ${warmD[k]} cold ${coldD[k]}`).join('\n')}`);
+});
+
+// Exercise the real compile entry, offline, with a tiny archive and a CMake
+// project that stops as soon as it sees the include tree. No vendor or Git.
+test('SIMDe is verified before configure, even when seeded offline', (t) => {
+  if (process.platform === 'win32') return t.skip('WAMR omits SIMDe on Windows');
+  if (spawnSync('cmake', ['--version']).status !== 0) return t.skip('needs cmake to exercise FetchContent');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'simde build '));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const root = 'simde-' + 'a'.repeat(40);
+  const checkout = path.join(dir, 'txiki.js');
+  const cache = path.join(dir, 'cache');
+  const archive = path.join(cache, 'simde', root + '.tar.gz');
+  for (const name of ['libexec', 'scripts', 'engine/patch-order.cjs'])
+    fs.cpSync(path.join(REPO, name), path.join(dir, name), { recursive: true });
+  fs.mkdirSync(path.dirname(archive), { recursive: true });
+  fs.mkdirSync(path.join(dir, root, 'simde'), { recursive: true });
+  fs.writeFileSync(path.join(dir, root, 'simde/simde-common.h'), 'verified');
+  const tar = spawnSync('cmake', ['-E', 'tar', 'czf', archive, root], { cwd: dir });
+  assert.strictEqual(tar.status, 0, String(tar.stderr));
+  fs.writeFileSync(path.join(dir, 'engine/PINS.md'),
+    `simde v0.8.2 ${root.slice(6)} 2026-12-30 ${sha256OfSync(archive)}\n`);
+  fs.mkdirSync(path.join(checkout, 'src/js/stdlib'), { recursive: true });
+  fs.mkdirSync(path.join(checkout, 'src/bundles/js/core'), { recursive: true });
+  const project = path.join(checkout, 'CMakeLists.txt');
+  fs.writeFileSync(project, [
+    'cmake_minimum_required(VERSION 3.10)', 'project(offline NONE)',
+    'if(BUILD_WITH_WASM STREQUAL "OFF")', '  message(FATAL_ERROR "lean build")', 'endif()',
+    'include(FetchContent)', 'FetchContent_Declare(simde SOURCE_DIR "${CMAKE_SOURCE_DIR}/missing")',
+    'FetchContent_MakeAvailable(simde)', 'file(READ "${simde_SOURCE_DIR}/simde/simde-common.h" actual)',
+    'message(FATAL_ERROR "header=${actual}")', '',
+  ].join('\n'));
+  const manifest = {};
+  for (const name of ['core', 'polyfills', 'run-main', 'run-repl']) {
+    const file = `src/bundles/js/core/${name}.js`;
+    fs.writeFileSync(path.join(checkout, file), '//');
+    manifest[file] = { 'CMakeLists.txt': sha256OfSync(project) };
+  }
+  fs.writeFileSync(path.join(checkout, 'src/bundles/js/.clode-inputs.json'), JSON.stringify(manifest));
+  // Also test a cold download without giving the child real network access.
+  const hook = path.join(dir, 'fetch.cjs');
+  fs.writeFileSync(hook, `
+    global.fetch = async url => {
+      if (url !== 'https://codeload.github.com/simd-everywhere/simde/tar.gz/${root.slice(6)}')
+        throw Error('unexpected URL: ' + url);
+      if (process.env.CLODE_OFFLINE === '1') throw Error('unexpected fetch');
+      return new Response(require('node:fs').readFileSync('mirror'));
+    };
+  `);
+  const configure = (wasm, offline = '1', shim = false) => {
+    const argv = [path.join(dir, 'scripts/build-tjs.cjs'), '--build-only'];
+    const [cmd, args] = shim ? engineSpawn(['run', LOADER, ...argv])
+      : [process.execPath, ['--require', hook, ...argv]];
+    const r = spawnSync(cmd, args, {
+      cwd: dir, encoding: 'utf8', timeout: 30000,
+      env: { PATH: process.env.PATH, HOME: dir, CLODE_CACHE: cache, CLODE_OFFLINE: offline,
+        CLODE_TJS_WASM: wasm, CLODE_TJS_VENDOR: dir, CLODE_TJS_BUILD: path.join(dir, 'build'),
+        CLODE_TJS_OUT: path.join(dir, 'out') },
+    });
+    assert.strictEqual(r.status, 1, String(r.error || r.stderr));
+    return r.stdout + r.stderr;
+  };
+  const token = require('node:crypto').createHash('sha256').update(path.join(dir, 'out')).digest('hex').slice(0, 12);
+  const legacy = path.join(dir, 'build', 'out-' + token, 'build/_deps/simde-src');
+  fs.mkdirSync(legacy, { recursive: true });
+  fs.writeFileSync(path.join(legacy, 'local-edit'), 'keep');
+  assert.match(configure('on'), /header=verified/);
+  assert.strictEqual(fs.readFileSync(path.join(legacy, 'local-edit'), 'utf8'), 'keep');
+  if (tjsPath()) assert.match(configure('on', '1', true), /header=verified/);
+  fs.copyFileSync(archive, path.join(dir, 'mirror'));
+  fs.appendFileSync(archive, 'corrupt');
+  assert.match(configure('on'), /simde.*sha256 mismatch/i);
+  fs.rmSync(archive, { force: true });
+  assert.match(configure('on'), /simde.*CLODE_OFFLINE=1/i);
+  assert.match(configure('off'), /lean build/);
+  assert.match(configure('on', '0'), /header=verified/);
+  assert.strictEqual(sha256OfSync(archive), sha256OfSync(path.join(dir, 'mirror')));
+  fs.rmSync(archive);
+  fs.appendFileSync(path.join(dir, 'mirror'), 'corrupt');
+  assert.match(configure('on', '0'), /simde.*sha256 mismatch/i);
+  assert.ok(!fs.existsSync(archive));
+});
+
+// Run the staging and guest commands with the network replaced by local
+// copies. The real pin must reach the runner URL and the guest directory.
+test('the QEMU bake checks the same SIMDe tarball on both sides of the transfer', (t) => {
+  if (process.platform === 'win32') return t.skip('the bake runner uses Bash on Linux');
+  for (const cmd of ['cmake', 'bash', 'sha256sum']) {
+    if (spawnSync(cmd, ['--version']).status !== 0) return t.skip(`the bake runner needs ${cmd}`);
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'simde-guest-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
+  const pins = read('engine/PINS.md');
+  const [, tag, commit, , digest] = pins.match(/^simde .+$/m)[0].split(' ');
+  assert.strictEqual(commit, '71fd833d9666141edcd1d3c109a80e228303d8d7');
+  assert.strictEqual(digest, '72b2c14a487560b7eb203795f2c2fead5c7499662e639944cca2a9bb19f09029');
+  const root = `simde-${commit}`;
+  const run = (command, input) => spawnSync(command, [], { cwd: dir, input, encoding: 'utf8',
+    env: { PATH: process.env.PATH, W: dir, S: '.matrix/qemu-bake' } });
+  fs.mkdirSync(path.join(dir, 'engine'));
+  fs.mkdirSync(path.join(dir, '.matrix/qemu-bake'), { recursive: true });
+  fs.mkdirSync(path.join(dir, root, 'simde'), { recursive: true });
+  fs.writeFileSync(path.join(dir, root, 'simde/simde-common.h'), 'verified');
+  const tar = run('sh', `cmake -E tar czf local.tar.gz ${root}`);
+  assert.strictEqual(tar.status, 0, tar.stderr);
+  fs.rmSync(path.join(dir, root), { recursive: true });
+  const local = sha256OfSync(path.join(dir, 'local.tar.gz'));
+  fs.writeFileSync(path.join(dir, 'engine/PINS.md'), pins.replace(digest, local));
+  const action = read('.github/actions/build-leg/action.yml');
+  const stage = action.match(/# Stage SIMDe[^]+?(?=\n\n)/)?.[0];
+  assert.ok(stage, 'no SIMDe staging commands');
+  const stageRun = () => run('bash', `set -eu
+    curl() {
+      [ "$2" = "https://codeload.github.com/simd-everywhere/simde/tar.gz/${commit}" ] || exit 3
+      cp local.tar.gz "$4"
+    }
+    ${stage}`);
+  const staged = stageRun();
+  assert.strictEqual(staged.status, 0, staged.stderr);
+  const served = path.join(dir, '.matrix/qemu-bake', `simde-${tag}.tar.gz`);
+  assert.strictEqual(sha256OfSync(served), local);
+  const guest = read('ci/guest/ci-guest-bake.sh').match(/^SIMDE_COMMIT=[^]+?(?=\n\n)/m)?.[0];
+  assert.ok(guest, 'no SIMDe guest verification');
+  const bake = () => run('sh', `set -u
+    f1() { cp "$2" "$1"; }
+    ${guest.replace(digest, local).replaceAll('/usr/local/bin/cmake', 'cmake')}`);
+  const ok = bake();
+  assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr);
+  assert.strictEqual(fs.readFileSync(path.join(dir, root, 'simde/simde-common.h'), 'utf8'), 'verified');
+  fs.appendFileSync(served, 'bad');
+  assert.strictEqual(bake().status, 1, 'the guest accepted corrupted bytes');
+  fs.appendFileSync(path.join(dir, 'local.tar.gz'), 'bad');
+  assert.strictEqual(stageRun().status, 1, 'the runner accepted corrupted bytes');
 });

@@ -139,6 +139,7 @@ function repeatFixture(t) {
           // Model CMake's first-configure defaults and a forced include.
           const cache = path.join(options.env.CLODE_TJS_BUILD, 'target/build/CMakeCache.txt');
           if (!fs.existsSync(cache)) put(path.relative(repo, cache), 'BUILD_WITH_MIMALLOC:BOOL=ON');
+          put(path.relative(repo, path.join(path.dirname(cache), '_deps/clode-simde', 'a'.repeat(40), 'simde/simde-common.h')));
           const flags = options.env.CFLAGS || '';
           if (flags.startsWith('-include ')
               && fs.readFileSync(flags.slice(9), 'utf8').includes('#error')) throw new Error('invalid header');
@@ -261,6 +262,13 @@ shTest('unchanged compiler flags cannot hide changed external header bytes', (t)
   assert.ok(build().includes('compile'));
   put('external.h', '#error changed');
   assert.throws(() => build(), /invalid header/);
+});
+
+shTest('the receipt follows the verified SIMDe headers consumed by CMake', (t) => {
+  const { build, cmakeRoots } = repeatFixture(t);
+  assert.deepEqual(build(), []);
+  fs.writeFileSync(path.join(cmakeRoots[0], 'target/build/_deps/clode-simde', 'a'.repeat(40), 'simde/simde-common.h'), 'changed');
+  assert.ok(build().includes('compile'));
 });
 
 shTest('untrusted CMake names and unreadable configured tools force private reconfiguration', (t) => {

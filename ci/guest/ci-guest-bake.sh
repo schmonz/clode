@@ -52,12 +52,22 @@ echo "datasize-now=$(ulimit -d) stacksize-now=$(ulimit -s) cputime-now=$(ulimit 
 echo "=== FETCH ==="
 f1() { n=0; while [ "$n" -lt 3 ]; do ftp -o "$1" "$2" && return 0; n=$((n+1)); sleep 10; done; echo "FETCH-FAILED $2"; return 1; }
 f1 tjs.tgz   "$S/txiki-canonical-le.tar.gz"; echo "cle-fetch-tjs-exit=$?"
-f1 simde.tgz "$S/simde-v0.8.2.tar.gz";        echo "cle-fetch-simde-exit=$?"
+SIMDE_COMMIT=71fd833d9666141edcd1d3c109a80e228303d8d7
+SIMDE_SHA256=72b2c14a487560b7eb203795f2c2fead5c7499662e639944cca2a9bb19f09029
+simde_fail() { echo "FATAL: simde $1"; echo "bake-exit=1"; echo "=== GUEST-DONE ==="; exit 1; }
+f1 simde.tgz "$S/simde-v0.8.2.tar.gz"
+rc=$?
+echo "cle-fetch-simde-exit=$rc"
+[ "$rc" = 0 ] || simde_fail "fetch failed"
+sum=$(/usr/local/bin/cmake -E sha256sum simde.tgz) || simde_fail "cannot hash archive"
+[ "${sum%% *}" = "$SIMDE_SHA256" ] || simde_fail "sha256 mismatch"
+tar xzf simde.tgz || simde_fail "extraction failed"
+[ -f "simde-$SIMDE_COMMIT/simde/simde-common.h" ] || simde_fail "missing headers"
+
 f1 engine-api-floor.js "$S/engine-api-floor.js"; echo "cle-fetch-floor-exit=$?"
 wc -c tjs.tgz simde.tgz engine-api-floor.js
 tar xzf tjs.tgz
-tar xzf simde.tgz
-for d in txiki.js simde-src; do
+for d in txiki.js "simde-$SIMDE_COMMIT"; do
   [ -d "$W/$d" ] || { echo "FATAL: $d missing after extraction"; echo "bake-exit=1"; echo "=== GUEST-DONE ==="; exit 1; }
 done
 
@@ -125,7 +135,7 @@ CMAKE=/usr/local/bin/cmake
 GMAKE=/usr/local/bin/gmake
 (cd txiki.js && $CMAKE -S . -B build -DCMAKE_BUILD_TYPE=Release \
    "-DCMAKE_MAKE_PROGRAM=$GMAKE" \
-   "-DFETCHCONTENT_SOURCE_DIR_SIMDE=$W/simde-src" \
+   "-DFETCHCONTENT_SOURCE_DIR_SIMDE=$W/simde-$SIMDE_COMMIT" \
    -DTJS_USE_ADA=OFF -DBUILD_WITH_FFI=OFF -DBUILD_WITH_MIMALLOC=OFF -DBUILD_WITH_WASM=OFF \
    "-DCMAKE_EXE_LINKER_FLAGS=$SHIM_LDFLAGS")
 echo "cle-configure-exit=$?"

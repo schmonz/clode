@@ -32,14 +32,9 @@
 // appends .exe on win32; (3) engineSpawn() routes a Cosmopolitan APE through
 // the /bin/sh ENOEXEC trampoline instead of going RED with ENOEXEC.
 //
-// CAVEAT this test does NOT prove: build-tjs.cjs has exactly one surviving
-// top-level `await` (`const cosmoccBin = await provisionCosmocc()`, guarded by
-// `if (cosmoTarget)`). `cosmoTarget` is false on this leg (and every
-// non-cosmo leg), so `--source-only` here never executes that async
-// continuation under the shim. Only a `CLODE_TJS_TARGET=cosmo` run would
-// exercise it, and that pulls a 441MB pinned download — out of scope for this
-// gate. This test proves the synchronous orchestration path runs Node-free;
-// it says nothing about the cosmo await path.
+// The source phase exits before both asynchronous tool downloads.
+// The build row exercises SIMDe on WASM-enabled Unix targets. The separate
+// cosmo path downloads a 441MB toolchain and is outside this gate.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');

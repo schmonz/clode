@@ -252,7 +252,7 @@ function snapshot(paths, env = process.env) {
           const m = /^CMAKE_(?:COMMAND|C_COMPILER|CXX_COMPILER|C_COMPILER_LAUNCHER|AR|LINKER|MAKE_PROGRAM|RANLIB):[^=]+=(.+)$/.exec(line);
           if (m && path.isAbsolute(m[1])) configured.push(fs.realpathSync(m[1]));
         }
-        const simde = path.join(root, '_deps', 'simde-src');
+        const simde = path.join(root, '_deps', 'clode-simde');
         if (fs.existsSync(simde)) configured.push(simde);
       }
     }
