@@ -743,6 +743,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'libexec/unpack.cjs',  // ADDED 2026-11-27: every archive read in process, refusing an entry outside its destination (new gate, born controlled by unpack-gates)
     'scripts/build-graph.cjs',
     'scripts/build-runner.cjs',
+    'scripts/build-scratch.cjs',  // stageExecutable refuses directory destinations, born controlled
     'scripts/carve-probe.mjs',
     'scripts/fidelity-matrix-record.mjs',  // ADDED 2026-12-26: the rigs' matrix recorder ships the tree only through the checked tarball (born controlled by evidence-tarball-gates)
     'scripts/gen-rg-regex-data.cjs',
