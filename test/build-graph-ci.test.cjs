@@ -43,43 +43,31 @@
 // action.yml, .github/workflows/repro.yml), and a gate that had looked only at the first
 // would have reported a clean bill of health over the other two.
 //
-// THE PHASE FILTER IS ONE WORD, deliberately. This rule covers the ENGINE phase, because
-// that is the phase whose call sites the graph can express today. `bundle.clode-main` and
-// `clode.blobulate` still shell out to `node scripts/build-clode-main.mjs` and `node
-// scripts/stage0.mjs` in CI, and those two entry points are ESM the CJS node-shim cannot
-// host at all (docs/build.md's "What still needs node" says so and shrinks by itself when
-// they convert). Widening this gate to them is deleting ENGINE_PHASE below -- it is not a
-// second gate -- and it should happen when those entry points can be reached through
-// ./build.sh on a machine with no node.
+// The same observation now covers bundling and assembly. stage0 is also an oracle
+// subject and a fetch tool, so only its bootstrap subcommand assembles the builder.
+// Direct runner calls bypass the developer entry point even when the ID is valid.
 //
 // A GUARD, NOT A BARE TEST, AND THE FLOOR IS THE WHOLE POINT. The interesting failure of
 // a rule shaped like "every X satisfies P" is that there are NO X: this repo has found
 // ~18 gates that passed by finding nothing, one of whose assertions certified the very bug
 // it guarded. test/guard.cjs already has the vocabulary for that -- `examined` is the
-// number of call sites this scan actually read (named ids PLUS raw invocations), and a run
+// number of named step IDs this scan actually read, and a run
 // below `floor` reports BROKEN rather than OK. Before any call site was converted this gate
 // did not pass; it said, in the repo's own words, that it had inspected nothing.
 //
-// BOTH SPELLINGS OF A NAMED SITE, and neither is hand-written twice. A converted site may
-// name the runner directly (`scripts/build-runner.cjs --only <id>`) or go through the
-// developer entry point, which resolves an engine first and hands the runner its arguments
-// verbatim (`./build.sh --only <id>`). Which one a site uses is not a style choice: the
-// entry point is POSIX sh and is the spelling for any machine that must build without a
-// node (the alpine containers, the cross images, the VM guests), while the runner-under-
-// node spelling is what the Windows halves use, because nothing has ever run a POSIX sh
-// wrapper on a win32 runner. The entry point's FILENAME comes from the graph (ENTRY_REL),
-// so renaming it moves this rule with it instead of leaving a gate that quietly matches
-// nothing.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { defineGuard, guardTests } = require('./guard.cjs');
 const G = require('../scripts/build-graph.cjs');
 
 const repo = path.join(__dirname, '..');
 const CI_DIR = '.github';
-const ENGINE_PHASE = 'engine';
+const workflows = ['ci', 'release', 'naude-cross', 'suite', 'repro', 'pack']
+  .map(name => `.github/workflows/${name}.yml`);
+const actions = ['build-leg', 'cross-blobulate'].map(name => `.github/actions/${name}/action.yml`);
 
 const quote = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -110,34 +98,61 @@ function ciYamlFiles(root) {
   return out;
 }
 
-// THE PROGRAMS THE ENGINE PHASE RUNS, observed rather than named. Each engine step's `run`
-// is driven with a recording exec on both platforms; what it spawns -- the POSIX wrapper by
-// path, and the win32 `node <entry>` argv -- is what a CI call site would have to spell out
-// in order to bypass the graph. Repo-relative, because that is how a YAML line spells them.
-//
-// AN EMPTY ANSWER IS REFUSED, for toolchainProvisionerIds's reason: a derivation that can
-// answer "the engine phase runs nothing" is indistinguishable from one that stopped
-// reading, and this one's whole job is to say which commands must not appear.
-function engineCommands(steps, ctx) {
-  const engine = steps.filter((s) => s.phase === ENGINE_PHASE);
-  const { observed } = G.observedNodeRouteFindings({ steps: engine, ctx });
+// Observe both platforms. A phase that stopped yielding any commands would silently
+// disable its rule, so check each independently.
+function phaseCommands(steps, ctx, phase) {
+  const { observed } = G.observedNodeRouteFindings({ steps: steps.filter(s => s.phase === phase), ctx });
   const out = new Set();
   for (const o of observed) {
     for (const p of o.programs.concat(o.windowsPrograms)) {
-      // `node` is the interpreter, not the entry point; the entry point is in the argv.
       if (/\.(sh|cjs|mjs|js)$/.test(p)) out.add(path.relative(ctx.repo, p).split(path.sep).join('/'));
     }
     for (const e of o.entries.concat(o.windowsEntries)) out.add(e);
   }
-  if (!out.size) {
-    throw new Error('build-graph-ci: driving the engine phase\'s steps spawned no named '
-      + `program at all (looked at ${engine.length} step(s) of phase '${ENGINE_PHASE}'). `
-      + 'This gate refuses CI call sites that invoke those programs directly, so an empty '
-      + 'answer is a gate that refuses nothing while reading exactly like a clean one. '
-      + 'Either the engine phase stopped shelling out -- delete this rule -- or the '
-      + 'observation stopped reaching it. Do not hardcode the command names.');
-  }
+  if (!out.size) throw new Error(`build-graph-ci: no commands observed for ${phase}`);
   return [...out].sort();
+}
+
+function directCommands() {
+  const steps = G.steps();
+  const ctx = G.defaultContext();
+  return {
+    programs: ['scripts/build-runner.cjs', ...phaseCommands(steps, ctx, 'engine'),
+      ...phaseCommands(steps, ctx, 'bundle')],
+    bootstrap: phaseCommands(steps, ctx, 'blobulate'),
+  };
+}
+
+// Scan every YAML, including unreferenced files. Check local uses targets as well,
+// so a missing reusable workflow or composite can't quietly shrink the population.
+function localUses(text) {
+  const out = [];
+  const uses = /(?:^\s*(?:-\s+)?|[,{]\s*)["']?uses["']?:\s*["']?(\.\/[^\s"'#,}]+)/g;
+  for (const line of text.split('\n')) {
+    if (line.trimStart().startsWith('#')) continue;
+    for (const [, target] of line.matchAll(uses)) {
+      const rel = path.posix.normalize(target);
+      out.push(/\.ya?ml$/.test(rel) ? [rel] :
+        ['action.yml', 'action.yaml'].map(name => path.posix.join(rel, name)));
+    }
+  }
+  return out;
+}
+
+function readFiles(root) {
+  const pending = new Set(ciYamlFiles(root));
+  const files = [];
+  // Set iteration visits newly discovered actions too, including ones outside .github.
+  for (const rel of pending) {
+    const text = fs.readFileSync(path.join(root, rel), 'utf8');
+    files.push({ rel, text });
+    for (const candidates of localUses(text)) {
+      for (const file of candidates) {
+        if (!file.startsWith('../') && fs.existsSync(path.join(root, file))) pending.add(file);
+      }
+    }
+  }
+  return files;
 }
 
 // CALL SITES ONLY, NOT PROSE ABOUT THEM — the narrowing test/build-tjs-boot.test.cjs's
@@ -158,73 +173,78 @@ function stepIdsNamedBy(yamlText, entryRel) {
   return out;
 }
 
-// The same narrowing, for the other half of the rule: which lines INVOKE one of the engine
-// phase's programs. Deliberately as coarse as bootSites() and for the stated reason -- the
-// cost of reading one prose line is a loud false finding, while the cost of a too-clever
-// narrowing is a call site this reader silently stops seeing.
-function engineInvocations(yamlText, commands) {
+// Inspect guest scripts and shell blocks as well as inline run steps. Fold shell
+// continuations and quoted paths for matching, but retain the original site for review.
+function directInvocations(yamlText, commands) {
   const out = [];
-  const lines = String(yamlText).split('\n');
-  for (let i = 0; i < lines.length; i += 1) {
-    const t = lines[i].trim().replace(/^run:\s+/, '');
-    if (t.startsWith('#')) continue;
-    for (const c of commands) {
-      if (t.includes(c)) { out.push({ line: i + 1, text: t, command: c }); break; }
+  const lines = yamlText.split(/\r?\n/);
+  let job = '';
+  for (let i = 0; i < lines.length; i++) {
+    const line = i + 1;
+    const header = /^  ([\w-]+):\s*$/.exec(lines[i]);
+    if (header) job = header[1];
+    let text = lines[i].trim().replace(/^(?:-\s+)?run:\s+/, '');
+    if (text.startsWith('#')) continue;
+    const normalized = () => text.replace(/["']/g, '').replaceAll('\\', '/');
+    while (i + 1 < lines.length && (/\\$/.test(text) ||
+      commands.bootstrap.some(c => normalized().endsWith(c)))) {
+      text += '\n' + lines[++i];
+    }
+    const call = normalized().replace(/\/\n/g, ' ');
+    if (commands.programs.some(c => call.includes(c)) ||
+        commands.bootstrap.some(c => new RegExp(quote(c) + '\\s+bootstrap\\b').test(call))) {
+      out.push({ line, text, job });
     }
   }
   return out;
 }
 
-// THE ALLOWLIST, EXPLICIT AND NAMED, keyed by `<file>:<the command text>` -- never by line
-// number, which rots on the next edit. It is EMPTY, and that is the milestone rather than
-// an oversight: every engine call site in CI names a step id today, including the two
-// Windows halves (they run `node scripts/build-runner.cjs --only <id>`, which keeps the
-// node win32 needs while still naming the step). An entry here costs a PROVEN reason in
-// this file, and an entry with no matching site is a phantom that fails below -- the same
-// discipline test/build-tjs-boot.test.cjs's NOT_YET_FLIPPED carries, for the same reason:
-// an exception list that outlives its reason is how a gate rots.
-const ALLOWED = {};
+// Existing direct calls pending conversion. One occurrence per job and exact
+// command. Remove each row with its caller. No exceptions for raw engine builds.
+const bundle = 'node scripts/build-clode-main.mjs';
+const source = 'node scripts/build-runner.cjs --only engine.source';
+const assemble = 'node scripts/stage0.mjs bootstrap --out "${{ steps.name.outputs.asset }}"';
+const pendingMigration = [
+  ...['native-builder-oracle', 'linux-x64-pty', 'node-shim-oracle-darwin']
+    .map(job => `.github/workflows/ci.yml:${job}:${bundle}`),
+  ...['build', 'build-arm64', 'build-win-x64', 'build-win-arm64']
+    .map(job => `.github/workflows/naude-cross.yml:${job}:${bundle}`),
+  `.github/workflows/release.yml:darwin-universal:${bundle}`,
+  `.github/workflows/release.yml:darwin-universal:${assemble}`,
+  `.github/workflows/repro.yml:double-build:${source}`,
+  `.github/workflows/suite.yml:suite:${source}`,
+  `.github/actions/build-leg/action.yml::${source}`,
+  `.github/actions/build-leg/action.yml::${bundle}`,
+  '.github/actions/build-leg/action.yml::node scripts/build-runner.cjs --only engine.compile --needs assume',
+  '.github/actions/build-leg/action.yml::CLODE_TJS="$CLODE_TJS_OUT/tjs" node scripts/stage0.mjs bootstrap --out "./${{ steps.name.outputs.asset }}"',
+  `.github/actions/build-leg/action.yml::${assemble}`,
+  '.github/actions/cross-blobulate/action.yml::node scripts/stage0.mjs bootstrap --out "${{ inputs.out-asset }}"',
+];
 
 const GUARD = defineGuard({
   name: 'build-graph-ci-step-ids',
-  // The call sites this scan reads -- named step ids PLUS raw engine invocations -- which
-  // is the population that matters. MEASURED, not remembered (the first cut of this comment
-  // said "1 to 10" against a real population of 11, in a gate whose whole subject is a
-  // number going stale): at a7201b6 exactly ONE line named a step (build-leg's qemu
-  // bytecode regen); today it is ELEVEN, all of them named ids and none of them raw
-  // invocations -- 9 in .github/actions/build-leg/action.yml, 1 in cross-blobulate, 1 in
-  // workflows/repro.yml. Re-measure by reading `examined` out of checkGate(), which is the
-  // same count and cannot be stale by construction.
-  //
-  // THE FLOOR IS DELIBERATELY BELOW THAT, and the gap is the point rather than slack nobody
-  // noticed: a floor equal to the population would redden on any legitimate removal (a leg
-  // retired, two halves of a site merged), which trains people to edit the floor instead of
-  // reading it. Eight says the thing worth saying -- that the conversion happened and did
-  // not silently unwind -- while leaving room for the matrix to change shape. It must never
-  // fall to 0; that is the state this floor exists to report as BROKEN rather than as OK.
+  // The floor counts named step IDs, including those on pending runner calls.
   floor: 8,
-  read: () => {
-    const files = ciYamlFiles(repo);
-    return {
-      files: files.map((rel) => ({ rel, text: fs.readFileSync(path.join(repo, rel), 'utf8') })),
-      declared: G.steps().map((s) => s.id),
-      entryRel: G.ENTRY_REL,
-      commands: engineCommands(G.steps(), G.defaultContext()),
-      allowed: ALLOWED,
-    };
-  },
-  scan: ({ files, declared, entryRel, commands, allowed }) => {
+  read: () => ({
+    files: readFiles(repo),
+    required: [...workflows, ...actions],
+    declared: G.steps().map((s) => s.id),
+    entryRel: G.ENTRY_REL,
+    commands: directCommands(),
+    allowed: pendingMigration,
+  }),
+  scan: ({ files, required, declared, entryRel, commands, allowed }) => {
     const findings = [];
     let examined = 0;
-
-    if (!files.length) {
-      findings.push(`no CI YAML was found under ${CI_DIR}/ at all. This gate reads the `
-        + 'workflows and composite actions to see how CI asks for a build; finding none is '
-        + 'a broken reader, not a repo without CI.');
+    const present = new Set(files.filter(f => f.text.trim()).map(f => f.rel));
+    for (const rel of required) {
+      if (!present.has(rel)) findings.push(`Missing CI YAML: ${rel}`);
     }
-
-    const hit = new Set();
+    const remaining = new Set(allowed);
     for (const { rel, text } of files) {
+      for (const candidates of localUses(text)) {
+        if (!candidates.some(p => present.has(p))) findings.push(`${rel} uses missing ${candidates.join(' or ')}`);
+      }
       for (const id of stepIdsNamedBy(text, entryRel)) {
         examined += 1;
         if (!declared.includes(id)) {
@@ -232,35 +252,16 @@ const GUARD = defineGuard({
             + `It declares: ${declared.join(', ')}.`);
         }
       }
-      for (const site of engineInvocations(text, commands)) {
-        examined += 1;
-        const key = `${rel}:${site.text}`;
-        if (Object.prototype.hasOwnProperty.call(allowed, key)) { hit.add(key); continue; }
-        findings.push(`${rel}:${site.line} INVOKES the engine build as a command `
-          + `(\`${site.text}\`) instead of naming a step id. scripts/build-graph.cjs is the `
-          + 'one declaration of what a build does, and a command spelled out here is a step '
-          + `the graph never hears about. Say \`./${entryRel} --only <step-id>\` (add `
-          + '`--needs assume` when another machine already built what that step needs and '
-          + 'synced the outputs here), or `node scripts/build-runner.cjs --only <step-id>` '
-          + 'on a machine that has to stay on node. If this site genuinely cannot be '
-          + 'migrated, add it to ALLOWED in this file WITH the proof.');
+      for (const site of directInvocations(text, commands)) {
+        const job = rel.startsWith('.github/workflows/') ? site.job : '';
+        if (remaining.delete(`${rel}:${job}:${site.text}`)) continue;
+        findings.push(`${rel}:${site.line} invokes ${site.text} directly. Use ./${entryRel} --only <step-id>.`);
       }
     }
-
-    for (const key of Object.keys(allowed)) {
-      if (!hit.has(key)) {
-        findings.push(`ALLOWED names a call site that is not there any more: ${key}. A `
-          + 'carve-out that outlives its reason is how an exception list rots; delete the '
-          + 'entry when you migrate the site.');
-      }
-    }
-
-    return { findings, examined };
+    for (const key of remaining) findings.push(`Remove stale migration entry: ${key}`);
+    return { findings, examined, letThrough: allowed.filter(key => !remaining.has(key)) };
   },
-  // BOTH RULES VIOLATED AT ONCE, so a scan that has gone blind on either shows up as a
-  // shortfall rather than as a pass. The second half is the reviewer's exact reproduction,
-  // verbatim. Not an empty file: an empty file models the "nothing to check" state, which
-  // is what `floor` reports, and a control has to model a VIOLATION this guard must detect.
+  // Exercise fabricated IDs and a raw engine command without any migration entries.
   control: () => ({
     files: [{
       rel: 'control.yml',
@@ -270,8 +271,8 @@ const GUARD = defineGuard({
     }],
     declared: G.steps().map((s) => s.id),
     entryRel: G.ENTRY_REL,
-    commands: engineCommands(G.steps(), G.defaultContext()),
-    allowed: ALLOWED,
+    commands: directCommands(),
+    allowed: [], required: [],
   }),
 });
 
@@ -289,11 +290,11 @@ test('gate 3: a comment naming the idiom is not a call site, but the same line w
 });
 
 test('gate 3: the same narrowing holds for an engine invocation', () => {
-  const commands = engineCommands(G.steps(), G.defaultContext());
+  const commands = directCommands();
   assert.deepStrictEqual(
-    engineInvocations('        # run: node scripts/build-tjs.cjs --regen-only\n', commands), []);
+    directInvocations('        # run: node scripts/build-tjs.cjs --regen-only\n', commands), []);
   assert.strictEqual(
-    engineInvocations('        run: node scripts/build-tjs.cjs --regen-only\n', commands).length, 1);
+    directInvocations('        run: node scripts/build-tjs.cjs --regen-only\n', commands).length, 1);
 });
 
 // THE REVIEWER'S REPRODUCTION, against the REAL files rather than a fixture. Appending
@@ -301,13 +302,13 @@ test('gate 3: the same narrowing holds for an engine invocation', () => {
 // 0 fail. This asserts the widened scan finds it in whichever file it is appended to, which
 // is the property that was missing; the guard above proves the finding becomes a VIOLATION.
 test('gate 3: a bare `run:` appended to a REAL workflow is seen, in every CI file', () => {
-  const commands = engineCommands(G.steps(), G.defaultContext());
+  const commands = directCommands();
   const files = ciYamlFiles(repo);
   assert.ok(files.length >= 3, `only ${files.length} CI YAML file(s) found under ${CI_DIR}/`);
   for (const rel of files) {
     const real = fs.readFileSync(path.join(repo, rel), 'utf8');
-    const before = engineInvocations(real, commands).length;
-    const after = engineInvocations(`${real}\n        run: node scripts/build-tjs.cjs --regen-only\n`, commands);
+    const before = directInvocations(real, commands).length;
+    const after = directInvocations(`${real}\n        run: node scripts/build-tjs.cjs --regen-only\n`, commands);
     assert.strictEqual(after.length, before + 1,
       `${rel}: appending the reviewer's line changed nothing this scan can see`);
     assert.strictEqual(after[after.length - 1].text, 'node scripts/build-tjs.cjs --regen-only');
@@ -315,19 +316,16 @@ test('gate 3: a bare `run:` appended to a REAL workflow is seen, in every CI fil
 });
 
 test('gate 3: the commands it refuses are OBSERVED from the graph, not written down here', () => {
-  const commands = engineCommands(G.steps(), G.defaultContext());
+  const commands = directCommands();
   // The two spellings the engine phase actually uses today. Asserted as a SET membership,
   // so adding a third route widens the gate rather than failing this test — but the
   // wrapper and the entry point must both be in there, or the gate is half-blind.
-  assert.ok(commands.includes('scripts/build-tjs.cjs'),
-    `the win32 entry point is not among the observed commands: ${commands.join(', ')}`);
-  assert.ok(commands.some((c) => /build-tjs-boot\.sh$/.test(c)),
-    `the POSIX wrapper is not among the observed commands: ${commands.join(', ')}`);
-  // And nothing from another phase leaked in: those entry points are legitimately run
-  // directly in CI, and refusing them here would be a gate about the wrong property.
-  for (const rel of ['scripts/build-clode-main.mjs', 'scripts/stage0.mjs']) {
-    assert.ok(!commands.includes(rel), `${rel} is not an engine-phase command`);
-  }
+  assert.ok(commands.programs.includes('scripts/build-tjs.cjs'),
+    `the win32 entry point is not among the observed commands: ${commands.programs.join(', ')}`);
+  assert.ok(commands.programs.some((c) => /build-tjs-boot\.sh$/.test(c)),
+    `the POSIX wrapper is not among the observed commands: ${commands.programs.join(', ')}`);
+  assert.ok(commands.programs.includes('scripts/build-clode-main.mjs'));
+  assert.ok(commands.bootstrap.includes('scripts/stage0.mjs'));
 });
 
 test('gate 3: the ids extracted from the shipped YAML are real graph ids', () => {
@@ -342,4 +340,74 @@ test('gate 3: the ids extracted from the shipped YAML are real graph ids', () =>
     for (const id of named) assert.ok(declared.includes(id), `${rel}: ${id} is not one of: ${declared.join(', ')}`);
   }
   assert.ok(total > 0, 'no call site names a step id — this gate would be vacuous');
+});
+
+function planted(rel, line) {
+  const inputs = GUARD.read();
+  const file = inputs.files.find(f => f.rel === rel);
+  assert.ok(file, rel);
+  file.text += '\n      - run: ' + line + '\n';
+  return GUARD.scan(inputs).findings;
+}
+
+for (const command of [
+  'node scripts/build-clode-main.mjs',
+  'node scripts/stage0.mjs bootstrap --out builder',
+  'node scripts/build-runner.cjs --only engine.compile',
+  'node ".\\scripts\\stage0.mjs" \\\n          bootstrap',
+]) {
+  test(`gate 3: workflows and composite actions reject ${command}`, () => {
+    for (const rel of [...workflows, ...actions, '.github/actions/guest/action.yml']) {
+      const findings = planted(rel, command);
+      assert.ok(findings.some(f => f.includes(rel)), `${rel}: ${command}`);
+    }
+  });
+}
+
+test('gate 3: oracle subjects and the NetBSD toolchain are independent of builder assembly', () => {
+  for (const command of ['node scripts/stage0.mjs build naude', 'node scripts/stage0.mjs fetch node',
+    './build.sh -m atari tools', './build.sh --only bundle.clode-main', '# node scripts/build-runner.cjs']) {
+    assert.deepStrictEqual(planted(actions[0], command), []);
+  }
+});
+
+test('gate 3: a missing producer or broken local uses edge is visible even above the floor', () => {
+  for (const rel of [...workflows, ...actions, '.github/workflows/tjs-legs.yml', '.github/actions/guest/action.yml']) {
+    const input = GUARD.read();
+    input.files = input.files.filter(f => f.rel !== rel);
+    assert.ok(GUARD.scan(input).findings.some(f => f.includes(rel)), rel);
+  }
+});
+
+test('gate 3: an existing direct command cannot be copied or silently retired', () => {
+  const rel = workflows[0];
+  const command = 'node scripts/build-clode-main.mjs';
+  for (const replacement of ['', command + '\n          ' + command]) {
+    const input = GUARD.control();
+    input.files = [{ rel, text: '  build:\n          ' + replacement }];
+    input.allowed = [`${rel}:build:${command}`];
+    assert.ok(GUARD.scan(input).findings.some(f => f.includes(rel)), replacement);
+  }
+});
+
+test('gate 3: local uses resolves quoted action directories and nested workflow calls', () => {
+  for (const line of ['- uses: "./ci/helper"', "uses: './.github/workflows/helper.yaml'"]) {
+    assert.ok(planted(workflows[0], '\n        ' + line).some(f => f.includes('helper')));
+  }
+});
+
+test('gate 3: nested local actions outside .github are inspected, including action.yaml', (t) => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-ci-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  for (const [rel, text] of [
+    ['.github/workflows/start.yml', '- uses: "./ci/first"'],
+    ['ci/first/action.yaml', '- { uses: ./ci/second }'],
+    ['ci/second/action.yml', '- run: node scripts/build-clode-main.mjs'],
+  ]) {
+    const file = path.join(root, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, text);
+  }
+  const findings = GUARD.scan({ ...GUARD.control(), files: readFiles(root) }).findings;
+  assert.ok(findings.some(f => f.includes('ci/second/action.yml') && f.includes('build-clode-main')));
 });
