@@ -15,6 +15,14 @@ void emitTable(Module &m, const Image &image) {
     while (slots[i]) i = (i + 1) & (slots.size() - 1);
     slots[i] = b.pc;
   }
+  std::vector<LiftRange> ranges;
+  for (const auto &b : image.blocks) {
+    if (!ranges.empty() && ranges.back().hi == b.pc)
+      ranges.back().hi = b.end;
+    else
+      ranges.push_back({b.pc, b.end});
+  }
+  if (ranges.size() > 65536) fail("too many invalidation ranges");
   std::string text;
   raw_string_ostream out(text);
   out << ".section .rodata\n.balign 8\n.Lentries:\n";
@@ -23,7 +31,7 @@ void emitTable(Module &m, const Image &image) {
     else out << ".quad 0\n";
   }
   out << ".Lranges:\n";
-  for (auto &b : image.blocks) out << ".quad " << b.pc << "," << b.end << "\n";
+  for (auto &r : ranges) out << ".quad " << r.lo << "," << r.hi << "\n";
   out << ".Lid:\n";
   for (auto byte : image.id.bytes()) out << ".byte " << unsigned(byte) << "\n";
   out << ".balign 4\n";
@@ -36,7 +44,7 @@ void emitTable(Module &m, const Image &image) {
   out << ".section .data.rel.ro,\"aw\"\n.balign 8\n.globl lift_lib\n"
          ".type lift_lib,%object\nlift_lib:\n.long "
       << LIFT_MAGIC << "," << LIFT_ABI_IDENTIFIED << "," << LIFT_MEMORY_REGISTERS
-      << "," << bits << "," << image.blocks.size() << "," << image.id.size()
+      << "," << bits << "," << ranges.size() << "," << image.id.size()
       << "\n.quad 0," << image.idaddr << ",.Lid,.Lentries,.Lranges\n";
   for (auto byte : fromHex(image.guestHash + image.mapHash + LIFT_BUILD))
     out << ".byte " << unsigned(static_cast<uint8_t>(byte)) << "\n";

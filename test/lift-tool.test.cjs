@@ -154,6 +154,11 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const slots = Buffer.from('0000000080ffffffffffffff7f000000', 'hex');
     const valueOffset = pairLibrary.indexOf(slots);
     assert.ok(valueOffset > 0);
+    const pairDescriptor = pairLibrary.indexOf(Buffer.from('LFT1'));
+    assert.ok(pairDescriptor > 0);
+    assert.equal(pairLibrary.readUInt32LE(pairDescriptor + 16), 2);
+    assert.ok(pairLibrary.includes(rangeBytes(pair, pair + 8)));
+    assert.ok(pairLibrary.includes(rangeBytes(second, second + 8)));
     const damagedSlot = Buffer.from(pairLibrary);
     damagedSlot[valueOffset + 4] ^= 1;
     verify(damagedSlot, 1);

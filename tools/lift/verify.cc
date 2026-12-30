@@ -115,7 +115,7 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   auto bits = word(12);
   if (word(0) != LIFT_MAGIC || word(4) != LIFT_ABI_IDENTIFIED ||
       word(8) != LIFT_MEMORY_REGISTERS || !bits || bits > 24 ||
-      word(16) != image.blocks.size() || word(16) > 65536 || word(20) != image.id.size() ||
+      !word(16) || word(16) > image.blocks.size() || word(16) > 65536 || word(20) != image.id.size() ||
       read64le(descriptor.data() + 24) || read64le(descriptor.data() + 32) != image.idaddr ||
       descriptor.drop_front(64) != fromHex(image.guestHash + image.mapHash + LIFT_BUILD))
     fail("wrong library identity or layout");
@@ -129,15 +129,26 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   auto table = pointer(48);
   if (table % 4 || pointer(56) % 8) fail("misaligned table");
   auto slots = view(table, count * 8ull, ELF::PF_R);
-  auto ranges = view(pointer(56), image.blocks.size() * 16ull, ELF::PF_R);
+  auto ranges = view(pointer(56), word(16) * 16ull, ELF::PF_R);
   size_t used = 0;
   for (unsigned i = 0; i < count; ++i)
     if (read32le(slots.data() + i * 8)) ++used;
   if (used != image.blocks.size() || used >= count) fail("wrong entry count");
-  for (auto &b : image.blocks) {
-    if (read64le(ranges.data()) != b.pc || read64le(ranges.data() + 8) != b.end)
-      fail("wrong invalidation range");
+  // Every run of consecutive blocks has exactly one range. Walk the
+  // descriptor independently, checking both endpoints and every gap.
+  size_t covered = 0;
+  while (!ranges.empty()) {
+    if (covered == image.blocks.size() || read64le(ranges.data()) != image.blocks[covered].pc)
+      fail("wrong invalidation start");
+    do {
+      ++covered;
+    } while (covered < image.blocks.size() && image.blocks[covered - 1].end == image.blocks[covered].pc);
+    if (read64le(ranges.data() + 8) != image.blocks[covered - 1].end)
+      fail("wrong invalidation end");
     ranges = ranges.drop_front(16);
+  }
+  if (covered != image.blocks.size()) fail("incomplete invalidation coverage");
+  for (auto &b : image.blocks) {
     unsigned i = b.pc * 0x9e3779b1u >> (32 - bits);
     while (read32le(slots.data() + i * 8) != b.pc) {
       if (!read32le(slots.data() + i * 8)) fail("unreachable block");

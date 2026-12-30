@@ -2539,3 +2539,11 @@ with `BLINK_BUILT=/tmp/tr1` and the linux-x64 bundle reproduced native results
 `pair=ffffff800000007e`. Both modes traced four completed entries for two
 MOVs and two LEAs at different PCs with different constants. The host-side
 test also required a changed slot to fail verification.
+
+Before coalescing adjacent ranges, the Linux x64 run of
+`node --test test/lift-tool.test.cjs test/blink-lift.test.cjs test/baude-unpack.test.cjs test/blink-build.test.cjs`
+with the same Blink and the updated fixture passed 149 tests, failed zero
+and skipped eight in 136 seconds. The log is `lift2b-1230/plan2b.tests`
+(cksum `3647308730 14473`). After coalescing, the translator case checked
+two exact ranges for the four entries and the Linux execution case again
+passed in both modes.
