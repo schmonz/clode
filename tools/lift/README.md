@@ -196,3 +196,14 @@ from that directory. It compares both modes to the native outputs and
 checks completed entry PCs on short traced runs. The trace covers vec,
 the mp case of litmus, and part a of hard. It omits long loops to bound
 log size. Memory operations including locked XADD remain in Blink.
+
+## Checking the register IR audit
+
+Build the optional `lift-audit-test` target through the same build queue
+and run it from the build directory. It constructs small LLVM functions
+independently of guest decoding. It checks both attention branch layouts,
+operand reads before the store, fixed offsets, and data flow to the result.
+A zero exit means both valid examples passed and all malformed examples
+were refused for the expected reasons. This structural check does not
+establish the arithmetic semantics. The native fixture comparisons cover
+those separately.

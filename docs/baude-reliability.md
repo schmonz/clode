@@ -2623,3 +2623,14 @@ and 702 ms for netbsd-arm64 (manifest prefix e07c2b56378efb0c).
 On pet the generated.cjs run matched all 94 native vec lines under both
 page-table modes and traced all nine mapped PCs in the interpreter run.
 The min/max samples use XMM9 as source and XMM1 as destination.
+
+The Intel Mac's `cmake --build p2 -j2 --target lift-audit-test` and
+`p2/lift-audit-test` first exposed an accepted constant in place of
+a source load, then an accepted immediate read before the attention
+check. After the fixes, two valid cases passed and seven invalid cases
+were refused for the expected reasons. The translator and Linux execution
+cases of `node --test test/lift-tool.test.cjs` passed separately.
+A Python byte comparison of all three libraries on both targets replaced
+the one occurrence of each build's SHA-256 manifest digest with the same
+32 bytes. All six pairs were identical for e07c2b56378efb0c and
+6fd4905a50e2432e. This checks the effect of the audit changes on output.

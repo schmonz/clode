@@ -34,6 +34,7 @@ struct Binding {
   bool vector() const { return form == Form::Pmulld || form == Form::PackedMin || form == Form::PackedMax; }
   bool hasSlot() const { return form == Form::MovImm32 || form == Form::LeaDisp8; }
 };
+void auditRegisters(llvm::Function &, const Binding &);
 Binding binding(const Block &);
 std::string instance(uint32_t);
 void bindObject(std::string &, const Block &);

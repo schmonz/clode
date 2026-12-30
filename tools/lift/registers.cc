@@ -1,4 +1,5 @@
 #include "lift.h"
+#include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/Operator.h>
 #include <remill/Arch/Arch.h>
@@ -14,8 +15,28 @@ static FixedVectorType *laneType(LLVMContext &ctx, const Binding &op) {
 // Audit the final IR before target code generation. Register-only blocks
 // may touch Machine at fixed ABI offsets and read their own constant slot.
 // Never treat a pointer calculated from a guest register as host storage.
-static void auditRegisters(Function &fn, const Binding &op) {
-  unsigned polls = 0, stores = 0, slots = 0;
+void auditRegisters(Function &fn, const Binding &op) {
+  unsigned stores = 0, slots = 0, sources = 0, destinations = 0;
+  LoadInst *poll = nullptr;
+  SmallPtrSet<Value *, 4> operands;
+  Value *result = nullptr;
+  auto &entry = fn.getEntryBlock();
+  auto branch = dyn_cast<BranchInst>(entry.getTerminator());
+  if (fn.size() != 3 || !branch || !branch->isConditional())
+    fail("unexpected register control flow");
+  auto test = dyn_cast<ICmpInst>(branch->getCondition());
+  if (!test || !isa<ConstantInt>(test->getOperand(1)) ||
+      !cast<ConstantInt>(test->getOperand(1))->isZero() ||
+      (test->getPredicate() != ICmpInst::ICMP_EQ && test->getPredicate() != ICmpInst::ICMP_NE))
+    fail("unexpected attention comparison");
+  unsigned zero = test->getPredicate() == ICmpInst::ICMP_EQ ? 0 : 1;
+  auto run = branch->getSuccessor(zero);
+  auto stop = branch->getSuccessor(1 - zero);
+  auto resume = dyn_cast<ReturnInst>(stop->getTerminator());
+  if (run == stop || !isa<ReturnInst>(run->getTerminator()) || !resume)
+    fail("unexpected register control flow");
+  auto pc = dyn_cast<IntToPtrInst>(resume->getReturnValue());
+  if (!pc || pc->getOperand(0) != fn.getArg(1)) fail("unexpected attention branch");
   for (auto &bb : fn) {
     for (auto &ins : bb) {
       auto load = dyn_cast<LoadInst>(&ins);
@@ -30,6 +51,8 @@ static void auditRegisters(Function &fn, const Binding &op) {
       if (auto global = dyn_cast<GlobalVariable>(addr)) {
         if (!load || !global->isConstant() || global->getName() != "value_0000000000" ||
             !type->isIntegerTy(32)) fail("unexpected register slot");
+        if (&bb != run || stores) fail("unguarded register slot");
+        operands.insert(load);
         ++slots;
         continue;
       }
@@ -42,9 +65,12 @@ static void auditRegisters(Function &fn, const Binding &op) {
       auto offset = index->getZExtValue();
       if (load && offset == LIFT_OFF_ATTENTION && type->isIntegerTy(8) &&
           load->getOrdering() == AtomicOrdering::Acquire) {
-        ++polls;
+        if (poll || &bb != &entry || test->getOperand(0) != load)
+          fail("unexpected attention comparison");
+        poll = load;
         continue;
       }
+      if (&bb != run) fail("unexpected attention branch");
       bool simd = op.vector();
       auto base = simd ? LIFT_OFF_XMM : LIFT_OFF_REGS;
       unsigned stride = simd ? 16 : 8;
@@ -55,14 +81,36 @@ static void auditRegisters(Function &fn, const Binding &op) {
         fail("unexpected register width");
       if (store) {
         if (offset != dst) fail("unexpected register destination");
+        result = store->getValueOperand();
         ++stores;
-      } else if (offset != src && !(simd && offset == dst)) {
-        fail("unexpected register source");
+      } else {
+        if (stores) fail("late register read");
+        operands.insert(load);
+        if (offset == src) ++sources;
+        else if (simd && offset == dst) ++destinations;
+        else fail("unexpected register source");
       }
     }
   }
-  if (polls != 1 || stores != 1 || slots != unsigned(op.hasSlot()))
+  // The emitter reads both vector operands even if they alias.
+  bool alias = op.vector() && op.src == op.dst;
+  unsigned expected = op.form == Form::MovImm32 ? 0 : alias ? 2 : 1;
+  if (!poll || stores != 1 || slots != unsigned(op.hasSlot()) ||
+      sources != expected || destinations != unsigned(op.vector() && !alias))
     fail("incomplete register block");
+
+  // Require each operand in the stored value's data flow. This checks
+  // connectivity only. Native comparisons test the arithmetic itself.
+  SmallVector<Value *, 8> pending{result};
+  SmallPtrSet<Value *, 16> visited;
+  while (!pending.empty()) {
+    auto value = pending.pop_back_val();
+    if (!visited.insert(value).second) continue;
+    if (operands.erase(value)) continue;
+    if (auto ins = dyn_cast<Instruction>(value))
+      for (auto &input : ins->operands()) pending.push_back(input.get());
+  }
+  if (!operands.empty()) fail("unused register operand");
 }
 
 // These register forms have no flags, implicit memory effects or exceptional
