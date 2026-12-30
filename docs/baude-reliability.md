@@ -2922,3 +2922,52 @@ eight built and 9,804 pending. Remill logged AVX decoder diagnostics.
 The private checkpoint and inputs were removed. With LIFT_RUNTIME set,
 `node --test test/lift-map.test.cjs` passed 10/10, including the full
 65,536-row limit.
+
+### Linux translator host
+
+On pet Linux x64, Shipyard's `fetch_product_tar.sh` printed OK for
+Remill 6.0.1-mavericks.8, llvm22 22.1.8-mavericks.5 and libcxx22
+22.1.8-mavericks.52. Using the Linux commands in tools/lift/README.md
+with `liftabi.h` from the 69-patch build, `file build/lift-tool` showed
+an ELF 64-bit LSB PIE x86-64 executable. `ldd build/lift-tool` resolved
+libLLVM.so.22.1, libc++.so.1 and libc++abi.so.1 under that temporary
+prefix. `readelf -d build/lift-tool` showed absolute RUNPATH entries.
+This build requires its original toolchain paths.
+
+With LIFT_RUNTIME, LIFT_TOOL, LIFT_NM, LIFT_GUEST and LIFT_EXPORT set,
+`node --test test/lift-tool.test.cjs test/lift-map.test.cjs` passed
+11 tests, skipped target execution and failed none in 37.4 s. Running
+`node --test test/lift-tool.test.cjs` with BLINK_BUILT and LIFT_BUNDLE
+set to the Linux x64 output passed the generated execution test and
+skipped generation. The updated `node --test test/lift-map.test.cjs`
+with LIFT_RUNTIME passed 11/11 on both Linux and the Intel Mac.
+
+### Linux startup map and budget recovery
+
+On pet Linux x64, `node tools/lift/candidates.cjs` from the Linux
+build produced 430,966 ranges for 2.1.353. `node tools/lift/record.cjs`
+produced 8,821 functions covering 862,747 PCs (204,558 bytes).
+`lift-tool guest reached.map linux-x64 ready --cache objects --batch 64 --memory-mib 1536`
+reported 8,679 eligible functions, 142 skipped, two oversized and three
+undecoded tails, with a VMOVQ decoder diagnostic. After 148.713 s it
+stopped at the final table budget check (1,573,907 KiB estimated against
+1,572,864 allowed). The last snapshot contained 8,192 functions.
+
+`--verify-prefix 8192` succeeded. Repeating without the memory override
+used the default 2,048 MiB limit and printed `hits=8679 built=0 pending=0`
+in 27.059 s. The last snapshot passed `--verify`. These measurements
+include concurrent checks against the earlier 64-function snapshot.
+
+With the same Linux build, `node tools/lift/check.cjs BLINK_BUILT GUEST SHA256 2.1.353 MAP MANIFEST LIBRARY`
+refused a modified map with “version translated selection mismatch”.
+With the correct map and the 8,679-function snapshot, both comparisons
+passed, including identical stdout and stderr and exactly one library
+selection per translated invocation.
+
+| Command | Plain table | Library with table |
+|---|---:|---:|
+| --version | 1.880 s | 4.852 s |
+| -p hello, logged out | 12.577 s | 49.342 s |
+
+This is one pair per command. Library selection does not measure entry
+coverage. The translated release remains blocked.

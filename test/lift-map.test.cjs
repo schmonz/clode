@@ -219,3 +219,47 @@ test('a full current map retains every observation before adding historical rows
   const now = { ...old, map: header + Array.from({ length: 65536 }, (_, i) => row(i + 1)).join('') };
   assert.equal(carry(old, now), now.map);
 });
+
+test('startup comparison requires the expected library throughout both workloads', async t => {
+  const { compare } = require('../tools/lift/check.cjs');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-check-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const map = makeMap(guest, digest, candidates, [seen(0)]);
+  const manifest = 'test manifest';
+  const library = path.join(dir, 'lib.so');
+  for (const [name, data] of Object.entries({ guest, map, manifest, blink: 'b',
+    'musl/lib/ld-musl-x86_64.so.1': 'm', 'lib.so': 'test' })) {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+  }
+  const homes = [];
+  function check(change, extra = '') {
+    return compare(dir, path.join(dir, 'guest'), digest, '1.2.3', path.join(dir, 'map'),
+      path.join(dir, 'manifest'), library, (out, args, { env, cwd }) => {
+        assert.ok(!homes.includes(cwd));
+        homes.push(cwd);
+        assert.equal(env.BLINK_LIFT_SEEN, undefined);
+        assert.equal(env.BAUDE_MEMORY, 'table');
+        const version = args[0] === '--version';
+        let log = 'I:blink/baude.c:75:0 memory: page table (asked for)\n';
+        if (env.BLINK_LIFT) {
+          assert.equal(env.BLINK_LIFT, library);
+          assert.equal(env.BLINK_LIFT_EXPECTED, [digest, sha(map), sha(manifest)].join(':'));
+          log += 'I:blink/lift.c:10:2 lift: using ' + library + '\n';
+          if (!version) log = change(log);
+        }
+        fs.writeFileSync(env.BLINK_LOG_FILENAME, log);
+        return { status: version ? 0 : 1, stdout: version ? '1.2.3 (Claude Code)' : 'Not logged in',
+          stderr: !version && env.BLINK_LIFT ? extra : '' };
+      });
+  }
+  assert.equal((await check(x => x)).length, 4);
+  await assert.rejects(check(x => x, 'unexpected diagnostic'), /prompt output/);
+  for (const change of [x => x.replace('using', 'not used'), x => x.replace('lib.so', 'lib.so.old'),
+    x => x.replace('page table', 'direct'), x => x + 'I:blink/lift.c:3:1 lift: dropped: code changed\n',
+    x => x + x]) await assert.rejects(check(change), /selection/);
+  for (const home of homes) assert.ok(!fs.existsSync(home));
+});

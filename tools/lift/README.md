@@ -7,7 +7,7 @@ packaging and release integration remain outstanding.
 
 ## Build
 
-Use a build of Blink through patch 0066. Set BLINK_BUILT to its output
+Use a build of Blink through patch 0069 for packaged guests. Set BLINK_BUILT to its output
 directory. The tool reads liftabi.h there, so the build machine and the
 target must agree on that header. The measured configuration used the
 Mavergreen Remill 6.0.1-mavericks.8 archive and clang22 on macOS x64.
@@ -360,3 +360,47 @@ weight 1. At translation time they tie with one-hit observed functions
 and lower addresses go first. These hints never supply code or bound
 addresses to a later translation. Changed bytes require a fresh
 observation even if normalized object reuse would be possible.
+
+## Building on Linux x64
+
+The measured Linux build used the Shipyard Linux archives for Remill
+6.0.1-mavericks.8, llvm22 22.1.8-mavericks.5 and libcxx22
+22.1.8-mavericks.52 under a private prefix, plus clang22 22.1.8.
+Use absolute paths for PREFIX and BLINK_BUILT. Keep the toolchain in
+place while using the build. Run the build through big-job on shared
+machines. The following commands assume a prefix without spaces.
+
+```sh
+C=/usr/local/mavergreen/clang22/bin
+T=x86_64-unknown-linux-gnu
+export CC=$C/clang CXX=$C/clang++
+export CFLAGS="--no-default-config --target=$T -mcx16 -fPIC"
+export CXXFLAGS="$CFLAGS -nostdinc++ -isystem $PREFIX/libcxx22/include/$T/c++/v1 -isystem $PREFIX/libcxx22/include/c++/v1"
+export LDFLAGS="-fuse-ld=lld --ld-path=$C/ld.lld -rtlib=libgcc --unwindlib=libgcc -nostdlib++ $PREFIX/libcxx22/lib/$T/libc++.so.1 $PREFIX/libcxx22/lib/$T/libc++abi.so.1 -pthread -Wl,-rpath,$PREFIX/libcxx22/lib/$T -Wl,-rpath,$PREFIX/llvm22/$T/lib"
+cmake -S tools/lift -B build -DCMAKE_BUILD_TYPE=Release \
+  -Dremill_DIR="$PREFIX/remill/lib/cmake/remill" \
+  -DLLVM_DIR="$PREFIX/llvm22/$T/lib/cmake/llvm" \
+  -DBLINK_BUILT="$BLINK_BUILT" -DLIFT_LD="$C/ld.lld"
+cmake --build build -j3
+ldd build/lift-tool
+```
+
+Check that libLLVM, libc++ and libc++abi all come from the same private
+prefix. The executable still uses configured paths for ld.lld and the
+Remill semantics.
+
+## Comparing startup
+
+After verifying the output with lift-tool, use only a trusted library
+you just built locally. Use the original guest, its release manifest
+digest and version, the numeric map, and the matching translator.manifest.
+
+```sh
+node tools/lift/check.cjs "$BLINK_BUILT" "$GUEST" "$SHA256" "$VERSION" "$MAP" "$BUILD/translator.manifest" "$LIBRARY"
+```
+
+The command compares the version and logged-out prompt in fresh homes,
+with explicit page tables in both modes. It checks exit status, stdout,
+stderr and log messages for memory and library selection. It prints
+elapsed milliseconds after both comparisons pass. Selection alone cannot
+show how many translated blocks ran. The fixture trace tests check PCs.

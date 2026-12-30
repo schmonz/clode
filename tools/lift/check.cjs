@@ -1,0 +1,58 @@
+'use strict';
+// Private smoke comparison for a locally produced, verified library.
+// Never load third-party libraries to evaluate a map.
+const fs = require('node:fs');
+const { createHash } = require('node:crypto');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const { performance } = require('node:perf_hooks');
+const { read, withBaude, workload } = require('./record.cjs');
+const sha = bytes => createHash('sha256').update(bytes).digest('hex');
+
+async function compare(build, file, digest, version, list, manifest, library, run = spawnSync) {
+  const map = read(list, 3 * 1024 * 1024);
+  if (!map.toString('utf8').startsWith(digest + '\nfunctions-v1\n'))
+    throw new Error('unexpected guest map');
+  const expected = [digest, sha(map), sha(read(manifest, 65536))].join(':');
+  const lib = path.resolve(library);
+  return withBaude(build, file, digest, version, (root, out) => {
+    const rows = [];
+    for (const name of ['version', 'prompt']) {
+      let baseline;
+      for (const mode of ['plain', 'translated']) {
+        const cwd = path.join(root, name + '-' + mode);
+        fs.mkdirSync(cwd, { mode: 0o700 });
+        const plain = mode === 'plain';
+        const start = performance.now();
+        const result = workload(run, out, version, name, cwd, plain ? {} :
+          { BLINK_LIFT: lib, BLINK_LIFT_EXPECTED: expected });
+        const ms = Math.round(performance.now() - start);
+        const lines = read(path.join(cwd, 'blink.log'), 16 * 1024 * 1024).toString().split('\n');
+        const memory = lines.filter(l => / memory: (direct|page table)/.test(l));
+        const selection = lines.filter(l => l.includes(' lift: '));
+        if (memory.length !== 1 || !memory[0].endsWith(' memory: page table (asked for)') ||
+            (plain ? selection.length !== 0 :
+              selection.length !== 1 || !selection[0].endsWith(' lift: using ' + lib)))
+          throw new Error(name + ' ' + mode + ' selection mismatch');
+        if (plain) baseline = result;
+        else if (baseline.stdout !== result.stdout || baseline.stderr !== result.stderr)
+          throw new Error(name + ' output differs');
+        rows.push({ name, mode, ms });
+        fs.rmSync(cwd, { recursive: true, force: true });
+      }
+    }
+    return rows;
+  });
+}
+
+module.exports = { compare };
+if (require.main === module) {
+  const args = process.argv.slice(2);
+  if (args.length !== 7) {
+    console.error('usage: node check.cjs BLINK_BUILT GUEST SHA256 VERSION MAP MANIFEST LIBRARY');
+    process.exitCode = 1;
+  } else compare(...args).then(rows => console.log(JSON.stringify(rows))).catch(e => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
+}
