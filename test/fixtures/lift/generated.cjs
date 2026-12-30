@@ -44,7 +44,11 @@ for (const name of ['vec', 'litmus', 'hard']) {
       env: { ...process.env, BLINK_LIFT: lib, BLINK_LIFT_EXPECTED: identity,
         BLINK_LIFT_TRACE: trace ? '1' : '0', BLINK_LOG_FILENAME: log },
     });
-    if (r.error) throw r.error;
+    if (r.error) {
+      console.error(name, mode, 'stdout tail', (r.stdout || '').slice(-4096));
+      console.error(name, mode, 'stderr tail', (r.stderr || '').slice(-4096));
+      throw r.error;
+    }
     assert.equal(r.status, 0, String(r.signal) + ' ' + r.stderr + r.stdout);
     if (name === 'litmus') {
       assert.deepEqual(outcomes(r.stdout), trace ? [['mp', 'never']] : outcomes(native));

@@ -3543,3 +3543,39 @@ plain counterparts. This comparison cannot isolate flag handling
 from JIT effects, establish reliability or measure an interactive
 login. The scratch builds and private inputs were removed. The
 measurement log had cksum 1214574401 3437. No JIT change landed.
+
+### December 30 generated fixtures through patch 0070
+
+With the 3c58e948 tree and matching bundles, each new VM built all
+70 patches. With BLINK_BUILT and LIFT_BUNDLE set, each passed
+`node --test --test-name-pattern='generated blocks run around the protected increment' test/lift-tool.test.cjs`
+with one pass and no skips. Using the native Linux x64 oracle,
+`BLINK=... node test/fixtures/lift/generated.cjs` then produced the
+results below. The Linux x64 row comes from the register offsets run
+above. The counts are distinct completed entries in separate short
+traces. Passing a full comparison requires both -m and -m -j. The
+first invocation omits -j but patch 0060 disables JIT upon acceptance.
+
+| host | vec | litmus | hard | report cksum and bytes |
+| --- | --- | --- | --- | --- |
+| Linux x64 | 9/9 | 10/370 | 14/100 | See register offsets |
+| NetBSD 11.0_RC2 arm64 | 9/9 | 10/370 | 14/100 | 2214098519 1852 |
+| NetBSD 11.1 x64 | 9/9 | 10/370 | 14/100 | 902196160 986 |
+| Ubuntu arm64 | 9/9 | 10/370 | timed out | 2836592034 2882 |
+
+The NetBSD arm64 run took 89 seconds. The NetBSD x64 log ended
+with NETBSD-X64-DONE and VM-CLEAN. Ubuntu stopped after 668 seconds.
+Its first `blink -m ./hard` exceeded 360 seconds (ETIMEDOUT).
+The log showed acceptance and then `missing syscall 0x1b3`, also
+present in the passing litmus log. The timeout prevented the -j
+and short trace runs of hard. No retries. All guest scratch was
+removed. The VM results do not establish behavior on bare hardware.
+
+On pet, `timeout -k 2 30 taskset -c CPUS ./hard` on the very same
+guest (cksum 1664823673 1011696) ran natively in 0.50 s with two
+allowed CPUs and matched hard.native, including the XADD result.
+With one CPU it exited 124 in 30.02 s after printing the expected
+locked result and before printing the ordering result. This suggests
+a scheduling cost in the two-thread test. The Ubuntu run's last
+completed phase is unknown. The harness now prints the tail of both
+child streams on spawn errors. The deadline and oracle are unchanged.
