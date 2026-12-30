@@ -18,20 +18,28 @@ function privateDir(dir) {
   return dir;
 }
 
-function local(flags, run = spawnSync) {
-  const name = flags['--for'] || targetFromNode(process.platform, process.arch);
+function guestHash(guest) {
+  const stat = fs.lstatSync(guest);
+  if (!stat.isFile() || stat.size > 2 ** 30) throw new Error('invalid guest size or type');
+  return sha256Of(guest);
+}
+
+function identity(name, digest, map, build) {
   if (!/^(linux|netbsd)-(amd64|arm64)$/.test(name)) throw new Error('unsupported lift target ' + name);
   const target = name.replace(/-amd64$/, '-x64');
-  const [guest, map, build, work, out] = ['guest', 'map', 'build', 'work', 'out']
-    .map(k => path.resolve(flags['--' + k]));
-  if (fs.lstatSync(out, { throwIfNoEntry: false })) throw new Error('output exists');
-const stat = fs.lstatSync(guest);
-if (!stat.isFile() || stat.size > 2 ** 30) throw new Error("invalid guest size or type");
-  const digest = sha256Of(guest);
   const data = read(map, 3 * 1024 * 1024);
   parseMap(digest, data.toString('utf8'));
   const manifest = read(path.join(build, 'translator.manifest'), 65536);
   const prefix = sha(digest + sha(data) + sha(manifest) + target);
+  return { prefix, target, expected: [digest, sha(data), sha(manifest)].join(':') };
+}
+
+function local(flags, run = spawnSync) {
+  const name = flags['--for'] || targetFromNode(process.platform, process.arch);
+  const [guest, map, build, work, out] = ['guest', 'map', 'build', 'work', 'out']
+    .map(k => path.resolve(flags['--' + k]));
+  if (fs.lstatSync(out, { throwIfNoEntry: false })) throw new Error('output exists');
+  const { prefix, target } = identity(name, guestHash(guest), map, build);
   privateDir(work);
   const objects = privateDir(path.join(work, 'objects'));
   const ready = privateDir(path.join(work, 'ready'));
@@ -57,4 +65,4 @@ if (!stat.isFile() || stat.size > 2 ** 30) throw new Error("invalid guest size o
   }
   return out;
 }
-module.exports = { local };
+module.exports = { local, guestHash, identity, privateDir };

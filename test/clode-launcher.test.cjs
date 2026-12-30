@@ -956,3 +956,31 @@ test('fetchIntoVersions sweeps an old-style partial (no host tag) whose pid is d
   assert.ok(!fs.existsSync(old));
   assert.ok(fs.existsSync(live));
 });
+
+test('checkout baude selection keeps the pending input and applies only to a user launch', { skip: NO_POSIX }, async () => {
+  const b = launchCtx(tmp(), 'baude', [], { platform: 'netbsd', env: { CLODE_FORCE_ROUTE: 'baude' } });
+  const dir = baudeInputsDir(b.env);
+  for (const v of ['2.1.351', '2.1.352', '2.1.353', '2.1.354']) mkStub(path.join(dir, v));
+  let result, keep;
+  b.c.spawn = (file, args, opts) => { result = { file, env: opts.env }; return b.child; };
+  b.c.prune = (_, opts) => { keep = opts.keep; };
+  b.c.chooseLift = versions => ({ selected: versions[3], env: { BLINK_LIFT: '/test.so' } });
+  await L.launch([], b.c);
+  assert.equal(path.basename(result.file), '2.1.351');
+  assert.equal(result.env.BLINK_LIFT, '/test.so');
+  assert.ok(keep.includes('2.1.354') && keep.includes('2.1.351'));
+  assert.ok(!keep.includes('2.1.352'));
+  b.env.CLODE_LIFT_LATEST = '1';
+  await L.launch([], b.c);
+  assert.equal(path.basename(result.file), '2.1.354');
+  assert.ok(keep.includes('2.1.351'));
+  b.env.CLODE_LIFT = '0';
+  await L.launch([], b.c);
+  assert.equal(path.basename(result.file), '2.1.354');
+  assert.equal(result.env.BLINK_LIFT, undefined);
+  assert.ok(!keep.includes('2.1.351'));
+  delete b.env.CLODE_LIFT;
+  b.c.chooseLift = () => { throw new Error('incomplete settings'); };
+  await L.launch([], b.c);
+  assert.match(b.said(), /incomplete settings/);
+});

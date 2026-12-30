@@ -445,3 +445,21 @@ Omit `--for` to target this machine if supported. Reuse the work directory
 to resume. The command exports a copy after full verification and refuses
 to replace an existing file. Keep generated objects and libraries private.
 The installed launcher and its defaults remain unchanged.
+
+### Selecting a complete local translation
+
+For checkout launches on a supported baude host, set three absolute
+paths. Use a private working directory on storage you control.
+
+| Variable | Directory |
+|---|---|
+| CLODE_LIFT_WORK | private object cache, snapshots and verified copies |
+| CLODE_LIFT_BUILD | matching native translator build |
+| CLODE_LIFT_STAGE | trusted local stage with version and digest maps |
+
+The checkout looks for a completed copy for the newest installed input,
+then tries older installed versions. It checks the guest, map, translator,
+target and library digest. With no usable copy it runs the newest input
+ordinarily. Set CLODE_LIFT_LATEST=1 to consider only the newest version.
+CLODE_LIFT=0 disables translation. Explicit BLINK_LIFT or BAUDE_MEMORY
+settings take precedence. The experiment retains the working and pending inputs while enabled.

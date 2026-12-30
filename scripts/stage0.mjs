@@ -71,6 +71,13 @@ Promise.all([import('node:url'), import('../libexec/clode-main.cjs')])
     // invokedAs: the path this was RUN as. `self` above is the realpath of this file, so a
     // `claude` symlink to it is visible only here (clode-main launches Claude Code then).
     return clodeMain.main(process.argv.slice(2), { self: self, kind: 'checkout', invokedAs: process.argv[1],
+      launch: process.env.CLODE_LIFT_WORK ? {
+        chooseLift: function (versions, env) {
+          return import('../tools/lift/switch.cjs').then(function (m) {
+            return m.default.choose(versions, m.default.config(env));
+          });
+        }
+      } : {},
       lift: function (flags) {
         return import('../tools/lift/local.cjs').then(function (m) { return m.default.local(flags); });
       }

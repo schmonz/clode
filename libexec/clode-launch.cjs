@@ -865,6 +865,6 @@ function pruneVersions(dir, { keep = [], inUse, env, scan = runningProcs } = {})
     pruneUnpackCache(env, keep, { rescan: () => inUse, payloads: () => new Set() }));
 }
 
-module.exports = { versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
+module.exports = { validVersions, versionsDir, baudeInputsDir, inputsDir, selectVersion, prepare, launchEnv, pruneVersions,
   baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX, BAUDE_PKILL_GUARD, updateModeFor, isVersion,
   sweepDeadPartials, FETCH_PARTIAL, BLOBULATE_PARTIAL, baudeInputProblem, baudeUnpackDir, runningProcs, psScan };

@@ -1,0 +1,51 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash } = require('node:crypto');
+const sha = x => createHash('sha256').update(x).digest('hex');
+
+test('only a completed matching translation switches the selected version', t => {
+  const { choose, finish } = require('../tools/lift/switch.cjs');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'switch-test-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const opts = { work: path.join(tmp, 'work'), build: tmp, stage: tmp, target: 'netbsd-arm64' };
+  const manifest = path.join(tmp, 'translator.manifest');
+  fs.writeFileSync(manifest, 'tool');
+  const versions = ['2.1.354', '2.1.353'].map(version => {
+    const file = path.join(tmp, version);
+    fs.writeFileSync(file, version, { mode: 0o700 });
+    return { version, path: file };
+  });
+  const [next, old] = versions;
+  const stage = v => fs.writeFileSync(path.join(tmp, v.version + '-' + sha(v.version) + '.map'),
+    sha(v.version) + '\nfunctions-v1\n100 102 1\n');
+  const select = overrides => choose(versions, { ...opts, ...overrides });
+  assert.equal(select(), null);
+  stage(old);
+  const make = flags => fs.writeFileSync(flags['--out'], 'verified', { mode: 0o600 });
+  finish(old, opts, make);
+  assert.equal(select().selected, old);
+  assert.equal(select({ latest: true }), null);
+  const src = path.dirname(select().env.BLINK_LIFT);
+  const wrong = sha(select().env.BLINK_LIFT_EXPECTED.replaceAll(':', '') + 'linux-x64');
+  fs.cpSync(src, path.join(opts.work, wrong), { recursive: true });
+  assert.equal(select({ target: 'linux-amd64' }), null);
+  assert.equal(select({ disabled: true }), null);
+  stage(next);
+  assert.throws(() => finish(next, opts, flags => { make(flags); throw new Error('interrupted'); }), /interrupted/);
+  assert.equal(select().selected, old);
+  finish(next, opts, make);
+  finish(next, opts, () => assert.fail('unexpected repeat'));
+  assert.equal(select().selected, next);
+  assert.equal(select().env.BLINK_LIFT_EXPECTED.split(':')[0], sha(next.version));
+  fs.writeFileSync(manifest, 'different');
+  assert.equal(select(), null);
+  fs.writeFileSync(manifest, 'tool');
+  fs.writeFileSync(next.path, 'changed');
+  assert.equal(select().selected, old);
+  fs.writeFileSync(next.path, next.version);
+  fs.writeFileSync(select().env.BLINK_LIFT, 'corrupt');
+  assert.equal(select().selected, old);
+});

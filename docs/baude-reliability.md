@@ -2993,3 +2993,13 @@ The bundle test failed on OS X 10.9 during esbuild installation with
 `dyld: Symbol not found: _clock_gettime`. Running
 `node --test test/{build-clode-main,cli-surface,clode-main,lift-local}.test.cjs`
 in the Linux x64 build container passed 38/38.
+
+### Local selection
+
+With the same fixture, calling `finish`, `choose` and then `finish` with
+a builder that throws if called returned a matching selection and the
+same bytes as the export. The test used a synthetic version label.
+On Linux x64, `node --test test/{build-clode-main,cli-surface,clode-main,lift-local,lift-switch,clode-launcher,clode-launch}.test.cjs`
+passed 143 with one skip. The four-version test checks retention of the
+working and pending versions, explicit latest and disabled operation.
+Copying a receipt directory to another target's key failed selection.
