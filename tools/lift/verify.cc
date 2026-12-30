@@ -133,7 +133,9 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   size_t used = 0;
   for (unsigned i = 0; i < count; ++i)
     if (read32le(slots.data() + i * 8)) ++used;
-  if (used != image.blocks.size() || used >= count) fail("wrong entry count");
+  size_t expected = 0;
+  for (auto &b : image.blocks) expected += b.entry;
+  if (used != expected || functions.size() != expected || used >= count) fail("wrong entry count");
   // Every run of consecutive blocks has exactly one range. Walk the
   // descriptor independently, checking both endpoints and every gap.
   size_t covered = 0;
@@ -149,12 +151,6 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   }
   if (covered != image.blocks.size()) fail("incomplete invalidation coverage");
   for (auto &b : image.blocks) {
-    unsigned i = b.pc * 0x9e3779b1u >> (32 - bits);
-    while (read32le(slots.data() + i * 8) != b.pc) {
-      if (!read32le(slots.data() + i * 8)) fail("unreachable block");
-      i = (i + 1) & (count - 1);
-    }
-    auto delta = int32_t(read32le(slots.data() + i * 8 + 4));
     auto value = values.find("value_" + instance(b.pc));
     auto op = binding(b);
     if (op.hasSlot()) {
@@ -164,6 +160,13 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
     } else if (value != values.end()) {
       fail("unexpected instance binding");
     }
+    if (!b.entry) continue;
+    unsigned i = b.pc * 0x9e3779b1u >> (32 - bits);
+    while (read32le(slots.data() + i * 8) != b.pc) {
+      if (!read32le(slots.data() + i * 8)) fail("unreachable block");
+      i = (i + 1) & (count - 1);
+    }
+    auto delta = int32_t(read32le(slots.data() + i * 8 + 4));
     auto fn = functions.find("block_" + instance(b.pc));
     if (fn == functions.end() || table + delta != fn->second) fail("wrong block target");
     view(fn->second, 1, ELF::PF_R | ELF::PF_X);

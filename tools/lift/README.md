@@ -46,7 +46,8 @@ including operand width and register numbers. They need no constant slots.
 The tool prints hit and build counts on stderr and always rebuilds the
 dispatch table, slots and identity from the current inputs. Each completed
 record survives a later failure. The translator validates the complete
-encoding before a cache lookup and uses Remill on a miss.
+encoding before a cache lookup. Instruction maps use Remill on a miss.
+Function maps also use Remill to find instruction boundaries before lookup.
 
 ## Translate and run the fixture
 
@@ -70,7 +71,8 @@ The test exercises both targets. To translate one map yourself, run
 netbsd-arm64. Choose a new path on a filesystem supporting hard links.
 The tool refuses to replace a file.
 
-The first line of MAP is the lowercase SHA-256 of the guest. Each subsequent
+The first line of MAP is the lowercase SHA-256 of the guest. For an
+instruction map each subsequent
 line holds two nonzero decimal PCs separated by a single space. The first
 points to the instruction, the second to the next byte after it. End each
 line with LF. Sort the ranges in increasing order without overlap. Each
@@ -79,14 +81,38 @@ range must cover one complete supported instruction in executable code.
 Remill checks decoding and length. The emitter constructs LLVM IR for
 unprefixed `mov eax, imm32` and `lea eax, [rax+disp8]`, 32-bit and 64-bit
 register MOV (89 or 8B), and legacy register PMULLD, PMIN and PMAX
-(signed byte, signed dword, unsigned word and unsigned dword). The final IR audit
+(signed byte, signed dword, unsigned word and unsigned dword). The per-instruction IR audit
 checks fixed Machine offsets and operand widths and rejects helper calls. It checks
 attention and returns to Blink at the next PC. Guest loads, stores, branches
-and returns stay in Blink. Supplying one as a block is an error.
+and returns stay in Blink. Supplying one as a single instruction map entry is an error.
+
+### Function maps
+
+Put `functions-v1` on the second line after the digest. Each following
+line holds the start PC and exclusive end PC of a function in decimal
+and an optional positive execution count, separated by single spaces.
+Use the same increasing, disjoint, file-backed executable ranges as for
+instruction maps. Remill walks forward within each range. An unsupported
+operation stays in Blink. An undecodable instruction ends the scan for
+that function. The report counts both cases separately and skips functions
+with no eligible operations. An empty translation fails.
+
+The translator combines up to 32 consecutive audited register operations
+under one attention check. A gap starts a new entry. A jump to an interior
+instruction remains in Blink until dispatch reaches another entry. One
+object covers each eligible function. Its key includes skipped bytes,
+relative operation offsets, forms and entry boundaries. Immediate fields
+with separate slots are zeroed for hashing. The linker binds every
+occurrence independently even on a hit.
+
+Current limits include a 3 MiB map, 65,536 input ranges, 4,096 eligible
+instructions per function, and 8,388,608 total eligible instructions.
+These are provisional. The real workload still needs a scaling check.
 
 On the target, set LIFT_BUNDLE to the private directory for that target
 containing guest, library.so, partial.so, map, weighted.map, hot.so,
-weighted.so, pair.map, pair.so, registers.map, registers.so, rebound, rebound.map, rebound.so and
+weighted.so, pair.map, pair.so, registers.map, registers.so, functions.map,
+functions.so, checkpoint.so, group.map, group.so, rebound, rebound.map, rebound.so and
 translator.manifest. Use absolute paths and a target-native BLINK_BUILT.
 
 ```sh
@@ -112,14 +138,15 @@ lift-tool guest map linux-x64 snapshots --cache objects --batch 1
 ```
 
 Batch mode takes an exclusive, nonblocking writer lock on the directory.
-It publishes the first N entries, doubles the publication threshold after
-each snapshot, and publishes any remaining completed entries on a normal
-stop. An optional third field on a map line
+It publishes the first N eligible units, doubles the publication threshold after
+each snapshot, and publishes any remaining completed units on a normal
+stop. A unit is one instruction in an instruction map or one eligible
+function in a function map. An optional third field on a map line
 is a positive decimal 32-bit execution count. Omitted counts default to 1.
 The queue takes the highest counts first and breaks ties in PC order. Each snapshot has its own table
 and ranges, with the full map identity. Missing entries stay in Blink.
 The filename includes a digest of the guest, map, translator and target,
-followed by the five-digit entry count. Each publication atomically replaces
+followed by the five-digit unit count. Each publication atomically replaces
 that count's file. Readers with an open file retain the previous contents.
 Check the pending count on stderr. Exit zero can mean a requested partial
 build. An interrupted invocation can leave private temporary files.
@@ -135,7 +162,9 @@ output is available separately.
 lift-tool guest map linux-x64 library.so --verify
 ```
 
-This command expects all entries in the map. During a partial build the
+This command expects all eligible units in the map. To check a partial
+snapshot instead, replace `--verify` with `--verify-prefix N`, where N
+is the positive count of eligible units from the snapshot filename. During a partial build the
 translator checks only the scheduled subset while retaining the full map
 digest. Use trusted local outputs. The checks do not authenticate code
 or establish that the translated instructions are correct.
@@ -191,6 +220,11 @@ done
 cp "$(dirname "$LIFT_TOOL")/translator.manifest" .
 ```
 
+For a function-map run, copy each NAME.functions to NAME.map and copy
+NAME.runs alongside it before translation. The runs file is a separate
+test oracle computed from the disassembly. The translator only receives
+the function map.
+
 On the corresponding target run `BLINK=/path/to/blink node "$FIX/generated.cjs"`
 from that directory. It compares both modes to the native outputs and
 checks completed entry PCs on short traced runs. The trace covers vec,
@@ -207,3 +241,14 @@ A zero exit means both valid examples passed and all malformed examples
 were refused for the expected reasons. This structural check does not
 establish the arithmetic semantics. The native fixture comparisons cover
 those separately.
+
+
+## Measuring dispatch overhead
+
+With the same LIFT_BUNDLE and BLINK_BUILT as the execution test, run
+`node test/fixtures/lift/handoff.cjs` after the trace assertions pass.
+It rotates three configurations over 15 samples of 100,000 calls each.
+The single-instruction and grouped maps cover the same eight instructions.
+The report includes startup and plain guest instructions. The labels
+`-m` and `-m -j` are arguments. Patch 0060 disables the JIT on library
+acceptance even when the caller omitted `-j`.

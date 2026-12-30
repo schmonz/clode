@@ -2634,3 +2634,51 @@ A Python byte comparison of all three libraries on both targets replaced
 the one occurrence of each build's SHA-256 manifest digest with the same
 32 bytes. All six pairs were identical for e07c2b56378efb0c and
 6fd4905a50e2432e. This checks the effect of the audit changes on output.
+
+### Plan 2d function translation, 2026-12-30
+
+The first `node --test test/lift-tool.test.cjs` with a functions-v1 map
+failed with "expected a positive decimal integer" on the previous tool.
+After adding function support, the test's 33 consecutive register moves
+and truncated tail produced two entries, 33 instructions and one undecoded
+tail. A 64 MiB test failed at compile admission after decoding. With the
+new decoder budget check it stopped before decoding. Both targets passed
+that test, the moved-function bindings, cache and restart checks, and
+verification with the requested checkpoint count. The first snapshot
+held both register stretches around the memory access. Its trace on Linux
+x64 matched the complete library for that function.
+
+On the Intel Mac, `lift-tool GUEST GUEST.functions TARGET OUTPUT --cache DIR`
+with manifest prefix 631d4c6278f8d381 produced the following results.
+Each target used hard, vec and litmus in that order. Each warm run
+reported zero builds. The corresponding `--verify` and `cmp` checks
+exited zero for all six libraries.
+
+| guest | eligible / listed functions | entries / instructions translated | Linux x64 cold / warm ms | NetBSD arm64 cold / warm ms |
+|---|---:|---:|---:|---:|
+| hard | 18 / 19 | 80 / 92 | 1434 / 1021 | 1125 / 954 |
+| vec | 9 / 94 | 9 / 9 | 841 / 632 | 791 / 688 |
+| litmus | 38 / 38 | 221 / 246 | 1976 / 1697 | 2074 / 1585 |
+
+On pet with BLINK=/tmp/tr68b/blink, `node /tmp/trial2/test/fixtures/lift/generated.cjs`
+passed all three function maps with both `-m` and `-m -j`.
+The short traces reached 10, 9 and 5 distinct entries respectively.
+In both cases Blink disables its JIT when accepting a library (patch
+0060, LiftLoad). Only ordinary Blink without a library uses its JIT
+for the default run.
+
+With BLINK_BUILT=/tmp/tr68b and LIFT_BUNDLE=/tmp/out30/linux-x64,
+`node test/fixtures/lift/handoff.cjs` ran the same eight register
+operations 100,000 times per invocation. The preceding trace test
+confirmed eight entries with registers.so and one with group.so.
+Medians in milliseconds over 15 rotating samples, including startup,
+were as follows (handoff30.log cksum 2780826957 1162).
+
+| Blink arguments | plain | eight entries | one entry |
+|---|---:|---:|---:|
+| -m | 33.58 | 172.68 | 150.90 |
+| -m -j | 203.03 | 211.43 | 183.40 |
+
+Another fixture was running during the measurement. Grouping reduced
+elapsed time in this sample. Plain Blink with JIT was still much faster.
+This small guest does not predict Claude Code prompt latency.

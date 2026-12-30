@@ -273,9 +273,77 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     // and ModRM encodings require separate objects.
     const registersLibrary = cached(registerMap, target, 2, 6);
     assert.deepEqual(cached(registerMap, target, 8, 0), registersLibrary);
+    // Function maps keep unsupported instructions in Blink. The access
+    // region has two translated runs separated by the faulting sequence.
+    const header = digest(guest) + '\nfunctions-v1\n';
+    const functionMap = header + [
+      [prefix, ret, 10], [ret, ret + 1], [pair, pair + 8],
+      [second, second + 8], [registers, next],
+    ].map(row => row.join(' ') + '\n').join('');
+    // The final b8 lacks its immediate. Do not resume at any byte
+    // inside an undecodable suffix. Split at the attention bound.
+    const tail = Buffer.from(guest);
+    tail.write('89c0'.repeat(33) + 'b889c0', pos, 'hex');
+    const testGuest = path.join(dir, 'bounded');
+    fs.writeFileSync(testGuest, tail);
+    const tailMap = digest(tail) + '\nfunctions-v1\n' + prefix + ' ' + (prefix + 69) + '\n';
+    const split = build(tailMap, target, testGuest);
+    assert.equal(split.status, 0, split.stderr);
+    assert.match(split.stderr, /entries=2 instructions=33 unsupported=0 undecoded_tails=1/);
+    fs.unlinkSync(out);
+    fs.writeFileSync(map, functionMap);
+    const decodeLimit = run(LIFT_TOOL, [LIFT_GUEST, map, target, out, '--memory-mib', '64']);
+    assert.equal(decodeLimit.status, 1, decodeLimit.stderr);
+    assert.match(decodeLimit.stderr, /memory budget exceeded stage=decode/);
+    assert.ok(!fs.existsSync(out));
+    const fnResult = build(functionMap, target);
+    assert.equal(fnResult.status, 0, fnResult.stderr);
+    assert.match(fnResult.stderr, /functions=5 eligible=4 skipped=1/);
+    assert.match(fnResult.stderr, /entries=5 instructions=14/);
+    const fnLibrary = fs.readFileSync(out);
+    fs.unlinkSync(out);
+    assert.deepEqual(cached(functionMap, target, 1, 3), fnLibrary);
+    const groupMap = header + registers + ' ' + next + '\n';
+    const groupLibrary = cached(groupMap, target, 1, 0);
+    const movedMap = digest(changed) + functionMap.slice(64);
+    const moved = cached(movedMap, target, 4, 0, other);
+    assert.equal(build(movedMap, target, other).status, 0);
+    assert.deepEqual(fs.readFileSync(out), moved);
+    fs.unlinkSync(out);
+    for (const bad of [header + ret + ' ' + (ret + 1) + '\n',
+      functionMap + prefix + ' ' + access + '\n', header + '1 999\n']) {
+      assert.equal(build(bad, target).status, 1);
+      assert.ok(!fs.existsSync(out));
+    }
+    const part = path.join(dir, 'units-' + target);
+    fs.mkdirSync(part, { mode: 0o700 });
+    fs.writeFileSync(map, functionMap);
+    const partialArgs = [LIFT_GUEST, map, target, part, '--cache', part, '--batch', '1'];
+    const start = run(LIFT_TOOL, [...partialArgs, '--max-new', '1']);
+    assert.equal(start.status, 0, start.stderr);
+    assert.match(start.stderr, /hits=0 built=1 pending=3/);
+    const firstUnit = fs.readdirSync(part).find(n => n.endsWith('-00001.so'));
+    assert.ok(firstUnit);
+    const checkpoint = fs.readFileSync(path.join(part, firstUnit));
+    const verifyPart = (...args) => run(LIFT_TOOL,
+      [LIFT_GUEST, map, target, path.join(part, firstUnit), ...args]).status;
+    assert.equal(verifyPart('--verify'), 1);
+    assert.equal(verifyPart('--verify-prefix', '1'), 0);
+    assert.equal(verifyPart('--verify-prefix', '2'), 1);
+    assert.equal(verifyPart('--verify-prefix', '5'), 1);
+    const finish = run(LIFT_TOOL, partialArgs);
+    assert.equal(finish.status, 0, finish.stderr);
+    assert.match(finish.stderr, /hits=2 built=2 pending=0/);
+    assert.deepEqual(fs.readFileSync(path.join(part, firstUnit)), checkpoint);
+    assert.deepEqual(fs.readFileSync(path.join(part, firstUnit.replace('00001.so', '00004.so'))), fnLibrary);
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, 'group.map'), groupMap);
+      fs.writeFileSync(path.join(d, 'group.so'), groupLibrary, { mode: 0o600 });
+      fs.writeFileSync(path.join(d, 'functions.map'), functionMap);
+      fs.writeFileSync(path.join(d, 'functions.so'), fnLibrary, { mode: 0o600 });
+      fs.writeFileSync(path.join(d, 'checkpoint.so'), checkpoint, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'registers.map'), registerMap);
       fs.writeFileSync(path.join(d, 'registers.so'), registersLibrary, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'pair.map'), pairMap);
@@ -362,6 +430,30 @@ test('generated blocks run around the protected increment', t => {
     assert.equal(r.status, 0, r.stderr);
     assert.equal(r.stdout, pairOutput);
     assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g), pairTrace);
+  }
+  const fnMap = fs.readFileSync(file('functions.map'), 'utf8');
+  const regions = fnMap.trim().split('\n').slice(2).map(row =>
+    row.split(' ').slice(0, 2).map(n => Number(n).toString(16)).join(' '));
+  const handoff = [prefix + ' ' + access, resume + ' ' + ret];
+  for (const [library, arg, expected, trace] of [
+    ['checkpoint.so', 'prefix', 'faults=1 word=1 result=42\n', handoff],
+    ['functions.so', 'prefix', 'faults=1 word=1 result=42\n', handoff],
+    ['functions.so', 'bindings', pairOutput, regions.slice(2, 4)],
+    ['group.so', 'registers', 'registers ok\n', regions.slice(4)],
+    ['functions.so', 'registers', 'registers ok\n', regions.slice(4)],
+  ]) {
+    const sourceMap = library === 'group.so' ? fs.readFileSync(file('group.map')) : fnMap;
+    for (const mode of [['-m'], ['-m', '-j']]) {
+      fs.writeFileSync(log, '');
+      const r = run(path.resolve(BLINK_BUILT, 'blink'), [...mode, file('guest'), arg], {
+        BLINK_LIFT: file(library), BLINK_LIFT_EXPECTED: [hash, digest(sourceMap), hashes[2]].join(':'),
+        BLINK_LIFT_TRACE: '1', BLINK_LOG_FILENAME: log,
+      });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, expected);
+      assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g),
+        trace.map(pc => 'lift-trace: ' + pc));
+    }
   }
   const rebound = ['rebound', 'rebound.map', 'translator.manifest'].map(name => digest(fs.readFileSync(file(name))));
   const expectedResult = 'faults=1 word=1 result=879\n';

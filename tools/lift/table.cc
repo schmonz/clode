@@ -7,10 +7,14 @@ using namespace llvm;
 
 void emitTable(Module &m, const Image &image) {
   static_assert(sizeof(LiftLib2) == 160 && offsetof(LiftLib2, guest) == 64);
+  size_t entries = 0;
+  for (auto &b : image.blocks) entries += b.entry;
+  if (!entries || entries > (1u << 23)) fail("invalid dispatch size");
   unsigned bits = 1;
-  while ((1u << bits) < image.blocks.size() * 2) ++bits;
+  while ((1u << bits) < entries * 2) ++bits;
   std::vector<uint32_t> slots(1u << bits);
   for (auto &b : image.blocks) {
+    if (!b.entry) continue;
     unsigned i = b.pc * 0x9e3779b1u >> (32 - bits);
     while (slots[i]) i = (i + 1) & (slots.size() - 1);
     slots[i] = b.pc;

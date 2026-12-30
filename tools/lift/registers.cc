@@ -113,8 +113,85 @@ void auditRegisters(Function &fn, const Binding &op) {
   if (!operands.empty()) fail("unused register operand");
 }
 
+// Decode only within each declared function. Stop at an unknown boundary
+// instead of searching for a familiar opcode in the rest of the bytes.
+void expandFunctions(Image &image, ArrayRef<Block> regions, const CheckSpace &check) {
+  LLVMContext ctx;
+  remill::SetShareDirectory(REMILL_SHARE_DIR);
+  auto arch = remill::Arch::Get(ctx, "linux", "amd64");
+  if (!arch) fail("missing amd64 decoder");
+  auto semantics = remill::LoadArchSemantics(arch.get());
+  if (!semantics) fail("missing amd64 semantics");
+  check(regions.size() * sizeof(Unit), 0);
+  image.units.reserve(regions.size());
+  size_t entries = 0, unsupported = 0, undecoded = 0, partial = 0;
+  for (auto &region : regions) {
+    auto first = image.blocks.size();
+    unsigned run = 0;
+    bool gap = false;
+    for (auto pc = region.pc; pc < region.end;) {
+      auto bytes = region.bytes.drop_front(pc - region.pc).take_front(15);
+      remill::Instruction inst;
+      if (!arch->DecodeInstruction(pc, bytes.str(), inst, arch->CreateInitialContext()) ||
+          inst.bytes.empty() || inst.bytes.size() > bytes.size()) {
+        ++undecoded;
+        gap = true;
+        break;
+      }
+      uint32_t next = pc + inst.bytes.size();
+      Block b{pc, next, bytes.take_front(next - pc), region.weight};
+      if (recognize(b)) {
+        if (image.blocks.size() - first >= 4096 || image.blocks.size() >= (1u << 23))
+          fail(Twine("instruction budget exceeded at function ") + Twine(region.pc));
+        b.entry = run == 0;
+        entries += b.entry;
+        if (image.blocks.size() == image.blocks.capacity()) {
+          size_t capacity = std::max<size_t>(256, image.blocks.capacity() * 2);
+          check(capacity * sizeof(Block), region.pc);
+          image.blocks.reserve(capacity);
+        }
+        image.blocks.push_back(b);
+        run = (run + 1) % 32;
+      } else {
+        ++unsupported;
+        gap = true;
+        run = 0;
+      }
+      pc = next;
+    }
+    if (first != image.blocks.size()) {
+      image.units.push_back({region, first, image.blocks.size() - first});
+      partial += gap;
+    }
+  }
+  errs() << "functions=" << regions.size() << " eligible=" << image.units.size()
+         << " skipped=" << regions.size() - image.units.size()
+         << " partial=" << partial << " entries=" << entries
+         << " instructions=" << image.blocks.size() << " unsupported=" << unsupported
+         << " undecoded_tails=" << undecoded << "\n";
+  if (image.units.empty()) fail("no eligible register operations");
+}
+
+// Each audited body uses only Machine, its own slot and local values.
+// Append consecutive bodies before a single handoff. A branch into the
+// middle of such a run continues in Blink until another entry is reached.
+struct Piece {
+  Function *fn;
+  BasicBlock *run;
+  BinaryOperator *next;
+};
+
+static void appendBody(Piece head, Piece step, uint32_t length) {
+  if (!step.fn->getArg(2)->use_empty()) fail("unexpected depth reference");
+  step.fn->getArg(0)->replaceAllUsesWith(head.fn->getArg(0));
+  head.next->setOperand(1, ConstantInt::get(head.next->getType(), length));
+  head.run->splice(head.next->getIterator(), step.run,
+                   step.run->begin(), step.next->getIterator());
+  step.fn->eraseFromParent();
+}
+
 // These register forms have no flags, implicit memory effects or exceptional
-// exits. Admit one whole decoded instruction per entry.
+// exits. Audit each decoded instruction before combining bodies.
 // Build IR here so the only pointers are constant offsets into Machine.
 Emitter registerEmitter(LLVMContext &ctx) {
   remill::SetShareDirectory(REMILL_SHARE_DIR);
@@ -125,68 +202,89 @@ Emitter registerEmitter(LLVMContext &ctx) {
   std::shared_ptr<Module> keep = std::move(semantics);
   std::shared_ptr<const remill::Arch> owner = std::move(arch);
   return [decoder = std::move(owner), keep](
-             Module &m, const Block &block) {
-    auto &ctx = m.getContext();
-    IRBuilder<> b(ctx);
-    auto ptr = b.getPtrTy();
-    auto type = FunctionType::get(ptr, {ptr, b.getInt64Ty(), ptr}, false);
-    auto bytes = block.bytes;
-    remill::Instruction inst;
-    if (!decoder->DecodeInstruction(block.pc, bytes.str(), inst, decoder->CreateInitialContext()) ||
-        inst.bytes.size() != bytes.size())
-      fail("expected exactly one complete instruction");
-    auto fn = Function::Create(type, Function::ExternalLinkage, "block_0000000000", m);
-    fn->setVisibility(GlobalValue::HiddenVisibility);
-    auto start = BasicBlock::Create(ctx, "entry", fn);
-    auto stop = BasicBlock::Create(ctx, "stop", fn);
-    auto run = BasicBlock::Create(ctx, "run", fn);
-    b.SetInsertPoint(start);
-    auto machine = fn->getArg(0);
-    auto attention = b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_ATTENTION);
-    auto flag = b.CreateAlignedLoad(b.getInt8Ty(), attention, Align(1));
-    flag->setAtomic(AtomicOrdering::Acquire);
-    b.CreateCondBr(b.CreateICmpNE(flag, b.getInt8(0)), stop, run);
-    b.SetInsertPoint(stop);
-    b.CreateRet(b.CreateIntToPtr(fn->getArg(1), ptr));
-    b.SetInsertPoint(run);
-    auto op = binding(block);
-    auto reg = [&](unsigned i) {
-      return b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_REGS + 8 * i);
-    };
-    if (op.vector()) {
-      auto xmm = [&](unsigned i) {
-        return b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_XMM + 16 * i);
+             Module &m, ArrayRef<Block> blocks) {
+    auto emitOne = [&](const Block &block) {
+      auto &ctx = m.getContext();
+      IRBuilder<> b(ctx);
+      auto ptr = b.getPtrTy();
+      auto type = FunctionType::get(ptr, {ptr, b.getInt64Ty(), ptr}, false);
+      auto bytes = block.bytes;
+      remill::Instruction inst;
+      if (!decoder->DecodeInstruction(block.pc, bytes.str(), inst, decoder->CreateInitialContext()) ||
+          inst.bytes.size() != bytes.size())
+        fail("expected exactly one complete instruction");
+      auto fn = Function::Create(type, Function::ExternalLinkage, "block_0000000000", m);
+      fn->setVisibility(GlobalValue::HiddenVisibility);
+      auto start = BasicBlock::Create(ctx, "entry", fn);
+      auto stop = BasicBlock::Create(ctx, "stop", fn);
+      auto run = BasicBlock::Create(ctx, "run", fn);
+      b.SetInsertPoint(start);
+      auto machine = fn->getArg(0);
+      auto attention = b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_ATTENTION);
+      auto flag = b.CreateAlignedLoad(b.getInt8Ty(), attention, Align(1));
+      flag->setAtomic(AtomicOrdering::Acquire);
+      b.CreateCondBr(b.CreateICmpNE(flag, b.getInt8(0)), stop, run);
+      b.SetInsertPoint(stop);
+      b.CreateRet(b.CreateIntToPtr(fn->getArg(1), ptr));
+      b.SetInsertPoint(run);
+      auto op = binding(block);
+      auto reg = [&](unsigned i) {
+        return b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_REGS + 8 * i);
       };
-      auto lanes = laneType(ctx, op);
-      auto lhs = b.CreateAlignedLoad(lanes, xmm(op.dst), Align(1));
-      auto rhs = b.CreateAlignedLoad(lanes, xmm(op.src), Align(1));
-      Value *result;
-      if (op.form == Form::Pmulld) {
-        result = b.CreateMul(lhs, rhs);
+      if (op.vector()) {
+        auto xmm = [&](unsigned i) {
+          return b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_XMM + 16 * i);
+        };
+        auto lanes = laneType(ctx, op);
+        auto lhs = b.CreateAlignedLoad(lanes, xmm(op.dst), Align(1));
+        auto rhs = b.CreateAlignedLoad(lanes, xmm(op.src), Align(1));
+        Value *result;
+        if (op.form == Form::Pmulld) {
+          result = b.CreateMul(lhs, rhs);
+        } else {
+          auto less = op.signedLanes ? b.CreateICmpSLT(lhs, rhs) : b.CreateICmpULT(lhs, rhs);
+          result = op.form == Form::PackedMin ? b.CreateSelect(less, lhs, rhs)
+                                              : b.CreateSelect(less, rhs, lhs);
+        }
+        b.CreateAlignedStore(result, xmm(op.dst), Align(1));
+      } else if (op.form == Form::Mov32 || op.form == Form::Mov64) {
+        auto width = op.form == Form::Mov32 ? b.getInt32Ty() : b.getInt64Ty();
+        auto value = b.CreateLoad(width, reg(op.src));
+        b.CreateStore(b.CreateZExtOrTrunc(value, b.getInt64Ty()), reg(op.dst));
+      } else if (op.hasSlot()) {
+        auto rax = b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_REGS);
+        auto slot = new GlobalVariable(m, b.getInt32Ty(), true, GlobalValue::ExternalLinkage,
+                                       nullptr, "value_0000000000");
+        slot->setVisibility(GlobalValue::HiddenVisibility);
+        slot->setDSOLocal(true);
+        Value *value = b.CreateLoad(b.getInt32Ty(), slot);
+        if (op.form == Form::LeaDisp8)
+          value = b.CreateAdd(b.CreateLoad(b.getInt32Ty(), rax), value);
+        b.CreateStore(b.CreateZExt(value, b.getInt64Ty()), rax);
       } else {
-        auto less = op.signedLanes ? b.CreateICmpSLT(lhs, rhs) : b.CreateICmpULT(lhs, rhs);
-        result = op.form == Form::PackedMin ? b.CreateSelect(less, lhs, rhs)
-                                            : b.CreateSelect(less, rhs, lhs);
+        fail("missing register emitter");
       }
-      b.CreateAlignedStore(result, xmm(op.dst), Align(1));
-    } else if (op.form == Form::Mov32 || op.form == Form::Mov64) {
-      auto width = op.form == Form::Mov32 ? b.getInt32Ty() : b.getInt64Ty();
-      auto value = b.CreateLoad(width, reg(op.src));
-      b.CreateStore(b.CreateZExtOrTrunc(value, b.getInt64Ty()), reg(op.dst));
-    } else if (op.hasSlot()) {
-      auto rax = b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_REGS);
-      auto slot = new GlobalVariable(m, b.getInt32Ty(), true, GlobalValue::ExternalLinkage,
-                                     nullptr, "value_0000000000");
-      slot->setVisibility(GlobalValue::HiddenVisibility);
-      slot->setDSOLocal(true);
-      Value *value = b.CreateLoad(b.getInt32Ty(), slot);
-      if (op.form == Form::LeaDisp8)
-        value = b.CreateAdd(b.CreateLoad(b.getInt32Ty(), rax), value);
-      b.CreateStore(b.CreateZExt(value, b.getInt64Ty()), rax);
-    } else {
-      fail("missing register emitter");
+      auto next = BinaryOperator::CreateAdd(fn->getArg(1), b.getInt64(bytes.size()), "", run);
+      b.CreateRet(b.CreateIntToPtr(next, ptr));
+      auditRegisters(*fn, op);
+      return Piece{fn, run, next};
+    };
+    Piece head{};
+    uint32_t start = 0;
+    for (size_t i = 0; i < blocks.size(); ++i) {
+      auto &b = blocks[i];
+      auto step = emitOne(b);
+      auto suffix = instance(i + 1);
+      if (auto slot = m.getGlobalVariable("value_0000000000"))
+        slot->setName("value_" + suffix);
+      if (b.entry) {
+        step.fn->setName("block_" + suffix);
+        start = b.pc;
+        head = step;
+      } else {
+        if (!head.fn || blocks[i - 1].end != b.pc) fail("invalid run boundary");
+        appendBody(head, step, b.end - start);
+      }
     }
-    b.CreateRet(b.CreateIntToPtr(b.CreateAdd(fn->getArg(1), b.getInt64(bytes.size())), ptr));
-    auditRegisters(*fn, op);
   };
 }

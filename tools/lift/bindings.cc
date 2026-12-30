@@ -1,4 +1,5 @@
 #include "lift.h"
+#include <map>
 #include <llvm/Object/ELF.h>
 #include <llvm/Support/Endian.h>
 
@@ -6,12 +7,12 @@ using namespace llvm;
 
 // A cache hit skips decoding, so recognize the entire encoding before
 // looking up a template. These forms are independent of PC.
-Binding binding(const Block &b) {
+std::optional<Binding> recognize(const Block &b) {
   auto bytes = b.bytes;
   if (bytes.size() == 5 && bytes[0] == char(0xb8))
-    return {Form::MovImm32, support::endian::read32le(bytes.data() + 1)};
+    return Binding{Form::MovImm32, support::endian::read32le(bytes.data() + 1)};
   if (bytes.size() == 3 && bytes[0] == char(0x8d) && bytes[1] == 0x40)
-    return {Form::LeaDisp8, uint32_t(int8_t(bytes[2]))};
+    return Binding{Form::LeaDisp8, uint32_t(int8_t(bytes[2]))};
   bool simd = bytes.consume_front("\x66");
   unsigned rex = 0;
   if (!bytes.empty() && (bytes.front() & 0xf0) == 0x40) {
@@ -24,7 +25,7 @@ Binding binding(const Block &b) {
     unsigned rm = (modrm & 7) | ((rex & 1) << 3);
     auto opcode = bytes.drop_back();
     if (simd && opcode == "\x0f\x38\x40")
-      return {Form::Pmulld, 0, reg, rm, 32};
+      return Binding{Form::Pmulld, 0, reg, rm, 32};
     if (simd && opcode.size() == 3 && opcode.take_front(2) == "\x0f\x38" &&
         (opcode[2] & 0xf8) == 0x38) {
       // 38..3b are minima, 3c..3f maxima. Each group uses signed
@@ -32,12 +33,17 @@ Binding binding(const Block &b) {
       constexpr unsigned widths[] = {8, 32, 16, 32};
       unsigned kind = opcode[2] & 3;
       Form form = opcode[2] & 4 ? Form::PackedMax : Form::PackedMin;
-      return {form, 0, reg, rm, widths[kind], kind < 2};
+      return Binding{form, 0, reg, rm, widths[kind], kind < 2};
     }
     Form mov = (rex & 8) ? Form::Mov64 : Form::Mov32;
-    if (!simd && opcode == "\x89") return {mov, 0, rm, reg};
-    if (!simd && opcode == "\x8b") return {mov, 0, reg, rm};
+    if (!simd && opcode == "\x89") return Binding{mov, 0, rm, reg};
+    if (!simd && opcode == "\x8b") return Binding{mov, 0, reg, rm};
   }
+  return std::nullopt;
+}
+
+Binding binding(const Block &b) {
+  if (auto op = recognize(b)) return *op;
   fail("unsupported register instruction");
 }
 
@@ -51,27 +57,33 @@ template <typename T> static T checked(Expected<T> result) {
   return std::move(*result);
 }
 
-// The relocatable has one definition and at most one reference per template.
-// Rename only the fixed-width symbol suffixes in a private copy.
-// All symbol indices and section offsets remain valid for the linker.
-void bindObject(std::string &object, const Block &block) {
+// The cached object uses one-based instruction indices, independent of
+// guest placement. Gather suffix offsets before modifying the string table.
+void bindObject(std::string &object, ArrayRef<Block> blocks) {
   auto elf = checked(object::ELF64LEFile::create(object));
-  if (elf.getHeader().e_type != ELF::ET_REL) fail("expected relocatable block");
-  size_t fn = 0, slot = 0;
+  if (elf.getHeader().e_type != ELF::ET_REL) fail("expected relocatable function");
+  std::map<size_t, uint32_t> replacements;
+  size_t needed = 0;
+  for (auto &b : blocks) needed += b.entry + binding(b).hasSlot();
   for (auto &section : checked(elf.sections())) {
     if (section.sh_type != ELF::SHT_SYMTAB) continue;
     auto strings = checked(elf.getStringTableForSymtab(section));
     for (auto &sym : checked(elf.symbols(&section))) {
       auto name = checked(sym.getName(strings));
-      if (name == "block_0000000000" && !fn && sym.getType() == ELF::STT_FUNC &&
-          sym.st_shndx != ELF::SHN_UNDEF)
-        fn = name.data() + 6 - object.data();
-      else if (name == "value_0000000000" && !slot && sym.st_shndx == ELF::SHN_UNDEF)
-        slot = name.data() + 6 - object.data();
+      bool fn = name.consume_front("block_");
+      if (!fn && !name.consume_front("value_")) continue;
+      uint32_t index;
+      if (name.size() != 10 || name.getAsInteger(10, index) ||
+          !index || index > blocks.size() || name != instance(index))
+        fail("invalid template index");
+      auto &b = blocks[index - 1];
+      if (fn ? !b.entry || sym.getType() != ELF::STT_FUNC || sym.st_shndx == ELF::SHN_UNDEF
+             : !binding(b).hasSlot() || sym.st_shndx != ELF::SHN_UNDEF)
+        fail("unexpected template symbol");
+      if (!replacements.emplace(name.data() - object.data(), b.pc).second)
+        fail("duplicate template symbol");
     }
   }
-  if (!fn || bool(slot) != binding(block).hasSlot() || fn == slot) fail("missing template symbols");
-  auto suffix = instance(block.pc);
-  suffix.copy(object.data() + fn, suffix.size());
-  if (slot) suffix.copy(object.data() + slot, suffix.size());
+  if (replacements.size() != needed) fail("missing template symbols");
+  for (auto [offset, pc] : replacements) instance(pc).copy(object.data() + offset, 10);
 }

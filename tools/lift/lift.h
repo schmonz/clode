@@ -1,7 +1,9 @@
 #pragma once
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
+#include <llvm/ADT/ArrayRef.h>
 #include <vector>
 #include <llvm/ADT/StringRef.h>
 #include <llvm/IR/Module.h>
@@ -11,15 +13,23 @@ struct Block {
   uint32_t pc, end;
   llvm::StringRef bytes;
   uint32_t weight = 1;
+  bool entry = true;
+};
+struct Unit {
+  Block region;
+  size_t first, count;
 };
 struct Image {
   uint64_t idaddr = 0;
   llvm::StringRef id;
   std::string guestHash, mapHash;
   std::vector<Block> blocks;
+  std::vector<Unit> units;
 };
 [[noreturn]] void fail(const llvm::Twine &message);
-using Emitter = std::function<void(llvm::Module &, const Block &)>;
+using Emitter = std::function<void(llvm::Module &, llvm::ArrayRef<Block>)>;
+using CheckSpace = std::function<void(size_t, uint32_t)>;
+void expandFunctions(Image &, llvm::ArrayRef<Block>, const CheckSpace &);
 Emitter registerEmitter(llvm::LLVMContext &);
 void emitTable(llvm::Module &, const Image &);
 void verifyLibrary(llvm::StringRef, bool, const Image &);
@@ -35,6 +45,8 @@ struct Binding {
   bool hasSlot() const { return form == Form::MovImm32 || form == Form::LeaDisp8; }
 };
 void auditRegisters(llvm::Function &, const Binding &);
+std::optional<Binding> recognize(const Block &);
 Binding binding(const Block &);
 std::string instance(uint32_t);
-void bindObject(std::string &, const Block &);
+void bindObject(std::string &, llvm::ArrayRef<Block>);
+void bindObject(std::string &, const Block &) = delete;

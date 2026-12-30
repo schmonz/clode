@@ -27,7 +27,10 @@ for (const name of ['vec', 'litmus', 'hard']) {
   const native = fs.readFileSync(name + '.native', 'utf8');
   const lib = path.resolve(name + '.so');
   const identity = [name, name + '.map', 'translator.manifest'].map(hash).join(':');
-  const entries = new Map(fs.readFileSync(name + '.map', 'utf8').trim().split('\n')
+  const functions = fs.readFileSync(name + '.map', 'utf8').split('\n')[1] === 'functions-v1';
+  const oracle = fs.readFileSync(name + (functions ? '.runs' : '.map'), 'utf8');
+  assert.equal(oracle.split('\n')[0], hash(name));
+  const entries = new Map(oracle.trim().split('\n')
     .slice(1).map(line => line.split(' ').map(n => Number(n).toString(16))));
   if (name === 'litmus') assert.equal(outcomes(native).length, 38);
   for (const mode of ['jit', 'interpreter', 'trace']) {

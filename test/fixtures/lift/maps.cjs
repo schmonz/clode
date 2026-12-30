@@ -44,6 +44,10 @@ for (const name of ['hard', 'vec', 'litmus']) {
     const start = parseInt(m[1], 16);
     ranges.push({ start, end: start + parseInt(m[2], 16), symbol: m[3] });
   }
+  ranges.sort((a, b) => a.start - b.start);
+  const functions = ranges.map(r => r.start + ' ' + r.end);
+  fs.writeFileSync(name + '.functions', [digest, 'functions-v1', ...functions, ''].join('\n'));
+  const runs = [];
   const entries = [];
   const counts = new Map();
   const packed = new Set();
@@ -59,6 +63,8 @@ for (const name of ['hard', 'vec', 'litmus']) {
     const end = pc + hex.length / 2;
     assert.ok(Number.isInteger(end) && end <= fn.end, fn.symbol);
     let kind;
+    if (/^b8[0-9a-f]{8}$/.test(hex)) kind = 'mov-imm';
+    if (/^8d40[0-9a-f]{2}$/.test(hex)) kind = 'lea';
     if (/^(4[0-9a-f])?(89|8b)[c-f][0-9a-f]$/.test(hex)) kind = 'mov';
     if (/^66(4[0-9a-f])?0f3840[c-f][0-9a-f]$/.test(hex)) kind = 'pmulld';
     if (/^66(4[0-9a-f])?0f383[89a-f][c-f][0-9a-f]$/.test(hex)) kind = 'packed min/max';
@@ -72,6 +78,11 @@ for (const name of ['hard', 'vec', 'litmus']) {
       }
     }
     if (!kind) continue;
+    const run = runs.at(-1);
+    if (run && run.fn === fn && run.end === pc && run.count < 32) {
+      run.end = end;
+      ++run.count;
+    } else runs.push({ fn, start: pc, end, count: 1 });
     entries.push(pc + ' ' + end);
     counts.set(kind, (counts.get(kind) || 0) + 1);
   }
@@ -88,5 +99,7 @@ for (const name of ['hard', 'vec', 'litmus']) {
       'mapped and reached', selected, 'unmapped and reached', visited - selected,
       'reached memory XADD in Blink', xadd);
   }
+  console.log(name, 'expected runs', runs.length);
+  fs.writeFileSync(name + '.runs', [digest, ...runs.map(r => r.start + ' ' + r.end), ''].join('\n'));
   fs.writeFileSync(name + '.map', [digest, ...entries, ''].join('\n'));
 }

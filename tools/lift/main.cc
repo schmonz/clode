@@ -50,7 +50,31 @@ static uint32_t positiveDecimal(StringRef token) {
   return n;
 }
 
-static Image parse(StringRef file, StringRef map) {
+// Admission uses measured peaks plus headroom for the next operation.
+// It can refuse a publication after a transient peak. It is not an OS cap.
+static uint64_t peakKiB(int who) {
+  struct rusage usage{};
+  if (getrusage(who, &usage)) fail("cannot measure memory use");
+#ifdef __APPLE__
+  return (uint64_t(usage.ru_maxrss) + 1023) / 1024;
+#else
+  return usage.ru_maxrss;
+#endif
+}
+
+struct Budget {
+  uint64_t limitKiB = 2048 * 1024;
+  void check(StringRef stage, uint64_t workKiB = 0, uint64_t linkKiB = 0,
+             uint32_t pc = 0) const {
+    auto need = peakKiB(RUSAGE_SELF) + workKiB +
+                std::max(linkKiB, peakKiB(RUSAGE_CHILDREN));
+    if (need > limitKiB)
+      fail(Twine("memory budget exceeded stage=") + stage + " pc=" + Twine(pc) +
+           " required_kib=" + Twine(need) + " limit_kib=" + Twine(limitKiB));
+  }
+};
+
+static Image parse(StringRef file, StringRef map, const Budget &budget) {
   if (!file.starts_with("\177ELF\2\1")) fail("expected little-endian ELF64");
   auto elf = checked(ELF64LEFile::create(file));
   auto &header = elf.getHeader();
@@ -88,6 +112,7 @@ static Image parse(StringRef file, StringRef map) {
   if (!image.idaddr) fail("build ID outside loaded image");
 
   map = map.split('\n').second;
+  bool functions = map.consume_front("functions-v1\n");
   uint32_t last = 0;
   while (!map.empty()) {
     auto [line, rest] = map.split('\n');
@@ -96,7 +121,7 @@ static Image parse(StringRef file, StringRef map) {
     auto [hi, weight] = tail.split(' ');
     Block b{positiveDecimal(lo), positiveDecimal(hi), {}};
     if (tail.contains(' ')) b.weight = positiveDecimal(weight);
-    if (b.pc < last || b.end <= b.pc || b.end - b.pc > 15) fail("invalid block range");
+    if (b.pc < last || b.end <= b.pc || (!functions && b.end - b.pc > 15)) fail("invalid block range");
     if (image.blocks.size() == 65536) fail("too many ranges");
     for (auto &p : headers) {
       if (p.p_type != ELF::PT_LOAD || !p.p_memsz ||
@@ -107,13 +132,24 @@ static Image parse(StringRef file, StringRef map) {
       b.bytes = file.substr(p.p_offset + (b.pc - p.p_vaddr), b.end - b.pc);
     }
     if (b.bytes.empty()) fail("block outside executable segment");
-    binding(b);  // Validate every entry before publishing any batch.
+    if (!functions) binding(b);  // Validate before publishing any batch.
     image.blocks.push_back(b);
     last = b.end;
   }
   if (image.blocks.empty()) fail("empty map");
   std::stable_sort(image.blocks.begin(), image.blocks.end(),
                    [](const Block &a, const Block &b) { return a.weight > b.weight; });
+  if (functions) {
+    auto regions = std::move(image.blocks);
+    image.blocks.clear();
+    budget.check("decode", 65536);
+    expandFunctions(image, regions, [&](size_t bytes, uint32_t pc) {
+      budget.check("decode", 8192 + (bytes + 1023) / 1024, 0, pc);
+    });
+  } else {
+    for (size_t i = 0; i < image.blocks.size(); ++i)
+      image.units.push_back({image.blocks[i], i, 1});
+  }
   return image;
 }
 
@@ -140,14 +176,27 @@ static void writeFile(StringRef path, StringRef data) {
   }
 }
 
-static std::string keyFor(const Block &b, StringRef target) {
-  // LIFT_BUILD covers the ABI header and emission options in this source.
-  auto op = binding(b);
-  std::string type = "exact:" + b.bytes.str();
-  if (op.form == Form::MovImm32) type = "mov-eax:u32";
-  if (op.form == Form::LeaDisp8) type = "lea-eax-rax:i8";
-  return digest(std::string(LIFT_BUILD) + ":" + target.str() +
-                ":generic:pic:registers:skew0:" + type);
+static std::string keyFor(const Block &region, ArrayRef<Block> blocks, StringRef target) {
+  // Include every skipped byte. Only values read from dedicated slots
+  // may vary. Encode each boundary and slot type before the byte string.
+  std::string key = std::string(LIFT_BUILD) + ":" + target.str() +
+                    ":generic:pic:registers:skew0:";
+  SHA256 body;
+  size_t cursor = 0;
+  for (auto &b : blocks) {
+    auto op = binding(b);
+    key += std::to_string(b.pc - region.pc) + (b.entry ? "+" : "-") +
+           std::to_string(unsigned(op.form)) + ";";
+    if (op.hasSlot()) {
+      unsigned width = op.form == Form::MovImm32 ? 4 : 1;
+      size_t end = b.end - region.pc;
+      body.update(region.bytes.slice(cursor, end - width));
+      body.update(StringRef("\0\0\0\0", width));
+      cursor = end;
+    }
+  }
+  body.update(region.bytes.drop_front(cursor));
+  return digest(key + ":" + toHex(body.final(), true));
 }
 
 static std::string lookup(const std::string &path, const std::string &key) {
@@ -177,30 +226,6 @@ static void install(const std::string &path, const std::string &key,
   }
   if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
 }
-
-// Admission uses measured peaks plus headroom for the next operation.
-// It can refuse a publication after a transient peak. It is not an OS cap.
-static uint64_t peakKiB(int who) {
-  struct rusage usage{};
-  if (getrusage(who, &usage)) fail("cannot measure memory use");
-#ifdef __APPLE__
-  return (uint64_t(usage.ru_maxrss) + 1023) / 1024;
-#else
-  return usage.ru_maxrss;
-#endif
-}
-
-struct Budget {
-  uint64_t limitKiB = 2048 * 1024;
-  void check(StringRef stage, uint64_t workKiB = 0, uint64_t linkKiB = 0,
-             uint32_t pc = 0) const {
-    auto need = peakKiB(RUSAGE_SELF) + workKiB +
-                std::max(linkKiB, peakKiB(RUSAGE_CHILDREN));
-    if (need > limitKiB)
-      fail(Twine("memory budget exceeded stage=") + stage + " pc=" + Twine(pc) +
-           " required_kib=" + Twine(need) + " limit_kib=" + Twine(limitKiB));
-  }
-};
 
 struct Options {
   Budget budget;
@@ -274,6 +299,7 @@ static void translate(const Image &image, StringRef target, std::string output,
   ready.mapHash = image.mapHash;
   ready.idaddr = image.idaddr;
   ready.id = image.id;
+  size_t completed = 0;
   auto publish = [&] {
     budget.check("table", 8192 + ready.blocks.size());
     Module table("table", ctx);
@@ -298,29 +324,32 @@ static void translate(const Image &image, StringRef target, std::string output,
     budget.check("publish");
     std::string path = output;
     if (options.batch) {
-      auto n = std::to_string(ready.blocks.size());
+      auto n = std::to_string(completed);
       path += "-" + std::string(5 - n.size(), '0') + n + ".so";
     }
     if (chmod(library.c_str(), 0600)) fail("cannot make library private");
     if (options.batch ? rename(library.c_str(), path.c_str()) : link(library.c_str(), path.c_str()))
       fail("cannot publish library");
-    progress.published = ready.blocks.size();
+    progress.published = completed;
     if (options.batch) errs() << "snapshot=" << path << "\n";
   };
   Emitter emit;
   uint64_t next = options.batch;
-  for (auto &b : image.blocks) {
-    auto key = keyFor(b, target);
+  for (auto &unit : image.units) {
+    auto &b = unit.region;
+    auto blocks = ArrayRef<Block>(image.blocks).slice(unit.first, unit.count);
+    budget.check("cache", 4096 + unit.count, 0, b.pc);
+    auto key = keyFor(b, blocks, target);
     auto path = cache + "/" + key;
     std::string obj;
     if (!cache.empty()) obj = lookup(path, key);
     if (obj.empty()) {
       if (options.maxNew && progress.built == options.maxNew) break;
-      budget.check("compile", emit ? 8192 : 65536, 0, b.pc);
+      budget.check("compile", (emit ? 8192 : 65536) + unit.count * 16, 0, b.pc);
       if (!emit) emit = registerEmitter(ctx);
       Module m("registers", ctx);
       configure(m);
-      emit(m, b);
+      emit(m, blocks);
       obj = compile(m, *tm);
       if (!cache.empty()) install(path, key, obj);
       ++progress.built;
@@ -329,20 +358,21 @@ static void translate(const Image &image, StringRef target, std::string output,
     }
     budget.check("bind", 0, 0, b.pc);
     objectBytes += obj.size();
-    bindObject(obj, b);
+    bindObject(obj, blocks);
     add(std::to_string(b.pc), obj);
-    ready.blocks.push_back(b);
-    if (ready.blocks.size() == next) {
+    ready.blocks.insert(ready.blocks.end(), blocks.begin(), blocks.end());
+    if (++completed == next) {
       publish();
       next *= 2;
     }
   }
-  if (progress.published != ready.blocks.size()) publish();
+  if (progress.published != completed) publish();
 }
 
 int main(int argc, char **argv) {
   try {
-    bool verify = argc == 6 && StringRef(argv[5]) == "--verify";
+    bool prefix = argc == 7 && StringRef(argv[5]) == "--verify-prefix";
+    bool verify = prefix || (argc == 6 && StringRef(argv[5]) == "--verify");
     if (argc < 5 || (!verify && argc % 2 == 0))
       fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory-mib N] [--cache DIR [--batch N [--max-new N]]]");
     auto start = std::chrono::steady_clock::now();
@@ -365,10 +395,16 @@ int main(int argc, char **argv) {
     auto guest = readInput(argv[1], 1ull << 30);
     auto map = readInput(argv[2], 3u << 20);
     options.budget.check("parse", (guest->getBufferSize() + map->getBufferSize() + 1023) / 1024);
-    auto image = parse(guest->getBuffer(), map->getBuffer());
+    auto image = parse(guest->getBuffer(), map->getBuffer(), options.budget);
     if (verify) {
       StringRef target(argv[3]);
       if (target != "netbsd-arm64" && target != "linux-x64") fail("unsupported target");
+      if (prefix) {
+        auto n = positiveDecimal(argv[6]);
+        if (n > image.units.size()) fail("invalid checkpoint size");
+        auto &last = image.units[n - 1];
+        image.blocks.resize(last.first + last.count);
+      }
       std::sort(image.blocks.begin(), image.blocks.end(),
                 [](const Block &a, const Block &b) { return a.pc < b.pc; });
       verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), target == "netbsd-arm64", image);
@@ -377,7 +413,7 @@ int main(int argc, char **argv) {
     Progress progress;
     auto report = [&] {
       errs() << "hits=" << progress.hits << " built=" << progress.built
-             << " pending=" << image.blocks.size() - progress.published << "\n";
+             << " pending=" << image.units.size() - progress.published << "\n";
       auto elapsed = std::chrono::steady_clock::now() - start;
       errs() << "target=" << argv[3] << " guest=" << image.guestHash
              << " translator=" << LIFT_BUILD << " workers=1 elapsed_ms="

@@ -549,6 +549,16 @@ int main(int argc, char **argv) {
     printf("personality: %s", value);
     return 0;
   }
+  if (!strcmp(argv[1], "registers-bench")) {
+    unsigned x[] = {3, -4u, 0x80000001u, 65537}, y[] = {7, 5, 3, 1}, z[4];
+    unsigned long sum = 0;
+    for (int i = 0; i < 100000; ++i) {
+      sum += register_case(x, y, z);
+      sum += z[0];
+    }
+    printf("sum=%lu\n", sum);
+    return sum != (0x100000000ul + 441) * 100000;
+  }
   if (!strcmp(argv[1], "registers")) {
     unsigned x[] = {3, -4u, 0x80000001u, 65537}, y[] = {7, 5, 3, 1}, z[4];
     unsigned long result = register_case(x, y, z);
