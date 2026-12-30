@@ -11,6 +11,7 @@
 #include <llvm/Support/SHA256.h>
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Target/TargetMachine.h>
+#include <algorithm>
 #include <stdexcept>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -40,10 +41,10 @@ static std::string digest(StringRef data) {
   return toHex(SHA256::hash(arrayRefFromStringRef(data)), true);
 }
 
-static uint32_t address(StringRef token) {
+static uint32_t positiveDecimal(StringRef token) {
   uint32_t n;
   if (token.getAsInteger(10, n) || !n || token != std::to_string(n))
-    fail("expected a nonzero decimal PC");
+    fail("expected a positive decimal integer");
   return n;
 }
 
@@ -89,8 +90,10 @@ static Image parse(StringRef file, StringRef map) {
   while (!map.empty()) {
     auto [line, rest] = map.split('\n');
     map = rest;
-    auto [lo, hi] = line.split(' ');
-    Block b{address(lo), address(hi), {}};
+    auto [lo, tail] = line.split(' ');
+    auto [hi, weight] = tail.split(' ');
+    Block b{positiveDecimal(lo), positiveDecimal(hi), {}};
+    if (tail.contains(' ')) b.weight = positiveDecimal(weight);
     if (b.pc < last || b.end <= b.pc || b.end - b.pc > 15) fail("invalid block range");
     if (image.blocks.size() == 65536) fail("too many ranges");
     for (auto &p : headers) {
@@ -106,6 +109,8 @@ static Image parse(StringRef file, StringRef map) {
     last = b.end;
   }
   if (image.blocks.empty()) fail("empty map");
+  std::stable_sort(image.blocks.begin(), image.blocks.end(),
+                   [](const Block &a, const Block &b) { return a.weight > b.weight; });
   return image;
 }
 
@@ -252,6 +257,9 @@ static void translate(const Image &image, StringRef target, std::string output,
   auto publish = [&] {
     Module table("table", ctx);
     configure(table);
+    // The loader requires non-overlapping ranges in ascending PC order.
+    std::sort(ready.blocks.begin(), ready.blocks.end(),
+              [](const Block &a, const Block &b) { return a.pc < b.pc; });
     emitTable(table, ready);
     auto before = files.size();
     add("table", compile(table, *tm));
@@ -314,13 +322,13 @@ int main(int argc, char **argv) {
       if (flag == "--cache" && options.cache.empty() && *argv[i+1])
         options.cache = argv[i+1];
       else if (flag == "--batch" && !options.cache.empty() && !options.batch)
-        options.batch = address(argv[i+1]);
+        options.batch = positiveDecimal(argv[i+1]);
       else if (flag == "--max-new" && options.batch && !options.maxNew)
-        options.maxNew = address(argv[i+1]);
+        options.maxNew = positiveDecimal(argv[i+1]);
       else fail("invalid translation options");
     }
     auto guest = readInput(argv[1], 1ull << 30);
-    auto map = readInput(argv[2], 2u << 20);
+    auto map = readInput(argv[2], 3u << 20);
     auto image = parse(guest->getBuffer(), map->getBuffer());
     translate(image, argv[3], argv[4], options);
     return 0;

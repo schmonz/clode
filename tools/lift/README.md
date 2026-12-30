@@ -74,7 +74,8 @@ attention and returns to Blink at the next PC. Guest loads, stores, branches
 and returns stay in Blink. Supplying one as a block is an error.
 
 On the target, set LIFT_BUNDLE to the private directory for that target
-containing guest, library.so, partial.so, map and translator.manifest. Use absolute
+containing guest, library.so, partial.so, map, weighted.map, hot.so,
+weighted.so and translator.manifest. Use absolute
 paths and a target-native BLINK_BUILT.
 
 ```sh
@@ -102,7 +103,9 @@ lift-tool guest map linux-x64 snapshots --cache objects --batch 1
 Batch mode takes an exclusive, nonblocking writer lock on the directory.
 It publishes the first N entries, doubles the publication threshold after
 each snapshot, and publishes any remaining completed entries on a normal
-stop. The current queue follows map order. Each snapshot has its own table
+stop. An optional third field on a map line
+is a positive decimal 32-bit execution count. Omitted counts default to 1.
+The queue takes the highest counts first and breaks ties in PC order. Each snapshot has its own table
 and ranges, with the full map identity. Missing entries stay in Blink.
 The filename includes a digest of the guest, map, translator and target,
 followed by the five-digit entry count. Each publication atomically replaces

@@ -150,11 +150,44 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stderr, /hits=2 built=0 pending=0/);
     assert.deepEqual(namesFor(), [partial, complete]);
+    const weighted = digest(guest) + '\n' + prefix + ' ' + access + ' 1\n' + resume + ' ' + ret + ' 99\n';
+    fs.writeFileSync(map, weighted);
+    const priority = run(LIFT_TOOL, [LIFT_GUEST, map, target, snapshots, '--cache', pieces, '--batch', '1']);
+    assert.equal(priority.status, 0, priority.stderr);
+    assert.match(priority.stderr, /hits=2 built=0 pending=0/);
+    const firstWeighted = namesFor().find(name => name.endsWith('-00001.so') && name !== partial);
+    assert.ok(firstWeighted);
+    const hot = fs.readFileSync(path.join(snapshots, firstWeighted));
+    function rangeBytes(pc, end) {
+      const b = Buffer.alloc(16);
+      b.writeBigUInt64LE(BigInt(pc));
+      b.writeBigUInt64LE(BigInt(end), 8);
+      return b;
+    }
+    assert.ok(hot.includes(rangeBytes(resume, ret)));
+    assert.ok(!hot.includes(rangeBytes(prefix, access)));
+    const coldCache = path.join(dir, target + '-cold');
+    fs.mkdirSync(coldCache, { mode: 0o700 });
+    const cold = run(LIFT_TOOL, [LIFT_GUEST, map, target, snapshots,
+      '--cache', coldCache, '--batch', '1', '--max-new', '1']);
+    assert.equal(cold.status, 0, cold.stderr);
+    assert.match(cold.stderr, /hits=0 built=1 pending=1/);
+    assert.deepEqual(fs.readFileSync(path.join(snapshots, firstWeighted)), hot);
+    const before = namesFor();
+    for (const invalid of ['0', '-1', '01', '4294967296', '1 1', '']) {
+      fs.writeFileSync(map, weighted.replace('99\n', invalid + '\n'));
+      assert.equal(publish().status, 1);
+      assert.deepEqual(namesFor(), before);
+    }
+    fs.writeFileSync(map, text);
     assert.equal(library.readUInt16LE(16), 3);
     assert.equal(library.readUInt16LE(18), machine);
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, 'weighted.map'), weighted);
+      fs.writeFileSync(path.join(d, 'hot.so'), hot, { mode: 0o600 });
+      fs.copyFileSync(path.join(snapshots, firstWeighted.replace('00001.so', '00002.so')), path.join(d, 'weighted.so'));
       fs.writeFileSync(path.join(d, 'partial.so'), firstBytes, { mode: 0o600 });
       fs.copyFileSync(path.join(snapshots, complete), path.join(d, 'library.so'));
       fs.writeFileSync(path.join(d, 'guest'), guest, { mode: 0o700 });
@@ -197,17 +230,26 @@ test('generated blocks run around the protected increment', t => {
       assert.deepEqual(lines.match(/lift-trace: .*/g), want);
     }
   }
-  for (const mode of [['-m'], ['-m', '-j']]) {
-    fs.writeFileSync(log, '');
-    const r = run(path.resolve(BLINK_BUILT, 'blink'), [...mode, file('guest'), 'prefix'], {
-      BLINK_LIFT: file('partial.so'), BLINK_LIFT_EXPECTED: hashes.join(':'),
-      BLINK_LIFT_TRACE: '1', BLINK_LOG_FILENAME: log,
-    });
-    assert.equal(r.status, 0, r.stderr);
-    assert.equal(r.stdout, 'faults=1 word=1 result=42\n');
-    const lines = fs.readFileSync(log, 'utf8');
-    assert.ok(lines.includes('lift: using ' + file('partial.so')), lines);
-    assert.deepEqual(lines.match(/lift-trace: .*/g), ['lift-trace: ' + prefix + ' ' + access]);
+  const weightedHashes = [hashes[0], digest(fs.readFileSync(file('weighted.map'))), hashes[2]];
+  const intro = 'lift-trace: ' + prefix + ' ' + access;
+  const continuation = 'lift-trace: ' + resume + ' ' + ret;
+  for (const [name, expected, trace] of [
+    ['partial.so', hashes, [intro]],
+    ['hot.so', weightedHashes, [continuation]],
+    ['weighted.so', weightedHashes, [intro, continuation]],
+  ]) {
+    for (const mode of [['-m'], ['-m', '-j']]) {
+      fs.writeFileSync(log, '');
+      const r = run(path.resolve(BLINK_BUILT, 'blink'), [...mode, file('guest'), 'prefix'], {
+        BLINK_LIFT: file(name), BLINK_LIFT_EXPECTED: expected.join(':'),
+        BLINK_LIFT_TRACE: '1', BLINK_LOG_FILENAME: log,
+      });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, 'faults=1 word=1 result=42\n');
+      const lines = fs.readFileSync(log, 'utf8');
+      assert.ok(lines.includes('lift: using ' + file(name)), lines);
+      assert.deepEqual(lines.match(/lift-trace: .*/g), trace);
+    }
   }
   const changed = path.join(dir, 'changed');
   fs.copyFileSync(file('guest'), changed);

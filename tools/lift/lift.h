@@ -10,6 +10,7 @@
 struct Block {
   uint32_t pc, end;
   llvm::StringRef bytes;
+  uint32_t weight = 1;
 };
 struct Image {
   uint64_t idaddr = 0;
