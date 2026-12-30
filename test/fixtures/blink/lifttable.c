@@ -66,9 +66,18 @@ __attribute__((visibility("hidden"))) void *L_resume(void *machine, uint64_t pc,
 }
 #endif
 
+#ifdef FIXTURE_IDENTITIES
+__attribute__((visibility("default"))) const struct LiftLib2 lift_lib = {
+  .base = {
+#else
 __attribute__((visibility("default"))) const struct LiftLib lift_lib = {
+#endif
   .magic = LIFT_MAGIC,
+#ifdef FIXTURE_IDENTITIES
+  .abi = LIFT_ABI_IDENTIFIED,
+#else
   .abi = LIFT_ABI,
+#endif
   .memory = LIFT_MEMORY_REGISTERS,
   .bits = 3,
   .nranges = sizeof(ranges) / sizeof(ranges[0]),
@@ -78,4 +87,7 @@ __attribute__((visibility("default"))) const struct LiftLib lift_lib = {
   .id = guest_id,
   .table = entries,
   .ranges = ranges,
+#ifdef FIXTURE_IDENTITIES
+}, FIXTURE_IDENTITIES
+#endif
 };

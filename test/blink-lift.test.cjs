@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createHash } = require('node:crypto');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { compileGuest } = require('./baude-guest.cjs');
@@ -78,7 +79,8 @@ function elf(b) {
 }
 
 function makeLibrary(c, t, kind = 'direct', packaged = false) {
-  const registers = kind === 'registers';
+  const identified = kind === 'identified';
+  const registers = kind === 'registers' || identified;
   const bin = path.join(c.tmp, 'liftguest');
   if (packaged) {
     const loader = path.join(c.out, 'musl', 'lib', LOADER_NAME);
@@ -108,6 +110,17 @@ function makeLibrary(c, t, kind = 'direct', packaged = false) {
   fs.writeFileSync(path.join(c.tmp, 'liftguest-id.h'), header
     + `#define LIFT_GUEST_ID_ADDR 0x${id.addr.toString(16)}ull\n`
     + `#define LIFT_GUEST_ID_BYTES {${[...id.bytes].map(n => `0x${n.toString(16)}`).join(',')}}\n`);
+  let expected;
+  if (identified) {
+    const hashes = [
+      fs.readFileSync(bin),
+      Buffer.from(JSON.stringify(entries.map(name => info.symbol(name))) + '\n'),
+      fs.readFileSync(path.join(__dirname, 'fixtures', 'blink', 'lift-test-build.json')),
+    ].map(bytes => createHash('sha256').update(bytes).digest());
+    expected = hashes.map(h => h.toString('hex')).join(':');
+    const fields = hashes.map(h => '{' + [...h].join(',') + '}').join(',');
+    fs.appendFileSync(path.join(c.tmp, 'liftguest-id.h'), '#define FIXTURE_IDENTITIES ' + fields + '\n');
+  }
   const slots = Array(8).fill(null);
   assert.ok(entries.length <= slots.length);
   for (const name of entries) {
@@ -137,7 +150,7 @@ function makeLibrary(c, t, kind = 'direct', packaged = false) {
     return null;
   }
   if (packaged) return { bin, lib };
-  return { bin, lib, data: fs.readFileSync(lib), add: info.symbol('L_add'), change: info.symbol('L_change') };
+  return { bin, lib, expected, data: fs.readFileSync(lib), add: info.symbol('L_add'), change: info.symbol('L_change') };
 }
 
 const modes = [[], ['-j'], ['-m'], ['-m', '-j']];
@@ -179,6 +192,57 @@ function checkRun(c, fixture, mode, file, expected, extra = {}, output = 'add: 4
   assert.equal(lines.length, expected === null ? 0 : 1, lines.join('\n'));
   if (expected !== null) assert.equal(lines[0].slice(lines[0].indexOf('lift:')), expected);
 }
+
+test('lift: ABI 2 checks guest, map and translator independently', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'identified');
+  if (!f) return;
+  function run(expected, reason) {
+    checkRun(c, f, ['-m'], f.lib, reason ? 'lift: not used: ' + reason : 'lift: using ' + f.lib,
+      { BLINK_LIFT_EXPECTED: expected }, reason ? 'partial: 42\n' : 'partial: 1042\n', 'partial');
+  }
+  run(f.expected);
+  run(undefined, 'missing or invalid identity');
+  run(f.expected + '0', 'missing or invalid identity');
+  run(f.expected.slice(1), 'missing or invalid identity');
+  run('x' + f.expected.slice(1), 'missing or invalid identity');
+  for (const [i, field] of ['guest', 'map', 'translator'].entries()) {
+    const parts = f.expected.split(':');
+    parts[i] = '00'.repeat(32);
+    run(parts.join(':'), field + ' identity mismatch');
+  }
+  const descriptor = elf(f.data).fileOffset(elf(f.data).symbol('lift_lib'));
+  for (const [offset, value, reason] of [
+    [4, 1, 'expected ABI 2'],
+    [8, 1, 'ABI 2 requires register translations'],
+  ]) {
+    const changed = Buffer.from(f.data);
+    changed.writeUInt32LE(value, descriptor + offset);
+    fs.writeFileSync(f.lib, changed);
+    run(f.expected, reason);
+  }
+  // Keep the full symbol size but end its readable segment after the ABI 1 prefix.
+  const truncated = Buffer.from(f.data);
+  const image = elf(truncated);
+  const va = image.symbol('lift_lib');
+  const index = image.ph.findIndex(p => p.type === 1 && p.va <= va && va + 160 <= p.va + p.size);
+  assert.ok(index >= 0);
+  const ph = Number(truncated.readBigUInt64LE(32)) + index * 56;
+  const size = BigInt(va + 64 - image.ph[index].va);
+  truncated.writeBigUInt64LE(size, ph + 32);
+  truncated.writeBigUInt64LE(size, ph + 40);
+  fs.writeFileSync(f.lib, truncated);
+  run(f.expected, 'short ABI 2 descriptor');
+  fs.writeFileSync(f.lib, f.data);
+  // Change only a trailing byte outside the segments. The mapped build ID
+  // still matches, and the guest must continue to run in plain Blink.
+  const before = elf(fs.readFileSync(f.bin)).buildId();
+  fs.appendFileSync(f.bin, Buffer.from([1]));
+  assert.deepEqual(elf(fs.readFileSync(f.bin)).buildId(), before);
+  run(f.expected, 'guest identity mismatch');
+});
 
 test('lift: table runs a register prefix and returns to Blink', t => {
   const skip = why();
@@ -801,7 +865,8 @@ test('lift: accept, ignore, and refuse libraries while the plain guest stays cor
       b.writeUInt32LE(f.add, entry);
       b.writeInt32LE(0x7fffffff, entry + 4);
     }, 'no lift_lib'],
-    ['made for another Blink (abi 2, want 1)', b => b.writeUInt32LE(2, elf(b).fileOffset(elf(b).symbol('lift_lib')) + 4)],
+    ['made for another Blink (abi 3, want 1 or 2)', b => b.writeUInt32LE(3, elf(b).fileOffset(elf(b).symbol('lift_lib')) + 4)],
+    ['short ABI 2 descriptor', b => b.writeUInt32LE(2, elf(b).fileOffset(elf(b).symbol('lift_lib')) + 4)],
     ['direct library relabeled as registers', b => b.writeUInt32LE(3,
       elf(b).fileOffset(elf(b).symbol('lift_lib')) + 8), 'offset does not fit'],
     ['needs memory kind 2', b => b.writeUInt32LE(2, elf(b).fileOffset(elf(b).symbol('lift_lib')) + 8)],
