@@ -2212,6 +2212,7 @@ async function clodeBuildIn(args, opts) {
     const depsBom = extDeps.map((name) => `${name}@${closureVersions.get(name)}`);
 
     // -- node-side manifest fields (the worker adds engine/idna/members).
+    const { buildTimestamp, builderEnvironment } = require('./build-time.cjs');
     const extras = {
       clode: '1', // archive/manifest schema version (shared by both roles)
       role: self ? 'builder' : 'quaude',
@@ -2241,9 +2242,9 @@ async function clodeBuildIn(args, opts) {
       // shipped manifest, so a built quaude states its own closure without
       // needing extras.json (which does not ship).
       bom: depsBom,
-      // Decided here, not in the worker: SOURCE_DATE_EPOCH lives in node's env, and a
-      // reproducible build is one where this is the only clock anyone reads (build-time.cjs).
-      builtAt: require('./build-time.cjs').buildTimestamp(),
+      // Direct stage0 bootstrap gets the same source default as the graph.
+      // A user building quaude retains the ordinary buildTimestamp contract.
+      builtAt: buildTimestamp(self ? builderEnvironment(ROOT, env) : undefined),
     };
 
     // -- sign-then-append (memo §6.1): copy template -> re-sign the copy while

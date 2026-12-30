@@ -24,4 +24,31 @@ function buildTimestamp(env = process.env, now = () => new Date()) {
   return d.toISOString();
 }
 
-module.exports = { buildTimestamp };
+// Only builder assembly gets a source default. Ordinary clode build commands
+// keep buildTimestamp's wall clock, even when invoked inside a Git checkout.
+function builderEnvironment(repo, env, reproducible = false) {
+  let epoch = env.SOURCE_DATE_EPOCH;
+  if (epoch === undefined || epoch === '') {
+    // Exports may be nested in another checkout. Only consult this root's
+    // .git (including a worktree gitfile), never a parent or a caller's refs.
+    if (!require('node:fs').existsSync(require('node:path').join(repo, '.git'))) {
+      if (!reproducible) return env;
+      throw new Error('Set SOURCE_DATE_EPOCH for reproducible builder assembly without Git metadata');
+    }
+    const gitEnv = { ...env };
+    for (const key of Object.keys(gitEnv)) if (/^GIT_/i.test(key)) delete gitEnv[key];
+    try {
+      epoch = require('node:child_process').execFileSync('git',
+        ['--git-dir=.git', 'log', '-1', '--format=%ct', 'HEAD'],
+        { cwd: repo, env: gitEnv, encoding: 'utf8', stdio: 'pipe' }).trim();
+    } catch (err) {
+      throw new Error(`Cannot read builder source commit time. Set SOURCE_DATE_EPOCH. ${err.message}`);
+    }
+    if (!epoch) throw new Error('Missing source commit time. Set SOURCE_DATE_EPOCH');
+  }
+  const result = { ...env, SOURCE_DATE_EPOCH: epoch };
+  buildTimestamp(result); // Reject malformed and out-of-range inputs before spawning stage0.
+  return result;
+}
+
+module.exports = { buildTimestamp, builderEnvironment };

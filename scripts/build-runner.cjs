@@ -311,7 +311,15 @@ function runGraph(opts) {
       const started = nowFn();
       let ms = 0;
       try {
-        step.run(ctx);
+        if (step.id === G.ROOT_ID) {
+          const { builderEnvironment } = require('../libexec/build-time.cjs');
+          // Preserve lazy context fields and keep the source epoch local to bootstrap.
+          const assembly = Object.create(ctx);
+          assembly.env = builderEnvironment(ctx.repo, ctx.env, o.reproducible);
+          step.run(assembly);
+        } else {
+          step.run(ctx);
+        }
         ms = nowFn() - started;
         checkOutputs(step, derive(step, 'outputs', () => step.outputs(ctx)), existsFn);
       } catch (e) {
@@ -371,12 +379,14 @@ function runGraph(opts) {
 
 const USAGE = [
   'usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]',
-  '                        [--target <name>] [--runs-on <where>]',
+  '                        [--target <name>] [--runs-on <where>] [--reproducible]',
   '',
   '  Runs the build declared by scripts/build-graph.cjs, checking each step\'s declared',
   '  inputs before it runs and its declared outputs after.',
   '',
   '  --plan            print the steps that would run; run nothing',
+  '  --reproducible    require SOURCE_DATE_EPOCH or the source commit time for the builder',
+  '                    (without either, ordinary Git-free builds use the current time)',
   '  --only <step-id>  the step to run',
   `  --needs <who>     who satisfies that step's \`needs\`: ${G.NEEDS.join('|')}`,
   '                      build   (default) this run builds them first',
@@ -424,6 +434,7 @@ function parseArgs(argv) {
     const a = argv[i];
     if (a === '--help' || a === '-h') o.help = true;
     else if (a === '--plan' || a === '--dry-run') o.dryRun = true;
+    else if (a === '--reproducible') o.reproducible = true;
     else if (a === '--only') { i += 1; o.only = flagValue(argv, i, a); }
     else if (a === '--needs') { i += 1; o.needs = flagValue(argv, i, a); }
     else if (a === '--target') { i += 1; o.target = flagValue(argv, i, a); }

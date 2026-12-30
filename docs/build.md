@@ -236,12 +236,14 @@ reported as a successful build of nothing.
 
 ```text
 usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]
-                        [--target <name>] [--runs-on <where>]
+                        [--target <name>] [--runs-on <where>] [--reproducible]
 
   Runs the build declared by scripts/build-graph.cjs, checking each step's declared
   inputs before it runs and its declared outputs after.
 
   --plan            print the steps that would run; run nothing
+  --reproducible    require SOURCE_DATE_EPOCH or the source commit time for the builder
+                    (without either, ordinary Git-free builds use the current time)
   --only <step-id>  the step to run
   --needs <who>     who satisfies that step's `needs`: build|assume
                       build   (default) this run builds them first
