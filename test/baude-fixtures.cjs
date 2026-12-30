@@ -65,6 +65,7 @@ const FIXTURES = {
   'futexkill-static': { src: 'futexkill.c', args: [...C, '-pthread'] }, // patch 0057: futexes and killed children
   'bench-static': { src: 'bench.c', args: ['-static', '-O2'] },
   'jitstage-static': { src: 'jitstage.c', args: [...C, '-pthread', '-mno-red-zone'] },
+  'liftpartial-musl': { src: 'liftpartial.S', musl: true, args: ['-no-pie', '-Wl,--build-id=sha1'] },
   'hello-musl': { src: 'hello.S', musl: true },
   'hello-musl-longinterp': { src: 'hello.S', musl: true, interp: `/${'x'.repeat(400)}` },
   'logs-musl': { src: 'logs.S', musl: true },
@@ -82,7 +83,7 @@ function fixtureArgs(name, out, loader) {
   const src = path.join(DIR, f.src);
   if (!f.musl) return [...f.args, '-o', out, src];
   if (!loader) throw new Error(`fixture ${name} is linked against the musl loader (${LOADER_NAME}): pass its path`);
-  return ['-nostdlib', '-o', out, src, `-Wl,-dynamic-linker,${f.interp || `/lib/${LOADER_NAME}`}`,
+  return ['-nostdlib', ...(f.args || []), '-o', out, src, `-Wl,-dynamic-linker,${f.interp || `/lib/${LOADER_NAME}`}`,
     '-Wl,--no-as-needed', loader];
 }
 

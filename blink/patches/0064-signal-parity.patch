@@ -1,0 +1,31 @@
+blink patch 0064: pass parity through the guest signal frame
+
+Linux x64, 2026-12-30. With a temporary dprintf of REG_EFL in access_fault,
+./f prefix after cmp %edi,%edi gave 0x10246 natively. Both ./b1/blink -m
+./f prefix and ./b1/blink ./f prefix gave 0x1242, missing parity. The test
+checks arithmetic flags and edits PF before resuming the faulting load.
+
+--- a/blink/signal.c
++++ b/blink/signal.c
+@@ -27,4 +27,5 @@
+ #include "builtin.h"
+ #include "endian.h"
++#include "flags.h"
+ #include "fpu.h"
+ #include "linux.h"
+@@ -148,5 +149,8 @@
+   memcpy(sf.uc.rsp, m->sp, 8);
+   Write64(sf.uc.rip, m->ip);
+-  Write64(sf.uc.eflags, m->flags);
++  // The top byte tracks lazy parity internally. Give the handler the
++  // architectural PF bit and honor edits to it when the handler returns.
++  Write64(sf.uc.eflags, (m->flags & (0x00ffffffu & ~PF)) |
++                         ((u32)GetLazyParityBool(m->flags) << FLAGS_PF));
+   Write16(sf.fp.cwd, m->fpu.cw);
+ #ifndef DISABLE_X87
+@@ -277,4 +281,5 @@
+   m->ip = Read64(sf.uc.rip);
+   m->flags = Read64(sf.uc.eflags);
++  m->flags = SetFlag(m->flags, FLAGS_PF, !!(m->flags & PF));
+   m->sigmask = Read64(sf.uc.sigmask);
+   SIG_LOGF("sigmask restore %" PRIx64, m->sigmask);

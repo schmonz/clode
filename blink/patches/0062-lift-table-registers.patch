@@ -1,0 +1,48 @@
+blink patch 0062: run register-only translations with page tables
+
+On Linux x64, BLINK_BUILT=/tmp/b0 node --test --test-name-pattern='^lift: table'
+test/blink-lift.test.cjs printed partial: 42 instead of 1042 with -m -j
+before this patch (2026-12-30, fixture used literal kind 3). With /tmp/b1
+the same test passed. Only Blink touches guest memory in this
+mode. Like the direct ABI, this requires a trusted native code producer.
+
+--- a/blink/liftabi.h
++++ b/blink/liftabi.h
+@@ -6,4 +6,6 @@
+ #define LIFT_ABI 1
+ #define LIFT_MEMORY_DIRECT 1
++// Return the guest PC before any explicit or implicit guest memory access.
++#define LIFT_MEMORY_REGISTERS 3
+ #define LIFT_SKEW 0x20000000000ll
+ #define LIFT_DEPTH 1500
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -329,6 +329,10 @@
+     problem = abi_reason;
+     goto fail;
+   }
++  if (g_lib->memory == LIFT_MEMORY_REGISTERS && g_lib->skew) {
++    problem = "offset does not fit";
++    goto fail;
++  }
+   if (!g_lib->bits || g_lib->bits > 24 || g_lib->nranges > 65536 ||
+       !g_lib->idsize || g_lib->idsize > 64 ||
+       (uintptr_t)g_lib->table % _Alignof(struct LiftEnt) ||
+@@ -464,6 +468,7 @@
+   const char *asked;
+   int64_t skew;
+   if (!g_lib) return false;
++  if (g_lib->memory == LIFT_MEMORY_REGISTERS) return false;
+   skew = g_lib->skew;
+   asked = getenv("BLINK_SKEW");
+   if (skew != LIFT_SKEW || skew < kSkewMinimum ||
+@@ -493,7 +498,8 @@
+     Refuse("recording instructions");
+     return;
+   }
+-  if (g_lib->memory != LIFT_MEMORY_DIRECT || !HasLinearMapping()) {
++  if (g_lib->memory != (HasLinearMapping() ? LIFT_MEMORY_DIRECT
++                                           : LIFT_MEMORY_REGISTERS)) {
+     Refuse("needs memory kind %u", g_lib->memory);
+     return;
+   }

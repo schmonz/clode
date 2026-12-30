@@ -18,6 +18,55 @@ __attribute__((noinline, used)) long L_add(long a, long b) {
   return a + b;
 }
 
+
+extern long call_access(int *, long (*entry)(int *));
+extern long L_prefix(int *);
+extern long L_access(int *);
+extern char L_resume[], L_return[];
+__asm__(".text\n"
+        ".global call_access\n"
+        "call_access: cmp %edi,%edi\n"
+        "mov $7,%eax\n"
+        "jmp *%rsi\n"
+        ".global L_prefix\n"
+        "L_prefix: mov $7,%eax\n"
+        ".global L_access\n"
+        "L_access: mov (%rdi),%edx\n"
+        "jp 1f\n"
+        "incl (%rdi)\n"
+        "1:\n"
+        ".global L_resume\n"
+        "L_resume: lea 35(%rax),%eax\n"
+        ".global L_return\n"
+        "L_return: ret\n");
+
+static int *word;
+static volatile sig_atomic_t faults;
+static void access_fault(int sig, siginfo_t *info, void *context) {
+  greg_t *r = ((ucontext_t *)context)->uc_mcontext.gregs;
+  if (++faults != 1 || info->si_addr != word ||
+      r[REG_RIP] != (uintptr_t)L_access || r[REG_RDI] != (uintptr_t)word ||
+      (r[REG_EFL] & 0x8d5) != 0x44 ||
+      (r[REG_RAX] != 7 && r[REG_RAX] != 1007)) _exit(8);
+  // Ask sigreturn to clear parity. A stale lazy parity byte skips the increment.
+  r[REG_EFL] &= ~4ULL;
+  if (mprotect(word, 4096, PROT_READ | PROT_WRITE)) _exit(9);
+}
+
+static int handoff(int prefix) {
+  struct sigaction sa = {0};
+  long value;
+  word = mmap(0, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (word == MAP_FAILED) return 3;
+  sa.sa_sigaction = access_fault;
+  sa.sa_flags = SA_SIGINFO;
+  if (sigaction(SIGSEGV, &sa, 0)) return 4;
+  long (*entry)(int *) = prefix ? L_prefix : L_access;
+  value = call_access(word, entry);
+  printf("faults=%d word=%d result=%ld\n", faults, *word, value);
+  return faults == 1 && *word == 1 ? 0 : 5;
+}
+
 extern long L_partial(long, long);
 __asm__(".text\n"
         ".global L_partial\n"
@@ -74,17 +123,27 @@ __asm__(".section .liftchange,\"ax\",@progbits\n"
         ".size L_change, .-L_change\n"
         ".text\n");
 
+extern long L_entered(void);
+__asm__(".text\n"
+        ".global L_entered\n"
+        "L_entered: mov $0,%eax\n"
+        ".global L_entered_ret\n"
+        "L_entered_ret: ret\n");
+
 extern long L_wait(void *);
 __asm__(".text\n"
         ".global L_wait\n"
         ".type L_wait,@function\n"
         "L_wait:\n"
         "movl $1, (%rdi)\n"
+        ".global L_wait_again\n"
         "L_wait_again:\n"
         "movl 4(%rdi), %eax\n"
         "test %eax, %eax\n"
         "je L_wait_again\n"
         "mov $42, %eax\n"
+        ".global L_wait_ret\n"
+        "L_wait_ret:\n"
         "ret\n"
         ".global L_wait_end\n"
         "L_wait_end:\n"
@@ -276,7 +335,7 @@ static void *wait_worker(void *arg) {
   s->result = L_wait(s);
   return 0;
 }
-static int drop_inside(void) {
+static int drop_inside(int table) {
   struct wait_state s = {0};
   struct timespec before, after;
   pthread_t thread;
@@ -287,12 +346,19 @@ static int drop_inside(void) {
     entered = atomic_load(&s.started);
     if (!entered) sched_yield();
   } while (!entered);
+  if (table) {
+    while (!L_entered()) sched_yield();
+  }
   if (clock_gettime(CLOCK_MONOTONIC, &before)) return 3;
   if (mprotect((void *)page, 4096, PROT_READ | PROT_WRITE | PROT_EXEC)) return 3;
   atomic_store(&s.stop, 1);
   if (pthread_join(thread, 0) || clock_gettime(CLOCK_MONOTONIC, &after)) return 3;
   long ms = (after.tv_sec - before.tv_sec) * 1000 +
             (after.tv_nsec - before.tv_nsec) / 1000000;
+  if (table) {
+    printf("loop=%ld after=%ld\n", s.result, L_partial(40, 2));
+    return 0;
+  }
   printf("drop-inside: entered=%d result=%ld ms=%ld\n", entered, s.result, ms);
   return s.result == 42 && ms < 50 ? 0 : 7;
 }
@@ -389,6 +455,19 @@ static int deep_recursion(void) {
   return recursive_result == 1000000 ? 0 : 7;
 }
 
+// The guest interval from the Linux x64 PIE run. Only touch the endpoints.
+static int table_map(void *base, size_t size) {
+  volatile unsigned char *p = mmap(base, size, PROT_READ | PROT_WRITE,
+      MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (p != base) return 6;
+  p[0] = 17;
+  p[size - 1] = 23;
+  long sum = L_partial(p[0], p[size - 1] + 2);
+  if (munmap(base, size)) return 7;
+  printf("mapped: %ld\n", sum);
+  return 0;
+}
+
 int main(int argc, char **argv) {
   volatile long a = 40, b = 2;
   if (argc == 3 && !strcmp(argv[1], "exec-other")) {
@@ -397,6 +476,24 @@ int main(int argc, char **argv) {
     return 3;
   }
   if (argc != 2) return 2;
+  if (!strcmp(argv[1], "table-bench")) {
+    long sum = 0;
+    for (int i = 0; i < 100000; ++i) sum += L_partial(a, b);
+    printf("sum=%ld\n", sum);
+    return 0;
+  }
+  if (!strcmp(argv[1], "table-map"))
+    return table_map((void *)0x5e9800000000ull, 0x800000000ull);
+  if (!strcmp(argv[1], "live-map")) {
+    unsigned long base;
+    puts("ready");
+    fflush(stdout);
+    if (scanf("%lx", &base) != 1 || base < 0x400000000000ul ||
+        base >= 0x700000000000ul || base % 4096) return 8;
+    return table_map((void *)base, 4096);
+  }
+  if (!strcmp(argv[1], "prefix")) return handoff(1);
+  if (!strcmp(argv[1], "access")) return handoff(0);
   if (!strcmp(argv[1], "exec-same")) {
     char *const args[] = {argv[0], "add", 0};
     execv(argv[0], args);
@@ -419,7 +516,8 @@ int main(int argc, char **argv) {
   if (!strcmp(argv[1], "poll")) return polls();
   if (!strcmp(argv[1], "poll-overlap")) return poll_overlap();
   if (!strncmp(argv[1], "change-", 7)) return change_code(argv[1]);
-  if (!strcmp(argv[1], "drop-inside")) return drop_inside();
+  if (!strcmp(argv[1], "drop-inside")) return drop_inside(0);
+  if (!strcmp(argv[1], "table-drop")) return drop_inside(1);
   if (!strcmp(argv[1], "threads")) return threads();
   if (!strcmp(argv[1], "fork")) return forked();
   if (!strcmp(argv[1], "fork-thread")) return fork_threaded();

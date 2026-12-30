@@ -1,0 +1,40 @@
+blink patch 0063: choose page tables for a register-only baude library
+
+Linux x64, 2026-12-30: BLINK_BUILT=/tmp/b1 node --test
+--test-name-pattern='^lift: table' test/blink-lift.test.cjs passed the raw
+Blink case but the packaged guest printed 42 instead of 1042. The memory
+choice precedes guest loading and therefore also the final guest ID check.
+
+--- a/blink/lift.h
++++ b/blink/lift.h
+@@ -8,2 +8,3 @@
+ void LiftOpen(void);
++bool LiftWantsTable(void);
+ bool LiftMapSkew(u64 top, u64 guest);
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -470,1 +470,5 @@
+-bool LiftMapSkew(uint64_t top, uint64_t guest) {
++bool LiftWantsTable(void) {
++  return g_lib && g_lib->memory == LIFT_MEMORY_REGISTERS;
++}
++
++bool LiftMapSkew(uint64_t top, uint64_t guest) {
+--- a/blink/baude.c
++++ b/blink/baude.c
+@@ -102,4 +102,5 @@
+ #include "sha256.h"
+ #include "flag.h"
++#include "lift.h"
+ #include "log.h"
+ #include "map.h"
+@@ -859,6 +860,9 @@
+   if (request && !strcmp(request, "table")) {
+     snprintf(why, sizeof(why), "asked for");
+     direct = false;
++  } else if (!request && LiftWantsTable()) {
++    snprintf(why, sizeof(why), "register-only library");
++    direct = false;
+   } else if (!DirectMemoryWorks(why, sizeof(why))) {
+     direct = false;
+   } else if (request && !strcmp(request, "direct")) {
