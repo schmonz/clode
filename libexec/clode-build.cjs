@@ -712,8 +712,8 @@ function runStageRequest(reqPath, stderr = process.stderr) {
   return res.ok ? 0 : 1;
 }
 
-async function stageUpstreamCli({ env, libexec, verbose, prefix, log, notice }) {
-  let bin = resolve.resolveClaudeBin({ env });
+function resolveProvider(env, prefix) {
+  const bin = resolve.resolveClaudeBin({ env });
   if (bin == null || !resolve.pathExists(bin)) {
     return {
       error: bin == null
@@ -721,7 +721,12 @@ async function stageUpstreamCli({ env, libexec, verbose, prefix, log, notice }) 
         : `${prefix}: claude binary not found at '${bin}'`,
     };
   }
-  bin = resolve.followWrapper(bin);
+  return { bin };
+}
+
+async function stageUpstreamCli({ env, libexec, verbose, prefix, log, notice, provider = resolveProvider(env, prefix) }) {
+  if (provider.error) return provider;
+  const bin = resolve.followWrapper(provider.bin);
   const key = resolve.cacheKey(bin);
   const stageDir = path.join(clodeCacheDir(env), key);
   if (log) log(`clode: ${prefix}: staging bundle ${key} ...`);
@@ -1585,6 +1590,11 @@ async function clodeBuildIn(args, opts) {
         if (refusal) return fail(`build naude: ${refusal}`);
       }
 
+      // Resolve the local input before probing host tools for a default name
+      // or creating the output directory. Extraction still waits for validation.
+      const provider = resolveProvider(env, 'build naude');
+      if (provider.error) return fail(provider.error);
+
       const naudeOut = out ? path.resolve(out) : seaBin(ROOT, 'naude', { version, target: parsed.target });
       stagedOutput = stageExecutable(naudeOut, targetOs);
 
@@ -1599,7 +1609,7 @@ async function clodeBuildIn(args, opts) {
       // missing one must fail before any network), but AFTER the pin-table check above,
       // which is cheaper still and can rule the whole build out.
       const staged = await stageUpstreamCli({
-        env, libexec: effLibexec, verbose, prefix: 'build naude', log: clodeLog, notice,
+        env, libexec: effLibexec, verbose, provider, prefix: 'build naude', log: clodeLog, notice,
       });
       if (staged.error) return fail(staged.error);
       skewHint = staged.skew;

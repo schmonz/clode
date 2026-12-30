@@ -158,6 +158,19 @@ test('clode build naude: no binary fails loudly, prefixed for the naude target',
   assert.match(r.stderr, /clode fetch/);
 });
 
+test('a missing naude provider is reported before creating the output directory', (t) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-no-provider-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const dest = path.join(home, 'dest');
+  const r = runEntry(['build', 'naude', '--out', path.join(dest, 'naude')], {
+    HOME: home, CLODE_STATE_ROOT: home, CLODE_CLAUDE_BIN: '', CLODE_VERSION_DIR: '',
+    PATH: '/nonexistent', CLODE_OFFLINE: '1',
+  });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /build naude: no Claude Code binary found/);
+  assert.ok(!fs.existsSync(dest));
+});
+
 test('clode bootstrap: missing esbuilt bundle fails loudly and names the fix', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-build-self-'));
   const fakeTjs = path.join(home, 'tjs');
