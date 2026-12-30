@@ -33,8 +33,8 @@ async function run() {
     if (args[0] === '--lift-worker') return worker(args[1], undefined, undefined, process.env, produce);
   }
   const path = require('node:path');
-  const liftBuild = process.env.CLODE_LIFT_BUILD || (entry.length === 0 && process.platform === 'linux'
-    ? path.join(path.dirname(process.execPath), 'translator') : undefined);
+  const liftBuild = process.env.CLODE_LIFT_BUILD || (entry.length === 0 && ['linux', 'darwin'].includes(process.platform)
+    ? path.join(path.dirname(require('node:fs').realpathSync(process.execPath)), 'translator') : undefined);
   const settings = env => ({ ...env, CLODE_LIFT_BUILD: liftBuild });
   const report = digest => process.stderr.write('transfer-sha256=' + digest + '\n');
   return main(args, {

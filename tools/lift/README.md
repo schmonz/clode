@@ -618,9 +618,9 @@ This checks a private copy before making it available to the launcher.
 An existing completed translation with different bytes is left intact
 and the command reports a mismatch. Keep the trusted inputs immutable.
 
-### Private Linux x64 builder
+### Private Linux x64 and Intel Mac builders
 
-With a current checkout-built Linux x64 engine in CLODE_TJS, run the
+With a current checkout-built host engine in CLODE_TJS, run the
 following in a private build job. Set DEST to a fresh absolute path.
 
 ```sh
@@ -645,7 +645,7 @@ an absolute Linux x64 Blink build directory to generate missing maps
 in the worker. This has passed with a synthetic guest and a local
 manifest. Full guest validation in the native worker is UNVERIFIED. Remove the temporary bundle after bootstrap.
 
-For a movable Linux x64 install, use your own trusted private builder
+For a movable Linux x64 or Intel Mac install, use a trusted private builder
 and the matching CMake installation. Choose a new directory under a
 private parent. Never publish this experimental install.
 
@@ -661,12 +661,20 @@ available. Only the named native programs, runtime libraries, manifest
 and Remill semantics go into the directory. Store guests, generated
 libraries and caches separately.
 
+On the Intel Mac always specify a supported target with --for. The Mac
+builds libraries for other hosts and cannot run a translation locally.
+To check a private install through a symlink on either builder, run
+`sh test/fixtures/lift/relocated-builder.sh "$NEW_DIRECTORY" "$BUNDLE"`
+with the generated test guest and functions.map.
+
 With CLODE_LIFT_WORK and CLODE_LIFT_STAGE set to absolute private
 directories and a tested map staged for the newest installed baude
 input, the private builder can select the files for you.
 
 ```sh
+# On a supported execution host only
 "$NEW_DIRECTORY/clode" lift
+# On either builder
 "$NEW_DIRECTORY/clode" lift --for netbsd-arm64
 ```
 

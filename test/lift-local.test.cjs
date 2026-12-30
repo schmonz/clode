@@ -108,7 +108,7 @@ test('a trusted export digest binds the target, guest, map, translator and exact
   assert.deepEqual(completed(describe(v, opts)), selected);
 });
 
-test('a private install copies only tool inputs and requires a new directory', t => {
+for (const host of ['linux', 'darwin']) test('a private ' + host + ' install copies only tool inputs and requires a new directory', t => {
   const { install } = require('../tools/lift/install-private.cjs');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-install-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -116,22 +116,26 @@ test('a private install copies only tool inputs and requires a new directory', t
   const dest = path.join(dir, 'private install');
   fs.writeFileSync(exe, 'builder');
   fs.writeFileSync(path.join(dir, 'guest'), 'excluded');
-  assert.throws(() => install(exe, dir, dest), /ENOENT/);
+  assert.throws(() => install(exe, dir, dest, host), /ENOENT/);
   assert.ok(!fs.existsSync(dest));
-  const files = ['lift-tool', 'lift-runtime', 'translator.manifest', 'ld.lld', 'lib/libLLVM.so.22.1',
-    'lib/libc++.so.1', 'lib/libc++abi.so.1', 'share/remill/22/semantics/amd64.bc'];
+  const files = ['lift-tool', 'lift-runtime', 'translator.manifest', 'share/remill/22/semantics/amd64.bc'];
+  if (host === 'linux')
+    files.push('ld.lld', 'lib/libLLVM.so.22.1', 'lib/libc++.so.1', 'lib/libc++abi.so.1');
+  else
+    files.push('clang22/bin/ld.lld', 'llvm22/lib/libLLVM.dylib', 'libcxx22/lib/libc++.1.dylib',
+      'libcxx22/lib/libc++abi.1.dylib');
   for (const name of files) {
     const p = path.join(dir, name);
     fs.mkdirSync(path.dirname(p), { recursive: true });
     fs.writeFileSync(p, name);
   }
-  install(exe, dir, dest);
+  install(exe, dir, dest, host);
   assert.deepEqual(fs.readdirSync(dest).sort(), ['clode', 'translator']);
   assert.equal(fs.readFileSync(path.join(dest, 'clode'), 'utf8'), 'builder');
   assert.ok(!fs.existsSync(path.join(dest, 'translator', 'guest')));
   for (const name of files)
     assert.equal(fs.readFileSync(path.join(dest, 'translator', name), 'utf8'), name);
-  assert.throws(() => install(exe, dir, dest), /EEXIST/);
+  assert.throws(() => install(exe, dir, dest, host), /EEXIST/);
   assert.equal(fs.readFileSync(path.join(dest, 'clode'), 'utf8'), 'builder');
 });
 

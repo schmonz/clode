@@ -3385,3 +3385,31 @@ experiment demonstrated a gain with the JIT on. The uncapped grouped
 case with the JIT off was faster than its plain control in 10 of 15
 rounds. Other builds were active and timings include startup. Neither
 change went into the patch set.
+
+### Movable private builders on two hosts
+
+With the installed translators preceding the extended LEA test,
+`node --test test/lift-local.test.cjs` initially failed to find
+ld.lld in the Mac layout. It passed 6/6 after the installer change.
+I ran `node scripts/build-clode-main.mjs --private-lift` and
+`node scripts/stage0.mjs bootstrap --out "$DEST"` with the private
+bundle and checkout-built engine on Linux x64 and Intel OS X 10.9.
+
+On 10.9, `node scripts/build-tjs.cjs` first failed in esbuild
+with missing _clock_gettime. I used the binaries from
+`go install github.com/evanw/esbuild/cmd/esbuild@v0.28.1` for
+CLODE_ESBUILD and the same command at v0.28.2 for ESBUILD_BINARY_PATH.
+The system ffi.h lacked declarations including ffi_closure_free.
+With CLODE_TJS_FFI=off and Clang 22 the engine built, printed
+tjs-shim-ok and passed the dependency check.
+
+After `node tools/lift/install-private.cjs` and a move into a path
+containing a space, du -sh showed 338M on Mac and 306M on Linux.
+On both, `sh test/fixtures/lift/relocated-builder.sh "$INSTALL" "$BUNDLE"`
+exported all four targets through a symlink with the adjacent tools.
+Each transfer digest printed and each lift-tool --verify reported
+4 eligible functions and 5 entries. On Linux, cmp also found identical
+Node and native linux-amd64 outputs and `node --test test/lift-checkout.test.cjs`
+passed 3/3 with the adjacent install and Blink through 0070.
+This is cross-target export only on the Mac. The test does not
+measure guest performance or validate a public package.
