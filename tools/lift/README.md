@@ -112,3 +112,19 @@ followed by the five-digit entry count. Each publication atomically replaces
 that count's file. Readers with an open file retain the previous contents.
 Check the pending count on stderr. Exit zero can mean a requested partial
 build. An interrupted invocation can leave private temporary files.
+
+## Check the linked library
+
+Every publication checks the target, mapped size, descriptor identities,
+relative relocations, ranges and lookup of every completed entry against
+its linked symbol. The same consistency check for a complete, unstripped
+output is available separately.
+
+```sh
+lift-tool guest map linux-x64 library.so --verify
+```
+
+This command expects all entries in the map. During a partial build the
+translator checks only the scheduled subset while retaining the full map
+digest. Use trusted local outputs. The checks do not authenticate code
+or establish that the translated instructions are correct.

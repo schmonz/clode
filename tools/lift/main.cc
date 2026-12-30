@@ -184,23 +184,6 @@ static void requirePrivate(const std::string &path) {
     fail("expected a private directory");
 }
 
-static void checkSize(StringRef path, bool arm) {
-  constexpr uint64_t limit = 512ull << 20;
-  auto data = readInput(path, limit);
-  auto elf = checked(ELF64LEFile::create(data->getBuffer()));
-  if (elf.getHeader().e_type != ELF::ET_DYN ||
-      elf.getHeader().e_machine != (arm ? ELF::EM_AARCH64 : ELF::EM_X86_64))
-    fail("wrong library target");
-  uint64_t end = 0;
-  for (auto &p : checked(elf.program_headers())) {
-    if (p.p_type != ELF::PT_LOAD) continue;
-    if (p.p_vaddr > limit || p.p_memsz > limit - p.p_vaddr)
-      fail("mapped library exceeds size limit");
-    end = p.p_vaddr + p.p_memsz;
-  }
-  if (!end) fail("empty library");
-}
-
 static void translate(const Image &image, StringRef target, std::string output,
                       const Options &options) {
   const auto &cache = options.cache;
@@ -268,7 +251,7 @@ static void translate(const Image &image, StringRef target, std::string output,
     if (sys::ExecuteAndWait(LIFT_LD, {LIFT_LD, "-shared", "-Bsymbolic", "--hash-style=both",
         "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
         "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
-    checkSize(library, arm);
+    verifyLibrary(readInput(library, 512ull << 20)->getBuffer(), arm, ready);
     std::string path = output;
     if (options.batch) {
       auto n = std::to_string(ready.blocks.size());
@@ -314,10 +297,11 @@ static void translate(const Image &image, StringRef target, std::string output,
 
 int main(int argc, char **argv) {
   try {
-    if (argc < 5 || argc % 2 == 0)
+    bool verify = argc == 6 && StringRef(argv[5]) == "--verify";
+    if (argc < 5 || (!verify && argc % 2 == 0))
       fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--cache DIR [--batch N [--max-new N]]]");
     Options options;
-    for (int i = 5; i < argc; i += 2) {
+    for (int i = 5; !verify && i < argc; i += 2) {
       StringRef flag(argv[i]);
       if (flag == "--cache" && options.cache.empty() && *argv[i+1])
         options.cache = argv[i+1];
@@ -330,6 +314,14 @@ int main(int argc, char **argv) {
     auto guest = readInput(argv[1], 1ull << 30);
     auto map = readInput(argv[2], 3u << 20);
     auto image = parse(guest->getBuffer(), map->getBuffer());
+    if (verify) {
+      StringRef target(argv[3]);
+      if (target != "netbsd-arm64" && target != "linux-x64") fail("unsupported target");
+      std::sort(image.blocks.begin(), image.blocks.end(),
+                [](const Block &a, const Block &b) { return a.pc < b.pc; });
+      verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), target == "netbsd-arm64", image);
+      return 0;
+    }
     translate(image, argv[3], argv[4], options);
     return 0;
   } catch (const std::exception &e) {

@@ -22,3 +22,4 @@ struct Image {
 using Emitter = std::function<void(llvm::Module &, const Block &)>;
 Emitter registerEmitter(llvm::LLVMContext &);
 void emitTable(llvm::Module &, const Image &);
+void verifyLibrary(llvm::StringRef, bool, const Image &);

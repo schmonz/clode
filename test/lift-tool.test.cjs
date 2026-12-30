@@ -95,6 +95,43 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const r = build(text, target);
     assert.equal(r.status, 0, r.stderr);
     const library = fs.readFileSync(out);
+    function verify(bytes, status) {
+      fs.writeFileSync(out, bytes);
+      const check = run(LIFT_TOOL, [LIFT_GUEST, map, target, out, '--verify']);
+      assert.equal(check.status, status, check.stderr);
+    }
+    verify(library, 0);
+    const shoff = Number(library.readBigUInt64LE(40));
+    const sections = Array.from({ length: library.readUInt16LE(60) }, (_, i) => shoff + 64 * i);
+    const rela = sections.find(off => library.readUInt32LE(off + 4) === 4);
+    const dynamic = sections.find(off => library.readUInt32LE(off + 4) === 6);
+    assert.ok(rela && dynamic);
+    const dynStart = Number(library.readBigUInt64LE(dynamic + 24));
+    const dynCount = Number(library.readBigUInt64LE(dynamic + 32)) / 16;
+    const tags = Array.from({ length: dynCount }, (_, i) => dynStart + 16 * i);
+    const changes = [rela + 8, rela + 16, rela + 24, ...[7, 8, 9].map(tag => {
+      const off = tags.find(i => library.readUInt32LE(i) === tag);
+      assert.ok(off);
+      return off + 8;
+    })];
+    for (const off of changes) {
+      const invalid = Buffer.from(library);
+      invalid[off] ^= 2;
+      verify(invalid, 1);
+    }
+    const descriptor = library.indexOf(Buffer.from('LFT1'));
+    assert.ok(descriptor > 0);
+    for (const offset of [8, 12, 16, 64, 96, 128]) {
+      const damaged = Buffer.from(library);
+      damaged[descriptor + offset] ^= 1;
+      verify(damaged, 1);
+    }
+    const entry = library.indexOf(Buffer.from([prefix & 255, prefix >> 8 & 255, prefix >> 16 & 255, prefix >>> 24]));
+    assert.ok(entry > 0);
+    const wrongEntry = Buffer.from(library);
+    wrongEntry[entry + 4] ^= 1;
+    verify(wrongEntry, 1);
+    verify(library, 0);
     assert.equal(build(text, target).status, 1, 'existing output is preserved');
     fs.unlinkSync(out);
     cached(text.slice(0, text.lastIndexOf('\n', text.length - 2) + 1), target, 0, 1);
