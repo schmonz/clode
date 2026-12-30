@@ -112,7 +112,7 @@ occurrence independently even on a hit.
 
 Current limits include a 3 MiB map, 65,536 input ranges, 4,096 eligible
 instructions per function, and 8,388,608 total eligible instructions.
-These are provisional. The real workload still needs a scaling check.
+A static sample is recorded in docs/baude-reliability.md. The full hot map still needs a scaling check.
 
 On the target, set LIFT_BUNDLE to the private directory for that target
 containing guest, library.so, partial.so, map, weighted.map, hot.so,
@@ -275,3 +275,13 @@ per function. Stage memory checks are estimates.
 3. Put scale, scale.map, scale.so and translator.manifest in a private
    Linux x64 directory. Run `BLINK=/absolute/path/to/blink node /path/to/test/fixtures/lift/scale-run.cjs`
    there. The test checks every traced PC before timing five runs per mode.
+
+A function with more than 4,096 eligible instructions stays entirely
+in Blink and increments both skipped and oversized. Unsupported counts
+include instructions scanned before a function was omitted. The global
+instruction limit applies to retained functions. A map with no eligible
+functions still fails.
+
+For the optional boundary check, put only the scale guest in a new private
+directory and run `LIFT_TOOL=/absolute/path/to/lift-tool node /path/to/test/fixtures/lift/limits.cjs`
+from there. It decodes two large inputs and compiles just one small unit.

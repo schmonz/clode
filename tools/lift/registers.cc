@@ -124,10 +124,10 @@ void expandFunctions(Image &image, ArrayRef<Block> regions, const CheckSpace &ch
   if (!semantics) fail("missing amd64 semantics");
   check(regions.size() * sizeof(Unit), 0);
   image.units.reserve(regions.size());
-  size_t entries = 0, unsupported = 0, undecoded = 0, partial = 0;
+  size_t entries = 0, unsupported = 0, undecoded = 0, partial = 0, oversized = 0;
   for (auto &region : regions) {
     auto first = image.blocks.size();
-    unsigned run = 0;
+    unsigned run = 0, localEntries = 0, eligible = 0;
     bool gap = false;
     for (auto pc = region.pc; pc < region.end;) {
       auto bytes = region.bytes.drop_front(pc - region.pc).take_front(15);
@@ -141,10 +141,21 @@ void expandFunctions(Image &image, ArrayRef<Block> regions, const CheckSpace &ch
       uint32_t next = pc + inst.bytes.size();
       Block b{pc, next, bytes.take_front(next - pc), region.weight};
       if (recognize(b)) {
-        if (image.blocks.size() - first >= 4096 || image.blocks.size() >= (1u << 23))
-          fail(Twine("instruction budget exceeded at function ") + Twine(region.pc));
+        if (++eligible > 4096) {
+          // Keep scheduling and cache boundaries at whole functions.
+          image.blocks.resize(first);
+          eligible = 0;
+          ++oversized;
+          break;
+        }
+        // Once full, count without allocating until we know whether
+        // this function will be omitted or the image is too large.
+        if (image.blocks.size() >= (1u << 23)) {
+          pc = next;
+          continue;
+        }
         b.entry = run == 0;
-        entries += b.entry;
+        localEntries += b.entry;
         if (image.blocks.size() == image.blocks.capacity()) {
           size_t capacity = std::max<size_t>(256, image.blocks.capacity() * 2);
           check(capacity * sizeof(Block), region.pc);
@@ -159,8 +170,11 @@ void expandFunctions(Image &image, ArrayRef<Block> regions, const CheckSpace &ch
       }
       pc = next;
     }
+    if (image.blocks.size() - first != eligible)
+      fail(Twine("instruction budget exceeded at function ") + Twine(region.pc));
     if (first != image.blocks.size()) {
       image.units.push_back({region, first, image.blocks.size() - first});
+      entries += localEntries;
       partial += gap;
     }
   }
@@ -168,7 +182,7 @@ void expandFunctions(Image &image, ArrayRef<Block> regions, const CheckSpace &ch
          << " skipped=" << regions.size() - image.units.size()
          << " partial=" << partial << " entries=" << entries
          << " instructions=" << image.blocks.size() << " unsupported=" << unsupported
-         << " undecoded_tails=" << undecoded << "\n";
+         << " undecoded_tails=" << undecoded << " oversized=" << oversized << "\n";
   if (image.units.empty()) fail("no eligible register operations");
 }
 

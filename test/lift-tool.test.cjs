@@ -285,6 +285,25 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const tail = Buffer.from(guest);
     tail.write('89c0'.repeat(33) + 'b889c0', pos, 'hex');
     const testGuest = path.join(dir, 'bounded');
+    // A single giant function must not prevent translating its neighbors.
+    const huge = Buffer.from(guest);
+    huge.write('89c0'.repeat(4099), pos, 'hex');
+    fs.writeFileSync(testGuest, huge);
+    const giant = digest(huge) + '\nfunctions-v1\n' + prefix + ' ' + (prefix + 2) + ' 3\n' +
+      (prefix + 2) + ' ' + (prefix + 8196) + ' 2\n' + (prefix + 8196) + ' ' + (prefix + 8198) + '\n';
+    const bounded = build(giant, target, testGuest);
+    assert.equal(bounded.status, 0, bounded.stderr);
+    assert.match(bounded.stderr, /eligible=2 skipped=1 partial=0 entries=2 instructions=2 /);
+    assert.match(bounded.stderr, /oversized=1/);
+    assert.equal(run(LIFT_TOOL, [testGuest, map, target, out, '--verify']).status, 0);
+    const sparse = fs.readFileSync(out);
+    assert.equal(sparse.readUInt32LE(sparse.indexOf('LFT1') + 16), 2);
+    fs.unlinkSync(out);
+    const onlyGiant = digest(huge) + '\nfunctions-v1\n' + prefix + ' ' + (prefix + 8194) + '\n';
+    const empty = build(onlyGiant, target, testGuest);
+    assert.equal(empty.status, 1);
+    assert.match(empty.stderr, /oversized=1/);
+    assert.ok(!fs.existsSync(out));
     fs.writeFileSync(testGuest, tail);
     const tailMap = digest(tail) + '\nfunctions-v1\n' + prefix + ' ' + (prefix + 69) + '\n';
     const split = build(tailMap, target, testGuest);

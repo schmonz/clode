@@ -2722,3 +2722,28 @@ native Linux in both page-table modes. The test checks both displacement
 extremes, the extended destination and the two traced entries. The
 verifier refused wrong slot data, width and an extra slot.
 NetBSD execution of this change remains UNVERIFIED.
+
+### Static function sample (December 30)
+
+On the Intel Mac, the SHA-256 of linux-x64-musl 2.1.353 matched its
+release manifest. The step 6 study's `python3 -I mkfuncs.py guest /dev/null all`
+reported format 6 and 322,955 AOT functions. Select zero-based rows
+floor(i × 322955 / 50000) for i from 0 through 49999 among AOT rows,
+plus the largest, then sort by PC. The resulting 50,001 functions
+spanned 23,957,902 bytes. This is a size sample with no execution counts.
+
+At b55b9020, `lift-tool guest sample.map linux-x64 pieces --cache objects
+--batch 5 --max-new 5 --memory-mib 1536` stopped at PC 328389564, the
+769,190-byte function. After whole-function fallback the same command
+in fresh directories reported 44,304 eligible functions, 5,697 skipped
+including one oversized, 369,975 entries, 486,683 eligible instructions
+and 5,975 undecoded tails. One worker built five objects in 21,647 ms
+including decoding. Peak KiB were 390784 for the translator and 22148
+for the linker. The separate `--verify-prefix 5` check passed. The other
+44,299 functions were pending. No upstream code ran in this measurement.
+
+With the scale guest, `node test/fixtures/lift/limits.cjs` retained
+8,388,608 eligible instructions, skipped one oversized function and
+published one unit. The next case with one more eligible instruction
+stopped before publication. Linux x64 execution tests and both targets'
+generation tests passed with `node --test test/lift-tool.test.cjs`.
