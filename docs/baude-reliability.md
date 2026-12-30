@@ -2871,3 +2871,12 @@ and warm-cache comparisons. On Linux x64, `BLINK_BUILT=/tmp/tr69 LIFT_BUNDLE=...
 passed the execution test with both x64 bundles. Each invocation skipped
 the other role. Native NetBSD x64 and both arm64 runs of these bundles
 remain UNVERIFIED. No default memory choice changed.
+
+The first 2j Linux x64 run of `BLINK=/tmp/tr69/blink node "$FIX/generated.cjs"`
+failed on the litmus trace at 401cc6. The disassembly showed a RIP-relative
+LEA ending at 401ccd and the Blink log recorded that same pair. The
+fixture's expected list predated RIP-relative LEA support. Regenerating
+with `node "$FIX/maps.cjs"` included three such instructions in hard and
+237 in litmus. All three function input maps compared identical with
+`cmp`. With the same libraries, all three guests passed in both modes.
+Short traces completed 9/9 vec, 10/373 litmus and 10/82 hard entries.
