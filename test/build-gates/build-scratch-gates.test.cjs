@@ -1,4 +1,5 @@
 'use strict';
+// forced-win32: spawn-injected: stageExecutable and cleanup use only the filesystem. This guard never calls probeExec.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
