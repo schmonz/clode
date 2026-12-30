@@ -316,16 +316,46 @@ test('the QEMU bake checks the same SIMDe tarball on both sides of the transfer'
   assert.strictEqual(staged.status, 0, staged.stderr);
   const served = path.join(dir, '.matrix/qemu-bake', `simde-${tag}.tar.gz`);
   assert.strictEqual(sha256OfSync(served), local);
-  const guest = read('ci/guest/ci-guest-bake.sh').match(/^SIMDE_COMMIT=[^]+?(?=\n\n)/m)?.[0];
+  // Docker stages the same recipe from offline seeds. Leave the older
+  // repack in place to prove only the commit-named archive reaches the guest.
+  fs.rmSync(served);
+  const dist = path.join(dir, 'dist');
+  fs.mkdirSync(dist);
+  fs.mkdirSync(path.join(dir, 'ci'));
+  const recipe = read('ci/guest/ci-guest-bake.sh').replace(digest, local);
+  fs.writeFileSync(path.join(dir, 'ci/ci-guest-bake.sh'), recipe);
+  fs.writeFileSync(path.join(dist, 'txiki-canonical-le.tar.gz'), 'txiki fixture');
+  fs.writeFileSync(path.join(dist, path.basename(served)), 'historical repack');
+  const seed = path.join(dist, root + '.tar.gz');
+  fs.copyFileSync(path.join(dir, 'local.tar.gz'), seed);
+  const floor = spawnSync(process.execPath, [path.join(REPO, 'scripts/engine-api-floor.cjs'), '--emit-check']);
+  assert.strictEqual(floor.status, 0, String(floor.stderr));
+  assert.ok(floor.stdout.length);
+  fs.writeFileSync(path.join(dist, 'engine-api-floor.js'), floor.stdout);
+  const docker = read('spike/quickjs/qemu/docker-loop/bake.sh');
+  const commands = docker.match(/# Stage where[^]+?(?=    echo "\[bake\] launching driver)/)?.[0];
+  assert.ok(commands, 'no Docker staging commands');
+  const dockerRun = () => run('sh', 'set -eu\n' + commands.replaceAll('/work/workspace/', './')
+    .replaceAll('/dist/', './dist/').replaceAll('/ci/', './ci/'));
+  const prepared = dockerRun();
+  assert.strictEqual(prepared.status, 0, prepared.stderr);
+  assert.strictEqual(sha256OfSync(served), local);
+  assert.strictEqual(fs.readFileSync(path.join(dist, path.basename(served)), 'utf8'), 'historical repack');
+  assert.deepStrictEqual(fs.readFileSync(path.join(dir, '.matrix/qemu-bake/engine-api-floor.js')), floor.stdout);
+  assert.strictEqual(fs.readFileSync(path.join(dir, '.matrix/qemu-bake/txiki-canonical-le.tar.gz'), 'utf8'), 'txiki fixture');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'ci-guest-bake.sh'), 'utf8'), recipe);
+  const guest = recipe.match(/^SIMDE_COMMIT=[^]+?(?=\n\n)/m)?.[0];
   assert.ok(guest, 'no SIMDe guest verification');
   const bake = () => run('sh', `set -u
     f1() { cp "$2" "$1"; }
-    ${guest.replace(digest, local).replaceAll('/usr/local/bin/cmake', 'cmake')}`);
+    ${guest.replaceAll('/usr/local/bin/cmake', 'cmake')}`);
   const ok = bake();
   assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr);
   assert.strictEqual(fs.readFileSync(path.join(dir, root, 'simde/simde-common.h'), 'utf8'), 'verified');
   fs.appendFileSync(served, 'bad');
   assert.strictEqual(bake().status, 1, 'the guest accepted corrupted bytes');
+  fs.appendFileSync(seed, 'bad');
+  assert.strictEqual(dockerRun().status, 1, 'Docker accepted corrupted seed bytes');
   fs.appendFileSync(path.join(dir, 'local.tar.gz'), 'bad');
   assert.strictEqual(stageRun().status, 1, 'the runner accepted corrupted bytes');
 });

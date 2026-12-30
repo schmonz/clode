@@ -232,6 +232,27 @@ guest-build.sh:
    exercised by probe.js, so disabling it is honest. Divergence vs the
    darwin control (built with WASM ON) — noted in the result file.
 
+**Offline Docker bake seeds.** `docker-loop/bake.sh` runs the shared
+`ci/guest/ci-guest-bake.sh`. Keep the historical
+`vendor/dist/simde-v0.8.2.tar.gz` repack above for the other local scripts.
+The shared guest needs the original compressed archive keyed by commit.
+From the repository root, after a native WASM build has populated the cache,
+stage it alongside the regenerated `txiki-canonical-le.tar.gz` and refresh
+the engine API check from the same checkout used for that source archive.
+
+```sh
+set -eu
+dist=spike/quickjs/vendor/dist
+commit=$(awk '$1=="simde" {print $3}' engine/PINS.md)
+cache=$(node -p "require('./libexec/clode-paths.cjs').clodeCacheDir()")
+cp "$cache/simde/simde-$commit.tar.gz" "$dist/simde-$commit.tar.gz"
+node scripts/engine-api-floor.cjs --emit-check > "$dist/engine-api-floor.js"
+```
+
+For an offline host, transfer those three files from the staging machine.
+Docker copies the commit archive under the guest's versioned name only in
+its temporary workspace. Docker and the guest both verify its SHA-256.
+
 **DRIFT (memory phase vs silence timeouts + a spinning standalone):**
 `measure-mem.sh` writes to its results file and only cats at the end, so
 the console is silent for the whole phase — it starved the driver's

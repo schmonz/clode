@@ -29,7 +29,15 @@ exec docker run --rm \
     zstd -d -q /img/wd0-baked-10.1-gmake-cmake.img.zst -o /work/workdir/wd0.img
     # Stage where the COMMITTED ci-guest-bake.sh expects (same layout CI uses).
     echo "[bake] staging canonical-LE source tarballs into .matrix/qemu-bake ..."
-    cp /dist/txiki-canonical-le.tar.gz /dist/simde-v0.8.2.tar.gz /work/workspace/.matrix/qemu-bake/
+    stage=/work/workspace/.matrix/qemu-bake
+    # The other local recipes still consume the simde-src/ repack. This
+    # recipe verifies the original commit archive. See RUNBOOK.md for seeds.
+    commit=$(sed -n "s/^SIMDE_COMMIT=//p" /ci/ci-guest-bake.sh)
+    digest=$(sed -n "s/^SIMDE_SHA256=//p" /ci/ci-guest-bake.sh)
+    cp "/dist/simde-$commit.tar.gz" "$stage/simde-v0.8.2.tar.gz"
+    echo "$digest  $stage/simde-v0.8.2.tar.gz" | sha256sum -c -
+    test -s /dist/engine-api-floor.js || { echo "[bake] seed engine-api-floor.js per RUNBOOK.md"; exit 1; }
+    cp /dist/txiki-canonical-le.tar.gz /dist/engine-api-floor.js "$stage/"
     cp /ci/ci-guest-bake.sh /work/workspace/ci-guest-bake.sh
     echo "[bake] launching driver (this is a long TCG build)..."
     /opt/venv/bin/python3 /ci/ci-sparc-driver.py \
