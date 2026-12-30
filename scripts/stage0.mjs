@@ -84,7 +84,11 @@ Promise.all([import('node:url'), import('../libexec/clode-main.cjs')])
         }
       } : {},
       lift: function (flags) {
-        return import('../tools/lift/local.cjs').then(function (m) { return m.default.local(flags); });
+        return import('../tools/lift/local.cjs').then(function (m) {
+          return m.default.local(flags, undefined, false, function (digest) {
+            process.stderr.write('transfer-sha256=' + digest + '\n');
+          });
+        });
       }
     }).catch(function (e) {
       process.stderr.write('clode: ' + clodeMain.formatError(e) + '\n');

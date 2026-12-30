@@ -3104,3 +3104,15 @@ executable, the first launch selected the completed 2.1.353 and printed
 and logged pending=0. The next launch printed 43. Both launches traced
 the expected translated PC pair. The second left the job log unchanged
 and no pending marker. The fixtures used synthetic version numbers.
+
+### Receiving a private export
+
+With the relocated Linux x64 install as LIFT_CHECKOUT_BUILD,
+`node --test test/lift-checkout.test.cjs` passed in the test container.
+The checkout lift command exported the 2.1.354 fixture for linux-amd64.
+A second workspace with only the matching translator.manifest in its
+build directory first ran without translation. After
+`node tools/lift/accept.cjs VERSION GUEST LIBRARY TRANSFER_SHA256`
+and removal of the transfer file, it returned 43 with the expected
+translated PC pair. This used two directories on one host. Transfer
+between different machines remains UNVERIFIED.

@@ -62,3 +62,48 @@ test('private translation exports a complete verified snapshot once', t => {
   assert.throws(() => local(flags, fake), /exist/);
   assert.equal(fs.readFileSync(out, 'utf8'), 'mine');
 });
+
+test('a trusted export digest binds the target, guest, map, translator and exact copy', t => {
+  const { acceptTransfer, describe, completed, finish } = require('../tools/lift/switch.cjs');
+  const { local } = require('../tools/lift/local.cjs');
+  const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'transfer-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const v = { version: '2.1.353', path: path.join(top, 'guest') };
+  const opts = { target: 'linux-amd64', build: top, stage: top, work: path.join(top, 'target') };
+  const manifest = path.join(top, 'translator.manifest');
+  const map = path.join(top, v.version + '-' + sha('guest') + '.map');
+  const text = sha('guest') + '\nfunctions-v1\n100 101 1\n';
+  fs.writeFileSync(v.path, 'guest');
+  fs.writeFileSync(manifest, 'build');
+  fs.writeFileSync(map, text);
+  const prefix = path.basename(describe(v, opts).dir);
+  const out = path.join(top, 'copy.so');
+  let token;
+  local({ '--guest': v.path, '--map': map, '--build': top, '--work': path.join(top, 'origin'),
+    '--for': opts.target, '--out': out }, (_, args) => {
+    if (args[4] !== '--verify') fs.writeFileSync(path.join(args[3], prefix + '-00001.so'), 'library');
+    return { status: 0 };
+  }, false, digest => { token = digest; });
+  assert.match(token, /^[a-f0-9]{64}$/);
+  const receive = (settings = opts) => acceptTransfer(v, settings, out, token);
+  assert.throws(() => receive({ ...opts, target: 'netbsd-amd64' }), /transfer/);
+  for (const [file, data] of [[manifest, 'different'], [map, text.replace('101', '102')], [out, 'other']]) {
+    const original = fs.readFileSync(file);
+    fs.writeFileSync(file, data);
+    assert.throws(() => receive(), /transfer/);
+    fs.writeFileSync(file, original);
+  }
+  fs.writeFileSync(v.path, 'changed');
+  assert.throws(() => receive(), /ENOENT/);
+  fs.writeFileSync(v.path, 'guest');
+  assert.equal(completed(describe(v, opts)), null);
+  const before = describe(v, opts);
+  fs.writeFileSync(manifest, 'other');
+  assert.throws(() => finish(v, opts, () => assert.fail(), false, before.dir), /transfer inputs changed/);
+  fs.writeFileSync(manifest, 'build');
+  const selected = receive();
+  assert.equal(fs.readFileSync(selected.BLINK_LIFT, 'utf8'), 'library');
+  assert.deepEqual(receive(), selected);
+  assert.throws(() => acceptTransfer(v, opts, out, '0'.repeat(64)), /transfer/);
+  assert.deepEqual(completed(describe(v, opts)), selected);
+});

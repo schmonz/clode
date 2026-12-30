@@ -586,3 +586,29 @@ matching BLINK_BUILT. Each run checks the page-table selection and
 requires one acceptance with no retirement. These log checks establish
 selection. Use the traced instruction fixtures to measure actual entry.
 Unset both variables for the ordinary test.
+
+### Receiving your own export
+
+Only use an export from your own trusted translator. Anyone who can
+replace both the library and the digest can supply executable code.
+
+1. Run the checkout lift command above with the receiving target.
+   Read the 64 hex digits after `transfer-sha256=` directly from the
+   successful build's stderr. Keep that value separate from the file
+   transfer. It binds the target, guest, numeric map, translator
+   manifest and library bytes. It is distinct from the file checksum.
+2. Copy the one library privately. On the receiver set CLODE_LIFT_WORK,
+   CLODE_LIFT_STAGE and CLODE_LIFT_BUILD as above. The installed guest
+   and staged map must match the build. The build directory needs only
+   the trusted, matching translator.manifest for this step. Leave
+   CLODE_LIFT_BACKGROUND unset on machines without a local translator.
+3. Use the independently recorded value for TRANSFER_SHA256 and run
+   the following command in the receiving checkout.
+
+```sh
+node tools/lift/accept.cjs "$VERSION" "$GUEST" "$LIBRARY" "$TRANSFER_SHA256"
+```
+
+This checks a private copy before making it available to the launcher.
+An existing completed translation with different bytes is left intact
+and the command reports a mismatch. Keep the trusted inputs immutable.

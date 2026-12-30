@@ -107,4 +107,24 @@ assert.equal(choose([next, v], opts)?.selected, next, before);
   launch(true, false, '43\n');
   assert.equal(readLog(), before);
   assert.ok(!pending());
+
+  const exported = path.join(root, 'transfer.so');
+  const result = spawnSync(process.execPath, ['scripts/stage0.mjs', 'lift', '--for', opts.target,
+    '--guest', next.path, '--map', map, '--build', opts.build, '--work', opts.work, '--out', exported],
+    { env, encoding: 'utf8', timeout: 30000 });
+  assert.equal(result.status, 0, result.stderr);
+  const token = result.stderr.match(/^transfer-sha256=([a-f0-9]{64})$/m);
+  assert.ok(token, result.stderr);
+  env.CLODE_LIFT_WORK = path.join(root, 'receiver');
+  env.CLODE_LIFT_BUILD = path.join(root, 'manifest-only');
+  fs.mkdirSync(env.CLODE_LIFT_BUILD, { mode: 0o700 });
+  fs.copyFileSync(path.join(opts.build, 'translator.manifest'),
+    path.join(env.CLODE_LIFT_BUILD, 'translator.manifest'));
+  delete env.CLODE_LIFT_BACKGROUND;
+  delete env.CLODE_LIFT_MAPS;
+  launch(false, false, '43\n');
+  execFileSync(process.execPath, ['tools/lift/accept.cjs', next.version, next.path, exported, token[1]],
+    { env, timeout: 30000 });
+  fs.unlinkSync(exported);
+  launch(true, false, '43\n');
 });

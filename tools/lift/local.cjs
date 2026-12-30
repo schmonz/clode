@@ -34,7 +34,13 @@ function identity(name, digest, map, build) {
   return { prefix, target, count, expected: [digest, sha(data), sha(manifest)].join(':') };
 }
 
-function local(flags, run = spawnSync, early = false) {
+function transferDigest(prefix, library) {
+  const stat = fs.lstatSync(library);
+  if (!stat.isFile() || stat.size > 512 * 1024 * 1024) throw new Error('invalid transfer file');
+  return sha('clode-lift-transfer-v1:' + prefix + ':' + sha256Of(library));
+}
+
+function local(flags, run = spawnSync, early = false, report) {
   const name = flags['--for'] || targetFromNode(process.platform, process.arch);
   const [guest, map, build, work, out] = ['guest', 'map', 'build', 'work', 'out']
     .map(k => path.resolve(flags['--' + k]));
@@ -62,10 +68,12 @@ function local(flags, run = spawnSync, early = false) {
     fs.chmodSync(tmp, 0o600);
     const count = String(Number(latest.slice(-8, -3)));
     invoke('verification', early ? [tmp, '--verify-prefix', count] : [tmp, '--verify']);
+    const digest = report && !early && transferDigest(prefix, tmp);
     fs.linkSync(tmp, out);
+    if (digest) report(digest);
   } finally {
     fs.unlinkSync(tmp);
   }
   return out;
 }
-module.exports = { local, guestHash, identity, privateDir };
+module.exports = { local, guestHash, identity, privateDir, transferDigest };

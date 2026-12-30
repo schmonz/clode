@@ -4,7 +4,7 @@ const path = require('node:path');
 const { sha256Of } = require('../../libexec/clode-net.cjs');
 const { checkLauncherFloor } = require('../../libexec/machine-code-policy.cjs');
 const { targetFromNode } = require('../../scripts/canonical-name.cjs');
-const { local, privateDir, identity, guestHash } = require('./local.cjs');
+const { local, privateDir, identity, guestHash, transferDigest } = require('./local.cjs');
 const { read } = require('./record.cjs');
 
 function config(env) {
@@ -42,9 +42,10 @@ function earlyInfo(info) {
   return { ...info, dir: info.dir + '.early' };
 }
 
-function finish(v, opts, make = local, early = false) {
+function finish(v, opts, make = local, early = false, inputDir) {
   if (opts.disabled) return null;
   const input = describe(v, opts);
+  if (inputDir && input.dir !== inputDir) throw new Error('transfer inputs changed');
   const info = early ? earlyInfo(input) : input;
   const found = completed(info);
   if (found) return found;
@@ -61,6 +62,26 @@ function finish(v, opts, make = local, early = false) {
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+// The digest must come independently from the user's own trusted export.
+// A digest supplied alongside an unknown library cannot establish trust.
+function acceptTransfer(v, opts, source, digest) {
+  if (opts.disabled) throw new Error('translation disabled');
+  const { dir } = describe(v, opts);
+  const prefix = path.basename(dir);
+  function check(file) {
+    if (transferDigest(prefix, file) !== digest) throw new Error('transfer digest mismatch');
+  }
+  check(source);
+  const result = finish(v, opts, flags => {
+    const out = flags['--out'];
+    fs.copyFileSync(source, out, fs.constants.COPYFILE_EXCL);
+    fs.chmodSync(out, 0o600);
+    check(out);
+  }, false, dir);
+  check(result.BLINK_LIFT);
+  return result;
 }
 
 function prepareBatches(v, opts, make) {
@@ -89,4 +110,4 @@ function choose(versions, opts) {
   return fallback;
 }
 
-module.exports = { prepareBatches, choose, finish, config, describe, completed };
+module.exports = { acceptTransfer, prepareBatches, choose, finish, config, describe, completed };
