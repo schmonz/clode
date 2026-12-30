@@ -109,7 +109,9 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     fs.unlinkSync(out);
     return library;
   }
-  for (const [target, machine] of [['linux-x64', 62], ['netbsd-arm64', 183]]) {
+  for (const [target, machine] of [
+    ['linux-arm64', 183], ['netbsd-x64', 62], ['linux-x64', 62], ['netbsd-arm64', 183],
+  ]) {
     const r = build(text, target);
     assert.equal(r.status, 0, r.stderr);
     const library = fs.readFileSync(out);
@@ -119,6 +121,8 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
       assert.equal(check.status, status, check.stderr);
     }
     verify(library, 0);
+    const wrongMachine = machine === 62 ? 'linux-arm64' : 'netbsd-x64';
+    assert.equal(run(LIFT_TOOL, [LIFT_GUEST, map, wrongMachine, out, '--verify']).status, 1);
     const shoff = Number(library.readBigUInt64LE(40));
     const sections = Array.from({ length: library.readUInt16LE(60) }, (_, i) => shoff + 64 * i);
     const rela = sections.find(off => library.readUInt32LE(off + 4) === 4);

@@ -2860,3 +2860,14 @@ the logged-out prompt map increased by one byte each. Both orders still
 produced identical combined maps with 8,524 rows and 834,882 reached PCs.
 `LIFT_RUNTIME=build/lift/lift-runtime node --test test/lift-map.test.cjs`
 with the helper from the private build passed all seven tests.
+
+### Additional page-table targets
+
+On the Intel Mac, `LIFT_TOOL=... LIFT_GUEST=... LIFT_NM=... LIFT_EXPORT=... node --test test/lift-tool.test.cjs`
+first failed with unsupported target for linux-arm64. After adding the
+two triples the generator test passed in 54 seconds for linux-arm64,
+netbsd-x64, linux-x64 and netbsd-arm64, including wrong-machine refusal
+and warm-cache comparisons. On Linux x64, `BLINK_BUILT=/tmp/tr69 LIFT_BUNDLE=... node --test test/lift-tool.test.cjs`
+passed the execution test with both x64 bundles. Each invocation skipped
+the other role. Native NetBSD x64 and both arm64 runs of these bundles
+remain UNVERIFIED. No default memory choice changed.

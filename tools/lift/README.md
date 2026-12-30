@@ -71,9 +71,9 @@ private directory for LIFT_EXPORT.
 LIFT_EXPORT="$private" node --test --test-name-pattern='translator emits' test/lift-tool.test.cjs
 ```
 
-The test exercises both targets. To translate one map yourself, run
-`lift-tool GUEST MAP TARGET NEW_LIBRARY`. TARGET is linux-x64 or
-netbsd-arm64. Choose a new path on a filesystem supporting hard links.
+The test exercises four targets. To translate one map yourself, run
+`lift-tool GUEST MAP TARGET NEW_LIBRARY`. TARGET is linux-x64, linux-arm64,
+netbsd-x64 or netbsd-arm64. Choose a new path on a filesystem supporting hard links.
 The tool refuses to replace a file.
 
 The first line of MAP is the lowercase SHA-256 of the guest. For an
@@ -159,7 +159,11 @@ build. An interrupted invocation can leave private temporary files.
 
 ## Check the linked library
 
-Every publication checks the target, mapped size, descriptor identities,
+The cache and snapshot path include the full target name. Verification
+checks the ELF machine. It cannot distinguish two operating systems on
+the same architecture.
+
+Every publication checks the architecture, mapped size, descriptor identities,
 relative relocations, ranges and lookup of every completed entry against
 its linked symbol. The same consistency check for a complete, unstripped
 output is available separately.

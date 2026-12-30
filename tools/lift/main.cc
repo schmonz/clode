@@ -265,6 +265,14 @@ struct Progress {
   size_t hits = 0, built = 0, published = 0;
 };
 
+static Triple targetTriple(StringRef name) {
+  if (name == "linux-x64") return Triple("x86_64-unknown-linux");
+  if (name == "linux-arm64") return Triple("aarch64-unknown-linux");
+  if (name == "netbsd-x64") return Triple("x86_64-unknown-netbsd");
+  if (name == "netbsd-arm64") return Triple("aarch64-unknown-netbsd");
+  fail("unsupported target");
+}
+
 static void translate(const Image &image, StringRef target, std::string output,
                       const Options &options, Progress &progress) {
   const auto &cache = options.cache;
@@ -277,9 +285,8 @@ static void translate(const Image &image, StringRef target, std::string output,
     if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) fail("cannot lock snapshot directory");
     output += "/" + digest(image.guestHash + image.mapHash + LIFT_BUILD + target.str());
   }
-  bool arm = target == "netbsd-arm64";
-  if (!arm && target != "linux-x64") fail("unsupported target");
-  Triple triple(arm ? "aarch64-unknown-netbsd" : "x86_64-unknown-linux");
+  auto triple = targetTriple(target);
+  const bool arm = triple.getArch() == Triple::aarch64;
   InitializeAllTargetInfos();
   InitializeAllTargets();
   InitializeAllTargetMCs();
@@ -418,8 +425,7 @@ int main(int argc, char **argv) {
     options.budget.check("parse", (guest->getBufferSize() + map->getBufferSize() + 1023) / 1024);
     auto image = parse(guest->getBuffer(), map->getBuffer(), options.budget);
     if (verify) {
-      StringRef target(argv[3]);
-      if (target != "netbsd-arm64" && target != "linux-x64") fail("unsupported target");
+      const auto triple = targetTriple(argv[3]);
       if (prefix) {
         auto n = positiveDecimal(argv[6]);
         if (n > image.units.size()) fail("invalid checkpoint size");
@@ -428,7 +434,7 @@ int main(int argc, char **argv) {
         image.units.resize(n);
       }
       orderForPublication(image);
-      verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), target == "netbsd-arm64", image);
+      verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), triple.getArch() == Triple::aarch64, image);
       return 0;
     }
     Progress progress;
