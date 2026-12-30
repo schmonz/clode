@@ -2371,11 +2371,17 @@ container was removed after the verified pull.
 The separate direct-memory trial on NetBSD amd64 at `6fcf71bf` failed before
 its soak: `BAUDE_MEMORY=direct` exited 250 with `mmap() crisis` while its
 fixed guest map could not be placed (report `report-direct-nb-amd64.txt`,
-cksum `1307918973 3320`). The ordinary gate after the host restriction
-measured a page-table choice; an explicit direct request after that change is
-UNVERIFIED. The separate Ubuntu arm64 direct-memory trial was not run after
-the relay lost authentication; the ordinary gate measured its page-table
-default. Neither host joins the proven-direct list.
+cksum `1307918973 3320`). On `d7ed6a35`, the ordinary gate also tested
+an explicit direct request with a small guest. From `lift1-gate/`,
+`grep 'BAUDE_MEMORY=direct' sig/{nb-amd64,ubuntu-arm64}/t-baude-unpack.log`
+shows the NetBSD test skipped with `memory: page table (not possible on this host)`.
+The test checks exit 0 and `hello` before skipping, so the fallback worked.
+The Ubuntu test passed with direct memory. That single guest does not
+establish that the full workload can run 100 times in direct memory.
+Both ordinary gates reported page tables as the default. Neither host joins
+the proven-direct list. The separate Ubuntu direct soak remains UNVERIFIED.
+On 2026-12-30 the M1 relay's SSH checks to localhost ports 1213 (Ubuntu)
+and 2230 (NetBSD) both returned `Connection refused` (exit 255).
 
 Plan scratch cleanup: after the ordinary gates,
 `find ~/lift-green/plan1 -type f -name '*.so'` on pet found none. The seven
