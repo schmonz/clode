@@ -2449,3 +2449,58 @@ including 50 with `-j`. Median time for 100,000 calls was 8.99 ms plain
 and 22.86 ms with the library. The relay removed its scratch. See
 `table-trial-1230/results-ubuntu-arm64.BMS89I/report.txt` (cksum
 `728170700 3258`) and the three TAP logs alongside it.
+
+## First generated page-table blocks (2026-12-30)
+
+The user accepted native M1 translation timing to start Plan 2. Timing
+inside an M1 VM is still outstanding. On the M1 Mac, `sh measure.sh` from
+`table-trial-1230/timing-mac.tgz` ran the earlier Remill .8 prototype
+with one worker. For hard, vec and litmus it translated 19, 90 and 38
+functions respectively to two targets in 3.97, 0.45 and 1.00 seconds.
+The first run used 0.31 CPU seconds. Each fixture ran once. Comparing
+`grep 'result[.]' intel-time.log` with the same command on
+`timing-mac-results.HKj0Ay/measure.log` showed matching checksums and sizes
+for all six objects and three maps. These timings cover the prototype only.
+
+The new [standalone tool](../tools/lift/README.md) accepts just two register
+instruction forms. Blink handles every guest memory operation. On Linux
+x64, running the static fixture with `prefix` and `access` natively gave
+`faults=1 word=1 result=42` for each. Its SHA-256 was
+`60e39e0ebe36c2e4f814a0162ca270e3198ffc60811af78bcfc296e86ae262b5`.
+The map requests the instructions at 0x401a3b and 0x401a46.
+
+On the Intel Mac the translator test in `test/lift-tool.test.cjs` passed.
+It refused an unsupported target, invalid maps, a truncated guest, an
+overlapping load segment and a guest load instruction. Running
+`lift-tool guest map TARGET repeat.so` for each target and comparing with
+`cmp library.so repeat.so` found no differences. For both libraries,
+`llvm-readelf -r` listed three relative relocations and
+`llvm-readelf --dyn-syms` showed only the null symbol and the 160-byte
+lift_lib descriptor. The library checksums were `1869519917 2480` for
+Linux x64 and `2922719589 2608` for NetBSD arm64.
+
+On Linux x64 the generated block test passed under `-m` and `-m -j`.
+The trace required prefix → access and resume → return when starting
+at the prefix, and only resume → return when starting at the load.
+Both paths matched native output. A changed guest with the same build ID,
+a different map identity and a different translator identity each ran
+plainly with no translated calls. See the tool README for the commands.
+
+The Linux x64 run with `BLINK_BUILT=/tmp/tr1` and the linux-x64
+`LIFT_BUNDLE` used `node --test test/lift-tool.test.cjs test/blink-lift.test.cjs test/baude-unpack.test.cjs test/blink-build.test.cjs`.
+It passed 149 tests with zero failures and eight skips. The skips covered
+translation on the build host (run separately), the core limit, a BSD-only
+test and five cases requiring alternate Blink builds. The saved log is
+`baude-arm64-drop/lift2a-1230/plan2a.tests` (cksum `3758890005 14491`).
+
+On NetBSD 11 arm64, the relay applied 66/66 patches from `6be782c6`
+in 10 seconds and verified the same guest SHA-256 as on Linux x64.
+With the NetBSD bundle generated on the Intel Mac,
+`node --test --test-reporter=tap --test-name-pattern='generated blocks run' test/lift-tool.test.cjs`
+reported one pass, zero failures, zero skips in 188 ms. The relay removed
+its scratch. The manifest in `lift2a-1230/results-netbsd-arm64.n3LwMk`
+matched, including `report.txt` (cksum `1937890912 2037`).
+
+This checks execution of the library on arm64. Translation inside the VM,
+incremental reuse, ordering for generated memory accesses and the translated
+Claude Code gates remain outstanding. Keep PIE and the release block.
