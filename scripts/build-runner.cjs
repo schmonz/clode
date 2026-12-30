@@ -39,6 +39,7 @@
 // rebuild all 42 legs on every edit to a file that compiles nothing.
 
 const fs = require('node:fs');
+const path = require('node:path');
 
 const G = require('./build-graph.cjs');
 
@@ -165,6 +166,178 @@ function checkOutputs(step, paths, existsFn) {
     + 'Fix the step, or fix its `outputs` in scripts/build-graph.cjs if it no longer writes that.');
 }
 
+// Content receipts for a complete local build. Persist only hashes and the epoch.
+// Never accept a partial/failed build, never infer currency from mtimes, and never
+// rely on the receipt for the existence checks at each step boundary.
+function snapshot(paths, env = process.env) {
+  const { createHash } = require('node:crypto');
+  const { findTool } = require('../libexec/clode-hosttools.cjs');
+  const { execFileSync } = require('node:child_process');
+  const os = require('node:os');
+  const hash = (value) => createHash('sha256').update(value).digest('hex');
+  const key = (...values) => hash(JSON.stringify(values));
+  const seen = new Map();
+  function fingerprint(file, root = file) {
+    if (seen.has(file)) return seen.get(file);
+    const stat = fs.lstatSync(file);
+    let content;
+    if (stat.isFile()) content = hash(fs.readFileSync(file));
+    else if (stat.isDirectory()) {
+      content = fs.readdirSync(file).sort().filter((name) => name !== '.git')
+        .map((name) => fingerprint(path.join(file, name), root));
+    } else if (stat.isSymbolicLink() && file !== root) {
+      // Vendor examples contain links back to their parent directory. Include
+      // the link text and require its target to be covered by this same walk.
+      const rel = path.relative(fs.realpathSync(root), fs.realpathSync(file));
+      if (path.isAbsolute(rel) || rel.split(path.sep).some((p) => p === '..' || p === '.git')) {
+        throw new Error('external link at ' + file);
+      }
+      content = fs.readlinkSync(file);
+    } else throw new Error('unsupported file at ' + file);
+    const digest = key(file, stat.mode, content);
+    seen.set(file, digest);
+    return digest;
+  }
+  const files = (list) => list.map((file) => fingerprint(file));
+  function outputs(list) {
+    try { return key(files(list)); }
+    catch (err) { if (err.code === 'ENOENT') return null; throw err; }
+  }
+  function tool(name) {
+    const file = findTool(name, { env });
+    return file ? [file, fingerprint(fs.realpathSync(file))] : null;
+  }
+  const settings = Object.entries(env)
+    .filter(([k]) => /^(CLODE_|CMAKE_|CCACHE_|ASDF_|NODE_|ESBUILD_|npm_config_|MACOSX_|LC_)/i.test(k)
+      || /^(PATH|HOME|TMPDIR|SOURCE_DATE_EPOCH|CC|CXX|AS|AR|LD|RANLIB|.*FLAGS|.*_PATH|CPATH|SDKROOT|DEVELOPER_DIR|ARCHS|LANG)$/.test(k))
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+  const common = key(paths.repo, paths.target, process.platform, process.arch, os.release(),
+    process.version, fingerprint(process.execPath), files(paths.common), files(paths.recipe),
+    settings, ['node', 'npm', 'git'].map(tool));
+  const compiler = tool(env.CC || 'cc');
+  if (!compiler || (env.CXX && !tool(env.CXX))) throw new Error('unresolved compiler');
+  const version = execFileSync(compiler[0], ['--version'],
+    { encoding: 'utf8', env, stdio: 'pipe' });
+  const tools = ['cmake', 'ccache', 'make', 'gmake', 'ninja', 'ar', 'ranlib', 'ld',
+    'as', 'strip', 'codesign', 'xcrun', env.CXX || 'c++'].map(tool);
+  if (process.platform === 'darwin' && compiler[0] === '/usr/bin/cc') {
+    // /usr/bin/cc is a dispatcher. Follow the active developer directory too.
+    const actual = execFileSync('/usr/bin/xcrun', ['--find', 'cc'], { env, encoding: 'utf8' }).trim();
+    tools.push(fingerprint(fs.realpathSync(actual)));
+  }
+  const overrides = [env.CLODE_ESBUILD, env.ESBUILD_BINARY_PATH, env.CLODE_BOOTSTRAP_MANIFEST,
+    env.CLODE_TJS].filter((p) => p && path.resolve(p) !== paths.compiled[0])
+    .map((p) => fingerprint(fs.realpathSync(p)));
+  const engineKey = key(common, paths.checkout, paths.compiled, files(paths.engine),
+    compiler, version, tools, overrides);
+  const bundleKey = key(common, files(paths.bundle),
+    env.ESBUILD_BINARY_PATH && fingerprint(fs.realpathSync(env.ESBUILD_BINARY_PATH)));
+  const assemblyKey = key(files(paths.sources));
+  // CMake seeds compiler and flags only on the first configure. A graph miss
+  // with changed options must not inherit the previous configuration.
+  const buildRoot = env.CLODE_TJS_BUILD || path.join(env.CLODE_TJS_LOCAL_ROOT || env.TMPDIR
+    || os.tmpdir(), 'clode-tjs-build');
+  const cmakeRoot = path.join(buildRoot, 'graph-' + engineKey.slice(0, 20));
+  // Validate the two pinned checkouts too, without hashing Git object databases.
+  const git = path.join(paths.checkout, '.git');
+  const revisions = [git, path.join(git, 'clode-vendor', 'c-ares', '.git')]
+    .flatMap((dir) => ['HEAD', 'refs', 'packed-refs'].map((name) => path.join(dir, name)))
+    .filter((file) => fs.existsSync(file));
+  const configured = [];
+  if (fs.existsSync(cmakeRoot)) {
+    for (const dir of fs.readdirSync(cmakeRoot).sort()) {
+      for (const name of ['build', 'build-host-tjsc', 'build-depscan']) {
+        const root = path.join(cmakeRoot, dir, name);
+        const cache = path.join(root, 'CMakeCache.txt');
+        if (!fs.existsSync(cache)) continue;
+        configured.push(cache);
+        const text = fs.readFileSync(cache, 'utf8');
+        for (const line of text.split(/\r?\n/)) {
+          const m = /^CMAKE_(?:COMMAND|C_COMPILER|CXX_COMPILER|C_COMPILER_LAUNCHER|AR|LINKER|MAKE_PROGRAM|RANLIB):[^=]+=(.+)$/.exec(line);
+          if (m && path.isAbsolute(m[1])) configured.push(fs.realpathSync(m[1]));
+        }
+        const simde = path.join(root, '_deps', 'simde-src');
+        if (fs.existsSync(simde)) configured.push(simde);
+      }
+    }
+  }
+  // Resolve THIS under the actual bundle Node. The tjs shim reports an emulated
+  // Node version, which can name a different toolchain directory.
+  const toolchain = paths.toolchain || require('./platform-tag.cjs').toolchainDir(paths.repo);
+  const main = paths.bundles.find((file) => path.basename(file) === 'clode-main.bundle.cjs');
+  const stale = fs.existsSync(main) && require('../libexec/clode-build.cjs')
+    .staleLibexecSource(main, path.join(paths.repo, 'libexec'));
+  return {
+    engineKey, bundleKey, assemblyKey,
+    engine: outputs([paths.checkout, ...revisions, ...paths.compiled, ...configured]),
+    bundle: stale ? null : outputs([toolchain, ...paths.bundles]),
+    assembly: outputs([...paths.assembly, paths.modules,
+      ...(fs.existsSync(paths.signature) ? [paths.signature] : [])]),
+    builder: outputs(paths.builder), cmakeRoot,
+  };
+}
+
+function reuseFor(o, ctx, plan, log) {
+  const env = ctx.env;
+  // Never impose Node on an engine-only machine. Foreign toolchains, injected
+  // graphs and explicit handoffs retain their existing execution semantics.
+  if ((!o.reuse && ctx.execFileSync) || o.dryRun || o.graph || o.existsFn || o.only || o.runsOn
+      || process.platform === 'win32'
+      || env.CLODE_TJS_CROSS_FILE || env.CLODE_TJS_TARGET || env.CLODE_TJS_MACOS_SDK
+      || env.CLODE_COSMOCC || env.CLODE_MAIN_BUNDLE || env.CMAKE_TOOLCHAIN_FILE
+      || env.CLODE_TJS_WIN_MINGW || env.CLODE_TJS_WIN_MSVC || env.SDKROOT
+      || env.CLODE_LIBEXEC || env.NODE_OPTIONS || env.NODE_PATH || env.CPATH
+      || env.C_INCLUDE_PATH || env.CPLUS_INCLUDE_PATH || env.LIBRARY_PATH
+      || plan.length !== 5) return null;
+  const stamp = path.join(ctx.repo, 'build', '.graph-reuse.json');
+  // Stage0 currently picks the newest bundle. Don't certify ambiguous inputs.
+  const build = path.dirname(stamp);
+  if (fs.existsSync(build) && fs.readdirSync(build).some((dir) => dir !== 'bundle'
+      && fs.existsSync(path.join(build, dir, 'clode-main.bundle.cjs')))) return null;
+  function capture() {
+    const paths = G.reusePaths(ctx);
+    if (!globalThis.tjs) {
+      paths.toolchain = ctx.toolchain;
+      return snapshot(paths, env);
+    }
+    // Hash the large checkout in one call using the Node already required
+    // for the bundle. No application environment or paths in shell code.
+    const script = 'const runner = require("./scripts/build-runner.cjs");'
+      + 'process.stdout.write(JSON.stringify(runner.snapshot(JSON.parse(process.argv[1]))))';
+    return JSON.parse(require('node:child_process').execFileSync('node',
+      ['-e', script, JSON.stringify(paths)], { cwd: ctx.repo, env, encoding: 'utf8' }));
+  }
+  const before = capture();
+  const { cmakeRoot } = before;
+  let saved;
+  try { saved = JSON.parse(fs.readFileSync(stamp, 'utf8')); } catch { /* cold or torn */ }
+  const same = (...keys) => keys.every((k) => saved && before[k] && before[k] === saved[k]);
+  const engine = same('engineKey', 'engine');
+  const bundle = same('bundleKey', 'bundle');
+  function hit(step, current) {
+    if (step.id === G.ROOT_ID) return engine && bundle && same('assemblyKey', 'assembly', 'builder')
+      && !!current.env.SOURCE_DATE_EPOCH && current.env.SOURCE_DATE_EPOCH === saved.epoch;
+    return step.phase === 'engine' ? engine : bundle;
+  }
+  function publish(epoch) {
+    const after = capture();
+    if (before.engineKey !== after.engineKey || before.bundleKey !== after.bundleKey
+        || before.assemblyKey !== after.assemblyKey
+        || (engine && before.engine !== after.engine) || (bundle && before.bundle !== after.bundle)) {
+      log('build-graph: inputs changed during build, not recording reuse');
+      return;
+    }
+    delete after.cmakeRoot;
+    const tmp = fs.mkdtempSync(path.join(path.dirname(stamp), '.graph-'));
+    try {
+      const file = path.join(tmp, 'receipt');
+      fs.writeFileSync(file, JSON.stringify({ ...after, epoch }));
+      fs.renameSync(file, stamp);
+    } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+  }
+  return { hit, publish, cmakeRoot };
+}
+
 // ---- the run --------------------------------------------------------------------------------
 
 // runGraph({ target, runsOn, only, dryRun, execFileSyncFn, nowFn, graph, existsFn, logFn,
@@ -282,6 +455,9 @@ function runGraph(opts) {
   over.buildsEngine = plan.some((step) => step.id === 'engine.compile');
   const ctx = G.defaultContext(over);
 
+  let reuse, epoch;
+  const warn = (err) => logFn('build-graph: reuse unavailable: ' + err.message.slice(0, 240));
+  try { reuse = reuseFor(o, ctx, plan, logFn); } catch (err) { warn(err); }
   const ran = [];
   const timings = [];
   const traceSteps = [];
@@ -310,16 +486,23 @@ function runGraph(opts) {
       // So nothing is recorded until the step has BOTH run and produced what it declared.
       const started = nowFn();
       let ms = 0;
+      let reused = false;
       try {
+        let current = ctx;
         if (step.id === G.ROOT_ID) {
           const { builderEnvironment } = require('../libexec/build-time.cjs');
           // Preserve lazy context fields and keep the source epoch local to bootstrap.
           const assembly = Object.create(ctx);
           assembly.env = builderEnvironment(ctx.repo, ctx.env, o.reproducible);
-          step.run(assembly);
-        } else {
-          step.run(ctx);
+          epoch = assembly.env.SOURCE_DATE_EPOCH;
+          current = assembly;
         }
+        reused = !!reuse && reuse.hit(step, current);
+        if (!reused && reuse && step.phase === 'engine') {
+          current = Object.create(ctx);
+          current.env = { ...ctx.env, CLODE_TJS_BUILD: reuse.cmakeRoot };
+        }
+        if (!reused) step.run(current);
         ms = nowFn() - started;
         checkOutputs(step, derive(step, 'outputs', () => step.outputs(ctx)), existsFn);
       } catch (e) {
@@ -344,11 +527,14 @@ function runGraph(opts) {
         // both fields, and a viewer reading this line is reading history, not a spinner.
         done: count === undefined ? 0 : count,
         elapsedMs: ms,
-        state: 'finished',
+        state: reused ? 'reused' : 'finished',
       });
-      ran.push(step.id);
+      if (!reused) ran.push(step.id);
       timings.push({ id: step.id, phase: step.phase, runsOn: step.runsOn, ms, count });
-      logFn(stepLine(step, ms, count));
+      logFn(stepLine(step, ms, count) + (reused ? ' reused=true' : ''));
+    }
+    if (reuse && ran.length) {
+      try { reuse.publish(epoch); } catch (err) { warn(err); }
     }
   } finally {
     // WIN OR LOSE, for the same reason libexec/clode-build.cjs records one: a failed build's
@@ -460,4 +646,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { runGraph, parseArgs, main, stepLine, checkInputs, checkOutputs, derive, USAGE };
+module.exports = { snapshot, runGraph, parseArgs, main, stepLine, checkInputs, checkOutputs, derive, USAGE };

@@ -88,3 +88,149 @@ test('Git-free reproducible assembly rejects missing and empty epochs and accept
   assert.doesNotThrow(() => assembly(repo, {}, [...flags, '--plan']));
   assert.doesNotThrow(() => assembly(repo, {}, flags, { only: 'engine.bytecode' }));
 });
+
+const { shTest } = require('./posix-host.cjs');
+
+// Drive the real graph with tiny producers. Only the child processes are faked.
+function repeatFixture(t) {
+  const repo = scratch(t);
+  const at = (...parts) => path.join(repo, ...parts);
+  function put(rel, bytes = 'good') {
+    const file = at(rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, bytes);
+    return file;
+  }
+  for (const rel of [...graph.recipeFiles(), ...graph.bundleInputs(), graph.EMITTER_REL,
+    'scripts/build-graph.cjs', 'scripts/build-runner.cjs', 'scripts/stage0.mjs',
+    'scripts/bootstrap-engine.sh', 'scripts/build-tjs-boot.sh', 'scripts/bootstrap-engine.manifest.json',
+    'scripts/build-scratch.cjs', 'scripts/canonical-name.cjs', 'scripts/lib/npm-cli.cjs',
+    'scripts/engine-recipe.cjs', 'build.sh', '.tool-versions', 'UPSTREAM_PIN',
+    'package.json', 'deps/claude/package.json', 'deps/claude/package-lock.json']) {
+    put(rel, fs.readFileSync(path.resolve(__dirname, '..', rel)));
+  }
+  const env = { PATH: at('bin'), HOME: repo, SOURCE_DATE_EPOCH: '1', CLODE_TJS_BUILD: at('cmake'),
+    CLODE_TJS_OUT: at('out'), CLODE_TJS_VENDOR: at('vendor'), CLODE_DEPS: at('deps-store') };
+  const context = { toolchain: at('tools'), out: at('builder') };
+  const outputs = graph.bundleOutputPaths({ repo });
+  const source = 'vendor/txiki.js/src';
+  const compiled = 'out/' + (process.platform === 'win32' ? 'tjs.exe' : 'tjs');
+  const calls = [];
+  const cmakeRoots = [];
+  const compiler = put('bin/cc', '#!/bin/sh\necho compiler-one\n');
+  fs.chmodSync(compiler, 0o755);
+  function build(opts = {}) {
+    calls.length = 0;
+    const result = runner.runGraph({ repo, context, env, traceLog: at('trace'), logFn() {}, reuse: true,
+      execFileSyncFn(file, args, options) {
+        if (args.includes('--source-only')) {
+          calls.push('source');
+          put('vendor/txiki.js/.git/HEAD', 'pinned');
+          put(source + '/js/main.js');
+          put(source + '/native.c');
+        } else if (args.includes('--regen-only')) {
+          calls.push('bytecode');
+          put(source + '/bundles/c/main.c', 'intermediate');
+        } else if (args.includes('--build-only')) {
+          calls.push('compile');
+          cmakeRoots.push(options.env.CLODE_TJS_BUILD);
+          put(source + '/bundles/c/main.c');
+          put(compiled);
+        } else if (args.includes(graph.EMITTER_REL)) {
+          calls.push('bundle');
+          put('tools/esbuild');
+          for (const out of outputs) put(path.relative(repo, out));
+        } else if (args.includes('bootstrap')) {
+          calls.push('bootstrap');
+          put('deps-store/node_modules/a/index.js');
+          put('builder');
+        } else assert.fail(args);
+      }, ...opts });
+    assert.equal(result.ran.length, calls.length);
+    return [...calls];
+  }
+  const cold = ['source', 'bytecode', 'compile', 'bundle', 'bootstrap'];
+  assert.deepEqual(build(), cold);
+  return { at, build, env, cold, put, source, compiled, compiler, cmakeRoots };
+}
+
+shTest('validated repeat skips all five producers and follows the changed dependency only', (t) => {
+  const { build, put, env } = repeatFixture(t);
+  assert.deepEqual(build(), []);
+  put('UPSTREAM_PIN', 'claude-code 1.0.0');
+  assert.deepEqual(build(), ['bundle', 'bootstrap']);
+  put('libexec/clode-main.cjs', 'edit');
+  assert.deepEqual(build(), ['bundle', 'bootstrap']);
+  put('tools/esbuild', 'altered');
+  assert.deepEqual(build(), ['bundle', 'bootstrap']);
+  put('scripts/stage0.mjs', 'edit');
+  assert.deepEqual(build(), ['bootstrap']);
+  put('deps-store/node_modules/a/index.js', 'edit');
+  assert.deepEqual(build(), ['bootstrap']);
+  assert.deepEqual(build(), []);
+  delete env.SOURCE_DATE_EPOCH;
+  assert.ok(build().includes('bootstrap'));
+  assert.ok(build().includes('bootstrap'));
+});
+
+shTest('validated repeat checks mutable vendor, missing outputs and same-size corruption', (t) => {
+  const { build, at, put, compiled, source } = repeatFixture(t);
+  put('builder', 'evil');
+  assert.deepEqual(build(), ['bootstrap']);
+  fs.unlinkSync(at('build/bundle/postject/dist/api.js'));
+  assert.deepEqual(build(), ['bundle', 'bootstrap']);
+  put('vendor/txiki.js/.git/HEAD', 'other');
+  assert.ok(build().includes('source'));
+  fs.unlinkSync(at(compiled));
+  assert.ok(build().includes('compile'));
+  for (const rel of [source + '/native.c', source + '/bundles/c/main.c', compiled]) {
+    const before = fs.statSync(at(rel));
+    put(rel, 'evil');
+    fs.utimesSync(at(rel), before.atime, before.mtime);
+    const calls = build();
+    assert.ok(calls.includes('compile') && calls.includes('bootstrap'));
+    assert.equal(fs.readFileSync(at(rel), 'utf8'), 'good');
+    assert.deepEqual(build(), []);
+  }
+});
+
+shTest('validated repeat checks target, flags, tool bytes, pin and epoch', (t) => {
+  const { build, put, env, compiler, cmakeRoots } = repeatFixture(t);
+  const target = graph.defaultContext().target === 'linux-x64' ? 'macos-arm64' : 'linux-x64';
+  assert.ok(build({ target }).includes('compile'));
+  env.CFLAGS = '-DTEST';
+  assert.ok(build({ target }).includes('compile'));
+  assert.notEqual(cmakeRoots.at(-2), cmakeRoots.at(-1));
+  fs.appendFileSync(compiler, '# changed\n');
+  assert.ok(build({ target }).includes('compile'));
+  assert.notEqual(cmakeRoots.at(-2), cmakeRoots.at(-1));
+  put('engine/PINS.md', 'new pin');
+  assert.ok(build({ target }).includes('compile'));
+  env.SOURCE_DATE_EPOCH = '2';
+  assert.ok(build({ target }).includes('bootstrap'));
+  assert.deepEqual(build({ target }), []);
+  env.CLODE_TJS_CROSS_FILE = put('cross.cmake', 'first');
+  assert.ok(build({ target }).includes('compile'));
+  put('cross.cmake', 'other');
+  assert.ok(build({ target }).includes('compile'));
+});
+
+shTest('validated repeat preserves the assembly freshness check and leaves ambiguous selection uncached', (t) => {
+  const { build, put, at, cold } = repeatFixture(t);
+  const bundle = at('build/bundle/clode-main.bundle.cjs');
+  fs.utimesSync(bundle, 0, 0);
+  assert.deepEqual(build(), ['bundle', 'bootstrap']);
+  put('build/alternate/clode-main.bundle.cjs');
+  assert.deepEqual(build(), cold);
+  assert.deepEqual(build(), cold);
+});
+
+shTest('validated repeat rejects torn receipts and never certifies a failed run', (t) => {
+  const { build, put, cold } = repeatFixture(t);
+  put('build/.graph-reuse.json', '{');
+  assert.deepEqual(build(), cold);
+  put('VERSION', 'changed');
+  assert.throws(() => build({ execFileSyncFn() { throw new Error('failed producer'); } }), /failed producer/);
+  assert.deepEqual(build(), ['bundle', 'bootstrap']);
+  assert.deepEqual(build(), []);
+});

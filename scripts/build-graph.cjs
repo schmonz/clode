@@ -925,6 +925,36 @@ function nodeRouteFindings(inputs) {
 
 // ---- the steps ---------------------------------------------------------------------------
 
+// A native build has three independently observable boundaries. Source, bytecode
+// and compile deliberately share one: compile rewrites the bytecode arrays, and
+// both later steps write inside the source checkout. Validate their FINAL tree.
+function reusePaths(ctx) {
+  const { depsStore } = require('../libexec/clode-paths.cjs');
+  const under = (...rels) => absAll(ctx, rels);
+  const outputs = (id) => stepById(id).outputs(ctx);
+  const inputs = (id) => stepById(id).inputs(ctx);
+  const local = path.join(ctx.repo, 'deps', 'claude', 'node_modules');
+  return {
+    repo: ctx.repo, target: ctx.target,
+    common: under(ENTRY_REL, GRAPH_REL, 'scripts/build-runner.cjs', '.tool-versions', 'package.json'),
+    recipe: inputs('engine.source'),
+    engine: under('scripts/build-tjs-boot.sh', 'scripts/bootstrap-engine.sh',
+      'scripts/bootstrap-engine.manifest.json', 'scripts/build-scratch.cjs',
+      'scripts/canonical-name.cjs', 'libexec/node-shim', 'libexec/clode-hosttools.cjs',
+      'libexec/path-lookup.cjs'),
+    checkout: ctx.checkout,
+    compiled: outputs('engine.compile'),
+    bundle: inputs('bundle.clode-main').concat(under(EMITTER_REL, 'UPSTREAM_PIN',
+      'scripts/engine-recipe.cjs', 'scripts/lib', 'libexec')),
+    bundles: outputs('bundle.clode-main'),
+    assembly: inputs(ROOT_ID),
+    sources: under('scripts', 'libexec', 'deps/claude/package.json', 'deps/claude/package-lock.json'),
+    signature: path.join(depsStore(ctx.env), '.deps-sig'),
+    modules: fs.existsSync(local) ? local : path.join(depsStore(ctx.env), 'node_modules'),
+    builder: outputs(ROOT_ID),
+  };
+}
+
 const STEPS = [
   {
     // Checkout at the PINS.md tag+sha, reset to pristine, the patch stack applied in its
@@ -1345,7 +1375,7 @@ module.exports = {
   ROOT_ID, RUNS_ON, NEEDS, ENTRY_REL, GRAPH_REL,
   steps, stepById, orderedSteps, select, topoOrder, sh,
   legs, targets, legsNamed, runsOnFor, runsOnForLegs, engineHomeForLeg, blobulateHomeForLeg,
-  defaultContext,
+  defaultContext, reusePaths,
   recipeFiles, patchCount, bundleInputs, emitterInputPaths, EMITTER_REL,
   bundleOutputNames, bundleOutputNamesFrom, bundleOutputPaths,
   evaluate,
