@@ -327,8 +327,11 @@ function legsNamed(name, tier) {
   // Explicit --target needs the ESM fleet manifest. A native/guest
   // invocation without it stays entirely on the Node-free path.
   const selected = tier || 'release';
+  // Match the CLI's import.meta.url even when the shim's __dirname
+  // retains a symlinked checkout path in argv[1].
   const rows = globalThis.tjs
-    ? JSON.parse(execFileSync('node', [path.join(__dirname, 'tjs-legs.mjs'), selected], { encoding: 'utf8' }))
+    ? JSON.parse(execFileSync('node', [fs.realpathSync(path.join(__dirname, 'tjs-legs.mjs')), selected],
+      { encoding: 'utf8' }))
     : require('./tjs-legs.mjs').legsFor(selected);
   return rows.filter((l) => l.leg === name || canonical.targetName(l.leg) === name);
 }

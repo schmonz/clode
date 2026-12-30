@@ -1124,11 +1124,11 @@ test('the runner loads and answers under tjs, through the node-shim loader', (t)
   assert.match(out, /--only/, 'the runner\'s own usage must reach stdout under tjs');
 });
 
-function planUnderTjs(args) {
+function planUnderTjs(args, repo = REPO) {
   return execFileSync(TJS,
-    ['run', path.join(REPO, 'libexec/node-shim/loader.cjs'),
-      path.join(REPO, 'scripts', 'build-runner.cjs')].concat(args),
-    { cwd: REPO, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+    ['run', path.join(repo, 'libexec/node-shim/loader.cjs'),
+      path.join(repo, 'scripts', 'build-runner.cjs')].concat(args),
+    { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
     .trim().split('\n').filter((l) => l.indexOf('build-graph: step=') === 0);
 }
 
@@ -1357,6 +1357,13 @@ test('an explicit Windows output plans under the shim with the same leg metadata
   const lines = [];
   R.runGraph({ ...R.parseArgs(argv), logFn: l => lines.push(l) });
   assert.deepStrictEqual(planUnderTjs(argv), lines);
+  // Node resolves the fleet manifest's import.meta.url through symlinks,
+  // while the shim can retain the checkout spelling in the script path.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'graph-alias-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const alias = path.join(dir, 'linked checkout');
+  fs.symlinkSync(REPO, alias, 'junction');
+  assert.deepStrictEqual(planUnderTjs(argv, alias), lines);
   assert.match(lines.at(-1), /out=my folder\/tool\.exe$/);
 });
 
