@@ -2971,3 +2971,13 @@ selection per translated invocation.
 
 This is one pair per command. Library selection does not measure entry
 coverage. The translated release remains blocked.
+
+### Private Linux map producer
+
+On pet Linux x64, `node tools/lift/prepare.cjs blink-built build sample/guest SHA256 2.1.353 >sample/numeric.map`
+exited 0 after recording, translating, verifying and comparing startup.
+The translator reported 8,820 functions, 8,677 eligible, 143 skipped,
+three undecoded tails, two oversized and a VMOVQ diagnostic. It built
+8,677 with zero pending in 135.582 s. `wc -lc sample/numeric.map`
+reported 8,822 lines and 204,529 bytes. Only the guest and map remained
+in sample. Both were removed and `rmdir sample` succeeded.

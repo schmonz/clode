@@ -404,3 +404,16 @@ with explicit page tables in both modes. It checks exit status, stdout,
 stderr and log messages for memory and library selection. It prints
 elapsed milliseconds after both comparisons pass. Selection alone cannot
 show how many translated blocks ran. The fixture trace tests check PCs.
+
+## Private release check
+
+On Linux x64 with the matching private build, run the entire sequence
+against a local immutable copy and a digest taken from its manifest.
+
+```sh
+node tools/lift/prepare.cjs "$BLINK_BUILT" "$BUILD" "$GUEST" "$SHA256" "$VERSION" >candidate.map
+```
+
+Use the output only on exit 0. This scans, records, translates, verifies
+and runs both startup comparisons. It removes the temporary build on
+success or error. A successful comparison checks correctness only.

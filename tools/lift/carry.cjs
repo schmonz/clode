@@ -5,9 +5,8 @@ const { verifiedImage, rangesOf } = require('./map.cjs');
 
 // Only carry scheduling hints. The translator re-decodes the current
 // bytes and binds all addresses independently, including RIP-relative ones.
-function validate(input) {
-  const { guest, hash, map, ranges } = input;
-  const { code } = verifiedImage(guest, hash);
+function parseMap(hash, map) {
+  if (!/^[a-f0-9]{64}$/.test(hash)) throw new Error('invalid map identity');
   const header = hash + '\nfunctions-v1\n';
   if (map.length > 3 * 1024 * 1024 || !map.startsWith(header) || !map.endsWith('\n'))
     throw new Error('invalid map header');
@@ -15,13 +14,20 @@ function validate(input) {
   let last = 0;
   for (const line of map.slice(header.length, -1).split('\n')) {
     if (!/^[1-9][0-9]{0,9} [1-9][0-9]{0,9} [1-9][0-9]{0,9}$/.test(line))
-      throw new Error('invalid numeric row');
+      throw new Error('invalid map row');
     const [pc, end, weight] = line.split(' ').map(Number);
-    if (pc < last || pc >= end || weight > end - pc || rows.size >= 65536)
+    if (end > 0xffffffff || pc < last || pc >= end || weight > end - pc || rows.size >= 65536)
       throw new Error('invalid map range or reach count');
     rows.set(pc, { pc, end, weight });
     last = end;
   }
+  return { rows, header };
+}
+
+function validate(input) {
+  const { guest, hash, map, ranges } = input;
+  const { code } = verifiedImage(guest, hash);
+  const { rows, header } = parseMap(hash, map);
   let found = 0;
   for (const range of rangesOf(code, ranges)) {
     const row = rows.get(range.pc);
@@ -65,7 +71,7 @@ function carry(previous, current) {
     .map(r => [r.pc, r.end, r.weight].join(' ') + '\n').join('');
 }
 
-module.exports = { carry };
+module.exports = { carry, parseMap };
 if (require.main === module) {
   function read(file, mib) {
     const stat = fs.statSync(file);
