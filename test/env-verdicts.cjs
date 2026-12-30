@@ -412,6 +412,12 @@ const VERDICTS = [
       + 'upstream build deliberately". Declared on the fetch verb in cli-surface.cjs by '
       + 'phase 3b task 2 — a real build-input selector, now in the declared table where '
       + 'that error message already implied it belonged.' },
+  { name: 'CLODE_LIFT', verdict: 'absorbed',
+    because: '0 selects ordinary execution and disables checkout translation on the baude route.' },
+  { name: 'CLODE_LIFT_LATEST', verdict: 'absorbed',
+    because: '1 selects the newest checkout input even when only an older translation is ready.' },
+  { name: 'CLODE_LIFT_WORK', verdict: 'absorbed',
+    because: 'setting the private workspace opts checkout launches into selecting completed translations.' },
   { name: 'CLODE_LIBEXEC', verdict: 'env-only',
     because: 'overrides where clode-main.cjs looks for its own libexec/ directory — '
       + 'self-location plumbing for running from a non-standard layout (a checkout with an '

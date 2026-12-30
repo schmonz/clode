@@ -328,7 +328,16 @@ const CHECKOUT_ONLY_VERBS = {
              '--build': 'matching translator build directory',
              '--work': 'private cache and snapshot directory',
              '--out': 'new library path' },
-    env: [],
+    env: [
+      { name: 'CLODE_LIFT_WORK', doc: 'private workspace enabling experimental baude selection on checkout runs' },
+      { name: 'CLODE_LIFT_BUILD', doc: 'absolute directory of the matching translator build' },
+      { name: 'CLODE_LIFT_STAGE', doc: 'absolute directory holding tested numeric maps' },
+      { name: 'CLODE_LIFT_MAPS', doc: 'trusted HTTPS or file URL for missing maps' },
+      { name: 'CLODE_LIFT_BACKGROUND=1', doc: 'prepare the newest input in the background' },
+      { name: 'CLODE_LIFT_SCHEDULER', doc: 'absolute path to big-job on a shared host' },
+      { name: 'CLODE_LIFT_LATEST=1', doc: 'use the latest version even before translation finishes' },
+      { name: 'CLODE_LIFT=0', doc: 'disable translation for checkout launches' },
+    ],
   },
   bootstrap: {
     summary: 'build clode itself from this source checkout (the builder, not a product)',
