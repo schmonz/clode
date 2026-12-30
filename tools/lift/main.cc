@@ -142,7 +142,10 @@ static void writeFile(StringRef path, StringRef data) {
 
 static std::string keyFor(const Block &b, StringRef target) {
   // LIFT_BUILD covers the ABI header and emission options in this source.
-  auto type = binding(b).form == Form::MovImm32 ? "mov-eax:u32" : "lea-eax-rax:i8";
+  auto op = binding(b);
+  std::string type = "exact:" + b.bytes.str();
+  if (op.form == Form::MovImm32) type = "mov-eax:u32";
+  if (op.form == Form::LeaDisp8) type = "lea-eax-rax:i8";
   return digest(std::string(LIFT_BUILD) + ":" + target.str() +
                 ":generic:pic:registers:skew0:" + type);
 }
@@ -326,7 +329,7 @@ static void translate(const Image &image, StringRef target, std::string output,
     }
     budget.check("bind", 0, 0, b.pc);
     objectBytes += obj.size();
-    bindObject(obj, b.pc);
+    bindObject(obj, b);
     add(std::to_string(b.pc), obj);
     ready.blocks.push_back(b);
     if (ready.blocks.size() == next) {

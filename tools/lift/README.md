@@ -1,4 +1,4 @@
-# Translating two register operations
+# Translating register operations
 
 This experimental tool turns a small numeric map and a static x86-64 ELF
 guest into an ABI 2 library. It exercises the page-table handoff in Blink.
@@ -35,11 +35,13 @@ damage and swapped records. Anyone able to rewrite the cache could also
 rewrite those checksums.
 
 The key includes the manifest digest, target, backend and exact instruction
-form. For the two supported forms, the emitter leaves a named 32-bit
+form. For immediate MOV and displacement LEA, the emitter leaves a named 32-bit
 constant in read-only library data. The linker binds each occurrence to
 its own slot. MOV takes the full immediate and LEA takes a sign-extended
 8-bit displacement. The continuation uses the incoming PC and instruction
 length. Changing the PC or constant can reuse the same object.
+Register copies and packed multiplies use the exact encoding as the key,
+including operand width and register numbers. They need no constant slots.
 
 The tool prints hit and build counts on stderr and always rebuilds the
 dispatch table, slots and identity from the current inputs. Each completed
@@ -75,13 +77,15 @@ line with LF. Sort the ranges in increasing order without overlap. Each
 range must cover one complete supported instruction in executable code.
 
 Remill checks decoding and length. The emitter constructs LLVM IR for
-unprefixed `mov eax, imm32` and `lea eax, [rax+disp8]` only. It checks
+unprefixed `mov eax, imm32` and `lea eax, [rax+disp8]`, 32-bit and 64-bit
+register MOV (89 or 8B), and legacy register PMULLD. The final IR audit
+checks fixed Machine offsets and operand widths and rejects helper calls. It checks
 attention and returns to Blink at the next PC. Guest loads, stores, branches
 and returns stay in Blink. Supplying one as a block is an error.
 
 On the target, set LIFT_BUNDLE to the private directory for that target
 containing guest, library.so, partial.so, map, weighted.map, hot.so,
-weighted.so, pair.map, pair.so, rebound, rebound.map, rebound.so and
+weighted.so, pair.map, pair.so, registers.map, registers.so, rebound, rebound.map, rebound.so and
 translator.manifest. Use absolute paths and a target-native BLINK_BUILT.
 
 ```sh

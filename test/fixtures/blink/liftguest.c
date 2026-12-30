@@ -82,6 +82,32 @@ __asm__(".text\n"
         "or %rcx,%rax\n"
         "ret\n");
 
+// Exercise both MOV directions and an aliasing write with nonzero high bits.
+// Carry must survive the entire translated sequence.
+extern unsigned long register_case(const unsigned *, const unsigned *, unsigned *);
+__asm__(".text\n"
+        "register_case:\n"
+        "movdqu (%rdi),%xmm10\n"
+        "movdqu (%rsi),%xmm9\n"
+        "mov $-1,%r8\n"
+        "stc\n"
+        ".global L_registers\n"
+        "L_registers: mov $7,%eax\n"
+        "mov %r8,%r10\n"
+        "mov %r8d,%r8d\n"
+        "mov %r8,%r9\n"
+        "mov %r8,%r9\n"
+        ".byte 0x49,0x8b,0xc1\n"  // mov r9 to rax
+        "pmulld %xmm9,%xmm10\n"
+        "pmulld %xmm10,%xmm10\n"
+        "adc $0,%rax\n"
+        "cmp $-1,%r10\n"
+        "je 1f\n"
+        "xor %eax,%eax\n"
+        "1:\n"
+        "movdqu %xmm10,(%rdx)\n"
+        "ret\n");
+
 extern long L_partial(long, long);
 __asm__(".text\n"
         ".global L_partial\n"
@@ -521,6 +547,17 @@ int main(int argc, char **argv) {
     if (!f || !fgets(value, sizeof value, f)) return 3;
     fclose(f);
     printf("personality: %s", value);
+    return 0;
+  }
+  if (!strcmp(argv[1], "registers")) {
+    unsigned x[] = {3, -4u, 0x80000001u, 65537}, y[] = {7, 5, 3, 1}, z[4];
+    unsigned long result = register_case(x, y, z);
+    if (result != 0x100000000ul) return 4;
+    for (int i = 0; i < 4; ++i) {
+      unsigned product = x[i] * y[i];
+      if (z[i] != product * product) return 5;
+    }
+    puts("registers ok");
     return 0;
   }
   if (!strcmp(argv[1], "bindings")) {

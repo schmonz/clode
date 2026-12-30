@@ -24,12 +24,12 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
   const guest = fs.readFileSync(LIFT_GUEST);
   const nm = run(LIFT_NM || 'nm', [LIFT_GUEST]);
   assert.equal(nm.status, 0, nm.stderr);
-  const pcs = ['prefix', 'access', 'resume', 'return', 'pair', 'pair_second'].map(name => {
+  const pcs = ['prefix', 'access', 'resume', 'return', 'pair', 'pair_second', 'registers'].map(name => {
     const line = nm.stdout.split('\n').find(line => line.endsWith(' L_' + name));
     assert.ok(line, name);
     return parseInt(line, 16);
   });
-  const [prefix, access, resume, ret, pair, second] = pcs;
+  const [prefix, access, resume, ret, pair, second, registers] = pcs;
   const map = path.join(dir, 'map');
   const text = digest(guest) + '\n' + prefix + ' ' + access + '\n' + resume + ' ' + ret + '\n';
   const out = path.join(dir, 'library.so');
@@ -69,6 +69,12 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
   }
   const cache = path.join(dir, 'cache');
   fs.mkdirSync(cache, { mode: 0o700 });
+  let next = registers;
+  const registerMap = digest(guest) + '\n' + [5, 3, 3, 3, 3, 3, 6, 6].map(length => {
+    const pc = next;
+    next += length;
+    return pc + ' ' + next + '\n';
+  }).join('');
   const changed = Buffer.from(guest);
   const load = Array.from({ length: count }, (_, i) => phoff + 56 * i).find(off => {
     const start = Number(guest.readBigUInt64LE(off + 16));
@@ -83,6 +89,15 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
   changed.writeUInt32LE(1007, pos + 1);
   changed.writeInt8(-128, pos + (resume - prefix) + 2);
   const other = path.join(dir, 'other');
+  for (const hex of ['6689c0', '488b00', '660f384000', 'f389c0']) {
+    const invalid = Buffer.from(guest);
+    invalid.write(hex, pos, 'hex');
+    fs.writeFileSync(other, invalid);
+    const attempt = build(digest(invalid) + '\n' + prefix + ' ' + (prefix + hex.length / 2) + '\n',
+      'linux-x64', other);
+    assert.equal(attempt.status, 1, hex);
+    assert.match(attempt.stderr, /unsupported register instruction/);
+  }
   fs.writeFileSync(other, changed);
   const otherMap = digest(changed) + text.slice(64);
   function cached(data, target, hits, built, input = LIFT_GUEST) {
@@ -254,9 +269,15 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     fs.writeFileSync(map, text);
     assert.equal(library.readUInt16LE(16), 3);
     assert.equal(library.readUInt16LE(18), machine);
+    // The existing immediate and the duplicate MOV hit. Different REX
+    // and ModRM encodings require separate objects.
+    const registersLibrary = cached(registerMap, target, 2, 6);
+    assert.deepEqual(cached(registerMap, target, 8, 0), registersLibrary);
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, 'registers.map'), registerMap);
+      fs.writeFileSync(path.join(d, 'registers.so'), registersLibrary, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'pair.map'), pairMap);
       fs.writeFileSync(path.join(d, 'pair.so'), pairLibrary, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'rebound'), changed, { mode: 0o700 });
@@ -306,6 +327,21 @@ test('generated blocks run around the protected increment', t => {
       if (arg === 'prefix') want.unshift('lift-trace: ' + prefix + ' ' + access);
       assert.deepEqual(lines.match(/lift-trace: .*/g), want);
     }
+  }
+  const registerMap = fs.readFileSync(file('registers.map'), 'utf8');
+  const registerTrace = registerMap.trim().split('\n').slice(1).map(row =>
+    'lift-trace: ' + row.split(' ').map(n => Number(n).toString(16)).join(' '));
+  assert.equal(registerTrace.length, 8);
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    fs.writeFileSync(log, '');
+    const r = run(path.resolve(BLINK_BUILT, 'blink'), [...mode, file('guest'), 'registers'], {
+      BLINK_LIFT: file('registers.so'),
+      BLINK_LIFT_EXPECTED: [hash, digest(registerMap), hashes[2]].join(':'),
+      BLINK_LIFT_TRACE: '1', BLINK_LOG_FILENAME: log,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, 'registers ok\n');
+    assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g), registerTrace);
   }
   const pairMap = fs.readFileSync(file('pair.map'), 'utf8');
   const pairIdentity = [hashes[0], digest(pairMap), hashes[2]];

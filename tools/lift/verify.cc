@@ -156,9 +156,14 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
     }
     auto delta = int32_t(read32le(slots.data() + i * 8 + 4));
     auto value = values.find("value_" + instance(b.pc));
-    if (value == values.end() || value->second % 4 ||
-        read32le(view(value->second, 4, ELF::PF_R).data()) != binding(b).value)
-      fail("wrong instance binding");
+    auto op = binding(b);
+    if (op.hasSlot()) {
+      if (value == values.end() || value->second % 4 ||
+          read32le(view(value->second, 4, ELF::PF_R).data()) != op.value)
+        fail("wrong instance binding");
+    } else if (value != values.end()) {
+      fail("unexpected instance binding");
+    }
     auto fn = functions.find("block_" + instance(b.pc));
     if (fn == functions.end() || table + delta != fn->second) fail("wrong block target");
     view(fn->second, 1, ELF::PF_R | ELF::PF_X);

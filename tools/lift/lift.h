@@ -24,11 +24,13 @@ Emitter registerEmitter(llvm::LLVMContext &);
 void emitTable(llvm::Module &, const Image &);
 void verifyLibrary(llvm::StringRef, bool, const Image &);
 
-enum class Form { MovImm32, LeaDisp8 };
+enum class Form { MovImm32, LeaDisp8, Mov32, Mov64, Pmulld };
 struct Binding {
   Form form;
   uint32_t value;
+  unsigned dst = 0, src = 0;
+  bool hasSlot() const { return form == Form::MovImm32 || form == Form::LeaDisp8; }
 };
 Binding binding(const Block &);
 std::string instance(uint32_t);
-void bindObject(std::string &, uint32_t);
+void bindObject(std::string &, const Block &);

@@ -36,6 +36,7 @@ void emitTable(Module &m, const Image &image) {
   for (auto byte : image.id.bytes()) out << ".byte " << unsigned(byte) << "\n";
   out << ".balign 4\n";
   for (auto &b : image.blocks) {
+    if (!binding(b).hasSlot()) continue;
     auto slot = "value_" + instance(b.pc);
     out << ".globl " << slot << "\n.hidden " << slot << "\n.type " << slot
         << ",%object\n" << slot << ":\n.long " << binding(b).value
