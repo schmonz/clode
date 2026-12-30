@@ -153,6 +153,27 @@ static Image parse(StringRef file, StringRef map, const Budget &budget) {
   return image;
 }
 
+// Convert a scheduled prefix to publication order. After sorting, each
+// unit's slice must still identify its own translated operations.
+static void orderForPublication(Image &image) {
+  std::sort(image.units.begin(), image.units.end(),
+            [](const Unit &a, const Unit &b) { return a.region.pc < b.region.pc; });
+  std::sort(image.blocks.begin(), image.blocks.end(),
+            [](const Block &a, const Block &b) { return a.pc < b.pc; });
+  size_t first = 0;
+  uint32_t last = 0;
+  for (auto &unit : image.units) {
+    if (unit.region.pc < last || !unit.count || unit.count > image.blocks.size() - first ||
+        image.blocks[first].pc < unit.region.pc ||
+        image.blocks[first + unit.count - 1].end > unit.region.end)
+      fail("invalid function coverage");
+    unit.first = first;
+    first += unit.count;
+    last = unit.region.end;
+  }
+  if (first != image.blocks.size()) fail("uncovered operation");
+}
+
 static std::string compile(Module &m, TargetMachine &tm) {
   if (verifyModule(m, &errs())) fail("invalid IR");
   SmallVector<char, 4096> obj;
@@ -305,8 +326,7 @@ static void translate(const Image &image, StringRef target, std::string output,
     Module table("table", ctx);
     configure(table);
     // The loader requires non-overlapping ranges in ascending PC order.
-    std::sort(ready.blocks.begin(), ready.blocks.end(),
-              [](const Block &a, const Block &b) { return a.pc < b.pc; });
+    orderForPublication(ready);
     emitTable(table, ready);
     auto before = files.size();
     auto tableObject = compile(table, *tm);
@@ -360,6 +380,7 @@ static void translate(const Image &image, StringRef target, std::string output,
     objectBytes += obj.size();
     bindObject(obj, blocks);
     add(std::to_string(b.pc), obj);
+    ready.units.push_back({unit.region, ready.blocks.size(), unit.count});
     ready.blocks.insert(ready.blocks.end(), blocks.begin(), blocks.end());
     if (++completed == next) {
       publish();
@@ -404,9 +425,9 @@ int main(int argc, char **argv) {
         if (n > image.units.size()) fail("invalid checkpoint size");
         auto &last = image.units[n - 1];
         image.blocks.resize(last.first + last.count);
+        image.units.resize(n);
       }
-      std::sort(image.blocks.begin(), image.blocks.end(),
-                [](const Block &a, const Block &b) { return a.pc < b.pc; });
+      orderForPublication(image);
       verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), target == "netbsd-arm64", image);
       return 0;
     }

@@ -2682,3 +2682,28 @@ were as follows (handoff30.log cksum 2780826957 1162).
 Another fixture was running during the measurement. Grouping reduced
 elapsed time in this sample. Plain Blink with JIT was still much faster.
 This small guest does not predict Claude Code prompt latency.
+
+### Function coverage at 65,537 entries (December 30)
+
+On NetBSD arm64 the earlier Plan 2b generated fixture passed once with
+66 patches. The relay recorded one passing test and no skips in
+results-netbsd-arm64.sihCux/test.tap (cksum 4166366893 294).
+On Linux x64 at 9c4976ba, with BLINK_BUILT=/tmp/tr68b and
+LIFT_BUNDLE=/tmp/out30/linux-x64, `node --test test/lift-tool.test.cjs
+test/blink-lift.test.cjs test/baude-unpack.test.cjs test/blink-build.test.cjs`
+gave 151 passes, no failures and eight skips (plan2d.tests, 438284184 14685).
+
+With the scale.S guest, `node test/fixtures/lift/scale.cjs` first hit
+`too many invalidation ranges` at 65,537 entries. Covering whole
+functions reduced the 257 contiguous functions to one range. The Intel
+Mac translator reported 255 hits and two builds in 2,478 ms cold and
+257 hits in 2,132 ms warm. Peak translator / linker KiB were
+176640 / 92384 cold and 167292 / 91996 warm. Both libraries had the
+same SHA-256 and size (11,152,248 bytes). The guest repeats two
+templates, so these times say little about compiling unique functions.
+
+On pet, `BLINK=/tmp/tr68b/blink node /tmp/trial2/test/fixtures/lift/scale-run.cjs`
+checked 65,537 entry and return PCs in order in each mode. Five separate
+untraced runs gave median elapsed times of 20.62 ms with `-m` and
+21.50 ms with `-m -j`. These include process startup, library admission
+and execution. Isolated admission cost remains unmeasured.

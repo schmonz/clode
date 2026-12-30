@@ -20,7 +20,10 @@ void emitTable(Module &m, const Image &image) {
     slots[i] = b.pc;
   }
   std::vector<LiftRange> ranges;
-  for (const auto &b : image.blocks) {
+  // Cover even fallback gaps inside each compiled function. Dispatch
+  // remains sparse and contains only the actual translated entries.
+  for (const auto &unit : image.units) {
+    const auto &b = unit.region;
     if (!ranges.empty() && ranges.back().hi == b.pc)
       ranges.back().hi = b.end;
     else

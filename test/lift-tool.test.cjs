@@ -303,6 +303,16 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const fnLibrary = fs.readFileSync(out);
     fs.unlinkSync(out);
     assert.deepEqual(cached(functionMap, target, 1, 3), fnLibrary);
+    const fnDescriptor = fnLibrary.indexOf(Buffer.from('LFT1'));
+    assert.ok(fnDescriptor > 0);
+    assert.equal(fnLibrary.readUInt32LE(fnDescriptor + 16), 4);
+    const firstRange = fnLibrary.indexOf(rangeBytes(prefix, ret));
+    assert.ok(firstRange > 0, 'cover the entire first function including fallback');
+    const cut = Buffer.from(fnLibrary);
+    cut.writeBigUInt64LE(BigInt(access), firstRange + 8);
+    fs.writeFileSync(out, cut);
+    assert.equal(run(LIFT_TOOL, [LIFT_GUEST, map, target, out, '--verify']).status, 1);
+    fs.unlinkSync(out);
     const groupMap = header + registers + ' ' + next + '\n';
     const groupLibrary = cached(groupMap, target, 1, 0);
     const movedMap = digest(changed) + functionMap.slice(64);
@@ -325,6 +335,8 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const firstUnit = fs.readdirSync(part).find(n => n.endsWith('-00001.so'));
     assert.ok(firstUnit);
     const checkpoint = fs.readFileSync(path.join(part, firstUnit));
+    assert.ok(checkpoint.includes(rangeBytes(prefix, ret)));
+    assert.ok(!checkpoint.includes(rangeBytes(pair, pair + 8)));
     const verifyPart = (...args) => run(LIFT_TOOL,
       [LIFT_GUEST, map, target, path.join(part, firstUnit), ...args]).status;
     assert.equal(verifyPart('--verify'), 1);
@@ -336,6 +348,27 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     assert.match(finish.stderr, /hits=2 built=2 pending=0/);
     assert.deepEqual(fs.readFileSync(path.join(part, firstUnit)), checkpoint);
     assert.deepEqual(fs.readFileSync(path.join(part, firstUnit.replace('00001.so', '00004.so'))), fnLibrary);
+    // Select by heat before sorting the published ranges by address.
+    const hotPart = path.join(dir, 'hotPart-' + target);
+    fs.mkdirSync(hotPart, { mode: 0o700 });
+    fs.writeFileSync(map, functionMap.trimEnd() + ' 20\n');
+    const hotPartArgs = [LIFT_GUEST, map, target, hotPart, '--cache', hotPart, '--batch', '2'];
+    const firstHotPair = run(LIFT_TOOL, [...hotPartArgs, '--max-new', '2']);
+    assert.equal(firstHotPair.status, 0, firstHotPair.stderr);
+    assert.match(firstHotPair.stderr, /built=2 pending=2/);
+    const hotPartFile = path.join(hotPart, fs.readdirSync(hotPart).find(n => n.endsWith('-00002.so')));
+    const hotPartBytes = fs.readFileSync(hotPartFile);
+    assert.ok(hotPartBytes.includes(rangeBytes(registers, next)));
+    assert.ok(hotPartBytes.includes(rangeBytes(prefix, ret)));
+    assert.ok(!hotPartBytes.includes(rangeBytes(pair, pair + 8)));
+    const checkHot = run(LIFT_TOOL, [LIFT_GUEST, map, target, hotPartFile, '--verify-prefix', '2']);
+    assert.equal(checkHot.status, 0, checkHot.stderr);
+    const resumeHot = run(LIFT_TOOL, hotPartArgs);
+    assert.equal(resumeHot.status, 0, resumeHot.stderr);
+    assert.deepEqual(fs.readFileSync(hotPartFile), hotPartBytes);
+    const completeHot = hotPartFile.replace('00002.so', '00004.so');
+    assert.equal(run(LIFT_TOOL, [LIFT_GUEST, map, target, completeHot, '--verify']).status, 0);
+    fs.writeFileSync(map, functionMap);
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);

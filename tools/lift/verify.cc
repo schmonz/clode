@@ -136,20 +136,21 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   size_t expected = 0;
   for (auto &b : image.blocks) expected += b.entry;
   if (used != expected || functions.size() != expected || used >= count) fail("wrong entry count");
-  // Every run of consecutive blocks has exactly one range. Walk the
-  // descriptor independently, checking both endpoints and every gap.
+  // Walk the linked ranges independently. No merged range may
+  // bridge a gap between eligible units or omit a fallback byte.
   size_t covered = 0;
   while (!ranges.empty()) {
-    if (covered == image.blocks.size() || read64le(ranges.data()) != image.blocks[covered].pc)
+    if (covered == image.units.size() ||
+        read64le(ranges.data()) != image.units[covered].region.pc)
       fail("wrong invalidation start");
+    uint64_t end;
     do {
-      ++covered;
-    } while (covered < image.blocks.size() && image.blocks[covered - 1].end == image.blocks[covered].pc);
-    if (read64le(ranges.data() + 8) != image.blocks[covered - 1].end)
-      fail("wrong invalidation end");
+      end = image.units[covered++].region.end;
+    } while (covered < image.units.size() && end == image.units[covered].region.pc);
+    if (read64le(ranges.data() + 8) != end) fail("wrong invalidation end");
     ranges = ranges.drop_front(16);
   }
-  if (covered != image.blocks.size()) fail("incomplete invalidation coverage");
+  if (covered != image.units.size()) fail("incomplete invalidation coverage");
   for (auto &b : image.blocks) {
     auto value = values.find("value_" + instance(b.pc));
     auto op = binding(b);

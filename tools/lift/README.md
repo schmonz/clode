@@ -252,3 +252,20 @@ The single-instruction and grouped maps cover the same eight instructions.
 The report includes startup and plain guest instructions. The labels
 `-m` and `-m -j` are arguments. Patch 0060 disables the JIT on library
 acceptance even when the caller omitted `-j`.
+
+## Testing large dispatch tables
+
+A functions-v1 snapshot covers the entire mapped span of each included
+function for invalidation. A change to an instruction handled by Blink
+inside that span also retires the library. Adjacent spans merge. Gaps
+between spans stay uncovered. Dispatch still requires an exact entry PC.
+The tool accepts up to 65,536 map rows and 4,096 eligible instructions
+per function. Stage memory checks are estimates.
+
+1. On Linux x64, run `gcc -nostdlib -static -Wl,--build-id -o scale test/fixtures/lift/scale.S`
+   and `nm scale > scale.nm` in a scratch checkout.
+2. Put both files in a fresh private directory on the translator host.
+   From there run `LIFT_TOOL=/absolute/path/to/lift-tool node /path/to/test/fixtures/lift/scale.cjs`.
+3. Put scale, scale.map, scale.so and translator.manifest in a private
+   Linux x64 directory. Run `BLINK=/absolute/path/to/blink node /path/to/test/fixtures/lift/scale-run.cjs`
+   there. The test checks every traced PC before timing five runs per mode.
