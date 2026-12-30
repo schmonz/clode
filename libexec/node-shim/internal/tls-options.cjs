@@ -127,4 +127,18 @@ function tlsEngineOptions(get) {
   return o;
 }
 
-module.exports = { TLS_OPTIONS_HONOURED, UNSUPPORTED_TLS_OPTIONS, refuseTlsOptions, tlsEngineOptions, tlsVerifyError };
+// A tunnel has no DNS lookup or dial from which to derive the certificate
+// name. Never inherit the outer hop's SNI or any of its credentials.
+function tlsSessionOptions(o, host) {
+  const sni = String(o.sni || host).replace(/\.$/, '');
+  if (!sni || sni.includes('\0')) throw refuseTlsOption('servername', 'invalid TLS peer name');
+  if ((o.cert === undefined) !== (o.key === undefined)) {
+    throw refuseTlsOption(o.cert === undefined ? 'key' : 'cert', 'a client identity requires both certificate and key');
+  }
+  if (o.alpn && o.alpn.some((name) => !name || name.includes('\0') || Buffer.byteLength(name) > 255)) {
+    throw refuseTlsOption('ALPNProtocols', 'expected protocol names of 1 to 255 bytes');
+  }
+  return { __proto__: null, ...o, sni };
+}
+
+module.exports = { tlsSessionOptions, TLS_OPTIONS_HONOURED, UNSUPPORTED_TLS_OPTIONS, refuseTlsOptions, tlsEngineOptions, tlsVerifyError };

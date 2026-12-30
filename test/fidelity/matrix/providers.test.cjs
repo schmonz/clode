@@ -20,7 +20,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { makeToolCellLedger, PINNED, turnModes, canonNames } = require('../../tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
-const { readResults, hostPlatform } = require('./report-cell.cjs');
+const { readMarks, readResults, hostPlatform } = require('./report-cell.cjs');
 
 const { judgeCells, guardCells, reportVerdict, hung, HUNG } = require('./differential.cjs');
 const { judge, standing } = require('./model.cjs');
@@ -807,6 +807,29 @@ test('node rows: an API with no row reports nothing and is named; judged + not j
   const other = nodeCells(cells, { carveVersion: '2.1.358', pin: () => PIN });
   assert.deepEqual([other.records, other.reported], [[], []], 'another version\'s carve judged other calls');
   assert.match(other.note, /2\.1\.358, not the pinned 2\.1\.337/);
+});
+
+test('node rows: formerly missing members each receive one behavioral verdict only when the loader runs', t => {
+  const file = 'test/node-shim-member-behavior.test.cjs';
+  const out = tmp();
+  t.after(() => fs.rmSync(out, { recursive: true, force: true }));
+  const skipped = runDriver(file, { CLODE_MATRIX_OUT: out, CLODE_TJS: path.join(out, 'absent') });
+  assert.equal(skipped.status, 0, skipped.out);
+  assert.deepEqual(readResults(out), []);
+  assert.deepEqual(readMarks(out), { owed: [], finished: [] });
+  if (require('../../node-shim-helper.cjs').skipUnlessTjs(t)) return;
+
+  const ran = runDriver(file, { CLODE_MATRIX_OUT: out });
+  assert.equal(ran.status, 0, ran.out);
+  const records = readResults(out);
+  assert.deepEqual(records.map(r => r.row).sort(), [
+    'node:dns.ADDRCONFIG', 'node:dns/promises.Resolver', 'node:fs.exists', 'node:fs.fchown',
+    'node:fs/promises.glob', 'node:http.maxHeaderSize',
+  ]);
+  for (const r of records) {
+    assert.deepEqual([r.driverFiles, r.reference, r.node, r.verdict, !!r.failed], [[file], 'node', process.version, 'match', false]);
+  }
+  assert.deepEqual(readMarks(out), { owed: [], finished: [file] });
 });
 
 test('node rows: every spelling reads into the one id, and NODE_API_PROVIDERS is who really reports', () => {

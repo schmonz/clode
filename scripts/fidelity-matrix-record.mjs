@@ -10,7 +10,7 @@
 //                     the local VM, localhost:2230), here when this machine is that platform.
 //   test files        which provider tests (default: every one that has a reference on that box). Their cells replace
 //                     what the file held for them; other files' cells stay.
-//   --real-token      the live turn, on the reader's own Mac: one read of their login in the Keychain, and a few real
+//   --real-token      the live turn, on the reader's own Mac: reads of their login in the Keychain, and a few real
 //                     tokens. Nothing else here uses either, and nothing of theirs is written (test/borrowed-login.cjs).
 //   --reference       re-record upstream's own answers on macOS arm64, which boxes with no reference are judged against
 //                     (test/fidelity/matrix/recorded-reference.cjs). Mock APIs, a temp HOME, no Keychain, no token.
@@ -32,7 +32,8 @@
 // and is listed here as unjudged. EVERY CALL THE RECORDING HOLDS IS LOOKED FOR: one that the run never judged (its lane was
 // killed, its test died first) is named, and its row gets no match, whatever the row's other calls said. So is a node:* test that
 // never finished, and then no node:* row gets a match. The exit status is 0 only when every run was green and nothing was
-// missing. The file is written either way: the cells of the tests that ran are replaced, by nothing when nothing was judged.
+// missing. Ordinary rig results replace the cells of the tests that ran, by nothing when nothing was judged.
+// A live run that judged nothing leaves the existing file as historical evidence.
 // A build that fails writes nothing at all. A stale file is never red in CI: its cells are
 // unmeasured and the gate names this command.
 //
@@ -286,6 +287,34 @@ async function inBox({ inBox: dir, platform, files, realToken, esbuild, engine }
 // ==========================================================================
 const git = gitIn(REPO);
 
+const NO_LIVE_MEASUREMENT = 'No new live measurement was made. Any existing records are historical.';
+
+export function recordResult(result, a, { file, rel, commit, before, print = say }) {
+  const red = notGreen(result.runs);
+  for (const r of red) print(`NOT GREEN: ${r.id} exited ${r.status}${r.signal ? ` (${r.signal})` : ''} after ${r.seconds}s (its log: lane-${r.id}.log)`);
+  for (const w of result.unjudged) print(`unjudged: ${w}`);
+  const records = normalizeRecords(result.records, { platform: a.platform, commit, engineCommit: a.engineCommit, withhold: a.realToken });
+  const wrong = identityProblems(records);
+  if (wrong.length) throw new Error(`the box did not run this tree:\n  ${wrong.join('\n  ')}`);
+  if (a.realToken && !records.length) {
+    print(NO_LIVE_MEASUREMENT);
+    const left = leftStanding(before, a.files);
+    if (left) print(`${rel}: ${left}`);
+    return red.length || 1;
+  }
+  const gaps = coverage(records, a.files, { finished: result.finished, owed: result.owed });
+  for (const o of gaps.missing) print(`NEVER JUDGED, so ${o.row} gets no match: ${o.call} (${o.mode}) of ${o.file}, turn ${o.scenario}`);
+  for (const f of gaps.unfinished) print(`NEVER FINISHED, so no node:* row gets a match: ${f}`);
+  for (const o of gaps.owed) print(`NEVER JUDGED, so its matches do not stand: ${oweText(o)}`);
+  const after = withoutUnproven(mergeRecords(before, records, a.files), gaps);
+  saveRecords(file, after);
+  print(`${after.length ? `wrote ${rel}: ${after.length} record(s); commit it` : before.length ? `removed ${rel}: no record is left for it; commit that` : `no record, so no ${rel}`}`
+    + ` (${result.os}, node ${result.node}, ${result.seconds}s)`);
+  for (const l of deltaLines(cellStates(before), cellStates(after))) print(l);
+  if (!records.length) print('NO CELL WAS JUDGED (each test\'s reason is above, or in the box logs)');
+  return red.length + gaps.missing.length + gaps.unfinished.length + gaps.owed.length + (records.length ? 0 : 1);
+}
+
 async function recordRig(a) {
   const rel = `${path.relative(REPO, RIG_RESULTS).split(path.sep).join('/')}/${a.platform}.jsonl`;
   const file = path.join(RIG_RESULTS, `${a.platform}.jsonl`);
@@ -304,7 +333,7 @@ async function recordRig(a) {
   const box = commander({ host: a.host, port: a.port });
   const { local, tgz, files } = packTree(REPO, 'clode-matrix-');
   const before = fs.existsSync(file) ? readJsonl(file) : [];
-  let dir = null, ok = false, short = 0, judged = false;
+  let dir = null, ok = false, short = 0, processed = false;
   try {
     say(`${files.length} tracked files at ${commit.slice(0, 12)}, to ${box.where}`);
     dir = openBox(box, 'clode-matrix');
@@ -318,36 +347,19 @@ async function recordRig(a) {
     if (logs) say(`box logs: ${logs}`);
     if (g.status !== 0) throw new Error(`the box run exited ${g.status}; nothing was recorded`);
     const result = JSON.parse(box.must(`cat ${dir}/result.json`, { timeout: 5 * MIN }));
-    const red = notGreen(result.runs);
-    for (const r of red) say(`NOT GREEN: ${r.id} exited ${r.status}${r.signal ? ` (${r.signal})` : ''} after ${r.seconds}s (its log: lane-${r.id}.log)`);
-    for (const w of result.unjudged) say(`unjudged: ${w}`);
-    const records = normalizeRecords(result.records, { platform: a.platform, commit, engineCommit: a.engineCommit, withhold: a.realToken });
-    const wrong = identityProblems(records);
-    if (wrong.length) throw new Error(`the box did not run this tree:\n  ${wrong.join('\n  ')}`);
-    const gaps = coverage(records, a.files, { finished: result.finished, owed: result.owed });
-    for (const o of gaps.missing) say(`NEVER JUDGED, so ${o.row} gets no match: ${o.call} (${o.mode}) of ${o.file}, turn ${o.scenario}`);
-    for (const f of gaps.unfinished) say(`NEVER FINISHED, so no node:* row gets a match: ${f}`);
-    for (const o of gaps.owed) say(`NEVER JUDGED, so its matches do not stand: ${oweText(o)}`);
-    const after = withoutUnproven(mergeRecords(before, records, a.files), gaps);
-    // Written even when this run judged nothing: what the file held for these tests was replaced by no answer, not confirmed.
-    saveRecords(file, after);
-    judged = true;
-    say(`${after.length ? `wrote ${rel}: ${after.length} record(s); commit it` : before.length ? `removed ${rel}: no record is left for it; commit that` : `no record, so no ${rel}`}`
-      + ` (${result.os}, node ${result.node}, ${result.seconds}s)`);
-    for (const l of deltaLines(cellStates(before), cellStates(after))) say(l);
-    if (!records.length) say('NO CELL WAS JUDGED (each test\'s reason is above, or in the box logs)');
-    short = red.length + gaps.missing.length + gaps.unfinished.length + gaps.owed.length + (records.length ? 0 : 1);
+    short = recordResult(result, a, { file, rel, commit, before });
+    processed = true;
     ok = !short;
   } finally {
-    // it failed before it could judge anything: the file is as it was, and says nothing about this run
-    const left = judged ? null : leftStanding(before, a.files);
+    if (!processed && a.realToken) say(NO_LIVE_MEASUREMENT);
+    const left = processed ? null : leftStanding(before, a.files);
     if (left) say(`${rel}: ${left}`);
     if (dir && a.keep) say(`kept ${dir} on ${box.where} (--keep)`);
     else if (dir) removeBox(box, dir);
     if (ok && !a.keep) fs.rmSync(local, { recursive: true, force: true });
     else say(`kept ${local} (${a.keep ? '--keep' : 'the run was not clean: the box logs are there'})`);
   }
-  if (short) throw new Error('recorded what was judged, but not every run was green, or something was never judged (named above)');
+  if (short) throw new Error('at least one run was not green or a cell was never judged (see above or the box logs)');
 }
 
 // Upstream's own half of every tool call, on this Mac. Each native test judges its answer by the check the box's quaude
@@ -391,9 +403,29 @@ function recordReference(a) {
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
-async function main(argv) {
-  const a = parseArgs(argv);
-  await (a.inBox ? inBox(a) : a.reference ? recordReference(a) : recordRig(a));
+// Only the outer CLI owns the results. A damaged file must not mask the login problem
+// or leak any of its contents in a JSON parse error.
+function preflightHistory(a, resultsDir) {
+  if (a.inBox) return '';
+  const name = `${a.platform}.jsonl`;
+  const file = path.join(resultsDir, name);
+  try {
+    const left = fs.existsSync(file) && leftStanding(readJsonl(file), a.files);
+    return left ? `\n${name}: ${left}` : '';
+  } catch {
+    return `\nCould not check earlier results in ${name}.`;
+  }
+}
+
+export async function main(argv, { here, login, runBox = inBox, record = recordRig, resultsDir = RIG_RESULTS } = {}) {
+  const a = parseArgs(argv, { here });
+  if (a.realToken) {
+    // Check before packing the tree and again before the staged copy builds or fetches.
+    const check = login || require('../test/borrowed-login.cjs').loginProblem;
+    const why = check({ realHome: os.homedir() });
+    if (why) throw new Error(`no live turn was started: ${why}. ${NO_LIVE_MEASUREMENT}${preflightHistory(a, resultsDir)}`);
+  }
+  await (a.inBox ? runBox(a) : a.reference ? recordReference(a) : record(a));
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main(process.argv.slice(2)).catch((e) => {

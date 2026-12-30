@@ -58,12 +58,17 @@ const judgedLegs = (tier) => TJS_LEGS.legsFor(tier).filter((l) => !l['soft-fail'
 const legJob = (leg) => ({ id: `leg-${leg}`, workflow: LEG, job: null, leg });
 const { suiteRows } = require('../scripts/suite-rows.cjs');
 const MACOS_ROWS = new Set(suiteRows('macos').map((r) => `test-${r.row}`));
+const BSD_JOBS = ['netbsd', 'openbsd'].map((platform) => ({
+  id: `${platform}-x64-blink`, workflow: CI, job: 'bsd-x64-blink', platform, arch: 'x64',
+}));
 const JOBS = [
   ...suiteRows().map((r) => ({ id: `test-${r.row}`, workflow: SUITE, job: 'suite', carries: ['fromJSON(needs.plan.outputs.rows)'], suite: true, engine: r.engine })),
   { id: 'node-shim-oracle', workflow: CI, job: 'node-shim-oracle', engine: 'linux-x64-musl' },
   { id: 'node-shim-oracle-darwin', workflow: CI, job: 'node-shim-oracle-darwin', engine: 'darwin-arm64' },
   { id: 'native-builder-oracle', workflow: CI, job: 'native-builder-oracle', engine: 'linux-x64-musl' },
   { id: 'linux-x64-pty', workflow: CI, job: 'linux-x64-pty', engine: 'linux-x64-musl' },
+  { id: 'linux-x64-blink', workflow: CI, job: 'linux-x64-blink', allSuiteNames: true },
+  ...BSD_JOBS,
   { id: 'windows-amd64-tests', workflow: CI, job: 'windows-amd64-tests', engine: 'windows-amd64' },
   { id: 'windows-arm64-tests', workflow: CI, job: 'windows-arm64-tests', engine: 'windows-arm64' },
   { id: 'windows-amd64-tui', workflow: CI, job: 'windows-amd64-tui', engine: 'windows-amd64' },
@@ -191,13 +196,51 @@ const EXEMPT = {
 };
 
 // ==========================================================================
-// FILES: named gate files a job accounts for test by test. Every test of the file must be reported
-// in that job and pass; a skip is accepted only by its exact test name, with why: in every job that runs the file
+// FILES: named gate files a job accounts for test by test. A job must report every test in required[job]
+// plus every name select takes from the suite (with allSuiteNames, the entire file). Every reported test must pass.
+// A skip is accepted only by its exact test name, with why: in every job that runs the file
 // (`skips`), or in one job alone (`jobSkips: { <job id>: { <test name>: why } }`), for a skip that is a fact of that
 // job's host and must stay red everywhere else. (NetBSD's native tests, which skipped in the emulated netbsd-arm64-cells
 // job, now skip only in the local VM run, judged by test/build-gates/tool-coverage-gates.test.cjs: USER RULING 2026-11-21.)
 // ==========================================================================
+// The BSD guests run the default build. Linux alone has vm.max_map_count and the
+// LD_PRELOAD shim, and builds the three additional configurations. Send the same
+// selector to the guests and apply it to the suite's inventory here.
+const BSD_BLINK_EXCLUDE = new RegExp('^(' + [
+  'patch 0003: a shared mapping larger than vm.max_map_count pages works under -m',
+  'patch 0031: a host field that does not fit whole, or is empty, is left out with its separator; a failed uname gives the old release',
+  'patch 0024: a build with the eventfd emulation forced on passes the eventfd and epoll fixtures',
+  'with a quarter-size JIT, which retires blocks all the time, the JIT fixtures still pass (patch 0014)',
+  'paths that jump into each other, installed while blocks retire, run right under a quarter-size JIT (patch 0015)',
+  "a JIT that gets no memory within reach of Blink's code says so once and runs the guest as -j does (patch 0025)",
+].map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')$');
+const OPENBSD_FSTAT = /^runningProcs (on OpenBSD: |with the real ps and fstat )|^prune-unpack-cache: an old baude run by /;
+const HOST_TOOLS = 'patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)';
 const FILES = {
+  // The suite registers these offline. Linux runs every one online, including the three special
+  // Blink builds and the unpack tests that need chroot. The existing BSD-only probe stays on BSD.
+  'test/blink-build.test.cjs': {
+    jobs: ['linux-x64-blink', ...BSD_JOBS.map((j) => j.id)],
+    jobSkips: { 'linux-x64-blink': { [HOST_TOOLS]: 'requires a BSD kernel and its native tools' } },
+    required: Object.fromEntries(BSD_JOBS.map((j) => [j.id, ['blink-builds-and-runs', HOST_TOOLS]])),
+    select: (name) => !BSD_BLINK_EXCLUDE.test(name),
+  },
+  'test/clode-launch.test.cjs': {
+    jobs: ['openbsd-x64-blink'],
+    required: { 'openbsd-x64-blink': [
+      'runningProcs with the real ps and fstat sees a copy of sleep started as ./name and by bare name',
+      'prune-unpack-cache: an old baude run by ./name, bare name or symlink keeps its file and payload (real scan)',
+    ] },
+    select: (name) => OPENBSD_FSTAT.test(name),
+  },
+  'test/baude-unpack.test.cjs': { jobs: ['linux-x64-blink'] },
+  'test/baude-soak.online.test.cjs': { jobs: ['linux-x64-blink'], required: { 'linux-x64-blink': ['baude-soak-p-hello'] } },
+  'test/blink-claude.online.test.cjs': { jobs: ['linux-x64-blink'], required: {
+    'linux-x64-blink': ['blink -m runs machine-code Claude Code: --version and --help', 'baude-runs-claude', 'baude-state-on-host'],
+  } },
+  'test/build-blink-script.test.cjs': { jobs: ['linux-x64-blink'], required: {
+    'linux-x64-blink': ['the real PIN: every fallback musl-loader source yields the pinned loader'],
+  } },
   // node-shim-oracle: added there (task-8, observability Task 5) because the suite cannot run them.
   'test/shim-surface.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/guard-subcommands-gate.test.cjs': { jobs: ['node-shim-oracle'] },
@@ -268,6 +311,9 @@ const FILES = {
   'test/fidelity/update-notify.pty.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/session-determinism.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/interactive-session-diff.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/fidelity/stale-frames.pty.test.cjs': { jobs: ['linux-x64-pty'], required: {
+    'linux-x64-pty': ['F3 erases the slash menu on Esc like native, including after filtering'],
+  } },
   'test/fidelity/reset-invisibility.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/native-oracle.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/unicode-data-fresh.test.cjs': { jobs: ['linux-x64-pty'] },
@@ -372,10 +418,16 @@ function outcomeOf(reports) {
   if (!reports.length) return 'never reported';
   for (const r of reports) {
     if (r.type === 'test:fail') return 'failed';
+    if (r.type !== 'test:pass') return `no pass reported (${r.type})`;
     if (r.skip !== undefined) return `skipped (${r.skip || 'no reason given'})`;
     if (r.todo !== undefined) return `todo (${r.todo || 'no reason given'})`;
   }
   return 'passed';
+}
+
+// In VM jobs the action runs on Linux. Only the guest process can supply evidence.
+function hostMatches(job, row) {
+  return !job?.platform || (row.platform === job.platform && row.arch === job.arch);
 }
 
 // ==========================================================================
@@ -416,6 +468,16 @@ function blockOf(texts, workflow, job) {
   return b ? { block: b } : { error: `${workflow} has no job ${job}` };
 }
 
+// The BSD include matrix uses literal platform rows. Inspect the commands with
+// each row's inputs so a file run on OpenBSD cannot count as run on NetBSD.
+function platformBlock(block, platform) {
+  const [head, steps] = block.split(/^    steps:$/m);
+  const row = head.split(/^          - platform: /m).slice(1).find((s) => s.startsWith(platform + '\n'));
+  if (!row || !steps) return '';
+  const values = { platform, ...Object.fromEntries([...row.matchAll(/^            (\w+): (.+)$/gm)].map((m) => [m[1], m[2]])) };
+  return steps.replace(/\$\{\{ matrix\.(\w+) \}\}/g, (_, key) => values[key] || '');
+}
+
 // Every gates-ran-* upload step in a job's text: its artifact name, and whether it overwrites.
 function gateUploads(block) {
   const out = [];
@@ -454,11 +516,13 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
   for (const j of jobs) {
     if (ids.has(j.id)) { findings.push(`job ${j.id} is declared twice`); continue; }
     ids.add(j.id);
-    const { block, error } = blockOf(texts, j.workflow, j.job);
+    const { block: source, error } = blockOf(texts, j.workflow, j.job);
     if (error) { findings.push(`job ${j.id}: ${error}`); continue; }
+    const block = j.platform ? platformBlock(source, j.platform) : source;
     blocks.set(j.id, block);
     const why = [];
     if (!/actions\/upload-artifact@/.test(block) || !block.includes('gates-ran-')) why.push('uploads no gates-ran-* artifact');
+    if (j.platform && !gateUploads(block).some((u) => u.name === `gates-ran-${j.id}`)) why.push('missing guest artifact');
     if (!block.includes(j.suite ? 'CLODE_GATES_REPORT' : 'cell-reporter.mjs')) {
       why.push(j.suite ? 'never sets CLODE_GATES_REPORT for test/run.mjs' : 'runs no test under test/cell-reporter.mjs');
     }
@@ -477,9 +541,10 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
   // the suite rows, which share suite.yml's job, count once and differ by matrix.row), and the engine legs'
   // name (gates-ran-leg-<leg>, shared by every caller of tjs-legs.yml) is kept unique by the leg-set check below.
   {
+    const textKey = (j) => `${j.workflow}:${j.job}${j.platform ? ':' + j.platform : ''}`;
     const seen = new Map();
     for (const j of jobs) {
-      const key = `${j.workflow}:${j.job}`;
+      const key = textKey(j);
       if (!blocks.has(j.id) || seen.has(key)) { seen.set(key, true); continue; }
       seen.set(key, true);
       for (const u of gateUploads(blocks.get(j.id))) {
@@ -492,7 +557,7 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
     const owners = new Map();
     const textKeys = new Set();
     for (const j of jobs) {
-      const key = `${j.workflow}:${j.job}`;
+      const key = textKey(j);
       if (!blocks.has(j.id) || textKeys.has(key)) continue;
       textKeys.add(key);
       for (const u of gateUploads(blocks.get(j.id))) owners.set(u.name, [...(owners.get(u.name) || []), key]);
@@ -576,6 +641,12 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
     for (const [t, why] of Object.entries(f.skips || {})) {
       if (typeof why !== 'string' || !why.trim()) findings.push(`FILES ${file}: the accepted skip "${t}" gives no why`);
     }
+    for (const [id, required] of Object.entries(f.required || {})) {
+      if (!(f.jobs || []).includes(id)) findings.push(`FILES ${file}: required names ${id}, which is not among its jobs`);
+      for (const name of required) {
+        if (f.skips?.[name] || f.jobSkips?.[id]?.[name]) findings.push(`FILES ${file}: "${name}" is required and may skip in ${id}`);
+      }
+    }
     for (const [id, sk] of Object.entries(f.jobSkips || {})) {
       if (!(f.jobs || []).includes(id)) findings.push(`FILES ${file}: jobSkips names ${id}, which is not among its jobs`);
       for (const [t, why] of Object.entries(sk || {})) {
@@ -650,18 +721,34 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
   const universe = new Set([...registry.map((g) => g.name), ...Object.keys(placed), ...Object.keys(exempt)]);
   for (const rs of records.values()) for (const r of rs || []) { const g = gateOf(r.name); if (g) universe.add(g); }
   const declared = declaredGates(universe, manifest);
+  // Some jobs run whole files which the suite also registers. A filtered or truncated report
+  // must not earn a pass just because another test of the file ran. Use each suite's real names.
+  const suiteNames = new Map();
+  for (const j of jobs.filter((job) => job.suite)) {
+    for (const r of records.get(j.id) || []) {
+      const file = fileOf(r);
+      if (!gateFiles[file] || repoFile(r.name) === file) continue;
+      if (!suiteNames.has(file)) suiteNames.set(file, new Set());
+      suiteNames.get(file).add(r.name);
+    }
+  }
   let examined = 0;
   const passedIn = new Map();
   for (const j of jobs) {
     const rs = records.get(j.id);
     if (!rs || !rs.length) {
-      findings.push(`${j.id} uploaded no gate list (artifact gates-ran-${j.id}): a job that never reported its gates proves `
-        + `none of the ${declared.get(j.id).size} gate(s) it must run ran`, j, true);
+      const files = Object.values(gateFiles).filter((f) => f.jobs?.includes(j.id));
+      findings.push(`${j.id} uploaded no gate list (artifact gates-ran-${j.id}): no evidence for `
+        + `${declared.get(j.id).size} gate(s) and ${files.length} gate file(s)`, j, true);
       continue;
     }
     const byGate = new Map();
     const byFile = new Map();
     for (const r of rs) {
+      if (!hostMatches(j, r)) {
+        findings.push(`${j.id}: "${r.name}" reported ${r.platform}-${r.arch}, expected ${j.platform}-${j.arch}`, j);
+        continue;
+      }
       const g = gateOf(r.name);
       if (g) byGate.set(g, [...(byGate.get(g) || []), r]);
       const f = fileOf(r);
@@ -684,6 +771,13 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
       if (!reps.length) { findings.push(`${j.id}: no test of ${file} reported; ${j.id} must run it`, j, true); continue; }
       const tests = new Map();
       for (const r of reps) tests.set(r.name, [...(tests.get(r.name) || []), r]);
+      const required = new Set((f.required || {})[j.id]);
+      for (const name of suiteNames.get(file) || []) {
+        if (j.allSuiteNames || f.select?.(name)) required.add(name);
+      }
+      for (const name of required) {
+        if (!tests.has(name)) findings.push(`${j.id}: ${file}: test "${name}" never reported`, j, true);
+      }
       for (const [t, trs] of tests) {
         const o = outcomeOf(trs);
         if (o === 'passed') continue;
@@ -832,7 +926,22 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, regist
       + `${[...cannotJudge.jobs].map(([j, why]) => `${j} (${why})`).join(', ')} may have run them: ${shown.join('; ')}`
       + `${cannotJudge.tests.length > shown.length ? `; and ${cannotJudge.tests.length - shown.length} more` : ''}. Re-run ${rerun.join(', ')}.`);
   }
+  // Keep a gap until the first observed online run. Zero hits alone is still a stale class:
+  // the named job must actually pass the rows (also required by checkRan), before review is due.
+  const covered = [];
   for (const c of unseen.size || died.size ? [] : classes) {
+    if (!hits.get(c.name) && c.coveredBy && today <= c.until) {
+      const observed = c.coveredBy.every(({ job, file }) => {
+        const names = manifest?.files?.[file]?.required?.[job];
+        const rows = records.get(job) || [];
+        return names?.length && rows.every((r) => hostMatches(jobOf.get(job), r))
+          && names.every((name) => outcomeOf(rows.filter((r) => repoFile(r.file) === file && r.name === name)) === 'passed');
+      });
+      if (c.coveredBy.length && observed) {
+        covered.push(c.name);
+        continue;
+      }
+    }
     if (hits.get(c.name) === 0) findings.push(`skip class ${c.name} matches no test skipped everywhere: its gap is closed, delete it`);
     else if (c.until < today) {
       findings.push(`skip class ${c.name} (${c.kind}, ${hits.get(c.name)} skip(s)) was due for review on ${c.until}: `
@@ -842,6 +951,7 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, regist
   const byClass = classes.map((c) => `${c.name}=${hits.get(c.name)}`).join(' ');
   return { findings, examined: tests.size, note: `${tests.size} test(s) across ${records.size} job(s); ${everywhere} skipped in `
     + `every job that ran them. By class: ${byClass}`
+    + (covered.length ? `; coverage observed, remove the temporary classes: ${covered.join(', ')}` : '')
     + `${unseen.size ? `; not observed: ${[...unseen].map(([j, why]) => `${j} (${why})`).join(', ')}, so no skip class was judged unused or overdue` : ''}`
     + `${died.size ? `; ended before reporting every test: ${[...died].map(([j, fsOf]) => `${j}: ${[...fsOf].join(', ')}`).join('; ')}` : ''}` };
 }
@@ -948,6 +1058,7 @@ const RELEASE_MANIFEST = Object.freeze({ name: 'release', jobs: RELEASE_JOBS, pl
 const MANIFESTS = { ci: MANIFEST, release: RELEASE_MANIFEST };
 
 module.exports = {
+  BSD_BLINK_EXCLUDE, OPENBSD_FSTAT,
   needKey, gateUploads, legCallersIn,
   MANIFEST, RELEASE_MANIFEST, MANIFESTS, RELEASE, JOBS, PLACED, EXEMPT, FILES, AGGREGATOR, SUITE_ROWS, CI, SUITE, LEG,
   NO_ENGINE_SKIP, declaredGates, outcomeOf, repoFile, gateOf, names, jobBlocks,

@@ -1,0 +1,414 @@
+# Expose AI_ADDRCONFIG and nonblocking c-ares channels to node-shim. See engine/PINS.md.
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3b22bfd..bb5ad06 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -151,2 +151,3 @@ add_library(tjs STATIC
+     src/mod_dns.c
++    src/mod_resolver.c
+     src/mod_engine.c
+@@ -273,2 +274,11 @@ add_subdirectory(deps/libuv EXCLUDE_FROM_ALL)
+ target_link_libraries(tjs PUBLIC uv_a)
++# Build the source-phase pin even on hosts with c-ares installed.
++set(CARES_STATIC ON CACHE BOOL "" FORCE)
++set(CARES_SHARED OFF CACHE BOOL "" FORCE)
++set(CARES_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
++set(CARES_BUILD_TESTS OFF CACHE BOOL "" FORCE)
++set(CARES_THREADS OFF CACHE BOOL "" FORCE)
++set(CARES_INSTALL OFF CACHE BOOL "" FORCE)
++add_subdirectory(deps/c-ares EXCLUDE_FROM_ALL)
++target_link_libraries(tjs PUBLIC c-ares::cares_static)
+
+diff --git a/src/mod_dns.c b/src/mod_dns.c
+index 8372ea3..74d3690 100644
+--- a/src/mod_dns.c
++++ b/src/mod_dns.c
+@@ -125,2 +125,6 @@ static const JSCFunctionListEntry tjs_dns_funcs[] = {
+ void tjs__mod_dns_init(JSContext *ctx, JSValue ns) {
++    JSValue global = JS_GetGlobalObject(ctx);
++    JS_DefinePropertyValueStr(ctx, global, "__tjs_addrconfig", JS_NewInt32(ctx, AI_ADDRCONFIG), JS_PROP_C_W_E);
++    tjs__resolver_init(ctx, global);
++    JS_FreeValue(ctx, global);
+     JS_SetPropertyFunctionList(ctx, ns, tjs_dns_funcs, countof(tjs_dns_funcs));
+diff --git a/src/mod_resolver.c b/src/mod_resolver.c
+new file mode 100644
+index 0000000..ff9218e
+--- /dev/null
++++ b/src/mod_resolver.c
+@@ -0,0 +1,364 @@
++/* Per-instance asynchronous DNS queries. c-ares owns the sockets, transport,
++ * retry policy and packet parser. libuv watches the sockets and next deadline
++ * on this runtime's thread. The shim maps decoded RRs to Node's API. */
++#include "mem.h"
++#include "private.h"
++#include "utils.h"
++
++#ifndef _WIN32
++#include <sys/time.h>
++#endif
++#include <ares.h>
++#include <string.h>
++
++typedef struct Resolver Resolver;
++typedef struct Watch {
++    uv_poll_t poll;
++    ares_socket_t fd;
++    Resolver *owner;
++    struct Watch *next;
++} Watch;
++
++struct Resolver {
++    TJSHandlePin pin;
++    JSContext *ctx;
++    ares_channel_t *channel;
++    Watch *watches;
++    uv_timer_t *timer;
++    unsigned pending;
++    bool detached;
++};
++
++typedef struct {
++    Resolver *owner;
++    TJSPromise result;
++} Query;
++
++static uv_once_t once = UV_ONCE_INIT;
++static int init_status;
++
++static void init_library(void) {
++    init_status = ares_library_init(ARES_LIB_INIT_ALL);
++}
++
++static void free_handle(uv_handle_t *handle) {
++    tjs__free(handle);
++}
++
++static void stop_timer(Resolver *r) {
++    if (r->timer) {
++        uv_close((uv_handle_t *) r->timer, free_handle);
++        r->timer = NULL;
++    }
++}
++
++static void reschedule(Resolver *r);
++
++static void timeout_cb(uv_timer_t *timer) {
++    Resolver *r = timer->data;
++    ares_process_fd(r->channel, ARES_SOCKET_BAD, ARES_SOCKET_BAD);
++    reschedule(r);
++}
++
++/* Called only AFTER c-ares unwinds. Dropping the last reference can finalize
++ * the wrapper and destroy the channel immediately. */
++static void reschedule(Resolver *r) {
++    if (!r->pending) {
++        stop_timer(r);
++        tjs__handle_unpin(r->ctx, &r->pin);
++        return;
++    }
++    struct timeval timeout;
++    struct timeval *tv = ares_timeout(r->channel, NULL, &timeout);
++    uint64_t ms = tv ? (uint64_t) tv->tv_sec * 1000 + (tv->tv_usec + 999) / 1000 : 1000;
++    uv_timer_start(r->timer, timeout_cb, ms, 0);
++}
++
++static void poll_cb(uv_poll_t *poll, int status, int events) {
++    Watch *w = poll->data;
++    Resolver *r = w->owner;
++    ares_process_fd(r->channel,
++                    status < 0 || (events & UV_READABLE) ? w->fd : ARES_SOCKET_BAD,
++                    status < 0 || (events & UV_WRITABLE) ? w->fd : ARES_SOCKET_BAD);
++    reschedule(r);
++}
++
++static void socket_state(void *data, ares_socket_t fd, int read, int write) {
++    Resolver *r = data;
++    Watch **p = &r->watches;
++    while (*p && (*p)->fd != fd) p = &(*p)->next;
++    Watch *w = *p;
++    if ((!read && !write) || r->detached) {
++        if (w) {
++            *p = w->next;
++            uv_poll_stop(&w->poll);
++            uv_close((uv_handle_t *) &w->poll, free_handle);
++        }
++        return;
++    }
++    if (!w) {
++        w = tjs__mallocz(sizeof(*w));
++        if (!w) return;
++        if (uv_poll_init_socket(tjs_get_loop(r->ctx), &w->poll, fd) < 0) {
++            tjs__free(w);
++            return;
++        }
++        w->poll.data = w;
++        w->owner = r;
++        w->fd = fd;
++        *p = w;
++    }
++    /* A poll failure must not strand a query. The c-ares deadline still runs. */
++    uv_poll_start(&w->poll, (read ? UV_READABLE : 0) | (write ? UV_WRITABLE : 0), poll_cb);
++}
++
++static void detach(TJSHandlePin *pin) {
++    Resolver *r = list_entry(pin, Resolver, pin);
++    if (r->detached) return;
++    r->detached = true;
++    stop_timer(r);
++    ares_destroy(r->channel);
++    r->channel = NULL;
++    while (r->watches) socket_state(r, r->watches->fd, 0, 0);
++}
++
++static void finalize(JSRuntime *rt, JSValue val) {
++    Resolver *r = JS_GetOpaque(val, tjs__class_id_rt(rt, TJS_CLASS_DNS_RESOLVER));
++    if (r) {
++        detach(&r->pin);
++        tjs__free(r);
++    }
++}
++
++static Resolver *resolver(JSContext *ctx, JSValue self) {
++    Resolver *r = JS_GetOpaque2(ctx, self, tjs__class_id(ctx, TJS_CLASS_DNS_RESOLVER));
++    if (r && r->detached) {
++        JS_ThrowInternalError(ctx, "DNS channel closed");
++        return NULL;
++    }
++    return r;
++}
++
++static JSValue create(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
++    struct ares_options opts = {0};
++    if (JS_ToInt32(ctx, &opts.timeout, argv[0]) || JS_ToInt32(ctx, &opts.tries, argv[1]) ||
++        JS_ToInt32(ctx, &opts.maxtimeout, argv[2])) return JS_EXCEPTION;
++    uv_once(&once, init_library);
++    if (init_status) return JS_ThrowInternalError(ctx, "%s", ares_strerror(init_status));
++    Resolver *r = tjs__mallocz(sizeof(*r));
++    if (!r) return JS_ThrowOutOfMemory(ctx);
++    r->ctx = ctx;
++    r->pin.obj = JS_UNDEFINED;
++    r->pin.detach = detach;
++    opts.sock_state_cb = socket_state;
++    opts.sock_state_cb_data = r;
++    /* Like Node, do not cache replies between calls. */
++    int mask = ARES_OPT_TRIES | ARES_OPT_SOCK_STATE_CB | ARES_OPT_QUERY_CACHE;
++    if (opts.timeout >= 0) mask |= ARES_OPT_TIMEOUTMS;
++    if (opts.maxtimeout > 0) mask |= ARES_OPT_MAXTIMEOUTMS;
++    int status = ares_init_options(&r->channel, &opts, mask);
++    if (status) {
++        tjs__free(r);
++        return JS_ThrowInternalError(ctx, "%s", ares_strerror(status));
++    }
++    JSValue obj = JS_NewObjectClass(ctx, tjs__class_id(ctx, TJS_CLASS_DNS_RESOLVER));
++    if (JS_IsException(obj)) {
++        detach(&r->pin);
++        tjs__free(r);
++        return obj;
++    }
++    JS_SetOpaque(obj, r);
++    return obj;
++}
++
++static JSValue cancel(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
++    Resolver *r = resolver(ctx, self);
++    if (!r) return JS_EXCEPTION;
++    ares_cancel(r->channel);
++    reschedule(r);
++    return JS_UNDEFINED;
++}
++
++static JSValue get_servers(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
++    Resolver *r = resolver(ctx, self);
++    if (!r) return JS_EXCEPTION;
++    char *csv = ares_get_servers_csv(r->channel);
++    JSValue value = JS_NewString(ctx, csv ? csv : "");
++    ares_free_string(csv);
++    return value;
++}
++
++static JSValue set_servers(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
++    Resolver *r = resolver(ctx, self);
++    if (!r) return JS_EXCEPTION;
++    if (r->pending) return JS_NewString(ctx, "There are pending queries.");
++    const char *csv = JS_ToCString(ctx, argv[0]);
++    if (!csv) return JS_EXCEPTION;
++    int status = ares_set_servers_ports_csv(r->channel, csv);
++    JS_FreeCString(ctx, csv);
++    if (status) return JS_NewString(ctx, ares_strerror(status));
++    return JS_UNDEFINED;
++}
++
++static JSValue set_local(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
++    Resolver *r = resolver(ctx, self);
++    if (!r) return JS_EXCEPTION;
++    const char *str = JS_ToCString(ctx, argv[0]);
++    if (!str) return JS_EXCEPTION;
++    struct in_addr ip4;
++    unsigned char ip6[16];
++    if (uv_inet_pton(AF_INET, str, &ip4) == 0) {
++        ares_set_local_ip4(r->channel, ntohl(ip4.s_addr));
++    } else if (uv_inet_pton(AF_INET6, str, ip6) == 0) {
++        ares_set_local_ip6(r->channel, ip6);
++    } else {
++        JS_FreeCString(ctx, str);
++        return JS_ThrowTypeError(ctx, "Invalid IP address.");
++    }
++    JS_FreeCString(ctx, str);
++    return JS_UNDEFINED;
++}
++
++static JSValue field(JSContext *ctx, const ares_dns_rr_t *rr, ares_dns_rr_key_t key) {
++    char addr[64];
++    size_t len;
++    const unsigned char *buf;
++    switch (ares_dns_rr_key_datatype(key)) {
++        case ARES_DATATYPE_INADDR:
++            return JS_NewString(ctx, ares_inet_ntop(AF_INET, ares_dns_rr_get_addr(rr, key), addr, sizeof(addr)));
++        case ARES_DATATYPE_INADDR6:
++            return JS_NewString(ctx, ares_inet_ntop(AF_INET6, ares_dns_rr_get_addr6(rr, key), addr, sizeof(addr)));
++        case ARES_DATATYPE_U8: return JS_NewUint32(ctx, ares_dns_rr_get_u8(rr, key));
++        case ARES_DATATYPE_U16: return JS_NewUint32(ctx, ares_dns_rr_get_u16(rr, key));
++        case ARES_DATATYPE_U32: return JS_NewUint32(ctx, ares_dns_rr_get_u32(rr, key));
++        case ARES_DATATYPE_NAME:
++        case ARES_DATATYPE_STR: {
++            const char *str = ares_dns_rr_get_str(rr, key);
++            return JS_NewString(ctx, str ? str : "");
++        }
++        case ARES_DATATYPE_BIN:
++        case ARES_DATATYPE_BINP:
++            buf = ares_dns_rr_get_bin(rr, key, &len);
++            if (ares_dns_rr_key_datatype(key) == ARES_DATATYPE_BIN)
++                return JS_NewArrayBufferCopy(ctx, buf, len);
++            return JS_NewStringLen(ctx, (const char *) buf, len);
++        case ARES_DATATYPE_ABINP: {
++            JSValue parts = JS_NewArray(ctx);
++            size_t count = ares_dns_rr_get_abin_cnt(rr, key);
++            for (size_t i = 0; i < count; i++) {
++                buf = ares_dns_rr_get_abin(rr, key, i, &len);
++                JS_DefinePropertyValueUint32(ctx, parts, i, JS_NewStringLen(ctx, (const char *) buf, len), JS_PROP_C_W_E);
++            }
++            return parts;
++        }
++        default: return JS_UNDEFINED;
++    }
++}
++
++static JSValue records(JSContext *ctx, const ares_dns_record_t *msg) {
++    JSValue rows = JS_NewArray(ctx);
++    size_t count = ares_dns_record_rr_cnt(msg, ARES_SECTION_ANSWER);
++    for (size_t i = 0; i < count; i++) {
++        const ares_dns_rr_t *rr = ares_dns_record_rr_get_const(msg, ARES_SECTION_ANSWER, i);
++        ares_dns_rec_type_t type = ares_dns_rr_get_type(rr);
++        JSValue row = JS_NewObjectProto(ctx, JS_NULL);
++        JS_SetPropertyStr(ctx, row, "type", JS_NewString(ctx, ares_dns_rec_type_tostr(type)));
++        JS_SetPropertyStr(ctx, row, "ttl", JS_NewUint32(ctx, ares_dns_rr_get_ttl(rr)));
++        size_t n;
++        const ares_dns_rr_key_t *keys = ares_dns_rr_get_keys(type, &n);
++        for (size_t j = 0; j < n; j++)
++            JS_SetPropertyStr(ctx, row, ares_dns_rr_key_tostr(keys[j]), field(ctx, rr, keys[j]));
++        JS_DefinePropertyValueUint32(ctx, rows, i, row, JS_PROP_C_W_E);
++    }
++    return rows;
++}
++
++static void answer(void *data, ares_status_t status, size_t timeouts, const ares_dns_record_t *msg) {
++    Query *q = data;
++    Resolver *r = q->owner;
++    JSContext *ctx = r->ctx;
++    r->pending--;
++    if (r->detached) {
++        JS_FreeValue(ctx, q->result.p);
++        JS_FreeValue(ctx, q->result.rfuncs[0]);
++        JS_FreeValue(ctx, q->result.rfuncs[1]);
++    } else {
++        /* No thenable lookup on user prototypes while inside c-ares. */
++        JSValue result = JS_NewObjectProto(ctx, JS_NULL);
++        JS_SetPropertyStr(ctx, result, "status", JS_NewInt32(ctx, status));
++        if (status == ARES_SUCCESS) JS_SetPropertyStr(ctx, result, "records", records(ctx, msg));
++        TJS_SettlePromise(ctx, &q->result, false, result);
++    }
++    js_free(ctx, q);
++}
++
++static JSValue query(JSContext *ctx, JSValue self, int argc, JSValue *argv) {
++    Resolver *r = resolver(ctx, self);
++    if (!r) return JS_EXCEPTION;
++    const char *type = JS_ToCString(ctx, argv[1]);
++    if (!type) return JS_EXCEPTION;
++    bool reverse = !strcmp(type, "reverse");
++    ares_dns_rec_type_t rr = ARES_REC_TYPE_PTR;
++    bool valid = reverse || ares_dns_rec_type_fromstr(&rr, type);
++    JS_FreeCString(ctx, type);
++    if (!valid) return JS_ThrowTypeError(ctx, "Invalid record type");
++    const char *name = JS_ToCString(ctx, argv[0]);
++    if (!name) return JS_EXCEPTION;
++    char *ptr = NULL;
++    if (reverse) {
++        struct ares_addr addr = {0};
++        addr.family = AF_UNSPEC;
++        size_t size;
++        if (ares_dns_pton(name, &addr, &size)) ptr = ares_dns_addr_to_ptr(&addr);
++        if (!ptr) {
++            JS_FreeCString(ctx, name);
++            return JS_ThrowTypeError(ctx, "Invalid IP address.");
++        }
++    }
++    Query *q = js_malloc(ctx, sizeof(*q));
++    JSValue result = JS_EXCEPTION;
++    if (!q) goto done;
++    if (!r->timer) {
++        r->timer = tjs__malloc(sizeof(*r->timer));
++        if (!r->timer) {
++            js_free(ctx, q);
++            JS_ThrowOutOfMemory(ctx);
++            goto done;
++        }
++        uv_timer_init(tjs_get_loop(ctx), r->timer);
++        r->timer->data = r;
++    }
++    result = TJS_InitPromise(ctx, &q->result);
++    if (JS_IsException(result)) {
++        js_free(ctx, q);
++        if (!r->pending) stop_timer(r);
++        goto done;
++    }
++    q->owner = r;
++    tjs__handle_pin(ctx, &r->pin, self);
++    r->pending++;
++    ares_query_dnsrec(r->channel, ptr ? ptr : name, ARES_CLASS_IN, rr, answer, q, NULL);
++    reschedule(r);
++done:
++    ares_free_string(ptr);
++    JS_FreeCString(ctx, name);
++    return result;
++}
++
++static const JSClassDef resolver_class = { .class_name = "DNSResolver", .finalizer = finalize };
++static const JSCFunctionListEntry methods[] = {
++    TJS_CFUNC_DEF("query", 2, query),
++    TJS_CFUNC_DEF("getServers", 0, get_servers),
++    TJS_CFUNC_DEF("setServers", 1, set_servers),
++    TJS_CFUNC_DEF("setLocal", 1, set_local),
++    TJS_CFUNC_DEF("cancel", 0, cancel),
++};
++
++void tjs__resolver_init(JSContext *ctx, JSValue global) {
++    CHECK_EQ(tjs__class_register(ctx, TJS_CLASS_DNS_RESOLVER, &resolver_class), 0);
++    JSValue proto = JS_NewObject(ctx);
++    JS_SetPropertyFunctionList(ctx, proto, methods, countof(methods));
++    JS_SetClassProto(ctx, tjs__class_id(ctx, TJS_CLASS_DNS_RESOLVER), proto);
++    JS_DefinePropertyValueStr(ctx, global, "__tjs_dns_resolver",
++                              JS_NewCFunction(ctx, create, "__tjs_dns_resolver", 3), JS_PROP_C_W_E);
++}
+diff --git a/src/private.h b/src/private.h
+index 77732d4..424398d 100644
+--- a/src/private.h
++++ b/src/private.h
+@@ -112,2 +112,3 @@ typedef enum {
+     TJS_CLASS_FILE,
++    TJS_CLASS_DNS_RESOLVER,
+     TJS_CLASS_DIR,
+@@ -261,2 +262,3 @@ void tjs__channel_port_post_error(JSContext *ctx, JSValue port_handle, JSValueCo
+ void tjs__mod_dns_init(JSContext *ctx, JSValue ns);
++void tjs__resolver_init(JSContext *ctx, JSValue global);
+ void tjs__mod_engine_init(JSContext *ctx, JSValue ns);

@@ -1,5 +1,5 @@
 {
- "_recorded": "2026-12-27, native 2.1.337 (Claude Code), darwin-arm64, preload of test/fixtures/ws-module-rows.cjs",
+ "_recorded": "2026-12-28, native 2.1.337 (Claude Code), darwin-arm64, preload of test/fixtures/ws-module-rows.cjs",
  "_module": {
   "same": true,
   "constants": [
@@ -1814,6 +1814,787 @@
     "line": "GET /x",
     "host": "127.0.0.1:<wss>",
     "auth": null
+   }
+  ]
+ },
+ "monitor.ws.split": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/split\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /split",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET",
+    "sni": null
+   }
+  ]
+ },
+ "monitor.wss.split": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/split\",\"auth\":\"Bearer SECRET\",\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   },
+   {
+    "to": "mtls",
+    "line": "GET /split",
+    "host": "127.0.0.1:<mtls>",
+    "auth": "Bearer SECRET",
+    "sni": "localhost"
+   }
+  ]
+ },
+ "monitor.wss.splitBadProxy": {
+  "events": [
+   [
+    "error",
+    true,
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "self signed certificate in certificate chain"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "a TLS handshake that failed"
+   }
+  ]
+ },
+ "monitor.wss.splitBadOrigin": {
+  "events": [
+   [
+    "error",
+    true,
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "self signed certificate in certificate chain"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   }
+  ]
+ },
+ "monitor.wss.splitRefused": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'wss://127.0.0.1:<mtls>/split' failed: Proxy authentication required: 407 Proxy Authentication Required"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   }
+  ]
+ },
+ "voice.ws.split": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/split\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /split",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET",
+    "sni": null
+   }
+  ]
+ },
+ "voice.wss.split": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/split\",\"auth\":\"Bearer SECRET\",\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   },
+   {
+    "to": "mtls",
+    "line": "GET /split",
+    "host": "127.0.0.1:<mtls>",
+    "auth": "Bearer SECRET",
+    "sni": "localhost"
+   }
+  ]
+ },
+ "voice.wss.splitBadProxy": {
+  "events": [
+   [
+    "error",
+    true,
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "self signed certificate in certificate chain"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "a TLS handshake that failed"
+   }
+  ]
+ },
+ "voice.wss.splitBadOrigin": {
+  "events": [
+   [
+    "error",
+    true,
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "self signed certificate in certificate chain"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   }
+  ]
+ },
+ "voice.wss.splitRefused": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'wss://127.0.0.1:<mtls>/split' failed: Proxy authentication required: 407 Proxy Authentication Required"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   }
+  ]
+ },
+ "chrome.ws.split": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/split\",\"auth\":null,\"client\":null}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /split",
+    "host": "127.0.0.1:<ws>",
+    "auth": null,
+    "sni": null
+   }
+  ]
+ },
+ "chrome.wss.split": {
+  "events": [
+   [
+    "open",
+    true,
+    ""
+   ],
+   [
+    "message",
+    true,
+    false,
+    "{\"path\":\"/split\",\"auth\":null,\"client\":\"test client\"}"
+   ],
+   [
+    "message",
+    true,
+    false,
+    "echo"
+   ],
+   [
+    "message",
+    true,
+    true,
+    "\u0001\u0002�"
+   ],
+   [
+    "close",
+    1000,
+    true,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   },
+   {
+    "to": "mtls",
+    "line": "GET /split",
+    "host": "127.0.0.1:<mtls>",
+    "auth": null,
+    "sni": "localhost"
+   }
+  ]
+ },
+ "chrome.wss.splitBadProxy": {
+  "events": [
+   [
+    "error",
+    true,
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "self signed certificate in certificate chain"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "a TLS handshake that failed"
+   }
+  ]
+ },
+ "chrome.wss.splitBadOrigin": {
+  "events": [
+   [
+    "error",
+    true,
+    "SELF_SIGNED_CERT_IN_CHAIN",
+    "self signed certificate in certificate chain"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   }
+  ]
+ },
+ "chrome.wss.splitRefused": {
+  "events": [
+   [
+    "error",
+    true,
+    null,
+    "WebSocket connection to 'wss://127.0.0.1:<mtls>/split' failed: Proxy authentication required: 407 Proxy Authentication Required"
+   ],
+   [
+    "close",
+    1006,
+    true,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   }
+  ]
+ },
+ "global.ws.split": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    "{\"path\":\"/split\",\"auth\":\"Bearer SECRET\",\"client\":null}"
+   ],
+   [
+    "close",
+    1000,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<ws>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "ws",
+    "direct": false
+   },
+   {
+    "to": "ws",
+    "line": "GET /split",
+    "host": "127.0.0.1:<ws>",
+    "auth": "Bearer SECRET",
+    "sni": null
+   }
+  ]
+ },
+ "global.wss.split": {
+  "events": [
+   [
+    "open",
+    true,
+    "p1"
+   ],
+   [
+    "message",
+    "{\"path\":\"/split\",\"auth\":\"Bearer SECRET\",\"client\":\"test client\"}"
+   ],
+   [
+    "close",
+    1000,
+    "done",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   },
+   {
+    "to": "mtls",
+    "line": "GET /split",
+    "host": "127.0.0.1:<mtls>",
+    "auth": "Bearer SECRET",
+    "sni": "localhost"
+   }
+  ]
+ },
+ "global.wss.splitBadProxy": {
+  "events": [
+   [
+    "error",
+    "WebSocket connection to 'wss://127.0.0.1:<mtls>/split' failed: TLS handshake failed: self signed certificate in certificate chain"
+   ],
+   [
+    "close",
+    1006,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "a TLS handshake that failed"
+   }
+  ]
+ },
+ "global.wss.splitBadOrigin": {
+  "events": [
+   [
+    "error",
+    "WebSocket connection to 'wss://127.0.0.1:<mtls>/split' failed: TLS handshake failed: self signed certificate in certificate chain"
+   ],
+   [
+    "close",
+    1006,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive",
+     "Proxy-Authorization: Basic dTpw",
+     "X-Proxy-Extra: e"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
+   },
+   {
+    "to": "mtls",
+    "direct": false
+   }
+  ]
+ },
+ "global.wss.splitRefused": {
+  "events": [
+   [
+    "error",
+    "WebSocket connection to 'wss://127.0.0.1:<mtls>/split' failed: Proxy authentication required: 407 Proxy Authentication Required"
+   ],
+   [
+    "close",
+    1006,
+    "",
+    true
+   ]
+  ],
+  "arrivals": [
+   {
+    "to": "split",
+    "line": "CONNECT 127.0.0.1:<mtls>",
+    "headers": [
+     "Proxy-Connection: Keep-Alive"
+    ],
+    "sni": "proxy.test",
+    "client": "proxy client",
+    "authorized": true
    }
   ]
  },

@@ -17,7 +17,8 @@
 //   kind 'gap'        CI SHOULD run it and does not (a missing engine, tool or platform). `until` is near: past it
 //                     the job is red until the gap is fixed (and the class deleted) or the class is re-argued.
 // Every class is held to its date, and a class that matches no test skipped everywhere is itself a finding (the gap
-// was fixed: delete the class), so the list only shrinks by being true.
+// was fixed: delete the class). During rollout, coveredBy identifies the job and required file rows
+// whose positive evidence can close the gap in that run, only through its existing review date.
 //
 // `match` is tested against the skip reason node:test reported (paths in it differ per runner, so match the words).
 
@@ -34,33 +35,36 @@ const SKIP_CLASSES = [
       /^CLODE_OFFLINE=1: run with `node test\/run\.mjs --online` \(fetches ~190 MB of upstream and builds Blink\)$/,
       /^needs a Linux x64 or arm64 host, or NetBSD x64 or arm64, or OpenBSD x64 \(this is /,   // the macOS and windows rows
     ].map((r) => r.source).join('|')),
-    why: 'baude (Blink running machine-code upstream) is tested online, on a Linux or BSD host, and no workflow builds '
-      + 'Blink: its CI legs are the baude track\'s plan 3, not built yet. Fix: a Linux job that runs scripts/build-blink.sh '
-      + 'once and these files with BLINK_BUILT',
+    coveredBy: [{ job: 'linux-x64-blink', file: 'test/blink-claude.online.test.cjs' }],
+    why: 'the suite is offline. Remove after observing the Linux job run the Blink, unpack and upstream tests online',
     until: GAP_REVIEW,
   },
   {
     name: 'bsd-host-only',
     kind: 'gap',
     match: /^OpenBSD only: fstat text rows$|^NetBSD x64 and OpenBSD x64 only$/,
-    why: 'judged only on a BSD host, and the BSD legs build and smoke an engine in their VM without running node:test '
-      + 'there. Measured by hand on the BSD boxes; the baude track\'s plan 3 is where a BSD CI host would come from',
+    coveredBy: [
+      { job: 'netbsd-x64-blink', file: 'test/blink-build.test.cjs' },
+      { job: 'openbsd-x64-blink', file: 'test/blink-build.test.cjs' },
+      { job: 'openbsd-x64-blink', file: 'test/clode-launch.test.cjs' },
+    ],
+    why: 'remove after observing native host tools on both BSDs and real fstat on OpenBSD',
     until: GAP_REVIEW,
   },
   {
     name: 'musl-loader-download',
     kind: 'gap',
     match: /^CLODE_OFFLINE=1: fetches ~4 MB from Alpine$|^POSIX sh scripts; Windows is plan 3$/,
-    why: 'the real PIN\'s fallback sources for the musl loader (build-blink-script.test.cjs): needs no Blink, only ~4 MB from '
-      + 'Alpine\'s mirrors, and the suite rows are offline. Fix: an online step, as node-shim-oracle\'s for the bootstrap engine',
+    coveredBy: [{ job: 'linux-x64-blink', file: 'test/build-blink-script.test.cjs' }],
+    why: 'the suite is offline. Remove after observing the Linux job download and verify the real PIN\'s musl loader fallbacks',
     until: GAP_REVIEW,
   },
   {
     name: 'doctor-screen-gone',
     kind: 'gap',
-    match: /^\/doctor drew no full-screen report|^live-render opt-in only on darwin/,
-    why: 'the stale-frames row (RECIPE F3) waits for a screen upstream stopped drawing by 2.1.251, native and quaude '
-      + 'alike, so no host can run it. Fix: drive it against a screen that still exists, or drop the row',
+    match: /^\/doctor drew no full-screen report/,
+    coveredBy: [{ job: 'linux-x64-pty', file: 'test/fidelity/stale-frames.pty.test.cjs' }],
+    why: 'remove after observing the Linux PTY job open and dismiss the slash menu for F3',
     until: GAP_REVIEW,
   },
 

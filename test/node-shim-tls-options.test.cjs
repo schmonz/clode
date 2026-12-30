@@ -23,9 +23,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawn, spawnSync } = require('node:child_process');
+const { execFile, spawn, spawnSync } = require('node:child_process');
 const { testPki, selfSignedCert } = require('./self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
+const { engineSpawn, LOADER, runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
 const { defineGuard, guardTests } = require('./guard.cjs');
 
 const FIXTURES = path.join(__dirname, 'fixtures');
@@ -313,4 +313,264 @@ test('connect-multiple: a TLS handshake failure is final, not a reason to try th
   });
   await assert.rejects(connectHost('tls', 'example.test', 443, {}, {}), (e) => e === verifyFailure);
   assert.deepStrictEqual(tried, ['10.0.0.1']);
+});
+
+// Run this same client under node and the shim. Let both exit naturally so a live handle fails the test.
+async function transportClient(ports, pki) {
+  const tls = require('node:tls');
+  const net = require('node:net');
+  const read = require('node:fs').readFileSync;
+  const credentials = (ca, identity) => ({ ca: read(ca.cert), cert: read(identity.cert), key: read(identity.key) });
+  const origin = credentials(pki.ca, pki.client);
+  const proxy = credentials(pki.ca2, pki.proxyClient);
+  const results = {};
+  const connect = (socket, event) => new Promise((resolve, reject) => {
+    socket.once('error', reject).once(event, () => {
+      // The wrapper alone must handle transport errors after takeover.
+      socket.off('error', reject);
+      resolve();
+    });
+  });
+  async function run(name, options = {}) {
+    const nested = name.startsWith('nested');
+    const port = nested ? ports.nested : name.startsWith('abort') ? ports.timeout : ports[name] || ports.origin;
+    const address = { host: '127.0.0.1', port };
+    const control = new AbortController();
+    const inferred = name === 'fresh' || name === 'reused';
+    let socket;
+    if (inferred) {
+      socket = new net.Socket();
+      if (name === 'reused') {
+        socket.connect({ host: '127.0.0.1', port: ports.timeout });
+        await connect(socket, 'connect');
+        const closed = new Promise((resolve) => socket.once('close', resolve));
+        socket.destroy();
+        await closed;
+      }
+      socket.connect({ host: 'other.test', port: ports.localhost, family: 4,
+        lookup: (host, opts, cb) => process.nextTick(cb, null, '127.0.0.1', 4) });
+    } else if (nested) {
+      socket = tls.connect({ ...address, ...proxy, servername: 'proxy.test', highWaterMark: 64 });
+    } else {
+      if (name === 'abortShared') address.signal = control.signal;
+      socket = net.connect(address);
+    }
+    const row = results[name] = { secure: 0, close: 0, transportClose: 0, errors: [], response: '' };
+    const closed = new Promise((resolve) => socket.on('close', () => {
+      if (name === 'abortShared') row.errorHandlersAtClose = socket.listenerCount('error');
+      row.transportClose++;
+      resolve();
+    }));
+    await connect(socket, nested ? 'secureConnect' : 'connect');
+    if (nested && typeof globalThis.__tjs_tls_session === 'function') {
+      // Without a tunnel destination the shim must refuse before transferring
+      // ownership. The usable outer socket then carries the actual test.
+      try { tls.connect({ socket, ...origin }); }
+      catch (err) { row.unnamed = [err.code, err.option, socket.bytesWritten]; }
+    }
+    if (name === 'buffered') {
+      // As at the end of a CONNECT response, return the already-read tunnel
+      // bytes to the socket. The server sends no more data after this alert.
+      const bytes = [];
+      for (let count = 0; count < 7;) {
+        const chunk = await new Promise((resolve) => socket.once('data', resolve));
+        bytes.push(chunk);
+        count += chunk.length;
+      }
+      socket.pause();
+      socket.unshift(Buffer.concat(bytes));
+    }
+    let client;
+    try {
+      const peer = inferred ? { ca: read(pki.localhost.cert) } : { host: '127.0.0.1' };
+      client = tls.connect({ socket, signal: control.signal, ALPNProtocols: ['http/1.1'], ...origin, ...peer, ...options });
+    } catch (err) {
+      if (name !== 'wrongKey') throw err;
+      row.errors.push(err.code);
+      socket.destroy();
+      return closed;
+    }
+    client.on('error', (err) => {
+      row.errors.push(err.code);
+      if (inferred) row.host = err.host;
+    });
+    client.on('data', (chunk) => { row.response += chunk; });
+    client.on('secureConnect', () => {
+      row.secure++;
+      row.authorized = client.authorized;
+      row.alpn = client.alpnProtocol;
+      row.room = client.write(Buffer.alloc(180000, 65));
+    });
+    client.on('drain', () => { row.drained = true; });
+    if (name.startsWith('abort')) {
+      client.write('never sent', (err) => { row.writeErrors = (row.writeErrors || 0) + Number(!!err); });
+      setTimeout(() => { control.abort(); control.abort(); client.destroy(); }, 10);
+    } else if (name === 'timeout') {
+      client.setTimeout(30, () => { row.timeout = true; client.destroy(); });
+    }
+    await Promise.all([closed, new Promise((resolve) => client.on('close', () => { row.close++; resolve(); }))]);
+    if (name === 'abortShared') row.errorHandlersAfterClose = socket.listenerCount('error');
+  }
+  await run('origin');
+  await run('nested', { servername: 'localhost' });
+  await run('nestedWrongRoot', { servername: 'localhost', ca: proxy.ca });
+  await run('fresh');
+  await run('reused');
+  await run('wrongName', { servername: 'other.test' });
+  await run('wrongRoot', { ca: proxy.ca });
+  await run('wrongIP', { host: '127.0.0.2' });
+  await run('eof');
+  await run('timeout');
+  for (let i = 0; i < 8; i++) await run('abort' + i);
+  await run('abortShared');
+  await run('buffered');
+  await run('wrongKey', { key: proxy.key });
+  console.log(JSON.stringify(results));
+}
+
+test('tls.connect wraps connected TCP and TLS sockets with independent verification', async (t) => {
+  if (skipUnlessTjs(t) || !haveOpenssl(t)) return;
+  const tls = require('node:tls');
+  const net = require('node:net');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tls-stream-'));
+  const peers = new Set();
+  const servers = [];
+  t.after(() => {
+    for (const peer of peers) peer.destroy();
+    for (const server of servers) server.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  const pki = testPki(dir, { proxy: true });
+  pki.localhost = selfSignedCert(dir, { name: 'localhost', cn: 'localhost', san: 'DNS:localhost' });
+  const observed = [];
+  const track = (peer) => {
+    peers.add(peer);
+    peer.on('error', () => peer.destroy()).on('close', () => peers.delete(peer));
+  };
+  const listen = async (server) => {
+    servers.push(server);
+    server.on('connection', track);
+    await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
+    return server.address().port;
+  };
+  const serve = (name, cert, ca, accept) => listen(tls.createServer({
+    cert: fs.readFileSync(cert.cert), key: fs.readFileSync(cert.key), ca: fs.readFileSync(ca.cert),
+    requestCert: true, rejectUnauthorized: true, ALPNProtocols: ['http/1.1'],
+  }, (socket) => {
+    socket.on('error', () => socket.destroy());
+    observed.push([name, socket.servername || false, socket.getPeerCertificate().subject.CN]);
+    accept(socket);
+  }));
+  const localhost = await serve('localhost', pki.localhost, pki.ca, (socket) => socket.end('unexpected'));
+  const origin = await serve('origin', pki.leaf, pki.ca, (socket) => {
+    let bytes = 0;
+    socket.on('data', (chunk) => {
+      bytes += chunk.length;
+      if (bytes === 180000) socket.end('ok');
+    });
+  });
+  const nested = await serve('proxy', pki.proxy, pki.ca2, (socket) => {
+    const upstream = net.connect(origin, '127.0.0.1');
+    track(upstream);
+    socket.on('close', () => upstream.destroy());
+    // A closed pipe destination pauses its source. Keep reading the outer
+    // session to observe its close_notify/FIN after the inner one has ended.
+    upstream.on('close', () => socket.resume());
+    socket.pipe(upstream);
+    upstream.once('data', (first) => {
+      upstream.pause();
+      socket.write(first.subarray(0, 2));
+      setImmediate(() => { socket.write(first.subarray(2)); upstream.pipe(socket); });
+    });
+  });
+  const timeout = await listen(net.createServer((socket) => socket.resume()));
+  const eof = await listen(net.createServer((socket) => socket.once('data', () => socket.end())));
+  const buffered = await listen(net.createServer((socket) => {
+    socket.resume();
+    socket.write(Buffer.from([21, 3, 3, 0, 2, 2, 40]));  // TLS fatal handshake_failure
+  }));
+  const file = path.join(dir, 'transport.cjs');
+  fs.writeFileSync(file, `(${transportClient})(${JSON.stringify({ origin, nested, timeout, eof, buffered, localhost })}, ${JSON.stringify(pki)}).catch(e => { console.error(e); process.exit(1); });`);
+  for (const [cmd, argv] of [[process.execPath, [file]], engineSpawn(['run', LOADER, file])]) {
+    observed.length = 0;
+    const output = await new Promise((resolve, reject) => execFile(cmd, argv,
+      { timeout: 20000 }, (e, stdout, stderr) => {
+        if (e) reject(e);
+        else if (/ABORT_ERR|AbortError/.test(stderr)) reject(new Error(stderr));
+        else resolve(stdout);
+      }));
+    const rows = JSON.parse(output);
+    if (cmd !== process.execPath) {
+      assert.equal(rows.abortShared.errorHandlersAtClose, 1);
+      assert.equal(rows.abortShared.errorHandlersAfterClose, 0);
+      assert.deepStrictEqual(rows.nested.unnamed, ['ERR_SHIM_UNSUPPORTED_OPTION', 'host', 0]);
+    }
+    for (const [name, row] of Object.entries(rows)) {
+      const success = ['origin', 'nested'].includes(name);
+      assert.equal(row.secure, success ? 1 : 0, name);
+      assert.equal(row.close, name === 'wrongKey' ? 0 : 1, name);
+      assert.equal(row.transportClose, 1, name);
+      if (success) {
+        assert.equal(row.authorized, true);
+        assert.equal(row.alpn, 'http/1.1');
+        assert.equal(row.room, false);
+        assert.equal(row.drained, true);
+        assert.equal(row.response, 'ok');
+        assert.deepStrictEqual(row.errors, []);
+      }
+    }
+    for (const row of [rows.fresh, rows.reused]) {
+      assert.deepStrictEqual(row.errors, ['ERR_TLS_CERT_ALTNAME_INVALID']);
+      assert.equal(row.host, 'other.test');
+    }
+    assert.deepStrictEqual(rows.wrongName.errors, ['ERR_TLS_CERT_ALTNAME_INVALID']);
+    assert.deepStrictEqual(rows.wrongIP.errors, ['ERR_TLS_CERT_ALTNAME_INVALID']);
+    assert.deepStrictEqual(rows.eof.errors, ['ECONNRESET']);
+    assert.equal(rows.timeout.timeout, true);
+    assert.deepStrictEqual(rows.timeout.errors, []);
+    for (let i = 0; i < 8; i++) {
+      assert.deepStrictEqual(rows['abort' + i].errors, ['ABORT_ERR']);
+      assert.equal(rows['abort' + i].writeErrors, 1);
+    }
+    // Node 26 forwards both AbortErrors to the wrapper. The shim settles
+    // only once, even if the transport has already queued its error.
+    const shared = rows.abortShared;
+    assert.equal(shared.writeErrors, 1);
+    assert.deepStrictEqual([...new Set(shared.errors)], ['ABORT_ERR']);
+    if (cmd !== process.execPath) assert.equal(shared.errors.length, 1);
+    assert.equal(rows.buffered.errors.length, 1);
+    if (cmd === process.execPath) assert.match(rows.buffered.errors[0], /ALERT_HANDSHAKE_FAILURE$/);
+    else assert.equal(rows.buffered.errors[0], 'ERR_SHIM_TLS_HANDSHAKE');
+    assert.deepStrictEqual(rows.wrongRoot.errors, ['SELF_SIGNED_CERT_IN_CHAIN']);
+    assert.deepStrictEqual(rows.nestedWrongRoot.errors, ['SELF_SIGNED_CERT_IN_CHAIN']);
+    assert.deepStrictEqual(rows.wrongKey.errors, ['ERR_OSSL_X509_KEY_VALUES_MISMATCH']);
+    assert.deepStrictEqual(observed, [['origin', false, 'test client'], ['proxy', 'proxy.test', 'proxy client'],
+      ['origin', 'localhost', 'test client'], ['proxy', 'proxy.test', 'proxy client']]);
+    for (let i = 0; peers.size && i < 100; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(peers.size, 0, 'transport peer still open after client exited');
+  }
+});
+
+test('tls.connect refuses a missing session adapter before writing or taking ownership', async (t) => {
+  if (skipUnlessTjs(t)) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tls-floor-'));
+  const file = path.join(dir, 'floor.cjs');
+  const seen = [];
+  const server = require('node:net').createServer((socket) => socket.on('data', (chunk) => seen.push(chunk)));
+  t.after(() => { server.close(); fs.rmSync(dir, { recursive: true, force: true }); });
+  await new Promise((resolve, reject) => server.listen(0, '127.0.0.1', resolve).once('error', reject));
+  fs.writeFileSync(file, `
+    const tls = require('node:tls');
+    const socket = require('node:net').connect(${server.address().port}, '127.0.0.1', () => {
+      if (typeof globalThis.__tjs_tls_session === 'function') globalThis.__tjs_tls_session = undefined;
+      try { tls.connect({ socket, host: 'example.test' }); }
+      catch (e) { console.log(JSON.stringify([e.code, e.option, socket.destroyed, socket.bytesWritten])); }
+      socket.destroy();
+    });
+  `);
+  const [cmd, args] = engineSpawn(['run', LOADER, file]);
+  const output = await new Promise((resolve, reject) => execFile(cmd, args,
+    { timeout: 10000, env: { ...process.env, CLODE_ENGINE_FLOOR_LOG: '' } }, (e, stdout) => e ? reject(e) : resolve(stdout)));
+  assert.deepStrictEqual(JSON.parse(output), ['ERR_CLODE_ENGINE_FLOOR', 'socket', false, 0]);
+  assert.equal(seen.length, 0);
 });

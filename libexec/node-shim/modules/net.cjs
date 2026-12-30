@@ -214,6 +214,7 @@ class Socket extends EventEmitter {
     this.writable = true;
     this.bytesRead = 0;
     this.bytesWritten = 0;
+    this._host = null;      // the current dial's name, before address resolution
     this._sock = null;      // the engine's socket, once connected
     this._writer = null;
     this._chunks = [];      // read, not yet handed to anyone
@@ -253,7 +254,7 @@ class Socket extends EventEmitter {
     if (this.destroyed) this._fresh();
     if (cb) this.once(event, cb);
     this.connecting = true;
-    const host = opts.host || 'localhost';
+    const host = this._host = opts.host || 'localhost';
     const lookup = typeof opts.lookup === 'function' ? (h, o, done) => opts.lookup(h, o, (err, ...r) => {
       done(err ? Object.assign(new Error('lookup failed'), { _shimLookup: err }) : null, ...r);
     }) : undefined;
@@ -305,9 +306,9 @@ class Socket extends EventEmitter {
       this._send();
     }, (e) => this.destroy(e));
   }
-  _take(sock, info) {
+  _take(sock, info, writer = info.writable.getWriter()) {
     this._sock = sock;
-    this._writer = info.writable.getWriter();
+    this._writer = writer;
     this.connecting = false;
     this.remoteAddress = info.remoteAddress;
     this.remotePort = info.remotePort;
@@ -326,7 +327,7 @@ class Socket extends EventEmitter {
     const over = () => this.destroyed || this._sock !== sock;   // closed, or closed and connected again since
     for (;;) {
       // nobody has room for more: stop reading, so the peer's writes wait too, as they do on node
-      while (!over() && ((this._flowing === false && !this._wantsReadable) || rs.length >= rs.highWaterMark)) {
+      while (!over() && ((this._flowing === false && !this._wantsReadable) || rs.length >= Math.max(1, rs.highWaterMark))) {
         await new Promise((r) => { this._wake = r; });
       }
       if (over()) return;

@@ -80,10 +80,10 @@ function haveOpenssl(t) {
 }
 
 // Under the shim: the rows file with bun-shim loaded first, as a built quaude loads it.
-function runShim(P, dir, prelude = '') {
+function runShim(P, dir, nodePath = '') {
   const f = path.join(dir, 'rows.cjs');
-  fs.writeFileSync(f, `${prelude}require(${JSON.stringify(BUN_SHIM)});\nrequire(${JSON.stringify(ROWS)});\n`);
-  const r = runLoader(f, [], { env: { PROXY_ROWS: JSON.stringify(P) }, timeout: 120000 });
+  fs.writeFileSync(f, `require(${JSON.stringify(BUN_SHIM)});\nrequire(${JSON.stringify(ROWS)});\n`);
+  const r = runLoader(f, [], { env: { PROXY_ROWS: JSON.stringify(P), NODE_PATH: nodePath }, timeout: 120000 });
   assert.strictEqual(r.status, 0, r.stderr);
   return lastJson(r.stdout);
 }
@@ -120,10 +120,15 @@ test('proxy rows: every row answers under the shim as native Bun answered it', a
     const differ = Object.keys(native).filter((k) => JSON.stringify(native[k]) !== JSON.stringify(shim[k]));
     assert.deepStrictEqual(differ.map((k) => ({ row: k, native: native[k], shim: shim[k] })), [], 'rows where quaude does not do what native Bun does');
     assert.deepStrictEqual(Object.keys(shim).sort(), Object.keys(native).sort(), 'the rows file and the native recording disagree on the rows');
+    const deps = path.join(REPO, 'deps/claude/node_modules');
+    if (fs.existsSync(path.join(deps, 'ws'))) {
+      fs.writeFileSync(P.log, '');
+      assert.deepStrictEqual(runShim(P, dir, deps), native, 'the shipped WebSocket client must also match the global Bun API');
+    }
   } finally { stop(); }
 });
 
-// What native does and quaude cannot: TLS to the proxy itself (an https:// proxy URL). Refused by name, before
+// Fetch and WebSocket without npm ws cannot do TLS to the proxy itself (an https:// proxy URL). Refused by name, before
 // anything is sent; and an engine without the proxy routes refuses an explicit proxy the same way (the floor).
 test('proxy refusals: an https:// proxy, and an engine without proxy routes, refuse by name and send nothing', async (t) => {
   if (process.platform === 'win32') { t.skip('POSIX-shaped like the rows'); return; }
@@ -153,7 +158,7 @@ const arrived = () => fs.readFileSync(P.log, 'utf8').length > 0;
   process.exit(0);
 })();
 `);
-    const r = runLoader(f, [], { env: { PROXY_ROWS: JSON.stringify(P) }, timeout: 60000 });
+    const r = runLoader(f, [], { env: { PROXY_ROWS: JSON.stringify(P), NODE_PATH: '' }, timeout: 60000 });
     assert.strictEqual(r.status, 0, r.stderr);
     const refused = 'ERR_CLODE_UNSUPPORTED_OPTION proxy';
     assert.deepStrictEqual(lastJson(r.stdout), { httpsProxy: refused, httpsProxyEnv: refused, wsHttpsProxy: refused,

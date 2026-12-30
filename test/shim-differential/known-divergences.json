@@ -50,14 +50,6 @@
     "win32"
    ]
   },
-  "r.keys.glob": {
-   "cause": "DIFF-MISSING-MEMBERS",
-   "on": [
-    "darwin",
-    "linux",
-    "win32"
-   ]
-  },
   "r.keys.lchmod": {
    "cause": "DIFF-MISSING-MEMBERS",
    "on": [
@@ -80,64 +72,6 @@
     "darwin",
     "linux",
     "win32"
-   ]
-  }
- },
- "fs.rmSync(<notdir>, {recursive:true,force:true})": {
-  "r.error.code": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  },
-  "r.error.ctor": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  },
-  "r.error.errno": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  },
-  "r.error.message": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  },
-  "r.error.name": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  },
-  "r.error.path": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  },
-  "r.error.syscall": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
-   ]
-  },
-  "r.undefined": {
-   "cause": "DIFF-RM",
-   "on": [
-    "darwin",
-    "linux"
    ]
   }
  },

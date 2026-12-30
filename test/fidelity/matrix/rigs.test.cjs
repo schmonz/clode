@@ -12,7 +12,8 @@ const path = require('node:path');
 const G = require('./gate.cjs');
 const R = require('./recorded-reference.cjs');
 const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
-const { readRigResults } = require('./report-cell.cjs');
+const { readJsonl, readRigResults } = require('./report-cell.cjs');
+const { NODE_API_PROVIDERS } = require('./rows/node-api.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
 const { makeToolCellLedger } = require('../../tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
@@ -136,7 +137,8 @@ test('a call the run never judged leaves its row no match, and is named; a diver
 
 // Review N3: shim-surface reports only what is missing, so when it was killed nothing contradicted the other test's match.
 test('a node:* test that never finished leaves no node:* row a match, from this run or an earlier one', () => {
-  const [differential, surface] = require('./rows/node-api.cjs').NODE_API_PROVIDERS;
+  const differential = 'test/node-shim-differential.test.cjs';
+  const surface = 'test/shim-surface.test.cjs';
   const node = (o) => record({ row: 'node:fs.stat', reference: 'node', recording: undefined, driverFiles: [differential], ...o });
   const gaps = (files, finished) => REC.coverage([], files, { observations: [], finished });
   const records = [node(), node({ row: 'node:fs.glob', verdict: 'diverge' }), record()];
@@ -168,6 +170,95 @@ test('a run that judged nothing takes the earlier greens of its tests with it, a
   assert.match(REC.leftStanding(old, [DRIVER], st), /still holds 1 green cell\(s\) from an earlier run.*NOT check/);
   assert.equal(REC.leftStanding(old, ['test/other.test.cjs'], st), null);
   assert.equal(REC.leftStanding(old, [DRIVER], () => new Map([[ROW, 'stale']])), null, 'a stale one claims nothing');
+});
+
+const LIVE_DRIVER = 'test/fidelity/interactive-live-turn.test.cjs';
+const LIVE_PLATFORM = 'darwin-arm64';
+const ACCOUNT_SENTINEL = 'synthetic-account@example.invalid';
+const liveRecord = (o) => record({ row: 'recipe:G2', platform: LIVE_PLATFORM, reference: 'upstream',
+  recording: undefined, identity: evidenceInputs(REPO, [LIVE_DRIVER]), driverFiles: [LIVE_DRIVER],
+  source: `rig:${LIVE_PLATFORM}:abc`, ...o });
+const fileBytes = (file) => fs.existsSync(file) ? fs.readFileSync(file) : null;
+const recordResult = (file, a, records, extra) => {
+  const lines = [];
+  const status = REC.recordResult({ runs: [], unjudged: [], records, os: 'synthetic', node: 'synthetic', seconds: 0, ...extra }, a, {
+    file, rel: path.basename(file), commit: 'a'.repeat(40),
+    before: fs.existsSync(file) ? readJsonl(file) : [], print: (line) => lines.push(line),
+  });
+  return { status, output: lines.join('\n') };
+};
+const liveArgs = { platform: LIVE_PLATFORM, realToken: true, files: [LIVE_DRIVER] };
+
+for (const [prior, old] of [['absent', null], ['stale', liveRecord({ identity: {} })], ['green', liveRecord()]]) {
+  test(`a live attempt that judged nothing preserves the result file (prior state: ${prior})`, (t) => {
+    const dir = tmp(t);
+    const file = path.join(dir, `${LIVE_PLATFORM}.jsonl`);
+    if (old) fs.writeFileSync(file, ` ${JSON.stringify(old)}\n\n`);
+    const readBefore = fileBytes(file);
+
+    const { status, output } = recordResult(file, liveArgs, []);
+    const readAfter = fileBytes(file);
+    assert.deepEqual(readAfter, readBefore);
+    assert.notEqual(status, 0);
+    assert.match(output, /no new live measurement.*historical/i);
+    assert.equal(/still holds 1 green cell.*NOT check/.test(output), prior === 'green');
+  });
+}
+
+test('a measured live red replaces the earlier green and withholds the screen detail', (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, `${LIVE_PLATFORM}.jsonl`);
+  write(dir, LIVE_PLATFORM, [liveRecord()]);
+  const fresh = liveRecord({ verdict: 'diverge', date: '2026-12-27T00:00:00.000Z', detail: ACCOUNT_SENTINEL });
+  const { status, output } = recordResult(file, liveArgs, [fresh], { runs: [{ id: 'live', status: 1, seconds: 0 }] });
+  const saved = fs.readFileSync(file, 'utf8');
+  const measured = JSON.parse(saved);
+  assert.notEqual(status, 0);
+  assert.match(output, /green -> red/);
+  assert.equal(measured.verdict, 'diverge');
+  assert.equal(measured.date, fresh.date);
+  assert.deepEqual(measured.identity, fresh.identity);
+  assert.match(measured.detail, /withheld/);
+  assert.ok(!saved.includes(ACCOUNT_SENTINEL));
+  assert.ok(!output.includes(ACCOUNT_SENTINEL));
+});
+
+test('an ordinary rig still removes a match it did not prove', (t) => {
+  const dir = tmp(t);
+  const file = path.join(dir, 'netbsd-arm64.jsonl');
+  write(dir, 'netbsd-arm64', [record()]);
+  const { status, output } = recordResult(file, { platform: 'netbsd-arm64', files: [DRIVER] }, []);
+  assert.notEqual(status, 0);
+  assert.equal(fileBytes(file), null);
+  assert.match(output, /NEVER JUDGED/);
+  assert.match(output, /green -> unmeasured/);
+});
+
+test('a rejected live preflight identifies earlier greens without changing or exposing them', async (t) => {
+  const resultsDir = tmp(t);
+  const file = path.join(resultsDir, `${LIVE_PLATFORM}.jsonl`);
+  const attempt = () => REC.main(['--platform', LIVE_PLATFORM, '--real-token'], {
+    resultsDir, here: () => LIVE_PLATFORM, login: () => 'synthetic preflight rejection',
+    record: () => assert.fail('must stop before launching the rig'),
+  });
+  const historical = /synthetic preflight rejection.*no new live measurement.*historical/i;
+  await assert.rejects(attempt(), historical);
+  assert.equal(fileBytes(file), null);
+  write(resultsDir, LIVE_PLATFORM, [liveRecord({ detail: ACCOUNT_SENTINEL })]);
+  const before = fileBytes(file);
+  await assert.rejects(attempt(), err => {
+    assert.match(err.message, historical);
+    assert.match(err.message, /darwin-arm64\.jsonl.*still holds 1 green cell.*NOT check/);
+    assert.ok(!err.message.includes(ACCOUNT_SENTINEL));
+    return true;
+  });
+  assert.deepEqual(fileBytes(file), before);
+  fs.writeFileSync(file, ACCOUNT_SENTINEL);
+  await assert.rejects(attempt(), err => {
+    assert.match(err.message, historical);
+    assert.ok(!err.message.includes(ACCOUNT_SENTINEL));
+    return true;
+  });
 });
 
 // Review N5: a run may replace cells with nothing, and git can bring back only what was committed.
@@ -327,7 +418,7 @@ const at = (platform) => ({ here: () => platform });
 test('the recorder takes a box that CI cannot drive, and says why not otherwise', () => {
   const p = (args, platform = 'darwin-arm64') => REC.parseArgs(args.split(' '), at(platform));
   const vm = p('--platform netbsd-arm64');
-  assert.deepEqual([vm.host, vm.port, vm.files.length], ['localhost', '2230', FILES.length + 2]);
+  assert.deepEqual([vm.host, vm.port, vm.files], ['localhost', '2230', [...FILES, ...NODE_API_PROVIDERS]]);
   const mav = p(`--platform darwin-x64-10.9 --host box ${DRIVER}`);
   assert.deepEqual([mav.host, mav.port, mav.files], ['box', null, [DRIVER]], 'the reader\'s ssh config has the port');
   assert.equal(p('--platform darwin-x64-10.9', 'darwin-x64-10.9').host, null, 'on the box itself: no ssh');

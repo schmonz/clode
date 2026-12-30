@@ -124,6 +124,7 @@ const HTTP_REQUEST = {
     defaultPort: row('http.request.defaultPort'), family: T('node-shim-connect-multiple.test.cjs', 'family 4/6 and autoSelectFamily:false make ONE attempt'),
     headers: row('http.request.headers'), host: row('http.request.host'), hostname: row('http.request.hostname'),
     lookup: row('http.request.lookup'),
+    maxHeaderSize: T('node-shim-http.test.cjs', 'http.maxHeaderSize matches node and bounds incoming requests and responses'),
     method: row('http.request.method'), path: row('http.request.path'), port: row('http.request.port'),
     protocol: row('http.request.protocol'), setHost: row('http.request.setHost'), signal: row('http.request.signal'),
     timeout: row('http.request.timeout'),
@@ -139,7 +140,7 @@ const HTTP_REQUEST = {
     keepAliveInitialDelay: NO_SOCKET_OPTION, noDelay: 'every connection is opened with TCP_NODELAY (node\'s default)',
     highWaterMark: 'the response stream\'s buffering is the shim\'s own', insecureHTTPParser: 'the shim\'s parser is strict',
     joinDuplicateHeaders: 'duplicate response headers are kept as the shim parses them',
-    maxHeaderSize: 'the shim\'s parser has no header-size limit to set', uniqueHeaders: 'no per-header joining rule',
+    uniqueHeaders: 'no per-header joining rule',
     setDefaultHeaders: 'the shim always sets Host (setHost) and Connection itself',
     httpValidation: 'the shim validates nothing it could be told not to',
   },
@@ -164,8 +165,9 @@ const NET_CONNECT = {
 const TLS_CONNECT = {
   tls: true,
   honoured: { ...Object.fromEntries(Object.keys(NET_CONNECT.honoured).map((k) => [k, T('node-shim-net-client.test.cjs', NET_CLIENT.tls)])),
-    highWaterMark: T('node-shim-net-client.test.cjs', NET_CLIENT.tls) },
-  refused: { ...NET_CONNECT.refused, path: 'the engine dials TCP only (no unix-domain socket)', socket: HTTPS_REQUEST.refused.socket },
+    highWaterMark: T('node-shim-net-client.test.cjs', NET_CLIENT.tls),
+    socket: T('node-shim-tls-options.test.cjs', 'tls.connect wraps connected TCP and TLS sockets with independent verification') },
+  refused: { ...NET_CONNECT.refused, path: 'the engine dials TCP only (no unix-domain socket)' },
 };
 const POOLING = 'BACKLOG.md "node-shim http has no connection pool": every request is its own connection (Connection: close); '
   + 'refusing would break the agents the bundle builds by default (keepAlive: true, maxSockets: 50/1), and a pool is not cheap';

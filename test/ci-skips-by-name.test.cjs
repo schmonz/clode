@@ -50,3 +50,19 @@ test('ci-skips-by-name: both shapes are findings, and a comment that says "skipp
   ].join('\n') }] });
   assert.deepStrictEqual(findings.map((f) => f.split(':').slice(0, 2).join(':')), ['x.yml:1', 'x.yml:2']);
 });
+
+test('Blink runs online independently of the engines, with only the test reports uploaded', () => {
+  const { jobBlocks } = require('./ci-gates.cjs');
+  const jobs = jobBlocks(fs.readFileSync(path.join(WF, 'ci.yml'), 'utf8'));
+  const blink = jobs.get('linux-x64-blink');
+  assert.ok(blink);
+  assert.match(blink, /^    needs: changes$/m);
+  for (const [name, block] of jobs) if (name.startsWith('tjs')) assert.doesNotMatch(block, /linux-x64-blink/);
+  assert.match(blink, /node test\/run\.mjs --online\b/);
+  for (const key of ['BLINK_BUILT', 'BLINK_BUILT_QUARTER', 'BLINK_BUILT_HUGEJIT', 'BLINK_BUILT_EVENTFD_EMU']) {
+    assert.ok(blink.includes(key + ':'), key);
+  }
+  assert.match(blink, /name: gates-ran-linux-x64-blink\s+path: \$\{\{ runner\.temp \}\}\/gates\/\*\.jsonl\s/);
+  assert.strictEqual(blink.match(/actions\/upload-artifact@/g).length, 1);
+  assert.doesNotMatch(blink, /actions\/cache@/);
+});

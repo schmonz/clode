@@ -1315,16 +1315,8 @@ jobs:
   # interactive-render-diff 2/2, interactive-resize-diff 2/2, update-notify.pty
   # 3/3 (11 CLODE_LIVE_RENDER tests + 3 update-notify = 14 running here).
   #
-  # NOT included, out of the 13 — one fails the "must be able to fail
-  # MEANINGFULLY" bar (a second, e2e-doctor-parity.test.cjs, was deleted
-  # 2026-12-27: test/doctor-cli-parity.test.cjs covers doctor parity):
-  #   fidelity/stale-frames.pty.test.cjs (2)  it waits for /doctor's full-screen
-  #                                      report, which upstream stopped drawing
-  #                                      by 2.1.251 (a login does not bring it
-  #                                      back: test/fidelity/RESULTS.md, F3), so
-  #                                      it would skip on every run, asserting
-  #                                      nothing for its share of the job's
-  #                                      runtime.
+  # F3 now runs with the session gates below. The slash menu replaced
+  # /doctor's retired full-screen report as the surface to dismiss.
   # (interactive-live-turn.test.cjs's 2 are also CLODE_LIVE_RENDER-gated but
   # counted separately by BACKLOG — CLODE_LIVE_ONLINE, real API calls/tokens,
   # a different axis entirely, out of scope here on its own merits.)
@@ -1526,7 +1518,7 @@ jobs:
             test/fidelity/update-notify.pty.test.cjs
       # THE SESSION GATES (CellSegmenter phase 5): four scripted multi-frame sessions
       # (test/fidelity/sessions.cjs: type-edit, resize, scroll, slash-menu), a frame per step
-      # taken once output settles, compared cell for cell. Three `node --test` runs, one file
+      # taken once output settles, compared cell for cell. Four `node --test` runs, one file
       # each, in THIS order -- node --test sorts the files it is given, so one run would take
       # session-determinism last:
       #   1. session-determinism       native repaints every session identically twice. The
@@ -1541,7 +1533,9 @@ jobs:
       #   3. reset-invisibility        a quaude whose CellSegmenter pool resets fire before every
       #                                segment() call vs the unpatched one, and the check that the
       #                                patch landed.
-      # THE PIN'S BUNDLE PAINTS WITH CellSegmenter (since 2.1.283; the pin is 2.1.330), so all three RUN
+      #   4. stale-frames.pty          F3 requires positive menu selections and clean rows after
+      #                                both dismissals, even if native and quaude agree.
+      # THE PIN'S BUNDLE PAINTS WITH CellSegmenter (since 2.1.283), so all four RUN
       # and this step accepts NO skip: a session gate that skipped (a missing harness, native,
       # engine or quaude; the full-suite marker CLODE_TEST_FULL_SUITE, which only test/run.mjs
       # sets; or the reset guards' no-consumer reason, scripts/lib/reset-patch.cjs's NO_CONSUMER,
@@ -1565,7 +1559,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cells"
           for f in test/fidelity/session-determinism.test.cjs \
                    test/fidelity/interactive-session-diff.test.cjs \
-                   test/fidelity/reset-invisibility.test.cjs; do
+                   test/fidelity/reset-invisibility.test.cjs \
+                   test/fidelity/stale-frames.pty.test.cjs; do
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/pty-session-$(basename "$f" .test.cjs).jsonl" \
@@ -2286,6 +2281,154 @@ jobs:
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
 
+  # Independent of every tjs build. Only the reporter's JSON lines leave this runner.
+  linux-x64-blink:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    runs-on: ubuntu-24.04
+    # The full soak has a 220-minute file watchdog. Reserve another 40 minutes for
+    # setup and four builds, 60 for the other serial tests and 10 for the report.
+    timeout-minutes: 330
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - name: Build Blink once plus each dedicated test configuration
+        id: blink
+        run: |
+          node -e "require('node:assert/strict').equal(process.platform + '-' + process.arch, 'linux-x64')"
+          sudo apt-get update
+          sudo apt-get install -y build-essential strace
+          sh scripts/build-blink.sh "$RUNNER_TEMP/blink"
+          BLINK_JIT_MEMORY_SIZE=8126464 sh scripts/build-blink.sh "$RUNNER_TEMP/quarter"
+          BLINK_JIT_MEMORY_SIZE=4294967296 sh scripts/build-blink.sh "$RUNNER_TEMP/hugejit"
+          BLINK_EVENTFD_EMULATED=1 sh scripts/build-blink.sh "$RUNNER_TEMP/eventfd"
+      - name: Unpack tests including cache ownership and execution without procfs
+        env:
+          BLINK_BUILT: ${{ runner.temp }}/blink
+        run: |
+          mkdir -p "$RUNNER_TEMP/gates"
+          # Only these synthetic fixtures need chown or chroot. Run all other guests as the runner.
+          root_tests='^(refuses a cache dir another user owns|argv0-(relative|path-search|symlink|wrong-file-refuses)|argv0 naming a copy of this same Blink build runs as that copy \(the limit without /proc\))$'
+          rc=0
+          sudo env BLINK_BUILT="$BLINK_BUILT" "$(command -v node)" --require ./test/file-watchdog-preload.cjs --test \
+            --test-name-pattern="$root_tests" --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/chroot.jsonl" \
+            test/baude-unpack.test.cjs || rc=$?
+          node --require ./test/file-watchdog-preload.cjs --test \
+            --test-skip-pattern="$root_tests" --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/unpack.jsonl" \
+            test/baude-unpack.test.cjs
+          exit "$rc"
+      - name: Blink, musl loader fallbacks and the pinned linux-x64-musl guest
+        if: ${{ !cancelled() && steps.blink.outcome == 'success' }}
+        env:
+          BLINK_BUILT: ${{ runner.temp }}/blink
+          BLINK_BUILT_QUARTER: ${{ runner.temp }}/quarter
+          BLINK_BUILT_HUGEJIT: ${{ runner.temp }}/hugejit
+          BLINK_BUILT_EVENTFD_EMU: ${{ runner.temp }}/eventfd
+          CLODE_GATES_REPORT: ${{ runner.temp }}/gates
+        run: |
+          node test/run.mjs --online --test-concurrency=1 test/blink-build.test.cjs test/build-blink-script.test.cjs \
+            test/blink-claude.online.test.cjs test/baude-soak.online.test.cjs
+      - name: Upload this job's gate list (judged by gates-ran-in-ci)
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gates-ran-linux-x64-blink
+          path: ${{ runner.temp }}/gates/*.jsonl
+          if-no-files-found: warn
+          overwrite: true
+
+  # Use the engine matrix's CI images and guest action, independently of its builds.
+  bsd-x64-blink:
+    needs: changes
+    if: needs.changes.outputs.code != 'false'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: netbsd
+            version: '11.1'
+            packages: gmake nodejs git-base bash curl
+          - platform: openbsd
+            version: '7.9'
+            packages: gmake node git bash curl
+            fstat: test/clode-launch.test.cjs
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version-file: .tool-versions
+      - name: Compile the x86-64 Linux guest fixtures before syncing the workspace
+        id: fixtures
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential
+          loader="$RUNNER_TEMP/ld-musl-x86_64.so.1"
+          sh scripts/fetch-musl-loader.sh "$loader"
+          node test/build-guests.cjs --loader "$loader" build/bsd-fixtures
+          node -p "require('./test/ci-gates.cjs').BSD_BLINK_EXCLUDE.source" > build/bsd-blink-exclude
+          node -p "require('./test/ci-gates.cjs').OPENBSD_FSTAT.source" > build/openbsd-fstat
+      - name: Build and test Blink under the guest kernel
+        if: ${{ !cancelled() && steps.fixtures.outcome == 'success' }}
+        uses: ./.github/actions/guest
+        with:
+          platform: ${{ matrix.platform }}
+          arch: x86_64
+          version: ${{ matrix.version }}
+          packages: ${{ matrix.packages }}
+          script: |
+            set -eu
+            node - '${{ matrix.platform }}' <<'NODE'
+            const assert = require('node:assert/strict');
+            const { platform: guestPlatform, arch: guestArch } = process;
+            assert.equal(guestPlatform, process.argv[2]);
+            assert.equal(guestArch, 'x64');
+            NODE
+            for tool in cc patch ktrace kdump; do command -v "$tool"; done
+            # Keep executables off /tmp (possibly noexec) and outside the synced tree.
+            TMPDIR=$(mktemp -d "$HOME/blink.XXXXXX")
+            export TMPDIR BLINK_BUILT="$TMPDIR/out" BAUDE_GUESTS="$PWD/build/bsd-fixtures"
+            mkdir -p build/bsd-gates
+            rc=0
+            if [ -n "${{ matrix.fstat }}" ]; then
+              test -x /usr/bin/fstat
+              test -x /usr/local/bin/node
+              node --require ./test/file-watchdog-preload.cjs --test \
+                --test-name-pattern="$(cat build/openbsd-fstat)" \
+                --test-reporter=spec --test-reporter-destination=stdout \
+                --test-reporter=./test/cell-reporter.mjs --test-reporter-destination=build/bsd-gates/fstat.jsonl \
+                "${{ matrix.fstat }}" || rc=$?
+            else
+              test -x /usr/pkg/bin/node
+            fi
+            sh scripts/build-blink.sh "$BLINK_BUILT"
+            node --require ./test/file-watchdog-preload.cjs --test \
+              --test-skip-pattern="$(cat build/bsd-blink-exclude)" \
+              --test-reporter=spec --test-reporter-destination=stdout \
+              --test-reporter=./test/cell-reporter.mjs --test-reporter-destination=build/bsd-gates/blink.jsonl \
+              test/blink-build.test.cjs || rc=$?
+            exit "$rc"
+      - name: Upload only the guest test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: gates-ran-${{ matrix.platform }}-x64-blink
+          path: build/bsd-gates/*.jsonl
+          if-no-files-found: error
+          overwrite: true
+
   # THE GATE LISTS, JUDGED (observability plan Task 5; user doctrine 2026-10-05: "Job 0 is always to be able to observe
   # our current state more accurately than yesterday"). Every job above that runs a gate uploads what
   # test/cell-reporter.mjs recorded (gates-ran-<job>; the suite rows from test/run.mjs, the engine legs from the
@@ -2299,7 +2442,7 @@ jobs:
   # reason test/skip-classes.cjs registers, held to a date. A job that was cancelled or never got a runner may have run
   # them: then the check says it cannot judge, which is red too, and names the job to re-run.
   gates-ran-in-ci:
-    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
+    needs: [changes, tjs, tjs-macos, tjs-slow, test, test-macos, node-shim-oracle, node-shim-oracle-darwin, native-builder-oracle, linux-x64-pty, linux-x64-blink, bsd-x64-blink, windows-amd64-tests, windows-arm64-tests, windows-amd64-tui, fidelity-matrix]
     if: needs.changes.outputs.code != 'false' && !cancelled()
     runs-on: ubuntu-latest
     timeout-minutes: 45

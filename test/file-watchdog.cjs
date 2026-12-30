@@ -36,6 +36,9 @@ const DEFAULT_LIMIT_MS = 30 * 60 * 1000;
 // Repo-relative POSIX path -> { ms, why }. Each entry exists because the file's OWN timeout for one step exceeds the
 // default, and the watchdog must not pre-empt the file's own, better-named, failure.
 const OVERRIDES = {
+  'test/baude-soak.online.test.cjs': { ms: 220 * 60 * 1000,
+    why: 'the 100-run harness allows 120 seconds per run (200 minutes total), plus 20 minutes here to download, '
+      + 'verify and assemble the guest first. Linux x64 measured 23/57/76 seconds per run (docs/baude-reliability.md)' },
   'test/build-tjs-no-node.test.cjs': { ms: 65 * 60 * 1000,
     why: 'builds a tjs from source with no node on PATH; its spawnSync allows 60 minutes (cold vendor build)' },
   'test/build-host-stale-engine.test.cjs': { ms: 65 * 60 * 1000,

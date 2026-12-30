@@ -36,7 +36,7 @@
 // stdlib and plain data: no npm, no child_process, nothing that only real node has.
 // What it EMITS is likewise plain JS text that a bare tjs runs.
 
-// kind: 'function' | 'object' | 'bigint' -- any `typeof` answer, compared
+// kind: 'function' | 'object' | 'bigint' | 'boolean' | 'number' -- any `typeof` answer, compared
 // exactly ('bigint' is the sync stat's ino); an 'object' entry also rejects
 // null, which `typeof` alone would happily call an object.
 //
@@ -168,6 +168,16 @@ const ENGINE_API_FLOOR = [
     notForBuildHost: 'nothing the build runs calls it. On an engine without it node-shim REFUSES the call '
       + '(ERR_CLODE_ENGINE_FLOOR) and appends it to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build '
       + 'path that ever reaches it',
+  },
+  {
+    name: '__tjs_fs_sync.accessBytes',
+    expr: 'globalThis.__tjs_fs_sync.accessBytes',
+    kind: 'function',
+    from: 'txiki-sync-access-bytes.patch',
+    why: 'node-shim fs.exists(Buffer, cb) passes byte pathnames unchanged to libuv',
+    buildHost: false,
+    notForBuildHost: 'only the callback form of fs.exists uses this. An older engine can still look up paths '
+      + 'that round-trip through UTF-8. For any other Buffer path, the callback receives false without a lookup',
   },
   {
     name: '__tjs_fs_sync.link',
@@ -472,6 +482,35 @@ const ENGINE_API_FLOOR = [
       + 'engine\'s fetch (libexec/clode-net.cjs, clode-build.cjs), which is lws, not mod_tls, and send no body. On an '
       + 'engine without it node-shim\'s https client cuts each TLS write over 8 KiB into pieces one record holds and '
       + 'appends that to CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build path that ever reaches it',
+  },
+  {
+    name: '__tjs_addrconfig',
+    expr: 'globalThis.__tjs_addrconfig',
+    kind: 'number',
+    from: 'txiki-dns-resolver.patch',
+    why: 'node-shim dns.ADDRCONFIG needs the host AI_ADDRCONFIG value',
+    buildHost: false,
+    notForBuildHost: 'No build step reads dns.ADDRCONFIG (checked scripts/, build.sh and libexec/ outside the shims).',
+  },
+  {
+    name: '__tjs_dns_resolver',
+    expr: 'globalThis.__tjs_dns_resolver',
+    kind: 'function',
+    from: 'txiki-dns-resolver.patch',
+    why: 'node-shim dns/promises.Resolver uses an independent c-ares channel per instance',
+    buildHost: false,
+    notForBuildHost: 'No build step constructs a Resolver (checked scripts/, build.sh and libexec/ outside the shims). '
+      + 'Without it the constructor throws ERR_CLODE_ENGINE_FLOOR.',
+  },
+  {
+    name: '__tjs_tls_session',
+    expr: 'globalThis.__tjs_tls_session',
+    kind: 'function',
+    from: 'txiki-tls-transport.patch',
+    why: 'node-shim tls.connect over an existing socket, including TLS inside an HTTPS proxy tunnel',
+    buildHost: false,
+    notForBuildHost: 'No build step uses tls.connect over a socket (checked scripts/, build.sh and libexec/ outside the shims). '
+      + 'Build downloads use the engine fetch directly.',
   },
   {
     // Without it every process.env read of an unset name costs a thrown and caught engine Error (~18 us, node 0.35

@@ -1,5 +1,5 @@
 'use strict';
-// borrowed-login.cjs — a live turn as the developer's own login, touching nothing of theirs but one read of the Keychain.
+// borrowed-login.cjs — a live turn as the developer's own login, touching nothing of theirs but reads of one Keychain item.
 //
 // WHY. test/fidelity/interactive-live-turn.test.cjs needs a real login. It used to run in the developer's real HOME, which
 // wrote a transcript, a prompt-history line and ~/.claude.json, ran their hooks and MCP servers, could refresh (so
@@ -23,7 +23,7 @@
 // Nothing here prints or stores the credential: it goes from the real `security` to the client that asked, over a pipe.
 const fs = require('node:fs');
 const path = require('node:path');
-const { seedClaudeProfile, captureSession, frameText } = require('./e2e-pty.cjs');
+const { stripVTControlCharacters } = require('node:util');
 
 const ITEM = 'Claude Code-credentials';
 // How `security` exits when the login cannot be had however it is asked for: the low byte of the OSStatus (`security error N` names
@@ -121,7 +121,10 @@ function endOpenReads(events) {
 // Why no two turns can start on the stored login, or null: asked before the first, so that a token does not run out between
 // them. Reads the item as Claude Code does, by its account name; the answer goes nowhere.
 const PAIR_MS = 15 * 60 * 1000;
+const loginPlatformProblem = () => require('./platform-only.cjs').onlyOn('darwin', 'the login is in the macOS Keychain');
 function loginProblem({ realHome, security = '/usr/bin/security', user = process.env.USER || require('node:os').userInfo().username, needMs = PAIR_MS, timeoutMs = 120000 }) {
+  const unsupported = security === '/usr/bin/security' && loginPlatformProblem();
+  if (unsupported) return unsupported;
   const r = require('node:child_process').spawnSync(security, ['find-generic-password', '-a', user, '-w', '-s', ITEM],
     { encoding: 'utf8', env: { ...process.env, HOME: realHome }, stdio: ['ignore', 'pipe', 'pipe'], timeout: timeoutMs, killSignal: 'SIGKILL' });
   if (r.error) return r.error.code === 'ETIMEDOUT' ? UNANSWERED : `the Keychain gave no login (security ${r.error.code})`;
@@ -132,9 +135,21 @@ function loginProblem({ realHome, security = '/usr/bin/security', user = process
 // Not "Please run /login": a client that never looked for a login paints that too (review I3).
 const REFUSED = /API Error: 401|OAuth (?:access )?token (?:has )?(?:been )?(?:expired|revoked)|Login expired/i;
 
+// Require the menu choices together. Only a calendar date and time in the observed format
+// may leave the screen, even if an account name is printed where the reset should be.
+function quotaProblem(text) {
+  const screen = stripVTControlCharacters(text).replace(/\s+/g, ' ');
+  const menu = /1\. Stop and wait for limit to reset (?:❯ )?2\. Wait here, then continue automatically (.*?)3\. Switch to usage credits/i.exec(screen);
+  if (!menu) return null;
+  const reset = /^at ((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (?:[1-9]|[12]\d|3[01]), \d{4} at (?:[1-9]|1[012])(?::[0-5]\d)?(?:am|pm)) (?:❯ )?$/i.exec(menu[1]);
+  return reset ? `weekly limit reached, resets ${reset[1]}` : 'weekly limit reached, reset time unknown';
+}
+
 // -> { home, env(base), outcome() }. `dir` is the caller's to remove; `cwd` is where the turn runs.
 function borrowLogin({ dir, realHome, cwd = process.cwd(), security = '/usr/bin/security' }) {
   const home = path.join(dir, 'home'), bin = path.join(dir, 'bin'), tmp = path.join(dir, 'claude-tmp'), log = path.join(dir, 'login.log');
+  // Loading the PTY harness redirects HOME. The recorder only needs loginProblem.
+  const { seedClaudeProfile } = require('./e2e-pty.cjs');
   seedClaudeProfile(home, { cwd });
   fs.mkdirSync(bin, { recursive: true });
   fs.mkdirSync(tmp, { recursive: true, mode: 0o700 });   // Claude Code's own temp files, else in the per-uid dir every run shares
@@ -172,9 +187,10 @@ const replied = (text, answer) => replies(text).some((r) => r === answer || r ==
 // then settled, for up to 40 s (a side that is logged out or offline never paints it, and the frame at the cap says so).
 // `env`: what this run adds (the stated renderer; a test's mock API). -> { text, frame, problem, lenderRefused, frames }
 async function borrowedTurn({ cmd, dir, realHome, security, prompt, echo, answer, env = {}, maxSettleMs = 40000 }) {
+  const { captureSession, frameText } = require('./e2e-pty.cjs');
   const login = borrowLogin({ dir, realHome, security });
   const s = await captureSession({ env: login.env(process.env), home: login.home }, {
-    rows: 40, cols: 100, maxSettleMs, env, cmd,
+    rows: 40, cols: 100, maxSettleMs, env, cmd, stopOnQuota: true,
     script: [{ label: 'type', send: Buffer.from(prompt, 'utf8').toString('hex'), until: echo }, { label: 'turn', send: '0d', until: answer }],
   });
   const last = s.frames[s.frames.length - 1];
@@ -195,4 +211,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { borrowLogin, borrowedTurn, lendable, loginProblem, outcome, ours, replies, replied, REFUSED, ITEM };
+module.exports = { borrowLogin, borrowedTurn, lendable, loginPlatformProblem, loginProblem, quotaProblem, outcome, ours, replies, replied, REFUSED, ITEM };

@@ -171,3 +171,34 @@ r.end();
       'the shim client does not pool and must say so on the wire');
   } finally { proc.kill(); fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('http client releases its signal on createConnection failure without emitting close', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-http-abort-'));
+  const f = path.join(dir, 'failure.cjs');
+  fs.writeFileSync(f, `
+    const http = require('http');
+    const controller = new AbortController();
+    const events = [];
+    (async () => {
+      for (const createConnection of [
+        () => { throw new Error('throw'); },
+        (opts, cb) => { setImmediate(() => cb(new Error('callback'))); },
+      ]) {
+        await new Promise(resolve => {
+          const req = http.request({ signal: controller.signal, createConnection });
+          req.on('error', e => { events.push(e.code || e.message); resolve(); });
+          req.on('close', () => events.push('close'));
+          req.end();
+        });
+      }
+      controller.abort();
+      setImmediate(() => console.log(JSON.stringify(events)));
+    })();
+  `);
+  try {
+    const r = runLoader(f);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(JSON.parse(r.stdout), ['throw', 'callback']);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});

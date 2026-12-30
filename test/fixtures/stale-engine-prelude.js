@@ -56,6 +56,10 @@
   // And txiki-tls-write-all.patch (2026-11-24): node-shim's https client cuts each TLS write over 8 KiB into pieces, and
   // says so in CLODE_ENGINE_FLOOR_LOG.
   delete globalThis.__tjs_tls_write_all;
+  // The bootstrap engine predates txiki-dns-resolver.patch and txiki-tls-transport.patch.
+  delete globalThis.__tjs_addrconfig;
+  delete globalThis.__tjs_dns_resolver;
+  delete globalThis.__tjs_tls_session;
   // And txiki-getenv-global.patch (2026-11-24): node-shim's process.env reads through tjs.env (same answers, slower).
   delete globalThis.__tjs_getenv;
   // And process.execve + the stdio-honoring spawner (txiki-sync-spawn.patch, 2026-11-22): its __tjs_spawn_sync has no

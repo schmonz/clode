@@ -951,9 +951,12 @@ function rmRetries(opts) {
   const delay = opts && typeof opts === 'object' && typeof opts.retryDelay === 'number' ? opts.retryDelay : 100;
   return { n: Math.max(0, n), delay };
 }
-function rmOnce(p, opts) {
+function rmOnce(p, opts, ignoreNotDir = false) {
   let l;
-  try { l = lstatSync(p); } catch (e) { if (opts?.force && e.code === 'ENOENT') return; throw e; }
+  try { l = lstatSync(p); } catch (e) {
+    if ((opts?.force && e.code === 'ENOENT') || (ignoreNotDir && e.code === 'ENOTDIR')) return;
+    throw e;
+  }
   if (l.isDirectory()) {
     if (!opts?.recursive) throw rmEisdir(p);
     for (const n of FSS.readdir(p)) rmOnce(path.join(p, n), opts);
@@ -964,8 +967,10 @@ function rmOnce(p, opts) {
 function rmSync(p, opts, entry = 'fs.rmSync') {
   refuseOptions(entry, opts);
   const { n, delay } = rmRetries(opts);
+  // Node skips the preflight lstat for recursive forced rmSync and treats a path under a regular file as absent.
+  const ignoreNotDir = opts?.force === true && opts.recursive === true;
   for (let attempt = 0; ; attempt++) {
-    try { return rmOnce(p, opts); } catch (e) {
+    try { return rmOnce(p, opts, ignoreNotDir); } catch (e) {
       if (attempt >= n || !RM_RETRY.has(e && e.code)) throw e;
       // a synchronous wait (node's own rmSync sleeps between tries); the engine's main thread cannot Atomics.wait
       const until = Date.now() + delay * (attempt + 1);
@@ -1569,14 +1574,15 @@ function fdatasyncSync(fd) {
 // on its threadpool, as node runs them. Those forms called the SYNC calls until then, so each held the event loop for
 // as long as the disk took (2.1.337 calls FileHandle.sync()/datasync() at ~21 sites; a loaded box saw axios's 5 s
 // bootstrap timeout fire). Arguments arrive checked. The rejection is the sync call's error, reshaped as node's
-// (asNodeError). An engine without __tjs_fs_async runs the sync call here, on this thread, as before: the one
-// sanctioned place an async form reaches a blocking descriptor call (test/node-shim-async-fs-nonblocking.test.cjs).
+// (asNodeError). An engine without the matching __tjs_fs_async operation runs the sync call here. fchown currently
+// uses this fallback (txiki-sync-owner-statfs.patch supplies the sync operation).
 const _FSA = globalThis.__tjs_fs_async;
 const FD_SYNC_FALLBACK = {
   fsync: (fd) => { if (_fdOps) FSS.fsync(fd); },
   fdatasync: (fd) => { if (_fdOps) FSS.fdatasync(fd); },
   ftruncate: (fd, n) => { syncFdFloor('ftruncate', 'ftruncate'); FSS.ftruncate(fd, n); },
   fchmod: (fd, m) => fchmodSync(fd, m),
+  fchown: fchownSync,
   futime: (fd, a, m) => { syncUtimeFloor('futime'); FSS.futime(fd, a, m); },
 };
 function fdAsync(op, ...args) {
@@ -1772,6 +1778,7 @@ function makeFileHandle(fd, p) {
 }
 
 const promises = {
+  async *glob(pattern, options) { yield* require('../internal/glob.cjs').glob(pattern, options); },
   readFile: async (p, opts, entry = 'fs.promises.readFile') => {
     refuseOptions(entry, opts);
     const enc = typeof opts === 'string' ? opts : opts?.encoding;
@@ -1907,10 +1914,44 @@ fsMod.mkstemp = (...args) => {
   try { r = mkstempSync(args[0]); } catch (e) { err = e; }
   queueMicrotask(() => (err ? cb(err) : cb(null, r)));
 };
+function accessForExists(p) {
+  if (typeof p === 'string') {
+    FSS.access(p, constants.F_OK);
+  } else if (typeof FSS.accessBytes === 'function') {
+    _refuseProcFdOffLinux('access', p.toString('latin1'));
+    FSS.accessBytes(p, constants.F_OK);
+  } else {
+    // An older engine can look up a byte path only if the string preserves every byte.
+    const text = p.toString();
+    if (!p.equals(Buffer.from(text))) return false;
+    FSS.access(text, constants.F_OK);
+  }
+  return true;
+}
+fsMod.exists = function exists(p, cb) {
+  needCb(cb);
+  // Node's access-based exists calls back inline when path validation throws.
+  let hasNull;
+  try {
+    validatePathArg(p);
+    if (p instanceof Uint8Array) {
+      // Both checks and the lookup use one private copy, even for views backed by shared memory.
+      const bytes = Buffer.alloc(p.byteLength);
+      Uint8Array.prototype.set.call(bytes, p);
+      p = bytes;
+    } else if (typeof p !== 'string') {
+      p = require('node:url').fileURLToPath(p);
+    }
+    hasNull = typeof p === 'string' ? p.includes('\0') : Uint8Array.prototype.includes.call(p, 0);
+  } catch { return cb(false); }
+  if (hasNull) return cb(false);
+  let found = false;
+  try { found = accessForExists(p); } catch { /* An inaccessible path answers false. */ }
+  queueMicrotask(() => cb(found));
+};
 // node's callback descriptor calls (fchmod, ftruncate, fsync, fdatasync; measured, node 24.22.3): the arguments, the
 // callback and the fd are checked and a bad one THROWN, in node's order; the call's own error goes to the callback.
-// The call runs on the threadpool (fdAsync); the callback is called outside the promise, so what it throws is an
-// uncaught exception, as in node.
+// The callback is called outside the fdAsync promise, so what it throws is an uncaught exception, as in node.
 function settleFd(cb, promise) {
   promise.then(() => queueMicrotask(() => cb(null)), (e) => queueMicrotask(() => cb(e)));
 }
@@ -1922,6 +1963,13 @@ fsMod.fchmod = function fchmod(fd, mode, cb) {
   needCb(cb);
   NE().validatedFd(fd);
   settleFd(cb, fdAsync('fchmod', fd, m));
+};
+fsMod.fchown = function fchown(fd, uid, gid, cb) {
+  validateIntegerArg(uid, 'uid', -1, 0xffffffff);
+  validateIntegerArg(gid, 'gid', -1, 0xffffffff);
+  needCb(cb);
+  NE().validatedFd(fd);
+  settleFd(cb, fdAsync('fchown', fd, uid, gid));
 };
 fsMod.ftruncate = function ftruncate(fd, len, cb) {
   if (typeof len === 'function') { cb = len; len = 0; }

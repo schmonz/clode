@@ -151,9 +151,10 @@ a written `fixedWindowBecause`, and `test/fixed-window-captures.test.cjs` holds
 every such reason in `test/**` to an allowlist. Assert the frame `settled`: a
 frame taken at its step's cap is a step the TUI never answered.
 
-Gate on `CLODE_LIVE_RENDER=1` — these spawn a real bundle (Keychain probes,
-possible network) — matching the existing hermeticity boundary. Without the
-flag, the test file must exit 0 with every test `t.skip`'d, never error.
+Use `liveRenderSkipReason()` for the Darwin opt-in (`CLODE_LIVE_RENDER=1`).
+For session comparisons, `liveFrameGate({ session: true })` also checks the
+PTY harness, provider and native binary, and leaves the live captures to
+the serial PTY job. Synthetic controls run in the ordinary suite too.
 
 Skeleton:
 
@@ -205,22 +206,25 @@ test('<row: a rendered-frame marker appears/disappears as expected>', (t) => {
 });
 ```
 
-**Two-engine PTY diff is a harness extension, not shipped today.** The
-original plan for this template imagined driving *both* naude and quaude
-under one call (`makeWsWorlds()`/`worlds.naude`/`worlds.quaude`) — those
-names never existed in `test/e2e-pty.cjs`. The closest real two-sided PTY
-capture is `test/fidelity/interactive-session-diff.test.cjs`, which runs the
-**native** provider binary and quaude through the same scripted session and
-compares every frame cell by cell — but there's no equivalent that captures
-a **naude** SEA build's live render (naude is packaged, not just staged, so
-driving one under a PTY needs its own `clode build naude`, not yet wired
-into this harness). If a row genuinely needs a naude-vs-quaude *render* diff
-(not just the naude-vs-quaude oracle-models comparison in template (a)),
-treat wiring that up as its own small harness-extension task; until then,
-write the row as a **single-engine capture asserting a client-observable
-marker directly** (as in `test/fidelity/stale-frames.pty.test.cjs`), which is
-still a real regression net — it just doesn't get its reference for free from
-a second live engine.
+**Two-sided repaint checks.** Use `captureSessions()` from
+`test/frame-oracle.cjs` with a script from `test/fidelity/sessions.cjs`.
+It seeds separate homes with a mock API key and directs both clients to
+the same loopback mock. `judgeSessions()` compares every settled frame and
+names the first differing step, row and cell. See
+`interactive-session-diff.test.cjs` for native against quaude and for
+the naude resize comparison.
+
+For F3, `stale-frames.pty.test.cjs` waits for the selected `/add-dir`
+entry, then `/help` after filtering. Esc leaves `/he` in the prompt.
+Check that the rows above it cleared immediately, then repeat with an
+unfiltered menu. Two clients can agree perfectly when neither menu opened.
+The controls exercise that case, a shared failure to close, and an obsolete
+line visible for just one frame. On native 2.1.337 the former `/doctor`
+probe received the mock reply and timed out waiting for `Enter to close`.
+
+Run the files serially as in `linux-x64-pty`. With the pinned provider,
+engine and harness installed, use
+`CLODE_LIVE_RENDER=1 node --test --test-concurrency=1 test/fidelity/stale-frames.pty.test.cjs test/fidelity/interactive-session-diff.test.cjs`.
 
 ---
 

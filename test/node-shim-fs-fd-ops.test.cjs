@@ -98,3 +98,65 @@ test('ftruncateSync, fchmodSync, fsyncSync, fdatasyncSync, their callbacks, trun
   assert.strictEqual(want.ftruncateW5.data, 'hello');
   assert.deepStrictEqual(got, want);
 });
+
+test('fs.fchown completes through one asynchronous callback and throws validation errors synchronously', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const entry = path.join(root, 'fchown.cjs');
+  fs.writeFileSync(entry, `
+    const fs = require('node:fs');
+    const file = 'owned.txt';
+    const error = (e) => ({ code: e.code, errno: e.errno, syscall: e.syscall, message: e.message, path: e.path });
+    const owner = () => {
+      const { uid, gid } = fs.statSync(file);
+      return [uid, gid];
+    };
+    fs.writeFileSync(file, 'contents');
+    const before = owner();
+    const [uid, gid] = before;
+    const fd = fs.openSync(file, 'r');
+    function fchown() {
+      return new Promise((resolve) => {
+        const events = [];
+        fs.fchown(fd, uid, gid, function (err) {
+          events.push([arguments.length, err ? error(err) : err]);
+          setImmediate(() => resolve(events));
+        });
+        events.push('returned');
+      });
+    }
+    (async () => {
+      const cb = () => { throw new Error('invalid arguments reached the callback'); };
+      const invalid = [
+        [fd, uid, gid, null],
+        [fd, '0', gid, cb],
+        [fd, uid, -2, cb],
+        [-1, uid, gid, cb],
+        ['bad', uid, gid, cb],
+        ['bad', uid, gid, null],
+        [fd, 1.5, gid, null],
+      ].map((args) => {
+        try { fs.fchown(...args); return null; }
+        catch (e) { return error(e); }
+      });
+      let success;
+      try { success = await fchown(); }
+      finally { fs.closeSync(fd); }
+      const closed = await fchown();
+      console.log('@@FDO@@' + JSON.stringify({ success, closed, invalid, retained: JSON.stringify(owner()) === JSON.stringify(before) }));
+    })().catch((e) => { console.error(e); process.exitCode = 1; });
+  `);
+  const want = run(process.execPath, [entry]);
+  assert.deepStrictEqual(want.success, ['returned', [1, null]]);
+  assert.strictEqual(want.retained, true);
+  assert.deepStrictEqual(want.invalid.map(({ code }) => code),
+    ['ERR_INVALID_ARG_TYPE', 'ERR_INVALID_ARG_TYPE', 'ERR_OUT_OF_RANGE', 'ERR_OUT_OF_RANGE',
+      'ERR_INVALID_ARG_TYPE', 'ERR_INVALID_ARG_TYPE', 'ERR_OUT_OF_RANGE']);
+  assert.strictEqual(want.closed[0], 'returned');
+  assert.strictEqual(want.closed[1][0], 1);
+  if (process.platform !== 'win32') {
+    assert.strictEqual(want.closed[1][1].code, 'EBADF');
+    assert.strictEqual(want.closed[1][1].syscall, 'fchown');
+  }
+  const [cmd, argv] = engineSpawn(['run', LOADER, entry]);
+  assert.deepStrictEqual(run(cmd, argv), want);
+});
