@@ -53,6 +53,31 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+// postject 1.0.0-alpha.6 from deps/clode/package-lock.json. npm checks the
+// tarball at install time. These file hashes also catch a damaged warm cache,
+// an incomplete guest sync or a bad materialization before invoking the assembler.
+const POSTJECT = {
+  'package.json': '3b98182548c0ddbd955d9a0b9fe21f6bf09106d261465ac1e1f6d842026f9d7f',
+  'dist/cli.js': '01468b360fd9429180a1f5b859d1d2a459409ff05e10f4200dc387959bb685b4',
+  'dist/api.js': '88931f26b4d3e99e08dc8219a45f576986952fad4d0c78444d27048232b2881b',
+};
+
+// Without a destination, verify only. Copy the very bytes checked.
+function stagePostject(source, dest) {
+  for (const [name, digest] of Object.entries(POSTJECT)) {
+    const file = path.join(source, name);
+    const bytes = fs.readFileSync(file);
+    if (require('node:crypto').createHash('sha256').update(bytes).digest('hex') !== digest) {
+      throw new Error(`postject: SHA-256 mismatch for ${file}`);
+    }
+    if (dest) {
+      const out = path.join(dest, name);
+      fs.mkdirSync(path.dirname(out), { recursive: true });
+      fs.writeFileSync(out, bytes);
+    }
+  }
+}
+
 // Materialize the builder-role VFS members to `mat` on disk. A blobulated NATIVE
 // clode runs under tjs and ships NO checkout — so any subprocess it must spawn
 // (the blobulate WORKER for a quaude/bootstrap build, or scripts/build-naude.mjs for a
@@ -177,7 +202,7 @@ async function blobulateTrailer(opts) {
 // blob-gen node. Inputs:
 //   spawnRun      the spawn seam (the naude branch's own, so its tests can capture
 //                 this argv without stubbing every other spawn in the build)
-//   assembleRoot  the tree the assembler and postject's carried JS are read from —
+//   assembleRoot  the tree the assembler is read from —
 //                 the materialized payload under a blobulated builder, the checkout otherwise
 //   blobgenNode   the pinned node that RUNS the assembler (always this host's arch:
 //                 it executes --experimental-sea-config)
@@ -212,7 +237,7 @@ async function blobulatePostject(opts) {
     '--target-os', targetOs,
     '--bundle', bundle,
     '--nmdir', nmDir,
-    '--postject', path.join(assembleRoot, 'deps', 'clode', 'node_modules', 'postject'),
+    '--postject', opts.postjectDir,
     '--extras', extrasPath,
     ...(signerBin ? ['--darwin-signer', signerBin] : []),
     ...(out ? ['--out', out] : []),
@@ -232,4 +257,4 @@ async function blobulate(opts) {
   throw new Error(`unknown blobulate mechanism '${mechanism}' (expected 'trailer' or 'postject')`);
 }
 
-module.exports = { blobulate, materializeBlobPayload };
+module.exports = { blobulate, materializeBlobPayload, POSTJECT, stagePostject };

@@ -162,8 +162,10 @@ function bundleOutputNamesFrom(src) {
 }
 
 function bundleOutputNames() {
-  return bundleOutputNamesFrom(
+  const bundles = bundleOutputNamesFrom(
     fs.readFileSync(path.join(REPO, 'scripts', 'build-clode-main.mjs'), 'utf8'));
+  const { POSTJECT } = require('../libexec/clode-blobulate.cjs');
+  return bundles.concat(Object.keys(POSTJECT).map((name) => 'postject/' + name));
 }
 
 // Those same bundles, as paths under the context's build tree.

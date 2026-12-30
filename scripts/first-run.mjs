@@ -216,9 +216,10 @@ async function main(argv) {
     if (scriptFile) must(`cat > ${dir}/script.json`, { timeout: MIN, input: fs.readFileSync(scriptFile) });
     must(`mkdir ${dir}/repo && tar -xzf ${dir}/src.tgz -C ${dir}/repo`, { timeout: 10 * MIN });
     if (tree) {
-      // the clode-main bundle, built here (pure JS, platform-independent: build/bundle is our own esbuild output)
+      // Send only the platform-independent bundle outputs, including postject.
+      const files = require('./build-graph.cjs').bundleOutputNames().map((name) => 'build/bundle/' + name);
       const bt = path.join(local, 'bundle.tgz');
-      const t = sh('tar', ['-czf', bt, '-C', REPO, 'build/bundle/clode-main.bundle.cjs', 'build/bundle/naude-entry.bundle.cjs'], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
+      const t = sh('tar', ['-czf', bt, '-C', REPO, ...files], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
       if (t.status !== 0) die(`tar of build/bundle failed: ${t.stderr}`);
       must(`cat > ${dir}/bundle.tgz && tar -xzf ${dir}/bundle.tgz -C ${dir}/repo`, { timeout: 10 * MIN, input: fs.readFileSync(bt) });
     }

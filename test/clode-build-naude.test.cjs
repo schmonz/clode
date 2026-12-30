@@ -142,6 +142,7 @@ async function runBuild(args, env, runResult = { status: 0, stdout: '', stderr: 
     version: 'clode-test',
     libexec: LIBEXEC,
     product: 'naude',
+    stagePostject() {}, // fake assembler, no prebuilt bundle required
     env,
     run,
     ensureNode,
@@ -188,6 +189,8 @@ test('clode build naude: extracts cli.cjs and invokes build-naude.mjs with it', 
     for (const flag of ['--bundle', '--nmdir', '--postject']) {
       assert.ok(naude.args.includes(flag), `${flag} not passed to build-naude; args: ${JSON.stringify(naude.args)}`);
     }
+    assert.strictEqual(naude.args[naude.args.indexOf('--postject') + 1],
+      path.join(REPO, 'build', 'bundle', 'postject'));
     assert.ok(!naude.args.includes('--builder'), `--builder must not be passed (retired); args: ${JSON.stringify(naude.args)}`);
 
     assert.strictEqual(r.status, 0, `stderr:\n${r.stderr}`);
@@ -375,7 +378,7 @@ test('clode build naude: a naude that never POSTs fails the build loudly', async
     };
     const stderrBuf = []; const stdoutBuf = [];
     const status = await clodeBuild(['--out', path.join(dir, 'naude-out')], {
-      here: REPO, version: 'clode-test', libexec: LIBEXEC, product: 'naude', env, run,
+      here: REPO, version: 'clode-test', libexec: LIBEXEC, product: 'naude', stagePostject() {}, env, run,
       // Inject the pinned-node seam — WITHOUT it the naude branch calls the real
       // ensurePinnedNode, which fetches Node from the network into the default
       // store: a hidden network hit + a hermeticity violation (it writes
@@ -656,5 +659,23 @@ test('clode build naude (checkout): a node-shim source newer than the bundle mar
     assert.strictEqual(r.status, 1);
     assert.match(r.stderr, /naude-entry\.bundle\.cjs is older than libexec\/node-shim\/modules\/fs\.cjs/);
     assert.deepStrictEqual(r.calls, []);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('clode build naude: missing or corrupt postject stops before any spawn', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-naude-postject-'));
+  try {
+    const { env } = seedProvider(dir);
+    const libexec = fakeCheckout(dir, new Date(Date.UTC(2038, 0, 1)));
+    const postject = path.join(dir, 'root', 'build', 'bundle', 'postject');
+    fs.mkdirSync(postject);
+    for (const corrupt of [false, true]) {
+      if (corrupt) fs.writeFileSync(path.join(postject, 'package.json'), '{}');
+      const r = await runBuild([], env, undefined, undefined, { libexec, stagePostject: undefined });
+      assert.strictEqual(r.status, 1);
+      assert.match(r.stderr, /invalid postject/);
+      assert.match(r.stderr, corrupt ? /SHA-256 mismatch/ : /ENOENT/);
+      assert.deepStrictEqual(r.calls, []);
+    }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

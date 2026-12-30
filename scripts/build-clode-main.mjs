@@ -14,6 +14,7 @@ import url from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { toolchainDir } = require('./platform-tag.cjs');
+const { stagePostject } = require('../libexec/clode-blobulate.cjs');
 const { esbuildLoads } = require('./lib/esbuild-loads.cjs');
 const { npmCliPath, envWithRealNodeOnPath } = require('./lib/npm-cli.cjs');
 
@@ -85,7 +86,11 @@ const toolRequire = createRequire(path.join(TOOLCHAIN, 'package.json'));
 // before it is known good, because a node that once failed to resolve a package keeps failing after
 // the files come back, so the repair below would be invisible to the very build it was for.
 function ensureToolchain() {
-  if (esbuildLoads(TOOLCHAIN).ok) return;
+  const postject = path.join(TOOLCHAIN, 'node_modules', 'postject');
+  if (esbuildLoads(TOOLCHAIN).ok) {
+    try { stagePostject(postject); return; }
+    catch (e) { console.error(`toolchain: repairing postject: ${e.message}`); }
+  }
   // npm --prefix needs the manifest in the prefix dir; the committed source of truth
   // is deps/clode/package.json (clode's OWN build-time toolchain — esbuild/postject —
   // kept OUT of deps/clode/node_modules because they're native per-platform binaries;
@@ -97,7 +102,7 @@ function ensureToolchain() {
   const cmd = fs.existsSync(lock)
     ? (fs.copyFileSync(lock, path.join(TOOLCHAIN, 'package-lock.json')), ['ci'])
     : ['install'];
-  console.error(`toolchain: installing esbuild into ${TOOLCHAIN}`);
+  console.error(`toolchain: installing esbuild and postject into ${TOOLCHAIN}`);
   runNpm([cmd[0], '--no-audit', '--no-fund', ...cmd.slice(1)], { stdio: 'inherit', cwd: TOOLCHAIN });
   // An install that exited 0 and still left nothing loadable is a real failure, and
   // it must be named HERE — by the code that knows which directory it was trying to
@@ -186,6 +191,7 @@ function esbuildNaudeEntry() {
 }
 
 ensureToolchain();
+stagePostject(path.join(TOOLCHAIN, 'node_modules', 'postject'), path.join(OUT, 'postject'));
 const bundle = esbuildBundle();
 console.error(`esbuild → ${bundle}`);
 const naudeEntryBundle = esbuildNaudeEntry();

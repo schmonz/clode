@@ -65,7 +65,7 @@ const { appendRun } = require('./build-trace.cjs');
 // trailer appended by the tjs worker, or postject injecting a SEA blob). Everything
 // else here — resolve, extract, closure, gates, signing, smoke, attest — is the
 // orchestration around it. See clode-blobulate.cjs's header.
-const { blobulate, materializeBlobPayload } = require('./clode-blobulate.cjs');
+const { blobulate, materializeBlobPayload, stagePostject } = require('./clode-blobulate.cjs');
 // The SURFACE, only for HOW EACH VERB IS TYPED (see parseBuildArgs). This module owns
 // build's/bootstrap's argv contract and prints its own usage line, so it must spell the
 // command the same way --help does; reading the table is how those two cannot drift.
@@ -1583,6 +1583,12 @@ async function clodeBuildIn(args, opts) {
         if (refusal) return fail(`build naude: ${refusal}`);
       }
 
+      const postjectDir = blobulatedBuilder
+        ? path.join(payloadDir, 'deps', 'clode', 'node_modules', 'postject')
+        : path.join(ROOT, 'build', 'bundle', 'postject');
+      try { (opts.stagePostject || stagePostject)(postjectDir); }
+      catch (e) { return fail(`build naude: invalid postject, rebuild the builder: ${e.message}`); }
+
       // The same resolve+extract the quaude path runs (stageUpstreamCli). Done before
       // reaching OUT for a node (the provider is the cheap, local, primary input — a
       // missing one must fail before any network), but AFTER the pin-table check above,
@@ -1713,6 +1719,7 @@ async function clodeBuildIn(args, opts) {
         mechanism: 'postject',
         spawnRun: opts.spawnRun || spawnRun,
         assembleRoot,
+        postjectDir,
         blobgenNode,
         embedNode,
         targetOs,
@@ -2070,6 +2077,7 @@ async function clodeBuildIn(args, opts) {
       // guarantees clode-main.bundle.cjs's freshness; since both bundles come
       // from the same script run, no separate freshness gate is needed here.
       fs.copyFileSync(path.join(path.dirname(bundle), 'naude-entry.bundle.cjs'), path.join(stageDir, 'naude-entry.bundle.cjs'));
+      stagePostject(path.join(path.dirname(bundle), 'postject'), path.join(stageDir, 'postject'));
       clodeLog(`clode: build: staging builder bundle ${bundle} ...`);
     } else {
       // Upstream bundle: resolve + extract + hook via the existing machinery —

@@ -149,8 +149,10 @@ flowchart LR
   a20("scripts/engine-recipe.cjs")
   a21("toolchain")
   a22("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs}")
+  a23("build/bundle/postject/package.json")
+  a24("build/bundle/postject/dist/{cli.js,api.js}")
   s4[["clode.blobulate"]]
-  a23("clode-native")
+  a25("clode-native")
   a0 --> s0
   a1 --> s0
   a2 --> s0
@@ -184,9 +186,13 @@ flowchart LR
   a20 --> s3
   s3 -.->|"provisions, then reads"| a21
   s3 --> a22
+  s3 --> a23
+  s3 --> a24
   a12 --> s4
   a22 --> s4
-  s4 --> a23
+  a23 --> s4
+  a24 --> s4
+  s4 --> a25
 ```
 
 ## Where each step runs, across the 42 release legs

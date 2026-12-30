@@ -258,7 +258,7 @@ test('blobulate(postject): runs the assembler under the blob-gen node with both 
     fs.writeFileSync(extras, '{}');
     const { calls, spawnRun } = recorder({ status: 0, stdout: 'naude ok\n', stderr: '' });
     const r = await blobulate({
-      mechanism: 'postject',
+      mechanism: 'postject', postjectDir: path.join('/root', 'deps', 'clode', 'node_modules', 'postject'),
       spawnRun,
       assembleRoot: '/root',
       blobgenNode: '/pinned/host/node',
@@ -300,7 +300,7 @@ test('blobulate(postject): no signer and no --out means neither flag appears', a
   const { blobulate } = require('../libexec/clode-blobulate.cjs');
   const { calls, spawnRun } = recorder();
   await blobulate({
-    mechanism: 'postject',
+    mechanism: 'postject', postjectDir: path.join('/root', 'deps', 'clode', 'node_modules', 'postject'),
     spawnRun,
     assembleRoot: '/root',
     blobgenNode: '/n',

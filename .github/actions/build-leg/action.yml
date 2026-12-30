@@ -571,6 +571,8 @@ runs:
       shell: bash
       run: npm ci --prefix deps/claude
 
+    # Keep the complete build/bundle in the synced workspace. The guest
+    # bootstraps with the host's verified postject files and needs no npm.
     - name: esbuild the clode-main bundle
       shell: bash
       run: node scripts/build-clode-main.mjs
@@ -1616,6 +1618,9 @@ runs:
           # SHIPPED name (floor included), not the guest's own honest,
           # floor-less OS version — see scripts/platform-tag.cjs's artifactDir.
           CLODE_ASSET_NAME="${{ steps.name.outputs.asset }}"; export CLODE_ASSET_NAME
+          for member in package.json dist/cli.js dist/api.js; do
+            test -s "build/bundle/postject/$member" || { echo "guest missing postject/$member" >&2; exit 1; }
+          done
           CLODE_TJS="$CLODE_TJS_OUT/tjs" node scripts/stage0.mjs bootstrap --out "./${{ steps.name.outputs.asset }}"
           ./"${{ steps.name.outputs.asset }}" --version
           if [ "${{ inputs.smoke }}" = full ]; then

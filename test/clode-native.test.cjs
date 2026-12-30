@@ -68,6 +68,8 @@ function stageMainBundle(dir) {
       bundle: true, platform: 'node', format: 'cjs', target: 'node24',
       outfile: path.join(dir, 'naude-entry.bundle.cjs'),
     });
+    require('../libexec/clode-blobulate.cjs').stagePostject(
+      path.join(path.dirname(tool), 'node_modules', 'postject'), path.join(dir, 'postject'));
     return out;
   } catch { /* toolchain not installed on this host */ }
   // Fallback: newest already-esbuilt build/*/clode-main.bundle.cjs (generic

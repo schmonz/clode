@@ -13,17 +13,21 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const REPO = path.resolve(__dirname, '..');
-const BUILD_DIR = path.join(REPO, 'build');
-const OUT = path.join(BUILD_DIR, 'bundle', 'naude-entry.bundle.cjs');
 
 test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
-  // This runs the REAL build-clode-main.mjs, which writes into REPO/build/. On a
-  // dev box build/ already exists (a prior build), but on a clean checkout (CI)
-  // it does not — creating it trips run.mjs's hermeticity guard (a test must not
-  // leave a real dir behind). Snapshot whether build/ pre-existed and, if this
-  // test created it, remove it afterward so the suite stays hermetic.
-  const buildPreexisted = fs.existsSync(BUILD_DIR);
+  // Other suites read the prebuilt checkout concurrently. Run the real
+  // emitter in a fresh tree, with no checkout node_modules or prior outputs.
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'build-clode-'));
+  const BUILD_DIR = path.join(root, 'build');
+  const OUT = path.join(BUILD_DIR, 'bundle', 'naude-entry.bundle.cjs');
   try {
+    const inputs = ['scripts', 'libexec', 'VERSION', 'UPSTREAM_PIN', 'deps/clode',
+      ...require('../scripts/build-graph.cjs').recipeFiles().filter(p => !/^(scripts|libexec)\//.test(p))];
+    for (const input of inputs) {
+      fs.cpSync(path.join(REPO, input), path.join(root, input), {
+        recursive: true, filter: p => path.basename(p) !== 'node_modules',
+      });
+    }
     // CAPTURED, NOT INHERITED, and the capture is put back into the failure. With
     // `stdio: 'inherit'` execFileSync's thrown error carries `stdout: null,
     // stderr: null` and says only "Command failed" — the child's real complaint
@@ -33,8 +37,8 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     // (2026-09-21), and it is the same shape as the node-shim defect where a
     // child's output was thrown away and the failure named the wrong thing.
     try {
-      execFileSync(process.execPath, [path.join(REPO, 'scripts', 'build-clode-main.mjs')], {
-        cwd: REPO,
+      execFileSync(process.execPath, [path.join(root, 'scripts', 'build-clode-main.mjs')], {
+        cwd: root,
         stdio: ['ignore', 'pipe', 'pipe'],
         encoding: 'utf8',
       });
@@ -46,6 +50,35 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     }
 
     assert.ok(fs.existsSync(OUT), `expected ${OUT} to exist`);
+    // Exercise real, locked bytes in an isolated copy. Damage must be detected
+    // even for a same-size edit, and even when the other two members are good.
+    const { stagePostject, materializeBlobPayload } = require('../libexec/clode-blobulate.cjs');
+    const scratch = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'postject-'));
+    try {
+      const source = path.join(path.dirname(OUT), 'postject');
+      const archive = 'deps/clode/node_modules/postject';
+      const files = new Map();
+      for (const name of ['package.json', 'dist/cli.js', 'dist/api.js']) {
+        files.set(archive + '/' + name, fs.readFileSync(path.join(source, name)));
+      }
+      materializeBlobPayload({ files }, scratch);
+      const carried = path.join(scratch, archive);
+      for (const [name, bytes] of files) {
+        const file = path.join(scratch, name);
+        assert.deepStrictEqual(fs.readFileSync(file), bytes);
+        fs.unlinkSync(file);
+        assert.throws(() => stagePostject(carried), (e) => e.message.includes(file));
+        const bad = Buffer.from(bytes);
+        bad[0] ^= 1;
+        fs.writeFileSync(file, bad);
+        assert.throws(() => stagePostject(carried), (e) => e.message.includes(file));
+        fs.writeFileSync(file, bytes);
+      }
+      stagePostject(carried);
+    } finally {
+      fs.rmSync(scratch, { recursive: true, force: true });
+    }
+
     const contents = fs.readFileSync(OUT, 'utf8');
     assert.ok(contents.length > 0, 'naude-entry.bundle.cjs must be non-empty');
 
@@ -59,7 +92,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     // path baked into the bundle (esbuild sourcemaps/comments can leak these).
     assert.ok(!contents.includes('/Users/'),
       'naude-entry.bundle.cjs must not contain a /Users/ host path');
-    assert.ok(!contents.includes(REPO),
+    assert.ok(!contents.includes(root) && !contents.includes(REPO),
       'naude-entry.bundle.cjs must not contain this repo\'s own absolute path');
 
     // clode-main.bundle.cjs, by contrast, BAKES the upstream version this clode is released with, so a blobulated
@@ -70,7 +103,7 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
     assert.ok(!main.includes('__CLODE_BAKED_UPSTREAM_PIN__'), 'the define must be substituted, not left as a free name');
     assert.ok(main.includes(JSON.stringify(pin)), `clode-main.bundle.cjs must carry the pin ${pin}`);
   } finally {
-    if (!buildPreexisted) fs.rmSync(BUILD_DIR, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -126,15 +159,15 @@ function reapedToolchain() {
 
 // ensureToolchain asks scripts/lib/esbuild-loads.cjs (a child node) whether esbuild loads; each test
 // states that answer through a toolRequire-shaped stub, so the decision under test is unchanged.
-function runEnsureToolchain({ toolchain, toolRequire, runNpm }) {
+function runEnsureToolchain({ toolchain, toolRequire, runNpm, stagePostject = () => {} }) {
   const esbuildLoads = (dir) => {
     assert.strictEqual(dir, toolchain, 'the probe must ask about the toolchain dir');
     try { toolRequire('esbuild').transformSync(''); return { ok: true }; }
     catch (e) { return { ok: false, why: e.message }; }
   };
-  const fn = new Function('fs', 'path', 'REPO', 'TOOLCHAIN', 'esbuildLoads', 'runNpm', 'console',
+  const fn = new Function('fs', 'path', 'REPO', 'TOOLCHAIN', 'esbuildLoads', 'runNpm', 'console', 'stagePostject',
     `${extractFunction(buildMainSrc, 'ensureToolchain')}\nreturn ensureToolchain;`)(
-    fs, path, REPO, toolchain, esbuildLoads, runNpm, { error() {} });
+    fs, path, REPO, toolchain, esbuildLoads, runNpm, { error() {} }, stagePostject);
   return fn();
 }
 
@@ -190,6 +223,22 @@ test('ensureToolchain refuses when the install leaves esbuild still unloadable',
       assert.match(e.message, /Cannot find module 'esbuild'/, 'the refusal must carry the probe\'s own reason');
       return true;
     }, 'an install that did not produce a loadable esbuild must refuse here, not fail later in the loader');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('ensureToolchain repairs damaged postject even when esbuild loads', () => {
+  const dir = reapedToolchain();
+  try {
+    let installs = 0;
+    runEnsureToolchain({
+      toolchain: dir,
+      toolRequire: () => ({ transformSync() {} }),
+      stagePostject: () => { throw new Error('postject: SHA-256 mismatch'); },
+      runNpm: () => { installs++; },
+    });
+    assert.strictEqual(installs, 1);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
