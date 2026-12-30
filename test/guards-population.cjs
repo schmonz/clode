@@ -256,6 +256,11 @@ function discoverTestFiles(dir) {
 // convention for `skip` reasons, which this mirrors).
 const GUARD_EXCLUSIONS = [
   {
+    file: 'lift-stage.test.cjs',
+    because: 'the watcher test reads its own synthetic release maps and checksums and checks the messages from '
+      + 'its simulated scheduler and channel. It inspects no repository source for findings.',
+  },
+  {
     file: 'borrowed-login.test.cjs',
     because: 'behavioural tests of test/borrowed-login.cjs over a fake `security`, a fake home and a mock API it makes itself: '
       + 'READS_ARTIFACT fires on the pinned native it RUNS a turn on, and the regular expressions check that turn\'s screen '
