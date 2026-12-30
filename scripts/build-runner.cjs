@@ -278,6 +278,8 @@ function runGraph(opts) {
     ['execFileSync', o.execFileSyncFn]]) {
     if (v !== undefined) over[k] = v;
   }
+  // Only the selected plan knows whether assembly consumes a fresh native build.
+  over.buildsEngine = plan.some((step) => step.id === 'engine.compile');
   const ctx = G.defaultContext(over);
 
   const ran = [];

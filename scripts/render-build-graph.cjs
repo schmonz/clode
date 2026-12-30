@@ -86,7 +86,8 @@ function renderContext(overrides) {
     repo: REPO,
     target: RENDER_TARGET,
     checkout: CHECKOUT_ROOT,
-    engine: ENGINE_PATH,
+    compiledEngine: ENGINE_PATH,
+    env: {}, // Render the native graph even in a cross-build shell.
     toolchain: TOOLCHAIN_ROOT,
   }, overrides));
 }

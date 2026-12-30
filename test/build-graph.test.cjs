@@ -185,8 +185,10 @@ test('engine.compile declares the engine where CLODE_TJS_OUT puts it', () => {
   assert.deepStrictEqual(G.stepById('engine.compile').outputs(ctx), [path.join(out, exe)],
     'the step must DECLARE the path build-tjs.cjs actually installs to');
 
-  // CLODE_TJS still wins: it names an engine the caller already HAS, which is a stronger
-  // claim than where a build would put one.
+  // A standalone caller can choose a prebuilt worker without redirecting the compiler.
+  const explicit = G.defaultContext({ engine: '/prebuilt', env: { CLODE_TJS_OUT: out } });
+  assert.strictEqual(explicit.engine, '/prebuilt');
+  assert.deepStrictEqual(G.stepById('engine.compile').outputs(explicit), [path.join(out, exe)]);
   assert.strictEqual(
     G.defaultContext({ env: { CLODE_TJS: '/some/engine', CLODE_TJS_OUT: out } }).engine,
     '/some/engine');
@@ -439,6 +441,61 @@ function scratchTrace() {
 function runFixture(opts) {
   return R.runGraph(Object.assign({ traceLog: scratchTrace(), logFn: () => {} }, opts));
 }
+
+// Exercise the real plan and its input/output gates, stopping at the subprocess
+// boundary. The bootstrap exists from the start, the compile output only after
+// --build-only. Neither may satisfy a check for the other.
+function engineSelection(options, { cross = false, missing } = {}) {
+  const env = { CLODE_TJS: 'prebuilt', CLODE_TJS_OUT: 'installed' };
+  if (cross) env.CLODE_TARGET_TEMPLATE = 'foreign';
+  const installed = path.join('installed', process.platform === 'win32' ? 'tjs.exe' : 'tjs');
+  let compiled = false;
+  let worker;
+  runFixture({
+    ...options, env,
+    existsFn: (file) => file !== missing && (file !== installed || compiled),
+    execFileSyncFn(_file, args, opts) {
+      if (args.includes('--build-only')) {
+        assert.strictEqual(opts.env.CLODE_TJS, 'prebuilt');
+        compiled = missing !== 'compile output';
+      }
+      if (args.includes('bootstrap')) worker = opts.env;
+    },
+  });
+  return worker;
+}
+
+test('native bootstrap gets the just-compiled engine even under a distinct interpreter', () => {
+  for (const options of [{}, { only: 'clode.blobulate', needs: 'build' }]) {
+    const worker = engineSelection(options);
+    assert.strictEqual(worker.CLODE_TJS, path.join('installed', process.platform === 'win32' ? 'tjs.exe' : 'tjs'));
+  }
+});
+
+test('a working bootstrap cannot stand in for a missing compile output', () => {
+  assert.throws(() => engineSelection({ only: 'engine.compile', needs: 'assume' },
+    { missing: 'compile output' }), /engine\.compile declared output did not appear: installed/);
+});
+
+test('assembly alone accepts a prebuilt without a compile output and requires it', () => {
+  const options = { only: 'clode.blobulate', needs: 'assume' };
+  assert.strictEqual(engineSelection(options).CLODE_TJS, 'prebuilt');
+  assert.throws(() => engineSelection(options, { missing: 'prebuilt' }),
+    /declared input is missing: prebuilt/);
+});
+
+test('cross assembly checks both the host worker and the target template', () => {
+  for (const needs of ['assume', 'build']) {
+    const options = { only: 'clode.blobulate', needs };
+    const worker = engineSelection(options, { cross: true });
+    assert.strictEqual(worker.CLODE_TJS, 'prebuilt');
+    assert.strictEqual(worker.CLODE_TARGET_TEMPLATE, 'foreign');
+    for (const missing of ['prebuilt', 'foreign']) {
+      assert.throws(() => engineSelection(options, { cross: true, missing }),
+        new RegExp('clode\\.blobulate declared input is missing: ' + missing));
+    }
+  }
+});
 
 test('gate 1: the runner refuses an id the graph does not declare', () => {
   assert.throws(() => runFixture({ only: 'not.a.step', dryRun: true }),

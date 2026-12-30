@@ -69,19 +69,19 @@ verdict() {  # engine path
 
 TARGET=$("$RESOLVER" --print-target 2>/dev/null || printf '%s' '(unknown)')
 RC=0
-TJS=$("$RESOLVER") || RC=$?
+HOST_TJS=$("$RESOLVER") || RC=$?
 
 case "$RC" in
   0)
-    if [ -z "$TJS" ]; then
+    if [ -z "$HOST_TJS" ]; then
       verdict none -
       printf '%s\n' "build.sh: the resolver exited 0 but named no engine. Refusing rather
   than running the build under the empty string, which is how a build ends up green having
   built nothing." >&2
       exit 1
     fi
-    verdict tjs "$TJS"
-    exec "$TJS" run "$LOADER" "$RUNNER" "$@"
+    verdict tjs "$HOST_TJS"
+    exec "$HOST_TJS" run "$LOADER" "$RUNNER" "$@"
     ;;
   3)
     NODE=$(command -v node 2>/dev/null || :)

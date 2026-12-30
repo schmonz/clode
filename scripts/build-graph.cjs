@@ -443,24 +443,20 @@ function defaultContext(overrides) {
   // The patched txiki.js checkout scripts/build-tjs.cjs constructs and compiles.
   defineLazy(ctx, 'checkout', () => o.checkout
     || path.join(platformTag.tjsVendorParentDir(env), 'txiki.js'));
-  // The engine this build produces and then blobulates against.
-  //
-  // CLODE_TJS_OUT IS READ HERE, and it is the knob every CI leg sets. scripts/build-tjs.cjs
-  // installs the engine at `CLODE_TJS_OUT || platformTjsDir(repo)` (its :207), while this
-  // field used to fall straight through to platform-tag's tjsBin -- so on ANY machine that
-  // redirects the output (all 42 legs: the native build, the alpine container, the cross
-  // images, the VM guests, cross-blobulate's separate host tree) `engine.compile`'s declared
-  // OUTPUT named a path the build never writes, and the runner's output check would have
-  // refused a perfectly good engine. Found while migrating those call sites onto step ids;
-  // it never bit before because no leg ran the graph. The exe suffix is tjsBin's own rule,
-  // not a second copy of build-tjs.cjs's `outName` (which keys off what cmake emitted).
-  //
-  // CLODE_TJS still wins: it names an engine the caller already HAS, which is a stronger
-  // statement than where a build would put one.
-  defineLazy(ctx, 'engine', () => o.engine || env.CLODE_TJS
-    || (env.CLODE_TJS_OUT
-      ? path.join(env.CLODE_TJS_OUT, process.platform === 'win32' ? 'tjs.exe' : 'tjs')
-      : platformTag.tjsBin(repo)));
+  // build-tjs.cjs installs here even when CLODE_TJS names an existing interpreter.
+  // The renderer supplies a symbolic engine path in place of the host-specific one.
+  defineLazy(ctx, 'compiledEngine', () => o.compiledEngine || (env.CLODE_TJS_OUT
+    ? path.join(env.CLODE_TJS_OUT, process.platform === 'win32' ? 'tjs.exe' : 'tjs')
+    : platformTag.tjsBin(repo)));
+
+  // Stage0 runs its worker under this engine and embeds it unless given a target
+  // template. A native compile supplies both. Assembly alone can use a prebuilt,
+  // and cross assembly can need a runnable host even if we just built a foreign tjs.
+  defineLazy(ctx, 'engine', () => {
+    if (o.engine) return o.engine;
+    if (o.buildsEngine && !env.CLODE_TARGET_TEMPLATE) return ctx.compiledEngine;
+    return env.CLODE_TJS || ctx.compiledEngine;
+  });
   // The build-only toolchain (esbuild) the bundle step provisions for ITSELF. A THIRD
   // out-of-repo root, and it is here because it was a real UNDECLARED INPUT (final
   // whole-branch review, finding 4): scripts/build-clode-main.mjs resolves
@@ -972,7 +968,7 @@ const STEPS = [
     needs: ['engine.bytecode'],
     inputs: (ctx) => [path.join(ctxOf(ctx).checkout, 'src', 'bundles', 'c')]
       .concat(absAll(ctxOf(ctx), recipeFiles())),
-    outputs: (ctx) => [ctxOf(ctx).engine],
+    outputs: (ctx) => [ctxOf(ctx).compiledEngine],
     run: (ctx) => runBuildTjs(ctxOf(ctx), 'graph-engine-compile', ['--build-only']),
   },
   {
@@ -1001,7 +997,12 @@ const STEPS = [
     phase: 'blobulate',
     runsOn: 'host',
     needs: ['engine.compile', 'bundle.clode-main'],
-    inputs: (ctx) => [ctxOf(ctx).engine].concat(bundleOutputPaths(ctxOf(ctx))),
+    inputs: (ctx) => {
+      const c = ctxOf(ctx);
+      const inputs = [c.engine];
+      if (c.env.CLODE_TARGET_TEMPLATE) inputs.push(c.env.CLODE_TARGET_TEMPLATE);
+      return inputs.concat(bundleOutputPaths(c));
+    },
     outputs: (ctx) => [path.resolve(ctxOf(ctx).repo, ctxOf(ctx).out)],
     run: (ctx) => {
       const c = ctxOf(ctx);
