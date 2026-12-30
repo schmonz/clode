@@ -3160,3 +3160,24 @@ weights and the Node export both gave SHA-256
 `d38a8b7a6859af32eb32911b5f6e02c4eddc4af16c26a32413a0540457fa82da`.
 Repeating the native command printed `output exists` and exited nonzero.
 `cmp` still passed. This measured explicit export only.
+
+### Private standalone selection
+
+With the Linux builder in LIFT_PRIVATE_CLODE, the relocated build in
+LIFT_CHECKOUT_BUILD and the 69-patch Blink in BLINK_BUILT,
+`node --test test/lift-checkout.test.cjs` initially saw direct memory
+and zero trace entries from the standalone launch. With selection wired
+in, it passed once, then passed again with update checks. The expanded
+test took 28.07 seconds. It required a traced entry for the 64-function
+prefix, the 66-function snapshot and the accepted transfer, and none
+for disabled or mismatched inputs. A local file mirror supplied the
+new version's map. Without it the native update stopped before download.
+The checkout alone started background work in this run.
+
+For the launch boundary, a local script used `spawn('/bin/sh', ...)`
+with detached true, stdin ignored, stdout and stderr open on the same
+log and child.unref(). The child wrote a marker after `sleep 3`.
+Under Node the script returned within the same clock second before
+the marker. Under `tjs run libexec/node-shim/loader.cjs` the marker
+was present at return and elapsed whole seconds were four. Both logs
+contained the expected start and finish messages.

@@ -42,8 +42,13 @@ test('checkout baude runs generated blocks for the selected packaged input', asy
   const end = parseInt(nm.split('\n').find(l => l.endsWith(' L_partial_second')), 16);
   assert.equal(end - start, 3);
   function launch(translated, disabled = false, expected = '42\n') {
+    run(process.execPath, ['scripts/stage0.mjs', 'run'], translated, disabled, expected);
+    if (process.env.LIFT_PRIVATE_CLODE && !env.CLODE_LIFT_BACKGROUND)
+      run(process.env.LIFT_PRIVATE_CLODE, ['run'], translated, disabled, expected);
+  }
+  function run(command, args, translated, disabled, expected) {
     fs.rmSync(log, { force: true });
-    const r = spawnSync(process.execPath, ['scripts/stage0.mjs', 'run'], {
+    const r = spawnSync(command, args, {
       env: { ...env, CLODE_LIFT: disabled ? '0' : '1' }, encoding: 'utf8', timeout: 30000,
     });
     assert.equal(r.status, 0, r.stderr);
@@ -90,8 +95,36 @@ test('checkout baude runs generated blocks for the selected packaged input', asy
   fs.writeFileSync(map, nextHash + '\nfunctions-v1\n' + [start, end, 3].join(' ') + '\n');
   require('../tools/lift/deliver.cjs').mirror(map, mirror);
   fs.unlinkSync(map);
+  if (process.env.LIFT_PRIVATE_CLODE) {
+    const rel = path.join(root, 'releases');
+    const dest = path.join(rel, next.version);
+    const provider = 'linux-x64-musl';
+    fs.mkdirSync(path.join(dest, provider), { recursive: true });
+    fs.renameSync(next.path, path.join(dest, provider, 'claude'));
+    fs.writeFileSync(path.join(rel, 'latest'), next.version);
+    fs.writeFileSync(path.join(dest, 'manifest.json'),
+      JSON.stringify({ platforms: { [provider]: { checksum: nextHash } } }));
+    const update = source => spawnSync(process.env.LIFT_PRIVATE_CLODE, ['update'], {
+      env: { ...env, CLODE_RELEASES_URL: 'file://' + rel, CLODE_LIFT_MAPS: source },
+      encoding: 'utf8', timeout: 30000,
+    });
+    const blocked = update('');
+    assert.notEqual(blocked.status, 0);
+    assert.match(blocked.stderr, /no tested map/);
+    assert.ok(!fs.existsSync(next.path));
+    const allowed = update(require('node:url').pathToFileURL(mirror).href);
+    assert.equal(allowed.status, 0, allowed.stderr);
+    assert.equal(sha256Of(next.path), nextHash);
+    assert.equal(sha256Of(map), sha256Of(path.join(mirror, path.basename(map))));
+    fs.unlinkSync(map);
+  }
   env.CLODE_LIFT_BACKGROUND = '1';
   env.CLODE_LIFT_MAPS = require('node:url').pathToFileURL(mirror).href;
+  if (process.env.LIFT_PRIVATE_CLODE) {
+    run(process.env.LIFT_PRIVATE_CLODE, ['run'], true, false, '42\n');
+    assert.ok(!fs.existsSync(map));
+    assert.ok(!fs.readdirSync(opts.work).some(name => /\.(log|pending)$/.test(name)));
+  }
   launch(true);
   const pending = () => fs.readdirSync(opts.work).some(name => name.endsWith('.pending'));
   const deadline = Date.now() + 60000;
@@ -102,7 +135,7 @@ test('checkout baude runs generated blocks for the selected packaged input', asy
   assert.equal(logs.length, 1);
   const readLog = () => fs.readFileSync(path.join(opts.work, logs[0]), 'utf8');
   const before = readLog();
-assert.equal(choose([next, v], opts)?.selected, next, before);
+  assert.equal(choose([next, v], opts)?.selected, next, before);
   assert.match(before, /pending=0/);
   launch(true, false, '43\n');
   assert.equal(readLog(), before);

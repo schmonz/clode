@@ -629,5 +629,8 @@ CLODE_MAIN_BUNDLE="$bundle/clode-main.bundle.cjs" \
 
 Run the checkout export command with `"$DEST"` in place of
 `node scripts/stage0.mjs`. Keep the matching translator install for
-`--build`. This variant adds only explicit export. Launch integration
-still requires the checkout. Remove the temporary bundle after bootstrap.
+`--build`. Set CLODE_LIFT_WORK, CLODE_LIFT_STAGE
+and CLODE_LIFT_BUILD as for checkout selection to enable prepared
+libraries. This also gates upgrades on a matching map. The Linux test
+uses a local file mirror. HTTPS under this engine is UNVERIFIED.
+Background preparation still requires the checkout. Remove the temporary bundle after bootstrap.
