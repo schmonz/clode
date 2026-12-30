@@ -491,3 +491,22 @@ test('local engine (if built): dynamic deps contain no package-manager paths', (
   assert.deepStrictEqual(findings, [],
     `local engine at ${enginePath} is not hermetic:\n  ${findings.join('\n  ')}`);
 });
+
+test('Cosmo overlay exports only the two libuv platform files', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cosmo-overlay-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const src = path.join(root, 'src');
+  const dest = path.join(root, 'dest');
+  const wanted = ['include/uv/cosmo.h', 'src/unix/cosmo.c'];
+  for (const rel of [...wanted, 'src/unix/extra.c', 'scratch/notes']) {
+    fs.mkdirSync(path.dirname(path.join(src, rel)), { recursive: true });
+    fs.writeFileSync(path.join(src, rel), rel);
+  }
+  const copy = new Function('fs', 'path', 'COSMO_OVERLAY',
+    `${extractFunction(buildTjsSrc, 'copyCosmoOverlay')}\nreturn copyCosmoOverlay;`
+  )(fs, path, require('../engine/patch-order.cjs').COSMO_OVERLAY);
+  assert.deepStrictEqual(copy(dest, src), wanted);
+  for (const rel of wanted) assert.strictEqual(fs.readFileSync(path.join(dest, rel), 'utf8'), rel);
+  assert.ok(!fs.existsSync(path.join(dest, 'scratch')));
+  assert.ok(!fs.existsSync(path.join(dest, 'src/unix/extra.c')));
+});

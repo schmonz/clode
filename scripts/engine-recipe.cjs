@@ -220,30 +220,30 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 // to it complete, because it could not enumerate a SOURCE RECIPE the compile step
 // never reads. A red that says "your inputs are missing" when they are all there
 // is not feedback, it is noise — and `--needs assume` exists precisely for those
-// machines. So the listing is a readdir, everywhere, with no `if (git)` branch to
-// leave two answers in the tree.
+// machines. Producers and guests use the same Git-free listing.
 //
-// WHAT TRACKED-ONLY WAS ACTUALLY BUYING, and how it is still bought. Its own
-// comment named one hazard: this mount sprays AppleDouble `._*` sidecars next to
-// every file ([[git-gc-fails-appledouble]]), and a plain readdir picks them up, so
-// the same commit hashed differently on this mac than on a Linux runner. That is a
-// one-line exclusion (`._`), the same one scripts/build-graph.cjs's libexec walk
-// already makes for the same reason. Everything else the glob patterns already
-// filter: FILES names individual files plus `*.patch` / `*.toolchain.cmake` in
-// three directories, and nothing in this build writes into any of them. The set a
-// CI workspace contains — which is what GitHub's hashFiles saw, and hashFiles is
-// itself a filesystem glob, not a git query — is the set this returns.
-//
-// AND THE DIFFERENCE IS GATED, NOT ASSERTED. test/engine-recipe.test.cjs runs both
-// listings on any box that has git and reddens on any path one names and the other
-// does not, so "the git-free answer is the git answer" is measured on every test
-// run rather than believed. An untracked `*.patch` sitting in the tree is a real
-// finding there: it moves YOUR recipe hash and it will not move CI's.
+// Keep wildcard expansion for historical revisions (their inputs can differ).
+// On disk, only the named toolchains and overlay files enter the recipe. The
+// tracked-source comparison in test/engine-recipe.test.cjs catches omissions.
+const TOOLCHAINS = ['cosmo', 'darwin-ppc', 'darwin-x64', 'darwin-x86',
+  'linux-riscv64', 'linux-s390x', 'netbsd'].map(name => name + '.toolchain.cmake');
+
 function worktreeSource(root = repoRoot()) {
   const abs = (rel) => path.join(root, ...rel.split('/'));
   return {
     label: 'working tree',
     list(dir) {
+      const { checkedPatches, COSMO_PATCHES, COSMO_OVERLAY } = require('../engine/patch-order.cjs');
+      if (dir === 'engine/patches') return checkedPatches(abs(dir));
+      if (dir === 'engine/patches/cosmo') return checkedPatches(abs(dir), COSMO_PATCHES);
+      const overlay = COSMO_OVERLAY.filter(rel => 'engine/cosmo/libuv/' + path.posix.dirname(rel) === dir);
+      const expected = dir === 'scripts' ? TOOLCHAINS : overlay.map(rel => path.posix.basename(rel));
+      if (expected.length) {
+        for (const name of expected) {
+          if (!fs.lstatSync(abs(`${dir}/${name}`)).isFile()) throw new Error(`expected a regular file: ${dir}/${name}`);
+        }
+        return expected.slice();
+      }
       let ents;
       try { ents = fs.readdirSync(abs(dir), { withFileTypes: true }); }
       catch (e) {

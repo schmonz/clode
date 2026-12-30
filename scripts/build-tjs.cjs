@@ -417,10 +417,7 @@ async function provisionCosmocc() {
   return binDir;
 }
 
-// Apply the two NAMED cosmo patches. They are deliberately NOT prefixed
-// txiki-/quickjs-ng-, so orderedPatches()'s auto-apply globs skip them: they are
-// cosmo-only. Both are __COSMOPOLITAN__-guarded (behavior-neutral for other
-// targets) but still edit CMakeLists/source, so they must never touch the
+// The three Cosmo patches edit CMakeLists/source, so they must never touch the
 // default legs. libuv-cosmo.patch is based at deps/libuv (a submodule) — applied
 // THERE; libwebsockets-cosmo.patch is based at deps/libwebsockets (a submodule,
 // fixes lws sha-1.c's BYTE_ORDER macros so the WebSocket accept-hash check works
@@ -431,19 +428,11 @@ async function provisionCosmocc() {
 // three functions added, the count fixed by hand). Returns the paths it wrote, relative to the libuv tree.
 const COSMO_LIBUV_OVERLAY = path.join(repo, 'engine', 'cosmo', 'libuv');
 function copyCosmoOverlay(libuvDir, overlay = COSMO_LIBUV_OVERLAY) {
-  const wrote = [];
-  const walk = (rel) => {
-    for (const e of fs.readdirSync(path.join(overlay, rel), { withFileTypes: true })) {
-      const r = rel ? `${rel}/${e.name}` : e.name;
-      if (e.name.startsWith('._')) continue;   // AppleDouble sidecars on the NFS dev mount
-      if (e.isDirectory()) { walk(r); continue; }
-      fs.mkdirSync(path.dirname(path.join(libuvDir, r)), { recursive: true });
-      fs.copyFileSync(path.join(overlay, r), path.join(libuvDir, r));
-      wrote.push(r);
-    }
-  };
-  walk('');
-  return wrote.sort();
+  for (const rel of COSMO_OVERLAY) {
+    fs.mkdirSync(path.dirname(path.join(libuvDir, rel)), { recursive: true });
+    fs.copyFileSync(path.join(overlay, rel), path.join(libuvDir, rel));
+  }
+  return COSMO_OVERLAY;
 }
 
 // Every patch is applied through here: its hunks are first held to scripts/patch-hunks.cjs (each must match where it
@@ -569,7 +558,7 @@ function ensureCheckout(name, url, parent = vendor) {
 }
 
 // THE application order: engine/patch-order.cjs (TXIKI_PATCH_ORDER, orderedPatches), one copy.
-const { orderedPatches } = require('../engine/patch-order.cjs');
+const { orderedPatches, checkedPatches, COSMO_PATCHES, COSMO_OVERLAY } = require('../engine/patch-order.cjs');
 
 // Apply every patch UNCONDITIONALLY: a plain `git apply` onto the (pristine, in
 // TXIKI_PATCH_ORDER) tree. No reverse-check, no content-presence fallback — a
@@ -3823,6 +3812,9 @@ if (buildOnly) {
     throw new Error(`--build-only: no txiki.js tree at ${tjsDir} (run --source-only first, or set CLODE_TJS_VENDOR)`);
   }
 } else {
+  // Check every family before cloning, resetting or exporting any vendor source.
+  checkedPatches(patches);
+  checkedPatches(path.join(patches, 'cosmo'), COSMO_PATCHES);
   tjsDir = ensureCheckout('txiki.js', 'https://github.com/saghul/txiki.js.git');
   // A warm checkout can be copied and rebuilt offline. Keep the verified
   // checkout with txiki's other git metadata, outside the guest source tar.

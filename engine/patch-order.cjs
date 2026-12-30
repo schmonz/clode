@@ -93,19 +93,45 @@ const TXIKI_PATCH_ORDER = [
   'txiki-tls-transport.patch',                // handle-free mbedTLS client sessions over existing streams, after tls-ip-name (mod_tls.c)
 ];
 
-function orderedPatches(prefix, dir = PATCHES) {
-  const present = fs.readdirSync(dir).filter((f) => f.startsWith(prefix) && f.endsWith('.patch'));
-  if (prefix === 'txiki-') {
-    const undocumented = present.filter((f) => !TXIKI_PATCH_ORDER.includes(f));
-    if (undocumented.length) throw new Error(`patches without a documented order: ${undocumented.join(', ')} (add to TXIKI_PATCH_ORDER)`);
-    return TXIKI_PATCH_ORDER.filter((f) => present.includes(f));
+// Keep the dependency patches in name order. The regexp-capture-u16 hunk edits
+// the function canonical-le-bytecode adds. A directory listing cannot authorize
+// a new patch, even when building from an export with no Git index.
+const PATCH_ORDER = [
+  ...TXIKI_PATCH_ORDER,
+  'lws-client-no-body-response.patch',
+  'lws-custom-header-prefix.patch',
+  'lws-pollout-return-contract.patch',
+  'lws-proxy-connect.patch',
+  'lws-tls-first-call-verdict.patch',
+  'quickjs-ng-canonical-le-bytecode.patch',
+  'quickjs-ng-job-realm-ref.patch',
+  'quickjs-ng-js_exepath-netbsd.patch',
+  'quickjs-ng-module-meta.patch',
+  'quickjs-ng-module-name-index.patch',
+  'quickjs-ng-regexp-capture-u16.patch',
+  'quickjs-ng-regexp-reuse-same-flags.patch',
+  'quickjs-ng-regexp-v-flag.patch',
+  'quickjs-ng-win32-timezone-offset.patch',
+];
+const COSMO_PATCHES = ['libuv-cosmo.patch', 'libwebsockets-cosmo.patch', 'libtjs-cosmo.patch'];
+const COSMO_OVERLAY = ['include/uv/cosmo.h', 'src/unix/cosmo.c'];
+
+function checkedPatches(dir = PATCHES, order = PATCH_ORDER) {
+  const entries = fs.readdirSync(dir, { withFileTypes: true })
+    .filter(e => e.name.endsWith('.patch') && !e.name.startsWith('._'));
+  for (const e of entries) {
+    if (!order.includes(e.name)) throw new Error(`patch without a documented order: ${e.name} (add to engine/patch-order.cjs)`);
+    if (!e.isFile()) throw new Error(`expected a regular patch file: ${e.name}`);
   }
-  // quickjs-ng-* and lws-*: name order, stated rather than left to readdir. quickjs-ng-regexp-capture-u16.patch's quickjs.c hunk
-  // edits the function quickjs-ng-canonical-le-bytecode.patch adds, so the order is load-bearing.
-  // quickjs-ng-module-name-index.patch (after module-meta, before the regexp pair) touches regions
-  // none of the others do (JSContext/JSModuleDef, module def new/free, js_find_loaded_module); the
-  // import-meta-by-identity fixup that runs after all of them anchors on js_import_meta, also untouched.
-  return present.sort();
+  const present = new Set(entries.map(e => e.name));
+  for (const name of order) {
+    if (!present.has(name)) throw new Error(`missing patch: ${path.join(dir, name)}`);
+  }
+  return order.slice();
 }
 
-module.exports = { PATCHES, FAMILIES, TXIKI_PATCH_ORDER, orderedPatches };
+function orderedPatches(prefix, dir = PATCHES) {
+  return checkedPatches(dir).filter(name => name.startsWith(prefix));
+}
+
+module.exports = { PATCHES, FAMILIES, TXIKI_PATCH_ORDER, COSMO_PATCHES, COSMO_OVERLAY, checkedPatches, orderedPatches };
