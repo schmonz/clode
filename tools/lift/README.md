@@ -417,3 +417,15 @@ node tools/lift/prepare.cjs "$BLINK_BUILT" "$BUILD" "$GUEST" "$SHA256" "$VERSION
 Use the output only on exit 0. This scans, records, translates, verifies
 and runs both startup comparisons. It removes the temporary build on
 success or error. A successful comparison checks correctness only.
+
+Run one check for a new version or a changed checksum with
+
+```sh
+node tools/lift/stage.cjs "$BLINK_BUILT" "$BUILD" "$PRIVATE_STAGE" latest
+```
+
+Use a dedicated private directory outside TMPDIR. The job downloads the
+manifest and checks for a numeric map keyed by version and guest SHA-256.
+On a miss it checks the guest digest, runs prepare and atomically adds a
+map. Earlier entries stay intact. This local check neither publishes
+maps nor changes which version users run.

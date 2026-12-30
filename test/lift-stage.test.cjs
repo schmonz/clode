@@ -1,0 +1,68 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { createHash } = require('node:crypto');
+const sha = text => createHash('sha256').update(text).digest('hex');
+
+test('release staging checks versions, preserves working maps and keeps only numeric data', async t => {
+  const { stage } = require('../tools/lift/stage.cjs');
+  const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'stage-test-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const root = path.join(top, 'stage');
+  const release = path.join(top, '1.2.3');
+  const platform = 'linux-x64-musl';
+  const file = path.join(release, platform, 'claude');
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const channel = v => fs.writeFileSync(path.join(top, 'latest'), v);
+  const manifest = checksum => fs.writeFileSync(path.join(release, 'manifest.json'),
+    JSON.stringify({ platforms: { [platform]: { checksum } } }));
+  const invoke = producer => stage('blink', 'build', root, 'latest',
+    { CLODE_RELEASES_URL: pathToFileURL(top).href }, producer);
+  const paths = [];
+  function fake(blink, build, guest, digest, version) {
+    paths.push(guest);
+    assert.equal(version, '1.2.3');
+    assert.equal(sha(fs.readFileSync(guest)), digest);
+    return digest + '\nfunctions-v1\n100 101 1\n';
+  }
+  channel('1.2.3/other');
+  await assert.rejects(invoke(fake), /version/);
+  channel('1.2.3\n');
+  manifest('no digest');
+  await assert.rejects(invoke(fake), /checksum/);
+  manifest(sha('one'));
+  fs.writeFileSync(file, 'two');
+  await assert.rejects(invoke(fake), /checksum/);
+  assert.equal(paths.length, 0);
+  fs.writeFileSync(file, 'one');
+  fs.chmodSync(root, 0o755);
+  fs.mkdirSync(path.join(top, 'private', 'leaf'), { recursive: true, mode: 0o700 });
+  fs.symlinkSync(path.join(top, 'private', 'leaf'), path.join(root, 'link'));
+  await assert.rejects(stage('blink', 'build', root + '/link/..', 'latest',
+    { CLODE_RELEASES_URL: pathToFileURL(top).href }, fake), /private staging/);
+  fs.unlinkSync(path.join(root, 'link'));
+  fs.chmodSync(root, 0o700);
+  const first = await invoke(fake);
+  assert.equal(path.basename(first), '1.2.3-' + sha('one') + '.map');
+  const previous = fs.readFileSync(first, 'utf8');
+  assert.equal(await invoke(fake), first);
+  assert.equal(paths.length, 1);
+  manifest(sha('two'));
+  fs.writeFileSync(file, 'two');
+  await assert.rejects(invoke((b, dir, guest) => { paths.push(guest); throw new Error('failed'); }), /failed/);
+  await assert.rejects(invoke(() => previous), /invalid map/);
+  await assert.rejects(invoke(() => 'private'), /invalid map/);
+  assert.deepEqual(fs.readdirSync(root), [path.basename(first)]);
+  const [a, b] = await Promise.all([invoke(fake), invoke(fake)]);
+  assert.equal(paths.length, 4);
+  assert.equal(a, b);
+  assert.notEqual(a, first);
+  assert.equal(fs.readFileSync(first, 'utf8'), previous);
+  assert.equal(fs.readdirSync(root).length, 2);
+  for (const name of paths) assert.ok(!fs.existsSync(path.dirname(name)));
+  fs.writeFileSync(a, 'partial');
+  await assert.rejects(invoke(fake), /invalid map/);
+});
