@@ -6,12 +6,15 @@ reported 1418 wrong and blink -m -j ./faultflags reported 0 wrong.
 
 --- a/blink/deps.c
 +++ b/blink/deps.c
-@@ -19,3 +19,4 @@
+@@ -19,2 +19,3 @@
  #include "flags.h"
 +#include "modrm.h"
  #include "rde.h"
- #include "x86.h"
-@@ -36,2 +37,17 @@
+@@ -33,5 +34,20 @@
+          (0x180 <= op && op <= 0x18F);    // Jcc Jvds
+ }
+-
++
 +// Flags that look dead on the normal path are live in a signal frame.
 +// Only speculate through simple register operations and direct branches.
 +// In particular, a call pushes a return address and can fault.

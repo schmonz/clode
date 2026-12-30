@@ -3181,3 +3181,33 @@ Under Node the script returned within the same clock second before
 the marker. Under `tjs run libexec/node-shim/loader.cjs` the marker
 was present at return and elapsed whole seconds were four. Both logs
 contained the expected start and finish messages.
+
+### Library startup on the Intel Mac
+
+On OS X 10.9 `patch -p1 -F0` rejected the first two hunks of patch
+0068 in the pinned archive (cksum 4278388822 3109237). Balancing the
+context let all 69 patches apply with no rejects. `cmp` against the
+old patch applied by git matched, as did the new patch applied by git
+(deps.c cksum 224243317 15978). The resulting C code did not change.
+
+In a scratch build with Mavergreen clang 22, `./configure` with
+CFLAGS=-O2 and `gmake -j2 o//blink/blink` produced Mach-O x86_64 PIE.
+The system compiler had failed on clockid_t. For each of LiftOpen,
+LiftIdentify and LiftLoad the timing build recorded GetMonotonic at
+entry and the elapsed nanoseconds before normal return. `python3 admit.py`
+ran `blink -m` with the generated guest (registers-bench) and scale
+fixture separately, one warmup then 15 runs per library. Each run
+required acceptance, no retirement, three measurements and exit 0.
+Each column gives its own median in ms. The guests differ.
+
+| Library bytes | Entries | Open and validate | Identify guest | Enable | Whole process |
+|---:|---:|---:|---:|---:|---:|
+| 2,512 | 1 | 0.328 | 5.895 | 0.016 | 123.496 |
+| 11,152,248 | 65,537 | 14.621 | 1.480 | 0.011 | 33.386 |
+
+With this Blink and the Linux x64 fixture, `node --test test/lift-tool.test.cjs`
+passed the execution case and skipped generation. `node test/fixtures/lift/handoff.cjs`
+gave medians of 31.38, 160.49 and 134.12 ms with -m for plain Blink,
+eight entries and one entry. With -m -j they were 142.78, 158.54
+and 137.64 ms. Grouping helped here. Ordinary JIT execution was fastest.
+These times exclude map creation and translation.
