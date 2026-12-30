@@ -52,6 +52,7 @@ const deps = require('./clode-deps.cjs');
 const { clodeCacheDir, depsStore, traceLog } = require('./clode-paths.cjs');
 const { ensurePinnedNode } = require('./clode-node.cjs');
 const { ATTEST_VERIFIED } = require('./clode-attest.cjs');
+const { stageExecutable } = require('../scripts/build-scratch.cjs');
 const { seaBin, tjsBin } = require('../scripts/platform-tag.cjs');
 // The step-reporting protocol (phase-2 design): the builder gets its OWN
 // Reporter, feeding the SAME Composer the worker's lines land in over the
@@ -1532,6 +1533,7 @@ async function clodeBuildIn(args, opts) {
     // materialized libexec (`effLibexec`) through extraction + the gate.
     // Non-blobulated (a checkout) uses everything in place.
     let payloadDir = null;
+    let stagedOutput;
     let extrasDir = null;   // the naude extras' private temp dir (below), removed with payloadDir
     if (blobulatedBuilder) {
       payloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-naude-payload-'));
@@ -1582,6 +1584,9 @@ async function clodeBuildIn(args, opts) {
         const refusal = pinnedNodeRefusal(platform, arch);
         if (refusal) return fail(`build naude: ${refusal}`);
       }
+
+      const naudeOut = out ? path.resolve(out) : seaBin(ROOT, 'naude', { version, target: parsed.target });
+      stagedOutput = stageExecutable(naudeOut, targetOs);
 
       const postjectDir = blobulatedBuilder
         ? path.join(payloadDir, 'deps', 'clode', 'node_modules', 'postject')
@@ -1728,7 +1733,7 @@ async function clodeBuildIn(args, opts) {
         nmDir,
         extrasPath,
         signerBin,
-        out,
+        out: stagedOutput.file,
         env,
         timeout: 600000 * SCALE,
       });
@@ -1736,69 +1741,61 @@ async function clodeBuildIn(args, opts) {
         return fail(`build naude: build-naude failed (${describeExit(b.result)}):\n${b.result.stdout}${b.result.stderr}`);
       }
       if (b.result.stdout) clodeLog(b.result.stdout.trimEnd());
+
+      // The assembler already booted native candidates with --version.
+      // Keep them private through the PONG and member-verification gates.
+      // A foreign executable can only be exercised on its target.
+      if (!parsed.target) {
+        const smokeTargetFn = opts.smokeTarget || smokeTarget;
+        const naudeWork = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-naude-smoke-'));
+        try {
+          clodeLog('clode: build naude: smoke -p against the canned Messages mock ...');
+          const smoke = await smokeTargetFn(stagedOutput.file, {
+            spawnRun,
+            env: { ...env, NAUDE_CACHE: path.join(naudeWork, 'cache') },
+            cwd: naudeWork,
+            timeout: 120000 * SCALE,
+          });
+          if (!smoke.ok) {
+            stderr.write('clode: build naude: SMOKE FAILED — the built naude did not complete the mock round-trip\n');
+            stderr.write(`clode: build naude: ${smoke.how} posted=${smoke.posted} stdout:\n${smoke.stdout}\nstderr:\n${smoke.stderr}\n`);
+            return 1;
+          }
+          // -- attest: the SAME gate, the SAME flag, the SAME verdict string the quaude path
+          // greps (attestTarget). A naude used to ship with no self-verification of any kind:
+          // its only per-target check was build-naude.mjs's stripped-node/SIGSEGV diagnostic,
+          // which proves the binary BOOTS and nothing about whether its payload is intact.
+          const attestFn = opts.attestTarget || attestTarget;
+          const naudeAttest = await attestFn(stagedOutput.file, {
+            spawnRun,
+            env: { ...env, NAUDE_CACHE: path.join(naudeWork, 'cache') },
+            cwd: naudeWork,
+            timeout: 120000 * SCALE,
+          });
+          if (!naudeAttest.ok) {
+            stderr.write(`clode: build naude: ATTEST FAILED (${describeExit(naudeAttest)}):\n${naudeAttest.stdout}\n${naudeAttest.stderr}\n`);
+            return 1;
+          }
+        } finally {
+          try { fs.rmSync(naudeWork, { recursive: true, force: true }); } catch { /* best effort */ }
+        }
+      }
+      await stagedOutput.publish();
+      if (parsed.target) {
+        stdout.write(`clode: cross-built naude for ${parsed.target} (attest-only — run it on the target)\n`);
+        stdout.write(`clode: naude -> ${naudeOut}\n`);
+        return 0;
+      }
+      stdout.write('clode: built naude (Node SEA with Claude Code baked in)\n');
+      stdout.write(`clode: smoke: PONG round-trip ok, attest ok — run '${naudeOut}' to use it\n`);
+      return 0;
+    } catch (e) {
+      return fail(`build naude: ${e.message}`);
     } finally {
       if (payloadDir) { try { fs.rmSync(payloadDir, { recursive: true, force: true }); } catch { /* best effort */ } }
       if (extrasDir) { try { fs.rmSync(extrasDir, { recursive: true, force: true }); } catch { /* best effort */ } }
+      stagedOutput?.cleanup();
     }
-
-    // -- smoke: the SAME shared contract quaude's build already runs (mock +
-    // NODE_PATH-stripped -p PONG + assert-the-POST-landed — smokeTarget,
-    // duplication audit §2). Before this, `clode build naude` only checked
-    // build-naude's exit status: build-naude.mjs's OWN self-check
-    // (smokeCheck) proves the baked bundle boots, but never proves it can
-    // actually reach the API — the equivalent quaude bug was impossible. The
-    // naude output path mirrors build-naude.mjs's own default (an explicit
-    // --out wins; otherwise its artifact-named seaBin default — see
-    // scripts/platform-tag.cjs's artifactDir for why that key, not platformTag()).
-    const naudeOut = out || seaBin(ROOT, 'naude', { version, target: parsed.target });
-    if (parsed.target) {
-      // Cross-build: the host cannot exec a foreign binary (the whole point of
-      // a cross build) — attest instead of smoking, exactly like the quaude
-      // cross-blobulate path. build-naude.mjs already self-checked the assembled
-      // structure (its own postject-injection smokeCheck) and skipped ITS
-      // run-smoke when blobgen !== embed; there is nothing left this host can
-      // safely execute. smokeTarget is deliberately never reached here.
-      stdout.write(`clode: cross-built naude for ${parsed.target} (attest-only — run it on the target)\n`);
-      stdout.write(`clode: naude -> ${naudeOut}\n`);
-      return 0;
-    }
-    const smokeTargetFn = opts.smokeTarget || smokeTarget;
-    const naudeWork = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-naude-smoke-'));
-    try {
-      clodeLog('clode: build naude: smoke -p against the canned Messages mock ...');
-      const smoke = await smokeTargetFn(naudeOut, {
-        spawnRun,
-        env: { ...env, NAUDE_CACHE: path.join(naudeWork, 'cache') },
-        cwd: naudeWork,
-        timeout: 120000 * SCALE,
-      });
-      if (!smoke.ok) {
-        stderr.write('clode: build naude: SMOKE FAILED — the built naude did not complete the mock round-trip\n');
-        stderr.write(`clode: build naude: ${smoke.how} posted=${smoke.posted} stdout:\n${smoke.stdout}\nstderr:\n${smoke.stderr}\n`);
-        return 1;
-      }
-      // -- attest: the SAME gate, the SAME flag, the SAME verdict string the quaude path
-      // greps (attestTarget). A naude used to ship with no self-verification of any kind:
-      // its only per-target check was build-naude.mjs's stripped-node/SIGSEGV diagnostic,
-      // which proves the binary BOOTS and nothing about whether its payload is intact.
-      const attestFn = opts.attestTarget || attestTarget;
-      const naudeAttest = await attestFn(naudeOut, {
-        spawnRun,
-        env: { ...env, NAUDE_CACHE: path.join(naudeWork, 'cache') },
-        cwd: naudeWork,
-        timeout: 120000 * SCALE,
-      });
-      if (!naudeAttest.ok) {
-        stderr.write(`clode: build naude: ATTEST FAILED (${describeExit(naudeAttest)}):\n${naudeAttest.stdout}\n${naudeAttest.stderr}\n`);
-        return 1;
-      }
-    } finally {
-      try { fs.rmSync(naudeWork, { recursive: true, force: true }); } catch { /* best effort */ }
-    }
-
-    stdout.write('clode: built naude (Node SEA with Claude Code baked in)\n');
-    stdout.write(`clode: smoke: PONG round-trip ok, attest ok — run '${naudeOut}' to use it\n`);
-    return 0;
   }
 
   // naude/self/out were already parsed + validated above (shared with the

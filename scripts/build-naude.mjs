@@ -36,6 +36,7 @@ import url from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { artifactDir, seaBin } = require('./platform-tag.cjs');
+const { stageExecutable } = require('./build-scratch.cjs');
 const { packTar } = require('./tar-pack.cjs');
 
 const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
@@ -523,39 +524,29 @@ export async function buildBinary({
   nodePath, postjectDir, blob, outOverride, targetOs = process.platform, signerBin,
   readNode = (p) => fs.readFileSync(p),
   requirePostject: reqPostject = (dir) => requireAbs(dir),
-  sign = seaSign,
+  sign = seaSign, verify,
 }) {
-  const bin = outOverride || seaBin(REPO, 'naude');  // naude.exe on win32, naude elsewhere
-  fs.mkdirSync(path.dirname(bin), { recursive: true });
-  // A just-run binary can stay locked briefly (Windows keeps the image section open past
-  // process exit, and AV may be scanning the ~90MB file), so overwriting it in place can throw
-  // EBUSY — making a rebuild-then-run test flaky. Renaming the stale binary aside is permitted
-  // even while it's locked and frees the path for a clean write; the sidecar is removed
-  // best-effort — immediately on POSIX, on a later build if Windows still holds it. Same code
-  // on every platform (on POSIX it's simply a rename+unlink that always succeeds).
-  if (fs.existsSync(bin)) {
-    const dir = path.dirname(bin), base = path.basename(bin);
-    for (const f of fs.readdirSync(dir)) {
-      if (f.startsWith(`${base}.stale-`)) { try { fs.rmSync(path.join(dir, f), { force: true }); } catch {} }
-    }
-    const stale = path.join(dir, `${base}.stale-${process.pid}`);
-    try { fs.renameSync(bin, stale); fs.rmSync(stale, { force: true }); } catch {}
+  const postject = reqPostject(postjectDir);
+  if (typeof postject?.inject !== 'function') throw new Error(`invalid postject: ${postjectDir}`);
+  const out = outOverride || seaBin(REPO, 'naude');
+  const staged = stageExecutable(out, targetOs);
+  try {
+    const bin = staged.file;
+    // copy_file_range can return EIO on Linux autofs and network mounts.
+    fs.writeFileSync(bin, readNode(nodePath));
+    fs.chmodSync(bin, 0o755);
+    sign('unsign', bin, targetOs, signerBin);
+    await postject.inject(bin, 'NODE_SEA_BLOB', fs.readFileSync(blob), {
+      sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
+      machoSegmentName: targetOs === 'darwin' ? 'NODE_SEA' : undefined,
+    });
+    sign('sign', bin, targetOs, signerBin);
+    if (verify) await verify(bin);
+    await staged.publish();
+    return out;
+  } finally {
+    staged.cleanup();
   }
-  // Robust copy: fs.copyFileSync uses copy_file_range on Linux, which returns EIO on
-  // some filesystems (autofs / network mounts). A plain read+write avoids it.
-  fs.writeFileSync(bin, readNode(nodePath)); // embed the GIVEN node
-  fs.chmodSync(bin, 0o755);                          // no-op on Windows, harmless
-  sign('unsign', bin, targetOs, signerBin);           // strip any signature so postject can rewrite
-  // Inject the blob via postject's JS API (same portability reason as esbuild used to be).
-  await reqPostject(postjectDir).inject(bin, 'NODE_SEA_BLOB', fs.readFileSync(blob), {
-    sentinelFuse: 'NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2',
-    // Mach-O stores the blob in a named segment; irrelevant (and omitted) on PE/ELF — the one
-    // unavoidable per-format detail, expressed here as an option rather than a code branch.
-    // Keyed off the TARGET os (a cross-build's output may not match the host's).
-    machoSegmentName: targetOs === 'darwin' ? 'NODE_SEA' : undefined,
-  });
-  sign('sign', bin, targetOs, signerBin);             // re-apply the OS signature (ad-hoc on macOS)
-  return bin;
 }
 
 // Fail the build loudly if the produced binary doesn't actually run. The classic
@@ -602,7 +593,7 @@ function smokeCheck(bin) {
         console.error('stripped /usr/bin/node.');
       }
       if (r.stderr) console.error(r.stderr);
-      process.exit(1);
+      throw new Error('naude self-check failed');
     }
     console.error('naude self-check: booted the baked bundle OK');
   } finally {
@@ -679,6 +670,10 @@ async function main() {
     process.exit(1);
   }
 
+  // Resolve the injection API before expensive blob generation.
+  const postject = requireAbs(postjectDir);
+  if (typeof postject?.inject !== 'function') throw new Error(`invalid postject: ${postjectDir}`);
+
   // The >=24 guard checks the BLOB-GEN node — the one that actually RUNS
   // (--experimental-sea-config). The embed node's bytes are never executed
   // here, so its version is unconstrained by this guard.
@@ -701,12 +696,12 @@ async function main() {
     template,
   });
   generateBlob(blobgen, cfgPath);                                                 // host node RUNS
-  const bin = await buildBinary({ nodePath: embed, postjectDir, blob, outOverride, targetOs, signerBin }); // target node EMBEDDED
-  if (blobgen === embed) {
-    smokeCheck(bin);                                // native only — can't exec a foreign binary
-  } else {
-    console.error(`naude cross-build: skipping run-smoke (foreign-target binary, attest-only)`);
-  }
+  const bin = await buildBinary({
+    nodePath: embed, postjectDir, blob, outOverride, targetOs, signerBin,
+    requirePostject: () => postject,
+    verify: blobgen === embed ? smokeCheck : undefined,
+  });
+  if (blobgen !== embed) console.error('naude cross-build: skipping run-smoke (foreign-target binary, attest-only)');
   console.error(`naude SEA → ${bin}`);
 }
 

@@ -134,6 +134,11 @@ async function runBuild(args, env, runResult = { status: 0, stdout: '', stderr: 
   const run = (cmd, cmdArgs, opts) => {
     calls.push({ cmd, args: cmdArgs, opts });
     if (Array.isArray(cmdArgs) && cmdArgs[0] === '-p') return fakeSmokeTarget(opts);
+    if (cmdArgs[0]?.endsWith('build-naude.mjs') && cmdArgs.includes('--out')) {
+      const file = cmdArgs[cmdArgs.indexOf('--out') + 1];
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, 'assembled', { mode: 0o755 });
+    }
     return Promise.resolve(runResult);
   };
   const stderrBuf = []; const stdoutBuf = [];
@@ -158,7 +163,7 @@ test('clode build naude: extracts cli.cjs and invokes build-naude.mjs with it', 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-naude-wire-'));
   try {
     const { env, cliPath } = seedProvider(dir);
-    const r = await runBuild([], env);
+    const r = await runBuild(['--out', path.join(dir, 'naude')], env);
 
     // Exactly the build-naude invocation ran through the spawn seam.
     const naude = r.calls.find((c) => Array.isArray(c.args)
@@ -241,7 +246,7 @@ test('clode build naude: does NOT run the quaude blobulate', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-naude-noblobulate-'));
   try {
     const { env } = seedProvider(dir);
-    const r = await runBuild([], env);
+    const r = await runBuild(['--out', path.join(dir, 'naude')], env);
 
     const blobulate = r.calls.find((c) => Array.isArray(c.args)
       && c.args.some((a) => typeof a === 'string' && /quaude-blobulate\.js/.test(a)));
@@ -298,7 +303,7 @@ test('the retired product flags are unknown arguments now, and nothing spawns', 
 // build-naude.mjs's parseCliArg (which only reads --cli) — the build would
 // exit 0, print success, and write to build/<tag>/naude instead of the path
 // the user asked for. --out must now actually be forwarded.
-test('clode build naude --out PATH: forwards --out to build-naude.mjs', async () => {
+test('clode build naude --out PATH: publishes the assembled file at --out', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-naude-out-'));
   try {
     const { env } = seedProvider(dir);
@@ -310,7 +315,8 @@ test('clode build naude --out PATH: forwards --out to build-naude.mjs', async ()
     assert.ok(naude, `build-naude.mjs was not invoked; calls:\n${JSON.stringify(r.calls, null, 2)}`);
     const outIdx = naude.args.indexOf('--out');
     assert.ok(outIdx >= 0, `--out not forwarded to build-naude; args: ${JSON.stringify(naude.args)}`);
-    assert.strictEqual(naude.args[outIdx + 1], wantOut);
+    assert.notStrictEqual(naude.args[outIdx + 1], wantOut);
+    assert.strictEqual(fs.readFileSync(wantOut, 'utf8'), 'assembled');
 
     assert.strictEqual(r.status, 0, `stderr:\n${r.stderr}`);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
@@ -335,7 +341,9 @@ test('clode build naude: runs the shared PONG smoke on the binary it just built'
     const smoke = r.calls.find((c) => Array.isArray(c.args) && c.args[0] === '-p');
     assert.ok(smoke, `no smoke spawn; calls:\n${JSON.stringify(r.calls.map((c) => c.args), null, 2)}`);
     // It smokes the binary that was just BUILT, not some other path.
-    assert.strictEqual(smoke.cmd, wantOut);
+    const asm = r.calls.find(c => c.args[0].endsWith('build-naude.mjs'));
+    assert.strictEqual(smoke.cmd, asm.args[asm.args.indexOf('--out') + 1]);
+    assert.notStrictEqual(smoke.cmd, wantOut);
     assert.deepStrictEqual(smoke.args, ['-p', 'say PONG']);
     // Pointed at the canned in-process mock, with a dummy key — never the real API.
     assert.match(smoke.opts.env.ANTHROPIC_BASE_URL, /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -494,7 +502,7 @@ test('clode build naude (native, no --target): fetches NO rcodesign regardless o
   try {
     const { env } = seedProvider(dir);
     const r = await runBuild(
-      [], env, { status: 0, stdout: '', stderr: '' }, async () => FAKE_NODE,
+      ['--out', path.join(dir, 'naude')], env, { status: 0, stdout: '', stderr: '' }, async () => FAKE_NODE,
       {
         hostPlatform: 'linux',
         ensureRcodesign: async () => { throw new Error('must not be called: native build, no explicit darwin target'); },
@@ -549,11 +557,12 @@ test('clode build naude: a failing attest fails the build, loudly', async () => 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-naude-attestfail-'));
   try {
     const { env } = seedProvider(dir);
-    const r = await runBuild([], env, { status: 0, stdout: '', stderr: '' },
+    const r = await runBuild(['--out', path.join(dir, 'naude')], env, { status: 0, stdout: '', stderr: '' },
       async () => FAKE_NODE,
       { attestTarget: () => Promise.resolve({ ok: false, status: 1, stdout: 'clode-attest: VERIFICATION FAILED\n', stderr: '' }) });
     assert.strictEqual(r.status, 1, `the build reported success despite a failed attest:\n${r.stdout}`);
     assert.match(r.stderr, /ATTEST FAILED/);
+    assert.ok(!fs.existsSync(path.join(dir, 'naude')));
     assert.doesNotMatch(r.stdout, /attest ok/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
@@ -678,4 +687,61 @@ test('clode build naude: missing or corrupt postject stops before any spawn', as
       assert.deepStrictEqual(r.calls, []);
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+for (const failure of ['assembler', 'smoke', 'attest', null]) {
+  test('clode build naude: ' + (failure ? failure + ' failure preserves output' : 'publishes only after attest'), async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-publish-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const { env } = seedProvider(dir);
+    const dest = path.join(dir, 'dest');
+    fs.mkdirSync(dest);
+    const out = path.join(dest, 'naude.exe');
+    fs.writeFileSync(out, 'old');
+    const checks = [];
+    const check = (phase, file) => {
+      checks.push(phase);
+      assert.strictEqual(fs.readFileSync(out, 'utf8'), 'old');
+      assert.strictEqual(path.basename(file), 'naude.exe');
+      assert.strictEqual(path.dirname(path.dirname(file)), dest);
+      assert.strictEqual(fs.readFileSync(file, 'utf8'), 'assembled');
+      return { ok: failure !== phase, status: 1, stderr: '', stdout: '' };
+    };
+    const r = await runBuild(['--out', out], env,
+      { status: failure === 'assembler' ? 1 : 0, stdout: '', stderr: '' }, undefined, {
+        smokeTarget: file => check('smoke', file),
+        attestTarget: file => check('attest', file),
+      });
+    assert.strictEqual(r.status, failure ? 1 : 0, r.stderr);
+    assert.deepStrictEqual(checks, failure === 'assembler' ? [] : failure === 'smoke' ? ['smoke'] : ['smoke', 'attest']);
+    assert.strictEqual(fs.readFileSync(out, 'utf8'), failure ? 'old' : 'assembled');
+    assert.deepStrictEqual(fs.readdirSync(dest), ['naude.exe']);
+  });
+}
+
+test('clode build naude: a Windows cross-build preserves an explicit extensionless path', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-win-cross-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { env } = seedProvider(dir);
+  const out = path.join(dir, 'naude-win-x64');
+  fs.writeFileSync(out, 'old');
+  const r = await runBuild(['--out', out, '--target', 'windows-amd64'], env, undefined, undefined, {
+    smokeTarget: () => assert.fail('cannot run foreign binary'),
+    attestTarget: () => assert.fail('cannot run foreign binary'),
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const asm = r.calls.find(c => c.args[0].endsWith('build-naude.mjs'));
+  assert.strictEqual(path.basename(asm.args[asm.args.indexOf('--out') + 1]), 'naude-win-x64.exe');
+  assert.strictEqual(fs.readFileSync(out, 'utf8'), 'assembled');
+  assert.ok(!fs.existsSync(out + '.exe'));
+});
+
+test('clode build naude: refuses a directory destination before fetching Node', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-invalid-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { env } = seedProvider(dir);
+  const r = await runBuild(['--out', dir], env, undefined, async () => { throw new Error('unexpected fetch'); });
+  assert.strictEqual(r.status, 1);
+  assert.match(r.stderr, /destination|--out/);
+  assert.doesNotMatch(r.stderr, /unexpected fetch/);
 });

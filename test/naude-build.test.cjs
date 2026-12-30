@@ -274,7 +274,8 @@ test('buildBinary: embeds the bytes read from the GIVEN --node, not process.exec
     // real process.execPath (which would be a real, much larger Mach-O/ELF/PE).
     assert.strictEqual(fs.readFileSync(bin, 'utf8'), fakeNodeBytes);
     assert.ok(injectCall, 'postject.inject was never called');
-    assert.strictEqual(injectCall.binPath, bin);
+    assert.notStrictEqual(injectCall.binPath, bin);
+    assert.deepStrictEqual(signCalls.map(c => c.binPath), [injectCall.binPath, injectCall.binPath]);
     assert.deepStrictEqual(signCalls.map((c) => c.phase), ['unsign', 'sign']);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
@@ -473,4 +474,74 @@ test('writeSeaConfig writes a manifest whose member shas are the real asset shas
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }
+});
+
+for (const failure of ['load', 'read', 'unsign', 'inject', 'sign', 'verify', null]) {
+  test('buildBinary: ' + (failure ? failure + ' failure preserves output' : 'publishes verified executable'), async t => {
+    const { buildBinary } = await import('../scripts/build-naude.mjs');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-publish-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const out = path.join(dir, 'naude.exe');
+    const blob = path.join(dir, 'blob');
+    fs.writeFileSync(blob, 'blob');
+    fs.writeFileSync(out + '.stale-mine', 'unrelated');
+    for (const exists of [false, true]) {
+      if (exists) fs.writeFileSync(out, 'old');
+      const before = fs.readdirSync(dir).sort();
+      const old = () => exists ? assert.strictEqual(fs.readFileSync(out, 'utf8'), 'old')
+        : assert.ok(!fs.existsSync(out));
+      const steps = [];
+      function step(name) {
+        steps.push(name);
+        if (failure === name) throw new Error('failed ' + name);
+      }
+      const result = buildBinary({
+        nodePath: 'node', outOverride: out, blob, targetOs: 'win32',
+        readNode() { step('read'); return Buffer.from('new'); },
+        requirePostject() {
+          step('load');
+          return { async inject(file) { step('inject'); fs.appendFileSync(file, '-injected'); } };
+        },
+        sign(phase) { step(phase); },
+        async verify(file) {
+          step('verify');
+          old();
+          assert.strictEqual(path.basename(file), 'naude.exe');
+          assert.strictEqual(path.dirname(path.dirname(file)), dir);
+          assert.strictEqual(fs.readFileSync(file, 'utf8'), 'new-injected');
+        },
+      });
+      if (failure) {
+        await assert.rejects(result, new RegExp('failed ' + failure));
+        old();
+        if (failure === 'load') assert.deepStrictEqual(steps, ['load']);
+      } else {
+        assert.strictEqual(await result, out);
+        assert.deepStrictEqual(steps, ['load', 'read', 'unsign', 'inject', 'sign', 'verify']);
+        assert.strictEqual(fs.readFileSync(out, 'utf8'), 'new-injected');
+        if (process.platform !== 'win32') assert.strictEqual(fs.statSync(out).mode & 0o777, 0o755);
+        if (!exists) before.push('naude.exe');
+      }
+      assert.deepStrictEqual(fs.readdirSync(dir).sort(), before.sort());
+    }
+  });
+}
+
+test('buildBinary: a failed final rename leaves the previous executable in place', async t => {
+  const { buildBinary } = await import('../scripts/build-naude.mjs');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-locked-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const out = path.join(dir, 'naude');
+  fs.writeFileSync(out, 'old');
+  const rename = fs.renameSync;
+  t.mock.method(fs, 'renameSync', (src, dest) => {
+    if (dest === out) throw Object.assign(new Error('locked'), { code: 'EBUSY' });
+    rename(src, dest);
+  });
+  await assert.rejects(buildBinary({
+    outOverride: out, targetOs: 'win32', nodePath: out, blob: out,
+    requirePostject: () => ({ inject() {} }), sign() {},
+  }), /locked/);
+  assert.strictEqual(fs.readFileSync(out, 'utf8'), 'old');
+  assert.deepStrictEqual(fs.readdirSync(dir), ['naude']);
 });

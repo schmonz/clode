@@ -174,7 +174,44 @@ function buildPath(...segments) {
   return p;
 }
 
+// A product must be staged on the destination filesystem so publication is
+// one rename. A private sibling directory preserves the executable basename
+// (macOS codesign derives its identifier from it) and owns signer sidecars.
+function stageExecutable(out, targetOs) {
+  const parent = path.dirname(out);
+  const current = realFs.lstatSync(out, { throwIfNoEntry: false });
+  if (current && !current.isFile() && !current.isSymbolicLink()) {
+    throw new Error(`invalid executable destination: ${out}`);
+  }
+  realFs.mkdirSync(parent, { recursive: true });
+  const dir = realFs.mkdtempSync(path.join(parent, '.clode-'));
+  // --out is verbatim, even for extensionless Windows cross-build artifacts.
+  const suffix = targetOs === 'win32' && !/\.exe$/i.test(out) ? '.exe' : '';
+  const file = path.join(dir, path.basename(out) + suffix);
+  return {
+    file,
+    async publish() {
+      const stat = realFs.lstatSync(file);
+      if (!stat.isFile() || !stat.size) throw new Error(`missing executable: ${file}`);
+      // On Windows a just-exited image can remain locked briefly. Retry
+      // replacement in place, never unlink or move the old binary aside.
+      for (let retry = 0; ; retry++) {
+        try { return realFs.renameSync(file, out); }
+        catch (e) {
+          if (process.platform !== 'win32' || retry >= 5 ||
+              !['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
+          await new Promise(resolve => setTimeout(resolve, 50 * (retry + 1)));
+        }
+      }
+    },
+    cleanup() {
+      realFs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    },
+  };
+}
+
 module.exports = {
+  stageExecutable,
   BuildScratchError, isCheckoutRoot, findCheckoutRoot, isInsideCheckout, probeExec,
   scratchCandidates, scratchRoot, buildPath,
 };
