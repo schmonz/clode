@@ -132,7 +132,7 @@ test('the checkout table has bootstrap', () => {
 });
 
 test('surfaceFor refuses a kind that is not an entry point', () => {
-  // There are exactly two entry points. A typo'd kind must not quietly hand back the
+  // A typo'd kind must not quietly hand back the
   // shipped table (which would make "the shipped binary refuses bootstrap" true by
   // accident on the checkout side too).
   assert.throws(() => surfaceFor('checkedout'), /unknown entry-point kind/);
@@ -144,7 +144,7 @@ test('surfaceFor refuses a kind that is not an entry point', () => {
 test('help: every line fits 80 columns, unless it is one unbreakable word', () => {
   const { renderHelp, surfaceFor, WRAP } = require('../libexec/cli-surface.cjs');
   assert.strictEqual(WRAP, 80);
-  for (const kind of ['shipped', 'checkout']) {
+  for (const kind of ['shipped', 'checkout', 'private-lift']) {
     for (const brief of [false, true]) {
       const over = renderHelp('0.0.0', surfaceFor(kind), { brief }).split('\n')
         .filter((l) => l.length > 80 && /\s/.test(l.trim()));
@@ -186,4 +186,22 @@ test('run passes every argument through untouched: subjects, flags, clode\'s own
     assert.deepStrictEqual(r.rest, argv);
     assert.deepStrictEqual(r.globalOrder, []);
   }
+});
+
+test('the private translator builder offers lift and leaves bootstrap in the checkout', () => {
+  const shipped = surfaceFor('shipped');
+  const builder = surfaceFor('private-lift');
+  assert.ok(!('lift' in shipped.verbs));
+  assert.ok(!('bootstrap' in builder.verbs));
+  assert.ok(!('lift' in builder.elsewhere));
+  assert.deepEqual(Object.keys(builder.verbs).sort(), [...Object.keys(shipped.verbs), 'lift'].sort());
+  assert.match(renderHelp('1.2.3', builder), /--for/);
+});
+
+test('the private entry parses its first argument when run from source', () => {
+  const r = require('node:child_process').spawnSync(process.execPath, [
+    require.resolve('../tools/lift/private-main.cjs'), 'lift',
+  ], { encoding: 'utf8', env: { ...process.env, CLODE_NO_WATCH: '1' } });
+  assert.strictEqual(r.status, 2);
+  assert.match(r.stderr, /lift requires --guest/);
 });

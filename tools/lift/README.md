@@ -613,3 +613,21 @@ node tools/lift/accept.cjs "$VERSION" "$GUEST" "$LIBRARY" "$TRANSFER_SHA256"
 This checks a private copy before making it available to the launcher.
 An existing completed translation with different bytes is left intact
 and the command reports a mismatch. Keep the trusted inputs immutable.
+
+### Private Linux x64 builder
+
+With a current checkout-built Linux x64 engine in CLODE_TJS, run the
+following in a private build job. Set DEST to a fresh absolute path.
+
+```sh
+node scripts/build-clode-main.mjs --private-lift >"$DEST.bundle-path"
+bundle=$(tail -1 "$DEST.bundle-path")
+CLODE_MAIN_BUNDLE="$bundle/clode-main.bundle.cjs" \
+  node scripts/stage0.mjs bootstrap --out "$DEST"
+"$DEST" --help
+```
+
+Run the checkout export command with `"$DEST"` in place of
+`node scripts/stage0.mjs`. Keep the matching translator install for
+`--build`. This variant adds only explicit export. Launch integration
+still requires the checkout. Remove the temporary bundle after bootstrap.

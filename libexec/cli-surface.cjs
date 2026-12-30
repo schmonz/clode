@@ -407,18 +407,24 @@ const CHECKOUT_ONLY_VERBS = {
 //   'shipped'  — the built clode binary: SURFACE exactly.
 //   'checkout' — scripts/stage0.mjs in a source checkout: SURFACE plus
 //                CHECKOUT_ONLY_VERBS.
-// Returns a fresh TOP-LEVEL object with a fresh `verbs` map. Nothing deeper is copied:
+//   'private-lift' — the shipped surface plus a copy of lift with its own invocation and no checkout env. // Returns a fresh TOP-LEVEL object with a fresh `verbs` map. Nothing deeper is copied:
 // `globals`, `env` and every verb DEFINITION are the same objects SURFACE holds, so
 // `surfaceFor('shipped').globals['--x'] = 1` really does write through to SURFACE. That
 // sharing is deliberate for the definitions — one definition per verb, whoever asks — and
 // this comment used to claim the copy was defensive ("the caller cannot mutate SURFACE
 // through it"), which was simply false. Nothing in this repo mutates a returned surface;
-// the guarantee on offer is "the two entry points get different verb MAPS", not immunity.
+// the guarantee on offer is "the entry points get different verb MAPS", not immunity.
 // `elsewhere` is the OTHER half of the split: the verbs this entry point does not
 // have BUT SOMETHING ELSE DOES. It exists so that a shipped clode asked to bootstrap
 // can say where bootstrap lives instead of "unknown command" — still a property of
 // the data (parseArgv reads the field; no conditional anywhere names 'bootstrap').
 function surfaceFor(kind) {
+  if (kind === 'private-lift') {
+    const surface = surfaceFor('shipped');
+    surface.verbs.lift = { ...surface.elsewhere.lift, invocation: 'clode', env: [] };
+    delete surface.elsewhere.lift;
+    return surface;
+  }
   if (kind === 'shipped') {
     return { verbs: Object.assign({}, SURFACE.verbs), globals: SURFACE.globals, env: SURFACE.env,
              elsewhere: Object.assign({}, CHECKOUT_ONLY_VERBS) };

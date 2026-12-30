@@ -3139,3 +3139,24 @@ Replaying the two entries failed the old single-line assertion.
 after checking every selection for the exact path and a distinct ID.
 A missing selection, retirement, refusal, wrong path, duplicate ID
 or refusal joined to another log entry still fails.
+
+### Private builder on Linux x64
+
+In the Linux test container, `sh scripts/bootstrap-engine.sh` resolved
+v0.20260831.1. Its shim lacked the UID needed by the private workspace
+check. After `sh build.sh --only engine.compile`, the new engine and
+Node produced identical exports using the same relocated tool. Keep
+the ownership check. The current engine is required for this experiment.
+
+`node scripts/build-clode-main.mjs --private-lift` produced a separate
+bundle. Running its lift command under Node and under
+`tjs run libexec/node-shim/loader.cjs` with separate work directories
+reported one hit, three builds and zero pending in each. With CLODE_TJS
+and CLODE_MAIN_BUNDLE pointing to that engine and bundle,
+`node scripts/stage0.mjs bootstrap --out "$D/clode"` produced a
+30,983,044-byte native builder. Its version and help checks passed.
+`clode lift --for linux-amd64` on the five-function guest with unit
+weights and the Node export both gave SHA-256
+`d38a8b7a6859af32eb32911b5f6e02c4eddc4af16c26a32413a0540457fa82da`.
+Repeating the native command printed `output exists` and exited nonzero.
+`cmp` still passed. This measured explicit export only.
