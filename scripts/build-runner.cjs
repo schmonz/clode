@@ -260,17 +260,20 @@ function snapshot(paths, env = process.env) {
   // Resolve THIS under the actual bundle Node. The tjs shim reports an emulated
   // Node version, which can name a different toolchain directory.
   const toolchain = paths.toolchain || require('./platform-tag.cjs').toolchainDir(paths.repo);
-  const main = paths.bundles.find((file) => path.basename(file) === 'clode-main.bundle.cjs');
-  const stale = fs.existsSync(main) && require('../libexec/clode-build.cjs')
-    .staleLibexecSource(main, path.join(paths.repo, 'libexec'));
   return {
     engineKey, bundleKey, assemblyKey,
     engine: cmakeRoot && outputs([paths.checkout, ...revisions, ...paths.compiled, ...configured]),
-    bundle: stale ? null : outputs([toolchain, ...paths.bundles]),
+    bundle: outputs([toolchain, ...paths.bundles]),
     assembly: outputs([...paths.assembly, paths.modules,
       ...(fs.existsSync(paths.signature) ? [paths.signature] : [])]),
     builder: outputs(paths.builder),
   };
+}
+
+// One receipt per checkout. Only the digest of its path goes into the cache.
+function receiptPath(repo, env) {
+  const id = require('node:crypto').createHash('sha256').update(path.resolve(repo)).digest('hex');
+  return require('./build-scratch.cjs').buildPath('graph-' + id, 'receipt.json', { env });
 }
 
 function reuseFor(o, ctx, plan, log) {
@@ -286,10 +289,9 @@ function reuseFor(o, ctx, plan, log) {
   // A persistent CMake option can survive even a successful reconfigure.
   // Consult the previous directory only during validation. On every miss
   // all three engine steps share a NEW directory, including on probe errors.
-  const buildRoot = env.CLODE_TJS_BUILD || path.join(env.CLODE_TJS_LOCAL_ROOT || env.TMPDIR
-    || require('node:os').tmpdir(), 'clode-tjs-build');
+  const buildRoot = require('./build-scratch.cjs').cmakeBuildRoot(env);
   function freshRoot() {
-    fs.mkdirSync(buildRoot, { recursive: true });
+    fs.mkdirSync(buildRoot, { recursive: true, mode: 0o700 });
     return fs.mkdtempSync(path.join(buildRoot, 'graph-'));
   }
   const uncached = () => ({ cmakeRoot: freshRoot(), hit: () => false });
@@ -302,9 +304,7 @@ function reuseFor(o, ctx, plan, log) {
   if (externalFlags || env.SDKROOT || env.CLODE_MAIN_BUNDLE
       || env.CLODE_LIBEXEC || env.NODE_OPTIONS || env.NODE_PATH || env.CPATH
       || env.C_INCLUDE_PATH || env.CPLUS_INCLUDE_PATH || env.LIBRARY_PATH) return uncached();
-  const stamp = path.join(ctx.repo, 'build', '.graph-reuse.json');
-  // Stage0 currently picks the newest bundle. Don't certify ambiguous inputs.
-  const build = path.dirname(stamp);
+  const stamp = receiptPath(ctx.repo, env);
   function capture(cmakeRoot) {
     const paths = G.reusePaths(ctx);
     paths.cmakeRoot = cmakeRoot;
@@ -322,8 +322,6 @@ function reuseFor(o, ctx, plan, log) {
   let saved, previous, before;
   try { saved = JSON.parse(fs.readFileSync(stamp, 'utf8')); } catch { /* cold or torn */ }
   try {
-    if (fs.existsSync(build) && fs.readdirSync(build).some((dir) => dir !== 'bundle'
-        && fs.existsSync(path.join(build, dir, 'clode-main.bundle.cjs')))) return uncached();
     if (saved && typeof saved.cmakeName === 'string' && /^graph-[a-zA-Z0-9]{6}$/.test(saved.cmakeName)) {
       const dir = path.join(buildRoot, saved.cmakeName);
       if (fs.existsSync(dir) && fs.lstatSync(dir).isDirectory()) {
@@ -356,10 +354,11 @@ function reuseFor(o, ctx, plan, log) {
       return;
     }
     after.cmakeName = path.basename(cmakeRoot);
+    fs.mkdirSync(path.dirname(stamp), { recursive: true, mode: 0o700 });
     const tmp = fs.mkdtempSync(path.join(path.dirname(stamp), '.graph-'));
     try {
       const file = path.join(tmp, 'receipt');
-      fs.writeFileSync(file, JSON.stringify({ ...after, epoch }));
+      fs.writeFileSync(file, JSON.stringify({ ...after, epoch }), { mode: 0o600 });
       fs.renameSync(file, stamp);
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
   }
@@ -475,7 +474,7 @@ function runGraph(opts) {
   // run() already receives, so the DECLARED steps honour the injection too
   // (build-graph.cjs's sh()), not only synthetic fixtures.
   const over = Object.assign({}, o.context);
-  for (const [k, v] of [['target', o.target], ['repo', o.repo], ['env', o.env],
+  for (const [k, v] of [['target', o.target], ['repo', o.repo], ['env', o.env], ['out', o.out],
     ['execFileSync', o.execFileSyncFn]]) {
     if (v !== undefined) over[k] = v;
   }
@@ -497,7 +496,7 @@ function runGraph(opts) {
         // clean checkout — a gate that fires on the correct state is worse than none.
         ran.push(step.id);
         timings.push({ id: step.id, phase: step.phase, runsOn: step.runsOn, ms: null, count });
-        logFn(stepLine(step, '-', count));
+        logFn(stepLine(step, '-', count) + (step.id === G.ROOT_ID && o.out ? ' out=' + ctx.out : ''));
         continue;
       }
       checkInputs(step, derive(step, 'inputs', () => step.inputs(ctx)), existsFn, needs);
@@ -525,9 +524,10 @@ function runGraph(opts) {
           current = assembly;
         }
         reused = !!reuse && reuse.hit(step, current);
-        if (!reused && reuse && step.phase === 'engine') {
+        if (!reused && !o.graph && step.phase === 'engine' && (reuse || !ctx.env.CLODE_TJS_BUILD)) {
           current = Object.create(ctx);
-          current.env = { ...ctx.env, CLODE_TJS_BUILD: reuse.cmakeRoot };
+          current.env = { ...ctx.env, CLODE_TJS_BUILD: reuse ? reuse.cmakeRoot
+            : require('./build-scratch.cjs').cmakeBuildRoot(ctx.env) };
         }
         if (!reused) step.run(current);
         ms = nowFn() - started;
@@ -593,12 +593,15 @@ function runGraph(opts) {
 
 const USAGE = [
   'usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]',
-  '                        [--target <name>] [--runs-on <where>] [--reproducible]',
+  '                        [--target <name>] [--runs-on <where>] [--reproducible] [--out PATH]',
   '',
   '  Runs the build declared by scripts/build-graph.cjs, checking each step\'s declared',
   '  inputs before it runs and its declared outputs after.',
   '',
-  '  --plan            print the steps that would run; run nothing',
+  '  build.sh resolves and probes the host engine first, even for --help or --plan.',
+  '  On a cache miss it may fetch the pinned release slice. Set CLODE_TJS to use a local engine.',
+  '  --plan            print the selected steps without running them',
+  '  --out PATH        builder destination, relative to the repo or absolute (.exe for Windows)',
   '  --reproducible    require SOURCE_DATE_EPOCH or the source commit time for the builder',
   '                    (without either, ordinary Git-free builds use the current time)',
   '  --only <step-id>  the step to run',
@@ -608,7 +611,7 @@ const USAGE = [
   '                              here; run the named step ALONE. Its declared inputs',
   '                              are still checked, and a missing one still refuses.',
   '                              Requires --only.',
-  '  --target <name>   a leg token or canonical target name (default: this host)',
+  '  --target <name>   a leg token or canonical target name (requires Node for the fleet manifest)\n                    Default is this host',
   `  --runs-on <where> only the steps that run on ${G.RUNS_ON.join('|')}`,
   '  --help            this text',
 ].join('\n');
@@ -631,7 +634,7 @@ const USAGE = [
 // that an argument went missing, which is the thing the author needs to be told.
 function flagValue(argv, i, flag) {
   const v = argv[i];
-  if (v === undefined || /^-/.test(v)) {
+  if (!v || /^-/.test(v)) {
     throw new Error(`build-runner: '${flag}' needs a value and `
       + (v === undefined ? 'the command line ended' : `the next argument is '${v}', another flag`)
       + `. A missing value is NOT the same as an omitted flag: '${flag}' with nothing after it `
@@ -649,6 +652,7 @@ function parseArgs(argv) {
     if (a === '--help' || a === '-h') o.help = true;
     else if (a === '--plan' || a === '--dry-run') o.dryRun = true;
     else if (a === '--reproducible') o.reproducible = true;
+    else if (a === '--out') { i += 1; o.out = flagValue(argv, i, a); }
     else if (a === '--only') { i += 1; o.only = flagValue(argv, i, a); }
     else if (a === '--needs') { i += 1; o.needs = flagValue(argv, i, a); }
     else if (a === '--target') { i += 1; o.target = flagValue(argv, i, a); }
@@ -674,4 +678,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { snapshot, runGraph, parseArgs, main, stepLine, checkInputs, checkOutputs, derive, USAGE };
+module.exports = { receiptPath, snapshot, runGraph, parseArgs, main, stepLine, checkInputs, checkOutputs, derive, USAGE };

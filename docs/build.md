@@ -143,15 +143,15 @@ flowchart LR
   a14("libexec/node-shim/internal/*.cjs")
   a15("libexec/node-shim/loader.cjs")
   a16("libexec/node-shim/modules/*.cjs")
-  a17("deps/clode/{package.json,package-lock.json}")
-  a18("VERSION")
-  a19("engine/PINS.md")
-  a20("scripts/engine-recipe.cjs")
-  a21("toolchain")
-  a22("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs}")
-  a23("build/bundle/postject/package.json")
-  a24("build/bundle/postject/dist/{cli.js,api.js}")
+  a17("deps/clode/*.json")
+  a18("{VERSION,UPSTREAM_PIN}")
+  a19("scripts/lib/evidence-inputs.cjs")
+  a20("toolchain")
+  a21("build/bundle/{clode-main.bundle.cjs,naude-entry.bundle.cjs,bundle-inputs.json}")
+  a22("build/bundle/postject/package.json")
+  a23("build/bundle/postject/dist/{cli.js,api.js}")
   s4[["clode.blobulate"]]
+  a24("{engine,VERSION,UPSTREAM_PIN}")
   a25("clode-native")
   a0 --> s0
   a1 --> s0
@@ -182,16 +182,37 @@ flowchart LR
   a16 --> s3
   a17 --> s3
   a18 --> s3
+  a2 --> s3
+  a8 --> s3
   a19 --> s3
-  a20 --> s3
-  s3 -.->|"provisions, then reads"| a21
+  a0 --> s3
+  a1 --> s3
+  a3 --> s3
+  a4 --> s3
+  a5 --> s3
+  a6 --> s3
+  s3 -.->|"provisions, then reads"| a20
+  s3 --> a21
   s3 --> a22
   s3 --> a23
-  s3 --> a24
-  a12 --> s4
+  a24 --> s4
+  a21 --> s4
   a22 --> s4
   a23 --> s4
-  a24 --> s4
+  a13 --> s4
+  a14 --> s4
+  a15 --> s4
+  a16 --> s4
+  a17 --> s4
+  a2 --> s4
+  a8 --> s4
+  a19 --> s4
+  a0 --> s4
+  a1 --> s4
+  a3 --> s4
+  a4 --> s4
+  a5 --> s4
+  a6 --> s4
   s4 --> a25
 ```
 
@@ -236,12 +257,15 @@ reported as a successful build of nothing.
 
 ```text
 usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]
-                        [--target <name>] [--runs-on <where>] [--reproducible]
+                        [--target <name>] [--runs-on <where>] [--reproducible] [--out PATH]
 
   Runs the build declared by scripts/build-graph.cjs, checking each step's declared
   inputs before it runs and its declared outputs after.
 
-  --plan            print the steps that would run; run nothing
+  build.sh resolves and probes the host engine first, even for --help or --plan.
+  On a cache miss it may fetch the pinned release slice. Set CLODE_TJS to use a local engine.
+  --plan            print the selected steps without running them
+  --out PATH        builder destination, relative to the repo or absolute (.exe for Windows)
   --reproducible    require SOURCE_DATE_EPOCH or the source commit time for the builder
                     (without either, ordinary Git-free builds use the current time)
   --only <step-id>  the step to run
@@ -251,7 +275,8 @@ usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]
                               here; run the named step ALONE. Its declared inputs
                               are still checked, and a missing one still refuses.
                               Requires --only.
-  --target <name>   a leg token or canonical target name (default: this host)
+  --target <name>   a leg token or canonical target name (requires Node for the fleet manifest)
+                    Default is this host
   --runs-on <where> only the steps that run on host|container|guest|qemu-guest
   --help            this text
 ```

@@ -558,3 +558,28 @@ const GUARD = defineGuard({
 });
 
 guardTests(GUARD);
+
+test('build --out plans and passes the same single path to stage0 for the selected target', () => {
+  const runner = require('../scripts/build-runner.cjs');
+  assert.match(runner.USAGE, /--out/);
+  assert.match(runner.USAGE, /fetch/);
+  assert.throws(() => runner.parseArgs(['--out', '--plan']), /needs a value/);
+  assert.throws(() => runner.parseArgs(['--out', '']), /needs a value/);
+  for (const [target, requested, expected] of [
+    ['linux-amd64', 'dir with spaces/my builder', 'dir with spaces/my builder'],
+    ['windows-amd64', 'dir/my builder', 'dir/my builder.exe'],
+    ['windows-arm64', String.raw`C:\My Dir\tool.EXE`, String.raw`C:\My Dir\tool.EXE`],
+    ['macos-arm64', path.resolve('one two'), path.resolve('one two')],
+  ]) {
+    const opts = runner.parseArgs(['--only', G.ROOT_ID, '--needs', 'assume', '--target', target, '--out', requested]);
+    const lines = [], calls = [];
+    const args = { ...opts, existsFn: () => true, logFn: l => lines.push(l),
+      traceLog: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'build-out-')), 'trace'),
+      execFileSyncFn: (_, argv) => calls.push(argv) };
+    runner.runGraph({ ...args, dryRun: true });
+    assert.deepStrictEqual(calls, []);
+    assert.ok(lines.some(l => l.includes(expected)));
+    runner.runGraph(args);
+    assert.deepStrictEqual(calls, [['scripts/stage0.mjs', 'bootstrap', '--out', expected]]);
+  }
+});

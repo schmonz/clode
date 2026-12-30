@@ -337,20 +337,16 @@ if (!harnessOk()) {
 // main.mjs'` — a missing prerequisite, not a product defect. Building it up front (fast:
 // ~2s once the esbuild toolchain is installed) removes the race instead of hoping to
 // win it. build-clode-main.test.cjs builds in isolation. Rebuild for a missing or damaged
-// postject too. A STALE pair is rebuilt because `clode build naude` from a checkout
-// refuses a naude-entry bundle older than libexec (clode-build's staleLibexecSource), so a tree
-// edited since its last build-clode-main would otherwise fail every checkout naude test.
-const NAUDE_BUNDLE = path.join('build', 'bundle', 'naude-entry.bundle.cjs');
-const MAIN_BUNDLE = path.join('build', 'bundle', 'clode-main.bundle.cjs');
-const { staleLibexecSource } = require('../libexec/clode-build.cjs');
-function hasPostject() {
-  const { stagePostject } = require('../libexec/clode-blobulate.cjs');
-  try { stagePostject(path.join('build', 'bundle', 'postject')); return true; }
-  catch { return false; }
+// postject too. Check exactly the receipt stage0 checks, including baked pins.
+function currentBundles() {
+  try {
+    const dir = path.join(ROOT, 'build', 'bundle');
+    require('../libexec/clode-blobulate.cjs').stagePostject(path.join(dir, 'postject'));
+    require('../libexec/clode-build.cjs').verifyBundlePair(ROOT, dir);
+    return true;
+  } catch { return false; }
 }
-if (!hasPostject() || !fs.existsSync(NAUDE_BUNDLE) || !fs.existsSync(MAIN_BUNDLE)
-  || staleLibexecSource(NAUDE_BUNDLE, path.join(ROOT, 'libexec'))
-  || staleLibexecSource(MAIN_BUNDLE, path.join(ROOT, 'libexec'))) {
+if (!currentBundles()) {
   console.error('run: pre-building build/bundle (node scripts/build-clode-main.mjs) ...');
   execFileSync(process.execPath, [path.join('scripts', 'build-clode-main.mjs')], { stdio: 'inherit' });
 }
@@ -454,16 +450,10 @@ const CACHE_CLODE_ALLOW = [
   },
   {
     pattern: 'scratch',
-    because: "build-scratch.cjs's scratchCandidates() names <cacheBase>/clode/scratch as "
-      + 'the last-resort allocator candidate — the one that gets used on exactly the '
-      + 'machines that need it (a hardened guest, a noexec /tmp, or no TMPDIR at all). '
-      + 'Without this, a suite run on such a machine would report a HERMETICITY '
-      + 'VIOLATION for the allocator doing precisely what this phase told it to do — '
-      + 'silent today only because TMPDIR wins the candidate race on every box that has '
-      + 'run this suite so far.',
+    because: 'build-scratch.cjs keeps reusable engines and native tools under the clode cache.',
     provenBy: () => {
-      const p = path.join(ROOT, 'scripts', 'build-scratch.cjs');
-      return fs.existsSync(p) && fs.readFileSync(p, 'utf8').includes("'clode', 'scratch'");
+      const { scratchCandidates } = require('../scripts/build-scratch.cjs');
+      return scratchCandidates({ HOME: home }).some(c => c.dir === path.resolve(home, '.cache', 'clode', 'scratch'));
     },
   },
 ];

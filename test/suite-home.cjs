@@ -52,6 +52,10 @@ function applySuiteHome(env = process.env) {
   if (!env.CLODE_TEST_PROVIDER_STORE) env.CLODE_TEST_PROVIDER_STORE = path.join(real.HOME, '.local', 'share', 'clode', 'providers');
   if (!env.CLODE_TEST_NODES) env.CLODE_TEST_NODES = require('../libexec/clode-paths.cjs').nodeStore(env);
   if (!env.CLODE_TEST_USER_CACHE) env.CLODE_TEST_USER_CACHE = path.join(env.XDG_CACHE_HOME || path.join(real.HOME, '.cache'), 'clode');
+  // Preserve the build's engine/tool lookup before HOME and TMPDIR change.
+  if (!env.CLODE_BUILD_SCRATCH) {
+    env.CLODE_BUILD_SCRATCH = path.join(require('../libexec/clode-paths.cjs').clodeCacheDir(env), 'scratch');
+  }
   if (!env.CLODE_TJS_VENDOR && !env.CLODE_TJS_LOCAL_ROOT) env.CLODE_TJS_VENDOR = path.join(env.CLODE_TEST_USER_CACHE, 'tjs-vendor');
   if (!env.CLODE_TEST_UCD_CACHE) env.CLODE_TEST_UCD_CACHE = path.join(env.CLODE_TEST_USER_CACHE, 'unicode');
   if (!env.CLODE_TEST_NATIVE_VERSIONS) env.CLODE_TEST_NATIVE_VERSIONS = path.join(real.HOME, '.local', 'share', 'claude', 'versions');

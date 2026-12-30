@@ -191,7 +191,7 @@ local_engine() {
   le_node=${CLODE_NODE:-}
   if [ -z "$le_node" ]; then le_node=$(command -v node 2>/dev/null || :); fi
   if [ -n "$le_node" ] && [ -x "$le_node" ]; then
-    le_path=$("$le_node" -p "require('$REPO/scripts/platform-tag.cjs').tjsBin('$REPO')" 2>/dev/null || :)
+    le_path=$("$le_node" -p 'require(process.argv[1]).tjsBin(process.argv[2])' "$REPO/scripts/platform-tag.cjs" "$REPO" 2>/dev/null || :)
     if [ -n "$le_path" ] && is_engine_file "$le_path"; then printf '%s\n' "$le_path"; return 0; fi
   fi
   return 0

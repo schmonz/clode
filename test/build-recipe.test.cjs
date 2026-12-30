@@ -101,7 +101,7 @@ function repeatFixture(t) {
     fs.writeFileSync(file, bytes);
     return file;
   }
-  for (const rel of [...graph.recipeFiles(), ...graph.bundleInputs(), graph.EMITTER_REL,
+  for (const rel of [...graph.bundleSources({ repo: path.resolve(__dirname, '..') }),
     'scripts/build-graph.cjs', 'scripts/build-runner.cjs', 'scripts/stage0.mjs',
     'scripts/bootstrap-engine.sh', 'scripts/build-tjs-boot.sh', 'scripts/bootstrap-engine.manifest.json',
     'scripts/build-scratch.cjs', 'scripts/canonical-name.cjs', 'scripts/lib/npm-cli.cjs',
@@ -110,7 +110,7 @@ function repeatFixture(t) {
     put(rel, fs.readFileSync(path.resolve(__dirname, '..', rel)));
   }
   const env = { PATH: at('bin'), HOME: repo, SOURCE_DATE_EPOCH: '1', XPC_FLAGS: '0x0',
-    CLODE_TJS_BUILD: at('cmake'),
+    CLODE_CACHE: scratch(t), CLODE_TJS_BUILD: at('cmake'),
     CLODE_TJS_OUT: at('out'), CLODE_TJS_VENDOR: at('vendor'), CLODE_DEPS: at('deps-store') };
   const context = { toolchain: at('tools'), out: at('builder') };
   const outputs = graph.bundleOutputPaths({ repo });
@@ -158,7 +158,7 @@ function repeatFixture(t) {
   }
   const cold = ['source', 'bytecode', 'compile', 'bundle', 'bootstrap'];
   assert.deepEqual(build(), cold);
-  return { at, build, env, cold, put, source, compiled, compiler, cmakeRoots };
+  return { at, build, env, cold, put, source, compiled, compiler, cmakeRoots, repo };
 }
 
 shTest('validated repeat skips all five producers and follows the changed dependency only', (t) => {
@@ -222,19 +222,19 @@ shTest('validated repeat checks target, flags, tool bytes, pin and epoch', (t) =
   assert.ok(build({ target }).includes('compile'));
 });
 
-shTest('validated repeat preserves the assembly freshness check and leaves ambiguous selection uncached', (t) => {
-  const { build, put, at, cold } = repeatFixture(t);
+shTest('validated repeat ignores legacy bundles and validates the declared pair by bytes', (t) => {
+  const { build, put, at } = repeatFixture(t);
   const bundle = at('build/bundle/clode-main.bundle.cjs');
   fs.utimesSync(bundle, 0, 0);
+  put('build/alternate/clode-main.bundle.cjs', 'old version');
+  assert.deepEqual(build(), []);
+  fs.writeFileSync(bundle, 'evil');
   assert.deepEqual(build(), ['bundle', 'bootstrap']);
-  put('build/alternate/clode-main.bundle.cjs');
-  assert.deepEqual(build(), cold);
-  assert.deepEqual(build(), cold);
 });
 
 shTest('validated repeat rejects torn receipts and never certifies a failed run', (t) => {
-  const { build, put, cold } = repeatFixture(t);
-  put('build/.graph-reuse.json', '{');
+  const { build, put, cold, env, repo } = repeatFixture(t);
+  fs.writeFileSync(runner.receiptPath(repo, env), '{');
   assert.deepEqual(build(), cold);
   put('VERSION', 'changed');
   assert.throws(() => build({ execFileSyncFn() { throw new Error('failed producer'); } }), /failed producer/);
@@ -265,7 +265,7 @@ shTest('unchanged compiler flags cannot hide changed external header bytes', (t)
 
 shTest('untrusted CMake names and unreadable configured tools force private reconfiguration', (t) => {
   const { build, at, env, cmakeRoots } = repeatFixture(t);
-  const stamp = at('build/.graph-reuse.json');
+  const stamp = runner.receiptPath(at(), env);
   const data = JSON.parse(fs.readFileSync(stamp));
   fs.writeFileSync(stamp, JSON.stringify({ ...data, cmakeName: '../foreign' }));
   assert.ok(build().includes('compile'));
@@ -277,4 +277,20 @@ shTest('untrusted CMake names and unreadable configured tools force private reco
   assert.equal(path.dirname(cmakeRoots[2]), env.CLODE_TJS_BUILD);
   assert.notEqual(cmakeRoots[2], cmakeRoots[1]);
   assert.deepEqual(build(), []);
+});
+
+shTest('graph receipts and default CMake roots are private and follow the selected cache', (t) => {
+  const { build, env, repo, cmakeRoots, cold } = repeatFixture(t);
+  delete env.CLODE_TJS_BUILD;
+  assert.deepEqual(build(), cold);
+  const stamp = runner.receiptPath(repo, env);
+  assert.ok(stamp.startsWith(env.CLODE_CACHE + path.sep));
+  assert.notEqual(stamp, runner.receiptPath(repo + '2', env));
+  assert.ok(cmakeRoots.at(-1).startsWith(env.CLODE_CACHE + path.sep));
+  assert.equal(fs.statSync(stamp).mode & 0o077, 0);
+  assert.ok(!fs.readFileSync(stamp, 'utf8').includes(repo));
+  assert.deepEqual(build(), []);
+  env.CLODE_CACHE = scratch(t);
+  assert.deepEqual(build(), cold);
+  assert.ok(fs.existsSync(stamp));
 });

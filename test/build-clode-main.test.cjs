@@ -49,6 +49,55 @@ test('build-clode-main.mjs also pre-builds naude-entry.bundle.cjs', () => {
       throw new Error(`scripts/build-clode-main.mjs failed (${e.message}).\nIt said:\n${said || '(nothing)'}`);
     }
 
+    const { bootstrapBundle } = require('../libexec/clode-build.cjs');
+    const declared = path.join(BUILD_DIR, 'bundle', 'clode-main.bundle.cjs');
+    const legacy = path.join(BUILD_DIR, 'legacy', 'clode-main.bundle.cjs');
+    fs.mkdirSync(path.dirname(legacy));
+    fs.writeFileSync(legacy, 'older version');
+    fs.utimesSync(legacy, 0, Date.UTC(2037, 0) / 1000);
+    const select = override => bootstrapBundle(root, path.join(root, 'libexec'), override);
+    assert.strictEqual(select(), declared);
+    // A git-free export with a different root and no toolchain emits the
+    // same receipt as the original checkout over these transferred files.
+    const graph = require('../scripts/build-graph.cjs');
+    const names = graph.bundleSources({ repo: REPO });
+    assert.ok(names.every(n => !n.includes('\\') && !path.isAbsolute(n)));
+    assert.deepStrictEqual(names, graph.bundleSources({ repo: root }));
+    assert.strictEqual(fs.readFileSync(path.join(path.dirname(OUT), graph.BUNDLE_RECEIPT), 'utf8'),
+      graph.bundleReceipt(REPO, path.dirname(OUT)));
+    const assembly = graph.stepById(graph.ROOT_ID).inputs(graph.defaultContext({ repo: root, env: {}, engine: 'fake' }));
+    for (const name of graph.bundleOutputNames()) {
+      assert.ok(assembly.includes(path.join(path.dirname(OUT), name)), name);
+    }
+    for (const name of [...names, 'scripts/lib/evidence-inputs.cjs']) {
+      assert.ok(assembly.includes(path.join(root, name)), 'assembly must declare receipt input ' + name);
+    }
+    assert.strictEqual(select(legacy), legacy);
+    const renamed = path.join(path.dirname(declared), 'custom.cjs');
+    fs.copyFileSync(declared, renamed);
+    assert.strictEqual(select(renamed), renamed);
+    fs.writeFileSync(renamed, 'old override');
+    assert.throws(() => select(renamed), /stale bundle/);
+    for (const pinFile of ['VERSION', 'UPSTREAM_PIN', 'engine/PINS.md']) {
+      const input = path.join(root, pinFile);
+      const before = fs.statSync(input);
+      fs.utimesSync(input, 0, Date.UTC(2037, 1) / 1000);
+      assert.throws(() => select(legacy), /stale bundle/);
+      fs.utimesSync(input, before.atime, before.mtime);
+    }
+    for (const rel of ['VERSION', 'UPSTREAM_PIN', 'engine/PINS.md', 'scripts/build-tjs.cjs',
+      'scripts/build-scratch.cjs', 'deps/clode/node-pin.json',
+      'libexec/clode-main.cjs', 'build/bundle/naude-entry.bundle.cjs', 'build/bundle/clode-main.bundle.cjs']) {
+      const file = path.join(root, rel);
+      const original = fs.readFileSync(file);
+      fs.appendFileSync(file, 'x');
+      fs.utimesSync(file, 0, 0);
+      assert.throws(() => select(), /stale bundle/, rel);
+      fs.writeFileSync(file, original);
+      assert.strictEqual(select(), declared);
+    }
+    fs.unlinkSync(path.join(path.dirname(OUT), 'bundle-inputs.json'));
+    assert.throws(() => select(), /stale bundle/);
     assert.ok(fs.existsSync(OUT), `expected ${OUT} to exist`);
     // Exercise real, locked bytes in an isolated copy. Damage must be detected
     // even for a same-size edit, and even when the other two members are good.
@@ -154,6 +203,11 @@ function reapedToolchain() {
   fs.mkdirSync(path.join(dir, 'node_modules', '.bin'), { recursive: true });
   fs.writeFileSync(path.join(dir, 'node_modules', '.bin', 'esbuild'), '#!/bin/sh\nexit 0\n');
   fs.mkdirSync(path.join(dir, 'node_modules', 'esbuild', 'lib'), { recursive: true });
+  for (const name of ['package.json', 'package-lock.json']) {
+    fs.copyFileSync(path.join(REPO, 'deps', 'clode', name), path.join(dir, name));
+  }
+  const version = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'))).devDependencies.esbuild;
+  fs.writeFileSync(path.join(dir, 'node_modules', 'esbuild', 'package.json'), JSON.stringify({ version }));
   return dir;
 }
 
@@ -242,4 +296,19 @@ test('ensureToolchain repairs damaged postject even when esbuild loads', () => {
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a loadable esbuild with a wrong version or incomplete toolchain is repaired', () => {
+  const dir = reapedToolchain();
+  try {
+    for (const name of ['package-lock.json', 'node_modules/esbuild/package.json']) {
+      const file = path.join(dir, name);
+      const original = fs.readFileSync(file);
+      fs.writeFileSync(file, '{"version":"0.1.0"}');
+      let calls = 0;
+      runEnsureToolchain({ toolchain: dir, toolRequire: () => ({ transformSync() {} }),
+        runNpm() { calls++; fs.writeFileSync(file, original); } });
+      assert.strictEqual(calls, 1, name);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

@@ -2,7 +2,7 @@
 // build-scratch — the ONE place a build path comes from.
 //
 // Why this exists: the good defaults already existed (the txiki vendor moved to
-// ~/.cache/clode, cmake intermediates to TMPDIR, every blobulate scratch dir to an
+// ~/.cache/clode, cmake intermediates off-tree, every blobulate scratch dir to an
 // os.tmpdir() mkdtemp) and CI overrode them straight back into the checkout —
 // see .github/actions/build-leg/action.yml, which pointed CLODE_TJS_VENDOR and
 // CLODE_TJS_OUT at "$PWD/.matrix/...". A default protects only whoever does not
@@ -31,9 +31,17 @@ function isCheckoutRoot(dir, fsm = realFs) {
 }
 
 function findCheckoutRoot(startPath, fsm = realFs) {
-  let dir;
-  try { dir = fsm.realpathSync(startPath); }
-  catch { dir = path.resolve(startPath); }   // may not exist yet: a path we are ABOUT to create
+  // A new cache leaf can be absent while a parent symlink already
+  // points into libexec. Resolve the nearest existing ancestor first.
+  let dir = path.resolve(startPath);
+  for (;;) {
+    try { dir = fsm.realpathSync(dir); break; }
+    catch {
+      const up = path.dirname(dir);
+      if (up === dir) break;
+      dir = up;
+    }
+  }
   for (;;) {
     if (isCheckoutRoot(dir, fsm)) return dir;
     const up = path.dirname(dir);
@@ -57,7 +65,7 @@ function probeExec(dir, opts) {
     // Move marker computation inside try so a bad `dir` is caught and returned, not thrown.
     // win32 needs a .cmd extension for the exec-ability contract below; POSIX needs none.
     marker = path.join(dir, `.clode-exec-probe-${process.pid}${platform === 'win32' ? '.cmd' : ''}`);
-    fsm.mkdirSync(dir, { recursive: true });
+    fsm.mkdirSync(dir, { recursive: true, mode: 0o700 });
 
     // Different probe formats for different platforms, same exec-ability contract.
     let content;
@@ -100,18 +108,27 @@ function probeExec(dir, opts) {
   return { ok: false, reason: `exec probe did not run (${detail})` };
 }
 
-// Ordered exactly as the phase-1 spec states. cacheBase last and HOME-derived is
-// the hardened-guest fallback: it is the candidate that has to work when /tmp is
-// noexec, now that the checkout is not an option.
+// Keep reusable tools off the OS temp reaper's path. The loose assembler
+// also carries this module without libexec, so mirror clode-paths.cjs's
+// cache precedence here. Retain the exec probe and noexec fallbacks.
 function scratchCandidates(env = process.env) {
   const home = env.HOME || os.homedir();
-  const cacheBase = env.XDG_CACHE_HOME || path.join(home, '.cache');
+  const base = env.CLODE_STATE_ROOT ? path.join(env.CLODE_STATE_ROOT, 'cache')
+    : env.XDG_CACHE_HOME || path.join(home, '.cache');
+  const scratch = env.CLODE_CACHE ? path.resolve(env.CLODE_CACHE, 'scratch')
+    : path.resolve(base, 'clode', 'scratch');
   const out = [];
   if (env.CLODE_BUILD_SCRATCH) out.push({ name: 'CLODE_BUILD_SCRATCH', dir: env.CLODE_BUILD_SCRATCH });
+  out.push({ name: 'cacheBase', dir: scratch });
   if (env.TMPDIR) out.push({ name: 'TMPDIR', dir: env.TMPDIR });
   out.push({ name: 'os.tmpdir()', dir: os.tmpdir() });
-  out.push({ name: 'cacheBase', dir: path.join(cacheBase, 'clode', 'scratch') });
   return out;
+}
+
+function cmakeBuildRoot(env = process.env) {
+  return env.CLODE_TJS_BUILD || (env.CLODE_TJS_LOCAL_ROOT
+    ? path.join(env.CLODE_TJS_LOCAL_ROOT, 'clode-tjs-build')
+    : buildPath('clode-tjs-build', { env }));
 }
 
 // scratchRoot's only real cost is probeExec's spawnSync — measured at ~660ms on this
@@ -216,5 +233,5 @@ function stageExecutable(out, targetOs) {
 module.exports = {
   stageExecutable,
   BuildScratchError, isCheckoutRoot, findCheckoutRoot, isInsideCheckout, probeExec,
-  scratchCandidates, scratchRoot, buildPath,
+  scratchCandidates, scratchRoot, buildPath, cmakeBuildRoot,
 };

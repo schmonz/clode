@@ -140,7 +140,7 @@ const SURFACE = {
               doc: 'disable the opportunistic update-signal check that runs during a build' },
             { name: 'CLODE_TJS',
               doc: "tjs template binary for 'clode build' (default: the blobulated builder's "
-                + 'own embedded template, else build/tjs/tjs)' },
+                + 'own embedded template, else the platform-specific tjs in build scratch)' },
             // DECLARED ON BOTH VERBS, like CLODE_CHANGELOG_URL. It was bootstrap-only, and
             // that was a measurement miss, not a decision: the readers are
             // clode-build.cjs:1107 and :1514 — both on the QUAUDE cross path, reached by
@@ -345,8 +345,8 @@ const CHECKOUT_ONLY_VERBS = {
     flags: { '--target': 'the builder is for PLATFORM-ARCH, not this machine',
              '--out': 'write the artifact here (default ./clode-native)' },
     env: [{ name: 'CLODE_MAIN_BUNDLE',
-            doc: 'the esbuilt clode-main bundle to embed (default: the newest '
-              + 'build/*/clode-main.bundle.cjs; build it with `node scripts/build-clode-main.mjs`)' },
+            doc: 'the esbuilt clode-main bundle to embed (default: '
+              + 'build/bundle/clode-main.bundle.cjs; build it with `./build.sh --only bundle.clode-main`)' },
           { name: 'CLODE_TARGET_TEMPLATE',
             doc: 'an operator-built engine for --target, used INSTEAD of the published template' },
           // PHASE 3B TASK 2: same six names as build's --target/--list-targets block above,

@@ -13,6 +13,7 @@ import path from 'node:path';
 import url from 'node:url';
 
 const require = createRequire(import.meta.url);
+const graph = require('./build-graph.cjs');
 const { toolchainDir } = require('./platform-tag.cjs');
 const { stagePostject } = require('../libexec/clode-blobulate.cjs');
 const { esbuildLoads } = require('./lib/esbuild-loads.cjs');
@@ -68,7 +69,7 @@ const toolRequire = createRequire(path.join(TOOLCHAIN, 'package.json'));
 // loader, with a `Cannot find module 'esbuild'` that named neither the toolchain nor
 // the install that never re-ran.
 //
-// It is not a hypothetical. toolchainDir() resolves under $TMPDIR (see
+// It is not a hypothetical. toolchainDir() used to resolve under $TMPDIR (see
 // scripts/build-scratch.cjs's candidate order) and macOS reaps /var/folders/*/T on
 // its own schedule: com.apple.bsd.dirhelper, StartCalendarInterval 03:35 daily,
 // CLEAN_FILES_OLDER_THAN_DAYS=3, deleting FILES by atime and leaving the DIRECTORIES
@@ -87,7 +88,20 @@ const toolRequire = createRequire(path.join(TOOLCHAIN, 'package.json'));
 // the files come back, so the repair below would be invisible to the very build it was for.
 function ensureToolchain() {
   const postject = path.join(TOOLCHAIN, 'node_modules', 'postject');
-  if (esbuildLoads(TOOLCHAIN).ok) {
+  // A working native child can still belong to an old install. Compare
+  // both manifests and the locally installed package before using its API.
+  function currentInstall() {
+    try {
+      for (const name of ['package.json', 'package-lock.json']) {
+        const wanted = fs.readFileSync(path.join(REPO, 'deps', 'clode', name));
+        if (!wanted.equals(fs.readFileSync(path.join(TOOLCHAIN, name)))) return false;
+      }
+      const manifest = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+      const local = manifest(path.join(TOOLCHAIN, 'node_modules', 'esbuild', 'package.json'));
+      return local.version === manifest(path.join(TOOLCHAIN, 'package.json')).devDependencies.esbuild;
+    } catch { return false; }
+  }
+  if (currentInstall() && esbuildLoads(TOOLCHAIN).ok) {
     try { stagePostject(postject); return; }
     catch (e) { console.error(`toolchain: repairing postject: ${e.message}`); }
   }
@@ -108,9 +122,9 @@ function ensureToolchain() {
   // it must be named HERE — by the code that knows which directory it was trying to
   // fill and why — rather than by the loader forty lines on.
   const after = esbuildLoads(TOOLCHAIN);
-  if (!after.ok) {
+  if (!after.ok || !currentInstall()) {
     throw new Error(`toolchain: esbuild does not load from ${TOOLCHAIN} even after \`npm ${cmd[0]}\` `
-      + `reported success there: ${after.why}\n`
+      + `reported success there: ${after.why || 'incomplete or mismatched install'}\n`
       + '  This dir is a CACHE in scratch space (scripts/build-scratch.cjs), so the likely causes are\n'
       + '  a partially-emptied tree (macOS reaps $TMPDIR files by atime) or an install that could not\n'
       + '  fetch esbuild\'s platform binary.\n'
@@ -166,7 +180,7 @@ function esbuildBundle() {
       __CLODE_BUNDLE_VERSION__: JSON.stringify(repoVersion()),
       __CLODE_BAKED_TJS_PIN__: JSON.stringify(bakedTjsPin()),
       // the upstream version this clode is released with: libexec/clode-build.cjs versionSkew
-      __CLODE_BAKED_UPSTREAM_PIN__: JSON.stringify(require('../libexec/upstream-pin.cjs').upstreamPin(REPO) || ''),
+      __CLODE_BAKED_UPSTREAM_PIN__: JSON.stringify(require('../libexec/upstream-pin.cjs').pinIn(path.join(REPO, 'UPSTREAM_PIN')) || ''),
       __CLODE_BAKED_ENGINE_RECIPE__: JSON.stringify(bakedEngineRecipe()),
     },
     outfile: bundle,
@@ -190,9 +204,11 @@ function esbuildNaudeEntry() {
   return bundle;
 }
 
+const inputs = graph.bundleDigest(REPO, graph.bundleSources({ repo: REPO }));
 ensureToolchain();
 stagePostject(path.join(TOOLCHAIN, 'node_modules', 'postject'), path.join(OUT, 'postject'));
 const bundle = esbuildBundle();
 console.error(`esbuild → ${bundle}`);
 const naudeEntryBundle = esbuildNaudeEntry();
 console.error(`esbuild → ${naudeEntryBundle}`);
+fs.writeFileSync(path.join(OUT, graph.BUNDLE_RECEIPT), graph.bundleReceipt(REPO, OUT, { before: inputs }));

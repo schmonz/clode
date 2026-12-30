@@ -9,6 +9,9 @@
 # then hands the runner to it. Type `./build.sh` and you get the artifact the graph's root
 # step produces; pass arguments and they go to the runner verbatim (`./build.sh --help`).
 #
+# Resolution happens even for --plan and --help. A cold cache can cost a range
+# request to the pinned release. Set CLODE_TJS to a local engine for offline use.
+#
 # WHY IT IS NAMED `build.sh` AND NOT `build`. `build/` is a directory in every working
 # checkout — the scratch bundle and the built binaries live there — and on a
 # case-insensitive filesystem (macOS's default, where this repo is developed) a file cannot

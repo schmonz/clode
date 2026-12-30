@@ -161,11 +161,12 @@ function bundleOutputNamesFrom(src) {
   return out;
 }
 
+const BUNDLE_RECEIPT = 'bundle-inputs.json';
 function bundleOutputNames() {
   const bundles = bundleOutputNamesFrom(
     fs.readFileSync(path.join(REPO, 'scripts', 'build-clode-main.mjs'), 'utf8'));
   const { POSTJECT } = require('../libexec/clode-blobulate.cjs');
-  return bundles.concat(Object.keys(POSTJECT).map((name) => 'postject/' + name));
+  return bundles.concat(BUNDLE_RECEIPT, Object.keys(POSTJECT).map((name) => 'postject/' + name));
 }
 
 // Those same bundles, as paths under the context's build tree.
@@ -175,8 +176,8 @@ function bundleOutputPaths(ctx) {
 
 // Everything build-clode-main.mjs bundles or bakes in, DERIVED in both halves.
 //
-// The libexec set is WALKED, deliberately the same superset rule libexec/clode-build.cjs's
-// own stale-bundle gate uses ("newest mtime under libexec/*.cjs") rather than a clever
+// The libexec set is WALKED, deliberately the same superset rule the checkout's
+// stale-bundle gate uses for operator-supplied bundles rather than a clever
 // per-module require walk: obviously correct beats clever, and a new libexec module is an
 // input the day it lands. AppleDouble `._*` sidecars are excluded — this mount sprays them
 // and they are not sources (see [[git-gc-fails-appledouble]]).
@@ -252,6 +253,33 @@ function bundleInputs(ctx) {
   return out;
 }
 
+// A sync to another machine can change every mtime. Bind the portable
+// bundle pair to source bytes and names, including all baked recipe inputs.
+// The receipt travels with the pair, never inside the shipped builder.
+function bundleSources(ctx) {
+  const { requireClosure } = require('./lib/evidence-inputs.cjs');
+  const entries = ['libexec/clode-main.cjs', 'libexec/naude-entry.cjs'];
+  return [...new Set([...bundleInputs(ctx), EMITTER_REL, 'scripts/lib/evidence-inputs.cjs',
+    ...recipeFiles(), ...requireClosure(ctx.repo, entries)])];
+}
+
+function bundleDigest(repo, files, main) {
+  const { createHash } = require('node:crypto');
+  const hash = createHash('sha256');
+  for (const rel of files) {
+    const bytes = fs.readFileSync(main && rel === 'clode-main.bundle.cjs' ? main : path.join(repo, rel));
+    hash.update(JSON.stringify([rel, bytes.length])).update(bytes);
+  }
+  return hash.digest('hex');
+}
+
+function bundleReceipt(repo, dir, { before, main } = {}) {
+  const inputs = bundleDigest(repo, bundleSources({ repo }));
+  if (before && inputs !== before) throw new Error('bundle inputs changed during build');
+  const outputs = bundleDigest(dir, bundleOutputNames().filter(name => name !== BUNDLE_RECEIPT), main);
+  return JSON.stringify({ inputs, outputs }) + '\n';
+}
+
 function posixRel(repo, abs) {
   return path.relative(repo, abs).split(path.sep).join('/');
 }
@@ -296,9 +324,13 @@ function targets(tier) {
 // none, and the caller then gets the step's own native answer — honest, because a target
 // with no leg descriptor has nothing to say about where anything runs.
 function legsNamed(name, tier) {
-  const { legsFor } = require('./tjs-legs.mjs');
-  return legsFor(tier || 'release').filter(
-    (l) => l.leg === name || canonical.targetName(l.leg) === name);
+  // Explicit --target needs the ESM fleet manifest. A native/guest
+  // invocation without it stays entirely on the Node-free path.
+  const selected = tier || 'release';
+  const rows = globalThis.tjs
+    ? JSON.parse(execFileSync('node', [path.join(__dirname, 'tjs-legs.mjs'), selected], { encoding: 'utf8' }))
+    : require('./tjs-legs.mjs').legsFor(selected);
+  return rows.filter((l) => l.leg === name || canonical.targetName(l.leg) === name);
 }
 
 // WHERE a leg's engine compile happens, derived from the leg descriptor: a cross toolchain
@@ -934,6 +966,9 @@ function reusePaths(ctx) {
   const outputs = (id) => stepById(id).outputs(ctx);
   const inputs = (id) => stepById(id).inputs(ctx);
   const local = path.join(ctx.repo, 'deps', 'claude', 'node_modules');
+  // Assembly checks the same sources as the emitter. The receipt crosses
+  // an argv boundary under tjs, so send these names just once.
+  const bundle = new Set(inputs('bundle.clode-main'));
   return {
     repo: ctx.repo, target: ctx.target,
     common: under(ENTRY_REL, GRAPH_REL, 'scripts/build-runner.cjs', '.tool-versions', 'package.json'),
@@ -944,10 +979,9 @@ function reusePaths(ctx) {
       'libexec/path-lookup.cjs'),
     checkout: ctx.checkout,
     compiled: outputs('engine.compile'),
-    bundle: inputs('bundle.clode-main').concat(under(EMITTER_REL, 'UPSTREAM_PIN',
-      'scripts/engine-recipe.cjs', 'scripts/lib', 'libexec')),
+    bundle: [...bundle, ...under('scripts/lib', 'libexec')],
     bundles: outputs('bundle.clode-main'),
-    assembly: inputs(ROOT_ID),
+    assembly: inputs(ROOT_ID).filter(file => !bundle.has(file)),
     sources: under('scripts', 'libexec', 'deps/claude/package.json', 'deps/claude/package-lock.json'),
     signature: path.join(depsStore(ctx.env), '.deps-sig'),
     modules: fs.existsSync(local) ? local : path.join(depsStore(ctx.env), 'node_modules'),
@@ -1013,7 +1047,7 @@ const STEPS = [
     // build-only toolchain is DERIVED and attached by attachProvisions() below, from the
     // entry points this step actually runs. See that function for why a hand-placed field
     // was the wrong shape.
-    inputs: (ctx) => absAll(ctxOf(ctx), bundleInputs(ctxOf(ctx))),
+    inputs: (ctx) => absAll(ctxOf(ctx), bundleSources(ctxOf(ctx))),
     outputs: (ctx) => bundleOutputPaths(ctxOf(ctx)),
     count: () => bundleOutputNames().length,
     run: (ctx) => runNode(ctxOf(ctx), ['scripts/build-clode-main.mjs']),
@@ -1031,7 +1065,15 @@ const STEPS = [
       const c = ctxOf(ctx);
       const inputs = [c.engine];
       if (c.env.CLODE_TARGET_TEMPLATE) inputs.push(c.env.CLODE_TARGET_TEMPLATE);
-      return inputs.concat(bundleOutputPaths(c));
+      if (c.env.CLODE_MAIN_BUNDLE) {
+        const main = path.resolve(c.repo, c.env.CLODE_MAIN_BUNDLE);
+        return inputs.concat(bundleOutputNames().filter(n => n !== BUNDLE_RECEIPT)
+          .map(n => n === 'clode-main.bundle.cjs' ? main : path.join(path.dirname(main), n)));
+      }
+      // Stage0 validates the transferred receipt against the checkout,
+      // even under --needs assume. Resolve names from the graph's own
+      // tree (as for recipeFiles) before mapping to the destination.
+      return inputs.concat(bundleOutputPaths(c), absAll(c, bundleSources({ repo: REPO })));
     },
     outputs: (ctx) => [path.resolve(ctxOf(ctx).repo, ctxOf(ctx).out)],
     run: (ctx) => {
@@ -1129,7 +1171,8 @@ function steps(opts) {
   const o = opts || {};
   attachProvisions();
   if (!o.target) return STEPS.slice();
-  return STEPS.map((s) => Object.assign({}, s, { runsOn: runsOnFor(s, o.target, o.tier) }));
+  const selected = legsNamed(o.target, o.tier);
+  return STEPS.map((s) => Object.assign({}, s, { runsOn: runsOnForLegs(s, selected, o.target) }));
 }
 
 function stepById(id) {
@@ -1376,6 +1419,7 @@ module.exports = {
   steps, stepById, orderedSteps, select, topoOrder, sh,
   legs, targets, legsNamed, runsOnFor, runsOnForLegs, engineHomeForLeg, blobulateHomeForLeg,
   defaultContext, reusePaths,
+  BUNDLE_RECEIPT, bundleDigest, bundleSources, bundleReceipt,
   recipeFiles, patchCount, bundleInputs, emitterInputPaths, EMITTER_REL,
   bundleOutputNames, bundleOutputNamesFrom, bundleOutputPaths,
   evaluate,

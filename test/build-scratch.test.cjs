@@ -169,11 +169,11 @@ test('probeExec cleans up after a failed probe', () => {
   assert.deepStrictEqual(fs.readdirSync(dir), []);
 });
 
-test('candidate order is CLODE_BUILD_SCRATCH, TMPDIR, tmpdir, cache', () => {
+test('candidate order is CLODE_BUILD_SCRATCH, cache, TMPDIR, tmpdir', () => {
   const names = S.scratchCandidates({
     CLODE_BUILD_SCRATCH: '/a', TMPDIR: '/b', HOME: '/h',
   }).map((c) => c.name);
-  assert.deepStrictEqual(names, ['CLODE_BUILD_SCRATCH', 'TMPDIR', 'os.tmpdir()', 'cacheBase']);
+  assert.deepStrictEqual(names, ['CLODE_BUILD_SCRATCH', 'cacheBase', 'TMPDIR', 'os.tmpdir()']);
 });
 
 test('scratchRoot picks the first exec-able candidate outside a checkout', () => {
@@ -185,7 +185,7 @@ test('scratchRoot picks the first exec-able candidate outside a checkout', () =>
 test('scratchRoot SKIPS a candidate inside a checkout and falls through', () => {
   const inTree = path.join(fakeCheckout(), '.matrix', 'tjs-vendor');
   const good = fs.mkdtempSync(path.join(os.tmpdir(), 'fallthrough-'));
-  const root = S.scratchRoot({ CLODE_BUILD_SCRATCH: inTree, TMPDIR: good, HOME: process.env.HOME });
+  const root = S.scratchRoot({ CLODE_BUILD_SCRATCH: inTree, CLODE_CACHE: inTree, TMPDIR: good, HOME: process.env.HOME });
   assert.strictEqual(root, good);
 });
 
@@ -267,4 +267,27 @@ test('artifactDir DOES stay in the checkout — it is the copy-back target', () 
   const repo = path.resolve(__dirname, '..');
   const d = PT.artifactDir(repo, { version: '0.0.0' });
   assert.strictEqual(d.startsWith(path.join(repo, 'build')), true, `artifactDir moved: ${d}`);
+});
+
+test('durable build paths follow clode cache precedence and fall back on noexec', () => {
+  const home = path.join(os.tmpdir(), 'home');
+  const env = { HOME: home, TMPDIR: path.join(os.tmpdir(), 'tmp') };
+  const probe = () => ({ ok: true });
+  for (const [key, expected] of [
+    ['HOME', '.cache/clode'], ['XDG_CACHE_HOME', 'clode'],
+    ['CLODE_STATE_ROOT', 'cache/clode'], ['CLODE_CACHE', ''],
+  ]) {
+    env[key] = home;
+    assert.strictEqual(S.buildPath('tjs', { env, probe }), path.join(home, expected, 'scratch', 'tjs'));
+  }
+  assert.strictEqual(S.scratchRoot(env, { probe: dir => ({ ok: dir === env.TMPDIR }) }), env.TMPDIR);
+});
+
+test('scratch refuses an uncreated path through a symlink into the source tree', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cache-location-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const link = path.join(root, 'alias');
+  fs.symlinkSync(path.join(fakeCheckout(), 'libexec'), link, 'junction');
+  const env = { CLODE_CACHE: path.join(link, 'unused'), TMPDIR: root };
+  assert.strictEqual(S.scratchRoot(env, { probe: () => ({ ok: true }) }), root);
 });

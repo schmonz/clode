@@ -1350,3 +1350,12 @@ shTest('a refusal by the runner is the entry point\'s exit status, not a shell o
   assert.match(`${r.stdout}${r.stderr}`, /no\.such\.step/,
     'the runner\'s refusal must reach the developer verbatim, not be reworded by the shell');
 });
+
+test('an explicit Windows output plans under the shim with the same leg metadata as Node', t => {
+  if (!TJS || !fs.existsSync(TJS)) return t.skip('no tjs available');
+  const argv = ['--plan', '--target', 'windows-amd64', '--out', 'my folder/tool'];
+  const lines = [];
+  R.runGraph({ ...R.parseArgs(argv), logFn: l => lines.push(l) });
+  assert.deepStrictEqual(planUnderTjs(argv), lines);
+  assert.match(lines.at(-1), /out=my folder\/tool\.exe$/);
+});

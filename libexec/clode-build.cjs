@@ -26,9 +26,9 @@
 //
 // Usage: clode build [--out PATH]        (default ./quaude-<bundle-id>)
 //        clode bootstrap [--out PATH] (default ./clode-native)
-// Env:   CLODE_TJS         — the tjs template binary (default <root>/build/tjs/tjs)
+// Env:   CLODE_TJS         — the tjs template binary (default embedded template or platform-specific build scratch)
 //        CLODE_MAIN_BUNDLE — the esbuilt clode-main bundle for bootstrap (default:
-//                            newest build/*/clode-main.bundle.cjs)
+//                            build/bundle/clode-main.bundle.cjs)
 //
 // bootstrap blobulates the BUILDER itself: the same trailer format with role "builder"
 // — the esbuilt clode-main bundle as a SOURCE entry (65KB; bytecode would force
@@ -1348,12 +1348,40 @@ function carveVerdict({ naude, self, providerPlatform, target, hostPlatform, env
 // clode build [--out PATH]. Returns the exit status (0 on success). Injectable
 // bits (env/stderr/stdout) keep the unit-testable surface consistent with the
 // sibling subcommand modules.
-// A prebuilt esbuilt bundle (build/<dir>/clode-main.bundle.cjs for `clode bootstrap`, the checkout's
-// build/bundle/naude-entry.bundle.cjs for naude) freezes libexec as of whenever it was
-// built; a stale one builds a WRONG product silently. The rule, stated once for both
-// sites: the bundle must be no older than any libexec/*.{cjs,mjs,js} — deliberately the
-// simple "newest mtime under libexec" (a superset of each bundle's real require graph)
-// rather than a per-module dependency walk; obviously correct beats clever here.
+// Only checkout builds can consume a loose bundle. Load their graph
+// dynamically so the shipped builder has no dependency on the source tree.
+function verifyBundlePair(root, dir, main) {
+  const graph = require(path.join(root, 'scripts', 'build-graph.cjs'));
+  const saved = fs.readFileSync(path.join(dir, graph.BUNDLE_RECEIPT), 'utf8');
+  if (saved !== graph.bundleReceipt(root, dir, { main })) throw new Error('bundle or input bytes changed');
+}
+
+function bootstrapBundle(root, libexec, override) {
+  const declared = path.join(root, 'build', 'bundle', 'clode-main.bundle.cjs');
+  const bundle = override || declared;
+  const dir = path.dirname(bundle);
+  const fix = 'run ./build.sh --only bundle.clode-main (scripts/build-clode-main.mjs)';
+  if (!fs.existsSync(bundle)) throw new Error(`no esbuilt clode-main bundle at '${bundle}' (CLODE_MAIN_BUNDLE) — ${fix}`);
+  // Operator-built pairs predate receipts. Preserve their explicit opt-in
+  // and freshness gate. A missing receipt in the default tree is a miss.
+  if (override && path.resolve(bundle) !== declared && !fs.existsSync(path.join(dir, 'bundle-inputs.json'))) {
+    const stale = staleLibexecSource(bundle, libexec);
+    if (stale) throw new Error(`${bundle} is older than libexec/${stale} — ${fix}`);
+    const built = fs.statSync(bundle).mtimeMs;
+    for (const pin of ['VERSION', 'UPSTREAM_PIN', 'engine/PINS.md']) {
+      const input = path.join(root, pin);
+      if (fs.existsSync(input) && fs.statSync(input).mtimeMs > built) {
+        throw new Error(`stale bundle at ${bundle}: older than ${pin} — ${fix}`);
+      }
+    }
+  } else {
+    try { verifyBundlePair(root, dir, bundle); }
+    catch (e) { throw new Error(`stale bundle at ${bundle}: ${e.message} — ${fix}`); }
+  }
+  return bundle;
+}
+
+// Legacy and operator-supplied bundles must postdate every libexec source.
 // AppleDouble sidecars (this mount litters libexec/._*.cjs — see git-gc-fails-appledouble)
 // are not sources, and their mtimes drift independently of the file they shadow, so they
 // would make the gate cry wolf on a genuinely fresh bundle. Subdirectories count (libexec/node-shim/**: an edit to
@@ -1547,16 +1575,17 @@ async function clodeBuildIn(args, opts) {
     }
     const assembleRoot = blobulatedBuilder ? payloadDir : ROOT;
     const effLibexec = blobulatedBuilder ? path.join(payloadDir, 'libexec') : opts.libexec;
-    // A checkout assembles the PREBUILT build/bundle/naude-entry.bundle.cjs, which nothing
-    // here rebuilds: after a pull that changed libexec it would bake the OLD entry code
-    // silently. The same rule as `clode bootstrap`'s clode-main bundle (staleLibexecSource), checked
-    // before any staging. (A blobulated builder carries its bundle in the payload, built
-    // with it, so it cannot be stale this way.)
+    // A checkout must validate the prebuilt pair before staging. A native
+    // builder carries the pair in its payload and needs no source tree.
     if (!blobulatedBuilder) {
       const naudeBundle = path.join(ROOT, 'build', 'bundle', 'naude-entry.bundle.cjs');
-      const staleSrc = fs.existsSync(naudeBundle) && staleLibexecSource(naudeBundle, opts.libexec);
-      if (staleSrc) {
-        return fail(`build naude: ${naudeBundle} is older than libexec/${staleSrc} — a stale bundle would build a naude from OLD code; re-run \`node scripts/build-clode-main.mjs\` and try again`);
+      if (fs.existsSync(path.join(ROOT, 'scripts', 'build-graph.cjs')) && fs.existsSync(naudeBundle)) {
+        try { verifyBundlePair(ROOT, path.dirname(naudeBundle)); }
+        catch (e) { return fail(`build naude: stale bundle at ${naudeBundle}: ${e.message} — run ./build.sh --only bundle.clode-main`); }
+      } else {
+        // Legacy layouts without the graph retain the source freshness check.
+        const staleSrc = fs.existsSync(naudeBundle) && staleLibexecSource(naudeBundle, opts.libexec);
+        if (staleSrc) return fail(`build naude: ${naudeBundle} is older than libexec/${staleSrc} — re-run node scripts/build-clode-main.mjs`);
       }
     }
 
@@ -2031,49 +2060,9 @@ async function clodeBuildIn(args, opts) {
     report.start('extract');
     let stageDir, key, providerPlatform, scanned = null;
     if (self) {
-      let bundle = env.CLODE_MAIN_BUNDLE;
-      if (bundle) {
-        if (!fs.existsSync(bundle)) return fail(`bootstrap: no esbuilt clode-main bundle at '${bundle}' (CLODE_MAIN_BUNDLE)`);
-      } else {
-        // Newest build/*/clode-main.bundle.cjs. `node scripts/build-clode-main.mjs`
-        // now writes ONE unkeyed copy at build/bundle/ (the bundle is platform-
-        // INDEPENDENT pure JS — see that script's OUT comment), so this usually
-        // finds exactly one candidate. The scan itself stays GENERIC (any
-        // build/* subdir) rather than hardcoding build/bundle/: a long-lived dev
-        // box's build/ tree can still carry old per-platform-tag-dir bundles
-        // from before this layout existed (gitignored litter, never migrated —
-        // see scripts/platform-tag.cjs's file header), and "newest wins" must
-        // keep working across both layouts without special-casing either.
-        let newest = null;
-        try {
-          for (const d of fs.readdirSync(path.join(ROOT, 'build'))) {
-            const c = path.join(ROOT, 'build', d, 'clode-main.bundle.cjs');
-            try {
-              const m = fs.statSync(c).mtimeMs;
-              if (!newest || m > newest.m) newest = { c, m };
-            } catch { /* not this dir */ }
-          }
-        } catch { /* no build dir */ }
-        if (!newest) {
-          return fail('bootstrap: no esbuilt clode-main bundle found (run `node scripts/build-clode-main.mjs`, or set CLODE_MAIN_BUNDLE)');
-        }
-        bundle = newest.c;
-      }
-      // The bundle freezes clode's own logic as of whenever it was esbuilt, so a
-      // stale one silently blobulates a WRONG builder — this has already bitten once
-      // (the sparc cross-blobulate campaign hit an 8-day-stale bundle that crashed
-      // inside the blobulated builder's extractIfNeeded; the fix at the time was a
-      // convention — "run build-clode-main.mjs first" — and conventions don't hold,
-      // as this same skew recurring here proves). So this is a hard gate, not a
-      // warning: fail loud and name the exact command rather than blobulate a builder
-      // that answers a dead flag surface (the rule: staleLibexecSource). Applies
-      // even when CLODE_MAIN_BUNDLE was set explicitly: an
-      // override picks WHICH bundle, not whether it's fresh, and the failure mode
-      // (wrong builder blobulated silently) is identical either way.
-      const staleSrc = staleLibexecSource(bundle, libexec);
-      if (staleSrc) {
-        return fail(`bootstrap: ${bundle} is older than libexec/${staleSrc} — a stale bundle would blobulate a WRONG builder (dead flag surface / extractIfNeeded crash); re-run \`node scripts/build-clode-main.mjs\` and try again`);
-      }
+      let bundle;
+      try { bundle = bootstrapBundle(ROOT, libexec, env.CLODE_MAIN_BUNDLE); }
+      catch (e) { return fail('bootstrap: ' + e.message); }
       stageDir = path.join(work, 'stage');
       fs.mkdirSync(stageDir, { recursive: true });
       fs.copyFileSync(bundle, path.join(stageDir, 'clode-main.bundle.cjs'));
@@ -2482,6 +2471,6 @@ module.exports = {
   readDirectDeps, computeDepClosure, assertClosureMatchesLockfile,
   scanBareSpecifiers, scannableTexts, specifierPackageName, isBuiltinSpecifier, shimProvidedModules,
   assertNoUnknownBareSpecifiers, KNOWN_UNREACHABLE, resolveClaudeNmDir,
-  resolveManifest, releaseBaseUrl, thisTjsPin, staleLibexecSource,
+  resolveManifest, releaseBaseUrl, thisTjsPin, staleLibexecSource, bootstrapBundle, verifyBundlePair,
   STAGE_REQUEST_ENV, runStageRequest, stageRelaunchArgv, isStageRequestPath, stageInChild, STAGE_CHILD_REFUSAL,
 };
