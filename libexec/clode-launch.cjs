@@ -11,7 +11,7 @@ const { clodeDataDir } = require('./clode-paths.cjs');
 // The one home of "is this an executable file" (X_OK does not answer that on Windows; test/windows-path-ratchet).
 const { isExecutableFile } = require('./path-lookup.cjs');
 const { checkLauncherFloor } = require('./machine-code-policy.cjs');
-const { blobulateBaude, readTrailerFromFile, carriesBlink, hostTag } = require('./baude-blobulate.cjs');
+const { payloadHash, blobulateBaude, readTrailerFromFile, carriesBlink, hostTag } = require('./baude-blobulate.cjs');
 const { elfFacts } = require('./upstream-format.cjs');
 
 const KEEP_NEWEST = 2;
@@ -123,16 +123,14 @@ function defaultBlobulateInputs(env) {
   return { blink: path.join(root, 'blink'), loader: path.join(root, 'musl', 'lib', 'ld-musl-x86_64.so.1') };
 }
 
-// Was the baude at `out` blobulated from these inputs? It begins with this Blink (carriesBlink), and its trailer's
-// loader and claude lengths are those files' sizes now: an input replaced under the same name (a re-fetch after a
-// checksum mismatch, a hand-placed file) is blobulated again, not served from the old baude. Sizes, not hashes: the
-// payload hash would mean reading ~324 MB per launch, and a same-size replacement is what clode's own fetch
-// verification (the manifest sha256) is for.
-function blobulatedFrom(out, { blink, loader, claude }) {
+// The checkout translator selects by digest, so its packaged version
+// must also match after an equal-length guest or loader replacement.
+function blobulatedFrom(out, { blink, loader, claude, verifyPayload }) {
   if (!carriesBlink(out, blink)) return false;
   const t = readTrailerFromFile(out);
   try {
-    return !!t && t.loaderLen === fs.statSync(loader).size && t.claudeLen === fs.statSync(claude).size;
+    return !!t && t.loaderLen === fs.statSync(loader).size && t.claudeLen === fs.statSync(claude).size &&
+      (!verifyPayload || t.sha256 === payloadHash(loader, claude));
   } catch { return false; }
 }
 
@@ -164,7 +162,7 @@ async function prepare(versionPath, route, env = process.env, opts = {}) {
     if (!fs.existsSync(p)) throw new Error(`clode: baude needs ${p}, which does not exist (build it with scripts/build-blink.sh)`);
   }
   const out = path.join(clodeDataDir(env), 'baude', version);
-  if (fs.existsSync(out) && blobulatedFrom(out, { blink, loader, claude: versionPath })) return out;
+  if (fs.existsSync(out) && blobulatedFrom(out, { blink, loader, claude: versionPath, verifyPayload: opts.verifyPayload })) return out;
   fs.mkdirSync(path.dirname(out), { recursive: true });
   sweepDeadPartials(path.dirname(out), BLOBULATE_PARTIAL);
   await (opts.blobulate || blobulateBaude)({ blink, loader, claude: versionPath, version, out });

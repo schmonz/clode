@@ -1,0 +1,59 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync, execFileSync } = require('node:child_process');
+const { fixtureArgs, LOADER_NAME } = require('./baude-fixtures.cjs');
+const { sha256Of } = require('../libexec/clode-net.cjs');
+const { clodeDataDir } = require('../libexec/clode-paths.cjs');
+const { config, finish } = require('../tools/lift/switch.cjs');
+
+test('checkout baude runs generated blocks for the selected packaged input', t => {
+  const { LIFT_CHECKOUT_BUILD, BLINK_BUILT } = process.env;
+  if (!LIFT_CHECKOUT_BUILD || !BLINK_BUILT || process.platform !== 'linux' || process.arch !== 'x64')
+    return t.skip('set LIFT_CHECKOUT_BUILD and BLINK_BUILT on Linux x64');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'checkout-lift-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const log = path.join(root, 'blink.log');
+  const env = { HOME: root, PATH: process.env.PATH, TMPDIR: root, CLODE_FORCE_ROUTE: 'baude',
+    CLODE_LIFT_WORK: path.join(root, 'work'), CLODE_LIFT_BUILD: path.resolve(LIFT_CHECKOUT_BUILD),
+    CLODE_LIFT_STAGE: root, BLINK_LOG_FILENAME: log, BLINK_LIFT_TRACE: '1' };
+  const data = clodeDataDir(env);
+  const version = '2.1.353';
+  const guest = path.join(data, 'baude-inputs', version);
+  fs.mkdirSync(path.dirname(guest), { recursive: true });
+  fs.symlinkSync(path.resolve(BLINK_BUILT), path.join(data, 'blink'));
+  const loader = path.resolve(BLINK_BUILT, 'musl/lib', LOADER_NAME);
+  const marker = path.join(root, 'marker.S');
+  fs.writeFileSync(marker, '.section .bun_aot,"a"\n.byte 0\n.section .note.GNU-stack,"",@progbits\n');
+  execFileSync('cc', [marker, ...fixtureArgs('liftpartial-musl', guest, loader)]);
+  const nm = execFileSync('nm', [guest], { encoding: 'utf8' });
+  const start = parseInt(nm.split('\n').find(l => l.endsWith(' L_partial')), 16);
+  const end = parseInt(nm.split('\n').find(l => l.endsWith(' L_partial_second')), 16);
+  assert.equal(end - start, 3);
+  function launch(translated, disabled = false, expected = '42\n') {
+    fs.rmSync(log, { force: true });
+    const r = spawnSync(process.execPath, ['scripts/stage0.mjs', 'run'], {
+      env: { ...env, CLODE_LIFT: disabled ? '0' : '1' }, encoding: 'utf8', timeout: 30000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, expected);
+    const lines = fs.readFileSync(log, 'utf8');
+    assert.deepEqual(lines.match(/lift-trace: .*/g) || [],
+      translated ? ['lift-trace: ' + start.toString(16) + ' ' + end.toString(16)] : [], lines);
+  }
+  launch(false);
+  const hash = sha256Of(guest);
+  fs.writeFileSync(path.join(root, version + '-' + hash + '.map'),
+    hash + '\nfunctions-v1\n' + start + ' ' + end + ' 1\n');
+  finish({ version, path: guest }, config(env));
+  launch(true);
+  launch(false, true);
+  const replacement = fs.readFileSync(guest);
+  const pos = replacement.indexOf('42\n1042\n');
+  assert.ok(pos >= 0 && pos === replacement.lastIndexOf('42\n1042\n'));
+  replacement.write('43\n', pos);
+  fs.writeFileSync(guest, replacement);
+  launch(false, false, '43\n');
+});

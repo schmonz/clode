@@ -854,3 +854,23 @@ test('prune-unpack-cache: a running baude moved out of the baude dir keeps its p
   pruneVersions(s.d, { keep: [], env: s.env });
   assert.ok(!s.left().includes(sha256), 'control: removed once it has exited');
 });
+
+test('prepare verifies equal-size guest and loader replacements for a translated checkout', async () => {
+  const d = tmp();
+  mk(d, '2.1.353', 0o755, elfExe(MUSL));
+  const v = path.join(d, '2.1.353');
+  const { env, inputs } = baudeEnv();
+  const run = () => prepare(v, 'baude', env, { ...inputs, verifyPayload: true });
+  const out = await run();
+  const original = fs.statSync(out).ino;
+  await run();
+  assert.equal(fs.statSync(out).ino, original);
+  for (const input of [v, inputs.loader]) {
+    const bytes = fs.readFileSync(input);
+    bytes[input === v ? 9 : 0] ^= 1;
+    fs.writeFileSync(input, bytes);
+    const before = readTrailer(fs.readFileSync(out));
+    await run();
+    assert.notEqual(readTrailer(fs.readFileSync(out)).sha256, before.sha256);
+  }
+});

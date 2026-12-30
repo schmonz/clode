@@ -369,7 +369,8 @@ async function prepareVersion(v, c) {
   if (route === 'baude' && baudeRefusal(c.env)) throw new Error(baudeRefusal(c.env));
   knownFormat(v, c.env, c.detect);
   const exe = await prepare(v.path, route, c.env,
-    { blink: c.blink, loader: c.loader, blobulate: c.blobulate, checkInput: c.checkInput });
+    { blink: c.blink, loader: c.loader, blobulate: c.blobulate, checkInput: c.checkInput,
+      verifyPayload: !!c.chooseLift });
   return { exe, route };
 }
 
