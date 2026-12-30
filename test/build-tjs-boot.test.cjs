@@ -478,6 +478,8 @@ test('build --out plans and passes the same single path to stage0 for the select
     assert.deepStrictEqual(calls, []);
     assert.ok(lines.some(l => l.includes(expected)));
     runner.runGraph(args);
-    assert.deepStrictEqual(calls, [['scripts/stage0.mjs', 'bootstrap', '--out', expected]]);
+    assert.strictEqual(calls.length, 1);
+    assert.deepStrictEqual(calls[0].slice(0, 2), ['scripts/stage0.mjs', 'bootstrap']);
+    assert.deepStrictEqual(calls[0].slice(2), ['--out', expected]);
   }
 });
