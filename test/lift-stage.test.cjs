@@ -67,3 +67,90 @@ test('release staging checks versions, preserves working maps and keeps only num
   fs.writeFileSync(a, 'partial');
   await assert.rejects(invoke(fake), /invalid map/);
 });
+
+test('private watcher queues one delivery at a time and recovers after an unavailable release', async t => {
+  const { watch } = require('../tools/lift/watch.cjs');
+  const { stage } = require('../tools/lift/stage.cjs');
+  const { mirror } = require('../tools/lift/deliver.cjs');
+  const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'watch-test-'));
+  t.after(() => fs.rmSync(top, { recursive: true, force: true }));
+  const root = path.join(top, 'stage');
+  const dest = path.join(top, 'mirror');
+  const args = ['blink', 'build', root, dest, 'latest'];
+  const env = { CLODE_RELEASES_URL: pathToFileURL(top).href };
+  const abort = new AbortController();
+  const warnings = [];
+  let active = 0, calls = 0, waits = 0;
+  const options = {
+    signal: abort.signal, warn: message => warnings.push(message),
+    async run(command, argv) {
+      assert.equal(++active, 1);
+      assert.equal(command, '/tools/big-job');
+      assert.deepEqual(argv, ['--cpus', '2', '--minutes', '45', '--name', 'clode: private map latest',
+        '--', process.execPath, require.resolve('../tools/lift/deliver.cjs'), ...args]);
+      const version = ++calls === 1 ? '1.0.1' : '1.0.2';
+      fs.writeFileSync(path.join(top, 'latest'), version);
+      if (calls !== 2) {
+        const dir = path.join(top, version);
+        fs.mkdirSync(path.join(dir, 'linux-x64-musl'), { recursive: true });
+        fs.writeFileSync(path.join(dir, 'linux-x64-musl', 'claude'), version);
+        fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({
+          platforms: { 'linux-x64-musl': { checksum: sha(version) } },
+        }));
+      }
+      try {
+        const src = await stage('blink', 'build', root, 'latest', env,
+          () => sha(version) + '\nfunctions-v1\n100 101 1\n');
+        mirror(src, dest);
+        if (calls === 3) abort.abort();
+      } finally { active--; }
+    },
+    async wait(ms) {
+      assert.equal(ms, 900000);
+      assert.equal(active, 0);
+      assert.ok(++waits <= 2);
+    },
+  };
+  await watch('/tools/big-job', args, options);
+  assert.equal(calls, 3);
+  assert.equal(waits, 2);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /manifest/);
+  for (const version of ['1.0.1', '1.0.2']) {
+    const file = path.join(dest, version + '-' + sha(version) + '.map');
+    assert.equal(fs.readFileSync(file + '.sha256', 'utf8'), sha(fs.readFileSync(file)) + '\n');
+  }
+  await assert.rejects(watch('relative', args, options), /scheduler/);
+});
+
+test('watcher reports a refused slot, drains a pending job and wakes from sleep on shutdown', async () => {
+  const { watch, deliver } = require('../tools/lift/watch.cjs');
+  const args = ['blink', 'build', 'stage', 'mirror', 'stable'];
+  const stop = new AbortController();
+  let runs = 0;
+  const warnings = [];
+  let complete = false;
+  await watch('/big-job', args, {
+    signal: stop.signal, warn: msg => warnings.push(msg), wait: async () => {},
+    async run(...command) {
+      if (++runs > 2) { stop.abort(); throw new Error("unexpected extra cycle"); }
+      await deliver(...command, () => {
+        const job = new (require('node:events').EventEmitter)();
+        if (runs === 2) stop.abort();
+        setImmediate(() => {
+          complete = runs === 2;
+          job.emit('close', complete ? 0 : 75, null);
+        });
+        return job;
+      });
+    },
+  });
+  assert.ok(complete);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /stable.*75/);
+  const asleep = new AbortController();
+  await watch('/big-job', args, {
+    signal: asleep.signal,
+    async run() { setImmediate(() => asleep.abort()); },
+  });
+});

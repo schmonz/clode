@@ -3075,3 +3075,13 @@ After streaming the linker hash in 64 KiB chunks it reached the expected
 decode refusal. The two files passed 12, failed zero and skipped the
 execution-only case. The Mac generator and separate Linux x64 execution
 of its output both passed with `node --test test/lift-tool.test.cjs`.
+
+### Private channel watcher
+
+On the Intel Mac, `node --test test/lift-{stage,deliver,prepare}.test.cjs`
+passed seven checks including a missing manifest between two synthetic
+releases, scheduler refusal, recovery and shutdown. With a file-based
+channel and a staged synthetic 1.0.1 map, `node tools/lift/watch.cjs
+"$BIG_JOB" "$BLINK_BUILT" "$BUILD" "$STAGE" "$MIRROR" latest` ran
+one job. The mirror held the map and checksum, cmp returned zero and
+the watcher exited zero after TERM. No service was left running.

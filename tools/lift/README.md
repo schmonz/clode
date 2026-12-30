@@ -540,3 +540,21 @@ hashes for cache identity. The dynamic loader loads those libraries
 before main. The translator checks the manifest, linker and semantics
 at startup via /proc/self/exe. It needs a readable procfs. The private
 install is separate from the shipped clode builder.
+
+### Continuous private map checks
+
+Run a single foreground watcher per channel on a Linux x64 producer.
+Start it outside any existing big-job slot. Set BIG_JOB to the absolute
+scheduler path. Use the same private directories as one-shot delivery.
+
+```sh
+node tools/lift/watch.cjs "$BIG_JOB" "$BLINK_BUILT" "$BUILD" "$PRIVATE_STAGE" "$PRIVATE_MIRROR" latest
+```
+
+Each cycle queues one delivery, waits for completion and releases the
+slot before sleeping for 15 minutes. A failed job, including scheduler
+exit 75, writes a timestamped warning to stderr and retries on the next
+cycle. Monitor stderr for failures. The alternative channel is stable.
+Sending TERM to the watcher PID stops future cycles. The current job
+will finish, including a queued job that has yet to start. Start no
+second watcher until the first one exits. No service is installed.
