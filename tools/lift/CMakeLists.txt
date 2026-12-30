@@ -38,3 +38,7 @@ target_link_libraries(lift-audit-test PRIVATE remill)
 if(NOT LLVM_ENABLE_RTTI)
   target_compile_options(lift-audit-test PRIVATE -fno-rtti)
 endif()
+
+add_executable(lift-runtime runtime.cc)
+target_include_directories(lift-runtime SYSTEM PRIVATE "${remill_root}/include")
+target_link_libraries(lift-runtime PRIVATE "${remill_root}/lib/libxed.a")

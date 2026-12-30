@@ -16,7 +16,7 @@ function image(b) {
     b.readUInt16LE(54) === 56, 'expected an x86-64 ELF executable');
   const ph = Number(b.readBigUInt64LE(32)), count = b.readUInt16LE(56);
   requireMap(count && count <= 1024 && ph >= 64 && ph + count * 56 <= b.length, 'invalid program headers');
-  const loads = [], notes = [];
+  const loads = [], notes = [], images = [];
   for (let i = 0; i < count; ++i) {
     const at = ph + i * 56;
     const type = b.readUInt32LE(at);
@@ -27,7 +27,8 @@ function image(b) {
       requireMap(size <= mem && Number.isSafeInteger(va + mem), 'invalid load');
       if (!mem) continue;
       loads.push({ off, va, size, end: va + mem, flags: b.readUInt32LE(at + 4) & 7 });
-    } else if (type === 4) notes.push({ off, va, size });
+    } else if (type === 0x6fb00002) images.push({ off, va, size });
+    else if (type === 4) notes.push({ off, va, size });
   }
   loads.sort((a, b) => a.va - b.va);
   for (let i = 1; i < loads.length; ++i)
@@ -55,13 +56,17 @@ function image(b) {
     }
   }
   requireMap(id, 'missing build ID');
-  return { code, lo: code[0].va, hi: code.at(-1).end, id };
+  return { code, images, lo: code[0].va, hi: code.at(-1).end, id };
+}
+
+function verifiedImage(guest, expected) {
+  const digest = createHash('sha256').update(guest).digest('hex');
+  requireMap(digest === expected, 'guest digest mismatch');
+  return { ...image(guest), digest };
 }
 
 function makeMap(guest, expected, candidates, recordings) {
-  const digest = createHash('sha256').update(guest).digest('hex');
-  requireMap(digest === expected, 'guest digest mismatch');
-  const { code, lo, hi, id } = image(guest);
+  const { code, lo, hi, id, digest } = verifiedImage(guest, expected);
   const length = Math.ceil((hi - lo) / 8);
   const header = Buffer.alloc(56);
   header.write('4c534e3101000000', 'hex');
@@ -106,7 +111,7 @@ function makeMap(guest, expected, candidates, recordings) {
   return digest + '\nfunctions-v1\n' + rows.join('\n') + '\n';
 }
 
-module.exports = { makeMap };
+module.exports = { makeMap, verifiedImage };
 if (require.main === module) {
   try {
     const [guest, digest, candidates, ...names] = process.argv.slice(2);

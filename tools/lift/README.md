@@ -307,3 +307,19 @@ repeating a recording cannot raise a weight. Unknown PCs, incomplete
 recordings and invalid ranges stop the command before output. This
 format is for register translations. It supplies no poll or null-check
 metadata for generated guest memory access.
+
+Generate the candidate list in a private directory before running map.cjs.
+Use the lift-runtime executable built alongside lift-tool.
+
+```sh
+umask 077
+node tools/lift/candidates.cjs GUEST SHA256 build/lift/lift-runtime > CANDIDATES
+```
+
+Check for exit 0. This scanner supports the measured v6 image layout
+only. It reads compressed function starts, shared code, stub addresses
+and regexp entries. Runtime boundaries are estimates from XED instruction
+lengths, padding and direct calls. A candidate describes a range to
+inspect. The translator still checks each instruction independently.
+Run the map tests with LIFT_RUNTIME set to the helper path to include
+the native scan.

@@ -2844,3 +2844,19 @@ byte for byte (`cmp` exit 0). Both orders of the two inputs produced
 the same 197,672 bytes. The 8,524 numeric rows covered 834,882 distinct
 instruction addresses. `node --test test/lift-map.test.cjs` passed five
 tests including the zero-memory-size segment regression.
+
+### Generating candidates from the pinned guest
+
+On the Intel Mac, `node tools/lift/candidates.cjs GUEST SHA256 LIFT_RUNTIME`
+produced 430,966 ranges for 2.1.353. A row comparison with the step 6
+`relfn rt` and `mkfuncs.py` output found identical kinds and starts.
+The scanner kept operand bytes ending in 0xcc in 72 runtime ranges.
+The last regexp stopped at the executable segment boundary after 3,728
+bytes. The study had included another 1,154,496 bytes beyond that boundary.
+
+Running map.cjs again and comparing the three numeric columns showed
+the same starts and weights. One end in the version map and five in
+the logged-out prompt map increased by one byte each. Both orders still
+produced identical combined maps with 8,524 rows and 834,882 reached PCs.
+`LIFT_RUNTIME=build/lift/lift-runtime node --test test/lift-map.test.cjs`
+with the helper from the private build passed all seven tests.

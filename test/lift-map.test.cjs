@@ -79,3 +79,46 @@ test('an empty load cannot claim file bytes', () => {
   b.writeBigUInt64LE(1n, 232 + 32);
   assert.throws(() => makeMap(b, sha(b), candidates, [seen(0)]), /invalid load/);
 });
+
+test('runtime starts follow padding and cross-segment calls, excluding trailing padding',
+  { skip: !process.env.LIFT_RUNTIME }, () => {
+  const { runtime } = require('../tools/lift/candidates.cjs');
+  assert.equal(runtime(Buffer.from('b0ccccc3', 'hex'), [{ va: 4096, off: 0, size: 4 }],
+    process.env.LIFT_RUNTIME), 'rt 1000 2\nrt 1003 1\n');
+  const bytes = Buffer.from('cce8fd0f0000cc90ccc39090c3cc', 'hex');
+  const code = [{ va: 4096, off: 0, size: 9 }, { va: 8192, off: 9, size: 5 }];
+  assert.equal(runtime(bytes, code, process.env.LIFT_RUNTIME),
+    'rt 1001 5\nrt 1007 1\nrt 2000 3\nrt 2003 1\n');
+});
+
+test('v6 starts include extended entries and stop before non-executable constants', () => {
+  const { aot } = require('../tools/lift/candidates.cjs');
+  const b = Buffer.alloc(1024);
+  b.write('BUNAOT01');
+  for (const [i, v] of [1024, 512, 512, 4096, 384].entries())
+    b.writeBigUInt64LE(BigInt(v), 32 + i * 8);
+  const set = (at, ...values) => values.forEach((x, i) => b.writeUInt32LE(x, at + i * 4));
+  set(72, 6);
+  set(120, 384, 24);
+  set(192, 408, 4);
+  set(256, 412, 32);
+  set(296, 444, 16);
+  set(336, 2, 0, 256);
+  set(372, 320, 480, 32);
+  set(392, 0x80000001, 32, 128);
+  set(408, 100);
+  set(420, 0, 16);
+  set(452, 8);
+  const headers = [{ off: 0, va: 4096, size: 1024 }];
+  const rx = { off: 512, va: 4608, size: 384 };
+  const run = () => aot(b, headers, rx);
+  assert.equal(run(), 'stub 1200 8\nstub 1208 24\naot 1220 68\naot 1280 128\nre 1340 16\nre 1350 48\n');
+  for (const [at, value] of [[72, 7], [120, 500], [392, 0xffffffff],
+    [400, 31], [336, 0xffffffff], [64, 480], [372, 385], [256, 0]]) {
+    const old = b.readUInt32LE(at);
+    set(at, value);
+    assert.throws(run, /AOT/);
+    set(at, old);
+  }
+  assert.throws(() => aot(b, [], rx), /AOT/);
+});
