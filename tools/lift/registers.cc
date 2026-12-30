@@ -29,12 +29,7 @@ Emitter registerEmitter(LLVMContext &ctx) {
     if (!decoder->DecodeInstruction(block.pc, bytes.str(), inst, decoder->CreateInitialContext()) ||
         inst.bytes.size() != bytes.size())
       fail("expected exactly one complete instruction");
-    bool mov = bytes.size() == 5 && bytes[0] == char(0xb8);
-    bool lea = bytes.size() == 3 && bytes[0] == char(0x8d) && bytes[1] == 0x40;
-    if (!mov && !lea) fail("unsupported register instruction");
-
-    auto fn = Function::Create(type, Function::ExternalLinkage,
-                               "block_" + std::to_string(block.pc), m);
+    auto fn = Function::Create(type, Function::ExternalLinkage, "block_0000000000", m);
     fn->setVisibility(GlobalValue::HiddenVisibility);
     auto start = BasicBlock::Create(ctx, "entry", fn);
     auto stop = BasicBlock::Create(ctx, "stop", fn);
@@ -49,14 +44,14 @@ Emitter registerEmitter(LLVMContext &ctx) {
     b.CreateRet(b.CreateIntToPtr(fn->getArg(1), ptr));
     b.SetInsertPoint(run);
     auto rax = b.CreateConstGEP1_64(b.getInt8Ty(), machine, LIFT_OFF_REGS);
-    Value *value;
-    if (mov) {
-      value = b.getInt32(support::endian::read32le(bytes.data() + 1));
-    } else {
-      auto old = b.CreateLoad(b.getInt32Ty(), rax);
-      value = b.CreateAdd(old, b.getInt32(static_cast<int8_t>(bytes[2])));
-    }
+    auto slot = new GlobalVariable(m, b.getInt32Ty(), true, GlobalValue::ExternalLinkage,
+                                   nullptr, "value_0000000000");
+    slot->setVisibility(GlobalValue::HiddenVisibility);
+    slot->setDSOLocal(true);
+    Value *value = b.CreateLoad(b.getInt32Ty(), slot);
+    if (binding(block).form == Form::LeaDisp8)
+      value = b.CreateAdd(b.CreateLoad(b.getInt32Ty(), rax), value);
     b.CreateStore(b.CreateZExt(value, b.getInt64Ty()), rax);
-    b.CreateRet(b.CreateIntToPtr(b.getInt64(block.end), ptr));
+    b.CreateRet(b.CreateIntToPtr(b.CreateAdd(fn->getArg(1), b.getInt64(bytes.size())), ptr));
   };
 }

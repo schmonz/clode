@@ -19,13 +19,20 @@ void emitTable(Module &m, const Image &image) {
   raw_string_ostream out(text);
   out << ".section .rodata\n.balign 8\n.Lentries:\n";
   for (auto pc : slots) {
-    if (pc) out << ".long " << pc << ",block_" << pc << "-.Lentries\n";
+    if (pc) out << ".long " << pc << ",block_" << instance(pc) << "-.Lentries\n";
     else out << ".quad 0\n";
   }
   out << ".Lranges:\n";
   for (auto &b : image.blocks) out << ".quad " << b.pc << "," << b.end << "\n";
   out << ".Lid:\n";
   for (auto byte : image.id.bytes()) out << ".byte " << unsigned(byte) << "\n";
+  out << ".balign 4\n";
+  for (auto &b : image.blocks) {
+    auto slot = "value_" + instance(b.pc);
+    out << ".globl " << slot << "\n.hidden " << slot << "\n.type " << slot
+        << ",%object\n" << slot << ":\n.long " << binding(b).value
+        << "\n.size " << slot << ",4\n";
+  }
   out << ".section .data.rel.ro,\"aw\"\n.balign 8\n.globl lift_lib\n"
          ".type lift_lib,%object\nlift_lib:\n.long "
       << LIFT_MAGIC << "," << LIFT_ABI_IDENTIFIED << "," << LIFT_MEMORY_REGISTERS

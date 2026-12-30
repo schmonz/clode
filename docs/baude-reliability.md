@@ -2504,3 +2504,38 @@ matched, including `report.txt` (cksum `1937890912 2037`).
 This checks execution of the library on arm64. Translation inside the VM,
 incremental reuse, ordering for generated memory accesses and the translated
 Claude Code gates remain outstanding. Keep PIE and the release block.
+
+## Plan 2b register template reuse on December 30, 2026
+
+On the Intel Mac, the translator case of `node --test test/lift-tool.test.cjs`
+passed for Linux x64 and NetBSD arm64 output. See the tool README for
+the build and export commands. The guest SHA-256 from `shasum -a 256 guest`
+was `e67297546c8a580b8357c7201f512c246f2c9c4e246ff53d221785370ab00e70`.
+The second guest changed the MOV immediate from 7 to 1007 and the LEA
+displacement from 35 to −128. Both cached objects were reused. The test
+compared each warm library byte for byte with a fresh build.
+
+For each target, I ran five pairs using a fresh private cache per pair.
+
+```sh
+/usr/bin/time -p lift-tool guest map "$target" cold.so --cache "$cache"
+/usr/bin/time -p lift-tool rebound rebound.map "$target" warm.so --cache "$cache"
+cmp warm.so rebound.so
+```
+
+| Output | Median cold seconds | Median warm seconds | Objects reused on each warm build |
+| --- | ---: | ---: | ---: |
+| Linux x64 | 0.23 | 0.08 | 2/2 |
+| NetBSD arm64 | 0.24 | 0.08 | 2/2 |
+
+All ten comparisons matched. Logs are under `baude-arm64-drop/lift2b-1230`
+in `linux-x64.log` and `netbsd-arm64.log`. These measurements include
+process startup and linking. Reuse across real Bun versions remains unmeasured
+with this tool.
+
+On Linux x64, the generated execution case of `node --test test/lift-tool.test.cjs`
+with `BLINK_BUILT=/tmp/tr1` and the linux-x64 bundle reproduced native results
+42 and 879 under both `-m` and `-m -j`. The `bindings` guest case returned
+`pair=ffffff800000007e`. Both modes traced four completed entries for two
+MOVs and two LEAs at different PCs with different constants. The host-side
+test also required a changed slot to fail verification.

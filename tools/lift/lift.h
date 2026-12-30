@@ -23,3 +23,12 @@ using Emitter = std::function<void(llvm::Module &, const Block &)>;
 Emitter registerEmitter(llvm::LLVMContext &);
 void emitTable(llvm::Module &, const Image &);
 void verifyLibrary(llvm::StringRef, bool, const Image &);
+
+enum class Form { MovImm32, LeaDisp8 };
+struct Binding {
+  Form form;
+  uint32_t value;
+};
+Binding binding(const Block &);
+std::string instance(uint32_t);
+void bindObject(std::string &, uint32_t);

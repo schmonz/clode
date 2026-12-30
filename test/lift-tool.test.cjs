@@ -24,12 +24,12 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
   const guest = fs.readFileSync(LIFT_GUEST);
   const nm = run(LIFT_NM || 'nm', [LIFT_GUEST]);
   assert.equal(nm.status, 0, nm.stderr);
-  const pcs = ['prefix', 'access', 'resume', 'return'].map(name => {
+  const pcs = ['prefix', 'access', 'resume', 'return', 'pair', 'pair_second'].map(name => {
     const line = nm.stdout.split('\n').find(line => line.endsWith(' L_' + name));
     assert.ok(line, name);
     return parseInt(line, 16);
   });
-  const [prefix, access, resume, ret] = pcs;
+  const [prefix, access, resume, ret, pair, second] = pcs;
   const map = path.join(dir, 'map');
   const text = digest(guest) + '\n' + prefix + ' ' + access + '\n' + resume + ' ' + ret + '\n';
   const out = path.join(dir, 'library.so');
@@ -78,7 +78,10 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
   assert.ok(load);
   const pos = prefix - Number(guest.readBigUInt64LE(load + 16)) + Number(guest.readBigUInt64LE(load + 8));
   assert.equal(changed[pos], 0xb8);
-  changed[pos + 1] ^= 0x80;
+  // The fixture's fault handler accepts 7 and 1007. Exercise a new
+  // immediate and the lower signed displacement boundary in a live run.
+  changed.writeUInt32LE(1007, pos + 1);
+  changed.writeInt8(-128, pos + (resume - prefix) + 2);
   const other = path.join(dir, 'other');
   fs.writeFileSync(other, changed);
   const otherMap = digest(changed) + text.slice(64);
@@ -137,9 +140,23 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     cached(text.slice(0, text.lastIndexOf('\n', text.length - 2) + 1), target, 0, 1);
     assert.deepEqual(cached(text, target, 1, 1), library);
     assert.deepEqual(cached(text, target, 2, 0), library);
-    const warm = cached(otherMap, target, 1, 1, other);
+    const warm = cached(otherMap, target, 2, 0, other);
     assert.equal(build(otherMap, target, other).status, 0);
     assert.deepEqual(warm, fs.readFileSync(out));
+    fs.unlinkSync(out);
+    // Both copies must execute with their own values in one image.
+    const pairMap = digest(guest) + '\n' + [pair, second].map(start =>
+      start + ' ' + (start + 5) + '\n' + (start + 5) + ' ' + (start + 8) + '\n').join('');
+    const pairLibrary = cached(pairMap, target, 4, 0);
+    assert.equal(build(pairMap, target).status, 0);
+    assert.deepEqual(pairLibrary, fs.readFileSync(out));
+    // Values are emitted consecutively in ascending PC order.
+    const slots = Buffer.from('0000000080ffffffffffffff7f000000', 'hex');
+    const valueOffset = pairLibrary.indexOf(slots);
+    assert.ok(valueOffset > 0);
+    const damagedSlot = Buffer.from(pairLibrary);
+    damagedSlot[valueOffset + 4] ^= 1;
+    verify(damagedSlot, 1);
     fs.unlinkSync(out);
     const names = fs.readdirSync(cache);
     const records = names.map(name => fs.readFileSync(path.join(cache, name)));
@@ -222,6 +239,11 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, 'pair.map'), pairMap);
+      fs.writeFileSync(path.join(d, 'pair.so'), pairLibrary, { mode: 0o600 });
+      fs.writeFileSync(path.join(d, 'rebound'), changed, { mode: 0o700 });
+      fs.writeFileSync(path.join(d, 'rebound.map'), otherMap);
+      fs.writeFileSync(path.join(d, 'rebound.so'), warm, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'weighted.map'), weighted);
       fs.writeFileSync(path.join(d, 'hot.so'), hot, { mode: 0o600 });
       fs.copyFileSync(path.join(snapshots, firstWeighted.replace('00001.so', '00002.so')), path.join(d, 'weighted.so'));
@@ -266,6 +288,44 @@ test('generated blocks run around the protected increment', t => {
       if (arg === 'prefix') want.unshift('lift-trace: ' + prefix + ' ' + access);
       assert.deepEqual(lines.match(/lift-trace: .*/g), want);
     }
+  }
+  const pairMap = fs.readFileSync(file('pair.map'), 'utf8');
+  const pairIdentity = [hashes[0], digest(pairMap), hashes[2]];
+  const pairTrace = pairMap.trim().split('\n').slice(1).map(line =>
+    'lift-trace: ' + line.split(' ').map(n => Number(n).toString(16)).join(' '));
+  const pairOutput = 'pair=ffffff800000007e\n';
+  if (process.platform === 'linux' && process.arch === 'x64') {
+    const r = run(file('guest'), ['bindings']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, pairOutput);
+  }
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    fs.writeFileSync(log, '');
+    const r = run(path.resolve(BLINK_BUILT, 'blink'), [...mode, file('guest'), 'bindings'], {
+      BLINK_LIFT: file('pair.so'), BLINK_LIFT_EXPECTED: pairIdentity.join(':'),
+      BLINK_LIFT_TRACE: '1', BLINK_LOG_FILENAME: log,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, pairOutput);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g), pairTrace);
+  }
+  const rebound = ['rebound', 'rebound.map', 'translator.manifest'].map(name => digest(fs.readFileSync(file(name))));
+  const expectedResult = 'faults=1 word=1 result=879\n';
+  if (process.platform === 'linux' && process.arch === 'x64') {
+    const r = run(file('rebound'), ['prefix']);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, expectedResult);
+  }
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    fs.writeFileSync(log, '');
+    const r = run(path.resolve(BLINK_BUILT, 'blink'), [...mode, file('rebound'), 'prefix'], {
+      BLINK_LIFT: file('rebound.so'), BLINK_LIFT_EXPECTED: rebound.join(':'),
+      BLINK_LIFT_TRACE: '1', BLINK_LOG_FILENAME: log,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, expectedResult);
+    assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g),
+      ['lift-trace: ' + prefix + ' ' + access, 'lift-trace: ' + resume + ' ' + ret]);
   }
   const weightedHashes = [hashes[0], digest(fs.readFileSync(file('weighted.map'))), hashes[2]];
   const intro = 'lift-trace: ' + prefix + ' ' + access;

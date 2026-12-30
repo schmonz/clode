@@ -26,7 +26,7 @@ lift-tool. The manifest records the source, ABI header, LLVM and compiler versio
 linker, decoder archives and amd64 semantics. The build assumes the
 Mavergreen archive layout and a consistent local toolchain.
 
-## Reuse exact blocks
+## Reuse register templates
 
 Append `--cache DIR` to the translation command. Create DIR first with
 mode 0700. Keep it private and trusted. Each record holds the checksum
@@ -34,11 +34,17 @@ of its key and object followed by the object bytes. The checksum detects
 damage and swapped records. Anyone able to rewrite the cache could also
 rewrite those checksums.
 
-The key includes the manifest digest, target, backend, PC and exact bytes.
+The key includes the manifest digest, target, backend and exact instruction
+form. For the two supported forms, the emitter leaves a named 32-bit
+constant in read-only library data. The linker binds each occurrence to
+its own slot. MOV takes the full immediate and LEA takes a sign-extended
+8-bit displacement. The continuation uses the incoming PC and instruction
+length. Changing the PC or constant can reuse the same object.
+
 The tool prints hit and build counts on stderr and always rebuilds the
-dispatch table and identity from the current inputs. A new map can reuse
-unchanged code. Moving an instruction or changing its immediate currently
-requires a fresh object. Each completed record survives a later failure.
+dispatch table, slots and identity from the current inputs. Each completed
+record survives a later failure. The translator validates the complete
+encoding before a cache lookup and uses Remill on a miss.
 
 ## Translate and run the fixture
 
@@ -75,8 +81,8 @@ and returns stay in Blink. Supplying one as a block is an error.
 
 On the target, set LIFT_BUNDLE to the private directory for that target
 containing guest, library.so, partial.so, map, weighted.map, hot.so,
-weighted.so and translator.manifest. Use absolute
-paths and a target-native BLINK_BUILT.
+weighted.so, pair.map, pair.so, rebound, rebound.map, rebound.so and
+translator.manifest. Use absolute paths and a target-native BLINK_BUILT.
 
 ```sh
 node --test --test-name-pattern='generated blocks run' test/lift-tool.test.cjs

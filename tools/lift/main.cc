@@ -105,6 +105,7 @@ static Image parse(StringRef file, StringRef map) {
       b.bytes = file.substr(p.p_offset + (b.pc - p.p_vaddr), b.end - b.pc);
     }
     if (b.bytes.empty()) fail("block outside executable segment");
+    binding(b);  // Validate every entry before publishing any batch.
     image.blocks.push_back(b);
     last = b.end;
   }
@@ -139,9 +140,9 @@ static void writeFile(StringRef path, StringRef data) {
 
 static std::string keyFor(const Block &b, StringRef target) {
   // LIFT_BUILD covers the ABI header and emission options in this source.
+  auto type = binding(b).form == Form::MovImm32 ? "mov-eax:u32" : "lea-eax-rax:i8";
   return digest(std::string(LIFT_BUILD) + ":" + target.str() +
-                ":generic:pic:registers:skew0:" + std::to_string(b.pc) +
-                ":" + b.bytes.str());
+                ":generic:pic:registers:skew0:" + type);
 }
 
 static std::string lookup(const std::string &path, const std::string &key) {
@@ -282,6 +283,7 @@ static void translate(const Image &image, StringRef target, std::string output,
     } else {
       ++hits;
     }
+    bindObject(obj, b.pc);
     add(std::to_string(b.pc), obj);
     ready.blocks.push_back(b);
     if (ready.blocks.size() == next) {

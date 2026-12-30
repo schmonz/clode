@@ -74,7 +74,7 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
 
   uint64_t base = 0;
   std::map<uint64_t, uint64_t> relocs;
-  std::map<std::string, uint64_t> functions;
+  std::map<std::string, uint64_t> functions, values;
   for (auto &s : checked(elf.sections())) {
     if (s.sh_type == ELF::SHT_REL || s.sh_type == ELF::SHT_RELR)
       fail("unexpected relocation format");
@@ -100,6 +100,10 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
         if (base || sym.st_size != sizeof(LiftLib2)) fail("bad descriptor symbol");
         base = sym.st_value;
       }
+      if (s.sh_type == ELF::SHT_SYMTAB && name.starts_with("value_") &&
+          (sym.getType() != ELF::STT_OBJECT || sym.st_size != 4 ||
+           !values.emplace(name.str(), sym.st_value).second))
+        fail("invalid value symbol");
       if (s.sh_type == ELF::SHT_SYMTAB && sym.getType() == ELF::STT_FUNC &&
           name.starts_with("block_") && !functions.emplace(name.str(), sym.st_value).second)
         fail("duplicate function");
@@ -140,7 +144,11 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
       i = (i + 1) & (count - 1);
     }
     auto delta = int32_t(read32le(slots.data() + i * 8 + 4));
-    auto fn = functions.find("block_" + std::to_string(b.pc));
+    auto value = values.find("value_" + instance(b.pc));
+    if (value == values.end() || value->second % 4 ||
+        read32le(view(value->second, 4, ELF::PF_R).data()) != binding(b).value)
+      fail("wrong instance binding");
+    auto fn = functions.find("block_" + instance(b.pc));
     if (fn == functions.end() || table + delta != fn->second) fail("wrong block target");
     view(fn->second, 1, ELF::PF_R | ELF::PF_X);
   }

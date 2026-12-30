@@ -67,6 +67,21 @@ static int handoff(int prefix) {
   return faults == 1 && *word == 1 ? 0 : 5;
 }
 
+// Save the first result before the next MOV overwrites EAX. Return both
+// unsigned 32-bit values packed into RAX for independent comparison.
+extern unsigned long L_pair(void);
+__asm__(".text\n"
+        ".global L_pair\n"
+        "L_pair: mov $0,%eax\n"
+        "lea -128(%rax),%eax\n"
+        "mov %eax,%ecx\n"
+        ".global L_pair_second\n"
+        "L_pair_second: mov $-1,%eax\n"
+        "lea 127(%rax),%eax\n"
+        "shl $32,%rcx\n"
+        "or %rcx,%rax\n"
+        "ret\n");
+
 extern long L_partial(long, long);
 __asm__(".text\n"
         ".global L_partial\n"
@@ -506,6 +521,10 @@ int main(int argc, char **argv) {
     if (!f || !fgets(value, sizeof value, f)) return 3;
     fclose(f);
     printf("personality: %s", value);
+    return 0;
+  }
+  if (!strcmp(argv[1], "bindings")) {
+    printf("pair=%016lx\n", L_pair());
     return 0;
   }
   if (!strcmp(argv[1], "partial")) {
