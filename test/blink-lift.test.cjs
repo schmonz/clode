@@ -79,7 +79,7 @@ function elf(b) {
 }
 
 function makeLibrary(c, t, kind = 'direct', packaged = false) {
-  const identified = kind === 'identified';
+  const identified = kind === 'identified' || kind === 'without-access';
   const registers = kind === 'registers' || identified;
   const bin = path.join(c.tmp, 'liftguest');
   if (packaged) {
@@ -101,7 +101,9 @@ function makeLibrary(c, t, kind = 'direct', packaged = false) {
     entries.push('L_spin', 'L_poll', 'L_change', 'L_wait', 'L_bad', 'L_recursive');
   } else if (!packaged) {
     symbols.push('prefix', 'access', 'resume', 'return', 'wait_again', 'wait_ret', 'entered', 'entered_ret');
-    entries.push('L_prefix', 'L_access', 'L_resume', 'L_wait_again', 'L_entered');
+    entries.push('L_prefix');
+    if (kind !== 'without-access') entries.push('L_access');
+    entries.push('L_resume', 'L_wait_again', 'L_entered');
   }
   const header = symbols.map(name => {
     const symbol = name === 'recursive_seen' ? 'recursive_lifted' : 'L_' + name;
@@ -309,6 +311,51 @@ test('lift: table library selects page tables before baude loads its guest', asy
   const bad = run({ BAUDE_MEMORY: 'invalid' });
   assert.equal(bad.status, 1);
   assert.match(bad.stderr, /BAUDE_MEMORY must be direct or table/);
+});
+
+test('lift: trace counts completed blocks including the same-PC handoff', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'identified');
+  if (!f) return;
+  const info = elf(fs.readFileSync(f.bin));
+  const pc = name => info.symbol('L_' + name).toString(16);
+  const log = path.join(c.tmp, 'blink.log');
+  const trace = () => [...fs.readFileSync(log, 'utf8').matchAll(/lift-trace: (\w+) (\w+)/g)]
+    .map(m => m.slice(1));
+  const control = spawnSync(path.join(c.out, 'blink'), ['-m', f.bin, 'omit-prefix'], blinkOpts(c));
+  assert.equal(control.status, 8, control.stderr);
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    for (const which of ['prefix', 'access']) {
+      const prefix = which === 'prefix';
+      const output = 'faults=1 word=1 result=' + (prefix ? 3042 : 2042) + '\n';
+      const expectation = [[pc('access'), pc('access')], [pc('resume'), pc('return')]];
+      if (prefix) expectation.unshift([pc('prefix'), pc('access')]);
+      for (const setting of [undefined, '1']) {
+        checkRun(c, f, mode, f.lib, 'lift: using ' + f.lib,
+          { BLINK_LIFT_EXPECTED: f.expected, BLINK_LIFT_TRACE: setting }, output, which);
+        assert.deepEqual(trace(), setting ? expectation : []);
+      }
+    }
+  }
+});
+
+test('lift: a missing entry hands off without calling the translation', t => {
+  const skip = why();
+  if (skip) return t.skip(skip);
+  const c = setup();
+  const f = makeLibrary(c, t, 'without-access');
+  if (!f) return;
+  const info = elf(fs.readFileSync(f.bin));
+  const pc = name => info.symbol('L_' + name).toString(16);
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    checkRun(c, f, mode, f.lib, 'lift: using ' + f.lib,
+      { BLINK_LIFT_EXPECTED: f.expected, BLINK_LIFT_TRACE: '1' },
+      'faults=1 word=1 result=42\n', 'access');
+    const log = fs.readFileSync(path.join(c.tmp, 'blink.log'), 'utf8');
+    assert.deepEqual(log.match(/lift-trace: .*/g), ['lift-trace: ' + pc('resume') + ' ' + pc('return')]);
+  }
 });
 
 test('lift: table hands a protected increment to Blink and resumes', t => {

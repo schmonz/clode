@@ -1,0 +1,16 @@
+Blink 0066: log completed translations on request, after leaving the block.
+
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -43,2 +43,3 @@
+ static const struct LiftLib *g_lib;
++static bool g_trace;
+
+@@ -462,2 +463,3 @@
+   if ((problem = getenv("CLODE_LIFT")) && !strcmp(problem, "0")) return;
++  g_trace = (problem = getenv("BLINK_LIFT_TRACE")) && !strcmp(problem, "1");
+   g_path = getenv("BLINK_LIFT");
+@@ -682,2 +684,3 @@
+   if (next == pc) m->liftmisspc = pc;
++  if (g_trace) LOGF("lift-trace: %" PRIx64 " %" PRIx64, pc, next);
+   return next != pc;

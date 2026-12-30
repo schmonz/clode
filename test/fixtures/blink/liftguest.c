@@ -19,14 +19,14 @@ __attribute__((noinline, used)) long L_add(long a, long b) {
 }
 
 
-extern long call_access(int *, long (*entry)(int *));
+extern long call_access(int *, long (*entry)(int *), int seed);
 extern long L_prefix(int *);
 extern long L_access(int *);
 extern char L_resume[], L_return[];
 __asm__(".text\n"
         ".global call_access\n"
         "call_access: cmp %edi,%edi\n"
-        "mov $7,%eax\n"
+        "mov %edx,%eax\n"
         "jmp *%rsi\n"
         ".global L_prefix\n"
         "L_prefix: mov $7,%eax\n"
@@ -61,8 +61,8 @@ static int handoff(int prefix) {
   sa.sa_sigaction = access_fault;
   sa.sa_flags = SA_SIGINFO;
   if (sigaction(SIGSEGV, &sa, 0)) return 4;
-  long (*entry)(int *) = prefix ? L_prefix : L_access;
-  value = call_access(word, entry);
+  long (*entry)(int *) = prefix == 1 ? L_prefix : L_access;
+  value = call_access(word, entry, prefix ? 0 : 7);
   printf("faults=%d word=%d result=%ld\n", faults, *word, value);
   return faults == 1 && *word == 1 ? 0 : 5;
 }
@@ -493,6 +493,7 @@ int main(int argc, char **argv) {
     return table_map((void *)base, 4096);
   }
   if (!strcmp(argv[1], "prefix")) return handoff(1);
+  if (!strcmp(argv[1], "omit-prefix")) return handoff(2);
   if (!strcmp(argv[1], "access")) return handoff(0);
   if (!strcmp(argv[1], "exec-same")) {
     char *const args[] = {argv[0], "add", 0};
