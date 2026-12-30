@@ -1,0 +1,60 @@
+'use strict';
+// Trusted, immutable local inputs and a dedicated per-user workspace.
+const fs = require('node:fs');
+const path = require('node:path');
+const { createHash, randomUUID } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const { targetFromNode } = require('../../scripts/canonical-name.cjs');
+const { sha256Of } = require('../../libexec/clode-net.cjs');
+const { parseMap } = require('./carry.cjs');
+const { read } = require('./record.cjs');
+const sha = data => createHash('sha256').update(data).digest('hex');
+
+function privateDir(dir) {
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const st = fs.lstatSync(dir);
+  if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077))
+    throw new Error('use a private work directory');
+  return dir;
+}
+
+function local(flags, run = spawnSync) {
+  const name = flags['--for'] || targetFromNode(process.platform, process.arch);
+  if (!/^(linux|netbsd)-(amd64|arm64)$/.test(name)) throw new Error('unsupported lift target ' + name);
+  const target = name.replace(/-amd64$/, '-x64');
+  const [guest, map, build, work, out] = ['guest', 'map', 'build', 'work', 'out']
+    .map(k => path.resolve(flags['--' + k]));
+  if (fs.lstatSync(out, { throwIfNoEntry: false })) throw new Error('output exists');
+const stat = fs.lstatSync(guest);
+if (!stat.isFile() || stat.size > 2 ** 30) throw new Error("invalid guest size or type");
+  const digest = sha256Of(guest);
+  const data = read(map, 3 * 1024 * 1024);
+  parseMap(digest, data.toString('utf8'));
+  const manifest = read(path.join(build, 'translator.manifest'), 65536);
+  const prefix = sha(digest + sha(data) + sha(manifest) + target);
+  privateDir(work);
+  const objects = privateDir(path.join(work, 'objects'));
+  const ready = privateDir(path.join(work, 'ready'));
+  function invoke(action, args) {
+    const r = run(path.join(build, 'lift-tool'), [guest, map, target, ...args], { stdio: 'inherit' });
+    if (r.error || r.signal || r.status !== 0) throw new Error(action + ' failed');
+  }
+  invoke('translation', [ready, '--cache', objects, '--batch', '64']);
+  const pattern = new RegExp('^' + prefix + '-[0-9]{5}\\.so$');
+  const latest = fs.readdirSync(ready).filter(f => pattern.test(f)).sort().pop();
+  if (!latest) throw new Error('no matching snapshot');
+  const library = path.join(ready, latest);
+  if (!fs.lstatSync(library).isFile()) throw new Error('invalid snapshot');
+  // Verify the exact copy to be exported, independent of later snapshots.
+  const tmp = path.join(path.dirname(out), '.lift-' + randomUUID());
+  fs.copyFileSync(library, tmp, fs.constants.COPYFILE_EXCL);
+  try {
+    fs.chmodSync(tmp, 0o600);
+    invoke('verification', [tmp, '--verify']);
+    fs.linkSync(tmp, out);
+  } finally {
+    fs.unlinkSync(tmp);
+  }
+  return out;
+}
+module.exports = { local };

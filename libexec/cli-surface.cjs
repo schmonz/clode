@@ -318,12 +318,24 @@ const SURFACE = {
 // table, plus the branch in clode-main.cjs that runs it. `bootstrap` takes no
 // positional because the thing it builds is not a product — it is clode.
 const CHECKOUT_ONLY_VERBS = {
+  lift: {
+    summary: 'translate a local guest into one experimental library',
+    subjectClass: null, subjects: {}, defaultSubject: null,
+    invocation: 'node scripts/stage0.mjs',
+    flags: { '--for': 'target platform and architecture (default this host)',
+             '--guest': 'local Linux x64 executable',
+             '--map': 'tested numeric map for this executable',
+             '--build': 'matching translator build directory',
+             '--work': 'private cache and snapshot directory',
+             '--out': 'new library path' },
+    env: [],
+  },
   bootstrap: {
     summary: 'build clode itself from this source checkout (the builder, not a product)',
     subjectClass: null,
     subjects: {},
     defaultSubject: null,
-    // The one verb that is NOT invoked as `clode <verb>`: there is no `clode` that
+    // This verb is NOT invoked as `clode <verb>`: there is no `clode` that
     // accepts bootstrap (bin/ is empty, and a shipped binary refuses it — that is the
     // whole point of CHECKOUT_ONLY_VERBS), so renderHelp's hardcoded `clode ` prefix was
     // advertising an invocation that does not exist. Optional, defaulting to 'clode', so

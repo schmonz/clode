@@ -65,12 +65,16 @@ Promise.all([import('node:url'), import('../libexec/clode-main.cjs')])
     var clodeMain = mods[1].default || mods[1];
     var self = fileURLToPath(import.meta.url);
     // kind: 'checkout' — THIS entry point is a source checkout, so its table is the
-    // shipped one plus the checkout-only verbs (`bootstrap`). The built clode binary
+    // shipped one plus the checkout-only verbs (`bootstrap` and `lift`). The built clode binary
     // passes nothing and gets 'shipped', which is how "a shipped clode cannot
     // bootstrap" stays a property of the data rather than a conditional in dispatch.
     // invokedAs: the path this was RUN as. `self` above is the realpath of this file, so a
     // `claude` symlink to it is visible only here (clode-main launches Claude Code then).
-    return clodeMain.main(process.argv.slice(2), { self: self, kind: 'checkout', invokedAs: process.argv[1] }).catch(function (e) {
+    return clodeMain.main(process.argv.slice(2), { self: self, kind: 'checkout', invokedAs: process.argv[1],
+      lift: function (flags) {
+        return import('../tools/lift/local.cjs').then(function (m) { return m.default.local(flags); });
+      }
+    }).catch(function (e) {
       process.stderr.write('clode: ' + clodeMain.formatError(e) + '\n');
       process.exit(1);
     });

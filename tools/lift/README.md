@@ -429,3 +429,19 @@ manifest and checks for a numeric map keyed by version and guest SHA-256.
 On a miss it checks the guest digest, runs prepare and atomically adds a
 map. Earlier entries stay intact. This local check neither publishes
 maps nor changes which version users run.
+
+## Export one experimental library from a source checkout
+
+Use trusted, immutable guest, map and translator inputs and a dedicated
+private work directory. Choose a new file in a directory you control.
+
+```sh
+node scripts/stage0.mjs lift --for netbsd-arm64 --guest "$GUEST" \
+  --map "$MAP" --build "$BUILD" --work "$WORK" --out "$LIBRARY"
+```
+
+Targets are linux-amd64, linux-arm64, netbsd-amd64 and netbsd-arm64.
+Omit `--for` to target this machine if supported. Reuse the work directory
+to resume. The command exports a copy after full verification and refuses
+to replace an existing file. Keep generated objects and libraries private.
+The installed launcher and its defaults remain unchanged.

@@ -308,6 +308,15 @@ async function main(argv, opts = {}) {
     return process.exit(0);
   }
 
+  if (cmd.verb === 'lift') {
+    for (const flag of ['--guest', '--map', '--build', '--work', '--out']) {
+      if (!cmd.flags[flag]) return usage('lift requires ' + flag);
+    }
+    const library = await opts.lift(cmd.flags);
+    process.stdout.write(library + '\n');
+    return;
+  }
+
   // 9. `node scripts/stage0.mjs bootstrap [--target P] [--out PATH]`: build clode
   //     ITSELF from this checkout. Checkout-only, and not because of a conditional
   //     here — the shipped table simply has no such verb (cli-surface.cjs's

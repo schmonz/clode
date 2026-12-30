@@ -2981,3 +2981,15 @@ three undecoded tails, two oversized and a VMOVQ diagnostic. It built
 8,677 with zero pending in 135.582 s. `wc -lc sample/numeric.map`
 reported 8,822 lines and 204,529 bytes. Only the guest and map remained
 in sample. Both were removed and `rmdir sample` succeeded.
+
+### Checkout export
+
+On the Intel Mac, `node scripts/stage0.mjs lift --for linux-amd64` with
+the generated guest fixture and functions.map (weight 1 added to rows
+without counts) exported an ELF x86-64 library. Using the same work
+directory and a second output printed `hits=4 built=0 pending=0`.
+`cmp` exited 0. The focused CLI, main and local tests passed 34/34.
+The bundle test failed on OS X 10.9 during esbuild installation with
+`dyld: Symbol not found: _clock_gettime`. Running
+`node --test test/{build-clode-main,cli-surface,clode-main,lift-local}.test.cjs`
+in the Linux x64 build container passed 38/38.
