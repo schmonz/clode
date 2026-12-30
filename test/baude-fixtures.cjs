@@ -62,6 +62,7 @@ const FIXTURES = {
   'liftguest-static': { src: 'liftguest.c', args: [...C, '-pthread', '-no-pie', '-Wl,--build-id=sha1', '-Wl,-Ttext-segment=0x400000', '-Wl,--section-start=.liftchange=0x700000'] },
   'liftguest-high-static': { src: 'liftguest.c', args: [...C, '-pthread', '-no-pie', '-Wl,--build-id=sha1', '-Wl,-Ttext-segment=0x30000000', '-Wl,--section-start=.liftchange=0x30300000'] },
   'dnanon-static': { src: 'dnanon.c', args: C }, // patch 0037: direct-memory anonymous DONTNEED
+  'faultflags-static': { src: 'faultflags.c', args: C }, // patch 0068
   'incflags-static': { src: 'incflags.c', args: [...C, '-mno-red-zone'] }, // patch 0067
   'futexkill-static': { src: 'futexkill.c', args: [...C, '-pthread'] }, // patch 0057: futexes and killed children
   'bench-static': { src: 'bench.c', args: ['-static', '-O2'] },

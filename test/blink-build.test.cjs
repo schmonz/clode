@@ -1591,6 +1591,10 @@ test('patch 0067: INC sets auxiliary carry and preserves carry at all four width
   fixtureRight(t, 'incflags', /^inc: 0 of 8192 wrong\n$/);
 });
 
+test('patch 0068: a fault observes flags even if the next instruction overwrites them', (t) => {
+  fixtureRight(t, 'faultflags', /^cmp: 2732 faults, 0 wrong\n$/);
+});
+
 // Patches 0013 and 0014: the JIT on NetBSD. Upstream (fd4e51a, "Fix some NetBSD build errors / See #24") left HAVE_JIT
 // undefined on NetBSD, because PaX MPROTECT refused its mprotect() calls (jart/blink#24), and its configure takes the
 // host arch from `uname -m`, which is "evbarm" on NetBSD/arm64, so it never sets JIT_POSSIBLE (and the compiler flags

@@ -1,0 +1,37 @@
+blink patch 0068: preserve flags before potentially faulting operations
+
+On Linux x64, gcc -O1 -static -o faultflags faultflags.c and ./faultflags
+reported 2732 faults, 0 wrong. Before this patch, blink -m ./faultflags
+reported 1418 wrong and blink -m -j ./faultflags reported 0 wrong.
+
+--- a/blink/deps.c
++++ b/blink/deps.c
+@@ -19,3 +19,4 @@
+ #include "flags.h"
++#include "modrm.h"
+ #include "rde.h"
+ #include "x86.h"
+@@ -36,2 +37,17 @@
++// Flags that look dead on the normal path are live in a signal frame.
++// Only speculate through simple register operations and direct branches.
++// In particular, a call pushes a return address and can fault.
++static bool CanSkipForFlags(u64 rde) {
++  unsigned op = Mopcode(rde);
++  if (Lock(rde)) return false;
++  if (IsConditionalJump(rde) || op == 0xe9 || op == 0xeb) return true;
++  if (op >= 0xb0 && op <= 0xbf) return true;  // mov immediate
++  if (op < 0x40 && (op & 7) < 6) {
++    return (op & 7) >= 4 || IsModrmRegister(rde);  // ALU
++  }
++  if (!IsModrmRegister(rde)) return false;
++  return op >= 0x80 && op <= 0x8b;
++}
++
+ static int CrawlFlags(struct Machine *m,  //
+                       i64 pc,             //
+@@ -49,4 +65,5 @@
+     }
+     pc += Oplength(m->xedd->op.rde);
++    if (!CanSkipForFlags(m->xedd->op.rde)) return -1;
+     deps = GetFlagDeps(m->xedd->op.rde);
+     if (deps) {
