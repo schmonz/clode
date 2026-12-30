@@ -1,4 +1,5 @@
 'use strict';
+// forced-win32: spawn-injected: every producer is supplied by the test and file URLs use local fixtures
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

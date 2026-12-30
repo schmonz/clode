@@ -376,7 +376,7 @@ T=x86_64-unknown-linux-gnu
 export CC=$C/clang CXX=$C/clang++
 export CFLAGS="--no-default-config --target=$T -mcx16 -fPIC"
 export CXXFLAGS="$CFLAGS -nostdinc++ -isystem $PREFIX/libcxx22/include/$T/c++/v1 -isystem $PREFIX/libcxx22/include/c++/v1"
-export LDFLAGS="-fuse-ld=lld --ld-path=$C/ld.lld -rtlib=libgcc --unwindlib=libgcc -nostdlib++ $PREFIX/libcxx22/lib/$T/libc++.so.1 $PREFIX/libcxx22/lib/$T/libc++abi.so.1 -pthread -Wl,-rpath,$PREFIX/libcxx22/lib/$T -Wl,-rpath,$PREFIX/llvm22/$T/lib"
+export LDFLAGS="--ld-path=$C/ld.lld -rtlib=libgcc --unwindlib=libgcc -nostdlib++ $PREFIX/libcxx22/lib/$T/libc++.so.1 $PREFIX/libcxx22/lib/$T/libc++abi.so.1 -pthread -Wl,-rpath,$PREFIX/libcxx22/lib/$T -Wl,-rpath,$PREFIX/llvm22/$T/lib"
 cmake -S tools/lift -B build -DCMAKE_BUILD_TYPE=Release \
   -Dremill_DIR="$PREFIX/remill/lib/cmake/remill" \
   -DLLVM_DIR="$PREFIX/llvm22/$T/lib/cmake/llvm" \

@@ -1,4 +1,5 @@
 'use strict';
+// forced-win32: spawn-injected: the test supplies run for every production child process
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

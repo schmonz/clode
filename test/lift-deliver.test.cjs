@@ -1,4 +1,5 @@
 'use strict';
+// forced-win32: spawn-injected: all worker and scheduling calls use fake builders and fake child processes
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');

@@ -210,6 +210,7 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
 ]);
 const AUDIT_PENDING_CEILING = 31;   // lower it as names go; never raise it
 const PRODUCTION_SPAWN_EXCLUDED = {
+  'test/lift-map.test.cjs': 'When LIFT_RUNTIME is supplied the runtime scanner invokes the real native decoder.',
   ...Object.fromEntries(AUDIT_PENDING_BASELINE.map((k) => [k, AUDIT_PENDING])),
   // A file excluded since 2026-11-19 goes here with ITS OWN reason: what its tests reach that is real, and why.
   // 2026-11-21: its last test-side spawn (the retired lead-scrub QuickJS probe) went with LEAD-SCRUB-POSSESSIVE,
