@@ -188,6 +188,11 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const [partial] = namesFor();
     assert.match(partial, /^[a-f0-9]{64}-00001\.so$/);
     const firstBytes = fs.readFileSync(path.join(snapshots, partial));
+    const limited = publish('--memory-mib', '1');
+    assert.equal(limited.status, 1);
+    assert.match(limited.stderr, /memory budget .*stage=/);
+    assert.deepEqual(namesFor(), [partial]);
+    assert.deepEqual(fs.readFileSync(path.join(snapshots, partial)), firstBytes);
     assert.notDeepEqual(firstBytes, library);
     const complete = partial.replace('00001.so', '00002.so');
     if (machine === 62) {
@@ -205,9 +210,17 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     assert.deepEqual(namesFor(), [partial, complete]);
     assert.deepEqual(fs.readFileSync(path.join(snapshots, complete)), library);
     assert.deepEqual(fs.readFileSync(path.join(snapshots, partial)), firstBytes);
-    const again = publish();
+    const again = publish('--memory-mib', '1024');
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stderr, /hits=2 built=0 pending=0/);
+    assert.match(again.stderr, /workers=1 elapsed_ms=\d+ self_peak_kib=[1-9]\d* linker_peak_kib=[1-9]\d*/);
+    const warmMiB = Math.ceil(Number(again.stderr.match(/self_peak_kib=(\d+)/)[1]) / 1024);
+    const low = publish('--memory-mib', String(warmMiB + 32));
+    assert.equal(low.status, 1);
+    assert.match(low.stderr, /memory budget exceeded stage=link/);
+    assert.match(low.stderr, /hits=\d+ built=0 pending=\d+/);
+    assert.match(low.stderr, /workers=1 elapsed_ms=\d+ self_peak_kib=\d+ linker_peak_kib=0/);
+    assert.deepEqual(fs.readFileSync(path.join(snapshots, complete)), library);
     assert.deepEqual(namesFor(), [partial, complete]);
     const weighted = digest(guest) + '\n' + prefix + ' ' + access + ' 1\n' + resume + ' ' + ret + ' 99\n';
     fs.writeFileSync(map, weighted);

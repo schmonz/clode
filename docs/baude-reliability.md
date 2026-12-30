@@ -2547,3 +2547,19 @@ and skipped eight in 136 seconds. The log is `lift2b-1230/plan2b.tests`
 (cksum `3647308730 14473`). After coalescing, the translator case checked
 two exact ranges for the four entries and the Linux execution case again
 passed in both modes.
+
+The budget cases in `node --test test/lift-tool.test.cjs` passed for both
+targets on the Intel Mac. A 1 MiB request stopped at startup. A warm-cache
+run with its measured translator peak rounded up to MiB plus 32 MiB
+stopped at the link check and preserved the previous complete snapshot.
+The default is a provisional 2048 MiB working budget. It cannot prevent a
+transient peak during one operation. On this Mac a Python child set
+`resource.setrlimit(resource.RLIMIT_AS, (512 << 20, hard))` and
+`mmap.mmap(-1, 1 << 30)` still succeeded.
+
+For a separate interruption test, `python3 interrupt15.py` in the Intel
+Mac scratch directory ran the translator in a child with RLIMIT_FSIZE
+set to 256 bytes and core dumps disabled. SIGXFSZ stopped the child
+during its first cache write. Only a temporary 256-byte record remained.
+The next run reported `hits=0 built=2 pending=0`, 45,220 KiB translator
+peak and 21,848 KiB linker peak. Its library matched a clean build.

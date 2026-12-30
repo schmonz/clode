@@ -134,3 +134,18 @@ This command expects all entries in the map. During a partial build the
 translator checks only the scheduled subset while retaining the full map
 digest. Use trusted local outputs. The checks do not authenticate code
 or establish that the translated instructions are correct.
+
+## Memory budget
+
+`--memory-mib N` sets a working budget for one translator and its linker.
+The initial default is 2048 MiB. The translator emits one object at a time
+and requests one linker thread. Success reports elapsed milliseconds,
+the guest and translator hashes, the target and both peak resident sizes.
+
+Admission uses the translator's peak resident size and headroom for the
+next stage. The link estimate reserves 64 MiB plus four times the object
+bytes. The tool checks the observed child peak after linking and the total
+again before publishing. The estimates are provisional. A single operation
+can exceed the budget before the next check. A refusal identifies the stage,
+guest PC where applicable, estimated requirement and limit. Retry with
+more memory to reuse any completed records.

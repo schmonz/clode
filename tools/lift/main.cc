@@ -12,6 +12,8 @@
 #include <llvm/Support/TargetSelect.h>
 #include <llvm/Target/TargetMachine.h>
 #include <algorithm>
+#include <chrono>
+#include <sys/resource.h>
 #include <stdexcept>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -173,7 +175,32 @@ static void install(const std::string &path, const std::string &key,
   if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
 }
 
+// Admission uses measured peaks plus headroom for the next operation.
+// It can refuse a publication after a transient peak. It is not an OS cap.
+static uint64_t peakKiB(int who) {
+  struct rusage usage{};
+  if (getrusage(who, &usage)) fail("cannot measure memory use");
+#ifdef __APPLE__
+  return (uint64_t(usage.ru_maxrss) + 1023) / 1024;
+#else
+  return usage.ru_maxrss;
+#endif
+}
+
+struct Budget {
+  uint64_t limitKiB = 2048 * 1024;
+  void check(StringRef stage, uint64_t workKiB = 0, uint64_t linkKiB = 0,
+             uint32_t pc = 0) const {
+    auto need = peakKiB(RUSAGE_SELF) + workKiB +
+                std::max(linkKiB, peakKiB(RUSAGE_CHILDREN));
+    if (need > limitKiB)
+      fail(Twine("memory budget exceeded stage=") + stage + " pc=" + Twine(pc) +
+           " required_kib=" + Twine(need) + " limit_kib=" + Twine(limitKiB));
+  }
+};
+
 struct Options {
+  Budget budget;
   std::string cache;
   uint32_t batch = 0, maxNew = 0;
 };
@@ -185,8 +212,12 @@ static void requirePrivate(const std::string &path) {
     fail("expected a private directory");
 }
 
+struct Progress {
+  size_t hits = 0, built = 0, published = 0;
+};
+
 static void translate(const Image &image, StringRef target, std::string output,
-                      const Options &options) {
+                      const Options &options, Progress &progress) {
   const auto &cache = options.cache;
   if (!cache.empty()) requirePrivate(cache);
   int lock = -1;
@@ -219,6 +250,8 @@ static void translate(const Image &image, StringRef target, std::string output,
   auto cleanup = scope_exit([&] { sys::fs::remove_directories(dir); });
   auto library = dir + "/library.so", response = dir + "/objects.rsp";
   std::string files;
+  uint64_t objectBytes = 0;
+  auto &budget = options.budget;
   auto add = [&](std::string name, StringRef data) {
     auto file = dir + "/" + name + ".o";
     writeFile(file, data);
@@ -239,6 +272,7 @@ static void translate(const Image &image, StringRef target, std::string output,
   ready.idaddr = image.idaddr;
   ready.id = image.id;
   auto publish = [&] {
+    budget.check("table", 8192 + ready.blocks.size());
     Module table("table", ctx);
     configure(table);
     // The loader requires non-overlapping ranges in ascending PC order.
@@ -246,13 +280,19 @@ static void translate(const Image &image, StringRef target, std::string output,
               [](const Block &a, const Block &b) { return a.pc < b.pc; });
     emitTable(table, ready);
     auto before = files.size();
-    add("table", compile(table, *tm));
+    auto tableObject = compile(table, *tm);
+    add("table", tableObject);
     writeFile(response, files);
     files.resize(before);
-    if (sys::ExecuteAndWait(LIFT_LD, {LIFT_LD, "-shared", "-Bsymbolic", "--hash-style=both",
+    // Reserve 64 MiB plus four times the actual input size for lld.
+    budget.check("link", 0, 65536 + (objectBytes + tableObject.size() + 255) / 256);
+    if (sys::ExecuteAndWait(LIFT_LD, {LIFT_LD, "--threads=1", "-shared", "-Bsymbolic", "--hash-style=both",
         "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
         "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
-    verifyLibrary(readInput(library, 512ull << 20)->getBuffer(), arm, ready);
+    auto linked = readInput(library, 512ull << 20);
+    budget.check("verify", (linked->getBufferSize() + 1023) / 1024);
+    verifyLibrary(linked->getBuffer(), arm, ready);
+    budget.check("publish");
     std::string path = output;
     if (options.batch) {
       auto n = std::to_string(ready.blocks.size());
@@ -261,10 +301,10 @@ static void translate(const Image &image, StringRef target, std::string output,
     if (chmod(library.c_str(), 0600)) fail("cannot make library private");
     if (options.batch ? rename(library.c_str(), path.c_str()) : link(library.c_str(), path.c_str()))
       fail("cannot publish library");
+    progress.published = ready.blocks.size();
     if (options.batch) errs() << "snapshot=" << path << "\n";
   };
   Emitter emit;
-  size_t hits = 0, built = 0, published = 0;
   uint64_t next = options.batch;
   for (auto &b : image.blocks) {
     auto key = keyFor(b, target);
@@ -272,37 +312,39 @@ static void translate(const Image &image, StringRef target, std::string output,
     std::string obj;
     if (!cache.empty()) obj = lookup(path, key);
     if (obj.empty()) {
-      if (options.maxNew && built == options.maxNew) break;
+      if (options.maxNew && progress.built == options.maxNew) break;
+      budget.check("compile", emit ? 8192 : 65536, 0, b.pc);
       if (!emit) emit = registerEmitter(ctx);
       Module m("registers", ctx);
       configure(m);
       emit(m, b);
       obj = compile(m, *tm);
       if (!cache.empty()) install(path, key, obj);
-      ++built;
+      ++progress.built;
     } else {
-      ++hits;
+      ++progress.hits;
     }
+    budget.check("bind", 0, 0, b.pc);
+    objectBytes += obj.size();
     bindObject(obj, b.pc);
     add(std::to_string(b.pc), obj);
     ready.blocks.push_back(b);
     if (ready.blocks.size() == next) {
       publish();
-      published = next;
       next *= 2;
     }
   }
-  if (published != ready.blocks.size()) publish();
-  errs() << "hits=" << hits << " built=" << built
-         << " pending=" << image.blocks.size() - ready.blocks.size() << "\n";
+  if (progress.published != ready.blocks.size()) publish();
 }
 
 int main(int argc, char **argv) {
   try {
     bool verify = argc == 6 && StringRef(argv[5]) == "--verify";
     if (argc < 5 || (!verify && argc % 2 == 0))
-      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--cache DIR [--batch N [--max-new N]]]");
+      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory-mib N] [--cache DIR [--batch N [--max-new N]]]");
+    auto start = std::chrono::steady_clock::now();
     Options options;
+    bool hasLimit = false;
     for (int i = 5; !verify && i < argc; i += 2) {
       StringRef flag(argv[i]);
       if (flag == "--cache" && options.cache.empty() && *argv[i+1])
@@ -311,10 +353,15 @@ int main(int argc, char **argv) {
         options.batch = positiveDecimal(argv[i+1]);
       else if (flag == "--max-new" && options.batch && !options.maxNew)
         options.maxNew = positiveDecimal(argv[i+1]);
-      else fail("invalid translation options");
+      else if (flag == "--memory-mib" && !hasLimit) {
+        options.budget.limitKiB = uint64_t(positiveDecimal(argv[i+1])) * 1024;
+        hasLimit = true;
+      } else fail("invalid translation options");
     }
+    options.budget.check("start", 8192);
     auto guest = readInput(argv[1], 1ull << 30);
     auto map = readInput(argv[2], 3u << 20);
+    options.budget.check("parse", (guest->getBufferSize() + map->getBufferSize() + 1023) / 1024);
     auto image = parse(guest->getBuffer(), map->getBuffer());
     if (verify) {
       StringRef target(argv[3]);
@@ -324,7 +371,24 @@ int main(int argc, char **argv) {
       verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), target == "netbsd-arm64", image);
       return 0;
     }
-    translate(image, argv[3], argv[4], options);
+    Progress progress;
+    auto report = [&] {
+      errs() << "hits=" << progress.hits << " built=" << progress.built
+             << " pending=" << image.blocks.size() - progress.published << "\n";
+      auto elapsed = std::chrono::steady_clock::now() - start;
+      errs() << "target=" << argv[3] << " guest=" << image.guestHash
+             << " translator=" << LIFT_BUILD << " workers=1 elapsed_ms="
+             << std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count()
+             << " self_peak_kib=" << peakKiB(RUSAGE_SELF)
+             << " linker_peak_kib=" << peakKiB(RUSAGE_CHILDREN) << "\n";
+    };
+    try {
+      translate(image, argv[3], argv[4], options, progress);
+    } catch (...) {
+      report();
+      throw;
+    }
+    report();
     return 0;
   } catch (const std::exception &e) {
     errs() << "lift-tool: " << e.what() << "\n";
