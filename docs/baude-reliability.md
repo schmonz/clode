@@ -3248,3 +3248,20 @@ the adjacent directory, an absolute environment setting and an explicit
 flag over a relative environment setting. The relative environment
 setting alone fails. `node --test test/lift-local.test.cjs test/cli-surface.test.cjs`
 passed 18/18 on the Intel Mac.
+
+### Limiting repeated dispatch on the Intel Mac
+
+In a scratch build I kept the JIT for register translations, forced
+condition flags live and limited each thread to four attempts per hash
+bucket. With `node test/fixtures/lift/handoff.cjs` the medians of 15
+samples of 100,000 calls in table mode were 32.132 ms plain, 44.527 ms
+for individual entries and 43.973 ms grouped. With BLINK_LIFT_TRACE=1,
+`blink -m ./guest registers-bench` gave 32 individual or 4 grouped
+events. Adding -j gave 800,000 or 100,000 respectively. All four
+sums were 429496773700000. The generated execution test passed.
+
+I discarded the changes. Even grouped dispatch was about 37% slower
+than plain. The cap explains the small trace counts and can penalize
+unrelated entries sharing a bucket across programs. Keeping all flags
+live also limits JIT optimization. This experiment cannot separate the
+costs or measure how often JIT paths would skip dispatch on their own.
