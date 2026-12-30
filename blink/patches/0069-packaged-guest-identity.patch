@@ -1,0 +1,108 @@
+Blink 0069: verify the packaged interpreter edit before hashing the original ELF.
+
+Linux x64, BLINK_BUILT=/tmp/tr68b node --test --test-name-pattern=packaged
+test/blink-lift.test.cjs failed with guest identity mismatch on the first unpack.
+
+--- a/blink/baude.c
++++ b/blink/baude.c
+@@ -752,4 +752,68 @@
+ }
+
++// Capture only the original bytes that BaudeSetInterp replaces. Never
++// take the expected path, offsets or old bytes from the unpacked file.
++static struct BaudeInterp g_edit;
++static char g_interp[PATH_MAX];
++static unsigned char g_original[PATH_MAX];
++static bool g_editready;
++
++static void BaudeRememberEdit(int exe, const struct BaudeTrailer *t, const char *final) {
++  uint64_t base = t->offset + t->loaderlen;
++  struct BaudeInterp *p = &g_edit;
++  unsigned char header[64], ph[56];
++  uint64_t lo, hi, va, len;
++  int n = snprintf(g_interp, sizeof g_interp, "%s/lib/" BAUDE_LOADER, final);
++  if (n < 0 || (size_t)n >= sizeof g_interp ||
++      BaudeInterpPlan(exe, base, t->claudelen, n, p) ||
++      BaudePreadFull(exe, header, sizeof header, base)) return;
++  lo = p->inplace ? p->offset : p->phdr + 8;
++  hi = p->inplace ? lo + p->size : p->phdr + 40;
++  if (hi - lo > sizeof g_original || lo < 64) return;
++  uint64_t phoff = BaudeLe64(header + 32);
++  unsigned count = header[56] | (unsigned)header[57] << 8;
++  if (phoff > t->claudelen || count > (t->claudelen - phoff) / sizeof ph ||
++      (p->inplace && lo < phoff + count * sizeof ph && hi > phoff)) return;
++  // No changed byte may belong to translated executable code.
++  for (unsigned i = 0; i < count; ++i) {
++    if (BaudePreadFull(exe, ph, sizeof ph, base + phoff + i * sizeof ph)) return;
++    if ((uint32_t)BaudeLe64(ph) != 1 || !(ph[4] & 1)) continue;
++    va = BaudeLe64(ph + 8);
++    len = BaudeLe64(ph + 32);
++    if (va > t->claudelen || len > t->claudelen - va || (lo < va + len && hi > va)) return;
++  }
++  if (!BaudePreadFull(exe, g_original, hi - lo, base + lo)) g_editready = true;
++}
++
++// Check every changed byte and hash the original file without modifying
++// the mapped image. An unfamiliar layout leaves execution to plain Blink.
++bool BaudeHashGuest(struct Sha256 *ctx, const unsigned char *image, size_t size) {
++  const struct BaudeInterp *p = &g_edit;
++  if (!g_baude_payload) {
++    Sha256Update(ctx, image, size);
++    return true;
++  }
++  if (!g_editready || size != p->newsize) return false;
++  size_t n = strlen(g_interp) + 1;
++  if (memcmp(image + p->at, g_interp, n)) return false;
++  if (p->inplace) {
++    for (uint64_t i = n; i < p->size; ++i)
++      if (image[p->offset + i]) return false;
++    Sha256Update(ctx, image, p->offset);
++    Sha256Update(ctx, g_original, p->size);
++    Sha256Update(ctx, image + p->offset + p->size, size - p->offset - p->size);
++  } else {
++    for (uint64_t i = p->filesize; i < p->at; ++i)
++      if (image[i]) return false;
++    const unsigned char *ph = image + p->phdr;
++    if (BaudeLe64(ph + 8) != p->at || BaudeLe64(ph + 32) != n ||
++        memcmp(ph + 16, g_original + 8, 16)) return false;
++    Sha256Update(ctx, image, p->phdr + 8);
++    Sha256Update(ctx, g_original, 32);
++    Sha256Update(ctx, ph + 40, p->filesize - p->phdr - 40);
++  }
++  return true;
++}
++
+ void BaudeArgs(int *argc, char ***argv) {
+   static const char kHex[] = "0123456789abcdef";
+@@ -835,4 +899,5 @@
+   }
+   BaudeCheckOwned(final);
++  if (getenv("BLINK_LIFT")) BaudeRememberEdit(exe, &t, final);
+   close(exe);
+   // argv[0] [-L <final>/blink.log] -C / <final>/claude argv[1..] NULL
+--- a/blink/baude.h
++++ b/blink/baude.h
+@@ -1,4 +1,8 @@
+ #ifndef BLINK_BAUDE_H_
+ #define BLINK_BAUDE_H_
++#include <stdbool.h>
++#include <stddef.h>
++struct Sha256;
++bool BaudeHashGuest(struct Sha256 *, const unsigned char *, size_t);
+
+ // When this executable ends in a baude trailer, unpack its payload (once, into a verified cache, claude's
+--- a/blink/lift.c
++++ b/blink/lift.c
+@@ -3,4 +3,5 @@
+ #include "lift.h"
+ #include "sha256.h"
++#include "baude.h"
+ #include <errno.h>
+ #include <fcntl.h>
+@@ -544,5 +545,5 @@
+   if (!g_lib || g_lib->abi != LIFT_ABI_IDENTIFIED) return;
+   Sha256Init(&ctx);
+-  Sha256Update(&ctx, image, size);
++  if (!BaudeHashGuest(&ctx, image, size)) return;
+   Sha256Final(&ctx, digest);
+   s->liftguestmatches =

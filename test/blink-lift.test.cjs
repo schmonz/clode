@@ -86,6 +86,21 @@ function makeLibrary(c, t, kind = 'direct', packaged = false) {
     const loader = path.join(c.out, 'musl', 'lib', LOADER_NAME);
     const name = 'liftpartial-musl';
     compileGuest(fixtureArgs(name, bin, loader), { name });
+    if (packaged === 'in-place') {
+      // Give the prebuilt guest a large interpreter slot without
+      // changing the mapped name, build ID or any instruction.
+      const data = fs.readFileSync(bin);
+      const info = elf(data);
+      const index = info.ph.findIndex(p => p.type === 3);
+      assert.ok(index >= 0);
+      const ph = Number(data.readBigUInt64LE(32)) + index * 56;
+      const { off, size } = info.ph[index];
+      const space = Buffer.alloc(768);
+      data.copy(space, 0, off, off + size);
+      data.writeBigUInt64LE(BigInt(data.length), ph + 8);
+      data.writeBigUInt64LE(BigInt(space.length), ph + 32);
+      fs.writeFileSync(bin, Buffer.concat([data, space]));
+    }
   } else {
     guest('liftguest-static', bin);
   }
@@ -151,7 +166,7 @@ function makeLibrary(c, t, kind = 'direct', packaged = false) {
     t.skip('native compiler does not produce ELF');
     return null;
   }
-  if (packaged) return { bin, lib };
+  if (packaged) return { bin, lib, expected };
   return { bin, lib, expected, data: fs.readFileSync(lib), add: info.symbol('L_add'), change: info.symbol('L_change') };
 }
 
@@ -267,6 +282,66 @@ test('lift: table runs a register prefix and returns to Blink', t => {
     checkRun(c, f, mode, file, 'lift: not used: made from another program', {}, 'partial: 42\n', 'partial');
   }
 });
+
+for (const layout of ['appended', 'in-place']) {
+  test('lift: packaged ABI 2 checks the original guest with ' + layout + ' interpreter', async t => {
+    const skip = why();
+    if (skip) return t.skip(skip);
+    const c = setup();
+    const f = makeLibrary(c, t, 'identified', layout);
+    if (!f) return;
+    const out = path.join(c.tmp, 'baude-identified');
+    const { sha256 } = await blobulateBaude({
+      blink: path.join(c.out, 'blink'), loader: path.join(c.out, 'musl', 'lib', LOADER_NAME),
+      claude: f.bin, version: '0.0.0-test', out,
+    });
+    const cache = path.join(c.tmp, 'cache');
+    const bin = path.join(cache, 'clode', 'baude', sha256, 'claude');
+    const log = path.join(c.tmp, 'identified.log');
+    function check(accepted) {
+      const opts = blinkOpts(c);
+      delete opts.env.BAUDE_MEMORY;
+      Object.assign(opts.env, { BLINK_LOG_FILENAME: log, BLINK_LIFT: f.lib,
+        BLINK_LIFT_EXPECTED: f.expected, CLODE_LIFT: '1', XDG_CACHE_HOME: cache });
+      fs.rmSync(log, { force: true });
+      const r = spawnSync(out, [], opts);
+      const lines = fs.readFileSync(log, 'utf8');
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(lines.includes(accepted ? 'lift: using ' + f.lib : 'lift: not used: guest identity mismatch'), lines);
+      assert.equal(r.stdout, accepted ? '1042\n' : '42\n');
+    }
+    check(true);
+    check(true);
+    const unpacked = fs.readFileSync(bin);
+    const original = fs.readFileSync(f.bin);
+    assert.equal(unpacked.length > original.length, layout === 'appended');
+    // Same size and mapped build ID, different byte outside the loaded segments.
+    const changed = Buffer.from(unpacked);
+    changed[original.length - (layout === 'appended' ? 1 : 769)] ^= 1;
+    fs.writeFileSync(bin, changed);
+    check(false);
+    const altered = Buffer.from(unpacked);
+    if (layout === 'in-place') {
+      altered[altered.length - 2] = 1; // nonzero interpreter padding
+    } else {
+      const ph = Number(unpacked.readBigUInt64LE(32)) + elf(unpacked).ph.findIndex(p => p.type === 3) * 56;
+      altered[ph + 24] ^= 1; // unchanged p_paddr between the two edited fields
+    }
+    fs.writeFileSync(bin, altered);
+    check(false);
+    const alias = Buffer.from(unpacked);
+    const interp = elf(alias).ph.find(p => p.type === 3);
+    const name = alias.toString('utf8', interp.off, alias.indexOf(0, interp.off));
+    assert.ok(name.endsWith(LOADER_NAME));
+    const other = name.slice(0, -1) + 'x';
+    fs.linkSync(name, other);
+    alias.write(other, interp.off);
+    fs.writeFileSync(bin, alias);
+    check(false);
+    fs.writeFileSync(bin, unpacked);
+    check(true);
+  });
+}
 
 test('lift: table library selects page tables before baude loads its guest', async t => {
   const skip = why();
