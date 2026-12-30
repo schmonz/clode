@@ -691,3 +691,15 @@ fresh measurements in place. Conflicting maps for the earlier version
 also skip hints. Current recording, verification and startup comparisons
 remain mandatory before adding a new map. The local installed worker
 and standalone stage.cjs use fresh measurements alone on a miss.
+
+### Intel Mac translator install
+
+For a movable private install on an Intel Mac, add
+`-DLIFT_DARWIN_PREFIX=/usr/local/mavergreen` to the CMake configure
+above. Use the matching LLVM 22, clang22/bin/ld.lld and the Remill
+Mac archive with its deps/libcxx22 directory. Build, then run
+`cmake --install "$BUILD" --prefix "$NEW_DIRECTORY"`. Keep all
+subdirectories together. Test after moving with
+`sh test/fixtures/lift/relocated-mac.sh "$NEW_DIRECTORY" "$BUNDLE"`,
+where BUNDLE contains guest and functions.map. In this configuration
+run the installed tool, since it checks its adjacent files on startup.

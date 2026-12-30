@@ -13,7 +13,10 @@
 #include <llvm/Target/TargetMachine.h>
 #include <algorithm>
 #include <chrono>
-#ifdef LIFT_PRIVATE_LINUX
+#ifdef LIFT_PRIVATE_INSTALL
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <remill/BC/Util.h>
@@ -48,7 +51,7 @@ static std::string digest(StringRef data) {
   return toHex(SHA256::hash(arrayRefFromStringRef(data)), true);
 }
 
-#ifdef LIFT_PRIVATE_LINUX
+#ifdef LIFT_PRIVATE_INSTALL
 static std::string privateLinker;
 
 // Avoid charging the full linker image to the translator's peak RSS.
@@ -69,11 +72,25 @@ static std::string linkerDigest(const std::string &path) {
 }
 
 static void checkInstall() {
+#ifdef __APPLE__
+  uint32_t size = 1024;
+  std::vector<char> path(size);
+  if (_NSGetExecutablePath(path.data(), &size)) {
+    path.resize(size);
+    if (_NSGetExecutablePath(path.data(), &size)) fail("cannot locate translator");
+  }
+  auto exe = std::filesystem::canonical(path.data());
+#else
   auto exe = std::filesystem::read_symlink("/proc/self/exe");
+#endif
   if (!exe.is_absolute()) fail("cannot locate translator");
   auto root = exe.parent_path();
   auto share = root / "share";
+#ifdef __APPLE__
+  privateLinker = (root / "clang22/bin/ld.lld").string();
+#else
   privateLinker = (root / "ld.lld").string();
+#endif
   auto bc = (share / "remill/22/semantics/amd64.bc").string();
   if (digest(readInput(bc, 16ull << 20)->getBuffer()) != LIFT_SEMANTIC_HASH)
     fail("installed semantics mismatch");
@@ -384,7 +401,7 @@ static void translate(const Image &image, StringRef target, std::string output,
     files.resize(before);
     // Reserve 64 MiB plus four times the actual input size for lld.
     budget.check("link", 0, 65536 + (objectBytes + tableObject.size() + 255) / 256);
-#ifdef LIFT_PRIVATE_LINUX
+#ifdef LIFT_PRIVATE_INSTALL
     StringRef linker = privateLinker;
 #else
     StringRef linker = LIFT_LD;
@@ -470,7 +487,7 @@ int main(int argc, char **argv) {
       } else fail("invalid translation options");
     }
     options.budget.check("start", 8192);
-#ifdef LIFT_PRIVATE_LINUX
+#ifdef LIFT_PRIVATE_INSTALL
     checkInstall();
 #endif
     auto guest = readInput(argv[1], 1ull << 30);

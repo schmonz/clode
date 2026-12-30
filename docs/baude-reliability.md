@@ -3345,3 +3345,18 @@ a failed final comparison, conflicting earlier maps, a changed
 manifest and a wrong earlier payload. Temporary prior inputs were
 absent before compilation. Live delivery across upstream releases
 remains UNVERIFIED.
+
+### Relocating the Intel Mac translator
+
+The first CMake configure warned that LIFT_DARWIN_PREFIX was unused
+and the install had no output. On the Intel Mac with LLVM 22.1.8 and
+Remill .8, after the change `cmake --install` created a 314M directory
+(measured by `du -sh`). After moving it to a path containing a space,
+`sh test/fixtures/lift/relocated-mac.sh "$INSTALL" "$BUNDLE"` passed.
+The script ran the translator via a symlink. DYLD_PRINT_LIBRARIES=1
+on verification and on the separate linker --version each showed the
+moved LLVM, libc++ and libc++abi files. The runtime scanner printed
+`rt 1 1`. All four targets verified with four eligible functions and
+five entries. Separate changes to a copy of the manifest, linker and
+semantics each produced the corresponding mismatch and no output.
+Execution on Apple Silicon is UNVERIFIED.
