@@ -2880,3 +2880,15 @@ with `node "$FIX/maps.cjs"` included three such instructions in hard and
 237 in litmus. All three function input maps compared identical with
 `cmp`. With the same libraries, all three guests passed in both modes.
 Short traces completed 9/9 vec, 10/373 litmus and 10/82 hard entries.
+
+### Local startup map
+
+On pet Linux x64, `node tools/lift/record.cjs /tmp/tr69 GUEST SHA256 2.1.353 CANDIDATES`
+with the pinned manifest digest and Intel Mac candidates returned 0.
+The first run produced 8,518 functions covering 834,216 distinct PCs.
+After requiring a populated main-process bitmap per workload the next
+run produced 8,522 functions covering 834,164 distinct PCs (197,628
+bytes). These were fresh recordings. The earlier 8,524 functions came
+from replaying two saved recordings. Both private run directories
+contained only the supplied inputs and output after return and were
+then removed. The map tests passed 8/8 with LIFT_RUNTIME set.

@@ -122,3 +122,58 @@ test('v6 starts include extended entries and stop before non-executable constant
   }
   assert.throws(() => aot(b, [], rx), /AOT/);
 });
+
+test('local recordings require both complete workloads and remove their private files', async t => {
+  const { record } = require('../tools/lift/record.cjs');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'record-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const [name, data] of Object.entries({ guest, candidates, blink: 'b', 'musl/lib/ld-musl-x86_64.so.1': 'm' })) {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, data);
+  }
+  const homes = new Set();
+  let calls = 0;
+  function run(program, args, { cwd, env }) {
+    ++calls;
+    assert.equal(env.HOME, cwd);
+    assert.ok(!homes.has(cwd));
+    homes.add(cwd);
+    assert.equal(env.BAUDE_MEMORY, 'table');
+    assert.equal(env.BLINK_LIFT, undefined);
+    assert.equal(env.ANTHROPIC_API_KEY, undefined);
+    assert.ok(fs.statSync(program).isFile());
+    const version = args[0] === '--version';
+    assert.deepEqual(args, version ? ['--version'] : ['-p', 'hello']);
+    fs.writeFileSync(env.BLINK_LIFT_SEEN + '.1', seen(version ? 0 : 17));
+    return { pid: 1, status: version ? 0 : 1, stdout: version ? '1.2.3 (Claude Code)\n' : 'Not logged in', stderr: '' };
+  }
+  const invoke = (spawn, hash = digest) => record(dir, path.join(dir, 'guest'), hash,
+    '1.2.3', path.join(dir, 'candidates'), spawn);
+  await assert.rejects(invoke(run, '0'.repeat(64)), /digest/);
+  assert.equal(calls, 0);
+  assert.equal(await invoke(run), makeMap(guest, digest, candidates, [seen(0), seen(17)]));
+  assert.equal(calls, 2);
+  await assert.rejects(invoke(() => ({ status: 0, stdout: '1.2.3 (Claude Code)' })), /missing/);
+  await assert.rejects(invoke((...args) => {
+    const result = run(...args);
+    fs.writeFileSync(args[2].env.BLINK_LIFT_SEEN + '.2', 'incomplete');
+    return result;
+  }), /incomplete/);
+  for (const change of [{ status: 2 }, { stdout: '1.2.4 (Claude Code)' }, { signal: 'SIGTERM' }])
+    await assert.rejects(invoke((...args) => ({ ...run(...args), ...change })), /workload/);
+  for (const issue of ['empty', 'child-only', 'bad-output']) {
+    await assert.rejects(invoke((...args) => {
+      const result = run(...args);
+      if (args[1][0] === '-p') {
+        if (issue === 'empty') fs.writeFileSync(args[2].env.BLINK_LIFT_SEEN + '.1', seen());
+        if (issue === 'child-only') result.pid = 3;
+        if (issue === 'bad-output') result.stdout = 'unrelated error';
+      }
+      return result;
+    }), /prompt/);
+  }
+  for (const home of homes) assert.ok(!fs.existsSync(home));
+});

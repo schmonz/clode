@@ -327,3 +327,18 @@ lengths, padding and direct calls. A candidate describes a range to
 inspect. The translator still checks each instruction independently.
 Run the map tests with LIFT_RUNTIME set to the helper path to include
 the native scan.
+
+To make a local map from the version and logged-out prompt workloads
+on a machine with a working baude build, run in a private directory
+through the shared job queue. Use absolute paths.
+
+```sh
+node "$REPO/tools/lift/record.cjs" "$BLINK_BUILT" "$GUEST" "$SHA256" "$VERSION" "$CANDIDATES" > new.map
+```
+
+Pass the original linux-x64-musl file and its independently checked
+manifest digest. Candidate generation can run on a different host.
+The recorder packages the verified bytes, uses page tables and an
+empty home for each command, and removes temporary files on return.
+Check exit 0 before using the output. These two workloads cover startup
+without a login. No automatic update or publication uses this map.
