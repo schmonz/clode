@@ -3473,3 +3473,36 @@ The same pad lengths 8–12 finished in 103, 113, 93, 90 and 99 seconds
 on 57–61. This does not establish a cause or demonstrate an interactive
 prompt within three seconds. A full rerun on the newer translator is
 outstanding. Keep PIE and the translated release hold.
+
+### Private builder integration after 3c58e948
+
+On Linux x64 the rebuilt, relocated translator passed the generation
+case with LIFT_TOOL, LIFT_GUEST and LIFT_NM set. Running
+`node --test --test-concurrency=1 test/lift-tool.test.cjs test/lift-map.test.cjs`
+reported 12 passes and one execution skip. With BLINK_BUILT
+and LIFT_BUNDLE set in a separate container the execution case passed
+and the generation case skipped.
+
+After `node tools/lift/install-private.cjs`, moving the installation
+and invoking it through a symlink, `cmp node.so tjs.so` exited zero for
+the linux-amd64 fixture. Both SHA-256 digests were
+`4df97230bfd5a36f9f2989dee0ac0f342889dec9e565a7b037af005b405268e9`.
+`sh test/fixtures/lift/relocated-builder.sh` passed for all four targets.
+With LIFT_CHECKOUT_BUILD, BLINK_BUILT, LIFT_PRIVATE_CLODE and LIFT_ADJACENT
+set, `node --test test/lift-checkout.test.cjs` passed all three cases,
+including the two-release comparison and installed worker.
+
+The Linux suite for 3c58e948 had five failures. Two tests lacked
+the private build setting, two behavioral test files matched the
+scanner heuristic, one child lacked an isolated home and the build
+diagram needed regeneration. With CLODE_LIFT_WORK, CLODE_LIFT_STAGE
+and CLODE_LIFT_BUILD set to the checkout and CLODE_LIFT=0,
+`node --test test/cli-surface.test.cjs` also reproduced a status
+of 1 instead of 2 for the missing guest. With the two private CLI
+cases isolated, all 14 passed under those settings on the Intel Mac.
+
+On 8596fb53, `npm test` as tester in a fresh Linux x64 container
+passed 4,509 with zero failures and 1,166 skips. The forced-win32
+prefilter also passed 578 tests across 54 files. This run used Node
+26.15.0 and the suite log had cksum 2448037312 1504990. Online
+workloads and actual Windows execution require separate checks.
