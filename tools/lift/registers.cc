@@ -117,7 +117,9 @@ void auditRegisters(Function &fn, const Binding &op) {
 // instead of searching for a familiar opcode in the rest of the bytes.
 void expandFunctions(Image &image, ArrayRef<Block> regions, const CheckSpace &check) {
   LLVMContext ctx;
+#ifndef LIFT_PRIVATE_LINUX
   remill::SetShareDirectory(REMILL_SHARE_DIR);
+#endif
   auto arch = remill::Arch::Get(ctx, "linux", "amd64");
   if (!arch) fail("missing amd64 decoder");
   auto semantics = remill::LoadArchSemantics(arch.get());
@@ -208,7 +210,9 @@ static void appendBody(Piece head, Piece step, uint32_t length) {
 // exits. Audit each decoded instruction before combining bodies.
 // Build IR here so the only pointers are constant offsets into Machine.
 Emitter registerEmitter(LLVMContext &ctx) {
+#ifndef LIFT_PRIVATE_LINUX
   remill::SetShareDirectory(REMILL_SHARE_DIR);
+#endif
   auto arch = remill::Arch::Get(ctx, "linux", "amd64");
   if (!arch) fail("missing amd64 decoder");
   auto semantics = remill::LoadArchSemantics(arch.get());

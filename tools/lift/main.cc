@@ -13,6 +13,11 @@
 #include <llvm/Target/TargetMachine.h>
 #include <algorithm>
 #include <chrono>
+#ifdef LIFT_PRIVATE_LINUX
+#include <filesystem>
+#include <fstream>
+#include <remill/BC/Util.h>
+#endif
 #include <sys/resource.h>
 #include <stdexcept>
 #include <sys/stat.h>
@@ -42,6 +47,43 @@ static std::unique_ptr<MemoryBuffer> readInput(StringRef path, uint64_t limit) {
 static std::string digest(StringRef data) {
   return toHex(SHA256::hash(arrayRefFromStringRef(data)), true);
 }
+
+#ifdef LIFT_PRIVATE_LINUX
+static std::string privateLinker;
+
+// Avoid charging the full linker image to the translator's peak RSS.
+static std::string linkerDigest(const std::string &path) {
+  std::ifstream input(path, std::ios::binary);
+  if (!input) fail("cannot open installed linker");
+  std::vector<char> chunk(65536);
+  SHA256 hash;
+  uint64_t size = 0;
+  while (input) {
+    input.read(chunk.data(), chunk.size());
+    size += input.gcount();
+    if (size > (512ull << 20)) fail("installed linker too large");
+    hash.update(StringRef(chunk.data(), input.gcount()));
+  }
+  if (!input.eof() || input.bad()) fail("cannot read installed linker");
+  return toHex(hash.final(), true);
+}
+
+static void checkInstall() {
+  auto exe = std::filesystem::read_symlink("/proc/self/exe");
+  if (!exe.is_absolute()) fail("cannot locate translator");
+  auto root = exe.parent_path();
+  auto share = root / "share";
+  privateLinker = (root / "ld.lld").string();
+  auto bc = (share / "remill/22/semantics/amd64.bc").string();
+  if (digest(readInput(bc, 16ull << 20)->getBuffer()) != LIFT_SEMANTIC_HASH)
+    fail("installed semantics mismatch");
+  if (linkerDigest(privateLinker) != LIFT_LINKER_HASH)
+    fail("installed linker mismatch");
+  if (digest(readInput((root / "translator.manifest").string(), 65536)->getBuffer()) != LIFT_BUILD)
+    fail("installed translator manifest mismatch");
+  remill::SetShareDirectory(share);
+}
+#endif
 
 static uint32_t positiveDecimal(StringRef token) {
   uint32_t n;
@@ -342,7 +384,12 @@ static void translate(const Image &image, StringRef target, std::string output,
     files.resize(before);
     // Reserve 64 MiB plus four times the actual input size for lld.
     budget.check("link", 0, 65536 + (objectBytes + tableObject.size() + 255) / 256);
-    if (sys::ExecuteAndWait(LIFT_LD, {LIFT_LD, "--threads=1", "-shared", "-Bsymbolic", "--hash-style=both",
+#ifdef LIFT_PRIVATE_LINUX
+    StringRef linker = privateLinker;
+#else
+    StringRef linker = LIFT_LD;
+#endif
+    if (sys::ExecuteAndWait(linker, {linker, "--threads=1", "-shared", "-Bsymbolic", "--hash-style=both",
         "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
         "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
     auto linked = readInput(library, 512ull << 20);
@@ -423,6 +470,9 @@ int main(int argc, char **argv) {
       } else fail("invalid translation options");
     }
     options.budget.check("start", 8192);
+#ifdef LIFT_PRIVATE_LINUX
+    checkInstall();
+#endif
     auto guest = readInput(argv[1], 1ull << 30);
     auto map = readInput(argv[2], 3u << 20);
     options.budget.check("parse", (guest->getBufferSize() + map->getBufferSize() + 1023) / 1024);

@@ -519,3 +519,24 @@ The worker verifies the first result with `--verify-prefix` and resumes
 with the same object cache. On a fresh installation a later launch can
 use that prefix while the full job runs. A completed older release takes
 precedence during an upgrade. Only full verification permits export.
+
+### Private Linux x64 install
+
+For a relocatable trial, use a fresh build directory and the Linux
+toolchain above. Omit both explicit rpath flags from LDFLAGS, ending it
+with `-pthread`. Add `-DLIFT_LINUX_PREFIX="$PREFIX"` to the configure
+command. After building, use an empty, private destination.
+
+```sh
+umask 077
+cmake --install build --prefix "$DEST"
+sh test/fixtures/lift/relocated.sh "$DEST" "$LIFT_EXPORT/linux-x64"
+```
+
+Use the installed directory as BUILD. The fixture directory comes from
+test/lift-tool.test.cjs. The binaries use $ORIGIN/lib. Keep the install
+trusted and immutable. The manifest includes the three runtime library
+hashes for cache identity. The dynamic loader loads those libraries
+before main. The translator checks the manifest, linker and semantics
+at startup via /proc/self/exe. It needs a readable procfs. The private
+install is separate from the shipped clode builder.

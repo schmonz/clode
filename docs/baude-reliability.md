@@ -3050,3 +3050,28 @@ With the warm-cache limit test, `node --test test/lift-tool.test.cjs`
 first failed with “invalid translation options”. After adding the limit
 the generator passed on the Intel Mac and Linux x64 for four targets.
 The separate Linux x64 execution case passed on the Mac-generated bundle.
+
+The Linux x64 container suite at 08cc927f passed with 4,495 passing,
+zero failing and 1,164 skipped (`npm test`). The forced Windows pass
+covered 572 tests in 54 files.
+
+### Private Linux x64 install
+
+On pet, `cmake --install relocation --prefix "$PWD/install2"` followed
+by `du -sh install2` gave 276M. `tar czf install2.tgz install2` and
+`wc -c install2.tgz` gave 89,254,607 bytes. In a container without the
+build prefix, `sh test/fixtures/lift/relocated.sh "$D" /tmp/out49/linux-x64`
+resolved LLVM and both C++ libraries under the new directory, printed
+`rt 1 1`, translated four eligible functions and verified the library.
+`node --test test/lift-checkout.test.cjs` with this install and a
+69-patch Blink passed 1/1. Removing or replacing each of ld.lld,
+translator.manifest and amd64.bc separately made lift-tool refuse
+translation. No output file appeared in any of those six cases.
+
+With LIFT_RUNTIME, LIFT_NM, LIFT_TOOL and LIFT_GUEST set on pet,
+`node --test test/lift-tool.test.cjs test/lift-map.test.cjs` first
+failed the 64 MiB admission case at startup, requiring 156,464 KiB.
+After streaming the linker hash in 64 KiB chunks it reached the expected
+decode refusal. The two files passed 12, failed zero and skipped the
+execution-only case. The Mac generator and separate Linux x64 execution
+of its output both passed with `node --test test/lift-tool.test.cjs`.
