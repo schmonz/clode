@@ -228,16 +228,14 @@ jobs:
         run: |
           set -euo pipefail
           start=$(date +%s)
-          # the build graph's own step (scripts/build-graph.cjs engine.source), on node as the Windows legs spell it
-          node scripts/build-runner.cjs --only engine.source
+          ./build.sh --only engine.source
           v=$(node -p "require('./scripts/platform-tag.cjs').tjsVendorParentDir()")
           echo "source phase: $(( $(date +%s) - start ))s; $v holds $(du -sh "$v" | cut -f1)"
           # and with a checkout here, the suite asks whether a COLD one builds the same bundles with no npm and no node
           # (test/build-tjs-cold-provision.test.cjs, ~6 MB from the package registries, ~30 s)
           echo "CLODE_BUNDLE_INPUTS_ONLINE=1" >> "$GITHUB_ENV"
-      # deps/clode too: `clode build naude` in a checkout takes postject from deps/clode/node_modules
-      # (scripts/build-naude.mjs --postject's default), and with the engine here the naude rows run (ci 47978115857:
-      # "Cannot find module .../deps/clode/node_modules/postject", as linux-x64-pty installs it for its naude).
+      # The suite also tests the standalone SEA assembler, whose direct
+      # default is deps/clode. Checkout builds take postject from build/bundle.
       - name: Install runtime deps (the six Bun-backing packages, locked) and the build toolchain (esbuild, postject)
         run: |
           npm ci --prefix deps/claude

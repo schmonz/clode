@@ -54,10 +54,8 @@ jobs:
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
           node scripts/record-provider.mjs
-      - name: Provision postject into deps/clode (the naude assembler needs it on disk)
-        run: npm ci --prefix deps/clode 2>&1 | tail -3
-      - name: Build the clode-main + naude-entry bundles
-        run: node scripts/build-clode-main.mjs
+      - name: Build the clode-main + naude-entry bundles and stage verified postject
+        run: ./build.sh --only bundle.clode-main
       - name: Cross-build a signed darwin-arm64 naude (fetches pinned Node + rcodesign)
         run: |
           set -euo pipefail
@@ -132,10 +130,8 @@ jobs:
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
           node scripts/record-provider.mjs
-      - name: Provision postject into deps/clode (the naude assembler needs it on disk)
-        run: npm ci --prefix deps/clode 2>&1 | tail -3
-      - name: Build the clode-main + naude-entry bundles
-        run: node scripts/build-clode-main.mjs
+      - name: Build the clode-main + naude-entry bundles and stage verified postject
+        run: ./build.sh --only bundle.clode-main
       - name: Cross-build a signed darwin-X64 naude from arm64 Linux (fetches pinned Node + rcodesign)
         run: |
           set -euo pipefail
@@ -211,10 +207,8 @@ jobs:
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
           node scripts/record-provider.mjs
-      - name: Provision postject into deps/clode (the naude assembler needs it on disk)
-        run: npm ci --prefix deps/clode 2>&1 | tail -3
-      - name: Build the clode-main + naude-entry bundles
-        run: node scripts/build-clode-main.mjs
+      - name: Build the clode-main + naude-entry bundles and stage verified postject
+        run: ./build.sh --only bundle.clode-main
       - name: Cross-build an unsigned win32-x64 naude (fetches the pinned win32 Node)
         run: |
           set -euo pipefail
@@ -290,10 +284,8 @@ jobs:
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
           node scripts/record-provider.mjs
-      - name: Provision postject into deps/clode (the naude assembler needs it on disk)
-        run: npm ci --prefix deps/clode 2>&1 | tail -3
-      - name: Build the clode-main + naude-entry bundles
-        run: node scripts/build-clode-main.mjs
+      - name: Build the clode-main + naude-entry bundles and stage verified postject
+        run: ./build.sh --only bundle.clode-main
       - name: Cross-build an unsigned win32-arm64 naude (fetches the pinned win32 Node)
         run: |
           set -euo pipefail

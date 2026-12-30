@@ -1135,11 +1135,9 @@ jobs:
         run: |
           set -euo pipefail
           # `clode bootstrap` embeds this; without it the blobulate has no payload.
-          node scripts/build-clode-main.mjs
-          # Provision postject into deps/clode: quaude-blobulate.js carries it as a
-          # builder member (soft — skipped if absent), and acceptance 4's naude
-          # build needs it on disk. Without this the blobulated clode-native ships no
-          # postject and the naude assembly dies "Cannot find module .../postject".
+          ./build.sh --only bundle.clode-main
+          # Keep checkout tools available to tests. Builder assembly now
+          # takes verified postject from the bundle or the fixture's toolchain.
           npm ci --prefix deps/clode 2>&1 | tail -3
           PROV="$(node scripts/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
@@ -1451,7 +1449,7 @@ jobs:
       # NAUDE, the matrix's second subject (test/built-binary.cjs naudeBeside): the tests below judge a built naude against the
       # same native observation they judge quaude against, each subject in tests of its own. Built ONCE here and named by
       # CLODE_NAUDE, which builtNaude() takes instead of building: outside test/run.mjs each file would build its own (~35 s).
-      # From this checkout and the pin, as CI builds one elsewhere (naude-cross.yml), postject from deps/clode and the pinned
+      # From this checkout and the pin, as CI builds one elsewhere (naude-cross.yml), postject from build/bundle and the pinned
       # Node fetched. A build that fails is red HERE; CLODE_NAUDE is then unset, so the tests build their own and are red too.
       - name: Build the naude the differentials below judge (CLODE_NAUDE)
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
@@ -1461,7 +1459,7 @@ jobs:
           set -euo pipefail
           npm ci --prefix deps/clode 2>&1 | tail -3
           node scripts/stage0.mjs fetch node   # a nodejs.org outage says so here, not as a failed build
-          node scripts/build-clode-main.mjs
+          ./build.sh --only bundle.clode-main
           PROV="$(node scripts/stage-provider.mjs)" || exit 1
           mkdir -p "$RUNNER_TEMP/naude"
           CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" node scripts/stage0.mjs build naude --out "$RUNNER_TEMP/naude/naude"
@@ -1685,8 +1683,8 @@ jobs:
       #                       ran here beside it, was retired 2026-11-21 with its hook). Measured before adding all four, on ubuntu:24.04 as a non-root user with this native,
       #                       ugrep 5.0.0 and the musl engine: 43 tests, 43 pass, 0 skipped. That count is history: the step
       #                       has since grown (tools-local, webfetch), and what holds it now is the by-name skip rule below.
-      # postject into deps/clode because the gate builds a naude (test/built-binary.cjs builtNaude), which also
-      # fetches the pinned Node, where the naude step above left none (CLODE_NAUDE). The gate's named normalizations (compareRg: walk order, --json elapsed times, and
+      # If CLODE_NAUDE is unset, builtNaude builds its own using the staged postject.
+      # The gate's named normalizations (compareRg: walk order, --json elapsed times, and
       # on THIS x86_64 runner the CPU-read simd(runtime) line of `rg --version`) are the only differences forgiven.
       # Skips are judged BY NAME, not counted (test/ci-gates.cjs FILES; test/ci-skips-by-name.test.cjs): the one this
       # job accepts is rg-differential's macOS row, onlyOn('darwin'). This step counted skips and matched that row's
@@ -2017,7 +2015,7 @@ jobs:
       # NAUDE, the matrix's second subject (test/built-binary.cjs naudeBeside): the tests below judge a built naude against the
       # same native observation they judge quaude against, each subject in tests of its own. Built ONCE here and named by
       # CLODE_NAUDE, which builtNaude() takes instead of building: outside test/run.mjs each file would build its own (~35 s).
-      # From this checkout and the pin, as CI builds one elsewhere (naude-cross.yml), postject from deps/clode and the pinned
+      # From this checkout and the pin, as CI builds one elsewhere (naude-cross.yml), postject from build/bundle and the pinned
       # Node fetched. A build that fails is red HERE; CLODE_NAUDE is then unset, so the tests build their own and are red too.
       - name: Build the naude the differentials below judge (CLODE_NAUDE)
         if: ${{ !cancelled() }}
@@ -2026,7 +2024,7 @@ jobs:
         run: |
           set -euo pipefail
           node scripts/stage0.mjs fetch node   # a nodejs.org outage says so here, not as a failed build
-          node scripts/build-clode-main.mjs
+          ./build.sh --only bundle.clode-main
           PROV="$(node scripts/stage-provider.mjs)" || exit 1
           mkdir -p "$RUNNER_TEMP/naude"
           CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" node scripts/stage0.mjs build naude --out "$RUNNER_TEMP/naude/naude"

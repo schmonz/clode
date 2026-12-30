@@ -128,7 +128,9 @@ function directCommands() {
 function localUses(text) {
   const out = [];
   const uses = /(?:^\s*(?:-\s+)?|[,{]\s*)["']?uses["']?:\s*["']?(\.\/[^\s"'#,}]+)/g;
-  for (const line of text.split('\n')) {
+  // A single-path block scalar is also a local uses edge.
+  const inline = text.replace(/(\buses["']?:)[ \t]*[>|][+-]?[ \t]*\r?\n[ \t]+(?=\.\/)/g, '$1 ');
+  for (const line of inline.split('\n')) {
     if (line.trimStart().startsWith('#')) continue;
     for (const [, target] of line.matchAll(uses)) {
       const rel = path.posix.normalize(target);
@@ -178,11 +180,8 @@ function stepIdsNamedBy(yamlText, entryRel) {
 function directInvocations(yamlText, commands) {
   const out = [];
   const lines = yamlText.split(/\r?\n/);
-  let job = '';
   for (let i = 0; i < lines.length; i++) {
     const line = i + 1;
-    const header = /^  ([\w-]+):\s*$/.exec(lines[i]);
-    if (header) job = header[1];
     let text = lines[i].trim().replace(/^(?:-\s+)?run:\s+/, '');
     if (text.startsWith('#')) continue;
     const normalized = () => text.replace(/["']/g, '').replaceAll('\\', '/');
@@ -193,48 +192,30 @@ function directInvocations(yamlText, commands) {
     const call = normalized().replace(/\/\n/g, ' ');
     if (commands.programs.some(c => call.includes(c)) ||
         commands.bootstrap.some(c => new RegExp(quote(c) + '\\s+bootstrap\\b').test(call))) {
-      out.push({ line, text, job });
+      out.push({ line, text });
     }
   }
   return out;
 }
 
-// Existing direct calls pending conversion. One occurrence per job and exact
-// command. Remove each row with its caller. No exceptions for raw engine builds.
-const bundle = 'node scripts/build-clode-main.mjs';
-const source = 'node scripts/build-runner.cjs --only engine.source';
-const assemble = 'node scripts/stage0.mjs bootstrap --out "${{ steps.name.outputs.asset }}"';
-const pendingMigration = [
-  ...['native-builder-oracle', 'linux-x64-pty', 'node-shim-oracle-darwin']
-    .map(job => `.github/workflows/ci.yml:${job}:${bundle}`),
-  ...['build', 'build-arm64', 'build-win-x64', 'build-win-arm64']
-    .map(job => `.github/workflows/naude-cross.yml:${job}:${bundle}`),
-  `.github/workflows/release.yml:darwin-universal:${bundle}`,
-  `.github/workflows/release.yml:darwin-universal:${assemble}`,
-  `.github/workflows/repro.yml:double-build:${source}`,
-  `.github/workflows/suite.yml:suite:${source}`,
-];
-
 const GUARD = defineGuard({
   name: 'build-graph-ci-step-ids',
-  // The floor counts named step IDs, including those on pending runner calls.
-  floor: 8,
+  // Twelve composite calls and eleven independent workflow producers.
+  floor: 23,
   read: () => ({
     files: readFiles(repo),
     required: [...workflows, ...actions],
     declared: G.steps().map((s) => s.id),
     entryRel: G.ENTRY_REL,
     commands: directCommands(),
-    allowed: pendingMigration,
   }),
-  scan: ({ files, required, declared, entryRel, commands, allowed }) => {
+  scan: ({ files, required, declared, entryRel, commands }) => {
     const findings = [];
     let examined = 0;
     const present = new Set(files.filter(f => f.text.trim()).map(f => f.rel));
     for (const rel of required) {
       if (!present.has(rel)) findings.push(`Missing CI YAML: ${rel}`);
     }
-    const remaining = new Set(allowed);
     for (const { rel, text } of files) {
       for (const candidates of localUses(text)) {
         if (!candidates.some(p => present.has(p))) findings.push(`${rel} uses missing ${candidates.join(' or ')}`);
@@ -247,15 +228,11 @@ const GUARD = defineGuard({
         }
       }
       for (const site of directInvocations(text, commands)) {
-        const job = rel.startsWith('.github/workflows/') ? site.job : '';
-        if (remaining.delete(`${rel}:${job}:${site.text}`)) continue;
         findings.push(`${rel}:${site.line} invokes ${site.text} directly. Use ./${entryRel} --only <step-id>.`);
       }
     }
-    for (const key of remaining) findings.push(`Remove stale migration entry: ${key}`);
-    return { findings, examined, letThrough: allowed.filter(key => !remaining.has(key)) };
+    return { findings, examined };
   },
-  // Exercise fabricated IDs and a raw engine command without any migration entries.
   control: () => ({
     files: [{
       rel: 'control.yml',
@@ -266,7 +243,7 @@ const GUARD = defineGuard({
     declared: G.steps().map((s) => s.id),
     entryRel: G.ENTRY_REL,
     commands: directCommands(),
-    allowed: [], required: [],
+    required: [],
   }),
 });
 
@@ -373,19 +350,8 @@ test('gate 3: a missing producer or broken local uses edge is visible even above
   }
 });
 
-test('gate 3: an existing direct command cannot be copied or silently retired', () => {
-  const rel = workflows[0];
-  const command = 'node scripts/build-clode-main.mjs';
-  for (const replacement of ['', command + '\n          ' + command]) {
-    const input = GUARD.control();
-    input.files = [{ rel, text: '  build:\n          ' + replacement }];
-    input.allowed = [`${rel}:build:${command}`];
-    assert.ok(GUARD.scan(input).findings.some(f => f.includes(rel)), replacement);
-  }
-});
-
 test('gate 3: local uses resolves quoted action directories and nested workflow calls', () => {
-  for (const line of ['- uses: "./ci/helper"', "uses: './.github/workflows/helper.yaml'"]) {
+  for (const line of ['- uses: "./ci/helper"', "uses: './.github/workflows/helper.yaml'", '- uses: >-\n            ./ci/helper']) {
     assert.ok(planted(workflows[0], '\n        ' + line).some(f => f.includes('helper')));
   }
 });
@@ -449,4 +415,45 @@ test('cross assembly compiles a separate host engine and embeds the foreign temp
     assert.ok(caller.includes('target-template: ${{ steps.mode.outputs.out }}/tjs'));
     assert.ok(caller.includes('out-asset: ${{ steps.name.outputs.asset }}'));
   }
+});
+
+function jobText(workflow, name) {
+  const file = fs.readFileSync(path.join(repo, '.github', 'workflows', workflow + '.yml'), 'utf8');
+  const job = file.split(/(?=^  [\w-]+:\s*$)/m).find(section => section.startsWith('  ' + name + ':'));
+  assert.ok(job, workflow + ': ' + name);
+  return job.replace(/^\s*#.*$/gm, '');
+}
+
+test('each workflow producer retains its own bundle or source-only step', () => {
+  for (const [workflow, names] of [
+    ['ci', ['native-builder-oracle', 'linux-x64-pty', 'node-shim-oracle-darwin']],
+    ['naude-cross', ['build', 'build-arm64', 'build-win-x64', 'build-win-arm64']],
+    ['suite', ['suite']], ['repro', ['double-build']],
+  ]) {
+    for (const name of names) {
+      const job = jobText(workflow, name);
+      const source = workflow === 'suite' || workflow === 'repro';
+      const expected = source ? 'engine.source' : 'bundle.clode-main';
+      assert.deepStrictEqual(stepIdsNamedBy(job, G.ENTRY_REL), [expected], workflow + ': ' + name);
+      assert.ok(job.split('\n').some(line => line.trim().replace(/^run:\s+/, '') === './build.sh --only ' + expected));
+      if (workflow === 'ci') assert.ok(job.includes('CLODE_TJS: ${{ runner.temp }}/tjs/tjs'));
+      if (workflow === 'repro') assert.match(job, /defaults:\s+run:\s+shell: bash/);
+    }
+  }
+});
+
+test('the universal release bundles and assembles under the fat engine without suppressing signing', () => {
+  const job = jobText('release', 'darwin-universal');
+  assert.deepStrictEqual(stepIdsNamedBy(job, G.ENTRY_REL), ['bundle.clode-main', 'clode.blobulate']);
+  assert.doesNotMatch(job, /CLODE_TARGET_TEMPLATE/);
+  const steps = job.split(/^ +- name: /m);
+  const lipo = steps.findIndex(s => s.includes('lipo -create'));
+  const bundle = steps.findIndex(s => s.includes('./build.sh --only bundle.clode-main'));
+  const assemble = steps.findIndex(s => s.includes(assemblyCommand));
+  const smoke = steps.findIndex(s => s.includes('./"${{ steps.name.outputs.asset }}" --version'));
+  assert.ok(lipo >= 0 && bundle > lipo && assemble > bundle && smoke > assemble);
+  for (const step of [steps[bundle], steps[assemble]]) {
+    assert.ok(step.includes('CLODE_TJS: ${{ steps.fat.outputs.fat }}'));
+  }
+  assert.ok(steps[assemble].includes('CLODE_ASSET_NAME: ${{ steps.name.outputs.asset }}'));
 });

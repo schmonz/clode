@@ -254,16 +254,18 @@ jobs:
           path: ${{ steps.fat.outputs.fat }}
           if-no-files-found: error
       - name: Install deps + esbuild the clode-main bundle
+        env:
+          CLODE_TJS: ${{ steps.fat.outputs.fat }}
         run: |
           npm ci --prefix deps/claude
-          node scripts/build-clode-main.mjs
+          ./build.sh --only bundle.clode-main
       - name: Fat-blobulate the universal builder (arm64 slice drives; trailer spans all)
         env:
           CLODE_TJS: ${{ steps.fat.outputs.fat }}
           # So any build/<artifact-name>/ this invocation touches matches the
           # SHIPPED asset name — see scripts/platform-tag.cjs's artifactDir.
           CLODE_ASSET_NAME: ${{ steps.name.outputs.asset }}
-        run: node scripts/stage0.mjs bootstrap --out "${{ steps.name.outputs.asset }}"
+        run: ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME"
       - name: Self-smoke the arm64 slice
         run: ./"${{ steps.name.outputs.asset }}" --version
       - name: Attest build provenance
