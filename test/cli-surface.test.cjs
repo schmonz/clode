@@ -198,18 +198,25 @@ test('the private translator builder offers lift and leaves bootstrap in the che
   assert.match(renderHelp('1.2.3', builder), /--for/);
 });
 
-test('the private entry parses its first argument when run from source', () => {
+function privateHome(t) {
+  const fs = require('node:fs');
+  const home = fs.mkdtempSync(require('node:path').join(require('node:os').tmpdir(), 'lift-cli-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+test('the private entry parses its first argument when run from source', (t) => {
   const r = require('node:child_process').spawnSync(process.execPath, [
     require.resolve('../tools/lift/private-main.cjs'), 'lift',
-  ], { encoding: 'utf8', env: { ...process.env, CLODE_NO_WATCH: '1' } });
+  ], { encoding: 'utf8', env: { HOME: privateHome(t), CLODE_NO_WATCH: '1' } });
   assert.strictEqual(r.status, 2);
   assert.match(r.stderr, /lift requires --guest/);
 });
 
-test('private lift accepts the configured workspace without explicit files', () => {
+test('private lift accepts the configured workspace without explicit files', (t) => {
   const r = require('node:child_process').spawnSync(process.execPath, [
     require.resolve('../tools/lift/private-main.cjs'), 'lift', '--for', 'netbsd-arm64',
-  ], { encoding: 'utf8', env: { CLODE_NO_WATCH: '1', CLODE_LIFT: '0',
+  ], { encoding: 'utf8', env: { HOME: privateHome(t), CLODE_NO_WATCH: '1', CLODE_LIFT: '0',
     CLODE_LIFT_WORK: __dirname, CLODE_LIFT_STAGE: __dirname, CLODE_LIFT_BUILD: __dirname } });
   assert.equal(r.status, 1);
   assert.match(r.stderr, /translation disabled/);

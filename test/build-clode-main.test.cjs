@@ -126,19 +126,20 @@ function reapedToolchain() {
 
 // ensureToolchain asks scripts/lib/esbuild-loads.cjs (a child node) whether esbuild loads; each test
 // states that answer through a toolRequire-shaped stub, so the decision under test is unchanged.
-function runEnsureToolchain({ toolchain, toolRequire, runNpm }) {
+function runEnsureToolchain({ privateLift = false, toolchain, toolRequire, runNpm }) {
   const esbuildLoads = (dir) => {
     assert.strictEqual(dir, toolchain, 'the probe must ask about the toolchain dir');
     try { toolRequire('esbuild').transformSync(''); return { ok: true }; }
     catch (e) { return { ok: false, why: e.message }; }
   };
-  const fn = new Function('fs', 'path', 'REPO', 'TOOLCHAIN', 'esbuildLoads', 'runNpm', 'console',
+  const fn = new Function('fs', 'path', 'REPO', 'TOOLCHAIN', 'esbuildLoads', 'runNpm', 'privateLift', 'console',
     `${extractFunction(buildMainSrc, 'ensureToolchain')}\nreturn ensureToolchain;`)(
-    fs, path, REPO, toolchain, esbuildLoads, runNpm, { error() {} });
+    fs, path, REPO, toolchain, esbuildLoads, runNpm, privateLift, { error() {} });
   return fn();
 }
 
-test('ensureToolchain reinstalls a toolchain whose esbuild cannot be loaded', () => {
+for (const privateLift of [false, true]) test(
+  `ensureToolchain reinstalls a toolchain whose esbuild cannot be loaded (privateLift=${privateLift})`, () => {
   const dir = reapedToolchain();
   try {
     let installed = false;
@@ -149,13 +150,14 @@ test('ensureToolchain reinstalls a toolchain whose esbuild cannot be loaded', ()
       return { transformSync: () => ({ code: '' }), buildSync: () => {} };
     };
     runEnsureToolchain({
-      toolchain: dir,
+      privateLift, toolchain: dir,
       toolRequire,
       runNpm: (args, opts) => { calls.push({ args, opts }); installed = true; },
     });
     assert.strictEqual(calls.length, 1,
       'a toolchain whose esbuild does not load must be re-provisioned, not skipped because '
       + 'node_modules/.bin/esbuild happens to still be there');
+    assert.deepStrictEqual(calls[0].opts.stdio, privateLift ? [0, 2, 2] : 'inherit');
     assert.strictEqual(calls[0].opts.cwd, dir, 'the install must target the toolchain dir');
     assert.ok(calls[0].args.includes('ci') || calls[0].args.includes('install'),
       `expected an npm install command, got ${JSON.stringify(calls[0].args)}`);
