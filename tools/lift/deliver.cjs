@@ -80,12 +80,56 @@ async function receive(base, root, version, digest, get = fetch) {
   return put(privateDir(path.resolve(root)), name, data);
 }
 
-module.exports = { receive, mirror, sourceURL };
+// Producer only. The previous map supplies scheduling hints. Its
+// executable is temporary and is never run or used for translation.
+async function deliver(blink, build, root, dest, channel, env = process.env, run, warn = console.error) {
+  const { prepare } = require('./prepare.cjs');
+  const { compareVersions } = require('../../libexec/version-compare.cjs');
+  const { checksumFor, releasesUrl } = require('../../libexec/clode-update.cjs');
+  const { downloadFile, sha256Of } = require('../../libexec/clode-net.cjs');
+  root = path.resolve(root);
+  function produce(b, d, guest, hash, version) {
+    async function extend({ file, digest, ranges, map, root: scratch, script, text }) {
+      const older = fs.readdirSync(root)
+        .map(name => /^(\d+\.\d+\.\d+)-([a-f0-9]{64})\.map$/.exec(name))
+        .filter(m => m && m[1].length <= 24 && compareVersions(m[1], version) < 0)
+        .sort((a, b) => compareVersions(b[1], a[1]));
+      if (!older.length) return text;
+      const [name, previous, sum] = older[0];
+      const old = path.join(scratch, 'previous');
+      const list = path.join(scratch, 'previous.candidates');
+      try {
+        if (older[1] && compareVersions(previous, older[1][1]) === 0)
+          throw new Error('ambiguous previous version');
+        const prior = path.join(root, name);
+        parseMap(sum, read(prior, limit).toString('utf8'));
+        const url = releasesUrl(env) + '/' + previous;
+        const platform = 'linux-x64-musl';
+        if (checksumFor(await downloadFile(url + '/manifest.json'), platform) !== sum)
+          throw new Error('previous manifest changed');
+        await downloadFile(url + '/' + platform + '/claude', old);
+        if (sha256Of(old) !== sum) throw new Error('previous input changed');
+        fs.writeFileSync(list, await script('candidates', [old, sum, path.resolve(d, 'lift-runtime')]));
+        return (await script('carry', [old, sum, list, prior, file, digest, ranges, map])).toString('utf8');
+      } catch (e) {
+        warn('Skipping hints from ' + previous + ': ' + e.message);
+        return text;
+      } finally {
+        fs.rmSync(old, { force: true });
+        fs.rmSync(list, { force: true });
+      }
+    }
+    return prepare(b, d, guest, hash, version, run, undefined, extend);
+  }
+  return mirror(await stage(blink, build, root, channel, env, produce), dest);
+}
+
+module.exports = { receive, mirror, sourceURL, deliver };
 if (require.main === module) {
   const [blink, build, root, dest, channel] = process.argv.slice(2);
   if (!dest || process.argv.length > 7) {
     console.error('usage: node deliver.cjs BLINK_BUILT BUILD STAGE MIRROR [CHANNEL]');
     process.exitCode = 1;
-  } else stage(blink, build, root, channel).then(file => console.log(mirror(file, dest)))
+  } else deliver(blink, build, root, dest, channel).then(file => console.log(file))
     .catch(e => { console.error(e.message); process.exitCode = 1; });
 }

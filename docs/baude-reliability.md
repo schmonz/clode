@@ -3328,3 +3328,20 @@ first three entries and leaves the third covered by the first range alone.
 
 With patch 0070, BLINK_BUILT and LIFT_BUNDLE set, `node --test --test-concurrency=1 test/blink-lift.test.cjs test/lift-tool.test.cjs`
 passed 62 with one generation skip. The generated execution test ran.
+
+### Reusing earlier hints during private delivery
+
+On Linux x64 with BLINK_BUILT and LIFT_CHECKOUT_BUILD set,
+`node --test --test-name-pattern='private delivery validates' test/lift-checkout.test.cjs`
+passed in 7.92 seconds. Two synthetic file releases exercised the
+producer. Only the first visited the cold function. Its weight was
+2 in the first map and 1 in the second. Both translations reported
+two eligible functions and both verified. The private mirror held
+four files, the two numeric maps and their checksums.
+
+On the Intel Mac with LIFT_RUNTIME set, the lift-map, lift-stage,
+lift-deliver and lift-prepare Node tests passed 21/21. They include
+a failed final comparison, conflicting earlier maps, a changed
+manifest and a wrong earlier payload. Temporary prior inputs were
+absent before compilation. Live delivery across upstream releases
+remains UNVERIFIED.

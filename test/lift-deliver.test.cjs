@@ -151,3 +151,81 @@ test('local background staging requires a matching released guest and a validate
   });
   assert.equal(fs.readFileSync(file, 'utf8'), map);
 });
+
+test('delivery carries only verified older hints before testing the current map', async t => {
+  const { deliver } = require('../tools/lift/deliver.cjs');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'prior-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const root = path.join(tmp, 'stage'), dest = path.join(tmp, 'mirror');
+  fs.mkdirSync(root, { mode: 0o700 });
+  const env = { CLODE_RELEASES_URL: pathToFileURL(tmp).href };
+  const platform = 'linux-x64-musl';
+  const row = hash => hash + '\nfunctions-v1\n100 103 2\n';
+  function release(version, bytes) {
+    const dir = path.join(tmp, version);
+    fs.mkdirSync(path.join(dir, platform), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'manifest.json'),
+      JSON.stringify({ platforms: { [platform]: { checksum: sha(bytes) } } }));
+    fs.writeFileSync(path.join(dir, platform, 'claude'), bytes);
+  }
+  function prior(version, bytes) {
+    fs.writeFileSync(path.join(root, version + '-' + sha(bytes) + '.map'), row(sha(bytes)));
+  }
+  prior('2.1.9', 'older');
+  prior('2.1.10', 'previous');
+  prior('2.1.12', 'future');
+  release('2.1.10', 'previous');
+  release('2.1.11', 'current');
+  const current = row(sha('current'));
+  const combined = current + '200 202 1\n';
+  const warnings = [], scratch = [], tested = [];
+  let reject = true, expected = combined;
+  function run(command, args, opts) {
+    const stage = path.basename(command === process.execPath ? args[0] : command);
+    scratch.push(opts.cwd);
+    let stdout = '';
+    if (stage === 'candidates.cjs') stdout = 'rt 64 3\n';
+    else if (stage === 'record.cjs') stdout = current;
+    else if (stage === 'carry.cjs') {
+      assert.equal(fs.readFileSync(args[1], 'utf8'), 'previous');
+      assert.equal(args[2], sha('previous'));
+      assert.equal(fs.readFileSync(args[4], 'utf8'), row(sha('previous')));
+      assert.equal(fs.readFileSync(args[8], 'utf8'), current);
+      stdout = combined;
+    } else if (stage === 'lift-tool') {
+      assert.ok(!fs.existsSync(path.join(opts.cwd, 'previous')));
+      assert.ok(!fs.existsSync(path.join(opts.cwd, 'previous.candidates')));
+      tested.push(args[4] || 'compile');
+      assert.equal(fs.readFileSync(args[1], 'utf8'), expected);
+    } else {
+      assert.equal(stage, 'check.cjs');
+      tested.push('compare');
+      assert.equal(fs.readFileSync(args[5], 'utf8'), expected);
+      if (reject) return { status: 1 };
+    }
+    return { status: 0, stdout: Buffer.from(stdout) };
+  }
+  const invoke = () => deliver(tmp, tmp, root, dest, '2.1.11', env, run, s => warnings.push(s));
+  await assert.rejects(invoke(), /check failed/);
+  assert.deepEqual(tested, ['compile', '--verify', 'compare']);
+  assert.ok(!fs.existsSync(dest));
+  assert.equal(fs.readdirSync(root).length, 3);
+  assert.equal(warnings.length, 0);
+  reject = false;
+  const file = await invoke();
+  assert.equal(fs.readFileSync(file, 'utf8'), combined);
+  assert.equal(await invoke(), file);
+  assert.equal(tested.length, 6);
+  assert.equal(fs.readdirSync(dest).length, 2);
+  expected = current;
+  for (const mode of ['bytes', 'digest', 'ambiguous']) {
+    fs.unlinkSync(path.join(root, path.basename(file)));
+    fs.rmSync(dest, { recursive: true });
+    if (mode === 'bytes') fs.writeFileSync(path.join(tmp, '2.1.10', platform, 'claude'), 'wrong');
+    else if (mode === 'digest') release('2.1.10', 'changed');
+    else prior('2.1.10', 'changed');
+    assert.equal(fs.readFileSync(await invoke(), 'utf8'), current);
+  }
+  assert.equal(warnings.length, 3);
+  for (const dir of scratch) assert.ok(!fs.existsSync(dir));
+});

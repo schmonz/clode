@@ -7,7 +7,7 @@ const os = require('node:os');
 const { spawnSync } = require('node:child_process');
 const { parseMap } = require('./carry.cjs');
 
-async function prepare(blink, build, guest, digest, version, run = spawnSync, stages) {
+async function prepare(blink, build, guest, digest, version, run = spawnSync, stages, extend) {
   if (process.platform !== 'linux' || process.arch !== 'x64') {
     if (run === spawnSync) throw new Error('startup validation requires Linux x64');
   }
@@ -31,10 +31,15 @@ async function prepare(blink, build, guest, digest, version, run = spawnSync, st
     const ranges = path.join(root, 'candidates');
     fs.writeFileSync(ranges, await script('candidates', [file, digest, path.resolve(build, 'lift-runtime')]));
     const inputs = [path.resolve(blink), file, digest, version];
-    const text = (await script('record', [...inputs, ranges])).toString('utf8');
+    let text = (await script('record', [...inputs, ranges])).toString('utf8');
     parseMap(digest, text);
     const map = path.join(root, 'startup.map');
     fs.writeFileSync(map, text);
+    if (extend) {
+      text = await extend({ file, digest, ranges, map, root, script, text });
+      parseMap(digest, text);
+      fs.writeFileSync(map, text);
+    }
     const library = path.join(root, 'library.so');
     const args = [file, map, 'linux-x64', library];
     invoke('translation', tool, args);

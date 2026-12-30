@@ -676,3 +676,18 @@ place. Use the independent transfer check above on the receiving host.
 This command requires a matching map for the newest installed input,
 even when the launcher still uses an older translation. To choose
 files explicitly, supply --guest, --map, --work and --out together.
+
+### Optional scheduling hints during private delivery
+
+On a stage miss, deliver.cjs (including the foreground watcher) also
+looks for the highest earlier version in the private stage. With one
+map for that version it requests the previous manifest and temporarily
+downloads that guest again if the digest agrees. Budget space for both
+guests during comparison. The job scans the previous input without
+executing it, carries unique matches as described above and removes
+the earlier input and candidate list before compiling. A previous
+download, scan or matching failure gives a warning and leaves the
+fresh measurements in place. Conflicting maps for the earlier version
+also skip hints. Current recording, verification and startup comparisons
+remain mandatory before adding a new map. The local installed worker
+and standalone stage.cjs use fresh measurements alone on a miss.

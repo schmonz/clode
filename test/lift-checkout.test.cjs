@@ -235,19 +235,16 @@ exit 75
   launch(true, false, '43\n');
 });
 
-test('private worker builds a local startup map without checkout scripts', async t => {
-  const { LIFT_CHECKOUT_BUILD, BLINK_BUILT, LIFT_PRIVATE_CLODE } = process.env;
-  if (!LIFT_PRIVATE_CLODE || !BLINK_BUILT || !LIFT_CHECKOUT_BUILD ||
-      process.platform !== 'linux' || process.arch !== 'x64') return t.skip('requires private Linux x64 builder');
-  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'startup-lift-'));
-  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const version = '2.1.353';
-  const guest = path.join(root, 'guest');
+function startupGuest(root, version, BLINK_BUILT, visit) {
+  const dir = path.join(root, version, 'linux-x64-musl');
+  fs.mkdirSync(dir, {recursive: true});
+  const guest = path.join(dir, 'claude');
   // A tiny musl program with a v6 image and just one cold AOT entry.
   fs.writeFileSync(path.join(root, 'guest.S'), `
     .text
     .global _start
     _start:
+      ${visit ? 'call cold' : 'nop'}
       mov $1,%edi
       mov $1,%eax
       cmpq $2,(%rsp)
@@ -266,22 +263,24 @@ test('private worker builds a local startup map without checkout scripts', async
       syscall
     .section .rodata
     error: .ascii "Not logged in\\n"
-    banner: .ascii "2.1.353 (Claude Code)\\n"
+    banner: .ascii "${version} (Claude Code)\\n"
     end:
     .section .bun_aot,"a"
     image:
       .ascii "BUNAOT01"
       .org 32
-      .quad 4097,4096,1,image,1
+      .quad 4099,4096,3,image,3
       .long 6
       .org 120
       .long 384,8
       .org 336
-      .long 1,0,1
+      .long 1,0,3
       .org 372
-      .long 1,1,0,0,0
+      .long 3,3,0,0,0
       .org 4096
     .section .cold,"ax"
+    cold:
+      mov %ebx,%ebx
       ret
   `);
   fs.writeFileSync(path.join(root, 'layout'), `
@@ -312,9 +311,41 @@ test('private worker builds a local startup map without checkout scripts', async
   execFileSync('ld', ['--build-id=sha1', '-T', 'layout', 'guest.o', '-o', guest,
     '--dynamic-linker', '/lib/' + LOADER_NAME, '--no-as-needed', path.resolve(BLINK_BUILT, 'musl/lib', LOADER_NAME)], { cwd: root });
   const digest = sha256Of(guest);
-  fs.mkdirSync(path.join(root, version));
   fs.writeFileSync(path.join(root, version, 'manifest.json'),
     JSON.stringify({ platforms: { 'linux-x64-musl': { checksum: digest } } }));
+  return { guest, digest };
+}
+
+test('private delivery validates a carried cold range across two local releases', async t => {
+  const { LIFT_CHECKOUT_BUILD, BLINK_BUILT } = process.env;
+  if (!BLINK_BUILT || !LIFT_CHECKOUT_BUILD || process.platform !== 'linux' || process.arch !== 'x64')
+    return t.skip('requires Linux x64 translator and Blink');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'carry-lift-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const { deliver } = require('../tools/lift/deliver.cjs');
+  const mirror = path.join(root, 'mirror');
+  const env = { CLODE_RELEASES_URL: require('node:url').pathToFileURL(root).href };
+  const run = async version => fs.readFileSync(await deliver(BLINK_BUILT, LIFT_CHECKOUT_BUILD,
+    path.join(root, 'stage'), mirror, version, env), 'utf8').trim().split('\n');
+  startupGuest(root, '2.1.352', BLINK_BUILT, true);
+  const prior = await run('2.1.352');
+  assert.equal(prior.length, 4);
+  assert.match(prior[3], / 2$/);
+  startupGuest(root, '2.1.353', BLINK_BUILT, false);
+  const current = await run('2.1.353');
+  assert.equal(current.length, 4);
+  assert.equal(current[3], prior[3].replace(/ 2$/, ' 1'));
+  assert.equal(fs.readdirSync(mirror).length, 4);
+});
+
+test('private worker builds a local startup map without checkout scripts', async t => {
+  const { LIFT_CHECKOUT_BUILD, BLINK_BUILT, LIFT_PRIVATE_CLODE } = process.env;
+  if (!LIFT_PRIVATE_CLODE || !BLINK_BUILT || !LIFT_CHECKOUT_BUILD ||
+      process.platform !== 'linux' || process.arch !== 'x64') return t.skip('requires private Linux x64 builder');
+  const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'startup-lift-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const version = '2.1.353';
+  const { guest, digest } = startupGuest(root, version, BLINK_BUILT, false);
   const opts = { build: path.resolve(LIFT_CHECKOUT_BUILD), work: path.join(root, 'work'),
     stage: root, blink: path.resolve(BLINK_BUILT), target: 'linux-amd64' };
   const v = { path: guest, version };
