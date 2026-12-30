@@ -204,8 +204,11 @@ function stageExecutable(out, targetOs) {
         }
       }
     },
-    cleanup() {
-      realFs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+    cleanup(warn = console.error) {
+      // A cleanup warning must not turn a completed rename into a reported
+      // build failure, nor replace the original assembly error.
+      try { realFs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); }
+      catch (e) { warn(`warning: could not remove staging directory ${dir}: ${e.message}`); }
     },
   };
 }

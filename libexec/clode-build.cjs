@@ -1794,7 +1794,7 @@ async function clodeBuildIn(args, opts) {
     } finally {
       if (payloadDir) { try { fs.rmSync(payloadDir, { recursive: true, force: true }); } catch { /* best effort */ } }
       if (extrasDir) { try { fs.rmSync(extrasDir, { recursive: true, force: true }); } catch { /* best effort */ } }
-      stagedOutput?.cleanup();
+      stagedOutput?.cleanup(message => stderr.write(`clode: ${message}\n`));
     }
   }
 

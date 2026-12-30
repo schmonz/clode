@@ -46,8 +46,7 @@ const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..'
 //     platform-INDEPENDENT pure JS, keyed by NOTHING (one unkeyed location
 //     shared with clode-main.bundle.cjs). This script no longer produces it
 //     (scripts/build-clode-main.mjs does — Task 4); it only reads it.
-//   * OUT (deps.tar/.sig, sea-config.json, sea-prep.blob, and the final naude
-//     binary) — the SHIPPABLE artifact + its intermediates, keyed by the
+//   * OUT (default location of the final naude binary) — keyed by the
 //     artifact name (artifactDir; CLODE_ASSET_NAME overrides it — see its
 //     comment). This is what buys "if it's in build/clode-*, it's shippable."
 // The old TOOLCHAIN dir (esbuild+postject node_modules, native-tool-cache,
@@ -145,34 +144,19 @@ export function parsePostjectArg(argv) {
 // NOT clode's own, clode has none) and tar it as the embedded deps asset. A
 // sha256 of the tar is the sig materializeDeps keys the extraction cache on.
 //
-// Task 5: this used to `npm ci` a fresh staging copy itself; it now only
-// archives what the caller already resolved. Cached on a key derived from
-// nmdir's sibling lockfile (deps/claude/package-lock.json in the checkout
-// default) when one exists, else nmdir's own mtime — skips the tar entirely
-// when the key is unchanged, which also keeps deps.sig STABLE across rebuilds
-// (a fresh tar's mtimes would churn the sig and needlessly bust every
-// client's runtime extraction cache).
-export function stageDeps(nmdir) {
+// Keep this deterministic archive private to this invocation too. A shared
+// deps.tar or deps.sig could be another build's input or its explicit --out.
+export function stageDeps(nmdir, outDir = OUT) {
   if (!fs.existsSync(nmdir)) {
     console.error(`build-naude: --nmdir does not exist: ${nmdir}`);
     console.error('naude bakes a deps tarball from a REAL node_modules; pass --nmdir <dir>');
     console.error("or populate the checkout default (deps/claude/node_modules, e.g. via");
     console.error("'npm ci --prefix deps/claude').");
-    process.exit(1);
+    throw new Error('build-naude: missing dependencies');
   }
-  const tar = path.join(OUT, 'deps.tar');
-  const sigFile = path.join(OUT, 'deps.sig');
-  const keyFile = path.join(OUT, 'deps.key');
+  const tar = path.join(outDir, 'deps.tar');
+  const sigFile = path.join(outDir, 'deps.sig');
   const parent = path.dirname(nmdir);
-  const lock = path.join(parent, 'package-lock.json');
-  const key = fs.existsSync(lock)
-    ? `sha256:${crypto.createHash('sha256').update(fs.readFileSync(lock)).digest('hex')}`
-    : `mtime:${fs.statSync(nmdir).mtimeMs}`;
-  if (fs.existsSync(tar) && fs.existsSync(sigFile) && fs.existsSync(keyFile)
-      && fs.readFileSync(keyFile, 'utf8') === key) {
-    console.error('deps: reusing cached deps.tar (nmdir unchanged)');
-    return { tar, sigFile };
-  }
   // Packed in process (scripts/tar-pack.cjs: sorted, mtime 0, no owner), not by a host tar: no
   // tool to find, no Windows path for Git for Windows' GNU tar to misread, and the same tree packs
   // to the same bytes on every host. naude reads it back with libexec/unpack.cjs's tar reader.
@@ -180,7 +164,6 @@ export function stageDeps(nmdir) {
   fs.writeFileSync(tar, archive);
   const sig = crypto.createHash('sha256').update(archive).digest('hex');
   fs.writeFileSync(sigFile, sig);
-  fs.writeFileSync(keyFile, key);
   return { tar, sigFile };
 }
 
@@ -353,13 +336,6 @@ export function writeSeaConfig({
   versionCompare = path.join(REPO, 'libexec', 'version-compare.cjs'),
   extras = {}, template = null,
 }) {
-  // Ensure the artifact dir exists before writing into it (sea-config.json here).
-  // A full build's main() already made OUT and a dev box has build/<tag>/ from a
-  // prior run, so this only bit a clean checkout calling writeSeaConfig directly
-  // (the unit tests, on CI) — ENOENT. `outDir`
-  // (default OUT) lets those tests write into a TEMP dir instead of the real
-  // repo build/, so they stay hermetic (run.mjs's guard flags a real-dir write);
-  // naudeSeaConfig stays a pure config builder that takes a synthetic `out`.
   fs.mkdirSync(outDir, { recursive: true });
   const bunShim = stagedBunShim(cliCjs);
   if (!fs.existsSync(bunShim)) {
@@ -368,36 +344,32 @@ export function writeSeaConfig({
     console.error(`build-naude: no bun-shim.cjs beside the staged --cli: ${bunShim}`);
     console.error('The bun-shim is version-locked to the bundle by the extract cache; pass a --cli from a');
     console.error("staged cache dir (what `clode build naude` does), not a bare cli.cjs.");
-    process.exit(1);
+    throw new Error('build-naude: missing staged shim');
   }
   if (!fs.existsSync(targetUpdateCheck)) {
     // Fail loud: without this asset the baked cli.cjs's own
     // `require(__dirname + '/target-update-check.cjs')` 404s the moment the
     // notify-only autoupdater fires (see naudeSeaConfig's comment).
-    console.error(`build-naude: target-update-check.cjs not found at: ${targetUpdateCheck}`);
-    process.exit(1);
+    throw new Error(`build-naude: target-update-check.cjs not found at: ${targetUpdateCheck}`);
   }
   if (!fs.existsSync(unicodeText)) {
     // Fail loud, same reason as targetUpdateCheck just above: bun-shim.cjs's own
     // `require(__dirname + '/unicode-text.cjs')` 404s at load without this asset.
-    console.error(`build-naude: unicode-text.cjs not found at: ${unicodeText}`);
-    process.exit(1);
+    throw new Error(`build-naude: unicode-text.cjs not found at: ${unicodeText}`);
   }
   if (!fs.existsSync(rgNative)) {
     // Fail loud, same reason: bun-shim.cjs's own `require(__dirname + '/rg-native.cjs')`
     // 404s at load without this asset.
-    console.error(`build-naude: rg-native.cjs not found at: ${rgNative}`);
-    process.exit(1);
+    throw new Error(`build-naude: rg-native.cjs not found at: ${rgNative}`);
   }
   if (!fs.existsSync(rgRegex)) {
     // Fail loud, same reason: rg-native.cjs's own `require(__dirname + '/rg-regex.cjs')`
     // 404s at load without this asset.
-    console.error(`build-naude: rg-regex.cjs not found at: ${rgRegex}`);
-    process.exit(1);
+    throw new Error(`build-naude: rg-regex.cjs not found at: ${rgRegex}`);
   }
   for (const [name, file] of [['rg-walk.cjs', rgWalk], ['rg-types.cjs', rgTypes], ['rg-entry.cjs', rgEntry], ['path-lookup.cjs', pathLookup], ['version-compare.cjs', versionCompare]]) {
     // Fail loud, same reason: rg-native.cjs's own `require(__dirname + '/<name>')` 404s on first use without it.
-    if (!fs.existsSync(file)) { console.error(`build-naude: ${name} not found at: ${file}`); process.exit(1); }
+    if (!fs.existsSync(file)) { throw new Error(`build-naude: ${name} not found at: ${file}`); }
   }
   // -- the manifest + its sig, written HERE (not by main) so the shas recorded are the
   // shas of the very files the SEA config is about to name as assets: no window in which
@@ -509,10 +481,9 @@ export function generateBlob(nodePath, cfgPath, { execFileSync: exec = execFileS
 // are identical on every OS except the two genuinely per-format bits: the Mach-O segment name
 // postject needs on macOS, and the OS signing (isolated in sea-sign.cjs).
 //
-// outOverride (from --out) picks WHERE the final binary lands; OUT (deps.tar, blob,
-// sea-config) is unaffected either way, same convention as clode-build.cjs's quaude
-// --out (an explicit path is the user's, verbatim; only the default gets the
-// artifact-name treatment, here build/<artifact-name>/naude instead of a bare basename).
+// outOverride (from --out) selects the final path. The CLI prepares the
+// SEA blob inside the private staging area, after validating this path.
+// A caller with a prebuilt blob can pass its path directly.
 //
 // nodePath/postjectDir are real parameters (Task 5: this used to embed
 // process.execPath and require('postject') from a self-installed toolchain
@@ -524,7 +495,7 @@ export async function buildBinary({
   nodePath, postjectDir, blob, outOverride, targetOs = process.platform, signerBin,
   readNode = (p) => fs.readFileSync(p),
   requirePostject: reqPostject = (dir) => requireAbs(dir),
-  sign = seaSign, verify,
+  sign = seaSign, verify, prepareBlob,
 }) {
   const postject = reqPostject(postjectDir);
   if (typeof postject?.inject !== 'function') throw new Error(`invalid postject: ${postjectDir}`);
@@ -532,6 +503,11 @@ export async function buildBinary({
   const staged = stageExecutable(out, targetOs);
   try {
     const bin = staged.file;
+    if (prepareBlob) {
+      // A separate subdirectory avoids collisions even for --out manifest.json.
+      const work = fs.mkdtempSync(path.join(path.dirname(bin), '.sea-'));
+      blob = prepareBlob(work);
+    }
     // copy_file_range can return EIO on Linux autofs and network mounts.
     fs.writeFileSync(bin, readNode(nodePath));
     fs.chmodSync(bin, 0o755);
@@ -661,7 +637,7 @@ async function main() {
   const bundle = parseBundleArg(argv);
   const nmdir = parseNmdirArg(argv);
   const postjectDir = parsePostjectArg(argv);
-  fs.mkdirSync(OUT, { recursive: true });
+  const extras = parseExtrasArg(argv);
 
   if (!fs.existsSync(bundle)) {
     console.error(`build-naude: --bundle not found: ${bundle}`);
@@ -670,21 +646,26 @@ async function main() {
     process.exit(1);
   }
 
-  // Resolve the injection API before expensive blob generation.
-  const postject = requireAbs(postjectDir);
-  if (typeof postject?.inject !== 'function') throw new Error(`invalid postject: ${postjectDir}`);
+  const bin = await buildBinary({
+    nodePath: embed, postjectDir, outOverride, targetOs, signerBin,
+    prepareBlob: outDir => prepareSea({ outDir, blobgen, embed, nmdir, bundle, cliCjs, extras }),
+    verify: blobgen === embed ? smokeCheck : undefined,
+  });
+  if (blobgen !== embed) console.error('naude cross-build: skipping run-smoke (foreign-target binary, attest-only)');
+  console.error(`naude SEA → ${bin}`);
+}
 
+function prepareSea({ outDir, blobgen, embed, nmdir, bundle, cliCjs, extras }) {
   // The >=24 guard checks the BLOB-GEN node — the one that actually RUNS
   // (--experimental-sea-config). The embed node's bytes are never executed
   // here, so its version is unconstrained by this guard.
   const nodeVersion = execFileSync(blobgen, ['-p', 'process.versions.node'], { encoding: 'utf8' }).trim();
   const major = parseInt(nodeVersion.split('.')[0], 10);
   if (major < 24) {
-    console.error(`SEA blob-gen node (${blobgen}) is v${nodeVersion}; need >= v24`);
-    process.exit(1);
+    throw new Error(`SEA blob-gen node (${blobgen}) is v${nodeVersion}; need >= v24`);
   }
 
-  const { tar, sigFile } = stageDeps(nmdir);
+  const { tar, sigFile } = stageDeps(nmdir, outDir);
   // `template` is the EMBED node — the engine image postject injects the blob into. Hashed
   // before the injection, so it names the pristine input, exactly as a quaude's manifest
   // records the sha of the pristine tjs template it was appended to.
@@ -692,17 +673,11 @@ async function main() {
   const template = { sha256: crypto.createHash('sha256').update(embedBytes).digest('hex'), len: embedBytes.length };
   const { cfgPath, blob } = writeSeaConfig({
     bundle, cliCjs, tar, sigFile,
-    extras: parseExtrasArg(argv),
+    extras, outDir,
     template,
   });
-  generateBlob(blobgen, cfgPath);                                                 // host node RUNS
-  const bin = await buildBinary({
-    nodePath: embed, postjectDir, blob, outOverride, targetOs, signerBin,
-    requirePostject: () => postject,
-    verify: blobgen === embed ? smokeCheck : undefined,
-  });
-  if (blobgen !== embed) console.error('naude cross-build: skipping run-smoke (foreign-target binary, attest-only)');
-  console.error(`naude SEA → ${bin}`);
+  generateBlob(blobgen, cfgPath);
+  return blob;
 }
 
 // Run the pipeline ONLY when invoked as the entry script. Importing this module (e.g. the

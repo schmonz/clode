@@ -4,7 +4,6 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pathToFileURL } = require('node:url');
 
 test('naude sea-config embeds the baked cli.cjs + bun-shim + deps, NOT the extractor', async () => {
   const { naudeSeaConfig } = await import('../scripts/build-naude.mjs');
@@ -71,27 +70,11 @@ test('writeSeaConfig: fails loud when targetUpdateCheck does not exist', async (
     const cliCjs = path.join(stage, 'cli.cjs');
     fs.writeFileSync(cliCjs, '// staged cli.cjs\n');
     fs.writeFileSync(path.join(stage, 'bun-shim.cjs'), '// staged bun-shim\n');
-    // build-naude.mjs is ESM and this guard calls process.exit(1) directly —
-    // assert it out-of-process (a fresh node importing the module and calling
-    // writeSeaConfig with a bogus override) rather than trying to catch an
-    // exit call in-process.
-    // pathToFileURL, not the raw path: on Windows an absolute path (D:\\...) is not a
-    // valid ESM specifier (ERR_UNSUPPORTED_ESM_URL_SCHEME, protocol 'd:').
-    const modUrl = pathToFileURL(path.resolve(__dirname, '..', 'scripts', 'build-naude.mjs')).href;
-    const script = `
-      import(${JSON.stringify(modUrl)}).then(({ writeSeaConfig }) => {
-        writeSeaConfig({
-          bundle: '/b/naude-entry.bundle.cjs',
-          cliCjs: ${JSON.stringify(cliCjs)},
-          tar: '/o/deps.tar', sigFile: '/o/deps.sig',
-          outDir: ${JSON.stringify(stage)},
-          targetUpdateCheck: '/nonexistent/target-update-check.cjs',
-        });
-      });
-    `;
-    const r = require('node:child_process').spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8' });
-    assert.strictEqual(r.status, 1, `expected exit 1; got ${r.status}\nstderr:\n${r.stderr}`);
-    assert.match(r.stderr, /target-update-check\.cjs not found/);
+    assert.throws(() => writeSeaConfig({
+      bundle: '/b/naude-entry.bundle.cjs', cliCjs,
+      tar: '/o/deps.tar', sigFile: '/o/deps.sig', outDir: stage,
+      targetUpdateCheck: '/nonexistent/target-update-check.cjs',
+    }), /target-update-check\.cjs not found/);
   } finally {
     fs.rmSync(stage, { recursive: true, force: true });
   }

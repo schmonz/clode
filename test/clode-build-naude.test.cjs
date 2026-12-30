@@ -745,3 +745,54 @@ test('clode build naude: refuses a directory destination before fetching Node', 
   assert.match(r.stderr, /destination|--out/);
   assert.doesNotMatch(r.stderr, /unexpected fetch/);
 });
+
+// Drive the real assembler with a tiny SEA config and foreign template. A
+// failed inject must not overwrite a destination named like an intermediate,
+// even when the caller only passes its own staged name to the assembler.
+for (const route of ['direct', 'clode', 'invalid directory']) {
+  test('naude SEA intermediates stay private: ' + route, async t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-intermediate-'));
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+    const { env, cliPath } = seedProvider(dir);
+    const dest = path.join(dir, 'out');
+    fs.mkdirSync(dest);
+    const manifest = path.join(dest, 'manifest.json');
+    fs.writeFileSync(manifest, 'old');
+    env.CLODE_ASSET_NAME = path.relative(path.join(REPO, 'build'), dest);
+    const postject = path.join(dir, 'postject.cjs');
+    fs.writeFileSync(postject, "exports.inject = () => { throw new Error('fixture injection failed'); };");
+    const nm = path.join(dir, 'node_modules');
+    fs.mkdirSync(nm);
+    const assemble = out => require('node:child_process').spawnSync(process.execPath, [
+      path.join(REPO, 'scripts', 'build-naude.mjs'),
+      '--cli', cliPath, '--bundle', cliPath, '--postject', postject, '--nmdir', nm,
+      '--target-os', 'linux', '--embed-node', cliPath, '--out', out,
+      '--blobgen-node', route === 'invalid directory' ? path.join(dir, 'must-not-run') : process.execPath,
+    ], { env, encoding: 'utf8' });
+    const result = route === 'clode'
+      ? await runBuild(['--out', manifest], env, undefined, undefined, {
+          spawnRun: (_cmd, args) => assemble(args[args.indexOf('--out') + 1]),
+        })
+      : assemble(route === 'direct' ? manifest : dest);
+    assert.strictEqual(result.status, 1, result.stderr);
+    assert.match(result.stderr, route === 'invalid directory' ? /invalid executable destination/ : /fixture injection failed/);
+    assert.strictEqual(fs.readFileSync(manifest, 'utf8'), 'old');
+    assert.deepStrictEqual(fs.readdirSync(dest), ['manifest.json']);
+  });
+}
+
+test('clode build naude: cleanup failure warns separately after successful publication', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-cleanup-'));
+  const rm = fs.rmSync;
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const { env } = seedProvider(dir);
+  const out = path.join(dir, 'naude');
+  t.mock.method(fs, 'rmSync', (file, opts) => {
+    if (path.dirname(file) === dir && path.basename(file).startsWith('.clode-')) throw new Error('fixture busy');
+    return rm(file, opts);
+  });
+  const result = await runBuild(['--out', out], env);
+  assert.strictEqual(result.status, 0, result.stderr);
+  assert.strictEqual(fs.readFileSync(out, 'utf8'), 'assembled');
+  assert.match(result.stderr, /warning.*fixture busy/i);
+});
