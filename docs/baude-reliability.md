@@ -3360,3 +3360,28 @@ moved LLVM, libc++ and libc++abi files. The runtime scanner printed
 five entries. Separate changes to a copy of the manifest, linker and
 semantics each produced the corresponding mismatch and no output.
 Execution on Apple Silicon is UNVERIFIED.
+
+### Dispatch while recording JIT paths
+
+On the Intel Mac two scratch versions kept the JIT for identified
+libraries and preserved all flags as in the previous dispatch trial.
+Both removed the per-thread cap. One allowed dispatch during path
+recording, the other returned to Blink whenever IsMakingPath was true.
+With BLINK_BUILT and LIFT_BUNDLE set, `node test/fixtures/lift/handoff.cjs`
+reported these whole-process medians in ms over 15 alternating rounds.
+
+| dispatch | mode | plain | individual | grouped |
+| --- | --- | ---: | ---: | ---: |
+| uncapped | -m | 56.055 | 117.705 | 83.557 |
+| between paths | -m | 46.523 | 62.660 | 66.192 |
+| uncapped | -m -j | 211.075 | 233.490 | 189.117 |
+| between paths | -m -j | 169.858 | 199.282 | 182.967 |
+
+In separate BLINK_LIFT_TRACE=1 runs of `blink -m guest registers-bench`
+both gave sum 429496773700000 with each library. Uncapped advanced the
+guest PC 800,000 times with individual entries and 100,000 with grouped
+entries. Between paths gave zero trace events for either. Neither
+experiment demonstrated a gain with the JIT on. The uncapped grouped
+case with the JIT off was faster than its plain control in 10 of 15
+rounds. Other builds were active and timings include startup. Neither
+change went into the patch set.
