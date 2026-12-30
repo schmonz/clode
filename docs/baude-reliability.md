@@ -2747,3 +2747,58 @@ With the scale guest, `node test/fixtures/lift/limits.cjs` retained
 published one unit. The next case with one more eligible instruction
 stopped before publication. Linux x64 execution tests and both targets'
 generation tests passed with `node --test test/lift-tool.test.cjs`.
+
+### First packaged ABI 2 workloads (December 30, Linux x64)
+
+On pet, `BLINK_BUILT=/tmp/tr68b` and the online baudeFile helper
+produced 2.1.353. Each invocation used a fresh home, page tables and
+no login. With BLINK_LIFT_SEEN, `baude --version` returned 0 and
+`baude -p hello` returned 1 with “Not logged in”. The LSN1 bitmap bounds
+and GNU build ID matched the original executable. The step 6 study's
+`relfn rt guest` ranges covered all 258,942 and 832,912 distinct PCs
+respectively. The AOT list alone covered neither workload. Its last
+regular expression range extended 1,154,496 bytes beyond the executable
+segment. Neither map used that range. A production map maker must
+validate executable bounds independently.
+
+On the Intel Mac, select ranges containing recorded PCs and weight by
+distinct PCs reached. Run `lift-tool guest MAP linux-x64 DIR --cache
+objects --batch 64 --memory-mib 1536` then `--verify` on the last file.
+The version run resumed after 16 initial builds. The prompt run used
+the same cache. Both verified, one worker, translator 899929e0.
+
+| Workload | Eligible / listed | Oversized | Undecoded tails | Hits / built | Elapsed ms | Peak translator / linker KiB |
+|---|---:|---:|---:|---:|---:|---:|
+| Version | 2869 / 2952 | 2 | 2 | 26 / 2843 | 47098 | 448444 / 69768 |
+| Logged-out prompt | 8362 / 8497 | 2 | 8 | 2883 / 5479 | 117658 | 580500 / 163040 |
+
+The prompt build logged a Remill VMOVQ decoder diagnostic about
+amd64_avx. The translator leaves undecoded tails in Blink.
+
+With 68 patches the version command printed the right result but logged
+`guest identity mismatch`. The unpacker changes PT_INTERP. Patch 0069
+checks that precise edit against the original payload before hashing.
+`BLINK_BUILT=/tmp/tr69 node --test --test-name-pattern=packaged
+test/blink-lift.test.cjs` passed both layouts, including cached runs,
+alternate loader paths and changes outside the edit.
+
+With 69 patches both commands logged library acceptance and returned
+the expected statuses and output. The private test harness hashed the
+guest portion of the baude payload, map and translator manifest separately.
+It checked the library digest before each comparison. One fresh unpack
+per mode gave these wall times, including startup.
+
+| Workload | Plain page tables | ABI 2 page tables |
+|---|---:|---:|
+| Version | 2.107 s | 3.859 s |
+| Logged-out prompt | 12.891 s | 52.114 s |
+
+The broader test suite overlapped the end of the prompt run. No trace
+was enabled. Library acceptance alone cannot establish execution counts.
+The library disables Blink's JIT and leaves all guest memory operations
+to Blink. The interactive prompt target and translated release remain open.
+
+At 1e59b201, `BLINK_BUILT=/tmp/tr69 LIFT_BUNDLE=/tmp/out41/linux-x64
+node --test test/lift-tool.test.cjs test/blink-lift.test.cjs
+test/baude-unpack.test.cjs test/blink-build.test.cjs` gave 153 passes,
+zero failures and eight skips (plan2h.tests, cksum 3837026786 14864).
