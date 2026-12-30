@@ -81,3 +81,19 @@ test('a background miss fetches its map before translating and releases a failed
   fs.unlinkSync(path.join(tmp, 'translator.manifest'));
   assert.equal(schedule(v, opts, spawn), false);
 });
+
+test('update checks the exact staged version and digest before allowing a new input', async t => {
+  const { ensureMap } = require('../tools/lift/background.cjs');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'guard-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const env = { CLODE_LIFT_STAGE: tmp, CLODE_LIFT_BUILD: tmp, CLODE_LIFT_WORK: tmp };
+  const version = '2.1.355', hash = sha('image');
+  await assert.rejects(ensureMap(version, hash, env), /no tested map/);
+  const name = path.join(tmp, version + '-' + hash + '.map');
+  fs.writeFileSync(name, sha('other') + '\nfunctions-v1\n100 101 1\n');
+  await assert.rejects(ensureMap(version, hash, env), /invalid map/);
+  fs.writeFileSync(name, hash + '\nfunctions-v1\n100 101 1\n');
+  assert.equal(await ensureMap(version, hash, env), name);
+  await assert.rejects(ensureMap('2.1.356', hash, env), /no tested map/);
+  await assert.rejects(ensureMap(version, sha('other'), env), /no tested map/);
+});

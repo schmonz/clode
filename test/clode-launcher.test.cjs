@@ -984,3 +984,46 @@ test('checkout baude selection keeps the pending input and applies only to a use
   await L.launch([], b.c);
   assert.match(b.said(), /incomplete settings/);
 });
+
+test('checkout baude updates require a map before fetching unless latest was requested', { skip: NO_POSIX }, async () => {
+  const b = launchCtx(tmp(), 'baude', [], { env: { CLODE_FORCE_ROUTE: 'baude' } });
+  const dir = baudeInputsDir(b.env);
+  const rel = tmp();
+  release(rel, '2.1.354', { 'linux-x64-musl': 'MUSL' });
+  b.env.CLODE_RELEASES_URL = 'file://' + rel;
+  mkStub(path.join(dir, '2.1.353'));
+  let scheduled;
+  b.c.chooseLift = versions => { scheduled = versions[0].version; };
+  b.c.ensureLiftMap = async () => { throw new Error('map unavailable'); };
+  await assert.rejects(L.updateVersions(b.c), /map unavailable/);
+  assert.ok(!fs.existsSync(path.join(dir, '2.1.354')));
+  assert.equal(scheduled, undefined);
+  b.c.ensureLiftMap = async (v, sum) => {
+    assert.equal(v, '2.1.354');
+    assert.match(sum, /^[0-9a-f]{64}$/);
+  };
+  assert.equal((await L.updateVersions(b.c)).version, '2.1.354');
+  assert.equal(scheduled, '2.1.354');
+  release(rel, '2.1.355', { 'linux-x64-musl': 'NEW' });
+  b.c.ensureLiftMap = async () => { throw new Error('map unavailable'); };
+  b.env.CLODE_LIFT_LATEST = '1';
+  assert.equal((await L.updateVersions(b.c)).version, '2.1.355');
+  assert.match(b.said(), /may be slow/);
+  release(rel, '2.1.356', { 'linux-x64-musl': 'LAST' });
+  delete b.env.CLODE_LIFT_LATEST;
+  b.env.CLODE_LIFT = '0';
+  assert.equal((await L.updateVersions(b.c)).version, '2.1.356');
+  assert.equal(scheduled, '2.1.355');
+});
+
+test('checkout baude first use and sole input repair work without a map', { skip: NO_POSIX }, async () => {
+  const rel = tmp();
+  release(rel, '2.1.354', { 'linux-x64-musl': 'MUSL' });
+  const b = launchCtx(tmp(), 'baude', [], { env: { CLODE_FORCE_ROUTE: 'baude', CLODE_RELEASES_URL: 'file://' + rel } });
+  b.c.ensureLiftMap = async () => { throw new Error('map unavailable'); };
+  const got = await L.updateVersions(b.c);
+  assert.equal(got.fetched, true);
+  fs.writeFileSync(got.path, 'damaged');
+  assert.equal((await L.updateVersions(b.c)).fetched, true);
+  assert.equal(fs.readFileSync(got.path, 'utf8'), 'MUSL');
+});

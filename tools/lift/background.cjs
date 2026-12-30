@@ -119,6 +119,20 @@ async function worker(request, make, source = process.env.CLODE_LIFT_MAPS) {
   }
 }
 
+async function ensureMap(version, digest, env) {
+  const opts = config(env);
+  if (!/^\d+\.\d+\.\d+$/.test(version) || version.length > 24 || !/^[a-f0-9]{64}$/.test(digest))
+    throw new Error('invalid map identity');
+  const file = path.join(opts.stage, version + '-' + digest + '.map');
+  if (fs.existsSync(file)) {
+    const { read } = require('./record.cjs');
+    require('./carry.cjs').parseMap(digest, read(file, 3 * 1024 * 1024).toString('utf8'));
+    return file;
+  }
+  if (!env.CLODE_LIFT_MAPS) throw new Error('no tested map for ' + version);
+  return receive(env.CLODE_LIFT_MAPS, opts.stage, version, digest);
+}
+
 function launchChoice(versions, env) {
   const opts = config(env);
   const choice = choose(versions, opts);
@@ -135,7 +149,7 @@ function launchChoice(versions, env) {
   return choice;
 }
 
-module.exports = { schedule, worker, supervise, launchChoice };
+module.exports = { ensureMap, schedule, worker, supervise, launchChoice };
 if (require.main === module) {
   if (process.argv[2] === '--supervise') supervise(process.argv[3]);
   else worker(process.argv[2]).catch(e => {

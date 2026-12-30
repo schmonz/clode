@@ -499,3 +499,11 @@ When the local stage lacks a map, the worker checks the downloaded data
 against the guest digest and numeric format before translation. The
 launcher does no network work for this lookup. A missing map leaves the
 previous selection in place. No public mirror or schedule is configured.
+
+On this checkout route an update checks the staged map or configured
+mirror before downloading a new guest when another supported input is
+installed. First use and repair of the sole input still work without
+one. CLODE_LIFT_LATEST=1 explicitly requests the newest version even
+without a tested map. Leave it set for that launch to use the newest
+input before its translation is ready. Expect slower startup while
+running without translation on hosts where translation helps.

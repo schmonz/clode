@@ -72,6 +72,11 @@ Promise.all([import('node:url'), import('../libexec/clode-main.cjs')])
     // `claude` symlink to it is visible only here (clode-main launches Claude Code then).
     return clodeMain.main(process.argv.slice(2), { self: self, kind: 'checkout', invokedAs: process.argv[1],
       launch: process.env.CLODE_LIFT_WORK ? {
+        ensureLiftMap: function (version, digest, env) {
+          return import('../tools/lift/background.cjs').then(function (m) {
+            return m.default.ensureMap(version, digest, env);
+          });
+        },
         chooseLift: function (versions, env) {
           return import('../tools/lift/background.cjs').then(function (m) {
             return m.default.launchChoice(versions, env);

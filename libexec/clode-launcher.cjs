@@ -219,6 +219,14 @@ async function fetchIntoVersions(env, ctx = {}) {
     stderr.write(`clode: ${dest} does not match the ${ver} manifest's sha256 for ${r.provider}${keepOnFailure
       ? ` (that upstream's updater on ${platform} writes the manifest's bytes is UNVERIFIED)` : ''}; fetching it again\n`);
   }
+  if (r.route === 'baude' && ctx.ensureLiftMap && env.CLODE_LIFT !== '0' &&
+      !env.BLINK_LIFT && !env.BAUDE_MEMORY && validVersions(dir).some(v => v.version !== ver && !checkLauncherFloor(v.version))) {
+    if (env.CLODE_LIFT_LATEST === '1') {
+      stderr.write('clode: requesting the latest release before translation, startup may be slow\n');
+    } else {
+      await ctx.ensureLiftMap(ver, sum, env);
+    }
+  }
   fs.mkdirSync(dir, { recursive: true });
   // An earlier fetch killed mid-download (Ctrl-C on the first `claude`) left its ~324 MB partial; its pid is dead.
   sweepDeadPartials(dir, FETCH_PARTIAL);
@@ -377,6 +385,11 @@ async function updateVersions(ctx) {
   };
   const got = await fetchIntoVersions(c.env, c);
   const { exe, route } = await prepareVersion(got, c);
+  if (route === 'baude' && c.chooseLift && c.env.CLODE_LIFT !== '0' &&
+      !c.env.BLINK_LIFT && !c.env.BAUDE_MEMORY) {
+    try { await c.chooseLift([got], c.env); }
+    catch (e) { c.stderr.write('clode: skipping translation: ' + e.message + '\n'); }
+  }
   return { ...got, exe, route };
 }
 

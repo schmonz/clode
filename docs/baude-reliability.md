@@ -3023,3 +3023,11 @@ responses. Live HTTPS delivery is UNVERIFIED. On Linux x64,
 `node --test test/{build-clode-main,cli-surface,clode-main,lift-local,lift-switch,lift-deliver,lift-stage,lift-prepare,clode-launcher,clode-launch}.test.cjs`
 passed 148 with one skip. This includes a duplicate request during the
 handoff from fetching a map to compiling it.
+
+### Checkout update guard
+
+The same ten Linux test files passed 151 with one skip after adding
+the update checks. Offline fixtures covered absent maps, changed
+digests, disabled translation, a manual latest request and repair of a
+sole input. Before the repair fix, `node --test --test-name-pattern='checkout baude' test/clode-launcher.test.cjs`
+reported “map unavailable” on the repair case. Afterward it passed 3/3.
