@@ -9,7 +9,7 @@ const { sha256Of } = require('../libexec/clode-net.cjs');
 const { clodeDataDir } = require('../libexec/clode-paths.cjs');
 const { config, finish, choose, prepareBatches } = require('../tools/lift/switch.cjs');
 
-test('checkout baude runs generated blocks for the selected packaged input', t => {
+test('checkout baude runs generated blocks for the selected packaged input', async t => {
   const { LIFT_CHECKOUT_BUILD, BLINK_BUILT } = process.env;
   if (!LIFT_CHECKOUT_BUILD || !BLINK_BUILT || process.platform !== 'linux' || process.arch !== 'x64')
     return t.skip('set LIFT_CHECKOUT_BUILD and BLINK_BUILT on Linux x64');
@@ -77,4 +77,34 @@ test('checkout baude runs generated blocks for the selected packaged input', t =
   replacement.write('43\n', pos);
   fs.writeFileSync(guest, replacement);
   launch(false, false, '43\n');
+
+  // Restore the verified version and add a different installed release.
+  const next = { version: '2.1.354', path: path.join(path.dirname(guest), '2.1.354') };
+  fs.writeFileSync(next.path, replacement, { mode: 0o700 });
+  replacement.write('42\n', pos);
+  fs.writeFileSync(guest, replacement);
+  assert.equal(sha256Of(guest), hash);
+  const mirror = path.join(root, 'mirror');
+  const nextHash = sha256Of(next.path);
+  const map = path.join(root, next.version + '-' + nextHash + '.map');
+  fs.writeFileSync(map, nextHash + '\nfunctions-v1\n' + [start, end, 3].join(' ') + '\n');
+  require('../tools/lift/deliver.cjs').mirror(map, mirror);
+  fs.unlinkSync(map);
+  env.CLODE_LIFT_BACKGROUND = '1';
+  env.CLODE_LIFT_MAPS = require('node:url').pathToFileURL(mirror).href;
+  launch(true);
+  const pending = () => fs.readdirSync(opts.work).some(name => name.endsWith('.pending'));
+  const deadline = Date.now() + 60000;
+  while (pending() && Date.now() < deadline) await new Promise(r => setTimeout(r, 100));
+  assert.ok(!pending(), 'background job still pending');
+  assert.equal(sha256Of(next.path), nextHash);
+  const logs = fs.readdirSync(opts.work).filter(name => name.endsWith('.log'));
+  assert.equal(logs.length, 1);
+  const readLog = () => fs.readFileSync(path.join(opts.work, logs[0]), 'utf8');
+  const before = readLog();
+assert.equal(choose([next, v], opts)?.selected, next, before);
+  assert.match(before, /pending=0/);
+  launch(true, false, '43\n');
+  assert.equal(readLog(), before);
+  assert.ok(!pending());
 });

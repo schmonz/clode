@@ -3092,3 +3092,15 @@ After wiring the worker, `node --test test/{lift-deliver,lift-stage,lift-prepare
 passed 29/29. Cases included a changed guest, bad checksum, malformed
 map and explicit mirror precedence. A complete background recording of
 a real installed guest through this option remains UNVERIFIED.
+
+### Automatic checkout upgrade
+
+On pet with BLINK_BUILT and LIFT_CHECKOUT_BUILD set to the 69-patch
+Blink and relocated install, `node --test test/lift-checkout.test.cjs`
+passed 1/1. The original synthetic replacement lacked executable mode,
+so validVersions ignored it and no job log appeared. With both fixtures
+executable, the first launch selected the completed 2.1.353 and printed
+42. A detached worker fetched the 2.1.354 map from a private file mirror
+and logged pending=0. The next launch printed 43. Both launches traced
+the expected translated PC pair. The second left the job log unchanged
+and no pending marker. The fixtures used synthetic version numbers.
