@@ -293,7 +293,7 @@ test('the QEMU bake checks the same SIMDe tarball on both sides of the transfer'
   assert.strictEqual(digest, '72b2c14a487560b7eb203795f2c2fead5c7499662e639944cca2a9bb19f09029');
   const root = `simde-${commit}`;
   const run = (command, input) => spawnSync(command, [], { cwd: dir, input, encoding: 'utf8',
-    env: { PATH: process.env.PATH, W: dir, S: '.matrix/qemu-bake' } });
+    env: { PATH: process.env.PATH, HOME: dir, W: dir, S: '.matrix/qemu-bake' } });
   fs.mkdirSync(path.join(dir, 'engine'));
   fs.mkdirSync(path.join(dir, '.matrix/qemu-bake'), { recursive: true });
   fs.mkdirSync(path.join(dir, root, 'simde'), { recursive: true });
