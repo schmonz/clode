@@ -2352,9 +2352,9 @@ direct` line, `GATE-EXIT=0`, `SIG-EXIT=0`, and no scratch left after the run.
 The Ubuntu arm64 row is from the shared ordinary gate report at
 `baude-arm64-drop/lift1-gate/report-lift1-ubuntu-arm64.txt` (local cksum
 `785172059 26766`). It has one page-table memory line, `GATE-EXIT=0`,
-`SIG-EXIT=0`, and records scratch removal and 27 copied logs. The relay lost
-authentication after the gate started, so its separate VM/Mac report checksum
-comparison is UNVERIFIED.
+`SIG-EXIT=0`, and records scratch removal and 27 copied logs. On December 30
+the relay ran `cksum report-lift1-ubuntu-arm64.txt` on the Mac and VM.
+Both returned `785172059 26766`.
 
 The OpenBSD amd64 row is from
 `baude-arm64-drop/lift1-gate/report-lift1-ob-amd64.txt` (cksum
@@ -2379,15 +2379,73 @@ The test checks exit 0 and `hello` before skipping, so the fallback worked.
 The Ubuntu test passed with direct memory. That single guest does not
 establish that the full workload can run 100 times in direct memory.
 Both ordinary gates reported page tables as the default. Neither host joins
-the proven-direct list. The separate Ubuntu direct soak remains UNVERIFIED.
-On 2026-12-30 the M1 relay's SSH checks to localhost ports 1213 (Ubuntu)
-and 2230 (NetBSD) both returned `Connection refused` (exit 255).
+the proven-direct list.
+
+On Ubuntu arm64, the separate December 30 trial at `d7ed6a35` used
+`sh src/direct-memory/run-ubuntu-arm64.sh` from the gate kit. In
+`report-direct-ubuntu-arm64.txt` (`cksum` gave `2074703771 1282`),
+`grep -E 'VERDICT|soak direct|seconds:|STEP8-EXIT'` shows **331 passed,
+1 failed, 39 skipped** and **100/100** direct launches without a library
+(5/5/6 seconds minimum/median/maximum). The trial exited 1. The test
+for the default inherited `BAUDE_MEMORY=direct` and expected a page table.
+The relay's saved assertion at `test/baude-unpack.test.cjs:219` showed
+`memory: direct`. The ordinary gate above exercised the actual default.
+The trial script reported scratch removal.
 
 Plan scratch cleanup: after the ordinary gates,
 `find ~/lift-green/plan1 -type f -name '*.so'` on pet found none. The seven
 translated libraries made there (`hard`, `vec`, `litmus`, both Claude targets,
 and the arm64 `hard` and `litmus`) were removed by explicit path. A search
 under the shared `baude-arm64-drop` tree found no copies of those Claude or
-arm64 fixture libraries. The M1 VMs' private scratch was not independently
-searched after the relay lost authentication; their ordinary gate reports
-record scratch removal.
+arm64 fixture libraries. On December 30 the relay also checked
+`~/scratch-baude` on the M1 VMs. Neither ordinary scratch directory
+remained. The relay found no translated library there on either guest.
+
+## Page-table experiment under PIE (2026-12-30)
+
+At `659e0f3e` a handwritten kind 3 library handles register operations.
+It returns to Blink at a guest memory instruction. The packaged launcher
+can select page tables before loading the guest. The ordinary host defaults
+are unchanged. **The translated release remains blocked.** This trial
+doesn't exercise generated libraries or the full translated workload.
+
+On Linux x64, `readelf -h /tmp/b3/blink` reported DYN and
+`readelf -d /tmp/b3/blink` reported NOW PIE. With `BLINK_BUILT=/tmp/b3`,
+`node --test test/blink-lift.test.cjs test/baude-unpack.test.cjs` passed
+84 tests with zero failures or skips. See `baude-arm64-drop/table-trial-1230/final.log`.
+
+- The guest mapped the 32 GiB interval from Plan 1 run 53 and returned
+  `mapped: 1042`. A separate test chose a page from the running process's
+  maps. Guest address `0x5cafe8ad0000` plus the direct offset would land
+  at `0x5eafe8ad0000`, inside Blink's executable mapping. With page tables
+  the guest wrote that page and returned `mapped: 1042`.
+- A protected increment faulted once, retried in Blink, updated the word
+  once and resumed translated execution. This also exposed a parity flag
+  error in plain Blink. Patch 0064 preserves parity across signal delivery
+  and return. The test compares arithmetic flags only.
+
+For the timing check, append the trial kit's `measure.cjs` to a scratch
+copy of `test/blink-lift.test.cjs` called `test/measure.cjs`. With the
+same build, `node --test --test-name-pattern=^measure test/measure.cjs`
+reported 100/100 successful code changes, including 50 with `-j`.
+Each logged one drop and printed `loop=1042 after=42` (see `measure.log`).
+Across 15 alternating pairs of 100,000 tiny calls under `-m`, median wall
+time including startup was 36.17 ms plain and 113.30 ms with the library.
+The library adds a marker and disables the JIT. These timings include
+both effects and cannot predict Claude Code throughput.
+
+On Ubuntu arm64 the relay built all 64 patches. `readelf -h b/blink`
+showed AArch64 DYN and `readelf -d b/blink` showed NOW PIE. With this build
+and the prebuilt guests, `BAUDE_MEMORY=direct node --test --test-name-pattern=default test/baude-unpack.test.cjs`
+passed 1/1. The test now clears the inherited override for the child.
+This targeted check leaves the original Step 8 result unchanged.
+
+With the override unset, the same lift and unpack files passed 77 tests
+with zero failures and seven skips. Six needed root or a different /proc
+setup. The live PIE overlap test requires Linux x64. The fixed interval
+from run 53, fault and resume, and concurrent code change all passed.
+The same measurement command reported 100/100 successful retirements
+including 50 with `-j`. Median time for 100,000 calls was 8.99 ms plain
+and 22.86 ms with the library. The relay removed its scratch. See
+`table-trial-1230/results-ubuntu-arm64.BMS89I/report.txt` (cksum
+`728170700 3258`) and the three TAP logs alongside it.
