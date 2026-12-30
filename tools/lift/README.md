@@ -285,3 +285,25 @@ functions still fails.
 For the optional boundary check, put only the scale guest in a new private
 directory and run `LIFT_TOOL=/absolute/path/to/lift-tool node /path/to/test/fixtures/lift/limits.cjs`
 from there. It decodes two large inputs and compiles just one small unit.
+
+## Selecting reached functions
+
+Use completed patch 0061 recordings from a fresh private run of the
+exact manifest-checked guest. LSN1 identifies a build by its GNU build
+ID and executable bounds. It does not contain the full SHA-256.
+The trusted manifest digest must come from the caller.
+
+```sh
+node tools/lift/map.cjs GUEST SHA256 CANDIDATES RECORDING... > new.map
+```
+
+Check the exit status before using new.map. Each candidate line is a
+kind (rt, aot, stub or re), lowercase hexadecimal start address without
+a prefix, and positive decimal byte length separated by single spaces.
+Provide sorted, disjoint ranges inside file-backed executable segments.
+The output contains the digest, functions-v1 header and numeric rows.
+Weight is the number of distinct instruction addresses visited, so
+repeating a recording cannot raise a weight. Unknown PCs, incomplete
+recordings and invalid ranges stop the command before output. This
+format is for register translations. It supplies no poll or null-check
+metadata for generated guest memory access.

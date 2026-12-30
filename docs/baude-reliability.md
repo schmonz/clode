@@ -2835,3 +2835,12 @@ Each library run logged acceptance with no retirement message.
 
 Keeping the JIT helped in this sample. Neither variant beat plain
 Blink. The three-second interactive prompt goal remains unverified.
+
+### Combining recordings
+
+On the Intel Mac, `node tools/lift/map.cjs GUEST SHA256 rt RECORDING...`
+with each of the two 2.1.353 LSN1 files matched the separate study maps
+byte for byte (`cmp` exit 0). Both orders of the two inputs produced
+the same 197,672 bytes. The 8,524 numeric rows covered 834,882 distinct
+instruction addresses. `node --test test/lift-map.test.cjs` passed five
+tests including the zero-memory-size segment regression.
