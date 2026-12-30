@@ -237,6 +237,33 @@ test('generateBlob resolves a relative node path before changing the child cwd',
   assert.strictEqual(calls[0].args[1], path.resolve(config));
 });
 
+test('bare blob generator uses caller-relative and empty POSIX PATH entries', {
+  skip: process.platform === 'win32',
+}, t => {
+  const { execFileSync } = require('node:child_process');
+  const { pathToFileURL } = require('node:url');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'naude:lookup '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const script = pathToFileURL(require.resolve('../scripts/build-naude.mjs')).href;
+  const work = path.join(root, 'work');
+  fs.mkdirSync(work);
+  fs.writeFileSync(path.join(work, 'main.cjs'), '// selected Node');
+  fs.writeFileSync(path.join(work, 'config.json'), JSON.stringify({ main: 'main.cjs', output: 'blob' }));
+  for (const entry of ['./host tools', '']) {
+    const dir = path.join(root, entry);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.symlinkSync(process.execPath, path.join(dir, 'fixture-node'));
+    execFileSync(process.execPath, ['--input-type=module', '-e', `
+      import { generateBlob } from ${JSON.stringify(script)};
+      const before = process.env.PATH;
+      generateBlob('fixture-node', 'work/config.json');
+      if (process.env.PATH !== before) throw new Error('caller PATH changed');
+    `], { cwd: root, env: { ...process.env, PATH: entry + ':/usr/bin:/bin' } });
+    assert.ok(fs.readFileSync(path.join(work, 'blob')).includes('// selected Node'));
+    fs.unlinkSync(path.join(work, 'blob'));
+  }
+});
+
 test('SEA blobs are identical across private directories and omit the bundle path', async t => {
   const { generateBlob, writeSeaConfig } = await import('../scripts/build-naude.mjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'naude SEA '));

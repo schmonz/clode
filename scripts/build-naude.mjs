@@ -483,9 +483,16 @@ function seaSign(phase, bin, targetOs = process.platform, signerBin) {
 // WHICH node was invoked without a real Node >= 24 SEA-config pass.
 export function generateBlob(nodePath, cfgPath, { execFileSync: exec = execFileSync } = {}) {
   // Resolve caller-relative paths before running the child beside its main.
-  // A bare command still goes through PATH for --blobgen-node node.
-  const node = path.isAbsolute(nodePath) || path.basename(nodePath) === nodePath
-    ? nodePath : path.resolve(nodePath);
+  let node = nodePath;
+  if (!path.isAbsolute(nodePath) && path.basename(nodePath) !== nodePath) {
+    node = path.resolve(nodePath);
+  } else if (process.platform !== 'win32' && !path.isAbsolute(nodePath)) {
+    // POSIX searches relative PATH entries (including empty = cwd) after
+    // changing directory. Select the same executable as the version probe.
+    const { lookPath } = require('../libexec/path-lookup.cjs');
+    node = lookPath(nodePath, { env: process.env, cwd: process.cwd() });
+    if (!node) throw new Error(`build-naude: blob generator not found on PATH: ${nodePath}`);
+  }
   const config = path.resolve(cfgPath);
   exec(node, ['--experimental-sea-config', config], { cwd: path.dirname(config), stdio: 'inherit' });
 }
