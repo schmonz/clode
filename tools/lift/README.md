@@ -153,3 +153,45 @@ again before publishing. The estimates are provisional. A single operation
 can exceed the budget before the next check. A refusal identifies the stage,
 guest PC where applicable, estimated requirement and limit. Retry with
 more memory to reuse any completed records.
+
+## Measuring fixture coverage
+
+Use a fresh private directory. Run the Linux x64 builds and long tests
+through big-job on shared machines. From the checkout, set FIX to the
+absolute path of test/fixtures/lift, BLINK to the test Blink executable
+and OUT to an unused path.
+
+```sh
+sh "$FIX/build.sh" "$OUT"
+cd "$OUT"
+sh "$FIX/baseline.sh"
+mkdir seen
+for n in hard vec litmus; do
+  nm -S "$n" >"$n.nm"
+  objdump -dw "$n" >"$n.dis"
+  set --
+  if test "$n" = litmus; then set -- 100; fi
+  BLINK_LIFT_SEEN="$OUT/seen/$n" "$BLINK" -m -j "./$n" "$@" >"$n.recorded"
+done
+node "$FIX/maps.cjs" seen
+```
+
+The optional seen directory measures distinct instruction addresses
+reached in plain Blink. Only functions named L_* are counted. Use
+the same guest, disassembly and symbol table throughout. To exercise the
+libraries, copy the three guests, maps and native outputs to a fresh
+directory for each target. From each directory on the translator host run
+
+```sh
+mkdir -m 700 cache
+for n in hard vec litmus; do
+  "$LIFT_TOOL" "$n" "$n.map" "$TARGET" "$n.so" --cache cache
+done
+cp "$(dirname "$LIFT_TOOL")/translator.manifest" .
+```
+
+On the corresponding target run `BLINK=/path/to/blink node "$FIX/generated.cjs"`
+from that directory. It compares both modes to the native outputs and
+checks completed entry PCs on short traced runs. The trace covers vec,
+the mp case of litmus, and part a of hard. It omits long loops to bound
+log size. Memory operations including locked XADD remain in Blink.

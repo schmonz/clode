@@ -2563,3 +2563,52 @@ set to 256 bytes and core dumps disabled. SIGXFSZ stopped the child
 during its first cache write. Only a temporary 256-byte record remained.
 The next run reported `hits=0 built=2 pending=0`, 45,220 KiB translator
 peak and 21,848 KiB linker peak. Its library matched a clean build.
+
+### Plan 2c register coverage, 2026-12-30
+
+On pet Linux x64, `sh test/fixtures/lift/build.sh /tmp/fx68` built the
+three static guests. In that directory, running baseline.sh from the
+same source directory with BLINK=/tmp/tr68b/blink (68 patches) matched
+native stdout for hard (12 lines) and vec (94 lines) under both `-m`
+and `-m -j`. All 38 litmus cases ran without forbidden outcomes in
+each mode. Before the register extension, `lift-tool hard hard.map
+linux-x64 red.so` refused the first entry with "unsupported register
+instruction".
+
+`node test/fixtures/lift/maps.cjs` on the guest files with nm -S and
+objdump -dw output selected the following distinct PCs inside L_* functions.
+The additional argument fx68/run1/seen read recordings made with
+BLINK_LIFT_SEEN and `blink -m -j` (litmus argument 100). Supplying a
+library during recording logged "lift: not used: recording instructions"
+for vec. The recording counts describe plain execution only.
+
+| guest | functions | static PCs | reached | unreached | mapped | mapped and reached | reached outside map |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| hard | 19 | 545 | 530 | 15 | 85 | 82 | 448 |
+| vec | 94 | 607 | 607 | 0 | 1 | 1 | 606 |
+| litmus | 38 | 3045 | 3017 | 28 | 232 | 232 | 2785 |
+
+The Intel Mac ran `lift-tool GUEST MAP TARGET OUTPUT --cache DIR` in
+hard, vec, litmus order with one initially empty cache. The manifest
+digest began 8f507347360698df. Times include linking.
+
+| target | hard ms | vec ms | litmus ms | objects built per guest | hits per guest |
+|---|---:|---:|---:|---|---|
+| linux-x64 | 2819 | 393 | 7059 | 38, 1, 24 | 47, 0, 208 |
+| netbsd-arm64 | 3101 | 400 | 6782 | 38, 1, 24 | 47, 0, 208 |
+
+On Linux x64, `BLINK=/tmp/tr68b/blink node /tmp/trial2/test/fixtures/lift/generated.cjs`
+passed all three guests in both page-table modes. Separate shortened
+BLINK_LIFT_TRACE runs showed completed translations at 10 distinct
+PCs for hard a, 1 for vec (PMULLD at 4018a9), and 6 for litmus 0 mp.
+The plain recordings reached memory XADD at 402ff8 in hard and 40438b
+and 4043d3 in litmus. All three remained outside the maps. The hard
+output included "xadd ok" and "0 broken". Generated memory ordering
+and production performance remain unverified.
+
+With BLINK_BUILT=/tmp/tr68b and LIFT_BUNDLE=/tmp/out18/linux-x64,
+`node --test test/lift-tool.test.cjs test/blink-lift.test.cjs test/baude-unpack.test.cjs test/blink-build.test.cjs`
+passed 151, failed zero and skipped eight in 138 seconds (plan2c.tests
+cksum 2022756823 14681). The register test checked eight completed entries
+in order for each mode. The host-side translator test passed separately
+for both targets with the same guest and checked cache separation and reuse.

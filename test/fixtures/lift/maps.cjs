@@ -5,9 +5,38 @@ const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const assert = require('node:assert/strict');
 
+// Optional plain Blink recording. It measures reachability only. The separate
+// generated.cjs trace measures actual completions in a library run.
+function recording(name, guest) {
+  if (!process.argv[2]) return;
+  const dir = process.argv[2];
+  const files = fs.readdirSync(dir).filter(f => f.startsWith(name + '.') && /^\d+$/.test(f.slice(name.length + 1)));
+  assert.equal(files.length, 1, name);
+  const data = fs.readFileSync(dir + '/' + files[0]);
+  assert.equal(data.toString('hex', 0, 8), '4c534e3101000000');
+  const lo = Number(data.readBigUInt64LE(8));
+  const hi = Number(data.readBigUInt64LE(16));
+  assert.ok(Number.isSafeInteger(lo) && Number.isSafeInteger(hi) && hi > lo);
+  assert.equal(data.length, 56 + Math.ceil((hi - lo) / 8));
+  // build.sh links each static test guest with a GNU build ID.
+  const size = data[24];
+  assert.ok(size > 0 && size <= 31);
+  const note = Buffer.from('040000000000000003000000474e5500', 'hex');
+  note.writeUInt32LE(size, 4);
+  assert.ok(guest.includes(Buffer.concat([note, data.subarray(25, 25 + size)])), name);
+  return pc => {
+    assert.ok(pc >= lo && pc < hi);
+    const i = pc - lo;
+    return Boolean(data[56 + Math.floor(i / 8)] & (1 << (i % 8)));
+  };
+}
+
 for (const name of ['hard', 'vec', 'litmus']) {
   const guest = fs.readFileSync(name);
   const digest = createHash('sha256').update(guest).digest('hex');
+  const reached = recording(name, guest);
+  let visited = 0, selected = 0;
+  const xadd = [];
   const ranges = [];
   for (const line of fs.readFileSync(name + '.nm', 'utf8').split('\n')) {
     const m = /^([0-9a-f]+) ([0-9a-f]+) [Tt] (L_\w+)$/.exec(line);
@@ -31,6 +60,14 @@ for (const name of ['hard', 'vec', 'litmus']) {
     let kind;
     if (/^(4[0-9a-f])?(89|8b)[c-f][0-9a-f]$/.test(hex)) kind = 'mov';
     if (/^66(4[0-9a-f])?0f3840[c-f][0-9a-f]$/.test(hex)) kind = 'pmulld';
+    if (reached && reached(pc)) {
+      ++visited;
+      if (kind) ++selected;
+      if (/\bxadd\w*\s+.*\(/.test(line)) {
+        assert.equal(kind, undefined);
+        xadd.push(pc.toString(16));
+      }
+    }
     if (!kind) continue;
     entries.push(pc + ' ' + end);
     counts.set(kind, (counts.get(kind) || 0) + 1);
@@ -38,5 +75,12 @@ for (const name of ['hard', 'vec', 'litmus']) {
   assert.ok(entries.length, name);
   console.log(name, 'functions', ranges.length, 'instructions', total,
     'selected', entries.length, 'left to Blink', total - entries.length, Object.fromEntries(counts));
+  if (reached) {
+    assert.ok(visited && selected);
+    if (name === 'hard') assert.ok(xadd.length);
+    console.log(name, 'plain distinct PCs', visited, 'unreached', total - visited,
+      'mapped and reached', selected, 'unmapped and reached', visited - selected,
+      'reached memory XADD in Blink', xadd);
+  }
   fs.writeFileSync(name + '.map', [digest, ...entries, ''].join('\n'));
 }
