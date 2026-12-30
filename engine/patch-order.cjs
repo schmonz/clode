@@ -116,6 +116,21 @@ const PATCH_ORDER = [
 const COSMO_PATCHES = ['libuv-cosmo.patch', 'libwebsockets-cosmo.patch', 'libtjs-cosmo.patch'];
 const COSMO_OVERLAY = ['include/uv/cosmo.h', 'src/unix/cosmo.c'];
 
+// Validate the entire overlay before copying its first byte. lstat on the
+// leaf alone would follow an intermediate link outside the exported tree.
+function checkedOverlay(root) {
+  for (const rel of COSMO_OVERLAY) {
+    let dir = root;
+    for (const part of ['engine', 'cosmo', 'libuv', ...path.posix.dirname(rel).split('/')]) {
+      dir = path.join(dir, part);
+      if (!fs.lstatSync(dir).isDirectory()) throw new Error(`expected an overlay directory: ${dir}`);
+    }
+    const file = path.join(dir, path.posix.basename(rel));
+    if (!fs.lstatSync(file).isFile()) throw new Error(`expected a regular overlay file: ${file}`);
+  }
+  return COSMO_OVERLAY.slice();
+}
+
 function checkedPatches(dir = PATCHES, order = PATCH_ORDER) {
   const entries = fs.readdirSync(dir, { withFileTypes: true })
     .filter(e => e.name.endsWith('.patch') && !e.name.startsWith('._'));
@@ -134,4 +149,4 @@ function orderedPatches(prefix, dir = PATCHES) {
   return checkedPatches(dir).filter(name => name.startsWith(prefix));
 }
 
-module.exports = { PATCHES, FAMILIES, TXIKI_PATCH_ORDER, COSMO_PATCHES, COSMO_OVERLAY, checkedPatches, orderedPatches };
+module.exports = { PATCHES, FAMILIES, TXIKI_PATCH_ORDER, COSMO_PATCHES, checkedOverlay, checkedPatches, orderedPatches };

@@ -492,21 +492,47 @@ test('local engine (if built): dynamic deps contain no package-manager paths', (
     `local engine at ${enginePath} is not hermetic:\n  ${findings.join('\n  ')}`);
 });
 
-test('Cosmo overlay exports only the two libuv platform files', t => {
+function overlayFixture(t) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'cosmo-overlay-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const src = path.join(root, 'src');
+  const src = path.join(root, 'engine/cosmo/libuv');
   const dest = path.join(root, 'dest');
   const wanted = ['include/uv/cosmo.h', 'src/unix/cosmo.c'];
   for (const rel of [...wanted, 'src/unix/extra.c', 'scratch/notes']) {
     fs.mkdirSync(path.dirname(path.join(src, rel)), { recursive: true });
     fs.writeFileSync(path.join(src, rel), rel);
   }
-  const copy = new Function('fs', 'path', 'COSMO_OVERLAY',
+  const copy = new Function('fs', 'path', 'repo', 'checkedOverlay',
     `${extractFunction(buildTjsSrc, 'copyCosmoOverlay')}\nreturn copyCosmoOverlay;`
-  )(fs, path, require('../engine/patch-order.cjs').COSMO_OVERLAY);
-  assert.deepStrictEqual(copy(dest, src), wanted);
+  )(fs, path, root, require('../engine/patch-order.cjs').checkedOverlay);
+  return { root, dest, wanted, run: () => copy(dest) };
+}
+
+test('Cosmo overlay exports only the two libuv platform files', t => {
+  const { dest, wanted, run } = overlayFixture(t);
+  assert.deepStrictEqual(run(), wanted);
   for (const rel of wanted) assert.strictEqual(fs.readFileSync(path.join(dest, rel), 'utf8'), rel);
   assert.ok(!fs.existsSync(path.join(dest, 'scratch')));
   assert.ok(!fs.existsSync(path.join(dest, 'src/unix/extra.c')));
 });
+
+for (const rel of ['engine/cosmo/libuv/src/unix/cosmo.c', 'engine/cosmo/libuv/src/unix', 'engine/cosmo']) {
+  test(`Cosmo overlay refuses a link at ${rel} before the first write`, t => {
+    const { root, dest, run } = overlayFixture(t);
+    const link = path.join(root, rel);
+    const other = path.join(root, 'unrelated');
+    fs.renameSync(link, other);
+    const file = fs.statSync(other).isFile();
+    if (file) fs.writeFileSync(other, 'unrelated bytes');
+    try { fs.symlinkSync(other, link, file ? 'file' : 'junction'); }
+    catch (e) {
+      if (process.platform === 'win32' && e.code === 'EPERM') return t.skip('Windows file symlink privilege unavailable');
+      throw e;
+    }
+    assert.throws(run, e => e.message.includes(path.basename(rel)));
+    assert.ok(!fs.existsSync(dest), 'wrote the first file before checking the second');
+    const { worktreeSource } = require('../scripts/engine-recipe.cjs');
+    assert.throws(() => worktreeSource(root).list('engine/cosmo/libuv/src/unix'),
+      e => e.message.includes(path.basename(rel)));
+  });
+}

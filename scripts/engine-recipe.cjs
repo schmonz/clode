@@ -233,16 +233,18 @@ function worktreeSource(root = repoRoot()) {
   return {
     label: 'working tree',
     list(dir) {
-      const { checkedPatches, COSMO_PATCHES, COSMO_OVERLAY } = require('../engine/patch-order.cjs');
+      const { checkedPatches, COSMO_PATCHES, checkedOverlay } = require('../engine/patch-order.cjs');
       if (dir === 'engine/patches') return checkedPatches(abs(dir));
       if (dir === 'engine/patches/cosmo') return checkedPatches(abs(dir), COSMO_PATCHES);
-      const overlay = COSMO_OVERLAY.filter(rel => 'engine/cosmo/libuv/' + path.posix.dirname(rel) === dir);
-      const expected = dir === 'scripts' ? TOOLCHAINS : overlay.map(rel => path.posix.basename(rel));
-      if (expected.length) {
-        for (const name of expected) {
+      if (dir.startsWith('engine/cosmo/libuv/')) {
+        return checkedOverlay(root).filter(rel => 'engine/cosmo/libuv/' + path.posix.dirname(rel) === dir)
+          .map(rel => path.posix.basename(rel));
+      }
+      if (dir === 'scripts') {
+        for (const name of TOOLCHAINS) {
           if (!fs.lstatSync(abs(`${dir}/${name}`)).isFile()) throw new Error(`expected a regular file: ${dir}/${name}`);
         }
-        return expected.slice();
+        return TOOLCHAINS.slice();
       }
       let ents;
       try { ents = fs.readdirSync(abs(dir), { withFileTypes: true }); }

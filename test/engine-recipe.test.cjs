@@ -546,7 +546,7 @@ test('gitSource reads a rev under the shim too, and agrees with node', (t) => {
     + `between engines. tjs said: ${s.stdout || s.stderr}`);
 });
 
-function exportedEngine(t) {
+function exportedEngine(t, overrides = {}) {
   const { recipeDetail } = require('../scripts/engine-recipe.cjs');
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'engine-export-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
@@ -557,7 +557,7 @@ function exportedEngine(t) {
     fs.copyFileSync(path.join(REPO, rel), path.join(root, rel));
   }
   // Empty PATH keeps even a broken preflight away from git clone.
-  const env = { ...process.env, PATH: root, CLODE_TJS_VENDOR: path.join(root, 'vendor'),
+  const env = { ...process.env, ...overrides, PATH: root, CLODE_TJS_VENDOR: path.join(root, 'vendor'),
     CLODE_TJS_BUILD: path.join(root, 'build'), CLODE_TJS_OUT: path.join(root, 'out') };
   const run = (...args) => require('node:child_process').spawnSync(process.execPath, args,
     { cwd: root, env, encoding: 'utf8' });
@@ -623,4 +623,16 @@ test('a missing toolchain is caught before hashing starts', t => {
   src.read = () => assert.fail('started hashing before validating toolchains');
   fs.unlinkSync(path.join(root, 'scripts/netbsd.toolchain.cmake'));
   assert.throws(() => recipe(src), /netbsd\.toolchain\.cmake/);
+});
+
+test('Cosmo source preparation rejects linked overlay inputs before touching vendor', t => {
+  const { root, run } = exportedEngine(t, { CLODE_TJS_TARGET: 'cosmo' });
+  const link = path.join(root, 'engine/cosmo/libuv/src');
+  const other = path.join(root, 'outside');
+  fs.renameSync(link, other);
+  fs.symlinkSync(other, link, 'junction');
+  const result = run('scripts/build-tjs.cjs', '--source-only');
+  assert.notStrictEqual(result.status, 0);
+  assert.match(result.stderr, /libuv[/\\]src/);
+  assert.ok(!fs.existsSync(path.join(root, 'vendor')));
 });
