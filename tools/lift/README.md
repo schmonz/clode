@@ -74,7 +74,7 @@ attention and returns to Blink at the next PC. Guest loads, stores, branches
 and returns stay in Blink. Supplying one as a block is an error.
 
 On the target, set LIFT_BUNDLE to the private directory for that target
-containing guest, library.so, map and translator.manifest. Use absolute
+containing guest, library.so, partial.so, map and translator.manifest. Use absolute
 paths and a target-native BLINK_BUILT.
 
 ```sh
@@ -87,3 +87,25 @@ ELF it actually loads. BLINK_LIFT_TRACE=1 logs completed blocks as pairs
 of guest PCs. The test checks both paths through the protected increment,
 including the exact blocks used, and requires plain execution when any
 identity differs. These consistency checks assume trusted local artifacts.
+
+## Publish a partial translation
+
+Use a dedicated, private output directory and a separate private cache.
+For example, these commands stop after one new object and then resume.
+
+```sh
+mkdir -m 700 snapshots objects
+lift-tool guest map linux-x64 snapshots --cache objects --batch 1 --max-new 1
+lift-tool guest map linux-x64 snapshots --cache objects --batch 1
+```
+
+Batch mode takes an exclusive, nonblocking writer lock on the directory.
+It publishes the first N entries, doubles the publication threshold after
+each snapshot, and publishes any remaining completed entries on a normal
+stop. The current queue follows map order. Each snapshot has its own table
+and ranges, with the full map identity. Missing entries stay in Blink.
+The filename includes a digest of the guest, map, translator and target,
+followed by the five-digit entry count. Each publication atomically replaces
+that count's file. Readers with an open file retain the previous contents.
+Check the pending count on stderr. Exit zero can mean a requested partial
+build. An interrupted invocation can leave private temporary files.

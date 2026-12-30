@@ -114,12 +114,49 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
       fs.writeFileSync(record, 'broken');
     }
     assert.deepEqual(cached(text, target, 0, 2), library);
+    const snapshots = path.join(dir, target + ' snapshots');
+    const pieces = path.join(snapshots, 'cache');
+    fs.mkdirSync(snapshots, { mode: 0o700 });
+    fs.mkdirSync(pieces, { mode: 0o700 });
+    fs.writeFileSync(map, text);
+    const batch = machine === 62 ? '1' : '3';
+    const publish = (...options) => run(LIFT_TOOL,
+      [LIFT_GUEST, map, target, snapshots, '--cache', pieces, '--batch', batch, ...options]);
+    const first = publish('--max-new', '1');
+    assert.equal(first.status, 0, first.stderr);
+    assert.match(first.stderr, /hits=0 built=1 pending=1/);
+    const namesFor = () => fs.readdirSync(snapshots).filter(name => name.endsWith('.so')).sort();
+    const [partial] = namesFor();
+    assert.match(partial, /^[a-f0-9]{64}-00001\.so$/);
+    const firstBytes = fs.readFileSync(path.join(snapshots, partial));
+    assert.notDeepEqual(firstBytes, library);
+    const complete = partial.replace('00001.so', '00002.so');
+    if (machine === 62) {
+      const blocker = path.join(snapshots, complete);
+      fs.mkdirSync(blocker);
+      const failed = publish();
+      assert.equal(failed.status, 1);
+      assert.match(failed.stderr, /cannot publish library/);
+      assert.deepEqual(fs.readFileSync(path.join(snapshots, partial)), firstBytes);
+      fs.rmdirSync(blocker);
+    }
+    const resumed = publish();
+    assert.equal(resumed.status, 0, resumed.stderr);
+    assert.match(resumed.stderr, machine === 62 ? /hits=2 built=0 pending=0/ : /hits=1 built=1 pending=0/);
+    assert.deepEqual(namesFor(), [partial, complete]);
+    assert.deepEqual(fs.readFileSync(path.join(snapshots, complete)), library);
+    assert.deepEqual(fs.readFileSync(path.join(snapshots, partial)), firstBytes);
+    const again = publish();
+    assert.equal(again.status, 0, again.stderr);
+    assert.match(again.stderr, /hits=2 built=0 pending=0/);
+    assert.deepEqual(namesFor(), [partial, complete]);
     assert.equal(library.readUInt16LE(16), 3);
     assert.equal(library.readUInt16LE(18), machine);
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);
-      fs.writeFileSync(path.join(d, 'library.so'), library, { mode: 0o600 });
+      fs.writeFileSync(path.join(d, 'partial.so'), firstBytes, { mode: 0o600 });
+      fs.copyFileSync(path.join(snapshots, complete), path.join(d, 'library.so'));
       fs.writeFileSync(path.join(d, 'guest'), guest, { mode: 0o700 });
       fs.writeFileSync(path.join(d, 'map'), text);
       fs.copyFileSync(path.join(path.dirname(LIFT_TOOL), 'translator.manifest'), path.join(d, 'translator.manifest'));
@@ -159,6 +196,18 @@ test('generated blocks run around the protected increment', t => {
       if (arg === 'prefix') want.unshift('lift-trace: ' + prefix + ' ' + access);
       assert.deepEqual(lines.match(/lift-trace: .*/g), want);
     }
+  }
+  for (const mode of [['-m'], ['-m', '-j']]) {
+    fs.writeFileSync(log, '');
+    const r = run(path.resolve(BLINK_BUILT, 'blink'), [...mode, file('guest'), 'prefix'], {
+      BLINK_LIFT: file('partial.so'), BLINK_LIFT_EXPECTED: hashes.join(':'),
+      BLINK_LIFT_TRACE: '1', BLINK_LOG_FILENAME: log,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(r.stdout, 'faults=1 word=1 result=42\n');
+    const lines = fs.readFileSync(log, 'utf8');
+    assert.ok(lines.includes('lift: using ' + file('partial.so')), lines);
+    assert.deepEqual(lines.match(/lift-trace: .*/g), ['lift-trace: ' + prefix + ' ' + access]);
   }
   const changed = path.join(dir, 'changed');
   fs.copyFileSync(file('guest'), changed);

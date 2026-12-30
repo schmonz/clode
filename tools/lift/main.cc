@@ -14,6 +14,8 @@
 #include <stdexcept>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <sys/file.h>
 
 using namespace llvm;
 using object::ELF64LEFile;
@@ -165,7 +167,47 @@ static void install(const std::string &path, const std::string &key,
   if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
 }
 
-static void translate(const Image &image, StringRef target, std::string output, std::string cache) {
+struct Options {
+  std::string cache;
+  uint32_t batch = 0, maxNew = 0;
+};
+
+static void requirePrivate(const std::string &path) {
+  struct stat st;
+  if (lstat(path.c_str(), &st) || !S_ISDIR(st.st_mode) ||
+      st.st_uid != geteuid() || (st.st_mode & 077))
+    fail("expected a private directory");
+}
+
+static void checkSize(StringRef path, bool arm) {
+  constexpr uint64_t limit = 512ull << 20;
+  auto data = readInput(path, limit);
+  auto elf = checked(ELF64LEFile::create(data->getBuffer()));
+  if (elf.getHeader().e_type != ELF::ET_DYN ||
+      elf.getHeader().e_machine != (arm ? ELF::EM_AARCH64 : ELF::EM_X86_64))
+    fail("wrong library target");
+  uint64_t end = 0;
+  for (auto &p : checked(elf.program_headers())) {
+    if (p.p_type != ELF::PT_LOAD) continue;
+    if (p.p_vaddr > limit || p.p_memsz > limit - p.p_vaddr)
+      fail("mapped library exceeds size limit");
+    end = p.p_vaddr + p.p_memsz;
+  }
+  if (!end) fail("empty library");
+}
+
+static void translate(const Image &image, StringRef target, std::string output,
+                      const Options &options) {
+  const auto &cache = options.cache;
+  if (!cache.empty()) requirePrivate(cache);
+  int lock = -1;
+  auto unlock = scope_exit([&] { if (lock >= 0) close(lock); });
+  if (options.batch) {
+    requirePrivate(output);
+    lock = open((output + "/.writer").c_str(), O_CREAT | O_RDWR | O_CLOEXEC | O_NOFOLLOW, 0600);
+    if (lock < 0 || flock(lock, LOCK_EX | LOCK_NB)) fail("cannot lock snapshot directory");
+    output += "/" + digest(image.guestHash + image.mapHash + LIFT_BUILD + target.str());
+  }
   bool arm = target == "netbsd-arm64";
   if (!arm && target != "linux-x64") fail("unsupported target");
   Triple triple(arm ? "aarch64-unknown-netbsd" : "x86_64-unknown-linux");
@@ -181,12 +223,6 @@ static void translate(const Image &image, StringRef target, std::string output, 
       triple, "generic", "", TargetOptions(), Reloc::PIC_));
   if (!tm) fail("target unavailable");
   LLVMContext ctx;
-  if (!cache.empty()) {
-    struct stat st;
-    if (lstat(cache.c_str(), &st) || !S_ISDIR(st.st_mode) ||
-        st.st_uid != geteuid() || (st.st_mode & 077))
-      fail("expected private cache directory");
-  }
   SmallString<256> absolute(output);
   if (sys::fs::make_absolute(absolute)) fail("invalid output path");
   std::string dir = absolute.str().str() + ".tmp.XXXXXX";
@@ -208,14 +244,43 @@ static void translate(const Image &image, StringRef target, std::string output, 
     m.setTargetTriple(triple);
     m.setDataLayout(tm->createDataLayout());
   };
+  Image ready;
+  ready.guestHash = image.guestHash;
+  ready.mapHash = image.mapHash;
+  ready.idaddr = image.idaddr;
+  ready.id = image.id;
+  auto publish = [&] {
+    Module table("table", ctx);
+    configure(table);
+    emitTable(table, ready);
+    auto before = files.size();
+    add("table", compile(table, *tm));
+    writeFile(response, files);
+    files.resize(before);
+    if (sys::ExecuteAndWait(LIFT_LD, {LIFT_LD, "-shared", "-Bsymbolic", "--hash-style=both",
+        "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
+        "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
+    checkSize(library, arm);
+    std::string path = output;
+    if (options.batch) {
+      auto n = std::to_string(ready.blocks.size());
+      path += "-" + std::string(5 - n.size(), '0') + n + ".so";
+    }
+    if (chmod(library.c_str(), 0600)) fail("cannot make library private");
+    if (options.batch ? rename(library.c_str(), path.c_str()) : link(library.c_str(), path.c_str()))
+      fail("cannot publish library");
+    if (options.batch) errs() << "snapshot=" << path << "\n";
+  };
   Emitter emit;
-  size_t hits = 0, built = 0;
+  size_t hits = 0, built = 0, published = 0;
+  uint64_t next = options.batch;
   for (auto &b : image.blocks) {
     auto key = keyFor(b, target);
     auto path = cache + "/" + key;
     std::string obj;
     if (!cache.empty()) obj = lookup(path, key);
     if (obj.empty()) {
+      if (options.maxNew && built == options.maxNew) break;
       if (!emit) emit = registerEmitter(ctx);
       Module m("registers", ctx);
       configure(m);
@@ -227,28 +292,37 @@ static void translate(const Image &image, StringRef target, std::string output, 
       ++hits;
     }
     add(std::to_string(b.pc), obj);
+    ready.blocks.push_back(b);
+    if (ready.blocks.size() == next) {
+      publish();
+      published = next;
+      next *= 2;
+    }
   }
-  Module table("table", ctx);
-  configure(table);
-  emitTable(table, image);
-  add("table", compile(table, *tm));
-  writeFile(response, files);
-  errs() << "hits=" << hits << " built=" << built << "\n";
-  if (sys::ExecuteAndWait(LIFT_LD, {LIFT_LD, "-shared", "-Bsymbolic", "--hash-style=both",
-      "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
-      "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
-  if (chmod(library.c_str(), 0600) || link(library.c_str(), output.c_str()))
-    fail("cannot publish library at new path");
+  if (published != ready.blocks.size()) publish();
+  errs() << "hits=" << hits << " built=" << built
+         << " pending=" << image.blocks.size() - ready.blocks.size() << "\n";
 }
 
 int main(int argc, char **argv) {
   try {
-    if (argc != 5 && !(argc == 7 && StringRef(argv[5]) == "--cache" && *argv[6]))
-      fail("usage: lift-tool GUEST MAP TARGET NEW_LIBRARY [--cache DIR]");
+    if (argc < 5 || argc % 2 == 0)
+      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--cache DIR [--batch N [--max-new N]]]");
+    Options options;
+    for (int i = 5; i < argc; i += 2) {
+      StringRef flag(argv[i]);
+      if (flag == "--cache" && options.cache.empty() && *argv[i+1])
+        options.cache = argv[i+1];
+      else if (flag == "--batch" && !options.cache.empty() && !options.batch)
+        options.batch = address(argv[i+1]);
+      else if (flag == "--max-new" && options.batch && !options.maxNew)
+        options.maxNew = address(argv[i+1]);
+      else fail("invalid translation options");
+    }
     auto guest = readInput(argv[1], 1ull << 30);
     auto map = readInput(argv[2], 2u << 20);
     auto image = parse(guest->getBuffer(), map->getBuffer());
-    translate(image, argv[3], argv[4], argc == 7 ? argv[6] : "");
+    translate(image, argv[3], argv[4], options);
     return 0;
   } catch (const std::exception &e) {
     errs() << "lift-tool: " << e.what() << "\n";
