@@ -332,6 +332,7 @@ const CHECKOUT_ONLY_VERBS = {
       { name: 'CLODE_LIFT_WORK', doc: 'private workspace enabling experimental baude selection on checkout runs' },
       { name: 'CLODE_LIFT_BUILD', doc: 'absolute directory of the matching translator build' },
       { name: 'CLODE_LIFT_STAGE', doc: 'absolute directory holding tested numeric maps' },
+      { name: 'CLODE_LIFT_LOCAL_BLINK', doc: 'absolute Blink build directory for private Linux x64 map generation without a mirror' },
       { name: 'CLODE_LIFT_MAPS', doc: 'trusted HTTPS or file URL for missing maps' },
       { name: 'CLODE_LIFT_BACKGROUND=1', doc: 'prepare the newest input in the background' },
       { name: 'CLODE_LIFT_SCHEDULER', doc: 'absolute path to big-job on a shared host' },

@@ -9,7 +9,7 @@ const { downloadFile, sha256Of } = require('../../libexec/clode-net.cjs');
 const { parseMap } = require('./carry.cjs');
 const { prepare } = require('./prepare.cjs');
 
-async function stage(blink, build, root, channel = 'latest', env = process.env, produce = prepare) {
+async function stage(blink, build, root, channel = 'latest', env = process.env, produce = prepare, installed) {
   const numeric = /^\d+\.\d+\.\d+$/;
   if (!['latest', 'stable'].includes(channel) && !numeric.test(channel))
     throw new Error('invalid version or channel');
@@ -22,11 +22,12 @@ async function stage(blink, build, root, channel = 'latest', env = process.env, 
   if (typeof digest !== 'string' || !/^[0-9a-f]{64}$/.test(digest))
     throw new Error('invalid release checksum');
 
-root = path.resolve(root);
+  root = path.resolve(root);
   fs.mkdirSync(root, { recursive: true, mode: 0o700 });
   const st = fs.lstatSync(root);
   if (!st.isDirectory() || st.uid !== process.getuid() || (st.mode & 0o077))
     throw new Error('use a private staging directory');
+  if (installed && installed.digest !== digest) throw new Error('release checksum mismatch');
   const dest = path.join(root, version + '-' + digest + '.map');
   function present() {
     const stat = fs.lstatSync(dest, { throwIfNoEntry: false });
@@ -39,10 +40,12 @@ root = path.resolve(root);
   const scratch = fs.mkdtempSync(path.resolve(os.tmpdir(), 'lift-stage-'));
   try {
     const guest = path.join(scratch, 'guest');
-    await downloadFile(url + '/' + platform + '/claude', guest);
+    if (installed) fs.copyFileSync(installed.path, guest, fs.constants.COPYFILE_EXCL);
+    else await downloadFile(url + '/' + platform + '/claude', guest);
     if (sha256Of(guest) !== digest) throw new Error('guest checksum mismatch');
     const text = produce(blink, build, guest, digest, version);
     parseMap(digest, text);
+    if (installed && sha256Of(installed.path) !== digest) throw new Error('guest checksum changed');
     const tmp = path.join(root, '.' + randomUUID());
     const fd = fs.openSync(tmp, 'wx', 0o600);
     try {

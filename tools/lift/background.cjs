@@ -26,12 +26,14 @@ function schedule(v, opts, start = spawn) {
   try { info = describe(v, opts); }
   catch (e) {
     if (e.code !== 'ENOENT') throw e;
-    if (!opts.source) return false;
+    if (!opts.source && !opts.blink) return false;
+    if (!opts.source && (!path.isAbsolute(opts.blink) || opts.target !== 'linux-amd64'))
+      throw new Error('local maps require a Linux x64 Blink build at an absolute path');
     const digest = guestHash(v.path);
     const root = privateDir(path.resolve(opts.work));
     if (fs.existsSync(path.join(opts.stage, v.version + '-' + digest + '.map')) ||
         !fs.existsSync(path.join(opts.build, 'translator.manifest'))) return false;
-    sourceURL(opts.source);
+    if (opts.source) sourceURL(opts.source);
     info = { root, fetchDigest: digest };
   }
   if (!info.fetchDigest && completed(info)) return false;
@@ -58,7 +60,7 @@ function schedule(v, opts, start = spawn) {
       fs.constants.O_CREAT | fs.constants.O_NOFOLLOW, 0o600);
     const { source, ...settings } = opts;
     const env = { ...process.env };
-    if (info.fetchDigest) env.CLODE_LIFT_MAPS = source;
+    if (info.fetchDigest && source) env.CLODE_LIFT_MAPS = source;
     else delete env.CLODE_LIFT_MAPS;
     const request = JSON.stringify({ v, opts: settings, dir, nonce, expected: info.dir, fetchDigest: info.fetchDigest });
     const child = start(process.execPath, [__filename, '--supervise', request], {
@@ -100,12 +102,16 @@ function supervise(request, run = spawnSync) {
   }
 }
 
-async function worker(request, make, source = process.env.CLODE_LIFT_MAPS) {
+async function worker(request, make, source = process.env.CLODE_LIFT_MAPS, env = process.env, produce) {
   const { v, opts, dir, nonce, expected, fetchDigest } = unpack(request);
   try {
     if (fetchDigest) {
       if (guestHash(v.path) !== fetchDigest) throw new Error('translation inputs changed');
-      await receive(source, opts.stage, v.version, fetchDigest);
+      if (source) await receive(source, opts.stage, v.version, fetchDigest);
+      else if (opts.blink) {
+        await require('./stage.cjs').stage(opts.blink, opts.build, opts.stage, v.version,
+          env, produce, { path: v.path, digest: fetchDigest });
+      } else throw new Error('missing map source');
       if (guestHash(v.path) !== fetchDigest) throw new Error('translation inputs changed');
       return prepareBatches(v, opts, make);
     }
@@ -142,6 +148,7 @@ function launchChoice(versions, env, opts = config(env), queue = schedule) {
         opts.scheduler = env.CLODE_LIFT_SCHEDULER;
       }
       opts.source = env.CLODE_LIFT_MAPS;
+      opts.blink = env.CLODE_LIFT_LOCAL_BLINK;
       queue(versions[0], opts);
     } catch (e) { opts.warn(e.message); }
   }

@@ -2,8 +2,8 @@
 
 This experimental tool turns a small numeric map and a static x86-64 ELF
 guest into an ABI 2 library. It exercises the page-table handoff in Blink.
-Keep the resulting library and input guest local. Automatic map building,
-packaging and release integration remain outstanding.
+Keep the resulting library and input guest local. Private map building is available on Linux x64. Packaging in the
+shipped executable and release integration remain outstanding.
 
 ## Build
 
@@ -558,3 +558,18 @@ cycle. Monitor stderr for failures. The alternative channel is stable.
 Sending TERM to the watcher PID stops future cycles. The current job
 will finish, including a queued job that has yet to start. Start no
 second watcher until the first one exits. No service is installed.
+
+### Building a missing map locally
+
+For a Linux x64 checkout with background translation enabled, set
+CLODE_LIFT_LOCAL_BLINK to the absolute directory of a matching Blink
+build including its musl loader. Leave CLODE_LIFT_MAPS unset. A
+configured mirror always takes precedence, including on download errors.
+
+The worker uses a private copy of the installed guest after checking
+its checksum against the release manifest. This requires access to
+that manifest. It records both workloads, translates and checks them,
+discards the temporary translation and stages the numeric map. The
+normal incremental translation follows. Configure CLODE_LIFT_SCHEDULER
+on shared machines. This option only covers installed inputs. Updates
+can still wait for a missing map while an older input is available.

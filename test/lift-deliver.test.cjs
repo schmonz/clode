@@ -98,3 +98,56 @@ test('update checks the exact staged version and digest before allowing a new in
   await assert.rejects(ensureMap('2.1.356', hash, env), /no tested map/);
   await assert.rejects(ensureMap(version, sha('other'), env), /no tested map/);
 });
+
+test('local background staging requires a matching released guest and a validated map', async t => {
+  const { schedule, worker } = require('../tools/lift/background.cjs');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'local-map-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const v = { version: '2.1.353', path: path.join(tmp, 'guest') };
+  const opts = { work: tmp, stage: path.join(tmp, 'stage'), build: tmp, target: 'linux-amd64',
+    blink: path.join(tmp, 'blink-built') };
+  const released = path.join(tmp, v.version);
+  fs.mkdirSync(released);
+  const manifest = checksum => fs.writeFileSync(path.join(released, 'manifest.json'),
+    JSON.stringify({ platforms: { 'linux-x64-musl': { checksum } } }));
+  const env = { CLODE_RELEASES_URL: pathToFileURL(tmp).href };
+  fs.writeFileSync(v.path, 'image');
+  fs.writeFileSync(path.join(tmp, 'translator.manifest'), 'tool');
+  const hash = sha('image');
+  const file = path.join(opts.stage, v.version + '-' + hash + '.map');
+  const map = hash + '\nfunctions-v1\n100 101 1\n';
+  let request;
+  function start(_, args) {
+    request = args.at(-1);
+    return { once() {}, unref() {} };
+  }
+  const invoke = produce => {
+    assert.ok(schedule(v, opts, start));
+    return worker(request, flags => fs.writeFileSync(flags['--out'], 'lib'), null, env, produce);
+  };
+  const { launchChoice } = require('../tools/lift/background.cjs');
+  const mirror = pathToFileURL(path.join(tmp, 'missing')).href;
+  let queued;
+  launchChoice([v], { CLODE_LIFT_BACKGROUND: '1', CLODE_LIFT_LOCAL_BLINK: opts.blink,
+    CLODE_LIFT_MAPS: mirror }, { ...opts, blink: undefined }, (entry, settings) => {
+    queued = settings;
+    assert.ok(schedule(entry, settings, start));
+  });
+  assert.equal(queued.blink, opts.blink);
+  assert.equal(queued.source, mirror);
+  await assert.rejects(worker(request, undefined, queued.source, env, () => assert.fail()), /ENOENT/);
+  manifest(sha('different'));
+  await assert.rejects(invoke(() => assert.fail()), /checksum/);
+  manifest(hash);
+  await assert.rejects(invoke(() => 'invalid'), /invalid map/);
+  await assert.rejects(invoke(() => { fs.writeFileSync(v.path, 'changed'); return map; }), /checksum/);
+  assert.ok(!fs.existsSync(file));
+  fs.writeFileSync(v.path, 'image');
+  await invoke((blink, build, guest, digest, version) => {
+    assert.deepEqual([blink, build, digest, version], [opts.blink, tmp, hash, v.version]);
+    assert.notEqual(guest, v.path);
+    assert.equal(fs.readFileSync(guest, 'utf8'), 'image');
+    return map;
+  });
+  assert.equal(fs.readFileSync(file, 'utf8'), map);
+});

@@ -3085,3 +3085,10 @@ channel and a staged synthetic 1.0.1 map, `node tools/lift/watch.cjs
 "$BIG_JOB" "$BLINK_BUILT" "$BUILD" "$STAGE" "$MIRROR" latest` ran
 one job. The mirror held the map and checksum, cmp returned zero and
 the watcher exited zero after TERM. No service was left running.
+
+With a synthetic installed guest, a file-based release manifest and
+an injected producer, the new local map test first failed to schedule.
+After wiring the worker, `node --test test/{lift-deliver,lift-stage,lift-prepare,lift-switch,cli-surface,env-verdicts}.test.cjs`
+passed 29/29. Cases included a changed guest, bad checksum, malformed
+map and explicit mirror precedence. A complete background recording of
+a real installed guest through this option remains UNVERIFIED.
