@@ -109,7 +109,8 @@ function repeatFixture(t) {
     'package.json', 'deps/claude/package.json', 'deps/claude/package-lock.json']) {
     put(rel, fs.readFileSync(path.resolve(__dirname, '..', rel)));
   }
-  const env = { PATH: at('bin'), HOME: repo, SOURCE_DATE_EPOCH: '1', CLODE_TJS_BUILD: at('cmake'),
+  const env = { PATH: at('bin'), HOME: repo, SOURCE_DATE_EPOCH: '1', XPC_FLAGS: '0x0',
+    CLODE_TJS_BUILD: at('cmake'),
     CLODE_TJS_OUT: at('out'), CLODE_TJS_VENDOR: at('vendor'), CLODE_DEPS: at('deps-store') };
   const context = { toolchain: at('tools'), out: at('builder') };
   const outputs = graph.bundleOutputPaths({ repo });
@@ -135,7 +136,13 @@ function repeatFixture(t) {
           calls.push('compile');
           cmakeRoots.push(options.env.CLODE_TJS_BUILD);
           put(source + '/bundles/c/main.c');
-          put(compiled);
+          // Model CMake's first-configure defaults and a forced include.
+          const cache = path.join(options.env.CLODE_TJS_BUILD, 'target/build/CMakeCache.txt');
+          if (!fs.existsSync(cache)) put(path.relative(repo, cache), 'BUILD_WITH_MIMALLOC:BOOL=ON');
+          const flags = options.env.CFLAGS || '';
+          if (flags.startsWith('-include ')
+              && fs.readFileSync(flags.slice(9), 'utf8').includes('#error')) throw new Error('invalid header');
+          put(compiled, fs.readFileSync(cache, 'utf8').includes('=OFF') ? 'evil' : 'good');
         } else if (args.includes(graph.EMITTER_REL)) {
           calls.push('bundle');
           put('tools/esbuild');
@@ -232,5 +239,42 @@ shTest('validated repeat rejects torn receipts and never certifies a failed run'
   put('VERSION', 'changed');
   assert.throws(() => build({ execFileSyncFn() { throw new Error('failed producer'); } }), /failed producer/);
   assert.deepEqual(build(), ['bundle', 'bootstrap']);
+  assert.deepEqual(build(), []);
+});
+
+shTest('engine miss after a persistent CMake edit configures from clean defaults', (t) => {
+  const { build, at, cmakeRoots, compiled } = repeatFixture(t);
+  const clean = fs.readFileSync(at(compiled));
+  const cache = path.join(cmakeRoots[0], 'target/build/CMakeCache.txt');
+  fs.writeFileSync(cache, 'BUILD_WITH_MIMALLOC:BOOL=OFF');
+  assert.ok(build().includes('compile'));
+  assert.deepEqual(fs.readFileSync(at(compiled)), clean);
+  assert.notEqual(cmakeRoots[1], cmakeRoots[0]);
+  assert.equal(fs.readFileSync(cache, 'utf8'), 'BUILD_WITH_MIMALLOC:BOOL=OFF');
+  assert.deepEqual(build(), []);
+});
+
+shTest('unchanged compiler flags cannot hide changed external header bytes', (t) => {
+  const { build, put, env } = repeatFixture(t);
+  env.CLODE_TJS_FILE_PREFIX_MAP = '0';
+  env.CFLAGS = '-include ' + put('external.h', '#define OK');
+  assert.ok(build().includes('compile'));
+  put('external.h', '#error changed');
+  assert.throws(() => build(), /invalid header/);
+});
+
+shTest('untrusted CMake names and unreadable configured tools force private reconfiguration', (t) => {
+  const { build, at, env, cmakeRoots } = repeatFixture(t);
+  const stamp = at('build/.graph-reuse.json');
+  const data = JSON.parse(fs.readFileSync(stamp));
+  fs.writeFileSync(stamp, JSON.stringify({ ...data, cmakeName: '../foreign' }));
+  assert.ok(build().includes('compile'));
+  assert.equal(path.dirname(cmakeRoots[1]), env.CLODE_TJS_BUILD);
+  assert.notEqual(cmakeRoots[1], cmakeRoots[0]);
+  const cache = path.join(cmakeRoots[1], 'target/build/CMakeCache.txt');
+  fs.appendFileSync(cache, '\nCMAKE_COMMAND:INTERNAL=' + at('gone'));
+  assert.ok(build().includes('compile'));
+  assert.equal(path.dirname(cmakeRoots[2]), env.CLODE_TJS_BUILD);
+  assert.notEqual(cmakeRoots[2], cmakeRoots[1]);
   assert.deepEqual(build(), []);
 });
