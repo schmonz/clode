@@ -48,7 +48,7 @@ test('writeSeaConfig: defaults targetUpdateCheck to the checkout libexec/target-
     const tar = path.join(stage, 'deps.tar'); fs.writeFileSync(tar, 'TARBALL');
     const sigFile = path.join(stage, 'deps.sig'); fs.writeFileSync(sigFile, 'sig0');
     const { cfgPath } = writeSeaConfig({
-      bundle: '/b/naude-entry.bundle.cjs', cliCjs, tar, sigFile,
+      bundle: __filename, cliCjs, tar, sigFile,
       outDir: stage,
     });
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
@@ -222,7 +222,49 @@ test('generateBlob: runs the GIVEN node, not process.execPath', async () => {
   assert.strictEqual(calls.length, 1);
   assert.strictEqual(calls[0].cmd, '/fake/fetched/node');
   assert.notStrictEqual(calls[0].cmd, process.execPath);
-  assert.deepStrictEqual(calls[0].args, ['--experimental-sea-config', '/some/sea-config.json']);
+  assert.deepStrictEqual(calls[0].args, ['--experimental-sea-config', path.resolve('/some/sea-config.json')]);
+});
+
+test('generateBlob resolves a relative node path before changing the child cwd', async () => {
+  const { generateBlob } = await import('../scripts/build-naude.mjs');
+  const node = path.join('host tools', 'node');
+  const config = path.join('private work', 'sea-config.json');
+  const calls = [];
+  generateBlob(node, config, { execFileSync: (cmd, args, opts) => calls.push({ cmd, args, opts }) });
+  assert.strictEqual(calls.length, 1);
+  assert.strictEqual(calls[0].cmd, path.resolve(node));
+  assert.strictEqual(calls[0].opts.cwd, path.resolve('private work'));
+  assert.strictEqual(calls[0].args[1], path.resolve(config));
+});
+
+test('SEA blobs are identical across private directories and omit the bundle path', async t => {
+  const { generateBlob, writeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'naude SEA '));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const cwd = process.cwd();
+  function build(name) {
+    const parent = path.relative(cwd, path.join(root, name));
+    fs.mkdirSync(parent);
+    function input(file, bytes = file) {
+      const p = path.join(parent, file);
+      fs.writeFileSync(p, bytes);
+      return p;
+    }
+    input('bun-shim.cjs');
+    const { cfgPath, blob } = writeSeaConfig({
+      bundle: input(name + '.bundle.js', '// SEA fixture js'), cliCjs: input('cli.cjs'),
+      tar: input('deps.tar'), sigFile: input('deps.sig'), outDir: path.join(parent, 'work'),
+      extras: { builtAt: '2026-12-28T07:21:24.000Z' },
+    });
+    generateBlob(process.execPath, cfgPath);
+    assert.strictEqual(process.cwd(), cwd);
+    const bytes = fs.readFileSync(blob);
+    assert.ok(bytes.includes('// SEA fixture js'));
+    assert.ok(!bytes.includes(root), 'private input path leaked into the SEA');
+    assert.ok(bytes.includes('naude-entry.bundle.cjs'));
+    return bytes;
+  }
+  assert.ok(build('one').equals(build('another parent')));
 });
 
 // buildBinary: embeds the GIVEN --node's bytes, not process.execPath's, and
@@ -339,7 +381,7 @@ test('writeSeaConfig: produces no `builder` asset (rebuild callback retired)', a
     const tar = path.join(stage, 'deps.tar'); fs.writeFileSync(tar, 'TARBALL');
     const sigFile = path.join(stage, 'deps.sig'); fs.writeFileSync(sigFile, 'sig0');
     const { cfgPath } = writeSeaConfig({
-      bundle: '/b/naude-entry.bundle.cjs', cliCjs, tar, sigFile,
+      bundle: __filename, cliCjs, tar, sigFile,
       outDir: stage,
     });
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
@@ -437,7 +479,7 @@ test('writeSeaConfig writes a manifest whose member shas are the real asset shas
     const tar = path.join(stage, 'deps.tar'); fs.writeFileSync(tar, 'TARBALL');
     const sigFile = path.join(stage, 'deps.sig'); fs.writeFileSync(sigFile, 'sig0');
     const { cfgPath } = writeSeaConfig({
-      bundle: '/b/naude-entry.bundle.cjs', cliCjs, tar, sigFile, outDir: stage,
+      bundle: __filename, cliCjs, tar, sigFile, outDir: stage,
       extras: { clodeVersion: '9.9.9', bundleVersion: 'k', providerPlatform: 'linux', bom: [] },
       template: { sha256: 'deadbeef', len: 1 },
     });

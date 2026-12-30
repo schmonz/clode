@@ -417,8 +417,12 @@ export function writeSeaConfig({
   fs.writeFileSync(manifestPath, manifestBytes);
   fs.writeFileSync(manifestSigPath, crypto.createHash('sha256').update(manifestBytes).digest('hex') + '\n');
 
+  // Node serializes main verbatim. Stage a fixed name beside the config in
+  // this build's private directory, independent of checkout and --bundle.
+  const mainBundle = 'naude-entry.bundle.cjs';
+  fs.copyFileSync(bundle, path.join(outDir, mainBundle));
   const cfg = naudeSeaConfig({
-    mainBundle: bundle,
+    mainBundle,
     cliCjs,
     bunShim,
     tar,
@@ -436,6 +440,10 @@ export function writeSeaConfig({
     manifest: manifestPath,
     manifestSig: manifestSigPath,
   });
+  // Only main is relative to the child's cwd. All other paths are the
+  // caller's, including when writeSeaConfig receives a relative outDir.
+  cfg.output = path.resolve(cfg.output);
+  for (const key of Object.keys(cfg.assets)) cfg.assets[key] = path.resolve(cfg.assets[key]);
   const p = path.join(outDir, 'sea-config.json');
   fs.writeFileSync(p, JSON.stringify(cfg, null, 2));
   return { cfgPath: p, blob: cfg.output };
@@ -474,7 +482,12 @@ function seaSign(phase, bin, targetOs = process.platform, signerBin) {
 // seam (matching scripts/lib/npm-cli.cjs's pattern) so a unit test can assert
 // WHICH node was invoked without a real Node >= 24 SEA-config pass.
 export function generateBlob(nodePath, cfgPath, { execFileSync: exec = execFileSync } = {}) {
-  exec(nodePath, ['--experimental-sea-config', cfgPath], { stdio: 'inherit' });
+  // Resolve caller-relative paths before running the child beside its main.
+  // A bare command still goes through PATH for --blobgen-node node.
+  const node = path.isAbsolute(nodePath) || path.basename(nodePath) === nodePath
+    ? nodePath : path.resolve(nodePath);
+  const config = path.resolve(cfgPath);
+  exec(node, ['--experimental-sea-config', config], { cwd: path.dirname(config), stdio: 'inherit' });
 }
 
 // Embed the GIVEN node (nodePath) + the blob into a stand-alone binary. The steps
