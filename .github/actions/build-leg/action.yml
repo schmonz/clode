@@ -2,8 +2,8 @@ name: build-leg
 description: >
   One release-matrix leg (plan Q2 pipeline shape): construct the patched tjs
   tree from committed material (PINS.md tag+sha, engine/patches/* in
-  the documented order) -> build tjs (natively, or inside a guest via
-  ./.github/actions/guest) -> esbuild clode-main -> blobulate the self-contained
+  the documented order) -> esbuild clode-main on the host -> build tjs (natively,
+  or inside a guest via ./.github/actions/guest) -> blobulate the self-contained
   builder (clode bootstrap, embedded pristine template) -> self-smoke
   (--version always; full = ephemeral quaude blobulate + PONG + attest
   against a fetched provider, artifact NEVER uploaded) -> attest -> upload.
@@ -307,44 +307,25 @@ runs:
         # (empty floor) names, and canonicalizes os/arch (macos, amd64, port names).
         ASSET="$(node scripts/canonical-name.cjs asset "$LEG" "$V" "$FLOOR")"
         echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+        # MidnightBSD has no git. Resolve the graph's assembly timestamp
+        # here, before the workspace crosses the VM boundary.
+        EPOCH="$(node -p "require('./libexec/build-time.cjs').builderEnvironment(process.cwd(), process.env, true).SOURCE_DATE_EPOCH")"
+        echo "epoch=$EPOCH" >> "$GITHUB_OUTPUT"
         # The leg's canonical <os>-<arch>, from the SAME vocabulary — it is the key into
         # the templates pack, so scripts/bootstrap-engine.sh reads it as
-        # CLODE_BOOTSTRAP_TARGET wherever the machine that runs the engine cannot name
+        # CLODE_BOOTSTRAP_HOST_TARGET wherever the machine that runs the engine cannot name
         # itself. The alpine containers are exactly that case: a linux/386 container has
         # no qemu between it and an amd64 kernel, so `uname -m` there answers for the
         # HOST, and the leg descriptor is the only thing that knows this leg is i386.
         echo "target=$(node scripts/canonical-name.cjs target "$LEG")" >> "$GITHUB_OUTPUT"
 
-    # scripts/bootstrap-engine.sh range-fetches a ~2.6MB slice of the templates pack
-    # and caches it at $CACHE/bootstrap/<tag>/<target>/tjs — but nothing here told
-    # actions/cache about that directory, so every leg that reaches step 3 of the
-    # resolver (a tjs-cache MISS, on the three sites flipped in wave 1) re-fetched
-    # a byte-identical, sha256-pinned slice from the release every single run.
-    # TAG is the identity half this step supplies (the manifest's own bootstrapTag,
-    # read the same way the resolver itself does — via json_str, not re-parsed by
-    # hand); target is already steps.name.outputs.target above. Together they are
-    # EXACTLY what determines the fetched bytes (the manifest keys each slice's
-    # offset/length/sha256 by target, under one tag) — nothing about the LEG
-    # (guest-version, floor, runner image) changes which bytes come back, so
-    # including any of those in the key would only cause needless misses.
-    #
-    # HOST-TARGET is the other identity this step supplies, and it is NOT
-    # steps.name.outputs.target. The cross-toolchain containers are x86_64 Debian/Ubuntu
-    # images running on an x86_64 runner while they cross-compile for riscv64, s390x or
-    # darwin-ppc: the engine that has to RUN in there is the RUNNER's, not the leg's. It
-    # is asked of scripts/bootstrap-engine.sh rather than spelled here, so the two sides
-    # cannot disagree about what this machine is called.
-    #
-    # AND IT RUNS FOR EVERY NON-WINDOWS LEG, which used to be a seven-way disjunct over
-    # leg shapes. Since --source-only flipped onto the wrapper there is no leg shape left
-    # to enumerate: that step has no leg condition at all — it constructs the patched tree
-    # on the RUNNER for cross-container, alpine and VM-guest legs alike — so every
-    # non-Windows leg now asks the resolver for an engine here. The disjunct happened to
-    # cover all of them already; saying so directly is what makes the coverage checkable
-    # (test/build-tjs-boot.test.cjs derives this gate from the --source-only step's own).
+    # Bundling runs on every runner, even when the leg's target engine was
+    # restored. Windows Actions uses Node. Other hosts cache their slice
+    # independently of the leg target. Cross containers use this host
+    # target. Guests use their own leg target and the same manifest tag.
     - name: Bootstrap pack tag (identity of the cached engine slice)
       id: bootstrap-tag
-      if: steps.tjs-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+      if: runner.os != 'Windows'
       shell: bash
       run: |
         echo "tag=$(node -p "require('./scripts/bootstrap-engine.manifest.json').bootstrapTag")" >> "$GITHUB_OUTPUT"
@@ -392,35 +373,10 @@ runs:
         path: ${{ steps.mode.outputs.out }}
         key: tjs-${{ inputs.leg }}-${{ steps.axes.outputs.image }}-${{ inputs.guest-version }}-${{ inputs.macos-min }}-${{ inputs.macos-sdk }}-${{ inputs.cross-image }}-${{ inputs.cross-dockerfile }}-${{ steps.recipe.outputs.hash }}
 
-    # Restore the bootstrap-engine slice for the HOST-side call sites. That used to be
-    # three leg families (qemu-regen, netbsd-cross, and the POSIX half of `Build tjs
-    # (native)`); with --source-only flipped it is simply EVERY non-Windows leg, because
-    # that step constructs the patched tree on the runner for every leg in the matrix and
-    # now does it under the wrapper. Gated on three families while thirty-odd more filled
-    # the same directory, the other legs re-fetched a byte-identical sha256-pinned slice
-    # on every engine rebuild — not a wrong cache, a missing one, and it reads in the log
-    # exactly like no cache because it IS none. This is the
-    # SAME path scripts/bootstrap-engine.sh already resolves to on a cache miss
-    # (cache_root()'s default: no CLODE_CACHE/CLODE_STATE_ROOT/XDG_CACHE_HOME is
-    # set anywhere on these legs, so it falls through to $HOME/.cache/clode — the
-    # same idiom as the cosmocc cache below), so this changes nothing about WHAT
-    # the resolver does, only whether step 3 (cache) or step 4 (network fetch)
-    # satisfies it. A miss restores nothing; the resolver fetches, verifies and
-    # populates this same directory as before, and the plain (non-restore-only)
-    # actions/cache save afterward writes it back under this key for next time.
-    # Multiple legs can race to save the SAME key (qemu-regen and netbsd-cross are
-    # both linux-amd64 today) — actions/cache keys are immutable and a losing
-    # save is a harmless no-op, the same reasoning that already lets every
-    # macos-sdk leg below share one sdk-cache key without a save/restore split.
-    #
-    # KEYED ON THE RUNNER'S TARGET, NOT THE LEG'S. This shipped keyed on
-    # steps.name.outputs.target, which is netbsd-sparc for the qemu legs and netbsd-m68k
-    # for the cross one — and the resolver runs HERE, on the ubuntu runner, with no target
-    # override, so what it writes is linux-amd64. The entry named a directory that never
-    # existed: actions/cache warned, stored nothing, and the key never hit. Same defect as
-    # the alpine entry, and pinned now by the same test.
-    - name: Restore the bootstrap engine slice (every non-Windows leg)
-      if: steps.tjs-cache.outputs.cache-hit != 'true' && runner.os != 'Windows'
+    # Default cache_root() from scripts/bootstrap-engine.sh. The manifest
+    # tag and the host target identify the pinned, verified bytes.
+    - name: Restore the bootstrap engine slice (every resolver host)
+      if: runner.os != 'Windows'
       uses: actions/cache@v6.1.0
       with:
         path: ~/.cache/clode/bootstrap/${{ steps.bootstrap-tag.outputs.tag }}/${{ steps.bootstrap-tag.outputs.host-target }}
@@ -503,69 +459,10 @@ runs:
         # Every refusal node-shim makes on the bootstrap engine, caught or not, lands here;
         # "Engine phases refused nothing" below fails the leg on a non-empty file.
         CLODE_ENGINE_FLOOR_LOG: ${{ runner.temp }}/engine-floor.log
-      # FLIPPED ONTO THE BOOTSTRAP RESOLVER, FOR POSIX ONLY — the seventh and last
-      # engine-build call site in this file. With this, EVERY engine build in CI runs
-      # under tjs; none runs under node on any POSIX machine.
-      #
-      # The blocker that kept this one back through two waves is gone.
-      # scripts/bundle-inputs-gate.cjs refuses a --source-only run whose checkout cannot
-      # build the txiki JS bundles, and both halves it names — esbuild@0.28.1 and txiki's
-      # own runtime dep closure — used to arrive only as a side effect of `npm install`.
-      # scripts/provision-bundle-inputs.sh now fetches them with no npm and no node,
-      # reading every version, URL and sha512 out of the pinned checkout's OWN
-      # pnpm-lock.yaml, and a cold checkout produces all 17 files under
-      # src/bundles/js/** byte-identical to the warm path
-      # (test/build-tjs-cold-provision.test.cjs). The gate itself is unchanged and still
-      # runs, after provisioning. `--source-only` under the shim with no Node anywhere on
-      # PATH is the first row of test/build-tjs-no-node.test.cjs.
-      #
-      # WHAT THIS DOES NOT DO: it removes no node from this runner. This same job still
-      # runs `npm ci --prefix deps/claude`, three `npm i -g @anthropic-ai/claude-code`,
-      # and five ESM entry points the CJS shim cannot host (exec-probe.mjs,
-      # spawn-cost-probe.mjs, build-clode-main.mjs, stage-provider.mjs, stage0.mjs --
-      # engine-recipe became CommonJS on 2026-09-21 and left this list).
-      # actions/setup-node stays. This completes "the engine build needs no
-      # Node"; it does not start "the leg needs no Node".
-      #
-      # THE WINDOWS LEGS ARE THE SAME STEP AND STAY ON NODE, for TWO reasons where the
-      # native step below has one. (1) Nothing has ever run this wrapper on win32 — see
-      # that step's note. (2) The script above fetches no Windows esbuild, so on win32
-      # npm installs the bundle inputs (scripts/provision-bundle-inputs.cjs). That has a
-      # cost: npm cannot read txiki's pnpm-lock.yaml, and left to itself it puts other
-      # versions of three bundled packages into the engine than the POSIX legs do. So it
-      # is given the exact versions the lockfile pins, and this step FAILS, naming the
-      # package, when what is on disk afterwards has another version or digest. Recorded in
-      # SPLIT_BY_PLATFORM in test/build-tjs-boot.test.cjs, which requires this step to
-      # keep BOTH spellings so the half-flip cannot quietly become an un-flip.
-      #
-      # No CLODE_BOOTSTRAP_TARGET, same reason as the native step: the source phase runs
-      # on the RUNNER for every leg — including the cross-container, alpine and VM-guest
-      # legs, whose own target is a different machine entirely — so the engine that must
-      # execute here is this runner's, which uname names correctly on both POSIX runner
-      # families.
-      #
-      # IT NAMES A STEP ID, NOT A COMMAND (runner-step-mode, 2026-09-21). The graph
-      # declares `engine.source` — the patch stack + the txiki JS bundles, runsOn host,
-      # needing nothing — and this step asks for it BY NAME on both platforms. The
-      # platform split above did not go away; it MOVED into scripts/build-graph.cjs's
-      # runBuildTjs, which is the one place that decides whether the engine phase goes
-      # through the POSIX wrapper or through node, and which docs/build.md's Windows
-      # caveat is generated from. What is different here is only WHO the split is
-      # declared by. An id the graph does not declare is refused before anything runs,
-      # and test/build-graph-ci.test.cjs now refuses a call site that spells the command
-      # out at all — the wider rule that used to be impossible to enforce.
-      #
-      # WHY TWO SPELLINGS AND NOT ONE. ./build.sh is POSIX sh and is the spelling for a
-      # machine that must build without a node; `node scripts/build-runner.cjs` is the
-      # spelling for one that has to stay on node. Windows takes the second for the two
-      # reasons recorded above, and it costs no node that was not already there (this job
-      # runs npm ci and five ESM entry points on that runner).
-      run: |
-        if [ "${RUNNER_OS:-}" = Windows ]; then
-          node scripts/build-runner.cjs --only engine.source
-        else
-          ./build.sh --only engine.source
-        fi
+      # This runs on the runner, even for VM and cross legs. Git Bash
+      # enters the same graph on Windows. runBuildTjs still uses Node there
+      # for the engine phases, including npm provisioning of bundle inputs.
+      run: ./build.sh --only engine.source
 
     - name: Install the runtime dep closure (blobulate member inputs)
       shell: bash
@@ -575,7 +472,7 @@ runs:
     # bootstraps with the host's verified postject files and needs no npm.
     - name: esbuild the clode-main bundle
       shell: bash
-      run: node scripts/build-clode-main.mjs
+      run: ./build.sh --only bundle.clode-main
 
     # The honest-floor SDK (darwin-x64 floor walk, spec 2026-07-11): build
     # against the REAL old headers so every post-floor API is a compile
@@ -734,47 +631,10 @@ runs:
         # opt-in for a hypothetical non-msvc Windows leg.
         CLODE_TJS_WIN_MINGW: ${{ runner.os == 'Windows' && inputs.msvc != 'true' && '1' || '' }}
         CLODE_ENGINE_FLOOR_LOG: ${{ runner.temp }}/engine-floor.log
-      # FLIPPED ONTO THE BOOTSTRAP RESOLVER, FOR POSIX ONLY (node-removal-bootstrap-
-      # design.md §3 step 4). On ubuntu and macOS this now builds the engine under an
-      # engine: build-tjs-boot.sh asks scripts/bootstrap-engine.sh for one (CLODE_TJS, a
-      # locally built one, the bootstrap cache, or a sha256-verified range-fetch of the
-      # pinned pack) and runs scripts/build-tjs.cjs under it through HEAD's node-shim
-      # loader. `--build-only` under tjs is proven by test/build-tjs-no-node.test.cjs and
-      # was measured at 68s in phase 1. No CLODE_BOOTSTRAP_TARGET here on purpose: a
-      # native leg's HOST is the machine the engine must run on, uname names it correctly
-      # on both POSIX runner families, and the leg's own target is NOT the same thing
-      # (the cosmo leg builds an APE on an ubuntu x86_64 runner).
-      #
-      # THE WINDOWS LEGS ARE THE SAME STEP AND STAY ON NODE. Stated, not silent, and
-      # recorded in SPLIT_BY_PLATFORM in test/build-tjs-boot.test.cjs, which requires this
-      # step to keep BOTH spellings so the half-flip cannot quietly become an un-flip.
-      # Nothing has ever run this wrapper on win32: test/posix-host.cjs records that
-      # spawning it by its own path there answers `status: null`, and no leg has ever
-      # range-fetched the pack's windows-amd64 slice. Covering Windows later needs three
-      # things, in this order: a win32 row for test/build-tjs-no-node.test.cjs written RED
-      # first; an invocation win32 can execute (the `bash` GitHub gives Windows runners is
-      # git-bash, so `sh scripts/build-tjs-boot.sh ...` is the candidate shape); and one
-      # leg proving the windows-amd64 slice resolves, passes the floor probe and builds.
-      #
-      # `$RUNNER_OS` and not a ${{ }} expression: this step already carries fifteen env
-      # lines, and the branch is about the machine the shell is running on, which the
-      # shell can see for itself.
-      #
-      # IT NAMES A STEP ID, NOT A COMMAND (runner-step-mode, 2026-09-21), and `--needs
-      # assume` is what made that possible here. The graph declares `engine.compile`
-      # needing `engine.bytecode` needing `engine.source`, and the source phase already
-      # ran on this runner in the step far above — so the DEFAULT `--only engine.compile`
-      # would run it a second time. `--needs assume` says another part of this leg already
-      # satisfied those needs; the step's declared INPUTS (the patched tree's
-      # src/bundles/c, plus every engine-recipe source) are still checked before it runs,
-      # so a tree that never arrived is a refusal naming the path rather than a cmake
-      # failure ten minutes later.
-      run: |
-        if [ "${RUNNER_OS:-}" = Windows ]; then
-          node scripts/build-runner.cjs --only engine.compile --needs assume
-        else
-          ./build.sh --only engine.compile --needs assume
-        fi
+      # Continue the patched tree constructed above. The graph checks
+      # declared inputs even with --needs assume. Resolve the host normally,
+      # including for Cosmo, whose build target differs from its Linux host.
+      run: ./build.sh --only engine.compile --needs assume
 
     # The alpine leg is CONTAINERIZED (docker run --rm), so $HOME/.cache/clode
     # inside it dies with the container — this runner's actions/cache can only
@@ -1620,7 +1480,13 @@ runs:
           for member in package.json dist/cli.js dist/api.js; do
             test -s "build/bundle/postject/$member" || { echo "guest missing postject/$member" >&2; exit 1; }
           done
-          CLODE_TJS="$CLODE_TJS_OUT/tjs" node scripts/stage0.mjs bootstrap --out "./${{ steps.name.outputs.asset }}"
+          # Resolve locally on both hits and misses. Keep the override out
+          # of the standalone smoke and use the host's transferred bundle.
+          (
+            export SOURCE_DATE_EPOCH="${{ steps.name.outputs.epoch }}"
+            export CLODE_TJS="$CLODE_TJS_OUT/tjs"
+            ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME"
+          )
           ./"${{ steps.name.outputs.asset }}" --version
           if [ "${{ inputs.smoke }}" = full ]; then
             CLODE_CLAUDE_BIN="$PWD/.matrix/provider-claude" \
@@ -1715,7 +1581,7 @@ runs:
         # SHIPPED name (floor included) instead of this runner's own honest,
         # floor-less OS version — see scripts/platform-tag.cjs's artifactDir.
         CLODE_ASSET_NAME: ${{ steps.name.outputs.asset }}
-      run: node scripts/stage0.mjs bootstrap --out "${{ steps.name.outputs.asset }}"
+      run: ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME"
 
     - name: Self-smoke --version (host exec of the blobulated builder)
       if: steps.mode.outputs.exec != 'guest' && steps.mode.outputs.exec != 'qemu' && inputs.no-exec != 'true'

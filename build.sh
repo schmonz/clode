@@ -5,12 +5,13 @@
 # (scripts/build-graph.cjs) and run from ONE place (scripts/build-runner.cjs). Neither of
 # those is a command a developer should have to assemble by hand, because assembling it by
 # hand means knowing which interpreter to use — and the whole point of this build is that
-# the machine may not have one. So this file is the only invocation: it RESOLVES an engine,
+# the machine may not have one. So this file selects the host interpreter,
 # then hands the runner to it. Type `./build.sh` and you get the artifact the graph's root
 # step produces; pass arguments and they go to the runner verbatim (`./build.sh --help`).
 #
-# Resolution happens even for --plan and --help. A cold cache can cost a range
-# request to the pinned release. Set CLODE_TJS to a local engine for offline use.
+# Outside Windows Actions, resolution happens even for --plan and --help.
+# A cold cache can cost a range request to the pinned release. Set CLODE_TJS
+# to a local engine for offline use.
 #
 # WHY IT IS NAMED `build.sh` AND NOT `build`. `build/` is a directory in every working
 # checkout — the scratch bundle and the built binaries live there — and on a
@@ -35,7 +36,8 @@
 #
 #   engine=tjs   an engine was resolved and the graph ran UNDER it, through HEAD's
 #                node-shim loader. This is the node-free build actually working.
-#   engine=node  the resolver said exit 3 — the pinned pack has no slice for this target —
+#   engine=node  resolver-rc=windows-ci selects Node on Windows Actions before resolution.
+#                Otherwise the resolver said exit 3 — the pinned pack has no slice for this target —
 #                so this machine ran the graph under node this once. A green run says
 #                NOTHING about the node-free path.
 #   engine=none  nothing ran; the reason is on stderr immediately above.
@@ -72,7 +74,13 @@ verdict() {  # engine path
 
 TARGET=$("$RESOLVER" --print-target 2>/dev/null || printf '%s' '(unknown)')
 RC=0
-HOST_TJS=$("$RESOLVER") || RC=$?
+# Git Bash can start this script, but the pinned Windows bootstrap engine
+# lacks exclusive file creation for the graph's scratch probe. Keep Node
+# as the Actions graph host. CLODE_TJS still selects the assembly template.
+case "${GITHUB_ACTIONS:-}:${RUNNER_OS:-}:$TARGET" in
+  true:Windows:windows-*) RC=windows-ci ;;
+  *) HOST_TJS=$("$RESOLVER") || RC=$? ;;
+esac
 
 case "$RC" in
   0)
@@ -86,10 +94,14 @@ case "$RC" in
     verdict tjs "$HOST_TJS"
     exec "$HOST_TJS" run "$LOADER" "$RUNNER" "$@"
     ;;
-  3)
+  3|windows-ci)
     NODE=$(command -v node 2>/dev/null || :)
     if [ -z "$NODE" ]; then
       verdict none -
+      if [ "$RC" = windows-ci ]; then
+        printf '%s\n' 'build.sh: Windows Actions requires Node on PATH to host the graph.' >&2
+        exit 1
+      fi
       printf '%s\n' "build.sh: the pinned pack has no slice for $TARGET, so this machine
   would run the graph under node — and there is no node here. That is a real gap, not a
   flake: either cut a release so the pack carries $TARGET, or set CLODE_TJS to an engine

@@ -75,5 +75,5 @@ runs:
         CLODE_ASSET_NAME: ${{ inputs.out-asset }}
       run: |
         set -euo pipefail
-        node scripts/stage0.mjs bootstrap --out "${{ inputs.out-asset }}"
+        ./build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME"
         test -f "${{ inputs.out-asset }}"

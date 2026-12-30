@@ -601,6 +601,8 @@ function renderAll(opts) {
     '   byte range from the pinned GitHub release and check SHA-256 against',
     '   `scripts/bootstrap-engine.manifest.json`. Only resolver status 3 (no slice)',
     '   falls back to Node. Digest and API floor failures can stop the build.',
+    '   Windows GitHub Actions uses Git Bash and selects Node before resolution',
+    '   because the pinned Windows engine lacks exclusive file creation for the scratch probe.',
     '   A full native run uses the newly compiled engine for assembly.',
     '2. Git clones txiki.js with its submodules and a separate c-ares checkout under',
     '   `txiki.js/.git/clode-vendor`. Keep Git metadata when seeding these trees.',

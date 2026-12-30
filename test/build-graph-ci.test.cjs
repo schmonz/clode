@@ -213,12 +213,6 @@ const pendingMigration = [
   `.github/workflows/release.yml:darwin-universal:${assemble}`,
   `.github/workflows/repro.yml:double-build:${source}`,
   `.github/workflows/suite.yml:suite:${source}`,
-  `.github/actions/build-leg/action.yml::${source}`,
-  `.github/actions/build-leg/action.yml::${bundle}`,
-  '.github/actions/build-leg/action.yml::node scripts/build-runner.cjs --only engine.compile --needs assume',
-  '.github/actions/build-leg/action.yml::CLODE_TJS="$CLODE_TJS_OUT/tjs" node scripts/stage0.mjs bootstrap --out "./${{ steps.name.outputs.asset }}"',
-  `.github/actions/build-leg/action.yml::${assemble}`,
-  '.github/actions/cross-blobulate/action.yml::node scripts/stage0.mjs bootstrap --out "${{ inputs.out-asset }}"',
 ];
 
 const GUARD = defineGuard({
@@ -410,4 +404,49 @@ test('gate 3: nested local actions outside .github are inspected, including acti
   }
   const findings = GUARD.scan({ ...GUARD.control(), files: readFiles(root) }).findings;
   assert.ok(findings.some(f => f.includes('ci/second/action.yml') && f.includes('build-clode-main')));
+});
+
+const assemblyCommand = './build.sh --only clode.blobulate --needs assume --out "$CLODE_ASSET_NAME"';
+
+function stepsIn(rel) {
+  return fs.readFileSync(path.join(repo, rel), 'utf8')
+    .replace(/^\s*#.*$/gm, '').split(/^ +- name: /m);
+}
+
+test('native and VM legs assemble once each from the runnable engine, retaining signing and smoke', () => {
+  const steps = stepsIn(actions[0]);
+  const assembly = steps.filter(step => step.includes(assemblyCommand));
+  assert.equal(assembly.length, 2);
+  for (const step of assembly) {
+    assert.doesNotMatch(step, /CLODE_TARGET_TEMPLATE/); // would suppress signing and smoke
+    assert.match(step, /CLODE_ASSET_NAME[:=] *"?\$\{\{ steps.name.outputs.asset \}\}/);
+  }
+  const native = assembly.find(step => step.includes('CLODE_TJS: ${{ steps.tjsbin.outputs.path }}'));
+  assert.ok(native && native.includes('shell: bash') && native.includes("inputs.no-exec != 'true'"));
+  const guest = assembly.find(step => step.includes('guest missing postject'));
+  assert.ok(guest && steps.indexOf(guest) > steps.findIndex(s => s.includes('--only bundle.clode-main')));
+  const naming = steps.find(step => step.includes('id: name'));
+  assert.ok(naming.includes('builderEnvironment') && naming.includes('epoch='));
+  assert.ok(guest.includes('export SOURCE_DATE_EPOCH="${{ steps.name.outputs.epoch }}"'));
+  assert.match(guest, /tjs cache hit:[^\n]*\n\s*fi[\s\S]*export CLODE_TJS="\$CLODE_TJS_OUT\/tjs"\s+\.\/build\.sh --only clode\.blobulate/);
+  assert.ok(guest.indexOf('--version', guest.indexOf(assemblyCommand)) > 0);
+});
+
+test('cross assembly compiles a separate host engine and embeds the foreign template', () => {
+  const steps = stepsIn(actions[1]);
+  const compile = steps.findIndex(step => step.includes('./build.sh --only engine.compile'));
+  assert.ok(compile >= 0);
+  assert.doesNotMatch(steps[compile], /--needs assume/);
+  assert.ok(steps[compile].includes('CLODE_TJS_OUT: ${{ runner.temp }}/host-tjs-out'));
+  const assembly = steps.findIndex(step => step.includes(assemblyCommand));
+  assert.ok(assembly > compile);
+  assert.ok(steps[assembly].includes('CLODE_TJS: ${{ runner.temp }}/host-tjs-out/tjs'));
+  assert.ok(steps[assembly].includes('CLODE_TARGET_TEMPLATE: ${{ inputs.target-template }}'));
+  assert.ok(steps[assembly].includes('CLODE_ASSET_NAME: ${{ inputs.out-asset }}'));
+  const callers = stepsIn(actions[0]).filter(s => s.includes('uses: ./.github/actions/cross-blobulate'));
+  assert.equal(callers.length, 2);
+  for (const caller of callers) {
+    assert.ok(caller.includes('target-template: ${{ steps.mode.outputs.out }}/tjs'));
+    assert.ok(caller.includes('out-asset: ${{ steps.name.outputs.asset }}'));
+  }
 });

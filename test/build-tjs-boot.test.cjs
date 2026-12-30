@@ -1,7 +1,7 @@
 'use strict';
-// scripts/build-tjs-boot.sh — the ONE way a CI leg runs scripts/build-tjs.cjs, and the
-// gate on how many legs still run it under node.
-//
+// scripts/build-tjs-boot.sh hosts the engine phases on POSIX. Git Bash runs
+// the same graph entry point on Windows, where the graph itself launches Node.
+
 // WHY THIS FILE EXISTS AT ALL. The thing being changed here is a CI-only invocation, and
 // this repo has been burned twice by exactly that shape: a test that asserted source TEXT
 // while the real path was broken, and an opt-in gate nothing ever scheduled. So the
@@ -105,8 +105,7 @@ function verdict(out) {
 // and all nine cases failed on `null !== 0` in CI run 35521083887 (tests 216-224). The
 // skip, its stated reason, and the gate that keeps it from spreading live in
 // test/posix-host.cjs; no Windows leg runs this wrapper (the msvc legs run
-// `node scripts/build-tjs.cjs` natively — see SPLIT_BY_PLATFORM below, which records that
-// as the reason step 4 is POSIX-only), and the ubuntu and darwin rows run all nine for
+// `node scripts/build-tjs.cjs` via runBuildTjs), and the ubuntu and darwin rows run all nine for
 // real on every push. The GUARD below still runs here, because it READS the wrapper.
 // ---------------------------------------------------------------------------
 
@@ -220,74 +219,8 @@ shTest('it runs identically under dash', (t) => {
 });
 
 // ---------------------------------------------------------------------------
-// How many legs still run build-tjs.cjs under node, and where.
+// How the composite invokes the graph.
 // ---------------------------------------------------------------------------
-
-// WHAT "THE CALL SITE" MEANS NOW (runner-step-mode, 2026-09-21). Every engine call site in
-// this action NAMES A GRAPH STEP; none spells out a command, and test/build-graph-ci.test.cjs
-// refuses one that does. So the two spellings this file's tables are about have MOVED, and
-// the property they pin has not:
-//
-//   under a bootstrap engine   `./build.sh --only <id> [--needs assume]` — POSIX sh, the
-//                              spelling for a machine that must build with no node. It
-//                              resolves an engine and runs the graph under it, and the
-//                              graph is what invokes scripts/build-tjs-boot.sh.
-//   under node                 `node scripts/build-runner.cjs --only <id>` — the spelling
-//                              for a machine that has to stay on node.
-//
-// The wrapper itself now has exactly ONE caller in the whole repo (build-graph.cjs's
-// runBuildTjs), which is why the "three subtly different spellings" rule below is about the
-// ENTRY POINT's idiom instead: that is where a per-call-site invention could appear today.
-//
-// The call sites in .github/actions/build-leg/action.yml that are DELIBERATELY not flipped
-// yet, each with the reason, keyed by the step that contains them (a line number would rot
-// on the next edit). This table is the whole point: it shrinks, and it cannot go stale in
-// either direction — an entry with no matching site is a phantom and fails, and a site with
-// no entry is an unexplained node and fails. The sequencing is
-// .superpowers/sdd/node-removal-bootstrap-design.md §3, steps 3-6.
-// Wave 1 flipped three sites and deleted their three entries from here, one commit each;
-// what is left is what is still true, never a description of intent.
-// EMPTY, and that is the milestone: every engine-build call site in the file now runs
-// under a bootstrap engine on at least one platform. The table stays because the rule it
-// feeds is what makes a NEW unflipped site fail instead of arriving unnoticed — with no
-// entries it is strictly stronger, not weaker.
-const NOT_YET_FLIPPED = {};
-
-// A site can be flipped for SOME of the machines it runs on. `Build tjs (native)` is one
-// step for ubuntu, macOS and Windows, and the flip is proven on POSIX and unproven on
-// win32 — so it runs the wrapper on POSIX and stays on node for Windows. That is a THIRD
-// state, and neither table above could express it: left in NOT_YET_FLIPPED a real flip
-// would read as no flip at all, and deleted from it the surviving `node
-// scripts/build-tjs.cjs` would read as an unexplained node.
-//
-// The entry costs what it should: the step must contain BOTH spellings. Delete the
-// bootstrap half (`./build.sh`) and the split is a fiction, which is how a half-flip
-// silently becomes an un-flip; delete the node half and the step is fully flipped and the
-// entry is a phantom.
-const SPLIT_BY_PLATFORM = {
-  'Construct the patched tjs tree from pins (host, native speed)':
-    'step 6, POSIX ONLY. The blocker is gone: scripts/provision-bundle-inputs.sh fetches '
-    + 'esbuild and txiki\'s runtime dep closure with no npm and no node, reading every '
-    + 'version/URL/sha512 out of the pinned checkout\'s own pnpm-lock.yaml, and a cold '
-    + 'checkout produces all 17 files under src/bundles/js/** byte-identical to the warm '
-    + 'path (test/build-tjs-cold-provision.test.cjs). `--source-only` under the shim with '
-    + 'no Node on PATH is the first row of test/build-tjs-no-node.test.cjs. Windows stays '
-    + 'on node for TWO reasons, not one: the wrapper has never run on win32 (see the entry '
-    + 'below), AND on win32 the bundle inputs are installed by npm, a Node program, at the '
-    + 'versions the lockfile pins (scripts/provision-bundle-inputs.cjs provisionWithNpm): the '
-    + 'script that does without npm fetches no Windows esbuild.',
-  'Build tjs (native)':
-    'step 4, POSIX ONLY. Flipped for ubuntu and macOS (`--build-only` under tjs is proven '
-    + 'by test/build-tjs-no-node.test.cjs and measured at 68s in phase 1). The two MSVC '
-    + 'legs are the SAME step and stay on node, stated not silent: nothing has run this '
-    + 'wrapper on win32 — test/posix-host.cjs records that spawning it by its own path '
-    + 'there gives status null, the pack\'s windows-amd64 slice has never been range-'
-    + 'fetched by any leg, and there is no expression of "a PATH with no node" for win32. '
-    + 'To cover Windows later: a win32 row for build-tjs-no-node.test.cjs, a wrapper '
-    + 'invocation win32 can actually execute (the `bash` shell GitHub gives Windows '
-    + 'runners is git-bash, so `sh scripts/build-tjs-boot.sh` is the candidate), and one '
-    + 'leg proving the windows-amd64 slice resolves, passes the floor probe and builds.',
-};
 
 // A walk back to the nearest `- name:`, so a site is attributed to the STEP that contains
 // it and never to a line number, which would rot on the next edit.
@@ -303,9 +236,6 @@ function sitesMatching(yaml, re) {
   return out;
 }
 
-// Which step runs the engine build UNDER NODE. The runner is the graph's own entry point
-// for a machine that has to keep one, so this is the same question it always was — the
-// command it names has changed, not the property.
 const NODE_SITE = /(^|\s)node\s+scripts\/build-runner\.cjs/;
 function rawNodeSites(yaml) {
   return sitesMatching(yaml, NODE_SITE);
@@ -373,13 +303,12 @@ const BASHISMS = [
   [/\$\{[A-Za-z_][A-Za-z0-9_]*\[/, 'array subscript'],
 ];
 
-// ONE idiom, six times: `./build.sh --only <step-id> [--needs assume]`. A per-call-site
-// invention is how subtly different spellings end up in one file and only one of them is
-// ever tested. The step id and the two `needs` modes come from the graph, so a renamed step
-// or a third mode moves this rule instead of leaving it quietly matching nothing.
+// Assembly alone takes an output path. It must consume the transferred bundle
+// and selected engine without rebuilding either prerequisite.
 const IDIOM = new RegExp(`^\\./${G.ENTRY_REL.replace(/[.]/g, '\\$&')}`
-  + ` --only (?:${G.steps().map((s) => s.id.replace(/[.]/g, '\\.')).join('|')})`
-  + `(?: --needs (?:${G.NEEDS.join('|')}))?(?:\\s+#.*)?$`);
+  + ` --only (?:${G.ROOT_ID.replace(/[.]/g, '\\.')} --needs assume --out "\\$CLODE_ASSET_NAME"|`
+  + `(?:${G.steps().filter(s => s.id !== G.ROOT_ID).map((s) => s.id.replace(/[.]/g, '\\.')).join('|')})`
+  + `(?: --needs (?:${G.NEEDS.join('|')}))?)(?:\\s+#.*)?$`);
 
 const GUARD = defineGuard({
   name: 'build-tjs-invocation-shape',
@@ -456,45 +385,26 @@ const GUARD = defineGuard({
       + 'it resolves this runner — a netbsd-sparc directory under ~/.cache/clode is never '
       + 'written and the key never hits.');
 
-    // AND HOW WIDE. The --source-only step has no leg condition at all: it constructs the
-    // patched tree on the RUNNER for every leg in the matrix, cross-container and alpine
-    // and VM-guest legs included. Since it flipped onto the wrapper, that means every
-    // non-Windows leg now asks the resolver for an engine under the DEFAULT cache root,
-    // and a host-side cache entry gated on a narrower set of legs than that is not a
-    // wrong cache but a missing one — the three leg families it names hit, the other
-    // thirty-odd silently re-fetch a byte-identical sha256-pinned slice on every engine
-    // rebuild, which reads in the log exactly like no cache at all because it IS none.
-    // The expectation is DERIVED from that step's own gate plus the platform split, not
-    // spelled here, so narrowing the site narrows this too.
+    // Bundling needs the host resolver even on engine hits, except Windows Actions where Node hosts the graph.
     const allSteps = stepsOf(i.yaml);
-    // WHICH STEP IS THE SOURCE PHASE, asked of the graph rather than of a site label that
-    // no longer exists: the engine-phase step that needs nothing is the one that runs on
-    // the runner for every leg. A renamed step moves this; a hand-written 'source-only'
-    // would have gone quietly blind the moment the call site named an id instead.
-    const srcId = G.steps().find((s) => s.phase === 'engine' && !s.needs.length).id;
-    const srcOnly = allSteps.find((s) =>
-      s.body.some((l) => {
-        const t = l.trim().replace(/^run:\s+/, '');
-        return !t.startsWith('#') && BOOTED_SITE.test(t) && t.includes(`--only ${srcId}`);
-      }));
-    const expectedIf = srcOnly ? `${srcOnly.if} && runner.os != 'Windows'` : null;
-    const hostSide = allSteps.filter((s) => s.body.some((l) =>
-      /^\s*id:\s*bootstrap-tag\s*$/.test(l) || /^\s*path:\s*~\/\.cache\/clode\/bootstrap/.test(l)));
-    const narrower = hostSide.filter((s) => s.if !== expectedIf)
-      .map((s) => `${s.name} [if: ${s.if || '(none)'}]`);
-    rule(srcOnly !== undefined && hostSide.length > 0 && narrower.length === 0,
-      `the host-side bootstrap steps are gated more narrowly than the step that fills `
-      + `that cache: ${narrower.join(' / ')}. --source-only runs the wrapper on EVERY `
-      + `non-Windows leg, so both must be \`${expectedIf}\` — anything narrower leaves `
-      + 'those legs re-fetching the slice every run.');
-
+    const has = (step, line) => step.body.some(l => l.trim() === line);
+    const host = allSteps.filter(s => has(s, 'id: bootstrap-tag') ||
+      s.body.some(l => /^\s*path:\s*~\/\.cache\/clode\/bootstrap/.test(l)));
+    rule(host.length === 2 && host.every(s => s.if === "runner.os != 'Windows'"),
+      'the host bootstrap tag and cache must cover every resolver host, including hits');
+    const entry = `run: ./${G.ENTRY_REL} --only `;
+    const direct = (args) => allSteps.filter(s => has(s, entry + args) && has(s, 'shell: bash'));
+    const source = direct('engine.source');
+    rule(source.length === 1 && source[0].if === "steps.tjs-cache.outputs.cache-hit != 'true'",
+      'run source alone on host cache misses through Bash, including Git Bash on Windows');
+    const bundle = direct('bundle.clode-main');
+    rule(bundle.length === 1 && !bundle[0].if,
+      'bundle on the host through Bash regardless of the engine cache');
+    rule(direct('engine.compile --needs assume').some(s => s.name === 'Build tjs (native)'),
+      'native compilation must continue the host source step through Bash');
     const raw = rawNodeSites(i.yaml);
     const booted = bootSiteSteps(i.yaml);
-    const unexplained = raw.filter((s) => !(s in NOT_YET_FLIPPED) && !(s in SPLIT_BY_PLATFORM));
-    rule(unexplained.length === 0,
-      `these steps still run the engine build under node with no recorded reason: `
-      + `${unexplained.join(' / ')}. Either flip them onto ./${G.ENTRY_REL} (which resolves `
-      + 'a bootstrap engine and runs the graph under it) or record why not.');
+    rule(!raw.length, `direct runner invocation in ${raw.join(', ')}`);
 
     // WHICH KNOB, AND THEREFORE WHO OWES THE ACCEPTANCE. A step that runs the wrapper is
     // a step on the machine that will EXECUTE the engine, and such a machine must name
@@ -513,12 +423,6 @@ const GUARD = defineGuard({
       + 'floor probe is deferred to the machine that will run the engine — which is this '
       + 'one. Use CLODE_BOOTSTRAP_HOST_TARGET, which makes the probe fire here.');
 
-    const fiction = Object.keys(SPLIT_BY_PLATFORM).filter((s) => !booted.includes(s));
-    rule(fiction.length === 0,
-      `these steps claim a per-platform SPLIT but never run the engine build under a `
-      + 'bootstrap engine: '
-      + `${fiction.join(' / ')}. A split whose flipped half is missing is an un-flip with `
-      + 'a nicer name — the whole reason the entry has to cost both spellings.');
     // The alpine containers' ONLY node consumer was scripts/build-tjs.cjs, so flipping
     // that site let `nodejs` leave their apk list — the single removal in this wave. This
     // file has exactly one literal packages: list (the VM legs' comes through
@@ -532,12 +436,6 @@ const GUARD = defineGuard({
       + 'containers stopped needing one when their build-tjs.cjs call site flipped; if a '
       + 'leg needs node back, that is a finding about the flip, not a package to re-add.');
 
-    const phantom = [...Object.keys(NOT_YET_FLIPPED), ...Object.keys(SPLIT_BY_PLATFORM)]
-      .filter((s) => !raw.includes(s));
-    rule(phantom.length === 0,
-      `NOT_YET_FLIPPED names steps that no longer run the engine build under node: `
-      + `${phantom.join(' / ')}. A carve-out that outlives its reason is how an exception `
-      + 'list rots; delete the entry when you flip the site.');
     return { findings: f, examined };
   },
   // Every rule violated at once, so a scan that has gone blind on any of them shows up as

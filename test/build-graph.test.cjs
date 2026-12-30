@@ -1359,3 +1359,31 @@ test('an explicit Windows output plans under the shim with the same leg metadata
   assert.deepStrictEqual(planUnderTjs(argv), lines);
   assert.match(lines.at(-1), /out=my folder\/tool\.exe$/);
 });
+
+shTest('Windows Actions hosts the graph with Node and keeps the chosen assembly template', () => {
+  // An unusable resolver makes any pack lookup visible and keeps this test offline.
+  const env = {
+    GITHUB_ACTIONS: 'true', RUNNER_OS: 'Windows', CLODE_BOOTSTRAP_HOST_TARGET: 'windows-amd64',
+    CLODE_BOOTSTRAP_MANIFEST: path.join(REPO, 'absent-manifest.json'),
+    CLODE_TJS: path.join(REPO, 'native engine', 'tjs.exe'),
+  };
+  const args = ['--only', 'clode.blobulate', '--needs', 'assume', '--out', 'my asset.exe'];
+  const plan = entryPoint([...args, '--plan'], env);
+  assert.strictEqual(plan.status, 0, plan.stderr);
+  assert.match(plan.stdout, /^build: engine=node target=windows-amd64 resolver-rc=windows-ci /m);
+  assert.match(plan.stdout, /step=clode\.blobulate .*out=my asset\.exe/);
+  const missing = entryPoint(args, env);
+  assert.notStrictEqual(missing.status, 0);
+  assert.ok(missing.stderr.includes(env.CLODE_TJS), missing.stderr);
+  for (const other of [{ GITHUB_ACTIONS: '' }, { RUNNER_OS: 'Linux' }]) {
+    const refused = entryPoint(args, { ...env, ...other });
+    assert.notStrictEqual(refused.status, 0);
+    assert.match(refused.stdout, /^build: engine=none /m);
+    assert.match(refused.stderr, /manifest is missing/);
+  }
+  const noSlice = entryPoint([...args, '--plan'], {
+    GITHUB_ACTIONS: 'true', RUNNER_OS: 'Linux', CLODE_BOOTSTRAP_TARGET: 'absent-test-slice',
+  });
+  assert.strictEqual(noSlice.status, 0, noSlice.stderr);
+  assert.match(noSlice.stdout, /^build: engine=node target=absent-test-slice resolver-rc=3 /m);
+});
