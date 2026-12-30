@@ -463,3 +463,18 @@ target and library digest. With no usable copy it runs the newest input
 ordinarily. Set CLODE_LIFT_LATEST=1 to consider only the newest version.
 CLODE_LIFT=0 disables translation. Explicit BLINK_LIFT or BAUDE_MEMORY
 settings take precedence. The experiment retains the working and pending inputs while enabled.
+
+Set CLODE_LIFT_BACKGROUND=1 to prepare the newest installed input on a
+user launch when a matching staged map exists. On a shared build host,
+set CLODE_LIFT_SCHEDULER to the absolute path of big-job before enabling
+background translation. The job requests two CPUs and 30 minutes.
+Without that setting it starts directly. The current launch uses the
+previous selection. A subsequent launch can use the finished copy.
+
+Look under CLODE_LIFT_WORK for the matching `.log`. The `.pending` file
+prevents duplicate requests. A scheduler refusal or normal worker failure
+allows another attempt on the next launch. If the supervisor and worker
+both die abruptly, confirm neither is queued or running before moving a
+stale marker aside. If the receipt check fails, move the reported damaged
+directory aside to allow rebuilding. Keep the stage, toolchain and
+workspace private and immutable during use.

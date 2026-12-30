@@ -73,8 +73,8 @@ Promise.all([import('node:url'), import('../libexec/clode-main.cjs')])
     return clodeMain.main(process.argv.slice(2), { self: self, kind: 'checkout', invokedAs: process.argv[1],
       launch: process.env.CLODE_LIFT_WORK ? {
         chooseLift: function (versions, env) {
-          return import('../tools/lift/switch.cjs').then(function (m) {
-            return m.default.choose(versions, m.default.config(env));
+          return import('../tools/lift/background.cjs').then(function (m) {
+            return m.default.launchChoice(versions, env);
           });
         }
       } : {},

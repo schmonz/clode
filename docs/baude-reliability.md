@@ -3003,3 +3003,13 @@ On Linux x64, `node --test test/{build-clode-main,cli-surface,clode-main,lift-lo
 passed 143 with one skip. The four-version test checks retention of the
 working and pending versions, explicit latest and disabled operation.
 Copying a receipt directory to another target's key failed selection.
+
+### Background preparation
+
+On the Intel Mac, calling `schedule` twice with one Linux amd64 fixture
+and a fresh workspace returned true then false. The worker log showed
+`big-job: starting clode: translate 2.1.353` and `pending=0`. After
+`choose` returned the completed copy, its bytes matched the foreground
+export. A third request returned false. The same seven Linux test files
+passed 144 with one skip, including a simulated pre-start scheduler exit
+75 followed by a successful requeue.

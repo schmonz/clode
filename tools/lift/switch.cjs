@@ -71,4 +71,4 @@ function choose(versions, opts) {
   return null;
 }
 
-module.exports = { choose, finish, config };
+module.exports = { choose, finish, config, describe, completed };

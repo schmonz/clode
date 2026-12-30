@@ -49,3 +49,48 @@ test('only a completed matching translation switches the selected version', t =>
   fs.writeFileSync(select().env.BLINK_LIFT, 'corrupt');
   assert.equal(select().selected, old);
 });
+
+test('checkout schedules a missing translation without waiting or sharing its terminal', t => {
+  const { schedule, worker, supervise } = require('../tools/lift/background.cjs');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'bg-test-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const v = { version: '2.1.353', path: path.relative(process.cwd(), path.join(tmp, 'guest')) };
+  fs.writeFileSync(v.path, 'guest');
+  fs.writeFileSync(path.join(tmp, 'translator.manifest'), 'tool');
+  const opts = { target: 'linux-amd64', stage: tmp, work: tmp, build: tmp, scheduler: '/test/big-job' };
+  let calls = 0, unrefs = 0, request;
+  const spawn = (file, args, options) => {
+    assert.equal(file, process.execPath);
+    assert.equal(args.at(-2), '--supervise');
+    assert.equal(options.detached, true);
+    assert.equal(options.stdio[0], 'ignore');
+    assert.ok(fs.fstatSync(options.stdio[2]).isFile());
+    request = args.at(-1);
+    assert.ok(path.isAbsolute(JSON.parse(request).v.path));
+    calls++;
+    return { once() {}, unref() { unrefs++; } };
+  };
+  assert.equal(schedule(v, opts, spawn), false);
+  fs.writeFileSync(path.join(tmp, v.version + '-' + sha('guest') + '.map'),
+    sha('guest') + '\nfunctions-v1\n100 101 1\n');
+  assert.equal(schedule(v, { ...opts, disabled: true }, spawn), false);
+  assert.equal(schedule(v, opts, spawn), true);
+  assert.equal(schedule(v, opts, spawn), false);
+  assert.equal(calls, 1);
+  assert.equal(unrefs, 1);
+  assert.throws(() => supervise(request, (file, args) => {
+    assert.equal(file, opts.scheduler);
+    assert.equal(args.at(-3), process.execPath);
+    return { status: 75 };
+  }), /75/);
+  assert.equal(schedule(v, opts, spawn), true);
+  fs.writeFileSync(v.path, 'changed');
+  assert.throws(() => worker(request), /changed/);
+  fs.writeFileSync(v.path, 'guest');
+  assert.equal(schedule(v, opts, spawn), true);
+  assert.throws(() => worker(request, () => { throw new Error('failed'); }), /failed/);
+  assert.equal(schedule(v, opts, spawn), true);
+  worker(request, flags => fs.writeFileSync(flags['--out'], 'done'));
+  assert.equal(schedule(v, opts, spawn), false);
+  assert.equal(calls, 4);
+});
