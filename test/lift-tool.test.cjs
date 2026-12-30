@@ -89,7 +89,7 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
   changed.writeUInt32LE(1007, pos + 1);
   changed.writeInt8(-128, pos + (resume - prefix) + 2);
   const other = path.join(dir, 'other');
-  for (const hex of ['66b8ffff', '48b800000000', '41b90000000000', '6689c0', '488b00', '660f384000', 'f389c0', '488b0500000000', '488d042500000000', '67488d0500000000']) {
+  for (const hex of ['66b8ffff', '48b800000000', '41b90000000000', '6689c0', '488b00', '660f384000', 'f389c0', '488b0500000000', '488d042500000000', '498d4424', '498d442400', '67488d0500000000']) {
     const invalid = Buffer.from(guest);
     invalid.write(hex, pos, 'hex');
     fs.writeFileSync(other, invalid);
@@ -470,6 +470,28 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     const narrowMap = digest(narrow) + relMap.slice(64);
     fs.writeFileSync(relGuest, narrow);
     const narrowLibrary = cached(narrowMap, target, 0, 2, relGuest);
+    // From zero, compute r9=-128, eax=0x80000001 and r9=-2147483776.
+    // Add the wide and zero-extended narrow results so both offsets matter.
+    const offsets = Buffer.from(guest);
+    const startOffset = pos + pair - prefix;
+    const bytes = '4531c94d8d497f418d81ffffff7f4d8d89ffffff7f4c01c8c3';
+    assert.ok(startOffset + bytes.length / 2 <= combine + 4);
+    offsets.write(bytes, startOffset, 'hex');
+    const offsetRows = '\nfunctions-v1\n' + (pair + 3) + ' ' + (pair + 7) + '\n' +
+      (pair + 7) + ' ' + (pair + 14) + '\n' + (pair + 14) + ' ' + (pair + 21) + '\n';
+    const offsetGuest = path.join(dir, 'offsets');
+    fs.writeFileSync(offsetGuest, offsets);
+    cached(digest(offsets) + offsetRows, target, 0, 3, offsetGuest);
+    offsets.writeInt8(-128, startOffset + 6);
+    offsets.writeInt32LE(-2147483648 + 129, startOffset + 10);
+    offsets.writeInt32LE(-2147483648, startOffset + 17);
+    fs.writeFileSync(offsetGuest, offsets);
+    const offsetMap = digest(offsets) + offsetRows;
+    const offsetLibrary = cached(offsetMap, target, 3, 0, offsetGuest);
+    const freshOffsets = build(offsetMap, target, offsetGuest);
+    assert.equal(freshOffsets.status, 0, freshOffsets.stderr);
+    assert.deepEqual(fs.readFileSync(out), offsetLibrary);
+    fs.unlinkSync(out);
     const immediate = Buffer.from(guest);
     const immStart = pos + pair - prefix;
     // mov r9d, imm32 followed by movabs rax, imm64 and xor rax, r9.
@@ -495,6 +517,9 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     if (process.env.LIFT_EXPORT) {
       const d = path.join(process.env.LIFT_EXPORT, target);
       fs.mkdirSync(d);
+      fs.writeFileSync(path.join(d, 'offsets'), offsets, { mode: 0o700 });
+      fs.writeFileSync(path.join(d, 'offsets.map'), offsetMap);
+      fs.writeFileSync(path.join(d, 'offsets.so'), offsetLibrary, { mode: 0o600 });
       fs.writeFileSync(path.join(d, 'immediate'), immediate, { mode: 0o700 });
       fs.writeFileSync(path.join(d, 'immediate.map'), immMap);
       fs.writeFileSync(path.join(d, 'immediate.so'), immLibrary, { mode: 0o600 });
@@ -576,14 +601,14 @@ test('generated blocks run around the protected increment', t => {
     assert.equal(r.stdout, 'registers ok\n');
     assert.deepEqual(fs.readFileSync(log, 'utf8').match(/lift-trace: .*/g), registerTrace);
   }
-  for (const name of ['relative', 'narrow', 'immediate']) {
+  for (const name of ['relative', 'narrow', 'immediate', 'offsets']) {
     const relMap = fs.readFileSync(file(name + '.map'), 'utf8');
     const [relHash, , ...relRows] = relMap.trim().split('\n');
     assert.equal(relHash, digest(fs.readFileSync(file(name))));
     const relTrace = relRows.map(row => 'lift-trace: ' + row.split(' ').map(n => Number(n).toString(16)).join(' '));
     const low = Number(relRows[1].split(' ')[1]) - 2147483648;
     const high = Number(relRows[0].split(' ')[1]) + 2147483647;
-    const result = name === 'immediate' ? 0xfedcba98f6543211n :
+    const result = name === 'offsets' ? 0xffffffffffffff81n : name === 'immediate' ? 0xfedcba98f6543211n :
       (BigInt(high) << 32n) ^ BigInt.asUintN(name === 'relative' ? 64 : 32, BigInt(low));
     const relOutput = 'pair=' + result.toString(16).padStart(16, '0') + '\n';
     if (process.platform === 'linux' && process.arch === 'x64') {

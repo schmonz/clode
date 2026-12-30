@@ -37,8 +37,9 @@ rewrite those checksums.
 The key includes the manifest digest, target, backend and exact instruction
 form. For immediate MOV and displacement LEA, the emitter leaves a named
 constant in read-only library data. The linker binds each occurrence to
-its own slot. MOV takes the full 32-bit or 64-bit immediate and the base-register LEA takes a sign-extended
-8-bit displacement. The continuation uses the incoming PC and instruction
+its own slot. MOV takes the full 32-bit or 64-bit immediate. Base-register
+LEA adds a signed 8-bit or 32-bit displacement at the destination width
+and zero-extends a 32-bit result. The continuation uses the incoming PC and instruction
 length. Changing the PC or constant can reuse the same object.
 RIP-relative LEA uses the signed disp32 and the guest PC immediately
 after the instruction. The linker binds the resulting guest address in a
@@ -85,7 +86,7 @@ range must cover one complete supported instruction in executable code.
 
 Remill checks decoding and length. The emitter constructs LLVM IR for
 B8 through BF immediate MOV to a 32-bit or 64-bit register (optional REX),
-unprefixed `lea eax, [rax+disp8]`, RIP-relative LEA into a 32-bit or
+LEA with a single base and displacement (no SIB), RIP-relative LEA into a 32-bit or
 64-bit register, register MOV of either width (89 or 8B), and legacy register PMULLD, PMIN and PMAX
 (signed byte, signed dword, unsigned word and unsigned dword). The per-instruction IR audit
 checks fixed Machine offsets and operand widths and rejects helper calls. It checks

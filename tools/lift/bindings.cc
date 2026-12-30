@@ -9,8 +9,6 @@ using namespace llvm;
 // looking up a template. Only slot values may depend on PC.
 std::optional<Binding> recognize(const Block &b) {
   auto bytes = b.bytes;
-  if (bytes.size() == 3 && bytes[0] == char(0x8d) && bytes[1] == 0x40)
-    return Binding{Form::LeaDisp8, uint32_t(int8_t(bytes[2]))};
   bool simd = bytes.consume_front("\x66");
   unsigned rex = 0;
   if (!bytes.empty() && (bytes.front() & 0xf0) == 0x40) {
@@ -25,6 +23,18 @@ std::optional<Binding> recognize(const Block &b) {
     if (!(rex & 8) && bytes.size() == 5)
       return Binding{Form::MovImm32, support::endian::read32le(bytes.data() + 1), dst};
     return std::nullopt;
+  }
+  // Single base only. r/m=100 introduces a SIB even with REX.B.
+  if (!simd && bytes.size() >= 3 && uint8_t(bytes[0]) == 0x8d && (bytes[1] & 7) != 4) {
+    unsigned mod = uint8_t(bytes[1]) >> 6;
+    unsigned dst = ((uint8_t(bytes[1]) >> 3) & 7) | ((rex & 4) << 1);
+    unsigned src = (bytes[1] & 7) | ((rex & 1) << 3);
+    if ((mod == 1 && bytes.size() == 3) || (mod == 2 && bytes.size() == 6)) {
+      int32_t disp = mod == 1 ? int8_t(bytes[2]) : int32_t(support::endian::read32le(bytes.data() + 2));
+      if (rex & 8)
+        return Binding{mod == 1 ? Form::Lea64Disp8 : Form::Lea64Disp32, uint64_t(disp), dst, src};
+      return Binding{mod == 1 ? Form::Lea32Disp8 : Form::Lea32Disp32, uint32_t(disp), dst, src};
+    }
   }
   // mod=00 r/m=101 uses the following guest PC, including with REX.B.
   if (!simd && bytes.size() == 6 && uint8_t(bytes[0]) == 0x8d &&

@@ -67,7 +67,8 @@ for (const name of ['hard', 'vec', 'litmus']) {
         /^4[89a-f]b[89a-f][0-9a-f]{16}$/.test(hex)) kind = 'mov-imm';
     if (/^(4[0-9a-f])?8d[0-9a-f]{10}$/.test(hex) &&
         /\tlea\s+.*\(%rip\),%/.test(line)) kind = 'lea-rip';
-    if (/^8d40[0-9a-f]{2}$/.test(hex)) kind = 'lea';
+    if (/^(4[0-9a-f])?8d([4-7][0-9a-f]{3}|[89ab][0-9a-f]{9})$/.test(hex) &&
+        /\tlea\s+[^,]*\(%r[a-z0-9]+\),%/.test(line)) kind = 'lea';
     if (/^(4[0-9a-f])?(89|8b)[c-f][0-9a-f]$/.test(hex)) kind = 'mov';
     if (/^66(4[0-9a-f])?0f3840[c-f][0-9a-f]$/.test(hex)) kind = 'pmulld';
     if (/^66(4[0-9a-f])?0f383[89a-f][c-f][0-9a-f]$/.test(hex)) kind = 'packed min/max';

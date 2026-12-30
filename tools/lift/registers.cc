@@ -77,7 +77,7 @@ void auditRegisters(Function &fn, const Binding &op) {
       auto dst = base + stride * op.dst;
       auto src = base + stride * op.src;
       if (simd ? type != laneType(fn.getContext(), op)
-               : !type->isIntegerTy(load && op.form != Form::Mov64 ? 32 : 64))
+               : !type->isIntegerTy(load && op.form != Form::Mov64 && !op.wideBase() ? 32 : 64))
         fail("unexpected register width");
       if (store) {
         if (offset != dst) fail("unexpected register destination");
@@ -276,8 +276,8 @@ Emitter registerEmitter(LLVMContext &ctx) {
         slot->setVisibility(GlobalValue::HiddenVisibility);
         slot->setDSOLocal(true);
         Value *value = b.CreateLoad(slotType, slot);
-        if (op.form == Form::LeaDisp8)
-          value = b.CreateAdd(b.CreateLoad(b.getInt32Ty(), reg(op.src)), value);
+        if (op.base())
+          value = b.CreateAdd(b.CreateLoad(slotType, reg(op.src)), value);
         b.CreateStore(b.CreateZExtOrTrunc(value, b.getInt64Ty()), reg(op.dst));
       } else {
         fail("missing register emitter");

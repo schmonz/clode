@@ -3413,3 +3413,31 @@ Node and native linux-amd64 outputs and `node --test test/lift-checkout.test.cjs
 passed 3/3 with the adjacent install and Blink through 0070.
 This is cross-target export only on the Mac. The test does not
 measure guest performance or validate a public package.
+
+### Register offsets in LEA
+
+Before the change, with LIFT_GUEST, LIFT_NM and LIFT_TOOL set on the
+Intel Mac, `node --test test/lift-tool.test.cjs` reported eligible=0,
+unsupported=2 on the two new offset functions. Review found that XOR
+could mask an error in the byte displacement. The final guest adds
+the results and includes a third offset, INT32_MIN on a 64-bit base.
+
+The same command passed generation for Linux and NetBSD on x64 and
+arm64. The three changed offsets reused all three objects. A fresh
+compile produced identical bytes. Both the incomplete and complete
+SIB examples were refused. On Linux x64 with BLINK_BUILT through 0070
+and LIFT_BUNDLE set, the execution case passed. Native execution and
+both table modes printed pair=ffffffffffffff81. Each library run
+traced all three entries. Each host skipped the other host's test.
+The lift-audit-test executable accepted two controls and refused all
+seven mutations.
+
+On the Intel Mac `node "$FIX/maps.cjs"` and all four target builds
+of `lift-tool GUEST GUEST.functions TARGET OUTPUT --cache CACHE`
+agreed on 129, 9 and 566 selected instructions for hard, vec and
+litmus. Adjacent instructions shared entries. On Linux x64 with
+BLINK set to the build through 0070, `node "$FIX/generated.cjs"`
+passed all three guests under -m and -m -j, with 14/100, 9/9 and
+10/370 distinct entries completed in the separate short traces.
+The arithmetic forms access registers only. Actual memory operations
+remain with Blink. ARM execution of this revision is UNVERIFIED.

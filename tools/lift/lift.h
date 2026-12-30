@@ -34,7 +34,7 @@ Emitter registerEmitter(llvm::LLVMContext &);
 void emitTable(llvm::Module &, const Image &);
 void verifyLibrary(llvm::StringRef, bool, const Image &);
 
-enum class Form { MovImm32, MovImm64, LeaDisp8, LeaRip32, LeaRip64, Mov32, Mov64, Pmulld, PackedMin, PackedMax };
+enum class Form { MovImm32, MovImm64, Lea32Disp8, Lea32Disp32, Lea64Disp8, Lea64Disp32, LeaRip32, LeaRip64, Mov32, Mov64, Pmulld, PackedMin, PackedMax };
 struct Binding {
   Form form;
   uint64_t value;
@@ -44,9 +44,14 @@ struct Binding {
   bool vector() const { return form == Form::Pmulld || form == Form::PackedMin || form == Form::PackedMax; }
   bool relative() const { return form == Form::LeaRip32 || form == Form::LeaRip64; }
   bool immediate() const { return form == Form::MovImm32 || form == Form::MovImm64; }
-  bool hasSlot() const { return immediate() || form == Form::LeaDisp8 || relative(); }
-  unsigned encodedSize() const { return form == Form::LeaDisp8 ? 1 : form == Form::MovImm64 ? 8 : 4; }
-  unsigned slotSize() const { return form == Form::LeaRip64 || form == Form::MovImm64 ? 8 : 4; }
+  bool wideBase() const { return form == Form::Lea64Disp8 || form == Form::Lea64Disp32; }
+  bool base() const { return wideBase() || form == Form::Lea32Disp8 || form == Form::Lea32Disp32; }
+  bool hasSlot() const { return immediate() || base() || relative(); }
+  unsigned encodedSize() const {
+    if (form == Form::Lea32Disp8 || form == Form::Lea64Disp8) return 1;
+    return form == Form::MovImm64 ? 8 : 4;
+  }
+  unsigned slotSize() const { return wideBase() || form == Form::LeaRip64 || form == Form::MovImm64 ? 8 : 4; }
 };
 void auditRegisters(llvm::Function &, const Binding &);
 std::optional<Binding> recognize(const Block &);
