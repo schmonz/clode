@@ -229,6 +229,11 @@ test('translator emits two register blocks and refuses unsupported inputs', t =>
     assert.deepEqual(namesFor(), [partial, complete]);
     assert.deepEqual(fs.readFileSync(path.join(snapshots, complete)), library);
     assert.deepEqual(fs.readFileSync(path.join(snapshots, partial)), firstBytes);
+    const warmFirst = publish('--max-functions', '1');
+    assert.equal(warmFirst.status, 0, warmFirst.stderr);
+    assert.match(warmFirst.stderr, /hits=1 built=0 pending=1/);
+    assert.deepEqual(fs.readFileSync(path.join(snapshots, partial)), firstBytes);
+    assert.deepEqual(fs.readFileSync(path.join(snapshots, complete)), library);
     const again = publish('--memory-mib', '1024');
     assert.equal(again.status, 0, again.stderr);
     assert.match(again.stderr, /hits=2 built=0 pending=0/);

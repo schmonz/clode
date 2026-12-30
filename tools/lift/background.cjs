@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 const { randomUUID, createHash } = require('node:crypto');
-const { describe, completed, finish, choose, config } = require('./switch.cjs');
+const { describe, completed, prepareBatches, choose, config } = require('./switch.cjs');
 
 const { guestHash, privateDir } = require('./local.cjs');
 const { receive, sourceURL } = require('./deliver.cjs');
@@ -107,13 +107,13 @@ async function worker(request, make, source = process.env.CLODE_LIFT_MAPS) {
       if (guestHash(v.path) !== fetchDigest) throw new Error('translation inputs changed');
       await receive(source, opts.stage, v.version, fetchDigest);
       if (guestHash(v.path) !== fetchDigest) throw new Error('translation inputs changed');
-      return finish(v, opts, make);
+      return prepareBatches(v, opts, make);
     }
     let current;
     try { current = describe(v, opts); }
     catch (e) { throw new Error('translation inputs changed: ' + e.message); }
     if (current.dir !== expected) throw new Error('translation inputs changed');
-    return finish(v, opts, make);
+    return prepareBatches(v, opts, make);
   } finally {
     release(dir, nonce);
   }
@@ -133,17 +133,16 @@ async function ensureMap(version, digest, env) {
   return receive(env.CLODE_LIFT_MAPS, opts.stage, version, digest);
 }
 
-function launchChoice(versions, env) {
-  const opts = config(env);
+function launchChoice(versions, env, opts = config(env), queue = schedule) {
   const choice = choose(versions, opts);
-  if (env.CLODE_LIFT_BACKGROUND === '1' && choice?.selected !== versions[0]) {
+  if (env.CLODE_LIFT_BACKGROUND === '1' && (choice?.partial || choice?.selected !== versions[0])) {
     try {
       if (env.CLODE_LIFT_SCHEDULER) {
         if (!path.isAbsolute(env.CLODE_LIFT_SCHEDULER)) throw new Error('expected an absolute scheduler path');
         opts.scheduler = env.CLODE_LIFT_SCHEDULER;
       }
       opts.source = env.CLODE_LIFT_MAPS;
-      schedule(versions[0], opts);
+      queue(versions[0], opts);
     } catch (e) { opts.warn(e.message); }
   }
   return choice;

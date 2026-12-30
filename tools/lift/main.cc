@@ -251,7 +251,7 @@ static void install(const std::string &path, const std::string &key,
 struct Options {
   Budget budget;
   std::string cache;
-  uint32_t batch = 0, maxNew = 0;
+  uint32_t batch = 0, maxNew = 0, maxFunctions = 0;
 };
 
 static void requirePrivate(const std::string &path) {
@@ -363,6 +363,7 @@ static void translate(const Image &image, StringRef target, std::string output,
   Emitter emit;
   uint64_t next = options.batch;
   for (auto &unit : image.units) {
+    if (options.maxFunctions && completed == options.maxFunctions) break;
     auto &b = unit.region;
     auto blocks = ArrayRef<Block>(image.blocks).slice(unit.first, unit.count);
     budget.check("cache", 4096 + unit.count, 0, b.pc);
@@ -402,7 +403,7 @@ int main(int argc, char **argv) {
     bool prefix = argc == 7 && StringRef(argv[5]) == "--verify-prefix";
     bool verify = prefix || (argc == 6 && StringRef(argv[5]) == "--verify");
     if (argc < 5 || (!verify && argc % 2 == 0))
-      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory-mib N] [--cache DIR [--batch N [--max-new N]]]");
+      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory-mib N] [--cache DIR [--batch N [--max-new N | --max-functions N]]]");
     auto start = std::chrono::steady_clock::now();
     Options options;
     bool hasLimit = false;
@@ -412,8 +413,10 @@ int main(int argc, char **argv) {
         options.cache = argv[i+1];
       else if (flag == "--batch" && !options.cache.empty() && !options.batch)
         options.batch = positiveDecimal(argv[i+1]);
-      else if (flag == "--max-new" && options.batch && !options.maxNew)
+      else if (flag == "--max-new" && options.batch && !options.maxNew && !options.maxFunctions)
         options.maxNew = positiveDecimal(argv[i+1]);
+      else if (flag == "--max-functions" && options.batch && !options.maxNew && !options.maxFunctions)
+        options.maxFunctions = positiveDecimal(argv[i+1]);
       else if (flag == "--memory-mib" && !hasLimit) {
         options.budget.limitKiB = uint64_t(positiveDecimal(argv[i+1])) * 1024;
         hasLimit = true;

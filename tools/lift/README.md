@@ -507,3 +507,15 @@ one. CLODE_LIFT_LATEST=1 explicitly requests the newest version even
 without a tested map. Leave it set for that launch to use the newest
 input before its translation is ready. Expect slower startup while
 running without translation on hosts where translation helps.
+
+### Using an early batch
+
+When a map contains more than 64 ranges the background worker first
+requests `--batch 64 --max-functions 64`. That limit counts completed
+functions including cache hits. The existing `--max-new` limit counts
+only cache misses. Choose one limit per invocation.
+
+The worker verifies the first result with `--verify-prefix` and resumes
+with the same object cache. On a fresh installation a later launch can
+use that prefix while the full job runs. A completed older release takes
+precedence during an upgrade. Only full verification permits export.

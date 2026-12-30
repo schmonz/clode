@@ -3031,3 +3031,22 @@ the update checks. Offline fixtures covered absent maps, changed
 digests, disabled translation, a manual latest request and repair of a
 sole input. Before the repair fix, `node --test --test-name-pattern='checkout baude' test/clode-launcher.test.cjs`
 reported “map unavailable” on the repair case. Afterward it passed 3/3.
+
+### Packaged checkout and first batch
+
+On pet Linux x64 with BLINK_BUILT and LIFT_CHECKOUT_BUILD set,
+`node --test test/lift-checkout.test.cjs` passed using a locally built
+musl fixture with a synthetic version and AOT marker. The first pass
+reported `hits=0 built=64 pending=2` and passed `--verify-prefix 64`.
+The second reported `hits=64 built=2 pending=0`. Both checkout launches
+printed 42 and logged the expected translated PC pair. Plain and
+disabled runs logged no translated PC. With an equal-size replacement
+the previous launcher printed 42 instead of 43. The checkout now
+compares the combined loader and guest SHA-256 before reuse and printed
+43 without a translated PC. This extra read also applies to an opted-in
+workspace with translation disabled.
+
+With the warm-cache limit test, `node --test test/lift-tool.test.cjs`
+first failed with “invalid translation options”. After adding the limit
+the generator passed on the Intel Mac and Linux x64 for four targets.
+The separate Linux x64 execution case passed on the Mac-generated bundle.

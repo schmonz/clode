@@ -7,7 +7,7 @@ const { spawnSync, execFileSync } = require('node:child_process');
 const { fixtureArgs, LOADER_NAME } = require('./baude-fixtures.cjs');
 const { sha256Of } = require('../libexec/clode-net.cjs');
 const { clodeDataDir } = require('../libexec/clode-paths.cjs');
-const { config, finish } = require('../tools/lift/switch.cjs');
+const { config, finish, choose, prepareBatches } = require('../tools/lift/switch.cjs');
 
 test('checkout baude runs generated blocks for the selected packaged input', t => {
   const { LIFT_CHECKOUT_BUILD, BLINK_BUILT } = process.env;
@@ -27,6 +27,15 @@ test('checkout baude runs generated blocks for the selected packaged input', t =
   const loader = path.resolve(BLINK_BUILT, 'musl/lib', LOADER_NAME);
   const marker = path.join(root, 'marker.S');
   fs.writeFileSync(marker, '.section .bun_aot,"a"\n.byte 0\n.section .note.GNU-stack,"",@progbits\n');
+  // Distinct, cold functions force a second batch even with identical
+  // immediate values sharing cache entries. Each MOV is three bytes.
+  const count = 65;
+  let text = '.text\n.globl L_cold\nL_cold:\n';
+  for (let n = 0; n < count; ++n) {
+    for (let bit = 0; bit < 7; ++bit) text += (n & (1 << bit)) ? 'mov %rdi,%rax\n' : 'mov %rsi,%rax\n';
+    text += 'ret\n';
+  }
+  fs.appendFileSync(marker, text);
   execFileSync('cc', [marker, ...fixtureArgs('liftpartial-musl', guest, loader)]);
   const nm = execFileSync('nm', [guest], { encoding: 'utf8' });
   const start = parseInt(nm.split('\n').find(l => l.endsWith(' L_partial')), 16);
@@ -45,9 +54,21 @@ test('checkout baude runs generated blocks for the selected packaged input', t =
   }
   launch(false);
   const hash = sha256Of(guest);
+  const cold = parseInt(nm.split('\n').find(l => l.endsWith(' L_cold')), 16);
+  const rows = Array.from({ length: count }, (_, n) => [cold + n * 22, cold + n * 22 + 21, 1]);
+  rows.push([start, end, 3]);
+  rows.sort((a, b) => a[0] - b[0]);
   fs.writeFileSync(path.join(root, version + '-' + hash + '.map'),
-    hash + '\nfunctions-v1\n' + start + ' ' + end + ' 1\n');
-  finish({ version, path: guest }, config(env));
+    hash + '\nfunctions-v1\n' + rows.map(row => row.join(' ')).join('\n') + '\n');
+  const v = { version, path: guest };
+  const opts = config(env);
+  const early = finish(v, opts, undefined, true);
+  execFileSync(path.join(opts.build, 'lift-tool'), [guest, path.join(root, version + '-' + hash + '.map'),
+    'linux-x64', early.BLINK_LIFT, '--verify-prefix', '64']);
+  assert.equal(choose([v], opts).partial, true);
+  launch(true);
+  prepareBatches(v, opts);
+  assert.ok(!choose([v], opts).partial);
   launch(true);
   launch(false, true);
   const replacement = fs.readFileSync(guest);

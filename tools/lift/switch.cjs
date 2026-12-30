@@ -19,10 +19,10 @@ function describe(v, opts) {
   if (!/^\d+\.\d+\.\d+$/.test(v.version) || checkLauncherFloor(v.version)) throw new Error('invalid version');
   const digest = guestHash(v.path);
   const map = path.join(opts.stage, v.version + '-' + digest + '.map');
-  const { prefix, expected } = identity(opts.target, digest, map, opts.build);
+  const { prefix, expected, count } = identity(opts.target, digest, map, opts.build);
   const root = privateDir(path.resolve(opts.work));
   const dir = path.join(root, prefix);
-  return { dir, expected, map, root };
+  return { dir, expected, map, root, count };
 }
 
 function completed({ dir, expected }) {
@@ -38,17 +38,22 @@ function completed({ dir, expected }) {
   return { BLINK_LIFT: lib, BLINK_LIFT_EXPECTED: expected };
 }
 
-function finish(v, opts, make = local) {
+function earlyInfo(info) {
+  return { ...info, dir: info.dir + '.early' };
+}
+
+function finish(v, opts, make = local, early = false) {
   if (opts.disabled) return null;
-  const info = describe(v, opts);
+  const input = describe(v, opts);
+  const info = early ? earlyInfo(input) : input;
   const found = completed(info);
   if (found) return found;
   const tmp = fs.mkdtempSync(path.join(info.root, '.prepare-'));
   try {
     const out = path.join(tmp, 'library.so');
     make({ '--guest': v.path, '--build': opts.build, '--map': info.map,
-      '--work': info.root, '--for': opts.target, '--out': out });
-    if (describe(v, opts).dir !== info.dir) throw new Error('translation inputs changed');
+      '--work': info.root, '--for': opts.target, '--out': out }, undefined, early);
+    if (describe(v, opts).dir !== input.dir) throw new Error('translation inputs changed');
     fs.writeFileSync(path.join(tmp, 'receipt'), path.basename(info.dir) + ':' + info.expected + ':' + sha256Of(out), { mode: 0o600 });
     try { fs.renameSync(tmp, info.dir); }
     catch (e) { if (!['ENOTEMPTY', 'EEXIST'].includes(e.code)) throw e; }
@@ -58,17 +63,30 @@ function finish(v, opts, make = local) {
   }
 }
 
+function prepareBatches(v, opts, make) {
+  if (opts.disabled) return null;
+  const info = describe(v, opts);
+  if (info.count > 64 && !completed(info)) finish(v, opts, make, true);
+  return finish(v, opts, make);
+}
+
 function choose(versions, opts) {
   if (opts.disabled) return null;
+  let fallback = null;
   for (const selected of opts.latest ? versions.slice(0, 1) : versions) {
     try {
-      const env = completed(describe(selected, opts));
+      const info = describe(selected, opts);
+      const env = completed(info);
       if (env) return { selected, env };
+      if (selected === versions[0]) {
+        const batch = completed(earlyInfo(info));
+        if (batch) fallback = { selected, env: batch, partial: true };
+      }
     } catch (e) {
       if (e.code !== 'ENOENT') opts.warn?.(e.message);
     }
   }
-  return null;
+  return fallback;
 }
 
-module.exports = { choose, finish, config, describe, completed };
+module.exports = { prepareBatches, choose, finish, config, describe, completed };

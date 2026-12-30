@@ -28,13 +28,13 @@ function identity(name, digest, map, build) {
   if (!/^(linux|netbsd)-(amd64|arm64)$/.test(name)) throw new Error('unsupported lift target ' + name);
   const target = name.replace(/-amd64$/, '-x64');
   const data = read(map, 3 * 1024 * 1024);
-  parseMap(digest, data.toString('utf8'));
+  const count = parseMap(digest, data.toString('utf8')).rows.size;
   const manifest = read(path.join(build, 'translator.manifest'), 65536);
   const prefix = sha(digest + sha(data) + sha(manifest) + target);
-  return { prefix, target, expected: [digest, sha(data), sha(manifest)].join(':') };
+  return { prefix, target, count, expected: [digest, sha(data), sha(manifest)].join(':') };
 }
 
-function local(flags, run = spawnSync) {
+function local(flags, run = spawnSync, early = false) {
   const name = flags['--for'] || targetFromNode(process.platform, process.arch);
   const [guest, map, build, work, out] = ['guest', 'map', 'build', 'work', 'out']
     .map(k => path.resolve(flags['--' + k]));
@@ -42,12 +42,14 @@ function local(flags, run = spawnSync) {
   const { prefix, target } = identity(name, guestHash(guest), map, build);
   privateDir(work);
   const objects = privateDir(path.join(work, 'objects'));
-  const ready = privateDir(path.join(work, 'ready'));
+  const ready = privateDir(path.join(work, early ? 'first' : 'ready'));
   function invoke(action, args) {
     const r = run(path.join(build, 'lift-tool'), [guest, map, target, ...args], { stdio: 'inherit' });
     if (r.error || r.signal || r.status !== 0) throw new Error(action + ' failed');
   }
-  invoke('translation', [ready, '--cache', objects, '--batch', '64']);
+  const args = [ready, '--cache', objects, '--batch', '64'];
+  if (early) args.push('--max-functions', '64');
+  invoke('translation', args);
   const pattern = new RegExp('^' + prefix + '-[0-9]{5}\\.so$');
   const latest = fs.readdirSync(ready).filter(f => pattern.test(f)).sort().pop();
   if (!latest) throw new Error('no matching snapshot');
@@ -58,7 +60,8 @@ function local(flags, run = spawnSync) {
   fs.copyFileSync(library, tmp, fs.constants.COPYFILE_EXCL);
   try {
     fs.chmodSync(tmp, 0o600);
-    invoke('verification', [tmp, '--verify']);
+    const count = String(Number(latest.slice(-8, -3)));
+    invoke('verification', early ? [tmp, '--verify-prefix', count] : [tmp, '--verify']);
     fs.linkSync(tmp, out);
   } finally {
     fs.unlinkSync(tmp);

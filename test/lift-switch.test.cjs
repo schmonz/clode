@@ -95,3 +95,49 @@ test('checkout schedules a missing translation without waiting or sharing its te
   assert.equal(schedule(v, opts, spawn), false);
   assert.equal(calls, 4);
 });
+
+test('first batch serves a fresh install and never displaces an older completed release', t => {
+  const { choose, finish, prepareBatches } = require('../tools/lift/switch.cjs');
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'batches-'));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const opts = { work: tmp, build: tmp, stage: tmp, target: 'linux-amd64' };
+  fs.writeFileSync(path.join(tmp, 'translator.manifest'), 'tool');
+  const versions = ['2.1.354', '2.1.353'].map(version => {
+    const file = path.join(tmp, version);
+    fs.writeFileSync(file, version);
+    const rows = Array.from({length: 65}, (_, i) => (i + 1) + ' ' + (i + 2) + ' 1\n').join('');
+    fs.writeFileSync(file + '-' + sha(version) + '.map', sha(version) + '\nfunctions-v1\n' + rows);
+    return { version, path: file };
+  });
+  const [next, old] = versions;
+  let batches = 0;
+  assert.throws(() => prepareBatches(next, opts, (flags, run, prefix) => {
+    if (prefix) {
+      batches++;
+      fs.writeFileSync(flags['--out'], 'early');
+    } else {
+      assert.equal(choose([next], opts).partial, true);
+      throw new Error('interrupted');
+    }
+  }), /interrupted/);
+  assert.equal(batches, 1);
+  const { launchChoice } = require('../tools/lift/background.cjs');
+  let queued;
+  const resume = () => launchChoice([next], { CLODE_LIFT_BACKGROUND: '1' },
+    opts, v => { queued = v; });
+  assert.ok(resume().partial);
+  assert.equal(queued, next);
+  queued = undefined;
+  const complete = (flags, run, prefix) => {
+    assert.ok(!prefix);
+    fs.writeFileSync(flags['--out'], 'complete');
+  };
+  finish(old, opts, complete);
+  assert.equal(choose(versions, opts).selected, old);
+  assert.equal(choose([next], opts).partial, true);
+  prepareBatches(next, opts, complete);
+  assert.equal(choose(versions, opts).selected, next);
+  assert.ok(!choose(versions, opts).partial);
+  assert.equal(resume().selected, next);
+  assert.equal(queued, undefined);
+});
