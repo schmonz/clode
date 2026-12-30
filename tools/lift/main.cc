@@ -1,0 +1,175 @@
+#include "lift.h"
+#include <llvm/ADT/ScopeExit.h>
+#include <llvm/ADT/StringExtras.h>
+#include <llvm/IR/LegacyPassManager.h>
+#include <llvm/IR/Verifier.h>
+#include <llvm/MC/TargetRegistry.h>
+#include <llvm/Object/ELF.h>
+#include <llvm/Support/FileSystem.h>
+#include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/Program.h>
+#include <llvm/Support/SHA256.h>
+#include <llvm/Support/TargetSelect.h>
+#include <llvm/Target/TargetMachine.h>
+#include <stdexcept>
+#include <sys/stat.h>
+#include <unistd.h>
+
+using namespace llvm;
+using object::ELF64LEFile;
+
+[[noreturn]] void fail(const Twine &message) {
+  throw std::runtime_error(message.str());
+}
+
+template <typename T> static T checked(Expected<T> value) {
+  if (!value) fail(toString(value.takeError()));
+  return std::move(*value);
+}
+
+static std::unique_ptr<MemoryBuffer> readInput(StringRef path, uint64_t limit) {
+  auto data = MemoryBuffer::getFile(path, false, false);
+  if (!data) fail(path + ": " + data.getError().message());
+  if ((*data)->getBufferSize() > limit) fail("input exceeds size limit");
+  return std::move(*data);
+}
+
+static std::string digest(StringRef data) {
+  return toHex(SHA256::hash(arrayRefFromStringRef(data)), true);
+}
+
+static uint32_t address(StringRef token) {
+  uint32_t n;
+  if (token.getAsInteger(10, n) || !n || token != std::to_string(n))
+    fail("expected a nonzero decimal PC");
+  return n;
+}
+
+static Image parse(StringRef file, StringRef map) {
+  if (!file.starts_with("\177ELF\2\1")) fail("expected little-endian ELF64");
+  auto elf = checked(ELF64LEFile::create(file));
+  auto &header = elf.getHeader();
+  if (header.e_machine != ELF::EM_X86_64 || header.e_type != ELF::ET_EXEC)
+    fail("expected an x86-64 executable");
+  auto headers = checked(elf.program_headers());
+  Image image;
+  image.guestHash = digest(file);
+  image.mapHash = digest(map);
+  if (!map.ends_with("\n") || map.split('\n').first != image.guestHash)
+    fail("wrong guest digest or incomplete map");
+  for (auto &p : headers) {
+    if (p.p_offset > file.size() || p.p_filesz > file.size() - p.p_offset)
+      fail("segment outside file");
+    if (p.p_type == ELF::PT_LOAD &&
+        (p.p_filesz > p.p_memsz || p.p_vaddr > UINT64_MAX - p.p_memsz))
+      fail("invalid load range");
+    if (p.p_type != ELF::PT_NOTE) continue;
+    Error err = Error::success();
+    for (auto note : elf.notes(p, err)) {
+      if (note.getType() != ELF::NT_GNU_BUILD_ID || note.getName() != "GNU") continue;
+      auto id = note.getDescAsStringRef(p.p_align == 8 ? 8 : 4);
+      if (id.empty() || id.size() > 64 || !image.id.empty()) fail("invalid build ID");
+      image.id = id;
+    }
+    if (err) fail(toString(std::move(err)));
+  }
+  if (image.id.empty()) fail("missing build ID");
+  size_t off = image.id.data() - file.data();
+  for (auto &p : headers) {
+    if (p.p_type == ELF::PT_LOAD && (p.p_flags & ELF::PF_R) &&
+        off >= p.p_offset && off + image.id.size() <= p.p_offset + p.p_filesz)
+      image.idaddr = p.p_vaddr + (off - p.p_offset);
+  }
+  if (!image.idaddr) fail("build ID outside loaded image");
+
+  map = map.split('\n').second;
+  uint32_t last = 0;
+  while (!map.empty()) {
+    auto [line, rest] = map.split('\n');
+    map = rest;
+    auto [lo, hi] = line.split(' ');
+    Block b{address(lo), address(hi), {}};
+    if (b.pc < last || b.end <= b.pc || b.end - b.pc > 15) fail("invalid block range");
+    if (image.blocks.size() == 65536) fail("too many ranges");
+    for (auto &p : headers) {
+      if (p.p_type != ELF::PT_LOAD || !p.p_memsz ||
+          b.end <= p.p_vaddr || b.pc >= p.p_vaddr + p.p_memsz) continue;
+      if (!b.bytes.empty() || b.pc < p.p_vaddr || b.end > p.p_vaddr + p.p_filesz ||
+          (p.p_flags & 7) != (ELF::PF_R | ELF::PF_X))
+        fail("block must lie in a single read-only executable segment");
+      b.bytes = file.substr(p.p_offset + (b.pc - p.p_vaddr), b.end - b.pc);
+    }
+    if (b.bytes.empty()) fail("block outside executable segment");
+    image.blocks.push_back(b);
+    last = b.end;
+  }
+  if (image.blocks.empty()) fail("empty map");
+  return image;
+}
+
+static void translate(const Image &image, StringRef target, std::string output) {
+  bool arm = target == "netbsd-arm64";
+  if (!arm && target != "linux-x64") fail("unsupported target");
+  Triple triple(arm ? "aarch64-unknown-netbsd" : "x86_64-unknown-linux");
+  InitializeAllTargetInfos();
+  InitializeAllTargets();
+  InitializeAllTargetMCs();
+  InitializeAllAsmPrinters();
+  InitializeAllAsmParsers();
+  std::string err;
+  auto backend = TargetRegistry::lookupTarget(triple, err);
+  if (!backend) fail(err);
+  std::unique_ptr<TargetMachine> tm(backend->createTargetMachine(
+      triple, "generic", "", TargetOptions(), Reloc::PIC_));
+  if (!tm) fail("target unavailable");
+  LLVMContext ctx;
+  Module m("registers", ctx);
+  m.setTargetTriple(triple);
+  m.setDataLayout(tm->createDataLayout());
+  emitRegisters(m, image);
+  emitTable(m, image);
+  if (verifyModule(m, &errs())) fail("invalid IR");
+  SmallVector<char, 4096> obj;
+  raw_svector_ostream stream(obj);
+  legacy::PassManager pm;
+  if (tm->addPassesToEmitFile(pm, stream, nullptr, CodeGenFileType::ObjectFile))
+    fail("cannot emit object");
+  pm.run(m);
+
+  std::string dir = output + ".tmp.XXXXXX";
+  if (!mkdtemp(dir.data())) fail("cannot create temporary directory");
+  auto input = dir + "/blocks.o", library = dir + "/library.so";
+  auto cleanup = scope_exit([&] {
+    unlink(input.c_str());
+    unlink(library.c_str());
+    rmdir(dir.c_str());
+  });
+  std::error_code ec;
+  raw_fd_ostream f(input, ec);
+  if (ec) fail(ec.message());
+  f.write(obj.data(), obj.size());
+  f.close();
+  if (f.has_error()) {
+    f.clear_error();
+    fail("cannot write object");
+  }
+  if (sys::ExecuteAndWait(LIFT_LD, {LIFT_LD, "-shared", "-Bsymbolic", "--hash-style=both",
+      "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
+      "--no-undefined", "--build-id=none", "-o", library, input})) fail("link failed");
+  if (chmod(library.c_str(), 0600) || link(library.c_str(), output.c_str()))
+    fail("cannot publish library at new path");
+}
+
+int main(int argc, char **argv) {
+  try {
+    if (argc != 5) fail("usage: lift-tool GUEST MAP TARGET NEW_LIBRARY");
+    auto guest = readInput(argv[1], 1ull << 30);
+    auto map = readInput(argv[2], 2u << 20);
+    auto image = parse(guest->getBuffer(), map->getBuffer());
+    translate(image, argv[3], argv[4]);
+    return 0;
+  } catch (const std::exception &e) {
+    errs() << "lift-tool: " << e.what() << "\n";
+    return 1;
+  }
+}
