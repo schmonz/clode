@@ -49,11 +49,17 @@ test('the local map producer returns only validated numeric rows and cleans ever
     assert.throws(() => trial(null, invalid), /invalid map/);
 });
 
-test('a translated soak counts only a single accepted library throughout each run', () => {
+test('a translated soak requires the same library and distinct logged IDs', () => {
   const { checkSelection } = require('../tools/lift/check.cjs');
   const lib = '/tmp/private/library.so';
   const mode = 'I: memory: page table (asked for)\n';
-  const use = 'I: lift: using ' + lib + '\n';
+  const use = 'I:blink/lift.c:586:701047 lift: using ' + lib + '\n';
+  const child = use.replace('701047', '705087');
+  checkSelection(mode + use + child, lib);
+  for (const invalid of [child + child, 'I:blink/lift.c:20:3 lift: dropped: code changed' + child,
+    'I:blink/lift.c:20:3 lift: not used: missing' + child, child.replace('705087', '0'), child.replace(lib, lib + '.other'),
+    child.replace('using', 'not used'), child.replace('705087', 'invalid')])
+    assert.throws(() => checkSelection(mode + use + invalid, lib), /selection mismatch/);
   checkSelection(mode + use, lib);
   checkSelection(mode, null);
   for (const text of ['', mode, use, mode + use + use, mode + mode + use,

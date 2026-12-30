@@ -13,10 +13,21 @@ function checkSelection(log, lib, label = 'soak') {
   const lines = log.split('\n');
   const memory = lines.filter(l => / memory: (direct|page table)/.test(l));
   const selection = lines.filter(l => l.includes(' lift: '));
-  if (memory.length !== 1 || !memory[0].endsWith(' memory: page table (asked for)') ||
-      (lib === null ? selection.length !== 0 :
-        selection.length !== 1 || !selection[0].endsWith(' lift: using ' + lib)))
-    throw new Error(label + ' selection mismatch');
+  const mismatch = () => { throw new Error(label + ' selection mismatch'); };
+  if (memory.length !== 1 || !memory[0].endsWith(' memory: page table (asked for)')) mismatch();
+  if (lib === null) {
+    if (selection.length) mismatch();
+    return;
+  }
+  // Exec calls LiftLoad again. A forked process can share the log.
+  if (!selection.length) mismatch();
+  const seen = new Set();
+  for (const line of selection) {
+    const match = /:blink\/lift\.c:\d+:([1-9]\d*) lift: using (.*)$/.exec(line);
+    if (!match || match.index > line.indexOf(' lift: ') ||
+        match[2] !== lib || seen.has(match[1])) mismatch();
+    seen.add(match[1]);
+  }
 }
 
 async function compare(build, file, digest, version, list, manifest, library, run = spawnSync) {

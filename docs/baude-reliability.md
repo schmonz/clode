@@ -3116,3 +3116,26 @@ build directory first ran without translation. After
 and removal of the transfer file, it returned 43 with the expected
 translated PC pair. This used two directories on one host. Transfer
 between different machines remains UNVERIFIED.
+
+### Translated soak selection checks
+
+The Linux container `npm test` at 001be924 reported 4,498 passes,
+one failure and 1,164 skips. The guard population test counted
+lift-stage.test.cjs, which reads only synthetic fixture results.
+Recording that exclusion left the baseline unchanged. At e9f04d11
+the suite passed 4,500 tests with zero failures and 1,164 skips.
+The separate forced Windows prefilter passed 577 tests across 54 files.
+
+On pet, with LIFT_SOAK_LIBRARY and LIFT_SOAK_EXPECTED set,
+`node --test test/baude-soak.online.test.cjs` at e9f04d11 logged
+one page-table choice and two acceptances in the second prompt
+(`grep ' lift: ' runs/0000000002.log`, IDs 701047 and 705087).
+Both named the same library. The log records Machine.tid (blink/log.c)
+and Exec calls LiftLoad for both initial and subsequent images
+(patch 0061). The IDs alone do not establish which child ran.
+
+Replaying the two entries failed the old single-line assertion.
+`node --test test/lift-{map,prepare}.test.cjs` passed 12 with one skip
+after checking every selection for the exact path and a distinct ID.
+A missing selection, retirement, refusal, wrong path, duplicate ID
+or refusal joined to another log entry still fails.

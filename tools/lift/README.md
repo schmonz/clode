@@ -583,7 +583,8 @@ the three lowercase SHA-256 digests of the guest, numeric map and
 translator manifest, separated by colons. Run
 `node --test test/baude-soak.online.test.cjs` via big-job with the
 matching BLINK_BUILT. Each run checks the page-table selection and
-requires one acceptance with no retirement. These log checks establish
+requires at least one acceptance, all for the same library with distinct
+logged IDs. Any refusal or retirement fails the check. These log checks establish
 selection. Use the traced instruction fixtures to measure actual entry.
 Unset both variables for the ordinary test.
 
