@@ -48,3 +48,16 @@ test('the local map producer returns only validated numeric rows and cleans ever
     good.replace('10', '010'), good.replace(/^./, 'z'), good.slice(0, -1), good + '0'.repeat(3145728)])
     assert.throws(() => trial(null, invalid), /invalid map/);
 });
+
+test('a translated soak counts only a single accepted library throughout each run', () => {
+  const { checkSelection } = require('../tools/lift/check.cjs');
+  const lib = '/tmp/private/library.so';
+  const mode = 'I: memory: page table (asked for)\n';
+  const use = 'I: lift: using ' + lib + '\n';
+  checkSelection(mode + use, lib);
+  checkSelection(mode, null);
+  for (const text of ['', mode, use, mode + use + use, mode + mode + use,
+    mode + use + 'I: lift: dropped: code changed\n', mode + use.trimEnd() + '.other\n',
+    mode + 'I: lift: not used: missing\n', 'I: memory: direct\n' + use])
+    assert.throws(() => checkSelection(text, lib), /selection mismatch/);
+});

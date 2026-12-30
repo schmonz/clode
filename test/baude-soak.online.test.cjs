@@ -75,6 +75,12 @@ test('baude-soak-p-hello', async (t) => {
   assert.ok(Number.isInteger(n) && n > 0, `BAUDE_SOAK_N must be a positive integer, not ${process.env.BAUDE_SOAK_N}`);
   const limit = Number(process.env.BAUDE_SOAK_LIMIT || 90); // seconds a run may take; a slow host needs more
   assert.ok(Number.isInteger(limit) && limit > 0, `BAUDE_SOAK_LIMIT must be a positive integer, not ${process.env.BAUDE_SOAK_LIMIT}`);
+  const library = process.env.LIFT_SOAK_LIBRARY;
+  const expected = process.env.LIFT_SOAK_EXPECTED;
+  if (library !== undefined || expected !== undefined) {
+    assert.ok(library && path.isAbsolute(library) && fs.lstatSync(library).isFile());
+    assert.match(expected, /^[a-f0-9]{64}(:[a-f0-9]{64}){2}$/);
+  }
   const { baude } = await baudeFile();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-soak-'));
   try {
@@ -83,17 +89,33 @@ test('baude-soak-p-hello', async (t) => {
     fs.mkdirSync(proj);
     fs.mkdirSync(runs);
     const runner = path.join(dir, 'run-padded.sh');
-    fs.writeFileSync(runner, RUNNER);
+    const env = claudeEnv(dir);
+    if (library) {
+      env.BLINK_LIFT = library;
+      env.BLINK_LIFT_EXPECTED = expected;
+      env.BAUDE_MEMORY = 'table';
+      delete env.LIFT_SOAK_LIBRARY;
+      delete env.LIFT_SOAK_EXPECTED;
+    }
+    fs.writeFileSync(runner, library ? RUNNER.replace('export PAD',
+      'export PAD\nexport BLINK_LOG_FILENAME="$d/runs/$(printf "%010d" "$i").log"') : RUNNER);
     const tsv = path.join(dir, 'soak.tsv');
     const r = spawnSync('/bin/sh', [SOAK, '-n', String(n), '-t', String(limit), '-e', '1', '-m', 'Not logged in', '-o', tsv,
       '--', '/bin/sh', runner, dir, baude, '-p', 'hello'],
-    { encoding: 'utf8', cwd: proj, env: claudeEnv(dir), timeout: n * (limit + 30) * 1000, killSignal: 'SIGKILL' });
+    { encoding: 'utf8', cwd: proj, env, timeout: n * (limit + 30) * 1000, killSignal: 'SIGKILL' });
     const m = /soak: N=(\d+) ok=(\d+) crash=(\d+) hang=(\d+) wrong=(\d+)/.exec(r.stdout);
     assert.ok(m, `baude-soak.sh printed no summary (exit ${r.status}, signal ${r.signal}): ${r.stdout}${r.stderr}`);
     t.diagnostic(m[0]);
     const rows = fs.readFileSync(tsv, 'utf8');
     t.diagnostic(seconds(rows));
     assert.strictEqual(Number(m[1]), n, `the soak ran ${m[1]} of ${n}:\n${breakdown(rows, runs)}`);
+    if (library) {
+      const { checkSelection } = require('../tools/lift/check.cjs');
+      const { read } = require('../tools/lift/record.cjs');
+      for (let i = 1; i <= n; i++)
+        checkSelection(read(path.join(runs, String(i).padStart(10, '0') + '.log'), 16 * 1024 * 1024).toString(), library, 'run ' + i);
+      t.diagnostic('translation selection verified in ' + n + ' runs');
+    }
     const need = Math.ceil(0.99 * n);
     assert.ok(Number(m[2]) >= need, `${m[0]}: ${m[2]} ok, the gate needs ${need}. Runs sweep ${LAYOUTS} env layouts `
       + `(PAD); a hang-no-output that repeats at the same pad is the layout-decided hang, not a new regression.\n`

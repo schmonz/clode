@@ -573,3 +573,16 @@ discards the temporary translation and stages the numeric map. The
 normal incremental translation follows. Configure CLODE_LIFT_SCHEDULER
 on shared machines. This option only covers installed inputs. Updates
 can still wait for a missing map while an older input is available.
+
+### Translated soak
+
+To test a trusted library generated locally for the exact baude pin,
+verify it with lift-tool first. Use a private, disposable test area.
+Set LIFT_SOAK_LIBRARY to its absolute path and LIFT_SOAK_EXPECTED to
+the three lowercase SHA-256 digests of the guest, numeric map and
+translator manifest, separated by colons. Run
+`node --test test/baude-soak.online.test.cjs` via big-job with the
+matching BLINK_BUILT. Each run checks the page-table selection and
+requires one acceptance with no retirement. These log checks establish
+selection. Use the traced instruction fixtures to measure actual entry.
+Unset both variables for the ordinary test.

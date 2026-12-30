@@ -9,6 +9,16 @@ const { performance } = require('node:perf_hooks');
 const { read, withBaude, workload } = require('./record.cjs');
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 
+function checkSelection(log, lib, label = 'soak') {
+  const lines = log.split('\n');
+  const memory = lines.filter(l => / memory: (direct|page table)/.test(l));
+  const selection = lines.filter(l => l.includes(' lift: '));
+  if (memory.length !== 1 || !memory[0].endsWith(' memory: page table (asked for)') ||
+      (lib === null ? selection.length !== 0 :
+        selection.length !== 1 || !selection[0].endsWith(' lift: using ' + lib)))
+    throw new Error(label + ' selection mismatch');
+}
+
 async function compare(build, file, digest, version, list, manifest, library, run = spawnSync) {
   const map = read(list, 3 * 1024 * 1024);
   if (!map.toString('utf8').startsWith(digest + '\nfunctions-v1\n'))
@@ -27,13 +37,8 @@ async function compare(build, file, digest, version, list, manifest, library, ru
         const result = workload(run, out, version, name, cwd, plain ? {} :
           { BLINK_LIFT: lib, BLINK_LIFT_EXPECTED: expected });
         const ms = Math.round(performance.now() - start);
-        const lines = read(path.join(cwd, 'blink.log'), 16 * 1024 * 1024).toString().split('\n');
-        const memory = lines.filter(l => / memory: (direct|page table)/.test(l));
-        const selection = lines.filter(l => l.includes(' lift: '));
-        if (memory.length !== 1 || !memory[0].endsWith(' memory: page table (asked for)') ||
-            (plain ? selection.length !== 0 :
-              selection.length !== 1 || !selection[0].endsWith(' lift: using ' + lib)))
-          throw new Error(name + ' ' + mode + ' selection mismatch');
+        checkSelection(read(path.join(cwd, 'blink.log'), 16 * 1024 * 1024).toString(),
+          plain ? null : lib, name + ' ' + mode);
         if (plain) baseline = result;
         else if (baseline.stdout !== result.stdout || baseline.stderr !== result.stderr)
           throw new Error(name + ' output differs');
@@ -45,7 +50,7 @@ async function compare(build, file, digest, version, list, manifest, library, ru
   });
 }
 
-module.exports = { compare };
+module.exports = { compare, checkSelection };
 if (require.main === module) {
   const args = process.argv.slice(2);
   if (args.length !== 7) {
