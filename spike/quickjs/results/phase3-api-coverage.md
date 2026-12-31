@@ -142,4 +142,4 @@ on `-p PONG` or TUI-startup; each is a candidate for a future path.
   `host-surface.json`, `wall-trace-{p,tui}.cjs`, `PROGRESS.md`.
 - Shim modules touched: `libexec/node-shim/modules/{assert,querystring,string_decoder,
   fs,util,url,crypto,zlib,stream}.cjs`.
-- Tests: `test/node-shim-{newmods,fs-extra,api-batch2,stream-finished}.test.cjs`.
+- Tests: `test/shim/node-shim-{newmods,fs-extra,api-batch2,stream-finished}.test.cjs`.

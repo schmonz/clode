@@ -661,8 +661,10 @@ function scanPaths(files, retired = RETIRED_PATHS) {
       .replace(/\b(?:join|resolve)\s*\([^)]*\)/g, (call) => call
         .replace(/__dirname\s*,\s*['"`]/g, "'./")
         .replace(/['"`]\s*,\s*['"`]/g, '/'));
+    const expanded = text.replace(/((?:test|scripts)\/[\w./-]*)\{([\w./-]+(?:,[\w./-]+)+)\}([\w./-]*)/g,
+      (_, prefix, alternatives, suffix) => alternatives.split(',').map(part => prefix + part + suffix).join(' '));
     const seen = new Set();
-    for (const m of text.matchAll(/(?<![\w.-])(?:test|scripts|\.\.?)\/[\w./-]+/g)) {
+    for (const m of expanded.matchAll(/(?<![\w.-])(?:test|scripts|\.\.?)\/[\w./-]+/g)) {
       const token = m[0].replace(/[./]+$/, '');
       const rooted = token.replace(/^(?:\.\.?\/)+/, '');
       const file = token.startsWith('.') && !retired.has(rooted)
@@ -689,6 +691,7 @@ test('each retired path spelling independently fails, including nested imports a
   const retired = new Set(['test/old.test.cjs', 'test/old-name.test.cjs', 'scripts/old.sh']);
   for (const [rel, src] of [
     ['test/old.test.cjs', ''],
+    ['notes.md', 'test/old-{name,example}.test.cjs'],
     ['.github/workflows/build.yml', 'run: node --test test/old.test.cjs'],
     ['test/peer.cjs', "require('./old.test.cjs')"],
     ['test/nested/peer.mjs', "import '../old.test.cjs'"],
