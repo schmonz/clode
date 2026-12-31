@@ -42,18 +42,21 @@ void emitTable(Module &m, const Image &image) {
   out << ".Lid:\n";
   for (auto byte : image.id.bytes()) out << ".byte " << unsigned(byte) << "\n";
   out << ".balign 4\n";
-  for (auto &b : image.blocks) {
-    if (!binding(b).hasSlot()) continue;
-    auto op = binding(b);
-    if (op.slotSize() == 8) out << ".balign 8\n";
-    auto slot = "value_" + instance(b.pc);
-    out << ".globl " << slot << "\n.hidden " << slot << "\n.type " << slot
-        << ",%object\n" << slot << (op.slotSize() == 8 ? ":\n.quad " : ":\n.long ") << op.value
-        << "\n.size " << slot << "," << op.slotSize() << "\n";
+  if (image.memory == MemoryMode::Registers) {
+    for (auto &b : image.blocks) {
+      if (!binding(b).hasSlot()) continue;
+      auto op = binding(b);
+      if (op.slotSize() == 8) out << ".balign 8\n";
+      auto slot = "value_" + instance(b.pc);
+      out << ".globl " << slot << "\n.hidden " << slot << "\n.type " << slot
+          << ",%object\n" << slot << (op.slotSize() == 8 ? ":\n.quad " : ":\n.long ") << op.value
+          << "\n.size " << slot << "," << op.slotSize() << "\n";
+    }
   }
+  const uint32_t kind = image.memory == MemoryMode::Tlb ? LIFT_MEMORY_TLB : LIFT_MEMORY_REGISTERS;
   out << ".section .data.rel.ro,\"aw\"\n.balign 8\n.globl lift_lib\n"
          ".type lift_lib,%object\nlift_lib:\n.long "
-      << LIFT_MAGIC << "," << LIFT_ABI_IDENTIFIED << "," << LIFT_MEMORY_REGISTERS
+      << LIFT_MAGIC << "," << LIFT_ABI_IDENTIFIED << "," << kind
       << "," << bits << "," << ranges.size() << "," << image.id.size()
       << "\n.quad 0," << image.idaddr << ",.Lid,.Lentries,.Lranges\n";
   for (auto byte : fromHex(image.guestHash + image.mapHash + LIFT_BUILD))

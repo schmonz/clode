@@ -19,18 +19,28 @@ struct Unit {
   Block region;
   size_t first, count;
 };
+enum class MemoryMode { Registers, Tlb };
+
 struct Image {
   uint64_t idaddr = 0;
   llvm::StringRef id;
   std::string guestHash, mapHash;
+  MemoryMode memory = MemoryMode::Registers;
   std::vector<Block> blocks;
   std::vector<Unit> units;
 };
 [[noreturn]] void fail(const llvm::Twine &message);
 using Emitter = std::function<void(llvm::Module &, llvm::ArrayRef<Block>)>;
+using TlbEmitter = std::function<void(llvm::Module &, const Unit &, llvm::ArrayRef<uint32_t>,
+                                      const std::vector<uint32_t> &, bool)>;
 using CheckSpace = std::function<void(size_t, uint32_t)>;
 void expandFunctions(Image &, llvm::ArrayRef<Block>, const CheckSpace &);
+void expandTlbFunctions(Image &, llvm::StringRef, llvm::ArrayRef<Block>, const CheckSpace &);
 Emitter registerEmitter(llvm::LLVMContext &);
+TlbEmitter makeTlbEmitter(llvm::LLVMContext &, llvm::StringRef fileBytes,
+                          const std::vector<std::tuple<uint64_t, uint64_t, uint64_t>> &execSegs,
+                          llvm::StringRef target, bool arm);
+void auditTlb(llvm::Module &);
 void emitTable(llvm::Module &, const Image &);
 void verifyLibrary(llvm::StringRef, bool, const Image &);
 
