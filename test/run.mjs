@@ -653,23 +653,7 @@ const treeBefore = tree.walk(ROOT, { ignore: TREE_ALLOW });
 // The worktree exclusion's proof, as it stood before the suite; re-proven after it.
 const WORKTREES_BEFORE = TREE_ALLOW.includes('.claude/worktrees') ? worktreesProof.proveWorktreesOnDisk(ROOT) : null;
 
-// Run the node tests: discover test/**/*.test.cjs (no shell glob) and run under THIS
-// node. Recurses into subdirectories so test/fidelity/ is GATED like everything else —
-// it was silently unreachable while the RECIPE audit reported its rows as guarded,
-// which is precisely the "we ship it, so CI gates it" rule being violated in the dark.
-// Exclude dotfiles (leading '.') to match the POSIX glob's default — e.g. gitignored
-// AppleDouble `._*.test.cjs` sidecars must NOT be picked up as test modules — and
-// dot-directories (test/.harness) for the same reason.
-function discoverTests(dir) {
-  const out = [];
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name.startsWith('.')) continue;
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (e.name !== 'node_modules') out.push(...discoverTests(p)); }
-    else if (e.name.endsWith('.test.cjs')) out.push(p);
-  }
-  return out;
-}
+const discoverTests = require('./discover-tests.cjs');
 const files = ONLY.length ? ONLY : discoverTests('test').sort();
 
 // Discovery floor: zero files means the glob/path logic itself regressed (e.g. a

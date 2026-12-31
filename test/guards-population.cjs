@@ -231,20 +231,7 @@ function classifyTestFile(src) {
   return { scannerShaped, why };
 }
 
-// Same walk as test/run.mjs's discoverTests(): recurse, skip dotfiles/dot-dirs and
-// node_modules, only *.test.cjs. Deliberately the SAME shape as the real suite's own
-// discovery so this sweep sees exactly the population test/run.mjs runs — no separate
-// notion of "the test files" that could drift from the one that actually executes.
-function discoverTestFiles(dir) {
-  const out = [];
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name.startsWith('.')) continue;
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (e.name !== 'node_modules') out.push(...discoverTestFiles(p)); }
-    else if (e.name.endsWith('.test.cjs')) out.push(p);
-  }
-  return out;
-}
+const discoverTestFiles = require('./discover-tests.cjs');
 
 // GUARD_EXCLUSIONS — a file lands here ONLY when it is genuinely not a guard: it builds
 // its own inputs (mkdtemp fixtures, synthetic strings) even though the classifier's

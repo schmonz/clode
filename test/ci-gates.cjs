@@ -364,8 +364,12 @@ for (const f of require('./platform-only.cjs').filesOnlyOn('darwin')) {
 // only way out, with a reason). The skips the oracles accept are named, measured from that run's logs.
 const ORACLES = ['node-shim-oracle', 'node-shim-oracle-darwin'];
 const ORACLE_EXCLUDE = /node-shim-tty/;
-for (const f of fs.readdirSync(path.join(REPO, 'test')).filter((n) => /^node-shim-.*\.test\.cjs$/.test(n) && !ORACLE_EXCLUDE.test(n)).sort()) {
-  const rel = `test/${f}`;
+function shimOracleFiles(repo) {
+  return require('./discover-tests.cjs')(path.join(repo, 'test'))
+    .map((p) => path.relative(repo, p).split(path.sep).join('/'))
+    .filter((f) => /^test\/(?:shim\/)?node-shim-[^/]*\.test\.cjs$/.test(f) && !ORACLE_EXCLUDE.test(f)).sort();
+}
+for (const rel of shimOracleFiles(REPO)) {
   const e = FILES[rel] || (FILES[rel] = { jobs: [] });
   for (const id of ORACLES) if (!e.jobs.includes(id)) e.jobs.push(id);
 }
@@ -996,7 +1000,7 @@ function loadRegistry({ repo = REPO, env = process.env } = {}) {
   // registry is what defineGuard REGISTERED when the file loaded, so a guard defined through an alias (or a helper)
   // counts. (It used to reuse guards-population's bare-call regex, and a guard registered through an alias was
   // invisible to both checks.)
-  const candidates = out.split('\0').filter((f) => /\.test\.c?js$/.test(f) && f !== 'test/guard.test.cjs')
+  const candidates = out.split('\0').filter((f) => /\.test\.c?js$/.test(f) && !/\/(?:\.|fixtures\/|node_modules\/)/.test(f) && f !== 'test/guard.test.cjs')
     .filter((f) => /guard\.cjs['"]/.test(fs.readFileSync(path.join(repo, f), 'utf8')));
   const script = [
     `const { registered } = require(${JSON.stringify(path.join(repo, 'test', 'guard.cjs'))});`,
@@ -1058,7 +1062,7 @@ const RELEASE_MANIFEST = Object.freeze({ name: 'release', jobs: RELEASE_JOBS, pl
 const MANIFESTS = { ci: MANIFEST, release: RELEASE_MANIFEST };
 
 module.exports = {
-  BSD_BLINK_EXCLUDE, OPENBSD_FSTAT,
+  BSD_BLINK_EXCLUDE, OPENBSD_FSTAT, shimOracleFiles, platformBlock,
   needKey, gateUploads, legCallersIn,
   MANIFEST, RELEASE_MANIFEST, MANIFESTS, RELEASE, JOBS, PLACED, EXEMPT, FILES, AGGREGATOR, SUITE_ROWS, CI, SUITE, LEG,
   NO_ENGINE_SKIP, declaredGates, outcomeOf, repoFile, gateOf, names, jobBlocks,

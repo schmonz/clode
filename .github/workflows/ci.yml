@@ -877,7 +877,7 @@ jobs:
           # tool found on PATH". Fixed in txiki-sync-spawn.patch (parent-side chdir
           # dance on musl); this file runs on musl as the standing guard.
           EXCLUDE='node-shim-tty|node-shim-agentic'
-          FILES=$(ls test/node-shim-*.test.cjs | grep -vE "$EXCLUDE")
+          FILES=$(for f in test/node-shim-*.test.cjs test/shim/node-shim-*.test.cjs; do if [ -f "$f" ]; then echo "$f"; fi; done | grep -vE "$EXCLUDE")
           # The glob carries test/node-shim-differential.test.cjs (observability Task 3): every call the carve
           # makes to a shim module, judged against this job's node. It needs exactly CLODE_TJS and
           # CLODE_PROVIDER_BIN, both set here, and skips without them, so the skip count below names it.
@@ -1943,7 +1943,7 @@ jobs:
           # drift against the latest provider this job installs). (Ctrl-Z moved to the
           # opt-in test/e2e-ctrlz-tui.test.cjs; the wiring stays in node-shim-signals.)
           EXCLUDE='node-shim-tty|node-shim-agentic'
-          FILES=$(ls test/node-shim-*.test.cjs | grep -vE "$EXCLUDE")
+          FILES=$(for f in test/node-shim-*.test.cjs test/shim/node-shim-*.test.cjs; do if [ -f "$f" ]; then echo "$f"; fi; done | grep -vE "$EXCLUDE")
           # The glob carries test/node-shim-differential.test.cjs (observability Task 3): every call the carve
           # makes to a shim module, judged against this job's node. It needs exactly CLODE_TJS and
           # CLODE_PROVIDER_BIN, both set here, and skips without them, so the skip count below names it.

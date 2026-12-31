@@ -111,18 +111,8 @@ const realIo = {
   exists: (f) => { try { return fs.statSync(f).isFile(); } catch { return false; } },
 };
 
-// Every *.test.cjs under `dir`, recursively — the same rule test/run.mjs discovers by
-// (dotfiles and node_modules excluded), so the pass can never look at a different
-// universe of files than the suite it follows.
-function discover(dir, out = []) {
-  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-    if (e.name.startsWith('.')) continue;
-    const p = path.join(dir, e.name);
-    if (e.isDirectory()) { if (e.name !== 'node_modules') discover(p, out); }
-    else if (e.name.endsWith('.test.cjs')) out.push(p);
-  }
-  return out.sort();
-}
+const discoverTests = require('./discover-tests.cjs');
+const discover = (dir) => discoverTests(dir).sort();
 
 // The transitive closure of a file's RELATIVE requires. Bare specifiers ('node:fs',
 // packages) are deliberately not followed: the question is what OUR code in this
