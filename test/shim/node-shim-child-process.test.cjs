@@ -1044,3 +1044,56 @@ test('spawn/spawnSync of a bare name: PATH from opts.env, non-executable file an
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), node);
 });
+
+test('spawn: stdio slots >= 3 support pipe (duplex sync/info/lifeline) and numeric fd, like node', (t) => {
+  if (skipUnlessTjs(t)) return;
+  if (process.platform === 'win32') { t.skip('POSIX /bin/sh fd redirection'); return; }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-cp-extra-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const profile = path.join(dir, 'profile.txt');
+  fs.writeFileSync(profile, 'bwrap-profile-ok');
+  const body = `
+    const cp = require('node:child_process');
+    const fs = require('node:fs');
+    const { Readable, Writable } = require('node:stream');
+    const fd = fs.openSync(${JSON.stringify(profile)}, 'r');
+    const script = 'printf "sync-ok" >&5; printf \\'{"child-pid":42}\\' >&6; read -r line <&7; cat <&9; printf ":%s" "$line"';
+    const c = cp.spawn(${bin('sh')}, ['-c', script], {
+      stdio: ['ignore', 'pipe', 'pipe', 'ignore', 'ignore', 'pipe', 'pipe', 'pipe', 'ignore', fd],
+    });
+    fs.closeSync(fd);
+    let out = '', err = '', s5 = '', s6 = '';
+    const types = {
+      s3: c.stdio[3],
+      s4: c.stdio[4],
+      s5R: c.stdio[5] instanceof Readable,
+      s5W: c.stdio[5] instanceof Writable,
+      s6R: c.stdio[6] instanceof Readable,
+      s7W: c.stdio[7] instanceof Writable,
+      s8: c.stdio[8],
+      s9: c.stdio[9],
+    };
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { err += d; });
+    c.stdio[5].on('data', (d) => { s5 += d; });
+    c.stdio[6].on('data', (d) => { s6 += d; });
+    c.stdio[7].unref();
+    setTimeout(() => c.stdio[7].end('alive\\n'), 30);
+    c.on('close', (code) => {
+      console.log(JSON.stringify({ code, out, err, s5, s6, types }));
+    });`;
+  const f = prog(body);
+  const nodeOut = require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' });
+  const node = JSON.parse(nodeOut.trim());
+  assert.deepStrictEqual(node, {
+    code: 0,
+    out: 'bwrap-profile-ok:alive',
+    err: '',
+    s5: 'sync-ok',
+    s6: '{"child-pid":42}',
+    types: { s3: null, s4: null, s5R: true, s5W: true, s6R: true, s7W: true, s8: null, s9: null },
+  }, 'the oracle itself');
+  const r = runLoader(f);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(JSON.parse(r.stdout.trim()), node);
+});

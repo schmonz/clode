@@ -1,0 +1,198 @@
+# SPAWN-EXTRA-STDIO: allow tjs.spawn to configure stdio descriptors >= 3 via opts.extraStdio
+# (pipe, inherit, ignore, or numeric fd), exposing duplex { readable, writable } pairs on
+# Subprocess#extraStdio and advertising 'extraStdio' in globalThis.__tjs_spawn_options.
+#
+# Upstream Linux sandboxing passes --sync-fd 5, --info-fd 6, an optional lifeline pipe at 7,
+# and an optional bwrap profile fd at 9 via child_process.spawn({ stdio: [0, 1, 2, ...] }).
+# Without this, child_process.cjs dropped stdio[3+] and bwrap failed with:
+#   bwrap: Write to info_fd: Bad file descriptor
+#
+# src/mod_process.c (after txiki-spawn-options.patch) and src/js/core/process.js:
+# LAST in TXIKI_PATCH_ORDER.
+#
+--- a/src/mod_process.c
++++ b/src/mod_process.c
+@@ -171,7 +171,9 @@
+ 
+     options.flags = UV_PROCESS_WINDOWS_FILE_PATH_EXACT_NAME;
+ 
+-    uv_stdio_container_t stdio[3];
++    uv_stdio_container_t stdio_stack[3];
++    uv_stdio_container_t *stdio = stdio_stack;
++    uv_stdio_container_t *stdio_dyn = NULL;
+     stdio[0].flags = UV_INHERIT_FD;
+     stdio[0].data.fd = STDIN_FILENO;
+     stdio[1].flags = UV_INHERIT_FD;
+@@ -457,6 +459,71 @@
+         }
+         JS_FreeValue(ctx, js_stderr);
+ 
++        /* extraStdio: optional array of stdio slots starting at fd 3 */
++        JSValue js_extra = JS_GetPropertyStr(ctx, arg1, "extraStdio");
++        if (JS_IsException(js_extra)) {
++            goto fail;
++        }
++        if (JS_IsArray(js_extra)) {
++            JSValue js_elen = JS_GetPropertyStr(ctx, js_extra, "length");
++            uint64_t elen = 0;
++            if (JS_ToIndex(ctx, &elen, js_elen)) {
++                JS_FreeValue(ctx, js_elen);
++                JS_FreeValue(ctx, js_extra);
++                goto fail;
++            }
++            JS_FreeValue(ctx, js_elen);
++            if (elen > 0) {
++                if (elen > 256) {
++                    JS_FreeValue(ctx, js_extra);
++                    JS_ThrowRangeError(ctx, "extraStdio length exceeds 256");
++                    goto fail;
++                }
++                stdio_dyn = js_mallocz(ctx, sizeof(*stdio_dyn) * (3 + elen));
++                if (!stdio_dyn) {
++                    JS_FreeValue(ctx, js_extra);
++                    goto fail;
++                }
++                memcpy(stdio_dyn, stdio_stack, sizeof(stdio_stack));
++                stdio = stdio_dyn;
++                options.stdio = stdio;
++                options.stdio_count = (int) (3 + elen);
++                for (uint64_t k = 0; k < elen; k++) {
++                    int idx = (int) (3 + k);
++                    stdio[idx].flags = UV_IGNORE;
++                    JSValue v = JS_GetPropertyUint32(ctx, js_extra, (uint32_t) k);
++                    if (JS_IsException(v)) {
++                        JS_FreeValue(ctx, js_extra);
++                        goto fail;
++                    }
++                    uv_stream_t *stream = tjs_pipe_get_stream(ctx, v);
++                    if (stream) {
++                        stdio[idx].flags = UV_CREATE_PIPE | UV_READABLE_PIPE | UV_WRITABLE_PIPE;
++                        stdio[idx].data.stream = stream;
++                    } else if (JS_IsString(v)) {
++                        const char *s = JS_ToCString(ctx, v);
++                        if (s && strcmp(s, "inherit") == 0) {
++                            stdio[idx].flags = UV_INHERIT_FD;
++                            stdio[idx].data.fd = idx;
++                        } else if (s && strcmp(s, "ignore") == 0) {
++                            stdio[idx].flags = UV_IGNORE;
++                        }
++                        if (s) {
++                            JS_FreeCString(ctx, s);
++                        }
++                    } else if (JS_IsNumber(v)) {
++                        int fd;
++                        if (!JS_ToInt32(ctx, &fd, v)) {
++                            stdio[idx].flags = UV_INHERIT_FD;
++                            stdio[idx].data.fd = fd;
++                        }
++                    }
++                    JS_FreeValue(ctx, v);
++                }
++            }
++        }
++        JS_FreeValue(ctx, js_extra);
++
+         /* onexit */
+         JSValue js_onexit = JS_GetPropertyStr(ctx, arg1, "onexit");
+         if (!JS_IsFunction(ctx, js_onexit)) {
+@@ -515,6 +575,9 @@
+     if (file_owned) {
+         js_free(ctx, file_owned);
+     }
++    if (stdio_dyn) {
++        js_free(ctx, stdio_dyn);
++    }
+ 
+     return ret;
+ }
+@@ -641,7 +704,7 @@
+     /* globalThis.__tjs_spawn_options: the node spawn options tjs.spawn honours
+      * beyond cwd/env/uid/gid/stdio, so node-shim can tell this engine from one
+      * that predates them (and refuse, by name, what an older engine would drop). */
+-    static const char *const spawn_option_names[] = { "detached", "windowsHide", "windowsVerbatimArguments", "argv0" };
++    static const char *const spawn_option_names[] = { "detached", "windowsHide", "windowsVerbatimArguments", "argv0", "extraStdio" };
+     JSValue names = JS_NewArray(ctx);
+     for (uint32_t k = 0; k < countof(spawn_option_names); k++) {
+         JS_SetPropertyUint32(ctx, names, k, JS_NewString(ctx, spawn_option_names[k]));
+--- a/src/js/core/process.js
++++ b/src/js/core/process.js
+@@ -148,14 +148,16 @@
+     #stdin;
+     #stdout;
+     #stderr;
++    #extraStdio;
+     #waitPromise;
+ 
+-    constructor(proc, waitPromise, stdin, stdout, stderr) {
++    constructor(proc, waitPromise, stdin, stdout, stderr, extraStdio) {
+         this.#proc = proc;
+         this.#waitPromise = waitPromise;
+         this.#stdin = stdin ?? null;
+         this.#stdout = stdout ?? null;
+         this.#stderr = stderr ?? null;
++        this.#extraStdio = extraStdio ?? [];
+     }
+ 
+     get pid() {
+@@ -174,6 +176,10 @@
+         return this.#stderr;
+     }
+ 
++    get extraStdio() {
++        return this.#extraStdio;
++    }
++
+     kill(sig) {
+         return this.#proc.kill(sig);
+     }
+@@ -218,11 +224,48 @@
+         stderr = new ProcessReadableStream(handle);
+     }
+ 
++    let extraStdio;
++    const extraHandles = [];
++
++    if (Array.isArray(opts.extraStdio) && opts.extraStdio.length > 0) {
++        const nativeExtra = [];
++
++        extraStdio = [];
++
++        for (const slot of opts.extraStdio) {
++            if (slot === 'pipe') {
++                const handle = new core.Pipe();
++
++                extraHandles.push(handle);
++                nativeExtra.push(handle);
++                extraStdio.push({
++                    readable: new ProcessReadableStream(handle),
++                    writable: new ProcessWritableStream(handle),
++                });
++            } else {
++                nativeExtra.push(slot);
++                extraStdio.push(null);
++            }
++        }
++
++        opts.extraStdio = nativeExtra;
++    }
++
+     const { promise, resolve } = Promise.withResolvers();
+ 
+     opts.onexit = resolve;
+ 
+-    const proc = core.spawn(args, opts);
++    let proc;
++
++    try {
++        proc = core.spawn(args, opts);
++    } catch (e) {
++        for (const h of extraHandles) {
++            silentClose(h);
++        }
++
++        throw e;
++    }
+ 
+-    return new Subprocess(proc, promise, stdin, stdout, stderr);
++    return new Subprocess(proc, promise, stdin, stdout, stderr, extraStdio);
+ }

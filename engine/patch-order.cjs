@@ -92,6 +92,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-dns-resolver.patch',                 // DNS bindings in mod_dns.c, after netbsd-portability
   'txiki-tls-transport.patch',                // handle-free mbedTLS client sessions over existing streams, after tls-ip-name (mod_tls.c)
   'txiki-pipe-uds-peercred.patch',            // sync PipeServerSocket bind/boundAddress, BaseStreamSocket#fileno, and __tjs_peer_cred(fd) for real UDS + Bun.ant.getPeerUid/getPeerPid
+  'txiki-spawn-extra-stdio.patch',            // opts.extraStdio / Subprocess#extraStdio for child descriptors >= 3 (bwrap --sync-fd/--info-fd, lifeline fd, profile fd)
 ];
 
 // Keep the dependency patches in name order. The regexp-capture-u16 hunk edits

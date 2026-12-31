@@ -511,9 +511,11 @@ class Transform extends Readable {
 // now has too (test/shim/node-shim-writable-final.test.cjs). Behavioral subset, same
 // caveats as Transform (no object-mode/highWaterMark backpressure);
 // characterized by test/shim/node-shim-stream-duplex.test.cjs.
+const DUPLEX = Symbol.for('clode.stream.duplex');
 class Duplex extends Readable {
   constructor(opts = {}) {
     super(opts);
+    this[DUPLEX] = true;
     this.writable = true;
     this.writableEnded = false;
     // _ending flips true the instant end() is CALLED (Node's real
@@ -699,7 +701,9 @@ Transform = callable(Transform); Duplex = callable(Duplex); Stream = callable(St
 const SOCKET = Symbol.for('clode.net.socket');
 for (const C of [Readable, Writable, Duplex]) {
   Object.defineProperty(C, Symbol.hasInstance, { value(x) {
-    return Function.prototype[Symbol.hasInstance].call(this, x) || (this === C && x !== null && typeof x === 'object' && x[SOCKET] === true);
+    return Function.prototype[Symbol.hasInstance].call(this, x)
+      || (this === C && x !== null && typeof x === 'object' && x[SOCKET] === true)
+      || (C === Writable && this === Writable && x !== null && typeof x === 'object' && x[DUPLEX] === true);
   } });
 }
 Stream.Readable = Readable;
