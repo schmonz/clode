@@ -2,8 +2,8 @@
 //
 // WHY. Two records come from such boxes, for two readers, and both need the same journey: ship the tracked files, build
 // the engine, fetch the pinned provider, build a quaude, install the PTY harness, run the tool drivers in lanes, bring
-// the answers back. scripts/netbsd-arm64-evidence.mjs records which tests passed (the tool gate's evidence);
-// scripts/fidelity-matrix-record.mjs records the matrix cells they judged. One implementation, so a fix to how a box is
+// the answers back. scripts/ci/netbsd-arm64-evidence.mjs records which tests passed (the tool gate's evidence);
+// scripts/ci/fidelity-matrix-record.mjs records the matrix cells they judged. One implementation, so a fix to how a box is
 // driven (a timeout, a missing header, the secret rule) reaches both.
 //
 // RULES EVERY CALLER INHERITS. Only `git ls-files` leaves this machine, never a secret's name; every remote command has

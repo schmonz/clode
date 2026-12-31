@@ -7,7 +7,7 @@
 // reference there is the macOS arm64 reference's recorded result, and that has to be an OBSERVATION: what upstream
 // answered, on which version, when, and what its driver's own check said of it. "The rig's test passed" is not one.
 //
-//   observe(o)    on the Mac, when CLODE_MATRIX_REFERENCE_OUT names a directory (scripts/fidelity-matrix-record.mjs
+//   observe(o)    on the Mac, when CLODE_MATRIX_REFERENCE_OUT names a directory (scripts/ci/fidelity-matrix-record.mjs
 //                 --reference sets it): append upstream's half as an observation. Refused anywhere but darwin-arm64.
 //   lookup(k)     on a rig, when CLODE_MATRIX_REFERENCE says `recorded:darwin-arm64` (the same script, for a rig that has no
 //                 reference): the observation for that call, or why there is none that can be used.

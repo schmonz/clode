@@ -2,7 +2,7 @@
 // EVERY PLATFORM'S CARVE OF ONE UPSTREAM VERSION, measured for what the shim must answer. The Bun.ant surface is
 // per platform (memory: "Bun.ant surface is per-platform"): 2.1.332's win32 carves alone reach windowsPolicyValue,
 // so the build gate, which carves the one provider its runner has, could only see it on Windows CI after a push. This
-// asks every platform upstream publishes for a version, before anyone bumps the pin to it (scripts/every-carve.mjs;
+// asks every platform upstream publishes for a version, before anyone bumps the pin to it (scripts/ci/every-carve.mjs;
 // upstream-drift.yml runs it daily for `next`).
 const { bunAntMembers, unaccountedBunAnt } = require('../../libexec/inspect-claude-bundle.cjs');
 

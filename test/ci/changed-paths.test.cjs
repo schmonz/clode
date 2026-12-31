@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { classifyChangedPaths, isDocsPath } = require('../../scripts/changed-paths.mjs');
+const { classifyChangedPaths, isDocsPath } = require('../../scripts/ci/changed-paths.mjs');
 
 // Task 7 (.superpowers/sdd/2026-09-04-phase5-gates-that-can-fail/task-7-brief.md):
 // CI stops destroying its own signal. classifyChangedPaths is the derivation
@@ -150,7 +150,7 @@ test('the push CLI sees the deleted engine pin even when Git detects a Markdown 
   function rename(from, to) {
     git('mv', from, to);
     commit(to);
-    return execFileSync(process.execPath, [require.resolve('../../scripts/changed-paths.mjs')], {
+    return execFileSync(process.execPath, [require.resolve('../../scripts/ci/changed-paths.mjs')], {
       cwd, encoding: 'utf8',
       env: { ...process.env, GITHUB_EVENT_NAME: 'push', GH_BEFORE_SHA: 'HEAD~1', GITHUB_SHA: 'HEAD' },
     });

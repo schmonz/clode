@@ -1,5 +1,5 @@
 'use strict';
-// scripts/guest-packages-check.mjs -- the guest-package catalog check, as a registered guard.
+// scripts/ci/guest-packages-check.mjs -- the guest-package catalog check, as a registered guard.
 //
 // The live sweep needs the network and runs in upstream-drift.yml's `guest-packages` job. What can
 // run offline, on every suite, is THE FREEBSD 15 CASE: the manifest's real freebsd legs against a
@@ -9,12 +9,12 @@
 // or this is not a guard.
 //
 // The literal relative require below is what the build-gates population sweep reads to know this
-// guard controls scripts/guest-packages-check.mjs (require() of an ES module: node >= 22.12).
+// guard controls scripts/ci/guest-packages-check.mjs (require() of an ES module: node >= 22.12).
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { checkPackages, splitPackages, targets } = require('../../scripts/guest-packages-check.mjs');
+const { checkPackages, splitPackages, targets } = require('../../scripts/ci/guest-packages-check.mjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const FREEBSD15 = {
@@ -51,7 +51,7 @@ const installGuard = defineGuard({
   read: () => ({ yml: fs.readFileSync(path.join(__dirname, '..', '..', '.github/actions/guest/action.yml'), 'utf8') }),
   scan: ({ yml }) => {
     const findings = [];
-    const lost = (platform, verb) => findings.push(`${platform}: the guest action no longer installs with \`${verb}\`, which scripts/guest-packages-check.mjs assumes`);
+    const lost = (platform, verb) => findings.push(`${platform}: the guest action no longer installs with \`${verb}\`, which scripts/ci/guest-packages-check.mjs assumes`);
     if (!/pkg install -y \$PKGS/.test(yml)) lost('freebsd/dragonflybsd', 'pkg install -y $PKGS');
     if (!/ASSUME_ALWAYS_YES=YES pkg upgrade -y/.test(yml)) lost('dragonflybsd', 'pkg upgrade -y first (the catalog it installs from is the LATEST one)');
     if (!/pkgin -y install \$PKGS/.test(yml)) lost('netbsd', 'pkgin -y install $PKGS');

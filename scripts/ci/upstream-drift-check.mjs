@@ -3,7 +3,7 @@
 // THE DAILY UPSTREAM-DRIFT CHECK — the place where "did a new Claude Code break
 // us?" gets asked, on a schedule, against LATEST.
 //
-// Usage: node scripts/upstream-drift-check.mjs <path-to-claude-binary>
+// Usage: node scripts/ci/upstream-drift-check.mjs <path-to-claude-binary>
 // Driven by .github/workflows/upstream-drift.yml (daily). Run it by hand against
 // any provider: it needs only node + the binary.
 //
@@ -55,12 +55,12 @@
 // checks that confirm a string is still present somewhere in 340MB.
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { carveGapNote } from './lib/carve-gap-note.mjs';
+import { carveGapNote } from '../lib/carve-gap-note.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import url from 'node:url';
 
-const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const INSPECT = path.join(REPO, 'libexec', 'inspect-claude-bundle.cjs');
 const SHIM = path.join(REPO, 'libexec', 'bun-shim.cjs');
 
@@ -260,7 +260,7 @@ if (!broken.length) {
   // …and what that green does NOT cover. See scripts/lib/carve-gap-note.mjs.
   let pin = null;
   try {
-    pin = createRequire(import.meta.url)('../libexec/upstream-pin.cjs').upstreamPin(REPO);
+    pin = createRequire(import.meta.url)('../../libexec/upstream-pin.cjs').upstreamPin(REPO);
   } catch { pin = null; }
   process.stdout.write(carveGapNote({ pin, checked: process.argv[3] || null }));
   process.exit(0);

@@ -37,7 +37,7 @@ const CI = path.resolve(__dirname, '../..', '.github', 'workflows', 'ci.yml');
 
 // A step is a GATE when it runs a judgement: a node test, the suite, a repo check script, the
 // full-smoke action. Setup (checkout, installs, downloads, chmod) is not.
-const GATE = /(?:^|\s)--test(?=\s|$)|\b(?:node|tjs(?:\.exe)?\s+run)\s+(?:\S+\/)?test\/[\w./-]+|\btest\/run\.mjs\b|\bscripts\/cell-profile-diff\.cjs\b|\.\/\.github\/actions\/full-smoke\b/m;
+const GATE = /(?:^|\s)--test(?=\s|$)|\b(?:node|tjs(?:\.exe)?\s+run)\s+(?:\S+\/)?test\/[\w./-]+|\btest\/run\.mjs\b|\bscripts\/ci\/cell-profile-diff\.cjs\b|\.\/\.github\/actions\/full-smoke\b/m;
 // SETUP: what a gate consumes and did not make itself — a download, an install, a chmod (any `run:` before the
 // first gate). checkout/setup-node/cache are left out: when one fails, every implicit step after it is skipped,
 // so the run: steps' outcomes already say so.

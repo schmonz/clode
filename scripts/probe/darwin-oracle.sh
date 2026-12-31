@@ -2,7 +2,7 @@
 # Run CI's node-shim-oracle-darwin HERE, before a push, and judge it as gates-ran-in-ci will: the job's own file set
 # (read from ci.yml's FILES lines, so the two cannot drift), its own inputs (the pinned darwin-arm64 provider,
 # minimised by scripts/probe/stage-provider.mjs's make-min-provider exactly as the job does, and CI's tjs-darwin-arm64
-# engine), its own reporter (test/cell-reporter.mjs), then scripts/judge-gates.cjs over the records.
+# engine), its own reporter (test/cell-reporter.mjs), then scripts/ci/judge-gates.cjs over the records.
 #
 # WHY (2026-12-07). CI 47742324164 went red on gates-ran-in-ci alone: two keychain rows skipped in this job on the
 # 2.1.337 carve. Here they had passed, for two reasons that are each a class: a bare local run resolves
@@ -91,5 +91,5 @@ rc=$?
 set -e
 grep -E '^# (pass|fail|skip)|^not ok' "$LOG" || true
 echo "darwin-oracle: full log $LOG (rc=$rc)"
-node scripts/judge-gates.cjs node-shim-oracle-darwin "$WORK/records.jsonl"
+node scripts/ci/judge-gates.cjs node-shim-oracle-darwin "$WORK/records.jsonl"
 exit $rc

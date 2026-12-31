@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const SCRIPT = path.join(__dirname, '../..', 'scripts', 'guest-pkg-closure.sh');
+const SCRIPT = path.join(__dirname, '../..', 'scripts', 'ci', 'guest-pkg-closure.sh');
 
 // The script runs inside guests that may have no bash. Anything bash-only here is a
 // failure that only shows up on the slowest legs, hours later.

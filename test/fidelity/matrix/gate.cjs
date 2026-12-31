@@ -2,7 +2,7 @@
 // gate.cjs — the fidelity matrix's ONE ratchet and the report it prints, as data in and data out.
 //
 // WHY ONE MODULE FOR BOTH. The gate (gate.test.cjs, guard `fidelity-matrix`) and the report
-// (scripts/fidelity-matrix.mjs) must read the same rows, the same named divergences, the same baseline and the
+// (scripts/ci/fidelity-matrix.mjs) must read the same rows, the same named divergences, the same baseline and the
 // same results the same way, or the report could say green where the gate says red. So everything they share
 // lives here: where the committed files are, how the live rows are generated (ONCE per process: the union over
 // five provider carves costs about two minutes), the pure ratchet check, and the report's arithmetic.
@@ -173,7 +173,7 @@ function staleRigs(i) {
     const cells = new Set(records.map(cellKey));
     const fresh = new Set(records.filter((r) => !isStale(r, i.identityNow)).map(cellKey));
     const stale = cells.size - fresh.size;
-    return stale ? `rig ${platform}: ${stale} of ${cells.size} recorded cell(s) stale, so unmeasured: node scripts/fidelity-matrix-record.mjs --platform ${platform}` : null;
+    return stale ? `rig ${platform}: ${stale} of ${cells.size} recorded cell(s) stale, so unmeasured: node scripts/ci/fidelity-matrix-record.mjs --platform ${platform}` : null;
   }).filter(Boolean);
 }
 
@@ -234,7 +234,7 @@ function absencesOf({ rows, byPlatform, brokenByPlatform }) {
   return Object.fromEntries(Object.keys(byPlatform).sort().map((p) => [p, rows.filter((r) => !byPlatform[p].has(r) && !brokenByPlatform[p].has(familyOf(r)))]));
 }
 function absenceFindings({ committed, live }) {
-  const how = 'if that is true of the carve, record it: node scripts/fidelity-matrix.mjs --record-absences';
+  const how = 'if that is true of the carve, record it: node scripts/ci/fidelity-matrix.mjs --record-absences';
   return [...new Set([...Object.keys(committed), ...Object.keys(live)])].sort().flatMap((carve) => {
     const [was, is] = [new Set(committed[carve] || []), new Set(live[carve] || [])];
     return [...[...is].filter((r) => !was.has(r)).map((r) => `row ${r} is absent from the ${carve} carve, and carve-absences.json does not say so, so its cells there left the count unseen: ${how}`),
@@ -319,7 +319,7 @@ function checkRatchet(i) {
   }
   for (const r of d.added) {
     findings.push(withNode(r, `new row ${r} is not in rows-golden.json: add it (it arrives unmeasured): `
-      + 'node scripts/fidelity-matrix.mjs --add-new-rows'));
+      + 'node scripts/ci/fidelity-matrix.mjs --add-new-rows'));
   }
   for (const r of d.unreasoned) findings.push(`retired row ${r} has no reason`);
   for (const r of d.revived) findings.push(`row ${r} is retired but generated again: take it out of \`retired\``);

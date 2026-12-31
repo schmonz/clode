@@ -25,7 +25,7 @@ const G = require('../../scripts/build-graph.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const ACTION = path.join(REPO, '.github', 'actions', 'build-leg', 'action.yml');
-const SCRIPT = path.join(REPO, 'scripts', 'ci-ccache.sh');
+const SCRIPT = path.join(REPO, 'scripts', 'ci', 'ci-ccache.sh');
 
 // ---------------------------------------------------------------------------
 // Reading the action as STEPS, with no YAML parser.
@@ -126,7 +126,7 @@ const EXEMPT = new Map([
 // would hand a future edit a way to drop the wiring for all of them and stay green.
 
 // The marker that a compiling step has been wired: it is told WHICH DIRECTORY to use.
-// That, and not the presence of the install, is the per-step fact — scripts/ci-ccache.sh
+// That, and not the presence of the install, is the per-step fact — scripts/ci/ci-ccache.sh
 // installs once per job for both host-side compiles and once inside each container, so a
 // step can legitimately be wired without naming the script. CCACHE_DIR is the thing the
 // build itself cannot infer (ccache's own default lives under a cache home that dies with
@@ -146,7 +146,7 @@ function scanCoverage({ steps }) {
     if (WIRED.test(code)) continue;
     if (EXEMPT.has(s.name)) { claimed.add(s.name); continue; }
     findings.push(`step "${s.name}" compiles engine objects but neither wires ccache `
-      + '(scripts/ci-ccache.sh) nor appears in EXEMPT with a reason');
+      + '(scripts/ci/ci-ccache.sh) nor appears in EXEMPT with a reason');
   }
   // THE OTHER HALF, and the one an exempt list normally lacks: an exemption that no
   // longer covers anything. A renamed or deleted step would leave its reason sitting here
@@ -281,7 +281,7 @@ const pairGuard = defineGuard({
   floor: 6, // three wired leg classes, each provide+report
   read: () => ({ text: fs.readFileSync(ACTION, 'utf8') }),
   scan: scanPairs,
-  control: () => ({ text: 'scripts/ci-ccache.sh provide x\nscripts/ci-ccache.sh provide y\n' }),
+  control: () => ({ text: 'scripts/ci/ci-ccache.sh provide x\nscripts/ci/ci-ccache.sh provide y\n' }),
 });
 
 // The two cache steps repeat one long key string, because a composite action has no way
@@ -407,14 +407,14 @@ test('a leg CI gave no ccache SAYS so to the build, rather than hoping the image
 });
 
 // ---------------------------------------------------------------------------
-// scripts/ci-ccache.sh itself, run for real.
+// scripts/ci/ci-ccache.sh itself, run for real.
 // ---------------------------------------------------------------------------
 //
 // Every case below points CCACHE_DIR at a fresh temp directory, so none of them can touch
 // the developer's own cache — which matters more than usual here, since `provide` sets a
 // max size and zeroes the counters.
 const NO_SH = process.platform === 'win32'
-  && 'windows: scripts/ci-ccache.sh is POSIX sh and no Windows leg runs it — the MSVC legs '
+  && 'windows: scripts/ci/ci-ccache.sh is POSIX sh and no Windows leg runs it — the MSVC legs '
   + 'are the ones ccache-launcher.cjs declines outright. The ubuntu row of the suite matrix '
   + 'runs these for real on every push.';
 // Options merge, so a case can add its own precondition (`!HAVE_CCACHE`) without losing
@@ -449,7 +449,7 @@ shTest('provide REFUSES to guess a cache directory', () => {
 shTest('an unknown subcommand fails loudly rather than doing nothing', () => {
   const r = run(['warmup', 'unit'], { CCACHE_DIR: tmp() });
   assert.notStrictEqual(r.status, 0);
-  assert.match(r.stderr, /usage: scripts\/ci-ccache\.sh provide\|report/);
+  assert.match(r.stderr, /usage: scripts\/ci\/ci-ccache\.sh provide\|report/);
 });
 
 shTest('provide is idempotent and announces the directory it will warm', { skip: NO_CCACHE }, () => {
@@ -618,7 +618,7 @@ test('PROOF: the stats regex rejects build-tjs\'s decision line, which carries n
 // The script is referenced from YAML by path; test/ci/workflow-scripts-exist.test.cjs checks
 // that every `scripts/*.sh` a workflow names exists, so this only has to pin the bit that
 // guard cannot see: it must be runnable as written.
-test('scripts/ci-ccache.sh is POSIX sh a busybox-ash alpine container can run', { skip: NO_SH }, () => {
+test('scripts/ci/ci-ccache.sh is POSIX sh a busybox-ash alpine container can run', { skip: NO_SH }, () => {
   const r = spawnSync('sh', ['-n', SCRIPT], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stderr);
   // `sh -n` alone is NOT enough on this box: macOS /bin/sh is bash in sh-mode and parses

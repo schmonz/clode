@@ -25,7 +25,7 @@
 //
 // WHERE THE DURABLE TRIPWIRE BELONGS (not fixable from here — scripts/ is
 // off-limits to this change): `npm test` installs no provider, so layer 2 skips in
-// the suite job. The daily attributed check is scripts/upstream-drift-check.mjs,
+// the suite job. The daily attributed check is scripts/ci/upstream-drift-check.mjs,
 // and on 2.1.243 it reported "OK — all 5 anchors present" while the extractor was
 // dead, because libexec/inspect-claude-bundle.cjs scans the WHOLE binary for its
 // anchors and 2.1.243 still contains all that JS as plain text — just in 1383

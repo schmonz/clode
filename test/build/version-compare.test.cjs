@@ -62,7 +62,7 @@ test('compareVersions refuses what is not a version, naming it', () => {
   assert.deepStrictEqual(parseVersion('v1.2.3-rc.1+b'), { release: [1, 2, 3], pre: ['rc', '1'] });
 });
 
-// scripts/check-guest-versions.mjs's catalog labels. A '-' there names a later image, never a prerelease.
+// scripts/ci/check-guest-versions.mjs's catalog labels. A '-' there names a later image, never a prerelease.
 test('compareLabels: the guest catalogs\' formats', () => {
   for (const [a, b, want] of [
     ['7.9', '7.10', -1], ['10.1', '9.4', 1], ['r151056', 'r151058', -1], ['202510-build', '202604-build', -1],

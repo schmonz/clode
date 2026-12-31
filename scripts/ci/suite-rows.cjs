@@ -6,7 +6,7 @@
 // (over an hour, ci 47942891875), and a reusable workflow is one job to its caller, so one call made every row wait for it.
 // A matrix cannot pick its rows by an input itself: a plan job asks here, as tjs-legs.yml's asks scripts/tjs-legs.mjs.
 //
-//   node scripts/suite-rows.cjs [macos|notmacos]     the rows, JSON; no argument: all of them (release.yml)
+//   node scripts/ci/suite-rows.cjs [macos|notmacos]     the rows, JSON; no argument: all of them (release.yml)
 //
 // Who reads the rows: suite.yml's plan job; test/ci-gates.cjs JOBS (`test-<row>`); test/lib/ci-matrix-reports.cjs;
 // test/ci/ci-artifact-needs.test.cjs; test/runtimes/node/node-pins-agree.test.cjs and .github/renovate.json (the container's node).

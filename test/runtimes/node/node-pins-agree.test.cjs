@@ -6,7 +6,7 @@
 //
 //   .tool-versions                                  the node this repo builds with
 //   .github/workflows/ci.yml   container image:     the node the musl oracles run in
-//   scripts/suite-rows.cjs  the suite's alpine row's image: the node the suite runs on, on musl
+//   scripts/ci/suite-rows.cjs  the suite's alpine row's image: the node the suite runs on, on musl
 //   spike/.../Dockerfile.xfuse FROM node:           the node the xfuse docker loop uses
 //   deps/clode/node-pin.json                        the node NAUDE EMBEDS — a separate
 //                                                   dependency; NOT part of the equality
@@ -50,7 +50,7 @@ function scanNodePins({ toolVersions, ciYml, suiteRows, dockerfile, nodePin }) {
 
   examined++;
   const su = suiteRows.match(/image:\s*'node:(\S+?)-alpine'/);
-  if (!su) findings.push('scripts/suite-rows.cjs has no row whose image is `node:<version>-alpine`');
+  if (!su) findings.push('scripts/ci/suite-rows.cjs has no row whose image is `node:<version>-alpine`');
   else pins['suite-rows.cjs alpine row'] = su[1];
 
   examined++;
@@ -86,7 +86,7 @@ const guard = defineGuard({
   read: () => ({
     toolVersions: read('.tool-versions'),
     ciYml: read('.github/workflows/ci.yml'),
-    suiteRows: read('scripts/suite-rows.cjs'),
+    suiteRows: read('scripts/ci/suite-rows.cjs'),
     dockerfile: read(DOCKERFILE),
     nodePin: JSON.parse(read('deps/clode/node-pin.json')),
   }),

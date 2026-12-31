@@ -7,7 +7,7 @@ name: guest-versions
 # owns the EXPLICIT ci pins (customDatasources in .github/renovate.json bump
 # them via PR, automerge gated on green CI); this watcher backstops the rest:
 # implicit pins (pre-floor-walk OSes), floor existence (Renovate never checks
-# that), and runner labels. Logic lives in scripts/check-guest-versions.mjs
+# that), and runner labels. Logic lives in scripts/ci/check-guest-versions.mjs
 # (pure parts characterized by test/ci/check-guest-versions.test.cjs).
 
 on:
@@ -36,4 +36,4 @@ jobs:
       - name: Compare manifest pins against the live catalogs
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/check-guest-versions.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+        run: node scripts/ci/check-guest-versions.mjs | tee -a "$GITHUB_STEP_SUMMARY"

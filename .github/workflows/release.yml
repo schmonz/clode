@@ -429,7 +429,7 @@ jobs:
             --test-name-pattern=gates-ran-in-ci test/ci/gates-ran-in-ci.test.cjs
       # STALE IS RED ONLY AT RELEASE (USER RULING 2026-11-21): CI and the local suite only WARN on a stale NetBSD/arm64 VM
       # record (test/fidelity/evidence/netbsd-arm64.json); a release refuses one, so it never ships NetBSD/arm64 unproven.
-      # A malformed, hand-edited or off-history record is red everywhere already. Re-run: node scripts/netbsd-arm64-evidence.mjs
+      # A malformed, hand-edited or off-history record is red everywhere already. Re-run: node scripts/ci/netbsd-arm64-evidence.mjs
       - name: NetBSD/arm64 VM record — fresh, or no release (driven-local-evidence, CLODE_EVIDENCE_RELEASE=1)
         if: ${{ !cancelled() }}
         env:

@@ -34,7 +34,7 @@
       "allowedVersions": "/gcc/"
     },
     {
-      "description": "THE TOOLCHAIN NODE IS ONE DEPENDENCY PINNED IN FOUR PLACES, and Renovate sees four: .tool-versions (asdf), ci.yml's oracle `container: image: node:<v>-alpine`, scripts/suite-rows.cjs's alpine row (data, so its own custom manager below reads it), and docker-loop/Dockerfile.xfuse's `FROM node:<v>-bookworm-slim`. ci.yml's own guard requires the container's node to EQUAL .tool-versions exactly, so any split takes both node-shim-oracle jobs down. Group them so one PR moves all four, and gate the same invariant in test/runtimes/node/node-pins-agree.test.cjs, because a hand-edit or a partially-merged PR can still split what this groups. AND THE BINDING CONSTRAINT IS DOCKER HUB, NOT nodejs.org: on 2026-08-27 a bump to 24.20.0 landed in .tool-versions while Docker Hub's newest was node:24.19.0-alpine, and 'matching' the container to it failed as `manifest unknown` before the job ran a line of our code. Publishing is not simultaneous. There is no allowedVersions here holding this group to what an image actually exists for \u2014 that gap is exactly what let the 2026-08-27 incident happen, and it can recur; ci.yml's own guard is what catches a mismatch today, not Renovate. naude's EMBEDDED node is a different dependency entirely: deps/clode/node-pin.json, read by its own custom manager under depName naude-embedded-node (see the engine-ingredients rule), so this group never matches it.",
+      "description": "THE TOOLCHAIN NODE IS ONE DEPENDENCY PINNED IN FOUR PLACES, and Renovate sees four: .tool-versions (asdf), ci.yml's oracle `container: image: node:<v>-alpine`, scripts/ci/suite-rows.cjs's alpine row (data, so its own custom manager below reads it), and docker-loop/Dockerfile.xfuse's `FROM node:<v>-bookworm-slim`. ci.yml's own guard requires the container's node to EQUAL .tool-versions exactly, so any split takes both node-shim-oracle jobs down. Group them so one PR moves all four, and gate the same invariant in test/runtimes/node/node-pins-agree.test.cjs, because a hand-edit or a partially-merged PR can still split what this groups. AND THE BINDING CONSTRAINT IS DOCKER HUB, NOT nodejs.org: on 2026-08-27 a bump to 24.20.0 landed in .tool-versions while Docker Hub's newest was node:24.19.0-alpine, and 'matching' the container to it failed as `manifest unknown` before the job ran a line of our code. Publishing is not simultaneous. There is no allowedVersions here holding this group to what an image actually exists for \u2014 that gap is exactly what let the 2026-08-27 incident happen, and it can recur; ci.yml's own guard is what catches a mismatch today, not Renovate. naude's EMBEDDED node is a different dependency entirely: deps/clode/node-pin.json, read by its own custom manager under depName naude-embedded-node (see the engine-ingredients rule), so this group never matches it.",
       "matchDepNames": [
         "node",
         "nodejs"
@@ -125,10 +125,10 @@
       "datasourceTemplate": "node-version"
     },
     {
-      "description": "the toolchain node again: the suite's alpine row names its container image in scripts/suite-rows.cjs, where the github-actions manager does not look. Same depName and datasource as ci.yml's container, so the toolchain group moves both.",
+      "description": "the toolchain node again: the suite's alpine row names its container image in scripts/ci/suite-rows.cjs, where the github-actions manager does not look. Same depName and datasource as ci.yml's container, so the toolchain group moves both.",
       "customType": "regex",
       "fileMatch": [
-        "^scripts/suite-rows\\.cjs$"
+        "^scripts/ci/suite-rows\\.cjs$"
       ],
       "matchStrings": [
         "image: '(?<depName>node):(?<currentValue>[0-9][^\\s']*-alpine)'"

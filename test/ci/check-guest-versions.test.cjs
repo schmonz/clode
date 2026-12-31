@@ -1,5 +1,5 @@
 'use strict';
-// Pure-logic rows for scripts/check-guest-versions.mjs — the weekly catalog
+// Pure-logic rows for scripts/ci/check-guest-versions.mjs — the weekly catalog
 // watcher (Renovate cannot do this job: cpa publishes OS images as release
 // ASSETS of the *-builder repos, and vmactions versions are conf filenames —
 // no datasource reads either). The checker compares the manifest's
@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 let mod;
-test.before(async () => { mod = await import('../../scripts/check-guest-versions.mjs'); });
+test.before(async () => { mod = await import('../../scripts/ci/check-guest-versions.mjs'); });
 
 test('cmpVersions orders the catalog formats we actually see', () => {
   const { cmpVersions } = mod;

@@ -408,7 +408,7 @@ test('M1: a `matches` that matches the empty detail (it would name any divergenc
 
 test('M2: --results with no directory is a usage error (exit 2), not the default', () => {
   const { spawnSync } = require('node:child_process');
-  const script = path.resolve(__dirname, '..', '..', '..', 'scripts', 'fidelity-matrix.mjs');
+  const script = path.resolve(__dirname, '..', '..', '..', 'scripts', 'ci', 'fidelity-matrix.mjs');
   for (const argv of [['--results'], ['--results', '--json'], ['--summary']]) {
     const r = spawnSync(process.execPath, [script, ...argv], { encoding: 'utf8', env: { ...process.env, CLODE_MATRIX_PROVIDER_HOME: '' } });
     assert.equal(r.status, 2, argv.join(' '));
@@ -536,7 +536,7 @@ test('the report lists what the percent counts but does not show: named cells wi
 
 test('--bless, --add-new-rows and --record-absences without the carves write nothing and exit 2; a plain report exits 0', () => {
   const { spawnSync } = require('node:child_process');
-  const script = path.resolve(__dirname, '..', '..', '..', 'scripts', 'fidelity-matrix.mjs');
+  const script = path.resolve(__dirname, '..', '..', '..', 'scripts', 'ci', 'fidelity-matrix.mjs');
   const run = (...argv) => spawnSync(process.execPath, [script, ...argv], { encoding: 'utf8', env: { ...process.env, CLODE_MATRIX_PROVIDER_HOME: '', CLODE_MATRIX_PROVIDER_HOME_MUSL: '' } });
   assert.equal(run().status, 0);
   for (const flag of ['--bless', '--add-new-rows', '--record-absences']) {

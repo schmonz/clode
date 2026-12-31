@@ -1,7 +1,7 @@
 name: pkg-closure-probe
 
 # Measures the dependency closure of the packages each guest-VM leg installs,
-# BEFORE anything is installed, via scripts/guest-pkg-closure.sh (Task 1 of
+# BEFORE anything is installed, via scripts/ci/guest-pkg-closure.sh (Task 1 of
 # .superpowers/sdd/2026-08-27-package-pinning/). The numbers this produces are
 # what decide Phase 2 of the package-pinning plan: a pin store (closures small)
 # or a download cache (closures large) — see BACKLOG's ★★ pinning item.
@@ -72,4 +72,4 @@ jobs:
           # near-zero — a wrong answer that looks like a real measurement.
           packages: ''
           script: |
-            sh scripts/guest-pkg-closure.sh '${{ matrix['guest-platform'] }}' ${{ matrix['guest-packages'] }}
+            sh scripts/ci/guest-pkg-closure.sh '${{ matrix['guest-platform'] }}' ${{ matrix['guest-packages'] }}

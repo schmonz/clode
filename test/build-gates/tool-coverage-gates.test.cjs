@@ -720,7 +720,7 @@ function scanCoverage({ carve, what, sources, mustDrive, rows: matrixRows, notAp
     for (const mo of modesByTool.get(name)) {
       const lost = [], unlisted = [], states = [];
       if (!inMatrix.has(`tool:${name}:${mo}`)) {
-        findings.push(`${name} x ${mo}: a tool or a mode arrived with no row in the fidelity matrix (tool:${name}:${mo}); add it with node scripts/fidelity-matrix.mjs --add-new-rows, and drive it`);
+        findings.push(`${name} x ${mo}: a tool or a mode arrived with no row in the fidelity matrix (tool:${name}:${mo}); add it with node scripts/ci/fidelity-matrix.mjs --add-new-rows, and drive it`);
       }
       for (const en of engines) {
         const k = cellKey(name, mo, en);
@@ -874,6 +874,13 @@ function checkJobRan({ job, jobs, sources, records: records_, host }) {
 // 2026-11-21): in CI and the local suite a merely stale record (too old, or another tree's inputs) is a WARNING printed
 // every run ("NetBSD/arm64 VM record stale since ..."), and its passed cells a separate STALE driven-local count;
 // release.yml's gates-ran-in-release (CLODE_EVIDENCE_RELEASE=1) refuses it.
+// Remove with the next NetBSD recording. Only the exact pre-move record may name its former writer.
+// Its age, ancestry, inputs, results and release checks still apply.
+function previousNetbsdRecord(run, ev) {
+  return run.run === 'netbsd-arm64-vm' && require('node:crypto').createHash('sha256').update(JSON.stringify(ev)).digest('hex')
+    === '9c03504413cf0cb59120022d2f738aa206129f8885e5708a19f6f609cd3d0c52';
+}
+
 const LOCAL_EVIDENCE_MAX_DAYS = 30;
 const OUTCOME = (r) => (r.type === 'test:fail' ? 'failed' : r.skip !== undefined ? `skipped (${r.skip})`
   : r.todo !== undefined ? `todo (${r.todo})` : 'passed');
@@ -975,7 +982,7 @@ function checkLocalRuns({ runs = [], sources, evidence = {}, today, inputs = {},
     if (missing.length) bad.push(`it lacks ${missing.join(', ')}`);
     if (ev.run !== run.run) bad.push(`it names run ${ev.run}, not ${run.run}`);
     if (ev.engine !== run.engine) bad.push(`it names engine ${ev.engine}, not ${run.engine}`);
-    if (ev.command !== run.command) bad.push(`it was written by \`${ev.command}\`, not \`${run.command}\``);
+    if (ev.command !== run.command && !previousNetbsdRecord(run, ev)) bad.push(`it was written by \`${ev.command}\`, not \`${run.command}\``);
     if (!/^[0-9a-f]{40}$/.test(ev.commit || '')) bad.push('its commit is not a full sha');
     const want = ENGINE_HOST(run.engine);
     if (!ev.host || ev.host.platform !== want.platform || ev.host.arch !== want.arch) {
@@ -1059,7 +1066,7 @@ function checkLocalRuns({ runs = [], sources, evidence = {}, today, inputs = {},
       + `cell(s) passed then, ${attemptText(r)}`)].join('; ') || 'none fresh'} (DRIVEN-LOCAL: committed VM evidence, not CI)`
       + `${warnings.length ? `; WARNING: ${warnings.join('; ')}` : ''}${unchecked.length ? `; NOT CHECKED: ${unchecked.join('; ')}` : ''}` };
 }
-// Fill a fresh run's evidence draft with what its tests prove (scripts/netbsd-arm64-evidence.mjs, through
+// Fill a fresh run's evidence draft with what its tests prove (scripts/ci/netbsd-arm64-evidence.mjs, through
 // CLODE_LOCAL_EVIDENCE_WRITE): the cells, by the same localCellsOf the verdict re-derives them with, and their counts.
 function fillEvidence(draft, sources, runs = LOCAL_CELL_RUNS) {
   const run = runs.find((r) => r.run === draft.run);
@@ -1101,7 +1108,7 @@ const CELL_JOBS = [
 const LOCAL_CELL_RUNS = [
   { run: 'netbsd-arm64-vm', label: 'NetBSD/arm64', engine: 'netbsd-arm64', files: ['test/fidelity/tools-local.test.cjs',
     'test/fidelity/agentic-grep-glob.test.cjs', 'test/fidelity/webfetch.test.cjs'],
-    evidence: 'test/fidelity/evidence/netbsd-arm64.json', command: 'node scripts/netbsd-arm64-evidence.mjs' },
+    evidence: 'test/fidelity/evidence/netbsd-arm64.json', command: 'node scripts/ci/netbsd-arm64-evidence.mjs' },
 ];
 const COMMON_MODES = ['print', 'interactive', 'unlisted', 'permission:acceptEdits', 'permission:auto',
   'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan'];
@@ -1827,7 +1834,7 @@ test('the cells here are the matrix\'s tool rows for the same carve', () => {
 });
 
 // The one engine whose records are committed: what this gate calls driven there is what the matrix has a record of.
-// Two files, one run each (scripts/netbsd-arm64-evidence.mjs, scripts/fidelity-matrix-record.mjs): when they are of
+// Two files, one run each (scripts/ci/netbsd-arm64-evidence.mjs, scripts/ci/fidelity-matrix-record.mjs): when they are of
 // different trees they may differ, and that is said, not judged.
 test('netbsd-arm64: the cells the local evidence drives are the tool rows the matrix has records of', (t) => {
   const inputs = readInputs();
@@ -2262,8 +2269,8 @@ test('driven-local in the verdict: its cells are their own state and count, neve
 });
 
 // ONE re-run command, and it writes what this file reads: LOCAL_CELL_RUNS' entry is the script's own run.
-test('driven-local: LOCAL_CELL_RUNS netbsd-arm64-vm is scripts/netbsd-arm64-evidence.mjs\'s run, file for file', () => {
-  const ev = require(path.join(REPO, 'scripts', 'netbsd-arm64-evidence.mjs'));
+test('driven-local: LOCAL_CELL_RUNS netbsd-arm64-vm is scripts/ci/netbsd-arm64-evidence.mjs\'s run, file for file', () => {
+  const ev = require(path.join(REPO, 'scripts', 'ci', 'netbsd-arm64-evidence.mjs'));
   const run = LOCAL_CELL_RUNS.find((r) => r.run === ev.RUN);
   assert.ok(run, `LOCAL_CELL_RUNS has no ${ev.RUN}`);
   assert.deepStrictEqual([run.engine, run.evidence, run.command, [...run.files].sort()], [ev.ENGINE, ev.EVIDENCE, ev.COMMAND, [...ev.FILES].sort()]);
@@ -2297,7 +2304,7 @@ guardTests(defineGuard({
 
 // The writer's half of the attempts: the record in the tree hands on its attempts and, when red, itself as a failure.
 test('driven-local: the evidence script carries attempts and prior failures at the same engine and quaude', () => {
-  const { carryAttempts, failureOf } = require(path.join(REPO, 'scripts', 'netbsd-arm64-evidence.mjs'));
+  const { carryAttempts, failureOf } = require(path.join(REPO, 'scripts', 'ci', 'netbsd-arm64-evidence.mjs'));
   const inputs = { engine: 'e', quaude: 'q', drivers: 'd' };
   const red = { inputs, commit: 'c'.repeat(40), date: '2026-11-21', when: '2026-11-21T09:39:50Z', attempts: 1, priorFailures: [],
     lanes: [{ id: 'rest-tools', status: 1, signal: null }, { id: 'webfetch', status: 0, signal: null }],
@@ -2349,11 +2356,11 @@ test('driven-local: the VM record\'s freshness, said every run', (t) => {
   t.diagnostic(r.note);
 });
 
-// The writer's half (scripts/netbsd-arm64-evidence.mjs sets CLODE_LOCAL_EVIDENCE_WRITE to its draft): the cells and
+// The writer's half (scripts/ci/netbsd-arm64-evidence.mjs sets CLODE_LOCAL_EVIDENCE_WRITE to its draft): the cells and
 // counts go into the evidence by the same code that judges them.
 test('driven-local: write a run\'s cells into its evidence draft (CLODE_LOCAL_EVIDENCE_WRITE)', (t) => {
   const draft = process.env.CLODE_LOCAL_EVIDENCE_WRITE;
-  if (!draft) { t.skip('not writing evidence (CLODE_LOCAL_EVIDENCE_WRITE unset): scripts/netbsd-arm64-evidence.mjs sets it'); return; }
+  if (!draft) { t.skip('not writing evidence (CLODE_LOCAL_EVIDENCE_WRITE unset): scripts/ci/netbsd-arm64-evidence.mjs sets it'); return; }
   const out = fillEvidence(JSON.parse(fs.readFileSync(draft, 'utf8')), readSources());
   fs.writeFileSync(draft, `${JSON.stringify(out, null, 2)}\n`);
   t.diagnostic(`cells ${JSON.stringify(out.counts)}`);

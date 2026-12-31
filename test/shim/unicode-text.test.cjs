@@ -129,7 +129,7 @@ test('code point widths come from the generated table', () => {
 // 17.0.0 (that is native Intl.Segmenter, the `uax29` profile above). Every literal below was
 // measured against native 2.1.278 (Bun 1.4.3) on 2026-09-24 — CellSegmenter's cells read
 // back through its `graphemes` pool — and each test pins ONE named delta
-// (libexec/unicode-text.cjs names them; scripts/cell-profile-diff.cjs is the instrument).
+// (libexec/unicode-text.cjs names them; scripts/ci/cell-profile-diff.cjs is the instrument).
 const B = (s, profile) => graphemeBoundaries(s, 0, s.length, profile);
 const W = (s, narrow = true) => clusterWidth(s, 0, s.length, narrow);
 

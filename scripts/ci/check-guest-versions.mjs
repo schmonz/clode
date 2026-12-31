@@ -15,13 +15,13 @@
 // characterized by test/ci/check-guest-versions.test.cjs; the network sweep
 // runs in CI only.
 import { createRequire } from 'node:module';
-import { legsFor } from './tjs-legs.mjs';
+import { legsFor } from '../tjs-legs.mjs';
 
 const { ALLOWED: ALLOWED_LABELS, parseRunnerReadme } = createRequire(import.meta.url)('./runner-labels.cjs');
 
 // Catalog labels (10.1 / 7.10 / 6.4.2 / r151058 / r1beta5 / 202604-build / 11.4-gcc) are ordered by the one
 // version module's label rule, libexec/version-compare.cjs's compareLabels.
-export const cmpVersions = createRequire(import.meta.url)('../libexec/version-compare.cjs').compareLabels;
+export const cmpVersions = createRequire(import.meta.url)('../../libexec/version-compare.cjs').compareLabels;
 
 // null = pin is the catalog max; otherwise a human-readable drift line.
 export function drift(leg, pinned, catalog) {
@@ -112,7 +112,7 @@ async function main() {
   // only the still-offered check applies.
   const { offered: labels, deprecated, problems: readmeProblems } = await runnerLabels();
   problems.push(...readmeProblems);
-  // scripts/runner-labels.cjs ALLOWED is what the every-push guard trusts; hold it to the
+  // scripts/ci/runner-labels.cjs ALLOWED is what the every-push guard trusts; hold it to the
   // live table. A deprecated allowed label is the months-ahead warning.
   for (const l of ALLOWED_LABELS) {
     if (!labels.includes(l)) problems.push(`runner-labels.cjs: allowed label ${l} is no longer offered — move it to RETIRED and re-pin its users`);

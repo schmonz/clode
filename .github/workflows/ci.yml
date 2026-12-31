@@ -8,7 +8,7 @@ permissions:
   contents: read
   # Read-only, additive: the workflow-level ceiling a job's own `permissions:` cannot
   # exceed. Granted here so the `tjs`/`tjs-slow` jobs can request it for
-  # scripts/ci-ccache.sh's repo cache-usage line (report_usage()) -- see those jobs'
+  # scripts/ci/ci-ccache.sh's repo cache-usage line (report_usage()) -- see those jobs'
   # own comments. No job that does not also request it gets it: job-level permissions
   # narrow this ceiling, never widen it.
   actions: read
@@ -65,13 +65,13 @@ jobs:
   # matrix (and everything that consumes its artifacts) can skip on a
   # docs-only push without losing signal on a real one. concurrency.group
   # above is evaluated before any job runs and cannot see the diff — this is
-  # the job that CAN, per scripts/changed-paths.mjs's own header.
+  # the job that CAN, per scripts/ci/changed-paths.mjs's own header.
   #
   # MUST FAIL OPEN: `code=true` on any failure to compute the diff, wired
   # explicitly (not left to a default), because a classifier that emits
   # nothing here would silently skip the whole matrix — worse than the
   # cancellation problem this file exists to fix. Two independent layers:
-  # scripts/changed-paths.mjs itself catches every internal failure and
+  # scripts/ci/changed-paths.mjs itself catches every internal failure and
   # still prints `code=true`; the `||` below is a second layer for the case
   # the process cannot even start (missing node, a syntax error — the sort
   # of failure that fires before any try/catch in that file could run).
@@ -96,7 +96,7 @@ jobs:
           GH_BEFORE_SHA: ${{ github.event.before }}
           GH_PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           GH_PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/changed-paths.mjs >> "$GITHUB_OUTPUT" || echo "code=true" >> "$GITHUB_OUTPUT"
+        run: node scripts/ci/changed-paths.mjs >> "$GITHUB_OUTPUT" || echo "code=true" >> "$GITHUB_OUTPUT"
   # tjs legs, CI tier (user decision 2026-07-11): every OS in the release
   # matrix on every push, ONE arch each — the manifest (scripts/tjs-legs.mjs)
   # owns the list, the reusable workflow owns the job; nothing is duplicated
@@ -148,7 +148,7 @@ jobs:
     uses: ./.github/workflows/tjs-legs.yml
     permissions:
       contents: read
-      # Read-only, additive: lets each leg's scripts/ci-ccache.sh `report` step ask
+      # Read-only, additive: lets each leg's scripts/ci/ci-ccache.sh `report` step ask
       # actions/cache/usage for the repo-wide cache budget alongside its HITS/MISSES/
       # VERDICT line (see that script's report_usage() and
       # .superpowers/sdd/guest-carve-and-ccache.md for why VERDICT=ALL-MISS everywhere
@@ -651,7 +651,7 @@ jobs:
     # they concluded. A missing engine is a row's quaude tests skipping; the leg that failed to build it is red, and so is
     # gates-ran-in-ci: every test no other job ran is one it cannot judge (skipped-everywhere), and it names that leg.
     # Called twice: a reusable workflow is one job to its caller, so in one call every row waited for the macOS row's engine,
-    # and so for a macOS runner (scripts/suite-rows.cjs).
+    # and so for a macOS runner (scripts/ci/suite-rows.cjs).
     needs: [changes, tjs]
     if: ${{ !cancelled() }}
     uses: ./.github/workflows/suite.yml
@@ -1627,7 +1627,7 @@ jobs:
           CLODE_OFFLINE: '1'
         run: |
           node scripts/probe/record-provider.mjs --verify NATIVE_ORACLE
-          node scripts/cell-profile-diff.cjs --native "$CLODE_NATIVE_ORACLE"
+          node scripts/ci/cell-profile-diff.cjs --native "$CLODE_NATIVE_ORACLE"
       # THE rg GATES (grep-native plan, Task 11). quaude answers rg itself (libexec/rg-native.cjs), and searches
       # with the HOST's ugrep: ugrep proposes candidate lines, quaude's own Rust-regex port decides. ugrep is
       # never vendored and never shipped; rg-native refuses one older than UGREP_MIN (5.0.0, measured: 3.11.2
@@ -2269,7 +2269,7 @@ jobs:
           CLODE_MATRIX_RESULTS: ${{ runner.temp }}/matrix-results
         run: |
           mkdir -p "$CLODE_MATRIX_RESULTS"
-          node scripts/fidelity-matrix.mjs --summary "$GITHUB_STEP_SUMMARY"
+          node scripts/ci/fidelity-matrix.mjs --summary "$GITHUB_STEP_SUMMARY"
       - name: Upload this job's gate list (judged by gates-ran-in-ci)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2

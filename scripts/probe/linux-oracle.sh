@@ -3,7 +3,7 @@
 # cannot drift), in its own image (node:<.tool-versions>-alpine, musl), with CI's own engine (the tjs-linux-x64-musl
 # artifact of a CI run) and the pinned linux-x64-musl provider, on a docker host.
 #
-# Then scripts/judge-gates.cjs judges the records as gates-ran-in-ci will (a reported skip is red there).
+# Then scripts/ci/judge-gates.cjs judges the records as gates-ran-in-ci will (a reported skip is red there).
 #
 # WHY (2026-12-06). At the 2.1.337 bump, linux was left to CI ("the fix is portable; CI's linux oracle judges it")
 # because measuring it needed a container. CI's node-shim-oracle went red, and what it found led to three classes
@@ -102,7 +102,7 @@ LOG=${TMPDIR:-/tmp}/linux-oracle.log
 cp "$WORK/oracle.log" "$LOG"
 grep -E '^# (pass|fail|skip)|^not ok' "$LOG" || true
 echo "linux-oracle: full log $LOG"
-# gates-ran-in-ci's judgement of this job, here (scripts/judge-gates.cjs): a reported skip is red there, so here.
+# gates-ran-in-ci's judgement of this job, here (scripts/ci/judge-gates.cjs): a reported skip is red there, so here.
 # Judged on this side because the judge loads the guard registry with git, and the container holds a tarball.
-judged=0; node scripts/judge-gates.cjs node-shim-oracle "$WORK/records.jsonl" || judged=1
+judged=0; node scripts/ci/judge-gates.cjs node-shim-oracle "$WORK/records.jsonl" || judged=1
 tail -1 "$LOG" | grep -qx 'rc=0' && [ $judged = 0 ]

@@ -37,8 +37,8 @@
 # POSIX sh, no bashisms: one of its callers is a busybox-ash alpine container.
 #
 # USAGE
-#   scripts/ci-ccache.sh provide <label>   install if absent, configure, zero the counters
-#   scripts/ci-ccache.sh report  <label>   print this build's hit/miss counters
+#   scripts/ci/ci-ccache.sh provide <label>   install if absent, configure, zero the counters
+#   scripts/ci/ci-ccache.sh report  <label>   print this build's hit/miss counters
 #
 # `provide` FAILS LOUD when it cannot produce a ccache. That matches the rest of the
 # matrix after the phase-0 work (see the guest package installs in
@@ -86,7 +86,7 @@ install_ccache() {
     as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ccache
   elif have brew; then HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install ccache
   else
-    die "NO PACKAGE MANAGER this script knows (tried apk, apt-get, brew) -- teach scripts/ci-ccache.sh about this image, or drop the leg from the ccache set in .github/actions/build-leg/action.yml"
+    die "NO PACKAGE MANAGER this script knows (tried apk, apt-get, brew) -- teach scripts/ci/ci-ccache.sh about this image, or drop the leg from the ccache set in .github/actions/build-leg/action.yml"
   fi
 }
 
@@ -234,6 +234,6 @@ case "$cmd" in
     report_usage "$verdict"
     ;;
   *)
-    die 'usage: scripts/ci-ccache.sh provide|report <label>'
+    die 'usage: scripts/ci/ci-ccache.sh provide|report <label>'
     ;;
 esac

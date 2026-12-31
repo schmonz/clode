@@ -20,7 +20,7 @@ name: upstream-drift
 # installs latest), so this is that backstop.
 #
 # START SMALL, FLESH OUT (user, 2026-07-17): one check today — every hook anchor is
-# present. Add checks to scripts/upstream-drift-check.mjs as we find more ways
+# present. Add checks to scripts/ci/upstream-drift-check.mjs as we find more ways
 # upstream can break us. Deliberately NOT built on `inspect --strict`: that gates on
 # every unimplemented Bun.* member and is chronically red on versions that work
 # fine, and a job that is always red teaches people to ignore it.
@@ -37,7 +37,7 @@ env:
   DISABLE_AUTOUPDATER: '1'
 
 jobs:
-  # CAN RENOVATE RUN HERE (scripts/renovate-health.mjs says why): its config compiles, every custom datasource answers
+  # CAN RENOVATE RUN HERE (scripts/ci/renovate-health.mjs says why): its config compiles, every custom datasource answers
   # with releases, and it has no "Action Required" issue open. From 2026-10-22 Renovate refused our config at init, said
   # so only in issue #74, and three update PRs froze for a month. jsonata is installed here only, pinned, scripts off:
   # it evaluates our transforms the way Renovate does, and is no dependency of clode.
@@ -61,7 +61,7 @@ jobs:
         run: |
           set -euo pipefail
           npm i --no-save --ignore-scripts --prefix "$RUNNER_TEMP/jsonata" jsonata@2.0.6 2>&1 | tail -1
-          node scripts/renovate-health.mjs --jsonata "$RUNNER_TEMP/jsonata/node_modules/jsonata"
+          node scripts/ci/renovate-health.mjs --jsonata "$RUNNER_TEMP/jsonata/node_modules/jsonata"
 
   anchors:
     runs-on: ubuntu-latest
@@ -108,7 +108,7 @@ jobs:
           echo "provider: $PROV"
           echo "provider=$PROV" >> "$GITHUB_OUTPUT"
           echo "$VER" > "$RUNNER_TEMP/upstream-version"
-          node scripts/upstream-drift-check.mjs "$PROV" "$VER"
+          node scripts/ci/upstream-drift-check.mjs "$PROV" "$VER"
 
       # THE CARVE-TIME TEXT TRIPWIRES, against the same `next` bundle. ci.yml runs them only
       # against the text oracle (the native libexec/unicode-text.cjs was generated from), so
@@ -283,7 +283,7 @@ jobs:
   # DOES ANY PLATFORM'S CARVE REACH A Bun.ant MEMBER THE SHIM DOES NOT ACCOUNT FOR? The surface is per
   # platform, and each CI build gate carves only its own runner's provider: 2.1.332's windowsPolicyValue lived only in
   # the win32 carves, so it surfaced on Windows CI after the pin had already moved (2026-11-26). This carves all eight
-  # platforms of `next` and of the pin, every day, before anyone bumps (scripts/every-carve.mjs). A download that fails
+  # platforms of `next` and of the pin, every day, before anyone bumps (scripts/ci/every-carve.mjs). A download that fails
   # is reported NOT MEASURED and fails the job: an unmeasured platform is never read as clean.
   every-carve:
     name: does any platform's carve reach an unaccounted Bun.ant member?
@@ -298,10 +298,10 @@ jobs:
         with:
           node-version-file: .tool-versions
       - name: The pin, every platform
-        run: node scripts/every-carve.mjs --version pin --cache "$RUNNER_TEMP/upstream-carves"
+        run: node scripts/ci/every-carve.mjs --version pin --cache "$RUNNER_TEMP/upstream-carves"
       - name: "`next`, every platform"
         if: success() || failure()
-        run: node scripts/every-carve.mjs --version "$(npm view @anthropic-ai/claude-code@next version)" --cache "$RUNNER_TEMP/upstream-carves"
+        run: node scripts/ci/every-carve.mjs --version "$(npm view @anthropic-ai/claude-code@next version)" --cache "$RUNNER_TEMP/upstream-carves"
 
   # THE SECOND DAILY QUESTION: does a quaude built from the PINNED bundle still BOOT?
   #
@@ -391,4 +391,4 @@ jobs:
       # The runner's own `xz` decodes DragonFly's packagesite.pkg (node has no xz); without it
       # that leg reports UNCHECKED, loudly.
       - name: Every guest-packages name resolves in its guest's live catalog
-        run: node scripts/guest-packages-check.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+        run: node scripts/ci/guest-packages-check.mjs | tee -a "$GITHUB_STEP_SUMMARY"

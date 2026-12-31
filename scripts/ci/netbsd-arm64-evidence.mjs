@@ -2,7 +2,7 @@
 // THE NETBSD/ARM64 CELLS, DRIVEN ON THE LOCAL VM (USER RULING 2026-11-21, every-tool ruling E11): the ONE re-run
 // command for the driven-local evidence that test/build-gates/tool-coverage-gates.test.cjs judges (LOCAL_CELL_RUNS).
 //
-//   node scripts/netbsd-arm64-evidence.mjs [--port 2230] [--host localhost] [--keep]
+//   node scripts/ci/netbsd-arm64-evidence.mjs [--port 2230] [--host localhost] [--keep]
 //
 // netbsd-arm64 is a shipping engine with no runner CI can drive at a usable speed: the emulated CI job this replaces
 // (netbsd-arm64-cells, TCG on an x64 runner) ran 10-18x slower than hardware, and upstream's fixed 20 s ripgrep timeout
@@ -27,17 +27,17 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import url, { pathToFileURL } from 'node:url';
 import { MIN, TIMEOUT_SCALE, FILES, LANES, SECRET, tarballFindings, sha256File, layOutBox, buildEngineAndFetch, buildQuaude, installHarness,
-  runLanes, readTestRecords, gitIn, dirtyBut, packTree, commander, openBox, unpackInBox, fetchLogs, removeBox } from './lib/rig-run.mjs';
+  runLanes, readTestRecords, gitIn, dirtyBut, packTree, commander, openBox, unpackInBox, fetchLogs, removeBox } from '../lib/rig-run.mjs';
 
 // The lanes, the tarball's rule and how the guest is driven are scripts/lib/rig-run.mjs's, shared with the matrix's
-// recorder (scripts/fidelity-matrix-record.mjs); what this record holds, and how it is judged, is this file's.
+// recorder (scripts/ci/fidelity-matrix-record.mjs); what this record holds, and how it is judged, is this file's.
 export { TIMEOUT_SCALE, FILES, LANES, SECRET, tarballFindings };
 
-const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 export const RUN = 'netbsd-arm64-vm';
 export const ENGINE = 'netbsd-arm64';
 export const EVIDENCE = 'test/fidelity/evidence/netbsd-arm64.json';
-export const COMMAND = 'node scripts/netbsd-arm64-evidence.mjs';
+export const COMMAND = 'node scripts/ci/netbsd-arm64-evidence.mjs';
 
 // A RE-RUN UNTIL GREEN IS VISIBLE. The record already in the tree (committed, or a red run's left uncommitted) at the
 // same engine and quaude (the product under test; a driver edit does not reset it) hands on its attempts and failures:
@@ -120,7 +120,7 @@ async function main(argv) {
   try {
     unpackInBox(guest, dir, tgz);
     say('building and driving in the guest (about 6 min measured; the timeouts allow far more)');
-    const g = guest.run(`cd ${dir}/repo && /opt/pkg/bin/node scripts/netbsd-arm64-evidence.mjs --in-guest ${dir}`, { timeout: 180 * MIN, inherit: true });
+    const g = guest.run(`cd ${dir}/repo && /opt/pkg/bin/node scripts/ci/netbsd-arm64-evidence.mjs --in-guest ${dir}`, { timeout: 180 * MIN, inherit: true });
     // the logs, for whoever reads a red result
     const logs = fetchLogs(guest, dir, local);
     if (logs) say(`guest logs: ${logs}`);

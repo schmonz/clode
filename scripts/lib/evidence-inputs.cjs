@@ -14,7 +14,7 @@
 //           never hand-listed. A tightened assertion or a harness edit is a check the evidence never ran, so it asks
 //           for a re-run; it also means the evidence is bound to the drivers' CONTENT, not to their line numbers.
 // Content-addressed only (path + sha256 per file, byte-sorted), so it is the same on every host: the tree checks out
-// LF everywhere (.gitattributes). The evidence writer (scripts/netbsd-arm64-evidence.mjs) records all three at the commit it
+// LF everywhere (.gitattributes). The evidence writer (scripts/ci/netbsd-arm64-evidence.mjs) records all three at the commit it
 // ran; test/build-gates/tool-coverage-gates.test.cjs compares them with the tree it judges, and a difference turns its
 // verdict red, naming the re-run command. Wider than strictly needed on purpose: an edit that cannot change a cell
 // still asks for a re-run, while a narrower set could let one that does slip past.

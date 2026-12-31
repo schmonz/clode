@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { jobBlocks, CI, SUITE } = require('../ci-gates.cjs');
 
-const { rowsOfCall } = require('../../scripts/suite-rows.cjs');
+const { rowsOfCall } = require('../../scripts/ci/suite-rows.cjs');
 
 const REPO = path.join(__dirname, '../..');
 const MATRIX_DIR = 'test/fidelity/matrix/';   // the matrix's own tests, which report nothing about a subject

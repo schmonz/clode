@@ -54,8 +54,8 @@ test('evidence tarball: an untracked extra, a missing file and every secret name
 
 // THE RULE IS IN ONE PLACE, so every recorder that ships the tree to such a box ships it through that place: packTree, which
 // refuses on a finding above. A tar, scp or rsync of its own would be a tarball nobody checked.
-const RECORDERS = { 'scripts/netbsd-arm64-evidence.mjs': require('../../scripts/netbsd-arm64-evidence.mjs'),
-  'scripts/fidelity-matrix-record.mjs': require('../../scripts/fidelity-matrix-record.mjs') };
+const RECORDERS = { 'scripts/ci/netbsd-arm64-evidence.mjs': require('../../scripts/ci/netbsd-arm64-evidence.mjs'),
+  'scripts/ci/fidelity-matrix-record.mjs': require('../../scripts/ci/fidelity-matrix-record.mjs') };
 guardTests(defineGuard({
   name: 'rig-tree-ships-through-packTree',
   floor: 2,

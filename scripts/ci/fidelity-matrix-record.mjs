@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // fidelity-matrix-record.mjs — record the fidelity-matrix cells of a machine CI cannot drive, into the repository.
 //
-//   node scripts/fidelity-matrix-record.mjs --platform netbsd-arm64 [test files...]
-//   node scripts/fidelity-matrix-record.mjs --platform darwin-x64-10.9 --host <ssh host> [test files...]
-//   node scripts/fidelity-matrix-record.mjs --platform darwin-arm64 --real-token
-//   node scripts/fidelity-matrix-record.mjs --reference [--provider <native binary>]
+//   node scripts/ci/fidelity-matrix-record.mjs --platform netbsd-arm64 [test files...]
+//   node scripts/ci/fidelity-matrix-record.mjs --platform darwin-x64-10.9 --host <ssh host> [test files...]
+//   node scripts/ci/fidelity-matrix-record.mjs --platform darwin-arm64 --real-token
+//   node scripts/ci/fidelity-matrix-record.mjs --reference [--provider <native binary>]
 //
 //   --platform <id>   the box: one of RIGS below. It is driven over ssh when --host names it (netbsd-arm64 defaults to
 //                     the local VM, localhost:2230), here when this machine is that platform.
@@ -45,20 +45,20 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import url, { pathToFileURL } from 'node:url';
-import { recipe, gitSource, worktreeSource } from './engine-recipe.cjs';
+import { recipe, gitSource, worktreeSource } from '../engine-recipe.cjs';
 import { MIN, TIMEOUT_SCALE, FILES, LANES, layOutBox, fetchedProvider, buildEngineAndFetch, buildQuaude, installHarness, runLanes, gitIn, dirtyBut,
-  packTree, commander, openBox, unpackInBox, putInBox, fetchLogs, removeBox } from './lib/rig-run.mjs';
+  packTree, commander, openBox, unpackInBox, putInBox, fetchLogs, removeBox } from '../lib/rig-run.mjs';
 
-const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(import.meta.url);
-const R = require('../test/fidelity/matrix/recorded-reference.cjs');
-const { hostPlatform, readResults, readMarks, readJsonl, RIG_RESULTS } = require('../test/fidelity/matrix/report-cell.cjs');
-const { identityOfRecord, compileNamed, NAMED } = require('../test/fidelity/matrix/gate.cjs');
-const { cellKey, judge, entryFor, standing, oweText } = require('../test/fidelity/matrix/model.cjs');
-const { NODE_API_PROVIDERS } = require('../test/fidelity/matrix/rows/node-api.cjs');
+const R = require('../../test/fidelity/matrix/recorded-reference.cjs');
+const { hostPlatform, readResults, readMarks, readJsonl, RIG_RESULTS } = require('../../test/fidelity/matrix/report-cell.cjs');
+const { identityOfRecord, compileNamed, NAMED } = require('../../test/fidelity/matrix/gate.cjs');
+const { cellKey, judge, entryFor, standing, oweText } = require('../../test/fidelity/matrix/model.cjs');
+const { NODE_API_PROVIDERS } = require('../../test/fidelity/matrix/rows/node-api.cjs');
 
 const LIVE = ['test/fidelity/interactive-live-turn.test.cjs'];
-const SELF = 'scripts/fidelity-matrix-record.mjs';
+const SELF = 'scripts/ci/fidelity-matrix-record.mjs';
 const SYSTEM_BIN = ['/usr/bin', '/bin', '/usr/sbin', '/sbin'];
 // The boxes. `files`: the provider tests that have a reference there: the tool drivers against upstream's recording, and
 // node-shim's against the box's own node.
@@ -389,7 +389,7 @@ function recordReference(a) {
     Object.assign(env, { CLODE_CACHE: path.join(dir, 'cache'), CLODE_DEPS: path.join(dir, 'deps'), CLODE_STATE_ROOT: path.join(dir, 'state') });
     let provider = a.provider && path.resolve(a.provider);
     if (!provider) {
-      const pin = require('../libexec/upstream-pin.cjs').upstreamPin(REPO);
+      const pin = require('../../libexec/upstream-pin.cjs').upstreamPin(REPO);
       say(`fetching the pinned provider ${pin}`);
       const r = spawnSync(process.execPath, ['scripts/stage0.mjs', 'fetch', 'claude', pin], { cwd: REPO, env, stdio: 'inherit', timeout: 30 * MIN });
       if (r.status !== 0) throw new Error(`fetching the provider exited ${r.status}`);
@@ -428,7 +428,7 @@ export async function main(argv, { here, login, runBox = inBox, record = recordR
   const a = parseArgs(argv, { here });
   if (a.realToken) {
     // Check before packing the tree and again before the staged copy builds or fetches.
-    const check = login || require('../test/lib/borrowed-login.cjs').loginProblem;
+    const check = login || require('../../test/lib/borrowed-login.cjs').loginProblem;
     const why = check({ realHome: os.homedir() });
     if (why) throw new Error(`no live turn was started: ${why}. ${NO_LIVE_MEASUREMENT}${preflightHistory(a, resultsDir)}`);
   }

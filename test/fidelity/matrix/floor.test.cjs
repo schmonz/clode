@@ -82,7 +82,7 @@ test('the report prints what the ledger computed, from the matrix\'s results, an
   const { identityFor } = require('./report-cell.cjs');
   const identity = identityFor(['test/fidelity/slash-command-diff.test.cjs']);
   fs.writeFileSync(path.join(dir, 'x.jsonl'), `${FLOOR.slice(0, 5).map((id) => JSON.stringify(rec(id, 'freebsd-amd64', { identity, driverFiles: ['test/fidelity/slash-command-diff.test.cjs'] }))).join('\n')}\n`);
-  const run = (d) => spawnSync(process.execPath, [path.join(REPO, 'scripts', 'fidelity-ledger.mjs')], { encoding: 'utf8',
+  const run = (d) => spawnSync(process.execPath, [path.join(REPO, 'scripts', 'ci', 'fidelity-ledger.mjs')], { encoding: 'utf8',
     env: { ...process.env, CLODE_MATRIX_RESULTS: d } });
   const r = run(dir);
   assert.strictEqual(r.status, 0, r.stderr);
@@ -107,7 +107,7 @@ guardTests(defineGuard({
   scan: ({ text, sources }) => {
     const findings = [];
     const at = text.indexOf('\nDated rows from');
-    if (!/FROZEN 2026-12-26[\s\S]*fidelity[\s>]+matrix[\s\S]*node scripts\/fidelity-matrix\.mjs/.test(text.slice(0, Math.max(at, 0)))) {
+    if (!/FROZEN 2026-12-26[\s\S]*fidelity[\s>]+matrix[\s\S]*node scripts\/ci\/fidelity-matrix\.mjs/.test(text.slice(0, Math.max(at, 0)))) {
       findings.push('RESULTS.md no longer opens by saying it is frozen and that the fidelity matrix has the results');
     }
     if (crypto.createHash('sha256').update(text.slice(Math.max(at, 0))).digest('hex') !== FROZEN_BODY) {

@@ -192,7 +192,7 @@ const LEAD_NOT_DIAGNOSIS = [
 
 const CONFIRM_IT_YOURSELF =
   'None of the above is evidence. Evidence is `node libexec/extract-claude-js.cjs\n'
-  + '<binary> /tmp/cli.cjs` and `node scripts/upstream-drift-check.mjs <binary>` run\n'
+  + '<binary> /tmp/cli.cjs` and `node scripts/ci/upstream-drift-check.mjs <binary>` run\n'
   + 'against the actual bundle.';
 
 export function renderText(sel, opts = {}) {

@@ -195,7 +195,7 @@ const VERDICTS = [
   { name: 'CLODE_TRACE_LOG', verdict: 'env-only', because: PLUMBING_BECAUSE },
   { name: 'CLODE_WATCH_DIR', verdict: 'env-only', because: PLUMBING_BECAUSE },
   { name: 'CLODE_MATRIX_RESULTS', verdict: 'env-only',
-    because: 'scripts/fidelity-matrix.mjs\'s default results directory (the reportCell records CI collected), the same '
+    because: 'scripts/ci/fidelity-matrix.mjs\'s default results directory (the reportCell records CI collected), the same '
       + 'variable the fidelity-matrix gate reads: it changes what the REPORT judges, never anything built' },
 
   // ---- Shim diagnostics — decided already, used verbatim. ----

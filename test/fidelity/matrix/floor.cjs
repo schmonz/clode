@@ -1,6 +1,6 @@
 'use strict';
 // floor.cjs — the fidelity ledger: which published run-targets clear the floor, computed from the matrix's cells
-// (fidelity-matrix Task 10). scripts/fidelity-ledger.mjs prints it.
+// (fidelity-matrix Task 10). scripts/ci/fidelity-ledger.mjs prints it.
 //
 // THE FLOOR is six RECIPE.md rows, all green for quaude on the run-target's own platform. MAINTAINER RULING 2026-08-04:
 // tier 1 is strict, no partial credit. A named divergence is a known difference, so it is not green here.

@@ -4,7 +4,7 @@
 // from, so CI installs EXACTLY that native as the text oracle. One source: the header.
 //
 // It judges, it is never built from: the text gates (test/fidelity/text-differential,
-// test/unicode-data-fresh, scripts/cell-profile-diff.cjs) SKIP or refuse against any other
+// test/unicode-data-fresh, scripts/ci/cell-profile-diff.cjs) SKIP or refuse against any other
 // native (ruling R11), so a CI job that installed the wrong one would go green having judged
 // nothing. UPSTREAM_PIN is a different question (what quaude is built from) and may lag.
 //

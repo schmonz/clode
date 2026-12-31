@@ -236,7 +236,7 @@ nothing, so the fidelity matrix has no cell from it and G7 is unmeasured on thes
 
 ## Recording matrix cells
 
-The fidelity matrix (`node scripts/fidelity-matrix.mjs`) has first-ring platforms CI cannot drive. One command records
+The fidelity matrix (`node scripts/ci/fidelity-matrix.mjs`) has first-ring platforms CI cannot drive. One command records
 their cells into `test/fidelity/matrix/results/<platform>.jsonl`; commit that file. It ships the committed tree
 (`git ls-files`) to a throwaway directory on the box, builds the engine and a quaude there, runs the provider tests, and
 prints what changed. It refuses a tree with uncommitted changes. naude is not a target on NetBSD or 10.9.
@@ -266,7 +266,7 @@ Boot it with `nb boot netbsd 10 arm64`, then, on the Mac that hosts it:
 
 ```
 ~/Documents/shared-trees/mavergreen-shipyard/.superpowers/tools/big-job --cpus 4 --minutes 60 --name "quaude: matrix rig netbsd" -- \
-  node scripts/fidelity-matrix-record.mjs --platform netbsd-arm64
+  node scripts/ci/fidelity-matrix-record.mjs --platform netbsd-arm64
 ```
 
 ### Mavericks (`darwin-x64-10.9`)
@@ -277,7 +277,7 @@ the run builds an esbuild with Go first. Run it from any checkout that can ssh t
 puts the box's own job queue in front of the work there:
 
 ```
-node scripts/fidelity-matrix-record.mjs --platform darwin-x64-10.9 --host ultimate-hat \
+node scripts/ci/fidelity-matrix-record.mjs --platform darwin-x64-10.9 --host ultimate-hat \
   --queue '~/Documents/code/trees/mavergreen-shipyard/.superpowers/tools/big-job --cpus 4 --minutes 180 --name matrix-rig --'
 ```
 
@@ -314,7 +314,7 @@ under `CLAUDE_CONFIG_DIR`, or one kept in a credentials file.
 
 ```
 ~/Documents/shared-trees/mavergreen-shipyard/.superpowers/tools/big-job --cpus 4 --minutes 60 --name "quaude: matrix live turn" -- \
-  node scripts/fidelity-matrix-record.mjs --platform darwin-arm64 --real-token
+  node scripts/ci/fidelity-matrix-record.mjs --platform darwin-arm64 --real-token
 ```
 
 ### Upstream's recorded answers
@@ -323,7 +323,7 @@ Re-record them on a macOS arm64 machine when the pin or one of the three tool te
 recording a box. Mock APIs, a temporary home, no login and no tokens:
 
 ```
-node scripts/fidelity-matrix-record.mjs --reference
+node scripts/ci/fidelity-matrix-record.mjs --reference
 ```
 
 ---
@@ -332,8 +332,8 @@ node scripts/fidelity-matrix-record.mjs --reference
 
 A result is a cell of the fidelity matrix, and a test writes it: run the test with `CLODE_MATRIX_OUT=<dir>` and it
 records what it judged, against which reference, on which engine, quaude and driver. CI's jobs upload theirs; a rig CI
-cannot reach commits its own with `node scripts/fidelity-matrix-record.mjs` (test/fidelity/matrix/results/). `node
-scripts/fidelity-matrix.mjs` prints the matrix, `npm run fidelity:ledger` which run-targets clear the floor.
+cannot reach commits its own with `node scripts/ci/fidelity-matrix-record.mjs` (test/fidelity/matrix/results/). `node
+scripts/ci/fidelity-matrix.mjs` prints the matrix, `npm run fidelity:ledger` which run-targets clear the floor.
 
 ### Blessing
 
@@ -351,8 +351,8 @@ list is empty.
 ```
 gh run download <run id> --pattern 'matrix-results-*' --dir <dir>
 export CLODE_MATRIX_PROVIDER_HOME=<home> CLODE_MATRIX_PROVIDER_HOME_MUSL=<home for musl>
-node scripts/fidelity-matrix.mjs --results <dir>          # read it first
-node scripts/fidelity-matrix.mjs --results <dir> --bless
+node scripts/ci/fidelity-matrix.mjs --results <dir>          # read it first
+node scripts/ci/fidelity-matrix.mjs --results <dir> --bless
 git diff test/fidelity/matrix/baseline.json && git commit test/fidelity/matrix/baseline.json
 ```
 

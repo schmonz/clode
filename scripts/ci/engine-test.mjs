@@ -6,8 +6,8 @@
  *
  * This is a PARALLEL entry point. It does not touch `npm test` (test/run.mjs).
  *
- *   node scripts/engine-test.mjs test/build/jsutil.test.cjs [...]
- *   node scripts/engine-test.mjs --compare test/build/jsutil.test.cjs
+ *   node scripts/ci/engine-test.mjs test/build/jsutil.test.cjs [...]
+ *   node scripts/ci/engine-test.mjs --compare test/build/jsutil.test.cjs
  */
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -16,7 +16,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const ROOT = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 function tjsPath() {
   if (process.env.CLODE_TJS) return process.env.CLODE_TJS;

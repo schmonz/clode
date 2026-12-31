@@ -145,7 +145,7 @@ runs:
       env:
         CLODE_GUEST_SCRIPT: ${{ inputs.script }}
         CLODE_GUEST_PACKAGES: ${{ inputs.packages }}
-        # Forwarded so a guest script that shells out to scripts/ci-ccache.sh's `report`
+        # Forwarded so a guest script that shells out to scripts/ci/ci-ccache.sh's `report`
         # case can ask actions/cache/usage for the repo-wide budget alongside the ccache
         # verdict (report_usage()). A container gets nothing from the host's environment
         # without an explicit `-e` below. Harmless to forward unconditionally: a script

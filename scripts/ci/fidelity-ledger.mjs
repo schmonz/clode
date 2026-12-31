@@ -2,7 +2,7 @@
 // The fidelity ledger, as a REPORT: which published run-targets clear the floor, computed from the fidelity matrix
 // (test/fidelity/matrix/floor.cjs says what the floor is, and why nothing here is typed by hand).
 //
-//   [CLODE_MATRIX_RESULTS=<dir>] node scripts/fidelity-ledger.mjs
+//   [CLODE_MATRIX_RESULTS=<dir>] node scripts/ci/fidelity-ledger.mjs
 //
 // The directory holds the cells CI's jobs recorded (the matrix-results-* artifacts of a run); without it only the rigs'
 // committed records are read.
@@ -15,7 +15,7 @@
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { FLOOR_ROWS, ledgerInputs, ledger } = require('../test/fidelity/matrix/floor.cjs');
+const { FLOOR_ROWS, ledgerInputs, ledger } = require('../../test/fidelity/matrix/floor.cjs');
 
 const ids = (rows) => rows.map((r) => r.replace(/^recipe:/, '')).join(',');
 const inputs = ledgerInputs();

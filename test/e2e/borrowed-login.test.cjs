@@ -84,7 +84,7 @@ describe('borrowed turn input', { concurrency: 3 }, () => {
 });
 
 test('only a validated local live recorder checks login, before staging anything', async () => {
-  const { main } = await import('../../scripts/fidelity-matrix-record.mjs');
+  const { main } = await import('../../scripts/ci/fidelity-matrix-record.mjs');
   const calls = [];
   const ops = { here: () => 'darwin-arm64', login: () => { calls.push('login'); return 'missing login'; },
     record: () => calls.push('record'), runBox: () => calls.push('box') };

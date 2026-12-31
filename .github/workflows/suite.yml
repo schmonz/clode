@@ -30,7 +30,7 @@ on:
   workflow_call:
     inputs:
       only:
-        description: "row subset (scripts/suite-rows.cjs): 'macos', 'notmacos' (ci.yml calls once for each, so that no other row waits for a macOS runner), or empty (every row)"
+        description: "row subset (scripts/ci/suite-rows.cjs): 'macos', 'notmacos' (ci.yml calls once for each, so that no other row waits for a macOS runner), or empty (every row)"
         type: string
         required: false
         default: ""
@@ -42,7 +42,7 @@ env:
   DISABLE_AUTOUPDATER: '1'
 
 jobs:
-  # Which rows this call runs, from scripts/suite-rows.cjs (its header says why the matrix is not written here).
+  # Which rows this call runs, from scripts/ci/suite-rows.cjs (its header says why the matrix is not written here).
   plan:
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
       - id: rows
         run: |
           set -euo pipefail
-          rows=$(node scripts/suite-rows.cjs '${{ inputs.only }}')
+          rows=$(node scripts/ci/suite-rows.cjs '${{ inputs.only }}')
           echo "$rows"
           echo "rows=$rows" >> "$GITHUB_OUTPUT"
 
@@ -175,7 +175,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           # zsh and mandoc: the shadow rows source their snapshot under zsh too (23 tests skipped "zsh is not installed
           # on this host" in every job), and e2e-man renders the man page with mandoc (test/skip-classes.cjs). ccache:
-          # test/ci/ccache-ci.test.cjs's scripts/ci-ccache.sh rows, which no job ran.
+          # test/ci/ccache-ci.test.cjs's scripts/ci/ci-ccache.sh rows, which no job ran.
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ugrep bfs zsh mandoc ccache
           for a in ugrep bfs zsh mandoc ccache; do
             command -v "$a" >/dev/null 2>&1 \

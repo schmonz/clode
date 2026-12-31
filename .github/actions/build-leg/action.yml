@@ -587,7 +587,7 @@ runs:
       shell: bash
       env:
         CCACHE_DIR: ${{ steps.mode.outputs.ccachedir }}
-      run: scripts/ci-ccache.sh provide ${{ inputs.leg }}
+      run: scripts/ci/ci-ccache.sh provide ${{ inputs.leg }}
 
     - name: Build tjs (native)
       if: steps.tjs-cache.outputs.cache-hit != 'true' && inputs.guest-platform == 'native' && inputs.cross-image == '' && inputs.cross-dockerfile == '' && inputs.netbsd-src == ''
@@ -712,7 +712,7 @@ runs:
           # runner.temp is under the /home/runner/work bind mount, so this is the very file
           # "Engine phases refused nothing" checks on the runner.
           export CLODE_ENGINE_FLOOR_LOG="${{ runner.temp }}/engine-floor.log"
-          sh scripts/ci-ccache.sh provide ${{ inputs.leg }}
+          sh scripts/ci/ci-ccache.sh provide ${{ inputs.leg }}
           # A STEP ID, AND `--needs assume` IS LOAD-BEARING HERE (runner-step-mode,
           # 2026-09-21). This container has no node and cannot run a source phase: the
           # patched tree was constructed on the RUNNER and is visible here only because
@@ -720,7 +720,7 @@ runs:
           # drag engine.bytecode and engine.source in behind it. `--needs assume` runs the
           # compile alone and still refuses if the synced-in tree is not there.
           ./build.sh --only engine.compile --needs assume
-          sh scripts/ci-ccache.sh report ${{ inputs.leg }}
+          sh scripts/ci/ci-ccache.sh report ${{ inputs.leg }}
 
     # Cross-build the engine inside a toolchain image on the ubuntu runner —
     # the generic exec=cross path. The source phase already ran on the host
@@ -811,13 +811,13 @@ runs:
         # steps.mode.outputs.ccachedir. All three of these images are apt-based — ubuntu
         # 24.04 for the pinned ghcr gcc-powerpc-apple-darwin8 (read out of its config
         # blob), debian:bookworm-slim for ci/osxcross-darwin, debian:trixie for the
-        # riscv64/s390x legs — so scripts/ci-ccache.sh's apt branch covers every one.
+        # riscv64/s390x legs — so scripts/ci/ci-ccache.sh's apt branch covers every one.
         CCACHE_DIR: /scratch/ccache
         # What the RUNNER calls itself, asked of the resolver rather than spelled twice.
         # The container is the same machine's kernel and the same architecture, and this
         # pins both sides to one string instead of two independent uname derivations.
         HOST_TARGET: ${{ steps.bootstrap-tag.outputs.host-target }}
-        # For scripts/ci-ccache.sh's `report` case, which asks actions/cache/usage for the
+        # For scripts/ci/ci-ccache.sh's `report` case, which asks actions/cache/usage for the
         # repo-wide budget alongside the verdict (report_usage()) -- explicit, since a
         # container gets nothing from the host's environment without an `-e`. Degrades to
         # "usage unknown" if this image has no curl, or the caller has not granted
@@ -843,7 +843,7 @@ runs:
           # NO nodejs install (node-removal-bootstrap-design.md §3 step 3). It used to be
           # `if ! command -v node; then apt-get install nodejs; fi` + `node --version`,
           # and scripts/build-tjs.cjs was the only thing in here that wanted it: the rest
-          # of this script is apt, mkdir, exports and scripts/ci-ccache.sh, which is pure
+          # of this script is apt, mkdir, exports and scripts/ci/ci-ccache.sh, which is pure
           # sh. It now runs under the engine the step above left in the workspace.
           # /scratch is runner.temp bind-mounted alongside /w: vendor (already
           # constructed on the host by the earlier native "Construct the
@@ -864,12 +864,12 @@ runs:
           # because this container IS the machine the engine runs on.
           export CLODE_CACHE=/w/.matrix/bootstrap-cache
           export CLODE_BOOTSTRAP_HOST_TARGET="$HOST_TARGET"
-          sh scripts/ci-ccache.sh provide "$LEG"
+          sh scripts/ci/ci-ccache.sh provide "$LEG"
           # A STEP ID + --needs assume, same shape and same reason as the alpine guest:
           # no node in this image, and the patched tree arrived at /scratch from the
           # runner rather than being built here.
           ./build.sh --only engine.compile --needs assume
-          sh scripts/ci-ccache.sh report "$LEG"
+          sh scripts/ci/ci-ccache.sh report "$LEG"
         '
 
     # ---- NetBSD build.sh cross legs (netbsd-m68k): the other exec=cross path.
@@ -945,7 +945,7 @@ runs:
     # the next such question answerable from the logs instead of from a hunch.
     #
     # GITHUB_TOKEN, passed explicitly: a composite step does not inherit it as an env var
-    # just because the workflow has one — scripts/ci-ccache.sh's `report` case reads it to
+    # just because the workflow has one — scripts/ci/ci-ccache.sh's `report` case reads it to
     # ask actions/cache/usage for the repo-wide budget alongside the verdict (see that
     # script's report_usage()). GITHUB_REPOSITORY needs no passthrough; it is already one
     # of the default env vars every runner step gets. The calling workflow must grant the
@@ -958,7 +958,7 @@ runs:
       env:
         CCACHE_DIR: ${{ steps.mode.outputs.ccachedir }}
         GITHUB_TOKEN: ${{ github.token }}
-      run: scripts/ci-ccache.sh report ${{ inputs.leg }}
+      run: scripts/ci/ci-ccache.sh report ${{ inputs.leg }}
 
     # The save half of the split explained at the restore step: conditional on a build
     # having HAPPENED (a tjs-cache hit compiled nothing, so there is nothing new to

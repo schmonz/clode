@@ -35,9 +35,9 @@ import { gunzipSync, zstdDecompressSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { legsFor, GUEST_HOLDS } from './tjs-legs.mjs';
+import { legsFor, GUEST_HOLDS } from '../tjs-legs.mjs';
 
-const { compareVersions } = createRequire(import.meta.url)('../libexec/version-compare.cjs');
+const { compareVersions } = createRequire(import.meta.url)('../../libexec/version-compare.cjs');
 export { GUEST_HOLDS };
 
 // ---------------------------------------------------------------- planning (pure)

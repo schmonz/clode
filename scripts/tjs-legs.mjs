@@ -94,7 +94,7 @@ export function guestTimeout(leg) {
 // `// renovate:` annotations below + customDatasources in
 // .github/renovate.json — its built-in datasources can't read cpa's
 // release-asset catalogs, but its custom ones can); the weekly
-// scripts/check-guest-versions.mjs sweep backstops implicit pins, floor
+// scripts/ci/check-guest-versions.mjs sweep backstops implicit pins, floor
 // existence, and runner labels.
 
 import { pathToFileURL } from 'node:url';
@@ -108,7 +108,7 @@ export const NETBSD_SRC = '69ab42292f4815d2b8cbb3e43501eba81b7e0c09';
 
 // GUEST PACKAGES HELD AT ONE VERSION, `name@version` in a leg's guest-packages. `bad` is every newer build known not to
 // work, spelled whole as the catalog does (release, OS, branch, time); `lift` is what ends the hold.
-// scripts/guest-packages-check.mjs (daily, upstream-drift.yml) goes red when the catalog offers a version newer than all of
+// scripts/ci/guest-packages-check.mjs (daily, upstream-drift.yml) goes red when the catalog offers a version newer than all of
 // `bad`, or another build of a bad one (a repair under the same number), and when it no longer offers the held one.
 //
 // ooce/library/libuv 1.51.0 (2026-12-26): OmniOS published 1.53.0 on 2026-12-19, the first libuv to use posix_spawn off
@@ -129,7 +129,7 @@ const LEGS = [
   // Release builds on the OLDEST arm64 runner GitHub still hosts (the 2026-07-11
   // policy, 22bd1e3); ci rides the newest (macos-26). That was macos-14 until GitHub
   // retired it for arm64 on 2026-11-02 (release dry run 44653527211 was cancelled on
-  // it), so now macos-15. The labels allowed here live in scripts/runner-labels.cjs.
+  // it), so now macos-15. The labels allowed here live in scripts/ci/runner-labels.cjs.
   //
   // THE 11.0 FLOOR WAS A LABEL, NOT A FACT, until 2026-11-19. This leg set no
   // macos-min, so clang took the deployment target from the runner: the arm64 slice of

@@ -17,7 +17,7 @@
 // identically elsewhere.
 //
 // COMMITTED RESULTS. A box CI cannot drive (the NetBSD VM, the Mavericks machine, the user's own Mac) records its cells
-// with scripts/fidelity-matrix-record.mjs into results/<platform>.jsonl, committed. readRigResults() reads them, and the
+// with scripts/ci/fidelity-matrix-record.mjs into results/<platform>.jsonl, committed. readRigResults() reads them, and the
 // gate judges them beside whatever CI collected, by the same rule: a record whose identity is not this tree's is stale.
 // They are kept apart from readResults(dir) so that a CI download that fetched nothing still reads as nothing.
 //

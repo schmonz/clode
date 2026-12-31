@@ -12,7 +12,7 @@
 // An access token that has expired is not lent: the turn is then not logged in, and `problem()` says what to do.
 //
 // SO A TURN HERE DOES NOT TEST a client's own read of the real Keychain, a refresh, or the write-back after one
-// (scripts/fidelity-matrix-record.mjs says so on the record it keeps).
+// (scripts/ci/fidelity-matrix-record.mjs says so on the record it keeps).
 //
 // A TURN THAT WAS REFUSED says so in `problem`. `lenderRefused`: the client asked for the login as it should and could not have it:
 // denied at the Keychain's prompt, the prompt left unanswered, the Keychain unavailable, the token expired. That is nobody's

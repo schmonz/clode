@@ -384,7 +384,7 @@ function corpusWraps() {
 // the `X` slot, is one string. Templates close with a code point of nonzero width where a
 // zero-width X would otherwise leave nothing to compare. `narrow: false` runs it with
 // ambiguousIsNarrow false. This is the sweep that fixed CLUSTER-DATA-16's version and found
-// CC-CONTROLS-ONLY and the WIDTH-* rules (scripts/cell-profile-diff.cjs --corpus sweep).
+// CC-CONTROLS-ONLY and the WIDTH-* rules (scripts/ci/cell-profile-diff.cjs --corpus sweep).
 const CELL_SWEEP_TEMPLATES = [
   { pre: [], post: [] }, { pre: [], post: [], narrow: false },
   { pre: [0x61], post: [0x903] }, { pre: [], post: [0x61, 0x903] }, { pre: [0x1100], post: [0x903] },

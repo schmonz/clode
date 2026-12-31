@@ -55,7 +55,7 @@ const GENERATOR_SHA = ucd.sha256Text(fs.readFileSync(__filename, 'utf8'));
 // get no GB9c join), 17.0.0 ExtPict 689 (U+2701, U+2605 ... are still pictographic);
 // 15.1.0 GCB misses 51 and 15.1.0 InCB 1303. So the cell tables come from 16.0.0 and no
 // guess is involved: a version that matched nothing would have stopped the work.
-// scripts/cell-profile-diff.cjs re-measures it (its `sweep` corpus) on every run.
+// scripts/ci/cell-profile-diff.cjs re-measures it (its `sweep` corpus) on every run.
 const CELL_UNICODE = '16.0.0';
 
 // Per-code-point width from native: the CellSegmenter advance of the one-code-point

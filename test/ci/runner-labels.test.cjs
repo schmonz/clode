@@ -1,6 +1,6 @@
 'use strict';
 // Every GitHub-hosted runner label this repo runs on is ALLOWED and none is RETIRED
-// (scripts/runner-labels.cjs). Release dry run 44653527211: the darwin-arm64 slice was
+// (scripts/ci/runner-labels.cjs). Release dry run 44653527211: the darwin-arm64 slice was
 // pinned to `macos-14`, retired for arm64 on 2026-11-02, and GitHub cancelled the leg
 // instantly ("The configuration 'macos-14-arm64-us-default' is not supported") halfway
 // through a release. This makes that a named red row on every push instead.
@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { ALLOWED, RETIRED, labelsIn, parseRunnerReadme } = require('../../scripts/runner-labels.cjs');
+const { ALLOWED, RETIRED, labelsIn, parseRunnerReadme } = require('../../scripts/ci/runner-labels.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 
@@ -34,7 +34,7 @@ function scanRunnerLabels({ files, allowed, retired }) {
     for (const l of labelsIn(text)) {
       examined++;
       if (retired[l]) findings.push(`${file}: runner label ${l} is RETIRED — ${retired[l]}`);
-      else if (!allowed.includes(l)) findings.push(`${file}: runner label ${l} is not in scripts/runner-labels.cjs ALLOWED (add it there first)`);
+      else if (!allowed.includes(l)) findings.push(`${file}: runner label ${l} is not in scripts/ci/runner-labels.cjs ALLOWED (add it there first)`);
     }
   }
   return { findings, examined };
@@ -70,7 +70,7 @@ for (const [label, text] of [
 ]) {
   test(`an unlisted label is a finding, whatever its shape: ${label}`, () => {
     const r = scanRunnerLabels({ files: [{ file: 'x.yml', text }], allowed: ALLOWED, retired: RETIRED });
-    assert.deepStrictEqual(r.findings, [`x.yml: runner label ${label} is not in scripts/runner-labels.cjs ALLOWED (add it there first)`]);
+    assert.deepStrictEqual(r.findings, [`x.yml: runner label ${label} is not in scripts/ci/runner-labels.cjs ALLOWED (add it there first)`]);
   });
 }
 

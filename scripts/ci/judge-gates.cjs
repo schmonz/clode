@@ -2,7 +2,7 @@
 'use strict';
 // CI's gates-ran-in-ci verdict for ONE job, on records made HERE, before a push.
 //
-//   node scripts/judge-gates.cjs <job-id> <records.jsonl | dir> ...
+//   node scripts/ci/judge-gates.cjs <job-id> <records.jsonl | dir> ...
 //
 // The records are test/cell-reporter.mjs's (one JSON line per finished test), from a local run of that job's own file
 // set: scripts/probe/linux-oracle.sh does node-shim-oracle in its container, scripts/probe/darwin-oracle.sh does
@@ -20,7 +20,7 @@
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const G = require('../test/ci-gates.cjs');
+const G = require('../../test/ci-gates.cjs');
 
 function judge(jobId, recordPaths, { registry = G.loadRegistry() } = {}) {
   const job = G.MANIFEST.jobs.find((j) => j.id === jobId);

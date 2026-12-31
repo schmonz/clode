@@ -18,7 +18,7 @@ const { defineGuard, guardTests } = require('../../guard.cjs');
 const { makeToolCellLedger } = require('../../lib/tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 
-const REC = require('../../../scripts/fidelity-matrix-record.mjs');
+const REC = require('../../../scripts/ci/fidelity-matrix-record.mjs');
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const DRIVER = 'test/fidelity/webfetch.test.cjs';
 const ROW = 'tool:WebFetch:print';
@@ -430,10 +430,10 @@ guardTests(defineGuard({
 test('which upstream observations are stale is said', (t) => {
   const all = R.readObservations();
   const stale = all.filter((o) => R.staleness(o)).length;
-  t.diagnostic(stale ? `WARNING: ${stale} of ${all.length} recorded upstream observations are stale: node scripts/fidelity-matrix-record.mjs --reference` : `${all.length} recorded upstream observations, none stale`);
+  t.diagnostic(stale ? `WARNING: ${stale} of ${all.length} recorded upstream observations are stale: node scripts/ci/fidelity-matrix-record.mjs --reference` : `${all.length} recorded upstream observations, none stale`);
 });
 
-// THE RECORDER (scripts/fidelity-matrix-record.mjs), without a box.
+// THE RECORDER (scripts/ci/fidelity-matrix-record.mjs), without a box.
 const { FILES } = require('../../../scripts/lib/rig-run.mjs');
 const at = (platform) => ({ here: () => platform });
 

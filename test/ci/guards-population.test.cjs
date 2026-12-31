@@ -745,10 +745,10 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/build-runner.cjs',
     'scripts/build-scratch.cjs',  // stageExecutable refuses directory destinations, born controlled
     'scripts/probe/carve-probe.mjs',
-    'scripts/fidelity-matrix-record.mjs',  // ADDED 2026-12-26: the rigs' matrix recorder ships the tree only through the checked tarball (born controlled by evidence-tarball-gates)
+    'scripts/ci/fidelity-matrix-record.mjs',  // ADDED 2026-12-26: the rigs' matrix recorder ships the tree only through the checked tarball (born controlled by evidence-tarball-gates)
     'scripts/gen/gen-rg-regex-data.cjs',
     'scripts/gen/gen-rg-types.cjs',
-    'scripts/guest-packages-check.mjs',  // ADDED 2026-11-24: the guest-package catalog check (a missing guest package fails before a VM boots; new gate, born controlled)
+    'scripts/ci/guest-packages-check.mjs',  // ADDED 2026-11-24: the guest-package catalog check (a missing guest package fails before a VM boots; new gate, born controlled)
     'scripts/gen/gen-unicode-data.cjs',  // ADDED 2026-11-22: the table-version check (chooseIntl; new gate, born controlled by unicode-intl-gates)
     'scripts/lib/native-intl.cjs',  // ADDED 2026-11-22: which Intl may judge uax29 (intlVerdict; new gate, born controlled by unicode-intl-gates)
     'scripts/lib/paint-probe.cjs',
@@ -758,14 +758,14 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/lib/text-probe.cjs',
     'scripts/lib/tool-result.cjs',
     'scripts/lib/macho-floor.cjs',  // ADDED 2026-11-20: the build-leg macOS floor gate's verdict (new gate, born controlled)
-    'scripts/netbsd-arm64-evidence.mjs',  // ADDED 2026-11-21: the driven-local evidence writer's tarball rule (no secrets off the box; new gate, born controlled)
+    'scripts/ci/netbsd-arm64-evidence.mjs',  // ADDED 2026-11-21: the driven-local evidence writer's tarball rule (no secrets off the box; new gate, born controlled)
     'scripts/oracle-native-version.cjs',
     'scripts/patch-hunks.cjs',  // ADDED 2026-12-14: refuses a hunk git apply would place by nearest match (the canonical-LE reader hunk landed in the writer); born controlled by patch-hunks-gates
     'scripts/provision-bundle-inputs.cjs',  // ADDED 2026-12-27: refuses what npm left at another version or digest than txiki's lockfile pins (a Windows engine would bundle it); born controlled by bundle-inputs-pinned-gates
     'scripts/runtime-patches.mjs',  // runtime-patches-gates checks ambiguous and missing pins
     'scripts/probe/record-provider.mjs',  // ADDED 2026-11-24: --verify refuses a recorded native that changed mid-job (a gate since it judged every instrument, not only stage-provider's; born controlled by record-provider-gates)
     'scripts/gen/render-build-graph.cjs',
-    'scripts/renovate-health.mjs',  // ADDED 2026-11-25: Renovate can run here (config compiles, datasources answer, no Action Required issue; new gate, born controlled by renovate-config-gates)
+    'scripts/ci/renovate-health.mjs',  // ADDED 2026-11-25: Renovate can run here (config compiles, datasources answer, no Action Required issue; new gate, born controlled by renovate-config-gates)
   ].sort(),
   'the set of production modules counted as CONTROLLED changed. If a successor phase wrote '
   + 'a new guard, add its module here and lower UNCONTROLLED_GATE_BASELINE. If a guard '

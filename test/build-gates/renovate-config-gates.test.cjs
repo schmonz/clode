@@ -4,7 +4,7 @@
 // WHY A GUARD. From 2026-10-22 every Renovate run on this repo ended in `init` ("Invalid template in config path:
 // customDatasources.*.transformTemplates", exit 5): our JSONata wrote `{{ "version": ... }}`, a Handlebars mustache, and
 // a newer Renovate validates templates. No lookup ran, three update PRs froze for a month, and Renovate's own issue (#74)
-// was the only signal. scripts/renovate-health.mjs judges the live side daily (datasources answer, no "Action Required"
+// was the only signal. scripts/ci/renovate-health.mjs judges the live side daily (datasources answer, no "Action Required"
 // issue); this judges the checkout's config on every push, offline. The literal relative require below is load-bearing
 // for the population sweep (test/lib/guards-population.cjs).
 const fs = require('node:fs');
@@ -14,7 +14,7 @@ const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
-const { templateFindings, healthFindings } = require('../../scripts/renovate-health.mjs');
+const { templateFindings, healthFindings } = require('../../scripts/ci/renovate-health.mjs');
 
 // The cpa-netbsd transform as it was through 2026-11-25 (the shape all four had).
 const OCTOBER = '{ "releases": $[0].assets.name[$contains($, "-x86-64.qcow2")] ~> $map(function($n) {{ "version": '

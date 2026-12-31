@@ -185,7 +185,7 @@ test('ci tier: every release OS is exercised, exactly one leg per VM OS', () => 
   // haiku: was dropped from ci 2026-08-25 (user) while cross-platform-actions had no
   // beta6 guest image. SUPERSEDED 2026-08-27 — haiku-x64 is pinned to r1beta6 and
   // publishes again, so it is back in ci on its own merits. The "has a newer image
-  // appeared?" question is answered for EVERY VM leg by scripts/check-guest-versions.mjs,
+  // appeared?" question is answered for EVERY VM leg by scripts/ci/check-guest-versions.mjs,
   // weekly, against the pin; the bespoke scripts/haiku-image-watch.mjs that used to ask it
   // for haiku alone was retired 2026-08-31 (it compared against a hardcoded r1beta5 and so
   // reported our OWN adopted image as news, failing upstream-drift daily for four days).
@@ -755,7 +755,7 @@ test('version policy: ci rides the newest end, release the oldest floor', () => 
   const cin = (n) => ci.find((l) => l.leg === n);
   // The ci-os / ci-guest-version override mechanics, pinned to the known
   // ends from the 2026-07-11 catalog sweep. When a catalog moves, the
-  // freshness checker (scripts/check-guest-versions.mjs) flags it and these
+  // freshness checker (scripts/ci/check-guest-versions.mjs) flags it and these
   // pins move with the manifest.
   // Oldest STILL-HOSTED arm64 runner (macos-14 retired for arm64 2026-11-02). The OS
   // floor itself is now pinned by macos-min, not inherited from the runner.

@@ -23,7 +23,7 @@
 // gate FILES below, whose every test the job accounts for (the files linux-x64-pty and its siblings
 // used to account for by skip count).
 //
-// THE DEFAULT IS THE SUITE. test/run.mjs runs every test file, so every suite row (scripts/suite-rows.cjs: ubuntu,
+// THE DEFAULT IS THE SUITE. test/run.mjs runs every test file, so every suite row (scripts/ci/suite-rows.cjs: ubuntu,
 // windows, macOS, and musl in an Alpine container) must run, and pass, EVERY registered gate, except:
 //   PLACED  a gate a suite row cannot run, and the job(s) that must run it instead (with why);
 //   EXEMPT  a gate no CI job runs, by name, with the measured reason (or the BACKLOG entry).
@@ -42,7 +42,7 @@ const REPO = path.resolve(__dirname, '..');
 // ==========================================================================
 // THE JOBS that run gates. `id` is the artifact suffix (`gates-ran-<id>`); `workflow` and `job`
 // locate the text that runs the job (job null: the whole file, a composite action); `carries` are
-// strings that text must hold beyond the upload (for a suite row, that its matrix is scripts/suite-rows.cjs's). `engine` is
+// strings that text must hold beyond the upload (for a suite row, that its matrix is scripts/ci/suite-rows.cjs's). `engine` is
 // the leg whose engine the job downloads (tjs-<leg>) and runs: without it, the job's skips for want of one are that leg's.
 // ==========================================================================
 const CI = '.github/workflows/ci.yml';
@@ -56,7 +56,7 @@ const LEG = '.github/actions/build-leg/action.yml';
 const TJS_LEGS = require('../scripts/tjs-legs.mjs');
 const judgedLegs = (tier) => TJS_LEGS.legsFor(tier).filter((l) => !l['soft-fail']).map((l) => l.leg);
 const legJob = (leg) => ({ id: `leg-${leg}`, workflow: LEG, job: null, leg });
-const { suiteRows } = require('../scripts/suite-rows.cjs');
+const { suiteRows } = require('../scripts/ci/suite-rows.cjs');
 const MACOS_ROWS = new Set(suiteRows('macos').map((r) => `test-${r.row}`));
 const BSD_JOBS = ['netbsd', 'openbsd'].map((platform) => ({
   id: `${platform}-x64-blink`, workflow: CI, job: 'bsd-x64-blink', platform, arch: 'x64',
@@ -531,7 +531,7 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
       why.push(j.suite ? 'never sets CLODE_GATES_REPORT for test/run.mjs' : 'runs no test under test/cell-reporter.mjs');
     }
     for (const c of j.carries || []) if (!block.includes(c)) why.push(`does not carry "${c}"`);
-    // The engine it runs (a suite row's is its matrix row's, scripts/suite-rows.cjs; a second download may be bytes only).
+    // The engine it runs (a suite row's is its matrix row's, scripts/ci/suite-rows.cjs; a second download may be bytes only).
     if (!j.suite && !j.leg) {
       const got = [...block.matchAll(/\bname:\s*tjs-([\w-]+)/g)].map((m) => m[1]);
       if (got.length && !j.engine) findings.push(`job ${j.id} downloads the engine of ${got.join(', ')} and declares no \`engine\`, so a skip for want of it would read as the job's own`);

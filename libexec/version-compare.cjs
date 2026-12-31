@@ -20,7 +20,7 @@
 // This is NOT Bun.semver (bun-shim backs that with npm semver, ranges and all, because the bundle asks for npm's
 // exact answers); it agrees with semver.compare on every full x.y.z input.
 //
-// compareLabels(a, b): the one caller whose inputs are not release versions, scripts/check-guest-versions.mjs, orders
+// compareLabels(a, b): the one caller whose inputs are not release versions, scripts/ci/check-guest-versions.mjs, orders
 // CI guest-image catalog labels: 10.1, 7.10, 6.4.2, r151058, r1beta5, 202604-build, 11.4-gcc. Those are split into
 // runs of digits and non-digits at '.' and '-', digit runs compared numerically, other runs in ASCII order, a missing
 // run lowest. Its '-' is part of the name ('11.4-gcc' is a later image than '11.4'), the opposite of a prerelease,

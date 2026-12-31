@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // every-carve -- carve EVERY platform upstream publishes for one version and say what the shim does not account for.
 //
-//   node scripts/every-carve.mjs --version <x.y.z | pin> [--cache DIR]
+//   node scripts/ci/every-carve.mjs --version <x.y.z | pin> [--cache DIR]
 //
 // Run it before bumping the pin (UPSTREAM_PIN says so); upstream-drift.yml runs it daily for `next`. Downloads are
 // sha256-verified against the version's manifest and kept under DIR (default: clode's cache dir, upstream-carves/),
@@ -16,16 +16,16 @@ import os from 'node:os';
 import path from 'node:path';
 
 const require = createRequire(import.meta.url);
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { everyCarveVerdict } = require('./lib/every-carve.cjs');
-const { releasesUrl, binaryFor } = require('../libexec/clode-update.cjs');
-const { clodeCacheDir } = require('../libexec/clode-paths.cjs');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const { everyCarveVerdict } = require('../lib/every-carve.cjs');
+const { releasesUrl, binaryFor } = require('../../libexec/clode-update.cjs');
+const { clodeCacheDir } = require('../../libexec/clode-paths.cjs');
 const EXTRACT = path.join(REPO, 'libexec', 'extract-claude-js.cjs');
 
 function arg(name) { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; }
 let version = arg('--version');
-if (!version) { process.stderr.write('usage: node scripts/every-carve.mjs --version <x.y.z | pin> [--cache DIR]\n'); process.exit(2); }
-if (version === 'pin') version = require('../libexec/upstream-pin.cjs').upstreamPin(REPO);
+if (!version) { process.stderr.write('usage: node scripts/ci/every-carve.mjs --version <x.y.z | pin> [--cache DIR]\n'); process.exit(2); }
+if (version === 'pin') version = require('../../libexec/upstream-pin.cjs').upstreamPin(REPO);
 const cache = path.join(arg('--cache') || path.join(clodeCacheDir(process.env), 'upstream-carves'), version);
 const base = `${releasesUrl(process.env)}/${version}`;
 

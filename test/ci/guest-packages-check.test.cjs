@@ -1,5 +1,5 @@
 'use strict';
-// Pure-core rows for scripts/guest-packages-check.mjs. FIXTURES ONLY: no network here (the live
+// Pure-core rows for scripts/ci/guest-packages-check.mjs. FIXTURES ONLY: no network here (the live
 // catalog sweep runs in upstream-drift.yml's `guest-packages` job).
 //
 // THE REPRODUCTION: FreeBSD 15.x quarterly dropped the `cmake` metapackage in favour of
@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const zlib = require('node:zlib');
 
 let m;
-test.before(async () => { m = await import('../../scripts/guest-packages-check.mjs'); });
+test.before(async () => { m = await import('../../scripts/ci/guest-packages-check.mjs'); });
 
 // A one-file ustar archive, the shape of FreeBSD's packagesite.pkg (before compression).
 function tarOf(name, text) {

@@ -5,7 +5,7 @@
 //     scripts/tjs-legs.mjs must be in ALLOWED and must not be in RETIRED. A retired image
 //     becomes a named red finding in a quick test, not an instant "The configuration ...
 //     is not supported" cancel in the middle of a release.
-//   - scripts/check-guest-versions.mjs (weekly, live): ALLOWED is checked against the
+//   - scripts/ci/check-guest-versions.mjs (weekly, live): ALLOWED is checked against the
 //     runner-images README, and a label that README marks DEPRECATED is a finding. That
 //     is the early warning: deprecation is announced months before the label stops
 //     working, and the watcher used to treat "listed anywhere in the README" as "offered".

@@ -10,7 +10,7 @@
 // watcher hardcoded `KNOWN_IMAGE = /r1beta5/i` and asked cross-platform-actions whether a
 // newer image had appeared. One had — the SAME r1beta6 the haiku-x64 leg had already been
 // pinned to on 2026-08-27 — so it failed the daily upstream-drift run for four days,
-// telling us to do work that was done. scripts/check-guest-versions.mjs answers the same
+// telling us to do work that was done. scripts/ci/check-guest-versions.mjs answers the same
 // question generically for every VM leg, off the same catalog, by comparing against the
 // PIN rather than a literal, so the bespoke one went away rather than being re-pointed.
 // This guard is what keeps the removal from leaving a dangling `run:` behind.

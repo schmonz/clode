@@ -339,7 +339,7 @@ test('loader 13 is text — the row class 2.1.246 introduced', () => {
 // `node:zlib.zstdDecompressSync` is a Node 22.15/24+ thing. Every PUBLISHED clode is a blobulated
 // tjs binary, and tjs has no zstd anywhere — so on the shipped artifact these tests are the
 // whole of zstd support. They are written to run identically under `node --test` and under
-// scripts/engine-test.mjs, because a green run on Node proves nothing about the thing we ship.
+// scripts/ci/engine-test.mjs, because a green run on Node proves nothing about the thing we ship.
 
 test('zstdToText decodes a real CLI-made frame, by CLI and by zlib alike', zstdOpts, () => {
   const zstdText = 'clode zstd round-trip ' + 'x'.repeat(4096);

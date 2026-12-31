@@ -1,7 +1,7 @@
 # Fidelity Results
 
 > **FROZEN 2026-12-26.** Nothing reads this file any more, and nothing is added to it. What works where is the fidelity
-> matrix's to say: `node scripts/fidelity-matrix.mjs` prints it, and `npm run fidelity:ledger` prints which run-targets
+> matrix's to say: `node scripts/ci/fidelity-matrix.mjs` prints it, and `npm run fidelity:ledger` prints which run-targets
 > clear the floor, both from records a test made on the current engine, quaude and driver. The rows below stay as dated
 > facts about the past. When this froze, three run-targets were tier 1 on them: darwin-arm64 (2026-09-22, bundle
 > 2.1.251), netbsd-arm64 (2026-09-27, bundle 2.1.283) and windows-amd64 (2026-08-09, bundle 2.1.218). No test reports

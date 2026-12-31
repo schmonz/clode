@@ -11,7 +11,7 @@ test('annotate: in GitHub Actions, a ::warning command (collected for run.mjs) a
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-gha-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const env = { GITHUB_ACTIONS: 'true', CLODE_GHA_ANNOTATIONS: path.join(dir, 'ann'), GITHUB_STEP_SUMMARY: path.join(dir, 'sum') };
-  const msg = 'NetBSD/arm64 VM record stale since 9e20ba4c5df8 (drivers changed); run node scripts/netbsd-arm64-evidence.mjs';
+  const msg = 'NetBSD/arm64 VM record stale since 9e20ba4c5df8 (drivers changed); run node scripts/ci/netbsd-arm64-evidence.mjs';
   annotate({ title: 'NetBSD/arm64 record stale', message: msg }, env);
   assert.strictEqual(fs.readFileSync(env.CLODE_GHA_ANNOTATIONS, 'utf8'), `::warning title=NetBSD/arm64 record stale::${msg}\n`);
   assert.match(fs.readFileSync(env.GITHUB_STEP_SUMMARY, 'utf8'), /\*\*WARNING: NetBSD\/arm64 record stale\*\*: NetBSD\/arm64 VM record stale since 9e20ba4c5df8/);

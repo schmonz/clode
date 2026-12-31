@@ -584,7 +584,7 @@ function ptyHarnessMissing() {
 //     answer here, and the native twin is already red saying so.
 //   - NO NATIVE HALF (native absent, skipped, or not run in this process) reports nothing: the reference never ran.
 //   - A RECORDED NATIVE HALF, only where the caller says no reference runs on this box (CLODE_MATRIX_REFERENCE, set by
-//     scripts/fidelity-matrix-record.mjs for the NetBSD and Mavericks rigs): native's half of the same call of the same
+//     scripts/ci/fidelity-matrix-record.mjs for the NetBSD and Mavericks rigs): native's half of the same call of the same
 //     scenario, observed on macOS arm64 (test/fidelity/matrix/recorded-reference.cjs), stands in, reference
 //     'recorded:darwin-arm64'. No observation, or a stale one, reports nothing and says why. A native that does run
 //     there THROWS: the live one is the reference. With CLODE_MATRIX_REFERENCE_OUT, native's halves are what is recorded.
@@ -703,7 +703,7 @@ function makeToolCellLedger({
     if (marks) marks.settled({ file: e.file, subject, row, call: e.use.id, mode: e.mode });
   }
   // A subject is about to run a turn holding these calls: each is owed a judgement in every mode it claims, where a reference is
-  // meant to run. With recorded answers the recording itself names every call (scripts/fidelity-matrix-record.mjs coverage).
+  // meant to run. With recorded answers the recording itself names every call (scripts/ci/fidelity-matrix-record.mjs coverage).
   function owe(label, uses, turn, file) {
     if (!marks || !enabled() || !SUBJECTS.includes(label) || (recorded && recorded.usingRecorded())) return;
     const bin = referenceBin();

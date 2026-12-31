@@ -9,7 +9,7 @@
 // scripts/lib/native-oracle.cjs. Task 4b's instrument: every bun-cell delta was found and
 // is re-proven here.
 //
-//   node scripts/cell-profile-diff.cjs --native BIN [--corpus NAME]...
+//   node scripts/ci/cell-profile-diff.cjs --native BIN [--corpus NAME]...
 //     NAME: gbt (GraphemeBreakTest at uax29's version, header.intl), gbt-cell (at the cell
 //           version), emoji-test, composed, probes, sweep; default all six
 //
@@ -34,12 +34,12 @@
 // introducer were counted as `escape-layer` and skipped; now they are compared like any.)
 const fs = require('node:fs');
 const path = require('node:path');
-const C = require('./lib/text-corpus.cjs');
-const ucd = require('./lib/ucd.cjs');
-const { runInNative, nativeVersion } = require('./lib/native-oracle.cjs');
-const { nativeIntl, intlVerdict } = require('./lib/native-intl.cjs');
-const { clodeCacheDir } = require('../libexec/clode-paths.cjs');
-const U = require('../libexec/unicode-text.cjs');
+const C = require('../lib/text-corpus.cjs');
+const ucd = require('../lib/ucd.cjs');
+const { runInNative, nativeVersion } = require('../lib/native-oracle.cjs');
+const { nativeIntl, intlVerdict } = require('../lib/native-intl.cjs');
+const { clodeCacheDir } = require('../../libexec/clode-paths.cjs');
+const U = require('../../libexec/unicode-text.cjs');
 
 const CORPORA = ['gbt', 'gbt-cell', 'emoji-test', 'composed', 'probes', 'sweep'];
 const SHOW = 10;

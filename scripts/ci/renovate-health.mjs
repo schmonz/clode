@@ -11,7 +11,7 @@
 //      (v1.3.0, 2026-11-07); our transform filtered on `-x86-64.qcow2`, so the lookup returned no releases. Renovate
 //      only warns about that ("Package lookup failures"), and a pin it cannot look up is a pin nothing bumps.
 //
-//   node scripts/renovate-health.mjs --jsonata <path to the jsonata package>    (needs GITHUB_TOKEN, GITHUB_REPOSITORY)
+//   node scripts/ci/renovate-health.mjs --jsonata <path to the jsonata package>    (needs GITHUB_TOKEN, GITHUB_REPOSITORY)
 //
 // Run daily by .github/workflows/upstream-drift.yml (job `renovate`). The pure judgements are exported, and
 // test/build-gates/renovate-config-gates.test.cjs holds the checkout's config to (1) offline, on every push.
@@ -20,7 +20,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const CONFIG = '.github/renovate.json';
 export const ACTION_REQUIRED = /^Action Required: /;
 

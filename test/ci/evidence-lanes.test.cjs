@@ -1,5 +1,5 @@
 'use strict';
-// The netbsd-arm64 local VM run's lanes (scripts/netbsd-arm64-evidence.mjs LANES, the layout the emulated CI job used)
+// The netbsd-arm64 local VM run's lanes (scripts/ci/netbsd-arm64-evidence.mjs LANES, the layout the emulated CI job used)
 // pick tests by name pattern, so a pattern that matches nothing is a DARK gate (a driver that never runs: its cells go
 // red in the driven-local evidence as "not run") and one that matches twice is a wasted turn. This lists the real test
 // names of the files the runs name (a plain run with no quaude and no naude: every test is reported, skipped or not), applies node's
@@ -13,7 +13,7 @@ const { defineGuard, guardTests } = require('../guard.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 // require of an ES module (node >= 22.12), by path: its main() runs only when it is the entry point
-const EVIDENCE = require(path.join(REPO, 'scripts', 'netbsd-arm64-evidence.mjs'));
+const EVIDENCE = require(path.join(REPO, 'scripts', 'ci', 'netbsd-arm64-evidence.mjs'));
 
 function laneRuns() {
   return EVIDENCE.LANES.flat().map((r) => ({ id: r.id, names: r.names || [], skips: r.skips || [], files: [r.file] }));
@@ -60,7 +60,7 @@ const lanesGuard = defineGuard({
   name: 'evidence-lanes: the netbsd-arm64 VM run selects every test of its files exactly once',
   read() {
     const runs = laneRuns();
-    return { runs, tests: listing(), runner: ['netbsd-arm64-evidence.mjs', 'lib/rig-run.mjs'].map((f) => fs.readFileSync(path.join(REPO, 'scripts', f), 'utf8')).join('\n') };
+    return { runs, tests: listing(), runner: ['ci/netbsd-arm64-evidence.mjs', 'lib/rig-run.mjs'].map((f) => fs.readFileSync(path.join(REPO, 'scripts', f), 'utf8')).join('\n') };
   },
   scan({ runs, tests, runner }) {
     const findings = [];
@@ -69,7 +69,7 @@ const lanesGuard = defineGuard({
     if (!/runLanes\(box, LANES, /.test(runner || '')
       || !/lanes\.map\(async \(lane, i\) => \{ for \(const r of lane\) await runOne\(i \+ 1, r\); \}\)/.test(runner || '')
       || !/\.\.\.runArgs\(r\)\]/.test(runner || '')) {
-      findings.push('scripts/netbsd-arm64-evidence.mjs (or scripts/lib/rig-run.mjs) no longer runs LANES through runLanes/runOne/runArgs: the guest runs some other list');
+      findings.push('scripts/ci/netbsd-arm64-evidence.mjs (or scripts/lib/rig-run.mjs) no longer runs LANES through runLanes/runOne/runArgs: the guest runs some other list');
     }
     if (runs.length < 8) findings.push(`found only ${runs.length} runs: the reader is blind`);
     const files = [...new Set(runs.flatMap((r) => r.files))].sort();

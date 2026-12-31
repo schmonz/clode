@@ -1206,7 +1206,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // MEASURED 2026-12-26, both halves: the verdict half is a regexp that sorts a row by its runner's name (`/^macos/`)
   // and one that reads `only:` out of a caller's YAML; the refuse half is the throw on a subset name that is not one of
   // three. It is the suite's matrix as data; what holds it is test/ci/ci-artifact-needs.test.cjs.
-  { file: 'scripts/suite-rows.cjs',
+  { file: 'scripts/ci/suite-rows.cjs',
     because: 'the suite job\'s matrix rows as data, with a throw on an unknown subset name: it inspects no artifact and '
       + 'gates no build, and test/ci/ci-artifact-needs.test.cjs holds its rows and that throw' },
   // MEASURED 2026-12-26, both halves: the verdict half is the scan of a file's literal requires (requireClosure); the

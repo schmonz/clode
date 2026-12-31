@@ -36,7 +36,7 @@
 // MODULE_FLOOR/floorShortfalls below for the case that forced it.
 //
 // NODE, DELIBERATELY, AND NOT ON THE BUILD PATH. This is a CI helper in the shape
-// upstream-drift.yml already uses (`node scripts/upstream-drift-check.mjs`), not something
+// upstream-drift.yml already uses (`node scripts/ci/upstream-drift-check.mjs`), not something
 // the build graph reaches. It drives the REAL staging entry point — libexec/clode-extract's
 // extractIfNeeded, the same call `clode build` makes — rather than a second implementation
 // of carving and merging, because a probe of a reimplementation proves nothing about the
@@ -47,7 +47,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { cmpVersions } from '../check-guest-versions.mjs';
+import { cmpVersions } from '../ci/check-guest-versions.mjs';
 
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 

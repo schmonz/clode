@@ -3,7 +3,7 @@
 // per subject, per platform), the red cells with their sources and what differed, the named and held-back cells, the
 // stale cells, the undecided cells with why, and the known gaps (behaviours not yet rows).
 //
-//   node scripts/fidelity-matrix.mjs [--results <dir>] [--json] [--verbose] [--summary <file>] [--bless] [--add-new-rows]
+//   node scripts/ci/fidelity-matrix.mjs [--results <dir>] [--json] [--verbose] [--summary <file>] [--bless] [--add-new-rows]
 //                                    [--record-absences]
 //
 //   --results <dir>  reportCell records to judge (default: $CLODE_MATRIX_RESULTS), beside the rigs' committed ones
@@ -30,7 +30,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const G = require('../test/fidelity/matrix/gate.cjs');
+const G = require('../../test/fidelity/matrix/gate.cjs');
 
 function parseArgs(argv) {
   const a = { results: process.env.CLODE_MATRIX_RESULTS || null, json: false, bless: false, addNewRows: false, recordAbsences: false, verbose: false, summary: null };
@@ -72,8 +72,8 @@ const report = G.buildReport(inputs);
 if (args.json) process.stdout.write(`${JSON.stringify({ ...report, greens: undefined }, null, 2)}\n`);
 else process.stdout.write(G.formatReport(report, { verbose: args.verbose }));
 if (args.summary) {
-  const { formatSummary } = require('../test/fidelity/matrix/summary.cjs');
-  const { readResults } = require('../test/fidelity/matrix/report-cell.cjs');
+  const { formatSummary } = require('../../test/fidelity/matrix/summary.cjs');
+  const { readResults } = require('../../test/fidelity/matrix/report-cell.cjs');
   const jobs = args.results && fs.existsSync(args.results)
     ? fs.readdirSync(args.results, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : [];
   const sources = [...jobs.map((name) => ({ name, records: readResults(path.join(args.results, name)).length })),

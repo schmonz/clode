@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// scripts/changed-paths.mjs
+// scripts/ci/changed-paths.mjs
 //
 // Classifies a CI push/PR's changed paths as "code" or "docs-only", so the
 // heavy build matrix (the `tjs` job in .github/workflows/ci.yml, and the
@@ -25,7 +25,7 @@
 //   classifyChangedPaths(['BACKLOG.md']) // => { code: false, why: '...' }
 //
 // CI usage (a workflow step):
-//   node scripts/changed-paths.mjs >> "$GITHUB_OUTPUT" || echo "code=true" >> "$GITHUB_OUTPUT"
+//   node scripts/ci/changed-paths.mjs >> "$GITHUB_OUTPUT" || echo "code=true" >> "$GITHUB_OUTPUT"
 // prints `code=<bool>` and `why=<text>` lines. The `||` is a second,
 // independent fail-open layer for the case this process cannot even start
 // cleanly (e.g. a syntax error, which would fire before any try/catch in
@@ -152,7 +152,7 @@ function main() {
   }
 }
 
-// Only run as a CLI when invoked directly (`node scripts/changed-paths.mjs`
+// Only run as a CLI when invoked directly (`node scripts/ci/changed-paths.mjs`
 // or required as this process's entry point) — NOT when required/imported
 // by a test for classifyChangedPaths/isDocsPath, which must not have the
 // side effect of shelling out to git and writing to stdout.

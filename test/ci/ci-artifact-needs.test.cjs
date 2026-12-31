@@ -14,7 +14,7 @@ const path = require('node:path');
 const { jobBlocks } = require('../ci-gates.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const TJS_LEGS = require('../../scripts/tjs-legs.mjs');
-const { suiteRows, rowsOfCall } = require('../../scripts/suite-rows.cjs');
+const { suiteRows, rowsOfCall } = require('../../scripts/ci/suite-rows.cjs');
 
 const REPO = path.join(__dirname, '../..');
 const CI_YML = fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8');
@@ -27,7 +27,7 @@ function needsOf(block) {
   return m[1].replace(/^\[|\]$/g, '').split(',').map((s) => s.trim()).filter(Boolean);
 }
 // The leg artifacts a block downloads by literal name (tjs-<leg>); `tjs-${{ matrix.engine }}` is every engine
-// of `rows`, the suite rows its caller asks for (scripts/suite-rows.cjs).
+// of `rows`, the suite rows its caller asks for (scripts/ci/suite-rows.cjs).
 function downloadsOf(block, rows = []) {
   const out = new Set();
   for (const step of block.split(/^\s*- /m)) {
@@ -135,7 +135,7 @@ test('ci.yml\'s calls of suite.yml add up to every row, once; release.yml\'s one
   const release = calls(fs.readFileSync(path.join(REPO, '.github/workflows/release.yml'), 'utf8'));
   assert.deepStrictEqual(release.map((b) => rowsOfCall(b).map((r) => r.row).sort()), [all]);
   assert.throws(() => suiteRows('mac'), /"mac" is not one of '', macos, notmacos/, 'a misspelled subset is no empty matrix');
-  assert.match(SUITE_YML, /node scripts\/suite-rows\.cjs '\$\{\{ inputs\.only \}\}'/);
+  assert.match(SUITE_YML, /node scripts\/ci\/suite-rows\.cjs '\$\{\{ inputs\.only \}\}'/);
 });
 
 // release.yml calls the same suite.yml, and builds its legs in two jobs: `leg` (only: notdarwin) and `darwin-slices`. An
