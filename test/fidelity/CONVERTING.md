@@ -56,7 +56,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 function prog(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-<ROW>-'));
@@ -91,9 +91,9 @@ test('<row action>, matching node', (t) => {
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { startMockAnthropic } = require('./mock-anthropic-helper.cjs');
-const { stageProviderCli, providerSkipReason, runNaudeModelAsync, runQuaudeModelAsync } = require('./oracle-models.cjs');
+const { skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic } = require('../lib/mock-anthropic-helper.cjs');
+const { stageProviderCli, providerSkipReason, runNaudeModelAsync, runQuaudeModelAsync } = require('../lib/oracle-models.cjs');
 
 test('<row action> matches the naude reference byte for byte', async (t) => {
   if (skipUnlessTjs(t)) return;
@@ -166,12 +166,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { sandbox, REPO } = require('../lib/e2e.cjs');           // or './e2e.cjs' outside fidelity/
+const { sandbox, REPO } = require('../lib/e2e.cjs');
 const { seedClaudeProfile, captureSession, frameText } = require('../lib/e2e-pty.cjs');
 const { providerBin, skipReason } = require('../lib/provider-resolve.cjs');   // the PINNED provider, never `claude` from PATH
 const { tjsPath } = require('../lib/node-shim-helper.cjs');
 const { buildProduct } = require('../lib/built-binary.cjs');
-const { liveRenderSkipReason } = require('../lib/live-render-helper.cjs');   // or './live-render-helper.cjs' outside fidelity/
+const { liveRenderSkipReason } = require('../lib/live-render-helper.cjs');
 
 let SKIP = null, SCREEN = '', SETTLED = false, SBX = null, DIR = null;
 before(async () => {
@@ -254,9 +254,9 @@ built binary via `runBinaryAsync`):
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
-const { stageProviderCli, providerSkipReason, runQuaudeModelAsync } = require('./oracle-models.cjs');
+const { skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
+const { stageProviderCli, providerSkipReason, runQuaudeModelAsync } = require('../lib/oracle-models.cjs');
 
 const TOOL_ID = 'toolu_row_1';
 

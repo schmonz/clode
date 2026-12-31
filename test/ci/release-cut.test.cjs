@@ -39,7 +39,7 @@ test('between releases nothing changes, and an explicit value is never overridde
 
 test('test/run.mjs applies it before any test runs', () => {
   const src = fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8');
-  const at = src.indexOf("('./release-cut.cjs').applyReleaseCut(ROOT)");
+  const at = src.indexOf("('./lib/release-cut.cjs').applyReleaseCut(ROOT)");
   assert.ok(at > 0, 'run.mjs must call release-cut.cjs');
   assert.ok(at < src.indexOf('discoverTests('), 'and before it discovers or runs tests');
 });
