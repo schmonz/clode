@@ -4,11 +4,12 @@
 // timingSafeEqual, getHashes, constants, webcrypto and subtle passthrough, X509Certificate's byte-answered members. The
 // digests are txiki's native tjs:hashing (internal/hash.cjs), never a hash written in JS, and are held to host
 // node by test/shim/node-shim-crypto.test.cjs. The asymmetric/KDF surface (createSign/Verify,
-// createPrivateKey/PublicKey, pbkdf2, and X509Certificate's key and name members) is NOT implemented here —
+// createPrivateKey/PublicKey, scrypt, and X509Certificate's key and name members) is NOT implemented here —
 // this build has no native OpenSSL and a wrong stub would violate fail-loud, so they remain walls (see
 // phase3-api-coverage.md "needs-investigation").
 const hash = require('./../internal/hash.cjs');
 const codec = require('./../internal/codec.cjs');
+const { invalidArgType } = require('./../internal/node-errors.cjs');
 const te = new TextEncoder();
 
 function toBytes(data, enc) {
@@ -189,6 +190,93 @@ function randomInt(min, max, cb) {
   return undefined;
 }
 
+// PBKDF2 (RFC 2898) over our native-backed HMAC for sync and unsupported-by-WebCrypto digests, and over the engine's
+// native crypto.subtle.deriveBits for async sha1/sha256/sha384/sha512.
+function pbkdf2Bytes(v, name) {
+  if (typeof v === 'string') return te.encode(v);
+  if (v instanceof ArrayBuffer) return new Uint8Array(v);
+  if (ArrayBuffer.isView(v)) return new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  throw invalidArgType(`The "${name}" argument must be of type string or an instance of ArrayBuffer, Buffer, TypedArray, or DataView`, v);
+}
+function pbkdf2Int(v, name, min, max) {
+  if (typeof v !== 'number') throw invalidArgType(`The "${name}" argument must be of type number`, v);
+  if (!Number.isInteger(v)) {
+    throw Object.assign(new RangeError(`The value of "${name}" is out of range. It must be an integer. Received ${v}`), { code: 'ERR_OUT_OF_RANGE' });
+  }
+  if (v < min || v > max) {
+    throw Object.assign(new RangeError(`The value of "${name}" is out of range. It must be >= ${min} && <= ${max}. Received ${v}`), { code: 'ERR_OUT_OF_RANGE' });
+  }
+  return v;
+}
+function validatePbkdf2(password, salt, iterations, keylen, digest) {
+  const pwd = pbkdf2Bytes(password, 'password');
+  const slt = pbkdf2Bytes(salt, 'salt');
+  const iter = pbkdf2Int(iterations, 'iterations', 1, 2147483647);
+  const len = pbkdf2Int(keylen, 'keylen', 0, 2147483647);
+  if (typeof digest !== 'string') throw invalidArgType('The "digest" argument must be of type string', digest);
+  const name = hash.nodeName(digest);
+  if (!name) throw Object.assign(new TypeError(`Invalid digest: ${digest}`), { code: 'ERR_CRYPTO_INVALID_DIGEST' });
+  return { pwd, slt, iter, len, name };
+}
+function pbkdf2Derive(pwd, slt, iter, len, name) {
+  if (len === 0) throw new Error('PBKDF2 derivation failed');
+  const BLOCK = hash.blockSize(name);
+  let k = pwd;
+  if (k.length > BLOCK) k = hash.digestChunks(name, [k]);
+  const kpad = new Uint8Array(BLOCK); kpad.set(k);
+  const ipad = new Uint8Array(BLOCK), opad = new Uint8Array(BLOCK);
+  for (let i = 0; i < BLOCK; i++) { ipad[i] = kpad[i] ^ 0x36; opad[i] = kpad[i] ^ 0x5c; }
+  const hmac = (parts) => hash.digestChunks(name, [opad, hash.digestChunks(name, [ipad, ...parts])]);
+  const idx = new Uint8Array(4);
+  const probe = hmac([slt, new Uint8Array([0, 0, 0, 1])]);
+  const hlen = probe.length;
+  const blocks = Math.ceil(len / hlen);
+  const out = globalThis.Buffer.allocUnsafe(blocks * hlen);
+  for (let b = 1; b <= blocks; b++) {
+    let u;
+    if (b === 1) {
+      u = probe;
+    } else {
+      idx[0] = (b >>> 24) & 0xff;
+      idx[1] = (b >>> 16) & 0xff;
+      idx[2] = (b >>> 8) & 0xff;
+      idx[3] = b & 0xff;
+      u = hmac([slt, idx]);
+    }
+    const t = u.slice();
+    for (let j = 2; j <= iter; j++) {
+      u = hmac([u]);
+      for (let i = 0; i < hlen; i++) t[i] ^= u[i];
+    }
+    out.set(t, (b - 1) * hlen);
+  }
+  return out.length === len ? out : globalThis.Buffer.from(out.buffer, out.byteOffset, len);
+}
+const SUBTLE_PBKDF2 = { sha1: 'SHA-1', sha256: 'SHA-256', sha384: 'SHA-384', sha512: 'SHA-512' };
+function pbkdf2Sync(password, salt, iterations, keylen, digest) {
+  const { pwd, slt, iter, len, name } = validatePbkdf2(password, salt, iterations, keylen, digest);
+  return pbkdf2Derive(pwd, slt, iter, len, name);
+}
+function pbkdf2(password, salt, iterations, keylen, digest, callback) {
+  const { pwd, slt, iter, len, name } = validatePbkdf2(password, salt, iterations, keylen, digest);
+  if (typeof callback !== 'function') throw invalidArgType('The "callback" argument must be of type function', callback);
+  const pwdCopy = pwd.slice();
+  const sltCopy = slt.slice();
+  const subtleAlg = SUBTLE_PBKDF2[name];
+  if (len > 0 && subtleAlg && crypto && crypto.subtle) {
+    crypto.subtle.importKey('raw', pwdCopy, 'PBKDF2', false, ['deriveBits'])
+      .then((key) => crypto.subtle.deriveBits({ name: 'PBKDF2', hash: subtleAlg, salt: sltCopy, iterations: iter }, key, len * 8))
+      .then((bits) => callback(null, globalThis.Buffer.from(bits)), (e) => callback(e));
+    return undefined;
+  }
+  setTimeout(() => {
+    let dk;
+    try { dk = pbkdf2Derive(pwdCopy, sltCopy, iter, len, name); } catch (e) { callback(e); return; }
+    callback(null, dk);
+  }, 0);
+  return undefined;
+}
+
 // Exactly the names createHash/createHmac accept, so feature-detection (getHashes().includes(x)) never selects an
 // algorithm we would then throw on.
 function getHashes() { return hash.supportedNames(); }
@@ -198,6 +286,8 @@ const constants = {"OPENSSL_VERSION_NUMBER":811597872,"SSL_OP_ALL":2147485776,"S
 module.exports = {
   createHash,
   createHmac,
+  pbkdf2,
+  pbkdf2Sync,
   timingSafeEqual,
   getHashes,
   constants,

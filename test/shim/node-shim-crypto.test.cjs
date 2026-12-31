@@ -240,3 +240,54 @@ test('crypto.subtle is webcrypto.subtle, and answers as host node does', (t) => 
     assert.strictEqual(r.stdout.trim().split('\n').pop(), nodeOut);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// pbkdf2Sync and pbkdf2 (RFC 2898 / RFC 6070), held byte-for-byte to host node across single- and multi-block
+// derivations, Buffer/string inputs, long keys (> block size), md5 fallback, async callback timing, and error classes.
+const PBKDF2_PROG = `
+const crypto = require('node:crypto');
+const err = (f) => { try { f(); return 'no-throw'; } catch (e) { return e.constructor.name + ':' + String(e.code); } };
+(async () => {
+  const out = [];
+  out.push(Buffer.isBuffer(crypto.pbkdf2Sync('password', 'salt', 1, 20, 'sha1')));
+  out.push(crypto.pbkdf2Sync('password', 'salt', 1, 20, 'sha1').toString('hex'));
+  out.push(crypto.pbkdf2Sync('password', 'salt', 2, 20, 'sha1').toString('hex'));
+  out.push(crypto.pbkdf2Sync('password', 'salt', 5, 48, 'sha256').toString('hex'));
+  out.push(crypto.pbkdf2Sync(Buffer.from('k'.repeat(200)), Buffer.from('salt'), 3, 64, 'sha512').toString('hex'));
+  out.push(crypto.pbkdf2Sync('password', 'salt', 4, 24, 'md5').toString('hex'));
+  out.push(err(() => crypto.pbkdf2Sync('p', 's', 1, 0, 'sha1')));
+  out.push(err(() => crypto.pbkdf2Sync('p', 's', 1, 16, 'nope')));
+  out.push(err(() => crypto.pbkdf2Sync('p', 's', 1, 16, null)));
+  out.push(err(() => crypto.pbkdf2Sync('p', 's', 0, 16, 'sha1')));
+  out.push(err(() => crypto.pbkdf2Sync('p', 's', 1.5, 16, 'sha1')));
+  out.push(err(() => crypto.pbkdf2Sync('p', 's', 1, -1, 'sha1')));
+  out.push(err(() => crypto.pbkdf2Sync(123, 's', 1, 16, 'sha1')));
+  out.push(err(() => crypto.pbkdf2('p', 's', 1, 16, 'sha1', 123)));
+  const runAsync = (pwd, slt, iter, len, dig) => new Promise((res) => {
+    let sync = true;
+    crypto.pbkdf2(pwd, slt, iter, len, dig, (e, k) => {
+      res(e ? { async: !sync, err: e.constructor.name + ':' + String(e.code) + ':' + e.message }
+            : { async: !sync, buf: Buffer.isBuffer(k), hex: k.toString('hex') });
+    });
+    sync = false;
+  });
+  out.push(await runAsync('password', 'salt', 5, 48, 'sha256'));
+  out.push(await runAsync('password', 'salt', 4, 24, 'md5'));
+  out.push(await runAsync('p', 's', 1, 0, 'sha1'));
+  console.log(JSON.stringify(out));
+})();
+`;
+
+test('crypto.pbkdf2 and pbkdf2Sync match host node on derivations, async delivery, and errors', (t) => {
+  if (skipUnlessTjs(t)) return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-pbkdf2-'));
+  try {
+    const f = path.join(dir, 'pbkdf2.cjs');
+    fs.writeFileSync(f, PBKDF2_PROG);
+    const nodeOut = require('node:child_process').execFileSync(process.execPath, [f], { encoding: 'utf8' }).trim();
+    assert.match(nodeOut, /0c60c80f961f0e71f3a9b524af6012062fe037a6/, 'RFC 6070 vector 1');
+    assert.match(nodeOut, /ea6c014dc72d6f8ccd1ed92ace1d41f0d8de8957/, 'RFC 6070 vector 2');
+    const r = runLoader(f);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout.trim().split('\n').pop(), nodeOut);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
