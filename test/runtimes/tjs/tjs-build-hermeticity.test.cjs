@@ -48,7 +48,7 @@ test('build-tjs: pushes CMAKE_IGNORE_PREFIX_PATH with every package-manager pref
   assert.match(buildTjsSrc, /cmakeArgs\.push\(`-DCMAKE_IGNORE_PREFIX_PATH=\$\{PKG_MANAGER_ROOTS\.join/,
     'the CMAKE_IGNORE_PREFIX_PATH push must read PKG_MANAGER_ROOTS, not a separate hardcoded list');
   // ...and that it gets that constant by IMPORT, with no second copy of its own.
-  assert.match(buildTjsSrc, /\{[^}]*PKG_MANAGER_ROOTS[^}]*\}\s*=\s*require\(['"]\.\/depscan-verdict\.cjs['"]\)/,
+  assert.match(buildTjsSrc, /\{[^}]*PKG_MANAGER_ROOTS[^}]*\}\s*=\s*require\(['"]\.\/build\/depscan-verdict\.cjs['"]\)/,
     'build-tjs.cjs must import PKG_MANAGER_ROOTS from scripts/build/depscan-verdict.cjs');
   assert.doesNotMatch(buildTjsSrc, /const PKG_MANAGER_ROOTS = \[/,
     'build-tjs.cjs must import the roots, not redefine them — one definition, or the cmake '
@@ -142,7 +142,7 @@ test('build-tjs: the dependency check reads the binary via depscan, not via otoo
   // parses the ELF/Mach-O/PE dependency table out of the file, so the build
   // host stops mattering. Assert the WIRING (build it, run it, parse it,
   // judge it) rather than the words, so a half-wired version cannot pass.
-  assert.match(buildTjsSrc, /const \{ buildDepscan \} = require\('\.\/build-depscan\.cjs'\);/);
+  assert.match(buildTjsSrc, /const \{ buildDepscan \} = require\('\.\/build\/build-depscan\.cjs'\);/);
   const fnSrc = hermeticFnSrc();
   assert.match(fnSrc, /buildDepscan\(/, 'the check must build the host-native verifier');
   assert.match(fnSrc, /runOut\(depscan, \[enginePath\]\)/, 'the check must run depscan on the engine');

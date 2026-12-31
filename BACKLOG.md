@@ -376,7 +376,7 @@ Measured: test/shim/connect-family.test.cjs, 18 rows against test/fixtures/conne
 
 The 39 failures at 2.1.330 are fixed. Still open: (a) `Bun.Archive` (`new Bun.Archive(files,{compress:"gzip"}).bytes()` builds a .tgz) is accepted-absent in libexec/inspect-claude-bundle.cjs: it needs a tar writer (the gzip half exists); (b) without /usr/share/zoneinfo quaude's local time is UTC where native's is not (musl reads TZ through libc; native carries ICU zone data); ci.yml's node-shim-oracle installs tzdata to avoid it, the divergence itself needs an engine-side zone database or reading TZ through the ICU-shaped polyfill.
 
-Measured: `node scripts/netbsd-arm64-evidence.mjs` passed all 193 NetBSD arm64 VM cells (2026-12-27).
+Measured: `node scripts/ci/netbsd-arm64-evidence.mjs` passed all 193 NetBSD arm64 VM cells (2026-12-27).
 
 Unmeasured. Whether (a) is reached by anything but the hosted-project-folder upload, and whether any bundle path reads a local zone on a zoneinfo-less box.
 
@@ -1151,7 +1151,7 @@ Unmeasured. Floor rows on the six run-targets above; each needs that OS actually
 
 Only a win32 carve reaches `Bun.secrets` (2.1.337: 5 get, 5 set, 12 delete; native's `windows-credman` store, chunked under one service name). Upstream feature-detects it and falls back to `~/.claude/.credentials.json`, so quaude on Windows works but a token native put in Credential Manager is invisible to quaude. To close: `Bun.secrets` { get, set, delete } over CredReadW / CredWriteW / CredDeleteW as an engine binding, refused by name elsewhere, recorded as a reviewed win32 carve delta in test/shim-surface/golden.json (`_carve_deltas`).
 
-Measured: scripts/every-carve.mjs 2.1.337 win32-x64, its call sites read in the decoded graph (2026-12-08); not driven in a turn.
+Measured: scripts/ci/every-carve.mjs 2.1.337 win32-x64, its call sites read in the decoded graph (2026-12-08); not driven in a turn.
 
 #### External commands: which fall back and which are fatal when missing (or too old)
 
