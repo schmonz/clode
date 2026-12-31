@@ -34,6 +34,14 @@ function checkout(t) {
   return dir;
 }
 
+const tarballUrl = (pkg, version) => `https://registry.npmjs.org/${pkg}/-/${pkg.slice(pkg.lastIndexOf('/') + 1)}-${version}.tgz`;
+const parseSpec = (s) => {
+  const npm = /^https:\/\/registry\.npmjs\.org\/(.+)\/-\/[^/]+-([0-9]+\.[0-9]+\.[0-9]+)\.tgz$/.exec(s);
+  if (npm) return [npm[1], npm[2]];
+  const at = s.lastIndexOf('@');
+  return [s.slice(0, at), s.slice(at + 1)];
+};
+
 // npm, played: it installs what it is asked for, and what those depend on at the newest version it knows
 // (which is the whole trouble), and it records digests as npm does. `twist` spoils the result.
 function fakeNpm(dir, twist = () => {}) {
@@ -43,7 +51,7 @@ function fakeNpm(dir, twist = () => {}) {
     assert.deepStrictEqual([args[0], opts.cwd], ['install', dir]);
     const specs = args.slice(1).filter((a) => !a.startsWith('--'));
     calls.push(specs);
-    const want = new Map([['inner', '1.9.9'], ...specs.map((s) => [s.slice(0, s.lastIndexOf('@')), s.slice(s.lastIndexOf('@') + 1)])]);
+    const want = new Map([['inner', '1.9.9'], ...specs.map(parseSpec)]);
     const packages = {};
     for (const [pkg, version] of want) {
       fs.mkdirSync(path.join(nm, pkg), { recursive: true });
@@ -67,8 +75,8 @@ test('npm is told every bundled package\'s locked version, transitive ones inclu
   assert.deepStrictEqual(Object.keys(LOCKED).map((p) => versionOf(dir, p)), Object.values(LOCKED));
   // the first round cannot know `inner` yet; the second asks for all of them again, since npm prunes what it is not asked for
   assert.deepStrictEqual(calls, [
-    ['esbuild@0.28.1', `${ESB}@0.28.1`, 'top@1.0.0'],
-    ['esbuild@0.28.1', `${ESB}@0.28.1`, 'top@1.0.0', 'inner@1.0.0'],
+    ['esbuild@0.28.1', tarballUrl(ESB, '0.28.1'), tarballUrl('top', '1.0.0')],
+    ['esbuild@0.28.1', tarballUrl(ESB, '0.28.1'), tarballUrl('top', '1.0.0'), tarballUrl('inner', '1.0.0')],
   ]);
   run(dir, () => assert.fail('a checkout that is right needs no npm'));
   // one an older build left is put right
