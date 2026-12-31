@@ -2269,6 +2269,18 @@ test('driven-local: LOCAL_CELL_RUNS netbsd-arm64-vm is scripts/netbsd-arm64-evid
   assert.deepStrictEqual([run.engine, run.evidence, run.command, [...run.files].sort()], [ev.ENGINE, ev.EVIDENCE, ev.COMMAND, [...ev.FILES].sort()]);
 });
 
+test('driven-local: only the original NetBSD recording can retain its previous command', () => {
+  const run = LOCAL_CELL_RUNS.find(r => r.run === 'netbsd-arm64-vm');
+  const ev = readEvidence()[run.evidence];
+  const judge = record => checkLocalRuns({ runs: [run], evidence: { [run.evidence]: record }, today: ev.date });
+  assert.notEqual(ev.command, run.command);
+  assert.deepEqual(judge(ev).findings, []);
+  assert.equal(judge(ev).staleRuns.length, 1);
+  for (const changed of [{ ...ev, date: '2000-01-01' }, { ...ev, command: 'node other.mjs' }]) {
+    assert.match(judge(changed).findings.join(' '), /it was written by/);
+  }
+});
+
 const readLocalRuns = () => { const evidence = readEvidence(); const ancestry = readAncestry(LOCAL_CELL_RUNS, evidence);
   return { runs: LOCAL_CELL_RUNS, sources: readSources(), evidence, today: new Date().toISOString().slice(0, 10), inputs: readEvidenceInputs(),
     ancestry, release: RELEASE(), recorded: readRecorded(LOCAL_CELL_RUNS, evidence, ancestry) }; };

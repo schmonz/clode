@@ -24,11 +24,6 @@ const pending = {
     ccache-launcher.cjs cosmocc-pin.cjs depscan-verdict.cjs engine-api-floor.cjs
     engine-patch-base.cjs fetch-musl-loader.sh file-prefix-map.cjs oracle-native-version.cjs
     patch-hunks.cjs provision-bundle-inputs.cjs provision-bundle-inputs.sh tjs-source-reset.cjs`,
-  ci: `
-    cell-profile-diff.cjs changed-paths.mjs check-guest-versions.mjs ci-ccache.sh engine-test.mjs
-    every-carve.mjs fidelity-ledger.mjs fidelity-matrix-record.mjs fidelity-matrix.mjs
-    guest-packages-check.mjs guest-pkg-closure.sh judge-gates.cjs netbsd-arm64-evidence.mjs
-    renovate-health.mjs runner-labels.cjs suite-rows.cjs upstream-drift-check.mjs`,
   release: `
     build-templates-manifest.mjs floored-asset-name.cjs pin-refresh.cjs templates-drift.mjs
     trust-key.cjs upstream-release-notes.mjs`,

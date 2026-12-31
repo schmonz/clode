@@ -1017,6 +1017,23 @@ const RETIRED_PATHS = new Set([
   'scripts/elf-machine.cjs',
   'scripts/macho-floor.cjs',
   'scripts/sha256-field.sh',
+  'scripts/cell-profile-diff.cjs',
+  'scripts/changed-paths.mjs',
+  'scripts/check-guest-versions.mjs',
+  'scripts/ci-ccache.sh',
+  'scripts/engine-test.mjs',
+  'scripts/every-carve.mjs',
+  'scripts/fidelity-ledger.mjs',
+  'scripts/fidelity-matrix-record.mjs',
+  'scripts/fidelity-matrix.mjs',
+  'scripts/guest-packages-check.mjs',
+  'scripts/guest-pkg-closure.sh',
+  'scripts/judge-gates.cjs',
+  'scripts/netbsd-arm64-evidence.mjs',
+  'scripts/renovate-health.mjs',
+  'scripts/runner-labels.cjs',
+  'scripts/suite-rows.cjs',
+  'scripts/upstream-drift-check.mjs',
   // Add newly retired paths here.
 ]);
 
@@ -1039,6 +1056,11 @@ function readPaths() {
 // by results-md-is-frozen, which forbids new consumers of the ledger.
 const frozenLedger = 'test/fidelity/RESULTS' + '.md';
 const HISTORICAL_HELPERS = [
+  ['test/fidelity/evidence/netbsd-arm64.json', 'netbsd-arm64-evidence.mjs', '"command": "node ', '",', 'scripts'],
+  ['test/shim-surface/golden.json', 'every-carve.mjs', 'against the win32-x64 2.1.337 carve (', '): only a win32 carve reaches it', 'scripts'],
+  [frozenLedger, 'fidelity-ledger.mjs', 'repo has ruled against (`', '`: staleness is surfaced,', 'scripts'],
+  ['BACKLOG.md', 'netbsd-arm64-evidence.mjs', 'Measured: `node ', '` passed all 193 NetBSD arm64 VM cells', 'scripts'],
+  ['BACKLOG.md', 'every-carve.mjs', 'Measured: ', ' 2.1.337 win32-x64, its call sites read', 'scripts'],
   [frozenLedger, 'frame-oracle.cjs', 'code 0 in 1606ms. Separately, ', ' against native 2.1.278 at 80x20'],
   [frozenLedger, 'node-shim-agentic.test.cjs', '`', '`) was run against darwin-arm64, bundle'],
   ['test/shim-surface/reachability.json', 'probe-run.mjs', '"generated_by": "', '",', 'scripts'],
