@@ -30,7 +30,7 @@ function tmpdir() {
 // leave it untouched). Uses the same mkfixture.cjs the bats suite uses.
 function mkBundle(out, label) {
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  execFileSync(process.execPath, [path.join(path.dirname(__dirname), 'mkfixture.cjs'), out, label]);
+  execFileSync(process.execPath, [path.join(path.dirname(__dirname), 'lib', 'mkfixture.cjs'), out, label]);
   return out;
 }
 
