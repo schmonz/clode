@@ -35,6 +35,35 @@ function scan({ files, lanes, references }) {
   return { findings, examined: files.length };
 }
 
+// Expand the two jobs' FILES assignments as data. Keep each glob and each
+// literal separate, including overlaps. Never evaluate workflow shell text.
+function shimSelections(block, files) {
+  const selected = [];
+  const globs = [];
+  for (const line of block.split('\n').map((s) => s.trim())) {
+    if (!line.startsWith('FILES=')) continue;
+    const loop = /^FILES=\$\(for f in ([\w.* /-]+); do if \[ -f "\$f" \]; then echo "\$f"; fi; done \| grep -vE "\$EXCLUDE"\)$/.exec(line);
+    if (loop) {
+      globs.push(...loop[1].split(/\s+/));
+      continue;
+    }
+    const append = /^FILES="\$FILES ([\w. /-]+)"$/.exec(line);
+    if (append) selected.push(...append[1].split(/\s+/));
+    else if (line === 'FILES="$FILES $(node test/platform-only.cjs darwin)"') {
+      selected.push(...require('./platform-only.cjs').filesOnlyOn('darwin'));
+    } else if (!/^FILES=\$\(printf '%s\\n' \$FILES \| grep -vx 'test\/(?:[\w-]+\/)*borrowed-login\.test\.cjs'\)$/.test(line)) {
+      throw new Error('unrecognised shim selection: ' + line);
+    }
+  }
+  for (const glob of globs) {
+    const root = /^(test\/(?:shim\/)?)node-shim-\*\.test\.cjs$/.exec(glob);
+    if (!root) continue; // The glob roots comparison reports unknown tokens.
+    selected.push(...files.filter((f) => f.startsWith(root[1] + 'node-shim-')
+      && !f.slice(root[1].length).includes('/') && !/node-shim-tty|node-shim-agentic/.test(f)));
+  }
+  return { globs, selected: selected.filter((f) => /\/node-shim-[^/]*\.test\.cjs$/.test(f)) };
+}
+
 function read(ci = blocks()) {
   const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', 'test'],
     { cwd: repo, encoding: 'utf8' }).split('\0').filter((f) => f.endsWith('.test.cjs') && !/\/(?:\.|fixtures\/|node_modules\/)/.test(f));
@@ -45,8 +74,14 @@ function read(ci = blocks()) {
   ];
   const shims = files.filter((f) => /^test\/(?:shim\/)?node-shim-/.test(f) && !f.includes('node-shim-tty'));
   for (const id of ['node-shim-oracle', 'node-shim-oracle-darwin']) {
-    lanes.push([id, shims, shims.filter((f) => G.names(ci.get(id), f))]);
-    lanes.push([id + ' manifest', shims, shims.filter((f) => G.FILES[f]?.jobs.includes(id))]);
+    const block = ci.get(id);
+    const { globs, selected } = shimSelections(block, files);
+    lanes.push([id + ' glob roots', ['test/node-shim-*.test.cjs', 'test/shim/node-shim-*.test.cjs'], globs]);
+    const exclusions = [...block.matchAll(/^\s*EXCLUDE='([^']+)'/gm)].map((m) => m[1]);
+    lanes.push([id + ' exclusions', ['node-shim-tty|node-shim-agentic'], exclusions]);
+    const manifest = Object.keys(G.FILES).filter((f) => /\/node-shim-[^/]*\.test\.cjs$/.test(f) && G.FILES[f].jobs.includes(id));
+    lanes.push([id, manifest, selected]);
+    lanes.push([id + ' manifest', shims, manifest.filter((f) => !f.includes('node-shim-tty'))]);
   }
   const providers = providerFiles();
   const references = [
@@ -88,6 +123,17 @@ test('nested tests enter discovery, including both shim oracles, without their f
 });
 
 for (const id of ['node-shim-oracle', 'node-shim-oracle-darwin']) {
+  test(id + ' rejects a repeated shim glob and an extra named shim', () => {
+    const ci = blocks();
+    const block = ci.get(id);
+    const named = G.shimOracleFiles(repo).find((f) => !f.includes('agentic'));
+    const glob = path.posix.dirname(named) + '/node-shim-*.test.cjs';
+    ci.set(id, block.replace(glob, glob + ' ' + glob));
+    assert.ok(scan(read(ci)).findings.includes(id + ': extra ' + named));
+    ci.set(id, block.replace('FILES="$FILES ', 'FILES="$FILES ' + named + ' '));
+    assert.ok(scan(read(ci)).findings.includes(id + ': extra ' + named));
+  });
+
   test(id + ' includes nested shims and retains its glob exclusions', () => {
     const block = blocks().get(id);
     assert.ok(G.names(block, 'test/shim/node-shim-nested.test.cjs'));
