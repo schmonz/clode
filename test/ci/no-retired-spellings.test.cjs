@@ -1111,7 +1111,6 @@ function withoutHistoricalDrivers(rel, src) {
   }
   const limits = new Map([
     ['test/fidelity/matrix/results/darwin-x64-10.9.jsonl', 127],
-    ['test/fidelity/matrix/results/netbsd-arm64.jsonl', 128],
   ]);
   if (!limits.has(rel)) return src;
   const remaining = new Map([
