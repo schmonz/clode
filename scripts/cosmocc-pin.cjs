@@ -26,7 +26,7 @@
 const fs = require('node:fs');
 
 const COSMOCC_VERSION = '5.1.0';
-const COSMOCC_SHA256 = '85b8c37a406d862e656ad4ec14be9f6ce474c1b436b9615e91a55208aced3f44';
+const COSMOCC_SHA256 = '5b315854a1700760dbb9bd4b0278e924b55cbc368d233cce429c7e6d0ea2ca69';
 const COSMOCC_ZIP = `cosmocc-${COSMOCC_VERSION}.zip`;
 const COSMOCC_MIRRORS = Object.freeze([
   Object.freeze({ name: 'github-release', url: `https://github.com/jart/cosmopolitan/releases/download/${COSMOCC_VERSION}/${COSMOCC_ZIP}` }),
