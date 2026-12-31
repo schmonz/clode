@@ -8,7 +8,7 @@
 # $OUT_DIR/tjs-linux.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
-SPK=$(cd "$HERE/../.." && pwd)                       # spike/quickjs
+SPK="$(cd "$HERE/../../.." && pwd)/spike/quickjs"    # local gitignored scratch
 OUT_DIR="${CLODE_SPARC_OUT:-$HOME/clode-ci-images/sparc/out}"
 SRC="${CLODE_TJS_SRC_TARBALL:-txiki-canonical-le.tar.gz}"
 mkdir -p "$OUT_DIR"

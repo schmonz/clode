@@ -23,7 +23,7 @@ rebuildable from official media plus the bake scripts.
 ## Provenance / how to rebuild
 
 Both images are derived from official NetBSD 10.1/sparc install media via
-`spike/quickjs/qemu/guest-sparc-bake*.sh`. The baked image additionally runs
+`ci/rigs/guest-sparc-bake*.sh`. The baked image additionally runs
 the gmake/cmake build step baked into that script. Full rebuild from scratch
 is TCG-emulated sparc, so budget roughly **9 hours** end to end.
 

@@ -7,7 +7,7 @@
 # http.server (slirp's 10.0.2.2 reaches host 127.0.0.1); delete the
 # credential right after the run.
 set -eu
-cd "$(dirname "$0")/../../.."   # repo root
+cd "$(dirname "$0")/../.."   # repo root
 DIST=spike/quickjs/vendor/dist
 TJS_TAG=$(awk '$1=="txiki.js"{print $2; exit}' spike/quickjs/PINS.md)
 

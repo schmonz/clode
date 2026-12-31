@@ -164,13 +164,13 @@ qemu gateway 10.0.2.2 — passing the wrong `--mock-host` looks exactly like a h
 **Rig id:** `netbsd-aarch64-spike-vm`
 
 **Where:** A local, ephemeral qemu guest (`-accel hvf -cpu host -smp 2`, 4G), driven by
-`spike/quickjs/qemu/run-in-guest.py` + `spike/quickjs/qemu/guest-build.sh` per
-`spike/quickjs/qemu/RUNBOOK.md` — booted per-run and torn down, not a persistent
+`ci/rigs/run-in-guest.py` + `ci/rigs/guest-build.sh` per
+`ci/rigs/RUNBOOK.md` — booted per-run and torn down, not a persistent
 SSH-reachable box like the "NetBSD/arm64 SSH VM" rig above.
 **Engines available:** quaude (tjs, built in-guest each run)
 **Reference engine:** None locally — same darwin-baseline model as the other exotic rigs.
 **Test scope:** Whatever the driving spike script exercises for that run (see the dated
-`spike/quickjs/results/*.md` write-up it produced — e.g. `phase3-netbsd-aarch64-scorecard.md`).
+`docs/findings/engine/*.md` write-up it produced — e.g. `phase3-netbsd-aarch64-scorecard.md`).
 **Result recording:** Append platform tag `netbsd-aarch64-spike-vm`
 **Provenance:** This is the rig behind the 2026-07-09 evidence in `test/fidelity/RESULTS.md`
 for `netbsd-arm64` (predates this runbook's persistent SSH VM, added 2026-07-23) — recorded here

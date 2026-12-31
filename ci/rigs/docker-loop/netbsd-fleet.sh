@@ -14,7 +14,7 @@
 #   netbsd-fleet.sh sparc64                 # one clean 64-bit BE proof
 #   netbsd-fleet.sh sparc64 alpha vax hppa macppc
 set -eu
-REPO=$(cd "$(dirname "$0")/../../../.." && pwd)
+REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 OUT="${CLODE_SPARC_OUT:-$HOME/clode-ci-images/sparc/out}"; mkdir -p "$OUT"
 MACHINES="$*"; [ -n "$MACHINES" ] || MACHINES="sparc64"
 REPORT="$OUT/netbsd-fleet-report.txt"

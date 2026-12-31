@@ -28,7 +28,7 @@ const { defineGuard, guardTests } = require('../../guard.cjs');
 
 const REPO = path.resolve(__dirname, '../../..');
 const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
-const DOCKERFILE = 'spike/quickjs/qemu/docker-loop/Dockerfile.xfuse';
+const DOCKERFILE = 'ci/rigs/docker-loop/Dockerfile.xfuse';
 
 // PURE: parses the pins out of already-read text and derives findings. A
 // pattern that fails to match is itself a finding (a parse break), not a thrown

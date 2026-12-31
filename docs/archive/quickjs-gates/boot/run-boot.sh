@@ -4,7 +4,7 @@
 # the timebox — assessments are added BY HAND after each run.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
-REPO=$(cd "$HERE/../../.." && pwd)
+REPO=$(cd "$HERE/../../../.." && pwd)
 TJS="$HERE/../vendor/txiki.js/build/tjs"
 OUT="$HERE/../results/gate4-walls.md"
 CLI=$(ls -t "${XDG_CACHE_HOME:-$HOME/.cache}"/clode/*/cli.cjs 2>/dev/null | head -1)

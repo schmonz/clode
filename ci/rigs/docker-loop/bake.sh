@@ -7,7 +7,7 @@
 set -eu
 
 HERE=$(cd "$(dirname "$0")" && pwd)
-SPK=$(cd "$HERE/../.." && pwd)                       # spike/quickjs
+SPK="$(cd "$HERE/../../.." && pwd)/spike/quickjs"    # local gitignored scratch
 IMG_DIR="${CLODE_SPARC_IMG_DIR:-$HOME/clode-ci-images/sparc}"
 OUT_DIR="${CLODE_SPARC_OUT:-$HOME/clode-ci-images/sparc/out}"
 mkdir -p "$OUT_DIR"
@@ -16,7 +16,7 @@ exec docker run --rm \
   --tmpfs /work:rw,size=12g \
   -v "$IMG_DIR:/img:ro" \
   -v "$HERE/..:/repo:ro" \
-  -v "$HERE/../../../../ci/guest:/ci:ro" \
+  -v "$HERE/../../../ci/guest:/ci:ro" \
   -v "$SPK/vendor/dist:/dist:ro" \
   -v "$OUT_DIR:/out:rw" \
   clode-sparc-ci \

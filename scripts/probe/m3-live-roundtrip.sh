@@ -3,7 +3,7 @@
 # api.anthropic.com. Requires CLODE_LIVE_ROUNDTRIP=1, ANTHROPIC_API_KEY in the
 # environment, CLODE_PROVIDER_BIN pointing at a fetched darwin-arm64 binary, and
 # build/tjs/tjs. NEVER prints, logs, or persists the key. Paste the transcript +
-# timing it emits into spike/quickjs/results/phase2-m3-roundtrip.md yourself.
+# timing it emits into docs/findings/engine/phase2-m3-roundtrip.md yourself.
 set -e
 if [ "$CLODE_LIVE_ROUNDTRIP" != "1" ]; then echo "SKIP: set CLODE_LIVE_ROUNDTRIP=1 to run the live finale"; exit 0; fi
 if [ -z "$ANTHROPIC_API_KEY" ]; then echo "SKIP: export ANTHROPIC_API_KEY (never committed)"; exit 0; fi

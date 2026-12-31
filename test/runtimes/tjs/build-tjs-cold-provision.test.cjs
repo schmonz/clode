@@ -332,7 +332,7 @@ test('the QEMU bake checks the same SIMDe tarball on both sides of the transfer'
   assert.strictEqual(floor.status, 0, String(floor.stderr));
   assert.ok(floor.stdout.length);
   fs.writeFileSync(path.join(dist, 'engine-api-floor.js'), floor.stdout);
-  const docker = read('spike/quickjs/qemu/docker-loop/bake.sh');
+  const docker = read('ci/rigs/docker-loop/bake.sh');
   const commands = docker.match(/# Stage where[^]+?(?=    echo "\[bake\] launching driver)/)?.[0];
   assert.ok(commands, 'no Docker staging commands');
   const dockerRun = () => run('sh', 'set -eu\n' + commands.replaceAll('/work/workspace/', './')

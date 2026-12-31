@@ -3,7 +3,7 @@
 Test data and runners that freeze today's URL/URLSearchParams behavior of the
 patched tjs binary as the contract for replacing txiki's `deps/ada` (C++20)
 with a plain-C implementation. See `test/shim/url-characterization.test.cjs` and
-`spike/quickjs/results/ada-ectomy-contract.md`.
+`docs/findings/engine/ada-ectomy-contract.md`.
 
 ## Vendored web-platform-tests data
 

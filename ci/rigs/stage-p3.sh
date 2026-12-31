@@ -7,7 +7,7 @@
 # The mock-server ports file (p3-ports.env) is written by the mock script
 # AFTER its servers bind — staging does not depend on it.
 set -eu
-cd "$(dirname "$0")/../../.."   # repo root
+cd "$(dirname "$0")/../.."   # repo root
 DIST=spike/quickjs/vendor/dist
 TJS_TAG=$(awk '$1=="txiki.js"{print $2; exit}' spike/quickjs/PINS.md)
 

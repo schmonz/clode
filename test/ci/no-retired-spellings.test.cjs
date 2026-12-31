@@ -156,7 +156,7 @@ const ALLOWED = [
       + 'flag that produced it at the time. Nothing in the script runs the flag (grep the '
       + 'file: it execs the already-built binary), so there is no call site to break — and '
       + 'naming a 2026-era artifact by the flag that built it is the accurate label.' },
-  { file: 'spike/quickjs/qemu/docker-loop/RESOURCES.md', pattern: /\| cross-\w+ clode --self \|/,
+  { file: 'ci/rigs/docker-loop/RESOURCES.md', pattern: /\| cross-\w+ clode --self \|/,
     because: 'a row in a measured COST table (wall-clock per step for the sparc loop). The '
       + 'row names the step as it was run and timed; changing its label would detach the '
       + 'number from the thing measured.' },
@@ -1093,7 +1093,7 @@ const HISTORICAL_HELPERS = [
   [frozenLedger, 'floor-probe.mjs', 'survive a second launch (', ', fresh `clode build`', 'scripts'],
   [frozenLedger, 'tui-probe.mjs', 'tui-probe over ssh -tt (', '), driven against a quaude', 'scripts'],
   [frozenLedger, 'floor-probe.mjs', 'and B1 still passed. ', ' judges the tool_result', 'scripts'],
-  ['spike/quickjs/results/phase2-m3-roundtrip.md', 'm3-live-roundtrip.sh', ' + `', '`)', 'scripts'],
+  ['docs/findings/engine/phase2-m3-roundtrip.md', 'm3-live-roundtrip.sh', ' + `', '`)', 'scripts'],
   ['test/shim-surface/reachability.json', 'e2e.cjs', '"mechanism": "', ' sandbox() + seedClaudeProfile()'],
   ['test/shim-surface/reachability.json', 'tui-screen.cjs', 'stdout of the spawnSync that runs ', ', not r.stderr)'],
   ['test/fixtures/rg-multiline-native.json', 'rg-multiline-cases.cjs', 'darwin-arm64, over ', '; linux-x64 native gave the same answers'],

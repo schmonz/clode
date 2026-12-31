@@ -13,7 +13,7 @@
 #     "gcc-s390x-linux-gnu g++-s390x-linux-gnu" s390x
 set -eu
 TRIPLE="$1"; CROSS="$2"; PKG="$3"; QA="${4:-}"
-REPO=$(cd "$(dirname "$0")/../../../.." && pwd)
+REPO=$(cd "$(dirname "$0")/../../.." && pwd)
 OUT="${CLODE_SPARC_OUT:-$HOME/clode-ci-images/sparc/out}"; mkdir -p "$OUT"
 
 # Cross-compile the engine inside node:24-bookworm (Debian, matches the CI

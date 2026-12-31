@@ -227,11 +227,10 @@ const ALLOWED = [
       + 'requires naming the word being replaced, and the upstream identifier it is not, '
       + 'once each — the same reasoning this gate applies to itself (see SELF above).' },
   { file: '.github/renovate.json', pattern: /Dockerfile\.xfuse|xfuse image/,
-    because: 'names the real, on-disk spike/quickjs/qemu/docker-loop/Dockerfile.xfuse — '
-      + 'spike/ is out of this task\'s scope (SKIP_DIRS above) and was never renamed, so '
-      + 'this is the correct current name, not a stale one.' },
+    because: 'names the real, on-disk ci/rigs/docker-loop/Dockerfile.xfuse — '
+      + 'not a stale fuse-vocabulary spelling.' },
   { file: 'test/runtimes/node/node-pins-agree.test.cjs', pattern: /Dockerfile\.xfuse|xfuse docker loop/,
-    because: 'same reason as .github/renovate.json: names the real, unrenamed spike/.../'
+    because: 'same reason as .github/renovate.json: names the real ci/rigs/docker-loop/'
       + 'Dockerfile.xfuse by its actual on-disk name.' },
   { file: 'test/ci/no-retired-spellings.test.cjs', pattern: /no-fuse-gate\.test\.cjs/,
     because: 'names THIS FILE by its real, on-disk path. The retired-spellings gate is built '
@@ -297,6 +296,15 @@ const COUNT_ALLOWED = {
   // quotes the identifiers the old regex missed.
   'BACKLOG.md': 8,
   'test/fidelity/RESULTS.md': 22,
+  // Historical QuickJS files moved from spike/quickjs/ on 2026-12-31 (previously skipped via SKIP_DIRS 'spike').
+  'ci/rigs/docker-loop/Dockerfile': 1,
+  'ci/rigs/docker-loop/RESOURCES.md': 7,
+  'ci/rigs/docker-loop/build-linux-tjs.sh': 3,
+  'ci/rigs/docker-loop/cross-build.sh': 1,
+  'ci/rigs/docker-loop/runtime.sh': 1,
+  'ci/rigs/docker-loop/smoke-clode-sparc.sh': 1,
+  'ci/rigs/docker-loop/smoke.sh': 2,
+  'docs/findings/engine/cosmo-fidelity-run.md': 9,
 };
 
 function isAllowed(rel, line) {

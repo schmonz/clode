@@ -24,7 +24,7 @@ exec docker run --rm \
   --tmpfs /work:rw,size=10g \
   -v "$IMG_DIR:/img:ro" \
   -v "$HERE/..:/repo:ro" \
-  -v "$HERE/../../../../ci/guest:/ci:ro" \
+  -v "$HERE/../../../ci/guest:/ci:ro" \
   clode-sparc-ci \
   sh -eu -c '
     RECIPE_SRC="/repo/docker-loop/'"$RECIPE_BASE"'"

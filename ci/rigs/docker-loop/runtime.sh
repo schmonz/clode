@@ -16,7 +16,7 @@ exec docker run --rm \
   --tmpfs /work:rw,size=13g \
   -v "$IMG_DIR:/img:ro" \
   -v "$HERE/..:/repo:ro" \
-  -v "$HERE/../../../../ci/guest:/ci:ro" \
+  -v "$HERE/../../../ci/guest:/ci:ro" \
   -v "$OUT_DIR:/out:ro" \
   clode-sparc-ci \
   sh -eu -c '
