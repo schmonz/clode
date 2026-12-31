@@ -297,3 +297,70 @@ test('lift-tlb: runs fast, miss, cross-page, atomics, faults, SIGBUS, RWX, stale
     if (mode === 'reexec') assert.match(r.stdout, /basic: r1=42 r2=52 r3=52 word=52/);
   }
 });
+
+test('lift-tlb: caches guest identity safely and emits lift-time trace', t => {
+  const c = setup(t);
+  c.guest = buildGuest(c.tmp);
+  const lib = buildLib(c.tmp, c.guest);
+  const cache = path.join(c.tmp, 'id.cache');
+  const baseEnv = { BLINK_LIFT_TRACE: '1', BLINK_LIFT_ID_CACHE: cache };
+
+  // 1. Cold run: populates mode-0600 cache and emits lift-time trace.
+  const r1 = runGuest(c, 'basic', lib, baseEnv);
+  assert.equal(r1.status, 0, r1.stderr);
+  assert.match(r1.log, /lift: using /);
+  assert.match(r1.log, /lift-time:.*open_ms=\d+.*exec_mode=(mprotect|backing).*identify_ms=\d+.*id_cache=miss/);
+  assert.equal(fs.statSync(cache).mode & 0o777, 0o600);
+
+  // 2. Warm run: hits cache.
+  const r2 = runGuest(c, 'basic', lib, baseEnv);
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.match(r2.log, /id_cache=hit/);
+
+  // 3. CLODE_LIFT_VERIFY=1 forces full re-hash (bypass).
+  const r3 = runGuest(c, 'basic', lib, { ...baseEnv, CLODE_LIFT_VERIFY: '1' });
+  assert.equal(r3.status, 0, r3.stderr);
+  assert.match(r3.log, /id_cache=bypass/);
+
+  // 4. World-readable cache file is ignored (not trusted).
+  fs.chmodSync(cache, 0o644);
+  const r4 = runGuest(c, 'basic', lib, baseEnv);
+  assert.equal(r4.status, 0, r4.stderr);
+  assert.match(r4.log, /id_cache=miss/);
+  assert.equal(fs.statSync(cache).mode & 0o777, 0o600);
+
+  // 5. Symlink cache path is ignored (O_NOFOLLOW).
+  const target = path.join(c.tmp, 'id.cache.target');
+  fs.renameSync(cache, target);
+  fs.symlinkSync(target, cache);
+  const r5 = runGuest(c, 'basic', lib, baseEnv);
+  assert.equal(r5.status, 0, r5.stderr);
+  assert.match(r5.log, /id_cache=miss/);
+  assert.ok(fs.lstatSync(cache).isSymbolicLink());
+  fs.unlinkSync(cache);
+  fs.renameSync(target, cache);
+
+  // 6. Rewriting the guest binary invalidates cache and rejects mismatch.
+  const savedGuest = fs.readFileSync(c.guest);
+  const copy = path.join(c.tmp, 'lifttlb-mod');
+  fs.copyFileSync(c.guest, copy);
+  const orig = c.guest;
+  // Seed cache for `copy` with real guest? No, overwrite `orig` in place with a
+  // flipped byte in a safe padding/data byte so dev/ino stay identical.
+  const rSeed = runGuest(c, 'basic', lib, baseEnv);
+  assert.match(rSeed.log, /id_cache=hit/);
+  const mod = Buffer.from(savedGuest);
+  // Flip a byte inside a printable string literal ("basic: r1=").
+  const off = mod.indexOf('basic: r1=');
+  assert.ok(off > 0);
+  mod[off] = 'B'.charCodeAt(0);
+  // Wait briefly or rewrite via open/write so ctime/mtime advance.
+  const fd = fs.openSync(orig, 'r+');
+  fs.writeSync(fd, mod, 0, mod.length, 0);
+  fs.closeSync(fd);
+  const r6 = runGuest(c, 'basic', lib, baseEnv);
+  assert.equal(r6.status, 0, r6.stderr);
+  assert.match(r6.log, /guest identity mismatch/, `expected mismatch, got log=${r6.log}`);
+  assert.match(r6.log, /id_cache=miss/);
+  void copy;
+});

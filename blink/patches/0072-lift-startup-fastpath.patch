@@ -1,0 +1,273 @@
+Blink 0072: add RW->RX mprotect fastpath, identity cache, and lift-time trace.
+
+- LoadImage() tries direct mprotect() on executable segments before falling
+  back to ExecBacking() (preserves NetBSD PaX/W^X compatibility).
+- LiftIdentify() accepts optional BLINK_LIFT_ID_CACHE (mode 0600, O_NOFOLLOW,
+  owner UID check, dev/ino/size/mtime/ctime match; bypassed by
+  CLODE_LIFT_VERIFY=1) to avoid re-hashing unchanged multi-hundred-MB guests.
+- BLINK_LIFT_TRACE=1 emits lift-time: open_ms/exec_ms/exec_mode/identify_ms/
+  id_cache/load_ms.
+
+Verified on Linux x64 (pet-power-plant):
+- blink-lift-tlb.test.cjs + blink-lift.test.cjs: pass 64, fail 0, skipped 0.
+
+--- a/blink/lift.c	2026-12-31 09:43:35.328461860 -0500
++++ b/blink/lift.c	2026-12-31 09:44:53.911778477 -0500
+@@ -45,6 +45,47 @@
+ static uint64_t g_low;
+ static const struct LiftLib *g_lib;
+ static bool g_trace;
++static int64_t g_open_ms, g_exec_ms, g_identify_ms;
++static const char *g_exec_mode = "none";
++static const char *g_id_cache = "off";
++
++static int64_t NowMs(void) {
++  struct timespec ts = GetMonotonic();
++  return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
++}
++
++static void LogTime(int64_t load_ms) {
++  if (g_trace)
++    LOGF("lift-time: open_ms=%" PRId64 " exec_ms=%" PRId64
++         " exec_mode=%s identify_ms=%" PRId64 " id_cache=%s load_ms=%" PRId64,
++         g_open_ms, g_exec_ms, g_exec_mode, g_identify_ms, g_id_cache, load_ms);
++}
++
++struct LiftIdCache {
++  uint32_t magic, version;
++  uint64_t dev, ino, size;
++  int64_t mtime_sec, mtime_nsec, ctime_sec, ctime_nsec;
++  uint8_t digest[32];
++};
++
++static void FillIdStat(struct LiftIdCache *rec, const struct stat *st) {
++  rec->magic = 0x3143494cu;  // "LIC1"
++  rec->version = 1;
++  rec->dev = (uint64_t)st->st_dev;
++  rec->ino = (uint64_t)st->st_ino;
++  rec->size = (uint64_t)st->st_size;
++#if defined(__APPLE__)
++  rec->mtime_sec = (int64_t)st->st_mtimespec.tv_sec;
++  rec->mtime_nsec = (int64_t)st->st_mtimespec.tv_nsec;
++  rec->ctime_sec = (int64_t)st->st_ctimespec.tv_sec;
++  rec->ctime_nsec = (int64_t)st->st_ctimespec.tv_nsec;
++#else
++  rec->mtime_sec = (int64_t)st->st_mtim.tv_sec;
++  rec->mtime_nsec = (int64_t)st->st_mtim.tv_nsec;
++  rec->ctime_sec = (int64_t)st->st_ctim.tv_sec;
++  rec->ctime_nsec = (int64_t)st->st_ctim.tv_nsec;
++#endif
++}
+ 
+ static uint16_t R16(const void *p) {
+   const uint8_t *x = p;
+@@ -459,28 +500,50 @@
+     if (R32(ph[i].flags) & PF_X_) flags |= PROT_EXEC;
+     for (j = first; j < last; ++j) prot[j] |= flags;
+   }
+-  for (i = 0; i < g_size / page; ++i) {
+-    if (prot[i] & PROT_EXEC) {
+-      execfd = ExecBacking(prot, page);
+-      if (execfd == -1) { problem = "cannot map library"; goto fail; }
+-      break;
++  {
++    int64_t t_exec = NowMs();
++    bool has_exec = false, mprot_ok = true;
++    for (i = 0; i < g_size / page; ++i)
++      if (prot[i] & PROT_EXEC) { has_exec = true; break; }
++    if (has_exec) {
++      // Try RW->RX mprotect first; fall back to ExecBacking on PaX/W^X hosts.
++      for (i = 0; i < g_size / page;) {
++        uint8_t flags = prot[i];
++        for (j = i + 1; j < g_size / page && prot[j] == flags; ++j) {}
++        if ((flags & PROT_EXEC) &&
++            mprotect(g_image + (size_t)i * page, (size_t)(j - i) * page, flags)) {
++          mprot_ok = false;
++          break;
++        }
++        i = j;
++      }
++      if (!mprot_ok) {
++        execfd = ExecBacking(prot, page);
++        if (execfd == -1) { problem = "cannot map library"; goto fail; }
++        g_exec_mode = "backing";
++      } else {
++        g_exec_mode = "mprotect";
++      }
+     }
+-  }
+-  for (i = 0; i < g_size / page;) {
+-    uint8_t flags = prot[i];
+-    for (j = i + 1; j < g_size / page && prot[j] == flags; ++j) {}
+-    if (flags & PROT_EXEC) {
+-      if (mmap(g_image + (size_t)i * page, (size_t)(j - i) * page,
+-               flags, MAP_PRIVATE | MAP_FIXED, execfd, execoff) == MAP_FAILED) {
++    for (i = 0; i < g_size / page;) {
++      uint8_t flags = prot[i];
++      for (j = i + 1; j < g_size / page && prot[j] == flags; ++j) {}
++      if (flags & PROT_EXEC) {
++        if (!mprot_ok) {
++          if (mmap(g_image + (size_t)i * page, (size_t)(j - i) * page,
++                   flags, MAP_PRIVATE | MAP_FIXED, execfd, execoff) == MAP_FAILED) {
++            problem = "cannot map library";
++            goto fail;
++          }
++          execoff += (size_t)(j - i) * page;
++        }
++      } else if (mprotect(g_image + (size_t)i * page, (size_t)(j - i) * page, flags)) {
+         problem = "cannot map library";
+         goto fail;
+       }
+-      execoff += (size_t)(j - i) * page;
+-    } else if (mprotect(g_image + (size_t)i * page, (size_t)(j - i) * page, flags)) {
+-      problem = "cannot map library";
+-      goto fail;
++      i = j;
+     }
+-    i = j;
++    g_exec_ms = NowMs() - t_exec;
+   }
+   if (execfd != -1) close(execfd);
+   free(prot);
+@@ -498,6 +561,7 @@
+   size_t done;
+   int fd, read_error = 0;
+   const char *problem;
++  int64_t t_open = NowMs();
+   if ((problem = getenv("CLODE_LIFT")) && !strcmp(problem, "0")) return;
+   g_trace = (problem = getenv("BLINK_LIFT_TRACE")) && !strcmp(problem, "1");
+   g_path = getenv("BLINK_LIFT");
+@@ -543,6 +607,7 @@
+     Refuse("%s", problem);
+   }
+   free(file);
++  g_open_ms = NowMs() - t_open;
+ }
+ 
+ void LiftResetTlb(struct Machine *m) {
+@@ -637,20 +702,83 @@
+ 
+ // Use the original ELF mapping before LoadElf changes it. Each exec
+ // gets a new System. ABI 1 and plain execution do no hashing here.
+-void LiftIdentify(struct System *s, const void *image, size_t size) {
++void LiftIdentify(struct System *s, const void *image, size_t size, int fd) {
+   struct Sha256 ctx;
++  struct stat st, cst, lst;
++  struct LiftIdCache want, got;
++  const char *cache = getenv("BLINK_LIFT_ID_CACHE");
++  const char *verify = getenv("CLODE_LIFT_VERIFY");
++  bool bypass = verify && !strcmp(verify, "1");
++  bool have_stat = false, cache_hit = false;
+   uint8_t digest[32];
++  int64_t t0 = NowMs();
+   if (!g_lib || g_lib->abi != LIFT_ABI_IDENTIFIED) return;
+-  Sha256Init(&ctx);
+-  if (!BaudeHashGuest(&ctx, image, size)) return;
+-  Sha256Final(&ctx, digest);
++  if (cache && *cache) {
++    if (bypass) {
++      g_id_cache = "bypass";
++    } else if (fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode)) {
++      have_stat = true;
++      memset(&want, 0, sizeof want);
++      FillIdStat(&want, &st);
++      int cfd = open(cache, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
++      if (cfd >= 0) {
++        if (!fstat(cfd, &cst) && S_ISREG(cst.st_mode) &&
++            cst.st_uid == geteuid() && !(cst.st_mode & 077) &&
++            cst.st_size == (off_t)sizeof got &&
++            read(cfd, &got, sizeof got) == (ssize_t)sizeof got &&
++            got.magic == want.magic && got.version == want.version &&
++            got.dev == want.dev && got.ino == want.ino &&
++            got.size == want.size &&
++            got.mtime_sec == want.mtime_sec &&
++            got.mtime_nsec == want.mtime_nsec &&
++            got.ctime_sec == want.ctime_sec &&
++            got.ctime_nsec == want.ctime_nsec) {
++          memcpy(digest, got.digest, sizeof digest);
++          cache_hit = true;
++          g_id_cache = "hit";
++        }
++        close(cfd);
++      }
++      if (!cache_hit) g_id_cache = "miss";
++    } else {
++      g_id_cache = "miss";
++    }
++  } else {
++    g_id_cache = "off";
++  }
++  if (!cache_hit) {
++    Sha256Init(&ctx);
++    if (!BaudeHashGuest(&ctx, image, size)) return;
++    Sha256Final(&ctx, digest);
++    // Refuse to replace a symlink at the cache path.
++    if (have_stat && cache && *cache && !bypass &&
++        (lstat(cache, &lst) != 0 || !S_ISLNK(lst.st_mode))) {
++      char tmp[PATH_MAX];
++      if (snprintf(tmp, sizeof tmp, "%s.XXXXXX", cache) < (int)sizeof tmp) {
++        int wfd = mkstemp(tmp);
++        if (wfd >= 0) {
++          memcpy(want.digest, digest, sizeof digest);
++          if (!fchmod(wfd, 0600) &&
++              write(wfd, &want, sizeof want) == (ssize_t)sizeof want &&
++              !close(wfd)) {
++            if (rename(tmp, cache)) unlink(tmp);
++          } else {
++            close(wfd);
++            unlink(tmp);
++          }
++        }
++      }
++    }
++  }
+   s->liftguestmatches =
+       !memcmp(digest, ((const struct LiftLib2 *)g_lib)->guest, sizeof digest);
++  g_identify_ms = NowMs() - t0;
+ }
+ 
+ void LiftLoad(struct Machine *m) {
+   uint64_t addr;
+   uint8_t actual[64];
++  int64_t t_load = NowMs();
+   m->system->lift = 0;
+   if (!g_lib) return;
+   if (m->system->seenbits) {
+@@ -675,6 +803,7 @@
+     }
+   }
+   if (g_lib->abi == LIFT_ABI_IDENTIFIED && !m->system->liftguestmatches) {
++    LogTime(NowMs() - t_load);
+     Refuse("guest identity mismatch");
+     return;
+   }
+@@ -707,6 +836,7 @@
+   if (g_lib->memory != LIFT_MEMORY_TLB)
+     DisableJit(&m->system->jit);
+ #endif
++  LogTime(NowMs() - t_load);
+   LOGF("lift: using %s", g_path);
+ }
+ 
+--- a/blink/lift.h	2026-12-31 09:43:35.328757941 -0500
++++ b/blink/lift.h	2026-12-31 09:44:53.910303219 -0500
+@@ -10,7 +10,7 @@
+ void LiftOpen(void);
+ bool LiftWantsTable(void);
+ bool LiftMapSkew(u64 top, u64 guest);
+-void LiftIdentify(struct System *, const void *, size_t);
++void LiftIdentify(struct System *, const void *, size_t, int);
+ void LiftLoad(struct Machine *);
+ bool LiftRun(struct Machine *);
+ bool LiftFault(struct Machine *, int, int);
+--- a/blink/loader.c	2026-12-31 09:43:35.321948803 -0500
++++ b/blink/loader.c	2026-12-31 09:44:53.910529416 -0500
+@@ -916,7 +916,7 @@
+       LoadFlatExecutable(m, elf->base, prog, map, mapsize, fd);
+       execstack = true;
+     } else if (READ32(map) == READ32("\177ELF")) {
+-      LiftIdentify(m->system, map, mapsize);
++      LiftIdentify(m->system, map, mapsize, fd);
+       execstack = LoadElf(m, elf, (Elf64_Ehdr_ *)map, mapsize, fd);
+     } else if (READ64(map) == READ64("MZqFpD='") ||
+                READ64(map) == READ64("jartsr='")) {
