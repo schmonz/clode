@@ -96,7 +96,7 @@ function jsFiles(dir, rel = '') {
   return out;
 }
 // this file spells every way back in its patterns and plants, and checks the suite home against the real one
-const SELF = path.relative(TEST_DIR, __filename);
+const SELF = path.relative(TEST_DIR, __filename).split(path.sep).join('/');
 function read() {
   const files = jsFiles(TEST_DIR).filter((f) => f !== SELF).map((f) => ({ file: f, src: fs.readFileSync(path.join(TEST_DIR, f), 'utf8') }))
     .concat(fs.readdirSync(LIB_DIR).filter((f) => /\.cjs$/.test(f)).map((f) => ({ file: `../scripts/lib/${f}`, src: fs.readFileSync(path.join(LIB_DIR, f), 'utf8') })));
