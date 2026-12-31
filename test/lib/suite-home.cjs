@@ -6,7 +6,7 @@
 // the developer's ~/.claude/settings.json hooks (an iTerm2 status hook blocking 30 s per call timed ten of them out),
 // and every test that built a quaude booted the bundle against the real home (it left ~/.claude.json, ~/.tjs/*). A
 // whole-suite default, set once like CLODE_STATE_ROOT (test/run.mjs), reaches every child of every test, including
-// the ones no guard can see. Tests that need DISTINCT homes still make their own (test/throwaway-home.cjs).
+// the ones no guard can see. Tests that need DISTINCT homes still make their own (test/lib/throwaway-home.cjs).
 //
 // THE REAL VALUES are kept under ONE name, CLODE_TEST_REAL_HOME (JSON: HOME, USERPROFILE, CLAUDE_CONFIG_DIR), for the
 // one run that exists to use them: fidelity/interactive-live-turn's opt-in real-credential turn. Nothing else may read
@@ -14,8 +14,8 @@
 //
 // WHAT THE SUITE STILL NEEDS FROM THE REAL HOME is handed over as an EXPLICIT path, never as the home:
 //   - CLODE_TEST_PROVIDER_STORE: the operator's Claude provider store (<home>/.local/share/clode/providers), READ by
-//     test/provider-resolve.cjs to find carves; the runner's hermetic guard still watches it for writes;
-//   - CLODE_TEST_NODES: the operator's store of pinned Nodes, READ by test/pinned-node-store.cjs for the one a naude
+//     test/lib/provider-resolve.cjs to find carves; the runner's hermetic guard still watches it for writes;
+//   - CLODE_TEST_NODES: the operator's store of pinned Nodes, READ by test/lib/pinned-node-store.cjs for the one a naude
 //     embeds, so the naude the suite shares downloads nothing;
 //   - PATH: the directory of the node running the suite first, so `node` by name never needs a version manager's
 //     shim (asdf's resolve through HOME);
@@ -23,7 +23,7 @@
 //     gates read), and CLODE_TJS_VENDOR (unless set) its txiki checkout, which the engine builds share as before;
 //   - CLODE_TEST_UCD_CACHE: the pinned Unicode inputs (<user cache>/unicode, laid out <version>/<name>.txt), READ ONLY
 //     and only a copy that hashes to its scripts/unicode-inputs.json pin (scripts/lib/ucd.cjs readOnlyDir; the
-//     tests read it through test/ucd-input.cjs). CI's warm-up step fills it before the text gates run offline; with
+//     tests read it through test/lib/ucd-input.cjs). CI's warm-up step fills it before the text gates run offline; with
 //     the gates reading the suite home's cache instead, all six text-diff gates SKIPPED on linux-x64-pty (CI
 //     44460009323: "emoji-test 17.0.0 not cached and this run is offline");
 //   - CLODE_TEST_NATIVE_VERSIONS and CLODE_TEST_NATIVE_LAUNCHER: the native install's versions dir and launcher, read
@@ -50,11 +50,11 @@ function applySuiteHome(env = process.env) {
   const real = { HOME: env.HOME || os.homedir(), USERPROFILE: env.USERPROFILE || null, CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR || null };
   env[REAL_NAME] = JSON.stringify(real);
   if (!env.CLODE_TEST_PROVIDER_STORE) env.CLODE_TEST_PROVIDER_STORE = path.join(real.HOME, '.local', 'share', 'clode', 'providers');
-  if (!env.CLODE_TEST_NODES) env.CLODE_TEST_NODES = require('../libexec/clode-paths.cjs').nodeStore(env);
+  if (!env.CLODE_TEST_NODES) env.CLODE_TEST_NODES = require('../../libexec/clode-paths.cjs').nodeStore(env);
   if (!env.CLODE_TEST_USER_CACHE) env.CLODE_TEST_USER_CACHE = path.join(env.XDG_CACHE_HOME || path.join(real.HOME, '.cache'), 'clode');
   // Preserve the build's engine/tool lookup before HOME and TMPDIR change.
   if (!env.CLODE_BUILD_SCRATCH) {
-    env.CLODE_BUILD_SCRATCH = path.join(require('../libexec/clode-paths.cjs').clodeCacheDir(env), 'scratch');
+    env.CLODE_BUILD_SCRATCH = path.join(require('../../libexec/clode-paths.cjs').clodeCacheDir(env), 'scratch');
   }
   if (!env.CLODE_TJS_VENDOR && !env.CLODE_TJS_LOCAL_ROOT) env.CLODE_TJS_VENDOR = path.join(env.CLODE_TEST_USER_CACHE, 'tjs-vendor');
   if (!env.CLODE_TEST_UCD_CACHE) env.CLODE_TEST_UCD_CACHE = path.join(env.CLODE_TEST_USER_CACHE, 'unicode');
@@ -62,11 +62,11 @@ function applySuiteHome(env = process.env) {
   if (!env.CLODE_TEST_NATIVE_LAUNCHER) env.CLODE_TEST_NATIVE_LAUNCHER = path.join(real.HOME, '.local', 'bin', 'claude');
   const n = Number(env.GIT_CONFIG_COUNT) || 0;
   env[`GIT_CONFIG_KEY_${n}`] = 'safe.directory';
-  env[`GIT_CONFIG_VALUE_${n}`] = path.resolve(__dirname, '..');
+  env[`GIT_CONFIG_VALUE_${n}`] = path.resolve(__dirname, '../..');
   env.GIT_CONFIG_COUNT = String(n + 1);
   // THE PER-RUN TEMP ROOT, when test/run.mjs asks for one (it sets CLODE_TEST_RUN_TMP_REQUEST before its first
   // require): made here, after the paths above and before the home, so the home lives in the root and goes with it
-  // (test/run-tmp.cjs says why). Only the runner asks; a standalone `node --test file` keeps the real temp dir.
+  // (test/lib/run-tmp.cjs says why). Only the runner asks; a standalone `node --test file` keeps the real temp dir.
   if (env.CLODE_TEST_RUN_TMP_REQUEST === '1' && env === process.env) {
     delete env.CLODE_TEST_RUN_TMP_REQUEST;
     require('./run-tmp.cjs').makeRunRoot(os.tmpdir(), env);

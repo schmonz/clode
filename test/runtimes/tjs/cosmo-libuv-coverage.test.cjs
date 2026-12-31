@@ -5,7 +5,7 @@
 // defines it too. txiki-memory-global.patch called uv_get_total_memory/uv_get_free_memory and the cosmo leg failed to
 // link (ci 49024619910), with every other leg green. This holds every such call to a cosmo definition, taking linux.c
 // as the per-OS file's list: a call libuv defines there must be defined by a source the cosmo block compiles.
-require('../../suite-home.cjs');
+require('../../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

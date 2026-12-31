@@ -2,7 +2,7 @@
 // recorded-reference.cjs — upstream's own answers, recorded once on macOS arm64, for the boxes no reference runs on
 // (fidelity-matrix Task 9).
 //
-// WHY. Every tool cell is a pairing (test/tool-driver.cjs noteToolCells): the subject's half and upstream's half of one
+// WHY. Every tool cell is a pairing (test/lib/tool-driver.cjs noteToolCells): the subject's half and upstream's half of one
 // call of one scenario. On NetBSD and on Mac OS X 10.9 neither upstream nor naude runs, so there is no upstream half. The design's
 // reference there is the macOS arm64 reference's recorded result, and that has to be an OBSERVATION: what upstream
 // answered, on which version, when, and what its driver's own check said of it. "The rig's test passed" is not one.
@@ -34,7 +34,7 @@ const REFERENCE_DIR = path.join(__dirname, 'reference');
 const recordingFile = (dir = REFERENCE_DIR) => path.join(dir, `${PLATFORM}.jsonl`);
 
 const driversOf = (file) => reportCellModule.identityFor([file]).drivers;
-const pinned = () => require('../../provider-resolve.cjs').pinnedVersion();
+const pinned = () => require('../../lib/provider-resolve.cjs').pinnedVersion();
 
 // The scenario of a turn, the same on every host: the shell is a path (/bin/zsh here, /opt/pkg/bin/zsh there), and which
 // shell it is, is its name.

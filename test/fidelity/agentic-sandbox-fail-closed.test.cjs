@@ -8,7 +8,7 @@
 // (libexec/quaude-bootstrap.mjs states the divergence), so with the sandbox enabled the bundle takes its own
 // sandbox-REQUIRED branch: every Bash call refused, nothing written.
 //
-// A BUILT quaude (test/built-binary.cjs), one turn per case, three Bash calls each writing a marker inside the working
+// A BUILT quaude (test/lib/built-binary.cjs), one turn per case, three Bash calls each writing a marker inside the working
 // directory and one outside it; a throwaway HOME, CLAUDE_CONFIG_DIR and TJS_HOME per run. With the sandbox on (user,
 // project or local settings, or the user's own --settings): every call is refused with the bundle's required-branch
 // reason and no marker exists. With it off: all three run. Measured on macOS, and on Linux with bubblewrap and socat
@@ -23,17 +23,17 @@
 // its own error and exit 1 before anything runs, as native does (measured, native 2.1.283: "Error: Settings file not
 // found: <path>", "Error: Invalid JSON provided to --settings").
 const test = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { builtQuaude } = require('../built-binary.cjs');
-const { debugFileArgs, readLog, assertDebugLogClean } = require('../debug-log-gate.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { builtQuaude } = require('../lib/built-binary.cjs');
+const { debugFileArgs, readLog, assertDebugLogClean } = require('../lib/debug-log-gate.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
 const { toolResult, assertFailsOnMissingOutput, assertFailsOnMissingOutputClaimingNoCell } = require('../../scripts/lib/tool-result.cjs');
-const { shellPath } = require('../tool-driver.cjs');
+const { shellPath } = require('../lib/tool-driver.cjs');
 
 // The bundle's required-branch refusal, naming the gap (round 3, USER ruling M1: node-shim's net.createServer throws
 // "quaude does not support the sandbox yet: net.createServer"; before, the reason read "not a function").
@@ -82,7 +82,7 @@ async function runCase(bin, { source = 'off', sourceSettings = ON, args = PRINT,
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'sbx-fail-closed-')));
   try {
     const work = path.join(base, 'work'), home = path.join(base, 'home'), cfg = path.join(home, '.claude'), tjsHome = path.join(base, 'tjs-home');
-    // the turn's per-uid temp dir under its own base, not /tmp/claude-<uid> (test/run-tmp.cjs turnLeaks: this test's
+    // the turn's per-uid temp dir under its own base, not /tmp/claude-<uid> (test/lib/run-tmp.cjs turnLeaks: this test's
     // turns had left 778 dirs there on a dev box)
     const ccTmp = path.join(base, 'cc-tmp');
     for (const d of [path.join(work, '.claude'), cfg, tjsHome, ccTmp]) fs.mkdirSync(d, { recursive: true });
@@ -106,7 +106,7 @@ async function runCase(bin, { source = 'off', sourceSettings = ON, args = PRINT,
       for (const [k, v] of Object.entries(process.env)) if (!/^(CLAUDE|ANTHROPIC)/.test(k)) env[k] = v;
       Object.assign(env, { HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: cfg, CLAUDE_CODE_TMPDIR: ccTmp, TJS_HOME: tjsHome, SHELL: '/bin/bash',
         ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'sk-ant-mock' }, envOver);
-      // every turn writes a debug log (test/debug-log-gate.cjs). The built quaude's is READ here, by the absolute rules
+      // every turn writes a debug log (test/lib/debug-log-gate.cjs). The built quaude's is READ here, by the absolute rules
       // (no native ran this case beside it), and a finding fails the test with its lines. A case that exits non-zero
       // having written no log stopped before any session (a startup refusal, an unusable --settings value: rc 1, the
       // bundle's own error, which each such case asserts by itself), so there is no log to read; a run that exits 0,
@@ -203,7 +203,7 @@ function onPath(name) {
 // native for the text gates; the provider it hands the tests is scripts/stage-provider.mjs's minimised carve, which
 // cannot run), else the provider when it runs (rgOracle: a real native on a dev box). The skip names both.
 function runnableNative(env) {
-  const { rgOracle, rgOracleSkip, pinnedVersion } = require('../provider-resolve.cjs');
+  const { rgOracle, rgOracleSkip, pinnedVersion } = require('../lib/provider-resolve.cjs');
   if (env.CLODE_NATIVE_ORACLE) {
     const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
     const pin = pinnedVersion();

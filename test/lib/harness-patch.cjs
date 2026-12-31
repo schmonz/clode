@@ -26,7 +26,7 @@ function patchNodePty(harnessDir) {
   if (src.includes('__NetBSD__')) return false;                     // already present (ours or upstream's)
   if (!src.includes(ANCHOR)) {
     throw new Error('harness-patch: node-pty pty.cc forkpty include block changed shape; ' +
-      'update ANCHOR/PATCHED in test/harness-patch.cjs');
+      'update ANCHOR/PATCHED in test/lib/harness-patch.cjs');
   }
   fs.writeFileSync(f, src.replace(ANCHOR, PATCHED));
   return true;

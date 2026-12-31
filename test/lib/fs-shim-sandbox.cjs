@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const NODE_ERRORS = path.join(__dirname, '..', 'libexec', 'node-shim', 'internal', 'node-errors.cjs');
+const NODE_ERRORS = path.join(__dirname, '../..', 'libexec', 'node-shim', 'internal', 'node-errors.cjs');
 function hostEngineConstants() {
   return {
     REQUIRED_ABI: 1, fs: fs.constants, signals: os.constants.signals, errno: os.constants.errno,
@@ -34,11 +34,11 @@ function shimRequire(sandbox, engineConstants = hostEngineConstants(), pathModul
     // libuv's error table: host node's, the stand-in for the engine's (internal/uv-errors.cjs reads tjs.Error)
     if (/uv-errors\.cjs$/.test(String(id))) return hostUvErrors();
     // the options tables are plain data and a pure check, the same in any engine
-    if (/internal\/options\.cjs$/.test(String(id))) return require(path.join(__dirname, '..', 'libexec', 'node-shim', 'internal', 'options.cjs'));
+    if (/internal\/options\.cjs$/.test(String(id))) return require(path.join(__dirname, '../..', 'libexec', 'node-shim', 'internal', 'options.cjs'));
     // so is the ES5-callable constructor wrapper (pure JS, no engine)
-    if (/internal\/callable\.cjs$/.test(String(id))) return require(path.join(__dirname, '..', 'libexec', 'node-shim', 'internal', 'callable.cjs'));
+    if (/internal\/callable\.cjs$/.test(String(id))) return require(path.join(__dirname, '../..', 'libexec', 'node-shim', 'internal', 'callable.cjs'));
     // and the recursive-mkdir walk, which takes its filesystem as an argument
-    if (/internal\/mkdirp\.cjs$/.test(String(id))) return require(path.join(__dirname, '..', 'libexec', 'node-shim', 'internal', 'mkdirp.cjs'));
+    if (/internal\/mkdirp\.cjs$/.test(String(id))) return require(path.join(__dirname, '../..', 'libexec', 'node-shim', 'internal', 'mkdirp.cjs'));
     return require(id);
   };
   vm.runInContext(`(function (module, exports, require) {\n${fs.readFileSync(NODE_ERRORS, 'utf8')}\n})`, sandbox, { filename: 'node-errors.cjs' })(nodeErrors, nodeErrors.exports, req);

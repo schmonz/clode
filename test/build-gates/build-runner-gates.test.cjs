@@ -3,7 +3,7 @@
 // step runs at all.
 //
 // WHY THIS FILE EXISTS NOW. build-runner.cjs became gate-shaped to
-// test/guards-population.cjs the moment its argument parser grew a pattern-match beside its
+// test/lib/guards-population.cjs the moment its argument parser grew a pattern-match beside its
 // throws (`/^-/.test(v)`, the review's F2 fix) — and the population sweep was right to
 // notice, because this file has been a build gate all along: `checkInputs` stops a step
 // BEFORE it runs when a declared input is absent, and `checkOutputs` fails a run whose step
@@ -32,7 +32,7 @@
 // real tree to hand a decision a known-bad input.
 //
 // The literal relative require below is load-bearing for the production-gate population
-// sweep (test/guards-population.cjs), which derives "which guard controls this production
+// sweep (test/lib/guards-population.cjs), which derives "which guard controls this production
 // gate" by reading that exact string out of this file's own source.
 const path = require('node:path');
 const { checkInputs, checkOutputs, parseArgs, USAGE } = require('../../scripts/build-runner.cjs');
@@ -74,7 +74,7 @@ const flagValueGuard = defineGuard({
   // MEASURED at 4 (--only, --needs, --target, --runs-on), and equal to the population on
   // purpose: every one of them is a door into the same blind pass, so losing sight of ONE is
   // the state this floor exists to report. A deliberate retirement should fire this and wants
-  // a re-cut, which is the same bargain test/guards-population.cjs's GATE_SHAPED_FLOOR makes.
+  // a re-cut, which is the same bargain test/lib/guards-population.cjs's GATE_SHAPED_FLOOR makes.
   floor: 4,
   read: () => ({ flags: FLAGS }),
   scan: scanFlagRefusals,

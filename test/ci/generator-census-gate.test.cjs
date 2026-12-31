@@ -7,14 +7,14 @@
 // (rg's lift_common_prefix, RG-RE-ALT-LIFT, went unemulated until a reviewer found it, 4ce7800), and when Task 4 measured
 // the rest, five more generators in this suite drew from the same JS "LCG" (`seed * 1103515245` rounds past 2^53 into a
 // cycle of 10,466 states, or 419): wrapAnsi's 40,000-input property was 1,647 distinct inputs and drew 6 of its 24
-// option pairs; the "5 MB minified line" was one 47 KB stretch repeated. test/shape-census.cjs is the instrument; this
+// option pairs; the "5 MB minified line" was one 47 KB stretch repeated. test/lib/shape-census.cjs is the instrument; this
 // gate makes using it the price of drawing random inputs at all.
 //
 // THE RULE. Over every git-tracked or new (not ignored) .cjs/.mjs/.js file under test/ and every scripts/gen-* file
-// (the generators of test fixtures), comments stripped (test/strip-comments.cjs): a file DRAWS when it holds a random
+// (the generators of test fixtures), comments stripped (test/lib/strip-comments.cjs): a file DRAWS when it holds a random
 // source, detected mechanically by DRAW_RES (Math.random, crypto's random*, an LCG multiplier, mulberry32's constant,
-// xorshift's 13/17 shifts, test/shape-census.cjs's intRng/mulberry32). A drawing file passes when
-//   - it is a *.test.* file whose own code calls census( AND rngBias( (test/shape-census.cjs): its shapes and its RNG; or
+// xorshift's 13/17 shifts, test/lib/shape-census.cjs's intRng/mulberry32). A drawing file passes when
+//   - it is a *.test.* file whose own code calls census( AND rngBias( (test/lib/shape-census.cjs): its shapes and its RNG; or
 //   - it is a helper named in CENSUS_IN with the test file that runs its census: that test must name the helper, and
 //     the two together must call census( and rngBias(; or
 //   - it is named in EXEMPT with a reason (a random value that is not an input whose shape matters).
@@ -26,7 +26,7 @@
 //     test/build/bun-graph.test.cjs's pseudoText (xorshift filler whose only property is that it resists compression; its
 //     test checks the frame size it reaches, which is that property measured).
 // (2) It checks that a census and a bias check are CALLED, not that they cover every generator in the file or that
-//     their shapes are the right ones (the author's claim, read in review; test/shape-census.cjs states the same).
+//     their shapes are the right ones (the author's claim, read in review; test/lib/shape-census.cjs states the same).
 // (3) A random source DRAW_RES does not know (a new PRNG spelled differently) is invisible. The floor below and the
 //     drawing-population floor make a detector that went blind red, not one that never saw a new spelling.
 //
@@ -37,7 +37,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { stripComments } = require('../strip-comments.cjs');
+const { stripComments } = require('../lib/strip-comments.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 
@@ -68,8 +68,8 @@ const EXEMPT = [
 ];
 const CENSUS_IN = [
   { file: 'scripts/gen-rg-regex-oracle.cjs', census: 'test/shim/rg-regex.test.cjs' },
-  { file: 'test/rg-bundle-line.cjs', census: 'test/shim/rg-regex.test.cjs' },
-  { file: 'test/shape-census.cjs', census: 'test/ci/shape-census.test.cjs' },
+  { file: 'test/lib/rg-bundle-line.cjs', census: 'test/shim/rg-regex.test.cjs' },
+  { file: 'test/lib/shape-census.cjs', census: 'test/ci/shape-census.test.cjs' },
 ];
 // Measured 2026-11-19: 14 drawing files of 506. Fewer than this many drawing files means DRAW_RES went blind.
 const DRAWING_FLOOR = 10;
@@ -102,13 +102,13 @@ function scanCensus({ files, exempt = EXEMPT, censusIn = CENSUS_IN, drawingFloor
       const base = path.basename(f).replace(/\.(?:c|m)?js$/, '');
       if (!tsrc.includes(base)) findings.push(`${f}: its census test ${t} never names it`);
       const both = code[f] + tsrc;
-      if (!CENSUS_RE.test(both) || !BIAS_RE.test(both)) findings.push(`${f}: neither it nor ${t} calls census( and rngBias( (test/shape-census.cjs)`);
+      if (!CENSUS_RE.test(both) || !BIAS_RE.test(both)) findings.push(`${f}: neither it nor ${t} calls census( and rngBias( (test/lib/shape-census.cjs)`);
       continue;
     }
     if (!isTest(f)) { findings.push(`${f}: a helper that draws random inputs: name the test that runs its census in CENSUS_IN`); continue; }
     if (!own) {
       findings.push(`${f}: draws random inputs without a shape census: declare the shapes it must produce and check its RNG `
-        + '(census( and rngBias( from test/shape-census.cjs), or name it in EXEMPT with the reason its draws have no shape');
+        + '(census( and rngBias( from test/lib/shape-census.cjs), or name it in EXEMPT with the reason its draws have no shape');
     }
   }
   if (drawing.length < drawingFloor) findings.push(`only ${drawing.length} file(s) draw random inputs (floor ${drawingFloor}): DRAW_RES went blind`);

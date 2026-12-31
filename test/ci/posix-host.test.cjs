@@ -1,5 +1,5 @@
 'use strict';
-// The gate on test/posix-host.cjs — the module that owns the two POSIX facts a Windows
+// The gate on test/lib/posix-host.cjs — the module that owns the two POSIX facts a Windows
 // checkout cannot answer.
 //
 // A shared skip predicate is the kind of thing that quietly grows: one more platform in
@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
-const { NO_POSIX_SH, committedExecBit, REPO } = require('../posix-host.cjs');
+const { NO_POSIX_SH, committedExecBit, REPO } = require('../lib/posix-host.cjs');
 
 const mkdtemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clode-posix-host-'));
 

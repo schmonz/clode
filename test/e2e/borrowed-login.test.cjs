@@ -1,8 +1,8 @@
 'use strict';
-// borrowed-login.test.cjs — the live turn's login is lent, not used up: what test/borrowed-login.cjs hands a client of the
+// borrowed-login.test.cjs — the live turn's login is lent, not used up: what test/lib/borrowed-login.cjs hands a client of the
 // developer's Keychain, and that a real client completes a turn on it, from a directory nobody ever trusted, leaving the
 // lender's home alone. A fake `security`, a fake home and a mock API throughout: no test here can reach a real login.
-const suiteHome = require('../suite-home.cjs');
+const suiteHome = require('../lib/suite-home.cjs');
 suiteHome.applySuiteHome();
 const test = require('node:test');
 const { describe } = test;
@@ -11,12 +11,12 @@ const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { borrowLogin, borrowedTurn, lendable, loginProblem, quotaProblem, outcome, ours, replies, replied, REFUSED, ITEM } = require('../borrowed-login.cjs');
-const { onlyOn } = require('../platform-only.cjs');
-const { startMockAnthropic, cannedSSE } = require('../mock-anthropic-helper.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { borrowLogin, borrowedTurn, lendable, loginProblem, quotaProblem, outcome, ours, replies, replied, REFUSED, ITEM } = require('../lib/borrowed-login.cjs');
+const { onlyOn } = require('../lib/platform-only.cjs');
+const { startMockAnthropic, cannedSSE } = require('../lib/mock-anthropic-helper.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 const { resolveNativeClaude } = require('../../scripts/lib/native-oracle.cjs');
-const { runScanned, runReference } = require('../debug-log-gate.cjs');
+const { runScanned, runReference } = require('../lib/debug-log-gate.cjs');
 
 const SKIP = process.platform === 'win32' ? 'the Keychain is macOS\'s, and the stand-ins are shell scripts' : false;
 const login = (o = {}) => ({ claudeAiOauth: { accessToken: 'fake-access', refreshToken: 'fake-refresh', expiresAt: Date.now() + 5 * 3600 * 1000,
@@ -57,7 +57,7 @@ test('only the limit menu identifies quota, and only a recognized reset time lea
 // the menu, so a driver that checks only the final screen cannot pass.
 describe('borrowed turn input', { concurrency: 3 }, () => {
   for (const stage of ['boot', 'type', 'answer']) {
-    test(`borrowed turn stops at the ${stage} screen`, { skip: SKIP || require('../live-frame-gate.cjs').ptyHarnessSkipReason() || false }, async (t) => {
+    test(`borrowed turn stops at the ${stage} screen`, { skip: SKIP || require('../lib/live-frame-gate.cjs').ptyHarnessSkipReason() || false }, async (t) => {
       const l = lender(t);
       const file = path.join(l.dir, 'input');
       const prompt = '6 times 7';
@@ -268,7 +268,7 @@ const PATIENCE_MS = 120000;
 test('a turn the API answers 401 says the login was refused', async (t) => {
   const native = !live() && resolveNativeClaude();
   if (!native) { t.skip(live() || 'no pinned native runs here (CLODE_PROVIDER_BIN)'); return; }
-  const q = require('../built-binary.cjs').builtQuaude();
+  const q = require('../lib/built-binary.cjs').builtQuaude();
   if (q.skip) t.diagnostic(`quaude not driven: ${q.skip}`);
   for (const bin of [native, ...(q.skip ? [] : [q.path])]) {
     const l = lender(t);
@@ -309,7 +309,7 @@ async function refusing() {
   await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
   return { url: `http://127.0.0.1:${s.address().port}`, close: () => new Promise((ok) => { s.close(ok); s.closeAllConnections(); }) };
 }
-const live = () => onlyOn('darwin', 'the login is in the macOS Keychain') || require('../live-render-helper.cjs').liveRenderSkipReason();
+const live = () => onlyOn('darwin', 'the login is in the macOS Keychain') || require('../lib/live-render-helper.cjs').liveRenderSkipReason();
 test('native completes a turn on a lent login, from a directory never trusted', async (t) => {
   const native = !live() && resolveNativeClaude();
   if (!native) { t.skip(live() || 'no pinned native runs here (CLODE_PROVIDER_BIN)'); return; }
@@ -317,7 +317,7 @@ test('native completes a turn on a lent login, from a directory never trusted', 
 });
 test('a built quaude completes a turn on a lent login, from a directory never trusted', async (t) => {
   if (live()) { t.skip(live()); return; }
-  const q = require('../built-binary.cjs').builtQuaude();
+  const q = require('../lib/built-binary.cjs').builtQuaude();
   if (q.skip) { t.skip(q.skip); return; }
   await runScanned(logFile(t, 'quaude.log'), (args) => completes(t, q.path, args), { label: 'quaude, a lent login', reference: nativeLog });
 });
@@ -336,8 +336,9 @@ async function driver(t, { stored, security, quaude = '', screens, version, answ
   const at = (f) => JSON.stringify(path.join(__dirname, '..', f));
   fs.writeFileSync(pre, `
     if (process.argv[1] && process.argv[1].endsWith('interactive-live-turn.test.cjs')) {
-      const b = require(${at('borrowed-login.cjs')}), built = require(${at('built-binary.cjs')});
-      const { startMockAnthropic, cannedSSE } = require(${at('mock-anthropic-helper.cjs')});
+      const b = require(${at('lib/borrowed-login.cjs')});
+      const built = require(${at('lib/built-binary.cjs')});
+      const { startMockAnthropic, cannedSSE } = require(${at('lib/mock-anthropic-helper.cjs')});
       const fake = { realHome: ${JSON.stringify(l.realHome)}, security: ${JSON.stringify(l.security)} };
       const answers = ${JSON.stringify(answers)}, shows = ${JSON.stringify(shows)};
       const oracle = require(${at('../scripts/lib/native-oracle.cjs')}), { nativeVersion } = oracle;
@@ -357,11 +358,11 @@ async function driver(t, { stored, security, quaude = '', screens, version, answ
       built.buildProduct = () => { count('b'); return ${JSON.stringify(q)}; };
       const screens = ${JSON.stringify(screens)};
       if (screens) {
-        const pin = require(${at('provider-resolve.cjs')}).pinnedVersion();
+        const pin = require(${at('lib/provider-resolve.cjs')}).pinnedVersion();
         oracle.resolveNativeClaude = () => 'native';
         oracle.nativeVersion = () => ${JSON.stringify(version)} || pin;
-        require(${at('live-frame-gate.cjs')}).quaudeVersion = () => pin;
-        require(${at('node-shim-helper.cjs')}).tjsPath = () => 'engine';
+        require(${at('lib/live-frame-gate.cjs')}).quaudeVersion = () => pin;
+        require(${at('lib/node-shim-helper.cjs')}).tjsPath = () => 'engine';
         b.borrowedTurn = async ({ cmd }) => {
           count(cmd[0] === 'native' ? 'n' : 'q');
           const text = screens.shift();

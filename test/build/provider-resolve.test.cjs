@@ -1,12 +1,12 @@
 'use strict';
-// test/provider-resolve.cjs selects the suite's provider. These pin what it READS, with stores
+// test/lib/provider-resolve.cjs selects the suite's provider. These pin what it READS, with stores
 // built in tmpdirs: never the real HOME store.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { providerBin, skipReason, pinnedVersion } = require('../provider-resolve.cjs');
+const { providerBin, skipReason, pinnedVersion } = require('../lib/provider-resolve.cjs');
 const cpaths = require('../../libexec/clode-paths.cjs');
 const { TRAILER } = require('../../libexec/bun-graph.cjs');
 

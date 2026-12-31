@@ -184,7 +184,7 @@ function asciiJson(v) {
 // child_process callbacks, the way the bundle's do); the result is written once it settles, and a
 // rejection is the same failure as a throw. A synchronous result is written exactly as before.
 function runProbeOurs(source, input, tmpPrefix) {
-  const { runLoader } = require(path.join(REPO, 'test', 'node-shim-helper.cjs'));
+  const { runLoader } = require(path.join(REPO, 'test', 'lib', 'node-shim-helper.cjs'));
   const shim = path.join(REPO, 'libexec', 'bun-shim.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), tmpPrefix));
   try {

@@ -147,7 +147,7 @@ function identityOfRecord(repo = REPO, { node = pinnedNode } = {}) {
 // failed or sent nothing is named, and no finding: its cells are unmeasured, and it is red itself. But where every job that
 // reports a platform succeeded and sent its cells, a blessed cell of that platform with no record is a finding (checkRatchet).
 // -> [{ artifact, job, platform, arrived, result }]
-function collectedReports(resultsDir, { expected = require('../../ci-matrix-reports.cjs').expectedReports(), needs = null } = {}) {
+function collectedReports(resultsDir, { expected = require('../../lib/ci-matrix-reports.cjs').expectedReports(), needs = null } = {}) {
   return expected.map((r) => ({ ...r, arrived: fs.existsSync(path.join(resultsDir, r.artifact)), result: (needs && needs[r.job] && needs[r.job].result) || null }));
 }
 const missingArtifacts = (reports) => reports.filter((r) => !r.arrived).map((r) => r.artifact);

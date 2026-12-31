@@ -4573,7 +4573,7 @@ if (process.platform !== 'darwin' && !crossFile && !winMsvc) {
 // hit the same object files/cmake cache) without requiring the intermediates to live
 // inside outDir at all. CLODE_TJS_BUILD overrides the local build root explicitly. The
 // FINAL exe still gets copied into outDir at the end, unchanged — that path is what
-// test/node-shim-helper.cjs's tjsPath() and CI both depend on. Only the one-time
+// test/lib/node-shim-helper.cjs's tjsPath() and CI both depend on. Only the one-time
 // source PATCH stays a shared mutation (guarded by applyPatches' idempotence); the
 // compile has never touched the source tree.
 function targetToken(forOutDir) {
@@ -5015,7 +5015,7 @@ function checkHermeticDeps(enginePath) {
   // shipped code documenting a TEST'S limitation instead of the design. That
   // is verbatim the defect Ruling 6 rejected in Task 1 of this same branch
   // ("worse than the collision"), and the fix it prescribed was carried out
-  // there: test/strip-comments.cjs is a real tokenizer that blanks comments
+  // there: test/lib/strip-comments.cjs is a real tokenizer that blanks comments
   // while leaving string literals (where a real `otool` argument would live)
   // intact. The gate uses it, so prose here may name what the code must not
   // call. Do not reword this back.

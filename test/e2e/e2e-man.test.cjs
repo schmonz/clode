@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { REPO } = require('../e2e.cjs');
+const { REPO } = require('../lib/e2e.cjs');
 
 // Pure file checks over man/clode.1 (an mdoc(7) source). The bats original ran
 // grep against the file; here we read it once and assert against the contents.

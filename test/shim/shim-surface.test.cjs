@@ -36,8 +36,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const models = require('../oracle-models.cjs');
-const helper = require('../node-shim-helper.cjs');
+const models = require('../lib/oracle-models.cjs');
+const helper = require('../lib/node-shim-helper.cjs');
 const refs = require('../shim-surface/bundle-refs.cjs');
 const collect = require('../shim-surface/collect.cjs');
 const { bundleVersionOf } = refs;

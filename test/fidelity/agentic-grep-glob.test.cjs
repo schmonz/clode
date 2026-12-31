@@ -1,7 +1,7 @@
 'use strict';
 // The Grep and Glob tools, and the Bash tool's `rg`, END TO END against native (grep-native Task 11).
 //
-// WHAT IS JUDGED. A quaude BUILT from this tree (test/built-binary.cjs) runs one -p turn with `--allowedTools
+// WHAT IS JUDGED. A quaude BUILT from this tree (test/lib/built-binary.cjs) runs one -p turn with `--allowedTools
 // Grep,Glob,Bash` against a canned mock that asks, one tool_use per follow-up, for every call in SCRIPT: Grep in each
 // output_mode (files_with_matches with and without glob/type/-i, content with -n/-C/-A/-B/-i/-o/multiline/head_limit/
 // offset, count), over a directory holding a binary file (the tool's own "binary file matches" handling), on a path
@@ -26,19 +26,19 @@
 // WHY A SIBLING OF agentic-tools: that file drives the bundle under the dev loader; this one drives what a user runs
 // (the built binary, whose bootstrap answers `rg` before the bundle loads), and native too.
 const test = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { builtQuaude, naudeBeside } = require('../built-binary.cjs');
-const { providerBin, skipReason } = require('../provider-resolve.cjs');
-const { throwawayHome } = require('../throwaway-home.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE, cannedMessage } = require('../mock-anthropic-helper.cjs');
+const { builtQuaude, naudeBeside } = require('../lib/built-binary.cjs');
+const { providerBin, skipReason } = require('../lib/provider-resolve.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE, cannedMessage } = require('../lib/mock-anthropic-helper.cjs');
 const { toolResult, assertFailsOnMissingOutput, answeredLog } = require('../../scripts/lib/tool-result.cjs');
-const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE, noteToolCells, oweToolCells, makeToolCellLedger } = require('../tool-driver.cjs');
-const { debugFileArgs, readLog, judgeDebugLog } = require('../debug-log-gate.cjs');
+const { shadowKeychain, keychainShadowFinding, classifierAnswer, SCALE, noteToolCells, oweToolCells, makeToolCellLedger } = require('../lib/tool-driver.cjs');
+const { debugFileArgs, readLog, judgeDebugLog } = require('../lib/debug-log-gate.cjs');
 
 // THE TREE: <B>/work is the working directory, <B>/outside is added with --add-dir. Every file gets its own mtime
 // (T0 + dt): files_with_matches and Glob list newest first, and a tie would leave the order to the walk. WHOLE seconds:
@@ -304,18 +304,18 @@ async function judge(bin, mode, perm = null) {
     const bash = resolveBin('bash', noRg);
     const mock = await startMockAnthropic({
       respond: (body) => {
-        // plan and auto ask the auto-mode classifier about each Bash rg call: an allow (test/tool-driver.cjs autoModeSeverity)
+        // plan and auto ask the auto-mode classifier about each Bash rg call: an allow (test/lib/tool-driver.cjs autoModeSeverity)
         const verdict = classifierAnswer(body, 10);
         if (verdict) return verdict;
         const next = SCRIPT.find((s) => !body.includes(s.use.id)); return next ? next.emit() : cannedSSE('E2E-DONE');
       },
     });
     try {
-      // the Keychain: native reads it every turn, so a stub of its own answers, first on PATH (test/tool-driver.cjs)
+      // the Keychain: native reads it every turn, so a stub of its own answers, first on PATH (test/lib/tool-driver.cjs)
       const kc = shadowKeychain(t.base, 'turn');
       const env = { ...host, ...throwawayHome(t.base), PATH: `${kc.dir}${path.delimiter}${PATH}`, SHELL: bash,
         ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'sk-ant-mock' };
-      // every turn writes a debug log (test/debug-log-gate.cjs); quaude's is judged below, native's is not a subject
+      // every turn writes a debug log (test/lib/debug-log-gate.cjs); quaude's is judged below, native's is not a subject
       const debugFile = path.join(t.base, 'turn-debug.log');
       const label = bin === providerBin(process.env) ? 'native' : bin === naudeUnderTest ? 'naude' : 'quaude';
       const turn = { args: ['--add-dir', '../outside', ...(perm ? PERMISSION_TURNS[perm] : [])], allowedTools: 'Grep,Glob,Bash', interactive: false,
@@ -335,7 +335,7 @@ async function judge(bin, mode, perm = null) {
         measured[USE.id] = got && { text: got.text.split(t.base).join('<B>'), isError: got.isError };
         if (!same) findings.push(`${mode}: ${USE.id} ${JSON.stringify(USE.input)}\n    native: ${JSON.stringify(want(USE))}\n    got:    ${JSON.stringify(measured[USE.id])}`);
       }
-      // THE FIDELITY MATRIX'S CELLS (test/tool-driver.cjs noteToolCells): this turn, as driveTool would record it, paired
+      // THE FIDELITY MATRIX'S CELLS (test/lib/tool-driver.cjs noteToolCells): this turn, as driveTool would record it, paired
       // with native's run of the same PATH and permission mode (the scenario). Native's half runs only with
       // CLODE_E2E_NATIVE=1, so a plain run reports nothing: its reference never ran. The turn's own findings are the test's
       // (turnFindingsOf): a turn the test fails never reports a match, and a native that broke hermeticity is no reference.

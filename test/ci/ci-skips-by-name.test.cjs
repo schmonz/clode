@@ -1,5 +1,5 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
+require('../lib/suite-home.cjs').applySuiteHome();
 // A CI STEP NEVER COUNTS SKIPS OR MATCHES A SKIP'S REASON TEXT. Skips are judged by test name, in one place:
 // test/ci-gates.cjs FILES, read by gates-ran-in-ci. A count goes green when one skip is traded for another, and goes
 // red when a legitimate one is added (ci 44629240081). A reason match goes red when the reason is reworded:

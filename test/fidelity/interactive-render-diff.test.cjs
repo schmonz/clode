@@ -14,13 +14,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { sandbox, REPO } = require('../e2e.cjs');
-const { captureBoot, seedClaudeProfile, apeCmd } = require('../e2e-pty.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
-const { buildProduct, naudeBeside } = require('../built-binary.cjs');
-const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { sandbox, REPO } = require('../lib/e2e.cjs');
+const { captureBoot, seedClaudeProfile, apeCmd } = require('../lib/e2e-pty.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
+const { buildProduct, naudeBeside } = require('../lib/built-binary.cjs');
+const { liveRenderSkipReason } = require('../lib/live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
-const { RENDERER, rendererFinding, rendererConditions } = require('../stated-renderer.cjs');
+const { RENDERER, rendererFinding, rendererConditions } = require('../lib/stated-renderer.cjs');
 
 // THE PINNED native (scripts/lib/native-oracle.cjs resolveNativeClaude: CLODE_NATIVE_CLAUDE, else the pinned provider
 // that runs here), never `claude` from PATH: that is the operator's own install, at whatever version its updater chose.
@@ -52,7 +52,7 @@ before(async () => {
   if (liveRenderSkip) { SKIP = liveRenderSkip; return; }
   if (!tjsPath()) { SKIP = 'no tjs binary'; return; }
   const native = nativeClaude();
-  if (!native) { SKIP = require('../provider-resolve.cjs').runnableNativeSkip(); return; }
+  if (!native) { SKIP = require('../lib/provider-resolve.cjs').runnableNativeSkip(); return; }
   // it runs here, so one that gives no version now is a failure, thrown, and no skip of the whole file
   const nver = require('../../scripts/lib/native-oracle.cjs').nativeVersion(native);
   NVER = (/^(\d+\.\d+\.\d+)/.exec(nver) || [])[1] || nver;
@@ -67,11 +67,11 @@ before(async () => {
     const qver = version([quaude], cleanEnv());
     if (nver !== qver) throw new Error(`the quaude built from native ${nver} says ${JSON.stringify(qver)}`);
   } catch (e) { QUAUDE_BROKEN = e; }
-  // NAUDE, a second subject against the same native frame (test/built-binary.cjs naudeBeside); its build failing, like
+  // NAUDE, a second subject against the same native frame (test/lib/built-binary.cjs naudeBeside); its build failing, like
   // quaude's, fails its own tests and nobody else's
   let naude = null;
   try { const n = naudeBeside(native); if (n.skip) NAUDE.skip = n.skip; else naude = n.path; } catch (e) { NAUDE.broken = e; }
-  // A FRESH, identically seeded sandbox per side, as test/frame-oracle.cjs gives its captures.
+  // A FRESH, identically seeded sandbox per side, as test/lib/frame-oracle.cjs gives its captures.
   // One shared HOME let the first run's config writes decide what the second one painted:
   // 2.1.283 shows "Auto mode is now Claude Code's default permission mode" once and records
   // hasSeenAutoDefaultNotice, so native (run first) painted it and quaude never could (the

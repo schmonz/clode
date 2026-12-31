@@ -23,21 +23,21 @@
 // see scripts/platform-tag.cjs's file header for why the toolchain and the
 // bundle live at different keys/locations).
 const { test, before, after } = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { runCpuBounded } = require('../cpu-bound-run.cjs');
-const { throwawayHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { runCpuBounded } = require('../lib/cpu-bound-run.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { exeName, naudeNotHere } = require('../built-binary.cjs');
+const { exeName, naudeNotHere } = require('../lib/built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
 const { esbuildLoads } = require('../../scripts/lib/esbuild-loads.cjs');
-const { tjsPath, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { tjsPath, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 const { toolchainDir } = require('../../scripts/platform-tag.cjs');
-const { stateRoot } = require('../state-root-helper.cjs');
+const { stateRoot } = require('../lib/state-root-helper.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 const VERSION = fs.readFileSync(path.join(REPO, 'VERSION'), 'utf8').replace(/\n+$/, '');
@@ -181,7 +181,7 @@ function runNative(bin, args, env, timeoutMs = 600000) {
   return spawnCollect(bin, args, { cwd: DIR, env }, { timeoutMs });
 }
 
-// THE BOUND ON A NATIVE BUILD (acceptance 2 and 4): the WORK it does, not the wall clock (test/cpu-bound-run.cjs).
+// THE BOUND ON A NATIVE BUILD (acceptance 2 and 4): the WORK it does, not the wall clock (test/lib/cpu-bound-run.cjs).
 //
 // MEASURED 2026-11-19 on this M1 (4 performance + 4 efficiency cores), acceptance 2's build with CLODE_VERBOSE:
 //   alone           234 s wall, 216 s CPU. No network. 164 s of it is extracting and SCC-merging the 2.1.283 carve
@@ -201,7 +201,7 @@ function runNative(bin, args, env, timeoutMs = 600000) {
 //                tree is seconds (codesign and the mock smoke both run in it); a box that starves a runnable process
 //                for two minutes is not one a row can judge.
 //   wallMs       1800 s, about 2x the 16-hog wall, so a starved box ends in a named WALL failure, not the watchdog
-//                (test/file-watchdog.cjs's OVERRIDES entry for this file is sized from it).
+//                (test/lib/file-watchdog.cjs's OVERRIDES entry for this file is sized from it).
 const BUILD_BOUND = { cpuBudgetMs: 900 * 1000, stallMs: 120 * 1000, wallMs: 1800 * 1000, pollMs: 5000 };
 // How late an idle timer runs while the build does: the host's scheduling delay, the control for the builder's stall
 // bound (acceptance 2). It runs in a worker, on its own loop, because this thread's is not idle: runCpuBounded's poll
@@ -233,8 +233,8 @@ test('clode bootstrap blobulates a native builder and its internal smokes pass',
   assert.ok(require('../../libexec/path-lookup.cjs').isExecutableFile(NATIVE), 'blobulated builder not executable');
 });
 
-// Host-node parse of the blobulated-file trailer — see test/quaude-archive.cjs.
-const { readTrailerIndex } = require('../quaude-archive.cjs');
+// Host-node parse of the blobulated-file trailer — see test/lib/quaude-archive.cjs.
+const { readTrailerIndex } = require('../lib/quaude-archive.cjs');
 
 test('the blobulated builder embeds the PRISTINE tjs template as a trailer member (Decision 2)', (t) => {
   if (SKIP) { t.skip(SKIP); return; }

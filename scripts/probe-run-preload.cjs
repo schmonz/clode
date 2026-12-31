@@ -27,9 +27,9 @@
 //    value sees — it only ALSO relays the same bytes, prefixed, to this
 //    process's stderr. BOTH stdout and stderr are relayed, not just stderr:
 //    the interactive corpus runs quaude inside a real PTY (node-pty), and a
-//    PTY gives a child ONE fd for stdout+stderr — test/tui-screen.cjs reads
+//    PTY gives a child ONE fd for stdout+stderr — test/lib/tui-screen.cjs reads
 //    that combined stream and prints the rendered screen to ITS OWN stdout,
-//    which test/e2e-pty.cjs's capture() then captures as `r.stdout` (not
+//    which test/lib/e2e-pty.cjs's capture() then captures as `r.stdout` (not
 //    stderr) via this exact spawnSync. Relaying only stderr silently
 //    discarded every [probe] line the PTY path produced (found in review:
 //    interactive contributed hits but zero unique keys vs apicheck/agentic).

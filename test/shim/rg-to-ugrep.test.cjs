@@ -85,7 +85,7 @@ test('both spawn routes answer rg --files identically (child_process and Bun.spa
 // The same claim for a SEARCH, the call the original ENOENT was found in. A search is no longer
 // translated: quaude's rg answers it itself over ugrep (libexec/rg-native.cjs, grep-native Task 6),
 // so the claim is that both routes ANSWER it, identically and as rg does. ugrep is the stand-in
-// test/rg-fake-ugrep.cjs (a shebang script), which Windows cannot execute: libuv never hands an
+// test/lib/rg-fake-ugrep.cjs (a shebang script), which Windows cannot execute: libuv never hands an
 // extensionless path to CreateProcess (libuv tries only `<name>.com` and `<name>.exe` for a path with no
 // extension). So this row skips there, and ONLY there, on that one named ground; the ROUTE-IDENTITY claim
 // itself is still asserted on Windows by the row above.
@@ -95,7 +95,7 @@ test('both spawn routes answer an rg SEARCH identically, as rg does', {
     : false,
 }, () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-routes-search-')));
-  const ugrep = require('../rg-fake-ugrep.cjs').writeFakeUgrep(dir);
+  const ugrep = require('../lib/rg-fake-ugrep.cjs').writeFakeUgrep(dir);
   const src = path.join(dir, 'src');
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, 'x.txt'), 'one\ntwo needle\n');

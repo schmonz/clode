@@ -1,9 +1,9 @@
 'use strict';
 // THE RATCHET FOR THE RATCHET: every harness file that runs a quaude (a built one, or the carve under tjs + node-shim)
-// reads that run's --debug log through test/debug-log-gate.cjs, or says by name why it cannot. Without this, the next
+// reads that run's --debug log through test/lib/debug-log-gate.cjs, or says by name why it cannot. Without this, the next
 // driver written beside the choke points spawns quaude its own way and its log goes unread again, which is how
 // `zlib.gzipSync not implemented`, `A bundled root does not parse: TypeError: not a function` and `timeout of 5000ms
-// exceeded` sat for weeks in logs the drivers produced (test/debug-log-gate.cjs WHY).
+// exceeded` sat for weeks in logs the drivers produced (test/lib/debug-log-gate.cjs WHY).
 //
 // THE RULE, per file under test/ and scripts/ (comments stripped, so prose naming a spawn is not one):
 //   SPAWNS  the file runs a quaude: it calls builtQuaude() or quaudeBesideNative(), names runQuaudeModel or
@@ -21,7 +21,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { stripComments } = require('../strip-comments.cjs');
+const { stripComments } = require('../lib/strip-comments.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
@@ -32,11 +32,11 @@ const SPAWNS = [
   /\bLOADER,\s*(?:staged\.)?cli\b/,
 ];
 const READS = /\b(?:driveTool|captureSessions|captureFrames|assertDebugLogClean|judgeDebugLog|runScanned)\(/;
-const CHOKE_POINTS = ['test/tool-driver.cjs', 'test/frame-oracle.cjs'];
+const CHOKE_POINTS = ['test/lib/tool-driver.cjs', 'test/lib/frame-oracle.cjs'];
 // The gate's own files, and the definitions the patterns name (built-binary defines builtQuaude, oracle-models the
 // quaude-model runners, live-frame-gate quaudeBesideNative): a definition is not a run.
-const NOT_HARNESS = new Set(['test/debug-log-gate.cjs', 'test/ci/debug-log-gate-coverage.test.cjs',
-  'test/built-binary.cjs', 'test/oracle-models.cjs', 'test/live-frame-gate.cjs']);
+const NOT_HARNESS = new Set(['test/lib/debug-log-gate.cjs', 'test/ci/debug-log-gate-coverage.test.cjs',
+  'test/lib/built-binary.cjs', 'test/lib/oracle-models.cjs', 'test/lib/live-frame-gate.cjs']);
 
 // { file: why its quaude run has no debug log to read }. Each is a decision; keep it to runs that are not a Claude
 // Code session (a version string, a build, ripgrep) or that cannot write one.
@@ -118,7 +118,7 @@ guardTests(defineGuard({
   },
   // a harness that runs a built quaude its own way and reads nothing, among ten that read
   control() {
-    const files = { 'test/tool-driver.cjs': CHOKE_STUB, 'test/frame-oracle.cjs': CHOKE_STUB,
+    const files = { 'test/lib/tool-driver.cjs': CHOKE_STUB, 'test/lib/frame-oracle.cjs': CHOKE_STUB,
       'test/planted.test.cjs': 'const q = builtQuaude(); spawn(q.path, ["-p", "hi"]);' };
     for (let i = 0; i < 10; i++) files[`test/ok-${i}.test.cjs`] = 'const q = builtQuaude(); driveTool({ quaude: q.path });';
     return { files, exempt: {} };
@@ -127,7 +127,7 @@ guardTests(defineGuard({
 
 // The control: each way round the rule is a finding (planted sources, the tree untouched).
 test('the coverage rule fails a planted spawn that reads nothing, a stale exemption, and a choke point that stopped reading', () => {
-  const choke = { 'test/tool-driver.cjs': CHOKE_STUB, 'test/frame-oracle.cjs': CHOKE_STUB };
+  const choke = { 'test/lib/tool-driver.cjs': CHOKE_STUB, 'test/lib/frame-oracle.cjs': CHOKE_STUB };
   const plant = (src, extra = {}) => coverageFindings({ ...choke, 'test/x.test.cjs': src, ...extra }, { 'test/old.test.cjs': 'reason' });
   const stale = { 'test/old.test.cjs': 'const q = builtQuaude(); driveTool({ quaude: q.path });' };
   assert.deepStrictEqual(plant('const q = builtQuaude(); spawn(q.path, ["-p", "hi"]);', { 'test/old.test.cjs': 'builtQuaude()' }).length, 1);
@@ -137,7 +137,7 @@ test('the coverage rule fails a planted spawn that reads nothing, a stale exempt
   assert.deepStrictEqual(plant('runScanned(f, (d) => runQuaudeModelAsync(cli, ["-p", "hi", ...d]));', { 'test/old.test.cjs': 'builtQuaude()' }), []);
   assert.match(plant('', stale).join('\n'), /old\.test\.cjs: EXEMPT, but it now reads/);
   assert.match(plant('', { 'test/old.test.cjs': 'nothing' }).join('\n'), /old\.test\.cjs: EXEMPT, but it no longer runs/);
-  assert.match(coverageFindings({ 'test/tool-driver.cjs': 'spawn(bin, args)', 'test/frame-oracle.cjs': choke['test/frame-oracle.cjs'] }, {}).join('\n'),
+  assert.match(coverageFindings({ 'test/lib/tool-driver.cjs': 'spawn(bin, args)', 'test/lib/frame-oracle.cjs': choke['test/lib/frame-oracle.cjs'] }, {}).join('\n'),
     /tool-driver\.cjs: a CHOKE POINT must pass/);
   // a comment naming a spawn is not one (the tree's sources are read comment-stripped)
   assert.deepStrictEqual(coverageFindings({ ...choke, 'test/y.test.cjs': stripComments('// builtQuaude() runs here\nconst a = 1;') }, {}), []);

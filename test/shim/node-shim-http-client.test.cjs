@@ -27,8 +27,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('../self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { selfSignedCert } = require('../lib/self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures');
 

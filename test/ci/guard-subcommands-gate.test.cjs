@@ -38,20 +38,20 @@
 // violates this project's own standing condition verbatim ("the suite tests the
 // PINNED provider, exactly, or says why it cannot") — the same fix Task 3 round 5
 // made for the wall tripwires, applied here. So: select the version UPSTREAM_PIN
-// names (via test/provider-resolve.cjs's pinnedVersion(), not a re-derived
+// names (via test/lib/provider-resolve.cjs's pinnedVersion(), not a re-derived
 // literal), and SKIP — never fall back to "highest" — when that exact version
 // isn't cached, naming the pin and what was actually found. Within the pinned
 // version's own directory there is exactly one cache entry (keyed by version, not
 // write time), so the retired mtime-vs-highest ordering no longer has anything to
 // choose between — see the task-8 report for the full trace.
 const fs = require('node:fs');
-const { userCacheDir } = require('../suite-home.cjs');
+const { userCacheDir } = require('../lib/suite-home.cjs');
 const os = require('node:os');
 const path = require('node:path');
 const { SUBCOMMANDS } = require('../../libexec/update-guard.cjs');
-const { pinnedVersion } = require('../provider-resolve.cjs');
+const { pinnedVersion } = require('../lib/provider-resolve.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 
 // The CACHED carve for the version UPSTREAM_PIN names — never "highest cached"
 // (see the dated note above) and never mtime. Returns { carveFile, split, version }
@@ -91,7 +91,7 @@ function stagedPinnedCarve(pin) {
   const bin = process.env.CLODE_PROVIDER_BIN;
   if (!bin || !fs.existsSync(bin)) return null;
   let stage;
-  try { stage = require('../oracle-models.cjs').stageCli(bin); } catch (_) { return null; }
+  try { stage = require('../lib/oracle-models.cjs').stageCli(bin); } catch (_) { return null; }
   const graph = path.join(stage.cacheDir, 'graph.json');
   if (!fs.existsSync(graph)) return null;
   const { BUNDLE_VERSION } = require('../../libexec/extract-claude-js.cjs');

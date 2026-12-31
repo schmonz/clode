@@ -1,5 +1,5 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
+require('../lib/suite-home.cjs').applySuiteHome();
 // Bun.listen and Bun.serve answer as native Bun's do, under naude (bun-shim over node's net/http) and under quaude
 // (bun-shim over node-shim's, over the engine's TCPServerSocket). Every 2.1.337 caller reads the server's port the
 // moment the call returns: $.tool.register's loopback MCP server (a plugin's tools), the model gateway, the sandbox
@@ -12,7 +12,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync, execFile } = require('node:child_process');
-const helper = require('../node-shim-helper.cjs');
+const helper = require('../lib/node-shim-helper.cjs');
 
 const PROBE = path.join(__dirname, '..', 'fixtures', 'bun-server-probe.cjs');
 const NATIVE = [

@@ -125,14 +125,14 @@ test('planGraph refuses an entry that is not in the graph', () => {
 
 // ---- real providers ------------------------------------------------------------
 
-// PIN-SCOPED, through the suite's one resolver (test/provider-resolve.cjs): an explicit
+// PIN-SCOPED, through the suite's one resolver (test/lib/provider-resolve.cjs): an explicit
 // CLODE_PROVIDER_BIN / CLODE_CLAUDE_BIN, else the version UPSTREAM_PIN names. This used to
 // ALSO add whatever scripts/find-provider.mjs found in the global npm root, plus the
 // golden-shas fixture store's CJS carves — so on 2026-09-25 a global 2.1.282 install, well
 // past the 2.1.251 pin, decided what "a real split bundle patches every hook" tested, and
 // failed it. Watching newer-than-pin upstream is upstream-drift.yml's job (it runs `next`),
 // not the default suite's. Each real test names the provider it ran against.
-const { providerBin, skipReason, pinnedVersion } = require('../provider-resolve.cjs');
+const { providerBin, skipReason, pinnedVersion } = require('../lib/provider-resolve.cjs');
 const PROVIDER = providerBin();
 const PROVIDERS = PROVIDER ? [PROVIDER] : [];
 const provOpts = { skip: skipReason() };
@@ -143,13 +143,13 @@ function providerSource(bin) {
 }
 const sayProvider = (t, bin) => t.diagnostic(`provider (${providerSource(bin)}): ${bin}`);
 
-// The ratchet for the above: every provider this file tests must be one test/provider-resolve.cjs
+// The ratchet for the above: every provider this file tests must be one test/lib/provider-resolve.cjs
 // would hand out — an explicit CLODE_PROVIDER_BIN / CLODE_CLAUDE_BIN, or a carve of the version
 // UPSTREAM_PIN names. Anything else (a global npm install, whatever a fixture store happens to
 // hold) is dev-box state choosing the test's subject. Measured 2026-09-25: a global 2.1.282
 // install made "a real split bundle patches every hook" fail here, on a box whose pin is 2.1.251.
 test('the providers under test are the pin or an explicit choice, never ambient state', () => {
-  const allowed = new Set(require('../provider-resolve.cjs').providers());
+  const allowed = new Set(require('../lib/provider-resolve.cjs').providers());
   for (const p of PROVIDERS) {
     assert.ok(allowed.has(p), `${p} is neither CLODE_PROVIDER_BIN/CLODE_CLAUDE_BIN nor a carve of `
       + 'UPSTREAM_PIN — ambient state chose this test\'s subject');

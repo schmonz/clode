@@ -25,10 +25,10 @@ const path = require('node:path');
 const https = require('node:https');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('../self-signed-cert.cjs');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { skipUnlessTjs, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
-const { makeStaleHost, refusals, mkdtemp } = require('../stale-build-host.cjs');
+const { selfSignedCert } = require('../lib/self-signed-cert.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
+const { makeStaleHost, refusals, mkdtemp } = require('../lib/stale-build-host.cjs');
 
 const PROBE = path.join(__dirname, '..', 'fixtures', 'https-write-sizes-probe.cjs');
 // node finishes each request in a few ms; a dropped tail is a request that never finishes (the probe gives up at 10 s).

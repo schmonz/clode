@@ -17,16 +17,16 @@
 //
 // NOT REQUIRED BY scripts/build-tjs.cjs, deliberately. It lives under test/ so it is
 // outside the engine recipe's file set (scripts/engine-recipe.cjs FILES) and outside
-// test/guards-population.cjs's production-gate population. Adding a reproducibility
+// test/lib/guards-population.cjs's production-gate population. Adding a reproducibility
 // harness must not rebuild all 44 legs.
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { tjsPath } = require('./node-shim-helper.cjs');
-const { tjsBin, tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
+const { tjsBin, tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // A full engine build on the fastest host here is ~60s; a cold cross leg is minutes. Six
 // is the cap test/build/ccache.test.cjs already used and has never hit.

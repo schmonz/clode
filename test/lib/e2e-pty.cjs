@@ -1,7 +1,7 @@
 'use strict';
 // node:test PTY capture harness — the node-native successor to test_helper.bash's
 // _tui_capture / _doctor_capture. Drives a TUI command under a real pseudo-terminal by
-// spawning the existing test/tui-screen.cjs driver (node-pty + @xterm/headless) with the
+// spawning the existing test/lib/tui-screen.cjs driver (node-pty + @xterm/headless) with the
 // Spec 2a constructed-clean sandbox env, and returns the rendered screen as a string.
 const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -10,7 +10,7 @@ const path = require('node:path');
 const { REPO, NODE } = require('./e2e.cjs');
 const { updaterOff } = require('./updater-off.cjs');
 
-const TUI_SCREEN = path.join(REPO, 'test', 'tui-screen.cjs');
+const TUI_SCREEN = path.join(REPO, 'test', 'lib', 'tui-screen.cjs');
 
 // A Cosmopolitan APE subject (e.g. a cosmo-built quaude) begins with the DOS
 // 'MZ' magic and cannot be execve'd on a POSIX host — the kernel returns
@@ -27,13 +27,13 @@ const TUI_SCREEN = path.join(REPO, 'test', 'tui-screen.cjs');
 // with node-pty's "File not found: " on windows-latest (CI run 36039332441,
 // 2026-09-24). `platform` is injectable so test/e2e/e2e-pty.test.cjs can pin the
 // win32 answer on every host.
-const { apeCmd } = require('../libexec/ape-exec.cjs');
+const { apeCmd } = require('../../libexec/ape-exec.cjs');
 
 // Minimal synthetic ~/.claude.json: past onboarding + the capture cwd pre-trusted, so a
 // fixed-duration no-keystroke capture never blocks on the theme-onboarding or the
 // per-project trust prompt. Keyed by cwd (regenerated per run). If a future Claude Code
 // changes these keys, this is the one place to adjust (see e2e-tui verification).
-const { trustKey } = require('../scripts/trust-key.cjs');
+const { trustKey } = require('../../scripts/trust-key.cjs');
 
 function seedClaudeProfile(home, opts = {}) {
   const profile = { hasCompletedOnboarding: true, theme: 'dark' };
@@ -109,10 +109,10 @@ function driveArgs(sbx, opts) {
   if (opts.rows) args.push('--rows', String(opts.rows));
   if (opts.cols) args.push('--cols', String(opts.cols));
   // the harness as THIS process resolves it: the driver runs with the subject's env, whose sandboxed TEMP/TMP would
-  // move it (test/tui-screen.cjs loadHarness)
-  args.push('--harness', require('../scripts/platform-tag.cjs').harnessDir(REPO));
+  // move it (test/lib/tui-screen.cjs loadHarness)
+  args.push('--harness', require('../../scripts/platform-tag.cjs').harnessDir(REPO));
   args.push('--', ...apeCmd(opts.cmd));
-  // DISABLE_AUTOUPDATER unless opts.autoUpdaterBecause says why not (test/updater-off.cjs); tui-screen refuses an env with neither.
+  // DISABLE_AUTOUPDATER unless opts.autoUpdaterBecause says why not (test/lib/updater-off.cjs); tui-screen refuses an env with neither.
   const env = updaterOff({ ...sbx.env, ...(opts.env || {}), TERM: 'xterm-256color' }, opts.autoUpdaterBecause);
   for (const k of ['TMUX', 'TMUX_PANE', 'TERM_PROGRAM', 'NODE_PATH']) delete env[k];
   return { args: [TUI_SCREEN, ...args], env };

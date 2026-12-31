@@ -2,7 +2,7 @@
 // The build-path-independence lever, and the five outcomes of probing for it.
 //
 // THE MEASURED PROBLEM THIS SERVES. The engine was byte-reproducible only when built from
-// an IDENTICAL ABSOLUTE PATH: two runs of test/repro-double-build.cjs differing solely in
+// an IDENTICAL ABSOLUTE PATH: two runs of test/lib/repro-double-build.cjs differing solely in
 // their mkdtemp suffix (same length, different characters) produced different engines, and
 // moving the build path between two otherwise-identical builds changed 47 of 372 objects.
 // Absolute paths are baked into the objects. `-ffile-prefix-map` is the reproducible-builds
@@ -488,7 +488,7 @@ test('every oso-prefix state prints one greppable ASCII line', () => {
 // So: when a toolchain file is in play, decline. Same escape hatch unsupported /
 // unavailable / opted-out already take, and it leaves the argv byte-identical to its
 // pre-feature self. The cost is that those legs keep baking the build path in -- which is
-// what they did every day before this feature, and what test/repro-verdicts.cjs still
+// what they did every day before this feature, and what test/lib/repro-verdicts.cjs still
 // records for all 40 of them (`unproven`). Broadening path-independence to cross legs means
 // delivering the mapping through the configure's CFLAGS/LDFLAGS environment instead, which
 // cmake APPENDS to _INIT rather than replacing; that reaches cmake's own try_compile probes

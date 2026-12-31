@@ -3,7 +3,7 @@
 // test/shim/node-shim-build-host.test.cjs (planning, graph-meta), for the three phases that need a
 // txiki checkout: the engine phases as CI runs them, through ./build.sh -- the resolver, the
 // in-process build-runner, scripts/build-tjs-boot.sh and build-tjs.cjs -- every one of them on
-// test/stale-build-host.cjs's stand-in for the last release's engine.
+// test/lib/stale-build-host.cjs's stand-in for the last release's engine.
 //
 // It is the gate for scripts/engine-api-floor.cjs's build-host exemptions: the build must read
 // no Stats field the stale engine cannot report (it reports mode and size) and call no strerror.
@@ -22,9 +22,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
-const { copyCheckout } = require('../engine-build-harness.cjs');
+const { copyCheckout } = require('../lib/engine-build-harness.cjs');
 const { OK_TOKEN } = require('../../scripts/engine-api-floor.cjs');
-const { makeStaleHost, refusals, mkdtemp, REPO } = require('../stale-build-host.cjs');
+const { makeStaleHost, refusals, mkdtemp, REPO } = require('../lib/stale-build-host.cjs');
 
 function prepare(t, tag) {
   const src = path.join(tjsVendorParentDir(), 'txiki.js');

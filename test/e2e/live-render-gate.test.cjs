@@ -1,5 +1,5 @@
 'use strict';
-// The gate's OWN test. test/live-render-helper.cjs decides whether ~16 PTY tests
+// The gate's OWN test. test/lib/live-render-helper.cjs decides whether ~16 PTY tests
 // run, so if it is wrong they go dark (or, worse on darwin, they run and hang on a
 // Keychain modal) and nothing else in the suite would say so.
 //
@@ -9,7 +9,7 @@
 // nobody checks.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { liveRenderSkipReason } = require('../lib/live-render-helper.cjs');
 
 // Each case runs with CLODE_LIVE_RENDER controlled explicitly, so the result never
 // depends on what the operator happens to have exported.

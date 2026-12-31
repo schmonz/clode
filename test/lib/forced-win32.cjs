@@ -14,7 +14,7 @@
 // one-off into a standing pass.
 //
 // HOW IT WORKS. test/run.mjs runs the main suite, then runs `node --test` a second time
-// over the derived subset below with `--require test/forced-win32-preload.cjs`. Real
+// over the derived subset below with `--require test/lib/forced-win32-preload.cjs`. Real
 // execution: nothing is stubbed, no test file is edited, and the modules under test take
 // their win32 branch for real because `process.platform` is read at call time.
 //
@@ -63,7 +63,7 @@
 // THE COST OF THAT HONESTY, stated plainly: the files that spawn are excluded, and all
 // four rounds so far happened in files that spawn. This pass would not have caught any
 // of them by itself. What it is for is the SAME forcing applied by hand to a suspect
-// file — `node test/forced-win32.cjs --run <file>` — which is how round 4 was found,
+// file — `node test/lib/forced-win32.cjs --run <file>` — which is how round 4 was found,
 // plus a standing floor under the fixture-only code so that class stops regressing
 // silently. Widening it requires a Windows runner, not a cleverer predicate.
 const fs = require('node:fs');
@@ -298,8 +298,8 @@ module.exports = { SENSITIVE, REAL_OS, SPAWN_INJECTED, PRELOAD, FLOOR, discover,
 // or not, and see what a Windows runner would be arguing with. This is how the fourth
 // round's failure was found before its CI logs were readable.
 //
-//   node test/forced-win32.cjs --list          the derived set the standing pass runs
-//   node test/forced-win32.cjs --run <file>…   force those files, whatever they reach
+//   node test/lib/forced-win32.cjs --list          the derived set the standing pass runs
+//   node test/lib/forced-win32.cjs --run <file>…   force those files, whatever they reach
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const files = argv.filter((a) => !a.startsWith('--'));
@@ -321,7 +321,7 @@ if (require.main === module) {
     }
     process.exit(silent.length ? 1 : status);
   }
-  for (const f of forcedWin32Files(discover(path.join(__dirname)))) {
-    console.log(path.relative(path.join(__dirname, '..'), f));
+  for (const f of forcedWin32Files(discover(path.dirname(__dirname)))) {
+    console.log(path.relative(path.join(__dirname, '../..'), f));
   }
 }

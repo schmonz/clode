@@ -5,7 +5,7 @@
 // test/build/ccache.test.cjs, test/runtimes/tjs/tjs-bytecode-e2e.test.cjs, test/runtimes/tjs/build-tjs-no-node.test.cjs
 // and test/runtimes/tjs/tjs-reproducible-engine.test.cjs — and the double-build reproducibility gate
 // would have made five. Four copies of a function is four places a fix lands in three.
-// test/engine-build-harness.cjs is now the one copy, and this file is what proves the
+// test/lib/engine-build-harness.cjs is now the one copy, and this file is what proves the
 // pieces of it that a real engine build is too slow to exercise on every push.
 const { test } = require('node:test');
 const { defineGuard, checkGate, checkControl, OK } = require('../../guard.cjs');
@@ -15,7 +15,7 @@ const os = require('node:os');
 const path = require('node:path');
 const {
   copyCheckout, findBuildDir, listObjects, sha256OfSync, compareArtifacts,
-} = require('../../engine-build-harness.cjs');
+} = require('../../lib/engine-build-harness.cjs');
 
 function tmp(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -141,7 +141,7 @@ test('copyCheckout drops git locks the copy caught mid-operation, and only the c
 
 const copyFlags = defineGuard({
   name: 'copy-checkout-flags',
-  read: () => ({ src: fs.readFileSync(path.join(__dirname, '../../engine-build-harness.cjs'), 'utf8') }),
+  read: () => ({ src: fs.readFileSync(path.join(__dirname, '../../lib/engine-build-harness.cjs'), 'utf8') }),
   scan({ src }) {
     const start = src.indexOf('function copyCheckout');
     const end = src.indexOf('function findBuildDir');

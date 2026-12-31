@@ -17,7 +17,7 @@
 // glyph, emulator-assigned width, SGR attributes and hyperlink target — and
 // says which of those four classes each difference belongs to.
 //
-// Frames come from `tui-screen.cjs --cells` (see test/e2e-pty.cjs captureFrame).
+// Frames come from `tui-screen.cjs --cells` (see test/lib/e2e-pty.cjs captureFrame).
 //
 // HONESTY RULES, because in this repo the measuring device has been wrong more
 // often than the product:
@@ -296,7 +296,7 @@ function describeSessions(a, b, ds) {
 //
 // `examined` is side A's painted cells over every frame. Each of these is a finding: a
 // capture that produced nothing, a side that exited, a step that never settled, a NATIVE
-// frame with no painted cell, a frame not of the stated renderer (test/stated-renderer.cjs), a reference that never showed `mustShow`, hyperlinks no
+// frame with no painted cell, a frame not of the stated renderer (test/lib/stated-renderer.cjs), a reference that never showed `mustShow`, hyperlinks no
 // frame could observe, and the first difference (describeSessions).
 //
 // A BLANK NATIVE FRAME (ruling R8, phase 5 task 4). Two blank frames compare equal and
@@ -377,7 +377,7 @@ const refusal = (subject, e) => (e ? [`${subject}'s debug log was refused: ${Str
 // them. `mustShow` is text the REFERENCE must paint on some row, `mustLink` targets it must paint at least one cell
 // linked to, or the scene compared two frames that never had what it exists for -- a finding, never a pass.
 // `subjectFailed` (settleScene) is quaude's capture failure: the one finding, as there is no quaude frame to compare.
-// `refused` is its debug log refused by the capture (test/frame-oracle.cjs): a finding beside whatever its frame shows.
+// `refused` is its debug log refused by the capture (test/lib/frame-oracle.cjs): a finding beside whatever its frame shows.
 function scanScene({ ref, sub, what, mustShow, mustLink, subjectFailed, refused, subject = 'quaude' }) {
   if (subjectFailed) return { examined: nonBlank(ref), findings: [subjectFailed, ...refusal(subject, refused)], note: what };
   const d = diff(ref, sub, { maxDetail: 30 });

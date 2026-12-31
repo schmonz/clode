@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, LOADER, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { engineSpawn, LOADER, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 
 function providerBin() {
   const p = process.env.CLODE_PROVIDER_BIN;
@@ -33,9 +33,9 @@ test('real bundle: extractor byte-identical tjs vs node + anchors match', async 
   // exercise of the latin1 carve path this large. It takes ~200 s of CPU here idle (BACKLOG "Extracting the bundle
   // under tjs"), so a 300 s wall bound killed it on a loaded host (full suite p115, 2026-12-12: status null); it is
   // bounded as clode-native's build is, by the CPU its tree uses and whether that CPU still moves
-  // (test/cpu-bound-run.cjs), with a wall ceiling far past a working run.
+  // (test/lib/cpu-bound-run.cjs), with a wall ceiling far past a working run.
   const [cmd, argv] = engineSpawn(['run', LOADER, extractor, bin, outTjs]);
-  const r = await require('../cpu-bound-run.cjs').runCpuBounded(cmd, argv, {},
+  const r = await require('../lib/cpu-bound-run.cjs').runCpuBounded(cmd, argv, {},
     { cpuBudgetMs: 900 * 1000, stallMs: 120 * 1000, wallMs: 3600 * 1000, pollMs: 5000 });
   assert.strictEqual(r.status, 0, `${r.bound ? `BOUND: ${r.bound}\n` : ''}${r.stderr}`);
 

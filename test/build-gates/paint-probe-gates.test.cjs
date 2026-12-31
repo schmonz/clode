@@ -15,7 +15,7 @@
 //
 // WHY A GUARD. The probe derives a verdict from bytes (the structural regexes below `.exec`/
 // `.test` the carve) and refuses (an empty corpus throws — see paint-probe.cjs), so the
-// production-gate sweep (test/guards-population.cjs) counts it gate-shaped, same mechanism as
+// production-gate sweep (test/lib/guards-population.cjs) counts it gate-shaped, same mechanism as
 // scripts/lib/text-probe.cjs's own gate. If upstream ever widens the style pool past 32767
 // entries (bumping the shift) or repacks the damage triple, this probe would go on decoding
 // garbage while comparePaintResults quietly compares garbage to garbage-shaped garbage: two

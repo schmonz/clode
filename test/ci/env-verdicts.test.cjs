@@ -7,7 +7,7 @@
 // names read through one indirection had no verdict and nothing could ever say so — 65 was
 // never the population; 72 was. The two mechanisms added below are what make that class
 // un-missable rather than merely fixed once:
-//   1. every COMPUTED env access in shipped code must be recorded (test/env-indirect.cjs),
+//   1. every COMPUTED env access in shipped code must be recorded (test/lib/env-indirect.cjs),
 //      and its reachable names are folded into the inventory, so they need verdicts;
 //   2. environment-stamp.cjs's SAFE_GATE_NAMES — a SECOND in-repo list of env names, edited
 //      in the same phase, already carrying CLODE_TAR/GZIP/UNZIP while the inventory had
@@ -15,10 +15,10 @@
 //      same thing that nobody compares is how this was catchable and uncaught.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { indexEnvReads } = require('../env-inventory.cjs');
-const { VERDICTS, VERDICT_KINDS } = require('../env-verdicts.cjs');
-const { INDIRECT_SITES, findIndirectEnvSites, indirectLiteralAudit } = require('../env-indirect.cjs');
-const { SAFE_GATE_NAMES } = require('../environment-stamp.cjs');
+const { indexEnvReads } = require('../lib/env-inventory.cjs');
+const { VERDICTS, VERDICT_KINDS } = require('../lib/env-verdicts.cjs');
+const { INDIRECT_SITES, findIndirectEnvSites, indirectLiteralAudit } = require('../lib/env-indirect.cjs');
+const { SAFE_GATE_NAMES } = require('../lib/environment-stamp.cjs');
 const { surfaceFor } = require('../../libexec/cli-surface.cjs');
 
 test('every name shipped code reads has a verdict, and every verdict names a real name', () => {
@@ -60,8 +60,8 @@ test('every computed env access in shipped code is a recorded indirect site', ()
   const recorded = new Set(INDIRECT_SITES.map((s) => s.file));
   const unrecorded = sites.filter((s) => !recorded.has(s.file));
   assert.deepStrictEqual(unrecorded.map((s) => `${s.file}:${s.line}  env[${s.key}]`), [],
-    'these shipped files read the environment with a COMPUTED key, which test/env-inventory'
-    + ".cjs's literal-name regex cannot see. Record each in test/env-indirect.cjs's "
+    'these shipped files read the environment with a COMPUTED key, which test/lib/env-inventory'
+    + ".cjs's literal-name regex cannot see. Record each in test/lib/env-indirect.cjs's "
     + 'INDIRECT_SITES: name the CLODE_* names it can reach (they then need verdicts) or '
     + 'declare it KEY_AGNOSTIC with a reason.');
 });
@@ -87,10 +87,10 @@ test("environment-stamp's SAFE_GATE_NAMES are all names the env inventory actual
   const idx = indexEnvReads();
   const unknown = [...SAFE_GATE_NAMES].filter((n) => !idx.has(n)).sort();
   assert.deepStrictEqual(unknown, [],
-    'test/environment-stamp.cjs allow-lists these names as safe to PRINT, but the env '
+    'test/lib/environment-stamp.cjs allow-lists these names as safe to PRINT, but the env '
     + 'inventory has never seen a read of them anywhere in libexec/, scripts/ or test/. '
     + 'Either the name is retired (delete it there) or the inventory is blind to how it is '
-    + 'read (add the reader to test/env-indirect.cjs). This cross-check exists because that '
+    + 'read (add the reader to test/lib/env-indirect.cjs). This cross-check exists because that '
     + 'list already named CLODE_TAR/CLODE_GZIP/CLODE_UNZIP while the inventory did not — two '
     + 'lists of the same thing, never compared, for a whole phase.');
 });

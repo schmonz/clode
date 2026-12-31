@@ -1,5 +1,5 @@
 'use strict';
-const { onlyOn } = require('../platform-only.cjs');
+const { onlyOn } = require('../lib/platform-only.cjs');
 // THE AUTH GATE: assert the built artifact ATTEMPTS the platform credential store.
 //
 // WHY THIS EXISTS. A quaude built 2026-08-27 failed EVERY turn with a 401, because it
@@ -71,8 +71,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { runQuaudeModel, stageProviderCli, providerSkipReason } = require('../oracle-models.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { runQuaudeModel, stageProviderCli, providerSkipReason } = require('../lib/oracle-models.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 
 // PURE. inputs = { security: string[], git: string[] } -- each entry is the raw argv
 // string logged for one shadowed invocation (see read() below for how these are
@@ -151,7 +151,7 @@ function parseLog(text) {
 }
 
 // The real I/O: stage a provider's cli.cjs (read-only against the resolved provider;
-// writes only into a scratch/tmp stage root -- test/oracle-models.cjs's own hermeticity
+// writes only into a scratch/tmp stage root -- test/lib/oracle-models.cjs's own hermeticity
 // contract, shared with every other oracle test), run it under the QUAUDE engine (tjs +
 // libexec/node-shim -- see the file header for why this is not optional) with `security`
 // and `git` both shadowed, in a scratch git repo, against an UNROUTABLE base URL so the

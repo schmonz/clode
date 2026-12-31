@@ -6,7 +6,7 @@
 //
 // Lives in test/, not test/build-gates/ (controller ruling R7, phase 3): its control is
 // synthetic and it does not trip the generator's own refusals, so it must not be counted
-// by test/guards-population.cjs as controlling scripts/gen-unicode-data.cjs or
+// by test/lib/guards-population.cjs as controlling scripts/gen-unicode-data.cjs or
 // scripts/lib/native-oracle.cjs.
 //
 // Runs only against the SAME native the table was generated from (ruling R11): a
@@ -20,7 +20,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { resolveNativeOracle, nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
-const { ucdInputOptions } = require('../ucd-input.cjs');
+const { ucdInputOptions } = require('../lib/ucd-input.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const GEN = path.join(REPO, 'scripts', 'gen-unicode-data.cjs');
@@ -49,7 +49,7 @@ guardTests(defineGuard({
     if (!bin) return { skip: `no native claude; the table was generated from ${h.nativeClaude} (set CLODE_NATIVE_ORACLE)` };
     const v = nativeVersion(bin);
     if (v !== h.nativeClaude) return { skip: `native is ${JSON.stringify(v)} but the table was generated from ${JSON.stringify(h.nativeClaude)}; set CLODE_NATIVE_ORACLE to that version` };
-    // The suite's named read-only UCD input (test/ucd-input.cjs), as an ARGUMENT: the generator is a product script
+    // The suite's named read-only UCD input (test/lib/ucd-input.cjs), as an ARGUMENT: the generator is a product script
     // and reads no test env name. Without it, the generator found only the suite home's empty cache and skipped offline.
     const ro = ucdInputOptions().readOnlyDir;
     const r = spawnSync(process.execPath, [GEN, '--native', bin, '--check', ...(ro ? ['--ucd-readonly', ro] : [])], { encoding: 'utf8', timeout: 1800000 });

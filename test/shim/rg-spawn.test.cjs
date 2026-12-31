@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const cp = require('node:child_process');
 const bun = require('../../libexec/bun-shim.cjs');
-const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
+const { tjsPath, runLoader } = require('../lib/node-shim-helper.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { writeFakeUgrep } = require('../rg-fake-ugrep.cjs');
+const { writeFakeUgrep } = require('../lib/rg-fake-ugrep.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const SHIM = path.join(REPO, 'libexec', 'bun-shim.cjs');
@@ -77,7 +77,7 @@ test('rg spawn.sync: ugrep exit 1 (no match) does NOT surface', posixExec, () =>
 //
 // The probe runs every surface with the rg spelled three ways: an ABSOLUTE host rg (what
 // Bun.which returns), a bare `rg` with that host rg first on PATH, and a Windows-style
-// `rg.exe` leaf. The stand-in host rg prints HOST-RG-CALLED; ugrep is test/rg-fake-ugrep.cjs (a
+// `rg.exe` leaf. The stand-in host rg prints HOST-RG-CALLED; ugrep is test/lib/rg-fake-ugrep.cjs (a
 // stand-in that answers quaude's rg as ugrep 7.8.2 does), and the search is `rg -n needle tree`
 // over one file, so each answer must be rg's own (`tree/a.txt:1:x needle`), and none the host's.
 const SURFACES = ['execFile', 'execFileSync', 'spawn', 'spawnSync', 'Bun.spawn', 'Bun.spawnSync'];
@@ -300,7 +300,7 @@ test('rgRefusal: rc 2, nothing on stdout, the flag and reason on stderr; parseRg
 // synchronously inside the shim (as quaude's rg first did) honours none of them.
 //
 // A SEARCH is held to it, which quaude's rg answers itself over ugrep children (`rg needle tree`: the
-// fake ugrep, test/rg-fake-ugrep.cjs, sleeping in its match pass). (Until grep-native Task 10 a second
+// fake ugrep, test/lib/rg-fake-ugrep.cjs, sleeping in its match pass). (Until grep-native Task 10 a second
 // route, the old translation's applet child, was held to it too; nothing reaches it now.) Each bound
 // must end the search in well under the sleep, and a 20 ms interval must tick at least once meanwhile.
 // Target `-` (the bundle pipes a task-output file into rg's stdin) is a search: what the caller

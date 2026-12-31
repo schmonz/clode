@@ -61,7 +61,7 @@ Build the guest on Linux x64 in a temporary directory. From the repository
 root, with LIFT_GUEST set to the absolute destination, run
 
 ```sh
-node -e "require('./test/blink-harness.cjs').guest('liftguest-static', process.env.LIFT_GUEST)"
+node -e "require('./test/lib/blink-harness.cjs').guest('liftguest-static', process.env.LIFT_GUEST)"
 ```
 
 On the translator host set LIFT_GUEST to the same file, LIFT_TOOL to the

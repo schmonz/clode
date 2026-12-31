@@ -1,5 +1,5 @@
 'use strict';
-const { cannedSSE } = require('../../test/mock-anthropic-helper.cjs');
+const { cannedSSE } = require('../../test/lib/mock-anthropic-helper.cjs');
 
 // A 5000-line fenced code block as the assistant's final text. In -p mode this
 // still drives markdown parsing + syntax highlighting for output rendering.

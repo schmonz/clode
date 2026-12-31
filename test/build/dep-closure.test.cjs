@@ -649,7 +649,7 @@ test('KNOWN_UNREACHABLE is a decision record, not a dumping ground: every entry 
 
 test('GATE (integration): the REAL extracted cli.cjs + bun-shim.cjs, scanned against the REAL closure, passes today', (t) => {
   // The acceptance test for the whole gate: stage the real upstream bundle
-  // (test/oracle-models.cjs's stageCli — same layout `clode build` produces:
+  // (test/lib/oracle-models.cjs's stageCli — same layout `clode build` produces:
   // cli.cjs beside bun-shim.cjs) and run the SAME check clode-build.cjs runs at
   // build time, with the SAME real closure. A regression here means either a
   // real gap re-opened, or the gate itself would break a real build — the
@@ -661,12 +661,12 @@ test('GATE (integration): the REAL extracted cli.cjs + bun-shim.cjs, scanned aga
   // scannableTexts()'s escape-blind fix (task-11) looks for a graph.json
   // riding BESIDE the cli.cjs it is handed, and stageCli() only ever copies
   // graph.json into cacheDir, never into the per-test dir alongside its cli.cjs
-  // copy (test/oracle-models.cjs's stageCli comment). Using staged.cli here
+  // copy (test/lib/oracle-models.cjs's stageCli comment). Using staged.cli here
   // would silently re-exercise the OLD escape-blind fallback path instead of
   // the fix — the exact same distinction test/shim/shim-surface.test.cjs's
   // inputs() already draws for the same reason ("Point at the CACHE dir's
   // cli.cjs, not the per-test copy").
-  const { stageProviderCli, providerSkipReason } = require('../oracle-models.cjs');
+  const { stageProviderCli, providerSkipReason } = require('../lib/oracle-models.cjs');
   const staged = stageProviderCli({ env: process.env });
   const skip = providerSkipReason(staged, 'no Bun-packaged CC provider');
   if (skip) { t.skip(skip); return; }

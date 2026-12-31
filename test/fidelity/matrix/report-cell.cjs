@@ -28,7 +28,7 @@
 // judged. So what a test is about to judge is written down BEFORE it runs, in $CLODE_MATRIX_OUT/judging-<pid>.log (never a
 // .jsonl), and again once it is judged. What was owed and never judged (the reference failed or was skipped, the test
 // died, the process was killed) holds back that row's match: model.cjs `standing`, the one rule, for CI and the rigs.
-//   owe({ file, subject, platform, row, call, mode }), settled(the same)   one call of one tool driver (test/tool-driver.cjs)
+//   owe({ file, subject, platform, row, call, mode }), settled(the same)   one call of one tool driver (test/lib/tool-driver.cjs)
 //   startedJudging(file), finishedJudging(file)   a node:* provider: any row of that family may be the one it never reached
 //   the whole file: owed at its process's first mark or record, settled as the process exits by itself.
 //
@@ -69,7 +69,7 @@ function hostPlatform({ os = nodeOs, process: proc = process, fs: fsx = fs } = {
 }
 
 // The first stack frame outside this file (and outside `skip`, absolute paths of other helpers a test reports through,
-// test/tool-driver.cjs's tool cells), as a repo-relative POSIX path.
+// test/lib/tool-driver.cjs's tool cells), as a repo-relative POSIX path.
 function callerFile(skip = []) {
   const frames = new Error().stack.split('\n').slice(1);
   for (const f of frames) {

@@ -12,10 +12,10 @@
 // which runs everywhere. A skip here is "this host cannot be the second
 // opinion", not "unverified".
 const { test } = require('node:test');
-const { userCacheDir } = require('../suite-home.cjs');
+const { userCacheDir } = require('../lib/suite-home.cjs');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
-const { depscanExe } = require('../depscan-build.cjs');
+const { depscanExe } = require('../lib/depscan-build.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { parseDepscan } = require('../../scripts/depscan-verdict.cjs');
 

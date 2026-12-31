@@ -2,12 +2,12 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const cp = require('node:child_process');
-const TS = require('../temp-scope.cjs');
+const TS = require('../lib/temp-scope.cjs');
 
 const PARENT = { CLODE_TEST_RUN_TMP: '/r', TMPDIR: '/r', TMP: '/r', TEMP: '/r', CLAUDE_CODE_TMPDIR: '/r' };
 
 test('the run-root variable is run-tmp\'s', () => {
-  assert.strictEqual(TS.ROOT_ENV, require('../run-tmp.cjs').ROOT_ENV);
+  assert.strictEqual(TS.ROOT_ENV, require('../lib/run-tmp.cjs').ROOT_ENV);
 });
 
 test('a constructed env naming no temp dir gets the run\'s (clode-native\'s builder env, ci 48081381926)', () => {
@@ -82,6 +82,6 @@ test('installPtyScope wraps a load that resolves to node-pty\'s lib/index.js, an
 
 test('installed in this process by the preload: the harness node-pty, however a test loads it, comes back wrapped', { skip: !process.env.CLODE_TEST_RUN_TMP && 'not under test/run.mjs' }, (t) => {
   let pty;
-  try { pty = require('../node-shim-tty-helper.cjs').loadPty(); } catch { t.skip('no node-pty in this harness'); return; }
+  try { pty = require('../lib/node-shim-tty-helper.cjs').loadPty(); } catch { t.skip('no node-pty in this harness'); return; }
   assert.ok(pty[Symbol.for('clode.tempScope')], 'node-pty\'s spawn is the temp-scoped one');
 });

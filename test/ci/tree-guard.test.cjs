@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const G = require('../tree-guard.cjs');
+const G = require('../lib/tree-guard.cjs');
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'tree-guard-')); }
 
@@ -91,7 +91,7 @@ test('unreadable directory is recorded, not silently omitted', (t) => {
   fs.mkdirSync(path.join(unreadableDir, 'nested'), { recursive: true });
   fs.writeFileSync(path.join(unreadableDir, 'nested', 'deep.txt'), 'x');
   fs.chmodSync(unreadableDir, 0o000);
-  // give the permission back however the test ends (test/file-tmpdir-preload.cjs fails a file that leaves it taken)
+  // give the permission back however the test ends (test/lib/file-tmpdir-preload.cjs fails a file that leaves it taken)
   t.after(() => fs.chmodSync(unreadableDir, 0o755));
   const before = G.walk(root);
   // The unreadable directory itself should be recorded

@@ -4,7 +4,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 // A CONSTRUCTED-CLEAN env: nothing from process.env leaks in (mirrors the
-// hermetic contract in test/e2e.cjs). Only a POSIX PATH, the mock base URL, a
+// hermetic contract in test/lib/e2e.cjs). Only a POSIX PATH, the mock base URL, a
 // dummy key, HOME, and onboarding-skip flags so a one-shot `-p` run does not
 // block on first-run UI.
 function cleanEnv({ baseUrl, home }) {

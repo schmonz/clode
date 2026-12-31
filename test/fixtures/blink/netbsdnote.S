@@ -2,7 +2,7 @@
    It writes "netbsdnote ran\n" and exits 0. The note is an allocated SHT_NOTE section, so the linker puts it in a
    PT_NOTE program header, where a NetBSD program carries its .note.netbsd.ident: owner "NetBSD", type 1
    (NT_NETBSD_IDENT), desc a 4-byte version (__NetBSD_Version__ 1101000000, NetBSD 11.1).
-   Built these ways (test/baude-fixtures.cjs):
+   Built these ways (test/lib/baude-fixtures.cjs):
      netbsdnote-static        the NetBSD ident note alone.
      netbsdnote-multi-static  -DMULTI: a GNU ABI note (owner "GNU", type 1, NT_GNU_ABI_TAG: Linux 3.2.0) first and
                               the NetBSD note after it, in one section, so in that order in one PT_NOTE: the owner,

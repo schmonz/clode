@@ -15,7 +15,7 @@ const { _wsArgs } = shim;
 // the child can never resolve a globally- OR repo-installed `ws` (even the child's
 // own require('ws') walks a clean chain) — these tests assert the ws-ABSENT
 // behavior deterministically regardless of the repo's node_modules.
-const { runShimChild } = require('../isolated-shim.cjs');
+const { runShimChild } = require('../lib/isolated-shim.cjs');
 
 test('_wsArgs: Bun single-options object -> ws (url, protocols, {headers})', () => {
   assert.deepStrictEqual(

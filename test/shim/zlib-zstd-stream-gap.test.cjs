@@ -50,7 +50,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const hostZlib = require('node:zlib');
 
-const models = require('../oracle-models.cjs');
+const models = require('../lib/oracle-models.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
@@ -108,7 +108,7 @@ test('WALL 1: bun-shim reports isStandaloneExecutable false, so upstream cannot 
 
 // Returns { src, error }: error is set (src null) when a provider WAS found
 // but staging it threw — a real reason distinct from genuine absence, same
-// distinction test/oracle-models.cjs's stageProviderCli itself now makes (and
+// distinction test/lib/oracle-models.cjs's stageProviderCli itself now makes (and
 // test/shim/node-shim-wall-tripwires.test.cjs's resolveBundlePath mirrors).
 function resolveBundleSrc(env = process.env) {
   if (env.CLODE_ZSTD_GAP_BUNDLE) {
@@ -200,7 +200,7 @@ const zstdWallsGuard = defineGuard({
         ? `provider found but staging it failed: ${error}`
         : 'no upstream bundle available locally — set CLODE_PROVIDER_BIN to a '
           + 'real claude binary (or run where clode has already resolved a provider); see '
-          + 'test/oracle-models.cjs' };
+          + 'test/lib/oracle-models.cjs' };
     }
     return { src };
   },

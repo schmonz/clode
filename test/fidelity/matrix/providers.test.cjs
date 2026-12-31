@@ -5,7 +5,7 @@
 // WHY BOTH HALVES. A provider is only as honest as its pairing: a record is a claim that the subject did what the
 // reference did, so it must exist exactly when that comparison ran. The tool drivers (Task 7a) judge quaude against
 // native's RECORDED answers and hold native to the same recording in a twin test, so their cell is reported only when
-// both halves ran in one process (test/tool-driver.cjs noteToolCells). Proven here two ways:
+// both halves ran in one process (test/lib/tool-driver.cjs noteToolCells). Proven here two ways:
 //   - the pairing, on synthetic sides with its collaborators injected (no binary, no carve): which row, which verdict,
 //     and every case that must report NOTHING (no native half, a native that moved, a mode the controls never
 //     declared, the matrix off) or must THROW (a native that is not the pin, a row the carve does not have);
@@ -18,13 +18,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { makeToolCellLedger, PINNED, turnModes, canonNames } = require('../../tool-driver.cjs');
+const { makeToolCellLedger, PINNED, turnModes, canonNames } = require('../../lib/tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 const { readMarks, readResults, hostPlatform } = require('./report-cell.cjs');
 
 const { judgeCells, guardCells, reportVerdict, hung, HUNG } = require('./differential.cjs');
 const { judge, standing } = require('./model.cjs');
-const { builtNaude, naudeNotHere } = require('../../built-binary.cjs');
+const { builtNaude, naudeNotHere } = require('../../lib/built-binary.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'matrix-providers-'));
@@ -287,9 +287,9 @@ test('the default reporter writes the record through reportCell, bound to the dr
 // tjs and the pinned native that runs here; a child whose quaude test skipped skips this, naming why.
 function liveSkip() {
   if (process.platform === 'win32') return 'webfetch.test.cjs skips on win32 (openssl)';
-  const { rgOracle, rgOracleSkip } = require('../../provider-resolve.cjs');
+  const { rgOracle, rgOracleSkip } = require('../../lib/provider-resolve.cjs');
   if (!rgOracle(process.env)) return rgOracleSkip(process.env);
-  return require('../../node-shim-helper.cjs').tjsPath() ? null : 'no tjs engine (CLODE_TJS) to build a quaude with';
+  return require('../../lib/node-shim-helper.cjs').tjsPath() ? null : 'no tjs engine (CLODE_TJS) to build a quaude with';
 }
 function runDriver(file, env) {
   // NODE_TEST_CONTEXT dropped: under it a nested `node --test` reports to this runner, not as TAP
@@ -462,7 +462,7 @@ test('conditions open the detail of every record, a match\'s included, and a fai
 // interactive-frame-diff (Task 7b review): a quaude frame that never settled, or never came, where the reference's
 // did, is quaude's finding, so recipe:F6 reads red; a reference capture failure throws (nothing judged, no cell).
 test('a frame scene where quaude never settled reports F6 diverge; the reference never settling throws', () => {
-  const FD = require('../../frame-diff.cjs');
+  const FD = require('../../lib/frame-diff.cjs');
   const G = require('../../guard.cjs');
   const frame = () => {
     const cells = [];
@@ -489,7 +489,7 @@ test('a frame scene where quaude never settled reports F6 diverge; the reference
 // Final review C-I2: a refused debug log was thrown from the guard's read(), so the gate failed, its hook was never called, and
 // the row's other provider kept it green.
 test('a scene whose quaude had its debug log refused reports F6 diverge, so the row is red although another provider matched', () => {
-  const FD = require('../../frame-diff.cjs');
+  const FD = require('../../lib/frame-diff.cjs');
   const G = require('../../guard.cjs');
   const frame = () => ({ format: 1, cols: 80, rows: 4, links: true, cells: Array.from({ length: 4 }, () => Array.from({ length: 80 },
     (_, x) => ({ c: String.fromCharCode(0x41 + (x % 26)), w: 1, f: '0:-1', b: '0:-1', a: 0, l: null }))) });
@@ -516,10 +516,10 @@ test('the frame and session gates hand a refused debug log to their scan', () =>
 
 // driveTool rejects on quaude's debug log before its caller can note the turn's cells.
 test('a quaude whose debug log driveTool refuses has its half noted as failed first: its row diverges once native\'s is in', async (t) => {
-  const { rgOracle, rgOracleSkip } = require('../../provider-resolve.cjs');
+  const { rgOracle, rgOracleSkip } = require('../../lib/provider-resolve.cjs');
   const native = rgOracle(process.env);
   if (process.platform === 'win32' || !native) { t.skip(native ? 'the fake quaude is a shell script' : rgOracleSkip(process.env)); return; }
-  const { driveTool, noteToolCells } = require('../../tool-driver.cjs');
+  const { driveTool, noteToolCells } = require('../../lib/tool-driver.cjs');
   const { assertFailsOnMissingOutput, toolResultText } = require('../../../scripts/lib/tool-result.cjs');
   const { readMarks } = require('./report-cell.cjs');
   const USE = { name: 'Read', input: { file_path: '/w/refused.txt' }, id: 'toolu_prov_refused' };
@@ -546,9 +546,9 @@ test('a quaude whose debug log driveTool refuses has its half noted as failed fi
 
 // THE CONPTY RULE IS NEVER SILENT (Task 8c review): a match that rests on it says so in the cell, where and on how many.
 test('a scene that matched only because a merged blank was let through says so in the F6 match, which names what was observed', () => {
-  const FD = require('../../frame-diff.cjs');
+  const FD = require('../../lib/frame-diff.cjs');
   const G = require('../../guard.cjs');
-  const { rendererConditions } = require('../../stated-renderer.cjs');
+  const { rendererConditions } = require('../../lib/stated-renderer.cjs');
   const frame = (blank, screen) => ({ format: 'clode-frame-v1', cols: 40, rows: 6, links: true, conpty: true, screen,
     cells: Array.from({ length: 6 }, () => Array.from({ length: 40 }, (_, x) => ({ c: x === 9 ? ' ' : 'a', w: 1,
       f: x < 9 ? 'yellow' : x === 9 ? blank : 'grey', b: '0:-1', a: 0, l: null }))) });
@@ -621,7 +621,7 @@ test('a naude that produced no session where native did is a D6 diverge, not a m
 // slash-command-diff, live: naude and quaude each run `-p /status` from the staged pinned provider (~1 min). Needs tjs
 // and CLODE_PROVIDER_BIN; a child whose test skipped skips this, naming why.
 test('slash-command-diff run with CLODE_MATRIX_OUT reports recipe:H2 alone, against naude: a refusal says nothing of what /status does', async (t) => {
-  if (!require('../../node-shim-helper.cjs').tjsPath()) { t.skip('no tjs engine (CLODE_TJS)'); return; }
+  if (!require('../../lib/node-shim-helper.cjs').tjsPath()) { t.skip('no tjs engine (CLODE_TJS)'); return; }
   if (!process.env.CLODE_PROVIDER_BIN) { t.skip('no CLODE_PROVIDER_BIN'); return; }
   const ran = tmp();
   const r = runDriver(path.join('test', 'fidelity', 'slash-command-diff.test.cjs'), { CLODE_MATRIX_OUT: ran });
@@ -817,7 +817,7 @@ test('node rows: formerly missing members each receive one behavioral verdict on
   assert.equal(skipped.status, 0, skipped.out);
   assert.deepEqual(readResults(out), []);
   assert.deepEqual(readMarks(out), { owed: [], finished: [] });
-  if (require('../../node-shim-helper.cjs').skipUnlessTjs(t)) return;
+  if (require('../../lib/node-shim-helper.cjs').skipUnlessTjs(t)) return;
 
   const ran = runDriver(file, { CLODE_MATRIX_OUT: out });
   assert.equal(ran.status, 0, ran.out);
@@ -839,7 +839,7 @@ test('node rows: every spelling reads into the one id, and NODE_API_PROVIDERS is
   assert.deepEqual(goldenNodeRows().filter((r) => rowOfApi(r.slice('node:'.length)) !== r), []);
   const dir = path.join(REPO, 'test');
   // The matrix tests themselves exercise the reporter with synthetic cells.
-  const reporters = require('../../discover-tests.cjs')(dir)
+  const reporters = require('../../lib/discover-tests.cjs')(dir)
     .filter((f) => f !== __filename && f !== path.join(__dirname, 'rigs.test.cjs'))
     .filter((f) => fs.readFileSync(f, 'utf8').includes('reportNodeApiCells('))
     .map((f) => path.relative(REPO, f).split(path.sep).join('/')).sort();
@@ -860,7 +860,7 @@ test('node rows: the default reporter writes the record; a failure cannot be a m
 });
 
 test('a native that did not answer --version throws, and the failure is not kept (task 8g)', { skip: process.platform === 'win32' ? 'a shell-script stand-in' : false }, (t) => {
-  const { nativeVersion } = require('../../tool-driver.cjs');
+  const { nativeVersion } = require('../../lib/tool-driver.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tool-driver-version-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const bin = path.join(dir, 'native');

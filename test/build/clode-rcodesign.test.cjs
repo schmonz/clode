@@ -57,7 +57,7 @@ test('ensureRcodesign fetches + sha-verifies + caches; a mismatch fails loud + c
 // .zip go through the same in-process reader (unpack.cjs). The two used to disagree: this seam
 // ran `tar -xf` on the zip, which GNU tar cannot read, while clode-node ran a host `unzip`.
 test('ensureRcodesign: the default extract reads the win32 .zip and the linux .tar.gz alike, in process', async () => {
-  const { makeZip } = require('../archive-fixtures.cjs');
+  const { makeZip } = require('../lib/archive-fixtures.cjs');
   const { packTar } = require('../../scripts/tar-pack.cjs');
   const zlib = require('node:zlib');
   const top = `apple-codesign-${RCODESIGN_VERSION}-x86_64-pc-windows-msvc`;

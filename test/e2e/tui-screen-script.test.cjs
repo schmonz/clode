@@ -21,11 +21,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { parseArgs, parseScript, settleVerdict, SCRIPT_DEFAULTS, stopChild, snapshotTree, screenText } = require('../tui-screen.cjs');
-const { captureSession } = require('../e2e-pty.cjs');
-const { sandbox } = require('../e2e.cjs');
-const { frameShows, rowText } = require('../frame-diff.cjs');
-const { ptyHarnessSkipReason } = require('../live-frame-gate.cjs');
+const { parseArgs, parseScript, settleVerdict, SCRIPT_DEFAULTS, stopChild, snapshotTree, screenText } = require('../lib/tui-screen.cjs');
+const { captureSession } = require('../lib/e2e-pty.cjs');
+const { sandbox } = require('../lib/e2e.cjs');
+const { frameShows, rowText } = require('../lib/frame-diff.cjs');
+const { ptyHarnessSkipReason } = require('../lib/live-frame-gate.cjs');
 
 const hex = (s) => Buffer.from(s, 'utf8').toString('hex');
 
@@ -408,7 +408,7 @@ test('a child that exits mid-script ends the session and says during which step'
   assert.deepStrictEqual({ during: s.exit.during, code: s.exit.code }, { during: 'poke', code: 7 });
 });
 test('stopChild, Windows: a node-pty with no console process list is a blind stop, reported, never "gone"', async () => {
-  const { consoleList } = require('../tui-screen.cjs');
+  const { consoleList } = require('../lib/tui-screen.cjs');
   const c = fakeChild({ signals: false });
   let t = 0;
   const r = await stopChild(c, {

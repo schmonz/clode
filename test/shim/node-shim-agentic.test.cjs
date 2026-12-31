@@ -10,20 +10,20 @@
 // modules/fs.cjs makeFileHandle and the dogfooding transcript that surfaced it).
 // Hermetic; gated on tjs + CLODE_PROVIDER_BIN like the M3 round-trip.
 const test = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { throwawayHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { REPO, tjsPath, skipUnlessTjs, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { REPO, tjsPath, skipUnlessTjs, engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
 const { toolResult, toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
-const { stageCli } = require('../oracle-models.cjs');
+const { stageCli } = require('../lib/oracle-models.cjs');
 
-const { runScanned } = require('../debug-log-gate.cjs');
-const { refusalRecorder } = require('../option-refusals.cjs');
+const { runScanned } = require('../lib/debug-log-gate.cjs');
+const { refusalRecorder } = require('../lib/option-refusals.cjs');
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
 function stageBundle(bin) {
   // realpathSync.NATIVE, because os.tmpdir() on a GitHub runner is an 8.3 SHORT path:
@@ -52,7 +52,7 @@ function stageBundle(bin) {
       + 'Windows paths without manual approval ("suspicious Windows path pattern"), so the '
       + 'row would fail as a phantom FileHandle.chmod regression. Resolve the path first.');
   }
-  // ONE STAGING PATH for every oracle (test/oracle-models.cjs stageCli): clode's own
+  // ONE STAGING PATH for every oracle (test/lib/oracle-models.cjs stageCli): clode's own
   // cached extraction, which merges upstream's residual cyclic requires. Spawning the raw
   // extractor here instead is what left both rows below dead on 2.1.243+ — the runner it
   // emits is not the runner any built target runs.
@@ -60,7 +60,7 @@ function stageBundle(bin) {
   return { dir, cli };
 }
 // Async spawn (spawnSync would freeze the in-process mock — see node-shim-roundtrip.test.cjs).
-// Every turn writes a debug log, READ after it (test/debug-log-gate.cjs): no naude runs beside it here, so the absolute
+// Every turn writes a debug log, READ after it (test/lib/debug-log-gate.cjs): no naude runs beside it here, so the absolute
 // rules (shim faults, timeouts), and a finding fails the row with its lines.
 let debugRuns = 0;
 function bootP(cli, dir, args, env, timeoutMs) {
@@ -102,7 +102,7 @@ test('agentic Bash round-trip under tjs: tool_result carries real stdout inline'
   });
   try {
     const { cli, dir } = stageBundle(bin);
-    // the default path takes no refused option (test/option-refusals.cjs)
+    // the default path takes no refused option (test/lib/option-refusals.cjs)
     const refusals = refusalRecorder(dir, 'agentic Bash turn');
     const r = await bootP(cli, dir,
       ['-p', 'run the command', '--allowedTools', 'Bash'],
@@ -219,7 +219,7 @@ test('a darwin-carved quaude takes the macOS branch (managed-settings under /Lib
     // Say WHICH carve we have and why it will not do, rather than naming an env var.
     // Substituting a nearer version to satisfy the platform is what made this test
     // silently run against 2.1.252 and fail on the SCC break the pin exists to avoid.
-    const { platformSkipReason } = require('../provider-resolve.cjs');
+    const { platformSkipReason } = require('../lib/provider-resolve.cjs');
     t.skip(platformSkipReason('darwin') || 'no CLODE_DARWIN_PROVIDER_BIN');
     return;
   }

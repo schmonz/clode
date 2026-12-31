@@ -144,7 +144,7 @@ test('ensurePinnedNode: the default extract unpacks a real .tar.gz in process, k
 });
 
 test('ensurePinnedNode: the default extract unpacks a real DOS-made win32 .zip in process', async () => {
-  const { makeZip } = require('../../archive-fixtures.cjs');
+  const { makeZip } = require('../../lib/archive-fixtures.cjs');
   const zip = makeZip([
     { name: 'node-vX-win-x64/', type: 'dir' },
     { name: 'node-vX-win-x64/node.exe', data: 'WINNODE' },

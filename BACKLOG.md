@@ -165,7 +165,7 @@ Measured: string-width 9.0.0 loads under the loader on the engine with engine/pa
 
 #### Under heavy CPU load quaude's startup still holds its loop past axios's 5 s timers; naude's does not (2026-11-24)
 
-The env-read cost (txiki-getenv-global.patch) and QuickJS's quadratic module resolution (quickjs-ng-module-name-index.patch) are fixed. What remains is interpreter cost: at 32 competing `yes` processes quaude's longest synchronous post-boot stretch (4.0-5.6 s) can outlast a 5 s wall-clock budget naude's does not (naude 1.3 s), giving `[Bootstrap] fetch failed: timeout of 5000ms exceeded`. Hot spots left: parsing/compiling the carve's 3,574 modules, libc getenv's linear scan (~18% of a post-boot slice), regexp backtracking. The same starvation was seen 2026-12-13 (suite p143: tools-local's interactive turn missed its 240 s bound at load 54-61; test/tool-driver.cjs now names the host's load in that refusal).
+The env-read cost (txiki-getenv-global.patch) and QuickJS's quadratic module resolution (quickjs-ng-module-name-index.patch) are fixed. What remains is interpreter cost: at 32 competing `yes` processes quaude's longest synchronous post-boot stretch (4.0-5.6 s) can outlast a 5 s wall-clock budget naude's does not (naude 1.3 s), giving `[Bootstrap] fetch failed: timeout of 5000ms exceeded`. Hot spots left: parsing/compiling the carve's 3,574 modules, libc getenv's linear scan (~18% of a post-boot slice), regexp backtracking. The same starvation was seen 2026-12-13 (suite p143: tools-local's interactive turn missed its 240 s bound at load 54-61; test/lib/tool-driver.cjs now names the host's load in that refusal).
 
 Seen again 2026-12-15 on engine-2611 (ci run 49467588157, node-shim-oracle-darwin: the agentic Bash turn took 76 s where it takes 15 s on this Mac, and its --debug log carried the 5 s bootstrap and 10 s fast-mode timeouts against the test's in-process mock). Not the engine bump: txiki.js v26.6.0 logs the same line under a loaded local suite (suite-wtmain, suite-p151), and requests on this Mac cost the same on both engines: 300 sequential local GETs 0.23-0.36 ms each on both; cold HTTPS to api.anthropic.com/api/hello median 69 ms (v26.6.0) vs 84 ms (v26.11.0); four sequential 70 vs 82 ms; six hosts at once 129 vs 140 ms total; the loop held at most 18 vs 17 ms meanwhile (8 runs each).
 
@@ -205,7 +205,7 @@ The four 2.1.283 breakages (asset-reader reword, woff2 invalid rows, `import.met
 - **Image processing is unavailable under quaude**: `new Bun.Image(...)` is what is missing; three of six call sites have no catch of their own.
 - **A quaude turn is far slower than native's.** A canned-mock `-p` turn took 8.4-8.9 s against native 0.7-1.1 s on macOS; a TUI turn 3.9-4.3 s against 0.5-0.7 s on the Ubuntu arm64 guest. Perf shows the engine on-CPU for 1.18 s of a 2.38 s Enter-to-turn-end window (interpreter loop 22%, RegExp character-class building about 20%, mimalloc 12%); where the other 1.2 s goes is not measured, nor whether it is the event-loop-stall sampler. No gate sees the time, since the resize and scroll steps wait `until` the reply.
 
-**1P event export never sends under quaude or naude: neither runtime has `Bun.FetchSession`.** 2.1.330's exporter posts through it, so batches pile up on disk under both Node-shaped runtimes; native Bun sends. test/debug-log-gate.cjs names this entry and allows the log line. Closing it means providing a FetchSession (or an honest absence upstream tolerates).
+**1P event export never sends under quaude or naude: neither runtime has `Bun.FetchSession`.** 2.1.330's exporter posts through it, so batches pile up on disk under both Node-shaped runtimes; native Bun sends. test/lib/debug-log-gate.cjs names this entry and allows the log line. Closing it means providing a FetchSession (or an honest absence upstream tolerates).
 
 Measured: `--debug --debug-to-stderr -p hi` against a canned mock, naude (node 24.21.0) and quaude (tjs from txiki-zlib-sync.patch) on darwin-arm64: both log `1P event logging: N events failed to export (this runtime has no Bun.FetchSession)` (2026-11-23).
 
@@ -269,7 +269,7 @@ The bump itself is done (UPSTREAM_PIN's 2.1.337 entry; scripts/linux-oracle.sh a
 - `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it; waits on the in-engine zstd decoder.
 - Glob's pruning globs (ufs) through a real Glob turn under quaude: not yet driven.
 - Bun.serve / Bun.listen: tls, websocket, unix and a host name are refused by name; a JS tool-plugin's `$.tool.register` end to end stops at vm.SourceTextModule; the sandbox (agent-proxy) and the operator-TLS model gateway are refused by name.
-- `[Bootstrap] fetch failed` and `Failed to fetch org fast mode status` (401 from the mock) are a race on every runtime, KNOWN in test/debug-log-gate.cjs until the mocks answer both endpoints as the real API does, which retires it.
+- `[Bootstrap] fetch failed` and `Failed to fetch org fast mode status` (401 from the mock) are a race on every runtime, KNOWN in test/lib/debug-log-gate.cjs until the mocks answer both endpoints as the real API does, which retires it.
 
 Measured: scripts/darwin-oracle.sh, engine of CI run 47742324164: 498 pass, 0 fail, 3 skipped, no DARK (2026-12-07)
 
@@ -425,7 +425,7 @@ Unmeasured. The broader darwin-assumption audit was not done.
 
 #### Borrow Node's and Bun's test corpora for the shims (user, 2026-08-25)
 
-Presence is not correctness: ten minutes with node's own `test-path-basename.js` found three bugs in `path.basename` that our green shim tests missed. Only that one file (`test/shim-path-corpus.cjs`) has been adopted. Wanted: run MIT-licensed node `test/parallel/` files per module under the engine with a stub `common` that supplies plumbing only (anything it supplies that the shim should have is a finding), pin the corpus to a recorded node version, and gate on a per-module pass-count ratchet rather than 100%. Bun's own tests are a worse fit (`bun:test`, mostly unrelated members); hand-port tests for the ~25 members we implement. Needs the engine-test harness (test/engine/run.cjs).
+Presence is not correctness: ten minutes with node's own `test-path-basename.js` found three bugs in `path.basename` that our green shim tests missed. Only that one file (`test/lib/shim-path-corpus.cjs`) has been adopted. Wanted: run MIT-licensed node `test/parallel/` files per module under the engine with a stub `common` that supplies plumbing only (anything it supplies that the shim should have is a finding), pin the corpus to a recorded node version, and gate on a per-module pass-count ratchet rather than 100%. Bun's own tests are a worse fit (`bun:test`, mostly unrelated members); hand-port tests for the ~25 members we implement. Needs the engine-test harness (test/engine/run.cjs).
 
 Unmeasured. Per-module pass rate of node's corpus under the shim.
 
@@ -470,7 +470,7 @@ Measured: `(exec -a rg <quaude> --version)` and `rg -c needle` over 13 files, 10
 
 #### `make-min-provider.cjs` should say "not a Bun container" up front (2026-09-03)
 
-Fed an extensionless Windows npm shell wrapper, the script complains `no entrypoints/cli.js @bun-cjs block ... (format changed?)`, which reads as an unsupported format when the real condition is "this is not a binary". Check for the Bun trailer first and fail with that. `test/provider-resolve.cjs`'s `isBunContainer()` is the existing check to reuse.
+Fed an extensionless Windows npm shell wrapper, the script complains `no entrypoints/cli.js @bun-cjs block ... (format changed?)`, which reads as an unsupported format when the real condition is "this is not a binary". Check for the Bun trailer first and fail with that. `test/lib/provider-resolve.cjs`'s `isBunContainer()` is the existing check to reuse.
 
 Measured: `git grep -n "not a Bun container" scripts/make-min-provider.cjs` finds nothing (2026-12-13).
 
@@ -520,7 +520,7 @@ The segmenter, painter, OSC-8 links, text profiles and `Bun.wrapAnsi` are native
 - **Companion sites are hand-listed.** shim-companions' SITES missed `scripts/m3-live-roundtrip.sh`, `spike/quickjs/qemu/stage-m4.sh:31`, `stage-p3.sh:58` and `test/runtimes/node/clode-build-naude.test.cjs:49`; derive them by scanning for whatever stages bun-shim.cjs, and fix or mark the spike scripts dead. Seven build tests pass `--out quaude` without `.exe` on win32 (one shared `quaudeOutName()`).
 - **upstream-drift does not run paint-probe-gates and reset-patch-gates against `next`**; one line in its tripwire step. `readCarve` has seven copies in test/build-gates with drifting consumer tests: one shared reader.
 - **The naude deps fix (ccc2a04) is partial.** It detects a purge by each package's `package.json` only, so a lazily required file aged out of `$TMPDIR` is still lost; the stale tree is removed before the fresh one is published (naude-sea.cjs: rename-to-stale, publish, then rm); a failed publish while `dir` is not whole throws instead of returning the whole `tmp`; on Windows a failed rmSync is swallowed and the move-aside's EPERM is a new hard failure. Options: a marker listing every file, or the cache out of `os.tmpdir()` (NAUDE_CACHE exists).
-- **Test-infrastructure nits**: `scripts/lib/paint-probe.cjs:89` stringifies a whole error when `message` is empty; `scripts/paint-differential.cjs:37` compares outside its try/catch (should exit 2); `test/tui-screen.cjs:129` `--script` silently ignores `--send-hex`/`--then-hex`/`--resize`; three identical stale-cell control builders (one `staleCellSessions()` in `test/frame-diff.cjs`); `test/shim/bun-shim-cell-segmenter.test.cjs`'s PAINT_RULES tests run in no CI leg; re-run the reset red proof with both builds perturbed.
+- **Test-infrastructure nits**: `scripts/lib/paint-probe.cjs:89` stringifies a whole error when `message` is empty; `scripts/paint-differential.cjs:37` compares outside its try/catch (should exit 2); `test/lib/tui-screen.cjs:129` `--script` silently ignores `--send-hex`/`--then-hex`/`--resize`; three identical stale-cell control builders (one `staleCellSessions()` in `test/lib/frame-diff.cjs`); `test/shim/bun-shim-cell-segmenter.test.cjs`'s PAINT_RULES tests run in no CI leg; re-run the reset red proof with both builds perturbed.
 - **Divergences not copied by design**: darwin libicucore's private-use extending quirk (R22), and 17 exotic stringWidth probes under Bun 1.4.1 (R27). tjs's `TextDecoder` drops every U+FEFF (engine fix); the naude smoke runs with the ambient HOME (a cached GrowthBook `.claude.json` can make the bundle exit 0 after `HEAD /api/hello`, the likely root of the load-sensitive smoke flake): give `smokeTarget` a hermetic HOME.
 - **Found alongside, never investigated**: `[uds-messaging] Failed to create server: TypeError: not a function` at startup on both legs (a nameless throw); a teardown SIGSEGV after an abrupt stop with work in the libuv threadpool (`TJS_FreeRuntime -> uv_run -> tjs__readfile_after_work_cb -> tjs_new_error`) that turns a clean exit code into a signal.
 
@@ -912,9 +912,9 @@ Unmeasured. Which of the eight run in CI today; a skip-reason listing from CI wo
 
 #### Two provider resolvers, only one pinned (2026-09-13)
 
-`test/provider-resolve.cjs` resolves the pinned version exactly. `test/oracle-models.cjs`'s `resolveProviderBin()` is not pin-capped: with `CLODE_PROVIDER_BIN` unset it delegates to production's `resolveClaudeBin()`, i.e. whatever claude the operator runs today, so gates that stage through `stageProviderCli()` (e.g. `test/shim/shim-surface.test.cjs`) measure a different bundle on every box. `test/build/dep-closure.test.cjs`'s integration test is also not pin-locked. The symptom reads as a code regression (golden Bun-surface drift), which is why it keeps costing rounds. `test/run.mjs` exports a pinned `CLODE_PROVIDER_BIN` centrally, so only bare per-file runs hit it. Fix: make pin-resolution the only door for a test to obtain a provider, returning the pin or a SKIP naming both versions.
+`test/lib/provider-resolve.cjs` resolves the pinned version exactly. `test/lib/oracle-models.cjs`'s `resolveProviderBin()` is not pin-capped: with `CLODE_PROVIDER_BIN` unset it delegates to production's `resolveClaudeBin()`, i.e. whatever claude the operator runs today, so gates that stage through `stageProviderCli()` (e.g. `test/shim/shim-surface.test.cjs`) measure a different bundle on every box. `test/build/dep-closure.test.cjs`'s integration test is also not pin-locked. The symptom reads as a code regression (golden Bun-surface drift), which is why it keeps costing rounds. `test/run.mjs` exports a pinned `CLODE_PROVIDER_BIN` centrally, so only bare per-file runs hit it. Fix: make pin-resolution the only door for a test to obtain a provider, returning the pin or a SKIP naming both versions.
 
-Measured: `git grep -n "pinnedVersion" test/oracle-models.cjs test/build/dep-closure.test.cjs` finds nothing (2026-12-13).
+Measured: `git grep -n "pinnedVersion" test/lib/oracle-models.cjs test/build/dep-closure.test.cjs` finds nothing (2026-12-13).
 
 #### `NATIVE_ONLY` holds a transient entry ('Organization policy') (2026-09-13)
 
@@ -938,25 +938,25 @@ Measured: test/build/file-prefix-map.test.cjs, failing in a fresh worktree then 
 
 #### Windows process-table claims have not run on a real Windows box (2026-11-19)
 
-A Windows code path judged only off Windows, through fakes; each code comment that says so cites this entry (the backlog gate holds every UNMEASURED code comment to a BACKLOG citation): test/proc-tree.cjs's CIM process table (pid, parent, user + kernel CPU, CreationDate) and the reused-pid filter, as test/file-watchdog-sleeper.cjs and test/tui-screen.cjs use it to kill a tree, and test/cpu-bound-run.cjs to sum CPU.
+A Windows code path judged only off Windows, through fakes; each code comment that says so cites this entry (the backlog gate holds every UNMEASURED code comment to a BACKLOG citation): test/lib/proc-tree.cjs's CIM process table (pid, parent, user + kernel CPU, CreationDate) and the reused-pid filter, as test/lib/file-watchdog-sleeper.cjs and test/lib/tui-screen.cjs use it to kill a tree, and test/lib/cpu-bound-run.cjs to sum CPU.
 
 Unmeasured. A windows-latest run of test/ci/file-watchdog.test.cjs's CONTROL (the sync hang's grandchild gone afterwards) measures it.
 
 #### Ten agentic rows run the developer's own ~/.claude: fixed for suite and build; a quaude run still creates ~/.tjs (2026-10-04)
 
-The suite and `clode build` now run under their own HOME/CLAUDE_CONFIG_DIR (test/suite-home.cjs, test/ci/suite-home-hermetic.test.cjs; c9826cd for the build's PONG smoke). Left open: (a) a quaude RUN (not a build), and every Bash-tool `rg`, creates `$HOME/.tjs` (txiki's own home: localStorage.db) in the user's home where native creates no `.tjs`; (b) suite-home-hermetic is line-based (a `userInfo()` split from its `.homedir`, or a hard-coded real home path, slips through), and a standalone `node --test file` gets the suite home only through the four launch helpers that require suite-home.cjs, so a test spawning the bundle with none of them runs under the real home.
+The suite and `clode build` now run under their own HOME/CLAUDE_CONFIG_DIR (test/lib/suite-home.cjs, test/ci/suite-home-hermetic.test.cjs; c9826cd for the build's PONG smoke). Left open: (a) a quaude RUN (not a build), and every Bash-tool `rg`, creates `$HOME/.tjs` (txiki's own home: localStorage.db) in the user's home where native creates no `.tjs`; (b) suite-home-hermetic is line-based (a `userInfo()` split from its `.homedir`, or a hard-coded real home path, slips through), and a standalone `node --test file` gets the suite home only through the four launch helpers that require suite-home.cjs, so a test spawning the bundle with none of them runs under the real home.
 
 Measured: a `-p` turn of a quaude built from b4eb2f5 (darwin-arm64, 2.1.283 carve; throwaway HOME, canned mock) with TJS_HOME unset creates $HOME/.tjs holding localStorage.db only; native creates no .tjs (2026-11-18).
 
 #### Four tests still let a global install choose their provider (2026-09-25)
 
-Tests that discover a provider through env then `scripts/find-provider.mjs`'s global npm root (not the pin) make the suite depend on what is installed globally. Four remain: `test/build/bun-graph.test.cjs` `providers()` (CJS-decode subjects exist only in the golden-shas store, 2.1.210/215/218; pin-scoped alone it would silently check nothing via `if (!checked) return`, so decide the CJS fixture first), `test/build/extract-bundle-format.test.cjs` `realProvider()` (either its subject is the pin, use `providerBin()`, or it is upstream and belongs to upstream-drift), and `test/build/graph-unserved-refs.test.cjs` and `test/build/make-min-provider.test.cjs` `providers()` (also add `resolveClaudeBin()` and want both CJS and split shapes on purpose). Closing each means pin-scoping through `test/provider-resolve.cjs` or documenting why the ambient discovery is intended.
+Tests that discover a provider through env then `scripts/find-provider.mjs`'s global npm root (not the pin) make the suite depend on what is installed globally. Four remain: `test/build/bun-graph.test.cjs` `providers()` (CJS-decode subjects exist only in the golden-shas store, 2.1.210/215/218; pin-scoped alone it would silently check nothing via `if (!checked) return`, so decide the CJS fixture first), `test/build/extract-bundle-format.test.cjs` `realProvider()` (either its subject is the pin, use `providerBin()`, or it is upstream and belongs to upstream-drift), and `test/build/graph-unserved-refs.test.cjs` and `test/build/make-min-provider.test.cjs` `providers()` (also add `resolveClaudeBin()` and want both CJS and split shapes on purpose). Closing each means pin-scoping through `test/lib/provider-resolve.cjs` or documenting why the ambient discovery is intended.
 
 Measured: `git grep -l find-provider -- test` still lists all four tests (2026-12-13).
 
 #### A gate measuring 'X twice' must assert that X ran twice (2026-09-20)
 
-A gate whose cost is absorbed by shared mutable state (compiler cache, shared vendor checkout, warm `node_modules`, cached engine) needs a POSITIVE assertion that the work happened ('N compilations occurred'), and its control must exercise the observation apparatus, not just the judgment: `repro-double-build` once reported 'same bytes twice' while ccache served phase B from phase A. The work-count floor now exists in `test/repro-double-build.cjs`; 16 expensive-observation test files were counted and the rest have no floor. The harness with a `VACUOUS` verdict (derive the set structurally from a require of `test/engine-build-harness.cjs` plus `defineCapability`) stays shelved: take it only after the floor earns its keep in `ccache`'s gate.
+A gate whose cost is absorbed by shared mutable state (compiler cache, shared vendor checkout, warm `node_modules`, cached engine) needs a POSITIVE assertion that the work happened ('N compilations occurred'), and its control must exercise the observation apparatus, not just the judgment: `repro-double-build` once reported 'same bytes twice' while ccache served phase B from phase A. The work-count floor now exists in `test/lib/repro-double-build.cjs`; 16 expensive-observation test files were counted and the rest have no floor. The harness with a `VACUOUS` verdict (derive the set structurally from a require of `test/lib/engine-build-harness.cjs` plus `defineCapability`) stays shelved: take it only after the floor earns its keep in `ccache`'s gate.
 
 No open claim: a durable rule for writing behavioral gates; the shelved harness is a design option, not a commitment.
 
@@ -968,13 +968,13 @@ Measured: `grep -rn engineHomeForLeg test/` finds nothing, and test/ci/ccache-ci
 
 #### Per-leg reproducibility: 40 legs still unproven (2026-09-20)
 
-The double-build gate (`test/repro-double-build.cjs`, `test/engine-build-harness.cjs`, manifest and ratchet in `test/repro-verdicts.cjs`, weekly `.github/workflows/repro.yml`) ranks legs `unproven < known-not-reproducible < reproducible`; only darwin-arm64 and linux-x64-glibc are proven reproducible, the two Windows legs known-not-reproducible, the rest unproven. A recorded sha256 shows two builds in one run agreed, not a value a future run must re-match (the build path's content is baked in unless prefix-mapped). Next wiring, cheapest first: the three musl publishers (teach the runner to drive `.github/actions/guest`'s build twice; linux-x64-musl is a published artifact); the two Windows legs (natively built, reachable by `workflow_dispatch`, but the harness shells out to `find` and `cp` never exercised on Windows); then the 12 VM guests, 5 qemu-user musl legs, 14 tier-2 cross legs and cosmo (netbsd-mips64eb's double-build is about 4 hours); darwin-x64/x86/ppc are expected to pass and are unmeasured.
+The double-build gate (`test/lib/repro-double-build.cjs`, `test/lib/engine-build-harness.cjs`, manifest and ratchet in `test/lib/repro-verdicts.cjs`, weekly `.github/workflows/repro.yml`) ranks legs `unproven < known-not-reproducible < reproducible`; only darwin-arm64 and linux-x64-glibc are proven reproducible, the two Windows legs known-not-reproducible, the rest unproven. A recorded sha256 shows two builds in one run agreed, not a value a future run must re-match (the build path's content is baked in unless prefix-mapped). Next wiring, cheapest first: the three musl publishers (teach the runner to drive `.github/actions/guest`'s build twice; linux-x64-musl is a published artifact); the two Windows legs (natively built, reachable by `workflow_dispatch`, but the harness shells out to `find` and `cp` never exercised on Windows); then the 12 VM guests, 5 qemu-user musl legs, 14 tier-2 cross legs and cosmo (netbsd-mips64eb's double-build is about 4 hours); darwin-x64/x86/ppc are expected to pass and are unmeasured.
 
-Measured: test/repro-verdicts.cjs still sets `REPRODUCIBLE_BASELINE = 2` and `UNPROVEN_BASELINE = 40` (2026-12-13).
+Measured: test/lib/repro-verdicts.cjs still sets `REPRODUCIBLE_BASELINE = 2` and `UNPROVEN_BASELINE = 40` (2026-12-13).
 
 #### guards-population's classifier is not comment-aware (2026-09-18)
 
-`test/guards-population.cjs`'s scanner-shaped classifier matches `.includes(` and `assert.match` in raw bytes, comments included, so header prose that quotes those shapes is mis-classified; the same false positive was fixed by rewording five times (including `test/build/esbuild-edge.test.cjs`'s header). Fix: classify over `stripComments()`'d source (`test/strip-comments.cjs`, already used by four tests). Going comment-aware may lower `UNMIGRATED_BASELINE`, and the ratchet requires a fall to be a deliberate re-cut, so do it and re-cut in the same change. Also still duplicated: the `tjsc` argv in the injected cmake COMMAND and `regenBytecodeArrays` (gated equal by `test/runtimes/tjs/bytecode-rule.test.cjs`); unify by having `--regen-only` drive `cmake --target clode_bytecode`, which touches the sparc CI path.
+`test/lib/guards-population.cjs`'s scanner-shaped classifier matches `.includes(` and `assert.match` in raw bytes, comments included, so header prose that quotes those shapes is mis-classified; the same false positive was fixed by rewording five times (including `test/build/esbuild-edge.test.cjs`'s header). Fix: classify over `stripComments()`'d source (`test/lib/strip-comments.cjs`, already used by four tests). Going comment-aware may lower `UNMIGRATED_BASELINE`, and the ratchet requires a fall to be a deliberate re-cut, so do it and re-cut in the same change. Also still duplicated: the `tjsc` argv in the injected cmake COMMAND and `regenBytecodeArrays` (gated equal by `test/runtimes/tjs/bytecode-rule.test.cjs`); unify by having `--regen-only` drive `cmake --target clode_bytecode`, which touches the sparc CI path.
 
 Unmeasured. Making the classifier comment-aware and re-cutting the baseline has not been tried; test/ci/guards-population.test.cjs reads the baseline.
 
@@ -995,15 +995,15 @@ Measured: test/guard.cjs's checkControl returns OK on `r.findings.length > 0` (2
 
 #### OPEN 2026-11-19 — test files outside the forced-win32 pass as AUDIT_PENDING (shrink-only debt)
 
-`test/forced-win32.cjs` leaves out any file whose require-closure spawns. The files listed in `AUDIT_PENDING_BASELINE` are
+`test/lib/forced-win32.cjs` leaves out any file whose require-closure spawns. The files listed in `AUDIT_PENDING_BASELINE` are
 platform-sensitive and their own code spawns nothing; they are out only because a production module they require spawns.
 The ceiling (`AUDIT_PENDING_CEILING`, 31 today, down from 38) only falls, and a new exclusion must state its own reason.
 
 To clear one: read the file's tests and find every spawn reached through the production module. If all are injected seams,
 add `// forced-win32: spawn-injected: <seams>` to the file so it runs under forcing (the preload's spawn trap makes the
 declaration binding); if some are real, give it its own reason in `PRODUCTION_SPAWN_EXCLUDED`. Either way delete the name
-from `AUDIT_PENDING_BASELINE` and lower the ceiling, then run `node test/forced-win32.cjs --run <file>` on a POSIX host;
-any red is a Windows-only failure in waiting. The current list is the array in `test/forced-win32.cjs`.
+from `AUDIT_PENDING_BASELINE` and lower the ceiling, then run `node test/lib/forced-win32.cjs --run <file>` on a POSIX host;
+any red is a Windows-only failure in waiting. The current list is the array in `test/lib/forced-win32.cjs`.
 
 Unmeasured. The remaining files have not been audited one by one.
 
@@ -1081,15 +1081,15 @@ Unmeasured. Real login, quota and fresh live comparison remain pending.
 
 #### Guard migration is proven per-file, not per-claim (2026-09-05)
 
-`test/guards-population.cjs` counts a `*.test.cjs` as migrated once it holds one `defineGuard()` call and then stops looking at its other `test(...)` bodies. Example: `test/ci/release-gate-globs.test.cjs` registers a guard and ships a second test with four scanner-shaped regex assertions that have no control and no floor. So "N files migrated" overstates what is proven. Closing it: one guard per property, or teach the sweep to classify at test-body granularity.
+`test/lib/guards-population.cjs` counts a `*.test.cjs` as migrated once it holds one `defineGuard()` call and then stops looking at its other `test(...)` bodies. Example: `test/ci/release-gate-globs.test.cjs` registers a guard and ships a second test with four scanner-shaped regex assertions that have no control and no floor. So "N files migrated" overstates what is proven. Closing it: one guard per property, or teach the sweep to classify at test-body granularity.
 
 Unmeasured. The per-claim gap was not re-audited; a sweep listing test bodies with `assert.match`/`.test(` in guard-bearing files that lack their own control would measure it.
 
 #### Production build gates: 27 gate-shaped files still have no positive control (2026-09-12)
 
-Phase 5b put registered guards under `test/build-gates/` and a production-gate sweep over `libexec/` and `scripts/` in `test/guards-population.cjs`. Controlled means one file has at least one controlled gate, not that its throw-sites are controlled: `libexec/clode-fuse.cjs` (now clode-build) had 17 throw-sites with 3 tripped by a control, `scc-merge.cjs` had 7 with none, including `assertNoRenamedFixedNames`, the "THE RATCHET" that caught a shipped merge renaming 336 property keys. Biggest uncontrolled names: `scripts/apicheck.mjs`, `libexec/extract-claude-js.cjs`, `libexec/bun-shim.cjs`, `scripts/build-tjs.cjs`, `scripts/bundle-shape.mjs`, `scripts/templates-drift.mjs`, `scripts/upstream-drift-check.mjs`. Some of the 27 are false positives that want a reasoned `PRODUCTION_GATE_EXCLUSIONS` entry. Blind spots: no input half, and a gate whose refusal happens in another file is invisible.
+Phase 5b put registered guards under `test/build-gates/` and a production-gate sweep over `libexec/` and `scripts/` in `test/lib/guards-population.cjs`. Controlled means one file has at least one controlled gate, not that its throw-sites are controlled: `libexec/clode-fuse.cjs` (now clode-build) had 17 throw-sites with 3 tripped by a control, `scc-merge.cjs` had 7 with none, including `assertNoRenamedFixedNames`, the "THE RATCHET" that caught a shipped merge renaming 336 property keys. Biggest uncontrolled names: `scripts/apicheck.mjs`, `libexec/extract-claude-js.cjs`, `libexec/bun-shim.cjs`, `scripts/build-tjs.cjs`, `scripts/bundle-shape.mjs`, `scripts/templates-drift.mjs`, `scripts/upstream-drift-check.mjs`. Some of the 27 are false positives that want a reasoned `PRODUCTION_GATE_EXCLUSIONS` entry. Blind spots: no input half, and a gate whose refusal happens in another file is invisible.
 
-Measured: `UNCONTROLLED_GATE_BASELINE = 27` and `GATE_SHAPED_FLOOR = 34` in test/guards-population.cjs (2026-12-13).
+Measured: `UNCONTROLLED_GATE_BASELINE = 27` and `GATE_SHAPED_FLOOR = 34` in test/lib/guards-population.cjs (2026-12-13).
 
 #### "Required gate" does not mean branch protection here (user, 2026-09-05)
 
@@ -1107,7 +1107,7 @@ No open claim: a ruling kept for the rejection of `paths-ignore`.
 
 Pieces of the sweep are tested on synthetic inputs, but walk, classify, map controls, ratchet over a tree that contains an offender was demonstrated once by hand. Needed: parameterise `discoverProductionFiles(root)` and `sweepProductionGates({ root })`, then plant an uncontrolled gate (hoisted-const regex plus `throw new Error(`) in an `fs.mkdtemp` fixture and assert the ratchet reports it above baseline.
 
-Measured: `function sweepProductionGates()` takes no arguments at test/guards-population.cjs:1272 (2026-12-13).
+Measured: `function sweepProductionGates()` takes no arguments at test/lib/guards-population.cjs:1272 (2026-12-13).
 
 #### PATTERN: five instruments, one mistake - a loose match where an exact one was meant (2026-09-13)
 
@@ -1119,7 +1119,7 @@ Measured: `grep -n "assert.match(man, /CLODE_" test/e2e/e2e-man.test.cjs` shows 
 
 #### Phase 4b follow-ups (2026-09-17)
 
-Filed with the hermeticity verifier (`tools/depscan/depscan.c`, `scripts/depscan-verdict.cjs`): (1) cache-hit legs now need a host C compiler for the depscan step, and the windows-arm64 generator question (an env-supplied cross compiler is invisible to the `build-depscan-host-native` guard); (2) static legs write no CI summary line; (3) `WAS_BLIND` in `test/build/depscan-legs.test.cjs` is declared rather than derived, so a leg silently gaining a cross-file is missed; (4) that file's source-scan gate has no `control()`; (5) three comment-stripping tokenizers exist (`test/strip-comments.cjs`, `test/source-scan.cjs`, a copy in `test/build-gates/lexical-code-mask.test.cjs`) with no map of which to use. Also, ELF detection rests only on `DT_RPATH`/`DT_RUNPATH`, so `-DCMAKE_SKIP_BUILD_RPATH=ON` would blind it with no test going red.
+Filed with the hermeticity verifier (`tools/depscan/depscan.c`, `scripts/depscan-verdict.cjs`): (1) cache-hit legs now need a host C compiler for the depscan step, and the windows-arm64 generator question (an env-supplied cross compiler is invisible to the `build-depscan-host-native` guard); (2) static legs write no CI summary line; (3) `WAS_BLIND` in `test/build/depscan-legs.test.cjs` is declared rather than derived, so a leg silently gaining a cross-file is missed; (4) that file's source-scan gate has no `control()`; (5) three comment-stripping tokenizers exist (`test/lib/strip-comments.cjs`, `test/lib/source-scan.cjs`, a copy in `test/build-gates/lexical-code-mask.test.cjs`) with no map of which to use. Also, ELF detection rests only on `DT_RPATH`/`DT_RUNPATH`, so `-DCMAKE_SKIP_BUILD_RPATH=ON` would blind it with no test going red.
 
 Unmeasured. None of the five was re-checked against current CI or code; the first release run after depscan landed would answer (1) and (2).
 

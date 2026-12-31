@@ -26,8 +26,8 @@
 //     node --test test/runtimes/node/naude-smoke.test.cjs
 // (or drop CLODE_CLAUDE_BIN if /usr/local/bin/claude or /usr/bin/claude exists.)
 const test = require('node:test');
-const { spawnCollect } = require('../../spawn-collect.cjs');
-const { throwawayHome } = require('../../throwaway-home.cjs');
+const { spawnCollect } = require('../../lib/spawn-collect.cjs');
+const { throwawayHome } = require('../../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -74,14 +74,14 @@ function skipReason() {
 // to the bundle by the extract cache — a bare cli.cjs is rejected, which is what
 // `clode build naude` stages from its cache dir). Mirror that here: copy the
 // checkout's libexec/bun-shim.cjs next to the extracted cli.cjs.
-// ONE STAGING PATH, shared with every other oracle: test/oracle-models.cjs stageCli runs
+// ONE STAGING PATH, shared with every other oracle: test/lib/oracle-models.cjs stageCli runs
 // clode's own cached extraction, which merges upstream's residual cyclic requires away.
 // Spawning libexec/extract-claude-js.cjs directly (what this did until 2026-08-29) bakes a
 // cli.cjs no built target ever runs — and from 2.1.243 that difference is fatal at the
 // first turn, which is exactly the row below.
 function stageCli(bin) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-smoke-stage-'));
-  return require('../../oracle-models.cjs').stageCli(bin, { dir });
+  return require('../../lib/oracle-models.cjs').stageCli(bin, { dir });
 }
 
 // Run the naude binary asynchronously (NOT spawnSync): the mock Anthropic server lives
@@ -99,7 +99,7 @@ test('naude: real SEA build boots the baked CC and answers PONG offline', async 
   // Node-host-only requires, deferred to the enabled path so requiring this test file
   // on the old box never loads esbuild-shaped machinery or the mock harness.
   const { seaBin } = require('../../../scripts/platform-tag.cjs');
-  const { startMockAnthropic } = require('../../mock-anthropic-helper.cjs');
+  const { startMockAnthropic } = require('../../lib/mock-anthropic-helper.cjs');
 
   const bin = providerBin();
   const { cli } = stageCli(bin);

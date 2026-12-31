@@ -183,11 +183,11 @@ test('the record names its driver files (repo-relative POSIX), defaulting to the
   const d = tmp();
   withOut(d, () => {
     reportCell(cell({ driverFiles: undefined }));
-    reportCell(cell({ driverFiles: ['test/tool-driver.cjs', 'test/fidelity/matrix/report-cell.test.cjs'] }));
+    reportCell(cell({ driverFiles: ['test/lib/tool-driver.cjs', 'test/fidelity/matrix/report-cell.test.cjs'] }));
   });
   const [a, b] = readResults(d);
   assert.deepEqual(a.driverFiles, ['test/fidelity/matrix/report-cell.test.cjs']);
-  assert.deepEqual(b.driverFiles, ['test/tool-driver.cjs', 'test/fidelity/matrix/report-cell.test.cjs']);
+  assert.deepEqual(b.driverFiles, ['test/lib/tool-driver.cjs', 'test/fidelity/matrix/report-cell.test.cjs']);
   assert.equal(b.identity.drivers, evidenceInputs(REPO, b.driverFiles).drivers);
 });
 

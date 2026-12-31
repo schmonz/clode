@@ -14,7 +14,7 @@
 //     (scripts/engine-api-floor.cjs --role build-host) passes on it, and a zip and a tar.gz extract through HEAD's
 //     node-shim loader to node's tree with an EMPTY CLODE_ENGINE_FLOOR_LOG (the log build-leg gates every engine phase
 //     on, so any binding the extraction reaches past the floor is a failure here, not only zlib's);
-//   * the stand-in for it (test/stale-build-host.cjs: a current tjs with the bindings the last release lacks taken
+//   * the stand-in for it (test/lib/stale-build-host.cjs: a current tjs with the bindings the last release lacks taken
 //     away, __tjs_zlib_sync among them), which needs no download, so it runs wherever a tjs does.
 // In CI node-shim-oracle fetches the real one first and is judged on both (test/ci-gates.cjs FILES).
 // CONTROL, on each engine: the same extraction with unpack forced onto node:zlib (the 30bc91b8 shape) must fail with
@@ -27,9 +27,9 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
-const { userCacheDir } = require('../suite-home.cjs');
-const { makeStaleHost } = require('../stale-build-host.cjs');
-const { makeZip } = require('../archive-fixtures.cjs');
+const { userCacheDir } = require('../lib/suite-home.cjs');
+const { makeStaleHost } = require('../lib/stale-build-host.cjs');
+const { makeZip } = require('../lib/archive-fixtures.cjs');
 const { packTar } = require('../../scripts/tar-pack.cjs');
 const { OK_TOKEN, engineFloorCheckJs, floorFor } = require('../../scripts/engine-api-floor.cjs');
 const canon = require('../../scripts/canonical-name.cjs');

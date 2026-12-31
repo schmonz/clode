@@ -24,7 +24,7 @@
 // the same stated reason: a test must be able to hand the decision a known-bad input.
 //
 // The literal relative require below is load-bearing for the production-gate population
-// sweep (test/guards-population.cjs), which derives "which guard controls this production
+// sweep (test/lib/guards-population.cjs), which derives "which guard controls this production
 // gate" by reading that exact string out of this file's own source.
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -35,7 +35,7 @@ const { bundleOutputNamesFrom, emitterInputPaths, runsOnForLegs, stepById, legsN
   engineNodeOnWindows, observedNodeRouteFindings, defaultContext, nodeSteps,
   toolchainProvisionerIds } = require('../../scripts/build-graph.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { throwsAsFindings } = require('../throws-as-findings.cjs');
+const { throwsAsFindings } = require('../lib/throws-as-findings.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const EMITTER = path.join(REPO, EMITTER_REL);
@@ -261,7 +261,7 @@ test('FLOOR: at least one canonical target name still selects more than one leg'
 // emitterInputPaths already make, for the same stated reason.
 //
 // The literal relative require at the top of this file is load-bearing for the
-// production-gate population sweep (test/guards-population.cjs).
+// production-gate population sweep (test/lib/guards-population.cjs).
 const GRAPH_SRC = () => fs.readFileSync(path.join(REPO, GRAPH_REL), 'utf8');
 
 // The fixtures' helpers. `runNode` is named exactly as build-graph.cjs names its own, so a

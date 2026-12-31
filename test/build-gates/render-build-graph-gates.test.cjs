@@ -29,7 +29,7 @@
 // stated reason: a test must be able to hand the decision a known-bad input.
 //
 // The literal relative require below is load-bearing for the production-gate population
-// sweep (test/guards-population.cjs), which derives "which guard controls this production
+// sweep (test/lib/guards-population.cjs), which derives "which guard controls this production
 // gate" by reading that exact string out of this file's own source.
 const { test } = require('node:test');
 const assert = require('node:assert');

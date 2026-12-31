@@ -17,7 +17,7 @@
 // are built from what a run judged, so their files are declared (rows/node-api.cjs NODE_API_PROVIDERS) and checked.
 const fs = require('node:fs');
 const path = require('node:path');
-const { discoverFilesByExt } = require('../../source-scan.cjs');
+const { discoverFilesByExt } = require('../../lib/source-scan.cjs');
 const { ROW_RE } = require('../audit.mjs');
 const { masked, esc, endOf, closeOf, splitTop, objectParts } = require('./rows/tools.cjs');
 

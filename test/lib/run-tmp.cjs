@@ -8,11 +8,11 @@
 // bytes. Each was a test that made a temp dir and did not remove it, and nothing judged the run on what it left.
 // Asking every test to clean up is the per-test convention that keeps failing here (the security stub and
 // CLODE_STATE_ROOT both moved into test/run.mjs for the same reason), so the fix is in one place:
-//   - test/run.mjs asks for one root (clode-run-<pid>-XXXXXX), which test/suite-home.cjs makes as its first act, so
+//   - test/run.mjs asks for one root (clode-run-<pid>-XXXXXX), which test/lib/suite-home.cjs makes as its first act, so
 //     the suite home lives in it too, and points TMPDIR, TMP and TEMP at it; the runner's own dirs
 //     (CLODE_STATE_ROOT, the security stub, the TAP copies) land there; a root whose pid is dead is a killed run's,
 //     named and removed when the next run starts;
-//   - every test-file process gets its own dir under that root (test/file-tmpdir-preload.cjs), so one file's temp
+//   - every test-file process gets its own dir under that root (test/lib/file-tmpdir-preload.cjs), so one file's temp
 //     files are never another's;
 //   - at exit the runner removes the root, after making every directory under it u+rwx, because some tests leave
 //     dirs chmod 0 (shim-diff's case dirs) that a plain recursive rm cannot enter;
@@ -34,7 +34,7 @@
 // session), and short generic prefixes this repo also spells (work-, cfg-, rm-) are anyone's.
 //
 // ANOTHER RUN AT THE SAME TIME. A second checkout's suite makes the same names in the same dir, and nothing on disk
-// says whose they are. So a watcher (test/run-tmp-runs.cjs, a child of the runner) samples for other LIVE clode-run-<pid>-*
+// says whose they are. So a watcher (test/lib/run-tmp-runs.cjs, a child of the runner) samples for other LIVE clode-run-<pid>-*
 // roots through the whole run: when one overlapped, each leftover is a named UNATTRIBUTABLE warning naming that pid,
 // never silent and never red; with no overlap a leftover is a not ok. (A concurrent run of code older than this file
 // makes no root, so it cannot be seen; its leftovers stay red here.)
@@ -51,13 +51,13 @@ const ROOT_PREFIX = 'clode-run-';
 const REQUEST_ENV = 'CLODE_TEST_RUN_TMP_REQUEST';
 // name -> how it stays in the original temp dir
 const STABLE = {
-  'clode-built-binary-cache': `test/built-binary.cjs reads ${ORIGINAL_ENV}: the provider extraction every quaude build shares`,
-  'clode-oracle-stage': `test/oracle-models.cjs reads ${ORIGINAL_ENV}: the merged provider every oracle stages from`,
+  'clode-built-binary-cache': `test/lib/built-binary.cjs reads ${ORIGINAL_ENV}: the provider extraction every quaude build shares`,
+  'clode-oracle-stage': `test/lib/oracle-models.cjs reads ${ORIGINAL_ENV}: the merged provider every oracle stages from`,
   harness: 'CLODE_BUILD_SCRATCH (scripts/build-scratch.cjs): the PTY harness node_modules',
   toolchain: 'CLODE_BUILD_SCRATCH (scripts/build-scratch.cjs): the esbuild/postject tool cache',
   tjs: 'CLODE_BUILD_SCRATCH (scripts/build-scratch.cjs): the scratch engine the suite resolves',
   'clode-tjs-build': 'CLODE_TJS_LOCAL_ROOT (scripts/build-tjs.cjs): the engine build dirs',
-  'clode-test-crashes': 'test/run-crashes.cjs: the evidence of a test file whose process died of a signal, kept for the next look',
+  'clode-test-crashes': 'test/lib/run-crashes.cjs: the evidence of a test file whose process died of a signal, kept for the next look',
 };
 // Where test/run.mjs points the durable-scratch variables (each only when the operator has not set it).
 const DURABLE_ENV = [ORIGINAL_ENV, 'CLODE_BUILD_SCRATCH', 'CLODE_TJS_LOCAL_ROOT'];
@@ -154,7 +154,7 @@ function removeTree(dir, what = 'the test directory') {
 
 // Remove the run root, opened up first. Throws (naming each entry that refused) when it cannot.
 function removeRunRoot(root) {
-  removeTree(root, 'the per-run temp root (test/run-tmp.cjs, at exit)');
+  removeTree(root, 'the per-run temp root (test/lib/run-tmp.cjs, at exit)');
 }
 
 // The directories under `dir` (not it) that a plain recursive removal cannot enter and empty: not u+rwx for this user.
@@ -176,7 +176,7 @@ function shutDirs(dir) {
   return out;
 }
 
-// The per-file check (test/file-tmpdir-preload.cjs, at the file's exit): -> a message naming what the file left that
+// The per-file check (test/lib/file-tmpdir-preload.cjs, at the file's exit): -> a message naming what the file left that
 // it could not have removed itself, or null.
 function shutDirsMessage(fileDir, file) {
   if (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) return null;
@@ -185,7 +185,7 @@ function shutDirsMessage(fileDir, file) {
   const named = shut.slice(0, 20).map((p) => path.relative(fileDir, p)).join(', ');
   return `run-tmp: ${path.basename(String(file))} left ${shut.length} director${shut.length === 1 ? 'y' : 'ies'} `
     + `it took its own permissions from (${named}${shut.length > 20 ? ', ...' : ''}). Outside test/run.mjs nothing `
-    + 'removes them; remove the tree with test/run-tmp.cjs removeTree() (it opens up first), or give the permission '
+    + 'removes them; remove the tree with test/lib/run-tmp.cjs removeTree() (it opens up first), or give the permission '
     + 'back before the test ends.\n';
 }
 
@@ -264,7 +264,7 @@ function leakVerdict(found, original, overlaps = [], peek = peekDir, born = born
   const what = (g) => `${g.count} entr${g.count === 1 ? 'y' : 'ies'} named ${g.prefix}* in ${original} (e.g. ${g.example}${holds(g)}${when(g)})`;
   if (!overlaps.length) {
     return { fail: found.length > 0, lines: found.map((g) => `not ok - the suite left ${what(g)}; a test's temp files `
-      + 'belong under the per-run root (test/run-tmp.cjs)') };
+      + 'belong under the per-run root (test/lib/run-tmp.cjs)') };
   }
   return { fail: false, lines: found.map((g) => `warning - UNATTRIBUTABLE: ${what(g)} appeared while another run `
     + `(pid ${overlaps.join(', ')}) was live in the same temp dir; either run may have left them. Rerun alone to judge`) };
@@ -287,13 +287,13 @@ function stableLine(sizes, original) {
   const mb = (b) => `${Math.round(b / 1048576)} MB`;
   const total = sizes.reduce((a, x) => a + x.bytes, 0);
   return `run: durable scratch kept in ${original}: ${sizes.length ? sizes.map((x) => `${x.name} ${mb(x.bytes)}`).join(', ') : 'none'}`
-    + ` (total ${mb(total)}; kept on purpose, test/run-tmp.cjs STABLE)`;
+    + ` (total ${mb(total)}; kept on purpose, test/lib/run-tmp.cjs STABLE)`;
 }
 
 // CLAUDE CODE'S SHARED PER-UID DIR. A turn run without CLAUDE_CODE_TMPDIR writes a dir named for its cwd into
 // /tmp/claude-<uid> (Claude Code's default, not os.tmpdir()), which the original-temp-dir check never looked inside:
 // a dev box has that dir anyway, so only its CONTENTS say anything. On 2026-12-08 this box's held 778 dirs named for
-// agentic-sandbox-fail-closed's work dirs, a test that built its turns' env by hand (test/throwaway-home.cjs sets
+// agentic-sandbox-fail-closed's work dirs, a test that built its turns' env by hand (test/lib/throwaway-home.cjs sets
 // CLAUDE_CODE_TMPDIR; it was not used). The run's own: the entries added during the run whose name spells the
 // per-run root's basename (Claude Code names them by the cwd with every / turned into -), so another session's never
 // count. null off POSIX (Windows has no such dir).
@@ -308,7 +308,7 @@ function turnLeaks(before, after, runRoot) {
 function turnLeakVerdict(found, dir) {
   if (!found.length) return { fail: false, lines: [] };
   return { fail: true, lines: [`not ok - the suite's turns left ${found.length} entr${found.length === 1 ? 'y' : 'ies'} in ${dir} `
-    + `named for its run root (e.g. ${found[0]}): a turn's env needs CLAUDE_CODE_TMPDIR (test/throwaway-home.cjs)`] };
+    + `named for its run root (e.g. ${found[0]}): a turn's env needs CLAUDE_CODE_TMPDIR (test/lib/throwaway-home.cjs)`] };
 }
 
 module.exports = {

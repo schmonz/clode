@@ -49,7 +49,7 @@ const LIBUV_WIN_EXTS = ['.com', '.exe'];
 const winOf = (platform) => platform === 'win32';
 
 // A variable from `env`; on win32 the key is case-insensitive (a computed key, but only ever PATH, PATHEXT or
-// NoDefaultCurrentDirectoryInExePath: test/env-indirect.cjs records this file as key-agnostic), as it is to the OS (and to libuv's env-block scan).
+// NoDefaultCurrentDirectoryInExePath: test/lib/env-indirect.cjs records this file as key-agnostic), as it is to the OS (and to libuv's env-block scan).
 function envGet(env, key, isWin) {
   if (!env) return undefined;
   if (env[key] !== undefined || !isWin) return env[key];

@@ -6,7 +6,7 @@
 // sgrCloseKeys entry at the same place.
 //
 // WHY A GUARD. The probe derives a verdict from bytes (SC.test) and refuses (an empty corpus
-// throws), so the production-gate sweep (test/guards-population.cjs) counted it gate-shaped the
+// throws), so the production-gate sweep (test/lib/guards-population.cjs) counted it gate-shaped the
 // day the style column landed (2026-09-25), and it was right to: the column is a RESTATEMENT of
 // the caller. If an upstream bump changes what ansiCodes() accepts or how it reads the pools,
 // test/fidelity/text-differential.test.cjs would go on comparing a style the TUI no longer

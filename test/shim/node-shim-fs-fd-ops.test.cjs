@@ -5,13 +5,13 @@
 // node's own). The shim had no ftruncateSync, chmodded a path it had recorded for an fs.openSync fd (its own message
 // for any other fd, where node says EBADF fchmod), had no callback fchmod, and made fsync a no-op (DIFF-FD-PRIMITIVES;
 // Windows ci 48153459462). Each row runs the same fixture under node and under tjs, in a fresh directory of its own.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('../lib/node-shim-helper.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-fd-ops-'));
 test.after(() => { fs.rmSync(root, { recursive: true, force: true }); });

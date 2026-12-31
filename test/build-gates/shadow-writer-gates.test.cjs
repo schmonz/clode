@@ -93,7 +93,7 @@
 // WHY A GUARD. This scan derives its verdict from bytes (structural regexes over the
 // carve, `new Function` evaluation of source text extracted by those regexes) and refuses
 // (BROKEN) rather than silently reading "no violations" when its own anchors move, so the
-// production-gate sweep (test/guards-population.cjs) counts it gate-shaped. The literal
+// production-gate sweep (test/lib/guards-population.cjs) counts it gate-shaped. The literal
 // relative require below is load-bearing for that sweep, which derives "which guard
 // controls this production gate" from that string.
 const fs = require('node:fs');

@@ -15,10 +15,10 @@
 // CLODE_CLAUDE_BIN, or the provider store); the quaude side also needs a tjs.
 const test = require('node:test');
 const assert = require('node:assert');
-const { skipUnlessTjs } = require('../node-shim-helper.cjs');
-const { startMockAnthropic } = require('../mock-anthropic-helper.cjs');
-const { stageProviderCli, providerSkipReason, runNaudeModelAsync, runQuaudeModelAsync } = require('../oracle-models.cjs');
-const { runScanned, runReference } = require('../debug-log-gate.cjs');
+const { skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic } = require('../lib/mock-anthropic-helper.cjs');
+const { stageProviderCli, providerSkipReason, runNaudeModelAsync, runQuaudeModelAsync } = require('../lib/oracle-models.cjs');
+const { runScanned, runReference } = require('../lib/debug-log-gate.cjs');
 
 const TIMEOUT = 90000;
 
@@ -95,7 +95,7 @@ test('quaude-model (tjs + node-shim) matches the naude reference byte for byte',
   const naudeMock = await startMockAnthropic();
   let naude;
   try {
-    // each side writes a debug log (test/debug-log-gate.cjs); naude's is the reference quaude's is held to below
+    // each side writes a debug log (test/lib/debug-log-gate.cjs); naude's is the reference quaude's is held to below
     naude = await runReference(pathx.join(staged.dir, 'naude-debug.log'), (dbg) => runNaudeModelAsync(staged.cli, ['-p', 'say PONG', ...dbg], {
       cwd: staged.dir, env: mockEnv(naudeMock), timeout: TIMEOUT,
     }));

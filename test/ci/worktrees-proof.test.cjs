@@ -1,6 +1,6 @@
 'use strict';
 // worktrees-proof.test.cjs — the proof behind run.mjs's .claude/worktrees exclusion
-// (test/worktrees-proof.cjs). The exclusion hides a directory from the whole-checkout tree
+// (test/lib/worktrees-proof.cjs). The exclusion hides a directory from the whole-checkout tree
 // gate, so the proof is what stands between "another agent's worktree" and "something this
 // suite wrote into the checkout".
 const { test } = require('node:test');
@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { proveWorktrees, proveWorktreesOnDisk, compareRuns } = require('../worktrees-proof.cjs');
+const { proveWorktrees, proveWorktreesOnDisk, compareRuns } = require('../lib/worktrees-proof.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 // POSIX-shaped rows spell paths with path.posix, Windows-shaped rows with path.win32, whatever the host. Before CI
@@ -123,7 +123,7 @@ function scanRealpath(srcs) {
 }
 guardTests(defineGuard({
   name: 'worktrees-proof-native-realpath',
-  read: () => [{ rel: 'test/worktrees-proof.cjs', src: fs.readFileSync(path.join(__dirname, '..', 'worktrees-proof.cjs'), 'utf8') }],
+  read: () => [{ rel: 'test/lib/worktrees-proof.cjs', src: fs.readFileSync(path.join(__dirname, '..', 'lib', 'worktrees-proof.cjs'), 'utf8') }],
   scan: scanRealpath,
   // The shape before e11b10f: the JS walk.
   control: () => [{ rel: 'planted', src: 'function proveWorktreesOnDisk(root) { const realpath = (p) => fs.realpathSync(p); }\nfunction compareRuns() {}' }],

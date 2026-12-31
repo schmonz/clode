@@ -6,7 +6,7 @@
 const path = require('node:path');
 const { LOADER, tjsPath } = require('./node-shim-helper.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 function loadPty() {
   try {
     const { harnessDir } = require(path.join(REPO, 'scripts', 'platform-tag.cjs'));

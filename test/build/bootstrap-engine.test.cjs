@@ -34,7 +34,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { shTest, committedExecBit } = require('../posix-host.cjs');
+const { shTest, committedExecBit } = require('../lib/posix-host.cjs');
 const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 
@@ -63,11 +63,11 @@ function sh(args, env = {}, shell = '/bin/sh') {
   return { status: r.status, out: (r.stdout || '').trim(), err: (r.stderr || '').trim() };
 }
 
-// The win32 skip and its sugar live in test/posix-host.cjs, with the reason and the
+// The win32 skip and its sugar live in test/lib/posix-host.cjs, with the reason and the
 // anti-spread gate that keeps them from spreading — test/runtimes/tjs/build-tjs-boot.test.cjs needs
 // exactly the same predicate for exactly the same cause, and a second copy is how this
 // arrived twice. (Found before its CI logs were readable by running this file under
-// `node test/forced-win32.cjs --run`, which flags it for the adjacent reason:
+// `node test/lib/forced-win32.cjs --run`, which flags it for the adjacent reason:
 // hostTarget() answers `windows-<arch>` while the resolver's own uname does not.)
 const mkdtemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clode-bootstrap-'));
 // A stand-in for an executable engine. Resolution ORDER is about which PATH wins, so
@@ -104,7 +104,7 @@ const SHAPE_GUARD = defineGuard({
     // The SHIPPED bit, from git's index — not the checkout's. On win32 every file's
     // mode reads 0o666 (NTFS has no POSIX mode), so the fs answer turned this
     // structural rule into a platform report and the guard fired on Windows over a
-    // file that is 100755 in the index. See test/posix-host.cjs.
+    // file that is 100755 in the index. See test/lib/posix-host.cjs.
     executable: committedExecBit('scripts/bootstrap-engine.sh'),
     buildTjs: fs.readFileSync(path.join(REPO, 'scripts', 'build-tjs.cjs'), 'utf8'),
     okToken: OK_TOKEN,
@@ -699,7 +699,7 @@ shTest('an engine that cannot run HEAD\'s loader is REFUSED, and "cut a release"
 // test/build/bootstrap-engine-online.test.cjs drives the real published bytes end to end.
 const PRELUDE = path.join(REPO, 'test', 'fixtures', 'stale-engine-prelude.js');
 function staleEngine(dir) {
-  const { tjsPath } = require('../node-shim-helper.cjs');
+  const { tjsPath } = require('../lib/node-shim-helper.cjs');
   const real = tjsPath();
   if (!real) return null;
   return fakeExe(path.join(dir, 'stale-tjs'), `#!/bin/sh
@@ -987,7 +987,7 @@ test('the pinned manifest is a real schema-2 pack manifest, with a tag to fetch 
 });
 // ---------------------------------------------------------------------------
 // The resolver's own knobs must be VISIBLE to the gate that classifies knobs.
-// test/env-inventory.cjs could not see `${CLODE_X}` at all until this landed, so a
+// test/lib/env-inventory.cjs could not see `${CLODE_X}` at all until this landed, so a
 // shell file under scripts/ could read the environment with nothing to notice — the
 // same "population drifted with nothing to notice" this repo already paid for once, in
 // a different syntax. If SH_READ is ever reverted, this goes red instead of the
@@ -995,8 +995,8 @@ test('the pinned manifest is a real schema-2 pack manifest, with a tag to fetch 
 // ---------------------------------------------------------------------------
 
 test('every CLODE_* knob the resolver reads is seen by the env inventory', () => {
-  const { indexEnvReads } = require('../env-inventory.cjs');
-  const { VERDICTS } = require('../env-verdicts.cjs');
+  const { indexEnvReads } = require('../lib/env-inventory.cjs');
+  const { VERDICTS } = require('../lib/env-verdicts.cjs');
   const idx = indexEnvReads();
   const src = fs.readFileSync(SH, 'utf8');
   const read = [...new Set([...src.matchAll(/\$\{?(CLODE_[A-Z0-9_]+)/g)].map((m) => m[1]))].sort();

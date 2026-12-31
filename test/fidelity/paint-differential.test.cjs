@@ -23,7 +23,7 @@ const { resolveNativeOracle, nativeVersion } = require('../../scripts/lib/native
 const { runPaintNative, runPaintOurs, comparePaintResults } = require('../../scripts/lib/paint-probe.cjs');
 const { paintCorpus, PAINT_PARTS } = require('../../scripts/lib/paint-corpus.cjs');
 const { UNICODE_DATA } = require('../../libexec/unicode-text.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 
 // Each part's floor, in SCENARIOS: its size in paintCorpus() as measured on 2026-09-25. The
 // corpus is deterministic, so the floor is the count itself, less nothing: a part that shrinks

@@ -5,7 +5,7 @@
 // the HOST, from the checkout (it died of a broken npm, then of EACCES: noise that looked like someone else's,
 // 2026-12-06/07). Every tracked shell script is read here: a backtick in an unquoted heredoc's text, or a $( on a
 // comment line of one, is a finding (escape it as \` or \$(, or quote the delimiter if nothing in it must expand).
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

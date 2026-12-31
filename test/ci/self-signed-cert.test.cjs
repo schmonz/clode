@@ -1,5 +1,5 @@
 'use strict';
-// test/self-signed-cert.cjs on a host whose openssl has NO config at its compiled-in path: the NetBSD shape (base
+// test/lib/self-signed-cert.cjs on a host whose openssl has NO config at its compiled-in path: the NetBSD shape (base
 // openssl looks for /etc/openssl/openssl.cnf, absent on a stock install; the netbsd-arm64 local VM run, 2026-11-21,
 // failed webfetch's selfSigned cell on exactly that). OPENSSL_CONF at a nonexistent file reproduces it on any host.
 const test = require('node:test');
@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('../self-signed-cert.cjs');
+const { selfSignedCert } = require('../lib/self-signed-cert.cjs');
 
 const MISSING = path.join(os.tmpdir(), 'clode-no-such-dir', 'openssl.cnf');
 const withMissingConf = (fn) => {

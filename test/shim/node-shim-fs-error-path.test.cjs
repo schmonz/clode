@@ -23,7 +23,7 @@ const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { hostEngineConstants, hostUvErrors, shimRequire } = require('../fs-shim-sandbox.cjs');
+const { hostEngineConstants, hostUvErrors, shimRequire } = require('../lib/fs-shim-sandbox.cjs');
 
 const SHIM = path.join(__dirname, '../..', 'libexec', 'node-shim');
 const NODE_ERRORS_SRC = fs.readFileSync(path.join(SHIM, 'internal', 'node-errors.cjs'), 'utf8');

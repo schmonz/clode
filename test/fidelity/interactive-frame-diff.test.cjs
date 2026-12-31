@@ -8,7 +8,7 @@
 // three of the four ways a screen model corrupts a frame (a moved wide-glyph
 // spacer, an SGR-only change, an OSC-8-only change). This is the instrument that
 // judged Bun.ant.CellSegmenter (709 differing cell-classes -> 0 on 2.1.278), and
-// until now it ran only when a human remembered to run test/frame-oracle.cjs.
+// until now it ran only when a human remembered to run test/lib/frame-oracle.cjs.
 // A ratchet that needs remembering is not a ratchet.
 //
 // EXACT EQUALITY, NO TOLERANCE. Measured 2026-09-24 on darwin-arm64 at 100x40:
@@ -80,14 +80,14 @@
 // default. CI runs it in the linux-x64-pty job against the pinned provider.
 const { before, test } = require('node:test');
 const assert = require('node:assert');
-const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
-const { naudeBeside } = require('../built-binary.cjs');
+const { liveFrameGate, quaudeBesideNative } = require('../lib/live-frame-gate.cjs');
+const { naudeBeside } = require('../lib/built-binary.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
-const { captureFrames } = require('../frame-oracle.cjs');
-const { corrupt, cloneFrame, settleScene, scanScene, SCENE_REFERENCE_FINDING } = require('../frame-diff.cjs');
+const { captureFrames } = require('../lib/frame-oracle.cjs');
+const { corrupt, cloneFrame, settleScene, scanScene, SCENE_REFERENCE_FINDING } = require('../lib/frame-diff.cjs');
 const { defineGuard, guardTests, checkGate } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
-const { rendererConditions } = require('../stated-renderer.cjs');
+const { rendererConditions } = require('../lib/stated-renderer.cjs');
 
 const ROWS = 40, COLS = 100;
 // EVERY FRAME IS A SETTLED ONE, NOT ONE READ AT A CLOCK TIME (2026-11-24). Each scene is a
@@ -145,7 +145,7 @@ before(async () => {
   const gate = liveFrameGate();
   if (gate.skip) { Q = N = { skip: gate.skip }; return; }
   const ref = gate.native;
-  // The quaude, only when it is the native's version (test/live-frame-gate.cjs), and the naude beside it.
+  // The quaude, only when it is the native's version (test/lib/live-frame-gate.cjs), and the naude beside it.
   Q = stateOf(() => quaudeBesideNative(ref), (r) => r.quaude);
   N = stateOf(() => naudeBeside(ref), (r) => r.path);
   if (!Q.bin && !N.bin) return;

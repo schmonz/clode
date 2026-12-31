@@ -8,7 +8,7 @@
 // content mode became --json, this goes red, instead of the differential going on judging an
 // argv the tools no longer build. upstream-drift.yml runs it daily against upstream's `next`.
 //
-// It is also what CONTROLS rg-probe.cjs (test/guards-population.cjs): the module derives a
+// It is also what CONTROLS rg-probe.cjs (test/lib/guards-population.cjs): the module derives a
 // verdict from bytes and refuses (a native that does not run, a probe that answers short), so
 // it is a gate by the sweep's reading, and a gate needs a guard that can fail.
 //

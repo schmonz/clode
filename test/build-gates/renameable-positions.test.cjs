@@ -38,18 +38,18 @@
 // five floors. "Found nothing" must differ from "examined nothing", and so must "half of me
 // is dead".
 //
-// The literal relative require below is load-bearing for test/guards-population.cjs's control
+// The literal relative require below is load-bearing for test/lib/guards-population.cjs's control
 // mapping, which derives "which guard controls this production gate" by reading that exact
 // string out of this file's source — same trick as the sibling guard next door.
 const { test } = require('node:test');
-const { userCacheDir } = require('../suite-home.cjs');
+const { userCacheDir } = require('../lib/suite-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { codeMask } = require('../../libexec/scc-merge.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { pinnedVersion } = require('../provider-resolve.cjs');
+const { pinnedVersion } = require('../lib/provider-resolve.cjs');
 
 // ---- the repros, transcribed verbatim from the real carves ---------------------------------
 //
@@ -452,7 +452,7 @@ const FLOOR = 2175;
 // the mask one day and that control must be re-cut to another uncovered one, NOT deleted.
 //
 // FIVE SEPARATE `defineGuard` CALL SITES, written out rather than looped: one registration per
-// position is the fix for review FINDING 4, and test/guards-population.cjs derives the expected
+// position is the fix for review FINDING 4, and test/lib/guards-population.cjs derives the expected
 // registry size by counting bare `defineGuard` call sites in this file's TEXT — a loop would
 // register five guards from one site and break that derivation, which is itself the kind of
 // "the static reading and runtime reality disagree" defect this repo gates for.

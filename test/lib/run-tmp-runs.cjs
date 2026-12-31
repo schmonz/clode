@@ -1,11 +1,11 @@
 'use strict';
 // run-tmp-runs: the OTHER runs. A killed run's per-run temp root (its pid is dead) is removed when the next run
 // starts, and a watcher records every other LIVE run whose root appears while this one runs, so leftovers in the
-// shared temp dir are judged unattributable instead of red (test/run-tmp.cjs says why).
+// shared temp dir are judged unattributable instead of red (test/lib/run-tmp.cjs says why).
 //
 // A module of its own, required only by test/run.mjs and its rows: it starts a process and asks the process table,
-// and test/suite-home.cjs requires run-tmp.cjs, so anything here would land in the require closure of every test file
-// and take it out of the forced-win32 pass (test/forced-win32.cjs: a file whose test-side code reaches the real OS).
+// and test/lib/suite-home.cjs requires run-tmp.cjs, so anything here would land in the require closure of every test file
+// and take it out of the forced-win32 pass (test/lib/forced-win32.cjs: a file whose test-side code reaches the real OS).
 const fs = require('node:fs');
 const path = require('node:path');
 const { removeRunRoot, writableDir, snapshotList } = require('./run-tmp.cjs');

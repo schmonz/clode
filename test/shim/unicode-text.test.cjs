@@ -14,8 +14,8 @@ const assert = require('node:assert');
 const path = require('node:path');
 const { graphemeBoundaries, clusterWidth, codePointWidth, escapeLayer, forEachCell, cellSgr, oscLink, textWidth, stringWidth, sliceAnsi,
   wrapAnsi, joinsSpace, UNICODE_DATA } = require('../../libexec/unicode-text.cjs');
-const { ucdInput } = require('../ucd-input.cjs');
-const { census, rngBias, assertCensus, firstSighting, intRng } = require('../shape-census.cjs');
+const { ucdInput } = require('../lib/ucd-input.cjs');
+const { census, rngBias, assertCensus, firstSighting, intRng } = require('../lib/shape-census.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const ucd = require('../../scripts/lib/ucd.cjs');
 
@@ -1162,7 +1162,7 @@ test('WRAP-LINK: the OSC 8 link in force is closed at each row end and reopened 
 //
 // THE RNG AND THE CENSUS (observability Task 4). It drew `seed % n` from `seed * 1103515245`, which in JS rounds past
 // 2^53 into a 10,466-state cycle whose low bits cycle besides (rnd(8) picked the options): measured 2026-11-19, its
-// 40,000 draws were 1,647 distinct inputs, and only 6 of the 24 (options, other line) pairs were ever drawn. It draws from test/shape-census.cjs's intRng now, and the census below
+// 40,000 draws were 1,647 distinct inputs, and only 6 of the 24 (options, other line) pairs were ever drawn. It draws from test/lib/shape-census.cjs's intRng now, and the census below
 // proves the inputs are distinct and hold every shape the paragraph above names.
 const WRAP_ATOMS = ['a', 'b', 'c', 'x', ' ', ' ', ' ', '  ', '#', '1', 'longword', 'abcdefghij', '\x1b[1m', '\x1b[22m', '\x1b[31m',
   '\x1b[39m', '\x1b[0m', '\x1b[m', '\x1b[4294967297m', '\x1b[1;31m', '\x1b[38;5;1m', '\x1b]8;;u\x1b\\', '\x1b]8;;\x1b\\',

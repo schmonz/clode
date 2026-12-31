@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const rgn = require('../../libexec/rg-native.cjs');
-const { census, rngBias, assertCensus } = require('../shape-census.cjs');
+const { census, rngBias, assertCensus } = require('../lib/shape-census.cjs');
 
 // A small seeded generator, so a failure names the case that reproduces it.
 function rng(seed) {
@@ -55,7 +55,7 @@ function both(argv, dir, stdinBytes, piece, readSize) {
   return { whole, stream: { ...st, stdout: Buffer.concat([...got, st.stdout]) } };
 }
 
-// THE GENERATOR'S SHAPE CENSUS (observability Task 4; test/shape-census.cjs). The 36 texts below are this file's whole
+// THE GENERATOR'S SHAPE CENSUS (observability Task 4; test/lib/shape-census.cjs). The 36 texts below are this file's whole
 // claim about where a window's edges fall, so they must hold the shapes the header names. The floors: a floor written
 // as a fraction of today's count is a regression tripwire on a deterministic count (the seeds are fixed), not a
 // coverage requirement. Measured 2026-11-19 over the

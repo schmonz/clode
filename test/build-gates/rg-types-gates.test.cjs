@@ -10,7 +10,7 @@
 // staleness(), which must name it.
 //
 // The literal relative requires below are load-bearing for the production-gate population sweep
-// (test/guards-population.cjs), which derives "which guard controls this production gate" from them.
+// (test/lib/guards-population.cjs), which derives "which guard controls this production gate" from them.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -18,7 +18,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const gen = require('../../scripts/gen-rg-types.cjs');
-const { providerBin, rgNative } = require('../provider-resolve.cjs');
+const { providerBin, rgNative } = require('../lib/provider-resolve.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const TARGET = path.join(REPO, 'libexec', 'rg-types.cjs');

@@ -303,7 +303,7 @@ test('rg: a route that execs quaude\'s own path for real meets ENOENT, never a h
 });
 
 test('rg: under tjs, Bun.which(\'rg\') answers the engine\'s own path, with or without a tripwire rg on PATH', (t) => {
-  const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
+  const { tjsPath, runLoader } = require('../lib/node-shim-helper.cjs');
   if (!tjsPath()) { t.skip('no tjs engine'); return; }
   const trip = tripwireDir();
   const probe = path.join(tmpbin(), 'probe.cjs');

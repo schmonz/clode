@@ -1,4 +1,4 @@
-const { onlyOn } = require('../platform-only.cjs');
+const { onlyOn } = require('../lib/platform-only.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');

@@ -1,5 +1,5 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
+require('../lib/suite-home.cjs').applySuiteHome();
 // EVERY ci.yml JOB THAT DOWNLOADS AN ENGINE LEG'S ARTIFACT NEEDS THE JOB THAT BUILDS THAT LEG, AND NO OTHER LEG JOB.
 //
 // The class (2026-12-07): the suite rows began downloading tjs-linux-x64-musl and tjs-windows-amd64 and so had to

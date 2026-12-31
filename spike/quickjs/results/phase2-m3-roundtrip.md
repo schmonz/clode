@@ -22,7 +22,7 @@ no hang. Proven fully OFFLINE against the mock (no key). The gated LIVE finale
   → `~/.local/share/claude/versions/2.1.202` (243,631,376 bytes). Extracted via
   `libexec/extract-claude-js.cjs` → `cli.cjs` + `bun-shim.cjs` beside it,
   `NODE_PATH=$PWD/node_modules` (feross Buffer + ext-deps).
-- **Mock:** `test/mock-anthropic-helper.cjs` — a local `node:http` server
+- **Mock:** `test/lib/mock-anthropic-helper.cjs` — a local `node:http` server
   answering `POST …/messages` with a canned streaming-SSE Messages response
   whose only assistant text is `PONG`. **HTTP (plain), not https** — see below.
 - **tjs provenance:** unchanged from M2 (three patches). `build/` gitignored;

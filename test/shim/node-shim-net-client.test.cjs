@@ -12,8 +12,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('../self-signed-cert.cjs');
-const { engineSpawn, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
+const { selfSignedCert } = require('../lib/self-signed-cert.cjs');
+const { engineSpawn, skipUnlessTjs, LOADER } = require('../lib/node-shim-helper.cjs');
 
 const FIX = path.join(__dirname, '..', 'fixtures');
 const PROBE = path.join(FIX, 'net-client-probe.cjs');

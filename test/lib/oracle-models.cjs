@@ -16,11 +16,11 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { tjsBin } = require('../scripts/platform-tag.cjs');
+const { tjsBin } = require('../../scripts/platform-tag.cjs');
 const { updaterOff } = require('./updater-off.cjs');
 const { spawnCollect } = require('./spawn-collect.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const LOADER = path.join(REPO, 'libexec/node-shim/loader.cjs');
 // Claude Code's ext-deps (deps/claude/package.json) — NOT clode's own; clode
 // has none (test/build/clode-self-deps.test.cjs). Both models load cli.cjs, which
@@ -29,7 +29,7 @@ const DEPS = path.join(REPO, 'deps', 'claude', 'node_modules');
 
 // NODE_PATH := our ext-deps, ahead of anything the caller already had. Never
 // carries CLODE_ENGINE through: the models ARE the engine choice.
-// The updater is off for both models (test/updater-off.cjs): this env is built for the child, so it inherits nothing.
+// The updater is off for both models (test/lib/updater-off.cjs): this env is built for the child, so it inherits nothing.
 function modelEnv(opts) {
   const env = updaterOff(opts.env || {});
   env.NODE_PATH = env.NODE_PATH ? DEPS + path.delimiter + env.NODE_PATH : DEPS;
@@ -99,11 +99,11 @@ function runBinaryAsync(bin, args = [], opts = {}) {
 }
 
 // The provider both models bake: the upstream Bun-packaged CC binary. Honors the
-// tests' CLODE_PROVIDER_BIN first, else the PINNED provider (test/provider-resolve.cjs
+// tests' CLODE_PROVIDER_BIN first, else the PINNED provider (test/lib/provider-resolve.cjs
 // providerBin: CLODE_CLAUDE_BIN, then UPSTREAM_PIN's version in the stores). Never
 // clode-resolve's resolveClaudeBin, which this used to fall through to and which ends at
 // PATH (fidelity-matrix Task 7b): PATH's claude is the operator's own install, at whatever
-// version its updater fetched, not the pin -- the "NOT pin-capped" note test/built-binary.cjs
+// version its updater fetched, not the pin -- the "NOT pin-capped" note test/lib/built-binary.cjs
 // and test/shim/node-shim-wall-tripwires.test.cjs carry.
 function resolveProviderBin(env = process.env) {
   const explicit = env.CLODE_PROVIDER_BIN;
@@ -135,7 +135,7 @@ function stageCli(bin, opts = {}) {
   const cli = path.join(dir, 'cli.cjs');
   const { cacheKey } = require(path.join(REPO, 'libexec/clode-resolve.cjs'));
   const { extractIfNeeded } = require(path.join(REPO, 'libexec/clode-extract.cjs'));
-  // the ORIGINAL temp dir under test/run.mjs, whose per-run root goes at exit (test/run-tmp.cjs STABLE)
+  // the ORIGINAL temp dir under test/run.mjs, whose per-run root goes at exit (test/lib/run-tmp.cjs STABLE)
   const root = process.env.CLODE_ORACLE_STAGE_ROOT
     || path.join(process.env.CLODE_TEST_ORIGINAL_TMP || os.tmpdir(), 'clode-oracle-stage');
   const cacheDir = path.join(root, cacheKey(bin));

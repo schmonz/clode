@@ -24,7 +24,7 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs, runLoader, LOADER, REPO } = require('../node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs, runLoader, LOADER, REPO } = require('../lib/node-shim-helper.cjs');
 
 const PROG = `
 const fs = require('node:fs'), path = require('node:path');
@@ -181,7 +181,7 @@ test('every Stats and BigIntStats field equals host node\'s (stat, lstat, fstat,
 // blksize 4096 and blocks AllocationSize/512, times from FILETIME (100 ns ticks: every Nsec a multiple of 100),
 // birthtime its CreationTime, one time before the epoch. Expected: node's arithmetic (lib/internal/fs/utils.js:
 // a Float64Array of the fields, ms = sec * 1e3 + nsec / 1e6; BigIntStats from a BigInt64Array, ns = sec * 1e9 + nsec).
-// The windows-* tjs smoke's battery (test/win-sync-battery.js) checks a REAL Windows engine answers this shape.
+// The windows-* tjs smoke's battery (test/lib/win-sync-battery.js) checks a REAL Windows engine answers this shape.
 const WIN_RAW = {
   size: 6, mode: 0o100666, uid: 0, gid: 0, kind: 'file',
   dev: 0xC0FFEE12n, ino: 0x8003000000001A2Bn, nlink: 2n, rdev: 0n, blksize: 4096n, blocks: 8n, size64: 6n,

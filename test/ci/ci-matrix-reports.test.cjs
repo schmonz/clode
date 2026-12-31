@@ -1,8 +1,8 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
+require('../lib/suite-home.cjs').applySuiteHome();
 // ci-matrix-reports: EVERY CI JOB THAT RUNS A CELL PROVIDER REPORTS WHAT IT JUDGED TO THE FIDELITY MATRIX.
 //
-// A cell provider is a test that calls test/fidelity/matrix/report-cell.cjs (directly, or through test/tool-driver.cjs or
+// A cell provider is a test that calls test/fidelity/matrix/report-cell.cjs (directly, or through test/lib/tool-driver.cjs or
 // the Node API differential). It records its cells only where CLODE_MATRIX_OUT is set, and says nothing where it is not:
 // a job that runs one without it passes, and the matrix shows those cells as unmeasured for ever, which reads exactly
 // like nobody having written the test. So this derives, from the tree, which files are providers and which jobs run
@@ -18,7 +18,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { jobBlocks, names, CI, SUITE } = require('../ci-gates.cjs');
-const { stepsOf, expectedReports, expectedArtifacts, providerFiles, MATRIX_DIR } = require('../ci-matrix-reports.cjs');
+const { stepsOf, expectedReports, expectedArtifacts, providerFiles, MATRIX_DIR } = require('../lib/ci-matrix-reports.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const REPO = path.join(__dirname, '../..');
@@ -31,13 +31,13 @@ const MATRIX_JOB = 'fidelity-matrix';
 function runsSuite(text) {
   if (/\bnpm test\b/.test(text)) return true;
   for (const [, args] of text.replace(/[ \t]\\\r?\n/g, ' ').matchAll(/\btest\/run\.mjs\b([^\n]*)/g)) {
-    const { files } = require('../run-args.cjs').parseRunArgs(args.trim().split(/\s+/));
+    const { files } = require('../lib/run-args.cjs').parseRunArgs(args.trim().split(/\s+/));
     if (!files?.length || !files.every((f) => /^test\/(?:[\w-]+\/)*[\w.-]+\.test\.cjs$/.test(f))) return true;
   }
   return false;
 }
 // The runner makes $GITHUB_STEP_SUMMARY anew for every step, writable by its own user alone, and a test that annotates
-// (test/gha-annotate.cjs) appends to it. So a step that runs tests as someone else opens it, in that step, before it does.
+// (test/lib/gha-annotate.cjs) appends to it. So a step that runs tests as someone else opens it, in that step, before it does.
 const OTHER_USER = /(?:^|[\s;&|(])(?:su|sudo\s+(?:-\S+\s+)*?(?:-u|--user)|runuser|setpriv|gosu|su-exec)[\s=]/m;
 const RUNS_TESTS = /\bnpm test\b|\btest\/run\.mjs\b|\s--test(?=\s|$)/m;
 const OPENS_SUMMARY = /^\s*(?:run:\s*)?chmod\s+(?:a|o|ugo)\+(?:w|rw)\s+"?\$\{?GITHUB_STEP_SUMMARY\b/m;

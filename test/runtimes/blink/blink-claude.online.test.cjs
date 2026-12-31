@@ -14,7 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { baudePin } = require('../../../libexec/machine-code-policy.cjs');
-const { RELEASES, why, fetchClaude, blinkOut, baudeFile, claudeEnv } = require('../../baude-online.cjs');
+const { RELEASES, why, fetchClaude, blinkOut, baudeFile, claudeEnv } = require('../../lib/baude-online.cjs');
 
 // A native linux-x64 run could print exactly the same version and help. Ask the emulator how
 // many instructions it interpreted, as blink-build's signest control does.
@@ -57,7 +57,7 @@ test('blink -m runs machine-code Claude Code: --version and --help', async (t) =
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// The same claude, blobulated into one baude file (test/baude-online.cjs baudeFile) and run with no Blink flags: the
+// The same claude, blobulated into one baude file (test/lib/baude-online.cjs baudeFile) and run with no Blink flags: the
 // payload code in Blink (patch 0005) unpacks it into the cache, gives the cached claude a PT_INTERP naming the cached
 // musl loader, and supplies -m and `-C /` (no overlay) itself. Each test's unpack cache (XDG_CACHE_HOME) and HOME are
 // its own temp dirs, removed in `finally`.

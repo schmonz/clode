@@ -64,7 +64,7 @@ function loadShim(fsShimSrc, { win, fss }) {
     priority: require('node:os').constants.priority,
     UV_UDP_REUSEADDR: require('node:os').constants.UV_UDP_REUSEADDR,
   };
-  // and node-errors.cjs, which fs.cjs reshapes the engine's errors with, loaded beside it (test/fs-shim-sandbox.cjs)
+  // and node-errors.cjs, which fs.cjs reshapes the engine's errors with, loaded beside it (test/lib/fs-shim-sandbox.cjs)
   let sandboxRequire = null;
   const sandbox = {
     module: { exports: {} }, exports: {},
@@ -77,7 +77,7 @@ function loadShim(fsShimSrc, { win, fss }) {
   };
   sandbox.globalThis = sandbox; // globalThis.__tjs_fs_sync / globalThis.process resolve here
   vm.createContext(sandbox);
-  sandboxRequire = require('../fs-shim-sandbox.cjs').shimRequire(sandbox, engineConstants);
+  sandboxRequire = require('../lib/fs-shim-sandbox.cjs').shimRequire(sandbox, engineConstants);
   vm.runInContext(
     `(function (module, exports, require) {\n${fsShimSrc}\n})(module, exports, require);`,
     sandbox, { filename: 'fs.cjs' });

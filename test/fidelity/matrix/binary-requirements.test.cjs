@@ -168,7 +168,7 @@ test('live: the pinned linux-x64 Node naude embeds asks for glibc\'s loader', (t
 // The pinned natives themselves, executable as `clode fetch claude` leaves them: this host's answers, another's is refused.
 test('live: every pinned provider at hand either answers as native here or cannot run here, and none fails', (t) => {
   const { runsHere } = require('../../../scripts/lib/native-oracle.cjs');
-  const { pinnedVersion } = require('../../provider-resolve.cjs');
+  const { pinnedVersion } = require('../../lib/provider-resolve.cjs');
   const root = process.env.CLODE_MATRIX_PROVIDER_HOME && path.join(process.env.CLODE_MATRIX_PROVIDER_HOME, '.local', 'share', 'clode', 'providers', pinnedVersion());
   if (!root || !fs.existsSync(root)) { t.skip('no providers under CLODE_MATRIX_PROVIDER_HOME (clode fetch claude)'); return; }
   const said = Object.fromEntries(fs.readdirSync(root).map((p) => [p, runsHere(path.join(root, p, 'claude'))]));

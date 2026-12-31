@@ -1,6 +1,6 @@
 'use strict';
 // quaude's --debug log, READ: the same -p turn under naude (node cli.cjs, the reference runtime) and quaude (tjs
-// loader cli.cjs), each against a fresh mock, and quaude's log held to test/debug-log-scan.cjs's three checks: no
+// loader cli.cjs), each against a fresh mock, and quaude's log held to test/lib/debug-log-scan.cjs's three checks: no
 // shim-fault line at any level, no request-timeout line naude does not also log, no [ERROR] shape naude does not
 // log unless KNOWN names it with its reason.
 //
@@ -20,16 +20,16 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { throwawayHome } = require('../throwaway-home.cjs');
-const { REPO, tjsPath, skipUnlessTjs, isApeFile, wantsTrampoline, LOADER } = require('../node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE } = require('../mock-anthropic-helper.cjs');
-const { findings, shape } = require('../debug-log-scan.cjs');
-const { KNOWN, judgeDebugLog, assertDebugLogClean } = require('../debug-log-gate.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
+const { REPO, tjsPath, skipUnlessTjs, isApeFile, wantsTrampoline, LOADER } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE } = require('../lib/mock-anthropic-helper.cjs');
+const { findings, shape } = require('../lib/debug-log-scan.cjs');
+const { KNOWN, judgeDebugLog, assertDebugLogClean } = require('../lib/debug-log-gate.cjs');
 
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
 
-// KNOWN, the RULED or FILED lines with their reasons, is test/debug-log-gate.cjs's: one list for every run the gate reads.
+// KNOWN, the RULED or FILED lines with their reasons, is test/lib/debug-log-gate.cjs's: one list for every run the gate reads.
 // THE RED RUNS, verbatim. The first two are from a live NetBSD/arm64 quaude --debug-file log (2026-11-23); the
 // timeout lines are the Writable-without-_final hang as the bundle logged it; the connect line is this row's own
 // first run on darwin-arm64 (2026-11-23), before connect-multiple stopped abandoning slow TLS handshakes.
@@ -119,7 +119,7 @@ function run(cmd, args, dir, env, timeoutMs) {
   return spawnCollect(cmd, args, { cwd: dir, env }, { timeoutMs });
 }
 async function engineRun(cmd, argv) {
-  const { dir, cli } = require('../oracle-models.cjs').stageCli(providerBin());
+  const { dir, cli } = require('../lib/oracle-models.cjs').stageCli(providerBin());
   const mock = await startMockAnthropic({ respond: () => cannedSSE('PONG') });
   const configDir = fs.mkdtempSync(path.join(os.tmpdir(), 'debuglog-cfg-'));
   const env = { ...process.env, ...throwawayHome(`${dir}-home`), ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'sk-ant-mock',
@@ -149,7 +149,7 @@ test('quaude\'s --debug log of a -p turn says nothing naude\'s does not', async 
 // The network answer is asked again once a minute, not once per process: a8976d29's darwin job (CI 49227264243) was
 // told "reachable" at the start and failed quaude for 5 s timeouts its runner's network caused minutes later.
 test('the gate asks whether api.anthropic.com answers again after a minute, and not before', () => {
-  const { apiReachable } = require('../debug-log-gate.cjs');
+  const { apiReachable } = require('../lib/debug-log-gate.cjs');
   let asked = 0;
   const up = () => { asked++; return true; };
   const down = () => { asked++; return false; };

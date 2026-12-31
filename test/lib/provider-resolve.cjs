@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // DETERMINISTIC SELECTION. Everything below answers one question: which provider does
 // THIS suite run use? The answer must not depend on what is on PATH, what a previous
@@ -33,7 +33,7 @@ const REPO = path.resolve(__dirname, '..');
 // PATH, no `current` pointer, no most-recently-cached. An explicit env var still wins,
 // because an operator who names a provider means it.
 function storeDir(env) {
-  // the operator's store, handed over explicitly by test/suite-home.cjs (the suite runs under its own HOME)
+  // the operator's store, handed over explicitly by test/lib/suite-home.cjs (the suite runs under its own HOME)
   if (env.CLODE_TEST_PROVIDER_STORE) return env.CLODE_TEST_PROVIDER_STORE;
   const home = env.HOME || require('node:os').homedir();
   return path.join(home, '.local', 'share', 'clode', 'providers');
@@ -90,8 +90,8 @@ function _providers(env) {
   // two are the same directory it is enumerated once (add() dedupes).
   const pin = pinnedVersion();
   if (pin) {
-    const cpaths = require('../libexec/clode-paths.cjs');
-    try { require('../libexec/clode-current.cjs').rekeyLegacyEntry(env, pin); } catch { /* best effort */ }
+    const cpaths = require('../../libexec/clode-paths.cjs');
+    try { require('../../libexec/clode-current.cjs').rekeyLegacyEntry(env, pin); } catch { /* best effort */ }
     for (const store of [storeDir(env), cpaths.providersDir(env)]) {
       let keys = [];
       try {
@@ -129,7 +129,7 @@ function skipReason(env = process.env) {
   // scripts/find-provider.mjs and the golden-shas store, none of which selection has read
   // since it became pin-exact -- a skip that claims to have looked somewhere it did not.
   const pin = pinnedVersion();
-  const stores = [...new Set([storeDir(env), require('../libexec/clode-paths.cjs').providersDir(env)])]
+  const stores = [...new Set([storeDir(env), require('../../libexec/clode-paths.cjs').providersDir(env)])]
     .map((s) => `${path.join(s, pin || '<pin>')}/`).join(' and ');
   return 'no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and '
     + `UPSTREAM_PIN's pinned version (${pin || 'unset'}) under ${stores}. `
@@ -151,7 +151,7 @@ function skipReason(env = process.env) {
 // never the filename, the extension, or the platform.
 function isBunContainer(binpath) {
   try {
-    const { TRAILER } = require('../libexec/bun-graph.cjs');
+    const { TRAILER } = require('../../libexec/bun-graph.cjs');
     return fs.readFileSync(binpath, 'latin1').lastIndexOf(TRAILER) >= 0;
   } catch { return false; }
 }
@@ -178,7 +178,7 @@ function isBunContainer(binpath) {
 // quiet "tested something else", which is how the darwin check silently ran against 2.1.252
 // and failed on the SCC break the pin exists to avoid.
 function providerBinFor(platform, env = process.env) {
-  const { providerPlatformOf } = require('../libexec/extract-claude-js.cjs');
+  const { providerPlatformOf } = require('../../libexec/extract-claude-js.cjs');
   for (const p of providers(env)) {
     try { if (providerPlatformOf(p) === platform) return p; } catch { /* unreadable: not a candidate */ }
   }
@@ -189,7 +189,7 @@ function providerBinFor(platform, env = process.env) {
 // carve actually IS, and how to get the right one.
 function platformSkipReason(platform, env = process.env) {
   if (providerBinFor(platform, env)) return false;
-  const { providerPlatformOf } = require('../libexec/extract-claude-js.cjs');
+  const { providerPlatformOf } = require('../../libexec/extract-claude-js.cjs');
   const pin = pinnedVersion();
   const have = providers(env).map((p) => {
     let plat = 'unreadable';
@@ -233,7 +233,7 @@ function pinnedVersion() {
 }
 
 // The one version order (libexec/version-compare.cjs).
-const { compareVersions: cmpVersion } = require('../libexec/version-compare.cjs');
+const { compareVersions: cmpVersion } = require('../../libexec/version-compare.cjs');
 
 // THE rg ORACLE: providerBin's provider when it RUNS as rg (native's embedded rg answers `--version` under argv0
 // rg), else null. CI's suite hands the tests a MINIMISED carve (scripts/stage-provider.mjs: only clode reads it,
@@ -250,7 +250,7 @@ function nativeCandidates(env = process.env) {
   return [...new Set([providerBin(env), env.CLODE_PROVIDER_RECORDED_PATH].filter((b) => b && fs.existsSync(b)))];
 }
 function rgNativeOf(env, opts) {
-  const { nativeRgVersion } = require('../scripts/lib/rg-probe.cjs');
+  const { nativeRgVersion } = require('../../scripts/lib/rg-probe.cjs');
   for (const bin of nativeCandidates(env)) {
     const version = nativeRgVersion(bin, opts);
     if (version) return { bin, version };
@@ -279,7 +279,7 @@ function rgNative(env = process.env) {
 const NATIVE_ABSENT_SKIP = /does not run (as rg here|here as native)|^no provider binary resolved/;
 // The first candidate that RUNS as native here (`--version` answers), else null; one that can run and failed throws.
 function runnableNative(env = process.env, opts) {
-  const { runsHere } = require('../scripts/lib/native-oracle.cjs');
+  const { runsHere } = require('../../scripts/lib/native-oracle.cjs');
   return nativeCandidates(env).find((bin) => runsHere(bin, opts)) || null;
 }
 // Why runnableNative found none, in NATIVE_ABSENT_SKIP's shape (so gates-ran-in-ci reports a job that HAD one).

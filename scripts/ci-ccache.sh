@@ -174,7 +174,7 @@ case "$cmd" in
     # ~27 legs wired = 5.4 GB, and the realistic case an order below that.
     #
     # A LITERAL, NOT AN ENV KNOB. The first cut read CLODE_CI_CCACHE_MAXSIZE with 200M as
-    # the default, and test/env-verdicts.cjs's name inventory went red on it within one
+    # the default, and test/lib/env-verdicts.cjs's name inventory went red on it within one
     # suite run: every CLODE_* name shipped code reads owes a recorded verdict. That is the
     # ratchet asking the right question -- nothing sets this, no leg has yet been shown to
     # need a different size, and a knob that exists only in case somebody wants it is a

@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pendingCut, applyReleaseCut } = require('../release-cut.cjs');
+const { pendingCut, applyReleaseCut } = require('../lib/release-cut.cjs');
 
 test('a VERSION with no tag is a pending cut; a tagged one is not', () => {
   assert.strictEqual(pendingCut('0.20261125.1\n', ['v0.20260831.1']), '0.20261125.1');

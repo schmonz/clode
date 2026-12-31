@@ -1,5 +1,5 @@
 'use strict';
-// The verdict table for every CLODE_* name test/env-inventory.cjs reports as read by SHIPPED
+// The verdict table for every CLODE_* name test/lib/env-inventory.cjs reports as read by SHIPPED
 // code (libexec/**, scripts/**). Run the inventory FIRST and classify what it actually
 // reports — this file is not transcribed from any plan or spec; it is what remains after
 // running `node -e "require('./env-inventory.cjs').indexEnvReads()"` and looking at each
@@ -66,7 +66,7 @@ const APPLET_BECAUSE = 'env-only: overrides which host binary the bun-shim/targe
 // The host-provision.cjs REGISTRY's override variable — CLODE_ZSTD, the one left (CLODE_TAR /
 // CLODE_GZIP / CLODE_UNZIP went 2026-11-27, when every archive moved in process,
 // libexec/unpack.cjs). Read INDIRECTLY, as `env[req.overrideEnv]` in host-provision.cjs, which is
-// why the family had no verdict until the indirect detector (test/env-indirect.cjs) went in.
+// why the family had no verdict until the indirect detector (test/lib/env-indirect.cjs) went in.
 // THE HOST-TOOL REASON it is env-only: it names WHICH HOST PROGRAM performs a step whose OUTPUT
 // is fixed. The registry runs a known-answer test on whatever it resolves, so an override that is
 // not the tool it claims to be is REFUSED rather than used. A knob that cannot change the
@@ -219,7 +219,7 @@ const VERDICTS = [
   { name: 'CLODE_UGREP', verdict: 'env-only', because: APPLET_BECAUSE },
 
   // ---- host-provision.cjs's REGISTRY overrides — reached INDIRECTLY (see the ----
-  // ---- host-tool note above and test/env-indirect.cjs for why they were ----
+  // ---- host-tool note above and test/lib/env-indirect.cjs for why they were ----
   // ---- invisible to the inventory until 2026-09-13). ----
   { name: 'CLODE_SHA256', verdict: 'env-only',
     because: 'points scripts/bootstrap-engine.sh (a shell script, so it cannot use the engine\'s '
@@ -244,7 +244,7 @@ const VERDICTS = [
       + 'known-answer test there uses a genuinely COMPRESSED frame and not a raw block.' },
 
   // ---- The built target's own tty tracking opt-ins (node-shim/modules/tty.cjs). ----
-  // ---- Reached indirectly via _ttyEnv(name) -> tjs.env[name]; see test/env-indirect.cjs. ----
+  // ---- Reached indirectly via _ttyEnv(name) -> tjs.env[name]; see test/lib/env-indirect.cjs. ----
   { name: 'CLODE_TTY_MOUSE', verdict: 'env-only', because: TTY_BECAUSE
     + ' This one re-enables mouse tracking (\\e[?1000/1001/1002/1003h).' },
   { name: 'CLODE_TTY_FOCUS', verdict: 'env-only', because: TTY_BECAUSE
@@ -341,7 +341,7 @@ const VERDICTS = [
       + 'output-location override for the release pipeline, not a change to what is inside '
       + 'the artifact.' },
   // ---- scripts/bootstrap-engine.sh, the node-free engine resolver. These are the first
-  // ---- SHELL-read names this table has ever carried: test/env-inventory.cjs was blind to
+  // ---- SHELL-read names this table has ever carried: test/lib/env-inventory.cjs was blind to
   // ---- `${CLODE_X}` until the resolver landed, so a shipped file's knobs were invisible
   // ---- to the one gate that exists to see them. Widening the inventory is what makes
   // ---- these classifiable at all; see that file's SH_READ comment.
@@ -392,7 +392,7 @@ const VERDICTS = [
       + 'run and a warm offline run build from identical bytes (proved byte-for-byte by '
       + 'test/runtimes/tjs/build-tjs-cold-provision.test.cjs). The suite\'s single source of truth for '
       + 'it is test/run.mjs:22-23, which is why it is a gate name in '
-      + 'test/environment-stamp.cjs rather than a CLI flag.' },
+      + 'test/lib/environment-stamp.cjs rather than a CLI flag.' },
   { name: 'CLODE_BUILD_SCRATCH', verdict: 'env-only',
     because: 'relocates the scratch/tmp working directory scripts/build-scratch.cjs hands '
       + 'out (CI\'s build-leg action sets it to a workspace-local dir). A location override '
@@ -511,7 +511,7 @@ const VERDICTS = [
       + '`env[REEXEC_SENTINEL]` (line 284, the const at line 78) purely to guarantee "never '
       + 'twice" — the re-exec sets it in the child, and seeing it set is how the child knows '
       + 'not to re-exec again. Reached indirectly, which is why it had no verdict until '
-      + 'test/env-indirect.cjs. It is read by a release-notes DIAGNOSTIC run as `node '
+      + 'test/lib/env-indirect.cjs. It is read by a release-notes DIAGNOSTIC run as `node '
       + "scripts/upstream-release-notes.mjs`, never through clode dispatch, and it cannot "
       + 'change what any build produces; putting a loop-guard on --help would document an '
       + 'implementation detail as a feature.' },

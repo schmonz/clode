@@ -6,20 +6,20 @@
 // tool_result content sent back) — node is the reference for "correct". Gated on
 // a tjs binary + CLODE_PROVIDER_BIN.
 const test = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { throwawayHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { REPO, tjsPath, skipUnlessTjs, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { REPO, tjsPath, skipUnlessTjs, engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
 const { toolResult, toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 
-const { runScanned } = require('../debug-log-gate.cjs');
+const { runScanned } = require('../lib/debug-log-gate.cjs');
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
-// THROUGH CLODE'S OWN STAGING (../oracle-models.cjs's stageCli), not the raw
+// THROUGH CLODE'S OWN STAGING (../lib/oracle-models.cjs's stageCli), not the raw
 // extractor directly. The raw libexec/extract-claude-js.cjs emits the graph
 // EXACTLY as upstream shipped it, residual cyclic
 // `import.meta.require("/$bunfs/root/chunk-….js")` edges and all; only clode's
@@ -28,10 +28,10 @@ function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && f
 // oracle-models.cjs's own header for the full incident (five CI jobs at once).
 function stageBundle(bin) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agtool-'));
-  const { cli } = require('../oracle-models.cjs').stageCli(bin, { dir });
+  const { cli } = require('../lib/oracle-models.cjs').stageCli(bin, { dir });
   return { dir, cli };
 }
-// Every turn writes a debug log, READ after it (test/debug-log-gate.cjs): no naude runs beside it here, so the absolute
+// Every turn writes a debug log, READ after it (test/lib/debug-log-gate.cjs): no naude runs beside it here, so the absolute
 // rules (shim faults, timeouts), and a finding fails the row with its lines.
 let debugRuns = 0;
 function bootP(cli, dir, args, env, timeoutMs) {

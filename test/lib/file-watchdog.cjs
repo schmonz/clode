@@ -2,7 +2,7 @@
 // file-watchdog.cjs — a wall-clock limit on every test FILE the suite runs, so that a file that never finishes is a
 // named red failure instead of a silent wait.
 //
-// WHY (2026-11-19). 0876302 moved test/oracle-models.cjs to settle on 'close'. oracle-models.test.cjs's fake spawns
+// WHY (2026-11-19). 0876302 moved test/lib/oracle-models.cjs to settle on 'close'. oracle-models.test.cjs's fake spawns
 // emitted only 'exit', so two of its promises never settled, and node:test waited for them: the full suite sat for
 // 9h40m with no output until someone killed it. node:test has no per-file limit, and its --test-timeout (per TEST) does
 // not cover it: measured, a test past --test-timeout is reported, but its file's process stays up while anything holds
@@ -10,7 +10,7 @@
 //
 // OUT OF PROCESS (review, round 5). A timer inside the file cannot fire while the file is blocked in a synchronous
 // call, and test/ holds hundreds of spawnSync/execFileSync lines with no timeout (e2e-pty's drive() among them). So
-// the timer lives in a SLEEPER, test/file-watchdog-sleeper.cjs, a separate node process the preload starts with the
+// the timer lives in a SLEEPER, test/lib/file-watchdog-sleeper.cjs, a separate node process the preload starts with the
 // file's pid and its limit. At the limit the sleeper writes the named message to the stderr it inherited from the file
 // (which node --test is reading) and kills the file and every process under it. It exits as soon as the file does:
 // the IPC channel between them closes when the file's process ends, however it ends, and the sleeper also polls the
@@ -29,7 +29,7 @@
 // a limit raised for everything is a hang hidden for everything.
 const path = require('node:path');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const SLEEPER = path.join(__dirname, 'file-watchdog-sleeper.cjs');
 const DEFAULT_LIMIT_MS = 30 * 60 * 1000;
 
@@ -71,7 +71,7 @@ function shouldArm({ execArgv, env, argv }) {
 function message(file, ms, survivors = []) {
   const rel = relOf(file);
   return `file-watchdog: ${rel} was still running ${Math.round(ms / 1000)}s after it started, its wall-clock limit `
-    + '(test/file-watchdog.cjs). A test in it never settled, a synchronous call in it never returned, or something '
+    + '(test/lib/file-watchdog.cjs). A test in it never settled, a synchronous call in it never returned, or something '
     + 'holds its event loop open; it and every process under it were killed'
     + (survivors.length ? ` (pids still alive after the kill: ${survivors.join(', ')})` : '')
     + '. If the file legitimately needs longer, name it in OVERRIDES with the reason.\n';
@@ -90,7 +90,7 @@ function sleeperEnv(env) {
 // Starts the sleeper for this process. Not detached: it must not leave the file's process group or session, and the
 // file's death closes the IPC channel whatever the platform. unref'd, channel included, so the sleeper never holds the
 // file's process open. `spawn` is injectable for the unit rows (and is the real one the forced-win32 trap lets
-// through: see test/forced-win32-preload.cjs).
+// through: see test/lib/forced-win32-preload.cjs).
 function arm(file, ms, { pid = process.pid, env = process.env, spawn = require('node:child_process').spawn } = {}) {
   const child = spawn(process.execPath, [SLEEPER, String(pid), String(ms), file], {
     stdio: ['ignore', 'ignore', 'inherit', 'ipc'], env: sleeperEnv(env), windowsHide: true,

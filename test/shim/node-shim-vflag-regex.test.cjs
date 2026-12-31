@@ -14,7 +14,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 
 test('v-flag property-escape char classes behave like host node under tjs', (t) => {
   if (skipUnlessTjs(t)) return;
@@ -50,7 +50,7 @@ test('string-width on mixed non-ASCII+ASCII input matches host node (no throw)',
   // ASCII-letter graphemes that the buggy class would strip to "".
   const INPUT = '←/→ to navigate · ';
   const root = path.join(REPO, 'deps', 'claude', 'node_modules');
-  const oracle = (await import(require('../esm-href.cjs').esmHref(path.join(root, 'string-width', 'index.js')))).default(INPUT);
+  const oracle = (await import(require('../lib/esm-href.cjs').esmHref(path.join(root, 'string-width', 'index.js')))).default(INPUT);
 
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-sw-'));
   const f = path.join(dir, 'sw.cjs');

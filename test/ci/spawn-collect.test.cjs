@@ -3,7 +3,7 @@
 // child that outlives its timeout.
 const test = require('node:test');
 const assert = require('node:assert');
-const { spawnCollect, KILLED_BY_TIMEOUT } = require('../spawn-collect.cjs');
+const { spawnCollect, KILLED_BY_TIMEOUT } = require('../lib/spawn-collect.cjs');
 
 test('spawnCollect: the whole of stdout and stderr, with the status, once stdio has closed', async () => {
   // A large tail written just before exit: the bytes 'exit' could precede.

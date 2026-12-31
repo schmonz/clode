@@ -2,7 +2,7 @@
 // No absolute filesystem path reaches an ESM specifier: import(), --test-reporter, --import, --loader. node reads a bare
 // absolute path there as a URL, so on Windows `D:\...` has the scheme `d:` and throws ERR_UNSUPPORTED_ESM_URL_SCHEME
 // (CI run 44626089671, windows-latest: test/ci/gates-ran-in-ci.test.cjs's live-reporter row). It works on POSIX, so only a
-// Windows runner ever saw it. The fix is test/esm-href.cjs's esmHref (pathToFileURL(...).href); this guard reads the
+// Windows runner ever saw it. The fix is test/lib/esm-href.cjs's esmHref (pathToFileURL(...).href); this guard reads the
 // source for the shape that caused it: a path built in place (path.join / path.resolve / require.resolve / a template) handed straight to
 // one of those, or an import() of a bare identifier that names a path. A relative specifier ('../scripts/x.mjs') and
 // a URL (pathToFileURL, esmHref, a variable named *href / *url) are fine.
@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { esmHref } = require('../esm-href.cjs');
+const { esmHref } = require('../lib/esm-href.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const SELF = new Set(['test/ci/esm-href.test.cjs']);
@@ -31,7 +31,7 @@ function scanEsmSpecifiers({ files }) {
   for (const [file, text] of files) {
     text.split('\n').forEach((line, i) => {
       if (/^\s*(?:\/\/|\*|#)/.test(line)) return;
-      for (const s of SHAPES) if (s.re.test(line)) findings.push(`${file}:${i + 1}: ${s.what}; wrap it in esmHref() (test/esm-href.cjs) or pathToFileURL(...).href: ${line.trim().slice(0, 120)}`);
+      for (const s of SHAPES) if (s.re.test(line)) findings.push(`${file}:${i + 1}: ${s.what}; wrap it in esmHref() (test/lib/esm-href.cjs) or pathToFileURL(...).href: ${line.trim().slice(0, 120)}`);
     });
   }
   return { findings, examined: files.length, note: `${files.length} source file(s) read` };

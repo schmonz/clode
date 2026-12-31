@@ -1,6 +1,6 @@
 'use strict';
-const { onlyOn } = require('../platform-only.cjs');
-// test/tool-driver.cjs, the ONE harness every every-tool Phase A driver runs its turn through, against FAKE quaude and
+const { onlyOn } = require('../lib/platform-only.cjs');
+// test/lib/tool-driver.cjs, the ONE harness every every-tool Phase A driver runs its turn through, against FAKE quaude and
 // native binaries: a node script that speaks to the mock as the real target does (POST /v1/messages, read the
 // scripted tool_use from the SSE, "run" it, POST the follow-up carrying its tool_result, print the closing text).
 // The fake's tool COMPUTES its answer (PRODUCT-<a*b>), so the input never spells it: a driver that read the tool_use
@@ -16,7 +16,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { driveTool, TOOL_SWITCHES, ptyHarnessMissing, keychainShadowFinding, MODE_TURNS, modeTurnFinding, modeTurnFindingFor } = require('../tool-driver.cjs');   // first: it applies the suite home, standalone too
+const { driveTool, TOOL_SWITCHES, ptyHarnessMissing, keychainShadowFinding, MODE_TURNS, modeTurnFinding, modeTurnFindingFor } = require('../lib/tool-driver.cjs');   // first: it applies the suite home, standalone too
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 
 const SKIP = process.platform === 'win32' ? 'the fake targets are #!/bin/sh wrappers' : false;
@@ -132,7 +132,7 @@ test('driveTool never reads the tool_use: a target that sends no tool_result yie
 test('driveTool sandboxes HOME and CLAUDE_CONFIG_DIR per side; the caller\'s ~/.claude is untouched', { skip: SKIP }, async () => {
   const f = fakes();
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tool-driver-base-')));
-  // The caller's home is the SUITE's throwaway one (tool-driver.cjs applies test/suite-home.cjs, standalone too), never the
+  // The caller's home is the SUITE's throwaway one (tool-driver.cjs applies test/lib/suite-home.cjs, standalone too), never the
   // developer's: this compares listings of a home the run may read, and must not read the real one.
   assert.ok(path.basename(process.env.HOME).startsWith('clode-test-home-'), `HOME ${process.env.HOME} is the suite home`);
   const callerDirs = [process.env.CLAUDE_CONFIG_DIR, path.join(process.env.HOME, '.claude')].filter(Boolean);
@@ -348,7 +348,7 @@ test('driveTool refuses a call that is not a { name, input, id } tool_use', () =
 // The auto-mode classifier's request does not stream: the mock answers it as Messages JSON (cannedMessage), the shape
 // 2.1.283 parses `<severity>N` from; measured against native 2026-11-20 (an Agent call in plan mode ran its subagent).
 test('the mock answers a { json } reply as Messages JSON, and an SSE string as a stream', async () => {
-  const { startMockAnthropic, cannedMessage } = require('../mock-anthropic-helper.cjs');
+  const { startMockAnthropic, cannedMessage } = require('../lib/mock-anthropic-helper.cjs');
   const mock = await startMockAnthropic({ respond: (body) => (body.includes('classify') ? cannedMessage('<severity>10', '</severity>') : 'event: x\ndata: {}\n\n') });
   try {
     const post = (text) => fetch(`${mock.url}/v1/messages`, { method: 'POST', body: JSON.stringify({ text }) });
@@ -361,8 +361,8 @@ test('the mock answers a { json } reply as Messages JSON, and an SSE string as a
 });
 
 test('interactiveLimits: every settle limit of the interactive turn is on the CLODE_TIMEOUT_SCALE clock (CI 44813971330: bootMaxMs was not)', () => {
-  const { interactiveLimits } = require('../tool-driver.cjs');
-  const { SCRIPT_DEFAULTS } = require('../tui-screen.cjs');
+  const { interactiveLimits } = require('../lib/tool-driver.cjs');
+  const { SCRIPT_DEFAULTS } = require('../lib/tui-screen.cjs');
   const one = interactiveLimits({}, 1);
   const slow = interactiveLimits({}, 20);
   // every limit tui-screen knows is passed explicitly (an omitted one silently takes its unscaled native default) ...
@@ -374,7 +374,7 @@ test('interactiveLimits: every settle limit of the interactive turn is on the CL
   assert.ok(slow.bootMaxMs >= 20 * SCRIPT_DEFAULTS.bootMaxMs);
 });
 
-// THE DEBUG-LOG GATE at the choke point (test/debug-log-gate.cjs): every side runs with --debug-file, and a quaude whose
+// THE DEBUG-LOG GATE at the choke point (test/lib/debug-log-gate.cjs): every side runs with --debug-file, and a quaude whose
 // log names a shim fault, or a timeout native's log lacks, fails driveTool itself, whatever the driver's own check says.
 test('driveTool reads quaude\'s --debug log and rejects a shim fault or a timeout native does not log', { skip: SKIP }, async () => {
   const f = fakes();
@@ -404,7 +404,7 @@ test('driveTool reads quaude\'s --debug log and rejects a shim fault or a timeou
 });
 
 test('waitForLog holds a scripted call until the side\'s debug log matches, and never past its bound', async () => {
-  const { waitForLog } = require('../tool-driver.cjs');
+  const { waitForLog } = require('../lib/tool-driver.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wait-for-log-'));
   try {
     const log = path.join(dir, 'native-debug.log');
@@ -424,7 +424,7 @@ test('waitForLog holds a scripted call until the side\'s debug log matches, and 
 // The auto-mode classifier is answered in the form its request asks for (2.1.283's `</severity>` stop; 2.1.332's
 // `</block>` fast stage and its stop-less graded stage), and nothing else is mistaken for it.
 test('classifierAnswer: each classifier form gets its own answer; another request gets none', () => {
-  const { classifierAnswer } = require('../tool-driver.cjs');
+  const { classifierAnswer } = require('../lib/tool-driver.cjs');
   const T = '"content":[{"type":"text","text":"<transcript>\\n"}]';
   const text = (r) => r.json.content[0].text;
   assert.strictEqual(text(classifierAnswer('{"stop_sequences":["</severity>"]}', 10)), '<severity>10');

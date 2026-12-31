@@ -254,7 +254,7 @@ function assertFailsOnMissingOutput(check, command, modes, context) {
   }
 }
 // THE CELLS A CONTROL DECLARED, by call id, for this process: the modes every assertFailsOnMissingOutput over that id
-// named (as string literals at its call site, which is what tool-coverage-gates reads). test/tool-driver.cjs's
+// named (as string literals at its call site, which is what tool-coverage-gates reads). test/lib/tool-driver.cjs's
 // noteToolCells reports a fidelity-matrix cell only for a mode the call's controls declared, so every row a driver
 // reports is one the gate's static read of the same file names. Recorded only once the control has passed.
 const DECLARED = new Map();

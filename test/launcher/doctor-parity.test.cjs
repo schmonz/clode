@@ -1,12 +1,12 @@
 'use strict';
-// Unit tests for test/doctor-parity.cjs (the /doctor slicer + parser + comparator).
+// Unit tests for test/lib/doctor-parity.cjs (the /doctor slicer + parser + comparator).
 // Ported from test/test_doctor_parity.py plus the synthetic cases in the J5 plan.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { sliceToReport, parseScreen, compare } = require('../doctor-parity.cjs');
+const { sliceToReport, parseScreen, compare } = require('../lib/doctor-parity.cjs');
 
 const FIX = path.join(path.dirname(__dirname), 'fixtures', 'doctor');
 function read(name) { return fs.readFileSync(path.join(FIX, name), 'utf8'); }

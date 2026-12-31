@@ -1,5 +1,5 @@
 'use strict';
-// The preload half of the forced-win32 second pass. See test/forced-win32.cjs for WHY
+// The preload half of the forced-win32 second pass. See test/lib/forced-win32.cjs for WHY
 // this exists, WHAT it can and cannot catch, and where it runs.
 //
 // This file is loaded with `node --require` BEFORE the test file, which is the whole
@@ -35,7 +35,7 @@ Object.defineProperty(process, 'platform', { value: 'win32', configurable: true 
 process.env.CLODE_FORCED_WIN32 = '1';
 
 // 3. A SPAWN TRAP. A file is in the forced set only because nothing it reaches starts a
-//    child process (see test/forced-win32.cjs), and a file that declares
+//    child process (see test/lib/forced-win32.cjs), and a file that declares
 //    "forced-win32: spawn-injected" is let in on its word that every spawn is injected.
 //    That word is checked here, at run time, instead of only against the file's text:
 //    every child_process entry point is replaced with one that throws, so a false
@@ -50,7 +50,7 @@ process.env.CLODE_FORCED_WIN32 = '1';
 //    nested runner could inherit.
 if (!process.execArgv.includes('--test')) {
   const cp = require('node:child_process');
-  // The ONE spawn let through: the file watchdog's sleeper (test/file-watchdog.cjs), started by its preload for every
+  // The ONE spawn let through: the file watchdog's sleeper (test/lib/file-watchdog.cjs), started by its preload for every
   // test-file process. It is the runner's machinery, not the test's, and it runs on the real platform.
   const realSpawn = cp.spawn;
   const SLEEPER = require('node:path').join(__dirname, 'file-watchdog-sleeper.cjs');

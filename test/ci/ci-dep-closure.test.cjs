@@ -1,5 +1,5 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
+require('../lib/suite-home.cjs').applySuiteHome();
 // A JOB THAT INSTALLS QUAUDE'S CLOSURE (deps/claude) INSTALLS THE BUILDER'S TOO (deps/clode). A test that builds a
 // naude takes postject from deps/clode/node_modules (scripts/build-naude.mjs), and which tests do that is not a job's
 // to know: the suite rows lacked deps/clode and their naude rows died "Cannot find module .../postject" (fixed in

@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { sandbox, REPO, NODE } = require('../e2e.cjs');
+const { sandbox, REPO, NODE } = require('../lib/e2e.cjs');
 
 const BIN = path.join(REPO, 'scripts', 'stage0.mjs');
 

@@ -4,7 +4,7 @@
 // header libexec/unicode-text.cjs's generated table carries.
 //
 // WHY A GUARD. The script derives a version from bytes and REFUSES (exit 2) when it cannot,
-// so the production-gate sweep (test/guards-population.cjs) counted it gate-shaped the day
+// so the production-gate sweep (test/lib/guards-population.cjs) counted it gate-shaped the day
 // it landed, and it was right to: a CI step that cannot name its oracle must fail rather
 // than `npm i ...@undefined`, and one that names the WRONG oracle is worse — every text gate
 // then SKIPS (ruling R11) and the job goes green having judged nothing. This is the control.

@@ -1,5 +1,5 @@
 'use strict';
-require('../../suite-home.cjs').applySuiteHome();
+require('../../lib/suite-home.cjs').applySuiteHome();
 // The engine's fetch sends the request line and Host node's fetch sends, and hands back every response header the
 // server sent. A raw TCP server here records the bytes that arrive and answers a fixed response; the same script runs
 // under node (the oracle, undici) and under the bare engine.
@@ -17,7 +17,7 @@ const os = require('node:os');
 const net = require('node:net');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const helper = require('../../node-shim-helper.cjs');
+const helper = require('../../lib/node-shim-helper.cjs');
 
 // Response header names: each strict prefix of a header lws knows is followed by an ordinary one, which the bug also
 // swallowed; a CONTROL name that is no known prefix.

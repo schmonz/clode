@@ -141,7 +141,7 @@ test('offline: a cold cache refuses without fetching, and the generator maps it 
 
 // readOnlyDir. linux-x64-pty (CI 44460009323): all six text-diff gates SKIPPED offline under the suite's throwaway
 // HOME, though CI's warm-up step had cached every pinned input in the runner's real cache. That cache now reaches the
-// tests as a READ-ONLY input (test/ucd-input.cjs): read, never written, and trusted only for bytes matching the pin.
+// tests as a READ-ONLY input (test/lib/ucd-input.cjs): read, never written, and trusted only for bytes matching the pin.
 test('readOnlyDir: a pinned copy there is used offline; a wrong one is passed over; nothing is written anywhere', async () => {
   const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
   const crypto = require('node:crypto');
@@ -171,9 +171,9 @@ test('readOnlyDir: a pinned copy there is used offline; a wrong one is passed ov
   }
 });
 
-test('the suite hands the real UCD cache over by name, and the text gates read it through test/ucd-input.cjs', () => {
+test('the suite hands the real UCD cache over by name, and the text gates read it through test/lib/ucd-input.cjs', () => {
   const fs = require('node:fs'); const path = require('node:path');
-  const { ucdInputOptions } = require('../ucd-input.cjs');
+  const { ucdInputOptions } = require('../lib/ucd-input.cjs');
   const o = ucdInputOptions({ CLODE_TEST_UCD_CACHE: '/named/unicode', CLODE_OFFLINE: '1', CLODE_CACHE: '/suite/cache' });
   assert.deepStrictEqual(o, { cacheDir: path.join('/suite/cache', 'unicode'), offline: true, readOnlyDir: '/named/unicode' });
   assert.ok(process.env.CLODE_TEST_UCD_CACHE, 'suite-home.cjs sets CLODE_TEST_UCD_CACHE');
@@ -181,7 +181,7 @@ test('the suite hands the real UCD cache over by name, and the text gates read i
   assert.match(fs.readFileSync(path.join(__dirname, 'unicode-data-fresh.test.cjs'), 'utf8'), /'--ucd-readonly', ro/);
   for (const f of ['../fidelity/text-differential.test.cjs', 'unicode-text.test.cjs']) {
     const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
-    assert.match(src, /ucdInput\(/, `${f} reads its UCD input through test/ucd-input.cjs`);
+    assert.match(src, /ucdInput\(/, `${f} reads its UCD input through test/lib/ucd-input.cjs`);
     assert.doesNotMatch(src, /fetchVerified\(/, `${f} must not read the suite home's cache directly`);
   }
 });

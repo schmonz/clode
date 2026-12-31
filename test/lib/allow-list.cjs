@@ -124,7 +124,7 @@ function sourceContainsWrite(files, { writeFns, pathLiterals, fsm = realFs }) {
 // homeDerivedWriters — sourceContainsWrite's writers, each of which must also build the path FROM THE HOME. For an
 // exemption whose claim is "clode may write this home-relative path, but only in whatever home it runs under" (run.mjs's
 // ~/.local/bin/claude entry since the launcher, f97265ce, made clode a writer of it): a writer that resolves the path
-// from os.homedir()/HOME follows the suite's redirected home (test/suite-home.cjs), one built from a constant or from
+// from os.homedir()/HOME follows the suite's redirected home (test/lib/suite-home.cjs), one built from a constant or from
 // the saved real home writes the operator's. Writers are found exactly as sourceContainsWrite finds them (same
 // quote-exact literals, same limits); then EVERY occurrence of the first path literal (`'.local'`) in a writer must be
 // the second argument of a `path.join(<base>, '.local', ...)` whose <base> is one of HOME_BASES, or a name declared
@@ -183,7 +183,7 @@ function homeDerivedWriters(files, { writeFns, pathLiterals, fsm = realFs }) {
 //      operator's install by its own updater; where none exists (CI) there is no updater to excuse, so the exemption
 //      drops as vacuous and a test whose `clode install` reached the real home and CREATED the link is caught;
 //   2. every writer of the path in `files` builds it on the home (homeDerivedWriters, no offenders);
-//   3. `redirected`: the suite runs under a home of its own (test/suite-home.cjs suiteHomeIsRedirected).
+//   3. `redirected`: the suite runs under a home of its own (test/lib/suite-home.cjs suiteHomeIsRedirected).
 const CLAUDE_BIN_LITERALS = ["'.local'", "'bin'", "'claude'"];
 function localBinClaudeProven(fsm, { files, writeFns, link, redirected }) {
   try { fsm.lstatSync(link); } catch { return false; }

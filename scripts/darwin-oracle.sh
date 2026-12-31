@@ -75,7 +75,7 @@ cp test/package.json "$WORK/harness/"
 "$NPM" install --prefix "$WORK/harness" >/dev/null 2>&1 || { echo "darwin-oracle: npm install of test/package.json failed" >&2; exit 1; }
 HARNESS=$WORK/harness/node_modules
 export NODE_PATH="$HARNESS${NODE_PATH:+:$NODE_PATH}"
-node test/harness-preflight.cjs   # as the job does: it also restores node-pty's spawn-helper mode
+node test/lib/harness-preflight.cjs   # as the job does: it also restores node-pty's spawn-helper mode
 # A short TMPDIR, as a runner's is: tests bind unix sockets under it, and sun_path holds 104 bytes on macOS.
 TTMP=$(mktemp -d /tmp/dor.XXXXXX)
 # chmod first: the fs tests leave mode-000 directories behind for the runner's own cleanup to meet.

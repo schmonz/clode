@@ -40,7 +40,7 @@ const { findTool } = require('../libexec/clode-hosttools.cjs');
 // the compile ENTIRELY on a hit.
 //
 // CLODE_TJS_CCACHE=0 is the opt-out a leg can set without a code edit — added to
-// test/env-verdicts.cjs's phase4-engine cluster in the same commit that adds this file, so
+// test/lib/env-verdicts.cjs's phase4-engine cluster in the same commit that adds this file, so
 // the env-name inventory ratchet does not go red over a name shipped code reads but no
 // verdict names.
 //

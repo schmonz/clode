@@ -22,9 +22,9 @@ const net = require('node:net');
 const tls = require('node:tls');
 const https = require('node:https');
 const { execFile, execFileSync, spawnSync } = require('node:child_process');
-const { selfSignedCert, opensslEnv } = require('../../self-signed-cert.cjs');
-const { tjsPath } = require('../../node-shim-helper.cjs');
-const { builtQuaude } = require('../../built-binary.cjs');
+const { selfSignedCert, opensslEnv } = require('../../lib/self-signed-cert.cjs');
+const { tjsPath } = require('../../lib/node-shim-helper.cjs');
+const { builtQuaude } = require('../../lib/built-binary.cjs');
 
 const REPO = path.resolve(__dirname, '../../..');
 const hasOpenssl = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0;

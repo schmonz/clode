@@ -88,8 +88,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { toolResult, toolResultText, assertFailsOnMissingOutput, rawBodyReads, answeredLog, assertNotRegistered, assertFailsOnMissingOutputClaimingNoCell } = require('../../scripts/lib/tool-result.cjs');
 const { defineGuard, guardTests, checkGate, BROKEN } = require('../guard.cjs');
-const { throwsAsFindings } = require('../throws-as-findings.cjs');
-const { discoverFilesByExt } = require('../source-scan.cjs');
+const { throwsAsFindings } = require('../lib/throws-as-findings.cjs');
+const { discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const posixRel = (f) => path.relative(REPO, f).split(path.sep).join('/');
@@ -407,7 +407,7 @@ function unitsOf(src, code, lineDepth) {
 // SCRIPTS: a tool_use emitter call, or a mock rule's `tool:` (an object or a name). The mock's
 // own machinery is not a script: the emitter's definition (`function toolUseSSE(`), and an
 // emitter call that forwards whatever tool a RULE carries (`toolUseSSE(rule.tool.name, ...)`,
-// floor-probe's startMock and test/mock-anthropic-child.cjs). The script there is the `tool:`
+// floor-probe's startMock and test/lib/mock-anthropic-child.cjs). The script there is the `tool:`
 // rule its caller passes; counting the forwarder made every text-only row that shares the mock
 // (floor-probe G7) a "live check".
 const EMITTER = /\b(?:cannedToolUseSSE|toolUseSSE)\s*\(/g;

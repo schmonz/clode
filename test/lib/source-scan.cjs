@@ -3,11 +3,11 @@
 // build-gate guard in this repo needs, in ONE place.
 //
 // WHY THIS EXISTS. `stripLineComments` was duplicated VERBATIM in three files
-// (test/guards-population.cjs, test/build-gates/host-provision-gates.test.cjs,
+// (test/lib/guards-population.cjs, test/build-gates/host-provision-gates.test.cjs,
 // test/build-gates/target-update-gates.test.cjs) and `discoverFilesByExt` in three,
 // each copy carrying its own "mirrors the other one" comment. Three copies of an
 // approximation is three places for the approximation to drift apart silently, which
-// is the same class of defect these sweeps exist to catch. test/throws-as-findings.cjs
+// is the same class of defect these sweeps exist to catch. test/lib/throws-as-findings.cjs
 // is the precedent: a shared test-side helper, no production dependency on test/.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -24,7 +24,7 @@ const path = require('node:path');
 //     hid behind such a line would go unreported. It never invents a finding.
 //   - Conversely it never strips a `/* … */` block comment, so a call site commented
 //     out that way reads as real: a FALSE POSITIVE, the safe direction (a look costs a
-//     look; see the tuning rule in test/guards-population.cjs).
+//     look; see the tuning rule in test/lib/guards-population.cjs).
 // Both approximations are cheap and known; a scan that must not miss a hidden call
 // site needs a real parse, not this.
 function stripLineComments(src) {

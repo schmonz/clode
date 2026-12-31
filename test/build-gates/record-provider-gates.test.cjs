@@ -4,7 +4,7 @@
 // (`--verify`), so a native rewritten mid-job (CI 45354661143: a self-update, the first suspect) is a refusal by name.
 //
 // WHY A GUARD. The script derives a verdict from bytes and refuses, so the production-gate sweep
-// (test/guards-population.cjs) counts it gate-shaped; and its value depends on CI calling it after EVERY install: an
+// (test/lib/guards-population.cjs) counts it gate-shaped; and its value depends on CI calling it after EVERY install: an
 // install with no record is an instrument nothing can hold to anything. This is that census, and its control.
 //
 // THE RULE, over .github/**/*.yml: every `npm i|install` of an @anthropic-ai/claude-code package with -g or --prefix
@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { NAME_RE } = require('../../scripts/record-provider.mjs');
-const { RECORDED_INSTRUMENTS } = require('../env-indirect.cjs');
+const { RECORDED_INSTRUMENTS } = require('../lib/env-indirect.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const INSTALL = /npm (?:i|install)\b(?=.*@anthropic-ai\/claude-code)(?=.*(?:\s-g\b|--prefix\b))/;
@@ -45,7 +45,7 @@ function scan(files, known = RECORDED_INSTRUMENTS) {
         const name = m[1].replace(/^["']|["']$/g, '');
         if (!NAME_RE.test(name)) findings.push(`${rel}:${i + 1}: --as ${name} is not an UPPER_SNAKE name`);
         else if (!known.includes(name)) {
-          findings.push(`${rel}:${i + 1}: --as ${name} is not in test/env-indirect.cjs RECORDED_INSTRUMENTS, so its `
+          findings.push(`${rel}:${i + 1}: --as ${name} is not in test/lib/env-indirect.cjs RECORDED_INSTRUMENTS, so its `
             + 'CLODE_*_RECORDED_* variables carry no verdict');
         }
       }

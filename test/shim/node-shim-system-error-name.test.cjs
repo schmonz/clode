@@ -31,7 +31,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const util = require('node:util');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 // The inputs that MATTER are the ones a real call site can produce. Upstream's only
 // caller passes `-b`, where b is a raw platform errno read out of libSystem's

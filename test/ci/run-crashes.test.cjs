@@ -1,11 +1,11 @@
 'use strict';
-// test/run-crashes.cjs: a test file whose process died of a signal is named, and its evidence kept outside the root.
+// test/lib/run-crashes.cjs: a test file whose process died of a signal is named, and its evidence kept outside the root.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const RC = require('../run-crashes.cjs');
+const RC = require('../lib/run-crashes.cjs');
 
 const scratch = (t) => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-crashes-')));

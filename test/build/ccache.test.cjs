@@ -29,7 +29,7 @@ const crypto = require('node:crypto');
 const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
 const {
   copyCheckout, findBuildDir, listObjects, sha256Of, snapshotPhase,
-} = require('../engine-build-harness.cjs');
+} = require('../lib/engine-build-harness.cjs');
 
 const repo = path.join(__dirname, '../..');
 
@@ -774,13 +774,13 @@ function why() {
 // run, so mutating the shared ~/.cache/clode/tjs-vendor checkout with three back-to-back
 // full builds would leave every OTHER build on this box patching from a tree this test
 // disturbed mid-flight.
-// copyCheckout now lives in test/engine-build-harness.cjs — this was one of FOUR
+// copyCheckout now lives in test/lib/engine-build-harness.cjs — this was one of FOUR
 // byte-identical copies (see that file's header). Same recipe, one home, and the
 // process.platform branch gone: the fast-copy flags are tried in turn rather than
 // selected, which is what the branch fell through to anyway.
 
 // findBuildDir / listObjects / sha256Of / snapshotPhase now live in
-// test/engine-build-harness.cjs, required at the top of this file. They were written here
+// test/lib/engine-build-harness.cjs, required at the top of this file. They were written here
 // first; the per-leg reproducibility gate needs the same four, and a second copy of "where
 // does build-tjs.cjs put the real cmake build dir" is exactly how the netbsd-sparc bake
 // recipe drifted. Their comments — including WHY the glob is `*.o` and not `*.c.o`, and why
@@ -898,7 +898,7 @@ test('a real, warm ccache serves byte-identical objects for a full engine build 
     + mismatches.join('\n'));
 
   // The exclusion's other half: a documented exception that stops matching reality is itself
-  // a bug (the same discipline test/guards-population.cjs's own GUARD_EXCLUSIONS enforces for
+  // a bug (the same discipline test/lib/guards-population.cjs's own GUARD_EXCLUSIONS enforces for
   // its own list) -- if mimalloc's banner ever became reproducible, or a different object
   // started exhibiting the same symptom, this loop is what would say so instead of the
   // exclusion quietly covering for the wrong file.

@@ -22,7 +22,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 
-const { wantsTrampoline } = require('../node-shim-helper.cjs');
+const { wantsTrampoline } = require('../lib/node-shim-helper.cjs');
 
 test('wantsTrampoline: POSIX + APE -> trampoline (the whole reason it exists: execve ENOEXEC on an MZ-headed polyglot)', () => {
   for (const platform of ['darwin', 'linux', 'freebsd', 'openbsd', 'netbsd', 'sunos']) {

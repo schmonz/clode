@@ -3,7 +3,7 @@
 // (its original home) because a second test file (test/build/depscan.test.cjs) now needs
 // the same primitive. Requiring one node:test file from another re-registers every
 // test it declares, so they run twice and report twice -- the reason
-// test/depscan-build.cjs is its own module is the same reason this one is. A PURE
+// test/lib/depscan-build.cjs is its own module is the same reason this one is. A PURE
 // MOVE: the functions below, including the FIX ROUND 1 / FIX ROUND 2 history in
 // stripComments()'s EOF-backoff branch, are unchanged from windows-path-ratchet's
 // copy -- that history is load-bearing (it explains a real, previously-shipped bug

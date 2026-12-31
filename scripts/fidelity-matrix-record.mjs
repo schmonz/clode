@@ -11,7 +11,7 @@
 //   test files        which provider tests (default: every one that has a reference on that box). Their cells replace
 //                     what the file held for them; other files' cells stay.
 //   --real-token      the live turn, on the reader's own Mac: reads of their login in the Keychain, and a few real
-//                     tokens. Nothing else here uses either, and nothing of theirs is written (test/borrowed-login.cjs).
+//                     tokens. Nothing else here uses either, and nothing of theirs is written (test/lib/borrowed-login.cjs).
 //   --reference       re-record upstream's own answers on macOS arm64, which boxes with no reference are judged against
 //                     (test/fidelity/matrix/recorded-reference.cjs). Mock APIs, a temp HOME, no Keychain, no token.
 //   --esbuild FILE    for a box npm's esbuild does not run on: this one, of the pinned version, is handed over instead.
@@ -158,7 +158,7 @@ export function withoutUnproven(records, { missing, unfinished, owed = [] }) {
 // A run is green when its process exited 0 by itself.
 export const notGreen = (runs) => runs.filter((r) => r.status !== 0 || r.signal);
 
-// On every record of the live turn: what a match there does not say (test/borrowed-login.cjs).
+// On every record of the live turn: what a match there does not say (test/lib/borrowed-login.cjs).
 export const LENT = 'The login was lent through a stand-in `security`, without its refresh token: a client\'s own Keychain read, refresh and write-back were not tested.';
 
 // The box's records as they are committed: the platform they claim, the commit, no host name, each verdict once.
@@ -266,8 +266,8 @@ async function inBox({ inBox: dir, platform, files, realToken, esbuild, engine }
   }
   if (realToken) {
     installHarness(box, { env: rig.harnessEnv });
-    // The reader's home is named for one file, which lends the turn their login and nothing else (test/borrowed-login.cjs).
-    // test/suite-home.cjs still puts its own HOME and `security` in front of everything else the file runs.
+    // The reader's home is named for one file, which lends the turn their login and nothing else (test/lib/borrowed-login.cjs).
+    // test/lib/suite-home.cjs still puts its own HOME and `security` in front of everything else the file runs.
     runs.push(...await runLanes(box, asRuns(files), { env: { ...env, HOME: os.homedir(), USER: os.userInfo().username, LOGNAME: os.userInfo().username,
       CLODE_PROVIDER_BIN: built.prov, CLODE_LIVE_ONLINE: '1', CLODE_LIVE_RENDER: '1' } }));
   }
@@ -376,7 +376,7 @@ export function recordingOf(observations) {
 function recordReference(a) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-reference-'));
   try {
-    // nothing of this shell's Claude or clode setup reaches the turns; test/suite-home.cjs gives them a HOME of their
+    // nothing of this shell's Claude or clode setup reaches the turns; test/lib/suite-home.cjs gives them a HOME of their
     // own and a `security` that is not the Keychain's
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|CLODE_)/.test(k)));
     Object.assign(env, { CLODE_CACHE: path.join(dir, 'cache'), CLODE_DEPS: path.join(dir, 'deps'), CLODE_STATE_ROOT: path.join(dir, 'state') });
@@ -421,7 +421,7 @@ export async function main(argv, { here, login, runBox = inBox, record = recordR
   const a = parseArgs(argv, { here });
   if (a.realToken) {
     // Check before packing the tree and again before the staged copy builds or fetches.
-    const check = login || require('../test/borrowed-login.cjs').loginProblem;
+    const check = login || require('../test/lib/borrowed-login.cjs').loginProblem;
     const why = check({ realHome: os.homedir() });
     if (why) throw new Error(`no live turn was started: ${why}. ${NO_LIVE_MEASUREMENT}${preflightHistory(a, resultsDir)}`);
   }

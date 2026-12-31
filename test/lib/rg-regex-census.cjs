@@ -18,7 +18,7 @@
 // stopped producing a shape fails, low enough that a reasoned change to the grammar's weights does not. The lift floor
 // is 40 (a fifth of the 200-pattern lift family) because the lift is the shape that escaped; the pre-fix generator drew
 // 0 of 500 and the round-4 generator with its float-rounded LCG drew 85.
-const R = require('../libexec/rg-regex.cjs');
+const R = require('../../libexec/rg-regex.cjs');
 const { firstSighting } = require('./shape-census.cjs');
 
 const walk = (n, f, up = []) => {

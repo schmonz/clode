@@ -23,8 +23,8 @@ const path = require('node:path');
 // was an invitation to do exactly that.
 const { provision } = require('../../libexec/host-provision.cjs');
 const { defineGuard, guardTests, checkGate, BROKEN } = require('../guard.cjs');
-const { throwsAsFindings } = require('../throws-as-findings.cjs');
-const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
+const { throwsAsFindings } = require('../lib/throws-as-findings.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const LIBEXEC = path.join(REPO, 'libexec');
@@ -63,7 +63,7 @@ const SCRIPTS = path.join(REPO, 'scripts');
 // let alone written to; it is not `~/.local/share/clode` or any real cache.
 const NEVER_WRITTEN_DATADIR = path.join(os.tmpdir(), 'clode-hp-guard-unknown-requirement-never-written');
 
-// stripLineComments and discoverFilesByExt come from test/source-scan.cjs (they were
+// stripLineComments and discoverFilesByExt come from test/lib/source-scan.cjs (they were
 // duplicated verbatim across this file, target-update-gates.test.cjs and
 // guards-population.cjs). Comment stripping is what keeps a prose mention of
 // `provision('zstd')` — host-provision.cjs's doc comments have them —

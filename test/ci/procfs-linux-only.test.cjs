@@ -81,7 +81,7 @@ function loadShim(fsShimSrc, { platform, fss, hostPath }) {
     priority: os.constants.priority,
     UV_UDP_REUSEADDR: os.constants.UV_UDP_REUSEADDR,
   };
-  // node-shim's own internals the shim requires, loaded in the same sandbox (test/fs-shim-sandbox.cjs)
+  // node-shim's own internals the shim requires, loaded in the same sandbox (test/lib/fs-shim-sandbox.cjs)
   let sandboxRequire = null;
   const sandbox = {
     module: { exports: {} }, exports: {},
@@ -101,7 +101,7 @@ function loadShim(fsShimSrc, { platform, fss, hostPath }) {
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  const req = require('../fs-shim-sandbox.cjs').shimRequire(sandbox, engineConstants);
+  const req = require('../lib/fs-shim-sandbox.cjs').shimRequire(sandbox, engineConstants);
   sandboxRequire = !hostPath ? req
     : (id) => (/^(node:)?path$/.test(String(id)) ? path[hostPath] : req(id));
   vm.runInContext(

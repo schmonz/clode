@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { runShimChild } = require('../isolated-shim.cjs');
+const { runShimChild } = require('../lib/isolated-shim.cjs');
 
 // Fake `semver` (CJS named exports, like the real one): echo args so we can prove
 // order->compare and satisfies->satisfies forward through.

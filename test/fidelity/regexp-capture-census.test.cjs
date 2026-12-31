@@ -8,10 +8,10 @@
 // 2.1.327 moved it out from under the anchor with 588. Its siblings (h6(), the harness-tag scrub
 // patterns) sat at 251 and 229 at 2.1.283. Since 2026-11-21 the ENGINE allows native's limit,
 // 32,768 groups (engine/patches/quickjs-ng-regexp-capture-u16.patch; QUICKJS_CAPTURE_LIMIT
-// in test/regexp-census.cjs, which test/runtimes/tjs/engine-regexp-captures.test.cjs proves against the real
+// in test/lib/regexp-census.cjs, which test/runtimes/tjs/engine-regexp-captures.test.cjs proves against the real
 // engine), and the hook is retired.
 //
-// This census (test/regexp-census.cjs) counts every pattern naude builds on a plain turn and on a
+// This census (test/lib/regexp-census.cjs) counts every pattern naude builds on a plain turn and on a
 // synchronous Task turn, against the canned mock, and fails on any above the engine's limit. Its note says the
 // HEADROOM, the largest count and where it was built, so a creeping count is visible before it
 // is a failure. It covers every pattern built on those turns, not only h6's call sites: which
@@ -23,8 +23,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { censusOf, PROBE_MARK, QUICKJS_CAPTURE_LIMIT } = require('../regexp-census.cjs');
-const { stageProviderCli } = require('../oracle-models.cjs');
+const { censusOf, PROBE_MARK, QUICKJS_CAPTURE_LIMIT } = require('../lib/regexp-census.cjs');
+const { stageProviderCli } = require('../lib/oracle-models.cjs');
 
 // A plain turn builds about 1,540 patterns at 2.1.283; far fewer means the preload did not see
 // the turn.
@@ -95,7 +95,7 @@ guardTests(guard, { test, assert });
 test('regexp-capture-census: the limit is counted exactly, and a blind or failed turn is a finding', () => {
   const at = (n) => ({ captures: n, length: 10, flags: 'u', at: `f${n}`, times: 1 });
   const L = QUICKJS_CAPTURE_LIMIT;
-  assert.strictEqual(L, 32768, 'native\'s limit (test/regexp-census.cjs)');
+  assert.strictEqual(L, 32768, 'native\'s limit (test/lib/regexp-census.cjs)');
   assert.deepStrictEqual(census({ turns: [turnOf('plain', [at(L)])] }).findings, []);
   assert.strictEqual(census({ turns: [turnOf('plain', [at(L + 1)])] }).findings.length, 1);
   assert.match(census({ turns: [turnOf('plain', [at(L), at(3)])] }).note, new RegExp(`^headroom 0 group\\(s\\): the largest has ${L}`));

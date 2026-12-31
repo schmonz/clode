@@ -45,7 +45,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { tjsPath, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { tjsPath, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 const FIXDIR = path.join(__dirname, '..', 'fixtures/url');
 const GOLDEN_PATH = path.join(FIXDIR, 'golden-tjs-url.json');

@@ -11,9 +11,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { tjsPath } = require('../node-shim-helper.cjs');
-const { readTrailerIndex } = require('../quaude-archive.cjs');
-const { stateRoot } = require('../state-root-helper.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
+const { readTrailerIndex } = require('../lib/quaude-archive.cjs');
+const { stateRoot } = require('../lib/state-root-helper.cjs');
 
 const REPO = path.join(__dirname, '../..');
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');

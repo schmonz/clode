@@ -3,8 +3,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { engineSpawn, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { engineSpawn, skipUnlessTjs, LOADER } = require('../lib/node-shim-helper.cjs');
 
 const probe = require.resolve('../fixtures/fetch-redirect.cjs');
 test('fetch redirects keep credentials on their origin and handle methods, bodies and statuses as node does', async (t) => {

@@ -22,7 +22,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
-const { skipUnlessTjs, engineSpawn } = require('../../node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn } = require('../../lib/node-shim-helper.cjs');
 
 // Burn synchronously, THEN arm. `armed` is captured after the burn, so a correct
 // engine reports ~delay no matter how large the burn is.

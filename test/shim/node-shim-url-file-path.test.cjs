@@ -25,7 +25,7 @@ test('fileURLToPath: every case, under each platform\'s rule, as host node answe
   assert.deepStrictEqual(diffs, []);
 });
 
-// The host is process.platform as the shim reads it (test/forced-win32.cjs fakes win32 on a POSIX host, which host
+// The host is process.platform as the shim reads it (test/lib/forced-win32.cjs fakes win32 on a POSIX host, which host
 // node's own default does not see): node's answer under that platform's rule is the oracle.
 test('fileURLToPath without the option follows the host, as node does', () => {
   const u = nodeUrl.pathToFileURL(__filename).href;

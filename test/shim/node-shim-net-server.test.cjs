@@ -1,5 +1,5 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
+require('../lib/suite-home.cjs').applySuiteHome();
 // node-shim's net.Server answers as node's does (2026-12-07; it threw "net.Server#listen not implemented"): the
 // synchronous _listen2 bind that bun-shim's Bun.listen builds on, node's EADDRINUSE shape, an accepted connection's
 // events and writes, close() twice (ERR_SERVER_NOT_RUNNING), and unref(). The probe's rows under host node are the
@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const helper = require('../node-shim-helper.cjs');
+const helper = require('../lib/node-shim-helper.cjs');
 
 const PROBE = path.join(__dirname, '..', 'fixtures', 'net-server-probe.cjs');
 function rows(cmd, argv) {

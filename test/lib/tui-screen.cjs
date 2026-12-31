@@ -24,7 +24,7 @@ const path = require('node:path');
 function loadHarness(dir) {
   let tagged;
   try {
-    const REPO = path.resolve(__dirname, '..');
+    const REPO = path.resolve(__dirname, '../..');
     const { harnessDir } = require(path.join(REPO, 'scripts', 'platform-tag.cjs'));
     const nm = path.join(dir || harnessDir(REPO), 'node_modules');
     return { pty: require(path.join(nm, 'node-pty')), Terminal: require(path.join(nm, '@xterm/headless')).Terminal };
@@ -260,7 +260,7 @@ function screenOf(term, platform = process.platform) {
 }
 
 // A frame also says whether it came through ConPTY (`conpty`), which repaints the program's screen in its own runs of
-// colour: test/frame-diff.cjs mergedBlank.
+// colour: test/lib/frame-diff.cjs mergedBlank.
 
 // Cell-level frame capture. The text screen above answers "what words are on
 // screen"; it cannot answer "is this wide char's spacer in the right place",
@@ -322,7 +322,7 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const { secs, cmd, sends, resizes, signals, rows, cols, cells } = opts;
   // Every PTY drive in this repo comes through here, refused before anything loads or spawns: none may leave a Claude
-  // Code's updater on unasked (test/updater-off.cjs; e2e-pty.cjs driveArgs sets the knob, or carries a written reason).
+  // Code's updater on unasked (test/lib/updater-off.cjs; e2e-pty.cjs driveArgs sets the knob, or carries a written reason).
   require('./updater-off.cjs').refuseUpdaterOn(process.env, `tui-screen (${cmd[0]})`);
   // Read and check the script BEFORE anything is spawned: a bad script never starts a TUI.
   const steps = opts.script === null ? null : parseScript(JSON.parse(fs.readFileSync(opts.script, 'utf8')));
@@ -483,7 +483,7 @@ function finish(text, stopped = { gone: true }) {
 //     event alone: on Windows it also fires when node-pty closes its own end of the pty, which can precede the
 //     process's end; on POSIX the pid stays a zombie until node-pty reaps it.
 // A tree not gone by the deadline is reported, by pid, never waited on forever.
-// The liveness check, the table and the walk are test/proc-tree.cjs's. psTable: [[pid, ppid(, created)], ...], or []
+// The liveness check, the table and the walk are test/lib/proc-tree.cjs's. psTable: [[pid, ppid(, created)], ...], or []
 // where there is no table.
 const PT = require('./proc-tree.cjs');
 const pidAlive = PT.pidAlive;

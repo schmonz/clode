@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { sandbox } = require('../e2e.cjs');
-const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('../oracle-models.cjs');
+const { sandbox } = require('../lib/e2e.cjs');
+const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('../lib/oracle-models.cjs');
 
 // Faithful 1:1 port of test_tools.bats. Online-gated: the bash test skips when
 // CLODE_OFFLINE is set. The e2e sandbox is constructed-clean with CLODE_OFFLINE=1,
@@ -20,7 +20,7 @@ test('Bash tool works end-to-end via -p', async (t) => {
   }
   // Stage from the HOST env, run in the SANDBOX env. Staging carves a provider into a
   // cli.cjs on this machine — a build step, not part of what is under test — and the
-  // sandbox env is deliberately constructed-clean (test/e2e.cjs), so passing it here
+  // sandbox env is deliberately constructed-clean (test/lib/e2e.cjs), so passing it here
   // meant stageProviderCli could NEVER find a provider. Together with the offline gate
   // above, that gave these tests two independent reasons to be dark; both are removed.
   const staged = stageProviderCli();

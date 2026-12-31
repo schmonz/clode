@@ -10,7 +10,7 @@
 //           ANOTHER SUBJECT HAS ITS OWN (SUBJECT_INPUTS): the hash is keyed by the subject's name, so a change to what
 //           only one of them is built from stales that one's cells alone. A subject that declares none is refused.
 //   drivers the claimed driver files and their LOCAL require closure (every relative require literal, followed file to
-//           file: test/tool-driver.cjs, the mock helper, scripts/lib/tool-result.cjs, ...), derived from the source,
+//           file: test/lib/tool-driver.cjs, the mock helper, scripts/lib/tool-result.cjs, ...), derived from the source,
 //           never hand-listed. A tightened assertion or a harness edit is a check the evidence never ran, so it asks
 //           for a re-run; it also means the evidence is bound to the drivers' CONTENT, not to their line numbers.
 // Content-addressed only (path + sha256 per file, byte-sorted), so it is the same on every host: the tree checks out

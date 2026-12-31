@@ -1,6 +1,6 @@
 'use strict';
 // mock-s2.cjs — host-side mock Anthropic Messages endpoint for the sparc S5
-// gate (mock PONG). Reuses test/mock-anthropic-helper.cjs's canned SSE but on
+// gate (mock PONG). Reuses test/lib/mock-anthropic-helper.cjs's canned SSE but on
 // a FIXED loopback port (the helper binds an ephemeral 49xxx port, which this
 // campaign must not touch; 8183 is inside our 818x allotment). The qemu guest
 // reaches it as http://10.0.2.2:8183. Requests are appended (JSON lines) to
@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const REPO = path.resolve(__dirname, '..', '..', '..'); // repo root
-const { cannedSSE } = require(path.join(REPO, 'test', 'mock-anthropic-helper.cjs'));
+const { cannedSSE } = require(path.join(REPO, 'test', 'lib', 'mock-anthropic-helper.cjs'));
 const QJS = path.resolve(__dirname, '..');              // spike/quickjs
 const LOG = path.join(QJS, 'vendor', 'sparc-s2-mock.log');
 const PORTSENV = path.join(QJS, 'vendor', 'dist', 's2-ports.env');

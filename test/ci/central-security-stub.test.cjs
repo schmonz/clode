@@ -1,6 +1,6 @@
 'use strict';
-const { onlyOn } = require('../platform-only.cjs');
-// Positive-control proof that the suite's central `security`-shadow stub (test/suite-home.cjs) is
+const { onlyOn } = require('../lib/platform-only.cjs');
+// Positive-control proof that the suite's central `security`-shadow stub (test/lib/suite-home.cjs) is
 // actually reachable from a spawned child — not merely that PATH changed.
 //
 // WHY this file exists: the keychain EMULATION was deleted (BACKLOG.md,
@@ -8,7 +8,7 @@ const { onlyOn } = require('../platform-only.cjs');
 // on its own. Deleting the emulation does NOT stop the bundle's own `security`
 // calls from reaching the REAL binary — under a test-redirected HOME that pops a
 // modal on the operator's screen ("Could not find a keychain to store
-// <account>"). test/suite-home.cjs (once test/run.mjs's) prepends a directory holding a stub `security`
+// <account>"). test/lib/suite-home.cjs (once test/run.mjs's) prepends a directory holding a stub `security`
 // script to PATH in the first process of a run, the runner or a standalone `node --test`, so every child inherits the
 // shadow.
 //
@@ -29,12 +29,12 @@ const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-// test/suite-home.cjs makes the shadow (every-tool Task 5 fix round 2): required here, a standalone `node --test` of
+// test/lib/suite-home.cjs makes the shadow (every-tool Task 5 fix round 2): required here, a standalone `node --test` of
 // this file is shadowed exactly as the suite is, and judges the same stub.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const STUB_DIR = process.env.CLODE_TEST_SECURITY_STUB_DIR;
 
-test('central security stub: test/suite-home.cjs wired CLODE_TEST_SECURITY_STUB_DIR into PATH', (t) => {
+test('central security stub: test/lib/suite-home.cjs wired CLODE_TEST_SECURITY_STUB_DIR into PATH', (t) => {
   if (!STUB_DIR) {
     t.skip('CLODE_TEST_SECURITY_STUB_DIR not set — this file must run through test/run.mjs, ' +
       'not a standalone `node --test` of just this file');
@@ -143,7 +143,7 @@ test('central security stub: the exact upstream `-i` write shape (hex -X payload
   assert.strictEqual(r.stderr, '');
 });
 
-// The `test/e2e.cjs` sandbox() helper is deliberately "NOTHING from process.env
+// The `test/lib/e2e.cjs` sandbox() helper is deliberately "NOTHING from process.env
 // leaks in" — it builds its OWN env from scratch rather than spreading
 // `...process.env`, so it does NOT automatically inherit the PATH prepend above.
 // It threads the stub dir through by NAME instead (CLODE_TEST_SECURITY_STUB_DIR).
@@ -154,7 +154,7 @@ test('central security stub: the exact upstream `-i` write shape (hex -X payload
 // consulting the shadow at all).
 test('central security stub: the e2e sandbox() helper ALSO shadows security (not just ...process.env inheritance)', (t) => {
   if (!STUB_DIR) { t.skip('CLODE_TEST_SECURITY_STUB_DIR not set — run through test/run.mjs'); return; }
-  const { sandbox } = require('../e2e.cjs');
+  const { sandbox } = require('../lib/e2e.cjs');
   const sbx = sandbox(t);
   const entries = String(sbx.env.PATH || '').split(path.delimiter);
   assert.ok(entries.includes(STUB_DIR),

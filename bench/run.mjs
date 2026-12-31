@@ -9,7 +9,7 @@ const { summarize, ratio, classify } = require('./lib/stats.cjs');
 const { measure } = require('./lib/measure.cjs');
 const { makeWorkspace } = require('./lib/workspace.cjs');
 const { loadScenarios } = require('./lib/scenario.cjs');
-const { startMockAnthropic } = require('../test/mock-anthropic-helper.cjs');
+const { startMockAnthropic } = require('../test/lib/mock-anthropic-helper.cjs');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.dirname(HERE);

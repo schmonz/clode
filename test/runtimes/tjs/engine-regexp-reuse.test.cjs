@@ -23,7 +23,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs } = require('../../node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs } = require('../../lib/node-shim-helper.cjs');
 
 function run(cmd, argv) {
   const r = spawnSync(cmd, argv, { encoding: 'utf8', timeout: 120000 });

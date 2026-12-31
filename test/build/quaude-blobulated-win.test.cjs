@@ -6,7 +6,7 @@
 // non-blobulated roundtrip oracle, test/shim/node-shim-roundtrip.test.cjs, which spawns
 // `tjs run loader cli`). Skips locally (no Windows / no blobulated binary).
 //
-// NOT converted to test/built-binary.cjs's builtQuaude() (phase 3b task 3). That
+// NOT converted to test/lib/built-binary.cjs's builtQuaude() (phase 3b task 3). That
 // helper assembles a plain HOST-platform quaude via `clode build --out`; this file
 // needs a specific, DIFFERENT artifact -- a cross-blobulated Windows PE with a
 // tx1k1 trailer, produced by a cross-build step this box cannot even run (it
@@ -16,12 +16,12 @@
 // machinery: this test is validating a DIFFERENT build output's shape, not
 // driving the ordinary built product. CLODE_QUAUDE_EXE stays its own gate.
 const test = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { freshHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { freshHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const { spawn, spawnSync } = require('node:child_process');
-const { startMockAnthropic } = require('../mock-anthropic-helper.cjs');
+const { startMockAnthropic } = require('../lib/mock-anthropic-helper.cjs');
 
 function quaudeExe() { const p = process.env.CLODE_QUAUDE_EXE; return p && fs.existsSync(p) ? p : null; }
 

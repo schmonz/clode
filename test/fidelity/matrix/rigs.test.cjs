@@ -1,5 +1,5 @@
 'use strict';
-require('../../suite-home.cjs').applySuiteHome();
+require('../../lib/suite-home.cjs').applySuiteHome();
 // rigs.test.cjs — the cells a box CI cannot drive records, and the upstream recording they are judged against
 // (fidelity-matrix Task 9). WHY: these are the only results in the matrix nobody re-runs on a push, so every way one
 // could go on counting after it stopped being true is held here: the tree moved, the driver moved, the pin moved, a CI
@@ -15,7 +15,7 @@ const { evidenceInputs } = require('../../../scripts/lib/evidence-inputs.cjs');
 const { readJsonl, readRigResults } = require('./report-cell.cjs');
 const { NODE_API_PROVIDERS } = require('./rows/node-api.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
-const { makeToolCellLedger } = require('../../tool-driver.cjs');
+const { makeToolCellLedger } = require('../../lib/tool-driver.cjs');
 const { answeredLog } = require('../../../scripts/lib/tool-result.cjs');
 
 const REC = require('../../../scripts/fidelity-matrix-record.mjs');
@@ -362,7 +362,7 @@ test('a scenario is the same wherever its shell lives, and another shell or mode
 
 test('upstream is recorded on darwin-arm64 at the pin, stamped, with this host\'s directories taken out', (t) => {
   const dir = tmp(t);
-  const pin = require('../../provider-resolve.cjs').pinnedVersion();
+  const pin = require('../../lib/provider-resolve.cjs').pinnedVersion();
   const slug = path.join(os.tmpdir(), 'x').replace(/[^A-Za-z0-9]/g, '-');
   const o = { ...observation({ upstream: pin, file: DRIVER }), answer: { text: `at ${path.join(os.tmpdir(), 'x')} and projects/${slug}`, isError: false } };
   R.observe(o, { platform: 'darwin-arm64', dir });

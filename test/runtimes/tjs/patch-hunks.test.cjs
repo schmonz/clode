@@ -3,7 +3,7 @@
 // quickjs-ng-canonical-le-bytecode.patch's reader hunk had the same 3-line context as the writer's loop, and after the
 // v0.17 bump git apply put it in the writer, which only a big-endian leg could see (ci run 49448496119). This builds
 // that shape in miniature, so the rule is held on every box, no vendor tree or big-endian host needed.
-require('../../suite-home.cjs');
+require('../../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

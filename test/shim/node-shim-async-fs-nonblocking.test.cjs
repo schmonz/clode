@@ -18,14 +18,14 @@
 //      that went to the threadpool settles after the timer; one that ran on the main thread settled first. Its control
 //      is that very blocking shape, run in the same fixture: an async function calling the engine's sync fsync settles
 //      before the timer (and so does every async form here on the eng15 engine and shim, which this replaces).
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('../lib/node-shim-helper.cjs');
 
 const FS_CJS = path.join(__dirname, '../..', 'libexec', 'node-shim', 'modules', 'fs.cjs');
 const BLOCKING = /\bFSS\.(fsync|fdatasync|ftruncate|fchmod|futime)\s*\(|\b(fsyncSync|fdatasyncSync|ftruncateSync|fchmodSync|futimesSync)\s*\(/;

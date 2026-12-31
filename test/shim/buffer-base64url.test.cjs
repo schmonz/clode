@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 
 test('shim Buffer supports base64url (feross v6.0.3 rejects it natively)', (t) => {
   if (skipUnlessTjs(t)) return;

@@ -17,15 +17,15 @@
 // THE RATCHET: the two censuses below. The list of options is NODE'S (read out of the host node's own source) and
 // BUN'S (recorded from native's own fetch: test/fixtures/bun-tls-option-reads-native.json); a name in either list
 // that the shim neither honours nor refuses goes red, so the next option a runtime grows cannot be silently ignored.
-// Hermetic: a self-minted CA (test/self-signed-cert.cjs testPki) and local servers; no network.
+// Hermetic: a self-minted CA (test/lib/self-signed-cert.cjs testPki) and local servers; no network.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn, spawnSync } = require('node:child_process');
-const { testPki, selfSignedCert } = require('../self-signed-cert.cjs');
-const { engineSpawn, LOADER, runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { testPki, selfSignedCert } = require('../lib/self-signed-cert.cjs');
+const { engineSpawn, LOADER, runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures');

@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 const GOLDEN = path.join(__dirname, '..', 'shim-surface', 'constants-golden.json');
 const MODULES = ['os', 'fs', 'zlib', 'crypto', 'dns', 'tty', 'net', 'http2'];

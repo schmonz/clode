@@ -1,6 +1,6 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
-// A TEST THAT RUNS NATIVE'S EMBEDDED RG GETS IT FROM rgNative (test/provider-resolve.cjs), and only so. rgNative tries
+require('../lib/suite-home.cjs').applySuiteHome();
+// A TEST THAT RUNS NATIVE'S EMBEDDED RG GETS IT FROM rgNative (test/lib/provider-resolve.cjs), and only so. rgNative tries
 // every native the job has (the provider handed to the tests, then the full native the job installed) and, when none
 // answers as rg, skips in the shape gates-ran-in-ci reads as NATIVE-MISSED. A test that took providerBin() and probed
 // it itself judged the wrong binary (2026-12-08, ci 47978115857): four guards skipped "did not answer as rg here", a
@@ -24,7 +24,7 @@ const HAND_RESOLVED = [
   [/\bconst\s+bin\s*=\s*providerBin\s*\(/g, 'resolves its rg native through providerBin(): take it from rgNative()'],
 ];
 const EXEMPT = {
-  'test/provider-resolve.cjs': 'defines rgNative, the one place that probes',
+  'test/lib/provider-resolve.cjs': 'defines rgNative, the one place that probes',
   'test/shim/rg-native-resolution.test.cjs': 'this guard, which quotes what it refuses',
 };
 
@@ -78,7 +78,7 @@ test('rg-native-via-rgNative: the binaryArch use of providerBin, in a file that 
 // process: one `--version` that ran into its 60 s limit skipped every later native and naude test of that file, green.
 // Stand-ins: each fails the first time it is asked, and answers the second, as claude or (argv0 rg) as rg.
 test('a native that started and failed is an error, and is asked again; one this host cannot run is a skip', { skip: process.platform === 'win32' && 'the stand-ins are #!/bin/sh scripts' }, () => {
-  const pr = require('../provider-resolve.cjs');
+  const pr = require('../lib/provider-resolve.cjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prov-resolve-fails-'));
   const { TRAILER } = require('../../libexec/bun-graph.cjs');   // what makes a file a provider (isBunContainer)
   const RG = 'ripgrep 14.1.1';

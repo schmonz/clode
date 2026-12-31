@@ -36,7 +36,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
-const { stripComments } = require('../../strip-comments.cjs');
+const { stripComments } = require('../../lib/strip-comments.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
 
 const REPO = path.resolve(__dirname, '../../..');

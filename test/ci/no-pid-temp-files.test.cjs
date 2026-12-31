@@ -14,7 +14,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const LIBEXEC = path.join(REPO, 'libexec');

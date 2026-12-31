@@ -1,4 +1,4 @@
-// Windows sync-primitive acceptance battery. Run: tjs.exe run test/win-sync-battery.js
+// Windows sync-primitive acceptance battery. Run: tjs.exe run test/lib/win-sync-battery.js
 // Exercises __tjs_spawn_sync / __tjs_fs_sync directly (node-shim is Phase 2).
 const SELF = tjs.exePath;           // the running tjs.exe
 const dec = new TextDecoder();

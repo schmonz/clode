@@ -16,7 +16,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { tjsPath, runLoader, skipUnlessTjs, REPO, LOADER } = require('../node-shim-helper.cjs');
+const { tjsPath, runLoader, skipUnlessTjs, REPO, LOADER } = require('../lib/node-shim-helper.cjs');
 
 const HARNESS = path.join(__dirname, '..', 'fixtures/quaude/vfs-harness.js');
 const SHIM_ROOT = path.join(REPO, 'libexec/node-shim');

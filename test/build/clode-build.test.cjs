@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { stateRoot } = require('../state-root-helper.cjs');
+const { stateRoot } = require('../lib/state-root-helper.cjs');
 
 const ROOT = path.resolve(__dirname, '../..');
 const ENTRY = path.join(ROOT, 'scripts', 'stage0.mjs');

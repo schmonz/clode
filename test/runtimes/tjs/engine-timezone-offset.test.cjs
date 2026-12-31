@@ -6,14 +6,14 @@
 // native's under TZ=America/New_York). engine/patches/quickjs-ng-win32-timezone-offset.patch. The oracle is host
 // node's ICU, asked each zone's offset at each instant by name (Intl's timeZone option), so it holds on every
 // platform whatever host node itself does with TZ.
-require('../../suite-home.cjs');
+require('../../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs } = require('../../node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs } = require('../../lib/node-shim-helper.cjs');
 
 // a zone each side of the Atlantic with DST, one without at a half hour, one with a 30-minute DST, and UTC
 const ZONES = ['America/New_York', 'Europe/London', 'Asia/Kolkata', 'Australia/Lord_Howe', 'UTC'];

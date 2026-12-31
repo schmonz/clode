@@ -54,9 +54,9 @@ test('the identity is of the record\'s own subject: what only naude is made of s
   assert.equal(isStale({ subject: 'baude', driverFiles: ['test/fidelity/webfetch.test.cjs'], identity: {} }, identityOfRecord()), true, 'a record of one is never fresh');
 });
 
-// Every test that reports a cell (test/ci-matrix-reports.cjs derives them), not a list of the ones known today.
+// Every test that reports a cell (test/lib/ci-matrix-reports.cjs derives them), not a list of the ones known today.
 test('no provider\'s driver closure holds the matrix\'s own ledger, so blessing or naming a cell stales none', () => {
-  const { providerFiles } = require('../../ci-matrix-reports.cjs');
+  const { providerFiles } = require('../../lib/ci-matrix-reports.cjs');
   const files = providerFiles();
   assert.ok(files.length >= 14, files.join(', '));
   const ledger = LEDGER_FILES.map((p) => path.relative(REPO, p).split(path.sep).join('/'));

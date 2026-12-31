@@ -6,19 +6,19 @@
 // output and exit status match — the slash parser/dispatch path is fidelity-clean. That is RECIPE H2 and no more: what
 // /status itself shows is not run here, so the row slash:/status is not reported.
 const test = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { throwawayHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { REPO, tjsPath, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
+const { REPO, tjsPath, skipUnlessTjs, LOADER } = require('../lib/node-shim-helper.cjs');
 
-const { debugFileArgs, readLog, assertDebugLogClean } = require('../debug-log-gate.cjs');
+const { debugFileArgs, readLog, assertDebugLogClean } = require('../lib/debug-log-gate.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
-// THROUGH CLODE'S OWN STAGING (../oracle-models.cjs's stageCli), not the raw
+// THROUGH CLODE'S OWN STAGING (../lib/oracle-models.cjs's stageCli), not the raw
 // extractor directly. The raw libexec/extract-claude-js.cjs emits the graph
 // EXACTLY as upstream shipped it, residual cyclic
 // `import.meta.require("/$bunfs/root/chunk-….js")` edges and all; only clode's
@@ -27,7 +27,7 @@ function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && f
 // oracle-models.cjs's own header for the full incident (five CI jobs at once).
 function stage(bin) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slash-'));
-  const { cli } = require('../oracle-models.cjs').stageCli(bin, { dir });
+  const { cli } = require('../lib/oracle-models.cjs').stageCli(bin, { dir });
   return { dir, cli };
 }
 const STRIP = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[=>]|\r/g;
@@ -39,7 +39,7 @@ function run(cmd, argv) {
   // 180 s, as the other quaude -p turns (agentic-workflow-complete's 90 s plus staging): quaude's /status takes ~25-48 s
   // here alone (naude ~10 s), and under the full suite's load it passed 60 s, came back EMPTY, and read as "quaude
   // printed nothing" (2026-11-21). A run that did not finish now says so instead of passing as an empty answer.
-  // a debug log beside the run (test/debug-log-gate.cjs): naude's is the reference quaude's is held to
+  // a debug log beside the run (test/lib/debug-log-gate.cjs): naude's is the reference quaude's is held to
   const debugFile = `${dir}-debug.log`;
   return spawnCollect(cmd, [...argv(cli), '-p', '/status', ...debugFileArgs(debugFile)], { cwd: dir, env }, { timeoutMs: 180000 })
     .then((r) => ({ status: r.status, signal: r.signal, timedOut: r.timedOut, debugLog: readLog(debugFile),

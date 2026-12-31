@@ -5,13 +5,13 @@
 // handle.chown when the file's owner or group is not the writer's, so such an Edit failed the same way: found reading
 // the carve, 2026-12-07). Node's member list is read at test time from a real FileHandle's prototype, so a member
 // node gains is a finding here, and a name in FILEHANDLE_LACKS the shim has since gained is a stale entry.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skipUnlessTjs, runLoader } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, runLoader } = require('../lib/node-shim-helper.cjs');
 
 // Absent from the shim's FileHandle, by name. No carve calls them on a handle (2.1.337 read 2026-12-07); a call
 // answers "not a function". Shrink-only: a name leaves when the shim gains it.

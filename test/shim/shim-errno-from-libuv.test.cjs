@@ -6,7 +6,7 @@
 //
 // THE GUARD: a code line of node-shim or bun-shim that names an errno or exit code and holds a negative literal (or
 // -n) is a finding, unless the line says why it is libuv's own fallback (`uv-fallback: <why>`).
-require('../suite-home.cjs').applySuiteHome();
+require('../lib/suite-home.cjs').applySuiteHome();
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');

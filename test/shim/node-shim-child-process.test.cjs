@@ -12,7 +12,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, resolveBin, binLiteral, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, resolveBin, binLiteral, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 // libuv's ENOENT, the exit code node gives a child that could not launch: -2 on POSIX, -4058 on Windows (ci 47978115857)
 const UV_ENOENT = [...require('node:util').getSystemErrorMap()].find(([, [name]]) => name === 'ENOENT')[0];
 

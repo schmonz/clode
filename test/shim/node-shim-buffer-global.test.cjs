@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 
 function ferossPath() {
   for (const root of (process.env.NODE_PATH || '').split(path.delimiter).filter(Boolean)) {

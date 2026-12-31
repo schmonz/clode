@@ -8,7 +8,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 const REPO_ROOT = path.resolve(__dirname, '../..');
 
 function writeProg(body) {

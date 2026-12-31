@@ -10,9 +10,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const NODE = process.env.CLODE_NODE || process.execPath;
-const MKFIXTURE = path.join(REPO, 'test', 'mkfixture.cjs');
+const MKFIXTURE = path.join(REPO, 'test', 'lib', 'mkfixture.cjs');
 
 // The render ext-deps clode's TUI requires. Functional fakes (the same
 // 0.0.0-clode-test stubs the bash harness used) so offline render paths resolve

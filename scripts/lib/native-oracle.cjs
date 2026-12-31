@@ -28,7 +28,7 @@
 // NEVER `claude` FROM PATH (fidelity-matrix Task 7b, 2026-12-25). Unset, both resolvers fall back to the PINNED
 // provider the suite was handed, and only when it RUNS here: CLODE_PROVIDER_BIN, then CLODE_PROVIDER_RECORDED_PATH (a CI
 // job hands the suite a minimised carve that cannot run, and records the full pinned native it installed beside it;
-// test/provider-resolve.cjs nativeCandidates). They used to fall back to `command -v claude`, which is whatever the
+// test/lib/provider-resolve.cjs nativeCandidates). They used to fall back to `command -v claude`, which is whatever the
 // operator's own native updater last installed: on the dev Mac (2026-12-24/25) ~/.local/bin/claude 2.1.353, then
 // 2.1.358, ahead-of-time compiled builds that ignore BUN_OPTIONS, so every "native still answers as recorded" test
 // failed with "preload did not run". Twelve suite failures came and went with HOW the suite was started:
@@ -84,7 +84,7 @@ function resolveNativeOracle(env = process.env, opts = {}) {
 //
 // ANYTHING ELSE THROWS, SAYING WHY, AND NO FAILURE IS KEPT. In CI 51905880864 one naude ran into the 60 s limit; "" came
 // back and was kept, and thirteen tests failed on it, none of them saying that anything had timed out. The load and the
-// free memory are named because a naude's start needs gigabytes (test/built-binary.cjs firstRun). 
+// free memory are named because a naude's start needs gigabytes (test/lib/built-binary.cjs firstRun).
 //
 // WHETHER THIS HOST CAN RUN THE FILE AT ALL is read from the file's header before it is run (binary-requirements.cjs
 // runsOnFile). One that cannot is not run, and its error has `cannotRun`: the one failure a caller may take for "no native
@@ -140,7 +140,7 @@ function preloadOption(file) {
 }
 
 // The stripped environment a preload runs under. DISABLE_AUTOUPDATER even though the wrapper exits before Claude's own
-// code starts: no native a test drives may update its own install (test/updater-off.cjs, CI 45354661143), and a
+// code starts: no native a test drives may update its own install (test/lib/updater-off.cjs, CI 45354661143), and a
 // preload that did not run would leave Claude to start.
 function preloadEnv({ home, prog, outf, inf, tz }) {
   const env = { PATH: '/usr/bin:/bin', HOME: home, OUTF: outf, INF: inf, BUN_OPTIONS: preloadOption(prog), DISABLE_AUTOUPDATER: '1' };

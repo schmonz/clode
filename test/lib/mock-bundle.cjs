@@ -13,7 +13,7 @@
 // deterministic — the whole point of a reliable fixture.
 //
 // buildMockBundle() returns identical bytes on every platform, so the golden shas in
-// test/golden-mock-shas.json are host-independent. Re-bless with test/update-mock-golden.cjs
+// test/golden-mock-shas.json are host-independent. Re-bless with test/lib/update-mock-golden.cjs
 // after an INTENTIONAL change to the extractor/inspector output.
 const fs = require('node:fs');
 const os = require('node:os');
@@ -60,8 +60,8 @@ function mockShas() {
 
 module.exports = { buildMockBundle, mockShas, SIZE_FLOOR };
 
-// CLI: `node test/mock-bundle.cjs <out>` writes the fixture (for hand-inspection);
-// `node test/mock-bundle.cjs --shas` prints the computed golden shas.
+// CLI: `node test/lib/mock-bundle.cjs <out>` writes the fixture (for hand-inspection);
+// `node test/lib/mock-bundle.cjs --shas` prints the computed golden shas.
 if (require.main === module) {
   const arg = process.argv[2];
   if (arg === '--shas') {

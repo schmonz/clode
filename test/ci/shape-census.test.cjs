@@ -1,9 +1,9 @@
 'use strict';
-// shape-census.test.cjs — the instrument's own tests (observability Task 4): test/shape-census.cjs's census() and
+// shape-census.test.cjs — the instrument's own tests (observability Task 4): test/lib/shape-census.cjs's census() and
 // rngBias() can fail, on the exact defects they exist for, and pass a sound generator.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { census, rngBias, firstSighting, intRng, mulberry32 } = require('../shape-census.cjs');
+const { census, rngBias, firstSighting, intRng, mulberry32 } = require('../lib/shape-census.cjs');
 
 // The generators this suite really had (measured 2026-11-19), as factories: rnd(m) -> [0, m).
 const FLOAT_LCG_LOW = () => { let s = 20261003; return (n) => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s % n; }; };

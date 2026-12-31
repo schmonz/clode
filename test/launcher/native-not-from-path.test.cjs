@@ -7,7 +7,7 @@
 // 2.1.358 the morning this was measured): an ahead-of-time build that ignores BUN_OPTIONS' preload and has no JS graph,
 // and never the pin. The same shape sat in three interactive differentials, stale-frames, both doctor parity tests,
 // e2e-tui-tjs, oracle-models' provider and make-min-provider. A test gets a native or a provider from the PINNED
-// resolvers: scripts/lib/native-oracle.cjs resolveNativeClaude/resolveNativeOracle, or test/provider-resolve.cjs
+// resolvers: scripts/lib/native-oracle.cjs resolveNativeClaude/resolveNativeOracle, or test/lib/provider-resolve.cjs
 // (providerBin, runnableNative, rgNative).
 //
 // WHAT IT SCANS: every .cjs/.mjs/.js file under test/, helpers and subdirectories included, with comments removed (a
@@ -17,7 +17,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
 // the tokenizer: a regex of this file's own took a `/*` inside a string or a glob for a comment, and hid the code after it
-const { stripComments } = require('../strip-comments.cjs');
+const { stripComments } = require('../lib/strip-comments.cjs');
 
 const FROM_PATH = new RegExp([
   /\[\s*['"]-v['"]\s*,\s*['"]claude['"]\s*\]/.source,                                  // spawnSync('command', ['-v', 'claude'])
@@ -42,7 +42,7 @@ function scan({ files }) {
     stripComments(f.src).split('\n').forEach((line, i) => {
       if (FROM_PATH.test(line)) {
         findings.push(`${f.name}:${i + 1} resolves \`claude\` from PATH (${line.trim().slice(0, 120)}); `
-          + 'take the pinned provider: resolveNativeClaude/resolveNativeOracle or test/provider-resolve.cjs');
+          + 'take the pinned provider: resolveNativeClaude/resolveNativeOracle or test/lib/provider-resolve.cjs');
       }
     });
   }

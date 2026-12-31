@@ -216,7 +216,7 @@ test('skipped-everywhere: a "no runnable native" skip in a job that had one is N
   const missed = G.checkSkippedEverywhere(fxSkips({
     a: [rec('t', { skip: 'the provider /p/min does not run as rg here (a minimised carve)', nativeAt: '/n/claude' })], b: other }));
   assert.deepStrictEqual(missed.findings, ['NATIVE-MISSED: test/a.test.cjs: test "t" skipped in a ("the provider /p/min does not run as '
-    + 'rg here (a minimised carve)") though a could run /n/claude: resolve it through test/provider-resolve.cjs runnableNative']);
+    + 'rg here (a minimised carve)") though a could run /n/claude: resolve it through test/lib/provider-resolve.cjs runnableNative']);
   // CONTROL: the job had no runnable native (the reporter stamped null), so the skip is true
   const honest = G.checkSkippedEverywhere(fxSkips({
     a: [rec('t', { skip: 'the provider /p/min does not run as rg here (a minimised carve)', nativeAt: null })], b: other }));
@@ -225,7 +225,7 @@ test('skipped-everywhere: a "no runnable native" skip in a job that had one is N
 
 test('cell-reporter stamps a "no runnable native" skip with the native the job has, and no other record', async () => {
   const { default: reporter } = await import('../cell-reporter.mjs');
-  const pr = require('../provider-resolve.cjs');
+  const pr = require('../lib/provider-resolve.cjs');
   const ev = (skip) => ({ type: 'test:pass', data: { file: '/x/test/a.test.cjs', line: 1, name: skip || 'ran', nesting: 0, skip } });
   async function* src() { yield ev('the provider /p does not run as rg here'); yield ev('no engine'); yield ev(undefined); }
   const out = [];
@@ -237,10 +237,10 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
   const fs = require('node:fs');
   const read = (f) => fs.readFileSync(require('node:path').join(__dirname, '..', f), 'utf8');
   for (const [file, re] of [
-    ['provider-resolve.cjs', /`the provider \$\{[^}]+\} does not run as rg here/],
+    ['lib/provider-resolve.cjs', /`the provider \$\{[^}]+\} does not run as rg here/],
     ['shim/bun-shim-vm-context-global.test.cjs', /`the provider does not run here as native: /],
-    ['provider-resolve.cjs', /`the pinned provider \$\{[^}]+\} does not run here as native/],
-    ['provider-resolve.cjs', /`no provider binary resolved: /],
+    ['lib/provider-resolve.cjs', /`the pinned provider \$\{[^}]+\} does not run here as native/],
+    ['lib/provider-resolve.cjs', /`no provider binary resolved: /],
     ['ci/native-oracle.test.cjs', /'no native claude: the pinned provider does not run here as native/],
     ['build/provider-platform.test.cjs', /'no provider binary resolved \(set CLODE_CLAUDE_BIN\)'/],
   ]) {
@@ -249,7 +249,7 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
     assert.match(m[0].replace(/^[`']/, '').replace(/\$\{[^}]+\}/, '/p'), pr.NATIVE_ABSENT_SKIP, file);
   }
   // the tests that take no native from PATH (test/launcher/native-not-from-path.test.cjs) give runnableNativeSkip's reason
-  for (const file of ['launcher/doctor-cli-parity.test.cjs', 'live-frame-gate.cjs', 'fidelity/interactive-render-diff.test.cjs',
+  for (const file of ['launcher/doctor-cli-parity.test.cjs', 'lib/live-frame-gate.cjs', 'fidelity/interactive-render-diff.test.cjs',
     'fidelity/interactive-resize-diff.test.cjs', 'shim/node-shim-buffer-isascii.test.cjs', 'shim/node-shim-tls-secure-context.test.cjs',
     'shim/node-shim-bun-version.test.cjs', 'shim/node-shim-intl.test.cjs']) {
     assert.match(read(file), /runnableNativeSkip\((?:env)?\)/, `${file} no longer gives runnableNativeSkip's native-absent reason`);
@@ -376,7 +376,7 @@ test('NO_ENGINE_SKIP is what the tests that need an engine say, read from the tr
   // the reasons that come by another road
   for (const [file, re] of [
     ['e2e/borrowed-login.test.cjs', /'(needs an engine and [^']+)'/],
-    ['built-binary.cjs', /skip: '(no tjs engine binary [^']+)'/],
+    ['lib/built-binary.cjs', /skip: '(no tjs engine binary [^']+)'/],
     ['build/graph-runner.test.cjs', /'(no engine: neither [^']+)'/],
     ['../libexec/clode-extract.cjs', /'(need the engine\\'s own report[^']*)/],
     ['ci/guard-subcommands-gate.test.cjs', /'(no tjs engine [^']+)'/],
@@ -409,7 +409,7 @@ test('every job that downloads an engine declares its leg, and the text agrees',
 });
 
 // needs.test is ONE result for the three rows ci.yml calls together: a red Ubuntu row made the finished Windows row
-// "failure" too. The row's own list says it ran to its end (test/run-end.cjs), and then its silence means something.
+// "failure" too. The row's own list says it ran to its end (test/lib/run-end.cjs), and then its silence means something.
 test('skipped-everywhere: a suite row whose list says it ran to its end is seen, whatever its neighbours did', () => {
   const END = { type: 'run:end' };
   const manifest = { jobs: [{ id: 'win', job: 'suite', suite: true }, { id: 'ubuntu', job: 'suite', suite: true }], files: {} };
@@ -460,7 +460,7 @@ test('skipped-everywhere: a file that passes having registered no test is a find
 });
 
 test('skipped-everywhere: a real file that kills itself, through the reporting test/run.mjs uses, is unseen there', (t) => {
-  const { gatesReportArgs, writeRunEnd } = require('../run-end.cjs');
+  const { gatesReportArgs, writeRunEnd } = require('../lib/run-end.cjs');
   const root = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clode-dead-file-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, 'test'));
@@ -494,7 +494,7 @@ test('skipped-everywhere: a real file that kills itself, through the reporting t
 });
 
 test('run-end: written when node --test ended by itself with a summary, and never else; test/run.mjs writes it', (t) => {
-  const { writeRunEnd } = require('../run-end.cjs');
+  const { writeRunEnd } = require('../lib/run-end.cjs');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clode-run-end-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const there = () => fs.readdirSync(dir).length;
@@ -650,7 +650,7 @@ test('gates-ran-in-ci: the fixture world passes, and every declared gate counts'
 });
 
 test('gates-ran-in-ci: a test that skipped for want of the Node a naude embeds is a finding: no naude was judged there', () => {
-  const { pinnedNode } = require('../pinned-node-store.cjs');
+  const { pinnedNode } = require('../lib/pinned-node-store.cjs');
   const { skip } = pinnedNode({ CLODE_STATE_ROOT: path.join(REPO, 'no-such-state'), CLODE_OFFLINE: '1' });
   const f = G.checkRan(fxRan({ records: { oracle: [rec('guard gate: b'), rec('naude paints', { skip }), rec('naude resizes', { skip })] } })).findings;
   assert.strictEqual(f.length, 1, f.join('\n'));
@@ -720,7 +720,7 @@ test('the BSD Blink jobs use the CI images, prebuilt Linux fixtures and only upl
   assert.ok(block);
   assert.match(block, /^    needs: changes$/m);
   assert.match(block, /fail-fast: false/);
-  assert.match(block, /node test\/build-guests\.cjs --loader /);
+  assert.match(block, /node test\/lib\/build-guests\.cjs --loader /);
   assert.match(block, /uses: \.\/\.github\/actions\/guest/);
   assert.match(block, /arch: x86_64/);
   for (const platform of ['netbsd', 'openbsd']) {
@@ -925,7 +925,7 @@ test('gates-ran-in-ci: a gate file whose only tests are guards is accounted from
 g.guardTests(define({ name: 'fx-gate', read: () => ({ n: 1 }), scan: ({ n }) => ({ findings: n ? [] : ['x'], examined: 1 }), control: () => ({ n: 0 }) }));
 `);
     const out = path.join(base, 'records.jsonl');
-    const r = spawnSync(process.execPath, ['--test', `--test-reporter=${require('../esm-href.cjs').esmHref(path.join(REPO, 'test', 'cell-reporter.mjs'))}`, `--test-reporter-destination=${out}`, file],
+    const r = spawnSync(process.execPath, ['--test', `--test-reporter=${require('../lib/esm-href.cjs').esmHref(path.join(REPO, 'test', 'cell-reporter.mjs'))}`, `--test-reporter-destination=${out}`, file],
       // without NODE_TEST_CONTEXT: inside a node:test run it makes the nested --test report to its parent, not to the reporter
       { cwd: base, encoding: 'utf8', env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_TEST_CONTEXT')) });
     assert.strictEqual(r.status, 0, r.stderr);

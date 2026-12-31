@@ -25,7 +25,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const helper = require('../node-shim-helper.cjs');
+const helper = require('../lib/node-shim-helper.cjs');
 
 // LOADER may name another node-shim (the pre-fix one) to measure it: CLODE_SHIM_LOADER.
 const LOADER = process.env.CLODE_SHIM_LOADER || helper.LOADER;

@@ -26,8 +26,8 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
-const { testPki } = require('../self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { testPki } = require('../lib/self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 const { preloadOption } = require('../../scripts/lib/native-oracle.cjs');
 
 // The shell's own proxy settings are not these tests': a NO_PROXY naming 127.0.0.1 sent every row past its proxy.

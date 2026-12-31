@@ -2,14 +2,14 @@
 // spawn-watchdog-gate — a child killed by a timeout says so. No hand-rolled kill-on-timeout under test/ or scripts/.
 //
 // WHY. node-shim-oracle-darwin (CI 45646543044) failed twice in one job with "stderr: (empty) / null !== 0": naude had
-// hung, test/oracle-models.cjs's own `setTimeout(() => child.kill('SIGKILL'), opts.timeout)` had fired, and nothing on the
-// page said a watchdog killed it, or after how long. test/spawn-collect.cjs already had the kill, a `timedOut` flag, and a
+// hung, test/lib/oracle-models.cjs's own `setTimeout(() => child.kill('SIGKILL'), opts.timeout)` had fired, and nothing on the
+// page said a watchdog killed it, or after how long. test/lib/spawn-collect.cjs already had the kill, a `timedOut` flag, and a
 // grace for a grandchild holding the pipe; that file and two more had written their own without them. spawnCollect now
 // also writes `KILLED_BY_TIMEOUT` into the child's stderr, which every caller prints on failure.
 //
 // THE RULE, lexical and stated once: a line with `setTimeout(` that also calls `.kill(` is a finding when its delay is
 // not a numeric literal under 1000 ms (a kill that soon is the scenario, not a watchdog), unless the file is
-// test/spawn-collect.cjs (or this gate) or the line carries `// spawn-watchdog: <reason>` (the kill IS the scenario, or the line
+// test/lib/spawn-collect.cjs (or this gate) or the line carries `// spawn-watchdog: <reason>` (the kill IS the scenario, or the line
 // itself puts the kill on the page). BLIND SPOTS: a setTimeout whose callback starts on the next line, and a kill by
 // another name (process.kill(pid)).
 const fs = require('node:fs');
@@ -20,7 +20,7 @@ const { defineGuard, guardTests } = require('../guard.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const ROOTS = ['test', 'scripts'];
-const HOME = 'test/spawn-collect.cjs';
+const HOME = 'test/lib/spawn-collect.cjs';
 const SELF = 'test/ci/spawn-watchdog-gate.test.cjs';   // its own cases and prose carry the shape
 
 function listFiles(dir) {
@@ -58,7 +58,7 @@ function scanSources(files) {
       const d = delayOf(line);
       if (d !== null && /^\d[\d_]*$/.test(d) && Number(d.replace(/_/g, '')) < 1000) return;
       findings.push(`${rel}:${i + 1}: kills a child on a timeout (${d === null ? 'delay unread' : d}) without saying so; `
-        + `use test/spawn-collect.cjs's timeoutMs, or mark the line \`// spawn-watchdog: <reason>\`: ${line.trim().slice(0, 120)}`);
+        + `use test/lib/spawn-collect.cjs's timeoutMs, or mark the line \`// spawn-watchdog: <reason>\`: ${line.trim().slice(0, 120)}`);
     });
   }
   return { findings, examined: files.length };
@@ -73,10 +73,10 @@ guardTests(defineGuard({
   },
   scan: scanSources,
   control() {
-    // test/oracle-models.cjs's dispatchAsync before this gate, verbatim. Split so this file does not carry the shape.
+    // test/lib/oracle-models.cjs's dispatchAsync before this gate, verbatim. Split so this file does not carry the shape.
     const planted = "    const to = opts.timeout ? setTimeout(() => child." + "kill('SIGKILL'), opts.timeout) : null;";
     const filler = Array.from({ length: 199 }, (_, i) => ({ rel: `filler-${i}.cjs`, text: "c.on('close', (s) => resolve(s));\n" }));
-    return [{ rel: 'test/oracle-models.cjs', text: planted }, ...filler];
+    return [{ rel: 'test/lib/oracle-models.cjs', text: planted }, ...filler];
   },
 }));
 

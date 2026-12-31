@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { cannedToolUseSSE, cannedSSE } = require('../../test/mock-anthropic-helper.cjs');
+const { cannedToolUseSSE, cannedSSE } = require('../../test/lib/mock-anthropic-helper.cjs');
 
 module.exports = {
   name: 'grep-bigrepo',

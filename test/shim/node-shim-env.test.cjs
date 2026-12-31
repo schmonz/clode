@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 const SNIPPET = `'use strict';
 const { spawnSync } = require('node:child_process');

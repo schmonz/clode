@@ -38,7 +38,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { stripComments } = require('../../strip-comments.cjs');
+const { stripComments } = require('../../lib/strip-comments.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
 
 const repo = path.join(__dirname, '../../..');
@@ -105,7 +105,7 @@ async function runVictim(dir, name) {
   const done = new Promise((resolve, reject) => {
     child.on('error', (e) => reject(new Error(
       `the victim copy of ${process.execPath} at ${victim} never started: ${e.code} ${e.message}`)));
-    child.on('close', (code, signal) => resolve({ code, signal }));   // 'close': stdio drained (test/spawn-collect.cjs)
+    child.on('close', (code, signal) => resolve({ code, signal }));   // 'close': stdio drained (test/lib/spawn-collect.cjs)
   });
   // RUNNING, said by the victim's own code: never a guess at how long a load takes (header).
   const running = new Promise((resolve) => child.stdout.on('data', (d) => { out += d; if (out.includes('RUNNING')) resolve(true); }));

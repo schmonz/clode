@@ -1,5 +1,5 @@
 'use strict';
-require('../../suite-home.cjs').applySuiteHome();
+require('../../lib/suite-home.cjs').applySuiteHome();
 // The fidelity ledger (floor.cjs), held to the matrix it is computed from: the same records in, the same cells out.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -10,7 +10,7 @@ const { spawnSync } = require('node:child_process');
 const F = require('./floor.cjs');
 const { aggregate, cellKey, FIRST_RING } = require('./model.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
-const { discoverFilesByExt } = require('../../source-scan.cjs');
+const { discoverFilesByExt } = require('../../lib/source-scan.cjs');
 const { publishedRunTargets } = require('../../../scripts/tjs-legs.mjs');
 const REPO = path.resolve(__dirname, '..', '..', '..');
 const SELF = 'test/fidelity/matrix/floor.test.cjs';

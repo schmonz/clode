@@ -16,7 +16,7 @@ const path = require('node:path');
 const http = require('node:http');
 const dns = require('node:dns');
 const { spawn } = require('node:child_process');
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const cm = require('../../libexec/node-shim/internal/connect-multiple.cjs');
 

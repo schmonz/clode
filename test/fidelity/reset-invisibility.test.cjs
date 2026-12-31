@@ -63,7 +63,7 @@
 // (179 glyph cell-classes, the banner), while the same shim in an UNPATCHED build paints all
 // four identically to the good one: no other session gate can see it.
 //
-// Gated by test/live-frame-gate.cjs as a SESSION gate (live render, not inside the concurrent
+// Gated by test/lib/live-frame-gate.cjs as a SESSION gate (live render, not inside the concurrent
 // full suite, the PTY harness, a provider, a native claude), then by a tjs engine, the carve,
 // and a built quaude beside the native (quaudeBesideNative). No credentials, no tokens: the
 // canned mock answers.
@@ -80,15 +80,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { liveFrameGate, quaudeBesideNative, quaudeVersion } = require('../live-frame-gate.cjs');
-const { captureSessions } = require('../frame-oracle.cjs');
-const { judgeSessions, syntheticSession, cloneFrame } = require('../frame-diff.cjs');
+const { liveFrameGate, quaudeBesideNative, quaudeVersion } = require('../lib/live-frame-gate.cjs');
+const { captureSessions } = require('../lib/frame-oracle.cjs');
+const { judgeSessions, syntheticSession, cloneFrame } = require('../lib/frame-diff.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { buildQuaude, STABLE_CACHE } = require('../built-binary.cjs');
-const { readTrailerIndex, readManifest } = require('../quaude-archive.cjs');
-const { providerBin } = require('../provider-resolve.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
-const { apeCmd } = require('../e2e-pty.cjs');
+const { buildQuaude, STABLE_CACHE } = require('../lib/built-binary.cjs');
+const { readTrailerIndex, readManifest } = require('../lib/quaude-archive.cjs');
+const { providerBin } = require('../lib/provider-resolve.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
+const { apeCmd } = require('../lib/e2e-pty.cjs');
 const { SESSIONS } = require('./sessions.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
 const R = require('../../scripts/lib/reset-patch.cjs');

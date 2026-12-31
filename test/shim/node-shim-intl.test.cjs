@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, LOADER, tjsPath } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, LOADER, tjsPath } = require('../lib/node-shim-helper.cjs');
 
 function fixture(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-intl-'));
@@ -129,7 +129,7 @@ const RE_RECORD = `native moved: re-record test/fixtures/${LOCALE_RECORD} and re
 function nativeForLocale(t) {
   const { resolveNativeOracle, runInNative } = require('../../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip(require('../provider-resolve.cjs').runnableNativeSkip()); return null; }
+  if (!bin) { t.skip(require('../lib/provider-resolve.cjs').runnableNativeSkip()); return null; }
   return (program, opts) => runInNative(bin, program, opts);
 }
 
@@ -255,7 +255,7 @@ guardTests(defineGuard({
   floor: 5,
   read() {
     if (!tjsPath()) return { skip: 'no tjs engine (CLODE_TJS, or build one with scripts/build-tjs.cjs)' };
-    const models = require('../oracle-models.cjs');
+    const models = require('../lib/oracle-models.cjs');
     const refs = require('../shim-surface/bundle-refs.cjs');
     const staged = models.stageProviderCli({ env: process.env });
     const skip = models.providerSkipReason(staged, 'no staged provider bundle (CLODE_PROVIDER_BIN)');

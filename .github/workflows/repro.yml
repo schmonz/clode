@@ -6,7 +6,7 @@ name: repro
 # reproducibility verdict. A cache that returns a different object than a fresh
 # compile is the one failure mode that matters, and "build twice, compare the
 # whole binary" is the only check that catches it without trusting the cache's
-# own accounting. test/repro-verdicts.cjs records what each of the 44 legs is
+# own accounting. test/lib/repro-verdicts.cjs records what each of the 44 legs is
 # KNOWN to do; this workflow is what keeps two of those verdicts from going
 # stale, and what a human uses to earn a third.
 #
@@ -47,7 +47,7 @@ name: repro
 # scripts/build-tjs.cjs directly and does not start a cross-platform-actions VM,
 # enter an alpine container, build an osxcross image or bake inside a qemu
 # guest. Pointed at such a leg it would double-build the HOST engine and label
-# the verdict with that leg's name, so test/repro-verdicts.cjs REFUSES that
+# the verdict with that leg's name, so test/lib/repro-verdicts.cjs REFUSES that
 # outright (nonNativeMechanism). Those legs are `cadence: none` with the reason.
 
 on:
@@ -75,14 +75,14 @@ concurrency:
   group: repro-${{ github.ref }}
   cancel-in-progress: false
 
-# NO CLAUDE CODE IN THIS WORKFLOW UPDATES ITS OWN INSTALL (test/updater-off.cjs): the outermost ambient default, so
+# NO CLAUDE CODE IN THIS WORKFLOW UPDATES ITS OWN INSTALL (test/lib/updater-off.cjs): the outermost ambient default, so
 # every process every job starts inherits it, scripts outside the test runner included. A test that exercises the
 # updater removes it by name (updaterOff(env, because)); test/ci/autoupdater-off-gate.test.cjs holds every workflow to it.
 env:
   DISABLE_AUTOUPDATER: '1'
 
 jobs:
-  # The matrix is DERIVED from test/repro-verdicts.cjs's `cadence` field, joined
+  # The matrix is DERIVED from test/lib/repro-verdicts.cjs's `cadence` field, joined
   # against the CI tier of scripts/tjs-legs.mjs for the runner image — the same
   # single-source-of-truth move .github/workflows/tjs-legs.yml already makes. A
   # leg list retyped into this YAML would be a second copy that rots the first
@@ -109,9 +109,9 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "${LEGS:-}" ]; then
-            include=$(node test/repro-verdicts.cjs --matrix-legs "$LEGS")
+            include=$(node test/lib/repro-verdicts.cjs --matrix-legs "$LEGS")
           else
-            include=$(node test/repro-verdicts.cjs --matrix weekly)
+            include=$(node test/lib/repro-verdicts.cjs --matrix weekly)
           fi
           echo "include=$include" >> "$GITHUB_OUTPUT"
           echo "count=$(printf '%s' "$include" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s).length))')" >> "$GITHUB_OUTPUT"
@@ -161,4 +161,4 @@ jobs:
           LEG: ${{ matrix.leg }}
         run: |
           set -euo pipefail
-          node test/repro-double-build.cjs --leg "$LEG" | tee -a "$GITHUB_STEP_SUMMARY"
+          node test/lib/repro-double-build.cjs --leg "$LEG" | tee -a "$GITHUB_STEP_SUMMARY"

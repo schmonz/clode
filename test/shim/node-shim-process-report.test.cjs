@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 
 const PROG = `
 const t = (f) => { try { return f(); } catch (e) { return e.constructor.name + ' ' + e.code + ' ' + e.message; } };

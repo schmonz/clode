@@ -1,5 +1,5 @@
 'use strict';
-// The INDIRECT half of the env-read corpus — the half test/env-inventory.cjs is
+// The INDIRECT half of the env-read corpus — the half test/lib/env-inventory.cjs is
 // structurally blind to, and the reason seven shipped names carried no verdict for a
 // whole phase.
 //
@@ -43,7 +43,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { stripLineComments } = require('./source-scan.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // `env[...]` / `process.env[...]` / `tjs.env[...]` with a COMPUTED key. The negative
 // lookahead on a quote is the whole point: a string-literal key is what env-inventory.cjs
@@ -69,7 +69,7 @@ const RECORDED_INSTRUMENTS = ['PROVIDER', 'NATIVE_ORACLE', 'RG_ORACLE', 'NATIVE_
 //
 // `reaches`   the CLODE_* names this site can actually resolve to. These are folded into
 //             the inventory as PROD reads of this file, so each one needs a verdict in
-//             test/env-verdicts.cjs like any directly-read name.
+//             test/lib/env-verdicts.cjs like any directly-read name.
 // `notEnv`    bare CLODE_* literals in the same file that are NOT environment variables
 //             (an Error `code`, a cmake option). Each needs its own reason; this is the
 //             one place a human gets to say "that literal is not a knob", and saying it

@@ -4,9 +4,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, firstRun, buildQuaude, buildProduct, exeName } = require('../built-binary.cjs');
-const { pinnedNode, PINNED_NODE_ABSENT } = require('../pinned-node-store.cjs');
-const { stripComments } = require('../strip-comments.cjs');
+const { builtQuaude, builtNaude, naudeBeside, naudeNotHere, oncePerRun, firstRun, buildQuaude, buildProduct, exeName } = require('../lib/built-binary.cjs');
+const { pinnedNode, PINNED_NODE_ABSENT } = require('../lib/pinned-node-store.cjs');
+const { stripComments } = require('../lib/strip-comments.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 test('builtQuaude returns a real executable, or a reason it could not', () => {
@@ -193,7 +193,7 @@ test('buildProduct names the file as this host spawns it, and exeName adds .exe 
 // THE CLASS, held over every test source: a build is buildProduct's to run, or its file is listed here with why it is not,
 // and no test turns a failed build into a skip.
 const BUILDS_ITSELF = {
-  'test/built-binary.cjs': 'buildProduct itself',
+  'test/lib/built-binary.cjs': 'buildProduct itself',
   'test/build/quaude-build.test.cjs': 'judges the build: asserts its status and output; names the file with exeName',
   'test/build/quaude-naude-updateguard.test.cjs': 'asserts both builds\' status; names the files with exeName',
   'test/e2e/clode-native.test.cjs': 'judges `clode bootstrap` and the builds the native clode runs; names the files with exeName',

@@ -215,13 +215,13 @@ test('the runtime floor rejects an incomplete DNS or TLS patch by binding name',
 test('the real floor passes on a locally built engine (skipped if none)', async (t) => {
   const { engineFloorCheckFile, OK_TOKEN } = await load();
   // Resolved through the SAME allocator every other consumer uses (Task 8: tjsDir()/
-  // tjsBin() moved off-tree; test/node-shim-helper.cjs's tjsPath() is the one place
+  // tjsBin() moved off-tree; test/lib/node-shim-helper.cjs's tjsPath() is the one place
   // that already does CLODE_TJS-override-or-tjsBin(REPO) correctly — hand-joining
   // 'build/tjs' here was exactly the stale-path bug the migration was fixing
   // elsewhere and missed here: on a clean checkout (no local build) that directory
   // is simply absent, so a bare `return` reported an evergreen ✔ that never ran the
   // real check it claims to run.
-  const { tjsPath } = require('../../node-shim-helper.cjs');
+  const { tjsPath } = require('../../lib/node-shim-helper.cjs');
   const engine = tjsPath();
   if (!engine) {
     // LOUD skip, not a silent `return` — a bare return under node:test reports as a

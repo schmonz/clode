@@ -35,7 +35,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { PINNED_NODE_ABSENT } = require('./pinned-node-store.cjs');
+const { PINNED_NODE_ABSENT } = require('./lib/pinned-node-store.cjs');
 
 const REPO = path.resolve(__dirname, '..');
 
@@ -97,7 +97,7 @@ const NO_STAGE = 'the suite cannot stage the provider without an engine: "provid
   + '... residual cyclic require(s), which need the engine\'s own report"';
 const MINIMISED = 'the suite\'s provider is stage-provider\'s minimised carve, which does not run as rg: '
   + '"the provider .../provider-min did not answer as rg here"';
-const LIVE_SESSION = 'a live session gate skips inside the concurrent full suite by design (test/live-frame-gate.cjs): '
+const LIVE_SESSION = 'a live session gate skips inside the concurrent full suite by design (test/lib/live-frame-gate.cjs): '
   + '"does not run inside the concurrent full suite (test/run.mjs)"';
 const TEXT_ORACLE = 'needs the text-oracle native (CLODE_NATIVE_ORACLE) and the warm UCD cache, which only '
   + 'linux-x64-pty installs: "no tjs engine" / "offline and the UCD cache is cold"';
@@ -349,9 +349,9 @@ const FILES = {
   // Both branches run here: the D2 row hides bubblewrap and socat from its turns' PATH (2026-12-07).
   'test/fidelity/agentic-sandbox-fail-closed.test.cjs': { jobs: ['linux-x64-pty'] },
 };
-// Every file with a darwin-only row (test/platform-only.cjs onlyOn('darwin')) is node-shim-oracle-darwin's, judged test
+// Every file with a darwin-only row (test/lib/platform-only.cjs onlyOn('darwin')) is node-shim-oracle-darwin's, judged test
 // by test there: ci.yml runs exactly this derived list, so the two cannot drift.
-for (const f of require('./platform-only.cjs').filesOnlyOn('darwin')) {
+for (const f of require('./lib/platform-only.cjs').filesOnlyOn('darwin')) {
   const e = FILES[f] || (FILES[f] = { jobs: [] });
   if (!e.jobs.includes('node-shim-oracle-darwin')) e.jobs = [...e.jobs, 'node-shim-oracle-darwin'];
 }
@@ -365,7 +365,7 @@ for (const f of require('./platform-only.cjs').filesOnlyOn('darwin')) {
 const ORACLES = ['node-shim-oracle', 'node-shim-oracle-darwin'];
 const ORACLE_EXCLUDE = /node-shim-tty/;
 function shimOracleFiles(repo) {
-  return require('./discover-tests.cjs')(path.join(repo, 'test'))
+  return require('./lib/discover-tests.cjs')(path.join(repo, 'test'))
     .map((p) => path.relative(repo, p).split(path.sep).join('/'))
     .filter((f) => /^test\/(?:shim\/)?node-shim-[^/]*\.test\.cjs$/.test(f) && !ORACLE_EXCLUDE.test(f)).sort();
 }
@@ -449,10 +449,10 @@ function jobBlocks(yaml) {
 // Does a job's text run `file`? Named outright, or by a glob token (test/shim/node-shim-*.test.cjs).
 // A run line may name its files through a DERIVING command; these are the ones, with what each yields (computed once,
 // at load, like FILES's own derived entries).
-const DERIVED_LISTS = { darwin: require('./platform-only.cjs').filesOnlyOn('darwin') };
+const DERIVED_LISTS = { darwin: require('./lib/platform-only.cjs').filesOnlyOn('darwin') };
 function names(block, file) {
   if (block.includes(file)) return true;
-  for (const m of block.matchAll(/\$\(node test\/platform-only\.cjs (\w+)\)/g)) {
+  for (const m of block.matchAll(/\$\(node test\/lib\/platform-only\.cjs (\w+)\)/g)) {
     if ((DERIVED_LISTS[m[1]] || []).includes(file)) return true;
   }
   // a glob the step filters with `grep -vE "$EXCLUDE"` (EXCLUDE='a|b') does not run what EXCLUDE matches
@@ -818,7 +818,7 @@ function checkRan({ manifest, records, registry = [], needs = null }) {
 // leaves no list, and one that stopped part way leaves a short one: either may have run what every other job skips, so
 // such a test is UNOBSERVED ("cannot judge"), never "skipped everywhere", and no class is called unused or overdue on
 // those lists. Still red, as checkRan's UNOBSERVED is: re-run the job. A job that concluded success ran all it runs; so did
-// a suite row whose list holds run:end (test/run-end.cjs), whatever needs.test says of its neighbours.
+// a suite row whose list holds run:end (test/lib/run-end.cjs), whatever needs.test says of its neighbours.
 // NOR HAS A FILE THAT DIED: node --test stands in for a file whose process ended early (or that registered no test) with
 // one record under the file's own name, and goes on. That job is unseen for that file, whatever its result or run:end say.
 // NOR HAS A JOB THAT HAD NO ENGINE: when the leg that builds it did not succeed, a skip for want of it is that leg's
@@ -888,10 +888,10 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, regist
     }
   }
   // A skip that says "no runnable native" in a job that HAD one (test/cell-reporter.mjs's nativeAt): the test found its
-  // native its own way and missed the one the job installed. Route it through test/provider-resolve.cjs runnableNative.
+  // native its own way and missed the one the job installed. Route it through test/lib/provider-resolve.cjs runnableNative.
   for (const [job, rs] of records) {
     for (const r of rs || []) {
-      if (r.nativeAt) findings.push(`NATIVE-MISSED: ${repoFile(r.file) || r.file}: test "${r.name}" skipped in ${job} (${JSON.stringify(String(r.skip).slice(0, 120))}) though ${job} could run ${r.nativeAt}: resolve it through test/provider-resolve.cjs runnableNative`);
+      if (r.nativeAt) findings.push(`NATIVE-MISSED: ${repoFile(r.file) || r.file}: test "${r.name}" skipped in ${job} (${JSON.stringify(String(r.skip).slice(0, 120))}) though ${job} could run ${r.nativeAt}: resolve it through test/lib/provider-resolve.cjs runnableNative`);
     }
   }
   const hits = new Map(classes.map((c) => [c.name, 0]));

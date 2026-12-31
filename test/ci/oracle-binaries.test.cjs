@@ -14,16 +14,16 @@
 // and additionally needs Node >= 24 (SEA) + a tjs (blobulate) + a Bun-packaged CC
 // provider. Missing any of those, it SKIPs — never a false green.
 const test = require('node:test');
-const { freshHome } = require('../throwaway-home.cjs');
+const { freshHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { tjsPath } = require('../node-shim-helper.cjs');
-const { buildProduct } = require('../built-binary.cjs');
-const { startMockAnthropic } = require('../mock-anthropic-helper.cjs');
-const { REPO, stageProviderCli, providerSkipReason, resolveProviderBin, runBinaryAsync } = require('../oracle-models.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
+const { buildProduct } = require('../lib/built-binary.cjs');
+const { startMockAnthropic } = require('../lib/mock-anthropic-helper.cjs');
+const { REPO, stageProviderCli, providerSkipReason, resolveProviderBin, runBinaryAsync } = require('../lib/oracle-models.cjs');
 const { seaBin } = require('../../scripts/platform-tag.cjs');
 
 const BUILD_TIMEOUT = 15 * 60 * 1000;

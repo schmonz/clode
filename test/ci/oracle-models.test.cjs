@@ -5,7 +5,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { runNaudeModel, runQuaudeModel, REPO } = require('../oracle-models.cjs');
+const { runNaudeModel, runQuaudeModel, REPO } = require('../lib/oracle-models.cjs');
 
 test('quaude-model runs cli.cjs under tjs + the node-shim loader', () => {
   let c = null;
@@ -50,7 +50,7 @@ test('both models return the spawn result shape', () => {
 // process: spawnSync blocks this event loop, so the mock could never answer the
 // child's POST and the child hangs forever. Same argv, non-blocking dispatch.
 test('async models build the SAME argv as their sync twins', async () => {
-  const { runNaudeModelAsync, runQuaudeModelAsync } = require('../oracle-models.cjs');
+  const { runNaudeModelAsync, runQuaudeModelAsync } = require('../lib/oracle-models.cjs');
   const seen = [];
   const fakeSpawn = (cmd, args) => {
     seen.push({ cmd, args });
@@ -67,7 +67,7 @@ test('async models build the SAME argv as their sync twins', async () => {
 });
 
 test('async models collect output and resolve on close', async () => {
-  const { runNaudeModelAsync } = require('../oracle-models.cjs');
+  const { runNaudeModelAsync } = require('../lib/oracle-models.cjs');
   const r = await runNaudeModelAsync('/x/cli.cjs', [], {
     node: '/n/node',
     spawn: () => ({
@@ -86,7 +86,7 @@ test('async models collect output and resolve on close', async () => {
 // The race the 'close' settle exists for: node fires 'exit' while stdout still has bytes to deliver. A fake ordered that
 // way (exit, then the tail, then close) must come back with the tail.
 test('async models keep the output that arrives after exit (they settle on close)', async () => {
-  const { runNaudeModelAsync } = require('../oracle-models.cjs');
+  const { runNaudeModelAsync } = require('../lib/oracle-models.cjs');
   const h = {};
   const r = await runNaudeModelAsync('/x/cli.cjs', [], {
     node: '/n/node',
@@ -109,8 +109,8 @@ test('async models keep the output that arrives after exit (they settle on close
 
 // CI 45646543044: naude hung, the watchdog SIGKILLed it, and the failure read "stderr: (empty) / null !== 0".
 test('an async model the timeout kills says so in its stderr', async () => {
-  const { runNaudeModelAsync } = require('../oracle-models.cjs');
-  const { KILLED_BY_TIMEOUT } = require('../spawn-collect.cjs');
+  const { runNaudeModelAsync } = require('../lib/oracle-models.cjs');
+  const { KILLED_BY_TIMEOUT } = require('../lib/spawn-collect.cjs');
   const r = await runNaudeModelAsync('-e', ['setTimeout(() => {}, 60000)'], { timeout: 200 });
   assert.strictEqual(r.status, null);
   assert.strictEqual(r.timedOut, true);

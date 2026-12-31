@@ -23,7 +23,7 @@
 //       `walled`: gaps in modules node-shim has no file for, which no golden judges, so the test is not red for them.
 const path = require('node:path');
 const { reportVerdict } = require('./differential.cjs');
-const { pinnedVersion } = require('../../provider-resolve.cjs');
+const { pinnedVersion } = require('../../lib/provider-resolve.cjs');
 const { rowOfApi, NODE_API_PROVIDERS } = require('./rows/node-api.cjs');
 const { goldenRows } = require('./ledger-files.cjs');
 

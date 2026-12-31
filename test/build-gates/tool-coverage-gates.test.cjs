@@ -127,7 +127,7 @@
 //   node:test reports), or, for a control inside a top-level function, every test that calls that
 //   function (agentic-grep-glob's controls()). A driver with none cannot be claimed by a job.
 //   A test that spells `quaudeSkip` (outside a comment or string) is NOT one of its tests: it runs
-//   test/tool-driver.cjs's turn on native alone, so it drives no quaude cell, whatever control it
+//   test/lib/tool-driver.cjs's turn on native alone, so it drives no quaude cell, whatever control it
 //   calls (tools-local's native instrument). Such tests are listed apart (nativeOnly).
 //   A driver CAN SKIP when its test is declared skipped (test.skip, a `{ skip }`/`{ todo }`
 //   option), or when a skip( call follows the control inside its test (outside a test: to the end
@@ -170,8 +170,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests, checkGate, BROKEN, VIOLATION, OK } = require('../guard.cjs');
-const { annotate } = require('../gha-annotate.cjs');
-const { discoverFilesByExt } = require('../source-scan.cjs');
+const { annotate } = require('../lib/gha-annotate.cjs');
+const { discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const EXTRACT = path.join(REPO, 'libexec', 'extract-claude-js.cjs');
@@ -205,7 +205,7 @@ const RULE_OF = (use) => new RegExp(`(?<![\\w$.])tool\\s*:\\s*${esc(use)}(?![\\w
 // THE N/A BACK DOOR, CLOSED BY A POSITIVE RULE (ruling E12, 2026-11-20; it replaces Task 5's list of disabling
 // spellings, which missed --disallowed-tools, --settings '{"permissions":{"deny":[...]}}' and a fixture
 // .claude/settings.json): a tool is not applicable only where the MODE does not register it, so a not-registered
-// answer proves something only in a turn that was EXACTLY that mode's (test/tool-driver.cjs MODE_TURNS: its args and
+// answer proves something only in a turn that was EXACTLY that mode's (test/lib/tool-driver.cjs MODE_TURNS: its args and
 // --allowedTools, no switches, no extra env, a setup that wrote no settings). That is judged at RUNTIME, on what the
 // turn actually ran (modeTurnFinding over SIDE.turn); this scan holds the file to calling it, in code: a proof in a
 // file that never judges its turn is refused.
@@ -379,7 +379,7 @@ function testsOf(text, m, code, pos, lineOf) {
     // A template name (a test made in a loop): every test it makes shares this line, so checkJobRan tells them apart
     // by name, matching each record against it (I1).
     const template = lit && lit[1] === '`' && lit[2].includes('${') ? lit[2] : null;
-    // A test whose code spells quaudeSkip runs its turn on native alone (test/tool-driver.cjs).
+    // A test whose code spells quaudeSkip runs its turn on native alone (test/lib/tool-driver.cjs).
     const nativeOnly = close > 0 && [...text.slice(t.index, close).matchAll(/(?<![\w$.])quaudeSkip\b/g)]
       .some((q) => m.mask[t.index + q.index]);
     return { start: t.index, end: close, name, template, line: lineOf(t.index), nativeOnly };
@@ -2331,7 +2331,7 @@ test('driven-local: the VM record\'s freshness, said every run', (t) => {
   for (const w of r.warnings) {
     t.diagnostic(`WARNING: ${w}`);
     process.stderr.write(`WARNING: ${w}\n`);
-    // in CI: an annotation on the job's page and a line in the step summary (test/gha-annotate.cjs)
+    // in CI: an annotation on the job's page and a line in the step summary (test/lib/gha-annotate.cjs)
     annotate({ title: 'NetBSD/arm64 record stale', message: w });
   }
   t.diagnostic(r.note);

@@ -8,7 +8,7 @@
 // on demand has to leave its evidence the first time.
 //
 // WHAT IS KEPT, per crash, in <original temp>/clode-test-crashes/<when>-<runner pid>-<file>/ (a STABLE name,
-// test/run-tmp.cjs: kept on purpose, never judged a leak):
+// test/lib/run-tmp.cjs: kept on purpose, never judged a leak):
 //   - tap.txt: the file's `not ok` block from the TAP;
 //   - every node diagnostic report the run wrote (the runner passes --report-on-fatalerror with --report-directory
 //     under its root: a V8 fatal error, an OOM, an abort writes one; a bare SIGSEGV does not);
@@ -47,7 +47,7 @@ function crashedFiles(tapText) {
 }
 
 // The macOS crash reports for node written at or after `since` (ms) under `home` (the REAL home, which test/run.mjs
-// has from test/suite-home.cjs realHome): their paths, oldest first. [] elsewhere.
+// has from test/lib/suite-home.cjs realHome): their paths, oldest first. [] elsewhere.
 function systemCrashReports(since, { platform = process.platform, home = null } = {}) {
   if (platform !== 'darwin' || !home) return [];
   const dir = path.join(home, 'Library', 'Logs', 'DiagnosticReports');

@@ -1,5 +1,5 @@
 'use strict';
-// baude-guest.test.cjs — the host gate and guest compiler choice of test/baude-guest.cjs, simulated for every host
+// baude-guest.test.cjs — the host gate and guest compiler choice of test/lib/baude-guest.cjs, simulated for every host
 // (the non-x64 branch cannot otherwise be exercised on an x64 machine).
 const test = require('node:test');
 const assert = require('node:assert');
@@ -7,8 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const BLINK_FIXTURES = path.join(path.dirname(path.dirname(__dirname)), 'fixtures', 'blink');
-const { hostWhy, guestCc, compileGuest, renameLineRe, CROSS_CC } = require('../../baude-guest.cjs');
-const { FIXTURES } = require('../../baude-fixtures.cjs');
+const { hostWhy, guestCc, compileGuest, renameLineRe, CROSS_CC } = require('../../lib/baude-guest.cjs');
+const { FIXTURES } = require('../../lib/baude-fixtures.cjs');
 
 test('the gate admits linux x64 and arm64, netbsd x64 and arm64, and openbsd x64, and nothing else', () => {
   assert.strictEqual(hostWhy('linux', 'x64'), null);
@@ -47,7 +47,7 @@ test('compileGuest fails naming BAUDE_GUESTS and the cross packages when both ar
   try {
     const opts = { name: 'hello-static', arch: 'arm64', spawn: ENOENT };
     const args = ['-o', path.join(d, 'out'), 'hello.S'];
-    const names = ['BAUDE_GUESTS', 'node test/build-guests.cjs', 'gcc-x86-64-linux-gnu', 'libc6-dev-amd64-cross'];
+    const names = ['BAUDE_GUESTS', 'node test/lib/build-guests.cjs', 'gcc-x86-64-linux-gnu', 'libc6-dev-amd64-cross'];
     const want = { test: (m) => names.every((x) => m.includes(x)) };
     assert.throws(() => compileGuest(args, { ...opts, env: {} }), (e) => want.test(e.message));
     // Set, but the file for this fixture is not in it: the same failure, naming the file.

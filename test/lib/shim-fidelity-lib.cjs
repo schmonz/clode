@@ -2,8 +2,8 @@
 // Shared corpus + compute for the shim-fidelity gate. Runs each of clode's
 // Bun-native-backing npm deps over a fixed input corpus and returns a stable,
 // JSON-serializable result. Imported by BOTH test/shim/shim-fidelity.test.cjs and
-// test/update-shim-fidelity.cjs, so a clean run reproduces test/shim-fidelity.json
-// byte-for-byte (mirrors test/golden-shas-lib.cjs).
+// test/lib/update-shim-fidelity.cjs, so a clean run reproduces test/shim-fidelity.json
+// byte-for-byte (mirrors test/lib/golden-shas-lib.cjs).
 //
 // Requires the REAL npm packages with the same interop the shim uses: strip-ansi is
 // ESM-only, and require() of ESM returns a namespace whose
@@ -33,7 +33,7 @@
 // find node_modules — deps/claude is not an ancestor of test/) the same way
 // oracle-models.cjs's DEPS constant does.
 const path = require('node:path');
-const DEPS_DIR = path.join(__dirname, '..', 'deps', 'claude', 'node_modules');
+const DEPS_DIR = path.join(__dirname, '../..', 'deps', 'claude', 'node_modules');
 
 function req(pkg) {
   let m;
@@ -47,7 +47,7 @@ function req(pkg) {
 }
 
 // Bun.stripANSI is unicode-text.cjs's too (2026-11-27, BUN-STRIPANSI), no longer npm strip-ansi: measured here directly.
-const { stringWidth, sliceAnsi, wrapAnsi, stripAnsi } = require(path.join(__dirname, '..', 'libexec', 'unicode-text.cjs'));
+const { stringWidth, sliceAnsi, wrapAnsi, stripAnsi } = require(path.join(__dirname, '../..', 'libexec', 'unicode-text.cjs'));
 const YAML        = req('yaml');
 const semver      = req('semver');
 

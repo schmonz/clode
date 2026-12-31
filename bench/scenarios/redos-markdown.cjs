@@ -1,5 +1,5 @@
 'use strict';
-const { cannedSSE } = require('../../test/mock-anthropic-helper.cjs');
+const { cannedSSE } = require('../../test/lib/mock-anthropic-helper.cjs');
 
 // Adversarial input aimed at backtracking regexes in the markdown/highlight
 // path. A short timeout turns a hang into a recorded TIMEOUT rather than a

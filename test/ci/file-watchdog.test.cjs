@@ -1,5 +1,5 @@
 'use strict';
-// file-watchdog — a test file that never finishes is a named red failure within its limit (test/file-watchdog.cjs).
+// file-watchdog — a test file that never finishes is a named red failure within its limit (test/lib/file-watchdog.cjs).
 // The 2026-11-19 shape: a promise that never settles while something holds the event loop open. Before the watchdog,
 // the full suite sat 9h40m on it with no output. Round 5: a synchronous call that never returns, too.
 const test = require('node:test');
@@ -7,9 +7,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnCollect } = require('../spawn-collect.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const W = require('../file-watchdog.cjs');
+const W = require('../lib/file-watchdog.cjs');
 
 // THE CONTROLS, end to end under the real node:test, run the way test/run.mjs runs the suite (`node --require <preload>
 // --test`), with a short limit given by a preload that calls the same arm() and records its sleeper's pid. Planted:
@@ -40,7 +40,7 @@ test('CONTROL: an async hang and a sync hang each fail by name within the limit,
       + `test('never returns', () => { require('node:child_process').spawnSync(process.execPath, ['-e', ${JSON.stringify(sleeperForever)}]); });\n`);
     fs.writeFileSync(quick, "require('node:test')('quick', () => {});\n");
     const preload = path.join(dir, 'short-preload.cjs');
-    fs.writeFileSync(preload, `const w = require(${JSON.stringify(require.resolve('../file-watchdog.cjs'))});\n`
+    fs.writeFileSync(preload, `const w = require(${JSON.stringify(require.resolve('../lib/file-watchdog.cjs'))});\n`
       + 'if (w.shouldArm(process)) {\n'
       + '  const s = w.arm(process.argv[1], 2000);\n'
       + `  require('fs').appendFileSync(${JSON.stringify(path.join(dir, 'sleepers'))}, s.pid + '\\n');\n`
@@ -91,12 +91,12 @@ test('arm: one sleeper, given the pid, the limit and the file, on an IPC channel
 });
 
 test('the sleeper: the tree it kills is every transitive descendant, and it exits when its file does', async () => {
-  const { descendants } = require('../file-watchdog-sleeper.cjs');
+  const { descendants } = require('../lib/file-watchdog-sleeper.cjs');
   assert.deepStrictEqual(descendants([[10, 1], [11, 10], [12, 11], [13, 99], [14, 13]], 10).sort(), [11, 12]);
   // A real sleeper for a real short-lived parent: gone once the parent is.
   const { spawn } = require('node:child_process');
   const parent = spawn(process.execPath, ['-e',
-    `const s = require(${JSON.stringify(require.resolve('../file-watchdog.cjs'))}).arm('x.test.cjs', 600000);
+    `const s = require(${JSON.stringify(require.resolve('../lib/file-watchdog.cjs'))}).arm('x.test.cjs', 600000);
      console.log(s.pid); setTimeout(() => process.exit(0), 300);`], { stdio: ['ignore', 'pipe', 'inherit'] });
   let so = '';
   parent.stdout.on('data', (d) => { so += d; });
@@ -267,7 +267,7 @@ test('the job rule: timeout-minutes on every job of every workflow, or a call to
 });
 
 test('the sleeper kills the file first, then its descendants, never itself; Windows reads the CIM table', () => {
-  const { killTree, processRows, parseRows } = require('../file-watchdog-sleeper.cjs');
+  const { killTree, processRows, parseRows } = require('../lib/file-watchdog-sleeper.cjs');
   const killed = [];
   const rows = [[10, 1], [20, 10], [21, 20], [30, 10], [99, 5]];
   const left = killTree(10, { rows, self: 30, kill: (p) => killed.push(p), isAlive: () => false });
@@ -283,14 +283,14 @@ test('the sleeper kills the file first, then its descendants, never itself; Wind
 });
 
 test('the sleeper asks the IPC channel, never the pid, whether its file is still there', () => {
-  const src = fs.readFileSync(require.resolve('../file-watchdog-sleeper.cjs'), 'utf8');
+  const src = fs.readFileSync(require.resolve('../lib/file-watchdog-sleeper.cjs'), 'utf8');
   const main = src.slice(src.indexOf('function main('), src.indexOf('if (require.main'));
   assert.match(main, /process\.connected/);
   assert.doesNotMatch(main, /alive\(pid\)/, 'a reused pid would make the sleeper kill a stranger');
 });
 
 test('proc-tree: a Windows row created before its parent is a reused pid\'s stranger, not a child', () => {
-  const { descendants, parseTable } = require('../proc-tree.cjs');
+  const { descendants, parseTable } = require('../lib/proc-tree.cjs');
   // root 10 was born at t=500; 20 is its real child (t=600); 30 names 10 as parent but predates it (t=100): the
   // pid 10 it was born under was an earlier process, since gone, whose pid the kernel reused for the root.
   const rows = parseTable('10 1 0 500\r\n20 10 0 600\r\n30 10 0 100\r\n31 30 0 120\r\n', 'win32');

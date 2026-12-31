@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs, binLiteral } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, binLiteral } = require('../lib/node-shim-helper.cjs');
 
 function prog(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-spawnev-'));

@@ -5,7 +5,7 @@
 // with `npm i -g`, drove it, and an hour later could not decode it. Native 2.1.330's TUI, on an npm-global install,
 // asks the npm registry for @latest and runs `npm install -g @anthropic-ai/claude-code@<ver>` over itself; only
 // DISABLE_AUTOUPDATER (or DISABLE_UPDATES / CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC / autoUpdates:false) stops it,
-// and a mock ANTHROPIC_BASE_URL and a throwaway HOME do not (read from the carve; test/updater-off.cjs).
+// and a mock ANTHROPIC_BASE_URL and a throwaway HOME do not (read from the carve; test/lib/updater-off.cjs).
 //
 // WHAT THIS JUDGES, each as it is, not as its source reads:
 //   - the env every spawning helper BUILDS, from a parent environment that lacks the knob (so the ambient default
@@ -23,7 +23,7 @@ const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const U = require('../updater-off.cjs');
+const U = require('../lib/updater-off.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 
@@ -44,20 +44,20 @@ function tripwireRefuses(env, file = '/opt/x/bin/claude', extra = {}) {
 
 function read() {
   const parent = bareParent();
-  const { sideEnv } = require('../tool-driver.cjs');
-  const { driveArgs } = require('../e2e-pty.cjs');
-  const { sceneEnv } = require('../frame-oracle.cjs');
+  const { sideEnv } = require('../lib/tool-driver.cjs');
+  const { driveArgs } = require('../lib/e2e-pty.cjs');
+  const { sceneEnv } = require('../lib/frame-oracle.cjs');
   const { preloadEnv } = require('../../scripts/lib/native-oracle.cjs');
   const envs = [
-    { where: 'test/tool-driver.cjs sideEnv', env: sideEnv({ home: { HOME: '/h' }, mockUrl: 'http://127.0.0.1:1', parent }) },
-    { where: 'test/e2e-pty.cjs driveArgs', env: driveArgs({ env: { PATH: '/usr/bin:/bin', HOME: '/h' } }, { seconds: 0, scriptFile: '/x/steps.json', cmd: ['/x/claude'] }).env },
-    { where: 'test/frame-oracle.cjs sceneEnv', env: sceneEnv('http://127.0.0.1:1', {}, parent) },
+    { where: 'test/lib/tool-driver.cjs sideEnv', env: sideEnv({ home: { HOME: '/h' }, mockUrl: 'http://127.0.0.1:1', parent }) },
+    { where: 'test/lib/e2e-pty.cjs driveArgs', env: driveArgs({ env: { PATH: '/usr/bin:/bin', HOME: '/h' } }, { seconds: 0, scriptFile: '/x/steps.json', cmd: ['/x/claude'] }).env },
+    { where: 'test/lib/frame-oracle.cjs sceneEnv', env: sceneEnv('http://127.0.0.1:1', {}, parent) },
     { where: 'scripts/lib/native-oracle.cjs preloadEnv', env: preloadEnv({ home: '/h', prog: '/p', outf: '/o', inf: '/i' }) },
-    { where: 'test/updater-off.cjs ambient', env: U.ambient({ ...parent }) },
+    { where: 'test/lib/updater-off.cjs ambient', env: U.ambient({ ...parent }) },
   ];
   // tui-screen refuses before it loads node-pty or spawns anything, so this needs no harness and runs nothing.
   const tripForms = [];
-  const ts = spawnSync(process.execPath, [path.join(__dirname, '..', 'tui-screen.cjs'), '1', '--', process.execPath, '-e', '0'],
+  const ts = spawnSync(process.execPath, [path.join(__dirname, '..', 'lib', 'tui-screen.cjs'), '1', '--', process.execPath, '-e', '0'],
     { encoding: 'utf8', env: parent, timeout: 30000 });
   // Every form a Claude Code is started in (2026-11-25: the first tripwire saw only `claude` through four functions).
   const forms = [
@@ -88,7 +88,7 @@ function read() {
   const preload = fs.readFileSync(path.join(__dirname, '..', 'file-watchdog-preload.cjs'), 'utf8');
   const runMjs = fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8');
   const refusals = [
-    { where: 'test/tui-screen.cjs refuses an env without the knob',
+    { where: 'test/lib/tui-screen.cjs refuses an env without the knob',
       refused: ts.status !== 0 && /refusing to spawn a Claude Code/.test(ts.stderr || '') },
     { where: 'child_process tripwire refuses a native spawned with a constructed env', refused: tripwireRefuses({ HOME: '/h' }) },
     { where: 'test/file-watchdog-preload.cjs installs the ambient knob and the tripwire',

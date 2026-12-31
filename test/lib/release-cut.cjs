@@ -2,7 +2,7 @@
 // A FULL SUITE ON A RELEASE CUT JUDGES WHAT THE RELEASE WILL JUDGE. Some gates are strict only at a release
 // (CLODE_EVIDENCE_RELEASE=1: the NetBSD/arm64 VM record must be fresh, USER RULING 2026-11-21), and release.yml's
 // gates-ran-in-release is the only place that set it. Found 2026-11-25: 0.20261125.1 was cut on a commit whose
-// test/tree-guard.cjs change (in the evidence driver's require closure) staled the record AFTER the green dry run; the
+// test/lib/tree-guard.cjs change (in the evidence driver's require closure) staled the record AFTER the green dry run; the
 // local suite on the release commit only warned, the tag was pushed, and the release job was skipped. The local suite
 // is the last check before the tag, so on a cut it now applies the release's strictness itself.
 //
@@ -38,7 +38,7 @@ function applyReleaseCut(root, env = process.env, tags = gitTags(root)) {
   if (!v) return null;
   env.CLODE_EVIDENCE_RELEASE = '1';
   return `run: VERSION ${v} has no v${v} tag, so this is a release cut: judging as the release will `
-    + '(CLODE_EVIDENCE_RELEASE=1; test/release-cut.cjs says why, CLODE_EVIDENCE_RELEASE=0 opts out)';
+    + '(CLODE_EVIDENCE_RELEASE=1; test/lib/release-cut.cjs says why, CLODE_EVIDENCE_RELEASE=0 opts out)';
 }
 
 module.exports = { pendingCut, applyReleaseCut, gitTags };

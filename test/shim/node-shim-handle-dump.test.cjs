@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
-const { tjsPath, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
+const { tjsPath, skipUnlessTjs, LOADER } = require('../lib/node-shim-helper.cjs');
 
 const writeProg = (name, body) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-handledump-'));
@@ -31,7 +31,7 @@ function spawnLoader(prog, env = {}) {
   let out = '', err = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { err += d; });
-  const exited = new Promise((res) => child.on('close', (code, signal) => res({ code, signal })));   // stdio drained (test/spawn-collect.cjs)
+  const exited = new Promise((res) => child.on('close', (code, signal) => res({ code, signal })));   // stdio drained (test/lib/spawn-collect.cjs)
   const waitFor = (pred, ms, what) => new Promise((res, rej) => {
     const t0 = Date.now();
     const iv = setInterval(() => {

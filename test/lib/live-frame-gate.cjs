@@ -34,9 +34,9 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { liveRenderSkipReason } = require('./live-render-helper.cjs');
 const { skipReason: providerSkipReason } = require('./provider-resolve.cjs');
-const { resolveNativeClaude, nativeVersion } = require('../scripts/lib/native-oracle.cjs');
+const { resolveNativeClaude, nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const FULL_SUITE_ENV = 'CLODE_TEST_FULL_SUITE';
 
 // The same two places tui-screen.cjs's loadHarness() looks, in the same order: the

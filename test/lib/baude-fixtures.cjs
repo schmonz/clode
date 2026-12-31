@@ -1,15 +1,15 @@
 'use strict';
 // baude-fixtures.cjs — the guests the Blink and baude tests run, by name, each built from a source in
 // test/fixtures/blink/. One list, shared by the tests (which build them through compileGuest) and by
-// test/build-guests.cjs (which builds them all on a host that has an x86-64 compiler, for a host that has none: it
-// points BAUDE_GUESTS at the result, see test/baude-guest.cjs).
+// test/lib/build-guests.cjs (which builds them all on a host that has an x86-64 compiler, for a host that has none: it
+// points BAUDE_GUESTS at the result, see test/lib/baude-guest.cjs).
 //   src      the source in test/fixtures/blink/
 //   args     the compiler arguments between the program and the source: -static C programs, -nostdlib asm
 //   musl     true: linked as upstream's claude is (dynamic, PT_INTERP `interp`, NEEDED the real musl loader)
 const path = require('node:path');
 
 const LOADER_NAME = 'ld-musl-x86_64.so.1';
-const DIR = path.join(__dirname, 'fixtures', 'blink');
+const DIR = path.join(__dirname, '..', 'fixtures', 'blink');
 
 const ASM = ['-nostdlib', '-static'];
 const C = ['-static', '-O1'];

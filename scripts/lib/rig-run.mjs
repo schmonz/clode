@@ -19,12 +19,12 @@ import path from 'node:path';
 import url from 'node:url';
 
 export const MIN = 60 * 1000;
-// Every wait in the drivers is multiplied by this (CLODE_TIMEOUT_SCALE, test/tool-driver.cjs): HVF runs near native,
+// Every wait in the drivers is multiplied by this (CLODE_TIMEOUT_SCALE, test/lib/tool-driver.cjs): HVF runs near native,
 // but four lanes share the guest's four vCPUs.
 export const TIMEOUT_SCALE = 3;
 
 // THE LANES: disjoint sets of tests by name, their records unioned. The unit is one `run`: a node --test process whose
-// file test/file-watchdog.cjs limits to 1800 s. Every heavy turn is its own run (agentic-grep-glob's six took 2750 s
+// file test/lib/file-watchdog.cjs limits to 1800 s. Every heavy turn is its own run (agentic-grep-glob's six took 2750 s
 // serially under TCG, CI 44782406152). test/ci/evidence-lanes.test.cjs proves every test of FILES runs exactly once.
 const TL = 'test/fidelity/tools-local.test.cjs';
 const AG = 'test/fidelity/agentic-grep-glob.test.cjs';
@@ -167,7 +167,7 @@ export function installHarness(box, { env: extra = {} } = {}) {
     env.LDFLAGS = '-lutil';
   }
   box.step('harness', 'npm', ['install', '--prefix', 'test', '--no-audit', '--no-fund'], { timeout: 30 * MIN, env });
-  box.step('harness-preflight', box.node, ['test/harness-preflight.cjs'], { timeout: 5 * MIN });
+  box.step('harness-preflight', box.node, ['test/lib/harness-preflight.cjs'], { timeout: 5 * MIN });
 }
 
 // The lanes, in parallel; each run is one node --test process with its own timeout. -> the runs, by lane and id.

@@ -15,10 +15,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { nodeStore } = require('../libexec/clode-paths.cjs');
-const { nodeBinPath, PINNED_VERSION } = require('../libexec/clode-node.cjs');
+const { nodeStore } = require('../../libexec/clode-paths.cjs');
+const { nodeBinPath, PINNED_VERSION } = require('../../libexec/clode-node.cjs');
 
-const ENTRY = path.join(__dirname, '..', 'scripts', 'stage0.mjs');
+const ENTRY = path.join(__dirname, '../..', 'scripts', 'stage0.mjs');
 const PINNED_NODE_ABSENT = /^the pinned Node a naude embeds is not here/;
 const absent = (why) => ({ skip: `the pinned Node a naude embeds is not here (${PINNED_VERSION}, ${process.platform}-${process.arch}): ${why}; `
   + 'fetch it with `clode fetch node` (node scripts/stage0.mjs fetch node)' });

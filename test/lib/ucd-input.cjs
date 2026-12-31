@@ -10,8 +10,8 @@
 // reports as a skip naming the file. Offline mode is unchanged: nothing here reaches the network.
 require('./suite-home.cjs');
 const path = require('node:path');
-const { clodeCacheDir } = require('../libexec/clode-paths.cjs');
-const ucd = require('../scripts/lib/ucd.cjs');
+const { clodeCacheDir } = require('../../libexec/clode-paths.cjs');
+const ucd = require('../../scripts/lib/ucd.cjs');
 
 function ucdInputOptions(env = process.env) {
   return {

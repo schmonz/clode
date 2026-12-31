@@ -19,10 +19,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const R = require('../../libexec/rg-regex.cjs');
-const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
+const { tjsPath, runLoader } = require('../lib/node-shim-helper.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { census, rngBias, assertCensus } = require('../shape-census.cjs');
-const { bundleLine, NATIVE_BUNDLE_LINE, bundleCensus } = require('../rg-bundle-line.cjs');
+const { census, rngBias, assertCensus } = require('../lib/shape-census.cjs');
+const { bundleLine, NATIVE_BUNDLE_LINE, bundleCensus } = require('../lib/rg-bundle-line.cjs');
 
 const cp = (...c) => String.fromCodePoint(...c);
 const B = (...parts) => Buffer.concat(parts.map((p) => (typeof p === 'string' ? Buffer.from(p, 'utf8') : Buffer.from(p))));
@@ -498,7 +498,7 @@ guardTests(defineGuard({
   control: () => ({ cases: ORACLE.cases.map((c, i) => (i === 0 ? [c[0], c[1], 'planted-digest'] : c)) }),
 }));
 
-// THE GENERATOR'S SHAPE CENSUS (observability Task 4; test/shape-census.cjs, test/rg-regex-census.cjs). The property
+// THE GENERATOR'S SHAPE CENSUS (observability Task 4; test/lib/shape-census.cjs, test/lib/rg-regex-census.cjs). The property
 // test above is only as wide as the patterns it is handed: the generator that drew them without a shared branch prefix
 // over ~8,000 patterns kept RG-RE-ALT-LIFT unemulated and this test green. So: the fixture is exactly the generator's
 // draw() (no stale or hand-edited cases), every shape the generator claims was drawn at least its floor, and the RNG
@@ -507,7 +507,7 @@ guardTests(defineGuard({
 // 300 patterns, and a biased rnd(4), rnd(10), rnd(39); the round-4 generator (float-rounded LCG) passes the shapes and
 // fails the RNG (rnd(2), rnd(4), rnd(8), rnd(16), rnd(39) serially correlated).
 const gen = require('../../scripts/gen-rg-regex-oracle.cjs');
-const RC = require('../rg-regex-census.cjs');
+const RC = require('../lib/rg-regex-census.cjs');
 function oracleCensus(cases, corpus) {
   const { rec, moduli } = RC.recordModuli(gen.makeRnd());
   gen.draw(rec);
@@ -612,7 +612,7 @@ test('RG-RE-REFUSE-COST: a line past the step budget refuses by name; ordinary p
   }
 });
 
-// A minified bundle's one line (5 MB, seeded code-like tokens) and native's answers over it: test/rg-bundle-line.cjs.
+// A minified bundle's one line (5 MB, seeded code-like tokens) and native's answers over it: test/lib/rg-bundle-line.cjs.
 test('RG-RE-REFUSE-COST scales with the line: ordinary patterns on a 5 MB minified line are answered as native (native)', () => {
   const line = bundleLine();
   const end = line.length - 1;

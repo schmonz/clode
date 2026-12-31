@@ -1,6 +1,6 @@
 'use strict';
 // THE FIRST-RUN TRANSCRIPT, JUDGED (scripts/first-run.mjs). A step is one command a new user types, driven under a PTY
-// by test/tui-screen.cjs with --chunk-log: every chunk the child wrote, { ms, text }, and a last line { ms, exit }.
+// by test/lib/tui-screen.cjs with --chunk-log: every chunk the child wrote, { ms, text }, and a last line { ms, exit }.
 // From that alone, findings a person at the terminal would have felt:
 //   - silence: no output for gapMs (default 10 s) — the "is it hung?" moment;
 //   - a frozen spinner: a spinner that was painting (it repaints every ~100 ms) stopped for spinnerMs (2 s) and then

@@ -9,7 +9,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 // the modules the shim provides, as the shim-surface map counts them (one list, not a second directory walk)
 const { shimModuleNames } = require('../shim-surface/collect.cjs');
 

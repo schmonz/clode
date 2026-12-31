@@ -3,7 +3,7 @@
 // spells BY NAME (a read, or the rare write `process.env.X=...`: either way the variable is part of
 // upstream's environment surface), from the carve's code bytes (lexicalCodeMask: a name inside a string, a comment or a
 // regex body is never a read). Upstream's own names only: clode's CLODE_* inventory is
-// test/env-inventory.cjs, and the carve holds none of them.
+// test/lib/env-inventory.cjs, and the carve holds none of them.
 //
 // TWO SOURCES, because upstream reads its environment two ways, and either alone is far too few rows.
 //

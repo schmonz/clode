@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { runShimChild } = require('../isolated-shim.cjs');
+const { runShimChild } = require('../lib/isolated-shim.cjs');
 
 // Fake string-width/strip-ansi/wrap-ansi/slice-ansi on a NODE_PATH dir, in each package's
 // own export shape, to prove the shim uses none of them. `over` replaces a fake's body.

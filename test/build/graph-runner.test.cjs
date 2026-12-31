@@ -24,7 +24,7 @@
 //   4. A staged split bundle wrote graph.json and no runnable file, which is the original
 //      defect. The stage must carry BOTH shapes.
 const test = require('node:test');
-const { throwawayHome } = require('../throwaway-home.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -72,7 +72,7 @@ function runNode(f, dir) {
 // one — dark for no reason, and saying so in a way that read like an honest
 // unavailability. Any test that gates on the engine should ask the same question the
 // rest of the suite asks, or it is gating on something else.
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 const TJS = tjsPath();
 function tjsAvailable(t) {
   if (TJS && fs.existsSync(TJS)) return true;

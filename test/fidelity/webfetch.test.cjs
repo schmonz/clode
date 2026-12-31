@@ -11,7 +11,7 @@
 // WebFetch transport (its XHR adapter under tjs), reported only "Network Error". Fixed in the engine for every leg
 // (scripts/build-tjs.cjs fixupMbedtlsTls12RsaPss). Nothing drove WebFetch before this file: it was exempt.
 //
-// THE TURN. One -p turn of one WebFetch call (test/tool-driver.cjs driveTool) to a LOCAL https target that speaks
+// THE TURN. One -p turn of one WebFetch call (test/lib/tool-driver.cjs driveTool) to a LOCAL https target that speaks
 // TLS 1.2 only and signs with rsa_pss_rsae_sha256, the shape that broke. WebFetch upgrades http: to https:, so the
 // target must be TLS, with a self-signed certificate each side trusts through NODE_EXTRA_CA_CERTS (native's own; a
 // built quaude honours it since libexec/quaude-bootstrap.mjs applyExtraCaCerts, before which it could trust no
@@ -30,10 +30,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const https = require('node:https');
-const { selfSignedCert } = require('../self-signed-cert.cjs');
-const { driveTool, noteToolCells } = require('../tool-driver.cjs');
-const { builtQuaude, naudeBeside } = require('../built-binary.cjs');
-const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
+const { selfSignedCert } = require('../lib/self-signed-cert.cjs');
+const { driveTool, noteToolCells } = require('../lib/tool-driver.cjs');
+const { builtQuaude, naudeBeside } = require('../lib/built-binary.cjs');
+const { rgOracle, rgOracleSkip } = require('../lib/provider-resolve.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 
 // The page's token: 12 hex digits from this run's clock and pid. Not random (nothing here has a shape to census); it
@@ -48,7 +48,7 @@ const USE = { name: 'WebFetch', input: { url: '', prompt: `${ASK}: what does the
 const summarize = (seen) => { const m = /WF-PAGE-[0-9a-f]{12}/.exec(seen); return m ? `the page says ${m[0]}` : 'the page carried no WF-PAGE token'; };
 const fetched = (m) => toolResultText(m, USE.id) === REPLY;
 
-// A self-signed certificate for 127.0.0.1, made here (test/self-signed-cert.cjs, which every such test shares: it
+// A self-signed certificate for 127.0.0.1, made here (test/lib/self-signed-cert.cjs, which every such test shares: it
 // carries its own openssl config, which NetBSD's base openssl has none of), so no key is committed.
 function selfSigned(dir) {
   const { key, cert } = selfSignedCert(dir, { name: 'target' });
@@ -103,7 +103,7 @@ async function turn(side, which) {
 function findings(label, { side, seen }) {
   const exited = side.status === 0 ? [] : [`${label}: the turn exited ${side.status}${side.signal ? ` (${side.signal})` : ''}: ${side.stderr.slice(0, 800)}`];
   const unseen = seen.includes('GET /page') ? [] : [`${label}: the target saw ${JSON.stringify(seen)}, not GET /page`];
-  // the fidelity matrix's WebFetch cell, once both halves ran (test/tool-driver.cjs noteToolCells)
+  // the fidelity matrix's WebFetch cell, once both halves ran (test/lib/tool-driver.cjs noteToolCells)
   noteToolCells(label, side, [[USE, fetched(side.raw)]], [...exited, ...unseen]);
   const answered = fetched(side.raw) ? [] : [`${label}: WebFetch answered ${JSON.stringify(toolResultText(side.raw, USE.id))}, not ${JSON.stringify(REPLY)}`];
   return [...exited, ...answered, ...unseen];

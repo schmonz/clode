@@ -42,13 +42,13 @@ function providers() {
   // run saw only the pre-split fixture store and the code-split branch (the one every current
   // leg minimises) was never exercised here. Not clode-resolve's resolveClaudeBin, which it used to
   // ask and which ends at PATH: the operator's own claude, any version (fidelity-matrix Task 7b).
-  for (const p of require('../provider-resolve.cjs').providers()) add(p);
+  for (const p of require('../lib/provider-resolve.cjs').providers()) add(p);
   try {
     add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
       { encoding: 'utf8' }).trim());
   } catch { /* reported in the skip message */ }
   try {
-    const { VERSIONS, providerBin } = require('../golden-shas-lib.cjs');
+    const { VERSIONS, providerBin } = require('../lib/golden-shas-lib.cjs');
     for (const v of VERSIONS) add(providerBin(v));
   } catch { /* fixture lib unavailable */ }
   return found;
@@ -76,7 +76,7 @@ function minimise(src) {
 // provider" on 2026-09-03. The CI log disproves it in the same run: the script minimised
 // a real 217MB win32 provider to 43MB and self-checked it ("entry B:/~BUN/root/cli,
 // platform win32"). Skipping win32 would have hidden a path that works.
-const { isBunContainer } = require('../provider-resolve.cjs');
+const { isBunContainer } = require('../lib/provider-resolve.cjs');
 
 test('every provider minimises, and the result keeps its SHAPE', opts, (t) => {
   let ran = 0;

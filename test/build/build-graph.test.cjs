@@ -18,8 +18,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { shTest, committedExecBit } = require('../posix-host.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { shTest, committedExecBit } = require('../lib/posix-host.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 const G = require('../../scripts/build-graph.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
@@ -1072,7 +1072,7 @@ test('gate 1: a selection that matches no step is refused, not reported as succe
 // `not ok 243`): win32 resolves that absolute POSIX path as `<drive>:\bin\sh`, CreateProcess
 // answers ENOENT, and execFileSync THROWS before any assertion is reached. But nothing about
 // this seam is about shells — sh() is named for the call it replaces, not for a program it
-// must run — so the honest fix is not test/posix-host.cjs's skip, it is to stop assuming the
+// must run — so the honest fix is not test/lib/posix-host.cjs's skip, it is to stop assuming the
 // POSIX fact at all: `process.execPath` is an executable that exists on every platform this
 // suite runs on, Windows included, and it writes the marker with no shell in the picture. So
 // this case still RUNS on the Windows leg, which is worth strictly more than a stated skip;
@@ -1246,7 +1246,7 @@ const entryPointGuard = defineGuard({
     // THE EXEC BIT AS SHIPPED, not as checked out. `fs.statSync().mode & 0o111` is 0 for
     // every file on win32 (NTFS has no POSIX mode), so reading the worktree here would
     // report a VIOLATION on Windows over a file that is 100755 in the index — which is
-    // exactly what test/posix-host.cjs's committedExecBit() exists to stop happening a
+    // exactly what test/lib/posix-host.cjs's committedExecBit() exists to stop happening a
     // sixth time.
     executable: committedExecBit(G.ENTRY_REL),
   }),

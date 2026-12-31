@@ -43,10 +43,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const { sandbox } = require('../e2e.cjs');
-const { seedClaudeProfile, captureSession, frameText } = require('../e2e-pty.cjs');
-const { builtQuaude } = require('../built-binary.cjs');
-const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { sandbox } = require('../lib/e2e.cjs');
+const { seedClaudeProfile, captureSession, frameText } = require('../lib/e2e-pty.cjs');
+const { builtQuaude } = require('../lib/built-binary.cjs');
+const { liveRenderSkipReason } = require('../lib/live-render-helper.cjs');
 
 // Resolved lazily, on first use inside a test -- not at module scope -- so merely
 // REQUIRING this file (e.g. discovery, or another file that imports it) never
@@ -75,7 +75,7 @@ function gate() {
 const STATUS_TYPED = '2f737461747573'; // "/status"
 const STATUS_QUIET_MS = 3000;
 
-// THE ONE OPT-OUT from test/updater-off.cjs's DISABLE_AUTOUPDATER. This file characterizes the update surface a user
+// THE ONE OPT-OUT from test/lib/updater-off.cjs's DISABLE_AUTOUPDATER. This file characterizes the update surface a user
 // sees, and a user's environment does not set the knob, so neither does the capture. Safe: the subject is a built
 // quaude, whose install dispatch is spliced out (notify-only, test/build/extract-autoupdater.test.cjs), so nothing it runs
 // can rewrite an install; no native is spawned here.

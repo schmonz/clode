@@ -24,8 +24,8 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('../self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs, engineSpawn } = require('../node-shim-helper.cjs');
+const { selfSignedCert } = require('../lib/self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs, engineSpawn } = require('../lib/node-shim-helper.cjs');
 
 const FIXTURES = path.join(__dirname, '..', 'fixtures');
 const PROBE = path.join(FIXTURES, 'http-proxy-probe.cjs');

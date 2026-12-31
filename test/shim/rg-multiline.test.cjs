@@ -1,7 +1,7 @@
 'use strict';
 // quaude's rg under -U (grep-native Task 10): rg's multi-line searcher, and its refusal of a \n without -U.
 // Native is the truth: test/fixtures/rg-multiline-native.json holds what 2.1.283's EMBEDDED rg (ripgrep
-// 14.1.1 rev 7c1d0ed28a) printed for 379 argv over test/rg-multiline-cases.cjs's tree, on darwin-arm64;
+// 14.1.1 rev 7c1d0ed28a) printed for 379 argv over test/lib/rg-multiline-cases.cjs's tree, on darwin-arm64;
 // linux-x64 native printed the same for the first 374 (walk order aside) in a node:24.21.0-bookworm container, and
 // quaude's rg (the matcher alone) equalled it there, row for row (2026-10-04; generator and evidence: the task-10
 // report; the last 5, the standard printer's --max-columns, were measured on darwin only).
@@ -28,10 +28,10 @@ const path = require('node:path');
 const cp = require('node:child_process');
 const rgn = require('../../libexec/rg-native.cjs');
 const { normalizeRg } = require('../../scripts/lib/rg-probe.cjs');
-const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
-const { judgeHold } = require('../loop-hold.cjs');
+const { tjsPath, runLoader } = require('../lib/node-shim-helper.cjs');
+const { judgeHold } = require('../lib/loop-hold.cjs');
 const { missingExtDeps } = require('../shim-surface/collect.cjs');
-const { makeMlTree, ML_INPUT } = require('../rg-multiline-cases.cjs');
+const { makeMlTree, ML_INPUT } = require('../lib/rg-multiline-cases.cjs');
 const { rows: ROWS } = require('../fixtures/rg-multiline-native.json');
 
 const NO_TJS = !tjsPath() ? 'no tjs engine' : (() => {

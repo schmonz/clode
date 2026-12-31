@@ -16,7 +16,7 @@ passes it when its BLINK_JIT_MEMORY_SIZE is set). 8126464 bytes, a quarter of th
 patch 0010's evidence used (31 blocks instead of 124, so blocks retire about 4 times as often). Builds that ship never
 set it.
 
-Repro (NetBSD 11 arm64, guests cross-built on Linux, test/build-guests.cjs):
+Repro (NetBSD 11 arm64, guests cross-built on Linux, test/lib/build-guests.cjs):
   OUT/blink -m -C / $PWD/minsd-static plain
 dies with the assertion above without this patch. test/runtimes/blink/blink-build.test.cjs "patch 0014": paths go live (blink -Z
 counts jit_hooks_installed), bench (test/fixtures/blink/bench.c) is at least 5x faster than under -j with the same

@@ -6,13 +6,13 @@
 // carried node's async wording where node 24's sync answer is a plain Error naming `src/`
 // (libexec/node-shim/internal/node-errors.cjs systemError). Relative names in a fresh directory, so the texts compare
 // as they stand.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('../lib/node-shim-helper.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-syserr-'));
 test.after(() => { fs.rmSync(root, { recursive: true, force: true }); });

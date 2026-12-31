@@ -28,7 +28,7 @@ const { clodeBuild } = require('../../../libexec/clode-build.cjs');
 const { cacheKey } = require('../../../libexec/clode-resolve.cjs');
 const { cacheSignature, extractorSigOf } = require('../../../libexec/clode-extract.cjs');
 const { providerPlatformOf } = require('../../../libexec/extract-claude-js.cjs');
-const { stateRoot } = require('../../state-root-helper.cjs');
+const { stateRoot } = require('../../lib/state-root-helper.cjs');
 
 // Stand up a fake provider bin + a pre-seeded extract cache so the real
 // resolve/extract path is a cache HIT (no extraction). Returns { env, cliPath }.

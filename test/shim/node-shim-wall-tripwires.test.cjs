@@ -249,12 +249,12 @@
 // commit range shows it PASSING (not skipping) at that point, so this was a genuine
 // regression Task 3 introduced, not a pre-existing gap.
 //
-// FIXED by routing `read()` through `test/oracle-models.cjs`'s `stageProviderCli()` —
+// FIXED by routing `read()` through `test/lib/oracle-models.cjs`'s `stageProviderCli()` —
 // exactly what the pre-Task-3 file did (see its old `resolveBundlePath`) — instead of a
 // direct `clodeCacheDir(env)/<pin>/graph.json` read. `stageProviderCli()` resolves the
 // provider BINARY via `CLODE_PROVIDER_BIN` (which `test/run.mjs` and CI's node-shim
 // oracle step both export directly, bypassing the redirected provider STORE entirely —
-// `test/provider-resolve.cjs`'s `storeDir()` never consults `CLODE_STATE_ROOT` on
+// `test/lib/provider-resolve.cjs`'s `storeDir()` never consults `CLODE_STATE_ROOT` on
 // purpose) and stages/extracts it under `os.tmpdir()` (via
 // `CLODE_ORACLE_STAGE_ROOT || path.join(os.tmpdir(), 'clode-oracle-stage')`), a location
 // `CLODE_STATE_ROOT` never touches. So this now works in the fast loop AND in the
@@ -296,7 +296,7 @@
 // `<bin> --version` (the same mechanism `libexec/inspect-claude-bundle.cjs`'s
 // `hostAppletVersion` uses for host tools — parse `\d+\.\d+\.\d+` out of stdout+stderr,
 // never assume a path shape) and compares it against `UPSTREAM_PIN` — read fresh via
-// `test/provider-resolve.cjs`'s `pinnedVersion()`, never a hard-coded `'2.1.251'` literal
+// `test/lib/provider-resolve.cjs`'s `pinnedVersion()`, never a hard-coded `'2.1.251'` literal
 // in this file, which would rot silently on the next pin bump (the exact
 // declared-not-derived defect this phase exists to remove). Three outcomes, in
 // `versionMismatchReason()` below (a pure decision function, unit-tested directly,
@@ -352,15 +352,15 @@
 // asserts nothing against a baseline; the version gate still runs, and still SKIPS
 // before `scanWalls()` ever sees a mismatched carve's `sources`.
 const test = require('node:test');
-const { freshHome } = require('../throwaway-home.cjs');
+const { freshHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { lexicalCodeMask } = require('../../libexec/scc-merge.cjs');
-const models = require('../oracle-models.cjs');
-const { pinnedVersion } = require('../provider-resolve.cjs');
+const models = require('../lib/oracle-models.cjs');
+const { pinnedVersion } = require('../lib/provider-resolve.cjs');
 const { BUNDLE_VERSION } = require('../../libexec/extract-claude-js.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
@@ -556,7 +556,7 @@ function deriveOwnModulePrefix() {
 // Reads graph.json, NOT cli.cjs (the 49MB graph RUNNER) — see the MIGRATED note
 // above for why that distinction is load-bearing, not cosmetic.
 //
-// FIX ROUND 4 (2026-09-04): resolution goes through test/oracle-models.cjs's
+// FIX ROUND 4 (2026-09-04): resolution goes through test/lib/oracle-models.cjs's
 // `stageProviderCli()` — exactly what the pre-Task-3 file did — and NOT a direct
 // `<clodeCacheDir>/<UPSTREAM_PIN>/graph.json` read, which is what rounds 1-3 used. See
 // the FIX ROUND 4 header note for the full story (a full-suite run proved the direct
@@ -681,7 +681,7 @@ function readGraphJson(env = process.env) {
   if (!bin) {
     return { skip: 'no upstream provider available locally — set CLODE_PROVIDER_BIN to a '
       + 'real claude binary (or run somewhere clode has already resolved a local '
-      + 'provider) to exercise this gate; see test/oracle-models.cjs' };
+      + 'provider) to exercise this gate; see test/lib/oracle-models.cjs' };
   }
 
   // Staging moved BEFORE the version check (FIX ROUND 6) — determineResolvedVersion()
@@ -700,7 +700,7 @@ function readGraphJson(env = process.env) {
   const reason = models.providerSkipReason(staged, 'no upstream provider available '
     + 'locally — set CLODE_PROVIDER_BIN to a real claude binary (or run somewhere clode '
     + 'has already resolved a local provider) to exercise this gate; see '
-    + 'test/oracle-models.cjs');
+    + 'test/lib/oracle-models.cjs');
   if (reason) return { skip: reason };
 
   // graph.json rides in staged.cacheDir (the extraction target that extractIfNeeded

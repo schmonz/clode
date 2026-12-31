@@ -21,7 +21,7 @@
 // version probe, and each again under -j 1). CONTROL: the 2.1.283 snippets verbatim plus one planted `["--files",
 // "--frobnicate"]` array, through the same extraction and the same runRg: it must be named.
 // The literal relative requires below are load-bearing for the production-gate population sweep
-// (test/guards-population.cjs).
+// (test/lib/guards-population.cjs).
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -31,7 +31,7 @@ const cp = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const P = require('../../scripts/lib/rg-probe.cjs');
 const rgn = require('../../libexec/rg-native.cjs');
-const { providerBin } = require('../provider-resolve.cjs');
+const { providerBin } = require('../lib/provider-resolve.cjs');
 const { decodeGraphRunner } = require('../../libexec/inspect-claude-bundle.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');

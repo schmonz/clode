@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs, LOADER } = require('../lib/node-shim-helper.cjs');
 
 function withProg(body, fn) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-vm-job-'));

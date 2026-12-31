@@ -127,7 +127,7 @@ sh spike/quickjs/qemu/stage-p3.sh
 #    port A: cannedSSE('PONG') for every /messages POST
 #    port B: body.includes(TOOL_ID) ? cannedSSE('TOOLDONE')
 #            : cannedToolUseSSE('Bash', {command:'echo AGENTIC-MARKER-NB64'}, TOOL_ID)
-#    (reuse test/mock-anthropic-helper.cjs builders; log every request body
+#    (reuse test/lib/mock-anthropic-helper.cjs builders; log every request body
 #    to JSONL; write PORT_A/PORT_B to spike/quickjs/vendor/dist/p3-ports.env)
 # 3. file server + guest run:
 python3 -m http.server 8080 --bind 127.0.0.1 --directory spike/quickjs &

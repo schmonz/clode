@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs, binLiteral } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, binLiteral } = require('../lib/node-shim-helper.cjs');
 
 const N = 200 * 1024; // > one pipe buffer (~64KB) with margin
 const RUN_TIMEOUT = 20000; // generous: a deadlock must show up as a bounded failure, not a CI hang

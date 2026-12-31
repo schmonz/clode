@@ -10,7 +10,7 @@
 // the real musl loader, whose SONAME that is). The NEEDED matters: it is what makes musl's loader read its own name
 // at PT_INTERP's p_vaddr (see interp-points-at-cache).
 // Gating is blink-build.test.cjs's: Linux x64 or arm64, or NetBSD x64 or arm64, or OpenBSD x64 (guests are x86-64; off x64 they are built with
-// the cross compiler of test/baude-guest.cjs, or taken prebuilt from BAUDE_GUESTS); online (it builds Blink) unless
+// the cross compiler of test/lib/baude-guest.cjs, or taken prebuilt from BAUDE_GUESTS); online (it builds Blink) unless
 // BLINK_BUILT names an already-built OUTDIR. Every run gets its own XDG_CACHE_HOME in a temp dir, so the real ~/.cache
 // is never touched.
 const test = require('node:test');
@@ -19,8 +19,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { hostWhy, compileGuest, renameLineRe } = require('../../baude-guest.cjs');
-const { LOADER_NAME, fixtureArgs } = require('../../baude-fixtures.cjs');
+const { hostWhy, compileGuest, renameLineRe } = require('../../lib/baude-guest.cjs');
+const { LOADER_NAME, fixtureArgs } = require('../../lib/baude-fixtures.cjs');
 const { blobulateBaude, readTrailer } = require('../../../libexec/baude-blobulate.cjs');
 
 const REPO = path.resolve(__dirname, '../../..');
@@ -51,7 +51,7 @@ function built() {
   return ctx;
 }
 
-// Builds the fixture `name` (test/baude-fixtures.cjs) to `out`, linked as upstream's claude is (see the top) for the
+// Builds the fixture `name` (test/lib/baude-fixtures.cjs) to `out`, linked as upstream's claude is (see the top) for the
 // musl ones; or takes it from $BAUDE_GUESTS.
 function link(name, out) {
   const loader = path.join(built().out, 'musl', 'lib', LOADER_NAME);
@@ -79,7 +79,7 @@ function elf(buf) {
 
 // A fresh temp dir per test: the guest fixture (hello unless a test names another), the blobulated baude, the cache
 // root (`opts.cache(d)`, if given, else <d>/cache), and `work`, an empty directory every run starts in (the user's
-// project, as it were). `fixture`: the guest's name in test/baude-fixtures.cjs. opts.mutate(buf): the linked program's
+// project, as it were). `fixture`: the guest's name in test/lib/baude-fixtures.cjs. opts.mutate(buf): the linked program's
 // bytes, changed.
 async function setup(t, fixture = 'hello-musl', opts = {}) {
   const c = built();

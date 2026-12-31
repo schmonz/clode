@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
-const oracle = require('../oracle-models.cjs');
+const oracle = require('../lib/oracle-models.cjs');
 
 // Default capture: run a built binary with the row's args (isolated HOME/store).
 function defaultRun(bin, args, opts) {

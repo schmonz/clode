@@ -24,7 +24,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { writeEntries } = require('../../libexec/unpack.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 

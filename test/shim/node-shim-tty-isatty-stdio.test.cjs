@@ -5,14 +5,14 @@
 // terminal stream over it (DIFF-ISATTY-DEVNULL; Windows CI 48241385343 judged it where no Windows pair tolerated it).
 // Every row hands the same fixture the same stdio under host node and under tjs; the PTY rows are
 // test/shim/node-shim-tty.test.cjs's.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, engineSpawn, runLoader, LOADER, REPO } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn, runLoader, LOADER, REPO } = require('../lib/node-shim-helper.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-isatty-'));
 test.after(() => { fs.rmSync(root, { recursive: true, force: true }); });

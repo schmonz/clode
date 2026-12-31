@@ -9,7 +9,7 @@
 //
 // What this file cannot do: compare against native. Native CellSegmenter exists
 // only inside Anthropic's Bun, so the ground truth is the screen, and that is
-// test/frame-oracle.cjs (measured 2026-09-24 on darwin-arm64: 0 differing
+// test/lib/frame-oracle.cjs (measured 2026-09-24 on darwin-arm64: 0 differing
 // cell-classes against native 2.1.278's initial frame, 3/3 runs, after 709 at
 // baseline). This file pins the CONTRACT so a later edit cannot drift from what
 // that measurement certified.
@@ -26,7 +26,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 
 const SHIM = path.join(REPO, 'libexec/bun-shim.cjs');
 

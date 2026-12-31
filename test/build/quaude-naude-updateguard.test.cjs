@@ -32,20 +32,20 @@
 //
 // Gates (clean skips, never failures): no tjs binary; no CLODE_PROVIDER_BIN.
 const { test, before, after } = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { freshHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { freshHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { exeName, naudeNotHere } = require('../built-binary.cjs');
+const { exeName, naudeNotHere } = require('../lib/built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
-const { tjsPath, REPO } = require('../node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { tjsPath, REPO } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
 const { toolResult, toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 const cpaths = require('../../libexec/clode-paths.cjs');
-const { stateRoot } = require('../state-root-helper.cjs');
-const { shellPath } = require('../tool-driver.cjs');
+const { stateRoot } = require('../lib/state-root-helper.cjs');
+const { shellPath } = require('../lib/tool-driver.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }

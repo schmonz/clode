@@ -1,7 +1,7 @@
 'use strict';
 // quaude's --debug log of an INTERACTIVE session, READ. The live-turn bugs of 2026-11-23 lived on paths only an
 // interactive session takes, so a -p turn's log (test/fidelity/debug-log-errors.test.cjs) cannot stand for it: a built
-// quaude in a pty, through test/tool-driver.cjs, whose gate (test/debug-log-gate.cjs) reads quaude's --debug-file and
+// quaude in a pty, through test/lib/tool-driver.cjs, whose gate (test/lib/debug-log-gate.cjs) reads quaude's --debug-file and
 // holds it to native's on the same session (or, where no native runs, to the absolute rules): boot, a typed turn that
 // runs one Read, `/tui fullscreen` (the renderer switch, a remount no -p path takes), then /quit, which must end the
 // session by itself.
@@ -13,7 +13,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { driveTool, ptyHarnessMissing, noteToolCells } = require('../tool-driver.cjs');
+const { driveTool, ptyHarnessMissing, noteToolCells } = require('../lib/tool-driver.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 
 const IREAD = { name: 'Read', input: { file_path: '' }, id: 'toolu_dbglog_read_1' };
@@ -27,7 +27,7 @@ test('quaude\'s --debug log of an interactive session (boot, a turn, /tui, /quit
     const use = { ...IREAD, input: { file_path: file } };
     const answered = (m) => toolResultText(m, use.id).includes('DEBUGLOG-NOTE-7');
     assertFailsOnMissingOutput(answered, use, 'interactive');
-    // the fidelity matrix's Read cell (interactive), when native ran this same session (test/tool-driver.cjs noteToolCells)
+    // the fidelity matrix's Read cell (interactive), when native ran this same session (test/lib/tool-driver.cjs noteToolCells)
     const noteCell = (label, side) => {
       if (side && side.turn) noteToolCells(label, side, [[use, answered(side.raw)]], side.status === 0 ? [] : [`${label}: the session did not run to /quit`]);
     };

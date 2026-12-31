@@ -8,9 +8,9 @@ const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { tjsBin } = require('../scripts/platform-tag.cjs');
+const { tjsBin } = require('../../scripts/platform-tag.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const LOADER = path.join(REPO, 'libexec/node-shim/loader.cjs');
 
 function tjsPath() {
@@ -24,7 +24,7 @@ function tjsPath() {
 }
 
 // isApeFile / wantsTrampoline: libexec/ape-exec.cjs, the one copy.
-const { isApeFile, wantsTrampoline } = require('../libexec/ape-exec.cjs');
+const { isApeFile, wantsTrampoline } = require('../../libexec/ape-exec.cjs');
 
 // Build the [command, argv] to spawn the engine, APE-aware. For a normal Mach-O/
 // ELF binary (or any binary on win32) this is just [tjs, args]; for an APE on a

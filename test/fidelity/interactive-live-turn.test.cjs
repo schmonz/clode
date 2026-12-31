@@ -3,7 +3,7 @@
 // render the streamed model response in the TUI. A mock CAN reach an interactive
 // turn (CORRECTED 2026-11-20: the old "validates credentials with claude.ai, so a
 // fake key spins forever" was a synchronous capture freezing the in-process mock;
-// test/tool-driver.cjs's interactive turn drives every tools-local call against
+// test/lib/tool-driver.cjs's interactive turn drives every tools-local call against
 // one). This row is about the REAL streaming API, so it does the real thing —
 // it drives native Claude Code and a built quaude under a pseudo-terminal using
 // the developer's OWN logged-in credentials, types a prompt whose answer is NOT
@@ -17,7 +17,7 @@
 // merits. It ALSO needs the render gate (CLODE_LIVE_RENDER, darwin-only —
 // see live-render-helper.cjs) since spawning the real bundle probes the
 // macOS Keychain there. It runs in a HOME of its own, as the developer's
-// login lent for the turn (test/borrowed-login.cjs): the Keychain is only read,
+// login lent for the turn (test/lib/borrowed-login.cjs): the Keychain is only read,
 // nothing is written anywhere of theirs. THE LOGIN COMES FROM THAT KEYCHAIN AND
 // NOWHERE ELSE, so off macOS no turn is started and both tests skip, saying so. (CORRECTED 2026-12-26: it used to run in the
 // real HOME, on the belief that a sandbox HOME is "Not logged in" whatever the
@@ -27,20 +27,20 @@
 // environment signal, not a quaude divergence.
 //
 const { test, before, after } = require('node:test');
-const { realHome } = require('../suite-home.cjs');
+const { realHome } = require('../lib/suite-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { quaudeVersion } = require('../live-frame-gate.cjs');
+const { quaudeVersion } = require('../lib/live-frame-gate.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
-const { borrowedTurn, loginPlatformProblem, loginProblem, quotaProblem, replies, replied } = require('../borrowed-login.cjs');
+const { borrowedTurn, loginPlatformProblem, loginProblem, quotaProblem, replies, replied } = require('../lib/borrowed-login.cjs');
 const { unjudged } = require('./matrix/recorded-reference.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
-const { buildProduct } = require('../built-binary.cjs');
-const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
+const { buildProduct } = require('../lib/built-binary.cjs');
+const { liveRenderSkipReason } = require('../lib/live-render-helper.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
-const { RENDERER, rendererFinding, rendererConditions } = require('../stated-renderer.cjs');
+const { RENDERER, rendererFinding, rendererConditions } = require('../lib/stated-renderer.cjs');
 
 // The answer must not appear in the prompt, so a rendered match cannot be the
 // echoed input line.
@@ -52,11 +52,11 @@ const ANSWER = '42';
 function nativeClaude() { return require('../../scripts/lib/native-oracle.cjs').resolveNativeClaude(); }
 const STRIP = /\x1b\[[0-9;?]*[a-zA-Z]|\x1b\][^\x07]*\x07|\x1b[=>P]|\x1b\][^\x1b]*/g;
 function lines(screen) { return screen.replace(STRIP, '').split(/\r?\n/).map((l) => l.replace(/\s+$/, '')); }
-// The model's answer rendered as its reply, never the input's echo or a clock (test/borrowed-login.cjs replied).
+// The model's answer rendered as its reply, never the input's echo or a clock (test/lib/borrowed-login.cjs replied).
 function renderedAnswer(screen) { return replied(lines(screen).join('\n'), ANSWER); }
 
-// Drive one real turn under a PTY, as the developer's login lent to a HOME of its own (test/borrowed-login.cjs). The real
-// home (test/suite-home.cjs; exempt by name in test/ci/suite-home-hermetic.test.cjs) is named only so that `security`
+// Drive one real turn under a PTY, as the developer's login lent to a HOME of its own (test/lib/borrowed-login.cjs). The real
+// home (test/lib/suite-home.cjs; exempt by name in test/ci/suite-home-hermetic.test.cjs) is named only so that `security`
 // finds their Keychain: nothing in it is written, and no setting, hook or MCP server of theirs is loaded.
 const lender = () => (realHome() || { HOME: os.homedir() }).HOME;
 async function liveTurn(cmd) {
@@ -84,7 +84,7 @@ before(async () => {
   if (!native) { SKIP = 'no pinned native Claude Code runs here'; return; }
   const nver = nativeVersion(native, { timeoutMs: VERSION_MS });
   NVER = /^(\d+\.\d+\.\d+)(?:\s|$)/.exec(nver)?.[1];
-  if (!NVER || NVER !== require('../provider-resolve.cjs').pinnedVersion()) { SKIP = 'native version does not match the upstream pin'; return; }
+  if (!NVER || NVER !== require('../lib/provider-resolve.cjs').pinnedVersion()) { SKIP = 'native version does not match the upstream pin'; return; }
 
   const cannotStart = loginProblem({ realHome: lender() });
   if (cannotStart) { SKIP = `no turn was started: ${cannotStart}`; return; }

@@ -26,7 +26,7 @@
 // 4 GB JIT builds a third, or takes BLINK_BUILT_HUGEJIT; the test of the eventfd emulation forced on (patch 0024)
 // builds a fourth, or takes BLINK_BUILT_EVENTFD_EMU.
 // Runs on Linux x64 and arm64, NetBSD x64 and arm64 and OpenBSD x64 hosts alike (Blink is built for the host; the
-// x86-64 guests are built with the cross compiler of test/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It
+// x86-64 guests are built with the cross compiler of test/lib/baude-guest.cjs off x64, or prebuilt: BAUDE_GUESTS). It
 // fetches the pinned Blink commit and the Alpine apk, so it is an online test: it skips under CLODE_OFFLINE=1 unless
 // BLINK_BUILT names an already-built OUTDIR (the output of build-blink.sh), which skips the build and the network.
 const test = require('node:test');
@@ -36,7 +36,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const { why, setup, guest, blinkOpts, buildStatic, runGuest } = require('../../blink-harness.cjs');
+const { why, setup, guest, blinkOpts, buildStatic, runGuest } = require('../../lib/blink-harness.cjs');
 
 const REPO = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');

@@ -1,6 +1,6 @@
 // A STALE ENGINE, simulated: the engine the last release (v0.20260831.1) shipped, as HEAD's code
 // sees it. Prepended as TEXT to a program that a real, current tjs then runs (and inserted after
-// line 1 of a copy of node-shim's loader by test/stale-build-host.cjs), so it must be plain
+// line 1 of a copy of node-shim's loader by test/lib/stale-build-host.cjs), so it must be plain
 // statements with no require and no module syntax.
 //
 // THE SHAPE IS DATA, MEASURED, AND PINNED: SHAPE, below, is what the pinned release's macos-arm64

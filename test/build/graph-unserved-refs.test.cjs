@@ -160,7 +160,7 @@ test('serving assets that the scan never sees referenced is a refusal', () => {
 
 // ---- layer 2: real providers -------------------------------------------------
 
-// The providers this suite was handed (test/provider-resolve.cjs: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, then the
+// The providers this suite was handed (test/lib/provider-resolve.cjs: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, then the
 // pinned version exactly), then the global npm install, then the golden-sha fixture store. Skipping says WHERE we
 // looked: a gate that checks somewhere the code does not is a coin flip, not a test.
 //
@@ -174,13 +174,13 @@ function providers() {
   const found = [];
   const seen = new Set();
   const add = (p) => { if (p && fs.existsSync(p) && !seen.has(p)) { seen.add(p); found.push(p); } };
-  for (const p of require('../provider-resolve.cjs').providers(process.env)) add(p);
+  for (const p of require('../lib/provider-resolve.cjs').providers(process.env)) add(p);
   try {
     add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
       { encoding: 'utf8' }).trim());
   } catch { /* none on this box; the skip message says so */ }
   try {
-    const { VERSIONS, providerBin } = require('../golden-shas-lib.cjs');
+    const { VERSIONS, providerBin } = require('../lib/golden-shas-lib.cjs');
     for (const v of VERSIONS) add(providerBin(v));
   } catch { /* fixture lib unavailable */ }
   return found;

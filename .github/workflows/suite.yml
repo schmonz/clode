@@ -35,7 +35,7 @@ on:
         required: false
         default: ""
 
-# NO CLAUDE CODE IN THIS WORKFLOW UPDATES ITS OWN INSTALL (test/updater-off.cjs): the outermost ambient default, so
+# NO CLAUDE CODE IN THIS WORKFLOW UPDATES ITS OWN INSTALL (test/lib/updater-off.cjs): the outermost ambient default, so
 # every process every job starts inherits it, scripts outside the test runner included. A test that exercises the
 # updater removes it by name (updaterOff(env, because)); test/ci/autoupdater-off-gate.test.cjs holds every workflow to it.
 env:
@@ -240,7 +240,7 @@ jobs:
         run: |
           npm ci --prefix deps/claude
           npm ci --prefix deps/clode
-      # Provider-gated tests (test/provider-resolve.cjs) were this suite's largest dark
+      # Provider-gated tests (test/lib/provider-resolve.cjs) were this suite's largest dark
       # surface — 43 of 84 skips at last count, none of them ever running here because
       # this job installed no provider and set no CLODE_PROVIDER_BIN. Same provisioning
       # every other CI site uses (scripts/stage-provider.mjs, same as the
@@ -270,7 +270,7 @@ jobs:
       # agentic-grep-glob judges quaude against native only where it may run native's own turns (CLODE_E2E_NATIVE=1),
       # and it runs CLODE_PROVIDER_BIN as that native. The minimised carve above cannot run, so this row's provider is
       # the full one it was made from: the fidelity matrix's Grep and Glob cells on darwin-arm64 need both. No tokens and
-      # no login Keychain: every turn is mocked, and test/suite-home.cjs puts a `security` stub first on PATH.
+      # no login Keychain: every turn is mocked, and test/lib/suite-home.cjs puts a `security` stub first on PATH.
       - name: Judge Grep and Glob against native too (CLODE_E2E_NATIVE, the full provider; macOS)
         if: runner.os == 'macOS'
         run: |
@@ -341,7 +341,7 @@ jobs:
         env:
           CLODE_GATES_REPORT: ${{ runner.temp }}/gates
         # The step's summary file is made for this step alone, by the runner's user and writable only by it, and `su`
-        # hands its name on: a test that adds a line (test/gha-annotate.cjs) would die of EACCES. Root opens it here,
+        # hands its name on: a test that adds a line (test/lib/gha-annotate.cjs) would die of EACCES. Root opens it here,
         # because the hand-over step had a file of its own. (test/ci/ci-matrix-reports.test.cjs holds this.)
         run: |
           chmod a+w "$GITHUB_STEP_SUMMARY"

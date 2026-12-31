@@ -87,7 +87,7 @@ function startMockAnthropic(opts = {}) {
       // keying the reply off the request content; default stays the single
       // canned text turn.
       if (req.method === 'POST' && /\/messages$/.test(req.url.split('?')[0])) {
-        // opts.respond may return a Promise: a reply that waits on the client's own state (test/tool-driver.cjs
+        // opts.respond may return a Promise: a reply that waits on the client's own state (test/lib/tool-driver.cjs
         // waitForLog) before it is sent.
         Promise.resolve(opts.respond ? opts.respond(body) : cannedSSE(text)).then((reply) => send(reply),
           (e) => { res.writeHead(500, { 'content-type': 'text/plain' }); res.end(String(e && e.stack || e)); });

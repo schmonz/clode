@@ -10,7 +10,7 @@
 //     there is no GUI modal to hang on off darwin.
 //   - network: universal, and the genuinely remaining reason -- but most of
 //     these tests drive an in-process mock Anthropic server
-//     (test/mock-anthropic-helper.cjs) and touch no network at all.
+//     (test/lib/mock-anthropic-helper.cjs) and touch no network at all.
 //
 // So the platform condition below is Keychain-shaped (darwin only), never
 // network-shaped. A test that ALSO touches the real network on its own merits

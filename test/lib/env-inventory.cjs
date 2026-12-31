@@ -7,7 +7,7 @@
 // name spelled LITERALLY next to `env.`/`env[`, so shipped code that reads env through one
 // level of indirection (`env[req.overrideEnv]`, `tjs.env[name]`, `env[REEXEC_SENTINEL]`)
 // was invisible to it: seven shipped names carried no verdict and the ratchet could never
-// fire for them. test/env-indirect.cjs is the second, independent detector that finds those
+// fire for them. test/lib/env-indirect.cjs is the second, independent detector that finds those
 // sites and requires each to be RECORDED; its names are folded in below so an indirectly
 // read name needs a verdict exactly like a directly read one. Neither half is enough alone:
 // this one is derived-but-blind-to-indirection, that one is recorded-but-cross-checked.
@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { indirectReads } = require('./env-indirect.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const READ = /(?:process\.)?env(?:ironment)?\s*[.[]\s*["']?(CLODE_[A-Z0-9_]+)["']?\s*\]?/g;
 // SHELL READS THE SAME CORPUS, IN A SYNTAX THE ABOVE CANNOT SEE. `$CLODE_X` /
 // `${CLODE_X:-}` is a real read of the real environment, and scripts/ has shell files
@@ -64,7 +64,7 @@ function indexEnvReads() {
         // Repo-relative paths are POSIX here, ALWAYS — replace every backslash rather than
         // path.sep, since path.sep is '/' on this (POSIX) host and a path.sep-only replace
         // would be a no-op that could never be exercised without a real Windows box. This is
-        // the exact defect that broke test/guards-population.cjs on Windows CI (run
+        // the exact defect that broke test/lib/guards-population.cjs on Windows CI (run
         // 34762646884); see test/ci/windows-path-ratchet.test.cjs for the house shape.
         const rel = path.relative(REPO, f).split('\\').join('/');
         if (!idx.get(k)[tag].includes(rel)) idx.get(k)[tag].push(rel);

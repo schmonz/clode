@@ -1,7 +1,7 @@
 'use strict';
 // THE GATE ON THE FORCED-WIN32 PASS ITSELF.
 //
-// The pass (test/forced-win32.cjs + test/forced-win32-preload.cjs, run by test/run.mjs
+// The pass (test/lib/forced-win32.cjs + test/lib/forced-win32-preload.cjs, run by test/run.mjs
 // straight after the main suite) exists because FOUR consecutive rounds of Windows-only
 // CI failures were POSIX assumptions in TEST code that no local run could reach. Its own
 // failure mode is the one this repo keeps paying for: a gate that runs, reports green,
@@ -27,7 +27,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const { defineGuard, guardTests } = require('../guard.cjs');
-const F = require('../forced-win32.cjs');
+const F = require('../lib/forced-win32.cjs');
 const REPO = path.join(__dirname, '../..');
 const mkdtemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clode-forced-win32-'));
 
@@ -234,7 +234,7 @@ test('CONTROL: a file that throws at require time, and one with no tests, are RE
     const fine = w('fine.test.cjs', "require('node:test').test('fine', () => {});\n");
     const env = { ...process.env };
     for (const k of Object.keys(env)) if (k.startsWith('NODE_TEST_')) delete env[k];
-    const run = (...files) => spawnSync(process.execPath, [path.join(__dirname, '..', 'forced-win32.cjs'), '--run', ...files],
+    const run = (...files) => spawnSync(process.execPath, [path.join(__dirname, '..', 'lib', 'forced-win32.cjs'), '--run', ...files],
       { env, encoding: 'utf8' });
     const red = run(throws, empty, fine);
     assert.notStrictEqual(red.status, 0, red.stdout + red.stderr);
@@ -395,7 +395,7 @@ const WIRING_GUARD = defineGuard({
   name: 'forced-win32-wiring',
   floor: 7,
   read: () => ({
-    pass: fs.readFileSync(path.join(__dirname, '..', 'forced-win32.cjs'), 'utf8'),
+    pass: fs.readFileSync(path.join(__dirname, '..', 'lib', 'forced-win32.cjs'), 'utf8'),
     run: fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8'),
   }),
   scan: (i) => {
@@ -411,7 +411,7 @@ const WIRING_GUARD = defineGuard({
         + 'pass whose limits live only in a commit message reads as Windows coverage');
     }
     rule(/forced-win32\.cjs/.test(i.run),
-      'test/run.mjs no longer derives the forced set from test/forced-win32.cjs');
+      'test/run.mjs no longer derives the forced set from test/lib/forced-win32.cjs');
     rule(/PRELOAD/.test(i.run),
       'test/run.mjs no longer passes the preload to the second `node --test`, so the pass '
       + 'runs with the real platform and proves nothing');

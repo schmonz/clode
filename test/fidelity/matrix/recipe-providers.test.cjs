@@ -1,5 +1,5 @@
 'use strict';
-require('../../suite-home.cjs').applySuiteHome();
+require('../../lib/suite-home.cjs').applySuiteHome();
 // The static map of which test reports which row (recipe-providers.cjs), held to what the matrix records when a provider runs.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -13,7 +13,7 @@ const REPO = path.resolve(__dirname, '..', '..', '..');
 
 const PROVIDER = (rows, call = `judgeCells({ rows: ${rows}, reference: 'upstream', referenceVersion: PIN, referenceOutput: 'a' }, { reference: () => {}, subject: () => {} });`) => `
 const { judgeCells, guardCells } = require(${JSON.stringify(path.join(__dirname, 'differential.cjs'))});
-const PIN = require(${JSON.stringify(path.join(REPO, 'test', 'provider-resolve.cjs'))}).pinnedVersion();
+const PIN = require(${JSON.stringify(path.join(REPO, 'test', 'lib', 'provider-resolve.cjs'))}).pinnedVersion();
 // judgeCells({ rows: ['recipe:A1'] }) in a comment reports nothing
 const said = "judgeCells({ rows: ['recipe:B1'] })";
 ${call}

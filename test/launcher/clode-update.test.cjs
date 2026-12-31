@@ -127,7 +127,7 @@ function fixture() {
   fs.mkdirSync(home, { recursive: true });
 
   const claudeSrc = path.join(repo, V, PLAT, 'claude');
-  const mk = spawnSync(NODE, [path.join(REPO_ROOT, 'test', 'mkfixture.cjs'), claudeSrc, 'v'],
+  const mk = spawnSync(NODE, [path.join(REPO_ROOT, 'test', 'lib', 'mkfixture.cjs'), claudeSrc, 'v'],
     { encoding: 'utf8' });
   assert.strictEqual(mk.status, 0, 'mkfixture built the fake provider binary');
   const sum = sha(claudeSrc);
@@ -320,7 +320,7 @@ function addVersion(fx, ver) {
   const dir = path.join(fx.repo, ver, PLAT);
   fs.mkdirSync(dir, { recursive: true });
   const src = path.join(dir, 'claude');
-  const mk = spawnSync(NODE, [path.join(REPO_ROOT, 'test', 'mkfixture.cjs'), src, 'v'],
+  const mk = spawnSync(NODE, [path.join(REPO_ROOT, 'test', 'lib', 'mkfixture.cjs'), src, 'v'],
     { encoding: 'utf8' });
   assert.strictEqual(mk.status, 0, 'mkfixture built the extra provider binary');
   const sum = sha(src);

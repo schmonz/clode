@@ -3,7 +3,7 @@
 //
 // node fires 'exit' before the child's stdio has closed, so output collected by then can be missing its tail.
 // node-shim-oracle (CI 44460009323) failed exactly so ('ready\n' collected, 'resumed' printed and lost to the race),
-// and the same shape sat in about twenty files under test/. They use test/spawn-collect.cjs (resolves on 'close') now;
+// and the same shape sat in about twenty files under test/. They use test/lib/spawn-collect.cjs (resolves on 'close') now;
 // this gate keeps the shape from coming back.
 //
 // THE RULE, lexical and stated once: any `<id>.on('exit'` / `<id>.once('exit'` (any receiver but `process`), whatever
@@ -47,7 +47,7 @@ function scanSources(files) {
       const before = lines.slice(from, i + 1).join('\n');
       if (collects.test(before)) {
         findings.push(`${rel}:${i + 1}: collects ${m[1]}'s output and acts on 'exit', which can fire before its stdio `
-          + `closes; use test/spawn-collect.cjs (or 'close'): ${line.trim().slice(0, 120)}`);
+          + `closes; use test/lib/spawn-collect.cjs (or 'close'): ${line.trim().slice(0, 120)}`);
       }
     });
   }

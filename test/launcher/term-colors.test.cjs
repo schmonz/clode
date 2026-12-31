@@ -18,8 +18,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { colorLevel, has256Colors } = require('../../libexec/node-shim/internal/term-colors.cjs');
 const { sgrParamsTo16, sgr16Rewriter, rgbToAnsi256, ansi256ToAnsi } = require('../../libexec/unicode-text.cjs');
-const { skipUnlessTjs, tjsPath, LOADER } = require('../node-shim-helper.cjs');
-const { ptyRun } = require('../node-shim-tty-helper.cjs');
+const { skipUnlessTjs, tjsPath, LOADER } = require('../lib/node-shim-helper.cjs');
+const { ptyRun } = require('../lib/node-shim-tty-helper.cjs');
 
 const FIXTURE = path.join(path.dirname(__dirname), 'fixtures', 'theme-picker-native-2.1.332.bin');
 // What counts as a code a 16-colour terminal misreads: 38/48/58 with a 5 or 2 sub-mode, either spelling.

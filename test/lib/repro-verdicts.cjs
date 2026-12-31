@@ -6,7 +6,7 @@
 //
 // A cache that returns a different object than a fresh compile is the one failure mode
 // that matters, and "build twice, compare the whole binary" is the only check that catches
-// it without trusting the cache's own accounting. test/repro-double-build.cjs does the
+// it without trusting the cache's own accounting. test/lib/repro-double-build.cjs does the
 // building; this file records what each of the 44 legs is KNOWN to do, what that knowledge
 // rests on, and refuses to let a leg quietly lose ground.
 //
@@ -32,7 +32,7 @@
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 const REPRODUCIBLE = 'reproducible';
 const KNOWN_NOT_REPRODUCIBLE = 'known-not-reproducible';
@@ -74,7 +74,7 @@ const VERDICTS = {
       bytes: 5_464_448, date: '2026-09-20',
       config: 'wasm/mimalloc/ffi at build-tjs defaults, as the leg ships',
       where: 'host darwin/arm64 (Darwin 27), two full builds 76.2s + 48.6s, 372 objects, '
-        + 'via test/repro-double-build.cjs --leg darwin-arm64',
+        + 'via test/lib/repro-double-build.cjs --leg darwin-arm64',
     }],
     // WHAT A RECORDED sha256 IS, and is not. It is evidence that TWO BUILDS IN ONE RUN
     // agreed — not a value a future run must re-match. Measured the same day, from the red
@@ -87,7 +87,7 @@ const VERDICTS = {
     // -ffile-prefix-map, which is supported and used nowhere.
     // THE STRONGER TIER, measured 2026-09-20 — its own FIELD, not a fourth grain. `grain`
     // says WHAT was compared (whole binary); this says UNDER WHICH PERTURBATION it held.
-    // Earned by `node test/repro-double-build.cjs --leg darwin-arm64 --perturb path`, which
+    // Earned by `node test/lib/repro-double-build.cjs --leg darwin-arm64 --perturb path`, which
     // relocates the vendored source tree, the output dir AND the build root between the two
     // phases, to a path of a DIFFERENT LENGTH, and then requires byte-identical output.
     pathIndependent: {
@@ -96,7 +96,7 @@ const VERDICTS = {
       config: 'wasm/mimalloc/ffi at build-tjs defaults, as the leg ships',
       where: 'host darwin/arm64 (Darwin 27), Apple clang 21.0.0, two full builds from two '
         + 'DIFFERENT absolute paths (238.7s), 372 of 372 objects compiled in EACH phase (the '
-        + 'work floor), 0 of 372 objects differing, via test/repro-double-build.cjs --leg '
+        + 'work floor), 0 of 372 objects differing, via test/lib/repro-double-build.cjs --leg '
         + 'darwin-arm64 --perturb path. The engine carries 151 /clode/... sentinel paths and '
         + 'ZERO paths from the machine that built it.',
     },
@@ -229,7 +229,7 @@ const VERDICTS = {
     verdict: UNPROVEN, grain: 'none', cadence: 'none',
     because: 'never measured, and the CHEAPEST leg still out of reach — an alpine container '
       + 'on a native x64 runner, an 8-9 minute job, and a PUBLISHED artifact. The blocker is '
-      + 'not cost: test/repro-double-build.cjs drives scripts/build-tjs.cjs natively on the '
+      + 'not cost: test/lib/repro-double-build.cjs drives scripts/build-tjs.cjs natively on the '
       + "job host, and this leg's engine is built INSIDE the alpine container. Running it "
       + 'natively would double-build the ubuntu-glibc engine and label it linux-x64-musl. '
       + 'This is the next leg to wire, and wiring it means teaching the runner to drive the '
@@ -326,7 +326,7 @@ const VERDICTS = {
 // ---- the recorded baselines — the ONLY deliberate edit that moves a leg's ground -------
 //
 // Same idiom as UNMIGRATED_BASELINE / UNCONTROLLED_GATE_BASELINE in
-// test/guards-population.cjs, with the direction flipped where the direction is flipped:
+// test/lib/guards-population.cjs, with the direction flipped where the direction is flipped:
 // reproducible legs are meant to go UP, unproven legs are meant to go DOWN, and the ratchet
 // calls out movement the GOOD way too, so progress cannot quietly leave the baseline stale.
 //
@@ -481,7 +481,7 @@ function legNamesFromManifest() {
 // a verdict is. `os` comes from the CI tier of scripts/tjs-legs.mjs, so a leg scheduled
 // here runs on the same runner image its per-push build does.
 // WHAT THE RUNNER CAN ACTUALLY MEASURE, and the lie it would otherwise tell.
-// test/repro-double-build.cjs drives scripts/build-tjs.cjs NATIVELY on whatever host the
+// test/lib/repro-double-build.cjs drives scripts/build-tjs.cjs NATIVELY on whatever host the
 // job runs on. It does not start a cross-platform-actions VM, does not enter an alpine
 // container, does not build an osxcross image, and does not bake inside a qemu guest —
 // every one of which is how some leg's engine is really produced. Point the runner at
@@ -519,7 +519,7 @@ function matrixForLegs(names, why) {
     const mech = nonNativeMechanism(rec);
     if (mech) {
       throw new Error(`${why}: leg '${leg}' declares '${mech}', so its engine is NOT built `
-        + 'natively on the job host. test/repro-double-build.cjs would double-build the '
+        + 'natively on the job host. test/lib/repro-double-build.cjs would double-build the '
         + "HOST's engine and label the verdict '" + leg + "' — an untrue verdict, which is "
         + 'worse than no verdict. Measuring it needs the double-build driven inside that '
         + "leg's own build mechanism (see .github/actions/build-leg), which this gate does "
@@ -595,7 +595,7 @@ function ratchetVerdicts(counts, reproducibleBaseline, unprovenBaseline) {
       + `recorded baseline of ${reproducibleBaseline}. A leg was DEMOTED. That is either a `
       + 'real regression (re-measure it and record `known-not-reproducible` with the '
       + 'reason), or someone quietly downgraded a verdict to make a red go away. Lowering '
-      + 'REPRODUCIBLE_BASELINE in test/repro-verdicts.cjs is the deliberate edit that '
+      + 'REPRODUCIBLE_BASELINE in test/lib/repro-verdicts.cjs is the deliberate edit that '
       + 'allows it, and it wants the measurement recorded beside it.' };
   }
   if (unproven > unprovenBaseline) {
@@ -622,7 +622,7 @@ function ratchetVerdicts(counts, reproducibleBaseline, unprovenBaseline) {
 
 // ---- judging a REAL observation against a recorded verdict -------------------------------
 //
-// PURE. `observed` is whatever test/repro-double-build.cjs's doubleBuildEngine() returned.
+// PURE. `observed` is whatever test/lib/repro-double-build.cjs's doubleBuildEngine() returned.
 // This is the half that makes the manifest a GATE rather than a document: a leg recorded
 // `reproducible` whose double-build comes back differing is a hard finding.
 function judgeObservation(entry, observed) {
@@ -726,15 +726,15 @@ function scanScheduling({ workflow, verdicts }) {
   }
 
   examined++;
-  if (!/node test\/repro-double-build\.cjs --leg/.test(workflow)) {
-    findings.push('.github/workflows/repro.yml never invokes `node test/repro-double-build.cjs '
+  if (!/node test\/lib\/repro-double-build\.cjs --leg/.test(workflow)) {
+    findings.push('.github/workflows/repro.yml never invokes `node test/lib/repro-double-build.cjs '
       + '--leg` — the workflow exists but measures nothing');
   }
 
   examined++;
-  if (!/node test\/repro-verdicts\.cjs --matrix/.test(workflow)) {
+  if (!/node test\/lib\/repro-verdicts\.cjs --matrix/.test(workflow)) {
     findings.push('.github/workflows/repro.yml does not derive its matrix from '
-      + '`node test/repro-verdicts.cjs --matrix` — a leg list retyped into YAML is a second '
+      + '`node test/lib/repro-verdicts.cjs --matrix` — a leg list retyped into YAML is a second '
       + 'copy of the cadence field and rots the first time a leg is renamed');
   }
 
@@ -756,7 +756,7 @@ function scanScheduling({ workflow, verdicts }) {
 }
 
 // THE GUARDS THEMSELVES LIVE IN test/ci/repro-verdicts.test.cjs, NOT HERE — deliberately, and
-// for two reasons. (1) test/guards-population.cjs's migration classifier defines "registers
+// for two reasons. (1) test/lib/guards-population.cjs's migration classifier defines "registers
 // a guard" as a file that destructures defineGuard from guard.cjs AND calls it directly, and
 // its own header records the constraint: "not a shared factory function migrated files
 // merely call into". A guard defined here and merely re-exported would leave the test file
@@ -784,8 +784,8 @@ if (require.main === module) {
     const names = [...new Set(value.split(',').map((n) => n.trim()).filter(Boolean))];
     process.stdout.write(`${JSON.stringify(matrixForLegs(names, '--matrix-legs'))}\n`);
   } else {
-    process.stderr.write(`usage: node test/repro-verdicts.cjs --matrix <${CADENCES.join('|')}>\n`
-      + '       node test/repro-verdicts.cjs --matrix-legs <leg[,leg...]>\n');
+    process.stderr.write(`usage: node test/lib/repro-verdicts.cjs --matrix <${CADENCES.join('|')}>\n`
+      + '       node test/lib/repro-verdicts.cjs --matrix-legs <leg[,leg...]>\n');
     process.exitCode = 2;
   }
 }

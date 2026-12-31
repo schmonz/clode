@@ -38,7 +38,7 @@ Two live shapes exist, pick whichever fits:
 
 **a1. Shim-primitive shape** — a small fixture body run once under host node
 (the reference) and once under `tjs run node-shim/loader.cjs` (the shim under
-test), via `test/node-shim-helper.cjs`'s `runLoader`/`skipUnlessTjs`. This is
+test), via `test/lib/node-shim-helper.cjs`'s `runLoader`/`skipUnlessTjs`. This is
 the shape of Task 5's real tests:
 - `test/shim/node-shim-large-output.test.cjs` (RECIPE C2) — spawn/read/write with a
   >64KB payload, asserting exact byte-for-byte match against the node
@@ -83,7 +83,7 @@ test('<row action>, matching node', (t) => {
 
 **a2. Full-CLI shape** — when the row needs the actual bundled `cli.cjs`
 (a real agentic turn against a mock Anthropic server), use
-`test/oracle-models.cjs`'s `stageProviderCli()` +
+`test/lib/oracle-models.cjs`'s `stageProviderCli()` +
 `runNaudeModelAsync()`/`runQuaudeModelAsync()`. This is the shape of
 `test/shim/node-shim-roundtrip-oracle.test.cjs`:
 
@@ -129,24 +129,24 @@ have.
 Use this when the row is about what actually *renders* under a real
 pseudo-terminal: TUI paint, slash-command output, repaint-on-close, resize,
 trust-prompt keystrokes. These build a real quaude (`clode build`) and drive
-it under `test/tui-screen.cjs` (a real `node-pty` + `@xterm/headless` VT100
-emulator) via `test/e2e-pty.cjs`'s `captureSession()` (or `captureBoot()` for
+it under `test/lib/tui-screen.cjs` (a real `node-pty` + `@xterm/headless` VT100
+emulator) via `test/lib/e2e-pty.cjs`'s `captureSession()` (or `captureBoot()` for
 the boot screen alone), asserting a **rendered-frame marker** in the frame's
 text (`frameText(frame)`) — never model prose. Real exports:
 `seedClaudeProfile(home, opts)`, `captureSession(sbx, opts)`,
 `captureBoot(sbx, opts)`, `frameText(frame)`, where `sbx` is a `sandbox()` from
-`test/e2e.cjs` (`{dir, home, stateRoot, env}`). Live examples:
+`test/lib/e2e.cjs` (`{dir, home, stateRoot, env}`). Live examples:
 `test/e2e/e2e-tui-tjs.test.cjs` and this task's
 `test/fidelity/stale-frames.pty.test.cjs`.
 
 **Never a fixed window.** A session is a script of steps (`send` a hex
 keystroke, optionally held `until` some text is on screen; `resize`;
 `signal`; `wait`), and each step's frame is taken once the TUI's output for
-that step has been heard and has then gone quiet (see `test/tui-screen.cjs`'s
+that step has been heard and has then gone quiet (see `test/lib/tui-screen.cjs`'s
 `SCRIPT_DEFAULTS` for the measured windows). The old form, "read the screen
 `seconds` after spawn, keys at `@<delay>`", is a guess about the box's speed
 that a loaded box outruns: `test/e2e/frame-diff.test.cjs` took a BLANK frame that
-way in a full-suite run. `test/e2e-pty.cjs` refuses a `seconds` window without
+way in a full-suite run. `test/lib/e2e-pty.cjs` refuses a `seconds` window without
 a written `fixedWindowBecause`, and `test/ci/fixed-window-captures.test.cjs` holds
 every such reason in `test/**` to an allowlist. Assert the frame `settled`: a
 frame taken at its step's cap is a step the TUI never answered.
@@ -166,12 +166,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { sandbox, REPO } = require('../e2e.cjs');           // or './e2e.cjs' outside fidelity/
-const { seedClaudeProfile, captureSession, frameText } = require('../e2e-pty.cjs');
-const { providerBin, skipReason } = require('../provider-resolve.cjs');   // the PINNED provider, never `claude` from PATH
-const { tjsPath } = require('../node-shim-helper.cjs');
-const { buildProduct } = require('../built-binary.cjs');
-const { liveRenderSkipReason } = require('../live-render-helper.cjs');   // or './live-render-helper.cjs' outside fidelity/
+const { sandbox, REPO } = require('../lib/e2e.cjs');           // or './e2e.cjs' outside fidelity/
+const { seedClaudeProfile, captureSession, frameText } = require('../lib/e2e-pty.cjs');
+const { providerBin, skipReason } = require('../lib/provider-resolve.cjs');   // the PINNED provider, never `claude` from PATH
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
+const { buildProduct } = require('../lib/built-binary.cjs');
+const { liveRenderSkipReason } = require('../lib/live-render-helper.cjs');   // or './live-render-helper.cjs' outside fidelity/
 
 let SKIP = null, SCREEN = '', SETTLED = false, SBX = null, DIR = null;
 before(async () => {
@@ -207,7 +207,7 @@ test('<row: a rendered-frame marker appears/disappears as expected>', (t) => {
 ```
 
 **Two-sided repaint checks.** Use `captureSessions()` from
-`test/frame-oracle.cjs` with a script from `test/fidelity/sessions.cjs`.
+`test/lib/frame-oracle.cjs` with a script from `test/fidelity/sessions.cjs`.
 It seeds separate homes with a mock API key and directs both clients to
 the same loopback mock. `judgeSessions()` compares every settled frame and
 names the first differing step, row and cell. See
@@ -233,7 +233,7 @@ engine and harness installed, use
 Use this when the row necessarily involves what the *model* does (a 3-4 turn
 conversation, an MCP tool call, a subagent) — the model's wording is not
 reproducible or worth asserting on. Convert to a test against a **mock**
-Anthropic server (`test/mock-anthropic-helper.cjs`'s `startMockAnthropic()`)
+Anthropic server (`test/lib/mock-anthropic-helper.cjs`'s `startMockAnthropic()`)
 with a **canned** scripted response, so the "model" side is fully
 deterministic, and assert only the client-observable side effect: a file was
 written with expected content, a specific tool was dispatched (inspect
@@ -247,7 +247,7 @@ actually runs → its real stdout flows back in the `tool_result` → a final
 specific marker strings (`TOOLDONE`, never "bash output unavailable") — not
 what the model "said" about the tool result.
 
-Skeleton (building on `test/oracle-models.cjs`'s `runQuaudeModelAsync`, or a
+Skeleton (building on `test/lib/oracle-models.cjs`'s `runQuaudeModelAsync`, or a
 built binary via `runBinaryAsync`):
 
 ```js

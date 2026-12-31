@@ -3,9 +3,9 @@
 // extract_if_needed (in-process extract-on-change caching). Mirrors the sh-side
 // coverage in test/test_selfupdate.bats (miss/hit/provider-upgrade/shim-refresh)
 // and test/test_keying.bats (extractor-sig change re-extracts an unchanged binary).
-// Real "bundle" fixtures come from test/mkfixture.cjs.
+// Real "bundle" fixtures come from test/lib/mkfixture.cjs.
 const { test } = require('node:test');
-const { throwawayHome } = require('../throwaway-home.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -25,7 +25,7 @@ function setup(label) {
   const libexec = path.join(root, 'libexec');
   fs.cpSync(path.join(REPO, 'libexec'), libexec, { recursive: true });
   const bin = path.join(root, 'claude');
-  execFileSync(NODE, [path.join(REPO, 'test', 'mkfixture.cjs'), bin, label]);
+  execFileSync(NODE, [path.join(REPO, 'test', 'lib', 'mkfixture.cjs'), bin, label]);
   const cacheDir = path.join(root, 'cache', 'KEY');
   return { root, libexec, bin, cacheDir };
 }
@@ -81,7 +81,7 @@ test('provider upgrade (new binary sig via new key) re-extracts to the new label
     run(s); // warm v1
     // A provider upgrade lands in a NEW cache key dir (the sh keys off the binary);
     // rewrite the fixture and extract into a fresh cacheDir.
-    execFileSync(NODE, [path.join(REPO, 'test', 'mkfixture.cjs'), s.bin, 'v2-updated']);
+    execFileSync(NODE, [path.join(REPO, 'test', 'lib', 'mkfixture.cjs'), s.bin, 'v2-updated']);
     s.cacheDir = path.join(s.root, 'cache', 'KEY2');
     run(s);
     const r = boot(s.cacheDir);

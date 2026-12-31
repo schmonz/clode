@@ -25,7 +25,7 @@
 #   2.1.251  the pin from 2026-09-01 (585244d) to 2026-09-26. Carved, merged, built and
 #            shipped, exercised on every push while it was the pin.
 #   2.1.252  `clode build` DIED in the SCC merge on 2026-09-03 (`compiling __clode-scc-2.js
-#            failed: invalid property name`; test/provider-resolve.cjs records it). The
+#            failed: invalid property name`; test/lib/provider-resolve.cjs records it). The
 #            earliest version measured broken.
 #   2.1.257  `clode build` DIED in the SCC merge on 2026-09-01 — QuickJS rejected the
 #            merged file with "invalid property name". Every leg that stages a provider

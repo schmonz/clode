@@ -1,5 +1,5 @@
 'use strict';
-const { esmHref } = require('../esm-href.cjs');
+const { esmHref } = require('../lib/esm-href.cjs');
 // Characterization: the loader's minimal ESM->CJS transpile + Intl.Segmenter
 // polyfill let the ESM-only text deps in deps/claude (string-width / strip-ansi and
 // their ESM graph) load and run under tjs with results identical to the genuine
@@ -13,7 +13,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 const ESC = String.fromCharCode(27);
 const INPUTS = ['PONG', 'hello world', ESC + '[31mred' + ESC + '[0m', '古池や', 'a' + '\u0301'];

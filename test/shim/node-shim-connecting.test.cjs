@@ -11,8 +11,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { engineSpawn, skipUnlessTjs, LOADER, REPO } = require('../node-shim-helper.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { engineSpawn, skipUnlessTjs, LOADER, REPO } = require('../lib/node-shim-helper.cjs');
 
 const PROBE = path.join(__dirname, '..', 'fixtures/connecting-probe.cjs');
 const ROWS = require(PROBE);

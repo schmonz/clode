@@ -19,7 +19,7 @@ function walk(root, { ignore = [], fsm = realFs } = {}) {
   // the exact/prefix-at-a-path-boundary match this already had.
   //
   // `ignore` stays a plain string[] — this module has no idea what a `because` or
-  // `provenBy` is, and never will. test/allow-list.cjs is the ONLY place that
+  // `provenBy` is, and never will. test/lib/allow-list.cjs is the ONLY place that
   // resolves a named, proven exemption record down to the strings here; a caller
   // that hands walk() something other than a string (e.g. an unresolved allow-list
   // record, passed straight through by mistake) gets a loud TypeError instead of a
@@ -27,7 +27,7 @@ function walk(root, { ignore = [], fsm = realFs } = {}) {
   const skip = ignore.map((p) => {
     if (typeof p !== 'string') {
       throw new TypeError(`tree-guard: ignore entries must be strings (resolve allow-list `
-        + `records first — see test/allow-list.cjs), got: ${JSON.stringify(p)}`);
+        + `records first — see test/lib/allow-list.cjs), got: ${JSON.stringify(p)}`);
     }
     const wildcard = p.endsWith('*');
     let normalized = path.normalize(wildcard ? p.slice(0, -1) : p);

@@ -114,7 +114,7 @@ function defaultProviderBin() {
 // `re` is anchored (`^agentic-…`/`^interactive-…`) so a `._agentic-*.test.cjs` sidecar
 // would never match it anyway, but the exclusion is one line and keeps this glob
 // correct if `re` ever widens. Inline rather than routed through
-// test/source-scan.cjs's discoverFilesByExt — that walker recurses and matches by
+// test/lib/source-scan.cjs's discoverFilesByExt — that walker recurses and matches by
 // extension list, this one stays a flat single-directory regex glob; a shared helper
 // would have to abstract over a shape difference that does not otherwise exist here.
 function globTestFiles(dir, re) {
@@ -180,7 +180,7 @@ async function runApicheck() {
   }
 
   const apicheckMod = await import(pathToFileURL(path.join(REPO, 'scripts', 'apicheck.mjs')).href);
-  const models = require(path.join(REPO, 'test', 'oracle-models.cjs'));
+  const models = require(path.join(REPO, 'test', 'lib', 'oracle-models.cjs'));
 
   const hits = [];
   const perItem = [];
@@ -376,12 +376,12 @@ function runInteractive() {
   // structurally CANNOT be isolated — leaving CLODE_LIVE_ONLINE unset is
   // how this corpus stays isolated while still running the two sibling
   // files (interactive-render-diff / interactive-resize-diff) that build
-  // their own hermetic sandbox via test/e2e.cjs's sandbox() +
+  // their own hermetic sandbox via test/lib/e2e.cjs's sandbox() +
   // seedClaudeProfile() and never touch a real HOME.
   const r = runNodeTestCorpus('interactive', files, { CLODE_LIVE_RENDER: '1' }, { timeout: 20 * 60 * 1000 });
   if (r.status !== 'ran') return r;
   delete r._rawIsoHome;
-  // Isolation for render-diff/resize-diff is DELEGATED to test/e2e.cjs's
+  // Isolation for render-diff/resize-diff is DELEGATED to test/lib/e2e.cjs's
   // sandbox() + seedClaudeProfile() (verified by reading that source: a
   // fresh mkdtemp HOME that never inherits process.env, pre-seeded with a
   // synthetic .claude.json before capture runs). Those sandbox dirs are
@@ -390,11 +390,11 @@ function runInteractive() {
   // recorded explicitly as code-verified/not-runtime-verified rather than a
   // bare true/false that could be misread either way.
   r.isolation.method = 'delegated';
-  r.isolation.mechanism = 'test/e2e.cjs sandbox() + seedClaudeProfile() (fresh mkdtemp HOME, pre-seeded, never inherits process.env)';
+  r.isolation.mechanism = 'test/lib/e2e.cjs sandbox() + seedClaudeProfile() (fresh mkdtemp HOME, pre-seeded, never inherits process.env)';
   r.isolation.codeVerified = true;
   r.isolation.runtimeVerified = false;
   r.isolation.runtimeVerifiedReason = "sandbox()'s temp dir is deleted by its own t.after() before this outer process exits, so no post-hoc filesystem check is possible without editing the test";
-  r.tui_path = { probed: true, mechanism: 'probe-run-preload.cjs relays BOTH stdout and stderr of every spawnSync (fixed in review — a PTY gives one fd for both, and the rendered screen text arrives via r.stdout of the spawnSync that runs test/tui-screen.cjs, not r.stderr)' };
+  r.tui_path = { probed: true, mechanism: 'probe-run-preload.cjs relays BOTH stdout and stderr of every spawnSync (fixed in review — a PTY gives one fd for both, and the rendered screen text arrives via r.stdout of the spawnSync that runs test/lib/tui-screen.cjs, not r.stderr)' };
   r.observedNativeProviderVersion = observedVersion;
   r.note = `interactive-live-turn.test.cjs self-skips (CLODE_LIVE_ONLINE not set) because it structurally cannot be isolated (runs against the real HOME by design). interactive-render-diff/resize-diff build a fresh quaude via \`clode build\` from whatever native \`claude\` is on PATH — on THIS box, observed version: ${observedVersion || '(could not determine)'} (golden-measured bundle is ${BUNDLE}; read this corpus's hits with that version drift in mind, not the hedge "may differ").`;
   return r;

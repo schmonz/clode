@@ -1,6 +1,6 @@
 'use strict';
-// file-watchdog-sleeper.cjs <pid> <limitMs> <file> — the out-of-process half of test/file-watchdog.cjs. It needs the
-// IPC channel test/file-watchdog.cjs's arm() opens: run any other way, it never kills anything.
+// file-watchdog-sleeper.cjs <pid> <limitMs> <file> — the out-of-process half of test/lib/file-watchdog.cjs. It needs the
+// IPC channel test/lib/file-watchdog.cjs's arm() opens: run any other way, it never kills anything.
 //
 // Started by the preload with the test file's pid. It waits. If the file is still there at the limit, it snapshots the
 // file's process tree, writes the named message to the stderr it inherited from the file, and kills the tree. It exits
@@ -21,7 +21,7 @@
 //
 // UNMEASURED ON WINDOWS (BACKLOG "Windows process-table claims"): the CIM row source, and the kill order on a real
 // Windows tree, have not run there.
-// The table, the walk and the liveness check are test/proc-tree.cjs's, shared with tui-screen and cpu-bound-run.
+// The table, the walk and the liveness check are test/lib/proc-tree.cjs's, shared with tui-screen and cpu-bound-run.
 const { pidAlive: alive, parseTable, processTable, descendants } = require('./proc-tree.cjs');
 
 const POLL_MS = 1000;

@@ -41,7 +41,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 
 // provider-resolve.cjs, NOT oracle-models.cjs's resolveProviderBin. The latter WAS
@@ -61,7 +61,7 @@ const { providerBin, skipReason: providerSkipReason } = require('./provider-reso
 const { tjsPath } = require('./node-shim-helper.cjs');
 const { stateRoot } = require('./state-root-helper.cjs');
 const { pinnedNode } = require('./pinned-node-store.cjs');
-const { isMuslRuntime } = require('../libexec/provider-policy.cjs');
+const { isMuslRuntime } = require('../../libexec/provider-policy.cjs');
 
 // One build per process, its failure included: a failed one is thrown again, never built again.
 function once(f) {
@@ -74,7 +74,7 @@ function once(f) {
 }
 
 // The STABLE extraction cache every build here shares (see CLODE_CACHE in build() below).
-// Kept in the ORIGINAL temp dir under test/run.mjs (its per-run root is removed at exit; test/run-tmp.cjs STABLE), so a
+// Kept in the ORIGINAL temp dir under test/run.mjs (its per-run root is removed at exit; test/lib/run-tmp.cjs STABLE), so a
 // run reuses the last run's extraction.
 const STABLE_CACHE = path.join(process.env.CLODE_TEST_ORIGINAL_TMP || os.tmpdir(), 'clode-built-binary-cache');
 
@@ -188,7 +188,7 @@ const naudeOnce = once(() => (process.env.CLODE_TEST_RUN_TMP
 // compiles naude's 94.5 MB cli.cjs, which took 5 s and 7.7-10 GB of resident memory at its peak on an idle 16 GB Mac
 // (2026-12-26), 7-9 s the first time a new copy runs, and over 60 s once in CI (51905880864).
 function firstRun(bin, say = (m) => console.error(`built-binary: ${m}`)) {
-  const { nativeVersion } = require('../scripts/lib/native-oracle.cjs');
+  const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
   try { return { version: nativeVersion(bin) }; } catch (e) { say(e.message); return {}; }
 }
 
@@ -236,8 +236,8 @@ const quaudeOnce = once(() => build());
 // nodejs.org's Node, whose Linux builds ask for glibc's loader.
 function naudeNotHere() {
   if (process.platform === 'linux' && isMuslRuntime()) return 'naude does not run on musl: the Node it embeds is a glibc build';
-  const { naudeOn, pinnedEngine } = require('./fidelity/matrix/applicability.cjs');
-  const here = require('./fidelity/matrix/report-cell.cjs').hostPlatform();
+  const { naudeOn, pinnedEngine } = require('../fidelity/matrix/applicability.cjs');
+  const here = require('../fidelity/matrix/report-cell.cjs').hostPlatform();
   return naudeOn(here, pinnedEngine(process.env)).runs === false ? `naude does not run on ${here}` : null;
 }
 function builtNaude() {
@@ -258,7 +258,7 @@ function naudeBeside(native, nativeSkip = 'no native runs here to judge naude ag
   if (!native) return { skip: nativeSkip };
   const b = builtNaude();
   if (b.skip) return b;
-  const { nativeVersion } = require('../scripts/lib/native-oracle.cjs');
+  const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
   const want = nativeVersion(native), have = b.version || nativeVersion(b.path);
   if (have !== want) throw new Error(`the naude ${b.path} says ${JSON.stringify(have)}, and native ${native} ${JSON.stringify(want)}`);
   return b;

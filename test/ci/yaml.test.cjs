@@ -15,7 +15,7 @@ const os = require('node:os');
 // runShimChild loads the shim from a temp copy OUTSIDE the repo with cwd there, so
 // the child can never resolve a host- OR repo-installed `yaml` — these assert the
 // yaml-ABSENT behavior deterministically regardless of the repo's node_modules.
-const { runShimChild } = require('../isolated-shim.cjs');
+const { runShimChild } = require('../lib/isolated-shim.cjs');
 
 test('fail-loud: missing yaml cannot be swallowed — parse prints the hint, throws a coded error', () => {
   // Mimics the bundle: the caller swallows the throw. The message must STILL surface

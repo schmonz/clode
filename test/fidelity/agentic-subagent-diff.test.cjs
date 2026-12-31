@@ -12,17 +12,17 @@
 // below. The row now runs in a fresh config dir, asks for a synchronous agent, and judges the
 // answer.
 const test = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { throwawayHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { REPO, tjsPath, skipUnlessTjs, isApeFile, wantsTrampoline, LOADER } = require('../node-shim-helper.cjs');
-const { assertDebugLogClean } = require('../debug-log-gate.cjs');
+const { REPO, tjsPath, skipUnlessTjs, isApeFile, wantsTrampoline, LOADER } = require('../lib/node-shim-helper.cjs');
+const { assertDebugLogClean } = require('../lib/debug-log-gate.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
 const { toolResult, toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
@@ -83,7 +83,7 @@ const RED_BENIGN_LINE = '2026-09-27T09:11:14.334Z [DEBUG] [init] configureGlobal
 // silence. The red turn wrote 221 [DEBUG] lines.
 const DEBUG_LINE = /^\S+ \[DEBUG\] /m;
 
-// THROUGH CLODE'S OWN STAGING (../oracle-models.cjs's stageCli), not the raw
+// THROUGH CLODE'S OWN STAGING (../lib/oracle-models.cjs's stageCli), not the raw
 // extractor directly. The raw libexec/extract-claude-js.cjs emits the graph
 // EXACTLY as upstream shipped it, residual cyclic
 // `import.meta.require("/$bunfs/root/chunk-….js")` edges and all; only clode's
@@ -91,7 +91,7 @@ const DEBUG_LINE = /^\S+ \[DEBUG\] /m;
 // the raw extractor directly and died on the first residual require — see
 // oracle-models.cjs's own header for the full incident (five CI jobs at once).
 function stage(bin) {
-  const { dir, cli } = require('../oracle-models.cjs').stageCli(bin);
+  const { dir, cli } = require('../lib/oracle-models.cjs').stageCli(bin);
   return { dir, cli };
 }
 function run(cmd, args, dir, env, timeoutMs) {
@@ -145,7 +145,7 @@ test('subagent (Task) dispatch is identical under naude and quaude', async (t) =
   const naude = await engineRun(process.execPath, (cli) => [cli]);
   const quaude = await engineRun(tjsPath(), (cli) => ['run', LOADER, cli]);
   // THE MATRIX CELLS (test/fidelity/matrix/differential.cjs): a tool driver whose reference is NAUDE, so not
-  // test/tool-driver.cjs's noteToolCells (upstream only). The row is the Task call's tool as the carve names it (Task is
+  // test/lib/tool-driver.cjs's noteToolCells (upstream only). The row is the Task call's tool as the carve names it (Task is
   // Agent's alias) in the mode the turn ran (-p with --allowedTools: print, the mode its control declares), and RECIPE
   // H6; the verdict is exactly the assertions below.
   judgeCells({ rows: ['tool:Agent:print', 'recipe:H6'], reference: 'naude', referenceOutput: handBack(naude),
@@ -163,7 +163,7 @@ test('subagent (Task) dispatch is identical under naude and quaude', async (t) =
       assert.match(quaude.stderr, DEBUG_LINE, 'quaude wrote no --debug-to-stderr log, so the check below would read nothing');
       const refused = quaude.stderr.split('\n').filter((l) => REGEXP_REFUSED.test(l));
       assert.deepStrictEqual(refused, [], 'quaude refused a RegExp native accepts, on this turn');
-      // the whole log, READ (test/debug-log-gate.cjs): quaude's held to naude's on the same turn
+      // the whole log, READ (test/lib/debug-log-gate.cjs): quaude's held to naude's on the same turn
       assertDebugLogClean({ label: 'quaude (Task dispatch)', quaude: quaude.stderr, reference: naude.stderr });
     },
   });

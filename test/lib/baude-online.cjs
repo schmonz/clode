@@ -9,9 +9,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { hostWhy } = require('./baude-guest.cjs');
-const { baudePin } = require('../libexec/machine-code-policy.cjs');
+const { baudePin } = require('../../libexec/machine-code-policy.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const BUILD_BLINK = path.join(REPO, 'scripts', 'build-blink.sh');
 const RELEASES = () => process.env.CLODE_RELEASES_URL || 'https://downloads.claude.ai/claude-code-releases';
 
@@ -34,8 +34,8 @@ function why() {
 // (the check clode update makes: clode-update.cjs checksumFor), so a corrupt or substituted download fails here, by
 // name, rather than as a mysterious Blink fault later.
 async function fetchClaude(base, pin, dest) {
-  const { downloadFile, sha256Of } = require('../libexec/clode-net.cjs');
-  const { checksumFor } = require('../libexec/clode-update.cjs');
+  const { downloadFile, sha256Of } = require('../../libexec/clode-net.cjs');
+  const { checksumFor } = require('../../libexec/clode-update.cjs');
   const want = checksumFor(await downloadFile(`${base}/${pin}/manifest.json`), 'linux-x64-musl');
   assert.match(want, /^[0-9a-f]{64}$/, `the ${pin} manifest has no linux-x64-musl checksum`);
   await downloadFile(`${base}/${pin}/linux-x64-musl/claude`, dest);
@@ -57,7 +57,7 @@ let baudeMade = null;
 function baudeFile() {
   if (baudeMade) return baudeMade;
   baudeMade = (async () => {
-    const { blobulateBaude } = require('../libexec/baude-blobulate.cjs');
+    const { blobulateBaude } = require('../../libexec/baude-blobulate.cjs');
     const pin = baudePin();
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-claude-'));
     process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));

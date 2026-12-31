@@ -7,8 +7,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { depscanExe, runDepscan } = require('../depscan-build.cjs');
-const { stripComments } = require('../strip-comments.cjs');
+const { depscanExe, runDepscan } = require('../lib/depscan-build.cjs');
+const { stripComments } = require('../lib/strip-comments.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { parseDepscan } = require('../../scripts/depscan-verdict.cjs');
 

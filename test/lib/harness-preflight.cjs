@@ -7,7 +7,7 @@ const { createRequire } = require('node:module');
 // free of the shipped runtime deps (the fail-loud ext-dep tests require their
 // absence), so the harness can't ride along on a root `npm install`. Resolve as a
 // file under test/ would, so it finds test/node_modules.
-const req = createRequire(path.join(__dirname, 'package.json'));
+const req = createRequire(path.join(__dirname, '..', 'package.json'));
 const missing = [];
 for (const m of ['node-pty', '@xterm/headless']) {
   try { req.resolve(m); } catch { missing.push(m); }

@@ -73,9 +73,9 @@ const { nativeIntl, intlVerdict } = require('../../scripts/lib/native-intl.cjs')
 const { runNative, runOurs, compareTextResults, BASIC_WRAPS, FULL_WRAPS } = require('../../scripts/lib/text-probe.cjs');
 const C = require('../../scripts/lib/text-corpus.cjs');
 const ucd = require('../../scripts/lib/ucd.cjs');
-const { ucdInput } = require('../ucd-input.cjs');
+const { ucdInput } = require('../lib/ucd-input.cjs');
 const { UNICODE_DATA } = require('../../libexec/unicode-text.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const CORPUS_FLOOR = 0x110000;   // every code point, at minimum
@@ -175,7 +175,7 @@ before(async () => {
 // One guard per consumer: they share their read/scan/control shapes, differing only in which
 // of the probe's answers they judge (and, for the two wrapAnsi guards, which RUN they read —
 // ruling W1: one judge(), parameterized by source, rather than a second copy of it). Six
-// literal calls to defineGuard, one per guard, because test/guards-population.cjs counts
+// literal calls to defineGuard, one per guard, because test/lib/guards-population.cjs counts
 // guards by their call sites.
 const judge = (key, source = 'main') => ({
   floor: source === 'cases' ? PART_FLOORS.wraps : CORPUS_FLOOR,

@@ -3,7 +3,7 @@
 // engine it produces, decided by probing the compiler the build will actually run.
 //
 // THE MEASURED PROBLEM. As of 2026-09-20 the engine was byte-reproducible only when built
-// from an IDENTICAL ABSOLUTE PATH. Two runs of test/repro-double-build.cjs differing solely
+// from an IDENTICAL ABSOLUTE PATH. Two runs of test/lib/repro-double-build.cjs differing solely
 // in their mkdtemp suffix -- same length, different characters -- produced 559224b9... and
 // 5901f0fe..., and moving CLODE_TJS_OUT/CLODE_TJS_BUILD between two otherwise-identical
 // builds changed 47 of 372 objects and the linked size (5,464,448 -> 5,466,496). The
@@ -48,7 +48,7 @@
 // floor. CI run 35530707866 (2026-09-20) partitioned exactly on that: every leg with a
 // toolchain file failed or was pending, every leg without one passed. Declining costs those
 // legs nothing they had -- all 40 are `unproven` for path independence in
-// test/repro-verdicts.cjs -- and the way to give them the property is to deliver the
+// test/lib/repro-verdicts.cjs -- and the way to give them the property is to deliver the
 // mapping through the configure's CFLAGS/LDFLAGS environment, which cmake APPENDS to _INIT
 // instead of replacing. That also reaches cmake's own try_compile probes, so it is its own
 // piece of work.

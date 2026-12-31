@@ -21,8 +21,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, runLoader, LOADER } = require('../node-shim-helper.cjs');
-const { makeStaleHost, mkdtemp } = require('../stale-build-host.cjs');
+const { skipUnlessTjs, runLoader, LOADER } = require('../lib/node-shim-helper.cjs');
+const { makeStaleHost, mkdtemp } = require('../lib/stale-build-host.cjs');
 
 const PROBE = path.join(__dirname, '..', 'fixtures', 'env-read-cost-probe.cjs');
 const ENV = { ENV_READ_COST_SET: 'value', ENV_READ_COST_EMPTY: '' };

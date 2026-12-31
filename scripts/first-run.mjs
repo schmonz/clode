@@ -13,9 +13,9 @@
 // On the NetBSD/arm64 VM (boot it with `nb boot netbsd 10 arm64`), in a throwaway directory with an EMPTY HOME and no
 // CLODE_* variable at all: the published release asset (default: the latest release) downloaded to ~/Downloads, then
 // typed as a person would — bare `clode`, `clode fetch claude`, `clode build quaude` — each under a PTY at 80x24
-// (test/tui-screen.cjs, its raw output timestamped with --chunk-log), then the built quaude through its first-run
+// (test/lib/tui-screen.cjs, its raw output timestamped with --chunk-log), then the built quaude through its first-run
 // screens to a turn, /remote-control and /quit. The ONE thing a real user would not have is the API: quaude talks to a
-// local mock (test/mock-anthropic-helper.cjs) through ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY, and the transcript
+// local mock (test/lib/mock-anthropic-helper.cjs) through ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY, and the transcript
 // says so. No API is called and no credential is read.
 //
 // Out: a transcript (each command, its seconds, what it printed, quaude's screens) and findings
@@ -100,7 +100,7 @@ async function inGuest(dir, clodeName) {
       CXXFLAGS: '-include termios.h -include sys/ioctl.h -include util.h', LDFLAGS: '-lutil' } });
   if (npm.status !== 0) fail(`npm install --prefix test exited ${npm.status}:\n${String(npm.stderr).slice(-3000)}`);
 
-  const { startMockAnthropic } = require(path.join(repo, 'test', 'mock-anthropic-helper.cjs'));
+  const { startMockAnthropic } = require(path.join(repo, 'test', 'lib', 'mock-anthropic-helper.cjs'));
   const mock = await startMockAnthropic();
   const user = userEnv({ PATH, home, tmp: path.join(dir, 'tmp') });
   const mockEnv = { ANTHROPIC_BASE_URL: mock.url, ANTHROPIC_API_KEY: 'sk-ant-first-run-mock-0000000000000000' };
@@ -108,7 +108,7 @@ async function inGuest(dir, clodeName) {
   const run = (name, command, argv, { env = {}, script = null } = {}) => new Promise((resolve) => {
     const n = steps.length + 1;
     const chunkLog = path.join(dir, 'out', `${n}.chunks.jsonl`);
-    const args = [path.join(repo, 'test', 'tui-screen.cjs'), script ? '0' : '3600', '--cols', String(COLS), '--rows', String(ROWS), '--chunk-log', chunkLog];
+    const args = [path.join(repo, 'test', 'lib', 'tui-screen.cjs'), script ? '0' : '3600', '--cols', String(COLS), '--rows', String(ROWS), '--chunk-log', chunkLog];
     if (script) {
       const f = path.join(dir, 'out', `${n}.script.json`);
       fs.writeFileSync(f, JSON.stringify(script));
@@ -238,7 +238,7 @@ async function main(argv) {
   }
 
   const R = require(path.join(REPO, 'scripts', 'lib', 'first-run-report.cjs'));
-  const { frameText } = require(path.join(REPO, 'test', 'e2e-pty.cjs'));
+  const { frameText } = require(path.join(REPO, 'test', 'lib', 'e2e-pty.cjs'));
   const findings = []; const shown = [];
   for (const s of result.steps) {
     const { chunks, exit } = R.parseChunkLog(fs.readFileSync(path.join(local, 'out', s.chunkLog), 'utf8'));

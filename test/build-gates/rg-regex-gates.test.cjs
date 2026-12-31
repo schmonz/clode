@@ -19,7 +19,7 @@
 //     staleness(), which must name it.
 //
 // The literal relative requires below are load-bearing for the production-gate population sweep
-// (test/guards-population.cjs), which derives "which guard controls this production gate" from them.
+// (test/lib/guards-population.cjs), which derives "which guard controls this production gate" from them.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -29,7 +29,7 @@ const { defineGuard, guardTests } = require('../guard.cjs');
 const rgRegex = require('../../libexec/rg-regex.cjs');
 const genData = require('../../scripts/gen-rg-regex-data.cjs');
 const genOracle = require('../../scripts/gen-rg-regex-oracle.cjs');
-const { rgNative } = require('../provider-resolve.cjs');
+const { rgNative } = require('../lib/provider-resolve.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 
@@ -156,16 +156,16 @@ guardTests(defineGuard({
 }));
 
 // ---- rg-bundle-line-fresh (observability Task 4, review fix round 1) ----------------------------
-// test/rg-bundle-line.cjs's NATIVE_BUNDLE_LINE, hand-pinned from native over the 5 MB minified line, re-measured from
+// test/lib/rg-bundle-line.cjs's NATIVE_BUNDLE_LINE, hand-pinned from native over the 5 MB minified line, re-measured from
 // the pinned provider's own rg. A native whose rg is not the one the rows were measured from is a finding (re-measure),
 // as above. Control: a planted digest, through the module's own bundleStaleness(), which must name it.
-const bundle = require('../rg-bundle-line.cjs');
+const bundle = require('../lib/rg-bundle-line.cjs');
 guardTests(defineGuard({
   name: 'rg-bundle-line-fresh',
   read: () => {
     const { bin, version: v, skip } = rgNative(process.env);
     if (skip) return { skip: `${skip}: the rows were measured from ${bundle.NATIVE_BUNDLE_RG}` };
-    const moved = versionProblem('test/rg-bundle-line.cjs NATIVE_BUNDLE_LINE', bundle.NATIVE_BUNDLE_RG, v);
+    const moved = versionProblem('test/lib/rg-bundle-line.cjs NATIVE_BUNDLE_LINE', bundle.NATIVE_BUNDLE_RG, v);
     if (moved) return { problem: moved };
     return { pinned: bundle.NATIVE_BUNDLE_LINE, measured: bundle.measureNative(bin) };
   },

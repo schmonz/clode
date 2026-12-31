@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../../guard.cjs');
-const { shTest, committedExecBit } = require('../../posix-host.cjs');
+const { shTest, committedExecBit } = require('../../lib/posix-host.cjs');
 const G = require('../../../scripts/build-graph.cjs');
 
 const REPO = path.join(__dirname, '../../..');
@@ -104,7 +104,7 @@ function verdict(out) {
 // which on win32 is not an executable image at all — spawnSync answers `status: null`
 // and all nine cases failed on `null !== 0` in CI run 35521083887 (tests 216-224). The
 // skip, its stated reason, and the gate that keeps it from spreading live in
-// test/posix-host.cjs; no Windows leg runs this wrapper (the msvc legs run
+// test/lib/posix-host.cjs; no Windows leg runs this wrapper (the msvc legs run
 // `node scripts/build-tjs.cjs` via runBuildTjs), and the ubuntu and darwin rows run all nine for
 // real on every push. The GUARD below still runs here, because it READS the wrapper.
 // ---------------------------------------------------------------------------
@@ -318,7 +318,7 @@ const GUARD = defineGuard({
     // The SHIPPED bit, from git's index — not the checkout's. On win32 every file's
     // mode reads 0o666 (NTFS has no POSIX mode), so the fs answer turned this
     // structural rule into a platform report and the guard fired on Windows over a
-    // file that is 100755 in the index. See test/posix-host.cjs.
+    // file that is 100755 in the index. See test/lib/posix-host.cjs.
     executable: committedExecBit('scripts/build-tjs-boot.sh'),
     yaml: fs.readFileSync(ACTION, 'utf8'),
     buildTjs: fs.readFileSync(path.join(REPO, 'scripts', 'build-tjs.cjs'), 'utf8'),

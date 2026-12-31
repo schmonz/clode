@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { sandbox } = require('../e2e.cjs');
-const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('../oracle-models.cjs');
+const { sandbox } = require('../lib/e2e.cjs');
+const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('../lib/oracle-models.cjs');
 
 // Faithful 1:1 port of test_assets.bats. Both cases are online-gated: the bash tests
 // `skip "offline"` when CLODE_OFFLINE is set. The e2e sandbox is constructed-clean with
@@ -19,10 +19,10 @@ test('embedded-asset shim raises no consumer errors on --help', async (t) => {
   // NO network gate: this runs `--help` and asserts the embedded-asset shim raises no
   // consumer errors. It never reaches a model. It was offline-gated only because the
   // whole BATS file it was ported from was, so it never ran anywhere at all — the
-  // sandbox hardcodes CLODE_OFFLINE=1 (test/e2e.cjs:73) and nothing unsets it.
+  // sandbox hardcodes CLODE_OFFLINE=1 (test/lib/e2e.cjs:73) and nothing unsets it.
   // Stage from the HOST env, run in the SANDBOX env. Staging carves a provider into a
   // cli.cjs on this machine — a build step, not part of what is under test — and the
-  // sandbox env is deliberately constructed-clean (test/e2e.cjs), so passing it here
+  // sandbox env is deliberately constructed-clean (test/lib/e2e.cjs), so passing it here
   // meant stageProviderCli could NEVER find a provider. Together with the offline gate
   // above, that gave these tests two independent reasons to be dark; both are removed.
   const staged = stageProviderCli();

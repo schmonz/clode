@@ -13,7 +13,7 @@ function gatesReportArgs(dir) {
   if (!dir) return [];
   fs.mkdirSync(dir, { recursive: true });
   // A file URL, not a path: node imports a custom reporter, and a Windows path (D:\...) is not an import specifier.
-  return ['--test-reporter', pathToFileURL(path.join(__dirname, 'cell-reporter.mjs')).href,
+  return ['--test-reporter', pathToFileURL(path.join(__dirname, '..', 'cell-reporter.mjs')).href,
     '--test-reporter-destination', path.join(dir, 'suite.jsonl')];
 }
 function writeRunEnd(dir, res, sawSummary) {

@@ -30,8 +30,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { testPki } = require('../self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { testPki } = require('../lib/self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
 const { preloadOption } = require('../../scripts/lib/native-oracle.cjs');
 
 const FIX = path.join(__dirname, '..', 'fixtures');

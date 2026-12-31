@@ -23,12 +23,12 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const zlib = require('node:zlib');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { tjsPath, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { tjsPath, engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
 
 function axiosPath() {
   // axios's CommonJS build (its package `main` is the ES module). Resolved where the harness lives, in the order
-  // test/node-shim-tty-helper.cjs finds node-pty: test/node_modules (CI's `npm install --prefix test`), then the
+  // test/lib/node-shim-tty-helper.cjs finds node-pty: test/node_modules (CI's `npm install --prefix test`), then the
   // platform-tagged harness test/run.mjs installs (it carries axios), then NODE_PATH. Until 2026-12-07 only the first
   // was looked in, so the full suite, which installs only the harness, skipped every row here, unjudged.
   const { harnessDir } = require('../../scripts/platform-tag.cjs');

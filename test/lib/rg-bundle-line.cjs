@@ -7,7 +7,7 @@
 // THE RNG (Task 4). The copies drew with `seed = (seed * 1103515245 + 12345) & 0x7fffffff; T[seed % T.length]`. In JS
 // that product (about 2^61) is past a double's 53 bits and rounds, so the state fell into a cycle of 10,466 states
 // (measured 2026-11-19: a 4,003-draw lead-in, then the cycle), and the "5 MB line" was one ~47 KB stretch of tokens
-// repeated about 100 times: 14,469 distinct 8-token runs in 1,289,171. It now draws from test/shape-census.cjs's
+// repeated about 100 times: 14,469 distinct 8-token runs in 1,289,171. It now draws from test/lib/shape-census.cjs's
 // intRng, and the census counts the distinct runs. NATIVE_BUNDLE_LINE was re-measured from native 2.1.283's embedded rg over the new line the same day, and from 2.1.330's on 2026-11-21 (same rows).
 const { intRng, census, rngBias, firstSighting } = require('./shape-census.cjs');
 
@@ -27,7 +27,7 @@ function bundleLine(n = 5000000) {
 }
 
 // native 2.1.330's --json over that line (2.1.283's rg, rev 7c1d0ed28a, answered every row identically; re-measured 2026-11-21) and 2.1.337's (rev 1ed812db0c, re-measured 2026-12-06): [pattern, submatches, sha256(JSON [[start,end]...]) prefix]. Re-proven
-// against native by `node test/rg-bundle-line.cjs --native BIN --check` and by the rg-bundle-line-fresh guard
+// against native by `node test/lib/rg-bundle-line.cjs --native BIN --check` and by the rg-bundle-line-fresh guard
 // (test/build-gates/rg-regex-gates.test.cjs), which runs it whenever the pinned provider runs here.
 const NATIVE_BUNDLE_RG = 'ripgrep 14.1.1 (rev 1ed812db0c)';
 const NATIVE_BUNDLE_LINE = [
@@ -66,7 +66,7 @@ function measureNative(bin) {
   const os = require('node:os');
   const path = require('node:path');
   const crypto = require('node:crypto');
-  const { runNativeRg } = require('../scripts/lib/rg-probe.cjs');
+  const { runNativeRg } = require('../../scripts/lib/rg-probe.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-bundle-line-'));
   try {
     fs.writeFileSync(path.join(dir, 'bundle.js'), bundleLine());
@@ -90,7 +90,7 @@ function bundleStaleness(pinned, measured) {
   const out = [];
   for (let i = 0; i < Math.max(pinned.length, measured.length); i++) {
     const a = JSON.stringify(pinned[i]), b = JSON.stringify(measured[i]);
-    if (a !== b) out.push(`test/rg-bundle-line.cjs NATIVE_BUNDLE_LINE row ${i}: pinned ${a}, native now ${b}: re-measure (--native BIN --emit)`);
+    if (a !== b) out.push(`test/lib/rg-bundle-line.cjs NATIVE_BUNDLE_LINE row ${i}: pinned ${a}, native now ${b}: re-measure (--native BIN --emit)`);
   }
   return out;
 }

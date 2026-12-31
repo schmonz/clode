@@ -8,17 +8,17 @@
 //
 // The literal relative require below is load-bearing for Task 5's population sweep,
 // which derives "which guard controls this production gate" by reading this exact
-// string out of the guard's own source — see test/guards-population.cjs's
+// string out of the guard's own source — see test/lib/guards-population.cjs's
 // isMigratedSource()/DESTRUCTURES_DEFINEGUARD for the same trick applied one layer up.
 const { test } = require('node:test');
-const { userCacheDir } = require('../suite-home.cjs');
+const { userCacheDir } = require('../lib/suite-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { lexicalCodeMask } = require('../../libexec/scc-merge.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { pinnedVersion } = require('../provider-resolve.cjs');
+const { pinnedVersion } = require('../lib/provider-resolve.cjs');
 
 // ---- Step 2/3: the failing repro, transcribed verbatim from the task brief -----------
 //
@@ -57,7 +57,7 @@ test('a regex body containing /* does not open a phantom comment', () => {
 // test/ci/windows-path-ratchet.test.cjs's scanRegexBody — a separate copy, not an import,
 // for the same reason that file gives for not importing lexicalCodeMask: importing a
 // sibling *.test.cjs would re-run its entire test file (including its own guardTests())
-// as a side effect of merely requiring it, which test/guards-population.cjs's own
+// as a side effect of merely requiring it, which test/lib/guards-population.cjs's own
 // "STATIC, NOT EXECUTED" fix-round note already flags as a cost this repo avoids.
 // PURE: from just after an opening `/` at `start`, scans for the next unescaped `/`
 // outside a `[...]` char class, stopping at a literal newline (a regex literal can

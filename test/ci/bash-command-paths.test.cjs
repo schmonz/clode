@@ -1,5 +1,5 @@
 'use strict';
-// A host path put into a Bash tool command goes through shellPath (test/tool-driver.cjs) (2026-12-08).
+// A host path put into a Bash tool command goes through shellPath (test/lib/tool-driver.cjs) (2026-12-08).
 //
 // WHAT WAS WRONG. test/build/quaude-naude-updateguard.test.cjs built `touch ${markerOk}` with a bare host path. The Bash
 // tool's shell is a POSIX shell everywhere (Git Bash on Windows), so on windows-latest D:\a\_temp\... lost its
@@ -56,7 +56,7 @@ guardTests(defineGuard({
 }));
 
 test('shellPath: forward slashes and single quotes, so Git Bash and POSIX shells read one word', () => {
-  const { shellPath } = require('../tool-driver.cjs');
+  const { shellPath } = require('../lib/tool-driver.cjs');
   const assert = require('node:assert');
   assert.strictEqual(shellPath('D:\\a\\_temp\\m'), "'D:/a/_temp/m'");
   assert.strictEqual(shellPath("/t/it's"), "'/t/it'\\''s'");

@@ -33,7 +33,7 @@
 // lonely.js's do not — the metafile-per-invocation shape (esbuild's own --metafile, not a
 // directory walk) is what the real implementation must use to get this right.
 //
-// AVOIDING test/guards-population.cjs's scanner-shaped classifier ON PURPOSE: this file
+// AVOIDING test/lib/guards-population.cjs's scanner-shaped classifier ON PURPOSE: this file
 // DOES read scripts/build-tjs.cjs by a repo-rooted path (the extractFunction/extractConst
 // pattern test/runtimes/tjs/bytecode-rule.test.cjs and test/runtimes/tjs/tjs-bytecode-regen.test.cjs already use), but
 // every assertion below judges the BEHAVIOR of running the extracted code against a fixture
@@ -401,7 +401,7 @@ test('build-tjs: the esbuild-input currency check is actually CALLED from --buil
   // Nothing expensive — in particular no re-esbuild, which --build-only can never do (see
   // the header above ensureEsbuild) — may run between the two checks. Plain indexOf
   // (never `.includes(`/`.match(`/`.test(`) on purpose: see this file's header on
-  // avoiding test/guards-population.cjs's scanner-shaped classifier — this assertion
+  // avoiding test/lib/guards-population.cjs's scanner-shaped classifier — this assertion
   // genuinely derives a finding from build-tjs.cjs's own bytes (it IS the call-site gate),
   // so it is written the same way test/runtimes/tjs/tjs-bytecode-regen.test.cjs's sibling assertion is.
   const between = buildTjsSrc.slice(presenceIdx, idx);
@@ -435,7 +435,7 @@ test('the esbuild pin is spelled the same in ensureEsbuild and in the input gate
   // them together. This is that something.
   //
   // Plain indexOf, no regex — see this file's header on staying clear of
-  // test/guards-population.cjs's scanner-shaped classifier, whose trigger shapes include
+  // test/lib/guards-population.cjs's scanner-shaped classifier, whose trigger shapes include
   // the regex idioms this would otherwise reach for.
   const fnSrc = extractFunction(buildTjsSrc, 'ensureEsbuild');
   const marker = "const pin = '";
@@ -480,7 +480,7 @@ test('build-tjs: the bundle-input gate is CALLED in the source phase, before the
 // THE THIRD CALL-SITE ROW, and it lives HERE beside the other two rather than next to the
 // script it is about (test/build/provision-bundle-inputs.test.cjs) for a concrete reason: that
 // file asserts with assert.match, and reading build-tjs.cjs's bytes from it would make it
-// scanner-shaped to test/guards-population.cjs's classifier — an exclusion to write where
+// scanner-shaped to test/lib/guards-population.cjs's classifier — an exclusion to write where
 // no exclusion is needed. This file already dodges the trigger shapes on purpose (see the
 // header) and already reads buildTjsSrc, so the row costs nothing here.
 //

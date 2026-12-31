@@ -26,7 +26,7 @@ const { execFileSync } = require('node:child_process');
 
 const REPO = path.join(__dirname, '../..');
 const bunGraph = require('../../libexec/bun-graph.cjs');
-const { census, rngBias, assertCensus, firstSighting, intRng } = require('../shape-census.cjs');
+const { census, rngBias, assertCensus, firstSighting, intRng } = require('../lib/shape-census.cjs');
 const {
   decodeBunGraph, loadGraphFromBytes, loadGraphFull, loadAssetsFromBytes, TRAILER, MODULE_FORMAT, LOADER,
 } = bunGraph;
@@ -698,7 +698,7 @@ function providers() {
     add(out);
   } catch { /* no provider on this box; reported by the skip message */ }
   try {
-    const { VERSIONS, providerBin } = require('../golden-shas-lib.cjs');
+    const { VERSIONS, providerBin } = require('../lib/golden-shas-lib.cjs');
     for (const v of VERSIONS) add(providerBin(v));
   } catch { /* fixture lib unavailable */ }
   return found;
@@ -850,7 +850,7 @@ function utf8Corpus() {
 }
 // THE FUZZ (observability Task 4): it drew with `(seed * 1103515245 + 12345) >>> 0`, a product past 2^53 that rounds,
 // so its state cycled every 419 draws and its 4,000 strings were 2,457 distinct (measured 2026-11-19). It draws from
-// test/shape-census.cjs's intRng now, and the census below proves every ill-formed class is drawn.
+// test/lib/shape-census.cjs's intRng now, and the census below proves every ill-formed class is drawn.
 const UTF8_POOL = [0x00, 0x41, 0x7F, 0x80, 0x8F, 0x90, 0x9F, 0xA0, 0xBF, 0xC0, 0xC2, 0xDF, 0xE0, 0xED, 0xEF, 0xF0, 0xF4, 0xF5, 0xFF];
 const UTF8_SEED = 0x2BD, UTF8_N = 4000, UTF8_MAX_LEN = 7;
 function utf8Fuzz(rnd = intRng(UTF8_SEED)) {
@@ -907,7 +907,7 @@ test('UTF8-REPLACEMENT: invalid bytes decode by the WHATWG rule, as Node\'s Text
 });
 
 test('UTF8-REPLACEMENT: the same strings under tjs', (t) => {
-  const { skipUnlessTjs, runLoader } = require('../node-shim-helper.cjs');
+  const { skipUnlessTjs, runLoader } = require('../lib/node-shim-helper.cjs');
   if (skipUnlessTjs(t)) return;
   const corpus = utf8Corpus();
   const want = corpus.map((b) => cps(new TextDecoder().decode(new Uint8Array(b))));

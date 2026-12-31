@@ -1,5 +1,5 @@
 'use strict';
-// The control for test/option-refusals.cjs: the recorder the default-path turns (node-shim-roundtrip's mock -p,
+// The control for test/lib/option-refusals.cjs: the recorder the default-path turns (node-shim-roundtrip's mock -p,
 // node-shim-agentic's Bash turn) assert EMPTY must catch a refusal whose throw the caller SWALLOWS, from both shims,
 // or an empty file would prove nothing. The shape is the 2026-11-23 bug: the bundle built an http.Agent with an
 // option the shim refused, caught the throw, and the turn printed nothing.
@@ -8,8 +8,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
-const { refusalRecorder } = require('../option-refusals.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
+const { refusalRecorder } = require('../lib/option-refusals.cjs');
 
 test('option refusals: a swallowed refusal from either shim is recorded, and assertNone fails on it', (t) => {
   if (skipUnlessTjs(t)) return;

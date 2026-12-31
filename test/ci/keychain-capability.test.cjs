@@ -25,8 +25,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const ex = require('../../libexec/extract-claude-js.cjs');
-const { runQuaudeModel, stageProviderCli, providerSkipReason } = require('../oracle-models.cjs');
-const { tjsPath } = require('../node-shim-helper.cjs');
+const { runQuaudeModel, stageProviderCli, providerSkipReason } = require('../lib/oracle-models.cjs');
+const { tjsPath } = require('../lib/node-shim-helper.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 
 const FIX = path.join(__dirname, '..', 'fixtures', 'security');

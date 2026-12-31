@@ -13,7 +13,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { stripLineComments } = require('../../source-scan.cjs');
+const { stripLineComments } = require('../../lib/source-scan.cjs');
 
 const repo = path.join(__dirname, '../../..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
@@ -484,7 +484,7 @@ test('local engine (if built): dynamic deps contain no package-manager paths', (
   // a host without cc/cmake cannot run this suite at all, with or without a
   // local engine. The remaining skips here are about the ENGINE being absent,
   // which is a real precondition, and they still say so.
-  const { depscanExe } = require('../../depscan-build.cjs');
+  const { depscanExe } = require('../../lib/depscan-build.cjs');
   const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require(path.join(repo, 'scripts/depscan-verdict.cjs'));
   const out = execFileSync(depscanExe(), [enginePath], { encoding: 'utf8' });
   const findings = hermeticityFindings(parseDepscan(out), PKG_MANAGER_ROOTS);

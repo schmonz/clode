@@ -78,7 +78,7 @@ echo "=== BUILD-TJS ==="
 TJS=./txiki.js/build/tjs
 
 # minimal profile: onboarding done + cwd pre-trusted (shape mirrors the PTY
-# harness's seedClaudeProfile in test/e2e-pty.cjs). NO credentials file —
+# harness's seedClaudeProfile in test/lib/e2e-pty.cjs). NO credentials file —
 # ANTHROPIC_API_KEY=sk-ant-mock (a dummy) goes to the MOCK servers only.
 printf '{"hasCompletedOnboarding":true,"theme":"dark","projects":{"%s":{"hasTrustDialogAccepted":true,"hasCompletedProjectOnboarding":true}}}\n' \
   "$W" > /root/.claude.json

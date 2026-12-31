@@ -750,7 +750,7 @@ async function stageUpstreamCli({ env, libexec, verbose, prefix, log, notice, pr
 
 // A minimal in-process stand-in for the Anthropic Messages API, answering every
 // POST .../messages with the canonical streaming-SSE single-turn "PONG". A
-// product-side mirror of test/mock-anthropic-helper.cjs (which is not shipped);
+// product-side mirror of test/lib/mock-anthropic-helper.cjs (which is not shipped);
 // keep the SSE sequence in step with it.
 function cannedSSE(text) {
   const ev = (type, data) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;

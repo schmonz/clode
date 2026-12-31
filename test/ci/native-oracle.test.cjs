@@ -186,7 +186,7 @@ test('the --preload option carries every path to Bun whole: backslashes, spaces,
 // not run here", a skip.
 test('nothing under test/ or scripts/ spells a --preload option by hand', () => {
   const path = require('node:path'), fs = require('node:fs');
-  const { discoverFilesByExt, stripLineComments } = require('../source-scan.cjs');
+  const { discoverFilesByExt, stripLineComments } = require('../lib/source-scan.cjs');
   const repo = path.join(__dirname, '../..');
   const own = [__filename, path.join(repo, 'scripts', 'lib', 'native-oracle.cjs')];
   const files = ['test', 'scripts'].flatMap((d) => discoverFilesByExt(path.join(repo, d), ['.cjs', '.mjs', '.js']))
@@ -197,7 +197,7 @@ test('nothing under test/ or scripts/ spells a --preload option by hand', () => 
 });
 
 const NATIVE = resolveNativeOracle();
-// No native: the reason in NATIVE_ABSENT_SKIP's shape (test/provider-resolve.cjs), so gates-ran-in-ci reports a job that
+// No native: the reason in NATIVE_ABSENT_SKIP's shape (test/lib/provider-resolve.cjs), so gates-ran-in-ci reports a job that
 // had one. Spelled here, not asked of provider-resolve.cjs, whose spawns would take this file out of forced-win32's pass.
 const skipNoNative = NATIVE ? false : 'no native claude: the pinned provider does not run here as native, or none was '
   + 'handed to the suite (CLODE_NATIVE_ORACLE or CLODE_NATIVE_CLAUDE name one)';

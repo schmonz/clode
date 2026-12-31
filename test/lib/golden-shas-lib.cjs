@@ -1,6 +1,6 @@
 // Single source of truth for the JS extract+inspect golden-sha pipeline.
 // Shared by test/e2e/regression.test.cjs (asserts against the committed manifest)
-// and test/update-golden-shas.cjs (regenerates the manifest). Keeping the
+// and test/lib/update-golden-shas.cjs (regenerates the manifest). Keeping the
 // compute here means the test and the regenerator cannot drift.
 //
 // Pure Node stdlib only.
@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const NODE = process.env.CLODE_NODE || process.execPath;
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const EXTRACT = path.join(REPO, 'libexec', 'extract-claude-js.cjs');
 const INSPECT = path.join(REPO, 'libexec', 'inspect-claude-bundle.cjs');
 
@@ -21,7 +21,7 @@ const INSPECT = path.join(REPO, 'libexec', 'inspect-claude-bundle.cjs');
 // lookahead): the injected patch text and the inspect --json shape changed, which
 // invalidates every older entry. Rebased onto the recent provider binaries on hand
 // (2.1.210/215/218 — the 2.1.203–205 binaries were not retained). Old shas live in
-// git history; re-add a version here and run test/update-golden-shas.cjs with its
+// git history; re-add a version here and run test/lib/update-golden-shas.cjs with its
 // binary present to re-cover it.
 const VERSIONS = [
   '2.1.210',

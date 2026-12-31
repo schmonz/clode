@@ -9,7 +9,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 test('http/https: Agent is a real subclassable constructor (matches host node shape)', (t) => {
   if (skipUnlessTjs(t)) return;
@@ -140,8 +140,8 @@ function get(path) {
 }
 Promise.all([get('/whole'), get('/split')]).then(answers => console.log(JSON.stringify(answers)));
 `);
-  const { spawnCollect } = require('../spawn-collect.cjs');
-  const { engineSpawn, LOADER } = require('../node-shim-helper.cjs');
+  const { spawnCollect } = require('../lib/spawn-collect.cjs');
+  const { engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
   async function observe(cmd, args) {
     const { status, stdout, stderr } = await spawnCollect(cmd, args, {}, { timeoutMs: 10000 });
     assert.strictEqual(status, 0, stderr);

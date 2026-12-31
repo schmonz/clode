@@ -28,7 +28,7 @@
 // compile-stage cases, which need only the engine the suite already resolved.
 //
 // The literal relative require below is load-bearing for the production-gate population
-// sweep (test/guards-population.cjs), which derives "which guard controls this production
+// sweep (test/lib/guards-population.cjs), which derives "which guard controls this production
 // gate" by reading that exact string out of this file's own source. require() of an ES
 // module is how a CommonJS guard reaches an ESM script; it is synchronous because the probe
 // has no top-level await, which is also what defineGuard's synchronous read()/control()

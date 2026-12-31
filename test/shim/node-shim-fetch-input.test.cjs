@@ -21,7 +21,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 // A child-process HTTP server, polled synchronously. An in-process async server
 // deadlocked node:test here (the run produced no output at all), and these tests

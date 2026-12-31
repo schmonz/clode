@@ -1,7 +1,7 @@
 'use strict';
 // proc-tree.cjs: the process table, a process's descendants, and "is this pid alive", ONE implementation for the
-// test helpers that kill or measure a process tree (test/file-watchdog-sleeper.cjs, test/tui-screen.cjs,
-// test/cpu-bound-run.cjs). There used to be three copies, each a little different.
+// test helpers that kill or measure a process tree (test/lib/file-watchdog-sleeper.cjs, test/lib/tui-screen.cjs,
+// test/lib/cpu-bound-run.cjs). There used to be three copies, each a little different.
 //
 // THE TABLE: rows { pid, ppid, ms, created }. POSIX: `ps -A -o pid=,ppid=,time=` (ms = cumulative CPU; created is
 // unknown there and left undefined). Windows, which has no ps: the CIM process table through PowerShell, with

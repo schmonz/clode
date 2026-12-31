@@ -6,9 +6,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { buildDepscan } = require('../scripts/build-depscan.cjs');
+const { buildDepscan } = require('../../scripts/build-depscan.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../..');
 
 // cmake configure+build is seconds, but it is not free, and every caller wants
 // the same binary. Built lazily so merely requiring this file costs nothing.

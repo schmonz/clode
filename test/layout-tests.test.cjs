@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs').applySuiteHome();
+require('./lib/suite-home.cjs').applySuiteHome();
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -8,13 +8,13 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('./guard.cjs');
 const G = require('./ci-gates.cjs');
-const F = require('./forced-win32.cjs');
-const discoverTests = require('./discover-tests.cjs');
-const { discoverTestFiles } = require('./guards-population.cjs');
-const { OVERRIDES } = require('./file-watchdog.cjs');
+const F = require('./lib/forced-win32.cjs');
+const discoverTests = require('./lib/discover-tests.cjs');
+const { discoverTestFiles } = require('./lib/guards-population.cjs');
+const { OVERRIDES } = require('./lib/file-watchdog.cjs');
 const { SKIP_CLASSES } = require('./skip-classes.cjs');
 const { NODE_API_PROVIDERS } = require('./fidelity/matrix/rows/node-api.cjs');
-const { providerFiles } = require('./ci-matrix-reports.cjs');
+const { providerFiles } = require('./lib/ci-matrix-reports.cjs');
 
 const repo = path.dirname(__dirname);
 const relative = (f) => path.relative(repo, f).split(path.sep).join('/');
@@ -53,8 +53,8 @@ function shimSelections(block, files, darwin = false) {
     if (!globs.length) throw new Error('shim FILES used before its glob assignment');
     const append = /^FILES="\$FILES ([\w. /-]+)"$/.exec(line);
     if (append) selected.push(...append[1].split(/\s+/));
-    else if (line === 'FILES="$FILES $(node test/platform-only.cjs darwin)"') {
-      selected.push(...require('./platform-only.cjs').filesOnlyOn('darwin'));
+    else if (line === 'FILES="$FILES $(node test/lib/platform-only.cjs darwin)"') {
+      selected.push(...require('./lib/platform-only.cjs').filesOnlyOn('darwin'));
     } else if (line === `FILES=$(printf '%s\\n' $FILES | grep -vx '${login}')`) {
       const index = selected.indexOf(login);
       if (index < 0 || excluded) throw new Error('misplaced borrowed-login exclusion');
@@ -180,7 +180,7 @@ test('Darwin platform discovery leaves nested fixtures out', t => {
     fs.mkdirSync(dest, { recursive: true });
     fs.writeFileSync(path.join(dest, 'row.test.cjs'), "only" + "On('darwin', 'sample')");
   }
-  assert.deepEqual(require('./platform-only.cjs').filesOnlyOn('darwin', dir), ['test/nested/row.test.cjs']);
+  assert.deepEqual(require('./lib/platform-only.cjs').filesOnlyOn('darwin', dir), ['test/nested/row.test.cjs']);
 });
 
 test('the Darwin list excludes borrowed login only after appending platform tests', () => {

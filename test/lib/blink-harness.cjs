@@ -7,7 +7,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { hostWhy, compileGuest } = require('./baude-guest.cjs');
 const { fixtureArgs } = require('./baude-fixtures.cjs');
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');
 
 function why() {
@@ -21,7 +21,7 @@ function why() {
 }
 
 let ctx = null;
-// Builds the fixture `name` (test/baude-fixtures.cjs) to `out`: compiled here, or taken from $BAUDE_GUESTS.
+// Builds the fixture `name` (test/lib/baude-fixtures.cjs) to `out`: compiled here, or taken from $BAUDE_GUESTS.
 function guest(name, out) {
   compileGuest(fixtureArgs(name, out), { name });
 }
@@ -38,7 +38,7 @@ function setup() {
     const r = spawnSync('/bin/sh', [SCRIPT, out], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     assert.strictEqual(r.status, 0, `build-blink.sh exited ${r.status}:\n${r.stdout}\n${r.stderr}`);
   }
-  // The fixtures are built here, not committed as binaries: only their sources are tracked (test/baude-fixtures.cjs).
+  // The fixtures are built here, not committed as binaries: only their sources are tracked (test/lib/baude-fixtures.cjs).
   const hello = path.join(tmp, 'hello-x64-static');
   guest('hello-static', hello);
   ctx = { out, hello, tmp };
@@ -54,7 +54,7 @@ function blinkOpts(c, timeout = 60000) {
   return { encoding: 'utf8', timeout: timeout * Number(process.env.BLINK_TEST_SLOW || 1), cwd: c.tmp, env };
 }
 
-// Builds the static glibc guest `name` (test/baude-fixtures.cjs), or returns null when the host has no static libc.
+// Builds the static glibc guest `name` (test/lib/baude-fixtures.cjs), or returns null when the host has no static libc.
 function buildStatic(t, c, name) {
   const bin = path.join(path.dirname(c.hello), `${name}-x64-static`);
   try { guest(`${name}-static`, bin); } catch (e) {

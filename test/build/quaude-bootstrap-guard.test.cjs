@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { guardVerdict: canonicalGuardVerdict } = require('../../libexec/update-guard.cjs');
-const CORPUS = require('../update-guard-corpus.cjs');
+const CORPUS = require('../lib/update-guard-corpus.cjs');
 
 const START = /\/\/ >>> guardVerdict.*>>>\s*\n/;
 const END = /\/\/ <<< guardVerdict <<</;

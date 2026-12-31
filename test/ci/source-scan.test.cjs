@@ -1,7 +1,7 @@
 'use strict';
 // source-scan.test.cjs — discoverFilesByExt is the shared file-discovery walker
-// test/source-scan.cjs's own header describes ("every text-scanning sweep and build-gate
-// guard in this repo needs, in ONE place"); test/guards-population.cjs's production-gate
+// test/lib/source-scan.cjs's own header describes ("every text-scanning sweep and build-gate
+// guard in this repo needs, in ONE place"); test/lib/guards-population.cjs's production-gate
 // sweep and test/build-gates/live-checks-gates.test.cjs's scan both call it directly, and
 // its own comment already claims it skips dotfiles "which on this NFS checkout also skips
 // the stray macOS AppleDouble shadow files" — but nothing proved that against a REAL
@@ -16,7 +16,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { discoverFilesByExt } = require('../source-scan.cjs');
+const { discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 // The real AppleDouble header magic (Apple Technote 1150): 0x00051607, followed by the
 // version (0x00020000) and 16 filler bytes — a real sidecar's actual first 24 bytes, not
@@ -60,8 +60,8 @@ test('discoverFilesByExt: the same sidecar one level down a subdirectory is stil
 });
 
 // The predicate in isolation, since several sites in this repo (test/run.mjs's
-// discoverTests, test/guards-population.cjs's discoverTestFiles, test/forced-win32.cjs's
-// discover, test/env-inventory.cjs's/test/env-indirect.cjs's walk) carry their own
+// discoverTests, test/lib/guards-population.cjs's discoverTestFiles, test/lib/forced-win32.cjs's
+// discover, test/lib/env-inventory.cjs's/test/lib/env-indirect.cjs's walk) carry their own
 // dotfile-skip line rather than calling discoverFilesByExt itself — each is the same
 // one-line predicate (a name beginning with '.' — which is a superset of AppleDouble's
 // narrower '._' prefix) applied to a readdirSync entry.

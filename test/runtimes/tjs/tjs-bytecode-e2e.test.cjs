@@ -111,7 +111,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync, execFileSync } = require('node:child_process');
 const { tjsVendorParentDir } = require('../../../scripts/platform-tag.cjs');
-const { copyCheckout } = require('../../engine-build-harness.cjs');
+const { copyCheckout } = require('../../lib/engine-build-harness.cjs');
 
 const repo = path.join(__dirname, '../../..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
@@ -161,7 +161,7 @@ function loadBuildHostTjsc(run, jobs) {
 // APFS `cp -c` / GNU `cp --reflink=auto` first (seconds for a ~785MB tree), a plain `cp -R`
 // if that flag is rejected, and fs.cpSync as the last resort. Correctness never depends on
 // which one ran, only the wall clock does.
-// copyCheckout now lives in test/engine-build-harness.cjs — this was one of FOUR
+// copyCheckout now lives in test/lib/engine-build-harness.cjs — this was one of FOUR
 // byte-identical copies (see that file's header). Same recipe, one home, and the
 // process.platform branch gone: the fast-copy flags are tried in turn rather than
 // selected, which is what the branch fell through to anyway.

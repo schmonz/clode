@@ -3,7 +3,7 @@
 // with '/' (2.1.337's aMe). Keyed with the host's path as it is, the trust dialog painted on every Windows
 // update-notify capture through CI for 2e1b1e3f, and nothing off Windows could see it. This refuses a `projects` entry
 // whose key is not spelled through scripts/trust-key.cjs's trustKey.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -47,8 +47,8 @@ guardTests(defineGuard({
   read,
   scan,
   control() {
-    // test/e2e-pty.cjs seedClaudeProfile before CI for 2e1b1e3f, verbatim
-    return [{ file: 'e2e-pty.cjs', text: '    profile.projects = { [opts.cwd]: {\n' }];
+    // test/lib/e2e-pty.cjs seedClaudeProfile before CI for 2e1b1e3f, verbatim
+    return [{ file: 'lib/e2e-pty.cjs', text: '    profile.projects = { [opts.cwd]: {\n' }];
   },
 }));
 

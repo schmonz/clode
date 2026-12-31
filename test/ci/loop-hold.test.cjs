@@ -1,5 +1,5 @@
 'use strict';
-// loop-hold.test.cjs — every test that measures how long the event loop was held judges it through test/loop-hold.cjs
+// loop-hold.test.cjs — every test that measures how long the event loop was held judges it through test/lib/loop-hold.cjs
 // (a share bound plus a ceiling, measured), never by an absolute-ms assert, which scales with machine load and failed
 // rg-walk's gate at 602 ms in a loaded full suite.
 //
@@ -13,10 +13,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { judgeHold } = require('../loop-hold.cjs');
+const { judgeHold } = require('../lib/loop-hold.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
-const SELF = new Set(['test/loop-hold.cjs', 'test/ci/loop-hold.test.cjs']);
+const SELF = new Set(['test/lib/loop-hold.cjs', 'test/ci/loop-hold.test.cjs']);
 const MEASURES = /Math\.max\(\s*(?:maxGap|gap)\s*,/;
 const ABSOLUTE = /\b(?:maxGap|gap)\s*<=?\s*\d/g;
 
@@ -25,7 +25,7 @@ function scanLoopHolds({ files }) {
   let examined = 0;
   for (const [file, text] of files) {
     for (const line of text.split('\n')) {
-      if (/assert/.test(line) && ABSOLUTE.test(line)) findings.push(`${file}: asserts a loop gap in absolute ms (${line.trim().slice(0, 120)}); judge it with test/loop-hold.cjs judgeHold`);
+      if (/assert/.test(line) && ABSOLUTE.test(line)) findings.push(`${file}: asserts a loop gap in absolute ms (${line.trim().slice(0, 120)}); judge it with test/lib/loop-hold.cjs judgeHold`);
       ABSOLUTE.lastIndex = 0;
     }
     if (!MEASURES.test(text)) continue;

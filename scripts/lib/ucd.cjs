@@ -60,7 +60,7 @@ async function fetchText(url, dest, opts) {
 //
 // `readOnlyDir` (optional): a cache laid out the same way that is READ, never written. Its copy is used only when it
 // hashes to the pin; anything else there is passed over (the normal cache, then the network, as before). It is how
-// the test suite, which runs under its own throwaway HOME (test/suite-home.cjs), reads the inputs a CI warm-up step or
+// the test suite, which runs under its own throwaway HOME (test/lib/suite-home.cjs), reads the inputs a CI warm-up step or
 // the developer's own runs cached, without ever writing that cache.
 // `pinsTable` (tests only) stands in for scripts/unicode-inputs.json.
 async function fetchVerified(version, name, { cacheDir, offline = false, readOnlyDir = null, pinsTable = null }) {

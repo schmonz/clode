@@ -18,8 +18,8 @@ const os = require('node:os');
 const path = require('node:path');
 const tls = require('node:tls');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
-const { selfSignedCert, opensslEnv } = require('../self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
+const { selfSignedCert, opensslEnv } = require('../lib/self-signed-cert.cjs');
 
 const SHIM_ROOTS = path.join(__dirname, '../..', 'libexec', 'node-shim', 'modules', 'tls-cacert.pem');
 const MEMBERS = ['serialNumber', 'fingerprint', 'fingerprint256', 'fingerprint512', 'validFrom', 'validTo', 'validFromDate', 'validToDate', 'ca'];

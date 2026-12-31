@@ -3,7 +3,7 @@
 // their x86-64 guest fixtures. The guests are x86-64 programs that run under Blink. Blink itself is built for the
 // host (so the tests run on linux-x64, linux-arm64, netbsd-x64, netbsd-arm64 and openbsd-x64 alike, and skip anywhere else); the guests are
 // not host programs, so a host that is not linux-x64 needs an x86-64 cross compiler, or else guests prebuilt on a Linux
-// host (BAUDE_GUESTS, made by test/build-guests.cjs; NetBSD and OpenBSD have no such compiler).
+// host (BAUDE_GUESTS, made by test/lib/build-guests.cjs; NetBSD and OpenBSD have no such compiler).
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -31,7 +31,7 @@ function outputOf(args) {
   return i >= 0 && i + 1 < args.length ? args[i + 1] : null;
 }
 
-// Compiles/links a guest with `args` (the output is its -o). `name` is its entry in test/baude-fixtures.cjs.
+// Compiles/links a guest with `args` (the output is its -o). `name` is its entry in test/lib/baude-fixtures.cjs.
 // Where the compiler is not installed (ENOENT), a prebuilt guest takes its place: $BAUDE_GUESTS/<name>, copied to the
 // -o path. With neither, or with the file missing, it FAILS (never skips: a gate host that skips proves nothing),
 // naming both routes. `spawn`, `arch`, `platform` and `env` are injectable for the unit test.
@@ -49,7 +49,7 @@ function compileGuest(args, { name, arch = process.arch, platform = process.plat
     }
     throw new Error(`${cc} not found: guests are x86-64 programs, and on a ${platform}-${arch} host they need an x86-64 cross `
       + `compiler (install ${CROSS_PACKAGES}), or guests prebuilt on a Linux host: `
-      + `run \`node test/build-guests.cjs <dir>\` `
+      + `run \`node test/lib/build-guests.cjs <dir>\` `
       + `there and set BAUDE_GUESTS=<dir>. `
       + (prebuilt ? `BAUDE_GUESTS is set but ${prebuilt} does not exist.`
         : `BAUDE_GUESTS is ${dir ? 'set but the fixture has no name' : 'not set'}.`));

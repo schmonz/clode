@@ -9,7 +9,7 @@ const { spawnSync } = require('node:child_process');
 const { versionsDir, selectVersion, prepare, launchEnv, pruneVersions, updateModeFor, baudeUnpackDir, sweepDeadPartials,
   FETCH_PARTIAL, psScan, runningProcs } = require('../../libexec/clode-launch.cjs');
 const { readTrailer, blobulateBaude, hostTag } = require('../../libexec/baude-blobulate.cjs');
-const { sleepCopy } = require('../sleep-copy.cjs');
+const { sleepCopy } = require('../lib/sleep-copy.cjs');
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'clode-launch-')); }
 function mk(dir, name, mode = 0o755, body = 'x') {

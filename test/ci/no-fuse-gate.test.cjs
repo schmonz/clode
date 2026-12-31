@@ -22,7 +22,7 @@
 // `/fuse/i`): English has a whole family of real, unrelated words that CONTAIN "fuse" as a
 // substring — refuse(d/s), confuse(d/s), diffuse(d/s), infuse(d/s), profuse(ly), effuse(d),
 // suffuse(d), defuse(d), fuselage — and this repo has its own: the errno constant
-// ECONNREFUSED, and test/guards-population.cjs's own GATE_REFUSES / test/fixtures/
+// ECONNREFUSED, and test/lib/guards-population.cjs's own GATE_REFUSES / test/fixtures/
 // proxy-server.cjs's PROXY_REFUSE. A bare /fuse/i would flag every one of those, forever
 // (BACKLOG.md alone has over a hundred "refuse/refused" lines that are plain English,
 // nothing to do with this task). None of that family has a WORD BOUNDARY immediately before
@@ -241,7 +241,7 @@ const ALLOWED = [
       + 'REAL PATH this task did not rename, named correctly. (This gate keeps its own name '
       + 'for the reason its SELF entry gives: the word has to appear in order to be '
       + 'forbidden.)' },
-  { file: 'test/guards-population.cjs', pattern: /no-fuse-gate\.test\.cjs/,
+  { file: 'test/lib/guards-population.cjs', pattern: /no-fuse-gate\.test\.cjs/,
     because: 'names THIS FILE by its real, on-disk path, in a comment explaining why '
       + "test/ci/no-fuse-gate.test.cjs and test/ci/no-retired-spellings.test.cjs are Windows-safe "
       + 'by construction (their corpus comes from `git ls-files`, always forward-slash) '

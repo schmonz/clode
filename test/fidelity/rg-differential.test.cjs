@@ -1,5 +1,5 @@
 'use strict';
-const { onlyOn } = require('../platform-only.cjs');
+const { onlyOn } = require('../lib/platform-only.cjs');
 // rg-differential: quaude's rg judged BYTE FOR BYTE against native Claude Code's EMBEDDED rg.
 //
 // WHAT IS JUDGED. Every argv upstream's Grep and Glob tools build (scripts/lib/rg-probe.cjs
@@ -74,7 +74,7 @@ const { onlyOn } = require('../platform-only.cjs');
 // holding no rg and CLAUDE_CODE_EXECPATH naming the binary, as the bundle sets it:
 //   native  native's own snapshot (test/fixtures/snapshot-2.1.283.sh), against the pinned provider
 //   ours    quaude's snapshot as its writer emits it, through bun-shim's real interception, against a quaude BUILT
-//           from this tree (test/built-binary.cjs), so the bootstrap's rg dispatch is what is judged
+//           from this tree (test/lib/built-binary.cjs), so the bootstrap's rg dispatch is what is judged
 // plus BASH_ROWS (scripts/lib/rg-probe.cjs): what a model types that the Grep tool never builds (no path, -c with
 // zero-count files, -l, --json, -U, the walk's order under -j1, a pipe into rg). Each pair is judged by compareRg as
 // above. The instrument is checked too: native's Bash route must answer every matrix cell as native's rg answered
@@ -89,10 +89,10 @@ const path = require('node:path');
 const { defineGuard, guardTests, checkGate, BROKEN } = require('../guard.cjs');
 const P = require('../../scripts/lib/rg-probe.cjs');
 const { parseRgRefusal } = require('../../libexec/rg-native.cjs');
-const { rgOracle, rgOracleSkip, rgNative } = require('../provider-resolve.cjs');
-const { tjsPath, resolveBin } = require('../node-shim-helper.cjs');
-const { builtQuaude, builtNaude, naudeBeside, naudeNotHere } = require('../built-binary.cjs');
-const { driveTool } = require('../tool-driver.cjs');
+const { rgOracle, rgOracleSkip, rgNative } = require('../lib/provider-resolve.cjs');
+const { tjsPath, resolveBin } = require('../lib/node-shim-helper.cjs');
+const { builtQuaude, builtNaude, naudeBeside, naudeNotHere } = require('../lib/built-binary.cjs');
+const { driveTool } = require('../lib/tool-driver.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
 const { judgeCells } = require('./matrix/differential.cjs');
@@ -690,7 +690,7 @@ module.exports = { readCells, scanCells, controlCells, KIND_FLOORS, ANSWERED_FLO
 // which("rg");if(cmd!=="rg")return{mode:"system",command:cmd}}`), while quaude never runs a host rg: its Bun.which('rg')
 // answers quaude's own (the gate above holds that). This turn makes both halves of that sentence an OBSERVATION, not a
 // citation: one Grep call, the same tree, USE_BUILTIN_RIPGREP=0 and a tripwire rg first on PATH, native then quaude
-// (test/tool-driver.cjs driveTool). The tripwire leaves a mark when it runs.
+// (test/lib/tool-driver.cjs driveTool). The tripwire leaves a mark when it runs.
 //   the reference's check: native finished, exited 0, and RAN THE HOST RG. If upstream stops doing that, the named
 //     divergence's premise is gone: this fails, and no cell is reported, rather than a named cell resting on a citation.
 //   quaude's check: it finished, exited 0, ran no host rg, and its Grep found the file.

@@ -1,10 +1,10 @@
 'use strict';
-// test/live-frame-gate.cjs: the one skip chain every live pty frame gate uses. Pure where it
+// test/lib/live-frame-gate.cjs: the one skip chain every live pty frame gate uses. Pure where it
 // can be (the platform and environment are parameters), so both directions of each branch
 // are proven on any host.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { liveFrameGate, quaudeBesideNative, ptyHarnessSkipReason, fullSuiteSkipReason, FULL_SUITE_ENV } = require('../live-frame-gate.cjs');
+const { liveFrameGate, quaudeBesideNative, ptyHarnessSkipReason, fullSuiteSkipReason, FULL_SUITE_ENV } = require('../lib/live-frame-gate.cjs');
 
 test('fullSuiteSkipReason: only the full suite\'s own declaration skips, and the reason says how to run it', () => {
   assert.strictEqual(FULL_SUITE_ENV, 'CLODE_TEST_FULL_SUITE');
@@ -34,7 +34,7 @@ test('liveFrameGate: darwin without CLODE_LIVE_RENDER=1 skips on live render bef
 });
 
 test('liveFrameGate: with every precondition met, a missing native is its own named skip', (t) => {
-  const pre = ptyHarnessSkipReason() || require('../provider-resolve.cjs').skipReason(process.env);
+  const pre = ptyHarnessSkipReason() || require('../lib/provider-resolve.cjs').skipReason(process.env);
   if (pre) { t.skip(`this host lacks a precondition before the native check: ${pre}`); return; }
   const r = liveFrameGate({ env: { ...process.env, CLODE_NATIVE_CLAUDE: '/nonexistent/claude' }, platform: 'linux' });
   assert.deepStrictEqual(r, { skip: 'CLODE_NATIVE_CLAUDE=/nonexistent/claude does not run here as native: it does not exist' });
@@ -71,7 +71,7 @@ test('quaudeBesideNative: a missing CLODE_QUAUDE, a version mismatch and a match
     return p;
   };
   // a quaude with no answer is a failure, never "another version" (task 8g's finding): hung, dead, silent
-  const { quaudeVersion } = require('../live-frame-gate.cjs');
+  const { quaudeVersion } = require('../lib/live-frame-gate.cjs');
   const script = (name, body) => { const p = path.join(dir, name); fs.writeFileSync(p, `#!/bin/sh\n${body}\n`, { mode: 0o755 }); return p; };
   assert.throws(() => quaudeVersion(script('hung', 'exec sleep 30'), { timeoutMs: 300 }), /did not answer --version within 300 ms/);
   assert.throws(() => quaudeVersion(script('dead', 'kill -9 $$')), /killed by SIGKILL/);

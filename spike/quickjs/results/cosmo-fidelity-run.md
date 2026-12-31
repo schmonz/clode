@@ -70,7 +70,7 @@ DOS/MBR 'MZ' fat APE.
 **Method.** To isolate *cosmo-specific* divergences (vs pre-existing shim/bundle behavior), I ran the
 SAME extracted Claude bundle (`cli-2.1.218.cjs` + `libexec/bun-shim.cjs`) under two engines through
 `libexec/node-shim/loader.cjs`, mirroring `test/fidelity/agentic-*.test.cjs` + `test/shim/node-shim-agentic.test.cjs`
-(same `bootP`, same `test/mock-anthropic-helper.cjs` scripted SSE, same client-observable oracles):
+(same `bootP`, same `test/lib/mock-anthropic-helper.cjs` scripted SSE, same client-observable oracles):
 
 - CONTROL: native tjs `build/tjs/macos-26-arm64/tjs` (26.6.0).
 - SUBJECT: cosmo tjs APE behind a `/bin/sh` wrapper (`exec /bin/sh -c '"$@"' sh <ape> "$@"`), pointed

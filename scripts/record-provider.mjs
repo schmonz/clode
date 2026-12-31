@@ -10,7 +10,7 @@
 // each oracle installed on its own (`npm i --prefix`, e.g. CLODE_NATIVE_ORACLE). Read from the carve
 // (2.1.330): a native whose path holds /node_modules/@anthropic-ai/ takes itself for an npm-global
 // install, and its TUI updater runs `npm install -g @anthropic-ai/claude-code@<latest>`, which rewrites
-// the GLOBAL provider whichever native ran it; test/updater-off.cjs is the prevention, this the detection.
+// the GLOBAL provider whichever native ran it; test/lib/updater-off.cjs is the prevention, this the detection.
 //
 //   node scripts/record-provider.mjs                  record the provider find-provider resolves, as PROVIDER
 //   node scripts/record-provider.mjs --as NAME BIN    record BIN as NAME (e.g. NATIVE_ORACLE)
@@ -53,7 +53,7 @@ export function verifyRecorded(name, env = process.env, file = undefined) {
   return `${name} changed since this job installed it: recorded ${want.path} ${want.size} bytes sha256 ${want.sha}; `
     + `now ${now.path} ${now.size} bytes sha256 ${now.sha}. Something this job ran between the install and here rewrote `
     + 'it (a native Claude Code auto-update is the first suspect: every driver must set DISABLE_AUTOUPDATER, '
-    + 'test/updater-off.cjs).';
+    + 'test/lib/updater-off.cjs).';
 }
 
 function record(name, file) {

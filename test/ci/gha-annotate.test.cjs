@@ -1,11 +1,11 @@
 'use strict';
-// test/gha-annotate.cjs: the stale-record warning as a GitHub Actions annotation and a step-summary line.
+// test/lib/gha-annotate.cjs: the stale-record warning as a GitHub Actions annotation and a step-summary line.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { annotate } = require('../gha-annotate.cjs');
+const { annotate } = require('../lib/gha-annotate.cjs');
 
 test('annotate: in GitHub Actions, a ::warning command (collected for run.mjs) and a step-summary line; elsewhere nothing', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-gha-'));

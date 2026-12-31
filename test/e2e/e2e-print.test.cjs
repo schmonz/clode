@@ -1,7 +1,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { sandbox } = require('../e2e.cjs');
-const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('../oracle-models.cjs');
+const { sandbox } = require('../lib/e2e.cjs');
+const { stageProviderCli, providerSkipReason, runNaudeModelAsync } = require('../lib/oracle-models.cjs');
 
 // test_print.bats: the `-p` (print/non-interactive) path must reach a REAL model and
 // come back with the model's reply. This is a live-network case — the bats test
@@ -22,7 +22,7 @@ test('clode -p reaches the model', async (t) => {
   }
   // Stage from the HOST env, run in the SANDBOX env. Staging carves a provider into a
   // cli.cjs on this machine — a build step, not part of what is under test — and the
-  // sandbox env is deliberately constructed-clean (test/e2e.cjs), so passing it here
+  // sandbox env is deliberately constructed-clean (test/lib/e2e.cjs), so passing it here
   // meant stageProviderCli could NEVER find a provider. Together with the offline gate
   // above, that gave these tests two independent reasons to be dark; both are removed.
   const staged = stageProviderCli();

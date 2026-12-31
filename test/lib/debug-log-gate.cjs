@@ -1,9 +1,9 @@
 'use strict';
 // THE DEBUG-LOG GATE: every run of a built quaude (or of the carve under tjs + node-shim) writes a --debug-file, and
-// the log is held to test/debug-log-scan.cjs before the test may pass. The harness choke points call it, so a driver
-// written tomorrow inherits it: test/tool-driver.cjs (every tool driver, -p and the interactive pty turn, and so the
-// NetBSD/arm64 evidence lanes that run those drivers in the guest), test/frame-oracle.cjs (the interactive frame and
-// session diffs); every other caller wraps its run in runScanned (the quaude-model runners of test/oracle-models.cjs
+// the log is held to test/lib/debug-log-scan.cjs before the test may pass. The harness choke points call it, so a driver
+// written tomorrow inherits it: test/lib/tool-driver.cjs (every tool driver, -p and the interactive pty turn, and so the
+// NetBSD/arm64 evidence lanes that run those drivers in the guest), test/lib/frame-oracle.cjs (the interactive frame and
+// session diffs); every other caller wraps its run in runScanned (the quaude-model runners of test/lib/oracle-models.cjs
 // included) or calls assertDebugLogClean itself; and test/fidelity/debug-log-errors.test.cjs (a -p turn) and
 // debug-log-interactive.test.cjs (a pty session) exist for it. test/ci/debug-log-gate-coverage.test.cjs fails
 // on a file that spawns a quaude any other way without naming why.
@@ -153,7 +153,7 @@ function assertDebugLogClean(args) {
   if (j.findings.length) {
     const label = args.label || 'quaude';
     throw new Error(`${label}'s --debug log (${j.mode || 'unread'}) says what it must not `
-      + '(test/debug-log-gate.cjs; the class: a shim failure the visible turn hides):\n  '
+      + '(test/lib/debug-log-gate.cjs; the class: a shim failure the visible turn hides):\n  '
       + j.findings.join('\n  ') + (j.notes.length ? `\n${j.notes.join('\n')}` : ''));
   }
   for (const e of j.excused) console.error(`debug-log-gate: ${e}`);   // said on a pass too: nothing else prints it

@@ -32,7 +32,7 @@
 // its own finding (ruling R8, in judgeSessions): two blank frames compare equal and judge
 // nothing.
 //
-// Gated by test/live-frame-gate.cjs as a SESSION gate: live render (darwin opt-in,
+// Gated by test/lib/live-frame-gate.cjs as a SESSION gate: live render (darwin opt-in,
 // CLODE_LIVE_RENDER=1: it spawns the real bundle), not inside the concurrent full suite
 // (it runs serially: CI's linux-x64-pty job, or `node --test` of this file), the PTY
 // harness, a build provider, and a native claude (CLODE_NATIVE_CLAUDE, else `claude` on
@@ -40,12 +40,12 @@
 // API key.
 const { before, test } = require('node:test');
 const assert = require('node:assert');
-const { liveFrameGate } = require('../live-frame-gate.cjs');
-const { captureSessions } = require('../frame-oracle.cjs');
-const { judgeSessions, syntheticSession, corrupt } = require('../frame-diff.cjs');
+const { liveFrameGate } = require('../lib/live-frame-gate.cjs');
+const { captureSessions } = require('../lib/frame-oracle.cjs');
+const { judgeSessions, syntheticSession, corrupt } = require('../lib/frame-diff.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
-const { SCRIPT_DEFAULTS } = require('../tui-screen.cjs');
+const { SCRIPT_DEFAULTS } = require('../lib/tui-screen.cjs');
 const { SESSIONS } = require('./sessions.cjs');
 
 const FLOOR = 1000;

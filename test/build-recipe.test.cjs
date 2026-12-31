@@ -89,7 +89,7 @@ test('Git-free reproducible assembly rejects missing and empty epochs and accept
   assert.doesNotThrow(() => assembly(repo, {}, flags, { only: 'engine.bytecode' }));
 });
 
-const { shTest } = require('./posix-host.cjs');
+const { shTest } = require('./lib/posix-host.cjs');
 
 // Drive the real graph with tiny producers. Only the child processes are faked.
 function repeatFixture(t) {

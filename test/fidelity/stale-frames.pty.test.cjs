@@ -4,9 +4,9 @@
 // session guard, with positive evidence for each transition on the pin.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { cloneFrame, judgeSessions, rowText, syntheticSession } = require('../frame-diff.cjs');
-const { captureSessions } = require('../frame-oracle.cjs');
-const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
+const { cloneFrame, judgeSessions, rowText, syntheticSession } = require('../lib/frame-diff.cjs');
+const { captureSessions } = require('../lib/frame-oracle.cjs');
+const { liveFrameGate, quaudeBesideNative } = require('../lib/live-frame-gate.cjs');
 const { SESSIONS } = require('./sessions.cjs');
 const menu = SESSIONS['slash-menu'];
 const selections = { open: '❯ /add-dir', filter: '❯ /help', reopen: '❯ /add-dir' };

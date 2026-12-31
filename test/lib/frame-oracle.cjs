@@ -16,7 +16,7 @@
 // stands in for the Messages API and ANTHROPIC_BASE_URL points at it, so a
 // scripted turn costs nothing and reaches no network.
 //
-//   node test/frame-oracle.cjs --ref /path/to/claude --sub /path/to/quaude \
+//   node test/lib/frame-oracle.cjs --ref /path/to/claude --sub /path/to/quaude \
 //       [--rows 40] [--cols 100] [--send HEX [--until TEXT]]... [--resize COLSxROWS]... \
 //       [--wait MS]... [--out DIR]
 //
@@ -114,13 +114,13 @@ async function captureSessions(o) {
 // and then the subject (sequential, so the two never compete for the machine).
 // capture(sbx, env, cmd) takes one side's shot; a shot that throws is reported and null.
 //
-// THE DEBUG LOG (test/debug-log-gate.cjs): each side runs with a --debug-file in its own sandbox, and once both shots
+// THE DEBUG LOG (test/lib/debug-log-gate.cjs): each side runs with a --debug-file in its own sandbox, and once both shots
 // are taken the SUBJECT's log is held to the reference's. A finding throws, with the lines, so every frame and session
 // gate built on this fails on what quaude logged, not only on what it painted. The judgement is the result's debugLog.
 // The driver's own scratch locators (it loads node-pty from the per-platform
-// harness dir), plus the mock endpoint and a hard no to the auto-updater (test/updater-off.cjs:
+// harness dir), plus the mock endpoint and a hard no to the auto-updater (test/lib/updater-off.cjs:
 // o.autoUpdaterBecause, a written reason, is the only way to leave it on), and the stated renderer
-// (test/stated-renderer.cjs), so the two sides are never compared in different ones.
+// (test/lib/stated-renderer.cjs), so the two sides are never compared in different ones.
 function sceneEnv(mockUrl, o = {}, parent = process.env) {
   const env = {
     ANTHROPIC_BASE_URL: mockUrl,

@@ -477,7 +477,7 @@ test('the working-tree listing asks no external program — that is what makes i
 // So: every mode, run under BOTH engines, compared byte for byte. Two engines agreeing on
 // the recipe is also the property the cache key depends on, since a leg may compute it on
 // either one.
-const TJS = require('../../node-shim-helper.cjs').tjsPath();
+const TJS = require('../../lib/node-shim-helper.cjs').tjsPath();
 const LOADER = path.join(REPO, 'libexec/node-shim/loader.cjs');
 const CLI_MODES = [[], ['--short'], ['--files'], ['--json'], ['--bogus']];
 

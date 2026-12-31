@@ -27,7 +27,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { resolveLatest, resolveChannel, checkUpdate } = require('../../libexec/target-update-check.cjs');
 const { defineGuard, guardTests, checkGate, BROKEN } = require('../guard.cjs');
-const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const LIBEXEC = path.join(REPO, 'libexec');
@@ -43,7 +43,7 @@ const PRODUCTION_MODULE = path.join(LIBEXEC, 'target-update-check.cjs');
 // numeric-channel fast path) is wrapped in a Promise, and the throw this guard controls
 // fires only after `await fetchImpl(...)` — a real promise suspension. Neither outcome
 // can be observed inside a synchronous try/catch, and guard.cjs's `scan()` contract is
-// deliberately synchronous (see test/guards-population.cjs's own account of leaving
+// deliberately synchronous (see test/lib/guards-population.cjs's own account of leaving
 // `fs.promises.rename()` as a standalone test for this exact reason — "guard.cjs's
 // scan() contract is synchronous, and unwrapping a promise inside it needs a
 // microtask-flush hack this batch did not take on"). Rather than leave this gate

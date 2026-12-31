@@ -64,13 +64,13 @@ test('no leg config can reintroduce a host-tool-based skip', () => {
   // a TEST'S limitation instead of the design. Ruling 6 (Task 1, this same
   // branch) already rejected exactly that trade as "worse than the collision"
   // and prescribed the fix, which is sitting right here:
-  // test/strip-comments.cjs is a real tokenizer that blanks comments while
+  // test/lib/strip-comments.cjs is a real tokenizer that blanks comments while
   // leaving string literals -- where a genuine `otool` argument or an
   // execFileSync('ldd', ...) call would live -- completely intact. A mention
   // in prose is therefore not a violation; a call still is.
   const fs = require('node:fs');
   const path = require('node:path');
-  const { stripComments } = require('../strip-comments.cjs');
+  const { stripComments } = require('../lib/strip-comments.cjs');
   const src = fs.readFileSync(path.join(__dirname, '../..', 'scripts', 'build-tjs.cjs'), 'utf8');
   const start = src.indexOf('function checkHermeticDeps');
   assert.ok(start > -1);
@@ -86,8 +86,8 @@ test('the host-tool sweep can still go red — a real call is caught through the
   // sweep sees to CODE, not defeat it: an otool/ldd call, a process.platform
   // read, or a cross-file consultation must still be found after tokenizing,
   // including one hidden inside a string literal or a template literal (the
-  // exact places test/strip-comments.cjs exists to preserve).
-  const { stripComments } = require('../strip-comments.cjs');
+  // exact places test/lib/strip-comments.cjs exists to preserve).
+  const { stripComments } = require('../lib/strip-comments.cjs');
   const violations = [
     "  const out = runOut('otool', ['-L', enginePath]);",
     '  const out = runOut(`ldd ${enginePath}`);',

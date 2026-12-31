@@ -8,15 +8,15 @@
 // pump. So the rows here are every way the bundle reads stdin (setEncoding + 'data' + the 3 s race, as getInputPrompt
 // does; async iteration, as stream-json input does; raw Buffers) across every kind of non-terminal fd 0, plus the
 // two that must NOT read: a process that never asks for stdin exits with the pipe still open.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { skipUnlessTjs, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-stdin-'));
 const FX = path.join(dir, 'fx.cjs');

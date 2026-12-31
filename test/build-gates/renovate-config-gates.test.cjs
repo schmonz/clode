@@ -6,7 +6,7 @@
 // a newer Renovate validates templates. No lookup ran, three update PRs froze for a month, and Renovate's own issue (#74)
 // was the only signal. scripts/renovate-health.mjs judges the live side daily (datasources answer, no "Action Required"
 // issue); this judges the checkout's config on every push, offline. The literal relative require below is load-bearing
-// for the population sweep (test/guards-population.cjs).
+// for the population sweep (test/lib/guards-population.cjs).
 const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');

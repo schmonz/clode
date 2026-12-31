@@ -3,7 +3,7 @@
 // and reading through it is ENOENT (Windows CI 48241385343: the url-characterization runner could not read its
 // corpus). Scripts take fileURLToPath(import.meta.url), and a file run by the engine takes import.meta.dirname. This
 // refuses `.pathname` read off import.meta.url anywhere in the tracked sources.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

@@ -1,17 +1,17 @@
 'use strict';
 // A fixture run under node and under tjs, each in a fresh directory, answers in terms of that directory wherever an
 // error names an absolute path (node on Windows always does: ci 48207851039 failed copyFile, link and cpSync rows on
-// nothing but `run-uKZvD0` against `run-hRvumE`). runFixture (test/node-shim-helper.cjs) writes every spelling of the
+// nothing but `run-uKZvD0` against `run-hRvumE`). runFixture (test/lib/node-shim-helper.cjs) writes every spelling of the
 // run's directory as `<cwd>`; this holds that rewrite to its forms, and holds every test that spawns a fixture in a
 // per-run directory to runFixture, so the next such test cannot compare two directories' names.
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const discoverTests = require('../discover-tests.cjs');
-const { cwdAsToken } = require('../node-shim-helper.cjs');
+const discoverTests = require('../lib/discover-tests.cjs');
+const { cwdAsToken } = require('../lib/node-shim-helper.cjs');
 
 test('cwdAsToken: the run directory, as given and real, reads <cwd> in a JSON answer; other paths stay', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-fixture-'));

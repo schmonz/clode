@@ -20,23 +20,23 @@
 // suites). Hermetic: CLODE_CACHE points into the fixture tmp dir; the repo's
 // own node_modules feeds the dep members (ensureDeps early-returns).
 const { test, before, after } = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { freshHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { freshHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { exeName } = require('../built-binary.cjs');
+const { exeName } = require('../lib/built-binary.cjs');
 const { spawn, spawnSync } = require('node:child_process');
-const { tjsPath, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { tjsPath, skipUnlessTjs, REPO } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
 const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
 const { cacheKey } = require('../../libexec/clode-resolve.cjs');
 const { providerPlatformOf } = require('../../libexec/extract-claude-js.cjs');
-const { readManifest } = require('../quaude-archive.cjs');
-const { stateRoot } = require('../state-root-helper.cjs');
-const { liveRenderSkipReason } = require('../live-render-helper.cjs');
+const { readManifest } = require('../lib/quaude-archive.cjs');
+const { stateRoot } = require('../lib/state-root-helper.cjs');
+const { liveRenderSkipReason } = require('../lib/live-render-helper.cjs');
 
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
 const VERSION = fs.readFileSync(path.join(REPO, 'VERSION'), 'utf8').replace(/\n+$/, '');
@@ -222,7 +222,7 @@ test('attest golden: stable manifest fields + full member verification', async (
 // not in slack) and require the binary to say so.
 test('the attest gate can fail: one flipped byte in a member -> VERIFICATION FAILED, exit 1', async (t) => {
   if (SKIP) { t.skip(SKIP); return; }
-  const { readTrailerIndex } = require('../quaude-archive.cjs');
+  const { readTrailerIndex } = require('../lib/quaude-archive.cjs');
   const { index } = readTrailerIndex(QUAUDE);
   // bun-shim.cjs: a member every quaude has, small, and not the manifest (so the failure
   // is a MEMBER failure, not a manifest-parse crash that would exit for another reason).
@@ -420,8 +420,8 @@ test('TUI paint smoke under the blobulated quaude (CLODE_LIVE_RENDER-gated)', as
   if (SKIP) { t.skip(SKIP); return; }
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) { t.skip(liveRenderSkip); return; }
-  const { sandbox } = require('../e2e.cjs');
-  const { seedClaudeProfile, captureBoot } = require('../e2e-pty.cjs');
+  const { sandbox } = require('../lib/e2e.cjs');
+  const { seedClaudeProfile, captureBoot } = require('../lib/e2e-pty.cjs');
   const sbx = sandbox(t);
   seedClaudeProfile(sbx.home, { cwd: REPO });
   // The boot frame once its paint has settled, not the screen at a fixed 12 s (a window a loaded
@@ -442,7 +442,7 @@ test('TUI paint smoke under the blobulated quaude (CLODE_LIVE_RENDER-gated)', as
 // xterm-color too, 33 wide-colour codes and all.
 const wideColorCodes = (s) => (s.match(/\x1b\[[0-9;:]*m/g) || []).filter((q) => /(?:\[|;)[345]8[;:][25][;:]/.test(q));
 function captureRaw(cmd, env, term) {
-  const { loadPty } = require('../node-shim-tty-helper.cjs');
+  const { loadPty } = require('../lib/node-shim-tty-helper.cjs');
   const pty = loadPty();
   return new Promise((resolve) => {
     // `stty -opost` first: the program's own bytes, not the pty's ONLCR rewrite of them. With output processing on,
@@ -482,7 +482,7 @@ function nativeForPicker() {
   if (process.platform === 'win32') return (NATIVE_FOR_PICKER = { skip: 'raw pty bytes are N/A on Windows ConPTY' });
   const want = versionOf(QUAUDE);
   const tried = [];
-  for (const c of require('../provider-resolve.cjs').nativeCandidates()) {
+  for (const c of require('../lib/provider-resolve.cjs').nativeCandidates()) {
     // "did not run" is a file this host cannot run; a claude that started and failed says how, and is no skip below
     let v = null, why = 'did not run';
     try { v = require('../../scripts/lib/native-oracle.cjs').nativeVersion(c); } catch (e) { if (!e.cannotRun) why = e.message; }
@@ -492,7 +492,7 @@ function nativeForPicker() {
   assert.fail(`no native that runs here at quaude's version (${want}) to compare the picker against:\n${tried.join('\n')}`);
 }
 async function themePicker(t, cmd, term, extra) {
-  const { sandbox } = require('../e2e.cjs');
+  const { sandbox } = require('../lib/e2e.cjs');
   const sbx = sandbox(t);
   const env = { ...sbx.env, TERM_PROGRAM: 'Apple_Terminal', LANG: 'en_US.UTF-8', CLODE_TTY_MOUSE: '1', CLODE_TTY_FOCUS: '1', ...extra };
   // PRECONDITION: the onboarding preflight answered within its own 1000 ms grace. The bundle fetches the API and OAuth

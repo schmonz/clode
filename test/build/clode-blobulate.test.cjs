@@ -27,7 +27,7 @@ test('clode-blobulate exposes the step', () => {
 //
 // Exact-substring checks, not `assert.match(src, /require\(...\)/)`: a quote-bearing
 // `require(` REGEX in a file that also names cli.cjs is the escape-blind shape
-// test/guards-population.cjs's unsafeCliRunnerQuoteScans() hunts for (a grep of the
+// test/lib/guards-population.cjs's unsafeCliRunnerQuoteScans() hunts for (a grep of the
 // staged bundle's escaped graph runner), and a substring is the more precise
 // assertion here anyway — there is nothing to pattern-match, only one exact call.
 const DELEGATES = "require('./clode-blobulate.cjs')";

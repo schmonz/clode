@@ -16,11 +16,11 @@ let _dir = null;
 function isoDir() {
   if (_dir && fs.existsSync(_dir)) return _dir;
   _dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-shimiso-'));
-  fs.copyFileSync(path.resolve(__dirname, '../libexec/bun-shim.cjs'), path.join(_dir, 'bun-shim.cjs'));
-  fs.copyFileSync(path.resolve(__dirname, '../libexec/unicode-text.cjs'), path.join(_dir, 'unicode-text.cjs'));
-  fs.copyFileSync(path.resolve(__dirname, '../libexec/rg-native.cjs'), path.join(_dir, 'rg-native.cjs'));
-  fs.copyFileSync(path.resolve(__dirname, '../libexec/rg-regex.cjs'), path.join(_dir, 'rg-regex.cjs'));
-  for (const c of ['rg-walk.cjs', 'rg-types.cjs', 'rg-entry.cjs', 'path-lookup.cjs', 'version-compare.cjs']) fs.copyFileSync(path.resolve(__dirname, '../libexec', c), path.join(_dir, c));
+  fs.copyFileSync(path.resolve(__dirname, '../../libexec/bun-shim.cjs'), path.join(_dir, 'bun-shim.cjs'));
+  fs.copyFileSync(path.resolve(__dirname, '../../libexec/unicode-text.cjs'), path.join(_dir, 'unicode-text.cjs'));
+  fs.copyFileSync(path.resolve(__dirname, '../../libexec/rg-native.cjs'), path.join(_dir, 'rg-native.cjs'));
+  fs.copyFileSync(path.resolve(__dirname, '../../libexec/rg-regex.cjs'), path.join(_dir, 'rg-regex.cjs'));
+  for (const c of ['rg-walk.cjs', 'rg-types.cjs', 'rg-entry.cjs', 'path-lookup.cjs', 'version-compare.cjs']) fs.copyFileSync(path.resolve(__dirname, '../../libexec', c), path.join(_dir, c));
   return _dir;
 }
 // Run `node -e '<prelude requiring the isolated shim as Bun>; <body>'`. env overrides

@@ -2,7 +2,7 @@
 // clode API-surface gate — v1. See docs/superpowers/specs/2026-07-08-api-surface-gate-design.md
 //
 // Two axes over a seed corpus of Claude Code invocations, run under clode's two
-// BUILD TARGETS' runtimes (see test/oracle-models.cjs) rather than any launcher:
+// BUILD TARGETS' runtimes (see test/lib/oracle-models.cjs) rather than any launcher:
 //   naude  — cli.cjs under real node. The REFERENCE (native built-ins).
 //   quaude — cli.cjs under tjs + the node-shim. The SUBJECT.
 // Both run the SAME staged cli.cjs, so the only variable is the engine.
@@ -26,8 +26,8 @@ import os from 'node:os';
 
 const require = createRequire(import.meta.url);
 const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const models = require(path.join(REPO, 'test', 'oracle-models.cjs'));
-const debugGate = require(path.join(REPO, 'test', 'debug-log-gate.cjs'));
+const models = require(path.join(REPO, 'test', 'lib', 'oracle-models.cjs'));
+const debugGate = require(path.join(REPO, 'test', 'lib', 'debug-log-gate.cjs'));
 const TIMEOUT = 60000;
 
 // Seed corpus. `deterministic` commands get strict stdout parity; `-p` model
@@ -117,7 +117,7 @@ function benignProbes() {
 function startMock() {
   const dir = mkdtempSync(path.join(os.tmpdir(), 'apicheck-mock-'));
   const urlFile = path.join(dir, 'url');
-  const child = spawn(process.execPath, [path.join(REPO, 'test', 'mock-anthropic-child.cjs'),
+  const child = spawn(process.execPath, [path.join(REPO, 'test', 'lib', 'mock-anthropic-child.cjs'),
     '--url-file', urlFile], { stdio: 'ignore', detached: false });
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
@@ -183,7 +183,7 @@ export function runGate(opts = {}) {
   const allWalls = new Set();
   const allProbes = new Set();
   const divergences = [];
-  // Axis 4 (test/debug-log-gate.cjs): every -p item runs each model with a --debug-file, and quaude's log is held to
+  // Axis 4 (test/lib/debug-log-gate.cjs): every -p item runs each model with a --debug-file, and quaude's log is held to
   // naude's. Not judged when the caller injected its own runners (a test's fakes write no log).
   const judgeLogs = !opts.runQuaude && !opts.runNaude;
   const debugFindings = [];
@@ -240,7 +240,7 @@ export function runGate(opts = {}) {
     }
   }
 
-  log('\n## Axis 4 — quaude\'s --debug log against naude\'s (test/debug-log-gate.cjs), the -p items');
+  log('\n## Axis 4 — quaude\'s --debug log against naude\'s (test/lib/debug-log-gate.cjs), the -p items');
   if (!judgeLogs) log('  (not judged: the runners were injected)');
   else log(debugFindings.length ? debugFindings.map((d) => '  - ' + d).join('\n') : '  (none)');
 

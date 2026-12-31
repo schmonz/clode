@@ -2,7 +2,7 @@ blink patch 0053: Blink builds on macOS again: its own image is found with dyld 
 
 Bug: jit.c (0025) and baude.c (0005) include <link.h> and call dl_iterate_phdr(), which macOS doesn't have. Nothing
 noticed, for no CI job builds Blink on macOS: baude's tests run on Linux, NetBSD and OpenBSD hosts (hostWhy() in
-test/baude-guest.cjs), and the suite's runners are ubuntu and windows.
+test/lib/baude-guest.cjs), and the suite's runners are ubuntu and windows.
 
 Fix: on __APPLE__,
 - FindJitImage() walks the LC_SEGMENT_64s of the image that holds Blink's code, but for __PAGEZERO.

@@ -1,5 +1,5 @@
 'use strict';
-const { onlyOn } = require('../platform-only.cjs');
+const { onlyOn } = require('../lib/platform-only.cjs');
 // quaude's rg emulation (libexec/rg-native.cjs), rule by rule. Native is the truth: every
 // expected literal below is what 2.1.283's EMBEDDED rg (ripgrep 14.1.1 rev 7c1d0ed28a,
 // darwin-arm64) answered on the same fixture, read from its `--json` submatches as
@@ -16,12 +16,12 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 const rgn = require('../../libexec/rg-native.cjs');
-const { asRecorded } = require('../rg-recorded-spelling.cjs');
+const { asRecorded } = require('../lib/rg-recorded-spelling.cjs');
 const { makeRgTree, normalizeRg } = require('../../scripts/lib/rg-probe.cjs');
-const { tjsPath, runLoader, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
-const { judgeHold } = require('../loop-hold.cjs');
+const { tjsPath, runLoader, engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
+const { judgeHold } = require('../lib/loop-hold.cjs');
 const { missingExtDeps } = require('../shim-surface/collect.cjs');
-const { census, rngBias, assertCensus, intRng } = require('../shape-census.cjs');
+const { census, rngBias, assertCensus, intRng } = require('../lib/shape-census.cjs');
 // Why a test under tjs cannot run here: no engine, or the shim without its ext-dep closure (quaude
 // always carries it; without it node-shim falls back to buffer-lite, a shim quaude never ships, which
 // lacks Buffer methods rg-native uses: the test would fail on the checkout, not on quaude).
@@ -442,8 +442,8 @@ test('RG-RE-REFUSE-COST: a line past the step budget refuses through ugrepMatche
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// A minified bundle's one line (5 MB, seeded code-like tokens) and native's answers over it: test/rg-bundle-line.cjs.
-const { bundleLine, NATIVE_BUNDLE_LINE } = require('../rg-bundle-line.cjs');
+// A minified bundle's one line (5 MB, seeded code-like tokens) and native's answers over it: test/lib/rg-bundle-line.cjs.
+const { bundleLine, NATIVE_BUNDLE_LINE } = require('../lib/rg-bundle-line.cjs');
 test('RG-RE-REFUSE-COST scales with the line: a 5 MB minified line answers ordinary patterns through both twins (native)', needUgrep, async () => {
   const crypto = require('node:crypto');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-bundle-'));
@@ -531,7 +531,7 @@ test('RG-RE-LITERAL-RANGES: a plain literal takes ugrep\'s ranges as they are; a
 // RG-RE-LITERAL-RANGES' corpus: the oracle generator's pieces (scripts/gen-rg-regex-oracle.cjs), 200 seeded lines of
 // them, then a fixed tail for the literals the pieces cannot make (aa, the doubled e-acute, needleneedle, x+CJK).
 // THE RNG (observability Task 4): it drew `seed % n` from `seed * 1103515245`, which in JS rounds past 2^53 into a
-// 10,466-state cycle and whose low bits cycle besides; it draws from test/shape-census.cjs's intRng now, and the census
+// 10,466-state cycle and whose low bits cycle besides; it draws from test/lib/shape-census.cjs's intRng now, and the census
 // test below proves every literal is compared against at least one occurrence (a literal the corpus never holds
 // compares [] with [] and cannot fail) and every piece is drawn.
 const cpt = (...c) => String.fromCodePoint(...c);
@@ -920,7 +920,7 @@ function p6Check(root, row, got, walk) {
   const want = out.split('<ROOT>').join(root);
   const what = `${rule}: rg ${argv.join(' ')} => ${JSON.stringify(got)}`;
   assert.strictEqual(got.status, status, what);
-  // recorded on POSIX: Windows' separators read as the table spells them (test/rg-recorded-spelling.cjs); the root
+  // recorded on POSIX: Windows' separators read as the table spells them (test/lib/rg-recorded-spelling.cjs); the root
   // itself is this host's, so it is set aside first
   const json = argv.includes('--json');
   const rooted = (s) => s.split(json ? JSON.stringify(root).slice(1, -1) : root).join('\u0000ROOT\u0000');
@@ -1062,7 +1062,7 @@ test('a search flag the printers do not answer is refused by name; -U, --files, 
 test('runRg ends at the caller\'s timeout: in ugrep\'s match pass, and while deciding lines', { skip: process.platform === 'win32' ? 'needs a shebang stand-in' : false }, () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-timeout-')));
   try {
-    const fake = require('../rg-fake-ugrep.cjs').writeFakeUgrep(dir);
+    const fake = require('../lib/rg-fake-ugrep.cjs').writeFakeUgrep(dir);
     fs.mkdirSync(path.join(dir, 'tree'));
     fs.writeFileSync(path.join(dir, 'tree', 'a.txt'), 'x needle\n');
     const base = { cwd: dir, spawnSync: cp.spawnSync, ugrep: () => fake, killSignal: 'SIGKILL' };
@@ -1643,9 +1643,9 @@ test('RG-STDIN-ALL-THERE: a pipe-capacity divergence row reads stdin, and macOS 
 // The record is kept honest where it can be measured: on macOS, native fed by one write (spawnSync's)
 // prints only its recorded macOS answer or Linux's, and its recorded one at least once in 10 runs. A
 // change in macOS native (or in macOS pipes) fails here, naming the record to re-measure.
-const NATIVE_BIN = require('../provider-resolve.cjs').rgOracle(process.env);
+const NATIVE_BIN = require('../lib/provider-resolve.cjs').rgOracle(process.env);
 test('RG-STDIN-ALL-THERE: macOS native still prints its recorded pipe-capacity answer (native, macOS)',
-  { skip: onlyOn('darwin', 'macOS native\'s recorded pipe capacity') || (!NATIVE_BIN ? require('../provider-resolve.cjs').rgOracleSkip(process.env) : false) }, () => withP8((root) => {
+  { skip: onlyOn('darwin', 'macOS native\'s recorded pipe capacity') || (!NATIVE_BIN ? require('../lib/provider-resolve.cjs').rgOracleSkip(process.env) : false) }, () => withP8((root) => {
     for (const [, argv, input, mrc, mout, lrc, lout] of P8_MACOS_PIPE_DIVERGENCE) {
       let recorded = 0;
       for (let i = 0; i < 10; i++) {

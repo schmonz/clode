@@ -4,9 +4,9 @@
 // everywhere else, so the mistake is invisible off Windows. test/ci/no-url-pathname-as-path.test.cjs excluded itself by
 // `f !== path.relative(REPO, __filename)` and Windows CI 49043372161 found it scanning itself; guards-population's
 // toPosixRel records the same incident (ci 34762646884). The forced-win32 pass cannot see it: node binds node:path
-// before any preload (test/forced-win32.cjs). This refuses a raw path.relative() result used directly in an equality
+// before any preload (test/lib/forced-win32.cjs). This refuses a raw path.relative() result used directly in an equality
 // test or a membership lookup; spell it with '/' first (`.split(path.sep).join('/')`, or toPosixRel).
-require('../suite-home.cjs');
+require('../lib/suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

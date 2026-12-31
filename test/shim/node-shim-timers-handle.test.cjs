@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 function prog(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-timers-'));
@@ -234,7 +234,7 @@ test('timers: a nonblocking writer\'s unref()d EAGAIN retry drains its queue whi
   if (skipUnlessTjs(t)) return;
   if (process.platform === 'win32') { t.skip('no mkfifo(1) on Windows; the unref test above covers the timer itself there'); return; }
   const { spawn, spawnSync } = require('node:child_process');
-  const { engineSpawn, LOADER } = require('../node-shim-helper.cjs');
+  const { engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
   // 256 KiB: more than any pipe/FIFO buffer this runs on (macOS 8-64 KiB, Linux 64 KiB), so the first
   // writes meet EAGAIN; small enough that a reader polling every 2 ms drains it in well under a second
   // (1 MiB through macOS's 8 KiB FIFO at 20 ms polls took ~3 s per engine).

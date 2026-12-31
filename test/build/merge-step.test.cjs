@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { tjsPath, isApeFile, wantsTrampoline } = require('../node-shim-helper.cjs');
+const { tjsPath, isApeFile, wantsTrampoline } = require('../lib/node-shim-helper.cjs');
 const { parse } = require('../../libexec/build-report.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 

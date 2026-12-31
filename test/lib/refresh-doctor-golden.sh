@@ -20,7 +20,7 @@
 # on PATH, a built tjs template (CLODE_TJS, or run scripts/build-tjs.cjs first), and the
 # node-pty harness installed.
 set -eu
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/../.."
 : "${CLODE_NODE:=$(command -v node)}"
 : "${CLODE_TJS:=$("$CLODE_NODE" -p "require('./scripts/platform-tag.cjs').tjsBin(process.cwd())")}"
 NATIVE="$(command -v claude || { echo 'no native claude on PATH' >&2; exit 2; })"
@@ -35,15 +35,15 @@ CLODE_CLAUDE_BIN="$NATIVE" CLODE_CACHE="$WORK/cache" CLODE_TJS="$CLODE_TJS" \
   "$CLODE_NODE" scripts/stage0.mjs build --out "$QUAUDE"
 
 # Each side's screen once "/doctor" is in the prompt and Enter's report (its footer "Enter to
-# close") has painted and settled: a scripted session (test/e2e-pty.cjs captureSession), not a
+# close") has painted and settled: a scripted session (test/lib/e2e-pty.cjs captureSession), not a
 # screen read at a fixed 16 s with the keys at 4 s and 6 s, a guess a loaded box outruns
 # (test/ci/fixed-window-captures.test.cjs). Your own environment, as before: a login is what opens
 # the report. Both sides in the one stated renderer, as the parity test runs them. The text is the same rows-joined screen the fixed capture printed.
 CAP() { # $1=out, $2...=cmd
   out=$1; shift
   DISABLE_AUTOUPDATER=1 "$CLODE_NODE" -e '
-    const { captureSession, frameText } = require("./test/e2e-pty.cjs");
-    const { RENDERER } = require("./test/stated-renderer.cjs");
+    const { captureSession, frameText } = require("./test/lib/e2e-pty.cjs");
+    const { RENDERER } = require("./test/lib/stated-renderer.cjs");
     const [out, ...cmd] = process.argv.slice(1);
     captureSession({ env: process.env }, { rows: 120, cols: 100, cmd, env: { ...RENDERER.env }, script: [
       { label: "type", send: "2f646f63746f72", until: "/doctor" },

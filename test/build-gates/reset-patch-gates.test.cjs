@@ -12,7 +12,7 @@
 //
 // WHY A GUARD. reset-patch.cjs derives a verdict from bytes (its structural regexes
 // `.test`/`matchAll` the carve) and refuses (throws), so the production-gate sweep
-// (test/guards-population.cjs) counts it gate-shaped (ruling R12: controlled here, never
+// (test/lib/guards-population.cjs) counts it gate-shaped (ruling R12: controlled here, never
 // excluded). The literal relative require below is load-bearing for that sweep, which derives
 // "which guard controls this production gate" from that string.
 const fs = require('node:fs');

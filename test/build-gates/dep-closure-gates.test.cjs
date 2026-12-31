@@ -15,7 +15,7 @@
 // which derives "which guard controls this production gate" by reading this exact
 // string out of the guard's own source.
 const { test } = require('node:test');
-const { userCacheDir } = require('../suite-home.cjs');
+const { userCacheDir } = require('../lib/suite-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
@@ -25,8 +25,8 @@ const {
   computeDepClosure, readDirectDeps,
 } = require('../../libexec/clode-build.cjs');
 const { defineGuard, guardTests, checkGate, BROKEN } = require('../guard.cjs');
-const { throwsAsFindings } = require('../throws-as-findings.cjs');
-const { pinnedVersion } = require('../provider-resolve.cjs');
+const { throwsAsFindings } = require('../lib/throws-as-findings.cjs');
+const { pinnedVersion } = require('../lib/provider-resolve.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const LIBEXEC = path.join(REPO, 'libexec');
@@ -34,7 +34,7 @@ const NM = path.join(REPO, 'deps', 'claude', 'node_modules');
 const PKG_JSON = path.join(REPO, 'deps', 'claude', 'package.json');
 const LOCKFILE = path.join(REPO, 'deps', 'claude', 'package-lock.json');
 
-// The sweep in test/guards-population.cjs reads THIS literal to decide the dep-closure
+// The sweep in test/lib/guards-population.cjs reads THIS literal to decide the dep-closure
 // gate is controlled. If the production file is renamed and this string is not, the gate
 // silently becomes UNCONTROLLED: UNCONTROLLED_GATE_BASELINE rises and the suite goes red
 // for something that reads like a regression rather than a rename.

@@ -1,5 +1,5 @@
 'use strict';
-require('../../suite-home.cjs').applySuiteHome();
+require('../../lib/suite-home.cjs').applySuiteHome();
 // A server that answers and then resets the connection: the engine's fetch delivers the answer, as node's does.
 //
 // Found 2026-12-15 (ci run 49467588157, test/shim/node-shim-fetch-input.test.cjs, ubuntu): "Network request failed" for a
@@ -26,7 +26,7 @@ const os = require('node:os');
 const net = require('node:net');
 const path = require('node:path');
 const { execFile } = require('node:child_process');
-const helper = require('../../node-shim-helper.cjs');
+const helper = require('../../lib/node-shim-helper.cjs');
 
 const ANSWER = '{"ok":true}';
 

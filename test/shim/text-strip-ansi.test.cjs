@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { stripAnsi, escapeLayer } = require('../../libexec/unicode-text.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const FIXTURE = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'strip-ansi-native.json'), 'utf8'));

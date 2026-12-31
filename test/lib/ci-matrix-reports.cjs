@@ -4,11 +4,11 @@
 // just being absent. ci-matrix-reports.test.cjs holds every job that reports cells to uploading one.
 const fs = require('node:fs');
 const path = require('node:path');
-const { jobBlocks, CI, SUITE } = require('./ci-gates.cjs');
+const { jobBlocks, CI, SUITE } = require('../ci-gates.cjs');
 
-const { rowsOfCall } = require('../scripts/suite-rows.cjs');
+const { rowsOfCall } = require('../../scripts/suite-rows.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const MATRIX_DIR = 'test/fidelity/matrix/';   // the matrix's own tests, which report nothing about a subject
 const REPORTS = /\b(?:judgeCells|guardCells|noteToolCells|reportCell|reportVerdict)\s*\(/;
 
@@ -16,14 +16,14 @@ const discoverTests = require('./discover-tests.cjs');
 
 // THE CELL PROVIDERS: every test that reports cells, read from the tree.
 function providerFiles() {
-  const { NODE_API_PROVIDERS } = require('./fidelity/matrix/rows/node-api.cjs');
+  const { NODE_API_PROVIDERS } = require('../fidelity/matrix/rows/node-api.cjs');
   const files = discoverTests(path.join(REPO, 'test')).map((p) => path.relative(REPO, p).split(path.sep).join('/'));
   return files.filter((f) => !f.startsWith(MATRIX_DIR)
     && (NODE_API_PROVIDERS.includes(f) || REPORTS.test(fs.readFileSync(path.join(REPO, f), 'utf8'))));
 }
 
 const stepsOf = (block) => block.split(/^ {6}- /m).slice(1);
-const workflowTexts = () => Object.fromEntries([CI, SUITE].map((f) => [f, fs.readFileSync(path.join(__dirname, '..', f), 'utf8')]));
+const workflowTexts = () => Object.fromEntries([CI, SUITE].map((f) => [f, fs.readFileSync(path.join(__dirname, '../..', f), 'utf8')]));
 
 // The matrix platform a job judges: its row's engine, else what it runs on (a musl container over the runner's own libc).
 const RUNNERS = { ubuntu: 'linux-x64-glibc', macos: 'darwin-arm64', windows: 'windows-amd64' };

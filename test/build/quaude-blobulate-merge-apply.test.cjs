@@ -24,7 +24,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 

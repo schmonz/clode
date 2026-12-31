@@ -2,7 +2,7 @@
 // NATIVE AND QUAUDE PAINT EVERY SESSION THE SAME, FRAME BY FRAME (CellSegmenter phase 5).
 // Each guarded session in sessions.cjs is captured on native Claude Code and on the built
 // quaude -- one canned mock, the same env and settings, a fresh identically seeded HOME per
-// side, a frame per scripted step taken when output settles (test/frame-oracle.cjs
+// side, a frame per scripted step taken when output settles (test/lib/frame-oracle.cjs
 // captureSessions) -- and the two frame sequences must be identical cell for cell (glyph,
 // width, SGR, hyperlink), every step settled on both sides.
 //
@@ -51,21 +51,21 @@
 // and that must read BROKEN, not OK. A blank native frame is its own finding (ruling R8,
 // in judgeSessions).
 //
-// Gated by test/live-frame-gate.cjs as a SESSION gate (live render, not inside the
+// Gated by test/lib/live-frame-gate.cjs as a SESSION gate (live render, not inside the
 // concurrent full suite, the PTY harness, a provider, a native claude), then by a built
 // quaude of the native's version (quaudeBesideNative: CLODE_QUAUDE, else a build of this
 // tree). No credentials, no tokens: the canned mock answers.
 const { before, test } = require('node:test');
 const assert = require('node:assert');
-const { liveFrameGate, quaudeBesideNative } = require('../live-frame-gate.cjs');
-const { naudeBeside } = require('../built-binary.cjs');
+const { liveFrameGate, quaudeBesideNative } = require('../lib/live-frame-gate.cjs');
+const { naudeBeside } = require('../lib/built-binary.cjs');
 const { nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
-const { captureSessions } = require('../frame-oracle.cjs');
-const { judgeSessions, syntheticSession, cloneFrame, refusal } = require('../frame-diff.cjs');
+const { captureSessions } = require('../lib/frame-oracle.cjs');
+const { judgeSessions, syntheticSession, cloneFrame, refusal } = require('../lib/frame-diff.cjs');
 const { defineGuard, guardTests, checkGate } = require('../guard.cjs');
 const { guardCells } = require('./matrix/differential.cjs');
-const { rendererConditions } = require('../stated-renderer.cjs');
-const { SCRIPT_DEFAULTS } = require('../tui-screen.cjs');
+const { rendererConditions } = require('../lib/stated-renderer.cjs');
+const { SCRIPT_DEFAULTS } = require('../lib/tui-screen.cjs');
 const { SESSIONS } = require('./sessions.cjs');
 
 const FLOOR = 1000;

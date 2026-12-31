@@ -7,7 +7,7 @@
 // Windows now creates with the engine's O_EXCL (txiki-sync-open-excl.patch: open(O_CREAT|O_EXCL), CreateFile
 // CREATE_NEW, the call node makes for 'wx'), its mode only the read-only attribute as node sets it.
 //
-// The real fs.cjs runs in a vm sandbox (test/fs-shim-sandbox.cjs) loaded as win32 over an in-memory stand-in for the
+// The real fs.cjs runs in a vm sandbox (test/lib/fs-shim-sandbox.cjs) loaded as win32 over an in-memory stand-in for the
 // engine whose rename and open answer as the Windows CRT does. The same stand-in under a POSIX load checks the other
 // half: a claim the rename could not complete is removed, never left dangling.
 const test = require('node:test');
@@ -90,7 +90,7 @@ function loadShim(fsShimSrc, { platform, fss, env = {} }) {
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  const req = require('../fs-shim-sandbox.cjs').shimRequire(sandbox);
+  const req = require('../lib/fs-shim-sandbox.cjs').shimRequire(sandbox);
   // the shim's own path is per platform; a win32 load must not get this host's
   sandboxRequire = (id) => {
     if (/^(node:)?path$/.test(String(id))) return path[platform === 'win32' ? 'win32' : 'posix'];

@@ -3,7 +3,7 @@
 // the real EXTERNAL dirs a test must never touch (GUARD_WATCH: the real data store,
 // ~/.cache/clode, ~/.local/bin) before the suite and asserts them unchanged after; any
 // creation/mtime change fails the run. The repo's OWN build/ dir is NOT watched here —
-// it is covered by a separate whole-checkout tree-immutability gate (test/tree-guard.cjs,
+// it is covered by a separate whole-checkout tree-immutability gate (test/lib/tree-guard.cjs,
 // driven from test/run.mjs), which this module has no involvement in. Also a preflight
 // that refuses to run against a store already contaminated with test-fake deps. Pure
 // Node stdlib; fs injectable for tests.
@@ -29,7 +29,7 @@ const tree = require('./tree-guard.cjs');
 //
 // `ignore` here stays plain string[] (tree.walk enforces this — see tree-guard.cjs); a
 // caller building it from a named, justified exemption should resolve it through
-// test/allow-list.cjs's resolveAllowList() first, not hand-write the array. run.mjs's
+// test/lib/allow-list.cjs's resolveAllowList() first, not hand-write the array. run.mjs's
 // GUARD_WATCH does exactly that.
 function snapshot(paths, fsm = fs) {
   const out = [];

@@ -82,7 +82,7 @@ const TAGLINE = 'build a standalone Claude Code binary for your machine.';
 //                                   to prevent; re-measure by grepping, do not infer from
 //                                   which verb the name sounds like it belongs to.
 //                 The four that no single verb owns are SURFACE.env below. Phase 3b's task 1
-//                 classified every CLODE_* name shipped code reads (test/env-verdicts.cjs);
+//                 classified every CLODE_* name shipped code reads (test/lib/env-verdicts.cjs);
 //                 task 2 then EDITS these entries for every name verdict 'absorbed' rather
 //                 than creating them from scratch — CLODE_TEMPLATES_MANIFEST/_BASEURL/_BLOB,
 //                 CLODE_RELEASE_BASE, CLODE_TJS_PIN and CLODE_ENGINE_RECIPE (build AND

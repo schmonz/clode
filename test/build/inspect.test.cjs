@@ -16,7 +16,7 @@ const SHIM = path.join(ROOT, 'libexec', 'bun-shim.cjs');
 // box and is not what UPSTREAM_PIN names. All three e2e tests below were therefore
 // gated on an artifact nobody has, and (because they used `{ skip: <boolean> }`)
 // they said nothing about it. They had not been skipping; they had been absent.
-const { providerBin, skipReason } = require('../provider-resolve.cjs');
+const { providerBin, skipReason } = require('../lib/provider-resolve.cjs');
 const BIN = providerBin();
 const NODE = process.env.CLODE_NODE || process.execPath;
 
@@ -431,7 +431,7 @@ test('gate_problems returns unreviewed items', () => {
 // whatever this box last built, so the gate judged a stale bundle on a dev box and nothing at all on a clean one
 // (dev-box state hides bugs). The carve, not the binary: the binary also holds Bun's own runtime JS.
 const STRICT_BIN = BIN;
-const strictCarve = () => require('../oracle-models.cjs').stageCli(STRICT_BIN).cli;
+const strictCarve = () => require('../lib/oracle-models.cjs').stageCli(STRICT_BIN).cli;
 
 // node:test renders `{ skip: <boolean> }` as a bare "# SKIP" with no reason — a skip
 // that cannot tell you what it wanted is indistinguishable from one that is hiding
@@ -485,7 +485,7 @@ test('coverage report runs and is machine-readable',
 // Staging the carve merges its cyclic requires with the engine's report, so it needs a tjs engine (CLODE_TJS); CI's
 // suite job has none, and node-shim-oracle's API-surface gate judges --strict on the provider there.
 const strictSkip = () => (!STRICT_BIN ? skipReason()
-  : !require('../node-shim-helper.cjs').tjsPath() ? 'no tjs engine to stage the carve with (CLODE_TJS); node-shim-oracle\'s API-surface gate judges --strict in CI'
+  : !require('../lib/node-shim-helper.cjs').tjsPath() ? 'no tjs engine to stage the carve with (CLODE_TJS); node-shim-oracle\'s API-surface gate judges --strict in CI'
     : false);
 test('strict gate clean on the pinned provider',
   { skip: strictSkip() }, () => {

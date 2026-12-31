@@ -1,10 +1,10 @@
 'use strict';
-// test/run.mjs's command line (test/run-args.cjs): what it accepts, what it refuses, and that both passes get the cap.
+// test/run.mjs's command line (test/lib/run-args.cjs): what it accepts, what it refuses, and that both passes get the cap.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseRunArgs, USAGE } = require('../run-args.cjs');
+const { parseRunArgs, USAGE } = require('../lib/run-args.cjs');
 
 test('run.mjs args: the mode, the concurrency cap and the files, each optional', () => {
   assert.deepEqual(parseRunArgs([]), { online: false, nodeArgs: [], files: [] }, 'the default hands node --test nothing');

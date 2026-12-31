@@ -23,7 +23,7 @@
 //   guardCells(spec) -> onGate(result)  for a guard (test/guard.cjs): handed to guardTests, it sees the live gate's
 //       verdict. SKIP never reaches it; BROKEN (the guard was blind) and any finding `referenceFinding` matches report
 //       NOTHING; otherwise VIOLATION is diverge (the findings) and OK is match.
-//   spec.conditions  what both sides were run under, when it is part of what the cell says (test/stated-renderer.cjs):
+//   spec.conditions  what both sides were run under, when it is part of what the cell says (test/lib/stated-renderer.cjs):
 //       it opens the detail of every record, match included. A function is asked when the record is made.
 //   What a passing guard saw differ and did not count (test/guard.cjs `letThrough`) closes a match's detail.
 //   reportVerdict(spec, { verdict, detail, failed })  for a test that has already judged many rows at once
@@ -32,7 +32,7 @@
 // ROWS are string literals at the call site (controller ruling: a static scan maps tests to rows; the node:* family's
 // are data, and rows/node-api.cjs's NODE_API_PROVIDERS maps them instead), and each must be a
 // row of rows-golden.json, or this throws: a typo would otherwise report a cell no row reads. REFERENCE 'upstream' must
-// be the pinned version (UPSTREAM_PIN) when a version is given, as test/tool-driver.cjs's noteToolCells requires,
+// be the pinned version (UPSTREAM_PIN) when a version is given, as test/lib/tool-driver.cjs's noteToolCells requires,
 // checked only when CLODE_MATRIX_OUT is set (a plain run records nothing and is not refused for an instrument it does
 // not use). Every record goes through report-cell.cjs's reportCell; driverFiles is the calling test file.
 //
@@ -90,7 +90,7 @@ function defaults(o) {
     subject: 'quaude', platform: undefined, driverFiles: undefined,
     report: (rec) => rc().reportCell(rec),
     known: (r) => goldenRows().has(r),
-    pin: () => require('../../provider-resolve.cjs').pinnedVersion(),
+    pin: () => require('../../lib/provider-resolve.cjs').pinnedVersion(),
     enabled: () => !!process.env.CLODE_MATRIX_OUT,
     callerFile: () => rc().callerFile([__filename]),
     ...o,

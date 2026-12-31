@@ -3,7 +3,7 @@
 // that HOSTS the build (scripts/bootstrap-engine.sh's: the last release's) lack two bindings the
 // shipped engine must have, on the strength of a measurement: the build reads no Stats field but
 // `mode`, and never calls strerror. A measurement taken once is a claim. These rows re-take it,
-// on a stale stand-in (test/stale-build-host.cjs), for everything that runs on that engine
+// on a stale stand-in (test/lib/stale-build-host.cjs), for everything that runs on that engine
 // without a warm txiki checkout:
 //   * ./build.sh --plan            the resolver's acceptance + build-runner/build-graph planning,
 //                                  in-process under the bootstrap engine (build.sh's `exec`)
@@ -29,7 +29,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { makeStaleHost, refusals, mkdtemp, REPO } = require('../stale-build-host.cjs');
+const { makeStaleHost, refusals, mkdtemp, REPO } = require('../lib/stale-build-host.cjs');
 
 function hermeticEnv(dir, host, extra = {}) {
   const env = { ...process.env };

@@ -10,7 +10,7 @@
 // approximation this replaced wrong on a trailing separator (join, normalize), node's drive-like-first-segment guard
 // (join('file:///x', '.git')), parse of '', '.', 'a' and '..', and 31 resolve inputs. Each of those is in here.
 
-const { SAMPLES } = require('./shim-differential/table.cjs');
+const { SAMPLES } = require('../shim-differential/table.cjs');
 
 // Segments: the differential table's path strings and suffixes, then the separators, roots and names both
 // platforms' rules turn on (drive, drive-relative, UNC, device namespaces, reserved names, dots).

@@ -3,7 +3,7 @@
 // libexec/rg-walk.cjs, the type table and version text in libexec/rg-types.cjs).
 //
 // P9_NATIVE: [rule, tree, cwd (relative to the tree), argv (`<T>` is the tree's absolute path), HOME (a
-// tree of test/rg-walk-cases.cjs; `xdg-h1`: an empty HOME and XDG_CONFIG_HOME at h1's .config), rc, stdout,
+// tree of test/lib/rg-walk-cases.cjs; `xdg-h1`: an empty HOME and XDG_CONFIG_HOME at h1's .config), rc, stdout,
 // stderr], as native 2.1.283's embedded rg (ripgrep 14.1.1, darwin-arm64) printed them over these trees
 // (measured 2026-10-04; the generator is in the task-9 report). Each row runs four ways: sync over ugrep,
 // with the matcher alone (no ugrep), the async twin, and under tjs (both twins). Order: the rows compare
@@ -20,11 +20,11 @@ const rgn = require('../../libexec/rg-native.cjs');
 const rgWalk = require('../../libexec/rg-walk.cjs');
 const rgTypes = require('../../libexec/rg-types.cjs');
 const { normalizeRg } = require('../../scripts/lib/rg-probe.cjs');
-const { TREES, makeWalkTree } = require('../rg-walk-cases.cjs');
-const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
-const { judgeHold } = require('../loop-hold.cjs');
+const { TREES, makeWalkTree } = require('../lib/rg-walk-cases.cjs');
+const { tjsPath, runLoader } = require('../lib/node-shim-helper.cjs');
+const { judgeHold } = require('../lib/loop-hold.cjs');
 const { missingExtDeps } = require('../shim-surface/collect.cjs');
-const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
+const { rgOracle, rgOracleSkip } = require('../lib/provider-resolve.cjs');
 
 const NO_TJS = !tjsPath() ? 'no tjs engine' : (() => {
   const missing = missingExtDeps();
@@ -410,7 +410,7 @@ function readdirOrder(dir) {
 // Every regular file under `rel` holding `needle` (no ignore rules: --no-ignore --hidden), as rg spells it, in
 // -j1's order (depth first, readdir order) or the parallel walk's LIFO order.
 function expectedOrder(root, tree, rel, lifo) {
-  // which files hold `needle`: what test/rg-walk-cases.cjs wrote there (paths relative to the tree, the cwd)
+  // which files hold `needle`: what test/lib/rg-walk-cases.cjs wrote there (paths relative to the tree, the cwd)
   const holds = new Set(TREES[tree].filter(([, d]) => typeof d === 'string' && /needle/.test(d)).map(([r]) => r));
   const out = [];
   const visit = (r) => {
@@ -622,7 +622,7 @@ test('N-2: a walked search never stats a file the walk listed (it reads only its
 // re-measurement can move it with a stated margin, never by bumping a number.
 //
 // A second bound, a 2,000 ms ceiling, keeps a longer walk from diluting a real hold. Both bounds, and every probe's
-// measurements, now live in test/loop-hold.cjs (judgeHold), the one judgement for every loop-gap gate.
+// measurements, now live in test/lib/loop-hold.cjs (judgeHold), the one judgement for every loop-gap gate.
 test('RG-WALK-*: the async twin keeps the loop turning over a walk of 30,000 files (tjs)', { skip: needUgrep.skip || NO_TJS }, () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-walk-gap-')));
   try {

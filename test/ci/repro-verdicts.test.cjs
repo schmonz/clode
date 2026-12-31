@@ -14,7 +14,7 @@ const {
   REPRODUCIBLE_BASELINE, UNPROVEN_BASELINE,
   scanManifestShape, scanCoverage, ratchetVerdicts, judgeObservation, countByVerdict,
   scanScheduling, legNamesFromManifest, ciLegRecords, nonNativeMechanism, tooSlow,
-} = require('../repro-verdicts.cjs');
+} = require('../lib/repro-verdicts.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -23,7 +23,7 @@ const REPO = path.resolve(__dirname, '../..');
 
 // ---- THE FOUR STANDING GUARDS -----------------------------------------------------------
 //
-// Defined HERE and not in test/repro-verdicts.cjs: test/guards-population.cjs's classifier
+// Defined HERE and not in test/lib/repro-verdicts.cjs: test/lib/guards-population.cjs's classifier
 // defines "registers a guard" as a file that destructures defineGuard from guard.cjs AND
 // calls it directly, and its header records the constraint explicitly ("not a shared factory
 // function migrated files merely call into"). A guard defined in the module and re-exported
@@ -323,7 +323,7 @@ test('SEEDED: every leg too slow to double-build says SO, in its own `because`',
 
 // ---- the runner can only honestly measure a NATIVELY built leg -----------------------
 //
-// THE LIE THIS REFUSES. test/repro-double-build.cjs drives scripts/build-tjs.cjs natively
+// THE LIE THIS REFUSES. test/lib/repro-double-build.cjs drives scripts/build-tjs.cjs natively
 // on whatever host the job runs on. It does not start a VM, enter an alpine container,
 // build an osxcross image or bake inside a qemu guest — each of which is how some leg's
 // engine is really produced. Point it at netbsd-m68k on an ubuntu box and it will happily
@@ -331,7 +331,7 @@ test('SEEDED: every leg too slow to double-build says SO, in its own `because`',
 // verdict is worse than no verdict, so this is a refusal keyed on the leg record's own
 // orchestration fields, not on a hand-kept list of names.
 
-const { matrixFor, matrixForLegs } = require('../repro-verdicts.cjs');
+const { matrixFor, matrixForLegs } = require('../lib/repro-verdicts.cjs');
 
 test('nonNativeMechanism names the FIELD that makes a leg non-native', () => {
   assert.strictEqual(nonNativeMechanism({ leg: 'x' }), null);
@@ -370,8 +370,8 @@ test('the on-demand matrix resolves too, so workflow_dispatch cannot fail on a b
 test('RED: a weekly cadence with no cron anywhere is a finding', () => {
   const r = scanScheduling({
     workflow: 'name: repro\non:\n  workflow_dispatch: {}\n'
-      + 'jobs:\n  x:\n    steps:\n      - run: node test/repro-double-build.cjs --leg a\n'
-      + '      - run: node test/repro-verdicts.cjs --matrix weekly\n',
+      + 'jobs:\n  x:\n    steps:\n      - run: node test/lib/repro-double-build.cjs --leg a\n'
+      + '      - run: node test/lib/repro-verdicts.cjs --matrix weekly\n',
     verdicts: { a: { cadence: 'weekly' } },
   });
   assert.ok(r.findings.some((f) => /cron/.test(f)), JSON.stringify(r.findings));
@@ -380,7 +380,7 @@ test('RED: a weekly cadence with no cron anywhere is a finding', () => {
 test('RED: a workflow that schedules but never invokes the runner is a finding', () => {
   const r = scanScheduling({
     workflow: "on:\n  schedule:\n    - cron: '0 0 * * 1'\n"
-      + '      - run: node test/repro-verdicts.cjs --matrix weekly\n',
+      + '      - run: node test/lib/repro-verdicts.cjs --matrix weekly\n',
     verdicts: { a: { cadence: 'weekly' } },
   });
   assert.ok(r.findings.some((f) => /measures nothing/.test(f)), JSON.stringify(r.findings));

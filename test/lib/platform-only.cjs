@@ -13,7 +13,7 @@ function onlyOn(platform, why) {
 }
 
 // The test files (repo-relative, '/'-separated) that call onlyOn(platform, ...).
-function filesOnlyOn(platform, repo = require('node:path').join(__dirname, '..')) {
+function filesOnlyOn(platform, repo = require('node:path').join(__dirname, '../..')) {
   const fs = require('node:fs');
   const path = require('node:path');
   const out = [];

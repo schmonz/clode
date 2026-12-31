@@ -1,6 +1,6 @@
 'use strict';
 // baude-soak.online.test.cjs — plan 2a's reliability gate on linux-x64 and linux-arm64: real upstream Claude Code at baudePin(),
-// blobulated into one baude file (test/baude-online.cjs), run as `baude -p hello` BAUDE_SOAK_N times (default 100)
+// blobulated into one baude file (test/lib/baude-online.cjs), run as `baude -p hello` BAUDE_SOAK_N times (default 100)
 // through scripts/baude-soak.sh. With no login, the expected result is exit 1 and "Not logged in" within 90 s; at
 // least ceil(0.99 * N) runs must get it. The runs share one temp HOME and unpack cache, as one user's would, so only
 // the first run unpacks. A hung run's whole tree is SIGKILLed by the harness (SIGTERM does not stop a hung Claude
@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { REPO, why, baudeFile, claudeEnv } = require('../../baude-online.cjs');
+const { REPO, why, baudeFile, claudeEnv } = require('../../lib/baude-online.cjs');
 
 const SOAK = path.join(REPO, 'scripts', 'baude-soak.sh');
 const LAYOUTS = 48;

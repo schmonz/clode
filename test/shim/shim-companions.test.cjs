@@ -41,8 +41,8 @@ const SITES = [
   'libexec/quaude-blobulate.js',
   'scripts/build-naude.mjs',
   'libexec/naude-entry.cjs',
-  'test/isolated-shim.cjs',
-  'test/oracle-models.cjs',
+  'test/lib/isolated-shim.cjs',
+  'test/lib/oracle-models.cjs',
   'test/e2e/e2e-fixture.test.cjs',
   'test/build/graph-runner.test.cjs',
 ];

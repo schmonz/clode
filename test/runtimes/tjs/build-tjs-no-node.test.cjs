@@ -41,9 +41,9 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, LOADER, REPO } = require('../../node-shim-helper.cjs');
+const { engineSpawn, LOADER, REPO } = require('../../lib/node-shim-helper.cjs');
 const { OK_TOKEN } = require('../../../scripts/engine-api-floor.cjs');
-const { copyCheckout, nodeFreePreflight } = require('../../engine-build-harness.cjs');
+const { copyCheckout, nodeFreePreflight } = require('../../lib/engine-build-harness.cjs');
 
 // A throwaway COPY of an EXISTING vendor checkout, never a virgin dir.
 //
@@ -68,7 +68,7 @@ const { copyCheckout, nodeFreePreflight } = require('../../engine-build-harness.
 // Prefer the filesystem's copy-on-write clone (APFS `cp -c`, ~2s for 785MB;
 // GNU `cp --reflink=auto`) and fall back to a real copy. Correctness never
 // depends on which one ran — only the wall clock does.
-// copyCheckout now lives in test/engine-build-harness.cjs — this was one of FOUR
+// copyCheckout now lives in test/lib/engine-build-harness.cjs — this was one of FOUR
 // byte-identical copies (see that file's header). Same recipe, one home, and the
 // process.platform branch gone: the fast-copy flags are tried in turn rather than
 // selected, which is what the branch fell through to anyway.
@@ -83,7 +83,7 @@ const { copyCheckout, nodeFreePreflight } = require('../../engine-build-harness.
 // engine — build one" on nine jobs that HAD an engine (see the header).
 
 // A PATH with no node on it, and a preflight for the four preconditions every row here
-// shares, BOTH MOVED to test/engine-build-harness.cjs when test/runtimes/tjs/build-tjs-cold-provision.test.cjs
+// shares, BOTH MOVED to test/lib/engine-build-harness.cjs when test/runtimes/tjs/build-tjs-cold-provision.test.cjs
 // became a second caller. The duplication warning three paragraphs up is this file's own,
 // and it applies to a second FILE exactly as it applied to a second row.
 test('the SOURCE phase runs with Node absent from PATH', (t) => {

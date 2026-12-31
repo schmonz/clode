@@ -23,7 +23,7 @@
 // A second copy of either predicate is how this keeps happening, so there is one copy,
 // here, and test/ci/posix-host.test.cjs is the gate that keeps it from spreading.
 //
-// NOTE FOR THE FORCED-WIN32 PASS (test/forced-win32.cjs): this module names
+// NOTE FOR THE FORCED-WIN32 PASS (test/lib/forced-win32.cjs): this module names
 // child_process, so every test file that requires it is EXCLUDED from that pass's
 // derived set. Both current requirers already spawn and were already out; a future
 // requirer that does not spawn would be silently dropped from the forced set, which is
@@ -32,7 +32,7 @@
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 
 // FALSE on every POSIX box, and a non-empty REASON string on win32 — the shape
 // node:test's `{ skip }` wants, so the reason travels into the TAP output instead of a

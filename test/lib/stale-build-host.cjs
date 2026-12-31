@@ -20,7 +20,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { tjsPath } = require('./node-shim-helper.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const PRELUDE = path.join(REPO, 'test', 'fixtures', 'stale-engine-prelude.js');
 const FLOOR_LINE = 'node-shim: this engine';
 
@@ -40,7 +40,7 @@ function makeStaleHost(dir) {
   const q = JSON.stringify;
   const engine = path.join(dir, 'stale-tjs');
   fs.writeFileSync(engine, `#!/bin/sh
-# The last release's engine as HEAD sees it: test/stale-build-host.cjs.
+# The last release's engine as HEAD sees it: test/lib/stale-build-host.cjs.
 REAL=${q(real)}
 PRE=${q(PRELUDE)}
 case "$1" in

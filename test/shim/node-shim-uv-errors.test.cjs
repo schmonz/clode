@@ -1,5 +1,5 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
+require('../lib/suite-home.cjs').applySuiteHome();
 // libuv's error table under node-shim is host node's, entry for entry, on whatever platform the suite runs: number,
 // name and text. The shim's fs errors take their errno and text from it by name, so on Windows they say -4058 and
 // "no such file or directory" for ENOENT where they said -2 and "unknown error" (ci 47978115857: ~400 rows of
@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const util = require('node:util');
-const { skipUnlessTjs, runLoader } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, runLoader } = require('../lib/node-shim-helper.cjs');
 
 const PROG = `
 const util = require('node:util');

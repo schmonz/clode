@@ -3,7 +3,7 @@
 // resolve_claude_bin, follow_wrapper, sig_of and cache_key. Mirrors the sh-side
 // coverage in test/test_resolve.bats (precedence + wrapper follow), the cache_key
 // cases in test/test_launcher_unit.bats, and the keying semantics in
-// test/test_keying.bats. Real "bundle" fixtures come from test/mkfixture.cjs.
+// test/test_keying.bats. Real "bundle" fixtures come from test/lib/mkfixture.cjs.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

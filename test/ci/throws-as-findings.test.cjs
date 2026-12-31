@@ -1,5 +1,5 @@
 'use strict';
-// Coverage for test/throws-as-findings.cjs — the adapter every build-gate guard that
+// Coverage for test/lib/throws-as-findings.cjs — the adapter every build-gate guard that
 // controls a THROWING gate runs through. Both behaviours proven here were added in phase
 // 5b's fix round 2 and both exist to stop a control certifying itself on something that is
 // not a detection:
@@ -8,7 +8,7 @@
 // Every fixture here is built in-line: no files, no repo paths, no I/O of any kind.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { throwsAsFindings } = require('../throws-as-findings.cjs');
+const { throwsAsFindings } = require('../lib/throws-as-findings.cjs');
 
 test('a gate that does not throw produces no findings, and reports what it examined', () => {
   assert.deepStrictEqual(throwsAsFindings(() => {}, [], { examined: 7 }),

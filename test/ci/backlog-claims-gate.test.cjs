@@ -345,7 +345,7 @@ function scanCodeUnmeasured({ files, headings }) {
 }
 guardTests(defineGuard({
   name: 'code-unmeasured-cites-backlog',
-  // Measured 2026-11-19: three (libexec/node-shim/internal/priority.cjs, test/file-watchdog-sleeper.cjs,
+  // Measured 2026-11-19: three (libexec/node-shim/internal/priority.cjs, test/lib/file-watchdog-sleeper.cjs,
   // test/node-shim-os-priority-win32.test.cjs). 2026-12-13: one, the sleeper; priority is libuv's own call now.
   floor: 1,
   read: () => {

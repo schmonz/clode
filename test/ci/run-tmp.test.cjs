@@ -1,13 +1,13 @@
 'use strict';
-// test/run-tmp.cjs: the per-run temp root, its removal, and the judged check on the original temp dir.
+// test/lib/run-tmp.cjs: the per-run temp root, its removal, and the judged check on the original temp dir.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const RT = require('../run-tmp.cjs');
-const RR = require('../run-tmp-runs.cjs');
+const RT = require('../lib/run-tmp.cjs');
+const RR = require('../lib/run-tmp-runs.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 
@@ -284,7 +284,7 @@ test('under test/run.mjs this file\'s os.tmpdir() is its own dir under the per-r
   assert.deepStrictEqual([process.env.TMP, process.env.TEMP], [mine, mine]);
 });
 
-// THE PER-FILE CHECK (test/file-tmpdir-preload.cjs): a test file that leaves a directory it took its own permissions
+// THE PER-FILE CHECK (test/lib/file-tmpdir-preload.cjs): a test file that leaves a directory it took its own permissions
 // from fails, because outside test/run.mjs nothing removes it (test/shim/node-shim-differential.test.cjs left 24 per run
 // under CI's and scripts/*-oracle.sh's plain `node --test`, 2026-12-07; the full suite's opened-up root hid them).
 const SHUT_SKIP = process.platform === 'win32' || process.getuid() === 0 ? 'mode 0 does not stop this user (Windows, or root)' : false;
@@ -297,7 +297,7 @@ function plantedFile(t, body) {
   // a fresh `node --test` of its own: without NODE_TEST_CONTEXT (this file's), which would make it skip running files
   const env = { ...process.env, [RT.ROOT_ENV]: root };
   delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, ['--require', path.join(__dirname, '..', 'file-tmpdir-preload.cjs'), '--test', file], {
+  const r = spawnSync(process.execPath, ['--require', path.join(__dirname, '..', 'lib', 'file-tmpdir-preload.cjs'), '--test', file], {
     encoding: 'utf8', env, timeout: 60000,
   });
   return { r, root };
@@ -312,7 +312,7 @@ test('CONTROL: a test file that leaves a chmod 0 directory in its temp dir fails
 });
 
 test('the same file passes once its test removes the tree with removeTree (or gives the permission back)', { skip: SHUT_SKIP }, (t) => {
-  const remove = `require(${JSON.stringify(path.join(__dirname, '..', 'run-tmp.cjs'))}).removeTree(path.join(os.tmpdir(), 'case'));`;
+  const remove = `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'run-tmp.cjs'))}).removeTree(path.join(os.tmpdir(), 'case'));`;
   const { r } = plantedFile(t, LEAVE_SHUT.replace('%s', remove));
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout + r.stderr, /run-tmp:/);

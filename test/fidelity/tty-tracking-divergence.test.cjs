@@ -17,8 +17,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skipUnlessTjs } = require('../node-shim-helper.cjs');
-const { runLoaderPty, runNodePty, extractMark } = require('../node-shim-tty-helper.cjs');
+const { skipUnlessTjs } = require('../lib/node-shim-helper.cjs');
+const { runLoaderPty, runNodePty, extractMark } = require('../lib/node-shim-tty-helper.cjs');
 
 function fixture(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tty-div-'));

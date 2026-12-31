@@ -7,7 +7,7 @@
 // failure mode that matters, and "build twice, compare the whole binary" is the only check
 // that catches it without trusting the cache's own accounting. The standing bar this serves
 // is stated in BACKLOG.md: ccache is not "done" until every leg has a reproducibility
-// verdict. test/repro-verdicts.cjs is where those verdicts live; this file is how one is
+// verdict. test/lib/repro-verdicts.cjs is where those verdicts live; this file is how one is
 // EARNED.
 //
 // WHY THIS IS NOT test/build/ccache.test.cjs. That file already byte-compares 372 objects and the
@@ -16,11 +16,11 @@
 // keyed to a real ccache install. The question HERE is different and weaker on purpose:
 // given a leg and its release engine config, do TWO builds produce the same bytes? That is
 // answerable on a leg with no ccache at all, which is most of them. Both call the same
-// machinery in test/engine-build-harness.cjs, so neither can drift from the other.
+// machinery in test/lib/engine-build-harness.cjs, so neither can drift from the other.
 //
 // HOW IT IS RUN, and the cost that shapes that:
 //
-//   node test/repro-double-build.cjs --leg darwin-arm64
+//   node test/lib/repro-double-build.cjs --leg darwin-arm64
 //
 // One leg, two builds, one verdict, exit 0 or 1. A human runs it for one leg;
 // .github/workflows/repro.yml runs it weekly for the legs where it is cheap. It is NOT in
@@ -40,7 +40,7 @@ const {
   copyCheckout, findBuildDir, snapshotPhase, compareArtifacts, runEngineBuild,
   countObjectsWrittenSince, ENGINE_BUILD_TIMEOUT_MS, REPO,
 } = require('./engine-build-harness.cjs');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
+const { tjsVendorParentDir } = require('../../scripts/platform-tag.cjs');
 
 // The engine config a leg SHIPS with, translated to build-tjs.cjs's own knobs. Derived
 // from scripts/tjs-legs.mjs, never retyped: the linux-x64-glibc proof was first run with
@@ -57,7 +57,7 @@ function legBuildEnv(leg) {
 }
 
 // A one-line, greppable description of what was actually built — the thing a verdict is
-// ABOUT. Recorded in the observation so a proof in test/repro-verdicts.cjs can never be
+// ABOUT. Recorded in the observation so a proof in test/lib/repro-verdicts.cjs can never be
 // read as covering a config it did not cover.
 function describeConfig(buildEnv) {
   const knobs = ['CLODE_TJS_WASM', 'CLODE_TJS_MIMALLOC', 'CLODE_TJS_FFI', 'CLODE_TJS_STATIC'];
@@ -187,7 +187,7 @@ function doubleBuildEnv({ vendorParent, outDir, buildRoot, buildEnv = {} }) {
 
 // THE CAPABILITY. Two builds, identical inputs, identical output path, whole-binary
 // compare. Returns an OBSERVATION — a fact about what happened — and judges nothing;
-// test/repro-verdicts.cjs's judgeObservation() decides what it means for a given leg.
+// test/lib/repro-verdicts.cjs's judgeObservation() decides what it means for a given leg.
 //
 // `perturb` is the seam that lets this be shown able to FAIL against real builds rather
 // than only against synthetic fixtures: it runs between the two builds, against the
@@ -343,7 +343,7 @@ async function main(argv) {
   // arm64 so this must be darwin-arm64" would happily label a cross-built or
   // differently-configured engine with a leg it is not, and this repo's whole complaint
   // about verdicts is that they must be trustworthy.
-  const { legsFor } = await import('../scripts/tjs-legs.mjs');
+  const { legsFor } = await import('../../scripts/tjs-legs.mjs');
   const all = new Map();
   for (const tier of ['release', 'ci']) for (const l of legsFor(tier)) all.set(l.leg, l);
   const leg = all.get(args.leg);
@@ -364,7 +364,7 @@ async function main(argv) {
       + 'build mechanism (.github/actions/build-leg), which this runner does not do.');
   }
   if (!VERDICTS[leg.leg]) {
-    return usage(`leg '${leg.leg}' has no entry in test/repro-verdicts.cjs, so there would `
+    return usage(`leg '${leg.leg}' has no entry in test/lib/repro-verdicts.cjs, so there would `
       + 'be nothing to judge the result against');
   }
   const log = (m) => process.stderr.write(`repro-double-build: ${m}\n`);
@@ -394,7 +394,7 @@ async function main(argv) {
 
 function usage(why) {
   process.stderr.write(`repro-double-build: ${why}\n`
-    + 'usage: node test/repro-double-build.cjs --leg <leg-name> '
+    + 'usage: node test/lib/repro-double-build.cjs --leg <leg-name> '
     + `[--perturb <${Object.keys(PERTURBATIONS).sort().join('|')}>] [--json] [--keep]\n`);
   return 2;
 }

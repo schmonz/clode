@@ -1,7 +1,7 @@
 'use strict';
 // PROOF THAT THE ORACLE CAN FAIL.
 //
-// The frame-differential harness (test/frame-diff.cjs + `tui-screen.cjs
+// The frame-differential harness (test/lib/frame-diff.cjs + `tui-screen.cjs
 // --cells`) is the instrument that will judge an implementation of
 // `Bun.ant.CellSegmenter`. An instrument that cannot tell a one-cell difference
 // from a correct frame is worse than no instrument, so this file does not test
@@ -25,11 +25,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { sandbox } = require('../e2e.cjs');
-const { captureSession } = require('../e2e-pty.cjs');
-const { diff, describe: describeDiff, corrupt, rowText, cloneFrame } = require('../frame-diff.cjs');
-// The one PTY-harness check every frame test skips on (test/live-frame-gate.cjs).
-const { ptyHarnessSkipReason } = require('../live-frame-gate.cjs');
+const { sandbox } = require('../lib/e2e.cjs');
+const { captureSession } = require('../lib/e2e-pty.cjs');
+const { diff, describe: describeDiff, corrupt, rowText, cloneFrame } = require('../lib/frame-diff.cjs');
+// The one PTY-harness check every frame test skips on (test/lib/live-frame-gate.cjs).
+const { ptyHarnessSkipReason } = require('../lib/live-frame-gate.cjs');
 
 // tui-screen.cjs loads node-pty/@xterm from the per-platform harness dir, which
 // resolves through $TMPDIR (scripts/build-scratch.cjs). The e2e sandbox env is
@@ -202,7 +202,7 @@ test('a frame that could not observe hyperlinks refuses to judge them', (t) => {
   assert.strictEqual(d.linksJudged, false);
   assert.strictEqual(d.counts.link, 0, 'a blind frame must report zero links, not a false match');
   assert.match(describeDiff(blind, changed, d), /hyperlinks NOT judged/);
-  const { assertFramesEqual } = require('../frame-diff.cjs');
+  const { assertFramesEqual } = require('../lib/frame-diff.cjs');
   assert.throws(() => assertFramesEqual(blind, blind, 'blind'), /hyperlinks could not be observed/);
 });
 
@@ -210,7 +210,7 @@ test('a frame that could not observe hyperlinks refuses to judge them', (t) => {
 // width, both colour slots, attribute bits, and hyperlink. Judges a
 // ConPTY-materialized cursor-skipped cell against a MEASURED reference cell —
 // never against a hard-coded encoding. A previous version compared against
-// the literal 'd:0', which is test/frame-diff.cjs's cellAt() sentinel for a
+// the literal 'd:0', which is test/lib/frame-diff.cjs's cellAt() sentinel for a
 // cell that doesn't exist in the frame at all — not the encoding a real
 // capture uses for default colours. CI run 36084579962 measured
 // {"f":"0:-1","b":"0:-1"} on windows-latest (commit 2b4b48d) and that
@@ -337,7 +337,7 @@ test('the equivalence does not absorb a COLOURED space, a spacer, or another gly
 // arrived as two (E4 -> C3 A4) — invisible to every ASCII fixture, mojibake for the first
 // non-ASCII one. Pure: what node-pty puts on the wire for a string is its UTF-8 encoding.
 test('typed hex reaches the pty as exactly its bytes, UTF-8 or not', () => {
-  const { hexPayload } = require('../tui-screen.cjs');
+  const { hexPayload } = require('../lib/tui-screen.cjs');
   const onWire = (p) => (Buffer.isBuffer(p) ? p : Buffer.from(p, 'utf8'));
   const wide = Buffer.from(String.fromCodePoint(0x4e2d, 0x6587, 0x20, 0x1f44d, 0x1f3fd, 0x20, 0xe9), 'utf8').toString('hex');
   for (const hex of ['0d', '2f646f63746f72', wide, 'e4', '9b316d', 'ff00']) {
@@ -351,7 +351,7 @@ test('typed hex reaches the pty as exactly its bytes, UTF-8 or not', () => {
 // step, so these prove the sequence comparison can fail in each way a sequence can differ:
 // a cell in one step, a step missing, a step that ran a different script, a step that never
 // settled.
-const { diffSessions, describeSessions, nonBlank, frameShows, syntheticSession } = require('../frame-diff.cjs');
+const { diffSessions, describeSessions, nonBlank, frameShows, syntheticSession } = require('../lib/frame-diff.cjs');
 
 test('syntheticSession: n settled, labelled frames of a painted screen, independent copies', () => {
   const s = syntheticSession(4);
@@ -430,12 +430,12 @@ test('diffSessions: a frame that could not observe links makes the sequence refu
   assert.strictEqual(diffSessions(a, b).linksJudged, false);
 });
 
-// THE STATED RENDERER (test/stated-renderer.cjs): two screens are compared only in the one renderer both were told to
+// THE STATED RENDERER (test/lib/stated-renderer.cjs): two screens are compared only in the one renderer both were told to
 // use. Which one a boot takes is otherwise a live server flag's race with the first paint, on each side separately.
-const { judgeSessions, scanScene, SCENE_REFERENCE_FINDING } = require('../frame-diff.cjs');
-const { RENDERER, rendererFinding } = require('../stated-renderer.cjs');
+const { judgeSessions, scanScene, SCENE_REFERENCE_FINDING } = require('../lib/frame-diff.cjs');
+const { RENDERER, rendererFinding } = require('../lib/stated-renderer.cjs');
 test('every two-screen scene is run in the stated renderer', () => {
-  const { sceneEnv } = require('../frame-oracle.cjs');
+  const { sceneEnv } = require('../lib/frame-oracle.cjs');
   assert.strictEqual(sceneEnv('http://127.0.0.1:1', { env: { FORCE_HYPERLINK: '1' } }, {}).CLAUDE_CODE_NO_FLICKER, '1');
 });
 
@@ -454,7 +454,7 @@ test('a side that painted the other renderer\'s screen is a finding, even when b
   assert.strictEqual(rendererFinding({ screen: null }, 'native'), null, 'a screen nobody could observe is no finding');
 });
 
-// ConPTY's BLANKS (test/frame-diff.cjs mergedBlank). The two status rows are CI 51849239267's own, windows-latest, as the
+// ConPTY's BLANKS (test/lib/frame-diff.cjs mergedBlank). The two status rows are CI 51849239267's own, windows-latest, as the
 // four tui-* guards printed them: native A, quaude B, one cell apart.
 const YELLOW = '50331648:16761095', GREY = '50331648:10066329', ORANGE = '50331648:14120791', DEFAULT = '0:-1';
 function rowFrame(runs, o = {}) {

@@ -4,7 +4,7 @@
 // red in the driven-local evidence as "not run") and one that matches twice is a wasted turn. This lists the real test
 // names of the files the runs name (a plain run with no quaude and no naude: every test is reported, skipped or not), applies node's
 // pattern semantics, and requires EVERY test to be selected by exactly one run, and every run to select something.
-// test/file-watchdog.cjs limits each FILE per process, so one run = one file process.
+// test/lib/file-watchdog.cjs limits each FILE per process, so one run = one file process.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -21,14 +21,14 @@ function laneRuns() {
 
 // The listing runs every lane file's tests under a nested runner, so its time is the host's: a wall bound of 120 s cut
 // it short three times on a loaded box (full suites p87, p109, p114; load averages near 120) where it takes a second
-// idle. It is bounded as clode-native's build is (test/cpu-bound-run.cjs): by the CPU its tree uses and whether that
+// idle. It is bounded as clode-native's build is (test/lib/cpu-bound-run.cjs): by the CPU its tree uses and whether that
 // CPU still moves, with a wall ceiling only far past anything a working listing needs. Guards read synchronously, so
 // it runs once, before the tests, and read() takes its answer.
 const LIST_BOUND = { cpuBudgetMs: 300 * 1000, stallMs: 120 * 1000, wallMs: 1800 * 1000, pollMs: 5000 };
 async function listTests(files) {
   const env = { ...process.env, CLODE_QUAUDE: '/nonexistent/quaude-for-listing', CLODE_NAUDE: '/nonexistent/naude-for-listing' };
   delete env.NODE_TEST_CONTEXT; // a nested runner inside a test process would report to its parent, not to stdout
-  const r = await require('../cpu-bound-run.cjs').runCpuBounded(process.execPath,
+  const r = await require('../lib/cpu-bound-run.cjs').runCpuBounded(process.execPath,
     ['--test', '--test-concurrency=1', '--test-reporter=./test/cell-reporter.mjs', ...files], { cwd: REPO, env }, LIST_BOUND);
   // A listing cut short is no listing: read as one, the files it never reached "select no test" (full suite p87,
   // 2026-12-08, a loaded box: "run webfetch selects no test", webfetch.test.cjs being the last file).

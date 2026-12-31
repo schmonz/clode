@@ -2,7 +2,7 @@
 // libexec/unpack.cjs: the one gunzip, the in-process tar and zip readers, the extraction that
 // writes their entries (modes, symlinks, refusals), and the shared fetch -> verify -> extract.
 // Fixtures are built in JS: tar by scripts/tar-pack.cjs (the packer naude's deps.tar comes from),
-// zip by test/archive-fixtures.cjs, and the GNU long-name and ustar-prefix headers by hand below,
+// zip by test/lib/archive-fixtures.cjs, and the GNU long-name and ustar-prefix headers by hand below,
 // since tar-pack writes neither. Where a host tar exists, one row also reads what IT writes, and
 // one row runs the extraction under the engine (tjs: node-shim's zlib over the engine's miniz).
 const test = require('node:test');
@@ -12,10 +12,10 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { spawnSync } = require('node:child_process');
-const helper = require('../node-shim-helper.cjs');
+const helper = require('../lib/node-shim-helper.cjs');
 const unpack = require('../../libexec/unpack.cjs');
 const { packTar } = require('../../scripts/tar-pack.cjs');
-const { makeZip } = require('../archive-fixtures.cjs');
+const { makeZip } = require('../lib/archive-fixtures.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 const POSIX = process.platform !== 'win32';   // modes and symlinks are POSIX facts

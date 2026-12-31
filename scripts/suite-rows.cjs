@@ -8,7 +8,7 @@
 //
 //   node scripts/suite-rows.cjs [macos|notmacos]     the rows, JSON; no argument: all of them (release.yml)
 //
-// Who reads the rows: suite.yml's plan job; test/ci-gates.cjs JOBS (`test-<row>`); test/ci-matrix-reports.cjs;
+// Who reads the rows: suite.yml's plan job; test/ci-gates.cjs JOBS (`test-<row>`); test/lib/ci-matrix-reports.cjs;
 // test/ci/ci-artifact-needs.test.cjs; test/runtimes/node/node-pins-agree.test.cjs and .github/renovate.json (the container's node).
 //
 //   row     this row's name, in its artifacts (test/ci-gates.cjs JOBS `test-<row>`); two rows can share an os

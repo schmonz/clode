@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseVersion, compareVersions, compareLabels } = require('../../libexec/version-compare.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../lib/source-scan.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
 

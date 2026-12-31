@@ -7,10 +7,10 @@ const { createHash } = require('node:crypto');
 const path = require('node:path');
 const BLINK_FIXTURES = path.join(path.dirname(path.dirname(__dirname)), 'fixtures', 'blink');
 const { spawn, spawnSync } = require('node:child_process');
-const { compileGuest } = require('../../baude-guest.cjs');
-const { LOADER_NAME, fixtureArgs } = require('../../baude-fixtures.cjs');
+const { compileGuest } = require('../../lib/baude-guest.cjs');
+const { LOADER_NAME, fixtureArgs } = require('../../lib/baude-fixtures.cjs');
 const { blobulateBaude } = require('../../../libexec/baude-blobulate.cjs');
-const { why, setup, guest, blinkOpts } = require('../../blink-harness.cjs');
+const { why, setup, guest, blinkOpts } = require('../../lib/blink-harness.cjs');
 
 function within(b, start, size) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(size)

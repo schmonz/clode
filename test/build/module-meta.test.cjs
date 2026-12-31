@@ -11,7 +11,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { moduleMeta, moduleMetaAssignments } = require('../../libexec/module-meta.cjs');
 const { moduleWithMeta } = require('../../libexec/extract-claude-js.cjs');
-const { skipUnlessTjs, engineSpawn } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn } = require('../lib/node-shim-helper.cjs');
 
 test('module-meta: what Bun reports for a posix, a win32 and a relative module name', () => {
   assert.deepStrictEqual(moduleMeta('/$bunfs/root/chunk-x.js'), { url: 'file:///$bunfs/root/chunk-x.js', dir: '/$bunfs/root' });

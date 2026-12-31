@@ -42,7 +42,7 @@ const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
 const { tjsVendorParentDir } = require('../../../scripts/platform-tag.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
-const { copyCheckout } = require('../../engine-build-harness.cjs');
+const { copyCheckout } = require('../../lib/engine-build-harness.cjs');
 
 const REPO = path.resolve(__dirname, '../../..');
 const SHARED = path.join(tjsVendorParentDir(), 'txiki.js');
@@ -148,7 +148,7 @@ guardTests(reproWiringGuard);
 // a THROWAWAY copy-on-write copy, never the shared checkout — test/build/ccache.test.cjs already
 // uses this recipe, and mutating ~/.cache/clode/tjs-vendor here would race the one other
 // test file that legitimately owns that tree.
-// copyCheckout now lives in test/engine-build-harness.cjs — this was one of FOUR
+// copyCheckout now lives in test/lib/engine-build-harness.cjs — this was one of FOUR
 // byte-identical copies (see that file's header). Same recipe, one home, and the
 // process.platform branch gone: the fast-copy flags are tried in turn rather than
 // selected, which is what the branch fell through to anyway.

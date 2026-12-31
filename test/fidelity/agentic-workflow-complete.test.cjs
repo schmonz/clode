@@ -7,17 +7,17 @@
 // shared global. See docs/superpowers/plans/2026-07-24-vm-context-isolation.md.
 // tjs + CLODE_PROVIDER_BIN gated.
 const test = require('node:test');
-const { spawnCollect } = require('../spawn-collect.cjs');
-const { throwawayHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../lib/spawn-collect.cjs');
+const { throwawayHome } = require('../lib/throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { REPO, tjsPath, skipUnlessTjs, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { REPO, tjsPath, skipUnlessTjs, engineSpawn, LOADER } = require('../lib/node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock-anthropic-helper.cjs');
 
-const { runScanned } = require('../debug-log-gate.cjs');
+const { runScanned } = require('../lib/debug-log-gate.cjs');
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
 const WF_ID = 'toolu_wf_complete_1';
 const MARKER = 'WF-COMPLETE-MARKER';
@@ -26,7 +26,7 @@ const WF_SCRIPT =
   "log(" + JSON.stringify(MARKER) + ")\n" +
   "return { ok: true }";
 
-// THROUGH CLODE'S OWN STAGING (../oracle-models.cjs's stageCli), not the raw
+// THROUGH CLODE'S OWN STAGING (../lib/oracle-models.cjs's stageCli), not the raw
 // extractor directly. The raw libexec/extract-claude-js.cjs emits the graph
 // EXACTLY as upstream shipped it, residual cyclic
 // `import.meta.require("/$bunfs/root/chunk-….js")` edges and all; only clode's
@@ -35,7 +35,7 @@ const WF_SCRIPT =
 // oracle-models.cjs's own header for the full incident (five CI jobs at once).
 function stage(bin) {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'wfcomplete-')));
-  const { cli } = require('../oracle-models.cjs').stageCli(bin, { dir });
+  const { cli } = require('../lib/oracle-models.cjs').stageCli(bin, { dir });
   return { dir, cli };
 }
 function run(cmd, args, dir, env, timeoutMs) {
@@ -73,7 +73,7 @@ test('Workflow runs to completion under quaude (vm isolation)', async (t) => {
     CLAUDE_CONFIG_DIR: configDir,
     NODE_PATH: path.join(REPO, 'deps', 'claude', 'node_modules'),
   };
-  // quaude's debug log, READ (test/debug-log-gate.cjs): no naude runs this turn, so the absolute rules
+  // quaude's debug log, READ (test/lib/debug-log-gate.cjs): no naude runs this turn, so the absolute rules
   const r = await runScanned(`${dir}-debug.log`, (dbg) => {
     const [wcmd, wargv] = engineSpawn(['run', LOADER, cli, '-p', 'run the workflow', '--allowedTools', 'Workflow', ...dbg]);
     return run(wcmd, wargv, dir, env, 90000);

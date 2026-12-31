@@ -6,7 +6,7 @@
 // THE DESIGN POINT THAT MAKES THIS SWEEP DIFFERENT FROM EVERY OTHER SCANNER IN THIS REPO:
 // its own floor is the migrated population itself (MIGRATED below). It re-discovers every
 // guard already registered through defineGuard by reading each candidate file's SOURCE for
-// the two textual facts that make it a guard — `require('./guard.cjs')` and a
+// the two textual facts that make it a guard — `require('../guard.cjs')` and a
 // `defineGuard(` call — not by hand-listing their names. If classifyTestFile() ever stops
 // recognising guard shape, MIGRATED still lists the same files (they are derived from the
 // source text, not from the classifier), so the FLOOR test in guards-population.test.cjs
@@ -35,7 +35,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { stripLineComments, discoverFilesByExt } = require('./source-scan.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // toPosixRel — the whole fix for a real Windows-only CI failure (run 34762646884): every
 // repo-relative path this file produces is used EITHER as a literal-comparison key
@@ -122,7 +122,7 @@ const REPO_ROOTED = /__dirname\s*,\s*['"]\.\.|path\.resolve\(\s*__dirname|\bREPO
 // `/cli.cjs`, `path.join(dir, 'cli.cjs')`) — never glued onto a longer identifier.
 //
 // THE TWO-BINARY FRAME CAPTURE (added 2026-09-25, CellSegmenter phase 5, ruling R7):
-// test/frame-oracle.cjs's captureFrames (one frame per run) and captureSessions (a frame
+// test/lib/frame-oracle.cjs's captureFrames (one frame per run) and captureSessions (a frame
 // per scripted step). Each call launches REAL builds (native Claude Code and a built
 // quaude, or native twice) under a pty and returns the screens THEY painted: bytes the test
 // did not create, staged by the capture the way stageProviderCli stages a provider. So the
@@ -130,7 +130,7 @@ const REPO_ROOTED = /__dirname\s*,\s*['"]\.\.|path\.resolve\(\s*__dirname|\bREPO
 // (TEST_VERDICT_EXTRA below): one list, spread into both. Until R7 the two frame gates
 // were recognised through their own copies of a PTY-harness check (require.resolve of
 // node-pty under REPO), which named the capture harness, never the artifact; when that
-// check moved to test/live-frame-gate.cjs the FLOOR test correctly said the classifier had
+// check moved to test/lib/live-frame-gate.cjs the FLOOR test correctly said the classifier had
 // lost them. Narrow on purpose: the plural names the two-sided capture, never
 // captureFrame / captureSession (singular), which the harness's own unit tests drive
 // against payloads and fake TUIs they wrote themselves.
@@ -138,7 +138,7 @@ const FRAME_CAPTURE_CALLS = [/\bcaptureFrames\s*\(/, /\bcaptureSessions\s*\(/];
 const STANDALONE_ARTIFACT_SIGNALS = [
   // CLODE_DEPSCAN_ENGINE (phase 4b) joins CLODE_TJS/CLODE_PROVIDER_BIN for the same
   // reason: it NAMES a real built binary the test inspects, through a helper
-  // (test/depscan-build.cjs) that does the reading on the caller's behalf. Without
+  // (test/lib/depscan-build.cjs) that does the reading on the caller's behalf. Without
   // it, test/build/depscan-guard.test.cjs — a registered defineGuard guard that reads an
   // engine it did not build — classified as "does not read an artifact", and the
   // FLOOR test below went red saying the classifier, not the file, was broken.
@@ -176,7 +176,7 @@ const PATTERN_MATCHES = [
 // over every production file before and after the move: no verdict changed).
 const TEST_VERDICT_EXTRA = [
   // A CELL-BY-CELL COMPARISON of the frames two real binaries painted
-  // (test/frame-oracle.cjs's captureFrames, judged by test/frame-diff.cjs; and
+  // (test/lib/frame-oracle.cjs's captureFrames, judged by test/lib/frame-diff.cjs; and
   // captureSessions, a frame per scripted step, judged step by step by diffSessions --
   // FRAME_CAPTURE_CALLS above). Added 2026-09-24 the same way CLODE_DEPSCAN_ENGINE was:
   // fidelity/interactive-frame-diff -- a registered defineGuard guard deriving its finding
@@ -259,7 +259,7 @@ const GUARD_EXCLUSIONS = [
   },
   {
     file: 'borrowed-login.test.cjs',
-    because: 'behavioural tests of test/borrowed-login.cjs over a fake `security`, a fake home and a mock API it makes itself: '
+    because: 'behavioural tests of test/lib/borrowed-login.cjs over a fake `security`, a fake home and a mock API it makes itself: '
       + 'READS_ARTIFACT fires on the pinned native it RUNS a turn on, and the regular expressions check that turn\'s screen '
       + 'and the helper\'s own answers. It searches the repo for no class of finding.',
   },
@@ -313,7 +313,7 @@ const GUARD_EXCLUSIONS = [
   },
   {
     file: 'baude-soak.online.test.cjs',
-    because: 'the reliability gate: it soaks a baude it blobulates from real upstream Claude Code (test/baude-online.cjs) '
+    because: 'the reliability gate: it soaks a baude it blobulates from real upstream Claude Code (test/lib/baude-online.cjs) '
       + 'through the repo-rooted scripts/baude-soak.sh: READS_ARTIFACT fires on reading back the TSV rows that soak '
       + 'wrote; the regular expression parses the harness\' own summary line. It searches the repo for no class of '
       + 'finding.',
@@ -359,7 +359,7 @@ const GUARD_EXCLUSIONS = [
     file: 'debug-log-errors.test.cjs',
     because: 'a live behavioural differential, not a scan of a fixed artifact: it runs the same -p turn under naude '
       + 'and under quaude against a mock it starts, and compares the two --debug logs THOSE RUNS wrote '
-      + '(test/debug-log-scan.cjs). READS_ARTIFACT fires on REPO (the NODE_PATH it hands both runs) and on the '
+      + '(test/lib/debug-log-scan.cjs). READS_ARTIFACT fires on REPO (the NODE_PATH it hands both runs) and on the '
       + 'staged provider cli it executes; PATTERN_MATCHES on assert.match over its own children\'s output. Its '
       + 'positive control is the first test in the file: the verbatim red lines, each of which must be a finding.',
   },
@@ -424,7 +424,7 @@ const GUARD_EXCLUSIONS = [
   {
     file: 'build-host-stale-engine.test.cjs',
     because: 'a live ACCEPTANCE run, not a scan: it copies libexec into a mkdtemp stale build host '
-      + '(test/stale-build-host.cjs), runs ./build.sh --only engine.source / engine.bytecode / '
+      + '(test/lib/stale-build-host.cjs), runs ./build.sh --only engine.source / engine.bytecode / '
       + 'engine.compile under it on a vendor checkout, and asserts on the exit status, the stdout '
       + 'and the CLODE_ENGINE_FLOOR_LOG file THAT RUN produced. READS_ARTIFACT fires on the REPO '
       + 'it hands to build.sh (the subject it runs, not bytes it scans) and PATTERN_MATCHES on '
@@ -465,7 +465,7 @@ const GUARD_EXCLUSIONS = [
       + 'hand-assembled Mach-O/ELF container headers (Buffer.alloc + writeUInt32). It then '
       + 'runs the real clodeUpdate/currentBin and asserts on the paths and bytes THOSE '
       + 'CALLS produced. Both classifier signals are false positives on that shape: '
-      + "READS_ARTIFACT fires on its `require('../libexec/clode-update.cjs')` line, which "
+      + "READS_ARTIFACT fires on its `require('../../libexec/clode-update.cjs')` line, which "
       + 'imports the file\'s own SUBJECT rather than scanning a fixed artifact (the same '
       + 'own-imports defect fix round 3 trimmed elsewhere), and PATTERN_MATCHES fires on '
       + '`assert.match(rel, /macos-arm64/)` where `rel` is a store path this test just '
@@ -593,7 +593,7 @@ const GUARD_EXCLUSIONS = [
   },
   {
     file: 'providers.test.cjs',
-    because: 'behaviour tests of the fidelity matrix\'s PROVIDERS (test/tool-driver.cjs noteToolCells, and the tests that '
+    because: 'behaviour tests of the fidelity matrix\'s PROVIDERS (test/lib/tool-driver.cjs noteToolCells, and the tests that '
       + 'report cells through it): the pairing is driven over synthetic sides the test builds, and the one real driver '
       + 'it runs (test/fidelity/webfetch.test.cjs, a child process) writes its records into a mkdtemp dir this test made. '
       + 'READS_ARTIFACT fires on REPO (the child\'s cwd) and on reading those records back; PATTERN_MATCHES on checking the '
@@ -616,10 +616,10 @@ function isRecordedExclusion(file) {
 
 // MIGRATED — derived, not declared, and derived STATICALLY (see the fix-round-1 note
 // above): a file counts as migrated when its source (a) DESTRUCTURES `defineGuard` out of
-// `require('./guard.cjs')` and (b) calls that bare, un-namespaced `defineGuard(` somewhere.
+// `require('../guard.cjs')` and (b) calls that bare, un-namespaced `defineGuard(` somewhere.
 // Both halves matter, and measuring this against the real tree is what found the gap:
 // test/ci/guard.test.cjs — the guard MECHANISM's own unit tests — does `const G =
-// require('./guard.cjs')` and calls `G.defineGuard(...)` dozens of times to unit-test
+// require('../guard.cjs')` and calls `G.defineGuard(...)` dozens of times to unit-test
 // defineGuard() itself against disposable synthetic specs. A loose "requires guard.cjs and
 // contains the substring defineGuard(" check (tried first) counted it as migrated, and the
 // FLOOR test correctly went red over it — guard.test.cjs is not scanner-shaped (it never
@@ -632,13 +632,13 @@ function isRecordedExclusion(file) {
 // finding, Important, 2026-09-04): both the destructure AND the bare call must appear IN
 // THE SAME FILE. A future guard built through a shared setup helper — e.g. a
 // `registerFooGuard()` in some other module that itself does `const { defineGuard } =
-// require('./guard.cjs')` and calls `defineGuard(...)` on the migrating file's behalf —
+// require('../guard.cjs')` and calls `defineGuard(...)` on the migrating file's behalf —
 // would NOT be seen here: this file's own source would have neither the destructure nor
 // the bare call, so it would read as unmigrated even though it truly registers a guard. No
 // such helper exists today (checked: every current call site destructures and calls
 // in-file), so this is not a live bug, but it IS a constraint on how Task 14 must write its
 // 56 migrations: each migrated file needs its OWN `const { defineGuard, guardTests } =
-// require('./guard.cjs');` and its OWN direct `defineGuard({...})` call, matching
+// require('../guard.cjs');` and its OWN direct `defineGuard({...})` call, matching
 // naude-assembler-closure.test.cjs / node-shim-wall-tripwires.test.cjs's shape — not a
 // shared factory function migrated files merely call into.
 //
@@ -647,7 +647,7 @@ function isRecordedExclusion(file) {
 // (phase 5b's home for guards on the real build-path gates — see BACKLOG.md) is one
 // directory deeper, so its guards correctly say `require('../guard.cjs')` — a real,
 // different string, not a typo. `(?:\.\.?\/)+` matches either segment repeated any number
-// of times, so `./guard.cjs` (existing guards) and `../guard.cjs` (test/build-gates/) both
+// of times, so `../guard.cjs` (existing guards) and `../guard.cjs` (test/build-gates/) both
 // match; a file in a yet-deeper subdirectory (`../../guard.cjs`) would too. Proven against
 // the ratchet: test/build-gates/lexical-code-mask.test.cjs went unrecognised (a real
 // defineGuard-registered guard misclassified as a NEW unmigrated file) before this widened.
@@ -659,7 +659,7 @@ const CALLS_BARE_DEFINEGUARD = /(?<![.\w])defineGuard\s*\(/;
 // 2026-09-04): the ratchet test used to check its OWN, weaker, inline
 // `/require\(['"]\.\/guard\.cjs['"]\)/` — true for any file that merely REQUIRES
 // guard.cjs, whether or not it ever calls defineGuard(). Proven: a file containing only
-// `require('./guard.cjs');` (no defineGuard call at all) is scannerShaped: true (once it
+// `require('../guard.cjs');` (no defineGuard call at all) is scannerShaped: true (once it
 // also matches PATTERN_MATCHES) and matched that inline regex, so it was silently dropped
 // from `unmigrated` — not counted as migrated (MIGRATED, built from the STRICTER
 // isMigratedSource() below, would never list it either), just erased from the ratchet
@@ -671,14 +671,14 @@ function isMigratedSource(src) {
 }
 
 function deriveMigrated() {
-  const files = discoverTestFiles(__dirname)
-    .filter((f) => f !== path.join(__dirname, 'ci', 'guards-population.test.cjs'))
+  const files = discoverTestFiles(path.dirname(__dirname))
+    .filter((f) => f !== path.join(__dirname, '..', 'ci', 'guards-population.test.cjs'))
     .sort();
   const migrated = [];
   for (const f of files) {
     const src = fs.readFileSync(f, 'utf8');
     if (!isMigratedSource(src)) continue;
-    migrated.push(toPosixRel(path.relative(__dirname, f)));
+    migrated.push(toPosixRel(path.relative(path.dirname(__dirname), f)));
   }
   return migrated;
 }
@@ -781,7 +781,7 @@ function ratchetUnmigrated(count, baseline, unmigrated) {
   if (count < baseline) {
     return { ok: true, message: `${count} scanner-shaped test(s) remain unmigrated — `
       + `BELOW the recorded baseline of ${baseline}. Progress: lower UNMIGRATED_BASELINE `
-      + `in test/guards-population.cjs to ${count} so a future regression is caught at the `
+      + `in test/lib/guards-population.cjs to ${count} so a future regression is caught at the `
       + `new, lower count. Unmigrated${list}` };
   }
   return { ok: true, message: `${count} scanner-shaped test(s) remain unmigrated, matching `
@@ -824,7 +824,7 @@ function ratchetUnmigrated(count, baseline, unmigrated) {
 // sweep's own tuning rule (verbatim, above): false positives are the SAFE
 // side — one recorded exclusion costs a look; a false negative is a fifth
 // silent incident.
-// stripLineComments now lives in test/source-scan.cjs (it was duplicated verbatim in
+// stripLineComments now lives in test/lib/source-scan.cjs (it was duplicated verbatim in
 // three files); the comment there states WHICH DIRECTION each approximation fails in.
 
 const READS_CLI_RUNNER = /\bcli\.cjs\b|\bstageProviderCli\b|\bCLODE_PROVIDER_BIN\b/;
@@ -933,7 +933,7 @@ function isRecordedCliQuoteScanExclusion(file) {
 // Deliberately a SEPARATE walk from discoverTestFiles() (which the MIGRATED/
 // UNMIGRATED_BASELINE sweep above depends on staying scoped to `test/*.test.cjs` — see
 // its own comment): this one matches any `.cjs` or `.mjs` file, not only `*.test.cjs`.
-// discoverFilesByExt now lives in test/source-scan.cjs and is re-exported below
+// discoverFilesByExt now lives in test/lib/source-scan.cjs and is re-exported below
 // unchanged: same dotfile skip (which is also what keeps this NFS checkout's AppleDouble
 // shadow files out), same node_modules skip.
 
@@ -961,7 +961,7 @@ function discoverCliQuoteScanFiles() {
 // build gate get noticed? Without this, the same way the first four were — by accident.
 //
 // A SEPARATE SWEEP, DELIBERATELY. The MIGRATED/UNMIGRATED_BASELINE sweep above runs off
-// discoverTestFiles(__dirname) and is scoped to `test/*.test.cjs` by design (see that
+// discoverTestFiles(path.dirname(__dirname)) and is scoped to `test/*.test.cjs` by design (see that
 // function's own comment, and discoverFilesByExt's). A production file is not a test and
 // cannot "register a guard" about itself — the control lives in a different file — so
 // widening that walk would have meant one classifier answering two incompatible questions.
@@ -1135,7 +1135,7 @@ function buildGateGuardFiles() {
 
 // The production modules one guard file names. Relative specifiers are resolved against the
 // guard's own directory and kept only when they land inside the production tree, so a
-// `require('../guard.cjs')` or `require('../throws-as-findings.cjs')` is not mistaken for a
+// `require('../guard.cjs')` or `require('../lib/throws-as-findings.cjs')` is not mistaken for a
 // gate under control.
 function modulesNamedByGuard(guardRel, src) {
   const dir = path.dirname(path.join(REPO, guardRel));
@@ -1403,7 +1403,7 @@ function ratchetUncontrolledGates(count, baseline, uncontrolled, gatesSeen, gate
   if (count < baseline) {
     return { ok: true, message: `${count} gate-shaped production file(s) remain uncontrolled `
       + `— BELOW the recorded baseline of ${baseline}. Progress: lower `
-      + `UNCONTROLLED_GATE_BASELINE in test/guards-population.cjs to ${count}. `
+      + `UNCONTROLLED_GATE_BASELINE in test/lib/guards-population.cjs to ${count}. `
       + `Uncontrolled${list}` };
   }
   return { ok: true, message: `${count} gate-shaped production file(s) remain uncontrolled, `

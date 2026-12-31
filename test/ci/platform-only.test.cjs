@@ -1,6 +1,6 @@
 'use strict';
-require('../suite-home.cjs').applySuiteHome();
-// A DARWIN-ONLY ROW IS WRITTEN `onlyOn('darwin', why)` (test/platform-only.cjs), and only so: that call is what puts its
+require('../lib/suite-home.cjs').applySuiteHome();
+// A DARWIN-ONLY ROW IS WRITTEN `onlyOn('darwin', why)` (test/lib/platform-only.cjs), and only so: that call is what puts its
 // file in node-shim-oracle-darwin, the one CI job that is darwin. A row gated on `process.platform !== 'darwin'` by
 // hand skips in every suite row and runs nowhere (2026-12-07: eleven rows in five files, found by skipped-everywhere
 // and placed by hand). This guard refuses the hand-written gate, so the next darwin-only row cannot miss the job.
@@ -9,18 +9,18 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { onlyOn, filesOnlyOn } = require('../platform-only.cjs');
+const { onlyOn, filesOnlyOn } = require('../lib/platform-only.cjs');
 
 const REPO = path.join(__dirname, '../..');
 // Gates on "darwin and nothing else": `platform !== 'darwin'` not joined to another platform, or `!(platform === 'darwin'`.
 const DARWIN_ONLY_GATE = /platform\s*!==?\s*'darwin'(?!\s*&&\s*(?:process\.)?platform)|!\(\s*(?:process\.)?platform\s*===?\s*'darwin'/g;
 // Not rows: helpers that branch on the platform, and an opt-in proof with its own reason.
 const EXEMPT = {
-  'test/platform-only.cjs': 'the helper itself',
+  'test/lib/platform-only.cjs': 'the helper itself',
   'test/ci/platform-only.test.cjs': 'this guard, which quotes the gates it refuses',
-  'test/live-render-helper.cjs': 'a Keychain branch of the live-render gate, not a row\'s gate',
-  'test/tool-driver.cjs': 'the harness\'s Keychain-shadow check, which returns null off darwin by design',
-  'test/run-crashes.cjs': 'reads darwin\'s crash reports; elsewhere there are none to read',
+  'test/lib/live-render-helper.cjs': 'a Keychain branch of the live-render gate, not a row\'s gate',
+  'test/lib/tool-driver.cjs': 'the harness\'s Keychain-shadow check, which returns null off darwin by design',
+  'test/lib/run-crashes.cjs': 'reads darwin\'s crash reports; elsewhere there are none to read',
   'test/runtimes/node/naude-cross-build.test.cjs': 'opt-in (CLODE_CROSS_BUILD=1): the Rosetta proof needs a darwin/arm64 host, run by hand',
 };
 
@@ -45,7 +45,7 @@ function scan({ sources, exempt }) {
     for (const m of text.matchAll(DARWIN_ONLY_GATE)) {
       const line = text.slice(0, m.index).split('\n').length;
       findings.push(`${file}:${line}: gates on darwin by hand (${m[0]}): write the row's skip as onlyOn('darwin', why) `
-        + '(test/platform-only.cjs), which is what runs its file in node-shim-oracle-darwin');
+        + '(test/lib/platform-only.cjs), which is what runs its file in node-shim-oracle-darwin');
     }
   }
   return { findings, examined: sources.length };

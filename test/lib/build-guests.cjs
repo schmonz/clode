@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// build-guests.cjs <outdir> — builds every guest fixture of test/baude-fixtures.cjs into <outdir>, one file per
+// build-guests.cjs <outdir> — builds every guest fixture of test/lib/baude-fixtures.cjs into <outdir>, one file per
 // fixture, named as the fixture is. Run it on a Linux host with an x86-64 compiler (cc on x64, the cross compiler on
 // arm64); a host without one (NetBSD) then runs the Blink and baude tests with BAUDE_GUESTS=<outdir>.
 // The musl fixtures are linked against Blink's musl loader: BLINK_BUILT/musl/lib/ld-musl-x86_64.so.1 (a build-blink.sh
@@ -17,7 +17,7 @@ function main(argv, env) {
     if (argv[i] === '--loader') loader = argv[++i]; else rest.push(argv[i]);
   }
   if (rest.length !== 1) {
-    process.stderr.write('usage: node test/build-guests.cjs [--loader PATH] <outdir>   '
+    process.stderr.write('usage: node test/lib/build-guests.cjs [--loader PATH] <outdir>   '
       + '(loader defaults to $BLINK_BUILT/musl/lib/' + LOADER_NAME + ')\n');
     return 2;
   }

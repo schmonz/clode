@@ -3,7 +3,7 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 // tool-driver.cjs: THE ONE HARNESS a tool driver runs its turn through (every-tool plan, Task 1).
 //
 // THE SHAPE the drivers already shared (agentic-grep-glob, agentic-tools, node-shim-agentic, agentic-subagent-diff):
-// a fixture tree in a temp dir; a canned mock (test/mock-anthropic-helper.cjs) whose `respond` scripts one tool_use per
+// a fixture tree in a temp dir; a canned mock (test/lib/mock-anthropic-helper.cjs) whose `respond` scripts one tool_use per
 // follow-up, the first call whose id the request does not yet carry, then a closing text turn; one `-p` turn of the
 // target with the tool named in --allowedTools, ANTHROPIC_BASE_URL at the mock and a mock key, in a home of its own;
 // the target's exit status; and the tool_result read through scripts/lib/tool-result.cjs, by the call's id. Then the
@@ -54,7 +54,7 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 //                    `unlisted` cell).
 //   opts.prompt      the -p prompt ('drive the tool'), or what an interactive turn types.
 //   opts.interactive  true: no -p; the turn runs in a pty and the prompt is typed (interactiveTurn). Needs the PTY harness
-//                    (node-pty, test/tui-screen.cjs) and a POSIX host.
+//                    (node-pty, test/lib/tui-screen.cjs) and a POSIX host.
 //   opts.after       interactive only: what is typed AFTER the turn, in order, each { label, send: TEXT[, until: TEXT]
 //                    [, exits: true] } (a slash command and its Enter, say). `exits` marks the step the session ends
 //                    on by itself (/quit): only the last may say it, and the turn is unfinished unless the child did
@@ -68,13 +68,13 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 //                    and friends, which change which tools register.
 //   opts.switches    Claude Code switches for both sides, ONLY the keys TOOL_SWITCHES lists (each with its reason);
 //                    any other key is refused. RESERVED_ENV stays as strict: a switch is not a way round it.
-//   opts.quaude      the quaude binary; default the one built from this tree (test/built-binary.cjs builtQuaude()).
+//   opts.quaude      the quaude binary; default the one built from this tree (test/lib/built-binary.cjs builtQuaude()).
 //                    When there is none, quaude is { absent: <why> } and nothing is run.
 //   opts.quaudeSkip  a one-line reason not to run quaude this time (a test that measures native alone): { skipped }.
-//   opts.native      the native binary; default the pinned provider WHEN IT RUNS here (test/provider-resolve.cjs
+//   opts.native      the native binary; default the pinned provider WHEN IT RUNS here (test/lib/provider-resolve.cjs
 //                    rgOracle: CI's suite rows hold a minimised carve that cannot run; never a `claude` from PATH).
 //                    One that is not there, or does not run, is { absent: <why> }.
-//   opts.naude       a naude binary (test/built-binary.cjs naudeBeside()) to run the turn on too; without it no naude runs
+//   opts.naude       a naude binary (test/lib/built-binary.cjs naudeBeside()) to run the turn on too; without it no naude runs
 //                    and there is no `naude` side. A naude turn is judged by a test of its own, on a turn of its own
 //                    (quaudeSkip, nativeSkip), so a quaude that fails takes nothing from it: noteToolCells pairs it
 //                    with the native turn the file already ran.
@@ -87,7 +87,7 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 // SIDE = { text, isError, result, results, raw, sent, status, signal, stdout, stderr, timedOut, home, keychain, turn, inspected,
 //          debugLog }
 //   debugLog         the side's --debug-file, as text (null when it wrote none). EVERY side runs with one, and driveTool
-//                    holds quaude's to native's (test/debug-log-gate.cjs) and REJECTS with the offending lines on a
+//                    holds quaude's to native's (test/lib/debug-log-gate.cjs) and REJECTS with the offending lines on a
 //                    finding; the judgement is out.debugLog. The rejection carries the sides that ran (`sides`), so a
 //                    test that also judges naude against this native turn still has it.
 //                    A file that notes its matrix cells has quaude's half noted as failed first, so a test whose driveTool ran
@@ -102,13 +102,13 @@ require('./suite-home.cjs');   // the suite's own HOME, also for a standalone `n
 //   results          every scripted call's toolResult, by id.
 //   raw              the mock's request log, { requests, tmp }: what a check given to assertFailsOnMissingOutput reads.
 //   home             the side's own { HOME, USERPROFILE, CLAUDE_CONFIG_DIR, CLAUDE_CODE_TMPDIR }, under <base>/<side>
-//                    (test/throwaway-home.cjs).
+//                    (test/lib/throwaway-home.cjs).
 //   tmp              the side's CLAUDE_CODE_TMPDIR (where a background task's output goes); also raw.tmp.
 //
 // HERMETIC by construction: each side runs with a HOME, CLAUDE_CONFIG_DIR and CLAUDE_CODE_TMPDIR under <base>/<side>,
 // fresh per run, so no turn reads or writes the caller's ~/.claude or the box's shared /tmp/claude-<uid> (the agentic
 // rows that inherit them are a recorded defect, BACKLOG "Ten agentic rows run the developer's own ~/.claude"). Output
-// is collected on 'close' (test/spawn-collect.cjs).
+// is collected on 'close' (test/lib/spawn-collect.cjs).
 //
 // WHAT IT DOES NOT DO: judge. It returns what each side's model saw; the caller's check decides, and the caller
 // compares quaude's with native's. It drives the built binary, not the bundle under the dev loader.
@@ -119,7 +119,7 @@ const { spawnCollect } = require('./spawn-collect.cjs');
 const { updaterOff, refuseUpdaterOn } = require('./updater-off.cjs');
 const { throwawayHome } = require('./throwaway-home.cjs');
 const { startMockAnthropic, cannedSSE, cannedToolUseSSE, cannedMessage } = require('./mock-anthropic-helper.cjs');
-const { toolResult, toolResultText } = require('../scripts/lib/tool-result.cjs');
+const { toolResult, toolResultText } = require('../../scripts/lib/tool-result.cjs');
 const { debugFileArgs, readLog, assertDebugLogClean } = require('./debug-log-gate.cjs');
 
 const DONE = 'TOOL-DRIVER-DONE';
@@ -211,10 +211,10 @@ function baseEnv(parent = process.env) {
 }
 
 // One side's environment (PATH gets the keychain shadow after). DISABLE_AUTOUPDATER on both sides, as
-// test/frame-oracle.cjs has always set it: an interactive native left to itself updates its own install mid-job (the
+// test/lib/frame-oracle.cjs has always set it: an interactive native left to itself updates its own install mid-job (the
 // suspect when linux-x64-pty's global provider no longer decoded an hour after it was installed, CI 45354661143 /
 // 45381323279; scripts/record-provider.mjs now makes that a named refusal). One knob, both sides: what a turn is judged
-// on is never the updater. opts.autoUpdaterBecause leaves it unset, with the reason (test/updater-off.cjs). Set HERE,
+// on is never the updater. opts.autoUpdaterBecause leaves it unset, with the reason (test/lib/updater-off.cjs). Set HERE,
 // not inherited: the caller's own environment is whatever ran the file (test/ci/autoupdater-off-gate.test.cjs).
 function sideEnv({ home, mockUrl, opts = {}, parent = process.env }) {
   return updaterOff({ ...baseEnv(parent), ...home, ANTHROPIC_BASE_URL: mockUrl, ANTHROPIC_API_KEY: 'sk-ant-mock',
@@ -259,7 +259,7 @@ function keychainShadowFinding(side, calls, platform = process.platform) {
 // A SLOW HOST'S CLOCK (CLODE_TIMEOUT_SCALE, the build's own knob: libexec/clode-build.cjs timeoutScale). Under TCG (the
 // netbsd-arm64 cell job's qemu guest on an x64 runner, measured 2026-11-20 at roughly 10-18x the same guest under HVF) a
 // turn that takes 125 s here takes tens of minutes, so every wait below is multiplied by it; 1 everywhere else.
-const SCALE = require('../libexec/clode-build.cjs').timeoutScale(process.env);
+const SCALE = require('../../libexec/clode-build.cjs').timeoutScale(process.env);
 const turnTimeout = (opts) => (opts.timeoutMs || 240000) * SCALE;
 // The interactive turn's four settle limits, ALL on that clock. CI 44813971330 (netbsd-arm64-cells, 20x TCG): bootMaxMs was
 // left at tui-screen's 60 s default while bootSettleMs was scaled, so a boot that takes ~25 s natively (hundreds of seconds
@@ -316,7 +316,7 @@ async function runSide(side, bin, rules, opts, base) {
   // Claude Code's per-uid temp dir (background task output, among others): throwawayHome's CLAUDE_CODE_TMPDIR.
   const tmp = home.CLAUDE_CODE_TMPDIR;
   const sent = {};
-  // THE DEBUG LOG (test/debug-log-gate.cjs): every side writes one, beside its security log, and driveTool holds
+  // THE DEBUG LOG (test/lib/debug-log-gate.cjs): every side writes one, beside its security log, and driveTool holds
   // quaude's to native's. Named here, before the mock, because a rule's waitForLog reads it.
   const debugFile = path.join(base, `${side}-debug.log`);
   const mock = await startMockAnthropic({
@@ -367,16 +367,16 @@ async function runSide(side, bin, rules, opts, base) {
 }
 
 // THE INTERACTIVE TURN (opts.interactive, the `interactive` cell; fix round 2). The same mock, home and flags, but no
-// -p: the binary runs in a pty (test/e2e-pty.cjs captureSession, tui-screen.cjs), the prompt is typed and sent, and the
+// -p: the binary runs in a pty (test/lib/e2e-pty.cjs captureSession, tui-screen.cjs), the prompt is typed and sent, and the
 // turn is over when the mock's closing text (DONE) is on screen. MEASURED 2026-11-20 (native 2.1.283 darwin-arm64): an
 // interactive first turn reaches the mock (HEAD /api/hello, then POST /v1/messages) once the profile is past onboarding,
 // trusts the working directory and approves the API key (the bundle keeps its last 20 characters); nothing is asked
 // of claude.ai. RECIPE G2's "validates credentials with claude.ai" was a synchronous capture freezing the in-process
-// mock, so no request was ever answered (test/e2e-pty.cjs seedClaudeProfile, 2026-09-25).
+// mock, so no request was ever answered (test/lib/e2e-pty.cjs seedClaudeProfile, 2026-09-25).
 // -> spawnCollect's shape: status 0 when every step settled (the prompt echoed, DONE painted), else 1 with why.
 function seedInteractiveProfile(home, work) {
   const profile = { hasCompletedOnboarding: true, theme: 'dark',
-    projects: { [require('../scripts/trust-key.cjs').trustKey(work)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+    projects: { [require('../../scripts/trust-key.cjs').trustKey(work)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
     customApiKeyResponses: { approved: ['sk-ant-mock'.slice(-20)], rejected: [] },
     // interactive defaults to auto mode, whose first classifier call through a gateway (the mock is one: its host is not
     // anthropic.com) opens a billing notice that waits for Enter; acknowledged now, it stays shut for a day (2.1.283)
@@ -531,7 +531,7 @@ function driveTool(opts = {}) {
       }
       const unshadowed = out.native.keychain && keychainShadowFinding('native', out.native.keychain);
       if (unshadowed) throw new Error(`driveTool: ${unshadowed}`);
-      // quaude's --debug log, READ (test/debug-log-gate.cjs): held to native's when native ran this turn, else to the
+      // quaude's --debug log, READ (test/lib/debug-log-gate.cjs): held to native's when native ran this turn, else to the
       // absolute rules. A finding fails the driver's test here, with the lines, whatever its own check says.
       if (out.quaude.debugLog !== undefined) {
         try {
@@ -554,8 +554,8 @@ function driveTool(opts = {}) {
 function ptyHarnessMissing() {
   try {
     require('./tui-screen.cjs');
-    const { harnessDir } = require('../scripts/platform-tag.cjs');
-    try { require(path.join(harnessDir(path.resolve(__dirname, '..')), 'node_modules', 'node-pty')); } catch { require('node-pty'); }
+    const { harnessDir } = require('../../scripts/platform-tag.cjs');
+    try { require(path.join(harnessDir(path.resolve(__dirname, '../..')), 'node_modules', 'node-pty')); } catch { require('node-pty'); }
     return null;
   } catch (e) { return `no PTY harness here (node-pty): ${e.message.split('\n')[0]}`; }
 }
@@ -627,7 +627,7 @@ function turnModes(turn) {
 const catalogMemo = new Map();
 function carveCatalog(bin) {
   if (!catalogMemo.has(bin)) {
-    const T = require('./fidelity/matrix/rows/tools.cjs');
+    const T = require('../fidelity/matrix/rows/tools.cjs');
     const text = T.carveTextFor(bin);
     const reg = T.extractRegistry(text);
     const { rows, broken } = T.toolRows(text);
@@ -655,7 +655,7 @@ function canonNames(tools, where = 'the carve') {
 // A native's version, from its --version ("2.1.337 (Claude Code)"), or its first line when it says something else. Asked
 // and kept by scripts/lib/native-oracle.cjs: a native that gave no answer throws, saying why, and that is never kept.
 function nativeVersion(bin, { timeoutMs = 60000 * SCALE } = {}) {
-  const said = require('../scripts/lib/native-oracle.cjs').nativeVersion(bin, { timeoutMs });
+  const said = require('../../scripts/lib/native-oracle.cjs').nativeVersion(bin, { timeoutMs });
   const m = /^(\d+\.\d+\.\d+)\b/.exec(said);
   return m ? m[1] : `unknown (${JSON.stringify(said)})`;
 }
@@ -665,17 +665,17 @@ function nativeVersion(bin, { timeoutMs = 60000 * SCALE } = {}) {
 const PINNED = Object.freeze({ pinned: true });
 // The pairing, its collaborators injectable (test/fidelity/matrix/providers.test.cjs drives it with synthetic sides).
 function makeToolCellLedger({
-  report = (rec) => require('./fidelity/matrix/report-cell.cjs').reportCell(rec),
+  report = (rec) => require('../fidelity/matrix/report-cell.cjs').reportCell(rec),
   catalogOf = carveCatalog, versionOf = nativeVersion,
   pin = () => require('./provider-resolve.cjs').pinnedVersion(),
-  declaredOf = (id) => require('../scripts/lib/tool-result.cjs').declaredModes(id),
+  declaredOf = (id) => require('../../scripts/lib/tool-result.cjs').declaredModes(id),
   enabled = () => !!process.env.CLODE_MATRIX_OUT,
   marks = null,   // where owed and judged calls are written: the process's own ledger's alone too
   referenceBin = () => require('./provider-resolve.cjs').rgOracle(process.env),   // the native that would judge, when one runs here
   recorded = null,   // the rig's mode is read by the process's own ledger alone (toolCells): a test's pairs what it is given
 } = {}) {
   const pending = new Map(), natives = new Map();
-  const { SUBJECTS } = require('./fidelity/matrix/model.cjs');
+  const { SUBJECTS } = require('../fidelity/matrix/model.cjs');
   const brief = (r) => (r ? { text: r.text, isError: r.isError } : null);
   const clip = (x) => (x.length > 400 ? `${x.slice(0, 400)}...` : x);
   function pinnedNative(bin) {
@@ -736,7 +736,7 @@ function makeToolCellLedger({
       && (v[2] === undefined || (v[1] === false && ((typeof v[2] === 'string' && v[2]) || v[2] === PINNED))))) {
       throw new Error('noteToolCells: verdicts are [[USE, same, finding or PINNED], ...], each USE a tool_use, same a boolean, and the third only where same is false');
     }
-    const file = from || require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
+    const file = from || require('../fidelity/matrix/report-cell.cjs').callerFile([__filename]);
     const t = side.turn;
     // the scenario: everything the turn ran but the binary, so a subject's turn pairs only with native's run of the same one
     // (t.scenario: what else tells two turns of one driver apart, for a driver that runs its turns without driveTool)
@@ -751,7 +751,7 @@ function makeToolCellLedger({
     for (const [USE, same, third] of verdicts) {
       const pinned = third === PINNED, finding = pinned ? undefined : third;
       const declared = declaredOf(USE.id);
-      const result = require('../scripts/lib/tool-result.cjs').toolResult(side.raw, USE.id);
+      const result = require('../../scripts/lib/tool-result.cjs').toolResult(side.raw, USE.id);
       for (const mode of modes) {
         // Which modes a call claims is what the controls of THIS process declared; a rig runs a file's tests in several, so
         // there the recording says it too: an observation is a call that did claim the mode (the same driver, by its stamp).
@@ -782,13 +782,13 @@ function makeToolCellLedger({
   }
   return { note, owe, pending, natives };
 }
-const toolCells = makeToolCellLedger({ recorded: require('./fidelity/matrix/recorded-reference.cjs'),
-  marks: { owe: (m) => require('./fidelity/matrix/report-cell.cjs').owe(m), settled: (m) => require('./fidelity/matrix/report-cell.cjs').settled(m) } });
-const thisCaller = () => require('./fidelity/matrix/report-cell.cjs').callerFile([__filename]);
+const toolCells = makeToolCellLedger({ recorded: require('../fidelity/matrix/recorded-reference.cjs'),
+  marks: { owe: (m) => require('../fidelity/matrix/report-cell.cjs').owe(m), settled: (m) => require('../fidelity/matrix/report-cell.cjs').settled(m) } });
+const thisCaller = () => require('../fidelity/matrix/report-cell.cjs').callerFile([__filename]);
 // The file driving this turn, when it notes tool cells; one that judges its turn another way (rg-differential) owes none here.
 function notingFile() {
   const file = thisCaller();
-  return /\bnoteToolCells\(/.test(fs.readFileSync(path.join(__dirname, '..', file), 'utf8')) ? file : null;
+  return /\bnoteToolCells\(/.test(fs.readFileSync(path.join(__dirname, '../..', file), 'utf8')) ? file : null;
 }
 // oweToolCells(label, uses, turn): for a driver that runs its turns without driveTool, called right before one, where its
 // native half is meant to run too.

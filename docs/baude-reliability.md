@@ -78,7 +78,7 @@ The rest of the re-gate, the same build on each host:
   - baude-unpack: 22 pass, 2 skipped (root only) on linux-x64 and Ubuntu; NetBSD 21 pass, 3 skipped (also no strace).
   - baude-guest 10/10 and baude-soak 10/10 on all three.
 - The guests were built fresh: on linux-x64 and Ubuntu by the test (the cross compiler on Ubuntu), and for NetBSD on
-  linux-x64 from 774a19f7 with `node test/build-guests.cjs` (drop dir `guests-t2c10`), so they include mugrun's
+  linux-x64 from 774a19f7 with `node test/lib/build-guests.cjs` (drop dir `guests-t2c10`), so they include mugrun's
   mprotect-fail mode (patch 0021's retry).
 - mugrun's `mprotect-fail` under `-m`, the case the test asserts, gave "mprotect -1 13, private page write ok" for
   both orders on all three hosts. Natively on linux-x64 it is "write SIGSEGV" for both (Linux stops at the shared page,
@@ -157,7 +157,7 @@ The rest of the re-gate, the same build on each host:
     2521 ms), 31.2x on amd64 (244 vs 7627 ms).
   - baude-unpack: NetBSD (both) 21 pass, 3 skipped (root only twice, no strace); Ubuntu 22 pass, 2 skipped.
   - baude-guest 12/12 and baude-soak 10/10 on the three VMs.
-- Guests: NetBSD (both) ran `guests-t2d6`, 35 files built on linux-x64 from 01f3a901 with `node test/build-guests.cjs`,
+- Guests: NetBSD (both) ran `guests-t2d6`, 35 files built on linux-x64 from 01f3a901 with `node test/lib/build-guests.cjs`,
   so the NetBSD arm64 runs include netbsdnote-align8-static, apenote-static and freebsdnote-static; Ubuntu built its
   own with the cross compiler (35).
 - Build warnings: 0 on NetBSD arm64, 1 on NetBSD amd64 (0001's open.c frame), the usual 2 on Ubuntu and linux-x64.
@@ -585,7 +585,7 @@ ok/crash/hang/wrong is unchanged.
   logged at -3 s.
 - Blink: the pin (a46517e) plus patches 0001-0006, built with `sh scripts/build-blink.sh $R/blink-out` (`R` is a scratch
   dir, here `/home/tester/rel`).
-- Upstream: 2.1.353 `linux-x64-musl`, fetched by `fetchClaude` (test/baude-online.cjs) and checked against the release
+- Upstream: 2.1.353 `linux-x64-musl`, fetched by `fetchClaude` (test/lib/baude-online.cjs) and checked against the release
   manifest's sha256. It was blobulated with `blobulateBaude` into `$R/baude`, which has payload sha256
   `def729b72b24f20260aebfcd74fada5a1dbcfc6fd85c22970dd9966617c6d7d0`. The upstream bytes, the baude file and every
   unpack cache were deleted afterwards.
@@ -1621,7 +1621,7 @@ large mappings were 37 GB and 5 GB, and the fixed page was at the translated gue
 
 Measured on a native aarch64 host (Ubuntu 24.04.5 arm64 VM, qemu hvf on Apple M1, kernel 6.8.0-155, 4 KiB pages,
 gcc 13.3.0) by the arm64 agent, 2026-12-20, with Claude Code 2.1.353 linux-x64-musl blobulated by
-`test/baude-online.cjs`. The numbers below are copied from that agent's EVIDENCE.txt and EVIDENCE-0012.txt; this
+`test/lib/baude-online.cjs`. The numbers below are copied from that agent's EVIDENCE.txt and EVIDENCE-0012.txt; this
 tree did not re-run them on arm64.
 
 **The N=3 probe (patches 0001-0010): 0/3.** Every run died with a deterministic SIGSEGV at startup, at guest rip

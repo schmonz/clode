@@ -88,7 +88,7 @@ function normalize(name, result) {
     }
     note = r.note;
   }
-  // `letThrough` is OPTIONAL: what the scan saw differ and did NOT count, a sentence each (test/frame-diff.cjs's ConPTY
+  // `letThrough` is OPTIONAL: what the scan saw differ and did NOT count, a sentence each (test/lib/frame-diff.cjs's ConPTY
   // rule). It changes no verdict, and it is never silent: guardTests prints each one, passing or not, and a matrix
   // cell's detail carries it.
   const letThrough = r.letThrough === undefined ? [] : r.letThrough;

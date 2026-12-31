@@ -9,7 +9,7 @@ const { classifyTestFile, discoverTestFiles, isRecordedExclusion, GUARD_EXCLUSIO
   isMigratedSource, CALLS_BARE_DEFINEGUARD, UNMIGRATED_BASELINE, ratchetUnmigrated,
   unsafeCliRunnerQuoteScans, CLI_QUOTE_SCAN_EXCLUSIONS, isRecordedCliQuoteScanExclusion,
   discoverCliQuoteScanFiles,
-} = require('../guards-population.cjs');
+} = require('../lib/guards-population.cjs');
 
 test('the classifier recognises a scanner-shaped test', () => {
   const src = `const src = fs.readFileSync(path.join(REPO, 'libexec', 'x.js'), 'utf8');
@@ -61,7 +61,7 @@ test('isRecordedExclusion throws on a recorded exclusion with a whitespace-only 
 // and is not migrated. Otherwise it is a dead entry whose `because` describes source that
 // is gone, and it would silently re-admit that file the day it turns scanner-shaped again.
 // Found 2026-09-25 (CellSegmenter phase 5, task 4): frame-diff.test.cjs moved its PTY-harness
-// check to test/live-frame-gate.cjs, stopped being scanner-shaped, and its exclusion (which
+// check to test/lib/live-frame-gate.cjs, stopped being scanner-shaped, and its exclusion (which
 // named the removed `path.join(REPO, ...)` feature-detect) stayed behind, unnoticed.
 test('every GUARD_EXCLUSIONS entry still excludes a scanner-shaped, unmigrated test file', () => {
   const byName = new Map(discoverTestFiles(TEST_DIR).map((f) => [path.basename(f), f]));
@@ -78,7 +78,7 @@ test('every GUARD_EXCLUSIONS entry still excludes a scanner-shaped, unmigrated t
     }
   }
   assert.deepStrictEqual(dead, [], 'dead GUARD_EXCLUSIONS entries: remove each one (and its '
-    + '`because`) from test/guards-population.cjs');
+    + '`because`) from test/lib/guards-population.cjs');
 });
 
 test('FLOOR: the sweep re-discovers every already-migrated guard', () => {
@@ -345,7 +345,7 @@ const {
   discoverProductionFiles, classifyProductionFile, buildGateGuardFiles, modulesNamedByGuard,
   namedProductionModules, controlledProductionModules, PRODUCTION_GATE_EXCLUSIONS, isRecordedProductionGateExclusion,
   UNCONTROLLED_GATE_BASELINE, GATE_SHAPED_FLOOR, ratchetUncontrolledGates, sweepProductionGates,
-} = require('../guards-population.cjs');
+} = require('../lib/guards-population.cjs');
 
 test('the production classifier recognises a gate: derives a verdict from text AND refuses', () => {
   const src = `const src = fs.readFileSync(artifact, 'utf8');
@@ -379,7 +379,7 @@ test('modulesNamedByGuard reads the literal require() path and ignores non-produ
   // also requires test-side helpers (guard.cjs, throws-as-findings.cjs); those must not be
   // mistaken for a production gate under control.
   const src = "const { defineGuard } = require('../guard.cjs');\n"
-    + "const { throwsAsFindings } = require('../throws-as-findings.cjs');\n"
+    + "const { throwsAsFindings } = require('../lib/throws-as-findings.cjs');\n"
     + "const { thing } = require('../../libexec/some-gate.cjs');\n"
     + "const s = require('../../scripts/some-script.mjs');\n";
   // Expected as POSIX literals, not path.join: modulesNamedByGuard() returns toPosixRel()
@@ -679,7 +679,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // nothing red anywhere. test/build-gates/shadow-writer-gates.test.cjs controls it: it reads
   // the PINNED carve's own shadow writer BY STRUCTURE and runs what it writes through the
   // real parseShadow/collectShadows/rewriteSnapshot, which pushed uncontrolled from 28 to 27
-  // — the baseline MOVED for this one (test/guards-population.cjs).
+  // — the baseline MOVED for this one (test/lib/guards-population.cjs).
   //
   // scripts/lib/rg-probe.cjs ADDED 2026-10-03 (grep-native plan, task 4), the mechanism a tenth
   // time, gate-shaped on the day it was written: the rg differential's instrument, which judges

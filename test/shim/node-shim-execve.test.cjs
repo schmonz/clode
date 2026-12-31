@@ -22,7 +22,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs, engineSpawn, LOADER, REPO, binLiteral } = require('../node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, engineSpawn, LOADER, REPO, binLiteral } = require('../lib/node-shim-helper.cjs');
 
 const POSIX = process.platform !== 'win32';
 

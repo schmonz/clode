@@ -18,7 +18,7 @@ const require = createRequire(import.meta.url);
 let nativeAt;
 function nativeHere() {
   if (nativeAt === undefined) {
-    try { nativeAt = require('./provider-resolve.cjs').runnableNative() || null; } catch { nativeAt = null; }
+    try { nativeAt = require('./lib/provider-resolve.cjs').runnableNative() || null; } catch { nativeAt = null; }
   }
   return nativeAt;
 }
@@ -30,7 +30,7 @@ export default async function* cellReporter(source) {
       platform: process.platform, arch: process.arch };
     if (d.skip !== undefined) rec.skip = d.skip === true ? '' : String(d.skip);
     if (d.todo !== undefined) rec.todo = d.todo === true ? '' : String(d.todo);
-    if (rec.skip && require('./provider-resolve.cjs').NATIVE_ABSENT_SKIP.test(rec.skip)) rec.nativeAt = nativeHere();
+    if (rec.skip && require('./lib/provider-resolve.cjs').NATIVE_ABSENT_SKIP.test(rec.skip)) rec.nativeAt = nativeHere();
     yield `${JSON.stringify(rec)}\n`;
   }
 }

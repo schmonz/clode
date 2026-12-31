@@ -2,7 +2,7 @@
 // THE LOCAL TOOLS END TO END: Read, Write and NotebookEdit (every-tool plan, Phase A, Task 2), and the Task* tools
 // and TaskStop (Task 3, the second half of this file), in a built quaude, judged against native.
 //
-// WHAT IS JUDGED. One -p turn (test/tool-driver.cjs driveTool) against a canned mock that asks, one tool_use per
+// WHAT IS JUDGED. One -p turn (test/lib/tool-driver.cjs driveTool) against a canned mock that asks, one tool_use per
 // follow-up, for every call in SCRIPT, over a tree laid fresh in <B>/work: Read a whole file, a line range
 // (offset/limit) and a missing file; Write a new file, overwrite a file the turn never read, Read it, overwrite it
 // again; Read a notebook (.ipynb) and replace one of its cells with NotebookEdit. Each tool_result (its text and
@@ -27,9 +27,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { driveTool, MODE_TURNS, modeTurnFinding, SCALE, noteToolCells, PINNED, makeToolCellLedger } = require('../tool-driver.cjs');
-const { builtQuaude, naudeBeside } = require('../built-binary.cjs');
-const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
+const { driveTool, MODE_TURNS, modeTurnFinding, SCALE, noteToolCells, PINNED, makeToolCellLedger } = require('../lib/tool-driver.cjs');
+const { builtQuaude, naudeBeside } = require('../lib/built-binary.cjs');
+const { rgOracle, rgOracleSkip } = require('../lib/provider-resolve.cjs');
 const { toolResult, toolResultText, toolFollowUpText, assertFailsOnMissingOutput, answeredLog, assertNotRegistered } = require('../../scripts/lib/tool-result.cjs');
 
 // The tree, laid fresh before each side's turn. <B> is a temp dir both sides share, so the absolute paths the tool_use
@@ -116,7 +116,7 @@ function controls() {
 }
 
 // Every finding on one side's turn: its exit, each call's verdict, and the tree it left. The calls' verdicts and the
-// turn's own findings are also the fidelity matrix's tool cells, once both sides ran (test/tool-driver.cjs noteToolCells).
+// turn's own findings are also the fidelity matrix's tool cells, once both sides ran (test/lib/tool-driver.cjs noteToolCells).
 function findings(label, side) {
   const out = [], turn = [];
   const own = (f) => { out.push(f); turn.push(f); };
@@ -306,7 +306,7 @@ function taskFindings(label, side, after = []) {
 // TaskStop's answer says the task stopped; this checks the process did: no process runs T_BG's command (polled for a
 // few seconds, as a kill lands asynchronously). Survivors are listed and then killed, so a failure here does not leak
 // into the next test. -> a finding, or null.
-// SCOPED BY NAME, NOT BY TREE (fix round 2 asked for test/proc-tree.cjs's walk; it cannot see this): the check runs
+// SCOPED BY NAME, NOT BY TREE (fix round 2 asked for test/lib/proc-tree.cjs's walk; it cannot see this): the check runs
 // after the CLI has exited, so a surviving sleep has lost its ancestry (its shell's parent is gone; the kernel
 // reparented it to init or a subreaper), and descendants(process.pid) would never list it: a check that cannot fail.
 // The name is this process's own instead (sleep 37.<pid>), so the box-wide table finds only this run's sleep.
@@ -642,12 +642,12 @@ const F_RUN = { name: 'Workflow', input: { script: WF_SCRIPT }, id: 'toolu_w5_ru
 const A_LIST = { name: 'ListAgents', input: {}, id: 'toolu_a5_list' };
 // AGENT (fix round 2): one synchronous call (`run_in_background: false`; at 2.1.283 a background launch answers with
 // launch metadata only) whose subagent the mock answers with AGENT-ANSWER-5, a token only its reply spells
-// (test/tool-driver.cjs's `subagent`). Last, so ListAgents above never sees it.
+// (test/lib/tool-driver.cjs's `subagent`). Last, so ListAgents above never sees it.
 const A_AGENT = { name: 'Agent', input: { description: 'delegate', prompt: 'answer with AGENT-TOKEN-5', subagent_type: 'general-purpose',
   run_in_background: false }, id: 'toolu_g5_agent' };
 const T5_SCRIPT = [{ tool: R_NONE }, { tool: R_ONE }, { tool: R_BAD }, { tool: F_NONE }, { tool: F_NAME }, { tool: F_RUN },
   // native answers ListAgents with its session's name only once its messaging server is listening, which a -p turn does
-  // not await (test/tool-driver.cjs waitForLog); quaude's server fails at once and says so.
+  // not await (test/lib/tool-driver.cjs waitForLog); quaude's server fails at once and says so.
   { tool: A_LIST, waitForLog: /\[uds-messaging\] (?:Listening:|Failed to create server)/ }, { tool: A_AGENT, subagent: { prompt: 'AGENT-TOKEN-5', reply: 'AGENT-ANSWER-5' } }];
 const EM = String.fromCodePoint(0x2014);
 const T5_NATIVE = {
@@ -846,7 +846,7 @@ test('ReportFindings, Workflow and ListAgents in a built naude: every tool_resul
 // autoModeSeverity: 10, an allow; unanswered, native refuses the call as "temporarily unavailable"); its subagent then
 // runs in every mode, and hands back its answer in every mode but auto, where a subagent must report through
 // SubagentHandback and native says this one did not. INTERACTIVE (fix round 2): the same calls typed into a pty
-// (test/tool-driver.cjs interactiveTurn: no -p, the profile past onboarding with the mock's key approved); it runs in
+// (test/lib/tool-driver.cjs interactiveTurn: no -p, the profile past onboarding with the mock's key approved); it runs in
 // auto mode by default, and every answer is print's but Agent's, which goes to the background (AGENT_BG).
 const E_EDIT = { name: 'Edit', input: { file_path: W('a.txt'), old_string: 'two', new_string: 'TWO' }, id: 'toolu_m6_edit' };
 const B_ECHO = { name: 'Bash', input: { command: 'echo mode-turn-$((6*7))', description: 'Print a marker' }, id: 'toolu_m6_bash' };
@@ -858,7 +858,7 @@ const G_TWO = { name: 'Grep', input: { pattern: 'TWO', path: path.join(BASE, 'wo
 const G_NB = { name: 'Glob', input: { pattern: '*.ipynb', path: path.join(BASE, 'work') }, id: 'toolu_m6_glob' };
 const modeScript = (mode) => (mode === 'interactive' ? [...MODE_SCRIPT, { tool: G_TWO }, { tool: G_NB }] : MODE_SCRIPT);
 // The mode turns, spelled here because the coverage gate reads each mode's flag in this file, and held equal to
-// test/tool-driver.cjs's MODE_TURNS (ruling E12; modeControls asserts it). modeFindings holds every turn to exactly its
+// test/lib/tool-driver.cjs's MODE_TURNS (ruling E12; modeControls asserts it). modeFindings holds every turn to exactly its
 // entry (modeTurnFinding), which is what lets the unlisted turn's "No such tool available" prove the Task list tools
 // not registered.
 const MODE_ARGS = {
@@ -912,7 +912,7 @@ const uListOff = (m) => t5Same(toolResult(m, T_LIST_1.id), TASK_OFF('TaskList'))
 // the other six Task list calls, unlisted: the same answer, each call by its own id
 const taskOff = (USE) => (m) => t5Same(toolResult(m, USE.id), TASK_OFF(USE.name));
 const aAgentAuto = (m) => { const r = toolResult(m, A_AGENT.id); return !!r && !r.isError && AGENT_AUTO.test(r.text); };
-// INTERACTIVE (fix round 2): a typed turn in a pty (test/tool-driver.cjs interactiveTurn). MEASURED on native 2.1.283
+// INTERACTIVE (fix round 2): a typed turn in a pty (test/lib/tool-driver.cjs interactiveTurn). MEASURED on native 2.1.283
 // darwin-arm64 (2026-11-20): interactive runs in auto mode by default, and every call answers as in print but Agent,
 // which runs in the background whatever run_in_background says: its answer is the launch, with the random agentId
 // (twice) and the side's own task output file under CLAUDE_CODE_TMPDIR (claude-<uid>/<cwd>/<session>/tasks/<id>.output).
@@ -973,7 +973,7 @@ const printAnswer = (USE) => (USE === E_EDIT ? EDIT_DONE : USE === A_AGENT ? { t
 // The controls, with the cells they drive declared. A print check declares only the modes where its call answers as
 // in print; a mode's changed answer declares its mode through its own check.
 function modeControls() {
-  assert.deepStrictEqual(MODE_ARGS, JSON.parse(JSON.stringify(MODE_TURNS)), 'MODE_ARGS is MODE_TURNS (test/tool-driver.cjs, ruling E12)');
+  assert.deepStrictEqual(MODE_ARGS, JSON.parse(JSON.stringify(MODE_TURNS)), 'MODE_ARGS is MODE_TURNS (test/lib/tool-driver.cjs, ruling E12)');
   // each declares its cells as a literal list, the gate's rule (test/build-gates/tool-coverage-gates.test.cjs)
   assertFailsOnMissingOutput(readWhole, READ, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(writeNew, WRITE_NEW, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk']);

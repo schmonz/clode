@@ -3,7 +3,7 @@
 // --no-ignore --hidden [--iglob DENY...] [--glob !ORPHAN] TARGET`), answered through rg's walk
 // (libexec/rg-walk.cjs), never the old ugrep/bfs translation (which leaked the Read-deny --iglobs). Native is the
 // truth: P10_FILES_NATIVE is what 2.1.283's EMBEDDED rg (ripgrep 14.1.1 rev 7c1d0ed28a) printed over
-// test/rg-files-cases.cjs's tree on darwin-arm64; linux-x64 native printed the same in a node:24.21.0-bookworm
+// test/lib/rg-files-cases.cjs's tree on darwin-arm64; linux-x64 native printed the same in a node:24.21.0-bookworm
 // container (but one -j1 row's readdir order), and quaude's rg equalled it there row for row (2026-10-04). Rules,
 // stated once in libexec/rg-native.cjs ("rg --files"):
 //   RG-FILES          what the walk reaches, as it spells it, \n or \0; rc 0/1/2; a named file whatever the globs;
@@ -76,10 +76,10 @@ const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
 const rgn = require('../../libexec/rg-native.cjs');
-const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
-const { judgeHold } = require('../loop-hold.cjs');
+const { tjsPath, runLoader } = require('../lib/node-shim-helper.cjs');
+const { judgeHold } = require('../lib/loop-hold.cjs');
 const { missingExtDeps } = require('../shim-surface/collect.cjs');
-const { FILES_TREE, makeFilesTree } = require('../rg-files-cases.cjs');
+const { FILES_TREE, makeFilesTree } = require('../lib/rg-files-cases.cjs');
 
 const NO_TJS = !tjsPath() ? 'no tjs engine' : (() => {
   const missing = missingExtDeps();
@@ -266,7 +266,7 @@ test('RG-SORT-MODIFIED: equal times keep the walk\'s readdir order, --sortr keep
 // RULING G12, end to end: files written within ONE second, their times as the filesystem gave them (none set):
 // native's --sort=modified order is quaude's under tjs (node-shim's stat once reported whole seconds, so such files
 // came out in walk order). Native is run where a provider is at hand; the times are also judged sub-second under tjs.
-const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
+const { rgOracle, rgOracleSkip } = require('../lib/provider-resolve.cjs');
 const NATIVE = rgOracle(process.env), NATIVE_SKIP = rgOracleSkip(process.env);
 test('RG-SORT-MODIFIED (ruling G12): files written within one second list in native\'s order under tjs (native)', {
   skip: POSIX || NO_TJS || (!NATIVE ? NATIVE_SKIP : false),

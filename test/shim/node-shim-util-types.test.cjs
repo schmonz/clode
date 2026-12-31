@@ -10,7 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, runLoader } = require('../node-shim-helper.cjs');
+const { skipUnlessTjs, runLoader } = require('../lib/node-shim-helper.cjs');
 
 const PROBE = path.join(__dirname, '..', 'fixtures', 'util-types-probe.cjs');
 

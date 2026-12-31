@@ -13,8 +13,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
-const { ptyRun, runLoaderPty, runNodePty } = require('../node-shim-tty-helper.cjs');
+const { skipUnlessTjs, LOADER } = require('../lib/node-shim-helper.cjs');
+const { ptyRun, runLoaderPty, runNodePty } = require('../lib/node-shim-tty-helper.cjs');
 
 const POSIX = process.platform !== 'win32';
 const PERL = ['/usr/bin/perl', '/usr/pkg/bin/perl', '/opt/pkg/bin/perl', '/usr/local/bin/perl'].find((p) => fs.existsSync(p));
@@ -97,7 +97,7 @@ for (const route of ['execve', 'spawnSync fallback']) {
         }
         process.stdout.write('@@OLD@@' + process.pid + '\\n');
         relaunch(${JSON.stringify(process.execPath)}, [${JSON.stringify(child)}], { ...process.env });`);
-      const tjs = require('../node-shim-helper.cjs').tjsPath();
+      const tjs = require('../lib/node-shim-helper.cjs').tjsPath();
       const r = await ptyRun({ cmd: tjs, args: ['run', LOADER, f], input: 'hello-relaunch\r', readyMark: '@@READY@@', ms: 20000 });
       assert.match(r.out, /@@READY@@ tty=true,true/, `the relaunched program does not have the terminal: ${JSON.stringify(r.out)}`);
       assert.match(r.out, /@@ECHO@@hello-relaunch@@/, `typing reached nobody: ${JSON.stringify(r.out)}`);

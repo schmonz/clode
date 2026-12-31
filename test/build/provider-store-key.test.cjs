@@ -34,7 +34,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 
-// LITERAL relative requires, not require(path.join(REPO, ...)). test/forced-win32.cjs
+// LITERAL relative requires, not require(path.join(REPO, ...)). test/lib/forced-win32.cjs
 // derives its file set by walking each test's relative-require closure and EXCLUDING any
 // file that can reach the real operating system (child_process). This file drives the real
 // clodeUpdate, which provisions a host sha256 tool by spawning -- so it belongs in that
