@@ -88,3 +88,11 @@ const guard = defineGuard({
   }),
 });
 guardTests(guard);
+
+require('node:test')('workflow scan checks nested script references independently', () => {
+  const result = scanWorkflowScripts({
+    ymlTexts: [{ file: 'fake.yml', text: 'run: node scripts/probe/absent.mjs\nrun: sh scripts/ci/present.sh' }],
+    repoFiles: new Set(['scripts/ci/present.sh']),
+  });
+  require('node:assert/strict').deepEqual(result, { examined: 2, findings: ['fake.yml: scripts/probe/absent.mjs'] });
+});

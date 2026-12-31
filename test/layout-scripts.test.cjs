@@ -31,12 +31,6 @@ const pending = {
     renovate-health.mjs runner-labels.cjs suite-rows.cjs upstream-drift-check.mjs`,
   lib: `
     elf-machine.cjs macho-floor.cjs sha256-field.sh`,
-  probe: `
-    apicheck.mjs baude-soak.sh bc-le-gate.mjs bundle-shape.mjs carve-probe.mjs darwin-oracle.sh
-    exec-probe.mjs find-provider.mjs first-run.mjs floor-probe.mjs linux-oracle.sh
-    m3-live-roundtrip.sh make-min-provider.cjs mcp-transport-probe.mjs paint-differential.cjs
-    probe-run-preload.cjs probe-run.mjs record-provider.mjs rg-inventory.mjs spawn-cost-probe.mjs
-    stage-provider.mjs text-differential.cjs tui-probe.mjs`,
   release: `
     build-templates-manifest.mjs floored-asset-name.cjs pin-refresh.cjs templates-drift.mjs
     trust-key.cjs upstream-release-notes.mjs`,

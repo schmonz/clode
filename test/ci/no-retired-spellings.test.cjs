@@ -79,7 +79,7 @@ function hasNoExtension(rel) { return path.extname(rel) === ''; }
 //
 //   --naude   A bare flag token, never anything else in this repo. `\b` on the right so
 //             `--naude-ish` is not assumed.
-//   --self    `(?![-\w])` on the right, NOT `\b`: scripts/spawn-cost-probe.mjs has an
+//   --self    `(?![-\w])` on the right, NOT `\b`: scripts/probe/spawn-cost-probe.mjs has an
 //             unrelated, still-live `--self-test` flag, and `\b` fires between "f" and "-",
 //             so a `\b` version flags it three times. Verified in MUST_NOT_MATCH.
 //   watch     ONLY as a verb after an invocation (`clode watch`, `stage0.mjs watch`). A bare
@@ -124,7 +124,7 @@ const MUST_NOT_MATCH = [
   'node scripts/stage0.mjs bootstrap', 'clode fetch claude', 'clode fetch node',
   'clode fetch claude stable', 'clode read-anthropic-tea-leaves',
   // Real, unrelated, still-live things in this repo.
-  '--self-test', 'node scripts/spawn-cost-probe.mjs --self-test', '--selfish',
+  '--self-test', 'node scripts/probe/spawn-cost-probe.mjs --self-test', '--selfish',
   'libexec/clode-watch.cjs', 'CLODE_NO_WATCH', 'CLODE_WATCH_DIR', 'the watcher runs',
   'clode watches the changelog', 'a downloaded clode fetches', 'what clode fetches',
   'clode fetches nothing behind your back',
@@ -991,6 +991,29 @@ const RETIRED_PATHS = new Set([
   'scripts/gen-unicode-data.cjs',
   'scripts/render-build-graph.cjs',
   'scripts/unicode-inputs.json',
+  'scripts/apicheck.mjs',
+  'scripts/baude-soak.sh',
+  'scripts/bc-le-gate.mjs',
+  'scripts/bundle-shape.mjs',
+  'scripts/carve-probe.mjs',
+  'scripts/darwin-oracle.sh',
+  'scripts/exec-probe.mjs',
+  'scripts/find-provider.mjs',
+  'scripts/first-run.mjs',
+  'scripts/floor-probe.mjs',
+  'scripts/linux-oracle.sh',
+  'scripts/m3-live-roundtrip.sh',
+  'scripts/make-min-provider.cjs',
+  'scripts/mcp-transport-probe.mjs',
+  'scripts/paint-differential.cjs',
+  'scripts/probe-run-preload.cjs',
+  'scripts/probe-run.mjs',
+  'scripts/record-provider.mjs',
+  'scripts/rg-inventory.mjs',
+  'scripts/spawn-cost-probe.mjs',
+  'scripts/stage-provider.mjs',
+  'scripts/text-differential.cjs',
+  'scripts/tui-probe.mjs',
   // Add newly retired paths here.
 ]);
 
@@ -1009,6 +1032,12 @@ function readPaths() {
 // Each historical description may identify its original helper exactly once.
 // Keep the filename separate so the guard can scan its own source as well.
 const HISTORICAL_HELPERS = [
+  ['test/shim-surface/reachability.json', 'probe-run.mjs', '"generated_by": "', '",', 'scripts'],
+  ['test/shim-surface/probe-golden.json', 'apicheck.mjs', 'under CLODE_SHIM_PROBE=1, while ', ' drives its corpus.', 'scripts'],
+  ['test/fidelity/RESULTS.md', 'floor-probe.mjs', 'survive a second launch (', ', fresh `clode build`', 'scripts'],
+  ['test/fidelity/RESULTS.md', 'tui-probe.mjs', 'tui-probe over ssh -tt (', '), driven against a quaude', 'scripts'],
+  ['test/fidelity/RESULTS.md', 'floor-probe.mjs', 'and B1 still passed. ', ' judges the tool_result', 'scripts'],
+  ['spike/quickjs/results/phase2-m3-roundtrip.md', 'm3-live-roundtrip.sh', ' + `', '`)', 'scripts'],
   ['test/shim-surface/reachability.json', 'e2e.cjs', '"mechanism": "', ' sandbox() + seedClaudeProfile()'],
   ['test/shim-surface/reachability.json', 'tui-screen.cjs', 'stdout of the spawnSync that runs ', ', not r.stderr)'],
   ['test/fixtures/rg-multiline-native.json', 'rg-multiline-cases.cjs', 'darwin-arm64, over ', '; linux-x64 native gave the same answers'],
@@ -1016,8 +1045,8 @@ const HISTORICAL_HELPERS = [
 ];
 
 function withoutHistoricalDrivers(rel, src) {
-  for (const [file, helper, before, after] of HISTORICAL_HELPERS) {
-    if (rel === file) src = src.replace(before + `test/${helper}` + after, '');
+  for (const [file, helper, before, after, dir = 'test'] of HISTORICAL_HELPERS) {
+    if (rel === file) src = src.replace(before + `${dir}/${helper}` + after, '');
   }
   // The 2026-08-04 probe lists this driver once in the agentic corpus.
   if (rel === 'test/shim-surface/reachability.json') {
@@ -1129,8 +1158,8 @@ test('the historical probe may list the original agentic driver once', () => {
 
 
 test('historical helper citations are specific to the recording, context and count', () => {
-  for (const [rel, helper, before, after] of HISTORICAL_HELPERS) {
-    const old = `test/${helper}`;
+  for (const [rel, helper, before, after, dir = 'test'] of HISTORICAL_HELPERS) {
+    const old = `${dir}/${helper}`;
     const src = before + old + after;
     assert.deepEqual(scanPaths([{ rel, src }]).findings, []);
     for (const file of [{ rel, src: src + src }, { rel, src: old }, { rel: 'other.json', src }]) {
