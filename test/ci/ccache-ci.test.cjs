@@ -84,7 +84,7 @@ const codeLines = (text) => text.split('\n').filter((l) => !/^\s*#/.test(l));
 // the one compiling leg class this guard could not see.
 const COMPILE_STEP_ID = (() => {
   const ctx = G.defaultContext();
-  const step = G.steps().find((s) => s.phase === 'engine' && s.outputs(ctx).includes(ctx.engine));
+  const step = G.steps().find((s) => s.phase === 'engine' && s.outputs(ctx).includes(ctx.compiledEngine));
   if (!step) {
     throw new Error('ccache-ci: no engine-phase step declares the engine binary as its '
       + 'output, so this guard cannot tell which CI steps compile. Do not hardcode the id.');
