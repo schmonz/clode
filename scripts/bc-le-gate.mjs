@@ -66,6 +66,11 @@ function run(bin, label) {
     console.error(`bc-le-gate: the ${label} oracle produced no items — the corpus is empty or the binary is wrong:\n${out}`);
     process.exit(1);
   }
+  const loader = 'libexec/node-shim/loader.cjs';
+  if (!Object.hasOwn(items, loader)) {
+    console.error(`bc-le-gate: the ${label} oracle omitted required ${loader}`);
+    process.exit(1);
+  }
   return items;
 }
 
@@ -107,8 +112,7 @@ for (const [name, got] of Object.entries(verdicts)) {
       : `${name}: now IDENTICAL on LE/BE, baseline says differs — good news, lower the baseline`);
   }
 }
-// A baselined item the run never produced is visible, not fatal: the corpus is
-// partly environmental (build/*/clode-main.bundle.cjs exists only after a build).
+// Optional bundles may be absent in a clean checkout.
 for (const name of Object.keys(baseline)) {
   if (!(name in verdicts)) console.log(`bc-le-gate: not exercised this run: ${name}`);
 }

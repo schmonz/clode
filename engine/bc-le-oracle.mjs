@@ -7,22 +7,18 @@
 // diff the output — any change is a bug. (On BE hosts the hashes are
 // EXPECTED to equal the LE baseline after the patch — that is the point.)
 //
-// Usage: node spike/quickjs/bc-le-oracle.mjs <tjs-binary> [vendor-txiki-dir]
-//   vendor dir defaults to spike/quickjs/vendor/txiki.js; its
-//   src/bundles/js/core/*.js provide the real-world corpus (the esbuilt
-//   bundles the engine actually boots), plus one inline stress source
-//   covering wide strings, doubles, bigints, atoms, and branchy labels.
+// Usage: node engine/bc-le-oracle.mjs <tjs-binary>
+// The loader and inline stress source are required. Built bundles are optional.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const repo = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
+const repo = fileURLToPath(new URL('..', import.meta.url));
 const tjsBin = process.argv[2];
-const vendorTjs = process.argv[3] || path.join(repo, 'spike/quickjs/vendor/txiki.js');
 if (!tjsBin || !fs.existsSync(tjsBin)) {
-  console.error('usage: bc-le-oracle.mjs <tjs-binary> [vendor-txiki-dir]');
+  console.error('usage: bc-le-oracle.mjs <tjs-binary>');
   process.exit(2);
 }
 
@@ -50,25 +46,24 @@ export default branchy;
 // are compile-privileged — unusable here). Large plain-CJS files compile
 // fine as modules (require() is just a runtime call) and exercise big atom
 // tables, long functions, and every common opcode family.
-const corpus = [];
-const candidates = ['libexec/node-shim/loader.cjs'];
-// The realest corpus there is: an esbuilt clode-main bundle (the exact
-// payload class the build serializes). Pick the newest tag dir that has one.
+const loader = 'libexec/node-shim/loader.cjs';
+const loaderFile = path.join(repo, loader);
+if (!fs.existsSync(loaderFile)) {
+  console.error(`bc-le-oracle: missing required ${loader}`);
+  process.exit(1);
+}
+const corpus = [{ name: loader, file: loaderFile }];
 const buildDir = path.join(repo, 'build');
 if (fs.existsSync(buildDir)) {
   for (const tag of fs.readdirSync(buildDir).sort()) {
-    const b = path.join('build', tag, 'clode-main.bundle.cjs');
-    if (fs.existsSync(path.join(repo, b))) candidates.push(b);
-  }
-}
-for (const rel of candidates) {
-  const p = path.join(repo, rel);
-  if (fs.existsSync(p) && !/^\s*import[\s{"']/m.test(fs.readFileSync(p, 'utf8'))) {
-    corpus.push({ name: rel, file: p });
+    const name = `build/${tag}/clode-main.bundle.cjs`;
+    const file = path.join(repo, name);
+    if (fs.existsSync(file) && !/^\s*import[\s{"']/m.test(fs.readFileSync(file, 'utf8'))) {
+      corpus.push({ name, file });
+    }
   }
 }
 corpus.push({ name: 'stress(inline)', text: STRESS });
-void vendorTjs;
 
 // The tjs-side worker: read source path (or inline b64) from env, compile as
 // a module, serialize, print hex. Hex keeps the transport trivially exact.
