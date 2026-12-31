@@ -1039,7 +1039,7 @@ function scanPaths(files, retired = RETIRED_PATHS) {
   const findings = [];
   for (const { rel, src } of files) {
     if (retired.has(rel)) findings.push(`${rel}: retired filename`);
-    const text = withoutHistoricalDrivers(rel, src).replace(/-\r?\n\s*\/\/\s*/g, '-')
+    const text = withoutHistoricalDrivers(rel, src).replace(/([.-])\r?\n\s*\/\/\s*/g, '$1')
       // Treat regexp word boundaries as delimiters before normalizing Windows paths.
       .replace(/\\+[bB](?=(?:test|scripts)\\*\/|[^\w.-]|$)/g, ' ')
       .replace(/\\+([./-])/g, '$1').replace(/\\+/g, '/')
@@ -1077,6 +1077,7 @@ test('each retired path spelling independently fails, including nested imports a
   const retired = new Set(['test/old.test.cjs', 'test/old-name.test.cjs', 'scripts/old.sh']);
   for (const [rel, src] of [
     ['test/old.test.cjs', ''],
+    ['test/run.mjs', '// test/old.\n// test.cjs'],
     ['notes.md', 'test/old-{name,example}.test.cjs'],
     ['.github/workflows/build.yml', 'run: node --test test/old.test.cjs'],
     ['test/peer.cjs', "require('./old.test.cjs')"],

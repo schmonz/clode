@@ -135,8 +135,8 @@ if (!KC_STUB_DIR || !(process.env.PATH || '').split(path.delimiter).includes(KC_
 // CLODE_STATE_ROOT per test: every spawned `clode build` (subprocess) inherits it
 // through `env: {...process.env, ...}`, and every IN-PROCESS `clodeBuild()` call
 // whose test constructs its own env by spreading `...process.env` inherits it the
-// same way — see test/build/clode-target-build.test.cjs and test/clode-manifest-fetch.
-// test.cjs for the two tests that build a bare env object with NO such spread, and
+// same way — see test/build/clode-target-build.test.cjs and
+// test/build/clode-manifest-fetch.test.cjs. Both build a bare env object with NO such spread, and
 // therefore still carry their own explicit override; this central default cannot
 // reach a test that never reads process.env at all.
 //
