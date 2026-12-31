@@ -1040,6 +1040,27 @@ const RETIRED_PATHS = new Set([
   'scripts/templates-drift.mjs',
   'scripts/trust-key.cjs',
   'scripts/upstream-release-notes.mjs',
+  'scripts/ar-determinism.cjs',
+  'scripts/bootstrap-engine.manifest.json',
+  'scripts/bootstrap-engine.sh',
+  'scripts/build-clode-main.mjs',
+  'scripts/build-depscan.cjs',
+  'scripts/build-graph.cjs',
+  'scripts/build-runner.cjs',
+  'scripts/build-tjs-boot.sh',
+  'scripts/bundle-inputs-gate.cjs',
+  'scripts/ccache-launcher.cjs',
+  'scripts/cosmocc-pin.cjs',
+  'scripts/depscan-verdict.cjs',
+  'scripts/engine-api-floor.cjs',
+  'scripts/engine-patch-base.cjs',
+  'scripts/fetch-musl-loader.sh',
+  'scripts/file-prefix-map.cjs',
+  'scripts/oracle-native-version.cjs',
+  'scripts/patch-hunks.cjs',
+  'scripts/provision-bundle-inputs.cjs',
+  'scripts/provision-bundle-inputs.sh',
+  'scripts/tjs-source-reset.cjs',
   // Add newly retired paths here.
 ]);
 
@@ -1062,6 +1083,7 @@ function readPaths() {
 // by results-md-is-frozen, which forbids new consumers of the ledger.
 const frozenLedger = 'test/fidelity/RESULTS' + '.md';
 const HISTORICAL_HELPERS = [
+  ['CHANGELOG.md', 'build-clode-main.mjs', 'entry bundle; it now refuses and names `node ', '`', 'scripts'],
   ['test/fidelity/evidence/netbsd-arm64.json', 'netbsd-arm64-evidence.mjs', '"command": "node ', '",', 'scripts'],
   ['test/shim-surface/golden.json', 'every-carve.mjs', 'against the win32-x64 2.1.337 carve (', '): only a win32 carve reaches it', 'scripts'],
   [frozenLedger, 'fidelity-ledger.mjs', 'repo has ruled against (`', '`: staleness is surfaced,', 'scripts'],

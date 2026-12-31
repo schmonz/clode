@@ -16,19 +16,9 @@ const anchors = `
   netbsd.toolchain.cmake
 `.trim().split(/\s+/);
 
-// Temporary flat names. Delete each line group when its job moves.
-const pending = {
-  build: `
-    ar-determinism.cjs bootstrap-engine.manifest.json bootstrap-engine.sh build-clode-main.mjs
-    build-depscan.cjs build-graph.cjs build-runner.cjs build-tjs-boot.sh bundle-inputs-gate.cjs
-    ccache-launcher.cjs cosmocc-pin.cjs depscan-verdict.cjs engine-api-floor.cjs
-    engine-patch-base.cjs fetch-musl-loader.sh file-prefix-map.cjs oracle-native-version.cjs
-    patch-hunks.cjs provision-bundle-inputs.cjs provision-bundle-inputs.sh tjs-source-reset.cjs`,
-};
-
-const flat = new Set([...anchors, ...Object.values(pending).join(' ').trim().split(/\s+/)]);
+const flat = new Set(anchors);
 const jobs = /^(?:build|ci|gen|lib|probe|release|cmake|cosmo-compat)\//;
-const required = [...anchors, 'bootstrap-engine.sh', 'bootstrap-engine.manifest.json'];
+const required = [...anchors, 'build/bootstrap-engine.sh', 'build/bootstrap-engine.manifest.json'];
 
 function scan({ scripts, actions }) {
   const findings = [];
@@ -67,7 +57,7 @@ function read() {
 function control() {
   const scripts = new Set(required);
   scripts.delete('stage0.mjs');
-  scripts.delete('bootstrap-engine.sh');
+  scripts.delete('build/bootstrap-engine.sh');
   scripts.add('new.sh');
   scripts.add('misc/stray.cjs');
   scripts.add('ci/nested.mjs');
@@ -80,7 +70,7 @@ test('reject an unclassified root script, a missing bootstrap and a stale compos
     'unclassified scripts/new.sh',
     'unclassified scripts/misc/stray.cjs',
     'missing scripts/stage0.mjs',
-    'missing scripts/bootstrap-engine.sh',
+    'missing scripts/build/bootstrap-engine.sh',
     '.github/actions/example/action.yml: missing scripts/nested.mjs',
     '.github/actions/example/action.yml: missing scripts/ci/removed.mjs',
   ]);

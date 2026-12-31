@@ -636,3 +636,17 @@ test('Cosmo source preparation rejects linked overlay inputs before touching ven
   assert.match(result.stderr, /libuv[/\\]src/);
   assert.ok(!fs.existsSync(path.join(root, 'vendor')));
 });
+
+test('unstamped tags hash the exact flat paths and cannot fill holes in a nested revision', async () => {
+  const { recipeDetail, gitSource } = await load();
+  const flat = p => p.replace('scripts/build/', 'scripts/');
+  const old = Object.fromEntries(Object.entries(BASE).map(([p, bytes]) => [flat(p), bytes]));
+  const revision = files => ({ ...gitSource('fixture'), ...fakeSource(files) });
+  const current = { ...BASE, 'scripts/build': true };
+  const expected = recipeDetail(fakeSource(old), EXPECTED_SET.map(flat));
+  assert.deepStrictEqual(recipeDetail(revision(old)), expected);
+  assert.notStrictEqual(recipeDetail(revision(current)).hash, expected.hash);
+  const incomplete = { ...old, ...current };
+  delete incomplete['scripts/build/engine-api-floor.cjs'];
+  assert.throws(() => recipeDetail(revision(incomplete)), /matched no files/);
+});
