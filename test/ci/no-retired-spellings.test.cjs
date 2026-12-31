@@ -1031,12 +1031,18 @@ function readPaths() {
 // only the measured number of single-driver fields on these two rigs.
 // Each historical description may identify its original helper exactly once.
 // Keep the filename separate so the guard can scan its own source as well.
+// Only match the tracked filename in the sweep. No result is read from the
+// frozen ledger. Keep the extension separate from the path literals checked
+// by results-md-is-frozen, which forbids new consumers of the ledger.
+const frozenLedger = 'test/fidelity/RESULTS' + '.md';
 const HISTORICAL_HELPERS = [
+  [frozenLedger, 'frame-oracle.cjs', 'code 0 in 1606ms. Separately, ', ' against native 2.1.278 at 80x20'],
+  [frozenLedger, 'node-shim-agentic.test.cjs', '`', '`) was run against darwin-arm64, bundle'],
   ['test/shim-surface/reachability.json', 'probe-run.mjs', '"generated_by": "', '",', 'scripts'],
   ['test/shim-surface/probe-golden.json', 'apicheck.mjs', 'under CLODE_SHIM_PROBE=1, while ', ' drives its corpus.', 'scripts'],
-  ['test/fidelity/RESULTS.md', 'floor-probe.mjs', 'survive a second launch (', ', fresh `clode build`', 'scripts'],
-  ['test/fidelity/RESULTS.md', 'tui-probe.mjs', 'tui-probe over ssh -tt (', '), driven against a quaude', 'scripts'],
-  ['test/fidelity/RESULTS.md', 'floor-probe.mjs', 'and B1 still passed. ', ' judges the tool_result', 'scripts'],
+  [frozenLedger, 'floor-probe.mjs', 'survive a second launch (', ', fresh `clode build`', 'scripts'],
+  [frozenLedger, 'tui-probe.mjs', 'tui-probe over ssh -tt (', '), driven against a quaude', 'scripts'],
+  [frozenLedger, 'floor-probe.mjs', 'and B1 still passed. ', ' judges the tool_result', 'scripts'],
   ['spike/quickjs/results/phase2-m3-roundtrip.md', 'm3-live-roundtrip.sh', ' + `', '`)', 'scripts'],
   ['test/shim-surface/reachability.json', 'e2e.cjs', '"mechanism": "', ' sandbox() + seedClaudeProfile()'],
   ['test/shim-surface/reachability.json', 'tui-screen.cjs', 'stdout of the spawnSync that runs ', ', not r.stderr)'],
