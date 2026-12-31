@@ -167,3 +167,15 @@ test('tjs refuses an unexpected dependency plan even if it names no patches', t 
 test('tjs refuses an upstream patch applicable only after Cosmo', t => {
   fixture(t, 'tjs', 'conditional').run(null, 'lws-test.patch');
 });
+
+const { defineGuard, guardTests } = require('./guard.cjs');
+guardTests(defineGuard({
+  name: 'Blink shell glob and numeric patch order agree',
+  read: () => fs.readdirSync(path.join(__dirname, '../blink/patches'))
+    .filter(name => !name.startsWith('.') && name.endsWith('.patch')).sort(),
+  control: () => ['0001-first.patch', '0003-gap.patch'],
+  scan(names) {
+    const findings = names.filter((name, i) => !name.startsWith(String(i + 1).padStart(4, '0') + '-'));
+    return { findings, examined: names.length };
+  },
+}));

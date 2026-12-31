@@ -106,3 +106,15 @@ test('gate accepts recorded loader and stress verdicts without an optional bundl
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /not exercised this run: build\/bundle\/clode-main\.bundle\.cjs/);
 });
+
+const { defineGuard, guardTests } = require('./guard.cjs');
+guardTests(defineGuard({
+  name: 'bytecode baseline retains both mandatory samples',
+  read: () => require('./fixtures/bc-le-baseline.json').verdicts,
+  control: () => ({ [loader]: 'differs' }),
+  scan(verdicts) {
+    const required = [loader, 'stress(inline)'];
+    const findings = required.filter(name => !['identical', 'differs'].includes(verdicts[name]));
+    return { findings, examined: required.length };
+  },
+}));

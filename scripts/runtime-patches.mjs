@@ -40,7 +40,10 @@ function git(cwd, ...args) {
 const rev = (dir, ref = 'HEAD') => git(dir, 'rev-parse', '--verify', '--end-of-options', ref + '^{commit}').trim();
 
 function pin(file, name) {
-  const rows = fs.readFileSync(file, 'utf8').split('\n').map(line => line.trim().split(/\s+/)).filter(row => row[0] === name);
+  return parsePin(fs.readFileSync(file, 'utf8'), name, file);
+}
+export function parsePin(text, name, file = 'pin table') {
+  const rows = text.split('\n').map(line => line.trim().split(/\s+/)).filter(row => row[0] === name);
   if (rows.length !== 1 || !/^[a-f0-9]{40}$/.test(rows[0][2])) throw new Error(`invalid ${name} pin in ${file}`);
   return rows[0][2];
 }
@@ -292,5 +295,7 @@ function main(command, runtime, ...args) {
   }
 }
 
-try { main(...process.argv.slice(2)); }
-catch (error) { console.error(error.message); process.exitCode = 1; }
+if (import.meta.main) {
+  try { main(...process.argv.slice(2)); }
+  catch (error) { console.error(error.message); process.exitCode = 1; }
+}
