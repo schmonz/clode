@@ -200,8 +200,21 @@ function firstRun(bin, say = (m) => console.error(`built-binary: ${m}`)) {
 const nap = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 function oncePerRun(dir, make, { limitMs = 900000, ready = () => ({}) } = {}) {
-  const answer = path.join(dir, 'answer.json'), maker = path.join(dir, 'maker');
-  const publish = (a) => { fs.writeFileSync(`${answer}.part`, JSON.stringify(a)); fs.renameSync(`${answer}.part`, answer); };
+  const answer = path.join(dir, 'answer.json'), maker = path.join(dir, 'maker'), infoPath = path.join(dir, 'maker.json');
+  let published = false;
+  const setPhase = (phase) => {
+    try {
+      fs.writeFileSync(`${infoPath}.part`, JSON.stringify({ pid: process.pid, file: process.argv[1] || null, phase, at: Date.now() }));
+      fs.renameSync(`${infoPath}.part`, infoPath);
+    } catch { /* best effort diagnostic */ }
+  };
+  const readInfo = () => {
+    try {
+      const i = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
+      return `${i.file ? `file ${i.file}, ` : ''}phase ${i.phase || 'unknown'}, ${Math.round((Date.now() - (i.at || Date.now())) / 1000)}s`;
+    } catch { return ''; }
+  };
+  const publish = (a) => { published = true; fs.writeFileSync(`${answer}.part`, JSON.stringify(a)); fs.renameSync(`${answer}.part`, answer); };
   const read = () => {
     const a = JSON.parse(fs.readFileSync(answer, 'utf8'));
     if (a.error) throw new Error(a.error);
@@ -211,21 +224,35 @@ function oncePerRun(dir, make, { limitMs = 900000, ready = () => ({}) } = {}) {
   try { fs.mkdirSync(dir); } catch (e) { if (e.code !== 'EEXIST') throw e; mine = false; }
   if (mine) {
     fs.writeFileSync(maker, String(process.pid));
+    setPhase('make');
+    const onExit = (code) => {
+      if (!published) process.stderr.write(`built-binary: maker pid ${process.pid} (${process.argv[1] || 'unknown'}) exited with code ${code} before publishing ${answer} (${readInfo()})\n`);
+    };
+    process.on('exit', onExit);
     try {
       const r = make();
       if (r.path) {
+        setPhase('copy');
         const shared = path.join(dir, path.basename(r.path));
         fs.copyFileSync(r.path, shared);
         fs.chmodSync(shared, 0o755);
+        setPhase('ready');
         publish({ ...ready(shared), path: shared });
       } else publish(r);
     } catch (e) { publish({ error: e.message }); }
+    finally { process.removeListener('exit', onExit); }
     return read();
   }
   for (const until = Date.now() + limitMs; !fs.existsSync(answer); nap(200)) {
     const pid = fs.existsSync(maker) ? Number(fs.readFileSync(maker, 'utf8')) : 0;
-    if (pid && !alive(pid) && !fs.existsSync(answer)) throw new Error(`the process building this run's shared binary in ${dir} (pid ${pid}) died before it finished`);
-    if (Date.now() >= until) throw new Error(`the shared binary in ${dir} was not built within ${limitMs} ms`);
+    if (pid && !alive(pid) && !fs.existsSync(answer)) {
+      const extra = readInfo();
+      throw new Error(`the process building this run's shared binary in ${dir} (pid ${pid}${extra ? `; ${extra}` : ''}) died before it finished`);
+    }
+    if (Date.now() >= until) {
+      const extra = readInfo();
+      throw new Error(`the shared binary in ${dir} was not built within ${limitMs} ms${extra ? ` (${extra})` : ''}`);
+    }
   }
   return read();
 }
