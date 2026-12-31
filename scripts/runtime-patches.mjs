@@ -2,6 +2,7 @@
 // CLODE_TJS_VENDOR/txiki.js. refresh --from OLD --to NEW accepts local Git
 // revisions or checkout paths. OLD must match the pin. stdout names a fresh
 // directory containing the proposed patch files, relative to the repo root.
+import { pathToFileURL } from 'node:url';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -295,7 +296,7 @@ function main(command, runtime, ...args) {
   }
 }
 
-if (import.meta.main) {
+if (process.argv[1] && (import.meta.main ?? (import.meta.url === pathToFileURL(process.argv[1]).href))) {
   try { main(...process.argv.slice(2)); }
   catch (error) { console.error(error.message); process.exitCode = 1; }
 }

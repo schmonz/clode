@@ -111,10 +111,12 @@ const { defineGuard, guardTests } = require('./guard.cjs');
 guardTests(defineGuard({
   name: 'bytecode baseline retains both mandatory samples',
   read: () => require('./fixtures/bc-le-baseline.json').verdicts,
-  control: () => ({ [loader]: 'differs' }),
+  control: () => ({ [loader]: 'differs', 'stress(inline)': 'differs' }),
   scan(verdicts) {
     const required = [loader, 'stress(inline)'];
-    const findings = required.filter(name => !['identical', 'differs'].includes(verdicts[name]));
+    const findings = required.filter(name => name === 'stress(inline)'
+      ? verdicts[name] !== 'identical'
+      : !['identical', 'differs'].includes(verdicts[name]));
     return { findings, examined: required.length };
   },
 }));

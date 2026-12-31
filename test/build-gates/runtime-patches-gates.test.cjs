@@ -1,4 +1,5 @@
 'use strict';
+// forced-win32: spawn-injected: parsePin is pure. This guard never starts Git or runs the CLI.
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
