@@ -1590,23 +1590,11 @@ TlbEmitter makeTlbEmitter(LLVMContext &ctx, StringRef fileBytes,
     if (verifyModule(dest, &errs())) fail("invalid pre-opt TLB IR");
     runOptTlb(dest);
     if (arm) lowerAtomicsArm64Dmb(dest);
-    // Emit hidden entry thunks for each resume PC so dispatch table targets
-    // can jump straight into block_<lo> with its resume switch.
+    // Collect resume PCs; table.cc maps each directly to block_<lo> with no thunks.
     std::vector<uint32_t> resumePcs;
     for (uint64_t r : lifter.resume) {
       if (r <= unit.region.pc || r >= unit.region.end || r > UINT32_MAX) continue;
       resumePcs.push_back(uint32_t(r));
-      std::string rName = "block_" + instance(uint32_t(r));
-      if (dest.getFunction(rName)) continue;
-      auto *thunk = Function::Create(fn->getFunctionType(), Function::ExternalLinkage,
-                                     rName, &dest);
-      thunk->setVisibility(GlobalValue::HiddenVisibility);
-      thunk->setDSOLocal(true);
-      auto *bb = BasicBlock::Create(dest.getContext(), "entry", thunk);
-      IRBuilder<> ir(bb);
-      auto *call = ir.CreateCall(fn, {thunk->getArg(0), thunk->getArg(1), thunk->getArg(2)});
-      call->setTailCallKind(CallInst::TCK_MustTail);
-      ir.CreateRet(call);
     }
     auditTlb(dest);
     if (verifyModule(dest, &errs())) fail("invalid post-opt TLB IR");

@@ -445,6 +445,20 @@ static void translate(const Image &image, StringRef target, std::string output,
     auto linked = readInput(library, 512ull << 20);
     budget.check("verify", (linked->getBufferSize() + 1023) / 1024);
     verifyLibrary(linked->getBuffer(), arm, ready);
+    // Strip non-alloc .symtab/.strtab on TLB libraries after pre-strip check.
+    if (image.memory == MemoryMode::Tlb) {
+      linked.reset();
+      std::string stripTool;
+      if (auto p = sys::findProgramByName("llvm-strip-22")) stripTool = *p;
+      else if (auto p = sys::findProgramByName("llvm-strip")) stripTool = *p;
+      else if (auto p = sys::findProgramByName("strip")) stripTool = *p;
+      if (!stripTool.empty()) {
+        if (sys::ExecuteAndWait(stripTool, {stripTool, "--strip-all", library}))
+          fail("strip failed");
+        auto stripped = readInput(library, 512ull << 20);
+        verifyStrippedLibrary(stripped->getBuffer(), arm, ready);
+      }
+    }
     budget.check("publish");
     std::string path = output;
     if (options.batch) {
@@ -512,7 +526,8 @@ static void translate(const Image &image, StringRef target, std::string output,
     }
     for (uint32_t r : resumePcs) {
       if (r <= unit.region.pc || r >= unit.region.end) continue;
-      ready.blocks.push_back(Block{r, r + 1, unit.region.bytes.take_front(1), unit.region.weight, true});
+      ready.blocks.push_back(Block{r, r + 1, unit.region.bytes.take_front(1),
+                                   unit.region.weight, true, unit.region.pc});
       ++added;
     }
     ready.units.push_back({unit.region, startIdx, added});

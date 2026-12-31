@@ -12,12 +12,12 @@ void emitTable(Module &m, const Image &image) {
   if (!entries || entries > (1u << 23)) fail("invalid dispatch size");
   unsigned bits = 1;
   while ((1u << bits) < entries * 2) ++bits;
-  std::vector<uint32_t> slots(1u << bits);
+  std::vector<std::pair<uint32_t, uint32_t>> slots(1u << bits);
   for (auto &b : image.blocks) {
     if (!b.entry) continue;
     unsigned i = b.pc * 0x9e3779b1u >> (32 - bits);
-    while (slots[i]) i = (i + 1) & (slots.size() - 1);
-    slots[i] = b.pc;
+    while (slots[i].first) i = (i + 1) & (slots.size() - 1);
+    slots[i] = {b.pc, b.target ? b.target : b.pc};
   }
   std::vector<LiftRange> ranges;
   // Cover even fallback gaps inside each compiled function. Dispatch
@@ -33,8 +33,8 @@ void emitTable(Module &m, const Image &image) {
   std::string text;
   raw_string_ostream out(text);
   out << ".section .rodata\n.balign 8\n.Lentries:\n";
-  for (auto pc : slots) {
-    if (pc) out << ".long " << pc << ",block_" << instance(pc) << "-.Lentries\n";
+  for (auto [pc, target] : slots) {
+    if (pc) out << ".long " << pc << ",block_" << instance(target) << "-.Lentries\n";
     else out << ".quad 0\n";
   }
   out << ".Lranges:\n";

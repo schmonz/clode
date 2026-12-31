@@ -15,7 +15,7 @@ template <typename T> static T checked(Expected<T> result) {
 
 // Check our own linker output before publication. Blink independently
 // validates every library at load time.
-void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
+static void verifyImpl(StringRef bytes, bool arm, const Image &image, bool requireSymtab) {
   constexpr uint64_t limit = 512ull << 20;
   if (bytes.size() > limit || !bytes.starts_with("\177ELF\2\1")) fail("expected ELF64");
   auto elf = checked(object::ELF64LEFile::create(bytes));
@@ -149,8 +149,15 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   for (unsigned i = 0; i < count; ++i)
     if (read32le(slots.data() + i * 8)) ++used;
   size_t expected = 0;
-  for (auto &b : image.blocks) expected += b.entry;
-  if (used != expected || functions.size() != expected || used >= count) fail("wrong entry count");
+  std::map<uint32_t, bool> uniqueTargets;
+  for (auto &b : image.blocks) {
+    if (!b.entry) continue;
+    ++expected;
+    uniqueTargets[b.target ? b.target : b.pc] = true;
+  }
+  if (used != expected || used >= count ||
+      (requireSymtab && functions.size() != uniqueTargets.size()))
+    fail("wrong entry count");
   // Independently verify linked ranges are strictly non-empty, disjoint, and
   // strictly ascending, and match image.units coverage.
   {
@@ -200,9 +207,21 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
       i = (i + 1) & (count - 1);
     }
     auto delta = int32_t(read32le(slots.data() + i * 8 + 4));
-    auto fn = functions.find("block_" + instance(b.pc));
-    if (fn == functions.end() || table + delta != fn->second) fail("wrong block target");
-    view(fn->second, 1, ELF::PF_R | ELF::PF_X);
+    uint64_t destAddr = table + delta;
+    if (requireSymtab) {
+      uint32_t targetPc = b.target ? b.target : b.pc;
+      auto fn = functions.find("block_" + instance(targetPc));
+      if (fn == functions.end() || destAddr != fn->second) fail("wrong block target");
+    }
+    view(destAddr, 1, ELF::PF_R | ELF::PF_X);
   }
   if (image.memory == MemoryMode::Registers && !values.empty()) fail("unexpected instance binding");
+}
+
+void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
+  verifyImpl(bytes, arm, image, true);
+}
+
+void verifyStrippedLibrary(StringRef bytes, bool arm, const Image &image) {
+  verifyImpl(bytes, arm, image, false);
 }

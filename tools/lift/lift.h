@@ -14,6 +14,7 @@ struct Block {
   llvm::StringRef bytes;
   uint32_t weight = 1;
   bool entry = true;
+  uint32_t target = 0;  // 0 means block_<pc>; otherwise block_<target>
 };
 struct Unit {
   Block region;
@@ -42,6 +43,7 @@ TlbEmitter makeTlbEmitter(llvm::LLVMContext &, llvm::StringRef fileBytes,
 void auditTlb(llvm::Module &);
 void emitTable(llvm::Module &, const Image &);
 void verifyLibrary(llvm::StringRef, bool, const Image &);
+void verifyStrippedLibrary(llvm::StringRef, bool, const Image &);
 
 enum class Form { MovImm32, MovImm64, Lea32Disp8, Lea32Disp32, Lea64Disp8, Lea64Disp32, LeaRip32, LeaRip64, Mov32, Mov64, Pmulld, PackedMin, PackedMax };
 struct Binding {
