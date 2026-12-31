@@ -10,7 +10,7 @@ const loader = 'libexec/node-shim/loader.cjs';
 const oracle = 'engine/bc-le-oracle.mjs';
 const gate = 'scripts/bc-le-gate.mjs';
 
-function fixture(t) {
+function fixture(t, overrides = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-le-'));
   t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
   const root = path.join(cwd, 'repo');
@@ -20,13 +20,18 @@ function fixture(t) {
     fs.writeFileSync(file, text);
   }
   function run(script, ...args) {
-    const result = spawnSync(process.execPath, [path.join(root, script), ...args], { cwd, encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [path.join(root, script), ...args], {
+      cwd, encoding: 'utf8', env: { ...process.env, ...overrides },
+    });
     if (result.error) throw result.error;
     return result;
   }
   for (const name of [oracle, gate]) write(name, fs.readFileSync(path.resolve(__dirname, '..', name)));
   // Node as tjs: the oracle invokes "tjs eval <worker>". Read the actual selected source.
   fs.writeFileSync(path.join(cwd, 'eval'), `
+    const inline = process.env.BC_ORACLE_NAME === '/oracle/stress(inline)';
+    const unused = inline ? 'BC_ORACLE_FILE' : 'BC_ORACLE_B64';
+    if (unused in process.env) throw new Error('unexpected ' + unused);
     const bytes = process.env.BC_ORACLE_FILE
       ? require('node:fs').readFileSync(process.env.BC_ORACLE_FILE)
       : Buffer.from(process.env.BC_ORACLE_B64, 'base64');
@@ -37,6 +42,18 @@ function fixture(t) {
 
 test('oracle includes the repository loader from another cwd without a built bundle', t => {
   const { run, write } = fixture(t);
+  write(loader, 'module.exports = 1;');
+  const result = run(oracle, process.execPath);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^sha256\(libexec\/node-shim\/loader\.cjs\) bytes=19 /m);
+  assert.match(result.stdout, /^sha256\(stress\(inline\)\)/m);
+});
+
+test('oracle passes only the selected source despite inherited worker variables', t => {
+  const { run, write } = fixture(t, {
+    BC_ORACLE_FILE: 'unrelated.cjs',
+    BC_ORACLE_B64: Buffer.from('unrelated').toString('base64'),
+  });
   write(loader, 'module.exports = 1;');
   const result = run(oracle, process.execPath);
   assert.equal(result.status, 0, result.stderr);

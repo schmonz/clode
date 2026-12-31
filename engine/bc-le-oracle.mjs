@@ -84,6 +84,9 @@ console.log('BC:' + bc.length + ':' + hex);
 let failures = 0;
 for (const item of corpus) {
   const env = { ...process.env, BC_ORACLE_NAME: `/oracle/${item.name}` };
+  // An inherited file would take precedence over the inline stress source.
+  delete env.BC_ORACLE_FILE;
+  delete env.BC_ORACLE_B64;
   if (item.file) env.BC_ORACLE_FILE = item.file;
   else env.BC_ORACLE_B64 = Buffer.from(item.text, 'utf8').toString('base64');
   try {
