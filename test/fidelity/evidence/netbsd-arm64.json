@@ -1,9 +1,9 @@
 {
   "run": "netbsd-arm64-vm",
   "engine": "netbsd-arm64",
-  "commit": "06007705de39f82ff151df4a4c308b96805887fc",
-  "date": "2026-12-30",
-  "when": "2026-12-30T23:23:32.812Z",
+  "commit": "9a11ecb6f825856a403f879983244b3f30e472ab",
+  "date": "2026-12-31",
+  "when": "2026-12-31T08:44:13.067Z",
   "attempts": 1,
   "priorFailures": [],
   "host": {
@@ -13,8 +13,8 @@
     "node": "v24.18.0"
   },
   "quaude": {
-    "sha256": "36a42a78eb52d5f29c118adacb169a7471c19fd12927bd227d58f922bff14605",
-    "bytes": 123261353,
+    "sha256": "02e8708f4ea209841682b98dcbd9348d1e9690203ea92bf4e61f16bcc1cf5abd",
+    "bytes": 123262560,
     "version": "2.1.337 (Claude Code)",
     "provider": "2.1.337",
     "engine": {
@@ -23,35 +23,35 @@
     }
   },
   "inputs": {
-    "engine": "156dc09b05c0b711a26197c7c6a5a413c05e6b412abf2baabc7e08badc99156f",
-    "quaude": "4fe95f1b02f8e7ada04db1ebca5c984f093c0454bdf255deb02785e9f7cc73a6",
-    "drivers": "efb5329ed88013bfb3beeb22d4b8bd36c48e52c7d7d698334e60698f1c0f575e"
+    "engine": "675bd294b6d00b56f651456a97c5be51bf372123d6eb85f86018d4ade1ca185a",
+    "quaude": "fd6e0232ccd5af3e07c12422a30cc0039955c58ae9a351953d63f53c8bb1e010",
+    "drivers": "41c01973e63e92f9fafe8ee7d1f1110b9707994a928513790391ebafd5383a90"
   },
-  "command": "node scripts/netbsd-arm64-evidence.mjs",
+  "command": "node scripts/ci/netbsd-arm64-evidence.mjs",
   "timeoutScale": 3,
-  "seconds": 657,
+  "seconds": 284,
   "steps": [
     {
       "name": "engine",
-      "seconds": 282,
+      "seconds": 151,
       "status": 0,
       "signal": null
     },
     {
       "name": "provider",
-      "seconds": 65,
+      "seconds": 19,
       "status": 0,
       "signal": null
     },
     {
       "name": "quaude",
-      "seconds": 109,
+      "seconds": 39,
       "status": 0,
       "signal": null
     },
     {
       "name": "harness",
-      "seconds": 31,
+      "seconds": 7,
       "status": 0,
       "signal": null
     },
@@ -72,7 +72,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 86
+      "seconds": 20
     },
     {
       "lane": 1,
@@ -83,7 +83,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 1
+      "seconds": 0
     },
     {
       "lane": 1,
@@ -94,7 +94,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 23
+      "seconds": 7
     },
     {
       "lane": 1,
@@ -102,7 +102,7 @@
       "file": "test/fidelity/webfetch.test.cjs",
       "status": 0,
       "signal": null,
-      "seconds": 8
+      "seconds": 3
     },
     {
       "lane": 2,
@@ -113,7 +113,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 117
+      "seconds": 30
     },
     {
       "lane": 2,
@@ -124,7 +124,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 38
+      "seconds": 13
     },
     {
       "lane": 3,
@@ -135,7 +135,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 118
+      "seconds": 31
     },
     {
       "lane": 3,
@@ -146,7 +146,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 26
+      "seconds": 6
     },
     {
       "lane": 3,
@@ -157,7 +157,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 15
+      "seconds": 7
     },
     {
       "lane": 4,
@@ -168,7 +168,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 142
+      "seconds": 54
     },
     {
       "lane": 4,
@@ -179,7 +179,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 14
+      "seconds": 6
     },
     {
       "lane": 4,
@@ -190,7 +190,7 @@
       ],
       "status": 0,
       "signal": null,
-      "seconds": 10
+      "seconds": 6
     }
   ],
   "tests": [
@@ -561,7 +561,7 @@
       "line": 1105,
       "name": "native answers every Phase A call in interactive as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -569,7 +569,7 @@
       "line": 1105,
       "name": "native answers every Phase A call in permission:acceptEdits as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -577,7 +577,7 @@
       "line": 1105,
       "name": "native answers every Phase A call in permission:auto as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -585,7 +585,7 @@
       "line": 1105,
       "name": "native answers every Phase A call in permission:bypassPermissions as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -593,7 +593,7 @@
       "line": 1105,
       "name": "native answers every Phase A call in permission:dontAsk as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -601,7 +601,7 @@
       "line": 1105,
       "name": "native answers every Phase A call in permission:plan as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -609,7 +609,7 @@
       "line": 1105,
       "name": "native answers every Phase A call in print as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -617,7 +617,7 @@
       "line": 1105,
       "name": "native answers every Phase A call in unlisted as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -625,7 +625,7 @@
       "line": 804,
       "name": "native answers the Task 5 script as T5_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -633,7 +633,7 @@
       "line": 594,
       "name": "native answers the session script as SESSION_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -641,7 +641,7 @@
       "line": 336,
       "name": "native answers the task script as TASK_NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -649,7 +649,7 @@
       "line": 395,
       "name": "native answers the zsh Bash turn as ZSH_DONE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -657,7 +657,7 @@
       "line": 149,
       "name": "native answers this script as NATIVE records",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     },
     {
       "type": "test:pass",
@@ -680,7 +680,7 @@
       "line": 127,
       "name": "native fetches the same page and answers as recorded",
       "nesting": 0,
-      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.uSIaYi/no-providers/2.1.337/ and /tmp/clode-evidence.uSIaYi/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
+      "skip": "no Claude provider found. Looked at: CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, and UPSTREAM_PIN's pinned version (2.1.337) under /tmp/clode-evidence.xMeJUQ/no-providers/2.1.337/ and /tmp/clode-evidence.xMeJUQ/state/share/clode/providers/2.1.337/. Set CLODE_PROVIDER_BIN=<path to a claude binary> to run this, or run the suite through test/run.mjs, which fetches the pinned version once."
     }
   ],
   "cells": [

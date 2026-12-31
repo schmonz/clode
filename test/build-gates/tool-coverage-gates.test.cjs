@@ -874,12 +874,6 @@ function checkJobRan({ job, jobs, sources, records: records_, host }) {
 // 2026-11-21): in CI and the local suite a merely stale record (too old, or another tree's inputs) is a WARNING printed
 // every run ("NetBSD/arm64 VM record stale since ..."), and its passed cells a separate STALE driven-local count;
 // release.yml's gates-ran-in-release (CLODE_EVIDENCE_RELEASE=1) refuses it.
-// Remove with the next NetBSD recording. Only the exact pre-move record may name its former writer.
-// Its age, ancestry, inputs, results and release checks still apply.
-function previousNetbsdRecord(run, ev) {
-  return run.run === 'netbsd-arm64-vm' && require('node:crypto').createHash('sha256').update(JSON.stringify(ev)).digest('hex')
-    === '9c03504413cf0cb59120022d2f738aa206129f8885e5708a19f6f609cd3d0c52';
-}
 
 const LOCAL_EVIDENCE_MAX_DAYS = 30;
 const OUTCOME = (r) => (r.type === 'test:fail' ? 'failed' : r.skip !== undefined ? `skipped (${r.skip})`
@@ -982,7 +976,7 @@ function checkLocalRuns({ runs = [], sources, evidence = {}, today, inputs = {},
     if (missing.length) bad.push(`it lacks ${missing.join(', ')}`);
     if (ev.run !== run.run) bad.push(`it names run ${ev.run}, not ${run.run}`);
     if (ev.engine !== run.engine) bad.push(`it names engine ${ev.engine}, not ${run.engine}`);
-    if (ev.command !== run.command && !previousNetbsdRecord(run, ev)) bad.push(`it was written by \`${ev.command}\`, not \`${run.command}\``);
+    if (ev.command !== run.command) bad.push(`it was written by \`${ev.command}\`, not \`${run.command}\``);
     if (!/^[0-9a-f]{40}$/.test(ev.commit || '')) bad.push('its commit is not a full sha');
     const want = ENGINE_HOST(run.engine);
     if (!ev.host || ev.host.platform !== want.platform || ev.host.arch !== want.arch) {
@@ -2274,18 +2268,6 @@ test('driven-local: LOCAL_CELL_RUNS netbsd-arm64-vm is scripts/ci/netbsd-arm64-e
   const run = LOCAL_CELL_RUNS.find((r) => r.run === ev.RUN);
   assert.ok(run, `LOCAL_CELL_RUNS has no ${ev.RUN}`);
   assert.deepStrictEqual([run.engine, run.evidence, run.command, [...run.files].sort()], [ev.ENGINE, ev.EVIDENCE, ev.COMMAND, [...ev.FILES].sort()]);
-});
-
-test('driven-local: only the original NetBSD recording can retain its previous command', () => {
-  const run = LOCAL_CELL_RUNS.find(r => r.run === 'netbsd-arm64-vm');
-  const ev = readEvidence()[run.evidence];
-  const judge = record => checkLocalRuns({ runs: [run], evidence: { [run.evidence]: record }, today: ev.date });
-  assert.notEqual(ev.command, run.command);
-  assert.deepEqual(judge(ev).findings, []);
-  assert.equal(judge(ev).staleRuns.length, 1);
-  for (const changed of [{ ...ev, date: '2000-01-01' }, { ...ev, command: 'node other.mjs' }]) {
-    assert.match(judge(changed).findings.join(' '), /it was written by/);
-  }
 });
 
 const readLocalRuns = () => { const evidence = readEvidence(); const ancestry = readAncestry(LOCAL_CELL_RUNS, evidence);

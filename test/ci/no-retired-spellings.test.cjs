@@ -1084,11 +1084,8 @@ function readPaths() {
 const frozenLedger = 'test/fidelity/RESULTS' + '.md';
 const HISTORICAL_HELPERS = [
   ['CHANGELOG.md', 'build-clode-main.mjs', 'entry bundle; it now refuses and names `node ', '`', 'scripts'],
-  ['test/fidelity/evidence/netbsd-arm64.json', 'netbsd-arm64-evidence.mjs', '"command": "node ', '",', 'scripts'],
   ['test/shim-surface/golden.json', 'every-carve.mjs', 'against the win32-x64 2.1.337 carve (', '): only a win32 carve reaches it', 'scripts'],
   [frozenLedger, 'fidelity-ledger.mjs', 'repo has ruled against (`', '`: staleness is surfaced,', 'scripts'],
-  ['BACKLOG.md', 'netbsd-arm64-evidence.mjs', 'Measured: `node ', '` passed all 193 NetBSD arm64 VM cells', 'scripts'],
-  ['BACKLOG.md', 'every-carve.mjs', 'Measured: ', ' 2.1.337 win32-x64, its call sites read', 'scripts'],
   [frozenLedger, 'frame-oracle.cjs', 'code 0 in 1606ms. Separately, ', ' against native 2.1.278 at 80x20'],
   [frozenLedger, 'node-shim-agentic.test.cjs', '`', '`) was run against darwin-arm64, bundle'],
   ['test/shim-surface/reachability.json', 'probe-run.mjs', '"generated_by": "', '",', 'scripts'],
