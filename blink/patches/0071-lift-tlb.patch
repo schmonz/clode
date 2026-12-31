@@ -1,0 +1,738 @@
+Blink 0071: add LIFT_MEMORY_TLB (kind 4) software TLB runtime support.
+
+Adds per-Machine lazy software TLB storage and callbacks under ABI 2
+(LIFT_MEMORY_TLB = 4, skew == 0, exact LiftLib2 descriptor size),
+fixed offsets immediately after skew (LIFT_OFF_TLB=1032,
+LIFT_OFF_TLB_FILL=1040, LIFT_OFF_TLB_SLOW=1048, LIFT_OFF_FAULT_PC=1056)
+locked by _Static_asserts in blink/machine.h, monotonic
+System.lift_tlb_gen / System.lift_quiesce_count quiescing across
+mprotect, munmap, MAP_FIXED, MADV_DONTNEED, brk shrink, and op101
+INVLPG, LiftAfterFork reset in the Fork child, sigsetjmp/LiftFault
+recovery (SIGSEGV/SIGBUS/kMachineSegmentationFault only) keeping JIT
+enabled with RWX bounce-to-Blink (incl. CPL 0 !(entry & PAGE_XD)),
+and enlarges m->tlb[32] to m->tlb[1024].
+
+Verified on Linux x64 (pet-power-plant):
+- lifttlb-nat: all 13 modes passed native.
+- BLINK_BUILT=/tmp/lift-tlb-dev/b1 node --test --test-concurrency=1
+  test/runtimes/blink/blink-lift-tlb.test.cjs
+  test/runtimes/blink/blink-lift.test.cjs
+  -> pass 63, fail 0, skipped 0 (includes plain-Blink brk() shrink).
+
+--- a/blink/baude.c	2026-12-31 08:48:49.585348802 -0500
++++ b/blink/baude.c	2026-12-31 08:53:13.793456426 -0500
+@@ -930,7 +930,7 @@
+     snprintf(why, sizeof(why), "asked for");
+     direct = false;
+   } else if (!request && LiftWantsTable()) {
+-    snprintf(why, sizeof(why), "register-only library");
++    snprintf(why, sizeof(why), "page-table library");
+     direct = false;
+   } else if (!DirectMemoryWorks(why, sizeof(why))) {
+     direct = false;
+--- a/blink/liftabi.h	2026-12-31 08:48:49.580701685 -0500
++++ b/blink/liftabi.h	2026-12-31 08:53:13.792171806 -0500
+@@ -7,6 +7,20 @@
+ #define LIFT_MEMORY_DIRECT 1
+ // Return the guest PC before any explicit or implicit guest memory access.
+ #define LIFT_MEMORY_REGISTERS 3
++// Software TLB guest memory access with page-table fallback on fault.
++#define LIFT_MEMORY_TLB 4
++
++#define LIFT_TLB_BITS 12
++#define LIFT_TLB_SIZE (1u << LIFT_TLB_BITS)
++#define LIFT_TLB_MASK (LIFT_TLB_SIZE - 1u)
++struct LiftTlbEnt {
++  uint64_t tag;   // (guest_page & ~0xfffull) | 1u when valid; 0 when invalid
++  uint64_t base;  // (uintptr_t)host_page - (uintptr_t)guest_page
++};
++struct LiftTlb {
++  struct LiftTlbEnt r[LIFT_TLB_SIZE];
++  struct LiftTlbEnt w[LIFT_TLB_SIZE];
++};
+ #define LIFT_SKEW 0x20000000000ll
+ #define LIFT_DEPTH 1500
+ 
+@@ -54,5 +68,9 @@
+   LIFT_OFF_FLAGS = 672,
+   LIFT_OFF_FSBASE = 792,
+   LIFT_OFF_MXCSR = 1016,
++  LIFT_OFF_TLB = 1032,
++  LIFT_OFF_TLB_FILL = 1040,
++  LIFT_OFF_TLB_SLOW = 1048,
++  LIFT_OFF_FAULT_PC = 1056,
+ };
+ #endif
+--- a/blink/lift.c	2026-12-31 08:48:49.586588030 -0500
++++ b/blink/lift.c	2026-12-31 08:59:04.194449382 -0500
+@@ -8,6 +8,7 @@
+ #include <inttypes.h>
+ #include <limits.h>
+ #include <stdarg.h>
++#include <signal.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -18,6 +19,7 @@
+ #include "flag.h"
+ #include "flags.h"
+ #include "jit.h"
++#include "biosrom.h"
+ #include "timespec.h"
+ #include "log.h"
+ #include "machine.h"
+@@ -384,8 +386,13 @@
+       problem = "short ABI 2 descriptor";
+       goto fail;
+     }
+-    if (g_lib->memory != LIFT_MEMORY_REGISTERS) {
+-      problem = "ABI 2 requires register translations";
++    if (libsize != sizeof(struct LiftLib2)) {
++      problem = "bad ABI 2 descriptor";
++      goto fail;
++    }
++    if (g_lib->memory != LIFT_MEMORY_REGISTERS &&
++        g_lib->memory != LIFT_MEMORY_TLB) {
++      problem = "ABI 2 requires register or TLB translations";
+       goto fail;
+     }
+     problem = CheckIdentity((const struct LiftLib2 *)g_lib);
+@@ -396,12 +403,16 @@
+              g_lib->abi, LIFT_ABI, LIFT_ABI_IDENTIFIED);
+     problem = abi_reason;
+     goto fail;
++  } else if (g_lib->memory == LIFT_MEMORY_TLB) {
++    problem = "expected ABI 2";
++    goto fail;
+   }
+   if (g_lib->abi == LIFT_ABI && getenv("BLINK_LIFT_EXPECTED")) {
+     problem = "expected ABI 2";
+     goto fail;
+   }
+-  if (g_lib->memory == LIFT_MEMORY_REGISTERS && g_lib->skew) {
++  if ((g_lib->memory == LIFT_MEMORY_REGISTERS ||
++       g_lib->memory == LIFT_MEMORY_TLB) && g_lib->skew) {
+     problem = "offset does not fit";
+     goto fail;
+   }
+@@ -534,15 +545,76 @@
+   free(file);
+ }
+ 
++void LiftResetTlb(struct Machine *m) {
++  if (m->lift_tlb) memset(m->lift_tlb, 0, sizeof *m->lift_tlb);
++}
++
++void LiftAfterFork(struct Machine *m) {
++  atomic_store_explicit(&m->system->lift_quiesce_count, 0, memory_order_seq_cst);
++  atomic_store_explicit(&m->system->liftretired, false, memory_order_seq_cst);
++  m->lift_in_tlb = false;
++  m->lift_fault_pc = 0;
++  m->lift_entry_pc = 0;
++  atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
++  LiftResetTlb(m);
++}
++
++static void *LiftTlbFill(struct Machine *m, u64 vaddr, u64 is_write, u64 size) {
++  u64 page, idx, need, entry;
++  u8 *host;
++  if (!size || size > 16 ||
++      !(-0x800000000000ll <= (i64)vaddr && (i64)vaddr < 0x800000000000ll) ||
++      (vaddr & 4095) > 4096 - size) {
++    siglongjmp(m->lift_jmp, 1);
++  }
++  page = vaddr & -4096ull;
++  entry = FindPageTableEntry(m, page);
++  need = Cpl(m) == 3 ? (PAGE_U | (is_write ? PAGE_RW : 0)) : 0;
++  if (!entry || !(entry & PAGE_V) || (entry & PAGE_RSRV) ||
++      (entry & need) != need ||
++      !(host = GetPageAddress(m->system, entry, false))) {
++    siglongjmp(m->lift_jmp, 1);
++  }
++  if (is_write && IsRomAddress(m, host)) {
++    siglongjmp(m->lift_jmp, 1);
++  }
++#ifdef HAVE_JIT
++  // Bounce RWX writes immediately to Blink so SMC invalidation is never deferred.
++  if (is_write && !IsJitDisabled(&m->system->jit) &&
++      ((Cpl(m) == 3 && (entry & (PAGE_U | PAGE_RW | PAGE_XD)) == (PAGE_U | PAGE_RW)) ||
++       (Cpl(m) == 0 && !(entry & PAGE_XD)))) {
++    siglongjmp(m->lift_jmp, 1);
++  }
++#endif
++  idx = (page >> 12) & LIFT_TLB_MASK;
++  m->lift_tlb->r[idx].tag = page | 1u;
++  m->lift_tlb->r[idx].base = (uintptr_t)host - (uintptr_t)page;
++  if (is_write) {
++    m->lift_tlb->w[idx].tag = page | 1u;
++    m->lift_tlb->w[idx].base = (uintptr_t)host - (uintptr_t)page;
++  }
++  return host + (vaddr & 4095);
++}
++
++static void LiftTlbSlow(struct Machine *m, u64 vaddr, u64 size, void *buf) {
++  if (!size || size > 16 ||
++      !(-0x800000000000ll <= (i64)vaddr && (i64)vaddr < 0x800000000000ll) ||
++      CopyFromUser(m, buf, (i64)vaddr, size) == -1) {
++    siglongjmp(m->lift_jmp, 1);
++  }
++}
++
+ bool LiftWantsTable(void) {
+-  return g_lib && g_lib->memory == LIFT_MEMORY_REGISTERS;
++  return g_lib && (g_lib->memory == LIFT_MEMORY_REGISTERS ||
++                   g_lib->memory == LIFT_MEMORY_TLB);
+ }
+ 
+ bool LiftMapSkew(uint64_t top, uint64_t guest) {
+   const char *asked;
+   int64_t skew;
+   if (!g_lib) return false;
+-  if (g_lib->memory == LIFT_MEMORY_REGISTERS) return false;
++  if (g_lib->memory == LIFT_MEMORY_REGISTERS ||
++      g_lib->memory == LIFT_MEMORY_TLB) return false;
+   skew = g_lib->skew;
+   asked = getenv("BLINK_SKEW");
+   if (skew != LIFT_SKEW || skew < kSkewMinimum ||
+@@ -585,10 +657,22 @@
+     Refuse("recording instructions");
+     return;
+   }
+-  if (g_lib->memory != (HasLinearMapping() ? LIFT_MEMORY_DIRECT
+-                                           : LIFT_MEMORY_REGISTERS)) {
+-    Refuse("needs memory kind %u", g_lib->memory);
+-    return;
++  if (HasLinearMapping()) {
++    if (g_lib->memory != LIFT_MEMORY_DIRECT) {
++      Refuse("needs memory kind %u", g_lib->memory);
++      return;
++    }
++  } else {
++    const char *req = getenv("BAUDE_MEMORY");
++    if (g_lib->memory != LIFT_MEMORY_REGISTERS &&
++        g_lib->memory != LIFT_MEMORY_TLB) {
++      Refuse("needs memory kind %u", g_lib->memory);
++      return;
++    }
++    if (req && !strcmp(req, "direct")) {
++      Refuse("direct memory requested");
++      return;
++    }
+   }
+   if (g_lib->abi == LIFT_ABI_IDENTIFIED && !m->system->liftguestmatches) {
+     Refuse("guest identity mismatch");
+@@ -604,10 +688,24 @@
+     Refuse("made from another program");
+     return;
+   }
++  if (g_lib->memory == LIFT_MEMORY_TLB) {
++    if (!m->system->isfork) free(m->lift_tlb);
++    m->lift_tlb = 0;
++    m->lift_tlb_seen_gen = 0;
++    m->lift_in_tlb = false;
++    m->lift_fault_pc = 0;
++    m->lift_entry_pc = 0;
++    m->liftmisspc = 0;
++    atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
++    m->lift_tlb_fill = LiftTlbFill;
++    m->lift_tlb_slow = LiftTlbSlow;
++  }
+   m->system->lift = g_lib;
+ #ifdef HAVE_JIT
+-  // A JIT path can run past a translated entry without returning to Actor.
+-  DisableJit(&m->system->jit);
++  // Direct and register-only libraries disable JIT; TLB libraries keep it
++  // enabled and bounce RWX writes immediately back to Blink.
++  if (g_lib->memory != LIFT_MEMORY_TLB)
++    DisableJit(&m->system->jit);
+ #endif
+   LOGF("lift: using %s", g_path);
+ }
+@@ -620,20 +718,21 @@
+   for (e = dll_first(s->machines); e; e = dll_next(s->machines, e))
+     atomic_store_explicit(&MACHINE_CONTAINER(e)->attention, true,
+                           memory_order_release);
++  UNLOCK(&s->machines_lock);
+   for (;;) {
+     bool active = false;
++    LOCK(&s->machines_lock);
+     for (e = dll_first(s->machines); e; e = dll_next(s->machines, e))
+       active |= atomic_load_explicit(&MACHINE_CONTAINER(e)->inlift,
+                                      memory_order_seq_cst);
++    UNLOCK(&s->machines_lock);
+     if (!active) break;
+     if (CompareTime(GetMonotonic(), deadline) >= 0) {
+-      UNLOCK(&s->machines_lock);
+       errno = EBUSY;
+       return false;
+     }
+     SleepTime(FromMilliseconds(1));
+   }
+-  UNLOCK(&s->machines_lock);
+ #else
+   if (g_machine && g_machine->system == s)
+     atomic_store_explicit(&g_machine->attention, true,
+@@ -643,6 +742,54 @@
+   return true;
+ }
+ 
++bool LiftQuiesceTlb(struct System *s, bool *quiesced) {
++  const struct LiftLib *lib;
++  *quiesced = false;
++  if (atomic_load_explicit(&s->liftretired, memory_order_seq_cst)) {
++    if (!LiftDrain(s)) return false;
++  }
++  lib = atomic_load_explicit(&s->lift, memory_order_seq_cst);
++  if (!lib || lib->memory != LIFT_MEMORY_TLB) return true;
++#ifdef HAVE_THREADS
++  struct Dll *e;
++  struct timespec deadline = AddTime(GetMonotonic(), FromSeconds(10));
++  atomic_fetch_add_explicit(&s->lift_quiesce_count, 1, memory_order_seq_cst);
++  *quiesced = true;
++  LOCK(&s->machines_lock);
++  for (e = dll_first(s->machines); e; e = dll_next(s->machines, e))
++    atomic_store_explicit(&MACHINE_CONTAINER(e)->attention, true,
++                          memory_order_release);
++  UNLOCK(&s->machines_lock);
++  for (;;) {
++    bool active = false;
++    LOCK(&s->machines_lock);
++    for (e = dll_first(s->machines); e; e = dll_next(s->machines, e))
++      active |= atomic_load_explicit(&MACHINE_CONTAINER(e)->inlift,
++                                     memory_order_seq_cst);
++    UNLOCK(&s->machines_lock);
++    if (!active) break;
++    if (CompareTime(GetMonotonic(), deadline) >= 0) {
++      atomic_fetch_sub_explicit(&s->lift_quiesce_count, 1, memory_order_seq_cst);
++      *quiesced = false;
++      errno = EBUSY;
++      return false;
++    }
++    SleepTime(FromMilliseconds(1));
++  }
++  return true;
++#else
++  *quiesced = true;
++  return true;
++#endif
++}
++
++void LiftResumeTlb(struct System *s) {
++  atomic_fetch_add_explicit(&s->lift_tlb_gen, 1, memory_order_release);
++#ifdef HAVE_THREADS
++  atomic_fetch_sub_explicit(&s->lift_quiesce_count, 1, memory_order_seq_cst);
++#endif
++}
++
+ bool LiftChange(struct System *s, i64 addr, u64 size, int prot) {
+   const struct LiftLib *lib = atomic_load_explicit(&s->lift, memory_order_seq_cst);
+   uint64_t lo = (uint64_t)addr, hi;
+@@ -684,11 +831,25 @@
+ }
+ 
+ bool LiftRun(struct Machine *m) {
+-  const struct LiftLib *lib = atomic_load_explicit(&m->system->lift, memory_order_acquire);
++  const struct LiftLib *lib = atomic_load_explicit(&m->system->lift, memory_order_seq_cst);
++  bool tlb;
+   lift_fn fn;
+   uint64_t pc, next;
+   if (m->liftmisspc == m->ip) return false;
+   if (!lib || (m->flags & DF) || !(fn = LiftLookup(lib, m->ip))) return false;
++  tlb = lib->memory == LIFT_MEMORY_TLB;
++  if (tlb) {
++    if (!m->lift_tlb) {
++      m->lift_tlb = calloc(1, sizeof *m->lift_tlb);
++      if (!m->lift_tlb) return false;
++      m->lift_tlb_seen_gen = 0;
++    }
++    m->lift_tlb_fill = LiftTlbFill;
++    m->lift_tlb_slow = LiftTlbSlow;
++    if (atomic_load_explicit(&m->system->lift_quiesce_count, memory_order_seq_cst) ||
++        atomic_load_explicit(&m->system->lift, memory_order_seq_cst) != lib)
++      return false;
++  }
+   // A permission change can race a translated read after its arm check.
+   // Keep poll sites in Blink until that boundary has a synchronized protocol.
+   atomic_store_explicit(&m->liftarm, true, memory_order_release);
+@@ -697,14 +858,37 @@
+ #endif
+   LiftUnpackFlags(m);
+   pc = m->ip;
+-  // Admission precedes the final pointer check. Retirement scans every admitted
+-  // machine before allowing a code mapping to change.
++  m->lift_entry_pc = pc;
++  m->lift_fault_pc = pc;
++  m->lift_in_tlb = tlb;
++  // Admission precedes the final pointer/quiesce check. Retirement and TLB
++  // quiescing scan every admitted machine before mutating mappings.
+   atomic_store_explicit(&m->inlift, true, memory_order_seq_cst);
+-  if (atomic_load_explicit(&m->system->lift, memory_order_seq_cst) != lib) {
++  if ((tlb && atomic_load_explicit(&m->system->lift_quiesce_count, memory_order_seq_cst)) ||
++      atomic_load_explicit(&m->system->lift, memory_order_seq_cst) != lib) {
++    m->lift_in_tlb = false;
+     atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
+     return false;
+   }
++  if (tlb) {
++    uint64_t gen = atomic_load_explicit(&m->system->lift_tlb_gen, memory_order_acquire);
++    if (UNLIKELY(m->lift_tlb_seen_gen != gen)) {
++      LiftResetTlb(m);
++      m->lift_tlb_seen_gen = gen;
++    }
++    if (sigsetjmp(m->lift_jmp, 0)) {
++      m->lift_in_tlb = false;
++      atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
++      LiftPackFlags(m);
++      m->ip = m->lift_fault_pc;
++      m->liftmisspc = m->lift_fault_pc;
++      if (g_trace)
++        LOGF("lift-trace-fault: %" PRIx64 " %" PRIx64, m->lift_entry_pc, m->lift_fault_pc);
++      return false;
++    }
++  }
+   next = (uintptr_t)fn(m, pc, (void *)(uintptr_t)LIFT_DEPTH);
++  m->lift_in_tlb = false;
+   atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
+   LiftPackFlags(m);
+   m->ip = next;
+@@ -713,9 +897,25 @@
+   return next != pc;
+ }
+ 
+-void LiftFault(struct Machine *m) {
+-  if (atomic_exchange_explicit(&m->inlift, false, memory_order_seq_cst))
+-    LOGF("lift: fault in translated code, registers may be stale");
++bool LiftFault(struct Machine *m, int rc, int sig) {
++  bool in_tlb = m->lift_in_tlb;
++  m->lift_in_tlb = false;
++  bool was_inlift = atomic_exchange_explicit(&m->inlift, false, memory_order_seq_cst);
++  if (!was_inlift) return false;
++  if (!in_tlb) {
++    if (rc == kMachineFatalSystemSignal)
++      LOGF("lift: fault in translated code, registers may be stale");
++    return false;
++  }
++  if (rc == kMachineFatalSystemSignal && sig != SIGSEGV && sig != SIGBUS)
++    return false;
++  m->faultaddr = 0;
++  LiftPackFlags(m);
++  m->ip = m->lift_fault_pc;
++  m->liftmisspc = m->lift_fault_pc;
++  if (g_trace)
++    LOGF("lift-trace-fault: %" PRIx64 " %" PRIx64, m->lift_entry_pc, m->lift_fault_pc);
++  return true;
+ }
+ 
+ static _Noreturn void SeenDie(const char *path, const char *why) {
+--- a/blink/lift.h	2026-12-31 08:48:49.580930235 -0500
++++ b/blink/lift.h	2026-12-31 08:59:04.186610042 -0500
+@@ -13,8 +13,12 @@
+ void LiftIdentify(struct System *, const void *, size_t);
+ void LiftLoad(struct Machine *);
+ bool LiftRun(struct Machine *);
+-void LiftFault(struct Machine *);
++bool LiftFault(struct Machine *, int, int);
+ bool LiftChange(struct System *, i64, u64, int);
++bool LiftQuiesceTlb(struct System *, bool *);
++void LiftResumeTlb(struct System *);
++void LiftResetTlb(struct Machine *);
++void LiftAfterFork(struct Machine *);
+ void LiftSeenStart(struct Machine *);
+ void LiftSeenRecord(struct Machine *);
+ void LiftSeenAfterFork(struct System *);
+--- a/blink/machine.c	2026-12-31 08:48:49.574511396 -0500
++++ b/blink/machine.c	2026-12-31 08:59:04.187603538 -0500
+@@ -2618,10 +2618,13 @@
+       m->canhalt = true;
+       Actor(m);
+     }
+-    if (rc == kMachineFatalSystemSignal)
+-      LiftFault(m);
+-    else
++    bool retry = (rc == kMachineFatalSystemSignal ||
++                  rc == kMachineSegmentationFault) &&
++                 LiftFault(m, rc, rc == kMachineFatalSystemSignal ? g_siginfo.si_signo : 0);
++    if (!retry) {
++      m->lift_in_tlb = false;
+       atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
++    }
+     m->sysdepth = 0;
+     m->sigdepth = 0;
+     m->canhalt = false;
+@@ -2635,7 +2638,7 @@
+     if (IsMakingPath(m)) {
+       AbandonPath(m);
+     }
+-    if (rc == kMachineFatalSystemSignal) {
++    if (!retry && rc == kMachineFatalSystemSignal) {
+       HandleFatalSystemSignal(m, &g_siginfo);
+     }
+   }
+--- a/blink/machine.h	2026-12-31 08:48:49.580809319 -0500
++++ b/blink/machine.h	2026-12-31 08:53:13.793284022 -0500
+@@ -337,6 +337,8 @@
+   _Atomic(const struct LiftLib *) lift;
+   bool liftguestmatches;  // full ELF at program load, ABI 2 only
+   _Atomic(bool) liftretired;
++  _Atomic(uint64_t) lift_tlb_gen;
++  _Atomic(uint64_t) lift_quiesce_count;
+   struct LiftSeen seenheader;
+   _Atomic(u8) *seenbits;
+   size_t seenbytes;
+@@ -467,6 +469,10 @@
+   struct MachineFpu fpu;                 // FLOATING-POINT REGISTER FILE
+   u32 mxcsr;                             // SIMD status control register
+   i64 skew;                              // copy of kSkew for micro-ops
++  struct LiftTlb *lift_tlb;              // lazy software TLB for kind 4
++  void *(*lift_tlb_fill)(struct Machine *, u64, u64, u64);
++  void (*lift_tlb_slow)(struct Machine *, u64, u64, void *);
++  u64 lift_fault_pc;                     // exact guest PC before TLB call
+   pthread_t thread;                      // [machines_lock] POSIX thread
+   bool hasthread;                        // [machines_lock] thread is valid
+   struct FreeList freelist;              // to make system calls simpler
+@@ -481,6 +487,10 @@
+   struct System *system;                 //
+   u64 liftmisspc;                        // fallback instruction retries after a fault
+   _Atomic(bool) inlift;                   // host fault occurred during translated code
++  bool lift_in_tlb;                      // latched kind-4 entry flag
++  u64 lift_tlb_seen_gen;                 // last observed System.lift_tlb_gen
++  u64 lift_entry_pc;                     // entry PC for fault tracing
++  sigjmp_buf lift_jmp;                   // kind-4 non-local fault recovery
+   int sigdepth;                          //
+   int sysdepth;                          //
+   _Atomic(bool) killed;                  // [attention] slay this thread
+@@ -505,7 +515,7 @@
+   i8 trapno;                             //
+   i8 segvcode;                           //
+   bool faultwrite;                       // segfault was caused by write
+-  struct MachineTlb tlb[32];             //
++  struct MachineTlb tlb[1024];           //
+   sigjmp_buf onhalt;                     //
+   struct sigaltstack_linux sigaltstack;  //
+   i64 robust_list;                       //
+@@ -526,6 +536,10 @@
+ _Static_assert(offsetof(struct Machine, lf) == LIFT_OFF_FLAGS, "lift flags offset");
+ _Static_assert(offsetof(struct Machine, fs.base) == LIFT_OFF_FSBASE, "lift FS base offset");
+ _Static_assert(offsetof(struct Machine, mxcsr) == LIFT_OFF_MXCSR, "lift MXCSR offset");
++_Static_assert(offsetof(struct Machine, lift_tlb) == LIFT_OFF_TLB, "lift TLB offset");
++_Static_assert(offsetof(struct Machine, lift_tlb_fill) == LIFT_OFF_TLB_FILL, "lift TLB fill offset");
++_Static_assert(offsetof(struct Machine, lift_tlb_slow) == LIFT_OFF_TLB_SLOW, "lift TLB slow offset");
++_Static_assert(offsetof(struct Machine, lift_fault_pc) == LIFT_OFF_FAULT_PC, "lift fault PC offset");
+ #endif
+ 
+ extern struct HostPages g_hostpages;
+--- a/blink/memorymalloc.c	2026-12-31 08:48:49.575009497 -0500
++++ b/blink/memorymalloc.c	2026-12-31 08:53:13.794287542 -0500
+@@ -355,6 +355,7 @@
+   m->sysdepth = 0;
+   CollectPageLocks(m);
+   CollectGarbage(m, 0);
++  free(m->lift_tlb);
+   free(m->pagelocks.p);
+   free(m->freelist.p);
+   free(m);
+@@ -495,6 +496,13 @@
+   LOCK(&system->machines_lock);
+   if (parent) {
+     memcpy(m, parent, sizeof(*m));
++    m->lift_tlb = 0;
++    m->lift_tlb_fill = 0;
++    m->lift_tlb_slow = 0;
++    m->lift_fault_pc = 0;
++    m->lift_entry_pc = 0;
++    m->lift_in_tlb = false;
++    m->lift_tlb_seen_gen = 0;
+     atomic_store_explicit(&m->inlift, false, memory_order_seq_cst);
+     memset(&m->path, 0, sizeof(m->path));
+     memset(&m->freelist, 0, sizeof(m->freelist));
+--- a/blink/op101.c	2026-12-18 10:29:40.000000000 -0500
++++ b/blink/op101.c	2026-12-31 08:59:04.193479957 -0500
+@@ -21,6 +21,7 @@
+ #include "bus.h"
+ #include "endian.h"
+ #include "jit.h"
++#include "lift.h"
+ #include "machine.h"
+ #include "modrm.h"
+ #include "time.h"
+@@ -125,7 +126,11 @@
+     ResetJitPage(&m->system->jit, virt);
+   }
+ #endif
++  bool q = false;
++  if (!LiftChange(m->system, virt, 4096, -1) || !LiftQuiesceTlb(m->system, &q))
++    OpUdImpl(m);
+   InvalidateSystem(m->system, true, true);
++  if (q) LiftResumeTlb(m->system);
+ }
+ 
+ static void Smsw(P, bool ismem) {
+--- a/blink/syscall.c	2026-12-31 08:48:49.576009518 -0500
++++ b/blink/syscall.c	2026-12-31 08:59:04.192147474 -0500
+@@ -591,6 +591,7 @@
+     m->tid = m->system->pid = newpid;
+     m->system->isfork = true;
+     RemoveOtherThreads(m->system);
++    LiftAfterFork(m);
+     LiftSeenAfterFork(m->system);
+ #ifdef HAVE_EPOLL_KQUEUE
+     EpollKqAfterFork();
+@@ -641,7 +642,10 @@
+     m->canhalt = true;
+     m->run_sigmask = m->spawn_sigmask;
+     unassert(!pthread_sigmask(SIG_SETMASK, &m->spawn_sigmask, 0));
+-  } else if (rc == kMachineFatalSystemSignal) {
++  } else if ((rc == kMachineFatalSystemSignal ||
++              rc == kMachineSegmentationFault) &&
++             !LiftFault(m, rc, rc == kMachineFatalSystemSignal ? g_siginfo.si_signo : 0) &&
++             rc == kMachineFatalSystemSignal) {
+     HandleFatalSystemSignal(m, &g_siginfo);
+   }
+   Blink(m);
+@@ -1315,15 +1319,21 @@
+     LOGF("unsupported mprotect() protection: %#x", unsupported);
+     return einval();
+   }
+-  // Retire translated code before taking mmap_lock: a worker may need that
+-  // lock while leaving a translation.
+-  if (!LiftChange(m->system, addr, size, prot)) return -1;
++  // Retire translated code and quiesce TLB workers before taking mmap_lock.
++  bool quiesced = false;
++  if (!LiftChange(m->system, addr, size, prot) ||
++      !LiftQuiesceTlb(m->system, &quiesced)) {
++    rc = -1;
++    goto out;
++  }
+   BEGIN_NO_PAGE_FAULTS;
+   LOCK(&m->system->mmap_lock);
+   rc = ProtectVirtual(m->system, addr, size, prot, false);
+   unassert(CheckMemoryInvariants(m->system));
+   UNLOCK(&m->system->mmap_lock);
+   END_NO_PAGE_FAULTS;
++out:
++  if (quiesced) LiftResumeTlb(m->system);
+   return rc;
+ }
+ 
+@@ -1336,11 +1346,19 @@
+       return 0;
+     case MADV_DONTNEED_LINUX: {
+       int rc;
++      bool quiesced = false;
++      if (!LiftChange(m->system, addr, len, -1) ||
++          !LiftQuiesceTlb(m->system, &quiesced)) {
++        rc = -1;
++        goto madv_out;
++      }
+       BEGIN_NO_PAGE_FAULTS;
+       LOCK(&m->system->mmap_lock);
+       rc = AdviseDontNeedVirtual(m->system, addr, len);
+       UNLOCK(&m->system->mmap_lock);
+       END_NO_PAGE_FAULTS;
++    madv_out:
++      if (quiesced) LiftResumeTlb(m->system);
+       return rc;
+     }
+     default:
+@@ -1354,9 +1372,21 @@
+ // if the break doesn't end up where it asked, i.e. "corrupted top size".
+ static i64 SysBrk(struct Machine *m, i64 addr) {
+   long pagesize;
+-  i64 rc, size, want;
+-  BEGIN_NO_PAGE_FAULTS;
+-  LOCK(&m->system->mmap_lock);
++  i64 rc, size, want, curbrk, checked_brk = 0, aligned = 0;
++  bool quiesced = false, need_quiesce = false;
++  pagesize = FLAG_pagesize;
++  if (addr >= kNullSize && addr <= INT64_MAX - (pagesize - 1))
++    aligned = ROUNDUP(addr, pagesize);
++  for (;;) {
++    BEGIN_NO_PAGE_FAULTS;
++    LOCK(&m->system->mmap_lock);
++    curbrk = m->system->brk;
++    if (aligned >= kNullSize && aligned < curbrk && curbrk > checked_brk &&
++        (atomic_load_explicit(&m->system->lift, memory_order_seq_cst) ||
++         atomic_load_explicit(&m->system->liftretired, memory_order_seq_cst))) {
++      need_quiesce = true;
++      goto brk_unlock;
++    }
+   MEM_LOGF("brk(%#" PRIx64 ") currently %#" PRIx64, addr, m->system->brk);
+   pagesize = FLAG_pagesize;
+   want = addr;
+@@ -1403,21 +1433,47 @@
+   } else {
+     rc = m->system->brk;
+   }
+-  unassert(CheckMemoryInvariants(m->system));
+-  UNLOCK(&m->system->mmap_lock);
+-  END_NO_PAGE_FAULTS;
++    unassert(CheckMemoryInvariants(m->system));
++  brk_unlock:
++    UNLOCK(&m->system->mmap_lock);
++    END_NO_PAGE_FAULTS;
++    if (!need_quiesce) break;
++    need_quiesce = false;
++    if (quiesced) {
++      LiftResumeTlb(m->system);
++      quiesced = false;
++    }
++    if (!LiftChange(m->system, aligned, curbrk - aligned, -1) ||
++        !LiftQuiesceTlb(m->system, &quiesced)) {
++      BEGIN_NO_PAGE_FAULTS;
++      LOCK(&m->system->mmap_lock);
++      rc = m->system->brk;
++      UNLOCK(&m->system->mmap_lock);
++      END_NO_PAGE_FAULTS;
++      return rc;
++    }
++    checked_brk = curbrk;
++  }
++  if (quiesced) LiftResumeTlb(m->system);
+   return rc;
+ }
+ 
+ static int SysMunmap(struct Machine *m, i64 virt, u64 size) {
+   int rc;
+-  if (!LiftChange(m->system, virt, size, -1)) return -1;
++  bool quiesced = false;
++  if (!LiftChange(m->system, virt, size, -1) ||
++      !LiftQuiesceTlb(m->system, &quiesced)) {
++    rc = -1;
++    goto out;
++  }
+   BEGIN_NO_PAGE_FAULTS;
+   LOCK(&m->system->mmap_lock);
+   rc = FreeVirtual(m->system, virt, size);
+   unassert(CheckMemoryInvariants(m->system));
+   UNLOCK(&m->system->mmap_lock);
+   END_NO_PAGE_FAULTS;
++out:
++  if (quiesced) LiftResumeTlb(m->system);
+   return rc;
+ }
+ 
+@@ -1561,14 +1617,22 @@
+ static i64 SysMmap(struct Machine *m, i64 virt, u64 size, int prot, int flags,
+                    int fildes, i64 offset) {
+   i64 res;
+-  if ((flags & MAP_FIXED_LINUX) && !LiftChange(m->system, virt, size, -1))
+-    return -1;
++  bool quiesced = false;
++  if (flags & MAP_FIXED_LINUX) {
++    if (!LiftChange(m->system, virt, size, -1) ||
++        !LiftQuiesceTlb(m->system, &quiesced)) {
++      res = -1;
++      goto out;
++    }
++  }
+   BEGIN_NO_PAGE_FAULTS;
+   LOCK(&m->system->mmap_lock);
+   res = SysMmapImpl(m, virt, size, prot, flags, fildes, offset);
+   unassert(CheckMemoryInvariants(m->system));
+   UNLOCK(&m->system->mmap_lock);
+   END_NO_PAGE_FAULTS;
++out:
++  if (quiesced) LiftResumeTlb(m->system);
+   return res;
+ }
+ 

@@ -234,7 +234,7 @@ test('lift: ABI 2 checks guest, map and translator independently', t => {
   const descriptor = elf(f.data).fileOffset(elf(f.data).symbol('lift_lib'));
   for (const [offset, value, reason] of [
     [4, 1, 'expected ABI 2'],
-    [8, 1, 'ABI 2 requires register translations'],
+    [8, 1, 'ABI 2 requires register or TLB translations'],
   ]) {
     const changed = Buffer.from(f.data);
     changed.writeUInt32LE(value, descriptor + offset);
