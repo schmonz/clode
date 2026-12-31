@@ -1568,13 +1568,13 @@ TlbEmitter makeTlbEmitter(LLVMContext &ctx, StringRef fileBytes,
   }
   std::shared_ptr<Module> keepSem = std::move(sem);
   std::shared_ptr<const remill::Arch> keepArch = std::move(arch);
-  std::string fileCopy = fileBytes.str();
   auto segsCopy = execSegs;
   (void)target;
-  return [keepArch, keepSem, fileCopy = std::move(fileCopy),
+  // fileBytes points into the caller-owned guest buffer for the full translate() call.
+  return [keepArch, keepSem, fileBytes,
           segsCopy = std::move(segsCopy), arm](
              Module &dest, const Unit &unit) -> std::vector<uint32_t> {
-    TlbLifter lifter(keepArch.get(), keepSem.get(), fileCopy, segsCopy, arm);
+    TlbLifter lifter(keepArch.get(), keepSem.get(), fileBytes, segsCopy, arm);
     std::string fnName = "block_" + instance(unit.region.pc);
     Function *fn = lifter.liftUnit(unit, fnName);
     bool ok = inlineSemanticsTlb(fn, arm);
