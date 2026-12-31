@@ -230,8 +230,8 @@ function isAllowed(rel, line) {
 }
 
 function trackedFiles() {
-  const out = execFileSync('git', ['-C', REPO, 'ls-files'], { encoding: 'utf8' });
-  return out.split('\n').filter(Boolean);
+  const out = execFileSync('git', ['-C', REPO, 'ls-files', '-z'], { encoding: 'utf8' });
+  return out.split('\0').filter(Boolean);
 }
 
 function candidateFiles() {
@@ -367,4 +367,91 @@ test('each control file, ALONE, produces a finding from its own detector', () =>
   assert.match(ratchet.findings[0], /COUNT_ALLOWED says \d+ but only \d+ remain/,
     'and it must be the SHRANK direction of the ratchet — the half a one-directional '
     + 'ratchet would miss');
+});
+
+// Path retirement covers every tracked name and text file, including bench,
+// manuals, patches and workflows. Keep the old names explicit so deleting
+// a destination cannot silently retire the check against its old name.
+const RETIRED_PATHS = new Set([
+  'test/clode-build-naude.test.cjs',
+  'test/clode-node.test.cjs',
+  'test/naude-assembler-closure.test.cjs',
+  'test/naude-build.test.cjs',
+  'test/naude-cross-build.test.cjs',
+  'test/naude-entry.test.cjs',
+  'test/naude-sea.test.cjs',
+  'test/naude-shim-boundary.test.cjs',
+  'test/naude-smoke.test.cjs',
+  'test/node-pins-agree.test.cjs',
+  'test/sea-sign.test.cjs',
+  // Add newly retired paths here.
+]);
+
+function readPaths() {
+  return trackedFiles().map((rel) => {
+    const file = path.join(REPO, rel);
+    const bytes = fs.lstatSync(file).isSymbolicLink() ? Buffer.from(fs.readlinkSync(file)) : fs.readFileSync(file);
+    let src = bytes.includes(0) ? '' : bytes.toString('utf8');
+    if (rel === SELF) src = src.replace(/const RETIRED_PATHS = new Set\(\[[\s\S]*?\n\]\);/, '');
+    return { rel, src };
+  });
+}
+
+// Literal spellings, not computed code. Normalize regexp and Windows
+// separators, literal concatenation and consecutive path.join arguments.
+// Resolve local imports from the caller, independent of the host platform.
+function scanPaths(files, retired = RETIRED_PATHS) {
+  const findings = [];
+  for (const { rel, src } of files) {
+    if (retired.has(rel)) findings.push(`${rel}: retired filename`);
+    const text = src.replace(/\\+([./-])/g, '$1').replace(/\\+/g, '/')
+      .replace(/['"`]\s*\+\s*['"`]/g, '')
+      .replace(/\b(?:join|resolve)\s*\([^)]*\)/g, (call) => call
+        .replace(/__dirname\s*,\s*['"`]/g, "'./")
+        .replace(/['"`]\s*,\s*['"`]/g, '/'));
+    const seen = new Set();
+    for (const m of text.matchAll(/(?<![\w.-])(?:test|scripts|\.\.?)\/[\w./-]+/g)) {
+      const token = m[0].replace(/[./]+$/, '');
+      const rooted = token.replace(/^(?:\.\.?\/)+/, '');
+      const file = token.startsWith('.') && !retired.has(rooted)
+        ? path.posix.join(path.posix.dirname(rel), token) : rooted;
+      if (retired.has(file) && !seen.has(file)) {
+        findings.push(`${rel}: retired path ${file}`);
+        seen.add(file);
+      }
+    }
+  }
+  return { findings, examined: files.length };
+}
+
+const stale = [...RETIRED_PATHS][0];
+guardTests(defineGuard({
+  name: 'no-retired-paths',
+  floor: 1000,
+  read: readPaths,
+  scan: scanPaths,
+  control: () => [{ rel: '.github/workflows/planted.yml', src: `run: node --test ${stale}` }],
+}));
+
+test('each retired path spelling independently fails, including nested imports and split joins', () => {
+  const retired = new Set(['test/old.test.cjs', 'scripts/old.sh']);
+  for (const [rel, src] of [
+    ['test/old.test.cjs', ''],
+    ['.github/workflows/build.yml', 'run: node --test test/old.test.cjs'],
+    ['test/peer.cjs', "require('./old.test.cjs')"],
+    ['test/nested/peer.mjs', "import '../old.test.cjs'"],
+    ['test/peer.cjs', "path.resolve(__dirname, 'old.test.cjs')"],
+    ['scripts/build.cjs', "path.join(root, 'test',\n  'old.test.cjs')"],
+    ['test/pattern.cjs', String.raw`/test\/old\.test\.cjs/`],
+    ['man/tool.1', '.Pa scripts/old.sh'],
+    ['spike/Dockerfile.cross', 'RUN scripts/old.sh'],
+    ['engine/patches/demo.patch', '+// test/old.test.cjs'],
+    ['bench/task', 'scripts/old.sh'],
+    ['rig/notes.md', '[old](../scripts/old.sh)'],
+    ['build.cmd', String.raw`node test\old.test.cjs`],
+  ]) {
+    assert.strictEqual(scanPaths([{ rel, src }], retired).findings.length, 1, rel + ': ' + src);
+  }
+  assert.deepStrictEqual(scanPaths([{ rel: 'test/new/a.cjs',
+    src: "require('./old.test.cjs') // test/new/old.test.cjs or test/old.test.cjs.bak" }], retired).findings, []);
 });
