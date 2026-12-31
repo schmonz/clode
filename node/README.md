@@ -2,7 +2,7 @@
 
 - **Pins and patches.** naude embeds a prebuilt Node.js distribution with no patch series.
   Its [version and archive checksums](../deps/clode/node-pin.json) are independent of the build toolchain.
-- **Licenses.** The distribution's [LICENSE](https://github.com/nodejs/node/blob/v24.18.0/LICENSE)
+- **Licenses.** The distribution's [LICENSE](https://github.com/nodejs/node/blob/v24.24.0/LICENSE)
   includes third-party notices.
 - **Build.** Run `./clode-native build naude` after building clode.
   The [assembler](../scripts/build-naude.mjs) packages the [entry point](../libexec/naude-entry.cjs)

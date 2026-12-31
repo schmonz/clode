@@ -100,8 +100,8 @@ function planned({ dir, names, env, sh, script = SCRIPT }) {
   const r = spawnSync(sh, [slashed(script), '--plan', slashed(dir), ...names], {
     encoding: 'utf8', env: { ...env, [PATH]: `${path.dirname(sh)}${path.delimiter}${env[PATH] || ''}` },
   });
-  const pins = String(r.stdout || '').split('\n').map((l) => /^plan (\S+) (\S+) \S+ (\S+)\s*$/.exec(l)).filter(Boolean)
-    .map(([, pkg, version, integrity]) => ({ pkg, version, integrity }));
+  const pins = String(r.stdout || '').split('\n').map((l) => /^plan (\S+) (\S+) (\S+) (\S+)\s*$/.exec(l)).filter(Boolean)
+    .map(([, pkg, version, url, integrity]) => ({ pkg, version, url, integrity }));
   if (r.error || r.status !== 0 || pins.map((p) => p.pkg).join() !== names.join()) {
     throw new Error(`the versions of the JS bundle inputs could not be read out of ${dir}'s lockfile with ${sh} `
       + `(${r.error ? r.error.message : r.signal || `exit ${r.status}`}):\n${r.stdout || ''}${r.stderr || ''}`);
@@ -164,7 +164,7 @@ function provisionWithNpm({ dir, env = process.env, npm, findTool, sh, platform 
     // all of them each time: npm removes what an earlier --no-save brought and this one does not name
     try {
       npm(['install', '--no-save', '--no-audit', '--no-fund', '--no-package-lock',
-        ...(env.CLODE_ESBUILD ? [] : [ESBUILD_PIN]), ...pins.map((p) => `${p.pkg}@${p.version}`)], { cwd: dir });
+        ...(env.CLODE_ESBUILD ? [] : [ESBUILD_PIN]), ...pins.map((p) => (p.url && p.url !== '-' ? p.url : `${p.pkg}@${p.version}`))], { cwd: dir });
     } catch (e) {
       const said = String(e.stderr || '');
       throw new Error(`${npmFailure(`${said}${e.message}`)}:\n${said || e.message}`);

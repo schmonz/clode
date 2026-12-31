@@ -1083,7 +1083,13 @@ test('patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)', (t) => {
   const cases = [
     ...host.elves.map(([bin, targs, out = /^hi\n$/]) => [bin, targs, out, true]),
     [script, ['ok'], /^script ran ok\n$/, false],
-  ];
+  ].filter(([bin]) => {
+    if (bin === '/rescue/sh' && !fs.existsSync(bin)) {
+      t.diagnostic(`${bin} is not installed: not tried`);
+      return false;
+    }
+    return true;
+  });
   if (fs.existsSync(host.node)) cases.push([host.node, ['--version'], /^v\d+\.\d+\.\d+\n$/, true]);
   else t.diagnostic(`${host.node} is not installed: not tried`);
   const foreign = new RegExp(`can't emulate: ELF is ${host.os} executable`);
