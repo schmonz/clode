@@ -53,17 +53,12 @@ function hasTraversalSegment(p) {
   return p.split('/').some((segment) => segment === '..');
 }
 
-// A path is docs-only if it matches ALL of: *.md (anywhere in the tree —
-// a .md file inside a code directory, e.g. libexec/README.md, is still
-// docs), docs/** (a top-level docs/ directory), or the exact repo-root
-// LICENSE file. Everything else — including a LICENSE-like name that is
-// NOT that exact path, e.g. docs/LICENSE-THIRD-PARTY.md would already be
-// caught by *.md, but a bare "licenses/LICENSE" would not — falls through
-// to code, which is the point: this list stays short because unknown always
-// means code.
+// The engine reads its pins from Markdown. Check that build input before
+// allowing ordinary Markdown, docs/** and the repository's root LICENSE.
 export function isDocsPath(p) {
   if (typeof p !== 'string' || p.length === 0) return false;
   if (hasTraversalSegment(p)) return false;
+  if (p === 'engine/PINS.md') return false;
   if (DOCS_EXTENSION.test(p)) return true;
   if (p === 'docs' || p.startsWith('docs/')) return true;
   if (p === 'LICENSE') return true;

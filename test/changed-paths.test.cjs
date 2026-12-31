@@ -18,6 +18,11 @@ test('a docs-only change is not code', () => {
   assert.strictEqual(classifyChangedPaths(['BACKLOG.md', 'CHANGELOG.md']).code, false);
 });
 
+test('the engine pin file drives the build even on a Markdown-only change', () => {
+  assert.strictEqual(classifyChangedPaths(['engine/PINS.md']).code, true);
+  assert.strictEqual(classifyChangedPaths(['engine/README.md', 'docs/PINS.md']).code, false);
+});
+
 test('DEFAULT-DENY: an unrecognised path counts as code', () => {
   assert.strictEqual(classifyChangedPaths(['some/new/thing.xyz']).code, true,
     'the classifier must fail SAFE — an unknown path means run everything');
