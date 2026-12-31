@@ -982,6 +982,15 @@ const RETIRED_PATHS = new Set([
   'test/updater-off.cjs',
   'test/win-sync-battery.js',
   'test/worktrees-proof.cjs',
+  'scripts/extract-cacert-pem.mjs',
+  'scripts/gen-crypto-constants.mjs',
+  'scripts/gen-node-constants.mjs',
+  'scripts/gen-rg-regex-data.cjs',
+  'scripts/gen-rg-regex-oracle.cjs',
+  'scripts/gen-rg-types.cjs',
+  'scripts/gen-unicode-data.cjs',
+  'scripts/render-build-graph.cjs',
+  'scripts/unicode-inputs.json',
   // Add newly retired paths here.
 ]);
 
@@ -1127,5 +1136,16 @@ test('historical helper citations are specific to the recording, context and cou
     for (const file of [{ rel, src: src + src }, { rel, src: old }, { rel: 'other.json', src }]) {
       assert.equal(scanPaths([file]).findings.length, 1);
     }
+  }
+});
+
+test('each retired generator path fails in workflow YAML and its replacement passes', () => {
+  const generators = [...RETIRED_PATHS].filter(p =>
+    /^scripts\/(?:gen-|unicode-inputs\.|render-build-graph\.|extract-cacert-pem\.)/.test(p));
+  assert.equal(generators.length, 9);
+  for (const old of generators) {
+    const scan = file => scanPaths([{ rel: '.github/workflows/planted.yml', src: 'run: cat ' + file }]);
+    assert.equal(scan(old).findings.length, 1, old);
+    assert.deepEqual(scan(old.replace('scripts/', 'scripts/gen/')).findings, []);
   }
 });

@@ -29,10 +29,6 @@ const pending = {
     every-carve.mjs fidelity-ledger.mjs fidelity-matrix-record.mjs fidelity-matrix.mjs
     guest-packages-check.mjs guest-pkg-closure.sh judge-gates.cjs netbsd-arm64-evidence.mjs
     renovate-health.mjs runner-labels.cjs suite-rows.cjs upstream-drift-check.mjs`,
-  gen: `
-    extract-cacert-pem.mjs gen-crypto-constants.mjs gen-node-constants.mjs gen-rg-regex-data.cjs
-    gen-rg-regex-oracle.cjs gen-rg-types.cjs gen-unicode-data.cjs render-build-graph.cjs
-    unicode-inputs.json`,
   lib: `
     elf-machine.cjs macho-floor.cjs sha256-field.sh`,
   probe: `
