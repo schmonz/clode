@@ -458,11 +458,9 @@ static void translate(const Image &image, StringRef target, std::string output,
     if (options.batch) errs() << "snapshot=" << path << "\n";
   };
   Emitter emit;
+  std::unique_ptr<LLVMContext> tlbCtx;
   TlbEmitter tlbEmit;
-  std::vector<uint32_t> knownEntries;
-  if (image.memory == MemoryMode::Tlb) {
-    for (auto &u : image.units) knownEntries.push_back(u.region.pc);
-  }
+  size_t tlbBatchCount = 0;
   uint64_t next = options.batch;
   for (auto &unit : image.units) {
     if (options.maxFunctions && completed == options.maxFunctions) break;
@@ -472,16 +470,24 @@ static void translate(const Image &image, StringRef target, std::string output,
     auto key = keyFor(b, blocks, target, image.memory, arm);
     auto path = cache + "/" + key;
     std::string obj;
-    if (!cache.empty()) obj = lookup(path, key);
+    std::vector<uint32_t> resumePcs;
+    if (!cache.empty() && image.memory == MemoryMode::Registers) obj = lookup(path, key);
     if (obj.empty()) {
       if (options.maxNew && progress.built == options.maxNew) break;
       budget.check("compile", ((emit || tlbEmit) ? 8192 : 65536) + unit.count * 16, 0, b.pc);
       if (image.memory == MemoryMode::Tlb) {
-        if (!tlbEmit) tlbEmit = makeTlbEmitter(ctx, fileBytes, execSegs, target, arm);
-        Module m("tlb", ctx);
+        // Recreate LLVMContext every 250 functions to keep peak RSS flat.
+        if (!tlbEmit || tlbBatchCount >= 250) {
+          tlbEmit = nullptr;
+          tlbCtx = std::make_unique<LLVMContext>();
+          tlbEmit = makeTlbEmitter(*tlbCtx, fileBytes, execSegs, target, arm);
+          tlbBatchCount = 0;
+        }
+        Module m("tlb", *tlbCtx);
         configure(m);
-        tlbEmit(m, unit, knownEntries, knownEntries, false);
+        resumePcs = tlbEmit(m, unit);
         obj = compile(m, *tm);
+        ++tlbBatchCount;
       } else {
         if (!emit) emit = registerEmitter(ctx);
         Module m("registers", ctx);
@@ -489,7 +495,7 @@ static void translate(const Image &image, StringRef target, std::string output,
         emit(m, blocks);
         obj = compile(m, *tm);
       }
-      if (!cache.empty()) install(path, key, obj);
+      if (!cache.empty() && image.memory == MemoryMode::Registers) install(path, key, obj);
       ++progress.built;
     } else {
       ++progress.hits;
@@ -498,8 +504,18 @@ static void translate(const Image &image, StringRef target, std::string output,
     objectBytes += obj.size();
     if (image.memory == MemoryMode::Registers) bindObject(obj, blocks);
     add(std::to_string(b.pc), obj);
-    ready.units.push_back({unit.region, ready.blocks.size(), unit.count});
-    ready.blocks.insert(ready.blocks.end(), blocks.begin(), blocks.end());
+    size_t added = 0;
+    size_t startIdx = ready.blocks.size();
+    for (auto &blk : blocks) {
+      ready.blocks.push_back(blk);
+      ++added;
+    }
+    for (uint32_t r : resumePcs) {
+      if (r <= unit.region.pc || r >= unit.region.end) continue;
+      ready.blocks.push_back(Block{r, r + 1, unit.region.bytes.take_front(1), unit.region.weight, true});
+      ++added;
+    }
+    ready.units.push_back({unit.region, startIdx, added});
     if (++completed == next) {
       publish();
       next *= 2;

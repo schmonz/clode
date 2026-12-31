@@ -31,8 +31,7 @@ struct Image {
 };
 [[noreturn]] void fail(const llvm::Twine &message);
 using Emitter = std::function<void(llvm::Module &, llvm::ArrayRef<Block>)>;
-using TlbEmitter = std::function<void(llvm::Module &, const Unit &, llvm::ArrayRef<uint32_t>,
-                                      const std::vector<uint32_t> &, bool)>;
+using TlbEmitter = std::function<std::vector<uint32_t>(llvm::Module &, const Unit &)>;
 using CheckSpace = std::function<void(size_t, uint32_t)>;
 void expandFunctions(Image &, llvm::ArrayRef<Block>, const CheckSpace &);
 void expandTlbFunctions(Image &, llvm::StringRef, llvm::ArrayRef<Block>, const CheckSpace &);

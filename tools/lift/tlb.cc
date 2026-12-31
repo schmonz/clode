@@ -185,7 +185,7 @@ static bool shouldBounce(const remill::Instruction &inst) {
 
 static bool hasMemoryOperand(const remill::Instruction &inst) {
   StringRef n = inst.function;
-  if (n.starts_with("NOP") || n.starts_with("PREFETCH") || n.starts_with("LEA"))
+  if (n.starts_with("NOP") || n.starts_with("PREFETCH") || n.starts_with("LEA_"))
     return false;
   for (auto &o : inst.operands) {
     if (o.type == remill::Operand::kTypeAddress && o.addr.IsMemoryAccess())
@@ -759,8 +759,7 @@ class TlbLifter {
       : arch(a), mod(m), intr(a->GetInstrinsicTable()), fileBytes(bytes),
         segs(s), arm(isArm) {}
 
-  Function *liftUnit(const Unit &unit, ArrayRef<uint32_t> knownEntries,
-                     const std::string &fnName) {
+  Function *liftUnit(const Unit &unit, const std::string &fnName) {
     const uint64_t lo = unit.region.pc, hi = unit.region.end;
     auto *fn = mod->getFunction(fnName);
     if (!fn) fn = arch->DeclareLiftedFunction(fnName, mod);
@@ -775,9 +774,17 @@ class TlbLifter {
     auto *ptrTy = PointerType::get(c, 0);
     auto *pcTy = cast<IntegerType>(intr->pc_type);
 
-    std::set<uint64_t> knownSet(knownEntries.begin(), knownEntries.end());
+    auto *goFn = mod->getFunction("__lift_go");
+    if (!goFn) {
+      goFn = Function::Create(fn->getFunctionType(), Function::ExternalLinkage,
+                              "__lift_go", mod);
+      goFn->setVisibility(GlobalValue::HiddenVisibility);
+      goFn->setDSOLocal(true);
+    }
+
     std::map<uint64_t, BasicBlock *> blocks, lands;
-    std::set<uint64_t> work, heads, resume;
+    std::set<uint64_t> work, heads;
+    resume.clear();
     bool fnjumps = false;
 
     auto field = [&](IRBuilder<> &ir, uint64_t off) {
@@ -790,11 +797,17 @@ class TlbLifter {
     auto leaveAt = [&](BasicBlock *b, uint64_t pc) {
       leave(b, ConstantInt::get(pcTy, pc));
     };
+    auto tailGo = [&](BasicBlock *b, Value *pc) {
+      IRBuilder<> ir(b);
+      auto *k = ir.CreateCall(goFn, {state, pc, depth});
+      k->setTailCallKind(CallInst::TCK_MustTail);
+      ir.CreateRet(k);
+    };
     auto block = [&](uint64_t pc) -> BasicBlock * {
       auto &b = blocks[pc];
       if (b) return b;
       b = BasicBlock::Create(c, "", fn);
-      if (pc < lo || pc >= hi) leaveAt(b, pc);
+      if (pc < lo || pc >= hi) tailGo(b, ConstantInt::get(pcTy, pc));
       else work.insert(pc);
       return b;
     };
@@ -805,6 +818,25 @@ class TlbLifter {
         BranchInst::Create(block(pc), l);
       }
       return l;
+    };
+    auto cont = [&](uint64_t pc) -> BasicBlock * {
+      if (pc <= lo || pc >= hi) return block(pc);
+      resume.insert(pc);
+      return land(pc);
+    };
+    auto afterCall = [&](BasicBlock *b, Value *targetPc, uint64_t retPc) {
+      IRBuilder<> ir(b);
+      auto *d = ir.CreateConstGEP1_64(ir.getInt8Ty(), depth, -1);
+      auto *k = ir.CreateCall(goFn, {state, targetPc, d});
+      if (retPc <= lo || retPc >= hi) {
+        ir.CreateRet(k);
+        return;
+      }
+      auto *out = BasicBlock::Create(c, "", fn);
+      ir.CreateCondBr(
+          ir.CreateICmpEQ(k, ir.CreateIntToPtr(ConstantInt::get(pcTy, retPc), ptrTy)),
+          cont(retPc), out, MDBuilder(c).createBranchWeights(2000, 1));
+      IRBuilder<>(out).CreateRet(k);
     };
     auto jump = [&](uint64_t at, uint64_t pc) -> BasicBlock * {
       auto *t = block(pc);
@@ -881,6 +913,11 @@ class TlbLifter {
             x.eraseFromParent();
           }
           leaveAt(b, pc);
+          if (decoded && !inst.bytes.empty() &&
+              inst.category != I::kCategoryError &&
+              inst.category != I::kCategoryInvalid &&
+              inst.next_pc > pc && inst.next_pc < hi)
+            cont(inst.next_pc);
           continue;
         }
         ++liftedInsns;
@@ -909,9 +946,12 @@ class TlbLifter {
             if (inst.branch_taken_pc == inst.branch_not_taken_pc)
               BranchInst::Create(block(inst.branch_not_taken_pc), b);
             else
-              leaveAt(b, inst.branch_taken_pc);
+              afterCall(b, ConstantInt::get(pcTy, inst.branch_taken_pc),
+                        inst.branch_not_taken_pc);
             break;
           case I::kCategoryIndirectFunctionCall:
+            afterCall(b, nextPc(b), inst.branch_not_taken_pc);
+            break;
           case I::kCategoryFunctionReturn:
             leave(b, nextPc(b));
             break;
@@ -943,9 +983,9 @@ class TlbLifter {
       for (auto h : heads) block(h);
       if (heads.size() == was && work.empty()) break;
     }
-    (void)knownSet;
-    (void)resume;
-    // Entry block: poll m->attention (acquire) and check depth != NULL.
+    resume.erase(lo);
+    // Entry block: poll m->attention (acquire), check depth != NULL, and
+    // dispatch to lo or any resume PC.
     {
       IRBuilder<> ir(entry);
       auto *pcArg = remill::LoadProgramCounterArg(fn);
@@ -957,7 +997,18 @@ class TlbLifter {
           ir.CreateOr(ir.CreateICmpNE(flag, ir.getInt8(0)), ir.CreateIsNull(depth)),
           out, go, MDBuilder(c).createBranchWeights(1, 2000));
       leave(out, pcArg);
-      IRBuilder<>(go).CreateBr(first);
+      IRBuilder<> g(go);
+      if (resume.empty()) {
+        g.CreateBr(first);
+      } else {
+        auto *other = BasicBlock::Create(c, "", fn);
+        g.CreateCondBr(g.CreateICmpEQ(pcArg, ConstantInt::get(pcTy, lo)),
+                       first, other, MDBuilder(c).createBranchWeights(2000, 1));
+        auto *bad = BasicBlock::Create(c, "", fn);
+        leave(bad, pcArg);
+        auto *sw = IRBuilder<>(other).CreateSwitch(pcArg, bad, resume.size());
+        for (auto r : resume) sw->addCase(ConstantInt::get(pcTy, r), lands[r]);
+      }
     }
     if (dispatch->use_empty()) {
       dispatch->eraseFromParent();
@@ -966,7 +1017,7 @@ class TlbLifter {
       auto *pc = remill::LoadNextProgramCounter(dispatch, *intr);
       auto *sw = IRBuilder<>(dispatch).CreateSwitch(pc, out, heads.size());
       for (auto h : heads) sw->addCase(ConstantInt::get(pcTy, h), blocks[h]);
-      leave(out, pc);
+      tailGo(out, pc);
     }
     return fn;
   }
@@ -1383,6 +1434,7 @@ class TlbLifter {
  public:
   size_t liftedInsns = 0, bouncedInsns = 0;
   std::map<std::string, size_t> bouncedNames;
+  std::set<uint64_t> resume;
 };
 
 }  // namespace
@@ -1466,7 +1518,7 @@ void auditTlb(Module &m) {
           }
         }
         if (!ok) {
-          errs() << "MISSING fault_pc before: " << *c << "\nIN BB:\n" << *c->getParent() << "\n";
+          errs() << "MISSING fault_pc before: " << *c << "\nIN FN:\n" << fn << "\n";
           fail(fn.getName() + ": TLB helper call missing preceding lift_fault_pc store");
         }
       }
@@ -1521,14 +1573,13 @@ TlbEmitter makeTlbEmitter(LLVMContext &ctx, StringRef fileBytes,
   (void)target;
   return [keepArch, keepSem, fileCopy = std::move(fileCopy),
           segsCopy = std::move(segsCopy), arm](
-             Module &dest, const Unit &unit, ArrayRef<uint32_t> known,
-             const std::vector<uint32_t> &, bool) {
-    // Lift into a scratch clone of semantics so keepSem stays pristine.
+             Module &dest, const Unit &unit) -> std::vector<uint32_t> {
     TlbLifter lifter(keepArch.get(), keepSem.get(), fileCopy, segsCopy, arm);
     std::string fnName = "block_" + instance(unit.region.pc);
-    Function *fn = lifter.liftUnit(unit, known, fnName);
+    Function *fn = lifter.liftUnit(unit, fnName);
     bool ok = inlineSemanticsTlb(fn, arm);
     if (!ok) fail("unsupported Remill intrinsic in TLB function " + fnName);
+    // Clean any temporary __lift_go decl out of keepSem after moving.
     remill::MoveFunctionIntoModule(fn, &dest);
     fn = dest.getFunction(fnName);
     localiseStateTlb(fn);
@@ -1539,13 +1590,33 @@ TlbEmitter makeTlbEmitter(LLVMContext &ctx, StringRef fileBytes,
     if (verifyModule(dest, &errs())) fail("invalid pre-opt TLB IR");
     runOptTlb(dest);
     if (arm) lowerAtomicsArm64Dmb(dest);
+    // Emit hidden entry thunks for each resume PC so dispatch table targets
+    // can jump straight into block_<lo> with its resume switch.
+    std::vector<uint32_t> resumePcs;
+    for (uint64_t r : lifter.resume) {
+      if (r <= unit.region.pc || r >= unit.region.end || r > UINT32_MAX) continue;
+      resumePcs.push_back(uint32_t(r));
+      std::string rName = "block_" + instance(uint32_t(r));
+      if (dest.getFunction(rName)) continue;
+      auto *thunk = Function::Create(fn->getFunctionType(), Function::ExternalLinkage,
+                                     rName, &dest);
+      thunk->setVisibility(GlobalValue::HiddenVisibility);
+      thunk->setDSOLocal(true);
+      auto *bb = BasicBlock::Create(dest.getContext(), "entry", thunk);
+      IRBuilder<> ir(bb);
+      auto *call = ir.CreateCall(fn, {thunk->getArg(0), thunk->getArg(1), thunk->getArg(2)});
+      call->setTailCallKind(CallInst::TCK_MustTail);
+      ir.CreateRet(call);
+    }
     auditTlb(dest);
     if (verifyModule(dest, &errs())) fail("invalid post-opt TLB IR");
     if (getenv("LIFT_TLB_STATS")) {
       errs() << fnName << " lifted=" << lifter.liftedInsns
-             << " bounced=" << lifter.bouncedInsns;
+             << " bounced=" << lifter.bouncedInsns
+             << " resumes=" << resumePcs.size();
       for (auto &[k, v] : lifter.bouncedNames) errs() << " " << k << ":" << v;
       errs() << "\n";
     }
+    return resumePcs;
   };
 }
