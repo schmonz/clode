@@ -215,7 +215,7 @@ function baseEnv(parent = process.env) {
 // suspect when linux-x64-pty's global provider no longer decoded an hour after it was installed, CI 45354661143 /
 // 45381323279; scripts/record-provider.mjs now makes that a named refusal). One knob, both sides: what a turn is judged
 // on is never the updater. opts.autoUpdaterBecause leaves it unset, with the reason (test/updater-off.cjs). Set HERE,
-// not inherited: the caller's own environment is whatever ran the file (test/autoupdater-off-gate.test.cjs).
+// not inherited: the caller's own environment is whatever ran the file (test/ci/autoupdater-off-gate.test.cjs).
 function sideEnv({ home, mockUrl, opts = {}, parent = process.env }) {
   return updaterOff({ ...baseEnv(parent), ...home, ANTHROPIC_BASE_URL: mockUrl, ANTHROPIC_API_KEY: 'sk-ant-mock',
     ...(opts.env || {}), ...(opts.switches || {}) }, opts.autoUpdaterBecause);
@@ -264,7 +264,7 @@ const turnTimeout = (opts) => (opts.timeoutMs || 240000) * SCALE;
 // The interactive turn's four settle limits, ALL on that clock. CI 44813971330 (netbsd-arm64-cells, 20x TCG): bootMaxMs was
 // left at tui-screen's 60 s default while bootSettleMs was scaled, so a boot that takes ~25 s natively (hundreds of seconds
 // under TCG) was cut at 60 s and reported `unsettled boot`. Built from tui-screen's own SCRIPT_DEFAULTS, so a limit it adds
-// later is scaled too (test/tool-driver.test.cjs pins that every default is multiplied).
+// later is scaled too (test/ci/tool-driver.test.cjs pins that every default is multiplied).
 function interactiveLimits(opts, scale = SCALE) {
   const D = require('./tui-screen.cjs').SCRIPT_DEFAULTS;
   return { bootSettleMs: 3000 * scale, bootMaxMs: D.bootMaxMs * scale, settleMs: 1500 * scale,
@@ -472,7 +472,7 @@ function modeTurnFinding(label, side, mode) {
   else return `${label}: a mode turn is quaude's, naude's or native's, never ${JSON.stringify(label)}`;
   return modeTurnFindingFor(label, side, mode, bin);
 }
-// The same judgement against a binary the caller names: test/tool-driver.test.cjs's fakes. The coverage gate counts a
+// The same judgement against a binary the caller names: test/ci/tool-driver.test.cjs's fakes. The coverage gate counts a
 // not-applicable proof only in a file that calls modeTurnFinding itself, never this.
 function modeTurnFindingFor(label, side, mode, wantBin) {
   const want = MODE_TURNS[mode];
@@ -799,7 +799,7 @@ const noteToolCells = (...a) => toolCells.note(...a);
 // A host path as one word in a Bash tool command. The tool's shell is a POSIX shell on every platform (Git Bash on
 // Windows), where an unquoted D:\a\_temp\x reads its backslashes as escapes and names another file: the updateguard
 // rows' markers were never written on windows-latest (ci 48081381926), so the "denied: no marker" half proved nothing
-// there. Forward slashes (which Windows and Git Bash both take) and single quotes. test/bash-command-paths.test.cjs
+// there. Forward slashes (which Windows and Git Bash both take) and single quotes. test/ci/bash-command-paths.test.cjs
 // refuses a path put into a Bash command without it.
 function shellPath(p) {
   return `'${String(p).replace(/\\/g, '/').replace(/'/g, "'\\''")}'`;

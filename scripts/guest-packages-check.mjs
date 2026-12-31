@@ -29,7 +29,7 @@
 // Exit: 0 = every checkable name resolved, 1 = a name is missing or a hold is due, 2 = a fetch/parse failed.
 //
 // Pure core (plan -> parse -> resolve -> findings) is exported and characterized by
-// test/guest-packages-check.test.cjs with fixtures; only main() touches the network.
+// test/ci/guest-packages-check.test.cjs with fixtures; only main() touches the network.
 // xz catalogs (DragonFly) need a host `xz`; absent, that leg is UNCHECKED, not skipped.
 import { gunzipSync, zstdDecompressSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';

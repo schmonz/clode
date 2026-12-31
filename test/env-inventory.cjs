@@ -65,7 +65,7 @@ function indexEnvReads() {
         // path.sep, since path.sep is '/' on this (POSIX) host and a path.sep-only replace
         // would be a no-op that could never be exercised without a real Windows box. This is
         // the exact defect that broke test/guards-population.cjs on Windows CI (run
-        // 34762646884); see test/windows-path-ratchet.test.cjs for the house shape.
+        // 34762646884); see test/ci/windows-path-ratchet.test.cjs for the house shape.
         const rel = path.relative(REPO, f).split('\\').join('/');
         if (!idx.get(k)[tag].includes(rel)) idx.get(k)[tag].push(rel);
       }

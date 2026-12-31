@@ -73,7 +73,7 @@ function seedClaudeProfile(home, opts = {}) {
 // 1.2 s window) and two rows failed on it. A session (captureSession) takes each frame once its
 // output has been heard and has settled, and waits on `until` text for a reply. So a fixed
 // window is refused unless opts.fixedWindowBecause says why the clock itself is what is tested;
-// test/fixed-window-captures.test.cjs holds every such reason in test/** to an allowlist.
+// test/ci/fixed-window-captures.test.cjs holds every such reason in test/** to an allowlist.
 // The timed options belong to the fixed form only: a script run ignores them, so they are
 // refused there rather than silently doing nothing.
 const TIMED = ['sendHex', 'thenHex', 'signal', 'resize'];

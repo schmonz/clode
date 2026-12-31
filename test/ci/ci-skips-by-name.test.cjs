@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 // A CI STEP NEVER COUNTS SKIPS OR MATCHES A SKIP'S REASON TEXT. Skips are judged by test name, in one place:
 // test/ci-gates.cjs FILES, read by gates-ran-in-ci. A count goes green when one skip is traded for another, and goes
 // red when a legitimate one is added (ci 44629240081). A reason match goes red when the reason is reworded:
@@ -8,9 +8,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const WF = path.join(REPO, '.github', 'workflows');
 const COUNTED = [
   [/skipped[^\n]*\(\[0-9\]\+?\)/g, 'parses the reporter\'s skip count'],
@@ -52,7 +52,7 @@ test('ci-skips-by-name: both shapes are findings, and a comment that says "skipp
 });
 
 test('Blink runs online independently of the engines, with only the test reports uploaded', () => {
-  const { jobBlocks } = require('./ci-gates.cjs');
+  const { jobBlocks } = require('../ci-gates.cjs');
   const jobs = jobBlocks(fs.readFileSync(path.join(WF, 'ci.yml'), 'utf8'));
   const blink = jobs.get('linux-x64-blink');
   assert.ok(blink);

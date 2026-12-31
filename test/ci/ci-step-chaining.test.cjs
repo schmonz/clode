@@ -31,9 +31,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const CI = path.resolve(__dirname, '..', '.github', 'workflows', 'ci.yml');
+const CI = path.resolve(__dirname, '../..', '.github', 'workflows', 'ci.yml');
 
 // A step is a GATE when it runs a judgement: a node test, the suite, a repo check script, the
 // full-smoke action. Setup (checkout, installs, downloads, chmod) is not.
@@ -124,7 +124,7 @@ const MISATTRIBUTED = '  misattributed:\n    runs-on: ubuntu-latest\n    steps:\
   + '      - name: Install the Claude provider\n        run: npm i -g @anthropic-ai/claude-code@"$V"\n'
   + '      - name: mark the engine executable\n        run: chmod +x tjs\n'
   + '      - name: the native builder BUILDS THE PRODUCT\n        id: build\n        run: node --test test/e2e/clode-native.test.cjs\n'
-  + '      - name: full-binary oracle\n        id: oracle\n        if: ${{ !cancelled() }}\n        run: node --test test/oracle-binaries.test.cjs\n'
+  + '      - name: full-binary oracle\n        id: oracle\n        if: ${{ !cancelled() }}\n        run: node --test test/ci/oracle-binaries.test.cjs\n'
   + "      - name: SHIPPED ARTIFACT BROKEN\n        if: ${{ failure() && (steps.build.outcome == 'failure' || steps.oracle.outcome == 'failure') }}\n        run: echo broken\n"
   + "      - name: could not verify\n        if: ${{ failure() && !(steps.build.outcome == 'failure' || steps.oracle.outcome == 'failure') }}\n        run: echo unverified\n";
 
@@ -179,7 +179,7 @@ test('the verdict rule: the misattributing shape native-builder-oracle had fails
   assert.ok(half.some((f) => /the verdict "SHIPPED ARTIFACT BROKEN" blames build\/oracle without requiring setup "Install the Claude provider"/.test(f)), half.join('\n'));
   assert.ok(half.some((f) => /"full-binary oracle" runs anyway and is blamed by "SHIPPED ARTIFACT BROKEN", but does not require setup/.test(f)), half.join('\n'));
   const good = ided
-    .replace('        if: ${{ !cancelled() }}\n        run: node --test test/oracle', '        if: ${{ !cancelled() && ' + SETUP_OK + ' }}\n        run: node --test test/oracle')
+    .replace('        if: ${{ !cancelled() }}\n        run: node --test test/ci/oracle', '        if: ${{ !cancelled() && ' + SETUP_OK + ' }}\n        run: node --test test/ci/oracle')
     .replace('if: ${{ failure() && (steps.build', 'if: ${{ failure() && ' + SETUP_OK + ' && (steps.build');
   assert.deepStrictEqual(chainingFindings('jobs:\n' + good).findings, []);
   assert.match(chainingFindings('jobs:\n' + good.replace('steps.chmod.outcome', 'steps.chmd.outcome')).findings.join('\n'), /names steps\.chmd, which no step of this job has/);

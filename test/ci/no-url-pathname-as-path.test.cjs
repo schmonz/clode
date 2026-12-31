@@ -3,15 +3,15 @@
 // and reading through it is ENOENT (Windows CI 48241385343: the url-characterization runner could not read its
 // corpus). Scripts take fileURLToPath(import.meta.url), and a file run by the engine takes import.meta.dirname. This
 // refuses `.pathname` read off import.meta.url anywhere in the tracked sources.
-require('./suite-home.cjs');
+require('../suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const URL_PATHNAME = /import\.meta\.url\s*\)\s*\.pathname/;
 
 // I/O: every tracked source but this file and the vendored trees, as { file, text }.

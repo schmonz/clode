@@ -4,7 +4,7 @@
 // not account for?". 2.1.332's windowsPolicyValue existed only in the win32 carves, so only Windows CI saw it.
 const test = require('node:test');
 const assert = require('node:assert');
-const { everyCarveVerdict } = require('../scripts/lib/every-carve.cjs');
+const { everyCarveVerdict } = require('../../scripts/lib/every-carve.cjs');
 
 const call = (m) => `if(typeof Bun.ant?.${m}!=="function")return;`;
 

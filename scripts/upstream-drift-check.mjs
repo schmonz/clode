@@ -84,7 +84,7 @@ const SHIM = path.join(REPO, 'libexec', 'bun-shim.cjs');
 // An 'absent' entry that comes BACK is also a failure. Acceptances must not rot: if
 // upstream restores a site we gave up on, that is news, and the alternative is a
 // permanent excuse nobody revisits. This is the same both-directions rule that keeps
-// test/windows-path-ratchet.test.cjs honest.
+// test/ci/windows-path-ratchet.test.cjs honest.
 //
 // Adding a new hook to extract-claude-js.cjs without adding it here fails the
 // completeness check below. That is deliberate: the decision is cheap to make now and

@@ -13,10 +13,10 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { stripLineComments, discoverFilesByExt } = require('./source-scan.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const LIBEXEC = path.join(REPO, 'libexec');
 // os.tmpdir() (or a tmpdir() alias) and process.pid in the same path expression.
 const PID_IN_TMPDIR = /tmpdir\(\)[^;\n]{0,120}process\.pid/;

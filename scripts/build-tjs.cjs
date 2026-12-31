@@ -5029,7 +5029,7 @@ function checkHermeticDeps(enginePath) {
   // variable: fix round 1 caught an env-var read here that nothing in the
   // workflow ever set, whose fallback (outName, just "tjs" or "tjs.exe")
   // would have printed the SAME label on all 42 legs -- and the dead read
-  // also failed test/env-verdicts.test.cjs's inventory (every name shipped
+  // also failed test/ci/env-verdicts.test.cjs's inventory (every name shipped
   // code reads must have a recorded verdict). enginePath is already the
   // per-leg input this function was called with; deriving the label from it
   // needs no new name and no verdict entry at all.

@@ -66,7 +66,7 @@ const net = require('node:net');
 const { TLS_OPTIONS_HONOURED, UNSUPPORTED_TLS_OPTIONS, refuseTlsOptions, tlsEngineOptions, tlsVerifyError } = require('../internal/tls-options.cjs');
 
 // The keys node reads here are honoured, refused by name, or (the pool's, which this client does not have) exempt:
-// libexec/node-shim/internal/options.cjs, held to node's own list by test/options-census.test.cjs.
+// libexec/node-shim/internal/options.cjs, held to node's own list by test/ci/options-census.test.cjs.
 const { refuseOptions } = require('../internal/options.cjs');
 
 // node's agent.createConnection(options, cb) is net.createConnection(options): the socket of every request through

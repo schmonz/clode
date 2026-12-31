@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { validateScenario } = require('../bench/lib/scenario.cjs');
+const { validateScenario } = require('../../bench/lib/scenario.cjs');
 
 const good = {
   name: 'x',

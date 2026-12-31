@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { shouldInjectGuard, SUBCOMMANDS } = require('../libexec/update-guard.cjs');
+const { shouldInjectGuard, SUBCOMMANDS } = require('../../libexec/update-guard.cjs');
 
 test('shouldInjectGuard: default/model command injects, subcommands skip', () => {
   assert.strictEqual(shouldInjectGuard([]), true, 'interactive default');
@@ -17,7 +17,7 @@ test('shouldInjectGuard: default/model command injects, subcommands skip', () =>
 });
 
 // I1 (grep-native sandbox round 3): an option's VALUE is not a subcommand. The bundle's own rule decides which tokens
-// are values (libexec/update-guard.cjs's tables, gated against the carve by test/guard-subcommands-gate.test.cjs).
+// are values (libexec/update-guard.cjs's tables, gated against the carve by test/ci/guard-subcommands-gate.test.cjs).
 // Each row was measured on native 2.1.283 with `--help` after it: the root help means the model command.
 test('shouldInjectGuard: an option value that spells a subcommand is a value, not the subcommand (I1)', () => {
   assert.strictEqual(shouldInjectGuard(['--add-dir', 'config']), true, '--add-dir takes `config` (interactive)');
@@ -59,7 +59,7 @@ test('bridge-spawned model sessions ARE guarded (they carry --print)', () => {
 
 // C1 (grep-native sandbox round 3): the user's own --settings is merged with quaude's, not discarded. The rule is the
 // bundle's (libexec/update-guard.cjs, "THE USER'S --settings"); every literal below was measured on native 2.1.283.
-const ug = require('../libexec/update-guard.cjs');
+const ug = require('../../libexec/update-guard.cjs');
 const OURS = { hooks: { PreToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: '"/q" --clode-update-guard' }] }] },
   sandbox: { failIfUnavailable: true } };
 

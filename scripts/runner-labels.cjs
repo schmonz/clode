@@ -1,7 +1,7 @@
 'use strict';
 // GitHub-hosted runner image labels: the ONE list of labels this repo may run on, and the
 // labels GitHub has retired. Two readers:
-//   - test/runner-labels.test.cjs (offline, every push): every label used in .github/ and
+//   - test/ci/runner-labels.test.cjs (offline, every push): every label used in .github/ and
 //     scripts/tjs-legs.mjs must be in ALLOWED and must not be in RETIRED. A retired image
 //     becomes a named red finding in a quick test, not an instant "The configuration ...
 //     is not supported" cancel in the middle of a release.

@@ -56,7 +56,7 @@ function lines(screen) { return screen.replace(STRIP, '').split(/\r?\n/).map((l)
 function renderedAnswer(screen) { return replied(lines(screen).join('\n'), ANSWER); }
 
 // Drive one real turn under a PTY, as the developer's login lent to a HOME of its own (test/borrowed-login.cjs). The real
-// home (test/suite-home.cjs; exempt by name in test/suite-home-hermetic.test.cjs) is named only so that `security`
+// home (test/suite-home.cjs; exempt by name in test/ci/suite-home-hermetic.test.cjs) is named only so that `security`
 // finds their Keychain: nothing in it is written, and no setting, hook or MCP server of theirs is loaded.
 const lender = () => (realHome() || { HOME: os.homedir() }).HOME;
 async function liveTurn(cmd) {

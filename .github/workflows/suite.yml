@@ -16,7 +16,7 @@ name: suite
 # `release`). Both get byte-identical steps; there is no tier knob because there
 # is no legitimate reason for a tag to run a weaker suite than main does. `only`
 # picks rows, never steps: ci.yml's two calls add up to every row
-# (test/ci-artifact-needs.test.cjs holds that), and release.yml's one is every row.
+# (test/ci/ci-artifact-needs.test.cjs holds that), and release.yml's one is every row.
 #
 # ONE ROW DOES LESS AT A TAG: no release leg builds linux-x64-glibc (it is ciOnly in
 # scripts/tjs-legs.mjs: the published Linux engine is the static musl one), so the
@@ -37,7 +37,7 @@ on:
 
 # NO CLAUDE CODE IN THIS WORKFLOW UPDATES ITS OWN INSTALL (test/updater-off.cjs): the outermost ambient default, so
 # every process every job starts inherits it, scripts outside the test runner included. A test that exercises the
-# updater removes it by name (updaterOff(env, because)); test/autoupdater-off-gate.test.cjs holds every workflow to it.
+# updater removes it by name (updaterOff(env, because)); test/ci/autoupdater-off-gate.test.cjs holds every workflow to it.
 env:
   DISABLE_AUTOUPDATER: '1'
 
@@ -175,7 +175,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 update -qq
           # zsh and mandoc: the shadow rows source their snapshot under zsh too (23 tests skipped "zsh is not installed
           # on this host" in every job), and e2e-man renders the man page with mandoc (test/skip-classes.cjs). ccache:
-          # test/ccache-ci.test.cjs's scripts/ci-ccache.sh rows, which no job ran.
+          # test/ci/ccache-ci.test.cjs's scripts/ci-ccache.sh rows, which no job ran.
           sudo apt-get -o Acquire::Retries=3 install -y --no-install-recommends ugrep bfs zsh mandoc ccache
           for a in ugrep bfs zsh mandoc ccache; do
             command -v "$a" >/dev/null 2>&1 \
@@ -342,7 +342,7 @@ jobs:
           CLODE_GATES_REPORT: ${{ runner.temp }}/gates
         # The step's summary file is made for this step alone, by the runner's user and writable only by it, and `su`
         # hands its name on: a test that adds a line (test/gha-annotate.cjs) would die of EACCES. Root opens it here,
-        # because the hand-over step had a file of its own. (test/ci-matrix-reports.test.cjs holds this.)
+        # because the hand-over step had a file of its own. (test/ci/ci-matrix-reports.test.cjs holds this.)
         run: |
           chmod a+w "$GITHUB_STEP_SUMMARY"
           su node -s /bin/bash -c 'npm test'

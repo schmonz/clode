@@ -12,7 +12,7 @@
 // existence), and GH-hosted runner labels. It compares the manifest's pins
 // (ci tier = newest end, per the 2026-07-11 user decision) against the live
 // catalogs and exits nonzero on drift. Pure logic (cmpVersions/drift) is
-// characterized by test/check-guest-versions.test.cjs; the network sweep
+// characterized by test/ci/check-guest-versions.test.cjs; the network sweep
 // runs in CI only.
 import { createRequire } from 'node:module';
 import { legsFor } from './tjs-legs.mjs';
@@ -74,7 +74,7 @@ const VMACTIONS = new Set(['solaris', 'openindiana']);
 // alpine is exempt (its output is static, and the rootfs is not a versioned OS image);
 // native runs on the host. EXPORTED so a test can assert the checker's coverage is a
 // PROPERTY of the leg manifest rather than a list — the property that makes a bespoke
-// per-platform image watcher unnecessary (see test/check-guest-versions.test.cjs).
+// per-platform image watcher unnecessary (see test/ci/check-guest-versions.test.cjs).
 export const isVmLeg = (l) => !!l['guest-platform'] && !['native', 'alpine'].includes(l['guest-platform']);
 
 async function main() {

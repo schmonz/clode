@@ -31,7 +31,7 @@
 //   - PATH SEPARATORS. node binds node:path to its POSIX implementation during
 //     bootstrap, before any --require runs. `path.sep` stays '/' whatever
 //     process.platform says, so backslashes, drive letters and round 3's
-//     `C:\Program Files` split are OUT OF REACH. (test/forced-win32.test.cjs asserts
+//     `C:\Program Files` split are OUT OF REACH. (test/ci/forced-win32.test.cjs asserts
 //     this rather than trusting it.)
 //   - REAL TOOL BEHAVIOUR. lib.exe, cl.exe, cmd.exe, certutil, MSVC's archiver rules,
 //     Strawberry Perl's ccache — none of them are here. Round 1 and round 2 are out of
@@ -87,7 +87,7 @@ const PRELOAD = path.join(__dirname, 'forced-win32-preload.cjs');
 //
 // Its REAL_OS check then reads the TEST FILE and its test/ helpers only, not the production modules it requires. A
 // declaring file whose own test-side code still matches REAL_OS stays OUT, and spawnInjectedContradictions() names it
-// (test/forced-win32.test.cjs holds that list empty). WHY (fix round 1 of CI 44443821699, #2087): naude-entry.test.cjs
+// (test/ci/forced-win32.test.cjs holds that list empty). WHY (fix round 1 of CI 44443821699, #2087): naude-entry.test.cjs
 // injects spawn into runNaude for every first pass, yet was OUT because libexec/naude-entry.cjs requires
 // child_process at top level; its win32 policy branch went untested until a real Windows runner turned it red.
 const SPAWN_INJECTED = /^\s*\/\/\s*forced-win32: spawn-injected: \S.*$/m;
@@ -149,7 +149,7 @@ function spawnInjectedContradictions(testFiles, io = realIo) {
 // NO FILE LEAVES THE PASS SILENTLY (2026-11-19). A row added to test/launcher/update-guard-dir.test.cjs required
 // libexec/naude-entry.cjs. That module requires child_process, so the file's closure reached REAL_OS, and the whole
 // file dropped out of the derived set. The pass stayed green with 13 fewer tests. The derivation was right, but
-// nothing reported the drop. Two rules close that gap, and test/forced-win32.test.cjs gates both:
+// nothing reported the drop. Two rules close that gap, and test/ci/forced-win32.test.cjs gates both:
 //
 //   1. Some files are platform-sensitive, and their own test-side code never spawns, yet they are OUT because a
 //      production module in their closure spawns. Such a file counts as excluded ON PURPOSE only when it is named here
@@ -166,14 +166,14 @@ const AUDIT_PENDING = 'its production closure spawns, and its tests have not bee
 // declare "forced-win32: spawn-injected:", or give it a specific reason below) and delete it here. A NEW exclusion
 // states its own reason. BACKLOG.md names each and the audit that clears it.
 const AUDIT_PENDING_BASELINE = Object.freeze([
-  'test/bench-measure.test.cjs',
+  'test/ci/bench-measure.test.cjs',
   'test/build-gates/build-runner-gates.test.cjs',
   'test/build-gates/carve-probe-gates.test.cjs',
   'test/build-gates/render-build-graph-gates.test.cjs',
   'test/build/build-graph-ci.test.cjs',
   'test/build/build-graph-render.test.cjs',
   'test/shim/bunffi.test.cjs',
-  'test/cell-profile-diff.test.cjs',
+  'test/ci/cell-profile-diff.test.cjs',
   'test/build/clode-build-args.test.cjs',
   'test/build/clode-build-smoke-home.test.cjs',
   'test/build/clode-build-spinner.test.cjs',
@@ -182,14 +182,14 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/launcher/clode-paths.test.cjs',
   'test/build/clode-target-build.test.cjs',
   'test/launcher/clode-watch.test.cjs',
-  'test/env-verdicts.test.cjs',
+  'test/ci/env-verdicts.test.cjs',
   'test/build/extract-autoupdater.test.cjs',
   'test/build/extract-cache-key.test.cjs',
   'test/build/graph-require-rewrite.test.cjs',
   'test/build/host-provision.test.cjs',
-  'test/native-oracle.test.cjs',
+  'test/ci/native-oracle.test.cjs',
   'test/shim/node-shim-buffer-lite.test.cjs',
-  'test/paint-probe.test.cjs',
+  'test/ci/paint-probe.test.cjs',
   'test/build/platform-tag.test.cjs',
   'test/shim/rg-stream.test.cjs',
   'test/runtimes/node/sea-sign.test.cjs',

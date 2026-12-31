@@ -45,13 +45,13 @@
 // write time), so the retired mtime-vs-highest ordering no longer has anything to
 // choose between — see the task-8 report for the full trace.
 const fs = require('node:fs');
-const { userCacheDir } = require('./suite-home.cjs');
+const { userCacheDir } = require('../suite-home.cjs');
 const os = require('node:os');
 const path = require('node:path');
-const { SUBCOMMANDS } = require('../libexec/update-guard.cjs');
-const { pinnedVersion } = require('./provider-resolve.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { tjsPath } = require('./node-shim-helper.cjs');
+const { SUBCOMMANDS } = require('../../libexec/update-guard.cjs');
+const { pinnedVersion } = require('../provider-resolve.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
 
 // The CACHED carve for the version UPSTREAM_PIN names — never "highest cached"
 // (see the dated note above) and never mtime. Returns { carveFile, split, version }
@@ -91,10 +91,10 @@ function stagedPinnedCarve(pin) {
   const bin = process.env.CLODE_PROVIDER_BIN;
   if (!bin || !fs.existsSync(bin)) return null;
   let stage;
-  try { stage = require('./oracle-models.cjs').stageCli(bin); } catch (_) { return null; }
+  try { stage = require('../oracle-models.cjs').stageCli(bin); } catch (_) { return null; }
   const graph = path.join(stage.cacheDir, 'graph.json');
   if (!fs.existsSync(graph)) return null;
-  const { BUNDLE_VERSION } = require('../libexec/extract-claude-js.cjs');
+  const { BUNDLE_VERSION } = require('../../libexec/extract-claude-js.cjs');
   const g = JSON.parse(fs.readFileSync(graph, 'utf8'));
   let version = null;
   for (const body of Object.values(g.sources || {})) {
@@ -279,7 +279,7 @@ function scanOptionTable({ sources, table }) {
     note: `${eager.value.size}/${eager.variadic.size}/${eager.optional.size} eager-scanner options, ${root.count} commander root option specs` };
 }
 
-const ug = require('../libexec/update-guard.cjs');
+const ug = require('../../libexec/update-guard.cjs');
 const optionTableGuard = defineGuard({
   name: 'guard-option-table-gate',
   // Measured on the pinned 2.1.283 carve: 84 value + 11 variadic + 14 optional = 109. The floor catches a scan that

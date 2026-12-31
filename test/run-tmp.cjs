@@ -74,7 +74,7 @@ function writableDir(d) {
 
 // Where a root may go: the original temp dir; /tmp off Windows (see the header); and the CI runner's own temp dir when
 // the host names one (RUNNER_TEMP). A Windows TEMP is C:\Users\<user>\AppData\Local\Temp, INSIDE the real home, so
-// the suite home made there was inside the developer's home (test/suite-home-hermetic.test.cjs, "the suite home is
+// the suite home made there was inside the developer's home (test/ci/suite-home-hermetic.test.cjs, "the suite home is
 // not inside the real one"). That check passed only while the root carried the runner's 8.3 alias (C:\Users\RUNNER~1),
 // which a textual prefix test does not see as C:\Users\runneradmin; once rootParent took the long name (fb01301) the
 // containment showed (CI windows-latest on 26149c8). RUNNER_TEMP (D:\a\_temp on a GitHub runner) is outside the home,

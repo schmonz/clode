@@ -57,7 +57,7 @@ function specsFor(moduleName) {
   return [moduleName, `node:${moduleName}`];
 }
 
-// WHICH BYTES TO SCAN — the same lesson test/guard-subcommands-gate.test.cjs
+// WHICH BYTES TO SCAN — the same lesson test/ci/guard-subcommands-gate.test.cjs
 // learned on 2026-08-29. From 2.1.243 the staged `cli.cjs` is not a carve, it is
 // a GRAPH RUNNER clode generates, and it carries every module's source as a JSON
 // string inside a JS string literal — so `from"fs"` arrives as `from\\\"fs\\\"`

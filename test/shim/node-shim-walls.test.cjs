@@ -70,7 +70,7 @@ test('module.isBuiltin agrees with host node, and with our own builtinModules', 
 // PROBE vs WALL. clode's generated per-specifier shims read every name the bundle
 // imports at module-init and defer any failure to the CALL. Correct — but the read still
 // reaches these traps, so a quaude that never opened a plugin sandbox was reporting
-// vm.SourceTextModule as a wall it "exercised", and test/oracle-binaries.test.cjs failed
+// vm.SourceTextModule as a wall it "exercised", and test/ci/oracle-binaries.test.cjs failed
 // a target that had just completed a full agentic turn. Third instrument fault of the
 // day; the product was right every time.
 //

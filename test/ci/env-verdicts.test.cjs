@@ -15,11 +15,11 @@
 //      same thing that nobody compares is how this was catchable and uncaught.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { indexEnvReads } = require('./env-inventory.cjs');
-const { VERDICTS, VERDICT_KINDS } = require('./env-verdicts.cjs');
-const { INDIRECT_SITES, findIndirectEnvSites, indirectLiteralAudit } = require('./env-indirect.cjs');
-const { SAFE_GATE_NAMES } = require('./environment-stamp.cjs');
-const { surfaceFor } = require('../libexec/cli-surface.cjs');
+const { indexEnvReads } = require('../env-inventory.cjs');
+const { VERDICTS, VERDICT_KINDS } = require('../env-verdicts.cjs');
+const { INDIRECT_SITES, findIndirectEnvSites, indirectLiteralAudit } = require('../env-indirect.cjs');
+const { SAFE_GATE_NAMES } = require('../environment-stamp.cjs');
+const { surfaceFor } = require('../../libexec/cli-surface.cjs');
 
 test('every name shipped code reads has a verdict, and every verdict names a real name', () => {
   const idx = indexEnvReads();

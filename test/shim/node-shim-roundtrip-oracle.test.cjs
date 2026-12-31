@@ -6,7 +6,7 @@
 //   quaude-model = cli.cjs under tjs + shim  -> the SUBJECT (our node-shim)
 //
 // This is what `clode build naude` and `clode build` produce, minus the
-// packaging (test/oracle-binaries.test.cjs proves the packaged binaries agree
+// packaging (test/ci/oracle-binaries.test.cjs proves the packaged binaries agree
 // with these models). Nothing here touches scripts/stage0.mjs or CLODE_ENGINE: the
 // builder-only surface has no runner, and the gate that guards quaude's shim
 // must outlive it.
@@ -47,7 +47,7 @@ function freshHome() {
 // `...process.env` below already carries the shadow — nothing file-local to add.
 // See test/run.mjs's own comment for why a PREPENDED stub dir (not an emptied
 // PATH) is required to shadow `security` without also losing rg/bfs/ugrep/git/sh
-// resolution, and test/central-security-stub.test.cjs for the positive-control
+// resolution, and test/ci/central-security-stub.test.cjs for the positive-control
 // proof that a spawned child actually reaches the stub.
 function mockEnv(mock, home = freshHome()) {
   return {

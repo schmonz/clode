@@ -7,7 +7,7 @@
 // /tui relaunch drew into a pipe: a dead terminal), https.Agent ignored `ca` (an untrusted server accepted). Each
 // was a key node reads and the shim did not, with no error, so the divergence was invisible until someone looked.
 //
-// THE RATCHET is test/options-census.test.cjs: the keys node reads at each entry point are derived from node's own
+// THE RATCHET is test/ci/options-census.test.cjs: the keys node reads at each entry point are derived from node's own
 // source (test/fixtures/options-census-node-derive.cjs, recorded in test/fixtures/options-census-node.json), and a
 // key in that list that this table neither honours nor refuses goes red, naming it; so does a key named here that
 // node no longer reads. bun-shim keeps the same table for Bun's own option objects (libexec/bun-shim.cjs).

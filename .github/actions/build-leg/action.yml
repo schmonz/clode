@@ -225,7 +225,7 @@ runs:
         #          avoids by moving TMPDIR and the CMake build dir out of the workspace.
         #   qemu   the engine bakes inside a TCG-emulated sparc guest from a hand-written
         #          cc/gmake recipe that never runs build-tjs.cjs, over a serial console.
-        # Both exclusions are stated in test/ccache-ci.test.cjs's EXEMPT rather than being
+        # Both exclusions are stated in test/ci/ccache-ci.test.cjs's EXEMPT rather than being
         # silently absent from a list.
         #
         # WINDOWS IS OFF, and not as an afterthought: the two MSVC legs are the ones
@@ -354,7 +354,7 @@ runs:
     # ELSE that needs that answer (scripts/templates-drift.mjs, which asks
     # whether the PUBLISHED engine templates were built from these same sources)
     # would have had to copy it, and a copied list is a list that drifts —
-    # see test/release-gate-globs.test.cjs for what that costs. So the list moved
+    # see test/ci/release-gate-globs.test.cjs for what that costs. So the list moved
     # into scripts/engine-recipe.cjs and this reads it from there. Node is
     # already required on the host before this point (the asset-name step runs
     # canonical-name.cjs), and git is present from actions/checkout.
@@ -391,7 +391,7 @@ runs:
     # makes the engine cache all-or-nothing; keying this on it too would zero the ccache
     # on precisely the events where ccache is the only thing that can help (an
     # orchestration file joins engine-recipe.cjs's FILES, every leg's key moves, and not
-    # one translation unit changed). test/ccache-ci.test.cjs fails if it ever creeps in.
+    # one translation unit changed). test/ci/ccache-ci.test.cjs fails if it ever creeps in.
     #
     # KEEPING THE BUILD-ENVIRONMENT AXES (image, guest-version, SDK, floor, cross image),
     # though ccache would be SAFE without them: unlike the raw-artifact cache above, a
@@ -965,7 +965,7 @@ runs:
     # store), and under a run-scoped key so it is actually written — an exact-key hit
     # writes nothing back, which would freeze this cache at its first, coldest content.
     # Key repeated verbatim rather than referenced: composite actions have no way to name
-    # a previous step's cache key, and test/ccache-ci.test.cjs checks BOTH copies for the
+    # a previous step's cache key, and test/ci/ccache-ci.test.cjs checks BOTH copies for the
     # two properties that matter (no recipe hash, run-scoped).
     - name: Save the ccache
       if: steps.tjs-cache.outputs.cache-hit != 'true' && steps.mode.outputs.ccache == '1'

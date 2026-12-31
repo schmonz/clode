@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { comparePaintResults } = require('../scripts/lib/paint-probe.cjs');
-const { paintCorpus, PAINT_PARTS } = require('../scripts/lib/paint-corpus.cjs');
+const { comparePaintResults } = require('../../scripts/lib/paint-probe.cjs');
+const { paintCorpus, PAINT_PARTS } = require('../../scripts/lib/paint-corpus.cjs');
 
 test('identical paint results compare clean and count every op', () => {
   const sc = [{ part: 'ascii', w: 5, h: 1, ops: [{ seg: 'ab', x: 0, y: 0 }] }];

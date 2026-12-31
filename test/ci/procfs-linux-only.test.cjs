@@ -32,7 +32,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 const PID = 4242;
 const OTHER_PID = 999;
@@ -101,7 +101,7 @@ function loadShim(fsShimSrc, { platform, fss, hostPath }) {
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  const req = require('./fs-shim-sandbox.cjs').shimRequire(sandbox, engineConstants);
+  const req = require('../fs-shim-sandbox.cjs').shimRequire(sandbox, engineConstants);
   sandboxRequire = !hostPath ? req
     : (id) => (/^(node:)?path$/.test(String(id)) ? path[hostPath] : req(id));
   vm.runInContext(
@@ -198,7 +198,7 @@ const shimOf = (hideExpr) => `
 const guard = defineGuard({
   name: 'procfs-linux-only',
   read: () => ({
-    fsShimSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/fs.cjs'), 'utf8'),
+    fsShimSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/fs.cjs'), 'utf8'),
   }),
   scan: scanProcFdRule,
   // 3 non-Linux platforms x (11 refused + 8 reaching), then all 19 on Linux.
@@ -234,7 +234,7 @@ test('regression: letting a WRITE open of one descriptor through is caught', () 
 
 // The promises and callback forms: guard.cjs's scan() is synchronous, so these are
 // asserted directly against the real fs.cjs, as win-fs-rename-guard does for rename.
-const FS_SRC = fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/fs.cjs'), 'utf8');
+const FS_SRC = fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/fs.cjs'), 'utf8');
 const ASYNC_REFUSED = [
   ['promises.readlink', (s) => s.promises.readlink(FD)],
   ['promises.lstat', (s) => s.promises.lstat('/proc/self/fd')],

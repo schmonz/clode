@@ -8,7 +8,7 @@
 // Every fixture here is built in-line: no files, no repo paths, no I/O of any kind.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { throwsAsFindings } = require('./throws-as-findings.cjs');
+const { throwsAsFindings } = require('../throws-as-findings.cjs');
 
 test('a gate that does not throw produces no findings, and reports what it examined', () => {
   assert.deepStrictEqual(throwsAsFindings(() => {}, [], { examined: 7 }),

@@ -1,10 +1,10 @@
-// test/tree-guard.test.cjs
+// test/ci/tree-guard.test.cjs
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const G = require('./tree-guard.cjs');
+const G = require('../tree-guard.cjs');
 
 function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'tree-guard-')); }
 

@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('./self-signed-cert.cjs');
+const { selfSignedCert } = require('../self-signed-cert.cjs');
 
 const MISSING = path.join(os.tmpdir(), 'clode-no-such-dir', 'openssl.cnf');
 const withMissingConf = (fn) => {

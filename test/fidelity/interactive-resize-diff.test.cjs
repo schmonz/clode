@@ -68,7 +68,7 @@ before(async () => {
   try { const n = naudeBeside(native); if (n.skip) NAUDE.skip = n.skip; else naude = n.path; } catch (e) { NAUDE.broken = e; }
   // Start wide (100); once boot has settled, resize down to 60 cols; take the frame once the
   // reflow the resize causes has been painted and has settled. It used to resize at a fixed 5 s
-  // and read the screen at 9 s, a guess a loaded box outruns (test/fixed-window-captures.test.cjs).
+  // and read the screen at 9 s, a guess a loaded box outruns (test/ci/fixed-window-captures.test.cjs).
   const opts = { rows: 40, cols: 100, script: [{ label: 'narrow', resize: `${NARROW}x40` }], env: { DISABLE_AUTOUPDATER: '1', ...RENDERER.env } };
   // A FRESH, identically seeded sandbox per side, as interactive-render-diff's: what an earlier side wrote in a shared
   // HOME would decide what a later one paints.

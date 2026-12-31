@@ -26,9 +26,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const { defineGuard, guardTests } = require('./guard.cjs');
-const F = require('./forced-win32.cjs');
-const REPO = path.join(__dirname, '..');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const F = require('../forced-win32.cjs');
+const REPO = path.join(__dirname, '../..');
 const mkdtemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clode-forced-win32-'));
 
 const T = path.resolve(path.sep === '\\' ? 'C:\\t' : '/t');
@@ -234,7 +234,7 @@ test('CONTROL: a file that throws at require time, and one with no tests, are RE
     const fine = w('fine.test.cjs', "require('node:test').test('fine', () => {});\n");
     const env = { ...process.env };
     for (const k of Object.keys(env)) if (k.startsWith('NODE_TEST_')) delete env[k];
-    const run = (...files) => spawnSync(process.execPath, [path.join(__dirname, 'forced-win32.cjs'), '--run', ...files],
+    const run = (...files) => spawnSync(process.execPath, [path.join(__dirname, '..', 'forced-win32.cjs'), '--run', ...files],
       { env, encoding: 'utf8' });
     const red = run(throws, empty, fine);
     assert.notStrictEqual(red.status, 0, red.stdout + red.stderr);
@@ -342,7 +342,7 @@ test('declared injected, really spawns', () => { if (process.platform === 'win32
 
 test('CONTROL: the honest declarer, test/runtimes/node/naude-entry.test.cjs, stays GREEN under the trap',
   { skip: NO_FORCING_ON_WIN32 }, () => {
-  const r = runTestFile(path.join(__dirname, 'runtimes/node/naude-entry.test.cjs'), true);
+  const r = runTestFile(path.join(__dirname, '..', 'runtimes/node/naude-entry.test.cjs'), true);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /a real spawn in a forced run/);
 });
@@ -395,8 +395,8 @@ const WIRING_GUARD = defineGuard({
   name: 'forced-win32-wiring',
   floor: 7,
   read: () => ({
-    pass: fs.readFileSync(path.join(__dirname, 'forced-win32.cjs'), 'utf8'),
-    run: fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8'),
+    pass: fs.readFileSync(path.join(__dirname, '..', 'forced-win32.cjs'), 'utf8'),
+    run: fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8'),
   }),
   scan: (i) => {
     const findings = [];

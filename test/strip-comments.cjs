@@ -1,5 +1,5 @@
 'use strict';
-// The comment-stripping tokenizer, split out of test/windows-path-ratchet.test.cjs
+// The comment-stripping tokenizer, split out of test/ci/windows-path-ratchet.test.cjs
 // (its original home) because a second test file (test/build/depscan.test.cjs) now needs
 // the same primitive. Requiring one node:test file from another re-registers every
 // test it declares, so they run twice and report twice -- the reason

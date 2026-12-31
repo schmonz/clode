@@ -97,7 +97,7 @@ const FSS = (() => {
   return gated;
 })();
 const path = require('node:path');
-// The options each fs entry point honours or refuses by name (test/options-census.test.cjs holds it to node's list).
+// The options each fs entry point honours or refuses by name (test/ci/options-census.test.cjs holds it to node's list).
 const { refuseOptions } = require('../internal/options.cjs');
 const td = new TextDecoder();
 const te = new TextEncoder();

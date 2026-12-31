@@ -10,7 +10,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { probeEnv } = require('../scripts/lib/probe-env.cjs');
+const { probeEnv } = require('../../scripts/lib/probe-env.cjs');
 
 // 3b5f2d1's allowlist, verbatim.
 const COPIED = ['PATH', 'Path', 'SystemRoot', 'SYSTEMROOT', 'windir', 'WINDIR', 'ComSpec', 'PATHEXT', 'SystemDrive',

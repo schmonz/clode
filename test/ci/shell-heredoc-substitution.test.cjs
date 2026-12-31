@@ -5,15 +5,15 @@
 // the HOST, from the checkout (it died of a broken npm, then of EACCES: noise that looked like someone else's,
 // 2026-12-06/07). Every tracked shell script is read here: a backtick in an unquoted heredoc's text, or a $( on a
 // comment line of one, is a finding (escape it as \` or \$(, or quote the delimiter if nothing in it must expand).
-require('./suite-home.cjs');
+require('../suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // -> [{ line, text, why }] for one script's text
 function heredocSubstitutions(src) {

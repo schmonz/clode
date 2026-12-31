@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const RC = require('./run-crashes.cjs');
+const RC = require('../run-crashes.cjs');
 
 const scratch = (t) => {
   const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'run-crashes-')));
@@ -15,12 +15,12 @@ const scratch = (t) => {
 
 // The block the full suite on 61d7dae printed (2026-11-20), and a plain failure beside it.
 const TAP = [
-  '# Subtest: test/procfs-linux-only.test.cjs',
-  'not ok 301 - test/procfs-linux-only.test.cjs',
+  '# Subtest: test/ci/procfs-linux-only.test.cjs',
+  'not ok 301 - test/ci/procfs-linux-only.test.cjs',
   '  ---',
   '  duration_ms: 377.331459',
   "  type: 'test'",
-  "  location: '/w/test/procfs-linux-only.test.cjs:1:1'",
+  "  location: '/w/test/ci/procfs-linux-only.test.cjs:1:1'",
   "  failureType: 'testCodeFailure'",
   '  exitCode: ~',
   "  signal: 'SIGSEGV'",
@@ -36,8 +36,8 @@ const TAP = [
 
 test('crashedFiles names each file whose process died of a signal, and not an ordinary failure', () => {
   const c = RC.crashedFiles(TAP);
-  assert.deepStrictEqual(c.map((x) => [x.file, x.signal]), [['test/procfs-linux-only.test.cjs', 'SIGSEGV']]);
-  assert.match(c[0].block, /^not ok 301 - test\/procfs-linux-only\.test\.cjs\n[\s\S]*signal: 'SIGSEGV'[\s\S]*\.\.\.$/);
+  assert.deepStrictEqual(c.map((x) => [x.file, x.signal]), [['test/ci/procfs-linux-only.test.cjs', 'SIGSEGV']]);
+  assert.match(c[0].block, /^not ok 301 - test\/ci\/procfs-linux-only\.test\.cjs\n[\s\S]*signal: 'SIGSEGV'[\s\S]*\.\.\.$/);
   assert.deepStrictEqual(RC.crashedFiles(TAP.replace("  signal: 'SIGSEGV'\n", '')), [], 'CONTROL: no signal, no crash');
   assert.deepStrictEqual(RC.crashedFiles(''), []);
 });
@@ -54,7 +54,7 @@ test('keepCrashes keeps the TAP block, the run\'s diagnostic reports and the sys
   assert.strictEqual(kept[0].kept, path.join(original, RC.CRASHES_DIR, '20261120T101010Z-7-procfs-linux-only.test.cjs'));
   assert.deepStrictEqual(kept[0].held, ['node-2026-11-20-101010.ips', 'report.20261120.1.json', 'tap.txt']);
   assert.match(fs.readFileSync(path.join(kept[0].kept, 'tap.txt'), 'utf8'), /signal: 'SIGSEGV'/);
-  assert.match(RC.crashLines(kept)[0], /^run: CRASH: test\/procfs-linux-only\.test\.cjs died of SIGSEGV; evidence kept in .*\(node-.*\.ips, report.*\.json, tap\.txt\)$/);
+  assert.match(RC.crashLines(kept)[0], /^run: CRASH: test\/ci\/procfs-linux-only\.test\.cjs died of SIGSEGV; evidence kept in .*\(node-.*\.ips, report.*\.json, tap\.txt\)$/);
   // CONTROL: a pass without a crash keeps nothing
   assert.deepStrictEqual(RC.keepCrashes('ok 1 - x', { original, diagDir, since: 0 }), []);
 });

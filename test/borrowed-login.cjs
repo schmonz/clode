@@ -182,7 +182,7 @@ function replies(text) {
 // Is one of them `answer` and nothing more (a full stop aside).
 const replied = (text, answer) => replies(text).some((r) => r === answer || r === `${answer}.`);
 
-// ONE TURN AS THAT LOGIN, under a PTY. EACH STEP WAITS FOR ITS ANSWER, NOT A CLOCK (test/fixed-window-captures.test.cjs):
+// ONE TURN AS THAT LOGIN, under a PTY. EACH STEP WAITS FOR ITS ANSWER, NOT A CLOCK (test/ci/fixed-window-captures.test.cjs):
 // the prompt once boot has settled, held until it is in the input; Enter, held until `answer` is on screen and output has
 // then settled, for up to 40 s (a side that is logged out or offline never paints it, and the frame at the cap says so).
 // `env`: what this run adds (the stated renderer; a test's mock API). -> { text, frame, problem, lenderRefused, frames }

@@ -8,7 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 
 let mod;
-test.before(async () => { mod = await import('../scripts/check-guest-versions.mjs'); });
+test.before(async () => { mod = await import('../../scripts/check-guest-versions.mjs'); });
 
 test('cmpVersions orders the catalog formats we actually see', () => {
   const { cmpVersions } = mod;
@@ -43,7 +43,7 @@ test('drift: newer catalog version than the pin is reported; equal/older is not'
 // question of the same catalog, but against the PIN, so it cannot go stale that way.
 test('every VM leg in the ci tier is covered by the checker (no leg needs a bespoke watcher)', async () => {
   const { isVmLeg } = mod;
-  const { legsFor } = require('../scripts/tjs-legs.mjs');
+  const { legsFor } = require('../../scripts/tjs-legs.mjs');
   const ci = legsFor('ci');
   // A guest-platform that is not the host and not the static-output alpine builder is a
   // real guest image with a catalog behind it.

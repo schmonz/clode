@@ -6,10 +6,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const RT = require('./run-tmp.cjs');
-const RR = require('./run-tmp-runs.cjs');
+const RT = require('../run-tmp.cjs');
+const RR = require('../run-tmp-runs.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 function scratch(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tmp-'));
@@ -297,7 +297,7 @@ function plantedFile(t, body) {
   // a fresh `node --test` of its own: without NODE_TEST_CONTEXT (this file's), which would make it skip running files
   const env = { ...process.env, [RT.ROOT_ENV]: root };
   delete env.NODE_TEST_CONTEXT;
-  const r = spawnSync(process.execPath, ['--require', path.join(__dirname, 'file-tmpdir-preload.cjs'), '--test', file], {
+  const r = spawnSync(process.execPath, ['--require', path.join(__dirname, '..', 'file-tmpdir-preload.cjs'), '--test', file], {
     encoding: 'utf8', env, timeout: 60000,
   });
   return { r, root };
@@ -312,7 +312,7 @@ test('CONTROL: a test file that leaves a chmod 0 directory in its temp dir fails
 });
 
 test('the same file passes once its test removes the tree with removeTree (or gives the permission back)', { skip: SHUT_SKIP }, (t) => {
-  const remove = `require(${JSON.stringify(path.join(__dirname, 'run-tmp.cjs'))}).removeTree(path.join(os.tmpdir(), 'case'));`;
+  const remove = `require(${JSON.stringify(path.join(__dirname, '..', 'run-tmp.cjs'))}).removeTree(path.join(os.tmpdir(), 'case'));`;
   const { r } = plantedFile(t, LEAVE_SHUT.replace('%s', remove));
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout + r.stderr, /run-tmp:/);
@@ -360,5 +360,5 @@ test('a leaked entry is reported with when it was made', () => {
   assert.match(v.lines[0], /\(e\.g\. claude-1001, which holds \[\], made 2026-12-08T21:02:13\.000Z\)/);
   const t = Date.parse(RT.bornAt(__dirname));
   assert.ok(Number.isFinite(t) && t < Date.now() + 1000, String(t));
-  assert.strictEqual(RT.bornAt(path.join(__dirname, 'no-such-entry-here')), null);
+  assert.strictEqual(RT.bornAt(path.join(__dirname, '..', 'no-such-entry-here')), null);
 });

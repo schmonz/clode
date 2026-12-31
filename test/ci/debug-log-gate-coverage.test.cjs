@@ -21,10 +21,10 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { stripComments } = require('./strip-comments.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { stripComments } = require('../strip-comments.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const SPAWNS = [
   /(?<!function )\bbuiltQuaude\(\)/,
   /\brunQuaudeModel(?:Async)?\b/,   // a call, or the runner taken by name (apicheck's `models.runQuaudeModel`)
@@ -35,21 +35,21 @@ const READS = /\b(?:driveTool|captureSessions|captureFrames|assertDebugLogClean|
 const CHOKE_POINTS = ['test/tool-driver.cjs', 'test/frame-oracle.cjs'];
 // The gate's own files, and the definitions the patterns name (built-binary defines builtQuaude, oracle-models the
 // quaude-model runners, live-frame-gate quaudeBesideNative): a definition is not a run.
-const NOT_HARNESS = new Set(['test/debug-log-gate.cjs', 'test/debug-log-gate-coverage.test.cjs',
+const NOT_HARNESS = new Set(['test/debug-log-gate.cjs', 'test/ci/debug-log-gate-coverage.test.cjs',
   'test/built-binary.cjs', 'test/oracle-models.cjs', 'test/live-frame-gate.cjs']);
 
 // { file: why its quaude run has no debug log to read }. Each is a decision; keep it to runs that are not a Claude
 // Code session (a version string, a build, ripgrep) or that cannot write one.
 const EXEMPT = Object.freeze({
   'test/e2e/built-binary.test.cjs': 'checks builtQuaude() returns a real executable; it runs no session',
-  'test/oracle-models.test.cjs': 'drives the quaude-model runners against a FAKE spawn (argv and env shape); no quaude runs',
+  'test/ci/oracle-models.test.cjs': 'drives the quaude-model runners against a FAKE spawn (argv and env shape); no quaude runs',
   'test/e2e/live-frame-gate.test.cjs': 'unit tests of the gate\'s version check against fake binaries; no session runs',
   'test/runtimes/tjs/tjs-tls-trust.test.cjs': 'runs the built quaude with --version only (its boot-time CA-bundle guard, read through '
     + 'a CLODE_PROBE script): no session, so no debug log',
   'test/e2e/credential-store-attempted.test.cjs': 'a probe of the credential-store call the bundle makes BEFORE any request, '
     + 'pointed at an unroutable API (127.0.0.1:1) on purpose: its log is connection refusals by design, and the probe '
     + 'runs inside a guard (defineGuard) whose verdict is the security(1) call, not the turn',
-  'test/keychain-capability.test.cjs': 'drives upstream\'s credential STORE from an entry module of its own added to '
+  'test/ci/keychain-capability.test.cjs': 'drives upstream\'s credential STORE from an entry module of its own added to '
     + 'the staged graph (mutate, then readAsync, with a fake security on PATH): no Claude Code session runs, so no '
     + 'debug log is written',
   'scripts/probe-run.mjs': 'a profiler: it runs scripts/apicheck.mjs\'s corpus through a TAPPED runner to count shim '

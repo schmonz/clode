@@ -1,4 +1,4 @@
-// test/no-clode-self.test.cjs — the update path no longer depends on CLODE_SELF.
+// test/ci/no-clode-self.test.cjs — the update path no longer depends on CLODE_SELF.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
@@ -28,7 +28,7 @@ function walk(dir) {
 }
 
 test('retired CLODE_SELF/targetUpdate rebuild surface is gone from libexec/scripts/bin', () => {
-  const repo = path.resolve(__dirname, '..');
+  const repo = path.resolve(__dirname, '../..');
   const hits = [];
   for (const d of ['libexec', 'scripts', 'bin']) {
     const abs = path.join(repo, d);

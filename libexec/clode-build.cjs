@@ -324,7 +324,7 @@ function specifierPackageName(spec) {
 // this gate exists to prevent.
 //
 // Fixed the same way as test/shim/node-shim-wall-tripwires.test.cjs and
-// test/guard-subcommands-gate.test.cjs: read graph.json's `sources` map
+// test/ci/guard-subcommands-gate.test.cjs: read graph.json's `sources` map
 // directly when it rides beside `file` — real strings, no escape level to
 // track — instead of grepping the runner. Falls back to a raw latin1 read (1
 // char == 1 byte, same convention as extract-claude-js.cjs) for bun-shim.cjs

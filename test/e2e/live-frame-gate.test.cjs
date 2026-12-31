@@ -41,7 +41,7 @@ test('liveFrameGate: with every precondition met, a missing native is its own na
 });
 
 // The wiring, measured where it matters: a file the full suite runs sees the declaration.
-// Detected the way test/central-security-stub.test.cjs detects test/run.mjs (the stub dir
+// Detected the way test/ci/central-security-stub.test.cjs detects test/run.mjs (the stub dir
 // only it exports), so this skips under a bare `node --test`.
 test('test/run.mjs declares the full suite to every file it runs', (t) => {
   if (!process.env.CLODE_TEST_SECURITY_STUB_DIR) { t.skip('not running under test/run.mjs'); return; }

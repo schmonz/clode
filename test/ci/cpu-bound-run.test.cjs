@@ -2,7 +2,7 @@
 // test/cpu-bound-run.cjs: a bound on the work a child does (CPU), a stall detector, and a wall ceiling, each named.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { runCpuBounded, parsePsTime, treeOf } = require('./cpu-bound-run.cjs');
+const { runCpuBounded, parsePsTime, treeOf } = require('../cpu-bound-run.cjs');
 
 const NO_PS = process.platform === 'win32' ? 'ps(1) is POSIX; on Windows only the wall ceiling applies' : false;
 const node = (code) => [process.execPath, ['-e', code]];

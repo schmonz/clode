@@ -357,7 +357,7 @@ test('parseNodesArg: --embed-node alone inherits --blobgen-node for blob-gen onl
 // resolveBuildNodes: the header's documented standalone contract — "a plain
 // `node scripts/build-naude.mjs --cli <staged cli.cjs>` still builds a working
 // naude" — means neither node flag given must default BOTH roles to the
-// running node, not hard-fail. test/oracle-binaries.test.cjs:38 relies on
+// running node, not hard-fail. test/ci/oracle-binaries.test.cjs:38 relies on
 // exactly this (calls build-naude with bare --cli, no --node).
 test('resolveBuildNodes: neither flag given -> both default to the running node (bare --cli contract)', async () => {
   const { resolveBuildNodes } = await import('../../../scripts/build-naude.mjs');

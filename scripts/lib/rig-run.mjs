@@ -25,7 +25,7 @@ export const TIMEOUT_SCALE = 3;
 
 // THE LANES: disjoint sets of tests by name, their records unioned. The unit is one `run`: a node --test process whose
 // file test/file-watchdog.cjs limits to 1800 s. Every heavy turn is its own run (agentic-grep-glob's six took 2750 s
-// serially under TCG, CI 44782406152). test/evidence-lanes.test.cjs proves every test of FILES runs exactly once.
+// serially under TCG, CI 44782406152). test/ci/evidence-lanes.test.cjs proves every test of FILES runs exactly once.
 const TL = 'test/fidelity/tools-local.test.cjs';
 const AG = 'test/fidelity/agentic-grep-glob.test.cjs';
 const WF = 'test/fidelity/webfetch.test.cjs';

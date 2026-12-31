@@ -95,7 +95,7 @@ test('driveArgs: the harness is the one THIS process resolves, whatever temp dir
   assert.strictEqual(args[args.indexOf('--harness') + 1], HARNESS);
 });
 
-// THE MECHANISM under test/fixed-window-captures.test.cjs: every capture goes through driveArgs,
+// THE MECHANISM under test/ci/fixed-window-captures.test.cjs: every capture goes through driveArgs,
 // so a fixed window with no written reason is refused before anything is spawned. The first
 // refusal is frame-diff.test.cjs's old line, which took a BLANK frame under load at 91e96b5.
 test('driveArgs: a fixed window without fixedWindowBecause is refused, and so is a timed option in a script', (t) => {

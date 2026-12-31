@@ -10,17 +10,17 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
 
 // depName -> the version the code itself uses (what the manager must extract)
 const USED = {
   'txiki.js': () => /^txiki\.js (v\S+) /m.exec(read('engine/PINS.md'))[1],
-  cosmocc: () => require('../scripts/cosmocc-pin.cjs').COSMOCC_VERSION,
+  cosmocc: () => require('../../scripts/cosmocc-pin.cjs').COSMOCC_VERSION,
   rcodesign: () => JSON.parse(read('deps/clode/rcodesign-pin.json')).version,
-  'naude-embedded-node': () => require('../libexec/clode-node.cjs').PINNED_VERSION,
+  'naude-embedded-node': () => require('../../libexec/clode-node.cjs').PINNED_VERSION,
   ugrep: () => /UGREP_VERSION: '([^']+)'/.exec(read('.github/workflows/suite.yml'))[1],
 };
 

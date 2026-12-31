@@ -3,7 +3,7 @@
 // of its OWN, distinct from the suite's (grep-native Task 10b fix rounds, rulings G30 and G33).
 //
 // The whole suite already runs under a throwaway home (test/suite-home.cjs, guarded fail-closed by
-// test/suite-home-hermetic.test.cjs), so nothing reaches the developer's ~/.claude by default. This is for runs that
+// test/ci/suite-home-hermetic.test.cjs), so nothing reaches the developer's ~/.claude by default. This is for runs that
 // must not share even that: two sides of a differential, a run whose home is inspected afterwards, a bundle turn
 // whose session state must not leak into the next. USERPROFILE too: HOME's spelling on Windows.
 //

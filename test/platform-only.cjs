@@ -3,7 +3,7 @@
 // `ONLY darwin: <why>` everywhere else. The suite matrix is ubuntu and windows, so a darwin-only row ran in no CI job
 // until a darwin job named its file by hand (2026-12-07: eleven rows in five files). Now the file list is DERIVED from
 // this call: node-shim-oracle-darwin runs every test file that calls onlyOn('darwin', ...) (ci.yml) and is judged on
-// each of them (test/ci-gates.cjs FILES), and test/platform-only.test.cjs refuses a darwin-gated skip written any
+// each of them (test/ci-gates.cjs FILES), and test/ci/platform-only.test.cjs refuses a darwin-gated skip written any
 // other way, so a new one cannot miss the darwin job.
 const ONLY_RE = /\bonlyOn\(\s*'(darwin)'/;
 

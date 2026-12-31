@@ -135,7 +135,7 @@ function sourceContainsWrite(files, { writeFns, pathLiterals, fsm = realFs }) {
 // os.homedir() (alone, or as the `env.HOME || os.homedir()` fallback) counts as "the suite home" only while HOME
 // is set in the WRITER'S process: the suite sets it for itself and every child that inherits its env, but a child
 // spawned with an env lacking HOME gets the real home from os.homedir() (getpwuid on POSIX). That hole is
-// test/suite-home-hermetic.test.cjs's rule 4 (no spawn env built without HOME), not something this text scan sees.
+// test/ci/suite-home-hermetic.test.cjs's rule 4 (no spawn env built without HOME), not something this text scan sees.
 const HOME_BASES = [
   /^os\.homedir\(\)$/,
   /^(?:process\.)?env\.HOME$/,

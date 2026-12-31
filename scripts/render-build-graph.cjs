@@ -61,7 +61,7 @@ const TIER = 'release';
 // the leading slash is stripped at display time.
 // NOT a filename: `engine` names the binary itself rather than spelling a basename, because
 // a basename would have to be `tjs` or `tjs.exe` depending on the target and the page would
-// then quietly claim one of them for every reader. (test/windows-path-ratchet.test.cjs's
+// then quietly claim one of them for every reader. (test/ci/windows-path-ratchet.test.cjs's
 // exe-join-no-win32 rule says the same thing about joining an executable name with no win32
 // branch; here there is no executable to name at all.)
 const CHECKOUT_ROOT = '/engine-checkout';

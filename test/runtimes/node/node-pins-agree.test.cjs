@@ -19,7 +19,7 @@
 // ALREADY be skewed at 24.19.0 — a second drift nobody had noticed.
 //
 // naude's embedded node is EXCLUDED on purpose: deps/clode/node-pin.json, a second target tracked by its own Renovate
-// manager (test/renovate-engine-ingredients.test.cjs) so a red toolchain bump cannot hold it hostage (PR #45). Until
+// manager (test/ci/renovate-engine-ingredients.test.cjs) so a red toolchain bump cannot hold it hostage (PR #45). Until
 // 2026-12-14 this header and the Renovate config both named package.json's engines.node as that pin; nothing read it,
 // and naude kept embedding 24.18.0 while engines.node was bumped to 26.15.0. Here it need only still be pinned.
 const fs = require('node:fs');

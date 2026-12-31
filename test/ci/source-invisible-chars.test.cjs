@@ -40,9 +40,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 const BIDI = [0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069];
 const ZW = [0x00ad, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff];
@@ -60,7 +60,7 @@ function trackedFiles() {
   return out.split('\n').filter(Boolean);
 }
 
-// git ls-files IS the project (see test/no-retired-spellings.test.cjs and the retired-
+// git ls-files IS the project (see test/ci/no-retired-spellings.test.cjs and the retired-
 // vocabulary gate for why: it already excludes build/, node_modules/, test/.harness/,
 // docs/ and .superpowers/, so the corpus is identical on two checkouts of the same commit).
 function candidateFiles() {
@@ -117,7 +117,7 @@ function scanSources({ files }) {
 // (a file renamed, a test split, a module deleted) moves the real count by a handful; a
 // floor this far below only trips on the scan going BLIND (a bad cwd, a broken git
 // invocation, a filter that regressed to matching nothing), the same margin
-// test/no-retired-spellings.test.cjs and the retired-vocabulary gate use for the same
+// test/ci/no-retired-spellings.test.cjs and the retired-vocabulary gate use for the same
 // git-ls-files corpus shape.
 const guard = defineGuard({
   name: 'source-invisible-chars',

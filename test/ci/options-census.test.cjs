@@ -27,10 +27,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
 
-const FIX = path.join(__dirname, 'fixtures');
+const FIX = path.join(__dirname, '..', 'fixtures');
 const NODE_FIXTURE = path.join(FIX, 'options-census-node.json');
 const BUN_FIXTURE = path.join(FIX, 'options-census-bun-native.json');
 const BUN_ROWS_NATIVE = path.join(FIX, 'options-census-bun-rows-native.json');
@@ -99,7 +99,7 @@ function scanCensus({ who, reference, tables, rows, tests, tlsKeys, backlog, ref
 
 const testTitles = new Map();
 function hasTest(file, title) {
-  const f = path.join(__dirname, file);
+  const f = path.join(__dirname, '..', file);
   if (!testTitles.has(f)) testTitles.set(f, fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '');
   return testTitles.get(f).includes(title);
 }

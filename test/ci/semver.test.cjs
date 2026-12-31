@@ -1,4 +1,4 @@
-// test/semver.test.cjs — Bun.semver backed by the npm `semver` dep (the ext-dep
+// test/ci/semver.test.cjs — Bun.semver backed by the npm `semver` dep (the ext-dep
 // pattern). Correctness (the "2.1.179 > 2.1.70" Remote Control gate, ranges, etc.)
 // is npm semver's job now; we only test the seam: forward to the real module, and
 // fail loud when it's absent. semver feeds version gates that run early, so a miss
@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { runShimChild } = require('./isolated-shim.cjs');
+const { runShimChild } = require('../isolated-shim.cjs');
 
 // Fake `semver` (CJS named exports, like the real one): echo args so we can prove
 // order->compare and satisfies->satisfies forward through.

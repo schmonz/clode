@@ -6,9 +6,9 @@
 // carries per-process VSZ (resident + swapped) and a df of the build's TMPDIR with its device.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const SCRIPT = path.join(__dirname, '..', 'ci', 'guest', 'ci-guest-smoke.sh');
+const SCRIPT = path.join(__dirname, '../..', 'ci', 'guest', 'ci-guest-smoke.sh');
 
 // PURE. Each column checked with its own regex literal over the script's bytes.
 function scanSampler({ src }) {

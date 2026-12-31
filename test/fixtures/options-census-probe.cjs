@@ -1,5 +1,5 @@
 'use strict';
-// THE NODE ROWS of the options census (test/options-census.test.cjs): one behavioural row per honoured option that
+// THE NODE ROWS of the options census (test/ci/options-census.test.cjs): one behavioural row per honoured option that
 // libexec/node-shim/internal/options.cjs proves with `row:<label>`. Each row answers in plain JSON what the option DID
 // (never a path, a pid or a time), and the test runs this file under HOST node and under the tjs loader and compares
 // the two answers row by row. POSIX only (the rows run /bin/sh); the http rows talk to the census origin

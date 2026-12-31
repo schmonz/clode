@@ -4,12 +4,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const TEST_DIR = __dirname;
+const TEST_DIR = path.dirname(__dirname);
 const { classifyTestFile, discoverTestFiles, isRecordedExclusion, GUARD_EXCLUSIONS, MIGRATED,
   isMigratedSource, CALLS_BARE_DEFINEGUARD, UNMIGRATED_BASELINE, ratchetUnmigrated,
   unsafeCliRunnerQuoteScans, CLI_QUOTE_SCAN_EXCLUSIONS, isRecordedCliQuoteScanExclusion,
   discoverCliQuoteScanFiles,
-} = require('./guards-population.cjs');
+} = require('../guards-population.cjs');
 
 test('the classifier recognises a scanner-shaped test', () => {
   const src = `const src = fs.readFileSync(path.join(REPO, 'libexec', 'x.js'), 'utf8');
@@ -345,7 +345,7 @@ const {
   discoverProductionFiles, classifyProductionFile, buildGateGuardFiles, modulesNamedByGuard,
   namedProductionModules, controlledProductionModules, PRODUCTION_GATE_EXCLUSIONS, isRecordedProductionGateExclusion,
   UNCONTROLLED_GATE_BASELINE, GATE_SHAPED_FLOOR, ratchetUncontrolledGates, sweepProductionGates,
-} = require('./guards-population.cjs');
+} = require('../guards-population.cjs');
 
 test('the production classifier recognises a gate: derives a verdict from text AND refuses', () => {
   const src = `const src = fs.readFileSync(artifact, 'utf8');

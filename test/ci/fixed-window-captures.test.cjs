@@ -28,12 +28,12 @@
 // describes the file, and the next fixed window there would ride it in unreviewed).
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { stripLineComments, discoverFilesByExt } = require('./source-scan.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
 const { test } = require('node:test');
 const assert = require('node:assert');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // The files that DEFINE the fixed form, and so spell it by construction. Exact too: an entry
 // whose file is gone is a finding.
@@ -42,7 +42,7 @@ const DEFINERS = {
     + 'and its --script mode is what replaced them in the suite',
   'test/e2e-pty.cjs': 'the capture helpers: they translate the timed options into the driver\'s flags, and driveArgs '
     + 'is the mechanism that refuses an unreasoned window',
-  'test/fixed-window-captures.test.cjs': 'this guard: its patterns and its control spell the fixed form on purpose',
+  'test/ci/fixed-window-captures.test.cjs': 'this guard: its patterns and its control spell the fixed form on purpose',
 };
 
 // Every other file that spells a fixed window: { count, why }. Nothing that drives a real TUI is

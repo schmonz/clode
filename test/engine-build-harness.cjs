@@ -7,7 +7,7 @@
 // test/runtimes/tjs/tjs-reproducible-engine.test.cjs), and the per-leg reproducibility gate would have
 // made a fifth. Same for `findBuildDir`/`listObjects`/`sha256Of`, which existed once but
 // were about to be copied. This repo's standing complaint about two hand-maintained lists
-// (test/release-gate-globs.test.cjs is its monument) applies to two hand-maintained copies
+// (test/ci/release-gate-globs.test.cjs is its monument) applies to two hand-maintained copies
 // of a function just as well: a fix to one of five lands in one of five.
 //
 // NOTHING HERE ASSERTS. It reads, it copies, it spawns, it compares, and it returns

@@ -1891,7 +1891,7 @@ test('not applicable: a tool x mode proven not registered is counted apart, neit
   assert.deepStrictEqual(d.rejected.map((x) => [x.line, x.why]), [[9, 'a not-applicable control is called as (check, toolUse, modes, { absent, registered })']]);
 });
 // PLANTED (ruling E12): the same proof in a file that never judges its turn, or names the judge only in a comment or
-// a string, is refused; the runtime half (each disabling spelling, an extra arg) is test/tool-driver.test.cjs's.
+// a string, is refused; the runtime half (each disabling spelling, an extra arg) is test/ci/tool-driver.test.cjs's.
 const naUnjudged = (judge, file) => ({ file, text: NA_SOURCE.text.replace(
   "assert.strictEqual(modeTurnFinding('quaude', r.quaude, 'unlisted'), null);", judge) });
 test('not applicable: a proof in a file that never judges its turn with modeTurnFinding is refused (the N/A back door)', () => {

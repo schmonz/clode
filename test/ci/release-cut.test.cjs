@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { pendingCut, applyReleaseCut } = require('./release-cut.cjs');
+const { pendingCut, applyReleaseCut } = require('../release-cut.cjs');
 
 test('a VERSION with no tag is a pending cut; a tagged one is not', () => {
   assert.strictEqual(pendingCut('0.20261125.1\n', ['v0.20260831.1']), '0.20261125.1');
@@ -38,7 +38,7 @@ test('between releases nothing changes, and an explicit value is never overridde
 });
 
 test('test/run.mjs applies it before any test runs', () => {
-  const src = fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8');
+  const src = fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8');
   const at = src.indexOf("('./release-cut.cjs').applyReleaseCut(ROOT)");
   assert.ok(at > 0, 'run.mjs must call release-cut.cjs');
   assert.ok(at < src.indexOf('discoverTests('), 'and before it discovers or runs tests');

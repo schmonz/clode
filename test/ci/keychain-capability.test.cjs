@@ -24,12 +24,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const ex = require('../libexec/extract-claude-js.cjs');
-const { runQuaudeModel, stageProviderCli, providerSkipReason } = require('./oracle-models.cjs');
-const { tjsPath } = require('./node-shim-helper.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const ex = require('../../libexec/extract-claude-js.cjs');
+const { runQuaudeModel, stageProviderCli, providerSkipReason } = require('../oracle-models.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const FIX = path.join(__dirname, 'fixtures', 'security');
+const FIX = path.join(__dirname, '..', 'fixtures', 'security');
 // `printf 'find-generic-password -h\nadd-generic-password -h\ndelete-generic-password -h\n' |
 // security -i` on macOS 27.2.1 (build 26B131), 2026-11-28: exactly what the probe sends. `-h`
 // prints usage and touches no keychain. stdout was empty; the usages are on stderr.

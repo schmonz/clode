@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
-const G = require('./guard.cjs');
+const G = require('../guard.cjs');
 
 function makeGuard(over = {}) {
   return Object.assign({

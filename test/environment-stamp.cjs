@@ -63,7 +63,7 @@ const SAFE_GATE_NAMES = new Set([
 // CLODE_TARGET_KIND was listed here until 2026-09-13 and is RETIRED: nothing in the tree
 // reads it, and three tests (target-env, naude-entry, quaude-bootstrap-env) assert it is
 // never SET. An allow-list entry for a variable that cannot exist documents a knob that
-// isn't there. It was found by the new cross-check in test/env-verdicts.test.cjs — this
+// isn't there. It was found by the new cross-check in test/ci/env-verdicts.test.cjs — this
 // list was the second, uncross-checked list of env names that made the seven-name blind
 // spot catchable long before anyone caught it; now every name here must be one the env
 // inventory actually sees.

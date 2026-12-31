@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { summarize, ratio, classify, WATCH_AT, HOT_AT } = require('../bench/lib/stats.cjs');
+const { summarize, ratio, classify, WATCH_AT, HOT_AT } = require('../../bench/lib/stats.cjs');
 
 test('summarize returns min/median/p90 over sorted samples', () => {
   const s = summarize([50, 10, 30, 20, 40]);

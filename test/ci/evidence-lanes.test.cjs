@@ -9,9 +9,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 // require of an ES module (node >= 22.12), by path: its main() runs only when it is the entry point
 const EVIDENCE = require(path.join(REPO, 'scripts', 'netbsd-arm64-evidence.mjs'));
 
@@ -28,7 +28,7 @@ const LIST_BOUND = { cpuBudgetMs: 300 * 1000, stallMs: 120 * 1000, wallMs: 1800 
 async function listTests(files) {
   const env = { ...process.env, CLODE_QUAUDE: '/nonexistent/quaude-for-listing', CLODE_NAUDE: '/nonexistent/naude-for-listing' };
   delete env.NODE_TEST_CONTEXT; // a nested runner inside a test process would report to its parent, not to stdout
-  const r = await require('./cpu-bound-run.cjs').runCpuBounded(process.execPath,
+  const r = await require('../cpu-bound-run.cjs').runCpuBounded(process.execPath,
     ['--test', '--test-concurrency=1', '--test-reporter=./test/cell-reporter.mjs', ...files], { cwd: REPO, env }, LIST_BOUND);
   // A listing cut short is no listing: read as one, the files it never reached "select no test" (full suite p87,
   // 2026-12-08, a loaded box: "run webfetch selects no test", webfetch.test.cjs being the last file).

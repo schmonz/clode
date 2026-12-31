@@ -9,7 +9,7 @@
 // found it (4ce7800). A generator that cannot reach a shape and a generator that reached it and found nothing print the
 // same green. This module makes the difference a count.
 //
-// THE API (two checks per generator; test/generator-census-gate.test.cjs makes every drawing file call both):
+// THE API (two checks per generator; test/ci/generator-census-gate.test.cjs makes every drawing file call both):
 //
 //   census(name, shapes, samples) -> { name, counts, findings, examined, summary }
 //       shapes: [{ shape, min, why, has(sample) -> boolean | count }]. Every shape is DECLARED with its floor `min`

@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { resolveRuntimes, presentRuntimes } = require('../bench/lib/runtimes.cjs');
+const { resolveRuntimes, presentRuntimes } = require('../../bench/lib/runtimes.cjs');
 
 test('env override wins and marks present', () => {
   const list = resolveRuntimes({

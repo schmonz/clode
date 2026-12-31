@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { checkRegressions } = require('../bench/lib/gate.cjs');
+const { checkRegressions } = require('../../bench/lib/gate.cjs');
 
 test('flags a scenario slower than tolerance', () => {
   const { ok, regressions } = checkRegressions({

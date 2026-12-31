@@ -1,5 +1,5 @@
 'use strict';
-const { onlyOn } = require('./platform-only.cjs');
+const { onlyOn } = require('../platform-only.cjs');
 // Positive-control proof that the suite's central `security`-shadow stub (test/suite-home.cjs) is
 // actually reachable from a spawned child — not merely that PATH changed.
 //
@@ -31,7 +31,7 @@ const { spawnSync } = require('node:child_process');
 
 // test/suite-home.cjs makes the shadow (every-tool Task 5 fix round 2): required here, a standalone `node --test` of
 // this file is shadowed exactly as the suite is, and judges the same stub.
-require('./suite-home.cjs');
+require('../suite-home.cjs');
 const STUB_DIR = process.env.CLODE_TEST_SECURITY_STUB_DIR;
 
 test('central security stub: test/suite-home.cjs wired CLODE_TEST_SECURITY_STUB_DIR into PATH', (t) => {
@@ -154,7 +154,7 @@ test('central security stub: the exact upstream `-i` write shape (hex -X payload
 // consulting the shadow at all).
 test('central security stub: the e2e sandbox() helper ALSO shadows security (not just ...process.env inheritance)', (t) => {
   if (!STUB_DIR) { t.skip('CLODE_TEST_SECURITY_STUB_DIR not set — run through test/run.mjs'); return; }
-  const { sandbox } = require('./e2e.cjs');
+  const { sandbox } = require('../e2e.cjs');
   const sbx = sandbox(t);
   const entries = String(sbx.env.PATH || '').split(path.delimiter);
   assert.ok(entries.includes(STUB_DIR),

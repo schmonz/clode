@@ -10,21 +10,21 @@
 // gets its own vote.
 //
 // Expensive (two real builds, ~2-4 min), so it is opt-in:
-//   CLODE_ORACLE_BINARIES=1 node --test test/oracle-binaries.test.cjs
+//   CLODE_ORACLE_BINARIES=1 node --test test/ci/oracle-binaries.test.cjs
 // and additionally needs Node >= 24 (SEA) + a tjs (blobulate) + a Bun-packaged CC
 // provider. Missing any of those, it SKIPs — never a false green.
 const test = require('node:test');
-const { freshHome } = require('./throwaway-home.cjs');
+const { freshHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { tjsPath } = require('./node-shim-helper.cjs');
-const { buildProduct } = require('./built-binary.cjs');
-const { startMockAnthropic } = require('./mock-anthropic-helper.cjs');
-const { REPO, stageProviderCli, providerSkipReason, resolveProviderBin, runBinaryAsync } = require('./oracle-models.cjs');
-const { seaBin } = require('../scripts/platform-tag.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
+const { buildProduct } = require('../built-binary.cjs');
+const { startMockAnthropic } = require('../mock-anthropic-helper.cjs');
+const { REPO, stageProviderCli, providerSkipReason, resolveProviderBin, runBinaryAsync } = require('../oracle-models.cjs');
+const { seaBin } = require('../../scripts/platform-tag.cjs');
 
 const BUILD_TIMEOUT = 15 * 60 * 1000;
 const RUN_TIMEOUT = 120000;

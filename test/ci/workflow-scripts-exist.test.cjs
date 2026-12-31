@@ -16,9 +16,9 @@
 // This guard is what keeps the removal from leaving a dangling `run:` behind.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const WF = path.join(REPO, '.github', 'workflows');
 const ACT = path.join(REPO, '.github', 'actions');
 

@@ -60,7 +60,7 @@
 //
 // Node builtins only, no dependencies. The pure parts (parseChangelog,
 // selectRange, renderText, renderJson, parseArgs, proxyReexecEnv) are exported and
-// characterized hermetically by test/upstream-release-notes.test.cjs against a
+// characterized hermetically by test/ci/upstream-release-notes.test.cjs against a
 // fixture string; nothing in the default suite touches the network.
 import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';

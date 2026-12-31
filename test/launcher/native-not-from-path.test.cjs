@@ -31,7 +31,7 @@ const FROM_PATH = new RegExp([
 // The files whose SUBJECT is the lookup itself, each with why: they never take a reference from it.
 const ALLOWED = {
   'test/launcher/clode-resolve.test.cjs': 'unit tests of the product\'s own resolver, resolveClaudeBin, every one under an injected env',
-  'test/autoupdater-off-gate.test.cjs': 'proves that spawning a bare `claude` is REFUSED, and that `command -v claude` is not a run of it',
+  'test/ci/autoupdater-off-gate.test.cjs': 'proves that spawning a bare `claude` is REFUSED, and that `command -v claude` is not a run of it',
   'test/launcher/native-not-from-path.test.cjs': 'this guard: its control spells the defect',
 };
 

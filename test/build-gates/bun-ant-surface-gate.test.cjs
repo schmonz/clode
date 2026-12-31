@@ -138,7 +138,7 @@ guardTests(defineGuard({
 // carries each module's source ESCAPED inside a JS string (the graph runner), so the
 // same bytes appear twice in one file at two escape levels. A scan pattern that
 // works on only one of them reports a bundle's surface as intact, or as grown, for
-// the wrong reason — which is the standing hazard test/guards-population.test.cjs
+// the wrong reason — which is the standing hazard test/ci/guards-population.test.cjs
 // polices. `Bun.ant.<member>` carries no quotes and no backslashes, so both
 // encodings must agree; this pins that rather than assuming it.
 test('the ant-member scanner matches both the raw and the runner-escaped carve', () => {

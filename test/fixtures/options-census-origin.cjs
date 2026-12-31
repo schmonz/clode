@@ -1,5 +1,5 @@
 'use strict';
-// The origin the options census's fetch and http rows talk to (test/options-census.test.cjs), run by HOST node, the
+// The origin the options census's fetch and http rows talk to (test/ci/options-census.test.cjs), run by HOST node, the
 // fixed point: the same server answers native Bun (when the Bun rows are re-recorded), host node and the shim.
 // Prints `PORT <n>` once listening. Paths:
 //   /slow-headers?ms=N   waits N ms, then answers 200 "ok"

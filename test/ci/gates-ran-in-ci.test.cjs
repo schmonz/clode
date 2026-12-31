@@ -17,10 +17,10 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const G = require('./ci-gates.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const G = require('../ci-gates.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const read = (rel) => fs.readFileSync(path.join(REPO, rel), 'utf8');
 function trackedFiles() {
   const { execFileSync } = require('node:child_process');
@@ -63,7 +63,7 @@ const FX_CI = [
   '      - uses: actions/download-artifact@v8.0.2',
   '        with: { pattern: gates-ran-* }',
   '      - env: { NEEDS: ${{ toJSON(needs) }} }',
-  '        run: CLODE_GATES_RAN=x node --test test/gates-ran-in-ci.test.cjs',
+  '        run: CLODE_GATES_RAN=x node --test test/ci/gates-ran-in-ci.test.cjs',
   '',
 ].join('\n');
 const FX_SUITE = [
@@ -224,8 +224,8 @@ test('skipped-everywhere: a "no runnable native" skip in a job that had one is N
 });
 
 test('cell-reporter stamps a "no runnable native" skip with the native the job has, and no other record', async () => {
-  const { default: reporter } = await import('./cell-reporter.mjs');
-  const pr = require('./provider-resolve.cjs');
+  const { default: reporter } = await import('../cell-reporter.mjs');
+  const pr = require('../provider-resolve.cjs');
   const ev = (skip) => ({ type: 'test:pass', data: { file: '/x/test/a.test.cjs', line: 1, name: skip || 'ran', nesting: 0, skip } });
   async function* src() { yield ev('the provider /p does not run as rg here'); yield ev('no engine'); yield ev(undefined); }
   const out = [];
@@ -235,13 +235,13 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
   // the reasons the stamp keys on are the ones the native-running tests give, read from their sources: a reworded
   // reason would slip past the stamp, so it fails here instead
   const fs = require('node:fs');
-  const read = (f) => fs.readFileSync(require('node:path').join(__dirname, f), 'utf8');
+  const read = (f) => fs.readFileSync(require('node:path').join(__dirname, '..', f), 'utf8');
   for (const [file, re] of [
     ['provider-resolve.cjs', /`the provider \$\{[^}]+\} does not run as rg here/],
     ['shim/bun-shim-vm-context-global.test.cjs', /`the provider does not run here as native: /],
     ['provider-resolve.cjs', /`the pinned provider \$\{[^}]+\} does not run here as native/],
     ['provider-resolve.cjs', /`no provider binary resolved: /],
-    ['native-oracle.test.cjs', /'no native claude: the pinned provider does not run here as native/],
+    ['ci/native-oracle.test.cjs', /'no native claude: the pinned provider does not run here as native/],
     ['build/provider-platform.test.cjs', /'no provider binary resolved \(set CLODE_CLAUDE_BIN\)'/],
   ]) {
     const m = re.exec(read(file));
@@ -257,7 +257,7 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
 });
 
 test('skipped-everywhere: a skip with no reason is a finding in any job, even one another job runs', () => {
-  // test/ccache-ci.test.cjs's `skip: !HAVE_CCACHE` (until 2026-12-07): "# SKIP" and nothing else in the log.
+  // test/ci/ccache-ci.test.cjs's `skip: !HAVE_CCACHE` (until 2026-12-07): "# SKIP" and nothing else in the log.
   const r = G.checkSkippedEverywhere(fxSkips({ a: [rec('t', { skip: '' })], b: [rec('t'), rec('x', { skip: 'no engine' }), rec('y', { skip: 'opt-in' })] }));
   assert.deepStrictEqual(r.findings, ['REASONLESS: test/a.test.cjs: test "t" skipped in a with no reason: pass skip a string']);
   // CONTROL: the same skip with a reason is no finding
@@ -366,8 +366,8 @@ test('engineAbsentReasons reads a skip\'s reason and nothing else', () => {
 });
 test('NO_ENGINE_SKIP is what the tests that need an engine say, read from the tree', () => {
   // these two files' own words
-  const NOT_REASONS = ['test/ci-gates.cjs', 'test/gates-ran-in-ci.test.cjs'];
-  const read = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
+  const NOT_REASONS = ['test/ci-gates.cjs', 'test/ci/gates-ran-in-ci.test.cjs'];
+  const read = (f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8');
   const tree = [...trackedFiles()].filter((f) => /^test\/.*\.cjs$/.test(f) && !NOT_REASONS.includes(f))
     .map((f) => [f, read(path.relative('test', f))]);
   const said = engineAbsentReasons(tree);
@@ -379,9 +379,9 @@ test('NO_ENGINE_SKIP is what the tests that need an engine say, read from the tr
     ['built-binary.cjs', /skip: '(no tjs engine binary [^']+)'/],
     ['build/graph-runner.test.cjs', /'(no engine: neither [^']+)'/],
     ['../libexec/clode-extract.cjs', /'(need the engine\\'s own report[^']*)/],
-    ['guard-subcommands-gate.test.cjs', /'(no tjs engine [^']+)'/],
+    ['ci/guard-subcommands-gate.test.cjs', /'(no tjs engine [^']+)'/],
     ['build/inspect.test.cjs', /'(no tjs engine to stage [^']+)/],
-    ['oracle-binaries.test.cjs', /'(no tjs binary [^']+)'/],
+    ['ci/oracle-binaries.test.cjs', /'(no tjs binary [^']+)'/],
     ['fidelity/rg-differential.test.cjs', /unavailable: `(no quaude built [^`]*\$\{q\.skip\}\))`/],
   ]) {
     const m = re.exec(read(file));
@@ -460,7 +460,7 @@ test('skipped-everywhere: a file that passes having registered no test is a find
 });
 
 test('skipped-everywhere: a real file that kills itself, through the reporting test/run.mjs uses, is unseen there', (t) => {
-  const { gatesReportArgs, writeRunEnd } = require('./run-end.cjs');
+  const { gatesReportArgs, writeRunEnd } = require('../run-end.cjs');
   const root = fs.realpathSync(fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clode-dead-file-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.mkdirSync(path.join(root, 'test'));
@@ -490,11 +490,11 @@ test('skipped-everywhere: a real file that kills itself, through the reporting t
   assert.match(said('UNOBSERVED'), /test "p3"/);
   assert.match(said('DARK'), /test "f1"/);
   assert.doesNotMatch(said('DARK'), /"d1"|"p3"/);
-  assert.match(fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8'), /const gatesReport = gatesReportArgs\(process\.env\.CLODE_GATES_REPORT\);/);
+  assert.match(fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8'), /const gatesReport = gatesReportArgs\(process\.env\.CLODE_GATES_REPORT\);/);
 });
 
 test('run-end: written when node --test ended by itself with a summary, and never else; test/run.mjs writes it', (t) => {
-  const { writeRunEnd } = require('./run-end.cjs');
+  const { writeRunEnd } = require('../run-end.cjs');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'clode-run-end-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const there = () => fs.readdirSync(dir).length;
@@ -510,7 +510,7 @@ test('run-end: written when node --test ended by itself with a summary, and neve
   fs.renameSync(path.join(dir, 'run-end.jsonl'), path.join(root, 'run-end.jsonl'));
   fs.renameSync(root, path.join(dir, id));
   assert.deepStrictEqual(G.readRecords(dir, [{ id: 'row' }]).get('row'), [{ type: 'run:end' }]);
-  assert.match(fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8'), /writeRunEnd\(process\.env\.CLODE_GATES_REPORT, res, !!testsRan\)/);
+  assert.match(fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8'), /writeRunEnd\(process\.env\.CLODE_GATES_REPORT, res, !!testsRan\)/);
 });
 
 test('skipped-everywhere: a missing job that does not run the file cannot have run the test: an engine leg hides nothing', () => {
@@ -546,7 +546,7 @@ test('skipped-everywhere: with a job unobserved, no class is called unused or ov
 });
 
 test('skipped-everywhere: every class is well formed, gaps are due before by-design decisions, and names are unique', () => {
-  const { SKIP_CLASSES } = require('./skip-classes.cjs');
+  const { SKIP_CLASSES } = require('../skip-classes.cjs');
   assert.ok(SKIP_CLASSES.length > 0);
   assert.strictEqual(new Set(SKIP_CLASSES.map((c) => c.name)).size, SKIP_CLASSES.length);
   for (const c of SKIP_CLASSES) {
@@ -559,14 +559,14 @@ test('skipped-everywhere: every class is well formed, gaps are due before by-des
 });
 
 test('skip-classes: no class swallows a new skip that only looks like its own', () => {
-  const { SKIP_CLASSES } = require('./skip-classes.cjs');
+  const { SKIP_CLASSES } = require('../skip-classes.cjs');
   const classOf = (r) => SKIP_CLASSES.filter((c) => c.match.test(r)).map((c) => c.name);
   for (const r of ['DEFERRED: 31 unreviewed Bun APIs', 'DEFERRED (BACKLOG.md, "something else"): x', 'POSIX sh', 'opt-in: set CLODE_SOMETHING_NEW=1',
     // tjs-reproducible-engine's, and the Ubuntu row has the checkout
     'no vendor checkout at /home/runner/.cache/clode/tjs-vendor/txiki.js — run `node scripts/build-tjs.cjs --source-only` once',
     'no tjs engine (CLODE_TJS)']) assert.deepStrictEqual(classOf(r), [], r);
   // what the sources say, each in one class
-  const why = (f, re) => { const m = re.exec(fs.readFileSync(path.join(__dirname, f), 'utf8')); assert.ok(m, `${f}: ${re}`); return m[1]; };
+  const why = (f, re) => { const m = re.exec(fs.readFileSync(path.join(__dirname, '..', f), 'utf8')); assert.ok(m, `${f}: ${re}`); return m[1]; };
   // CI runs this one (suite.yml sets the variable on the Ubuntu row), so a skip of it everywhere is a finding
   assert.deepStrictEqual(classOf(why('runtimes/tjs/build-tjs-cold-provision.test.cjs', /'(opt-in: set CLODE_BUNDLE_INPUTS_ONLINE=1[^']*)'/)), []);
   assert.deepStrictEqual(classOf(why('runtimes/node/naude-smoke.test.cjs', /'(opt-in only: set CLODE_NAUDE_SMOKE=1[^']*)'/)), ['naude-smoke-cost']);
@@ -582,10 +582,10 @@ test('ci-gate-placement: a gate that needs the vendor checkout is placed where t
   const none = fs.mkdtempSync(path.join(os.tmpdir(), 'no-vendor-'));
   t.after(() => fs.rmSync(none, { recursive: true, force: true }));
   const files = [...new Set(G.loadRegistry().map((g) => g.file))]
-    .filter((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8').includes('tjsVendorParentDir'));
+    .filter((f) => fs.readFileSync(path.join(__dirname, '../..', f), 'utf8').includes('tjsVendorParentDir'));
   const env = { ...process.env, CLODE_TJS_VENDOR: none };
   delete env.NODE_TEST_CONTEXT;   // or the child reports to this run's runner instead of printing
-  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=^guard gate: ', ...files.map((f) => path.join(__dirname, '..', f))],
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern=^guard gate: ', ...files.map((f) => path.join(__dirname, '../..', f))],
     { encoding: 'utf8', env, timeout: 240000, maxBuffer: 1 << 26 });
   const need = [...new Set([...r.stdout.matchAll(/^\s*ok \d+ - guard gate: (\S+) # SKIP .*no vendor checkout/gm)].map((m) => m[1]))].sort();
   assert.ok(need.includes('bundle-inputs-as-pinned'), `the gates did not answer:\n${r.stdout}${r.stderr}`);
@@ -620,7 +620,7 @@ test('ci-gate-placement: each way the manifest can disagree with the tree is nam
     [{ texts: { [G.CI]: FX_CI.replace('needs: [test, oracle]', 'needs: [test]') } }, /the aggregator does not wait for oracle/],
     [{ texts: { [G.CI]: FX_CI.replace('  gates-ran-in-ci:', '  other:') } }, /the aggregator: .* has no job gates-ran-in-ci/],
     [{ texts: { [G.CI]: FX_CI.replace('NEEDS: ${{ toJSON(needs) }}', 'X: y') } }, /the aggregator never passes NEEDS/],
-    [{ manifest: { aggregator: { workflow: G.CI, job: 'gates-ran-in-ci', guards: ['a', 'b'] } }, texts: { [G.CI]: FX_CI.replace('--test test/gates', '--test --test-name-pattern=other --test-name-pattern=:.a test/gates') } },
+    [{ manifest: { aggregator: { workflow: G.CI, job: 'gates-ran-in-ci', guards: ['a', 'b'] } }, texts: { [G.CI]: FX_CI.replace('--test test/ci/gates', '--test --test-name-pattern=other --test-name-pattern=:.a test/ci/gates') } },
       /^the aggregator's --test-name-pattern \(other, :\.a\) never selects "guard gate: b", so that check runs in no job/],
     [{ texts: { [G.CI]: FX_CI.replace('gates-ran-oracle, overwrite: true', 'gates-ran-oracle') } }, /job oracle uploads gates-ran-oracle without overwrite: true/],
     [{ texts: { [G.CI]: FX_CI.replace("        with: { name: gates-ran-oracle, overwrite: true }", "        with:\n          name: gates-ran-oracle\n          overwrite: true\n          path: |\n            a\n            b") } },
@@ -650,7 +650,7 @@ test('gates-ran-in-ci: the fixture world passes, and every declared gate counts'
 });
 
 test('gates-ran-in-ci: a test that skipped for want of the Node a naude embeds is a finding: no naude was judged there', () => {
-  const { pinnedNode } = require('./pinned-node-store.cjs');
+  const { pinnedNode } = require('../pinned-node-store.cjs');
   const { skip } = pinnedNode({ CLODE_STATE_ROOT: path.join(REPO, 'no-such-state'), CLODE_OFFLINE: '1' });
   const f = G.checkRan(fxRan({ records: { oracle: [rec('guard gate: b'), rec('naude paints', { skip }), rec('naude resizes', { skip })] } })).findings;
   assert.strictEqual(f.length, 1, f.join('\n'));
@@ -706,7 +706,7 @@ test('gates-ran-in-ci: what is ABSENT from a job that did not succeed is UNOBSER
 });
 
 test('cell-reporter attributes each result to the Node process running the tests', async () => {
-  const { default: reporter } = await import('./cell-reporter.mjs');
+  const { default: reporter } = await import('../cell-reporter.mjs');
   const rows = [];
   for await (const line of reporter([{ type: 'test:pass', data: { platform: 'fixture', arch: 'fixture' } }])) {
     const { platform, arch } = JSON.parse(line);
@@ -724,7 +724,7 @@ test('the BSD Blink jobs use the CI images, prebuilt Linux fixtures and only upl
   assert.match(block, /uses: \.\/\.github\/actions\/guest/);
   assert.match(block, /arch: x86_64/);
   for (const platform of ['netbsd', 'openbsd']) {
-    const leg = require('../scripts/tjs-legs.mjs').legsFor('ci').find((l) => l.leg === `${platform}-amd64`);
+    const leg = require('../../scripts/tjs-legs.mjs').legsFor('ci').find((l) => l.leg === `${platform}-amd64`);
     assert.ok(block.includes(`- platform: ${platform}\n            version: '${leg['guest-version']}'`));
   }
   assert.match(block, /assert\.equal\(guestArch, 'x64'\)/);
@@ -766,7 +766,7 @@ test('both BSDs must run the native tools under Blink and OpenBSD must also obse
   assert.strictEqual(missing.length, 3);
   for (const id of [net, open]) assert.ok(missing.some((f) => f.includes(id) && f.includes('eventfd2-works')));
   assert.ok(missing.some((f) => f.includes(open) && f.includes('a failing fstat')));
-  const classes = require('./skip-classes.cjs').SKIP_CLASSES.filter((c) => c.name === 'bsd-host-only');
+  const classes = require('../skip-classes.cjs').SKIP_CLASSES.filter((c) => c.name === 'bsd-host-only');
   const gaps = (records, today = '2027-01-31') => G.checkSkippedEverywhere({ manifest, records, classes, today }).findings;
   assert.deepStrictEqual(gaps(good), []);
   assert.match(gaps(good, '2027-02-01').join('\n'), /bsd-host-only/);
@@ -833,7 +833,7 @@ test('the online Linux job must report each Blink, unpack and loader test by nam
   withoutGuest.records.set(suite.id, offline.filter((r) => r.name !== guest.name));
   assert.match(G.checkRan(withoutGuest).findings.join('\n'), /blink -m .* never reported/);
   // A first complete report closes these gaps in that run. Keep the original review deadline.
-  const classes = require('./skip-classes.cjs').SKIP_CLASSES.filter((c) => ['baude-has-no-ci-job', 'musl-loader-download'].includes(c.name));
+  const classes = require('../skip-classes.cjs').SKIP_CLASSES.filter((c) => ['baude-has-no-ci-job', 'musl-loader-download'].includes(c.name));
   const gaps = (today, rows) => G.checkSkippedEverywhere({ ...input(rows), classes, today }).findings;
   assert.deepStrictEqual(gaps('2027-01-31', online), []);
   assert.match(gaps('2027-01-31', online.map((r) => r === guest ? { ...r, type: 'test:fail' } : r)).join('\n'), /baude-has-no-ci-job/);
@@ -847,7 +847,7 @@ test('F3 requires the real menu comparison even if its controls ran and a Darwin
   assert.ok(G.FILES[file], file);
   const manifest = { ...G.MANIFEST, jobs: G.JOBS.filter(j => j.id === id), placed: {}, exempt: {},
     files: { [file]: G.FILES[file] } };
-  const classes = require('./skip-classes.cjs').SKIP_CLASSES.filter(c => c.name === 'doctor-screen-gone');
+  const classes = require('../skip-classes.cjs').SKIP_CLASSES.filter(c => c.name === 'doctor-screen-gone');
   const input = rows => ({ manifest, records: new Map([[id, rows]]), classes, today: '2027-01-31' });
   const good = input([control, live]);
   assert.deepStrictEqual(G.checkRan(good).findings, []);
@@ -925,7 +925,7 @@ test('gates-ran-in-ci: a gate file whose only tests are guards is accounted from
 g.guardTests(define({ name: 'fx-gate', read: () => ({ n: 1 }), scan: ({ n }) => ({ findings: n ? [] : ['x'], examined: 1 }), control: () => ({ n: 0 }) }));
 `);
     const out = path.join(base, 'records.jsonl');
-    const r = spawnSync(process.execPath, ['--test', `--test-reporter=${require('./esm-href.cjs').esmHref(path.join(REPO, 'test', 'cell-reporter.mjs'))}`, `--test-reporter-destination=${out}`, file],
+    const r = spawnSync(process.execPath, ['--test', `--test-reporter=${require('../esm-href.cjs').esmHref(path.join(REPO, 'test', 'cell-reporter.mjs'))}`, `--test-reporter-destination=${out}`, file],
       // without NODE_TEST_CONTEXT: inside a node:test run it makes the nested --test report to its parent, not to the reporter
       { cwd: base, encoding: 'utf8', env: Object.fromEntries(Object.entries(process.env).filter(([k]) => k !== 'NODE_TEST_CONTEXT')) });
     assert.strictEqual(r.status, 0, r.stderr);

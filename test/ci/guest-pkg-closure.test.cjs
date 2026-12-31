@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const SCRIPT = path.join(__dirname, '..', 'scripts', 'guest-pkg-closure.sh');
+const SCRIPT = path.join(__dirname, '../..', 'scripts', 'guest-pkg-closure.sh');
 
 // The script runs inside guests that may have no bash. Anything bash-only here is a
 // failure that only shows up on the slowest legs, hours later.
@@ -127,7 +127,7 @@ test('a failing manager query fails loudly instead of reporting an empty closure
 // a zero.
 test('real captured freebsd dry-run output yields the manager\'s own numbers', () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'guest-pkg-closure-real-'));
-  const fixture = path.join(__dirname, 'fixtures', 'pkg-dryrun-freebsd-amd64.txt');
+  const fixture = path.join(__dirname, '..', 'fixtures', 'pkg-dryrun-freebsd-amd64.txt');
   const fakePkg = path.join(tmp, 'pkg');
   // exit 1 on purpose: `pkg install -n` DECLINES its own prompt and exits nonzero. The
   // first version read that as a failed query, which is why three legs that measured

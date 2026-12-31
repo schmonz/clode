@@ -6,7 +6,7 @@
 // output collected by then can be missing its tail. node-shim-oracle (CI 44460009323) failed exactly so: exit code 0
 // from a handler that had printed 'resumed', and the collected stdout held only 'ready\n'. The same shape (collect,
 // then resolve on 'exit') sat in about twenty test files; they all use this now, and
-// test/spawn-close-gate.test.cjs refuses the shape anywhere under test/.
+// test/ci/spawn-close-gate.test.cjs refuses the shape anywhere under test/.
 //
 // spawnCollect(cmd, args, spawnOpts, { timeoutMs, onSpawn, spawn }) -> Promise<{ status, signal, stdout, stderr, error,
 // timedOut }>. A spawn failure resolves with `error` (and status null). At `timeoutMs` the child is SIGKILLed; if its
@@ -16,7 +16,7 @@
 // A KILL SAYS SO, IN STDERR. The naude model on node-shim-oracle-darwin (CI 45646543044) hung twice, and both failures read
 // "stderr: (empty) / null !== 0": the timeout had SIGKILLed it, and nothing on the page said a watchdog fired, or when. A
 // caller that prints stderr on failure (nearly all do) now prints `KILLED_BY_TIMEOUT` and the limit too.
-// test/spawn-watchdog-gate.test.cjs refuses a hand-rolled kill-on-timeout under test/, which is how that one hid.
+// test/ci/spawn-watchdog-gate.test.cjs refuses a hand-rolled kill-on-timeout under test/, which is how that one hid.
 const GRACE_MS = 5000;
 const KILLED_BY_TIMEOUT = '[spawn-collect] KILLED_BY_TIMEOUT';
 

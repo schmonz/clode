@@ -17,13 +17,13 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { throwawayHome } = require('./throwaway-home.cjs');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { builtQuaude } = require('./built-binary.cjs');
-const { rgOracle } = require('./provider-resolve.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
-const { toolResultText, assertFailsOnMissingOutput } = require('../scripts/lib/tool-result.cjs');
-const { debugFileArgs, readLog, assertDebugLogClean } = require('./debug-log-gate.cjs');
+const { throwawayHome } = require('../throwaway-home.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
+const { builtQuaude } = require('../built-binary.cjs');
+const { rgOracle } = require('../provider-resolve.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
+const { debugFileArgs, readLog, assertDebugLogClean } = require('../debug-log-gate.cjs');
 
 const SKIP = process.platform === 'win32' ? 'the per-uid dir is /tmp/claude-<uid>, a POSIX path' : false;
 // The shared dir a turn uses without CLAUDE_CODE_TMPDIR, as the carve chooses it. Bun constant-folds the platform at

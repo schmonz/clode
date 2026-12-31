@@ -16,7 +16,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { discoverFilesByExt } = require('./source-scan.cjs');
+const { discoverFilesByExt } = require('../source-scan.cjs');
 
 // The real AppleDouble header magic (Apple Technote 1150): 0x00051607, followed by the
 // version (0x00020000) and 16 filler bytes — a real sidecar's actual first 24 bytes, not

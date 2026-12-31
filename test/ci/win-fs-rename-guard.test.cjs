@@ -19,7 +19,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 // A fake __tjs_fs_sync whose rename mirrors the platform under test: on win32 it
 // throws EEXIST when the destination exists (the Windows CRT contract); on POSIX it
@@ -77,7 +77,7 @@ function loadShim(fsShimSrc, { win, fss }) {
   };
   sandbox.globalThis = sandbox; // globalThis.__tjs_fs_sync / globalThis.process resolve here
   vm.createContext(sandbox);
-  sandboxRequire = require('./fs-shim-sandbox.cjs').shimRequire(sandbox, engineConstants);
+  sandboxRequire = require('../fs-shim-sandbox.cjs').shimRequire(sandbox, engineConstants);
   vm.runInContext(
     `(function (module, exports, require) {\n${fsShimSrc}\n})(module, exports, require);`,
     sandbox, { filename: 'fs.cjs' });
@@ -172,7 +172,7 @@ function scanRenameGuard({ fsShimSrc }) {
 const guard = defineGuard({
   name: 'win-fs-rename-guard',
   read: () => ({
-    fsShimSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/fs.cjs'), 'utf8'),
+    fsShimSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/fs.cjs'), 'utf8'),
   }),
   scan: scanRenameGuard,
   // I2 (coordinator, 2026-09-04): table-driven — a fixed set of markers checked in ONE
@@ -214,7 +214,7 @@ test('regression: a mutant that unlinks PRE-EMPTIVELY (no try/EEXIST/retry) is c
 // synchronous, and asserting on a promise's resolution needs an await, which a sync scan()
 // cannot give without a microtask-flush hack. Real fs.cjs is still exercised directly here.
 test('win32: promises.rename REPLACES an existing target', async () => {
-  const fsShimSrc = fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/fs.cjs'), 'utf8');
+  const fsShimSrc = fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/fs.cjs'), 'utf8');
   const fss = makeFSS({ winSemantics: true });
   fss.add('/t/a'); fss.add('/t/b');
   const shim = loadShim(fsShimSrc, { win: true, fss });

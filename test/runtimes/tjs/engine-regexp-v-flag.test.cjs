@@ -41,7 +41,7 @@ const underTjs = (fn) => run(...engineSpawn(['eval', `(${fn})()`]));
 const underNode = (fn) => run(process.execPath, ['-e', `(${fn})()`]);
 
 // Runs in BOTH engines: no closure over this file, every string built from code points (never a `\u`
-// escape of four hex digits in this file's text: see test/source-invisible-chars.test.cjs).
+// escape of four hex digits in this file's text: see test/ci/source-invisible-chars.test.cjs).
 function corpusProbe() {
   const cp = (...a) => String.fromCodePoint(...a);
   const ZWJ = cp(0x200d), VS16 = cp(0xfe0f);

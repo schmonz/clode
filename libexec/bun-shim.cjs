@@ -1122,7 +1122,7 @@ function _rgDebug(cmd, verdict) {
 
 // --- THE OPTIONS TABLES: Bun's option objects, honoured or refused by name -----------------------------------------
 // The bun half of the options census (node-shim's is libexec/node-shim/internal/options.cjs; the ratchet for both is
-// test/options-census.test.cjs). For fetch's init, Bun.spawn's and Bun.spawnSync's options and WebSocket's, every key
+// test/ci/options-census.test.cjs). For fetch's init, Bun.spawn's and Bun.spawnSync's options and WebSocket's, every key
 // native Bun READS (recorded inside native Claude Code's Bun: test/fixtures/options-census-bun-native.json) is
 // HONOURED (a row of test/fixtures/options-census-bun-rows.cjs answers as native Bun answered it, recorded in
 // test/fixtures/options-census-bun-rows-native.json), REFUSED BY NAME (a thrown, coded error before anything is

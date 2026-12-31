@@ -36,10 +36,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { stripComments } = require('./strip-comments.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { stripComments } = require('../strip-comments.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // Spelled in pieces so this file's own source does not draw. Review (fix round 1) widened it: crypto's random calls
 // bare (destructured: `const { randomInt } = require('node:crypto')`, or webcrypto.getRandomValues), the census
@@ -58,18 +58,18 @@ const CENSUS_RE = /\bcensus\s*\(/;
 const BIAS_RE = /\brngBias\s*\(/;
 
 const EXEMPT = [
-  { file: 'test/guard.test.cjs', because: 'Math.random makes a throwaway guard name unique in the registry; it draws no input' },
+  { file: 'test/ci/guard.test.cjs', because: 'Math.random makes a throwaway guard name unique in the registry; it draws no input' },
   { file: 'test/build/import-meta-graph.test.cjs', because: 'Math.random makes a scratch file name unique; the file\'s content is fixed' },
   { file: 'test/shim/node-shim-crypto.test.cjs', because: 'the random API is the subject: bounds, call shapes and error classes compared with node, not a generator of inputs' },
   { file: 'test/shim/node-shim-zlib-sync.test.cjs', because: 'an LCG fills an incompressible payload so a compressor has something it cannot shrink; any bytes are the shape' },
   { file: 'test/baude-soak.test.cjs', because: 'randomBytes makes a process marker unique, so the hang test can find (and count) the stub\'s own grandchildren with ps; it draws no input' },
   { file: 'test/baude-pkill-guard.test.cjs', because: 'Math.random makes a process tag unique, so a test\'s pkill and pgrep match only its own processes; it draws no input' },
-  { file: 'test/generator-census-gate.test.cjs', because: 'this gate\'s own fixtures spell the random sources it detects; it draws nothing' },
+  { file: 'test/ci/generator-census-gate.test.cjs', because: 'this gate\'s own fixtures spell the random sources it detects; it draws nothing' },
 ];
 const CENSUS_IN = [
   { file: 'scripts/gen-rg-regex-oracle.cjs', census: 'test/shim/rg-regex.test.cjs' },
   { file: 'test/rg-bundle-line.cjs', census: 'test/shim/rg-regex.test.cjs' },
-  { file: 'test/shape-census.cjs', census: 'test/shape-census.test.cjs' },
+  { file: 'test/shape-census.cjs', census: 'test/ci/shape-census.test.cjs' },
 ];
 // Measured 2026-11-19: 14 drawing files of 506. Fewer than this many drawing files means DRAW_RES went blind.
 const DRAWING_FLOOR = 10;

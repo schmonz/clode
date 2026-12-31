@@ -1461,7 +1461,7 @@ reads the host's, as before (on Linux they name the host's kernel, measured).
   _EVENTFD_EMU all at 0031: as first committed 68 tests, 67 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD
   only); after fix round 1 and again after fix round 2, 69 tests, 68 pass, 0 fail, 1 skipped. Fresh suite (a clone of the first commit,
   deps/claude/node_modules copied in): 5059 tests, 4045 pass, 3 fail, 1011 skipped. The 3: test/shim/rg-spawn.test.cjs's
-  async-rg test (passed when rerun alone) and test/file-watchdog.test.cjs's two survivor checks, which fail the same
+  async-rg test (passed when rerun alone) and test/ci/file-watchdog.test.cjs's two survivor checks, which fail the same
   way at da078bce in the same container (its pid 1 is `sleep infinity`, not tini, and does not reap; defunct
   processes from two days before are visible).
 - macOS 13.4 x86_64: HW_MACHINE_ARCH is defined and sysctl answers -1, so uname's machine is taken; uname.c as first
@@ -3088,7 +3088,7 @@ the watcher exited zero after TERM. No service was left running.
 
 With a synthetic installed guest, a file-based release manifest and
 an injected producer, the new local map test first failed to schedule.
-After wiring the worker, `node --test test/{lift-deliver,lift-stage,lift-prepare,lift-switch,launcher/cli-surface,env-verdicts}.test.cjs`
+After wiring the worker, `node --test test/{lift-deliver,lift-stage,lift-prepare,lift-switch,launcher/cli-surface,ci/env-verdicts}.test.cjs`
 passed 29/29. Cases included a changed guest, bad checksum, malformed
 map and explicit mirror precedence. A complete background recording of
 a real installed guest through this option remains UNVERIFIED.

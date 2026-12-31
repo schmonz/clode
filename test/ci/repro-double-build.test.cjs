@@ -17,15 +17,15 @@ const path = require('node:path');
 const {
   legBuildEnv, describeConfig, doubleBuildEngine, doubleBuildEnv,
   assessPhaseWork, WORK_FLOOR, PERTURBATIONS,
-} = require('./repro-double-build.cjs');
-const { countObjectsWrittenSince } = require('./engine-build-harness.cjs');
-const { VERDICTS } = require('./repro-verdicts.cjs');
+} = require('../repro-double-build.cjs');
+const { countObjectsWrittenSince } = require('../engine-build-harness.cjs');
+const { VERDICTS } = require('../repro-verdicts.cjs');
 // The launcher's OWN reader, so this file cannot drift into testing a spelling
 // scripts/ccache-launcher.cjs does not recognise.
-const { ccacheOptedOut } = require('../scripts/ccache-launcher.cjs');
+const { ccacheOptedOut } = require('../../scripts/ccache-launcher.cjs');
 
-const REPO = path.resolve(__dirname, '..');
-const RUNNER = path.join(__dirname, 'repro-double-build.cjs');
+const REPO = path.resolve(__dirname, '../..');
+const RUNNER = path.join(__dirname, '..', 'repro-double-build.cjs');
 
 function legsByName() {
   const all = new Map();
@@ -236,7 +236,7 @@ test('the floor is reported on the observation, so a caller cannot look away', (
 // ---- and the judgement must REFUSE it, for every recorded verdict --------------------
 
 test('judgeObservation FAILS an insufficient-work run even for a `reproducible` leg', () => {
-  const { judgeObservation } = require('./repro-verdicts.cjs');
+  const { judgeObservation } = require('../repro-verdicts.cjs');
   const r = judgeObservation(VERDICTS['darwin-arm64'],
     { identical: true, sha256: 'b'.repeat(64), bytes: 1, summary: 'identical',
       insufficientWork: 'phase b wrote 0 of 372 objects' });

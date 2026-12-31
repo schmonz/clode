@@ -89,7 +89,7 @@ const TAGLINE = 'build a standalone Claude Code binary for your machine.';
 //                 bootstrap, same reasoning as CLODE_TARGET_TEMPLATE above), CLODE_FETCH_PLATFORM
 //                 (fetch), CLODE_VERSION_DIR (global, beside its CLODE_CLAUDE_BIN sibling), and
 //                 CLODE_ALLOW_FOREIGN_CARVE=1 (build only — see its own comment there for why it
-//                 stays an env var and not a flag). test/env-verdicts.test.cjs's third assertion
+//                 stays an env var and not a flag). test/ci/env-verdicts.test.cjs's third assertion
 //                 (every 'absorbed' verdict must be a MEMBER of the env table surfaceFor('checkout')
 //                 returns) is what makes "help must never stop documenting a name it documented
 //                 before" a property a red test enforces, not a hope. Membership, NOT rendered

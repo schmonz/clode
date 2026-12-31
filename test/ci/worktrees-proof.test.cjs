@@ -9,8 +9,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { proveWorktrees, proveWorktreesOnDisk, compareRuns } = require('./worktrees-proof.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { proveWorktrees, proveWorktreesOnDisk, compareRuns } = require('../worktrees-proof.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 // POSIX-shaped rows spell paths with path.posix, Windows-shaped rows with path.win32, whatever the host. Before CI
 // 44460009323 the rows used node:path, so on windows-latest path.join made the POSIX fixtures' entry paths
@@ -123,7 +123,7 @@ function scanRealpath(srcs) {
 }
 guardTests(defineGuard({
   name: 'worktrees-proof-native-realpath',
-  read: () => [{ rel: 'test/worktrees-proof.cjs', src: fs.readFileSync(path.join(__dirname, 'worktrees-proof.cjs'), 'utf8') }],
+  read: () => [{ rel: 'test/worktrees-proof.cjs', src: fs.readFileSync(path.join(__dirname, '..', 'worktrees-proof.cjs'), 'utf8') }],
   scan: scanRealpath,
   // The shape before e11b10f: the JS walk.
   control: () => [{ rel: 'planted', src: 'function proveWorktreesOnDisk(root) { const realpath = (p) => fs.realpathSync(p); }\nfunction compareRuns() {}' }],

@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 // A DARWIN-ONLY ROW IS WRITTEN `onlyOn('darwin', why)` (test/platform-only.cjs), and only so: that call is what puts its
 // file in node-shim-oracle-darwin, the one CI job that is darwin. A row gated on `process.platform !== 'darwin'` by
 // hand skips in every suite row and runs nowhere (2026-12-07: eleven rows in five files, found by skipped-everywhere
@@ -8,16 +8,16 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { onlyOn, filesOnlyOn } = require('./platform-only.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { onlyOn, filesOnlyOn } = require('../platform-only.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 // Gates on "darwin and nothing else": `platform !== 'darwin'` not joined to another platform, or `!(platform === 'darwin'`.
 const DARWIN_ONLY_GATE = /platform\s*!==?\s*'darwin'(?!\s*&&\s*(?:process\.)?platform)|!\(\s*(?:process\.)?platform\s*===?\s*'darwin'/g;
 // Not rows: helpers that branch on the platform, and an opt-in proof with its own reason.
 const EXEMPT = {
   'test/platform-only.cjs': 'the helper itself',
-  'test/platform-only.test.cjs': 'this guard, which quotes the gates it refuses',
+  'test/ci/platform-only.test.cjs': 'this guard, which quotes the gates it refuses',
   'test/live-render-helper.cjs': 'a Keychain branch of the live-render gate, not a row\'s gate',
   'test/tool-driver.cjs': 'the harness\'s Keychain-shadow check, which returns null off darwin by design',
   'test/run-crashes.cjs': 'reads darwin\'s crash reports; elsewhere there are none to read',

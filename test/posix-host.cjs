@@ -21,7 +21,7 @@
 //      tests 90 and 226) over files that are 100755 in the index.
 //
 // A second copy of either predicate is how this keeps happening, so there is one copy,
-// here, and test/posix-host.test.cjs is the gate that keeps it from spreading.
+// here, and test/ci/posix-host.test.cjs is the gate that keeps it from spreading.
 //
 // NOTE FOR THE FORCED-WIN32 PASS (test/forced-win32.cjs): this module names
 // child_process, so every test file that requires it is EXCLUDED from that pass's

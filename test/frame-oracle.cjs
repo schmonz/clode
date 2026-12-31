@@ -24,7 +24,7 @@
 // step's, taken once that step's output has settled (tui-screen.cjs --script); --until holds the
 // --send before it until TEXT is on screen. With no step the frames are the settled boot screen.
 // There is no fixed window: a frame taken at a clock time is a guess a loaded box outruns
-// (test/fixed-window-captures.test.cjs).
+// (test/ci/fixed-window-captures.test.cjs).
 //
 // Exit 0 when the frames match, 1 when they differ, 2 on a harness failure.
 const fs = require('node:fs');
@@ -66,7 +66,7 @@ function parse(argv) {
 // that step's output has settled; with no script, the settled boot screen. `settled` says
 // whether it did: a frame taken at its step's cap is a finding for the caller, never a frame
 // to compare as if it were the answer. This used to be a fixed window (`seconds`, keys at
-// fixed delays), which a loaded box outruns (test/fixed-window-captures.test.cjs).
+// fixed delays), which a loaded box outruns (test/ci/fixed-window-captures.test.cjs).
 //
 // Both sides get the same scene: `mockText` is what the canned mock answers a turn
 // with (default PONG), `env` is extra environment for the child, and `settings` is

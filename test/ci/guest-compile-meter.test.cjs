@@ -10,9 +10,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const ACTION = path.join(REPO, '.github/actions/build-leg/action.yml');
 const METER = path.join(REPO, 'ci/guest/compile-meter.sh');
 const UNIX_ONLY = { skip: process.platform === 'win32' && 'the guest script runs only in Unix guests; this harness needs /bin/sh and #!/bin/sh stubs' };

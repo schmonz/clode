@@ -1,5 +1,5 @@
 'use strict';
-// THE NODE HALF OF THE OPTIONS CENSUS (test/options-census.test.cjs): which option keys host node READS from the
+// THE NODE HALF OF THE OPTIONS CENSUS (test/ci/options-census.test.cjs): which option keys host node READS from the
 // options object a caller passes each entry point node-shim implements. Derived from node's OWN SOURCE, never typed:
 // each entry point names the node functions its options flow through (its call path), and the keys are every
 // `options.X` / `opts.X` read and every `{ X } = options` destructuring in those function bodies.
@@ -15,7 +15,7 @@
 //
 // Run: node --expose-internals test/fixtures/options-census-node-derive.cjs  -> JSON on stdout:
 //   { node: <version>, entries: { '<entry>': [keys...] }, problems: [strings] }
-// test/options-census.test.cjs records it into test/fixtures/options-census-node.json (CLODE_RECORD_OPTIONS_CENSUS=1)
+// test/ci/options-census.test.cjs records it into test/fixtures/options-census-node.json (CLODE_RECORD_OPTIONS_CENSUS=1)
 // and checks, on every run whose host node has the recorded major version, that the live derivation still agrees.
 const { internalBinding } = require('internal/test/binding');
 

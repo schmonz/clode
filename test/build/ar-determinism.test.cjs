@@ -295,7 +295,7 @@ test('arCacheMismatchWarning is silent on agreement and loud on disagreement', (
 // WHY THIS IS IN THE TEST and not in scripts/ar-determinism.cjs, where every other pure decision
 // in this feature lives: nothing in `clode build` calls it. It exists so the control can prove
 // its own premise, which makes it test apparatus. The first cut DID put it in the module, and
-// test/guards-population.test.cjs's production ratchet fired -- a production file that derives a
+// test/ci/guards-population.test.cjs's production ratchet fired -- a production file that derives a
 // verdict from bytes AND throws is gate-shaped, so the module became the 30th un-controlled build
 // gate against a baseline of 29. The ratchet was right: this is not a build gate, and the honest
 // answer is to keep it out of production code rather than to record an exclusion claiming a gate

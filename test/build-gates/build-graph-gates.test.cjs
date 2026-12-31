@@ -571,7 +571,7 @@ test('the derived provisioner is the step whose entry point resolves the toolcha
     + `on ${carry} — a hand-placed \`provisions\` is exactly what this derivation replaced`);
   // The ANSWER is compared against the context's own `toolchain` field, NOT against a fresh
   // require of scripts/platform-tag.cjs: borrowing a production module as a fixture here
-  // would make it count as CONTROLLED in test/guards-population.test.cjs, which is the
+  // would make it count as CONTROLLED in test/ci/guards-population.test.cjs, which is the
   // miscount that test exists to refuse. That field IS toolchainDir's answer, and
   // test/build/build-graph.test.cjs is where the two are pinned together.
   const ctx = defaultContext();

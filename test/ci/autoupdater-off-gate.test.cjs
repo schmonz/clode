@@ -15,17 +15,17 @@
 //     the child_process tripwire refuses a native spawned with a constructed env that lacks it (the direct spawns
 //     outside the helpers);
 //   - that the two entry points install them: test/file-watchdog-preload.cjs (every CI `node --test` step and every
-//     run.mjs test file; test/file-watchdog.test.cjs holds CI to loading it) and test/run.mjs.
+//     run.mjs test file; test/ci/file-watchdog.test.cjs holds CI to loading it) and test/run.mjs.
 // The CONTROL is tool-driver's env as it was built before 49081b0: no knob, from a parent with none.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 const assert = require('node:assert');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const U = require('./updater-off.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const U = require('../updater-off.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 function bareParent() {
   const env = { ...process.env };
@@ -44,10 +44,10 @@ function tripwireRefuses(env, file = '/opt/x/bin/claude', extra = {}) {
 
 function read() {
   const parent = bareParent();
-  const { sideEnv } = require('./tool-driver.cjs');
-  const { driveArgs } = require('./e2e-pty.cjs');
-  const { sceneEnv } = require('./frame-oracle.cjs');
-  const { preloadEnv } = require('../scripts/lib/native-oracle.cjs');
+  const { sideEnv } = require('../tool-driver.cjs');
+  const { driveArgs } = require('../e2e-pty.cjs');
+  const { sceneEnv } = require('../frame-oracle.cjs');
+  const { preloadEnv } = require('../../scripts/lib/native-oracle.cjs');
   const envs = [
     { where: 'test/tool-driver.cjs sideEnv', env: sideEnv({ home: { HOME: '/h' }, mockUrl: 'http://127.0.0.1:1', parent }) },
     { where: 'test/e2e-pty.cjs driveArgs', env: driveArgs({ env: { PATH: '/usr/bin:/bin', HOME: '/h' } }, { seconds: 0, scriptFile: '/x/steps.json', cmd: ['/x/claude'] }).env },
@@ -57,7 +57,7 @@ function read() {
   ];
   // tui-screen refuses before it loads node-pty or spawns anything, so this needs no harness and runs nothing.
   const tripForms = [];
-  const ts = spawnSync(process.execPath, [path.join(__dirname, 'tui-screen.cjs'), '1', '--', process.execPath, '-e', '0'],
+  const ts = spawnSync(process.execPath, [path.join(__dirname, '..', 'tui-screen.cjs'), '1', '--', process.execPath, '-e', '0'],
     { encoding: 'utf8', env: parent, timeout: 30000 });
   // Every form a Claude Code is started in (2026-11-25: the first tripwire saw only `claude` through four functions).
   const forms = [
@@ -85,8 +85,8 @@ function read() {
     tripForms.push({ where: `.github/workflows/${f} sets DISABLE_AUTOUPDATER: '1' at the top level`,
       refused: /^env:\n(?:[ ]{2}.*\n)*?[ ]{2}DISABLE_AUTOUPDATER: '1'\s*$/m.test(text) });
   }
-  const preload = fs.readFileSync(path.join(__dirname, 'file-watchdog-preload.cjs'), 'utf8');
-  const runMjs = fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8');
+  const preload = fs.readFileSync(path.join(__dirname, '..', 'file-watchdog-preload.cjs'), 'utf8');
+  const runMjs = fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8');
   const refusals = [
     { where: 'test/tui-screen.cjs refuses an env without the knob',
       refused: ts.status !== 0 && /refusing to spawn a Claude Code/.test(ts.stderr || '') },

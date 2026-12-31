@@ -36,7 +36,7 @@ const { pinnedVersion } = require('../provider-resolve.cjs');
 //
 // FIXED (phase 5b, task 1, fix round 1): `lexicalCodeMask`'s `/*` branch now backs off
 // to ordinary punctuation when no real closing `*/` exists before EOF, the same
-// EOF-backoff `test/windows-path-ratchet.test.cjs`'s `stripComments()` applies at its own
+// EOF-backoff `test/ci/windows-path-ratchet.test.cjs`'s `stripComments()` applies at its own
 // `/*` branch (including that fix's documented residual — a REAL, unrelated `*/` later
 // in the same source can still pair with this one instead of reaching EOF). This is now
 // a REGRESSION TEST, not a todo: it goes red again if the EOF-backoff is ever removed or
@@ -54,7 +54,7 @@ test('a regex body containing /* does not open a phantom comment', () => {
 // ---- Step 6: the guard, with a control built on the SAME repro -----------------------
 //
 // scanRegexBody: the same bracket/escape-aware "candidate regex body" primitive as
-// test/windows-path-ratchet.test.cjs's scanRegexBody — a separate copy, not an import,
+// test/ci/windows-path-ratchet.test.cjs's scanRegexBody — a separate copy, not an import,
 // for the same reason that file gives for not importing lexicalCodeMask: importing a
 // sibling *.test.cjs would re-run its entire test file (including its own guardTests())
 // as a side effect of merely requiring it, which test/guards-population.cjs's own
@@ -115,7 +115,7 @@ function scanRegexBody(src, start) {
 // not actually "is this a well-formed regex literal", only "does the misjudged slash's
 // line contain a raw /* ". `closed` was inherited from mirroring the ORIGINAL repro's
 // shape (`fn() /[/*]/.test(x)`, which happens to have a real closing `/`) rather than
-// derived from the mechanism. FIXED here to match test/windows-path-ratchet.test.cjs's
+// derived from the mechanism. FIXED here to match test/ci/windows-path-ratchet.test.cjs's
 // own `onAmbiguousSlash` hook, which never gates on `closed` for exactly this reason: use
 // whatever `scanRegexBody` reaches (a real closing `/`, or the newline/EOF) either way.
 function findPhantomCommentSites(src, mask) {

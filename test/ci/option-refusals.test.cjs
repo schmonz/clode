@@ -8,8 +8,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
-const { refusalRecorder } = require('./option-refusals.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { refusalRecorder } = require('../option-refusals.cjs');
 
 test('option refusals: a swallowed refusal from either shim is recorded, and assertNone fails on it', (t) => {
   if (skipUnlessTjs(t)) return;

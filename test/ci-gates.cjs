@@ -5,7 +5,7 @@
 // NAME, that it had to run. Each CI job used to say that with a skip COUNT at most (node-shim-oracle
 // "exactly 2", linux-x64-pty "0" per step): a count names nothing, so a skip that replaced another
 // skip, or a gate that quietly moved out of every job, read the same as a pass. This file is the one
-// place that names it, and test/gates-ran-in-ci.test.cjs holds CI to it:
+// place that names it, and test/ci/gates-ran-in-ci.test.cjs holds CI to it:
 //
 //   ci-gate-placement (every suite run)   this manifest agrees with the tree and the workflows:
 //                                          every name is a registered gate, every job exists and
@@ -78,7 +78,7 @@ const JOBS = [
   ...judgedLegs('ci').map(legJob),
 ];
 // The job that judges the others: it downloads every gates-ran-* artifact and runs the checks over them (`guards`, both
-// in test/gates-ran-in-ci.test.cjs), which its step must select by name.
+// in test/ci/gates-ran-in-ci.test.cjs), which its step must select by name.
 const AGGREGATOR = { workflow: CI, job: 'gates-ran-in-ci', guards: ['gates-ran-in-ci', 'skipped-everywhere'] };
 // ci.yml's `needs` key for a job: a suite row is `test` or, on macOS, `test-macos` (which both call suite.yml); an engine leg is `tjs`, `tjs-macos` or
 // `tjs-slow`, split by scripts/tjs-legs.mjs's own ciLegJob exactly as those jobs' `only:` are; a job is itself.
@@ -243,7 +243,7 @@ const FILES = {
   } },
   // node-shim-oracle: added there (task-8, observability Task 5) because the suite cannot run them.
   'test/shim/shim-surface.test.cjs': { jobs: ['node-shim-oracle'] },
-  'test/guard-subcommands-gate.test.cjs': { jobs: ['node-shim-oracle'] },
+  'test/ci/guard-subcommands-gate.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/runtimes/tjs/engine-regexp-reuse.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/runtimes/tjs/engine-regexp-captures.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/build-gates/dep-closure-gates.test.cjs': { jobs: ['node-shim-oracle'] },
@@ -256,7 +256,7 @@ const FILES = {
   // quaude's --debug log of an interactive session (boot, a turn, /tui, /quit) beside native's: a pty, a built quaude
   // and a native that runs, which these two jobs have.
   'test/fidelity/debug-log-interactive.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
-  'test/keychain-capability.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
+  'test/ci/keychain-capability.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
   // axios through node-shim's http client vs host node (the 2026-11-22 /login failure); needs an engine and the
   // test harness's axios, which node-shim-oracle-darwin installs before its oracle step.
   'test/shim/zlib-axios-oracle.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
@@ -299,7 +299,7 @@ const FILES = {
   'test/fidelity/matrix/binary-requirements.test.cjs': { jobs: ['fidelity-matrix'] },
   // native-builder-oracle: the native builder's acceptances, `skipped 0` in the job.
   'test/e2e/clode-native.test.cjs': { jobs: ['native-builder-oracle'] },
-  'test/oracle-binaries.test.cjs': { jobs: ['native-builder-oracle'] },
+  'test/ci/oracle-binaries.test.cjs': { jobs: ['native-builder-oracle'] },
   'test/runtimes/node/naude-shim-boundary.test.cjs': { jobs: ['native-builder-oracle'] },
   // linux-x64-pty: every file its steps run, with the skips its steps accept by name.
   'test/build/quaude-build.test.cjs': { jobs: ['linux-x64-pty'] },
@@ -315,7 +315,7 @@ const FILES = {
     'linux-x64-pty': ['F3 erases the slash menu on Esc like native, including after filtering'],
   } },
   'test/fidelity/reset-invisibility.test.cjs': { jobs: ['linux-x64-pty'] },
-  'test/native-oracle.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/ci/native-oracle.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/shim/unicode-data-fresh.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/shim/unicode-text.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/text-differential.test.cjs': { jobs: ['linux-x64-pty'] },
@@ -590,8 +590,8 @@ function checkPlacement({ manifest, registry, texts, files, legCallers = [] }) {
     if (error) findings.push(`the aggregator: ${error}; nothing judges the gate lists`);
     else {
       if (!/actions\/download-artifact@/.test(block) || !block.includes('gates-ran-')) findings.push('the aggregator downloads no gates-ran-* artifact');
-      if (!block.includes('CLODE_GATES_RAN') || !block.includes('test/gates-ran-in-ci.test.cjs')) {
-        findings.push('the aggregator never runs test/gates-ran-in-ci.test.cjs with CLODE_GATES_RAN');
+      if (!block.includes('CLODE_GATES_RAN') || !block.includes('test/ci/gates-ran-in-ci.test.cjs')) {
+        findings.push('the aggregator never runs test/ci/gates-ran-in-ci.test.cjs with CLODE_GATES_RAN');
       }
       if (!/NEEDS:\s*\$\{\{\s*toJSON\(needs\)\s*\}\}/.test(block)) {
         findings.push('the aggregator never passes NEEDS: ${{ toJSON(needs) }}, so a list missing because its job was '
@@ -881,7 +881,7 @@ function checkSkippedEverywhere({ records, manifest = null, needs = null, regist
   };
   // A skip that states no reason (`skip: true`, or a boolean precondition) is a finding in ANY job, not only where it
   // skips everywhere: the job's log says "# SKIP" and nothing else, so nobody reading it can tell an absent tool from a
-  // forgotten decision (test/ccache-ci.test.cjs's seven and clode-hosttools' two on windows, until 2026-12-07). Pass the reason as a string.
+  // forgotten decision (test/ci/ccache-ci.test.cjs's seven and clode-hosttools' two on windows, until 2026-12-07). Pass the reason as a string.
   for (const t of tests.values()) {
     for (const [job, reason] of t.skips) {
       if (reason === '') findings.push(`REASONLESS: ${t.file}: test "${t.name}" skipped in ${job} with no reason: pass skip a string`);
@@ -1000,7 +1000,7 @@ function loadRegistry({ repo = REPO, env = process.env } = {}) {
   // registry is what defineGuard REGISTERED when the file loaded, so a guard defined through an alias (or a helper)
   // counts. (It used to reuse guards-population's bare-call regex, and a guard registered through an alias was
   // invisible to both checks.)
-  const candidates = out.split('\0').filter((f) => /\.test\.c?js$/.test(f) && !/\/(?:\.|fixtures\/|node_modules\/)/.test(f) && f !== 'test/guard.test.cjs')
+  const candidates = out.split('\0').filter((f) => /\.test\.c?js$/.test(f) && !/\/(?:\.|fixtures\/|node_modules\/)/.test(f) && f !== 'test/ci/guard.test.cjs')
     .filter((f) => /guard\.cjs['"]/.test(fs.readFileSync(path.join(repo, f), 'utf8')));
   const script = [
     `const { registered } = require(${JSON.stringify(path.join(repo, 'test', 'guard.cjs'))});`,

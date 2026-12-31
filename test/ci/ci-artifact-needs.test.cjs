@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 // EVERY ci.yml JOB THAT DOWNLOADS AN ENGINE LEG'S ARTIFACT NEEDS THE JOB THAT BUILDS THAT LEG, AND NO OTHER LEG JOB.
 //
 // The class (2026-12-07): the suite rows began downloading tjs-linux-x64-musl and tjs-windows-amd64 and so had to
@@ -11,12 +11,12 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { jobBlocks } = require('./ci-gates.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const TJS_LEGS = require('../scripts/tjs-legs.mjs');
-const { suiteRows, rowsOfCall } = require('../scripts/suite-rows.cjs');
+const { jobBlocks } = require('../ci-gates.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const TJS_LEGS = require('../../scripts/tjs-legs.mjs');
+const { suiteRows, rowsOfCall } = require('../../scripts/suite-rows.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const CI_YML = fs.readFileSync(path.join(REPO, '.github/workflows/ci.yml'), 'utf8');
 const SUITE_YML = fs.readFileSync(path.join(REPO, '.github/workflows/suite.yml'), 'utf8');
 const LEG_JOBS = new Set(['tjs', 'tjs-macos', 'tjs-slow']);

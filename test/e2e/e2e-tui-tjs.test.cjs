@@ -37,7 +37,7 @@ before(async () => {
   DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-tui-tjs-'));
   const quaude = buildProduct({ dir: DIR, provider, engine: tjsPath() });
   // The boot frame once its paint has settled (captureBoot), not the screen at a fixed 12 s: a fixed
-  // window is outrun on a loaded box (test/fixed-window-captures.test.cjs). The capture THROWS when the
+  // window is outrun on a loaded box (test/ci/fixed-window-captures.test.cjs). The capture THROWS when the
   // driver reports quaude outlived its stop (exit 4, tui-screen.cjs stopChild) or produced no frame
   // sequence; that error is kept for the second test, which is about exactly that. windows-amd64-tui
   // (CI 44460009323) found quaude.exe still mapped at cleanup, because the driver's kill never reached

@@ -13,9 +13,9 @@
 // the errno to the parent.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const PATCH = path.join(__dirname, '..', 'engine', 'patches', 'txiki-spawn-sync-fork-errno.patch');
+const PATCH = path.join(__dirname, '../..', 'engine', 'patches', 'txiki-spawn-sync-fork-errno.patch');
 
 // The patch's new side (context and added lines), as C source.
 function newSide(patchText) {

@@ -76,9 +76,9 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 const RULES = {
   'path-walk': {
@@ -154,7 +154,7 @@ const RULES = {
 // declares, so a comment-masked source scan elsewhere in the suite could not just
 // `require()` this file. The functions, and the FIX ROUND 1 / FIX ROUND 2 history
 // inside stripComments()'s EOF-backoff branch, are unchanged -- see that file.
-const { stripComments, scanRegexBody } = require('./strip-comments.cjs');
+const { stripComments, scanRegexBody } = require('../strip-comments.cjs');
 
 // PURE. Runs stripComments() purely for its onAmbiguousSlash side channel and returns
 // every site it reported: a `/` the heuristic reads as division whose candidate regex
@@ -198,7 +198,7 @@ function readFiles(repo = REPO, roots = ALL_ROOTS) {
     for (const file of walk(dir)) {
       const rel = path.relative(repo, file).split(path.sep).join('/');
       // This file quotes the very patterns it hunts for, in its rule text.
-      if (rel === 'test/' + path.basename(__filename)) continue;
+      if (file === __filename) continue;
       files.push({ rel, src: fs.readFileSync(file, 'utf8') });
     }
   }

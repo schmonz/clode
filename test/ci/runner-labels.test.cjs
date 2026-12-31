@@ -8,10 +8,10 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { ALLOWED, RETIRED, labelsIn, parseRunnerReadme } = require('../scripts/runner-labels.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { ALLOWED, RETIRED, labelsIn, parseRunnerReadme } = require('../../scripts/runner-labels.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 function sources() {
   const files = [];

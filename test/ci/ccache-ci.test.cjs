@@ -20,10 +20,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const G = require('../scripts/build-graph.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const G = require('../../scripts/build-graph.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const ACTION = path.join(REPO, '.github', 'actions', 'build-leg', 'action.yml');
 const SCRIPT = path.join(REPO, 'scripts', 'ci-ccache.sh');
 
@@ -615,7 +615,7 @@ test('PROOF: the stats regex rejects build-tjs\'s decision line, which carries n
     'if this ever matches, the guard above is measuring the wrong line');
 });
 
-// The script is referenced from YAML by path; test/workflow-scripts-exist.test.cjs checks
+// The script is referenced from YAML by path; test/ci/workflow-scripts-exist.test.cjs checks
 // that every `scripts/*.sh` a workflow names exists, so this only has to pin the bit that
 // guard cannot see: it must be runnable as written.
 test('scripts/ci-ccache.sh is POSIX sh a busybox-ash alpine container can run', { skip: NO_SH }, () => {

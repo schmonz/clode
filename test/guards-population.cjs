@@ -47,8 +47,8 @@ const REPO = path.resolve(__dirname, '..');
 // function instead of guarding each comparison site separately, so the invariant is "every
 // path in this file is POSIX, always" rather than "POSIX except where someone remembered".
 //
-// WHY THE NEWER GATES DON'T HAVE THIS BUG: test/no-fuse-gate.test.cjs and
-// test/no-retired-spellings.test.cjs build their corpus from `git ls-files`, which always
+// WHY THE NEWER GATES DON'T HAVE THIS BUG: test/ci/no-fuse-gate.test.cjs and
+// test/ci/no-retired-spellings.test.cjs build their corpus from `git ls-files`, which always
 // emits forward slashes regardless of OS — Windows-safe by construction, no normalizing
 // needed. This sweep instead walks the filesystem with readdirSync (see discoverFilesByExt
 // in source-scan.cjs) and path.relative, which keep whatever separator the OS uses. That
@@ -618,7 +618,7 @@ function isRecordedExclusion(file) {
 // above): a file counts as migrated when its source (a) DESTRUCTURES `defineGuard` out of
 // `require('./guard.cjs')` and (b) calls that bare, un-namespaced `defineGuard(` somewhere.
 // Both halves matter, and measuring this against the real tree is what found the gap:
-// test/guard.test.cjs — the guard MECHANISM's own unit tests — does `const G =
+// test/ci/guard.test.cjs — the guard MECHANISM's own unit tests — does `const G =
 // require('./guard.cjs')` and calls `G.defineGuard(...)` dozens of times to unit-test
 // defineGuard() itself against disposable synthetic specs. A loose "requires guard.cjs and
 // contains the substring defineGuard(" check (tried first) counted it as migrated, and the
@@ -672,7 +672,7 @@ function isMigratedSource(src) {
 
 function deriveMigrated() {
   const files = discoverTestFiles(__dirname)
-    .filter((f) => f !== path.join(__dirname, 'guards-population.test.cjs'))
+    .filter((f) => f !== path.join(__dirname, 'ci', 'guards-population.test.cjs'))
     .sort();
   const migrated = [];
   for (const f of files) {
@@ -704,7 +704,7 @@ const MIGRATED = deriveMigrated();
 // see the fix-round-2 and fix-round-3 sections of task-4-report.md for the exact measured
 // before/after each time this happened.
 //
-// RE-CUT AGAIN, 103 -> 102, after Task 9 migrated test/windows-path-ratchet.test.cjs to
+// RE-CUT AGAIN, 103 -> 102, after Task 9 migrated test/ci/windows-path-ratchet.test.cjs to
 // defineGuard/guardTests (its stripComments() tokenizer fix, phase 5). Task 14 owns the rest.
 //
 // RE-CUT AGAIN, 102 -> 95, Task 14 batch 1 (2026-09-04): "reads a repo pin/config/source
@@ -1205,10 +1205,10 @@ function controlledProductionModules() {
 const PRODUCTION_GATE_EXCLUSIONS = [
   // MEASURED 2026-12-26, both halves: the verdict half is a regexp that sorts a row by its runner's name (`/^macos/`)
   // and one that reads `only:` out of a caller's YAML; the refuse half is the throw on a subset name that is not one of
-  // three. It is the suite's matrix as data; what holds it is test/ci-artifact-needs.test.cjs.
+  // three. It is the suite's matrix as data; what holds it is test/ci/ci-artifact-needs.test.cjs.
   { file: 'scripts/suite-rows.cjs',
     because: 'the suite job\'s matrix rows as data, with a throw on an unknown subset name: it inspects no artifact and '
-      + 'gates no build, and test/ci-artifact-needs.test.cjs holds its rows and that throw' },
+      + 'gates no build, and test/ci/ci-artifact-needs.test.cjs holds its rows and that throw' },
   // MEASURED 2026-12-26, both halves: the verdict half is the scan of a file's literal requires (requireClosure); the
   // refuse half is the throw on a subject SUBJECT_INPUTS does not declare, a programmer's error. It hashes a tree to stamp
   // a test record, and stops no build.

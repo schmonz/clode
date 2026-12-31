@@ -1,20 +1,20 @@
 'use strict';
 // path.relative() keeps the host's separator: a backslash on Windows. Compared as it is against a path spelled with
 // '/' (git ls-files output, a POSIX literal, a Map key built the other way) it never matches there and always does
-// everywhere else, so the mistake is invisible off Windows. test/no-url-pathname-as-path.test.cjs excluded itself by
+// everywhere else, so the mistake is invisible off Windows. test/ci/no-url-pathname-as-path.test.cjs excluded itself by
 // `f !== path.relative(REPO, __filename)` and Windows CI 49043372161 found it scanning itself; guards-population's
 // toPosixRel records the same incident (ci 34762646884). The forced-win32 pass cannot see it: node binds node:path
 // before any preload (test/forced-win32.cjs). This refuses a raw path.relative() result used directly in an equality
 // test or a membership lookup; spell it with '/' first (`.split(path.sep).join('/')`, or toPosixRel).
-require('./suite-home.cjs');
+require('../suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 // `x === path.relative(...)`, `path.relative(...) !== x` (one level of nested call in its arguments), and
 // `.includes/.has/.indexOf/.startsWith/.endsWith(path.relative(` unless that same statement makes it POSIX
 const RAW_COMPARE = new RegExp([
@@ -50,7 +50,7 @@ guardTests(defineGuard({
   read,
   scan,
   control() {
-    // test/no-url-pathname-as-path.test.cjs before ci 49043372161, verbatim
+    // test/ci/no-url-pathname-as-path.test.cjs before ci 49043372161, verbatim
     return [{ file: 'no-url-pathname-as-path.test.cjs',
       text: "    .split('\\0').filter((f) => f && f !== path.relative(REPO, __filename) && !f.includes('/vendor/'));\n" }];
   },

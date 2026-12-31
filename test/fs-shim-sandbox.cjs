@@ -1,6 +1,6 @@
 'use strict';
 // The node-shim internals fs.cjs requires, for a test that loads fs.cjs in a vm sandbox with a stand-in engine
-// (test/procfs-linux-only.test.cjs, test/win-fs-rename-guard.test.cjs): engine-constants is host node's tables
+// (test/ci/procfs-linux-only.test.cjs, test/ci/win-fs-rename-guard.test.cjs): engine-constants is host node's tables
 // (the stand-in for the engine's), and node-errors (which reshapes the engine's errors as node's) is the real one,
 // loaded in the same sandbox so it reads those tables. Call it after vm.createContext(sandbox); its result is the
 // sandbox's `require`. internal/options.cjs (the options census's tables) is engine-free and loads as is.

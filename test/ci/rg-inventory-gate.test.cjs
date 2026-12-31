@@ -20,7 +20,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const ROOT = path.dirname(__dirname);
+const ROOT = path.resolve(__dirname, '../..');
 const GATE = path.join(ROOT, 'scripts', 'rg-inventory.mjs');
 const GOLDEN = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'test', 'shim-surface', 'rg-calls-golden.json'), 'utf8'));

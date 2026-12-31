@@ -3,7 +3,7 @@
 // full suite on any other node judges code CI never runs on, and can fail for reasons CI never sees. Found 2026-11-24:
 // local suites were run with ASDF_NODEJS_VERSION=24.21.0 for weeks after .tool-versions moved to 24.22.0 (fca2e9f), and
 // node 24.21.0's V8 GC crash (BACKLOG history, "ClearStaleLeftTrimmedPointerVisitor") failed four of them: 1 in 40 runs of
-// test/procfs-linux-only.test.cjs alone on 24.21.0, 0 in 160 on 24.22.0. test/run.mjs refuses the mismatch up front;
+// test/ci/procfs-linux-only.test.cjs alone on 24.21.0, 0 in 160 on 24.22.0. test/run.mjs refuses the mismatch up front;
 // CLODE_SUITE_NODE_BECAUSE=<reason> runs anyway and prints the reason, for a deliberate other-node run.
 const fs = require('node:fs');
 const path = require('node:path');

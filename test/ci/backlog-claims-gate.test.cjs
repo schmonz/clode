@@ -52,9 +52,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const FILE = 'BACKLOG.md';
 
 const HEADING_RE = /^(#{1,6}) (.*)$/;
@@ -350,7 +350,7 @@ guardTests(defineGuard({
   floor: 1,
   read: () => {
     const list = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', 'libexec', 'scripts', 'test', '.github'],
-      { cwd: REPO, encoding: 'utf8' }).split('\0').filter((f) => /\.(?:c|m)?js$|\.ya?ml$|\.sh$/.test(f) && f !== 'test/backlog-claims-gate.test.cjs'
+      { cwd: REPO, encoding: 'utf8' }).split('\0').filter((f) => /\.(?:c|m)?js$|\.ya?ml$|\.sh$/.test(f) && f !== 'test/ci/backlog-claims-gate.test.cjs'
         && fs.existsSync(path.join(REPO, f)));
     const headings = fs.readFileSync(path.join(REPO, FILE), 'utf8').split('\n').map((l) => (HEADING_RE.exec(l) || [])[2]).filter(Boolean);
     return { files: list.map((f) => [f, fs.readFileSync(path.join(REPO, f), 'utf8')]), headings };

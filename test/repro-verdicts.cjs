@@ -755,7 +755,7 @@ function scanScheduling({ workflow, verdicts }) {
   return { findings, examined };
 }
 
-// THE GUARDS THEMSELVES LIVE IN test/repro-verdicts.test.cjs, NOT HERE — deliberately, and
+// THE GUARDS THEMSELVES LIVE IN test/ci/repro-verdicts.test.cjs, NOT HERE — deliberately, and
 // for two reasons. (1) test/guards-population.cjs's migration classifier defines "registers
 // a guard" as a file that destructures defineGuard from guard.cjs AND calls it directly, and
 // its own header records the constraint: "not a shared factory function migrated files

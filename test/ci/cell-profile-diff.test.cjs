@@ -6,7 +6,7 @@
 // same-named test in test/shim/unicode-text.test.cjs; this checks the CLI goes through them.
 const test = require('node:test');
 const assert = require('node:assert');
-const { ourCells, main } = require('../scripts/cell-profile-diff.cjs');
+const { ourCells, main } = require('../../scripts/cell-profile-diff.cjs');
 
 const H = (...cps) => cps.map((c) => ((c >= 0xd800 && c <= 0xdfff) ? String.fromCharCode(c) : String.fromCodePoint(c))).join('');
 
@@ -52,7 +52,7 @@ test('a native of another version than the tables were generated from is refused
     code = await main(['--native', process.execPath, '--corpus', 'composed']);
   } finally { process.stderr.write = quiet; }
   assert.strictEqual(code, 2);
-  const { UNICODE_DATA } = require('../libexec/unicode-text.cjs');
+  const { UNICODE_DATA } = require('../../libexec/unicode-text.cjs');
   assert.ok(err.includes(JSON.stringify(process.version)), `the refusal names the native's version: ${err}`);
   assert.ok(err.includes(JSON.stringify(UNICODE_DATA.header.nativeClaude)), `and the table's: ${err}`);
   assert.match(err, /different native is a different oracle/);

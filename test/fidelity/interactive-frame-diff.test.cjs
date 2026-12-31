@@ -95,7 +95,7 @@ const ROWS = 40, COLS = 100;
 // measured boot window, then the scene's keystrokes, each held until its answer is on screen
 // and output has then settled; the frame compared is the last step's. It used to be the screen
 // at a fixed 20 s, keys at 6 s, a guess a loaded box outruns: frame-diff.test.cjs took a BLANK
-// frame that way in a full-suite run at 91e96b5 (test/fixed-window-captures.test.cjs). The boot
+// frame that way in a full-suite run at 91e96b5 (test/ci/fixed-window-captures.test.cjs). The boot
 // window also outlasts the late "● high · /effort" status row, which at a fixed 12 s was
 // sometimes absent from one side (measured 2026-09-22: 16 phantom glyph+sgr differences).
 // THE SAME HOLDS AFTER A KEYSTROKE. That row ("medium · /effort") is a notice the bundle takes down after 10 s (timeoutMs:1e4)

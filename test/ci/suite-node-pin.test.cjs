@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { nodePinVerdict } = require('./suite-node-pin.cjs');
+const { nodePinVerdict } = require('../suite-node-pin.cjs');
 
 test('the pinned node passes', () => assert.strictEqual(nodePinVerdict('nodejs 24.22.0\n', 'v24.22.0'), null));
 test('another node is refused, naming both, the 2026-11-24 row', () => {

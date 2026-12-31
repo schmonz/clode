@@ -88,7 +88,7 @@
 // way — some prefix this list has never met, glued onto "fuse" with no case transition —
 // would slip through as a false positive requiring a new ALLOWED entry, which is the safer
 // failure direction (a spurious finding someone has to look at, not a silent miss). That is
-// the same tradeoff test/windows-path-ratchet.test.cjs names for its own regexes: "it cannot
+// the same tradeoff test/ci/windows-path-ratchet.test.cjs names for its own regexes: "it cannot
 // catch a shape we have not met." This guard's job is the word as it actually appears in this
 // repo today, proven by its two controls below (one per detector — see control()) and by the
 // acceptance-table unit test, not every conceivable future English word.
@@ -127,7 +127,7 @@
 // later" (its own header). Neither file gets a wholesale "any line in here is fine" pass,
 // because that would hide a NEW "fuse" typed into either one tomorrow exactly as well as it
 // hides today's history — instead both get the EXACT, both-directions count ratchet
-// test/windows-path-ratchet.test.cjs already uses for the same problem (COUNT_ALLOWED,
+// test/ci/windows-path-ratchet.test.cjs already uses for the same problem (COUNT_ALLOWED,
 // below): every line currently there is grandfathered by the measured count, but the count
 // itself is a tripwire — it fails the moment a NEW matching line appears (whatever its
 // reason) or an old one disappears (a stale, too-generous count), so the file is never
@@ -137,10 +137,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
-const SELF = 'test/no-fuse-gate.test.cjs';
+const REPO = path.resolve(__dirname, '../..');
+const SELF = 'test/ci/no-fuse-gate.test.cjs';
 
 // Tracked, but out of THIS task's scope on purpose: bench/ and spike/ are research and
 // experimental trees, not the vocabulary surface a user or CI reads as "the product" (the
@@ -233,7 +233,7 @@ const ALLOWED = [
   { file: 'test/runtimes/node/node-pins-agree.test.cjs', pattern: /Dockerfile\.xfuse|xfuse docker loop/,
     because: 'same reason as .github/renovate.json: names the real, unrenamed spike/.../'
       + 'Dockerfile.xfuse by its actual on-disk name.' },
-  { file: 'test/no-retired-spellings.test.cjs', pattern: /no-fuse-gate\.test\.cjs/,
+  { file: 'test/ci/no-retired-spellings.test.cjs', pattern: /no-fuse-gate\.test\.cjs/,
     because: 'names THIS FILE by its real, on-disk path. The retired-spellings gate is built '
       + 'in this gate\'s shape and says so four times (corpus, ALLOWED, the count ratchet, the '
       + 'floor), which is the point — a reader who has understood one has understood both. '
@@ -243,15 +243,15 @@ const ALLOWED = [
       + 'forbidden.)' },
   { file: 'test/guards-population.cjs', pattern: /no-fuse-gate\.test\.cjs/,
     because: 'names THIS FILE by its real, on-disk path, in a comment explaining why '
-      + "test/no-fuse-gate.test.cjs and test/no-retired-spellings.test.cjs are Windows-safe "
+      + "test/ci/no-fuse-gate.test.cjs and test/ci/no-retired-spellings.test.cjs are Windows-safe "
       + 'by construction (their corpus comes from `git ls-files`, always forward-slash) '
       + 'while guards-population.cjs\'s own filesystem walk is not — the exact contrast that '
       + "motivated the windows-path fix this file's toPosixRel() comment records. Same "
-      + 'category as the test/no-retired-spellings.test.cjs entry above: a REAL PATH, named '
+      + 'category as the test/ci/no-retired-spellings.test.cjs entry above: a REAL PATH, named '
       + 'correctly.' },
 ];
 
-// COUNT_ALLOWED — the exact, both-directions ratchet test/windows-path-ratchet.test.cjs uses
+// COUNT_ALLOWED — the exact, both-directions ratchet test/ci/windows-path-ratchet.test.cjs uses
 // (its ALLOWED table, `scanFiles`'s two finding loops): a file's TOTAL count of FUSE_WORD_RE-
 // matching lines is grandfathered exactly at the number below, in EITHER direction. Growing
 // past it (a new "fuse" line, for any reason) is a finding; shrinking below it (the file
@@ -280,7 +280,7 @@ const ALLOWED = [
 // 152 -> 155 (2026-09-13, phase 3a final fix wave): the new BACKLOG entry filing
 // test/guard.cjs's `checkControl` per-detector gap adds THREE matching lines, all of the same
 // kind as the 151 -> 152 bump above — today's vocabulary naming a MECHANISM by its real name:
-// `test/no-fuse-gate.test.cjs`'s `scanForFuse` (a real file and a real function),
+// `test/ci/no-fuse-gate.test.cjs`'s `scanForFuse` (a real file and a real function),
 // `guard control: no-fuse-vocabulary can fail` (the verbatim name of a test whose output the
 // entry quotes), and a list of this repo's multi-detector guards which includes
 // `no-fuse-vocabulary`. Each matches because the hyphen/underscore before "fuse" or "Fuse" is
@@ -385,7 +385,7 @@ const guard = defineGuard({
   // The census this floor guards is FILES EXAMINED, not checks performed — it moves for
   // reasons that have nothing to do with coverage (anyone deleting a tracked .md file lowers
   // it by one), unlike phase 5's `examined` (which counts checks, so losing one IS losing
-  // coverage). Following test/windows-path-ratchet.test.cjs's own precedent for this exact
+  // coverage). Following test/ci/windows-path-ratchet.test.cjs's own precedent for this exact
   // distinction ("leaving room for ordinary file churn"): measured 2026-09-13 at 515 tracked,
   // candidate files (SELF excluded) — floor is 400, comfortably below that so an ordinary
   // month of file churn does not turn this BROKEN and train someone to re-cut the number, but

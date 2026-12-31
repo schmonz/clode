@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
-const { NO_POSIX_SH, committedExecBit, REPO } = require('./posix-host.cjs');
+const { NO_POSIX_SH, committedExecBit, REPO } = require('../posix-host.cjs');
 
 const mkdtemp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'clode-posix-host-'));
 

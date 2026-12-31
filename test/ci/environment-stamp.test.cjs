@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { environmentStamp } = require('./environment-stamp.cjs');
+const { environmentStamp } = require('../environment-stamp.cjs');
 
 test('the stamp names the interpreter, platform, pin and gates in effect', () => {
   const s = environmentStamp({

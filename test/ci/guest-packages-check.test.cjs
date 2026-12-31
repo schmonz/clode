@@ -11,7 +11,7 @@ const assert = require('node:assert');
 const zlib = require('node:zlib');
 
 let m;
-test.before(async () => { m = await import('../scripts/guest-packages-check.mjs'); });
+test.before(async () => { m = await import('../../scripts/guest-packages-check.mjs'); });
 
 // A one-file ustar archive, the shape of FreeBSD's packagesite.pkg (before compression).
 function tarOf(name, text) {

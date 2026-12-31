@@ -338,7 +338,7 @@ test('bun-cell LONE-SURROGATES-INVISIBLE: a lone surrogate neither breaks nor co
 // measured against native 2.1.278 (Bun 1.4.3) on 2026-09-24 (CellSegmenter's cells read back
 // through its pool; Bun.stringWidth), and each test pins ONE rule libexec/unicode-text.cjs
 // names. Strings are built from code points, never typed as escapes (an editing tool turned
-// typed escapes into the literal characters; see test/source-invisible-chars.test.cjs).
+// typed escapes into the literal characters; see test/ci/source-invisible-chars.test.cjs).
 // test/fidelity/text-differential.test.cjs walks every parser state against native.
 const H = (...cps) => cps.map((c) => ((c >= 0xd800 && c <= 0xdfff) ? String.fromCharCode(c) : String.fromCodePoint(c))).join('');
 const CPS = (s) => Array.from(s, (c) => c.codePointAt(0));

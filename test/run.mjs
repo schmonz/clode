@@ -377,7 +377,7 @@ const REAL_STORE = path.join(dataBase, 'clode');
 // landed, every leak into that file was pre-authorised, silently, because we had told
 // the guard to be silent about it. A record that can't prove its own exemption is a
 // FINDING, and resolveAllowList DROPS it rather than applying it anyway — see
-// test/allow-list.test.cjs.
+// test/ci/allow-list.test.cjs.
 //
 // A dropped finding is fatal ONLY when dropping it actually changes what the guard
 // watches — i.e. the pattern matches something that exists on disk under `root` right
@@ -700,7 +700,7 @@ const keepCrashEvidence = (tap, since) => {
 };
 // THE GATE LIST (observability plan Task 5): with CLODE_GATES_REPORT=<dir>, a third reporter
 // (test/cell-reporter.mjs) writes one JSON line per finished test to <dir>/suite.jsonl. CI's suite
-// job uploads that dir, and test/gates-ran-in-ci.test.cjs holds the job to the gates
+// job uploads that dir, and test/ci/gates-ran-in-ci.test.cjs holds the job to the gates
 // test/ci-gates.cjs says it must run: a gate that skipped here is then named, not counted.
 const { gatesReportArgs, writeRunEnd } = require('./run-end.cjs');
 const gatesReport = gatesReportArgs(process.env.CLODE_GATES_REPORT);
@@ -924,7 +924,7 @@ if (treeChanged.length) {
 // THE RUN LEAVES NOTHING BEHIND (test/run-tmp.cjs). The per-run root goes (the suite home with it), opened up first;
 // a refusal names each entry. Then each entry that appeared in the ORIGINAL temp dir during the run is a named not ok
 // by prefix and count, or, when another live run overlapped this one, an UNATTRIBUTABLE warning naming its pid.
-// Its controls are test/run-tmp.test.cjs's planted leaks, judged by these same functions.
+// Its controls are test/ci/run-tmp.test.cjs's planted leaks, judged by these same functions.
 {
   const overlaps = runTmpRuns.overlapPids(OVERLAP_LOG, ROOT_PARENTS);
   try { overlapWatch.kill(); } catch { /* already gone */ }

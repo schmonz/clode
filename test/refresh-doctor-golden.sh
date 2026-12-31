@@ -37,7 +37,7 @@ CLODE_CLAUDE_BIN="$NATIVE" CLODE_CACHE="$WORK/cache" CLODE_TJS="$CLODE_TJS" \
 # Each side's screen once "/doctor" is in the prompt and Enter's report (its footer "Enter to
 # close") has painted and settled: a scripted session (test/e2e-pty.cjs captureSession), not a
 # screen read at a fixed 16 s with the keys at 4 s and 6 s, a guess a loaded box outruns
-# (test/fixed-window-captures.test.cjs). Your own environment, as before: a login is what opens
+# (test/ci/fixed-window-captures.test.cjs). Your own environment, as before: a login is what opens
 # the report. Both sides in the one stated renderer, as the parity test runs them. The text is the same rows-joined screen the fixed capture printed.
 CAP() { # $1=out, $2...=cmd
   out=$1; shift

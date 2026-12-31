@@ -3,7 +3,7 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const G = require('./hermetic-guard.cjs');
+const G = require('../hermetic-guard.cjs');
 
 test('snapshot marks absent vs present and diff detects a new/changed entry', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hg-'));

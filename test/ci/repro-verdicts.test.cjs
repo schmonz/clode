@@ -14,12 +14,12 @@ const {
   REPRODUCIBLE_BASELINE, UNPROVEN_BASELINE,
   scanManifestShape, scanCoverage, ratchetVerdicts, judgeObservation, countByVerdict,
   scanScheduling, legNamesFromManifest, ciLegRecords, nonNativeMechanism, tooSlow,
-} = require('./repro-verdicts.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+} = require('../repro-verdicts.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // ---- THE FOUR STANDING GUARDS -----------------------------------------------------------
 //
@@ -331,7 +331,7 @@ test('SEEDED: every leg too slow to double-build says SO, in its own `because`',
 // verdict is worse than no verdict, so this is a refusal keyed on the leg record's own
 // orchestration fields, not on a hand-kept list of names.
 
-const { matrixFor, matrixForLegs } = require('./repro-verdicts.cjs');
+const { matrixFor, matrixForLegs } = require('../repro-verdicts.cjs');
 
 test('nonNativeMechanism names the FIELD that makes a leg non-native', () => {
   assert.strictEqual(nonNativeMechanism({ leg: 'x' }), null);

@@ -1,4 +1,4 @@
-// THE BUN HALF OF THE OPTIONS CENSUS (test/options-census.test.cjs): which keys native Bun READS from the options
+// THE BUN HALF OF THE OPTIONS CENSUS (test/ci/options-census.test.cjs): which keys native Bun READS from the options
 // object a caller hands fetch (its init), Bun.spawn, Bun.spawnSync and WebSocket. Recorded inside native Claude Code's
 // own Bun with a Proxy that notes every get/has; Bun's natives read the caller's object directly (no copy), so the
 // Proxy sees each read. The tls sub-object is its own census (bun-tls-option-reads-preload.js beside this file).

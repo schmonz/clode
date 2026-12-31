@@ -144,7 +144,7 @@ test('FLOOR: the steps still name entry points, and every one of them is ESM', (
 // them and wrong for the other.
 //
 // The fixture `rel`s are BASENAMES, not `scripts/...` paths, and that is not a style
-// choice: test/guards-population.test.cjs sweeps this directory for a file that greps the
+// choice: test/ci/guards-population.test.cjs sweeps this directory for a file that greps the
 // staged `cli.cjs` runner for a quote-bearing literal, its READS_CLI_RUNNER signal is
 // `\bcli\.cjs\b` — which `npm-cli.cjs` matches — and its regex-literal approximation then
 // reads the run between two `/` characters on one line as a scan pattern. A `scripts/` rel

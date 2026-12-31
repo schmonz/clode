@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
-const { cleanEnv, makeWorkspace } = require('../bench/lib/workspace.cjs');
+const { cleanEnv, makeWorkspace } = require('../../bench/lib/workspace.cjs');
 
 test('cleanEnv inherits nothing sensitive and wires the mock', () => {
   process.env.SNIFF_ME = 'secret';

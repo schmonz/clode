@@ -3,16 +3,16 @@
 // with '/' (2.1.337's aMe). Keyed with the host's path as it is, the trust dialog painted on every Windows
 // update-notify capture through CI for 2e1b1e3f, and nothing off Windows could see it. This refuses a `projects` entry
 // whose key is not spelled through scripts/trust-key.cjs's trustKey.
-require('./suite-home.cjs');
+require('../suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { trustKey } = require('../scripts/trust-key.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { trustKey } = require('../../scripts/trust-key.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 // `projects: { [x]: {` (or `.projects = { [x]: {`) where x is anything but a trustKey(...) call
 const RAW_KEY = /projects\s*[:=]\s*\{\s*\[(?!\s*(?:require\([^)]*trust-key\.cjs'\)\.)?trustKey\()[^\]]+\]\s*:/;
 

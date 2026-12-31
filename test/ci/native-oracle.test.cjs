@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { resolveNativeClaude, resolveNativeOracle, nativeVersion, runsHere, runInNative, preloadOption } =
-  require('../scripts/lib/native-oracle.cjs');
+  require('../../scripts/lib/native-oracle.cjs');
 
 test('refuses a binary that does not exist', () => {
   assert.throws(() => runInNative('/no/such/claude', 'return 1;'),
@@ -125,7 +125,7 @@ test('a candidate that started and failed is an error, asked again the next time
 // these are real files, on whichever host this is.
 test('a file this host cannot run "does not run here": a skip, not an error, and it is not run', UNIX_ONLY, () => standIns((standIn, root) => {
   const fs = require('node:fs'), path = require('node:path');
-  const { macho, elf, pe, BUILD } = require('./fidelity/matrix/binary-fixtures.cjs');
+  const { macho, elf, pe, BUILD } = require('../fidelity/matrix/binary-fixtures.cjs');
   const put = (name, bytes, mode = 0o755) => { const f = path.join(root, name); fs.writeFileSync(f, bytes, { mode }); return f; };
   const mac = process.platform === 'darwin', arm = process.arch === 'arm64';
   const cannot = {
@@ -146,7 +146,7 @@ test('a file this host cannot run "does not run here": a skip, not an error, and
   // the header says it runs here, so what its loader or shell then says is a failure
   const lib = standIn('lib', 'echo "$0: error while loading shared libraries: libx.so: cannot open shared object file" >&2; exit 127');
   assert.throws(() => runsHere(lib), /exited 127, having said/);
-  if (mac) assert.match(require('../scripts/lib/binary-requirements.cjs').runsOnFile(cannot['a Mach-O of another system, or one too new for this macOS']).why, /needs macOS 99\.0/);
+  if (mac) assert.match(require('../../scripts/lib/binary-requirements.cjs').runsOnFile(cannot['a Mach-O of another system, or one too new for this macOS']).why, /needs macOS 99\.0/);
 }));
 // THE PRELOAD PATH, AS BUN READS IT. Bun splits BUN_OPTIONS itself (src/bun_core/util.rs append_options_env, read at tag
 // bun-v1.4.3): a word that is not an option loses a backslash from each `\x`, ends at whitespace, and has its quotes taken
@@ -186,8 +186,8 @@ test('the --preload option carries every path to Bun whole: backslashes, spaces,
 // not run here", a skip.
 test('nothing under test/ or scripts/ spells a --preload option by hand', () => {
   const path = require('node:path'), fs = require('node:fs');
-  const { discoverFilesByExt, stripLineComments } = require('./source-scan.cjs');
-  const repo = path.join(__dirname, '..');
+  const { discoverFilesByExt, stripLineComments } = require('../source-scan.cjs');
+  const repo = path.join(__dirname, '../..');
   const own = [__filename, path.join(repo, 'scripts', 'lib', 'native-oracle.cjs')];
   const files = ['test', 'scripts'].flatMap((d) => discoverFilesByExt(path.join(repo, d), ['.cjs', '.mjs', '.js']))
     .map((f) => path.resolve(repo, f));

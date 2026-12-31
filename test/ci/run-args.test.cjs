@@ -4,7 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { parseRunArgs, USAGE } = require('./run-args.cjs');
+const { parseRunArgs, USAGE } = require('../run-args.cjs');
 
 test('run.mjs args: the mode, the concurrency cap and the files, each optional', () => {
   assert.deepEqual(parseRunArgs([]), { online: false, nodeArgs: [], files: [] }, 'the default hands node --test nothing');
@@ -23,7 +23,7 @@ test('run.mjs args: a cap that is not a positive integer, or an unknown option, 
 
 // Read from source: run.mjs is never started from a test. A nested run inherits this run's temp root and removes it.
 test('run.mjs exits 2 on a refused command line, and hands the cap to every node --test it runs', () => {
-  const src = fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8').replace(/\r\n/g, '\n');
+  const src = fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8').replace(/\r\n/g, '\n');
   assert.match(src, /^const ARGS = parseRunArgs\(process\.argv\.slice\(2\)\);\nif \(ARGS\.error\) \{ console\.error\(ARGS\.error\); process\.exit\(2\); \}$/m);
   const passes = src.match(/^\s*'--test',$/gm) || [];
   assert.equal(passes.length, 2, 'the main pass and the forced-win32 pass');

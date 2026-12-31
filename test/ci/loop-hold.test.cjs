@@ -12,11 +12,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { judgeHold } = require('./loop-hold.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { judgeHold } = require('../loop-hold.cjs');
 
-const REPO = path.resolve(__dirname, '..');
-const SELF = new Set(['test/loop-hold.cjs', 'test/loop-hold.test.cjs']);
+const REPO = path.resolve(__dirname, '../..');
+const SELF = new Set(['test/loop-hold.cjs', 'test/ci/loop-hold.test.cjs']);
 const MEASURES = /Math\.max\(\s*(?:maxGap|gap)\s*,/;
 const ABSOLUTE = /\b(?:maxGap|gap)\s*<=?\s*\d/g;
 

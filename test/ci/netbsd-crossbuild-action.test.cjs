@@ -11,9 +11,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const ACTION = path.join(__dirname, '..', '.github/actions/netbsd-crossbuild/action.yml');
+const ACTION = path.join(__dirname, '../..', '.github/actions/netbsd-crossbuild/action.yml');
 
 function scanNetbsdCrossbuild({ yml }) {
   const findings = [];

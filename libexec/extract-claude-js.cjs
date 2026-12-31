@@ -159,7 +159,7 @@ function describeBundleFormat(data) {
 //                                                    (-w instead of -X for an oversized item)
 //   delete-generic-password -a <acct> -s <svc>       logout, and clearing a stale item
 // Every verb and option the carve passes must be in __clodeKeychainNeeds, and
-// test/keychain-capability.test.cjs's guard reads the carve to hold that true.
+// test/ci/keychain-capability.test.cjs's guard reads the carve to hold that true.
 // Mac OS X 10.4's security(1) has none of -w, -U, -X or delete-generic-password (measured on a
 // 10.4.11 VM, quaude 2.1.332): every read exits 2, upstream counts exit 2 as a transient read
 // failure, its write path then refuses to write over a store it could not read, and login ends

@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 // A JOB THAT INSTALLS QUAUDE'S CLOSURE (deps/claude) INSTALLS THE BUILDER'S TOO (deps/clode). A test that builds a
 // naude takes postject from deps/clode/node_modules (scripts/build-naude.mjs), and which tests do that is not a job's
 // to know: the suite rows lacked deps/clode and their naude rows died "Cannot find module .../postject" (fixed in
@@ -7,10 +7,10 @@ require('./suite-home.cjs').applySuiteHome();
 // every workflow, comments stripped, so neither half can be dropped from one job alone.
 const fs = require('node:fs');
 const path = require('node:path');
-const { jobBlocks } = require('./ci-gates.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { jobBlocks } = require('../ci-gates.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const WF = path.join(__dirname, '..', '.github', 'workflows');
+const WF = path.join(__dirname, '../..', '.github', 'workflows');
 // a job that runs node's test runner (directly, through test/run.mjs, or as `npm test`, which is test/run.mjs); a
 // build-only job (release.yml's darwin-universal, naude-cross.yml's builds) installs deps/claude to assemble, and
 // runs no test that could build a naude

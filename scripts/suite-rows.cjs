@@ -9,10 +9,10 @@
 //   node scripts/suite-rows.cjs [macos|notmacos]     the rows, JSON; no argument: all of them (release.yml)
 //
 // Who reads the rows: suite.yml's plan job; test/ci-gates.cjs JOBS (`test-<row>`); test/ci-matrix-reports.cjs;
-// test/ci-artifact-needs.test.cjs; test/runtimes/node/node-pins-agree.test.cjs and .github/renovate.json (the container's node).
+// test/ci/ci-artifact-needs.test.cjs; test/runtimes/node/node-pins-agree.test.cjs and .github/renovate.json (the container's node).
 //
 //   row     this row's name, in its artifacts (test/ci-gates.cjs JOBS `test-<row>`); two rows can share an os
-//   engine  the leg whose engine it runs. EACH ROW'S ENGINE IS ITS HOST NODE'S LIBC (test/ci-artifact-needs.test.cjs holds
+//   engine  the leg whose engine it runs. EACH ROW'S ENGINE IS ITS HOST NODE'S LIBC (test/ci/ci-artifact-needs.test.cjs holds
 //           it). The suite judges the shim against the host node, and a musl engine answers musl's tables (SIGUNUSED, no
 //           RTLD_DEEPBIND, no glibc in process.report) against glibc node's (ci 47978115857: rows red for being musl, not
 //           for being wrong). So the ubuntu runner itself judges the glibc engine, and musl has its own row, in an Alpine

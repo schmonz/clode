@@ -66,7 +66,7 @@ function gate() {
 // awaits the update check) render its warnings list. The child inherits the test
 // runner's cwd, so pre-trust THAT dir to clear the per-project trust prompt.
 //
-// EACH STEP WAITS FOR ITS ANSWER, NOT A CLOCK (test/fixed-window-captures.test.cjs). This read
+// EACH STEP WAITS FOR ITS ANSWER, NOT A CLOCK (test/ci/fixed-window-captures.test.cjs). This read
 // the screen at a fixed 16 s, keys at 6 s and 8 s: a guess a loaded box outruns. Enter's frame is
 // held until `until` is on screen and output has then settled. A state that PAINTS a notice holds
 // for that notice's own words; the "current" state paints none, so it holds for the /status

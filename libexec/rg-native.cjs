@@ -62,7 +62,7 @@ function isRgExe(file) {
   return /^rg(?:\.(?:exe|com|bat|cmd))?$/i.test(leafOf(file));
 }
 
-// An executable's leaf name. ONE rule on every platform (test/windows-path-ratchet.test.cjs's
+// An executable's leaf name. ONE rule on every platform (test/ci/windows-path-ratchet.test.cjs's
 // slash-only-pathedness): a win32 path may be C:\x\rg.exe, a\rg or C:rg, so both separators
 // and a drive prefix end the directory part everywhere. On a POSIX host that also reads a
 // file literally named `a\rg` as rg, which only ever refuses more, never runs a host rg.

@@ -11,7 +11,7 @@
 // (PATH and Path, SystemRoot and SYSTEMROOT, windir and WINDIR); a rewrite to one spelling each made both Windows SSE
 // smokes connect to nothing (CI 45005386065: "early start-up round for 1 configured server(s)" and then ETIMEDOUT),
 // where the copy had passed (CI 44986483868). Literal names, because a computed env read must be a recorded indirect
-// site (test/env-indirect.cjs); test/probe-env.test.cjs holds this list to the copy's.
+// site (test/env-indirect.cjs); test/ci/probe-env.test.cjs holds this list to the copy's.
 function probeEnv(homeDir, fs = require('node:fs'), path = require('node:path')) {
   const cfgDir = path.join(homeDir, '.claude');
   fs.mkdirSync(cfgDir, { recursive: true });

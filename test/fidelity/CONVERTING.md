@@ -147,7 +147,7 @@ that step has been heard and has then gone quiet (see `test/tui-screen.cjs`'s
 `seconds` after spawn, keys at `@<delay>`", is a guess about the box's speed
 that a loaded box outruns: `test/e2e/frame-diff.test.cjs` took a BLANK frame that
 way in a full-suite run. `test/e2e-pty.cjs` refuses a `seconds` window without
-a written `fixedWindowBecause`, and `test/fixed-window-captures.test.cjs` holds
+a written `fixedWindowBecause`, and `test/ci/fixed-window-captures.test.cjs` holds
 every such reason in `test/**` to an allowlist. Assert the frame `settled`: a
 frame taken at its step's cap is a step the TUI never answered.
 

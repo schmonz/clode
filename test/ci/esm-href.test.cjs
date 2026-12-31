@@ -1,7 +1,7 @@
 'use strict';
 // No absolute filesystem path reaches an ESM specifier: import(), --test-reporter, --import, --loader. node reads a bare
 // absolute path there as a URL, so on Windows `D:\...` has the scheme `d:` and throws ERR_UNSUPPORTED_ESM_URL_SCHEME
-// (CI run 44626089671, windows-latest: test/gates-ran-in-ci.test.cjs's live-reporter row). It works on POSIX, so only a
+// (CI run 44626089671, windows-latest: test/ci/gates-ran-in-ci.test.cjs's live-reporter row). It works on POSIX, so only a
 // Windows runner ever saw it. The fix is test/esm-href.cjs's esmHref (pathToFileURL(...).href); this guard reads the
 // source for the shape that caused it: a path built in place (path.join / path.resolve / require.resolve / a template) handed straight to
 // one of those, or an import() of a bare identifier that names a path. A relative specifier ('../scripts/x.mjs') and
@@ -11,11 +11,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { esmHref } = require('./esm-href.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { esmHref } = require('../esm-href.cjs');
 
-const REPO = path.resolve(__dirname, '..');
-const SELF = new Set(['test/esm-href.test.cjs']);
+const REPO = path.resolve(__dirname, '../..');
+const SELF = new Set(['test/ci/esm-href.test.cjs']);
 // a path built in place, as the argument of import() or the value of an ESM-loading flag
 const BUILT = String.raw`(?:path\.(?:join|resolve)\(|require\.resolve\(|\$\{\s*(?:path\.(?:join|resolve)|require\.resolve)\()`;
 const SHAPES = [

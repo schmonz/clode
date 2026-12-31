@@ -57,7 +57,7 @@ concurrency:
 
 # NO CLAUDE CODE IN THIS WORKFLOW UPDATES ITS OWN INSTALL (test/updater-off.cjs): the outermost ambient default, so
 # every process every job starts inherits it, scripts outside the test runner included. A test that exercises the
-# updater removes it by name (updaterOff(env, because)); test/autoupdater-off-gate.test.cjs holds every workflow to it.
+# updater removes it by name (updaterOff(env, because)); test/ci/autoupdater-off-gate.test.cjs holds every workflow to it.
 env:
   DISABLE_AUTOUPDATER: '1'
 
@@ -426,7 +426,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gates-ran"
           ls "$RUNNER_TEMP/gates-ran"
           CLODE_GATES_RAN="$RUNNER_TEMP/gates-ran" node --require ./test/file-watchdog-preload.cjs --test \
-            --test-name-pattern=gates-ran-in-ci test/gates-ran-in-ci.test.cjs
+            --test-name-pattern=gates-ran-in-ci test/ci/gates-ran-in-ci.test.cjs
       # STALE IS RED ONLY AT RELEASE (USER RULING 2026-11-21): CI and the local suite only WARN on a stale NetBSD/arm64 VM
       # record (test/fidelity/evidence/netbsd-arm64.json); a release refuses one, so it never ships NetBSD/arm64 unproven.
       # A malformed, hand-edited or off-history record is red everywhere already. Re-run: node scripts/netbsd-arm64-evidence.mjs
@@ -472,7 +472,7 @@ jobs:
           # vocabulary refactor (b63233b); this list was written against the older
           # extensionless names and nothing tied the two together. CI never saw it
           # because this gate only runs in the release tier.
-          # test/release-gate-globs.test.cjs now asserts these globs against the
+          # test/ci/release-gate-globs.test.cjs now asserts these globs against the
           # names canonical-name.cjs actually produces.
           REQUIRED="clode-*-windows*-arm64*  clode-*-netbsd*-sparc*  clode-*-macos*"
           missing=0

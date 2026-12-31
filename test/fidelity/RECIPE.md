@@ -168,7 +168,7 @@ model turn and no longer opens the full-screen report.
 | J1 | → /remote-control connects the bridge over the engine's native WebSocket (headers + echo) | bridge connects | - | test/shim/websocket-oracle.test.cjs |
 | J2 | → readline.createInterface line-reads the bridge command channel ('line' events + async-iter) | lines delivered | - | test/shim/node-shim-readline.test.cjs |
 | J3 | → Buffer base64url decodes Remote Control work secrets | base64url round-trips | - | test/shim/buffer-base64url.test.cjs |
-| J4 | → update-guard injects --settings only for the default/model command, so subcommands (remote-control) run | subcommand parses, not "Unknown argument: --settings" | - | test/guard-gating.test.cjs |
-| J5 | → SUBCOMMANDS stays honest against the bundle's registered commands | gate matches bundle | - | test/guard-subcommands-gate.test.cjs |
+| J4 | → update-guard injects --settings only for the default/model command, so subcommands (remote-control) run | subcommand parses, not "Unknown argument: --settings" | - | test/ci/guard-gating.test.cjs |
+| J5 | → SUBCOMMANDS stays honest against the bundle's registered commands | gate matches bundle | - | test/ci/guard-subcommands-gate.test.cjs |
 | J6 | ? interactive /remote-control connects and shows "is active" in the TUI | bridge active with session URL | platform | NEW |
 | J7 | ? CLI remote-control spawns a session (Capacity 0/32 -> 1/32) | session spawns | - | NEW |

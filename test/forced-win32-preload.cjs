@@ -31,7 +31,7 @@ if (!process.env.TMP) process.env.TMP = realTmp;
 Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
 
 // A witness, so the pass can PROVE the flip reached the child rather than assuming a
-// --require that silently did not load (test/forced-win32.test.cjs asserts on it).
+// --require that silently did not load (test/ci/forced-win32.test.cjs asserts on it).
 process.env.CLODE_FORCED_WIN32 = '1';
 
 // 3. A SPAWN TRAP. A file is in the forced set only because nothing it reaches starts a

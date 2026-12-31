@@ -26,17 +26,17 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { stripComments } = require('./strip-comments.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { stripComments } = require('../strip-comments.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const TEST_DIR = path.join(REPO, 'test');
 const LIB_DIR = path.join(REPO, 'scripts', 'lib');
 const READERS = new Map([
   ['suite-home.cjs', 'keeps the real values under CLODE_TEST_REAL_HOME and hands out explicit paths'],
   ['run.mjs', 'watches the REAL home\'s dirs for writes (the hermetic guard), so it must know where they are'],
   ['fidelity/interactive-live-turn.test.cjs', 'the opt-in (CLODE_LIVE_ONLINE) turn as the developer\'s login: it names their home so that `security` finds their Keychain'],
-  ['suite-home-cleanup.test.cjs', 'SETS CLODE_TEST_REAL_HOME, to a SENTINEL, to prove the cleanup never removes the real home'],
+  ['ci/suite-home-cleanup.test.cjs', 'SETS CLODE_TEST_REAL_HOME, to a SENTINEL, to prove the cleanup never removes the real home'],
 ]);
 const LAUNCH_HELPERS = ['provider-resolve.cjs', 'oracle-models.cjs', 'node-shim-helper.cjs', 'e2e.cjs'];
 const READS_REAL = /\bCLODE_TEST_REAL_HOME\b|(?<![\w$.])realHome\s*\(/;
@@ -165,7 +165,7 @@ test('a comment, or the suite\'s own HOME, is not a way back', () => {
   assert.deepStrictEqual(r.findings.filter((f) => f.startsWith('c.test.cjs')), []);
 });
 test('the suite runs under its own home: HOME, USERPROFILE and CLAUDE_CONFIG_DIR are not the developer\'s', () => {
-  const { realHome } = require('./suite-home.cjs');
+  const { realHome } = require('../suite-home.cjs');
   const real = realHome();
   assert.ok(real && real.HOME, 'the real values are kept');
   assert.notStrictEqual(process.env.HOME, real.HOME);
@@ -173,5 +173,5 @@ test('the suite runs under its own home: HOME, USERPROFILE and CLAUDE_CONFIG_DIR
   assert.strictEqual(process.env.CLAUDE_CONFIG_DIR, path.join(process.env.HOME, '.claude'));
   // both sides by their native real paths (run-tmp's isInside): a textual prefix test missed the containment on
   // Windows while the suite home carried the 8.3 alias C:\Users\RUNNER~1 of the real C:\Users\runneradmin
-  assert.ok(!require('./run-tmp.cjs').isInside(process.env.HOME, real.HOME), `the suite home is not inside the real one: ${process.env.HOME} in ${real.HOME}. The run root goes outside the home when a candidate is: on a box whose temp dir is in the home (Windows), name a writable directory outside it in CLODE_TEST_TMP_PARENT (test/run-tmp.cjs rootCandidates)`);
+  assert.ok(!require('../run-tmp.cjs').isInside(process.env.HOME, real.HOME), `the suite home is not inside the real one: ${process.env.HOME} in ${real.HOME}. The run root goes outside the home when a candidate is: on a box whose temp dir is in the home (Windows), name a writable directory outside it in CLODE_TEST_TMP_PARENT (test/run-tmp.cjs rootCandidates)`);
 });

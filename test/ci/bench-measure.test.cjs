@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const {
   parseTimeL, parsePeakRss, rssStrategy, resolveLaunch, TIME_BIN,
-} = require('../bench/lib/measure.cjs');
+} = require('../../bench/lib/measure.cjs');
 
 // ---- Peak-RSS parsing, normalized to BYTES across every fleet platform ----
 

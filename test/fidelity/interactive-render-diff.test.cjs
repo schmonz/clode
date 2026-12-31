@@ -80,7 +80,7 @@ before(async () => {
   seedClaudeProfile(SBX2.home, { cwd: REPO });
   // Each side's BOOT FRAME once its paint has settled (captureBoot: tui-screen's measured boot
   // window, which waits out the welcome screen's self-timed elements), not its screen at a fixed
-  // 10 s: a window a loaded box outruns (test/fixed-window-captures.test.cjs), and one that could
+  // 10 s: a window a loaded box outruns (test/ci/fixed-window-captures.test.cjs), and one that could
   // read the two sides at different points of the same self-timed notification.
   const opts = { rows: 40, cols: 100, env: { DISABLE_AUTOUPDATER: '1', ...RENDERER.env } };
   const shoot = async (sbx, cmd, who) => {

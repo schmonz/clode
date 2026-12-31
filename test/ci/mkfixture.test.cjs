@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const NODE = process.env.CLODE_NODE || process.execPath;
 
 test('mkfixture.cjs writes a carvable fixture the extractor boots', () => {

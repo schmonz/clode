@@ -13,7 +13,7 @@
 //
 // R9 (controller ruling, 2026-09-24): this must be a defineGuard, not a plain
 // node:test that reads sources and pattern-matches — that shape is exactly what
-// test/guards-population.test.cjs's classifier calls "scanner-shaped", and an
+// test/ci/guards-population.test.cjs's classifier calls "scanner-shaped", and an
 // unregistered scanner-shaped test moves the UNMIGRATED ratchet instead of the
 // production-gate population it actually belongs to.
 const { test } = require('node:test');

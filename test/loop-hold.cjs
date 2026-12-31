@@ -22,7 +22,7 @@
 // and below every loaded defect hold above (5,283 ms and up). It misses some unloaded defects (1,251 ms); the share
 // catches those. Each bound covers the other's blind side: load inflates the ms, length dilutes the share.
 //
-// test/loop-hold.test.cjs's guard fails any test that asserts a loop gap in absolute ms instead of calling this.
+// test/ci/loop-hold.test.cjs's guard fails any test that asserts a loop gap in absolute ms instead of calling this.
 const SHARE_MAX = 0.15;
 const MS_MAX = 2000;
 

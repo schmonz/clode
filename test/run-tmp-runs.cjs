@@ -36,7 +36,7 @@ function pidOwner(pid, { platform = process.platform, run = require('node:child_
 // WHY NOT THE ROOT'S BIRTH TIME (CI ubuntu-latest on b3e9aaf: a reused pid's root read as live). On Linux ps's start
 // is the boot time from /proc/stat (whole seconds) plus the process's start in jiffies, then printed truncated to whole
 // seconds, so it reads EARLY. MEASURED (2026-11-20, node:24-bookworm under Docker on an x86-64 Linux host; the
-// MEASURE row in test/run-tmp.test.cjs, which every CI suite job now prints as "run-tmp clock skew"): a child's ps
+// MEASURE row in test/ci/run-tmp.test.cjs, which every CI suite job now prints as "run-tmp clock skew"): a child's ps
 // start sat -643 to -1606 ms from the wall clock at its spawn over six runs (darwin, same row: -788 ms, truncation
 // alone). So a process started 1.1 s after the root could read as started before it. The ubuntu-latest runner's own
 // number is the CI line; until it is read, that runner's skew is unmeasured. In that container the fs keeps a birth

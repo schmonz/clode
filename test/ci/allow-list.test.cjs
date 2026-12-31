@@ -3,8 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { resolveAllowList, sourceContainsWrite, isTriviallyAlwaysTrue } = require('./allow-list.cjs');
-const REPO = path.resolve(__dirname, '..');
+const { resolveAllowList, sourceContainsWrite, isTriviallyAlwaysTrue } = require('../allow-list.cjs');
+const REPO = path.resolve(__dirname, '../..');
 
 test('an entry with no `because` is a finding', () => {
   const r = resolveAllowList([{ pattern: 'build/bundle', provenBy: () => true }]);
@@ -146,8 +146,8 @@ test('the claude-bin exemption shape DROPS once its claim is falsified (round-2 
 // a change to the REAL one is the operator's own updater. So a found writer must build
 // the path from os.homedir()/HOME (or clode-paths' homeDir), never from a constant or
 // the real home's saved value; and the suite must really run under a home of its own.
-const { homeDerivedWriters } = require('./allow-list.cjs');
-const { suiteHomeIsRedirected, REAL_NAME } = require('./suite-home.cjs');
+const { homeDerivedWriters } = require('../allow-list.cjs');
+const { suiteHomeIsRedirected, REAL_NAME } = require('../suite-home.cjs');
 
 const CLAUDE_BIN = {
   writeFns: ['writeFileSync', 'symlinkSync', 'copyFileSync', 'cpSync', 'renameSync', 'appendFileSync'],
@@ -213,7 +213,7 @@ test('suiteHomeIsRedirected: only a suite home different from the saved real one
 
 test('the claude-bin exemption, launcher era: kept only with a real link, home-derived writers and a redirected suite home', () => {
   // run.mjs's own proof (localBinClaudeProven), over a fake fs: `src` is every file's text, `links` what lstat finds.
-  const { localBinClaudeProven } = require('./allow-list.cjs');
+  const { localBinClaudeProven } = require('../allow-list.cjs');
   const LINK = '/real/.local/bin/claude';
   const fsmOf = (src, links) => ({
     readFileSync: () => src,

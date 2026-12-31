@@ -425,7 +425,7 @@ test('TUI paint smoke under the blobulated quaude (CLODE_LIVE_RENDER-gated)', as
   const sbx = sandbox(t);
   seedClaudeProfile(sbx.home, { cwd: REPO });
   // The boot frame once its paint has settled, not the screen at a fixed 12 s (a window a loaded
-  // box outruns: test/fixed-window-captures.test.cjs).
+  // box outruns: test/ci/fixed-window-captures.test.cjs).
   const boot = await captureBoot(sbx, { cmd: [QUAUDE] });
   assert.ok(boot.settled, `the TUI never painted and settled (${boot.ms} ms):\n${boot.text}`);
   assert.match(boot.text, /Claude Code/);

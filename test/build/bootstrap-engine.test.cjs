@@ -970,7 +970,7 @@ shTest('it behaves identically under dash', (t) => {
 
 // The gate that keeps the skip above from spreading — "off win32 NO_POSIX_SH must be
 // false, and /bin/sh must really work" — moved WITH the predicate into
-// test/posix-host.test.cjs when the wrapper tests needed the same one. It now asserts
+// test/ci/posix-host.test.cjs when the wrapper tests needed the same one. It now asserts
 // strictly more than the copy that lived here: both the `/bin/sh -c` spelling this file
 // uses AND the direct-shebang-spawn spelling test/runtimes/tjs/build-tjs-boot.test.cjs uses.
 

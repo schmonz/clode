@@ -23,7 +23,7 @@ test('clode-blobulate exposes the step', () => {
 // attachment. Registered through defineGuard rather than asserted inline: this reads
 // an artifact it did not create and derives a finding from the bytes, which is a
 // guard, and a guard that cannot be shown to fail is just a green test (guard.cjs's
-// contract, and the population sweep in test/guards-population.test.cjs enforces it).
+// contract, and the population sweep in test/ci/guards-population.test.cjs enforces it).
 //
 // Exact-substring checks, not `assert.match(src, /require\(...\)/)`: a quote-bearing
 // `require(` REGEX in a file that also names cli.cjs is the escape-blind shape

@@ -153,7 +153,7 @@ function normStdio(opts) {
 }
 
 // THE OPTIONS each entry point honours or refuses by name: libexec/node-shim/internal/options.cjs, held to node's own
-// list by test/options-census.test.cjs. Refusals come first, before anything is spawned.
+// list by test/ci/options-census.test.cjs. Refusals come first, before anything is spawned.
 const { refuseOptions, optionError } = require('../internal/options.cjs');
 const { engineFloorLog } = require('../internal/engine-floor-log.cjs');
 // A stdio slot this engine can give the child: node's strings, a descriptor number, or nothing. 'ipc' (no channel)

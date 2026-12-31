@@ -3,7 +3,7 @@
 // spellings: `clode build --naude`, `clode build --self`, bare `clode fetch`,
 // `clode fetch <channel|version>` and `clode watch` each now exit 2 with a usage error.
 // Task 2 built a permanent gate for the retired VOCABULARY WORD (the one
-// test/no-fuse-gate.test.cjs names); nothing gated the retired SPELLINGS, and the final
+// test/ci/no-fuse-gate.test.cjs names); nothing gated the retired SPELLINGS, and the final
 // whole-branch review found residue that a human sweep had missed: two package.json
 // descriptions, a spike Dockerfile, a .gitignore comment, and three shipped, user-visible
 // strings telling the user to run a command that now exits 2. This file is the same promise
@@ -28,7 +28,7 @@
 //     "`clode build --naude` used to build a naude" is correct, permanent prose; the same
 //     eight characters in a package.json description are a defect. No regex separates those.
 //     This repo's answer to exactly that problem is already written: the both-directions
-//     COUNT ratchet test/windows-path-ratchet.test.cjs uses, and test/no-fuse-gate.test.cjs
+//     COUNT ratchet test/ci/windows-path-ratchet.test.cjs uses, and test/ci/no-fuse-gate.test.cjs
 //     reuses for BACKLOG.md. So the files whose JOB includes naming the retired spellings —
 //     the three libexec modules that IMPLEMENT the break, the tests that ASSERT it, and the
 //     two journals — are ratcheted at an exact count instead of exempted. Every line there
@@ -54,10 +54,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
-const SELF = 'test/no-retired-spellings.test.cjs';
+const REPO = path.resolve(__dirname, '../..');
+const SELF = 'test/ci/no-retired-spellings.test.cjs';
 
 // bench/ only — see the header for why spike/ is IN this gate's corpus and out of its
 // sibling's. bench/ is a measurement harness whose scripts drive nothing in the product.
@@ -163,7 +163,7 @@ const ALLOWED = [
 ];
 
 // COUNT_ALLOWED — an EXACT, both-directions ratchet, the mechanism
-// test/windows-path-ratchet.test.cjs established and test/no-fuse-gate.test.cjs reuses. A key
+// test/ci/windows-path-ratchet.test.cjs established and test/ci/no-fuse-gate.test.cjs reuses. A key
 // ending in `/` is a DIRECTORY AGGREGATE (every candidate file under it, summed); any other
 // key is one file. Growing past the number is a finding (a new retired spelling appeared,
 // whatever the reason); shrinking below it is ALSO a finding (the prose improved and the
@@ -306,8 +306,8 @@ const guard = defineGuard({
   name: 'no-retired-spellings',
   // FILES EXAMINED, not checks performed — it moves for reasons unrelated to coverage (any
   // deleted tracked .md lowers it by one), so it is cut well below the measurement with room
-  // for ordinary churn, exactly as test/no-fuse-gate.test.cjs and
-  // test/windows-path-ratchet.test.cjs cut theirs. Measured 2026-09-13: 597 tracked candidate
+  // for ordinary churn, exactly as test/ci/no-fuse-gate.test.cjs and
+  // test/ci/windows-path-ratchet.test.cjs cut theirs. Measured 2026-09-13: 597 tracked candidate
   // files (SELF included in that count; it is excluded from `examined`, so `examined` is 596).
   // Floor 450 is far below that, and just as far above what a BLIND scan produces — a failed
   // `git ls-files`, a wrong cwd, or a candidate filter that regressed reports zero or a

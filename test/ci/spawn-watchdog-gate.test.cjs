@@ -16,12 +16,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const test = require('node:test');
 const assert = require('node:assert');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const ROOTS = ['test', 'scripts'];
 const HOME = 'test/spawn-collect.cjs';
-const SELF = 'test/spawn-watchdog-gate.test.cjs';   // its own cases and prose carry the shape
+const SELF = 'test/ci/spawn-watchdog-gate.test.cjs';   // its own cases and prose carry the shape
 
 function listFiles(dir) {
   const out = [];

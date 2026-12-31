@@ -8,7 +8,7 @@ Designs live in `docs/superpowers/specs/`, findings in `docs/superpowers/finding
 That page is GENERATED from `scripts/build-graph.cjs` — the one declaration of the build — so it
 cannot drift from it; it is also where the honest answer to "does this need node?" lives.
 
-**Every entry says whether its claim was measured** (test/backlog-claims-gate.test.cjs): a column-0
+**Every entry says whether its claim was measured** (test/ci/backlog-claims-gate.test.cjs): a column-0
 `Measured: <what ran> (YYYY-MM-DD)`, `Unmeasured. <what would measure it>`, or `No open claim: <why kept>`.
 A new entry goes under its area and priority, not at the top of the file.
 
@@ -350,11 +350,11 @@ Unmeasured. Check malformed byte names on a filesystem that accepts them. Follow
 
 #### Options census: what is exempt or left open after "honoured or refused by name" (2026-11-23)
 
-Every option key node or native Bun reads at a shim entry point is honoured or refused by name; the ratchet is test/options-census.test.cjs (tables: libexec/node-shim/internal/options.cjs, BUN_OPTION_TABLES in libexec/bun-shim.cjs). Exempt, neither honoured nor refused: node-shim http has no connection pool (every request is its own connection; agents' keepAlive/maxSockets and fetch `keepalive` are no-ops); fs.watch options (fs.watch is a never-firing stub); node-shim fs's `flush` does not fsync (fsyncSync is real since txiki-sync-fd-ops.patch, `flush` is not wired to it; the bundle writes with `flush: true` at 17 sites). Divergences that are not options: read-and-append opens (`a+`) are paired write-only/read-only descriptors (an `a+` base in mod_fs_sync.c's open would retire the pairing); the engine's fetch has no idle timeout (Bun's default is not reproduced), and its Response has no `redirected`. Limits: the Bun reference was recorded on darwin-arm64 (`windowsHide`, `windowsVerbatimArguments`, `cgroup` are hand-listed); a stream's own options (highWaterMark, ...) are not censused.
+Every option key node or native Bun reads at a shim entry point is honoured or refused by name; the ratchet is test/ci/options-census.test.cjs (tables: libexec/node-shim/internal/options.cjs, BUN_OPTION_TABLES in libexec/bun-shim.cjs). Exempt, neither honoured nor refused: node-shim http has no connection pool (every request is its own connection; agents' keepAlive/maxSockets and fetch `keepalive` are no-ops); fs.watch options (fs.watch is a never-firing stub); node-shim fs's `flush` does not fsync (fsyncSync is real since txiki-sync-fd-ops.patch, `flush` is not wired to it; the bundle writes with `flush: true` at 17 sites). Divergences that are not options: read-and-append opens (`a+`) are paired write-only/read-only descriptors (an `a+` base in mod_fs_sync.c's open would retire the pairing); the engine's fetch has no idle timeout (Bun's default is not reproduced), and its Response has no `redirected`. Limits: the Bun reference was recorded on darwin-arm64 (`windowsHide`, `windowsVerbatimArguments`, `cgroup` are hand-listed); a stream's own options (highWaterMark, ...) are not censused.
 
 The census exemption “WebSocket perMessageDeflate is never offered” describes the engine fallback. npm `ws` can negotiate compression. Keep checking inflated payload limits with test/shim/node-shim-ws-client.test.cjs.
 
-Measured: test/options-census.test.cjs under node 24.21.0, native 2.1.330 (Bun 1.4.4), darwin-arm64 (2026-11-23)
+Measured: test/ci/options-census.test.cjs under node 24.21.0, native 2.1.330 (Bun 1.4.4), darwin-arm64 (2026-11-23)
 
 #### fetch and WebSocket `proxy`: what is still not native (2026-11-23)
 
@@ -801,7 +801,7 @@ CI 47773762552 had 252 of 4524 tests skipped everywhere on 2026-12-07, roughly 2
 
 The [CI gate](test/ci-gates.cjs) checks reports and outcomes through gates-ran-in-ci, including the skipped-everywhere check. Missing lists leave coverage unobserved. Retire each class after seeing its required passes on the named hosts. Track the twelve borrowed-login skips separately from F3.
 
-Measured: test/gates-ran-in-ci.test.cjs and local report mutations on darwin-arm64 exercised missing, skipped and failed evidence (2026-12-27).
+Measured: test/ci/gates-ran-in-ci.test.cjs and local report mutations on darwin-arm64 exercised missing, skipped and failed evidence (2026-12-27).
 
 Unmeasured. Actual Linux and BSD job results, guest identities and report uploads await CI.
 
@@ -940,11 +940,11 @@ Measured: test/build/file-prefix-map.test.cjs, failing in a fresh worktree then 
 
 A Windows code path judged only off Windows, through fakes; each code comment that says so cites this entry (the backlog gate holds every UNMEASURED code comment to a BACKLOG citation): test/proc-tree.cjs's CIM process table (pid, parent, user + kernel CPU, CreationDate) and the reused-pid filter, as test/file-watchdog-sleeper.cjs and test/tui-screen.cjs use it to kill a tree, and test/cpu-bound-run.cjs to sum CPU.
 
-Unmeasured. A windows-latest run of test/file-watchdog.test.cjs's CONTROL (the sync hang's grandchild gone afterwards) measures it.
+Unmeasured. A windows-latest run of test/ci/file-watchdog.test.cjs's CONTROL (the sync hang's grandchild gone afterwards) measures it.
 
 #### Ten agentic rows run the developer's own ~/.claude: fixed for suite and build; a quaude run still creates ~/.tjs (2026-10-04)
 
-The suite and `clode build` now run under their own HOME/CLAUDE_CONFIG_DIR (test/suite-home.cjs, test/suite-home-hermetic.test.cjs; c9826cd for the build's PONG smoke). Left open: (a) a quaude RUN (not a build), and every Bash-tool `rg`, creates `$HOME/.tjs` (txiki's own home: localStorage.db) in the user's home where native creates no `.tjs`; (b) suite-home-hermetic is line-based (a `userInfo()` split from its `.homedir`, or a hard-coded real home path, slips through), and a standalone `node --test file` gets the suite home only through the four launch helpers that require suite-home.cjs, so a test spawning the bundle with none of them runs under the real home.
+The suite and `clode build` now run under their own HOME/CLAUDE_CONFIG_DIR (test/suite-home.cjs, test/ci/suite-home-hermetic.test.cjs; c9826cd for the build's PONG smoke). Left open: (a) a quaude RUN (not a build), and every Bash-tool `rg`, creates `$HOME/.tjs` (txiki's own home: localStorage.db) in the user's home where native creates no `.tjs`; (b) suite-home-hermetic is line-based (a `userInfo()` split from its `.homedir`, or a hard-coded real home path, slips through), and a standalone `node --test file` gets the suite home only through the four launch helpers that require suite-home.cjs, so a test spawning the bundle with none of them runs under the real home.
 
 Measured: a `-p` turn of a quaude built from b4eb2f5 (darwin-arm64, 2.1.283 carve; throwaway HOME, canned mock) with TJS_HOME unset creates $HOME/.tjs holding localStorage.db only; native creates no .tjs (2026-11-18).
 
@@ -964,7 +964,7 @@ No open claim: a durable rule for writing behavioral gates; the shelved harness 
 
 `engineHomeForLeg` (scripts/build-graph.cjs) and `.github/actions/build-leg/action.yml`'s 'Resolve the exec mode' step classify the same 42 legs for different questions (which machine compiles vs which orchestration mode); they differ for alpine (graph: container, YAML: host, because the container bind-mounts the runner's filesystem). The comment no longer claims they are one rule, but nothing pins them: the YAML enumerates nine guest platforms while the graph treats any non-native, non-alpine, non-qemu guest as a guest, so a tenth guest OS added to `scripts/tjs-legs.mjs` without the YAML case runs `exec=host` in CI while the docs page draws it in a VM. Close with a gate walking all legs and asserting cross->container, qemu->qemu-guest, guest->guest, host->host except alpine, or derive one from the other.
 
-Measured: `grep -rn engineHomeForLeg test/` finds nothing, and test/ccache-ci.test.cjs only reads the exec-mode step's name (2026-12-13).
+Measured: `grep -rn engineHomeForLeg test/` finds nothing, and test/ci/ccache-ci.test.cjs only reads the exec-mode step's name (2026-12-13).
 
 #### Per-leg reproducibility: 40 legs still unproven (2026-09-20)
 
@@ -976,7 +976,7 @@ Measured: test/repro-verdicts.cjs still sets `REPRODUCIBLE_BASELINE = 2` and `UN
 
 `test/guards-population.cjs`'s scanner-shaped classifier matches `.includes(` and `assert.match` in raw bytes, comments included, so header prose that quotes those shapes is mis-classified; the same false positive was fixed by rewording five times (including `test/build/esbuild-edge.test.cjs`'s header). Fix: classify over `stripComments()`'d source (`test/strip-comments.cjs`, already used by four tests). Going comment-aware may lower `UNMIGRATED_BASELINE`, and the ratchet requires a fall to be a deliberate re-cut, so do it and re-cut in the same change. Also still duplicated: the `tjsc` argv in the injected cmake COMMAND and `regenBytecodeArrays` (gated equal by `test/runtimes/tjs/bytecode-rule.test.cjs`); unify by having `--regen-only` drive `cmake --target clode_bytecode`, which touches the sparc CI path.
 
-Unmeasured. Making the classifier comment-aware and re-cutting the baseline has not been tried; test/guards-population.test.cjs reads the baseline.
+Unmeasured. Making the classifier comment-aware and re-cutting the baseline has not been tried; test/ci/guards-population.test.cjs reads the baseline.
 
 #### `checkControl` cannot prove a MULTI-DETECTOR guard per-detector (2026-09-13)
 
@@ -1081,7 +1081,7 @@ Unmeasured. Real login, quota and fresh live comparison remain pending.
 
 #### Guard migration is proven per-file, not per-claim (2026-09-05)
 
-`test/guards-population.cjs` counts a `*.test.cjs` as migrated once it holds one `defineGuard()` call and then stops looking at its other `test(...)` bodies. Example: `test/release-gate-globs.test.cjs` registers a guard and ships a second test with four scanner-shaped regex assertions that have no control and no floor. So "N files migrated" overstates what is proven. Closing it: one guard per property, or teach the sweep to classify at test-body granularity.
+`test/guards-population.cjs` counts a `*.test.cjs` as migrated once it holds one `defineGuard()` call and then stops looking at its other `test(...)` bodies. Example: `test/ci/release-gate-globs.test.cjs` registers a guard and ships a second test with four scanner-shaped regex assertions that have no control and no floor. So "N files migrated" overstates what is proven. Closing it: one guard per property, or teach the sweep to classify at test-body granularity.
 
 Unmeasured. The per-claim gap was not re-audited; a sweep listing test bodies with `assert.match`/`.test(` in guard-bearing files that lack their own control would measure it.
 

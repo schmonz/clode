@@ -2,7 +2,7 @@
 // run-crashes: a test file whose PROCESS died (a signal: SIGSEGV, SIGABRT, SIGBUS, ...) is named, and what evidence
 // exists is KEPT, outside the per-run root the runner removes at exit.
 //
-// WHY (2026-11-20): test/procfs-linux-only.test.cjs killed node with SIGSEGV twice in one day under a full suite's
+// WHY (2026-11-20): test/ci/procfs-linux-only.test.cjs killed node with SIGSEGV twice in one day under a full suite's
 // load and never alone (BACKLOG.md). The first time the forced-win32 pass deleted its TAP and only said "reported NO
 // tests"; the second time the TAP said `signal: 'SIGSEGV'` and nothing else survived. A crash that cannot be repeated
 // on demand has to leave its evidence the first time.

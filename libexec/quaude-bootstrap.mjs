@@ -189,7 +189,7 @@ export { guardVerdict };
 // Every subcommand keyword + alias the bundle registers. The update-guard's
 // `--settings` is an option of the DEFAULT command only; subcommands reject it
 // (and never run the model's Bash tool, so don't need the guard). Kept honest
-// against the bundle by test/guard-subcommands-gate.test.cjs.
+// against the bundle by test/ci/guard-subcommands-gate.test.cjs.
 const SUBCOMMANDS = new Set([
   'accept-program', 'add', 'add-from-claude-desktop', 'add-json', 'agents', 'auth', 'auto-mode', 'autoremove',
   'clear', 'code-review', 'config', 'configure', 'critique', 'defaults', 'design-login', 'details', 'disable',
@@ -207,7 +207,7 @@ const SUBCOMMANDS = new Set([
 // option that takes a value, the variadic ones that take values up to the next flag, the ones whose value is
 // optional and taken only when the next token is not a flag), plus the commander root options that take a value
 // and are missing from that scanner (2.1.283: --attach-serve, --project-config-root). A hand copy, so
-// test/guard-subcommands-gate.test.cjs derives all of it from the pinned carve and goes red on any difference.
+// test/ci/guard-subcommands-gate.test.cjs derives all of it from the pinned carve and goes red on any difference.
 // Measured on native 2.1.283: `claude --debug auto-mode --help` and `claude --add-dir config auto-mode --help`
 // print the ROOT help (the option took the token); `claude --verbose auto-mode --help` prints auto-mode's.
 const VALUE_OPTIONS = new Set([

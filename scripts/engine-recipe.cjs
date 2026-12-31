@@ -31,7 +31,7 @@
 // into an openbsd@7.6 probe and CI "silently smoked the WRONG binary". A second,
 // independently-authored list of "what an engine is made of" is precisely the
 // two-hand-maintained-lists disease this repo keeps paying for
-// (test/release-gate-globs.test.cjs is the standing monument to it). So the
+// (test/ci/release-gate-globs.test.cjs is the standing monument to it). So the
 // action now CALLS this script for its key, and this list is the only copy.
 //
 // DEV/CI TOOLING ONLY. Nothing on the `clode build` path imports this: quaude

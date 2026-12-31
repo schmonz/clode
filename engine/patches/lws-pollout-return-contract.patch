@@ -7,7 +7,7 @@
 # documented "close this connection") was never closed: no close frame, no CLIENT_CLOSED, the wsi and its loop ref
 # leaked. txiki-ws-close-frame.patch's ws.close() returns -1 from CLIENT_WRITEABLE to start the closing handshake, so
 # under v26.11.0 ws.close() sent nothing, onclose never fired and the process never exited
-# (test/mcp-transport.test.cjs "a ws-shaped consumer ..." killed at its timeout; the mock's wire showed no CLOSE).
+# (test/ci/mcp-transport.test.cjs "a ws-shaped consumer ..." killed at its timeout; the mock's wire showed no CLOSE).
 # Drop on a bump to an lws that carries 1c4b804f5.
 diff --git a/lib/core-net/service.c b/lib/core-net/service.c
 index fc5788919..abfafe509 100644

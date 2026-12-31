@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 // ci-matrix-reports: EVERY CI JOB THAT RUNS A CELL PROVIDER REPORTS WHAT IT JUDGED TO THE FIDELITY MATRIX.
 //
 // A cell provider is a test that calls test/fidelity/matrix/report-cell.cjs (directly, or through test/tool-driver.cjs or
@@ -17,11 +17,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { jobBlocks, names, CI, SUITE } = require('./ci-gates.cjs');
-const { stepsOf, expectedReports, expectedArtifacts, providerFiles, MATRIX_DIR } = require('./ci-matrix-reports.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { jobBlocks, names, CI, SUITE } = require('../ci-gates.cjs');
+const { stepsOf, expectedReports, expectedArtifacts, providerFiles, MATRIX_DIR } = require('../ci-matrix-reports.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const WORKFLOWS = '.github/workflows';
 const MATRIX_JOB = 'fidelity-matrix';
 
@@ -31,7 +31,7 @@ const MATRIX_JOB = 'fidelity-matrix';
 function runsSuite(text) {
   if (/\bnpm test\b/.test(text)) return true;
   for (const [, args] of text.replace(/[ \t]\\\r?\n/g, ' ').matchAll(/\btest\/run\.mjs\b([^\n]*)/g)) {
-    const { files } = require('./run-args.cjs').parseRunArgs(args.trim().split(/\s+/));
+    const { files } = require('../run-args.cjs').parseRunArgs(args.trim().split(/\s+/));
     if (!files?.length || !files.every((f) => /^test\/(?:[\w-]+\/)*[\w.-]+\.test\.cjs$/.test(f))) return true;
   }
   return false;

@@ -19,7 +19,7 @@ const fs = require('node:fs');
 // The lesson is about instruments, not WebSockets: this file is the reference
 // against which client behaviour is judged, so a bug HERE reads as a bug THERE.
 // The handshake is checked against ws's own constant rather than trusted, and
-// test/mcp-transport.test.cjs asserts the mock records what it received.
+// test/ci/mcp-transport.test.cjs asserts the mock records what it received.
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 
 function decodeFrames(buf, onText, onClose, onPing) {

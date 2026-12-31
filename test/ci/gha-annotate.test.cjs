@@ -5,7 +5,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { annotate } = require('./gha-annotate.cjs');
+const { annotate } = require('../gha-annotate.cjs');
 
 test('annotate: in GitHub Actions, a ::warning command (collected for run.mjs) and a step-summary line; elsewhere nothing', (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-gha-'));
@@ -24,7 +24,7 @@ test('annotate: in GitHub Actions, a ::warning command (collected for run.mjs) a
 });
 
 test('run.mjs prints the collected annotations raw after the run (the TAP reporter would bury them behind "# ")', () => {
-  const src = fs.readFileSync(path.join(__dirname, 'run.mjs'), 'utf8');
+  const src = fs.readFileSync(path.join(path.dirname(__dirname), 'run.mjs'), 'utf8');
   assert.match(src, /process\.env\.CLODE_GHA_ANNOTATIONS = GHA_ANNOTATIONS;/);
   assert.match(src, /process\.stdout\.write\(fs\.readFileSync\(GHA_ANNOTATIONS, 'utf8'\)\)/);
 });

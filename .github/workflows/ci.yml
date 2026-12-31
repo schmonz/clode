@@ -44,7 +44,7 @@ concurrency:
   cancel-in-progress: true
 # NO CLAUDE CODE IN THIS WORKFLOW UPDATES ITS OWN INSTALL (test/updater-off.cjs): the outermost ambient default, so
 # every process every job starts inherits it, scripts outside the test runner included. A test that exercises the
-# updater removes it by name (updaterOff(env, because)); test/autoupdater-off-gate.test.cjs holds every workflow to it.
+# updater removes it by name (updaterOff(env, because)); test/ci/autoupdater-off-gate.test.cjs holds every workflow to it.
 env:
   DISABLE_AUTOUPDATER: '1'
 
@@ -59,7 +59,7 @@ jobs:
   # runs files with 65-minute overrides and gets 90; native-builder-oracle keeps 45 under clode-native's 80-minute
   # override and relies on that job's measured 285-472 s instead (see its own comment), so there the JOB timeout fires
   # first and names the job, not the file. A job that calls
-  # a reusable workflow (tjs, tjs-slow, test) takes its timeouts from that workflow's jobs. test/file-watchdog.test.cjs
+  # a reusable workflow (tjs, tjs-slow, test) takes its timeouts from that workflow's jobs. test/ci/file-watchdog.test.cjs
   # refuses a job without one in ANY workflow under .github/workflows.
   # Derives whether this push touched anything but docs, so the heavy `tjs`
   # matrix (and everything that consumes its artifacts) can skip on a
@@ -363,7 +363,7 @@ jobs:
       # the only place they run on Windows at all.
       - name: node-shim oracles (roundtrip + agentic + stat identity + os) on the real Windows kernel
         # Its own gate, not the battery's dependent: a red battery must not hide these
-        # (test/ci-step-chaining.test.cjs). Still red if either fails.
+        # (test/ci/ci-step-chaining.test.cjs). Still red if either fails.
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -472,7 +472,7 @@ jobs:
       - name: Preflight — node-pty can open a ConPTY on this kernel
         run: node test/harness-preflight.cjs
       # The two gates below each run whatever the gate before concluded, needing only the
-      # setup they use (test/ci-step-chaining.test.cjs); the job is still red if any failed.
+      # setup they use (test/ci/ci-step-chaining.test.cjs); the job is still red if any failed.
       - name: Render the real TUI under ConPTY and assert the welcome box
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.harness.outcome == 'success' }}
         run: |
@@ -582,7 +582,7 @@ jobs:
       # the only place they run on Windows at all.
       - name: node-shim oracles (roundtrip + agentic + stat identity + os) on the real Windows kernel
         # Its own gate, not the battery's dependent: a red battery must not hide these
-        # (test/ci-step-chaining.test.cjs). Still red if either fails.
+        # (test/ci/ci-step-chaining.test.cjs). Still red if either fails.
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: |
           set -euo pipefail
@@ -805,7 +805,7 @@ jobs:
           '
       # THE FIDELITY MATRIX'S CELLS (test/fidelity/matrix/report-cell.cjs): with CLODE_MATRIX_OUT set, every test below that
       # judges quaude or naude against a reference also records the cell it judged, and the upload near the end hands
-      # them to the fidelity-matrix job. test/ci-matrix-reports.test.cjs holds every job running such a test to both.
+      # them to the fidelity-matrix job. test/ci/ci-matrix-reports.test.cjs holds every job running such a test to both.
       - name: Record the fidelity matrix's cells (CLODE_MATRIX_OUT)
         run: echo "CLODE_MATRIX_OUT=$RUNNER_TEMP/matrix" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8.0.2
@@ -897,7 +897,7 @@ jobs:
           # own header warns a skipped run there "would contribute zero gaps and
           # read exactly like a clean one." This job already carries both.
           FILES="$FILES test/shim/shim-surface.test.cjs"
-          # test/guard-subcommands-gate.test.cjs (task-8, phase 5) reads the REAL
+          # test/ci/guard-subcommands-gate.test.cjs (task-8, phase 5) reads the REAL
           # ~/.cache/clode/<version>/ carve — deliberately os.homedir(), ignoring
           # CLODE_CACHE/CLODE_STATE_ROOT (see the file's own header) — so it was
           # ALSO skipping in `test` (an empty cache there), and this job's EXISTING
@@ -919,7 +919,7 @@ jobs:
             extractIfNeeded({ bin: process.env.CLODE_PROVIDER_BIN, cacheDir, libexec: "libexec", key: pin });
             console.log("seeded real cache:", cacheDir);
           ' "$PIN"
-          FILES="$FILES test/guard-subcommands-gate.test.cjs"
+          FILES="$FILES test/ci/guard-subcommands-gate.test.cjs"
           # test/runtimes/tjs/engine-regexp-reuse.test.cjs tests the ENGINE, not the shim: the
           # REGEXP-REUSE-SAME-FLAGS patch (a RegExp rebuilt with its own flags reuses
           # its compiled bytecode), by timing and by semantics against this job's node.
@@ -1073,7 +1073,7 @@ jobs:
           node-version-file: .tool-versions
       # SETUP, each with an id: the gates below run whatever an earlier GATE concluded
       # (!cancelled()), but only on setup that succeeded — and the SHIPPED ARTIFACT BROKEN
-      # banner speaks only when it did (test/ci-step-chaining.test.cjs).
+      # banner speaks only when it did (test/ci/ci-step-chaining.test.cjs).
       - uses: actions/download-artifact@v8.0.2
         id: engine
         with:
@@ -1177,7 +1177,7 @@ jobs:
       - name: full-binary oracle — real naude vs real quaude
         id: oracle
         # Packages its own naude and quaude: a red build step above must not hide it, but it
-        # needs the setup (test/ci-step-chaining.test.cjs).
+        # needs the setup (test/ci/ci-step-chaining.test.cjs).
         if: ${{ !cancelled() && steps.engine.outcome == 'success' && steps.deps.outcome == 'success' && steps.provider.outcome == 'success' && steps.engineexec.outcome == 'success' }}
         env:
           # /tjs/tjs, not /tjs: download-artifact unpacks INTO ${{ runner.temp }}/tjs,
@@ -1197,7 +1197,7 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-timeout=1200000 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/oracle-binaries.jsonl" \
-              test/oracle-binaries.test.cjs
+              test/ci/oracle-binaries.test.cjs
 
       # THE ORACLE PROPERTY the step above spends: naude is only a control for quaude
       # because it carries the bun-shim and NOT the node-shim. The gate for that reads a
@@ -1360,7 +1360,7 @@ jobs:
           node-version-file: .tool-versions
       # THE FIDELITY MATRIX'S CELLS (test/fidelity/matrix/report-cell.cjs): with CLODE_MATRIX_OUT set, every test below that
       # judges quaude or naude against a reference also records the cell it judged, and the upload near the end hands
-      # them to the fidelity-matrix job. test/ci-matrix-reports.test.cjs holds every job running such a test to both.
+      # them to the fidelity-matrix job. test/ci/ci-matrix-reports.test.cjs holds every job running such a test to both.
       - name: Record the fidelity matrix's cells (CLODE_MATRIX_OUT)
         run: echo "CLODE_MATRIX_OUT=$RUNNER_TEMP/matrix" >> "$GITHUB_ENV"
       # linux-x64-musl is a STATIC musl build (same artifact node-shim-oracle and
@@ -1431,7 +1431,7 @@ jobs:
       - name: Preflight — node-pty can open a PTY on this kernel
         run: node test/harness-preflight.cjs
       # From here every gate runs whatever an earlier one concluded, needing only the setup it
-      # uses (test/ci-step-chaining.test.cjs): a red TUI step must not hide the notify surface.
+      # uses (test/ci/ci-step-chaining.test.cjs): a red TUI step must not hide the notify surface.
       # node-shim's rows that need a real terminal (process.execve's replaced image, spawnSync stdio:'inherit'
       # owning the tty, the /tui relaunch end to end): the node-shim oracles' glob leaves node-shim-tty-* out
       # because the linux oracle container has no node-pty (CI 45224603603). This job has the harness and perl.
@@ -1604,7 +1604,7 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/pty-text.jsonl" \
-              test/native-oracle.test.cjs \
+              test/ci/native-oracle.test.cjs \
               test/shim/unicode-data-fresh.test.cjs \
               test/shim/unicode-text.test.cjs \
               test/fidelity/text-differential.test.cjs \
@@ -1686,7 +1686,7 @@ jobs:
       # If CLODE_NAUDE is unset, builtNaude builds its own using the staged postject.
       # The gate's named normalizations (compareRg: walk order, --json elapsed times, and
       # on THIS x86_64 runner the CPU-read simd(runtime) line of `rg --version`) are the only differences forgiven.
-      # Skips are judged BY NAME, not counted (test/ci-gates.cjs FILES; test/ci-skips-by-name.test.cjs): the one this
+      # Skips are judged BY NAME, not counted (test/ci-gates.cjs FILES; test/ci/ci-skips-by-name.test.cjs): the one this
       # job accepts is rg-differential's macOS row, onlyOn('darwin'). This step counted skips and matched that row's
       # reason text until onlyOn reworded it (ci 47978115857); a missing native, engine, ugrep, bash, quaude or naude
       # is still a skip no FILES entry names, and gates-ran-in-ci fails it.
@@ -1873,7 +1873,7 @@ jobs:
           node-version-file: .tool-versions
       # THE FIDELITY MATRIX'S CELLS (test/fidelity/matrix/report-cell.cjs): with CLODE_MATRIX_OUT set, every test below that
       # judges quaude or naude against a reference also records the cell it judged, and the upload near the end hands
-      # them to the fidelity-matrix job. test/ci-matrix-reports.test.cjs holds every job running such a test to both.
+      # them to the fidelity-matrix job. test/ci/ci-matrix-reports.test.cjs holds every job running such a test to both.
       - name: Record the fidelity matrix's cells (CLODE_MATRIX_OUT)
         run: echo "CLODE_MATRIX_OUT=$RUNNER_TEMP/matrix" >> "$GITHUB_ENV"
       - uses: actions/download-artifact@v8.0.2
@@ -1971,12 +1971,12 @@ jobs:
           # test/shim/node-shim-tty-execve.test.cjs: process.execve's replaced image and the /tui relaunch under a real
           # terminal, the macOS half of what linux-x64-pty runs (node-pty, made spawnable by the preflight above).
           FILES="$FILES test/shim/node-shim-tty-execve.test.cjs"
-          # test/keychain-capability.test.cjs: the security(1) capability probe and its guard
+          # test/ci/keychain-capability.test.cjs: the security(1) capability probe and its guard
           # (keychain-probe-covers-security-calls) stage the provider, which needs this job's engine;
           # the suite rows skipped it ("provider found but staging it failed") on 55753da4.
-          FILES="$FILES test/keychain-capability.test.cjs"
+          FILES="$FILES test/ci/keychain-capability.test.cjs"
           # EVERY file with a darwin-only row, DERIVED: the ones calling onlyOn('darwin', ...) (test/platform-only.cjs;
-          # test/platform-only.test.cjs refuses a darwin gate written any other way). This is the one darwin job; before
+          # test/ci/platform-only.test.cjs refuses a darwin gate written any other way). This is the one darwin job; before
           # 2026-12-07 eleven such rows ran in no job at all. credential-store-attempted is one of them.
           FILES="$FILES $(node test/platform-only.cjs darwin)"
           # but for test/e2e/borrowed-login.test.cjs, which has a step of its own below: it needs a native that runs, and
@@ -2119,7 +2119,7 @@ jobs:
       # phase 3's target-naming work renames it (e.g. to a fully-dashed canonical
       # `linux-amd64`), that is ONE LINE of churn here, not a rewrite.
       # Independent of the local-tools turns above: a red turn must not hide the graph oracle
-      # (test/ci-step-chaining.test.cjs), so these three chain only on each other.
+      # (test/ci/ci-step-chaining.test.cjs), so these three chain only on each other.
       - uses: actions/download-artifact@v8.0.2
         id: linuxengine
         if: ${{ !cancelled() }}
@@ -2468,4 +2468,4 @@ jobs:
           mkdir -p "$RUNNER_TEMP/gates-ran"
           ls "$RUNNER_TEMP/gates-ran"
           CLODE_GATES_RAN="$RUNNER_TEMP/gates-ran" node --require ./test/file-watchdog-preload.cjs --test \
-            --test-name-pattern=gates-ran-in-ci --test-name-pattern=skipped-everywhere test/gates-ran-in-ci.test.cjs
+            --test-name-pattern=gates-ran-in-ci --test-name-pattern=skipped-everywhere test/ci/gates-ran-in-ci.test.cjs

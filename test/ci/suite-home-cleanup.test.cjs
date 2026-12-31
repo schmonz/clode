@@ -14,7 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const SUITE_HOME = path.join(__dirname, 'suite-home.cjs');
+const SUITE_HOME = path.join(__dirname, '..', 'suite-home.cjs');
 const sentinel = () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'suite-home-sentinel-'));
   fs.writeFileSync(path.join(d, 'KEEP'), 'the sentinel real home\n');

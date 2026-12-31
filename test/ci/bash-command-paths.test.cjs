@@ -13,9 +13,9 @@
 const test = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const ROOT = __dirname;
+const ROOT = path.dirname(__dirname);
 const PATHISH = /\b(marker|path|dir|file|home|tmp|root)\w*\b|\bpath\.(join|resolve)\(/i;
 
 function testSources(dir = ROOT, out = []) {
@@ -56,7 +56,7 @@ guardTests(defineGuard({
 }));
 
 test('shellPath: forward slashes and single quotes, so Git Bash and POSIX shells read one word', () => {
-  const { shellPath } = require('./tool-driver.cjs');
+  const { shellPath } = require('../tool-driver.cjs');
   const assert = require('node:assert');
   assert.strictEqual(shellPath('D:\\a\\_temp\\m'), "'D:/a/_temp/m'");
   assert.strictEqual(shellPath("/t/it's"), "'/t/it'\\''s'");

@@ -10,7 +10,7 @@
 //
 // THE REAL VALUES are kept under ONE name, CLODE_TEST_REAL_HOME (JSON: HOME, USERPROFILE, CLAUDE_CONFIG_DIR), for the
 // one run that exists to use them: fidelity/interactive-live-turn's opt-in real-credential turn. Nothing else may read
-// it (test/suite-home-hermetic.test.cjs, fail-closed).
+// it (test/ci/suite-home-hermetic.test.cjs, fail-closed).
 //
 // WHAT THE SUITE STILL NEEDS FROM THE REAL HOME is handed over as an EXPLICIT path, never as the home:
 //   - CLODE_TEST_PROVIDER_STORE: the operator's Claude provider store (<home>/.local/share/clode/providers), READ by
@@ -97,7 +97,7 @@ function applySuiteHome(env = process.env) {
 // answers without touching the real binary: a read is "not found" (exit 44 with the exact stderr real `security`
 // prints for errSecItemNotFound), a write (-i on stdin, or the argv add/delete fallbacks) quietly succeeds. Prepended,
 // never substituted: every other tool on PATH resolves as before (an EMPTY decoy dir shadows nothing).
-// test/central-security-stub.test.cjs proves `security` resolves into it.
+// test/ci/central-security-stub.test.cjs proves `security` resolves into it.
 const SECURITY_STUB = '#!/bin/sh\n'
   + 'case "$1" in\n'
   + '  find-generic-password) echo "security: SecKeychainSearchCopyNext: The specified item could not be found in the keychain." 1>&2; exit 44 ;;\n'
@@ -124,7 +124,7 @@ function realHome(env = process.env) {
 // Does the suite really run under a home of its own? The saved real home exists, and both HOME and what os.homedir()
 // answers (Windows reads USERPROFILE) differ from it. test/run.mjs's ~/.local/bin/claude exemption rests on this:
 // clode's writer of that path resolves it from the home, so under a redirected home it writes the suite's, not the
-// operator's. `homedir` is injectable for test/allow-list.test.cjs.
+// operator's. `homedir` is injectable for test/ci/allow-list.test.cjs.
 function suiteHomeIsRedirected(env = process.env, homedir = os.homedir) {
   const real = realHome(env);
   if (!real || !real.HOME || !env.HOME) return false;
@@ -143,7 +143,7 @@ function suiteHomeIsRedirected(env = process.env, homedir = os.homedir) {
 // file or which process. (Not a read-only file: an official Windows node clears that attribute and retries,
 // src/node_file.cc RmSync.) It stays a failure (something outlived the test with this home in its environment, or
 // holds a file in it), but now one that names each entry that refused removal, by path, code and mode.
-// `rm` is injectable for test/suite-home-cleanup.test.cjs.
+// `rm` is injectable for test/ci/suite-home-cleanup.test.cjs.
 function removeOwnSuiteHome(dir, { rm = fs.rmSync, lstat = fs.lstatSync } = {}) {
   if (!dir || !made) return false;
   const abs = path.resolve(String(dir));

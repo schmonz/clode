@@ -1,5 +1,5 @@
 'use strict';
-// THE BUN ROWS of the options census (test/options-census.test.cjs): one behavioural row per honoured key of fetch,
+// THE BUN ROWS of the options census (test/ci/options-census.test.cjs): one behavioural row per honoured key of fetch,
 // Bun.spawn, Bun.spawnSync and WebSocket (libexec/bun-shim.cjs BUN_OPTION_TABLES names each key's row). Each row
 // answers in plain JSON what the option DID, so native Bun's answer and the shim's can be compared exactly.
 //

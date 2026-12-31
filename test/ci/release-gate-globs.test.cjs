@@ -28,10 +28,10 @@ const path = require('node:path');
 
 const { execFileSync } = require('node:child_process');
 
-const canon = require('../scripts/canonical-name.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const canon = require('../../scripts/canonical-name.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const RELEASE_YML = path.join(REPO, '.github/workflows/release.yml');
 
 // tjs-legs.mjs is ESM with a JSON-emitting CLI; drive it the same way

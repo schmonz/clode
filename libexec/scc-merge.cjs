@@ -212,7 +212,7 @@ function lexicalCodeMask(src) {
       while (k < n && !(src.charCodeAt(k) === 42 && src.charCodeAt(k + 1) === 47)) k++;
       if (k >= n) {
         // EOF-BACKOFF (phase 5b task 1 fix round 1), mirroring the fix
-        // test/windows-path-ratchet.test.cjs's stripComments() applies at its own `/*`
+        // test/ci/windows-path-ratchet.test.cjs's stripComments() applies at its own `/*`
         // branch: no real closing "*/" anywhere before EOF. Every source this masks is
         // syntactically valid JS, and valid JS never contains a real, unterminated block
         // comment — so reaching EOF unclosed is proof this "/*" was NOT a real comment

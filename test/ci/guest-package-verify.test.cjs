@@ -12,9 +12,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const ACTION = path.join(__dirname, '..', '.github/actions/guest/action.yml');
+const ACTION = path.join(__dirname, '../..', '.github/actions/guest/action.yml');
 
 function verifyBlock() {
   const src = fs.readFileSync(ACTION, 'utf8');
