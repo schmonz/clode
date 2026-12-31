@@ -17,9 +17,9 @@
 // in the suite on the author's own box, before a CI round trip.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const PATCHES = path.join(__dirname, '..', 'engine', 'patches');
+const PATCHES = path.join(__dirname, '../../..', 'engine', 'patches');
 
 const MACROS = {
   s_addr: 'winsock2.h, illumos/Solaris netinet/in.h (in_addr union member)',

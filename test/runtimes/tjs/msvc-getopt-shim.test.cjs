@@ -20,12 +20,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const repo = path.resolve(__dirname, '..');
+const repo = path.resolve(__dirname, '../../..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
 
-// Brace-balanced extraction, same as test/tjs-bytecode-regen.test.cjs.
+// Brace-balanced extraction, same as test/runtimes/tjs/tjs-bytecode-regen.test.cjs.
 function extractFunction(src, name) {
   const start = src.indexOf(`function ${name}(`);
   assert.ok(start > -1, `function ${name} not found in build-tjs.cjs`);

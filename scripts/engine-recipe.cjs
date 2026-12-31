@@ -63,7 +63,7 @@ const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
 
 // The engine-source file set. Keep IDENTICAL to what the tjs cache key covers —
-// test/engine-recipe.test.cjs pins both ends. Globs are POSIX, root-relative,
+// test/runtimes/tjs/engine-recipe.test.cjs pins both ends. Globs are POSIX, root-relative,
 // and `*` matches within one path segment only (all we have ever needed, and all
 // GitHub's hashFiles patterns here use).
 const FILES = [
@@ -75,7 +75,7 @@ const FILES = [
   // engine/patches/cosmo/libtjs-cosmo.patch used as context, so the cosmo patch stopped
   // applying; the recipe hash did not move, so nothing said the engine sources
   // had changed. Widening the set is safe (it can only invalidate more), and
-  // narrowing is what test/engine-recipe.test.cjs exists to catch.
+  // narrowing is what test/runtimes/tjs/engine-recipe.test.cjs exists to catch.
   'engine/patches/cosmo/*.patch',
   // ADDED 2026-12-14: the order the patches apply in, and which tree each family applies to, moved out of
   // build-tjs.cjs into its own module; reordering two patches changes the engine as surely as editing one.
@@ -109,7 +109,7 @@ const FILES = [
   // own stated rule on the day it was written. scripts/ccache-launcher.cjs decides what
   // COMPILER INVOCATION the engine is built with (it was added one commit earlier on the
   // same branch); scripts/platform-tag.cjs decides where the vendor checkout, the build
-  // dir and the output live. Neither moved a recipe hash. test/engine-recipe.test.cjs now
+  // dir and the output live. Neither moved a recipe hash. test/runtimes/tjs/engine-recipe.test.cjs now
   // DERIVES this sublist from build-tjs.cjs's own require graph instead of trusting a
   // third hand-count -- a new require goes red there the moment it is added.
   'scripts/ccache-launcher.cjs',
@@ -119,7 +119,7 @@ const FILES = [
   // builds of identical objects produce the same .a files and therefore the same linked
   // engine. Edit it and what the engine is assembled from changes; it is engine source by
   // exactly the argument ccache-launcher.cjs is. The derived check in
-  // test/engine-recipe.test.cjs named it the moment build-tjs.cjs required it, which is the
+  // test/runtimes/tjs/engine-recipe.test.cjs named it the moment build-tjs.cjs required it, which is the
   // ratchet doing its job rather than a third hand-count catching up.
   'scripts/ar-determinism.cjs',
   // ADDED 2026-09-20. scripts/bundle-inputs-gate.cjs decides whether the source phase is
@@ -128,7 +128,7 @@ const FILES = [
   // checkout that lacks it. Widen its derivation and a tree that used to build is refused;
   // narrow it and a tree that cannot bundle gets through -- either way what the engine is
   // built from changes. Same argument as ar-determinism.cjs above, and the derived check in
-  // test/engine-recipe.test.cjs named it the same way: the moment build-tjs.cjs required
+  // test/runtimes/tjs/engine-recipe.test.cjs named it the same way: the moment build-tjs.cjs required
   // it, without anyone remembering to.
   'scripts/bundle-inputs-gate.cjs',
   // ADDED 2026-09-20. scripts/provision-bundle-inputs.sh is what PUTS the JS bundle step's
@@ -139,7 +139,7 @@ const FILES = [
   // identical argument. Change which tarball it fetches, or how it verifies one, and what
   // the engine is built from changes while every .c file stays put.
   //
-  // THE ONE ENTRY THE DERIVED CHECK CANNOT NAME. test/engine-recipe.test.cjs derives the
+  // THE ONE ENTRY THE DERIVED CHECK CANNOT NAME. test/runtimes/tjs/engine-recipe.test.cjs derives the
   // orchestration sublist from build-tjs.cjs's own require graph, which is how the last
   // three additions were found without a hand-count. A shell script is not required, it is
   // SPAWNED, so that ratchet is structurally blind to it and this entry is a deliberate
@@ -155,7 +155,7 @@ const FILES = [
   // neither). Those are compile flags: edit this file and every object the engine is
   // assembled from changes byte-for-byte. Exactly the argument that put
   // ccache-launcher.cjs and ar-determinism.cjs here, and the derived check in
-  // test/engine-recipe.test.cjs named it the moment build-tjs.cjs required it.
+  // test/runtimes/tjs/engine-recipe.test.cjs named it the moment build-tjs.cjs required it.
   'scripts/file-prefix-map.cjs',
   // ADDED 2026-11-19. scripts/cosmocc-pin.cjs holds the cosmocc toolchain pin (version +
   // sha256) the cosmo leg compiles with — it moved out of build-tjs.cjs to gain an
@@ -224,7 +224,7 @@ const sha256 = (buf) => crypto.createHash('sha256').update(buf).digest('hex');
 //
 // Keep wildcard expansion for historical revisions (their inputs can differ).
 // On disk, only the named toolchains and overlay files enter the recipe. The
-// tracked-source comparison in test/engine-recipe.test.cjs catches omissions.
+// tracked-source comparison in test/runtimes/tjs/engine-recipe.test.cjs catches omissions.
 const TOOLCHAINS = ['cosmo', 'darwin-ppc', 'darwin-x64', 'darwin-x86',
   'linux-riscv64', 'linux-s390x', 'netbsd'].map(name => name + '.toolchain.cmake');
 
@@ -275,7 +275,7 @@ function worktreeSource(root = repoRoot()) {
 
 // The same listing, asked of `git ls-files` instead of the filesystem. NOT USED BY
 // THE RECIPE, and that is the whole point of it being here: it is the control half
-// of the gate in test/engine-recipe.test.cjs that proves worktreeSource() still
+// of the gate in test/runtimes/tjs/engine-recipe.test.cjs that proves worktreeSource() still
 // answers what git answers. It lives beside its twin rather than in the test so
 // that the two listings are read together, and it REFUSES rather than falling back
 // (a git-free box gets `null` from gitLsFiles below and the gate skips with a

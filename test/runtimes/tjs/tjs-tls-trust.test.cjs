@@ -22,11 +22,11 @@ const net = require('node:net');
 const tls = require('node:tls');
 const https = require('node:https');
 const { execFile, execFileSync, spawnSync } = require('node:child_process');
-const { selfSignedCert, opensslEnv } = require('./self-signed-cert.cjs');
-const { tjsPath } = require('./node-shim-helper.cjs');
-const { builtQuaude } = require('./built-binary.cjs');
+const { selfSignedCert, opensslEnv } = require('../../self-signed-cert.cjs');
+const { tjsPath } = require('../../node-shim-helper.cjs');
+const { builtQuaude } = require('../../built-binary.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const hasOpenssl = spawnSync('openssl', ['version'], { stdio: 'ignore' }).status === 0;
 const ENGINE = tjsPath();
 const engineSkip = !ENGINE ? 'no tjs engine (CLODE_TJS, or run scripts/build-tjs.cjs)'

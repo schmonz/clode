@@ -6,7 +6,7 @@
 # root-URL half of the same request line ("GET //") is fixupHttpclientAsyncDns's, which writes that path.
 #
 # Found 2026-12-07 driving Bun.serve under quaude with the engine's own fetch as the client
-# (test/bun-serve-listen.test.cjs); guarded by test/engine-fetch-request-line.test.cjs, which reads the request a raw
+# (test/bun-serve-listen.test.cjs); guarded by test/runtimes/tjs/engine-fetch-request-line.test.cjs, which reads the request a raw
 # TCP server receives.
 # REBASED 2026-12-14 onto txiki.js v26.11.0: upstream f5c03113 "httpclient: send non-default port in the Host header" now
 # formats cci.host itself (tjs__lws_format_host), so this patch shrank to its one remaining difference: an IPv6 literal

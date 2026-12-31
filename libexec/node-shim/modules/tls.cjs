@@ -3,7 +3,7 @@ const { Root, callable } = require('../internal/callable.cjs');
 // node:tls — the -p boot reads tls.getCACertificates()/tls.rootCertificates at
 // HTTP-client setup. The round-trip targets http://127.0.0.1 (the mock), so no
 // TLS handshake and no CA validation actually occur on this path. Characterized
-// by test/node-shim-net.test.cjs (tls row) and test/tls-cacert-pem.test.cjs.
+// by test/node-shim-net.test.cjs (tls row) and test/runtimes/tjs/tls-cacert-pem.test.cjs.
 //
 // rootCertificates/getCACertificates('default'|'bundled'): the engine ALREADY
 // vendors and ALREADY trusts a real, current Mozilla CA bundle for its own TLS
@@ -16,7 +16,7 @@ const { Root, callable } = require('../internal/callable.cjs');
 // into the sibling asset tls-cacert.pem, which libexec/quaude-blobulate.js sweeps
 // into a blobulated quaude verbatim (no extension filter — see its `collect()`).
 // Re-run that script whenever cacert.c is refreshed by txiki.js's own
-// scripts/update-ca-bundle.sh; test/tls-cacert-pem.test.cjs fails loudly if
+// scripts/update-ca-bundle.sh; test/runtimes/tjs/tls-cacert-pem.test.cjs fails loudly if
 // the shipped .pem drifts from cacert.c's current content.
 //
 // getCACertificates('system'): honestly EMPTY — no real OS trust-store

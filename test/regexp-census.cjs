@@ -119,7 +119,7 @@ if (require.main === module) {
 // THE ENGINE'S LIMIT, which is native's: JavaScriptCore inside native Claude Code 2.1.330 accepts
 // 32,768 groups and refuses 32,769 (measured 2026-11-21), and engine/patches/
 // quickjs-ng-regexp-capture-u16.patch sets CAPTURE_COUNT_MAX to match. ONE constant for both
-// readers: test/engine-regexp-captures.test.cjs proves the engine accepts exactly this many and
+// readers: test/runtimes/tjs/engine-regexp-captures.test.cjs proves the engine accepts exactly this many and
 // refuses one more, so the census below cannot judge against a limit the engine does not have.
 const QUICKJS_CAPTURE_LIMIT = 32768;
 

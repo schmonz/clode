@@ -196,7 +196,7 @@ function localScratchRoot() {
 // every engine/patches/*.patch onto a freshly pristine tree on every single build —
 // nothing about a persistent local path changes that contract. Computed by
 // tjsVendorParentDir() (scripts/platform-tag.cjs), NOT inlined here, so
-// test/tjs-darwin-poll-fixup.test.cjs and test/tls-cacert-pem.test.cjs — which
+// test/runtimes/tjs/tjs-darwin-poll-fixup.test.cjs and test/runtimes/tjs/tls-cacert-pem.test.cjs — which
 // read that SAME checkout directly — resolve the identical default instead of
 // a hand-copy that silently stops matching (and silently starts skipping)
 // the moment this default changes.
@@ -317,7 +317,7 @@ const runOut = (cmd, args, opts = {}) =>
 // the regen re-configure), so this is at most four extra lines next to thousands of compile
 // lines. The BUILD steps (`cmake --build`) deliberately still go through run() -- their argv
 // is three constant flags and says nothing a reader does not already know.
-// A `function`, not a const arrow, ON PURPOSE: test/tjs-bytecode-e2e.test.cjs runs the REAL
+// A `function`, not a const arrow, ON PURPOSE: test/runtimes/tjs/tjs-bytecode-e2e.test.cjs runs the REAL
 // buildHostTjsc by extracting it from this file's source and eval'ing it (rather than
 // reimplementing its cmake args, which is how a second copy drifts). That extractor finds
 // `function <name>(`, so a helper buildHostTjsc calls has to be declared this way to be
@@ -784,7 +784,7 @@ function fixupMimallocBuildBanner(dir) {
   const f = path.join(dir, 'deps/mimalloc/src/options.c');
   const src = fs.readFileSync(f, 'utf8');
   // The replacement text may NOT name the macros it replaces, not even in a comment: the
-  // sweep in test/tjs-reproducible-engine.test.cjs greps the whole patched tree for them,
+  // sweep in test/runtimes/tjs/tjs-reproducible-engine.test.cjs greps the whole patched tree for them,
   // and a mention here would keep that sweep permanently red for no reason.
   const fixed = '"Jan  1 1970", "00:00:00" /* clode: epoch-zero literals, for a reproducible engine */';
   if (src.includes(fixed)) {
@@ -3373,7 +3373,7 @@ function fixupTjsCmakeBytecodeRules(dir, bundlePairs) {
     // nobody re-diagnoses it from scratch: a bad input path surfaces on this
     // path as an MSVC wall ~250 build steps later, in a file nobody wrote,
     // instead of a named error. The compensating gate is
-    // test/bytecode-rule.test.cjs's relative-input scan over this EMITTED text,
+    // test/runtimes/tjs/bytecode-rule.test.cjs's relative-input scan over this EMITTED text,
     // which rejects the only shape known to produce it.
     `add_custom_command(\n`
     + `    OUTPUT \${CMAKE_CURRENT_SOURCE_DIR}/${outC}\n`
@@ -3467,7 +3467,7 @@ function fixupLwsTxpacerPthreadWin(dir) {
 // platform guard here (fixupModFsSyncMsvc and the *OldDarwin family); both
 // locations are covered by the engine recipe, so either invalidates the cache.
 // Short options only, which is all qjsc uses ("ho:p:n:ms"); differential-tested
-// against the platform getopt by test/msvc-getopt-shim.test.cjs.
+// against the platform getopt by test/runtimes/tjs/msvc-getopt-shim.test.cjs.
 // ---- import.meta for preregistered modules -----------------------------------
 // From Claude Code 2.1.243 the CLI is a code-split ESM graph. clode compiles every
 // module, deserializes them all so quickjs resolves imports from its loaded-module list,
@@ -4215,8 +4215,8 @@ if (buildOnly) {
 // ordering constraint is the same one and is why the block stays put.)
 // Pure declarations, so moving them changes nothing else.
 // Extracted as standalone pure functions (no fs/process access beyond their
-// arguments) so test/tjs-bytecode-regen.test.cjs can pull them out of this
-// file (the extractFunction pattern test/tjs-build-hermeticity.test.cjs
+// arguments) so test/runtimes/tjs/tjs-bytecode-regen.test.cjs can pull them out of this
+// file (the extractFunction pattern test/runtimes/tjs/tjs-build-hermeticity.test.cjs
 // already uses) and unit-test the staleness logic without needing a real
 // cmake/tjsc build.
 //
@@ -4261,7 +4261,7 @@ function bytecodeBundlePairs(stdlibFiles) {
 // that does not carry it: the netbsd-sparc guest compiles a tree prepared by
 // --regen-only and its own cmake never gets a CLODE_HOST_TJSC, so for THAT one
 // path "did anybody regenerate this tree?" is still a real, unanswerable-from-
-// inside-the-guest question. (test/engine-api-floor.test.cjs:159 guards that
+// inside-the-guest question. (test/runtimes/tjs/engine-api-floor.test.cjs:159 guards that
 // the bake keeps asking it.)
 function regenStampTrailer(inJs) {
   return `\n/* clode:bytecode-regen src=${inJs} */\n`;
@@ -4286,9 +4286,9 @@ const buildRoot = process.env.CLODE_TJS_BUILD || path.join(localScratchRoot(), '
 //
 // THE BODY IS DELIBERATELY NOT INDENTED. Indenting it would rewrite ~600 lines
 // this conversion does not otherwise touch, destroying `git blame` on every build
-// phase and breaking the source-text gates (test/msvc-getopt-shim.test.cjs,
-// test/tjs-darwin-poll-fixup.test.cjs, test/tjs-build-hermeticity.test.cjs,
-// test/tjs-bytecode-regen.test.cjs) that slice this file by column-0
+// phase and breaking the source-text gates (test/runtimes/tjs/msvc-getopt-shim.test.cjs,
+// test/runtimes/tjs/tjs-darwin-poll-fixup.test.cjs, test/runtimes/tjs/tjs-build-hermeticity.test.cjs,
+// test/runtimes/tjs/tjs-bytecode-regen.test.cjs) that slice this file by column-0
 // `function <name>` anchors.
 //
 // THE BOUNDARY IS HERE, ABOVE THE --regen-only EXIT, AND THAT IS THE WHOLE POINT
@@ -4715,7 +4715,7 @@ cmakeConfigure(['-S', tjsDir, '-B', buildDir, ...cmakeArgs]);
 // --regen-only forms no such `-D`: its guest cmake never gets a CLODE_HOST_TJSC
 // (the rules stay inert there by design) and it EXECS the host tjsc directly,
 // where the platform-native spelling is the correct one — so there is nothing to
-// normalize on that path, and test/tjs-bytecode-regen.test.cjs keeps that claim
+// normalize on that path, and test/runtimes/tjs/tjs-bytecode-regen.test.cjs keeps that claim
 // true by requiring every `-DCLODE_HOST_TJSC=` in this file to come through here.
 function toCmakeCachePath(p) {
   return p.replace(/\\/g, '/');
@@ -5055,7 +5055,7 @@ function checkHermeticDeps(enginePath) {
   // per-leg input this function was called with; deriving the label from it
   // needs no new name and no verdict entry at all.
   // Written as a guarded block rather than an early `return` on purpose:
-  // test/tjs-build-hermeticity.test.cjs counts the bare returns in this
+  // test/runtimes/tjs/tjs-build-hermeticity.test.cjs counts the bare returns in this
   // function's text to prove the static one is still the ONLY skip, and a
   // reporting helper's own early exit would read as a second skip to it.
   const summarize = (verdict) => {

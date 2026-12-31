@@ -5,7 +5,7 @@
 # client's next poll is POLLERR with the 200 still queued: fetch failed "Network request failed" (CONNECTION_CLOSED).
 # Measured on Linux (ubuntu 26.04, 6 cores, 12 clients + 6 busy loops): 197/720 processes failed under this engine and
 # 302/720 under txiki.js v26.6.0, 0/720 for node's client; with this patch 0/720 (ci run 49467588157,
-# test/node-shim-fetch-input.test.cjs). test/engine-fetch-reset-after-answer.test.cjs holds the case deterministically on Linux (red 5/5 without this patch); darwin's kqueue reports the reset as EOF with the answer readable.
+# test/node-shim-fetch-input.test.cjs). test/runtimes/tjs/engine-fetch-reset-after-answer.test.cjs holds the case deterministically on Linux (red 5/5 without this patch); darwin's kqueue reports the reset as EOF with the answer readable.
 # The pending count is FIONREAD's, never recv(MSG_PEEK)'s: on Linux a refused connect() is the same POLLERR, and a peek
 # takes the socket's pending error, so lws's SO_ERROR check read 0 and a refused ::1 never went on to 127.0.0.1 (ci run
 # 49499262750; strace: recvfrom(MSG_PEEK) = -1 ECONNREFUSED, then getsockopt(SO_ERROR) = 0).

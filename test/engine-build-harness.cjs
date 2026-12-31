@@ -3,8 +3,8 @@
 // produced".
 //
 // WHY THIS FILE EXISTS. `copyCheckout` had been written FOUR times, byte-identically
-// (test/ccache.test.cjs, test/tjs-bytecode-e2e.test.cjs, test/build-tjs-no-node.test.cjs,
-// test/tjs-reproducible-engine.test.cjs), and the per-leg reproducibility gate would have
+// (test/ccache.test.cjs, test/runtimes/tjs/tjs-bytecode-e2e.test.cjs, test/runtimes/tjs/build-tjs-no-node.test.cjs,
+// test/runtimes/tjs/tjs-reproducible-engine.test.cjs), and the per-leg reproducibility gate would have
 // made a fifth. Same for `findBuildDir`/`listObjects`/`sha256Of`, which existed once but
 // were about to be copied. This repo's standing complaint about two hand-maintained lists
 // (test/release-gate-globs.test.cjs is its monument) applies to two hand-maintained copies
@@ -263,8 +263,8 @@ function runEngineBuild({ env, timeoutMs = ENGINE_BUILD_TIMEOUT_MS, repo = REPO 
 }
 
 // ---- "a host with no Node on it", synthesized -----------------------------------------
-// MOVED HERE FROM test/build-tjs-no-node.test.cjs when a SECOND file needed it
-// (test/build-tjs-cold-provision.test.cjs), for the reason that file's own header already
+// MOVED HERE FROM test/runtimes/tjs/build-tjs-no-node.test.cjs when a SECOND file needed it
+// (test/runtimes/tjs/build-tjs-cold-provision.test.cjs), for the reason that file's own header already
 // gives about duplicated preconditions: "the copy that stops matching is the one that
 // starts skipping for the wrong reason". copyCheckout was written four times before it
 // landed here; this is the same function one round earlier.

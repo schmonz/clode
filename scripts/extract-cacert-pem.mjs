@@ -23,7 +23,7 @@
 // STALENESS: re-run this script whenever the txiki.js pin moves or cacert.c is
 // refreshed by update-ca-bundle.sh. There is no automatic link between the two
 // files, so this script also writes a PROVENANCE record (see PROVENANCE below)
-// that test/tls-cacert-pem.test.cjs can check WITHOUT a vendor checkout.
+// that test/runtimes/tjs/tls-cacert-pem.test.cjs can check WITHOUT a vendor checkout.
 //
 // PROVENANCE — why a committed record, and not just "read cacert.c and compare".
 // cacert.c is not in this repo. It lives in the txiki.js checkout, which is
@@ -116,7 +116,7 @@ export function main() {
   // drift, not the guard against it.
   const pin = txikiPin();
   const record = {
-    _: 'Written by scripts/extract-cacert-pem.mjs — do not hand-edit. Checked by test/tls-cacert-pem.test.cjs.',
+    _: 'Written by scripts/extract-cacert-pem.mjs — do not hand-edit. Checked by test/runtimes/tjs/tls-cacert-pem.test.cjs.',
     txiki_tag: pin.tag,
     txiki_sha: pin.sha,
     cacert_c_sha256: sha256(raw),

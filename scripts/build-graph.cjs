@@ -1332,7 +1332,7 @@ function evaluationFindings(records) {
 }
 
 // THE RULE THAT PROTECTS THE ENGINE RECIPE. scripts/build-tjs.cjs must not require this
-// module. build-tjs.cjs's own require graph is what test/engine-recipe.test.cjs DERIVES the
+// module. build-tjs.cjs's own require graph is what test/runtimes/tjs/engine-recipe.test.cjs DERIVES the
 // engine-source list from, so a require here would put build-graph.cjs into
 // scripts/engine-recipe.cjs's FILES -- moving the recipe hash, invalidating the tjs build
 // cache, and rebuilding all 42 legs every time this declaration is edited. It is the same

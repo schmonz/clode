@@ -1,7 +1,7 @@
 'use strict';
 // scripts/provision-bundle-inputs.cjs, offline: what the source phase does with the provisioner's
 // answer, on both routes. What the script itself does is test/provision-bundle-inputs.test.cjs; a real
-// npm on the Windows route is test/build-tjs-cold-provision.test.cjs.
+// npm on the Windows route is test/runtimes/tjs/build-tjs-cold-provision.test.cjs.
 //
 // THE WINDOWS ROWS ALSO RUN ON WINDOWS, on purpose: the lockfile is read there by the sh that comes
 // with Git, and no other test or build outside a release leg asks whether that works.

@@ -3,7 +3,7 @@ name: tjs-legs
 # Reusable tjs builder-leg fan-out — the ONE place the leg job is defined
 # (user decision 2026-07-11: no duplication between the per-push and release
 # builds). The leg LIST lives in scripts/tjs-legs.mjs (single source of
-# truth, invariants locked by test/tjs-legs.test.cjs); this workflow turns
+# truth, invariants locked by test/runtimes/tjs/tjs-legs.test.cjs); this workflow turns
 # `node scripts/tjs-legs.mjs <tier>` into a matrix and runs the same
 # ./.github/actions/build-leg recipe for every entry.
 #

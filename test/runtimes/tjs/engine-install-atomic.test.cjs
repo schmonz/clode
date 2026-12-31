@@ -38,10 +38,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { stripComments } = require('./strip-comments.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { stripComments } = require('../../strip-comments.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../../..');
 
 // The replacement: a different file that is a complete program, as a new engine is. On darwin that means its own valid
 // signature (re-signed ad hoc); elsewhere a byte past the end changes the file and not the program.

@@ -13,7 +13,7 @@
 # 8.3-9.3 s. A synthetic graph (N modules each importing the 8 before it, loaded as the graph
 # runner loads the carve, one engine process per size): 4,000 modules took 1,450-1,660 ms
 # before, 45-46 ms after; the 4N/N growth ratio fell from 19.2-21.1 to 4.2-4.4
-# (test/engine-module-index.test.cjs). Under 32 `yes` on 8 cores, the same /status turn's
+# (test/runtimes/tjs/engine-module-index.test.cjs). Under 32 `yes` on 8 cores, the same /status turn's
 # user CPU fell from 13.2-13.6 s to 9.1-11.1 s (3 runs each).
 #
 # THE CHANGE. JSContext gains module_hash (buckets of JSModuleDef, chained through a new

@@ -16,7 +16,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs } = require('../../node-shim-helper.cjs');
 
 function runEngine(src) {
   const [cmd, argv] = engineSpawn(['eval', src]);

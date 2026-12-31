@@ -232,7 +232,7 @@ jobs:
           v=$(node -p "require('./scripts/platform-tag.cjs').tjsVendorParentDir()")
           echo "source phase: $(( $(date +%s) - start ))s; $v holds $(du -sh "$v" | cut -f1)"
           # and with a checkout here, the suite asks whether a COLD one builds the same bundles with no npm and no node
-          # (test/build-tjs-cold-provision.test.cjs, ~6 MB from the package registries, ~30 s)
+          # (test/runtimes/tjs/build-tjs-cold-provision.test.cjs, ~6 MB from the package registries, ~30 s)
           echo "CLODE_BUNDLE_INPUTS_ONLINE=1" >> "$GITHUB_ENV"
       # The suite also tests the standalone SEA assembler, whose direct
       # default is deps/clode. Checkout builds take postject from build/bundle.

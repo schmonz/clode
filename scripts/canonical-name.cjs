@@ -118,7 +118,7 @@ function targetName(leg) {
 // That collision is real and accepted, not overlooked: it is publisher-vs-smoke-leg, and
 // the two never meet in one namespace — build-leg names a non-publisher's upload
 // `smoke-<asset>` and the release job downloads `pattern: clode-*`, so only the musl twin
-// reaches the release page. test/tjs-legs.test.cjs pins exactly that invariant (a tag
+// reaches the release page. test/runtimes/tjs/tjs-legs.test.cjs pins exactly that invariant (a tag
 // collision may pair a publisher with a non-publisher, NEVER two publishers), so the day
 // someone flips `publish: true` on one of those legs, it turns red instead of quietly
 // overwriting a download.

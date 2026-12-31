@@ -17,7 +17,7 @@
 // SYNCHRONOUS, AND THAT IS A DESIGN CONSTRAINT, NOT AN ACCIDENT. build-tjs.cjs calls this above its
 // one async continuation, and an await here would force that boundary up past the source/regen
 // exits — the move that produced the "buildHostTjsc is not defined" incident
-// test/build-tjs-continuation-scope.test.cjs exists for.
+// test/runtimes/tjs/build-tjs-continuation-scope.test.cjs exists for.
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -74,7 +74,7 @@ function provisionWithScript({ dir, env = process.env, script = SCRIPT }) {
 }
 
 // ---- Windows ---------------------------------------------------------------------------------
-// NOT PROVEN ON WINDOWS: written on a Mac on 2026-12-27, where test/build-tjs-cold-provision.test.cjs
+// NOT PROVEN ON WINDOWS: written on a Mac on 2026-12-27, where test/runtimes/tjs/build-tjs-cold-provision.test.cjs
 // runs it with a real npm. What Windows alone can show is that Git's sh reads the lockfile there and
 // that npm leaves the same layout. Either failing stops the build here, by name.
 

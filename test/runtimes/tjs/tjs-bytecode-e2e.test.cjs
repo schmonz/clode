@@ -11,8 +11,8 @@
 // caller ever set. Phase 4c-2's fix (fixupTjsCmakeBytecodeRules, scripts/build-tjs.cjs)
 // makes each .c a cmake OUTPUT with a DEPENDS edge on its .js, so staleness is not a
 // condition the build can be in — cmake rebuilds it away before anything can compile the
-// old bytes. Every OTHER test file touching this (test/tjs-bytecode-regen.test.cjs,
-// test/bytecode-rule.test.cjs) checks that shape on TEXT or on a synthetic fixture; this
+// old bytes. Every OTHER test file touching this (test/runtimes/tjs/tjs-bytecode-regen.test.cjs,
+// test/runtimes/tjs/bytecode-rule.test.cjs) checks that shape on TEXT or on a synthetic fixture; this
 // is the one file that drives the real vendored CMakeLists through a real cmake and reads
 // back real bytes it did not fabricate.
 //
@@ -25,7 +25,7 @@
 // scripts/build-tjs.cjs: it is the SAME recipe a cross build already uses to get a
 // host-executable tjsc. This proves the DEPENDS edge fires and rewrites the right .c
 // bytes in under a minute; it does NOT prove the resulting engine still links or boots —
-// that is test/build-tjs-no-node.test.cjs's job, the by-hand demonstration in this task's
+// that is test/runtimes/tjs/build-tjs-no-node.test.cjs's job, the by-hand demonstration in this task's
 // report, and the daily boot-smoke's.
 //
 // WHAT THIS DOES NOT PROVE, because the acceptance edits the one input shape that
@@ -65,7 +65,7 @@
 // Measured 2026-09-18 on an 8-core box, dominated by the one-time cold qjs+tjsc compile
 // capped at 2 parallel jobs (see the `jobs` comment below for why not more):
 //
-//   run ALONE  (`node --test test/tjs-bytecode-e2e.test.cjs`)  ~32s, n=3, tight (31.9-32.4)
+//   run ALONE  (`node --test test/runtimes/tjs/tjs-bytecode-e2e.test.cjs`)  ~32s, n=3, tight (31.9-32.4)
 //   inside `npm test`                                          45-80s, n=11, contention-bound
 //
 // The in-suite figure is a deliberately LOOSE band, rounded outward past the extremes
@@ -86,7 +86,7 @@
 // COPY, NEVER MUTATE THE SHARED CHECKOUT. ~/.cache/clode/tjs-vendor/txiki.js (or wherever
 // CLODE_TJS_VENDOR points) is the ONE checkout every build on this box patches/resets/
 // re-patches from; a test that edited its src/js/** directly would corrupt every later
-// build. test/build-tjs-no-node.test.cjs solved this first — CoW-copy into a mkdtemp, then
+// build. test/runtimes/tjs/build-tjs-no-node.test.cjs solved this first — CoW-copy into a mkdtemp, then
 // operate on the copy alone — and copyCheckout below is that same approach, not a fresh
 // design.
 //
@@ -110,14 +110,14 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync, execFileSync } = require('node:child_process');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
-const { copyCheckout } = require('./engine-build-harness.cjs');
+const { tjsVendorParentDir } = require('../../../scripts/platform-tag.cjs');
+const { copyCheckout } = require('../../engine-build-harness.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../../..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
 
-// Brace-balanced extraction — identical to test/tjs-bytecode-regen.test.cjs's own copy
-// (itself matching test/tjs-build-hermeticity.test.cjs): a plain non-greedy regex breaks
+// Brace-balanced extraction — identical to test/runtimes/tjs/tjs-bytecode-regen.test.cjs's own copy
+// (itself matching test/runtimes/tjs/tjs-build-hermeticity.test.cjs): a plain non-greedy regex breaks
 // the moment the function body contains its own '}', which buildHostTjsc's error message
 // and dropStaleCmakeCache's console.log template both do.
 function extractFunction(src, name) {
@@ -157,7 +157,7 @@ function loadBuildHostTjsc(run, jobs) {
 }
 
 // A throwaway COW copy of an EXISTING vendor checkout — never a virgin dir (see the file
-// header). Verbatim the same recipe as test/build-tjs-no-node.test.cjs's copyCheckout:
+// header). Verbatim the same recipe as test/runtimes/tjs/build-tjs-no-node.test.cjs's copyCheckout:
 // APFS `cp -c` / GNU `cp --reflink=auto` first (seconds for a ~785MB tree), a plain `cp -R`
 // if that flag is rejected, and fs.cpSync as the last resort. Correctness never depends on
 // which one ran, only the wall clock does.
@@ -183,7 +183,7 @@ function sha256(file) {
 // the file itself is momentarily absent (reset removed it, re-patching has not yet run).
 // copyCheckout's clonefile()/cp -R walk is not a snapshot: if it runs during that window it
 // faithfully copies the half-applied tree, and cmake fails exactly as above.
-// (test/build-tjs-no-node.test.cjs's identical copyCheckout has the same exposure, on a
+// (test/runtimes/tjs/build-tjs-no-node.test.cjs's identical copyCheckout has the same exposure, on a
 // smaller surface — it never configures cmake against what it copies.)
 //
 // So the copy is not guaranteed self-consistent, and must be CHECKED, not assumed. Returns
@@ -303,8 +303,8 @@ test('a src/js/** edit changes its compiled src/bundles/c/** bytecode, via real 
   // was false in both halves and understated the real Windows exposure: the native MSVC
   // regen path (host tjsc -> -DCLODE_HOST_TJSC -> the injected rules) has never run on a
   // Windows leg at all. Windows coverage for the DEPENDS edge itself is
-  // test/bytecode-rule.test.cjs's relative-input gate, the -D path normalization gate in
-  // test/tjs-bytecode-regen.test.cjs, and the real matrix build; this specific end-to-end
+  // test/runtimes/tjs/bytecode-rule.test.cjs's relative-input gate, the -D path normalization gate in
+  // test/runtimes/tjs/tjs-bytecode-regen.test.cjs, and the real matrix build; this specific end-to-end
   // run is POSIX-only.
   if (process.platform === 'win32') {
     t.skip('POSIX-only: this harness passes no -G, so on win32 it would get cmake\'s '
@@ -397,7 +397,7 @@ test('a src/js/** edit changes its compiled src/bundles/c/** bytecode, via real 
   const buildHostTjsc = loadBuildHostTjsc(run, jobs);
 
   const hostBuildDir = path.join(dir, 'build-host-tjsc');
-  const tjsc = buildHostTjsc(tjsDir, hostBuildDir, 'test/tjs-bytecode-e2e.test.cjs proving the DEPENDS edge');
+  const tjsc = buildHostTjsc(tjsDir, hostBuildDir, 'test/runtimes/tjs/tjs-bytecode-e2e.test.cjs proving the DEPENDS edge');
 
   // THE TOOL ITSELF, against the model of it that build-tjs.cjs asserts every regenerated array with. Here because this
   // is the one place a suite run has a tjsc; a reference that waits for someone's leftover build ran in no CI job.

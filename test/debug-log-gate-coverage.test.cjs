@@ -44,7 +44,7 @@ const EXEMPT = Object.freeze({
   'test/built-binary.test.cjs': 'checks builtQuaude() returns a real executable; it runs no session',
   'test/oracle-models.test.cjs': 'drives the quaude-model runners against a FAKE spawn (argv and env shape); no quaude runs',
   'test/live-frame-gate.test.cjs': 'unit tests of the gate\'s version check against fake binaries; no session runs',
-  'test/tjs-tls-trust.test.cjs': 'runs the built quaude with --version only (its boot-time CA-bundle guard, read through '
+  'test/runtimes/tjs/tjs-tls-trust.test.cjs': 'runs the built quaude with --version only (its boot-time CA-bundle guard, read through '
     + 'a CLODE_PROBE script): no session, so no debug log',
   'test/credential-store-attempted.test.cjs': 'a probe of the credential-store call the bundle makes BEFORE any request, '
     + 'pointed at an unroutable API (127.0.0.1:1) on purpose: its log is connection refusals by design, and the probe '

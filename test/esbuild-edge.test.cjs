@@ -15,7 +15,7 @@
 // missing manifest refuses rather than assuming currency, and an unrelated bundle's input
 // is never blamed for a sibling bundle's edit.
 //
-// WHY A SYNTHETIC FIXTURE, NOT THE REAL ~785MB VENDOR CHECKOUT: test/tjs-bytecode-e2e.test.cjs
+// WHY A SYNTHETIC FIXTURE, NOT THE REAL ~785MB VENDOR CHECKOUT: test/runtimes/tjs/tjs-bytecode-e2e.test.cjs
 // already pays that cost (a CoW copy + a real cmake configure+build) to prove the tjsc half
 // of this same phase; esbuildBundles' own shape needs none of cmake, qjs, or tjsc, only a
 // real esbuild binary and a handful of real src/js/** files with a real import between two
@@ -35,7 +35,7 @@
 //
 // AVOIDING test/guards-population.cjs's scanner-shaped classifier ON PURPOSE: this file
 // DOES read scripts/build-tjs.cjs by a repo-rooted path (the extractFunction/extractConst
-// pattern test/bytecode-rule.test.cjs and test/tjs-bytecode-regen.test.cjs already use), but
+// pattern test/runtimes/tjs/bytecode-rule.test.cjs and test/runtimes/tjs/tjs-bytecode-regen.test.cjs already use), but
 // every assertion below judges the BEHAVIOR of running the extracted code against a fixture
 // it built itself (spy-captured esbuild argv, files this test wrote, hashes this test
 // computed) — never a pattern-match verdict derived from build-tjs.cjs's own source bytes.
@@ -43,7 +43,7 @@
 // included, for its own trigger shapes — so much as spelling one of them out here would
 // count as this file "deriving a finding".) That keeps classifyTestFile()'s finding-derived
 // signal false, so this is not "one more unmigrated scanner" the phase-5 ratchet has to
-// carry; it is the same shape test/tjs-bytecode-e2e.test.cjs already established (a live
+// carry; it is the same shape test/runtimes/tjs/tjs-bytecode-e2e.test.cjs already established (a live
 // run, not a scan).
 const { test } = require('node:test');
 const assert = require('node:assert');
@@ -57,8 +57,8 @@ const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
 const repo = path.join(__dirname, '..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
 
-// Brace-balanced extraction — same house pattern as test/tjs-bytecode-regen.test.cjs /
-// test/bytecode-rule.test.cjs / test/tjs-bytecode-e2e.test.cjs: a plain non-greedy regex
+// Brace-balanced extraction — same house pattern as test/runtimes/tjs/tjs-bytecode-regen.test.cjs /
+// test/runtimes/tjs/bytecode-rule.test.cjs / test/runtimes/tjs/tjs-bytecode-e2e.test.cjs: a plain non-greedy regex
 // breaks the moment the function body contains its own '}'.
 function extractFunction(source, name) {
   const start = source.indexOf(`function ${name}(`);
@@ -134,7 +134,7 @@ function loadEsbuildBundles(run) {
 // node_modules (see ensureEsbuild in build-tjs.cjs) — reused read-only via a symlink so
 // this test never re-installs or hits the network. Returns null (never throws) when no
 // warm checkout exists, which the test below turns into a SKIP, the same convention
-// test/tjs-bytecode-e2e.test.cjs uses for the same precondition.
+// test/runtimes/tjs/tjs-bytecode-e2e.test.cjs uses for the same precondition.
 function findRealEsbuildNodeModules() {
   const vendorRoot = tjsVendorParentDir();
   const nm = path.join(vendorRoot, 'txiki.js', 'node_modules');
@@ -376,7 +376,7 @@ test('assertEsbuildInputsCurrent treats a bundle recorded with zero inputs as st
 // `--build-only` branch actually calls it. Deleting the call at the real call site left
 // every test above green, which is literally what the reviewer did by hand to demonstrate
 // the defect (see this phase's report). This is the sibling of
-// test/tjs-bytecode-regen.test.cjs:376's `assertBytecodeRulesPresent(tjsDir)` call-site
+// test/runtimes/tjs/tjs-bytecode-regen.test.cjs:376's `assertBytecodeRulesPresent(tjsDir)` call-site
 // assertion, and follows the same pattern, including asserting the ORDERING the code
 // comment above the call promises (presence, then currency) — the same comment explains
 // why the declaration is not enough: `indexOf('assertEsbuildInputsCurrent(')` alone would
@@ -403,7 +403,7 @@ test('build-tjs: the esbuild-input currency check is actually CALLED from --buil
   // (never `.includes(`/`.match(`/`.test(`) on purpose: see this file's header on
   // avoiding test/guards-population.cjs's scanner-shaped classifier — this assertion
   // genuinely derives a finding from build-tjs.cjs's own bytes (it IS the call-site gate),
-  // so it is written the same way test/tjs-bytecode-regen.test.cjs's sibling assertion is.
+  // so it is written the same way test/runtimes/tjs/tjs-bytecode-regen.test.cjs's sibling assertion is.
   const between = buildTjsSrc.slice(presenceIdx, idx);
   assert.ok(between.indexOf('esbuildBundles(') === -1 && between.indexOf('run(') === -1,
     'nothing may run between the presence check and the currency check');
@@ -523,5 +523,5 @@ test('build-tjs CALLS the provisioner, in the source branch, immediately before 
   assert.ok(provisionBundleInputs.constructor.name === 'Function',
     'provisionBundleInputs must not be async: it runs above the one async continuation this '
     + 'file has, and introducing an await here moves the boundary that '
-    + 'test/build-tjs-continuation-scope.test.cjs exists to protect');
+    + 'test/runtimes/tjs/build-tjs-continuation-scope.test.cjs exists to protect');
 });

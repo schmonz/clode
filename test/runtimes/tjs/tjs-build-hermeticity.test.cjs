@@ -13,9 +13,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { stripLineComments } = require('./source-scan.cjs');
+const { stripLineComments } = require('../../source-scan.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../../..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
 // PKG_MANAGER_ROOTS and the verdict functions moved to scripts/depscan-verdict.cjs
 // (phase 4b) so the build and this suite run the SAME logic. The array literal
@@ -106,7 +106,7 @@ test('build-tjs: an old cmake (<3.23) does not silently skip the protection — 
 test('build-tjs: the cmake gate is compareVersions(<cmake --version>, 3.23) >= 0', () => {
   assert.match(buildTjsSrc, /const CMAKE_IGNORE_PREFIX_PATH_SINCE = '3\.23';/);
   assert.match(buildTjsSrc, /compareVersions\(cmakeVerMatch\[0\], CMAKE_IGNORE_PREFIX_PATH_SINCE\) >= 0/);
-  const { compareVersions } = require('../libexec/version-compare.cjs');
+  const { compareVersions } = require('../../../libexec/version-compare.cjs');
   for (const [v, ok] of [['3.23.0', true], ['4.0.2', true], ['3.22.6', false], ['2.8.12', false]]) {
     assert.strictEqual(compareVersions(v, '3.23') >= 0, ok, v);
   }
@@ -128,7 +128,7 @@ test('build-tjs: hermeticity dependency check exists and is invoked after the bu
   assert.match(buildTjsSrc, /function checkHermeticDeps/);
   // `installedEngine`, not `path.join(outDir, outName)`: the install now stages the built
   // engine beside its destination and rename()s it into place (the build may be RUNNING
-  // from that path — see test/engine-install-atomic.test.cjs), and the one name for the
+  // from that path — see test/runtimes/tjs/engine-install-atomic.test.cjs), and the one name for the
   // installed file is what every consumer down here reads. Same strength, new spelling.
   assert.match(buildTjsSrc, /checkHermeticDeps\(installedEngine\)/);
   assert.match(buildTjsSrc, /const installedEngine = path\.join\(outDir, outName\)/,
@@ -484,7 +484,7 @@ test('local engine (if built): dynamic deps contain no package-manager paths', (
   // a host without cc/cmake cannot run this suite at all, with or without a
   // local engine. The remaining skips here are about the ENGINE being absent,
   // which is a real precondition, and they still say so.
-  const { depscanExe } = require('./depscan-build.cjs');
+  const { depscanExe } = require('../../depscan-build.cjs');
   const { parseDepscan, hermeticityFindings, PKG_MANAGER_ROOTS } = require(path.join(repo, 'scripts/depscan-verdict.cjs'));
   const out = execFileSync(depscanExe(), [enginePath], { encoding: 'utf8' });
   const findings = hermeticityFindings(parseDepscan(out), PKG_MANAGER_ROOTS);
@@ -504,7 +504,7 @@ function overlayFixture(t) {
   }
   const copy = new Function('fs', 'path', 'repo', 'checkedOverlay',
     `${extractFunction(buildTjsSrc, 'copyCosmoOverlay')}\nreturn copyCosmoOverlay;`
-  )(fs, path, root, require('../engine/patch-order.cjs').checkedOverlay);
+  )(fs, path, root, require('../../../engine/patch-order.cjs').checkedOverlay);
   return { root, dest, wanted, run: () => copy(dest) };
 }
 
@@ -531,7 +531,7 @@ for (const rel of ['engine/cosmo/libuv/src/unix/cosmo.c', 'engine/cosmo/libuv/sr
     }
     assert.throws(run, e => e.message.includes(path.basename(rel)));
     assert.ok(!fs.existsSync(dest), 'wrote the first file before checking the second');
-    const { worktreeSource } = require('../scripts/engine-recipe.cjs');
+    const { worktreeSource } = require('../../../scripts/engine-recipe.cjs');
     assert.throws(() => worktreeSource(root).list('engine/cosmo/libuv/src/unix'),
       e => e.message.includes(path.basename(rel)));
   });

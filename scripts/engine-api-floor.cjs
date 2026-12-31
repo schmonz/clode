@@ -53,7 +53,7 @@
 //              BUILT engine as its template, and clode build's front door holds that template to 'runtime'
 //              (an engine named by CLODE_TJS becomes the template, so a stale one is refused there).
 //              It needs every entry whose `buildHost` is true. An entry with `buildHost: false` must say why
-//              the build never reaches it, MEASURED, in `notForBuildHost`; test/engine-api-floor.test.cjs
+//              the build never reaches it, MEASURED, in `notForBuildHost`; test/runtimes/tjs/engine-api-floor.test.cjs
 //              refuses one that does not. WHAT IS GATED, and where:
 //                * every leg, on the REAL bootstrap engine: the engine phases that run on the runner
 //                  (source, regen, native and NetBSD-cross compile) -- build-leg fails on a non-empty

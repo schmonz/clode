@@ -16,10 +16,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
-const SELF = 'test/engine-layout.test.cjs';  // its own patterns spell every old path
+const REPO = path.resolve(__dirname, '../../..');
+const SELF = 'test/runtimes/tjs/engine-layout.test.cjs';  // its own patterns spell every old path
 const OLD = [
   /spike\/quickjs\/(?:PINS\.md|patches\b|atomic-shim\.c|tls-cacert-provenance\.json|bc-le-oracle\.mjs|vendor\b)/,
   // CI's VM-guest scripts moved to ci/guest/ the same day; the rest of qemu/ is the spike's archive

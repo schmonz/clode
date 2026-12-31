@@ -23,11 +23,11 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { shTest, committedExecBit } = require('./posix-host.cjs');
-const G = require('../scripts/build-graph.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
+const { shTest, committedExecBit } = require('../../posix-host.cjs');
+const G = require('../../../scripts/build-graph.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../../..');
 const BOOT = path.join(REPO, 'scripts', 'build-tjs-boot.sh');
 const ACTION = path.join(REPO, '.github', 'actions', 'build-leg', 'action.yml');
 // The one token a CI log is grepped for. Spelled here so a rename has to be deliberate.
@@ -122,7 +122,7 @@ shTest('resolver exit 0 -> build-tjs.cjs runs UNDER the resolved engine, through
     path.join(sb.dir, 'scripts', 'build-tjs.cjs'),
     '--build-only',
   ], 'the engine must be handed `run <loader> <build-tjs.cjs> <flags>` — the exact shape '
-    + 'test/build-tjs-no-node.test.cjs proved all three modes under');
+    + 'test/runtimes/tjs/build-tjs-no-node.test.cjs proved all three modes under');
   assert.strictEqual(argvOf(sb, 'node'), null, 'node must not have run at all');
   const v = verdict(r.out);
   assert.strictEqual(v.engine, 'tjs');
@@ -458,7 +458,7 @@ const GUARD = defineGuard({
 guardTests(GUARD);
 
 test('build --out plans and passes the same single path to stage0 for the selected target', () => {
-  const runner = require('../scripts/build-runner.cjs');
+  const runner = require('../../../scripts/build-runner.cjs');
   assert.match(runner.USAGE, /--out/);
   assert.match(runner.USAGE, /fetch/);
   assert.throws(() => runner.parseArgs(['--out', '--plan']), /needs a value/);

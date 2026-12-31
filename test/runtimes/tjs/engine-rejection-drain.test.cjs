@@ -28,7 +28,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, tjsPath } = require('./node-shim-helper.cjs');
+const { skipUnlessTjs, tjsPath } = require('../../node-shim-helper.cjs');
 
 function runEngine(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rejdrain-'));

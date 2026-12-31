@@ -32,7 +32,7 @@ test('off win32 the skip does NOT apply, and both spellings it excuses really wo
       'this box has no working /bin/sh, so every sh() call in the resolver tests compared '
       + 'against null rather than against an exit status');
     // Spelling 2: spawning an executable `#!/bin/sh` script BY ITS OWN PATH —
-    // test/build-tjs-boot.test.cjs, which does it that way on purpose so the exec bit and
+    // test/runtimes/tjs/build-tjs-boot.test.cjs, which does it that way on purpose so the exec bit and
     // the shebang are exercised the way CI invokes them.
     const d = mkdtemp();
     const s = path.join(d, 'direct.sh');

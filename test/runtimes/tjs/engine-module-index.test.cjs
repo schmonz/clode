@@ -29,7 +29,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs } = require('../../node-shim-helper.cjs');
 
 function runFile(body, args = []) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'modindex-'));

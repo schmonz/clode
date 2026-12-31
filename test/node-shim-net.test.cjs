@@ -45,7 +45,7 @@ test('net.isIP + BlockList characterization vs host node', (t) => {
 // certs: Loaded 0 bundled root certificates" and never took the "mTLS:
 // Creating HTTPS agent with custom certificates" branch — a real divergence
 // from naude/host node. Fixed by scripts/extract-cacert-pem.mjs (see
-// test/tls-cacert-pem.test.cjs for the extraction's own characterization) —
+// test/runtimes/tjs/tls-cacert-pem.test.cjs for the extraction's own characterization) —
 // this row locks the tls.cjs SURFACE atop that fix: real cert content (not
 // just "is an array"), frozen like node's, getCACertificates()'s per-type
 // contract, and identical content whether read via the module's __dirname

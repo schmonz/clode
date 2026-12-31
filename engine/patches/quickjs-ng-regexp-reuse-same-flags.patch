@@ -39,7 +39,7 @@
 #
 # NOT A FORMAT CHANGE: no bytecode, header or serialization byte moves; BC_VERSION is
 # untouched. Order-independent of the other quickjs-ng-*.patch files (its two hunks are
-# in the RegExp constructor, far from theirs). Tests: test/engine-regexp-reuse.test.cjs
+# in the RegExp constructor, far from theirs). Tests: test/runtimes/tjs/engine-regexp-reuse.test.cjs
 # (timing red then green; semantics against the uncloned RegExp and against node).
 diff --git a/quickjs.c b/quickjs.c
 index e4b4c60..6331459 100644

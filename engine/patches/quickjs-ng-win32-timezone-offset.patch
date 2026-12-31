@@ -11,7 +11,7 @@
 # instant's year (GetDynamicTimeZoneInformation + SystemTimeToTzSpecificLocalTimeEx). Either failing, or an instant
 # outside SYSTEMTIME's years, falls through to the old answer. POSIX is untouched.
 #
-# THE GATE. test/engine-timezone-offset.test.cjs: under TZ= five zones (DST both hemispheres, a half-hour zone, a
+# THE GATE. test/runtimes/tjs/engine-timezone-offset.test.cjs: under TZ= five zones (DST both hemispheres, a half-hour zone, a
 # 30-minute DST, UTC), four instants (winter, summer, and 1999's older US rules), the engine's offset, local fields
 # and local-constructor round trip are host node ICU's for that zone at that instant, on every platform.
 --- a/quickjs.c

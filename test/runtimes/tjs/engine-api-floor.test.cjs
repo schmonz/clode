@@ -23,9 +23,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../../..');
 const read = (rel) => fs.readFileSync(path.join(repo, rel), 'utf8');
 const FLOOR_CJS = 'scripts/engine-api-floor.cjs';
 const BAKE = 'ci/guest/ci-guest-bake.sh';
@@ -221,7 +221,7 @@ test('the real floor passes on a locally built engine (skipped if none)', async 
   // elsewhere and missed here: on a clean checkout (no local build) that directory
   // is simply absent, so a bare `return` reported an evergreen ✔ that never ran the
   // real check it claims to run.
-  const { tjsPath } = require('./node-shim-helper.cjs');
+  const { tjsPath } = require('../../node-shim-helper.cjs');
   const engine = tjsPath();
   if (!engine) {
     // LOUD skip, not a silent `return` — a bare return under node:test reports as a

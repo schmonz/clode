@@ -154,8 +154,9 @@ function tjsBin(repo, opts = {}) {
 // CLODE_TJS_VENDOR default (see its header comment). Local scratch (TMPDIR
 // first, never the repo tree, which is commonly NFS-mounted on a dev box)
 // unless CLODE_TJS_LOCAL_ROOT/CLODE_TJS_VENDOR override it. Exported so
-// tests that drive or read that SAME checkout directly — test/tjs-darwin-
-// poll-fixup.test.cjs, test/tls-cacert-pem.test.cjs — resolve the identical
+// tests that drive or read that SAME checkout directly —
+// test/runtimes/tjs/tjs-darwin-poll-fixup.test.cjs and
+// test/runtimes/tjs/tls-cacert-pem.test.cjs — resolve the identical
 // default instead of hand-copying it, which is exactly the drift class this
 // file's header comment (three differently-keyed build/ dirs) warns about:
 // a hardcoded in-repo vendor path in a test silently stops matching the
@@ -202,8 +203,9 @@ function tjsVendorParentDir(env = process.env) {
 // narrower: platform-tag.cjs must still not require anything HEAVIER than that —
 // no clode-paths.cjs, no build-clode-main.mjs — and every module it DOES require
 // (build-scratch.cjs, canonical-name.cjs) must be carried explicitly in
-// libexec/quaude-blobulate.js's naude-assembler member list (test/naude-assembler-
-// closure.test.cjs enforces this by walking the require closure; it is what
+// libexec/quaude-blobulate.js's naude-assembler member list
+// (test/runtimes/node/naude-assembler-closure.test.cjs enforces this by
+// walking the require closure; it is what
 // caught build-scratch.cjs's addition needing a member-list entry).
 function repoVersion(repo) {
   try { return fs.readFileSync(path.join(repo, 'VERSION'), 'utf8').replace(/\n+$/, '') || 'dev'; }

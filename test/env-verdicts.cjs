@@ -390,7 +390,7 @@ const VERDICTS = [
       + 'changes how the build is PLUMBED, never what it produces: the inputs provisioning '
       + 'supplies are pinned by the txiki checkout\'s own pnpm-lock.yaml, so an online '
       + 'run and a warm offline run build from identical bytes (proved byte-for-byte by '
-      + 'test/build-tjs-cold-provision.test.cjs). The suite\'s single source of truth for '
+      + 'test/runtimes/tjs/build-tjs-cold-provision.test.cjs). The suite\'s single source of truth for '
       + 'it is test/run.mjs:22-23, which is why it is a gate name in '
       + 'test/environment-stamp.cjs rather than a CLI flag.' },
   { name: 'CLODE_BUILD_SCRATCH', verdict: 'env-only',

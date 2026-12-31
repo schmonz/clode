@@ -21,7 +21,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const buildTjsSrc = fs.readFileSync(path.join(REPO, 'scripts/build-tjs.cjs'), 'utf8');
 const CC = ['cc', 'clang', 'gcc'].find((c) => spawnSync(c, ['--version'], { stdio: 'ignore' }).status === 0);
 const ccSkip = CC ? false : 'no C compiler on PATH';

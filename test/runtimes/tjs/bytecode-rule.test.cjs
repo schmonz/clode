@@ -12,9 +12,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../../..');
 const src = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
 
 test('a fixup injects bytecode regeneration rules into the vendored CMakeLists', () => {
@@ -52,7 +52,7 @@ test('the rule uses a HOST tjsc, because add_custom_command runs on the build ho
 // (the realistic regression, hand-built, which the scan must reject), and the
 // machinery reports CANNOT FAIL if it ever stops rejecting it.
 
-// Brace-balanced extraction (test/tjs-bytecode-regen.test.cjs's house pattern):
+// Brace-balanced extraction (test/runtimes/tjs/tjs-bytecode-regen.test.cjs's house pattern):
 // a non-greedy regex breaks the moment the function body contains its own '}'.
 function extractFunction(source, name) {
   const start = source.indexOf(`function ${name}(`);
@@ -180,7 +180,7 @@ guardTests(bytecodeRuleGuard);
 // CLODE_HOST_TJSC). Today they agree.
 //
 // WHAT WAS ALREADY GATED, AND WHY IT IS ONLY HALF: both emitters read the same
-// bytecodeBundlePairs() table (test/tjs-bytecode-regen.test.cjs), so neither can
+// bytecodeBundlePairs() table (test/runtimes/tjs/tjs-bytecode-regen.test.cjs), so neither can
 // know about a bundle the other does not. That closes divergence in WHICH
 // bundles get compiled and closes nothing about HOW. A `-M`, a dropped `-s`, a
 // changed module-name flag landing in one emitter and not the other would make

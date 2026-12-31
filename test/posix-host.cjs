@@ -11,7 +11,7 @@
 //      path is not an executable image at all. Either way spawnSync answers
 //      `status: null`, and every exit-code comparison in the file fails on `null !== 0`.
 //      Round 4 hit test/bootstrap-engine.test.cjs; round 5 hit the nine behavioural
-//      cases in test/build-tjs-boot.test.cjs (CI run 35521083887, tests 216-224).
+//      cases in test/runtimes/tjs/build-tjs-boot.test.cjs (CI run 35521083887, tests 216-224).
 //
 //   2. "the exec bit is in the file's mode". It is not: NTFS has no POSIX mode, so
 //      `fs.statSync(f).mode & 0o111` is 0 for EVERY file on win32 — already written

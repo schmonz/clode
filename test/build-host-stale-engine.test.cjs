@@ -9,7 +9,7 @@
 // no Stats field the stale engine cannot report (it reports mode and size) and call no strerror.
 // ANY refusal fails a row, including one a catch-all swallowed (node-shim's CLODE_ENGINE_FLOOR_LOG).
 //
-// PRECONDITIONS, the same as test/build-tjs-no-node.test.cjs's and for its reasons: a POSIX host,
+// PRECONDITIONS, the same as test/runtimes/tjs/build-tjs-no-node.test.cjs's and for its reasons: a POSIX host,
 // an engine, and a WARM vendor checkout to COPY (never the shared one itself, and never a clone
 // inside a test run). source + regen run by default wherever those exist. The full compile is
 // opt-in (CLODE_TJS_BUILD_GATE=1, the same knob as that file's build row): it compiles txiki.js

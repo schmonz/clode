@@ -397,7 +397,7 @@ inflate() {  # in out
 # the build PRODUCES is still held to the full floor: build-tjs.cjs's post-build smoke,
 # build-leg's host-exec smoke, the guest bake and clode build's front door all generate the
 # 'runtime' check. Which entries a build host may lack, and the measured reason for each, are
-# in scripts/engine-api-floor.cjs; test/engine-api-floor.test.cjs pins this call to
+# in scripts/engine-api-floor.cjs; test/runtimes/tjs/engine-api-floor.test.cjs pins this call to
 # `--role build-host` and every other consumer to no role at all.
 accept() {
   ac_tjs=$1

@@ -651,7 +651,7 @@ runs:
     # $CLODE_CACHE/bootstrap/<tag>/<target>/tjs under it. Shipped for one wave without
     # it, which named a directory that never exists — actions/cache warns and stores
     # nothing, and the log reads exactly like a working cache while every run re-fetched
-    # the slice. Pinned now by a rule in test/build-tjs-boot.test.cjs.
+    # the slice. Pinned now by a rule in test/runtimes/tjs/build-tjs-boot.test.cjs.
     - name: Restore the bootstrap engine slice (alpine guest, workspace-mounted)
       if: steps.tjs-cache.outputs.cache-hit != 'true' && inputs.guest-platform == 'alpine'
       uses: actions/cache@v6.1.0
@@ -919,7 +919,7 @@ runs:
       # the second of three). The BUILD runs on the ubuntu host — only the compiler it
       # drives is a cross one — so the engine the resolver hands back is for this host,
       # its API-floor probe really runs, and this is the same host-native --build-only
-      # class test/build-tjs-no-node.test.cjs already proves with Node absent from PATH.
+      # class test/runtimes/tjs/build-tjs-no-node.test.cjs already proves with Node absent from PATH.
       # CLODE_TJS_OUT below is the m68k OUTPUT DIRECTORY and is empty on a tjs-cache miss
       # (which is the only time this step runs), so it is never mistaken for a candidate
       # engine — see scripts/bootstrap-engine.sh's is_engine_file.
@@ -1007,7 +1007,7 @@ runs:
         # unconditionally onto a PRISTINE clone, so a second --source-only over the
         # patched tree fails at the first patch". That stopped being true when
         # ensureCheckout started calling resetCheckoutToPristine
-        # (scripts/tjs-source-reset.cjs, proven by test/tjs-source-reset.test.cjs) BEFORE
+        # (scripts/tjs-source-reset.cjs, proven by test/runtimes/tjs/tjs-source-reset.test.cjs) BEFORE
         # applyPatches: every --source-only reverts tracked edits and sweeps untracked
         # files first — the reentrancy guarantee a killed build needs — so a repeat run
         # rebuilds the same tree rather than dying on an already-applied patch. The repeat

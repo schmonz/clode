@@ -4,7 +4,7 @@
 // per-push and release workflows). .github/workflows/tjs-legs.yml consumes
 // this via `node scripts/tjs-legs.mjs <tier>` and feeds the JSON straight to
 // `strategy.matrix.include`; field names ARE the matrix keys. Invariants
-// locked by test/tjs-legs.test.cjs.
+// locked by test/runtimes/tjs/tjs-legs.test.cjs.
 //
 // Tiers:
 //   release — the full matrix, exactly the former release.yml inline list:
@@ -559,7 +559,7 @@ const LEGS = [
     // and we genuinely cannot produce the artifact at all. That edit is left to
     // the maintainer ON PURPOSE: dropping `publish` removes haiku-x64 from
     // publishedRunTargets(), which requires matching edits to the golden lists
-    // in test/tjs-legs.test.cjs and test/asset-name-parity.test.cjs.
+    // in test/runtimes/tjs/tjs-legs.test.cjs and test/asset-name-parity.test.cjs.
   },
   { leg: 'openindiana-amd64', os: 'ubuntu-latest', 'guest-platform': 'openindiana',
     // PROVEN floor (probe run 29154489921, 2026-07-11) — oldest vmactions
@@ -575,7 +575,7 @@ const LEGS = [
     // push. It was not: release-only meant nothing touched it between tags, so an image
     // or package-repo drift would surface DURING a release. On 2026-08-27 three
     // third-party package repos misbehaved in one day, which is exactly how that goes
-    // wrong. test/tjs-legs.test.cjs had already written the finding down and exempted
+    // wrong. test/runtimes/tjs/tjs-legs.test.cjs had already written the finding down and exempted
     // openindiana BY NAME; the rule is now a property with no exemptions.
     //
     // soft-fail was inert (both tiers strip it from publishers) but would have become
@@ -832,7 +832,7 @@ const LEGS = [
   // after the full agentic fidelity suite came back green on the APE at parity with
   // native tjs (mcp-ws, tools 5/5, node-shim-agentic, workflow, subagent-diff) plus
   // interactive render/resize/live-turn. Dropping `soft-fail` is REQUIRED, not
-  // incidental: the ci-tier invariant in test/tjs-legs.test.cjs enforces "if we ship
+  // incidental: the ci-tier invariant in test/runtimes/tjs/tjs-legs.test.cjs enforces "if we ship
   // it, CI gates it", so a published leg may not be soft-fail. Consequence, accepted:
   // a cosmo regression now turns main RED instead of being tolerated. Ships UNSIGNED
   // as clode-<ver>-cosmo.com (canonical-name.cjs); the Gatekeeper/quarantine note is

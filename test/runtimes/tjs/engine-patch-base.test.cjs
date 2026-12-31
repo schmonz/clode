@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { planBase, familyOf, makeBase, diffPatch } = require('../scripts/engine-patch-base.cjs');
+const { planBase, familyOf, makeBase, diffPatch } = require('../../../scripts/engine-patch-base.cjs');
 
 // Text as the tree holds it, line endings aside: a Windows runner's git (core.autocrlf=true) checks the pristine tree
 // out with CRLF, and the patches still apply there, as they do in the build.

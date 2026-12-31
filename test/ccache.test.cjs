@@ -732,7 +732,7 @@ test('PROOF: the present-path exactly-once assertion fails against a launcher pu
 // the same path after a wait is byte-identical). The differing UUIDs were a CONSEQUENCE of the
 // differing mimalloc object, not an independent cause. There was exactly ONE cause, three bytes
 // wide, and scripts/build-tjs.cjs's `fixupMimallocBuildBanner` now removes it
-// (test/tjs-reproducible-engine.test.cjs owns that half of the story).
+// (test/runtimes/tjs/tjs-reproducible-engine.test.cjs owns that half of the story).
 //
 // SO BOTH CHECKS RUN NOW, AND THE OBJECT-GRAIN ONE STAYS. The whole-binary hash is the
 // end-to-end acceptance the spec asked for; the per-object comparison is strictly stronger for
@@ -769,7 +769,7 @@ function why() {
 }
 
 // A throwaway copy-on-write copy of an EXISTING vendor checkout, never the shared one --
-// the same recipe test/tjs-bytecode-e2e.test.cjs and test/build-tjs-no-node.test.cjs already
+// the same recipe test/runtimes/tjs/tjs-bytecode-e2e.test.cjs and test/runtimes/tjs/build-tjs-no-node.test.cjs already
 // use, not a fresh design. build-tjs.cjs resets ITS OWN patched tree to pristine on every
 // run, so mutating the shared ~/.cache/clode/tjs-vendor checkout with three back-to-back
 // full builds would leave every OTHER build on this box patching from a tree this test
@@ -835,7 +835,7 @@ test('a real, warm ccache serves byte-identical objects for a full engine build 
     // Status alone is not enough (build-tjs.cjs's own header explains why: under tjs an
     // unhandled rejection can be swallowed outright). This runs under real Node, not the
     // shim, but the marker check is free and it is the same discipline
-    // test/build-tjs-no-node.test.cjs already applies for the same reason.
+    // test/runtimes/tjs/build-tjs-no-node.test.cjs already applies for the same reason.
     assert.match(r.stdout, /\(tjs-shim-ok\)/,
       `${label} build exited 0 without its success marker:\n${r.stdout}`);
     const buildDir = findBuildDir(buildRoot);

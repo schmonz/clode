@@ -64,7 +64,7 @@ function sh(args, env = {}, shell = '/bin/sh') {
 }
 
 // The win32 skip and its sugar live in test/posix-host.cjs, with the reason and the
-// anti-spread gate that keeps them from spreading — test/build-tjs-boot.test.cjs needs
+// anti-spread gate that keeps them from spreading — test/runtimes/tjs/build-tjs-boot.test.cjs needs
 // exactly the same predicate for exactly the same cause, and a second copy is how this
 // arrived twice. (Found before its CI logs were readable by running this file under
 // `node test/forced-win32.cjs --run`, which flags it for the adjacent reason:
@@ -690,7 +690,7 @@ shTest('an engine that cannot run HEAD\'s loader is REFUSED, and "cut a release"
 // full-floor smoke -- reads exactly one field of a Stats object: `mode`. So the resolver
 // accepts on the BUILD-HOST floor, and the engine that build produces is still held to the full
 // one (build-tjs.cjs's post-build smoke, build-leg's host-exec smoke, the guest bake, and
-// clode build's front door -- test/engine-api-floor.test.cjs pins all four to it).
+// clode build's front door -- test/runtimes/tjs/engine-api-floor.test.cjs pins all four to it).
 //
 // The stale engine here is a REAL current tjs with the old engine's stat shape and no
 // strerror swapped in (test/fixtures/stale-engine-prelude.js, measured on the published
@@ -972,7 +972,7 @@ shTest('it behaves identically under dash', (t) => {
 // false, and /bin/sh must really work" — moved WITH the predicate into
 // test/posix-host.test.cjs when the wrapper tests needed the same one. It now asserts
 // strictly more than the copy that lived here: both the `/bin/sh -c` spelling this file
-// uses AND the direct-shebang-spawn spelling test/build-tjs-boot.test.cjs uses.
+// uses AND the direct-shebang-spawn spelling test/runtimes/tjs/build-tjs-boot.test.cjs uses.
 
 test('the pinned manifest is a real schema-2 pack manifest, with a tag to fetch from', () => {
   const m = manifest();

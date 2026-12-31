@@ -41,9 +41,9 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, LOADER, REPO } = require('./node-shim-helper.cjs');
-const { OK_TOKEN } = require('../scripts/engine-api-floor.cjs');
-const { copyCheckout, nodeFreePreflight } = require('./engine-build-harness.cjs');
+const { engineSpawn, LOADER, REPO } = require('../../node-shim-helper.cjs');
+const { OK_TOKEN } = require('../../../scripts/engine-api-floor.cjs');
+const { copyCheckout, nodeFreePreflight } = require('../../engine-build-harness.cjs');
 
 // A throwaway COPY of an EXISTING vendor checkout, never a virgin dir.
 //
@@ -83,7 +83,7 @@ const { copyCheckout, nodeFreePreflight } = require('./engine-build-harness.cjs'
 // engine — build one" on nine jobs that HAD an engine (see the header).
 
 // A PATH with no node on it, and a preflight for the four preconditions every row here
-// shares, BOTH MOVED to test/engine-build-harness.cjs when test/build-tjs-cold-provision.test.cjs
+// shares, BOTH MOVED to test/engine-build-harness.cjs when test/runtimes/tjs/build-tjs-cold-provision.test.cjs
 // became a second caller. The duplication warning three paragraphs up is this file's own,
 // and it applies to a second FILE exactly as it applied to a second row.
 test('the SOURCE phase runs with Node absent from PATH', (t) => {
@@ -306,7 +306,7 @@ test('the source phase names its esbuild need instead of ENOENTing on npm', (t) 
 //
 // WHAT CHANGED WHEN PROVISIONING LANDED (scripts/provision-bundle-inputs.sh). A cold
 // checkout is no longer normally refused — it is FETCHED, and
-// test/build-tjs-cold-provision.test.cjs is the row that proves it and that the bundles come
+// test/runtimes/tjs/build-tjs-cold-provision.test.cjs is the row that proves it and that the bundles come
 // out byte-identical. This row keeps its original claim by declaring the state the refusal
 // is for: CLODE_OFFLINE=1, i.e. a host that cannot provision. The gate was not weakened to
 // keep this row green; the row was made honest about which world it is describing.

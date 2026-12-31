@@ -687,7 +687,7 @@ test('BUILTIN-PLUGIN-BUNDLED: a folder descriptor in the other key order is a de
 });
 
 // LEAD-SCRUB-POSSESSIVE is RETIRED (libexec/extract-claude-js.cjs says why): the engine accepts
-// native's capture-group limit (test/engine-regexp-captures.test.cjs), so quaude builds upstream's
+// native's capture-group limit (test/runtimes/tjs/engine-regexp-captures.test.cjs), so quaude builds upstream's
 // own artifact-lead scrub pattern. No graph hook may rewrite the builder any more.
 test('LEAD-SCRUB-POSSESSIVE is retired: no graph hook touches the artifact-lead scrub builder', () => {
   const builder = 'function s0l(u){let d=0,e=()=>mu(++d);'

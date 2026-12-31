@@ -7,6 +7,6 @@
 - **Build.** Run `./build.sh` at the repository root. The [tjs builder](../scripts/build-tjs.cjs)
   prepares the sources and compiles the engine. Target-specific inputs include
   the [atomic shim](atomic-shim.c) and [Cosmopolitan overlay](cosmo/).
-- **Checks.** Start with [patch bases](../test/engine-patch-base.test.cjs) and
-  [builder boot](../test/build-tjs-boot.test.cjs). See also the
+- **Checks.** Start with [patch bases](../test/runtimes/tjs/engine-patch-base.test.cjs) and
+  [builder boot](../test/runtimes/tjs/build-tjs-boot.test.cjs). See also the
   [bytecode oracle](bc-le-oracle.mjs) and [CA bundle provenance](tls-cacert-provenance.json).

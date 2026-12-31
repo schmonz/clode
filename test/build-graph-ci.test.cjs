@@ -157,7 +157,7 @@ function readFiles(root) {
   return files;
 }
 
-// CALL SITES ONLY, NOT PROSE ABOUT THEM — the narrowing test/build-tjs-boot.test.cjs's
+// CALL SITES ONLY, NOT PROSE ABOUT THEM — the narrowing test/runtimes/tjs/build-tjs-boot.test.cjs's
 // bootSites() already learned the hard way. The YAML explains the idiom in comments that
 // necessarily quote it, and a comment is not an invocation. Worse than a false finding,
 // counting one would hand the floor a free pass: a step could be un-named entirely while a

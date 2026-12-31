@@ -23,7 +23,7 @@
 //     below makes that sweep permanent and specific to function declarations, so
 //     the next person to move that boundary does not have to remember.
 //
-// (2) test/tjs-bytecode-regen.test.cjs already covered --regen-only, but by
+// (2) test/runtimes/tjs/tjs-bytecode-regen.test.cjs already covered --regen-only, but by
 //     asserting on SOURCE TEXT (`assert.match(window, /buildHostTjsc\(/)`). That
 //     assertion passes on a file where the call is a guaranteed ReferenceError: it
 //     is structurally incapable of catching a scope error, because the property it
@@ -36,10 +36,10 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
-const { stripComments } = require('./strip-comments.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { stripComments } = require('../../strip-comments.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const BUILD_TJS = path.join(REPO, 'scripts/build-tjs.cjs');
 
 // A txiki tree with the shape --regen-only's earlier phases demand and nothing

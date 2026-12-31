@@ -1240,7 +1240,7 @@ function patchKeychainCapability(body) {
 // than QuickJS allowed (559 at 2.1.283, 588 at 2.1.327; QuickJS stopped at 254), and this hook
 // rewrote its builder's atomic separators to a group-free possessive form. The ENGINE now accepts
 // native's limit, 32,768 groups (engine/patches/quickjs-ng-regexp-capture-u16.patch,
-// test/engine-regexp-captures.test.cjs), so quaude builds upstream's own pattern text and no
+// test/runtimes/tjs/engine-regexp-captures.test.cjs), so quaude builds upstream's own pattern text and no
 // rewrite is needed: matching upstream by default. The hook's anchor had also stopped matching
 // at 2.1.327, when upstream added a LEAD_OPEN_END token to the builder; it never covered the
 // builder's siblings (the h6() harness-tag patterns, 251 and 229 groups at 2.1.283), which the

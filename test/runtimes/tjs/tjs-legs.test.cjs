@@ -20,7 +20,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const legsFor = (tier, only) => JSON.parse(
   execFileSync(process.execPath,
     [path.join(REPO, 'scripts', 'tjs-legs.mjs'), tier, ...(only ? [only] : [])], { encoding: 'utf8' }));
@@ -30,8 +30,8 @@ const legsFor = (tier, only) => JSON.parse(
 // fields. `legsDirect` is the manifest itself; ledger assertions must read it,
 // not the matrix JSON.
 const { runTargetsFor, publishedRunTargets, DARWIN_SLICES,
-  legsFor: legsDirect } = require('../scripts/tjs-legs.mjs');
-const { assetName } = require('../scripts/canonical-name.cjs');
+  legsFor: legsDirect } = require('../../../scripts/tjs-legs.mjs');
+const { assetName } = require('../../../scripts/canonical-name.cjs');
 
 // The published asset name is the ONLY name a downloader ever sees, and nothing fetches
 // clode by it (self-update is notify-only), so it is a pure UX surface — which is why the
@@ -95,7 +95,7 @@ test('published asset names are unique; a tag collision never pairs two publishe
 });
 
 test('no published Linux artifact names musl', () => {
-  const { splitLeg, canonOs } = require('../scripts/canonical-name.cjs');
+  const { splitLeg, canonOs } = require('../../../scripts/canonical-name.cjs');
   const pub = legsDirect('release').filter((l) => l.publish);
   // Canonical OS, not a `linux-` token prefix: the rule must follow the produced name.
   const linux = pub.filter((l) => canonOs(splitLeg(l.leg).os) === 'linux');
@@ -932,7 +932,7 @@ const carvesInGuest = (gp, set) => !!gp && (set.has(gp) || gp.startsWith('qemu-'
 
 // The decoder names provision() will actually look for, read from the registry rather than
 // restated — so adding a candidate there cannot leave this gate rejecting a legitimate package.
-const ZSTD_CMDS = require('../libexec/host-provision.cjs').REGISTRY.zstd.candidates.map((c) => c.name);
+const ZSTD_CMDS = require('../../../libexec/host-provision.cjs').REGISTRY.zstd.candidates.map((c) => c.name);
 
 // The literal fact the 'minimised' branch below depends on: does make-min-provider.cjs still
 // call the one function that turns a copied zstd ROW into plain bytes before it ever reaches a
@@ -1027,7 +1027,7 @@ test('zstd-row accounting mechanism: the "minimised" check fires when the row is
 // cross-platform-actions guest leg must take its timeout from GUEST_JOB_MINUTES, and that
 // derivation must leave the measured slow-mirror window on top of the worst success.
 test('guest-VM leg timeouts are derived from measured history plus the package-mirror budget', () => {
-  const { GUEST_JOB_MINUTES, PKG_MIRROR_BUDGET_MIN, guestTimeout } = require('../scripts/tjs-legs.mjs');
+  const { GUEST_JOB_MINUTES, PKG_MIRROR_BUDGET_MIN, guestTimeout } = require('../../../scripts/tjs-legs.mjs');
   const CPA = ['netbsd', 'freebsd', 'openbsd', 'dragonflybsd', 'omnios', 'midnightbsd'];
   // KVM guests (amd64). The arm64 cpa guests run under TCG emulation with 300-minute
   // ceilings: a different regime, not derived here (their builds dwarf any package step).

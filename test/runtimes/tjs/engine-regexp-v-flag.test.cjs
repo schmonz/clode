@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs');
+require('../../suite-home.cjs');
 // REGEXP-V-FLAG (engine/patches/quickjs-ng-regexp-v-flag.patch): the engine compiles and matches
 // `v` (unicodeSets) regexes as node does.
 //
@@ -27,7 +27,7 @@ require('./suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs } = require('../../node-shim-helper.cjs');
 
 const ENGINE_UNICODE = '17.0';
 

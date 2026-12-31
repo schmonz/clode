@@ -13,11 +13,11 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
-const pin = require('../scripts/cosmocc-pin.cjs');
-const { downloadFile, sha256Of } = require('../libexec/clode-net.cjs');
+const REPO = path.resolve(__dirname, '../../..');
+const pin = require('../../../scripts/cosmocc-pin.cjs');
+const { downloadFile, sha256Of } = require('../../../libexec/clode-net.cjs');
 
 function fixture() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cosmocc-pin-'));

@@ -12,7 +12,7 @@
 // bug; (2) a cross build regenerates via a HOST-NATIVE tjsc (canonical-LE
 // makes its output valid for every target), not the target's own
 // non-executable tjsc. Both are checked against the REAL source text (the
-// house pattern — test/tjs-build-hermeticity.test.cjs, test/win-*-guards.
+// house pattern — test/runtimes/tjs/tjs-build-hermeticity.test.cjs, test/win-*-guards.
 // test.cjs — grepping shipped behavior, not a reimplementation of it), plus
 // the pure bundle-pair table is extracted and run directly.
 //
@@ -26,7 +26,7 @@
 //     "a .c older than its .js must not reach the compiler". That is now the
 //     DEPENDS edge in the injected rule — cmake rebuilds the .c instead of
 //     detecting that it is stale, so staleness is not a state to detect. The
-//     edge is gated by test/bytecode-rule.test.cjs.
+//     edge is gated by test/runtimes/tjs/bytecode-rule.test.cjs.
 //   * "--regen-only calls the SAME regen function a normal build calls". A
 //     normal build now calls no such function at all; --regen-only is the ONE
 //     remaining imperative caller (its netbsd-sparc guest has no node and its
@@ -37,17 +37,17 @@
 // The provenance trailer regenBytecodeArrays still stamps is NOT a freshness
 // check and is not asserted here: it carries no hash, exists only so
 // ci/guest/ci-guest-bake.sh can refuse an unregenerated tree, and is
-// guarded there by test/engine-api-floor.test.cjs.
+// guarded there by test/runtimes/tjs/engine-api-floor.test.cjs.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const repo = path.join(__dirname, '..');
+const repo = path.join(__dirname, '../../..');
 const buildTjsSrc = fs.readFileSync(path.join(repo, 'scripts/build-tjs.cjs'), 'utf8');
 
-// Brace-balanced extraction (same as test/tjs-build-hermeticity.test.cjs) —
+// Brace-balanced extraction (same as test/runtimes/tjs/tjs-build-hermeticity.test.cjs) —
 // a plain non-greedy regex breaks the moment the function body contains its
 // own `}`.
 function extractFunction(src, name) {
@@ -261,7 +261,7 @@ test('build-tjs: a cross build regenerates via a host-native tjsc, not the targe
 
 // ---- the extractor's OTHER contract: what buildHostTjsc CALLS must lift too ----------
 //
-// WHY HERE, in the cheap always-on file: test/tjs-bytecode-e2e.test.cjs runs the REAL
+// WHY HERE, in the cheap always-on file: test/runtimes/tjs/tjs-bytecode-e2e.test.cjs runs the REAL
 // buildHostTjsc by lifting it out of this source and eval'ing it, and buildHostTjsc now
 // configures through cmakeConfigure(), so that helper is lifted alongside it. Both halves of
 // that are fragile in a way nothing else in the repo is:
@@ -361,8 +361,8 @@ test('build-tjs: PROOF — the ordering check rejects both ways the edge can go 
 //
 // EXECUTED, not grepped: the function is pulled out of build-tjs.cjs and run
 // against two real fixture trees, so this checks the BEHAVIOR rather than that
-// a call is written somewhere (the distinction test/build-tjs-continuation-
-// scope.test.cjs exists to keep honest).
+// a call is written somewhere (the distinction
+// test/runtimes/tjs/build-tjs-continuation-scope.test.cjs exists to keep honest).
 function loadRulesPresentCheck() {
   const fnSrc = extractFunction(buildTjsSrc, 'assertBytecodeRulesPresent');
   // eslint-disable-next-line no-new-func
@@ -461,7 +461,7 @@ test('build-tjs: the premise is checked on the regenerating path only, before th
 // level, making every one of them a guaranteed ReferenceError at module load —
 // and this test stayed green through it, because the text never changed. A text
 // assertion is structurally incapable of catching a scope error. The execution
-// half now lives in test/build-tjs-continuation-scope.test.cjs, which RUNS
+// half now lives in test/runtimes/tjs/build-tjs-continuation-scope.test.cjs, which RUNS
 // --regen-only; keep both, they check different properties.
 test('build-tjs: --regen-only regenerates through the shipped implementation, over the shared pair table', () => {
   assert.match(buildTjsSrc, /const regenOnly = process\.argv\.includes\('--regen-only'\);/);
@@ -541,14 +541,14 @@ test('build-tjs: tjsc is handed the repo-relative inJs, never the absolute inAbs
     'the regen loop must assert the emitted symbol, so this fails where the file is produced');
 });
 
-// The REAL reference, tjsc itself against bytecodeSymbolBase's model of it, is in test/tjs-bytecode-e2e.test.cjs, which
+// The REAL reference, tjsc itself against bytecodeSymbolBase's model of it, is in test/runtimes/tjs/tjs-bytecode-e2e.test.cjs, which
 // builds a tjsc. It was here until 2026-12-27, looking for one an engine build had left behind, and no CI job has that.
 
 // ---- the provenance stamp: its PRODUCER was ungated, only its consumer -----
 //
 // ci/guest/ci-guest-bake.sh refuses to bake a tree whose
 // src/bundles/c/core/*.c carry no `clode:bytecode-regen` trailer, and
-// test/engine-api-floor.test.cjs gates that the bake keeps asking. Nothing
+// test/runtimes/tjs/engine-api-floor.test.cjs gates that the bake keeps asking. Nothing
 // gated the other end. Delete the appendFileSync in regenBytecodeArrays and
 // this whole suite stays green while the netbsd-sparc bake fails at minute one
 // with "served tree was NOT bytecode-regenerated" — a red leg whose cause is a

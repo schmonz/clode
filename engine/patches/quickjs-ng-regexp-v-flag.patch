@@ -59,11 +59,11 @@
 # quickjs-ng-regexp-capture-u16.patch (libregexp.c around its header and opcodes) and
 # quickjs-ng-regexp-reuse-same-flags.patch; name order does that.
 #
-# Tests: test/engine-regexp-v-flag.test.cjs (a corpus under tjs and node compared exactly, the
+# Tests: test/runtimes/tjs/engine-regexp-v-flag.test.cjs (a corpus under tjs and node compared exactly, the
 # emoji property-of-strings members swept, a `v` literal through serialize/evalBytecode).
 # REBASED 2026-12-14 onto txiki.js v26.11.0: quickjs-ng 5f2fb55 (Bellard's register-based engine, with v flag, \q, set operations, properties of strings) + fdd2848 absorb the libregexp/libunicode/unicode_gen/table parts and every quickjs.c site except js_re_recompile_le (from quickjs-ng-canonical-le-bytecode.patch), which is all that remains
 # RESTORED 2026-12-14 (engine bump to v26.11.0): three behaviours this patch always had and quickjs-ng 5f2fb55 lacks, which the
-# rebase dropped and test/engine-regexp-v-flag.test.cjs caught (2 corpus rows + the RGI_Emoji sweep differed from node):
+# rebase dropped and test/runtimes/tjs/engine-regexp-v-flag.test.cjs caught (2 corpus rows + the RGI_Emoji sweep differed from node):
 #   libregexp.c: a class string in a lookbehind is matched last character first, each as prev/char/prev, and the empty
 #     string consumes nothing (re_emit_string_list takes is_backward_dir; the prev wrappers move from re_parse_term into
 #     it, per element): `(?<=[\q{ab|}])c` on "c" and "abc" as node. ng 5f2fb55 wraps the whole list in one prev pair.

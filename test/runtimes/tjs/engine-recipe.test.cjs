@@ -18,9 +18,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const ACTION = path.join(REPO, '.github/actions/build-leg/action.yml');
 const SCRIPT = path.join(REPO, 'scripts/engine-recipe.cjs');
 
@@ -389,7 +389,7 @@ test('the git source reads a rev without touching the working tree', async () =>
 // a pattern that matched nothing fatal), so the union of the two listings cannot honestly be
 // smaller than the number of patterns. A hand-written floor here would be one more number to
 // go stale in the file whose whole subject is numbers going stale.
-const ER = require('../scripts/engine-recipe.cjs');
+const ER = require('../../../scripts/engine-recipe.cjs');
 
 // PURE. { fromTree, fromGit, error } -> findings/examined. Both listings arrive as arrays of
 // root-relative POSIX paths, so the control can hand it a disagreement without a repo.
@@ -477,7 +477,7 @@ test('the working-tree listing asks no external program — that is what makes i
 // So: every mode, run under BOTH engines, compared byte for byte. Two engines agreeing on
 // the recipe is also the property the cache key depends on, since a leg may compute it on
 // either one.
-const TJS = require('./node-shim-helper.cjs').tjsPath();
+const TJS = require('../../node-shim-helper.cjs').tjsPath();
 const LOADER = path.join(REPO, 'libexec/node-shim/loader.cjs');
 const CLI_MODES = [[], ['--short'], ['--files'], ['--json'], ['--bogus']];
 
@@ -547,10 +547,10 @@ test('gitSource reads a rev under the shim too, and agrees with node', (t) => {
 });
 
 function exportedEngine(t, overrides = {}) {
-  const { recipeDetail } = require('../scripts/engine-recipe.cjs');
+  const { recipeDetail } = require('../../../scripts/engine-recipe.cjs');
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'engine-export-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const { requireClosure } = require('../scripts/lib/evidence-inputs.cjs');
+  const { requireClosure } = require('../../../scripts/lib/evidence-inputs.cjs');
   const tools = requireClosure(REPO, ['scripts/build-tjs.cjs', 'scripts/engine-recipe.cjs']);
   for (const rel of new Set([...recipeDetail().files.map(f => f.path), ...tools])) {
     fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
@@ -568,7 +568,7 @@ for (const name of ['quickjs-ng-extra.patch', 'lws-extra.patch', 'txiki-extra.pa
   'unknown.patch', 'cosmo/extra.patch']) {
   test(`reject ${name} before reading any recipe bytes`, t => {
     const { root } = exportedEngine(t);
-    const { worktreeSource, recipe } = require('../scripts/engine-recipe.cjs');
+    const { worktreeSource, recipe } = require('../../../scripts/engine-recipe.cjs');
     const src = worktreeSource(root);
     src.read = () => assert.fail('started hashing before validating patches');
     fs.writeFileSync(path.join(root, 'engine/patches', name), 'extra');
@@ -593,7 +593,7 @@ test('an exported recipe needs no git and ignores sidecars and unrelated files',
   }
   const result = run('scripts/engine-recipe.cjs');
   assert.strictEqual(result.status, 0, result.stderr);
-  assert.strictEqual(result.stdout.trim(), require('../scripts/engine-recipe.cjs').recipe());
+  assert.strictEqual(result.stdout.trim(), require('../../../scripts/engine-recipe.cjs').recipe());
   const guest = run('scripts/build-tjs.cjs', '--build-only');
   assert.match(guest.stderr, /--build-only: no txiki.js tree/);
 });
@@ -611,14 +611,14 @@ for (const prefix of ['quickjs-ng-', 'lws-', 'txiki-']) {
     const { root } = exportedEngine(t);
     const dir = path.join(root, 'engine/patches');
     fs.writeFileSync(path.join(dir, prefix + 'extra.patch'), 'extra');
-    const { orderedPatches } = require('../engine/patch-order.cjs');
+    const { orderedPatches } = require('../../../engine/patch-order.cjs');
     assert.throws(() => orderedPatches(prefix, dir), /extra\.patch/);
   });
 }
 
 test('a missing toolchain is caught before hashing starts', t => {
   const { root } = exportedEngine(t);
-  const { worktreeSource, recipe } = require('../scripts/engine-recipe.cjs');
+  const { worktreeSource, recipe } = require('../../../scripts/engine-recipe.cjs');
   const src = worktreeSource(root);
   src.read = () => assert.fail('started hashing before validating toolchains');
   fs.unlinkSync(path.join(root, 'scripts/netbsd.toolchain.cmake'));

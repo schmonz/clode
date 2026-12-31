@@ -296,7 +296,7 @@ test('stampRecipe --no-recipe returns nothing and says so on stderr', () => {
 //
 // Reaching this needed the source to be injectable: engine-recipe resolves the
 // repo from the SCRIPT's own location, not cwd (deliberately — see
-// test/engine-recipe.test.cjs's cwd-independence row), so running from an empty
+// test/runtimes/tjs/engine-recipe.test.cjs's cwd-independence row), so running from an empty
 // directory computes the real recipe rather than failing. My first version of
 // this test asserted a throw that could never happen; it went red and said so.
 test('stampRecipe throws loudly when the recipe cannot be computed', () => {

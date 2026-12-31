@@ -5,14 +5,14 @@
 // defines it too. txiki-memory-global.patch called uv_get_total_memory/uv_get_free_memory and the cosmo leg failed to
 // link (ci 49024619910), with every other leg green. This holds every such call to a cosmo definition, taking linux.c
 // as the per-OS file's list: a call libuv defines there must be defined by a source the cosmo block compiles.
-require('./suite-home.cjs');
+require('../../suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 // A definition: at column 0 (not a call, a declaration or a comment), the name, its parameters, then a body.
 const DEF = /^(?![ \t#/*])[^;\n(]*?\b(uv_\w+)\s*\([^;]*?\)\s*\{/gm;
 const CALL = /\b(uv_\w+)\s*\(/g;
@@ -21,7 +21,7 @@ const added = (patch) => patch.split('\n').filter((l) => l.startsWith('+') && !l
 
 // I/O: the per-OS reference (linux.c), what txiki's sources and our patches call, and what the cosmo block compiles.
 function read() {
-  const root = path.join(require('../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js');
+  const root = path.join(require('../../../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js');
   const uv = path.join(root, 'deps', 'libuv');
   if (!fs.existsSync(path.join(uv, 'src', 'unix', 'linux.c'))) {
     return { skip: `no vendor checkout at ${root}: run \`node scripts/build-tjs.cjs --source-only\` once` };

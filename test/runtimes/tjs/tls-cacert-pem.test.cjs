@@ -43,11 +43,11 @@ const path = require('node:path');
 const { X509Certificate } = require('node:crypto');
 const {
   extractPemFromCacertC, txikiPin, sha256, provenancePath, readProvenance,
-} = require('../scripts/extract-cacert-pem.mjs');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+} = require('../../../scripts/extract-cacert-pem.mjs');
+const { tjsVendorParentDir } = require('../../../scripts/platform-tag.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 // Resolved the SAME way build-tjs.cjs resolves its own CLODE_TJS_VENDOR
 // default (see platform-tag.cjs's tjsVendorParentDir) — not hardcoded to the
 // old in-repo vendor path, which would silently stop matching the moment

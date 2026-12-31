@@ -441,6 +441,8 @@ function scanPaths(files, retired = RETIRED_PATHS) {
   for (const { rel, src } of files) {
     if (retired.has(rel)) findings.push(`${rel}: retired filename`);
     const text = src.replace(/-\r?\n\s*\/\/\s*/g, '-')
+      // Treat regexp word boundaries as delimiters before normalizing Windows paths.
+      .replace(/\\+[bB](?=(?:test|scripts)\\*\/|[^\w.-]|$)/g, ' ')
       .replace(/\\+([./-])/g, '$1').replace(/\\+/g, '/')
       .replace(/['"`]\s*\+\s*['"`]/g, '')
       .replace(/\b(?:join|resolve)\s*\([^)]*\)/g, (call) => call
@@ -480,6 +482,7 @@ test('each retired path spelling independently fails, including nested imports a
     ['test/peer.cjs', "path.resolve(__dirname, 'old.test.cjs')"],
     ['scripts/build.cjs', "path.join(root, 'test',\n  'old.test.cjs')"],
     ['test/pattern.cjs', String.raw`/test\/old\.test\.cjs/`],
+    ['test/boundary.cjs', String.raw`/\btest\/old\.test\.cjs\b/`],
     ['scripts/comment.cjs', '// test/old-\n// name.test.cjs'],
     ['man/tool.1', '.Pa scripts/old.sh'],
     ['spike/Dockerfile.cross', 'RUN scripts/old.sh'],

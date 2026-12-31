@@ -40,11 +40,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { copyCheckout } = require('./engine-build-harness.cjs');
+const { tjsVendorParentDir } = require('../../../scripts/platform-tag.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
+const { copyCheckout } = require('../../engine-build-harness.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const SHARED = path.join(tjsVendorParentDir(), 'txiki.js');
 
 // Both levers are worth nothing if the build can reach the end without applying them, so

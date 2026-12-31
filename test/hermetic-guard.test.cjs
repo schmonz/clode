@@ -91,7 +91,7 @@ test('{path, ignore} entry: a write inside the ignored tjs-vendor corner is sile
   const watched = { path: dir, ignore: ['tjs-vendor'] };
   const before = G.snapshot([watched]);
 
-  // Stands in for test/tjs-darwin-poll-fixup.test.cjs:29 running
+  // Stands in for test/runtimes/tjs/tjs-darwin-poll-fixup.test.cjs:29 running
   // `build-tjs.cjs --source-only`, which rewrites files under tjs-vendor on purpose.
   fs.writeFileSync(path.join(vendor, 'src', 'main.c'), 'int main(){return 1;}');
   assert.deepStrictEqual(G.diffSnapshots(before, G.snapshot([watched])), [],

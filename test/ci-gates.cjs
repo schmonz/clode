@@ -244,8 +244,8 @@ const FILES = {
   // node-shim-oracle: added there (task-8, observability Task 5) because the suite cannot run them.
   'test/shim-surface.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/guard-subcommands-gate.test.cjs': { jobs: ['node-shim-oracle'] },
-  'test/engine-regexp-reuse.test.cjs': { jobs: ['node-shim-oracle'] },
-  'test/engine-regexp-captures.test.cjs': { jobs: ['node-shim-oracle'] },
+  'test/runtimes/tjs/engine-regexp-reuse.test.cjs': { jobs: ['node-shim-oracle'] },
+  'test/runtimes/tjs/engine-regexp-captures.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/build-gates/dep-closure-gates.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/build-gates/lexical-code-mask.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/build-gates/renameable-positions.test.cjs': { jobs: ['node-shim-oracle'] },
@@ -341,7 +341,7 @@ const FILES = {
   'test/fidelity/tools-local.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
   // tjs-tls-trust: its built-quaude test (CA globals gone, an Ed25519 extra cert dropped end to end) skips without a
   // built quaude, which the suite rows lack; these jobs build one, so a skip there is a finding.
-  'test/tjs-tls-trust.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
+  'test/runtimes/tjs/tjs-tls-trust.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
   'test/fidelity/webfetch.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
   'test/build-gates/rg-regex-gates.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/build-gates/rg-types-gates.test.cjs': { jobs: ['linux-x64-pty'] },

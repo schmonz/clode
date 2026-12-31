@@ -8,7 +8,7 @@
 // 2.1.327 moved it out from under the anchor with 588. Its siblings (h6(), the harness-tag scrub
 // patterns) sat at 251 and 229 at 2.1.283. Since 2026-11-21 the ENGINE allows native's limit,
 // 32,768 groups (engine/patches/quickjs-ng-regexp-capture-u16.patch; QUICKJS_CAPTURE_LIMIT
-// in test/regexp-census.cjs, which test/engine-regexp-captures.test.cjs proves against the real
+// in test/regexp-census.cjs, which test/runtimes/tjs/engine-regexp-captures.test.cjs proves against the real
 // engine), and the hook is retired.
 //
 // This census (test/regexp-census.cjs) counts every pattern naude builds on a plain turn and on a

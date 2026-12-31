@@ -1,7 +1,7 @@
 'use strict';
 // EVIDENCE ratchet, not a SHAPE ratchet (contrast: golden lists, anchor-guarded
 // fixups that throw on pin drift, `deriveTag == assetName` — see
-// test/tjs-legs.test.cjs for the ci-tier "if we ship it, CI gates it" shape gate).
+// test/runtimes/tjs/tjs-legs.test.cjs for the ci-tier "if we ship it, CI gates it" shape gate).
 // Named node-shim-* (not the task's suggested shim-wall-tripwires.test.cjs) on
 // purpose: CI's "node-shim oracle" step (.github/workflows/ci.yml, ~line 320)
 // globs `test/node-shim-*.test.cjs` with a real CLODE_PROVIDER_BIN already

@@ -40,12 +40,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { npmCliPath } = require('../scripts/lib/npm-cli.cjs');
+const { npmCliPath } = require('../../../scripts/lib/npm-cli.cjs');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, LOADER, REPO, tjsPath } = require('./node-shim-helper.cjs');
-const { copyCheckout, nodeFreePreflight, sha256OfSync } = require('./engine-build-harness.cjs');
-const { requiredPackages } = require('../scripts/bundle-inputs-gate.cjs');
-const { provisionWithNpm } = require('../scripts/provision-bundle-inputs.cjs');
+const { engineSpawn, LOADER, REPO, tjsPath } = require('../../node-shim-helper.cjs');
+const { copyCheckout, nodeFreePreflight, sha256OfSync } = require('../../engine-build-harness.cjs');
+const { requiredPackages } = require('../../../scripts/bundle-inputs-gate.cjs');
+const { provisionWithNpm } = require('../../../scripts/provision-bundle-inputs.cjs');
 
 function why() {
   if (process.env.CLODE_BUNDLE_INPUTS_ONLINE !== '1') {

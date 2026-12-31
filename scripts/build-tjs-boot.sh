@@ -10,7 +10,7 @@
 #
 # THE ONE RULE, INHERITED: `build-tjs.cjs` must never call this, for the same reason it
 # must never call the resolver — it is the program being bootstrapped. Pinned by
-# test/build-tjs-boot.test.cjs.
+# test/runtimes/tjs/build-tjs-boot.test.cjs.
 #
 # THE FAILURE MODE THIS IS DESIGNED AGAINST. A CI-only change can fail in a way CI reports
 # as GREEN: the node fallback quietly takes over, the build succeeds, and nothing was ever

@@ -9,7 +9,7 @@ const { defineGuard, guardTests } = require('./guard.cjs');
 const root = path.resolve(__dirname, '..');
 const required = {
   engine: ['PINS.md', 'patch-order.cjs', 'patches/', '../scripts/build-tjs.cjs',
-    '../test/engine-patch-base.test.cjs', '../test/build-tjs-boot.test.cjs'],
+    '../test/runtimes/tjs/engine-patch-base.test.cjs', '../test/runtimes/tjs/build-tjs-boot.test.cjs'],
   blink: ['PIN', 'patches/', 'LICENSE.blink', 'LICENSE.musl', '../scripts/build-blink.sh',
     '../scripts/fetch-musl-loader.sh', '../test/build-blink-script.test.cjs', '../test/blink-build.test.cjs'],
   node: ['../deps/clode/node-pin.json', '../scripts/build-naude.mjs', '../scripts/sea-sign.cjs',

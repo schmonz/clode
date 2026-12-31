@@ -8,7 +8,7 @@
 # the ':' the lextable failed on, through the same code. lws upstream candidate.
 #
 # Found 2026-12-07 driving Bun.serve under quaude (a test response set `x-a`); guarded by
-# test/engine-fetch-request-line.test.cjs's response-header rows.
+# test/runtimes/tjs/engine-fetch-request-line.test.cjs's response-header rows.
 diff --git a/lib/roles/http/parsers.c b/lib/roles/http/parsers.c
 --- a/lib/roles/http/parsers.c
 +++ b/lib/roles/http/parsers.c

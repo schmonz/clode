@@ -780,7 +780,7 @@ const ENGINE_CA = Object.freeze({
 delete globalThis.__tjs_set_ca_bundle_path;
 delete globalThis.__tjs_x509_parse_error;
 // extraCaBundle -> { bundle, dropped }: the compiled-in roots (the node-shim's tls-cacert.pem member, held
-// byte-identical to the engine's cacert.c by test/tls-cacert-pem.test.cjs) with the extra file's certificates
+// byte-identical to the engine's cacert.c by test/runtimes/tjs/tls-cacert-pem.test.cjs) with the extra file's certificates
 // appended (bundle null when none is kept), and why each dropped block was dropped. `parseError(block)` is the
 // engine's own parser (undefined: accepted). EVERY block must pass it: the engine's fetch client hands the whole bundle
 // to mbedtls_x509_crt_parse and refuses it if ANY block fails, so one Ed25519 CA or one corrupt block would end every

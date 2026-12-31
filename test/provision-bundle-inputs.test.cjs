@@ -1,7 +1,7 @@
 'use strict';
 // scripts/provision-bundle-inputs.sh, offline. The ONLINE half — a genuinely cold vendor
 // checkout completing --source-only with no npm and no node — is
-// test/build-tjs-cold-provision.test.cjs; this file is everything that can be proven
+// test/runtimes/tjs/build-tjs-cold-provision.test.cjs; this file is everything that can be proven
 // against fixtures, which is the derivation, the refusals, and the two known-answer tests.
 //
 // WHAT IS WORTH TESTING HERE, and it is not "it downloads". It is:

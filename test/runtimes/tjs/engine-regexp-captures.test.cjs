@@ -25,8 +25,8 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { QUICKJS_CAPTURE_LIMIT } = require('./regexp-census.cjs');
+const { engineSpawn, skipUnlessTjs } = require('../../node-shim-helper.cjs');
+const { QUICKJS_CAPTURE_LIMIT } = require('../../regexp-census.cjs');
 
 function run(cmd, argv) {
   const r = spawnSync(cmd, argv, { encoding: 'utf8', timeout: 300000, maxBuffer: 64 * 1024 * 1024 });

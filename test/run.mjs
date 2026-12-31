@@ -165,7 +165,7 @@ process.env.CLODE_STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-test
 // exports. A gate keyed to an undocumented env var is dark BY DEFAULT, and it reports
 // that darkness in language ("no CLODE_PROVIDER_BIN", "no engine") that reads like an
 // honest unavailability. Two other tests had the identical defect and were fixed the
-// same day (test/graph-runner.test.cjs, test/tjs-bytecode-regen.test.cjs); this is the
+// same day (test/graph-runner.test.cjs, test/runtimes/tjs/tjs-bytecode-regen.test.cjs); this is the
 // same fix, applied where it covers everything at once.
 //
 // An operator's own value always wins — if you exported one, you meant it. When
@@ -439,12 +439,12 @@ const WRITE_FNS = ['writeFileSync', 'symlinkSync', 'copyFileSync', 'cpSync', 're
 const CACHE_CLODE_ALLOW = [
   {
     pattern: 'tjs-vendor',
-    because: 'test/tjs-darwin-poll-fixup.test.cjs runs `node scripts/build-tjs.cjs '
+    because: 'test/runtimes/tjs/tjs-darwin-poll-fixup.test.cjs runs `node scripts/build-tjs.cjs '
       + '--source-only` ON PURPOSE — its own header says it "resets the shared vendor '
       + 'checkout to pristine and re-applies every patch + fixup". Rewriting '
       + 'tjs-vendor/txiki.js IS that test, not a violation of it.',
     provenBy: () => {
-      const p = path.join(ROOT, 'test', 'tjs-darwin-poll-fixup.test.cjs');
+      const p = path.join(ROOT, 'test', 'runtimes', 'tjs', 'tjs-darwin-poll-fixup.test.cjs');
       return fs.existsSync(p) && fs.readFileSync(p, 'utf8').includes('--source-only');
     },
   },

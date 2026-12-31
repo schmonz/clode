@@ -1223,7 +1223,7 @@ test('an explicit context survives the option merge', () => {
 // made docs/build.md announce its own front door was missing.
 const ENTRY = path.join(REPO, G.ENTRY_REL);
 
-// Bashisms, in the shape test/build-tjs-boot.test.cjs already pins them: the entry point
+// Bashisms, in the shape test/runtimes/tjs/build-tjs-boot.test.cjs already pins them: the entry point
 // is `#!/bin/sh` ON PURPOSE, because it runs in alpine containers and minimal VM guests
 // where bash may be absent, and `/bin/sh` there is dash or ash. Every one of these parses
 // fine under bash and dies under dash, which is why a reader cannot be the gate.

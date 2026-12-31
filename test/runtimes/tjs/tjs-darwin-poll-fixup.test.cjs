@@ -14,9 +14,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { tjsVendorParentDir } = require('../scripts/platform-tag.cjs');
+const { tjsVendorParentDir } = require('../../../scripts/platform-tag.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 // Resolved the SAME way build-tjs.cjs resolves its own CLODE_TJS_VENDOR
 // default (local scratch, not the repo tree — see platform-tag.cjs's
 // tjsVendorParentDir) — NOT hardcoded to the old in-repo vendor path,

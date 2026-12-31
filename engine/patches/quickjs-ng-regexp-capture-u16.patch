@@ -42,7 +42,7 @@
 # them in name order). lre-test.c's hand-built bytecode moves to the new header and
 # operand widths.
 #
-# Tests: test/engine-regexp-captures.test.cjs (under the engine, 32,768 groups compile and
+# Tests: test/runtimes/tjs/engine-regexp-captures.test.cjs (under the engine, 32,768 groups compile and
 # match and 32,769 are refused, native's boundary; 588 groups, with backreferences past 255,
 # match as node matches them), and
 # test/fidelity/regexp-capture-census.test.cjs (every pattern a real turn builds, against

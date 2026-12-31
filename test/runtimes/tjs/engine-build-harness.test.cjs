@@ -2,19 +2,20 @@
 // The shared engine-build machinery, tested on its own terms.
 //
 // WHY THIS FILE EXISTS. `copyCheckout` was written FOUR times, byte-identically, in
-// test/ccache.test.cjs, test/tjs-bytecode-e2e.test.cjs, test/build-tjs-no-node.test.cjs
-// and test/tjs-reproducible-engine.test.cjs — and the double-build reproducibility gate
+// test/ccache.test.cjs, test/runtimes/tjs/tjs-bytecode-e2e.test.cjs, test/runtimes/tjs/build-tjs-no-node.test.cjs
+// and test/runtimes/tjs/tjs-reproducible-engine.test.cjs — and the double-build reproducibility gate
 // would have made five. Four copies of a function is four places a fix lands in three.
 // test/engine-build-harness.cjs is now the one copy, and this file is what proves the
 // pieces of it that a real engine build is too slow to exercise on every push.
 const { test } = require('node:test');
+const { defineGuard, checkGate, checkControl, OK } = require('../../guard.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {
   copyCheckout, findBuildDir, listObjects, sha256OfSync, compareArtifacts,
-} = require('./engine-build-harness.cjs');
+} = require('../../engine-build-harness.cjs');
 
 function tmp(t, prefix) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -138,13 +139,26 @@ test('copyCheckout drops git locks the copy caught mid-operation, and only the c
   for (const f of ['yarn.lock', '.git/config', 'src/a.c']) assert.ok(fs.existsSync(path.join(dest, f)), `copy lost ${f}`);
 });
 
+const copyFlags = defineGuard({
+  name: 'copy-checkout-flags',
+  read: () => ({ src: fs.readFileSync(path.join(__dirname, '../../engine-build-harness.cjs'), 'utf8') }),
+  scan({ src }) {
+    const start = src.indexOf('function copyCheckout');
+    const end = src.indexOf('function findBuildDir');
+    if (start < 0 || end <= start) return { examined: 0, findings: ['cannot locate copyCheckout'] };
+    const findings = /process\.platform/.test(src.slice(start, end))
+      ? ['copyCheckout must try candidate copy flags and fall through on failure, not branch on process.platform']
+      : [];
+    return { examined: 1, findings };
+  },
+  control: () => ({ src: 'function copyCheckout() { return process.platform; } function findBuildDir() {}' }),
+});
+
 test('copyCheckout names no platform: the fast-copy flags are TRIED, not selected', () => {
-  const src = fs.readFileSync(path.join(__dirname, 'engine-build-harness.cjs'), 'utf8');
-  const body = src.slice(src.indexOf('function copyCheckout'), src.indexOf('function findBuildDir'));
-  assert.ok(!/process\.platform/.test(body),
-    'copyCheckout must try candidate copy flags and fall through on failure, not branch on '
-    + 'process.platform — house doctrine, and the fall-through is what the four inlined '
-    + 'copies already did after their branch anyway');
+  const control = checkControl(copyFlags);
+  assert.strictEqual(control.verdict, OK, control.message);
+  const gate = checkGate(copyFlags);
+  assert.strictEqual(gate.verdict, OK, gate.message);
 });
 
 // ---- findBuildDir / listObjects ----------------------------------------------------

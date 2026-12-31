@@ -920,16 +920,16 @@ jobs:
             console.log("seeded real cache:", cacheDir);
           ' "$PIN"
           FILES="$FILES test/guard-subcommands-gate.test.cjs"
-          # test/engine-regexp-reuse.test.cjs tests the ENGINE, not the shim: the
+          # test/runtimes/tjs/engine-regexp-reuse.test.cjs tests the ENGINE, not the shim: the
           # REGEXP-REUSE-SAME-FLAGS patch (a RegExp rebuilt with its own flags reuses
           # its compiled bytecode), by timing and by semantics against this job's node.
           # It needs CLODE_TJS and nothing else, and the suite job has no engine, so
           # without this line it would run on dev boxes only.
-          FILES="$FILES test/engine-regexp-reuse.test.cjs"
-          # test/engine-regexp-captures.test.cjs tests the ENGINE too: REGEXP-CAPTURE-U16 (a RegExp may
+          FILES="$FILES test/runtimes/tjs/engine-regexp-reuse.test.cjs"
+          # test/runtimes/tjs/engine-regexp-captures.test.cjs tests the ENGINE too: REGEXP-CAPTURE-U16 (a RegExp may
           # carry 32,768 capture groups, native's limit), its semantics against this job's node. It needs
           # CLODE_TJS and nothing else, so it is placed exactly as its sibling above.
-          FILES="$FILES test/engine-regexp-captures.test.cjs"
+          FILES="$FILES test/runtimes/tjs/engine-regexp-captures.test.cjs"
           # The gates that read the pinned carve seeded above, or stage the provider (which needs CLODE_TJS):
           # each skipped in both suite rows of CI run 44572930594 ("pinned carve not found", "provider found but
           # staging it failed"), and no job ran them (observability Task 5; test/ci-gates.cjs PLACED). Measured
@@ -1720,7 +1720,7 @@ jobs:
               test/fidelity/tools-local.test.cjs \
               test/fidelity/webfetch.test.cjs \
               test/fidelity/debug-log-interactive.test.cjs \
-              test/tjs-tls-trust.test.cjs \
+              test/runtimes/tjs/tjs-tls-trust.test.cjs \
               test/build-gates/rg-regex-gates.test.cjs \
               test/build-gates/rg-types-gates.test.cjs \
               test/rg-spawn.test.cjs 2>&1 | tee rg-gates.out
@@ -2034,7 +2034,7 @@ jobs:
       # test/fidelity/tools-local.test.cjs against a quaude built from this tree (judged against native's recorded
       # answers) and against native itself, in print, interactive, unlisted and every permission mode; and
       # test/fidelity/agentic-grep-glob.test.cjs (Grep, Glob and the Bash tool's rg, in print and every permission mode),
-      # with CLODE_E2E_NATIVE=1 so its native instrument runs too; and test/fidelity/webfetch.test.cjs (WebFetch, print); and test/tjs-tls-trust.test.cjs (the engine's TLS trust, in a built quaude too). The staged provider above is a minimised carve that cannot run, so this step installs UPSTREAM_PIN's
+      # with CLODE_E2E_NATIVE=1 so its native instrument runs too; and test/fidelity/webfetch.test.cjs (WebFetch, print); and test/runtimes/tjs/tjs-tls-trust.test.cjs (the engine's TLS trust, in a built quaude too). The staged provider above is a minimised carve that cannot run, so this step installs UPSTREAM_PIN's
       # darwin-arm64 platform package on its own, as linux-x64-pty's rg step does for linux: a native that RUNS, which
       # the quaude is also built from. Every test, quaude's, native's and naude's, must pass; no skip is accepted (test/ci-gates.cjs FILES).
       - name: Local tools end to end — tools-local and agentic-grep-glob against a built quaude and native
@@ -2057,7 +2057,7 @@ jobs:
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/darwin-tools-local.jsonl" \
               test/fidelity/tools-local.test.cjs test/fidelity/agentic-grep-glob.test.cjs test/fidelity/webfetch.test.cjs \
-              test/fidelity/debug-log-interactive.test.cjs test/tjs-tls-trust.test.cjs
+              test/fidelity/debug-log-interactive.test.cjs test/runtimes/tjs/tjs-tls-trust.test.cjs
       # THE LIVE TURN'S RULES (test/borrowed-login.test.cjs): who is to blame when a turn has no login, on real turns of the
       # native installed above and a built quaude. CLODE_LIVE_RENDER IS SET FOR THIS ONE FILE, never for the job: it lets a
       # real client start on a Mac, where other tests' clients would ask the Keychain. This file's cannot: the `security` they

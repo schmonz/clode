@@ -35,7 +35,7 @@ const REPO = path.resolve(__dirname, '..');
 const RELEASE_YML = path.join(REPO, '.github/workflows/release.yml');
 
 // tjs-legs.mjs is ESM with a JSON-emitting CLI; drive it the same way
-// test/tjs-legs.test.cjs does rather than inventing a second access path.
+// test/runtimes/tjs/tjs-legs.test.cjs does rather than inventing a second access path.
 // 'release' is the correct tier here — it is the tier the gate runs in.
 const legsFor = (tier, only) => JSON.parse(execFileSync(process.execPath,
   [path.join(REPO, 'scripts', 'tjs-legs.mjs'), tier, ...(only ? [only] : [])],
