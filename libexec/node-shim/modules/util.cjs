@@ -114,11 +114,18 @@ function inspect1(v, seen, depth, opts) {
   seen.add(v);
   try {
     const rec = (x) => inspect1(x, seen, depth + 1, opts);
-    // compact:false (node): every entry on its own line, indented two spaces per level
+    // compact:false (node): every entry on its own line, indented two spaces per level.
+    // breakLength (default 80): wrap onto multiple lines when the single-line form exceeds it.
     const pad = '  '.repeat(depth);
-    const wrap = (open, items, close) => (!items.length ? open.trimEnd() + close
-      : opts.compact === false ? open + '\n' + items.map((i) => pad + '  ' + i).join(',\n') + '\n' + pad + close
-        : open + ' ' + items.join(', ') + ' ' + close);
+    const breakLength = opts.breakLength !== undefined ? opts.breakLength : 80;
+    const wrap = (open, items, close) => {
+      if (!items.length) return open.trimEnd() + close;
+      const single = open + ' ' + items.join(', ') + ' ' + close;
+      if (opts.compact === false || (Number.isFinite(breakLength) && single.length > breakLength && items.length > 1)) {
+        return open + '\n' + items.map((i) => pad + '  ' + i).join(',\n') + '\n' + pad + close;
+      }
+      return single;
+    };
     if (Array.isArray(v)) return wrap('[', v.map(rec), ']');
     if (tag === '[object Map]') {
       return 'Map(' + v.size + ') {' + (v.size ? ' ' + [...v].map(([k, val]) => rec(k) + ' => ' + rec(val)).join(', ') + ' ' : '') + '}';
