@@ -6,7 +6,7 @@ perf-driven optimizations from full 50,880-function TLB profile:
 - Replace malloc+read+free with PROT_READ MAP_PRIVATE mmap in LiftOpen (with S_ISREG check).
 - Drop redundant pre-admission quiesce checks, init TLB callbacks once, use
   memory_order_release on LiftRun exit (Dekker pairing preserved).
-- Cache last valid range during LoadImage slot verification.
+- Cache last valid 64-bit range during LoadImage slot verification.
 - Add 1024-entry thread-local direct-mapped LiftLookup cache in LiftRun.
 - Grow per-machine Blink TLB from 1024 to 4096 entries.
 
@@ -96,7 +96,7 @@ perf-driven optimizations from full 50,880-function TLB profile:
      goto fail;
    }
    bool ordered = LiftRangesOrdered(g_lib);
-+  uint32_t last_lo = 0, last_hi = 0;
++  uint64_t last_lo = 0, last_hi = 0;
    for (i = 0; i < (1u << g_lib->bits); ++i) {
      const struct LiftEnt *slot = g_lib->table + i;
      intptr_t target;
@@ -125,6 +125,15 @@ perf-driven optimizations from full 50,880-function TLB profile:
          target < (intptr_t)g_image ||
          !Fits(target - (intptr_t)g_image, 1, g_size) ||
          !Covered(ph, nph, g_low + target - (intptr_t)g_image, 1, PF_X_)) {
+@@ -559,7 +578,7 @@
+   struct stat st;
+   uint8_t *file;
+   size_t done;
+-  int fd, read_error = 0;
++  int fd;
+   const char *problem;
+   int64_t t_open = NowMs();
+   if ((problem = getenv("CLODE_LIFT")) && !strcmp(problem, "0")) return;
 @@ -575,6 +594,16 @@
      close(fd);
      return;
@@ -150,6 +159,7 @@ perf-driven optimizations from full 50,880-function TLB profile:
 -  if (!file) {
 -    Refuse("cannot open %s: %s", g_path, strerror(ENOMEM));
 -    close(fd);
++  // Library files must be replaced atomically, never truncated in place.
 +  file = mmap(0, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0);
 +  close(fd);
 +  if (file == MAP_FAILED) {
@@ -170,7 +180,6 @@ perf-driven optimizations from full 50,880-function TLB profile:
 -    Refuse("file is cut short");
 -  } else if ((problem = LoadImage(file, done))) {
 +  done = (size_t)st.st_size;
-+  (void)read_error;
 +  if ((problem = LoadImage(file, done))) {
      Refuse("%s", problem);
    }

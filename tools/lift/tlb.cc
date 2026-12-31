@@ -177,6 +177,10 @@ static bool shouldBounce(const remill::Instruction &inst) {
   if (hasMem && (n.starts_with("MOVAPS") || n.starts_with("MOVDQA") ||
                  n.starts_with("MOVAPD")))
     return true;
+  // Bounce locked ADC/SBB because retry loop re-executes semantics over
+  // overwritten CF.
+  if (inst.is_atomic_read_modify_write && (n.starts_with("ADC") || n.starts_with("SBB")))
+    return true;
   // Bounce POP into memory (e.g., pop [rsp+disp]) so post-increment EA cannot
   // mutate rsp before the write probe.
   if (n.starts_with("POP") && hasMem) return true;
@@ -192,7 +196,8 @@ static bool hasMemoryOperand(const remill::Instruction &inst) {
       return true;
   }
   if (n.starts_with("PUSH") || n.starts_with("POP") ||
-      n.starts_with("CALL") || n.starts_with("RET") || n.starts_with("LEAVE"))
+      n.starts_with("CALL") || n.starts_with("RET") ||
+      n.starts_with("LEAVE") || n.starts_with("ENTER"))
     return true;
   return false;
 }
@@ -353,16 +358,20 @@ static bool inlineSemanticsTlb(Function *fn, bool arm) {
                            : AtomicOrdering::AcquireRelease);
         done(c->getArgOperand(0));
       } else if (n.starts_with("fetch_and_")) {
-        auto op = n.drop_front(10).split('_').first;
-        auto k = op == "add" ? AtomicRMWInst::Add
-               : op == "sub" ? AtomicRMWInst::Sub
-               : op == "and" ? AtomicRMWInst::And
-               : op == "or"  ? AtomicRMWInst::Or
-               : op == "xor" ? AtomicRMWInst::Xor
-                             : AtomicRMWInst::Nand;
+        auto [op, rest] = n.drop_front(10).split('_');
+        AtomicRMWInst::BinOp k;
+        if (op == "add") k = AtomicRMWInst::Add;
+        else if (op == "sub") k = AtomicRMWInst::Sub;
+        else if (op == "and") k = AtomicRMWInst::And;
+        else if (op == "or") k = AtomicRMWInst::Or;
+        else if (op == "xor") k = AtomicRMWInst::Xor;
+        else if (op == "nand") k = AtomicRMWInst::Nand;
+        else return false;
         auto *ref = c->getArgOperand(2);
-        unsigned width = unsigned(atoi(op.end() + 1));
-        if (width != 8 && width != 16 && width != 32 && width != 64) return false;
+        unsigned width = 0;
+        if (rest.empty() || rest.getAsInteger(10, width) ||
+            (width != 8 && width != 16 && width != 32 && width != 64))
+          return false;
         auto *ty = ir.getIntNTy(width);
         Value *ptr = copyAlloca(1);
         if (!ptr) ptr = emitTlbPtr(mod, ir, state, c->getArgOperand(1), true, width / 8);
@@ -1385,6 +1394,7 @@ class TlbLifter {
     auto *fake = pre.CreatePtrToInt(tmp, addr->getType());
     for (auto k : at) sem->setArgOperand(k, fake);
     if (n.starts_with("XCHG")) {
+      if (!ro) fail("unsupported XCHG operand form: " + i.function);
       IRBuilder<> ir(sem);
       auto *v = ir.CreateTruncOrBitCast(
           sem->getArgOperand(unsigned(ro - &i.operands[0]) + 2), ty);
@@ -1460,11 +1470,14 @@ void auditTlb(Module &m) {
     for (auto &i : instructions(fn)) {
       if (isa<MemIntrinsic>(i))
         fail(fn.getName() + ": forbidden MemIntrinsic in TLB IR");
-      if (isa<LoadInst>(i) || isa<StoreInst>(i)) {
-        Value *p = isa<LoadInst>(i) ? cast<LoadInst>(i).getPointerOperand()
-                                    : cast<StoreInst>(i).getPointerOperand();
+      Value *memPtr = nullptr;
+      if (auto *li = dyn_cast<LoadInst>(&i)) memPtr = li->getPointerOperand();
+      else if (auto *si = dyn_cast<StoreInst>(&i)) memPtr = si->getPointerOperand();
+      else if (auto *rmw = dyn_cast<AtomicRMWInst>(&i)) memPtr = rmw->getPointerOperand();
+      else if (auto *cx = dyn_cast<AtomicCmpXchgInst>(&i)) memPtr = cx->getPointerOperand();
+      if (memPtr) {
         SmallVector<const Value *, 4> objs;
-        getUnderlyingObjects(p, objs);
+        getUnderlyingObjects(memPtr, objs);
         for (auto *v : objs) {
           if (isa<AllocaInst>(v) || isa<Argument>(v) || isa<GlobalValue>(v)) continue;
           if (auto *cb = dyn_cast<CallBase>(v)) {

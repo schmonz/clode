@@ -17,7 +17,10 @@ template <typename T> static T checked(Expected<T> result) {
 // validates every library at load time.
 static void verifyImpl(StringRef bytes, bool arm, const Image &image, bool requireSymtab) {
   constexpr uint64_t limit = 512ull << 20;
-  if (bytes.size() > limit || !bytes.starts_with("\177ELF\2\1")) fail("expected ELF64");
+  const uint64_t fileLimit = (requireSymtab && image.memory == MemoryMode::Tlb)
+                                 ? (768ull << 20)
+                                 : limit;
+  if (bytes.size() > fileLimit || !bytes.starts_with("\177ELF\2\1")) fail("expected ELF64");
   auto elf = checked(object::ELF64LEFile::create(bytes));
   auto &header = elf.getHeader();
   if (header.e_type != ELF::ET_DYN ||

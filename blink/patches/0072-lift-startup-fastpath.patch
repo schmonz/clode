@@ -1,18 +1,17 @@
-Blink 0072: add RW->RX mprotect fastpath, identity cache, and lift-time trace.
+From: Antigravity <antigravity@local>
+Subject: [PATCH] blink: add RW->RX mprotect fastpath, identity cache, and lift-time trace
 
-- LoadImage() tries direct mprotect() on executable segments before falling
-  back to ExecBacking() (preserves NetBSD PaX/W^X compatibility).
-- LiftIdentify() accepts optional BLINK_LIFT_ID_CACHE (mode 0600, O_NOFOLLOW,
-  owner UID check, dev/ino/size/mtime/ctime match; bypassed by
-  CLODE_LIFT_VERIFY=1) to avoid re-hashing unchanged multi-hundred-MB guests.
+Adds three startup optimizations for LIFT_MEMORY_TLB (kind 4):
+- Try RW->RX mprotect first in LoadImage(), falling back to ExecBacking().
+- Optional BLINK_LIFT_ID_CACHE (mode 0600, O_NOFOLLOW, owner UID, st_size==
+  size, dev/ino/size/mtime_ns/ctime_ns, ENOENT check, single close, bypassed
+  by CLODE_LIFT_VERIFY=1).
 - BLINK_LIFT_TRACE=1 emits lift-time: open_ms/exec_ms/exec_mode/identify_ms/
   id_cache/load_ms.
 
-Verified on Linux x64 (pet-power-plant):
-- blink-lift-tlb.test.cjs + blink-lift.test.cjs: pass 64, fail 0, skipped 0.
-
---- a/blink/lift.c	2026-12-31 09:43:35.328461860 -0500
-+++ b/blink/lift.c	2026-12-31 09:44:53.911778477 -0500
+---
+--- a/blink/lift.c
++++ b/blink/lift.c
 @@ -45,6 +45,47 @@
  static uint64_t g_low;
  static const struct LiftLib *g_lib;
@@ -167,7 +166,7 @@ Verified on Linux x64 (pet-power-plant):
 +  if (cache && *cache) {
 +    if (bypass) {
 +      g_id_cache = "bypass";
-+    } else if (fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode)) {
++    } else if (fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_size == (off_t)size) {
 +      have_stat = true;
 +      memset(&want, 0, sizeof want);
 +      FillIdStat(&want, &st);
@@ -203,18 +202,18 @@ Verified on Linux x64 (pet-power-plant):
 +    Sha256Final(&ctx, digest);
 +    // Refuse to replace a symlink at the cache path.
 +    if (have_stat && cache && *cache && !bypass &&
-+        (lstat(cache, &lst) != 0 || !S_ISLNK(lst.st_mode))) {
++        (lstat(cache, &lst) != 0 ? errno == ENOENT : !S_ISLNK(lst.st_mode))) {
 +      char tmp[PATH_MAX];
 +      if (snprintf(tmp, sizeof tmp, "%s.XXXXXX", cache) < (int)sizeof tmp) {
 +        int wfd = mkstemp(tmp);
 +        if (wfd >= 0) {
 +          memcpy(want.digest, digest, sizeof digest);
-+          if (!fchmod(wfd, 0600) &&
-+              write(wfd, &want, sizeof want) == (ssize_t)sizeof want &&
-+              !close(wfd)) {
++          bool ok = !fchmod(wfd, 0600) &&
++                    write(wfd, &want, sizeof want) == (ssize_t)sizeof want;
++          if (close(wfd)) ok = false;
++          if (ok) {
 +            if (rename(tmp, cache)) unlink(tmp);
 +          } else {
-+            close(wfd);
 +            unlink(tmp);
 +          }
 +        }
@@ -249,8 +248,8 @@ Verified on Linux x64 (pet-power-plant):
    LOGF("lift: using %s", g_path);
  }
  
---- a/blink/lift.h	2026-12-31 09:43:35.328757941 -0500
-+++ b/blink/lift.h	2026-12-31 09:44:53.910303219 -0500
+--- a/blink/lift.h
++++ b/blink/lift.h
 @@ -10,7 +10,7 @@
  void LiftOpen(void);
  bool LiftWantsTable(void);
@@ -260,8 +259,8 @@ Verified on Linux x64 (pet-power-plant):
  void LiftLoad(struct Machine *);
  bool LiftRun(struct Machine *);
  bool LiftFault(struct Machine *, int, int);
---- a/blink/loader.c	2026-12-31 09:43:35.321948803 -0500
-+++ b/blink/loader.c	2026-12-31 09:44:53.910529416 -0500
+--- a/blink/loader.c
++++ b/blink/loader.c
 @@ -916,7 +916,7 @@
        LoadFlatExecutable(m, elf->base, prog, map, mapsize, fd);
        execstack = true;

@@ -273,9 +273,13 @@ static void writeFile(StringRef path, StringRef data) {
 }
 
 static std::string keyFor(const Block &region, ArrayRef<Block> blocks,
-                          StringRef target, MemoryMode memory, bool arm) {
+                          StringRef target, MemoryMode memory, bool arm,
+                          StringRef guestHash) {
   if (memory == MemoryMode::Tlb) {
+    // Include guestHash so external jump-table bytes read outside region.bytes
+    // can never alias across different guests.
     std::string key = std::string(LIFT_BUILD) + ":" + target.str() +
+                      ":" + guestHash.str() +
                       ":generic:pic:tlb:" + (arm ? "aarch64-dmb" : "x86-tso") +
                       ":bits" + std::to_string(LIFT_TLB_BITS) + ":skew0:" +
                       std::to_string(region.pc) + ":";
@@ -350,12 +354,16 @@ static void appendLE32(std::string &out, uint32_t v) {
 // TLB cache format: digest(key + payload) || u32 nresumes || u32 resumes[nresumes] || obj
 static bool lookupTlb(const std::string &path, const std::string &key,
                       std::string &obj, std::vector<uint32_t> &resumePcs) {
+  int fd = open(path.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd < 0) return false;
+  auto closeFd = scope_exit([&] { close(fd); });
   struct stat st;
-  if (lstat(path.c_str(), &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
+  if (fstat(fd, &st) || !S_ISREG(st.st_mode) || st.st_uid != geteuid() ||
       (st.st_mode & 077) || st.st_size <= 68 ||
       uint64_t(st.st_size) > kMaxTlbCacheRecord)
     return false;
-  auto file = MemoryBuffer::getFile(path, false, false, true);
+  auto file = MemoryBuffer::getOpenFile(sys::fs::convertFDToNativeFile(fd),
+                                        path, st.st_size, false, true);
   if (!file) return false;
   auto data = (*file)->getBuffer();
   if (data.size() <= 68) return false;
@@ -531,13 +539,12 @@ static void translate(const Image &image, StringRef target, std::string output,
       if (auto p = sys::findProgramByName("llvm-strip-22")) stripTool = *p;
       else if (auto p = sys::findProgramByName("llvm-strip")) stripTool = *p;
       else if (auto p = sys::findProgramByName("strip")) stripTool = *p;
-      if (!stripTool.empty()) {
-        if (sys::ExecuteAndWait(stripTool, {stripTool, "--strip-all", library}))
-          fail("strip failed");
-        auto stripped = readInput(library, 512ull << 20);
-        errs() << "post_strip_bytes=" << stripped->getBufferSize() << "\n";
-        verifyStrippedLibrary(stripped->getBuffer(), arm, ready);
-      }
+      if (stripTool.empty()) fail("missing strip tool for TLB library");
+      if (sys::ExecuteAndWait(stripTool, {stripTool, "--strip-all", library}))
+        fail("strip failed");
+      auto stripped = readInput(library, 512ull << 20);
+      errs() << "post_strip_bytes=" << stripped->getBufferSize() << "\n";
+      verifyStrippedLibrary(stripped->getBuffer(), arm, ready);
     }
     budget.check("publish");
     std::string path = output;
@@ -591,7 +598,7 @@ static void translate(const Image &image, StringRef target, std::string output,
           const auto &b = unit.region;
           auto blocks = ArrayRef<Block>(image.blocks).slice(unit.first, unit.count);
           budget.check("cache", 4096 + unit.count, 0, b.pc);
-          auto key = keyFor(b, blocks, target, image.memory, arm);
+          auto key = keyFor(b, blocks, target, image.memory, arm, image.guestHash);
           auto cpath = cache + "/" + key;
           std::string obj;
           std::vector<uint32_t> resumePcs;
@@ -664,7 +671,7 @@ static void translate(const Image &image, StringRef target, std::string output,
     auto &b = unit.region;
     auto blocks = ArrayRef<Block>(image.blocks).slice(unit.first, unit.count);
     budget.check("cache", 4096 + unit.count, 0, b.pc);
-    auto key = keyFor(b, blocks, target, image.memory, arm);
+    auto key = keyFor(b, blocks, target, image.memory, arm, image.guestHash);
     auto path = cache + "/" + key;
     std::string obj;
     std::vector<uint32_t> resumePcs;
