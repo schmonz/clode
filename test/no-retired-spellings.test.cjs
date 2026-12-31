@@ -384,6 +384,42 @@ const RETIRED_PATHS = new Set([
   'test/naude-smoke.test.cjs',
   'test/node-pins-agree.test.cjs',
   'test/sea-sign.test.cjs',
+  'test/build-tjs-boot.test.cjs',
+  'test/build-tjs-cold-provision.test.cjs',
+  'test/build-tjs-continuation-scope.test.cjs',
+  'test/build-tjs-no-node.test.cjs',
+  'test/bytecode-rule.test.cjs',
+  'test/cosmo-libuv-coverage.test.cjs',
+  'test/cosmocc-pin.test.cjs',
+  'test/engine-api-floor.test.cjs',
+  'test/engine-build-harness.test.cjs',
+  'test/engine-fetch-request-line.test.cjs',
+  'test/engine-fetch-reset-after-answer.test.cjs',
+  'test/engine-install-atomic.test.cjs',
+  'test/engine-layout.test.cjs',
+  'test/engine-module-index.test.cjs',
+  'test/engine-module-meta.test.cjs',
+  'test/engine-patch-base.test.cjs',
+  'test/engine-patch-macro-names.test.cjs',
+  'test/engine-recipe.test.cjs',
+  'test/engine-regexp-captures.test.cjs',
+  'test/engine-regexp-reuse.test.cjs',
+  'test/engine-regexp-v-flag.test.cjs',
+  'test/engine-rejection-drain.test.cjs',
+  'test/engine-timezone-offset.test.cjs',
+  'test/msvc-getopt-shim.test.cjs',
+  'test/old-darwin-engine-fixups.test.cjs',
+  'test/patch-hunks.test.cjs',
+  'test/tjs-build-hermeticity.test.cjs',
+  'test/tjs-bytecode-e2e.test.cjs',
+  'test/tjs-bytecode-regen.test.cjs',
+  'test/tjs-darwin-poll-fixup.test.cjs',
+  'test/tjs-legs.test.cjs',
+  'test/tjs-reproducible-engine.test.cjs',
+  'test/tjs-source-reset.test.cjs',
+  'test/tjs-timer-clock.test.cjs',
+  'test/tjs-tls-trust.test.cjs',
+  'test/tls-cacert-pem.test.cjs',
   // Add newly retired paths here.
 ]);
 
@@ -404,7 +440,8 @@ function scanPaths(files, retired = RETIRED_PATHS) {
   const findings = [];
   for (const { rel, src } of files) {
     if (retired.has(rel)) findings.push(`${rel}: retired filename`);
-    const text = src.replace(/\\+([./-])/g, '$1').replace(/\\+/g, '/')
+    const text = src.replace(/-\r?\n\s*\/\/\s*/g, '-')
+      .replace(/\\+([./-])/g, '$1').replace(/\\+/g, '/')
       .replace(/['"`]\s*\+\s*['"`]/g, '')
       .replace(/\b(?:join|resolve)\s*\([^)]*\)/g, (call) => call
         .replace(/__dirname\s*,\s*['"`]/g, "'./")
@@ -434,7 +471,7 @@ guardTests(defineGuard({
 }));
 
 test('each retired path spelling independently fails, including nested imports and split joins', () => {
-  const retired = new Set(['test/old.test.cjs', 'scripts/old.sh']);
+  const retired = new Set(['test/old.test.cjs', 'test/old-name.test.cjs', 'scripts/old.sh']);
   for (const [rel, src] of [
     ['test/old.test.cjs', ''],
     ['.github/workflows/build.yml', 'run: node --test test/old.test.cjs'],
@@ -443,6 +480,7 @@ test('each retired path spelling independently fails, including nested imports a
     ['test/peer.cjs', "path.resolve(__dirname, 'old.test.cjs')"],
     ['scripts/build.cjs', "path.join(root, 'test',\n  'old.test.cjs')"],
     ['test/pattern.cjs', String.raw`/test\/old\.test\.cjs/`],
+    ['scripts/comment.cjs', '// test/old-\n// name.test.cjs'],
     ['man/tool.1', '.Pa scripts/old.sh'],
     ['spike/Dockerfile.cross', 'RUN scripts/old.sh'],
     ['engine/patches/demo.patch', '+// test/old.test.cjs'],
