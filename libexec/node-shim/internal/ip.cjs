@@ -5,7 +5,7 @@
 // zone id of '%' or with a second '%' passed, and a non-string never coerced), http.cjs's no_proxy range check
 // (accepted '01.2.3.4', so NO_PROXY=1.2.3.0-1.2.3.9 bypassed the proxy for a host node sends through it),
 // connect-multiple's ipFamily (any run of hex digits, ':' and '.') and dns.lookup's literal shortcut (took
-// '999.1.1.1' for an address). test/node-shim-ip.test.cjs holds this file to host node's net, case for case.
+// '999.1.1.1' for an address). test/shim/node-shim-ip.test.cjs holds this file to host node's net, case for case.
 //
 // Like node's, each tests String(s): a number, null or an object with a toString is coerced, never refused.
 const V4_SEG = '(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]|[0-9])';

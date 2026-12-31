@@ -22,7 +22,7 @@
 # node-shim (libexec/node-shim/modules/fs.cjs) does node's arithmetic on them in JS. The
 # whole-second mtimeMs is gone: nothing but node-shim's Stats read it.
 #
-# Guarded by test/node-shim-fs-stat-identity.test.cjs (host node is the oracle; red on the
+# Guarded by test/shim/node-shim-fs-stat-identity.test.cjs (host node is the oracle; red on the
 # engine without this patch: 2466 of 3450 answers differed) and by the engine-api-floor entry
 # that refuses an engine whose sync stat has no BigInt ino.
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c

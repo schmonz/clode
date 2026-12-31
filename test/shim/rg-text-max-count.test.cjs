@@ -23,9 +23,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const rgn = require('../libexec/rg-native.cjs');
-const { rgOracle, rgOracleSkip } = require('./provider-resolve.cjs');
-const { asRecorded } = require('./rg-recorded-spelling.cjs');
+const rgn = require('../../libexec/rg-native.cjs');
+const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
+const { asRecorded } = require('../rg-recorded-spelling.cjs');
 
 const cat8 = (...p) => Buffer.concat(p.map((x) => Buffer.from(x)));
 const LATE = cat8('first needle line\n' + 'filler line\n'.repeat(10000) + 'near needle\n', [0, 0x0a], 'after needle\n');

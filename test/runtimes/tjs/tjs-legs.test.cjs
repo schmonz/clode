@@ -993,7 +993,7 @@ test('every leg that carves inside a guest VM accounts for its zstd', () => {
 // pattern the assertion above uses (ZSTD_INFLATE_CALL), tried against synthetic source
 // text standing in for two ways the real file could regress.
 //
-// Same rationale, and the same two-direction shape, as test/zlib-zstd-stream-gap.test.cjs's
+// Same rationale, and the same two-direction shape, as test/shim/zlib-zstd-stream-gap.test.cjs's
 // "mechanism self-check" (search that file for the term): a green run of the real assertion
 // above means "make-min-provider.cjs still decompresses the rows it copies", not "the
 // pattern never matched anything" — and this is the difference between those two claims,

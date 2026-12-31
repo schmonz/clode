@@ -75,7 +75,7 @@ function spawnEval(js, opts = {}) {
   const st = __tjs_fs_sync.stat(fp);
   check('fs stat size', st.size === 6, String(st.size));
   // The raw shape since txiki-sync-stat-identity.patch (6d43ee6): no whole-second mtimeMs (node-shim builds
-  // Stats from these, test/node-shim-fs-stat-identity.test.cjs); each time as BigInt seconds and nanoseconds,
+  // Stats from these, test/shim/node-shim-fs-stat-identity.test.cjs); each time as BigInt seconds and nanoseconds,
   // dev and ino as BigInts. On Windows libuv fills them from FILETIME (100 ns ticks), the volume serial number
   // and the FileId. This line asked for mtimeMs until CI 44443821699 said undefined on both Windows legs.
   check('fs stat mtimeSec/mtimeNsec present', typeof st.mtimeSec === 'bigint' && st.mtimeSec > 0n

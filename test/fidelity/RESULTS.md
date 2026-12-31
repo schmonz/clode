@@ -315,7 +315,7 @@ re-discovering the same contamination.
 On 2026-08-04 the agentic fidelity suite (`test/fidelity/agentic-tools.test.cjs`,
 `test/fidelity/agentic-subagent-diff.test.cjs`,
 `test/fidelity/agentic-workflow-complete.test.cjs`,
-`test/node-shim-agentic.test.cjs`) was run against darwin-arm64, bundle
+`test/shim/node-shim-agentic.test.cjs`) was run against darwin-arm64, bundle
 2.1.218, quaude. The run produced 10 tests: 2 pass (H3 `--continue`, H7
 Workflow-completion), 7 fail (B4 Write/Grep, H1 multi-turn, H4 PreToolUse
 hook, H6 subagent/Task dispatch, F2 Bash/Edit round-trip), 1 skip (no

@@ -1,6 +1,6 @@
 'use strict';
 // Drives every path-taking fs function, in its sync, promises and callback forms, with an undefined path in each
-// path position, and prints what it answered: test/node-shim-fs-path-args.test.cjs runs it under host node and under
+// path position, and prints what it answered: test/shim/node-shim-fs-path-args.test.cjs runs it under host node and under
 // tjs + node-shim and compares. argv[2] is an empty scratch dir, made the cwd, so a function that acts on a file
 // named "undefined" acts there (and the probe reports what it left behind).
 const fs = require('fs');

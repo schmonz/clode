@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
 
 test('bun-shim loads under the loader and installs its bun:ffi hook', (t) => {
   if (skipUnlessTjs(t)) return;

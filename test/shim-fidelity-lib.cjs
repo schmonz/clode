@@ -1,7 +1,7 @@
 'use strict';
 // Shared corpus + compute for the shim-fidelity gate. Runs each of clode's
 // Bun-native-backing npm deps over a fixed input corpus and returns a stable,
-// JSON-serializable result. Imported by BOTH test/shim-fidelity.test.cjs and
+// JSON-serializable result. Imported by BOTH test/shim/shim-fidelity.test.cjs and
 // test/update-shim-fidelity.cjs, so a clean run reproduces test/shim-fidelity.json
 // byte-for-byte (mirrors test/golden-shas-lib.cjs).
 //

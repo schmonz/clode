@@ -328,7 +328,7 @@ index 0000000000000000000000000000000000000000..5613b9c5cd89ccb9a28f4da733d553ec
 +                     * Node distinguishes them (a RangeError
 +                     * ERR_CHILD_PROCESS_STDIO_MAXBUFFER vs signal=killSignal). The
 +                     * shim (Task 2) surfaces the conflated case as an error;
-+                     * characterized in test/node-shim-child-process.test.cjs. */
++                     * characterized in test/shim/node-shim-child-process.test.cjs. */
 +                    if ((int64_t)(ob.len + eb.len) >= max_buffer) { timed_out = 1; break; }
 +                } else if (n < 0 && errno == EINTR) {
 +                    continue;  /* interrupted read — retry via the next poll, not EOF */
@@ -467,7 +467,7 @@ env bar
 enoent ENOENT
 ```
 
-**Characterization tests** (`test/node-shim-child-process.test.cjs`): each
+**Characterization tests** (`test/shim/node-shim-child-process.test.cjs`): each
 fixture runs once under host Node (`node:child_process`) and once under our shim
 on the patched `tjs`, then the observable results are diffed — exit status,
 stdout, stderr, stdin `input` (via `cat`), `env` passthrough (via `printenv`),

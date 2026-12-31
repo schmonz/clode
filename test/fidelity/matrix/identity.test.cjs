@@ -73,7 +73,7 @@ test('a node bump stales the rows judged against node itself, and no other', (t)
   const prev = process.env.CLODE_MATRIX_OUT;
   process.env.CLODE_MATRIX_OUT = dir;
   t.after(() => { if (prev === undefined) delete process.env.CLODE_MATRIX_OUT; else process.env.CLODE_MATRIX_OUT = prev; });
-  const cell = { subject: 'quaude', platform: 'netbsd-arm64', verdict: 'match', referenceOutput: null, driverFiles: ['test/shim-surface.test.cjs'] };
+  const cell = { subject: 'quaude', platform: 'netbsd-arm64', verdict: 'match', referenceOutput: null, driverFiles: ['test/shim/shim-surface.test.cjs'] };
   reportCell({ ...cell, row: 'node:fs.stat', reference: 'node' });
   reportCell({ ...cell, row: 'tool:Read:print', reference: 'upstream' });
   const [api, tool] = readResults(dir);

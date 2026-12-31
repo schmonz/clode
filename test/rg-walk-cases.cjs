@@ -1,5 +1,5 @@
 'use strict';
-// The trees test/rg-walk.test.cjs measures rg's walk over (grep-native Task 9), built here byte for byte
+// The trees test/shim/rg-walk.test.cjs measures rg's walk over (grep-native Task 9), built here byte for byte
 // so the test and the generator of its native literals build the SAME trees. Each tree is a list of
 // [relative path, contents | { symlink: target } | { dir: true }]; a HOME is a tree too (the global
 // gitignore rows give rg a sandbox HOME, as the differential does).

@@ -50,5 +50,5 @@ class DatabaseSync extends Root {
 
 DatabaseSync = callable(DatabaseSync); StatementSync = callable(StatementSync);   // internal/callable.cjs
 // node 26 names them Database and Statement too, the same functions (`sqlite.Database === sqlite.DatabaseSync`, node
-// 26.15.0): test/node-shim-callable.test.cjs asks host node which constructors exist.
+// 26.15.0): test/shim/node-shim-callable.test.cjs asks host node which constructors exist.
 module.exports = { DatabaseSync, StatementSync, Database: DatabaseSync, Statement: StatementSync };

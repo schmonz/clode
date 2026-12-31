@@ -5,9 +5,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
-const SHIM = path.join(__dirname, '..', 'libexec', 'bun-shim.cjs');
+const SHIM = path.join(__dirname, '../..', 'libexec', 'bun-shim.cjs');
 const PROGRAM = `
 const Bun = require(${JSON.stringify(SHIM)});
 const zlib = require('zlib');

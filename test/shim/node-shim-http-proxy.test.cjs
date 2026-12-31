@@ -24,10 +24,10 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('./self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs, engineSpawn } = require('./node-shim-helper.cjs');
+const { selfSignedCert } = require('../self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs, engineSpawn } = require('../node-shim-helper.cjs');
 
-const FIXTURES = path.join(__dirname, 'fixtures');
+const FIXTURES = path.join(__dirname, '..', 'fixtures');
 const PROBE = path.join(FIXTURES, 'http-proxy-probe.cjs');
 
 // Start a fixture that prints `PORT <n>` once listening (same contract as the
@@ -375,7 +375,7 @@ const NO_PROXY_TABLE = [
 ];
 
 test('no_proxy matching is node\'s, case for case', () => {
-  const http = require('../libexec/node-shim/modules/http.cjs');
+  const http = require('../../libexec/node-shim/modules/http.cjs');
   const { makeProxyConfig, shouldUseProxy } = http._internals.proxy;
   for (const [list, host, port, expected] of NO_PROXY_TABLE) {
     const cfg = makeProxyConfig('http://proxy.internal:3128', list);
@@ -405,7 +405,7 @@ test('the no_proxy table IS node\'s answer (checked against node\'s own ProxyCon
 });
 
 test('proxy URL parsing: credentials become a header and leave the href', () => {
-  const http = require('../libexec/node-shim/modules/http.cjs');
+  const http = require('../../libexec/node-shim/modules/http.cjs');
   const { makeProxyConfig, envProxyEnabled, proxyUrlFromEnv } = http._internals.proxy;
   const cfg = makeProxyConfig('http://user:pa%40ss@127.0.0.1:3128', '');
   assert.strictEqual(cfg.auth, `Basic ${Buffer.from('user:pa@ss').toString('base64')}`);

@@ -1,5 +1,5 @@
 'use strict';
-const { esmHref } = require('./esm-href.cjs');
+const { esmHref } = require('../esm-href.cjs');
 // Characterization: the loader's minimal ESM->CJS transpile + Intl.Segmenter
 // polyfill let the ESM-only text deps in deps/claude (string-width / strip-ansi and
 // their ESM graph) load and run under tjs with results identical to the genuine
@@ -13,7 +13,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 const ESC = String.fromCharCode(27);
 const INPUTS = ['PONG', 'hello world', ESC + '[31mred' + ESC + '[0m', '古池や', 'a' + '\u0301'];
@@ -25,7 +25,7 @@ const EXPR_DEFAULT = 'const answer = 40;\nexport default answer + 2;\n';
 
 // Oracle: the real ESM packages under host node.
 async function hostWidths(exprDefault) {
-  const root = path.resolve(__dirname, '..', 'deps', 'claude', 'node_modules');
+  const root = path.resolve(__dirname, '../..', 'deps', 'claude', 'node_modules');
   const sw = (await import(esmHref(path.join(root, 'string-width', 'index.js')))).default;
   const sa = (await import(esmHref(path.join(root, 'strip-ansi', 'index.js')))).default;
   return {
@@ -58,7 +58,7 @@ console.log(JSON.stringify({
   exprDefault: D(require(${JSON.stringify(path.join(expr, 'index.js'))})),
 }));
 `);
-  const r = runLoader(f, [], { env: { NODE_PATH: path.resolve(__dirname, '..', 'deps', 'claude', 'node_modules') } });
+  const r = runLoader(f, [], { env: { NODE_PATH: path.resolve(__dirname, '../..', 'deps', 'claude', 'node_modules') } });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.deepStrictEqual(JSON.parse(r.stdout.trim()), oracle);
 });

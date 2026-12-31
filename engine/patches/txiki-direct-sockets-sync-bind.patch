@@ -8,7 +8,7 @@
 # ref/unref. A host name still binds after its lookup, as before; a bind failure on a literal (EADDRINUSE) now throws
 # from the constructor, as Bun.listen's does (the agent-proxy catches it to fall back to port 0).
 #
-# Guarded by test/bun-serve-listen.test.cjs and the engine-api-floor entry that names TCPServerSocket.boundAddress;
+# Guarded by test/shim/bun-serve-listen.test.cjs and the engine-api-floor entry that names TCPServerSocket.boundAddress;
 # bun-shim refuses Bun.serve/Bun.listen by name on an engine without it.
 diff --git a/src/js/core/direct-sockets/tcp.js b/src/js/core/direct-sockets/tcp.js
 --- a/src/js/core/direct-sockets/tcp.js

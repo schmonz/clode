@@ -16,10 +16,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skipUnlessTjs } = require('./node-shim-helper.cjs');
-const plan = require('../libexec/bun-graph-plan.cjs');
-const scc = require('../libexec/graph-scc-merge.cjs');
-const { stageCli } = require('./oracle-models.cjs');
+const { skipUnlessTjs } = require('../node-shim-helper.cjs');
+const plan = require('../../libexec/bun-graph-plan.cjs');
+const scc = require('../../libexec/graph-scc-merge.cjs');
+const { stageCli } = require('../oracle-models.cjs');
 
 function providerBin() {
   const p = process.env.CLODE_PROVIDER_BIN;

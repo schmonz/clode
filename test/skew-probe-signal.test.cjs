@@ -1,7 +1,7 @@
 'use strict';
 // The BOUNDED half of bun-shim's skew-probe signal, in a process where no snapshot
 // has been intercepted. That is the whole point of the separate file: the signal
-// latches process-wide, and test/snapshot-rewrite.test.cjs runs a real snapshot
+// latches process-wide, and test/shim/snapshot-rewrite.test.cjs runs a real snapshot
 // through the patched child_process, so the "never intercepted" path cannot be
 // observed there. The two files together cover both outcomes.
 //

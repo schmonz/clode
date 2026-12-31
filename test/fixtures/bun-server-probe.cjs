@@ -1,5 +1,5 @@
 'use strict';
-// The Bun.listen / Bun.serve probe test/bun-serve-listen.test.cjs runs under node (naude: bun-shim over node's net and
+// The Bun.listen / Bun.serve probe test/shim/bun-serve-listen.test.cjs runs under node (naude: bun-shim over node's net and
 // http) and under tjs + node-shim (quaude), and ran under native Bun through the provider binary (preload oracle,
 // BSP_NATIVE set) to record its rows. Each row is a call shape a 2.1.337 caller uses: the port read the moment the call
 // returns, a round trip, the listen error, stop(). Values that differ run to run (ports, errno numbers) are reduced to

@@ -17,7 +17,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 const PROG = `
 const os = require('node:os');
@@ -76,7 +76,7 @@ test('process.platform + os.type() are honest for every release-matrix identity'
 // module-load-time read; winArch itself never touches it when called with an
 // explicit env argument (only its default parameter would).
 global.tjs = { pid: 0, exePath: '/tjs', env: {} };
-const { winArch, machineToNodeArch } = require('../libexec/node-shim/modules/process.cjs');
+const { winArch, machineToNodeArch } = require('../../libexec/node-shim/modules/process.cjs');
 
 test('winArch derives honest Windows arch from PROCESSOR_ARCHITECTURE', () => {
   assert.strictEqual(winArch({ PROCESSOR_ARCHITECTURE: 'ARM64' }), 'arm64');
@@ -151,7 +151,7 @@ test('on an engine without __tjs_uname, process.arch and os.type still answer, r
   if (skipUnlessTjs(t)) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-identity-stale-'));
   try {
-    const prelude = fs.readFileSync(path.join(__dirname, 'fixtures', 'stale-engine-prelude.js'), 'utf8');
+    const prelude = fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'stale-engine-prelude.js'), 'utf8');
     const f = path.join(dir, 'stale.cjs');
     fs.writeFileSync(f, `${prelude}
 const os = require('node:os');

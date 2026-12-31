@@ -402,7 +402,7 @@ function hexSeq(field) {
 }
 
 // GraphemeBreakTest.txt: "÷ 0020 × 0308 ÷\t# comment". The string is every hex field in
-// order; the ÷/× marks are the EXPECTED breaks, used by test/unicode-text.test.cjs.
+// order; the ÷/× marks are the EXPECTED breaks, used by test/shim/unicode-text.test.cjs.
 function corpusGraphemeBreakTest(text) {
   const out = [];
   for (const line of text.split('\n')) {

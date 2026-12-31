@@ -172,7 +172,7 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/build-gates/render-build-graph-gates.test.cjs',
   'test/build-graph-ci.test.cjs',
   'test/build-graph-render.test.cjs',
-  'test/bunffi.test.cjs',
+  'test/shim/bunffi.test.cjs',
   'test/cell-profile-diff.test.cjs',
   'test/clode-build-args.test.cjs',
   'test/clode-build-smoke-home.test.cjs',
@@ -188,15 +188,15 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/graph-require-rewrite.test.cjs',
   'test/host-provision.test.cjs',
   'test/native-oracle.test.cjs',
-  'test/node-shim-buffer-lite.test.cjs',
+  'test/shim/node-shim-buffer-lite.test.cjs',
   'test/paint-probe.test.cjs',
   'test/platform-tag.test.cjs',
-  'test/rg-stream.test.cjs',
+  'test/shim/rg-stream.test.cjs',
   'test/runtimes/node/sea-sign.test.cjs',
-  'test/text-probe.test.cjs',
+  'test/shim/text-probe.test.cjs',
   'test/runtimes/tjs/tls-cacert-pem.test.cjs',
-  'test/ucd.test.cjs',
-  'test/undici.test.cjs',
+  'test/shim/ucd.test.cjs',
+  'test/shim/undici.test.cjs',
 ]);
 const AUDIT_PENDING_CEILING = 31;   // lower it as names go; never raise it
 const PRODUCTION_SPAWN_EXCLUDED = {
@@ -209,20 +209,20 @@ const PRODUCTION_SPAWN_EXCLUDED = {
   // spawn-injected; it reads `process.platform` only through those transforms' carve fixtures.
   // 2026-12-06: scripts/lib/esbuild-loads.cjs exists to ask a REAL child node (a fresh process is the property under
   // test: an in-process probe cannot see a repaired cache), so its tests spawn for real and are not spawn-injected.
-  // 2026-12-06: test/bun-hash-xxhash.test.cjs re-measures its rows inside native Bun (scripts/lib/native-oracle.cjs
+  // 2026-12-06: test/shim/bun-hash-xxhash.test.cjs re-measures its rows inside native Bun (scripts/lib/native-oracle.cjs
   // spawns the provider for real); its shim rows spawn nothing.
-  // 2026-12-08: test/connect-refusal-wording.test.cjs reads patch and build-script TEXT and calls one pure function of
+  // 2026-12-08: test/shim/connect-refusal-wording.test.cjs reads patch and build-script TEXT and calls one pure function of
   // bun-shim (_bunFetchError); bun-shim's production closure spawns, its tests never do, so nothing is injected.
-  'test/connect-refusal-wording.test.cjs': 'reads patch text and calls bun-shim\'s pure _bunFetchError; spawns nothing, injects nothing',
+  'test/shim/connect-refusal-wording.test.cjs': 'reads patch text and calls bun-shim\'s pure _bunFetchError; spawns nothing, injects nothing',
   // 2026-12-12: test/runtimes/tjs/cosmo-libuv-coverage.test.cjs reads the vendor checkout's libuv and our patches as TEXT; it requires
   // scripts/platform-tag.cjs only for tjsVendorParentDir, whose module's closure spawns and which its tests never reach.
   'test/runtimes/tjs/cosmo-libuv-coverage.test.cjs': 'reads libuv and patch text; platform-tag.cjs only for the vendor dir; spawns nothing, injects nothing',
-  'test/bun-hash-xxhash.test.cjs': 'its native test runs the rows inside a real native Bun (native-oracle.cjs), never injected',
+  'test/shim/bun-hash-xxhash.test.cjs': 'its native test runs the rows inside a real native Bun (native-oracle.cjs), never injected',
   'test/esbuild-loads.test.cjs': 'its whole subject is a real child-node probe (esbuild-loads.cjs), never injected',
   'test/extract-hooks.test.cjs': 'out only through extract-claude-js.cjs -> bun-graph.cjs (a host zstd spawn its tests never reach and never inject)',
   // 2026-11-27: its live differential asks native Bun.stripANSI through scripts/lib/native-oracle.cjs, which spawns the
   // native claude. That spawn IS the oracle, so it is real on purpose and cannot be injected; its other tests are pure.
-  'test/text-strip-ansi.test.cjs': 'out only through scripts/lib/native-oracle.cjs (the native claude its live differential spawns on purpose)',
+  'test/shim/text-strip-ansi.test.cjs': 'out only through scripts/lib/native-oracle.cjs (the native claude its live differential spawns on purpose)',
   // 2026-12-19: test/upstream-format.test.cjs builds ELF/Mach-O/PE bytes in memory; only its online test requires clode-net.cjs,
   // whose production closure spawns, and that test downloads for real (skipped offline), so nothing is injected.
   'test/upstream-format.test.cjs': 'pure byte-level detector tests; out only through its online test requiring clode-net.cjs (a real download, never injected)',

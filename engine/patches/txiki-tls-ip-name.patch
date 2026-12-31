@@ -10,7 +10,7 @@
 # given no name (mbedtls_ssl_set_hostname(NULL): no SNI, no name check of its own); the verify callback of
 # tls-verify-detail.patch then compares the peer's certificate itself and raises mbedtls's own CN_MISMATCH flag, so the
 # handshake fails as for any wrong name. A name is checked by mbedtls as before; verifyPeer: false still checks nothing.
-# fetch and WebSocket are lws's TLS, not this file. test/node-shim-tls-options.test.cjs holds it against node.
+# fetch and WebSocket are lws's TLS, not this file. test/shim/node-shim-tls-options.test.cjs holds it against node.
 #
 diff --git a/src/mod_tls.c b/src/mod_tls.c
 index af49d80..959fbe6 100644

@@ -1,6 +1,6 @@
 'use strict';
 // Regenerate known-divergences.json for ONE platform from a measured run:
-//   CLODE_SHIM_DIFF_DUMP=/tmp/d.json node --test test/node-shim-differential.test.cjs
+//   CLODE_SHIM_DIFF_DUMP=/tmp/d.json node --test test/shim/node-shim-differential.test.cjs
 //   node test/shim-differential/freeze.cjs /tmp/d.json
 // The dump's platform is removed from every listed pair, then every pair of the dump is added under the
 // cause known.cjs's patterns assign it. A pair no pattern claims is REFUSED (exit 1): it is a new

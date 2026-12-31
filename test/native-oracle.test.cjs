@@ -182,7 +182,7 @@ test('the --preload option carries every path to Bun whole: backslashes, spaces,
     ['--preload', 'D:a_tempclode-run-5780-Xf3E6Dnative-oracle-OfmcVuprog.js'], 'CONTROL: the bare path is read as CI reported it');
 });
 
-// One spelling: test/bun-shim-vm-context-global.test.cjs built its own, and on Windows that read as a provider that "does
+// One spelling: test/shim/bun-shim-vm-context-global.test.cjs built its own, and on Windows that read as a provider that "does
 // not run here", a skip.
 test('nothing under test/ or scripts/ spells a --preload option by hand', () => {
   const path = require('node:path'), fs = require('node:fs');

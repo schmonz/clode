@@ -182,7 +182,7 @@ function inherits(ctor, superCtor) {
 // quirk — it is an ASSERTION THAT APPROVED UNEQUAL VALUES. Any test comparing those types
 // went green while measuring nothing, which is the worst failure this project has: a check
 // that still runs and no longer checks. It stayed invisible because
-// test/node-shim-util.test.cjs pins plain objects, NaN and +/-0 — all of which were right.
+// test/shim/node-shim-util.test.cjs pins plain objects, NaN and +/-0 — all of which were right.
 //
 // Tag-first, then contents. Prototype identity is compared too: node treats
 // Object.create(null) and {} as unequal even with identical keys.
@@ -259,7 +259,7 @@ function isDeepStrictEqual(a, b) {
 // enabled iff it matches one of the comma/space-separated tokens in NODE_DEBUG
 // (a trailing '*' is a prefix wildcard, matching host node). The returned
 // function logs to stderr with a `[SECTION pid]` prefix ONLY when enabled, and
-// carries a boolean `.enabled`. Characterized by test/node-shim-core.test.cjs
+// carries a boolean `.enabled`. Characterized by test/shim/node-shim-core.test.cjs
 // (util.debuglog row).
 function sectionEnabled(section) {
   const spec = (globalThis.process && process.env && process.env.NODE_DEBUG) || '';
@@ -288,7 +288,7 @@ function debuglog(section, cb) {
 // util.deprecate (Task 4 wall): the bundled `debug` package wraps a method with
 // util.deprecate(fn, msg). Returns a function that delegates to fn and, on its
 // FIRST call, emits the deprecation warning once (to stderr), honoring
-// process.noDeprecation. Characterized by test/node-shim-core.test.cjs
+// process.noDeprecation. Characterized by test/shim/node-shim-core.test.cjs
 // (util.deprecate row). The return value of fn passes through unchanged.
 function deprecate(fn, msg, code) {
   let warned = false;
@@ -385,10 +385,10 @@ function stripVTControlCharacters(str) {
 // the same headers the engine was built with, including uv_err_name's own
 // "Unknown system error %d" fallback, which is byte-identical to node's. Nothing here
 // is transcribed, so nothing here can rot on a leg nobody is standing on.
-// Differential-locked by test/node-shim-system-error-name.test.cjs.
+// Differential-locked by test/shim/node-shim-system-error-name.test.cjs.
 // util.getSystemErrorMap() and util.getSystemErrorMessage(err): libuv's table, number -> [name, text], from the
 // engine's own libuv (internal/uv-errors.cjs, the same source as getSystemErrorName below), so on Windows they answer
-// libuv's -4058 for ENOENT as node does. Differential-locked by test/node-shim-uv-errors.test.cjs.
+// libuv's -4058 for ENOENT as node does. Differential-locked by test/shim/node-shim-uv-errors.test.cjs.
 function getSystemErrorMap() {
   return require('../internal/uv-errors.cjs').uvErrorMap();
 }
@@ -428,8 +428,8 @@ function getSystemErrorName(err) {
 // getter that throws, or answers undefined, on anything without the internal slot), never `instanceof` or a
 // toStringTag, which a prototype swap or a Symbol.toStringTag spoofs. Until 2.1.332 this held only isDate and isProxy;
 // 2.1.332's `import*as A from"util/types"` then `A.isRegExp(o)` threw QuickJS's nameless "not a function" and three
-// of four builtin plugins' hooks modules failed to load in every quaude turn. test/node-shim-util-types.test.cjs
-// holds every predicate to host node's answer over one value matrix; test/shim-surface.test.cjs now measures this
+// of four builtin plugins' hooks modules failed to load in every quaude turn. test/shim/node-shim-util-types.test.cjs
+// holds every predicate to host node's answer over one value matrix; test/shim/shim-surface.test.cjs now measures this
 // subpath's members (it measured only module files before).
 //
 // Where QuickJS offers no brand check the predicate says what it does instead:

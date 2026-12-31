@@ -1,7 +1,7 @@
 'use strict';
 // node-shim judged by BEHAVIOUR against node, not by presence (observability plan Task 3, 2026-11-18).
 //
-// WHY. The shim-surface map (test/shim-surface.test.cjs) answers "does the shim HAVE what the bundle
+// WHY. The shim-surface map (test/shim/shim-surface.test.cjs) answers "does the shim HAVE what the bundle
 // reaches for?" It cannot see an fs.statSync that exists and answers dev 0, ino 0; an isFIFO() that
 // exists and answers false for a FIFO; a statSync that ignores { throwIfNoEntry: false }; an os with
 // no devNull; a write into a closed pipe that says EUNKNOWN where node says EPIPE; a net.createServer
@@ -42,21 +42,21 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, checkControl, checkGate, OK, BROKEN, SKIP } = require('./guard.cjs');
-const helper = require('./node-shim-helper.cjs');
-const models = require('./oracle-models.cjs');
-const refs = require('./shim-surface/bundle-refs.cjs');
-const collect = require('./shim-surface/collect.cjs');
-const callSites = require('./shim-surface/call-sites.cjs');
-const { makePlan } = require('./shim-differential/plan.cjs');
-const { runDifferential } = require('./shim-differential/run.cjs');
-const { compareRuns } = require('./shim-differential/compare.cjs');
-const { judge, apiCells } = require('./shim-differential/judge.cjs');
-const known = require('./shim-differential/known.cjs');
-const nodeApi = require('./fidelity/matrix/node-api-cells.cjs');
-const { startedJudging } = require('./fidelity/matrix/report-cell.cjs');
+const { defineGuard, checkControl, checkGate, OK, BROKEN, SKIP } = require('../guard.cjs');
+const helper = require('../node-shim-helper.cjs');
+const models = require('../oracle-models.cjs');
+const refs = require('../shim-surface/bundle-refs.cjs');
+const collect = require('../shim-surface/collect.cjs');
+const callSites = require('../shim-surface/call-sites.cjs');
+const { makePlan } = require('../shim-differential/plan.cjs');
+const { runDifferential } = require('../shim-differential/run.cjs');
+const { compareRuns } = require('../shim-differential/compare.cjs');
+const { judge, apiCells } = require('../shim-differential/judge.cjs');
+const known = require('../shim-differential/known.cjs');
+const nodeApi = require('../fidelity/matrix/node-api-cells.cjs');
+const { startedJudging } = require('../fidelity/matrix/report-cell.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 // The modules the brief names, plus zlib (the bundle gzips its event batches with it).
 const SHIM_MODULES = ['fs', 'fs/promises', 'os', 'path', 'child_process', 'net', 'stream', 'events',
   'buffer', 'util', 'tty', 'process', 'zlib'];
@@ -91,7 +91,7 @@ function measure() {
   try { staged = models.stageProviderCli({ env: process.env }); } catch (e) { staged = { error: e.message }; }
   const skip = models.providerSkipReason(staged, 'no staged provider bundle (CLODE_PROVIDER_BIN): no carve to take the inventory from');
   if (skip) return (measured = { skip });
-  startedJudging('test/node-shim-differential.test.cjs');   // killed from here on, no node:* row keeps a match
+  startedJudging('test/shim/node-shim-differential.test.cjs');   // killed from here on, no node:* row keeps a match
   const graph = path.join(staged.cacheDir, 'cli.cjs');
   const cli = fs.existsSync(graph) ? graph : staged.cli;
   const { inventory, values } = inventoryOf(cli);
@@ -187,7 +187,7 @@ test('every inventoried API the table does not drive is named in BACKLOG.md', ()
   const text = fs.readFileSync(path.join(REPO, BACKLOG), 'utf8');
   const at = text.indexOf(`## ${known.BACKLOG_HEADING}`);
   const entry = text.slice(at, text.indexOf('\n## ', at + 4));
-  const T = require('./shim-differential/table.cjs');
+  const T = require('../shim-differential/table.cjs');
   const missing = Object.keys(T.UNCOVERED).filter((api) => !entry.includes(`\`${api}\``));
   assert.deepStrictEqual(missing, [], 'UNCOVERED APIs the BACKLOG entry does not list (in backticks)');
 });
@@ -206,7 +206,7 @@ test('control: a no-op fs/promises.unlink fails the gate', (t) => {
   try {
     const broken = path.join(dir, 'broken-exec.cjs');
     fs.writeFileSync(broken, `const fsp = require('fs/promises'); fsp.unlink = async () => {}; require('fs').promises.unlink = fsp.unlink;
-require(${JSON.stringify(require('./shim-differential/run.cjs').EXEC)});\n`);
+require(${JSON.stringify(require('../shim-differential/run.cjs').EXEC)});\n`);
     const runs = runDifferential({ cases, subject: m.subject, subjectExec: broken });
     const r = judge({ plan: { cases, findings: [], uncovered: [] }, runs });
     const named = r.findings.filter((f) => f.startsWith('fs/promises.unlink('));

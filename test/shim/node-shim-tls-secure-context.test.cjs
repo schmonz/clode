@@ -13,10 +13,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
-const CASES = require('./fixtures/tls-secure-context-cases.cjs');
-const NATIVE = require('./fixtures/tls-secure-context-native.json');
+const CASES = require('../fixtures/tls-secure-context-cases.cjs');
+const NATIVE = require('../fixtures/tls-secure-context-native.json');
 
 test('tls.createSecureContext({ca}) answers every case as native does, row for row', (t) => {
   if (skipUnlessTjs(t)) return;
@@ -35,9 +35,9 @@ test('tls.createSecureContext({ca}) answers every case as native does, row for r
 });
 
 test('native Bun still answers the createSecureContext cases as recorded', (t) => {
-  const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
+  const { resolveNativeOracle, runInNative } = require('../../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip(require('./provider-resolve.cjs').runnableNativeSkip()); return; }
+  if (!bin) { t.skip(require('../provider-resolve.cjs').runnableNativeSkip()); return; }
   const got = runInNative(bin, `return (${CASES.toString()})();`);
   assert.deepStrictEqual(got, NATIVE, 'native moved: re-record test/fixtures/tls-secure-context-native.json and review each row');
 });

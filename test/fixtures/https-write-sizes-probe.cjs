@@ -1,5 +1,5 @@
 'use strict';
-// Run unchanged under host node and under tjs + node-shim (test/node-shim-https-write-sizes.test.cjs). POSTs bodies
+// Run unchanged under host node and under tjs + node-shim (test/shim/node-shim-https-write-sizes.test.cjs). POSTs bodies
 // on both sides of the TLS record size (16 KiB), in the three shapes a caller writes a body in, to PROBE_PORT, while a
 // child process runs beside them (2.1.330's Datadog flush timed out on a turn whose Bash call ran `sleep 20`). Prints
 // one JSON row per request: what the server answered (bytes it received + their sha256), or TIMEOUT / the error.

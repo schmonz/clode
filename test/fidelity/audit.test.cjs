@@ -10,15 +10,15 @@ const REPO = path.resolve(__dirname, '..', '..');
 const RECIPE = () => fs.readFileSync(path.join(REPO, 'test/fidelity/RECIPE.md'), 'utf8');
 
 const SAMPLE = [
-  '| A1 | → theme persists | ok | platform | test/node-shim-fs.test.cjs |',
+  '| A1 | → theme persists | ok | platform | test/shim/node-shim-fs.test.cjs |',
   '| A2 | ? creds persist  | ok | platform | NEW |',
   '| D1 | → /quit exits    | ok | platform | NEW |',
-  '| J1 | → rc connects | ok | - | test/websocket-oracle.test.cjs |',
+  '| J1 | → rc connects | ok | - | test/shim/websocket-oracle.test.cjs |',
   '| J9 | → future | ok | - | NEW |',
 ].join('\n');
 
 test('audit flags regression rows with NEW or missing tests, ignores probes', () => {
-  const r = auditRows(SAMPLE, (p) => p === 'test/node-shim-fs.test.cjs' || p === 'test/websocket-oracle.test.cjs');
+  const r = auditRows(SAMPLE, (p) => p === 'test/shim/node-shim-fs.test.cjs' || p === 'test/shim/websocket-oracle.test.cjs');
   assert.deepStrictEqual(r.gaps.map((g) => g.id), ['D1', 'J9']); // A1/J1 guarded, A2 is a probe
   assert.deepStrictEqual(r.guarded, ['A1', 'J1']);
 });
@@ -55,7 +55,7 @@ test('every → row is reported by a provider, or is one of the rows known to be
 });
 
 test('a → row whose provider stops reporting it shows as unreported; a cited file that exists does not hide it', () => {
-  const recipe = '| C5 | → x | y | - | test/node-shim-truncate.test.cjs |\n| C7 | ? probe | y | - | NEW |';
+  const recipe = '| C5 | → x | y | - | test/shim/node-shim-truncate.test.cjs |\n| C7 | ? probe | y | - | NEW |';
   const by = (row) => ({ rows: { [row]: ['test/x.test.cjs'] }, refused: [] });
   const on = auditView(recipe, by('recipe:C5'));
   assert.deepStrictEqual([on.reported, on.unreported], [{ C5: ['test/x.test.cjs'] }, []]);

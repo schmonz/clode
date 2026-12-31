@@ -16,9 +16,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const FS_SRC = fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/fs.cjs'), 'utf8');
+const FS_SRC = fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/fs.cjs'), 'utf8');
 
 // An in-memory filesystem with the Windows CRT's rename and open contracts. Paths are compared as given.
 function crtFSS({ openFlags }) {
@@ -90,7 +90,7 @@ function loadShim(fsShimSrc, { platform, fss, env = {} }) {
   };
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  const req = require('./fs-shim-sandbox.cjs').shimRequire(sandbox);
+  const req = require('../fs-shim-sandbox.cjs').shimRequire(sandbox);
   // the shim's own path is per platform; a win32 load must not get this host's
   sandboxRequire = (id) => {
     if (/^(node:)?path$/.test(String(id))) return path[platform === 'win32' ? 'win32' : 'posix'];

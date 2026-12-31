@@ -4,8 +4,8 @@
 // native Claude: every input here is a literal built in this file.
 const test = require('node:test');
 const assert = require('node:assert');
-const { parseRanges, verifyText } = require('../scripts/lib/ucd.cjs');
-const { toRanges, toSpans, ambiguousFrom, eawAssigned, eawPredicted, widthDisagreements, describeDrift } = require('../scripts/gen-unicode-data.cjs');
+const { parseRanges, verifyText } = require('../../scripts/lib/ucd.cjs');
+const { toRanges, toSpans, ambiguousFrom, eawAssigned, eawPredicted, widthDisagreements, describeDrift } = require('../../scripts/gen-unicode-data.cjs');
 
 test('parseRanges reads single points, ranges and a sub-field', () => {
   const t = '0600..0605    ; Prepend # Cf   [6] ARABIC NUMBER SIGN..\n00AD          ; Control\n# c\n';
@@ -79,7 +79,7 @@ test('toSpans drops the value column; describeDrift names the code points a rege
 test('download retries, then names every failed attempt', async () => {
   const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
   const { pathToFileURL } = require('node:url');
-  const { download } = require('../scripts/lib/ucd.cjs');
+  const { download } = require('../../scripts/lib/ucd.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ucd-dl-'));
   try {
     const src = path.join(dir, 'src.txt'); fs.writeFileSync(src, '0041 ; L\n');
@@ -91,7 +91,7 @@ test('download retries, then names every failed attempt', async () => {
 });
 
 test('mapValues refuses a class name the generator does not know, even an inherited one', () => {
-  const { mapValues } = require('../scripts/gen-unicode-data.cjs');
+  const { mapValues } = require('../../scripts/gen-unicode-data.cjs');
   const t = { Linker: 1 };
   assert.strictEqual(mapValues([[0x94d, 0x94d, 'Linker']], t, 'InCB')[0x94d], 1);
   assert.throws(() => mapValues([[0x41, 0x41, 'Brand_New']], t, 'InCB'), /InCB: unknown value "Brand_New" at U\+0041/);
@@ -99,7 +99,7 @@ test('mapValues refuses a class name the generator does not know, even an inheri
 });
 
 test('emojiNotWidthBase files the Emoji native did not cap under the override, and refuses a broken probe', () => {
-  const { emojiNotWidthBase, propertySet } = require('../scripts/gen-unicode-data.cjs');
+  const { emojiNotWidthBase, propertySet } = require('../../scripts/gen-unicode-data.cjs');
   // emoji-data shape: propertySet reads one property's lines and nothing else.
   const emoji = propertySet('0023 ; Emoji # x\n00A9 ; Emoji # x\n203C ; Emoji # x\n2605 ; Extended_Pictographic # x\n', 'Emoji');
   assert.deepStrictEqual(toSpans(emoji), [0x23, 0x23, 0xa9, 0xa9, 0x203c, 0x203c]);
@@ -118,8 +118,8 @@ test('emojiNotWidthBase files the Emoji native did not cap under the override, a
 // generator needs a native at all — never a silent network fetch and never a red table.
 test('offline: a cold cache refuses without fetching, and the generator maps it to exit 3', async () => {
   const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
-  const { download, fetchVerified, UcdOfflineMiss } = require('../scripts/lib/ucd.cjs');
-  const { main, exitCodeFor } = require('../scripts/gen-unicode-data.cjs');
+  const { download, fetchVerified, UcdOfflineMiss } = require('../../scripts/lib/ucd.cjs');
+  const { main, exitCodeFor } = require('../../scripts/gen-unicode-data.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ucd-offline-'));
   try {
     await assert.rejects(download('https://www.unicode.org/Public/17.0.0/ucd/EastAsianWidth.txt', path.join(dir, 'x.txt'), { offline: true }),
@@ -145,7 +145,7 @@ test('offline: a cold cache refuses without fetching, and the generator maps it 
 test('readOnlyDir: a pinned copy there is used offline; a wrong one is passed over; nothing is written anywhere', async () => {
   const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
   const crypto = require('node:crypto');
-  const { fetchVerified, UcdOfflineMiss } = require('../scripts/lib/ucd.cjs');
+  const { fetchVerified, UcdOfflineMiss } = require('../../scripts/lib/ucd.cjs');
   const seed = fs.mkdtempSync(path.join(os.tmpdir(), 'ucd-seed-'));
   const own = fs.mkdtempSync(path.join(os.tmpdir(), 'ucd-own-'));
   const text = '# planted emoji-test\n';
@@ -173,13 +173,13 @@ test('readOnlyDir: a pinned copy there is used offline; a wrong one is passed ov
 
 test('the suite hands the real UCD cache over by name, and the text gates read it through test/ucd-input.cjs', () => {
   const fs = require('node:fs'); const path = require('node:path');
-  const { ucdInputOptions } = require('./ucd-input.cjs');
+  const { ucdInputOptions } = require('../ucd-input.cjs');
   const o = ucdInputOptions({ CLODE_TEST_UCD_CACHE: '/named/unicode', CLODE_OFFLINE: '1', CLODE_CACHE: '/suite/cache' });
   assert.deepStrictEqual(o, { cacheDir: path.join('/suite/cache', 'unicode'), offline: true, readOnlyDir: '/named/unicode' });
   assert.ok(process.env.CLODE_TEST_UCD_CACHE, 'suite-home.cjs sets CLODE_TEST_UCD_CACHE');
   // The freshness gate's generator is a product script: it gets the input as an argument, never a test env name.
   assert.match(fs.readFileSync(path.join(__dirname, 'unicode-data-fresh.test.cjs'), 'utf8'), /'--ucd-readonly', ro/);
-  for (const f of ['fidelity/text-differential.test.cjs', 'unicode-text.test.cjs']) {
+  for (const f of ['../fidelity/text-differential.test.cjs', 'unicode-text.test.cjs']) {
     const src = fs.readFileSync(path.join(__dirname, f), 'utf8');
     assert.match(src, /ucdInput\(/, `${f} reads its UCD input through test/ucd-input.cjs`);
     assert.doesNotMatch(src, /fetchVerified\(/, `${f} must not read the suite home's cache directly`);

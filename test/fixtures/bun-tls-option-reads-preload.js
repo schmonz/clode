@@ -1,5 +1,5 @@
 // Records which keys native Bun's fetch, WebSocket and Bun.FetchSession READ from a `tls` options object: the list
-// test/fixtures/bun-tls-option-reads-native.json holds, and test/node-shim-tls-options.test.cjs requires bun-shim's
+// test/fixtures/bun-tls-option-reads-native.json holds, and test/shim/node-shim-tls-options.test.cjs requires bun-shim's
 // fetch/WebSocket table (libexec/bun-shim.cjs _checkBunTls) to name in full.
 //
 // Re-record (no credentials, no network: the connection target is a closed local port; Bun reads the options while

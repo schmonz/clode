@@ -7,7 +7,7 @@
 // `[ERROR] CA certs: A bundled root does not parse: TypeError: not a function` (16 times in a live NetBSD/arm64
 // --debug-file log, 2026-11-23). Native parses them and logs nothing.
 //
-// WHAT IS REAL (each against host node on the same PEMs, test/node-shim-x509.test.cjs): the constructor (PEM or
+// WHAT IS REAL (each against host node on the same PEMs, test/shim/node-shim-x509.test.cjs): the constructor (PEM or
 // DER, string or bytes; node's errors for no PEM block, malformed DER and a non-bytes argument), raw, toString,
 // toJSON, serialNumber, fingerprint256, validFrom, validTo, validFromDate, validToDate, ca.
 //

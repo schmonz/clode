@@ -6,7 +6,7 @@
 // refused, and Map keys hashed megabytes.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const Lite = require('../libexec/node-shim/internal/buffer-lite.cjs').Buffer;
+const Lite = require('../../libexec/node-shim/internal/buffer-lite.cjs').Buffer;
 
 test('buffer-lite toString(enc, start, end) answers as node does, on a buffer and on a subarray of one', () => {
   const bytes = [0x41, 0xc3, 0xa9, 0x00, 0x7a, 0xe2, 0x82, 0xac, 0x0a, 0xff, 0x62];
@@ -23,12 +23,12 @@ test('buffer-lite toString(enc, start, end) answers as node does, on a buffer an
 // own bytes, from a buffer that is itself a view into a larger one (as ugrep's chunks are).
 test('rg-native\'s ugrep record parser answers under buffer-lite', () => {
   const real = globalThis.Buffer;
-  const key = require.resolve('../libexec/rg-native.cjs');
+  const key = require.resolve('../../libexec/rg-native.cjs');
   const cached = require.cache[key];
   delete require.cache[key];
   globalThis.Buffer = Lite;
   try {
-    const rgn = require('../libexec/rg-native.cjs');
+    const rgn = require('../../libexec/rg-native.cjs');
     const whole = Lite.from('JUNK' + 'a.txt\u00000 6\nsub/b.txt\u00003 9\nsub/b.txt\u000012 18\n', 'latin1');
     const got = rgn.parseUgrepRanges(whole.subarray(4));
     assert.deepStrictEqual([...got].map(([k, v]) => [k, v.map((m) => [m.start, m.end])]), [['a.txt', [[0, 6]]], ['sub/b.txt', [[3, 9], [12, 18]]]]);

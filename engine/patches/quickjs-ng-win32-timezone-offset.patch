@@ -3,7 +3,7 @@
 # WHY. QuickJS-ng's Windows branch asked GetTimeZoneInformation for the bias in force NOW and gave it to every date,
 # so a July time read in January (or the reverse) was an hour off, and it never read TZ. Native Bun and V8 answer
 # the zone's rules for each instant and honour TZ there. Windows CI 48207851039: under TZ=America/New_York fifteen
-# Date toLocale*String rows were four or five hours off native's (test/node-shim-intl.test.cjs).
+# Date toLocale*String rows were four or five hours off native's (test/shim/node-shim-intl.test.cjs).
 #
 # HOW. TZ set: ICU as Windows ships it (icu.dll, Windows 10 1903 and later, loaded from System32 by name), a
 # UCalendar for that zone (cached per thread, per TZ text), ZONE_OFFSET + DST_OFFSET at the instant. A zone ICU does

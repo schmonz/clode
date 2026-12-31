@@ -154,7 +154,7 @@ jobs:
           chmod +x "$bin"
           "$bin" --version
           echo "CLODE_TJS=$bin" >> "$GITHUB_ENV"
-      # Five rows in test/rg-to-ugrep.test.cjs drive the REAL ugrep/bfs and have
+      # Five rows in test/shim/rg-to-ugrep.test.cjs drive the REAL ugrep/bfs and have
       # logged "# SKIP needs bfs (not installed)" on every CI run this repo has
       # ever done, because no runner ships them. They pin MEASURED behaviour —
       # bfs keeps zero-length files, ugrep's -l drops them, `-L '$^'` lists

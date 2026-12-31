@@ -13,11 +13,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { graphemeBoundaries, clusterWidth, codePointWidth, escapeLayer, forEachCell, cellSgr, oscLink, textWidth, stringWidth, sliceAnsi,
-  wrapAnsi, joinsSpace, UNICODE_DATA } = require('../libexec/unicode-text.cjs');
-const { ucdInput } = require('./ucd-input.cjs');
-const { census, rngBias, assertCensus, firstSighting, intRng } = require('./shape-census.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const ucd = require('../scripts/lib/ucd.cjs');
+  wrapAnsi, joinsSpace, UNICODE_DATA } = require('../../libexec/unicode-text.cjs');
+const { ucdInput } = require('../ucd-input.cjs');
+const { census, rngBias, assertCensus, firstSighting, intRng } = require('../shape-census.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const ucd = require('../../scripts/lib/ucd.cjs');
 
 async function breakTest(t) {
   const ver = UNICODE_DATA.header.intl.unicode;   // uax29's version (graphemeBoundaries' default profile)
@@ -179,13 +179,13 @@ test('GB9c has two forms: uax29 (UAX #29 rev 49, Unicode 18.0) joins a Consonant
 
 test('the uax29 tables are the version linux native\'s Intl reports, and the rules have been read through it', () => {
   const h = UNICODE_DATA.header;
-  assert.strictEqual(h.intl.platform, require('../scripts/lib/native-intl.cjs').INTL_PLATFORM);
+  assert.strictEqual(h.intl.platform, require('../../scripts/lib/native-intl.cjs').INTL_PLATFORM);
   assert.ok(ucd.pins()[h.intl.unicode], `scripts/unicode-inputs.json pins Unicode ${h.intl.unicode}`);
   for (const [name, sha] of Object.entries(h.intl.ucdSha256)) assert.strictEqual(ucd.pins()[h.intl.unicode][name].sha256, sha, `${h.intl.unicode}/${name}`);
-  const { chooseIntl, rulesThrough } = require('../scripts/gen-unicode-data.cjs');
-  const src = require('node:fs').readFileSync(require.resolve('../libexec/unicode-text.cjs'), 'utf8');
+  const { chooseIntl, rulesThrough } = require('../../scripts/gen-unicode-data.cjs');
+  const src = require('node:fs').readFileSync(require.resolve('../../libexec/unicode-text.cjs'), 'utf8');
   const through = rulesThrough(src);
-  assert.ok(require('../scripts/lib/native-intl.cjs').compareVersions(h.intl.unicode, through) <= 0, `tables at ${h.intl.unicode}, rules through ${through}`);
+  assert.ok(require('../../scripts/lib/native-intl.cjs').compareVersions(h.intl.unicode, through) <= 0, `tables at ${h.intl.unicode}, rules through ${through}`);
   // THE TABLE-VERSION CHECK: the next Unicode a linux native's Intl reports is refused until pinned,
   // then until its rules are read; a darwin native keeps the header's version; nothing else moves it.
   const pins = { ...ucd.pins(), '19.0.0': {} };
@@ -199,7 +199,7 @@ test('the uax29 tables are the version linux native\'s Intl reports, and the rul
 });
 
 test('intlVerdict: same platform and version judges; same platform, new version is STALE; another platform is a different oracle', () => {
-  const { intlVerdict } = require('../scripts/lib/native-intl.cjs');
+  const { intlVerdict } = require('../../scripts/lib/native-intl.cjs');
   const h = { unicode: '18.0.0', icu: '79.1', platform: 'linux' };
   assert.deepStrictEqual(intlVerdict({ unicode: '18.0', icu: '79.1', platform: 'linux' }, h), { judge: true });
   assert.match(intlVerdict({ unicode: '19.0', icu: '80.1', platform: 'linux' }, h).stale, /now reports ICU 80\.1, Unicode 19\.0.*regenerate/);
@@ -873,7 +873,7 @@ test('CELL-SGR: ESC spellings, a parameter over 255 is whole, an identical re-op
 // Every expectation is native 2.1.278's, measured 2026-09-25: CellSegmenter's `uris` entry for
 // the cell after the sequence (through escapeLayer, as bun-shim reads it: the OSCs it records,
 // judged by oscLink), and Bun.sliceAnsi's answer for the same sequences. CELL-LINK, which is
-// the shim's, is pinned in test/bun-shim-cell-segmenter.test.cjs.
+// the shim's, is pinned in test/shim/bun-shim-cell-segmenter.test.cjs.
 const LINKS = (s) => escapeLayer(s).sequences.filter((q) => q.kind === 'osc').map((q) => oscLink(q.params, q.final));
 
 test('OSC-8: `8;`, parameters to the next `;`, the URI verbatim, ended by BEL, U+009C or ESC \\', () => {
@@ -1214,7 +1214,7 @@ function wrapMutantModule(src, file) {
   return m.exports;
 }
 function readWrapMutants(mutants = WRAP_MUTANTS) {
-  const file = path.join(__dirname, '..', 'libexec', 'unicode-text.cjs');
+  const file = path.join(__dirname, '../..', 'libexec', 'unicode-text.cjs');
   const src = require('node:fs').readFileSync(file, 'utf8');
   return { mutants: mutants.map(([name, from, to]) => (src.split(from).length !== 2
     ? { name, moved: true } : { name, wrap: wrapMutantModule(src.replace(from, to), file).wrapAnsi })) };

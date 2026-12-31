@@ -3,7 +3,7 @@
 // CellSegmenter cell is compared against. Pure: no native, no tjs. The native half is the
 // CLI itself (task 4b ran it to 0 differences on every corpus against 2.1.278). The rules
 // themselves live in libexec/unicode-text.cjs (escapeLayer, forEachCell), each pinned by a
-// same-named test in test/unicode-text.test.cjs; this checks the CLI goes through them.
+// same-named test in test/shim/unicode-text.test.cjs; this checks the CLI goes through them.
 const test = require('node:test');
 const assert = require('node:assert');
 const { ourCells, main } = require('../scripts/cell-profile-diff.cjs');

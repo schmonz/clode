@@ -23,7 +23,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync, execFileSync } = require('node:child_process');
-const { tjsPath, skipUnlessTjs, LOADER } = require('./node-shim-helper.cjs');
+const { tjsPath, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
 
 const writeProg = (name, body) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-signals-'));

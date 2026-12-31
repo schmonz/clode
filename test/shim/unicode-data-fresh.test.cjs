@@ -18,11 +18,11 @@ const fs = require('node:fs');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 const assert = require('node:assert');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { resolveNativeOracle, nativeVersion } = require('../scripts/lib/native-oracle.cjs');
-const { ucdInputOptions } = require('./ucd-input.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { resolveNativeOracle, nativeVersion } = require('../../scripts/lib/native-oracle.cjs');
+const { ucdInputOptions } = require('../ucd-input.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const GEN = path.join(REPO, 'scripts', 'gen-unicode-data.cjs');
 
 // The generated header of `src`, or the problem that stops it being read. A missing or

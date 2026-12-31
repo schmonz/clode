@@ -12,7 +12,7 @@ const impl = feross && feross.Buffer
 // read with node's lenient rules), in place of feross's base64-js and hex loops. feross 6.0.3 also has no
 // base64url at all ("Unknown encoding: base64url"; the bundle decodes Remote Control "work secrets" with it),
 // sizes base64 by decoding it rather than by node's length estimate, ignores toString's range for base64url, and
-// reads '1g' as hex 01; test/node-shim-buffer-codec.test.cjs holds every member below to host node's answers.
+// reads '1g' as hex 01; test/shim/node-shim-buffer-codec.test.cjs holds every member below to host node's answers.
 // buffer-lite calls the codec itself. The one path left on base64-js is feross's own byte COUNT inside the
 // deprecated `Buffer(string, encoding)` constructor; the bytes it then writes come through write() below.
 // Idempotent guard so re-require never double-wraps.
@@ -142,7 +142,7 @@ if (impl && typeof impl.isAscii !== 'function') {
 // 4294967296 and MAX_STRING_LENGTH 2147483647; QuickJS-ng cannot reach either, so claiming them would promise a
 // buffer or string this engine refuses. Its string limit is JS_STRING_LEN_MAX, (1 << 30) - 1 (quickjs.c; 'x'.repeat
 // past it throws RangeError "string too long" since quickjs-ng 0.17, "invalid string length" before), and an ArrayBuffer, hence a Buffer, is capped at INT32_MAX ("invalid array
-// buffer length"). test/node-shim-buffer-isascii.test.cjs proves both edges under tjs and re-asks native's numbers.
+// buffer length"). test/shim/node-shim-buffer-isascii.test.cjs proves both edges under tjs and re-asks native's numbers.
 if (impl) {
   const MAX_LENGTH = 2147483647;
   const MAX_STRING_LENGTH = 1073741823;

@@ -5,7 +5,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const nodeUrl = require('node:url');
-const shimUrl = require('../libexec/node-shim/modules/url.cjs');
+const shimUrl = require('../../libexec/node-shim/modules/url.cjs');
 
 const CASES = [
   'file:///D:/a/b%20c/x.cjs', 'file:///C:/', 'file://server/share/f', 'file:///d:/x/./y', 'file:///a/b',

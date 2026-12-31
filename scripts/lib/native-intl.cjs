@@ -1,7 +1,7 @@
 'use strict';
 // Which Intl.Segmenter a native Claude carries, and whether it is the one libexec/unicode-text.cjs's
 // `uax29` profile was generated from: the ONE answer scripts/gen-unicode-data.cjs,
-// scripts/cell-profile-diff.cjs, test/unicode-data-fresh.test.cjs and
+// scripts/cell-profile-diff.cjs, test/shim/unicode-data-fresh.test.cjs and
 // test/fidelity/text-differential.test.cjs all act on.
 //
 // INTL-FOLLOWS-BUNDLED-ICU (oracle choice). Native's Intl.Segmenter is JSC over ICU, and the

@@ -4,7 +4,7 @@
 //     function Sub(opts) { Base.call(this, opts); }  util.inherits(Sub, Base);
 // initializes `this` as a Base. This shim writes them as ES classes, which throw "class constructors must be invoked
 // with 'new'" there instead: on a real Linux box (2026-11-25) every Remote Control session create failed with exactly
-// that, before a byte left the machine. test/node-shim-callable.test.cjs holds every such constructor node exports to
+// that, before a byte left the machine. test/shim/node-shim-callable.test.cjs holds every such constructor node exports to
 // node's answer.
 //
 // HOW: callable(C) is C behind a Proxy whose call trap constructs C ON THE CALLER'S OBJECT. A derived class's `this`

@@ -105,8 +105,8 @@ const PLACED = {
   // node-shim-oracle: CLODE_TJS + the staged provider + the seeded pinned carve.
   'shim-surface': { jobs: ['node-shim-oracle'], why: `${NO_ENGINE}; it measures the shim under the engine quaude ships` },
   'node-shim-differential': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin'], why: NO_ENGINE },
-  // The Intl members the carve names, judged on the engine's Intl (test/node-shim-intl.test.cjs, 4be962a); both
-  // oracle jobs run it through their test/node-shim-*.test.cjs glob and passed it in run 44991586139.
+  // The Intl members the carve names, judged on the engine's Intl (test/shim/node-shim-intl.test.cjs, 4be962a); both
+  // oracle jobs run it through their test/shim/node-shim-*.test.cjs glob and passed it in run 44991586139.
   'intl-members-the-bundle-names': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin'], why: NO_ENGINE },
   'node-shim-wall-tripwires': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin'], why: NO_STAGE },
   'zstd-gap-carved-walls': { jobs: ['node-shim-oracle'], why: NO_STAGE },
@@ -242,14 +242,14 @@ const FILES = {
     'linux-x64-blink': ['the real PIN: every fallback musl-loader source yields the pinned loader'],
   } },
   // node-shim-oracle: added there (task-8, observability Task 5) because the suite cannot run them.
-  'test/shim-surface.test.cjs': { jobs: ['node-shim-oracle'] },
+  'test/shim/shim-surface.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/guard-subcommands-gate.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/runtimes/tjs/engine-regexp-reuse.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/runtimes/tjs/engine-regexp-captures.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/build-gates/dep-closure-gates.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/build-gates/lexical-code-mask.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/build-gates/renameable-positions.test.cjs': { jobs: ['node-shim-oracle'] },
-  'test/zlib-zstd-stream-gap.test.cjs': { jobs: ['node-shim-oracle'] },
+  'test/shim/zlib-zstd-stream-gap.test.cjs': { jobs: ['node-shim-oracle'] },
   'test/fidelity/regexp-capture-census.test.cjs': { jobs: ['node-shim-oracle'] },
   // quaude's --debug log read beside naude's (2026-11-23): needs the engine and the staged provider.
   'test/fidelity/debug-log-errors.test.cjs': { jobs: ['node-shim-oracle'] },
@@ -259,38 +259,38 @@ const FILES = {
   'test/keychain-capability.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
   // axios through node-shim's http client vs host node (the 2026-11-22 /login failure); needs an engine and the
   // test harness's axios, which node-shim-oracle-darwin installs before its oracle step.
-  'test/zlib-axios-oracle.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
+  'test/shim/zlib-axios-oracle.test.cjs': { jobs: ['node-shim-oracle-darwin'] },
   // The node-shim oracles' two accepted skips, by name (each job's "skipped 2").
   // The macOS-branch row runs in node-shim-oracle-darwin, on the darwin provider it installs (2026-12-07); the others
   // stage a linux or windows carve.
-  'test/node-shim-agentic.test.cjs': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin', 'windows-amd64-tests',
+  'test/shim/node-shim-agentic.test.cjs': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin', 'windows-amd64-tests',
     'windows-arm64-tests'], jobSkips: Object.fromEntries(['node-shim-oracle', 'windows-amd64-tests', 'windows-arm64-tests'].map((j) => [j, {
     'a darwin-carved quaude takes the macOS branch (managed-settings under /Library)':
       'needs a darwin-carved provider (CLODE_DARWIN_PROVIDER_BIN): this job stages its own platform\'s carve',
   }])) },
-  'test/node-shim-roundtrip.test.cjs': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin', 'windows-amd64-tests',
+  'test/shim/node-shim-roundtrip.test.cjs': { jobs: ['node-shim-oracle', 'node-shim-oracle-darwin', 'windows-amd64-tests',
     'windows-arm64-tests'], skips: {
     'LIVE finale: -p against api.anthropic.com (opt-in)': 'opt-in (CLODE_LIVE_ROUNDTRIP): real tokens, never in CI',
   } },
   // The Windows jobs: the node-shim oracles on the real Windows kernels, and the ConPTY TUI.
-  'test/node-shim-fs-stat-identity.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
-  'test/node-shim-os-devnull.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
+  'test/shim/node-shim-fs-stat-identity.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
+  'test/shim/node-shim-os-devnull.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
   // readlinkSync (EINVAL for a plain directory, a junction's target) and process.resourceUsage() on the real Windows
   // kernels: their engine bindings were ENOSYS / absent there, and 2.1.330's Edit permission check reads the first.
-  'test/node-shim-fs-readlink.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
-  'test/node-shim-fs-noinherit.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
-  'test/node-shim-fs-readdir.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
-  'test/node-shim-fs-exclusive-win32.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
-  'test/node-shim-resource-usage.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
+  'test/shim/node-shim-fs-readlink.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
+  'test/shim/node-shim-fs-noinherit.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
+  'test/shim/node-shim-fs-readdir.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
+  'test/shim/node-shim-fs-exclusive-win32.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
+  'test/shim/node-shim-resource-usage.test.cjs': { jobs: ['windows-amd64-tests', 'windows-arm64-tests'] },
   // os.getPriority/setPriority through real PowerShell on the real Windows kernel; the POSIX nice(1) row skips there.
-  'test/node-shim-os-priority.test.cjs': { jobs: ['windows-amd64-tests'], skips: {
+  'test/shim/node-shim-os-priority.test.cjs': { jobs: ['windows-amd64-tests'], skips: {
     'os.getPriority/setPriority under quaude answer as host node does, both under nice -n 5':
       'nice(1) is POSIX; the real-PowerShell row in the same file judges Windows',
   } },
   // node-shim's pty rows for process.execve and spawnSync stdio:'inherit' (the /tui relaunch): out of the oracles'
   // glob with node-shim-tty (ORACLE_EXCLUDE), run by name where node-pty is installed and preflighted.
-  'test/node-shim-tty-execve.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
-  'test/node-shim-tty.test.cjs': { jobs: ['windows-amd64-tui'], skips: {
+  'test/shim/node-shim-tty-execve.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
+  'test/shim/node-shim-tty.test.cjs': { jobs: ['windows-amd64-tui'], skips: {
     'process.stdout emits resize with updated columns on SIGWINCH': 'SIGWINCH/resize N/A on Windows ConPTY (node emits none either)',
   } },
   // fidelity-matrix: the matrix's own tests, whose live halves need the five carves or the Nodes naude embeds.
@@ -316,21 +316,21 @@ const FILES = {
   } },
   'test/fidelity/reset-invisibility.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/native-oracle.test.cjs': { jobs: ['linux-x64-pty'] },
-  'test/unicode-data-fresh.test.cjs': { jobs: ['linux-x64-pty'] },
-  'test/unicode-text.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/shim/unicode-data-fresh.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/shim/unicode-text.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/text-differential.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/fidelity/paint-differential.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/build-gates/text-probe-gates.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/build-gates/paint-probe-gates.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/build-gates/reset-patch-gates.test.cjs': { jobs: ['linux-x64-pty'] },
-  'test/bun-slice-ansi-arity.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/shim/bun-slice-ansi-arity.test.cjs': { jobs: ['linux-x64-pty'] },
   // node-shim-oracle-darwin runs it too, for its macOS-only row (2026-12-07): every other job skipped that one.
   'test/fidelity/rg-differential.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'], jobSkips: { 'linux-x64-pty': {
     'RG-MMAP-EVERYWHERE: macOS native in a tree with a quote and a non-ASCII letter prints its record as inTree spells it (native, macOS)':
       'macOS only: it judges the macOS native\'s own record of the RG-MMAP-EVERYWHERE divergence (node-shim-oracle-darwin runs it)',
   } } },
   // (every onlyOn('darwin') file is node-shim-oracle-darwin's, derived below FILES; this entry adds its accepted skips)
-  'test/rg-native.test.cjs': { jobs: ['node-shim-oracle-darwin'], jobSkips: { 'node-shim-oracle-darwin': {
+  'test/shim/rg-native.test.cjs': { jobs: ['node-shim-oracle-darwin'], jobSkips: { 'node-shim-oracle-darwin': {
     'RG-SPAWN-CWD: rg spawned with cwd /proc/self/fd/N searches that directory, as the 2.1.283 bundle on Linux spawns it (both twins)':
       'darwin has no /proc: the bundle passes such a cwd on Linux only (linux-x64-pty\'s rg rows are Linux\'s)',
     'RG-PID-FD: a file named /proc/<our pid>/fd/N is searched as the file it is, both twins (Linux)':
@@ -345,7 +345,7 @@ const FILES = {
   'test/fidelity/webfetch.test.cjs': { jobs: ['linux-x64-pty', 'node-shim-oracle-darwin'] },
   'test/build-gates/rg-regex-gates.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/build-gates/rg-types-gates.test.cjs': { jobs: ['linux-x64-pty'] },
-  'test/rg-spawn.test.cjs': { jobs: ['linux-x64-pty'] },
+  'test/shim/rg-spawn.test.cjs': { jobs: ['linux-x64-pty'] },
   // Both branches run here: the D2 row hides bubblewrap and socat from its turns' PATH (2026-12-07).
   'test/fidelity/agentic-sandbox-fail-closed.test.cjs': { jobs: ['linux-x64-pty'] },
 };
@@ -357,7 +357,7 @@ for (const f of require('./platform-only.cjs').filesOnlyOn('darwin')) {
 }
 
 // EVERY FILE A DECLARED JOB RUNS IS JUDGED BY NAME (final review, M7). The node-shim oracles run a glob,
-// test/node-shim-*.test.cjs minus their EXCLUDE (node-shim-tty), and used to hold the files only by an anonymous
+// test/shim/node-shim-*.test.cjs minus their EXCLUDE (node-shim-tty), and used to hold the files only by an anonymous
 // `skipped N` count: a third legitimate skip (a Windows-only row) turned it red (CI run 44629240081), and a renamed
 // skip could have kept it green. Each globbed file is now in FILES for both oracles, derived from the same glob the
 // steps run; ci-gate-placement refuses a file any declared job runs that FILES does not judge (UNJUDGED below is the
@@ -374,7 +374,7 @@ for (const rel of shimOracleFiles(REPO)) {
   for (const id of ORACLES) if (!e.jobs.includes(id)) e.jobs.push(id);
 }
 // Off Windows the real-PowerShell row skips (and on windows-amd64-tests the POSIX nice(1) row does).
-FILES['test/node-shim-os-priority.test.cjs'].skips['os.getPriority/setPriority under quaude answer as host node does on the real Windows kernel (PowerShell, no fakes)'] =
+FILES['test/shim/node-shim-os-priority.test.cjs'].skips['os.getPriority/setPriority under quaude answer as host node does on the real Windows kernel (PowerShell, no fakes)'] =
   'Windows only: the POSIX nice(1) row in the same file judges the oracles\' platforms';
 // node-shim-oracle's online step (it runs under the reporter for exactly this).
 FILES['test/bootstrap-engine-online.test.cjs'] = { jobs: ['node-shim-oracle'] };
@@ -446,7 +446,7 @@ function jobBlocks(yaml) {
   at.forEach((h, k) => out.set(h[1], y.slice(h.index, k + 1 < at.length ? at[k + 1].index : y.length)));
   return out;
 }
-// Does a job's text run `file`? Named outright, or by a glob token (test/node-shim-*.test.cjs).
+// Does a job's text run `file`? Named outright, or by a glob token (test/shim/node-shim-*.test.cjs).
 // A run line may name its files through a DERIVING command; these are the ones, with what each yields (computed once,
 // at load, like FILES's own derived entries).
 const DERIVED_LISTS = { darwin: require('./platform-only.cjs').filesOnlyOn('darwin') };
@@ -1046,8 +1046,8 @@ for (const [name, p] of Object.entries(PLACED)) {
   else RELEASE_EXEMPT[name] = `placed in ci.yml's ${p.jobs.join(', ')} (${p.why}); release.yml has no such job`;
 }
 const RELEASE_FILES = {
-  'test/node-shim-crypto.test.cjs': { jobs: [BE_ORACLE] },
-  'test/url-characterization.test.cjs': { jobs: [BE_ORACLE] },
+  'test/shim/node-shim-crypto.test.cjs': { jobs: [BE_ORACLE] },
+  'test/shim/url-characterization.test.cjs': { jobs: [BE_ORACLE] },
 };
 for (const [file, f] of Object.entries(FILES)) {
   const here = (f.jobs || []).filter((id) => RELEASE_IDS.has(id));

@@ -89,7 +89,7 @@ R="/tmp/$C"
 ssh "$HOST" "mkdir -p $R"
 scp -q "$WORK/src.tgz" "$WORK/inside.sh" "$WORK/eng/tjs" "$HOST:$R/"
 # IPv6 on, as a GitHub container has it: musl then sorts localhost ::1 first, which
-# test/node-shim-connect-multiple.test.cjs needs (docker's default here gave 127.0.0.1 first, measured 2026-12-07).
+# test/shim/node-shim-connect-multiple.test.cjs needs (docker's default here gave 127.0.0.1 first, measured 2026-12-07).
 ssh "$HOST" "zsh -lc 'docker run -d --name $C --sysctl net.ipv6.conf.all.disable_ipv6=0 node:$NODEV-alpine sleep 7200 >/dev/null \
   && docker cp $R/src.tgz $C:/src.tgz && docker cp $R/tjs $C:/tjs && docker cp $R/inside.sh $C:/inside.sh \
   && docker exec $C sh /inside.sh; docker cp $C:/w/oracle.log $R/oracle.log; docker cp $C:/w/records.jsonl $R/records.jsonl 2>/dev/null; docker cp $C:/w/dump.json $R/dump.json 2>/dev/null; docker rm -f $C >/dev/null'"

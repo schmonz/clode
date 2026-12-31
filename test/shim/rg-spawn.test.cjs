@@ -5,12 +5,12 @@ const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
 const cp = require('node:child_process');
-const bun = require('../libexec/bun-shim.cjs');
-const { tjsPath, runLoader } = require('./node-shim-helper.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { writeFakeUgrep } = require('./rg-fake-ugrep.cjs');
+const bun = require('../../libexec/bun-shim.cjs');
+const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { writeFakeUgrep } = require('../rg-fake-ugrep.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const SHIM = path.join(REPO, 'libexec', 'bun-shim.cjs');
 
 // These drive the REAL spawn path against an executable ugrep stub — a `#!/bin/sh`
@@ -226,7 +226,7 @@ guardTests(defineGuard({
 // parseRgRefusal. That the bundle's consumer shows it to the model as an error, and not as
 // "no results", is judged against the consumer's own regex, read from the pinned carve:
 // test/build-gates/rg-probe-gates.test.cjs. No copy of that regex lives in a test.
-const { parseRgRefusal } = require('../libexec/rg-native.cjs');
+const { parseRgRefusal } = require('../../libexec/rg-native.cjs');
 
 function assertRefused(a, what, flagOrApplet) {
   assert.doesNotMatch(a.out + a.err, /HOST-RG-CALLED/, `${what} ran the HOST rg`);
@@ -260,7 +260,7 @@ test('no ugrep on this host: every rg is refused naming ugrep, and the host rg s
 // ugrep rejecting what it was asked (rc >= 2, nothing printed) is a refusal too: the Grep tool's
 // `--max-columns 500` made ugrep do exactly that under the old translation, and the model read the rc 2 as
 // "No files found" in every files and count call (report-grep.md). A search is quaude's rg's own now
-// (--max-columns: RG-MAX-COLUMNS, test/rg-native.test.cjs), and ugrep runs only its match pass, so the
+// (--max-columns: RG-MAX-COLUMNS, test/shim/rg-native.test.cjs), and ugrep runs only its match pass, so the
 // claim is made of that pass.
 test('ugrep rejecting the match pass reaches the caller as a refusal naming what ugrep said', posixExec, () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-rejected-'));
@@ -279,7 +279,7 @@ test('ugrep rejecting the match pass reaches the caller as a refusal naming what
 });
 
 test('rgRefusal: rc 2, nothing on stdout, the flag and reason on stderr; parseRgRefusal reads it back', () => {
-  const { rgRefusal } = require('../libexec/rg-native.cjs');
+  const { rgRefusal } = require('../../libexec/rg-native.cjs');
   const r = rgRefusal('quaude answers rg with x', { flag: '--json' });
   assert.strictEqual(r.status, 2);
   assert.strictEqual(r.stdout.length, 0);
@@ -527,7 +527,7 @@ test('rg child: killed only when kill() delivered, so a late kill keeps the rc-2
 
 // isRgExe: every spelling a host's rg may take, on every OS (a pure check: no Windows box needed).
 test('isRgExe: rg by basename, with any PATHEXT extension, either separator, a drive prefix; nothing else', () => {
-  const { isRgExe } = require('../libexec/rg-native.cjs');
+  const { isRgExe } = require('../../libexec/rg-native.cjs');
   for (const f of ['rg', '/opt/pkg/bin/rg', 'C:\\tools\\rg.exe', 'C:\\tools\\RG.EXE', 'C:rg', 'rg.cmd', 'D:\\x\\rg.bat',
     'C:/ProgramData/chocolatey/bin/rg.COM', 'a\\rg', '..\\bin\\rg.Cmd']) {
     assert.strictEqual(isRgExe(f), true, f);

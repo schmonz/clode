@@ -19,7 +19,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 function prog(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-fswatch-'));
@@ -333,7 +333,7 @@ test('a watchFile poller idle-stops (and the process exits) even with a pile of 
 test('an unref\'d interval FIRES beside a watchFile poller, and the process still exits (RECIPE G6, matches node)', (t) => {
   if (skipUnlessTjs(t)) return;
   const { spawnSync } = require('node:child_process');
-  const { engineSpawn, LOADER } = require('./node-shim-helper.cjs');
+  const { engineSpawn, LOADER } = require('../node-shim-helper.cjs');
   const body = `
     const fs = require('node:fs');
     let fired = 0;

@@ -4,10 +4,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 const loaderSrc = fs.readFileSync(
-  path.join(__dirname, '..', 'libexec/node-shim/loader.cjs'), 'utf8');
+  path.join(__dirname, '../..', 'libexec/node-shim/loader.cjs'), 'utf8');
 
 // Extract the marker-delimited path-helper block and eval it with a mocked
 // Windows `navigator` + `tjs`, so we test the REAL loader source in isolation.
@@ -144,18 +144,18 @@ const guard = defineGuard({
   floor: 23,
   read: () => ({
     sources: {
-      cpSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/child_process.cjs'), 'utf8'),
-      plSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/path-lookup.cjs'), 'utf8'),
-      osSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/os.cjs'), 'utf8'),
-      procSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/process.cjs'), 'utf8'),
-      idSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/internal/identity.cjs'), 'utf8'),
-      urlSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/modules/url.cjs'), 'utf8'),
-      loaderSrc2: fs.readFileSync(path.join(__dirname, '..', 'libexec/node-shim/loader.cjs'), 'utf8'),
+      cpSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/child_process.cjs'), 'utf8'),
+      plSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/path-lookup.cjs'), 'utf8'),
+      osSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/os.cjs'), 'utf8'),
+      procSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/process.cjs'), 'utf8'),
+      idSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/internal/identity.cjs'), 'utf8'),
+      urlSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/modules/url.cjs'), 'utf8'),
+      loaderSrc2: fs.readFileSync(path.join(__dirname, '../..', 'libexec/node-shim/loader.cjs'), 'utf8'),
       // fs.cjs and the recursive-mkdir walk it hands its filesystem to (internal/mkdirp.cjs, 2026-12-14)
       fsSrc: ['libexec/node-shim/modules/fs.cjs', 'libexec/node-shim/internal/mkdirp.cjs']
-        .map((f) => fs.readFileSync(path.join(__dirname, '..', f), 'utf8')).join('\n'),
-      buildSrc: fs.readFileSync(path.join(__dirname, '..', 'libexec/clode-build.cjs'), 'utf8'),
-      buildTjsSrc: fs.readFileSync(path.join(__dirname, '..', 'scripts/build-tjs.cjs'), 'utf8'),
+        .map((f) => fs.readFileSync(path.join(__dirname, '../..', f), 'utf8')).join('\n'),
+      buildSrc: fs.readFileSync(path.join(__dirname, '../..', 'libexec/clode-build.cjs'), 'utf8'),
+      buildTjsSrc: fs.readFileSync(path.join(__dirname, '../..', 'scripts/build-tjs.cjs'), 'utf8'),
     },
   }),
   scan: scanWinShimGuards,
@@ -178,7 +178,7 @@ const guard = defineGuard({
 });
 guardTests(guard);
 
-const { resolveBuildOut } = require(path.join(__dirname, '..', 'libexec/clode-build.cjs'));
+const { resolveBuildOut } = require(path.join(__dirname, '../..', 'libexec/clode-build.cjs'));
 
 test('clode-build: a windows target output ends in .exe (default and explicit --out)', () => {
   // Behavioral (was a source-grep for the old inline `win32 ? '.exe'`): the .exe

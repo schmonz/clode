@@ -7,8 +7,8 @@
 // forced-win32: spawn-injected: no test here spawns; each compares two flag tables and parses an argv in-process
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { RG_VALUE_FLAGS } = require('../scripts/lib/rg-probe.cjs');
-const rgn = require('../libexec/rg-native.cjs');
+const { RG_VALUE_FLAGS } = require('../../scripts/lib/rg-probe.cjs');
+const rgn = require('../../libexec/rg-native.cjs');
 
 test('every value flag quaude\'s rg reads is one the carve-argv reader takes a value for, its placeholder accepted', () => {
   assert.ok(rgn.RG_VALUE_FLAG_NAMES.length >= 28, `${rgn.RG_VALUE_FLAG_NAMES.length} flags`);

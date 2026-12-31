@@ -10,7 +10,7 @@
 // the whole reason naude is an ORACLE: a divergence visible under quaude and not
 // under naude is isolated, by construction, to the node-on-quickjs layer. Every
 // naude-vs-quaude differential in this repo spends its credibility on it —
-// test/oracle-binaries.test.cjs, test/node-shim-roundtrip-oracle.test.cjs, the whole
+// test/oracle-binaries.test.cjs, test/shim/node-shim-roundtrip-oracle.test.cjs, the whole
 // of test/fidelity/.
 //
 // Until this file, NOTHING asserted it. It held by construction, and only that:

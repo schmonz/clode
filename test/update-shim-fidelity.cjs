@@ -7,7 +7,7 @@
 //   node test/update-shim-fidelity.cjs  # rewrite the snapshot
 // then review `git diff test/shim-fidelity.json`.
 //
-// Uses the SAME compute() as test/shim-fidelity.test.cjs (test/shim-fidelity-lib.cjs), so
+// Uses the SAME compute() as test/shim/shim-fidelity.test.cjs (test/shim-fidelity-lib.cjs), so
 // a clean run with unchanged deps reproduces the JSON byte-for-byte.
 const fs = require('node:fs');
 const path = require('node:path');

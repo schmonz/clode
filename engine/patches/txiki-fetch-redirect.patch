@@ -4,7 +4,7 @@
 # Proxy-Authorization and Cookie there. It also turned PUT and DELETE into GET at a 301 or 302, kept Content-Type on the
 # bodiless GET, took any 3xx with a Location for a redirect, failed one without a Location (a bare 304 was a network
 # error), and never said Response.redirected. node (undici) and native Bun agree with each other on all of it, method by
-# method and status by status (measured 2026-12-27: test/fetch-redirect.test.cjs).
+# method and status by status (measured 2026-12-27: test/shim/fetch-redirect.test.cjs).
 #
 # WHAT. http-client.js: only 301, 302, 303, 307 and 308 with a Location redirect, anything else is delivered; crossing
 # origins drops the four credential headers for good (they do not come back with the first origin); 301/302 change POST to

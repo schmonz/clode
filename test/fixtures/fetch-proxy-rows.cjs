@@ -1,12 +1,12 @@
 'use strict';
-// THE PROXY ROWS (test/fetch-proxy.test.cjs): what Bun's fetch and WebSocket DO with a proxy, observed from both ends:
+// THE PROXY ROWS (test/shim/fetch-proxy.test.cjs): what Bun's fetch and WebSocket DO with a proxy, observed from both ends:
 // what the caller got (a status, or an error's name/code/message, or a WebSocket's events) and what arrived AT the
 // proxy (test/fixtures/proxy-server.cjs records every request line and its proxy headers). A client-side answer alone
 // cannot tell "through the proxy" from "direct"; the proxy's log can.
 //
 // Native Bun's answers are RECORDED (test/fixtures/fetch-proxy-native.json): run inside native Claude Code's Bun as a
 // preload, with the servers fetch-proxy.test.cjs starts (re-record: FETCH_PROXY_RECORD=<native claude> node
-// test/run.mjs test/fetch-proxy.test.cjs, which rewrites the fixture). The test runs this same file under the tjs
+// test/run.mjs test/shim/fetch-proxy.test.cjs, which rewrites the fixture). The test runs this same file under the tjs
 // loader with bun-shim loaded, against fresh servers, and compares. Every fetch says keepalive: false: native Bun pools
 // connections (a direct one, or a tunnel) and a pooled one would be reused by the next row without reaching the proxy.
 //

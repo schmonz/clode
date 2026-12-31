@@ -8,7 +8,7 @@ records a real `POST …/v1/messages`. No TUI, no branded wall, no bare error,
 no hang. Proven fully OFFLINE against the mock (no key). The gated LIVE finale
 (Task 5) is left for a key-holder.
 
-- Host node: `node` v26.3.0 (pkgsrc) — reference oracle (`test/node-shim-roundtrip-oracle.test.cjs`).
+- Host node: `node` v26.3.0 (pkgsrc) — reference oracle (`test/shim/node-shim-roundtrip-oracle.test.cjs`).
 - tjs: `build/tjs/tjs` — pinned txiki.js v26.6.0 + quickjs-ng v0.15.1, **three**
   patches (`js_exepath`, `__tjs_fs_sync`, `txiki-default-stack-size` 4MB). **No
   new patch and NO stack bump were needed for M3.**
@@ -87,7 +87,7 @@ hit them:
    function`. Loader now returns a Node-shaped Timeout/Immediate handle
    (`ref`/`unref`/`hasRef`/`refresh` + `Symbol.toPrimitive`→id); `clearTimeout`/
    `clearInterval` accept the handle or a raw number.
-   Test: `test/node-shim-timers-handle.test.cjs`.
+   Test: `test/shim/node-shim-timers-handle.test.cjs`.
    DIVERGENCE: `ref`/`unref` do NOT change loop liveness (txiki exposes no
    per-timer ref control) — no-ops returning the handle; `hasRef` tracks the
    last call.
@@ -99,7 +99,7 @@ hit them:
    action before the Messages POST** (the single largest blocker: no error, just
    an early return that let commander settle). Changed to `undefined`; `exit()`
    already falls back through `?? 0`.
-   Test: `test/node-shim-core.test.cjs` (process.exitCode row).
+   Test: `test/shim/node-shim-core.test.cjs` (process.exitCode row).
 
 3. **`events.setMaxListeners` (module-level)** (commit `a460330`).
    Only the EventEmitter *instance* method existed. The bundle's
@@ -108,27 +108,27 @@ hit them:
    not a function` → crashed session loading (`Stu`) before the round-trip.
    Added module-level `setMaxListeners`/`getMaxListeners` (accepts EventEmitters
    and EventTarget/AbortSignal).
-   Test: `test/node-shim-core.test.cjs` (events.setMaxListeners row).
+   Test: `test/shim/node-shim-core.test.cjs` (events.setMaxListeners row).
 
 4. **`stream` `.destroy()`** (commit `f5eddfe`).
    The bundle's execa-style get-stream cleanup (`Q2n`) calls `stream.destroy()`
    on consumed/child streams → `TypeError: not a function`. Added `destroy(err)`
    (marks `destroyed`, emits `'close'`, idempotent) to Readable/Writable, plus
    `.destroy()` on the child_process stdout/stderr wrappers.
-   Test: `test/node-shim-stream.test.cjs`, `test/node-shim-child-process.test.cjs`.
+   Test: `test/shim/node-shim-stream.test.cjs`, `test/shim/node-shim-child-process.test.cjs`.
 
 5. **`child_process` `shell:true`** (commit `f5eddfe`).
    The bundle spawns single command STRINGS with `{shell:true}` — `ps aux |
    grep …` (IDE detection) and the `"…/run-hook.cmd" session-start` hook. The
    shim ENOENT'd on a literal `"ps … | grep …"` path. Now routes through
    `/bin/sh -c "<command>"` like Node.
-   Test: `test/node-shim-child-process.test.cjs` (shell row).
+   Test: `test/shim/node-shim-child-process.test.cjs` (shell row).
 
 6. **`fs.watchFile`/`unwatchFile`/`watch`** (commit `f5eddfe`).
    The bundle installs a config-file watcher at startup (`mLt`) →
    `TypeError: not a function`. Added the three functions with node-shaped
    handles.
-   Test: `test/node-shim-fs-watch.test.cjs`.
+   Test: `test/shim/node-shim-fs-watch.test.cjs`.
    DIVERGENCE: they register but never FIRE change events (this tjs build has no
    wired fs-watch) — fine for a one-shot `-p` (config is read once at startup).
 
@@ -138,7 +138,7 @@ hit them:
    (`j_o`); missing `os.release` threw and **crashed the query session**
    (surfaced as an `error_during_execution` result) before the Messages POST.
    Added the missing os surface.
-   Test: `test/node-shim-path.test.cjs` (os.release/hostname row).
+   Test: `test/shim/node-shim-path.test.cjs` (os.release/hostname row).
    DIVERGENCE: `release()`/`version()` return `''` — this tjs build exposes no
    uname/kernel-release API (`tjs.system` has cpus/loadAvg/networkInterfaces/
    uptime/userInfo only). It is an informational system-prompt suffix only.
@@ -169,7 +169,7 @@ hit them:
 **Awaiting a key-holder run.** Task 5's gated finale (`CLODE_LIVE_ROUNDTRIP=1`
 + real `ANTHROPIC_API_KEY` against `api.anthropic.com`) was intentionally not
 run here (no key; the entire wall-walk used the mock per the plan). The finale
-harness (`test/node-shim-roundtrip.test.cjs` + `scripts/m3-live-roundtrip.sh`)
+harness (`test/shim/node-shim-roundtrip.test.cjs` + `scripts/m3-live-roundtrip.sh`)
 is the remaining Task-5 deliverable. Paste the finale transcript + timing here
 when run — no key, no headers, timing + visible response only.
 
@@ -191,13 +191,13 @@ when run — no key, no headers, timing + visible response only.
 
 ## Suite tally
 
-`node --test test/node-shim-*.test.cjs` (with tjs) → **79 tests, 77 pass, 0
+`node --test test/shim/node-shim-*.test.cjs` (with tjs) → **79 tests, 77 pass, 0
 fail, 2 skip** (the 2 skips are the pre-existing provider-bin-gated
 extractor/oracle rows; they PASS when `CLODE_PROVIDER_BIN` is set). All 7 new
 M3 characterization rows are green. No regression: `--version` still prints
 `2.1.202 (Claude Code)`, exit 0.
 
-Note: `test/websocket.test.cjs`'s `require("ws")` fail-loud row is **red on
+Note: `test/shim/websocket.test.cjs`'s `require("ws")` fail-loud row is **red on
 clean HEAD 38f13a3 as well** (verified by stashing all M3 changes) — a
 pre-existing failure, NOT introduced by M3.
 

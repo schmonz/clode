@@ -1,5 +1,5 @@
 'use strict';
-// The files test/rg-multiline.test.cjs measures rg's multiline search over (grep-native Task 10), built here
+// The files test/shim/rg-multiline.test.cjs measures rg's multiline search over (grep-native Task 10), built here
 // byte for byte so the test and the generator of its native literals build the SAME tree. Non-ASCII and
 // invalid UTF-8 are built from code points and bytes (never a literal in source: the Write/Edit hazard).
 //

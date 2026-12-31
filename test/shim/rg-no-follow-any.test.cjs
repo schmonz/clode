@@ -17,9 +17,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const rgn = require('../libexec/rg-native.cjs');
-const { rgOracle, rgOracleSkip } = require('./provider-resolve.cjs');
-const { asRecorded } = require('./rg-recorded-spelling.cjs');
+const rgn = require('../../libexec/rg-native.cjs');
+const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
+const { asRecorded } = require('../rg-recorded-spelling.cjs');
 
 // [rule, argv, rc, stdout, stderr when rc 2]
 const NATIVE = [

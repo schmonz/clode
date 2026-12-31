@@ -1,7 +1,7 @@
 'use strict';
 // patch-order — the order the engine's patches apply in, and which tree each family applies to. ONE copy, read by
 // scripts/build-tjs.cjs (the build) and scripts/engine-patch-base.cjs (the tree a new patch is written against);
-// test/sync-fs-one-implementation.test.cjs reads it here instead of regex-parsing build-tjs.cjs's source, which is
+// test/shim/sync-fs-one-implementation.test.cjs reads it here instead of regex-parsing build-tjs.cjs's source, which is
 // what it did while this lived inside that script. CommonJS with no `import.meta`: the build plans under tjs.
 const fs = require('node:fs');
 const path = require('node:path');

@@ -35,7 +35,7 @@ if (!FSS) { console.error('node-shim: this tjs lacks the sync-fs patch (run scri
  * VFS paths (/quaude/...) never contain \ or a drive, so the blobulated path is
  * untouched. process isn't built yet here — detect Windows via navigator, the
  * same signal modules/process.cjs uses. Markers delimit the block for the
- * extraction unit test (test/win-shim-guards.test.cjs). */
+ * extraction unit test (test/shim/win-shim-guards.test.cjs). */
 /* @loader-paths-start */
 const IS_WIN = (() => {
   const nav = (typeof navigator !== 'undefined' && navigator) || {};
@@ -106,7 +106,7 @@ const hasPathSep = (s) => s.includes("/") || (IS_WIN && (s.includes("\\") || /^[
  * then resolves from the archive; everything else falls through to the real fs.
  * With no VFS mounted (`tjs run loader.cjs <entry>`), __QVFS is null and every
  * seam below is a no-op — behavior is byte-identical to the unblobulated loader
- * (regression net: the whole node-shim suite). Tests: test/node-shim-vfs.test.cjs. */
+ * (regression net: the whole node-shim suite). Tests: test/shim/node-shim-vfs.test.cjs. */
 const __QVFS = globalThis.__quaudeVFS || null;
 function __vfsGet(p) {
   if (!__QVFS || typeof p !== 'string' || !p.startsWith('/quaude/')) return null;
@@ -342,7 +342,7 @@ function makeRequire(fromDir) {
  * static import/export forms these well-behaved (Prettier-formatted, no TLA, no
  * import.meta) packages use into CJS. Validated against the real packages: the
  * transpiled string-width/strip-ansi produce byte-identical results
- * (test/node-shim-esm.test.cjs). NOT a general ESM implementation — dynamic
+ * (test/shim/node-shim-esm.test.cjs). NOT a general ESM implementation — dynamic
  * import(), top-level await, live-binding re-exports, and import.meta are NOT
  * handled; a module needing them is a genuine later wall. */
 function esmDetect(src) {
@@ -672,7 +672,7 @@ installProbe = evalModule(P.join(INTERNAL_DIR, 'probe.cjs')).installProbe;
 // ['xhr','http','fetch']): `httpsAgent: new https.Agent({ ca })` was ignored and a server the ca does not cover
 // answered 200 where node fails with UNABLE_TO_GET_ISSUER_CERT_LOCALLY (measured 2026-11-23, axios 1.15.2). The
 // bundle's own reduced axios has only the http adapter; an npm one (a plugin, a probe) has all three.
-// test/node-shim-tls-options.test.cjs holds it absent.
+// test/shim/node-shim-tls-options.test.cjs holds it absent.
 delete globalThis.XMLHttpRequest;
 globalThis.process = loadBuiltin('process');
 Object.defineProperty(globalThis, 'Buffer', {
@@ -711,7 +711,7 @@ globalThis.__shimUncaught = __shimUncaught;
 // function` on a number and silently bails the -p action before the Messages
 // round-trip. Wrap the globals so the handle is Node-shaped, while clearTimeout/
 // clearInterval still accept either the handle or a raw number (txiki's clear*
-// wants the number). Characterized by test/node-shim-timers-handle.test.cjs.
+// wants the number). Characterized by test/shim/node-shim-timers-handle.test.cjs.
 // RECIPE G6 root cause (the actual one — two earlier candidates, an env-
 // stringification bug and a failed-spawn stream leak, were each real but each
 // independently verified INSUFFICIENT to explain the hang): unref() used to be
@@ -728,7 +728,7 @@ globalThis.__shimUncaught = __shimUncaught;
 // the old no-op, EVERY one of those stayed a real, active, ref'd libuv timer;
 // the loop could not drain until the LONGEST of them (up to 600000ms) elapsed
 // — which is exactly why the observed hang outlasted any reasonable test
-// timeout. Minimal, decisive repro (this file's test/node-shim-timers-handle
+// timeout. Minimal, decisive repro (this file's test/shim/node-shim-timers-handle.test.cjs
 // test 'a genuinely unref'd long timer does not block process exit'): host
 // node exits immediately after `setTimeout(fn, 600000).unref()` with nothing
 // else pending; the old shim hung to any timeout.
@@ -897,7 +897,7 @@ globalThis.__shimUncaught = __shimUncaught;
   // recoverable error is instead lost — or, in the real async agent stall
   // watchdog, surfaced as a raw one-frame trace that broke the session. Wrap
   // every timer callback so a throw goes through __shimUncaught (below), exactly
-  // like host node. See test/node-shim-uncaught.test.cjs.
+  // like host node. See test/shim/node-shim-uncaught.test.cjs.
   const guard = (fn) => function () {
     try { return fn.apply(this, arguments); }
     catch (e) { __shimUncaught(e); }
@@ -1082,7 +1082,7 @@ if (__QVFS) {
   // RELAUNCH-AS-PRESENTED: process.argv (below) presents [exePath, <entry>, ...args], and upstream
   // relaunches itself as exactly that (non-standalone branch: prefixArgs [process.argv[1]]). So a
   // FIRST argument naming the presented entry is the script, as `node script.cjs` would take it —
-  // not user input (it became a TUI turn after /tui; test/node-shim-vfs.test.cjs pins it).
+  // not user input (it became a TUI turn after /tui; test/shim/node-shim-vfs.test.cjs pins it).
   if (extraArgv[0] === entryAbs.replace(/\.qbc$/, '.cjs')) extraArgv = extraArgv.slice(1);
 } else {
   const entry = tjs.args[3];

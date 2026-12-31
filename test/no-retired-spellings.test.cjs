@@ -624,6 +624,11 @@ function readPaths() {
 // Keep historical evidence byte-for-byte until the next recording. Ignore
 // only the measured number of single-driver fields on these two rigs.
 function withoutHistoricalDrivers(rel, src) {
+  // The 2026-08-04 probe lists this driver once in the agentic corpus.
+  if (rel === 'test/shim-surface/reachability.json') {
+    const driver = 'node-shim-agentic.test.cjs';
+    return src.replace(`        "test/${driver}"\n`, '');
+  }
   const limits = new Map([
     ['test/fidelity/matrix/results/darwin-x64-10.9.jsonl', 127],
     ['test/fidelity/matrix/results/netbsd-arm64.jsonl', 128],
@@ -713,4 +718,12 @@ test('only the recorded matrix driver fields can name the old shim tests', () =>
   for (const file of [{ rel, src: record.repeat(128) }, { rel, src: old }, { rel: 'other.jsonl', src: record }]) {
     assert.equal(scanPaths([file]).findings.length, 1);
   }
+});
+
+test('the historical probe may list the original agentic driver once', () => {
+  const rel = 'test/shim-surface/reachability.json';
+  const line = '        "test/' + ['node', 'shim', 'agentic.test.cjs'].join('-') + '"\n';
+  assert.deepEqual(scanPaths([{ rel, src: line }]).findings, []);
+  assert.equal(scanPaths([{ rel, src: line + line }]).findings.length, 1);
+  assert.equal(scanPaths([{ rel: 'other.json', src: line }]).findings.length, 1);
 });

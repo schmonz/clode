@@ -11,10 +11,10 @@
 // capability we cannot honor. Absent is the faithful answer.
 //
 // 2.1.278 added a member whose absence is NOT survivable, CellSegmenter (the
-// TUI's screen model; see test/bun-shim-cell-segmenter.test.cjs), so Bun.ant now
+// TUI's screen model; see test/shim/bun-shim-cell-segmenter.test.cjs), so Bun.ant now
 // EXISTS. 2.1.330 added a second unsurvivable one, isVmContextGlobal: its sandbox
 // builder refuses to make a node:vm context unless `Bun.ant.isVmContextGlobal(g)
-// === true`, which killed every Workflow (test/bun-shim-vm-context-global.test.cjs).
+// === true`, which killed every Workflow (test/shim/bun-shim-vm-context-global.test.cjs).
 // It is pure-JS bookkeeping of the contexts the shim's vm made, not a stub of a
 // syscall. The first test pins the membership exactly: a third member is a failure
 // here, not a quiet capability change.
@@ -32,8 +32,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
-const { shimBunAntMembers } = require('../libexec/inspect-claude-bundle.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { shimBunAntMembers } = require('../../libexec/inspect-claude-bundle.cjs');
 
 const SHIM = path.join(REPO, 'libexec/bun-shim.cjs');
 

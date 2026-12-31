@@ -3,7 +3,7 @@ const { Root, callable } = require('../internal/callable.cjs');
 // node:tls — the -p boot reads tls.getCACertificates()/tls.rootCertificates at
 // HTTP-client setup. The round-trip targets http://127.0.0.1 (the mock), so no
 // TLS handshake and no CA validation actually occur on this path. Characterized
-// by test/node-shim-net.test.cjs (tls row) and test/runtimes/tjs/tls-cacert-pem.test.cjs.
+// by test/shim/node-shim-net.test.cjs (tls row) and test/runtimes/tjs/tls-cacert-pem.test.cjs.
 //
 // rootCertificates/getCACertificates('default'|'bundled'): the engine ALREADY
 // vendors and ALREADY trusts a real, current Mozilla CA bundle for its own TLS
@@ -281,7 +281,7 @@ function createSecureContext(options) {
 // REAL since 2026-12-27 (npm ws connects a wss: URL with tls.connect). A TLSSocket is net.cjs's Socket, dialled with
 // the engine's 'tls' transport: the options node reads are honoured or refused by name exactly as https.request's are
 // (internal/tls-options.cjs), a failed verification is node's own error, and 'connect' then 'secureConnect' follow a
-// handshake. Compared with node by test/node-shim-net-client.test.cjs.
+// handshake. Compared with node by test/shim/node-shim-net-client.test.cjs.
 //
 // DIVERGENCES, by name:
 //   - tls.connect({ socket }) takes a connected, binary shim socket. The bare

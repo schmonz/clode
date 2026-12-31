@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 // Bun.listen and Bun.serve answer as native Bun's do, under naude (bun-shim over node's net/http) and under quaude
 // (bun-shim over node-shim's, over the engine's TCPServerSocket). Every 2.1.337 caller reads the server's port the
 // moment the call returns: $.tool.register's loopback MCP server (a plugin's tools), the model gateway, the sandbox
@@ -12,9 +12,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync, execFile } = require('node:child_process');
-const helper = require('./node-shim-helper.cjs');
+const helper = require('../node-shim-helper.cjs');
 
-const PROBE = path.join(__dirname, 'fixtures', 'bun-server-probe.cjs');
+const PROBE = path.join(__dirname, '..', 'fixtures', 'bun-server-probe.cjs');
 const NATIVE = [
   ['listenPort', ['number', true, '127.0.0.1']],
   ['listenClient', 'pong'],
@@ -52,7 +52,7 @@ test('Bun.listen and Bun.serve under tjs + node-shim (quaude) answer every row a
 // What the shim does not serve it refuses by name, synchronously, before binding anything: a gateway configured with
 // TLS fails loudly instead of serving plain HTTP. A host NAME is refused because its port could not be answered at once.
 const REFUSE = `
-const B = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'bun-shim.cjs'))});
+const B = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'bun-shim.cjs'))});
 const out = [];
 for (const [k, f] of [
   ['serveTls', () => B.serve({ hostname: '127.0.0.1', port: 0, tls: { cert: 'x', key: 'y' }, fetch() {} })],
@@ -101,7 +101,7 @@ function exitsWithin(t, engine, unref, ms) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'bun-serve-unref-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const f = path.join(dir, 'hold.cjs');
-  fs.writeFileSync(f, `const B = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'bun-shim.cjs'))});
+  fs.writeFileSync(f, `const B = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'bun-shim.cjs'))});
 const s = B.serve({ hostname: '127.0.0.1', port: 0, fetch() { return new Response('x'); } });
 const l = B.listen({ hostname: '127.0.0.1', port: 0, socket: { data() {} } });
 ${unref ? 's.unref(); l.unref();' : ''}

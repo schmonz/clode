@@ -19,7 +19,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 const SCRIPT = `
 const { Writable } = require('stream');
@@ -93,7 +93,7 @@ test('Writable: _final before finish, options.final, a failing _final, _destroy,
 
 // A _write that answers later: one chunk at a time, in order; write() answers false past the high-water mark and 'drain'
 // follows; end() waits for every chunk before _final; and a chunk that fails takes the ones behind it with it. npm ws's
-// Receiver is such a Writable (test/node-shim-ws-client.test.cjs), and this shim called _write at once for every chunk.
+// Receiver is such a Writable (test/shim/node-shim-ws-client.test.cjs), and this shim called _write at once for every chunk.
 const ASYNC = `
 const { Writable } = require('stream');
 const log = [];
@@ -140,7 +140,7 @@ test('Writable: an asynchronous _write gets one chunk at a time, and end() waits
 // is compared without it; and what they had begun before the destroy (they do not queue) is not compared at all.
 test('Writable, Transform, Duplex: destroy() stops the stream, and its callbacks hear why (vs host node)', (t) => {
   if (skipUnlessTjs(t)) return;
-  const f = path.join(__dirname, 'fixtures/destroyed-stream-probe.cjs');
+  const f = path.join(__dirname, '..', 'fixtures/destroyed-stream-probe.cjs');
   const loose = (log) => Object.fromEntries(Object.entries(log).filter(([k]) => k.startsWith('writable') || !/with writes waiting/.test(k))
     .map(([k, v]) => [k, k.startsWith('writable') ? v : v.filter((x) => !String(x).startsWith('_destroy')).map(String).sort()]));
   const n = spawnSync(process.execPath, [f], { encoding: 'utf8', timeout: 30000 });

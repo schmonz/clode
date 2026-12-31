@@ -2,12 +2,12 @@
 // os.getPriority / os.setPriority's contract with the engine (libexec/node-shim/internal/priority.cjs over
 // txiki-process-globals.patch's __tjs_priority): what the shim passes libuv, what it makes of libuv's answer, and that
 // an engine without the call is refused by name. The answers themselves are libuv's, held to host node on the real
-// kernel (every platform, Windows included) by test/node-shim-os-priority.test.cjs.
+// kernel (every platform, Windows included) by test/shim/node-shim-os-priority.test.cjs.
 //
 // The engine call is INJECTED, so this file spawns nothing and runs under host node anywhere.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { makePriority } = require('../libexec/node-shim/internal/priority.cjs');
+const { makePriority } = require('../../libexec/node-shim/internal/priority.cjs');
 
 const ERRNO = { ESRCH: 3, EINVAL: 22, EPERM: 1, EACCES: 13 };
 function rig(answer) {

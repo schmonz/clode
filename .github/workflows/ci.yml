@@ -374,16 +374,16 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/oracles.jsonl" \
-              test/node-shim-roundtrip.test.cjs \
-              test/node-shim-agentic.test.cjs \
-              test/node-shim-fs-stat-identity.test.cjs \
-              test/node-shim-os-devnull.test.cjs \
-              test/node-shim-os-priority.test.cjs \
-              test/node-shim-fs-readlink.test.cjs \
-              test/node-shim-fs-noinherit.test.cjs \
-              test/node-shim-fs-readdir.test.cjs \
-              test/node-shim-fs-exclusive-win32.test.cjs \
-              test/node-shim-resource-usage.test.cjs
+              test/shim/node-shim-roundtrip.test.cjs \
+              test/shim/node-shim-agentic.test.cjs \
+              test/shim/node-shim-fs-stat-identity.test.cjs \
+              test/shim/node-shim-os-devnull.test.cjs \
+              test/shim/node-shim-os-priority.test.cjs \
+              test/shim/node-shim-fs-readlink.test.cjs \
+              test/shim/node-shim-fs-noinherit.test.cjs \
+              test/shim/node-shim-fs-readdir.test.cjs \
+              test/shim/node-shim-fs-exclusive-win32.test.cjs \
+              test/shim/node-shim-resource-usage.test.cjs
 
       # THIS JOB'S GATE LIST (observability plan Task 5): every record test/cell-reporter.mjs wrote above, for ci.yml's
       # gates-ran-in-ci job to hold against test/ci-gates.cjs. Uploaded whatever happened above: a red job's list still
@@ -501,7 +501,7 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/tty.jsonl" \
-              test/node-shim-tty.test.cjs
+              test/shim/node-shim-tty.test.cjs
 
       # THIS JOB'S GATE LIST (observability plan Task 5): every record test/cell-reporter.mjs wrote above, for ci.yml's
       # gates-ran-in-ci job to hold against test/ci-gates.cjs. Uploaded whatever happened above: a red job's list still
@@ -593,15 +593,15 @@ jobs:
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/oracles.jsonl" \
-              test/node-shim-roundtrip.test.cjs \
-              test/node-shim-agentic.test.cjs \
-              test/node-shim-fs-stat-identity.test.cjs \
-              test/node-shim-os-devnull.test.cjs \
-              test/node-shim-fs-readlink.test.cjs \
-              test/node-shim-fs-noinherit.test.cjs \
-              test/node-shim-fs-readdir.test.cjs \
-              test/node-shim-fs-exclusive-win32.test.cjs \
-              test/node-shim-resource-usage.test.cjs
+              test/shim/node-shim-roundtrip.test.cjs \
+              test/shim/node-shim-agentic.test.cjs \
+              test/shim/node-shim-fs-stat-identity.test.cjs \
+              test/shim/node-shim-os-devnull.test.cjs \
+              test/shim/node-shim-fs-readlink.test.cjs \
+              test/shim/node-shim-fs-noinherit.test.cjs \
+              test/shim/node-shim-fs-readdir.test.cjs \
+              test/shim/node-shim-fs-exclusive-win32.test.cjs \
+              test/shim/node-shim-resource-usage.test.cjs
 
       # THIS JOB'S GATE LIST (observability plan Task 5): every record test/cell-reporter.mjs wrote above, for ci.yml's
       # gates-ran-in-ci job to hold against test/ci-gates.cjs. Uploaded whatever happened above: a red job's list still
@@ -877,26 +877,26 @@ jobs:
           # tool found on PATH". Fixed in txiki-sync-spawn.patch (parent-side chdir
           # dance on musl); this file runs on musl as the standing guard.
           EXCLUDE='node-shim-tty|node-shim-agentic'
-          FILES=$(for f in test/node-shim-*.test.cjs test/shim/node-shim-*.test.cjs; do if [ -f "$f" ]; then echo "$f"; fi; done | grep -vE "$EXCLUDE")
-          # The glob carries test/node-shim-differential.test.cjs (observability Task 3): every call the carve
+          FILES=$(for f in test/shim/node-shim-*.test.cjs; do if [ -f "$f" ]; then echo "$f"; fi; done | grep -vE "$EXCLUDE")
+          # The glob carries test/shim/node-shim-differential.test.cjs (observability Task 3): every call the carve
           # makes to a shim module, judged against this job's node. It needs exactly CLODE_TJS and
           # CLODE_PROVIDER_BIN, both set here, and skips without them, so the skip count below names it.
           # node-shim-agentic is out of the glob and named here: it drives this job's Bash and Edit cells
           # (test/build-gates/tool-coverage-gates.test.cjs, CELL_JOBS), and a claimed file is named in a run line.
-          FILES="$FILES test/node-shim-agentic.test.cjs"
+          FILES="$FILES test/shim/node-shim-agentic.test.cjs"
           # The parity gate's input: cli.cjs is staged from this provider and run
           # under BOTH targets' runtimes (naude = node, quaude = tjs+shim), then
           # diffed. Fail loud if it is missing — a skipped oracle is not a pass.
           PROV="$(node scripts/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           export CLODE_PROVIDER_BIN="$PROV"
-          # test/shim-surface.test.cjs (task-8, phase 5) needs exactly this job's
+          # test/shim/shim-surface.test.cjs (task-8, phase 5) needs exactly this job's
           # two inputs — CLODE_TJS above, CLODE_PROVIDER_BIN just set — and nothing
           # else. It had been skipping in `test` (suite.yml, npm test) since
           # upstream 2.1.243, silently: that job has neither input, and the file's
           # own header warns a skipped run there "would contribute zero gaps and
           # read exactly like a clean one." This job already carries both.
-          FILES="$FILES test/shim-surface.test.cjs"
+          FILES="$FILES test/shim/shim-surface.test.cjs"
           # test/guard-subcommands-gate.test.cjs (task-8, phase 5) reads the REAL
           # ~/.cache/clode/<version>/ carve — deliberately os.homedir(), ignoring
           # CLODE_CACHE/CLODE_STATE_ROOT (see the file's own header) — so it was
@@ -936,7 +936,7 @@ jobs:
           # before adding them, in node:24.22.0-alpine with this job's engine, provider and seeded carve: every
           # gate passed and none of the five added a skip.
           FILES="$FILES test/build-gates/dep-closure-gates.test.cjs test/build-gates/lexical-code-mask.test.cjs"
-          FILES="$FILES test/build-gates/renameable-positions.test.cjs test/zlib-zstd-stream-gap.test.cjs"
+          FILES="$FILES test/build-gates/renameable-positions.test.cjs test/shim/zlib-zstd-stream-gap.test.cjs"
           FILES="$FILES test/fidelity/regexp-capture-census.test.cjs"
           # test/fidelity/debug-log-errors.test.cjs READS quaude's --debug log of a -p turn beside naude's (shim faults,
           # request timeouts, new [ERROR] shapes): the gaps it holds shut were all printed in logs no gate read. It needs
@@ -1445,7 +1445,7 @@ jobs:
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/pty-node-shim.jsonl" \
-            test/node-shim-tty-execve.test.cjs
+            test/shim/node-shim-tty-execve.test.cjs
       # NAUDE, the matrix's second subject (test/built-binary.cjs naudeBeside): the tests below judge a built naude against the
       # same native observation they judge quaude against, each subject in tests of its own. Built ONCE here and named by
       # CLODE_NAUDE, which builtNaude() takes instead of building: outside test/run.mjs each file would build its own (~35 s).
@@ -1605,14 +1605,14 @@ jobs:
               --test-reporter=spec --test-reporter-destination=stdout \
               --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/pty-text.jsonl" \
               test/native-oracle.test.cjs \
-              test/unicode-data-fresh.test.cjs \
-              test/unicode-text.test.cjs \
+              test/shim/unicode-data-fresh.test.cjs \
+              test/shim/unicode-text.test.cjs \
               test/fidelity/text-differential.test.cjs \
               test/fidelity/paint-differential.test.cjs \
               test/build-gates/text-probe-gates.test.cjs \
               test/build-gates/paint-probe-gates.test.cjs \
               test/build-gates/reset-patch-gates.test.cjs \
-              test/bun-slice-ansi-arity.test.cjs 2>&1 | tee text-gates.out
+              test/shim/bun-slice-ansi-arity.test.cjs 2>&1 | tee text-gates.out
           # Skips are judged BY NAME, not counted: gates-ran-in-ci holds this job to every file it runs (test/ci-gates.cjs
           # FILES, a skip accepted only by its test name; ci-gate-placement refuses a file a job runs that FILES does not judge).
       # The detector the freshness gate cannot be (ruling R24): CELL_UNICODE is a measured
@@ -1723,7 +1723,7 @@ jobs:
               test/runtimes/tjs/tjs-tls-trust.test.cjs \
               test/build-gates/rg-regex-gates.test.cjs \
               test/build-gates/rg-types-gates.test.cjs \
-              test/rg-spawn.test.cjs 2>&1 | tee rg-gates.out
+              test/shim/rg-spawn.test.cjs 2>&1 | tee rg-gates.out
       # SANDBOXED BASH FAILS CLOSED (8b088ef): until then an enabled sandbox let every Bash call after the first run
       # UNSANDBOXED under quaude, and no job ran Bash with the sandbox on. This is the Bash x sandbox:on cell
       # (test/build-gates/tool-coverage-gates.test.cjs) on this engine: a built quaude, one turn per settings source.
@@ -1910,9 +1910,9 @@ jobs:
             echo "retry $i…"; sleep 3
           done
           echo "live-connect smoke: the engine could not establish a TLS connection" >&2; exit 1
-      # test/node_modules carries axios, which test/zlib-axios-oracle.test.cjs drives in the oracle step
+      # test/node_modules carries axios, which test/shim/zlib-axios-oracle.test.cjs drives in the oracle step
       # below (and node-pty + @xterm/headless, which the end-to-end steps later in this job use).
-      # ugrep BEFORE the oracle step: the onlyOn('darwin') files it runs (test/rg-native.test.cjs) search with it, and
+      # ugrep BEFORE the oracle step: the onlyOn('darwin') files it runs (test/shim/rg-native.test.cjs) search with it, and
       # with ugrep installed only for the later end-to-end step their 82 rows skipped "no ugrep on this host"
       # (ci 47978115857, gates-ran-in-ci DARK).
       - name: Install the test harness (axios for the oracle step; node-pty + @xterm/headless) and ugrep
@@ -1932,7 +1932,7 @@ jobs:
           export CLODE_DARWIN_PROVIDER_BIN="$CLODE_PROVIDER_RECORDED_PATH"
           [ -f "$CLODE_DARWIN_PROVIDER_BIN" ] || { echo "ERROR: no recorded provider at '$CLODE_DARWIN_PROVIDER_BIN'" >&2; exit 1; }
           "$CLODE_TJS" eval 'console.log("darwin-arm64 tjs alive:", tjs.version)'
-          # test/node-shim-tty-execve.test.cjs (added to FILES below) runs under node-pty, whose prebuilt spawn-helper
+          # test/shim/node-shim-tty-execve.test.cjs (added to FILES below) runs under node-pty, whose prebuilt spawn-helper
           # npm leaves without its +x bit here: every pty.spawn() failed "posix_spawnp failed" (CI 45224603603). The
           # preflight restores it and proves a pty opens before anything needs one.
           node test/harness-preflight.cjs
@@ -1943,13 +1943,13 @@ jobs:
           # drift against the latest provider this job installs). (Ctrl-Z moved to the
           # opt-in test/e2e-ctrlz-tui.test.cjs; the wiring stays in node-shim-signals.)
           EXCLUDE='node-shim-tty|node-shim-agentic'
-          FILES=$(for f in test/node-shim-*.test.cjs test/shim/node-shim-*.test.cjs; do if [ -f "$f" ]; then echo "$f"; fi; done | grep -vE "$EXCLUDE")
-          # The glob carries test/node-shim-differential.test.cjs (observability Task 3): every call the carve
+          FILES=$(for f in test/shim/node-shim-*.test.cjs; do if [ -f "$f" ]; then echo "$f"; fi; done | grep -vE "$EXCLUDE")
+          # The glob carries test/shim/node-shim-differential.test.cjs (observability Task 3): every call the carve
           # makes to a shim module, judged against this job's node. It needs exactly CLODE_TJS and
           # CLODE_PROVIDER_BIN, both set here, and skips without them, so the skip count below names it.
           # node-shim-agentic is out of the glob and named here: it drives this job's Bash and Edit cells
           # (test/build-gates/tool-coverage-gates.test.cjs, CELL_JOBS), and a claimed file is named in a run line.
-          FILES="$FILES test/node-shim-agentic.test.cjs"
+          FILES="$FILES test/shim/node-shim-agentic.test.cjs"
           PROV="$(node scripts/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           export CLODE_PROVIDER_BIN="$PROV"
@@ -1964,13 +1964,13 @@ jobs:
           # git, a staged provider — so it needs nothing further, the same placement fix
           # Task 8 made for shim-surface/guard-subcommands-gate.
           # (test/credential-store-attempted.test.cjs: in the derived darwin-only list below)
-          # test/zlib-axios-oracle.test.cjs: axios (test/node_modules, installed by the step
+          # test/shim/zlib-axios-oracle.test.cjs: axios (test/node_modules, installed by the step
           # before this one) through node-shim's http client against a token-endpoint-shaped
           # server, judged against host node. It needs an engine and axios; this job has both.
-          FILES="$FILES test/zlib-axios-oracle.test.cjs"
-          # test/node-shim-tty-execve.test.cjs: process.execve's replaced image and the /tui relaunch under a real
+          FILES="$FILES test/shim/zlib-axios-oracle.test.cjs"
+          # test/shim/node-shim-tty-execve.test.cjs: process.execve's replaced image and the /tui relaunch under a real
           # terminal, the macOS half of what linux-x64-pty runs (node-pty, made spawnable by the preflight above).
-          FILES="$FILES test/node-shim-tty-execve.test.cjs"
+          FILES="$FILES test/shim/node-shim-tty-execve.test.cjs"
           # test/keychain-capability.test.cjs: the security(1) capability probe and its guard
           # (keychain-probe-covers-security-calls) stage the provider, which needs this job's engine;
           # the suite rows skipped it ("provider found but staging it failed") on 55753da4.
@@ -1992,7 +1992,7 @@ jobs:
           # environment-appropriate skip count — MEASURED directly (coordinator,
           # 2026-09-05) against this exact 66-file set, on a real darwin-arm64 box, with
           # CLODE_TJS + CLODE_PROVIDER_BIN pointed at the ACTUAL pinned 2.1.251 provider
-          # (`node --test --test-concurrency=1` over all of test/node-shim-*.test.cjs
+          # (`node --test --test-concurrency=1` over all of test/shim/node-shim-*.test.cjs
           # minus node-shim-tty, plus credential-store-attempted.test.cjs): 308 tests,
           # 306 pass, 2 skipped, 0 failed. The two skips are `node-shim-agentic.test.cjs`'s
           # darwin-branch row (since 2026-12-07 this job sets CLODE_DARWIN_PROVIDER_BIN to the

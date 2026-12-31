@@ -325,7 +325,7 @@ const RG_VALUE_FLAGS = new Map([['--glob', 'x*'], ['-g', 'x*'], ['--iglob', 'x*'
   ['--sortr', 'modified'], ['-e', 'x'], ['--regexp', 'x'], ['-A', '1'], ['-B', '1'], ['-C', '1'], ['-M', '500'], ['--max-columns', '500'],
   ['--max-filesize', '4M'], ['--after-context', '1'], ['--before-context', '1'], ['--context', '1'], ['--color', 'never'],
   ['--max-count', '1'], ['-m', '1']]);
-// (Every flag quaude's rg reads a value for is here, held by test/rg-probe-value-flags.test.cjs against rg-native.cjs's
+// (Every flag quaude's rg reads a value for is here, held by test/shim/rg-probe-value-flags.test.cjs against rg-native.cjs's
 // RG_VALUE_FLAG_NAMES: 2.1.330's `"--max-count","20"` was read as a bare --max-count, its 20 dropped, because this map
 // lacked it, and the guard reported quaude's rg refusing an argv the carve never builds.)
 // The string and template literals of a stretch of carve text, in order: [{ value, start, end, template }].
@@ -575,7 +575,7 @@ const RG_RESOLUTION_NON_RUNNERS = [
   { name: 'the Windows embedded-mode tests (2.1.330)', why: 'reads the accessor\'s mode on Windows to pick an in-process path; it runs nothing',
     re: `${ID}\\(\\)==="windows"&&(?:(?:!${ID}\\(\\)|${ID}\\("tengu_\\w+",!0\\)!==!1)&&){0,2}${ID}\\(\\)\\.mode==="embedded"` },
   // 2.1.337: the Grep and Glob builders end their arrays with `...<cloud>?await A_i(e):k_i(e)`, flags chosen by mode
-  { name: 'the no-follow-any flags (k_i, 2.1.337)', why: 'reads the accessor\'s mode to append --no-follow-any to a search of `.`; it runs nothing (quaude\'s rg answers the flag: test/rg-no-follow-any.test.cjs)',
+  { name: 'the no-follow-any flags (k_i, 2.1.337)', why: 'reads the accessor\'s mode to append --no-follow-any to a search of `.`; it runs nothing (quaude\'s rg answers the flag: test/shim/rg-no-follow-any.test.cjs)',
     re: `function ${ID}\\(${ID}\\)\\{if\\(${ID}\\(\\)\\.mode!=="embedded"\\|\\|${ID}\\.target!=="\\."\\)return\\[\\];` },
   { name: 'the cloud-session folder flags (A_i, 2.1.337)', why: 'reads the accessor\'s mode to append --no-follow-any --no-ignore-exclude for a cloud session\'s folder, or throws; it runs nothing',
     re: `if\\(${ID}\\(\\)\\.mode==="embedded"&&${ID}\\(${ID}\\.target\\)\\)\\{let ${ID}=await ${ID}\\(${ID}\\)\\?\\?${ID};if\\(` },

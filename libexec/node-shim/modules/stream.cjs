@@ -1,7 +1,7 @@
 'use strict';
 const { callable } = require('../internal/callable.cjs');
 // node:stream — the minimal Readable/Writable/PassThrough the SDK's SSE reader
-// and the bundle touch, over node:events. Locked by test/node-shim-stream.test.cjs.
+// and the bundle touch, over node:events. Locked by test/shim/node-shim-stream.test.cjs.
 // This is a behavioral SUBSET (flowing-mode 'data'/'end'/'finish', the
 // end-callback contract, async iteration, pipe/pipeline). PassThrough emits
 // both 'finish' (writable side) and 'end' (readable side), matching host node's
@@ -9,7 +9,7 @@ const { callable } = require('../internal/callable.cjs');
 // node's full backpressure/highWaterMark state machine, and does not model
 // paused-mode .read() polling, .destroy()/'close', or web-stream interop.
 // Every implemented behavior is characterized against host node
-// (test/node-shim-stream.test.cjs); extend test-first (Task 4) if the response
+// (test/shim/node-shim-stream.test.cjs); extend test-first (Task 4) if the response
 // reader needs more.
 const { EventEmitter } = require('node:events');
 
@@ -57,7 +57,7 @@ class Readable extends EventEmitter {
     // ever emitted 'end' — the caller hung forever with nothing thrown. Node's
     // contract: resume() switches to flowing mode, chunks with no 'data'
     // listener are DISCARDED (not buffered), and 'end' fires regardless.
-    // Characterized against host node in test/node-shim-stream.test.cjs.
+    // Characterized against host node in test/shim/node-shim-stream.test.cjs.
     this._flowing = false;
     this.readable = true; // Task 4b: child_process wraps a real child stdout/stderr in this
     if (typeof opts.read === 'function') this._read = opts.read;
@@ -70,7 +70,7 @@ class Readable extends EventEmitter {
   // 'close', and is idempotent. DIVERGENCE: this does not abort an in-flight
   // read/underlying resource (there is none for a plain node-shim Readable) —
   // it is the observable destroyed/'close' contract, characterized in
-  // test/node-shim-stream.test.cjs.
+  // test/shim/node-shim-stream.test.cjs.
   destroy(err) {
     if (this.destroyed) return this;
     this.destroyed = true;
@@ -113,7 +113,7 @@ class Readable extends EventEmitter {
   // "not a function" (the tjs-only SessionStart:startup hook failure). Node's
   // contract: after setEncoding, all reads yield strings decoded with a
   // StringDecoder (multibyte-safe across chunk boundaries); the remainder is
-  // flushed on 'end'. Locked by test/node-shim-stream.test.cjs.
+  // flushed on 'end'. Locked by test/shim/node-shim-stream.test.cjs.
   setEncoding(enc) {
     const { StringDecoder } = require('string_decoder');
     this._decoder = new StringDecoder(enc);
@@ -228,7 +228,7 @@ class Readable extends EventEmitter {
   // OBJECT (plain next()->Promise), never as an `async function*` — a manual
   // iterator holds its state in a normal closure/function scope that tjs compiles
   // correctly, so the observable behavior is identical to node's async iteration
-  // (characterized by test/node-shim-stream.test.cjs: async-iteration + consumers
+  // (characterized by test/shim/node-shim-stream.test.cjs: async-iteration + consumers
   // rows) with no reliance on the buggy async-generator path. If a future tjs
   // rebuild fixes the codegen this can revert to the `async function*` form.
   [Symbol.asyncIterator]() {
@@ -264,7 +264,7 @@ Readable.from = function from(iterable) {
   return r;
 };
 
-// _final AND _destroy ARE HONOURED, as node's Writable does (test/node-shim-writable-final.test.cjs). The 2.1.330
+// _final AND _destroy ARE HONOURED, as node's Writable does (test/shim/node-shim-writable-final.test.cjs). The 2.1.330
 // bundle's axios adapter sends every redirect-following request through `class Dt extends Writable` whose only
 // call to the real ClientRequest's end() is in _final, and whose abort is in _destroy. Without them every such
 // request (bootstrap, settings, fast-mode status, /login's follow-ups) sat unsent until axios's timeout fired.
@@ -278,7 +278,7 @@ Readable.from = function from(iterable) {
 // destroy() STOPS IT: what waits is not written and its callbacks fail (once the write under way answers), and neither
 // _final nor 'finish' follows. The redirect-follower above sends its request from _final, so an upload its caller had
 // aborted would still have gone out.
-// (test/node-shim-writable-final.test.cjs, test/node-shim-ws-client.test.cjs)
+// (test/shim/node-shim-writable-final.test.cjs, test/shim/node-shim-ws-client.test.cjs)
 class Writable extends EventEmitter {
   constructor(opts = {}) {
     super(); this._ended = false; this.destroyed = false; this.writableEnded = false;
@@ -380,7 +380,7 @@ class Writable extends EventEmitter {
     // a cb, the cb gets ERR_STREAM_ALREADY_FINISHED. Without this guard, a
     // pipe()'d Writable whose source-'end' auto-end raced an explicit caller
     // end() re-emitted 'finish' — the load-sensitive double-print flake in
-    // test/node-shim-child-process.test.cjs (pipe row: child 'exit' can resolve
+    // test/shim/node-shim-child-process.test.cjs (pipe row: child 'exit' can resolve
     // before stdout 'end' under load, so BOTH end() paths run).
     if (this._ended) {
       if (typeof cb === 'function') {
@@ -450,7 +450,7 @@ class PassThrough extends Readable {
 // output surfaces on the readable side; end() runs _flush(cb) then closes the
 // readable side. Modeled over Readable (push/'data'/'end') + a writable face,
 // mirroring PassThrough's ordering discipline. Characterized by
-// test/node-shim-stream.test.cjs (Transform row). Behavioral subset (no
+// test/shim/node-shim-stream.test.cjs (Transform row). Behavioral subset (no
 // object-mode/highWaterMark backpressure); extend test-first if a later path
 // needs it.
 class Transform extends Readable {
@@ -508,9 +508,9 @@ class Transform extends Readable {
 // — here, checksum verification — run before completion is observable).
 // Modeled over Readable (push/'data'/'end', inherited) + a writable face
 // mirroring Writable.write/end above, with the same _final contract Writable
-// now has too (test/node-shim-writable-final.test.cjs). Behavioral subset, same
+// now has too (test/shim/node-shim-writable-final.test.cjs). Behavioral subset, same
 // caveats as Transform (no object-mode/highWaterMark backpressure);
-// characterized by test/node-shim-stream-duplex.test.cjs.
+// characterized by test/shim/node-shim-stream-duplex.test.cjs.
 class Duplex extends Readable {
   constructor(opts = {}) {
     super(opts);
@@ -640,7 +640,7 @@ function finished(stream, optsOrCb, maybeCb) {
 // stream/consumers (Task 4 wall): consume a stream (a node-shim Readable, an
 // async-iterable, or a WHATWG ReadableStream via getReader) fully into a value.
 // The -p bundle captures require('stream/consumers'). Real, characterized by
-// test/node-shim-stream.test.cjs (consumers row).
+// test/shim/node-shim-stream.test.cjs (consumers row).
 function toBuf(c) { return Buffer.isBuffer(c) ? c : Buffer.from(c); }
 async function collect(stream) {
   const chunks = [];

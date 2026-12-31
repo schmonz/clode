@@ -1,14 +1,14 @@
-// test/text-utils.test.cjs — Bun's four text functions need no npm module. Bun.stringWidth,
+// test/shim/text-utils.test.cjs — Bun's four text functions need no npm module. Bun.stringWidth,
 // Bun.sliceAnsi and Bun.wrapAnsi stopped being npm-backed in phase 3 (2026-09-24 and -25;
 // wrapAnsi 2026-09-26) and Bun.stripANSI on 2026-11-27 (it was npm strip-ansi): all four are
 // libexec/unicode-text.cjs's, judged against native (test/fidelity/text-differential.test.cjs,
-// test/text-strip-ansi.test.cjs), so they need no module and ignore one.
+// test/shim/text-strip-ansi.test.cjs), so they need no module and ignore one.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const fs = require('node:fs');
 const os = require('node:os');
-const { runShimChild } = require('./isolated-shim.cjs');
+const { runShimChild } = require('../isolated-shim.cjs');
 
 // Fake string-width/strip-ansi/wrap-ansi/slice-ansi on a NODE_PATH dir, in each package's
 // own export shape, to prove the shim uses none of them. `over` replaces a fake's body.

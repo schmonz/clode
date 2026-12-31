@@ -24,7 +24,7 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, skipUnlessTjs, runLoader, LOADER, REPO } = require('./node-shim-helper.cjs');
+const { engineSpawn, skipUnlessTjs, runLoader, LOADER, REPO } = require('../node-shim-helper.cjs');
 
 const PROG = `
 const fs = require('node:fs'), path = require('node:path');
@@ -175,7 +175,7 @@ test('every Stats and BigIntStats field equals host node\'s (stat, lstat, fstat,
 // THE STATS CONSTRUCTION, FED A WINDOWS uv_stat_t. Off Windows the comparison above never sees one, so here a
 // __tjs_fs_sync whose stat, lstat and fstat answer what libuv's fs__stat_handle (deps/libuv/src/win/fs.c) fills
 // on NTFS, in the raw shape txiki-sync-stat-identity.patch hands JS (BigInt dev/ino/... and <time>Sec/<time>Nsec),
-// and a FRESH node-shim fs module bound to it (as test/node-shim-fs-engine-floor.test.cjs does). The Windows facts
+// and a FRESH node-shim fs module bound to it (as test/shim/node-shim-fs-engine-floor.test.cjs does). The Windows facts
 // in it: dev the volume serial (32 bits), ino the 64-bit FileId whose high 16 bits are a sequence number (past
 // 2^53, and here past 2^63: node's BigInt64Array reads it negative), mode S_IFREG|0666 and uid/gid/rdev 0,
 // blksize 4096 and blocks AllocationSize/512, times from FILETIME (100 ns ticks: every Nsec a multiple of 100),

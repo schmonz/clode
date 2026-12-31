@@ -116,7 +116,7 @@ const ESM_STATIC_IMPORT = new RegExp('from"' + BUNFS + '\\/chunk-[A-Za-z0-9]+\\.
 const ESM_DYNAMIC_IMPORT = new RegExp('import\\("' + BUNFS + '\\/chunk-[A-Za-z0-9]+\\.js"\\)', 'g');
 // The entry chunk carries an unminified `// Version: x.y.z` line; naming the
 // version in the error is what turns "format changed" into a reportable fact.
-// Exported (not just used here): test/node-shim-wall-tripwires.test.cjs reuses this
+// Exported (not just used here): test/shim/node-shim-wall-tripwires.test.cjs reuses this
 // SAME marker to read a staged carve's version straight out of graph.json's own
 // content, without spawning the binary — see that file's determineResolvedVersion().
 const BUNDLE_VERSION = /\/\/ Version: ([0-9][0-9A-Za-z.+-]{0,30})\n/;
@@ -1909,7 +1909,7 @@ const __CLODE_GRAPH = JSON.parse(${LIT});
   // it evaluates — including THIS FILE, when clode itself runs under tjs. Spelled out
   // here, a clode-on-tjs emitted a runner whose node branch called __tjsDynImport, which
   // does not exist on node: a naude built by a tjs-hosted clode would have been dead on
-  // arrival. Caught by test/node-shim-bundle-extract.test.cjs, which requires the
+  // arrival. Caught by test/shim/node-shim-bundle-extract.test.cjs, which requires the
   // extractor to produce byte-identical output on both hosts — 8 bytes in 39MB. The same
   // trap applies to any prose here that spells the keyword followed by a parenthesis.
   ${'import'}(url(doc.entry)).catch((e) => {

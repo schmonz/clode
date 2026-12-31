@@ -388,7 +388,7 @@ that check — the primitives' behavior already matched what a Node-shaped
 `fs` needs):
 
 ```
-$ node --test test/node-shim-fs.test.cjs
+$ node --test test/shim/node-shim-fs.test.cjs
 ✔ fs characterization vs host node (588.771666ms)
 ℹ tests 1
 ℹ pass 1

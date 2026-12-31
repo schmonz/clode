@@ -12,7 +12,7 @@ plus the golden manifest freeze today's behavior as the contract.
 
 - Corpus + runners + golden: `test/fixtures/url/` (see its README for wpt
   provenance: commit `181476aa16e8b28a07698bef3a0275fa53dd22e5`, 3-Clause BSD).
-- Gate: `test/url-characterization.test.cjs` (node:test, skips without tjs
+- Gate: `test/shim/url-characterization.test.cjs` (node:test, skips without tjs
   binary; golden regen only via `CLODE_REGEN_URL_GOLDEN=1`).
 - Golden: `test/fixtures/url/golden-tjs-url.json`,
   sha256 `3debd9afc5ae84c5f3825f8d9054ca47698fbc767625bad392c67253ad1dd4f7`.

@@ -20,9 +20,9 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests, checkGate, BROKEN } = require('./guard.cjs');
+const { defineGuard, guardTests, checkGate, BROKEN } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // The four staging sites (task-5 brief): the extract cache (clode-extract.cjs), the
 // quaude VFS root member list (quaude-blobulate.js — both the builder-role libexec

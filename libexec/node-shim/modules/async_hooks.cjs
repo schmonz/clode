@@ -3,7 +3,7 @@
 // a synchronous store stack. The bundle wraps request/session context in an
 // AsyncLocalStorage and reads it back with getStore(); run()/getStore() work
 // exactly like node's WITHIN a synchronous call scope. Characterized by
-// test/node-shim-async-hooks.test.cjs.
+// test/shim/node-shim-async-hooks.test.cjs.
 //
 // DIVERGENCE (loud): context does NOT propagate across async boundaries. Node's
 // AsyncLocalStorage rides native async_hooks so getStore() still returns the

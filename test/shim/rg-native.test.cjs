@@ -1,5 +1,5 @@
 'use strict';
-const { onlyOn } = require('./platform-only.cjs');
+const { onlyOn } = require('../platform-only.cjs');
 // quaude's rg emulation (libexec/rg-native.cjs), rule by rule. Native is the truth: every
 // expected literal below is what 2.1.283's EMBEDDED rg (ripgrep 14.1.1 rev 7c1d0ed28a,
 // darwin-arm64) answered on the same fixture, read from its `--json` submatches as
@@ -15,13 +15,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const rgn = require('../libexec/rg-native.cjs');
-const { asRecorded } = require('./rg-recorded-spelling.cjs');
-const { makeRgTree, normalizeRg } = require('../scripts/lib/rg-probe.cjs');
-const { tjsPath, runLoader, engineSpawn, LOADER } = require('./node-shim-helper.cjs');
-const { judgeHold } = require('./loop-hold.cjs');
-const { missingExtDeps } = require('./shim-surface/collect.cjs');
-const { census, rngBias, assertCensus, intRng } = require('./shape-census.cjs');
+const rgn = require('../../libexec/rg-native.cjs');
+const { asRecorded } = require('../rg-recorded-spelling.cjs');
+const { makeRgTree, normalizeRg } = require('../../scripts/lib/rg-probe.cjs');
+const { tjsPath, runLoader, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
+const { judgeHold } = require('../loop-hold.cjs');
+const { missingExtDeps } = require('../shim-surface/collect.cjs');
+const { census, rngBias, assertCensus, intRng } = require('../shape-census.cjs');
 // Why a test under tjs cannot run here: no engine, or the shim without its ext-dep closure (quaude
 // always carries it; without it node-shim falls back to buffer-lite, a shim quaude never ships, which
 // lacks Buffer methods rg-native uses: the test would fail on the checkout, not on quaude).
@@ -443,7 +443,7 @@ test('RG-RE-REFUSE-COST: a line past the step budget refuses through ugrepMatche
 });
 
 // A minified bundle's one line (5 MB, seeded code-like tokens) and native's answers over it: test/rg-bundle-line.cjs.
-const { bundleLine, NATIVE_BUNDLE_LINE } = require('./rg-bundle-line.cjs');
+const { bundleLine, NATIVE_BUNDLE_LINE } = require('../rg-bundle-line.cjs');
 test('RG-RE-REFUSE-COST scales with the line: a 5 MB minified line answers ordinary patterns through both twins (native)', needUgrep, async () => {
   const crypto = require('node:crypto');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-bundle-'));
@@ -492,7 +492,7 @@ test('ugrepMatchesAsync under tjs: an abort lands within a bound during one long
     fs.writeFileSync(path.join(base, 'min.js'), 'x'.repeat(200000) + 'needle\n');
     const prog = path.join(base, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const ac = new AbortController();
       let abortedAt = 0;
       const t0 = Date.now();
@@ -570,7 +570,7 @@ test('RG-RE-LITERAL-RANGES\' corpus: every literal occurs, every piece is drawn,
   assertCensus(assert, lits, pieces, bias);
 });
 test('RG-RE-LITERAL-RANGES: ugrep\'s ranges for a plain literal are the matcher\'s, over a hostile corpus', needUgrep, () => {
-  const R = require('../libexec/rg-regex.cjs');
+  const R = require('../../libexec/rg-regex.cjs');
   const corpus = literalCorpus();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-lit-'));
   try {
@@ -612,7 +612,7 @@ test('ugrepMatches and ugrepMatchesAsync under tjs: native\'s ranges', {
     const dir = makeRgTree(path.join(base, 'root'), 'root');
     const prog = path.join(base, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const o = (m) => Object.fromEntries([...m].map(([k, v]) => [k, v.map(({ start, end }) => [start, end])]));
       const files = ${JSON.stringify(ROOT_FILES)};
       const opts = { ugrep: ${JSON.stringify(UGREP)}, cwd: ${JSON.stringify(dir)} };
@@ -967,7 +967,7 @@ test('the printers under tjs: both twins, every row (native)', { skip: needUgrep
   const prog = path.join(root, '..', path.basename(root) + '-probe.cjs');
   const rows = [...P6_NATIVE.map((r) => [r, false]), ...P6_NATIVE_WALK.map((r) => [r, true])];
   fs.writeFileSync(prog, `
-    const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+    const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
     const cp = require('child_process'), fs = require('fs'), path = require('path');
     const root = ${JSON.stringify(root)}, UGREP = ${JSON.stringify(UGREP)};
     const rows = ${JSON.stringify(rows.map(([r]) => [r[1], r[2] ? P6_INPUT(r[2]).toString('base64') : null]))};
@@ -1034,7 +1034,7 @@ test('RG-EXIT: an unreadable path is rg\'s error on stderr, the rest answered, e
 // What the emulation does not answer is refused by name (never answered differently), and nothing reaches
 // the old rg -> ugrep translation (there is none since Task 10). --json is the
 // printers' own since Task 7, --type, --type-not, --type-list and --version quaude's rg's since Task 9, -U
-// and --files since Task 10 (test/rg-multiline.test.cjs); --type-add and --type-clear are refused by name.
+// and --files since Task 10 (test/shim/rg-multiline.test.cjs); --type-add and --type-clear are refused by name.
 test('a search flag the printers do not answer is refused by name; -U, --files, --json, --type and --version are answered', () => {
   const nope = rgn.runRg(['--frobnicate', 'needle', '.'], { spawnSync: cp.spawnSync, ugrep: () => UGREP });
   assert.strictEqual(rgn.parseRgRefusal(nope.stderr).flag, '--frobnicate');
@@ -1062,7 +1062,7 @@ test('a search flag the printers do not answer is refused by name; -U, --files, 
 test('runRg ends at the caller\'s timeout: in ugrep\'s match pass, and while deciding lines', { skip: process.platform === 'win32' ? 'needs a shebang stand-in' : false }, () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-native-timeout-')));
   try {
-    const fake = require('./rg-fake-ugrep.cjs').writeFakeUgrep(dir);
+    const fake = require('../rg-fake-ugrep.cjs').writeFakeUgrep(dir);
     fs.mkdirSync(path.join(dir, 'tree'));
     fs.writeFileSync(path.join(dir, 'tree', 'a.txt'), 'x needle\n');
     const base = { cwd: dir, spawnSync: cp.spawnSync, ugrep: () => fake, killSignal: 'SIGKILL' };
@@ -1098,7 +1098,7 @@ test('RG-FIRST-MATCH: -l and -c over a 5 MB line answer in well under a second u
     fs.writeFileSync(path.join(dir, 'big.js'), s + '\n');
     const prog = path.join(dir, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process');
       const ctx = { spawn: cp.spawn, spawnSync: cp.spawnSync, ugrep: () => ${JSON.stringify(UGREP)} };
       const cwd = ${JSON.stringify(dir)}, out = [];
@@ -1222,7 +1222,7 @@ test('RG-SPECIAL-FILE and RG-REFUSE-SPECIAL-FILE under tjs: both twins (native)'
     await new Promise((res, rej) => { server.once('error', rej); server.listen(path.join(dir, 'sock'), res); });
     const prog = path.join(dir, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process');
       const cwd = ${JSON.stringify(dir)};
       const ctx = { spawn: cp.spawn, spawnSync: cp.spawnSync, ugrep: () => ${JSON.stringify(UGREP)} };
@@ -1271,7 +1271,7 @@ test('RG-JSON: every match on a 5 MB line prints in linear time under tjs (both 
     fs.writeFileSync(path.join(dir, 'big.js'), s + '\n');
     const prog = path.join(dir, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process');
       const ctx = { spawn: cp.spawn, spawnSync: cp.spawnSync, ugrep: () => ${JSON.stringify(UGREP)} };
       const cwd = ${JSON.stringify(dir)}, out = [], argv = ['--json', 'from', 'big.js'];
@@ -1315,7 +1315,7 @@ test('RG-REFUSE-SPECIAL-FILE: /dev/stdin, /dev/fd/0 and /dev/tty refuse at once 
     fs.writeFileSync(path.join(dir, 'ok.txt'), 'needle\n');
     const prog = path.join(dir, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process');
       const cwd = ${JSON.stringify(dir)};
       const ctx = { spawn: cp.spawn, spawnSync: cp.spawnSync, ugrep: () => ${JSON.stringify(UGREP)} };
@@ -1412,7 +1412,7 @@ test('rg stops printing at the caller\'s maxBuffer and the async twin never hold
     fs.writeFileSync(path.join(dir, 'line5m.js'), 'var a=1;' + 'import x from "y";'.repeat(270000) + '\n');
     const prog = path.join(dir, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process');
       // Every ugrep search child (not the --version probe): how it ended, and what the tjs reader got from it.
       let kids = [];
@@ -1623,7 +1623,7 @@ for (const rule of ['RG-BINARY-QUIT', 'RG-BINARY-CONVERT', 'RG-BINARY-MMAP', 'RG
 // RG-MMAP-EVERYWHERE is ONE written exception, stated once (scripts/lib/rg-probe.cjs MMAP_EVERYWHERE): its
 // rows are exactly the darwin rows where macOS native and Linux native differ, each a named file it maps.
 test('RG-MMAP-EVERYWHERE: a divergence row is one where macOS and Linux native differ, and it is the one rule', () => {
-  assert.strictEqual(require('../scripts/lib/rg-probe.cjs').MMAP_EVERYWHERE.rule, 'RG-MMAP-EVERYWHERE');
+  assert.strictEqual(require('../../scripts/lib/rg-probe.cjs').MMAP_EVERYWHERE.rule, 'RG-MMAP-EVERYWHERE');
   for (const [rule, argv, input, mrc, mout, lrc, lout] of P8_MACOS_DIVERGENCE) {
     assert.strictEqual(rule, 'RG-MMAP-EVERYWHERE');
     assert.ok(mrc !== lrc || mout !== lout, `${argv.join(' ')}: macOS and Linux agree, so it needs no exception`);
@@ -1643,9 +1643,9 @@ test('RG-STDIN-ALL-THERE: a pipe-capacity divergence row reads stdin, and macOS 
 // The record is kept honest where it can be measured: on macOS, native fed by one write (spawnSync's)
 // prints only its recorded macOS answer or Linux's, and its recorded one at least once in 10 runs. A
 // change in macOS native (or in macOS pipes) fails here, naming the record to re-measure.
-const NATIVE_BIN = require('./provider-resolve.cjs').rgOracle(process.env);
+const NATIVE_BIN = require('../provider-resolve.cjs').rgOracle(process.env);
 test('RG-STDIN-ALL-THERE: macOS native still prints its recorded pipe-capacity answer (native, macOS)',
-  { skip: onlyOn('darwin', 'macOS native\'s recorded pipe capacity') || (!NATIVE_BIN ? require('./provider-resolve.cjs').rgOracleSkip(process.env) : false) }, () => withP8((root) => {
+  { skip: onlyOn('darwin', 'macOS native\'s recorded pipe capacity') || (!NATIVE_BIN ? require('../provider-resolve.cjs').rgOracleSkip(process.env) : false) }, () => withP8((root) => {
     for (const [, argv, input, mrc, mout, lrc, lout] of P8_MACOS_PIPE_DIVERGENCE) {
       let recorded = 0;
       for (let i = 0; i < 10; i++) {
@@ -1669,7 +1669,7 @@ test('RG-BINARY-*: the async twin prints every row the sync one does (rgExecFile
 test('RG-BINARY-*: under tjs, both twins, every row (native)', { skip: needUgrep.skip || NO_TJS }, () => withP8((root) => {
   const prog = path.join(root, '..', path.basename(root) + '-probe.cjs');
   fs.writeFileSync(prog, `
-    const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+    const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
     const cp = require('child_process');
     const root = ${JSON.stringify(root)}, UGREP = ${JSON.stringify(UGREP)};
     const rows = ${JSON.stringify(P8_ROWS.map(([r]) => [r[1], r[2] ? P8_INPUT(r[2]).toString('base64') : null]))};
@@ -1748,7 +1748,7 @@ test('RG-BINARY-QUIT: the async twin keeps handing the loop back over a 55 MB fi
     fs.writeFileSync(path.join(dir, 'w', 'bundle.js'), cat8((line + '\n').repeat(110), [0, 0x0a]));
     const prog = path.join(dir, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process');
       const ctx = { spawn: cp.spawn, spawnSync: cp.spawnSync, ugrep: () => ${JSON.stringify(UGREP)} };
       const cwd = ${JSON.stringify(dir)}, out = [];

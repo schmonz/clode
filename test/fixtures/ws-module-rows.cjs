@@ -1,5 +1,5 @@
 'use strict';
-// THE BUNDLE'S `import WebSocket from "ws"`, driven as its three users drive it (test/ws-module-proxy.test.cjs).
+// THE BUNDLE'S `import WebSocket from "ws"`, driven as its three users drive it (test/shim/ws-module-proxy.test.cjs).
 //
 // Native Claude Code runs in Bun, whose own `ws` takes Bun's `proxy` and `tls` beside npm ws's options. In 2.1.337 the
 // Monitor tool, voice and the Chrome bridge import it, each with a shape of its own (read in the bundle):

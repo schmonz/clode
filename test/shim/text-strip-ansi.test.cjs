@@ -12,12 +12,12 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { stripAnsi, escapeLayer } = require('../libexec/unicode-text.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { stripLineComments, discoverFilesByExt } = require('./source-scan.cjs');
+const { stripAnsi, escapeLayer } = require('../../libexec/unicode-text.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { stripLineComments, discoverFilesByExt } = require('../source-scan.cjs');
 
-const REPO = path.resolve(__dirname, '..');
-const FIXTURE = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'strip-ansi-native.json'), 'utf8'));
+const REPO = path.resolve(__dirname, '../..');
+const FIXTURE = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'strip-ansi-native.json'), 'utf8'));
 const dropLoneSurrogates = (s) => s.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '');
 
 test('stripAnsi equals native Bun.stripANSI on every recorded case', () => {
@@ -64,10 +64,10 @@ test('npm strip-ansi left text behind where native leaves none (the change this 
 // continuation, every OSC 8 shape, the slice probes). Any native is Bun.stripANSI's oracle; a disagreement is a
 // finding, not a version skip.
 test('stripAnsi equals live native Bun.stripANSI over the escape, link and slice corpora', (t) => {
-  const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
+  const { resolveNativeOracle, runInNative } = require('../../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
   if (!bin) return t.skip('no native claude to ask (CLODE_NATIVE_ORACLE / CLODE_NATIVE_CLAUDE)');
-  const tc = require('../scripts/lib/text-corpus.cjs');
+  const tc = require('../../scripts/lib/text-corpus.cjs');
   const flat = (x) => (Array.isArray(x) ? x.flatMap(flat) : typeof x === 'string' ? [x] : x && typeof x === 'object' ? Object.values(x).flatMap(flat) : []);
   const corpus = [...flat(tc.corpusEscapes()), ...flat(tc.corpusLinks()), ...flat(tc.corpusSliceProbes())];
   assert.ok(corpus.length > 50000, `${corpus.length} strings`);

@@ -15,7 +15,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 function writeProg(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-probe-'));
@@ -89,7 +89,7 @@ test('probe OFF (default): silent, and value semantics are unchanged', (t) => {
 test('probe ON: a SEALED module (vm) still throws its branded wall, undisturbed', (t) => {
   if (skipUnlessTjs(t)) return;
   // vm is sealed; vm.SourceTextModule is unimplemented -> branded throw, same
-  // as test/node-shim-walls.test.cjs's un-probed assertion of this fact. The
+  // as test/shim/node-shim-walls.test.cjs's un-probed assertion of this fact. The
   // probe must not soften/replace/precede that behavior with a stub return.
   const f = writeProg('const vm=require("node:vm"); vm.SourceTextModule;');
   const r = runLoader(f, [], { env: { CLODE_SHIM_PROBE: '1' } });

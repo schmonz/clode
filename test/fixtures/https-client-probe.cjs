@@ -1,5 +1,5 @@
 'use strict';
-// TLS probe for test/node-shim-http-client.test.cjs. Runs unchanged under host
+// TLS probe for test/shim/node-shim-http-client.test.cjs. Runs unchanged under host
 // node and under the node-shim loader; the JSON results must deep-equal.
 // PROBE_PORT + PROBE_CA (a PEM path) arrive in the environment.
 const https = require('node:https');

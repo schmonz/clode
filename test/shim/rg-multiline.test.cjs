@@ -26,13 +26,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const rgn = require('../libexec/rg-native.cjs');
-const { normalizeRg } = require('../scripts/lib/rg-probe.cjs');
-const { tjsPath, runLoader } = require('./node-shim-helper.cjs');
-const { judgeHold } = require('./loop-hold.cjs');
-const { missingExtDeps } = require('./shim-surface/collect.cjs');
-const { makeMlTree, ML_INPUT } = require('./rg-multiline-cases.cjs');
-const { rows: ROWS } = require('./fixtures/rg-multiline-native.json');
+const rgn = require('../../libexec/rg-native.cjs');
+const { normalizeRg } = require('../../scripts/lib/rg-probe.cjs');
+const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
+const { judgeHold } = require('../loop-hold.cjs');
+const { missingExtDeps } = require('../shim-surface/collect.cjs');
+const { makeMlTree, ML_INPUT } = require('../rg-multiline-cases.cjs');
+const { rows: ROWS } = require('../fixtures/rg-multiline-native.json');
 
 const NO_TJS = !tjsPath() ? 'no tjs engine' : (() => {
   const missing = missingExtDeps();
@@ -106,7 +106,7 @@ test('RG-MULTILINE-*: the async twin answers every row as the sync one does (rgE
 test('RG-MULTILINE-*: under tjs, both twins, every row (native)', { skip: POSIX || needUgrep.skip || NO_TJS }, () => withMl((root) => {
   const prog = path.join(root, '..', path.basename(root) + '-probe.cjs');
   fs.writeFileSync(prog, `
-    const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+    const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
     const cp = require('child_process');
     const root = ${JSON.stringify(root)}, UGREP = ${JSON.stringify(UGREP)};
     const rows = ${JSON.stringify(ROWS.map((r) => [r[1], r[2] ? ML_INPUT(r[2]).toString('base64') : null]))};
@@ -172,7 +172,7 @@ test('RG-MULTILINE under tjs: a 4 MB multi-line search keeps the loop turning, e
   fs.writeFileSync(path.join(root, 'big.txt'), 'x one\nbeta y\nfiller line here\n'.repeat(130000));
   const prog = path.join(root, '..', path.basename(root) + '-big.cjs');
   fs.writeFileSync(prog, `
-    const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+    const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
     const cp = require('child_process');
     const ctx = { spawn: cp.spawn, spawnSync: cp.spawnSync, ugrep: () => null, matchFiles: rgn.matchFilesAlone };
     const root = ${JSON.stringify(root)};

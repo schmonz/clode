@@ -3,7 +3,7 @@
 // sha3-224/256/384/512 (and node's aliases for them), randomUUID, randomBytes, randomFillSync, randomInt,
 // timingSafeEqual, getHashes, constants, webcrypto and subtle passthrough, X509Certificate's byte-answered members. The
 // digests are txiki's native tjs:hashing (internal/hash.cjs), never a hash written in JS, and are held to host
-// node by test/node-shim-crypto.test.cjs. The asymmetric/KDF surface (createSign/Verify,
+// node by test/shim/node-shim-crypto.test.cjs. The asymmetric/KDF surface (createSign/Verify,
 // createPrivateKey/PublicKey, pbkdf2, and X509Certificate's key and name members) is NOT implemented here —
 // this build has no native OpenSSL and a wrong stub would violate fail-loud, so they remain walls (see
 // phase3-api-coverage.md "needs-investigation").
@@ -154,7 +154,7 @@ function randomInt(min, max, cb) {
   // TypeError, not RangeError, and that asymmetry is node's, not a guess: node validates
   // the bounds with ERR_INVALID_ARG_TYPE ('a safe integer'), and keeps RangeError for the
   // two RELATIONAL failures below (max <= min, and the 2**48 cap). Differentially locked
-  // in test/node-shim-crypto.test.cjs, which reads both classes off host node.
+  // in test/shim/node-shim-crypto.test.cjs, which reads both classes off host node.
   if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max)) {
     throw new TypeError('The "min"/"max" argument must be a safe integer');
   }

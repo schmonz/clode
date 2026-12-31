@@ -21,7 +21,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const bun = require('../libexec/bun-shim.cjs');
+const bun = require('../../libexec/bun-shim.cjs');
 const { which } = bun;
 // The walk itself is libexec/path-lookup.cjs's (the one PATH search); its own rules are pinned in
 // test/path-lookup.test.cjs. These tests pin what Bun.which asks of it: pathext: true, windowsCwd: false.
@@ -303,11 +303,11 @@ test('rg: a route that execs quaude\'s own path for real meets ENOENT, never a h
 });
 
 test('rg: under tjs, Bun.which(\'rg\') answers the engine\'s own path, with or without a tripwire rg on PATH', (t) => {
-  const { tjsPath, runLoader } = require('./node-shim-helper.cjs');
+  const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
   if (!tjsPath()) { t.skip('no tjs engine'); return; }
   const trip = tripwireDir();
   const probe = path.join(tmpbin(), 'probe.cjs');
-  fs.writeFileSync(probe, `const Bun = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'bun-shim.cjs'))});
+  fs.writeFileSync(probe, `const Bun = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'bun-shim.cjs'))});
     process.stdout.write(JSON.stringify({ execPath: process.execPath, RG_PATH: Bun.RG_PATH, none: Bun.which('rg', { PATH: ${JSON.stringify(tmpbin())} }),
       trip: Bun.which('rg', { PATH: ${JSON.stringify(trip)} }), env: Bun.which('rg'), self: Bun.which(Bun.RG_PATH) }));`);
   const r = runLoader(probe, [], { env: { PATH: `${trip}${path.delimiter}${process.env.PATH}` } });

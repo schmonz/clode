@@ -18,11 +18,11 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
-const R = require('../libexec/rg-regex.cjs');
-const { tjsPath, runLoader } = require('./node-shim-helper.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { census, rngBias, assertCensus } = require('./shape-census.cjs');
-const { bundleLine, NATIVE_BUNDLE_LINE, bundleCensus } = require('./rg-bundle-line.cjs');
+const R = require('../../libexec/rg-regex.cjs');
+const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { census, rngBias, assertCensus } = require('../shape-census.cjs');
+const { bundleLine, NATIVE_BUNDLE_LINE, bundleCensus } = require('../rg-bundle-line.cjs');
 
 const cp = (...c) => String.fromCodePoint(...c);
 const B = (...parts) => Buffer.concat(parts.map((p) => (typeof p === 'string' ? Buffer.from(p, 'utf8') : Buffer.from(p))));
@@ -453,7 +453,7 @@ test('RG-RE-REFUSE-SIZE-LIMIT: where rg refuses a regex as too large, ours refus
 });
 
 // ---- the property test: native's oracle --------------------------------------------------------
-const ORACLE = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'rg-regex-oracle.json'), 'utf8'));
+const ORACLE = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'fixtures', 'rg-regex-oracle.json'), 'utf8'));
 const CORPUS = Buffer.from(ORACLE.corpus, 'base64');
 const digest = (lines) => crypto.createHash('sha256').update(JSON.stringify(lines)).digest('hex').slice(0, 20);
 // Ours over the corpus as the generator digests native: [[lineStart, [[start, end]...]]...].
@@ -506,8 +506,8 @@ guardTests(defineGuard({
 // generator of 4ce7800^ has 0 shared prefixes, 0 nested counted repetitions, 3 captures and 12 lazy repetitions in its
 // 300 patterns, and a biased rnd(4), rnd(10), rnd(39); the round-4 generator (float-rounded LCG) passes the shapes and
 // fails the RNG (rnd(2), rnd(4), rnd(8), rnd(16), rnd(39) serially correlated).
-const gen = require('../scripts/gen-rg-regex-oracle.cjs');
-const RC = require('./rg-regex-census.cjs');
+const gen = require('../../scripts/gen-rg-regex-oracle.cjs');
+const RC = require('../rg-regex-census.cjs');
 function oracleCensus(cases, corpus) {
   const { rec, moduli } = RC.recordModuli(gen.makeRnd());
   gen.draw(rec);
@@ -718,7 +718,7 @@ test('rg-regex under tjs answers what it answers under node (the rule table and 
     fs.writeFileSync(path.join(base, 'jobs.json'), JSON.stringify(jobs));
     const prog = path.join(base, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const R = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-regex.cjs'))});
+      const R = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-regex.cjs'))});
       const fs = require('fs');
       const jobs = JSON.parse(fs.readFileSync(${JSON.stringify(path.join(base, 'jobs.json'))}, 'utf8'));
       const out = jobs.map(({ buf, pattern, ic }) => {

@@ -4,13 +4,13 @@
 // none of the sync forms, and 2.1.337 calls statfsSync at three Linux sites, one outside any try: a call answered
 // "not a function". Each row runs the same fixture under node and under tjs, in a fresh directory of its own with
 // relative names, so the error texts (which carry the paths) compare as they stand.
-require('./suite-home.cjs');
+require('../suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('./node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('../node-shim-helper.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-owner-'));
 test.after(() => { fs.rmSync(root, { recursive: true, force: true }); });

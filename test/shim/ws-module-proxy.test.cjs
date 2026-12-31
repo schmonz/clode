@@ -9,19 +9,19 @@
 // THE RATCHET: fixtures/ws-module-rows.cjs, recorded inside native's own Bun (ws-module-native.json) and run here under
 // host node (naude) and under tjs + node-shim (quaude), compared row by row: the events the caller got AND what arrived
 // at every server, so "went direct" is seen from the other end. Re-record with
-//   WS_MODULE_RECORD=<native claude binary> node test/run.mjs test/ws-module-proxy.test.cjs
+//   WS_MODULE_RECORD=<native claude binary> node test/run.mjs test/shim/ws-module-proxy.test.cjs
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { testPki } = require('./self-signed-cert.cjs');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { engineSpawn, skipUnlessTjs, LOADER, REPO } = require('./node-shim-helper.cjs');
-const { preloadOption } = require('../scripts/lib/native-oracle.cjs');
+const { testPki } = require('../self-signed-cert.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
+const { engineSpawn, skipUnlessTjs, LOADER, REPO } = require('../node-shim-helper.cjs');
+const { preloadOption } = require('../../scripts/lib/native-oracle.cjs');
 
-const FIX = path.join(__dirname, 'fixtures');
+const FIX = path.join(__dirname, '..', 'fixtures');
 const ROWS = path.join(FIX, 'ws-module-rows.cjs');
 const NATIVE = path.join(FIX, 'ws-module-native.json');
 const BUN_SHIM = path.join(REPO, 'libexec/bun-shim.cjs');

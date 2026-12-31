@@ -5,7 +5,7 @@
 // --version`, and test/build-gates/rg-types-gates.test.cjs (rg-types-fresh) fails when the pinned
 // native's rg would write it differently: an upstream bump that moves rg moves this, by regeneration.
 //
-// THE RULES (each pinned by a same-named test with native's literals, test/rg-walk.test.cjs):
+// THE RULES (each pinned by a same-named test with native's literals, test/shim/rg-walk.test.cjs):
 //   RG-TYPE-LIST   `--type-list` prints every type, `name: glob, glob` in name order, one per line
 //   RG-VERSION     `--version` prints rg's long version: the first line, a blank line, `features:`, the
 //                  simd lines, a blank line and the PCRE2 line; `-V` prints the first line alone
@@ -21,7 +21,7 @@
 //                  (rg-differential forgives that line on x86_64 only: scripts/lib/rg-probe.cjs, its third
 //                  named normalization).
 // Loaded by rg-native.cjs as `require(__dirname + '/rg-types.cjs')`, so it travels beside it
-// (test/shim-companions.test.cjs). Node builtins only.
+// (test/shim/shim-companions.test.cjs). Node builtins only.
 
 // RG-VERSION-SIMD's x86_64 lines (measured 2026-10-04: linux-x64 native 2.1.283's embedded rg in a
 // node:24.21.0-bookworm container on an Intel Xeon E5-1650 v2, which has SSSE3 and no AVX2: `simd(compile):

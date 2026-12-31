@@ -11,7 +11,7 @@
 // retold for the syscalls node names differently).
 //
 // THE ORACLE here is node's two functions, independently: toNamespacedPath is the shim's port of node's lib/path.js
-// (test/node-shim-path.test.cjs holds it to host node over 40,000 calls), loaded as win32 with a Windows cwd so its
+// (test/shim/node-shim-path.test.cjs holds it to host node over 40,000 calls), loaded as win32 with a Windows cwd so its
 // resolve reads a drive as node's does on Windows; StringFromPath is transcribed below from exceptions.cc. A handful
 // of rows are also pinned literally, from what node printed on the CI runner.
 //
@@ -22,10 +22,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const vm = require('node:vm');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { hostEngineConstants, hostUvErrors, shimRequire } = require('./fs-shim-sandbox.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { hostEngineConstants, hostUvErrors, shimRequire } = require('../fs-shim-sandbox.cjs');
 
-const SHIM = path.join(__dirname, '..', 'libexec', 'node-shim');
+const SHIM = path.join(__dirname, '../..', 'libexec', 'node-shim');
 const NODE_ERRORS_SRC = fs.readFileSync(path.join(SHIM, 'internal', 'node-errors.cjs'), 'utf8');
 const PATH_SRC = fs.readFileSync(path.join(SHIM, 'modules', 'path.cjs'), 'utf8');
 const FS_SRC = fs.readFileSync(path.join(SHIM, 'modules', 'fs.cjs'), 'utf8');

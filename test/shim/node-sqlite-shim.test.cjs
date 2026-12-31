@@ -23,7 +23,7 @@ globalThis.__clodeTjsSqlite = {
   },
 };
 
-const { DatabaseSync } = require('../libexec/node-shim/modules/sqlite.cjs');
+const { DatabaseSync } = require('../../libexec/node-shim/modules/sqlite.cjs');
 
 test('adds Statement.get() that tjs:sqlite lacks (first row / undefined)', () => {
   const db = new DatabaseSync(':memory:');

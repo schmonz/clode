@@ -285,7 +285,7 @@ test('under test/run.mjs this file\'s os.tmpdir() is its own dir under the per-r
 });
 
 // THE PER-FILE CHECK (test/file-tmpdir-preload.cjs): a test file that leaves a directory it took its own permissions
-// from fails, because outside test/run.mjs nothing removes it (test/node-shim-differential.test.cjs left 24 per run
+// from fails, because outside test/run.mjs nothing removes it (test/shim/node-shim-differential.test.cjs left 24 per run
 // under CI's and scripts/*-oracle.sh's plain `node --test`, 2026-12-07; the full suite's opened-up root hid them).
 const SHUT_SKIP = process.platform === 'win32' || process.getuid() === 0 ? 'mode 0 does not stop this user (Windows, or root)' : false;
 function plantedFile(t, body) {

@@ -6,7 +6,7 @@ const { callable } = require('../internal/callable.cjs');
 // -p path the transport is txiki's native `fetch`, so those agents are usually
 // DEFINED but never instantiated — usually, because with a proxy configured the
 // bundle really does build one for the Bedrock backend. Characterized by
-// test/node-shim-http.test.cjs.
+// test/shim/node-shim-http.test.cjs.
 //
 // The CLIENT surface (request/get/ClientRequest) IS implemented, over
 // tjs.connect('tcp'|'tls', ...) — see the "client" section below for the full
@@ -53,7 +53,7 @@ const { callable } = require('../internal/callable.cjs');
 // under the blobulated native builder smokes its quaude against an in-process canned
 // Messages mock (libexec/clode-build.cjs startPongMock), which needs a real
 // local HTTP server. Scope = that mock's surface, characterized differentially
-// vs host node (test/node-shim-http-server.test.cjs). Documented divergences:
+// vs host node (test/shim/node-shim-http-server.test.cjs). Documented divergences:
 //   - every response is Connection: close (no keep-alive, no pipelining); a
 //     Content-Length is computed when the handler set none (node would use
 //     chunked TE) — equivalent framing for whole-body responses;
@@ -616,7 +616,7 @@ function createServer(options, handler) {
  * that entry.)
  *
  * WHAT IS COVERED (all characterized differentially against host node in
- * test/node-shim-http-client.test.cjs, both sides talking to the SAME real node
+ * test/shim/node-shim-http-client.test.cjs, both sides talking to the SAME real node
  * http server):
  *   - request(url|options[, options][, cb]) and get(...) for http and https
  *   - ClientRequest as a writable stream: write/end/pipe-target, setHeader/
@@ -736,7 +736,7 @@ function mapConnectError(e, host, port, servername) {
  * `ProxyConfig`/`shouldUseProxy`, read out of the host node via
  * `--expose-internals`), so the two agree case for case; the shared no_proxy
  * matcher is unit-tested against node's real implementation in
- * test/node-shim-http-proxy.test.cjs.
+ * test/shim/node-shim-http-proxy.test.cjs.
  *
  * An https:// PROXY URL (TLS to the proxy itself) IS supported for an http
  * origin — but its certificate can only be trusted through a caller-supplied
@@ -1435,9 +1435,9 @@ Object.defineProperty(module.exports, '_internals', {
   value: {
     headEndIndex, parseHeaderLines, splitHead, bodyFraming, BodyDecoder, ClientRequest, normalizeArgs,
     // proxy decision helpers, exposed so they can be tested as pure functions
-    // against node's own ProxyConfig (test/node-shim-http-proxy.test.cjs).
+    // against node's own ProxyConfig (test/shim/node-shim-http-proxy.test.cjs).
     proxy: { envProxyEnabled, proxyUrlFromEnv, makeProxyConfig, shouldUseProxy, resolveProxy },
-    // the TLS option census's subject (test/node-shim-tls-options.test.cjs)
+    // the TLS option census's subject (test/shim/node-shim-tls-options.test.cjs)
     tls: { TLS_OPTIONS_HONOURED, UNSUPPORTED_TLS_OPTIONS, tlsVerifyError },
   },
   enumerable: false,

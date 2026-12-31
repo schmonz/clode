@@ -75,7 +75,7 @@ code and a body-wide grep for the marker are both insufficient oracles — the
 scripted mock answers TOOLDONE regardless, and the marker string appears in
 the conversation history (the assistant's tool_use *input*) even when the
 tool fails. The assertion must target the `tool_result` block's `content`
-field and `is_error` specifically, exactly as `test/node-shim-agentic.test.cjs`
+field and `is_error` specifically, exactly as `test/shim/node-shim-agentic.test.cjs`
 does host-side.
 
 ### 2. Vendor checkout was missing the quickjs-ng js_exepath patch (pre-run verification)

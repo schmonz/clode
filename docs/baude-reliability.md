@@ -1460,7 +1460,7 @@ reads the host's, as before (on Linux they name the host's kernel, measured).
 - `node --test test/blink-build.test.cjs test/build-blink-script.test.cjs`, BLINK_BUILT, _QUARTER, _HUGEJIT and
   _EVENTFD_EMU all at 0031: as first committed 68 tests, 67 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD
   only); after fix round 1 and again after fix round 2, 69 tests, 68 pass, 0 fail, 1 skipped. Fresh suite (a clone of the first commit,
-  deps/claude/node_modules copied in): 5059 tests, 4045 pass, 3 fail, 1011 skipped. The 3: test/rg-spawn.test.cjs's
+  deps/claude/node_modules copied in): 5059 tests, 4045 pass, 3 fail, 1011 skipped. The 3: test/shim/rg-spawn.test.cjs's
   async-rg test (passed when rerun alone) and test/file-watchdog.test.cjs's two survivor checks, which fail the same
   way at da078bce in the same container (its pid 1 is `sleep infinity`, not tini, and does not reap; defunct
   processes from two days before are visible).

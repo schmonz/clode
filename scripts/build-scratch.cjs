@@ -136,7 +136,7 @@ function cmakeBuildRoot(env = process.env) {
 // skipUnlessTjs sites plus every runLoader/engineSpawn call in the node-shim suite,
 // so an unmemoized resolution reproduces exactly the sin this whole phase exists to
 // fix (an in-tree default silently corrupting perf measurements) in a new place:
-// `node --test test/node-shim-core.test.cjs` went 20.1s -> 1.5s once memoized
+// `node --test test/shim/node-shim-core.test.cjs` went 20.1s -> 1.5s once memoized
 // (CLODE_TJS-bypass timing, same results, confirming the redundant re-resolution
 // was the entire cost).
 //

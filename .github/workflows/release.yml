@@ -162,7 +162,7 @@ jobs:
           node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
             --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/gates/be-rows.jsonl" \
-            test/node-shim-crypto.test.cjs test/url-characterization.test.cjs
+            test/shim/node-shim-crypto.test.cjs test/shim/url-characterization.test.cjs
       - name: Upload this job's gate list (judged by gates-ran-in-release)
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7.0.2

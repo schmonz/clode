@@ -7,7 +7,7 @@
 # node's 5 s keep-alive timeout closed the socket, and v26.11.0's pooled fetch (LCCSCF_PIPELINE) had already queued the
 # next request (Claude Code's POST /v1/messages after its HEAD /api/hello) on that connection: it was written to a
 # socket the server was closing and failed "read failed" ("API error ... Connection error." and a retry, in
-# test/node-shim-roundtrip-oracle.test.cjs's quaude --debug log). Measured: tjs HEAD then POST to a node server took
+# test/shim/node-shim-roundtrip-oracle.test.cjs's quaude --debug log). Measured: tjs HEAD then POST to a node server took
 # 6181 ms for the HEAD and the POST failed; 20 ms and 200 under v26.6.0's engine and under node.
 # Not checked against lws main; drop it when lws completes a bodiless response without a Content-Length.
 # Applies before txiki.js's own patches/lws-*.patch (CMake, at configure), whose regions it does not touch.

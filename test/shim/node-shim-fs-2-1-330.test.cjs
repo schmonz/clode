@@ -14,9 +14,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
-const PROBE = path.join(__dirname, 'fixtures', 'fs-2-1-330-probe.cjs');
+const PROBE = path.join(__dirname, '..', 'fixtures', 'fs-2-1-330-probe.cjs');
 const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'fs330-')));
 const parse = (r, who) => {
   const m = /^FS330 (.*)$/m.exec(r.stdout || '');

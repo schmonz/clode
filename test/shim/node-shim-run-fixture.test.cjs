@@ -4,14 +4,14 @@
 // nothing but `run-uKZvD0` against `run-hRvumE`). runFixture (test/node-shim-helper.cjs) writes every spelling of the
 // run's directory as `<cwd>`; this holds that rewrite to its forms, and holds every test that spawns a fixture in a
 // per-run directory to runFixture, so the next such test cannot compare two directories' names.
-require('./suite-home.cjs');
+require('../suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const discoverTests = require('./discover-tests.cjs');
-const { cwdAsToken } = require('./node-shim-helper.cjs');
+const discoverTests = require('../discover-tests.cjs');
+const { cwdAsToken } = require('../node-shim-helper.cjs');
 
 test('cwdAsToken: the run directory, as given and real, reads <cwd> in a JSON answer; other paths stay', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'run-fixture-'));
@@ -42,7 +42,7 @@ test('cwdAsToken: a Windows directory is found as JSON escapes it, plain and nam
 const OWN_RUNNER = /function\s+\w+\s*\([^)]*\)\s*\{\s*const\s+cwd\s*=\s*fs\.mkdtempSync\([^\n]*\n\s*const\s+\w+\s*=\s*spawnSync\(/;
 test('ratchet: no test spawns a fixture in a per-run directory of its own making, outside runFixture', () => {
   const offenders = [];
-  for (const f of discoverTests(__dirname)) {
+  for (const f of discoverTests(path.dirname(__dirname))) {
     const src = fs.readFileSync(f, 'utf8');
     if (OWN_RUNNER.test(src)) offenders.push(f);
   }
@@ -65,7 +65,7 @@ function sharedDirs(src) {
 }
 test('ratchet: no test hands one directory to both engines', () => {
   const offenders = [];
-  for (const f of discoverTests(__dirname)) {
+  for (const f of discoverTests(path.dirname(__dirname))) {
     if (f === __filename) continue;   // this file's control spells it
     const shared = sharedDirs(fs.readFileSync(f, 'utf8'));
     if (shared.length) offenders.push(`${f}: ${shared.join(', ')}`);

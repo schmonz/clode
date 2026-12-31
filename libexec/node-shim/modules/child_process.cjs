@@ -2,7 +2,7 @@
 // node:child_process over tjs.spawn. M3 surface: the spawn/spawnSync/execFile/
 // exec family bun-shim patches and the bundle's -p path calls. UNSEALED — a
 // genuinely missing method is Node's undefined idiom; only a CALL of an
-// unimplemented one walls. Characterized by test/node-shim-child-process.test.cjs.
+// unimplemented one walls. Characterized by test/shim/node-shim-child-process.test.cjs.
 //
 // tjs.spawn PROBED against the pinned tjs binary (build/tjs/tjs eval), NOT
 // documented upstream:
@@ -453,7 +453,7 @@ function spawn(file, args = [], opts = {}) {
   // best-effort fire-and-forget over getWriter(): the bundle resolves its own
   // write-promise synchronously without awaiting delivery, and raw tjs
   // child-stdin writes don't reliably resolve (DIVERGENCE C) — so we must never
-  // block on them. Characterized in test/node-shim-child-process.test.cjs.
+  // block on them. Characterized in test/shim/node-shim-child-process.test.cjs.
   const wrapWritable = (ws) => {
     if (!ws) return null;
     const w = new EventEmitter();
@@ -534,7 +534,7 @@ function spawn(file, args = [], opts = {}) {
     // haiku-x64 (a 20-minute timeout SIGKILL reported as success, 2026-07-17), and
     // Claude Code's Bash tool kills timed-out commands through this same path.
     // signalCode must be set even when null: node always exposes it, and a missing
-    // key is its own divergence. Oracle: test/node-shim-child-process.test.cjs.
+    // key is its own divergence. Oracle: test/shim/node-shim-child-process.test.cjs.
     (st) => {
       const signal = st.term_signal || null;
       const code = signal ? null : st.exit_status;
@@ -549,7 +549,7 @@ function spawn(file, args = [], opts = {}) {
       // exit is reaped is the event loop's ordering, so on a loaded host a collected stderr came back short or
       // empty. ExitWorktree remove's "Could not verify worktree state" in one CI mode cell (run 46052302754,
       // linux-x64-pty) is that shape: upstream reads `git config --worktree`'s exit-128 stderr to decide
-      // whether the worktree's config is readable. test/node-shim-child-process.test.cjs holds the differential.
+      // whether the worktree's config is readable. test/shim/node-shim-child-process.test.cjs holds the differential.
       //
       // A FORKED grandchild can inherit and hold the stdio pipes open: dash (musl/alpine's /bin/sh) runs
       // `sh -c 'sleep 30'` as a CHILD rather than exec-replacing, so SIGKILLing the sh leaves an orphaned sleep
@@ -706,7 +706,7 @@ function spawnSync(file, args = [], opts = {}, entry = 'child_process.spawnSync'
   // mod_spawn_sync.c). Not fabricating a separate maxBuffer path is intentional
   // (YAGNI): the bundle's sync callers pass maxBuffer:1e6 for a keychain read
   // and won't exceed it. Both divergences are characterized (tjs-only rows) in
-  // test/node-shim-child-process.test.cjs.
+  // test/shim/node-shim-child-process.test.cjs.
   if (r.timedOut) result.error = Object.assign(new Error(`spawnSync ${exe} ETIMEDOUT`), { code: 'ETIMEDOUT', errno: 'ETIMEDOUT' });
   return result;
 }

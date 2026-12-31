@@ -20,7 +20,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 function prog(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-statfs-'));
@@ -98,7 +98,7 @@ test('fs.statfs (callback form) matches node', (t) => {
 });
 
 // fs.statfsSync was absent on purpose until the engine had a sync statfs (txiki-sync-owner-statfs.patch, 2026-12-07);
-// it answers as node's now, held by test/node-shim-fs-owner-statfs-sync.test.cjs.
+// it answers as node's now, held by test/shim/node-shim-fs-owner-statfs-sync.test.cjs.
 test('fs.statfsSync is a function, as node\'s', (t) => {
   if (skipUnlessTjs(t)) return;
   const f = prog(`console.log(JSON.stringify({ sync: typeof require('fs').statfsSync }));`);

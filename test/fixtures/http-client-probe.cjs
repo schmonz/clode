@@ -1,5 +1,5 @@
 'use strict';
-// The probe half of test/node-shim-http-client.test.cjs. Runs UNCHANGED under
+// The probe half of test/shim/node-shim-http-client.test.cjs. Runs UNCHANGED under
 // host node (the oracle) and under the node-shim loader (the subject); the two
 // JSON results must deep-equal. Talks to test/fixtures/http-client-origin.cjs,
 // whose port arrives in PROBE_PORT.

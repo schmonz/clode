@@ -16,15 +16,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const rgn = require('../libexec/rg-native.cjs');
-const rgWalk = require('../libexec/rg-walk.cjs');
-const rgTypes = require('../libexec/rg-types.cjs');
-const { normalizeRg } = require('../scripts/lib/rg-probe.cjs');
-const { TREES, makeWalkTree } = require('./rg-walk-cases.cjs');
-const { tjsPath, runLoader } = require('./node-shim-helper.cjs');
-const { judgeHold } = require('./loop-hold.cjs');
-const { missingExtDeps } = require('./shim-surface/collect.cjs');
-const { rgOracle, rgOracleSkip } = require('./provider-resolve.cjs');
+const rgn = require('../../libexec/rg-native.cjs');
+const rgWalk = require('../../libexec/rg-walk.cjs');
+const rgTypes = require('../../libexec/rg-types.cjs');
+const { normalizeRg } = require('../../scripts/lib/rg-probe.cjs');
+const { TREES, makeWalkTree } = require('../rg-walk-cases.cjs');
+const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
+const { judgeHold } = require('../loop-hold.cjs');
+const { missingExtDeps } = require('../shim-surface/collect.cjs');
+const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 
 const NO_TJS = !tjsPath() ? 'no tjs engine' : (() => {
   const missing = missingExtDeps();
@@ -363,7 +363,7 @@ test('RG-WALK-*: under tjs, both twins, every row (native)', { skip: needUgrep.s
   const prog = path.join(root, '..', path.basename(root) + '-probe.cjs');
   const calls = P9_NATIVE.map((row) => { const c = rowCall(root, row); return [c.argv, c.cwd, c.env]; });
   fs.writeFileSync(prog, `
-    const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+    const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
     const cp = require('child_process');
     const UGREP = ${JSON.stringify(UGREP)}, calls = ${JSON.stringify(calls)};
     const l1 = (b) => Buffer.from(b).toString('latin1');
@@ -636,7 +636,7 @@ test('RG-WALK-*: the async twin keeps the loop turning over a walk of 30,000 fil
     }
     const prog = path.join(dir, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process');
       const ctx = { spawn: cp.spawn, spawnSync: cp.spawnSync, ugrep: () => ${JSON.stringify(UGREP)} };
       (async () => {

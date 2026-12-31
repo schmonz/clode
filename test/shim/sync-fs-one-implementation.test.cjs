@@ -27,14 +27,14 @@
 // libuv does not cover. Today the list is empty. The mod-fs-sync-msvc fixup in scripts/build-tjs.cjs (MSVC header and
 // type gaps, file scope) is outside every function and so outside this ratchet.
 //
-// The live rows (each call against host node) are test/node-shim-fs*.test.cjs and test/node-shim-differential.test.cjs.
+// The live rows (each call against host node) are test/node-shim-fs*.test.cjs and test/shim/node-shim-differential.test.cjs.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const PATCHES = path.join(REPO, 'engine/patches');
 const FILE = 'src/mod_fs_sync.c';
 
@@ -73,7 +73,7 @@ const CRT_CALL = /(?<![\w.>])(open|_wopen|_open|read|_read|pread|write|_write|pw
 
 // TXIKI_PATCH_ORDER, from the one module that holds it (engine/patch-order.cjs).
 function patchOrder() {
-  return require('../engine/patch-order.cjs').TXIKI_PATCH_ORDER;
+  return require('../../engine/patch-order.cjs').TXIKI_PATCH_ORDER;
 }
 
 // The engine's final mod_fs_sync.c: every patch in the order that touches it, applied with git apply (which needs no

@@ -1,5 +1,5 @@
 'use strict';
-// The tree test/rg-files.test.cjs measures `rg --files` over (grep-native Task 10: the Glob tool), built
+// The tree test/shim/rg-files.test.cjs measures `rg --files` over (grep-native Task 10: the Glob tool), built
 // here byte for byte, with every file's modification time set, so the test and the generator of its native
 // literals build the SAME tree and --sort=modified has ONE right answer. Times are sub-second apart where it
 // matters (rg sorts to the nanosecond; a whole-second clock would order them differently: ruling G12), and

@@ -9,8 +9,8 @@
 // numbers by imitation; now they are node's own calls. They used to answer a constant 0 and do nothing before that,
 // so the 2.1.283 bundle's background daemon, which lowers its own priority by 5 off Windows (`if (platform !==
 // "windows") try { setPriority(0, Math.min(getPriority(0) + 5, 19)) } catch {}`), silently ran at full priority.
-// Judged under a deliberate nice by test/node-shim-os-priority.test.cjs (host node is the oracle, on every CI leg
-// that runs it, Windows included), and the contract with the engine by test/node-shim-os-priority-native.test.cjs.
+// Judged under a deliberate nice by test/shim/node-shim-os-priority.test.cjs (host node is the oracle, on every CI leg
+// that runs it, Windows included), and the contract with the engine by test/shim/node-shim-os-priority-native.test.cjs.
 //
 // Arguments are validated as node's validateInt32 does; a failure is node's SystemError (ERR_SYSTEM_ERROR, info
 // { errno, code, message, syscall: uv_os_getpriority / uv_os_setpriority }) with libuv's code. An engine without

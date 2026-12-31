@@ -1,7 +1,7 @@
 'use strict';
 const { Root, callable } = require('../internal/callable.cjs');
 // node:events — EventEmitter, the observable subset. Locked by
-// test/node-shim-core.test.cjs against host node.
+// test/shim/node-shim-core.test.cjs against host node.
 class EventEmitter extends Root {
   #listeners = new Map();
   on(name, fn) { (this.#listeners.get(name) ?? this.#listeners.set(name, []).get(name)).push({ fn, once: false }); return this; }
@@ -66,7 +66,7 @@ module.exports.once = (emitter, name) => new Promise((res) => emitter.once(name,
 // Messages round-trip. Node: with no targets, sets EventEmitter.defaultMaxListeners;
 // with targets, sets the cap on each (an EventEmitter via its setMaxListeners, an
 // EventTarget/AbortSignal via a symbol-keyed slot). Returns undefined.
-// Characterized by test/node-shim-core.test.cjs (events.setMaxListeners row).
+// Characterized by test/shim/node-shim-core.test.cjs (events.setMaxListeners row).
 const kMaxListeners = Symbol.for('nodejs.events.maxListeners');
 module.exports.setMaxListeners = function setMaxListeners(n = EventEmitter.defaultMaxListeners, ...targets) {
   if (targets.length === 0) { EventEmitter.defaultMaxListeners = n; return; }

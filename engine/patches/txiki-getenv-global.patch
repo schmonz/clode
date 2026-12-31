@@ -25,7 +25,7 @@ diff --git a/src/vm.c b/src/vm.c
 + * core.getenv (tjs_throw_errno: a new Error, its backtrace built) and catching it in env.js, ~18 us a read where node
 + * takes 0.35 us; 2.1.330 reads unset variables thousands of times on every start (every CLAUDE_CODE_* knob), so under
 + * CPU load quaude's loop did not turn for 15-20 s and axios's timers fired before its sockets were read (measured
-+ * 2026-11-24, test/node-shim-env-read-cost.test.cjs). node-shim's process.env reads through this. */
++ * 2026-11-24, test/shim/node-shim-env-read-cost.test.cjs). node-shim's process.env reads through this. */
 +static JSValue tjs__getenv_global(JSContext *ctx, JSValue this_val, int argc, JSValue *argv) {
 +    if (argc < 1 || !JS_IsString(argv[0])) {
 +        return JS_UNDEFINED;

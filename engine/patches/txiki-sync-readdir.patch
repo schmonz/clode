@@ -13,7 +13,7 @@
 # mangled. On POSIX, readdirSync gave the directory's own order where node's scandir sorts; it now sorts, and
 # node-shim's opendir asks for the directory's order, as node's does.
 # mod_fs_sync.c only (it also drops <dirent.h>, which nothing uses now), after txiki-sync-open-excl.patch
-# (TXIKI_PATCH_ORDER). test/node-shim-fs-readdir.test.cjs, test/node-shim-fs-opendir.test.cjs.
+# (TXIKI_PATCH_ORDER). test/shim/node-shim-fs-readdir.test.cjs, test/shim/node-shim-fs-opendir.test.cjs.
 #
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 --- a/src/mod_fs_sync.c

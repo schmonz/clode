@@ -12,7 +12,7 @@ function shimError(message, code) {
  * EVERY TLS option node reads is either HONOURED (handed to tjs.connect('tls'), which applies it per connection) or
  * REFUSED by name before a byte is sent. None is ignored: an ignored `crl` trusts a revoked certificate, an ignored
  * `checkServerIdentity` skips the caller's own pinning, an ignored `minVersion` negotiates what the caller forbade.
- * The list of what node reads is node's, not ours: test/node-shim-tls-options.test.cjs derives it from the host
+ * The list of what node reads is node's, not ours: test/shim/node-shim-tls-options.test.cjs derives it from the host
  * node's own source (tls.connect, tls.createSecureContext, configSecureContext) and goes red on any name that is in
  * neither list below. Measured 2026-11-23 (node v24.21.0): 33 names.
  *
@@ -73,7 +73,7 @@ function checkClientIdentity(cert, key) {
 // A failed verification as node reports it. The engine's handshake error carries mbedtls's verify flags and the chain
 // it verified, depth 0 (the server's own certificate) first (txiki-tls-verify-detail.patch); node's code follows
 // OpenSSL's choice: a chain fault before a name fault, and among chain faults the shape of what the server sent.
-// Measured against host node with a local server per shape (test/node-shim-tls-options.test.cjs). null: not a
+// Measured against host node with a local server per shape (test/shim/node-shim-tls-options.test.cjs). null: not a
 // verification failure (or an engine that does not say), which the caller reports as before.
 const X509 = { EXPIRED: 0x01, REVOKED: 0x02, CN_MISMATCH: 0x04, NOT_TRUSTED: 0x08, MISSING: 0x40, FUTURE: 0x0200,
   KEY_USAGE: 0x0800, EXT_KEY_USAGE: 0x1000, NS_CERT_TYPE: 0x2000 };

@@ -12,7 +12,7 @@
 // tmpdir() strips a trailing slash to match host node, but guards on
 // length > 1 so a value of exactly "/" is left as "/" (host node's
 // os.tmpdir() does the same length check — an unconditional strip would
-// turn "/" into ""). Pinned by test/node-shim-path.test.cjs (TMPDIR=/ row).
+// turn "/" into ""). Pinned by test/shim/node-shim-path.test.cjs (TMPDIR=/ row).
 // os.constants comes from the ENGINE, read from the headers it was compiled
 // against — see internal/engine-constants.cjs for why there is no fallback table.
 //
@@ -53,7 +53,7 @@ module.exports = {
   // os.type(), os.release(), os.version(): uname's sysname, release and version, as node answers them. The -p boot
   // compares os.type() against 'OS400' (AIX/IBM i detection), and the bundle builds the system prompt's environment
   // line from `${os.type()} ${os.release()}`; release() and version() answered '' until they read __tjs_uname.
-  // Characterized by test/node-shim-platform.test.cjs.
+  // Characterized by test/shim/node-shim-platform.test.cjs.
   type: () => identity.type(),
   __typeFor: identity.typeFor,        // test hook (node-shim-platform.test.cjs)
   release: () => identity.release(),
@@ -106,7 +106,7 @@ module.exports = {
   // os.cpus()/availableParallelism (Task 4 wall): the -p boot sizes worker
   // parallelism from os.cpus().length. Backed by tjs.system.cpus, which is the
   // real per-core table in Node's exact shape (model/speed/times{user,nice,sys,
-  // idle,irq}). Characterized by test/node-shim-path.test.cjs (os.cpus row).
+  // idle,irq}). Characterized by test/shim/node-shim-path.test.cjs (os.cpus row).
   cpus: () => (tjs.system && tjs.system.cpus) || [],
   availableParallelism: () => ((tjs.system && tjs.system.cpus && tjs.system.cpus.length) || 1),
   loadavg: () => (tjs.system && tjs.system.loadAvg) || [0, 0, 0],

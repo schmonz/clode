@@ -3,13 +3,13 @@
 // subprocess (so bun-shim's global side effects don't leak into the suite) and
 // backed by NATIVE node:sqlite — real SQLite, not a mock. The node:sqlite->tjs
 // layer lives in node-shim/modules/sqlite.cjs and is tested in
-// test/node-sqlite-shim.test.cjs.
+// test/shim/node-sqlite-shim.test.cjs.
 const test = require('node:test');
 const assert = require('node:assert');
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
 
-const shim = path.resolve(__dirname, '../libexec/bun-shim.cjs');
+const shim = path.resolve(__dirname, '../../libexec/bun-shim.cjs');
 const run = (body) => execFileSync(process.execPath,
   ['-e', `require(${JSON.stringify(shim)}); const { Database } = require('bun:sqlite');\n${body}`],
   { encoding: 'utf8', env: { ...process.env, NODE_NO_WARNINGS: '1' } }).trim();

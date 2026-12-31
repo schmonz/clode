@@ -64,7 +64,7 @@ function dispatchSync({ cmd, argv }, opts) {
 // mock can never accept the child's connection and both sides wait forever.
 // (Repros with a bare http server + a spawnSync'd client — it is an event-loop
 // property, not a bundle bug.) stdin is 'ignore' so `-p` does not block on it, unless opts.input is given: then it
-// is a pipe that carries opts.input and closes, as `echo ... | quaude -p` gives it (test/node-shim-stdin-piped.test.cjs).
+// is a pipe that carries opts.input and closes, as `echo ... | quaude -p` gives it (test/shim/node-shim-stdin-piped.test.cjs).
 function dispatchAsync({ cmd, argv }, opts) {
   const t0 = Date.now();
   const piped = opts.input !== undefined;
@@ -104,7 +104,7 @@ function runBinaryAsync(bin, args = [], opts = {}) {
 // clode-resolve's resolveClaudeBin, which this used to fall through to and which ends at
 // PATH (fidelity-matrix Task 7b): PATH's claude is the operator's own install, at whatever
 // version its updater fetched, not the pin -- the "NOT pin-capped" note test/built-binary.cjs
-// and test/node-shim-wall-tripwires.test.cjs carry.
+// and test/shim/node-shim-wall-tripwires.test.cjs carry.
 function resolveProviderBin(env = process.env) {
   const explicit = env.CLODE_PROVIDER_BIN;
   if (explicit) return fs.existsSync(explicit) ? explicit : null;
@@ -148,7 +148,7 @@ function stageCli(bin, opts = {}) {
   fs.copyFileSync(path.join(cacheDir, 'cli.cjs'), cli);
   fs.copyFileSync(path.join(cacheDir, 'bun-shim.cjs'), path.join(dir, 'bun-shim.cjs'));
   // bun-shim.cjs requires its companions from its own directory; the extract cache keeps
-  // them beside it (libexec/clode-extract.cjs, test/shim-companions.test.cjs).
+  // them beside it (libexec/clode-extract.cjs, test/shim/shim-companions.test.cjs).
   fs.copyFileSync(path.join(cacheDir, 'unicode-text.cjs'), path.join(dir, 'unicode-text.cjs'));
   fs.copyFileSync(path.join(cacheDir, 'rg-native.cjs'), path.join(dir, 'rg-native.cjs'));
   fs.copyFileSync(path.join(cacheDir, 'rg-regex.cjs'), path.join(dir, 'rg-regex.cjs'));

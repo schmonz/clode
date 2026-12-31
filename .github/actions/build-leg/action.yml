@@ -1716,7 +1716,7 @@ runs:
     # smoke below tests the PRODUCT built from it, and the two fail for different
     # reasons. When the rg gate went red on four legs, this step never ran, so
     # node-shim-oracle and node-shim-oracle-darwin died at download-artifact with
-    # "Artifact not found" — taking test/node-shim-constants.test.cjs, the
+    # "Artifact not found" — taking test/shim/node-shim-constants.test.cjs, the
     # ratcheted diff of our OS constants against real node, down with them. A
     # product-level failure must not confiscate the engine-level diagnostics
     # somebody needs to DEBUG it.

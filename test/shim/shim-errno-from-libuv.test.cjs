@@ -6,12 +6,12 @@
 //
 // THE GUARD: a code line of node-shim or bun-shim that names an errno or exit code and holds a negative literal (or
 // -n) is a finding, unless the line says why it is libuv's own fallback (`uv-fallback: <why>`).
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const LIBEXEC = path.join(__dirname, '..', 'libexec');
+const LIBEXEC = path.join(__dirname, '../..', 'libexec');
 // errno and the exit-code names anywhere on the line with a negative literal; a bare `code` only when it is ASSIGNED one
 // (`code` is also a character code beside -1 sentinels: path.cjs's `code === CHAR_DOT && dots !== -1`)
 const NAMES = /\b(errno|exitCode|closeCode)\b[^\n]{0,100}?(?<![\w.$])-(\d+|n)\b|\bcode\s*[:=]\s*-\s*(\d+|n)\b/;
@@ -40,7 +40,7 @@ function shimFiles() {
     }
   })(path.join(LIBEXEC, 'node-shim'));
   out.push(path.join(LIBEXEC, 'bun-shim.cjs'));
-  return out.map((p) => ({ file: path.relative(path.join(__dirname, '..'), p), text: fs.readFileSync(p, 'utf8') }));
+  return out.map((p) => ({ file: path.relative(path.join(__dirname, '../..'), p), text: fs.readFileSync(p, 'utf8') }));
 }
 
 guardTests(defineGuard({

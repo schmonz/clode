@@ -75,11 +75,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const rgn = require('../libexec/rg-native.cjs');
-const { tjsPath, runLoader } = require('./node-shim-helper.cjs');
-const { judgeHold } = require('./loop-hold.cjs');
-const { missingExtDeps } = require('./shim-surface/collect.cjs');
-const { FILES_TREE, makeFilesTree } = require('./rg-files-cases.cjs');
+const rgn = require('../../libexec/rg-native.cjs');
+const { tjsPath, runLoader } = require('../node-shim-helper.cjs');
+const { judgeHold } = require('../loop-hold.cjs');
+const { missingExtDeps } = require('../shim-surface/collect.cjs');
+const { FILES_TREE, makeFilesTree } = require('../rg-files-cases.cjs');
 
 const NO_TJS = !tjsPath() ? 'no tjs engine' : (() => {
   const missing = missingExtDeps();
@@ -198,7 +198,7 @@ test('RG-FILES, RG-SORT-MODIFIED: under tjs, both twins, every row (native; node
 }, () => withTree((root) => {
   const prog = path.join(root, '..', 'probe.cjs');
   fs.writeFileSync(prog, `
-    const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+    const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
     const cp = require('child_process'), path = require('path');
     const root = ${JSON.stringify(root)};
     const rows = ${JSON.stringify(P10_FILES_NATIVE.map((r) => [r[1], r[2]]))};
@@ -266,7 +266,7 @@ test('RG-SORT-MODIFIED: equal times keep the walk\'s readdir order, --sortr keep
 // RULING G12, end to end: files written within ONE second, their times as the filesystem gave them (none set):
 // native's --sort=modified order is quaude's under tjs (node-shim's stat once reported whole seconds, so such files
 // came out in walk order). Native is run where a provider is at hand; the times are also judged sub-second under tjs.
-const { rgOracle, rgOracleSkip } = require('./provider-resolve.cjs');
+const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 const NATIVE = rgOracle(process.env), NATIVE_SKIP = rgOracleSkip(process.env);
 test('RG-SORT-MODIFIED (ruling G12): files written within one second list in native\'s order under tjs (native)', {
   skip: POSIX || NO_TJS || (!NATIVE ? NATIVE_SKIP : false),
@@ -283,7 +283,7 @@ test('RG-SORT-MODIFIED (ruling G12): files written within one second list in nat
     assert.strictEqual(nat.status, 0, nat.stderr);
     const prog = path.join(base, '..', path.basename(base) + '-g12.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process'), fs = require('fs');
       const r = rgn.runRg(${JSON.stringify(argv)}, { cwd: ${JSON.stringify(base)}, spawnSync: cp.spawnSync, ugrep: () => null });
       const ns = ${JSON.stringify(names)}.map((n) => String(fs.statSync(${JSON.stringify(base)} + '/' + n, { bigint: true }).mtimeNs));
@@ -318,7 +318,7 @@ test('RG-SORT-MODIFIED: the async twin keeps the loop turning over 30,000 files 
     }
     const prog = path.join(dir, 'probe.cjs');
     fs.writeFileSync(prog, `
-      const rgn = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'rg-native.cjs'))});
+      const rgn = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'rg-native.cjs'))});
       const cp = require('child_process');
       const ctx = { spawn: cp.spawn, spawnSync: cp.spawnSync, ugrep: () => null };
       const argv = ['--files', '--null', '--glob', '**/*.js', '--sort=modified', '--no-ignore', '--hidden', 'w'];

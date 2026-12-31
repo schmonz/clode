@@ -776,8 +776,8 @@ test('node rows: uncovered, cut, or never judged reports nothing, with why', () 
 test('node rows: a member node-shim lacks is a diverge, and presence is never a match', () => {
   const cells = missingMemberCells([{ api: 'fs/promises.glob', calls: 0, reads: 2 }, { api: 'fs.promises.glob', calls: 1, reads: 0 }]);
   assert.deepEqual(Object.keys(cells), ['fs/promises.glob'], 'a member of a member is its own module\'s row');
-  const { records } = nodeCells(cells, { driver: path.join(REPO, 'test', 'shim-surface.test.cjs') });
-  assert.deepEqual(records.map((r) => [r.rows, r.verdict, r.driverFiles]), [[['node:fs/promises.glob'], 'diverge', ['test/shim-surface.test.cjs']]]);
+  const { records } = nodeCells(cells, { driver: path.join(REPO, 'test', 'shim', 'shim-surface.test.cjs') });
+  assert.deepEqual(records.map((r) => [r.rows, r.verdict, r.driverFiles]), [[['node:fs/promises.glob'], 'diverge', ['test/shim/shim-surface.test.cjs']]]);
   assert.match(records[0].detail, /^node v26\.15\.0: missing from node-shim/);
   assert.deepEqual(missingMemberCells([]), {}, 'no gap says nothing');
 });
@@ -792,7 +792,7 @@ test('node rows: a missing member the golden does not list is a failure, and nev
   assert.equal(missingMemberCells([gap('fs.exists')])['fs.exists'].failed, true, 'no golden given: nothing is known');
   const entry = { because: 'x', matches: /missing from node-shim/ };
   const written = {};
-  reportNodeApiCells(cells, { driver: path.join(REPO, 'test', 'shim-surface.test.cjs'), version: NODE_VERSION,
+  reportNodeApiCells(cells, { driver: path.join(REPO, 'test', 'shim', 'shim-surface.test.cjs'), version: NODE_VERSION,
     report: (spec, v) => reportVerdict({ ...spec, enabled: () => true, report: (rec) => { written[rec.row] = rec; } }, v) });
   assert.deepEqual(['node:fs.exists', 'node:fs.fchown'].map((r) => [written[r].detail.includes('missing from node-shim'), stateOf(written[r], entry)]), [[true, 'named'], [true, 'red']]);
 });
@@ -803,14 +803,14 @@ test('node rows: an API with no row reports nothing and is named; judged + not j
   assert.deepEqual([records.length, reported, noRow], [1, ['node:fs.statSync'], ['fs.notARow']]);
   const n = goldenNodeRows().length;
   assert.ok(note.includes(`1 judged here (0 diverge) + 1 shape only + ${n - 2} not = ${n}. Shape only (equal, but no case compares the answer; no cell): process {pid}. Judged with no matrix row: fs.notARow.`), note);
-  assert.throws(() => nodeCells(cells, { driver: path.join(REPO, 'test', 'node-shim-roundtrip-oracle.test.cjs') }), /not in NODE_API_PROVIDERS/);
+  assert.throws(() => nodeCells(cells, { driver: path.join(REPO, 'test', 'shim', 'node-shim-roundtrip-oracle.test.cjs') }), /not in NODE_API_PROVIDERS/);
   const other = nodeCells(cells, { carveVersion: '2.1.358', pin: () => PIN });
   assert.deepEqual([other.records, other.reported], [[], []], 'another version\'s carve judged other calls');
   assert.match(other.note, /2\.1\.358, not the pinned 2\.1\.337/);
 });
 
 test('node rows: formerly missing members each receive one behavioral verdict only when the loader runs', t => {
-  const file = 'test/node-shim-member-behavior.test.cjs';
+  const file = 'test/shim/node-shim-member-behavior.test.cjs';
   const out = tmp();
   t.after(() => fs.rmSync(out, { recursive: true, force: true }));
   const skipped = runDriver(file, { CLODE_MATRIX_OUT: out, CLODE_TJS: path.join(out, 'absent') });
@@ -838,8 +838,11 @@ test('node rows: every spelling reads into the one id, and NODE_API_PROVIDERS is
     ['node:fs/promises.stat', 'node:process.env', 'node:sqlite.DatabaseSync', null, null]);
   assert.deepEqual(goldenNodeRows().filter((r) => rowOfApi(r.slice('node:'.length)) !== r), []);
   const dir = path.join(REPO, 'test');
-  const reporters = fs.readdirSync(dir).filter((f) => f.endsWith('.test.cjs') && !f.startsWith('._'))
-    .filter((f) => fs.readFileSync(path.join(dir, f), 'utf8').includes('reportNodeApiCells(')).map((f) => `test/${f}`);
+  // The matrix tests themselves exercise the reporter with synthetic cells.
+  const reporters = require('../../discover-tests.cjs')(dir)
+    .filter((f) => f !== __filename && f !== path.join(__dirname, 'rigs.test.cjs'))
+    .filter((f) => fs.readFileSync(f, 'utf8').includes('reportNodeApiCells('))
+    .map((f) => path.relative(REPO, f).split(path.sep).join('/')).sort();
   assert.deepEqual(reporters, NODE_API_PROVIDERS);
 });
 

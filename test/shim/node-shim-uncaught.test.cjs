@@ -13,8 +13,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 // A setTimeout callback throws; a registered uncaughtException handler must catch
 // it and the process must keep running long enough to hit the later timer. The
@@ -144,7 +144,7 @@ function readRepoJs() {
   return { files };
 }
 
-const REPO_ROOT = path.resolve(__dirname, '..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 
 const stackMessageGuard = defineGuard({
   name: 'quickjs-stack-carries-no-message',

@@ -4,8 +4,8 @@
 // judged by type, a 'same' one exactly, and one not classified is a plan finding rather than a guess.
 const test = require('node:test');
 const assert = require('node:assert');
-const { makePlan, misclassified } = require('./shim-differential/plan.cjs');
-const T = require('./shim-differential/table.cjs');
+const { makePlan, misclassified } = require('../shim-differential/plan.cjs');
+const T = require('../shim-differential/table.cjs');
 
 const inv = (p) => ({ 'fs.readFileSync': { sites: 1, shapes: [{ args: [{ lit: p }, { lit: 'utf8' }], count: 1 }] } });
 const caseFor = (plan, p) => plan.cases.find((c) => c.api === 'fs.readFileSync' && c.args[0] && c.args[0].abs === p);

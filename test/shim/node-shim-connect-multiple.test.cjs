@@ -16,9 +16,9 @@ const path = require('node:path');
 const http = require('node:http');
 const dns = require('node:dns');
 const { spawn } = require('node:child_process');
-const { tjsPath } = require('./node-shim-helper.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const cm = require('../libexec/node-shim/internal/connect-multiple.cjs');
+const { tjsPath } = require('../node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const cm = require('../../libexec/node-shim/internal/connect-multiple.cjs');
 
 const V6 = { ip: '2001:db8::10', family: 6 };
 const V4 = { ip: '192.0.2.10', family: 4 };
@@ -125,7 +125,7 @@ test('node-shim http under tjs reaches a v4-only server through a name that answ
     const script = path.join(tmp, 'get.cjs');
     fs.writeFileSync(script, `require('http').get(process.argv[2], (res) => { console.log('STATUS', res.statusCode, res.socket.remoteAddress); res.resume(); })
       .on('error', (e) => { console.log('ERROR', e.code, e.message); process.exitCode = 1; });\n`);
-    const loader = path.join(__dirname, '..', 'libexec', 'node-shim', 'loader.cjs');
+    const loader = path.join(__dirname, '../..', 'libexec', 'node-shim', 'loader.cjs');
     const out = await new Promise((resolve) => {
       const c = spawn(tjs, ['run', loader, script, `http://localhost:${server.address().port}/`], { stdio: ['ignore', 'pipe', 'pipe'] });
       let s = '';
@@ -142,7 +142,7 @@ test('node-shim http under tjs reaches a v4-only server through a name that answ
 
 // No other node-shim code may dial the engine itself: a new connect path that called tjs.connect / tjs.lookup / a
 // raw TCPSocket would take the first answer again, silently.
-const SHIM_DIR = path.join(__dirname, '..', 'libexec', 'node-shim');
+const SHIM_DIR = path.join(__dirname, '../..', 'libexec', 'node-shim');
 const OWNER = path.join('internal', 'connect-multiple.cjs');
 // A line's CODE: string literal contents blanked (an error message may name tjs.connect) and a // comment dropped.
 function codeOnly(line) {

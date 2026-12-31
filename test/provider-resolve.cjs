@@ -160,7 +160,7 @@ function isBunContainer(binpath) {
 // A provider carved FOR a given platform, or null.
 //
 // Some tests need a provider from a SPECIFIC platform rather than any provider: the
-// darwin-carve check (test/node-shim-agentic.test.cjs) asserts a darwin-carved bundle takes
+// darwin-carve check (test/shim/node-shim-agentic.test.cjs) asserts a darwin-carved bundle takes
 // the macOS managed-settings branch, which only means anything against a darwin carve. The
 // platform of a PROVIDER is not the platform of this HOST -- this Mac's store holds linux
 // carves at 2.1.207/210/211/215/243 -- so this asks the BYTES (providerPlatformOf) and not
@@ -269,7 +269,7 @@ function rgOracleSkip(env = process.env) {
 // in NATIVE_ABSENT_SKIP's shape. A test that resolved providerBin() and probed it itself judged the wrong binary twice
 // (2026-12-08, ci 47978115857: four guards skipped "did not answer as rg here", a reason no gate read, while the
 // recorded native sat installed; the darwin oracle gated on rgOracle and then ran providerBin's minimised carve, EACCES).
-// test/rg-native-resolution.test.cjs holds every rg test to it.
+// test/shim/rg-native-resolution.test.cjs holds every rg test to it.
 function rgNative(env = process.env) {
   return rgNativeOf(env) || { skip: rgOracleSkip(env) };
 }

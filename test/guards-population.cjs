@@ -386,6 +386,12 @@ const GUARD_EXCLUSIONS = [
       + 'PATTERN_MATCHES on assert.match over its own runs\' output and on the proxy log THOSE RUNS wrote.',
   },
   {
+    file: 'node-shim-https-write-sizes.test.cjs',
+    because: 'compares request bodies delivered to its own HTTPS server by node and the shim. The parent path '
+      + 'names the probe it runs. The file reads load the certificate and key it just generated in a temporary '
+      + 'directory, and the pattern checks the stale engine response produced during the test.',
+  },
+  {
     file: 'node-shim-process-report.test.cjs',
     because: 'a behavioural differential, not a scan: it writes its own program into a mkdtemp, runs it under host '
       + 'node and under the tjs loader, and compares the process.report members and header THOSE RUNS printed. '
@@ -743,7 +749,7 @@ const MIGRATED = deriveMigrated();
 // behaviour, which is not a static text scan and is left alone.
 //
 // RE-CUT AGAIN, 82 -> 81, observability plan Task 5 (2026-11-19): shim-surface, the golden
-// two-layer gap map (test/shim-surface.test.cjs). It had to become a NAME for test/ci-gates.cjs to
+// two-layer gap map (test/shim/shim-surface.test.cjs). It had to become a NAME for test/ci-gates.cjs to
 // account for it per CI job; its scanner canary and unit tests stay standalone.
 //
 // MEANT TO GO DOWN from here as files migrate. Never raise it to make a run "look clean" —
@@ -760,7 +766,7 @@ const UNMIGRATED_BASELINE = 81;
 // baseline (a NEW scanner-shaped file skipped defineGuard — a real regression). A count at
 // or below baseline is `ok`, but a FALL is called out in `message` too, so progress doesn't
 // go unnoticed and the baseline gets a deliberate re-cut instead of silently drifting stale
-// (the same asymmetry test/node-shim-wall-tripwires.test.cjs's WALLS ratchet uses, and for
+// (the same asymmetry test/shim/node-shim-wall-tripwires.test.cjs's WALLS ratchet uses, and for
 // the same reason: leaving improvement undetected is how a ratchet starts lying by omission).
 function ratchetUnmigrated(count, baseline, unmigrated) {
   const list = unmigrated.length
@@ -827,7 +833,7 @@ const READS_CLI_RUNNER = /\bcli\.cjs\b|\bstageProviderCli\b|\bCLODE_PROVIDER_BIN
 // graph.json's real `sources` for ONE check and ALSO blindly greps `cli.cjs`'s escaped
 // runner text for an UNRELATED check is silenced entirely — the second, still-broken
 // check goes undetected because the file merely MENTIONS `graph.json` somewhere. This
-// is not hypothetical: test/node-shim-staged-graph.test.cjs has exactly this shape
+// is not hypothetical: test/shim/node-shim-staged-graph.test.cjs has exactly this shape
 // today (it reads `graph.json` for the residual-cyclic-require check, then separately
 // greps the raw `cli.cjs` text for the chunk-require tripwire) — safe ONLY because that
 // second pattern happens to already be escape-blind BY DESIGN (its `\\*"` spelling), not
@@ -849,8 +855,8 @@ const BARE_QUOTE = /["']/;
 // literal itself: TWO literal backslash characters (the escaped `\\` that
 // matches one literal backslash in the scanned TEXT), then a `*`/`+`
 // quantifier, then a quote-matching construct (`"`, `'`, or the start of a
-// `["']` bracket class) — the `\\*"` shape test/node-shim-staged-graph.test.cjs
-// and the `Q = '\\\\*"'` convention (test/zlib-zstd-stream-gap.test.cjs,
+// `["']` bracket class) — the `\\*"` shape test/shim/node-shim-staged-graph.test.cjs
+// and the `Q = '\\\\*"'` convention (test/shim/zlib-zstd-stream-gap.test.cjs,
 // a42bf7e) both use to tolerate ANY number of backslashes before the quote.
 const ESCAPE_BLIND_SPELLING = /\\\\[*+]["'[]/;
 

@@ -20,10 +20,10 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const { gateProblems } = require('../libexec/inspect-claude-bundle.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { gateProblems } = require('../../libexec/inspect-claude-bundle.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const EXTRACT = path.join(REPO, 'libexec', 'extract-claude-js.cjs');
 const INSPECT = path.join(REPO, 'libexec', 'inspect-claude-bundle.cjs');
 const SHIM = path.join(REPO, 'libexec', 'bun-shim.cjs');

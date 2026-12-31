@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { REPO, tjsPath, skipUnlessTjs, LOADER } = require('./node-shim-helper.cjs');
+const { REPO, tjsPath, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
 
 const PROG = [
   "const vm = globalThis.__tjs_vm;",

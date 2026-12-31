@@ -7,7 +7,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { EventEmitter } = require('node:events');
-const readline = require('../libexec/node-shim/modules/readline.cjs');
+const readline = require('../../libexec/node-shim/modules/readline.cjs');
 
 function fakeInput() {
   const e = new EventEmitter();

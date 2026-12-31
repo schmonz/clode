@@ -663,7 +663,7 @@ test('GATE (integration): the REAL extracted cli.cjs + bun-shim.cjs, scanned aga
   // graph.json into cacheDir, never into the per-test dir alongside its cli.cjs
   // copy (test/oracle-models.cjs's stageCli comment). Using staged.cli here
   // would silently re-exercise the OLD escape-blind fallback path instead of
-  // the fix — the exact same distinction test/shim-surface.test.cjs's
+  // the fix — the exact same distinction test/shim/shim-surface.test.cjs's
   // inputs() already draws for the same reason ("Point at the CACHE dir's
   // cli.cjs, not the per-test copy").
   const { stageProviderCli, providerSkipReason } = require('./oracle-models.cjs');

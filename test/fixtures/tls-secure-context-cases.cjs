@@ -1,5 +1,5 @@
 'use strict';
-// tls.createSecureContext({ ca }) cases, one row per case. Self-contained, so test/node-shim-tls-secure-context.test.cjs
+// tls.createSecureContext({ ca }) cases, one row per case. Self-contained, so test/shim/node-shim-tls-secure-context.test.cjs
 // runs its SOURCE (cases.toString()) under tjs+loader and inside native Bun (scripts/lib/native-oracle.cjs);
 // tls-secure-context-native.json is native's answer. C1 and C2 are self-signed P-256 test roots minted for these rows
 // (openssl req -x509, CN=clode-test-root-1/2, 100 years); their keys were never kept. The PRIVATE KEY block is not a

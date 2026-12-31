@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { engineSpawn, LOADER, runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { spawnCollect } = require('./spawn-collect.cjs');
+const { engineSpawn, LOADER, runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
 
 function fixture(t, source) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dns-'));

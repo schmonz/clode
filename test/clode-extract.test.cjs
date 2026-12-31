@@ -147,7 +147,7 @@ test('changed shim: cache hit but the cached bun-shim is refreshed from source',
 // mirrors the "changed shim" case just above, but changes the OTHER companion alone,
 // leaving the shim untouched, so it can only pass if each companion is refreshed
 // independently.
-// Each companion (test/shim-companions.test.cjs: unicode-text.cjs, rg-native.cjs, rg-regex.cjs, rg-walk.cjs, rg-types.cjs, rg-entry.cjs), alone.
+// Each companion (test/shim/shim-companions.test.cjs: unicode-text.cjs, rg-native.cjs, rg-regex.cjs, rg-walk.cjs, rg-types.cjs, rg-entry.cjs), alone.
 for (const companion of ['unicode-text.cjs', 'rg-native.cjs', 'rg-regex.cjs', 'rg-walk.cjs', 'rg-types.cjs', 'rg-entry.cjs', 'path-lookup.cjs', 'version-compare.cjs']) {
   const stem = companion.replace(/\.cjs$/, '');
   test(`changed ${companion} ALONE: cache hit but the cached companion is refreshed from source, shim untouched`, () => {

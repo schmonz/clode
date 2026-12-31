@@ -4,7 +4,7 @@
 // test/runtimes/tjs/tjs-legs.test.cjs for the ci-tier "if we ship it, CI gates it" shape gate).
 // Named node-shim-* (not the task's suggested shim-wall-tripwires.test.cjs) on
 // purpose: CI's "node-shim oracle" step (.github/workflows/ci.yml, ~line 320)
-// globs `test/node-shim-*.test.cjs` with a real CLODE_PROVIDER_BIN already
+// globs `test/shim/node-shim-*.test.cjs` with a real CLODE_PROVIDER_BIN already
 // exported — this name rides that glob for free, no workflow edit needed.
 //
 // The node-shim deliberately leaves some Node APIs unimplemented — "walls" —
@@ -232,7 +232,7 @@
 //     explicitly here so nobody mistakes it for something FIX ROUND 3 introduced.
 //
 // FIX ROUND 4 (2026-09-04) — THE GATE DID NOT RUN IN THE SUITE. Rounds 1-3 each verified
-// the fix with `node --test test/node-shim-wall-tripwires.test.cjs` directly — the fast
+// the fix with `node --test test/shim/node-shim-wall-tripwires.test.cjs` directly — the fast
 // loop everyone, coordinator and reviewers included, was told to use. Every one of those
 // direct runs sees the real `~/.cache/clode/2.1.251/graph.json`, because plain
 // `process.env` in an interactive shell has no `CLODE_STATE_ROOT`. `test/run.mjs:122`
@@ -352,18 +352,18 @@
 // asserts nothing against a baseline; the version gate still runs, and still SKIPS
 // before `scanWalls()` ever sees a mismatched carve's `sources`.
 const test = require('node:test');
-const { freshHome } = require('./throwaway-home.cjs');
+const { freshHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { lexicalCodeMask } = require('../libexec/scc-merge.cjs');
-const models = require('./oracle-models.cjs');
-const { pinnedVersion } = require('./provider-resolve.cjs');
-const { BUNDLE_VERSION } = require('../libexec/extract-claude-js.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { lexicalCodeMask } = require('../../libexec/scc-merge.cjs');
+const models = require('../oracle-models.cjs');
+const { pinnedVersion } = require('../provider-resolve.cjs');
+const { BUNDLE_VERSION } = require('../../libexec/extract-claude-js.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 
 // Declared walls, as DATA — adding one later is a one-line addition here, not a
 // new test. `pattern` matches source text; `why` is the shim module's own
@@ -373,7 +373,7 @@ const REPO = path.resolve(__dirname, '..');
 // RETIRED 2026-08-22 — http.request and https.request were the first two
 // entries here. They are no longer walls: the client half is implemented over
 // tjs.connect and characterized differentially against host node in
-// test/node-shim-http-client.test.cjs. Removing them was not a judgement call —
+// test/shim/node-shim-http-client.test.cjs. Removing them was not a judgement call —
 // the wall they guarded was MEASURED to be reached (CLAUDE_CODE_USE_BEDROCK=1
 // drives http.request at the EC2 instance metadata service and https.request at
 // bedrock.<region>.amazonaws.com), i.e. this tripwire's whole premise ("still
@@ -474,7 +474,7 @@ const WALLS = [
     //     dial, whose `.catch` warns "[session tunnel] the dial during the start
     //     failed, so the server will dial once it has bound".
     //
-    // NARROWED 2026-12-27: net.connect is real over TCP (test/node-shim-net-client.test.cjs). What still throws is a
+    // NARROWED 2026-12-27: net.connect is real over TCP (test/shim/node-shim-net-client.test.cjs). What still throws is a
     // unix-domain socket (`{ path }`), and about half these modules dial one (the peer-message socket, the daemon pipe,
     // the control socket, bg-spare's ptySock, the sandbox proxies). An import says nothing about which kind it dials,
     // so the pattern and the count stay as they were: a new importer is still a module to read.

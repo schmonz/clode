@@ -31,14 +31,13 @@
 // the old rg -> ugrep translation any more: what quaude's rg cannot answer as native does, it refuses by name.
 //
 // Loaded by bun-shim.cjs as `require(__dirname + '/rg-native.cjs')`, so it travels beside
-// bun-shim.cjs in every packaging (test/shim-companions.test.cjs), with its own companion
+// bun-shim.cjs in every packaging (test/shim/shim-companions.test.cjs), with its own companion
 // rg-regex.cjs. CommonJS under tjs and under node alike; beyond that companion it requires only
 // node builtins.
 const { EventEmitter } = require('events');
 const { Readable } = require('stream');
 // rg's regex dialect, decided in JS (grep-native Task 5b): this module's own companion, required
-// the same way bun-shim.cjs requires this one, so it travels beside it (test/shim-companions
-// .test.cjs). Loaded on the first search, not at startup: every quaude loads this module, and
+// the same way bun-shim.cjs requires this one, so it travels beside it (test/shim/shim-companions.test.cjs). Loaded on the first search, not at startup: every quaude loads this module, and
 // most sessions search nothing.
 let _rgRegex = null;
 const rgRegexModule = () => _rgRegex || (_rgRegex = require(__dirname + '/rg-regex.cjs'));
@@ -177,7 +176,7 @@ function runRg(argv, opts = {}) {
 //
 // MEASURED (2026-10-03) on ugrep 7.8.2 (this Mac and NetBSD 11 pkgsrc), 5.0.0 (Ubuntu noble's
 // apt, which CI installs) and 3.11.2 (Debian bookworm's apt), and every range cross-checked
-// against native's embedded rg --json submatches on the fixture tree (test/rg-native.test.cjs):
+// against native's embedded rg --json submatches on the fixture tree (test/shim/rg-native.test.cjs):
 //   (no flag)           binaries (a NUL, early or past 64 KiB; invalid UTF-8) are searched as
 //                       text: under --format ugrep reports their matches like any file's, and
 //                       -a changed nothing on any version or file measured, so it is not
@@ -429,7 +428,7 @@ function rgText(bytes) { return rgTextRead(bytes).text; }
 // rg's text, and HOW ITS READER HANDS IT OVER (RG-BINARY-QUIT reads in these steps): { text, read }.
 // read.bounds: the text offsets no single read crosses, ascending (past them a read is as long as the
 // line buffer's free room); read.snap: a read cut short by that room ends on a character boundary (the
-// UTF-16 decoder writes whole characters). Measured against native 2.1.283 (test/rg-native.test.cjs):
+// UTF-16 decoder writes whole characters). Measured against native 2.1.283 (test/shim/rg-native.test.cjs):
 //   plain   encoding_rs_io's BomPeeker reads 3 bytes to sniff a BOM and hands them over as the FIRST
 //           read, so a newline in the first 3 bytes ends rg's first fill there
 //   bom8    the BOM is dropped and nothing else is sniffed: every read is as long as there is room
@@ -447,7 +446,7 @@ function rgText(bytes) { return rgTextRead(bytes).text; }
 // chunks, `cat |`), 15 and 18 of 20 under spawnSync re-measured 2026-10-04, the rest whole; a file
 // descriptor as stdin whole 10 of 10; only a writer that pauses varies). Linux reads the whole input,
 // 40 of 40. Only the standard printer's RG-BINARY-CONVERT stop over more than 8 KiB of stdin depends
-// on it; test/rg-native.test.cjs P8_MACOS_PIPE_DIVERGENCE keeps macOS native's literal beside Linux's,
+// on it; test/shim/rg-native.test.cjs P8_MACOS_PIPE_DIVERGENCE keeps macOS native's literal beside Linux's,
 // and requires macOS native still to print it.
 const STDIN_BUF = 8 * 1024;
 function rgTextRead(bytes, { stdin = false } = {}) {
@@ -603,7 +602,7 @@ function translated(pattern, opts) {
 // RG-RE-LITERAL-RANGES (review P2): for a case-sensitive plain literal (rg-regex's RG-RE-LITERAL),
 // ugrep's own ranges ARE rg's in a file with no BOM: a literal is its UTF-8 bytes, found leftmost
 // and without overlap by both, and no dialect question arises (no class, no assertion, no case).
-// So those files are neither read nor decided. test/rg-native.test.cjs proves the two paths equal
+// So those files are neither read nor decided. test/shim/rg-native.test.cjs proves the two paths equal
 // over a hostile corpus (invalid UTF-8 beside the literal, overlapping occurrences, CJK, emoji).
 const takesUgrepRanges = (t) => !!t.prog.lit;
 // Every file ugrep proposed a line in, and every file with a BOM, decided: the caller's order.
@@ -819,7 +818,7 @@ function ugrepMatchesAsync(files, pattern, opts = {}) {
 // RG-JSON-ONLY-MATCHING) are stated where it is, "rg's JSON Lines printer" below.
 //
 // THE RULES, one statement each, every one measured against native 2.1.283's embedded rg (ripgrep
-// 14.1.1) and pinned by a same-named test in test/rg-native.test.cjs (native's literals):
+// 14.1.1) and pinned by a same-named test in test/shim/rg-native.test.cjs (native's literals):
 //   RG-ARGV                    the flags a search reads; -l, -c and --json, the last one wins; a number
 //                              flag that is not a number is rg's own usage error; `--` ends flags
 //   RG-FILES-NULL              -l: `path` then \n, or \0 under --null
@@ -939,7 +938,7 @@ const cannotYet = (flag) => ({ refuse: untranslatableReason(flag), flag });
 // --hyperlink-format) are flags quaude's rg refuses by name already.
 // On Windows the one path is an absolute one instead, from its drive letter, with no `..` and no colon in a name:
 // native 2.1.337 refused `.`, no path, and relative ones there (Windows CI for b17dada1, 7 rows of
-// test/rg-no-follow-any.test.cjs), the conflicts above still checked first.
+// test/shim/rg-no-follow-any.test.cjs), the conflicts above still checked first.
 const NO_FOLLOW_ANY_WIN32 = 'rg: --no-follow-any searches one absolute path on Windows: give it in full from its drive letter, '
   + 'without .. and without a colon in a name\n';
 function noFollowAnyUsage(s, pos, platform = process.platform) {
@@ -1082,7 +1081,7 @@ function parseRgSearch(argv, { implicit = null } = {}) {
 // the engine, never a table here: the number from os.constants.errno, the text from libuv's message
 // for it (node puts it in the error's message; tjs answers it as `new tjs.Error(-errno)`), whose
 // first letter rg's libc strerror capitalizes (they agree for the errors a search meets: ENOENT,
-// EACCES, ENOTDIR; measured against native's literals in test/rg-native.test.cjs).
+// EACCES, ENOTDIR; measured against native's literals in test/shim/rg-native.test.cjs).
 // RG-ERROR-TEXT: rg prints its platform's C library text for an errno (Rust's io::Error formats strerror_r),
 // so quaude's rg asks the engine for strerror(3) (txiki-strerror.patch: __tjs_fs_sync.strerror) and prints that,
 // as written. That holds on POSIX only, and the words are the ENGINE's libc's: a NAMED DIVERGENCE on Linux, an
@@ -1090,14 +1089,14 @@ function parseRgSearch(argv, { implicit = null } = {}) {
 // (linux-x64-musl), native's rg is linked against glibc, and musl words 74 of errnos 0..133 differently (measured
 // 2026-10-05): ELOOP "Symbolic link loop" (glibc "Too many levels of symbolic links"), ENAMETOOLONG "Filename too
 // long" ("File name too long"), EIO "I/O error" ("Input/output error"), EOPNOTSUPP "Not supported" ("Operation not
-// supported"). The errno number, and every other byte, are native's. test/rg-walk.test.cjs judges native's rows
+// supported"). The errno number, and every other byte, are native's. test/shim/rg-walk.test.cjs judges native's rows
 // through musl's words on a musl engine (told by its strerror(0)), exactly on a glibc one. On WINDOWS rg prints FormatMessageW's text with the raw Win32 code
 // (`The system cannot find the file specified. (os error 2)`, `Access is denied. (os error 5)`), and this prints
 // the MSVC CRT's strerror with the CRT errno libuv mapped it to (`No such file or directory (os error 2)`,
 // `Permission denied (os error 13)`): libuv has lost the Win32 code, so Windows is a named divergence, unmeasured. libuv's own table (what tjs.Error and node's messages carry, capitalized below) is the fallback
 // where an engine has no such binding: NODE (naude, and the test runner) exposes none, so there the text of an
 // errno whose libuv wording differs from the libc's (ELOOP, ENAMETOOLONG, an errno libuv cannot name) is libuv's,
-// a named divergence of the node engine only (test/rg-walk.test.cjs maps native's rows through it for node).
+// a named divergence of the node engine only (test/shim/rg-walk.test.cjs maps native's rows through it for node).
 const engineStrerror = () => (globalThis.__tjs_fs_sync && typeof globalThis.__tjs_fs_sync.strerror === 'function' ? globalThis.__tjs_fs_sync.strerror : null);
 function sysErrorText(n) {
   const strerror = engineStrerror();
@@ -1200,7 +1199,7 @@ function readRgBytes(file, cwd) {
 // ---- rg's binary detection (grep-native Task 8) -----------------------------------------------------
 // grep-searcher 0.1.14 (line_buffer.rs, searcher/glue.rs, searcher/core.rs, searcher/mmap.rs),
 // encoding_rs_io 0.1.7, grep-printer 0.2.2 and ripgrep 14.1.1's hiargs.rs, read from the crates; every
-// rule measured against native 2.1.283 and pinned by test/rg-native.test.cjs's P8 rows. rg looks for a
+// rule measured against native 2.1.283 and pinned by test/shim/rg-native.test.cjs's P8 rows. rg looks for a
 // NUL as it reads, and what it does on finding one depends on how the file came to be searched:
 //   RG-BINARY-QUIT    a WALKED file (rg's "implicit" detection): rg reads into a 64 KiB line buffer,
 //                     fill by fill (rgTextRead's reads; each fill reads until it holds a newline, growing
@@ -1235,7 +1234,7 @@ function readRgBytes(file, cwd) {
 //                     named binary's answer is Linux native's, not macOS native's (early.dat: lines 1 and 3,
 //                     bytes_searched 19, where macOS native says 1 and 4, 40): THE ONE WRITTEN PLATFORM
 //                     DIVERGENCE, its macOS literals kept as the record (scripts/lib/rg-probe.cjs
-//                     MMAP_EVERYWHERE, test/rg-native.test.cjs P8_MACOS_DIVERGENCE).
+//                     MMAP_EVERYWHERE, test/shim/rg-native.test.cjs P8_MACOS_DIVERGENCE).
 // A NUL in rg's TEXT counts (a UTF-16 file's decoded U+0000, not the zero bytes of its code units).
 // NOT MODELLED (named, BACKLOG): rg's line buffer is one per searching thread and keeps its grown size
 // for the next file that thread searches; quaude's rg starts every file at 64 KiB (native agrees unless
@@ -1246,7 +1245,7 @@ function readRgBytes(file, cwd) {
 const RG_BUFFER = 64 * 1024;          // grep-searcher's DEFAULT_BUFFER_CAPACITY
 // The fills hand the loop back every 64 reads OR every FILL_TICK_BYTES read, whichever comes first: with lines of
 // hundreds of KB the buffer grows and 64 reads covered a 55 MB file, one yield for all of it (Task 10b fix round;
-// counted by searchStats.ticks.fill and .filled, test/rg-native.test.cjs).
+// counted by searchStats.ticks.fill and .filled, test/shim/rg-native.test.cjs).
 const FILL_TICK_BYTES = 1024 * 1024;
 const MMAP_MAX_PATHS = 10;            // hiargs.rs: memory maps for at most 10 paths, all files
 // How rg searches one target: 'quit' (walked), 'convert' (named or stdin), 'mmap' (named, RG-BINARY-MMAP).
@@ -1546,11 +1545,11 @@ function* eachPrintedLine(text, sel, spec, firstNum = 1) {
   }
   yield* drainAfter(-1);
 }
-// WHAT THE LAST SEARCH DID, counted: the tests' instrument (test/rg-native.test.cjs), because an
+// WHAT THE LAST SEARCH DID, counted: the tests' instrument (test/shim/rg-native.test.cjs), because an
 // operation count holds on any host under any load, where a wall-clock bound does not (Task 7 re-review
 // I-1, M1). printed: the bytes the printers produced, before any caller truncated them (the search stops
 // once past the caller's maxBuffer); scannedBack: the bytes stepped over finding lines' starts (linear:
-// a bounded multiple of the text's length, see test/rg-native.test.cjs); read: the bytes -l read of
+// a bounded multiple of the text's length, see test/shim/rg-native.test.cjs); read: the bytes -l read of
 // walked files (walkedListed's prefixes).
 // TEST-ONLY, AND MODULE-GLOBAL: one object for the whole process, reset by every search as it starts,
 // so two searches running at once (the async twin yields mid-search) clobber each other's counts. It is
@@ -1703,7 +1702,7 @@ function standardPrinter(spec, e, out, state, binAt) {
 
 // ---- rg's JSON Lines printer (grep-native Task 7) -------------------------------------------------
 // grep-printer 0.2.2's JSON sink and ripgrep 14.1.1's summary (read from the crates), every rule
-// measured against native 2.1.283 and pinned by test/rg-native.test.cjs's P7 rows:
+// measured against native 2.1.283 and pinned by test/shim/rg-native.test.cjs's P7 rows:
 //   RG-JSON          per file with a selected line: `begin`, a `match` per selected line (`context`
 //                    around them), `end` with the file's stats; then ONE `summary` after every file,
 //                    whatever was found (rc 1 and rc 2 too). line_number unless -N (null then); the
@@ -1725,7 +1724,7 @@ function standardPrinter(spec, e, out, state, binAt) {
 //   RG-JSON-ONLY-MATCHING  -o changes nothing
 // The bytes a JSON message is written into, grown by doubling: one buffer per file, so printing every
 // match of a minified line costs no allocation per match (building each piece as its own Buffer took
-// 25 s under tjs for the 5 MB line test/rg-native.test.cjs times; native ~100 ms).
+// 25 s under tjs for the 5 MB line test/shim/rg-native.test.cjs times; native ~100 ms).
 class ByteWriter {
   constructor(n = 4096) { this.buf = Buffer.alloc(n); this.len = 0; }
   room(n) {
@@ -1967,7 +1966,7 @@ function specialKind(p, st) {
 // ---- rg's multi-line search (grep-native Task 10) -------------------------------------------------------
 // grep-searcher 0.1.14 (searcher/glue.rs MultiLine, searcher/core.rs, lines.rs) and grep-printer 0.2.2
 // (json.rs, summary.rs, standard.rs, util.rs find_iter_at_in_context), read from the crates; every rule
-// measured against native 2.1.283 and pinned by test/rg-multiline.test.cjs (native's literals):
+// measured against native 2.1.283 and pinned by test/shim/rg-multiline.test.cjs (native's literals):
 //   RG-MULTILINE            -U (--multiline) with a pattern that can match a \n, or holds ^ or $ (rg-regex.cjs
 //                           canMatchNewline): rg reads the whole text (RG-TEXT-BOM's) and searches it with its
 //                           multi-line searcher. Each search is one leftmost-first find over the text from where
@@ -2358,7 +2357,7 @@ function* printListing(spec, entries, cwd, sink) {
 // Context needs no holding back: each line is printed once (the window remembers the last it printed), and a window
 // keeps the -A + -B + 2 lines before what it has not printed, so it derives their context, and the `--` between
 // groups, as the whole text does. Everything else of a line is the line's own. The answer is the whole-text search's, byte for byte, which
-// test/rg-stream.test.cjs holds over every printer, window and NUL position; the gate judges both against native.
+// test/shim/rg-stream.test.cjs holds over every printer, window and NUL position; the gate judges both against native.
 // NOT STREAMED: a multi-line search (rg reads those whole too), a UTF-16 text (rg's decoder; searched whole), and a
 // WALKED file (each read whole, as before: its binary quit reads in fills a walk's ugrep pass has already looked at).
 // A named file is read 64 KiB at a time, rg's own buffer: the first window is searched as soon as its first read is

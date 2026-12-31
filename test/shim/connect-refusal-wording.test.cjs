@@ -7,8 +7,8 @@
 // accepted only connect3.c's reasons ("conn fail: ...", "Unable to connect", "incompatible v6 scopes"), which is what
 // darwin gives a refused connect (lws reads SO_ERROR). On Linux (ci run 48003080581, the ubuntu suite) a refused
 // connect arrives as close.c's "closed before established", so fetch and WebSocket to localhost (::1 first) of a server
-// on 127.0.0.1 failed instead of moving on (test/connect-family.test.cjs bun.fetchHttp.second, bun.fetchHttps.second,
-// bun.webSocket.second), and a dead proxy was not ECONNREFUSED (test/fetch-proxy.test.cjs http.deadProxy,
+// on 127.0.0.1 failed instead of moving on (test/shim/connect-family.test.cjs bun.fetchHttp.second, bun.fetchHttps.second,
+// bun.webSocket.second), and a dead proxy was not ECONNREFUSED (test/shim/fetch-proxy.test.cjs http.deadProxy,
 // https.deadProxy). close.c gives that same reason to a WebSocket closed AFTER its upgrade request was sent, which must
 // not be retried, so the reason alone cannot decide.
 //
@@ -26,9 +26,9 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 const PATCH = fs.readFileSync(path.join(REPO, 'engine/patches/txiki-connect-next-address.patch'), 'utf8');
 const BUILD = fs.readFileSync(path.join(REPO, 'scripts/build-tjs.cjs'), 'utf8');
 
@@ -107,7 +107,7 @@ test('every caller passes its attempt\'s sent flag, set by APPEND_HANDSHAKE_HEAD
 // The vendored lws, where the build keeps its checkout (scripts/platform-tag.cjs tjsVendorParentDir; absent on a box
 // that has not built an engine). Until 2026-12-14 this read the old in-repo vendor path, so the row skipped on every
 // box but one with a leftover checkout there.
-const LWS = path.join(require('../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js', 'deps', 'libwebsockets');
+const LWS = path.join(require('../../scripts/platform-tag.cjs').tjsVendorParentDir(), 'txiki.js', 'deps', 'libwebsockets');
 test('lws raises APPEND_HANDSHAKE_HEADER before it writes the request; "closed before established" is close.c\'s',
   { skip: !fs.existsSync(path.join(LWS, 'lib/core-net/close.c')) && 'no vendored libwebsockets checkout' }, () => {
     const http = fs.readFileSync(path.join(LWS, 'lib/roles/http/client/client-http.c'), 'utf8');
@@ -125,7 +125,7 @@ test('lws raises APPEND_HANDSHAKE_HEADER before it writes the request; "closed b
   });
 
 test('bun-shim answers the engine\'s refused-connect wording ECONNREFUSED, and only that wording', () => {
-  const { _bunFetchError } = require('../libexec/bun-shim.cjs');
+  const { _bunFetchError } = require('../../libexec/bun-shim.cjs');
   const want = { code: 'ECONNREFUSED', message: 'ECONNREFUSED: Unable to connect. Is the computer able to access the url?' };
   for (const reason of [ENGINE_WORDING, 'conn fail: ECONNREFUSED']) {
     const e = _bunFetchError(new TypeError(`Network request failed: ${reason}`));

@@ -2,7 +2,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
 
 test('native WebSocket transport works through the shim under tjs (headers + echo)', (t) => {
   if (skipUnlessTjs(t)) return;

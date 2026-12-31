@@ -1,6 +1,6 @@
 'use strict';
 // Task 5 (phase 2 API gaps), Class C process.* gaps other than getuid (which
-// has its own file, test/node-shim-getuid.test.cjs, for the tmpdir-divergence
+// has its own file, test/shim/node-shim-getuid.test.cjs, for the tmpdir-divergence
 // acceptance test). process.getuid/getBuiltinModule/reallyExit/chdir/ppid/
 // constrainedMemory were all ARMED by the Task 4 probe (reached by at least
 // one corpus) — see test/shim-surface/reachability.json and
@@ -10,7 +10,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 function writeProg(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-procgaps-'));

@@ -12,7 +12,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, resolveBin, binLiteral, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, resolveBin, binLiteral, skipUnlessTjs } = require('../node-shim-helper.cjs');
 // libuv's ENOENT, the exit code node gives a child that could not launch: -2 on POSIX, -4058 on Windows (ci 47978115857)
 const UV_ENOENT = [...require('node:util').getSystemErrorMap()].find(([, [name]]) => name === 'ENOENT')[0];
 
@@ -963,7 +963,7 @@ test('spawn: an explicitly-ended pipe stdin still fires finish/close normally (c
 // The shim first REPLAYED (captured bytes written to the parent's fd after exit). Since
 // 2026-11-22 the engine's spawner inherits for real (txiki-sync-spawn.patch, opts.stdio), and
 // replay is only the route for an engine that predates it; the fd identity, the pty and the
-// maxBuffer rows live in test/node-shim-execve.test.cjs. These rows hold on either route.
+// maxBuffer rows live in test/shim/node-shim-execve.test.cjs. These rows hold on either route.
 test('spawnSync: stdio inherit reaches the PARENT\'s stdout/stderr, like node', (t) => {
   if (skipUnlessTjs(t)) return;
   const body = `

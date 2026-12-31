@@ -23,7 +23,7 @@ function hostUvErrors() {
   return { uvErrorMap: () => map, uvErrorByName: (name) => byName.get(name) || null };
 }
 // `pathModule`: the node:path node-errors.cjs reads (its errorPath resolves through path.win32); host node's when not
-// given, whose win32.resolve reads THIS host's cwd (test/node-shim-fs-error-path.test.cjs passes the shim's own, loaded
+// given, whose win32.resolve reads THIS host's cwd (test/shim/node-shim-fs-error-path.test.cjs passes the shim's own, loaded
 // with a Windows cwd).
 function shimRequire(sandbox, engineConstants = hostEngineConstants(), pathModule = null) {
   const nodeErrors = { exports: {} };

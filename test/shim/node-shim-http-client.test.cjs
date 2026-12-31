@@ -27,10 +27,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('./self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { selfSignedCert } = require('../self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
-const FIXTURES = path.join(__dirname, 'fixtures');
+const FIXTURES = path.join(__dirname, '..', 'fixtures');
 
 // Start an origin fixture (always host node — it is the oracle's fixed point)
 // and wait for the `PORT <n>` line it prints once listening.

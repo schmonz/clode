@@ -39,7 +39,7 @@ index 0000000..3899c83
 +     * (the promise rejection tracker, for one) look the runtime up through the context
 +     * opaque; with none they hit CHECK_NOT_NULL, and the first rejection inside a vm
 +     * context, even one the host catches, SIGABRTed the engine
-+     * (test/node-shim-vm-job-realm.test.cjs). */
++     * (test/shim/node-shim-vm-job-realm.test.cjs). */
 +    JS_SetContextOpaque(child, JS_GetContextOpaque(ctx));
 +    JSValue obj = JS_NewObjectClass(ctx, tjs_vm_ctx_class_id);
 +    if (JS_IsException(obj)) {

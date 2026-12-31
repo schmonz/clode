@@ -17,7 +17,7 @@
 //
 // THE RATCHET: test/fixtures/fetch-proxy-rows.cjs, recorded under native Bun (fetch-proxy-native.json) and run here
 // under the shim, compared row by row: what the caller got AND what arrived at the proxy. Re-record with
-//   FETCH_PROXY_RECORD=<native claude binary> node test/run.mjs test/fetch-proxy.test.cjs
+//   FETCH_PROXY_RECORD=<native claude binary> node test/run.mjs test/shim/fetch-proxy.test.cjs
 // (a throwaway HOME; the preload exits before Claude Code starts, so no credentials, no network).
 const test = require('node:test');
 const assert = require('node:assert');
@@ -26,14 +26,14 @@ const os = require('node:os');
 const path = require('node:path');
 const net = require('node:net');
 const { spawn, spawnSync } = require('node:child_process');
-const { testPki } = require('./self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
-const { preloadOption } = require('../scripts/lib/native-oracle.cjs');
+const { testPki } = require('../self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { preloadOption } = require('../../scripts/lib/native-oracle.cjs');
 
 // The shell's own proxy settings are not these tests': a NO_PROXY naming 127.0.0.1 sent every row past its proxy.
 for (const k of Object.keys(process.env)) if (/^(https?|all|no)_proxy$/i.test(k)) delete process.env[k];
 
-const FIX = path.join(__dirname, 'fixtures');
+const FIX = path.join(__dirname, '..', 'fixtures');
 const ROWS = path.join(FIX, 'fetch-proxy-rows.cjs');
 const NATIVE = path.join(FIX, 'fetch-proxy-native.json');
 const BUN_SHIM = path.join(REPO, 'libexec/bun-shim.cjs');

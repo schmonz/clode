@@ -6,7 +6,7 @@
 #
 # WHAT. LCCSCF_HTTP_NO_FOLLOW_REDIRECT, as httpclient.c already passes: connect.c keeps it on the wsi and client-http.c's
 # redirect block is skipped, so the 3xx meets client-ws.c's "HS: ws upgrade response not 101". That reason now ends in
-# ": <status>", which bun-shim words as ws does. ws.c only. test/ws-module-proxy.test.cjs.
+# ": <status>", which bun-shim words as ws does. ws.c only. test/shim/ws-module-proxy.test.cjs.
 #
 diff --git a/src/ws.c b/src/ws.c
 index 53faa84..49c70d2 100644

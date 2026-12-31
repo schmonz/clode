@@ -7,7 +7,7 @@
 # the rest of its Content-Length, and the caller's timer fired: 2.1.330's Datadog log flush (a 37 KB JSON body) logged
 # `AxiosError: timeout of 5000ms exceeded` under quaude on any turn long enough to batch that much, and Bedrock's
 # smithy client would have done the same with a large prompt. Measured 2026-11-24: a 16383-byte body arrives, a
-# 16384-byte one does not (test/node-shim-https-write-sizes.test.cjs). The fix loops until every byte is in bio_out;
+# 16384-byte one does not (test/shim/node-shim-https-write-sizes.test.cjs). The fix loops until every byte is in bio_out;
 # tjs_tls_bio_send only buffers (never WANT_WRITE), so each call takes bytes or fails. The marker global
 # __tjs_tls_write_all = true lets node-shim tell a fixed engine from one it must cut writes for itself
 # (scripts/engine-api-floor.cjs floors it). mod_tls.c's write function and vm.c beside libc-global's global; last in

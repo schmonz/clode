@@ -6,7 +6,7 @@
 # fetch as Bun's `tls: { ca }`. The engine took neither: fetch, XMLHttpRequest and WebSocket (lws) trusted the
 # compiled-in roots whatever the caller asked, and four of the roots native refuses (emSign / eMudhra) are among them.
 # So quaude trusted servers native Claude Code does not (measured 2026-11-23, 2.1.330, darwin-arm64; the probe and the
-# Bun oracle are in test/node-shim-tls-options.test.cjs and test/fixtures/bun-tls-option-reads-native.json).
+# Bun oracle are in test/shim/node-shim-tls-options.test.cjs and test/fixtures/bun-tls-option-reads-native.json).
 #
 # WHAT. The whole set is parsed first (one certificate that fails, or none: TypeError, nothing changed, since lws
 # refuses a set with any bad block). mod_tls: a new chain, used by every tjs.connect('tls') without a `ca` of its own;

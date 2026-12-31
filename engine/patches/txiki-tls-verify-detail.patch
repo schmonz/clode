@@ -6,7 +6,7 @@
 # hostname mismatch and an expired certificate alike. node answers UNABLE_TO_VERIFY_LEAF_SIGNATURE /
 # ERR_TLS_CERT_ALTNAME_INVALID / CERT_HAS_EXPIRED (native Claude Code answers the same from Bun), and the bundle branches
 # on exactly those codes to tell the user what to fix (NODE_EXTRA_CA_CERTS, a proxy re-signing traffic...). Measured
-# 2026-11-23 against a local server with a self-minted CA (test/node-shim-tls-options.test.cjs).
+# 2026-11-23 against a local server with a self-minted CA (test/shim/node-shim-tls-options.test.cjs).
 # The client config records, per chain depth, the verify flags and whether the certificate is self-issued
 # (mbedtls_ssl_conf_verify, record-only: the verdict stays mbedtls's), and the handshake error carries them with
 # mbedtls_ssl_get_verify_result. node-shim maps them to node's codes (http.cjs tlsVerifyError). mod_tls.c only: the

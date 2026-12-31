@@ -24,11 +24,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFile, spawn, spawnSync } = require('node:child_process');
-const { testPki, selfSignedCert } = require('./self-signed-cert.cjs');
-const { engineSpawn, LOADER, runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { testPki, selfSignedCert } = require('../self-signed-cert.cjs');
+const { engineSpawn, LOADER, runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const FIXTURES = path.join(__dirname, 'fixtures');
+const FIXTURES = path.join(__dirname, '..', 'fixtures');
 const HTTP = path.join(REPO, 'libexec/node-shim/modules/http.cjs');
 const BUN_SHIM = path.join(REPO, 'libexec/bun-shim.cjs');
 
@@ -245,7 +245,7 @@ test('_wsArgs: Bun tls keys become node tls.connect options for npm ws, or are r
 test('engine: fetch honours tls.ca through the default trust, refuses another set, and axios keeps its agent', async (t) => {
   if (skipUnlessTjs(t) || !haveOpenssl(t)) return;
   let axiosPath = null;
-  try { axiosPath = require.resolve('axios/dist/node/axios.cjs', { paths: [__dirname] }); } catch { /* row skipped below */ }
+  try { axiosPath = require.resolve('axios/dist/node/axios.cjs', { paths: [path.dirname(__dirname)] }); } catch { /* row skipped below */ }
   const o = await startOrigins();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tls-fetch-'));
   const f = path.join(dir, 'fetch.cjs');

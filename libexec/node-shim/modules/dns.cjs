@@ -4,7 +4,7 @@
 // does its own resolution, so dns.lookup is not on the request hot path here.
 // lookup() is implemented for the cases that CAN arise without a resolver:
 // IPv4/IPv6 literals and 'localhost'. Characterized by
-// test/node-shim-core.test.cjs (dns row).
+// test/shim/node-shim-core.test.cjs (dns row).
 //
 // DIVERGENCE: OS name lookup and the default resolver remain unimplemented.
 // Explicit promises.Resolver instances below use independent DNS channels.

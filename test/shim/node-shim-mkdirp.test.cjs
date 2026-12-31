@@ -4,7 +4,7 @@
 // Windows answers EACCES for `mkdir /C` under the cosmo .com (CI run 49200365040), where a POSIX host says EEXIST.
 const test = require('node:test');
 const assert = require('node:assert');
-const { mkdirp } = require('../libexec/node-shim/internal/mkdirp.cjs');
+const { mkdirp } = require('../../libexec/node-shim/internal/mkdirp.cjs');
 
 function fakeFs(dirs, errFor = () => null) {
   const made = [];

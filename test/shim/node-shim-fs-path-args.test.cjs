@@ -4,16 +4,16 @@
 // node-shim-oracle (fs/promises.readdir() answered ENOENT scandir where node throws ERR_INVALID_ARG_TYPE); the
 // probe below then found 41 entries answering otherwise, and five sync forms acting on a file named "undefined".
 // test/fixtures/fs-path-args-probe.cjs runs under both runtimes; every entry the shim has must answer as node does.
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const helper = require('./node-shim-helper.cjs');
+const helper = require('../node-shim-helper.cjs');
 
-const PROBE = path.join(__dirname, 'fixtures', 'fs-path-args-probe.cjs');
+const PROBE = path.join(__dirname, '..', 'fixtures', 'fs-path-args-probe.cjs');
 // Functions node has and the shim does not, each a gap of its own (the carve-driven surface gate decides whether
 // one matters): listed so that one gained, or one lost, is seen here.
 // Empty since 2026-12-07 (txiki-sync-owner-statfs.patch: chownSync, lchownSync, linkSync, statfsSync; chown and

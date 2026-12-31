@@ -202,7 +202,7 @@ const O = constants;
 // O_DIRECTORY and O_NOFOLLOW opened a file; a create mode was applied to a file that already existed
 // (node applies it only when it creates) and `fs.promises.open(p, flags, mode)` dropped it -- which
 // is how 2.1.283's config writer, `open(tmp, O_WRONLY|O_CREAT|O_EXCL, 0o600)` then rename, left
-// ~/.claude/.claude.json 0644 (BACKLOG; found by test/node-shim-differential.test.cjs).
+// ~/.claude/.claude.json 0644 (BACKLOG; found by test/shim/node-shim-differential.test.cjs).
 //
 // So openPath() keeps node's bits and answers each one the engine cannot:
 //   O_CREAT, path absent   createExclusive() below: the file is made, moded and put in place by
@@ -217,7 +217,7 @@ const O = constants;
 //   no O_CREAT             a missing path opens 'r'/'r+', so the engine says ENOENT
 // O_NONBLOCK is passed through ('n'): the bundle's drainStdin opens /dev/tty O_RDONLY|O_NONBLOCK and
 // readSync()s until EAGAIN, and a blocking open there wedged the engine
-// (test/node-shim-fs-nonblock.test.cjs). The engine has no read+append, so a+ opens 'a'. What is
+// (test/shim/node-shim-fs-nonblock.test.cjs). The engine has no read+append, so a+ opens 'a'. What is
 // still not node's is in BACKLOG ("node-shim's exclusive create ..."): O_WRONLY without O_TRUNC on an
 // existing file needs read permission ('r+'); O_TRUNC|O_NOFOLLOW can truncate a link swapped in after
 // the check; and where a POSIX filesystem refuses a symlink (FAT) the create falls back to
@@ -595,7 +595,7 @@ const STAT_TIMES = ['atime', 'mtime', 'ctime', 'birthtime'];
 // wrong answer happens: node-shim's own copyFileSync reads `.mode`, and refusing at the call made
 // every engine build on the last release's engine die there (CI run 44443821699), though the whole
 // build -- measured on that engine -- reads `mode` and nothing else.
-// test/node-shim-fs-engine-floor.test.cjs drives every field. The engine quaude SHIPS never takes
+// test/shim/node-shim-fs-engine-floor.test.cjs drives every field. The engine quaude SHIPS never takes
 // this path: scripts/engine-api-floor.cjs refuses it at build time (role 'runtime').
 const STALE_KEPT = new Set(['mode', 'size']);
 const hasIdentity = (raw) => typeof raw.ino === 'bigint';
@@ -686,7 +686,7 @@ class Dirent {
 
 // To end of file, as node reads: the fstat size is a HINT. A procfs or sysfs file says 0 and is not
 // empty, so stopping at the size read "" from /proc/version and /proc/self/cgroup, the files the
-// carve's WSL and container checks read (test/node-shim-differential.test.cjs, DIFF-PROCFS-EMPTY).
+// carve's WSL and container checks read (test/shim/node-shim-differential.test.cjs, DIFF-PROCFS-EMPTY).
 // A file at its size costs one more read, which answers 0, as node's does. The reads are
 // SEQUENTIAL (position -1: read(2), not pread(2)), as node's readFile is: a FIFO, a pipe or a tty
 // cannot pread (ESPIPE), and a descriptor the caller handed over reads from where it stands.
@@ -762,7 +762,7 @@ function writeFileSync(p, data, opts, entry = 'fs.writeFileSync') {
 // umask), returns the first directory it made (undefined when none), and refuses a path that exists as
 // something else (EEXIST) or runs through a file (ENOTDIR). Until 2026-11-19 the recursive form made
 // every directory 0777-minus-umask whatever the caller asked (0755 for a 0o700 ~/.claude subdirectory),
-// returned undefined, and passed silently over a regular file (test/node-shim-differential.test.cjs,
+// returned undefined, and passed silently over a regular file (test/shim/node-shim-differential.test.cjs,
 // DIFF-MKDIR-RECURSIVE).
 function mkdirSync(p, opts, entry = 'fs.mkdirSync') {
   refuseOptions(entry, opts);
@@ -1383,7 +1383,7 @@ function cpSync(src, dest, opts) {
 }
 function openDir(p, opts, withPath) {
   // A Dir over an eager Dirent list in the OS's readdir order (the engine's readdir(p, true) does not sort,
-  // as node's Dir does not, where readdirSync's does: test/node-shim-fs-opendir.test.cjs): readSync()/read() hand over the next
+  // as node's Dir does not, where readdirSync's does: test/shim/node-shim-fs-opendir.test.cjs): readSync()/read() hand over the next
   // entry or null, an async iterator, and closeSync()/close(), after which a read is node's
   // ERR_DIR_CLOSED.
   // `encoding` names the entries as readdir's does (a Dirent's name a Buffer for 'buffer'), as node's Dir does.
@@ -1416,7 +1416,7 @@ function openDir(p, opts, withPath) {
 // fs.utimesSync / fs.lutimesSync: the engine's SYNC utime and lutime (txiki-sync-utime.patch, libuv with no
 // callback), so the times are set before the call returns, as node sets them; errors are node's utime /
 // lutime ones (retold). Until 2026-11-21 these started the ASYNC tjs.utime and returned, so a stat right
-// after one read the old times: the differential saw it under load (test/node-shim-fs-utime-sync.test.cjs
+// after one read the old times: the differential saw it under load (test/shim/node-shim-fs-utime-sync.test.cjs
 // now sees it in one tick). An engine without the sync calls is REFUSED, by name, never quietly async:
 // scripts/engine-api-floor.cjs refuses it at build time, and this refuses the call at run time.
 function syncUtimeFloor(op) {
@@ -1446,7 +1446,7 @@ function futimesSync(fd, atime, mtime) {
 // `'a' -> 'b'`). The shim had none, and 2.1.337 calls statfsSync at three Linux sites (one outside any try); a call
 // answered "not a function". The path is checked first, as node checks it, so an engine without the patch still
 // answers a bad argument as node does; past that it REFUSES (ERR_CLODE_ENGINE_FLOOR) rather than fake the answer.
-// Guarded by test/node-shim-fs-owner-statfs-sync.test.cjs.
+// Guarded by test/shim/node-shim-fs-owner-statfs-sync.test.cjs.
 function syncOwnerFloor(op, entry) {
   if (typeof FSS[op] === 'function') return;
   const e = new Error(`node-shim: this engine has no synchronous ${op} (it predates txiki-sync-owner-statfs.patch), so `
@@ -1744,7 +1744,7 @@ function makeFileHandle(fd, p) {
     },
     // FileHandle.chown: 2.1.337's atomic write calls `handle.chown(uid, gid)` when the file it replaces is not owned
     // by the writer's uid or gid, so an Edit of such a file answered "not a function" (the chmod gap's class;
-    // test/node-shim-filehandle-surface.test.cjs holds every node FileHandle member to the shim's). The fd's own
+    // test/shim/node-shim-filehandle-surface.test.cjs holds every node FileHandle member to the shim's). The fd's own
     // fchown where the engine has it (txiki-sync-owner-statfs.patch); an older engine chowns the captured path.
     async chown(uid, gid) {
       if (typeof FSS.fchown === 'function') { FSS.fchown(fd, uid, gid); return; }
@@ -2063,7 +2063,7 @@ promises.futimes = async (fd, atime, mtime) => { await fdAsync('futime', fd, tim
 fsMod.futimes = cbWrap(promises.futimes);
 // fs.open(path[, flags[, mode]], cb): the mode reaches openSync. Until 2026-11-21 it was dropped, so
 // `fs.open(p, O_WRONLY|O_APPEND|O_CREAT, 0o600, cb)` (2.1.330 calls it so) created the file 0644 where node
-// makes it 0600 (test/node-shim-differential.test.cjs).
+// makes it 0600 (test/shim/node-shim-differential.test.cjs).
 fsMod.open = (p, flags, mode, cb) => {
   const c = typeof cb === 'function' ? cb : (typeof mode === 'function' ? mode : flags);
   const fl = typeof flags === 'string' || typeof flags === 'number' ? flags : 'r';
@@ -2332,7 +2332,7 @@ fsMod.watch = function watch(filename, options, listener) {
 // rejects) `The "<name>" argument must be of type string or an instance of Buffer or URL` before any syscall, a
 // callback form only once its callback is there (node takes the callback first). Exceptions, measured: realpathSync
 // and the callback realpath answer an undefined path with ENOENT, not a TypeError; readFile, writeFile, appendFile
-// and truncate take an fd too, and their promises forms a FileHandle. test/node-shim-fs-path-args.test.cjs drives
+// and truncate take an fd too, and their promises forms a FileHandle. test/shim/node-shim-fs-path-args.test.cjs drives
 // every row against host node, so a function added here, or a node that changes its answer, is seen.
 const PATH_ARGS = {
   access: ['path'], appendFile: ['path'], chmod: ['path'], chown: ['path'], copyFile: ['src', 'dest'],

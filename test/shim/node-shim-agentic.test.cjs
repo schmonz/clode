@@ -10,20 +10,20 @@
 // modules/fs.cjs makeFileHandle and the dogfooding transcript that surfaced it).
 // Hermetic; gated on tjs + CLODE_PROVIDER_BIN like the M3 round-trip.
 const test = require('node:test');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { throwawayHome } = require('./throwaway-home.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
+const { throwawayHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { REPO, tjsPath, skipUnlessTjs, engineSpawn, LOADER } = require('./node-shim-helper.cjs');
-const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('./mock-anthropic-helper.cjs');
-const { toolResult, toolResultText, assertFailsOnMissingOutput } = require('../scripts/lib/tool-result.cjs');
-const { stageCli } = require('./oracle-models.cjs');
+const { REPO, tjsPath, skipUnlessTjs, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
+const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../mock-anthropic-helper.cjs');
+const { toolResult, toolResultText, assertFailsOnMissingOutput } = require('../../scripts/lib/tool-result.cjs');
+const { stageCli } = require('../oracle-models.cjs');
 
-const { runScanned } = require('./debug-log-gate.cjs');
-const { refusalRecorder } = require('./option-refusals.cjs');
+const { runScanned } = require('../debug-log-gate.cjs');
+const { refusalRecorder } = require('../option-refusals.cjs');
 function providerBin() { const p = process.env.CLODE_PROVIDER_BIN; return p && fs.existsSync(p) ? p : null; }
 function stageBundle(bin) {
   // realpathSync.NATIVE, because os.tmpdir() on a GitHub runner is an 8.3 SHORT path:
@@ -219,7 +219,7 @@ test('a darwin-carved quaude takes the macOS branch (managed-settings under /Lib
     // Say WHICH carve we have and why it will not do, rather than naming an env var.
     // Substituting a nearer version to satisfy the platform is what made this test
     // silently run against 2.1.252 and fail on the SCC break the pin exists to avoid.
-    const { platformSkipReason } = require('./provider-resolve.cjs');
+    const { platformSkipReason } = require('../provider-resolve.cjs');
     t.skip(platformSkipReason('darwin') || 'no CLODE_DARWIN_PROVIDER_BIN');
     return;
   }

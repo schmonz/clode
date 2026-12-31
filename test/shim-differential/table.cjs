@@ -3,7 +3,7 @@
 // carve) says WHICH APIs the bundle calls and WITH WHICH ARGUMENT SHAPES; this table only says what
 // to put where the carve passes an expression the scan cannot read, and how to describe what comes
 // back. It never decides which APIs are judged: an inventoried API with no driver here, and no reason
-// in UNCOVERED, is a finding of the gate (test/node-shim-differential.test.cjs).
+// in UNCOVERED, is a finding of the gate (test/shim/node-shim-differential.test.cjs).
 //
 // A driver:
 //   args   the KIND of each argument position (the carve's shape is cut to this length; a callback
@@ -283,7 +283,7 @@ const UNCOVERED = {
   'fs.unwatchFile': 'pairs with watchFile; a scenario driver is not written yet',
   'net.connect': 'needs a peer; a scenario driver is not written yet (node-shim-net-client.test.cjs judges it by hand)',
   'net.createConnection': 'needs a peer; a scenario driver is not written yet (node-shim-net-client.test.cjs judges it by hand)',
-  'os.setPriority': 'changes the scheduling of the running process (judged instead by test/node-shim-os-priority.test.cjs, under nice)',
+  'os.setPriority': 'changes the scheduling of the running process (judged instead by test/shim/node-shim-os-priority.test.cjs, under nice)',
   'stream.finished': 'needs a stream; a scenario driver is not written yet (node-shim-stream-finished.test.cjs judges it by hand)',
   'stream.PassThrough': 'a class; a scenario driver is not written yet (node-shim-stream.test.cjs judges it by hand)',
   'stream.pipeline': 'needs streams; a scenario driver is not written yet',

@@ -4,7 +4,7 @@
 // EITHER platform's rules from ANY host: host node carries both path.posix and path.win32.
 //
 // run(path) answers one outcome per call, in a fixed order; calls(path) names them. Plain JS on purpose: the same
-// file runs in host node and under the tjs engine through the shim loader (test/node-shim-path.test.cjs does both).
+// file runs in host node and under the tjs engine through the shim loader (test/shim/node-shim-path.test.cjs does both).
 //
 // The class this holds: the shim's path disagreeing with node's. Windows CI 48015686641 found the hand-written
 // approximation this replaced wrong on a trailing separator (join, normalize), node's drive-like-first-segment guard

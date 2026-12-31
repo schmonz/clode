@@ -5,7 +5,7 @@
 // .superpowers/sdd/2026-08-03-phase2-api-gaps/task-4-brief.md.
 //
 // THE NON-NEGOTIABLE CONSTRAINT: this runner spawns test/fidelity/agentic-*
-// and test/node-shim-agentic.test.cjs as CHILDREN, and those files spread
+// and test/shim/node-shim-agentic.test.cjs as CHILDREN, and those files spread
 // `{...process.env}` with NO isolation of their own (no HOME, no
 // CLODE_DEPS, no CLODE_CACHE) — a prior run mutated the operator's real
 // ~/.claude.json and live-cloned a repo from the network. Isolation happens
@@ -332,7 +332,7 @@ function runNodeTestCorpus(id, files, extraEnv, opts = {}) {
 function runAgentic() {
   const files = [
     ...globTestFiles(path.join(REPO, 'test', 'fidelity'), /^agentic-.*\.test\.cjs$/),
-    path.join(REPO, 'test', 'node-shim-agentic.test.cjs'),
+    path.join(REPO, 'test', 'shim', 'node-shim-agentic.test.cjs'),
   ].filter(fs.existsSync);
   const r = runNodeTestCorpus('agentic', files, {});
   if (r.status !== 'ran') return r;

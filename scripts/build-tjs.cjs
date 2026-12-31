@@ -1758,7 +1758,7 @@ function fixupLibuvPollBackendOldDarwin(dir) {
   // fs-event implementation and there is no portable POSIX primitive. Nothing in
   // the product reaches it — node-shim's fs.watch/watchFile are EventEmitter
   // stubs that never call tjs.watch (modules/fs.cjs:718-742, characterized by
-  // test/node-shim-fs-watch.test.cjs), no fs.watch call exists in libexec/ or
+  // test/shim/node-shim-fs-watch.test.cjs), no fs.watch call exists in libexec/ or
   // scripts/stage0.mjs, and the shipping cosmo leg already builds no-fsevents.c. Engine-
   // level tjs.watch() throws on these two legs; both are no-exec, so no CI job
   // executes it. That ENOSYS is a RUNTIME behavior, separate from a LINK-time
@@ -2508,7 +2508,7 @@ static void tjs_httpclient_dial(TJSHttpClient *h) {
          * sends "Connection: close" on h1). Upstream pools here, but this connect hands lws the resolved IP, and lws's
          * pool then matched on it: a fetch to platform.claude.com rode the open TLS session to api.anthropic.com (one
          * IP, a certificate for api.anthropic.com only) and was answered 403, its headers sent to the other host
-         * (measured 2026-12-14; test/connect-family-pooled.test.cjs "two names for one address"). Pooling comes back
+         * (measured 2026-12-14; test/shim/connect-family-pooled.test.cjs "two names for one address"). Pooling comes back
          * only with a pool keyed on the name (BACKLOG). */
         cci.ssl_connection = (cr->use_ssl ? LCCSCF_USE_SSL : 0) | h->ssl_flags | LCCSCF_HTTP_NO_FOLLOW_REDIRECT |
                              LCCSCF_H2_QUIRK_OVERFLOWS_TXCR | LCCSCF_H2_QUIRK_NGHTTP2_END_STREAM;
@@ -3220,7 +3220,7 @@ function fixupQjsX87FpcwLabelStmt(dir) {
 // THIS engine's uv_err_name/uv_strerror (libexec/node-shim/internal/uv-errors.cjs), differed from node's on Linux only
 // (ci run 49426923331: ubuntu suite job 152147378072, alpine oracle job 152147377362; darwin defines EFTYPE, 79, and
 // Windows takes -4028, under both). This puts back 1.52.1's block verbatim, so both are built the same way: from the libc
-// headers, else -4028. test/node-shim-uv-errors.test.cjs holds the map to host node's on every OS; when the pinned
+// headers, else -4028. test/shim/node-shim-uv-errors.test.cjs holds the map to host node's on every OS; when the pinned
 // node's libuv reaches 1.53 that test goes red on Linux, and this fixup goes.
 function fixupLibuvEftypeAsNode(dir) {
   const f = path.join(dir, 'deps/libuv/include/uv/errno.h');
@@ -4845,7 +4845,7 @@ function assertBytecodeRulesPresent(tjsDir) {
 // caller ever set, that meant NO build — including every shipped release, on
 // every target — EVER picked up a src/js/** patch; discovered when a correct
 // AbortSignal.timeout unref fix (patches/txiki-timer-unref.patch) built
-// clean and changed nothing (test/node-shim-timer-unref.test.cjs). A build
+// clean and changed nothing (test/shim/node-shim-timer-unref.test.cjs). A build
 // that silently drops a patch, with no failure signal, is the bug — so
 // regeneration is now unconditional. CLODE_TJS_REGEN=0 is the explicit,
 // LOUD opt-out for a fast dev loop when src/js/** is provably untouched; it

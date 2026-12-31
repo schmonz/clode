@@ -127,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           CLODE_PROVIDER_BIN="$PROV" node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
-            test/bun-slice-ansi-arity.test.cjs \
+            test/shim/bun-slice-ansi-arity.test.cjs \
             test/build-gates/text-probe-gates.test.cjs
 
       # THE SHELL-SNAPSHOT SHADOW WRITER, against the same `next` bundle (0b, the "grep and

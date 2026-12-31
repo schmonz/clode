@@ -15,7 +15,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, engineSpawn } = require('./node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn } = require('../node-shim-helper.cjs');
 
 function writeProg(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'timer-unref-'));

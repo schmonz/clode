@@ -3,7 +3,7 @@
 // M does upstream actually reference?"
 //
 // WHY THIS EXISTS, and why it is not the wall tripwire:
-// test/node-shim-wall-tripwires.test.cjs deliberately matches only the DIRECT
+// test/shim/node-shim-wall-tripwires.test.cjs deliberately matches only the DIRECT
 // `require("fs").watch(` shape, because a binding-aware ALARM would be red on day
 // one against vendored dead code, and a ratchet that is red before it catches
 // anything is one nobody trusts. That reasoning is sound for an alarm. It is

@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, LOADER, tjsPath } = require('./node-shim-helper.cjs');
+const { skipUnlessTjs, LOADER, tjsPath } = require('../node-shim-helper.cjs');
 
 function fixture(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-intl-'));
@@ -95,13 +95,13 @@ test('Intl legacy constructors are callable without `new` (matches node) — the
 // side is judged on every box, and re-measured wherever native is present, so a
 // moved native shows here rather than as a stale record. Native, not host node:
 // they differ ("Jan 1 at 2:59 AM" vs node's "Jan 1, 2:59 AM").
-const LOCALE_CASES = require('./fixtures/intl-locale-cases.cjs');
+const LOCALE_CASES = require('../fixtures/intl-locale-cases.cjs');
 // Native's ICU is the platform's: Apple's on macOS ("Jan 1 at 2:59 AM"), Bun's own elsewhere ("Jan 1, 2:59 AM"), and
 // those 13 date-time joins are the only difference (measured 2026-11-21, darwin-arm64 and linux-x64-musl; intl.cjs
 // DATE_TIME_AT). Each platform is judged against its own native; every non-darwin platform against Linux's record
 // (Windows and the BSDs carry Bun's ICU too; unmeasured there).
 const LOCALE_NATIVE = process.platform === 'darwin'
-  ? require('./fixtures/intl-locale-native.json') : require('./fixtures/intl-locale-native-linux.json');
+  ? require('../fixtures/intl-locale-native.json') : require('../fixtures/intl-locale-native-linux.json');
 const LOCALE_RECORD = process.platform === 'darwin' ? 'intl-locale-native.json' : 'intl-locale-native-linux.json';
 const LOCALE_TZ = 'America/New_York';
 
@@ -127,9 +127,9 @@ const ROWS_PER_DATE = 19;
 const zoneMovesRow = (row, i) => /"timeZone":"UTC"/.test(row) || (i >= 3 * ROWS_PER_DATE && i < 4 * ROWS_PER_DATE);
 const RE_RECORD = `native moved: re-record test/fixtures/${LOCALE_RECORD} and review each row`;
 function nativeForLocale(t) {
-  const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
+  const { resolveNativeOracle, runInNative } = require('../../scripts/lib/native-oracle.cjs');
   const bin = resolveNativeOracle();
-  if (!bin) { t.skip(require('./provider-resolve.cjs').runnableNativeSkip()); return null; }
+  if (!bin) { t.skip(require('../provider-resolve.cjs').runnableNativeSkip()); return null; }
   return (program, opts) => runInNative(bin, program, opts);
 }
 
@@ -247,7 +247,7 @@ test('Intl.Segmenter segments.containing() matches host node (the dead-TUI gap)'
 // builtin MODULES, and Intl is a global. This reads every `Intl.<member>` the staged bundle names and requires each to
 // be a function under tjs, so the next Intl constructor upstream reaches for is red here, not a frozen TUI.
 // read() names the members and asks tjs what each is; scan() reports every one that is not a function.
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 guardTests(defineGuard({
   name: 'intl-members-the-bundle-names',
   // 2.1.330 names 8 (Collator, DateTimeFormat, DisplayNames, ListFormat, Locale, NumberFormat,
@@ -255,8 +255,8 @@ guardTests(defineGuard({
   floor: 5,
   read() {
     if (!tjsPath()) return { skip: 'no tjs engine (CLODE_TJS, or build one with scripts/build-tjs.cjs)' };
-    const models = require('./oracle-models.cjs');
-    const refs = require('./shim-surface/bundle-refs.cjs');
+    const models = require('../oracle-models.cjs');
+    const refs = require('../shim-surface/bundle-refs.cjs');
     const staged = models.stageProviderCli({ env: process.env });
     const skip = models.providerSkipReason(staged, 'no staged provider bundle (CLODE_PROVIDER_BIN)');
     if (skip) return { skip };

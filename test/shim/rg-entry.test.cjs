@@ -27,12 +27,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const P = require('../scripts/lib/rg-probe.cjs');
-const rgn = require('../libexec/rg-native.cjs');
-const { tjsPath, engineSpawn, LOADER } = require('./node-shim-helper.cjs');
-const { rgOracle, rgOracleSkip } = require('./provider-resolve.cjs');
+const P = require('../../scripts/lib/rg-probe.cjs');
+const rgn = require('../../libexec/rg-native.cjs');
+const { tjsPath, engineSpawn, LOADER } = require('../node-shim-helper.cjs');
+const { rgOracle, rgOracleSkip } = require('../provider-resolve.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const ENTRY = path.join(REPO, 'libexec', 'rg-entry.cjs');
 const POSIX = process.platform === 'win32' ? 'the stdin kinds and the trees here are POSIX (Windows unmeasured, BACKLOG)' : false;
 function hostUgrep() {
@@ -47,7 +47,7 @@ const NATIVE = rgOracle(process.env), NATIVE_SKIP = rgOracleSkip(process.env);
 // RG-ARGV0: native 2.1.283 (darwin-arm64), `--version` run under each spelling, 2026-10-04: `ripgrep 14.1.1 ...`
 // (rg) or `2.1.283 (Claude Code)` (not rg).
 // `a\rg` and `C:rg` are Claude Code too off Windows (review M-1: a backslash and a drive are no separators there).
-const { updaterOff } = require('./updater-off.cjs');
+const { updaterOff } = require('../updater-off.cjs');
 const ARGV0_ROWS = [
   ['rg', {}, true], ['/x/rg', {}, true], ['RG', {}, false], ['rg.exe', {}, false], ['claude', {}, false],
   ['/x/claude', { ARGV0: 'rg' }, true], ['/x/claude', { ARGV0: '/x/rg' }, false], ['/x/claude', { ARGV0: 'xx' }, false],
@@ -109,14 +109,14 @@ function underTjs(argv, stdin, opts) {
 const nativeRun = (argv, stdin) => runWith(NATIVE, argv, stdin, { argv0: 'rg' });
 
 test('RG-ARGV0: isRgInvocation reads argv[0] and ARGV0 as native does (off Windows)', () => {
-  const { isRgInvocation } = require('../libexec/rg-entry.cjs');
+  const { isRgInvocation } = require('../../libexec/rg-entry.cjs');
   for (const platform of ['darwin', 'linux', 'netbsd']) {
     for (const [argv0, env, want] of ARGV0_ROWS) assert.strictEqual(isRgInvocation(argv0, env, platform), want, `${platform}: ${argv0} ${JSON.stringify(env)}`);
   }
 });
 // On Windows a path component ends at either separator, after any drive (unmeasured against native there).
 test('RG-ARGV0: on Windows, `\\` and a drive end the directory part too', () => {
-  const { isRgInvocation } = require('../libexec/rg-entry.cjs');
+  const { isRgInvocation } = require('../../libexec/rg-entry.cjs');
   for (const [argv0, want] of [['C:\\x\\rg', true], ['C:rg', true], ['a/rg', true], ['rg.exe', false], ['C:\\x\\claude.exe', false]]) {
     assert.strictEqual(isRgInvocation(argv0, {}, 'win32'), want, argv0);
   }
@@ -124,7 +124,7 @@ test('RG-ARGV0: on Windows, `\\` and a drive end the directory part too', () => 
 // Stated ONCE (review M-1): naude's entry requires it, and the quaude bootstrap evaluates rg-entry.cjs's own member for
 // it (test/quaude-build.test.cjs drives the built quaude through the table's rows), so no copy can drift.
 test('RG-ARGV0: naude\'s entry is rg-entry\'s rule', () => {
-  assert.strictEqual(require('../libexec/naude-entry.cjs').isRgInvocation, require('../libexec/rg-entry.cjs').isRgInvocation);
+  assert.strictEqual(require('../../libexec/naude-entry.cjs').isRgInvocation, require('../../libexec/rg-entry.cjs').isRgInvocation);
 });
 
 test('RG-ARGV0: native answers as rg exactly where the table says (native, off Windows)', { skip: POSIX || (!NATIVE ? NATIVE_SKIP : false) }, () => {
@@ -341,7 +341,7 @@ test('RG-STREAM: yes | rg | head -1 ends, and a big file under | head -1 prints 
 // (`readlink /proc/self/fd/1` = anon_inode:[eventpoll], measured in an ubuntu:24.04 container 2026-10-05), and a write
 // to it fails EINVAL. Native's `rg needle >&-` writes nothing and exits 0 (above); so must ours on each, not throw.
 test('fdWriter: a stdout that is libuv\'s own descriptor (ENXIO on kqueue, EINVAL on epoll) writes nothing, quietly', () => {
-  const { fdWriter } = require('../libexec/rg-entry.cjs');
+  const { fdWriter } = require('../../libexec/rg-entry.cjs');
   for (const code of ['EBADF', 'ENXIO', 'EINVAL']) {
     let calls = 0;
     const out = fdWriter(1, { writeSync: () => { calls++; throw Object.assign(new Error(code), { code }); }, isLoopFd: () => true });
@@ -357,7 +357,7 @@ test('fdWriter: a stdout that is libuv\'s own descriptor (ENXIO on kqueue, EINVA
 });
 
 test('fdWriter: the engine\'s own epoll descriptor is told by its /proc name, and nothing else is (Linux, else none)', () => {
-  const { isLoopFd } = require('../libexec/rg-entry.cjs');
+  const { isLoopFd } = require('../../libexec/rg-entry.cjs');
   assert.strictEqual(isLoopFd(1, { readlink: () => 'anon_inode:[eventpoll]' }), true);
   for (const link of ['pipe:[938032]', '/dev/null', 'anon_inode:[eventfd]', 'socket:[1]']) assert.strictEqual(isLoopFd(1, { readlink: () => link }), false, link);
   assert.strictEqual(isLoopFd(1, { readlink: () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); } }), false);
@@ -367,7 +367,7 @@ test('fdWriter: the engine\'s own epoll descriptor is told by its /proc name, an
 // (lib/internal/fs/utils.js _checkModeProperty), though libuv gives a pipe _S_IFIFO there: a built naude's
 // `rg needle <pipe` searched ./ (Windows CI for 2e1b1e3f). Each stat here answers as node's does on Windows.
 test('a pathless rg reads its stdin by fd 0\'s mode bits, as Windows\' node Stats would mislead it', () => {
-  const { implicitPath } = require('../libexec/rg-entry.cjs');
+  const { implicitPath } = require('../../libexec/rg-entry.cjs');
   const winStat = (mode) => () => ({ mode, isFile: () => (mode & 0o170000) === 0o100000, isFIFO: () => false, isSocket: () => false });
   assert.strictEqual(implicitPath(winStat(0o010000)), 'stdin');            // a pipe: _S_IFIFO
   assert.strictEqual(implicitPath(winStat(0o100644)), 'stdin');            // a file
@@ -378,7 +378,7 @@ test('a pathless rg reads its stdin by fd 0\'s mode bits, as Windows\' node Stat
 
 // A reader that goes away: the shell's 141 on POSIX (SIGPIPE); on Windows native ends 1, quietly (CI for ae59ef87).
 test('rg-entry ends 141 when its reader goes away on POSIX and 1 on Windows, writing nothing to stderr', () => {
-  const { main, readerGoneStatus } = require('../libexec/rg-entry.cjs');
+  const { main, readerGoneStatus } = require('../../libexec/rg-entry.cjs');
   assert.strictEqual(readerGoneStatus('linux'), 141);
   assert.strictEqual(readerGoneStatus('win32'), 1);
   for (const [platform, want] of [['darwin', 141], ['win32', 1]]) {

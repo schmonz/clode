@@ -4,8 +4,8 @@
 // prefix (pkgsrc/Homebrew/MacPorts/Fink), and the built engine's dynamic
 // deps must not land in one either. These run UNCONDITIONALLY, no build tree
 // required — see .github/workflows/ci.yml:341 ("a skipped oracle is not a
-// pass"). The house pattern (test/win-shim-guards.test.cjs, test/win-sync-
-// guards.test.cjs) is grepping the real source so the test tracks the actual
+// pass"). The house pattern (test/shim/win-shim-guards.test.cjs, test/shim/win-sync-guards.test.cjs)
+// is grepping the real source so the test tracks the actual
 // shipped behavior, not a reimplementation of it.
 const { test } = require('node:test');
 const assert = require('node:assert');

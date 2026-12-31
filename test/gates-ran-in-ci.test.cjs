@@ -54,7 +54,7 @@ const FX_CI = [
   'jobs:',
   '  oracle:',
   '    steps:',
-  '      - run: node --test --test-reporter=./test/cell-reporter.mjs test/a.test.cjs test/node-shim-*.test.cjs',
+  '      - run: node --test --test-reporter=./test/cell-reporter.mjs test/a.test.cjs test/shim/node-shim-*.test.cjs',
   '      - uses: actions/upload-artifact@v7.0.2',
   '        with: { name: gates-ran-oracle, overwrite: true }',
   '  gates-ran-in-ci:',
@@ -238,7 +238,7 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
   const read = (f) => fs.readFileSync(require('node:path').join(__dirname, f), 'utf8');
   for (const [file, re] of [
     ['provider-resolve.cjs', /`the provider \$\{[^}]+\} does not run as rg here/],
-    ['bun-shim-vm-context-global.test.cjs', /`the provider does not run here as native: /],
+    ['shim/bun-shim-vm-context-global.test.cjs', /`the provider does not run here as native: /],
     ['provider-resolve.cjs', /`the pinned provider \$\{[^}]+\} does not run here as native/],
     ['provider-resolve.cjs', /`no provider binary resolved: /],
     ['native-oracle.test.cjs', /'no native claude: the pinned provider does not run here as native/],
@@ -250,8 +250,8 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
   }
   // the tests that take no native from PATH (test/native-not-from-path.test.cjs) give runnableNativeSkip's reason
   for (const file of ['doctor-cli-parity.test.cjs', 'live-frame-gate.cjs', 'fidelity/interactive-render-diff.test.cjs',
-    'fidelity/interactive-resize-diff.test.cjs', 'node-shim-buffer-isascii.test.cjs', 'node-shim-tls-secure-context.test.cjs',
-    'node-shim-bun-version.test.cjs', 'node-shim-intl.test.cjs']) {
+    'fidelity/interactive-resize-diff.test.cjs', 'shim/node-shim-buffer-isascii.test.cjs', 'shim/node-shim-tls-secure-context.test.cjs',
+    'shim/node-shim-bun-version.test.cjs', 'shim/node-shim-intl.test.cjs']) {
     assert.match(read(file), /runnableNativeSkip\((?:env)?\)/, `${file} no longer gives runnableNativeSkip's native-absent reason`);
   }
 });
@@ -638,9 +638,9 @@ test('ci-gate-placement: each way the manifest can disagree with the tree is nam
 });
 
 test('ci-gate-placement: a glob in the job\'s text runs the files it matches, and only those', () => {
-  assert.ok(G.names('node --test test/node-shim-*.test.cjs', 'test/node-shim-net.test.cjs'));
-  assert.ok(!G.names('node --test test/node-shim-*.test.cjs', 'test/node-shim/x.test.cjs'));
-  assert.ok(!G.names('node --test test/node-shim-*.test.cjs', 'test/shim-surface.test.cjs'));
+  assert.ok(G.names('node --test test/shim/node-shim-*.test.cjs', 'test/shim/node-shim-net.test.cjs'));
+  assert.ok(!G.names('node --test test/shim/node-shim-*.test.cjs', 'test/node-shim/x.test.cjs'));
+  assert.ok(!G.names('node --test test/shim/node-shim-*.test.cjs', 'test/shim/shim-surface.test.cjs'));
 });
 
 test('gates-ran-in-ci: the fixture world passes, and every declared gate counts', () => {

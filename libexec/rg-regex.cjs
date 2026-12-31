@@ -31,7 +31,7 @@
 // selection reads it (the one place rg's matches read past the line start is refused:
 // RG-RE-REFUSE-LOOKBEHIND).
 //
-// THE RULES, one statement each (each has a same-named test in test/rg-regex.test.cjs whose
+// THE RULES, one statement each (each has a same-named test in test/shim/rg-regex.test.cjs whose
 // literals are native's embedded rg):
 //   RG-RE-LEFTMOST-FIRST   alternation prefers the earlier branch (`a|ab` matches `a`), as a
 //                          priority-ordered Pike VM does; ugrep's leftmost-longest is never used
@@ -84,7 +84,7 @@
 //
 // Pure CommonJS over nothing but plain JS: runs under tjs and under node alike. Loaded by
 // rg-native.cjs as `require(__dirname + '/rg-regex.cjs')`, so it travels beside it (and
-// bun-shim.cjs) in every packaging (test/shim-companions.test.cjs).
+// bun-shim.cjs) in every packaging (test/shim/shim-companions.test.cjs).
 
 // BEGIN GENERATED rg-regex-data
 // rg's regex character data, measured from native's embedded rg (ripgrep 14.1.1 (rev 1ed812db0c)) by
@@ -692,7 +692,7 @@ function hirEq(a, b) {
     default: return false;
   }
 }
-// How often RG-RE-ALT-LIFT fired: read by the oracle generator's shape census (test/rg-regex.test.cjs), which must
+// How often RG-RE-ALT-LIFT fired: read by the oracle generator's shape census (test/shim/rg-regex.test.cjs), which must
 // prove the property test's patterns exercise the lift (observability Task 4). A counter, nothing reads it here.
 const SHAPE_EVENTS = { lift: 0 };
 function liftCommonPrefix(subs) {

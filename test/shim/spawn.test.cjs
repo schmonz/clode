@@ -6,7 +6,7 @@
 // Pass = Bun.spawn either throws synchronously OR proc.exited resolves quickly.
 const { test } = require('node:test');
 const assert = require('node:assert');
-globalThis.Bun = require('../libexec/bun-shim.cjs');
+globalThis.Bun = require('../../libexec/bun-shim.cjs');
 
 test('Bun.spawn on missing binary throws or resolves exited quickly (no hang)', async () => {
   const MISSING = 'definitely-not-a-real-binary-xyz123';

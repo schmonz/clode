@@ -3,7 +3,7 @@
 // (tx1k1 trailer -> VFS members) and completes a turn, on a REAL Windows kernel.
 // Gated on CLODE_QUAUDE_EXE (the blobulated binary) + CLODE_PROVIDER_BIN (mock turn).
 // Spawns quaude.exe DIRECTLY — it self-loads, no loader/cli args (unlike the
-// non-blobulated roundtrip oracle, test/node-shim-roundtrip.test.cjs, which spawns
+// non-blobulated roundtrip oracle, test/shim/node-shim-roundtrip.test.cjs, which spawns
 // `tjs run loader cli`). Skips locally (no Windows / no blobulated binary).
 //
 // NOT converted to test/built-binary.cjs's builtQuaude() (phase 3b task 3). That

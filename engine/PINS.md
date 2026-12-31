@@ -88,7 +88,7 @@ quickjs-ng-js_exepath-netbsd patch 2026-07-06
 #   push/ignore/pop (clang+gcc) rather than forking the name per OS version — still
 #   functional on 26. NetBSD (M4) MUST re-check addchdir_np availability before the guest
 #   build; if absent, add a fallback there. Characterized by
-#   test/node-shim-child-process.test.cjs (sync rows).
+#   test/shim/node-shim-child-process.test.cjs (sync rows).
 #   UPDATE 2026-07-08: patch now also closes a native fd-inheritance LEAK. The
 #   original posix_spawn() passed attrp=NULL (no POSIX_SPAWN_CLOEXEC_DEFAULT) and
 #   created its stdio pipes without O_CLOEXEC, so EVERY non-cloexec parent fd
@@ -169,7 +169,7 @@ quickjs-ng-js_exepath-netbsd patch 2026-07-06
 #   ~22MB minified) recurses deeper at startup than 1MB admits and overflows before the
 #   CJS entry finishes evaluating — the SOLE wall on the M2 `--version` boot. 4MB clears
 #   it with headroom (measured recursion depth 1034 -> 4155) and stays well under the 8MB
-#   main-thread C stack on macOS/Linux. Characterized by test/node-shim-stack.test.cjs.
+#   main-thread C stack on macOS/Linux. Characterized by test/shim/node-shim-stack.test.cjs.
 #   CAVEAT (worker threads): this 4MB JS stack ceiling applies to whichever thread runs
 #   the engine, but libuv worker threads default to only a ~512KB C stack on macOS — a
 #   4MB JS limit there could SEGFAULT (native stack overrun) rather than throw a catchable

@@ -68,7 +68,7 @@ Claude), so it needs no pin. See row A2.
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| A1 | → theme + config survive relaunch (0-byte `~/.claude.json` from the fd-form `fs.writeFileSync` bug) | config persists across relaunch | platform | test/node-shim-fs.test.cjs |
+| A1 | → theme + config survive relaunch (0-byte `~/.claude.json` from the fd-form `fs.writeFileSync` bug) | config persists across relaunch | platform | test/shim/node-shim-fs.test.cjs |
 | A2 | ? credentials survive relaunch — the config-write fix likely repairs the file-based credential store (same atomic writer), UNVERIFIED; the macOS-keychain path is separate | credentials persist across relaunch | platform | NEW |
 | A3 | ? per-project trust state persists (the `projects["<cwd>"]` map) | trust state persists | - | NEW |
 | A4 | ? settings written mid-session (e.g. model switch) persist | mid-session setting change persists | - | NEW |
@@ -77,7 +77,7 @@ Claude), so it needs no pin. See row A2.
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| B1 | → Bash tool runs a command and returns output (persistent-shell write-ack; tool rss baseline; numeric-fd inherit) | command output returned correctly | platform | test/node-shim-child-process.test.cjs |
+| B1 | → Bash tool runs a command and returns output (persistent-shell write-ack; tool rss baseline; numeric-fd inherit) | command output returned correctly | platform | test/shim/node-shim-child-process.test.cjs |
 | B2 | ? each tool exercised once and compared: Read, Write, Edit, Grep, Glob, Bash, WebFetch (and TodoWrite / Task where relevant) | each tool's output matches upstream | applets on Grep/Glob | NEW |
 | B4 | → agentic tool round-trips (Bash, Edit, Write, and a search: `grep` through the Bash tool, as scripts/floor-probe.mjs B4 drives it, since 2.1.283 answers a Grep tool_use with "No such tool available: Grep") produce the correct client-observable under quaude | tool dispatched, side effect / tool_result correct | applets on the grep shadow | test/fidelity/agentic-tools.test.cjs |
 | B3 | ? a tool that writes then a tool that reads back (round-trip integrity) | write-then-read round-trips correctly | - | NEW |
@@ -87,22 +87,22 @@ Claude), so it needs no pin. See row A2.
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| C1 | → write a small file (the 0-byte config class) | small file written correctly, non-zero | platform | test/node-shim-fs.test.cjs |
-| C2 | → produce a large (>64 KB) tool output / write a large file (Haiku pipe deadlock class) | large output/write completes, no deadlock | platform | test/node-shim-large-output.test.cjs |
+| C1 | → write a small file (the 0-byte config class) | small file written correctly, non-zero | platform | test/shim/node-shim-fs.test.cjs |
+| C2 | → produce a large (>64 KB) tool output / write a large file (Haiku pipe deadlock class) | large output/write completes, no deadlock | platform | test/shim/node-shim-large-output.test.cjs |
 | C3 | ? read a large file (large Read output through the shim) | large file read correctly | platform | NEW |
 | C4 | ? binary / non-UTF-8 content (Buffer vs Uint8Array read class) | binary content round-trips correctly | platform | NEW |
-| C5 | → fs truncate (truncateSync / promises.truncate / FileHandle.truncate) matches node | truncate shrinks/extends like node (bundle uses it for output files + file edits) | - | test/node-shim-truncate.test.cjs |
-| C6 | → fs streaming layer (createReadStream / createWriteStream) + cpSync + realpathSync.native match node | readline-over-createReadStream (NDJSON scans) works; stream write round-trips; recursive copy | - | test/node-shim-fs-streams.test.cjs |
+| C5 | → fs truncate (truncateSync / promises.truncate / FileHandle.truncate) matches node | truncate shrinks/extends like node (bundle uses it for output files + file edits) | - | test/shim/node-shim-truncate.test.cjs |
+| C6 | → fs streaming layer (createReadStream / createWriteStream) + cpSync + realpathSync.native match node | readline-over-createReadStream (NDJSON scans) works; stream write round-trips; recursive copy | - | test/shim/node-shim-fs-streams.test.cjs |
 | C7 | ? OPEN: `fs.watch` change events never fire — the shim returns a never-firing EventEmitter, while the pinned 2.1.218 bundle has FOUR `fs.watch(` call sites (3 first-party: `jobStateNameSync`, `useBgSessionPr`, an unref'd private-field watcher with an empty `catch {}`; 1 vendored chokidar). All swallow errors, so a dead watcher is indistinguishable from a quiet one — the exact silent-degradation shape that made the `fs.watchFile` stub cost a day on darwin-ppc. NOT found by a failure; found by auditing the wall tripwire's own rationale, which wrongly assumed all four were vendored dead code. What keeps it a wall is REACHABILITY on -p / interactive routes, which is UNVERIFIED | a change to a watched file fires the listener (reference: Node/Claude fire it) | platform | NEW (needs a reachability probe: run the 3 first-party paths under a shim whose `fs.watch` logs, and see whether any arms) |
 
 ## D. Process control (quit / signals / TTY)
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| D1 | → `/quit` exits cleanly (O_NONBLOCK sync-open wedge) | clean exit, no wedge | platform | test/node-shim-fs-nonblock.test.cjs |
+| D1 | → `/quit` exits cleanly (O_NONBLOCK sync-open wedge) | clean exit, no wedge | platform | test/shim/node-shim-fs-nonblock.test.cjs |
 | D2 | → Ctrl-Z self-suspends and resume repaints (raw-mode SIGTSTP handler; the crash-on-suspend regression) | suspend/resume works, TUI stays alive | platform | test/e2e-ctrlz-tui.test.cjs |
-| D3 | → a killed child is reported as killed, not exit 0 | killed child reported as killed | platform | test/node-shim-child-process.test.cjs |
-| D4 | → `process.env` mutations reach child processes | env mutations visible to children | platform | test/node-shim-env.test.cjs |
+| D3 | → a killed child is reported as killed, not exit 0 | killed child reported as killed | platform | test/shim/node-shim-child-process.test.cjs |
+| D4 | → `process.env` mutations reach child processes | env mutations visible to children | platform | test/shim/node-shim-env.test.cjs |
 | D5 | ? Ctrl-C interrupts a running turn/tool without corrupting the TUI. Now reachable via the G2 live-turn harness (real credentials), but the observable is not stable in a FINAL-frame capture: Claude Code restores your prompt into the input box on interrupt, which is indistinguishable from "never submitted", and no "Interrupted" text survives to the last frame. Needs frame-SEQUENCE capture (assert the spinner appears then stops mid-stream) rather than a final-frame diff. Interrupt-of-a-tool is covered non-interactively by the killed-child path (D3) | interrupt works, TUI stays coherent | platform | NEW (needs frame-sequence capture) |
 | D6 | → SIGWINCH resize reflows the TUI (PTY differential: resize 100→60 cols mid-run; quaude reflows to the same width as native, no stale wide frame — proves the shim delivers SIGWINCH + updated `process.stdout.columns`) | TUI reflows on resize | platform | test/fidelity/interactive-resize-diff.test.cjs |
 
@@ -110,8 +110,8 @@ Claude), so it needs no pin. See row A2.
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| E1 | → spawn a child that fails to launch (no UAF/SIGSEGV) | clean failure, no crash | platform | test/node-shim-child-process.test.cjs |
-| E2 | → no fd leak into sync children (CLOEXEC) | no fd leak | platform | test/node-shim-cloexec.test.cjs |
+| E1 | → spawn a child that fails to launch (no UAF/SIGSEGV) | clean failure, no crash | platform | test/shim/node-shim-child-process.test.cjs |
+| E2 | → no fd leak into sync children (CLOEXEC) | no fd leak | platform | test/shim/node-shim-cloexec.test.cjs |
 | E3 | ? a long-running / backgrounded Bash command; pipes between commands | backgrounding and pipes work | platform | NEW |
 | E4 | ? `detached` semantics (dropped `opts.detached` — latent; the login opener) | detached semantics honored | - | NEW |
 
@@ -119,8 +119,8 @@ Claude), so it needs no pin. See row A2.
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| F1 | → the welcome box + prompt paint (the `v`-flag `\p{}` regexp bug) | welcome box + prompt paint correctly | - | test/node-shim-vflag-regex.test.cjs |
-| F2 | → a full human turn stays coherent (Intl polyfill; setEncoding; child.stdin) | turn renders coherently | - | test/node-shim-agentic.test.cjs |
+| F1 | → the welcome box + prompt paint (the `v`-flag `\p{}` regexp bug) | welcome box + prompt paint correctly | - | test/shim/node-shim-vflag-regex.test.cjs |
+| F2 | → a full human turn stays coherent (Intl polyfill; setEncoding; child.stdin) | turn renders coherently | - | test/shim/node-shim-agentic.test.cjs |
 | F3 | ? Type `/he` to filter the slash menu, press Esc, clear the prompt, then open `/` and press Esc again | each menu opens and its rows clear on Esc, with the typed text still in the prompt | - | test/fidelity/stale-frames.pty.test.cjs |
 | F4 | ? OPEN: trust-prompt freeze under iTerm2 — keystrokes reach the read pump but the input handler does not advance the prompt | trust prompt advances on keystroke | platform: iTerm2 | NEW |
 | F5 | ? wide / emoji / combining chars; bracketed paste; scrollback | renders correctly | - | NEW |
@@ -165,9 +165,9 @@ model turn and no longer opens the full-screen report.
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| J1 | → /remote-control connects the bridge over the engine's native WebSocket (headers + echo) | bridge connects | - | test/websocket-oracle.test.cjs |
-| J2 | → readline.createInterface line-reads the bridge command channel ('line' events + async-iter) | lines delivered | - | test/node-shim-readline.test.cjs |
-| J3 | → Buffer base64url decodes Remote Control work secrets | base64url round-trips | - | test/buffer-base64url.test.cjs |
+| J1 | → /remote-control connects the bridge over the engine's native WebSocket (headers + echo) | bridge connects | - | test/shim/websocket-oracle.test.cjs |
+| J2 | → readline.createInterface line-reads the bridge command channel ('line' events + async-iter) | lines delivered | - | test/shim/node-shim-readline.test.cjs |
+| J3 | → Buffer base64url decodes Remote Control work secrets | base64url round-trips | - | test/shim/buffer-base64url.test.cjs |
 | J4 | → update-guard injects --settings only for the default/model command, so subcommands (remote-control) run | subcommand parses, not "Unknown argument: --settings" | - | test/guard-gating.test.cjs |
 | J5 | → SUBCOMMANDS stays honest against the bundle's registered commands | gate matches bundle | - | test/guard-subcommands-gate.test.cjs |
 | J6 | ? interactive /remote-control connects and shows "is active" in the TUI | bridge active with session URL | platform | NEW |

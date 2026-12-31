@@ -1,5 +1,5 @@
 'use strict';
-// The client rows of test/node-shim-net-client.test.cjs, run under host node and under tjs + node-shim; the answers are
+// The client rows of test/shim/node-shim-net-client.test.cjs, run under host node and under tjs + node-shim; the answers are
 // compared. PROBE_PORTS is net-client-origin.cjs's PORTS line, PROBE_CA the certificate its tls servers use, and
 // argv[2] the group: net, tls, http, or proxy (http's with an environment proxy set, which must not be used).
 // Prints one JSON object, { row: answer }. A row that does not settle in 15 s answers 'NEVER SETTLED'.

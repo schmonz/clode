@@ -16,7 +16,7 @@
 # already lost the Win32 code by the time JS sees the error, so no binding here can recover it. No native rg
 # row has been recorded on Windows.
 #
-# Guarded by test/rg-walk.test.cjs's RG-ERROR-TEXT rows (native literals) and by the engine-api-floor entry
+# Guarded by test/shim/rg-walk.test.cjs's RG-ERROR-TEXT rows (native literals) and by the engine-api-floor entry
 # that refuses an engine without it.
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 --- a/src/mod_fs_sync.c

@@ -16,7 +16,7 @@
 // node 26, the toolchain's and naude's from 2026-12-13, does not: `Q😀UJD` is ABC in base64, where 24 stopped at
 // the surrogate's '=' and gave nothing, and in hex a wide unit ends the pairs (measured, node 24.22.3 vs 26.15.0).
 // So the native decoder runs first and answers whenever the input is canonical (then the two agree; the
-// differential in test/node-shim-buffer-codec.test.cjs holds that), and when it refuses (SyntaxError) the
+// differential in test/shim/node-shim-buffer-codec.test.cjs holds that), and when it refuses (SyntaxError) the
 // input is first reduced, by node's rules, to the canonical string node would have decoded.
 //
 // Host node 24 (the suite's own runtime, which loads buffer-lite directly) has no native Uint8Array base64;

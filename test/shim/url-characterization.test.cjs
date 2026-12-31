@@ -30,10 +30,10 @@
 //
 // Regenerating fixtures is explicit, never automatic:
 //   golden (engine snapshot; only on a deliberate contract change):
-//     CLODE_REGEN_URL_GOLDEN=1 node --test test/url-characterization.test.cjs
+//     CLODE_REGEN_URL_GOLDEN=1 node --test test/shim/url-characterization.test.cjs
 //     then update GOLDEN_SHA256 below with the printed value.
 //   accepted-reject set (parser swap or IDNA level change):
-//     CLODE_REGEN_URL_REJECTS=1 node --test test/url-characterization.test.cjs
+//     CLODE_REGEN_URL_REJECTS=1 node --test test/shim/url-characterization.test.cjs
 //
 // Corpus: vendored wpt url test data (see test/fixtures/url/README.md for
 // provenance) plus a hand-written URLSearchParams corpus in urlchar-core.mjs.
@@ -45,9 +45,9 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { pathToFileURL } = require('node:url');
-const { tjsPath, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { tjsPath, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
-const FIXDIR = path.join(__dirname, 'fixtures/url');
+const FIXDIR = path.join(__dirname, '..', 'fixtures/url');
 const GOLDEN_PATH = path.join(FIXDIR, 'golden-tjs-url.json');
 const REJECTS_PATH = path.join(FIXDIR, 'accepted-rejects.json');
 const TJS_MAIN = path.join(FIXDIR, 'urlchar-tjs-main.mjs');

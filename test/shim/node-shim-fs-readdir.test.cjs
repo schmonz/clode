@@ -27,7 +27,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 // Created out of order, mixed case, digits, and names outside every ANSI code page.
 const NAMES = ['zeta.txt', 'Alpha', 'beta', '10', '9', '_u', 'caf\u00e9.txt', '\u65e5\u672c', 'B-dir'];

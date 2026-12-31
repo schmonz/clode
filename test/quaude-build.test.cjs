@@ -11,7 +11,7 @@
 //   - THE GATE ITSELF: a tampered copy of the same binary must FAIL attest —
 //     a verification that cannot fail is not a verification;
 //   - the STRICT-MODE sweep the design memo requires (§6.3): the agentic Bash
-//     mock oracle from test/node-shim-agentic.test.cjs, pointed at the blobulated
+//     mock oracle from test/shim/node-shim-agentic.test.cjs, pointed at the blobulated
 //     binary — the bundle runs as compiled-module bytecode (strict), so this
 //     is the tool-use path's strictness gate;
 //   - TUI paint smoke, additionally gated (darwin only) on CLODE_LIVE_RENDER=1

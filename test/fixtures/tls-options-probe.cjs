@@ -1,5 +1,5 @@
 'use strict';
-// TLS verification and client-certificate probe for test/node-shim-tls-options.test.cjs. Runs unchanged under host
+// TLS verification and client-certificate probe for test/shim/node-shim-tls-options.test.cjs. Runs unchanged under host
 // node (the oracle) and under the node-shim loader; PROBE_PKI (testPki()'s JSON) and PROBE_PORTS (the origin's JSON)
 // arrive in the environment. Each row is { status, body } for a response, { threw: code } for a synchronous throw
 // from https.request, or { error: code, message } for an 'error' event.

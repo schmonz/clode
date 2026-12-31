@@ -18,7 +18,7 @@
 // WHAT THIS IS NOT. It is a spelling checker. It cannot catch a shape we have
 // not met, and passing it is not evidence that anything works on Windows. The
 // deeper ratchet — driving every path/exec function with win32 injected, the way
-// test/bun-shim-which.test.cjs does — catches behaviour, and is the better tool
+// test/shim/bun-shim-which.test.cjs does — catches behaviour, and is the better tool
 // where it exists. This is the cheap net under it.
 //
 // HOW TO ANSWER A FAILURE. Fix the code, or add the site to ALLOWED with a
@@ -306,7 +306,7 @@ const ALLOWED = {
     // anchoring, gitignore.rs add_line); two are rg's unix pathutil.rs (is_file_name, file_name) over
     // the walk's OWN paths, which it joins with `/` on every host, so `/` is their only separator by
     // construction. rg's Windows walk (`\` joins, component-wise strip) is unmeasured (BACKLOG, and
-    // test/rg-walk.test.cjs skips there saying so).
+    // test/shim/rg-walk.test.cjs skips there saying so).
     'libexec/rg-walk.cjs': 3,
     // The loader's internal module ids are POSIX-canonical by construction.
     'libexec/node-shim/loader.cjs': 2,

@@ -1,5 +1,5 @@
 'use strict';
-// The origins test/connect-family.test.cjs reaches by the name `localhost` (which resolves to ::1 AND 127.0.0.1 on the
+// The origins test/shim/connect-family.test.cjs reaches by the name `localhost` (which resolves to ::1 AND 127.0.0.1 on the
 // hosts it runs on), run by HOST node, the fixed point. Every origin answers with the family of the address it listens
 // on, so a client's answer says which address it reached, not only that it reached one:
 //   v4    listens on 127.0.0.1 only (nothing on [::1] at that port)

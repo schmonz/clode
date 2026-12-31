@@ -40,7 +40,7 @@ const { mapPlatform } = require('../../target-env.cjs');
 // else, matching node's process.platform convention for every known case. Fallback, LOCAL to this module: the
 // legacy navigator.platform regexes, for when ua is empty (quaude's blobulated bootstrap never has this second
 // signal, so it stays out of the shared mapping). txiki's fallthrough there is "<platform> <machine>" (first token
-// = the same lowercase name). Characterized by test/node-shim-platform.test.cjs.
+// = the same lowercase name). Characterized by test/shim/node-shim-platform.test.cjs.
 function detectPlatform(uaPlatform, navPlatform) {
   const ua = uaPlatform
     ?? (typeof navigator !== 'undefined' && navigator.userAgentData && navigator.userAgentData.platform)

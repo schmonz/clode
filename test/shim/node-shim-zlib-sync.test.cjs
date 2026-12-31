@@ -19,7 +19,7 @@ const os = require('node:os');
 const path = require('node:path');
 const zlib = require('node:zlib');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 // Inputs, deterministic. `text` is repetitive (it must shrink), `noise` is not (an LCG; it must survive).
 const INPUTS = (() => {

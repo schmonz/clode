@@ -1,7 +1,7 @@
 'use strict';
 // RG-STREAM (grep-native Task 10c fix round, review I-2): a command's search streams (libexec/rg-native.cjs
 // streamEntry), and what it prints is the whole-text search's, byte for byte. The whole-text search is the one
-// test/rg-native.test.cjs, test/rg-walk.test.cjs and the rg-differential gate hold to native's literals, so it is
+// test/shim/rg-native.test.cjs, test/shim/rg-walk.test.cjs and the rg-differential gate hold to native's literals, so it is
 // the oracle here: every printer (standard, -n, -o, context, --max-columns, -c, -c -o, -l, --json), stdin (rg's
 // RG-BINARY-CONVERT) and a named file (RG-BINARY-MMAP; and RG-BINARY-CONVERT beside `-`), over generated texts
 // that put line ends, long lines (past rg's 64 KiB buffer), NULs, CRLF, a UTF-8 BOM, UTF-16 and an unterminated
@@ -11,8 +11,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const rgn = require('../libexec/rg-native.cjs');
-const { census, rngBias, assertCensus } = require('./shape-census.cjs');
+const rgn = require('../../libexec/rg-native.cjs');
+const { census, rngBias, assertCensus } = require('../shape-census.cjs');
 
 // A small seeded generator, so a failure names the case that reproduces it.
 function rng(seed) {

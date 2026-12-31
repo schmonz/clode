@@ -14,7 +14,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { REPO, tjsPath, skipUnlessTjs, LOADER } = require('./node-shim-helper.cjs');
+const { REPO, tjsPath, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
 
 // Mirrors what the workflow loader does: require('vm'), compile a script, run it
 // in a context with injected globals, read the result back out of the sandbox.

@@ -21,10 +21,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, runLoader, LOADER } = require('./node-shim-helper.cjs');
-const { makeStaleHost, mkdtemp } = require('./stale-build-host.cjs');
+const { skipUnlessTjs, runLoader, LOADER } = require('../node-shim-helper.cjs');
+const { makeStaleHost, mkdtemp } = require('../stale-build-host.cjs');
 
-const PROBE = path.join(__dirname, 'fixtures', 'env-read-cost-probe.cjs');
+const PROBE = path.join(__dirname, '..', 'fixtures', 'env-read-cost-probe.cjs');
 const ENV = { ENV_READ_COST_SET: 'value', ENV_READ_COST_EMPTY: '' };
 // An unset read may cost this many set reads. node measures ~1; the throwing route measured 36 (shallow) and 47 (depth
 // 40) on darwin-arm64. 4 leaves room for a noisy box without letting an exception-per-read back in.

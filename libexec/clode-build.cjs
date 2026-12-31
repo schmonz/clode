@@ -323,7 +323,7 @@ function specifierPackageName(spec) {
 // unlisted package would pass this gate silently, green, exactly the failure
 // this gate exists to prevent.
 //
-// Fixed the same way as test/node-shim-wall-tripwires.test.cjs and
+// Fixed the same way as test/shim/node-shim-wall-tripwires.test.cjs and
 // test/guard-subcommands-gate.test.cjs: read graph.json's `sources` map
 // directly when it rides beside `file` — real strings, no escape level to
 // track — instead of grepping the runner. Falls back to a raw latin1 read (1

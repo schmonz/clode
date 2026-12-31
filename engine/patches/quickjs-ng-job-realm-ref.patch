@@ -17,7 +17,7 @@
 # An AddressSanitizer engine (darwin-arm64) running a vm workflow shape: heap-use-after-
 # free READ of the JSContext in js_async_function_resume, the context freed by
 # JS_FreeContext <- js_c_function_finalizer <- gc_free_cycles. Unpatched, the program in
-# test/node-shim-vm-job-realm.test.cjs SIGSEGVs on every run; patched, it prints 42.
+# test/shim/node-shim-vm-job-realm.test.cjs SIGSEGVs on every run; patched, it prints 42.
 #
 # THE CHANGE. JS_EnqueueJob takes a reference (JS_DupContext); JS_ExecutePendingJob drops
 # it after the job and its arguments are freed; JS_FreeRuntime drops the references of

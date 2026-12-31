@@ -226,7 +226,7 @@ function group(name, keys) {
 // src/node_constants.cc for the node version we track and transcribe the additions.
 // The staleness check below will tell you when that is due — run it directly with
 // `node scripts/gen-node-constants.mjs --check` (no vendor tree needed), which is
-// what test/node-shim-constants.test.cjs runs on every leg.
+// what test/shim/node-shim-constants.test.cjs runs on every leg.
 //
 // UPDATED 2026-09-20 for node 24.21.0. Diffing node's src/node_constants.cc across
 // v24.20.0..v24.21.0, the only constant change in the whole file is four new lines in
@@ -525,7 +525,7 @@ const includes = '#include <errno.h>\n#include <fcntl.h>\n#include <signal.h>\n'
 // Regenerating needs the txiki vendor tree, so it cannot run in the suite. But the
 // TEXT this file splices in is computed above from nothing but this file, so the
 // freshness question is answerable from the committed patch alone, on any host, in
-// milliseconds. `--check` answers both and writes nothing; test/node-shim-constants
+// milliseconds. `--check` answers both and writes nothing; test/shim/node-shim-constants.test.cjs
 // runs it on every leg.
 const PATCH = path.join(import.meta.dirname, '..', 'engine/patches/txiki-node-constants.patch');
 

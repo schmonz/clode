@@ -1,5 +1,5 @@
 'use strict';
-// PURE: the differential's verdict (test/node-shim-differential.test.cjs), twice over from ONE reading of the runs:
+// PURE: the differential's verdict (test/shim/node-shim-differential.test.cjs), twice over from ONE reading of the runs:
 //   judge()     every finding the gate fails on, and `apis`, the same facts filed under the API they are about;
 //   apiCells()  that filing -> one fidelity-matrix cell per API (Task 7c), or the reason it has none.
 //

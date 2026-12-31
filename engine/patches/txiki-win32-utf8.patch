@@ -13,7 +13,7 @@
 # switch with the same meaning everywhere. (Those rewrites came later, in txiki-sync-fs-libuv.patch, for what the CRT
 # does unlike node beyond names; the sync fs is then libuv's alone, and this still makes argv and any other narrow
 # CRT path UTF-8.) CMakeLists.txt (tjs-cli, MSVC only), src/vm.c, new src/win/tjs-utf8.manifest.
-# test/node-shim-fs-readdir.test.cjs (create, list, reopen non-ANSI names vs node), run in both Windows jobs.
+# test/shim/node-shim-fs-readdir.test.cjs (create, list, reopen non-ANSI names vs node), run in both Windows jobs.
 #
 diff --git a/CMakeLists.txt b/CMakeLists.txt
 --- a/CMakeLists.txt

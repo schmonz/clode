@@ -3,7 +3,7 @@
 // and its dlopen throws so the cli's try/catch fallbacks engage.
 const { test } = require('node:test');
 const assert = require('node:assert');
-require('../libexec/bun-shim.cjs');
+require('../../libexec/bun-shim.cjs');
 
 test('bun:ffi resolves to shim and dlopen throws', () => {
   const ffi = require('bun:ffi');           // must resolve to the shim, not throw

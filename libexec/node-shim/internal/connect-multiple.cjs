@@ -8,7 +8,7 @@
 // "Couldn't get an answer from the sign-in service (EHOSTUNREACH)" — platform.claude.com has A and AAAA, the VM has
 // only link-local IPv6, and the bundle's axios POST went through node-shim's http client to tjs.connect. Native (Bun)
 // and node fall back to the A record and succeed. Every connect node-shim makes goes through connectHost, so there is
-// ONE resolver policy (test/node-shim-connect-multiple.test.cjs scans that no other tjs.connect( call exists).
+// ONE resolver policy (test/shim/node-shim-connect-multiple.test.cjs scans that no other tjs.connect( call exists).
 //
 // NODE'S RULES, as lib/net.js lookupAndConnectMultiple implements them:
 //   - an IP literal is connected to directly;
@@ -184,7 +184,7 @@ function setDefaultAutoSelectFamilyAttemptTimeout(v) {
 function getDefaultAutoSelectFamilyAttemptTimeout() { return state.attemptTimeout; }
 
 // THE engine-bound connector, and the ONLY place node-shim calls tjs.lookup / tjs.connect (the scan in
-// test/node-shim-connect-multiple.test.cjs holds that). tjs is read at call time, so host node can load this file.
+// test/shim/node-shim-connect-multiple.test.cjs holds that). tjs is read at call time, so host node can load this file.
 const { connectHost } = makeConnectMultiple({
   lookup: (host, o) => tjs.lookup(host, o),
   connect: (transport, host, port, o) => tjs.connect(transport, host, port, o),

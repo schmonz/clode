@@ -1,8 +1,8 @@
 'use strict';
 // rg-bundle-line.cjs — a minified bundle's one line, synthesized (seeded code-like tokens; 5,000,000 bytes, then \n):
 // the size of slice where a flat per-line budget refused ordinary patterns (review N1; the pinned carve's own extracted
-// bundle is one 59 MB line). Shared by test/rg-regex.test.cjs (the matcher) and test/rg-native.test.cjs (both ugrep
-// twins), which held identical copies until observability Task 4; its shape census runs in test/rg-regex.test.cjs.
+// bundle is one 59 MB line). Shared by test/shim/rg-regex.test.cjs (the matcher) and test/shim/rg-native.test.cjs (both ugrep
+// twins), which held identical copies until observability Task 4; its shape census runs in test/shim/rg-regex.test.cjs.
 //
 // THE RNG (Task 4). The copies drew with `seed = (seed * 1103515245 + 12345) & 0x7fffffff; T[seed % T.length]`. In JS
 // that product (about 2^61) is past a double's 53 bits and rounds, so the state fell into a cycle of 10,466 states

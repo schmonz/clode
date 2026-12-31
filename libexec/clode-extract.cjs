@@ -242,7 +242,7 @@ function mergeStagedGraph(doc, docPath, opts) {
 
 // Extract-on-first-use, cached per key. Mirrors extract_if_needed exactly:
 //  - CACHE HIT when cli.cjs AND bun-shim.cjs AND its companions (unicode-text.cjs,
-//    rg-native.cjs; see test/shim-companions.test.cjs — bun-shim.cjs requires them from
+//    rg-native.cjs; see test/shim/shim-companions.test.cjs — bun-shim.cjs requires them from
 //    its own directory, so anywhere the shim is staged, they must be staged too) all
 //    exist AND .extractor-sig matches the current extractor sig: still refresh the cached
 //    shim and, INDEPENDENTLY, each companion, whichever one's installed source differs
@@ -290,7 +290,7 @@ function extractIfNeeded(opts) {
   // (rg's regex dialect; grep-native Task 5b), rg-walk.cjs and rg-types.cjs (rg's walk, and its
   // type table and version text; grep-native Task 9), and rg-entry.cjs (the rg command the Bash tool's `rg`
   // runs, whose shell function bun-shim writes; grep-native Task 10c), and path-lookup.cjs (the one PATH search, which
-  // bun-shim and rg-entry both require), see test/shim-companions.test.cjs: staged
+  // bun-shim and rg-entry both require), see test/shim/shim-companions.test.cjs: staged
   // beside the shim everywhere the shim is staged, never on its own.
   const companions = ['unicode-text.cjs', 'rg-entry.cjs', 'rg-native.cjs', 'rg-regex.cjs', 'rg-walk.cjs', 'rg-types.cjs', 'path-lookup.cjs', 'version-compare.cjs']
     .map((name) => ({ name, src: path.join(libexec, name), cache: path.join(cacheDir, name) }));

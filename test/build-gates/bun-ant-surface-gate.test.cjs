@@ -2,7 +2,7 @@
 // GUARD: upstream's PRIVATE Bun namespace, member by member.
 //
 // WHY A SECOND GATE WHEN THERE IS ALREADY AN API-SURFACE GATE. The existing one
-// (test/node-shim-api-surface-gate.test.cjs) asks whether every `Bun.<member>` the
+// (test/shim/node-shim-api-surface-gate.test.cjs) asks whether every `Bun.<member>` the
 // bundle references is accounted for, and `Bun.ant` is accounted for: ACCEPTED
 // MISSING, with a written reason. That reason was a MEASUREMENT of ant's members —
 // getPeerUid / getPeerPid / memoryPressureLevel, three guarded syscall probes — and

@@ -4,8 +4,8 @@
 // this test. On an INTENTIONAL change, re-bless with: node test/update-shim-fidelity.cjs
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { compute } = require('./shim-fidelity-lib.cjs');
-const GOLDEN = require('./shim-fidelity.json');
+const { compute } = require('../shim-fidelity-lib.cjs');
+const GOLDEN = require('../shim-fidelity.json');
 
 test('shim fidelity: dep behavior matches the committed snapshot', () => {
   // JSON round-trip so the live compute() is compared apples-to-apples with the parsed

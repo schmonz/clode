@@ -201,7 +201,7 @@ const BUILDS_ITSELF = {
   'test/runtimes/node/naude-cross-build.test.cjs': 'judges a macos-amd64 cross-build, whatever the host',
   'test/clode-build.test.cjs': 'builds that must be refused',
   'test/stage-in-child.test.cjs': 'builds that must fail at extraction',
-  'test/node-shim-vfs.test.cjs': 'an argv a harness echoes; nothing is built',
+  'test/shim/node-shim-vfs.test.cjs': 'an argv a harness echoes; nothing is built',
 };
 const RUNS_A_BUILD = /['"](?:build|bootstrap)['"][^;\n]{0,60}['"]--out['"]/;
 const SKIPS_A_FAILED_BUILD = /\bskip\b[^\n;]*\bbuild (?:failed|could not|was killed)/i;

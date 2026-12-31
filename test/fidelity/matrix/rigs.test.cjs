@@ -137,8 +137,8 @@ test('a call the run never judged leaves its row no match, and is named; a diver
 
 // Review N3: shim-surface reports only what is missing, so when it was killed nothing contradicted the other test's match.
 test('a node:* test that never finished leaves no node:* row a match, from this run or an earlier one', () => {
-  const differential = 'test/node-shim-differential.test.cjs';
-  const surface = 'test/shim-surface.test.cjs';
+  const differential = 'test/shim/node-shim-differential.test.cjs';
+  const surface = 'test/shim/shim-surface.test.cjs';
   const node = (o) => record({ row: 'node:fs.stat', reference: 'node', recording: undefined, driverFiles: [differential], ...o });
   const gaps = (files, finished) => REC.coverage([], files, { observations: [], finished });
   const records = [node(), node({ row: 'node:fs.glob', verdict: 'diverge' }), record()];
@@ -153,11 +153,11 @@ test('a node:* test that never finished leaves no node:* row a match, from this 
 test('a node:* provider says it finished once it has judged, with cells or none, and not when it judged nothing', () => {
   const { reportNodeApiCells } = require('./node-api-cells.cjs');
   const said = [];
-  const report = (carveVersion) => reportNodeApiCells({}, { driver: path.join(REPO, 'test', 'shim-surface.test.cjs'), carveVersion, pin: () => '1.0.0', rows: [], report() {}, finished: (f) => said.push(f) });
+  const report = (carveVersion) => reportNodeApiCells({}, { driver: path.join(REPO, 'test', 'shim', 'shim-surface.test.cjs'), carveVersion, pin: () => '1.0.0', rows: [], report() {}, finished: (f) => said.push(f) });
   report('2.0.0');
   assert.deepEqual(said, [], 'a carve of another version: nothing was judged');
   report('1.0.0');
-  assert.deepEqual(said, ['test/shim-surface.test.cjs']);
+  assert.deepEqual(said, ['test/shim/shim-surface.test.cjs']);
 });
 
 // Review N4: the recorder stopped before writing when it had no record, and the file went on saying green.
@@ -438,7 +438,7 @@ test('a run against a recording this tree has moved past is refused before a box
   assert.deepEqual(REC.recordingProblems(FILES, { observations, staleness: () => null }), []);
   assert.match(REC.recordingProblems([DRIVER], { observations, staleness: () => 'the pin moved' })[0], /webfetch.*the pin moved/);
   assert.match(REC.recordingProblems([DRIVER], { observations: [], staleness: () => null })[0], /never recorded/);
-  assert.deepEqual(REC.recordingProblems(['test/shim-surface.test.cjs'], { observations: [] }), [], 'node:* is judged against the box\'s node');
+  assert.deepEqual(REC.recordingProblems(['test/shim/shim-surface.test.cjs'], { observations: [] }), [], 'node:* is judged against the box\'s node');
 });
 
 test('records are committed once each, of the box they ran on, with no host name; a live turn\'s details are withheld', () => {

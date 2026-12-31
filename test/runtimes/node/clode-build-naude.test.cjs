@@ -44,7 +44,7 @@ function seedProvider(dir) {
   // extractIfNeeded's cache-hit quartet: cli.cjs + bun-shim.cjs + its unicode-text.cjs
   // companion + a matching sig (Task 5 — clode-extract.cjs now requires
   // unicode-text.cjs to be present too, or it re-extracts; see
-  // test/shim-companions.test.cjs). The sig is sigOf() (size+mtime), NOT a sha256 —
+  // test/shim/shim-companions.test.cjs). The sig is sigOf() (size+mtime), NOT a sha256 —
   // mirror extractIfNeeded.
   fs.copyFileSync(path.join(LIBEXEC, 'bun-shim.cjs'), path.join(stageDir, 'bun-shim.cjs'));
   fs.copyFileSync(path.join(LIBEXEC, 'unicode-text.cjs'), path.join(stageDir, 'unicode-text.cjs'));

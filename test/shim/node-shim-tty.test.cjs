@@ -7,8 +7,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { skipUnlessTjs, LOADER, tjsPath } = require('./node-shim-helper.cjs');
-const { runLoaderPty, runNodePty, extractMark } = require('./node-shim-tty-helper.cjs');
+const { skipUnlessTjs, LOADER, tjsPath } = require('../node-shim-helper.cjs');
+const { runLoaderPty, runNodePty, extractMark } = require('../node-shim-tty-helper.cjs');
 
 function fixture(body) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-tty-'));
@@ -163,7 +163,7 @@ test('process.stdout emits resize with updated columns on SIGWINCH', async (t) =
     console.log('@@READY@@');
     setInterval(() => {}, 1000); // stay alive for the resize
   `);
-  const { loadPty } = require('./node-shim-tty-helper.cjs');
+  const { loadPty } = require('../node-shim-tty-helper.cjs');
   const pty = loadPty();
   // Condition-based waiting, NOT fixed timers: a tjs child's PTY stdout can
   // surface with large, variable latency (the child prints at t=0 but the line
@@ -187,7 +187,7 @@ test('process.stdout emits resize with updated columns on SIGWINCH', async (t) =
     });
     const cap = setTimeout(finish, CAP_MS); // only trips on genuine failure
   });
-  const { LOADER, tjsPath } = require('./node-shim-helper.cjs');
+  const { LOADER, tjsPath } = require('../node-shim-helper.cjs');
   const nodeOut = await run(process.execPath, [f]);
   const tjsOut = await run(tjsPath(), ['run', LOADER, f]);
   assert.match(nodeOut, /@@TTY@@\{"cols":100\}/);
@@ -263,8 +263,8 @@ test('a UTF-8 char split across two PTY writes reassembles via streaming decode,
     // the full fidelity suite), not a shim bug: the split-UTF-8 decode is correct.
     console.log('@@READY@@');
   `);
-  const { loadPty } = require('./node-shim-tty-helper.cjs');
-  const { LOADER, tjsPath } = require('./node-shim-helper.cjs');
+  const { loadPty } = require('../node-shim-tty-helper.cjs');
+  const { LOADER, tjsPath } = require('../node-shim-helper.cjs');
   const pty = loadPty();
   const emoji = Buffer.from('\u{1F642}', 'utf8'); // f0 9f 99 82 ('🙂')
   const run = (cmd, args) => new Promise((resolve) => {

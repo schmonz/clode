@@ -5,7 +5,7 @@ const { callable } = require('../internal/callable.cjs');
 // check()s the target address, plus uses net.isIP*/net.Socket. Because the mock
 // lives at 127.0.0.1 (inside 127.0.0.0/8), BlockList.check MUST behave exactly
 // like host node's or the boot's local-address logic would diverge. isIP/BlockList
-// are REAL (pure IP math). Characterized by test/node-shim-net.test.cjs.
+// are REAL (pure IP math). Characterized by test/shim/node-shim-net.test.cjs.
 //
 // The sockets are real too: net.connect/createConnection and net.Socket (below), and net.Server over TCP. createServer
 // alone throws, naming the sandbox.
@@ -95,7 +95,7 @@ function normFamily(family, sample) {
 // connected under quaude, an MCP server over ws: among them (test/fidelity/agentic-mcp-ws.test.cjs). ONE class serves
 // everyone: net.connect, tls.connect (modules/tls.cjs's TLSSocket extends it), an accepted connection, and the socket
 // http's own client dials (modules/http.cjs), so a socket behaves one way wherever a caller got it.
-// Compared with node by test/node-shim-net-client.test.cjs and test/node-shim-ws-client.test.cjs.
+// Compared with node by test/shim/node-shim-net-client.test.cjs and test/shim/node-shim-ws-client.test.cjs.
 //
 // WHAT IT DOES AS NODE DOES: connect() returns at once and 'connect'/'ready' follow; writes and end() before the
 // connection are kept and sent after it; write() answers false past the high-water mark and 'drain' follows; bytes
@@ -612,7 +612,7 @@ Object.defineProperty(Socket.prototype, Symbol.for('clode.net.socket'), { value:
 // lookup; _listen2(host, port, family, backlog) is node's own synchronous bind (what listen() runs after the lookup):
 // bound, or an 'error' event queued for the next tick, exactly node's shape. A unix-socket path and a host name are
 // refused by name. net.createServer keeps the sandbox's refusal below: the sandbox is the caller that reaches it, and
-// it is not supported yet (test/node-shim-net.test.cjs).
+// it is not supported yet (test/shim/node-shim-net.test.cjs).
 // Accepted connections are the net.Socket above.
 function engineServerFloor() {
   if (typeof TCPServerSocket === 'function' && Object.getOwnPropertyDescriptor(TCPServerSocket.prototype, 'boundAddress')
@@ -711,7 +711,7 @@ function connect(...args) {
 // Code's sandbox initialization calls this for its proxies; absent, the bundle's refusal read "...failed to
 // initialize: not a function". Now it names what is missing: "Sandbox is required but failed to initialize: quaude
 // does not support the sandbox yet: net.createServer". Nothing listens, so the peer-credential daemon behind the same
-// call stays unreachable (test/bun-shim-ant-gap.test.cjs).
+// call stays unreachable (test/shim/bun-shim-ant-gap.test.cjs).
 function createServerUnsupported() { throw new Error('quaude does not support the sandbox yet: net.createServer'); }
 
 // node's process-wide Happy Eyeballs defaults, the ones node-shim's http client connects by

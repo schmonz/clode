@@ -16,13 +16,13 @@
 // answers with rg-native.cjs, the rg every Grep and Glob call gets and test/fidelity/rg-differential.test.cjs
 // judges byte for byte against native's embedded rg; its Bash-route column judges THIS route the same way.
 //
-// THE RULES THIS FILE STATES (each has a same-named test in test/rg-entry.test.cjs, its literals from native):
+// THE RULES THIS FILE STATES (each has a same-named test in test/shim/rg-entry.test.cjs, its literals from native):
 //   RG-ARGV0          which invocations are rg: isRgInvocation
 //   RG-IMPLICIT-PATH  what a pathless rg searches: implicitPath (rg-native.cjs reads the answer)
 //   RG-CONFIG         RIPGREP_CONFIG_PATH, which native's Bash `rg` reads and quaude's rg cannot: refused by name
 //
 // bun-shim.cjs requires this file (for rgShadowFunction), so it travels beside bun-shim in every packaging
-// (test/shim-companions.test.cjs); its own companions are rg-native.cjs and path-lookup.cjs, each required on first
+// (test/shim/shim-companions.test.cjs); its own companions are rg-native.cjs and path-lookup.cjs, each required on first
 // use. Node builtins otherwise.
 // Node builtins are required where they are used, never at the top: the quaude bootstrap evaluates this file before
 // any module system exists, for isRgInvocation alone (libexec/quaude-bootstrap.mjs).

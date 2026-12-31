@@ -1,7 +1,7 @@
 'use strict';
 // TWO-LAYER SHIM GAP INVENTORY — a MAP, goldened, deliberately not an alarm.
 //
-// Companion to test/node-shim-wall-tripwires.test.cjs; read both before editing
+// Companion to test/shim/node-shim-wall-tripwires.test.cjs; read both before editing
 // either, because they answer different questions on purpose:
 //
 //   wall-tripwires  "has upstream started calling a wall we DECLARED?"
@@ -36,16 +36,16 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const models = require('./oracle-models.cjs');
-const helper = require('./node-shim-helper.cjs');
-const refs = require('./shim-surface/bundle-refs.cjs');
-const collect = require('./shim-surface/collect.cjs');
+const models = require('../oracle-models.cjs');
+const helper = require('../node-shim-helper.cjs');
+const refs = require('../shim-surface/bundle-refs.cjs');
+const collect = require('../shim-surface/collect.cjs');
 const { bundleVersionOf } = refs;
-const { defineGuard, guardTests, BROKEN } = require('./guard.cjs');
-const nodeApi = require('./fidelity/matrix/node-api-cells.cjs');
-const { startedJudging } = require('./fidelity/matrix/report-cell.cjs');
+const { defineGuard, guardTests, BROKEN } = require('../guard.cjs');
+const nodeApi = require('../fidelity/matrix/node-api-cells.cjs');
+const { startedJudging } = require('../fidelity/matrix/report-cell.cjs');
 
-const GOLDEN_PATH = path.join(__dirname, 'shim-surface', 'golden.json');
+const GOLDEN_PATH = path.join(__dirname, '..', 'shim-surface', 'golden.json');
 
 // Both inputs are required: the tjs engine (to enumerate what the shim really
 // exposes, under the engine it really runs on) and the staged provider bundle
@@ -112,7 +112,7 @@ function measureUncached(cli) {
   // effect of require(). That is why this runs in the test process and not the
   // enumerator: we want the DECLARED surface, and we accept the hook here where
   // nothing else depends on a clean module registry afterwards.
-  const bunShim = require('../libexec/bun-shim.cjs');
+  const bunShim = require('../../libexec/bun-shim.cjs');
   const bunProps = new Set(Object.getOwnPropertyNames(globalThis.Bun || {}));
   const bunBuiltins = bunShim.__bunBuiltins || [];
   const l1 = collect.layer1Gaps({ text, index, bunProps, bunBuiltins });
@@ -236,7 +236,7 @@ const shimSurfaceGuard = defineGuard({
     if (process.env.UPDATE_GOLDEN === '1') return { skip: 'UPDATE_GOLDEN=1: this run regenerates the golden map, it does not judge it' };
     const inp = inputs();
     if (inp.skip) return { skip: inp.skip };
-    startedJudging('test/shim-surface.test.cjs');   // killed from here on, no node:* row keeps a match
+    startedJudging('test/shim/shim-surface.test.cjs');   // killed from here on, no node:* row keeps a match
     if (!fs.existsSync(GOLDEN_PATH)) throw new Error(`missing ${GOLDEN_PATH}; regenerate with UPDATE_GOLDEN=1`);
     const m = measure(inp.cli);
     const { golden, bundleVersion } = goldenOf(inp.cli);

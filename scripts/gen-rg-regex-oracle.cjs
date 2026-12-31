@@ -16,7 +16,7 @@
 // invalid UTF-8 (lone continuation bytes, truncated sequences, a surrogate encoding) and \r.
 // For each pattern native's embedded rg (`--json`, the pattern after -e, -i when drawn) answers
 // over the corpus; the fixture stores the pattern and a hash of native's matches per line (or rg's
-// rejection), so it stays small. test/rg-regex.test.cjs recomputes ours against those hashes, and
+// rejection), so it stays small. test/shim/rg-regex.test.cjs recomputes ours against those hashes, and
 // with this --check proves the fixture still is native's.
 // Exit status: 0 written / fresh, 1 --check found it stale, 2 a refusal.
 const fs = require('node:fs');
@@ -31,7 +31,7 @@ const SEED = 20261003, CASES = 300, LIFT_CASES = 200, LINES = 40, WORD_LINES = 2
 
 function refuse(msg) { process.stderr.write(`gen-rg-regex-oracle: ${msg}\n`); process.exit(2); }
 
-// The digest test/rg-regex.test.cjs compares: matches per selected line, absolute byte offsets.
+// The digest test/shim/rg-regex.test.cjs compares: matches per selected line, absolute byte offsets.
 function digest(lines) {
   return crypto.createHash('sha256').update(JSON.stringify(lines)).digest('hex').slice(0, 20);
 }
@@ -40,7 +40,7 @@ function digest(lines) {
 // about 2^61, past a double's 53 bits, so the plain `seed * 1103515245` rounded its low bits away and the "LCG" fell
 // into a cycle of 10,466 states from every seed tried (measured 2026-11-19: seeds 20261003, 12345, 7); Math.imul is the
 // exact product mod 2^32. Then its HIGH bits: an LCG's low bits cycle (rnd(2) would merely alternate). Both flaws are
-// checked by test/rg-regex.test.cjs's rngBias over the moduli draw() uses (RNG_MODULI).
+// checked by test/shim/rg-regex.test.cjs's rngBias over the moduli draw() uses (RNG_MODULI).
 function makeRnd(seed = SEED) {
   let s = seed;
   return (n) => { s = (Math.imul(s, 1103515245) + 12345) & 0x7fffffff; return (s >>> 16) % n; };
@@ -158,7 +158,7 @@ function main() {
   const { corpus, cases } = draw();
   const answers = nativeAnswers(bin, corpus, cases);
   const out = {
-    about: 'test/rg-regex.test.cjs\'s property oracle: native rg\'s matches over `corpus` per pattern, as digests (scripts/gen-rg-regex-oracle.cjs)',
+    about: 'test/shim/rg-regex.test.cjs\'s property oracle: native rg\'s matches over `corpus` per pattern, as digests (scripts/gen-rg-regex-oracle.cjs)',
     rg: rg.split('\n')[0], seed: SEED, corpus: corpus.toString('base64'),
     cases: cases.map((c, i) => [c.pattern, c.ignoreCase ? 1 : 0, answers[i].rejected ? 'rejected' : digest(answers[i].lines)]),
   };

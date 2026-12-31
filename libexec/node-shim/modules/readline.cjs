@@ -9,7 +9,7 @@ const { callable } = require('../internal/callable.cjs');
 // wallProxy. This is the real thing: an Interface that consumes the input's
 // 'data'/'end' events, splits on newlines (crlfDelay:Infinity == strip a
 // trailing \r), and surfaces lines via both 'line' events AND async iteration.
-// Characterized by test/node-shim-readline.test.cjs.
+// Characterized by test/shim/node-shim-readline.test.cjs.
 const { EventEmitter } = require('events');
 const { StringDecoder } = require('string_decoder');
 

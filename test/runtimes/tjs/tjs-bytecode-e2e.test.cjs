@@ -49,7 +49,7 @@
 //
 // AND IT DOES NOT RUN IN CI: this needs a warm vendor checkout, and no CI leg has one at
 // test time, so every CI run takes the skip above. The CI backstop for the same underlying
-// property is test/node-shim-timer-unref.test.cjs, which fails if the engine ships without
+// property is test/shim/node-shim-timer-unref.test.cjs, which fails if the engine ships without
 // the JS half of patches/txiki-timer-unref.patch — the very patch whose silent drop started
 // this phase. This file is the mechanism proof; that one is the outcome alarm.
 //

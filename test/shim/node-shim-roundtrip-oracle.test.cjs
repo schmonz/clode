@@ -15,10 +15,10 @@
 // CLODE_CLAUDE_BIN, or the provider store); the quaude side also needs a tjs.
 const test = require('node:test');
 const assert = require('node:assert');
-const { skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { startMockAnthropic } = require('./mock-anthropic-helper.cjs');
-const { stageProviderCli, providerSkipReason, runNaudeModelAsync, runQuaudeModelAsync } = require('./oracle-models.cjs');
-const { runScanned, runReference } = require('./debug-log-gate.cjs');
+const { skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { startMockAnthropic } = require('../mock-anthropic-helper.cjs');
+const { stageProviderCli, providerSkipReason, runNaudeModelAsync, runQuaudeModelAsync } = require('../oracle-models.cjs');
+const { runScanned, runReference } = require('../debug-log-gate.cjs');
 
 const TIMEOUT = 90000;
 

@@ -56,7 +56,7 @@ copy_sha256=3b223779ea54952fd36d6f497bb58cf05b92893004fa6b833a8c614f44afd9ab
 **None.** `sha256Of` (crypto.createHash sha256 over fs.readFileSync bytes) and
 the `file://` branch (fs.copyFileSync) already worked through the Task-6/7 shims.
 
-Committed as `test/node-shim-toolchain.test.cjs` › *Rung 1*.
+Committed as `test/shim/node-shim-toolchain.test.cjs` › *Rung 1*.
 
 ---
 
@@ -116,7 +116,7 @@ BYTE_IDENTICAL=yes
 - Both stderr streams are identical (same 4 non-fatal anchor-miss warnings +
   the `entry=`/`wrote` lines from `main()`), confirming `main()` ran under tjs.
 
-Committed as `test/node-shim-toolchain.test.cjs` › *Rung 2*.
+Committed as `test/shim/node-shim-toolchain.test.cjs` › *Rung 2*.
 
 ### Walls hit in Rung 2 — and their fixes
 
@@ -128,7 +128,7 @@ byte regexes become string regexes). The fs shim only handled `utf8`, so
 in `bundle-carve.cjs` threw `TypeError: not a function` (Uint8Array has no
 `matchAll`). Symmetrically `Buffer.from(text, 'latin1')` fell through to UTF-8,
 which would corrupt every byte ≥ 0x80.
-*Fix (test-first, `test/node-shim-fs.test.cjs` › latin1 row):*
+*Fix (test-first, `test/shim/node-shim-fs.test.cjs` › latin1 row):*
 - `modules/fs.cjs`: `readFileSync`/`promises.readFile` now decode `latin1`/
   `binary` via a chunked `String.fromCharCode` (chunked so a multi-MB binary
   doesn't blow the argument limit).
@@ -142,7 +142,7 @@ Characterization writes all 256 byte values ×2, reads `'latin1'`, re-encodes
 The Task-3 loader created a fresh `require` per module with no `.main`, so
 `require.main === module` was `false` for the entry and `main()` never fired —
 the extractor as entry did nothing.
-*Fix (test-first, `test/node-shim-loader.test.cjs` › require.main row):* the
+*Fix (test-first, `test/shim/node-shim-loader.test.cjs` › require.main row):* the
 loader now tracks a single `mainModule` (the entry module object, set when the
 entry is evaluated) and every `require` exposes a live `require.main` getter
 returning it — faithful node semantics: the entry sees `require.main === module`

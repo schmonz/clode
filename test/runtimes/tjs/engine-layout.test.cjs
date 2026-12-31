@@ -9,7 +9,7 @@
 //
 // THE GUARD: no tracked file a build, a test or CI reads (scripts/, libexec/, .github/, test/, build.sh,
 // BACKLOG.md) names a moved path, in slash form or as path.join segments; a stale path is how a test ends up
-// silently skipping on every box but the one with leftovers (test/connect-refusal-wording.test.cjs read the old
+// silently skipping on every box but the one with leftovers (test/shim/connect-refusal-wording.test.cjs read the old
 // in-repo vendor checkout until this guard). History (CHANGELOG.md, docs/superpowers/**) keeps the old names.
 const test = require('node:test');
 const assert = require('node:assert');

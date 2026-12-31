@@ -31,7 +31,7 @@ const path = require('node:path');
 function runRoutes(dir, rgArgs, env) {
   const probe = path.join(dir, 'probe.cjs');
   fs.writeFileSync(probe, `
-    const shim = require(${JSON.stringify(path.join(__dirname, '..', 'libexec/bun-shim.cjs'))});
+    const shim = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec/bun-shim.cjs'))});
     const cp = require('node:child_process');
     const RG = ${JSON.stringify(rgArgs)};
     // Route A: node child_process, the route the bundle's startup rg calls take.
@@ -95,7 +95,7 @@ test('both spawn routes answer an rg SEARCH identically, as rg does', {
     : false,
 }, () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-routes-search-')));
-  const ugrep = require('./rg-fake-ugrep.cjs').writeFakeUgrep(dir);
+  const ugrep = require('../rg-fake-ugrep.cjs').writeFakeUgrep(dir);
   const src = path.join(dir, 'src');
   fs.mkdirSync(src);
   fs.writeFileSync(path.join(src, 'x.txt'), 'one\ntwo needle\n');
@@ -130,7 +130,7 @@ test('a host rg is never called, even when present, if the applet is missing', (
 
   const probe = path.join(dir, 'p.cjs');
   fs.writeFileSync(probe, `
-    require(${JSON.stringify(path.join(__dirname, '..', 'libexec/bun-shim.cjs'))});
+    require(${JSON.stringify(path.join(__dirname, '../..', 'libexec/bun-shim.cjs'))});
     const cp = require('node:child_process');
     const one = (args) => { const r = cp.spawnSync('rg', args, { encoding: 'utf8' });
       return { status: r.status, out: r.stdout, err: r.stderr }; };
@@ -150,7 +150,7 @@ test('a host rg is never called, even when present, if the applet is missing', (
   // The search: a refusal, rc 2, nothing printed, the missing applet named (rg-native.cjs rgRefusal).
   assert.strictEqual(got.search.status, 2, `search: ${JSON.stringify(got.search)}`);
   assert.strictEqual(got.search.out, '');
-  const refused = require('../libexec/rg-native.cjs').parseRgRefusal(got.search.err);
+  const refused = require('../../libexec/rg-native.cjs').parseRgRefusal(got.search.err);
   assert.ok(refused && refused.flag === null && /^quaude answers rg with ugrep/.test(refused.reason), got.search.err);
   // The listing needs no applet (grep-native Task 10: rg's walk is quaude's own), so it is ANSWERED, as
   // native answers it, and still never by the host rg.

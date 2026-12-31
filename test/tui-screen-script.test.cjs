@@ -229,14 +229,14 @@ test('settleVerdict: a wait step expects no output, so earlier quiet counts', ()
 // NOT ON WINDOWS (ruling R6). The session harness has no Windows consumer: no session gate
 // runs there (they run in CI's linux-x64-pty job and on darwin). And ConPTY is recorded as
 // delivering a resize differently: node itself emits no stdout 'resize' through node-pty's
-// resize() under ConPTY (test/node-shim-tty.test.cjs, "process.stdout emits resize with
+// resize() under ConPTY (test/shim/node-shim-tty.test.cjs, "process.stdout emits resize with
 // updated columns on SIGWINCH"), so the resize step here would be judging ConPTY, not the
 // harness. The pure tests above run everywhere.
 function ptyGroupSkip(platform = process.platform) {
   if (platform === 'win32') {
     return 'no session gate runs on Windows (the session harness has no Windows consumer), and ConPTY '
       + 'delivers a resize differently: node emits no stdout resize through node-pty\'s resize() under '
-      + 'ConPTY (test/node-shim-tty.test.cjs, the SIGWINCH resize test)';
+      + 'ConPTY (test/shim/node-shim-tty.test.cjs, the SIGWINCH resize test)';
   }
   return ptyHarnessSkipReason();
 }

@@ -1,5 +1,5 @@
 'use strict';
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 // A TEST THAT RUNS NATIVE'S EMBEDDED RG GETS IT FROM rgNative (test/provider-resolve.cjs), and only so. rgNative tries
 // every native the job has (the provider handed to the tests, then the full native the job installed) and, when none
 // answers as rg, skips in the shape gates-ran-in-ci reads as NATIVE-MISSED. A test that took providerBin() and probed
@@ -12,9 +12,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 // A file "runs native's rg" when it calls one of these.
 const RUNS_NATIVE_RG = /\b(?:runNativeRg|nativeRgVersion|measureNative|rgNative|rgOracle)\s*\(/;
 // What such a file must not do: resolve its own provider for rg, or probe one by hand.
@@ -25,7 +25,7 @@ const HAND_RESOLVED = [
 ];
 const EXEMPT = {
   'test/provider-resolve.cjs': 'defines rgNative, the one place that probes',
-  'test/rg-native-resolution.test.cjs': 'this guard, which quotes what it refuses',
+  'test/shim/rg-native-resolution.test.cjs': 'this guard, which quotes what it refuses',
 };
 
 function testSources() {
@@ -78,9 +78,9 @@ test('rg-native-via-rgNative: the binaryArch use of providerBin, in a file that 
 // process: one `--version` that ran into its 60 s limit skipped every later native and naude test of that file, green.
 // Stand-ins: each fails the first time it is asked, and answers the second, as claude or (argv0 rg) as rg.
 test('a native that started and failed is an error, and is asked again; one this host cannot run is a skip', { skip: process.platform === 'win32' && 'the stand-ins are #!/bin/sh scripts' }, () => {
-  const pr = require('./provider-resolve.cjs');
+  const pr = require('../provider-resolve.cjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'prov-resolve-fails-'));
-  const { TRAILER } = require('../libexec/bun-graph.cjs');   // what makes a file a provider (isBunContainer)
+  const { TRAILER } = require('../../libexec/bun-graph.cjs');   // what makes a file a provider (isBunContainer)
   const RG = 'ripgrep 14.1.1';
   // A script's own argv0 is lost to its interpreter, so each kind of native is its own stand-in.
   const put = (name, first, answer, mode = 0o755) => {

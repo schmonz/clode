@@ -5,7 +5,7 @@ const { callable } = require('../internal/callable.cjs');
 // terminal. Under the loader, stdio is treated as non-tty (modules/process.cjs
 // sets stdout.isTTY=false and stdin.isTTY=undefined), and the acceptance runs
 // capture stdout through a pipe — so isatty is false for every fd. Characterized
-// by test/node-shim-core.test.cjs (tty row).
+// by test/shim/node-shim-core.test.cjs (tty row).
 //
 // isatty over fd 0/1/2 via the shared side-effect-free fstat/S_IFCHR check
 // (internal/terminal-fd.cjs). REGRESSION HISTORY: this used to read
@@ -17,7 +17,7 @@ const { callable } = require('../internal/callable.cjs');
 // the -p path), a later process.stdout.write() bigger than the pipe's kernel
 // buffer (~64KB) would short-write and throw `EUNKNOWN, write ''`, silently
 // losing bytes on the non-TTY fast path. See
-// test/node-shim-tty.test.cjs ("a large process.stdout.write after
+// test/shim/node-shim-tty.test.cjs ("a large process.stdout.write after
 // isatty(1)...") for the characterization lock.
 const { isTerminalFd } = require('../internal/terminal-fd.cjs');
 // node's isatty takes any int32 descriptor (lib/tty.js: isInt32(fd) && fd >= 0 && fd <= 2147483647 && isTTY(fd)).

@@ -3,7 +3,7 @@
 // embedded rg decides (grep-native Task 9). ripgrep 14.1.1's ignore crate 0.4.23 (walk.rs, dir.rs,
 // gitignore.rs, overrides.rs, types.rs) and globset 0.4.15 (glob.rs), read from the crates, and each
 // rule measured against native 2.1.283 and pinned by a same-named test with native's literals
-// (test/rg-walk.test.cjs). It hands rg-native.cjs the file list ugrep then searches; ugrep never walks.
+// (test/shim/rg-walk.test.cjs). It hands rg-native.cjs the file list ugrep then searches; ugrep never walks.
 //
 // THE RULES:
 //   RG-GLOB-DIALECT    rg's glob dialect (globset): `*` and `?` stop at `/`, `**` as a whole component
@@ -84,7 +84,7 @@
 // as hidden; unmeasured, rg's own per-platform rules there are real platform facts); rg's max-filesize,
 // --follow, --one-file-system, --ignore-file, --no-ignore-* and --no-require-git (refused by name by
 // rg-native.cjs's argv reader). Loaded by rg-native.cjs as `require(__dirname + '/rg-walk.cjs')`, so it
-// travels beside it (test/shim-companions.test.cjs), with its own companion rg-types.cjs. Node builtins only.
+// travels beside it (test/shim/shim-companions.test.cjs), with its own companion rg-types.cjs. Node builtins only.
 
 let _types = null;
 const rgTypes = () => _types || (_types = require(__dirname + '/rg-types.cjs'));

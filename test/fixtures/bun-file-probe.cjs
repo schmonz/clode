@@ -1,5 +1,5 @@
 'use strict';
-// The Bun.file probe test/bun-file.test.cjs runs under node and under tjs + node-shim, and ran under native Bun
+// The Bun.file probe test/shim/bun-file.test.cjs runs under node and under tjs + node-shim, and ran under native Bun
 // 2.1.337 (preload oracle) to record its rows: native has a global Bun; elsewhere the bun-shim is that Bun.
 // argv[2] (or BFD, under the preload oracle, with BFD_NATIVE set) is an empty scratch dir; every path in the output is written relative to it, as D.
 const fs = require('fs');

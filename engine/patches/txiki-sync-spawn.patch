@@ -504,7 +504,7 @@ index 0000000..0f13ec1
 +                     * Node distinguishes them (a RangeError
 +                     * ERR_CHILD_PROCESS_STDIO_MAXBUFFER vs signal=killSignal). The
 +                     * shim (Task 2) surfaces the conflated case as an error;
-+                     * characterized in test/node-shim-child-process.test.cjs. */
++                     * characterized in test/shim/node-shim-child-process.test.cjs. */
 +                    if ((int64_t)(ob.len + eb.len) >= max_buffer) { timed_out = 1; break; }
 +                } else if (n < 0 && errno == EINTR) {
 +                    continue;  /* interrupted read — retry via the next poll, not EOF */

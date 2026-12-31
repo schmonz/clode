@@ -313,7 +313,7 @@ function runNaude(opts = {}) {
   // blobulate.js's product-role member of the same name, same reasoning).
   // unicode-text.cjs, rg-entry.cjs and rg-native.cjs (and rg-native.cjs's own rg-regex.cjs, rg-walk.cjs and rg-types.cjs) ride for the same reason, one level further in:
   // bun-shim.cjs (itself materialized here) requires THEM dynamically the same way, off
-  // its own __dirname — see test/shim-companions.test.cjs.
+  // its own __dirname — see test/shim/shim-companions.test.cjs.
   const depsRoot = materializeDeps({ sea, cacheDir });
   const workDir = workDirFor(cacheDir);
   materializeAssets({ sea, destDir: workDir, names: ['cli.cjs', 'bun-shim.cjs', 'target-update-check.cjs', 'unicode-text.cjs', ...RG_ASSETS] });

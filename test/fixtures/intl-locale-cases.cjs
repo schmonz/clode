@@ -1,6 +1,6 @@
 'use strict';
 // The date, number and list formatting shapes the 2.1.330 bundle uses, one string per row. Self-contained, so
-// test/node-shim-intl.test.cjs runs its SOURCE (cases.toString()) under tjs+loader and inside native Bun
+// test/shim/node-shim-intl.test.cjs runs its SOURCE (cases.toString()) under tjs+loader and inside native Bun
 // (scripts/lib/native-oracle.cjs), both at TZ=America/New_York; intl-locale-native.json is native's answer.
 // cases('America/New_York') asks for the same rows WITHOUT depending on the process's zone: the same instants, and the
 // zone named in every call that names none. ECMA-402 gives the same text either way (a timeZone option changes no

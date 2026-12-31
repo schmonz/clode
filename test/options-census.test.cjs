@@ -15,7 +15,7 @@
 // A key the reference reads that the table neither honours, refuses nor exempts is a finding, named; so is a key the
 // table names that the reference no longer reads (stale: it would hide a renamed one), an honoured key whose proof
 // does not exist, and an exemption whose BACKLOG.md entry does not. The TLS keys are the TLS census's
-// (test/node-shim-tls-options.test.cjs), which this one generalizes and does not repeat.
+// (test/shim/node-shim-tls-options.test.cjs), which this one generalizes and does not repeat.
 //
 // THE PROOFS behind the tables, run here too: the node rows (test/fixtures/options-census-probe.cjs) under host node
 // and under the shim, compared; the Bun rows (test/fixtures/options-census-bun-rows.cjs) under the shim, compared with

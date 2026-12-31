@@ -431,8 +431,8 @@ test('Bash with SHELL=zsh in a built naude: the command runs under zsh, as nativ
 // (2026-11-21), which moved five answers: CronCreate and CronList name the job's next run ("Next run: Jan 1 3:00am",
 // NEXT_RUN below), ScheduleWakeup's two sentences are reworded, and EnterWorktree/ExitWorktree quote their paths and
 // branch in curly quotes. Quaude's next-run text was "01/01/2027 02:59:00am" until the shim's Date.toLocaleString
-// honoured its options (test/node-shim-intl.test.cjs). Driving it at 2.1.283 found two defects, both fixed: the shim's readdir/readlink ignored `encoding: 'buffer'`, so quaude's ExitWorktree "could not
-// remove" the worktree native removed (test/node-shim-fs-walk.test.cjs has the differential row); and a mock-id
+// honoured its options (test/shim/node-shim-intl.test.cjs). Driving it at 2.1.283 found two defects, both fixed: the shim's readdir/readlink ignored `encoding: 'buffer'`, so quaude's ExitWorktree "could not
+// remove" the worktree native removed (test/shim/node-shim-fs-walk.test.cjs has the differential row); and a mock-id
 // hazard in driveTool (an id inside another read as answered), now refused there.
 // The same base as the Read/Write turn's, so the permission-mode turn below can lay both fixtures in one working
 // directory (driveTool lays a fresh <base>/work before each turn).

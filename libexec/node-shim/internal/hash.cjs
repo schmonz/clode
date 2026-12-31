@@ -12,7 +12,7 @@
 // bytes() -> Uint8Array; update() refuses a bare ArrayBuffer, and there is no copy().
 
 // node's algorithm names (lowercased; node matches them case-insensitively) -> tjs:hashing's. Every alias here is
-// one host node's crypto.getHashes() lists and that names exactly the same digest; test/node-shim-crypto.test.cjs
+// one host node's crypto.getHashes() lists and that names exactly the same digest; test/shim/node-shim-crypto.test.cjs
 // holds each one to host node.
 const CANONICAL = {
   md5: 'md5', sha1: 'sha1', sha224: 'sha224', sha256: 'sha256', sha384: 'sha384', sha512: 'sha512',

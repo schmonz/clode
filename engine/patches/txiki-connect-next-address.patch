@@ -6,7 +6,7 @@
 # server on both families by its IPv4 address where native reaches ::1 first. fetch already resolved with uv_getaddrinfo
 # (build-tjs.cjs fixupHttpclientAsyncDns), but tried the next address only when lws refused to START a connection, not
 # when a connection was refused, so a fetch to localhost (::1 first) of a server on 127.0.0.1 only failed ECONNREFUSED
-# where native connects (measured 2026-11-24 with the native Bun preload oracle: test/connect-family.test.cjs).
+# where native connects (measured 2026-11-24 with the native Bun preload oracle: test/shim/connect-family.test.cjs).
 # Linux (ci run 48003080581, the ubuntu suite's connect-family rows bun.fetchHttp.second, bun.fetchHttps.second and
 # bun.webSocket.second, and the proxy rows http.deadProxy/https.deadProxy): a refused connect() does not reach the client
 # as connect3.c's "conn fail: ECONNREFUSED" (darwin reads SO_ERROR there) but as close.c's "closed before established"

@@ -10,13 +10,13 @@
 // async dispatch is REQUIRED here: the mock server lives in this process, and a
 // spawnSync'd child would deadlock against its own answer.
 const test = require('node:test');
-const { freshHome: freshBundleHome } = require('./throwaway-home.cjs');
+const { freshHome: freshBundleHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
-const { skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { startMockAnthropic } = require('./mock-anthropic-helper.cjs');
-const { stageProviderCli, providerSkipReason, runQuaudeModelAsync } = require('./oracle-models.cjs');
-const { runScanned } = require('./debug-log-gate.cjs');
-const { refusalRecorder } = require('./option-refusals.cjs');
+const { skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { startMockAnthropic } = require('../mock-anthropic-helper.cjs');
+const { stageProviderCli, providerSkipReason, runQuaudeModelAsync } = require('../oracle-models.cjs');
+const { runScanned } = require('../debug-log-gate.cjs');
+const { refusalRecorder } = require('../option-refusals.cjs');
 
 function stage(t) {
   const staged = stageProviderCli();
@@ -72,7 +72,7 @@ test('mock round-trip under tjs: -p prints PONG, exit 0', async (t) => {
   } finally { await mock.close(); fs.rmSync(home, { recursive: true, force: true }); }
 });
 
-// A PIPED stdin (test/node-shim-stdin-piped.test.cjs is the shim's half). `echo PROMPT | quaude -p` sat out the
+// A PIPED stdin (test/shim/node-shim-stdin-piped.test.cjs is the shim's half). `echo PROMPT | quaude -p` sat out the
 // bundle's 3 s timer, exited 1 with "no stdin data received in 3s" and sent nothing; `quaude -p PROMPT` with a piped
 // stdin printed "Warning: no stdin data received in 3s" before every turn. Every row above runs with stdin /dev/null,
 // which is why none saw it. Each row: the prompt reaches the messages POST, and no stdin warning is printed.

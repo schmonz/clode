@@ -7,7 +7,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 
-const PATH_MODULE = path.join(__dirname, '..', 'libexec/node-shim/modules/path.cjs');
+const PATH_MODULE = path.join(__dirname, '../..', 'libexec/node-shim/modules/path.cjs');
 
 // Load a fresh copy of the shim's path as a process reporting `platform`, on a kernel whose uname says `sysname`
 // (both read once, at load, as on a real engine); every global is put back before it returns.

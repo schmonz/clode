@@ -7,7 +7,7 @@
 // native over whole corpora by test/fidelity/text-differential.test.cjs; these are anchors.)
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { fns } = require('./shim-fidelity-lib.cjs');
+const { fns } = require('../shim-fidelity-lib.cjs');
 const { stringWidth, wrapAnsi, sliceAnsi } = fns;
 
 test('stringWidth: standard East-Asian & emoji widths (Bun agrees for these)', () => {

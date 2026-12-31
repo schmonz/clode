@@ -1,5 +1,5 @@
 'use strict';
-// What a destroyed Writable, Transform and Duplex still do, for test/node-shim-writable-final.test.cjs: one JSON line,
+// What a destroyed Writable, Transform and Duplex still do, for test/shim/node-shim-writable-final.test.cjs: one JSON line,
 // { case: everything the stream did and said, in order }.
 const { Writable, Transform, Duplex } = require('stream');
 const log = {};

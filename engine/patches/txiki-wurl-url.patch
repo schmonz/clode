@@ -134,7 +134,7 @@ index 0000000..1cdac32
 +ZWNJ), NFC compositions (≠ ≮ ≯, combining marks). Each is a LOUD reject
 +(TypeError) or a spec-forgiving setter no-op — never a silent mis-parse.
 +
-+Note: the committed clode test `test/url-characterization.test.cjs` golden
++Note: the committed clode test `test/shim/url-characterization.test.cjs` golden
 +gate is a strict byte-compare, so with `CLODE_TJS=<build-wurl>/tjs` it
 +reports exactly these 34 tagged deltas and nothing else; it goes fully
 +green at L2.

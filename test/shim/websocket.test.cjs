@@ -1,4 +1,4 @@
-// test/websocket.test.cjs — Bun-style WebSocket adapter over the npm `ws` dep,
+// test/shim/websocket.test.cjs — Bun-style WebSocket adapter over the npm `ws` dep,
 // and the FAIL-FAST-AND-LOUD behavior when `ws` isn't installed.
 //
 // `ws` is the first of the "external dependency, required at startup" pattern:
@@ -9,13 +9,13 @@
 // eaten by the bundle's promise and the user sees nothing.)
 const { test } = require('node:test');
 const assert = require('node:assert');
-const shim = require('../libexec/bun-shim.cjs');
+const shim = require('../../libexec/bun-shim.cjs');
 const { _wsArgs } = shim;
 // runShimChild loads the shim from a temp copy OUTSIDE the repo with cwd there, so
 // the child can never resolve a globally- OR repo-installed `ws` (even the child's
 // own require('ws') walks a clean chain) — these tests assert the ws-ABSENT
 // behavior deterministically regardless of the repo's node_modules.
-const { runShimChild } = require('./isolated-shim.cjs');
+const { runShimChild } = require('../isolated-shim.cjs');
 
 test('_wsArgs: Bun single-options object -> ws (url, protocols, {headers})', () => {
   assert.deepStrictEqual(

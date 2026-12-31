@@ -12,7 +12,7 @@
 // open, an empty signal mask; node 24/26 hand the same except an O_NONBLOCK leaked on a raw-mode stdin, which the
 // engine clears (scripts: libexec/node-shim/modules/process.cjs execve, txiki-sync-spawn.patch js_execve).
 //
-// THE PTY ROWS LIVE IN test/node-shim-tty-execve.test.cjs (the child owning the terminal, the perl probe of the
+// THE PTY ROWS LIVE IN test/shim/node-shim-tty-execve.test.cjs (the child owning the terminal, the perl probe of the
 // replaced image, the relaunch end to end). They need the node-pty harness, which the node-shim oracle jobs'
 // glob does not have on linux (CI 45224603603: "Cannot find module 'node-pty'"), so they sit with node-shim-tty, out
 // of that glob, and run where test/ci-gates.cjs places them. Everything here runs on pipes alone.
@@ -22,7 +22,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs, engineSpawn, LOADER, REPO, binLiteral } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, engineSpawn, LOADER, REPO, binLiteral } = require('../node-shim-helper.cjs');
 
 const POSIX = process.platform !== 'win32';
 

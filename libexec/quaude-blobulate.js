@@ -488,7 +488,7 @@ await collect(path.join(shimDir, 'internal'), 'node-shim/internal', members);
 // libexec/unicode-text.cjs, beside node-shim/ (again like target-env.cjs), where a
 // self-blobulated builder's extract cache and quaude blobulate read it. Read from
 // libexecDir, NOT stageDir: it is clode's own code, not version-locked to the bundle
-// (see test/shim-companions.test.cjs).
+// (see test/shim/shim-companions.test.cjs).
 members.push({ name: 'unicode-text.cjs', data: await mustRead(path.join(libexecDir, 'unicode-text.cjs'), 'unicode-text.cjs member') });
 
 // rg-native.cjs, quaude's rg (every rg the bundle spawns is answered by it, never a host
@@ -497,7 +497,7 @@ members.push({ name: 'unicode-text.cjs', data: await mustRead(path.join(libexecD
 // `require(__dirname + '/rg-native.cjs')` from '/quaude/', and a self-blobulated builder
 // needs it on disk at libexec/rg-native.cjs to stage it into the quaudes it builds
 // (clode-blobulate.cjs's materialization puts it there). Read from libexecDir: clode's own
-// code, not version-locked to the bundle (test/shim-companions.test.cjs).
+// code, not version-locked to the bundle (test/shim/shim-companions.test.cjs).
 members.push({ name: 'rg-native.cjs', data: await mustRead(path.join(libexecDir, 'rg-native.cjs'), 'rg-native.cjs member') });
 // rg-regex.cjs, rg's regex dialect, which rg-native.cjs requires as ITS sibling
 // (`require(__dirname + '/rg-regex.cjs')`): at the archive ROOT beside it, for the same reasons.

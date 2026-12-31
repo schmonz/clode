@@ -406,7 +406,7 @@ const ENGINE_API_FLOOR = [
       + 'fd after the child exits. Same bytes, not live; a child printing more than maxBuffer (1 MiB) would be '
       + 'killed there. Measured 2026-11-22 (darwin-arm64): a whole scripts/build-tjs.cjs run, every inherited child '
       + 'included, prints 77 KB. '
-      + 'Not logged: it is a working route, not a refusal; test/node-shim-execve.test.cjs pins it on the stand-in',
+      + 'Not logged: it is a working route, not a refusal; test/shim/node-shim-execve.test.cjs pins it on the stand-in',
   },
   {
     // Without it tjs.spawn drops detached/windowsHide/windowsVerbatimArguments/argv0: the Bash tool's detached child
@@ -525,13 +525,13 @@ const ENGINE_API_FLOOR = [
     notForBuildHost: 'the build DOES read process.env, and on an engine without it node-shim reads through tjs.env, '
       + 'the route every build host ran on before this patch: the same answers, only slower. A working route, not a '
       + 'refusal, so it is not logged (the build host reads process.env on every run and would log on every leg); '
-      + 'test/node-shim-env-read-cost.test.cjs pins both routes\' answers',
+      + 'test/shim/node-shim-env-read-cost.test.cjs pins both routes\' answers',
   },
   {
     // Without it fetch goes on to a name's next address only when lws cannot START a connection, not when a connection
     // is refused, and WebSocket asks lws's own resolver, which asks for A records only: a fetch to localhost (::1 first)
     // of a server on 127.0.0.1 only fails ECONNREFUSED, and a WebSocket to localhost never reaches a server on ::1,
-    // where native Bun connects (test/connect-family.test.cjs).
+    // where native Bun connects (test/shim/connect-family.test.cjs).
     name: '__tjs_connect_next_address',
     expr: 'globalThis.__tjs_connect_next_address',
     kind: 'boolean',

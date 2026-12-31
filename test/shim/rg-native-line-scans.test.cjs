@@ -5,7 +5,7 @@
 // WHY. Selecting each match's line by scanning back from every match to its line's start was
 // quadratic: every match of one 5 MB minified line took 191 s (Task 7). The fix routed every such
 // lookup through libexec/rg-native.cjs's `lineStart`, which steps back no further than a floor and
-// COUNTS every byte it steps over (searchStats.scannedBack), so test/rg-native.test.cjs can assert
+// COUNTS every byte it steps over (searchStats.scannedBack), so test/shim/rg-native.test.cjs can assert
 // "linear" as an operation count. But the counter only counts what goes through the helper: a
 // rewrite that scans back with its own loop is invisible to it (Task 7 fix round 2's own caveat).
 // This guard closes that hole: a backward newline scan anywhere else in the module is a finding.
@@ -25,9 +25,9 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const SOURCE = path.resolve(__dirname, '..', 'libexec', 'rg-native.cjs');
+const SOURCE = path.resolve(__dirname, '../..', 'libexec', 'rg-native.cjs');
 
 const NEWLINE = new RegExp(String.raw`(?:\b0x0?a\b|\b10\b|\bNL\b|'\\n'|"\\n"|` + '`' + String.raw`\\n` + '`' + ')', 'i');
 const ANY_BACKWARD = /\.(?:lastIndexOf|findLastIndex|reverse)\(/;

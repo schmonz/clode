@@ -1,5 +1,5 @@
 'use strict';
-// THE FAMILY ROWS (test/connect-family.test.cjs): every client quaude provides, reaching an origin by the name
+// THE FAMILY ROWS (test/shim/connect-family.test.cjs): every client quaude provides, reaching an origin by the name
 // `localhost`, which resolves to two addresses, one of each family (::1 and 127.0.0.1). test/fixtures/family-origin.cjs
 // listens on one family only or on both at one port, and answers with the family that answered; each row is that
 // answer, or the client's error code. Families are named by the host resolver's order, so a recording holds wherever

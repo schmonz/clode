@@ -31,7 +31,7 @@
 # The binding reports io: "libuv", so node-shim's rename drops its Windows unlink-and-retry (the CRT's rename could
 # not replace) on this engine and keeps it only for an older one. mod_fs_sync.c: after sync-owner-statfs, the last
 # patch that touched it, generated against the fully patched file; the header block and the S_ISLNK guard the
-# mod-fs-sync-msvc fixup anchors on are left as they were. test/sync-fs-one-implementation.test.cjs rebuilds the
+# mod-fs-sync-msvc fixup anchors on are left as they were. test/shim/sync-fs-one-implementation.test.cjs rebuilds the
 # final file from the patches and refuses a platform branch or a C library file call in any js_fss_ function.
 #
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c

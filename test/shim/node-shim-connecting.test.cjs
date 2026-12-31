@@ -11,10 +11,10 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const net = require('node:net');
 const path = require('node:path');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { engineSpawn, skipUnlessTjs, LOADER, REPO } = require('./node-shim-helper.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
+const { engineSpawn, skipUnlessTjs, LOADER, REPO } = require('../node-shim-helper.cjs');
 
-const PROBE = path.join(__dirname, 'fixtures/connecting-probe.cjs');
+const PROBE = path.join(__dirname, '..', 'fixtures/connecting-probe.cjs');
 const ROWS = require(PROBE);
 const WS_DIR = path.join(REPO, 'deps/claude/node_modules/ws');
 const LONG = 20000;   // far past every row's own 300 ms, and a server that never answers holds a stuck row for ever

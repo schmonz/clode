@@ -20,7 +20,7 @@
 // the wrong branch in silence; node-shim's CLODE_ENGINE_FLOOR_LOG (the knob build-leg gates the real legs on) records every
 // refusal from every process in the tree, and the control row proves it sees a caught one.
 //
-// Named node-shim-* on purpose: ci.yml's node-shim-oracle jobs glob test/node-shim-*.test.cjs and
+// Named node-shim-* on purpose: ci.yml's node-shim-oracle jobs glob test/shim/node-shim-*.test.cjs and
 // export CLODE_TJS, so these rows run in CI on a real engine with no opt-in. They must not SKIP
 // there (those jobs pin their skip count), and they need nothing those jobs lack.
 const { test } = require('node:test');
@@ -28,8 +28,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { makeStaleHost, refusals, mkdtemp, REPO } = require('./stale-build-host.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { makeStaleHost, refusals, mkdtemp, REPO } = require('../stale-build-host.cjs');
 
 function hermeticEnv(dir, host, extra = {}) {
   const env = { ...process.env };

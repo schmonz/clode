@@ -297,7 +297,7 @@ const TODO = (name) => { const f = () => { throw new Error(`Bun.${name} not yet 
 // (node-shim's, over the engine's TCPServerSocket). Every 2.1.337 caller reads the server's `.port` the moment the
 // call returns ($.tool.register's loopback MCP server, the model gateway, the agent-proxy and its held port, a loopback
 // WebSocket check), so the server is bound with _listen2, the synchronous bind node's listen() runs after its lookup
-// (bindNow below). Measured against native Bun through the 2.1.337 provider binary (test/bun-serve-listen.test.cjs).
+// (bindNow below). Measured against native Bun through the 2.1.337 provider binary (test/shim/bun-serve-listen.test.cjs).
 //
 // REFUSED BY NAME, never faked (ERR_CLODE_UNSUPPORTED): `tls` (the gateway's operator TLS), `unix`, `websocket`, and a
 // hostname that is not an IP literal (only the gateway's config could pass one; its port could not be answered at
@@ -530,7 +530,7 @@ async function writeResponse(r, res) {
 // --- text: the ONE clustering/width implementation --------------------------
 // Bun.stringWidth, Bun.sliceAnsi, Bun.wrapAnsi and Bun.ant.CellSegmenter (below) all come
 // from unicode-text.cjs, which travels beside this file in every packaging
-// (test/shim-companions.test.cjs), so they can never disagree about a width.
+// (test/shim/shim-companions.test.cjs), so they can never disagree about a width.
 // Bun.stringWidth used to be npm string-width, whose width rules are its own, not
 // Bun's (4206 code points differed from native 2.1.278).
 //
@@ -1012,7 +1012,7 @@ function hash(input, seed){
 }
 hash.wyhash = hash; hash.crc32 = (b)=>{ const z=require('zlib'); return z.crc32 ? z.crc32(b) : 0; };
 // Bun.hash.xxHash32 / xxHash64: the reference XXH32 and XXH64 (Yann Collet's spec), byte for byte native's answers
-// (test/bun-hash-xxhash.test.cjs, rows read through the native preload oracle). 2.1.337 sums xxHash32 over the file
+// (test/shim/bun-hash-xxhash.test.cjs, rows read through the native preload oracle). 2.1.337 sums xxHash32 over the file
 // index's paths to tell whether a rebuild is needed (and the TUI's row-diff hashes Int32Array rows, the MCP serve frame
 // check xxHash64), and the shim had neither: "[FileIndex] getPathsForSuggestions failed: not a function", so @-mention
 // file suggestions never built. A string hashes as its UTF-8; a typed array or DataView as its own bytes; an
@@ -1136,10 +1136,10 @@ const BUN_OPTION_TABLES = {
   fetch: {
     honoured: {
       body: _bunRow('fetch.methodHeadersBody'), headers: _bunRow('fetch.methodHeadersBody'), method: _bunRow('fetch.methodHeadersBody'),
-      redirect: _bunRow('fetch.redirect'), signal: _bunRow('fetch.signal'), tls: 'tls: the tls census (test/node-shim-tls-options.test.cjs)',
+      redirect: _bunRow('fetch.redirect'), signal: _bunRow('fetch.signal'), tls: 'tls: the tls census (test/shim/node-shim-tls-options.test.cjs)',
       timeout: _bunRow('fetch.timeout'), decompress: _bunRow('fetch.decompress'), compress: _bunRow('fetch.compress'),
       keepalive: _bunRow('fetch.keepalive'),
-      proxy: 'test:fetch-proxy.test.cjs::proxy rows: every row answers under the shim as native Bun answered it',
+      proxy: 'test:shim/fetch-proxy.test.cjs::proxy rows: every row answers under the shim as native Bun answered it',
     },
     refused: {
       unix: 'the engine\'s fetch connects over TCP only (lws); a request to a unix socket cannot be made',
@@ -1187,8 +1187,8 @@ const BUN_OPTION_TABLES = {
   },
   WebSocket: {
     honoured: { headers: _bunRow('ws.args'), protocols: _bunRow('ws.args'), protocol: _bunRow('ws.args'),
-      tls: 'tls: the tls census (test/node-shim-tls-options.test.cjs)',
-      proxy: 'test:fetch-proxy.test.cjs::proxy rows: every row answers under the shim as native Bun answered it' },
+      tls: 'tls: the tls census (test/shim/node-shim-tls-options.test.cjs)',
+      proxy: 'test:shim/fetch-proxy.test.cjs::proxy rows: every row answers under the shim as native Bun answered it' },
     exempt: { perMessageDeflate: 'BACKLOG.md "WebSocket perMessageDeflate is never offered": an offer a server may decline; '
       + 'refusing would fail a connection that works uncompressed' },
   },
@@ -1225,7 +1225,7 @@ function _bunRefuse(entry, opts) {
 // fs.statfs('/proc') says procfs (so a statfs that answers turned the old stub into "IDE process detection failed" on
 // every Linux turn, CI 47721051216); the Windows sandbox and a frame reader read an fd with .stream(); and the bg
 // pty host is spawned with stderr = Bun.file(<breadcrumb path>). Each answer below is native's, measured with the
-// preload oracle (test/bun-file.test.cjs keeps the rows): a slice reads [start, end) and stops at EOF, so /proc's
+// preload oracle (test/shim/bun-file.test.cjs keeps the rows): a slice reads [start, end) and stops at EOF, so /proc's
 // size-0 files read whole; a negative bound is 0 (native: slice(-6, -1) of a 12-byte file is ""); a missing path
 // rejects (or, for stream(), throws at getReader()) with node's ENOENT open error; an fd is read from and left open; size is
 // the stat size or 0. `type` (a MIME table) is not provided: no call site reads it.
@@ -1466,7 +1466,7 @@ spawn.sync = function(cmdOrOpts, maybeOpts){
 //   windowsCwd: false  — Windows would search the current directory first; CWD-on-PATH is a footgun we decline.
 //
 // isWin/isExec/PATHEXT are injectable seams, not options the bundle passes: they are how the win32 behaviour is
-// tested from a Mac (test/bun-shim-which.test.cjs).
+// tested from a Mac (test/shim/bun-shim-which.test.cjs).
 function which(bin, opts){
   // rg is quaude's own, never the host's: one absolute path (RG_PATH, above), and that path answers itself (the
   // sandbox's dependency check asks Bun.which(<its rg command>)).
@@ -1761,7 +1761,7 @@ class _CellSegmenter {
   // every screen cell and every packed triple, damage included: the bundle repaints only
   // inside the damage it is told, so a rect narrower than native's leaves a stale cell for a
   // frame. Each rule below is pinned by a same-named test in
-  // test/bun-shim-cell-segmenter.test.cjs. Every measurement agrees with the JS painter
+  // test/shim/bun-shim-cell-segmenter.test.cjs. Every measurement agrees with the JS painter
   // native replaced (2.1.251's line writer: a tab's blanks, the spacerHead at the edge;
   // over its one-cell writer: the clean-up of a split wide cluster), with the damage of
   // every cell written; that one-cell writer is _csWrite() here, and is setCell() too.
@@ -2003,7 +2003,7 @@ const Bun = {
   // Bun global (removing it breaks far more than this one path) and hand back
   // upstream's own message instead. Reachable only via the separate `claude
   // gateway --config <path>` subcommand (commander-registered), not the -p or
-  // interactive routes; see test/bun-shim-sql-guard.test.cjs.
+  // interactive routes; see test/shim/bun-shim-sql-guard.test.cjs.
   // Contrast Bun.WebView below (and elsewhere), which is correctly ABSENT so
   // upstream's `"WebView" in Bun` feature-detect reads false and that branch is
   // skipped cleanly -- adding SQL here must not (and does not) disturb that
@@ -2139,7 +2139,7 @@ const Bun = {
   // that is currently getting the RIGHT answer. Adding CellSegmenter beside it
   // does NOT flip that probe — `Bun.ant?.getPeerPid` is still undefined — which
   // is the whole reason this namespace can be introduced at all.
-  // test/bun-shim-ant-gap.test.cjs asserts the membership EXACTLY, so adding a
+  // test/shim/bun-shim-ant-gap.test.cjs asserts the membership EXACTLY, so adding a
   // second member is a test failure and not a quiet capability change.
   //
   // WHY THE OTHERS ARE NOT IMPLEMENTED (checked, not assumed):
@@ -2150,7 +2150,7 @@ const Bun = {
   //     `net.connect` (libexec/node-shim/modules/net.cjs `connectUnimpl`) for
   //     the UDS client, and the missing `net.Server` for the daemon that would
   //     accept the connection. Implementing peer creds means implementing
-  //     behind a closed door. test/bun-shim-ant-gap.test.cjs pins that
+  //     behind a closed door. test/shim/bun-shim-ant-gap.test.cjs pins that
   //     reasoning: it goes RED the day either wall comes down, which is
   //     exactly when this decision needs re-taking.
   //   - setDumpable: txiki.js has no prctl binding at all (grepped: zero hits).
@@ -2260,9 +2260,9 @@ BUN_BUILTINS['bun:jsc'] = (() => {
 // node-shim/modules/sqlite.cjs (over tjs:sqlite) under quaude. node:sqlite is a
 // rich modern API (get/all/run natively), so this mapping is thin. INLINED so
 // bun-shim needs no sibling beyond unicode-text.cjs, the one companion every
-// packaging carries beside it (test/shim-companions.test.cjs); node:sqlite is a
+// packaging carries beside it (test/shim/shim-companions.test.cjs); node:sqlite is a
 // builtin, not a sibling file. Fail-loud if no SQLite backend exists. Tests:
-// test/bun-sqlite.test.cjs.
+// test/shim/bun-sqlite.test.cjs.
 BUN_BUILTINS['bun:sqlite'] = (() => {
   let NodeDb;
   try { NodeDb = require('node:sqlite').DatabaseSync; } catch (_) { NodeDb = null; }
@@ -2363,7 +2363,7 @@ function _wsFatal(){ _extFatal(WS_MISSING); }
 //   requestCert, lowMemoryMode, allowPartialTrustChain  false: nothing asked. true: refused.
 //   every other key Bun reads (cert, key, passphrase, checkServerIdentity, ciphers, crl, min/maxVersion, caFile,
 //   certFile, keyFile, ...): refused when set. The list of keys is BUN's, recorded from native's own fetch
-//   (test/fixtures/bun-tls-option-reads-native.json); test/node-shim-tls-options.test.cjs goes red on any key in it
+//   (test/fixtures/bun-tls-option-reads-native.json); test/shim/node-shim-tls-options.test.cjs goes red on any key in it
 //   that this table does not name.
 const BUN_TLS_HONOURED = ['ca', 'rejectUnauthorized', 'serverName', 'servername'];
 const BUN_TLS_FALSE_IS_UNSET = ['requestCert', 'lowMemoryMode', 'allowPartialTrustChain'];
@@ -2478,7 +2478,7 @@ function _wsArgs(url, opts){
 // capability flag that says yes must mean the surface is there.
 //
 // Since 2026-12-27 npm ws itself connects under tjs (node-shim's net.connect, tls.connect and http.request's
-// createConnection are real; see test/node-shim-ws-client.test.cjs), and it is what carries a WebSocket wherever it can be
+// createConnection are real; see test/shim/node-shim-ws-client.test.cjs), and it is what carries a WebSocket wherever it can be
 // loaded, on naude and quaude alike. This surface is for the engine fallback.
 // The engine's WebSocket connection errors -> native Bun's error-event messages (measured, 2026-11-23): a proxy's
 // refused CONNECT and a connection that could not be made. Registered first, so every listener sees the message.
@@ -2851,7 +2851,7 @@ globalThis.__clodeAwaitSkewProbe = awaitSkewProbe;
 // the bundle got npm ws as it is, so under naude always, and under quaude once net.connect was real, those connections
 // went DIRECT past a configured proxy, a `tls.ca` was not applied and a client certificate was never sent, all in
 // silence. This is native's reading of the two (Bun 1.4.6's thirdparty/ws, and test/fixtures/ws-module-rows.cjs
-// recorded in it; test/ws-module-proxy.test.cjs compares):
+// recorded in it; test/shim/ws-module-proxy.test.cjs compares):
 //   - `proxy` as WebSocket's (_bunProxyPolicy above: explicit only, no_proxy honoured, a bad URL throws at once), or the
 //     proxy of an `agent` that names one; asked again for every redirect hop;
 //   - an object `tls` REPLACES node's TLS options beside it; without one those count, as on npm ws;
@@ -3200,15 +3200,15 @@ function _wsModule() {
 }
 
 // A ws-shaped module for the TJS BRING-UP PATH ONLY, when the real `ws` isn't
-// loadable (where it is, it loads and connects under node-shim, test/node-shim-ws-client.test.cjs). The -p path merely
+// loadable (where it is, it loads and connects under node-shim, test/shim/node-shim-ws-client.test.cjs). The -p path merely
 // CAPTURES ws at module-load time (`P(require("ws"))`) and never opens a socket, so the capture defers, and only
 // CONSTRUCTING a WebSocket/Server fails loud.
 // Under real Node hosting, `ws` is a REQUIRED dep (bundled-deps decision,
 // BACKLOG.md "ws / bundled-deps": missing required dep = broken build): a failed
 // require('ws') is fatal AT REQUIRE — a plain throw would be swallowed by the
 // bundle's render-gating promise and the TUI would hang blank. Fail-loud contract
-// locked by test/websocket.test.cjs; the tjs deferral by
-// test/node-shim-bunshim.test.cjs.
+// locked by test/shim/websocket.test.cjs; the tjs deferral by
+// test/shim/node-shim-bunshim.test.cjs.
 function _wsServerFatal() { _wsFatal(); }
 function _wsLazy(url, protocols, options) { return _wsClient(null, url, protocols, options, null); }
 const _wsLazyModule = Object.assign(_wsLazy, {
@@ -3272,12 +3272,12 @@ module.exports.parseShadow = parseShadow;               // for test/build-gates/
 module.exports.SHADOW_ARG_SPELLINGS = SHADOW_ARG_SPELLINGS; //   (0b: the gate must use this, not restate it)
 module.exports._wsArgs = _wsArgs;
 module.exports._bunFetchError = _bunFetchError; // for test/connect-refused-wording.test.cjs (the engine's refused-connect wording)
-module.exports._checkBunTls = _checkBunTls;     // for test/node-shim-tls-options.test.cjs (the fetch/WebSocket tls table)
+module.exports._checkBunTls = _checkBunTls;     // for test/shim/node-shim-tls-options.test.cjs (the fetch/WebSocket tls table)
 module.exports._bunOptionTables = { tables: BUN_OPTION_TABLES, inert: _BUN_INERT, refusedEverywhere: _BUN_REFUSED_EVERYWHERE };
 module.exports._bunTlsKeys = { honoured: BUN_TLS_HONOURED, falseIsUnset: BUN_TLS_FALSE_IS_UNSET, refused: BUN_TLS_REFUSED };
 module.exports.warnAppletSkew = warnAppletSkew;
 module.exports.awaitSkewProbe = awaitSkewProbe;
 module.exports._markSnapshotProbed = _markSnapshotProbed;   // for test/extract-hooks.test.cjs
 module.exports.CLODE_SHADOWS = CLODE_SHADOWS;
-module.exports.RG_PATH = RG_PATH;               // quaude's own rg path, stated once above (test/bun-shim-which.test.cjs, rg-differential)
+module.exports.RG_PATH = RG_PATH;               // quaude's own rg path, stated once above (test/shim/bun-shim-which.test.cjs, rg-differential)
 globalThis.Bun = globalThis.Bun || module.exports;   // ensure global even if required directly

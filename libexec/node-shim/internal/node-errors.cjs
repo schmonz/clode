@@ -10,7 +10,7 @@
 // so every engine error the shim hands on is reshaped HERE, once, from the engine's own facts: the name
 // from the engine's errno table (engine-constants.cjs, the headers the engine was built against; never a
 // table of ours) and the text from libuv's (what `new tjs.Error(-errno)` carries: node's own source).
-// test/node-shim-fs-errno.test.cjs judges the shapes against host node.
+// test/shim/node-shim-fs-errno.test.cjs judges the shapes against host node.
 //
 // WINDOWS (measured 2026-12-08, ci 47978115857): the engine's errno there is the CRT's, while node reports
 // libuv's own codes (UV_ENOENT is -4058, not -2). The NAME is right everywhere (the engine's table is the

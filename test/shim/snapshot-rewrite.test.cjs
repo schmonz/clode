@@ -1,13 +1,13 @@
-// test/snapshot-rewrite.test.cjs
+// test/shim/snapshot-rewrite.test.cjs
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
-const { rewriteSnapshot, collectShadows, warnAppletSkew, CLODE_SHADOWS } = require('../libexec/bun-shim.cjs');
-const { rgShadowFunction } = require('../libexec/rg-entry.cjs');
+const { rewriteSnapshot, collectShadows, warnAppletSkew, CLODE_SHADOWS } = require('../../libexec/bun-shim.cjs');
+const { rgShadowFunction } = require('../../libexec/rg-entry.cjs');
 
-const fx = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
+const fx = (name) => fs.readFileSync(path.join(__dirname, '..', 'fixtures', name), 'utf8');
 
 // Real-POSIX-shell integration: these tests spawn `sh` to generate a snapshot file. Gate them on a
 // working sh (WSL/Linux/macOS; Windows only if Git Bash sh is on PATH). The rewrite LOGIC is covered
@@ -537,7 +537,7 @@ test('generated find explains a known skew at the point of use', { skip: SH_SKIP
 // The bounded-deadline half lives in test/skew-probe-signal.test.cjs, which needs a
 // process where nothing has been intercepted yet — by the time the tests above have
 // run, this one HAS intercepted a real snapshot, which is exactly what it asserts.
-const { awaitSkewProbe } = require('../libexec/bun-shim.cjs');
+const { awaitSkewProbe } = require('../../libexec/bun-shim.cjs');
 
 test('a REAL intercepted snapshot latches the skew-probe signal', { skip: SH_SKIP }, async () => {
   // Not a hand-set flag: the tests above ran a genuine snapshot command through the

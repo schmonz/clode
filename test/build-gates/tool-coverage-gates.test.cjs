@@ -1084,8 +1084,8 @@ const SHIPPING_ENGINES = ['darwin-arm64', 'linux-x64-musl', 'netbsd-arm64'];
 // then this file with CLODE_CELL_JOB=<job> (checkJobRan). Measured before claiming: each file's
 // drivers pass, never skip, in that job (its own skip-count assertion, or its step's comment).
 const CELL_JOBS = [
-  { job: 'node-shim-oracle', engine: 'linux-x64-musl', files: ['test/node-shim-agentic.test.cjs'] },
-  { job: 'node-shim-oracle-darwin', engine: 'darwin-arm64', files: ['test/node-shim-agentic.test.cjs',
+  { job: 'node-shim-oracle', engine: 'linux-x64-musl', files: ['test/shim/node-shim-agentic.test.cjs'] },
+  { job: 'node-shim-oracle-darwin', engine: 'darwin-arm64', files: ['test/shim/node-shim-agentic.test.cjs',
     'test/fidelity/tools-local.test.cjs', 'test/fidelity/agentic-grep-glob.test.cjs', 'test/fidelity/webfetch.test.cjs'] },
   { job: 'native-builder-oracle', engine: 'linux-x64-musl', files: ['test/clode-native.test.cjs'] },
   { job: 'linux-x64-pty', engine: 'linux-x64-musl', files: ['test/quaude-build.test.cjs',

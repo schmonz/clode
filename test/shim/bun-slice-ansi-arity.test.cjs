@@ -36,10 +36,10 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const test = require('node:test');
 const assert = require('node:assert');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { decodeGraphRunner } = require('../libexec/inspect-claude-bundle.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { decodeGraphRunner } = require('../../libexec/inspect-claude-bundle.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const EXTRACT = path.join(REPO, 'libexec', 'extract-claude-js.cjs');
 const MAX_ARGS = 3;
 

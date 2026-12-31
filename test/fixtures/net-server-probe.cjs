@@ -1,5 +1,5 @@
 'use strict';
-// The net.Server probe test/node-shim-net-server.test.cjs runs under node and under tjs + node-shim: _listen2's
+// The net.Server probe test/shim/node-shim-net-server.test.cjs runs under node and under tjs + node-shim: _listen2's
 // synchronous bind (what Bun.listen builds on), its EADDRINUSE as node shapes it, an accepted connection's data/write/
 // end/close, close() twice, and an unref'd server that lets the process exit (the process must end by itself).
 const net = require('net');

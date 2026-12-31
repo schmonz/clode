@@ -1,5 +1,5 @@
 'use strict';
-// TLS half of test/node-shim-http-client.test.cjs's origin. A stock node
+// TLS half of test/shim/node-shim-http-client.test.cjs's origin. A stock node
 // https server (the plaintext oddities are covered by http-client-origin.cjs;
 // what matters here is only that the handshake, SNI and CA verification behave
 // the same under both engines). Cert/key paths arrive in argv.

@@ -4,7 +4,7 @@
 // promise-timers (chiefly setTimeout as an awaitable delay). Everything here is
 // a REAL implementation built on the global timer primitives the loader already
 // installs (setTimeout / setImmediate / queueMicrotask) — no stub.
-// Characterized by test/node-shim-core.test.cjs (timers/promises row).
+// Characterized by test/shim/node-shim-core.test.cjs (timers/promises row).
 //
 // The loader routes `timers/promises` to this file's `.promises` export (the
 // same generalized subpath handling as `fs/promises`); a bare `require('timers')`

@@ -5,13 +5,13 @@
 // position of the wrong type ERR_INVALID_ARG_TYPE. The shim read first and answered "invalid array length" or EBADF
 // (DIFF-READSYNC-RANGE: Windows CI 48241385343 judged it where no Windows pair tolerated it). Every row runs the same
 // fixture under host node and under tjs.
-require('./suite-home.cjs');
+require('../suite-home.cjs');
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('./node-shim-helper.cjs');
+const { skipUnlessTjs, engineSpawn, LOADER, runFixture } = require('../node-shim-helper.cjs');
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-readsync-'));
 test.after(() => { fs.rmSync(root, { recursive: true, force: true }); });

@@ -16,7 +16,7 @@
 # mkdtempSync does, and carries `attempted`, the path libuv's request holds after the call, which node's async
 # mkdtemp names (the C library fills the Xs before it fails; measured on node 24.22.3, darwin). Both throw
 # through throw_uv (txiki-sync-fs-libuv.patch). mod_fs_sync.c: after sync-fs-libuv, the last patch that touched it,
-# generated against the fully patched file. test/sync-fs-one-implementation.test.cjs holds both to their libuv call.
+# generated against the fully patched file. test/shim/sync-fs-one-implementation.test.cjs holds both to their libuv call.
 #
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 --- a/src/mod_fs_sync.c

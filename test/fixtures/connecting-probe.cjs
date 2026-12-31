@@ -1,5 +1,5 @@
 'use strict';
-// A socket given up while it is still connecting (test/node-shim-connecting.test.cjs): each row dials PROBE_PORT, a
+// A socket given up while it is still connecting (test/shim/node-shim-connecting.test.cjs): each row dials PROBE_PORT, a
 // server that takes a connection and never says a word, gives up, and must then let the process end BY ITSELF. Nothing
 // here calls process.exit. Prints what the caller saw, as one JSON line, when the process ends.
 const http = require('node:http');

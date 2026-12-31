@@ -4,7 +4,7 @@
 // WHY (2026-12-27): MCP over WebSocket failed under quaude. npm ws hands http.request a createConnection built on
 // net.connect (ws:) or tls.connect (wss:) on every connection, and node-shim refused all three by name. The rows of
 // fixtures/net-client-probe.cjs run under host node, the oracle, and under tjs + node-shim, against one server host
-// node runs (fixtures/net-client-origin.cjs). npm ws itself over them: test/node-shim-ws-client.test.cjs.
+// node runs (fixtures/net-client-origin.cjs). npm ws itself over them: test/shim/node-shim-ws-client.test.cjs.
 // The options these rows prove are named by title in libexec/node-shim/internal/options.cjs (NET_CLIENT).
 const test = require('node:test');
 const assert = require('node:assert');
@@ -12,10 +12,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { selfSignedCert } = require('./self-signed-cert.cjs');
-const { engineSpawn, skipUnlessTjs, LOADER } = require('./node-shim-helper.cjs');
+const { selfSignedCert } = require('../self-signed-cert.cjs');
+const { engineSpawn, skipUnlessTjs, LOADER } = require('../node-shim-helper.cjs');
 
-const FIX = path.join(__dirname, 'fixtures');
+const FIX = path.join(__dirname, '..', 'fixtures');
 const PROBE = path.join(FIX, 'net-client-probe.cjs');
 
 let origin = null;

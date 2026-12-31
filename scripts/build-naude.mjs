@@ -197,13 +197,13 @@ export function naudeSeaConfig({ mainBundle, cliCjs, bunShim, tar, sig, out, tar
     'cli.cjs': cliCjs,
     'target-update-check.cjs': targetUpdateCheck,
     // bun-shim.cjs's own require(__dirname + '/unicode-text.cjs') companion (Task 5 —
-    // see test/shim-companions.test.cjs): materialized into the SAME workDir cli.cjs
+    // see test/shim/shim-companions.test.cjs): materialized into the SAME workDir cli.cjs
     // and bun-shim.cjs land in (naude-entry.cjs's materializeAssets `names` list), so
     // the require resolves. Resolved the same way as targetUpdateCheck just above —
     // clode's own code, version-independent, not staged per-bundle.
     'unicode-text.cjs': unicodeText,
     // bun-shim.cjs's other companion, quaude's rg (require(__dirname + '/rg-native.cjs')),
-    // materialized beside it the same way (test/shim-companions.test.cjs).
+    // materialized beside it the same way (test/shim/shim-companions.test.cjs).
     'rg-native.cjs': rgNative,
     // ...and rg-native.cjs's own companions: rg's regex dialect (require(__dirname + '/rg-regex.cjs')),
     // its walk and its type table and version text (grep-native Task 9).
@@ -317,7 +317,7 @@ export function writeSeaConfig({
   bundle, cliCjs, tar, sigFile, outDir = OUT,
   targetUpdateCheck = path.join(REPO, 'libexec', 'target-update-check.cjs'),
   // unicodeText (Task 5 — bun-shim.cjs's own unicode-text.cjs companion, see
-  // test/shim-companions.test.cjs): same reasoning as targetUpdateCheck just above —
+  // test/shim/shim-companions.test.cjs): same reasoning as targetUpdateCheck just above —
   // clode's own code, version-independent, not staged per-bundle.
   unicodeText = path.join(REPO, 'libexec', 'unicode-text.cjs'),
   // rgNative (grep-native Task 4 — bun-shim.cjs's rg-native.cjs companion, quaude's rg): same

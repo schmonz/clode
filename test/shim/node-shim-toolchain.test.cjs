@@ -21,9 +21,9 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs, tjsPath, LOADER } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, tjsPath, LOADER } = require('../node-shim-helper.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const NET = path.join(REPO, 'libexec/clode-net.cjs');
 const EXTRACTOR = path.join(REPO, 'libexec/extract-claude-js.cjs');
 

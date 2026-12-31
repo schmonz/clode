@@ -7,7 +7,7 @@
 // GRANDCHILD of this process and were not written with probing in mind:
 //
 // 1. Env propagation: test/fidelity/agentic-*.test.cjs and
-//    test/node-shim-agentic.test.cjs spread `{...process.env}` into the
+//    test/shim/node-shim-agentic.test.cjs spread `{...process.env}` into the
 //    child env, so setting CLODE_SHIM_PROBE=1 on THIS process's env is
 //    enough for them. But e2e.cjs's sandbox()/capture() (used by
 //    test/fidelity/interactive-*.test.cjs) construct an explicit env object

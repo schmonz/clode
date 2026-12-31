@@ -145,7 +145,7 @@ guardTests(defineGuard({
 }));
 
 test('ci-matrix-reports: the providers it derives are the ones in the tree', () => {
-  for (const f of ['test/fidelity/tools-local.test.cjs', 'test/fidelity/slash-command-diff.test.cjs', 'test/node-shim-differential.test.cjs', 'test/shim-surface.test.cjs']) {
+  for (const f of ['test/fidelity/tools-local.test.cjs', 'test/fidelity/slash-command-diff.test.cjs', 'test/shim/node-shim-differential.test.cjs', 'test/shim/shim-surface.test.cjs']) {
     assert.ok(PROVIDERS.includes(f), `${f}: ${PROVIDERS.join(', ')}`);
   }
   assert.ok(!PROVIDERS.some((f) => f.startsWith(MATRIX_DIR)));

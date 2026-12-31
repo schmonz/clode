@@ -175,8 +175,8 @@ function asciiJson(v) {
 // side must get back exactly what Node wrote), the probe source wrapped in an IIFE and handed
 // its input, run under tjs via node-shim-helper's runLoader with NODE_PATH pointed at
 // deps/claude/node_modules (bun-shim's npm-backed helpers — string-width, etc. — resolve
-// regardless of the caller's own environment, same fix as test/node-shim-vm.test.cjs,
-// test/node-shim-esm.test.cjs and ~8 other call sites in this repo), a thrown Error naming a
+// regardless of the caller's own environment, same fix as test/shim/node-shim-vm.test.cjs,
+// test/shim/node-shim-esm.test.cjs and ~8 other call sites in this repo), a thrown Error naming a
 // non-zero exit, and cleanup. `source` is one BATCH's worth already-shaped `input`; `tmpPrefix`
 // names the caller so a stuck run is identifiable in `mktemp -d` listings.
 //

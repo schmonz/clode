@@ -103,7 +103,7 @@ class NumberFormat {
 
 // ---- Intl.DateTimeFormat (en-US; en-CA and sv-SE numeric dates) ----
 // Built as PARTS (formatToParts is the primitive, format joins it), judged against
-// native Bun's own ICU by test/node-shim-intl.test.cjs. ECMA-402's ToDateTimeOptions
+// native Bun's own ICU by test/shim/node-shim-intl.test.cjs. ECMA-402's ToDateTimeOptions
 // supplies the defaults: a formatter given no date or time field formats the date.
 // timeZone: UTC and its aliases are honoured (getUTC*); any other zone is NOT applied
 // (quickjs Date is local-only and there is no tz database), an approximation that
@@ -323,7 +323,7 @@ class Locale {
 // 'new'", which crashed the TUI). Wrap those three so both call forms work; the
 // newer constructors (Segmenter/RelativeTimeFormat/DisplayNames/Locale) correctly
 // REQUIRE `new` in V8, so they stay plain classes. Locked by
-// test/node-shim-intl.test.cjs (node-parity on both call forms).
+// test/shim/node-shim-intl.test.cjs (node-parity on both call forms).
 const newOptional = (C) => {
   const F = function (...args) { return new C(...args); };
   F.prototype = C.prototype;

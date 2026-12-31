@@ -2,7 +2,7 @@
 
 Test data and runners that freeze today's URL/URLSearchParams behavior of the
 patched tjs binary as the contract for replacing txiki's `deps/ada` (C++20)
-with a plain-C implementation. See `test/url-characterization.test.cjs` and
+with a plain-C implementation. See `test/shim/url-characterization.test.cjs` and
 `spike/quickjs/results/ada-ectomy-contract.md`.
 
 ## Vendored web-platform-tests data
@@ -52,10 +52,10 @@ Notes on coverage:
 
 `golden-tjs-url.json` — the frozen tjs-today results payload (the contract a
 future C URL implementation must reproduce). Verified by sha256 recorded in
-`test/url-characterization.test.cjs`. Regeneration is explicit only:
+`test/shim/url-characterization.test.cjs`. Regeneration is explicit only:
 
 ```
-CLODE_REGEN_URL_GOLDEN=1 node --test test/url-characterization.test.cjs
+CLODE_REGEN_URL_GOLDEN=1 node --test test/shim/url-characterization.test.cjs
 ```
 
 then update `GOLDEN_SHA256` in the test with the printed value.

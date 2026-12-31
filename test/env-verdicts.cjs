@@ -385,7 +385,7 @@ const VERDICTS = [
       + 'lets scripts/bundle-inputs-gate.cjs refuse by name instead, and '
       + 'scripts/provision-bundle-inputs.sh refuses a cache miss rather than fetching; '
       + 'scripts/gen-unicode-data.cjs (CellSegmenter phase 3) likewise refuses a UCD cache '
-      + 'miss with exit 3 instead of fetching, which test/unicode-data-fresh.test.cjs reports '
+      + 'miss with exit 3 instead of fetching, which test/shim/unicode-data-fresh.test.cjs reports '
       + 'as a skip naming the file. It '
       + 'changes how the build is PLUMBED, never what it produces: the inputs provisioning '
       + 'supplies are pinned by the txiki checkout\'s own pnpm-lock.yaml, so an online '

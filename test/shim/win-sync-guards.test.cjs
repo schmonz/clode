@@ -1,9 +1,9 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.join(__dirname, '..');
+const REPO = path.join(__dirname, '../..');
 
 // PURE: the '+'-added body of a unified diff, stripped of its leading '+'.
 function addedLines(patch) {
@@ -11,7 +11,7 @@ function addedLines(patch) {
 }
 
 // (realpath's _WIN32 _fullpath branch is gone: txiki-sync-links.patch makes it uv_fs_realpath everywhere, held by
-// test/sync-fs-one-implementation.test.cjs, 2026-12-08. Gone with it, the same day: the _lseeki64 read/write branch,
+// test/shim/sync-fs-one-implementation.test.cjs, 2026-12-08. Gone with it, the same day: the _lseeki64 read/write branch,
 // the _mkdir arity branch, the O_BINARY open and the O_NONBLOCK-is-0 fallback, all replaced by libuv's calls in
 // txiki-sync-fs-libuv.patch; that ratchet refuses any of them coming back in the final file.)
 const FS_CHECKS = [

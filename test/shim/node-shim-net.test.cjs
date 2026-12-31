@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 const PROG = `
 const net = require('net');
@@ -111,7 +111,7 @@ console.log(JSON.stringify({ truthy: !!(roots && roots.length > 0) }));`);
 // its proxies; quaude has no server sockets yet. An honest THROWING stub names the gap, so the bundle's refusal reads
 // "Sandbox is required but failed to initialize: quaude does not support the sandbox yet: net.createServer" instead
 // of "...: not a function". Never a fake server: nothing listens. The peer-credential daemon behind the same call
-// stays unreachable (test/bun-shim-ant-gap.test.cjs).
+// stays unreachable (test/shim/bun-shim-ant-gap.test.cjs).
 test('net.createServer throws, naming the gap: "quaude does not support the sandbox yet: net.createServer"', (t) => {
   if (skipUnlessTjs(t)) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-net-'));

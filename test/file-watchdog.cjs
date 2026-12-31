@@ -47,7 +47,7 @@ const OVERRIDES = {
     why: 'its two native builds are bounded by CPU work and stalls, each with a 30-minute wall ceiling for a starved box '
       + '(measured 869 s under 16 CPU hogs); with its 5-minute bootstrap, 5-minute node fetch and short rows, its own '
       + 'limits sum to about 76 minutes' },
-  'test/unicode-data-fresh.test.cjs': { ms: 35 * 60 * 1000,
+  'test/shim/unicode-data-fresh.test.cjs': { ms: 35 * 60 * 1000,
     why: 'regenerates the Unicode tables against the native binary; its spawnSync allows 30 minutes (cold UCD fetch)' },
 };
 

@@ -1,5 +1,5 @@
 'use strict';
-// Run unchanged under host node and under tjs + node-shim (test/node-shim-env-read-cost.test.cjs). What process.env
+// Run unchanged under host node and under tjs + node-shim (test/shim/node-shim-env-read-cost.test.cjs). What process.env
 // answers for a set, an empty and an unset name, and what a read of an UNSET name costs relative to a read of a SET one
 // in this same process (a ratio, so the load the box is under divides out), at a shallow and a deep stack.
 const N = Number(process.env.PROBE_READS || 20000);

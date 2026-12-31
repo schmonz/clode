@@ -7,7 +7,7 @@
 // WHY SOURCE AND NOT A RECORDING PROXY. A Proxy passed as the options object records only the reads made on IT, and
 // node copies the object first (`options = { __proto__: null, ...options }` opens normalizeSpawnArguments, spawnSync,
 // fs.cp, ...), so every later read happens on the copy and a Proxy records almost nothing (measured 2026-11-23,
-// node 24.20: spawnSync recorded zero keys). The TLS census (test/node-shim-tls-options.test.cjs) took the same road.
+// node 24.20: spawnSync recorded zero keys). The TLS census (test/shim/node-shim-tls-options.test.cjs) took the same road.
 //
 // WHAT IS NOT A CALLER'S OPTION. Some keys on the call path are ones node puts on its own copy before reading them
 // (spawn's envPairs/file/args, exec's normalized file/options). Each is excluded BY NAME, with the reason, in

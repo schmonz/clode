@@ -1,6 +1,6 @@
 'use strict';
 // zlib.createZstdDecompress is an INTENTIONAL, DOCUMENTED gap — this file is the
-// decision, kept executable. Same shape as test/bun-shim-ant-gap.test.cjs; read that
+// decision, kept executable. Same shape as test/shim/bun-shim-ant-gap.test.cjs; read that
 // one first, because the reasoning is deliberately parallel and the difference between
 // the two cases is the interesting part.
 //
@@ -50,10 +50,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 const hostZlib = require('node:zlib');
 
-const models = require('./oracle-models.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const models = require('../oracle-models.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const shimZlib = require(path.join(REPO, 'libexec/node-shim/modules/zlib.cjs'));
 const bunShim = require(path.join(REPO, 'libexec/bun-shim.cjs'));
 
@@ -102,14 +102,14 @@ test('WALL 1: bun-shim reports isStandaloneExecutable false, so upstream cannot 
 });
 
 // --- the carved-bundle half: WALL 1's upstream side, and WALL 2 --------------
-// Same staging convention as test/node-shim-wall-tripwires.test.cjs: the carved,
+// Same staging convention as test/shim/node-shim-wall-tripwires.test.cjs: the carved,
 // PATCHED cli.cjs a target actually runs. Skips without a provider; CI's node-shim
 // oracle step exports CLODE_PROVIDER_BIN.
 
 // Returns { src, error }: error is set (src null) when a provider WAS found
 // but staging it threw — a real reason distinct from genuine absence, same
 // distinction test/oracle-models.cjs's stageProviderCli itself now makes (and
-// test/node-shim-wall-tripwires.test.cjs's resolveBundlePath mirrors).
+// test/shim/node-shim-wall-tripwires.test.cjs's resolveBundlePath mirrors).
 function resolveBundleSrc(env = process.env) {
   if (env.CLODE_ZSTD_GAP_BUNDLE) {
     const src = fs.existsSync(env.CLODE_ZSTD_GAP_BUNDLE)

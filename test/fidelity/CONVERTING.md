@@ -4,8 +4,8 @@
 template below. Pick the template by the row's *nature*, not its category
 letter — e.g. most of category F is "interactive/render" (template b), but F1
 and F2 are really deterministic-engine claims exercised through a render, and
-already have `→` tests (`test/node-shim-vflag-regex.test.cjs`,
-`test/node-shim-agentic.test.cjs`).
+already have `→` tests (`test/shim/node-shim-vflag-regex.test.cjs`,
+`test/shim/node-shim-agentic.test.cjs`).
 
 **The rule, always:** a new divergence lands as a **failing test first** (see
 `superpowers:systematic-debugging` / `superpowers:test-driven-development`),
@@ -13,7 +13,7 @@ already have `→` tests (`test/node-shim-vflag-regex.test.cjs`,
 currently does. If, once written, the test genuinely surfaces a live
 divergence, keep it failing (or `t.skip('FAILS: ...')` with the concrete
 reason) and leave the RECIPE row at `?` — do not force it green just to get a
-clean run. `test/node-shim-cloexec.test.cjs` (RECIPE row E2) is the existing
+clean run. `test/shim/node-shim-cloexec.test.cjs` (RECIPE row E2) is the existing
 example of this: it found a real quaude-vs-naude divergence and was left
 skipped with a `// FAILS:` note rather than fudged.
 
@@ -40,10 +40,10 @@ Two live shapes exist, pick whichever fits:
 (the reference) and once under `tjs run node-shim/loader.cjs` (the shim under
 test), via `test/node-shim-helper.cjs`'s `runLoader`/`skipUnlessTjs`. This is
 the shape of Task 5's real tests:
-- `test/node-shim-large-output.test.cjs` (RECIPE C2) — spawn/read/write with a
+- `test/shim/node-shim-large-output.test.cjs` (RECIPE C2) — spawn/read/write with a
   >64KB payload, asserting exact byte-for-byte match against the node
   baseline, no hang.
-- `test/node-shim-cloexec.test.cjs` (RECIPE E2) — an fd-inheritance oracle,
+- `test/shim/node-shim-cloexec.test.cjs` (RECIPE E2) — an fd-inheritance oracle,
   diffed against real node's own `spawnSync` on the same fixture.
 
 Skeleton:
@@ -85,7 +85,7 @@ test('<row action>, matching node', (t) => {
 (a real agentic turn against a mock Anthropic server), use
 `test/oracle-models.cjs`'s `stageProviderCli()` +
 `runNaudeModelAsync()`/`runQuaudeModelAsync()`. This is the shape of
-`test/node-shim-roundtrip-oracle.test.cjs`:
+`test/shim/node-shim-roundtrip-oracle.test.cjs`:
 
 ```js
 'use strict';
@@ -240,7 +240,7 @@ written with expected content, a specific tool was dispatched (inspect
 `mock.requests`), the process exited 0, a specific string reached stdout.
 Never assert on free-form model prose.
 
-`test/node-shim-agentic.test.cjs` (RECIPE F2's guarding test) is the live
+`test/shim/node-shim-agentic.test.cjs` (RECIPE F2's guarding test) is the live
 example: it scripts a mock conversation (prompt → `tool_use(Bash)` → the tool
 actually runs → its real stdout flows back in the `tool_result` → a final
 `TOOLDONE` marker), and asserts only exit code + the presence/absence of
@@ -270,7 +270,7 @@ test('<row: a full turn produces the expected side effect>', async (t) => {
   // SSE for THIS POST by inspecting the running conversation (e.g. whether
   // the tool_use id already appears, meaning the tool_result came back), so
   // one mock instance scripts a whole multi-turn exchange. Real shape, see
-  // test/node-shim-agentic.test.cjs.
+  // test/shim/node-shim-agentic.test.cjs.
   const mock = await startMockAnthropic({
     respond: (body) => body.includes(TOOL_ID)
       ? cannedSSE('TOOLDONE')                                    // 2nd POST carries the tool_result -> final text
@@ -300,7 +300,7 @@ test('<row: a full turn produces the expected side effect>', async (t) => {
 
 | Row nature | Template | Harness | Example |
 |---|---|---|---|
-| deterministic engine behavior (fs/signals/spawn/env) | (a1) | `node-shim-helper.cjs` | `test/node-shim-large-output.test.cjs`, `test/node-shim-cloexec.test.cjs` |
-| deterministic behavior needing the full bundled CLI | (a2) | `oracle-models.cjs` | `test/node-shim-roundtrip-oracle.test.cjs` |
+| deterministic engine behavior (fs/signals/spawn/env) | (a1) | `node-shim-helper.cjs` | `test/shim/node-shim-large-output.test.cjs`, `test/shim/node-shim-cloexec.test.cjs` |
+| deterministic behavior needing the full bundled CLI | (a2) | `oracle-models.cjs` | `test/shim/node-shim-roundtrip-oracle.test.cjs` |
 | interactive TUI / render | (b) | `e2e-pty.cjs` + `tui-screen.cjs`, gated `CLODE_LIVE_RENDER` | `test/e2e-tui-tjs.test.cjs`, `test/fidelity/stale-frames.pty.test.cjs` |
-| model-nondeterministic (turns, tools, MCP, subagents) | (c) | `mock-anthropic-helper.cjs` + `oracle-models.cjs` | `test/node-shim-agentic.test.cjs` |
+| model-nondeterministic (turns, tools, MCP, subagents) | (c) | `mock-anthropic-helper.cjs` + `oracle-models.cjs` | `test/shim/node-shim-agentic.test.cjs` |

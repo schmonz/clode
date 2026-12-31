@@ -78,7 +78,7 @@ function read(ci = blocks()) {
   for (const id of ['node-shim-oracle', 'node-shim-oracle-darwin']) {
     const block = ci.get(id);
     const { globs, selected } = shimSelections(block, files);
-    lanes.push([id + ' glob roots', ['test/node-shim-*.test.cjs', 'test/shim/node-shim-*.test.cjs'], globs]);
+    lanes.push([id + ' glob roots', ['test/shim/node-shim-*.test.cjs'], globs]);
     const exclusions = [...block.matchAll(/^\s*EXCLUDE='([^']+)'/gm)].map((m) => m[1]);
     lanes.push([id + ' exclusions', ['node-shim-tty|node-shim-agentic'], exclusions]);
     const manifest = Object.keys(G.FILES).filter((f) => /\/node-shim-[^/]*\.test\.cjs$/.test(f) && G.FILES[f].jobs.includes(id));

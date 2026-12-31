@@ -1,5 +1,5 @@
 'use strict';
-// A hand-rolled HTTP/1.1 origin server for test/node-shim-http-client.test.cjs.
+// A hand-rolled HTTP/1.1 origin server for test/shim/node-shim-http-client.test.cjs.
 // Deliberately raw (node:net, not node:http) for two reasons:
 //   1. it can serve wire shapes node:http will not emit — a body framed only by
 //      connection close, chunk extensions, trailers, a bare 100-continue, an

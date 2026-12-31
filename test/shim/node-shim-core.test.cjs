@@ -6,7 +6,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 const PROG = `
 const { EventEmitter } = require('node:events');
@@ -531,7 +531,7 @@ test('a module that throws stays uncached: the second require throws too', (t) =
   if (skipUnlessTjs(t)) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-throwmod-'));
   const f = path.join(dir, 'probe.cjs');
-  fs.writeFileSync(f, `const p = ${JSON.stringify(path.join(__dirname, 'fixtures/throwing-module.cjs'))};
+  fs.writeFileSync(f, `const p = ${JSON.stringify(path.join(__dirname, '..', 'fixtures/throwing-module.cjs'))};
 const out = [];
 for (const attempt of [1, 2]) {
   try { const m = require(p); out.push('attempt' + attempt + '=OK(keys:' + Object.keys(m).join(',') + ')'); }
@@ -558,7 +558,7 @@ test('a failed require is recorded where something can see it', (t) => {
   if (skipUnlessTjs(t)) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-failrec-'));
   const f = path.join(dir, 'probe.cjs');
-  fs.writeFileSync(f, `const p = ${JSON.stringify(path.join(__dirname, 'fixtures/throwing-module.cjs'))};
+  fs.writeFileSync(f, `const p = ${JSON.stringify(path.join(__dirname, '..', 'fixtures/throwing-module.cjs'))};
 try { require(p); } catch { /* swallowed, exactly like the bundle does */ }
 const failed = globalThis.__tjs_failed_requires || [];
 console.log(JSON.stringify({

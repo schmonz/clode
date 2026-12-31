@@ -112,7 +112,7 @@ milestone ("bundle `--version`"), met on the real, unmodified bundle.
   8MB main-thread C stack on macOS/Linux. This is a **new, third** txiki patch
   (alongside `txiki-sync-fs.patch` from M1 and the unrelated NetBSD
   `js_exepath` quickjs-ng patch from the M4 spike).
-- **Characterization:** `test/node-shim-stack.test.cjs` — a fixture descends
+- **Characterization:** `test/shim/node-shim-stack.test.cjs` — a fixture descends
   until it overflows and reports the depth reached; runs through the loader at
   the **default** stack (the exact `--version` config, no flag) under both host
   node and tjs. Because this is a *capacity* wall, exact depth-equality with
@@ -226,7 +226,7 @@ will newly exercise all of the following, none of which `--version` touched:
 
 ## Shim-suite tally (Task 5)
 
-`node --test test/node-shim-*.test.cjs` → tests 27, pass 26, fail 0, skipped 1.
+`node --test test/shim/node-shim-*.test.cjs` → tests 27, pass 26, fail 0, skipped 1.
 The 1 skip is the pre-existing `CLODE_PROVIDER_BIN`-gated real-bundle extractor
 test; run explicitly with the fetched binary it passes
 (`node-shim-bundle-extract.test.cjs` → 1 pass). The new
@@ -260,7 +260,7 @@ stable across the full M2 arc (Tasks 1–7).
 - Task 3 (`9a7e21f`) — feross `buffer` as the global `Buffer`, NODE_PATH ext resolution.
 - Task 4 (`7457384`) — bun-shim loads clean under the loader.
 - Task 5 (`781e178`) — the `--version` milestone: `txiki-default-stack-size.patch`,
-  `test/node-shim-stack.test.cjs`, `PINS.md` note.
+  `test/shim/node-shim-stack.test.cjs`, `PINS.md` note.
 - Task 6 (`1961387`) — `libexec/clode-run.cjs` `CLODE_ENGINE=tjs` opt-in branch,
   `test/clode-run-engine.test.cjs`.
 - Task 7 (this commit) — `spike/quickjs/results/phase2-m2-version.md` (this

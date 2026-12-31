@@ -4,7 +4,7 @@ const { callable } = require('../internal/callable.cjs');
 // reads `zlib.constants` at init (destructuring specific Z_*/BROTLI_* values). The
 // constants below are the REAL host-node table (byte-identical values), so any
 // destructure or comparison the boot performs is correct. Characterized by
-// test/node-shim-core.test.cjs (zlib.constants row).
+// test/shim/node-shim-core.test.cjs (zlib.constants row).
 //
 // WHAT IS REAL: the four decompressing streams (Gunzip, Inflate, InflateRaw, Unzip and
 // their create* forms), over the engine's own inflate; see "DECOMPRESSION STREAMS" below. And

@@ -1,6 +1,6 @@
 'use strict';
 // Discovery pass — agentic tool round-trips beyond Bash/Edit (which
-// test/node-shim-agentic.test.cjs already covers). Drives the real extracted
+// test/shim/node-shim-agentic.test.cjs already covers). Drives the real extracted
 // bundle under tjs+shim against a mock Anthropic, scripting one tool_use per
 // test, and asserts the CLIENT-OBSERVABLE (a file created on disk / the
 // tool_result content sent back) — node is the reference for "correct". Gated on

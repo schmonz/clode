@@ -1,6 +1,6 @@
 'use strict';
 // THE ENGINE BUILD ON A STALE BUILD HOST, re-measured. The companion of
-// test/node-shim-build-host.test.cjs (planning, graph-meta), for the three phases that need a
+// test/shim/node-shim-build-host.test.cjs (planning, graph-meta), for the three phases that need a
 // txiki checkout: the engine phases as CI runs them, through ./build.sh -- the resolver, the
 // in-process build-runner, scripts/build-tjs-boot.sh and build-tjs.cjs -- every one of them on
 // test/stale-build-host.cjs's stand-in for the last release's engine.

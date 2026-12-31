@@ -7,16 +7,16 @@
 // the bg pty host's stderr (a Bun.spawn stdio target). The shim had it as a throwing stub, accepted by name, until
 // CI's linux-x64-pty debug-log gate caught "IDE process detection failed: Bun.file not yet implemented" (run
 // 47721051216); libexec/inspect-claude-bundle.cjs's ACCEPTED_STUBBED_BUN now counts every stub's call sites.
-require('./suite-home.cjs').applySuiteHome();
+require('../suite-home.cjs').applySuiteHome();
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const helper = require('./node-shim-helper.cjs');
+const helper = require('../node-shim-helper.cjs');
 
-const PROBE = path.join(__dirname, 'fixtures', 'bun-file-probe.cjs');
+const PROBE = path.join(__dirname, '..', 'fixtures', 'bun-file-probe.cjs');
 const NATIVE = [['slice', 'hello'], ['sliceOpen', 'world\n'], ['sliceNeg', ''], ['slicePastEnd', 'hello world\n'],
   ['size', [12, 5, 0]], ['exists', [true, false]], ['bytes', 'Uint8Array'], ['name', 'D/a.txt'],
   ['missing', { code: 'ENOENT', errno: -2, syscall: 'open', msg: "ENOENT: no such file or directory, open 'D/nope'", path: 'D/nope' }],

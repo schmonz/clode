@@ -1,5 +1,5 @@
 'use strict';
-// Probe for test/node-shim-fs-2-1-330.test.cjs: the fs answers node-shim-differential found diverging at the
+// Probe for test/shim/node-shim-fs-2-1-330.test.cjs: the fs answers node-shim-differential found diverging at the
 // 2.1.330 pin, printed as one JSON line (`FS330 {...}`) for node and quaude to be compared field by field.
 // argv[2] is a fresh scratch directory.
 const fs = require('fs');

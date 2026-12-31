@@ -16,7 +16,7 @@
 // PATH — the table should mirror the node the oracle compares against, not this box.
 //
 // Keys the shim has that this node lacks are PRESERVED, not dropped: a superset is
-// deliberate (see the value-equality test in test/node-shim-constants.test.cjs). Dropping
+// deliberate (see the value-equality test in test/shim/node-shim-constants.test.cjs). Dropping
 // them would silently narrow the surface every time someone regenerated under a newer node.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

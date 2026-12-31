@@ -87,7 +87,7 @@ function stageCli(bin) {
 // Run the naude binary asynchronously (NOT spawnSync): the mock Anthropic server lives
 // in THIS process, so spawnSync would block our event loop and the child would hang
 // forever waiting on a response the mock can never send. (Same rationale documented in
-// test/node-shim-roundtrip-oracle.test.cjs.)
+// test/shim/node-shim-roundtrip-oracle.test.cjs.)
 function run(bin, args, opts) {
   return spawnCollect(bin, args, { env: opts.env, stdio: 'pipe' }, { timeoutMs: opts.timeout || 180000 });
 }

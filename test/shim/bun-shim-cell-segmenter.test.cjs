@@ -26,7 +26,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
 
 const SHIM = path.join(REPO, 'libexec/bun-shim.cjs');
 
@@ -274,7 +274,7 @@ test('bold and dim coexist, and 22m closes both', (t) => {
 
 // The next three are native 2.1.278's own keys (measured 2026-09-25 through the same caller
 // arithmetic); the rules are unicode-text.cjs's SGR- and CELL-SGR, pinned one by one in
-// test/unicode-text.test.cjs. They were once a CHOICE here (a replaced colour kept its
+// test/shim/unicode-text.test.cjs. They were once a CHOICE here (a replaced colour kept its
 // place; colon forms and codes SC refuses were dropped), and the painted style differed
 // from native's on 2,014 strings of the text gate's corpora until the gate compared it.
 test('CELL-SGR: a replaced style goes to the END; an identical re-open stays where it is', (t) => {
@@ -412,7 +412,7 @@ test('CELL-LINK: uris holds the URI alone, interned as it is read', (t) => {
 // in the probe's decoding: each op gives [end, x1, x2] and the screen, a cell reading
 // `grapheme|style|link|width` (`#` never written, `<empty>` the emptyCharIndex, `<spacer>` the
 // spacerCharIndex, a style as the caller's ansiCodes() pairs it).
-const { runPaintOurs } = require('../scripts/lib/paint-probe.cjs');
+const { runPaintOurs } = require('../../scripts/lib/paint-probe.cjs');
 const cp = (...c) => String.fromCodePoint(...c);
 const E = '\x1b', TAB = '\t', CJK = cp(0x4e2d), CJK2 = cp(0x6587), CJK3 = cp(0x5b57);
 const WIDE4 = cp(0x1100, 0x1100), WIDE255 = cp(0x1100).repeat(128), W2 = CJK + CJK2;   // advance 4, 255

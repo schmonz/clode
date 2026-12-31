@@ -9,11 +9,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 // the modules the shim provides, as the shim-surface map counts them (one list, not a second directory walk)
-const { shimModuleNames } = require('./shim-surface/collect.cjs');
+const { shimModuleNames } = require('../shim-surface/collect.cjs');
 
-const FIXTURE = path.join(__dirname, 'fixtures', 'callable-constructors.cjs');
+const FIXTURE = path.join(__dirname, '..', 'fixtures', 'callable-constructors.cjs');
 const MODULES = shimModuleNames();
 
 // Node constructors the shim does not provide AT ALL: a different gap (an absent API, not a refused call), recorded

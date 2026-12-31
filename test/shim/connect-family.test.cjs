@@ -8,7 +8,7 @@
 // ECONNREFUSED; and WebSocket left the name to lws's own resolver, which asked for A records only, so a WebSocket to
 // localhost never reached a server on ::1, and reached a server on both families by IPv4 where native reaches ::1.
 // node-shim's http/https already connected as node does (internal/connect-multiple.cjs), and its net.connect and
-// tls.connect (2026-12-27) dial through the same connector: their rows are test/node-shim-net-client.test.cjs's.
+// tls.connect (2026-12-27) dial through the same connector: their rows are test/shim/node-shim-net-client.test.cjs's.
 //
 // NOW: the engine resolves fetch's and WebSocket's names with the system resolver and tries each address in turn while
 // connect() fails (engine/patches/txiki-connect-next-address.patch, scripts/build-tjs.cjs
@@ -17,7 +17,7 @@
 // THE RATCHET: test/fixtures/family-rows.cjs against test/fixtures/family-origin.cjs, its answers recorded under
 // native Bun (the bun rows) and host node 24 (the node rows) in test/fixtures/connect-family-native.json, and run here
 // under the shim, compared row by row. Re-record with
-//   CONNECT_FAMILY_RECORD=<native claude binary> node test/run.mjs test/connect-family.test.cjs
+//   CONNECT_FAMILY_RECORD=<native claude binary> node test/run.mjs test/shim/connect-family.test.cjs
 // (a throwaway HOME; the preload exits before Claude Code starts, so no credentials, no network).
 //
 // NOT MEASURED: an address that never answers (a blackhole) before a live one. node gives each address but the last
@@ -30,11 +30,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { testPki } = require('./self-signed-cert.cjs');
-const { runLoader, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
-const { preloadOption } = require('../scripts/lib/native-oracle.cjs');
+const { testPki } = require('../self-signed-cert.cjs');
+const { runLoader, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
+const { preloadOption } = require('../../scripts/lib/native-oracle.cjs');
 
-const FIX = path.join(__dirname, 'fixtures');
+const FIX = path.join(__dirname, '..', 'fixtures');
 const ROWS = path.join(FIX, 'family-rows.cjs');
 const NATIVE = path.join(FIX, 'connect-family-native.json');
 const BUN_SHIM = path.join(REPO, 'libexec/bun-shim.cjs');

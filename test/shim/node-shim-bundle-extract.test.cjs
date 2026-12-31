@@ -10,7 +10,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, LOADER, skipUnlessTjs, REPO } = require('./node-shim-helper.cjs');
+const { engineSpawn, LOADER, skipUnlessTjs, REPO } = require('../node-shim-helper.cjs');
 
 function providerBin() {
   const p = process.env.CLODE_PROVIDER_BIN;
@@ -35,7 +35,7 @@ test('real bundle: extractor byte-identical tjs vs node + anchors match', async 
   // bounded as clode-native's build is, by the CPU its tree uses and whether that CPU still moves
   // (test/cpu-bound-run.cjs), with a wall ceiling far past a working run.
   const [cmd, argv] = engineSpawn(['run', LOADER, extractor, bin, outTjs]);
-  const r = await require('./cpu-bound-run.cjs').runCpuBounded(cmd, argv, {},
+  const r = await require('../cpu-bound-run.cjs').runCpuBounded(cmd, argv, {},
     { cpuBudgetMs: 900 * 1000, stallMs: 120 * 1000, wallMs: 3600 * 1000, pollMs: 5000 });
   assert.strictEqual(r.status, 0, `${r.bound ? `BOUND: ${r.bound}\n` : ''}${r.stderr}`);
 

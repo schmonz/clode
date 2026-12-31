@@ -1,5 +1,5 @@
 'use strict';
-// The TLS servers test/node-shim-tls-options.test.cjs's probe talks to, one per certificate shape (always host node:
+// The TLS servers test/shim/node-shim-tls-options.test.cjs's probe talks to, one per certificate shape (always host node:
 // the oracle's fixed point). argv[2]: the JSON testPki() returned (test/self-signed-cert.cjs). Prints
 // `PORTS {"leaf":n,...}` once every server listens. Each answers JSON naming the path and the client certificate's CN.
 const https = require('node:https');

@@ -2,7 +2,7 @@
 require('../../suite-home.cjs').applySuiteHome();
 // A server that answers and then resets the connection: the engine's fetch delivers the answer, as node's does.
 //
-// Found 2026-12-15 (ci run 49467588157, test/node-shim-fetch-input.test.cjs, ubuntu): "Network request failed" for a
+// Found 2026-12-15 (ci run 49467588157, test/shim/node-shim-fetch-input.test.cjs, ubuntu): "Network request failed" for a
 // POST to a node http.Server on 127.0.0.1. That server answers at the request's headers and, the client having sent
 // `connection: close`, closes; when the client's body bytes land after that close, the server's kernel answers them
 // with a RST. The client's next poll then reports POLLERR with the 200 still queued. libuv turns POLLERR into UV_EBADF

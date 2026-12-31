@@ -1,6 +1,6 @@
 'use strict';
 // npm ws's client, as the bundle uses it, driven under host node and under tjs + node-shim
-// (test/node-shim-ws-client.test.cjs compares the answers). WS_DIR is the ws package, PROBE_PORTS ws-client-origin.cjs's
+// (test/shim/node-shim-ws-client.test.cjs compares the answers). WS_DIR is the ws package, PROBE_PORTS ws-client-origin.cjs's
 // PORTS line, PROBE_CA its certificate, argv[2] the scheme: ws or wss. Prints one JSON object, { row: answer }.
 const crypto = require('node:crypto');
 const fs = require('node:fs');

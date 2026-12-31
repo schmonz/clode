@@ -187,7 +187,7 @@ native look and an upstream report.
 
 ## Pointers
 - Shim fixes: `libexec/node-shim/modules/child_process.cjs`, `…/stream.cjs`;
-  characterization rows in `test/node-shim-child-process.test.cjs`.
+  characterization rows in `test/shim/node-shim-child-process.test.cjs`.
 - Patches + provenance: `spike/quickjs/patches/txiki-*.patch`, `spike/quickjs/PINS.md`.
 - Running log with per-step detail: `.superpowers/sdd/progress.md` (+ `task4b-report.md`)
   — gitignored scratch, present on the dev box.

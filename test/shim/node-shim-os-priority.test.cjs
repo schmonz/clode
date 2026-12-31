@@ -17,8 +17,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { engineSpawn, LOADER, skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { unmaskedIncrement } = require('./nice-increment.cjs');
+const { engineSpawn, LOADER, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { unmaskedIncrement } = require('../nice-increment.cjs');
 
 const PROG = `
 const os = require('node:os');
@@ -76,7 +76,7 @@ test('the nice increment is never cancelled by the host\'s own nice (a runner at
 // WINDOWS, on the real kernel (no fakes; runs on CI's windows-amd64-tests job). There is no nice(1), so the run starts
 // at the runner's priority class; the rows move it down (BelowNormal, Idle) and back to Normal, which an unprivileged
 // process may do, and quaude must answer every row as host node does: both make libuv's call, whose class mapping
-// this judges. test/node-shim-os-priority-native.test.cjs judges the shim's contract with the engine.
+// this judges. test/shim/node-shim-os-priority-native.test.cjs judges the shim's contract with the engine.
 const PROG_WIN = `
 const os = require('node:os');
 const rows = [];

@@ -12,7 +12,7 @@
 #
 # Each throws through fss_uv_done/throw_uv (txiki-sync-fs-libuv.patch) and names no path, as node's fd calls do.
 # mod_fs_sync.c: after sync-copyfile-mkdtemp, the last patch that touched it, generated against the fully patched
-# file. test/sync-fs-one-implementation.test.cjs holds each to its libuv call.
+# file. test/shim/sync-fs-one-implementation.test.cjs holds each to its libuv call.
 #
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 --- a/src/mod_fs_sync.c

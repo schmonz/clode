@@ -41,7 +41,7 @@ const MCP_MARKER = 'MCP-WS-NEEDLE-8842';
 
 // Skipped from 2026-09-02 to 2026-12-27: the server never got a connection under quaude while naude's got all four MCP
 // events. The bundle's client is npm ws, which hands http.request a createConnection of its own, and node-shim refused
-// it (net.connect and tls.connect behind it were walls too). They are real now: test/node-shim-ws-client.test.cjs.
+// it (net.connect and tls.connect behind it were walls too). They are real now: test/shim/node-shim-ws-client.test.cjs.
 test('MCP-over-WebSocket under tjs: connect + handshake + tool call', async (t) => {
   if (skipUnlessTjs(t)) return;
   const bin = providerBin(); if (!bin) { t.skip('no CLODE_PROVIDER_BIN'); return; }

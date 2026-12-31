@@ -20,7 +20,7 @@
 // synchronous syscall, not pwrite — works on pipes/ttys/files alike),
 // matching node's synchronous process.stdout.write contract. Verified
 // against a real pipe: the test harness captures stdout via spawnSync,
-// which is a pipe, and the flush test (test/node-shim-core.test.cjs) goes
+// which is a pipe, and the flush test (test/shim/node-shim-core.test.cjs) goes
 // green with this approach. The getWriter machinery is dropped entirely.
 // console.log is tjs-native and untouched by this change.
 
@@ -45,7 +45,7 @@ const identity = require('../internal/identity.cjs');
 // process.getuid(), geteuid(), getgid() and getegid(), POSIX-only as node defines them (absent on win32): the engine's
 // __tjs_ids (txiki-process-globals.patch), getuid(2) and its three siblings, the calls node makes (node_credentials.cc).
 // It matters: without a real uid, quaude's per-uid tmp dir (`/private/tmp/claude-<uid>`) differed from naude's and
-// node's on the same machine (test/node-shim-getuid.test.cjs's tmpdir-divergence-closes assertion).
+// node's on the same machine (test/shim/node-shim-getuid.test.cjs's tmpdir-divergence-closes assertion).
 //
 // getuid alone has a fallback, because the build host's older engine (scripts/bootstrap-engine.manifest.json) reaches
 // it and predates the patch: tjs.system.userInfo.userId, uv_os_get_passwd over getpwuid_r(getuid()), the same real uid,
@@ -176,7 +176,7 @@ function getStdin() {
 // A NON-TERMINAL fd 0 (a pipe, a file, /dev/null) READS fd 0. It used to be a Readable that never did: no byte, no
 // 'end', so `echo 'say hi' | quaude -p` waited out the bundle's 3 s timer and dropped the prompt, and its own
 // setEncoding/resume/pause were no-ops that bypassed the base stream (fixed 2026-12-07; BACKLOG history "Piped-stdin prompts never arrive
-// under quaude"; test/node-shim-stdin-piped.test.cjs holds every way the bundle reads it to host node's answer).
+// under quaude"; test/shim/node-shim-stdin-piped.test.cjs holds every way the bundle reads it to host node's answer).
 // The read starts only when someone asks for data (a 'data' listener, async iteration, resume()), as node's does,
 // so a process that never reads stdin is never held by it, and fd 0 is not touched (tjs.stdin makes it O_NONBLOCK)
 // until then. At EOF it pushes null ('end', readableEnded); a pipe or socket then closes, as node's net.Socket does,
@@ -265,7 +265,7 @@ module.exports = {
   execArgv: [],
   // process.env: reads/writes/deletes proxy through to tjs.env (which the
   // runtime mirrors into the real environment, so spawned children inherit a
-  // write — Node semantics, characterized by test/node-shim-env.test.cjs).
+  // write — Node semantics, characterized by test/shim/node-shim-env.test.cjs).
   // The set/deleteProperty traps and `writable: true` are load-bearing: without
   // them an env assignment silently no-ops in sloppy mode and THROWS
   // ("'X' is read-only") in strict mode — and the blobulated quaude runs the bundle
@@ -350,7 +350,7 @@ module.exports = {
   // (tjs.exit directly); exit() below calls `this.reallyExit(...)`, NOT
   // tjs.exit directly, so a signal-exit-style monkeypatch of
   // process.reallyExit is honored exactly as it would be under host Node.
-  // Characterized by test/node-shim-process-gaps.test.cjs (a cleanup hook
+  // Characterized by test/shim/node-shim-process-gaps.test.cjs (a cleanup hook
   // registered by replacing process.reallyExit actually fires on exit()).
   reallyExit(c) {
     return tjs.exit(c ?? this.exitCode ?? 0);
@@ -389,7 +389,7 @@ module.exports = {
   // success and throws {code:'ESRCH'|'EPERM'} on failure — the primitive's
   // errors already carry that shape. Without this, the suspend path printed
   // "has been suspended" then died on a swallowed TypeError and never
-  // stopped. Characterized by test/node-shim-signals.test.cjs.
+  // stopped. Characterized by test/shim/node-shim-signals.test.cjs.
   kill(pid, sig) {
     const k = globalThis.__tjs_kill;
     if (typeof k !== 'function') {
@@ -403,7 +403,7 @@ module.exports = {
   // /* graceful shutdown */ return }` right after startup — a default of 0 makes
   // that guard fire and silently ABORTS the action before the Messages
   // round-trip. exit() already falls back through `?? 0`, so undefined is safe.
-  // Characterized by test/node-shim-core.test.cjs (process.exitCode default row).
+  // Characterized by test/shim/node-shim-core.test.cjs (process.exitCode default row).
   exitCode: undefined,
   // process.version (Task 4 wall): the boot gates on
   // process.version.match(/^v(\d+)\./) >= 22. A 'v'-prefixed semver string, kept
@@ -429,7 +429,7 @@ module.exports = {
   // uv_resident_set_memory, node's call, through __tjs_memory_usage (txiki-process-globals.patch); 0, logged to
   // CLODE_ENGINE_FLOOR_LOG, on an engine without it, and 0 where libuv cannot read it (the cosmo leg: UV_ENOSYS). The heap figures are 0: QuickJS's only account of its heap,
   // JS_ComputeMemoryUsage, walks every object, too dear for a call made twice per tool. Locked by
-  // test/node-shim-core.test.cjs.
+  // test/shim/node-shim-core.test.cjs.
   memoryUsage: Object.assign(
     () => ({ rss: residentSet(), heapTotal: 0, heapUsed: 0, external: 0, arrayBuffers: 0 }),
     { rss: () => residentSet() },
@@ -476,7 +476,7 @@ module.exports = {
   // bundle's process.on("SIGCONT") handler must actually fire to re-enter raw
   // mode and repaint. SIGKILL/SIGSTOP are uncatchable; arming failures fall
   // back to registry-only (registration still works, delivery loudly absent
-  // under CLODE_SHIM_DEBUG). Characterized by test/node-shim-signals.test.cjs.
+  // under CLODE_SHIM_DEBUG). Characterized by test/shim/node-shim-signals.test.cjs.
   // DIVERGENCE: 'exit' delivery is still not wired (tjs.exit does not run
   // handlers). The -p path registers then removes handlers (it does not depend
   // on 'exit' delivery to flush output — its writes go straight through

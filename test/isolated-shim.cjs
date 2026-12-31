@@ -1,7 +1,7 @@
 'use strict';
 // Run fail-loud shim children with module resolution ISOLATED from the repo's own
 // node_modules: copy bun-shim.cjs (and unicode-text.cjs, rg-native.cjs, rg-regex.cjs, rg-walk.cjs and rg-types.cjs, the
-// companions it requires from its own directory; see test/shim-companions.test.cjs) into a temp dir OUTSIDE the
+// companions it requires from its own directory; see test/shim/shim-companions.test.cjs) into a temp dir OUTSIDE the
 // repo and require it from there, with cwd in that temp dir. Then `require("ws")`
 // (in the shim AND in the body) walks up a clean chain and can't reach
 // <repo>/node_modules — so a stray root `npm install` can't make the deps

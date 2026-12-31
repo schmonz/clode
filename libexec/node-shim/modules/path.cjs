@@ -11,7 +11,7 @@
 // a drive-like first segment (join('file:///x', '.git') is '.\\file:\\x\\.git'), parse('') answering
 // dir '.', parse('..') answering ext '.', and resolve on 31 inputs. Every one was a rule node has and
 // the approximation did not. Doctrine is to match upstream, so the module is node's own code now, and
-// test/node-shim-path.test.cjs runs a generated corpus through both (posix AND win32, on every host,
+// test/shim/node-shim-path.test.cjs runs a generated corpus through both (posix AND win32, on every host,
 // since host node exposes both) requiring zero differences.
 //
 // WHAT CHANGED FROM NODE'S TEXT, and nothing else did:

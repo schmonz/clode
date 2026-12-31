@@ -265,8 +265,8 @@ test('unsafeCliRunnerQuoteScans: exempt when the pattern is escape-blind (tolera
   //   const bin = stageProviderCli();
   //       const pattern = /switch\(\\*["']clode-managed-target\\*["']\)/;
   //       pattern.test(BUNDLE_SRC);
-  // — the `\\*["']` shape test/node-shim-staged-graph.test.cjs and the `Q`
-  // convention (test/zlib-zstd-stream-gap.test.cjs) both use to tolerate ANY
+  // — the `\\*["']` shape test/shim/node-shim-staged-graph.test.cjs and the `Q`
+  // convention (test/shim/zlib-zstd-stream-gap.test.cjs) both use to tolerate ANY
   // number of backslashes before the quote.
   const src = 'const bin = stageProviderCli();\n'
     + '    const pattern = /switch\\(\\\\*["\']clode-managed-target\\\\*["\']\\)/;\n'
@@ -331,8 +331,8 @@ test('no test, libexec, or scripts file greps the staged cli.cjs runner for an e
     + '2.1.243 module sources ride escaped inside a JS string, so this can silently report '
     + "a bundle's walls as intact (or down) for the wrong reason. Fix by reading "
     + "graph.json's `sources` map directly (real strings, no escape level — see "
-    + 'test/node-shim-wall-tripwires.test.cjs), or by pinning BOTH encodings with a '
-    + 'self-check (the `Q` convention in test/zlib-zstd-stream-gap.test.cjs). '
+    + 'test/shim/node-shim-wall-tripwires.test.cjs), or by pinning BOTH encodings with a '
+    + 'self-check (the `Q` convention in test/shim/zlib-zstd-stream-gap.test.cjs). '
     + `Offenders:\n${offenders.join('\n')}`);
 });
 

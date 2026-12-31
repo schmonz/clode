@@ -10,11 +10,11 @@ const test = require('node:test');
 const assert = require('node:assert');
 const path = require('node:path');
 const { execFileSync, spawnSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { preloadOption } = require('../scripts/lib/native-oracle.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { preloadOption } = require('../../scripts/lib/native-oracle.cjs');
 
-const PROBE = path.join(__dirname, 'fixtures', 'vm-context-global-probe.cjs');
-const SHIM = path.join(__dirname, '..', 'libexec', 'bun-shim.cjs');
+const PROBE = path.join(__dirname, '..', 'fixtures', 'vm-context-global-probe.cjs');
+const SHIM = path.join(__dirname, '../..', 'libexec', 'bun-shim.cjs');
 const NATIVE_2_1_330 = {
   has: 'function', 'inner global of createContext': true, 'the contextified sandbox': false, 'plain object': false,
   'this realm global': false, 'runInNewContext global': true, 'runInNewContext no sandbox': true,
@@ -36,7 +36,7 @@ test('under quaude\'s engine, bun-shim answers isVmContextGlobal as native does'
 
 test('native still answers as recorded (live, when the provider is a native binary for this host)', (t) => {
   // the provider handed over (CLODE_PROVIDER_BIN) when it runs, else the full native the job installed (test/provider-resolve.cjs)
-  const pr = require('./provider-resolve.cjs');
+  const pr = require('../provider-resolve.cjs');
   const bin = pr.runnableNative();
   if (!bin) { t.skip(`the provider does not run here as native: ${pr.runnableNativeSkip()}`); return; }
   const r = spawnSync(bin, ['--version'], { encoding: 'utf8', timeout: 60000,

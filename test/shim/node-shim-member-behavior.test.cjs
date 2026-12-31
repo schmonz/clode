@@ -7,10 +7,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { engineSpawn, LOADER, skipUnlessTjs } = require('./node-shim-helper.cjs');
-const { reportNodeApiCells } = require('./fidelity/matrix/node-api-cells.cjs');
-const { startedJudging, callerFile } = require('./fidelity/matrix/report-cell.cjs');
+const { spawnCollect } = require('../spawn-collect.cjs');
+const { engineSpawn, LOADER, skipUnlessTjs } = require('../node-shim-helper.cjs');
+const { reportNodeApiCells } = require('../fidelity/matrix/node-api-cells.cjs');
+const { startedJudging, callerFile } = require('../fidelity/matrix/report-cell.cjs');
 
 const probes = {
   'fs.exists': async () => {

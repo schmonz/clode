@@ -8,8 +8,8 @@
 // them inside native Bun wherever the oracle resolves.
 const test = require('node:test');
 const assert = require('node:assert');
-const Bun = require('../libexec/bun-shim.cjs');
-const { resolveNativeOracle, runInNative } = require('../scripts/lib/native-oracle.cjs');
+const Bun = require('../../libexec/bun-shim.cjs');
+const { resolveNativeOracle, runInNative } = require('../../scripts/lib/native-oracle.cjs');
 
 const NATIVE_ROWS = [
   ["s", "", 0, 46947589, "17241709254077376921"],

@@ -24,9 +24,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
-const GOLDEN = path.join(__dirname, 'shim-surface', 'constants-golden.json');
+const GOLDEN = path.join(__dirname, '..', 'shim-surface', 'constants-golden.json');
 const MODULES = ['os', 'fs', 'zlib', 'crypto', 'dns', 'tty', 'net', 'http2'];
 
 // Report shape, not values: group NAMES and their member counts. Values are the
@@ -96,7 +96,7 @@ test('node-shim constants: the gap inventory matches the reviewed golden', (t) =
     'constants gap inventory moved. A NEW gap means the shim now lacks something host '
     + 'node has — decide whether the bundle can reach it before accepting. A CLOSED gap '
     + 'is good news: ratchet the golden down. Refresh with '
-    + 'CLODE_UPDATE_CONSTANTS_GOLDEN=1 node --test test/node-shim-constants.test.cjs');
+    + 'CLODE_UPDATE_CONSTANTS_GOLDEN=1 node --test test/shim/node-shim-constants.test.cjs');
 });
 
 // THE GENERATOR'S OWN TWO WAYS OF GOING STALE, gated here rather than left to
@@ -122,7 +122,7 @@ test('node-shim constants: the gap inventory matches the reviewed golden', (t) =
 // The reverse direction is never an error: the list is a UNION across platforms, so
 // names this host lacks are the design working. See the long comment in the generator.
 test('node-constants generator: the name list tracks host node and the committed patch tracks the generator', () => {
-  const gen = path.join(__dirname, '..', 'scripts', 'gen-node-constants.mjs');
+  const gen = path.join(__dirname, '../..', 'scripts', 'gen-node-constants.mjs');
   const r = require('node:child_process').spawnSync(process.execPath, [gen, '--check'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
 });
@@ -140,7 +140,7 @@ test('node-constants generator: the name list tracks host node and the committed
 // releases (24.20.0 has RSA_SSLV23_PADDING, 24.19.0 and 26.3.0 do not), and carrying an
 // extra number costs nothing. What must never differ is a value we both claim to have.
 test('crypto.constants: every value we share with host node is identical', () => {
-  const shim = require('../libexec/node-shim/modules/crypto.cjs').constants;
+  const shim = require('../../libexec/node-shim/modules/crypto.cjs').constants;
   const host = require('node:crypto').constants;
   // OPENSSL_VERSION_NUMBER encodes the OpenSSL release the HOST's node was linked against, so
   // it legitimately differs per machine — measured: 811597872 here, 810549360 on CI's runner.
@@ -184,7 +184,7 @@ test('node-constants --check: a name this host has and the list lacks fails LOUD
   // (79 POSIX names plus 58 Winsock ones in the same object).
   fs.writeFileSync(preload,
     "require('node:os').constants.errno.ECLODENOTAREALERRNO = 424242;\n");
-  const gen = path.join(__dirname, '..', 'scripts', 'gen-node-constants.mjs');
+  const gen = path.join(__dirname, '../..', 'scripts', 'gen-node-constants.mjs');
   const r = require('node:child_process')
     .spawnSync(process.execPath, ['--require', preload, gen, '--check'], { encoding: 'utf8' });
   const out = `${r.stdout}${r.stderr}`;
@@ -209,7 +209,7 @@ test('node-constants --check: a toolchain major the transcription was not verifi
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nc-major-'));
   const tv = path.join(dir, '.tool-versions');
   fs.writeFileSync(tv, 'nodejs 999.0.0\n');
-  const gen = path.join(__dirname, '..', 'scripts', 'gen-node-constants.mjs');
+  const gen = path.join(__dirname, '../..', 'scripts', 'gen-node-constants.mjs');
   const r = require('node:child_process').spawnSync(process.execPath, [gen, '--check', '--tool-versions', tv],
     { encoding: 'utf8' });
   const out = `${r.stdout}${r.stderr}`;

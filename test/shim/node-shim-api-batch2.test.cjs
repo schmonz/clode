@@ -8,7 +8,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { runLoader, skipUnlessTjs } = require('./node-shim-helper.cjs');
+const { runLoader, skipUnlessTjs } = require('../node-shim-helper.cjs');
 
 function bothMatch(t, prog) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-b2-'));
@@ -90,7 +90,7 @@ console.log(JSON.stringify(keys.map(k => [k, z[k]])));
 // getHashes is a DELIBERATE divergence: the shim reports exactly the names it hashes (md5, the sha1/sha2/sha3
 // families and node's aliases for them, through tjs:hashing), so feature-detection never selects an algorithm we'd
 // throw on, whereas host node also lists ripemd, blake2, sm3, shake and more. Assert every name is one host node
-// lists (test/node-shim-crypto.test.cjs holds each one's digest to node's), not equality.
+// lists (test/shim/node-shim-crypto.test.cjs holds each one's digest to node's), not equality.
 test('crypto.getHashes reports the honest supported set (a subset of host node\'s)', (t) => {
   if (skipUnlessTjs(t)) return;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'shim-gh-'));

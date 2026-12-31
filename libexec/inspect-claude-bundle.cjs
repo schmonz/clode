@@ -276,7 +276,7 @@ function bunAntMembers(data) {
 // requiring bun-shim installs its process-wide Module._load hook, which this
 // inspector must not do to its own process.
 //
-// test/bun-shim-ant-gap.test.cjs pins this derivation against the
+// test/shim/bun-shim-ant-gap.test.cjs pins this derivation against the
 // RUNTIME Object.keys(Bun.ant), so a spelling this regex cannot see is a test
 // failure rather than a member that silently stops counting as provided.
 const BUN_ANT_PROVIDED_RE = /\bant:\s*\{([^{}]*)\}/;

@@ -3,7 +3,7 @@
 // table spells them, the escaped pair in --json with the bytes it printed, and a recorded backslash of its own kept.
 const test = require('node:test');
 const assert = require('node:assert');
-const { asRecorded } = require('./rg-recorded-spelling.cjs');
+const { asRecorded } = require('../rg-recorded-spelling.cjs');
 
 test('a Windows answer reads with the recorded table\'s separators, and nowhere else', () => {
   const w = { platform: 'win32' };

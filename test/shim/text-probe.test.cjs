@@ -2,9 +2,9 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { compareTextResults, runNative, runOurs, asciiJson, PROBE_SOURCE, WRAP_OPTIONS, BASIC_WRAPS, FULL_WRAPS } =
-  require('../scripts/lib/text-probe.cjs');
+  require('../../scripts/lib/text-probe.cjs');
 const { corpusCodePoints, corpusComposed, corpusEmojiTest, corpusGraphemeBreakTest, corpusWraps } =
-  require('../scripts/lib/text-corpus.cjs');
+  require('../../scripts/lib/text-corpus.cjs');
 
 test('identical results compare clean, and examined counts every string', () => {
   const r = { segmenter: [[['a', 1, 0]]], stringWidth: [[1, 1]], intl: [['a']] };

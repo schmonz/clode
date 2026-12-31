@@ -4,7 +4,7 @@
 // shape: for every call site of a builtin module's function in the carve, which arguments it passes,
 // and for each argument whether it is a literal (`{throwIfNoEntry:!1}`, `"utf8"`, `384`), a set of
 // fs.constants flags (`w.O_WRONLY|w.O_CREAT|w.O_EXCL`), or an expression the scan cannot read.
-// test/node-shim-differential.test.cjs replays those shapes under node and under tjs+node-shim.
+// test/shim/node-shim-differential.test.cjs replays those shapes under node and under tjs+node-shim.
 //
 // The bindings are the same four shapes bundle-refs.cjs resolves, module by module (minified names
 // are one or two characters, so a binding is only looked up in the module that declared it):

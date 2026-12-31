@@ -12,8 +12,8 @@
 # A failure rejects with exactly the error the sync call throws (throw_uv), so node-shim reshapes both alike. The
 # request is heap-held until its callback settles the promise, as mod_fs.c's FileHandle methods do (uv__fs_req_cb);
 # a pending request keeps the loop alive. mod_fs_sync.c: after sync-fd-ops, the last patch that touched it, generated
-# against the fully patched file. test/sync-fs-one-implementation.test.cjs holds each to its libuv call, and
-# test/node-shim-async-fs-nonblocking.test.cjs refuses an async form in node-shim that calls a blocking sync one.
+# against the fully patched file. test/shim/sync-fs-one-implementation.test.cjs holds each to its libuv call, and
+# test/shim/node-shim-async-fs-nonblocking.test.cjs refuses an async form in node-shim that calls a blocking sync one.
 #
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 --- a/src/mod_fs_sync.c

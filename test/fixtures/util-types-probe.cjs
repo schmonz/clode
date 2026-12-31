@@ -1,6 +1,6 @@
 'use strict';
 // util/types under whichever runtime runs this: every predicate host node's util.types has, over one value matrix.
-// Prints { names, rows: { label: [bool per name] } }. Run by test/node-shim-util-types.test.cjs under host node and
+// Prints { names, rows: { label: [bool per name] } }. Run by test/shim/node-shim-util-types.test.cjs under host node and
 // under tjs + node-shim; the two printouts must agree but for the divergences that test names.
 const T = require('util/types');
 const NAMES = process.argv[2] ? JSON.parse(process.argv[2]) : Object.keys(T);

@@ -1,5 +1,5 @@
 'use strict';
-// The WebSocket servers test/node-shim-ws-client.test.cjs's rows talk to, run by HOST node with npm ws (WS_DIR), the
+// The WebSocket servers test/shim/node-shim-ws-client.test.cjs's rows talk to, run by HOST node with npm ws (WS_DIR), the
 // fixed point for both sides.   node ws-client-origin.cjs <cert> <key>   prints `PORTS {"ws":n,"wss":n}`
 // The path says what the server does; deflate and small-window are the permessage-deflate settings it accepts:
 //   /echo /deflate /takeover-less /window   echo each message as it came (and a ping as ws does)

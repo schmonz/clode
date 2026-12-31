@@ -1,6 +1,6 @@
 'use strict';
 // mkdirp — the walk behind fs.mkdirSync(p, { recursive: true }), with the filesystem handed in so a row can make any
-// answer the engine might give (test/node-shim-mkdirp.test.cjs).
+// answer the engine might give (test/shim/node-shim-mkdirp.test.cjs).
 //
 // AN EXISTING DIRECTORY IS PASSED OVER WHATEVER ERROR MAKING IT AGAIN RETURNS, as node's mkdirp does
 // (src/node_file.cc MKDirpSync: on any error but ENOENT it stats the path and carries on when it is a directory).

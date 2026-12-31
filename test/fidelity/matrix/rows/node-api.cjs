@@ -33,9 +33,9 @@ const collect = require('../../../shim-surface/collect.cjs');
 const { splitModules } = require('./tools.cjs');
 
 const NODE_API_PROVIDERS = [
-  'test/node-shim-differential.test.cjs',
-  'test/node-shim-member-behavior.test.cjs',
-  'test/shim-surface.test.cjs',
+  'test/shim/node-shim-differential.test.cjs',
+  'test/shim/node-shim-member-behavior.test.cjs',
+  'test/shim/shim-surface.test.cjs',
 ];
 
 const nodeApiRowId = (module, member) => `node:${module.replace(/^node:/, '')}.${member}`;

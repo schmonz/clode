@@ -108,7 +108,7 @@ test('the sleeper: the tree it kills is every transitive descendant, and it exit
 
 test('limitFor: the default, or a file named in OVERRIDES', () => {
   assert.strictEqual(W.limitFor(path.join(W.REPO, 'test', 'anything.test.cjs')), W.DEFAULT_LIMIT_MS);
-  assert.strictEqual(W.limitFor(path.join(W.REPO, 'test', 'unicode-data-fresh.test.cjs')), W.OVERRIDES['test/unicode-data-fresh.test.cjs'].ms);
+  assert.strictEqual(W.limitFor(path.join(W.REPO, 'test', 'shim', 'unicode-data-fresh.test.cjs')), W.OVERRIDES['test/shim/unicode-data-fresh.test.cjs'].ms);
 });
 
 const soakLimit = W.limitFor(path.join(W.REPO, 'test', 'baude-soak.online.test.cjs'));

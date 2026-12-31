@@ -2,7 +2,7 @@
 // node:perf_hooks — the -p bundle reads `require('perf_hooks').performance`
 // (OpenTelemetry + timing helpers). txiki exposes a WHATWG `performance` global
 // with .now()/.timeOrigin, which IS Node's perf_hooks.performance surface for the
-// members the bundle uses. Characterized by test/node-shim-core.test.cjs
+// members the bundle uses. Characterized by test/shim/node-shim-core.test.cjs
 // (perf_hooks row).
 //
 // DIVERGENCE (deferred): PerformanceObserver / monitorEventLoopDelay / marks &

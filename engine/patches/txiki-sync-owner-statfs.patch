@@ -13,7 +13,7 @@
 # Errors go through sync-utime's fss_uv_done, so this follows it; mod_fs_sync.c: after sync-readdir, the last patch
 # that touches it, generated against the fully patched file.
 #
-# Guarded by test/node-shim-fs-owner-statfs-sync.test.cjs (each call against host node's answer) and by the
+# Guarded by test/shim/node-shim-fs-owner-statfs-sync.test.cjs (each call against host node's answer) and by the
 # engine-api-floor entries that name each function; node-shim refuses the call on an engine without them.
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 --- a/src/mod_fs_sync.c
@@ -28,7 +28,7 @@ diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 + * synchronously, on this thread: the calls the engine's async tjs.chown/lchown/link/statFs make,
 + * with libuv's rules on every leg (on Windows its chown calls succeed and change nothing, as
 + * node's do). node-shim had no chownSync, lchownSync, fchownSync, linkSync or statfsSync, and
-+ * 2.1.337 calls statfsSync on Linux (test/node-shim-fs-owner-statfs-sync.test.cjs). */
++ * 2.1.337 calls statfsSync on Linux (test/shim/node-shim-fs-owner-statfs-sync.test.cjs). */
 +#define FSS_PATH_CHOWN(NAME, CALL)                                                       \
 +static JSValue js_fss_##NAME(JSContext *ctx, JSValueConst t, int argc, JSValueConst *argv) { \
 +    uint32_t uid, gid;                                                                   \

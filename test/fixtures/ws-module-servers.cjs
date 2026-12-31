@@ -1,5 +1,5 @@
 'use strict';
-// The servers test/ws-module-proxy.test.cjs's rows talk to, run by HOST node with npm ws (WS_DIR): three WebSocket
+// The servers test/shim/ws-module-proxy.test.cjs's rows talk to, run by HOST node with npm ws (WS_DIR): three WebSocket
 // origins and HTTP and HTTPS proxies, every arrival of which goes to one log (LOG), so a row can say where it went.
 //   node ws-module-servers.cjs <log> <leaf cert> <leaf key> <ca cert> <proxy cert> <proxy key> <proxy ca>
 // Origins: ws, wss (the leaf), mtls (the leaf, and asks for a client certificate). Each one's first message is the JSON

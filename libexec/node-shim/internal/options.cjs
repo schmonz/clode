@@ -25,7 +25,7 @@
 //   absent:   why              the shim does not provide the entry point at all, or provides it only as a function that
 //                              throws: a call fails loud whatever its options, so there is nothing to census.
 //   tls:      true             the https TLS keys are node-shim's https TLS tables' (tls-options.cjs TLS_OPTIONS_HONOURED /
-//                              UNSUPPORTED_TLS_OPTIONS, the TLS census in test/node-shim-tls-options.test.cjs).
+//                              UNSUPPORTED_TLS_OPTIONS, the TLS census in test/shim/node-shim-tls-options.test.cjs).
 
 // The values of a refused key that ask for nothing, so passing them is not refused (node's own defaults).
 const INERT = {
@@ -83,13 +83,13 @@ const SPAWN = {
 };
 const SPAWNSYNC = {
   honoured: {
-    argv0: row('spawnSync.argv0'), cwd: T('node-shim-child-process.test.cjs', 'spawnSync: cwd matches node'),
-    encoding: row('spawnSync.encoding'), env: T('node-shim-child-process.test.cjs', 'spawnSync: env passthrough matches node'),
-    input: T('node-shim-child-process.test.cjs', 'spawnSync: stdin input echoes like node'),
+    argv0: row('spawnSync.argv0'), cwd: T('shim/node-shim-child-process.test.cjs', 'spawnSync: cwd matches node'),
+    encoding: row('spawnSync.encoding'), env: T('shim/node-shim-child-process.test.cjs', 'spawnSync: env passthrough matches node'),
+    input: T('shim/node-shim-child-process.test.cjs', 'spawnSync: stdin input echoes like node'),
     killSignal: row('spawnSync.killSignal'),
-    maxBuffer: T('node-shim-child-process.test.cjs', 'spawnSync: maxBuffer overrun surfaces'), shell: row('spawnSync.shell'),
-    stdio: T('node-shim-child-process.test.cjs', 'spawnSync: stdio inherit reaches the PARENT'),
-    timeout: T('node-shim-child-process.test.cjs', 'spawnSync: timeout kills and reports like node'),
+    maxBuffer: T('shim/node-shim-child-process.test.cjs', 'spawnSync: maxBuffer overrun surfaces'), shell: row('spawnSync.shell'),
+    stdio: T('shim/node-shim-child-process.test.cjs', 'spawnSync: stdio inherit reaches the PARENT'),
+    timeout: T('shim/node-shim-child-process.test.cjs', 'spawnSync: timeout kills and reports like node'),
     windowsHide: row('spawnSync.windowsHide'), windowsVerbatimArguments: row('spawnSync.windowsVerbatimArguments'),
   },
   refused: {
@@ -109,7 +109,7 @@ const EXECFILE = {
 
 // ---- http / https -------------------------------------------------------------------------------------------------
 const NO_SOCKET_OPTION = 'every connection is the engine\'s own tjs.connect, which takes no such socket option';
-// The rows of test/node-shim-net-client.test.cjs, by the title of the test that runs them.
+// The rows of test/shim/node-shim-net-client.test.cjs, by the title of the test that runs them.
 const NET_CLIENT = {
   net: 'net.connect under tjs + node-shim answers every row as host node does',
   tls: 'tls.connect under tjs + node-shim answers every row as host node does',
@@ -118,13 +118,13 @@ const NET_CLIENT = {
 const HTTP_REQUEST = {
   code: 'ERR_SHIM_HTTP_UNSUPPORTED_OPTION',   // the code this client's refusals carried before the census
   honoured: {
-    agent: row('http.request.agent'), auth: row('http.request.auth'), autoSelectFamily: T('node-shim-connect-multiple.test.cjs', 'family 4/6 and autoSelectFamily:false make ONE attempt'),
-    autoSelectFamilyAttemptTimeout: T('node-shim-connect-multiple.test.cjs', 'an attempt that hangs past the attempt timeout'),
-    createConnection: T('node-shim-net-client.test.cjs', NET_CLIENT.http),
-    defaultPort: row('http.request.defaultPort'), family: T('node-shim-connect-multiple.test.cjs', 'family 4/6 and autoSelectFamily:false make ONE attempt'),
+    agent: row('http.request.agent'), auth: row('http.request.auth'), autoSelectFamily: T('shim/node-shim-connect-multiple.test.cjs', 'family 4/6 and autoSelectFamily:false make ONE attempt'),
+    autoSelectFamilyAttemptTimeout: T('shim/node-shim-connect-multiple.test.cjs', 'an attempt that hangs past the attempt timeout'),
+    createConnection: T('shim/node-shim-net-client.test.cjs', NET_CLIENT.http),
+    defaultPort: row('http.request.defaultPort'), family: T('shim/node-shim-connect-multiple.test.cjs', 'family 4/6 and autoSelectFamily:false make ONE attempt'),
     headers: row('http.request.headers'), host: row('http.request.host'), hostname: row('http.request.hostname'),
     lookup: row('http.request.lookup'),
-    maxHeaderSize: T('node-shim-http.test.cjs', 'http.maxHeaderSize matches node and bounds incoming requests and responses'),
+    maxHeaderSize: T('shim/node-shim-http.test.cjs', 'http.maxHeaderSize matches node and bounds incoming requests and responses'),
     method: row('http.request.method'), path: row('http.request.path'), port: row('http.request.port'),
     protocol: row('http.request.protocol'), setHost: row('http.request.setHost'), signal: row('http.request.signal'),
     timeout: row('http.request.timeout'),
@@ -154,7 +154,7 @@ const HTTPS_REQUEST = {
 // net.connect, and tls.connect, which takes the same keys and its own.
 const NET_CONNECT = {
   honoured: Object.fromEntries(['allowHalfOpen', 'autoSelectFamily', 'autoSelectFamilyAttemptTimeout', 'family', 'host',
-    'lookup', 'port', 'signal', 'timeout'].map((k) => [k, T('node-shim-net-client.test.cjs', NET_CLIENT.net)])),
+    'lookup', 'port', 'signal', 'timeout'].map((k) => [k, T('shim/node-shim-net-client.test.cjs', NET_CLIENT.net)])),
   refused: {
     ...Object.fromEntries(['blockList', 'fd', 'handle', 'hints', 'keepAliveInitialDelay', 'localAddress', 'localPort',
       'manualStart', 'onread', 'pauseOnCreate', 'readable', 'typeOfService'].map((k) => [k, HTTP_REQUEST.refused[k]])),
@@ -164,9 +164,9 @@ const NET_CONNECT = {
 };
 const TLS_CONNECT = {
   tls: true,
-  honoured: { ...Object.fromEntries(Object.keys(NET_CONNECT.honoured).map((k) => [k, T('node-shim-net-client.test.cjs', NET_CLIENT.tls)])),
-    highWaterMark: T('node-shim-net-client.test.cjs', NET_CLIENT.tls),
-    socket: T('node-shim-tls-options.test.cjs', 'tls.connect wraps connected TCP and TLS sockets with independent verification') },
+  honoured: { ...Object.fromEntries(Object.keys(NET_CONNECT.honoured).map((k) => [k, T('shim/node-shim-net-client.test.cjs', NET_CLIENT.tls)])),
+    highWaterMark: T('shim/node-shim-net-client.test.cjs', NET_CLIENT.tls),
+    socket: T('shim/node-shim-tls-options.test.cjs', 'tls.connect wraps connected TCP and TLS sockets with independent verification') },
   refused: { ...NET_CONNECT.refused, path: 'the engine dials TCP only (no unix-domain socket)' },
 };
 const POOLING = 'BACKLOG.md "node-shim http has no connection pool": every request is its own connection (Connection: close); '
@@ -180,7 +180,7 @@ const AGENT_WIDE = 'an agent-wide connection setting this client does not apply;
 const HTTP_AGENT = {
   honoured: {
     defaultPort: row('http.Agent.defaultPort'), protocol: row('http.Agent.protocol'),
-    proxyEnv: T('node-shim-http-proxy.test.cjs', 'proxy credentials, NO_PROXY, the disable flag, agents and socks'),
+    proxyEnv: T('shim/node-shim-http-proxy.test.cjs', 'proxy credentials, NO_PROXY, the disable flag, agents and socks'),
     family: row('http.Agent.connect'), autoSelectFamily: row('http.Agent.connect'),
     autoSelectFamilyAttemptTimeout: row('http.Agent.connect'), lookup: row('http.Agent.connect'),
     timeout: row('http.Agent.timeout'),
@@ -232,7 +232,7 @@ const WRITE_FILE_ASYNC = {
   exempt: { ...WRITE_FILE.exempt },
 };
 const MKDIR = {
-  honoured: { mode: T('node-shim-fs-2-1-330.test.cjs', 'fs answers 2.1.330 reaches for'), recursive: row('fs.mkdir.recursive') },
+  honoured: { mode: T('shim/node-shim-fs-2-1-330.test.cjs', 'fs answers 2.1.330 reaches for'), recursive: row('fs.mkdir.recursive') },
   refused: {},
 };
 const RM = {
@@ -310,7 +310,7 @@ const TABLES = {
   // zlib: the one-shot helpers (gzipSync, inflate, ...) and the decompressing streams (createGunzip, ...) take these
   'zlib.zlib': {
     honoured: {
-      level: T('node-shim-zlib-sync.test.cjs', 'zlib one-shot helpers: quaude and node read each other'),
+      level: T('shim/node-shim-zlib-sync.test.cjs', 'zlib one-shot helpers: quaude and node read each other'),
       encoding: row('zlib.encoding'), objectMode: row('zlib.encoding'), writableObjectMode: row('zlib.encoding'),
       decodeStrings: row('zlib.decodeStrings'),
       flush: row('zlib.flush'), finishFlush: row('zlib.finishFlush'), chunkSize: row('zlib.chunkSize'),

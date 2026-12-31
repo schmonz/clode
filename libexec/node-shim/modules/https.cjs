@@ -8,7 +8,7 @@ const { callable } = require('../internal/callable.cjs');
 // The proxy-agent stack and some SDK config read `https.Agent` (a subclass of
 // http.Agent), which is a real constructor here but does NOT pool sockets —
 // see http.cjs for the full divergence list. Characterized by
-// test/node-shim-http.test.cjs (surface) and test/node-shim-http-client.test.cjs
+// test/shim/node-shim-http.test.cjs (surface) and test/shim/node-shim-http-client.test.cjs
 // (behaviour, differentially against host node).
 //
 // WHY the client exists: measured reachability, not a guess — with

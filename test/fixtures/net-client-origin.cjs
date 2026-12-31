@@ -1,5 +1,5 @@
 'use strict';
-// The server test/node-shim-net-client.test.cjs's rows talk to, run by HOST node, the fixed point for both sides.
+// The server test/shim/node-shim-net-client.test.cjs's rows talk to, run by HOST node, the fixed point for both sides.
 //   node net-client-origin.cjs <cert> <key>      prints `PORTS {"tcp":n,"tls":n,"http":n,"https":n}` once listening
 // tcp and tls speak the same line protocol; the first line a client sends says what the server does:
 //   echo              echoes every byte that follows

@@ -1,7 +1,7 @@
 # SYNC-ACCESS-BYTES: __tjs_fs_sync.accessBytes(Uint8Array, mode) uses libuv's
 # uv_fs_access on the original path bytes. Decoding a Node Buffer pathname
 # can turn a name containing 0xff into a different name containing U+FFFD.
-# test/node-shim-fs-extra.test.cjs compares the two requests against Node.
+# test/shim/node-shim-fs-extra.test.cjs compares the two requests against Node.
 diff --git a/src/mod_fs_sync.c b/src/mod_fs_sync.c
 --- a/src/mod_fs_sync.c
 +++ b/src/mod_fs_sync.c
