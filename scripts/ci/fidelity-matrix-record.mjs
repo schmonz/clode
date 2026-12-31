@@ -386,7 +386,9 @@ function recordReference(a) {
     // nothing of this shell's Claude or clode setup reaches the turns; test/lib/suite-home.cjs gives them a HOME of their
     // own and a `security` that is not the Keychain's
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(CLAUDE|ANTHROPIC|CLODE_)/.test(k)));
-    Object.assign(env, { CLODE_CACHE: path.join(dir, 'cache'), CLODE_DEPS: path.join(dir, 'deps'), CLODE_STATE_ROOT: path.join(dir, 'state') });
+    // Preserve an explicit CLODE_BUILD_SCRATCH (for the PTY harness); otherwise suite-home derives it from the empty temp CLODE_CACHE.
+    Object.assign(env, { CLODE_CACHE: path.join(dir, 'cache'), CLODE_DEPS: path.join(dir, 'deps'), CLODE_STATE_ROOT: path.join(dir, 'state'),
+      ...(process.env.CLODE_BUILD_SCRATCH ? { CLODE_BUILD_SCRATCH: process.env.CLODE_BUILD_SCRATCH } : {}) });
     let provider = a.provider && path.resolve(a.provider);
     if (!provider) {
       const pin = require('../../libexec/upstream-pin.cjs').upstreamPin(REPO);
