@@ -12,7 +12,7 @@ function git(cwd, ...args) {
   return execFileSync('git', ['-c', 'core.autocrlf=false', '-c', 'commit.gpgSign=false', ...args], { cwd, env, encoding: 'utf8' });
 }
 
-function fixture(t, runtime) {
+function fixture(t, runtime, variant) {
   const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'patch-test-')));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const tjs = runtime === 'tjs';
@@ -34,13 +34,44 @@ function fixture(t, runtime) {
   if (tjs) {
     fs.mkdirSync(nested, { recursive: true });
     git(nested, 'init', '-q');
-    git(nested, 'commit', '--allow-empty', '-qm', 'dependency');
-    git(src, 'update-index', '--add', '--cacheinfo', '160000', git(nested, 'rev-parse', 'HEAD').trim(), 'deps/quickjs');
+    fs.writeFileSync(path.join(nested, 'base'), 'ordinary\n');
+    git(nested, 'add', 'base');
+    git(nested, 'commit', '-qm', 'dependency');
+    const id = git(nested, 'rev-parse', 'HEAD').trim();
+    for (const name of ['quickjs', 'libuv', 'libwebsockets', 'mimalloc', 'mbedtls', 'wamr']) {
+      if (variant === 'missing' && name === 'libwebsockets') continue;
+      if (name !== 'quickjs') fs.cpSync(nested, path.join(src, 'deps', name), { recursive: true });
+      git(src, 'update-index', '--add', '--cacheinfo', '160000', id, 'deps/' + name);
+    }
+    const conditional = ['unexpected', 'conditional', 'both'].includes(variant);
+    if (conditional) {
+      const patch = (from, to) => '--- a/base\n+++ b/base\n@@ -1 +1 @@\n-' + from + '\n+' + to + '\n';
+      fs.mkdirSync(path.join(patches, 'cosmo'));
+      write('cosmo/libwebsockets-cosmo.patch', patch('ordinary', 'cosmo'));
+      fs.mkdirSync(path.join(src, 'patches'));
+      fs.writeFileSync(path.join(src, 'patches/lws-test.patch'), patch('cosmo', 'patched'));
+      git(src, 'add', 'patches');
+      fs.writeFileSync(path.join(scripts, 'build-tjs.cjs'), `
+const TXIKI_APPLY_PATCHES_CALL = null;
+function txikiOwnPatchPlan() {
+  return [{ dir: 'deps/${variant === 'unexpected' ? 'other' : 'libwebsockets'}', prefix: 'lws-',
+    patches: ${variant === 'conditional' ? "['lws-test.patch']" : '[]'} }];
+}
+function applyTxikiOwnPatches() {}
+function fixupLwsDragonflySoPriority() {}
+let tjsDir;
+  fixupLwsDragonflySoPriority(tjsDir);
+  // cosmo patches apply LAST
+function bytecodeBundlePairs() {}
+// THERE IS NO STALENESS
+`);
+    }
     fs.writeFileSync(path.join(root, 'engine/patch-order.cjs'), `
       module.exports = {
         FAMILIES: [{ prefix: 'txiki-', dir: '.' }, { prefix: 'quickjs-ng-', dir: 'deps/quickjs' }],
         orderedPatches: p => p === 'txiki-' ? ['${first}', '${second}'] : [],
-        COSMO_PATCHES: [], checkedOverlay: () => [], checkedPatches: () => []
+        COSMO_PATCHES: ${conditional ? "['libwebsockets-cosmo.patch']" : '[]'},
+        checkedOverlay: () => [], checkedPatches: (dir, names) => names
       };
     `);
   }
@@ -125,4 +156,14 @@ test('Blink accepts a context-free replacement only when its removed line matche
   f.run();
   f.write(f.second, '--- a/item\n+++ b/item\n@@ -4,1 +4,1 @@\n-missing\n+three\n');
   f.run(null, f.second);
+});
+
+test('tjs requires the libwebsockets gitlink', t => {
+  fixture(t, 'tjs', 'missing').run(null, 'deps/libwebsockets');
+});
+test('tjs refuses an unexpected dependency plan even if it names no patches', t => {
+  fixture(t, 'tjs', 'unexpected').run(null, 'deps/other');
+});
+test('tjs refuses an upstream patch applicable only after Cosmo', t => {
+  fixture(t, 'tjs', 'conditional').run(null, 'lws-test.patch');
 });

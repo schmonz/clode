@@ -19,7 +19,19 @@ Object.assign(env, {
   GIT_COMMITTER_NAME: 'Runtime patches', GIT_COMMITTER_EMAIL: 'patches@example.invalid',
   GIT_EDITOR: 'false', LC_ALL: 'C',
 });
+// Only fresh directories created by snapshot may receive Git writes. Check
+// the complete path again on every write, including after a parent patch.
+const scratch = new Set();
+function checkScratch(cwd) {
+  if (!scratch.has(cwd) || fs.realpathSync(cwd) !== cwd || !fs.lstatSync(path.join(cwd, '.git')).isDirectory())
+    throw new Error(`expected a scratch Git repository: ${cwd}`);
+}
 function git(cwd, ...args) {
+  if (!['rev-parse', 'ls-tree'].includes(args[0])) {
+    if (args[0] === 'init') {
+      if (fs.realpathSync(cwd) !== cwd || fs.readdirSync(cwd).length) throw new Error(`expected empty scratch directory: ${cwd}`);
+    } else checkScratch(cwd);
+  }
   const result = spawnSync('git', args, { cwd, env, encoding: 'utf8', maxBuffer: 32 << 20 });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`${cwd}: git ${args[0]}: ${result.stderr || result.stdout}`);
@@ -37,12 +49,14 @@ function pin(file, name) {
 // a linked worktree, or a write to the vendor index. Snapshot each base with
 // no parents so rebase never has to traverse missing upstream history.
 function borrow(dir, source) {
+  checkScratch(dir);
   const objects = git(source, 'rev-parse', '--path-format=absolute', '--git-path', 'objects').trim();
   fs.appendFileSync(path.join(dir, '.git/objects/info/alternates'), objects + '\n');
 }
 function snapshot(source, dest, id) {
-  fs.mkdirSync(dest, { recursive: true });
+  if (!fs.existsSync(dest)) fs.mkdirSync(dest);
   git(dest, 'init', '-q');
+  scratch.add(dest);
   borrow(dest, source);
   git(dest, 'read-tree', '--reset', '-u', id);
   git(dest, 'commit', '--allow-empty', '-qm', 'upstream');
@@ -68,13 +82,17 @@ function checkout(runtime, ref, dest, pinned) {
   }
   snapshot(src, dest, id);
   if (!tjs) return;
-  const modules = git(src, 'ls-tree', id + ':deps').split('\n');
-  if (!modules.some(line => line.startsWith('160000 ') && line.endsWith('\tquickjs')))
-    throw new Error(`${src}: missing deps/quickjs gitlink`);
-  for (const line of modules) {
+  const required = ['quickjs', 'libwebsockets', 'libuv', 'mbedtls', 'mimalloc', 'wamr'];
+  const modules = new Map();
+  for (const line of git(src, 'ls-tree', id + ':deps').split('\n')) {
+    if (!line.startsWith('160000 ')) continue;
     const match = /^160000 commit (\w+)\t([\w.-]+)$/.exec(line);
-    if (!match) continue;
-    const [, link, name] = match;
+    if (!match || !required.includes(match[2])) throw new Error(`${src}: unexpected gitlink ${line}`);
+    modules.set(match[2], match[1]);
+  }
+  for (const name of required) {
+    const link = modules.get(name);
+    if (!link) throw new Error(`${src}: missing deps/${name} gitlink`);
     const dir = path.join(src, 'deps', name);
     if (pinned || fromPath) verify(dir, link);
     if (pinned && name === 'quickjs' && link !== pin(path.join(repo, 'engine/PINS.md'), 'quickjs-ng'))
@@ -187,6 +205,27 @@ function scratchFiles(dir) {
   };
 }
 
+// The ordinary and Cosmo builds share the dependency plan but not the
+// preimages. Check the ordinary variant, then return each dependency to
+// its own post-fixup commit before preparing the conditional layer.
+function dependencies(dir, plan, restore) {
+  const targets = new Map([['lws-', 'deps/libwebsockets'], ['mbedtls-', 'deps/mbedtls']]);
+  const bases = new Map();
+  for (const { dir: rel, prefix, patches } of plan) {
+    if (targets.get(prefix) !== rel) throw new Error(`unexpected dependency: ${rel} (${prefix})`);
+    const cwd = path.join(dir, rel);
+    checkScratch(cwd);
+    if (!bases.has(cwd)) bases.set(cwd, rev(cwd));
+    for (const name of patches) {
+      const file = path.join(dir, 'patches', name);
+      if (!name.startsWith(prefix) || path.basename(name) !== name ||
+          fs.realpathSync(file) !== file || !fs.lstatSync(file).isFile()) throw new Error(`invalid dependency patch: ${file}`);
+      apply(cwd, file, true);
+    }
+  }
+  if (restore) for (const [cwd, id] of bases) git(cwd, 'checkout', '--detach', '-q', id);
+}
+
 function tjsSeries(old, next, out) {
   const { FAMILIES, orderedPatches, COSMO_PATCHES, checkedOverlay, checkedPatches } = require('../engine/patch-order.cjs');
   const patches = path.join(repo, 'engine/patches');
@@ -201,11 +240,12 @@ function tjsSeries(old, next, out) {
   const fix = sourcePhase();
   const plans = dirs.map(dir => {
     const plan = fix(scratchFiles(dir), path, repo, { log() {} }, dir);
-    for (const rel of ['deps/libuv', 'deps/libwebsockets', '.']) {
+    for (const rel of ['deps/libuv', 'deps/libwebsockets', 'deps/mbedtls', '.']) {
       const cwd = path.join(dir, rel);
       git(cwd, 'add', '-A', '--', '.', ...(rel === '.' ? [':!deps'] : []));
       git(cwd, 'commit', '--allow-empty', '-qm', 'source fixups');
     }
+    dependencies(dir, plan, true);
     return plan;
   });
   const targets = { 'libuv-cosmo.patch': 'deps/libuv', 'libwebsockets-cosmo.patch': 'deps/libwebsockets', 'libtjs-cosmo.patch': '.' };
@@ -216,19 +256,14 @@ function tjsSeries(old, next, out) {
         scratchFiles(dir).copyFileSync(path.join(repo, 'engine/cosmo/libuv', rel), path.join(dir, 'deps/libuv', rel));
     }
   }
-  for (const [index, dir] of dirs.entries()) {
-    for (const { dir: rel, patches: names } of plans[index]) {
-      if (!/^deps\/[\w-]+$/.test(rel)) throw new Error(`invalid dependency path: ${rel}`);
-      for (const name of names) apply(path.join(dir, rel), path.join(dir, 'patches', name), true);
-    }
-  }
+  for (const [index, dir] of dirs.entries()) dependencies(dir, plans[index], false);
 }
 
 function main(command, runtime, ...args) {
   const refresh = command === 'refresh';
   if (!['blink', 'tjs'].includes(runtime) || !(refresh ? args.length === 4 && args[0] === '--from' && args[2] === '--to'
     : command === 'check' && !args.length)) throw new Error('usage: check tjs|blink OR refresh tjs|blink --from OLD --to NEW');
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-patches-'));
+  const tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'runtime-patches-')));
   const old = path.join(tmp, 'old');
   const next = refresh ? path.join(tmp, 'new') : undefined;
   let keep = false;
