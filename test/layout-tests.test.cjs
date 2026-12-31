@@ -44,9 +44,11 @@ function shimSelections(block, files) {
     if (!line.startsWith('FILES=')) continue;
     const loop = /^FILES=\$\(for f in ([\w.* /-]+); do if \[ -f "\$f" \]; then echo "\$f"; fi; done \| grep -vE "\$EXCLUDE"\)$/.exec(line);
     if (loop) {
+      if (globs.length) throw new Error('second shim FILES assignment would overwrite previous selections');
       globs.push(...loop[1].split(/\s+/));
       continue;
     }
+    if (!globs.length) throw new Error('shim FILES used before its glob assignment');
     const append = /^FILES="\$FILES ([\w. /-]+)"$/.exec(line);
     if (append) selected.push(...append[1].split(/\s+/));
     else if (line === 'FILES="$FILES $(node test/platform-only.cjs darwin)"') {
@@ -153,4 +155,11 @@ test('dropping a real forced Windows selection fails the same comparison', () =>
   const selected = F.forcedWin32Files(F.discover(__dirname)).map(relative);
   assert.ok(selected.length);
   assert.deepEqual(compare('forced', selected, selected.slice(1)), ['forced: missing ' + selected[0]]);
+});
+
+test('an append before the shim glob assignment would be lost', () => {
+  const block = blocks().get('node-shim-oracle');
+  const append = block.split('\n').find(line => line.trim().startsWith('FILES="$FILES '));
+  assert.ok(append);
+  assert.throws(() => shimSelections(append + '\n' + block.replace(append, ''), []), /before.*assignment/);
 });
