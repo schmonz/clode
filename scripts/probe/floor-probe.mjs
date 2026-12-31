@@ -7,8 +7,8 @@
 // smokeTarget does to earn G7), so the same evidence becomes reachable on any box
 // that can execute the artifact.
 //
-//   node scripts/floor-probe.mjs <binary> <run-target> [--json]
-//   node scripts/floor-probe.mjs <remote-binary> <run-target> \\
+//   node scripts/probe/floor-probe.mjs <binary> <run-target> [--json]
+//   node scripts/probe/floor-probe.mjs <remote-binary> <run-target> \\
 //        --ssh 'ssh -p 2230 user@localhost' [--mock-host 10.0.2.2]
 //
 // --ssh drives a binary on ANOTHER box; the probe itself still runs here. That
@@ -35,7 +35,7 @@ import { fileURLToPath } from 'node:url';
 // What the model saw of a tool call, and the control each B-row carries: the one reader
 // shared with the tests (test/build-gates/live-checks-gates.test.cjs holds the tree to it).
 const require = createRequire(import.meta.url);
-const { toolResultText, assertFailsOnMissingOutput } = require('./lib/tool-result.cjs');
+const { toolResultText, assertFailsOnMissingOutput } = require('../lib/tool-result.cjs');
 
 const [, , BIN, RUN_TARGET, ...rest] = process.argv;
 const AS_JSON = rest.includes('--json');
@@ -209,7 +209,7 @@ async function sandbox() {
     await R.writeFile(`${home}/.claude.json`, JSON.stringify({
       _floorProbeSentinel: sentinel,
       hasCompletedOnboarding: true,
-      projects: { [require('./trust-key.cjs').trustKey(cwdNative, _isWinGuest ? 'win32' : 'posix')]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+      projects: { [require('../trust-key.cjs').trustKey(cwdNative, _isWinGuest ? 'win32' : 'posix')]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
     }));
     return { dir, home, cwd, cwdNative, sentinel, remote: true,
       exists: (f) => R.exists(f), size: (f) => R.size(f), read: (f) => R.readFile(f),
@@ -223,7 +223,7 @@ async function sandbox() {
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
     _floorProbeSentinel: sentinel,
     hasCompletedOnboarding: true,
-    projects: { [require('./trust-key.cjs').trustKey(cwd)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
+    projects: { [require('../trust-key.cjs').trustKey(cwd)]: { hasTrustDialogAccepted: true, hasCompletedProjectOnboarding: true } },
   }));
   return { dir, home, cwd, cwdNative: cwd, sentinel, remote: false,
     exists: async (f) => fs.existsSync(f), size: async (f) => (fs.existsSync(f) ? fs.statSync(f).size : 0),
@@ -442,7 +442,7 @@ const today = new Date().toISOString().slice(0, 10);
 const flag = (name, dflt) => { const i = rest.indexOf(name); return i >= 0 ? rest[i + 1] : dflt; };
 const ENGINE = flag('--engine', 'quaude');
 const BUNDLE = flag('--bundle', (() => {
-  try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'deps', 'claude', 'package.json'), 'utf8')).version || 'unknown'; }
+  try { return JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'deps', 'claude', 'package.json'), 'utf8')).version || 'unknown'; }
   catch { return 'unknown'; }
 })());
 

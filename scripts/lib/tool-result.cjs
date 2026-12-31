@@ -1,6 +1,6 @@
 'use strict';
 // WHAT THE MODEL SAW OF A TOOL CALL, and the control every live tool check carries. A test
-// and probe library: scripts/floor-probe.mjs and the tests that drive a real turn against a
+// and probe library: scripts/probe/floor-probe.mjs and the tests that drive a real turn against a
 // mock require it. Nothing a product build runs requires it.
 //
 // THE TRAP. After a tool call the target sends the model a follow-up request. Only one part of
@@ -299,7 +299,7 @@ function failsOnMissingOutput(check, command, modes, context) {
       throw new Error(`assertFailsOnMissingOutput: this check PASSES when the tool's output is missing (${v.why}). `
         + `It cannot tell the command text (${JSON.stringify(commandText(use.input))}) from output the model saw. `
         + 'Judge the tool_result for something only real output contains: a COMPUTED marker the command does '
-        + 'not spell (scripts/floor-probe.mjs B1 echoes FLOOR-BASH-$((6*7)) and looks for FLOOR-BASH-42).');
+        + 'not spell (scripts/probe/floor-probe.mjs B1 echoes FLOOR-BASH-$((6*7)) and looks for FLOOR-BASH-42).');
     }
   }
 }

@@ -1,5 +1,5 @@
 'use strict';
-// The build gates inside `scripts/carve-probe.mjs`: the daily "can clode carve newer
+// The build gates inside `scripts/probe/carve-probe.mjs`: the daily "can clode carve newer
 // upstream than the pin yet?" instrument, and the refusals it is made of.
 //
 // WHY THIS FILE EXISTS. The probe's whole product is a report of CHANGE — it compares what
@@ -40,7 +40,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const { STAGES, CARVES, BLOCKED, MODULE_FLOOR, MEASURED, SKIPPED, CHANGED, parsePinFile, compare,
-  floorShortfalls, announce, measure, compileStagedGraph } = require('../../scripts/carve-probe.mjs');
+  floorShortfalls, announce, measure, compileStagedGraph } = require('../../scripts/probe/carve-probe.mjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
 const PIN = path.join(REPO, 'UPSTREAM_PIN');

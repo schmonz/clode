@@ -9,7 +9,7 @@
 //   SPAWNS  the file runs a quaude: it calls builtQuaude() or quaudeBesideNative(), names runQuaudeModel or
 //           runQuaudeModelAsync, or puts the carve after the node-shim loader (`LOADER, cli` / `LOADER, staged.cli`: tjs
 //           run loader cli.cjs). These are the ways this repo resolves a quaude; an operator tool handed a binary on its
-//           command line (scripts/tui-probe.mjs) is not a harness and is not seen.
+//           command line (scripts/probe/tui-probe.mjs) is not a harness and is not seen.
 //   READS   the file goes through a CHOKE POINT that reads the log itself (driveTool, frame-oracle's captureSessions or
 //           captureFrames), or calls the gate (assertDebugLogClean, judgeDebugLog, runScanned).
 //   A file that SPAWNS and does not READ fails here unless EXEMPT names it with the reason its run has no log to read.
@@ -52,7 +52,7 @@ const EXEMPT = Object.freeze({
   'test/ci/keychain-capability.test.cjs': 'drives upstream\'s credential STORE from an entry module of its own added to '
     + 'the staged graph (mutate, then readAsync, with a fake security on PATH): no Claude Code session runs, so no '
     + 'debug log is written',
-  'scripts/probe-run.mjs': 'a profiler: it runs scripts/apicheck.mjs\'s corpus through a TAPPED runner to count shim '
+  'scripts/probe/probe-run.mjs': 'a profiler: it runs scripts/probe/apicheck.mjs\'s corpus through a TAPPED runner to count shim '
     + 'hits, and apicheck does not judge logs under injected runners; apicheck run as itself reads them (its Axis 4)',
   'test/launcher/doctor-cli-parity.test.cjs': '`doctor` and `--version` only (the CLI surface, compared to native as text): no turn',
   'test/e2e/e2e-ctrlz-tui.test.cjs': 'job control (SIGTSTP/SIGCONT) of a booted TUI, live-render gated (CLODE_LIVE_RENDER); '

@@ -193,7 +193,7 @@ function realProvider() {
   }
   try {
     const p = execFileSync(process.execPath,
-      [path.join(REPO, 'scripts', 'find-provider.mjs')],
+      [path.join(REPO, 'scripts', 'probe', 'find-provider.mjs')],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
     return p && fs.existsSync(p) ? p : null;
   } catch (e) { return null; }

@@ -4,7 +4,7 @@
 # The caller (CI build-leg, or docker-loop) stages two files under the served
 # workspace at .matrix/qemu-smoke/, reachable at http://10.0.2.2:8180/.matrix/qemu-smoke/ :
 #   clode-builder  — the sparc `clode` cross-built on the x64 runner (--self)
-#   provider-min   — a ~17.5MB SYNTHETIC provider (scripts/make-min-provider.cjs
+#   provider-min   — a ~17.5MB SYNTHETIC provider (scripts/probe/make-min-provider.cjs
 #                    pre-carves the 240MB upstream binary; the full binary OOMs
 #                    the 512MB guest + is TCG-glacial). clode EXTRACTS cli.cjs
 #                    from it; it is never executed.

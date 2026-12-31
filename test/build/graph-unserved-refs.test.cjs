@@ -95,7 +95,7 @@ test('a referenced row on a loader NOBODY HAS DECIDED ABOUT is a finding', () =>
 });
 
 test('napi rows (loader 10) are SERVED BY DECISION, never a finding', () => {
-  // scripts/make-min-provider.cjs drops loader 10 on purpose — native .node modules the tjs
+  // scripts/probe/make-min-provider.cjs drops loader 10 on purpose — native .node modules the tjs
   // targets have never had — and every CI leg builds from a minimised provider. A gate that
   // refused here would turn a correct, measured exclusion into a red leg everywhere.
   const res = unservedReferences({
@@ -176,7 +176,7 @@ function providers() {
   const add = (p) => { if (p && fs.existsSync(p) && !seen.has(p)) { seen.add(p); found.push(p); } };
   for (const p of require('../lib/provider-resolve.cjs').providers(process.env)) add(p);
   try {
-    add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
+    add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'probe', 'find-provider.mjs')],
       { encoding: 'utf8' }).trim());
   } catch { /* none on this box; the skip message says so */ }
   try {
@@ -194,7 +194,7 @@ const SPLIT = PROVIDERS.filter((p) => { try { return ex.isSplitBundle(p); } catc
 const splitOpts = {
   skip: SPLIT.length ? false
     : `no CODE-SPLIT Claude provider found (looked at CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, `
-      + `the pinned store, scripts/find-provider.mjs, the golden-shas store; found `
+      + `the pinned store, scripts/probe/find-provider.mjs, the golden-shas store; found `
       + `${PROVIDERS.length ? PROVIDERS.join(', ') : 'nothing'})`,
 };
 

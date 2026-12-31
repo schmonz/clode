@@ -298,7 +298,7 @@ test('an asset name never shadows a real module or builtin', () => {
 test('the whole chain carries assets: extract -> minimise -> blobulate member', () => {
   const ex = fs.readFileSync(path.join(REPO, 'libexec/extract-claude-js.cjs'), 'utf8');
   assert.match(ex, /assets: assets/, 'the staged graph doc must carry text assets');
-  const mm = fs.readFileSync(path.join(REPO, 'scripts/make-min-provider.cjs'), 'utf8');
+  const mm = fs.readFileSync(path.join(REPO, 'scripts/probe/make-min-provider.cjs'), 'utf8');
   // 1 = js, 13 = text, 5 = file. 2.1.251 moved 94 embedded assets from 13 into 5 by compressing
   // them, and keeping only 13 built a target that smoked green and died on its first turn with
   // upstream's own "embedded text asset is missing or corrupt". The minimiser no longer names
@@ -327,7 +327,7 @@ test('a REAL provider with text rows round-trips through the minimiser', (t) => 
   if (!before.size) { t.skip('this provider predates text assets (pre-2.1.246)'); return; }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'assets-min-'));
   const out = path.join(dir, 'provider-min');
-  execFileSync(process.execPath, [path.join(REPO, 'scripts/make-min-provider.cjs'), bin, out],
+  execFileSync(process.execPath, [path.join(REPO, 'scripts/probe/make-min-provider.cjs'), bin, out],
     { stdio: 'pipe' });
   const after = loadAssets(out);
   assert.strictEqual(after.size, before.size, 'minimising dropped text assets');

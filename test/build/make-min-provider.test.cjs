@@ -1,5 +1,5 @@
 'use strict';
-// scripts/make-min-provider.cjs shrinks an upstream provider to something a MEMORY-POOR
+// scripts/probe/make-min-provider.cjs shrinks an upstream provider to something a MEMORY-POOR
 // guest can build from — the netbsd-sparc leg blobulates inside a sun4m VM with 512MB, the
 // hardware ceiling, under TCG, where a 376MB binary simply OOMs.
 //
@@ -26,7 +26,7 @@ const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
 const REPO = path.resolve(__dirname, '../..');
-const SCRIPT = path.join(REPO, 'scripts', 'make-min-provider.cjs');
+const SCRIPT = path.join(REPO, 'scripts', 'probe', 'make-min-provider.cjs');
 const { isSplitBundle, providerPlatformOf } = require('../../libexec/extract-claude-js.cjs');
 const { carveBlocks } = require('../../libexec/bundle-carve.cjs');
 const { loadGraph, loadGraphFull } = require('../../libexec/bun-graph.cjs');
@@ -44,7 +44,7 @@ function providers() {
   // ask and which ends at PATH: the operator's own claude, any version (fidelity-matrix Task 7b).
   for (const p of require('../lib/provider-resolve.cjs').providers()) add(p);
   try {
-    add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
+    add(execFileSync(process.execPath, [path.join(REPO, 'scripts', 'probe', 'find-provider.mjs')],
       { encoding: 'utf8' }).trim());
   } catch { /* reported in the skip message */ }
   try {
@@ -57,7 +57,7 @@ function providers() {
 const PROVIDERS = providers();
 const opts = {
   skip: PROVIDERS.length ? false
-    : 'no Claude provider found (CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, scripts/find-provider.mjs, or the golden-shas store)',
+    : 'no Claude provider found (CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, scripts/probe/find-provider.mjs, or the golden-shas store)',
 };
 
 function minimise(src) {

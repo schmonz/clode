@@ -260,7 +260,7 @@ if (!process.env.CLODE_TJS) {
 
 // Platform-tagged harness dir + NODE_PATH (path.delimiter, NOT a hardcoded ':').
 // Resolved through harnessDir(), not hand-joined: every OTHER caller (test/lib/tui-screen.cjs,
-// test/lib/node-shim-tty-helper.cjs, scripts/tui-probe.mjs) already resolves node-pty through
+// test/lib/node-shim-tty-helper.cjs, scripts/probe/tui-probe.mjs) already resolves node-pty through
 // harnessDir(REPO), so installing anywhere else here would silently orphan the install
 // this script performs from the location those callers actually look in.
 const { harnessDir } = require('../scripts/platform-tag.cjs');

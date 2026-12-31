@@ -3,13 +3,13 @@
 // Run ours vs native over the paint corpus and print classified counts. Phase 5's progress
 // meter: run it before a change and after.
 //
-//   node scripts/paint-differential.cjs --native BIN [--part NAME] [--out DIR]
+//   node scripts/probe/paint-differential.cjs --native BIN [--part NAME] [--out DIR]
 //
 // Exit 0 when identical, 1 when paint()/setCell() differ, 2 on harness failure.
 const fs = require('node:fs');
 const path = require('node:path');
-const { paintCorpus } = require('./lib/paint-corpus.cjs');
-const { runPaintNative, runPaintOurs, comparePaintResults } = require('./lib/paint-probe.cjs');
+const { paintCorpus } = require('../lib/paint-corpus.cjs');
+const { runPaintNative, runPaintOurs, comparePaintResults } = require('../lib/paint-probe.cjs');
 
 function main(argv) {
   const o = {};

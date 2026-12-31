@@ -31,7 +31,7 @@ const REPO = path.resolve(__dirname, '..', '..');
 // Developer harnesses that pack the checkout into a tarball and ship it to a remote box over
 // ssh; neither is on any clode build path, and the box they ship to has its own tar.
 const EXCLUDED = {
-  'scripts/first-run.mjs': 'dev harness: packs the checkout to drive a first run on a remote box',
+  'scripts/probe/first-run.mjs': 'dev harness: packs the checkout to drive a first run on a remote box',
   'scripts/lib/rig-run.mjs': 'dev harness: ships `git ls-files` to a box CI cannot drive (the NetBSD VM, a Mavericks machine)',
 };
 

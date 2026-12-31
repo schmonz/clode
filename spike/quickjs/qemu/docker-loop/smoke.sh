@@ -4,7 +4,7 @@
 # cross-fused builder + the minimal provider where the recipe expects them
 # (.matrix/qemu-smoke/{clode-builder,provider-min}), boots the pristine image.
 # Prereqs in $OUT_DIR: clode-sparc (cross-fused builder) + claude-min (from
-# scripts/make-min-provider.cjs).
+# scripts/probe/make-min-provider.cjs).
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 IMG_DIR="${CLODE_SPARC_IMG_DIR:-$HOME/clode-ci-images/sparc}"

@@ -200,7 +200,7 @@ function onPath(name) {
   });
 }
 // The native this file drives: CLODE_NATIVE_ORACLE when it is the PINNED version (linux-x64-pty installs that full
-// native for the text gates; the provider it hands the tests is scripts/stage-provider.mjs's minimised carve, which
+// native for the text gates; the provider it hands the tests is scripts/probe/stage-provider.mjs's minimised carve, which
 // cannot run), else the provider when it runs (rgOracle: a real native on a dev box). The skip names both.
 function runnableNative(env) {
   const { rgOracle, rgOracleSkip, pinnedVersion } = require('../lib/provider-resolve.cjs');

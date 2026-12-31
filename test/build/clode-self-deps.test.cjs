@@ -22,7 +22,7 @@
 // ITSELF depending on that package:
 //   - libexec/inspect-claude-bundle.cjs: require(process.argv[1]) — loads
 //     whatever bundle file the caller named, for introspection.
-//   - scripts/apicheck.mjs: require(path.join(REPO, 'test', ...)) — loads a
+//   - scripts/probe/apicheck.mjs: require(path.join(REPO, 'test', ...)) — loads a
 //     sibling test helper by computed path.
 // A genuinely new npm dependency is near-certain to show up as a literal
 // require('pkg-name') or import ... from 'pkg-name' somewhere in the graph,

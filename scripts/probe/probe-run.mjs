@@ -14,7 +14,7 @@
 // isolatedEnv() and the per-corpus checks below.
 //
 // Two structural gaps this file works around, neither of which is an edit
-// to the shim or to any test file (see scripts/probe-run-preload.cjs for
+// to the shim or to any test file (see scripts/probe/probe-run-preload.cjs for
 // the mechanism):
 //   1. e2e.cjs's sandbox()/capture() (used by the interactive corpus)
 //      construct an explicit env object that does NOT inherit
@@ -32,8 +32,8 @@ import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 
 const require = createRequire(import.meta.url);
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const PRELOAD = path.join(REPO, 'scripts', 'probe-run-preload.cjs');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
+const PRELOAD = path.join(REPO, 'scripts', 'probe', 'probe-run-preload.cjs');
 const GOLDEN_PATH = path.join(REPO, 'test', 'shim-surface', 'golden.json');
 const OUT_PATH = path.join(REPO, 'test', 'shim-surface', 'reachability.json');
 const GOLDEN = JSON.parse(fs.readFileSync(GOLDEN_PATH, 'utf8'));
@@ -123,10 +123,10 @@ function globTestFiles(dir, re) {
 }
 
 // ---- corpus: apicheck ----------------------------------------------------
-// Drives scripts/apicheck.mjs's runGate() IN-PROCESS (not as a subprocess)
+// Drives scripts/probe/apicheck.mjs's runGate() IN-PROCESS (not as a subprocess)
 // so we can capture each quaude spawn's raw stderr directly — apicheck.mjs
 // itself only ever surfaces [wall] lines out of that stderr, never the raw
-// text, so shelling out to `node scripts/apicheck.mjs` and grepping OUR OWN
+// text, so shelling out to `node scripts/probe/apicheck.mjs` and grepping OUR OWN
 // stderr would see nothing (the [probe] lines live only in a JS string
 // inside that process, captured via spawnSync, never echoed anywhere).
 // runGate()'s `runQuaude`/`runNaude` are injectable for exactly this kind
@@ -179,12 +179,12 @@ async function runApicheck() {
     credentialsSeeded = true;
   }
 
-  const apicheckMod = await import(pathToFileURL(path.join(REPO, 'scripts', 'apicheck.mjs')).href);
+  const apicheckMod = await import(pathToFileURL(path.join(REPO, 'scripts', 'probe', 'apicheck.mjs')).href);
   const models = require(path.join(REPO, 'test', 'lib', 'oracle-models.cjs'));
 
   const hits = [];
   const perItem = [];
-  const itemIds = [...fs.readFileSync(path.join(REPO, 'scripts', 'apicheck.mjs'), 'utf8')
+  const itemIds = [...fs.readFileSync(path.join(REPO, 'scripts', 'probe', 'apicheck.mjs'), 'utf8')
     .matchAll(/id:\s*'([^']+)'/g)].map((m) => m[1]);
 
   const realRunQuaude = models.runQuaudeModel;
@@ -467,7 +467,7 @@ function assemble(corpusResults) {
   return {
     bundle: BUNDLE,
     date: new Date().toISOString().slice(0, 10),
-    generated_by: 'scripts/probe-run.mjs',
+    generated_by: 'scripts/probe/probe-run.mjs',
     golden_measured_on: GOLDEN._measured_on,
     probe_scope_limitation:
       'CLODE_SHIM_PROBE (libexec/node-shim/internal/probe.cjs) only wraps node:* builtins loaded through '

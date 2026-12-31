@@ -168,7 +168,7 @@ function parseArgs(argv) {
     if (at !== -1 && (cut === -1 || at < cut)) { cells = true; argv = argv.slice(0, at).concat(argv.slice(at + 1)); }
   }
   // --chunk-log FILE: every chunk the child writes, one JSON line each ({ms since spawn, text}), so a first-run
-  // transcript can measure silent gaps and a spinner that stopped moving (scripts/first-run.mjs reads it).
+  // transcript can measure silent gaps and a spinner that stopped moving (scripts/probe/first-run.mjs reads it).
   let chunkLog = null;
   {
     const cut = argv.indexOf('--');

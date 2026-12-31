@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // STAGE A PROVIDER FOR BUILDING — one policy, every platform.
 //
-// Usage: PROV="$(node scripts/stage-provider.mjs [--out DIR])"
+// Usage: PROV="$(node scripts/probe/stage-provider.mjs [--out DIR])"
 //
-// Resolves the platform-correct provider (scripts/find-provider.mjs) and MINIMISES it
-// (scripts/make-min-provider.cjs), printing the path to use. Every leg that BUILDS gets
+// Resolves the platform-correct provider (scripts/probe/find-provider.mjs) and MINIMISES it
+// (scripts/probe/make-min-provider.cjs), printing the path to use. Every leg that BUILDS gets
 // the same treatment, on every platform.
 //
 // WHY THIS EXISTS — it replaces a set of accidental special cases. Minimising used to run
@@ -53,7 +53,7 @@ import os from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
 
-const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const argv = process.argv.slice(2);
 const outArg = (() => { const i = argv.indexOf('--out'); return i >= 0 ? argv[i + 1] : null; })();
 
@@ -61,7 +61,7 @@ function die(msg, code = 1) { process.stderr.write(`stage-provider: ${msg}\n`); 
 
 let prov = '';
 try {
-  prov = execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
+  prov = execFileSync(process.execPath, [path.join(REPO, 'scripts', 'probe', 'find-provider.mjs')],
     { encoding: 'utf8' }).trim();
 } catch (e) {
   die(`could not run find-provider.mjs: ${(e && e.message) || e}`);
@@ -72,7 +72,7 @@ if (!prov) {
 }
 if (!fs.existsSync(prov)) die(`find-provider returned a path that does not exist: ${prov}`);
 
-// The job recorded which provider it installed (scripts/record-provider.mjs, right after the pin's
+// The job recorded which provider it installed (scripts/probe/record-provider.mjs, right after the pin's
 // `npm i -g`). A provider that is not that file any more, by path or by bytes, was changed by something
 // this job ran in between: refuse it by name rather than decode whatever is there now.
 {
@@ -86,7 +86,7 @@ fs.mkdirSync(outDir, { recursive: true });
 const out = path.join(outDir, 'provider-min');
 
 try {
-  execFileSync(process.execPath, [path.join(REPO, 'scripts', 'make-min-provider.cjs'), prov, out],
+  execFileSync(process.execPath, [path.join(REPO, 'scripts', 'probe', 'make-min-provider.cjs'), prov, out],
     { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] });
 } catch (e) {
   // DISTINCT from "no provider": we found one and could not minimise it. Saying so is the

@@ -2,7 +2,7 @@
 // Every TCP connection, request, upgrade and close a mock MCP server sees, each with the wall-clock ms it happened
 // at, appended to MCP_MOCK_EVENTS (when set). The wire (MCP_MOCK_WIRE) says WHAT arrived; this says whether anything
 // reached the socket at all and WHEN, so "(nothing arrived)" can tell a client that never connected from one that
-// connected and never sent the GET, or sent the GET and never the POST (scripts/mcp-transport-probe.mjs prints it
+// connected and never sent the GET, or sent the GET and never the POST (scripts/probe/mcp-transport-probe.mjs prints it
 // against the client's own spawn time). CI 45040226669, windows-amd64: a 45s "(nothing arrived)" with no way to say
 // which.
 const fs = require('node:fs');

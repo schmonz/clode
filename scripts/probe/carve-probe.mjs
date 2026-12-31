@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // carve-probe — the daily answer to "can clode carve NEWER upstream than the pin yet?"
 //
-//   node scripts/carve-probe.mjs --provider <claude-binary> --version <x.y.z> --engine <tjs>
+//   node scripts/probe/carve-probe.mjs --provider <claude-binary> --version <x.y.z> --engine <tjs>
 //
 // WHY THIS EXISTS. UPSTREAM_PIN holds @anthropic-ai/claude-code at a version behind
 // upstream on purpose, and the doctrine that allows that ("absorb the change AND make the
@@ -47,9 +47,9 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { cmpVersions } from './check-guest-versions.mjs';
+import { cmpVersions } from '../check-guest-versions.mjs';
 
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 // THE TWO STAGES, and they are structural rather than parsed out of an error string. The
 // probe runs staging, then compiles what staging produced; which one threw is therefore

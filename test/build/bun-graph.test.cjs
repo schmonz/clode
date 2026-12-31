@@ -693,7 +693,7 @@ function providers() {
   add(process.env.CLODE_PROVIDER_BIN);
   add(process.env.CLODE_CLAUDE_BIN);
   try {
-    const out = execFileSync(process.execPath, [path.join(REPO, 'scripts', 'find-provider.mjs')],
+    const out = execFileSync(process.execPath, [path.join(REPO, 'scripts', 'probe', 'find-provider.mjs')],
       { encoding: 'utf8' }).trim();
     add(out);
   } catch { /* no provider on this box; reported by the skip message */ }
@@ -707,7 +707,7 @@ function providers() {
 const PROVIDERS = providers();
 const provOpts = {
   skip: PROVIDERS.length ? false
-    : 'no Claude provider found (CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, scripts/find-provider.mjs, or the golden-shas store)',
+    : 'no Claude provider found (CLODE_PROVIDER_BIN, CLODE_CLAUDE_BIN, scripts/probe/find-provider.mjs, or the golden-shas store)',
 };
 
 test('every real provider decodes, and every JS row is NUL-framed and named', provOpts, () => {

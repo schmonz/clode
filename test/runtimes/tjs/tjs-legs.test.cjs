@@ -910,7 +910,7 @@ const ZSTD_SOURCE = {
   // there was nowhere for one to come from — which is why its in-guest `clode build`
   // failed (smoke-exit=1) about four minutes in on every run once 2.1.251 started
   // embedding assets as zstd frames. The fix is upstream of the guest:
-  // scripts/make-min-provider.cjs now DECOMPRESSES those rows on the runner, so the
+  // scripts/probe/make-min-provider.cjs now DECOMPRESSES those rows on the runner, so the
   // provider this guest receives carries none.
   'netbsd-sparc': 'minimised',
 };
@@ -958,7 +958,7 @@ test('every leg that carves inside a guest VM accounts for its zstd', () => {
       // 'minimised' is only true while make-min-provider actually inflates the frames it
       // copies. If that is ever reverted, this leg is back to needing a decoder it cannot
       // have, and the gate must say so rather than keep documenting a stale answer.
-      const min = fs.readFileSync(path.join(REPO, 'scripts', 'make-min-provider.cjs'), 'utf8');
+      const min = fs.readFileSync(path.join(REPO, 'scripts', 'probe', 'make-min-provider.cjs'), 'utf8');
       assert.match(min, ZSTD_INFLATE_CALL,
         `${l.leg}: ZSTD_SOURCE says 'minimised', but make-min-provider no longer decompresses the `
         + 'zstd rows it copies — this guest has no zstd and cannot carve compressed rows.');
@@ -999,7 +999,7 @@ test('every leg that carves inside a guest VM accounts for its zstd', () => {
 // pattern never matched anything" — and this is the difference between those two claims,
 // made executable.
 test('zstd-row accounting mechanism: the "minimised" check fires when the row is ABSENT or WRONG', () => {
-  const real = fs.readFileSync(path.join(REPO, 'scripts', 'make-min-provider.cjs'), 'utf8');
+  const real = fs.readFileSync(path.join(REPO, 'scripts', 'probe', 'make-min-provider.cjs'), 'utf8');
   assert.match(real, ZSTD_INFLATE_CALL,
     'sanity: the real make-min-provider.cjs must still carry the call this gate looks for — '
     + 'if this fails, the file changed and the two checks below are proving nothing');

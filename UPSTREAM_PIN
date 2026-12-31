@@ -45,7 +45,7 @@
 #            here about booting it; only that the step the pin exists for now passes.
 #
 #   2.1.283  THE PIN from 2026-09-26 to 2026-11-21. CARVES, MERGES AND COMPILES (2026-09-26,
-#            darwin-arm64, real engine): scripts/carve-probe.mjs, run while the pin was
+#            darwin-arm64, real engine): scripts/probe/carve-probe.mjs, run while the pin was
 #            still 2.1.251, staged 3 merged groups (3, 51, 4; 18 residual requires
 #            removed) and compiled all 2193 staged modules under tjs. Its Bun is 1.4.3, as
 #            2.1.278's, but another build (revision 7c1d0ed2 where 2.1.278's is 8c28b316).
@@ -130,21 +130,21 @@
 #
 # CORRECTED 2026-09-26, by measurement: the merger has since learned both spellings
 # (libexec/scc-merge.cjs: a unicode escape is part of its identifier; a member-modifier
-# CHAIN like `static get` protects the member name). scripts/carve-probe.mjs on the real
+# CHAIN like `static get` protects the member name). scripts/probe/carve-probe.mjs on the real
 # darwin-arm64 2.1.257 now CARVES: 3 merged groups (7, 114, 5), all 1680 staged modules
 # compiled under tjs. On 2.1.283 the two sites sit in two modules, chunk-9yjanq6m.js and
 # chunk-hzevqd7x.js, neither in a merged group.
 #
 # So, as measured: "we cannot build from newer" held at .252 (2026-09-03), .257
 # (2026-09-01) and .261 (2026-09-04), all before the merger learned those spellings. Since
-# then each version tried has carved, merged and compiled (scripts/carve-probe.mjs,
+# then each version tried has carved, merged and compiled (scripts/probe/carve-probe.mjs,
 # darwin-arm64, real engine): .251, .252, .257 and .278 on 2026-09-22 (a41df80, 73eb692),
 # and on 2026-09-26 .251 and .252 (1839 modules, groups 7/99/5 each), .257 (1680, 7/114/5),
 # .274 (1894, 8/4/59/5), .275 (1929, 8/4/60/5), .281 (2084, 3/6/63/4), .282 (2112, 3/51/4)
 # and .283 (above). This record holds no carve of the other versions from .253 to .282
 # (.270 was only extracted).
 #
-# THE STANDING ANSWER, kept honest by scripts/carve-probe.mjs (upstream-drift.yml's
+# THE STANDING ANSWER, kept honest by scripts/probe/carve-probe.mjs (upstream-drift.yml's
 # `carve` job). This is the outcome someone MEASURED for newer-than-pin upstream; the
 # probe compares each day's real carve+merge+compile against it and goes red on either
 # change — it started working, or it fails somewhere/something new. The version is

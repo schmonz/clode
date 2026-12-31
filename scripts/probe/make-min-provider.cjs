@@ -17,10 +17,10 @@
 // Used by BOTH the CI build-leg (qemu-* smoke provider staging) and the local
 // docker-loop harness — keep it here (committed) so neither forks the logic.
 //
-// Usage: node scripts/make-min-provider.cjs <real-provider> <out-min-provider>
+// Usage: node scripts/probe/make-min-provider.cjs <real-provider> <out-min-provider>
 const fs = require('node:fs');
 const path = require('node:path');
-const { carveBlocks } = require(path.join(__dirname, '..', 'libexec', 'bundle-carve.cjs'));
+const { carveBlocks } = require(path.join(__dirname, '..', '..', 'libexec', 'bundle-carve.cjs'));
 
 // ZSTD FRAME MAGIC. Named here rather than imported because bun-graph keeps its copy
 // private; four bytes duplicated is cheaper than a new export, and the self-check below
@@ -30,7 +30,7 @@ const isZstdFrame = (b) => b.length >= 4 && ZSTD_MAGIC.every((m, i) => b[i] === 
 
 const [, , inPath, outPath] = process.argv;
 if (!inPath || !outPath) {
-  console.error('usage: node scripts/make-min-provider.cjs <in-provider> <out-min-provider>');
+  console.error('usage: node scripts/probe/make-min-provider.cjs <in-provider> <out-min-provider>');
   process.exit(2);
 }
 
@@ -46,7 +46,7 @@ if (!inPath || !outPath) {
 //     [name]\0[contents]\0   with contents at name.off + name.len + 1
 // and the whole file is laid out base=0, so every offset is a file offset.
 function writeMinSplitProvider(inPath, outPath) {
-  const bg = require(path.join(__dirname, '..', 'libexec', 'bun-graph.cjs'));
+  const bg = require(path.join(__dirname, '..', '..', 'libexec', 'bun-graph.cjs'));
   const { loadGraphFull } = bg;
   const g = loadGraphFull(inPath);
   const src = fs.readFileSync(inPath);
@@ -83,7 +83,7 @@ function writeMinSplitProvider(inPath, outPath) {
   // copy of a decision that has already been wrong twice, and the one copy CI actually builds
   // from — every leg minimises. Declaring a new loader as served now reaches the minimiser for
   // free; declaring one excluded keeps it dropped here, deliberately, exactly as loader 10 is.
-  const { LOADER_POLICY } = require(path.join(__dirname, '..', 'libexec', 'extract-claude-js.cjs'));
+  const { LOADER_POLICY } = require(path.join(__dirname, '..', '..', 'libexec', 'extract-claude-js.cjs'));
   const KEEP = new Set(Object.keys(LOADER_POLICY)
     .filter((n) => LOADER_POLICY[n] !== 'excluded').map(Number));
   const rows = g.rows.filter((r) => KEEP.has(r.loader));
@@ -184,7 +184,7 @@ function writeMinSplitProvider(inPath, outPath) {
            inflated, bytes: out.length, entry: g.entryName, from: src.length };
 }
 
-const { isSplitBundle, providerFacts, providerFactsHeader } = require(path.join(__dirname, '..', 'libexec', 'extract-claude-js.cjs'));
+const { isSplitBundle, providerFacts, providerFactsHeader } = require(path.join(__dirname, '..', '..', 'libexec', 'extract-claude-js.cjs'));
 // providerFacts (extract-claude-js.cjs) of the source and of the minimised provider must be the same object.
 function factsSurvive() {
   const src = JSON.stringify(providerFacts(inPath));
@@ -209,7 +209,7 @@ if (isSplitBundle(inPath)) {
   // MODULE count worked only while every row was a module; the moment text assets were
   // kept, the check failed on a provider that was in fact perfect — and a self-check that
   // cries wolf is one people learn to pass by deleting.
-  const bg = require(path.join(__dirname, '..', 'libexec', 'bun-graph.cjs'));
+  const bg = require(path.join(__dirname, '..', '..', 'libexec', 'bun-graph.cjs'));
   const check = bg.loadGraph(outPath);
   const checkAssets = bg.loadAssets(outPath);
   if (check.size !== r.modules || checkAssets.size !== r.assets) {

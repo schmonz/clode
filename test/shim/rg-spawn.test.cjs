@@ -537,7 +537,7 @@ test('isRgExe: rg by basename, with any PATHEXT extension, either separator, a d
   }
 });
 
-// CLODE_RG_DEBUG: one parseable line per rg call (scripts/rg-inventory.mjs reads them), for the calls
+// CLODE_RG_DEBUG: one parseable line per rg call (scripts/probe/rg-inventory.mjs reads them), for the calls
 // quaude's rg answers itself too: `=> quaude's rg over <ugrep>`, or `!! untranslatable <flag>`.
 test('CLODE_RG_DEBUG: a search quaude\'s rg answers, and one it refuses, each print the parseable line', posixExec, () => {
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'rg-debug-')));

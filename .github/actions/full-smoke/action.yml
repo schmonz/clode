@@ -71,13 +71,13 @@ runs:
         V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
         echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
         npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-        node scripts/record-provider.mjs
+        node scripts/probe/record-provider.mjs
 
     - name: Full smoke — the builder builds the product (ephemeral, NEVER uploaded)
       shell: bash
       run: |
         set -uo pipefail
-        PROV="$(node scripts/stage-provider.mjs)" || exit 1
+        PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
         echo "provider: $PROV"
         set -e
         # .exe ON WINDOWS, and it has to be here rather than in clode. The probes
@@ -102,7 +102,7 @@ runs:
         #   sse    every POST went to /[object Object]
         # Hermetic: a local mock server, no network and no credentials. Asserts on
         # what ARRIVED, because the SSE failure was invisible from the client side.
-        node scripts/mcp-transport-probe.mjs "$SMOKE" --transport=sse
+        node scripts/probe/mcp-transport-probe.mjs "$SMOKE" --transport=sse
         # rg usage, on the same binary. We translate rg to portable applets ON
         # PURPOSE (rg is Rust and cannot exist everywhere quaude does; ugrep and
         # bfs can), and that bargain holds only while we can translate what
@@ -114,5 +114,5 @@ runs:
         # the HOST, not about upstream — the gate now says which, and refuses to
         # call an unobserved run an upstream change. --allow-untranslated is set
         # only where an applet genuinely cannot exist (see the applets step).
-        node scripts/rg-inventory.mjs "$SMOKE" ${{ steps.applets.outputs.allow }}
+        node scripts/probe/rg-inventory.mjs "$SMOKE" ${{ steps.applets.outputs.allow }}
         rm -f "$SMOKE"   # quaude is derived work: ephemeral, never leaves the runner

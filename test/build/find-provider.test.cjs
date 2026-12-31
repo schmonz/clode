@@ -1,5 +1,5 @@
 'use strict';
-// scripts/find-provider.mjs — locating the Bun provider binary CI oracles diff against.
+// scripts/probe/find-provider.mjs — locating the Bun provider binary CI oracles diff against.
 //
 // This replaced a find(1) one-liner copy-pasted at six sites in ci.yml. Two things
 // were wrong with it, and both are pinned here:
@@ -23,7 +23,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const SCRIPT = path.resolve(__dirname, '../../scripts/find-provider.mjs');
+const SCRIPT = path.resolve(__dirname, '../../scripts/probe/find-provider.mjs');
 const BIG = 21 * 1024 * 1024;
 
 // ASK npm where the global root is, do not assume it. On POSIX a prefix means
@@ -132,7 +132,7 @@ test('an empty scope reports the root, the scope contents, and what it wanted', 
 // the slowest job in the matrix. The user: "I would like it to apply equally to all
 // platforms unless there's a specific good reason not to."
 //
-// So: BUILDING stages through scripts/stage-provider.mjs (resolve + minimise, one
+// So: BUILDING stages through scripts/probe/stage-provider.mjs (resolve + minimise, one
 // failure policy). INSPECTING uses find-provider.mjs directly, because the minimiser
 // deliberately drops what inspection reports on (measured: real provider
 // embedded_assets=16 napi=8; minimised 0/0). The exception is about PURPOSE, and the
@@ -156,12 +156,12 @@ test('every provider lookup in .github goes through the right one of the two', (
     const rel = path.relative(root, f).split(path.sep).join('/');
     const y = fs.readFileSync(f, 'utf8');
     if (/find "\$\(npm root -g\)/.test(y)) handRolled.push(rel);
-    const finds = (y.match(/scripts\/find-provider\.mjs/g) || []).length;
-    staged += (y.match(/scripts\/stage-provider\.mjs/g) || []).length;
+    const finds = (y.match(/scripts\/probe\/find-provider\.mjs/g) || []).length;
+    staged += (y.match(/scripts\/probe\/stage-provider\.mjs/g) || []).length;
     if (finds && !INSPECTION_ONLY.has(rel)) unstaged.push(`${rel} (${finds})`);
     // A build path must never reach the minimiser itself: that is how two call sites
     // acquired two different opinions about whether its failure mattered.
-    if (/scripts\/make-min-provider\.cjs/.test(y)) direct.push(rel);
+    if (/scripts\/probe\/make-min-provider\.cjs/.test(y)) direct.push(rel);
   }
 
   assert.deepStrictEqual(handRolled, [],
@@ -169,7 +169,7 @@ test('every provider lookup in .github goes through the right one of the two', (
     + 'walk yields first, which upstream can change without telling us');
   assert.deepStrictEqual(unstaged, [],
     'a BUILD path calls find-provider.mjs directly, so it skips minimising and this '
-    + 'platform is now a special case. Use scripts/stage-provider.mjs, or add the file '
+    + 'platform is now a special case. Use scripts/probe/stage-provider.mjs, or add the file '
     + 'to INSPECTION_ONLY with a written reason about PURPOSE, not about the platform');
   assert.deepStrictEqual(direct, [],
     'a workflow calls make-min-provider.cjs directly. Go through stage-provider.mjs so '
@@ -184,12 +184,12 @@ test('every provider lookup in .github goes through the right one of the two', (
 // which is the same shape as the openindiana-by-name exemption and the two hardcoded
 // leg names. This asserts the exception still has a reason, from the file itself.
 test('the inspection exception names a reason, and the reason is about purpose', () => {
-  const src = fs.readFileSync(path.resolve(__dirname, '../..', 'scripts', 'stage-provider.mjs'), 'utf8');
+  const src = fs.readFileSync(path.resolve(__dirname, '../..', 'scripts', 'probe', 'stage-provider.mjs'), 'utf8');
   assert.match(src, /INSPECTS/, 'stage-provider must say what the exception is FOR');
   assert.match(src, /embedded_assets/, 'and cite the measurement that makes it real');
   for (const rel of INSPECTION_ONLY) {
     const y = fs.readFileSync(path.resolve(__dirname, '../..', '.github', rel), 'utf8');
-    assert.match(y, /scripts\/find-provider\.mjs/,
+    assert.match(y, /scripts\/probe\/find-provider\.mjs/,
       `${rel} is exempted from staging but no longer looks up a provider at all — `
       + 'drop it from INSPECTION_ONLY rather than leaving a stale exemption');
   }
@@ -227,11 +227,11 @@ test('of two installed copies, the one at the wrapper\'s version wins over a big
   assert.match(slash(r.stdout.trim()), /\/@anthropic-ai\/claude-code\/node_modules\//);
 });
 
-// THE INSTRUMENT MUST NOT CHANGE UNDER US (CI 45354661143 / 45381323279): scripts/record-provider.mjs writes the
-// installed provider's path, size and SHA-256 to $GITHUB_ENV right after the pin's install; scripts/stage-provider.mjs
+// THE INSTRUMENT MUST NOT CHANGE UNDER US (CI 45354661143 / 45381323279): scripts/probe/record-provider.mjs writes the
+// installed provider's path, size and SHA-256 to $GITHUB_ENV right after the pin's install; scripts/probe/stage-provider.mjs
 // refuses a provider that no longer matches, by name, before it decodes anything.
-const RECORD = path.resolve(__dirname, '../../scripts/record-provider.mjs');
-const STAGE = path.resolve(__dirname, '../../scripts/stage-provider.mjs');
+const RECORD = path.resolve(__dirname, '../../scripts/probe/record-provider.mjs');
+const STAGE = path.resolve(__dirname, '../../scripts/probe/stage-provider.mjs');
 
 test('record-provider writes what stage-provider checks, and a rewritten provider is refused by name', () => {
   const dir = fixture({ [`@anthropic-ai/claude-code/node_modules/${pkg}/${exe}`]: BIG });

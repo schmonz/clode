@@ -1,7 +1,7 @@
 // What rg calls does the CURRENT bundle actually make, and can we still translate
 // every one of them?
 //
-//   node scripts/rg-inventory.mjs <binary> [--update] [--verbose]
+//   node scripts/probe/rg-inventory.mjs <binary> [--update] [--verbose]
 //                                          [--allow-untranslated]
 //
 // WHY THIS EXISTS. We translate rg to portable applets on purpose — rg is Rust and
@@ -38,10 +38,10 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 // A cosmo .com quaude is an APE: POSIX execve answers ENOEXEC, and only the shell's fallback runs it.
-const { apeCmd } = createRequire(import.meta.url)('../libexec/ape-exec.cjs');
+const { apeCmd } = createRequire(import.meta.url)('../../libexec/ape-exec.cjs');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const GOLDEN = path.join(HERE, '..', 'test/shim-surface/rg-calls-golden.json');
+const GOLDEN = path.join(HERE, '..', '..', 'test/shim-surface/rg-calls-golden.json');
 
 const argv = process.argv.slice(2);
 const binary = argv.find((a) => !a.startsWith('--'));
@@ -245,7 +245,7 @@ if (added.length || gone.length) {
   for (const g of gone) console.error(`  - ${g}`);
   console.error('\nA NEW call may be translated correctly and still mean something '
     + 'different from what we assume. Check each one against the routing spec, then '
-    + 'refresh with: node scripts/rg-inventory.mjs <binary> --update');
+    + 'refresh with: node scripts/probe/rg-inventory.mjs <binary> --update');
   dumpChildErr();
   process.exit(1);
 }

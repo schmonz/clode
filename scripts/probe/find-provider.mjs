@@ -41,7 +41,7 @@ const NAMES = new Set(['claude', 'claude.exe']);
 // already exists to solve it, with a header saying so.
 function globalRoot() {
   const require = createRequire(import.meta.url);
-  const { npmCliPath } = require('./lib/npm-cli.cjs');
+  const { npmCliPath } = require('../lib/npm-cli.cjs');
   try {
     const cli = npmCliPath({ prefix: 'find-provider' });
     return execFileSync(process.execPath, [cli, 'root', '-g'], { encoding: 'utf8' }).trim();

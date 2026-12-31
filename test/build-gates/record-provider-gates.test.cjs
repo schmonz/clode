@@ -1,5 +1,5 @@
 'use strict';
-// The gate inside `scripts/record-provider.mjs`: every native Claude Code a CI job installs is recorded (path, size,
+// The gate inside `scripts/probe/record-provider.mjs`: every native Claude Code a CI job installs is recorded (path, size,
 // SHA-256) right after the install, and a job that records an oracle holds it to the record at its end
 // (`--verify`), so a native rewritten mid-job (CI 45354661143: a self-update, the first suspect) is a refusal by name.
 //
@@ -8,14 +8,14 @@
 // install with no record is an instrument nothing can hold to anything. This is that census, and its control.
 //
 // THE RULE, over .github/**/*.yml: every `npm i|install` of an @anthropic-ai/claude-code package with -g or --prefix
-// is followed within 8 lines by `scripts/record-provider.mjs` (bare for the global provider, `--as NAME` for one
+// is followed within 8 lines by `scripts/probe/record-provider.mjs` (bare for the global provider, `--as NAME` for one
 // installed on its own, NAME upper-snake), or has a `no-record: <reason>` comment within the 4 lines before it (a job
 // that only carves the bytes and never runs a native). A workflow that records an oracle with --as also runs a bare
 // `record-provider.mjs --verify`. The literal relative require below is load-bearing for the population sweep.
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { NAME_RE } = require('../../scripts/record-provider.mjs');
+const { NAME_RE } = require('../../scripts/probe/record-provider.mjs');
 const { RECORDED_INSTRUMENTS } = require('../lib/env-indirect.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -57,12 +57,12 @@ function scan(files, known = RECORDED_INSTRUMENTS) {
       const ok = prefix ? /record-provider\.mjs --as \S+/.test(after) : /record-provider\.mjs(?!\s+--)/.test(after);
       if (!ok) {
         findings.push(`${rel}:${i + 1}: installs a native Claude Code and records nothing after it `
-          + `(${prefix ? 'node scripts/record-provider.mjs --as NAME "$BIN"' : 'node scripts/record-provider.mjs'}), `
+          + `(${prefix ? 'node scripts/probe/record-provider.mjs --as NAME "$BIN"' : 'node scripts/probe/record-provider.mjs'}), `
           + `so nothing can tell if a test rewrote it: ${line.trim().slice(0, 120)}`);
       }
     });
     if (recordsAs && !/record-provider\.mjs --verify\s*$/m.test(text)) {
-      findings.push(`${rel}: records an instrument with --as but never runs \`node scripts/record-provider.mjs --verify\``);
+      findings.push(`${rel}: records an instrument with --as but never runs \`node scripts/probe/record-provider.mjs --verify\``);
     }
   }
   const jobFindings = scanJobs(files);
@@ -73,7 +73,7 @@ function scan(files, known = RECORDED_INSTRUMENTS) {
 // PER JOB (2026-11-25): a record nothing holds the job to is only half the instrument. 13 jobs recorded the provider
 // and never verified it, so a rewrite after the last stage-provider read went unseen. Every job that records (a
 // `record-provider.mjs` line, or a `uses: ./.github/actions/<x>` whose action.yml records) runs a bare
-// `node scripts/record-provider.mjs --verify` in a step with `if: ${{ !cancelled() }}` (a red step above must not skip
+// `node scripts/probe/record-provider.mjs --verify` in a step with `if: ${{ !cancelled() }}` (a red step above must not skip
 // it), after its last record, and no step after it runs node, npm or claude (it judges the whole job).
 const RECORD = /record-provider\.mjs(?!\s+--verify)/;
 const VERIFY = /record-provider\.mjs --verify\s*$/m;
@@ -117,7 +117,7 @@ function scanJobs(files) {
       examined++;
       const where = `${rel} job ${job.id} (line ${job.line})`;
       const v = steps.findIndex((s) => VERIFY.test(s));
-      if (v < 0) { findings.push(`${where}: records a native and never runs a bare \`node scripts/record-provider.mjs --verify\``); continue; }
+      if (v < 0) { findings.push(`${where}: records a native and never runs a bare \`node scripts/probe/record-provider.mjs --verify\``); continue; }
       if (v < records[records.length - 1]) findings.push(`${where}: its --verify step comes before its last record`);
       if (!/if:\s*\$\{\{\s*!cancelled\(\)\s*\}\}/.test(steps[v])) findings.push(`${where}: its --verify step lacks \`if: \${{ !cancelled() }}\`, so a red step above skips it`);
       const later = steps.slice(v + 1).filter((s) => AFTER_VERIFY.test(s.split('\n').filter((l) => /^\s*(?:run:|  +\S)/.test(l) && !/^\s*(?:name|if|uses|with|path|name):/.test(l)).join('\n')));
@@ -146,7 +146,7 @@ guardTests(defineGuard({
     ].join('\n');
     const pin = '        run: |\n          npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3\n          echo done\n';
     const filler = Array.from({ length: 15 }, (_, i) => ({ rel: `f${i}.yml`,
-      text: `          npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3\n          node scripts/record-provider.mjs\n` }));
+      text: `          npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3\n          node scripts/probe/record-provider.mjs\n` }));
     return [{ rel: 'oracle.yml', text: oracle }, { rel: 'pin.yml', text: pin }, ...filler];
   },
 }));
@@ -156,25 +156,25 @@ const assert = require('node:assert');
 test('record-provider census: what it passes over and what it names', () => {
   const ok = (text) => scan([{ rel: 'x.yml', text }]).findings;
   assert.deepStrictEqual(ok('# no-record: carves only\nnpm i -g @anthropic-ai/claude-code@next'), []);
-  assert.deepStrictEqual(ok('npm i --prefix "$D" @anthropic-ai/claude-code-linux-x64@1\nnode scripts/record-provider.mjs --as RG_ORACLE "$N"\nnode scripts/record-provider.mjs --verify'), []);
-  assert.strictEqual(ok('npm i --prefix "$D" @anthropic-ai/claude-code-linux-x64@1\nnode scripts/record-provider.mjs').length, 1, 'a --prefix install needs --as');
-  assert.strictEqual(ok('npm i --prefix "$D" @anthropic-ai/claude-code-linux-x64@1\nnode scripts/record-provider.mjs --as RG_ORACLE "$N"').length, 1, '--as with no --verify');
-  assert.strictEqual(ok('npm i --prefix "$D" @anthropic-ai/claude-code-linux-x64@1\nnode scripts/record-provider.mjs --as NEW_ONE "$N"\nnode scripts/record-provider.mjs --verify').length, 1, 'an --as NAME with no verdicts');
-  assert.strictEqual(ok('npm i -g @anthropic-ai/claude-code@1\nnode scripts/record-provider.mjs --verify').length, 1, 'a verify is not a record');
+  assert.deepStrictEqual(ok('npm i --prefix "$D" @anthropic-ai/claude-code-linux-x64@1\nnode scripts/probe/record-provider.mjs --as RG_ORACLE "$N"\nnode scripts/probe/record-provider.mjs --verify'), []);
+  assert.strictEqual(ok('npm i --prefix "$D" @anthropic-ai/claude-code-linux-x64@1\nnode scripts/probe/record-provider.mjs').length, 1, 'a --prefix install needs --as');
+  assert.strictEqual(ok('npm i --prefix "$D" @anthropic-ai/claude-code-linux-x64@1\nnode scripts/probe/record-provider.mjs --as RG_ORACLE "$N"').length, 1, '--as with no --verify');
+  assert.strictEqual(ok('npm i --prefix "$D" @anthropic-ai/claude-code-linux-x64@1\nnode scripts/probe/record-provider.mjs --as NEW_ONE "$N"\nnode scripts/probe/record-provider.mjs --verify').length, 1, 'an --as NAME with no verdicts');
+  assert.strictEqual(ok('npm i -g @anthropic-ai/claude-code@1\nnode scripts/probe/record-provider.mjs --verify').length, 1, 'a verify is not a record');
   assert.deepStrictEqual(ok('npm ci --prefix deps/claude\nnpm pack "@anthropic-ai/claude-code-linux-x64@1"'), [], 'not an install of a native');
 });
 
 test('record-provider census, per job: every recording job verifies at its end, whatever happened above', () => {
   const job = (...steps) => `jobs:\n  j:\n    runs-on: x\n    steps:\n${steps.map((s) => `      - ${s}`).join('\n')}\n`;
-  const rec = 'run: node scripts/record-provider.mjs';
-  const ver = 'name: v\n        if: ${{ !cancelled() }}\n        run: node scripts/record-provider.mjs --verify';
+  const rec = 'run: node scripts/probe/record-provider.mjs';
+  const ver = 'name: v\n        if: ${{ !cancelled() }}\n        run: node scripts/probe/record-provider.mjs --verify';
   const f = (text, extra = []) => scanJobs([{ rel: '.github/workflows/w.yml', text }, ...extra]).findings;
   assert.deepStrictEqual(f(job(rec, 'run: node test/x.cjs', ver, 'uses: actions/upload-artifact@v4\n        with:\n          path: x')), []);
   assert.match(f(job(rec, 'run: node test/x.cjs')).join(), /never runs a bare/, 'the 13 jobs as they were');
-  assert.match(f(job(rec, 'name: v\n        run: node scripts/record-provider.mjs --verify')).join(), /lacks/);
+  assert.match(f(job(rec, 'name: v\n        run: node scripts/probe/record-provider.mjs --verify')).join(), /lacks/);
   assert.match(f(job(ver, rec)).join(), /before its last record/);
   assert.match(f(job(rec, ver, 'run: node test/late.cjs')).join(), /after its --verify/);
-  const action = { rel: '.github/actions/leg/action.yml', text: 'runs:\n  steps:\n    - run: node scripts/record-provider.mjs\n' };
+  const action = { rel: '.github/actions/leg/action.yml', text: 'runs:\n  steps:\n    - run: node scripts/probe/record-provider.mjs\n' };
   assert.match(f(job('uses: ./.github/actions/leg'), [action]).join(), /never runs a bare/, 'a record inside a local composite action');
   assert.deepStrictEqual(f(job('uses: ./.github/actions/other'), [action]), [], 'an action that records nothing');
 });

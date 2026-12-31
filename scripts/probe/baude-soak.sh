@@ -2,7 +2,7 @@
 # baude-soak.sh — run a command N times and count how each run came out. The reliability gate for baude: Claude
 # Code under Blink must reach the expected result in at least 99 of 100 runs.
 #
-#   sh scripts/baude-soak.sh [-n N] [-t SECONDS] [-e EXPECT_RC] [-m EXPECT_REGEX] -o OUT.tsv -- CMD [ARGS...]
+#   sh scripts/probe/baude-soak.sh [-n N] [-t SECONDS] [-e EXPECT_RC] [-m EXPECT_REGEX] -o OUT.tsv -- CMD [ARGS...]
 #
 #   -n N            runs, sequential (default 1)
 #   -t SECONDS      a run still going after this long is a hang (default 90)

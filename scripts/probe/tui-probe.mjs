@@ -2,15 +2,15 @@
 // TUI probe — drive a built quaude interactively under a REAL pty and report
 // RECIPE row D1 (/quit exits cleanly).
 //
-// Companion to scripts/floor-probe.mjs, which covers A1/B1/B4/C1/G7 by driving
+// Companion to scripts/probe/floor-probe.mjs, which covers A1/B1/B4/C1/G7 by driving
 // `-p`. D1 cannot be reached that way: "/quit exits cleanly" is a property of the
 // interactive TUI, and the bug it guards (the O_NONBLOCK sync-open wedge) only
 // shows up with a controlling terminal. This lived as a scratch file for a while
 // and was lost to temp reaping, which made D1 needlessly expensive to re-establish
 // — hence it is committed.
 //
-//   node scripts/tui-probe.mjs --bin <path>                       # this box
-//   node scripts/tui-probe.mjs --bin <remote-path> \
+//   node scripts/probe/tui-probe.mjs --bin <path>                       # this box
+//   node scripts/probe/tui-probe.mjs --bin <remote-path> \
 //        --ssh 'ssh -tt -p 2230 user@host sh' --mock-host 10.0.2.2
 //
 // HERMETIC and OFFLINE: a canned mock served from HERE. No credentials anywhere;
@@ -66,7 +66,7 @@ function startMock() {
 // optional: without the key pre-approved (last 20 chars, as the bundle stores it)
 // the TUI stops on "Do you want to use this API key?" and swallows every
 // keystroke — which reads exactly like a hang.
-const { trustKey } = createRequire(import.meta.url)('./trust-key.cjs');
+const { trustKey } = createRequire(import.meta.url)('../trust-key.cjs');
 const profile = (cwdKey, platform = process.platform) => JSON.stringify({
   hasCompletedOnboarding: true,
   customApiKeyResponses: { approved: ['sk-ant-tui'], rejected: [] },
@@ -123,8 +123,8 @@ function sshPipe(parts, script) {
     cleanup = async () => { await sshPipe(setup, `rm -rf ${sq(`${home}/..`)}\n`); };
   } else {
     const require_ = createRequire(import.meta.url);
-    const { harnessDir } = require_(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'scripts', 'platform-tag.cjs'));
-    const pty = require_(path.join(harnessDir(path.join(path.dirname(fileURLToPath(import.meta.url)), '..')), 'node_modules', 'node-pty'));
+    const { harnessDir } = require_(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'scripts', 'platform-tag.cjs'));
+    const pty = require_(path.join(harnessDir(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..')), 'node_modules', 'node-pty'));
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'tui-probe-'));
     const home = path.join(dir, 'home'); fs.mkdirSync(home, { recursive: true });
     const cwd = fs.realpathSync(fs.mkdtempSync(path.join(dir, 'work-')));

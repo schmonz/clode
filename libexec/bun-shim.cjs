@@ -1108,7 +1108,7 @@ function _rgAppletMissing(cmd, applet, { debug = true } = {}) {
 //   clode rg-debug: <rg argv> !! untranslatable <flag>      a flag quaude's rg refuses by name
 //
 // The verdict used to be printed ONLY on the success path, which made the
-// observer (scripts/rg-inventory.mjs) blind on exactly the hosts where
+// observer (scripts/probe/rg-inventory.mjs) blind on exactly the hosts where
 // something was wrong: no ugrep/bfs meant zero lines matched, so the gate saw
 // zero calls and blamed upstream for "changing its rg usage" when in truth it
 // had observed nothing at all. Every CI runner is such a host. Which rg calls

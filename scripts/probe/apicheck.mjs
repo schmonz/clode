@@ -25,7 +25,7 @@ import path from 'node:path';
 import os from 'node:os';
 
 const require = createRequire(import.meta.url);
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const models = require(path.join(REPO, 'test', 'lib', 'oracle-models.cjs'));
 const debugGate = require(path.join(REPO, 'test', 'lib', 'debug-log-gate.cjs'));
 const TIMEOUT = 60000;

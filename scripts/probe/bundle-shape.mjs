@@ -13,7 +13,7 @@
 // install size and cold start, not as architecture. So the useful thing is not to model any
 // one shape, it is to notice the shape moving.
 //
-//   node scripts/bundle-shape.mjs <claude-binary> [version-label]
+//   node scripts/probe/bundle-shape.mjs <claude-binary> [version-label]
 //
 // THE FIELD THAT MATTERS MOST is jsExtractable. Everything clode does rests on the container
 // holding real JavaScript. Bun can emit JSC BYTECODE instead (bun build --bytecode), and
@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { loadGraph, loadAssets } = require(path.join(here, '..', 'libexec', 'bun-graph.cjs'));
+const { loadGraph, loadAssets } = require(path.join(here, '..', '..', 'libexec', 'bun-graph.cjs'));
 
 export const FIELDS = [
   'version', 'binMB', 'jsExtractable', 'modules', 'chunks', 'assets',

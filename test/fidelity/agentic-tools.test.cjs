@@ -47,7 +47,7 @@ function mockEnv(dir, url) {
 // view of the tool's output, and nothing else. NOT a substring search of the request body:
 // every follow-up also carries the assistant's own tool_use block, so a marker spelled in the
 // tool's INPUT (`pattern: MARK`, `echo A`) "came back" whether or not the tool ran (f4d763d;
-// scripts/floor-probe.mjs's B1/B4 were corrected the same way in b4ff3f2). Each judgment is
+// scripts/probe/floor-probe.mjs's B1/B4 were corrected the same way in b4ff3f2). Each judgment is
 // one function, run first through assertFailsOnMissingOutput (it must FAIL with the output
 // missing and the command text present) and then on the real mock. The private reader this
 // file kept joined every tool_result for the id across all requests and turns; the shared one

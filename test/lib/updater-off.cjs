@@ -5,7 +5,7 @@
 // WHY. linux-x64-pty (CI 45354661143, 45381323279) installed the pinned native with `npm i -g` at 11:13; at 12:06 the
 // step that staged it found a binary it could not decode. In between the job drove that native interactively, and
 // test/lib/tool-driver.cjs's env had no DISABLE_AUTOUPDATER (test/lib/frame-oracle.cjs's always had). An instrument mutated
-// mid-job is the CLASS: scripts/record-provider.mjs now makes a changed provider a named refusal, and this module is the
+// mid-job is the CLASS: scripts/probe/record-provider.mjs now makes a changed provider a named refusal, and this module is the
 // prevention. DISABLE_AUTOUPDATER=1 on BOTH sides (native and quaude): what a turn is judged on is never the updater, and
 // one knob for both keeps the comparison symmetric (quaude's installers are spliced out anyway, notify-only:
 // libexec/extract-claude-js.cjs patchLegacyAutoupdater).

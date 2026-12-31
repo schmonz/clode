@@ -126,7 +126,7 @@ function providerBin(env = process.env) {
 function skipReason(env = process.env) {
   if (providers(env).length) return false;
   // Names only what _providers() actually consults. It used to also list resolveClaudeBin,
-  // scripts/find-provider.mjs and the golden-shas store, none of which selection has read
+  // scripts/probe/find-provider.mjs and the golden-shas store, none of which selection has read
   // since it became pin-exact -- a skip that claims to have looked somewhere it did not.
   const pin = pinnedVersion();
   const stores = [...new Set([storeDir(env), require('../../libexec/clode-paths.cjs').providersDir(env)])]
@@ -143,7 +143,7 @@ function skipReason(env = process.env) {
 // On Windows `npm i -g @anthropic-ai/claude-code` leaves an EXTENSIONLESS shell wrapper
 // at <prefix>/claude next to the real executable. Handing that to a tool that expects a
 // Bun binary produces a confident, wrong diagnosis about the BINARY's format -- on
-// 2026-09-03 it briefly convinced us that scripts/make-min-provider.cjs could not carve
+// 2026-09-03 it briefly convinced us that scripts/probe/make-min-provider.cjs could not carve
 // win32 providers, which the same CI run disproved by minimising a real 217MB win32
 // provider to 43MB in an earlier step.
 //
@@ -236,14 +236,14 @@ function pinnedVersion() {
 const { compareVersions: cmpVersion } = require('../../libexec/version-compare.cjs');
 
 // THE rg ORACLE: providerBin's provider when it RUNS as rg (native's embedded rg answers `--version` under argv0
-// rg), else null. CI's suite hands the tests a MINIMISED carve (scripts/stage-provider.mjs: only clode reads it,
+// rg), else null. CI's suite hands the tests a MINIMISED carve (scripts/probe/stage-provider.mjs: only clode reads it,
 // it cannot run), and a provider for another platform cannot run here either: a test judging against native rg
 // skips on null, naming rgOracleSkip, where it used to spawn the carve and fail (EACCES). A native that can run here and
 // failed THROWS instead, and is asked again the next time; only an answer is kept (scripts/lib/native-oracle.cjs
 // askVersion). Both answers used to be kept here: one start over the 60 s limit skipped the rest of the file (Task 8g).
 //
 // THE INSTALLED NATIVE: a CI job that stages a minimised carve installed the full pinned native first (`npm i -g`), and
-// scripts/record-provider.mjs recorded its path as CLODE_PROVIDER_RECORDED_PATH. Every native-runs row skipped in the
+// scripts/probe/record-provider.mjs recorded its path as CLODE_PROVIDER_RECORDED_PATH. Every native-runs row skipped in the
 // suite rows while that native sat installed beside them (2026-12-07: ~19 tests no job ran). The candidates, in order:
 // the provider the tests are handed, then that one.
 function nativeCandidates(env = process.env) {

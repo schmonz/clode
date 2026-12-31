@@ -1,6 +1,6 @@
 'use strict';
 // In an UNQUOTED heredoc (`<<EOF`, not `<<'EOF'`) the shell expands every `...` and $(...) while it writes the text,
-// comments included: a comment there is the heredoc's text, not the script's. scripts/linux-oracle.sh wrote a script
+// comments included: a comment there is the heredoc's text, not the script's. scripts/probe/linux-oracle.sh wrote a script
 // for its container with `<<EOF` and a comment naming "the job's `npm i -g`", so every run ran `npm i --global` on
 // the HOST, from the checkout (it died of a broken npm, then of EACCES: noise that looked like someone else's,
 // 2026-12-06/07). Every tracked shell script is read here: a backtick in an unquoted heredoc's text, or a $( on a
@@ -66,9 +66,9 @@ guardTests(defineGuard({
   floor: 20,
   read: readScripts,
   scan: scanScripts,
-  // scripts/linux-oracle.sh's line as it was, among enough clean scripts to clear the floor
+  // scripts/probe/linux-oracle.sh's line as it was, among enough clean scripts to clear the floor
   control: () => ({ scripts: [
-    { file: 'scripts/linux-oracle.sh', text: 'cat > "$WORK/inside.sh" <<EOF\n# native oracle (the job\'s `npm i -g` puts it on PATH)\nEOF\n' },
+    { file: 'scripts/probe/linux-oracle.sh', text: 'cat > "$WORK/inside.sh" <<EOF\n# native oracle (the job\'s `npm i -g` puts it on PATH)\nEOF\n' },
     ...Array.from({ length: 20 }, (_, i) => ({ file: `clean-${i}.sh`, text: 'echo ok\n' })),
   ] }),
 }));

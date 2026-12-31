@@ -5,7 +5,7 @@
 //   node scripts/judge-gates.cjs <job-id> <records.jsonl | dir> ...
 //
 // The records are test/cell-reporter.mjs's (one JSON line per finished test), from a local run of that job's own file
-// set: scripts/linux-oracle.sh does node-shim-oracle in its container, scripts/darwin-oracle.sh does
+// set: scripts/probe/linux-oracle.sh does node-shim-oracle in its container, scripts/probe/darwin-oracle.sh does
 // node-shim-oracle-darwin on a Mac. The judgement is test/ci-gates.cjs's checkRan, the one the aggregator runs, with
 // the manifest cut to this job.
 //

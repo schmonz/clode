@@ -4,7 +4,7 @@
 // `clode`, Remote Control failing — that every PTY test skipped, because each starts past first-run with inputs
 // handed in (a seeded profile, CLODE_CLAUDE_BIN, CLODE_TJS). This starts where that person started:
 //
-//   node scripts/first-run.mjs [--release TAG | --tree] [--port 2230] [--host localhost] [--script FILE] [--keep]
+//   node scripts/probe/first-run.mjs [--release TAG | --tree] [--port 2230] [--host localhost] [--script FILE] [--keep]
 //
 // --tree judges THIS tree instead of a release: the guest builds the engine from its sources and blobulates the
 // builder (`stage0.mjs bootstrap`, as the release legs do) from the clode-main bundle built here, in a directory of its
@@ -29,9 +29,9 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
-import { tarballFindings } from './lib/rig-run.mjs';
+import { tarballFindings } from '../lib/rig-run.mjs';
 
-const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const REPO = path.resolve(path.dirname(url.fileURLToPath(import.meta.url)), '..', '..');
 const require = createRequire(import.meta.url);
 const MIN = 60 * 1000;
 const COLS = 80;
@@ -191,7 +191,7 @@ async function main(argv) {
   const listed = sh('tar', ['-tzf', tgz]).stdout.split('\n').filter((f) => f && !f.endsWith('/'));
   const bad = tarballFindings({ files, listed }).findings;
   if (bad.length) die(`refusing to ship the tarball:\n  ${bad.slice(0, 20).join('\n  ')}`);
-  if (!files.includes('scripts/first-run.mjs')) die('scripts/first-run.mjs is not tracked: commit the harness first (only tracked files ship)');
+  if (!files.includes('scripts/probe/first-run.mjs')) die('scripts/probe/first-run.mjs is not tracked: commit the harness first (only tracked files ship)');
 
   const ssh = (cmd, { timeout, input, inherit } = {}) => {
     const r = spawnSync('ssh', ['-p', port, '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', '-o', 'ServerAliveInterval=30', '-o', 'ServerAliveCountMax=10',
@@ -217,13 +217,13 @@ async function main(argv) {
     must(`mkdir ${dir}/repo && tar -xzf ${dir}/src.tgz -C ${dir}/repo`, { timeout: 10 * MIN });
     if (tree) {
       // Send only the platform-independent bundle outputs, including postject.
-      const files = require('./build-graph.cjs').bundleOutputNames().map((name) => 'build/bundle/' + name);
+      const files = require('../build-graph.cjs').bundleOutputNames().map((name) => 'build/bundle/' + name);
       const bt = path.join(local, 'bundle.tgz');
       const t = sh('tar', ['-czf', bt, '-C', REPO, ...files], { env: { ...process.env, COPYFILE_DISABLE: '1' } });
       if (t.status !== 0) die(`tar of build/bundle failed: ${t.stderr}`);
       must(`cat > ${dir}/bundle.tgz && tar -xzf ${dir}/bundle.tgz -C ${dir}/repo`, { timeout: 10 * MIN, input: fs.readFileSync(bt) });
     }
-    const g = ssh(`cd ${dir}/repo && ${scriptFile ? `FIRST_RUN_SCRIPT=${dir}/script.json ` : ''}/opt/pkg/bin/node scripts/first-run.mjs --in-guest ${dir} ${asset}`,
+    const g = ssh(`cd ${dir}/repo && ${scriptFile ? `FIRST_RUN_SCRIPT=${dir}/script.json ` : ''}/opt/pkg/bin/node scripts/probe/first-run.mjs --in-guest ${dir} ${asset}`,
       { timeout: 240 * MIN, inherit: true });
     const outs = ssh(`cd ${dir} && tar -czf - out`, { timeout: 10 * MIN });
     if (outs.status === 0) {

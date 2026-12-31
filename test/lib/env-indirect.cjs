@@ -58,7 +58,7 @@ const BARE_NAME = /(['"`])(CLODE_[A-Z0-9_]+)\1/g;
 
 const KEY_AGNOSTIC = 'key-agnostic';
 
-// Every instrument scripts/record-provider.mjs records in CI (bare: PROVIDER; `--as NAME`: the rest).
+// Every instrument scripts/probe/record-provider.mjs records in CI (bare: PROVIDER; `--as NAME`: the rest).
 const RECORDED_INSTRUMENTS = ['PROVIDER', 'NATIVE_ORACLE', 'RG_ORACLE', 'NATIVE_DARWIN'];
 
 // INDIRECT_SITES — one entry per shipped FILE that reads env by a computed key.
@@ -96,7 +96,7 @@ const INDIRECT_SITES = [
       + 'CLODE_TAR, CLODE_GZIP and CLODE_UNZIP left it 2026-11-27, when every archive moved in process.)',
   },
   {
-    file: 'scripts/record-provider.mjs',
+    file: 'scripts/probe/record-provider.mjs',
     reaches: RECORDED_INSTRUMENTS.flatMap((n) => ['PATH', 'SHA256', 'SIZE'].map((f) => `CLODE_${n}_RECORDED_${f}`)),
     because: 'record() writes, and verifyRecorded() reads, CLODE_<NAME>_RECORDED_{PATH,SHA256,SIZE} for each instrument a '
       + 'CI job installs: PROVIDER (the pin, `npm i -g`) and each native installed on its own (`--as NAME`). '

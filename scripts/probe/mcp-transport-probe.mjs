@@ -3,7 +3,7 @@
 // exists — the build smoke is the natural home, because an env-gated test that
 // does not run in CI protects nothing.
 //
-//   node scripts/mcp-transport-probe.mjs <binary> [--transport sse|ws] [--verbose]
+//   node scripts/probe/mcp-transport-probe.mjs <binary> [--transport sse|ws] [--verbose]
 //
 // WHY A SCRIPT AND NOT ONLY A TEST. test/ci/mcp-transport.test.cjs pins the layers a
 // bug can be caught at without a built binary (MessageEvent semantics, the ws
@@ -23,12 +23,12 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
-const { probeEnv } = createRequire(import.meta.url)('./lib/probe-env.cjs');
+const { probeEnv } = createRequire(import.meta.url)('../lib/probe-env.cjs');
 // A cosmo .com quaude is an APE: POSIX execve answers ENOEXEC, and only the shell's fallback runs it.
-const { apeCmd } = createRequire(import.meta.url)('../libexec/ape-exec.cjs');
+const { apeCmd } = createRequire(import.meta.url)('../../libexec/ape-exec.cjs');
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
-const FIXTURES = path.join(HERE, '..', 'test/fixtures/mcp');
+const FIXTURES = path.join(HERE, '..', '..', 'test/fixtures/mcp');
 
 const argv = process.argv.slice(2);
 const binary = argv.find((a) => !a.startsWith('--'));

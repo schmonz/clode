@@ -7,7 +7,7 @@
 // three causes: the live checks matched their marker against the WHOLE follow-up request
 // body. That body also carries the assistant's own tool_use, which spells the command, so a
 // marker the command spells (`echo MARK`, `pattern: MARK`) "came back" whether or not the
-// tool ran. Such a check cannot fail on missing output. b4ff3f2 (scripts/floor-probe.mjs B1
+// tool ran. Such a check cannot fail on missing output. b4ff3f2 (scripts/probe/floor-probe.mjs B1
 // and B4) and f4d763d (test/fidelity/agentic-tools.test.cjs's Grep, multi-turn and hook rows)
 // fixed five of them by hand. Five more still judged the raw body the day this guard was
 // written, and none of the tree's live checks carried a control.
@@ -579,7 +579,7 @@ const CONTROL_SOURCES = [
     '  assert.ok(followUp.body.includes(MARK));',
     '});',
   ) },
-  // scripts/floor-probe.mjs row B1 before b4ff3f2, verbatim (wrapped in its CHECKS array).
+  // scripts/probe/floor-probe.mjs row B1 before b4ff3f2, verbatim (wrapped in its CHECKS array).
   { file: 'history/floor-probe-b1-before-b4ff3f2.mjs', text: lines(
     'const CHECKS = [',
     '  {',

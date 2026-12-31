@@ -1424,7 +1424,7 @@ async function clodeBuildIn(args, opts) {
   const env = opts.env || process.env;
   // THE BUILD'S STDERR IS THE SPINNER'S: every line this build writes goes ABOVE a live spinner (spin.above), never
   // onto its line. A bare write glued itself to the spinner: "⠏ Extracting bundle… (292.7s)clode: build: upstream
-  // carves no netbsd provider…", one 268-column line (scripts/first-run.mjs on NetBSD, 2026-11-26), and there were 18
+  // carves no netbsd provider…", one 268-column line (scripts/probe/first-run.mjs on NetBSD, 2026-11-26), and there were 18
   // such writes. Only the spinner itself holds the raw stream.
   const rawStderr = opts.stderr || process.stderr;
   let spin = null;

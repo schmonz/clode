@@ -221,7 +221,7 @@ test('a use site in an UNREACHABLE script is not a finding', () => {
     blobulateSrc: "for (const f of ['build-naude.mjs']) {\n    members.push({ name: `scripts/",
     scriptSources: {
       'build-naude.mjs': '',
-      'probe-run.mjs': "path.join(REPO, 'scripts', 'apicheck.mjs')",   // not carried, not reachable
+      'probe-run.mjs': "path.join(REPO, 'scripts', 'probe', 'apicheck.mjs')",   // not carried, not reachable
     },
   });
   assert.deepStrictEqual(r.findings, []);

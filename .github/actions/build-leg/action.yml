@@ -437,16 +437,16 @@ runs:
     - name: Probe scratch exec-ability (native Windows)
       if: runner.os == 'Windows'
       shell: bash
-      run: node scripts/exec-probe.mjs || true
+      run: node scripts/probe/exec-probe.mjs || true
 
     # Task 8 (phase-2 spec §3.7): the Windows spawn measurement that decides
     # step PLACEMENT (in-process vs. spawned program), not the step protocol's
-    # shape — see scripts/spawn-cost-probe.mjs's header. Reports only, same
+    # shape — see scripts/probe/spawn-cost-probe.mjs's header. Reports only, same
     # posture as the exec-probe step above: it can never fail this job.
     - name: Probe spawn cost vs in-process (native Windows)
       if: runner.os == 'Windows'
       shell: bash
-      run: node scripts/spawn-cost-probe.mjs || true
+      run: node scripts/probe/spawn-cost-probe.mjs || true
 
     - name: Construct the patched tjs tree from pins (host, native speed)
       if: steps.tjs-cache.outputs.cache-hit != 'true'
@@ -1227,8 +1227,8 @@ runs:
         V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
         echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
         npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-        node scripts/record-provider.mjs
-        PROV="$(node scripts/stage-provider.mjs --out "$RUNNER_TEMP/qu-provider")" || exit 1
+        node scripts/probe/record-provider.mjs
+        PROV="$(node scripts/probe/stage-provider.mjs --out "$RUNNER_TEMP/qu-provider")" || exit 1
         echo "provider: $PROV"
         # The level-2.5 RESULT is still soft (qemu-user may not carry a full build, and
         # that is a recorded bound, not a fault). STAGING a provider is not soft: it is
@@ -1260,8 +1260,8 @@ runs:
         V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
         echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
         npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-        node scripts/record-provider.mjs
-        PROV="$(node scripts/stage-provider.mjs)" || exit 1
+        node scripts/probe/record-provider.mjs
+        PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
         echo "provider: $PROV"
         mkdir -p .matrix/qemu-smoke
         # Pre-carve the 240MB Bun provider to a ~17.5MB synthetic provider: the
@@ -1310,8 +1310,8 @@ runs:
         V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
         echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
         npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-        node scripts/record-provider.mjs
-        PROV="$(node scripts/stage-provider.mjs)" || exit 1
+        node scripts/probe/record-provider.mjs
+        PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
         echo "provider: $PROV"
         mkdir -p .matrix
         cp "$PROV" .matrix/provider-claude   # bytes only — clode EXTRACTS from it, never execs it
@@ -1410,7 +1410,7 @@ runs:
           # pipeline's hang guards accordingly (harmless on KVM legs — these
           # are guards, not pacing; dispatch #14 freebsd-arm64 finding).
           CLODE_TIMEOUT_SCALE=10; export CLODE_TIMEOUT_SCALE
-          node scripts/exec-probe.mjs || true
+          node scripts/probe/exec-probe.mjs || true
           CLODE_TJS_VENDOR="$PWD/.matrix/tjs-vendor"; export CLODE_TJS_VENDOR
           CLODE_TJS_OUT="$PWD/.matrix/tjs-out"; export CLODE_TJS_OUT
           CLODE_TJS_WASM="${{ inputs.wasm }}"; export CLODE_TJS_WASM

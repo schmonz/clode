@@ -1,7 +1,7 @@
 'use strict';
 // ape-exec — how to spawn a binary that may be a Cosmopolitan APE (Actually Portable Executable). ONE copy: the
 // builder (libexec/clode-build.cjs), the test harness (test/lib/node-shim-helper.cjs, test/lib/e2e-pty.cjs) and the scripts
-// CI runs against a built quaude (scripts/mcp-transport-probe.mjs, scripts/rg-inventory.mjs) all ask it, and
+// CI runs against a built quaude (scripts/probe/mcp-transport-probe.mjs, scripts/probe/rg-inventory.mjs) all ask it, and
 // test/launcher/ape-exec.test.cjs holds every script a CI smoke hands the built binary to using it. The two smoke scripts had
 // no copy, so the first cosmo .com smoke on macos-latest died `spawn ENOEXEC` (CI run 49200365040, 2026-12-14).
 // CommonJS with no `import.meta`: clode-build.cjs runs under tjs.

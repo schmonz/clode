@@ -1,7 +1,7 @@
 #!/bin/sh
 # Run CI's node-shim-oracle-darwin HERE, before a push, and judge it as gates-ran-in-ci will: the job's own file set
 # (read from ci.yml's FILES lines, so the two cannot drift), its own inputs (the pinned darwin-arm64 provider,
-# minimised by scripts/stage-provider.mjs's make-min-provider exactly as the job does, and CI's tjs-darwin-arm64
+# minimised by scripts/probe/stage-provider.mjs's make-min-provider exactly as the job does, and CI's tjs-darwin-arm64
 # engine), its own reporter (test/cell-reporter.mjs), then scripts/judge-gates.cjs over the records.
 #
 # WHY (2026-12-07). CI 47742324164 went red on gates-ran-in-ci alone: two keychain rows skipped in this job on the
@@ -9,7 +9,7 @@
 # ~/.local/bin/claude (some other version) where the job stages the pin, and nothing local judges a skip. This script
 # fixes both for this job: the pin, minimised, and the aggregator's judgement.
 #
-#   scripts/darwin-oracle.sh [--tjs ENGINE] [--run CI_RUN_ID] [extra test files ...]
+#   scripts/probe/darwin-oracle.sh [--tjs ENGINE] [--run CI_RUN_ID] [extra test files ...]
 #
 #   --tjs   the engine to use (default: CLODE_TJS, else the tjs-darwin-arm64 artifact of --run)
 #   --run   the CI run whose engine to download (default: the newest main ci run that has one)
@@ -29,8 +29,8 @@ while [ $# -gt 0 ]; do
 done
 EXTRA="$*"
 
-[ "$(uname -s)" = Darwin ] || { echo "darwin-oracle: this is the darwin job; on linux use scripts/linux-oracle.sh" >&2; exit 2; }
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+[ "$(uname -s)" = Darwin ] || { echo "darwin-oracle: this is the darwin job; on linux use scripts/probe/linux-oracle.sh" >&2; exit 2; }
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 PIN=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
 [ -n "$PIN" ] || { echo "darwin-oracle: no pin (UPSTREAM_PIN)" >&2; exit 1; }
@@ -59,7 +59,7 @@ fi
 # The npm beside the node that runs the tests (a shim or a second node on PATH may carry a different, or broken, npm).
 NPM=$(dirname "$(node -p process.execPath)")/npm
 (cd "$WORK" && "$NPM" pack "@anthropic-ai/claude-code-darwin-arm64@$PIN" >/dev/null 2>&1 && tar xzf ./*.tgz)
-node scripts/make-min-provider.cjs "$WORK/package/claude" "$WORK/provider-min" >/dev/null
+node scripts/probe/make-min-provider.cjs "$WORK/package/claude" "$WORK/provider-min" >/dev/null
 echo "darwin-oracle: engine $TJS; provider darwin-arm64 $PIN (minimised)"
 
 export CLODE_TJS="$TJS" CLODE_PROVIDER_BIN="$WORK/provider-min"

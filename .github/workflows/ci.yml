@@ -288,13 +288,13 @@ jobs:
       - uses: ./.github/actions/full-smoke
         with:
           asset: ${{ steps.name.outputs.asset }}
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
   # Windows shim + sync-primitive coverage (windows-tjs-port spec). Windows is
   # the ONE platform whose shim + sync-primitive layer diverges from POSIX
   # (CRLF, cmd.exe/PATHEXT, drive paths, O_BINARY, the Win32 C sync primitives
@@ -345,7 +345,7 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       - name: Install runtime deps (semver et al.) for the oracles
         id: deps
         run: |
@@ -367,7 +367,7 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: |
           set -euo pipefail
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           node -e "require('fs').mkdirSync(process.env.RUNNER_TEMP + '/gates', { recursive: true })"
           CLODE_TJS="$PWD/tjs.exe" CLODE_PROVIDER_BIN="$PROV" \
@@ -396,13 +396,13 @@ jobs:
           path: ${{ runner.temp }}/gates
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # Windows ConPTY TUI render (windows-tjs-port spec, sub-project D). The FIRST
   # CI PTY harness on any platform: build a real quaude (`clode build`) and drive
@@ -460,7 +460,7 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       - name: Install root runtime deps (render seed deps)
         id: deps
         run: |
@@ -477,7 +477,7 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' && steps.harness.outcome == 'success' }}
         run: |
           set -euo pipefail
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           chmod +x ./tjs.exe || true
           node -e "require('fs').mkdirSync(process.env.RUNNER_TEMP + '/gates', { recursive: true })"
@@ -514,13 +514,13 @@ jobs:
           path: ${{ runner.temp }}/gates
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # Windows shim + sync-primitive coverage on the ARM64 kernel — the same
   # rationale as windows-amd64-tests, exercised against the windows-arm64 leg's
@@ -564,7 +564,7 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       - name: Install runtime deps (semver et al.) for the oracles
         id: deps
         run: |
@@ -586,7 +586,7 @@ jobs:
         if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
         run: |
           set -euo pipefail
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           node -e "require('fs').mkdirSync(process.env.RUNNER_TEMP + '/gates', { recursive: true })"
           CLODE_TJS="$PWD/tjs.exe" CLODE_PROVIDER_BIN="$PROV" \
@@ -614,13 +614,13 @@ jobs:
           path: ${{ runner.temp }}/gates
           if-no-files-found: warn
           overwrite: true   # a re-run attempt replaces its own list (artifacts are run-scoped and immutable)
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # templates-drift MOVED OUT OF ci.yml (2026-08-24).
   #
@@ -828,7 +828,7 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       # Live-network gate (regression guard): nothing else in CI makes a real
       # outbound connection — every API turn is opt-in and skips — which is how an
       # IPv6-first fetch-connect regression once shipped (f8f6e1d: connected to only
@@ -887,7 +887,7 @@ jobs:
           # The parity gate's input: cli.cjs is staged from this provider and run
           # under BOTH targets' runtimes (naude = node, quaude = tjs+shim), then
           # diffed. Fail loud if it is missing — a skipped oracle is not a pass.
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           export CLODE_PROVIDER_BIN="$PROV"
           # test/shim/shim-surface.test.cjs (task-8, phase 5) needs exactly this job's
@@ -1023,13 +1023,13 @@ jobs:
           path: ${{ runner.temp }}/matrix
           if-no-files-found: warn
           overwrite: true   # as the gate list's
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # The BUILDER and the PACKAGED TARGETS — on glibc, on purpose.
   #
@@ -1089,7 +1089,7 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       - name: mark the engine executable
         id: engineexec
         run: chmod +x "${{ runner.temp }}/tjs/tjs"
@@ -1139,7 +1139,7 @@ jobs:
           # Keep checkout tools available to tests. Builder assembly now
           # takes verified postject from the bundle or the fixture's toolchain.
           npm ci --prefix deps/clode 2>&1 | tail -3
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           # The acceptances prove node-freeness by running the blobulated builder with
           # PATH=/usr/bin:/bin, and they SKIP if a node lives there ("cannot prove
@@ -1191,7 +1191,7 @@ jobs:
           CLODE_ORACLE_BINARIES: '1'
         run: |
           set -euo pipefail
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           mkdir -p "$RUNNER_TEMP/cells"
           CLODE_PROVIDER_BIN="$PROV" CLODE_CLAUDE_BIN="$PROV" \
             node --require ./test/file-watchdog-preload.cjs --test --test-timeout=1200000 \
@@ -1287,13 +1287,13 @@ jobs:
           MSG='native-builder-oracle failed, but NOT at the build or the full-binary oracle step (checkout, an artifact download, a provider/dep install, the cache action, the shim-boundary step, or the cells check) -- so this job could not verify the shipped artifact this run, which is a DIFFERENT condition from proving it broken. Could be a real regression in this job'"'"'s own plumbing, or infrastructure flake (a registry timeout, a transient fetch failure). Look at which step actually failed above before assuming either.'
           echo "::warning title=native-builder-oracle: could not verify the shipped artifact::$MSG"
           { echo '### :warning: native-builder-oracle: could not verify the shipped artifact'; echo "$MSG"; } >> "$GITHUB_STEP_SUMMARY"
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # Linux PTY / live-render coverage — the FIRST CI run of these files on any
   # POSIX platform. test/lib/live-render-helper.cjs's CLODE_LIVE_RENDER gate used to
@@ -1377,7 +1377,7 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       # THE TEXT ORACLE (CellSegmenter phase 3). libexec/unicode-text.cjs clusters, sizes and
       # slices text exactly as ONE native Bun does, and its generated header names that
       # native; every text gate SKIPS against any other version (ruling R11), so without
@@ -1397,7 +1397,7 @@ jobs:
           test -x "$ORACLE" || { echo "ERROR: no native claude at $ORACLE after installing $OV" >&2; exit 1; }
           echo "CLODE_NATIVE_ORACLE=$ORACLE" >> "$GITHUB_ENV"
           # An instrument like the provider: recorded here, held to it where it judges and at the job's end.
-          node scripts/record-provider.mjs --as NATIVE_ORACLE "$ORACLE"
+          node scripts/probe/record-provider.mjs --as NATIVE_ORACLE "$ORACLE"
       # Every pin in scripts/gen/unicode-inputs.json, not only the header's two versions (its
       # `unicode` and `cell.unicode`): the freshness gate REGENERATES the table, and the
       # generator's version choice reads every pinned version's EastAsianWidth + emoji-data;
@@ -1460,7 +1460,7 @@ jobs:
           npm ci --prefix deps/clode 2>&1 | tail -3
           node scripts/stage0.mjs fetch node   # a nodejs.org outage says so here, not as a failed build
           ./build.sh --only bundle.clode-main
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           mkdir -p "$RUNNER_TEMP/naude"
           CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" node scripts/stage0.mjs build naude --out "$RUNNER_TEMP/naude/naude"
           "$RUNNER_TEMP/naude/naude" --version
@@ -1476,7 +1476,7 @@ jobs:
           CLODE_TJS: ${{ runner.temp }}/tjs/tjs
         run: |
           set -euo pipefail
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           mkdir -p "$RUNNER_TEMP/cells"
           CLODE_PROVIDER_BIN="$PROV" CLODE_CLAUDE_BIN="$PROV" \
@@ -1499,7 +1499,7 @@ jobs:
           CLODE_TJS: ${{ runner.temp }}/tjs/tjs
         run: |
           set -euo pipefail
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           # `clode build --out` does not mkdir -p its own parent — a bare path
           # under a fresh runner.temp dies ENOENT after the blobulate already ran.
           mkdir -p "${{ runner.temp }}/quaude-notify"
@@ -1550,7 +1550,7 @@ jobs:
           CLODE_TJS: ${{ runner.temp }}/tjs/tjs
         run: |
           set -euo pipefail
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           export CLODE_PROVIDER_BIN="$PROV" CLODE_CLAUDE_BIN="$PROV"
           : > session-gates.out
@@ -1598,7 +1598,7 @@ jobs:
           CLODE_OFFLINE: '1'
         run: |
           set -euo pipefail
-          node scripts/record-provider.mjs --verify NATIVE_ORACLE
+          node scripts/probe/record-provider.mjs --verify NATIVE_ORACLE
           mkdir -p "$RUNNER_TEMP/cells"
           CLODE_PROVIDER_BIN="$CLODE_NATIVE_ORACLE" \
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
@@ -1626,7 +1626,7 @@ jobs:
         env:
           CLODE_OFFLINE: '1'
         run: |
-          node scripts/record-provider.mjs --verify NATIVE_ORACLE
+          node scripts/probe/record-provider.mjs --verify NATIVE_ORACLE
           node scripts/cell-profile-diff.cjs --native "$CLODE_NATIVE_ORACLE"
       # THE rg GATES (grep-native plan, Task 11). quaude answers rg itself (libexec/rg-native.cjs), and searches
       # with the HOST's ugrep: ugrep proposes candidate lines, quaude's own Rust-regex port decides. ugrep is
@@ -1709,7 +1709,7 @@ jobs:
           NATIVE="$RUNNER_TEMP/rg-oracle/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
           test -x "$NATIVE" || { echo "ERROR: no native claude at $NATIVE after installing $V" >&2; exit 1; }
           echo "native: $NATIVE ($V)"
-          node scripts/record-provider.mjs --as RG_ORACLE "$NATIVE"
+          node scripts/probe/record-provider.mjs --as RG_ORACLE "$NATIVE"
           mkdir -p "$RUNNER_TEMP/cells"
           CLODE_PROVIDER_BIN="$NATIVE" CLODE_CLAUDE_BIN="$NATIVE" \
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
@@ -1775,11 +1775,11 @@ jobs:
           [ -n "$V" ] || { echo "ERROR: UPSTREAM_PIN names no claude-code version" >&2; exit 2; }
           NATIVE="$RUNNER_TEMP/rg-oracle/node_modules/@anthropic-ai/claude-code-linux-x64/claude"
           if [ -x "$NATIVE" ]; then
-            node scripts/record-provider.mjs --verify RG_ORACLE   # the rg step installed and recorded it
+            node scripts/probe/record-provider.mjs --verify RG_ORACLE   # the rg step installed and recorded it
           else
             npm i --prefix "$RUNNER_TEMP/rg-oracle" @anthropic-ai/claude-code-linux-x64@"$V" 2>&1 | tail -2
             test -x "$NATIVE" || { echo "ERROR: no native claude at $NATIVE after installing $V" >&2; exit 1; }
-            node scripts/record-provider.mjs --as RG_ORACLE "$NATIVE"
+            node scripts/probe/record-provider.mjs --as RG_ORACLE "$NATIVE"
           fi
           CLODE_PROVIDER_BIN="$NATIVE" CLODE_CLAUDE_BIN="$NATIVE" \
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
@@ -1828,13 +1828,13 @@ jobs:
           path: ${{ runner.temp }}/matrix
           if-no-files-found: warn
           overwrite: true   # as the gate list's
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # node-shim oracle on DARWIN — the same node-vs-tjs behavioral diff as
   # node-shim-oracle above, but on macOS against a real darwin tjs.
@@ -1892,7 +1892,7 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       # Live-network gate (regression guard) — see the linux node-shim-oracle copy.
       # A credential-free HEAD proves the darwin engine can DNS + TLS-connect.
       - name: Live-connect smoke — the engine reaches the internet over TLS
@@ -1928,7 +1928,7 @@ jobs:
           set -euo pipefail
           chmod +x "$CLODE_TJS"
           # node-shim-agentic's macOS-branch row needs a DARWIN-carved provider; the one this job installed (npm -g, on
-          # macOS, recorded by scripts/record-provider.mjs) is one. No job set it until 2026-12-07, so the row ran nowhere.
+          # macOS, recorded by scripts/probe/record-provider.mjs) is one. No job set it until 2026-12-07, so the row ran nowhere.
           export CLODE_DARWIN_PROVIDER_BIN="$CLODE_PROVIDER_RECORDED_PATH"
           [ -f "$CLODE_DARWIN_PROVIDER_BIN" ] || { echo "ERROR: no recorded provider at '$CLODE_DARWIN_PROVIDER_BIN'" >&2; exit 1; }
           "$CLODE_TJS" eval 'console.log("darwin-arm64 tjs alive:", tjs.version)'
@@ -1950,7 +1950,7 @@ jobs:
           # node-shim-agentic is out of the glob and named here: it drives this job's Bash and Edit cells
           # (test/build-gates/tool-coverage-gates.test.cjs, CELL_JOBS), and a claimed file is named in a run line.
           FILES="$FILES test/shim/node-shim-agentic.test.cjs"
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           export CLODE_PROVIDER_BIN="$PROV"
           # test/e2e/credential-store-attempted.test.cjs (C1, final whole-branch review of
@@ -2025,7 +2025,7 @@ jobs:
           set -euo pipefail
           node scripts/stage0.mjs fetch node   # a nodejs.org outage says so here, not as a failed build
           ./build.sh --only bundle.clode-main
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           mkdir -p "$RUNNER_TEMP/naude"
           CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" node scripts/stage0.mjs build naude --out "$RUNNER_TEMP/naude/naude"
           "$RUNNER_TEMP/naude/naude" --version
@@ -2050,7 +2050,7 @@ jobs:
           NATIVE="$RUNNER_TEMP/native-darwin/node_modules/@anthropic-ai/claude-code-darwin-arm64/claude"
           test -x "$NATIVE" || { echo "ERROR: no native claude at $NATIVE after installing $V" >&2; exit 1; }
           echo "native: $NATIVE ($V)"
-          node scripts/record-provider.mjs --as NATIVE_DARWIN "$NATIVE"
+          node scripts/probe/record-provider.mjs --as NATIVE_DARWIN "$NATIVE"
           mkdir -p "$RUNNER_TEMP/cells"
           CLODE_PROVIDER_BIN="$NATIVE" CLODE_CLAUDE_BIN="$NATIVE" \
             node --require ./test/file-watchdog-preload.cjs --test --test-concurrency=1 \
@@ -2180,13 +2180,13 @@ jobs:
           path: ${{ runner.temp }}/matrix
           if-no-files-found: warn
           overwrite: true   # as the gate list's
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # THE FIDELITY MATRIX, JUDGED (test/fidelity/matrix/gate.cjs): is quaude, and naude, the same as native, per feature and
   # per first-ring platform. Every job above that runs a cell provider records what it judged (CLODE_MATRIX_OUT) and
@@ -2233,7 +2233,7 @@ jobs:
       # others add. `clode fetch claude` verifies each download's sha256 and stores it; the store keys linux-x64 and
       # linux-x64-musl alike, so musl's lives under a second HOME. The rows only read them, and binary-requirements.test.cjs
       # runs the one this machine can, once, before anything else could have changed it, so none is recorded with
-      # scripts/record-provider.mjs. Two Nodes too: what naude embeds decides where naude can run at all.
+      # scripts/probe/record-provider.mjs. Two Nodes too: what naude embeds decides where naude can run at all.
       # Not cached: 2 GB per pin would push out the engine caches the legs live on, to save a few minutes here.
       - name: Fetch every first-ring provider at the pin, and the Nodes naude embeds
         if: ${{ !cancelled() }}

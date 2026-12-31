@@ -1,6 +1,6 @@
 'use strict';
 // A standalone child wrapper around startMockAnthropic, so a SYNCHRONOUS driver
-// (scripts/apicheck.mjs, whose model dispatch is spawnSync) can still front a
+// (scripts/probe/apicheck.mjs, whose model dispatch is spawnSync) can still front a
 // live mock: the in-process helper needs an event loop the sync driver does not
 // have. Writes its URL to --url-file once listening; runs until killed.
 //

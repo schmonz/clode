@@ -598,7 +598,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // which returned the count to 29 — the baseline did not move. An exclusion entry would
   // have been the wrong answer here: the shape matched because the shape is real.
   //
-  // scripts/carve-probe.mjs ADDED 2026-09-21, the mechanism a FOURTH time, and the first
+  // scripts/probe/carve-probe.mjs ADDED 2026-09-21, the mechanism a FOURTH time, and the first
   // one that was gate-shaped on the day it was written rather than on the day the
   // classifier caught up. The probe answers "can clode carve newer upstream than the pin
   // yet?" by comparing what it measured against the outcome UPSTREAM_PIN records, and
@@ -662,7 +662,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // ninth time, gate-shaped on the day it was written: the one reader of what the model saw of
   // a tool call, and assertFailsOnMissingOutput, which REFUSES (throws) a live check whose own
   // source reads a raw request body (`.test(` over it) or which passes on a follow-up with the
-  // output missing. Test- and probe-only, like reset-patch.cjs; scripts/floor-probe.mjs and the
+  // output missing. Test- and probe-only, like reset-patch.cjs; scripts/probe/floor-probe.mjs and the
   // agentic tests require it. It landed with its guard,
   // test/build-gates/live-checks-gates.test.cjs (missing-output-control-refuses controls the
   // refusal), so uncontrolled stayed at 28 (measured: 44 gate-shaped, 14 controlled, 2
@@ -744,7 +744,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/build-graph.cjs',
     'scripts/build-runner.cjs',
     'scripts/build-scratch.cjs',  // stageExecutable refuses directory destinations, born controlled
-    'scripts/carve-probe.mjs',
+    'scripts/probe/carve-probe.mjs',
     'scripts/fidelity-matrix-record.mjs',  // ADDED 2026-12-26: the rigs' matrix recorder ships the tree only through the checked tarball (born controlled by evidence-tarball-gates)
     'scripts/gen/gen-rg-regex-data.cjs',
     'scripts/gen/gen-rg-types.cjs',
@@ -763,7 +763,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/patch-hunks.cjs',  // ADDED 2026-12-14: refuses a hunk git apply would place by nearest match (the canonical-LE reader hunk landed in the writer); born controlled by patch-hunks-gates
     'scripts/provision-bundle-inputs.cjs',  // ADDED 2026-12-27: refuses what npm left at another version or digest than txiki's lockfile pins (a Windows engine would bundle it); born controlled by bundle-inputs-pinned-gates
     'scripts/runtime-patches.mjs',  // runtime-patches-gates checks ambiguous and missing pins
-    'scripts/record-provider.mjs',  // ADDED 2026-11-24: --verify refuses a recorded native that changed mid-job (a gate since it judged every instrument, not only stage-provider's; born controlled by record-provider-gates)
+    'scripts/probe/record-provider.mjs',  // ADDED 2026-11-24: --verify refuses a recorded native that changed mid-job (a gate since it judged every instrument, not only stage-provider's; born controlled by record-provider-gates)
     'scripts/gen/render-build-graph.cjs',
     'scripts/renovate-health.mjs',  // ADDED 2026-11-25: Renovate can run here (config compiles, datasources answer, no Action Required issue; new gate, born controlled by renovate-config-gates)
   ].sort(),
@@ -795,7 +795,7 @@ test('discoverProductionFiles skips libexec/node-shim (target runtime, not a bui
     + '`clode build` — see PRODUCTION_SCOPE_SKIP');
 });
 
-// FIX ROUND 1 (reviewer) — the live miss. scripts/apicheck.mjs IS a build gate (its own header
+// FIX ROUND 1 (reviewer) — the live miss. scripts/probe/apicheck.mjs IS a build gate (its own header
 // says so) and refuses with `process.exit(runGate())`, a COMPUTED status. The first cut's
 // literal-`1-9` rule called it "never refuses", which was factually wrong about that file, and
 // shipped alongside a comment claiming no such instance existed. Pinned by shape, not by that

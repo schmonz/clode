@@ -24,7 +24,7 @@ function rows() {
 }
 
 test('the shape record header matches the tool that writes it', async () => {
-  const { FIELDS } = await import('../../scripts/bundle-shape.mjs');
+  const { FIELDS } = await import('../../scripts/probe/bundle-shape.mjs');
   assert.deepStrictEqual(rows().header, FIELDS,
     'test/fixtures/bundle-shapes.tsv header drifted from bundle-shape.mjs FIELDS — a record whose '
     + 'columns do not mean what the writer thinks is worse than no record');

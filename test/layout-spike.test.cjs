@@ -8,7 +8,7 @@ const { spawnSync } = require('node:child_process');
 
 const loader = 'libexec/node-shim/loader.cjs';
 const oracle = 'engine/bc-le-oracle.mjs';
-const gate = 'scripts/bc-le-gate.mjs';
+const gate = 'scripts/probe/bc-le-gate.mjs';
 
 function fixture(t, overrides = {}) {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'bc-le-'));

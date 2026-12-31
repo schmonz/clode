@@ -307,7 +307,7 @@
 //
 // FIX ROUND 6 (2026-09-05) — the spawn ITSELF was the bug, not the decision built on top
 // of it. CI's node-shim-oracle job (ci.yml, the linux/alpine and darwin jobs) stages a
-// provider via `scripts/stage-provider.mjs`, which MINIMISES the real binary
+// provider via `scripts/probe/stage-provider.mjs`, which MINIMISES the real binary
 // (`make-min-provider.cjs`) before handing it to `CLODE_PROVIDER_BIN` — the minimised
 // artifact is not a runnable Bun container, so `<bin> --version` always fails there, the
 // FIX-ROUND-5 gate always read "version unknown," and this gate SKIPPED on every CI run —
@@ -590,7 +590,7 @@ function resolvedProviderVersion(bin) {
 // came from the real per-version store (`.../providers/<version>/...` or
 // `.../versions/<version>/...`): cannot lie, because it IS the value the whole cache
 // layout is keyed by. Falls back to a `<basename>-<sig>` content hash for anything
-// staged outside that layout, which is CI's shape (scripts/stage-provider.mjs's
+// staged outside that layout, which is CI's shape (scripts/probe/stage-provider.mjs's
 // minimised copy lives in a bare tmpdir with no version segment) — so this correctly
 // comes back null there, not wrong; see versionFromGraphSources() below for what
 // covers that case.
@@ -1060,7 +1060,7 @@ test('versionFromCacheDirName reads a pin-versioned cache dir name straight off,
 });
 
 test('versionFromCacheDirName returns null for a content-hash-named cache dir (CI\'s shape)', () => {
-  // scripts/stage-provider.mjs's minimised copy lives in a bare tmpdir with no
+  // scripts/probe/stage-provider.mjs's minimised copy lives in a bare tmpdir with no
   // /versions//providers/ marker, so libexec/clode-resolve.cjs's cacheKey() falls back
   // to a `<basename>-<sig>` content hash — this must not be mistaken for a version.
   assert.strictEqual(versionFromCacheDirName('/tmp/clode-oracle-stage/provider-min-a1b2c3d4'), null);

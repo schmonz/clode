@@ -5,7 +5,7 @@
 // is a potential SILENT break in a target (a require() that rejects -> TUI hang, an
 // unguarded Bun.X() -> opaque quickjs "not a function"); this catches it PRE-SHIP
 // instead of a user discovering it later. The static axis of the api-surface gate
-// (the behavioral node-vs-tjs axis is scripts/apicheck.mjs); see [[clode-api-surface-gate]].
+// (the behavioral node-vs-tjs axis is scripts/probe/apicheck.mjs); see [[clode-api-surface-gate]].
 //
 // Gated on a real provider (CLODE_PROVIDER_BIN — the CI node-shim-oracle jobs set it
 // to the LATEST npm @anthropic-ai/claude-code, so this fails the moment upstream

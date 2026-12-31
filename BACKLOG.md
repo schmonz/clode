@@ -80,7 +80,7 @@ Measured: `grep -n -i "mirror" libexec/inspect-claude-bundle.cjs`: seven anchors
 
 Everything clode does rests on the Bun container holding real JavaScript that `libexec/extract-claude-js.cjs` can lift
 out. If upstream embeds JSC bytecode instead, extraction stops being possible (QuickJS cannot load JSC bytecode, and it is
-undocumented and unstable). `test/build/bundle-shape.test.cjs` and `scripts/bundle-shape.mjs` are the tripwire and point here.
+undocumented and unstable). `test/build/bundle-shape.test.cjs` and `scripts/probe/bundle-shape.mjs` are the tripwire and point here.
 
 Plan, in order: (1) find any published artifact still carrying JS (survey 2026-08-28: none. `@anthropic-ai/claude-code` is
 a wrapper over a per-platform binary only; `@anthropic-ai/claude-agent-sdk` ships unbundled JS but is a client that spawns
@@ -123,7 +123,7 @@ Measured: the same five-pattern probe inside native 2.1.330 (BUN_OPTIONS=--prelo
 
 #### canonical-LE is knowingly incomplete (regexp wall)
 
-Synthetic corpora match across engines byte for byte, but real files (`clode-main.bundle.cjs`, `loader.cjs`) differ from offset 1 because libregexp stores compiled regexps in host byte order; tracked as a ratchet (`test/fixtures/bc-le-baseline.json`, `scripts/bc-le-gate.mjs`). The BE mitigation recompiles regexps at load; its cost was measured at ~0.2% CPU (see the ruling below). Open risk: the code-split path is 1.4k modules and ~41MB of bytecode dense in regex literals cross-built from an LE host onto BE targets (sparc, s390x, ppc), and nothing green sees a BE quaude loading it.
+Synthetic corpora match across engines byte for byte, but real files (`clode-main.bundle.cjs`, `loader.cjs`) differ from offset 1 because libregexp stores compiled regexps in host byte order; tracked as a ratchet (`test/fixtures/bc-le-baseline.json`, `scripts/probe/bc-le-gate.mjs`). The BE mitigation recompiles regexps at load; its cost was measured at ~0.2% CPU (see the ruling below). Open risk: the code-split path is 1.4k modules and ~41MB of bytecode dense in regex literals cross-built from an LE host onto BE targets (sparc, s390x, ppc), and nothing green sees a BE quaude loading it.
 
 Measured: `grep -c differs test/fixtures/bc-le-baseline.json`: 3 (2026-12-13).
 
@@ -265,13 +265,13 @@ Unmeasured. Reading `require("vm").SourceTextModule` under the tjs engine was la
 
 #### The pin bump to 2.1.337 (2026-12-06)
 
-The bump itself is done (UPSTREAM_PIN's 2.1.337 entry; scripts/linux-oracle.sh and scripts/darwin-oracle.sh run CI's oracle file sets locally). Still open from it:
+The bump itself is done (UPSTREAM_PIN's 2.1.337 entry; scripts/probe/linux-oracle.sh and scripts/probe/darwin-oracle.sh run CI's oracle file sets locally). Still open from it:
 - `zlib.zstdDecompress` (shim-surface layer 2): only `mcp serve`'s zstd-packed POST bodies call it; waits on the in-engine zstd decoder.
 - Glob's pruning globs (ufs) through a real Glob turn under quaude: not yet driven.
 - Bun.serve / Bun.listen: tls, websocket, unix and a host name are refused by name; a JS tool-plugin's `$.tool.register` end to end stops at vm.SourceTextModule; the sandbox (agent-proxy) and the operator-TLS model gateway are refused by name.
 - `[Bootstrap] fetch failed` and `Failed to fetch org fast mode status` (401 from the mock) are a race on every runtime, KNOWN in test/lib/debug-log-gate.cjs until the mocks answer both endpoints as the real API does, which retires it.
 
-Measured: scripts/darwin-oracle.sh, engine of CI run 47742324164: 498 pass, 0 fail, 3 skipped, no DARK (2026-12-07)
+Measured: scripts/probe/darwin-oracle.sh, engine of CI run 47742324164: 498 pass, 0 fail, 3 skipped, no DARK (2026-12-07)
 
 #### node constructors the shim lacks entirely: 23 of the 63 node lets an ES5 subclass call (2026-11-25)
 
@@ -408,7 +408,7 @@ ArrayBuffer (native Bun's does). On quaude it fails earlier and nameless, `not a
 Native 2.1.283 writes the `.heapsnapshot` and a diagnostics file.
 
 `test/shim/node-shim-api-surface-gate.test.cjs` asks whether `Bun.generateHeapSnapshot` is present, so it calls it implemented.
-Wrong answers under a present API belong to the behavioural axis (`scripts/apicheck.mjs`).
+Wrong answers under a present API belong to the behavioural axis (`scripts/probe/apicheck.mjs`).
 
 Also open from the same investigation: `bun:*` interception is require-only (`import('bun:ffi')` is rejected with
 `ERR_UNSUPPORTED_ESM_URL_SCHEME`), and `bun:sqlite` is still listed in `PROVIDES` though 2.1.241+ no longer references it.
@@ -472,7 +472,7 @@ Measured: `(exec -a rg <quaude> --version)` and `rg -c needle` over 13 files, 10
 
 Fed an extensionless Windows npm shell wrapper, the script complains `no entrypoints/cli.js @bun-cjs block ... (format changed?)`, which reads as an unsupported format when the real condition is "this is not a binary". Check for the Bun trailer first and fail with that. `test/lib/provider-resolve.cjs`'s `isBunContainer()` is the existing check to reuse.
 
-Measured: `git grep -n "not a Bun container" scripts/make-min-provider.cjs` finds nothing (2026-12-13).
+Measured: `git grep -n "not a Bun container" scripts/probe/make-min-provider.cjs` finds nothing (2026-12-13).
 
 
 ## Terminal UI
@@ -515,12 +515,12 @@ measure them.
 The segmenter, painter, OSC-8 links, text profiles and `Bun.wrapAnsi` are native's (text oracle 0 differences over about 1.18M strings; paint gate 0 of 526 scenarios; sessions identical). Still open:
 
 - **Phase 6.** `reordered` is not false everywhere: the carve sets it from a host-terminal check (`WT_SESSION`, or `TERM_PROGRAM=vscode`), so Windows Terminal and VS Code reach it. Performance under tjs: paint() of a 120-column ASCII line is about 1.9x slower than before phase 5 (22.9 to 43.7 us), 60 CJK clusters 1.5x. Lead: a narrow-cell fast path (21.3 us measured) behind the paint gate. Profile on the slow boxes first; Tiger PPC first-frame timing is still owed (the qemu guest was not running on 2026-09-25). Time the wrapAnsi quadratic case under tjs there too.
-- **`Bun.stripANSI` is still npm `strip-ansi`** and nothing judges it. Add a `stripANSI` key to `scripts/lib/text-probe.cjs` and run `node scripts/text-differential.cjs --native <2.1.283> --corpus escapes` (also `links`, `wraps`); a sixth gate only if the count is not 0.
+- **`Bun.stripANSI` is still npm `strip-ansi`** and nothing judges it. Add a `stripANSI` key to `scripts/lib/text-probe.cjs` and run `node scripts/probe/text-differential.cjs --native <2.1.283> --corpus escapes` (also `links`, `wraps`); a sixth gate only if the count is not 0.
 - **Generator and gate holes.** The UCD warm-up fetches unicode.org every CI run (add an `actions/cache` keyed on `hashFiles('scripts/gen/unicode-inputs.json')`, no restore-keys); an empty sha256 pin reads as a cold cache offline, and `fetchVerified` downloads before refusing; no test that a cached file not hashing to its pin is never returned; the generator accepts an empty `nativeVersion()`; the CELL_UNICODE version is not re-measured at generation (probe the three CLUSTER-DATA-16 literals plus a 15.1 discriminator); add one native-literal wrap row with a lone U+D800 at a word start; confirm floor 18 (text-probe-wrap-options) on the Windows carve.
-- **Companion sites are hand-listed.** shim-companions' SITES missed `scripts/m3-live-roundtrip.sh`, `spike/quickjs/qemu/stage-m4.sh:31`, `stage-p3.sh:58` and `test/runtimes/node/clode-build-naude.test.cjs:49`; derive them by scanning for whatever stages bun-shim.cjs, and fix or mark the spike scripts dead. Seven build tests pass `--out quaude` without `.exe` on win32 (one shared `quaudeOutName()`).
+- **Companion sites are hand-listed.** shim-companions' SITES missed `scripts/probe/m3-live-roundtrip.sh`, `spike/quickjs/qemu/stage-m4.sh:31`, `stage-p3.sh:58` and `test/runtimes/node/clode-build-naude.test.cjs:49`; derive them by scanning for whatever stages bun-shim.cjs, and fix or mark the spike scripts dead. Seven build tests pass `--out quaude` without `.exe` on win32 (one shared `quaudeOutName()`).
 - **upstream-drift does not run paint-probe-gates and reset-patch-gates against `next`**; one line in its tripwire step. `readCarve` has seven copies in test/build-gates with drifting consumer tests: one shared reader.
 - **The naude deps fix (ccc2a04) is partial.** It detects a purge by each package's `package.json` only, so a lazily required file aged out of `$TMPDIR` is still lost; the stale tree is removed before the fresh one is published (naude-sea.cjs: rename-to-stale, publish, then rm); a failed publish while `dir` is not whole throws instead of returning the whole `tmp`; on Windows a failed rmSync is swallowed and the move-aside's EPERM is a new hard failure. Options: a marker listing every file, or the cache out of `os.tmpdir()` (NAUDE_CACHE exists).
-- **Test-infrastructure nits**: `scripts/lib/paint-probe.cjs:89` stringifies a whole error when `message` is empty; `scripts/paint-differential.cjs:37` compares outside its try/catch (should exit 2); `test/lib/tui-screen.cjs:129` `--script` silently ignores `--send-hex`/`--then-hex`/`--resize`; three identical stale-cell control builders (one `staleCellSessions()` in `test/lib/frame-diff.cjs`); `test/shim/bun-shim-cell-segmenter.test.cjs`'s PAINT_RULES tests run in no CI leg; re-run the reset red proof with both builds perturbed.
+- **Test-infrastructure nits**: `scripts/lib/paint-probe.cjs:89` stringifies a whole error when `message` is empty; `scripts/probe/paint-differential.cjs:37` compares outside its try/catch (should exit 2); `test/lib/tui-screen.cjs:129` `--script` silently ignores `--send-hex`/`--then-hex`/`--resize`; three identical stale-cell control builders (one `staleCellSessions()` in `test/lib/frame-diff.cjs`); `test/shim/bun-shim-cell-segmenter.test.cjs`'s PAINT_RULES tests run in no CI leg; re-run the reset red proof with both builds perturbed.
 - **Divergences not copied by design**: darwin libicucore's private-use extending quirk (R22), and 17 exotic stringWidth probes under Bun 1.4.1 (R27). tjs's `TextDecoder` drops every U+FEFF (engine fix); the naude smoke runs with the ambient HOME (a cached GrowthBook `.claude.json` can make the bundle exit 0 after `HEAD /api/hello`, the likely root of the load-sensitive smoke flake): give `smokeTarget` a hermetic HOME.
 - **Found alongside, never investigated**: `[uds-messaging] Failed to create server: TypeError: not a function` at startup on both legs (a nameless throw); a teardown SIGSEGV after an abrupt stop with work in the libuv threadpool (`TJS_FreeRuntime -> uv_run -> tjs__readfile_after_work_cb -> tjs_new_error`) that turns a clean exit code into a signal.
 
@@ -536,7 +536,7 @@ No open claim: a maintainer decision to stay faithful to Node, kept so the wedge
 
 #### Phase 3 leftovers — render byte volume, apicheck v1, upstream-txiki batch (2026-07)
 
-Three things remain from the tjs phase-3 plan. (1) Render parity: the interactive tjs render was ~1.2MB a turn against ~8KB under node (redundant full redraws); non-fatal, never re-measured. A PTY capture of one turn on each engine would say whether it still holds. (2) apicheck v1: `scripts/apicheck.mjs` v0 gates on the wall-miss union and node-vs-tjs divergences; v1 (recording-Proxy coverage %, checked-in golden baselines, a corpus that includes tool-use turns, then a shipped `clode selftest [--json]`) is not started. (3) Upstream-txiki batch (spawn/stream/CLOEXEC patches, the unhandledrejection-no-abort patch) awaits the owner's go-ahead.
+Three things remain from the tjs phase-3 plan. (1) Render parity: the interactive tjs render was ~1.2MB a turn against ~8KB under node (redundant full redraws); non-fatal, never re-measured. A PTY capture of one turn on each engine would say whether it still holds. (2) apicheck v1: `scripts/probe/apicheck.mjs` v0 gates on the wall-miss union and node-vs-tjs divergences; v1 (recording-Proxy coverage %, checked-in golden baselines, a corpus that includes tool-use turns, then a shipped `clode selftest [--json]`) is not started. (3) Upstream-txiki batch (spawn/stream/CLOEXEC patches, the unhandledrejection-no-abort patch) awaits the owner's go-ahead.
 
 Unmeasured. Render bytes per turn (~1.2 MB vs ~8 KB) were not re-measured; a PTY capture under each engine would measure them.
 
@@ -593,7 +593,7 @@ Measured: `clode build --out <scratch>/newdir/sub/quaude` (stage0.mjs, darwin-ar
 
 `libexec/scc-merge.cjs` has no AST; four places have no safe direction and nothing watches them, none with a live instance in the pinned corpus. (1) An escaped BINDING never renames while plain references do (`var \u0075=1;console.log(u)`): a collision strands the declaration; `assertNoRenamedFixedNames` cannot see this direction. (2) A labelled block as the first statement of a block reads as an object, so the member-modifier rule fires inside it (`function f(){lbl:{get in x}}` masks `get` 0): a silent wrong-binding class. (3) The merger's five renameable-position guards read `~/.cache/clode/<pin>/graph.json`, absent on a fresh runner, so they skip in CI; stage the pinned carve on one leg or accept it in writing. (4) A generator member's NAME is unprotected (`async*iterPages(){}`, `class C{*m(){}}`): the obvious rule is wrong (361 `*name(` sites are mostly `function*name(){}` declarations that must rename); the right rule walks the modifier chain back across the star to a member boundary and needs its own measured pass.
 
-Unmeasured. Four latent merger defects with no live instance; scripts/carve-probe.mjs over newer upstream versions, or a targeted fixture per residual, would measure them.
+Unmeasured. Four latent merger defects with no live instance; scripts/probe/carve-probe.mjs over newer upstream versions, or a targeted fixture per residual, would measure them.
 
 #### The toolchain directory is keyed on the planning interpreter's node major (2026-09-21)
 
@@ -773,7 +773,7 @@ Unmeasured. The residual window was reasoned from the code, never reproduced; tw
 
 #### Spawn cost: extract a build step into its own program only when seconds of work sit behind it (2026-09-04)
 
-Measured by `scripts/spawn-cost-probe.mjs` on Windows CI legs: about 107-119 ms per spawn on windows-amd64/arm64 versus about 36 ms on darwin-arm64, so a process boundary per module would roughly double a Windows build while one per phase (as `scripts/merge-step.mjs`) is noise. The ruling: extract a step when the work behind it is measured in seconds; keep fine-grained steps in-process.
+Measured by `scripts/probe/spawn-cost-probe.mjs` on Windows CI legs: about 107-119 ms per spawn on windows-amd64/arm64 versus about 36 ms on darwin-arm64, so a process boundary per module would roughly double a Windows build while one per phase (as `scripts/merge-step.mjs`) is noise. The ruling: extract a step when the work behind it is measured in seconds; keep fine-grained steps in-process.
 
 No open claim: a placement rule kept so nobody re-derives it.
 
@@ -950,7 +950,7 @@ Measured: a `-p` turn of a quaude built from b4eb2f5 (darwin-arm64, 2.1.283 carv
 
 #### Four tests still let a global install choose their provider (2026-09-25)
 
-Tests that discover a provider through env then `scripts/find-provider.mjs`'s global npm root (not the pin) make the suite depend on what is installed globally. Four remain: `test/build/bun-graph.test.cjs` `providers()` (CJS-decode subjects exist only in the golden-shas store, 2.1.210/215/218; pin-scoped alone it would silently check nothing via `if (!checked) return`, so decide the CJS fixture first), `test/build/extract-bundle-format.test.cjs` `realProvider()` (either its subject is the pin, use `providerBin()`, or it is upstream and belongs to upstream-drift), and `test/build/graph-unserved-refs.test.cjs` and `test/build/make-min-provider.test.cjs` `providers()` (also add `resolveClaudeBin()` and want both CJS and split shapes on purpose). Closing each means pin-scoping through `test/lib/provider-resolve.cjs` or documenting why the ambient discovery is intended.
+Tests that discover a provider through env then `scripts/probe/find-provider.mjs`'s global npm root (not the pin) make the suite depend on what is installed globally. Four remain: `test/build/bun-graph.test.cjs` `providers()` (CJS-decode subjects exist only in the golden-shas store, 2.1.210/215/218; pin-scoped alone it would silently check nothing via `if (!checked) return`, so decide the CJS fixture first), `test/build/extract-bundle-format.test.cjs` `realProvider()` (either its subject is the pin, use `providerBin()`, or it is upstream and belongs to upstream-drift), and `test/build/graph-unserved-refs.test.cjs` and `test/build/make-min-provider.test.cjs` `providers()` (also add `resolveClaudeBin()` and want both CJS and split shapes on purpose). Closing each means pin-scoping through `test/lib/provider-resolve.cjs` or documenting why the ambient discovery is intended.
 
 Measured: `git grep -l find-provider -- test` still lists all four tests (2026-12-13).
 
@@ -1087,7 +1087,7 @@ Unmeasured. The per-claim gap was not re-audited; a sweep listing test bodies wi
 
 #### Production build gates: 27 gate-shaped files still have no positive control (2026-09-12)
 
-Phase 5b put registered guards under `test/build-gates/` and a production-gate sweep over `libexec/` and `scripts/` in `test/lib/guards-population.cjs`. Controlled means one file has at least one controlled gate, not that its throw-sites are controlled: `libexec/clode-fuse.cjs` (now clode-build) had 17 throw-sites with 3 tripped by a control, `scc-merge.cjs` had 7 with none, including `assertNoRenamedFixedNames`, the "THE RATCHET" that caught a shipped merge renaming 336 property keys. Biggest uncontrolled names: `scripts/apicheck.mjs`, `libexec/extract-claude-js.cjs`, `libexec/bun-shim.cjs`, `scripts/build-tjs.cjs`, `scripts/bundle-shape.mjs`, `scripts/templates-drift.mjs`, `scripts/upstream-drift-check.mjs`. Some of the 27 are false positives that want a reasoned `PRODUCTION_GATE_EXCLUSIONS` entry. Blind spots: no input half, and a gate whose refusal happens in another file is invisible.
+Phase 5b put registered guards under `test/build-gates/` and a production-gate sweep over `libexec/` and `scripts/` in `test/lib/guards-population.cjs`. Controlled means one file has at least one controlled gate, not that its throw-sites are controlled: `libexec/clode-fuse.cjs` (now clode-build) had 17 throw-sites with 3 tripped by a control, `scc-merge.cjs` had 7 with none, including `assertNoRenamedFixedNames`, the "THE RATCHET" that caught a shipped merge renaming 336 property keys. Biggest uncontrolled names: `scripts/probe/apicheck.mjs`, `libexec/extract-claude-js.cjs`, `libexec/bun-shim.cjs`, `scripts/build-tjs.cjs`, `scripts/probe/bundle-shape.mjs`, `scripts/templates-drift.mjs`, `scripts/upstream-drift-check.mjs`. Some of the 27 are false positives that want a reasoned `PRODUCTION_GATE_EXCLUSIONS` entry. Blind spots: no input half, and a gate whose refusal happens in another file is invisible.
 
 Measured: `UNCONTROLLED_GATE_BASELINE = 27` and `GATE_SHAPED_FLOOR = 34` in test/lib/guards-population.cjs (2026-12-13).
 
@@ -1178,7 +1178,7 @@ The three spike bugs and the grep-native plan are closed. Still open, each carri
 - rg: speed (`-l e` over this repo 2.5 s vs 35 ms; `\w+` 11.5 s vs 0.66 s; `-U -c` over 130,000 blocks 5.1 s vs 40 ms; a Pike VM at ~1 us/byte; ugrep stalls on some prefilters over a 5 MB line); names that are not UTF-8 refuse the search (needs a bytes readdir/open in the engine); RG-HELD-FD still refuses a held FIFO or device; error text is musl's on the static musl engine (74 of errnos differ) and libuv's under naude; Windows unmeasured (walk joins with `/`, hidden attribute, FormatMessageW text); -j1's grown line buffer not modelled; ENOBUFS in sync ugrepMatches reads as "could not be run", ARGV_BUDGET omits the pattern (Windows 32,767-char line).
 - Engine/shim: tjs's TextDecoder drops every U+FEFF in decoded text (shim `readFileSync(p,'utf8')` loses them; `ignoreBOM:true` keeps them); on big-endian hosts `OP_regexp` recompiles LE literals on every evaluation and `js_re_recompile_le`'s native-vs-LE guard tests the wrong quantity (an LE literal of length 65536 is misread as native) (quickjs-ng-canonical-le-bytecode.patch).
 - NetBSD: a token on a PIPE fd cannot be read (fstat shows neither FIFO nor socket, no /proc); the carve's hardened `pP` open refuses every file; the TUI's startup `npm config get prefix` dumps node.core; the TUI painted 17-45 s late under load on the Linux guest (cause not found); the carve note says "will report itself as linux" where only the carve's folded branches are.
-- Probe: scripts/floor-probe.mjs without `--bundle` reads deps/claude/package.json (version 0.0.0); default it to the staged provider's version; every run-target's B1/B4 rows before 2026-09-26 still need a re-drive (test/fidelity/RESULTS.md carries the dated note); over ssh the probe needs the applets on PATH.
+- Probe: scripts/probe/floor-probe.mjs without `--bundle` reads deps/claude/package.json (version 0.0.0); default it to the staged provider's version; every run-target's B1/B4 rows before 2026-09-26 still need a re-drive (test/fidelity/RESULTS.md carries the dated note); over ssh the probe needs the applets on PATH.
 
 Unmeasured. None of the above was re-driven on 2026-12-13; each is read from the older measurements. Unverified, check before acting: an unhandled rejection with no listener exits 0 under node-shim where node exits 1, and a throw in a raw-timer callback does not reach process.on('uncaughtException').
 
@@ -1205,7 +1205,7 @@ Unmeasured. The NetBSD engine double-build needs the NetBSD guest (slow under qe
 #### A host without zstd cannot `clode build` from a real provider (2026-08-29)
 
 Since 2.1.251 upstream's embedded assets are zstd frames. CI no longer carves a compressed row inside any guest
-(`scripts/make-min-provider.cjs` decompresses on the runner), so the shipped zstd path (`libexec/host-provision.cjs`,
+(`scripts/probe/make-min-provider.cjs` decompresses on the runner), so the shipped zstd path (`libexec/host-provision.cjs`,
 `zstdViaCli` in `libexec/bun-graph.cjs`) has no end-to-end coverage inside a real guest. A real user on NetBSD base (no
 zstd; pkgsrc has it) gets an honest "install zstd or set CLODE_ZSTD" refusal. Open decision: a bundled decoder in the
 engine, a fetched host applet, or leave the message. A CI leg that carves a real provider in-guest would restore the

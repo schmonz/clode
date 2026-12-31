@@ -51,7 +51,7 @@ function scanWorkflowScripts({ ymlTexts, repoFiles }) {
     // `scripts/<name>.<ext>` anywhere in a run: block, however it is invoked (node,
     // bash, a variable-prefixed command). Deliberately not anchored to `node ` — the
     // point is the PATH's existence, not the interpreter.
-    for (const m of text.matchAll(/\bscripts\/[A-Za-z0-9._-]+\.(?:mjs|cjs|js|sh|py)\b/g)) {
+    for (const m of text.matchAll(/\bscripts\/(?:[A-Za-z0-9._-]+\/)*[A-Za-z0-9._-]+\.(?:mjs|cjs|js|sh|py)\b/g)) {
       examined++;
       if (!repoFiles.has(m[0])) findings.push(`${file}: ${m[0]}`);
     }

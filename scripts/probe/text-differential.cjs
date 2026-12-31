@@ -3,7 +3,7 @@
 // Run ours vs native over one corpus and print classified counts. The phase-3 progress
 // meter: run it before a change and after.
 //
-//   node scripts/text-differential.cjs --native BIN --corpus codepoints|composed|probes|escapes|slices|links|wraps|emoji-test FILE|gbt FILE|bundle CLI [--out DIR]
+//   node scripts/probe/text-differential.cjs --native BIN --corpus codepoints|composed|probes|escapes|slices|links|wraps|emoji-test FILE|gbt FILE|bundle CLI [--out DIR]
 //
 // Bun.wrapAnsi is judged as test/fidelity/text-differential.test.cjs judges it: every corpus at
 // BASIC_WRAPS (its text-diff-wrapansi run), and `wraps` (corpusWraps()) at FULL_WRAPS, every
@@ -13,8 +13,8 @@
 // Exit 0 when every compared consumer is identical, 1 when any differs, 2 on harness failure.
 const fs = require('node:fs');
 const path = require('node:path');
-const C = require('./lib/text-corpus.cjs');
-const { runNative, runOurs, compareTextResults, KEYS, BASIC_WRAPS, FULL_WRAPS } = require('./lib/text-probe.cjs');
+const C = require('../lib/text-corpus.cjs');
+const { runNative, runOurs, compareTextResults, KEYS, BASIC_WRAPS, FULL_WRAPS } = require('../lib/text-probe.cjs');
 
 function main(argv) {
   const o = {};

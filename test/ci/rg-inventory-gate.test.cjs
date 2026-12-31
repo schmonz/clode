@@ -1,7 +1,7 @@
 'use strict';
 // The rg gate's VERDICTS, on synthetic evidence.
 //
-// WHY THIS EXISTS. scripts/rg-inventory.mjs shipped able to report exactly one
+// WHY THIS EXISTS. scripts/probe/rg-inventory.mjs shipped able to report exactly one
 // conclusion — "the bundle's rg usage changed" — for three unrelated situations,
 // and its first-ever CI run hit the wrong two: every runner lacks ugrep/bfs, the
 // shim printed nothing the probe could parse, and the gate blamed upstream for a
@@ -21,7 +21,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '../..');
-const GATE = path.join(ROOT, 'scripts', 'rg-inventory.mjs');
+const GATE = path.join(ROOT, 'scripts', 'probe', 'rg-inventory.mjs');
 const GOLDEN = JSON.parse(
   fs.readFileSync(path.join(ROOT, 'test', 'shim-surface', 'rg-calls-golden.json'), 'utf8'));
 

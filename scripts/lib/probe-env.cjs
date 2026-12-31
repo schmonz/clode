@@ -1,5 +1,5 @@
 'use strict';
-// probeEnv(homeDir): the MINIMAL environment scripts/mcp-transport-probe.mjs runs its client in, not ...process.env.
+// probeEnv(homeDir): the MINIMAL environment scripts/probe/mcp-transport-probe.mjs runs its client in, not ...process.env.
 // The client runs with --debug --debug-to-stderr and the probe's FAIL path prints its stderr, so a developer's
 // ANTHROPIC_*/CLAUDE_* token or OAuth state must never reach it. Only what a process needs to start and reach
 // localhost, the temp dirs, and a throwaway home on EVERY platform (HOME alone was a no-op on Windows, where the

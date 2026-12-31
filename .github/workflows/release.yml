@@ -140,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           chmod +x "${{ runner.temp }}/tjs-be/tjs" "${{ runner.temp }}/tjs-le/tjs"
-          node scripts/bc-le-gate.mjs \
+          node scripts/probe/bc-le-gate.mjs \
             --le "${{ runner.temp }}/tjs-le/tjs" \
             --be "${{ runner.temp }}/tjs-be/tjs"
       # The rows be-oracle ran that WERE endianness-sensitive, kept: the sha256/HMAC

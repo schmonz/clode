@@ -655,7 +655,7 @@ test('GATE (integration): the REAL extracted cli.cjs + bun-shim.cjs, scanned aga
   // real gap re-opened, or the gate itself would break a real build — the
   // thing the brief calls the acceptance test. Skips (does not fail) when no
   // Bun-packaged provider is available, matching every other provider-gated
-  // test in this suite (test/e2e/e2e-assets.test.cjs, scripts/apicheck.mjs).
+  // test in this suite (test/e2e/e2e-assets.test.cjs, scripts/probe/apicheck.mjs).
   //
   // Reads staged.cacheDir's cli.cjs, NOT staged.cli (the per-test copy):
   // scannableTexts()'s escape-blind fix (task-11) looks for a graph.json

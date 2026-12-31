@@ -1,5 +1,5 @@
 'use strict';
-// baude-soak.test.cjs — scripts/baude-soak.sh, the harness that counts how often a command (Claude Code under
+// baude-soak.test.cjs — scripts/probe/baude-soak.sh, the harness that counts how often a command (Claude Code under
 // Blink, later) comes back as expected, crashes, hangs or gives the wrong answer. Driven here by stub commands:
 //   - ok / crash / wrong classification, from the exit code and the combined-output regex;
 //   - a hang (the timeout) is killed as a whole process group, rc 137, and no descendant survives;
@@ -14,7 +14,7 @@ const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
 const REPO = path.resolve(__dirname, '../../..');
-const SOAK = path.join(REPO, 'scripts', 'baude-soak.sh');
+const SOAK = path.join(REPO, 'scripts', 'probe', 'baude-soak.sh');
 const NO_POSIX = process.platform === 'win32' ? 'POSIX sh, kill and ps; Windows is plan 3' : false;
 // baude-soak.sh sweeps no orphans on macOS (not a soak host; a sweep there is unexercised), so the sweep tests skip.
 const NO_SWEEP = NO_POSIX || (process.platform === 'darwin' ? 'baude-soak.sh does not sweep orphans on macOS' : false);

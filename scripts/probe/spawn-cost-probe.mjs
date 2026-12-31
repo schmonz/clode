@@ -1,4 +1,4 @@
-// scripts/spawn-cost-probe.mjs — Task 8 (phase-2 spec §3.7): the Windows spawn
+// scripts/probe/spawn-cost-probe.mjs — Task 8 (phase-2 spec §3.7): the Windows spawn
 // measurement. Per §2 of docs/superpowers/specs/2026-09-02-phase2-name-the-steps-design.md,
 // this decides PLACEMENT only ("programs as the DECLARED unit, some of them dispatched
 // in-process" vs. "spawn overhead is trivial next to the work" — BACKLOG.md's "THE
@@ -6,7 +6,7 @@
 // survives either answer (§2: "the program boundary becomes a deployment decision, not
 // an architectural one").
 //
-// Modeled on scripts/exec-probe.mjs, which caught a real defect precisely because it
+// Modeled on scripts/probe/exec-probe.mjs, which caught a real defect precisely because it
 // reported before anything depended on it: prints and ALWAYS exits 0. This is an
 // instrument, not a gate. A measurement job that can go red teaches people to ignore it.
 //
@@ -35,9 +35,9 @@
 // the expected direction. Run this locally before trusting any CI number from this file.
 //
 // Usage:
-//   node scripts/spawn-cost-probe.mjs                 # the real measurement
-//   node scripts/spawn-cost-probe.mjs --self-test      # prove the harness first
-//   SPAWN_PROBE_N=<n> SPAWN_PROBE_WORK=<units> node scripts/spawn-cost-probe.mjs
+//   node scripts/probe/spawn-cost-probe.mjs                 # the real measurement
+//   node scripts/probe/spawn-cost-probe.mjs --self-test      # prove the harness first
+//   SPAWN_PROBE_N=<n> SPAWN_PROBE_WORK=<units> node scripts/probe/spawn-cost-probe.mjs
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';

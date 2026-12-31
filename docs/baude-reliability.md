@@ -208,7 +208,7 @@ empty, `pkg_info` lists none, `/usr/pkg/bin/node` gone). Every step runs the shi
 `clode update` with the channel pinned to 2.1.353 (clode itself fetches upstream's linux-x64-musl build, checks its
 sha256 and blobulates the baude), then `clode run respawn --all` twice in a fresh HOME with an empty `~/.claude`,
 each followed by `clode run daemon status`; one `clode run -p hello`; one `claude -p hello` through the link
-`clode install` made; and an N=20 soak of `clode run -p hello` through `scripts/baude-soak.sh` (sh; `-t 90 -e 1 -m
+`clode install` made; and an N=20 soak of `clode run -p hello` through `scripts/probe/baude-soak.sh` (sh; `-t 90 -e 1 -m
 'Not logged in'`, the 48 PAD layouts of `test/runtimes/blink/baude-soak.online.test.cjs`, one HOME and cache for the 20 runs).
 
 | host | shipped clode | update | respawn --all (dev path, Task 5) | `run -p` / `claude -p` | N=20 soak (dev path N=100, Task 6) |
@@ -521,7 +521,7 @@ Test files (tests / pass / fail / skipped), 0 fail everywhere:
 
 ## Final soak (Task 4)
 
-All soaks ran serially (one run at a time) as `soak.sh` (`scripts/baude-soak.sh -n 100 -t 90 -e 1 -m
+All soaks ran serially (one run at a time) as `soak.sh` (`scripts/probe/baude-soak.sh -n 100 -t 90 -e 1 -m
 'Not logged in'` over the 48-layout PAD sweep of Task 3), with a baude blobulated in scratch from Claude Code 2.1.353
 and the Blink that `scripts/build-blink.sh` built from this tree's patches. The upstream bytes stayed in scratch and
 were deleted after. Nothing else of Task 4's ran in the container during p9full, njfull or p11ful; for p8full that
@@ -543,7 +543,7 @@ soak runs from p8full on; sigill-jit had 3 in p8full and 0 since.
 
 ## The soak harness: per-run seconds and orphans (plan 2c Task 5)
 
-`scripts/baude-soak.sh` changed in two ways (commit 913f0cfc and its follow-up). How runs are classified as
+`scripts/probe/baude-soak.sh` changed in two ways (commit 913f0cfc and its follow-up). How runs are classified as
 ok/crash/hang/wrong is unchanged.
 
 - **Seconds.** Per-run seconds are now the difference of two /proc/uptime readings, rounded to whole seconds. They
@@ -623,7 +623,7 @@ soak: N=100 ok=61 crash=20 hang=19 wrong=0
 It ran from 2026-12-20T11:30:21Z to 12:19:07Z. The ok runs averaged 17.9 s, and every crash came at 5-6 s, except the
 SIGILL at 10 s.
 
-Command: `sh scripts/baude-soak.sh -n 100 -t 90 -e 1 -m 'Not logged in' -o soak.tsv -- runpad.sh -p hello`.
+Command: `sh scripts/probe/baude-soak.sh -n 100 -t 90 -e 1 -m 'Not logged in' -o soak.tsv -- runpad.sh -p hello`.
 `runpad.sh` runs `$R/baude -p hello` in `$D/proj` with exactly this environment:
 
 ```
@@ -1719,7 +1719,7 @@ cleanly. `BLINK_BUILT=<that build> node --test test/runtimes/blink/blink-build.t
 pass, 0 fail, 2 skipped (both need root); the 0011 and 0012 fixtures pass, as expected on an x64 host (the bugs are
 aarch64-host-only). Then `BAUDE_SOAK_N=100 node --test test/runtimes/blink/baude-soak.online.test.cjs` (serial, 2026-12-20,
 20:11-20:40 UTC, 1766 s) passed, i.e. ok >= 99 of 100 under the gate's assertion. The test does not print the count
-(Task 4's 100/100 came from `scripts/baude-soak.sh` directly), so the exact ok number is not recorded here.
+(Task 4's 100/100 came from `scripts/probe/baude-soak.sh` directly), so the exact ok number is not recorded here.
 
 
 ### x64 re-soak with 0001-0019 (plan 2b Task 6)
@@ -2280,7 +2280,7 @@ What the record says about the rest:
 - Node was v26.15.0 in both soaks and now.
 - The upstream pin was 2.1.353 in both: UPSTREAM_PIN_BAUDE is unchanged since e152c7d5, before either.
 - Both soaks shared one cache across their runs, through the same test.
-- Timing: whole seconds from `date +%s` in both (scripts/baude-soak.sh before Task 5).
+- Timing: whole seconds from `date +%s` in both (scripts/probe/baude-soak.sh before Task 5).
 - The harness changed between the two soaks, in bc0de66d: no more `set -m`, and a hung command's tree is killed
   through ps alone. That touches only the timeout and kill path, not how a run is timed.
 
@@ -2310,7 +2310,7 @@ memory path before release; a startup mapping probe cannot prove that later
 mappings will fit.
 
 On pet's linux-x64 container, `pet-lib-soak.sh` ran
-`scripts/baude-soak.sh -n 100 -t 90 -e 1 -m 'Not logged in'` with the translated
+`scripts/probe/baude-soak.sh -n 100 -t 90 -e 1 -m 'Not logged in'` with the translated
 library. Its `run.AvS9x9/soak.out` says `N=100 ok=99 crash=1 hang=0 wrong=0`;
 row 53 of `soak.tsv` is `crash 250`, and `logs/53.log` records an `mmap()`
 crisis: the requested guest fixed mapping overlapped Blink's image or system

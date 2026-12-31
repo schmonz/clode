@@ -62,7 +62,7 @@ This is the canonical reference run. The operator executes the full recipe here 
 **Rig id:** `cmbx-windows`
 
 **Engines available:** quaude (tjs, cross-blobulated on the mac from the cached PE32+ engine)
-**Test scope:** Floor rows A1,B1,B4,C1,G7 via `scripts/floor-probe.mjs --ssh`; D1 via `scripts/../remote-tui.cjs` (ssh -tt pty)
+**Test scope:** Floor rows A1,B1,B4,C1,G7 via `scripts/probe/floor-probe.mjs --ssh`; D1 via `scripts/../remote-tui.cjs` (ssh -tt pty)
 **Access:** `ssh cmbx-windows`. The login shell is cmd.exe; use Git Bash for a POSIX shell —
 `C:\PROGRA~1\Git\bin\bash.exe -s` (8.3 path dodges the space, `-s` reads the script from stdin
 because cmd.exe re-parses an argv tail and mangles quoting). No node on the box.

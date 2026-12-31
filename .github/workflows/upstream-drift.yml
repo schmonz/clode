@@ -92,7 +92,7 @@ jobs:
       # at exactly the moment we choose to lag on purpose: this job's only reason to exist is
       # to notice upstream moving WHILE everything else holds still. Leave it unpinned.
       # no-record: this job carves the bytes and never runs a native, so nothing in it can rewrite the install
-      # (scripts/record-provider.mjs; test/build-gates/record-provider-gates.test.cjs).
+      # (scripts/probe/record-provider.mjs; test/build-gates/record-provider-gates.test.cjs).
       - name: Install the `next` Claude Code
         run: npm i -g @anthropic-ai/claude-code@next 2>&1 | tail -3
       - name: Every clode hook anchor still matches the newest bundle
@@ -101,7 +101,7 @@ jobs:
           set -euo pipefail
           VER="$(npm view @anthropic-ai/claude-code@next version)"
           echo "upstream Claude Code (next): $VER"
-          PROV="$(node scripts/find-provider.mjs)"
+          PROV="$(node scripts/probe/find-provider.mjs)"
           # A missing provider must fail, not skip: "we could not check" is not
           # "nothing changed", and this job's only product is a trustworthy answer.
           if [ -z "$PROV" ]; then echo "ERROR: no Bun provider found under @anthropic-ai/claude-code" >&2; exit 1; fi
@@ -258,7 +258,7 @@ jobs:
             echo "carve-probe: could not install upstream — this run measures nothing" >&2
           fi
           echo "version=$(npm view @anthropic-ai/claude-code@next version 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
-          echo "provider=$(node scripts/find-provider.mjs 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
+          echo "provider=$(node scripts/probe/find-provider.mjs 2>/dev/null || true)" >> "$GITHUB_OUTPUT"
       # A PUBLISHED ENGINE SLICE, not a build. One range request out of the templates
       # pack; scripts/bootstrap-engine.sh verifies the sha256 from the committed manifest
       # AND makes the candidate print engine-api-floor's token before handing it over, so
@@ -268,7 +268,7 @@ jobs:
         run: echo "tjs=$(scripts/bootstrap-engine.sh || true)" >> "$GITHUB_OUTPUT"
       - name: Carve, merge and compile it — and compare against the recorded outcome
         run: |
-          node scripts/carve-probe.mjs \
+          node scripts/probe/carve-probe.mjs \
             --provider "${{ steps.upstream.outputs.provider }}" \
             --version "${{ steps.upstream.outputs.version }}" \
             --engine "${{ steps.engine.outputs.tjs }}"

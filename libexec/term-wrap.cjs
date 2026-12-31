@@ -1,6 +1,6 @@
 'use strict';
 // EVERY LINE CLODE PRINTS TO A TERMINAL FITS IT. Messages are written by some forty call sites across ten modules, and
-// each was its own width: on 2026-11-26 a fresh-HOME first run (scripts/first-run.mjs) found lines of 87 and 139
+// each was its own width: on 2026-11-26 a fresh-HOME first run (scripts/probe/first-run.mjs) found lines of 87 and 139
 // columns in an 80-column terminal, which the terminal broke mid-word. Wrapping each message where it is written is
 // whack-a-mole; this wraps once, where they all go: clode-main installs it on process.stderr and process.stdout, each when it is a terminal.
 // A pipe (a test, CI, a log) gets the bytes unchanged, so nothing that parses clode's output sees a difference.

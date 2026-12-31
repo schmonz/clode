@@ -290,7 +290,7 @@ const ENGINE_API_FLOOR = [
     from: 'txiki-process-globals.patch',
     why: 'node-shim process.getuid()/geteuid()/getgid()/getegid(): getuid(2) and its siblings, node\'s own calls',
     buildHost: false,
-    notForBuildHost: 'the build DOES call process.getuid() (scripts/floor-probe.mjs, libexec/naude-entry.cjs), but on an '
+    notForBuildHost: 'the build DOES call process.getuid() (scripts/probe/floor-probe.mjs, libexec/naude-entry.cjs), but on an '
       + 'engine without __tjs_ids node-shim answers tjs.system.userInfo.userId, the same real uid, and appends exactly '
       + 'that to CLODE_ENGINE_FLOOR_LOG; geteuid/getgid/getegid, which nothing the build runs calls, it refuses',
   },
@@ -419,7 +419,7 @@ const ENGINE_API_FLOOR = [
     buildHost: false,
     notForBuildHost: 'nothing the build runs passes those options to spawn: in scripts/, libexec/ (outside node-shim and '
       + 'bun-shim) and build.sh only libexec/clode-watch.cjs (the update notifier, which no build step runs) passes '
-      + 'detached: true, and scripts/apicheck.mjs passes detached: false, which asks for nothing. On an engine without it '
+      + 'detached: true, and scripts/probe/apicheck.mjs passes detached: false, which asks for nothing. On an engine without it '
       + 'node-shim REFUSES a caller\'s option by name (ERR_SHIM_UNSUPPORTED_OPTION) and appends it to '
       + 'CLODE_ENGINE_FLOOR_LOG, so the gates listed above refuse a build path that ever reaches it',
   },

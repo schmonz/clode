@@ -127,7 +127,7 @@ test('planGraph refuses an entry that is not in the graph', () => {
 
 // PIN-SCOPED, through the suite's one resolver (test/lib/provider-resolve.cjs): an explicit
 // CLODE_PROVIDER_BIN / CLODE_CLAUDE_BIN, else the version UPSTREAM_PIN names. This used to
-// ALSO add whatever scripts/find-provider.mjs found in the global npm root, plus the
+// ALSO add whatever scripts/probe/find-provider.mjs found in the global npm root, plus the
 // golden-shas fixture store's CJS carves — so on 2026-09-25 a global 2.1.282 install, well
 // past the 2.1.251 pin, decided what "a real split bundle patches every hook" tested, and
 // failed it. Watching newer-than-pin upstream is upstream-drift.yml's job (it runs `next`),

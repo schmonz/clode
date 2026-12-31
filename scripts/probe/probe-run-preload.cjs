@@ -1,5 +1,5 @@
 'use strict';
-// Runner-only observability preload for scripts/probe-run.mjs. Loaded via
+// Runner-only observability preload for scripts/probe/probe-run.mjs. Loaded via
 // `node --require <this> --test <files>` around the agentic/interactive
 // corpora, NEVER shipped and NEVER affecting the shim itself.
 //

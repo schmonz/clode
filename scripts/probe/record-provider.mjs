@@ -12,14 +12,14 @@
 // install, and its TUI updater runs `npm install -g @anthropic-ai/claude-code@<latest>`, which rewrites
 // the GLOBAL provider whichever native ran it; test/lib/updater-off.cjs is the prevention, this the detection.
 //
-//   node scripts/record-provider.mjs                  record the provider find-provider resolves, as PROVIDER
-//   node scripts/record-provider.mjs --as NAME BIN    record BIN as NAME (e.g. NATIVE_ORACLE)
-//   node scripts/record-provider.mjs --verify [NAME...] every instrument this job recorded (or each NAME) is still the
+//   node scripts/probe/record-provider.mjs                  record the provider find-provider resolves, as PROVIDER
+//   node scripts/probe/record-provider.mjs --as NAME BIN    record BIN as NAME (e.g. NATIVE_ORACLE)
+//   node scripts/probe/record-provider.mjs --verify [NAME...] every instrument this job recorded (or each NAME) is still the
 //                                                     file it was; exit 1 naming each one that is not, 2 for a NAME
 //                                                     never recorded
 //
 // A record is CLODE_<NAME>_RECORDED_{PATH,SIZE,SHA256}, appended to $GITHUB_ENV (no $GITHUB_ENV: printed, nothing
-// written). verifyRecorded() is the one comparison; scripts/stage-provider.mjs uses it for PROVIDER.
+// written). verifyRecorded() is the one comparison; scripts/probe/stage-provider.mjs uses it for PROVIDER.
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';

@@ -1487,7 +1487,7 @@ function rewriteSafeRequires(sources, safeEdges) {
 //   undefined  A LOADER NOBODY HAS DECIDED ABOUT — the finding
 //
 // Loader 10 is the reason 'excluded' exists rather than a bare "is it in the graph" check.
-// scripts/make-min-provider.cjs drops napi rows on purpose — native .node modules the tjs
+// scripts/probe/make-min-provider.cjs drops napi rows on purpose — native .node modules the tjs
 // targets have never had and cannot load — and every CI leg builds from a minimised provider.
 // A gate that refused on those would turn a correct, measured exclusion into a hard failure on
 // every leg. So an excluded loader is SERVED BY DECISION and stays silent.
@@ -1585,7 +1585,7 @@ function assertGraphServesWhatItReferences(res) {
     + ' — which is what 2.1.246 (loader 13) and 2.1.251 (loader 5) each did to us.\n'
     + '  Declare the loader in LOADER_POLICY above — as served, or as an excluded-by-decision'
     + ' loader with the measurement that justifies it — and teach libexec/bun-graph.cjs'
-    + ' (loadAssetsFromBytes) to stage it. scripts/make-min-provider.cjs derives its kept set'
+    + ' (loadAssetsFromBytes) to stage it. scripts/probe/make-min-provider.cjs derives its kept set'
     + ' from LOADER_POLICY and needs no edit.');
 }
 
@@ -2116,7 +2116,7 @@ function providerArchOf(binpath) {
   }
 }
 
-// THE BYTES THOSE TWO READ, for a writer that must carry them (scripts/make-min-provider.cjs
+// THE BYTES THOSE TWO READ, for a writer that must carry them (scripts/probe/make-min-provider.cjs
 // prefixes a minimised provider with its source's header so both still answer). The first 64
 // bytes hold Mach-O's and ELF's answers and PE's 'MZ'; PE's Machine sits at e_lfanew + 4, past
 // them (0x7c in upstream's claude.exe), so a 64-byte prefix carried the platform but not the
@@ -2133,7 +2133,7 @@ function containerHeader(buf) {
 }
 
 // EVERY FACT THE BUILD READS OUT OF A PROVIDER BINARY ITSELF (not its module graph): the platform and arch (the
-// container header) and its Bun (the banner). A minimised provider (scripts/make-min-provider.cjs, which every CI leg
+// container header) and its Bun (the banner). A minimised provider (scripts/probe/make-min-provider.cjs, which every CI leg
 // builds from) must answer each the same as its source: it lost the arch once (CI 44443821699) and the Bun until
 // 2026-12-07, each found by a consumer, late. make-min-provider's self-check compares this whole object, so a fact
 // added here and not carried there fails it by name.

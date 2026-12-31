@@ -40,7 +40,7 @@ const VERDICT_KINDS = ['absorbed', 'env-only', 'dead', 'phase4-engine'];
 // flag cannot do that — it would have to be re-typed at every spawn site — so making these
 // flags would be a regression, not an improvement.
 const PROVIDER_RECORD_BECAUSE = 'env-only by necessity: CI writes these to $GITHUB_ENV right after it installs the pinned '
-  + 'provider or an oracle native (scripts/record-provider.mjs), and stage-provider.mjs and `record-provider.mjs --verify` '
+  + 'provider or an oracle native (scripts/probe/record-provider.mjs), and stage-provider.mjs and `record-provider.mjs --verify` '
   + 'refuse one that no longer matches them; '
   + 'they carry one job\'s record from one step to a later one, and no user sets them.';
 const PLUMBING_BECAUSE = 'env-only by necessity: the harness sets this once and it must '
@@ -423,7 +423,7 @@ const VERDICTS = [
       + 'self-location plumbing for running from a non-standard layout (a checkout with an '
       + 'unusual tree, or a test harness), not a build-content selector.' },
   { name: 'CLODE_LIVE_ROUNDTRIP', verdict: 'env-only',
-    because: 'the =1 opt-in gate on scripts/m3-live-roundtrip.sh, a BY-HAND diagnostic that '
+    because: 'the =1 opt-in gate on scripts/probe/m3-live-roundtrip.sh, a BY-HAND diagnostic that '
       + 'drives one real -p round-trip against api.anthropic.com under tjs and prints a '
       + 'transcript to paste into a results file. Unset, the script prints SKIP and exits 0. '
       + 'It decides whether a DIAGNOSTIC runs, never what any build produces — the same axis '
@@ -457,7 +457,7 @@ const VERDICTS = [
       + 'sibling of the CLODE_DEPS plumbing it lives next to in the same file; changes how '
       + 'dependency provisioning is PLUMBED, not what a build produces.' },
   { name: 'CLODE_PROVIDER_BIN', verdict: 'env-only',
-    because: 'read only by scripts/probe-run.mjs, the shim-probe diagnostic driver, to '
+    because: 'read only by scripts/probe/probe-run.mjs, the shim-probe diagnostic driver, to '
       + 'point it at a specific packaged CC provider binary to test against. A diagnostic '
       + "tool's own configuration, not part of `clode`'s user-facing surface." },
   { name: 'CLODE_RELEASES_URL', verdict: 'env-only',
@@ -489,7 +489,7 @@ const VERDICTS = [
       + 'plumbing cluster.' },
   { name: 'CLODE_TIMEOUT_SCALE', verdict: 'env-only',
     because: 'scales self-check and floor-probe timeouts (scripts/build-naude.mjs, '
-      + 'scripts/floor-probe.mjs) up for a slow or loaded box. Changes how a check is '
+      + 'scripts/probe/floor-probe.mjs) up for a slow or loaded box. Changes how a check is '
       + 'OBSERVED (how long it waits before declaring a hang), never what gets built.' },
   { name: 'CLODE_UPDATE_CHANNEL', verdict: 'env-only',
     because: 'CORRECTED (fix round 2 — the prior correction itself misstated the '

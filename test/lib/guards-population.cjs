@@ -314,13 +314,13 @@ const GUARD_EXCLUSIONS = [
   {
     file: 'baude-soak.online.test.cjs',
     because: 'the reliability gate: it soaks a baude it blobulates from real upstream Claude Code (test/lib/baude-online.cjs) '
-      + 'through the repo-rooted scripts/baude-soak.sh: READS_ARTIFACT fires on reading back the TSV rows that soak '
+      + 'through the repo-rooted scripts/probe/baude-soak.sh: READS_ARTIFACT fires on reading back the TSV rows that soak '
       + 'wrote; the regular expression parses the harness\' own summary line. It searches the repo for no class of '
       + 'finding.',
   },
   {
     file: 'baude-soak.test.cjs',
-    because: 'behavioural tests of scripts/baude-soak.sh over stub commands the test writes itself: READS_ARTIFACT '
+    because: 'behavioural tests of scripts/probe/baude-soak.sh over stub commands the test writes itself: READS_ARTIFACT '
       + 'fires on reading the repo-rooted script back to check it is POSIX sh (no timeout(1), setsid or arrays) and '
       + 'on reading the TSV rows the harness wrote; the regular expressions check the harness\' own summary line. '
       + 'It searches the repo for no class of finding.',
@@ -1016,7 +1016,7 @@ function discoverProductionFiles() {
 // inspects something and returns a value is not a gate and needs no control.
 //
 // FIX ROUND 1 (reviewer, 2026-09-12) — A LIVE MISS, and a worse disclosure. The first cut
-// required a LITERAL `1`-`9` after `process.exit(`. scripts/apicheck.mjs — whose own header
+// required a LITERAL `1`-`9` after `process.exit(`. scripts/probe/apicheck.mjs — whose own header
 // line 2 reads "clode API-surface gate" — refuses with `process.exit(runGate())`, a COMPUTED
 // status, and came back `gateShaped: false, why: "...never refuses..."`, which is factually
 // wrong about that file. The miss alone was forgivable; the comment that shipped with it said
@@ -1028,7 +1028,7 @@ function discoverProductionFiles() {
 // covers `exit(1)`, `exit(2)`, `exit(64)`, `exit(code)`, `exit(status)`, `exit(runGate())`,
 // `exit(failed ? 1 : 0)` — every spelling measured in this tree — while `process.exit(0)` and
 // `process.exit()` stay what they are, an ordinary successful return. Measured cost: exactly
-// two more files become gate-shaped (scripts/apicheck.mjs, libexec/naude-entry.cjs), 32 -> 34.
+// two more files become gate-shaped (scripts/probe/apicheck.mjs, libexec/naude-entry.cjs), 32 -> 34.
 // `process.exitCode =` widened the same way for one vocabulary, at zero measured cost.
 const NONZERO_EXIT_ARG = /process\.exit\s*\(\s*(?!0\s*\)|\))./;
 const NONZERO_EXITCODE = /process\.exitCode\s*=\s*(?!0\b)[A-Za-z0-9_$(]/;
@@ -1060,7 +1060,7 @@ const GATE_REFUSES = new RegExp(['throw new Error\\s*\\(',
 // caller acts on (`return { ok: false }`, a non-empty findings array) WITHOUT the caller then
 // throwing or exiting on it. FIX ROUND 1: the first cut of this comment said "nothing in
 // libexec/ or scripts/ has that shape today", which was a claim, not a measurement, and it was
-// wrong in spirit — scripts/apicheck.mjs's runGate() returns 1/0 and its caller exits on it,
+// wrong in spirit — scripts/probe/apicheck.mjs's runGate() returns 1/0 and its caller exits on it,
 // which the widened GATE_REFUSES above now sees. The honest statement is narrower: a
 // return-only gate whose caller lives in a DIFFERENT file is not followed across that edge (the
 // same require()-edge limitation the escape-blind detector records for ALREADY_FIXED). No such
@@ -1228,7 +1228,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // die()/fail() on a harness that cannot set up (no VM, no release asset, an untracked harness). It is a developer's
   // VM run that writes a transcript; it ships nothing and stops no build. What it JUDGES lives in
   // scripts/lib/first-run-report.cjs, held to its controls by test/e2e/first-run-report.test.cjs.
-  { file: 'scripts/first-run.mjs',
+  { file: 'scripts/probe/first-run.mjs',
     because: 'the first-run VM harness: its matches read the build\'s own printed output and refuse a harness that '
       + 'cannot start; it gates no build, and its judge (scripts/lib/first-run-report.cjs) is controlled by '
       + 'test/e2e/first-run-report.test.cjs' },

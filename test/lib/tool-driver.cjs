@@ -213,7 +213,7 @@ function baseEnv(parent = process.env) {
 // One side's environment (PATH gets the keychain shadow after). DISABLE_AUTOUPDATER on both sides, as
 // test/lib/frame-oracle.cjs has always set it: an interactive native left to itself updates its own install mid-job (the
 // suspect when linux-x64-pty's global provider no longer decoded an hour after it was installed, CI 45354661143 /
-// 45381323279; scripts/record-provider.mjs now makes that a named refusal). One knob, both sides: what a turn is judged
+// 45381323279; scripts/probe/record-provider.mjs now makes that a named refusal). One knob, both sides: what a turn is judged
 // on is never the updater. opts.autoUpdaterBecause leaves it unset, with the reason (test/lib/updater-off.cjs). Set HERE,
 // not inherited: the caller's own environment is whatever ran the file (test/ci/autoupdater-off-gate.test.cjs).
 function sideEnv({ home, mockUrl, opts = {}, parent = process.env }) {

@@ -53,19 +53,19 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       - name: Build the clode-main + naude-entry bundles and stage verified postject
         run: ./build.sh --only bundle.clode-main
       - name: Cross-build a signed darwin-arm64 naude (fetches pinned Node + rcodesign)
         run: |
           set -euo pipefail
           # ONE staging path for every leg that BUILDS: resolve the platform-correct
-          # provider and MINIMISE it (scripts/stage-provider.mjs), so every platform is
+          # provider and MINIMISE it (scripts/probe/stage-provider.mjs), so every platform is
           # treated identically. It diagnoses its own failures, and it distinguishes the
           # two that used to print the same sentence: "no provider resolved" and "resolved
           # one, could not minimise it" have different remedies. Anything that INSPECTS a
           # bundle uses find-provider.mjs directly instead — see the script header.
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" \
             node scripts/stage0.mjs build naude --target macos-arm64 --out "$RUNNER_TEMP/naude-darwin"
@@ -75,13 +75,13 @@ jobs:
           name: naude-darwin
           path: ${{ runner.temp }}/naude-darwin
           if-no-files-found: error
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # macos-14 (Apple Silicon) downloads the ubuntu-built binary and runs it for
   # real. THIS is the definitive proof: an artifact assembled on a Linux
@@ -129,19 +129,19 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       - name: Build the clode-main + naude-entry bundles and stage verified postject
         run: ./build.sh --only bundle.clode-main
       - name: Cross-build a signed darwin-X64 naude from arm64 Linux (fetches pinned Node + rcodesign)
         run: |
           set -euo pipefail
           # ONE staging path for every leg that BUILDS: resolve the platform-correct
-          # provider and MINIMISE it (scripts/stage-provider.mjs), so every platform is
+          # provider and MINIMISE it (scripts/probe/stage-provider.mjs), so every platform is
           # treated identically. It diagnoses its own failures, and it distinguishes the
           # two that used to print the same sentence: "no provider resolved" and "resolved
           # one, could not minimise it" have different remedies. Anything that INSPECTS a
           # bundle uses find-provider.mjs directly instead — see the script header.
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" \
             node scripts/stage0.mjs build naude --target macos-amd64 --out "$RUNNER_TEMP/naude-darwin-x64"
@@ -151,13 +151,13 @@ jobs:
           name: naude-darwin-x64
           path: ${{ runner.temp }}/naude-darwin-x64
           if-no-files-found: error
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # macos-14 (Apple Silicon) boots the arm64-Linux-built darwin-X64 binary under
   # Rosetta — proving the reverse cross end-to-end (an x64 Mach-O, cross-built on
@@ -206,19 +206,19 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       - name: Build the clode-main + naude-entry bundles and stage verified postject
         run: ./build.sh --only bundle.clode-main
       - name: Cross-build an unsigned win32-x64 naude (fetches the pinned win32 Node)
         run: |
           set -euo pipefail
           # ONE staging path for every leg that BUILDS: resolve the platform-correct
-          # provider and MINIMISE it (scripts/stage-provider.mjs), so every platform is
+          # provider and MINIMISE it (scripts/probe/stage-provider.mjs), so every platform is
           # treated identically. It diagnoses its own failures, and it distinguishes the
           # two that used to print the same sentence: "no provider resolved" and "resolved
           # one, could not minimise it" have different remedies. Anything that INSPECTS a
           # bundle uses find-provider.mjs directly instead — see the script header.
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" \
             node scripts/stage0.mjs build naude --target windows-amd64 --out "$RUNNER_TEMP/naude-win-x64"
@@ -228,13 +228,13 @@ jobs:
           name: naude-win-x64
           path: ${{ runner.temp }}/naude-win-x64
           if-no-files-found: error
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # windows-latest downloads the ubuntu-built win32-x64 binary and runs it for
   # real. THIS answers the open spike question: does an unsigned, Linux-cross-
@@ -283,19 +283,19 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
       - name: Build the clode-main + naude-entry bundles and stage verified postject
         run: ./build.sh --only bundle.clode-main
       - name: Cross-build an unsigned win32-arm64 naude (fetches the pinned win32 Node)
         run: |
           set -euo pipefail
           # ONE staging path for every leg that BUILDS: resolve the platform-correct
-          # provider and MINIMISE it (scripts/stage-provider.mjs), so every platform is
+          # provider and MINIMISE it (scripts/probe/stage-provider.mjs), so every platform is
           # treated identically. It diagnoses its own failures, and it distinguishes the
           # two that used to print the same sentence: "no provider resolved" and "resolved
           # one, could not minimise it" have different remedies. Anything that INSPECTS a
           # bundle uses find-provider.mjs directly instead — see the script header.
-          PROV="$(node scripts/stage-provider.mjs)" || exit 1
+          PROV="$(node scripts/probe/stage-provider.mjs)" || exit 1
           echo "provider: $PROV"
           CLODE_CLAUDE_BIN="$PROV" CLODE_PROVIDER_BIN="$PROV" \
             node scripts/stage0.mjs build naude --target windows-arm64 --out "$RUNNER_TEMP/naude-win-arm64"
@@ -305,13 +305,13 @@ jobs:
           name: naude-win-arm64
           path: ${{ runner.temp }}/naude-win-arm64
           if-no-files-found: error
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify
 
   # windows-11-arm boots the Linux-built win32-arm64 binary — the arm64 half
   # of the same open spike question (`run-win-x64`'s comment applies here too).

@@ -243,7 +243,7 @@ jobs:
       # Provider-gated tests (test/lib/provider-resolve.cjs) were this suite's largest dark
       # surface — 43 of 84 skips at last count, none of them ever running here because
       # this job installed no provider and set no CLODE_PROVIDER_BIN. Same provisioning
-      # every other CI site uses (scripts/stage-provider.mjs, same as the
+      # every other CI site uses (scripts/probe/stage-provider.mjs, same as the
       # windows-amd64-tests and node-shim-oracle jobs in ci.yml): install the version
       # UPSTREAM_PIN names — never hardcoded, see that file's own header for why this
       # pin exists — then resolve+minimise it once and export CLODE_PROVIDER_BIN via
@@ -255,9 +255,9 @@ jobs:
           V=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
           echo "provider pin: @anthropic-ai/claude-code@$V (deliberately behind upstream — see UPSTREAM_PIN)"
           npm i -g @anthropic-ai/claude-code@"$V" 2>&1 | tail -3
-          node scripts/record-provider.mjs
+          node scripts/probe/record-provider.mjs
           # --out: the default is a private (0700) directory under /tmp, which the alpine row's suite user cannot enter
-          PROV="$(node scripts/stage-provider.mjs --out "$RUNNER_TEMP/provider")"
+          PROV="$(node scripts/probe/stage-provider.mjs --out "$RUNNER_TEMP/provider")"
           echo "provider: $PROV"
           echo "CLODE_PROVIDER_BIN=$PROV" >> "$GITHUB_ENV"
       # The Node a naude embeds, before the suite: test/run.mjs runs offline, so the naude it builds takes this one, and
@@ -367,10 +367,10 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: Get-PSDrive C,D | Select-Object Name, Root, Used, Free | Format-Table -AutoSize | Out-String -Width 200
-      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/record-provider.mjs) is the
+      # THE INSTRUMENTS STILL ARE WHAT THIS JOB INSTALLED: every native it recorded (scripts/probe/record-provider.mjs) is the
       # same file, byte for byte, at the job's end. A changed one is refused by name, so a mid-job self-update
       # (CI 45354661143) is a named red here. Whatever happened above, and LAST: nothing after it runs a native
       # (test/build-gates/record-provider-gates.test.cjs, per job).
       - name: Instruments unchanged — every native this job installed is still the file it recorded
         if: ${{ !cancelled() }}
-        run: node scripts/record-provider.mjs --verify
+        run: node scripts/probe/record-provider.mjs --verify

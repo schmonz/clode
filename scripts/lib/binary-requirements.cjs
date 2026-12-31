@@ -175,7 +175,7 @@ function peRunsOn(read, host, name) {
   const at = read(0x3c, 4), pe = at.length === 4 ? read(at.readUInt32LE(0), 26) : at;
   if (pe.length < 6 || pe.readUInt32LE(0) !== 0x4550) return undecided('it begins with MZ, and no PE header follows');
   if (host.platform !== 'win32') return cannot(`is a Windows program, and this host is ${host.platform}`);
-  // What scripts/make-min-provider.cjs keeps of a win32 provider: the header through its machine, then the modules.
+  // What scripts/probe/make-min-provider.cjs keeps of a win32 provider: the header through its machine, then the modules.
   if (pe.length < 26 || ![0x10b, 0x20b].includes(pe.readUInt16LE(24))) return cannot('is no whole program: its PE header stops after its machine, as a minimised carve\'s does');
   // CI 47978115857: about twenty rows, `spawn ... ENOENT`, for a file that was there.
   if (!path.win32.extname(name)) return cannot('has a name with no extension, which Windows does not start');

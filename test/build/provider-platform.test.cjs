@@ -87,7 +87,7 @@ function resolveProvider() {
   if (process.env.CLODE_CLAUDE_BIN && fs.existsSync(process.env.CLODE_CLAUDE_BIN)) {
     return process.env.CLODE_CLAUDE_BIN;
   }
-  // a CI job's installed pinned native (scripts/record-provider.mjs), which the suite rows have and never looked at
+  // a CI job's installed pinned native (scripts/probe/record-provider.mjs), which the suite rows have and never looked at
   if (process.env.CLODE_PROVIDER_RECORDED_PATH && fs.existsSync(process.env.CLODE_PROVIDER_RECORDED_PATH)) {
     return process.env.CLODE_PROVIDER_RECORDED_PATH;
   }
@@ -109,7 +109,7 @@ test('the real provider carves for THIS host, not another platform', (t) => {
     + 'a graph carved from it would have this platform\'s branches dead-coded away');
 });
 
-// THE HEADER A MINIMISED PROVIDER CARRIES (containerHeader, which scripts/make-min-provider.cjs
+// THE HEADER A MINIMISED PROVIDER CARRIES (containerHeader, which scripts/probe/make-min-provider.cjs
 // prefixes its output with) must answer platform AND arch as the whole container does. A PE's
 // Machine sits at e_lfanew + 4, past the first 64 bytes (upstream's claude.exe: e_lfanew 0x78), and
 // a 64-byte prefix carried 'win32' but not 'x64': windows-latest read 'unknown' for its minimised

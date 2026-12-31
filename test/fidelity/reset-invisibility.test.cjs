@@ -69,7 +69,7 @@
 // canned mock answers.
 //
 // THE PROVIDER IS CARVED, NEVER RUN. CI builds from a minimised provider
-// (scripts/stage-provider.mjs), which is not an executable and answers --version with nothing;
+// (scripts/probe/stage-provider.mjs), which is not an executable and answers --version with nothing;
 // asking it (as this gate first did) skipped every CI run as "not the native's version", before
 // and after the pin moves (measured 2026-09-26). So its version is judged by what is built from
 // it: the unpatched quaude beside the native (quaudeBesideNative: a skip naming both versions)

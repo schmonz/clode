@@ -9,7 +9,7 @@
 # because measuring it needed a container. CI's node-shim-oracle went red, and what it found led to three classes
 # (BACKLOG, "The pin bump to 2.1.337", items 6-9). Run this before pushing anything that touches the shim or the pin.
 #
-#   scripts/linux-oracle.sh [--host H] [--run CI_RUN_ID] [--dump OUT.json] [extra test files ...]
+#   scripts/probe/linux-oracle.sh [--host H] [--run CI_RUN_ID] [--dump OUT.json] [extra test files ...]
 #
 #   --host   ssh host whose docker reaches a linux daemon (default ultimate-hat; docker via a login shell there)
 #   --run    the CI run whose tjs-linux-x64-musl engine to use (default: the newest main ci run that has one).
@@ -35,7 +35,7 @@ while [ $# -gt 0 ]; do
 done
 EXTRA="$*"
 
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 NODEV=$(sed -n 's/^nodejs //p' .tool-versions)
 PIN=$(sed -n 's/^claude-code //p' UPSTREAM_PIN)
@@ -68,9 +68,9 @@ mkdir -p /w && cd /w && tar xzf /src.tgz
 chmod +x /tjs
 npm ci --prefix deps/claude >/dev/null 2>&1
 mkdir -p /prov && cd /prov && npm pack @anthropic-ai/claude-code-linux-x64-musl@$PIN >/dev/null 2>&1 && tar xzf ./*.tgz && cd /w
-# As the job: the provider minimised (scripts/stage-provider.mjs's make-min-provider), and the pinned binary as the
+# As the job: the provider minimised (scripts/probe/stage-provider.mjs's make-min-provider), and the pinned binary as the
 # native oracle (the job's npm i -g puts it on PATH; this names it instead).
-node scripts/make-min-provider.cjs /prov/package/claude /prov/provider-min >/dev/null
+node scripts/probe/make-min-provider.cjs /prov/package/claude /prov/provider-min >/dev/null
 export CLODE_TJS=/tjs CLODE_PROVIDER_BIN=/prov/provider-min CLODE_NATIVE_ORACLE=/prov/package/claude
 node -e '
 const path = require("path"); const { extractIfNeeded } = require("./libexec/clode-extract.cjs");
