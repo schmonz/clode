@@ -466,7 +466,7 @@ list` shows container-tools only.
 The fixes after 24accd50 changed Blink objects: jit.o on every host (0025's ReserveJitMemory() asserts it runs once)
 and eventfd_emu.o where the emulation is built (0024: a read or write holds the eventfd it found; SOCK_CLOEXEC). So
 the gate above ran again at 58c07bb2 on all five hosts, the same way (soak; the four Blink/baude test files plus
-test/clode-launch.test.cjs), with a fourth Blink build, `BLINK_EVENTFD_EMULATED=1`, passed as BLINK_BUILT_EVENTFD_EMU
+test/launcher/clode-launch.test.cjs), with a fourth Blink build, `BLINK_EVENTFD_EMULATED=1`, passed as BLINK_BUILT_EVENTFD_EMU
 for 0024's new forced-emulation test. 2026-12-22/23. Evidence in `baude-arm64-drop/openbsd/` (cksums):
 `report-trg-ob-amd64.txt` (689503344 14229), `report-trg-nb-amd64.txt` (3621259890 9432), `report-trg-nb-arm64.txt`
 (2992054768 13857), `report-trg-ubuntu-arm64.txt` (847205711 12866), `report-trg-linux-x64.txt` (1258153309 8440),
@@ -1527,7 +1527,7 @@ mock API five times (pk-session3: guard refusals, and no hang). Evidence: baude-
 | OpenBSD 8.0 amd64, 90 s limit | 253 / 17 / 14 | 98/100 | 42 / 52 / 91 | 5/5 |
 | OpenBSD 8.0 amd64, 300 s limit | 252 / 18 / 14 | 100/100 | 41 / 53 / 72 | 5/5 |
 
-- **Failures:** NetBSD's was test/clode-launcher.test.cjs without the baude opt-in, fixed since. Ubuntu's three are the
+- **Failures:** NetBSD's was test/launcher/clode-launcher.test.cjs without the baude opt-in, fixed since. Ubuntu's three are the
   busybox `sh` cases, which main now skips for such a busybox (f72d89ab). OpenBSD's 17 were known before (backlog). The 18th is patch 0014's quarter-size JIT
   test, which reached its time limit.
 - **OpenBSD's two lost runs** were killed at 90 s after printing their output. None was lost at 300 s. A slow host is
@@ -2132,7 +2132,7 @@ intermediate version gave the same table on t2e5 (t2e5c.sh), the first one did n
   every prune that had something to judge stopped, removing nothing, with that message. The existing real-ps test
   failed there at 64659d8a (nb-head-clode-launch.log). Now `-o pid= -o command=`, which NetBSD, OpenBSD 8.0, macOS
   13 and the Linux container all print as `<pid> <command line>`.
-- Tests (test/clode-launch.test.cjs): injected fstat rows; the other platforms not asking fstat; a failing fstat
+- Tests (test/launcher/clode-launch.test.cjs): injected fstat rows; the other platforms not asking fstat; a failing fstat
   failing the prune closed; and on OpenBSD the real ps and fstat seeing a copy of sleep started as ./name and by bare
   name. On OpenBSD they were RED with 64659d8a's libexec and GREEN with the change; the whole file passes on NetBSD
   11.1 amd64 (31 pass, 5 skipped), where it failed 1 at 64659d8a.
@@ -2991,7 +2991,7 @@ directory and a second output printed `hits=4 built=0 pending=0`.
 `cmp` exited 0. The focused CLI, main and local tests passed 34/34.
 The bundle test failed on OS X 10.9 during esbuild installation with
 `dyld: Symbol not found: _clock_gettime`. Running
-`node --test test/{build-clode-main,cli-surface,clode-main,lift-local}.test.cjs`
+`node --test test/{build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local}.test.cjs`
 in the Linux x64 build container passed 38/38.
 
 ### Local selection
@@ -2999,7 +2999,7 @@ in the Linux x64 build container passed 38/38.
 With the same fixture, calling `finish`, `choose` and then `finish` with
 a builder that throws if called returned a matching selection and the
 same bytes as the export. The test used a synthetic version label.
-On Linux x64, `node --test test/{build-clode-main,cli-surface,clode-main,lift-local,lift-switch,clode-launcher,clode-launch}.test.cjs`
+On Linux x64, `node --test test/{build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local,lift-switch,launcher/clode-launcher,launcher/clode-launch}.test.cjs`
 passed 143 with one skip. The four-version test checks retention of the
 working and pending versions, explicit latest and disabled operation.
 Copying a receipt directory to another target's key failed selection.
@@ -3020,7 +3020,7 @@ On the Intel Mac, `mirror` followed by two `schedule` calls with a fresh
 local stage and file URL produced one job. The copy returned by `choose`
 matched the foreground export byte for byte. HTTPS tests used injected
 responses. Live HTTPS delivery is UNVERIFIED. On Linux x64,
-`node --test test/{build-clode-main,cli-surface,clode-main,lift-local,lift-switch,lift-deliver,lift-stage,lift-prepare,clode-launcher,clode-launch}.test.cjs`
+`node --test test/{build-clode-main,launcher/cli-surface,launcher/clode-main,lift-local,lift-switch,lift-deliver,lift-stage,lift-prepare,launcher/clode-launcher,launcher/clode-launch}.test.cjs`
 passed 148 with one skip. This includes a duplicate request during the
 handoff from fetching a map to compiling it.
 
@@ -3029,7 +3029,7 @@ handoff from fetching a map to compiling it.
 The same ten Linux test files passed 151 with one skip after adding
 the update checks. Offline fixtures covered absent maps, changed
 digests, disabled translation, a manual latest request and repair of a
-sole input. Before the repair fix, `node --test --test-name-pattern='checkout baude' test/clode-launcher.test.cjs`
+sole input. Before the repair fix, `node --test --test-name-pattern='checkout baude' test/launcher/clode-launcher.test.cjs`
 reported “map unavailable” on the repair case. Afterward it passed 3/3.
 
 ### Packaged checkout and first batch
@@ -3088,7 +3088,7 @@ the watcher exited zero after TERM. No service was left running.
 
 With a synthetic installed guest, a file-based release manifest and
 an injected producer, the new local map test first failed to schedule.
-After wiring the worker, `node --test test/{lift-deliver,lift-stage,lift-prepare,lift-switch,cli-surface,env-verdicts}.test.cjs`
+After wiring the worker, `node --test test/{lift-deliver,lift-stage,lift-prepare,lift-switch,launcher/cli-surface,env-verdicts}.test.cjs`
 passed 29/29. Cases included a changed guest, bad checksum, malformed
 map and explicit mirror precedence. A complete background recording of
 a real installed guest through this option remains UNVERIFIED.
@@ -3227,7 +3227,7 @@ supervisor, and passed again in 27.93 seconds with a scheduler-ready check.
 The test scheduler signaled admission and waited for the parent test to
 allow translation. The launcher returned the old result before that
 permission. The next native launch ran the newly translated fixture.
-`node --test test/lift-switch.test.cjs test/cli-surface.test.cjs`
+`node --test test/lift-switch.test.cjs test/launcher/cli-surface.test.cjs`
 passed 16 tests on the Intel Mac. No public bundle changed.
 
 ### Movable Linux x64 builder
@@ -3246,7 +3246,7 @@ After review, the same test passed again in 35.25 seconds with explicit
 byte and transfer-digest comparisons for three native exports. It used
 the adjacent directory, an absolute environment setting and an explicit
 flag over a relative environment setting. The relative environment
-setting alone fails. `node --test test/lift-local.test.cjs test/cli-surface.test.cjs`
+setting alone fails. `node --test test/lift-local.test.cjs test/launcher/cli-surface.test.cjs`
 passed 18/18 on the Intel Mac.
 
 ### Limiting repeated dispatch on the Intel Mac
@@ -3497,7 +3497,7 @@ the private build setting, two behavioral test files matched the
 scanner heuristic, one child lacked an isolated home and the build
 diagram needed regeneration. With CLODE_LIFT_WORK, CLODE_LIFT_STAGE
 and CLODE_LIFT_BUILD set to the checkout and CLODE_LIFT=0,
-`node --test test/cli-surface.test.cjs` also reproduced a status
+`node --test test/launcher/cli-surface.test.cjs` also reproduced a status
 of 1 instead of 2 for the missing guest. With the two private CLI
 cases isolated, all 14 passed under those settings on the Intel Mac.
 

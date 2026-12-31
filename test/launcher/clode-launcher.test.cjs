@@ -16,11 +16,11 @@ const crypto = require('node:crypto');
 const { EventEmitter } = require('node:events');
 const { spawnSync, spawn: realSpawn } = require('node:child_process');
 
-const L = require('../libexec/clode-launcher.cjs');
-const { versionsDir, baudeInputsDir } = require('../libexec/clode-launch.cjs');
-const { hostTag } = require('../libexec/baude-blobulate.cjs');
+const L = require('../../libexec/clode-launcher.cjs');
+const { versionsDir, baudeInputsDir } = require('../../libexec/clode-launch.cjs');
+const { hostTag } = require('../../libexec/baude-blobulate.cjs');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '../..');
 const ENTRY = path.join(ROOT, 'scripts', 'stage0.mjs');
 const MAIN = path.join(ROOT, 'libexec', 'clode-main.cjs');
 const NODE = process.execPath;
@@ -220,7 +220,7 @@ test('invoked-as-claude: the basename claude is the same as run, with no clode a
   assert.deepStrictEqual(lines(r.stdout, 'wrapper'), [fs.realpathSync(entry)]);
 });
 
-const { routeMachineCode } = require('../libexec/machine-code-policy.cjs');
+const { routeMachineCode } = require('../../libexec/machine-code-policy.cjs');
 function routeHere() {
   try { return routeMachineCode(process.platform, process.arch, ['linux-x64-musl']).route; } catch { return null; }
 }
@@ -349,7 +349,7 @@ test('wrapperTarget: only an executable in versions/, the baude dir or the baude
 test('wrapperTarget: a payload in the baude unpack cache maps back to the baude holding it, by sha256', { skip: NO_POSIX }, async () => {
   const home = tmp();
   const env = { HOME: home };
-  const { blobulateBaude } = require('../libexec/baude-blobulate.cjs');
+  const { blobulateBaude } = require('../../libexec/baude-blobulate.cjs');
   const d = tmp();
   for (const n of ['blink', 'loader', 'claude']) fs.writeFileSync(path.join(d, n), n.toUpperCase());
   const out = path.join(home, '.local', 'share', 'clode', 'baude', '2.1.353');
@@ -514,7 +514,7 @@ test('baude-opt-in: the first fetch refuses on the baude route before downloadin
   release(rel, '2.1.353', { 'linux-x64-musl': 'MUSL' });
   const asked = [];
   const env = { HOME: home, CLODE_RELEASES_URL: 'file://' + rel };
-  const download = async (url, dest) => { asked.push(url); return require('../libexec/clode-net.cjs').downloadFile(url, dest); };
+  const download = async (url, dest) => { asked.push(url); return require('../../libexec/clode-net.cjs').downloadFile(url, dest); };
   await assert.rejects(L.fetchIntoVersions(env, { ...fetchCtx('baude', 'linux-x64-musl'), download }), BLOCKERS[0]);
   assert.ok(!asked.some((u) => u.endsWith('/claude')), asked.join(' '));
   assert.ok(!fs.existsSync(path.join(versionsDir(env), '2.1.353')));
@@ -671,7 +671,7 @@ test('unusableSelf: a single binary is clode by execPath, whatever argv[1] is; a
 });
 
 test('selfRunShape: SELF and the arguments, under an interpreter and as a single binary', () => {
-  const { selfRunShape } = require('../libexec/clode-main.cjs');
+  const { selfRunShape } = require('../../libexec/clode-main.cjs');
   const main = fs.realpathSync(MAIN);
   assert.deepStrictEqual(selfRunShape({ argv: [NODE, MAIN, 'run', 'x'], argv0: 'node', execPath: NODE }, MAIN),
     { self: main, args: ['run', 'x'], invokedAs: MAIN });
@@ -690,7 +690,7 @@ test('selfRunShape: SELF and the arguments, under an interpreter and as a single
 // 0f2ad8cd by `stage0.mjs bootstrap`): the builder's own --version smoke failed, "clode: unknown command
 // '/quaude/clode-main.bundle.cjs'": the archive path was taken for clode's first argument.
 test('selfRunShape: a blobulated clode, whose entry is an archive member, not a file', () => {
-  const { selfRunShape } = require('../libexec/clode-main.cjs');
+  const { selfRunShape } = require('../../libexec/clode-main.cjs');
   const exe = fs.realpathSync(ENTRY);
   const member = '/quaude/clode-main.bundle.cjs';
   assert.deepStrictEqual(selfRunShape({ argv: [exe, member, '--version'], argv0: 'tjs', execPath: exe }, member),
@@ -707,7 +707,7 @@ test('selfRunShape: a blobulated clode, whose entry is an archive member, not a 
 // and `./claude --version` printed "clode 0.20261125.1", `claude -p hi` "clode: unknown command '-p'", where clode
 // should have launched Claude Code.
 test('selfRunShape: a blobulated clode run as claude takes the name from the engine\'s raw argv[0]', () => {
-  const { selfRunShape } = require('../libexec/clode-main.cjs');
+  const { selfRunShape } = require('../../libexec/clode-main.cjs');
   const exe = fs.realpathSync(ENTRY);
   const member = '/quaude/clode-main.bundle.cjs';
   for (const raw of ['claude', './claude', '/home/u/.local/bin/claude']) {
@@ -724,7 +724,7 @@ test('selfRunShape: a blobulated clode run as claude takes the name from the eng
 // then restored. Breaking the default (tjsArgv0 answering undefined, or rawArgv0 dropped from the default proc) makes
 // invokedAs 'node' here, and shipped `claude -p hi` back into "unknown command '-p'".
 test('selfRunShape: by default, a blobulated clode takes its name from the global tjs.args[0]', () => {
-  const { selfRunShape } = require('../libexec/clode-main.cjs');
+  const { selfRunShape } = require('../../libexec/clode-main.cjs');
   const member = '/quaude/clode-main.bundle.cjs';
   const hadTjs = Object.prototype.hasOwnProperty.call(globalThis, 'tjs');
   const oldTjs = globalThis.tjs;
@@ -861,7 +861,7 @@ test('fetchIntoVersions: an existing version is checked against the manifest\'s 
   const asked = [];
   let said = '';
   const ctx = { ...fetchCtx('baude', 'linux-x64-musl'), stderr: { write: (m) => { said += m; } },
-    download: async (url, to) => { asked.push(url); return require('../libexec/clode-net.cjs').downloadFile(url, to); } };
+    download: async (url, to) => { asked.push(url); return require('../../libexec/clode-net.cjs').downloadFile(url, to); } };
   assert.deepStrictEqual(await L.fetchIntoVersions(env, ctx), { version: '2.1.353', path: dest, fetched: false });
   assert.ok(!asked.some((u) => u.endsWith('/claude')), 'a matching file is not downloaded again');
   const rec = path.join(home, '.local', 'share', 'clode', 'upstream-sha256', 'baude', '2.1.353');

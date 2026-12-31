@@ -95,7 +95,7 @@ function currentProvider(env) {
 // high=0. The identical trap is documented at libexec/clode-build.cjs:294, where it "broke
 // EVERY `clode build` under clode-native while CI stayed green".
 //
-// Measured 2026-08-25: test/clode-watch.test.cjs is 23/25 on the engine and 25/25 with
+// Measured 2026-08-25: test/launcher/clode-watch.test.cjs is 23/25 on the engine and 25/25 with
 // CLODE_NODE set — the tests could not see it because they run on node, where
 // process.execPath IS a node.
 function resolveNodeFor(opts) {

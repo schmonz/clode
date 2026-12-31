@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const { resolveChannel, releasesBase, checkUpdate } =
-  require('../libexec/target-update-check.cjs');
+  require('../../libexec/target-update-check.cjs');
 
 // Fake fetch: returns a body for the channel URL, or a network error.
 function fakeFetch(bodyOrErr) {
@@ -12,7 +12,7 @@ function fakeFetch(bodyOrErr) {
   };
 }
 // The one version order (libexec/version-compare.cjs), standing in for Bun.semver.order (npm semver compare).
-const { compareVersions: order } = require('../libexec/version-compare.cjs');
+const { compareVersions: order } = require('../../libexec/version-compare.cjs');
 
 test('resolveChannel precedence: explicit > env > default latest', () => {
   assert.strictEqual(resolveChannel('stable', {}), 'stable');
@@ -84,7 +84,7 @@ test('checkUpdate: a hung fetch aborts on the bounded signal -> unknown, promptl
 // The PRELUDE's __clodeCheckUpdate wraps checkUpdate into the bundle's
 // {wasUpdated,latestVersion,lockFailed} shape and never reports wasUpdated.
 test('__clodeCheckUpdate returns a never-installed, notify-only shape', async () => {
-  const { checkUpdate } = require('../libexec/target-update-check.cjs');
+  const { checkUpdate } = require('../../libexec/target-update-check.cjs');
   // Simulate the PRELUDE wrapper inline (the PRELUDE string builds this).
   async function clodeCheckUpdate(current, deps) {
     const r = await checkUpdate({ current, ...deps });

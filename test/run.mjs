@@ -146,11 +146,11 @@ if (!KC_STUB_DIR || !(process.env.PATH || '').split(path.delimiter).includes(KC_
 // override, where before it did (because nothing ever set CLODE_STATE_ROOT
 // ambiently). A test that relies on a FRESH, per-instance XDG_DATA_HOME to isolate
 // something reached via clodeDataDir (host-provision.cjs's tool-discovery cache is
-// the concrete case that broke: test/clode-update.test.cjs's "fails LOUD... no
+// the concrete case that broke: test/launcher/clode-update.test.cjs's "fails LOUD... no
 // sha256 digest tool exists" started passing when it should not, because an
 // EARLIER test's real tool discovery — now cached under this shared root instead
 // of that test's own fixture dir — answered its deliberately-tool-less probe) must
-// set its OWN CLODE_STATE_ROOT too (see test/clode-update.test.cjs and
+// set its OWN CLODE_STATE_ROOT too (see test/launcher/clode-update.test.cjs and
 // test/make-min-provider.test.cjs), not rely on XDG_* alone, once this file sets
 // one centrally.
 process.env.CLODE_STATE_ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-test-state-'));

@@ -134,7 +134,7 @@ test('the docs describe a builder, not a runner', () => {
     // real, currently-read build input, unrelated to this retired runner-engine selector)
     // onto the CLI surface. `_` is a word character, so \b does not match between
     // CLODE_ENGINE and _RECIPE — this still fires only for the exact retired name. Same fix,
-    // same reason, as test/clode-main.test.cjs's sibling guard; man/clode.1 is hand-maintained
+    // same reason, as test/launcher/clode-main.test.cjs's sibling guard; man/clode.1 is hand-maintained
     // rather than generated from the surface, so nothing forced this one red YET, but the next
     // absorbed name to reach the man page would have tripped it exactly as it did there.
     assert.doesNotMatch(text, /\bCLODE_ENGINE\b|pass(es)? through to Claude/i, `${name} references the retired runner surface`);

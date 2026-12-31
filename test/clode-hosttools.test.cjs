@@ -37,7 +37,7 @@ test('findTool returns the override when it is executable', () => {
 // These two make REAL files and look them up through path-lookup.cjs, which joins win32 candidates with '\\' as libuv
 // does. The forced-win32 pass flips process.platform on a POSIX box but keeps its filesystem and its already-loaded
 // node:path (posix), so `<posix tmpdir>\\rg.exe` names nothing there: only a real Windows filesystem can answer.
-// The win32 rules themselves are driven host-independently below and in test/path-lookup.test.cjs.
+// The win32 rules themselves are driven host-independently below and in test/launcher/path-lookup.test.cjs.
 const FORCED_WIN32_REAL_FS = 'needs a real Windows filesystem (the forced-win32 pass flips process.platform only)';
 const POSIX_BARE_EXE = process.platform === 'win32'
   && 'POSIX-only: a bare extension-less executable; the PATHEXT twin below is this row on Windows';

@@ -134,7 +134,7 @@ model turn and no longer opens the full-screen report.
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| G1 | → `clode fetch claude` shows real progress (0-byte streaming bug) | real progress shown | - | test/clode-net.test.cjs |
+| G1 | → `clode fetch claude` shows real progress (0-byte streaming bug) | real progress shown | - | test/launcher/clode-net.test.cjs |
 | G2 | → a real streaming model response renders in the live TUI (PTY, REAL credentials + real API: this row is about the real streaming API. CORRECTED 2026-11-20: an interactive first turn does NOT validate credentials with claude.ai; with the profile past onboarding, the directory trusted and the key approved it reaches a mock at `ANTHROPIC_BASE_URL` (HEAD /api/hello, then POST /v1/messages), as test/tool-driver.cjs's interactive turn does for every tools-local call. The old "spins forever" was a synchronous capture freezing the in-process mock). Prompt's answer is absent from the prompt text so the echoed input can't be mistaken for the response; native doubles as the logged-in/online probe and skips both when it can't complete | incremental render | - | test/fidelity/interactive-live-turn.test.cjs |
 | G3 | ? login opens a browser / prints the URL, and auth then persists (the disproven-lead login item — re-test now that config persists) | login flow completes and persists | platform | NEW |
 | G4 | ? Vertex/Bedrock auth path (the once-missing `node-fetch`) | auth path works | - | NEW |
@@ -158,7 +158,7 @@ model turn and no longer opens the full-screen report.
 
 | id | action | expected | axes | test |
 |---|---|---|---|---|
-| I1 | → auto-update is notify-only on all three: a built target checks upstream and notifies (names the newer version), never rebuilds/installs | update check + notice, no rebuild | - | test/target-update-check.test.cjs |
+| I1 | → auto-update is notify-only on all three: a built target checks upstream and notifies (names the newer version), never rebuilds/installs | update check + notice, no rebuild | - | test/launcher/target-update-check.test.cjs |
 | I2 | → the `claude update` guard denies a model-issued update on all three | update denied | - | test/quaude-naude-updateguard.test.cjs |
 
 ## J. Remote Control / WebSocket

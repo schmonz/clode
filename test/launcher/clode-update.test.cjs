@@ -16,13 +16,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const REPO_ROOT = path.resolve(__dirname, '..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const LIBEXEC = path.join(REPO_ROOT, 'libexec');
 const HERE = path.join(REPO_ROOT, 'bin');
 const NODE = process.env.CLODE_NODE || process.execPath;
 
-const { clodeUpdate, binaryFor, providerFor, upstreamCarvesOs, manifestPlatforms } = require('../libexec/clode-update.cjs');
-const { sha256Of } = require('../libexec/clode-net.cjs');
+const { clodeUpdate, binaryFor, providerFor, upstreamCarvesOs, manifestPlatforms } = require('../../libexec/clode-update.cjs');
+const { sha256Of } = require('../../libexec/clode-net.cjs');
 
 const V = '9.9.9';
 const PLAT = 'linux-x64';
@@ -32,7 +32,7 @@ const PLAT = 'linux-x64';
 // which OS the bytes were carved for, so whichever target was fetched FIRST for a version
 // owned the path and later fetches re-pointed to it. Derived through clode-paths so this
 // fixture cannot drift from the product.
-const CPATHS = require('../libexec/clode-paths.cjs');
+const CPATHS = require('../../libexec/clode-paths.cjs');
 function storeBin(providers, version, plat = PLAT) {
   const [os_, arch] = plat.split('-');
   return path.join(providers, version, CPATHS.providerKey(os_, arch), 'claude');

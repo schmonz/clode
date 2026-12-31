@@ -46,7 +46,7 @@ const SKIP_CLASSES = [
     coveredBy: [
       { job: 'netbsd-x64-blink', file: 'test/blink-build.test.cjs' },
       { job: 'openbsd-x64-blink', file: 'test/blink-build.test.cjs' },
-      { job: 'openbsd-x64-blink', file: 'test/clode-launch.test.cjs' },
+      { job: 'openbsd-x64-blink', file: 'test/launcher/clode-launch.test.cjs' },
     ],
     why: 'remove after observing native host tools on both BSDs and real fstat on OpenBSD',
     until: GAP_REVIEW,

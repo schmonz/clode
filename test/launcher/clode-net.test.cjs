@@ -14,7 +14,7 @@ const http = require('node:http');
 const crypto = require('node:crypto');
 const { pathToFileURL } = require('node:url');
 
-const { downloadFile, sha256Of } = require('../libexec/clode-net.cjs');
+const { downloadFile, sha256Of } = require('../../libexec/clode-net.cjs');
 
 function tmpdir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'clode-net-'));

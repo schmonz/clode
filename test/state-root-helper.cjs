@@ -18,7 +18,7 @@
 //
 // Respect an ambient root (never fight run.mjs's central one, and never fight
 // a caller that legitimately wants CLODE_STATE_ROOT unset -- see
-// test/clode-update.test.cjs, which deletes it explicitly per-fixture); when
+// test/launcher/clode-update.test.cjs, which deletes it explicitly per-fixture); when
 // none is set, use the caller's own private dir if it has one already, else
 // mint a fresh one. ONE helper, called by every file that needs this, rather
 // than nine copies that can silently drift.

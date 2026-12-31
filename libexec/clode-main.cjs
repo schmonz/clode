@@ -56,7 +56,7 @@ const { renderHelp, parseArgv, surfaceFor } = require('./cli-surface.cjs');
 // clode's own help — RENDERED FROM THE TABLE, never written here. Kept as a named
 // function because callers (and tests) ask for "clode's help at version V"; the text
 // itself is cli-surface.cjs's job, so help and the accepted argv cannot drift apart
-// (test/cli-surface.test.cjs asserts every table verb and subject appears). Ends with
+// (test/launcher/cli-surface.test.cjs asserts every table verb and subject appears). Ends with
 // a trailing newline, like the heredoc it replaced.
 // Whether a path is clode invoked under the name `claude` (`claude.exe` on Windows).
 function isClaudeName(p) {

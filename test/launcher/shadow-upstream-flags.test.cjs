@@ -21,9 +21,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const { rewriteSnapshot, collectShadows } = require('../libexec/bun-shim.cjs');
+const { rewriteSnapshot, collectShadows } = require('../../libexec/bun-shim.cjs');
 
-const fx = (name) => fs.readFileSync(path.join(__dirname, 'fixtures', name), 'utf8');
+const fx = (name) => fs.readFileSync(path.join(path.dirname(__dirname), 'fixtures', name), 'utf8');
 const SNAP_283 = fx('snapshot-2.1.283.sh');
 const SNAP_OLD = fx('snapshot-execpath.sh');
 
@@ -54,7 +54,7 @@ test('rewriteSnapshot of the 2.1.283 snapshot runs each applet WITH upstream\'s 
   assert.ok(out.includes(`\n  "$_bin" ${FIND_FLAGS} "$@"\n`), `find flags missing:\n${out}`);
   assert.doesNotMatch(out, /\n {2}"\$_bin" "\$@"\n/, 'a shadow was rebuilt with no flags');
   // rg is native's own function run against this binary (grep-native Task 10c), and only rg runs anything as an argv0
-  const rgFn = require('../libexec/rg-entry.cjs').rgShadowFunction(process.execPath);
+  const rgFn = require('../../libexec/rg-entry.cjs').rgShadowFunction(process.execPath);
   assert.ok(out.includes(rgFn), `rg is not quaude's rg function:\n${out}`);
   assert.doesNotMatch(out.replace(rgFn, ''), /_cc_bin|ARGV0=|exec -a /);
   assert.strictEqual((out.match(/function rg \{/g) || []).length, 1);

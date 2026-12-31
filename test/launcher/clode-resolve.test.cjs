@@ -16,10 +16,10 @@ const {
   followWrapper,
   sigOf,
   cacheKey,
-} = require('../libexec/clode-resolve.cjs');
+} = require('../../libexec/clode-resolve.cjs');
 // This host's provider-store key (`macos-arm64`, `linux-amd64`, ...) — asked of the ONE
 // place that derives it, never spelled out here.
-const PROVIDER_KEY = require('../libexec/clode-paths.cjs').providerKey();
+const PROVIDER_KEY = require('../../libexec/clode-paths.cjs').providerKey();
 
 // --- helpers ---------------------------------------------------------------
 function tmpdir() {
@@ -30,7 +30,7 @@ function tmpdir() {
 // leave it untouched). Uses the same mkfixture.cjs the bats suite uses.
 function mkBundle(out, label) {
   fs.mkdirSync(path.dirname(out), { recursive: true });
-  execFileSync(process.execPath, [path.join(__dirname, 'mkfixture.cjs'), out, label]);
+  execFileSync(process.execPath, [path.join(path.dirname(__dirname), 'mkfixture.cjs'), out, label]);
   return out;
 }
 
@@ -192,7 +192,7 @@ test('6b. a non-executable claude on PATH is skipped (POSIX: the execute bit dec
 });
 
 test('6c. whichClaude on win32: PATHEXT finds claude.cmd (an npm install), and X_OK is never asked', () => {
-  const { whichClaude } = require('../libexec/clode-resolve.cjs');
+  const { whichClaude } = require('../../libexec/clode-resolve.cjs');
   const enoent = () => { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; };
   const fsm = {
     statSync: (p) => (String(p).toLowerCase() === 'c:\\npm\\claude.cmd' ? { isFile: () => true } : enoent()),

@@ -4,7 +4,7 @@ Up to Claude Code 2.1.337, clode carved upstream's JavaScript and patched it
 (`libexec/extract-claude-js.cjs`). From 2.1.339 upstream is machine code and cannot be patched,
 so clode is its external launcher instead. This ledger gives every JS-era patch site one row:
 **launcher** (something the launcher does now, named) or **dropped** (native upstream does it
-itself, or the reason for the patch is gone). `test/launcher-feature-ledger.test.cjs` keeps it
+itself, or the reason for the patch is gone). `test/launcher/launcher-feature-ledger.test.cjs` keeps it
 complete: a patch site in the code with no row here fails the test, and so does a row for a site
 that no longer exists.
 

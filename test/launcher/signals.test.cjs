@@ -9,7 +9,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const NODE = process.env.CLODE_NODE || process.execPath;
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const JS_TOOL = path.join(REPO, 'libexec', 'clode-signals.cjs');
 
 const CHANGELOG = [
@@ -188,7 +188,7 @@ test('clode-signals: --bundle phrase counts (digest, --json, snapshot)', () => {
 // Skips unless two carves of ONE version are actually available, and says so.
 function twoCarvesOfOneVersion() {
   let providerPlatformOf;
-  try { ({ providerPlatformOf } = require('../libexec/extract-claude-js.cjs')); } catch { return null; }
+  try { ({ providerPlatformOf } = require('../../libexec/extract-claude-js.cjs')); } catch { return null; }
   const roots = [
     process.env.CLODE_TEST_PROVIDER_STORE || path.join(os.homedir(), '.local', 'share', 'clode', 'providers'),
     process.env.CLODE_SIGNALS_ALT_CARVE_DIR,

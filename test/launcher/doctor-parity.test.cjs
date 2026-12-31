@@ -6,9 +6,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { sliceToReport, parseScreen, compare } = require('./doctor-parity.cjs');
+const { sliceToReport, parseScreen, compare } = require('../doctor-parity.cjs');
 
-const FIX = path.join(__dirname, 'fixtures', 'doctor');
+const FIX = path.join(path.dirname(__dirname), 'fixtures', 'doctor');
 function read(name) { return fs.readFileSync(path.join(FIX, name), 'utf8'); }
 function report(name) {
   const [text, complete] = sliceToReport(read(name));
@@ -35,7 +35,7 @@ test('CLI exit codes: 0 parity, 1 deviation, 2 incomplete', () => {
   const { spawnSync } = require('node:child_process');
   const os = require('node:os');
   const NODE = process.env.CLODE_NODE || process.execPath;
-  const TOOL = path.join(__dirname, 'doctor-parity.cjs');
+  const TOOL = path.join(path.dirname(__dirname), 'doctor-parity.cjs');
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'dpcli-'));
   const w = (name, content) => { const p = path.join(tmp, name); fs.writeFileSync(p, content); return p; };
   const run = (n, c) => spawnSync(NODE, [TOOL, n, c], { encoding: 'utf8' });

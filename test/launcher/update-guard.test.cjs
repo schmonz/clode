@@ -1,8 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert');
-const { guardVerdict } = require('../libexec/update-guard.cjs');
-const CORPUS = require('./update-guard-corpus.cjs');
+const { guardVerdict } = require('../../libexec/update-guard.cjs');
+const CORPUS = require('../update-guard-corpus.cjs');
 
 const denied = (c) => { const v = guardVerdict(c); assert.ok(v && v.hookSpecificOutput.permissionDecision === 'deny', `expected DENY for: ${c}`); };
 const allowed = (c) => assert.strictEqual(guardVerdict(c), null, `expected ALLOW for: ${c}`);

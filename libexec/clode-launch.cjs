@@ -609,7 +609,7 @@ function updateModeFor(route) {
 // pruned out from under it (pruneUnpackCache) when its baude file is gone from the baude dir (deleted, replaced or
 // moved by hand). Only view 1 fills payloads: the trailer is read through /proc/<pid>/exe of every process, whatever
 // its link text says (no " (deleted)" parsing). Which hosts that covers, MEASURED: Linux, where the link still opens
-// a deleted or moved executable (test/clode-launch.test.cjs, real /proc, both cases, plan 2e final fixes); NOT NetBSD
+// a deleted or moved executable (test/launcher/clode-launch.test.cjs, real /proc, both cases, plan 2e final fixes); NOT NetBSD
 // 11.1 with procfs, where the link of a deleted or moved executable keeps the old path and no longer opens (ENOENT;
 // baude-arm64-drop/openbsd/report-tfix-nb-deleted-exe.txt), so a session there whose baude file was deleted or moved
 // by hand can have its <sha256>/ pruned. Views 2 and 3 leave payloads empty: fstat's text rows give an inode, and no

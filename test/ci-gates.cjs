@@ -225,7 +225,7 @@ const FILES = {
     required: Object.fromEntries(BSD_JOBS.map((j) => [j.id, ['blink-builds-and-runs', HOST_TOOLS]])),
     select: (name) => !BSD_BLINK_EXCLUDE.test(name),
   },
-  'test/clode-launch.test.cjs': {
+  'test/launcher/clode-launch.test.cjs': {
     jobs: ['openbsd-x64-blink'],
     required: { 'openbsd-x64-blink': [
       'runningProcs with the real ps and fstat sees a copy of sleep started as ./name and by bare name',

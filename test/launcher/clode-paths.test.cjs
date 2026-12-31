@@ -2,7 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const os = require('os');
 const path = require('path');
-const P = require('../libexec/clode-paths.cjs');
+const P = require('../../libexec/clode-paths.cjs');
 
 const HOME = '/h';
 const share = path.join(HOME, '.local', 'share', 'clode');
@@ -59,7 +59,7 @@ test('watchDir ignores CLODE_CACHE (uses cache base) while clodeCacheDir honors 
 });
 
 test('a caller (clode-watch.watchDir) honors CLODE_STATE_ROOT via clode-paths', () => {
-  const watch = require('../libexec/clode-watch.cjs');
+  const watch = require('../../libexec/clode-watch.cjs');
   const got = watch.watchDir({ CLODE_STATE_ROOT: '/sandbox' });
   assert.strictEqual(got, require('path').join('/sandbox', 'cache', 'clode'));
 });

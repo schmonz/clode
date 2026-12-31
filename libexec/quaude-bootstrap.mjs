@@ -28,7 +28,7 @@
 // The reserved argv namespace + the attest report format, INLINED from the canonical
 // libexec/clode-attest.cjs. This file is compiled raw to tjs bytecode with no runtime
 // imports, so it cannot require() the shared module the way naude-entry.cjs and
-// clode-build.cjs do; test/update-guard-drift.test.cjs holds the two copies byte-identical.
+// clode-build.cjs do; test/launcher/update-guard-drift.test.cjs holds the two copies byte-identical.
 // Same mechanism, and the same reason, as the guardVerdict copy below.
 // >>> clodeAttest (canonical; drift-tested against libexec/quaude-bootstrap.mjs) >>>
 // The reserved argv namespace. A built target owns every `--clode-*` flag; an unknown one
@@ -99,7 +99,7 @@ async function sha256hex(bytes) {
 // of relying on main() (which never runs outside the blobulated binary) to
 // populate the global. tjs.system.platform is EMPTY, so
 // navigator.userAgentData.platform is the only source this early.
-// >>> tjsPlatform (test/update-guard-dir.test.cjs runs it with hostPlatform) >>>
+// >>> tjsPlatform (test/launcher/update-guard-dir.test.cjs runs it with hostPlatform) >>>
 function tjsPlatform(uaPlatform, map = globalThis.__clodeMapPlatform) {
   // No map installed and none injected (e.g. a host-node caller that never
   // ran main()): fall back to the same "no signal" default target-env.cjs's
@@ -578,7 +578,7 @@ function sandboxWouldRun({ providerPlatform, procVersion, hasBwrap, hasSocat, po
 // THE GUARD'S PRIVATE DIRECTORY (controller ruling 2026-11-19, option (a); BACKLOG "quaude's private guard
 // directory"). Where quaude and naude must put the guard on disk (the plugin; the fallback merged settings), they use
 // ONE directory per user, everywhere: `<clode cache>/guard`. The clode cache is resolved as libexec/clode-paths.cjs
-// clodeCacheDir resolves it (test/update-guard-dir.test.cjs holds the two equal): CLODE_CACHE, else
+// clodeCacheDir resolves it (test/launcher/update-guard-dir.test.cjs holds the two equal): CLODE_CACHE, else
 // <CLODE_STATE_ROOT>/cache/clode, else <XDG_CACHE_HOME or home/.cache>/clode, home being HOME or the OS's home
 // directory. It lies in the user's own home on every platform. It is made 0700, reused by every session, and the
 // merged settings in it are pruned after GUARD_SETTINGS_MAX_AGE_MS. It replaced `<tmp>/clode-guard-<uid>` plus a
@@ -706,7 +706,7 @@ async function sandboxFacts(tjs, providerPlatform, procVersion, argv, pathLookup
   return { providerPlatform, procVersion, hasBwrap: await onPath('bwrap'), hasSocat: await onPath('socat'), policyMaySetDeps };
 }
 
-// >>> quaudeGuardDir (quaude's I/O around guardGating's guardDirPath and guardDirRefusal; test/update-guard-dir.test.cjs runs it on a fake tjs) >>>
+// >>> quaudeGuardDir (quaude's I/O around guardGating's guardDirPath and guardDirRefusal; test/launcher/update-guard-dir.test.cjs runs it on a fake tjs) >>>
 // quaude's PRIVATE directory for what it must put on disk (the guard plugin; the fallback merged settings):
 // guardDirPath's `<clode cache>/guard`, one per user on every platform, made 0700 and reused. Its parents are made
 // with the default mode, the directory itself 0700, and guardDirRefusal judges what lstat then reports. A refusal

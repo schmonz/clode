@@ -11,7 +11,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const PL_SRC = path.join(__dirname, '..', 'libexec', 'path-lookup.cjs');
+const PL_SRC = path.join(__dirname, '../..', 'libexec', 'path-lookup.cjs');
 const { lookPath, pathCandidates, isPathed, leafNames, isExecutableFile } = require(PL_SRC);
 
 const posixOnly = { skip: process.platform === 'win32' ? 'POSIX execute-bit semantics' : false };

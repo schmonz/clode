@@ -133,7 +133,7 @@ function mapPlatform(uaPlatform) {
 // bootstrap cannot answer a sync exists() on demand. It resolves this list once,
 // asynchronously, then answers shapeTargetEnv from the result. Keeping the list
 // in THIS module is what stops it drifting from what shapeTargetEnv actually
-// asks about — test/target-env.test.cjs asserts exactly that.
+// asks about — test/launcher/target-env.test.cjs asserts exactly that.
 function probePaths({ env, platform }) {
   const paths = [];
   if (platform === 'darwin') paths.push('/usr/libexec/trustd');

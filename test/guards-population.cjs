@@ -269,7 +269,7 @@ const GUARD_EXCLUSIONS = [
       + 'exists/runs (READS_ARTIFACT fires on that env naming CLODE_PROVIDER_BIN, a key, never a binary it reads), and '
       + 'programs it runs inside the pinned native; the regular expressions check native\'s and the resolver\'s own '
       + 'answers. It searches the repo for no class of finding (the PATH guard it once held is '
-      + 'test/native-not-from-path.test.cjs).',
+      + 'test/launcher/native-not-from-path.test.cjs).',
   },
   {
     file: 'blink-build.test.cjs',
@@ -1271,7 +1271,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // 2026-12-19 (baude core, plan 1), three RUNTIME classifiers for the launcher, found gate-shaped by the sweep: each
   // reads a version string, a binary's section table or a route table and throws on an input it cannot place. None
   // runs in a build or judges an artifact clode ships: they decide how the launcher RUNS upstream on this machine, and
-  // are held by test/upstream-format.test.cjs, test/machine-code-policy.test.cjs and test/clode-launch.test.cjs.
+  // are held by test/upstream-format.test.cjs, test/machine-code-policy.test.cjs and test/launcher/clode-launch.test.cjs.
   { file: 'libexec/upstream-format.cjs',
     because: 'runtime classifier: tells JS-era from machine-code upstream by its container sections for the launcher, '
       + 'and throws on a binary it cannot place; it stops no build and ships nothing' },

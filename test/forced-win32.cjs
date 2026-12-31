@@ -146,7 +146,7 @@ function spawnInjectedContradictions(testFiles, io = realIo) {
 }
 
 // ---------------------------------------------------------------------------------
-// NO FILE LEAVES THE PASS SILENTLY (2026-11-19). A row added to test/update-guard-dir.test.cjs required
+// NO FILE LEAVES THE PASS SILENTLY (2026-11-19). A row added to test/launcher/update-guard-dir.test.cjs required
 // libexec/naude-entry.cjs. That module requires child_process, so the file's closure reached REAL_OS, and the whole
 // file dropped out of the derived set. The pass stayed green with 13 fewer tests. The derivation was right, but
 // nothing reported the drop. Two rules close that gap, and test/forced-win32.test.cjs gates both:
@@ -177,11 +177,11 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/clode-build-args.test.cjs',
   'test/clode-build-smoke-home.test.cjs',
   'test/clode-build-spinner.test.cjs',
-  'test/clode-current.test.cjs',
+  'test/launcher/clode-current.test.cjs',
   'test/clode-manifest-fetch.test.cjs',
-  'test/clode-paths.test.cjs',
+  'test/launcher/clode-paths.test.cjs',
   'test/clode-target-build.test.cjs',
-  'test/clode-watch.test.cjs',
+  'test/launcher/clode-watch.test.cjs',
   'test/env-verdicts.test.cjs',
   'test/extract-autoupdater.test.cjs',
   'test/extract-cache-key.test.cjs',

@@ -248,8 +248,8 @@ test('cell-reporter stamps a "no runnable native" skip with the native the job h
     assert.ok(m, `${file} no longer gives its native-absent reason in the shape the stamp keys on`);
     assert.match(m[0].replace(/^[`']/, '').replace(/\$\{[^}]+\}/, '/p'), pr.NATIVE_ABSENT_SKIP, file);
   }
-  // the tests that take no native from PATH (test/native-not-from-path.test.cjs) give runnableNativeSkip's reason
-  for (const file of ['doctor-cli-parity.test.cjs', 'live-frame-gate.cjs', 'fidelity/interactive-render-diff.test.cjs',
+  // the tests that take no native from PATH (test/launcher/native-not-from-path.test.cjs) give runnableNativeSkip's reason
+  for (const file of ['launcher/doctor-cli-parity.test.cjs', 'live-frame-gate.cjs', 'fidelity/interactive-render-diff.test.cjs',
     'fidelity/interactive-resize-diff.test.cjs', 'shim/node-shim-buffer-isascii.test.cjs', 'shim/node-shim-tls-secure-context.test.cjs',
     'shim/node-shim-bun-version.test.cjs', 'shim/node-shim-intl.test.cjs']) {
     assert.match(read(file), /runnableNativeSkip\((?:env)?\)/, `${file} no longer gives runnableNativeSkip's native-absent reason`);
@@ -740,7 +740,7 @@ test('both BSDs must run the native tools under Blink and OpenBSD must also obse
   const net = 'netbsd-x64-blink', open = 'openbsd-x64-blink';
   const jobs = G.JOBS.filter((j) => [net, open].includes(j.id));
   const manifest = { ...G.MANIFEST, jobs, placed: {}, exempt: {} };
-  const blink = 'test/blink-build.test.cjs', launch = 'test/clode-launch.test.cjs';
+  const blink = 'test/blink-build.test.cjs', launch = 'test/launcher/clode-launch.test.cjs';
   const host = 'patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)';
   const real = 'runningProcs with the real ps and fstat sees a copy of sleep started as ./name and by bare name';
   const prune = 'prune-unpack-cache: an old baude run by ./name, bare name or symlink keeps its file and payload (real scan)';

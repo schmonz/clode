@@ -53,11 +53,11 @@
 //    because the common local case (engine + provider present, no native claude) used
 //    to pay for the whole build and then skip all three tests anyway.
 const { test } = require('node:test');
-const { freshHome } = require('./throwaway-home.cjs');
+const { freshHome } = require('../throwaway-home.cjs');
 const assert = require('node:assert');
 const { spawnSync } = require('node:child_process');
-const { builtQuaude } = require('./built-binary.cjs');
-const { liveRenderSkipReason } = require('./live-render-helper.cjs');
+const { builtQuaude } = require('../built-binary.cjs');
+const { liveRenderSkipReason } = require('../live-render-helper.cjs');
 
 // Labels that legitimately differ, each with the reason. A label here is NOT ignored —
 // it must still be PRESENT in both outputs; only its value may differ.
@@ -115,7 +115,7 @@ function labels(text) {
 // CI job records beside its minimised carve), NEVER `claude` from PATH (fidelity-matrix Task 7b): on a dev box PATH's
 // claude is the operator's own install, whatever version its updater last fetched, not the version quaude was built from.
 function nativeClaude() {
-  return require('./provider-resolve.cjs').runnableNative();
+  return require('../provider-resolve.cjs').runnableNative();
 }
 
 // CHEAPEST PRECONDITION FIRST, always -- see the file header for all three. The
@@ -129,7 +129,7 @@ function nativeClaude() {
 function why() {
   const liveRenderSkip = liveRenderSkipReason();
   if (liveRenderSkip) return liveRenderSkip;
-  if (!nativeClaude()) return require('./provider-resolve.cjs').runnableNativeSkip();
+  if (!nativeClaude()) return require('../provider-resolve.cjs').runnableNativeSkip();
   const built = builtQuaude();
   if (built.skip) return built.skip;
   return null;

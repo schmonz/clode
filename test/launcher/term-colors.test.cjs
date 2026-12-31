@@ -16,12 +16,12 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { colorLevel, has256Colors } = require('../libexec/node-shim/internal/term-colors.cjs');
-const { sgrParamsTo16, sgr16Rewriter, rgbToAnsi256, ansi256ToAnsi } = require('../libexec/unicode-text.cjs');
-const { skipUnlessTjs, tjsPath, LOADER } = require('./node-shim-helper.cjs');
-const { ptyRun } = require('./node-shim-tty-helper.cjs');
+const { colorLevel, has256Colors } = require('../../libexec/node-shim/internal/term-colors.cjs');
+const { sgrParamsTo16, sgr16Rewriter, rgbToAnsi256, ansi256ToAnsi } = require('../../libexec/unicode-text.cjs');
+const { skipUnlessTjs, tjsPath, LOADER } = require('../node-shim-helper.cjs');
+const { ptyRun } = require('../node-shim-tty-helper.cjs');
 
-const FIXTURE = path.join(__dirname, 'fixtures', 'theme-picker-native-2.1.332.bin');
+const FIXTURE = path.join(path.dirname(__dirname), 'fixtures', 'theme-picker-native-2.1.332.bin');
 // What counts as a code a 16-colour terminal misreads: 38/48/58 with a 5 or 2 sub-mode, either spelling.
 const wideCodes = (s) => (s.match(/\x1b\[[0-9;:]*m/g) || []).filter((q) => /(?:\[|;)[345]8[;:][25][;:]/.test(q));
 
@@ -106,7 +106,7 @@ test('(b) the 16 for every code native 2.1.332\'s theme picker writes: upstream\
 // constants as that chunk defines them (v=30, y=60) and C returning the opening it is handed, it must agree with
 // rgbToAnsi256 + ansi256ToAnsi at level 1, and with rgbToAnsi256 at level 2, over a grid of colours and every grey.
 test('(b) rgbToAnsi256 + ansi256ToAnsi are upstream\'s function R, at levels 1 and 2', () => {
-  const src = fs.readFileSync(path.join(__dirname, 'fixtures', 'color-level1-native-2.1.332.js'), 'utf8');
+  const src = fs.readFileSync(path.join(path.dirname(__dirname), 'fixtures', 'color-level1-native-2.1.332.js'), 'utf8');
   const R = new Function('C', 'v', 'y', `return ${src}`)((_e, opening) => opening, 30, 60);
   let n = 0;
   const check = (r, g, b) => {
@@ -167,7 +167,7 @@ function writerFixture() {
     'const fs = require("fs");',
     'const [file, step, rewrite] = process.argv.slice(2);',
     'let s = fs.readFileSync(file, "utf8");',
-    `if (rewrite === "1") { const r = require(${JSON.stringify(path.join(__dirname, '..', 'libexec', 'unicode-text.cjs'))}).sgr16Rewriter(); s = r.rewrite(s) + r.flush(); }`,
+    `if (rewrite === "1") { const r = require(${JSON.stringify(path.join(__dirname, '../..', 'libexec', 'unicode-text.cjs'))}).sgr16Rewriter(); s = r.rewrite(s) + r.flush(); }`,
     'const cps = Array.from(s);',
     'for (let i = 0; i < cps.length; i += Number(step)) process.stdout.write(cps.slice(i, i + Number(step)).join(""));',
     'process.stdout.write("\\n@@END@@\\n");',

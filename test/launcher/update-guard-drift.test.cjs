@@ -7,9 +7,9 @@
 // files and assert they are byte-identical (after trimming).
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const LIBEXEC = path.join(__dirname, '..', 'libexec');
+const LIBEXEC = path.join(__dirname, '../..', 'libexec');
 
 // PURE: extracts the text between two named markers. Returns { text } on
 // success or { error } naming what went wrong, rather than throwing — scan()

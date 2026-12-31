@@ -15,13 +15,13 @@ const { spawnSync } = require('node:child_process');
 
 // The CLI surface as DATA (task 5): the help assertions below read this table rather
 // than pinning the text it renders.
-const { SURFACE, TAGLINE, renderHelp, surfaceFor } = require('../libexec/cli-surface.cjs');
+const { SURFACE, TAGLINE, renderHelp, surfaceFor } = require('../../libexec/cli-surface.cjs');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '../..');
 const ENTRY = path.join(ROOT, 'scripts', 'stage0.mjs');
 const NODE = process.execPath;
 const VERSION = fs.readFileSync(path.join(ROOT, 'VERSION'), 'utf8').replace(/\n+$/, '');
-const FAKE_VERSION_PRELOAD = path.join(__dirname, 'fixtures', 'fake-node-version-preload.cjs');
+const FAKE_VERSION_PRELOAD = path.join(path.dirname(__dirname), 'fixtures', 'fake-node-version-preload.cjs');
 
 // Spawn ENTRY for real (the normal `node <file>` dispatch, not require()), with
 // process.versions.node overridden via a --require preload (test/fixtures/
@@ -312,7 +312,7 @@ test('--clode-internal-update is retired: an unknown command, never a fetch/rebu
 });
 
 test('clodeHelp() interpolates the version and is newline-terminated', () => {
-  const { clodeHelp } = require('../libexec/clode-main.cjs');
+  const { clodeHelp } = require('../../libexec/clode-main.cjs');
   const text = clodeHelp('9.9.9');
   assert.ok(text.startsWith('clode 9.9.9 — '));
   assert.ok(text.endsWith('\n'));
@@ -325,7 +325,7 @@ test('clodeHelp() interpolates the version and is newline-terminated', () => {
 test('the checkout entry point is scripts/stage0.mjs, and bin/ holds no script', () => {
   const fs = require('node:fs');
   const path = require('node:path');
-  const ROOT = path.resolve(__dirname, '..');
+  const ROOT = path.resolve(__dirname, '../..');
   assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'stage0.mjs')), 'scripts/stage0.mjs must exist');
   assert.ok(!fs.existsSync(path.join(ROOT, 'bin', 'clode')),
     'bin/ holds a built binary or nothing — a script there is the bug this move fixes');
@@ -373,7 +373,7 @@ test('the old spellings are gone, and produce a plain usage error', () => {
 
 test('the new spellings reach the right product and ingredient', () => {
   assert.match(runEntry(['build', 'naude', '--help']).stderr || '', /unknown argument/);  // argv still validated
-  const { SURFACE: table } = require('../libexec/cli-surface.cjs');
+  const { SURFACE: table } = require('../../libexec/cli-surface.cjs');
   assert.deepStrictEqual(Object.keys(table.verbs.build.subjects), ['quaude', 'naude']);
   assert.deepStrictEqual(Object.keys(table.verbs.fetch.subjects), ['claude', 'node']);
 });

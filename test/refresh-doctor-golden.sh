@@ -1,6 +1,6 @@
 #!/bin/sh
 # refresh-doctor-golden.sh — regenerate the pinned /doctor comparator goldens
-# (test/fixtures/doctor/{native,clode}-sample.txt) that test/doctor-parity.test.cjs
+# (test/fixtures/doctor/{native,clode}-sample.txt) that test/launcher/doctor-parity.test.cjs
 # asserts against. Run manually (a dev tool, NOT part of `npm test`).
 #
 # clode itself never runs Claude Code — it only BUILDS quaude (`clode build`) — so

@@ -481,7 +481,7 @@ Measured: `git grep -n "not a Bun container" scripts/make-min-provider.cjs` find
 
 #### term-colors (c): quaude's bytes carry one extra CR under heavy host load (2026-12-14)
 
-`test/term-colors.test.cjs` "(c) under tjs: xterm-color gets the colours rewritten, split writes and all" failed twice in full suites on this Mac (p157 and p159, load averages 88 and 129 at the end), and passed alone both times. The one difference: quaude's pty output had `}\r\r\r\r\n` where host node's had `}\r\r\r\n` (the fixture holds `}\r\r\n`, which ONLCR makes three CRs). Eliminated: the SGR-16 rewriter (it holds back escape sequences only, never a lone CR); `writeSyncFdBytes`' short-write loop (its offset accounting is exact); a full kernel output queue (54 KB and 38 KB, on both the 256- and 16-colour paths, through a raw pty whose reader stalled 2 s: byte-identical, no fourth CR, 3 trials). Still open: the WriteStream constructs tjs's async stdout wrapper (`tjsStreamForFd`), which the tty.cjs header says flips fd 1 to O_NONBLOCK, while node writes a TTY blocking; that difference only shows when the writer is descheduled, which the stalled-reader rig does not do.
+`test/launcher/term-colors.test.cjs` "(c) under tjs: xterm-color gets the colours rewritten, split writes and all" failed twice in full suites on this Mac (p157 and p159, load averages 88 and 129 at the end), and passed alone both times. The one difference: quaude's pty output had `}\r\r\r\r\n` where host node's had `}\r\r\r\n` (the fixture holds `}\r\r\n`, which ONLCR makes three CRs). Eliminated: the SGR-16 rewriter (it holds back escape sequences only, never a lone CR); `writeSyncFdBytes`' short-write loop (its offset accounting is exact); a full kernel output queue (54 KB and 38 KB, on both the 256- and 16-colour paths, through a raw pty whose reader stalled 2 s: byte-identical, no fourth CR, 3 trials). Still open: the WriteStream constructs tjs's async stdout wrapper (`tjsStreamForFd`), which the tty.cjs header says flips fd 1 to O_NONBLOCK, while node writes a TTY blocking; that difference only shows when the writer is descheduled, which the stalled-reader rig does not do.
 
 Unmeasured. The cause: reproduce under CPU load (the stalled reader alone does not), then compare quaude with fd 1 left blocking.
 
@@ -491,7 +491,7 @@ User on Tiger after the 16-colour fix: "I thought I was selecting yes trust the 
 
 Measured: the trust dialog's raw pty bytes, quaude from main against native 2.1.337, under Tiger's TERM and TERM_PROGRAM on darwin-arm64 (2026-12-06); not yet on Tiger's own Terminal.app.
 
-Measured: test/shim/node-shim-tty.test.cjs and test/term-colors.test.cjs passed on darwin-arm64 including NO_COLOR and explicit environment checks against Node 26.15.0 (2026-12-27). The shim suppresses the FORCE_COLOR conflict warning. Check Windows release thresholds separately.
+Measured: test/shim/node-shim-tty.test.cjs and test/launcher/term-colors.test.cjs passed on darwin-arm64 including NO_COLOR and explicit environment checks against Node 26.15.0 (2026-12-27). The shim suppresses the FORCE_COLOR conflict warning. Check Windows release thresholds separately.
 
 #### Known quaude runtime bugs (2026-07-15)
 
@@ -918,9 +918,9 @@ Measured: `git grep -n "pinnedVersion" test/oracle-models.cjs test/dep-closure.t
 
 #### `NATIVE_ONLY` holds a transient entry ('Organization policy') (2026-09-13)
 
-`test/doctor-cli-parity.test.cjs` lists `Organization policy` in `NATIVE_ONLY`, a list defined as labels one side structurally cannot emit. It was only version skew (absent from the then-pinned 2.1.251/.252), and the pin has since passed it, so the entry now excuses a possible quaude regression forever. Fix: check a native-only label against the pinned bundle's text; present there and missing from quaude is a red, absent is skew excused with the pin recorded so the excuse expires. Immediate step: run the file at the pin (live-render gated, Keychain) and delete the entry if quaude emits the label.
+`test/launcher/doctor-cli-parity.test.cjs` lists `Organization policy` in `NATIVE_ONLY`, a list defined as labels one side structurally cannot emit. It was only version skew (absent from the then-pinned 2.1.251/.252), and the pin has since passed it, so the entry now excuses a possible quaude regression forever. Fix: check a native-only label against the pinned bundle's text; present there and missing from quaude is a red, absent is skew excused with the pin recorded so the excuse expires. Immediate step: run the file at the pin (live-render gated, Keychain) and delete the entry if quaude emits the label.
 
-Measured: `grep -o "Organization policy"` over the pinned 2.1.283 darwin-arm64 graph.json: 6 hits; NATIVE_ONLY at test/doctor-cli-parity.test.cjs:85 still lists it; whether `quaude doctor` emits it was not run (2026-11-18).
+Measured: `grep -o "Organization policy"` over the pinned 2.1.283 darwin-arm64 graph.json: 6 hits; NATIVE_ONLY at test/launcher/doctor-cli-parity.test.cjs:85 still lists it; whether `quaude doctor` emits it was not run (2026-11-18).
 
 ### Later
 
@@ -1174,7 +1174,7 @@ Unmeasured. No Windows run has compared realpathSync over an 8.3 or differently-
 #### What the NetBSD spike (2026-09-26) and the grep-native work left open
 
 The three spike bugs and the grep-native plan are closed. Still open, each carried from 2026-09 to 2026-11 measurements:
-- FIND_WITHOUT_ONIGURUMA (libexec/bun-shim.cjs; a bfs lacking `-regextype` runs `find` with `-S dfs` alone): it refuses a literal `-regex`, `-iregex` or `-regextype` operand (`find . -name -regex`) as though it were a primary; fails loud (rc 1), never wrong. Telling a primary from an operand needs find's grammar. The real-bfs find-semantics rows (test/shadow-upstream-flags.test.cjs) skip on the dev Mac (no Oniguruma) and CI (bfs 3.1.2), last passed on NetBSD 2026-09-27; nothing runs them daily.
+- FIND_WITHOUT_ONIGURUMA (libexec/bun-shim.cjs; a bfs lacking `-regextype` runs `find` with `-S dfs` alone): it refuses a literal `-regex`, `-iregex` or `-regextype` operand (`find . -name -regex`) as though it were a primary; fails loud (rc 1), never wrong. Telling a primary from an operand needs find's grammar. The real-bfs find-semantics rows (test/launcher/shadow-upstream-flags.test.cjs) skip on the dev Mac (no Oniguruma) and CI (bfs 3.1.2), last passed on NetBSD 2026-09-27; nothing runs them daily.
 - rg: speed (`-l e` over this repo 2.5 s vs 35 ms; `\w+` 11.5 s vs 0.66 s; `-U -c` over 130,000 blocks 5.1 s vs 40 ms; a Pike VM at ~1 us/byte; ugrep stalls on some prefilters over a 5 MB line); names that are not UTF-8 refuse the search (needs a bytes readdir/open in the engine); RG-HELD-FD still refuses a held FIFO or device; error text is musl's on the static musl engine (74 of errnos differ) and libuv's under naude; Windows unmeasured (walk joins with `/`, hidden attribute, FormatMessageW text); -j1's grown line buffer not modelled; ENOBUFS in sync ugrepMatches reads as "could not be run", ARGV_BUDGET omits the pattern (Windows 32,767-char line).
 - Engine/shim: tjs's TextDecoder drops every U+FEFF in decoded text (shim `readFileSync(p,'utf8')` loses them; `ignoreBOM:true` keeps them); on big-endian hosts `OP_regexp` recompiles LE literals on every evaluation and `js_re_recompile_le`'s native-vs-LE guard tests the wrong quantity (an LE literal of length 65536 is misread as native) (quickjs-ng-canonical-le-bytecode.patch).
 - NetBSD: a token on a PIPE fd cannot be read (fstat shows neither FIFO nor socket, no /proc); the carve's hardened `pP` open refuses every file; the TUI's startup `npm config get prefix` dumps node.core; the TUI painted 17-45 s late under load on the Linux guest (cause not found); the carve note says "will report itself as linux" where only the carve's folded branches are.
@@ -1328,7 +1328,7 @@ Decision (user, 2026-09-04): login-gated tests are not CI tests; a human runs th
 
 Check the live TUI, print and tool turns, then the separate naude SEA build and boot. Check skips before accepting a result.
 
-F3 uses a mock session. It checks opening, filtering and erasing slash-menu rows in both clients. Interactive `/doctor` became a model turn and the old parity test is gone. Use [CLI doctor parity](test/doctor-cli-parity.test.cjs) for the noninteractive check.
+F3 uses a mock session. It checks opening, filtering and erasing slash-menu rows in both clients. Interactive `/doctor` became a model turn and the old parity test is gone. Use [CLI doctor parity](test/launcher/doctor-cli-parity.test.cjs) for the noninteractive check.
 
 Measured: test/fidelity/stale-frames.pty.test.cjs and test/fidelity/interactive-session-diff.test.cjs passed 17/17 in serial PTYs on darwin-arm64 at 2.1.337 (2026-12-27).
 

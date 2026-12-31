@@ -739,7 +739,7 @@ function shQuote(s){ return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
 // everywhere, bash and zsh). Upstream's shadow never replaces the caller either
 // (`ARGV0=ugrep …` is a child in zsh; bash gets `(exec -a ugrep …)`, a subshell),
 // so this is the diff-reducing shape. The applet inherits stdin/stdout/stderr and
-// its status is the function's status. test/shadow-keeps-the-shell.test.cjs holds
+// its status is the function's status. test/launcher/shadow-keeps-the-shell.test.cjs holds
 // every shadow shape to it, in bash and in zsh.
 //
 // NO APPLET, NO SHADOW (BACKLOG "External commands", case 1; Tiger 2026-11-27, NetBSD 2026-12-06): with no

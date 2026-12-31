@@ -54,7 +54,7 @@ const EXEMPT = Object.freeze({
     + 'debug log is written',
   'scripts/probe-run.mjs': 'a profiler: it runs scripts/apicheck.mjs\'s corpus through a TAPPED runner to count shim '
     + 'hits, and apicheck does not judge logs under injected runners; apicheck run as itself reads them (its Axis 4)',
-  'test/doctor-cli-parity.test.cjs': '`doctor` and `--version` only (the CLI surface, compared to native as text): no turn',
+  'test/launcher/doctor-cli-parity.test.cjs': '`doctor` and `--version` only (the CLI surface, compared to native as text): no turn',
   'test/e2e/e2e-ctrlz-tui.test.cjs': 'job control (SIGTSTP/SIGCONT) of a booted TUI, live-render gated (CLODE_LIVE_RENDER); '
     + 'its process is stopped and killed by design, so a log would end mid-write. The interactive session the gate '
     + 'reads is test/fidelity/debug-log-interactive.test.cjs\'s (boot, a turn, /tui, /quit)',

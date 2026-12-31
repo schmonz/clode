@@ -18,9 +18,9 @@ const assert = require('node:assert');
 const { test } = require('node:test');
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(__dirname, '../..');
 const LAUNCHER_SOURCES = ['clode-launch.cjs', 'clode-launcher.cjs', 'clode-main.cjs', 'clode-update.cjs'];
 
 function read() {

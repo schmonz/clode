@@ -1,7 +1,7 @@
 'use strict';
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { wrapForTerminal, installTermWrap } = require('../libexec/term-wrap.cjs');
+const { wrapForTerminal, installTermWrap } = require('../../libexec/term-wrap.cjs');
 
 const widest = (t) => Math.max(...t.split('\n').map((l) => [...l].length));
 

@@ -8,7 +8,7 @@
 // that, it accumulated in a 213-line if-chain where each verb documented itself.
 const { test } = require('node:test');
 const assert = require('node:assert');
-const { SURFACE, CHECKOUT_ONLY_VERBS, renderHelp, parseArgv, surfaceFor } = require('../libexec/cli-surface.cjs');
+const { SURFACE, CHECKOUT_ONLY_VERBS, renderHelp, parseArgv, surfaceFor } = require('../../libexec/cli-surface.cjs');
 
 // FIX ROUND 1 (coordinator): this loop used to stop at verbs and subjects, and that left
 // the one flag this whole phase exists for unasserted. Measured: mutating renderHelp's
@@ -142,7 +142,7 @@ test('surfaceFor refuses a kind that is not an entry point', () => {
 // `clode` printed overflowed an 80-column terminal). A single word longer than its column (a URL) may overhang; nothing
 // else may.
 test('help: every line fits 80 columns, unless it is one unbreakable word', () => {
-  const { renderHelp, surfaceFor, WRAP } = require('../libexec/cli-surface.cjs');
+  const { renderHelp, surfaceFor, WRAP } = require('../../libexec/cli-surface.cjs');
   assert.strictEqual(WRAP, 80);
   for (const kind of ['shipped', 'checkout', 'private-lift']) {
     for (const brief of [false, true]) {
@@ -156,7 +156,7 @@ test('help: every line fits 80 columns, unless it is one unbreakable word', () =
 test('a bare `clode` is brief usage on stdout, exit 0: no "unknown command", no environment blocks', () => {
   const { spawnSync } = require('node:child_process');
   const path = require('node:path');
-  const r = spawnSync(process.execPath, [path.join(__dirname, '..', 'libexec', 'clode-main.cjs')], { encoding: 'utf8', env: { ...process.env, CLODE_NO_WATCH: '1' } });
+  const r = spawnSync(process.execPath, [path.join(__dirname, '../..', 'libexec', 'clode-main.cjs')], { encoding: 'utf8', env: { ...process.env, CLODE_NO_WATCH: '1' } });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.doesNotMatch(r.stdout + r.stderr, /unknown command/);
   assert.doesNotMatch(r.stdout, /environment:|CLODE_/);
@@ -207,7 +207,7 @@ function privateHome(t) {
 
 test('the private entry parses its first argument when run from source', (t) => {
   const r = require('node:child_process').spawnSync(process.execPath, [
-    require.resolve('../tools/lift/private-main.cjs'), 'lift',
+    require.resolve('../../tools/lift/private-main.cjs'), 'lift',
   ], { encoding: 'utf8', env: { HOME: privateHome(t), CLODE_NO_WATCH: '1' } });
   assert.strictEqual(r.status, 2);
   assert.match(r.stderr, /lift requires --guest/);
@@ -215,7 +215,7 @@ test('the private entry parses its first argument when run from source', (t) => 
 
 test('private lift accepts the configured workspace without explicit files', (t) => {
   const r = require('node:child_process').spawnSync(process.execPath, [
-    require.resolve('../tools/lift/private-main.cjs'), 'lift', '--for', 'netbsd-arm64',
+    require.resolve('../../tools/lift/private-main.cjs'), 'lift', '--for', 'netbsd-arm64',
   ], { encoding: 'utf8', env: { HOME: privateHome(t), CLODE_NO_WATCH: '1', CLODE_LIFT: '0',
     CLODE_LIFT_WORK: __dirname, CLODE_LIFT_STAGE: __dirname, CLODE_LIFT_BUILD: __dirname } });
   assert.equal(r.status, 1);

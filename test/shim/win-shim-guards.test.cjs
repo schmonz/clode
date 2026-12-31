@@ -90,7 +90,7 @@ test('loader P: POSIX behavior unchanged', () => {
 // a genuinely-guarded feature.
 const CHECKS = [
   // resolveExe IS libexec/path-lookup.cjs's lookPath (the one PATH search); its win32 rules are driven behaviourally in
-  // test/path-lookup.test.cjs, and these three keep a presence check where the code now lives.
+  // test/launcher/path-lookup.test.cjs, and these three keep a presence check where the code now lives.
   ['cpSrc', /require\('\.\.\/\.\.\/path-lookup\.cjs'\)/, 'match', 'child_process: resolveExe delegates to path-lookup.cjs'],
   ['plSrc', /PATHEXT/, 'match', 'path-lookup: the pathext option probes PATHEXT'],
   ['plSrc', /indexOf\(';'/, 'match', 'path-lookup: win32 PATH split on ;'],

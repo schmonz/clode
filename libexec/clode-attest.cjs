@@ -25,7 +25,7 @@
 // THIS IS THE CANONICAL COPY. esbuild inlines it into naude-entry.bundle.cjs and
 // clode-main.bundle.cjs. libexec/quaude-bootstrap.mjs (compiled RAW to tjs bytecode, no
 // runtime imports) carries a BYTE-IDENTICAL inline copy of the marked block below;
-// test/update-guard-drift.test.cjs enforces that. Change the logic here and there, or the
+// test/launcher/update-guard-drift.test.cjs enforces that. Change the logic here and there, or the
 // drift test fails.
 // >>> clodeAttest (canonical; drift-tested against libexec/quaude-bootstrap.mjs) >>>
 // The reserved argv namespace. A built target owns every `--clode-*` flag; an unknown one

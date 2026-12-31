@@ -15,9 +15,9 @@
 // one shell string, `which claude`, `lookPath('claude')`), a call or import of resolveClaudeBin, or spawning a bare `claude`.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 // the tokenizer: a regex of this file's own took a `/*` inside a string or a glob for a comment, and hid the code after it
-const { stripComments } = require('./strip-comments.cjs');
+const { stripComments } = require('../strip-comments.cjs');
 
 const FROM_PATH = new RegExp([
   /\[\s*['"]-v['"]\s*,\s*['"]claude['"]\s*\]/.source,                                  // spawnSync('command', ['-v', 'claude'])
@@ -30,9 +30,9 @@ const FROM_PATH = new RegExp([
 
 // The files whose SUBJECT is the lookup itself, each with why: they never take a reference from it.
 const ALLOWED = {
-  'test/clode-resolve.test.cjs': 'unit tests of the product\'s own resolver, resolveClaudeBin, every one under an injected env',
+  'test/launcher/clode-resolve.test.cjs': 'unit tests of the product\'s own resolver, resolveClaudeBin, every one under an injected env',
   'test/autoupdater-off-gate.test.cjs': 'proves that spawning a bare `claude` is REFUSED, and that `command -v claude` is not a run of it',
-  'test/native-not-from-path.test.cjs': 'this guard: its control spells the defect',
+  'test/launcher/native-not-from-path.test.cjs': 'this guard: its control spells the defect',
 };
 
 function scan({ files }) {
@@ -49,7 +49,7 @@ function scan({ files }) {
   return { examined: files.length, findings };
 }
 
-function testFiles(dir = __dirname, repo = path.dirname(__dirname)) {
+function testFiles(dir = path.dirname(__dirname), repo = path.dirname(dir)) {
   const out = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, e.name);
@@ -97,5 +97,5 @@ test('native-not-from-path finds every PATH shape, in code only', () => {
     "because: 'the second tier of resolveClaudeBin\\'s precedence chain'",
     "spawnSync(native, ['--version'])",
   ]) assert.strictEqual(found(src), 0, src);
-  assert.strictEqual(scan({ files: [{ name: 'test/clode-resolve.test.cjs', src: 'resolveClaudeBin({ env })' }] }).findings.length, 0);
+  assert.strictEqual(scan({ files: [{ name: 'test/launcher/clode-resolve.test.cjs', src: 'resolveClaudeBin({ env })' }] }).findings.length, 0);
 });

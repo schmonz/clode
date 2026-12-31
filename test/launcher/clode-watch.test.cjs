@@ -18,9 +18,9 @@ const path = require('node:path');
 const {
   versionGt, watchDir, fileMtime, writeWatchNotice,
   clodeWatch, clodeWatchBanner, clodeWatchFire, clodeWatchMaybe,
-} = require('../libexec/clode-watch.cjs');
+} = require('../../libexec/clode-watch.cjs');
 
-const REPO_ROOT = path.resolve(__dirname, '..');
+const REPO_ROOT = path.resolve(__dirname, '../..');
 const LIBEXEC = path.join(REPO_ROOT, 'libexec');
 const NODE = process.env.CLODE_NODE || process.execPath;
 

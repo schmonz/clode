@@ -14,7 +14,7 @@
 // quaude" without it, with the help text explaining the fallthrough — nobody decided
 // that, it accumulated. One literal gives the surface a single place to READ, a
 // single place to CHANGE, and something a test can compare help and argv against
-// (test/cli-surface.test.cjs; the --target test is the one that makes that
+// (test/launcher/cli-surface.test.cjs; the --target test is the one that makes that
 // particular defect structurally unrepeatable rather than merely fixed).
 //
 // ADDING A VERB is therefore one edit: a new entry in SURFACE.verbs (shipped) or in
@@ -110,7 +110,7 @@ const SURFACE = {
       // vocabulary), so its message — not parseArgv's — is what a bad build argv gets.
       ownsArgv: true,
       // --target's text is the SAME SENTENCE fetch uses, with only the subject noun
-      // swapped — enforced by test/cli-surface.test.cjs. The brief's draft wording
+      // swapped — enforced by test/launcher/cli-surface.test.cjs. The brief's draft wording
       // ('cross-build for PLATFORM-ARCH instead of this machine' here, 'fetch the
       // ingredient for …' under fetch) FAILED that test: two sentences, two shades of
       // meaning, which is precisely how --target acquired a second meaning the first
@@ -447,7 +447,7 @@ function has(obj, key) { return Object.prototype.hasOwnProperty.call(obj, key); 
 // by hand (its CLODE_TJS entry ran to three), and a table-driven help that emits a
 // 140-column line would be a readability regression dressed up as a refactor. 80, the
 // terminal that has to read it: at 92, 35 of the 82 lines of `clode` overflowed one
-// (a user's report, 2026-11-25); test/cli-surface.test.cjs holds every line to it.
+// (a user's report, 2026-11-25); test/launcher/cli-surface.test.cjs holds every line to it.
 const WRAP = 80;
 
 // Greedy word wrap to `room` columns. Never splits a word (a long URL or path stays
@@ -480,7 +480,7 @@ function columns(pairs, indent) {
 
 // renderHelp(version, surface) -> the whole of `clode --help`, newline-terminated.
 // Every verb name, subject name and flag name in the output comes from the table —
-// there is no per-verb template here, which is what test/cli-surface.test.cjs's
+// there is no per-verb template here, which is what test/launcher/cli-surface.test.cjs's
 // first test checks (help cannot omit or rename what the table declares).
 // { brief: true }: what a bare `clode` prints -- the verbs, their products and options, and
 // a pointer to the rest; no environment blocks.

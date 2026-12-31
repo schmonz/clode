@@ -6,7 +6,7 @@
 // clode-launch.cjs inputsDir) through the launcher's own fetch and prepares (blobulates) the result.
 // Every test runs under a temp HOME, with a file:// release tree and a stand-in upstream: a shell script that prints
 // its argv and DISABLE_UPDATES. The entry injects the route, the format detector and the blobulator, the way
-// test/clode-launcher.test.cjs does.
+// test/launcher/clode-launcher.test.cjs does.
 const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

@@ -7,7 +7,7 @@
 // settings inside.
 //
 // The shared rule is update-guard.cjs's guardDirPath, guardDirRefusal and guardSettingsToPrune, inlined byte-identical
-// into quaude-bootstrap.mjs (test/update-guard-drift.test.cjs). quaude's own I/O around them, the quaudeGuardDir block,
+// into quaude-bootstrap.mjs (test/launcher/update-guard-drift.test.cjs). quaude's own I/O around them, the quaudeGuardDir block,
 // is extracted from the bootstrap and run here on a fake tjs over the real filesystem. naude's is in
 // test/runtimes/node/naude-entry.test.cjs.
 const test = require('node:test');
@@ -15,9 +15,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { guardDirPath, guardDirRefusal, guardSettingsToPrune, GUARD_SETTINGS_MAX_AGE_MS } = require('../libexec/update-guard.cjs');
-const { clodeCacheDir } = require('../libexec/clode-paths.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { guardDirPath, guardDirRefusal, guardSettingsToPrune, GUARD_SETTINGS_MAX_AGE_MS } = require('../../libexec/update-guard.cjs');
+const { clodeCacheDir } = require('../../libexec/clode-paths.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 test('guardDirPath is clodeCacheDir/guard, for each way the clode cache is named', () => {
   const home = path.join(os.tmpdir(), 'h');
@@ -106,7 +106,7 @@ test('guardSettingsToPrune: only settings-<hex>.json, only older than a week', (
 
 // quaude's block, from the bootstrap itself, on a fake tjs over the real filesystem.
 function loadQuaudeGuardDir() {
-  const src = fs.readFileSync(path.join(__dirname, '..', 'libexec', 'quaude-bootstrap.mjs'), 'utf8');
+  const src = fs.readFileSync(path.join(__dirname, '../..', 'libexec', 'quaude-bootstrap.mjs'), 'utf8');
   const block = (name) => {
     const s = new RegExp(`\\/\\/ >>> ${name}.*>>>\\s*\\n`).exec(src);
     const e = new RegExp(`\\/\\/ <<< ${name} <<<`).exec(src);
@@ -213,7 +213,7 @@ function withNavigator(platform, fn) {
     if (had) Object.defineProperty(globalThis, 'navigator', had); else delete globalThis.navigator;
   });
 }
-const { mapPlatform } = require('../libexec/target-env.cjs');
+const { mapPlatform } = require('../../libexec/target-env.cjs');
 test('hostPlatform + privateGuardDir as main composes them, on a Windows userAgent (real Windows facts, userInfo throws): it starts', async () => {
   const { privateGuardDir, hostPlatform } = loadQuaudeGuardDir();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qguard-'));
@@ -254,7 +254,7 @@ const REFUSES = /if \(got\.refusal\) die\(`refusing to start: the update guard's
 const TMP_FALLBACK = /makeTempDir\([^)]*clode-guard/;
 guardTests(defineGuard({
   name: 'quaude-guard-dir-fails-closed',
-  read: () => [{ rel: 'libexec/quaude-bootstrap.mjs', src: fs.readFileSync(path.join(__dirname, '..', 'libexec', 'quaude-bootstrap.mjs'), 'utf8') }],
+  read: () => [{ rel: 'libexec/quaude-bootstrap.mjs', src: fs.readFileSync(path.join(__dirname, '../..', 'libexec', 'quaude-bootstrap.mjs'), 'utf8') }],
   scan: (srcs) => {
     const findings = [];
     for (const { rel, src } of srcs) {
@@ -271,6 +271,6 @@ guardTests(defineGuard({
     return { findings, examined: srcs.length };
   },
   control: () => [{ rel: 'planted', src: "const dir = await tjs.makeTempDir(tmpBase + sep + 'clode-guard-XXXXXX');" },
-    { rel: 'planted-platform', src: fs.readFileSync(path.join(__dirname, '..', 'libexec', 'quaude-bootstrap.mjs'), 'utf8')
+    { rel: 'planted-platform', src: fs.readFileSync(path.join(__dirname, '../..', 'libexec', 'quaude-bootstrap.mjs'), 'utf8')
       .replace('const { platform, sep } = hostPlatform(tem0.mapPlatform);', "const platform = tjsPlatform(undefined, globalThis.__clodeMapPlatform); const sep = '/';") }],
 }));

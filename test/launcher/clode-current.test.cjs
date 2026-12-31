@@ -7,7 +7,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { currentVersion, currentBin, setCurrent } = require('../libexec/clode-current.cjs');
+const { currentVersion, currentBin, setCurrent } = require('../../libexec/clode-current.cjs');
 
 function store() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-current-'));
@@ -36,7 +36,7 @@ test('currentBin returns the resolved provider claude path', () => {
   // providers/<ver>/<os>-<arch>/claude: the store key carries version x platform x arch
   // (spec 2026-09-14 §7.1). This test is about the POINTER, so it puts the entry at this
   // host's own key -- test/provider-store-key.test.cjs owns the key's own behaviour.
-  const verdir = path.join(s.providers, '9.9.9', require('../libexec/clode-paths.cjs').providerKey());
+  const verdir = path.join(s.providers, '9.9.9', require('../../libexec/clode-paths.cjs').providerKey());
   fs.mkdirSync(verdir, { recursive: true });
   fs.writeFileSync(path.join(verdir, 'claude'), 'x');
   setCurrent(s.env, '9.9.9');

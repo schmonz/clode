@@ -3,8 +3,8 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
-const { shapeTargetEnv, probePaths, mapPlatform } = require('../libexec/target-env.cjs');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { shapeTargetEnv, probePaths, mapPlatform } = require('../../libexec/target-env.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
 
 // Every primitive is injected: this module must run under tjs (quaude's
 // bootstrap, pre-node-shim) as well as node (naude), so it may not require
@@ -225,7 +225,7 @@ function scanRequireFree({ src }) {
 
 const requireFreeGuard = defineGuard({
   name: 'target-env-require-free',
-  read: () => ({ src: fs.readFileSync(path.join(__dirname, '..', 'libexec', 'target-env.cjs'), 'utf8') }),
+  read: () => ({ src: fs.readFileSync(path.join(__dirname, '../..', 'libexec', 'target-env.cjs'), 'utf8') }),
   scan: scanRequireFree,
   // I2 (coordinator, 2026-09-04): CANNOT be usefully floored above the default 1, and
   // this is a fact about the check, not an oversight — scanRequireFree's own `examined`
@@ -243,7 +243,7 @@ const requireFreeGuard = defineGuard({
 guardTests(requireFreeGuard);
 
 test('target-env.cjs evaluates as the bootstrap evaluates it: new Function, path-lookup.cjs its only require', () => {
-  const lib = path.join(__dirname, '..', 'libexec');
+  const lib = path.join(__dirname, '../..', 'libexec');
   const plm = { exports: {} };
   (0, new Function('module', 'exports', fs.readFileSync(path.join(lib, 'path-lookup.cjs'), 'utf8')))(plm, plm.exports);
   const tem = { exports: {} };

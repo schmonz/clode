@@ -2360,7 +2360,7 @@ jobs:
           - platform: openbsd
             version: '7.9'
             packages: gmake node git bash curl
-            fstat: test/clode-launch.test.cjs
+            fstat: test/launcher/clode-launch.test.cjs
     steps:
       - uses: actions/checkout@v7.0.1
         with:

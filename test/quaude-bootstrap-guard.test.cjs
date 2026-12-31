@@ -2,10 +2,10 @@
 // Task 3: quaude-bootstrap.mjs's inline guardVerdict is PURE (no tjs globals
 // touched in its body) but lives inside a `tjs:`-importing ES module that
 // cannot be require()'d or --check'd under host node. Extract just the
-// marked source (same markers test/update-guard-drift.test.cjs checks for
+// marked source (same markers test/launcher/update-guard-drift.test.cjs checks for
 // byte-identity), `new Function` it, and assert it produces the SAME
 // verdicts as the canonical libexec/update-guard.cjs for the same corpus
-// test/update-guard.test.cjs exercises.
+// test/launcher/update-guard.test.cjs exercises.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');

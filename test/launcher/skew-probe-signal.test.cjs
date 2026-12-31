@@ -16,7 +16,7 @@
 const { test } = require('node:test');
 const assert = require('node:assert');
 
-const { awaitSkewProbe } = require('../libexec/bun-shim.cjs');
+const { awaitSkewProbe } = require('../../libexec/bun-shim.cjs');
 
 test('awaitSkewProbe resolves false at its deadline, so a warnings surface cannot hang', async () => {
   const t0 = Date.now();

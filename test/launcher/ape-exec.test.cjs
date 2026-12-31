@@ -13,10 +13,10 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { apeCmd, hostPlatform } = require('../libexec/ape-exec.cjs');
+const { defineGuard, guardTests } = require('../guard.cjs');
+const { apeCmd, hostPlatform } = require('../../libexec/ape-exec.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../..');
 const CALL_RE = /node (scripts\/[\w./-]+\.(?:mjs|cjs|js)) "?\$\{?SMOKE\b/g;
 
 function scan({ yamls, read }) {

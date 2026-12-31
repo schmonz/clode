@@ -36,7 +36,7 @@
 //     count after the prose improves. Nothing in this corpus is invisible to this gate.
 //   - It is LINE-based, so a spelling split across a line break (`clode fetch` at the end of
 //     one comment line and its ingredient at the start of the next) reads as bare
-//     `clode fetch`. One such line exists today, in test/clode-fetch-ingredient.test.cjs; it
+//     `clode fetch`. One such line exists today, in test/launcher/clode-fetch-ingredient.test.cjs; it
 //     is inside the ratcheted test/ tree, so it costs a count and nothing else.
 //   - It does not read man/clode.1's mdoc macro form (`.Cm watch`, `.Nm Cm fetch` with no
 //     ingredient after it): those are not text a shell would accept, and

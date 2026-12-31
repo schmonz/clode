@@ -34,15 +34,15 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const cp = require('node:child_process');
-const bunShim = require('../libexec/bun-shim.cjs');
+const bunShim = require('../../libexec/bun-shim.cjs');
 const { rewriteSnapshot } = bunShim;
 
 // A captured upstream snapshot (grep + find shadows). rewriteSnapshot rebuilds both
 // through buildShadow; rg comes from the writer's own rg block (RG_BLOCK, below), so
 // one render carries every shadow shape the product emits.
-const UPSTREAM = fs.readFileSync(path.join(__dirname, 'fixtures', 'snapshot-execpath.sh'), 'utf8');
+const UPSTREAM = fs.readFileSync(path.join(path.dirname(__dirname), 'fixtures', 'snapshot-execpath.sh'), 'utf8');
 // Native 2.1.283's own snapshot, verbatim (its rg is the function form, inside the guard).
-const NATIVE_283 = fs.readFileSync(path.join(__dirname, 'fixtures', 'snapshot-2.1.283.sh'), 'utf8');
+const NATIVE_283 = fs.readFileSync(path.join(path.dirname(__dirname), 'fixtures', 'snapshot-2.1.283.sh'), 'utf8');
 
 // The skew-trailer shape (a generation-time probe found the host applet rejects the
 // flags) is the other body buildShadow emits. It must obey the same rule.
@@ -240,7 +240,7 @@ test('rewriteSnapshot replaces only quaude\'s own rg alias line, in the file and
   const g = rewriteSnapshot(gen);
   assert.doesNotMatch(g, /alias rg=/);
   // native's own heredoc and indentation (2.1.283's mAn), with native's function run against this binary (rg-entry.cjs)
-  const fn = require('../libexec/rg-entry.cjs').rgShadowFunction(process.execPath);
+  const fn = require('../../libexec/rg-entry.cjs').rgShadowFunction(process.execPath);
   assert.ok(g.includes(`      cat >> "$SNAPSHOT_FILE" << 'RIPGREP_FUNC_END'\n  ${fn}\nRIPGREP_FUNC_END\n`), g);
   assert.ok(file.includes(`  ${fn}\n`), file);
 });

@@ -7,7 +7,7 @@
 //
 // THIS IS THE CANONICAL COPY. esbuild inlines it into naude-entry.bundle.cjs.
 // quaude-bootstrap.mjs (raw-compiled, no runtime imports) carries a
-// BYTE-IDENTICAL inline copy; test/update-guard-drift.test.cjs enforces that.
+// BYTE-IDENTICAL inline copy; test/launcher/update-guard-drift.test.cjs enforces that.
 // If you change the logic here, change it there too — the drift test will fail
 // otherwise.
 // >>> guardVerdict (canonical; drift-tested against libexec/update-guard.cjs) >>>
@@ -426,7 +426,7 @@ function sandboxWouldRun({ providerPlatform, procVersion, hasBwrap, hasSocat, po
 // THE GUARD'S PRIVATE DIRECTORY (controller ruling 2026-11-19, option (a); BACKLOG "quaude's private guard
 // directory"). Where quaude and naude must put the guard on disk (the plugin; the fallback merged settings), they use
 // ONE directory per user, everywhere: `<clode cache>/guard`. The clode cache is resolved as libexec/clode-paths.cjs
-// clodeCacheDir resolves it (test/update-guard-dir.test.cjs holds the two equal): CLODE_CACHE, else
+// clodeCacheDir resolves it (test/launcher/update-guard-dir.test.cjs holds the two equal): CLODE_CACHE, else
 // <CLODE_STATE_ROOT>/cache/clode, else <XDG_CACHE_HOME or home/.cache>/clode, home being HOME or the OS's home
 // directory. It lies in the user's own home on every platform. It is made 0700, reused by every session, and the
 // merged settings in it are pruned after GUARD_SETTINGS_MAX_AGE_MS. It replaced `<tmp>/clode-guard-<uid>` plus a

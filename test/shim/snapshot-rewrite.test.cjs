@@ -47,7 +47,7 @@ test('rewriteSnapshot: grep shadow runs real ugrep with the upstream flags', () 
   assert.doesNotMatch(out, /needs 'ugrep'/);
   // the upstream flag list is preserved verbatim, and the applet runs as a CHILD:
   // never `exec`, which would end the shell running the whole Bash-tool command
-  // (SHADOW_KEEPS_THE_SHELL; test/shadow-keeps-the-shell.test.cjs runs it)
+  // (SHADOW_KEEPS_THE_SHELL; test/launcher/shadow-keeps-the-shell.test.cjs runs it)
   assert.match(out, /\n {2}"\$_bin" -G --ignore-files --hidden -I --exclude-dir=\.git --exclude-dir=\.svn "\$@"\n/);
   assert.doesNotMatch(out, /\bexec\b/);
   // the original native-multiplexer invocation is gone
@@ -534,7 +534,7 @@ test('generated find explains a known skew at the point of use', { skip: SH_SKIP
 // 2.1.241 and 2.1.245), so on a real quaude built from 2.1.245 that await resolved
 // 7ms in having read ZERO findings, and the probe's warning landed afterwards. The
 // shim owns the probe, so the shim is what can say when the findings are final.
-// The bounded-deadline half lives in test/skew-probe-signal.test.cjs, which needs a
+// The bounded-deadline half lives in test/launcher/skew-probe-signal.test.cjs, which needs a
 // process where nothing has been intercepted yet — by the time the tests above have
 // run, this one HAS intercepted a real snapshot, which is exactly what it asserts.
 const { awaitSkewProbe } = require('../../libexec/bun-shim.cjs');

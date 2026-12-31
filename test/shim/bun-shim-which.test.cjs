@@ -24,7 +24,7 @@ const path = require('node:path');
 const bun = require('../../libexec/bun-shim.cjs');
 const { which } = bun;
 // The walk itself is libexec/path-lookup.cjs's (the one PATH search); its own rules are pinned in
-// test/path-lookup.test.cjs. These tests pin what Bun.which asks of it: pathext: true, windowsCwd: false.
+// test/launcher/path-lookup.test.cjs. These tests pin what Bun.which asks of it: pathext: true, windowsCwd: false.
 
 const WIN_WORLD = (...files) => {
   const have = new Set(files.map((f) => f.toLowerCase()));
