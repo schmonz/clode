@@ -262,12 +262,13 @@ static std::string compile(Module &m, TargetMachine &tm) {
 static void writeFile(StringRef path, StringRef data) {
   std::error_code ec;
   raw_fd_ostream f(path, ec);
-  if (ec) fail(ec.message());
+  if (ec) fail(path + ": " + ec.message());
   f.write(data.data(), data.size());
   f.close();
   if (f.has_error()) {
+    auto err = f.error();
     f.clear_error();
-    fail("cannot write object");
+    fail(path + ": " + err.message() + " (" + Twine(data.size()) + " bytes)");
   }
 }
 
@@ -518,11 +519,13 @@ static void translate(const Image &image, StringRef target, std::string output,
         "-shared", "-Bsymbolic", "--hash-style=both",
         "-z", "noexecstack", "-z", "norelro", "-z", "max-page-size=65536",
         "--no-undefined", "--build-id=none", "-o", library, "@" + response})) fail("link failed");
-    auto linked = readInput(library, 512ull << 20);
-    budget.check("verify", (linked->getBufferSize() + 1023) / 1024);
+    auto linked = readInput(library, image.memory == MemoryMode::Tlb ? (768ull << 20) : (512ull << 20));
+    uint64_t unstrippedSize = linked->getBufferSize();
+    budget.check("verify", (unstrippedSize + 1023) / 1024);
     verifyLibrary(linked->getBuffer(), arm, ready);
     // Strip non-alloc .symtab/.strtab on TLB libraries after pre-strip check.
     if (image.memory == MemoryMode::Tlb) {
+      errs() << "pre_strip_bytes=" << unstrippedSize << "\n";
       linked.reset();
       std::string stripTool;
       if (auto p = sys::findProgramByName("llvm-strip-22")) stripTool = *p;
@@ -532,6 +535,7 @@ static void translate(const Image &image, StringRef target, std::string output,
         if (sys::ExecuteAndWait(stripTool, {stripTool, "--strip-all", library}))
           fail("strip failed");
         auto stripped = readInput(library, 512ull << 20);
+        errs() << "post_strip_bytes=" << stripped->getBufferSize() << "\n";
         verifyStrippedLibrary(stripped->getBuffer(), arm, ready);
       }
     }
