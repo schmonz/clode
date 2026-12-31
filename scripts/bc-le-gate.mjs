@@ -66,10 +66,11 @@ function run(bin, label) {
     console.error(`bc-le-gate: the ${label} oracle produced no items — the corpus is empty or the binary is wrong:\n${out}`);
     process.exit(1);
   }
-  const loader = 'libexec/node-shim/loader.cjs';
-  if (!Object.hasOwn(items, loader)) {
-    console.error(`bc-le-gate: the ${label} oracle omitted required ${loader}`);
-    process.exit(1);
+  for (const name of ['libexec/node-shim/loader.cjs', 'stress(inline)']) {
+    if (!Object.hasOwn(items, name)) {
+      console.error(`bc-le-gate: the ${label} oracle omitted required ${name}`);
+      process.exit(1);
+    }
   }
   return items;
 }

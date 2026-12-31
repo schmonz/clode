@@ -52,23 +52,28 @@ test('a bundle cannot substitute for an absent loader', t => {
   assert.ok(result.stderr.includes(loader), result.stderr);
 });
 
-for (const side of ['LE', 'BE']) {
-  test(`gate refuses missing ${side} loader before comparison or update`, t => {
-    const { run, write, root } = fixture(t);
-    write(oracle, `
-      console.log('sha256(stress(inline)) bytes=1 ' + 'a'.repeat(64));
-      if (process.argv[2] !== '${side}') console.log('sha256(${loader}) bytes=1 ' + 'b'.repeat(64));
-    `);
-    const original = JSON.stringify({ verdicts: { [loader]: 'differs', 'stress(inline)': 'identical' } });
-    write('baseline.json', original);
-    const file = path.join(root, 'baseline.json');
-    for (const flags of [[], ['--update']]) {
-      const result = run(gate, '--le', 'LE', '--be', 'BE', '--baseline', file, ...flags);
-      assert.equal(result.status, 1, result.stdout);
-      assert.ok(result.stderr.includes(side) && result.stderr.includes(loader), result.stderr);
-      assert.equal(fs.readFileSync(file, 'utf8'), original);
-    }
-  });
+for (const missing of [loader, 'stress(inline)']) {
+  for (const side of ['LE', 'BE']) {
+    test(`gate refuses missing ${side} ${missing} before comparison or update`, t => {
+      const { run, write, root } = fixture(t);
+      write(oracle, `
+        for (const name of ['${loader}', 'stress(inline)']) {
+          if (process.argv[2] === '${side}' && name === '${missing}') continue;
+          const digit = name === '${loader}' && process.argv[2] === 'LE' ? 'b' : 'a';
+          console.log('sha256(' + name + ') bytes=1 ' + digit.repeat(64));
+        }
+      `);
+      const original = JSON.stringify({ verdicts: { [loader]: 'differs', 'stress(inline)': 'identical' } });
+      write('baseline.json', original);
+      const file = path.join(root, 'baseline.json');
+      for (const flags of [[], ['--update']]) {
+        const result = run(gate, '--le', 'LE', '--be', 'BE', '--baseline', file, ...flags);
+        assert.equal(result.status, 1, result.stdout);
+        assert.ok(result.stderr.includes(side) && result.stderr.includes(missing), result.stderr);
+        assert.equal(fs.readFileSync(file, 'utf8'), original);
+      }
+    });
+  }
 }
 
 test('gate accepts recorded loader and stress verdicts without an optional bundle', t => {
