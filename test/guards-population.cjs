@@ -1212,7 +1212,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // MEASURED 2026-12-14, both halves: the verdict half is reading a version out of a pin file and a sha out of the
   // publisher's SHASUMS256.txt / .sha256 sidecar; the refuse half is a throw when the publisher lists no file for a
   // platform the pin carries. It is a developer's command run on a Renovate branch; it stops no build. What stops a
-  // build on a stale checksum is each pin's own fetch-verify, already controlled (test/clode-node.test.cjs,
+  // build on a stale checksum is each pin's own fetch-verify, already controlled (test/runtimes/node/clode-node.test.cjs,
   // test/cosmocc-pin.test.cjs, test/clode-rcodesign.test.cjs).
   { file: 'scripts/pin-refresh.cjs',
     because: 'a developer command that rewrites a pin\'s checksums from the publisher\'s own; it gates no build, '

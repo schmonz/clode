@@ -24,9 +24,9 @@
 // and naude kept embedding 24.18.0 while engines.node was bumped to 26.15.0. Here it need only still be pinned.
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const read = (p) => fs.readFileSync(path.join(REPO, p), 'utf8');
 const DOCKERFILE = 'spike/quickjs/qemu/docker-loop/Dockerfile.xfuse';
 

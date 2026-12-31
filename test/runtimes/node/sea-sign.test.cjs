@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { sign } = require('../scripts/sea-sign.cjs');
+const { sign } = require('../../../scripts/sea-sign.cjs');
 
 // A run stub that records calls AND emulates rcodesign writing its OUTPUT_PATH (last
 // arg) so sea-sign's temp->rename swap succeeds in a unit test.

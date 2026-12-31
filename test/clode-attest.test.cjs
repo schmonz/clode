@@ -198,7 +198,7 @@ test('nothing in the tree still mentions --quaude-attest or the quaude-attest: p
     ['BACKLOG.md', 'history: records what the flag used to be called'],
     ['test/clode-attest.test.cjs', 'this sweep names the retired string on purpose'],
     ['test/quaude-build.test.cjs', 'proves a real quaude no longer answers the retired flag'],
-    ['test/naude-entry.test.cjs', 'proves a naude passes the retired flag through instead of attesting'],
+    ['test/runtimes/node/naude-entry.test.cjs', 'proves a naude passes the retired flag through instead of attesting'],
   ]);
   // git prints POSIX separators on every platform, so the forward-slash ALLOWED keys match on
   // Windows too (the old walk needed path.relative(...).split(path.sep) for that; it failed

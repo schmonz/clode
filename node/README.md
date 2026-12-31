@@ -8,5 +8,5 @@
   The [assembler](../scripts/build-naude.mjs) packages the [entry point](../libexec/naude-entry.cjs)
   as a [single executable application](../libexec/naude-sea.cjs) with
   [platform signing](../scripts/sea-sign.cjs).
-- **Checks.** See [pins](../test/node-pins-agree.test.cjs), [assembly](../test/naude-build.test.cjs),
-  [startup](../test/naude-entry.test.cjs) and [SEA](../test/naude-sea.test.cjs).
+- **Checks.** See [pins](../test/runtimes/node/node-pins-agree.test.cjs), [assembly](../test/runtimes/node/naude-build.test.cjs),
+  [startup](../test/runtimes/node/naude-entry.test.cjs) and [SEA](../test/runtimes/node/naude-sea.test.cjs).

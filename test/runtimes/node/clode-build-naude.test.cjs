@@ -22,13 +22,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const LIBEXEC = path.join(REPO, 'libexec');
-const { clodeBuild } = require('../libexec/clode-build.cjs');
-const { cacheKey } = require('../libexec/clode-resolve.cjs');
-const { cacheSignature, extractorSigOf } = require('../libexec/clode-extract.cjs');
-const { providerPlatformOf } = require('../libexec/extract-claude-js.cjs');
-const { stateRoot } = require('./state-root-helper.cjs');
+const { clodeBuild } = require('../../../libexec/clode-build.cjs');
+const { cacheKey } = require('../../../libexec/clode-resolve.cjs');
+const { cacheSignature, extractorSigOf } = require('../../../libexec/clode-extract.cjs');
+const { providerPlatformOf } = require('../../../libexec/extract-claude-js.cjs');
+const { stateRoot } = require('../../state-root-helper.cjs');
 
 // Stand up a fake provider bin + a pre-seeded extract cache so the real
 // resolve/extract path is a cache HIT (no extraction). Returns { env, cliPath }.
@@ -88,7 +88,7 @@ function seedProvider(dir) {
 // proved almost nothing). This stub behaves like a WORKING target instead: it
 // POSTs the mock's /messages (so the assert-the-POST-landed check sees real
 // traffic) and prints PONG. Nothing about the smoke is weakened — the honest
-// end-to-end version runs against a REAL naude in test/naude-smoke.test.cjs.
+// end-to-end version runs against a REAL naude in test/runtimes/node/naude-smoke.test.cjs.
 function fakeSmokeTarget(opts) {
   const base = (opts.env || {}).ANTHROPIC_BASE_URL;
   if (!base) return Promise.resolve({ status: 1, stdout: '', stderr: 'no ANTHROPIC_BASE_URL' });
@@ -109,7 +109,7 @@ function fakeSmokeTarget(opts) {
 // (exit 0 + the real verdict line); the gate's ability to REJECT is proved separately, by
 // the mutation tests in test/clode-attest.test.cjs, by the tampered-binary test in
 // test/quaude-build.test.cjs, and by the wiring test just below.
-const { ATTEST_VERIFIED } = require('../libexec/clode-attest.cjs');
+const { ATTEST_VERIFIED } = require('../../../libexec/clode-attest.cjs');
 const fakeAttestTarget = () => Promise.resolve({ ok: true, status: 0, stdout: `${ATTEST_VERIFIED}\n`, stderr: '' });
 
 // The pinned Node the naude branch now ALWAYS ensures (clode carries no Node;

@@ -184,7 +184,7 @@ test('but a mis-stated length still fails LOUDLY — the invariant we KEPT', () 
 // IT HAS TO BE THE ENVIRONMENT, not an options bag: bun-graph reads `process.env` itself
 // (deliberately — it is the CLODE_RG / CLODE_BFS convention), so there is no opts seam to inject
 // through, and the same env must reach the CHILD runtimes the deadlock guard spawns. Same
-// CLODE_STATE_ROOT idiom as test/naude-sea.test.cjs and test/node-shim-toolchain.test.cjs.
+// CLODE_STATE_ROOT idiom as test/runtimes/node/naude-sea.test.cjs and test/node-shim-toolchain.test.cjs.
 //
 // AND IT IS INVISIBLE ON A DEVELOPER BOX, which is the whole reason it shipped: test/run.mjs's
 // hermetic guard catches `ABSENT -> created`, and on any machine that has ever run clode the

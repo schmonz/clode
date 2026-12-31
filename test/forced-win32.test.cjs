@@ -340,9 +340,9 @@ test('declared injected, really spawns', () => { if (process.platform === 'win32
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
-test('CONTROL: the honest declarer, test/naude-entry.test.cjs, stays GREEN under the trap',
+test('CONTROL: the honest declarer, test/runtimes/node/naude-entry.test.cjs, stays GREEN under the trap',
   { skip: NO_FORCING_ON_WIN32 }, () => {
-  const r = runTestFile(path.join(__dirname, 'naude-entry.test.cjs'), true);
+  const r = runTestFile(path.join(__dirname, 'runtimes/node/naude-entry.test.cjs'), true);
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /a real spawn in a forced run/);
 });

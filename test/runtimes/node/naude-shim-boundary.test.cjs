@@ -50,7 +50,7 @@
 //    It is here because it costs nothing and runs on every host, including the ones
 //    that cannot build a naude. The POSITIVE half of the recipe (bun-shim IS in the
 //    member list, and it is the same staged shim quaude reads) is already covered by
-//    test/naude-build.test.cjs; this file deliberately does not duplicate it and
+//    test/runtimes/node/naude-build.test.cjs; this file deliberately does not duplicate it and
 //    covers the NEGATIVE half, which nothing else did.
 //
 // 3. THE MARKERS THEMSELVES. Every marker used above is asserted to name exactly one
@@ -72,7 +72,7 @@
 //     realistic case, a whole tree carried by name.
 //   * It says nothing about whether the bun-shim in the naude is the SAME bun-shim
 //     the quaude got. stagedBunShim makes that true by construction and
-//     test/naude-build.test.cjs asserts the resolution rule; proving it on the two
+//     test/runtimes/node/naude-build.test.cjs asserts the resolution rule; proving it on the two
 //     artifacts would need both built from one stage, which is oracle-binaries' job.
 //   * It reads node's SEA blob layout, which is a node internal with no compatibility
 //     promise. If a node bump changes it, this gate FAILS rather than skips: we found
@@ -85,9 +85,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
-const { seaBin, artifactDir } = require('../scripts/platform-tag.cjs');
+const { seaBin, artifactDir } = require('../../../scripts/platform-tag.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const BUN_SHIM = path.join(REPO, 'libexec', 'bun-shim.cjs');
 const NODE_SHIM_DIR = path.join(REPO, 'libexec', 'node-shim');
 
@@ -360,7 +360,7 @@ function skipMessage({ probed }) {
     + '  To run it, build one (isolated from the shared store, per this repo\'s convention):\n'
     + '    CLODE_DEPS=$(mktemp -d) CLODE_CACHE=$(mktemp -d) \\\n'
     + '      node scripts/stage0.mjs build naude --out /tmp/naude\n'
-    + '    CLODE_NAUDE_BIN=/tmp/naude node --test test/naude-shim-boundary.test.cjs\n'
+    + '    CLODE_NAUDE_BIN=/tmp/naude node --test test/runtimes/node/naude-shim-boundary.test.cjs\n'
     + '  (needs Node >= 24 and a Bun-packaged Claude Code provider.)\n'
     + '  Everything else in this file — the marker checks, the assembly contract, and the\n'
     + '  five red proofs against real node-generated SEA blobs — DID run.';
@@ -452,7 +452,7 @@ test('build-naude.mjs never names the node-shim tree', () => {
 });
 
 test('the shipped naude asset list, as build-naude declares it, has no node-shim member', async () => {
-  const { naudeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { naudeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const cfg = naudeSeaConfig({
     mainBundle: '/b/entry.js', cliCjs: '/stage/cli.cjs', bunShim: '/stage/bun-shim.cjs',
     tar: '/o/deps.tar', sig: '/o/deps.sig', out: '/o', targetUpdateCheck: '/lx/target-update-check.cjs',

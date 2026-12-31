@@ -3,7 +3,7 @@
 //
 // `clode build naude --target macos-amd64 --out <path>` — a REAL invocation of
 // the FULL CLI entry (scripts/stage0.mjs, under host node; not the injected-seam wiring
-// covered by test/clode-build-naude.test.cjs) — cross-builds a darwin-x64 naude
+// covered by test/runtimes/node/clode-build-naude.test.cjs) — cross-builds a darwin-x64 naude
 // on a darwin-arm64 host, and the produced binary boots under Rosetta
 // (`arch -x86_64 <naude> --version` prints Claude Code's own version).
 //
@@ -16,7 +16,7 @@
 // needs real inputs (a provider binary; network for the first pinned-node
 // fetch) — it never runs in the normal suite (test/run.mjs). Opt in with:
 //   CLODE_CROSS_BUILD=1 CLODE_PROVIDER_BIN=<path-to-real-claude> \
-//     node --test test/naude-cross-build.test.cjs
+//     node --test test/runtimes/node/naude-cross-build.test.cjs
 // SKIPs cleanly (naming the reason) when the gate, the host shape, or a
 // provider is missing — never silently runs a weaker check instead.
 const { test, before, after } = require('node:test');
@@ -26,12 +26,12 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const ENTRY = path.join(REPO, 'scripts', 'stage0.mjs');
-const PIN = require('../deps/clode/node-pin.json');
+const PIN = require('../../../deps/clode/node-pin.json');
 
 // Same resolution convention as the other live-provider suites
-// (test/naude-smoke.test.cjs, test/clode-native.test.cjs): this task's named
+// (test/runtimes/node/naude-smoke.test.cjs, test/clode-native.test.cjs): this task's named
 // opt-in var first, then the wider CLODE_CLAUDE_BIN, then the conventional
 // install paths.
 function providerBin() {

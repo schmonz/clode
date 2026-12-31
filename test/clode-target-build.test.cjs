@@ -111,7 +111,7 @@ test('parseBuildArgs: singletons unchanged', () => {
 });
 
 // NOTE: the `clode build naude --target` cross-build wiring test lives in
-// test/clode-build-naude.test.cjs, where the hermetic seedProvider harness (a fake
+// test/runtimes/node/clode-build-naude.test.cjs, where the hermetic seedProvider harness (a fake
 // provider + pre-seeded extract cache) lets the naude branch reach the node-resolve
 // step without a real provider on the box. An earlier version here passed `env:{}`
 // and only stayed green on dev boxes that happened to have a provider installed —

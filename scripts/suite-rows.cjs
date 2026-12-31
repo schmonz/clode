@@ -9,7 +9,7 @@
 //   node scripts/suite-rows.cjs [macos|notmacos]     the rows, JSON; no argument: all of them (release.yml)
 //
 // Who reads the rows: suite.yml's plan job; test/ci-gates.cjs JOBS (`test-<row>`); test/ci-matrix-reports.cjs;
-// test/ci-artifact-needs.test.cjs; test/node-pins-agree.test.cjs and .github/renovate.json (the container's node).
+// test/ci-artifact-needs.test.cjs; test/runtimes/node/node-pins-agree.test.cjs and .github/renovate.json (the container's node).
 //
 //   row     this row's name, in its artifacts (test/ci-gates.cjs JOBS `test-<row>`); two rows can share an os
 //   engine  the leg whose engine it runs. EACH ROW'S ENGINE IS ITS HOST NODE'S LIBC (test/ci-artifact-needs.test.cjs holds
@@ -24,7 +24,7 @@ const ROWS = [
   { os: 'macos-latest', engine: 'darwin-arm64', row: 'macos-latest' },
   // linux-x64-musl. Until 2026-12-25 musl was judged only by node-shim-oracle (ci.yml): this suite had no musl node to
   // judge it against, since setup-node serves glibc builds only. The container brings one: the image IS this row's node,
-  // held to .tool-versions by a step of suite.yml and by test/node-pins-agree.test.cjs. naude is not judged here: it embeds
+  // held to .tool-versions by a step of suite.yml and by test/runtimes/node/node-pins-agree.test.cjs. naude is not judged here: it embeds
   // nodejs.org's glibc Node, which does not run on musl (not a target, test/fidelity/matrix).
   // ::1 is off in a container unless asked for, and the connect-family rows need both loopbacks. --init: the container's
   // own first process reaps nothing, so every orphan a test kills would stay, as a zombie, "alive".

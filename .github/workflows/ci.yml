@@ -1213,7 +1213,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/cells"
           node --require ./test/file-watchdog-preload.cjs --test --test-reporter=spec --test-reporter-destination=stdout \
             --test-reporter=./test/cell-reporter.mjs --test-reporter-destination="$RUNNER_TEMP/cells/naude-shim-boundary.jsonl" \
-            test/naude-shim-boundary.test.cjs 2>&1 | tee boundary.out
+            test/runtimes/node/naude-shim-boundary.test.cjs 2>&1 | tee boundary.out
           # Skips are judged BY NAME, not counted: gates-ran-in-ci holds this job to every file it runs (test/ci-gates.cjs
           # FILES, a skip accepted only by its test name; ci-gate-placement refuses a file a job runs that FILES does not judge).
 

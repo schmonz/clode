@@ -4,8 +4,8 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { isSea, materializeAssets, materializeDeps } = require('../libexec/naude-sea.cjs');
-const { packTar } = require('../scripts/tar-pack.cjs');
+const { isSea, materializeAssets, materializeDeps } = require('../../../libexec/naude-sea.cjs');
+const { packTar } = require('../../../scripts/tar-pack.cjs');
 
 // A fake SEA: getRawAsset returns ArrayBuffers for a fixed asset map. No real SEA.
 function fakeSea(map) {

@@ -300,7 +300,7 @@ const FILES = {
   // native-builder-oracle: the native builder's acceptances, `skipped 0` in the job.
   'test/clode-native.test.cjs': { jobs: ['native-builder-oracle'] },
   'test/oracle-binaries.test.cjs': { jobs: ['native-builder-oracle'] },
-  'test/naude-shim-boundary.test.cjs': { jobs: ['native-builder-oracle'] },
+  'test/runtimes/node/naude-shim-boundary.test.cjs': { jobs: ['native-builder-oracle'] },
   // linux-x64-pty: every file its steps run, with the skips its steps accept by name.
   'test/quaude-build.test.cjs': { jobs: ['linux-x64-pty'] },
   'test/e2e-tui-tjs.test.cjs': { jobs: ['linux-x64-pty', 'windows-amd64-tui'] },

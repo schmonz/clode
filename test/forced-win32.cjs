@@ -192,7 +192,7 @@ const AUDIT_PENDING_BASELINE = Object.freeze([
   'test/paint-probe.test.cjs',
   'test/platform-tag.test.cjs',
   'test/rg-stream.test.cjs',
-  'test/sea-sign.test.cjs',
+  'test/runtimes/node/sea-sign.test.cjs',
   'test/text-probe.test.cjs',
   'test/tls-cacert-pem.test.cjs',
   'test/ucd.test.cjs',

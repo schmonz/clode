@@ -9,7 +9,7 @@
 // The shared rule is update-guard.cjs's guardDirPath, guardDirRefusal and guardSettingsToPrune, inlined byte-identical
 // into quaude-bootstrap.mjs (test/update-guard-drift.test.cjs). quaude's own I/O around them, the quaudeGuardDir block,
 // is extracted from the bootstrap and run here on a fake tjs over the real filesystem. naude's is in
-// test/naude-entry.test.cjs.
+// test/runtimes/node/naude-entry.test.cjs.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
@@ -81,7 +81,7 @@ test('guardSettingsToPrune: a NODE_EXTRA_CA_CERTS bundle (ca-[hex].pem) goes on 
   ], now), ['ca-0123456789abcdef.pem']);
 });
 
-test('quaude: the prune removes a stale uid probe directory for real (naude: test/naude-entry.test.cjs)', async () => {
+test('quaude: the prune removes a stale uid probe directory for real (naude: test/runtimes/node/naude-entry.test.cjs)', async () => {
   const { privateGuardDir, pruneGuardSettings } = loadQuaudeGuardDir();
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'qguard-'));
   try {

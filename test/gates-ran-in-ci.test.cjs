@@ -569,7 +569,7 @@ test('skip-classes: no class swallows a new skip that only looks like its own', 
   const why = (f, re) => { const m = re.exec(fs.readFileSync(path.join(__dirname, f), 'utf8')); assert.ok(m, `${f}: ${re}`); return m[1]; };
   // CI runs this one (suite.yml sets the variable on the Ubuntu row), so a skip of it everywhere is a finding
   assert.deepStrictEqual(classOf(why('build-tjs-cold-provision.test.cjs', /'(opt-in: set CLODE_BUNDLE_INPUTS_ONLINE=1[^']*)'/)), []);
-  assert.deepStrictEqual(classOf(why('naude-smoke.test.cjs', /'(opt-in only: set CLODE_NAUDE_SMOKE=1[^']*)'/)), ['naude-smoke-cost']);
+  assert.deepStrictEqual(classOf(why('runtimes/node/naude-smoke.test.cjs', /'(opt-in only: set CLODE_NAUDE_SMOKE=1[^']*)'/)), ['naude-smoke-cost']);
   assert.deepStrictEqual(classOf(why('build-blink-script.test.cjs', /'(CLODE_OFFLINE=1: fetches ~4 MB from Alpine)'/)), ['musl-loader-download']);
 });
 

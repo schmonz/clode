@@ -19,22 +19,22 @@
 //
 // Nothing here is stubbed. The gate is the ONLY thing keeping it from executing, so if
 // you are wondering whether this test still works, the answer is to run it, not to read
-// this comment: `CLODE_NAUDE_SMOKE=1 node --test test/naude-smoke.test.cjs`.
+// this comment: `CLODE_NAUDE_SMOKE=1 node --test test/runtimes/node/naude-smoke.test.cjs`.
 //
 // To exercise it on a Node >= 24 host with a real provider present:
 //   CLODE_NAUDE_SMOKE=1 CLODE_CLAUDE_BIN=/path/to/claude \
-//     node --test test/naude-smoke.test.cjs
+//     node --test test/runtimes/node/naude-smoke.test.cjs
 // (or drop CLODE_CLAUDE_BIN if /usr/local/bin/claude or /usr/bin/claude exists.)
 const test = require('node:test');
-const { spawnCollect } = require('./spawn-collect.cjs');
-const { throwawayHome } = require('./throwaway-home.cjs');
+const { spawnCollect } = require('../../spawn-collect.cjs');
+const { throwawayHome } = require('../../throwaway-home.cjs');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, execFileSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 
 // Resolve the provider (real claude binary) the same way the build does: an explicit
 // CLODE_CLAUDE_BIN override, else the conventional install paths. Returns the path or
@@ -81,7 +81,7 @@ function skipReason() {
 // first turn, which is exactly the row below.
 function stageCli(bin) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-smoke-stage-'));
-  return require('./oracle-models.cjs').stageCli(bin, { dir });
+  return require('../../oracle-models.cjs').stageCli(bin, { dir });
 }
 
 // Run the naude binary asynchronously (NOT spawnSync): the mock Anthropic server lives
@@ -98,8 +98,8 @@ test('naude: real SEA build boots the baked CC and answers PONG offline', async 
 
   // Node-host-only requires, deferred to the enabled path so requiring this test file
   // on the old box never loads esbuild-shaped machinery or the mock harness.
-  const { seaBin } = require('../scripts/platform-tag.cjs');
-  const { startMockAnthropic } = require('./mock-anthropic-helper.cjs');
+  const { seaBin } = require('../../../scripts/platform-tag.cjs');
+  const { startMockAnthropic } = require('../../mock-anthropic-helper.cjs');
 
   const bin = providerBin();
   const { cli } = stageCli(bin);
@@ -155,8 +155,8 @@ test('naude: real SEA build boots the baked CC and answers PONG offline', async 
 test('naude: a tampered asset fails --clode-attest (the build gate can fail)', async (t) => {
   const reason = skipReason();
   if (reason) { t.skip(reason); return; }
-  const { seaBin } = require('../scripts/platform-tag.cjs');
-  const { ATTEST_VERIFIED, ATTEST_FAILED } = require('../libexec/clode-attest.cjs');
+  const { seaBin } = require('../../../scripts/platform-tag.cjs');
+  const { ATTEST_VERIFIED, ATTEST_FAILED } = require('../../../libexec/clode-attest.cjs');
   const naude = seaBin(REPO, 'naude');
   assert.ok(fs.existsSync(naude), `no naude at ${naude} — the build test above must run first`);
 

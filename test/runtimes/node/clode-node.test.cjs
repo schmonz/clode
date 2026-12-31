@@ -9,7 +9,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const { nodeAsset, ensurePinnedNode, nodeBinPath, PINNED_VERSION } = require('../libexec/clode-node.cjs');
+const { nodeAsset, ensurePinnedNode, nodeBinPath, PINNED_VERSION } = require('../../../libexec/clode-node.cjs');
 
 test('nodeAsset: darwin-arm64 -> a nodejs.org url + the pinned sha', () => {
   const a = nodeAsset('darwin', 'arm64');
@@ -23,19 +23,19 @@ test('nodeAsset: unsupported platform fails loud', () => {
 });
 
 test('nodeAsset: win32 is a .zip from nodejs.org', () => {
-  const a = require('../libexec/clode-node.cjs').nodeAsset('win32', 'x64');
+  const a = require('../../../libexec/clode-node.cjs').nodeAsset('win32', 'x64');
   assert.match(a.filename, /node-v.*-win-x64\.zip$/);
   assert.match(a.url, /nodejs\.org\/dist\/.*win-x64\.zip$/);
   assert.ok(/^[0-9a-f]{64}$/.test(a.sha256));
 });
 test('nodeBinPath: win32 is node.exe at the top (not bin/node)', () => {
-  const p = require('../libexec/clode-node.cjs').nodeBinPath({ CLODE_NODES: '/s' }, 'win32', 'x64');
+  const p = require('../../../libexec/clode-node.cjs').nodeBinPath({ CLODE_NODES: '/s' }, 'win32', 'x64');
   assert.ok(p.endsWith(path.join('win32-x64', 'node.exe')), p);
 });
 test('ensurePinnedNode: win32 extracts a .zip via the injected extract, flattens node.exe', async () => {
   const store = fs.mkdtempSync(path.join(os.tmpdir(), 'wn-'));
   const env = { CLODE_NODES: store };
-  const { ensurePinnedNode, nodeAsset } = require('../libexec/clode-node.cjs');
+  const { ensurePinnedNode, nodeAsset } = require('../../../libexec/clode-node.cjs');
   const p = await ensurePinnedNode({
     env, platform: 'win32', arch: 'x64',
     download: async (_u, dst) => { fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.writeFileSync(dst, 'ZIP'); },
@@ -117,7 +117,7 @@ async function withEmptyPath(fn) {
 }
 
 test('ensurePinnedNode: the default extract unpacks a real .tar.gz in process, keeping modes and symlinks', async () => {
-  const { packTar } = require('../scripts/tar-pack.cjs');
+  const { packTar } = require('../../../scripts/tar-pack.cjs');
   const zlib = require('node:zlib');
   const src = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-node-src-'));
   const top = `node-v${PINNED_VERSION}-linux-x64`;
@@ -144,7 +144,7 @@ test('ensurePinnedNode: the default extract unpacks a real .tar.gz in process, k
 });
 
 test('ensurePinnedNode: the default extract unpacks a real DOS-made win32 .zip in process', async () => {
-  const { makeZip } = require('./archive-fixtures.cjs');
+  const { makeZip } = require('../../archive-fixtures.cjs');
   const zip = makeZip([
     { name: 'node-vX-win-x64/', type: 'dir' },
     { name: 'node-vX-win-x64/node.exe', data: 'WINNODE' },
@@ -161,7 +161,7 @@ test('ensurePinnedNode: the default extract unpacks a real DOS-made win32 .zip i
 
 test('nodeBinPath: <nodeStore>/<version>/<platform>-<arch>/<leaf>, whether or not it exists', () => {
   const env = { CLODE_STATE_ROOT: '/nowhere-real' };
-  const p = require('../libexec/clode-paths.cjs');
+  const p = require('../../../libexec/clode-paths.cjs');
   // No platform/arch args: defaults to the host, so single-arg callers still work.
   // The leaf is host-shaped like the function: node.exe at top on win32, else bin/node.
   const leaf = process.platform === 'win32' ? ['node.exe'] : ['bin', 'node'];
@@ -169,7 +169,7 @@ test('nodeBinPath: <nodeStore>/<version>/<platform>-<arch>/<leaf>, whether or no
     path.join(p.nodeStore(env), PINNED_VERSION, `${process.platform}-${process.arch}`, ...leaf));
 });
 
-const { targetToNodeAsset } = require('../libexec/clode-node.cjs');
+const { targetToNodeAsset } = require('../../../libexec/clode-node.cjs');
 
 test('nodeBinPath is per-(version,platform,arch), not version-only', () => {
   const env = { CLODE_NODES: '/store' };
@@ -199,7 +199,7 @@ test('ensurePinnedNode fetches two platforms into distinct dirs (no clobber)', a
   const stub = async ({ platform, arch }) => ensurePinnedNode({
     env, platform, arch,
     download: async (_url, dst) => { dl++; fs.mkdirSync(path.dirname(dst), { recursive: true }); fs.writeFileSync(dst, 'TGZ'); },
-    verify: async () => require('../libexec/clode-node.cjs').nodeAsset(platform, arch).sha256, // pass the sha gate
+    verify: async () => require('../../../libexec/clode-node.cjs').nodeAsset(platform, arch).sha256, // pass the sha gate
     extract: async (_tar, into) => {
       const top = path.join(into, `node-v${PINNED_VERSION}-${platform}-${arch}`);
       fs.mkdirSync(path.join(top, 'bin'), { recursive: true });

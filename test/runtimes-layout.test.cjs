@@ -13,8 +13,8 @@ const required = {
   blink: ['PIN', 'patches/', 'LICENSE.blink', 'LICENSE.musl', '../scripts/build-blink.sh',
     '../scripts/fetch-musl-loader.sh', '../test/build-blink-script.test.cjs', '../test/blink-build.test.cjs'],
   node: ['../deps/clode/node-pin.json', '../scripts/build-naude.mjs', '../scripts/sea-sign.cjs',
-    '../libexec/naude-entry.cjs', '../libexec/naude-sea.cjs', '../test/node-pins-agree.test.cjs',
-    '../test/naude-build.test.cjs', '../test/naude-entry.test.cjs', '../test/naude-sea.test.cjs'],
+    '../libexec/naude-entry.cjs', '../libexec/naude-sea.cjs', '../test/runtimes/node/node-pins-agree.test.cjs',
+    '../test/runtimes/node/naude-build.test.cjs', '../test/runtimes/node/naude-entry.test.cjs', '../test/runtimes/node/naude-sea.test.cjs'],
 };
 
 function read() {

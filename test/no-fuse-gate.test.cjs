@@ -111,7 +111,7 @@
 //     that file) names `sentinelFuse`/`NODE_SEA_FUSE_<hash>` to explain why "fuse" was
 //     retired — the same reasoning this gate applies to itself (see SELF below): explaining a
 //     rename requires naming the thing being replaced.
-//   - .github/renovate.json and test/node-pins-agree.test.cjs name the REAL, on-disk
+//   - .github/renovate.json and test/runtimes/node/node-pins-agree.test.cjs name the REAL, on-disk
 //     `spike/quickjs/qemu/docker-loop/Dockerfile.xfuse` — spike/ is out of scope for this
 //     task (see SKIP_DIRS below), so that file was never renamed, and text naming it by its
 //     actual name is correct, not stale. (Under the OLD plain \bfuse\b this needed no entry
@@ -145,7 +145,7 @@ const SELF = 'test/no-fuse-gate.test.cjs';
 // Tracked, but out of THIS task's scope on purpose: bench/ and spike/ are research and
 // experimental trees, not the vocabulary surface a user or CI reads as "the product" (the
 // task brief's own SKIP_DIRS sketch names the same two, for the same reason). spike/ not
-// being renamed is also WHY .github/renovate.json and test/node-pins-agree.test.cjs need an
+// being renamed is also WHY .github/renovate.json and test/runtimes/node/node-pins-agree.test.cjs need an
 // ALLOWED entry below for the real spike/.../Dockerfile.xfuse — this list is what makes that
 // path "out of scope" rather than "stale".
 const SKIP_DIRS = new Set(['bench', 'spike']);
@@ -230,14 +230,14 @@ const ALLOWED = [
     because: 'names the real, on-disk spike/quickjs/qemu/docker-loop/Dockerfile.xfuse — '
       + 'spike/ is out of this task\'s scope (SKIP_DIRS above) and was never renamed, so '
       + 'this is the correct current name, not a stale one.' },
-  { file: 'test/node-pins-agree.test.cjs', pattern: /Dockerfile\.xfuse|xfuse docker loop/,
+  { file: 'test/runtimes/node/node-pins-agree.test.cjs', pattern: /Dockerfile\.xfuse|xfuse docker loop/,
     because: 'same reason as .github/renovate.json: names the real, unrenamed spike/.../'
       + 'Dockerfile.xfuse by its actual on-disk name.' },
   { file: 'test/no-retired-spellings.test.cjs', pattern: /no-fuse-gate\.test\.cjs/,
     because: 'names THIS FILE by its real, on-disk path. The retired-spellings gate is built '
       + 'in this gate\'s shape and says so four times (corpus, ALLOWED, the count ratchet, the '
       + 'floor), which is the point — a reader who has understood one has understood both. '
-      + 'Same category as .github/renovate.json and test/node-pins-agree.test.cjs above: a '
+      + 'Same category as .github/renovate.json and test/runtimes/node/node-pins-agree.test.cjs above: a '
       + 'REAL PATH this task did not rename, named correctly. (This gate keeps its own name '
       + 'for the reason its SELF entry gives: the word has to appear in order to be '
       + 'forbidden.)' },

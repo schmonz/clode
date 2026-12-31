@@ -8,7 +8,7 @@ const assert = require('node:assert');
 const os = require('node:os');
 const path = require('node:path');
 const fs = require('node:fs');
-const { runNaude } = require('../libexec/naude-entry.cjs');
+const { runNaude } = require('../../../libexec/naude-entry.cjs');
 
 // Task 5 (naude notify-only parity): naude must expose the SAME
 // globalThis.__clodeCheckUpdate global the quaude PRELUDE installs (extract-
@@ -16,7 +16,7 @@ const { runNaude } = require('../libexec/naude-entry.cjs');
 // spawn-back-to-the-builder callback — a naude cannot rebuild itself, and the
 // notify-only autoupdater patch (Task 3) never spawns anything.
 test('naude exposes __clodeCheckUpdate and does not spawn a builder on update', () => {
-  const src = require('node:fs').readFileSync(require.resolve('../libexec/naude-entry.cjs'), 'utf8');
+  const src = require('node:fs').readFileSync(require.resolve('../../../libexec/naude-entry.cjs'), 'utf8');
   assert.match(src, /__clodeCheckUpdate/);
   assert.doesNotMatch(src, /--clode-internal-update/);
 });
@@ -604,7 +604,7 @@ test('first pass: \'merge\' (here, a user --managed-settings the bundle ignores)
 // flag, hashes what it claims to hash, and never boots the bundle while doing
 // it (an attest that spawns Claude Code is not an attest, it's a launch).
 const crypto = require('node:crypto');
-const { ATTEST_VERIFIED, ATTEST_FAILED } = require('../libexec/clode-attest.cjs');
+const { ATTEST_VERIFIED, ATTEST_FAILED } = require('../../../libexec/clode-attest.cjs');
 
 function sha256(buf) { return crypto.createHash('sha256').update(buf).digest('hex'); }
 

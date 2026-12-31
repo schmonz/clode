@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 test('naude sea-config embeds the baked cli.cjs + bun-shim + deps, NOT the extractor', async () => {
-  const { naudeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { naudeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const cfg = naudeSeaConfig({ mainBundle: '/b/entry.js', cliCjs: '/cache/cli.cjs',
     bunShim: '/lx/bun-shim.cjs', tar: '/o/deps.tar', sig: '/o/deps.sig', out: '/o',
     targetUpdateCheck: '/lx/target-update-check.cjs' });
@@ -24,7 +24,7 @@ test('naude sea-config embeds the baked cli.cjs + bun-shim + deps, NOT the extra
 // autoupdater 404s the moment it fires. See naudeSeaConfig's own comment for
 // the full rationale.
 test('naude sea-config embeds target-update-check.cjs (the notify-only autoupdater dependency)', async () => {
-  const { naudeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { naudeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const cfg = naudeSeaConfig({ mainBundle: '/b/entry.js', cliCjs: '/cache/cli.cjs',
     bunShim: '/lx/bun-shim.cjs', tar: '/o/deps.tar', sig: '/o/deps.sig', out: '/o',
     targetUpdateCheck: '/lx/target-update-check.cjs' });
@@ -36,7 +36,7 @@ test('naude sea-config embeds target-update-check.cjs (the notify-only autoupdat
 // like the bun-shim) — a plain `node scripts/build-naude.mjs --cli ...` keeps
 // working with no new flag required.
 test('writeSeaConfig: defaults targetUpdateCheck to the checkout libexec/target-update-check.cjs', async () => {
-  const { writeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { writeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-writeseaconfig-tuc-'));
   try {
     const cliCjs = path.join(stage, 'cli.cjs');
@@ -52,7 +52,7 @@ test('writeSeaConfig: defaults targetUpdateCheck to the checkout libexec/target-
       outDir: stage,
     });
     const cfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
-    const REPO = path.resolve(__dirname, '..');
+    const REPO = path.resolve(__dirname, '../../..');
     assert.strictEqual(cfg.assets['target-update-check.cjs'], path.join(REPO, 'libexec', 'target-update-check.cjs'));
     assert.ok(fs.existsSync(cfg.assets['target-update-check.cjs']), 'the default must point at a real, existing file');
   } finally {
@@ -64,7 +64,7 @@ test('writeSeaConfig: defaults targetUpdateCheck to the checkout libexec/target-
 // targetUpdateCheck override does not exist — mirrors the existing bun-shim
 // fail-loud check just above it in the source.
 test('writeSeaConfig: fails loud when targetUpdateCheck does not exist', async () => {
-  const { writeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { writeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-writeseaconfig-tuc-missing-'));
   try {
     const cliCjs = path.join(stage, 'cli.cjs');
@@ -85,7 +85,7 @@ test('writeSeaConfig: fails loud when targetUpdateCheck does not exist', async (
 // version check, no rebuild), so naudeSeaConfig writes no `builder` asset and
 // there is no --builder flag to parse. This guards the retirement.
 test('naude sea-config: never bakes a `builder` asset (rebuild callback retired)', async () => {
-  const { naudeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { naudeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const out = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-sea-config-'));
   try {
     const cfg = naudeSeaConfig({ mainBundle: '/b/entry.js', cliCjs: '/cache/cli.cjs',
@@ -97,7 +97,7 @@ test('naude sea-config: never bakes a `builder` asset (rebuild callback retired)
 });
 
 test('build-naude no longer exports parseBuilderArg (the --builder write-side is retired)', async () => {
-  const mod = await import('../scripts/build-naude.mjs');
+  const mod = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(mod.parseBuilderArg, undefined, 'parseBuilderArg is gone');
 });
 
@@ -106,14 +106,14 @@ test('build-naude no longer exports parseBuilderArg (the --builder write-side is
 // user-requested destination was dropped and the binary landed at the default
 // build/<tag>/naude instead, with exit 0 and no complaint. parseOutArg is the
 // fix's parsing half (buildBinary honoring the result is proven end-to-end by
-// a real build in test/naude-smoke.test.cjs and the task's manual VERIFY step).
+// a real build in test/runtimes/node/naude-smoke.test.cjs and the task's manual VERIFY step).
 test('parseOutArg: absent -> null (caller falls back to the default seaBin path)', async () => {
-  const { parseOutArg } = await import('../scripts/build-naude.mjs');
+  const { parseOutArg } = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(parseOutArg(['--cli', '/x/cli.cjs']), null);
 });
 
 test('parseOutArg: resolves a given path to absolute', async () => {
-  const { parseOutArg } = await import('../scripts/build-naude.mjs');
+  const { parseOutArg } = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(parseOutArg(['--out', 'relative/naude']), path.resolve('relative/naude'));
   // An already-absolute path survives unchanged. The expectation is built with
   // path.resolve rather than written as a literal because "absolute" is
@@ -134,11 +134,11 @@ test('parseOutArg: resolves a given path to absolute', async () => {
 // from the same inputs, with the parity oracle none the wiser. The stage dir is
 // the decided answer for BOTH.
 test('stagedBunShim: the shim comes from the stage dir beside cli.cjs, not the repo', async () => {
-  const { stagedBunShim } = await import('../scripts/build-naude.mjs');
+  const { stagedBunShim } = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(stagedBunShim('/cache/claude-abc123/cli.cjs'),
     path.join('/cache/claude-abc123', 'bun-shim.cjs'));
   // The exact regression: never reach back into the checkout for it.
-  const REPO = path.resolve(__dirname, '..');
+  const REPO = path.resolve(__dirname, '../../..');
   assert.notStrictEqual(stagedBunShim('/cache/claude-abc123/cli.cjs'),
     path.join(REPO, 'libexec', 'bun-shim.cjs'));
 });
@@ -148,7 +148,7 @@ test('stagedBunShim: the shim comes from the stage dir beside cli.cjs, not the r
 // what quaude-blobulate.js does (`path.join(stageDir, 'bun-shim.cjs')` where
 // stageDir is the dir holding cli.cjs). Same inputs => same shim, both targets.
 test('stagedBunShim: quaude and naude resolve the same shim for the same stage', async () => {
-  const { stagedBunShim } = await import('../scripts/build-naude.mjs');
+  const { stagedBunShim } = await import('../../../scripts/build-naude.mjs');
   for (const stage of ['/cache/v1', '/cache/v2', '/tmp/other/stage']) {
     // quaude-blobulate.js's rule, transcribed: join(stageDir, 'bun-shim.cjs').
     const quaudeShim = path.join(stage, 'bun-shim.cjs');
@@ -166,48 +166,48 @@ test('stagedBunShim: quaude and naude resolve the same shim for the same stage',
 // ---------------------------------------------------------------------------
 
 test('parseNodeArg: absent -> process.execPath (the plain-checkout default)', async () => {
-  const { parseNodeArg } = await import('../scripts/build-naude.mjs');
+  const { parseNodeArg } = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(parseNodeArg(['--cli', '/x/cli.cjs']), process.execPath);
 });
 
 test('parseNodeArg: --node <path> resolves to an absolute path, NOT process.execPath', async () => {
-  const { parseNodeArg } = await import('../scripts/build-naude.mjs');
+  const { parseNodeArg } = await import('../../../scripts/build-naude.mjs');
   const got = parseNodeArg(['--node', '/opt/fetched-node/bin/node']);
   assert.strictEqual(got, path.resolve('/opt/fetched-node/bin/node'));
   assert.notStrictEqual(got, process.execPath);
 });
 
 test('parseBundleArg: absent -> the checkout default (build/bundle/naude-entry.bundle.cjs)', async () => {
-  const { parseBundleArg } = await import('../scripts/build-naude.mjs');
-  const REPO = path.resolve(__dirname, '..');
+  const { parseBundleArg } = await import('../../../scripts/build-naude.mjs');
+  const REPO = path.resolve(__dirname, '../../..');
   assert.strictEqual(parseBundleArg([]), path.join(REPO, 'build', 'bundle', 'naude-entry.bundle.cjs'));
 });
 
 test('parseBundleArg: --bundle <path> wins over the default', async () => {
-  const { parseBundleArg } = await import('../scripts/build-naude.mjs');
+  const { parseBundleArg } = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(parseBundleArg(['--bundle', '/staged/naude-entry.bundle.cjs']),
     path.resolve('/staged/naude-entry.bundle.cjs'));
 });
 
 test('parseNmdirArg: absent -> the checkout default (deps/claude/node_modules)', async () => {
-  const { parseNmdirArg } = await import('../scripts/build-naude.mjs');
-  const REPO = path.resolve(__dirname, '..');
+  const { parseNmdirArg } = await import('../../../scripts/build-naude.mjs');
+  const REPO = path.resolve(__dirname, '../../..');
   assert.strictEqual(parseNmdirArg([]), path.join(REPO, 'deps', 'claude', 'node_modules'));
 });
 
 test('parseNmdirArg: --nmdir <path> wins over the default', async () => {
-  const { parseNmdirArg } = await import('../scripts/build-naude.mjs');
+  const { parseNmdirArg } = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(parseNmdirArg(['--nmdir', '/mat/node_modules']), path.resolve('/mat/node_modules'));
 });
 
 test('parsePostjectArg: absent -> the checkout default (deps/clode/node_modules/postject)', async () => {
-  const { parsePostjectArg } = await import('../scripts/build-naude.mjs');
-  const REPO = path.resolve(__dirname, '..');
+  const { parsePostjectArg } = await import('../../../scripts/build-naude.mjs');
+  const REPO = path.resolve(__dirname, '../../..');
   assert.strictEqual(parsePostjectArg([]), path.join(REPO, 'deps', 'clode', 'node_modules', 'postject'));
 });
 
 test('parsePostjectArg: --postject <dir> wins over the default', async () => {
-  const { parsePostjectArg } = await import('../scripts/build-naude.mjs');
+  const { parsePostjectArg } = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(parsePostjectArg(['--postject', '/mat/postject']), path.resolve('/mat/postject'));
 });
 
@@ -215,7 +215,7 @@ test('parsePostjectArg: --postject <dir> wins over the default', async () => {
 // process.execPath. Asserted via the injectable execFileSync seam (matching
 // scripts/lib/npm-cli.cjs's pattern) — no real Node >= 24 SEA-config pass runs.
 test('generateBlob: runs the GIVEN node, not process.execPath', async () => {
-  const { generateBlob } = await import('../scripts/build-naude.mjs');
+  const { generateBlob } = await import('../../../scripts/build-naude.mjs');
   const calls = [];
   const fakeExec = (cmd, args, opts) => { calls.push({ cmd, args, opts }); };
   generateBlob('/fake/fetched/node', '/some/sea-config.json', { execFileSync: fakeExec });
@@ -226,7 +226,7 @@ test('generateBlob: runs the GIVEN node, not process.execPath', async () => {
 });
 
 test('generateBlob resolves a relative node path before changing the child cwd', async () => {
-  const { generateBlob } = await import('../scripts/build-naude.mjs');
+  const { generateBlob } = await import('../../../scripts/build-naude.mjs');
   const node = path.join('host tools', 'node');
   const config = path.join('private work', 'sea-config.json');
   const calls = [];
@@ -244,7 +244,7 @@ test('bare blob generator uses caller-relative and empty POSIX PATH entries', {
   const { pathToFileURL } = require('node:url');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'naude:lookup '));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const script = pathToFileURL(require.resolve('../scripts/build-naude.mjs')).href;
+  const script = pathToFileURL(require.resolve('../../../scripts/build-naude.mjs')).href;
   const work = path.join(root, 'work');
   fs.mkdirSync(work);
   fs.writeFileSync(path.join(work, 'main.cjs'), '// selected Node');
@@ -265,7 +265,7 @@ test('bare blob generator uses caller-relative and empty POSIX PATH entries', {
 });
 
 test('SEA blobs are identical across private directories and omit the bundle path', async t => {
-  const { generateBlob, writeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { generateBlob, writeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'naude SEA '));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const cwd = process.cwd();
@@ -298,7 +298,7 @@ test('SEA blobs are identical across private directories and omit the bundle pat
 // injects via the GIVEN --postject. Asserted via injectable seams (readNode,
 // requirePostject, sign) so this runs with no real postject/codesign.
 test('buildBinary: embeds the bytes read from the GIVEN --node, not process.execPath', async () => {
-  const { buildBinary } = await import('../scripts/build-naude.mjs');
+  const { buildBinary } = await import('../../../scripts/build-naude.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-buildbinary-'));
   try {
     const blob = path.join(dir, 'sea-prep.blob');
@@ -341,7 +341,7 @@ test('buildBinary: embeds the bytes read from the GIVEN --node, not process.exec
 // ---------------------------------------------------------------------------
 
 test('parseNodesArg: --node sets both roles; --blobgen-node/--embed-node split them', async () => {
-  const { parseNodesArg } = await import('../scripts/build-naude.mjs');
+  const { parseNodesArg } = await import('../../../scripts/build-naude.mjs');
   assert.deepStrictEqual(parseNodesArg(['--node', '/n']), { blobgen: '/n', embed: '/n' });
   assert.deepStrictEqual(
     parseNodesArg(['--blobgen-node', '/host', '--embed-node', '/target']),
@@ -349,7 +349,7 @@ test('parseNodesArg: --node sets both roles; --blobgen-node/--embed-node split t
 });
 
 test('parseNodesArg: --embed-node alone inherits --blobgen-node for blob-gen only if given', async () => {
-  const { parseNodesArg } = await import('../scripts/build-naude.mjs');
+  const { parseNodesArg } = await import('../../../scripts/build-naude.mjs');
   // blobgen missing -> undefined (main resolves/validates); embed explicit
   assert.deepStrictEqual(parseNodesArg(['--embed-node', '/t']), { blobgen: undefined, embed: '/t' });
 });
@@ -360,23 +360,23 @@ test('parseNodesArg: --embed-node alone inherits --blobgen-node for blob-gen onl
 // running node, not hard-fail. test/oracle-binaries.test.cjs:38 relies on
 // exactly this (calls build-naude with bare --cli, no --node).
 test('resolveBuildNodes: neither flag given -> both default to the running node (bare --cli contract)', async () => {
-  const { resolveBuildNodes } = await import('../scripts/build-naude.mjs');
+  const { resolveBuildNodes } = await import('../../../scripts/build-naude.mjs');
   assert.deepStrictEqual(resolveBuildNodes({ blobgen: undefined, embed: undefined }, '/run'),
     { blobgen: '/run', embed: '/run' });
 });
 
 test('resolveBuildNodes: both split flags given -> passed through unchanged', async () => {
-  const { resolveBuildNodes } = await import('../scripts/build-naude.mjs');
+  const { resolveBuildNodes } = await import('../../../scripts/build-naude.mjs');
   assert.deepStrictEqual(resolveBuildNodes({ blobgen: '/a', embed: '/b' }), { blobgen: '/a', embed: '/b' });
 });
 
 test('resolveBuildNodes: exactly one split flag given -> throws (a cross build needs both)', async () => {
-  const { resolveBuildNodes } = await import('../scripts/build-naude.mjs');
+  const { resolveBuildNodes } = await import('../../../scripts/build-naude.mjs');
   assert.throws(() => resolveBuildNodes({ blobgen: undefined, embed: '/t' }), /need a node/);
 });
 
 test('buildBinary embeds the GIVEN (foreign) node, independent of the blob-gen node', async () => {
-  const { buildBinary } = await import('../scripts/build-naude.mjs');
+  const { buildBinary } = await import('../../../scripts/build-naude.mjs');
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-xembed-'));
   const foreignNode = path.join(d, 'foreign-node'); fs.writeFileSync(foreignNode, 'FOREIGN-NODE-BYTES');
   const blob = path.join(d, 'sea-prep.blob'); fs.writeFileSync(blob, 'BLOB');
@@ -396,7 +396,7 @@ test('buildBinary embeds the GIVEN (foreign) node, independent of the blob-gen n
 // passed a `builder`, the produced sea-config.json must carry no `builder`
 // asset (notify-only auto-update — nothing reads a builder path anymore).
 test('writeSeaConfig: produces no `builder` asset (rebuild callback retired)', async () => {
-  const { writeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { writeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-writeseaconfig-'));
   try {
     const cliCjs = path.join(stage, 'cli.cjs');
@@ -423,13 +423,13 @@ test('writeSeaConfig: produces no `builder` asset (rebuild callback retired)', a
 // two sign() calls. Absent -> null, same "no flag given" contract as every
 // other parse* helper in this file.
 test('parseDarwinSignerArg: absent -> null; given -> the path', async () => {
-  const { parseDarwinSignerArg } = await import('../scripts/build-naude.mjs');
+  const { parseDarwinSignerArg } = await import('../../../scripts/build-naude.mjs');
   assert.strictEqual(parseDarwinSignerArg(['--cli', '/x']), null);
   assert.strictEqual(parseDarwinSignerArg(['--darwin-signer', '/t/rcodesign']), '/t/rcodesign');
 });
 
 test('buildBinary forwards signerBin into both sign phases', async () => {
-  const { buildBinary } = await import('../scripts/build-naude.mjs');
+  const { buildBinary } = await import('../../../scripts/build-naude.mjs');
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-signer-'));
   const node = path.join(d, 'node'); fs.writeFileSync(node, 'N');
   const blob = path.join(d, 'b'); fs.writeFileSync(blob, 'B');
@@ -455,7 +455,7 @@ test('buildBinary forwards signerBin into both sign phases', async () => {
 const { createHash } = require('node:crypto');
 
 test('naudeManifest records the three facts quaude records, in quaude\'s own key order', async () => {
-  const { naudeManifest } = await import('../scripts/build-naude.mjs');
+  const { naudeManifest } = await import('../../../scripts/build-naude.mjs');
   const m = naudeManifest({
     clodeVersion: '0.20260830.1', bundleVersion: 'claude-2.1.248-abc', providerPlatform: 'darwin',
     engineNode: '24.20.0', template: { sha256: 'aa', len: 3 }, hooks: { 'extract-claude-js.cjs': 'bb' },
@@ -478,14 +478,14 @@ test('naudeManifest records the three facts quaude records, in quaude\'s own key
 });
 
 test('naudeManifest says "unknown", never nothing, when the platform could not be named', async () => {
-  const { naudeManifest } = await import('../scripts/build-naude.mjs');
+  const { naudeManifest } = await import('../../../scripts/build-naude.mjs');
   const m = naudeManifest({ clodeVersion: 'v', members: {} });
   assert.strictEqual(m.providerPlatform, 'unknown',
     "'we could not tell' must stay distinguishable from 'nobody recorded it' — same word the extract cache key uses");
 });
 
 test('naude sea-config embeds manifest.json + manifest.sig (the attest root of trust)', async () => {
-  const { naudeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { naudeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const cfg = naudeSeaConfig({ mainBundle: '/b/entry.js', cliCjs: '/cache/cli.cjs',
     bunShim: '/lx/bun-shim.cjs', tar: '/o/deps.tar', sig: '/o/deps.sig', out: '/o',
     targetUpdateCheck: '/lx/target-update-check.cjs',
@@ -497,7 +497,7 @@ test('naude sea-config embeds manifest.json + manifest.sig (the attest root of t
 });
 
 test('writeSeaConfig writes a manifest whose member shas are the real asset shas', async () => {
-  const { writeSeaConfig } = await import('../scripts/build-naude.mjs');
+  const { writeSeaConfig } = await import('../../../scripts/build-naude.mjs');
   const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-manifest-'));
   try {
     const cliCjs = path.join(stage, 'cli.cjs');
@@ -530,7 +530,7 @@ test('writeSeaConfig writes a manifest whose member shas are the real asset shas
 
 for (const failure of ['load', 'read', 'unsign', 'inject', 'sign', 'verify', null]) {
   test('buildBinary: ' + (failure ? failure + ' failure preserves output' : 'publishes verified executable'), async t => {
-    const { buildBinary } = await import('../scripts/build-naude.mjs');
+    const { buildBinary } = await import('../../../scripts/build-naude.mjs');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-publish-'));
     t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
     const out = path.join(dir, 'naude.exe');
@@ -580,7 +580,7 @@ for (const failure of ['load', 'read', 'unsign', 'inject', 'sign', 'verify', nul
 }
 
 test('buildBinary: a failed final rename leaves the previous executable in place', async t => {
-  const { buildBinary } = await import('../scripts/build-naude.mjs');
+  const { buildBinary } = await import('../../../scripts/build-naude.mjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'naude-locked-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const out = path.join(dir, 'naude');

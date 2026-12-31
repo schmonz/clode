@@ -21,7 +21,7 @@ const EXEMPT = {
   'test/live-render-helper.cjs': 'a Keychain branch of the live-render gate, not a row\'s gate',
   'test/tool-driver.cjs': 'the harness\'s Keychain-shadow check, which returns null off darwin by design',
   'test/run-crashes.cjs': 'reads darwin\'s crash reports; elsewhere there are none to read',
-  'test/naude-cross-build.test.cjs': 'opt-in (CLODE_CROSS_BUILD=1): the Rosetta proof needs a darwin/arm64 host, run by hand',
+  'test/runtimes/node/naude-cross-build.test.cjs': 'opt-in (CLODE_CROSS_BUILD=1): the Rosetta proof needs a darwin/arm64 host, run by hand',
 };
 
 function testSources() {

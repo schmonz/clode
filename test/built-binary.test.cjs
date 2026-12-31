@@ -198,7 +198,7 @@ const BUILDS_ITSELF = {
   'test/quaude-naude-updateguard.test.cjs': 'asserts both builds\' status; names the files with exeName',
   'test/clode-native.test.cjs': 'judges `clode bootstrap` and the builds the native clode runs; names the files with exeName',
   'test/quaude-cross-blobulate.test.cjs': 'judges a cross bootstrap, named .exe, which nothing spawns',
-  'test/naude-cross-build.test.cjs': 'judges a macos-amd64 cross-build, whatever the host',
+  'test/runtimes/node/naude-cross-build.test.cjs': 'judges a macos-amd64 cross-build, whatever the host',
   'test/clode-build.test.cjs': 'builds that must be refused',
   'test/stage-in-child.test.cjs': 'builds that must fail at extraction',
   'test/node-shim-vfs.test.cjs': 'an argv a harness echoes; nothing is built',
