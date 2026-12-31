@@ -881,6 +881,107 @@ const RETIRED_PATHS = new Set([
   'test/lift-switch.test.cjs',
   'test/lift-tool.test.cjs',
   'test/machine-code-policy.test.cjs',
+  'test/allow-list.cjs',
+  'test/archive-fixtures.cjs',
+  'test/baude-fixtures.cjs',
+  'test/baude-guest.cjs',
+  'test/baude-online.cjs',
+  'test/blink-harness.cjs',
+  'test/borrowed-login.cjs',
+  'test/build-guests.cjs',
+  'test/built-binary.cjs',
+  'test/ci-matrix-reports.cjs',
+  'test/cpu-bound-run.cjs',
+  'test/debug-log-gate.cjs',
+  'test/debug-log-scan.cjs',
+  'test/depscan-build.cjs',
+  'test/discover-tests.cjs',
+  'test/doctor-parity.cjs',
+  'test/e2e-pty.cjs',
+  'test/e2e.cjs',
+  'test/engine-build-harness.cjs',
+  'test/env-indirect.cjs',
+  'test/env-inventory.cjs',
+  'test/env-verdicts.cjs',
+  'test/environment-stamp.cjs',
+  'test/esm-href.cjs',
+  'test/file-tmpdir-preload.cjs',
+  'test/file-watchdog-sleeper.cjs',
+  'test/file-watchdog.cjs',
+  'test/forced-win32-preload.cjs',
+  'test/forced-win32.cjs',
+  'test/frame-diff.cjs',
+  'test/frame-oracle.cjs',
+  'test/fs-shim-sandbox.cjs',
+  'test/gha-annotate.cjs',
+  'test/golden-shas-lib.cjs',
+  'test/guards-population.cjs',
+  'test/harness-patch.cjs',
+  'test/harness-preflight.cjs',
+  'test/hermetic-guard.cjs',
+  'test/isolated-shim.cjs',
+  'test/live-frame-gate.cjs',
+  'test/live-render-helper.cjs',
+  'test/loop-hold.cjs',
+  'test/mkfixture.cjs',
+  'test/mock-anthropic-child.cjs',
+  'test/mock-anthropic-helper.cjs',
+  'test/mock-bundle.cjs',
+  'test/nice-increment.cjs',
+  'test/node-shim-helper.cjs',
+  'test/node-shim-tty-helper.cjs',
+  'test/option-refusals.cjs',
+  'test/oracle-models.cjs',
+  'test/pinned-node-store.cjs',
+  'test/platform-only.cjs',
+  'test/posix-host.cjs',
+  'test/proc-tree.cjs',
+  'test/provider-resolve.cjs',
+  'test/quaude-archive.cjs',
+  'test/refresh-doctor-golden.sh',
+  'test/regexp-census.cjs',
+  'test/release-cut.cjs',
+  'test/repro-double-build.cjs',
+  'test/repro-verdicts.cjs',
+  'test/rg-bundle-line.cjs',
+  'test/rg-fake-ugrep.cjs',
+  'test/rg-files-cases.cjs',
+  'test/rg-multiline-cases.cjs',
+  'test/rg-recorded-spelling.cjs',
+  'test/rg-regex-census.cjs',
+  'test/rg-walk-cases.cjs',
+  'test/run-args.cjs',
+  'test/run-crashes.cjs',
+  'test/run-end.cjs',
+  'test/run-tmp-runs.cjs',
+  'test/run-tmp.cjs',
+  'test/self-signed-cert.cjs',
+  'test/shape-census.cjs',
+  'test/shim-fidelity-lib.cjs',
+  'test/shim-path-corpus.cjs',
+  'test/sleep-copy.cjs',
+  'test/source-scan.cjs',
+  'test/spawn-collect.cjs',
+  'test/stale-build-host.cjs',
+  'test/state-root-helper.cjs',
+  'test/stated-renderer.cjs',
+  'test/strip-comments.cjs',
+  'test/suite-home.cjs',
+  'test/suite-node-pin.cjs',
+  'test/temp-scope.cjs',
+  'test/throwaway-home.cjs',
+  'test/throws-as-findings.cjs',
+  'test/tool-driver.cjs',
+  'test/tree-guard.cjs',
+  'test/tui-screen.cjs',
+  'test/ucd-input.cjs',
+  'test/update-golden-shas.cjs',
+  'test/update-guard-corpus.cjs',
+  'test/update-mock-golden.cjs',
+  'test/update-shim-fidelity.cjs',
+  'test/updater-off.cjs',
+  'test/win-sync-battery.js',
+  'test/worktrees-proof.cjs',
   // Add newly retired paths here.
 ]);
 
@@ -896,7 +997,19 @@ function readPaths() {
 
 // Keep historical evidence byte-for-byte until the next recording. Ignore
 // only the measured number of single-driver fields on these two rigs.
+// Each historical description may identify its original helper exactly once.
+// Keep the filename separate so the guard can scan its own source as well.
+const HISTORICAL_HELPERS = [
+  ['test/shim-surface/reachability.json', 'e2e.cjs', '"mechanism": "', ' sandbox() + seedClaudeProfile()'],
+  ['test/shim-surface/reachability.json', 'tui-screen.cjs', 'stdout of the spawnSync that runs ', ', not r.stderr)'],
+  ['test/fixtures/rg-multiline-native.json', 'rg-multiline-cases.cjs', 'darwin-arm64, over ', '; linux-x64 native gave the same answers'],
+  ['test/fidelity/matrix/named.json', 'stated-renderer.cjs', 'fullscreen renderer instead (', '), so nothing measures this row'],
+];
+
 function withoutHistoricalDrivers(rel, src) {
+  for (const [file, helper, before, after] of HISTORICAL_HELPERS) {
+    if (rel === file) src = src.replace(before + `test/${helper}` + after, '');
+  }
   // The 2026-08-04 probe lists this driver once in the agentic corpus.
   if (rel === 'test/shim-surface/reachability.json') {
     const driver = 'node-shim-agentic.test.cjs';
@@ -1002,4 +1115,16 @@ test('the historical probe may list the original agentic driver once', () => {
   assert.deepEqual(scanPaths([{ rel, src: line }]).findings, []);
   assert.equal(scanPaths([{ rel, src: line + line }]).findings.length, 1);
   assert.equal(scanPaths([{ rel: 'other.json', src: line }]).findings.length, 1);
+});
+
+
+test('historical helper citations are specific to the recording, context and count', () => {
+  for (const [rel, helper, before, after] of HISTORICAL_HELPERS) {
+    const old = `test/${helper}`;
+    const src = before + old + after;
+    assert.deepEqual(scanPaths([{ rel, src }]).findings, []);
+    for (const file of [{ rel, src: src + src }, { rel, src: old }, { rel: 'other.json', src }]) {
+      assert.equal(scanPaths([file]).findings.length, 1);
+    }
+  }
 });
