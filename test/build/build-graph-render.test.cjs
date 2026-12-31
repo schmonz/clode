@@ -22,7 +22,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const { defineGuard, guardTests } = require('../guard.cjs');
-const R = require('../../scripts/render-build-graph.cjs');
+const R = require('../../scripts/gen/render-build-graph.cjs');
 const G = require('../../scripts/build-graph.cjs');
 
 const repo = path.join(__dirname, '../..');
@@ -42,7 +42,7 @@ const pageFresh = defineGuard({
   scan: (inputs) => ({
     examined: 1,
     findings: inputs.onDisk === inputs.rendered ? []
-      : [`${R.PAGE_REL} is stale — run \`node scripts/render-build-graph.cjs --write\` `
+      : [`${R.PAGE_REL} is stale — run \`node scripts/gen/render-build-graph.cjs --write\` `
         + 'and commit'],
   }),
   control: () => ({ onDisk: 'a page somebody edited by hand\n', rendered: 'what the renderer emits\n' }),

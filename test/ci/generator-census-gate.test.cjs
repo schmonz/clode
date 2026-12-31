@@ -10,7 +10,7 @@
 // option pairs; the "5 MB minified line" was one 47 KB stretch repeated. test/lib/shape-census.cjs is the instrument; this
 // gate makes using it the price of drawing random inputs at all.
 //
-// THE RULE. Over every git-tracked or new (not ignored) .cjs/.mjs/.js file under test/ and every scripts/gen-* file
+// THE RULE. Over every git-tracked or new (not ignored) .cjs/.mjs/.js file under test/ and every gen-* file under scripts/
 // (the generators of test fixtures), comments stripped (test/lib/strip-comments.cjs): a file DRAWS when it holds a random
 // source, detected mechanically by DRAW_RES (Math.random, crypto's random*, an LCG multiplier, mulberry32's constant,
 // xorshift's 13/17 shifts, test/lib/shape-census.cjs's intRng/mulberry32). A drawing file passes when
@@ -67,7 +67,7 @@ const EXEMPT = [
   { file: 'test/ci/generator-census-gate.test.cjs', because: 'this gate\'s own fixtures spell the random sources it detects; it draws nothing' },
 ];
 const CENSUS_IN = [
-  { file: 'scripts/gen-rg-regex-oracle.cjs', census: 'test/shim/rg-regex.test.cjs' },
+  { file: 'scripts/gen/gen-rg-regex-oracle.cjs', census: 'test/shim/rg-regex.test.cjs' },
   { file: 'test/lib/rg-bundle-line.cjs', census: 'test/shim/rg-regex.test.cjs' },
   { file: 'test/lib/shape-census.cjs', census: 'test/ci/shape-census.test.cjs' },
 ];

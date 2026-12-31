@@ -10,7 +10,7 @@ const { Root, callable } = require('../internal/callable.cjs');
 // (mbedtls's TLSTcp socket class + every libwebsockets https:///wss://
 // connection fetch() makes — see <tjs-vendor>/txiki.js/src/cacert.c,
 // mod_tls.c, lws-utils.c). It was simply never exposed to JS — this shim's own
-// surface was the gap, not the engine. scripts/extract-cacert-pem.mjs pulls
+// surface was the gap, not the engine. scripts/gen/extract-cacert-pem.mjs pulls
 // that SAME bundle out of cacert.c (byte-for-byte what real HTTPS in this
 // engine already verifies against, not a separately-sourced or invented set)
 // into the sibling asset tls-cacert.pem, which libexec/quaude-blobulate.js sweeps
@@ -66,7 +66,7 @@ function loadBundled() {
     _bundled = Object.freeze(text.match(CERT_BLOCK_RE) || []);
   } catch {
     // No sibling asset reachable (e.g. a dev tree that hasn't run
-    // scripts/extract-cacert-pem.mjs yet) — fail LOUD-ISH via an empty
+    // scripts/gen/extract-cacert-pem.mjs yet) — fail LOUD-ISH via an empty
     // result rather than throwing, matching this file's pre-existing
     // fail-soft contract for the -p mock-http boot path, but never silently
     // fabricate certificate data.

@@ -11,9 +11,9 @@
 // A native of another platform keeps the header's intl version (its Intl is the host OS's
 // ICU, a different oracle), so regenerating on darwin moves widths, never uax29's rules.
 //
-//   node scripts/gen-unicode-data.cjs --pin VERSION                # fill missing sha256 pins (TOFU; review the diff)
-//   node scripts/gen-unicode-data.cjs --native BIN                 # regenerate
-//   node scripts/gen-unicode-data.cjs --native BIN --check         # exit 1 if regeneration would change the file
+//   node scripts/gen/gen-unicode-data.cjs --pin VERSION                # fill missing sha256 pins (TOFU; review the diff)
+//   node scripts/gen/gen-unicode-data.cjs --native BIN                 # regenerate
+//   node scripts/gen/gen-unicode-data.cjs --native BIN --check         # exit 1 if regeneration would change the file
 //   ... --ucd-readonly DIR   also read pinned inputs from DIR (laid out <version>/<name>.txt), READ ONLY: a copy there
 //                            is used only when it matches its sha256 pin, and nothing is ever written there
 //                            (scripts/lib/ucd.cjs readOnlyDir; the freshness gate hands it the suite's named input)
@@ -27,12 +27,12 @@
 // the oracle HOST, never required.
 const fs = require('node:fs');
 const path = require('node:path');
-const { runInNative, nativeVersion } = require('./lib/native-oracle.cjs');
-const ucd = require('./lib/ucd.cjs');
-const { INTL_PLATFORM, nativeIntl, versionKey, compareVersions } = require('./lib/native-intl.cjs');
-const { clodeCacheDir } = require('../libexec/clode-paths.cjs');
+const { runInNative, nativeVersion } = require('../lib/native-oracle.cjs');
+const ucd = require('../lib/ucd.cjs');
+const { INTL_PLATFORM, nativeIntl, versionKey, compareVersions } = require('../lib/native-intl.cjs');
+const { clodeCacheDir } = require('../../libexec/clode-paths.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..', '..');
 const TARGET = path.join(REPO, 'libexec', 'unicode-text.cjs');
 const BEGIN = '// BEGIN GENERATED unicode-data';
 const END = '// END GENERATED unicode-data';
@@ -288,7 +288,7 @@ function chooseIntl(n, header, pins, through) {
       + `with no ${INTL_PLATFORM} intl version in the current header to keep: generate once with a ${INTL_PLATFORM} native`);
   }
   if (!pins[intl.unicode]) {
-    throw new Error(`native's Intl tracks Unicode ${intl.unicode}, which scripts/unicode-inputs.json does not pin: add it and run --pin ${intl.unicode}`);
+    throw new Error(`native's Intl tracks Unicode ${intl.unicode}, which scripts/gen/unicode-inputs.json does not pin: add it and run --pin ${intl.unicode}`);
   }
   if (compareVersions(intl.unicode, through) > 0) {
     throw new Error(`native's Intl tracks Unicode ${intl.unicode}, past UAX29_RULES_THROUGH ${through} in libexec/unicode-text.cjs: read `
@@ -299,7 +299,7 @@ function chooseIntl(n, header, pins, through) {
 
 async function pinVersion(version, o) {   // TOFU pinning, one version, reviewed in the diff
   const all = ucd.pins();
-  if (!all[version]) throw new Error(`no version ${version} in scripts/unicode-inputs.json`);
+  if (!all[version]) throw new Error(`no version ${version} in scripts/gen/unicode-inputs.json`);
   for (const [name, pin] of Object.entries(all[version])) {
     if (pin.sha256) continue;
     const dest = path.join(o.cacheDir, version, `${name}.txt`);
@@ -395,7 +395,7 @@ async function main(argv, env = process.env) {
       cell: { unicode: CELL_UNICODE, ucdSha256: cellUsed,
         why: 'native Bun.ant.CellSegmenter clusters with Unicode ' + CELL_UNICODE + ' GCB/InCB/ExtPict while its widths track '
           + ver + ': 13 join templates over every code point match ' + CELL_UNICODE + ' and no other pinned version '
-          + '(measured 2026-09-24; see CELL_UNICODE in scripts/gen-unicode-data.cjs)' } },
+          + '(measured 2026-09-24; see CELL_UNICODE in scripts/gen/gen-unicode-data.cjs)' } },
     gcb: toRanges(gcb, (v) => v !== 0),
     incb: toRanges(incb, (v) => v !== 0),
     extPict: toSpans(intlExt),
@@ -416,7 +416,7 @@ async function main(argv, env = process.env) {
           + 'measured 2026-09-24: U+00A9 gives 4 where U+203C gives 2' },
     ],
   };
-  const region = `${BEGIN}\n// DO NOT EDIT. Regenerate: node scripts/gen-unicode-data.cjs --native <claude ${data.header.nativeClaude}>\n`
+  const region = `${BEGIN}\n// DO NOT EDIT. Regenerate: node scripts/gen/gen-unicode-data.cjs --native <claude ${data.header.nativeClaude}>\n`
     + `const UNICODE_DATA = ${JSON.stringify(data)};\n${END}`;
   const a = cur.indexOf(BEGIN); const b = cur.indexOf(END);
   if (a < 0 || b < 0) throw new Error(`${TARGET} lacks the GENERATED markers`);

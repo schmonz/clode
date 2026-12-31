@@ -66,7 +66,7 @@ const ROOT_ID = 'clode.blobulate';
 
 // The front door: the file a developer types to run this graph. ONE place spells it,
 // because three consumers need the name and none of them can check the others —
-// scripts/render-build-graph.cjs writes it into the committed docs/build.md, the gate in
+// scripts/gen/render-build-graph.cjs writes it into the committed docs/build.md, the gate in
 // test/build/build-graph.test.cjs reads the file itself, and the entry point's own header quotes
 // it. It was three string literals in the renderer for exactly one afternoon and that was
 // already enough to ship a bug: `entryPointPresent` stat'ed `build`, which is a DIRECTORY
@@ -81,7 +81,7 @@ const ROOT_ID = 'clode.blobulate';
 const ENTRY_REL = 'build.sh';
 
 // THIS FILE, named repo-relative and POSIX. The node-route gate below reads this module's
-// own SOURCE, and scripts/render-build-graph.cjs quotes the name in the page it generates;
+// own SOURCE, and scripts/gen/render-build-graph.cjs quotes the name in the page it generates;
 // both used to spell it as a literal. Derived from __filename so a rename moves it, for the
 // reason ENTRY_REL exists directly above.
 const GRAPH_REL = posixRel(REPO, __filename);

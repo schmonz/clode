@@ -1,11 +1,11 @@
 'use strict';
 // The pure halves of the Unicode-table pipeline: scripts/lib/ucd.cjs (pinned UCD inputs)
-// and the table-building functions scripts/gen-unicode-data.cjs exports. No network, no
+// and the table-building functions scripts/gen/gen-unicode-data.cjs exports. No network, no
 // native Claude: every input here is a literal built in this file.
 const test = require('node:test');
 const assert = require('node:assert');
 const { parseRanges, verifyText } = require('../../scripts/lib/ucd.cjs');
-const { toRanges, toSpans, ambiguousFrom, eawAssigned, eawPredicted, widthDisagreements, describeDrift } = require('../../scripts/gen-unicode-data.cjs');
+const { toRanges, toSpans, ambiguousFrom, eawAssigned, eawPredicted, widthDisagreements, describeDrift } = require('../../scripts/gen/gen-unicode-data.cjs');
 
 test('parseRanges reads single points, ranges and a sub-field', () => {
   const t = '0600..0605    ; Prepend # Cf   [6] ARABIC NUMBER SIGN..\n00AD          ; Control\n# c\n';
@@ -91,7 +91,7 @@ test('download retries, then names every failed attempt', async () => {
 });
 
 test('mapValues refuses a class name the generator does not know, even an inherited one', () => {
-  const { mapValues } = require('../../scripts/gen-unicode-data.cjs');
+  const { mapValues } = require('../../scripts/gen/gen-unicode-data.cjs');
   const t = { Linker: 1 };
   assert.strictEqual(mapValues([[0x94d, 0x94d, 'Linker']], t, 'InCB')[0x94d], 1);
   assert.throws(() => mapValues([[0x41, 0x41, 'Brand_New']], t, 'InCB'), /InCB: unknown value "Brand_New" at U\+0041/);
@@ -99,7 +99,7 @@ test('mapValues refuses a class name the generator does not know, even an inheri
 });
 
 test('emojiNotWidthBase files the Emoji native did not cap under the override, and refuses a broken probe', () => {
-  const { emojiNotWidthBase, propertySet } = require('../../scripts/gen-unicode-data.cjs');
+  const { emojiNotWidthBase, propertySet } = require('../../scripts/gen/gen-unicode-data.cjs');
   // emoji-data shape: propertySet reads one property's lines and nothing else.
   const emoji = propertySet('0023 ; Emoji # x\n00A9 ; Emoji # x\n203C ; Emoji # x\n2605 ; Extended_Pictographic # x\n', 'Emoji');
   assert.deepStrictEqual(toSpans(emoji), [0x23, 0x23, 0xa9, 0xa9, 0x203c, 0x203c]);
@@ -119,7 +119,7 @@ test('emojiNotWidthBase files the Emoji native did not cap under the override, a
 test('offline: a cold cache refuses without fetching, and the generator maps it to exit 3', async () => {
   const fs = require('node:fs'); const os = require('node:os'); const path = require('node:path');
   const { download, fetchVerified, UcdOfflineMiss } = require('../../scripts/lib/ucd.cjs');
-  const { main, exitCodeFor } = require('../../scripts/gen-unicode-data.cjs');
+  const { main, exitCodeFor } = require('../../scripts/gen/gen-unicode-data.cjs');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ucd-offline-'));
   try {
     await assert.rejects(download('https://www.unicode.org/Public/17.0.0/ucd/EastAsianWidth.txt', path.join(dir, 'x.txt'), { offline: true }),

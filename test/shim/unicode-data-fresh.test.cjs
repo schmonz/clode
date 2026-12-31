@@ -6,7 +6,7 @@
 //
 // Lives in test/, not test/build-gates/ (controller ruling R7, phase 3): its control is
 // synthetic and it does not trip the generator's own refusals, so it must not be counted
-// by test/lib/guards-population.cjs as controlling scripts/gen-unicode-data.cjs or
+// by test/lib/guards-population.cjs as controlling scripts/gen/gen-unicode-data.cjs or
 // scripts/lib/native-oracle.cjs.
 //
 // Runs only against the SAME native the table was generated from (ruling R11): a
@@ -23,7 +23,7 @@ const { resolveNativeOracle, nativeVersion } = require('../../scripts/lib/native
 const { ucdInputOptions } = require('../lib/ucd-input.cjs');
 
 const REPO = path.resolve(__dirname, '../..');
-const GEN = path.join(REPO, 'scripts', 'gen-unicode-data.cjs');
+const GEN = path.join(REPO, 'scripts', 'gen', 'gen-unicode-data.cjs');
 
 // The generated header of `src`, or the problem that stops it being read. A missing or
 // garbled region is a FINDING, never a skip: the table has been generated since phase 3,
@@ -56,7 +56,7 @@ guardTests(defineGuard({
     const out = (r.stdout || '') + (r.stderr || '');
     // Exit 3 = offline (the suite's default, test/run.mjs) with a pinned UCD input not yet
     // cached: this run could not look, which is a missing precondition, not a stale table.
-    // Warm the cache once online (`node scripts/gen-unicode-data.cjs --native <bin> --check`
+    // Warm the cache once online (`node scripts/gen/gen-unicode-data.cjs --native <bin> --check`
     // or `node test/run.mjs --online`) and the gate runs offline from then on.
     if (r.status === 3) return { skip: `offline and the UCD cache is cold — ${out.trim().split('\n').pop()}` };
     return { status: r.status, out };

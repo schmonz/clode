@@ -7,10 +7,10 @@
 //                          a construct it reads differently: the silent wrong answer this whole
 //                          plan exists to end. Control: a refusal claimed for a pattern the gate
 //                          answers, which this guard must report.
-//   rg-regex-data-fresh    scripts/gen-rg-regex-data.cjs's --check verdict (staleness) over
+//   rg-regex-data-fresh    scripts/gen/gen-rg-regex-data.cjs's --check verdict (staleness) over
 //                          libexec/rg-regex.cjs's GENERATED region, against the pinned native's
 //                          own rg: its \w \d \s, POSIX classes and case folding, read from native.
-//   rg-regex-oracle-fresh  scripts/gen-rg-regex-oracle.cjs's --check verdict over
+//   rg-regex-oracle-fresh  scripts/gen/gen-rg-regex-oracle.cjs's --check verdict over
 //                          test/fixtures/rg-regex-oracle.json (the property test's oracle).
 //     Both: an upstream bump whose embedded rg reads a class, a fold or a match differently
 //     fails HERE, naming what moved. The provider is pin-exact, so a native whose embedded rg is
@@ -27,8 +27,8 @@ const { test } = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
 const rgRegex = require('../../libexec/rg-regex.cjs');
-const genData = require('../../scripts/gen-rg-regex-data.cjs');
-const genOracle = require('../../scripts/gen-rg-regex-oracle.cjs');
+const genData = require('../../scripts/gen/gen-rg-regex-data.cjs');
+const genOracle = require('../../scripts/gen/gen-rg-regex-oracle.cjs');
 const { rgNative } = require('../lib/provider-resolve.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -125,7 +125,7 @@ function readFresh(artifact, header, generator) {
   if (skip) return { skip: `${skip}: ${artifact} was generated from ${rg}` };
   const moved = versionProblem(artifact, rg, v);
   if (moved) return { problem: moved };
-  const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', generator), '--native', bin, '--emit'],
+  const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'gen', generator), '--native', bin, '--emit'],
     { encoding: 'utf8', timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) return { problem: `${generator} --emit failed (exit ${r.status}): ${(r.stderr || '').slice(-1500)}` };
   return { current, regenerated: r.stdout };

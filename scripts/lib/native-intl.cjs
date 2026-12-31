@@ -1,6 +1,6 @@
 'use strict';
 // Which Intl.Segmenter a native Claude carries, and whether it is the one libexec/unicode-text.cjs's
-// `uax29` profile was generated from: the ONE answer scripts/gen-unicode-data.cjs,
+// `uax29` profile was generated from: the ONE answer scripts/gen/gen-unicode-data.cjs,
 // scripts/cell-profile-diff.cjs, test/shim/unicode-data-fresh.test.cjs and
 // test/fidelity/text-differential.test.cjs all act on.
 //
@@ -33,7 +33,7 @@ function nativeIntl(bin) {
   return r;
 }
 
-// '18.0' -> '18.0.0', the shape scripts/unicode-inputs.json keys its versions by.
+// '18.0' -> '18.0.0', the shape scripts/gen/unicode-inputs.json keys its versions by.
 function versionKey(v) {
   const p = String(v).split('.');
   while (p.length < 3) p.push('0');
@@ -57,7 +57,7 @@ function intlVerdict(n, h) {
   }
   if (versionKey(n.unicode) !== h.unicode || n.icu !== h.icu) {
     return { judge: false, stale: `native's Intl now reports ICU ${n.icu}, Unicode ${n.unicode}, but uax29's tables were generated at `
-      + `ICU ${h.icu}, Unicode ${h.unicode}: regenerate with scripts/gen-unicode-data.cjs --native <a ${h.platform} native>` };
+      + `ICU ${h.icu}, Unicode ${h.unicode}: regenerate with scripts/gen/gen-unicode-data.cjs --native <a ${h.platform} native>` };
   }
   return { judge: true };
 }

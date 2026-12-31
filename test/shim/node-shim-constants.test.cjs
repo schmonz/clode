@@ -109,7 +109,7 @@ test('node-shim constants: the gap inventory matches the reviewed golden', (t) =
 // toolchain bump (#45) went red on two oracle legs only, with a message that reads
 // like a shim bug.
 //
-// scripts/gen-node-constants.mjs already KNOWS both answers — it has a host-vs-list
+// scripts/gen/gen-node-constants.mjs already KNOWS both answers — it has a host-vs-list
 // ratchet, and it can recompute the exact text it splices into signals.c without the
 // vendor tree. Nothing ever ran either check. `--check` runs both and writes nothing,
 // on every leg, in milliseconds, before any engine exists:
@@ -122,7 +122,7 @@ test('node-shim constants: the gap inventory matches the reviewed golden', (t) =
 // The reverse direction is never an error: the list is a UNION across platforms, so
 // names this host lacks are the design working. See the long comment in the generator.
 test('node-constants generator: the name list tracks host node and the committed patch tracks the generator', () => {
-  const gen = path.join(__dirname, '../..', 'scripts', 'gen-node-constants.mjs');
+  const gen = path.join(__dirname, '../..', 'scripts', 'gen', 'gen-node-constants.mjs');
   const r = require('node:child_process').spawnSync(process.execPath, [gen, '--check'], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
 });
@@ -155,7 +155,7 @@ test('crypto.constants: every value we share with host node is identical', () =>
     .map((k) => `${k}: shim ${shim[k]} != host ${host[k]}`);
   assert.deepStrictEqual(wrong, [],
     'a hand-written crypto constant disagrees with host node. Regenerate the table with '
-    + '`node scripts/gen-crypto-constants.mjs --write` under the PINNED reference node, '
+    + '`node scripts/gen/gen-crypto-constants.mjs --write` under the PINNED reference node, '
     + 'not by editing the literal.');
 });
 
@@ -184,7 +184,7 @@ test('node-constants --check: a name this host has and the list lacks fails LOUD
   // (79 POSIX names plus 58 Winsock ones in the same object).
   fs.writeFileSync(preload,
     "require('node:os').constants.errno.ECLODENOTAREALERRNO = 424242;\n");
-  const gen = path.join(__dirname, '../..', 'scripts', 'gen-node-constants.mjs');
+  const gen = path.join(__dirname, '../..', 'scripts', 'gen', 'gen-node-constants.mjs');
   const r = require('node:child_process')
     .spawnSync(process.execPath, ['--require', preload, gen, '--check'], { encoding: 'utf8' });
   const out = `${r.stdout}${r.stderr}`;
@@ -209,7 +209,7 @@ test('node-constants --check: a toolchain major the transcription was not verifi
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nc-major-'));
   const tv = path.join(dir, '.tool-versions');
   fs.writeFileSync(tv, 'nodejs 999.0.0\n');
-  const gen = path.join(__dirname, '../..', 'scripts', 'gen-node-constants.mjs');
+  const gen = path.join(__dirname, '../..', 'scripts', 'gen', 'gen-node-constants.mjs');
   const r = require('node:child_process').spawnSync(process.execPath, [gen, '--check', '--tool-versions', tv],
     { encoding: 'utf8' });
   const out = `${r.stdout}${r.stderr}`;

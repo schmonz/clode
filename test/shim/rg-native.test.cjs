@@ -528,7 +528,7 @@ test('RG-RE-LITERAL-RANGES: a plain literal takes ugrep\'s ranges as they are; a
     assert.deepStrictEqual(asObj(rgn.ugrepMatches(['a.txt'], 'needle\\b', { ugrep: says, cwd: dir })), {});
     assert.deepStrictEqual(asObj(rgn.ugrepMatches(['a.txt'], '(?i)needle', { ugrep: says, cwd: dir })), {});
   }));
-// RG-RE-LITERAL-RANGES' corpus: the oracle generator's pieces (scripts/gen-rg-regex-oracle.cjs), 200 seeded lines of
+// RG-RE-LITERAL-RANGES' corpus: the oracle generator's pieces (scripts/gen/gen-rg-regex-oracle.cjs), 200 seeded lines of
 // them, then a fixed tail for the literals the pieces cannot make (aa, the doubled e-acute, needleneedle, x+CJK).
 // THE RNG (observability Task 4): it drew `seed % n` from `seed * 1103515245`, which in JS rounds past 2^53 into a
 // 10,466-state cycle and whose low bits cycle besides; it draws from test/lib/shape-census.cjs's intRng now, and the census

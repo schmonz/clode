@@ -1,15 +1,15 @@
 'use strict';
 // Pinned Unicode Character Database inputs. NEVER vendored: fetched, sha256-verified
-// against scripts/unicode-inputs.json, cached. A missing pin or a mismatch refuses.
+// against scripts/gen/unicode-inputs.json, cached. A missing pin or a mismatch refuses.
 //
-// Plain CommonJS over fs/path/crypto.createHash only, so scripts/gen-unicode-data.cjs can
+// Plain CommonJS over fs/path/crypto.createHash only, so scripts/gen/gen-unicode-data.cjs can
 // run under tjs + node-shim as well as under Node (no Node on the build path).
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
 const REPO = path.resolve(__dirname, '..', '..');
-const PINS = path.join(REPO, 'scripts', 'unicode-inputs.json');
+const PINS = path.join(REPO, 'scripts', 'gen', 'unicode-inputs.json');
 
 function pins() { return JSON.parse(fs.readFileSync(PINS, 'utf8')); }
 
@@ -62,10 +62,10 @@ async function fetchText(url, dest, opts) {
 // hashes to the pin; anything else there is passed over (the normal cache, then the network, as before). It is how
 // the test suite, which runs under its own throwaway HOME (test/lib/suite-home.cjs), reads the inputs a CI warm-up step or
 // the developer's own runs cached, without ever writing that cache.
-// `pinsTable` (tests only) stands in for scripts/unicode-inputs.json.
+// `pinsTable` (tests only) stands in for scripts/gen/unicode-inputs.json.
 async function fetchVerified(version, name, { cacheDir, offline = false, readOnlyDir = null, pinsTable = null }) {
   const pin = ((pinsTable || pins())[version] || {})[name];
-  if (!pin) throw new Error(`no pin entry for ${version}/${name} in scripts/unicode-inputs.json`);
+  if (!pin) throw new Error(`no pin entry for ${version}/${name} in scripts/gen/unicode-inputs.json`);
   if (readOnlyDir && pin.sha256) {
     let seeded = null;
     try { seeded = fs.readFileSync(path.join(readOnlyDir, version, `${name}.txt`), 'utf8'); } catch { /* not there */ }

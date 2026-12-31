@@ -1,5 +1,5 @@
 'use strict';
-// rg-regex-census.cjs — the shape census of the rg-regex property test's generator (scripts/gen-rg-regex-oracle.cjs),
+// rg-regex-census.cjs — the shape census of the rg-regex property test's generator (scripts/gen/gen-rg-regex-oracle.cjs),
 // observability Task 4. A module of its own (not inside test/shim/rg-regex.test.cjs) so the same census can be pointed at
 // ANOTHER generator: the red-first evidence runs it over the pre-fix generator of 4ce7800^ (see the task report).
 //

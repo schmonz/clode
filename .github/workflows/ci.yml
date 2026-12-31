@@ -1398,7 +1398,7 @@ jobs:
           echo "CLODE_NATIVE_ORACLE=$ORACLE" >> "$GITHUB_ENV"
           # An instrument like the provider: recorded here, held to it where it judges and at the job's end.
           node scripts/record-provider.mjs --as NATIVE_ORACLE "$ORACLE"
-      # Every pin in scripts/unicode-inputs.json, not only the header's two versions (its
+      # Every pin in scripts/gen/unicode-inputs.json, not only the header's two versions (its
       # `unicode` and `cell.unicode`): the freshness gate REGENERATES the table, and the
       # generator's version choice reads every pinned version's EastAsianWidth + emoji-data;
       # cell-profile-diff reads GraphemeBreakTest at the cell version. The text steps below

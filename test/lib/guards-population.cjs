@@ -548,7 +548,7 @@ const GUARD_EXCLUSIONS = [
       + 'the classifier\'s threshold on 2026-09-21 when a row was added proving the '
       + 'node-constants staleness gate still FAILS — it injects a name onto '
       + 'os.constants.errno via a preload it writes into its own mkdtemp, spawns '
-      + 'scripts/gen-node-constants.mjs --check, and asserts the message names both '
+      + 'scripts/gen/gen-node-constants.mjs --check, and asserts the message names both '
       + 'causes. Both signals are false positives on that shape: READS_ARTIFACT fires on '
       + 'the __dirname-rooted path to shim-surface/constants-golden.json, which is this '
       + "test's OWN recorded expectation (it rewrites it under "

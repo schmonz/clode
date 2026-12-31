@@ -576,7 +576,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // returned the count to 29 — so the baseline did NOT move, and the fifth entry here is a
   // human saying which of the two it was.
   //
-  // scripts/render-build-graph.cjs ADDED 2026-09-21, the same mechanism a second time and
+  // scripts/gen/render-build-graph.cjs ADDED 2026-09-21, the same mechanism a second time and
   // the same answer. docs/build.md gained a section saying which steps of the build still
   // shell out to node and why, and the renderer gained the refusal that keeps the WHY from
   // rotting: an entry point that has BECOME CommonJS while its step still runs it through
@@ -690,7 +690,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // the pinned carve's own Grep and Glob builders), so uncontrolled stayed at 27; without that
   // guard it reads 28. The baseline did not move.
   //
-  // libexec/rg-regex.cjs and scripts/gen-rg-regex-data.cjs ADDED 2026-10-03 (grep-native plan,
+  // libexec/rg-regex.cjs and scripts/gen/gen-rg-regex-data.cjs ADDED 2026-10-03 (grep-native plan,
   // task 5b), the mechanism an eleventh and twelfth time, both gate-shaped on the day they were
   // written. rg-regex.cjs is quaude's rg regex dialect: it reads a pattern and REFUSES, by named
   // rule, what it cannot answer exactly and what rg itself rejects (its verdict half also matches
@@ -703,7 +703,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
   // equality, which the classifier does not read as a verdict, so it is named, not counted. The
   // baseline did not move.
   //
-  // scripts/gen-rg-types.cjs ADDED 2026-10-04 (grep-native plan, task 9), the mechanism a
+  // scripts/gen/gen-rg-types.cjs ADDED 2026-10-04 (grep-native plan, task 9), the mechanism a
   // thirteenth time, gate-shaped on the day it was written: it generates libexec/rg-types.cjs's
   // type table and version text from native's embedded rg, refuses a --type-list line that does not
   // read back or a --version quaude's rg would print otherwise, and its --check derives staleness
@@ -746,10 +746,10 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/build-scratch.cjs',  // stageExecutable refuses directory destinations, born controlled
     'scripts/carve-probe.mjs',
     'scripts/fidelity-matrix-record.mjs',  // ADDED 2026-12-26: the rigs' matrix recorder ships the tree only through the checked tarball (born controlled by evidence-tarball-gates)
-    'scripts/gen-rg-regex-data.cjs',
-    'scripts/gen-rg-types.cjs',
+    'scripts/gen/gen-rg-regex-data.cjs',
+    'scripts/gen/gen-rg-types.cjs',
     'scripts/guest-packages-check.mjs',  // ADDED 2026-11-24: the guest-package catalog check (a missing guest package fails before a VM boots; new gate, born controlled)
-    'scripts/gen-unicode-data.cjs',  // ADDED 2026-11-22: the table-version check (chooseIntl; new gate, born controlled by unicode-intl-gates)
+    'scripts/gen/gen-unicode-data.cjs',  // ADDED 2026-11-22: the table-version check (chooseIntl; new gate, born controlled by unicode-intl-gates)
     'scripts/lib/native-intl.cjs',  // ADDED 2026-11-22: which Intl may judge uax29 (intlVerdict; new gate, born controlled by unicode-intl-gates)
     'scripts/lib/paint-probe.cjs',
     'scripts/lib/reset-patch.cjs',
@@ -764,7 +764,7 @@ test('the controlled set is EXACTLY the modules a guard was deliberately written
     'scripts/provision-bundle-inputs.cjs',  // ADDED 2026-12-27: refuses what npm left at another version or digest than txiki's lockfile pins (a Windows engine would bundle it); born controlled by bundle-inputs-pinned-gates
     'scripts/runtime-patches.mjs',  // runtime-patches-gates checks ambiguous and missing pins
     'scripts/record-provider.mjs',  // ADDED 2026-11-24: --verify refuses a recorded native that changed mid-job (a gate since it judged every instrument, not only stage-provider's; born controlled by record-provider-gates)
-    'scripts/render-build-graph.cjs',
+    'scripts/gen/render-build-graph.cjs',
     'scripts/renovate-health.mjs',  // ADDED 2026-11-25: Renovate can run here (config compiles, datasources answer, no Action Required issue; new gate, born controlled by renovate-config-gates)
   ].sort(),
   'the set of production modules counted as CONTROLLED changed. If a successor phase wrote '

@@ -3,9 +3,9 @@
 // Generate the GENERATED region of libexec/rg-regex.cjs: the character data of rg's regex
 // dialect, READ FROM NATIVE'S EMBEDDED rg, never hand-written (memory shim-constants-are-a-class).
 //
-//   node scripts/gen-rg-regex-data.cjs --native BIN            # regenerate
-//   node scripts/gen-rg-regex-data.cjs --native BIN --check    # exit 1 if regeneration would change the file
-//   node scripts/gen-rg-regex-data.cjs --native BIN --emit     # print the regenerated file, write nothing
+//   node scripts/gen/gen-rg-regex-data.cjs --native BIN            # regenerate
+//   node scripts/gen/gen-rg-regex-data.cjs --native BIN --check    # exit 1 if regeneration would change the file
+//   node scripts/gen/gen-rg-regex-data.cjs --native BIN --emit     # print the regenerated file, write nothing
 // staleness(current, regenerated) is the --check verdict, exported for its guard
 // (test/build-gates/rg-regex-gates.test.cjs, rg-regex-data-fresh).
 //
@@ -26,9 +26,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn } = require('node:child_process');
-const { nativeRgVersion } = require('./lib/rg-probe.cjs');
+const { nativeRgVersion } = require('../lib/rg-probe.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..', '..');
 const TARGET = path.join(REPO, 'libexec', 'rg-regex.cjs');
 const BEGIN = '// BEGIN GENERATED rg-regex-data';
 const END = '// END GENERATED rg-regex-data';
@@ -137,7 +137,7 @@ async function generate(bin) {
     if (reached.length) refuse(`(?i) over the candidates reaches scalars outside them: ${reached.slice(0, 20).map(hex)}`);
 
     const data = {
-      header: { rg: rg.split('\n')[0], generator: 'scripts/gen-rg-regex-data.cjs' },
+      header: { rg: rg.split('\n')[0], generator: 'scripts/gen/gen-rg-regex-data.cjs' },
       word: encodeRanges(word), digit: encodeRanges(digit), space: encodeRanges(space),
       posix: Object.fromEntries(POSIX.map((n) => [n, encodeRanges(posix[n])])),
       fold: encodeFold(classes),
@@ -148,7 +148,7 @@ async function generate(bin) {
 
 function region(data) {
   return `${BEGIN}\n// rg's regex character data, measured from native's embedded rg (${data.header.rg}) by\n`
-    + `// scripts/gen-rg-regex-data.cjs. Do not edit; regenerate.\nconst RG_REGEX_DATA = ${JSON.stringify(data)};\n${END}`;
+    + `// scripts/gen/gen-rg-regex-data.cjs. Do not edit; regenerate.\nconst RG_REGEX_DATA = ${JSON.stringify(data)};\n${END}`;
 }
 
 // The --check verdict: what in libexec/rg-regex.cjs's generated region differs from native's

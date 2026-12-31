@@ -2,9 +2,9 @@
 'use strict';
 // Generate test/fixtures/rg-regex-oracle.json: the PROPERTY test's oracle for libexec/rg-regex.cjs.
 //
-//   node scripts/gen-rg-regex-oracle.cjs --native BIN            # regenerate
-//   node scripts/gen-rg-regex-oracle.cjs --native BIN --check    # exit 1 if native now answers otherwise
-//   node scripts/gen-rg-regex-oracle.cjs --native BIN --emit     # print the regenerated fixture, write nothing
+//   node scripts/gen/gen-rg-regex-oracle.cjs --native BIN            # regenerate
+//   node scripts/gen/gen-rg-regex-oracle.cjs --native BIN --check    # exit 1 if native now answers otherwise
+//   node scripts/gen/gen-rg-regex-oracle.cjs --native BIN --emit     # print the regenerated fixture, write nothing
 // staleness(current, regenerated) is the --check verdict, exported for its guard
 // (test/build-gates/rg-regex-gates.test.cjs, rg-regex-oracle-fresh).
 //
@@ -23,9 +23,9 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const { runNativeRg, nativeRgVersion } = require('./lib/rg-probe.cjs');
+const { runNativeRg, nativeRgVersion } = require('../lib/rg-probe.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..', '..');
 const TARGET = path.join(REPO, 'test', 'fixtures', 'rg-regex-oracle.json');
 const SEED = 20261003, CASES = 300, LIFT_CASES = 200, LINES = 40, WORD_LINES = 20;
 
@@ -158,7 +158,7 @@ function main() {
   const { corpus, cases } = draw();
   const answers = nativeAnswers(bin, corpus, cases);
   const out = {
-    about: 'test/shim/rg-regex.test.cjs\'s property oracle: native rg\'s matches over `corpus` per pattern, as digests (scripts/gen-rg-regex-oracle.cjs)',
+    about: 'test/shim/rg-regex.test.cjs\'s property oracle: native rg\'s matches over `corpus` per pattern, as digests (scripts/gen/gen-rg-regex-oracle.cjs)',
     rg: rg.split('\n')[0], seed: SEED, corpus: corpus.toString('base64'),
     cases: cases.map((c, i) => [c.pattern, c.ignoreCase ? 1 : 0, answers[i].rejected ? 'rejected' : digest(answers[i].lines)]),
   };

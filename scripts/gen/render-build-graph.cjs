@@ -35,11 +35,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const G = require('./build-graph.cjs');
+const G = require('../build-graph.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..', '..');
 const PAGE_REL = 'docs/build.md';
-const SELF_REL = 'scripts/render-build-graph.cjs';
+const SELF_REL = 'scripts/gen/render-build-graph.cjs';
 // ONE spelling, and it is the graph's own: build-graph.cjs derives it from __filename, so a
 // rename moves the name in this page instead of leaving a literal here pointing nowhere.
 const GRAPH_REL = G.GRAPH_REL;
@@ -552,7 +552,7 @@ function renderAll(opts) {
   // tally, so the sentence below names them instead of counting them from memory.
   const movers = fleetTally(list, legTokens, TIER)
     .filter((row) => row.machines.length > 1).map((row) => row.id);
-  const runnerUsage = require('./build-runner.cjs').USAGE;
+  const runnerUsage = require('../build-runner.cjs').USAGE;
   const out = displayPath(ctx, path.resolve(ctx.repo, ctx.out));
   const winOut = renderContext({ target: WINDOWS_TARGET }).out;
   const here = entryPointPresent(ctx.repo);

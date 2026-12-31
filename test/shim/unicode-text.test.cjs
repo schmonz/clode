@@ -24,7 +24,7 @@ async function breakTest(t) {
   // The tables and the corpus must be the same release's: a pin moved without a
   // regeneration would test the rules against a corpus the data never saw.
   assert.strictEqual(ucd.pins()[ver].GraphemeBreakTest.sha256, UNICODE_DATA.header.intl.ucdSha256.GraphemeBreakTest,
-    `scripts/unicode-inputs.json pins a different GraphemeBreakTest ${ver} than the generated header names`);
+    `scripts/gen/unicode-inputs.json pins a different GraphemeBreakTest ${ver} than the generated header names`);
   try {
     return await ucdInput(ver, 'GraphemeBreakTest');
   } catch (e) {
@@ -180,9 +180,9 @@ test('GB9c has two forms: uax29 (UAX #29 rev 49, Unicode 18.0) joins a Consonant
 test('the uax29 tables are the version linux native\'s Intl reports, and the rules have been read through it', () => {
   const h = UNICODE_DATA.header;
   assert.strictEqual(h.intl.platform, require('../../scripts/lib/native-intl.cjs').INTL_PLATFORM);
-  assert.ok(ucd.pins()[h.intl.unicode], `scripts/unicode-inputs.json pins Unicode ${h.intl.unicode}`);
+  assert.ok(ucd.pins()[h.intl.unicode], `scripts/gen/unicode-inputs.json pins Unicode ${h.intl.unicode}`);
   for (const [name, sha] of Object.entries(h.intl.ucdSha256)) assert.strictEqual(ucd.pins()[h.intl.unicode][name].sha256, sha, `${h.intl.unicode}/${name}`);
-  const { chooseIntl, rulesThrough } = require('../../scripts/gen-unicode-data.cjs');
+  const { chooseIntl, rulesThrough } = require('../../scripts/gen/gen-unicode-data.cjs');
   const src = require('node:fs').readFileSync(require.resolve('../../libexec/unicode-text.cjs'), 'utf8');
   const through = rulesThrough(src);
   assert.ok(require('../../scripts/lib/native-intl.cjs').compareVersions(h.intl.unicode, through) <= 0, `tables at ${h.intl.unicode}, rules through ${through}`);

@@ -1,6 +1,6 @@
 'use strict';
 // forced-win32: spawn-injected: no test here spawns; it reads the committed header and calls the pure chooseIntl/rulesThrough, never nativeIntl or a native run
-// unicode-intl-gates: the build gate over the TABLE-VERSION CHECK (scripts/gen-unicode-data.cjs chooseIntl,
+// unicode-intl-gates: the build gate over the TABLE-VERSION CHECK (scripts/gen/gen-unicode-data.cjs chooseIntl,
 // scripts/lib/native-intl.cjs). libexec/unicode-text.cjs's uax29 profile clusters with tables generated at the
 // Unicode version linux native's Intl.Segmenter reports (header.intl, INTL-FOLLOWS-BUNDLED-ICU), and with the
 // UAX #29 RULES of that version (UAX29_RULES_THROUGH, gb9cLinkerOnly). Read from the committed header, this holds
@@ -15,7 +15,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const { chooseIntl, rulesThrough } = require('../../scripts/gen-unicode-data.cjs');
+const { chooseIntl, rulesThrough } = require('../../scripts/gen/gen-unicode-data.cjs');
 const { INTL_PLATFORM, compareVersions } = require('../../scripts/lib/native-intl.cjs');
 const ucd = require('../../scripts/lib/ucd.cjs');
 
@@ -38,7 +38,7 @@ guardTests(defineGuard({
     const intl = header && header.intl;
     if (!intl) return { examined: 0, findings: ['libexec/unicode-text.cjs\'s header has no intl block'] };
     const findings = [];
-    if (!pins[intl.unicode]) findings.push(`header.intl.unicode ${intl.unicode} is not pinned in scripts/unicode-inputs.json`);
+    if (!pins[intl.unicode]) findings.push(`header.intl.unicode ${intl.unicode} is not pinned in scripts/gen/unicode-inputs.json`);
     else {
       for (const [name, sha] of Object.entries(intl.ucdSha256 || {})) {
         if (!pins[intl.unicode][name] || pins[intl.unicode][name].sha256 !== sha) findings.push(`header.intl ${intl.unicode}/${name} hashes ${sha}, the pin says otherwise`);

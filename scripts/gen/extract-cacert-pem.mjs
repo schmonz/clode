@@ -51,8 +51,8 @@ import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
-const { tjsVendorParentDir } = require('./platform-tag.cjs');
-const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const { tjsVendorParentDir } = require('../platform-tag.cjs');
+const REPO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 // Same default build-tjs.cjs's CLODE_TJS_VENDOR resolves to (platform-tag.cjs's
 // tjsVendorParentDir — local scratch, not the repo tree) so this still finds a
 // checkout a plain `node scripts/build-tjs.cjs` just produced. Override with
@@ -116,7 +116,7 @@ export function main() {
   // drift, not the guard against it.
   const pin = txikiPin();
   const record = {
-    _: 'Written by scripts/extract-cacert-pem.mjs — do not hand-edit. Checked by test/runtimes/tjs/tls-cacert-pem.test.cjs.',
+    _: 'Written by scripts/gen/extract-cacert-pem.mjs — do not hand-edit. Checked by test/runtimes/tjs/tls-cacert-pem.test.cjs.',
     txiki_tag: pin.tag,
     txiki_sha: pin.sha,
     cacert_c_sha256: sha256(raw),

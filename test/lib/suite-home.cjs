@@ -22,7 +22,7 @@
 //   - CLODE_TEST_USER_CACHE: the developer's clode cache (<home>/.cache/clode: the carve caches and templates a few
 //     gates read), and CLODE_TJS_VENDOR (unless set) its txiki checkout, which the engine builds share as before;
 //   - CLODE_TEST_UCD_CACHE: the pinned Unicode inputs (<user cache>/unicode, laid out <version>/<name>.txt), READ ONLY
-//     and only a copy that hashes to its scripts/unicode-inputs.json pin (scripts/lib/ucd.cjs readOnlyDir; the
+//     and only a copy that hashes to its scripts/gen/unicode-inputs.json pin (scripts/lib/ucd.cjs readOnlyDir; the
 //     tests read it through test/lib/ucd-input.cjs). CI's warm-up step fills it before the text gates run offline; with
 //     the gates reading the suite home's cache instead, all six text-diff gates SKIPPED on linux-x64-pty (CI
 //     44460009323: "emoji-test 17.0.0 not cached and this run is offline");

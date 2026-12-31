@@ -1,4 +1,4 @@
-<!-- GENERATED FILE — do not edit. Written by `node scripts/render-build-graph.cjs --write` from the
+<!-- GENERATED FILE — do not edit. Written by `node scripts/gen/render-build-graph.cjs --write` from the
      build graph declared in scripts/build-graph.cjs. test/build/build-graph-render.test.cjs fails when
      this file is not byte-for-byte what the renderer emits today. -->
 
@@ -367,7 +367,7 @@ usage: build-runner.cjs [--plan] [--only <step-id>] [--needs build|assume]
 Edit `scripts/build-graph.cjs`, then regenerate this page:
 
 ```sh
-node scripts/render-build-graph.cjs --write
+node scripts/gen/render-build-graph.cjs --write
 ```
 
 Nothing here is written by hand. Every node, edge and number above is read out of the

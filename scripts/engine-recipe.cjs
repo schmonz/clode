@@ -18,7 +18,7 @@
 //     engine/PINS.md, which records the UPSTREAM txiki tag+sha. That has
 //     not moved since 2026-07-06, while the 23 patches in engine/patches/
 //     move constantly. The check passes VACUOUSLY on a stale engine.
-//   * The node-constants ABI marker (scripts/gen-node-constants.mjs, `const ABI`)
+//   * The node-constants ABI marker (scripts/gen/gen-node-constants.mjs, `const ABI`)
 //     is hand-maintained and covers one table, not the engine. The uid/gid fix
 //     (906af8b) shipped inside txiki-sync-fs.patch with no bump.
 //

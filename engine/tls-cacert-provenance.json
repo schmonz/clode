@@ -1,5 +1,5 @@
 {
-  "_": "Written by scripts/extract-cacert-pem.mjs — do not hand-edit. Checked by test/runtimes/tjs/tls-cacert-pem.test.cjs.",
+  "_": "Written by scripts/gen/extract-cacert-pem.mjs — do not hand-edit. Checked by test/runtimes/tjs/tls-cacert-pem.test.cjs.",
   "txiki_tag": "v26.11.0",
   "txiki_sha": "5133e8a48d57d0634705915537247c8abcc4d6de",
   "cacert_c_sha256": "c7328ccf5e5108fa024b6b5c87f7ecfbb203b8671e889e2b669d36361b2bde2c",

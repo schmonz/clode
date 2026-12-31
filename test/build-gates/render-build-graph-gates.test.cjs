@@ -1,5 +1,5 @@
 'use strict';
-// The build gate inside `scripts/render-build-graph.cjs`: nodeSection()'s two refusals.
+// The build gate inside `scripts/gen/render-build-graph.cjs`: nodeSection()'s two refusals.
 //
 // WHAT IT GUARDS. docs/build.md now carries a section saying which steps of `./build.sh`
 // still shell out to `node`, and WHY — that their entry points are ESM, which the CJS
@@ -37,7 +37,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 
-const R = require('../../scripts/render-build-graph.cjs');
+const R = require('../../scripts/gen/render-build-graph.cjs');
 const G = require('../../scripts/build-graph.cjs');
 const { defineGuard, guardTests } = require('../guard.cjs');
 

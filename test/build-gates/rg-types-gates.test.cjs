@@ -1,5 +1,5 @@
 'use strict';
-// rg-types-fresh: scripts/gen-rg-types.cjs's --check verdict (staleness) over libexec/rg-types.cjs's
+// rg-types-fresh: scripts/gen/gen-rg-types.cjs's --check verdict (staleness) over libexec/rg-types.cjs's
 // GENERATED region, against the pinned native's own embedded rg: its `--type-list` (the type table quaude's
 // rg selects --type with, RG-TYPE) and its `--version` (RG-VERSION: the bundle's first-use probe reads it).
 // An upstream bump whose embedded rg adds or changes a type, or its version, fails HERE, naming what moved.
@@ -17,7 +17,7 @@ const { spawnSync } = require('node:child_process');
 const { test } = require('node:test');
 const assert = require('node:assert');
 const { defineGuard, guardTests } = require('../guard.cjs');
-const gen = require('../../scripts/gen-rg-types.cjs');
+const gen = require('../../scripts/gen/gen-rg-types.cjs');
 const { providerBin, rgNative } = require('../lib/provider-resolve.cjs');
 
 const REPO = path.resolve(__dirname, '..', '..');
@@ -50,7 +50,7 @@ guardTests(defineGuard({
     if (skip) return { skip: `${skip}: libexec/rg-types.cjs was generated from ${rg}` };
     const moved = versionProblem(rg, v);
     if (moved) return { problem: moved };
-    const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'gen-rg-types.cjs'), '--native', bin, '--emit'],
+    const r = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'gen', 'gen-rg-types.cjs'), '--native', bin, '--emit'],
       { encoding: 'utf8', timeout: 120000, maxBuffer: 16 * 1024 * 1024 });
     if (r.status !== 0) return { problem: `gen-rg-types.cjs --emit failed (exit ${r.status}): ${(r.stderr || '').slice(-1500)}` };
     return { current, regenerated: r.stdout };

@@ -1,5 +1,5 @@
 'use strict';
-// ucd-input.cjs: a pinned Unicode input (scripts/unicode-inputs.json), for a test.
+// ucd-input.cjs: a pinned Unicode input (scripts/gen/unicode-inputs.json), for a test.
 //
 // The suite runs under its own throwaway HOME (suite-home.cjs), so the clode cache a test would find there is empty:
 // on linux-x64-pty (CI 44460009323) CI's warm-up step had cached every pinned input in the runner's real cache, and all

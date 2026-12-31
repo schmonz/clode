@@ -8,7 +8,7 @@
 // certificates" and therefore never logs "mTLS: Creating HTTPS agent with
 // custom certificates" — a real branch divergence from naude.
 //
-// Fix: scripts/extract-cacert-pem.mjs pulls that SAME already-vendored,
+// Fix: scripts/gen/extract-cacert-pem.mjs pulls that SAME already-vendored,
 // already-trusted bundle out of cacert.c (not a separately-sourced or
 // invented set) into libexec/node-shim/modules/tls-cacert.pem, a sibling
 // asset libexec/quaude-blobulate.js sweeps into a blobulated quaude verbatim. This
@@ -29,7 +29,7 @@
 //
 // Both halves below are real. cacert.c's BYTES are not committed, but its
 // IDENTITY is: engine/PINS.md pins txiki.js to an exact sha, and
-// scripts/extract-cacert-pem.mjs records the chain
+// scripts/gen/extract-cacert-pem.mjs records the chain
 //     txiki.js pin -> sha256(cacert.c) -> sha256(tls-cacert.pem)
 // into engine/tls-cacert-provenance.json when it writes the .pem. So the
 // drift that actually happens — someone bumps the pin, or edits the .pem, and
@@ -43,7 +43,7 @@ const path = require('node:path');
 const { X509Certificate } = require('node:crypto');
 const {
   extractPemFromCacertC, txikiPin, sha256, provenancePath, readProvenance,
-} = require('../../../scripts/extract-cacert-pem.mjs');
+} = require('../../../scripts/gen/extract-cacert-pem.mjs');
 const { tjsVendorParentDir } = require('../../../scripts/platform-tag.cjs');
 const { defineGuard, guardTests } = require('../../guard.cjs');
 
@@ -90,14 +90,14 @@ test('extractPemFromCacertC: throws loudly if the literal is not found', () => {
 // scan() re-checking existsSync itself, which would be I/O inside the pure half) —
 // a MISSING committed file is a real, named finding here, not an uncaught ENOENT:
 // read() throwing (the pre-fix-round-1 shape) gave the exact same red as a real
-// drift, with a stack trace instead of "run scripts/extract-cacert-pem.mjs".
+// drift, with a stack trace instead of "run scripts/gen/extract-cacert-pem.mjs".
 function scanCacertProvenance({ provenance, pemBytes, pin }) {
   const findings = [];
   let examined = 0;
 
   examined++;
   if (provenance === null) {
-    findings.push(`${provenancePath()} is missing — run scripts/extract-cacert-pem.mjs`);
+    findings.push(`${provenancePath()} is missing — run scripts/gen/extract-cacert-pem.mjs`);
   } else {
     for (const k of ['txiki_tag', 'txiki_sha', 'cacert_c_sha256', 'pem_sha256']) {
       if (typeof provenance[k] !== 'string' || !provenance[k]) findings.push(`provenance record has no ${k}`);
@@ -118,7 +118,7 @@ function scanCacertProvenance({ provenance, pemBytes, pin }) {
     if (provenance.txiki_sha !== pin.sha) {
       findings.push(`tls-cacert.pem was extracted from txiki.js ${provenance.txiki_tag} `
         + `(${String(provenance.txiki_sha).slice(0, 12)}) but PINS.md now pins ${pin.tag} `
-        + `(${pin.sha.slice(0, 12)}) — re-run \`node scripts/extract-cacert-pem.mjs\` against `
+        + `(${pin.sha.slice(0, 12)}) — re-run \`node scripts/gen/extract-cacert-pem.mjs\` against `
         + 'the new checkout');
     }
     if (provenance.txiki_tag !== pin.tag) findings.push('provenance tag disagrees with PINS.md');
@@ -128,12 +128,12 @@ function scanCacertProvenance({ provenance, pemBytes, pin }) {
   // extraction time.
   examined++;
   if (pemBytes === null) {
-    findings.push(`${OUT_PEM} is missing — run scripts/extract-cacert-pem.mjs`);
+    findings.push(`${OUT_PEM} is missing — run scripts/gen/extract-cacert-pem.mjs`);
   } else if (provenance !== null) {
     const actualPemSha = sha256(pemBytes);
     if (actualPemSha !== provenance.pem_sha256) {
       findings.push('tls-cacert.pem does not hash to the digest recorded when it was extracted — '
-        + 'it was edited by hand, or written by something other than scripts/extract-cacert-pem.mjs');
+        + 'it was edited by hand, or written by something other than scripts/gen/extract-cacert-pem.mjs');
     }
   }
 
@@ -183,15 +183,15 @@ test('cacert.c is the exact file the provenance record was extracted from',
     const p = readProvenance();
     assert.strictEqual(sha256(fs.readFileSync(CACERT_C)), p.cacert_c_sha256,
       `${CACERT_C} does not match the digest recorded at extraction time — the checkout is `
-      + 'not at the pinned sha, or cacert.c was regenerated; re-run scripts/extract-cacert-pem.mjs');
+      + 'not at the pinned sha, or cacert.c was regenerated; re-run scripts/gen/extract-cacert-pem.mjs');
   });
 
-test('tls-cacert.pem is NOT stale relative to cacert.c (re-run scripts/extract-cacert-pem.mjs if this fails)',
+test('tls-cacert.pem is NOT stale relative to cacert.c (re-run scripts/gen/extract-cacert-pem.mjs if this fails)',
   { skip: NO_CHECKOUT }, () => {
     const expected = extractPemFromCacertC(fs.readFileSync(CACERT_C, 'utf8'));
     const actual = fs.readFileSync(OUT_PEM, 'utf8');
     assert.strictEqual(actual, expected,
-      'tls-cacert.pem does not match a fresh extraction from cacert.c — regenerate with `node scripts/extract-cacert-pem.mjs`');
+      'tls-cacert.pem does not match a fresh extraction from cacert.c — regenerate with `node scripts/gen/extract-cacert-pem.mjs`');
   });
 
 // The X.509-parse and cert-count checks now live in scanCacertProvenance() above

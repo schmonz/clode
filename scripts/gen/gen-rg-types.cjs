@@ -3,9 +3,9 @@
 // Generate the GENERATED region of libexec/rg-types.cjs: rg's file type table and its version text,
 // READ FROM NATIVE'S EMBEDDED rg, never hand-written (memory shim-constants-are-a-class).
 //
-//   node scripts/gen-rg-types.cjs --native BIN            # regenerate
-//   node scripts/gen-rg-types.cjs --native BIN --check    # exit 1 if regeneration would change the file
-//   node scripts/gen-rg-types.cjs --native BIN --emit     # print the regenerated file, write nothing
+//   node scripts/gen/gen-rg-types.cjs --native BIN            # regenerate
+//   node scripts/gen/gen-rg-types.cjs --native BIN --check    # exit 1 if regeneration would change the file
+//   node scripts/gen/gen-rg-types.cjs --native BIN --emit     # print the regenerated file, write nothing
 // staleness(current, regenerated) is the --check verdict, exported for its guard
 // (test/build-gates/rg-types-gates.test.cjs, rg-types-fresh).
 //
@@ -22,9 +22,9 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { providerArchOf } = require('../libexec/extract-claude-js.cjs');
+const { providerArchOf } = require('../../libexec/extract-claude-js.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '..', '..');
 const TARGET = path.join(REPO, 'libexec', 'rg-types.cjs');
 const BEGIN = '// BEGIN GENERATED rg-types-data';
 const END = '// END GENERATED rg-types-data';
@@ -63,13 +63,13 @@ function generate(bin) {
   const features = (lines.find((l) => l.startsWith('features:')) || '').slice('features:'.length);
   const pcre2 = lines[lines.length - 1];
   if (!/^ripgrep /.test(head) || !features || !/^PCRE2 /.test(pcre2)) refuse(`--version is not rg's long version: ${JSON.stringify(long)}`);
-  const data = { header: { rg: head, generator: 'scripts/gen-rg-types.cjs' }, version: { head, features, pcre2 }, types };
+  const data = { header: { rg: head, generator: 'scripts/gen/gen-rg-types.cjs' }, version: { head, features, pcre2 }, types };
   return { data, long, arch: binaryArch(bin) };
 }
 
 function region(data) {
   return `${BEGIN}\n// rg's type table and version text, read from native's embedded rg (${data.header.rg}) by\n`
-    + `// scripts/gen-rg-types.cjs. Do not edit; regenerate.\nconst RG_TYPES_DATA = ${JSON.stringify(data)};\n${END}`;
+    + `// scripts/gen/gen-rg-types.cjs. Do not edit; regenerate.\nconst RG_TYPES_DATA = ${JSON.stringify(data)};\n${END}`;
 }
 
 // The --check verdict: what in libexec/rg-types.cjs's generated region differs from native's regeneration,

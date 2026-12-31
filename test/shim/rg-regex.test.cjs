@@ -6,7 +6,7 @@
 // the rule it pins (RG-RE-*, stated in rg-regex.cjs). Non-ASCII is built from code points (the
 // Write/Edit tool hazard): no literal non-ASCII character appears in this file.
 //
-// THE PROPERTY TEST (test/fixtures/rg-regex-oracle.json, scripts/gen-rg-regex-oracle.cjs): 500
+// THE PROPERTY TEST (test/fixtures/rg-regex-oracle.json, scripts/gen/gen-rg-regex-oracle.cjs): 500
 // patterns, 300 drawn from the grammar quaude's rg answers and 200 from the lift family (shared
 // branch prefixes, repetitions at branch ends: RG-RE-ALT-LIFT), over a corpus of ASCII, Latin-1,
 // marks, CJK, emoji, case-folding specials, invalid UTF-8 and words; ours must equal native's
@@ -506,7 +506,7 @@ guardTests(defineGuard({
 // generator of 4ce7800^ has 0 shared prefixes, 0 nested counted repetitions, 3 captures and 12 lazy repetitions in its
 // 300 patterns, and a biased rnd(4), rnd(10), rnd(39); the round-4 generator (float-rounded LCG) passes the shapes and
 // fails the RNG (rnd(2), rnd(4), rnd(8), rnd(16), rnd(39) serially correlated).
-const gen = require('../../scripts/gen-rg-regex-oracle.cjs');
+const gen = require('../../scripts/gen/gen-rg-regex-oracle.cjs');
 const RC = require('../lib/rg-regex-census.cjs');
 function oracleCensus(cases, corpus) {
   const { rec, moduli } = RC.recordModuli(gen.makeRnd());
@@ -518,7 +518,7 @@ function oracleCensus(cases, corpus) {
 test('the oracle generator: the fixture is its draw(), every declared shape is drawn, its RNG is unbiased (census)', (t) => {
   const drawn = gen.draw();
   assert.deepStrictEqual(ORACLE.cases.map((c) => [c[0], c[1]]), drawn.cases.map((c) => [c.pattern, c.ignoreCase ? 1 : 0]),
-    'test/fixtures/rg-regex-oracle.json is not scripts/gen-rg-regex-oracle.cjs\'s draw(): regenerate it from native');
+    'test/fixtures/rg-regex-oracle.json is not scripts/gen/gen-rg-regex-oracle.cjs\'s draw(): regenerate it from native');
   assert.strictEqual(ORACLE.corpus, drawn.corpus.toString('base64'), 'the fixture\'s corpus is not draw()\'s');
   const results = oracleCensus(ORACLE.cases, CORPUS);
   for (const r of results) t.diagnostic(r.summary);

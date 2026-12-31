@@ -9,8 +9,8 @@
 // values had no test looking at them at all. Fixed numbers typed by a human are still
 // typed by a human.
 //
-//   node scripts/gen-crypto-constants.mjs           # print the table
-//   node scripts/gen-crypto-constants.mjs --write   # rewrite the literal in place
+//   node scripts/gen/gen-crypto-constants.mjs           # print the table
+//   node scripts/gen/gen-crypto-constants.mjs --write   # rewrite the literal in place
 //
 // RUN IT UNDER THE PINNED REFERENCE NODE (.tool-versions), not whatever node is on your
 // PATH — the table should mirror the node the oracle compares against, not this box.
@@ -25,7 +25,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const TARGET = path.join(here, '..', 'libexec', 'node-shim', 'modules', 'crypto.cjs');
+const TARGET = path.join(here, '..', '..', 'libexec', 'node-shim', 'modules', 'crypto.cjs');
 
 const host = require('node:crypto').constants;
 const existing = require(TARGET).constants;
