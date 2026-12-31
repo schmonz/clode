@@ -43,7 +43,7 @@ TlbEmitter makeTlbEmitter(llvm::LLVMContext &, llvm::StringRef fileBytes,
 void auditTlb(llvm::Module &);
 void emitTable(llvm::Module &, const Image &);
 void verifyLibrary(llvm::StringRef, bool, const Image &);
-void verifyStrippedLibrary(llvm::StringRef, bool, const Image &);
+void verifyStrippedLibrary(llvm::StringRef, bool, const Image &, bool allowExtraResumes = false);
 
 enum class Form { MovImm32, MovImm64, Lea32Disp8, Lea32Disp32, Lea64Disp8, Lea64Disp32, LeaRip32, LeaRip64, Mov32, Mov64, Pmulld, PackedMin, PackedMax };
 struct Binding {

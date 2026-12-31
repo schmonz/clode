@@ -38,14 +38,12 @@ echo "built1=$BUILT1 builtN=$BUILTN"
 test -n "$BUILT1" && test "$BUILT1" -gt 0
 test "$BUILT1" = "$BUILTN"
 
-echo "== 3. compare linked .so entry tables and sizes =="
+echo "== 3. compare linked .so bytes =="
 SIZE1=$(wc -c <"$WORK/out1.so" | tr -d ' ')
 SIZEN=$(wc -c <"$WORK/outN.so" | tr -d ' ')
 echo "size1=$SIZE1 sizeN=$SIZEN"
-cmp -s "$WORK/out1.so" "$WORK/outN.so" && echo "so-bytes=identical" || {
-  echo "so-bytes differ; comparing sizes/sections..."
-  test "$SIZE1" = "$SIZEN"
-}
+cmp "$WORK/out1.so" "$WORK/outN.so"
+echo "so-bytes=identical"
 
 echo "== 4. --jobs $JOBS warm cache (expect 100% hits, 0 built) =="
 "$TOOL" "$GUEST" "$MAP" "$TARGET" "$WORK/outW.so" \
@@ -53,9 +51,8 @@ echo "== 4. --jobs $JOBS warm cache (expect 100% hits, 0 built) =="
   >"$WORK/jW.out" 2>"$WORK/jW.log"
 cat "$WORK/jW.log"
 grep -q "hits=$BUILT1 built=0 pending=0" "$WORK/jW.log"
-cmp -s "$WORK/out1.so" "$WORK/outW.so" && echo "warm-so-bytes=identical" || {
-  test "$(wc -c <"$WORK/outW.so" | tr -d ' ')" = "$SIZE1"
-}
+cmp "$WORK/out1.so" "$WORK/outW.so"
+echo "warm-so-bytes=identical"
 
 echo "== 5. corrupt one cache record (flip a byte in payload) =="
 SAMPLE=$(find "$WORK/cacheN" -maxdepth 1 -type f | sort | head -n1)
@@ -85,7 +82,7 @@ cat "$WORK/jT.log"
 grep -q "hits=$EXPECTED_HITS built=1 pending=0" "$WORK/jT.log"
 
 echo "== 7. verify cache hygiene (mode 0600, no temp files) =="
-LEFTOVER=$(find "$WORK/cacheN" -maxdepth 1 -type f ! -perm 0600 -o -name '*.??????' | wc -l | tr -d ' ')
+LEFTOVER=$(find "$WORK/cacheN" -maxdepth 1 \( \( -type f ! -perm 0600 \) -o -name '*.??????' \) | wc -l | tr -d ' ')
 echo "bad_cache_entries=$LEFTOVER"
 test "$LEFTOVER" = "0"
 CACHE_COUNT=$(find "$WORK/cacheN" -maxdepth 1 -type f | wc -l | tr -d ' ')

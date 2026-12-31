@@ -326,7 +326,8 @@ static void install(const std::string &path, const std::string &key,
   std::string tmp = path + ".XXXXXX";
   int fd = mkstemp(tmp.data());
   if (fd < 0) fail("cannot create cache record");
-  auto cleanup = scope_exit([&] { unlink(tmp.c_str()); });
+  bool renamed = false;
+  auto cleanup = scope_exit([&] { if (!renamed) unlink(tmp.c_str()); });
   raw_fd_ostream out(fd, true);
   out << digest(key + obj) << obj;
   out.close();
@@ -335,6 +336,7 @@ static void install(const std::string &path, const std::string &key,
     fail("cannot write cache record");
   }
   if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
+  renamed = true;
 }
 
 static constexpr size_t kMaxTlbCacheRecord = 16u << 20;
@@ -394,7 +396,8 @@ static void installTlb(const std::string &path, const std::string &key,
   std::string tmp = path + ".XXXXXX";
   int fd = mkstemp(tmp.data());
   if (fd < 0) fail("cannot create cache record");
-  auto cleanup = scope_exit([&] { unlink(tmp.c_str()); });
+  bool renamed = false;
+  auto cleanup = scope_exit([&] { if (!renamed) unlink(tmp.c_str()); });
   raw_fd_ostream out(fd, true);
   out << digest(key + payload) << payload;
   out.close();
@@ -403,6 +406,7 @@ static void installTlb(const std::string &path, const std::string &key,
     fail("cannot write cache record");
   }
   if (rename(tmp.c_str(), path.c_str())) fail("cannot install cache record");
+  renamed = true;
 }
 
 struct Options {
@@ -741,11 +745,14 @@ static void translate(const Image &image, StringRef target, std::string output,
 int main(int argc, char **argv) {
   try {
     bool prefix = argc == 7 && StringRef(argv[5]) == "--verify-prefix";
-    bool verify = prefix || (argc == 6 && StringRef(argv[5]) == "--verify");
+    bool verifyTlb = argc == 8 && StringRef(argv[5]) == "--verify" &&
+                     StringRef(argv[6]) == "--memory" && StringRef(argv[7]) == "tlb";
+    bool verify = prefix || verifyTlb || (argc == 6 && StringRef(argv[5]) == "--verify");
     if (argc < 5 || (!verify && argc % 2 == 0))
-      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory-mib N] [--cache DIR [--batch N [--max-new N | --max-functions N]]]");
+      fail("usage: lift-tool GUEST MAP TARGET OUTPUT [--memory registers|tlb] [--tlb-obj PATH] [--jobs N] [--memory-mib N] [--cache DIR [--batch N [--max-new N | --max-functions N]]]");
     auto start = std::chrono::steady_clock::now();
     Options options;
+    if (verifyTlb) options.memory = MemoryMode::Tlb;
     bool hasLimit = false;
     bool hasJobs = false;
     for (int i = 5; !verify && i < argc; i += 2) {
@@ -793,7 +800,11 @@ int main(int argc, char **argv) {
         image.units.resize(n);
       }
       orderForPublication(image);
-      verifyLibrary(readInput(argv[4], 512ull << 20)->getBuffer(), triple.getArch() == Triple::aarch64, image);
+      auto libBytes = readInput(argv[4], 512ull << 20);
+      if (verifyTlb)
+        verifyStrippedLibrary(libBytes->getBuffer(), triple.getArch() == Triple::aarch64, image, true);
+      else
+        verifyLibrary(libBytes->getBuffer(), triple.getArch() == Triple::aarch64, image);
       return 0;
     }
     Progress progress;

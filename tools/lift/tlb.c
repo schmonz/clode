@@ -277,12 +277,18 @@ H double nearbyint(double x) {
 #else
   union { double d; uint64_t u; } v = {x};
   uint64_t sign = v.u & (1ull << 63);
-  v.u &= ~(1ull << 63);
-  if (v.d >= 4503599627370496.0 || v.d != v.d) return x;  // >= 2^52 or NaN
-  double t = v.d + 4503599627370496.0;
-  v.d = t - 4503599627370496.0;
-  v.u |= sign;
-  return v.d;
+  double mag = x;
+  union { double d; uint64_t u; } m = {mag};
+  m.u &= ~(1ull << 63);
+  if (m.d >= 4503599627370496.0 || m.d != m.d) return x;  // >= 2^52 or NaN
+  double r = sign ? (x - 4503599627370496.0) + 4503599627370496.0
+                  : (x + 4503599627370496.0) - 4503599627370496.0;
+  if (r == 0.0) {
+    union { double d; uint64_t u; } z = {0.0};
+    z.u |= sign;
+    return z.d;
+  }
+  return r;
 #endif
 }
 
@@ -294,12 +300,17 @@ H float nearbyintf(float x) {
 #else
   union { float f; uint32_t u; } v = {x};
   uint32_t sign = v.u & (1u << 31);
-  v.u &= ~(1u << 31);
-  if (v.f >= 8388608.0f || v.f != v.f) return x;  // >= 2^23 or NaN
-  float t = v.f + 8388608.0f;
-  v.f = t - 8388608.0f;
-  v.u |= sign;
-  return v.f;
+  union { float f; uint32_t u; } m = {x};
+  m.u &= ~(1u << 31);
+  if (m.f >= 8388608.0f || m.f != m.f) return x;  // >= 2^23 or NaN
+  float r = sign ? (x - 8388608.0f) + 8388608.0f
+                 : (x + 8388608.0f) - 8388608.0f;
+  if (r == 0.0f) {
+    union { float f; uint32_t u; } z = {0.0f};
+    z.u |= sign;
+    return z.f;
+  }
+  return r;
 #endif
 }
 

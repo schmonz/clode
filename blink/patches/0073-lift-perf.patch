@@ -8,7 +8,8 @@ perf-driven optimizations from full 50,880-function TLB profile:
   memory_order_release on LiftRun exit (Dekker pairing preserved).
 - Cache last valid 64-bit range during LoadImage slot verification.
 - Add 1024-entry thread-local direct-mapped LiftLookup cache in LiftRun.
-- Grow per-machine Blink TLB from 1024 to 4096 entries.
+- Grow per-machine Blink TLB from 1024 to 4096 entries (+48 KiB/thread;
+  beat 1024 in all 3 interleaved -p hello pairs: 7.40/7.51/7.68s vs 7.48/8.42/7.80s).
 
 ---
 --- a/blink/jit.h

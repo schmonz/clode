@@ -6,8 +6,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
-const { setup, blinkOpts } = require('../../lib/blink-harness.cjs');
+const { setup, blinkOpts, why } = require('../../lib/blink-harness.cjs');
 const { compileGuest } = require('../../lib/baude-guest.cjs');
+
+const TLB_SKIP = why() || (process.arch !== 'x64' && process.arch !== 'amd64'
+  ? `TLB fixture uses x86-64 inline asm (host is ${process.arch})` : false);
 
 const FIXTURES = path.join(path.dirname(path.dirname(__dirname)), 'fixtures', 'blink');
 const sha256 = buf => createHash('sha256').update(buf).digest('hex');
@@ -259,7 +262,7 @@ function runGuest(c, mode, lib, envExtra = {}) {
   return { ...r, log: logText };
 }
 
-test('lift-tlb: refuses ABI 1 kind 4, non-zero skew, and oversized descriptor', t => {
+test('lift-tlb: refuses ABI 1 kind 4, non-zero skew, and oversized descriptor', { skip: TLB_SKIP }, t => {
   const c = setup(t);
   c.guest = buildGuest(c.tmp);
   const dir = path.join(c.tmp, 'tlb-bad');
@@ -283,7 +286,7 @@ test('lift-tlb: refuses ABI 1 kind 4, non-zero skew, and oversized descriptor', 
   assert.match(rDirectExec.log, /direct memory requested/, `baude-direct-exec: log=${rDirectExec.log}`);
 });
 
-test('lift-tlb: runs fast, miss, cross-page, atomics, faults, SIGBUS, RWX, stale, stress, code change, quiesce, df, forkq, reexec', t => {
+test('lift-tlb: runs fast, miss, cross-page, atomics, faults, SIGBUS, RWX, stale, stress, code change, quiesce, df, forkq, reexec', { skip: TLB_SKIP }, t => {
   const c = setup(t);
   c.guest = buildGuest(c.tmp);
   const lib = buildLib(c.tmp, c.guest);
@@ -298,7 +301,7 @@ test('lift-tlb: runs fast, miss, cross-page, atomics, faults, SIGBUS, RWX, stale
   }
 });
 
-test('lift-tlb: caches guest identity safely and emits lift-time trace', t => {
+test('lift-tlb: caches guest identity safely and emits lift-time trace', { skip: TLB_SKIP }, t => {
   const c = setup(t);
   c.guest = buildGuest(c.tmp);
   const lib = buildLib(c.tmp, c.guest);
@@ -354,13 +357,54 @@ test('lift-tlb: caches guest identity safely and emits lift-time trace', t => {
   const off = mod.indexOf('basic: r1=');
   assert.ok(off > 0);
   mod[off] = 'B'.charCodeAt(0);
-  // Wait briefly or rewrite via open/write so ctime/mtime advance.
+  // Advance past coarse filesystem timestamp ticks before rewriting in place.
+  const prev = fs.statSync(orig);
+  const startMs = Date.now();
+  while (Date.now() - startMs < 20) {}
   const fd = fs.openSync(orig, 'r+');
   fs.writeSync(fd, mod, 0, mod.length, 0);
   fs.closeSync(fd);
+  const next = fs.statSync(orig);
+  if (next.ctimeMs === prev.ctimeMs && next.mtimeMs === prev.mtimeMs) {
+    // Fallback for very coarse ticks: bump mtime by 1 s.
+    const bump = new Date(next.mtimeMs + 1000);
+    fs.utimesSync(orig, bump, bump);
+  }
   const r6 = runGuest(c, 'basic', lib, baseEnv);
   assert.equal(r6.status, 0, r6.stderr);
   assert.match(r6.log, /guest identity mismatch/, `expected mismatch, got log=${r6.log}`);
   assert.match(r6.log, /id_cache=miss/);
   void copy;
+});
+
+test('lift-tlb: falls back to ExecBacking when mprotect RX fails', { skip: TLB_SKIP || process.platform !== 'linux' }, t => {
+  const c = setup(t);
+  c.guest = buildGuest(c.tmp);
+  const lib = buildLib(c.tmp, c.guest);
+  const shimSrc = path.join(c.tmp, 'mprot_fail.c');
+  const shimSo = path.join(c.tmp, 'mprot_fail.so');
+  fs.writeFileSync(shimSrc, `
+#define _GNU_SOURCE
+#include <dlfcn.h>
+#include <errno.h>
+#include <sys/mman.h>
+int mprotect(void *addr, size_t len, int prot) {
+  static int (*real_mprotect)(void *, size_t, int);
+  static int failed_once = 0;
+  if (!real_mprotect) real_mprotect = dlsym(RTLD_NEXT, "mprotect");
+  // Fail only the first PROT_READ|PROT_EXEC call (LiftOpen), leaving Blink JIT intact.
+  if (!failed_once && (prot & PROT_EXEC) && !(prot & PROT_WRITE)) {
+    failed_once = 1;
+    errno = EACCES;
+    return -1;
+  }
+  return real_mprotect(addr, len, prot);
+}
+`);
+  const cc = spawnSync(process.env.CC || 'cc', ['-shared', '-fPIC', shimSrc, '-ldl', '-o', shimSo], { encoding: 'utf8' });
+  assert.equal(cc.status, 0, cc.stderr);
+  const r = runGuest(c, 'basic', lib, { BLINK_LIFT_TRACE: '1', LD_PRELOAD: shimSo });
+  assert.equal(r.status, 0, `rc=${r.status} err=${r.stderr} log=${r.log}`);
+  assert.match(r.log, /exec_mode=backing/, `expected backing fallback, got log=${r.log}`);
+  assert.match(r.log, /lift: using /);
 });

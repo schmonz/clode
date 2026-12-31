@@ -15,7 +15,8 @@ template <typename T> static T checked(Expected<T> result) {
 
 // Check our own linker output before publication. Blink independently
 // validates every library at load time.
-static void verifyImpl(StringRef bytes, bool arm, const Image &image, bool requireSymtab) {
+static void verifyImpl(StringRef bytes, bool arm, const Image &image,
+                       bool requireSymtab, bool allowExtraResumes = false) {
   constexpr uint64_t limit = 512ull << 20;
   const uint64_t fileLimit = (requireSymtab && image.memory == MemoryMode::Tlb)
                                  ? (768ull << 20)
@@ -149,8 +150,20 @@ static void verifyImpl(StringRef bytes, bool arm, const Image &image, bool requi
   auto slots = view(table, count * 8ull, ELF::PF_R);
   auto ranges = view(pointer(56), word(16) * 16ull, ELF::PF_R);
   size_t used = 0;
-  for (unsigned i = 0; i < count; ++i)
-    if (read32le(slots.data() + i * 8)) ++used;
+  for (unsigned i = 0; i < count; ++i) {
+    uint32_t pc = read32le(slots.data() + i * 8);
+    if (!pc) continue;
+    ++used;
+    if (allowExtraResumes) {
+      auto it = std::upper_bound(
+          image.units.begin(), image.units.end(), pc,
+          [](uint32_t p, const Unit &u) { return p < u.region.end; });
+      if (it == image.units.end() || pc < it->region.pc)
+        fail("dispatch slot outside function ranges");
+      auto delta = int32_t(read32le(slots.data() + i * 8 + 4));
+      view(table + delta, 1, ELF::PF_R | ELF::PF_X);
+    }
+  }
   size_t expected = 0;
   std::map<uint32_t, bool> uniqueTargets;
   for (auto &b : image.blocks) {
@@ -158,7 +171,7 @@ static void verifyImpl(StringRef bytes, bool arm, const Image &image, bool requi
     ++expected;
     uniqueTargets[b.target ? b.target : b.pc] = true;
   }
-  if (used != expected || used >= count ||
+  if ((allowExtraResumes ? used < expected : used != expected) || used >= count ||
       (requireSymtab && functions.size() != uniqueTargets.size()))
     fail("wrong entry count");
   // Independently verify linked ranges are strictly non-empty, disjoint, and
@@ -225,6 +238,7 @@ void verifyLibrary(StringRef bytes, bool arm, const Image &image) {
   verifyImpl(bytes, arm, image, true);
 }
 
-void verifyStrippedLibrary(StringRef bytes, bool arm, const Image &image) {
-  verifyImpl(bytes, arm, image, false);
+void verifyStrippedLibrary(StringRef bytes, bool arm, const Image &image,
+                           bool allowExtraResumes) {
+  verifyImpl(bytes, arm, image, false, allowExtraResumes);
 }

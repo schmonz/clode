@@ -15,6 +15,7 @@
 // - Baseline ARMv8.0-A aarch64-dmb ordering: ldaxr/stlxr + trailing dmb ish for
 //   xchg/lock RMW; double-dmb ish around cmpxchg (including failed compare).
 #include "lift.h"
+#include <mutex>
 #include <llvm/ADT/DenseMap.h>
 #include <llvm/ADT/SmallPtrSet.h>
 #include <llvm/ADT/StringExtras.h>
@@ -156,7 +157,7 @@ static bool shouldBounce(const remill::Instruction &inst) {
       uint8_t(inst.bytes.back()) > 15)
     return true;
   // Bounce aligned-trap SSE memory forms so misaligned #GP triggers in Blink.
-  bool hasMem = false;
+  bool hasMem = false, hasMem128 = false;
   for (auto &o : inst.operands) {
     if (o.type == O::kTypeRegister && isBadRegName(o.reg.name)) return true;
     if (o.type == O::kTypeAddress) {
@@ -169,13 +170,19 @@ static bool shouldBounce(const remill::Instruction &inst) {
         return true;
       if (o.addr.IsMemoryAccess()) {
         hasMem = true;
+        if (o.size == 128) hasMem128 = true;
         if (o.size > 128) return true;
       }
     }
     if (o.type == O::kTypeRegister && o.size > 128) return true;
   }
+  // Bounce aligned-trap SSE/SSE2 128-bit memory ops (including MOVNT*) so
+  // misaligned #GP triggers in Blink.
   if (hasMem && (n.starts_with("MOVAPS") || n.starts_with("MOVDQA") ||
-                 n.starts_with("MOVAPD")))
+                 n.starts_with("MOVAPD") || n.starts_with("MOVNT")))
+    return true;
+  if (hasMem128 && !(n.starts_with("MOVUPS") || n.starts_with("MOVUPD") ||
+                     n.starts_with("MOVDQU") || n.starts_with("LDDQU")))
     return true;
   // Bounce locked ADC/SBB because retry loop re-executes semantics over
   // overwritten CF.
@@ -842,9 +849,11 @@ class TlbLifter {
         return;
       }
       auto *out = BasicBlock::Create(c, "", fn);
-      ir.CreateCondBr(
-          ir.CreateICmpEQ(k, ir.CreateIntToPtr(ConstantInt::get(pcTy, retPc), ptrTy)),
-          cont(retPc), out, MDBuilder(c).createBranchWeights(2000, 1));
+      auto *okRet = ir.CreateAnd(
+          ir.CreateICmpNE(d, ConstantPointerNull::get(ptrTy)),
+          ir.CreateICmpEQ(k, ir.CreateIntToPtr(ConstantInt::get(pcTy, retPc), ptrTy)));
+      ir.CreateCondBr(okRet, cont(retPc), out,
+                      MDBuilder(c).createBranchWeights(2000, 1));
       IRBuilder<>(out).CreateRet(k);
     };
     auto jump = [&](uint64_t at, uint64_t pc) -> BasicBlock * {
@@ -1592,7 +1601,6 @@ TlbEmitter makeTlbEmitter(LLVMContext &ctx, StringRef fileBytes,
     Function *fn = lifter.liftUnit(unit, fnName);
     bool ok = inlineSemanticsTlb(fn, arm);
     if (!ok) fail("unsupported Remill intrinsic in TLB function " + fnName);
-    // Clean any temporary __lift_go decl out of keepSem after moving.
     remill::MoveFunctionIntoModule(fn, &dest);
     fn = dest.getFunction(fnName);
     localiseStateTlb(fn);
@@ -1612,6 +1620,8 @@ TlbEmitter makeTlbEmitter(LLVMContext &ctx, StringRef fileBytes,
     auditTlb(dest);
     if (verifyModule(dest, &errs())) fail("invalid post-opt TLB IR");
     if (getenv("LIFT_TLB_STATS")) {
+      static std::mutex statsMu;
+      std::lock_guard<std::mutex> lock(statsMu);
       errs() << fnName << " lifted=" << lifter.liftedInsns
              << " bounced=" << lifter.bouncedInsns
              << " resumes=" << resumePcs.size();
