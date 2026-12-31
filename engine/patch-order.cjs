@@ -103,6 +103,7 @@ const PATCH_ORDER = [
   'lws-pollout-return-contract.patch',
   'lws-proxy-connect.patch',
   'lws-tls-first-call-verdict.patch',
+  'lws-win32-connect-error.patch',
   'quickjs-ng-canonical-le-bytecode.patch',
   'quickjs-ng-job-realm-ref.patch',
   'quickjs-ng-js_exepath-netbsd.patch',

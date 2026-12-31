@@ -2761,7 +2761,7 @@ function _bunFetchError(e) {
   const m = e && typeof e.message === 'string' ? e.message : '';
   const r = /http_proxy -> (\d{3}[^\n]*)/.exec(m);
   if (r) return Object.assign(new Error(`Proxy refused to open a tunnel: ${r[1].trim()}`), { code: 'ERR_PROXY_TUNNEL' });
-  if (/conn fail: (?:ECONNREFUSED|closed before established)/.test(m)) {
+  if (/conn fail: (?:(?:WSA)?ECONNREFUSED|closed before established)/.test(m)) {
     return Object.assign(new TypeError('ECONNREFUSED: Unable to connect. Is the computer able to access the url?'), { code: 'ECONNREFUSED' });
   }
   return e;
@@ -3113,7 +3113,7 @@ class _EngineWs extends require('events') {
       const m = String((e && e.message) || 'WebSocket error');
       const refusal = /http_proxy -> (\d{3}[^\n]*)/.exec(m);
       const upgrade = /upgrade response not 101: (\d{3})/.exec(m);
-      const dial = /conn fail: (E[A-Z0-9]+)/.exec(m);
+      const dial = /conn fail: (?:WSA)?(E[A-Z0-9]+)/.exec(m);
       const route = policy(target.href) || { host: target.hostname, port: target.port || 443 };
       this._fail(refusal ? new Error(_wsProxyRefusal(target.href, refusal[1].trim()))
         : dial ? Object.assign(new Error(`connect ${dial[1]} ${route.host}:${route.port}`), { code: dial[1], syscall: 'connect', address: route.host, port: Number(route.port) })
