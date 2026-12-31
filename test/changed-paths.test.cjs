@@ -129,3 +129,34 @@ test('requiring the module does not shell out to git or print anything (no CLI s
   // without throwing, is itself proof of that; this assertion just names it.
   assert.strictEqual(typeof classifyChangedPaths, 'function');
 });
+
+test('the push CLI sees the deleted engine pin even when Git detects a Markdown rename', (t) => {
+  const { execFileSync } = require('node:child_process');
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const path = require('node:path');
+  const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'changed-paths-'));
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+  const commit = message => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid',
+    'commit', '--no-gpg-sign', '-qm', message);
+  git('init', '-q');
+  git('config', 'diff.renames', 'true');
+  fs.mkdirSync(path.join(cwd, 'engine'));
+  fs.writeFileSync(path.join(cwd, 'engine', 'PINS.md'), 'engine inputs\n');
+  git('add', 'engine/PINS.md');
+  commit('pin');
+
+  function rename(from, to) {
+    git('mv', from, to);
+    commit(to);
+    return execFileSync(process.execPath, [require.resolve('../scripts/changed-paths.mjs')], {
+      cwd, encoding: 'utf8',
+      env: { ...process.env, GITHUB_EVENT_NAME: 'push', GH_BEFORE_SHA: 'HEAD~1', GITHUB_SHA: 'HEAD' },
+    });
+  }
+
+  assert.strictEqual(rename('engine/PINS.md', 'notes.md'),
+    'code=true\nwhy=code path(s) present: engine/PINS.md\n');
+  assert.strictEqual(rename('notes.md', 'guide.md').split('\n')[0], 'code=false');
+});

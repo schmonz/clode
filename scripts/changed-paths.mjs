@@ -118,7 +118,9 @@ function computeChangedPaths() {
     // workflow_dispatch and anything else carry no diff context at all.
     throw new Error(`no diff context for event "${eventName || '(unset)'}"`);
   }
-  const out = git(['diff', '--name-only', ...range]);
+  // A detected rename lists only its destination. Classify the deletion too
+  // so moving a build input to a docs path still runs the matrix.
+  const out = git(['diff', '--name-only', '--no-renames', ...range]);
   return out ? out.split('\n').filter(Boolean) : [];
 }
 
