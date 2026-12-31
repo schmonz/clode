@@ -336,7 +336,8 @@ test('acceptance 2: the native builder BUILDS THE PRODUCT (quaude blobulate + PO
   // window (hostLateness): it does nothing, so how late it ran is the host's share, and a phase is frozen only by the
   // second it stalled beyond that. The builder's CPU could not be the control: the freeze this guards was a spawnSync,
   // the builder blocked and idle while its child worked.
-  const runs = require('../../libexec/build-trace.cjs').readRuns(require('../../libexec/clode-paths.cjs').traceLog({ HOME: DIR }));
+  const logPath = require('../../libexec/clode-paths.cjs').traceLog({ HOME: DIR });
+  const runs = require('../../libexec/build-trace.cjs').readRuns(logPath);
   const stalls = (runs[runs.length - 1] || {}).stalls || [];
   assert.ok(stalls.some((s) => s.phase === 'Extracting bundle'), `the trace must record the phases: ${JSON.stringify(stalls)}`);
   const frozen = stalls.filter((s) => s.maxStallMs - hostLateMs >= 1000);

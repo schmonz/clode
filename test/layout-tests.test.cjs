@@ -37,7 +37,9 @@ function scan({ files, lanes, references }) {
 
 // Expand the two jobs' FILES assignments as data. Keep each glob and each
 // literal separate, including overlaps. Never evaluate workflow shell text.
-function shimSelections(block, files) {
+function shimSelections(block, files, darwin = false) {
+  const login = 'test/e2e/borrowed-login.test.cjs';
+  let excluded = false;
   const selected = [];
   const globs = [];
   for (const line of block.split('\n').map((s) => s.trim())) {
@@ -53,10 +55,16 @@ function shimSelections(block, files) {
     if (append) selected.push(...append[1].split(/\s+/));
     else if (line === 'FILES="$FILES $(node test/platform-only.cjs darwin)"') {
       selected.push(...require('./platform-only.cjs').filesOnlyOn('darwin'));
-    } else if (!/^FILES=\$\(printf '%s\\n' \$FILES \| grep -vx 'test\/(?:[\w-]+\/)*borrowed-login\.test\.cjs'\)$/.test(line)) {
+    } else if (line === `FILES=$(printf '%s\\n' $FILES | grep -vx '${login}')`) {
+      const index = selected.indexOf(login);
+      if (index < 0 || excluded) throw new Error('misplaced borrowed-login exclusion');
+      selected.splice(index, 1);
+      excluded = true;
+    } else {
       throw new Error('unrecognised shim selection: ' + line);
     }
   }
+  if (darwin && (!excluded || selected.includes(login))) throw new Error('missing borrowed-login exclusion');
   for (const glob of globs) {
     const root = /^(test\/(?:shim\/)?)node-shim-\*\.test\.cjs$/.exec(glob);
     if (!root) continue; // The glob roots comparison reports unknown tokens.
@@ -77,7 +85,7 @@ function read(ci = blocks()) {
   const shims = files.filter((f) => /^test\/(?:shim\/)?node-shim-/.test(f) && !f.includes('node-shim-tty'));
   for (const id of ['node-shim-oracle', 'node-shim-oracle-darwin']) {
     const block = ci.get(id);
-    const { globs, selected } = shimSelections(block, files);
+    const { globs, selected } = shimSelections(block, files, id.endsWith('-darwin'));
     lanes.push([id + ' glob roots', ['test/shim/node-shim-*.test.cjs'], globs]);
     const exclusions = [...block.matchAll(/^\s*EXCLUDE='([^']+)'/gm)].map((m) => m[1]);
     lanes.push([id + ' exclusions', ['node-shim-tty|node-shim-agentic'], exclusions]);
@@ -162,4 +170,27 @@ test('an append before the shim glob assignment would be lost', () => {
   const append = block.split('\n').find(line => line.trim().startsWith('FILES="$FILES '));
   assert.ok(append);
   assert.throws(() => shimSelections(append + '\n' + block.replace(append, ''), []), /before.*assignment/);
+});
+
+test('Darwin platform discovery leaves nested fixtures out', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'platform-discovery-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const part of ['nested', 'nested/fixtures']) {
+    const dest = path.join(dir, 'test', part);
+    fs.mkdirSync(dest, { recursive: true });
+    fs.writeFileSync(path.join(dest, 'row.test.cjs'), "only" + "On('darwin', 'sample')");
+  }
+  assert.deepEqual(require('./platform-only.cjs').filesOnlyOn('darwin', dir), ['test/nested/row.test.cjs']);
+});
+
+test('the Darwin list excludes borrowed login only after appending platform tests', () => {
+  const block = blocks().get('node-shim-oracle-darwin');
+  const filter = block.split('\n').find(line => line.includes('grep -vx') && line.includes('borrowed-login'));
+  assert.ok(filter);
+  const removed = block.replace(filter, '');
+  const earlier = removed.replace('FILES="$FILES $(node', filter + '\nFILES="$FILES $(node');
+  const stale = block.replace(filter, filter.replace('/e2e/', '/other/'));
+  for (const bad of [removed, earlier, stale]) {
+    assert.throws(() => shimSelections(bad, [], true), /borrowed-login/);
+  }
 });

@@ -19,7 +19,7 @@ function filesOnlyOn(platform, repo = require('node:path').join(__dirname, '..')
   const out = [];
   const walk = (d) => {
     for (const e of fs.readdirSync(d, { withFileTypes: true })) {
-      if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
+      if (e.name === 'fixtures' || e.name === 'node_modules' || e.name.startsWith('.')) continue;
       const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
       else if (/\.test\.c?js$/.test(e.name)) {
