@@ -13,7 +13,7 @@ instruction. SSE arithmetic with a memory operand, x87 and the string instructio
 
 Repro: a message-passing litmus test on an arm64 CPU: one
 thread stores data, then a flag; the other loads the flag, then the data; a new flag with old data is forbidden. qemu on
-an x86 host can't show it, so there is no test in test/blink-build.test.cjs.
+an x86 host can't show it, so there is no test in test/runtimes/blink/blink-build.test.cjs.
 
 Evidence (Apple M1, NetBSD 11.0_RC2 arm64 VM, 2026-12-25), forbidden outcomes without it, -m and linear memory:
 tight-mp-movsd 11 and 476, tight-mp-mixed2 2 and 128, mp-movss 3 and 32, mp-movq 1 and 111, mp-double 0 and 18. With

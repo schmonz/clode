@@ -3,7 +3,7 @@
 // by upstream's linux-x64-musl claude, both uncompressed), then a 96-byte trailer. Blink's own startup code
 // (blink/patches/0005-baude-payload.patch, blink/baude.c) finds the trailer at the end of its executable, unpacks
 // the payload once into a verified cache and runs claude from there. This module is the writer; the two sides
-// share this layout and nothing else, so test/baude-blobulate.test.cjs pins it with a byte-for-byte golden.
+// share this layout and nothing else, so test/runtimes/blink/baude-blobulate.test.cjs pins it with a byte-for-byte golden.
 //
 // TRAILER, the last 96 bytes, little-endian:
 //   0  magic[8]        'BAUDE01\0'

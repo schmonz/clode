@@ -39,7 +39,7 @@ Measured, 2026-12-22 (plan 2e Task 4c; evidence in the baude-arm64 drop, openbsd
 - What it compiles to: objcmp.sh, 0001-0026 against 0001-0028, on linux-x64 (164 objects): overlays.o and
   syscall.o differ (this patch), nothing else (0005's amendment is a comment). On NetBSD 11.1 amd64, measured with an
   earlier 0005 amendment (a lock since dropped): overlays.o and syscall.o, and baude.o for that lock.
-Repro: test/blink-build.test.cjs "patch 0028" (test/fixtures/blink/procfd.c), -m and linear.
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0028" (test/fixtures/blink/procfd.c), -m and linear.
 
 diff --git a/blink/overlays.c b/blink/overlays.c
 index 6f04855..4d4cbf7 100644

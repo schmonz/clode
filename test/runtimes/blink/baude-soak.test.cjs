@@ -13,7 +13,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const SOAK = path.join(REPO, 'scripts', 'baude-soak.sh');
 const NO_POSIX = process.platform === 'win32' ? 'POSIX sh, kill and ps; Windows is plan 3' : false;
 // baude-soak.sh sweeps no orphans on macOS (not a soak host; a sweep there is unexercised), so the sweep tests skip.

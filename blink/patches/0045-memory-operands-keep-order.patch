@@ -42,7 +42,7 @@ through a C function, and a few ns in JIT code. The copy is a load and a store m
 Code's timings. A scan of single elements (repne scasb) gets it per byte.
 
 Repro: message-passing litmus tests (see 0042) with each kind of operand, on an arm64 CPU; qemu on an x86 host can't
-show them. For fnstenv: test/fixtures/blink/x87env.c (test/blink-build.test.cjs "patch 0045").
+show them. For fnstenv: test/fixtures/blink/x87env.c (test/runtimes/blink/blink-build.test.cjs "patch 0045").
 
 Evidence:
 - Apple M1, NetBSD 11.0_RC2 arm64 VM, with 0041-0044 and without this (2026-12-25), forbidden outcomes with -m and

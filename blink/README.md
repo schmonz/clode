@@ -6,5 +6,5 @@
   and the [musl license](LICENSE.musl) under the loader's musl directory.
 - **Build.** Run [`sh scripts/build-blink.sh OUTDIR`](../scripts/build-blink.sh) at the repository root.
   The [loader fetcher](../scripts/fetch-musl-loader.sh) verifies the archive and the extracted loader.
-- **Checks.** See the [build script tests](../test/build-blink-script.test.cjs).
-  Set `BLINK_BUILT` to the output directory for the [built emulator tests](../test/blink-build.test.cjs).
+- **Checks.** See the [build script tests](../test/runtimes/blink/build-blink-script.test.cjs).
+  Set `BLINK_BUILT` to the output directory for the [built emulator tests](../test/runtimes/blink/blink-build.test.cjs).

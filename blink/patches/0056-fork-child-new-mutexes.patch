@@ -13,7 +13,7 @@ Fix: UnlockForked(). The parent unlocks as before. The child, which is the only 
 mutexes instead, and new condition variables for the two that go with them (machines_cond, pagelocks_cond): those too
 may say that somebody waits. A mutex that fork() doesn't take is as it was.
 
-Repro: fkmt.c (test/blink-build.test.cjs "patch 0056"): four threads that sleep for 1 ms, over and over, or that
+Repro: fkmt.c (test/runtimes/blink/blink-build.test.cjs "patch 0056"): four threads that sleep for 1 ms, over and over, or that
 mmap() and munmap(), while another forks, or calls posix_spawn(), up to 100 times; each child makes a system call and
 exits.
 Evidence (2026-12-26, OS X 10.9.5, x86-64, clang):

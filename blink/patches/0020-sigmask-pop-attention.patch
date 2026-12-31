@@ -23,7 +23,7 @@ the call (DeliverSignalRecursively(), with the issigsuspend host mask juggling).
 sigsuspend cases pass with 0001-0019 (Evidence). pselect6() reads its timeout before Select() pushes, so it has no
 EINVAL leak.
 
-Repro: test/fixtures/blink/sigmask.c (test/blink-build.test.cjs "patch 0020"): for each of ppoll, pselect6 and
+Repro: test/fixtures/blink/sigmask.c (test/runtimes/blink/blink-build.test.cjs "patch 0020"): for each of ppoll, pselect6 and
 rt_sigsuspend, SIGALRM blocked and the call's mask unblocking it, the alarm firing during the call or pending
 before it (EINTR, the handler ran once before the return, and not again after the unblock); SIGALRM unblocked and the
 call's mask holding it, the alarm firing during the call (no EINTR from it; the handler runs once on the way out, with

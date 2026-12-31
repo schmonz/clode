@@ -19,7 +19,7 @@ machines still inside get m->attention set, so they leave JIT code at the next p
 finds no block and the code is interpreted. Syscalls are kOpPrecious and never inside a path, so a thread blocked in
 the kernel is never "inside".
 
-Repro: test/blink-build.test.cjs "patch 0009" (a guest thread spins in one JIT'd loop while the main thread calls
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0009" (a guest thread spins in one JIT'd loop while the main thread calls
 8192 generated functions 4 times, exhausting the JIT repeatedly):
   cc -static -O1 -pthread -o jitretire jitretire.c && blink -m ./jitretire
 

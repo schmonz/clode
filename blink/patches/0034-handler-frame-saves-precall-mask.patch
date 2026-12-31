@@ -21,7 +21,7 @@ the call; Blink 0001-0031 to 0001-0034, -m and -j, it is not; with no call (uced
 Re-measured in fix round 2 (-m): the same at 0001-0034 and 0001-0035. It predates this patch, which neither fixes it
 nor makes it worse.
 
-Repro: test/fixtures/blink/signest.c, the uc_sigmask cases (test/blink-build.test.cjs "patch 0034"): mask {WINCH};
+Repro: test/fixtures/blink/signest.c, the uc_sigmask cases (test/runtimes/blink/blink-build.test.cjs "patch 0034"): mask {WINCH};
 sigsuspend, epoll_pwait, ppoll and pselect6 with mask {HUP} are ended by SIGALRM, whose SA_SIGINFO handler reads its
 frame's uc_sigmask and its own mask. Linux: uc_sigmask {WINCH}, the handler's mask {HUP,ALRM}, after the call {WINCH}.
   gcc -static -O1 -pthread -o signest signest.c && OUT/blink -m signest && OUT/blink -j signest

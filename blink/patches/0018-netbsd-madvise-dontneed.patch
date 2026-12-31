@@ -60,7 +60,7 @@ Fix, NetBSD only, from Blink's own bookkeeping (no host map lookup):
   syscall.c and memory.c preprocessed (cc -E -P) with 0001-0015 and with 0001-0015+0018 are identical once
   AssertFailed()'s file and line are masked. The linear-mode call site is untouched; NetBSD never reaches it.
 
-Repro: test/blink-build.test.cjs, the "patch 0007" tests (dontneed.c, dnlinear.c) and the "patch 0018" tests
+Repro: test/runtimes/blink/blink-build.test.cjs, the "patch 0007" tests (dontneed.c, dnlinear.c) and the "patch 0018" tests
 (dnfork.c: DONTNEED after a fork, in parent and child, before and after writes; dnmany.c: 12000 private file
 mappings, so 12000+ host mmaps, then DONTNEED; dntrunc.c: DONTNEED of a read page past a truncated file's end;
 dnstop.c: one DONTNEED over [anon][private file][anon], with fds free and with none free; dnsplit.c: DONTNEED of

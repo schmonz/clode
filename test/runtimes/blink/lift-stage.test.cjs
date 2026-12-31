@@ -9,7 +9,7 @@ const { createHash } = require('node:crypto');
 const sha = text => createHash('sha256').update(text).digest('hex');
 
 test('release staging checks versions, preserves working maps and keeps only numeric data', async t => {
-  const { stage } = require('../tools/lift/stage.cjs');
+  const { stage } = require('../../../tools/lift/stage.cjs');
   const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'stage-test-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const root = path.join(top, 'stage');
@@ -69,9 +69,9 @@ test('release staging checks versions, preserves working maps and keeps only num
 });
 
 test('private watcher queues one delivery at a time and recovers after an unavailable release', async t => {
-  const { watch } = require('../tools/lift/watch.cjs');
-  const { stage } = require('../tools/lift/stage.cjs');
-  const { mirror } = require('../tools/lift/deliver.cjs');
+  const { watch } = require('../../../tools/lift/watch.cjs');
+  const { stage } = require('../../../tools/lift/stage.cjs');
+  const { mirror } = require('../../../tools/lift/deliver.cjs');
   const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'watch-test-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const root = path.join(top, 'stage');
@@ -87,7 +87,7 @@ test('private watcher queues one delivery at a time and recovers after an unavai
       assert.equal(++active, 1);
       assert.equal(command, '/tools/big-job');
       assert.deepEqual(argv, ['--cpus', '2', '--minutes', '45', '--name', 'clode: private map latest',
-        '--', process.execPath, require.resolve('../tools/lift/deliver.cjs'), ...args]);
+        '--', process.execPath, require.resolve('../../../tools/lift/deliver.cjs'), ...args]);
       const version = ++calls === 1 ? '1.0.1' : '1.0.2';
       fs.writeFileSync(path.join(top, 'latest'), version);
       if (calls !== 2) {
@@ -124,7 +124,7 @@ test('private watcher queues one delivery at a time and recovers after an unavai
 });
 
 test('watcher reports a refused slot, drains a pending job and wakes from sleep on shutdown', async () => {
-  const { watch, deliver } = require('../tools/lift/watch.cjs');
+  const { watch, deliver } = require('../../../tools/lift/watch.cjs');
   const args = ['blink', 'build', 'stage', 'mirror', 'stable'];
   const stop = new AbortController();
   let runs = 0;

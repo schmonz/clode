@@ -4,7 +4,7 @@
 // directory the guest may write in, named with no symlinks in it. Raw syscalls, so no libc decides which call the
 // kernel (or Blink) sees. Each case prints "<case>: <rc> <errno>" (an fd an open returns prints as 0, after it is
 // closed) and the program exits 1 if any differs from the value it carries, which is what Linux 5.15 answered natively
-// (see test/blink-build.test.cjs, patch 0030).
+// (see test/runtimes/blink/blink-build.test.cjs, patch 0030).
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>

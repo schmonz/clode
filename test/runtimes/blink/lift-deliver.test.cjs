@@ -9,7 +9,7 @@ const { createHash } = require('node:crypto');
 const sha = data => createHash('sha256').update(data).digest('hex');
 
 test('private mirror delivers only checked numeric maps', async t => {
-  const { mirror, receive } = require('../tools/lift/deliver.cjs');
+  const { mirror, receive } = require('../../../tools/lift/deliver.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'deliver-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const dest = path.join(tmp, 'dest'), root = path.join(tmp, 'mirror');
@@ -48,9 +48,9 @@ test('private mirror delivers only checked numeric maps', async t => {
 });
 
 test('a background miss fetches its map before translating and releases a failed request', async t => {
-  const { schedule, worker } = require('../tools/lift/background.cjs');
-  const { choose } = require('../tools/lift/switch.cjs');
-  const { mirror } = require('../tools/lift/deliver.cjs');
+  const { schedule, worker } = require('../../../tools/lift/background.cjs');
+  const { choose } = require('../../../tools/lift/switch.cjs');
+  const { mirror } = require('../../../tools/lift/deliver.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'background-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const v = { version: '2.1.353', path: path.join(tmp, 'guest') };
@@ -84,7 +84,7 @@ test('a background miss fetches its map before translating and releases a failed
 });
 
 test('update checks the exact staged version and digest before allowing a new input', async t => {
-  const { ensureMap } = require('../tools/lift/background.cjs');
+  const { ensureMap } = require('../../../tools/lift/background.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'guard-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const env = { CLODE_LIFT_STAGE: tmp, CLODE_LIFT_BUILD: tmp, CLODE_LIFT_WORK: tmp };
@@ -100,7 +100,7 @@ test('update checks the exact staged version and digest before allowing a new in
 });
 
 test('local background staging requires a matching released guest and a validated map', async t => {
-  const { schedule, worker } = require('../tools/lift/background.cjs');
+  const { schedule, worker } = require('../../../tools/lift/background.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'local-map-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const v = { version: '2.1.353', path: path.join(tmp, 'guest') };
@@ -125,7 +125,7 @@ test('local background staging requires a matching released guest and a validate
     assert.ok(schedule(v, opts, start));
     return worker(request, flags => fs.writeFileSync(flags['--out'], 'lib'), null, env, produce);
   };
-  const { launchChoice } = require('../tools/lift/background.cjs');
+  const { launchChoice } = require('../../../tools/lift/background.cjs');
   const mirror = pathToFileURL(path.join(tmp, 'missing')).href;
   let queued;
   launchChoice([v], { CLODE_LIFT_BACKGROUND: '1', CLODE_LIFT_LOCAL_BLINK: opts.blink,
@@ -153,7 +153,7 @@ test('local background staging requires a matching released guest and a validate
 });
 
 test('delivery carries only verified older hints before testing the current map', async t => {
-  const { deliver } = require('../tools/lift/deliver.cjs');
+  const { deliver } = require('../../../tools/lift/deliver.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'prior-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const root = path.join(tmp, 'stage'), dest = path.join(tmp, 'mirror');

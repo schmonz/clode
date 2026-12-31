@@ -10,7 +10,7 @@ Fix: lockop.h. BeginAtomic() says whether the host's atomics can do it, for ever
 LockOperand() locks the bus by the memory's own address, both pages', and copies the operand again now that it's
 locked; UnlockOperand() stores the copy, unlocks, and then has the barrier.
 
-Repro: test/fixtures/blink/lockatomic.c (test/blink-build.test.cjs "patches 0048 to 0051"), its "page" lines: one
+Repro: test/fixtures/blink/lockatomic.c (test/runtimes/blink/blink-build.test.cjs "patches 0048 to 0051"), its "page" lines: one
 thread adds 2 to a quadword 50000 times with `lock add`, the other changes its lowest bit with the instruction named,
 an even number of times.
 Evidence (2026-12-26, linux-x64), rounds of 5 that lost something, with -m, with and without -j:

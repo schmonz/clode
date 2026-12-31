@@ -1,7 +1,7 @@
 blink patch 0062: run register-only translations with page tables
 
 On Linux x64, BLINK_BUILT=/tmp/b0 node --test --test-name-pattern='^lift: table'
-test/blink-lift.test.cjs printed partial: 42 instead of 1042 with -m -j
+test/runtimes/blink/blink-lift.test.cjs printed partial: 42 instead of 1042 with -m -j
 before this patch (2026-12-30, fixture used literal kind 3). With /tmp/b1
 the same test passed. Only Blink touches guest memory in this
 mode. Like the direct ABI, this requires a trusted native code producer.

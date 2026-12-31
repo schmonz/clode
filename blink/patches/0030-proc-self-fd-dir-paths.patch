@@ -118,9 +118,9 @@ Measured, 2026-12-23 (US Eastern; linux-x64 is baude-dev, Linux 5.15.112, the fi
   last step's Read of a file that does not exist, as the steps intend (line 68). Not covered there: whether unlink-dir
   failed under 0001-0029 (beyond the six lines shown), which chdir branch NetBSD compiles, fix round 2's code and its
   2 cases (UNVERIFIED off Linux).
-- test/blink-build.test.cjs (BLINK_BUILT_QUARTER, _HUGEJIT and _EVENTFD_EMU at 0030 builds): BLINK_BUILT at
+- test/runtimes/blink/blink-build.test.cjs (BLINK_BUILT_QUARTER, _HUGEJIT and _EVENTFD_EMU at 0030 builds): BLINK_BUILT at
   0001-0029, 45 tests, 43 pass, 1 fail (this one, its restricted-root leg), 1 skipped; at 0030 as first committed, the
-  same (this test, the new cases). At 0001-0030, with test/build-blink-script.test.cjs: 67 tests, 66 pass, 0 fail, 1
+  same (this test, the new cases). At 0001-0030, with test/runtimes/blink/build-blink-script.test.cjs: 67 tests, 66 pass, 0 fail, 1
   skipped (patch 0022's, NetBSD and OpenBSD only); the same after fix round 2, all four builds at it. BLINK_BUILT at
   the test build above (every rewritten EBADF ENOENT), this test alone: 1 fail (host root, -m).
 - What it compiles to: objcmp.sh (t2e4c's, in the baude-arm64 drop), on linux-x64 (164 objects), 0001-0029 against
@@ -128,7 +128,7 @@ Measured, 2026-12-23 (US Eastern; linux-x64 is baude-dev, Linux 5.15.112, the fi
   disassembly differs only in line-number immediates (the unlink hunk, compiled off Linux only, adds two lines).
   0030 after fix round 1 against 0030 now: overlays.o only; 0001-0029 against 0030 now: open.o, overlays.o and
   syscall.o. Other hosts: not compared (UNVERIFIED).
-Repro: test/blink-build.test.cjs "patch 0030" (test/fixtures/blink/procfddir.c), host root and restricted root,
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0030" (test/fixtures/blink/procfddir.c), host root and restricted root,
 -m and linear.
 diff --git a/blink/open.c b/blink/open.c
 index be94e4c..8dd904e 100644

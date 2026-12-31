@@ -1,5 +1,5 @@
 /* argv0-exec DIR ARGV0 FILE [ARG...]: chdir(DIR), then execv(FILE) with argv[0] set to ARGV0. A HOST program (not
- * a Blink guest), built by test/baude-unpack.test.cjs with the host's cc: it runs a baude, or plain Blink, under an
+ * a Blink guest), built by test/runtimes/blink/baude-unpack.test.cjs with the host's cc: it runs a baude, or plain Blink, under an
  * argv[0] and a start directory of the test's choosing, inside a chroot without /proc as well as outside one.
  * Exits 126 with a message when chdir or execv fails. */
 #include <errno.h>

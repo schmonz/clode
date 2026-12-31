@@ -8,7 +8,7 @@ whatever was there.
 Fix: pop first, then compute the address, then put rsp back until the store is done: x86 leaves rsp alone if the store
 faults, and so did the old code under -m wherever the compiler computed the address first. General code.
 
-Repro: test/fixtures/blink/popmem.c (test/blink-build.test.cjs "patch 0044"): stores 0x1111, 0x66 and 0x77 in three
+Repro: test/fixtures/blink/popmem.c (test/runtimes/blink/blink-build.test.cjs "patch 0044"): stores 0x1111, 0x66 and 0x77 in three
 stack slots, pushes 0x2222 and pops it into the second.
 
 Evidence (2026-12-26), what the three slots hold:

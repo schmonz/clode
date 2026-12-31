@@ -111,11 +111,11 @@ test('limitFor: the default, or a file named in OVERRIDES', () => {
   assert.strictEqual(W.limitFor(path.join(W.REPO, 'test', 'shim', 'unicode-data-fresh.test.cjs')), W.OVERRIDES['test/shim/unicode-data-fresh.test.cjs'].ms);
 });
 
-const soakLimit = W.limitFor(path.join(W.REPO, 'test', 'baude-soak.online.test.cjs'));
+const soakLimit = W.limitFor(path.join(W.REPO, 'test', 'runtimes', 'blink', 'baude-soak.online.test.cjs'));
 test('the baude soak watchdog allows all 100 runs and provisioning the guest', () => {
   const harness = 100 * 120000;  // spawnSync timeout in baude-soak.online.test.cjs
   assert.ok(soakLimit >= harness + 20 * 60000, 'allow 20 minutes for download and assembly before the harness starts');
-  assert.strictEqual(W.limitFor(path.join(W.REPO, 'test', 'blink-claude.online.test.cjs')), W.DEFAULT_LIMIT_MS);
+  assert.strictEqual(W.limitFor(path.join(W.REPO, 'test', 'runtimes', 'blink', 'blink-claude.online.test.cjs')), W.DEFAULT_LIMIT_MS);
 });
 
 test('the Linux Blink job leaves time for serial builds, other tests and upload around the full soak', () => {

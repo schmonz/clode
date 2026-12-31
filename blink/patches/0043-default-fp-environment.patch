@@ -10,7 +10,7 @@ netbsd-11 branch since 2026-09-18). Whatever else starts a process with an unusu
 Fix: SetMxcsr(), which each guest thread calls on its host thread, first does fesetenv(FE_DFL_ENV). General code, no
 #ifdef. It costs a register write per guest thread start, signal and ldmxcsr.
 
-Repro: test/fixtures/blink/denormal.c (test/blink-build.test.cjs "patch 0043"), with test/fixtures/blink/dazshim.c
+Repro: test/fixtures/blink/denormal.c (test/runtimes/blink/blink-build.test.cjs "patch 0043"), with test/fixtures/blink/dazshim.c
 LD_PRELOADed into Blink, which sets the bits before main() on a Linux host.
 
 Evidence (2026-12-26):

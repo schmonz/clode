@@ -11,7 +11,7 @@ const required = {
   engine: ['PINS.md', 'patch-order.cjs', 'patches/', '../scripts/build-tjs.cjs',
     '../test/runtimes/tjs/engine-patch-base.test.cjs', '../test/runtimes/tjs/build-tjs-boot.test.cjs'],
   blink: ['PIN', 'patches/', 'LICENSE.blink', 'LICENSE.musl', '../scripts/build-blink.sh',
-    '../scripts/fetch-musl-loader.sh', '../test/build-blink-script.test.cjs', '../test/blink-build.test.cjs'],
+    '../scripts/fetch-musl-loader.sh', '../test/runtimes/blink/build-blink-script.test.cjs', '../test/runtimes/blink/blink-build.test.cjs'],
   node: ['../deps/clode/node-pin.json', '../scripts/build-naude.mjs', '../scripts/sea-sign.cjs',
     '../libexec/naude-entry.cjs', '../libexec/naude-sea.cjs', '../test/runtimes/node/node-pins-agree.test.cjs',
     '../test/runtimes/node/naude-build.test.cjs', '../test/runtimes/node/naude-entry.test.cjs', '../test/runtimes/node/naude-sea.test.cjs'],

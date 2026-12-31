@@ -36,9 +36,9 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 
-const { why, setup, guest, blinkOpts, buildStatic, runGuest } = require('./blink-harness.cjs');
+const { why, setup, guest, blinkOpts, buildStatic, runGuest } = require('../../blink-harness.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');
 
 function run(c, args) {
@@ -1289,7 +1289,7 @@ test('patch 0031: a host field that does not fit whole, or is empty, is left out
   const bin = buildStatic(t, c, 'unamerel');
   if (!bin) return;
   const so = path.join(c.tmp, 'unameshim.so');
-  const cc = spawnSync('cc', ['-shared', '-fPIC', '-O1', '-o', so, path.join(__dirname, 'fixtures', 'blink', 'unameshim.c')],
+  const cc = spawnSync('cc', ['-shared', '-fPIC', '-O1', '-o', so, path.join(__dirname, '../..', 'fixtures', 'blink', 'unameshim.c')],
     { encoding: 'utf8' });
   if (cc.error) return t.skip(`no host cc to build the uname shim: ${cc.error.message}`);
   assert.strictEqual(cc.status, 0, `cc unameshim.c: ${cc.stderr}`);
@@ -1490,7 +1490,7 @@ test('patch 0043: the guest sees denormals though the host process started with 
   const bin = buildStatic(t, c, 'denormal');
   if (!bin) return;
   const so = path.join(c.tmp, 'dazshim.so');
-  const cc = spawnSync('cc', ['-shared', '-fPIC', '-O1', '-o', so, path.join(__dirname, 'fixtures', 'blink', 'dazshim.c')],
+  const cc = spawnSync('cc', ['-shared', '-fPIC', '-O1', '-o', so, path.join(__dirname, '../..', 'fixtures', 'blink', 'dazshim.c')],
     { encoding: 'utf8' });
   if (cc.error) return t.skip(`no host cc to build dazshim: ${cc.error.message}`);
   assert.strictEqual(cc.status, 0, `cc dazshim.c: ${cc.stderr}`);
@@ -1563,7 +1563,7 @@ test('patch 0052: the flags of scas, lodsl into rax, and maskmovdqu across the e
 
 // rostore.txt is what the fixture prints on x86-64 Linux without Blink.
 test('patch 0054: stores to a read-only page fault as on x86, and change nothing', (t) => {
-  const want = fs.readFileSync(path.join(__dirname, 'fixtures', 'blink', 'rostore.txt'), 'utf8');
+  const want = fs.readFileSync(path.join(__dirname, '../..', 'fixtures', 'blink', 'rostore.txt'), 'utf8');
   fixtureRight(t, 'rostore', new RegExp(`^${want.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
 });
 

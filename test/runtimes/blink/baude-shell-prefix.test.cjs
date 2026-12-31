@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX, BAUDE_PKILL_GUARD } = require('../libexec/clode-launch.cjs');
+const { baudeShellPrefix, baudeShellPrefixPath, BAUDE_SHELL_PREFIX, BAUDE_PKILL_GUARD } = require('../../../libexec/clode-launch.cjs');
 
 const M = ' 2>/dev/null || true && ';
 const U = '{ \\builtin unalias grep; \\builtin unalias rg; \\builtin unalias find; \\builtin unset -f grep rg find; }'

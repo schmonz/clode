@@ -1,7 +1,7 @@
 'use strict';
 // baude-online.cjs — what the online baude tests share: why they skip, fetching real upstream Claude Code at
 // baudePin() (checked against the release manifest), blobulating it into one baude file, and the clean environment
-// a baude run gets. Used by test/blink-claude.online.test.cjs and test/baude-soak.online.test.cjs.
+// a baude run gets. Used by test/runtimes/blink/blink-claude.online.test.cjs and test/runtimes/blink/baude-soak.online.test.cjs.
 // Upstream's bytes are not ours to keep: they live in temp dirs deleted at exit, never cached.
 const assert = require('node:assert');
 const fs = require('node:fs');

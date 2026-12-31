@@ -1,7 +1,7 @@
 Blink 0069: verify the packaged interpreter edit before hashing the original ELF.
 
 Linux x64, BLINK_BUILT=/tmp/tr68b node --test --test-name-pattern=packaged
-test/blink-lift.test.cjs failed with guest identity mismatch on the first unpack.
+test/runtimes/blink/blink-lift.test.cjs failed with guest identity mismatch on the first unpack.
 
 --- a/blink/baude.c
 +++ b/blink/baude.c

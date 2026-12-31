@@ -18,7 +18,7 @@ test('checkout lift accepts --for and requires local inputs', () => {
 });
 
 test('private translation exports a complete verified snapshot once', t => {
-  const { local } = require('../tools/lift/local.cjs');
+  const { local } = require('../../../tools/lift/local.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-local-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const guest = path.join(tmp, 'guest'), map = path.join(tmp, 'map'), out = path.join(tmp, 'one.so');
@@ -64,8 +64,8 @@ test('private translation exports a complete verified snapshot once', t => {
 });
 
 test('a trusted export digest binds the target, guest, map, translator and exact copy', t => {
-  const { acceptTransfer, describe, completed, finish } = require('../tools/lift/switch.cjs');
-  const { local } = require('../tools/lift/local.cjs');
+  const { acceptTransfer, describe, completed, finish } = require('../../../tools/lift/switch.cjs');
+  const { local } = require('../../../tools/lift/local.cjs');
   const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'transfer-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const v = { version: '2.1.353', path: path.join(top, 'guest') };
@@ -109,7 +109,7 @@ test('a trusted export digest binds the target, guest, map, translator and exact
 });
 
 for (const host of ['linux', 'darwin']) test('a private ' + host + ' install copies only tool inputs and requires a new directory', t => {
-  const { install } = require('../tools/lift/install-private.cjs');
+  const { install } = require('../../../tools/lift/install-private.cjs');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-install-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const exe = path.join(dir, 'private-builder');
@@ -143,7 +143,7 @@ test('private export requires an absolute environment override and prefers --bui
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-override-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
   const run = (build, ...args) => spawnSync(process.execPath, [
-    require.resolve('../tools/lift/private-main.cjs'), 'lift', '--guest', 'missing-guest',
+    require.resolve('../../../tools/lift/private-main.cjs'), 'lift', '--guest', 'missing-guest',
     '--map', 'map', '--work', 'work', '--out', 'out', ...args,
   ], { encoding: 'utf8', cwd: tmp, env: { ...process.env, CLODE_LIFT_BUILD: build } });
   assert.match(run('relative').stderr, /absolute CLODE_LIFT_BUILD/);

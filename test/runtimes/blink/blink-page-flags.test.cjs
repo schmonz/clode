@@ -1,7 +1,7 @@
 'use strict';
 const fs = require('node:fs');
 const path = require('node:path');
-const { defineGuard, guardTests } = require('./guard.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
 
 function scan({ patch }) {
   const match = patch.match(/^\+#define PAGE_LANON (0x[0-9a-f]+)/m);
@@ -17,7 +17,7 @@ function scan({ patch }) {
 guardTests(defineGuard({
   name: 'linear-anonymous-page-flag',
   floor: 1,
-  read: () => ({ patch: fs.readFileSync(path.join(__dirname, '..', 'blink', 'patches',
+  read: () => ({ patch: fs.readFileSync(path.join(__dirname, '../../..', 'blink', 'patches',
     '0037-direct-memory-dontneed.patch'), 'utf8') }),
   scan,
   control: () => ({ patch: '+#define PAGE_LANON 0x1000\n' }),

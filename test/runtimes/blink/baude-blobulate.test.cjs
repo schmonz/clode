@@ -1,7 +1,7 @@
 'use strict';
 // baude-blobulate.test.cjs — the JS half of the one-file baude: libexec/baude-blobulate.cjs writes
 // Blink ‖ loader ‖ claude ‖ 96-byte trailer, and readTrailer reads the trailer back. The C half (patch 0005,
-// blink/baude.c) reads the same layout; test/baude-unpack.test.cjs runs the two together. The golden below pins
+// blink/baude.c) reads the same layout; test/runtimes/blink/baude-unpack.test.cjs runs the two together. The golden below pins
 // the layout byte for byte, so neither side can drift alone.
 const test = require('node:test');
 const assert = require('node:assert');
@@ -9,7 +9,7 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { blobulateBaude, readTrailer, TRAILER_SIZE } = require('../libexec/baude-blobulate.cjs');
+const { blobulateBaude, readTrailer, TRAILER_SIZE } = require('../../../libexec/baude-blobulate.cjs');
 
 function tmpdir(t) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'clode-baude-blobulate-'));

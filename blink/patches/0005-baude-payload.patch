@@ -38,7 +38,7 @@ index 0000000..e263eed
 +//   environment only; measured, report-tw1-ob-amd64); its KERN_FILE has the executable's row (KERN_FILE_TEXT, what
 +//   fstat(1) prints as "text"), with a device and an inode, not a path, which a check could compare with the found
 +//   file's fstat(): not built.
-+//   MEASURED 2026-12-22 (plan 2e Task 2, report-t2e2-*.txt; test/baude-unpack.test.cjs argv0-*): before this, with
++//   MEASURED 2026-12-22 (plan 2e Task 2, report-t2e2-*.txt; test/runtimes/blink/baude-unpack.test.cjs argv0-*): before this, with
 +//   /proc/self/exe unopenable, every run refused "cannot open /proc/self/exe (is procfs mounted?)" (linux-x64 in a
 +//   chroot without /proc, as root; NetBSD 11.1 amd64 with procfs unmounted), and OpenBSD 8.0 amd64 stopped at this
 +//   file's #error. After: by absolute path, ./relative, ../relative, a bare name on PATH (empty and relative entries

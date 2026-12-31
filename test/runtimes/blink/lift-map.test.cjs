@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { createHash } = require('node:crypto');
-const { makeMap } = require('../tools/lift/map.cjs');
+const { makeMap } = require('../../../tools/lift/map.cjs');
 const sha = b => createHash('sha256').update(b).digest('hex');
 const base = 0x30000000;
 const guest = Buffer.alloc(512);
@@ -82,7 +82,7 @@ test('an empty load cannot claim file bytes', () => {
 
 test('runtime starts follow padding and cross-segment calls, excluding trailing padding',
   { skip: !process.env.LIFT_RUNTIME }, () => {
-  const { runtime } = require('../tools/lift/candidates.cjs');
+  const { runtime } = require('../../../tools/lift/candidates.cjs');
   assert.equal(runtime(Buffer.from('b0ccccc3', 'hex'), [{ va: 4096, off: 0, size: 4 }],
     process.env.LIFT_RUNTIME), 'rt 1000 2\nrt 1003 1\n');
   const bytes = Buffer.from('cce8fd0f0000cc90ccc39090c3cc', 'hex');
@@ -92,7 +92,7 @@ test('runtime starts follow padding and cross-segment calls, excluding trailing 
 });
 
 test('v6 starts include extended entries and stop before non-executable constants', () => {
-  const { aot } = require('../tools/lift/candidates.cjs');
+  const { aot } = require('../../../tools/lift/candidates.cjs');
   const b = Buffer.alloc(1024);
   b.write('BUNAOT01');
   for (const [i, v] of [1024, 512, 512, 4096, 384].entries())
@@ -124,7 +124,7 @@ test('v6 starts include extended entries and stop before non-executable constant
 });
 
 test('local recordings require both complete workloads and remove their private files', async t => {
-  const { record } = require('../tools/lift/record.cjs');
+  const { record } = require('../../../tools/lift/record.cjs');
   const fs = require('node:fs');
   const path = require('node:path');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'record-test-'));
@@ -179,7 +179,7 @@ test('local recordings require both complete workloads and remove their private 
 });
 
 test('carry only uniquely matched functions, preferring newly recorded weights', () => {
-  const { carry } = require('../tools/lift/carry.cjs');
+  const { carry } = require('../../../tools/lift/carry.cjs');
   const input = (bytes, kind = 'rt', rows = [[0, 3, 2]]) => {
     const g = Buffer.from(guest);
     g.write(bytes, 384, 'hex');
@@ -206,7 +206,7 @@ test('carry only uniquely matched functions, preferring newly recorded weights',
 });
 
 test('a full current map retains every observation before adding historical rows', () => {
-  const { carry } = require('../tools/lift/carry.cjs');
+  const { carry } = require('../../../tools/lift/carry.cjs');
   const g = Buffer.alloc(384 + 65537);
   guest.copy(g);
   g[384] = 1;
@@ -221,7 +221,7 @@ test('a full current map retains every observation before adding historical rows
 });
 
 test('startup comparison requires the expected library throughout both workloads', async t => {
-  const { compare } = require('../tools/lift/check.cjs');
+  const { compare } = require('../../../tools/lift/check.cjs');
   const fs = require('node:fs');
   const path = require('node:path');
   const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'lift-check-'));

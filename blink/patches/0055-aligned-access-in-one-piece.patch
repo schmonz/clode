@@ -14,7 +14,7 @@ Load64() and Store64(). A rep movs of words, dwords or qwords copies element by 
 memcpy() is one access (x86 and arm64) and the operands don't overlap the wrong way: memmove() does those, and bytes
 everywhere.
 
-Repro: test/fixtures/blink/onepiece.c (test/blink-build.test.cjs "patch 0055"): one thread stores 0 and -1 by turns,
+Repro: test/fixtures/blink/onepiece.c (test/runtimes/blink/blink-build.test.cjs "patch 0055"): one thread stores 0 and -1 by turns,
 another loads, with 24 kinds of instruction. On x86-64 and arm64 hosts it's right before the patch too, but for the
 last kind if clang compiled Blink.
 Evidence (2026-12-26, -m, Blink built by plain `zig cc -target riscv64-linux-musl`, under qemu-riscv64):

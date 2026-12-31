@@ -77,7 +77,7 @@ What can still go wrong:
 - A FUTEX_WAKE doesn't reach a waiter in another process where there's no PTHREAD_PROCESS_SHARED, as before, and since
   0057 on no host. That one looks at the word itself, every 50 ms.
 
-Repro: lockfault.c, cases "held" and "killed", and lockholder.c (test/blink-build.test.cjs "patch 0047").
+Repro: lockfault.c, cases "held" and "killed", and lockholder.c (test/runtimes/blink/blink-build.test.cjs "patch 0047").
 Evidence (2026-12-26, linux-x64, gcc), all four modes (-m and linear, with and without -j):
 - held: a lock inc and a lock cmpxchg8b at an odd address on a page with no access, then the same after mprotect.
   Before, linear memory with and without -j: hangs. After: right. (-m: right before and after.)

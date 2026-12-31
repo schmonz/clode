@@ -66,14 +66,14 @@ RWF_NOWAIT on a write the other way round, and looked at flags before an offset'
   overlayfs Blink's output equals the native one except two lines: RWF_APPEND writes natively and is EOPNOTSUPP under
   Blink, and RWF_NOWAIT reading a regular file is EOPNOTSUPP natively there (data on ext4, also /etc/hosts, a bind
   mount from /dev/sda1) and data under Blink.
-- test/blink-build.test.cjs, BLINK_BUILT at 0001-0028: 44 tests, 1 fail (this one), 5 skipped; at the first and
+- test/runtimes/blink/blink-build.test.cjs, BLINK_BUILT at 0001-0028: 44 tests, 1 fail (this one), 5 skipped; at the first and
   second revisions this test fails (the cases above). At this revision (and its quarter-JIT, 4 GB JIT and
-  eventfd-emulation builds), with test/build-blink-script.test.cjs: 66 tests, 65 pass, 0 fail, 1 skipped
+  eventfd-emulation builds), with test/runtimes/blink/build-blink-script.test.cjs: 66 tests, 65 pass, 0 fail, 1 skipped
   (patch 0022's, BSD only).
   Other hosts with this revision: UNVERIFIED (neither built nor run there).
 - What it compiles to: objcmp.sh (t2e4c's, in the baude-arm64 drop), 0001-0028 against 0001-0029, on linux-x64 (164
   objects): syscall.o differs, nothing else (strace.h is also included by strace.c, whose object does not change).
-Repro: test/blink-build.test.cjs "patch 0029" (test/fixtures/blink/preadv2.c), -m and linear.
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0029" (test/fixtures/blink/preadv2.c), -m and linear.
 diff --git a/blink/strace.h b/blink/strace.h
 index bef0edd..08138f5 100644
 --- a/blink/strace.h

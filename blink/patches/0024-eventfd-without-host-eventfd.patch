@@ -5,7 +5,7 @@ Bug: Blink serves eventfd2 only where configure finds eventfd() (0017, HAVE_EVEN
 its event loop, so Claude Code 2.1.353 under baude on OpenBSD died about 6 s in, rc 134 (SIGABRT): "panic: failed to
 create the event loop: errno 38", blink.log "missing syscall 0x122" (report-t2e1-ob-amd64, wall W4).
 
-Repro: test/blink-build.test.cjs "patch 0024" (test/fixtures/blink/eventfd.c, 19 cases with Linux's answers, and 2
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0024" (test/fixtures/blink/eventfd.c, 19 cases with Linux's answers, and 2
 more under `eventfd-static reuse`):
   sh scripts/build-blink.sh OUT && OUT/blink -m eventfd-static && OUT/blink -j eventfd-static
 and, where the host has eventfd(), the emulation forced on (build-blink.sh's test knob):

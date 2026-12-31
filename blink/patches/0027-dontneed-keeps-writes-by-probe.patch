@@ -47,7 +47,7 @@ Measured, 2026-12-22 (plan 2e Task 4c; evidence in the baude-arm64 drop, openbsd
 - Re-soak tier: the new host (OpenBSD amd64). On NetBSD 11 arm64 and Ubuntu arm64 configure's answer is measured
   (above) and the objects were not compared (UNVERIFIED); plan 2e Task 7 soaked every gate host anyway (for 0028),
   100/100 on each.
-Repro: test/blink-build.test.cjs "patch 0027" (configure's answer per host) and the "patch 0007" and "patch 0018"
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0027" (configure's answer per host) and the "patch 0007" and "patch 0018"
 tests, which now run on OpenBSD with NetBSD's expectations (dnstop's no-fds line follows configure.log).
 
 diff --git a/blink/machine.h b/blink/machine.h

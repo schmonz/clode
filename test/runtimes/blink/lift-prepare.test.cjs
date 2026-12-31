@@ -7,7 +7,7 @@ const path = require('node:path');
 const { createHash } = require('node:crypto');
 
 test('the local map producer returns only validated numeric rows and cleans every stage', async t => {
-  const { prepare } = require('../tools/lift/prepare.cjs');
+  const { prepare } = require('../../../tools/lift/prepare.cjs');
   const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'prepare-test-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
   const guest = path.join(top, 'input');
@@ -62,7 +62,7 @@ test('the local map producer returns only validated numeric rows and cleans ever
 });
 
 test('a translated soak requires the same library and distinct logged IDs', () => {
-  const { checkSelection } = require('../tools/lift/check.cjs');
+  const { checkSelection } = require('../../../tools/lift/check.cjs');
   const lib = '/tmp/private/library.so';
   const mode = 'I: memory: page table (asked for)\n';
   const use = 'I:blink/lift.c:586:701047 lift: using ' + lib + '\n';

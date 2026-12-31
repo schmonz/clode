@@ -4,10 +4,10 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { spawnSync, execFileSync } = require('node:child_process');
-const { fixtureArgs, LOADER_NAME } = require('./baude-fixtures.cjs');
-const { sha256Of } = require('../libexec/clode-net.cjs');
-const { clodeDataDir } = require('../libexec/clode-paths.cjs');
-const { config, finish, choose, prepareBatches } = require('../tools/lift/switch.cjs');
+const { fixtureArgs, LOADER_NAME } = require('../../baude-fixtures.cjs');
+const { sha256Of } = require('../../../libexec/clode-net.cjs');
+const { clodeDataDir } = require('../../../libexec/clode-paths.cjs');
+const { config, finish, choose, prepareBatches } = require('../../../tools/lift/switch.cjs');
 
 test('checkout baude runs generated blocks for the selected packaged input', async t => {
   const { LIFT_CHECKOUT_BUILD, BLINK_BUILT } = process.env;
@@ -99,7 +99,7 @@ test('checkout baude runs generated blocks for the selected packaged input', asy
   const nextHash = sha256Of(next.path);
   const map = path.join(root, next.version + '-' + nextHash + '.map');
   fs.writeFileSync(map, nextHash + '\nfunctions-v1\n' + [start, end, 3].join(' ') + '\n');
-  require('../tools/lift/deliver.cjs').mirror(map, mirror);
+  require('../../../tools/lift/deliver.cjs').mirror(map, mirror);
   fs.unlinkSync(map);
   if (process.env.LIFT_PRIVATE_CLODE) {
     const rel = path.join(root, 'releases');
@@ -189,7 +189,7 @@ exit 75
     assert.equal(cross.status, 0, cross.stderr);
     assert.equal(cross.stdout.trim(), choose([next], { ...opts, target: 'netbsd-arm64' }).env.BLINK_LIFT);
     assert.equal(fs.readFileSync(cross.stdout.trim()).readUInt16LE(18), 183);
-    const { transferDigest } = require('../tools/lift/local.cjs');
+    const { transferDigest } = require('../../../tools/lift/local.cjs');
     const prefix = path.basename(path.dirname(cross.stdout.trim()));
     const crossToken = transferDigest(prefix, cross.stdout.trim());
     assert.ok(cross.stderr.split('\n').includes('transfer-sha256=' + crossToken));
@@ -322,7 +322,7 @@ test('private delivery validates a carried cold range across two local releases'
     return t.skip('requires Linux x64 translator and Blink');
   const root = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'carry-lift-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-  const { deliver } = require('../tools/lift/deliver.cjs');
+  const { deliver } = require('../../../tools/lift/deliver.cjs');
   const mirror = path.join(root, 'mirror');
   const env = { CLODE_RELEASES_URL: require('node:url').pathToFileURL(root).href };
   const run = async version => fs.readFileSync(await deliver(BLINK_BUILT, LIFT_CHECKOUT_BUILD,
@@ -349,7 +349,7 @@ test('private worker builds a local startup map without checkout scripts', async
   const opts = { build: path.resolve(LIFT_CHECKOUT_BUILD), work: path.join(root, 'work'),
     stage: root, blink: path.resolve(BLINK_BUILT), target: 'linux-amd64' };
   const v = { path: guest, version };
-  const { schedule } = require('../tools/lift/background.cjs');
+  const { schedule } = require('../../../tools/lift/background.cjs');
   let ran = false;
   assert.ok(schedule(v, opts, (_, args) => {
     const r = spawnSync(LIFT_PRIVATE_CLODE, ['--lift-worker', args.at(-1)], {

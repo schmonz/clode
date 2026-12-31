@@ -570,7 +570,7 @@ test('skip-classes: no class swallows a new skip that only looks like its own', 
   // CI runs this one (suite.yml sets the variable on the Ubuntu row), so a skip of it everywhere is a finding
   assert.deepStrictEqual(classOf(why('runtimes/tjs/build-tjs-cold-provision.test.cjs', /'(opt-in: set CLODE_BUNDLE_INPUTS_ONLINE=1[^']*)'/)), []);
   assert.deepStrictEqual(classOf(why('runtimes/node/naude-smoke.test.cjs', /'(opt-in only: set CLODE_NAUDE_SMOKE=1[^']*)'/)), ['naude-smoke-cost']);
-  assert.deepStrictEqual(classOf(why('build-blink-script.test.cjs', /'(CLODE_OFFLINE=1: fetches ~4 MB from Alpine)'/)), ['musl-loader-download']);
+  assert.deepStrictEqual(classOf(why('runtimes/blink/build-blink-script.test.cjs', /'(CLODE_OFFLINE=1: fetches ~4 MB from Alpine)'/)), ['musl-loader-download']);
 });
 
 // Only the Ubuntu row fetches a vendor checkout, so a gate that skips without one is DARK in every other row until it is
@@ -740,7 +740,7 @@ test('both BSDs must run the native tools under Blink and OpenBSD must also obse
   const net = 'netbsd-x64-blink', open = 'openbsd-x64-blink';
   const jobs = G.JOBS.filter((j) => [net, open].includes(j.id));
   const manifest = { ...G.MANIFEST, jobs, placed: {}, exempt: {} };
-  const blink = 'test/blink-build.test.cjs', launch = 'test/launcher/clode-launch.test.cjs';
+  const blink = 'test/runtimes/blink/blink-build.test.cjs', launch = 'test/launcher/clode-launch.test.cjs';
   const host = 'patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)';
   const real = 'runningProcs with the real ps and fstat sees a copy of sleep started as ./name and by bare name';
   const prune = 'prune-unpack-cache: an old baude run by ./name, bare name or symlink keeps its file and payload (real scan)';
@@ -795,19 +795,19 @@ test('the online Linux job must report each Blink, unpack and loader test by nam
   const suite = G.JOBS.find((j) => j.id === 'test-ubuntu-latest');
   const manifest = { ...G.MANIFEST, jobs: [suite, job], placed: {}, exempt: {} };
   const bsd = rec('patch 0022: host tools run natively (NetBSD x64, OpenBSD x64)', {
-    file: 'test/blink-build.test.cjs', skip: 'NetBSD x64 and OpenBSD x64 only',
+    file: 'test/runtimes/blink/blink-build.test.cjs', skip: 'NetBSD x64 and OpenBSD x64 only',
   });
   const online = [
     rec('blink-builds-and-runs', { file: bsd.file }),
-    rec('baude-soak-p-hello', { file: 'test/baude-soak.online.test.cjs' }),
-    rec('argv0-relative', { file: 'test/baude-unpack.test.cjs' }),
-    rec('creates-land-on-host', { file: 'test/baude-unpack.test.cjs' }),
-    rec('blink -m runs machine-code Claude Code: --version and --help', { file: 'test/blink-claude.online.test.cjs' }),
-    rec('baude-runs-claude', { file: 'test/blink-claude.online.test.cjs' }),
-    rec('baude-state-on-host', { file: 'test/blink-claude.online.test.cjs' }),
-    rec('the real PIN: every fallback musl-loader source yields the pinned loader', { file: 'test/build-blink-script.test.cjs' }),
+    rec('baude-soak-p-hello', { file: 'test/runtimes/blink/baude-soak.online.test.cjs' }),
+    rec('argv0-relative', { file: 'test/runtimes/blink/baude-unpack.test.cjs' }),
+    rec('creates-land-on-host', { file: 'test/runtimes/blink/baude-unpack.test.cjs' }),
+    rec('blink -m runs machine-code Claude Code: --version and --help', { file: 'test/runtimes/blink/blink-claude.online.test.cjs' }),
+    rec('baude-runs-claude', { file: 'test/runtimes/blink/blink-claude.online.test.cjs' }),
+    rec('baude-state-on-host', { file: 'test/runtimes/blink/blink-claude.online.test.cjs' }),
+    rec('the real PIN: every fallback musl-loader source yields the pinned loader', { file: 'test/runtimes/blink/build-blink-script.test.cjs' }),
   ];
-  const offline = online.map((r) => ({ ...r, skip: r.file === 'test/build-blink-script.test.cjs'
+  const offline = online.map((r) => ({ ...r, skip: r.file === 'test/runtimes/blink/build-blink-script.test.cjs'
     ? 'CLODE_OFFLINE=1: fetches ~4 MB from Alpine' : 'CLODE_OFFLINE=1 — the build fetches Blink and the musl apk;' }));
   const input = (rows, result = 'success') => ({ manifest, records: new Map([[suite.id, offline], [id, rows]]),
     needs: { [id]: { result } } });

@@ -30,7 +30,7 @@ mprotect() of a run (the kernel may refuse the whole call for one page, e.g. a M
 writable) is done again page by page (ProtectMugRun()), so, as before 0021, only the pages that fail keep their old
 host protection, and the guest's mprotect() fails as before.
 
-Repro: test/blink-build.test.cjs "patch 0021" (test/fixtures/blink/mugrun.c):
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0021" (test/fixtures/blink/mugrun.c):
   OUT/blink -m mugrun-static churn 64   # under strace -f (Linux) or ktrace (NetBSD), count munmap and mprotect
 maps 64 MiB of a file read-only, mprotects it read-only, maps anonymous memory MAP_FIXED over half and munmaps it.
 

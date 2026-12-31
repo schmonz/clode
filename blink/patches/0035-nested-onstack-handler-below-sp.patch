@@ -30,7 +30,7 @@ leaves that case reachable at all. Blink's SS_AUTODISARM handling (it clears the
 the first on-stack delivery, where Linux disarms the stack for the handler and restores it at sigreturn) is as
 before: read from the code, not measured.
 
-Repro: test/fixtures/blink/signest.c altstack-nested and altstack-nested-epoll_wait (test/blink-build.test.cjs "patch
+Repro: test/fixtures/blink/signest.c altstack-nested and altstack-nested-epoll_wait (test/runtimes/blink/blink-build.test.cjs "patch
 0035"): a 64 KiB alternate stack; SIGALRM's H1 and SIGUSR2's H2 are both SA_ONSTACK; H1 fills 256 bytes of locals,
 tells a child it runs and spins until H2 has run, then checks its locals; the child kill()s SIGUSR2 at the process.
 H1 runs in plain code, or inside epoll_wait. Linux: H2 runs inside H1 and H1's locals are untouched. And

@@ -69,7 +69,7 @@ absolute path of lift-tool and LIFT_NM to llvm-nm or GNU nm. Use an empty
 private directory for LIFT_EXPORT.
 
 ```sh
-LIFT_EXPORT="$private" node --test --test-name-pattern='translator emits' test/lift-tool.test.cjs
+LIFT_EXPORT="$private" node --test --test-name-pattern='translator emits' test/runtimes/blink/lift-tool.test.cjs
 ```
 
 The test exercises four targets. To translate one map yourself, run
@@ -125,7 +125,7 @@ rebound, rebound.map, rebound.so and
 translator.manifest. Use absolute paths and a target-native BLINK_BUILT.
 
 ```sh
-node --test --test-name-pattern='generated blocks run' test/lift-tool.test.cjs
+node --test --test-name-pattern='generated blocks run' test/runtimes/blink/lift-tool.test.cjs
 ```
 
 The harness supplies three SHA-256 digests as BLINK_LIFT_EXPECTED, in
@@ -539,7 +539,7 @@ sh test/fixtures/lift/relocated.sh "$DEST" "$LIFT_EXPORT/linux-x64"
 ```
 
 Use the installed directory as BUILD. The fixture directory comes from
-test/lift-tool.test.cjs. The binaries use $ORIGIN/lib. Keep the install
+test/runtimes/blink/lift-tool.test.cjs. The binaries use $ORIGIN/lib. Keep the install
 trusted and immutable. The manifest includes the three runtime library
 hashes for cache identity. The dynamic loader loads those libraries
 before main. The translator checks the manifest, linker and semantics
@@ -586,7 +586,7 @@ verify it with lift-tool first. Use a private, disposable test area.
 Set LIFT_SOAK_LIBRARY to its absolute path and LIFT_SOAK_EXPECTED to
 the three lowercase SHA-256 digests of the guest, numeric map and
 translator manifest, separated by colons. Run
-`node --test test/baude-soak.online.test.cjs` via big-job with the
+`node --test test/runtimes/blink/baude-soak.online.test.cjs` via big-job with the
 matching BLINK_BUILT. Each run checks the page-table selection and
 requires at least one acceptance, all for the same library with distinct
 logged IDs. Any refusal or retirement fails the check. These log checks establish

@@ -1271,7 +1271,7 @@ const PRODUCTION_GATE_EXCLUSIONS = [
   // 2026-12-19 (baude core, plan 1), three RUNTIME classifiers for the launcher, found gate-shaped by the sweep: each
   // reads a version string, a binary's section table or a route table and throws on an input it cannot place. None
   // runs in a build or judges an artifact clode ships: they decide how the launcher RUNS upstream on this machine, and
-  // are held by test/build/upstream-format.test.cjs, test/machine-code-policy.test.cjs and test/launcher/clode-launch.test.cjs.
+  // are held by test/build/upstream-format.test.cjs, test/runtimes/blink/machine-code-policy.test.cjs and test/launcher/clode-launch.test.cjs.
   { file: 'libexec/upstream-format.cjs',
     because: 'runtime classifier: tells JS-era from machine-code upstream by its container sections for the launcher, '
       + 'and throws on a binary it cannot place; it stops no build and ships nothing' },

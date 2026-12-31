@@ -30,7 +30,7 @@ netbsdnote-align8-static, whose 8-aligned PT_NOTE holds a GNU property note (nam
 the NetBSD note (desc at 24); `readelf -n` lists both. What Linux and glibc do is UNVERIFIED (not measured here).
 Rows for other OSes are added only once measured on a real program of them; namesz is written sizeof("<owner>").
 
-Repro: test/blink-build.test.cjs "patch 0022" (test/fixtures/blink/netbsdnote.S, exec.S):
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0022" (test/fixtures/blink/netbsdnote.S, exec.S):
   BLINK_LOG_FILENAME=log OUT/blink -m exec-static netbsdnote-static   # log: "...: can't emulate: ELF is NetBSD executable"
   OUT/blink -m exec-static /bin/echo hi                               # on NetBSD amd64: prints hi
 The 8-byte note layout: netbsdnote-align8-static, in the "a NetBSD-noted ELF is not emulated" tests.

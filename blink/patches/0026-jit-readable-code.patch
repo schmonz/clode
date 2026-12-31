@@ -19,7 +19,7 @@ way, not copying micro-ops when the code cannot be read, keeps the JIT but every
 UNVERIFIED how much slower; not built.
 
 Repro (OpenBSD 8.0 amd64): with 0001-0025, `blink -m minsd-static plain` exits 139 as above.
-test/blink-build.test.cjs "Blink's own code is readable, which its JIT needs to copy micro-ops (patch 0026)" reads the
+test/runtimes/blink/blink-build.test.cjs "Blink's own code is readable, which its JIT needs to copy micro-ops (patch 0026)" reads the
 built blink's program headers: every PF_X PT_LOAD must have PF_R. Also "the JIT ran" and "bench" (patch 0025's).
 
 Evidence (plan 2e Task 4b, 2026-12-22, report-t2e4b-*.txt in the baude-arm64-drop/openbsd dir; xo.c reads one byte

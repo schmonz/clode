@@ -13,8 +13,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { baudePin } = require('../libexec/machine-code-policy.cjs');
-const { RELEASES, why, fetchClaude, blinkOut, baudeFile, claudeEnv } = require('./baude-online.cjs');
+const { baudePin } = require('../../../libexec/machine-code-policy.cjs');
+const { RELEASES, why, fetchClaude, blinkOut, baudeFile, claudeEnv } = require('../../baude-online.cjs');
 
 // A native linux-x64 run could print exactly the same version and help. Ask the emulator how
 // many instructions it interpreted, as blink-build's signest control does.

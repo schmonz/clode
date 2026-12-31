@@ -50,7 +50,7 @@ path is what every host then runs and every soak tests. A .bss fallback would al
 mapping. Without an in-reach mapping the JIT is off and says so; no measured host got there (below).
 
 Repro: OpenBSD amd64, `blink -Z -m bench-static 20000000` takes as long as `-j`, and -Z shows no jit_hooks_installed.
-test/blink-build.test.cjs "the JIT ran: paths went live ..." and "bench is at least 5x faster ..." (both failed on
+test/runtimes/blink/blink-build.test.cjs "the JIT ran: paths went live ..." and "bench is at least 5x faster ..." (both failed on
 OpenBSD in Task 1 and Task 4a); "a JIT that gets no memory within reach of Blink's code says so once ..." builds
 Blink with BLINK_JIT_MEMORY_SIZE=4294967296 (or takes BLINK_BUILT_HUGEJIT): 4 GB cannot be within 2 GB of the image
 from either side, so the arena is refused and the message must appear once, with -Z's jit_memory_refused, the guest

@@ -62,8 +62,8 @@ const EXEMPT = [
   { file: 'test/build/import-meta-graph.test.cjs', because: 'Math.random makes a scratch file name unique; the file\'s content is fixed' },
   { file: 'test/shim/node-shim-crypto.test.cjs', because: 'the random API is the subject: bounds, call shapes and error classes compared with node, not a generator of inputs' },
   { file: 'test/shim/node-shim-zlib-sync.test.cjs', because: 'an LCG fills an incompressible payload so a compressor has something it cannot shrink; any bytes are the shape' },
-  { file: 'test/baude-soak.test.cjs', because: 'randomBytes makes a process marker unique, so the hang test can find (and count) the stub\'s own grandchildren with ps; it draws no input' },
-  { file: 'test/baude-pkill-guard.test.cjs', because: 'Math.random makes a process tag unique, so a test\'s pkill and pgrep match only its own processes; it draws no input' },
+  { file: 'test/runtimes/blink/baude-soak.test.cjs', because: 'randomBytes makes a process marker unique, so the hang test can find (and count) the stub\'s own grandchildren with ps; it draws no input' },
+  { file: 'test/runtimes/blink/baude-pkill-guard.test.cjs', because: 'Math.random makes a process tag unique, so a test\'s pkill and pgrep match only its own processes; it draws no input' },
   { file: 'test/ci/generator-census-gate.test.cjs', because: 'this gate\'s own fixtures spell the random sources it detects; it draws nothing' },
 ];
 const CENSUS_IN = [

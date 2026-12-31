@@ -3,7 +3,7 @@ Blink 0060: run checked translations, returning to Blink at safe boundaries.
 Before this patch, Blink loads a matching library but runs every guest
 instruction itself. On Linux x86-64, a matching hand-written add translation
 printed 42 rather than 1042 (pet-power-plant, 2026-12-28):
-BLINK_BUILT=b0059v node --test --test-name-pattern="lift: runs the library function" test/blink-lift.test.cjs
+BLINK_BUILT=b0059v node --test --test-name-pattern="lift: runs the library function" test/runtimes/blink/blink-lift.test.cjs
 0 pass, 1 fail; actual "add: 42", expected "add: 1042".
 
 Actor now looks up the guest PC, transfers flags through the ABI, executes the
@@ -16,7 +16,7 @@ Malformed library fields must be aligned before typed access; relocation
 stores use memcpy so an odd target does not invoke undefined C behavior.
 
 Measured on pet-power-plant Linux x86-64, 2026-12-29, build b0060j:
-BLINK_BUILT=b0060j node --test test/blink-lift.test.cjs
+BLINK_BUILT=b0060j node --test test/runtimes/blink/blink-lift.test.cjs
 34 pass, 0 fail, 0 skip (14.9 s); 20 full repetitions: 20/20 pass.
 The short code-protection test was RED on b0060i: change-short printed
 before=1042 after=1042 instead of after=42; it is GREEN on b0060j.

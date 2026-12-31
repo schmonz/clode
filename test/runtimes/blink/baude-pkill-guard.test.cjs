@@ -11,7 +11,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
-const { BAUDE_PKILL_GUARD } = require('../libexec/clode-launch.cjs');
+const { BAUDE_PKILL_GUARD } = require('../../../libexec/clode-launch.cjs');
 
 const isExe = (p) => { try { fs.accessSync(p, fs.constants.X_OK); return fs.statSync(p).isFile(); } catch { return false; } };
 const WIN = process.platform === 'win32';

@@ -6,8 +6,9 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { hostWhy, guestCc, compileGuest, renameLineRe, CROSS_CC } = require('./baude-guest.cjs');
-const { FIXTURES } = require('./baude-fixtures.cjs');
+const BLINK_FIXTURES = path.join(path.dirname(path.dirname(__dirname)), 'fixtures', 'blink');
+const { hostWhy, guestCc, compileGuest, renameLineRe, CROSS_CC } = require('../../baude-guest.cjs');
+const { FIXTURES } = require('../../baude-fixtures.cjs');
 
 test('the gate admits linux x64 and arm64, netbsd x64 and arm64, and openbsd x64, and nothing else', () => {
   assert.strictEqual(hostWhy('linux', 'x64'), null);
@@ -59,7 +60,7 @@ test('compileGuest fails naming BAUDE_GUESTS and the cross packages when both ar
 test('every fixture names a source that exists', () => {
   assert.ok(Object.keys(FIXTURES).length >= 15);
   for (const [name, f] of Object.entries(FIXTURES)) {
-    assert.ok(fs.existsSync(path.join(__dirname, 'fixtures', 'blink', f.src)), `${name}: ${f.src}`);
+    assert.ok(fs.existsSync(path.join(BLINK_FIXTURES, f.src)), `${name}: ${f.src}`);
     assert.match(name, /^[a-z0-9-]+$/);
   }
 });

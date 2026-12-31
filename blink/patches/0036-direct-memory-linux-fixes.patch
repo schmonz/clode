@@ -1,6 +1,6 @@
 blink patch 0036: direct memory handles reservations, fixed tails and executable stacks
 
-Linux x86-64, 2026-12-28: cc -static -O1 -z execstack linmap.c gave six ok lines. Before this patch, Blink -m gave the same lines; direct mode exited 250 at a fixed guest-zero map. With patches 0036-0038, BLINK_BUILT=/work/b node --test --test-name-pattern="patches 0036, 0038" test/blink-build.test.cjs reported 1 pass, 0 fail across four modes. This patch handles the 32 GB reservation, a fixed partial-page tail, and an executable stack during exec.
+Linux x86-64, 2026-12-28: cc -static -O1 -z execstack linmap.c gave six ok lines. Before this patch, Blink -m gave the same lines; direct mode exited 250 at a fixed guest-zero map. With patches 0036-0038, BLINK_BUILT=/work/b node --test --test-name-pattern="patches 0036, 0038" test/runtimes/blink/blink-build.test.cjs reported 1 pass, 0 fail across four modes. This patch handles the 32 GB reservation, a fixed partial-page tail, and an executable stack during exec.
 
 --- a/blink/memorymalloc.c	2026-12-25 16:19:42.499608514 +0000
 +++ b/blink/memorymalloc.c	2026-12-25 16:19:42.501608556 +0000

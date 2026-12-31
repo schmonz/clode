@@ -27,11 +27,11 @@ Evidence (2026-12-20, 2 to 4 lanes running concurrently):
 - the same binary, logging each DONTNEED, zeroing switched by an env var: off 9/12 crashed (8 SIGSEGV, 1 panic),
   on 0/12. One crashing run logged 64 DONTNEED calls; most covered pages holding nonzero bytes.
 - a 48-layout `baude -p hello` soak with this patch: crash 0 (the baseline was 19/100).
-- guest fixture (test/blink-build.test.cjs "patch 0007"): anonymous private page reads 0xab after DONTNEED
+- guest fixture (test/runtimes/blink/blink-build.test.cjs "patch 0007"): anonymous private page reads 0xab after DONTNEED
   without the patch (want 0) and the private file page reads 'X' (want the file's 'F'); with it all read right,
   under -m and in linear mode.
 - (fix round 1) The first version of this patch passed linear mode's whole range to the host madvise() unchecked, and
-  skipped the JIT reset there. Guest fixture (test/blink-build.test.cjs "patch 0007 ... page table"): native Linux
+  skipped the JIT reset there. Guest fixture (test/runtimes/blink/blink-build.test.cjs "patch 0007 ... page table"): native Linux
   prints "jit-reset: ok", "hole: rc=-1 errno=ENOMEM first=0 last=0", "unmapped: rc=-1 errno=ENOMEM", "alive". The
   first version: in linear mode Blink itself died of SIGSEGV, after the madvise of guest 0x500000000000 +
   0x280000000000, which the guest never mapped and whose host addresses include Blink's image (skew 1-5 TiB; which page

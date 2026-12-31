@@ -88,7 +88,7 @@ kept alive past the owner's exit; far larger than this patch. The case it serves
 parent's epoll without exec, is UNVERIFIED in Claude Code; a child that execs closes a CLOEXEC epoll and is
 unaffected.
 
-Repro: test/blink-build.test.cjs "patches 0016, 0017: the epoll fixture passes" (test/fixtures/blink/epoll.c: pipe
+Repro: test/runtimes/blink/blink-build.test.cjs "patches 0016, 0017: the epoll fixture passes" (test/fixtures/blink/epoll.c: pipe
 EPOLLIN with data, socket EPOLLOUT, RDHUP/HUP, MOD, DEL, the errnos, ONESHOT, ET, timeouts 0/50 ms and epoll_pwait2,
 an fd closed and its number reused, a dup2() onto a registered number, SIGALRM during a wait and under a pwait mask, 8 ready fds with maxevents 3, an
 epoll fd across fork, a pipe whose reader has gone (EPOLLOUT|EPOLLERR), a refused TCP connect

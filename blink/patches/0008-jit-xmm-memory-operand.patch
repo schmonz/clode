@@ -25,7 +25,7 @@ Evidence (2026-12-20):
 - bisection: with the JIT switched on only after main-thread syscall 829, still a hang; JIT only before it, no
   hang. Keeping opcode 0F 11 out of JIT paths (and nothing else): 3/3 ok; keeping out 0F 10 or 0F 12-13: hang.
 - with this patch: 3/3 ok at the hang layout.
-- guest fixture (test/blink-build.test.cjs "patch 0008"): a movsd store to the last 8 bytes of a page, then addsd
+- guest fixture (test/runtimes/blink/blink-build.test.cjs "patch 0008"): a movsd store to the last 8 bytes of a page, then addsd
   from it, 20000 times. Without the patch under -m: 19999 stores lost; with the next page unmapped, SIGSEGV
   (rc 139). With it: 0 lost, rc 0. The interpreter and linear mode were right before.
 

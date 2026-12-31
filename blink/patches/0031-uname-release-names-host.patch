@@ -86,15 +86,15 @@ Measured, 2026-12-23 (US Eastern; linux-x64 is baude-dev, Linux 5.15.112-boot2do
   machine "x86_64". uname.c as first committed, compiled there against stub Blink headers (this Mac's clang 6 cannot
   build Blink itself: no <stdatomic.h>) with HAVE_SYSCTL on, gave "4.5.0-blink-1.1.0 on Darwin 13.4.0 x86_64". The
   current uname.c on macOS, and a full Blink build there: UNVERIFIED.
-- test/blink-build.test.cjs "patch 0031" (BLINK_BUILT): at 0001-0030, fails 'no " on " in "4.5.0-blink-1.1.0"'; at
-  0001-0031 passes. With test/build-blink-script.test.cjs, all four builds at 0031 (fix round 1, and again fix
+- test/runtimes/blink/blink-build.test.cjs "patch 0031" (BLINK_BUILT): at 0001-0030, fails 'no " on " in "4.5.0-blink-1.1.0"'; at
+  0001-0031 passes. With test/runtimes/blink/build-blink-script.test.cjs, all four builds at 0031 (fix round 1, and again fix
   round 2): 69 tests, 68 pass, 0 fail, 1 skipped (patch 0022's, NetBSD and OpenBSD only). make.log's "warning:"
   lines on linux-x64 are the same 2 before and after (getcpu.c's _GNU_SOURCE, open.c's frame size), none from
   uname.c or syscall.c.
 - objcmp.sh (t2e4c's, in the baude-arm64 drop), linux-x64, 0001-0030 against 0001-0031: 165 objects, syscall.o
   differs and uname.o is new. 0031 as first committed against fix round 1: syscall.o and uname.o differ; fix round 1
   against fix round 2 (empty fields, kUnameReleaseSize in uname.h): uname.o only.
-Repro: test/blink-build.test.cjs "patch 0031" (the fixture under -m and linear) and "patch 0031: a host field that
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0031" (the fixture under -m and linear) and "patch 0031: a host field that
 does not fit whole ..." (the shim, Linux hosts).
 diff --git a/blink/syscall.c b/blink/syscall.c
 index 2c23995..5cb3967 100644

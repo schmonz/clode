@@ -219,7 +219,7 @@ const HOST_TOOLS = 'patch 0022: host tools run natively (NetBSD x64, OpenBSD x64
 const FILES = {
   // The suite registers these offline. Linux runs every one online, including the three special
   // Blink builds and the unpack tests that need chroot. The existing BSD-only probe stays on BSD.
-  'test/blink-build.test.cjs': {
+  'test/runtimes/blink/blink-build.test.cjs': {
     jobs: ['linux-x64-blink', ...BSD_JOBS.map((j) => j.id)],
     jobSkips: { 'linux-x64-blink': { [HOST_TOOLS]: 'requires a BSD kernel and its native tools' } },
     required: Object.fromEntries(BSD_JOBS.map((j) => [j.id, ['blink-builds-and-runs', HOST_TOOLS]])),
@@ -233,12 +233,12 @@ const FILES = {
     ] },
     select: (name) => OPENBSD_FSTAT.test(name),
   },
-  'test/baude-unpack.test.cjs': { jobs: ['linux-x64-blink'] },
-  'test/baude-soak.online.test.cjs': { jobs: ['linux-x64-blink'], required: { 'linux-x64-blink': ['baude-soak-p-hello'] } },
-  'test/blink-claude.online.test.cjs': { jobs: ['linux-x64-blink'], required: {
+  'test/runtimes/blink/baude-unpack.test.cjs': { jobs: ['linux-x64-blink'] },
+  'test/runtimes/blink/baude-soak.online.test.cjs': { jobs: ['linux-x64-blink'], required: { 'linux-x64-blink': ['baude-soak-p-hello'] } },
+  'test/runtimes/blink/blink-claude.online.test.cjs': { jobs: ['linux-x64-blink'], required: {
     'linux-x64-blink': ['blink -m runs machine-code Claude Code: --version and --help', 'baude-runs-claude', 'baude-state-on-host'],
   } },
-  'test/build-blink-script.test.cjs': { jobs: ['linux-x64-blink'], required: {
+  'test/runtimes/blink/build-blink-script.test.cjs': { jobs: ['linux-x64-blink'], required: {
     'linux-x64-blink': ['the real PIN: every fallback musl-loader source yields the pinned loader'],
   } },
   // node-shim-oracle: added there (task-8, observability Task 5) because the suite cannot run them.

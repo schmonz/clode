@@ -5,11 +5,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const path = require('node:path');
+const BLINK_FIXTURES = path.join(path.dirname(path.dirname(__dirname)), 'fixtures', 'blink');
 const { spawn, spawnSync } = require('node:child_process');
-const { compileGuest } = require('./baude-guest.cjs');
-const { LOADER_NAME, fixtureArgs } = require('./baude-fixtures.cjs');
-const { blobulateBaude } = require('../libexec/baude-blobulate.cjs');
-const { why, setup, guest, blinkOpts } = require('./blink-harness.cjs');
+const { compileGuest } = require('../../baude-guest.cjs');
+const { LOADER_NAME, fixtureArgs } = require('../../baude-fixtures.cjs');
+const { blobulateBaude } = require('../../../libexec/baude-blobulate.cjs');
+const { why, setup, guest, blinkOpts } = require('../../blink-harness.cjs');
 
 function within(b, start, size) {
   return Number.isSafeInteger(start) && Number.isSafeInteger(size)
@@ -132,7 +133,7 @@ function makeLibrary(c, t, kind = 'direct', packaged = false) {
     const hashes = [
       fs.readFileSync(bin),
       Buffer.from(JSON.stringify(entries.map(name => info.symbol(name))) + '\n'),
-      fs.readFileSync(path.join(__dirname, 'fixtures', 'blink', 'lift-test-build.json')),
+      fs.readFileSync(path.join(BLINK_FIXTURES, 'lift-test-build.json')),
     ].map(bytes => createHash('sha256').update(bytes).digest());
     expected = hashes.map(h => h.toString('hex')).join(':');
     const fields = hashes.map(h => '{' + [...h].join(',') + '}').join(',');
@@ -153,7 +154,7 @@ function makeLibrary(c, t, kind = 'direct', packaged = false) {
       : '.long 0\n.long 0\n').join('')
     + '.section .note.GNU-stack,"",@progbits\n');
   const lib = path.join(c.tmp, 'lifthost.so');
-  const src = path.join(__dirname, 'fixtures', 'blink', registers ? 'lifttable.c' : 'lifthost.c');
+  const src = path.join(BLINK_FIXTURES, registers ? 'lifttable.c' : 'lifthost.c');
   const r = spawnSync('cc', ['-shared', '-nostdlib', '-ffreestanding', '-fPIC',
     '-I', c.tmp, '-I', c.out, '-o', lib, src, table], { encoding: 'utf8' });
   if (r.error && r.error.code === 'ENOENT') {

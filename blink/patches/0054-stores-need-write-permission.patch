@@ -34,7 +34,7 @@ table, so a store there still comes through as it did, and still throws the code
 function 200 times, with rep movsb, stosq, movsq, push and fistp, every other time across a page, and runs each 300
 times.
 
-Repro: test/fixtures/blink/rostore.c (test/blink-build.test.cjs "patch 0054"): 34 kinds of store at the start of a
+Repro: test/fixtures/blink/rostore.c (test/runtimes/blink/blink-build.test.cjs "patch 0054"): 34 kinds of store at the start of a
 read-only page or across into one, 63 lines in all. It prints the signal, its code, whether the address is in that
 page, what changed in memory, and rdi, rcx, rsp and ZF where they matter. The test compares that with what Linux on
 x86-64 prints natively.

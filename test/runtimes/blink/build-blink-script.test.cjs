@@ -14,7 +14,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawn, spawnSync } = require('node:child_process');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const BUILD = path.join(REPO, 'scripts', 'build-blink.sh');
 const FETCH = path.join(REPO, 'scripts', 'fetch-musl-loader.sh');
 const NO_POSIX = process.platform === 'win32' ? 'POSIX sh scripts; Windows is plan 3' : false;

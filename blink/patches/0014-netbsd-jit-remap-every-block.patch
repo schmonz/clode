@@ -18,7 +18,7 @@ set it.
 
 Repro (NetBSD 11 arm64, guests cross-built on Linux, test/build-guests.cjs):
   OUT/blink -m -C / $PWD/minsd-static plain
-dies with the assertion above without this patch. test/blink-build.test.cjs "patch 0014": paths go live (blink -Z
+dies with the assertion above without this patch. test/runtimes/blink/blink-build.test.cjs "patch 0014": paths go live (blink -Z
 counts jit_hooks_installed), bench (test/fixtures/blink/bench.c) is at least 5x faster than under -j with the same
 sum, and with the quarter-size JIT the JIT fixtures pass while blocks retire.
 
@@ -31,7 +31,7 @@ evidence dir):
   ... has branches or static memory references", written only while JIT code is made.
 - bench.c (cross-built -O2 -static), `/usr/bin/time -p blink -m -C / bench N`: N=2e7 0.24 s with the JIT, 2.38 s
   interpreted; N=2e8 2.24 s and 24.30 s (10.8x), the same sum (s=6553642677688 at 2e8).
-- test/blink-build.test.cjs (2026-12-20, NetBSD 11.0_RC2 arm64, relayed; guests cross-built on Ubuntu arm64):
+- test/runtimes/blink/blink-build.test.cjs (2026-12-20, NetBSD 11.0_RC2 arm64, relayed; guests cross-built on Ubuntu arm64):
   with 0001-0012 (and a "quarter" build of it, which the define does not change) all 3 "patch 0014" tests FAIL:
   "no JIT path went live", "only 1.0x faster with the JIT (2530 ms vs 2468 ms)", and "control: the quarter JIT
   retires blocks here". With 0001-0015 they pass: bench N=2e7 236 ms vs 2560 ms under -j (10.8x); the quarter-size

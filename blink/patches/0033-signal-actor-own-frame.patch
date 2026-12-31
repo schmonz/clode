@@ -51,7 +51,7 @@ then Blink hung) and by signest.c's altstack-nested cases (the case never finish
 code and, from 0032 on, inside epoll_wait too. Fixed separately, by patch 0035.
 A handler's own edit of its frame's uc_sigmask is still undone by the call's pop (patch 0034's header).
 
-Repro: test/fixtures/blink/signest.c (test/blink-build.test.cjs "patch 0033"): mask {WINCH}; sigsuspend({HUP}) or
+Repro: test/fixtures/blink/signest.c (test/runtimes/blink/blink-build.test.cjs "patch 0033"): mask {WINCH}; sigsuspend({HUP}) or
 epoll_pwait(..., {HUP}) or epoll_wait; SIGALRM's handler H1 tells a child it runs and spins until SIGUSR2's handler has
 run; the child kill()s SIGUSR2 at the process. And the sigsuspend case in a second thread with both signals tgkill'd
 at it. Linux: SIGUSR2's handler runs inside H1, H1's tail runs under {HUP,ALRM} ({WINCH,ALRM} for epoll_wait), the call

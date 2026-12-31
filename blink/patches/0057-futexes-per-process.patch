@@ -33,7 +33,7 @@ time limit or without, and returns 0 if it has changed. Those two are the only o
 - FUTEX_REQUEUE, FUTEX_CMP_REQUEUE, FUTEX_WAKE_OP and the PI operations are EINVAL, and robust lists do nothing, as
   before.
 
-Repro: futexkill.c (test/blink-build.test.cjs "patch 0057"): children with 4 threads in futex calls are killed, up to
+Repro: futexkill.c (test/runtimes/blink/blink-build.test.cjs "patch 0057"): children with 4 threads in futex calls are killed, up to
 100, and after each a new child must end; two children are killed with 60 threads waiting in each, then a wait must
 time out; a wake of private memory must count nobody in a child; and a child waits for a shared word with each kind of
 wait, and two add to a count under a shared mutex and a shared semaphore.

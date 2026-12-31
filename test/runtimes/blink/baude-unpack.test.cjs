@@ -19,11 +19,11 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { hostWhy, compileGuest, renameLineRe } = require('./baude-guest.cjs');
-const { LOADER_NAME, fixtureArgs } = require('./baude-fixtures.cjs');
-const { blobulateBaude, readTrailer } = require('../libexec/baude-blobulate.cjs');
+const { hostWhy, compileGuest, renameLineRe } = require('../../baude-guest.cjs');
+const { LOADER_NAME, fixtureArgs } = require('../../baude-fixtures.cjs');
+const { blobulateBaude, readTrailer } = require('../../../libexec/baude-blobulate.cjs');
 
-const REPO = path.resolve(__dirname, '..');
+const REPO = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(REPO, 'scripts', 'build-blink.sh');
 
 function why() {
@@ -644,7 +644,7 @@ const HOST_PROC_EXE = (() => {
   try { fs.accessSync('/proc/self/exe'); return true; } catch (_) { return false; }
 })();
 const ENOENT_TEXT = 'No such file or directory';  // strerror(ENOENT): glibc, NetBSD and OpenBSD alike
-const ARGV0_EXEC = path.join(__dirname, 'fixtures', 'argv0-exec.c');
+const ARGV0_EXEC = path.join(__dirname, '../..', 'fixtures', 'argv0-exec.c');
 
 // The shared libraries and interpreter a host program needs (copied into the chroot).
 function hostLibs(file) {

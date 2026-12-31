@@ -21,7 +21,7 @@ NetBSD/amd64: dropping the exclusion builds the JIT there too, and 0014's remap 
 NetBSD/amd64 host was run).
 
 Repro (NetBSD 11 arm64): `sh scripts/build-blink.sh OUT && OUT/blink -h`. Without this patch -h has no `-j` (the
-option exists only with HAVE_JIT) and OUT/make.log has no -fno-align-functions. test/blink-build.test.cjs "patch 0013".
+option exists only with HAVE_JIT) and OUT/make.log has no -fno-align-functions. test/runtimes/blink/blink-build.test.cjs "patch 0013".
 
 Evidence (plan 2b spike, NetBSD 11.0_RC2 evbarm on an Apple M1, gcc 12.5.0 nb1 20260119; report-step6.txt in the
 baude-arm64-drop/netbsd evidence dir):
@@ -32,7 +32,7 @@ baude-arm64-drop/netbsd evidence dir):
 - with this patch alone (0001-0013): the build has no NOJIT and applies the JIT's flags, 0 warnings; hello-asm runs,
   but hello-c, minsd and addcf die with rc 134: `blink/jit.c:1678 assertion failed: !Mprotect(addr, size, PROT_READ |
   PROT_EXEC, "jit") (EACCES)`.
-- test/blink-build.test.cjs "patch 0013" (2026-12-20, NetBSD 11.0_RC2 arm64, relayed): with 0001-0012 it FAILS,
+- test/runtimes/blink/blink-build.test.cjs "patch 0013" (2026-12-20, NetBSD 11.0_RC2 arm64, relayed): with 0001-0012 it FAILS,
   "blink -h has no -j, so HAVE_JIT is undefined"; with 0001-0015 it passes. The 0001-0015 build: rc 0, 15 patches,
   0 warnings in make.log.
 

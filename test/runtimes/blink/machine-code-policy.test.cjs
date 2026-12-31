@@ -3,8 +3,8 @@
 // libexec/machine-code-policy.cjs: the restated routing rule, the launcher floor, the baude pin.
 const test = require('node:test');
 const assert = require('node:assert');
-const { defineGuard, guardTests } = require('./guard.cjs');
-const { routeMachineCode, LAUNCHER_FLOOR, checkLauncherFloor, baudePin, baudeRefusal } = require('../libexec/machine-code-policy.cjs');
+const { defineGuard, guardTests } = require('../../guard.cjs');
+const { routeMachineCode, LAUNCHER_FLOOR, checkLauncherFloor, baudePin, baudeRefusal } = require('../../../libexec/machine-code-policy.cjs');
 
 const ALL = ['linux-x64', 'linux-x64-musl', 'linux-arm64', 'darwin-x64', 'darwin-arm64', 'win32-x64', 'win32-arm64'];
 
@@ -102,8 +102,8 @@ const HOSTS = 'Linux x64, Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and Open
 guardTests(defineGuard({
   name: 'one-shot-claude-p-host-list-in-refusal-help-and-man',
   read() {
-    const { SURFACE } = require('../libexec/cli-surface.cjs');
-    const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'man', 'clode.1'), 'utf8');
+    const { SURFACE } = require('../../../libexec/cli-surface.cjs');
+    const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../..', 'man', 'clode.1'), 'utf8');
     return { refusal: baudeRefusal({}), docs: JSON.stringify(SURFACE), man };
   },
   scan({ refusal, docs, man }) {
@@ -126,8 +126,8 @@ const DAEMON_HOSTS = 'Linux arm64, NetBSD 11 arm64, NetBSD 11 amd64 and OpenBSD 
 guardTests(defineGuard({
   name: 'idle-daemon-host-list-in-refusal-help-and-man',
   read() {
-    const { SURFACE } = require('../libexec/cli-surface.cjs');
-    const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'man', 'clode.1'), 'utf8');
+    const { SURFACE } = require('../../../libexec/cli-surface.cjs');
+    const man = require('node:fs').readFileSync(require('node:path').join(__dirname, '../../..', 'man', 'clode.1'), 'utf8');
     return { refusal: baudeRefusal({}), docs: JSON.stringify(SURFACE), man };
   },
   scan({ refusal, docs, man }) {

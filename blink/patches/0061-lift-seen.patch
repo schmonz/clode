@@ -2,7 +2,7 @@ Blink 0061: record executed guest addresses per program and process.
 
 Before this patch BLINK_LIFT_SEEN is ignored. On pet-power-plant Linux x86-64,
 2026-12-29, BLINK_BUILT=b0060j node --test --test-name-pattern="lift: records called"
-test/blink-lift.test.cjs failed 0 pass/1 fail: expected one recording file, found
+test/runtimes/blink/blink-lift.test.cjs failed 0 pass/1 fail: expected one recording file, found
 zero. The recorder bounds its bitmap from executable ELF program headers,
 includes the mapped GNU build id, and writes PREFIX.PID with one bit per guest
 address. Each forked child opens its own file. A write failure ends the run
@@ -16,8 +16,8 @@ is hidden inside a translated function; b0061b instead printed 1042 where the
 combined-env test expected plain 42.
 
 Measured on pet-power-plant Linux x86-64, 2026-12-29, build b0061c:
-BLINK_BUILT=b0061c node --test --test-name-pattern="lift: records|lift: recording|lift: a forked child|lift: forked child" test/blink-lift.test.cjs
-7 pass, 0 fail, 0 skip (3.9 s). The full `node --test test/blink-lift.test.cjs`
+BLINK_BUILT=b0061c node --test --test-name-pattern="lift: records|lift: recording|lift: a forked child|lift: forked child" test/runtimes/blink/blink-lift.test.cjs
+7 pass, 0 fail, 0 skip (3.9 s). The full `node --test test/runtimes/blink/blink-lift.test.cjs`
 passed 41/41 in 23.4 s. A fresh reviewer rechecked signal, fork/thread,
 header completion and library precedence, with no remaining concrete finding.
 

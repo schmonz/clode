@@ -11,7 +11,7 @@ Fix: the operands the right way round; a 64-bit write for lodsl; maskmovdqu find
 and with linear memory tries the second page with a compare-and-swap of what's there, then stores byte by byte. (Not
 with an atomic or of 0: clang makes a plain load of that.)
 
-Repro: test/fixtures/blink/strops.c, and lockfault.c, case "maskmov" (test/blink-build.test.cjs "patch 0052").
+Repro: test/fixtures/blink/strops.c, and lockfault.c, case "maskmov" (test/runtimes/blink/blink-build.test.cjs "patch 0052").
 Evidence (2026-12-26, linux-x64, and linux-arm64 under qemu 10.2.1; -m, with and without -j): natively four lines ending
 in 1; before, four in 0, rc 1; after, four in 1.
   lockfault maskmov, linux-x64: before, 0 with an earlier version of this patch in all four modes; after, 1.

@@ -15,10 +15,10 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 
-const { versionsDir, baudeInputsDir, inputsDir, updateModeFor } = require('../libexec/clode-launch.cjs');
-const { clodeDataDir } = require('../libexec/clode-paths.cjs');
+const { versionsDir, baudeInputsDir, inputsDir, updateModeFor } = require('../../../libexec/clode-launch.cjs');
+const { clodeDataDir } = require('../../../libexec/clode-paths.cjs');
 
-const MAIN = path.join(path.resolve(__dirname, '..'), 'libexec', 'clode-main.cjs');
+const MAIN = path.join(path.resolve(__dirname, '../../..'), 'libexec', 'clode-main.cjs');
 const NO_POSIX = process.platform === 'win32' ? 'shell-script stubs; Windows is plan 3' : false;
 
 const STUB = '#!/bin/sh\nprintf "stub=%s\\n" "$0"\nfor a in "$@"; do printf "arg=%s\\n" "$a"; done\n'

@@ -16,8 +16,8 @@ readelf -h /home/schmonz/lift-green/bench/weakcheck/lifthost.so reported
 ELF64, DYN, x86-64; readelf -r on the same file reported three
 R_X86_64_RELATIVE entries. With this patch's earlier anonymous-map revision,
 the big-job command BLINK_BUILT=/home/schmonz/lift-green/b0059t
-node --test --test-concurrency=1 test/blink-build.test.cjs
-test/blink-lift.test.cjs ended with 83 pass, 0 fail, 6 skip;
+node --test --test-concurrency=1 test/runtimes/blink/blink-build.test.cjs
+test/runtimes/blink/blink-lift.test.cjs ended with 83 pass, 0 fail, 6 skip;
 the lift test alone had 22 pass, 0 fail.
 
 Measured 2026-12-28 on NetBSD 11 arm64: the first Task 4 gate built 59/59
@@ -33,11 +33,11 @@ only failure of 88 tests was the older dnstop descriptor-limit fixture
 (report results-task4-nb-arm64.7VBCBz, cksum 1617996859 5432). After
 correcting that fixture's mode-specific expectation, the exact NetBSD Node
 subset `node --test --test-name-pattern="patch 0018: madvise"
-test/blink-build.test.cjs` passed 5/5 with BLINK_BUILT set to the patched
+test/runtimes/blink/blink-build.test.cjs` passed 5/5 with BLINK_BUILT set to the patched
 build (report dnstop-tree5-nb-arm64.Y1on2T, cksum 3751130474 3226).
 On Linux x86-64, the final loader build b0059v passed the 22 targeted lift
 tests with BLINK_BUILT=/home/schmonz/lift-green/b0059v
-node --test --test-concurrency=1 test/blink-lift.test.cjs.
+node --test --test-concurrency=1 test/runtimes/blink/blink-lift.test.cjs.
 On macOS 10.9 x86-64, the final Blink build4 accepted the Linux-built ELF
 library in direct mode ("add: 7", rc0, one "lift: using" line) and refused it
 in -m mode (same stdout and rc, one "needs memory kind 1" line).

@@ -35,7 +35,7 @@ finished, the count never starts, and jit_staged_flushes stays 0, so only hosts 
 at most 44 ns a staged run, same measurement). (The 360 ns figure, 7.2 s / 2e7, is a bench iteration, not a staged run.)
 
 Repro (NetBSD 11.1 amd64): `OUT/blink -m bench-static 20000000` takes as long as `OUT/blink -j -m bench-static
-20000000`. test/blink-build.test.cjs "bench is at least 5x faster with the JIT than with -j".
+20000000`. test/runtimes/blink/blink-build.test.cjs "bench is at least 5x faster with the JIT than with -j".
 
 Evidence (plan 2d Task 4, temporary Fusion VM t2d4: NetBSD 11.1 amd64, 4 vCPU, security.pax.mprotect.enabled=1
 global=1; guests built in baude-dev; report-t2d4-nb-amd64.txt in the baude-arm64-drop/netbsd evidence dir):

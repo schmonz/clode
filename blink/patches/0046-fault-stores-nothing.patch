@@ -9,7 +9,7 @@ instruction that had its operand and then threw for another reason.
 Fix: AbandonOp(), called where Blink() and blinkenlights land after an exception, next to UnmuteJit(), which does the
 same for the JIT. It clears stashaddr.
 
-Repro: test/fixtures/blink/lockfault.c, case "stale" (test/blink-build.test.cjs "patch 0046"): a store across two
+Repro: test/fixtures/blink/lockfault.c, case "stale" (test/runtimes/blink/blink-build.test.cjs "patch 0046"): a store across two
 pages, then a store to the last 4 bytes of a page that has no page after it. The page must stay as it was.
 Evidence (2026-12-26, linux-x64, -m, with and without -j): natively four lines ending in 1. Before, "mov that faults
 stores nothing: 0", and the same for lock add. After, 1. (The two cmpxchg8b lines are right without this patch until

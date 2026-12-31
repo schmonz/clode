@@ -2,7 +2,7 @@
 # Build the pinned, patched Blink and extract the pinned musl loader.
 #   sh scripts/build-blink.sh OUTDIR
 # Produces OUTDIR/blink, OUTDIR/liftabi.h, OUTDIR/LICENSE.blink, OUTDIR/musl/lib/ld-musl-x86_64.so.1, OUTDIR/musl/LICENSE.musl, and
-# OUTDIR/make.log (the build's log: test/blink-build.test.cjs reads it for what patch 0001 lets through), and
+# OUTDIR/make.log (the build's log: test/runtimes/blink/blink-build.test.cjs reads it for what patch 0001 lets through), and
 # OUTDIR/configure.log (what configure found: the tests read which way patch 0027's probe went).
 # Env: BLINK_SRC  an existing Blink checkout to use instead of fetching (it is copied, never modified;
 #                 if it is a git checkout its HEAD must still equal the pinned commit).

@@ -1,7 +1,7 @@
 blink patch 0063: choose page tables for a register-only baude library
 
 Linux x64, 2026-12-30: BLINK_BUILT=/tmp/b1 node --test
---test-name-pattern='^lift: table' test/blink-lift.test.cjs passed the raw
+--test-name-pattern='^lift: table' test/runtimes/blink/blink-lift.test.cjs passed the raw
 Blink case but the packaged guest printed 42 instead of 1042. The memory
 choice precedes guest loading and therefore also the final guest ID check.
 

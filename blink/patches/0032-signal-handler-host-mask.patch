@@ -58,7 +58,7 @@ it). Measured with a scratch fixture (sigroute.c, not committed): a SIGCHLD that
 second thread waits for it in sigsuspend is delivered natively (20 of 20) and not within 3 s under Blink 0001-0031,
 -m. A separate bug; not the stall (above), and not fixed here.
 
-Repro: test/fixtures/blink/handmask.c (test/blink-build.test.cjs "patch 0032"): a thread blocks in epoll_wait,
+Repro: test/fixtures/blink/handmask.c (test/runtimes/blink/blink-build.test.cjs "patch 0032"): a thread blocks in epoll_wait,
 epoll_pwait, ppoll, poll, pselect6, select, nanosleep, read of a pipe, or sigsuspend; the main thread sends it
 SIGUSR1, whose handler waits in sigsuspend for SIGUSR2, which the main thread sends next. Linux: the handler wakes,
 returns, and the call ends with EINTR. And test/fixtures/blink/signest.c's "longjmp" and "thread-in-handler" cases,

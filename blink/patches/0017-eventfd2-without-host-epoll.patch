@@ -9,7 +9,7 @@ and 0002's SysEventfd2 and its syscall row move out of the epoll block, under HA
 On Linux both are set, so nothing changes there. Any other host whose configure finds eventfd() (FreeBSD 13 and
 later, by its documentation) gets the row too: UNVERIFIED. On NetBSD the eventfd is polled through 0016's epoll over kqueue.
 
-Repro: test/blink-build.test.cjs "eventfd2-works" (hello.S efd) and the "eventfd" case of the epoll fixture (eventfd(3,
+Repro: test/runtimes/blink/blink-build.test.cjs "eventfd2-works" (hello.S efd) and the "eventfd" case of the epoll fixture (eventfd(3,
 EFD_CLOEXEC|EFD_NONBLOCK), a write of 4, EPOLLIN, a read of the sum 7, then EAGAIN; EFD_SEMAPHORE reads 1 each).
   sh scripts/build-blink.sh OUT && OUT/blink hello-static efd && OUT/blink -m epoll-static
 

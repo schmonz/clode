@@ -16,7 +16,7 @@ waiting on it are in place (UpdateJitHookUnlocked, and SetJitHookUnlocked to aba
 and UpdateJitHook() had no other caller left, so their unlocked versions (added by 0010 for FinishJit()) replace them.
 A host with rwx memory never stages a path, so this changes nothing there.
 
-Repro: test/blink-build.test.cjs "patch 0015", with a quarter-size JIT (BLINK_JIT_MEMORY_SIZE=8126464, patch 0014):
+Repro: test/runtimes/blink/blink-build.test.cjs "patch 0015", with a quarter-size JIT (BLINK_JIT_MEMORY_SIZE=8126464, patch 0014):
   BLINK_JIT_MEMORY_SIZE=8126464 sh scripts/build-blink.sh OUTQ && OUTQ/blink -m jitstage-static
 jitstage (test/fixtures/blink/jitstage.c): 4 threads make new code and re-run recent code whose paths jump straight
 into older ones, so the JIT retires blocks all the time (about 30000 per run).

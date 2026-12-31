@@ -16,7 +16,7 @@ Fix: LockFence() in bus.h, a seq_cst fence, and nothing on x86 hosts, where thes
 
 Repro: a store-buffering litmus test on an arm64 CPU: both threads store to a word of their own with the instruction,
 then load the other's; both reading 0 is forbidden. qemu on an x86 host can't show it, so there is no test in
-test/blink-build.test.cjs.
+test/runtimes/blink/blink-build.test.cjs.
 
 Evidence (Apple M1, NetBSD 11.0_RC2 arm64 VM, 4 CPUs, 2026-12-25; about a second per test):
 - without this patch, linear memory: sb-xchg 112014 forbidden outcomes, sb-xadd 106874, sb-lock-stack 21129,

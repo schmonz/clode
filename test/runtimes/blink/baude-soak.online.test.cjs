@@ -7,14 +7,14 @@
 // under Blink), and the harness itself is SIGKILLed if it overruns N runs' worth of time.
 // Each run gets a different PAD length, so the soak covers 48 stack layouts (see RUNNER).
 // Plan 2a Task 4's Blink patches (0007-0010) brought it from 61/100 to 100/100 (docs/baude-reliability.md, "Final
-// soak"). Online, Linux x64 or arm64, like test/blink-claude.online.test.cjs.
+// soak"). Online, Linux x64 or arm64, like test/runtimes/blink/blink-claude.online.test.cjs.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
-const { REPO, why, baudeFile, claudeEnv } = require('./baude-online.cjs');
+const { REPO, why, baudeFile, claudeEnv } = require('../../baude-online.cjs');
 
 const SOAK = path.join(REPO, 'scripts', 'baude-soak.sh');
 const LAYOUTS = 48;
@@ -110,8 +110,8 @@ test('baude-soak-p-hello', async (t) => {
     t.diagnostic(seconds(rows));
     assert.strictEqual(Number(m[1]), n, `the soak ran ${m[1]} of ${n}:\n${breakdown(rows, runs)}`);
     if (library) {
-      const { checkSelection } = require('../tools/lift/check.cjs');
-      const { read } = require('../tools/lift/record.cjs');
+      const { checkSelection } = require('../../../tools/lift/check.cjs');
+      const { read } = require('../../../tools/lift/record.cjs');
       for (let i = 1; i <= n; i++)
         checkSelection(read(path.join(runs, String(i).padStart(10, '0') + '.log'), 16 * 1024 * 1024).toString(), library, 'run ' + i);
       t.diagnostic('translation selection verified in ' + n + ' runs');
