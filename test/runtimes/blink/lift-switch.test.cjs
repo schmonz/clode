@@ -6,8 +6,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const sha = x => createHash('sha256').update(x).digest('hex');
+const NO_POSIX = process.platform === 'win32' ? 'POSIX-only lift tooling (uid/mode 0700 checks)' : false;
 
-test('only a completed matching translation switches the selected version', t => {
+test('only a completed matching translation switches the selected version', { skip: NO_POSIX }, t => {
   const { choose, finish } = require('../../../tools/lift/switch.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'switch-test-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -51,7 +52,7 @@ test('only a completed matching translation switches the selected version', t =>
   assert.equal(select().selected, old);
 });
 
-test('checkout schedules a missing translation without waiting or sharing its terminal', async t => {
+test('checkout schedules a missing translation without waiting or sharing its terminal', { skip: NO_POSIX }, async t => {
   const { schedule, worker, supervise } = require('../../../tools/lift/background.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'bg-test-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -96,7 +97,7 @@ test('checkout schedules a missing translation without waiting or sharing its te
   assert.equal(calls, 4);
 });
 
-test('first batch serves a fresh install and never displaces an older completed release', t => {
+test('first batch serves a fresh install and never displaces an older completed release', { skip: NO_POSIX }, t => {
   const { choose, finish, prepareBatches } = require('../../../tools/lift/switch.cjs');
   const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'batches-'));
   t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));

@@ -7,8 +7,9 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { createHash } = require('node:crypto');
 const sha = text => createHash('sha256').update(text).digest('hex');
+const NO_POSIX = process.platform === 'win32' ? 'POSIX-only lift tooling (uid/mode 0700 checks)' : false;
 
-test('release staging checks versions, preserves working maps and keeps only numeric data', async t => {
+test('release staging checks versions, preserves working maps and keeps only numeric data', { skip: NO_POSIX }, async t => {
   const { stage } = require('../../../tools/lift/stage.cjs');
   const top = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'stage-test-'));
   t.after(() => fs.rmSync(top, { recursive: true, force: true }));
@@ -68,7 +69,7 @@ test('release staging checks versions, preserves working maps and keeps only num
   await assert.rejects(invoke(fake), /invalid map/);
 });
 
-test('private watcher queues one delivery at a time and recovers after an unavailable release', async t => {
+test('private watcher queues one delivery at a time and recovers after an unavailable release', { skip: NO_POSIX }, async t => {
   const { watch } = require('../../../tools/lift/watch.cjs');
   const { stage } = require('../../../tools/lift/stage.cjs');
   const { mirror } = require('../../../tools/lift/deliver.cjs');
