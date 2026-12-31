@@ -177,26 +177,6 @@
    ]
   }
  },
- "process.stderr (value)": {
-  "r.ctor": {
-   "cause": "DIFF-STDIO-CLASS",
-   "on": [
-    "darwin",
-    "linux",
-    "win32"
-   ]
-  }
- },
- "process.stdout (value)": {
-  "r.ctor": {
-   "cause": "DIFF-STDIO-CLASS",
-   "on": [
-    "darwin",
-    "linux",
-    "win32"
-   ]
-  }
- },
  "zlib.constants (value)": {
   "r.ZLIB_VERNUM": {
    "cause": "DIFF-MISSING-MEMBERS",

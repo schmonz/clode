@@ -140,6 +140,18 @@ function makeWriteStream(fd, writeFn) {
   s.uncork = function () {};
   s.destroy = function () { return this; };
   s.setDefaultEncoding = function () { return this; };
+  // node picks stdout/stderr's class from libuv's guess at the fd: a pipe or socket is a net.Socket.
+  const guess = globalThis.__tjs_guess_handle;
+  const kind = typeof guess === 'function' ? guess(fd) : null;
+  if (kind === 'pipe' || kind === 'tcp') {
+    Object.setPrototypeOf(s, require('node:net').Socket.prototype);
+    s.readable = false;
+    s.destroyed = false;
+    s.connecting = false;
+    s._sock = null;
+    s._refed = true;
+    s._writableState = { length: 0, ending: false, finished: false, needDrain: false, highWaterMark: 16384 };
+  }
   return s;
 }
 // isTerminal detection: see internal/terminal-fd.cjs for the empirically-found
