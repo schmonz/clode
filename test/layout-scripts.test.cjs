@@ -24,9 +24,6 @@ const pending = {
     ccache-launcher.cjs cosmocc-pin.cjs depscan-verdict.cjs engine-api-floor.cjs
     engine-patch-base.cjs fetch-musl-loader.sh file-prefix-map.cjs oracle-native-version.cjs
     patch-hunks.cjs provision-bundle-inputs.cjs provision-bundle-inputs.sh tjs-source-reset.cjs`,
-  release: `
-    build-templates-manifest.mjs floored-asset-name.cjs pin-refresh.cjs templates-drift.mjs
-    trust-key.cjs upstream-release-notes.mjs`,
 };
 
 const flat = new Set([...anchors, ...Object.values(pending).join(' ').trim().split(/\s+/)]);

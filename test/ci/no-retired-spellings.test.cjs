@@ -1034,6 +1034,12 @@ const RETIRED_PATHS = new Set([
   'scripts/runner-labels.cjs',
   'scripts/suite-rows.cjs',
   'scripts/upstream-drift-check.mjs',
+  'scripts/build-templates-manifest.mjs',
+  'scripts/floored-asset-name.cjs',
+  'scripts/pin-refresh.cjs',
+  'scripts/templates-drift.mjs',
+  'scripts/trust-key.cjs',
+  'scripts/upstream-release-notes.mjs',
   // Add newly retired paths here.
 ]);
 
