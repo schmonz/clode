@@ -420,6 +420,194 @@ const RETIRED_PATHS = new Set([
   'test/tjs-timer-clock.test.cjs',
   'test/tjs-tls-trust.test.cjs',
   'test/tls-cacert-pem.test.cjs',
+  'test/buffer-base64url.test.cjs',
+  'test/bun-file.test.cjs',
+  'test/bun-hash-xxhash.test.cjs',
+  'test/bun-serve-listen.test.cjs',
+  'test/bun-shim-ant-gap.test.cjs',
+  'test/bun-shim-cell-segmenter.test.cjs',
+  'test/bun-shim-gzip-sha256.test.cjs',
+  'test/bun-shim-sql-guard.test.cjs',
+  'test/bun-shim-vm-context-global.test.cjs',
+  'test/bun-shim-which.test.cjs',
+  'test/bun-slice-ansi-arity.test.cjs',
+  'test/bun-sqlite.test.cjs',
+  'test/bunffi.test.cjs',
+  'test/connect-family-pooled.test.cjs',
+  'test/connect-family.test.cjs',
+  'test/connect-refusal-wording.test.cjs',
+  'test/fetch-proxy.test.cjs',
+  'test/fetch-redirect.test.cjs',
+  'test/node-shim-agentic.test.cjs',
+  'test/node-shim-api-batch2.test.cjs',
+  'test/node-shim-api-surface-gate.test.cjs',
+  'test/node-shim-async-fs-nonblocking.test.cjs',
+  'test/node-shim-async-hooks.test.cjs',
+  'test/node-shim-buffer-codec.test.cjs',
+  'test/node-shim-buffer-global.test.cjs',
+  'test/node-shim-buffer-isascii.test.cjs',
+  'test/node-shim-buffer-isutf8.test.cjs',
+  'test/node-shim-buffer-lite.test.cjs',
+  'test/node-shim-build-host.test.cjs',
+  'test/node-shim-bun-version.test.cjs',
+  'test/node-shim-bundle-extract.test.cjs',
+  'test/node-shim-bunshim.test.cjs',
+  'test/node-shim-callable.test.cjs',
+  'test/node-shim-child-process.test.cjs',
+  'test/node-shim-cloexec.test.cjs',
+  'test/node-shim-connect-multiple.test.cjs',
+  'test/node-shim-connecting.test.cjs',
+  'test/node-shim-constants.test.cjs',
+  'test/node-shim-core.test.cjs',
+  'test/node-shim-crypto.test.cjs',
+  'test/node-shim-differential.test.cjs',
+  'test/node-shim-dns-resolver.test.cjs',
+  'test/node-shim-env-read-cost.test.cjs',
+  'test/node-shim-env.test.cjs',
+  'test/node-shim-esm.test.cjs',
+  'test/node-shim-exclusive-create.test.cjs',
+  'test/node-shim-execve.test.cjs',
+  'test/node-shim-fetch-input.test.cjs',
+  'test/node-shim-filehandle-surface.test.cjs',
+  'test/node-shim-fs-2-1-330.test.cjs',
+  'test/node-shim-fs-copyfile-mkdtemp.test.cjs',
+  'test/node-shim-fs-engine-floor.test.cjs',
+  'test/node-shim-fs-errno.test.cjs',
+  'test/node-shim-fs-error-path.test.cjs',
+  'test/node-shim-fs-exclusive-win32.test.cjs',
+  'test/node-shim-fs-extra.test.cjs',
+  'test/node-shim-fs-fd-ops.test.cjs',
+  'test/node-shim-fs-fd-variants.test.cjs',
+  'test/node-shim-fs-glob.test.cjs',
+  'test/node-shim-fs-noinherit.test.cjs',
+  'test/node-shim-fs-nonblock.test.cjs',
+  'test/node-shim-fs-opendir.test.cjs',
+  'test/node-shim-fs-owner-statfs-sync.test.cjs',
+  'test/node-shim-fs-path-args.test.cjs',
+  'test/node-shim-fs-readdir.test.cjs',
+  'test/node-shim-fs-readlink.test.cjs',
+  'test/node-shim-fs-readsync-args.test.cjs',
+  'test/node-shim-fs-stat-identity.test.cjs',
+  'test/node-shim-fs-stat-nothrow.test.cjs',
+  'test/node-shim-fs-stat-types.test.cjs',
+  'test/node-shim-fs-statfs.test.cjs',
+  'test/node-shim-fs-stream-close.test.cjs',
+  'test/node-shim-fs-streams.test.cjs',
+  'test/node-shim-fs-utime-sync.test.cjs',
+  'test/node-shim-fs-walk.test.cjs',
+  'test/node-shim-fs-watch.test.cjs',
+  'test/node-shim-fs.test.cjs',
+  'test/node-shim-getuid.test.cjs',
+  'test/node-shim-handle-dump.test.cjs',
+  'test/node-shim-helper.test.cjs',
+  'test/node-shim-http-client.test.cjs',
+  'test/node-shim-http-proxy.test.cjs',
+  'test/node-shim-http-server.test.cjs',
+  'test/node-shim-http.test.cjs',
+  'test/node-shim-https-write-sizes.test.cjs',
+  'test/node-shim-intl.test.cjs',
+  'test/node-shim-ip.test.cjs',
+  'test/node-shim-large-output.test.cjs',
+  'test/node-shim-loader.test.cjs',
+  'test/node-shim-member-behavior.test.cjs',
+  'test/node-shim-mkdirp.test.cjs',
+  'test/node-shim-net-client.test.cjs',
+  'test/node-shim-net-server.test.cjs',
+  'test/node-shim-net.test.cjs',
+  'test/node-shim-newmods.test.cjs',
+  'test/node-shim-os-devnull.test.cjs',
+  'test/node-shim-os-machine.test.cjs',
+  'test/node-shim-os-priority-native.test.cjs',
+  'test/node-shim-os-priority.test.cjs',
+  'test/node-shim-path-cosmo.test.cjs',
+  'test/node-shim-path.test.cjs',
+  'test/node-shim-platform.test.cjs',
+  'test/node-shim-probe.test.cjs',
+  'test/node-shim-process-gaps.test.cjs',
+  'test/node-shim-process-ids-memory.test.cjs',
+  'test/node-shim-process-report.test.cjs',
+  'test/node-shim-readline.test.cjs',
+  'test/node-shim-resource-usage.test.cjs',
+  'test/node-shim-roundtrip-oracle.test.cjs',
+  'test/node-shim-roundtrip.test.cjs',
+  'test/node-shim-run-fixture.test.cjs',
+  'test/node-shim-signals.test.cjs',
+  'test/node-shim-spawn-event.test.cjs',
+  'test/node-shim-stack.test.cjs',
+  'test/node-shim-staged-graph.test.cjs',
+  'test/node-shim-stdin-piped.test.cjs',
+  'test/node-shim-stream-duplex.test.cjs',
+  'test/node-shim-stream-finished.test.cjs',
+  'test/node-shim-stream.test.cjs',
+  'test/node-shim-system-error-name.test.cjs',
+  'test/node-shim-system-error-shape.test.cjs',
+  'test/node-shim-timer-unref.test.cjs',
+  'test/node-shim-timers-handle.test.cjs',
+  'test/node-shim-tls-options.test.cjs',
+  'test/node-shim-tls-secure-context.test.cjs',
+  'test/node-shim-toolchain.test.cjs',
+  'test/node-shim-truncate.test.cjs',
+  'test/node-shim-tty-execve.test.cjs',
+  'test/node-shim-tty-isatty-stdio.test.cjs',
+  'test/node-shim-tty.test.cjs',
+  'test/node-shim-tui-boot-walls.test.cjs',
+  'test/node-shim-uncaught.test.cjs',
+  'test/node-shim-url-file-path.test.cjs',
+  'test/node-shim-util-types.test.cjs',
+  'test/node-shim-util.test.cjs',
+  'test/node-shim-uv-errors.test.cjs',
+  'test/node-shim-vflag-regex.test.cjs',
+  'test/node-shim-vfs.test.cjs',
+  'test/node-shim-vm-isolation.test.cjs',
+  'test/node-shim-vm-job-realm.test.cjs',
+  'test/node-shim-vm-module.test.cjs',
+  'test/node-shim-vm.test.cjs',
+  'test/node-shim-wall-tripwires.test.cjs',
+  'test/node-shim-walls.test.cjs',
+  'test/node-shim-writable-final.test.cjs',
+  'test/node-shim-ws-client.test.cjs',
+  'test/node-shim-x509.test.cjs',
+  'test/node-shim-zlib-sync.test.cjs',
+  'test/node-sqlite-shim.test.cjs',
+  'test/rg-entry.test.cjs',
+  'test/rg-files.test.cjs',
+  'test/rg-multiline.test.cjs',
+  'test/rg-native-line-scans.test.cjs',
+  'test/rg-native-resolution.test.cjs',
+  'test/rg-native.test.cjs',
+  'test/rg-no-follow-any.test.cjs',
+  'test/rg-probe-value-flags.test.cjs',
+  'test/rg-recorded-spelling.test.cjs',
+  'test/rg-regex.test.cjs',
+  'test/rg-spawn.test.cjs',
+  'test/rg-stream.test.cjs',
+  'test/rg-text-max-count.test.cjs',
+  'test/rg-to-ugrep.test.cjs',
+  'test/rg-walk.test.cjs',
+  'test/shim-bun-parity.test.cjs',
+  'test/shim-companions.test.cjs',
+  'test/shim-differential-proc-self.test.cjs',
+  'test/shim-errno-from-libuv.test.cjs',
+  'test/shim-fidelity.test.cjs',
+  'test/shim-surface.test.cjs',
+  'test/snapshot-rewrite.test.cjs',
+  'test/spawn.test.cjs',
+  'test/sync-fs-one-implementation.test.cjs',
+  'test/text-probe.test.cjs',
+  'test/text-strip-ansi.test.cjs',
+  'test/text-utils.test.cjs',
+  'test/ucd.test.cjs',
+  'test/undici.test.cjs',
+  'test/unicode-data-fresh.test.cjs',
+  'test/unicode-text.test.cjs',
+  'test/url-characterization.test.cjs',
+  'test/websocket-oracle.test.cjs',
+  'test/websocket.test.cjs',
+  'test/win-shim-guards.test.cjs',
+  'test/win-sync-guards.test.cjs',
+  'test/ws-module-proxy.test.cjs',
+  'test/zlib-axios-oracle.test.cjs',
+  'test/zlib-zstd-stream-gap.test.cjs',
   // Add newly retired paths here.
 ]);
 
@@ -433,6 +621,26 @@ function readPaths() {
   });
 }
 
+// Keep historical evidence byte-for-byte until the next recording. Ignore
+// only the measured number of single-driver fields on these two rigs.
+function withoutHistoricalDrivers(rel, src) {
+  const limits = new Map([
+    ['test/fidelity/matrix/results/darwin-x64-10.9.jsonl', 127],
+    ['test/fidelity/matrix/results/netbsd-arm64.jsonl', 128],
+  ]);
+  if (!limits.has(rel)) return src;
+  const remaining = new Map([
+    ['node-shim-differential.test.cjs', limits.get(rel)],
+    ['node-shim-member-behavior.test.cjs', 6],
+    ['shim-surface.test.cjs', 29],
+  ]);
+  return src.replace(/"driverFiles":\["test\/([\w-]+\.test\.cjs)"\]/g, (field, name) => {
+    if (!remaining.get(name)) return field;
+    remaining.set(name, remaining.get(name) - 1);
+    return '';
+  });
+}
+
 // Literal spellings, not computed code. Normalize regexp and Windows
 // separators, literal concatenation and consecutive path.join arguments.
 // Resolve local imports from the caller, independent of the host platform.
@@ -440,7 +648,7 @@ function scanPaths(files, retired = RETIRED_PATHS) {
   const findings = [];
   for (const { rel, src } of files) {
     if (retired.has(rel)) findings.push(`${rel}: retired filename`);
-    const text = src.replace(/-\r?\n\s*\/\/\s*/g, '-')
+    const text = withoutHistoricalDrivers(rel, src).replace(/-\r?\n\s*\/\/\s*/g, '-')
       // Treat regexp word boundaries as delimiters before normalizing Windows paths.
       .replace(/\\+[bB](?=(?:test|scripts)\\*\/|[^\w.-]|$)/g, ' ')
       .replace(/\\+([./-])/g, '$1').replace(/\\+/g, '/')
@@ -495,4 +703,14 @@ test('each retired path spelling independently fails, including nested imports a
   }
   assert.deepStrictEqual(scanPaths([{ rel: 'test/new/a.cjs',
     src: "require('./old.test.cjs') // test/new/old.test.cjs or test/old.test.cjs.bak" }], retired).findings, []);
+});
+
+test('only the recorded matrix driver fields can name the old shim tests', () => {
+  const rel = 'test/fidelity/matrix/results/darwin-x64-10.9.jsonl';
+  const old = 'test/' + ['node', 'shim', 'differential.test.cjs'].join('-');
+  const record = JSON.stringify({ driverFiles: [old] }) + '\n';
+  assert.deepEqual(scanPaths([{ rel, src: record.repeat(127) }]).findings, []);
+  for (const file of [{ rel, src: record.repeat(128) }, { rel, src: old }, { rel: 'other.jsonl', src: record }]) {
+    assert.equal(scanPaths([file]).findings.length, 1);
+  }
 });
