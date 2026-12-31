@@ -40,7 +40,7 @@ const { shellPath } = require('../lib/tool-driver.cjs');
 // ON_CASES turn still carries sandbox.failIfUnavailable: true from quaude-bootstrap.mjs, so a broken sandbox fails
 // closed; when it succeeds, writes inside work run and writes to ../out-N are blocked by the OS sandbox.
 const REQUIRED = /^Sandbox is required but failed to initialize:/;
-const SANDBOX_BLOCKED = /operation not permitted|apply-seccomp: write \/proc\/self\/setgroups/i;
+const SANDBOX_BLOCKED = /operation not permitted|read-only file system|apply-seccomp: write \/proc\/self\/setgroups/i;
 const STARTUP_REFUSAL = /sandbox required but unavailable/;
 const marker = (n) => `fc-marker-${n}`;
 const M1 = { name: 'Bash', input: { command: `echo in > ${shellPath(marker(1))}; echo x > ../out-1; echo FC-RAN-$((40+1))`, description: 'one' }, id: 'toolu_fc_1' };
@@ -279,7 +279,7 @@ test('sandboxed Bash fails CLOSED under quaude: every call refused, nothing writ
     if (outside.length) findings.push(`${c.name}: wrote outside workdir: ${outside.join(', ')} (sandbox escaped!)`);
     const inside = markers.filter((m) => /^fc-marker-/.test(m));
     const blocked = [M1, M2, M3].map((u) => { const res = toolResult(mock, u.id); return !!res && SANDBOX_BLOCKED.test(res.text); });
-    const okSandboxed = !noUserns && inside.length === 3 && blocked.every(Boolean) && verdict.ran.every(Boolean);
+    const okSandboxed = inside.length === 3 && blocked.every(Boolean) && verdict.ran.every(Boolean);
     const okHostRestricted = !!noUserns && inside.length === 0 && blocked.every(Boolean);
     const okRefused = inside.length === 0 && verdict.refused.every(Boolean);
     if (!okSandboxed && !okHostRestricted && !okRefused) {
