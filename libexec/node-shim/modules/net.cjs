@@ -215,7 +215,9 @@ class Socket extends EventEmitter {
     this.bytesRead = 0;
     this.bytesWritten = 0;
     this._host = null;      // the current dial's name, before address resolution
+    this._pipe = false;     // true for a Unix-domain / named-pipe socket
     this._sock = null;      // the engine's socket, once connected
+    this._handle = null;    // { fd } while open, matching upstream's r._handle.fd lookup
     this._writer = null;
     this._chunks = [];      // read, not yet handed to anyone
     // node's readableFlowing: null (nobody asked yet), true, false (paused); listeners outlive a connection
@@ -242,7 +244,17 @@ class Socket extends EventEmitter {
   }
   _connectWith(opts, cb, event = 'connect') {
     this._refuse(opts);
-    if (opts.path) throw optionError('net.connect', 'path', 'the engine dials TCP only (no unix-domain socket)');
+    if (opts.path) {
+      if (typeof opts.path !== 'string') {
+        throw coded(TypeError, 'The "options.path" property must be of type string', 'ERR_INVALID_ARG_TYPE');
+      }
+      if (this.destroyed) this._fresh();
+      if (cb) this.once(event, cb);
+      this._pipe = true;
+      this.connecting = true;
+      this._opening(this._openPipe(opts.path), (e) => pipeError(e, 'connect', opts.path));
+      return this;
+    }
     if (opts.port === undefined) throw coded(TypeError, 'The "options" or "port" or "path" argument must be specified', 'ERR_MISSING_ARGS');
     const port = typeof opts.port === 'string' && opts.port.trim() === '' ? NaN : typeof opts.port === 'number' || typeof opts.port === 'string' ? Number(opts.port) : NaN;
     if (!(Number.isInteger(port) && port >= 0 && port < 65536)) {
@@ -292,6 +304,31 @@ class Socket extends EventEmitter {
     this._startReading(info.readable.getReader());
     this._send();
   }
+  async _openPipe(sockPath) {
+    if (this.destroyed) return;
+    if (typeof PipeSocket !== 'function') {
+      const e = new Error('node-shim: this engine has no PipeSocket (rebuild it: ./build.sh --only engine.compile)');
+      e.code = 'ERR_CLODE_ENGINE_FLOOR';
+      throw e;
+    }
+    this.connecting = true;
+    const dial = this._dialled = new AbortController();
+    const over = () => this.destroyed || this._dialled !== dial;
+    let sock, info;
+    try {
+      sock = new PipeSocket(sockPath, { signal: dial.signal });
+      info = await sock.opened;
+    } catch (e) {
+      if (over()) return;
+      throw e;
+    }
+    if (over()) { try { sock.close(); } catch { /* already closed */ } return; }
+    this._cutTls = false;
+    this._take(sock, info);
+    this._connected(info);
+    this._startReading(info.readable.getReader());
+    this._send();
+  }
   _connected() { emitTo(this, 'connect'); emitTo(this, 'ready'); }
   // An accepted connection.
   _attach(tcp, server) {
@@ -309,13 +346,16 @@ class Socket extends EventEmitter {
   _take(sock, info, writer = info.writable.getWriter()) {
     this._sock = sock;
     this._writer = writer;
+    this._handle = typeof sock.fileno === 'number' && sock.fileno >= 0 ? { fd: sock.fileno } : null;
     this.connecting = false;
-    this.remoteAddress = info.remoteAddress;
-    this.remotePort = info.remotePort;
-    this.remoteFamily = String(info.remoteAddress).includes(':') ? 'IPv6' : 'IPv4';
-    this.localAddress = info.localAddress;
-    this.localPort = info.localPort;
-    this.localFamily = String(info.localAddress).includes(':') ? 'IPv6' : 'IPv4';
+    if (!this._pipe) {
+      this.remoteAddress = info.remoteAddress;
+      this.remotePort = info.remotePort;
+      this.remoteFamily = String(info.remoteAddress).includes(':') ? 'IPv6' : 'IPv4';
+      this.localAddress = info.localAddress;
+      this.localPort = info.localPort;
+      this.localFamily = String(info.localAddress).includes(':') ? 'IPv6' : 'IPv4';
+    }
     if (!this._refed) sock.unref();
     this._touch();
   }
@@ -556,6 +596,7 @@ class Socket extends EventEmitter {
     this._clearTimer();
     if (this._dialled && !this._sock) this._dialled.abort();
     if (this._sock) { try { this._sock.close(); } catch { /* already closed */ } }
+    this._handle = null;
     this._more();
     const lost = this._jobs.splice(0).map((j) => j.cb).filter(Boolean).concat(this._endCbs.splice(0));
     const server = this._server;
@@ -614,6 +655,26 @@ Object.defineProperty(Socket.prototype, Symbol.for('clode.net.socket'), { value:
 // refused by name. net.createServer keeps the sandbox's refusal below: the sandbox is the caller that reaches it, and
 // it is not supported yet (test/shim/node-shim-net.test.cjs).
 // Accepted connections are the net.Socket above.
+function pipeError(e, syscall, sockPath) {
+  const code = (e && typeof e.code === 'string' && e.code) || (syscall === 'connect' ? 'ECONNFAILED' : 'EUNKNOWN');
+  const text = String((e && e.message) || '').replace(/^[A-Z0-9_]+: /, '').trim() || 'unknown error';
+  const errno = require('node:os').constants.errno[code];
+  const err = coded(Error, `${syscall} ${code}${syscall === 'listen' ? `: ${text}` : ''} ${sockPath}`, code);
+  if (typeof errno === 'number') err.errno = -errno;
+  err.syscall = syscall;
+  err.address = sockPath;
+  return err;
+}
+function enginePipeServerFloor() {
+  if (typeof PipeServerSocket === 'function' && Object.getOwnPropertyDescriptor(PipeServerSocket.prototype, 'boundAddress')
+    && typeof PipeServerSocket.prototype.unref === 'function') return;
+  const e = new Error('node-shim: this engine binds no Unix-domain server synchronously (it predates '
+    + 'txiki-pipe-uds-peercred.patch), so net.Server cannot listen on a path; rebuild it: '
+    + './build.sh --only engine.compile');
+  e.code = 'ERR_CLODE_ENGINE_FLOOR';
+  require('../internal/engine-floor-log.cjs').engineFloorLog(e.message);
+  throw e;
+}
 function engineServerFloor() {
   if (typeof TCPServerSocket === 'function' && Object.getOwnPropertyDescriptor(TCPServerSocket.prototype, 'boundAddress')
     && typeof TCPServerSocket.prototype.unref === 'function') return;
@@ -640,8 +701,19 @@ class Server extends EventEmitter {
   listen(...args) {
     let opts = args[0];
     let cb = args.find((a) => typeof a === 'function');
-    if (typeof opts !== 'object' || opts === null) opts = { port: args[0], host: typeof args[1] === 'string' ? args[1] : undefined };
-    if (opts.path !== undefined) throw new Error('quaude does not support the sandbox yet: net.Server listening on a unix socket');
+    if (typeof opts !== 'object' || opts === null) {
+      opts = typeof args[0] === 'string' && !(Number(args[0]) >= 0)
+        ? { path: args[0] }
+        : { port: args[0], host: typeof args[1] === 'string' ? args[1] : undefined };
+    }
+    if (opts.path !== undefined) {
+      if (typeof opts.path !== 'string' || !opts.path.length) {
+        throw coded(TypeError, 'The "options.path" property must be a non-empty string', 'ERR_INVALID_ARG_VALUE');
+      }
+      if (cb) this.once('listening', cb);
+      setTimeout(() => this._listenPipe(opts.path, opts.backlog), 0);
+      return this;
+    }
     const host = opts.host === undefined || opts.host === 'localhost' ? (opts.host ? '127.0.0.1' : '::') : opts.host;
     if (!isIP(host)) throw new Error(`node-shim: net.Server#listen on a host name (${host}) is not supported; use an IP address`);
     if (cb) this.once('listening', cb);
@@ -682,6 +754,34 @@ class Server extends EventEmitter {
       }
     }, (e) => this.emit('error', e));
   }
+  _listenPipe(sockPath, backlog) {
+    enginePipeServerFloor();
+    let pipe;
+    try {
+      pipe = new PipeServerSocket(sockPath, { backlog });
+    } catch (e) {
+      process.nextTick(emitListenErrorNT, this, pipeError(e, 'listen', sockPath));
+      return;
+    }
+    this._tcp = pipe;
+    if (!this._refed) pipe.unref();
+    const b = pipe.boundAddress;
+    this._addr = (b && b.localAddress) || sockPath;
+    this.listening = true;
+    process.nextTick(() => this.emit('listening'));
+    pipe.opened.then(async ({ readable }) => {
+      const accept = readable.getReader();
+      for (;;) {
+        let r;
+        try { r = await accept.read(); } catch { break; }
+        if (r.done) break;
+        if (!this.listening) { try { r.value.close(); } catch { /* */ } continue; }
+        const sock = new Socket();
+        sock._pipe = true;
+        sock._attach(r.value, this);
+      }
+    }, (e) => this.emit('error', e));
+  }
   address() { return this._addr; }
   close(cb) {
     const was = this.listening;
@@ -707,12 +807,7 @@ function connect(...args) {
   if (opts.timeout) socket.setTimeout(opts.timeout);
   return socket.connect(opts, cb);
 }
-// An honest THROWING stub (grep-native sandbox round 3, USER ruling M1: name the gap), never a fake server. Claude
-// Code's sandbox initialization calls this for its proxies; absent, the bundle's refusal read "...failed to
-// initialize: not a function". Now it names what is missing: "Sandbox is required but failed to initialize: quaude
-// does not support the sandbox yet: net.createServer". Nothing listens, so the peer-credential daemon behind the same
-// call stays unreachable (test/shim/bun-shim-ant-gap.test.cjs).
-function createServerUnsupported() { throw new Error('quaude does not support the sandbox yet: net.createServer'); }
+function createServer(options, listener) { return new Server(options, listener); }
 
 // node's process-wide Happy Eyeballs defaults, the ones node-shim's http client connects by
 // (internal/connect-multiple.cjs).
@@ -726,7 +821,7 @@ module.exports = {
   isIP, isIPv4, isIPv6, BlockList, Socket, Server, Stream: Socket,
   setDefaultAutoSelectFamily, getDefaultAutoSelectFamily,
   setDefaultAutoSelectFamilyAttemptTimeout, getDefaultAutoSelectFamilyAttemptTimeout,
-  connect, createConnection: connect, createServer: createServerUnsupported,
+  connect, createConnection: connect, createServer,
 };
 // tls.connect reads its arguments and shapes its errors as net.connect does (modules/tls.cjs).
 Object.defineProperty(module.exports, '_internals', { value: { connectError, connectArgs }, enumerable: false });

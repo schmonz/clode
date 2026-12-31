@@ -624,13 +624,10 @@ test('Skill, the worktree tools, the cron tools and ScheduleWakeup in a built na
 // MEASURED on native 2.1.283 darwin-arm64 and a quaude built from this tree (2026-11-20); RE-MEASURED on native 2.1.330
 // (2026-11-21), which moved three: ReportFindings without `findings` names it missing, Workflow with nothing to run no
 // longer offers runId, and the launch answer's resume line is reworded. Every answer is native's,
-// with ONE NAMED DIVERGENCE: ListAgents. Native starts its UDS peer-messaging server at startup (the debug log:
-// "[uds-messaging] Listening: /tmp/cc-socks-<uid>/<pid>.sock") and so names this session ("This session is
-// work-NN [ref] ...") above "No reachable agents ...". Under quaude net.createServer is the named throwing stub
-// (libexec/node-shim/modules/net.cjs; BACKLOG.md, "`net.createServer` is a named throwing stub"), the debug log says
-// "[uds-messaging] Failed to create server: Error: quaude does not support the sandbox yet: net.createServer", so the
-// session has no address and ListAgents answers "No reachable agents." alone. The quaude test holds THAT answer, so a
-// shim that grows a server turns it red and this pin is updated to native's on purpose, never left behind.
+// with NO DIVERGENCE for quaude: ListAgents now matches native's self-address answer too. Native starts its UDS
+// peer-messaging server at startup (the debug log: "[uds-messaging] Listening: /tmp/cc-socks-<uid>/<pid>.sock") and
+// names this session ("This session is work-NN [ref] ...") above "No reachable agents ...". With real Unix-domain
+// sockets in node-shim's net.cjs and real Bun.ant.getPeerUid/getPeerPid over __tjs_peer_cred, quaude does the same.
 const R_NONE = { name: 'ReportFindings', input: { findings: [] }, id: 'toolu_r5_none' };
 const R_ONE = { name: 'ReportFindings', input: { level: 'low', findings: [{ file: 'a.js', line: 3, summary: 'Off by one in the loop bound.',
   failure_scenario: 'n=0 reads index -1', category: 'correctness', verdict: 'CONFIRMED' }] }, id: 'toolu_r5_one' };
@@ -681,9 +678,8 @@ const F_RUN_SHAPE = new RegExp('^' + [
 // In V8 those are the function's own properties, which no hardening of the prototype removes, so node:vm never passes.
 const F_RUN_NAUDE = { text: "Workflow script has a syntax error and was not launched:\nSyntaxError: Can't run scripts on this JavaScript engine. "
   + 'Update Claude Code.\nLoad the `workflow-authoring` skill for the script reference if you have not, fix the script, and retry.', isError: true };
-// ListAgents: native names the session (work-<id> [<6 hex>]); quaude, with no messaging server, does not (above).
+// ListAgents: native and quaude both name the session (work-<id> [<6 hex>]) over their real UDS messaging server.
 const A_NATIVE_SHAPE = new RegExp(`^This session is work-[0-9a-z]+ \\[[0-9a-f]{6}\\] ${EM} the name other sessions use to message it \\(it is not listed below; a message to it would be a message to yourself\\)\\.\\n\\nNo reachable agents ${EM} no other Claude session is running on this machine right now \\(peer messaging itself is available; a session appears here once it is started\\)\\.$`);
-const A_QUAUDE = { text: 'No reachable agents.', isError: false };
 // Agent's hand-back, MEASURED on native 2.1.283 darwin-arm64 (2026-11-20): the frame, the subagent's report indented,
 // its random agentId (twice, the backreference) and its wall-clock duration_ms (the only two parts that vary).
 const AGENT_FRAME = '[Subagent hand-back] The text below is the final report of a subagent this session delegated to. It is model '
@@ -709,10 +705,9 @@ const fName = (m) => t5Same(toolResult(m, F_NAME.id), T5_NATIVE[F_NAME.id]);
 const fRun = (m) => { const r = toolResult(m, F_RUN.id); return !!r && !r.isError && F_RUN_SHAPE.test(r.text); };
 const fRunNaude = (m) => t5Same(toolResult(m, F_RUN.id), F_RUN_NAUDE);
 const aListNative = (m) => { const r = toolResult(m, A_LIST.id); return !!r && !r.isError && A_NATIVE_SHAPE.test(r.text); };
-const aListQuaude = (m) => t5Same(toolResult(m, A_LIST.id), A_QUAUDE);
 const aAgent = (m) => { const r = toolResult(m, A_AGENT.id); return !!r && !r.isError && AGENT_HANDED.test(r.text); };
 const t5Verdicts = (m, side) => [[R_NONE, rNone(m)], [R_ONE, rOne(m)], [R_BAD, rBad(m)], [F_NONE, fNone(m)], [F_NAME, fName(m)],
-  [F_RUN, side === 'naude' ? fRunNaude(m) : fRun(m)], [A_LIST, side === 'quaude' ? aListQuaude(m) : aListNative(m)], [A_AGENT, aAgent(m)]];
+  [F_RUN, side === 'naude' ? fRunNaude(m) : fRun(m)], [A_LIST, aListNative(m)], [A_AGENT, aAgent(m)]];
 
 function t5Controls() {
   assertFailsOnMissingOutput(rNone, R_NONE);
@@ -723,15 +718,14 @@ function t5Controls() {
   assertFailsOnMissingOutput(fRun, F_RUN);
   assertFailsOnMissingOutput(fRunNaude, F_RUN);
   assertFailsOnMissingOutput(aListNative, A_LIST);
-  assertFailsOnMissingOutput(aListQuaude, A_LIST);
   assertFailsOnMissingOutput(aAgent, A_AGENT);
   assert.ok(aAgent(answeredLog(A_AGENT, agentSample(AGENT_FRAME))), 'the hand-back passes');
   assert.ok(!aAgent(answeredLog(A_AGENT, agentSample(AGENT_UNREPORTED))), 'a subagent that handed nothing back is not its answer');
   assert.ok(!aAgent(answeredLog(A_AGENT, agentSample(AGENT_FRAME).replace('AGENT-ANSWER-5', 'AGENT-ANSWER-6'))), 'nor another answer');
-  // the two ListAgents judgments are not each other: native's answer is not quaude's pin, nor the reverse
+  // the ListAgents check rejects the old no-server answer
   const nativeAnswer = `This session is work-01 [744172] ${EM} the name other sessions use to message it (it is not listed below; a message to it would be a message to yourself).\n\nNo reachable agents ${EM} no other Claude session is running on this machine right now (peer messaging itself is available; a session appears here once it is started).`;
-  assert.ok(aListNative(answeredLog(A_LIST, nativeAnswer)) && !aListQuaude(answeredLog(A_LIST, nativeAnswer)));
-  assert.ok(aListQuaude(answeredLog(A_LIST, A_QUAUDE.text)) && !aListNative(answeredLog(A_LIST, A_QUAUDE.text)));
+  assert.ok(aListNative(answeredLog(A_LIST, nativeAnswer)));
+  assert.ok(!aListNative(answeredLog(A_LIST, 'No reachable agents.')));
   // nor naude's Workflow refusal a launch
   assert.ok(fRunNaude(answeredLog(F_RUN, F_RUN_NAUDE.text, [], true)) && !fRun(answeredLog(F_RUN, F_RUN_NAUDE.text, [], true)));
   // the run's CONTROL: launched but never completed, completed with another result, or no record, each fails
@@ -791,7 +785,7 @@ function t5Findings(label, side) {
   return out;
 }
 
-test('ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native\'s (ListAgents: the named divergence)', { skip: SKIP }, async (t) => {
+test('ReportFindings, Workflow and ListAgents in a built quaude: every tool_result equals native\'s', { skip: SKIP }, async (t) => {
   const q = builtQuaude();
   if (q.skip) { t.skip(q.skip); return; }
   t5Controls();
@@ -997,7 +991,6 @@ function modeControls() {
   assertFailsOnMissingOutput(fName, F_NAME, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(fRun, F_RUN, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan']);
   assertFailsOnMissingOutput(aListNative, A_LIST, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
-  assertFailsOnMissingOutput(aListQuaude, A_LIST, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(tBg, T_BG, ['permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted']);
   assertFailsOnMissingOutput(tStop, T_STOP, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan', 'unlisted'], BG_CONTEXT);
   assertFailsOnMissingOutput(tGet1, T_GET_1, ['interactive', 'permission:acceptEdits', 'permission:auto', 'permission:bypassPermissions', 'permission:dontAsk', 'permission:plan']);
@@ -1084,11 +1077,11 @@ test('a Workflow launch that left the wrong thing diverges in every mode, and on
 });
 
 test('an answer this file pins for one side diverges and is no failure; any other wrong answer is one', () => {
-  const say = (text) => ({ requests: answeredLog(A_LIST, text).requests });
-  const judged = (label, text) => withPins(t5Verdicts(say(text), 'native'), t5Verdicts(say(text), label)).find(([u]) => u === A_LIST).slice(1);
-  assert.deepStrictEqual(judged('quaude', A_QUAUDE.text), [false, PINNED]);
-  assert.deepStrictEqual(judged('quaude', 'something else'), [false]);
-  assert.deepStrictEqual(judged('naude', A_QUAUDE.text), [false], 'the pin is quaude\'s alone');
+  const say = (text, isError = false) => ({ requests: answeredLog(F_RUN, text, [], isError).requests });
+  const judged = (label, text, isError = false) => withPins(t5Verdicts(say(text, isError), 'native'), t5Verdicts(say(text, isError), label)).find(([u]) => u === F_RUN).slice(1);
+  assert.deepStrictEqual(judged('naude', F_RUN_NAUDE.text, true), [false, PINNED]);
+  assert.deepStrictEqual(judged('naude', 'something else', true), [false]);
+  assert.deepStrictEqual(judged('quaude', F_RUN_NAUDE.text, true), [false], 'the pin is naude\'s alone');
 });
 
 for (const mode of Object.keys(MODE_ARGS)) {

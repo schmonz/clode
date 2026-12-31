@@ -91,6 +91,7 @@ const TXIKI_PATCH_ORDER = [
   'txiki-fetch-redirect.patch',               // fetch's redirects are whatwg fetch's, as node's and Bun's: no Authorization/Cookie/Proxy-Authorization/Host to another origin, 301/302 change a POST alone, body headers go with the body, a 3xx that leads nowhere is the answer, Response.redirected. http-client.js/fetch.js/response.js; after fetch-proxy, fetch-abort-reason and fetch-url-input: LAST
   'txiki-dns-resolver.patch',                 // DNS bindings in mod_dns.c, after netbsd-portability
   'txiki-tls-transport.patch',                // handle-free mbedTLS client sessions over existing streams, after tls-ip-name (mod_tls.c)
+  'txiki-pipe-uds-peercred.patch',            // sync PipeServerSocket bind/boundAddress, BaseStreamSocket#fileno, and __tjs_peer_cred(fd) for real UDS + Bun.ant.getPeerUid/getPeerPid
 ];
 
 // Keep the dependency patches in name order. The regexp-capture-u16 hunk edits

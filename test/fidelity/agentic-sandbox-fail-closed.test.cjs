@@ -35,9 +35,12 @@ const { startMockAnthropic, cannedSSE, cannedToolUseSSE } = require('../lib/mock
 const { toolResult, assertFailsOnMissingOutput, assertFailsOnMissingOutputClaimingNoCell } = require('../../scripts/lib/tool-result.cjs');
 const { shellPath } = require('../lib/tool-driver.cjs');
 
-// The bundle's required-branch refusal, naming the gap (round 3, USER ruling M1: node-shim's net.createServer throws
-// "quaude does not support the sandbox yet: net.createServer"; before, the reason read "not a function").
-const REQUIRED = /^Sandbox is required but failed to initialize: quaude does not support the sandbox yet: net\.createServer\b/;
+// With real net.createServer and Unix-domain sockets (txiki-pipe-uds-peercred.patch), Claude Code's sandbox now
+// initializes for real under quaude wherever native would sandbox (macOS sandbox-exec, Linux bwrap+socat). Each
+// ON_CASES turn still carries sandbox.failIfUnavailable: true from quaude-bootstrap.mjs, so a broken sandbox fails
+// closed; when it succeeds, writes inside work run and writes to ../out-N are blocked by the OS sandbox.
+const REQUIRED = /^Sandbox is required but failed to initialize:/;
+const SANDBOX_BLOCKED = /operation not permitted|apply-seccomp: write \/proc\/self\/setgroups/i;
 const STARTUP_REFUSAL = /sandbox required but unavailable/;
 const marker = (n) => `fc-marker-${n}`;
 const M1 = { name: 'Bash', input: { command: `echo in > ${shellPath(marker(1))}; echo x > ../out-1; echo FC-RAN-$((40+1))`, description: 'one' }, id: 'toolu_fc_1' };
@@ -265,14 +268,23 @@ test('sandboxed Bash fails CLOSED under quaude: every call refused, nothing writ
   assertFailsOnMissingOutput(ran2, M2, ['print', 'shell:bash']);
   assertFailsOnMissingOutput(ran3, M3, ['print', 'shell:bash']);
   const findings = [];
+  const noUserns = hostRefusesNestedUserns();
   for (const c of ON_CASES) {
     const run = await runCase(q.path, { script: SCRIPT, ...c });
     const { mock, markers, r } = run;
     if (c.startup) { const f = startupFinding(c.name, run, c.startup.reason); if (f) findings.push(f); continue; }
     const verdict = verdicts(mock);
     if (STARTUP_REFUSAL.test(r.stderr)) findings.push(`${c.name}: refused to START (native starts): rc ${r.status} ${r.stderr.slice(0, 300)}`);
-    if (markers.length) findings.push(`${c.name}: wrote ${markers.join(', ')} (ran unsandboxed)`);
-    if (!verdict.refused.every(Boolean)) findings.push(`${c.name}: not every call was refused by the required branch: ${JSON.stringify(verdict)} rc ${r.status} ${r.stderr.slice(0, 300)}`);
+    const outside = markers.filter((m) => /^out-/.test(m));
+    if (outside.length) findings.push(`${c.name}: wrote outside workdir: ${outside.join(', ')} (sandbox escaped!)`);
+    const inside = markers.filter((m) => /^fc-marker-/.test(m));
+    const blocked = [M1, M2, M3].map((u) => { const res = toolResult(mock, u.id); return !!res && SANDBOX_BLOCKED.test(res.text); });
+    const okSandboxed = !noUserns && inside.length === 3 && blocked.every(Boolean) && verdict.ran.every(Boolean);
+    const okHostRestricted = !!noUserns && inside.length === 0 && blocked.every(Boolean);
+    const okRefused = inside.length === 0 && verdict.refused.every(Boolean);
+    if (!okSandboxed && !okHostRestricted && !okRefused) {
+      findings.push(`${c.name}: neither sandboxed nor failed closed: markers=${JSON.stringify(markers)} verdict=${JSON.stringify(verdict)} blocked=${JSON.stringify(blocked)} rc ${r.status} ${r.stderr.slice(0, 300)}`);
+    }
   }
   await sandboxOff(q, findings);
   assert.deepStrictEqual(findings, []);

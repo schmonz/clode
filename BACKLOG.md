@@ -384,10 +384,9 @@ Unmeasured. Whether (a) is reached by anything but the hosted-project-folder upl
 
 test/shim/node-shim-differential.test.cjs replays every call the pinned carve makes to fs, fs/promises, os, path, child_process, net, stream, events, buffer, util, tty, process and zlib under host node and under tjs + node-shim and judges every field against node's. What it tolerates is the exact (case, field) pairs of test/shim-differential/known-divergences.json, each under one cause named below (test/shim-differential/freeze.cjs regenerates the list from a measured run, as a reviewed diff). The gate (test/shim/node-shim-differential.test.cjs) requires this heading, every cause in the json, and every UNCOVERED API below in backticks.
 
-The list contains 25 pairs across four causes.
+The list contains 13 pairs across three causes.
 - DIFF-MISSING-MEMBERS covers the differences in `fs.promises` keys (only node exports lchmod, mkdtempDisposable and watch, only the shim exports fdatasync, fstat, fsync and futimes) and the value of `zlib.constants.ZLIB_VERNUM`.
 - DIFF-ZLIB covers the message for a corrupt deflate block (`inflateRawSync("data\n")`). The shim says "invalid compressed data" where node names zlib's error (miniz gives no reason).
-- DIFF-NET-SERVER: `net.createServer` throws (the named stub; see "`net.createServer` is a named throwing stub").
 - DIFF-BUFFER-ENGINE-LIMITS: `buffer.constants.MAX_LENGTH`/`MAX_STRING_LENGTH` are QuickJS-ng's limits, on purpose.
 Also open, not in the json: `readFileSync(p, {encoding:"ascii"})` answers a Buffer; the engine's readdir is raw order where node's is sorted (the differential sorts).
 

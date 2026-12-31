@@ -54,7 +54,6 @@ test('the debug-log scan finds every red line, and nothing in what naude also lo
   const quaudeGreen = [
     '2026-11-23T13:29:30.072Z [ERROR] Failed to save config with lock: Error: ENOENT: no such file or directory, lstat \'/var/folders/y5/x/T/errlog-cfg-EflOvL/.claude.json\'',
     '2026-11-23T13:29:30.278Z [ERROR] 1P event logging: 9 events failed to export (this runtime has no Bun.FetchSession)',
-    '2026-11-23T13:29:30.313Z [ERROR] [uds-messaging] Failed to create server: Error: quaude does not support the sandbox yet: net.createServer',
     '2026-11-23T13:29:30.899Z [ERROR] [Bootstrap] fetch failed: AxiosError: Request failed with status code 401',
   ].join('\n');
   assert.deepStrictEqual(judgeDebugLog({ quaude: quaudeGreen, reference: NAUDE }).findings, []);
@@ -62,7 +61,7 @@ test('the debug-log scan finds every red line, and nothing in what naude also lo
   assert.deepStrictEqual(f(RED.zlib).shimFaults, [RED.zlib]);
   assert.deepStrictEqual(f(RED.x509).shimFaults, [RED.x509]);
   for (const k of ['bootstrap', 'axiosTimeout', 'catalog', 'connect']) assert.deepStrictEqual(f(RED[k]).timeouts, [RED[k]], k);
-  for (const k of ['zlib', 'x509', 'axiosTimeout', 'catalog', 'connect']) assert.strictEqual(f(RED[k]).newErrors.length, 2, k);   // + the uds line
+  for (const k of ['zlib', 'x509', 'axiosTimeout', 'catalog', 'connect']) assert.strictEqual(f(RED[k]).newErrors.length, 1, k);
   // the gate, as every harness applies it: each red line is a finding, differential and absolute alike
   for (const k of Object.keys(RED)) {
     const q = `${quaudeGreen}\n${RED[k]}`;
@@ -73,8 +72,8 @@ test('the debug-log scan finds every red line, and nothing in what naude also lo
   const off = judgeDebugLog({ quaude: `${quaudeGreen}\n${RED.axiosTimeout}`, reachable: false });
   assert.deepStrictEqual(off.findings, []);
   assert.match(off.notes.join('\n'), /did not answer HTTPS[\s\S]*NOT judged/);
-  // the uds line is a finding unless KNOWN names it
-  assert.strictEqual(judgeDebugLog({ quaude: quaudeGreen, reference: NAUDE, known: [] }).findings.length, 1);
+  // a KNOWN entry is a finding unless KNOWN names it
+  assert.strictEqual(judgeDebugLog({ quaude: KNOWN[0].example, reachable: true, known: [] }).findings.length, 1);
   assert.ok(KNOWN.every((k) => k.match instanceof RegExp && /BACKLOG/.test(k.reason)), 'every KNOWN entry names its backlog item');
   for (const k of KNOWN) {
     assert.ok(k.match.test(k.example) && k.match.test(shape(k.example)), `KNOWN ${k.match} matches its example, raw and as a shape`);

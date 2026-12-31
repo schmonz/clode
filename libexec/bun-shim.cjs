@@ -2174,10 +2174,29 @@ const Bun = {
   //
   // Recorded in test/shim-surface/golden.json, which no longer lists Bun.ant as
   // a layer-1 gap because the property now exists.
-  ant: { CellSegmenter: _CellSegmenter, isVmContextGlobal: _isVmContextGlobal },
+  ant: { CellSegmenter: _CellSegmenter, isVmContextGlobal: _isVmContextGlobal, getPeerUid: _getPeerUid, getPeerPid: _getPeerPid },
   spawnSync: spawn.sync,
   peek: _peek,
 };
+
+function _peerCred(fd, field) {
+  if (typeof fd !== 'number' || !Number.isInteger(fd)) {
+    throw new TypeError(`peer credential lookup expects an integer fd, got ${typeof fd}`);
+  }
+  const fn = globalThis.__tjs_peer_cred;
+  if (typeof fn !== 'function') {
+    const e = new Error('bun-shim: this engine has no __tjs_peer_cred (it predates txiki-pipe-uds-peercred.patch); rebuild it: ./build.sh --only engine.compile');
+    e.code = 'ERR_CLODE_ENGINE_FLOOR';
+    throw e;
+  }
+  const r = fn(fd);
+  if (r && r.error) {
+    throw Object.assign(new Error(`peer credential lookup failed: ${r.error}`), { code: r.error });
+  }
+  return r && typeof r[field] === 'number' ? r[field] : null;
+}
+function _getPeerUid(fd) { return _peerCred(fd, 'uid'); }
+function _getPeerPid(fd) { return _peerCred(fd, 'pid'); }
 
 // process.versions.bun: what native Bun reports as its own version, Bun.version (1.4.6 at 2.1.337, both read through the
 // native preload oracle). 2.1.337 reads it at RUN time as "is this Bun?" (`function Xh(){return process.versions?.bun!==
